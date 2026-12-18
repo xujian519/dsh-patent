@@ -106,6 +106,35 @@ const FIGURE_SHADOW_SCHEMA = {
   },
 } as const
 
+/** 单幅附图的落版记录 schema（与拼版页、摘要视图逐项对照）。 */
+const FIGURE_PLACEMENT_LAYOUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    role: { type: 'string', required: true, enum: ['main-page', 'abstract-view'] },
+    pagePolicy: {
+      type: 'string',
+      required: true,
+      enum: ['single-page', 'packed-sheet', 'document-one-per-page', 'abstract-box'],
+    },
+    rotationDeg: { type: 'number', required: true },
+    captionRole: { type: 'string', required: true, enum: ['none', 'page', 'in-image'] },
+    pageWidthMm: { type: 'number', required: true },
+    pageHeightMm: { type: 'number', required: true },
+    areaWidthMm: { type: 'number', required: true },
+    areaHeightMm: { type: 'number', required: true },
+    sourceWidthMm: { type: 'number', required: true },
+    sourceHeightMm: { type: 'number', required: true },
+    placedWidthMm: { type: 'number', required: true },
+    placedHeightMm: { type: 'number', required: true },
+    scale: { type: 'number', required: true },
+    translateXMm: { type: 'number', required: true },
+    translateYMm: { type: 'number', required: true },
+    sourceRef: { type: 'string', required: true },
+    layoutDigest: { type: 'string', required: true },
+  },
+} as const
+
 /** 单幅附图的落版度量 schema。 */
 const FIGURE_METRIC_SCHEMA = {
   type: 'object',
@@ -126,6 +155,7 @@ const FIGURE_METRIC_SCHEMA = {
     paperCharHeightMm: { type: 'number' },
     charHeightSource: { type: 'string', required: true, enum: ['not-measured', 'text-outline', 'path-outline'] },
     shadow: FIGURE_SHADOW_SCHEMA,
+    layout: FIGURE_PLACEMENT_LAYOUT_SCHEMA,
   },
 } as const
 

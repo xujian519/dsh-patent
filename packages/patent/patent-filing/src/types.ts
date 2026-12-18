@@ -202,6 +202,53 @@ export interface FigureMetricShadow {
   status: 'below-minimum' | 'ok' | 'not-measured'
 }
 
+/** 一幅附图在成文路径中的落版角色。 */
+export type FigurePlacementRole = 'main-page' | 'abstract-view'
+
+/** 落版策略：DOCX 一图一页与摘要版心分开记录。 */
+export type FigurePlacementPolicy = 'single-page' | 'packed-sheet' | 'document-one-per-page' | 'abstract-box'
+
+/** 可见图号由谁承载。 */
+export type FigureCaptionRole = 'none' | 'page' | 'in-image'
+
+/** 一幅附图的可比对落版记录：角色、变换、图号、留白、实际嵌入尺寸与摘要。 */
+export interface FigurePlacementLayout {
+  /** 落版角色：DOCX 主图页或摘要视图。 */
+  role: FigurePlacementRole
+  /** 页面策略：DOCX 主图为 `document-one-per-page`，摘要为 `abstract-box`。 */
+  pagePolicy: FigurePlacementPolicy
+  /** 顺时针旋转角（度）。 */
+  rotationDeg: number
+  /** 图号角色。 */
+  captionRole: FigureCaptionRole
+  /** 纸张宽（毫米）；摘要视图为版心宽。 */
+  pageWidthMm: number
+  /** 纸张高（毫米）；摘要视图为版心高。 */
+  pageHeightMm: number
+  /** 模板实际版心或摘要版心宽（毫米）。 */
+  areaWidthMm: number
+  /** 模板实际版心或摘要版心高（毫米）。 */
+  areaHeightMm: number
+  /** 图形本体宽（毫米）。 */
+  sourceWidthMm: number
+  /** 图形本体高（毫米）。 */
+  sourceHeightMm: number
+  /** 实际嵌入宽（毫米）。 */
+  placedWidthMm: number
+  /** 实际嵌入高（毫米）。 */
+  placedHeightMm: number
+  /** 图形本体到纸面的缩放比。 */
+  scale: number
+  /** 相对可用区的横向偏移（毫米）。 */
+  translateXMm: number
+  /** 相对可用区的纵向偏移（毫米）。 */
+  translateYMm: number
+  /** 原图引用：`sha256:<64 hex>`；同一原图的主图与摘要引用相同。 */
+  sourceRef: string
+  /** 布局摘要：`sha256:<64 hex>`；主图与摘要分别不同。 */
+  layoutDigest: string
+}
+
 /** 一幅附图的落版度量与来源。 */
 export interface FigurePlacementMetric {
   /** 承载该图的节键。 */
@@ -234,6 +281,8 @@ export interface FigurePlacementMetric {
   charHeightSource: FigureCharHeightSource
   /** 摘要附图 shadow 判定；只对摘要附图节给出。 */
   shadow?: FigureMetricShadow
+  /** 与主图/摘要逐项对照的落版记录；旧引擎报告缺该字段时缺省。 */
+  layout?: FigurePlacementLayout
 }
 
 /** 模板反解出的体例。 */

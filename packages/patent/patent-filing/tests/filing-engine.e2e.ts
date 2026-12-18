@@ -372,6 +372,18 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       expect(metrics[0]?.placedHeightMm).toBeCloseTo(60, 2)
       expect(metrics[0]?.paperFontSizeMm).toBeUndefined()
       expect(metrics[0]?.paperCharHeightMm).toBeUndefined()
+      expect(metrics[0]?.layout).toMatchObject({
+        role: 'abstract-view',
+        pagePolicy: 'abstract-box',
+        rotationDeg: 0,
+        captionRole: 'none',
+        pageWidthMm: 40,
+        pageHeightMm: 60,
+        areaWidthMm: 40,
+        areaHeightMm: 60,
+      })
+      expect(metrics[0]?.layout?.sourceRef).toMatch(/^sha256:[0-9a-f]{64}$/)
+      expect(metrics[0]?.layout?.layoutDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
       expect(built.warnings).toContain(
         `摘要附图字号（review 待确认稿）：摘要附图纸面字号未量测（图1，fontSizeSource=not-measured，源 位图 ${tall}），下限 1 mm；请改用带可量测 <text> 字号的 SVG 或补充生成侧 figure-input.json 元数据，或经复核调整 figureAbstractMinFontSizeMm`,
       )
@@ -380,27 +392,106 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
         figureIndex: 0,
         widthBasis: 'template-width',
         source: { kind: 'raster', pixelWidth: 100, pixelHeight: 150 },
+        layout: {
+          role: 'main-page',
+          pagePolicy: 'document-one-per-page',
+          rotationDeg: 0,
+          captionRole: 'none',
+        },
       })
       expect(metrics[1]?.boxMm).toBeUndefined()
-      expect(metrics[1]?.placedWidthMm).toBeCloseTo(145, 2)
-      expect(metrics[1]?.placedHeightMm).toBeCloseTo(217.5, 2)
+      expect(metrics[1]?.placedWidthMm).toBeCloseTo(146.51, 2)
+      expect(metrics[1]?.placedHeightMm).toBeCloseTo(219.76, 2)
+      expect(metrics[1]?.layout?.areaWidthMm).toBeCloseTo(146.5086, 3)
+      expect(metrics[1]?.layout?.areaHeightMm).toBeGreaterThan(246)
+      expect(metrics[1]?.layout?.areaHeightMm).toBeLessThan(247)
+      expect(metrics[1]?.layout?.sourceWidthMm).toBeCloseTo(metrics[1]!.source.widthMm, 4)
+      expect(metrics[1]?.layout?.sourceHeightMm).toBeCloseTo(metrics[1]!.source.heightMm, 4)
+      expect(metrics[1]?.layout?.sourceRef).toBe(metrics[0]?.layout?.sourceRef)
+      expect(metrics[1]?.layout?.layoutDigest).not.toBe(metrics[0]?.layout?.layoutDigest)
       expect(metrics[2]).toMatchObject({
         section: 'figures',
         figureIndex: 1,
         widthBasis: 'template-width',
         source: { kind: 'raster', pixelWidth: 150, pixelHeight: 100 },
+        layout: { role: 'main-page', pagePolicy: 'document-one-per-page' },
       })
-      expect(metrics[2]?.placedWidthMm).toBeCloseTo(145, 2)
-      expect(metrics[2]?.placedHeightMm).toBeCloseTo(96.67, 1)
+      expect(metrics[2]?.placedWidthMm).toBeCloseTo(146.51, 2)
+      expect(metrics[2]?.placedHeightMm).toBeCloseTo(97.67, 2)
+      expect(metrics[2]?.layout?.layoutDigest).not.toBe(metrics[1]?.layout?.layoutDigest)
 
       const facts = await inspectFinalDocx(built.docxPath)
       expect(facts.drawingExtents).toHaveLength(3)
       expect(facts.drawingExtents[0]?.widthMm).toBeCloseTo(40, 1)
       expect(facts.drawingExtents[0]?.heightMm).toBeCloseTo(60, 1)
-      expect(facts.drawingExtents[1]?.widthMm).toBeCloseTo(145, 1)
-      expect(facts.drawingExtents[1]?.heightMm).toBeCloseTo(217.5, 1)
-      expect(facts.drawingExtents[2]?.widthMm).toBeCloseTo(145, 1)
-      expect(facts.drawingExtents[2]?.heightMm).toBeCloseTo(96.67, 1)
+      expect(facts.drawingExtents[1]?.widthMm).toBeCloseTo(146.51, 1)
+      expect(facts.drawingExtents[1]?.heightMm).toBeCloseTo(219.76, 1)
+      expect(facts.drawingExtents[2]?.widthMm).toBeCloseTo(146.51, 1)
+      expect(facts.drawingExtents[2]?.heightMm).toBeCloseTo(97.67, 1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it('超高图按模板实际版心高度适配，主图与摘要共用原图引用且各自记录布局摘要', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-e2e-tall-'))
+    try {
+      const tall = join(dir, 'fig1.png')
+      await writeFile(tall, solidPng(100, 800))
+      const subprocess = new LocalSubprocessRuntime(new Context())
+      const common = {
+        subprocess,
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+        figureEvidenceGate: 'off' as const,
+      }
+      const built = await buildFiling({
+        content: {
+          abstract: ['本发明公开了一种用于校验超高附图落版的装置。'],
+          claims: ['1. 一种用于校验超高附图落版的装置，其特征在于，包括本体。'],
+          specification: [
+            { kind: 'h3', text: '技术领域' },
+            { kind: 'p', text: '本发明属于机械领域。' },
+            { kind: 'h3', text: '背景技术' },
+            { kind: 'p', text: '现有装置缺少超高附图落版度量。' },
+            { kind: 'h3', text: '发明内容' },
+            { kind: 'p', text: '本发明提供一种装置。' },
+            { kind: 'h3', text: '附图说明' },
+            { kind: 'p', text: '图1为装置的立体图。' },
+            { kind: 'h3', text: '具体实施方式' },
+            { kind: 'p', text: '下面结合附图对本发明作进一步说明。' },
+          ] as { kind: 'h3' | 'p'; text: string }[],
+          figures: [tall],
+        },
+        outputName: '超高附图落版',
+        outputDir: dir,
+      }, { ...common, outputRoot: dir, figureScale: 1 }, dir, new AbortController().signal)
+
+      const metrics = built.figureMetrics ?? []
+      expect(metrics).toHaveLength(2)
+      const abstractLayout = metrics[0]?.layout
+      const mainLayout = metrics[1]?.layout
+      expect(mainLayout).toBeDefined()
+      expect(mainLayout?.role).toBe('main-page')
+      expect(mainLayout?.pagePolicy).toBe('document-one-per-page')
+      expect(mainLayout?.placedHeightMm).toBeLessThanOrEqual(mainLayout!.areaHeightMm + 1e-4)
+      expect(mainLayout?.placedHeightMm).toBeCloseTo(mainLayout!.areaHeightMm, 2)
+      expect(mainLayout?.placedWidthMm).toBeLessThan(mainLayout!.areaWidthMm)
+      expect(mainLayout?.placedWidthMm).toBeCloseTo(mainLayout!.placedHeightMm / 8, 2)
+      expect(abstractLayout?.role).toBe('abstract-view')
+      expect(abstractLayout?.pagePolicy).toBe('abstract-box')
+      expect(abstractLayout?.sourceRef).toBe(mainLayout?.sourceRef)
+      expect(abstractLayout?.layoutDigest).not.toBe(mainLayout?.layoutDigest)
+      expect(metrics[0]?.placedHeightMm).toBeCloseTo(60, 2)
+      expect(metrics[0]?.placedWidthMm).toBeCloseTo(7.5, 2)
+
+      const facts = await inspectFinalDocx(built.docxPath)
+      expect(facts.drawingExtents).toHaveLength(2)
+      expect(facts.drawingExtents[0]?.widthMm).toBeCloseTo(7.5, 1)
+      expect(facts.drawingExtents[0]?.heightMm).toBeCloseTo(60, 1)
+      expect(facts.drawingExtents[1]?.heightMm).toBeLessThanOrEqual(mainLayout!.areaHeightMm + 0.1)
+      expect(facts.drawingExtents[1]?.widthMm).toBeLessThan(mainLayout!.areaWidthMm)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

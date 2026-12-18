@@ -76,7 +76,7 @@ import { checkDeclaredCaptionEvidence, checkSvgCaptionEvidence } from './svg-cap
 import type { SvgCaptionBinding, SvgCaptionCheckResult } from './svg-caption.ts'
 import { validateContent } from './content.ts'
 import { filingTextsFromDraft } from './fromDraft.ts'
-import { evaluateAbstractFigureFont, parseFigureMetrics } from './figure-metrics.ts'
+import { evaluateAbstractFigureFont, figureLayoutIssues, parseFigureMetrics } from './figure-metrics.ts'
 import {
   isBibliographicPlaceholder,
   resolveContentHygienePolicy,
@@ -997,6 +997,15 @@ export async function buildFiling(
       ...(draftDigest === undefined ? [] : ['--draft-digest', draftDigest]),
     ], cwd, signal), 'build 报告')
     const figureMetrics = report.figure_metrics === undefined ? undefined : parseFigureMetrics(report.figure_metrics)
+    if (figureMetrics !== undefined) {
+      const layoutIssues = figureLayoutIssues(figureMetrics)
+      if (layoutIssues.length > 0) {
+        throw new PatentFilingError(
+          `成文落版度量不一致：${layoutIssues.join('；')}`,
+          'filing_figure_layout_invalid',
+        )
+      }
+    }
     const fontThreshold = options.figureAbstractMinFontSizeMm ?? DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM
     const fontEvaluation = evaluateAbstractFigureFont(figureMetrics, content.figures.length > 0, fontThreshold)
     if (profile === 'formal' && (fontEvaluation.status === 'below-minimum' || fontEvaluation.status === 'not-measured')) {
@@ -1401,9 +1410,13 @@ async function figureContainerWarnings(
     const declaration = figureContents?.[index]
     const label = `图 ${String(index + 1)}（${path}）`
     const extension = extname(path).toLowerCase()
-    const container = RASTER_EXTENSIONS.has(extension)
-      ? true
-      : /<image\b/i.test((await readFigureSvg(path)).replace(/<!--[\s\S]*?-->/g, ''))
+    const svgText = RASTER_EXTENSIONS.has(extension) ? undefined : await readFigureSvg(path)
+    const container = svgText === undefined ? true : /<image\b/i.test(svgText.replace(/<!--[\s\S]*?-->/g, ''))
+    if (svgText !== undefined && /<!--\s*(?:附图落版页|附图集拼版页|摘要附图：40×60 毫米版心)/.test(svgText)) {
+      warnings.push(
+        `附图 ${label} 是已落版页/摘要视图：成文会按模板实际版心重新嵌入，整页再缩会形成双重缩放；请传未落版的图形本体（如 target_office: "none" 的产物）`,
+      )
+    }
     const source = declaration?.source
     if (source === 'photo') {
       if (patentType === 'utility_model') {

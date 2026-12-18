@@ -3737,9 +3737,9 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 页码不入图：拼版页不写页码、不写 `data-dsh-role="sheet-number"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。
 
-输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。已自带图号（图号证据或 `data-dsh-role="caption"` 文本）的输入不再重复标注；已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。
+输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。源图自带可见图号时必须恰好一个且与该图序的目标写法一致（图1位置出现图99、重复图号或图1A/1B 均拒绝）；仅 metadata 不算可见图号，会剥离后按目标写法补标。已落版的主体页（A4 幅面或拼版页）与 40×60 毫米摘要视图会被拒绝：整页再次拼版会双重缩放、出现重复图号并裁边；请传图形本体。每页返回实际可见图号范围 `visibleFigureNumbers` 与逐幅落版记录 `layouts`（角色、策略、旋转、图号角色、留白、尺寸、原图引用与布局摘要）。
 
-同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。
+同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。`rotate_deg`（0/90/180/270，默认 0）把每幅图形绕各自版心中心顺时针旋转，与单幅落版共用旋转口径；中国法域顺时针 90° 图顶朝右、180° 倒置，横放需要图顶朝左时用 270°。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示；横长图与超高图按旋转后的占位等比适配，不会裁边。
 
 `abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。
 
@@ -3817,6 +3817,16 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
     "body_font_size": {
       "type": "number",
       "description": "图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高与摘要附图可辨量"
+    },
+    "rotate_deg": {
+      "type": "integer",
+      "description": "每幅图形绕各自版心中心顺时针旋转的角度（默认 0）：横长图配竖向版心时用 270（图顶朝左），落版宽高随之互换；图号仍落在图形正下方",
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ]
     },
     "export_pdf": {
       "type": "boolean",
@@ -5317,7 +5327,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 输出格式：默认 svg。png/pdf 在需要落版（给了 target_office）时走「先出 SVG → 落版 → 渲染复核 → 文字转路径 → 用本机 Inkscape 导出」的全链，故落版、复核与引线标号对它们同样生效；本机没有 Inkscape 时退回渲染器直接出图，并给出「落版与复核未生效」的警告。直绘图型（电路/曲线/剖视/时序/外观）只有 SVG 一条绘图通路，导出 png/pdf 同样需要 Inkscape。含中文的图导出 pdf 时要先开启文字转路径（Config.figureTextToPath）——Inkscape 对个别未转路径的中文字形会写出缺 xref 的不完整 PDF，工具检出后按导出失败处理，不交出半成品。
 
-落版：给定 target_office（cnipa/pct/uspto/none）时，按该法域的 A4 幅面与页边距把图形落版为固定幅面附图页——图号按法域写法（图1 / Fig. 1 / FIG. 1）画在图形正下方（中国单幅也编号；PCT/USPTO 两幅以上才编号）；同时返回落版缩放比、落版尺寸与字高（含缩小至三分之二后的字高）并核算合规项。未传 target_office 时取部署默认 figureTargetOffice（缺省 cnipa）；传 none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 图号证据，文字转路径后仍可供成文门禁核验；fit_to_page=false 只核算尺寸、不改写画布，也就没有这枚证据。
+落版：给定 target_office（cnipa/pct/uspto/none）时，按该法域的 A4 幅面与页边距把图形落版为固定幅面附图页——图号按法域写法（图1 / Fig. 1 / FIG. 1）画在图形正下方（中国单幅也编号；PCT/USPTO 两幅以上才编号）；同时返回落版缩放比、落版尺寸与字高（含缩小至三分之二后的字高）并核算合规项。未传 target_office 时取部署默认 figureTargetOffice（缺省 cnipa）；传 none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 转路径追踪声明；成文门禁仍核对可见图号、绑定与最终图面复核；fit_to_page=false 只核算尺寸、不改写画布，也就没有这枚证据。
 
 引线标号：框图/层级图 SVG 默认以「数字+引线指向部件」标注（leader_lines 可关闭），流程图默认保留步骤内嵌 NNN. 前缀；png/pdf 走导出全链时引线随中间 SVG 一起进最终产物，否则不支持并返回警告、保持内嵌标号；直绘图型（电路/曲线/剖视/时序/外观）的标号由输入决定，对它们传 leader_lines 会返回「不生效」警告——剖视图用 sections.labels 给出标号落点与引线起点。引线与标号随图面一起落在画布内，并避开图内已绘的边线与箭头；无引线空间时退化为内嵌标号。
 
@@ -6752,7 +6762,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 批量：model_path 传目录时，对目录内每个受支持模型各出一图，图号自 figure_number 起递增；批量模式不支持 callouts、details 与 centerlines（件号锚点、放大窗口是模型专属坐标，中心线是视图坐标，套到目录内每张图都会落错位置），多个零件要合成一张图时改用 model_paths。
 
-产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 图号证据，文字转路径后仍可供成文门禁核验；fit_to_page=false 不写这枚证据。
+产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 转路径追踪声明；成文门禁仍核对可见图号、绑定与最终图面复核；fit_to_page=false 不写这枚证据。
 
 ```json
 {
@@ -7968,6 +7978,50 @@ Automatically execute a declarative patent workflow (atom stages) or a domain gr
             "utility_model"
           ]
         },
+        "figureContents": {
+          "type": "array",
+          "description": "Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string",
+                "enum": [
+                  "structure",
+                  "circuit",
+                  "effect",
+                  "process",
+                  "schematic",
+                  "appearance",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cad-model",
+                  "vector",
+                  "line-art",
+                  "raster-container",
+                  "photo",
+                  "unknown"
+                ]
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "photoExceptionConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "content",
+              "source",
+              "purpose"
+            ]
+          }
+        },
         "sections": {
           "type": "object",
           "additionalProperties": false,
@@ -8719,6 +8773,31 @@ scope 决定绑定什么：
                 "type": "string",
                 "description": "表达目的，一句；进入附图说明"
               },
+              "content": {
+                "type": "string",
+                "description": "显式内容类别；缺省由图型推导",
+                "enum": [
+                  "structure",
+                  "circuit",
+                  "effect",
+                  "process",
+                  "schematic",
+                  "appearance",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "description": "图面来源；位图容器不等同照片",
+                "enum": [
+                  "cad-model",
+                  "vector",
+                  "line-art",
+                  "raster-container",
+                  "photo",
+                  "unknown"
+                ]
+              },
               "components": {
                 "type": "array",
                 "items": {
@@ -9121,9 +9200,9 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 - 实用新型客体（A2.3，patent_type=utility_model 且传 claims 时）：权利要求主题名称是方法／工艺，或落在组合物与无固定形状产品上，报 error
 - 软件客体与模型公开（tech_domain=software 时）：算法／程序本身作主题、信号或比特流作载体报 error；技术载体缺失、商业规则词汇、训练数据与模型结构未公开、缩写未定义报 warning
 - 化学领域（tech_domain=chemical 时）：产物表征数据缺失、参数缺单位、实施例编号断裂或重复、马库什「任选取代」未限定取代基、组合物百分含量无法配平（下限合计超过 100%，或封闭式组合物上限合计不足 100%）、药物权项缺适应症、中药缺基源、生物材料缺保藏信息、协同效果缺对比例；权利要求主题写成疾病的治疗/诊断方法报 error，第二医药用途未采用制备药物的用途形式报 warning
-- 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）、实用新型附图内容（均为 warning，启发式）
+- 背景技术引证的国别/公开号/日期、有益效果与现有技术的对比、序列表引用、正文图片与表格位置、术语与附图标记一致性（括号形「壳体（1）」与裸标号「壳体1」都参与）均为 warning；实用新型附图内容由 `evaluateUtilityModelFigureContent` 按图型与组件/视图/关系证据判断：流程图、仅效果/性能图失败（utility_model_figure_content），结构图型缺线稿来源或结构证据时列阻断的 `figure-structure-expression` 未评估项，图名只作线索
 
-用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。
+用法：说明书初稿完成后调用；传入 text（说明书全文）即可，另可传 title / abstract / technical_field / main_use / claims / tech_domain / patent_type / has_drawings / drawing_count / abstract_figure_number / figure_analysis / numeral_table / claim_units / coverage_entries 启用相应校验。figure_analysis 可原样带识图的 figureType、组件 name/kind/description 与 connections，供实用新型结构表达判定；只有图名而无结构化证据时记未评估。
 
 patent_type 未传时按发明检查并给出 warning；has_drawings 未传时从图号与附图分析推断。
 
@@ -9424,7 +9503,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 delivery_review=true 时加查交付前四项：图面词语（非必需注释、非中文、标号带括号）、`<image>` 位图/照片、覆盖整幅图纸的边框、横向摆放。四项只看 SVG 文本，不判图面内容是否清楚。
 
-交付复核的约束力取决于 target_office 与 patent_type：照片在实用新型下是阻断级（附图应表示形状、构造），发明下只提示；横向提示按目标法域给出法定依据，非中国法域只提示。findings 里 advisory=true 的条目是提示级，其余为阻断级。
+交付复核的约束力取决于 target_office、patent_type 与 figure_content：图面 `<image>` 只证明位图容器，未声明 figure_content 时报未评估的 figure-raster-container（不等同照片）；figure_content.source=photo 时，照片在实用新型下是阻断级（附图应表示形状、构造），发明下只提示，photoExceptionConfirmed=true 时按经确认的例外放行；source=line-art 确认线稿。横向提示按目标法域给出法定依据，非中国法域只提示。findings 里 advisory=true 的条目是提示级，not_assessed=true 的条目是未评估，其余为阻断级。
 
 analyze_patent_figure 的结果不是 SVG，不能代替本工具。
 
@@ -9485,10 +9564,55 @@ analyze_patent_figure 的结果不是 SVG，不能代替本工具。
     },
     "patent_type": {
       "type": "string",
-      "description": "交付复核的申请类型（默认 invention）：实用新型下照片发现为阻断级（附图应表示形状、构造），发明下为提示级",
+      "description": "交付复核的申请类型（默认 invention）：实用新型下照片发现为阻断级（附图应表示形状、构造），发明下为提示级。给出 artifact_ref 时必须与 artifact 的 PDIR 申请类型一致",
       "enum": [
         "invention",
         "utility_model"
+      ]
+    },
+    "figure_content": {
+      "type": "object",
+      "description": "单图内容、来源与用途标识：photo 表示已确认照片，line-art 表示已确认线稿；缺省时图面位图容器只报未评估",
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string",
+          "description": "单图内容类别",
+          "enum": [
+            "structure",
+            "circuit",
+            "effect",
+            "process",
+            "schematic",
+            "appearance",
+            "unknown"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "图面来源；raster-container 只表示位图容器，不等同照片",
+          "enum": [
+            "cad-model",
+            "vector",
+            "line-art",
+            "raster-container",
+            "photo",
+            "unknown"
+          ]
+        },
+        "purpose": {
+          "type": "string",
+          "description": "表达目的或附图说明文字"
+        },
+        "photoExceptionConfirmed": {
+          "type": "boolean",
+          "description": "照片例外已经人工确认时为 true"
+        }
+      },
+      "required": [
+        "content",
+        "source",
+        "purpose"
       ]
     },
     "acceptance_out": {
@@ -9703,6 +9827,50 @@ Render a patent-attorney deliverable (patentability opinion, search report, OA r
                 "invention",
                 "utility_model"
               ]
+            },
+            "figureContents": {
+              "type": "array",
+              "description": "Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "enum": [
+                      "structure",
+                      "circuit",
+                      "effect",
+                      "process",
+                      "schematic",
+                      "appearance",
+                      "unknown"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "cad-model",
+                      "vector",
+                      "line-art",
+                      "raster-container",
+                      "photo",
+                      "unknown"
+                    ]
+                  },
+                  "purpose": {
+                    "type": "string"
+                  },
+                  "photoExceptionConfirmed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "content",
+                  "source",
+                  "purpose"
+                ]
+              }
             },
             "sections": {
               "type": "object",
@@ -10474,7 +10642,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
 
 ### `build_patent_filing`
 
-把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。 draft.patentType 声明 invention 或 utility_model：实用新型的附图必须是线稿，位图/照片在成文前直接拒绝（指南第一部分第二章 7.3(1)）；发明与未声明类型遇到位图只给提示。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。paperCharHeightMm 当前只记录，不参与判定。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）同样按草案 claims 与全部图 artifact 重算，failed 或 not_assessed 在 error 下拒绝。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
+把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前按图序逐图核验图号：可见「图N」文本（data-dsh-role="caption"）必须唯一、未隐藏、未被裁切且与期望图号一致，拒绝图1位置出现图99、重复图号、图1A/1B 静默改号与非图号文字。data-dsh-caption 只辅助文字转路径追踪：纯 metadata 无图形证据失败，带图形证据的转路径图需验收绑定图号一致且最终图面复核通过才放行。captionInImage 只表达图号在图内的来源声明，位图或仅声明来源时记未评估，需绑定与最终图面复核确认，按 figureCaptionGate 提示或拒绝。图号由文档承载时核对文档图号位置并禁止图内重复绘制。 draft.patentType 声明 invention 或 utility_model，草案、内容模型、PDIR artifact 与验收记录的申请类型必须一致，冲突直接拒绝，不静默采用较宽松者。draft.figureContents 与 figureFiles 等长，逐图声明 content/source/purpose：位图容器（.png/.jpg/.jpeg 或嵌入 &lt;image&gt; 的 SVG）不等同照片，实用新型缺 source=line-art 线稿证据时在成文前拒绝；source=photo 按申请类型处理（实用新型阻断，photoExceptionConfirmed=true 时按经确认的例外放行；发明只提示）。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。paperCharHeightMm 当前只记录，不参与判定。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、实际 DOCX/PDF/媒体摘要、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）同样按草案 claims 与全部图 artifact 重算，failed 或 not_assessed 在 error 下拒绝。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
 
 ```json
 {
@@ -10482,7 +10650,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
   "properties": {
     "draft": {
       "type": "object",
-      "description": "申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。 交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。 若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:\"paragraph\",text}、{kind:\"list\",items:[...]} 或 {kind:\"table\",name,header,rows} 之一。",
+      "description": "申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles、可选的 figureContents 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。figureContents 与 figureFiles 等长，逐图给出 content、source、purpose；source=line-art 确认线稿，source=photo 确认照片，照片例外用 photoExceptionConfirmed 标明。 交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。 若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:\"paragraph\",text}、{kind:\"list\",items:[...]} 或 {kind:\"table\",name,header,rows} 之一。",
       "additionalProperties": false,
       "properties": {
         "meta": {
@@ -10549,6 +10717,50 @@ render_patent_document renders patent deliverables (claims/specification/search 
             "invention",
             "utility_model"
           ]
+        },
+        "figureContents": {
+          "type": "array",
+          "description": "Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string",
+                "enum": [
+                  "structure",
+                  "circuit",
+                  "effect",
+                  "process",
+                  "schematic",
+                  "appearance",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cad-model",
+                  "vector",
+                  "line-art",
+                  "raster-container",
+                  "photo",
+                  "unknown"
+                ]
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "photoExceptionConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "content",
+              "source",
+              "purpose"
+            ]
+          }
         },
         "sections": {
           "type": "object",
@@ -11023,7 +11235,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
     },
     "captionInImage": {
       "type": "array",
-      "description": "逐图声明该图已有图号，与 draft.figureFiles 等长；索引为 true 的图跳过图内证据检查。长度不一致会被拒绝。",
+      "description": "逐图来源声明：true 只表示图号已在图内，与 draft.figureFiles 等长。声明不能代替可见图号、绑定与最终图面复核；可见图号仍按期望图号与图序核验，位图与仅声明来源时记未评估。长度不一致会被拒绝。",
       "items": {
         "type": "boolean"
       }
@@ -11056,7 +11268,7 @@ Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent
 
 ### `verify_patent_filing`
 
-对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号文字与图序一致（图号由文档承载时）、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）按验收文件持久化的权项绑定重算，失败、未评估或与记录不一致时同样拒绝。 内容卫生按部署解析的版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；默认按 formal 档把内部痕迹与正文占位列为错误，内容卫生结果在 info.contentHygiene 中给出。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
+对一件申请文件 .docx 跑体例与内容断言：分节数（有附图 5 节、无附图 3 节，按可选节的实际取舍核对）、各节页眉、行距、首行缩进（图片段与说明书名称行按顶格核对）、字号、是否出现非黑色文字（Word 内置标题样式会带蓝色）、说明书各部分是否齐备（无附图时「附图说明」不是必需项）、说明书名称（spec 声明 specification_title 时：首行等于权利要求 1 的主题名称、左右居中、其后空一行）、每一节是否都承载了内容（空节意味着内容没落进那一节，而分节数、页眉与编号连续性都不会报）、权利要求项数、`[NNNN]` 段落编号是否从 1 起连续（按 spec 的 numbering 声明生效，没有节声明编号时该断言无主体）、各节实际承载的段落与图片数、图片总数与各节归属一致、说明书附图每图一页与摘要附图恰一张、图号由文档承载时逐段核对图号紧随对应附图、图序一致、无重复且拒绝图1A/1B 改号、以及内部复核痕迹是否清除。 同时核对成品体例与模板反解体例是否一致——模板漂移会报错。 给出 acceptance_ref（附图验收引用）与 case_id 时，再沿验收引用重读 artifact、按 artifactRef 重算检查，并把成品旁的交付记录与实际 DOCX 的整份摘要、内嵌媒体逐项对照。交付记录由 build_patent_filing 写盘后生成；DOCX 或媒体被替换会在 figureDelivery 中暴露。给出 `figure_delivery_refs`（与 build_patent_filing 返回的顺序一致）时逐图核验；缺省读取交付记录中的全部图号。部署的 figureEvidenceGate 为 error 时，每张图都必须有对应的交付引用；案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）按验收文件持久化的权项绑定重算，失败、未评估或与记录不一致时同样拒绝。 正文读回时还解析 word/document.xml 中的独立图号段落并核对位置与图内图号是否重复绘制。内容卫生按部署解析的版本化共享策略扫描内部痕迹、正文占位、著录项允许占位与效果来源提示；默认按 formal 档把内部痕迹与正文占位列为错误，内容卫生结果在 info.contentHygiene 中给出。 这些是模型看不出来的静默缺陷，交付前必须跑；断言不通过时 `errors` 逐条给出实测值。
 
 ```json
 {

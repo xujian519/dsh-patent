@@ -34,7 +34,7 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 
 内容卫生策略是 TS 与 `verify.py` 共用的一份版本化 JSON（`assets/spec/content-hygiene.json`）；部署经 `Config.contentHygienePolicy` 按类别覆盖并在插件加载时校验，成文把解析后的 canonical 策略与摘要交给 `verify.py`。formal 拒绝实际 DOCX 正文中的 `internalTraces` 与 `bodyPlaceholders`；`draft.meta` 的著录项允许 `待补录`/`____` 并在 `pendingBibliographic` 列出；`未试制`/`估算`/`须另行核定` 等 `effectSourceHints` 只作为提示上报，不做全局子串拒绝。
 
-五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节并在 40×60 毫米版心内等比适配，说明书附图节保持模板图宽（14.5 厘米）且每图独占一页。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用。
+五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节并在 40×60 毫米版心内等比适配，说明书附图节按模板实际版心（纸张尺寸减页边距）嵌入、每图独占一页，超高图按可用高度收缩以避免溢出或裁边。每条落版记录在既有宽度/缩放字段旁新增 `layout`：角色（`main-page` 或 `abstract-view`）、`page_policy`（`document-one-per-page`，与拼版路径的 `packed-sheet` 分开）、`rotation_deg`、`caption_role`、纸张与可用区毫米、实际嵌入尺寸、原图引用 `source_ref` 与 `layout_digest`。同一幅图同时进主图页与摘要视图时共用 `source_ref` 且各自持有不同的 `layout_digest`；超出可用区、原图引用不一致或布局摘要相同的度量以 `filing_figure_layout_invalid` 拒绝，旧引擎缺少 `layout` 的报告仍可读取且不补默认值。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用；已落版的 A4 页或摘要视图 SVG 会给出提示，因为再次嵌入等于把已落版页再缩放一次。
 
 节标题、权项项号、附图说明图号与表题全部由草案结构生成、不由模型撰写：`contentFromDraft` 把五部分映射为法定 `h3` 标题、给权项加项号前缀、把附图说明列表项改写为「图N为……；/。」正文段，并在每个表格前生成「表 N · 名称」表题段——与 HTML 通道同一算法，两通道成文不可能分叉。段落编号按 spec 的节声明处理：声明 `paragraph` 时引擎写入 `[0001]` 形态的编号、剥掉正文里残留的源稿编号，编号与段落顺序不一致会报错（表题段既不计数也不占号）；随包 spec 的说明书节声明 `none`——没有法条要求段落编号——引擎既不写也不剥，段落原样入文。
 

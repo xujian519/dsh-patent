@@ -109,7 +109,7 @@
     },
     {
       "name": "assemble_patent_figures",
-      "description": "把按图号顺序给出的图形 SVG 拼成可直接提交的附图附件：默认一页一幅，`figures_per_sheet: 2` 时纵向拼两幅；每幅图号按其目标法域写法（图1 / Fig. 1 / FIG. 1）落在图形正下方，中国单幅也编号，PCT/USPTO 单幅不编号。\n\n页码不入图：拼版页不写页码、不写 `data-dsh-role=\"sheet-number\"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。\n\n输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: \"none\"`、直绘图型，或 `generate_structure_figure` 的视图片段）。源图自带可见图号时必须恰好一个且与该图序的目标写法一致（图1位置出现图99、重复图号或图1A/1B 均拒绝）；仅 metadata 不算可见图号，会剥离后按目标写法补标。已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。每页返回实际可见图号范围 `visibleFigureNumbers`。\n\n同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。\n\n`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。\n\n`acceptance_ref` 指向案件级验收文件；默认 `figureAssembleGate: require` 只拼复核通过的图，逐图核对记录、图号、artifact 与源图字节。缺验收或任一图未通过时拒绝并给出补验收路径（`verify_patent_figure` → `record_figure_review`），不提供 force/skip 旁路。\n\n`export_pdf: true` 时用本机 Inkscape 把每页再导出同名 PDF（一页一个文件，按文件名顺序即提交顺序）；未安装 Inkscape 或宿主未挂载 subprocess 时报 setup_required，不产出半成品。",
+      "description": "把按图号顺序给出的图形 SVG 拼成可直接提交的附图附件：默认一页一幅，`figures_per_sheet: 2` 时纵向拼两幅；每幅图号按其目标法域写法（图1 / Fig. 1 / FIG. 1）落在图形正下方，中国单幅也编号，PCT/USPTO 单幅不编号。\n\n页码不入图：拼版页不写页码、不写 `data-dsh-role=\"sheet-number\"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。\n\n输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: \"none\"`、直绘图型，或 `generate_structure_figure` 的视图片段）。源图自带可见图号时必须恰好一个且与该图序的目标写法一致（图1位置出现图99、重复图号或图1A/1B 均拒绝）；仅 metadata 不算可见图号，会剥离后按目标写法补标。已落版的主体页（A4 幅面或拼版页）与 40×60 毫米摘要视图会被拒绝：整页再次拼版会双重缩放、出现重复图号并裁边；请传图形本体。每页返回实际可见图号范围 `visibleFigureNumbers` 与逐幅落版记录 `layouts`（角色、策略、旋转、图号角色、留白、尺寸、原图引用与布局摘要）。\n\n同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。`rotate_deg`（0/90/180/270，默认 0）把每幅图形绕各自版心中心顺时针旋转，与单幅落版共用旋转口径；中国法域顺时针 90° 图顶朝右、180° 倒置，横放需要图顶朝左时用 270°。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示；横长图与超高图按旋转后的占位等比适配，不会裁边。\n\n`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。\n\n`acceptance_ref` 指向案件级验收文件；默认 `figureAssembleGate: require` 只拼复核通过的图，逐图核对记录、图号、artifact 与源图字节。缺验收或任一图未通过时拒绝并给出补验收路径（`verify_patent_figure` → `record_figure_review`），不提供 force/skip 旁路。\n\n`export_pdf: true` 时用本机 Inkscape 把每页再导出同名 PDF（一页一个文件，按文件名顺序即提交顺序）；未安装 Inkscape 或宿主未挂载 subprocess 时报 setup_required，不产出半成品。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -179,6 +179,16 @@
           "body_font_size": {
             "type": "number",
             "description": "图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高与摘要附图可辨量"
+          },
+          "rotate_deg": {
+            "type": "integer",
+            "description": "每幅图形绕各自版心中心顺时针旋转的角度（默认 0）：横长图配竖向版心时用 270（图顶朝左），落版宽高随之互换；图号仍落在图形正下方",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
           },
           "export_pdf": {
             "type": "boolean",

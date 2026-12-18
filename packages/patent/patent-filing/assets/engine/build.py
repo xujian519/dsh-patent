@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 import os
@@ -429,6 +430,57 @@ def _first_shape_y_scale(svg_text: str, viewport: dict) -> float | None:
     return None
 
 
+def _file_sha256(path: Path) -> str:
+    """文件字节的 sha256（小写十六进制）。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _canonical_json(value) -> str:
+    """键排序、无多余空白的 JSON，用于跨调用稳定的布局摘要。"""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _svg_caption_in_image(svg_text: str | None) -> bool:
+    """源图内是否带可见图号角色或图号追踪 metadata。"""
+    if svg_text is None:
+        return False
+    return bool(
+        re.search(r"""<text\b[^>]*\bdata-dsh-role\s*=\s*["'][^"']*\bcaption\b""", svg_text, re.IGNORECASE)
+        or re.search(r"""\bdata-dsh-caption\s*=""", svg_text, re.IGNORECASE)
+    )
+
+
+def section_box_mm(doc, section_index: int) -> dict:
+    """模板该节的实际版心（毫米）：纸张尺寸与页宽/页高减去页边距后的可用区。"""
+    try:
+        section = doc.sections[section_index]
+        page_width = float(section.page_width) / 36000.0
+        page_height = float(section.page_height) / 36000.0
+        left = float(section.left_margin) / 36000.0
+        right = float(section.right_margin) / 36000.0
+        top = float(section.top_margin) / 36000.0
+        bottom = float(section.bottom_margin) / 36000.0
+    except (IndexError, TypeError, ValueError) as exc:
+        raise SystemExit(f"模板第 {section_index + 1} 节的纸张与页边距无法读取：{exc}") from exc
+    area_width = page_width - left - right
+    area_height = page_height - top - bottom
+    if page_width <= 0 or page_height <= 0 or area_width <= 0 or area_height <= 0:
+        raise SystemExit(
+            f"模板第 {section_index + 1} 节的版心不可用：纸张 {page_width:.2f}×{page_height:.2f} mm，"
+            f"可用区 {area_width:.2f}×{area_height:.2f} mm"
+        )
+    return {
+        "page_width_mm": page_width,
+        "page_height_mm": page_height,
+        "area_width_mm": area_width,
+        "area_height_mm": area_height,
+    }
+
+
 def _sidecar_font_size_mm(source: Path, generation_scale: float) -> float | None:
     """读取生成侧 ``figure-input.json`` 中声明的字号（毫米，换算到 SVG 根坐标）。"""
     candidates = [
@@ -517,15 +569,20 @@ def inspect_figure_source(source: Path | None, prepared: Path) -> dict:
     elif text_metrics is not None and text_metrics["min_font_mm"] is not None:
         font_size_mm = text_metrics["min_font_mm"]
         font_size_source = "svg-text"
+    source_ref_path = source if source is not None and source.is_file() else prepared
+    source_ref = f"sha256:{_file_sha256(source_ref_path)}"
     # 准备位图的纵横比决定落版尺寸；源摘要的物理尺寸决定落版缩放比的分母。
     effective_aspect = native_height_mm / native_width_mm if native_width_mm > 0 else 0.0
     return {
         "source": summary,
         "aspect": effective_aspect,
         "source_width_mm": summary["width_mm"],
+        "source_height_mm": summary["height_mm"],
         "scale_source": "svg-viewport" if summary["kind"] == "svg" else "raster-dpi",
         "font_size_mm": font_size_mm,
         "font_size_source": font_size_source,
+        "source_ref": source_ref,
+        "caption_in_image": _svg_caption_in_image(svg_text),
     }
 
 
@@ -533,23 +590,59 @@ def place_figure(
     sec: dict,
     image: Path,
     source: Path | None,
-    spec: dict,
+    template_box: dict,
+    role: str,
 ) -> tuple[float, dict]:
-    """按节级 box 或模板宽度计算落版尺寸，返回宽度（厘米）与度量记录。"""
+    """按模板实际版心（或节级 box 与版心取小）适配图形，返回宽度（厘米）与度量记录。"""
     info = inspect_figure_source(source, image)
-    aspect = info["aspect"]
+    source_width = float(info["source_width_mm"])
+    source_height = float(info["source_height_mm"])
+    if not math.isfinite(source_width) or not math.isfinite(source_height) or source_width <= 0 or source_height <= 0:
+        raise SystemExit(f"附图源件尺寸不可用：{info['source']['path']}（{source_width!r}×{source_height!r} mm）")
     box = sec.get("figure_box_mm")
     if box is not None:
-        box_w, box_h = float(box[0]), float(box[1])
-        placed_w = min(box_w, box_h / aspect)
-        placed_h = placed_w * aspect
+        page_w, page_h = float(box[0]), float(box[1])
+        box_w = min(page_w, template_box["area_width_mm"])
+        box_h = min(page_h, template_box["area_height_mm"])
         width_basis = "section-box"
     else:
-        placed_w = float(spec["figure_width_cm"]) * 10.0
-        placed_h = placed_w * aspect
+        page_w = template_box["page_width_mm"]
+        page_h = template_box["page_height_mm"]
+        box_w = template_box["area_width_mm"]
+        box_h = template_box["area_height_mm"]
         width_basis = "template-width"
-    source_width = info["source_width_mm"]
-    placed_scale = placed_w / source_width if source_width > 0 else 0.0
+    rotation = 0
+    quarter_turn = rotation in (90, 270)
+    aspect = float(info["aspect"]) if float(info["aspect"]) > 0 else source_height / source_width
+    if quarter_turn:
+        placed_h = min(box_w, box_h * aspect)
+        placed_w = placed_h / aspect
+    else:
+        placed_w = min(box_w, box_h / aspect)
+        placed_h = placed_w * aspect
+    placed_scale = placed_w / source_width if not quarter_turn else placed_h / source_width
+    offset_x = (box_w - placed_w) / 2.0
+    offset_y = (box_h - placed_h) / 2.0 if box is not None else 0.0
+    caption_role = "in-image" if info["caption_in_image"] else "none"
+    layout = {
+        "role": role,
+        "page_policy": "abstract-box" if role == "abstract-view" else "document-one-per-page",
+        "rotation_deg": rotation,
+        "caption_role": caption_role,
+        "page_width_mm": round(page_w, 4),
+        "page_height_mm": round(page_h, 4),
+        "area_width_mm": round(box_w, 4),
+        "area_height_mm": round(box_h, 4),
+        "source_width_mm": round(source_width, 4),
+        "source_height_mm": round(source_height, 4),
+        "placed_width_mm": round(placed_w, 4),
+        "placed_height_mm": round(placed_h, 4),
+        "scale": round(placed_scale, 6),
+        "translate_x_mm": round(offset_x, 4),
+        "translate_y_mm": round(offset_y, 4),
+        "source_ref": info["source_ref"],
+    }
+    layout["layout_digest"] = f"sha256:{hashlib.sha256(_canonical_json(layout).encode('utf-8')).hexdigest()}"
     source_font = info["font_size_mm"]
     paper_font = source_font * placed_scale if source_font is not None else None
     metric = {
@@ -563,6 +656,7 @@ def place_figure(
         "font_size_source": info["font_size_source"],
         "paper_char_height_mm": None,
         "char_height_source": "not-measured",
+        "layout": layout,
     }
     if box is not None:
         metric["box_mm"] = [float(box[0]), float(box[1])]
@@ -959,7 +1053,14 @@ def build(
                     tpl.insert(None if anchor is None else anchor, page_break(style))
                 source_raw = source_figures[figure_index] if 0 <= figure_index < len(source_figures) else None
                 source_path = Path(source_raw) if isinstance(source_raw, str) and source_raw else None
-                width_cm, metric = place_figure(sec, Path(image), source_path, spec)
+                role = "abstract-view" if sec["key"] == "abstract_figure" else "main-page"
+                width_cm, metric = place_figure(
+                    sec,
+                    Path(image),
+                    source_path,
+                    section_box_mm(tpl.doc, i),
+                    role,
+                )
                 metric = {
                     "section": sec["key"],
                     "figure_index": figure_index,

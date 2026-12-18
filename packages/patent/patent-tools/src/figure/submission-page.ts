@@ -21,24 +21,23 @@ import { captionMetadataElement, stripCaptionMetadata, stripCaptionText } from '
 import { parseLengthMm, resolveSvgViewport } from './svg-viewport.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 import type { OfficeProfile, TargetOffice } from './office-profile.ts'
+import {
+  assertFigureBodyInput,
+  fitFigureInArea,
+  MAX_PAGE_SCALE,
+  MIN_SHEET_SCALE,
+  summarizeFigureLayout,
+} from './figure-layout.ts'
+import type { FigureLayoutSummary, SubmissionRotation } from './figure-layout.ts'
 
-/** 落版放大的上限，避免极小的图形被放大到失真的尺寸。单幅落版与拼版共用。 */
-export const MAX_PAGE_SCALE = 4
-
-/** 单幅缩小到该比例以下时提示图面细节多半不可辨（放大不受此限）。单幅落版与拼版共用。 */
-export const MIN_SHEET_SCALE = 0.25
+export { MAX_PAGE_SCALE, MIN_SHEET_SCALE, scaleFigureSize, SUBMISSION_ROTATIONS } from './figure-layout.ts'
+export type { PlacedFigureSize, SubmissionRotation } from './figure-layout.ts'
 
 /** 图号字高默认值（毫米）。 */
 export const DEFAULT_CAPTION_FONT_MM = 4
 
 /** 图号与图形之间的间距默认值（毫米）。 */
 export const DEFAULT_CAPTION_GAP_MM = 3
-
-/** 落版支持的旋转角（度）；只取直角，避免斜置后墨迹越出幅面。 */
-export const SUBMISSION_ROTATIONS = [0, 90, 180, 270] as const
-
-/** 落版旋转角。 */
-export type SubmissionRotation = (typeof SUBMISSION_ROTATIONS)[number]
 
 /**
  * 落版旋转角与中国指南的朝向要求不一致时的提示。
@@ -158,40 +157,6 @@ export function resolveCaptionSizes(input: { captionFontMm?: number | undefined;
     }
   }
   return { captionFontMm, captionGapMm }
-}
-
-/** 图形落版后的缩放尺寸与旋转占位尺寸（毫米）。 */
-export type PlacedFigureSize = {
-  /** 缩放后的图形宽。 */
-  scaledWidthMm: number
-  /** 缩放后的图形高。 */
-  scaledHeightMm: number
-  /** 旋转 90/270 度后占位的宽。 */
-  placedWidthMm: number
-  /** 旋转 90/270 度后占位的高。 */
-  placedHeightMm: number
-}
-
-/**
- * 按缩放比与旋转角换算图形的落版尺寸。单幅落版与拼版共用。
- * @param size - 图形原始宽高（毫米）。
- * @param pageScale - 落版缩放比。
- * @param quarterTurn - 是否旋转 90 或 270 度。
- * @returns 缩放后的宽高与旋转后的占位宽高（毫米）。
- */
-export function scaleFigureSize(
-  size: { widthMm: number; heightMm: number },
-  pageScale: number,
-  quarterTurn: boolean,
-): PlacedFigureSize {
-  const scaledWidthMm = size.widthMm * pageScale
-  const scaledHeightMm = size.heightMm * pageScale
-  return {
-    scaledWidthMm,
-    scaledHeightMm,
-    placedWidthMm: quarterTurn ? scaledHeightMm : scaledWidthMm,
-    placedHeightMm: quarterTurn ? scaledWidthMm : scaledHeightMm,
-  }
 }
 
 /** 落版页内可见图号文本的轻量扫描：注释与不参与渲染的定义块先剥离。 */
@@ -368,6 +333,8 @@ export type SubmissionLayout = {
   caption?: string
   /** 落版页实际可见的图号整数；未标注时缺省。 */
   visibleFigureNumbers?: number[]
+  /** 与拼版页、摘要视图逐项对照的落版记录；手工构造度量时缺省。 */
+  layout?: FigureLayoutSummary
   /**
    * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
    */
@@ -380,6 +347,8 @@ export type SubmissionPageResult = {
   svg: string
   /** 落版尺寸。 */
   metrics: SubmissionPageMetrics
+  /** 与拼版页、摘要视图可比对的落版记录（角色、变换、图号、留白与摘要）。 */
+  layout: FigureLayoutSummary
   /** 落版提示（尺寸声明缺失、放大被截断等）。 */
   warnings: string[]
   /** 落版页实际可见的图号文本。 */
@@ -391,11 +360,13 @@ export type SubmissionPageResult = {
 /**
  * 解析图形 SVG 的物理尺寸、viewBox 与内部内容。
  * @param svgText - 图形 SVG 文本。
+ * @param where - 动作名，用于拒绝已落版页面的错误定位。
  * @returns 尺寸与内部内容。
- * @throws SvgAnnotateError 非 SVG、含不安全结构或尺寸不可解析时。
+ * @throws SvgAnnotateError 非 SVG、含不安全结构、尺寸不可解析或输入是已落版页/摘要视图时。
  */
-export function parseDrawingSvg(svgText: string): { geometry: SvgGeometry; warnings: string[] } {
+export function parseDrawingSvg(svgText: string, where = '落版：'): { geometry: SvgGeometry; warnings: string[] } {
   assertSafeSvg(svgText, DEFAULT_SVG_MAX_BYTES)
+  assertFigureBodyInput(svgText, where)
   const openTag = /<svg\b[^>]*>/i.exec(svgText)?.[0]
   const closeIndex = svgText.toLowerCase().lastIndexOf('</svg>')
   /* v8 ignore next 2 -- assertSafeSvg already requires both the <svg…> open tag and </svg>. */
@@ -451,21 +422,22 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   // 90/270 交换图形的占位宽高：缩放比必须按旋转**后**的占位算，否则转过来的图形
   // 会越出可绘图区。旋转绕绘图区中心（该中心与旋转角无关），故未旋转的摆放框
   // 仍以同一中心定位，旋转后自然落成居中的旋转框。
-  const quarterTurn = rotateDeg === 90 || rotateDeg === 270
-  const boundingWidthMm = quarterTurn ? geometry.heightMm : geometry.widthMm
-  const boundingHeightMm = quarterTurn ? geometry.widthMm : geometry.heightMm
-
-  const rawScale = Math.min(areaWidthMm / boundingWidthMm, figureAreaHeightMm / boundingHeightMm)
-  const pageScale = Math.min(rawScale, MAX_PAGE_SCALE)
+  const fit = fitFigureInArea({
+    sourceWidthMm: geometry.widthMm,
+    sourceHeightMm: geometry.heightMm,
+    areaWidthMm,
+    areaHeightMm: figureAreaHeightMm,
+    rotateDeg,
+  })
+  const { rawScale, pageScale, placedWidthMm, placedHeightMm } = fit
   if (rawScale > MAX_PAGE_SCALE) {
     warnings.push(`图形相对幅面过小，落版放大被限制在 ${MAX_PAGE_SCALE} 倍；请核对图面细节是否仍可辨`)
   }
   if (pageScale < MIN_SHEET_SCALE) {
     warnings.push(`图面缩小到原尺寸的 ${(pageScale * 100).toFixed(0)}%：图面字高与线宽多半已不可辨，请分页或精简图面`)
   }
-  const { scaledWidthMm, scaledHeightMm, placedWidthMm, placedHeightMm } = scaleFigureSize(geometry, pageScale, quarterTurn)
-  const placeX = profile.margins.leftMm + (areaWidthMm - scaledWidthMm) / 2
-  const placeY = profile.margins.topMm + (figureAreaHeightMm - scaledHeightMm) / 2
+  const placeX = profile.margins.leftMm + fit.offsetXMm
+  const placeY = profile.margins.topMm + fit.offsetYMm
   const centerX = profile.margins.leftMm + areaWidthMm / 2
   const centerY = profile.margins.topMm + figureAreaHeightMm / 2
   const scaleX = geometry.userUnitToMmX
@@ -515,9 +487,27 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
   }
   const svg = lines.join('\n')
   const visible = visibleCaptionRange(svg, profile)
+  const layout = summarizeFigureLayout({
+    role: 'main-page',
+    pagePolicy: 'single-page',
+    rotationDeg: rotateDeg,
+    captionRole: caption === undefined ? 'none' : 'page',
+    pageWidthMm: profile.paper.widthMm,
+    pageHeightMm: profile.paper.heightMm,
+    areaWidthMm,
+    areaHeightMm: figureAreaHeightMm,
+    sourceWidthMm: geometry.widthMm,
+    sourceHeightMm: geometry.heightMm,
+    placedWidthMm,
+    placedHeightMm,
+    pageScale,
+    offsetXMm: fit.offsetXMm,
+    offsetYMm: fit.offsetYMm,
+  }, input.drawingSvg)
   return {
     svg,
     metrics,
+    layout,
     warnings,
     visibleCaptions: visible.captions,
     visibleFigureNumbers: visible.figureNumbers,

@@ -346,6 +346,55 @@ describe('buildFiling', () => {
     }
   })
 
+  it('rejects placement layout metrics that overflow the usable area', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-layout-'))
+    const figure = join(outDir, 'fig1.png')
+    writeFileSync(figure, 'png')
+    const layout = {
+      role: 'main-page',
+      page_policy: 'document-one-per-page',
+      rotation_deg: 0,
+      caption_role: 'none',
+      page_width_mm: 210,
+      page_height_mm: 297,
+      area_width_mm: 146.5086,
+      area_height_mm: 246.23,
+      source_width_mm: 100,
+      source_height_mm: 400,
+      placed_width_mm: 100,
+      placed_height_mm: 400,
+      scale: 1,
+      translate_x_mm: 23.25,
+      translate_y_mm: 0,
+      source_ref: `sha256:${'a'.repeat(64)}`,
+      layout_digest: `sha256:${'b'.repeat(64)}`,
+    }
+    const metric = {
+      section: 'figures',
+      figure_index: 0,
+      figure_number: 1,
+      width_basis: 'template-width',
+      placed_width_mm: 100,
+      placed_height_mm: 400,
+      placed_scale: 1,
+      scale_source: 'raster-dpi',
+      source: { kind: 'raster', path: figure, width_mm: 100, height_mm: 400, has_generation_metadata: false },
+      font_size_source: 'not-measured',
+      char_height_source: 'not-measured',
+      layout,
+    }
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'layout', outputDir: outDir },
+        buildOptions(answering({ 'build.py': buildReport({ figure_metrics: [metric] }) }).spawner),
+        outDir,
+        new AbortController().signal,
+      )).rejects.toMatchObject({ code: 'filing_figure_layout_invalid' })
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
   it('warns in review for an unmeasured abstract font and stays quiet for an acceptable one', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-review-font-'))
     const figure = join(outDir, 'fig1.png')
@@ -1208,6 +1257,29 @@ describe('figure caption gate', () => {
       await expect(buildFiling(input, { ...buildOptions(spawner), captionGate: 'error' }, dir, new AbortController().signal))
         .rejects.toThrow(/附图缺少图号证据：.*a\.svg、.*b\.svg/)
       expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('warns when a source SVG is an already laid-out figure page', async () => {
+    const laid = CAPTIONED_SVG.replace(
+      '<svg xmlns="http://www.w3.org/2000/svg"',
+      '<svg xmlns="http://www.w3.org/2000/svg" data-dsh-figure-role="main-page"',
+    ).replace(
+      'viewBox="0 0 100 100">',
+      'viewBox="0 0 100 100"><!-- 附图落版页：幅面与页边距按目标法域规格 -->',
+    )
+    const { dir, figure } = scene(laid)
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'laid', outputDir: dir },
+        { ...buildOptions(spawner), captionGate: 'error' },
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.warnings.some(warning => warning.includes('已落版页/摘要视图') && warning.includes('双重缩放'))).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -18,6 +18,8 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { InkscapeExportSpec } from '../src/figure/inkscape-renderer.ts'
+import { officeProfile } from '../src/figure/office-profile.ts'
+import { buildSubmissionPage } from '../src/figure/submission-page.ts'
 import { createAssemblePatentFiguresTool } from '../src/tool/assemble-patent-figures.ts'
 import type { AssemblePatentFiguresDeps, AssemblePatentFiguresOutput } from '../src/tool/assemble-patent-figures.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -921,6 +923,174 @@ describe('assemble_patent_figures', () => {
       })
       expect(empty.isError).toBe(true)
       expect(text(empty)).toContain('figures 不能为空')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('拒绝已落版 A4 页与摘要视图作为拼版输入，避免整页再缩、重复图号与裁边', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const page = buildSubmissionPage({
+        drawingSvg: portrait(1),
+        profile: officeProfile('cnipa'),
+        caption: '图1',
+      })
+      writeFileSync(join(cwd, 'page.svg'), page.svg)
+      const laid = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-laid'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['page.svg']), output_dir: 'out', abstract_figure: 1 },
+      })
+      expect(laid.isError).toBe(true)
+      expect(text(laid)).toContain('已落版的主图页')
+      expect(text(laid)).toContain('双重缩放')
+      expect(existsSync(join(cwd, 'out', 'figure-sheet-1.svg'))).toBe(false)
+
+      writeFileSync(join(cwd, 'abstract.svg'), [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="60mm" viewBox="0 0 40 60">',
+        '  <!-- 摘要附图：40×60 毫米版心，不画图号与页码 -->',
+        '  <g/>',
+        '</svg>',
+      ].join('\n'))
+      const abstractInput = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-laid-abstract'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['abstract.svg']), output_dir: 'out' },
+      })
+      expect(abstractInput.isError).toBe(true)
+      expect(text(abstractInput)).toContain('已落版的摘要视图')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('rotate_deg 与单幅落版共享口径：270 图顶朝左且适配，90 给出方向提示，非法值拒绝', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const wide = '<svg xmlns="http://www.w3.org/2000/svg" width="400mm" height="100mm" viewBox="0 0 400 100"><g/></svg>'
+      const tall = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="800mm" viewBox="0 0 100 800"><g/></svg>'
+      writeFileSync(join(cwd, 'wide.svg'), wide)
+      writeFileSync(join(cwd, 'tall.svg'), tall)
+      const plain = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-rot-0'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['wide.svg']), output_dir: 'out' },
+      })
+      expect(plain.isError).toBe(false)
+      const plainValue = (plain as { value: AssemblePatentFiguresOutput }).value
+      expect(plainValue.pages[0]?.layouts[0]?.rotationDeg).toBe(0)
+      expect(plainValue.pages[0]!.layouts[0]!.placedWidthMm).toBeGreaterThan(plainValue.pages[0]!.layouts[0]!.placedHeightMm)
+
+      const leftFacing = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-rot-270'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['wide.svg']), output_dir: 'out', rotate_deg: 270, abstract_figure: 1 },
+      })
+      expect(leftFacing.isError).toBe(false)
+      const leftValue = (leftFacing as { value: AssemblePatentFiguresOutput }).value
+      const pageLayout = leftValue.pages[0]!.layouts[0]!
+      expect(pageLayout.rotationDeg).toBe(270)
+      expect(pageLayout.placedHeightMm).toBeGreaterThan(pageLayout.placedWidthMm)
+      expect(pageLayout.placedWidthMm).toBeLessThanOrEqual(pageLayout.areaWidthMm)
+      expect(pageLayout.placedHeightMm).toBeLessThanOrEqual(pageLayout.areaHeightMm)
+      expect(leftValue.abstractFigure?.layout.rotationDeg).toBe(270)
+      expect(leftValue.abstractFigure?.layout.pagePolicy).toBe('abstract-box')
+      expect(leftValue.warnings.join('\n')).not.toContain('图顶朝右')
+      const abstractSvg = readFileSync(join(cwd, 'out', 'abstract-figure.svg'), 'utf8')
+      expect(abstractSvg).toContain('rotate(270)')
+      expect(abstractSvg).not.toContain('sheet-number')
+
+      const wrongWay = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-rot-90'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['wide.svg']), output_dir: 'out', rotate_deg: 90, abstract_figure: 1 },
+      })
+      expect(wrongWay.isError).toBe(false)
+      expect(text(wrongWay)).toContain('图顶朝右')
+      expect(text(wrongWay)).toContain('摘要附图：顺时针 90°')
+
+      const tallPage = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-rot-tall'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['tall.svg']), output_dir: 'out' },
+      })
+      expect(tallPage.isError).toBe(false)
+      const tallLayout = (tallPage as { value: AssemblePatentFiguresOutput }).value.pages[0]!.layouts[0]!
+      expect(tallLayout.placedHeightMm).toBeLessThanOrEqual(tallLayout.areaHeightMm)
+      expect(tallLayout.placedWidthMm).toBeLessThan(tallLayout.areaWidthMm)
+      expect(tallLayout.placedHeightMm).toBeCloseTo(tallLayout.areaHeightMm, 6)
+
+      const invalid = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-rot-bad'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['wide.svg']), output_dir: 'out', rotate_deg: 45 },
+      })
+      expect(invalid.isError).toBe(true)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('拼版页与摘要逐幅记录布局摘要和原图引用，策略区分 packed-sheet 与 abstract-box', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      writeFileSync(join(cwd, 'fig1.svg'), portrait(1))
+      writeFileSync(join(cwd, 'fig2.svg'), portrait(2))
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-layouts'),
+        name: 'assemble_patent_figures',
+        arguments: {
+          figures: figures(['fig1.svg', 'fig2.svg']),
+          output_dir: 'out',
+          figures_per_sheet: 2,
+          abstract_figure: 1,
+          body_font_size: 3.5,
+        },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      const layouts = value.pages[0]!.layouts
+      expect(layouts).toHaveLength(2)
+      expect(layouts.map(layout => layout.role)).toEqual(['main-page', 'main-page'])
+      expect(layouts.map(layout => layout.pagePolicy)).toEqual(['packed-sheet', 'packed-sheet'])
+      expect(layouts.map(layout => layout.captionRole)).toEqual(['page', 'page'])
+      expect(layouts.map(layout => layout.sourceRef)).toEqual([
+        expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+        expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+      ])
+      expect(layouts[0]?.sourceRef).not.toBe(layouts[1]?.sourceRef)
+      expect(layouts[0]?.layoutDigest).not.toBe(layouts[1]?.layoutDigest)
+      const abstractLayout = value.abstractFigure?.layout
+      expect(abstractLayout).toBeDefined()
+      expect(abstractLayout).toMatchObject({
+        role: 'abstract-view',
+        pagePolicy: 'abstract-box',
+        captionRole: 'none',
+        rotationDeg: 0,
+      })
+      expect(abstractLayout?.sourceRef).toBe(layouts[0]?.sourceRef)
+      expect(abstractLayout?.layoutDigest).not.toBe(layouts[0]?.layoutDigest)
+      expect(abstractLayout?.pageWidthMm).toBe(40)
+      expect(abstractLayout?.pageHeightMm).toBe(60)
+      expect(abstractLayout?.sourceWidthMm).toBe(100)
+      expect(abstractLayout?.sourceHeightMm).toBe(150)
+      expect(abstractLayout?.placedWidthMm).toBeLessThanOrEqual(40)
+      expect(abstractLayout?.placedHeightMm).toBeLessThanOrEqual(60)
+      const sheetSvg = readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')
+      expect(sheetSvg).not.toContain('sheet-number')
+      expect(sheetSvg.match(/data-dsh-role="caption"/g)).toHaveLength(2)
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }

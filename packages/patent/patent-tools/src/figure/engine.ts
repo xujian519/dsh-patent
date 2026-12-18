@@ -93,6 +93,21 @@ export type {
   SheetFigureInput,
   SheetFigureMetrics,
 } from './submission-sheet.ts'
+export {
+  assertFigureBodyInput,
+  detectLaidOutFigure,
+  fitFigureInArea,
+  summarizeFigureLayout,
+} from './figure-layout.ts'
+export type {
+  FigureCaptionRole,
+  FigureFit,
+  FigureFitInput,
+  FigureLayoutFields,
+  FigureLayoutRole,
+  FigureLayoutSummary,
+  FigurePagePolicy,
+} from './figure-layout.ts'
 export { renderWithVizWasm, vizLoadFailureMessage } from './viz-wasm-renderer.ts'
 export { pickRenderer } from './render-selector.ts'
 export type { FigureRendererMode } from './render-selector.ts'

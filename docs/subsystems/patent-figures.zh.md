@@ -21,11 +21,11 @@
 
 1. **输入** —— 结构化块、矢量几何或原始 DOT；`panels` 生成共享标号系列的多张面板。
 2. **渲染** —— Graphviz 走内置 WASM 引擎或 `dot` 子进程；矢量图型直接构建 SVG 片段。
-3. **落版** —— `buildSubmissionPage` 把图形放到法域幅面、绘制图号，并返回 `pageScale`、占位尺寸与字高。
+3. **落版** —— `buildSubmissionPage`、`buildFigureSheet` 与 `buildAbstractFigure` 共用 `figure/figure-layout`，区分图形本体、主图页和摘要视图。每个结果记录角色、页面策略（`single-page`、`packed-sheet`、`document-one-per-page` 或 `abstract-box`）、旋转、图号角色（`page`、`in-image` 或 `none`）、纸张与可用区尺寸、偏移、实际嵌入尺寸、原图引用 `sourceRef` 与 `layoutDigest`；同一图形本体用于主图页和摘要视图时 `sourceRef` 相同，各版式的布局摘要不同。已落版的主图页或摘要视图再作为图形本体传入会被拒绝，避免双重缩放、重复图号与裁边；横长图与超高图按旋转后的占位等比适配，`assemble_patent_figures` 的 `rotate_deg` 沿用同一套旋转规则。
 4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉与可选的线宽代理。剖面线碰撞按 `data-dsh-hatch-group` 只归并同一零件的轮廓、孔环与共用 `part_group` 的轮廓，没有共享 `part_group` 的不同零件即使剖面线参数相同也各自成组；标了 `data-dsh-role="centerline"` 的线段不参与剖面线识别。两个生成工具把每张复核过的落版 SVG 以 `{ path, checkedSvgSha256 }` 记进 `checkedSvgs`，哈希取落版之后、文字转路径之前；复核被跳过或未执行时不写条目，`checkedSvgs` 缺失或为空都不等于通过。
 5. **文字转路径** —— 开启 `figureTextToPath` 时由 Inkscape 把 `<text>` 换成轮廓，图号 metadata 随图保留。
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
-7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX；页码由文档层提供。
+7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX 的模板实际版心（纸张尺寸减页边距），不再用固定宽度：超高图按可用高度收缩，横长图不越出可用宽度。每条落版记录带 `role`、`page_policy: document-one-per-page`（拼版路径保持 `packed-sheet`）、`caption_role`、旋转、纸张/可用区/占位毫米、`source_ref` 与 `layout_digest`；同一幅图同时进主图与摘要时共用 `source_ref` 且布局摘要不同，旧引擎缺少落版记录的报告保持可读。页码由文档层提供。
 
 ## 库入口
 
@@ -37,7 +37,7 @@
 
 ## 图号证据
 
-可见图号是图形下方的 `<text data-dsh-role="caption">`。成文前按图序期望「图N」核对可见图号范围与唯一性：隐藏、裁切、重复、图1A/1B 静默改号、非 caption 文字与期望不符都不放行，并核对验收绑定图号与最终图面复核。落版页另写 `<metadata data-dsh-caption="图N"/>`，`outlineSvgText` 在 Inkscape 丢掉它时补回；metadata 只辅助文字转路径后的追踪，纯 metadata 没有图形证据时失败，带轮廓证据的图须绑定图号一致且最终图面复核通过。`captionInImage` 只表达图号在图内的来源声明：位图或仅声明来源时记未评估，按 `figureCaptionGate` 提示或拒绝。`assemble_patent_figures` 拒绝源图自带图号与图序不一致的输入，落版与拼版结果报告可见图号范围。图号由文档承载时核对 `word/document.xml` 中图号段落紧随对应附图、顺序完整且不与图内图号重复绘制；`verify_patent_filing` 看不到嵌入图片里的图号，成文门禁仍是图内图号的核验点。
+可见图号是图形下方的 `<text data-dsh-role="caption">`。成文前按图序期望「图N」核对可见图号范围与唯一性：隐藏、裁切、重复、图1A/1B 静默改号、非 caption 文字与期望不符都不放行，并核对验收绑定图号与最终图面复核。落版页另写 `<metadata data-dsh-caption="图N"/>`，`outlineSvgText` 在 Inkscape 丢掉它时补回；metadata 只辅助文字转路径后的追踪，纯 metadata 没有图形证据时失败，带轮廓证据的图须绑定图号一致且最终图面复核通过。`captionInImage` 只表达图号在图内的来源声明：位图或仅声明来源时记未评估，按 `figureCaptionGate` 提示或拒绝。`assemble_patent_figures` 拒绝源图自带图号与图序不一致的输入，`buildFigureSheet` 同时拒绝源图已有图号又传入新图号的输入，避免重复绘制图号；落版与拼版结果报告可见图号范围与图号承载方（`captionRole`）。图号由文档承载时核对 `word/document.xml` 中图号段落紧随对应附图、顺序完整且不与图内图号重复绘制；`verify_patent_filing` 看不到嵌入图片里的图号，成文门禁仍是图内图号的核验点。
 
 ## 附图体例
 

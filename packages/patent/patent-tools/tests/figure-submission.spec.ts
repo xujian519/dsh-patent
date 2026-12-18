@@ -301,22 +301,96 @@ describe('submission-page：落版', () => {
     // 故放大后图形上移、y 的增量小于「间距+字高」的增量。
     expect(read(buildSubmissionPage({ ...base, captionFontMm: 5, captionGapMm: 6 }).svg, '图1')).toEqual({ font: 5, y: 243 })
   })
-  it('在根节点写入图号证据 metadata，重复落版只留一枚', () => {
-    const base = { drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa'), caption: '图1' }
-    const first = buildSubmissionPage(base)
-    expect(first.svg).toContain('<metadata data-dsh-caption="图1"/>')
-    expect(first.svg.match(/data-dsh-role="caption"/g)).toHaveLength(1)
-    const second = buildSubmissionPage({ ...base, drawingSvg: first.svg })
-    expect(second.svg.match(/data-dsh-caption="图1"/g)).toHaveLength(1)
-    // 可见图号同样只留本次写入的一行，不能把上一轮的「图1」嵌进正文。
-    expect(second.svg.match(/data-dsh-role="caption"/g)).toHaveLength(1)
-    expect(second.svg.match(/>图1<\/text>/g)).toHaveLength(1)
+  it('在根节点写入图号证据 metadata，图形本体带陈旧图号时只留本次写入的一枚', () => {
+    const body = GRAPHVIZ_SVG.replace(
+      '<g>',
+      '<metadata data-dsh-caption="图9"/><text data-dsh-role="caption">图9</text><g>',
+    )
+    const page = buildSubmissionPage({ drawingSvg: body, profile: officeProfile('cnipa'), caption: '图1' })
+    expect(page.svg).toContain('<metadata data-dsh-caption="图1"/>')
+    expect(page.svg).not.toContain('图9')
+    expect(page.svg.match(/data-dsh-role="caption"/g)).toHaveLength(1)
+    expect(page.svg.match(/>图1<\/text>/g)).toHaveLength(1)
   })
 
-  it('无图号时删去已有证据，陈旧 metadata 不能冒充图号', () => {
-    const captioned = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile: officeProfile('cnipa'), caption: '图1' })
-    const relaid = buildSubmissionPage({ drawingSvg: captioned.svg, profile: officeProfile('cnipa') })
+  it('无图号时删去陈旧 metadata，不能冒充图号', () => {
+    const body = GRAPHVIZ_SVG.replace('<g>', '<metadata data-dsh-caption="图9"/><g>')
+    const relaid = buildSubmissionPage({ drawingSvg: body, profile: officeProfile('cnipa') })
     expect(relaid.svg).not.toContain('data-dsh-caption')
+  })
+
+  it('拒绝已落版主图页与摘要视图再次落版，避免双重缩放、重复图号与裁边', () => {
+    const profile = officeProfile('cnipa')
+    const page = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile, caption: '图1' })
+    expect(() => buildSubmissionPage({ drawingSvg: page.svg, profile })).toThrow(SvgAnnotateError)
+    expect(() => buildSubmissionPage({ drawingSvg: page.svg, profile })).toThrow(/已落版的主图页/)
+    expect(() => buildSubmissionPage({ drawingSvg: page.svg, profile })).toThrow(/双重缩放/)
+    const marked = GRAPHVIZ_SVG.replace('<svg ', '<svg data-dsh-figure-role="main-page" ')
+    expect(() => buildSubmissionPage({ drawingSvg: marked, profile })).toThrow(/已落版的主图页/)
+    const markedAbstract = GRAPHVIZ_SVG.replace('<svg ', '<svg data-dsh-figure-role="abstract-view" ')
+    expect(() => parseDrawingSvg(markedAbstract)).toThrow(/已落版的摘要视图/)
+    const abstractView = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="60mm" viewBox="0 0 40 60">',
+      '  <!-- 摘要附图：40×60 毫米版心，不画图号与页码 -->',
+      '  <g/>',
+      '</svg>',
+    ].join('\n')
+    expect(() => parseDrawingSvg(abstractView)).toThrow(/已落版的摘要视图/)
+  })
+
+  it('落版记录逐项给出角色、策略、图号角色、旋转、留白、尺寸与摘要', () => {
+    const profile = officeProfile('cnipa')
+    const page = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile, caption: '图1' })
+    expect(page.layout).toMatchObject({
+      role: 'main-page',
+      pagePolicy: 'single-page',
+      rotationDeg: 0,
+      captionRole: 'page',
+      pageWidthMm: 210,
+      pageHeightMm: 297,
+      areaWidthMm: 170,
+      areaHeightMm: 250,
+    })
+    expect(page.layout.sourceRef).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(page.layout.layoutDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(page.layout.sourceWidthMm).toBeCloseTo(page.metrics.drawingWidthMm, 6)
+    expect(page.layout.sourceHeightMm).toBeCloseTo(page.metrics.drawingHeightMm, 6)
+    expect(page.layout.placedWidthMm).toBeCloseTo(page.metrics.placedWidthMm, 6)
+    expect(page.layout.placedHeightMm).toBeCloseTo(page.metrics.placedHeightMm, 6)
+    expect(page.layout.offsetXMm).toBeCloseTo((170 - page.metrics.placedWidthMm) / 2, 6)
+    expect(page.layout.offsetYMm).toBeCloseTo((250 - page.metrics.placedHeightMm) / 2, 6)
+    const uncaptioned = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile })
+    expect(uncaptioned.layout.captionRole).toBe('none')
+    expect(uncaptioned.layout.areaHeightMm).toBe(257)
+    expect(uncaptioned.layout.layoutDigest).not.toBe(page.layout.layoutDigest)
+    expect(buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile, caption: '图1' }).layout.layoutDigest)
+      .toBe(page.layout.layoutDigest)
+    const rotated = buildSubmissionPage({ drawingSvg: GRAPHVIZ_SVG, profile, caption: '图1', rotateDeg: 270 })
+    expect(rotated.layout.rotationDeg).toBe(270)
+    expect(rotated.layout.layoutDigest).not.toBe(page.layout.layoutDigest)
+  })
+
+  it('横长图与超高图按可绘图区等比适配，旋转 270 图顶朝左且不裁边', () => {
+    const profile = officeProfile('cnipa')
+    const boxed = (widthMm: number, heightMm: number): string =>
+      `<svg width="${String(widthMm)}mm" height="${String(heightMm)}mm" viewBox="0 0 ${String(widthMm)} ${String(heightMm)}" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="${String(widthMm)}" height="${String(heightMm)}" fill="none" stroke="#000000"/></svg>`
+    for (const rotateDeg of [0, 270] as const) {
+      const page = buildSubmissionPage({ drawingSvg: boxed(400, 100), profile, caption: '图1', rotateDeg })
+      expect(page.layout.placedWidthMm).toBeLessThanOrEqual(page.layout.areaWidthMm + 1e-9)
+      expect(page.layout.placedHeightMm).toBeLessThanOrEqual(page.layout.areaHeightMm + 1e-9)
+      expect(page.svg).not.toContain('data-dsh-role="sheet-number"')
+    }
+    const leftFacing = buildSubmissionPage({ drawingSvg: boxed(400, 100), profile, caption: '图1', rotateDeg: 270 })
+    const plain = buildSubmissionPage({ drawingSvg: boxed(400, 100), profile, caption: '图1' })
+    expect(leftFacing.layout.placedHeightMm).toBeGreaterThan(leftFacing.layout.placedWidthMm)
+    expect(leftFacing.layout.placedHeightMm / leftFacing.layout.placedWidthMm).toBeCloseTo(4, 6)
+    expect(leftFacing.layout.placedHeightMm).toBeGreaterThan(plain.layout.placedHeightMm)
+    expect(submissionRotationWarnings(profile, 270)).toEqual([])
+    expect(buildSubmissionPage({ drawingSvg: boxed(100, 800), profile, caption: '图1' }).layout).toMatchObject({
+      placedWidthMm: 31.25,
+      placedHeightMm: 250,
+      offsetYMm: 0,
+    })
   })
 })
 
@@ -394,6 +468,17 @@ describe('figure-submission：落版应用与布局核算', () => {
       const applied = await applySubmissionPage(target, plan, 'svg', warnings)
       expect(applied?.metrics.pageScale).toBe(4)
       expect(warnings[0]).toContain('落版：图形相对幅面过小')
+      expect(applied?.layout?.role).toBe('main-page')
+
+      await expect(applySubmissionPage(target, { ...plan, captionFontMm: 0 }, 'svg', []))
+        .rejects.toThrow(RangeError)
+
+      const laid = buildSubmissionPage({ drawingSvg: tiny, profile: plan.profile, caption: 'FIG. 1' })
+      writeFileSync(target, laid.svg, 'utf8')
+      await expect(applySubmissionPage(target, plan, 'svg', [])).rejects.toMatchObject({
+        code: 'invalid_tool_input',
+      })
+      await expect(applySubmissionPage(target, plan, 'svg', [])).rejects.toThrow(/已落版的主图页/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

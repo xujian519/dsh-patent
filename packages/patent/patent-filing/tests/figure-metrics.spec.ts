@@ -1,9 +1,55 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { parseFigureMetrics } from '../src/filing/figure-metrics.ts'
+import { figureLayoutIssues, parseFigureMetrics } from '../src/filing/figure-metrics.ts'
 import { PatentFilingError } from '../src/types.ts'
 
 type Raw = Record<string, JsonValue>
+
+const DIGEST_A = `sha256:${'a'.repeat(64)}`
+const DIGEST_B = `sha256:${'b'.repeat(64)}`
+
+/** 引擎报告的落版记录（主图默认；测试按需覆盖字段）。 */
+function placementLayout(overrides: Raw = {}): Raw {
+  return {
+    role: 'main-page',
+    page_policy: 'document-one-per-page',
+    rotation_deg: 0,
+    caption_role: 'none',
+    page_width_mm: 210,
+    page_height_mm: 297,
+    area_width_mm: 146.5086,
+    area_height_mm: 246.23,
+    source_width_mm: 100,
+    source_height_mm: 150,
+    placed_width_mm: 146.5086,
+    placed_height_mm: 219.7629,
+    scale: 1.465086,
+    translate_x_mm: 0,
+    translate_y_mm: 0,
+    source_ref: DIGEST_A,
+    layout_digest: DIGEST_B,
+    ...overrides,
+  }
+}
+
+/** 摘要视图的落版记录：与同图主图共用原图引用，布局摘要不同。 */
+function abstractLayout(overrides: Raw = {}): Raw {
+  return placementLayout({
+    role: 'abstract-view',
+    page_policy: 'abstract-box',
+    page_width_mm: 40,
+    page_height_mm: 60,
+    area_width_mm: 40,
+    area_height_mm: 60,
+    placed_width_mm: 40,
+    placed_height_mm: 60,
+    scale: 0.4,
+    translate_x_mm: 0,
+    translate_y_mm: 0,
+    layout_digest: `sha256:${'c'.repeat(64)}`,
+    ...overrides,
+  })
+}
 
 function source(overrides: Raw = {}): Raw {
   return {
@@ -70,6 +116,86 @@ describe('parseFigureMetrics', () => {
   it('rejects a metric without a source object', () => {
     const { source: _omitted, ...entry } = metric()
     expect(() => parseFigureMetrics([entry])).toThrow(/不是 JSON 对象/)
+  })
+
+  it('parses the optional placement layout and keeps old reports without one', () => {
+    expect(parseOne().layout).toBeUndefined()
+    const parsed = parseOne({ layout: placementLayout({ caption_role: 'in-image' }) })
+    expect(parsed.layout).toEqual({
+      role: 'main-page',
+      pagePolicy: 'document-one-per-page',
+      rotationDeg: 0,
+      captionRole: 'in-image',
+      pageWidthMm: 210,
+      pageHeightMm: 297,
+      areaWidthMm: 146.5086,
+      areaHeightMm: 246.23,
+      sourceWidthMm: 100,
+      sourceHeightMm: 150,
+      placedWidthMm: 146.5086,
+      placedHeightMm: 219.7629,
+      scale: 1.465086,
+      translateXMm: 0,
+      translateYMm: 0,
+      sourceRef: DIGEST_A,
+      layoutDigest: DIGEST_B,
+    })
+    expect(parseOne({ layout: null }).layout).toBeUndefined()
+  })
+
+  it('rejects malformed placement layouts', () => {
+    expect(() => parseOne({ layout: 'x' })).toThrow(/不是 JSON 对象/)
+    expect(() => parseOne({ layout: placementLayout({ role: 'sheet' }) })).toThrow(/role 非法/)
+    expect(() => parseOne({ layout: placementLayout({ page_policy: 'other' }) })).toThrow(/page_policy 非法/)
+    expect(() => parseOne({ layout: abstractLayout({ page_policy: 'document-one-per-page' }) }))
+      .toThrow(/与 role=abstract-view 不匹配/)
+    expect(() => parseOne({ layout: placementLayout({ rotation_deg: 45 }) })).toThrow(/rotation_deg 非法/)
+    expect(() => parseOne({ layout: placementLayout({ caption_role: 'other' }) })).toThrow(/caption_role 非法/)
+    expect(() => parseOne({ layout: placementLayout({ source_ref: 'sha256:short' }) })).toThrow(/source_ref 必须是/)
+    expect(() => parseOne({ layout: placementLayout({ layout_digest: 'abc' }) })).toThrow(/layout_digest 必须是/)
+    expect(() => parseOne({ layout: placementLayout({ page_width_mm: 'x' }) })).toThrow(/缺少数字字段 page_width_mm/)
+  })
+
+  it('accepts a comparable main/abstract pair and flags crop or mismatched refs', () => {
+    const main = parseOne({
+      section: 'figures',
+      width_basis: 'template-width',
+      layout: placementLayout(),
+    })
+    const abstract = parseOne({
+      section: 'abstract_figure',
+      width_basis: 'section-box',
+      box_mm: [40, 60],
+      layout: abstractLayout(),
+    })
+    expect(figureLayoutIssues([main, abstract])).toEqual([])
+    expect(figureLayoutIssues([{ ...main }])).toEqual([])
+    expect(figureLayoutIssues([parseOne()])).toEqual([])
+
+    const cropped = parseOne({
+      section: 'figures',
+      layout: placementLayout({ placed_height_mm: 300, area_height_mm: 246.23 }),
+    })
+    expect(figureLayoutIssues([cropped]).join('\n')).toContain('超出可用区')
+    expect(figureLayoutIssues([cropped]).join('\n')).toContain('会裁边')
+
+    const otherRef = parseOne({
+      section: 'abstract_figure',
+      layout: abstractLayout({ source_ref: DIGEST_B }),
+    })
+    expect(figureLayoutIssues([main, otherRef]).join('\n')).toContain('原图引用不一致')
+
+    const sameDigest = parseOne({
+      section: 'abstract_figure',
+      layout: abstractLayout({ layout_digest: DIGEST_B }),
+    })
+    expect(figureLayoutIssues([main, sameDigest]).join('\n')).toContain('布局摘要相同')
+
+    const zeroScale = parseOne({
+      section: 'figures',
+      layout: placementLayout({ scale: 0 }),
+    })
+    expect(figureLayoutIssues([zeroScale]).join('\n')).toContain('缩放比非法')
   })
 
   it('parses optional source fields, box, font metrics and shadow', () => {

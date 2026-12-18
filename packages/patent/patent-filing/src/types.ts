@@ -191,6 +191,78 @@ export interface FigureSourceSummary {
   hasGenerationMetadata: boolean
 }
 
+/** 位图实际内容身份：格式、像素尺寸与规范化像素摘要。 */
+export interface FigureImageIdentity {
+  /** 容器格式；非 PNG/JPEG 记为 other。 */
+  readonly format: 'png' | 'jpeg' | 'other'
+  /** 解码后的像素宽；无法解码时缺省。 */
+  readonly widthPx?: number
+  /** 解码后的像素高；无法解码时缺省。 */
+  readonly heightPx?: number
+  /** 规范化 RGBA8 像素摘要；仅能解码时给出。 */
+  readonly pixelSha256?: string
+  /** 未量测像素的原因；给出 pixelSha256 时缺省。 */
+  readonly unmeasuredReason?: string
+}
+
+/** 交付记录中一幅附图的 DOCX 正文落版期望。 */
+export interface FigureDeliveryPlacement {
+  /** 正文图片顺序（0 起）。 */
+  readonly order: number
+  /** 图号（1 起）。 */
+  readonly figureNumber: number
+  /** 承载该图的节键，如 `abstract_figure` 或 `figures`。 */
+  readonly section: string
+  /** 落版角色。 */
+  readonly role: FigurePlacementRole
+  /** 期望实际嵌入宽（毫米）。 */
+  readonly widthMm: number
+  /** 期望实际嵌入高（毫米）。 */
+  readonly heightMm: number
+  /** 可用区宽（毫米）。 */
+  readonly areaWidthMm: number
+  /** 可用区高（毫米）。 */
+  readonly areaHeightMm: number
+  /** 布局摘要；旧报告缺省。 */
+  readonly layoutDigest?: string
+}
+
+/** 引擎给 verify.py 的成品图落版与内容期望。 */
+export interface DocumentFigureExpectations {
+  /** 摘要附图图号（1 起）；无摘要节时缺省。 */
+  readonly abstractFigureNumber?: number
+  /** 按正文图片顺序排列的期望落版。 */
+  readonly drawings: readonly DocumentFigureExpectation[]
+  /** 期望随报告保留的未测项。 */
+  readonly unmeasured?: readonly string[]
+}
+
+/** 一幅正文图片的期望落版与图片身份。 */
+export interface DocumentFigureExpectation {
+  /** 正文图片顺序（0 起）。 */
+  readonly order: number
+  /** 图号（1 起）。 */
+  readonly figureNumber: number
+  /** 承载该图的节键，如 `abstract_figure` 或 `figures`。 */
+  readonly section: string
+  /** 落版角色。 */
+  readonly role: FigurePlacementRole
+  /** 期望实际嵌入宽（毫米）；旧引擎缺落版度量时缺省。 */
+  readonly widthMm?: number
+  /** 期望实际嵌入高（毫米）；旧引擎缺落版度量时缺省。 */
+  readonly heightMm?: number
+  /** 可用区宽（毫米）；缺省时不检查溢出。 */
+  readonly areaWidthMm?: number
+  /** 可用区高（毫米）；缺省时不检查溢出。 */
+  readonly areaHeightMm?: number
+  /** 布局摘要；旧报告缺省。 */
+  readonly layoutDigest?: string
+  /** 期望嵌入图片的字节 SHA-256（准备入文位图）。 */
+  readonly mediaSha256: string
+  /** 期望图片的内容身份；无法测量时缺省。 */
+  readonly image?: FigureImageIdentity
+}
+
 /** 纸面字号来源。 */
 export type FigureFontSizeSource = 'figure-input-json' | 'svg-text' | 'not-measured'
 
@@ -340,6 +412,8 @@ export interface FilingBuildResult {
   figureDeliveryRefs?: string[]
   /** 交付记录正文的完整 sha256；成文结果始终给出。 */
   figureDeliveryManifestSha256?: string
+  /** 实际成文引擎版本；旧引擎未报告时缺省。 */
+  engineVersion?: string
   /** 交付记录（v3）路径；所有成文都写出。 */
   deliveryManifestPath: string
   /** 本次成文的交付档。 */
@@ -443,6 +517,10 @@ export interface FilingVerifyInfo {
   template: { sections: number; sizes_pt: number[]; line_spacings: number[] }
   /** 按共享内容卫生策略扫描的结果；旧引擎报告缺该字段时缺省。 */
   contentHygiene?: ContentHygieneReport
+  /** 实际验收引擎版本；旧引擎未报告时缺省。 */
+  engineVersion?: string
+  /** 明确记录的未测项（如实测能力缺失的纸面字高、未量测的像素摘要等）。 */
+  unmeasured?: string[]
 }
 
 /**

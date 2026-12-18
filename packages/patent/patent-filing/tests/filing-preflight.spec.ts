@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import {
   filingTextsFromDraft,
   buildFiling,
@@ -49,6 +48,7 @@ import {
   validateSpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 function buildReport(): string {
   return JSON.stringify({
@@ -150,15 +150,12 @@ function answering(): {
     if (script.endsWith('build.py')) {
       const out = argv[argv.indexOf('--out') + 1]
       if (out !== undefined) {
-        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
         const contentPath = argv[argv.indexOf('--content') + 1]
-        if (contentPath !== undefined) {
-          const prepared = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-          prepared.figures.forEach((figure, index) => {
-            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-          })
-        }
-        writeFileSync(out, zipSync(entries))
+        const figures = contentPath === undefined
+          ? []
+          : (JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }).figures
+            .map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) }))
+        writeFileSync(out, fixtureDocx({ figures }))
       }
       return stdoutHandle(buildReport())
     }

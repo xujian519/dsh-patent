@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import {
   DEFAULT_ENGINE_TIMEOUT_MS,
@@ -18,6 +18,17 @@ import {
 } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, FilingContent, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import {
+  buildFigureDeliveryManifest,
+  figureDeliveryManifestPath,
+  writeFigureDeliveryManifest,
+} from '../src/filing/delivery-manifest.ts'
+import { drawingParagraphXml, fixtureDocx } from './docx-fixture.ts'
+
+/** 测试用 SHA-256。 */
+function sha(value: string | Buffer): string {
+  return createHash('sha256').update(value).digest('hex')
+}
 
 /** A valid build report as `build.py` prints it. */
 function buildReport(overrides: Record<string, unknown> = {}): string {
@@ -100,14 +111,11 @@ function answering(byScript: Record<string, string | (() => string)>): {
           const out = argv[argv.indexOf('--out') + 1]
           const contentPath = argv[argv.indexOf('--content') + 1]
           if (out !== undefined) {
-            const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-            if (contentPath !== undefined) {
-              const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-              content.figures.forEach((figure, index) => {
-                entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-              })
-            }
-            writeFileSync(out, zipSync(entries))
+            const figures = contentPath === undefined
+              ? []
+              : (JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }).figures
+                .map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) }))
+            writeFileSync(out, fixtureDocx({ figures }))
           }
         }
         return stdoutHandle(typeof answer === 'function' ? answer() : answer)
@@ -291,11 +299,9 @@ describe('buildFiling', () => {
         }
         const out = argv[argv.indexOf('--out') + 1]
         if (out !== undefined) {
-          const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-          for (const [index, figurePath] of ((capturedContent?.['figures'] as string[] | undefined) ?? []).entries()) {
-            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figurePath))
-          }
-          writeFileSync(out, zipSync(entries))
+          const figures = ((capturedContent?.['figures'] as string[] | undefined) ?? [])
+            .map(figurePath => ({ bytes: new Uint8Array(readFileSync(figurePath)) }))
+          writeFileSync(out, fixtureDocx({ figures }))
         }
         return stdoutHandle(buildReport({ figure_metrics: metrics }))
       }
@@ -511,9 +517,7 @@ describe('buildFiling', () => {
       }
       const out = argv[argv.indexOf('--out') + 1]
       if (out !== undefined) {
-        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-        entries['word/media/image1.png'] = new Uint8Array(readFileSync(figure))
-        writeFileSync(out, zipSync(entries))
+        writeFileSync(out, fixtureDocx({ figures: [{ bytes: new Uint8Array(readFileSync(figure)) }] }))
       }
       return stdoutHandle(buildReport())
     })
@@ -870,6 +874,10 @@ describe('engine output parsing', () => {
     cases.push({ ...base(), template: { sections: 'nope', sizes_pt: [12], line_spacings: [1.5] } })
     cases.push({ ...base(), template: { sections: 5, sizes_pt: 'nope', line_spacings: [1.5] } })
     cases.push({ ...base(), template: { sections: 5, sizes_pt: [1], line_spacings: ['nope'] } })
+    cases.push({ ...base(), engine_version: '' })
+    cases.push({ ...base(), engine_version: 3 })
+    cases.push({ ...base(), unmeasured: 'nope' })
+    cases.push({ ...base(), unmeasured: [1] })
     try {
       for (const info of cases) {
         await expect(verifyFiling({ docxPath: stub.path }, optionsFor(JSON.stringify({ passed: true, errors: [], info })),
@@ -877,6 +885,100 @@ describe('engine output parsing', () => {
       }
     } finally {
       rmSync(stub.dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports engine version and unmeasured items when the verify report carries them', async () => {
+    const stub = docxStub()
+    const report = JSON.parse(verifyReport()) as { info: Record<string, unknown> }
+    report.info['engine_version'] = '0.3.0'
+    report.info['unmeasured'] = ['图1 像素摘要未测']
+    try {
+      const result = await verifyFiling({ docxPath: stub.path }, optionsFor(JSON.stringify(report)),
+        new AbortController().signal)
+      expect(result.info.engineVersion).toBe('0.3.0')
+      expect(result.info.unmeasured).toEqual(['图1 像素摘要未测'])
+    } finally {
+      rmSync(stub.dir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes manifest-derived figure expectations to verify.py and tolerates unreadable manifests', async () => {
+    const stub = docxStub()
+    const fixture = join(stub.dir, 'fig.docx')
+    writeFileSync(fixture, fixtureDocx({ figures: [{ bytes: 'raster' }] }))
+    const manifest = buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [{
+        figureNumber: 1,
+        acceptanceRef: `figure_acceptance@${'a'.repeat(64)}`,
+        artifactRef: `drawing_artifact@${'b'.repeat(64)}`,
+        artifactDigest: 'c'.repeat(64),
+        sourceFigureSha256: 'd'.repeat(64),
+        sourceFigureKind: 'svg',
+        preparedRasterSha256: sha('raster'),
+      }],
+      abstractFigureNumber: 1,
+      delivery: { docxSha256: sha(readFileSync(fixture)), media: [] },
+    })
+    await writeFigureDeliveryManifest(figureDeliveryManifestPath(fixture), manifest)
+    const valid = fakeSubprocess((spec) => {
+      const argv = argvOf(spec)
+      const expectationsPath = argv[argv.indexOf('--expectations') + 1]
+      expect(expectationsPath).toBeDefined()
+      const loadedExpectations = JSON.parse(readFileSync(expectationsPath as string, 'utf8')) as {
+        abstractFigureNumber: number
+        drawings: { order: number; figureNumber: number; section: string; mediaSha256: string }[]
+      }
+      expect(loadedExpectations.abstractFigureNumber).toBe(1)
+      expect(loadedExpectations.drawings.map(entry => [entry.order, entry.figureNumber, entry.section])).toEqual([
+        [0, 1, 'abstract_figure'],
+        [1, 1, 'figures'],
+      ])
+      expect(loadedExpectations.drawings.every(entry => entry.mediaSha256 === sha('raster'))).toBe(true)
+      return stdoutHandle(verifyReport())
+    })
+    try {
+      await verifyFiling({ docxPath: fixture }, {
+        subprocess: valid.spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        figureEvidenceGate: 'warning',
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+      }, new AbortController().signal)
+      writeFileSync(figureDeliveryManifestPath(fixture), '{')
+      const { spawner, calls } = fakeSubprocess(() => stdoutHandle(verifyReport()))
+      const result = await verifyFiling({ docxPath: fixture }, {
+        subprocess: spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        figureEvidenceGate: 'warning',
+        timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
+      }, new AbortController().signal)
+      expect(result.passed).toBe(true)
+      expect(argvOf(calls[0] as SubprocessSpawnSpec)).not.toContain('--expectations')
+    } finally {
+      rmSync(stub.dir, { recursive: true, force: true })
+    }
+  })
+
+  it('records the build engine version from the build report', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-buildversion-'))
+    const figure = join(dir, 'fig1.png')
+    writeFileSync(figure, 'png')
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'version', outputDir: dir },
+        buildOptions(answering({ 'build.py': buildReport({ engine_version: '0.3.0' }) }).spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(result.engineVersion).toBe('0.3.0')
+      expect(result.verification.passed).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 
@@ -899,6 +1001,8 @@ describe('engine output parsing', () => {
       buildReport({
         template_style: { ...(JSON.parse(buildReport()) as { template_style: object }).template_style, eastAsia: undefined },
       }),
+      buildReport({ engine_version: 3 }),
+      buildReport({ engine_version: '' }),
     ]
     try {
       for (const stdout of bad) {
@@ -1388,14 +1492,10 @@ describe('figure caption gate', () => {
         const contentPath = argv[argv.indexOf('--content') + 1]
         if (out === undefined || contentPath === undefined) throw new Error('missing build args')
         const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-        const entries: Record<string, Uint8Array> = {
-          '[Content_Types].xml': strToU8('<Types/>'),
-          'word/document.xml': strToU8(documentXml),
-        }
-        content.figures.forEach((figure, index) => {
-          entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-        })
-        writeFileSync(out, zipSync(entries))
+        writeFileSync(out, fixtureDocx({
+          figures: content.figures.map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) })),
+          documentXml,
+        }))
         return stdoutHandle(buildReport())
       }
       return stdoutHandle(verifyReport())
@@ -1426,7 +1526,7 @@ describe('figure caption gate', () => {
     try {
       const result = await buildFiling(
         { content: { ...CONTENT, figures: [carried.figure] }, outputName: 'x', outputDir: carried.dir },
-        { ...buildOptions(writeBuildDocx(carried.figure, '<w:document><w:body><w:p><w:r><w:drawing/></w:r></w:p><w:p><w:r><w:t>图1</w:t></w:r></w:p></w:body></w:document>')), captionGate: 'off' },
+        { ...buildOptions(writeBuildDocx(carried.figure, `<w:document><w:body>${drawingParagraphXml('rId1', 40, 60)}${drawingParagraphXml('rId1', 100, 100)}<w:p><w:r><w:t>图1</w:t></w:r></w:p></w:body></w:document>`)), captionGate: 'off' },
         carried.dir,
         new AbortController().signal,
       )

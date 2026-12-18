@@ -57,7 +57,12 @@ export type {
   SvgCaptionIssueCode,
   SvgCaptionStatus,
 } from './filing/svg-caption.ts'
-export { parseDocxFigureCaptions, readDocxDelivery, validateDocxFigureCaptions } from './filing/docx-media.ts'
+export {
+  parseDocxFigureCaptions,
+  readDocxDelivery,
+  readDocxFigurePreviews,
+  validateDocxFigureCaptions,
+} from './filing/docx-media.ts'
 export type {
   DocxDelivery,
   DocxFigureCaption,
@@ -68,6 +73,23 @@ export type {
   DocxInvalidFigureCaption,
   DocxMediaEntry,
 } from './filing/docx-media.ts'
+export {
+  inspectDocxFigures,
+  parseDocxRelationships,
+  validateDocxFigures,
+} from './filing/docx-figures.ts'
+export type {
+  DocxDrawing,
+  DocxFigureInspection,
+  DocxFigureIssue,
+  DocxFigureObservation,
+  DocxFigurePreview,
+  DocxMediaLookup,
+  DocxRelationship,
+  DocxStructureIssue,
+  DocxStructureIssueCode,
+} from './filing/docx-figures.ts'
+export { inspectImageBytes } from './filing/image-digest.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
 export * from './filing/python.ts'

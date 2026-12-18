@@ -14,7 +14,12 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { asRecord } from '@deepseek-ai/dsh-value'
 import type { FigureEvidenceGrade } from '@deepseek-ai/dsh-patent-core'
 import { PatentFilingError } from '../types.ts'
-import type { DeliveryProfile, PendingBibliographicField } from '../types.ts'
+import type {
+  DeliveryProfile,
+  FigureDeliveryPlacement,
+  FigureImageIdentity,
+  PendingBibliographicField,
+} from '../types.ts'
 import type { DocxDelivery } from './docx-media.ts'
 
 /** 交付记录文件名后缀；与 `.docx` 同目录。 */
@@ -32,6 +37,8 @@ export type FigureDeliveryFigure = {
   readonly sourceFigureSha256: string
   readonly sourceFigureKind: 'svg' | 'raster'
   readonly preparedRasterSha256: string
+  /** 准备入文位图的内容身份；旧记录或无法解码时缺省。 */
+  readonly preparedImage?: FigureImageIdentity
   /** v3 记录的图证据等级；v1/v2 不写。 */
   readonly evidenceGrade?: FigureEvidenceGrade
 }
@@ -43,7 +50,7 @@ export type FigureDeliveryManifestInput = {
   /** 全部逐图绑定，按图号顺序；无附图时为空数组。 */
   readonly figures: readonly FigureDeliveryFigure[]
   /** 写盘后读回的 DOCX 与媒体摘要。 */
-  readonly delivery: DocxDelivery
+  readonly delivery: Pick<DocxDelivery, 'docxSha256' | 'media'>
   /** 同时交付的 PDF 摘要；未交付 PDF 时省略。 */
   readonly pdfSha256?: string
   /** 交付档；缺省 review。 */
@@ -58,6 +65,12 @@ export type FigureDeliveryManifestInput = {
   readonly pendingBibliographic?: readonly PendingBibliographicField[]
   /** 实际产物验证结果摘要；缺省为通过且无错误。 */
   readonly verification?: { readonly passed: boolean; readonly errors: readonly string[] }
+  /** 摘要附图图号（1 起）；有附图时写入。 */
+  readonly abstractFigureNumber?: number
+  /** 正文图片顺序与落版期望；旧引擎缺落版度量时省略。 */
+  readonly placements?: readonly FigureDeliveryPlacement[]
+  /** 实际成文引擎版本；旧引擎未报告时省略。 */
+  readonly engineVersion?: string
 }
 
 /** 记录共有的成品摘要与来源。 */
@@ -87,6 +100,12 @@ export type FigureDeliveryManifestV3 = {
   readonly signingReceiptRef?: string
   readonly pendingBibliographic?: readonly PendingBibliographicField[]
   readonly verification: { readonly passed: boolean; readonly errors: readonly string[] }
+  /** 摘要附图图号（1 起）；有附图时写入。 */
+  readonly abstractFigureNumber?: number
+  /** 正文图片顺序与落版期望。 */
+  readonly placements?: readonly FigureDeliveryPlacement[]
+  /** 实际成文引擎版本。 */
+  readonly engineVersion?: string
 } & FigureDeliveryRecordFields
 
 /** v1 成文交付记录：单图；只用于核对既有成品。 */
@@ -107,6 +126,94 @@ export function figureDeliveryManifestPath(docxPath: string): string {
   const name = basename(docxPath)
   const stem = name.toLowerCase().endsWith('.docx') ? name.slice(0, -5) : name
   return join(dirname(docxPath), `${stem}${FIGURE_DELIVERY_SUFFIX}`)
+}
+
+/** 校验并返回图片内容身份（仅允许已声明的结构）。 */
+function validatePreparedImage(value: FigureImageIdentity): FigureImageIdentity {
+  const format: string = value.format
+  if (format !== 'png' && format !== 'jpeg' && format !== 'other') {
+    throw new PatentFilingError('交付记录 preparedImage.format 非法', 'filing_delivery_manifest_invalid')
+  }
+  for (const field of ['widthPx', 'heightPx'] as const) {
+    const number = value[field]
+    if (number !== undefined && (!Number.isInteger(number) || number <= 0)) {
+      throw new PatentFilingError(`交付记录 preparedImage.${field} 必须是正整数`, 'filing_delivery_manifest_invalid')
+    }
+  }
+  if (value.pixelSha256 !== undefined && !/^[0-9a-f]{64}$/u.test(value.pixelSha256)) {
+    throw new PatentFilingError('交付记录 preparedImage.pixelSha256 必须是 64 位小写十六进制', 'filing_delivery_manifest_invalid')
+  }
+  return { ...value }
+}
+
+/** 构造落版期望校验错误。 */
+function placementError(message: string, where?: string): PatentFilingError {
+  const prefix = where === undefined ? '交付记录' : `交付记录 ${where}`
+  return new PatentFilingError(`${prefix} ${message}`, 'filing_delivery_manifest_invalid')
+}
+
+/** 校验正文落版期望与图号集合一致。 */
+function validatePlacements(
+  placements: readonly FigureDeliveryPlacement[],
+  figureNumbers: readonly number[],
+  abstractFigureNumber: number | undefined,
+  where?: string,
+): FigureDeliveryPlacement[] {
+  if (placements.length === 0) {
+    throw placementError('placements 不能为空数组', where)
+  }
+  const orderSet = new Set<number>()
+  const seenFigures = new Set<number>()
+  const known = new Set(figureNumbers)
+  for (const placement of placements) {
+    if (!Number.isInteger(placement.order) || placement.order < 0) {
+      throw placementError('placements.order 必须是非负整数', where)
+    }
+    if (orderSet.has(placement.order)) {
+      throw placementError(`placements.order 重复：${String(placement.order)}`, where)
+    }
+    orderSet.add(placement.order)
+    if (!known.has(placement.figureNumber)) {
+      throw placementError(`placements 引用不存在的图号 ${String(placement.figureNumber)}`, where)
+    }
+    if (placement.section.length === 0) {
+      throw placementError('placements.section 必须是非空字符串', where)
+    }
+    const role: string = placement.role
+    if (role !== 'main-page' && role !== 'abstract-view') {
+      throw placementError('placements.role 必须是 main-page 或 abstract-view', where)
+    }
+    for (const field of ['widthMm', 'heightMm', 'areaWidthMm', 'areaHeightMm'] as const) {
+      const number = placement[field]
+      if (!Number.isFinite(number) || number <= 0) {
+        throw placementError(`placements.${field} 必须是正的有限数`, where)
+      }
+    }
+    if (placement.widthMm > placement.areaWidthMm + 0.01 || placement.heightMm > placement.areaHeightMm + 0.01) {
+      throw placementError('placements 的落版尺寸超出可用区', where)
+    }
+    if (placement.layoutDigest !== undefined && !/^sha256:[0-9a-f]{64}$/u.test(placement.layoutDigest)) {
+      throw placementError('placements.layoutDigest 格式不合法', where)
+    }
+    seenFigures.add(placement.figureNumber)
+  }
+  for (let expectedOrder = 0; expectedOrder < placements.length; expectedOrder += 1) {
+    if (!orderSet.has(expectedOrder)) {
+      throw placementError(`placements.order 必须从 0 起连续：缺少 ${String(expectedOrder)}`, where)
+    }
+  }
+  for (const figureNumber of figureNumbers) {
+    if (!seenFigures.has(figureNumber)) {
+      throw placementError(`placements 缺少图${String(figureNumber)} 的落版位置`, where)
+    }
+  }
+  if (abstractFigureNumber !== undefined) {
+    const abstractPlacement = placements.find(placement => placement.role === 'abstract-view')
+    if (abstractPlacement === undefined || abstractPlacement.figureNumber !== abstractFigureNumber) {
+      throw placementError(`摘要附图号 ${String(abstractFigureNumber)} 与 placements 的 abstract-view 不一致`, where)
+    }
+  }
+  return placements.map(placement => ({ ...placement }))
 }
 
 /**
@@ -160,6 +267,25 @@ export function buildFigureDeliveryManifest(input: FigureDeliveryManifestInput):
     }
     numbers.add(figure.figureNumber)
   }
+  const abstractFigureNumber = input.abstractFigureNumber
+  if (abstractFigureNumber !== undefined) {
+    if (!Number.isInteger(abstractFigureNumber) || !numbers.has(abstractFigureNumber)) {
+      throw new PatentFilingError(
+        `交付记录 abstractFigureNumber ${String(abstractFigureNumber)} 必须是 figures 中的图号`,
+        'filing_delivery_manifest_invalid',
+      )
+    }
+  }
+  if (input.engineVersion !== undefined && input.engineVersion.length === 0) {
+    throw new PatentFilingError('交付记录 engineVersion 必须是非空字符串', 'filing_delivery_manifest_invalid')
+  }
+  const placements = input.placements === undefined
+    ? undefined
+    : validatePlacements(input.placements, [...numbers].sort((left, right) => left - right), abstractFigureNumber)
+  const figuresWithImages = input.figures.map(figure => ({
+    ...figure,
+    ...(figure.preparedImage === undefined ? {} : { preparedImage: validatePreparedImage(figure.preparedImage) }),
+  }))
   for (const [index, entry] of (input.pendingBibliographic ?? []).entries()) {
     if (entry.field.length === 0 || entry.value.length === 0) {
       throw new PatentFilingError(
@@ -174,12 +300,15 @@ export function buildFigureDeliveryManifest(input: FigureDeliveryManifestInput):
     caseId: input.caseId,
     deliveryProfile: profile,
     ...(input.draftDigest === undefined ? {} : { draftDigest: input.draftDigest }),
-    figures: input.figures.map(figure => ({ ...figure })),
+    figures: figuresWithImages,
     ...(input.filingReviewRef === undefined ? {} : { filingReviewRef: input.filingReviewRef }),
     ...(input.signingReceiptRef === undefined ? {} : { signingReceiptRef: input.signingReceiptRef }),
     ...(input.pendingBibliographic === undefined
       ? {}
       : { pendingBibliographic: input.pendingBibliographic.map(entry => ({ ...entry })) }),
+    ...(abstractFigureNumber === undefined ? {} : { abstractFigureNumber }),
+    ...(placements === undefined ? {} : { placements }),
+    ...(input.engineVersion === undefined ? {} : { engineVersion: input.engineVersion }),
     docxSha256: input.delivery.docxSha256,
     ...(input.pdfSha256 === undefined ? {} : { pdfSha256: input.pdfSha256 }),
     media: input.delivery.media.map(entry => ({ name: entry.name, sha256: entry.sha256 })),
@@ -293,6 +422,37 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
     throw invalid(where, 'review 记录不得携带 signingReceiptRef')
   }
   const pendingBibliographic = parsePendingBibliographic(record['pendingBibliographic'], where)
+  const parsedFigures = figures.map((entry, index) =>
+    parseFigure(entry, `${where} figures[${String(index)}]`, profile === 'formal'))
+  const abstractRaw = record['abstractFigureNumber']
+  let abstractFigureNumber: number | undefined
+  if (abstractRaw !== undefined) {
+    if (typeof abstractRaw !== 'number' || !Number.isInteger(abstractRaw) || abstractRaw < 1) {
+      throw invalid(where, 'abstractFigureNumber 必须是正整数')
+    }
+    if (!parsedFigures.some(figure => figure.figureNumber === abstractRaw)) {
+      throw invalid(where, `abstractFigureNumber ${String(abstractRaw)} 不在 figures 中`)
+    }
+    abstractFigureNumber = abstractRaw
+  }
+  const engineVersionRaw = record['engineVersion']
+  let engineVersion: string | undefined
+  if (engineVersionRaw !== undefined) {
+    if (typeof engineVersionRaw !== 'string' || engineVersionRaw.length === 0) {
+      throw invalid(where, 'engineVersion 必须是非空字符串')
+    }
+    engineVersion = engineVersionRaw
+  }
+  const placementsRaw = record['placements']
+  let placements: FigureDeliveryPlacement[] | undefined
+  if (placementsRaw !== undefined) {
+    placements = validatePlacements(
+      parsePlacements(placementsRaw, where),
+      parsedFigures.map(figure => figure.figureNumber),
+      abstractFigureNumber,
+      where,
+    )
+  }
   return {
     version: 3,
     ...common,
@@ -301,7 +461,10 @@ export function parseFigureDeliveryManifest(text: string, where: string): Figure
     ...(filingReviewRef === undefined ? {} : { filingReviewRef }),
     ...(signingReceiptRef === undefined ? {} : { signingReceiptRef }),
     ...(pendingBibliographic === undefined ? {} : { pendingBibliographic }),
-    figures: figures.map((entry, index) => parseFigure(entry, `${where} figures[${String(index)}]`, profile === 'formal')),
+    ...(abstractFigureNumber === undefined ? {} : { abstractFigureNumber }),
+    ...(placements === undefined ? {} : { placements }),
+    ...(engineVersion === undefined ? {} : { engineVersion }),
+    figures: parsedFigures,
     verification: parseVerification(record['verification'], where),
   }
 }
@@ -316,6 +479,8 @@ function parseFigure(value: unknown, where: string, requireGrade = false): Figur
   if (requireGrade && grade === undefined) {
     throw invalid(where, 'evidenceGrade 必须是 pdir 或 basic')
   }
+  const imageRaw = record['preparedImage']
+  const preparedImage = imageRaw === undefined ? undefined : parsePreparedImage(imageRaw, where)
   return {
     figureNumber: requireInteger(record, 'figureNumber', where),
     acceptanceRef: requireString(record, 'acceptanceRef', where),
@@ -324,8 +489,99 @@ function parseFigure(value: unknown, where: string, requireGrade = false): Figur
     sourceFigureSha256: requireSha(record, 'sourceFigureSha256', where),
     sourceFigureKind: requireKind(record, where),
     preparedRasterSha256: requireSha(record, 'preparedRasterSha256', where),
+    ...(preparedImage === undefined ? {} : { preparedImage }),
     ...(grade === undefined ? {} : { evidenceGrade: grade }),
   }
+}
+
+/** 解析持久化的图片内容身份。 */
+function parsePreparedImage(value: unknown, where: string): FigureImageIdentity {
+  const record = requireRecord(value, `${where} preparedImage`)
+  const format = record['format']
+  if (format !== 'png' && format !== 'jpeg' && format !== 'other') {
+    throw invalid(where, 'preparedImage.format 必须是 png、jpeg 或 other')
+  }
+  const widthPx = optionalPositiveInteger(record, 'widthPx', where)
+  const heightPx = optionalPositiveInteger(record, 'heightPx', where)
+  const pixelSha256 = record['pixelSha256'] === undefined
+    ? undefined
+    : requireSha(record, 'pixelSha256', where)
+  const unmeasuredReason = record['unmeasuredReason'] === undefined
+    ? undefined
+    : requireString(record, 'unmeasuredReason', where)
+  return {
+    format,
+    ...(widthPx === undefined ? {} : { widthPx }),
+    ...(heightPx === undefined ? {} : { heightPx }),
+    ...(pixelSha256 === undefined ? {} : { pixelSha256 }),
+    ...(unmeasuredReason === undefined ? {} : { unmeasuredReason }),
+  }
+}
+
+/** 解析可选的计数字段：给出时必须是正整数。 */
+function optionalPositiveInteger(record: Record<string, unknown>, key: string, where: string): number | undefined {
+  const raw = record[key]
+  if (raw === undefined) return undefined
+  const valid = typeof raw === 'number' && Number.isInteger(raw) && raw >= 1
+  if (!valid) throw invalid(where, `${key} 必须是正整数`)
+  return raw
+}
+
+/** 解析正文落版期望列表。 */
+function parsePlacements(value: unknown, where: string): FigureDeliveryPlacement[] {
+  if (!Array.isArray(value)) throw invalid(where, 'placements 必须是数组')
+  return value.map((entry, index) => {
+    const itemWhere = `${where} placements[${String(index)}]`
+    const record = requireRecord(entry, itemWhere)
+    const role = record['role']
+    if (role !== 'main-page' && role !== 'abstract-view') {
+      throw invalid(where, `placements[${String(index)}].role 必须是 main-page 或 abstract-view`)
+    }
+    const order = requireNonNegativeInteger(record, 'order', where)
+    const figureNumber = requireInteger(record, 'figureNumber', where)
+    const section = requireString(record, 'section', itemWhere)
+    const widthMm = requirePositiveNumber(record, 'widthMm', where)
+    const heightMm = requirePositiveNumber(record, 'heightMm', where)
+    const areaWidthMm = requirePositiveNumber(record, 'areaWidthMm', where)
+    const areaHeightMm = requirePositiveNumber(record, 'areaHeightMm', where)
+    const layoutDigestRaw = record['layoutDigest']
+    let layoutDigest: string | undefined
+    if (layoutDigestRaw !== undefined) {
+      if (typeof layoutDigestRaw !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(layoutDigestRaw)) {
+        throw invalid(where, `placements[${String(index)}].layoutDigest 格式不合法`)
+      }
+      layoutDigest = layoutDigestRaw
+    }
+    return {
+      order,
+      figureNumber,
+      section,
+      role,
+      widthMm,
+      heightMm,
+      areaWidthMm,
+      areaHeightMm,
+      ...(layoutDigest === undefined ? {} : { layoutDigest }),
+    }
+  })
+}
+
+/** 取必填的非负整数。 */
+function requireNonNegativeInteger(record: Record<string, unknown>, key: string, where: string): number {
+  const value = record[key]
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw invalid(where, `${key} 必须是非负整数`)
+  }
+  return value
+}
+
+/** 取必填的正有限数。 */
+function requirePositiveNumber(record: Record<string, unknown>, key: string, where: string): number {
+  const value = record[key]
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw invalid(where, `${key} 必须是正的有限数`)
+  }
+  return value
 }
 
 /** 解析可选的带前缀摘要字段。 */

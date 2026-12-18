@@ -4,7 +4,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
-import { MAX_DOCX_ENTRIES, MAX_DOCX_ENTRY_BYTES, MAX_DOCX_TOTAL_BYTES, readDocxDelivery } from '../src/filing/docx-media.ts'
+import {
+  MAX_DOCX_ENTRIES,
+  MAX_DOCX_ENTRY_BYTES,
+  MAX_DOCX_TOTAL_BYTES,
+  readDocxDelivery,
+  readDocxFigurePreviews,
+} from '../src/filing/docx-media.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -229,6 +236,60 @@ describe('docx 正文图号位置', () => {
         captions: [{ figureNumber: 1, text: '图1', paragraphIndex: 1, precedingFigures: 1, directlyAfterFigure: true }],
       })
       expect(delivery.invalidFigureCaptions).toEqual([])
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('readDocxFigurePreviews', () => {
+  it('reads actual embedded media bytes and dimensions from a finished DOCX', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-docx-preview-'))
+    try {
+      const docx = join(work, 'a.docx')
+      writeFileSync(docx, fixtureDocx({
+        figures: [{ bytes: 'raster', widthMm: 30, heightMm: 50 }],
+        abstractWidthMm: 40,
+        abstractHeightMm: 60,
+      }))
+      const previews = await readDocxFigurePreviews(docx)
+      expect(previews).toHaveLength(2)
+      expect(previews[0]).toMatchObject({
+        order: 0,
+        sectionIndex: 1,
+        relationshipId: 'rId1',
+        mediaName: 'word/media/image1.png',
+        widthMm: 40,
+        heightMm: 60,
+        cropped: false,
+      })
+      expect(previews[0]?.image).toMatchObject({ format: 'other' })
+      expect(Buffer.from(previews[0]?.mediaBytes ?? new Uint8Array()).toString()).toBe('raster')
+      expect(previews[1]).toMatchObject({ order: 1, sectionIndex: 4, widthMm: 30, heightMm: 50 })
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('returns no previews when document xml or relationships are missing', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-docx-preview-missing-'))
+    try {
+      const empty = join(work, 'empty.docx')
+      writeFileSync(empty, zipSync({ '[Content_Types].xml': strToU8('<Types/>') }))
+      expect(await readDocxFigurePreviews(empty)).toEqual([])
+
+      const noRels = join(work, 'no-rels.docx')
+      writeFileSync(noRels, zipSync({
+        'word/document.xml': strToU8('<w:document><w:body><w:p><w:r><w:drawing><wp:inline><wp:extent cx="360000" cy="720000"/><a:blip r:embed="rId1"/></wp:inline></w:drawing></w:r></w:p></w:body></w:document>'),
+        'word/media/image1.png': strToU8('raster'),
+      }))
+      expect(await readDocxFigurePreviews(noRels)).toEqual([])
+
+      const unresolved = await readDocxDelivery(noRels)
+      expect(unresolved.structureIssues?.map(issue => issue.code)).toContain('relationship-missing')
+      expect(unresolved.mediaImages).toEqual([
+        { name: 'word/media/image1.png', sha256: sha('raster'), image: { format: 'other', unmeasuredReason: 'unsupported-image-format' } },
+      ])
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

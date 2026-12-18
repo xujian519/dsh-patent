@@ -7,7 +7,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -38,6 +37,7 @@ import * as PatentFiling from '@deepseek-ai/dsh-patent-filing'
 import * as PatentTools from '@deepseek-ai/dsh-patent-tools'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 /**
@@ -376,11 +376,9 @@ async function boot(options: BootOptions = {}): Promise<Context> {
     if (out !== undefined && contentPath !== undefined) {
       // 读回核对按 DOCX 媒体字节比对：替身必须写出携带同一份附图的真实 ZIP。
       const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-      content.figures.forEach((figure, index) => {
-        entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-      })
-      writeFileSync(out, zipSync(entries))
+      writeFileSync(out, fixtureDocx({
+        figures: content.figures.map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) })),
+      }))
     } else if (out !== undefined) {
       writeFileSync(out, 'docx')
     }

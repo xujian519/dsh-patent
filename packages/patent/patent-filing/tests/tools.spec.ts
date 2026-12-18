@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -38,6 +37,7 @@ import {
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 /** A build report as `build.py` prints it. */
 const BUILD_REPORT = JSON.stringify({
@@ -109,14 +109,12 @@ function filingSpawner() {
       const out = argv[argv.indexOf('--out') + 1]
       const contentPath = argv[argv.indexOf('--content') + 1]
       if (out !== undefined) {
-        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-        if (contentPath !== undefined) {
-          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-          content.figures.forEach((figure, index) => {
-            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-          })
-        }
-        writeFileSync(out, zipSync(entries))
+        const content = contentPath === undefined
+          ? { figures: [] }
+          : JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+        writeFileSync(out, fixtureDocx({
+          figures: content.figures.map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) })),
+        }))
       }
       return stdoutHandle(BUILD_REPORT)
     }
@@ -641,6 +639,11 @@ describe('build_patent_filing tool', () => {
     })
     expect(refsWithPdf).toContain(`附图交付引用：${deliveryRef}、${secondRef}（PDF eeeeeeeeeeeeeeee…）`)
   })
+
+  it('renders build engine version when present', () => {
+    const text = renderBuildResult({ ...buildResult(verifyResult({})), engineVersion: '0.3.0' })
+    expect(text).toContain('引擎版本：0.3.0')
+  })
 })
 
 describe('verify_patent_filing tool', () => {
@@ -851,10 +854,7 @@ describe('verify_patent_filing tool', () => {
     const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
     const media = { name: 'word/media/image1.png', sha256: sha('raster') }
     try {
-      writeFileSync(docx, zipSync({
-        '[Content_Types].xml': strToU8('<Types/>'),
-        'word/media/image1.png': strToU8('raster'),
-      }))
+      writeFileSync(docx, fixtureDocx({ figures: [{ bytes: 'raster' }] }))
       const manifest = buildFigureDeliveryManifest({
         caseId: 'case-1',
         figures: [{
@@ -866,6 +866,7 @@ describe('verify_patent_filing tool', () => {
           sourceFigureKind: 'svg',
           preparedRasterSha256: sha('raster'),
         }],
+        abstractFigureNumber: 1,
         delivery: { docxSha256: sha(readFileSync(docx)), media: [media] },
       })
       await writeFigureDeliveryManifest(figureDeliveryManifestPath(docx), manifest)
@@ -907,10 +908,7 @@ describe('verify_patent_filing tool', () => {
       }, { signal: new AbortController().signal } as never) as FilingVerifyResult
       expect(viaRefs.figureDelivery?.status).toBe('verified')
 
-      writeFileSync(docx, zipSync({
-        '[Content_Types].xml': strToU8('<Types/>'),
-        'word/media/image1.png': strToU8('replaced'),
-      }))
+      writeFileSync(docx, fixtureDocx({ figures: [{ bytes: 'replaced' }] }))
       await expect(tool.execute({
         docx,
         acceptance_ref: acceptanceRef,
@@ -984,5 +982,30 @@ describe('verify_patent_filing tool', () => {
       },
     })
     expect(unassessed).toContain('附图交付：⚠️')
+  })
+
+  it('renders verify engine version and unmeasured items when present', () => {
+    const base: FilingVerifyResult = {
+      passed: true,
+      errors: [],
+      docxPath: '/out/a.docx',
+      templateFingerprint: 'b'.repeat(64),
+      info: {
+        sections: 5,
+        headers: ['说明书摘要'],
+        paragraphs: 10,
+        claims: 2,
+        numbering: '1..7',
+        tables: 0,
+        figures: 1,
+        layout: [{ key: 'abstract', paragraphs: 1, figures: 0 }],
+        template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
+        engineVersion: '0.3.0',
+        unmeasured: ['图1 像素摘要未测', '纸面字高未测'],
+      },
+    }
+    const text = renderVerifyResult(base)
+    expect(text).toContain('引擎版本：0.3.0')
+    expect(text).toContain('未测项：图1 像素摘要未测；纸面字高未测')
   })
 })

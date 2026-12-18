@@ -43,6 +43,7 @@ import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM, PatentFilingError } from '../
 import type {
   ContentHygieneReport,
   DeliveryProfile,
+  DocumentFigureExpectations,
   FilingBuildResult,
   FilingContent,
   FilingVerifyResult,
@@ -65,10 +66,18 @@ import {
   serializeFigureDeliveryManifest,
   writeFigureDeliveryManifest,
 } from './delivery-manifest.ts'
-import { verifyFigureDelivery } from './delivery-verification.ts'
+import { documentFigureDeliveryIssues, verifyFigureDelivery } from './delivery-verification.ts'
 import { resolveCaseDir } from './case-dir.ts'
 import { readDocxDelivery, validateDocxFigureCaptions } from './docx-media.ts'
 import type { DocxDelivery } from './docx-media.ts'
+import { validateDocxFigures } from './docx-figures.ts'
+import { inspectImageBytes, sameImagePixels } from './image-digest.ts'
+import {
+  completePlacementsFromMetrics,
+  expectationsFromBuildFigures,
+  expectationsFromManifest,
+  unmeasuredFromMetrics,
+} from './document-expectations.ts'
 import { resolveFigureEvidence } from './figure-evidence.ts'
 import type { FigureEvidenceOutcome } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
@@ -225,6 +234,8 @@ export interface VerifyFilingInput {
   figureNumber?: number
   /** 案号；与 `workRoot` 一起定位案卷目录。 */
   caseId?: string
+  /** 成文时已知的正文附图期望；缺省时从成品旁的交付记录派生。 */
+  documentFigureExpectations?: DocumentFigureExpectations
 }
 
 /**
@@ -514,6 +525,22 @@ function parseVerifyInfo(value: JsonValue): FilingVerifyResult['info'] {
   const contentHygiene = hygieneNode === undefined
     ? undefined
     : parseContentHygiene(obj(hygieneNode, 'info.content_hygiene'))
+  const engineVersionRaw = source['engine_version']
+  let engineVersion: string | undefined
+  if (engineVersionRaw !== undefined) {
+    if (typeof engineVersionRaw !== 'string' || engineVersionRaw.length === 0) {
+      throw new PatentFilingError('info.engine_version 必须是非空字符串')
+    }
+    engineVersion = engineVersionRaw
+  }
+  const unmeasuredRaw = source['unmeasured']
+  let unmeasured: string[] | undefined
+  if (unmeasuredRaw !== undefined) {
+    if (!Array.isArray(unmeasuredRaw) || unmeasuredRaw.some(entry => typeof entry !== 'string')) {
+      throw new PatentFilingError('info.unmeasured 必须是字符串数组')
+    }
+    unmeasured = unmeasuredRaw as string[]
+  }
   return {
     ...base,
     template: {
@@ -522,6 +549,8 @@ function parseVerifyInfo(value: JsonValue): FilingVerifyResult['info'] {
       line_spacings: numbers(templateNode.line_spacings ?? null, 'info.template.line_spacings'),
     },
     ...(contentHygiene === undefined ? {} : { contentHygiene }),
+    ...(engineVersion === undefined ? {} : { engineVersion }),
+    ...(unmeasured === undefined ? {} : { unmeasured }),
   }
 }
 
@@ -778,17 +807,24 @@ function runVerifyEngine(
   args: readonly string[],
   cwd: string,
   signal: AbortSignal,
+  expectations?: DocumentFigureExpectations,
 ): Promise<Record<string, JsonValue>> {
   const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
   const profile = options.deliveryProfile ?? 'formal'
   const policyDir = mkdtempSync(join(tmpdir(), 'dsh-filing-policy-'))
   const policyPath = join(policyDir, 'content-hygiene.json')
   writeFileSync(policyPath, policy.text, 'utf8')
+  let expectationsPath: string | undefined
+  if (expectations !== undefined) {
+    expectationsPath = join(policyDir, 'figure-expectations.json')
+    writeFileSync(expectationsPath, JSON.stringify(expectations, null, 2), 'utf8')
+  }
   return runEngine(options, join(getEngineDir(), 'verify.py'), [
     ...args,
     '--content-policy', policyPath,
     '--content-policy-sha256', policy.digest,
     '--delivery-profile', profile,
+    ...(expectationsPath === undefined ? [] : ['--expectations', expectationsPath]),
   ], cwd, signal)
     .then(report => obj(report, 'verify 报告'))
     .finally(() => {
@@ -1016,16 +1052,43 @@ export async function buildFiling(
       && (fontEvaluation.status === 'below-minimum' || fontEvaluation.status === 'not-measured')) {
       fontWarnings.push(`摘要附图字号（review 待确认稿）：${fontEvaluation.message}`)
     }
+    const preparedBindings = await Promise.all(prepared.figures.map(async (path, index) => ({
+      figureNumber: index + 1,
+      preparedRasterSha256: await fileFingerprint(path),
+      preparedImage: inspectImageBytes(new Uint8Array(await readFile(path))),
+    })))
+    const abstractFigureNumber = content.figures.length > 0
+      ? (content.abstractFigureIndex ?? 0) + 1
+      : undefined
+    const placements = figureMetrics === undefined
+      ? undefined
+      : completePlacementsFromMetrics(
+        figureMetrics,
+        preparedBindings.map(binding => binding.figureNumber),
+        abstractFigureNumber,
+      )
+    const unmeasured = unmeasuredFromMetrics(figureMetrics ?? [], preparedBindings)
+    const documentExpectations = expectationsFromBuildFigures({
+      figures: preparedBindings,
+      ...(abstractFigureNumber === undefined ? {} : { abstractFigureNumber }),
+      ...(figureMetrics === undefined ? {} : { metrics: figureMetrics }),
+      ...(unmeasured.length === 0 ? {} : { unmeasured }),
+    })
     const stagedDelivery = await readBackDelivery(stagedDocx, prepared.figures, {
       expectedFigureNumbers: prepared.figures.map((_, index) => index + 1),
       imageCaptionFigureNumbers: prepared.captions
         .filter(caption => caption.status === 'passed')
         .map(caption => caption.figureNumber),
+      precedingFigureOffset: prepared.figures.length > 0 ? 1 : 0,
+      documentExpectations,
     })
     // 验证实际暂存产物；全部通过后才把暂存文件改名为目标文件。
     let verification: FilingVerifyResult
     try {
-      verification = await verifyFiling({ docxPath: stagedDocx }, {
+      verification = await verifyFiling({
+        docxPath: stagedDocx,
+        documentFigureExpectations: documentExpectations,
+      }, {
         ...options,
         deliveryProfile: profile,
         contentHygienePolicy: policy,
@@ -1090,10 +1153,28 @@ export async function buildFiling(
         sourceFigureSha256: binding.sourceSha256,
         sourceFigureKind: binding.sourceKind,
         preparedRasterSha256: await fileFingerprint(preparedFigure),
+        preparedImage: inspectImageBytes(new Uint8Array(await readFile(preparedFigure))),
         ...(binding.evidenceGrade === undefined ? {} : { evidenceGrade: binding.evidenceGrade }),
       })
     }
     const firstBinding = bindings[0]
+    let engineVersion: string | undefined
+    const engineVersionRaw = report.engine_version
+    if (engineVersionRaw !== undefined) {
+      if (typeof engineVersionRaw !== 'string' || engineVersionRaw.length === 0) {
+        throw new PatentFilingError('build 报告的 engine_version 必须是非空字符串')
+      }
+      engineVersion = engineVersionRaw
+    }
+    const manifestsFigureNumbers = new Set(figures.map(figure => figure.figureNumber))
+    const manifestAbstract = abstractFigureNumber !== undefined && manifestsFigureNumbers.has(abstractFigureNumber)
+      ? abstractFigureNumber
+      : undefined
+    const manifestPlacements = placements !== undefined
+      && placements.every(placement => manifestsFigureNumbers.has(placement.figureNumber))
+      && manifestsFigureNumbers.size > 0
+      ? placements
+      : undefined
     const manifest = buildFigureDeliveryManifest({
       caseId: input.caseId ?? firstBinding?.artifact.caseId ?? basename(outputDir),
       deliveryProfile: profile,
@@ -1104,6 +1185,9 @@ export async function buildFiling(
       ...(input.filingReviewRef === undefined ? {} : { filingReviewRef: input.filingReviewRef }),
       ...(signingReceiptRef === undefined ? {} : { signingReceiptRef }),
       ...(pendingBibliographic.length === 0 ? {} : { pendingBibliographic }),
+      ...(manifestAbstract === undefined ? {} : { abstractFigureNumber: manifestAbstract }),
+      ...(manifestPlacements === undefined ? {} : { placements: manifestPlacements }),
+      ...(engineVersion === undefined ? {} : { engineVersion }),
       verification: { passed: verification.passed, errors: verification.errors },
     })
     const manifestPath = figureDeliveryManifestPath(docxPath)
@@ -1206,6 +1290,7 @@ export async function buildFiling(
       ...(evidence.summaries === undefined ? {} : { figureEvidenceSummaries: [...evidence.summaries] }),
       ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),
       ...(figureDeliveryRefs === undefined ? {} : { figureDeliveryRefs }),
+      ...(engineVersion === undefined ? {} : { engineVersion }),
       figureDeliveryManifestSha256: manifestSha256,
       ...(deliveryPdf === undefined ? {} : { pdfSha256: deliveryPdf.sha256 }),
       verification: { ...verification, docxPath },
@@ -1229,7 +1314,12 @@ export async function buildFiling(
 async function readBackDelivery(
   docxPath: string,
   prepared: readonly string[],
-  captionOptions: { readonly expectedFigureNumbers: readonly number[]; readonly imageCaptionFigureNumbers: readonly number[] },
+  captionOptions: {
+    readonly expectedFigureNumbers: readonly number[]
+    readonly imageCaptionFigureNumbers: readonly number[]
+    readonly precedingFigureOffset?: number
+    readonly documentExpectations: DocumentFigureExpectations
+  },
 ): Promise<DocxDelivery> {
   let delivery: DocxDelivery
   try {
@@ -1242,9 +1332,13 @@ async function readBackDelivery(
     )
   }
   const embedded = new Set(delivery.media.map(entry => entry.sha256))
+  const mediaImages = delivery.mediaImages
   const missing: string[] = []
   for (const path of prepared) {
-    if (!embedded.has(await fileFingerprint(path))) missing.push(path)
+    const digest = await fileFingerprint(path)
+    if (embedded.has(digest)) continue
+    const identity = inspectImageBytes(new Uint8Array(await readFile(path)))
+    if (!mediaImages.some(entry => sameImagePixels(identity, entry.image))) missing.push(path)
   }
   if (missing.length > 0) {
     throw new PatentFilingError(
@@ -1258,6 +1352,13 @@ async function readBackDelivery(
     throw new PatentFilingError(
       `成品已写出（${docxPath}），但文档承载图号不符合要求：${captionIssues.map(issue => issue.message).join('；')}`,
       duplicateDraw ? 'filing_figure_caption_duplicate' : 'filing_figure_caption_invalid',
+    )
+  }
+  const figureIssues = validateDocxFigures(delivery, captionOptions.documentExpectations)
+  if (figureIssues.length > 0) {
+    throw new PatentFilingError(
+      `成品已写出（${docxPath}），但正文附图与落版期望不一致：${figureIssues.map(issue => issue.message).join('；')}`,
+      'filing_docx_figures_invalid',
     )
   }
   return delivery
@@ -1631,6 +1732,7 @@ async function verifyFigureDeliveries(
         ...(options.workRoot === undefined ? {} : { workRoot: options.workRoot }),
         gate: options.figureEvidenceGate ?? 'error',
         ...(options.figureCapabilities === undefined ? {} : { figureCapabilities: options.figureCapabilities }),
+        ...(numbers.length > 1 ? { skipDocumentFigures: true } : {}),
       }, signal))
     } catch (error) {
       if (error instanceof PatentFilingError && figureNumber !== undefined) {
@@ -1644,7 +1746,7 @@ async function verifyFigureDeliveries(
   if (first === undefined) {
     return { status: 'mismatch', acceptanceRef: input.acceptanceRef as string, issues: [{ code: 'reference-missing', message: '交付记录没有可核验的图' }] }
   }
-  const merged = results.length === 1
+  let merged: FigureDeliveryVerification = results.length === 1
     ? first
     : (() => {
       let mergedStatus: FigureDeliveryVerification['status'] = 'verified'
@@ -1674,6 +1776,23 @@ async function verifyFigureDeliveries(
         }))),
       } satisfies FigureDeliveryVerification
     })()
+  if (numbers.length > 1) {
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(input.docxPath))
+      const delivery = await readDocxDelivery(input.docxPath)
+      const documentIssues = documentFigureDeliveryIssues(manifest, delivery)
+      if (documentIssues.length > 0) {
+        const blockingDocument = documentIssues.filter(issue => issue.code !== 'not-assessed')
+        merged = {
+          ...merged,
+          status: merged.status === 'mismatch' || blockingDocument.length > 0 ? 'mismatch' : 'not_assessed',
+          issues: [...merged.issues, ...documentIssues],
+        }
+      }
+    } catch {
+      // 交付记录或 DOCX 不可读已由逐图核验记录为问题。
+    }
+  }
   const caseIssues = await caseCheckIssuesForVerify({
     input,
     options,
@@ -1770,11 +1889,23 @@ export async function verifyFiling(
   if (!existsSync(docxPath)) {
     throw new PatentFilingError(`待验收文件不存在：${docxPath}`)
   }
+  let expectations = input.documentFigureExpectations
+  if (expectations === undefined) {
+    const manifestPath = figureDeliveryManifestPath(docxPath)
+    if (existsSync(manifestPath)) {
+      try {
+        expectations = expectationsFromManifest(await readFigureDeliveryManifest(manifestPath))
+      } catch {
+        // 交付记录不可读由交付核验报告；这里不阻止 verify.py 做其余断言。
+        expectations = undefined
+      }
+    }
+  }
   const report = await runVerifyEngine(options, [
     '--spec', options.specPath,
     '--docx', docxPath,
     '--template', options.templatePath,
-  ], cwd, signal)
+  ], cwd, signal, expectations)
   const errors = report.errors
   if (!Array.isArray(errors) || errors.some(entry => typeof entry !== 'string')) {
     throw new PatentFilingError('verify 报告的 errors 不是字符串数组')

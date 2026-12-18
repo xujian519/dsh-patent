@@ -309,3 +309,204 @@ describe('parseFigureDeliveryManifest rejects', () => {
     expect(() => parseFigureDeliveryManifest(text, 'x')).toThrow(/交付记录 x/)
   })
 })
+
+describe('finished-document manifest fields', () => {
+  const binding = {
+    figureNumber: 1,
+    acceptanceRef: `figure_acceptance@${sha('a')}`,
+    artifactRef: `drawing_artifact@${sha('b')}`,
+    artifactDigest: sha('c'),
+    sourceFigureSha256: sha('d'),
+    sourceFigureKind: 'svg' as const,
+    preparedRasterSha256: sha('e'),
+  }
+  const delivery = { docxSha256: sha('f'), media: [] }
+  const placement = {
+    order: 0,
+    figureNumber: 1,
+    section: 'abstract_figure',
+    role: 'abstract-view' as const,
+    widthMm: 40,
+    heightMm: 60,
+    areaWidthMm: 40,
+    areaHeightMm: 60,
+    layoutDigest: `sha256:${'b'.repeat(64)}`,
+  }
+
+  it('round-trips prepared image identity, abstract designation, placements and engine version', () => {
+    const value = buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [{
+        ...binding,
+        preparedImage: { format: 'png', widthPx: 10, heightPx: 20, pixelSha256: '1'.repeat(64) },
+      }],
+      abstractFigureNumber: 1,
+      placements: [
+        placement,
+        {
+          order: 1,
+          figureNumber: 1,
+          section: 'figures',
+          role: 'main-page',
+          widthMm: 40,
+          heightMm: 60,
+          areaWidthMm: 40,
+          areaHeightMm: 60,
+        },
+      ],
+      engineVersion: '0.3.0',
+      delivery,
+    })
+    const withoutAbstract = buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [binding],
+      placements: [{ ...placement, role: 'main-page', section: 'figures' }],
+      delivery,
+    })
+    expect(withoutAbstract.abstractFigureNumber).toBeUndefined()
+    expect(withoutAbstract.placements).toHaveLength(1)
+    expect(value).toMatchObject({
+      abstractFigureNumber: 1,
+      engineVersion: '0.3.0',
+      figures: [{ preparedImage: { format: 'png', widthPx: 10, heightPx: 20, pixelSha256: '1'.repeat(64) } }],
+      placements: [{ order: 0 }, { order: 1, section: 'figures', role: 'main-page' }],
+    })
+    const parsed = parseFigureDeliveryManifest(`${JSON.stringify(value)}\n`, 'x')
+    expect(parsed).toEqual(value)
+    // 其它合法图片身份分支。
+    const other = buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [
+        { ...binding, figureNumber: 1, preparedImage: { format: 'jpeg', widthPx: 1, heightPx: 1 } },
+        { ...binding, figureNumber: 2, preparedImage: { format: 'other', unmeasuredReason: 'unsupported' } },
+      ],
+      delivery,
+    })
+    expect(other.figures[0]?.preparedImage?.format).toBe('jpeg')
+    expect(other.figures[1]?.preparedImage?.unmeasuredReason).toBe('unsupported')
+  })
+
+  it('rejects invalid prepared image identities', () => {
+    const build = (preparedImage: Record<string, unknown>) => buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [{ ...binding, preparedImage: preparedImage as never }],
+      delivery,
+    })
+    expect(() => build({ format: 'gif' })).toThrow(/preparedImage\.format/)
+    expect(() => build({ format: 'png', widthPx: 0 })).toThrow(/preparedImage\.widthPx/)
+    expect(() => build({ format: 'png', heightPx: 1.5 })).toThrow(/preparedImage\.heightPx/)
+    expect(() => build({ format: 'png', pixelSha256: 'abc' })).toThrow(/preparedImage\.pixelSha256/)
+  })
+
+  it('rejects invalid abstract designation and engine version', () => {
+    expect(() => buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [binding],
+      abstractFigureNumber: 0,
+      delivery,
+    })).toThrow(/abstractFigureNumber/)
+    expect(() => buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [binding],
+      abstractFigureNumber: 2,
+      delivery,
+    })).toThrow(/abstractFigureNumber/)
+    expect(() => buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [binding],
+      engineVersion: '',
+      delivery,
+    })).toThrow(/engineVersion/)
+  })
+
+  it('validates placements against figures, order and area', () => {
+    const build = (placements: readonly Record<string, unknown>[], figureNumbers: readonly number[] = [1]) =>
+      buildFigureDeliveryManifest({
+        caseId: 'case-1',
+        figures: figureNumbers.map(figureNumber => ({ ...binding, figureNumber })),
+        abstractFigureNumber: 1,
+        placements: placements as never,
+        delivery,
+      })
+    expect(() => build([])).toThrow(/不能为空数组/)
+    expect(() => build([{ ...placement, order: -1 }])).toThrow(/order/)
+    expect(() => build([placement, { ...placement, order: 0, role: 'main-page' }])).toThrow(/order 重复/)
+    expect(() => build([placement, { ...placement, order: 1, section: 'figures', role: 'main-page', figureNumber: 2 }], [1]))
+      .toThrow(/不存在的图号/)
+    expect(() => build([{ ...placement, section: '' }])).toThrow(/section/)
+    expect(() => build([{ ...placement, role: 'other' }])).toThrow(/role/)
+    expect(() => build([{ ...placement, widthMm: 0 }])).toThrow(/widthMm/)
+    expect(() => build([{ ...placement, heightMm: Number.NaN }])).toThrow(/heightMm/)
+    expect(() => build([{ ...placement, widthMm: 41 }])).toThrow(/超出可用区/)
+    expect(() => build([{ ...placement, heightMm: 61 }])).toThrow(/超出可用区/)
+    expect(() => build([{ ...placement, layoutDigest: 'bad' }])).toThrow(/layoutDigest/)
+    expect(() => build([{ ...placement, order: 2 }])).toThrow(/缺少 0|缺少 1/)
+    expect(() => build([placement], [1, 2])).toThrow(/缺少图2/)
+    expect(() => buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [binding, { ...binding, figureNumber: 2 }],
+      abstractFigureNumber: 1,
+      placements: [
+        { ...placement, order: 0, role: 'main-page', section: 'figures' },
+        { ...placement, order: 1, figureNumber: 2, role: 'main-page', section: 'figures' },
+      ],
+      delivery,
+    })).toThrow(/abstract-view/)
+    expect(() => buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [binding],
+      abstractFigureNumber: 1,
+      placements: [{ ...placement, order: 0, figureNumber: 1, role: 'main-page', section: 'figures' }],
+      delivery,
+    })).toThrow(/abstract-view/)
+  })
+
+  it('validates persisted manifest fields in the parser', () => {
+    const v3 = {
+      version: 3,
+      caseId: 'case-1',
+      deliveryProfile: 'review',
+      figures: [{ ...binding, preparedImage: { format: 'png', widthPx: 1, heightPx: 2, pixelSha256: '1'.repeat(64) } }],
+      abstractFigureNumber: 1,
+      placements: [{ ...placement, order: 0 }],
+      engineVersion: '1',
+      docxSha256: sha('f'),
+      media: [],
+      generatedBy: { tool: 'build_patent_filing', version: '3' },
+      verification: { passed: true, errors: [] },
+    }
+    expect(parseFigureDeliveryManifest(JSON.stringify(v3), 'x')).toMatchObject({
+      version: 3,
+      abstractFigureNumber: 1,
+      engineVersion: '1',
+      figures: [{ preparedImage: { format: 'png', widthPx: 1, heightPx: 2 } }],
+      placements: [{ order: 0, role: 'abstract-view' }],
+    })
+    const parse = (patch: Record<string, unknown>) =>
+      parseFigureDeliveryManifest(JSON.stringify({ ...v3, ...patch }), 'x')
+    const rejects: [string, Record<string, unknown>][] = [
+      ['abstract non-int', { abstractFigureNumber: 1.5 }],
+      ['abstract unknown figure', { abstractFigureNumber: 9 }],
+      ['engine version non-string', { engineVersion: 3 }],
+      ['engine version empty', { engineVersion: '' }],
+      ['placements non-array', { placements: {} }],
+      ['placements item non-object', { placements: [1] }],
+      ['placements invalid role', { placements: [{ ...placement, role: 'other' }] }],
+      ['placements invalid order', { placements: [{ ...placement, order: -1 }] }],
+      ['placements invalid figure', { placements: [{ ...placement, figureNumber: 9 }] }],
+      ['placements invalid section', { placements: [{ ...placement, section: '' }] }],
+      ['placements invalid width', { placements: [{ ...placement, widthMm: 0 }] }],
+      ['placements invalid layout digest', { placements: [{ ...placement, layoutDigest: 'bad' }] }],
+      ['placements incomplete coverage', { placements: [{ ...placement, role: 'main-page', section: 'figures' }] }],
+      ['prepared image non-object', { figures: [{ ...binding, preparedImage: 'x' }] }],
+      ['prepared image bad format', { figures: [{ ...binding, preparedImage: { format: 'gif' } }] }],
+      ['prepared image bad width', { figures: [{ ...binding, preparedImage: { format: 'png', widthPx: 0 } }] }],
+      ['prepared image bad height', { figures: [{ ...binding, preparedImage: { format: 'png', heightPx: 1.5 } }] }],
+      ['prepared image bad pixel digest', { figures: [{ ...binding, preparedImage: { format: 'png', pixelSha256: 'abc' } }] }],
+      ['prepared image empty reason', { figures: [{ ...binding, preparedImage: { format: 'other', unmeasuredReason: '' } }] }],
+    ]
+    for (const [label, patch] of rejects) {
+      expect(() => parse(patch), label).toThrow(/交付记录 x/)
+    }
+  })
+})

@@ -59,6 +59,20 @@ from style import resolve_style, template_style
 
 WP = qn("w:p")
 
+
+def engine_version() -> str:
+    """从随包 package.json 读取引擎版本；读不到时记为 unknown。"""
+    package = Path(__file__).resolve().parents[2] / "package.json"
+    try:
+        data = json.loads(package.read_text(encoding="utf-8"))
+        version = data.get("version")
+        if isinstance(version, str) and version:
+            return version
+    except (OSError, ValueError):
+        pass
+    return "unknown"
+
+
 # 附图源件尺寸与字号量测（build.py 侧最小实现，口径与 patent-tools/figure/svg-viewport 一致）
 SVG_OPEN = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
 SVG_ATTRIBUTE = re.compile(r"""([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
@@ -1173,8 +1187,12 @@ def main(argv=None):
         args.delivery_profile,
         args.draft_digest,
     )
-    print(json.dumps({"status": "ok", "out": str(args.out), **report},
-                     ensure_ascii=False, indent=2))
+    print(json.dumps({
+        "status": "ok",
+        "out": str(args.out),
+        "engine_version": engine_version(),
+        **report,
+    }, ensure_ascii=False, indent=2))
     return 0
 
 

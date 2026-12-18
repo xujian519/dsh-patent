@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import {
   FILING_DRAFT_PROJECTION_VERSION,
   FigureCapabilityError,
@@ -39,6 +38,7 @@ import type { BuildEngineOptions } from '@deepseek-ai/dsh-patent-filing'
 import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
 import { filingOutputStem } from '../src/filing/engine.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 const SIGNAL = new AbortController().signal
 const REVIEW_REF = `filing_review@${'a'.repeat(64)}`
@@ -196,15 +196,20 @@ function buildSpawner(options: ProviderOptions) {
       options.onBuild?.()
       const out = argv[argv.indexOf('--out') + 1]
       if (out !== undefined) {
-        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
         const contentPath = argv[argv.indexOf('--content') + 1]
-        if (contentPath !== undefined) {
-          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures?: string[] }
-          for (const [index, figure] of (content.figures ?? []).entries()) {
-            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-          }
-        }
-        writeFileSync(out, zipSync(entries))
+        const content = contentPath === undefined
+          ? { figures: [] }
+          : JSON.parse(readFileSync(contentPath, 'utf8')) as { figures?: string[] }
+        const abstractMetric = options.figureMetrics?.find(metric => metric['section'] === 'abstract_figure')
+        writeFileSync(out, fixtureDocx({
+          figures: (content.figures ?? []).map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) })),
+          ...(typeof abstractMetric?.['placed_width_mm'] === 'number'
+            ? { abstractWidthMm: abstractMetric['placed_width_mm'] }
+            : {}),
+          ...(typeof abstractMetric?.['placed_height_mm'] === 'number'
+            ? { abstractHeightMm: abstractMetric['placed_height_mm'] }
+            : {}),
+        }))
       }
       return stdoutHandle(buildReport)
     }

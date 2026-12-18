@@ -12,6 +12,16 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import { PatentFilingError } from '../types.ts'
+import type { FigureImageIdentity } from '../types.ts'
+import { inspectImageBytes } from './image-digest.ts'
+import {
+  docxFigurePreviews,
+  inspectDocxFigures,
+  type DocxDrawing,
+  type DocxFigurePreview,
+  type DocxRelationship,
+  type DocxStructureIssue,
+} from './docx-figures.ts'
 
 /** 单份成品 DOCX 允许的 ZIP 条目数上限。 */
 export const MAX_DOCX_ENTRIES = 2048
@@ -30,6 +40,24 @@ export type DocxDelivery = {
   readonly figureCaptions?: DocxFigureCaptions
   /** 未识别为任何已知图号的独立图号段落（如「图1A」），按出现顺序。 */
   readonly invalidFigureCaptions?: readonly DocxInvalidFigureCaption[]
+  /** 文档关系表中的全部关系；旧调用方的桩对象可缺省。 */
+  readonly relationships?: readonly DocxRelationship[]
+  /** 正文绘制对象按顺序解析出的实际媒体、尺寸与裁切；旧调用方的桩对象可缺省。 */
+  readonly drawings?: readonly DocxDrawing[]
+  /** 关系、媒体、尺寸与裁切结构问题；旧调用方的桩对象可缺省。 */
+  readonly structureIssues?: readonly DocxStructureIssue[]
+  /** 每个内嵌媒体的内容身份。 */
+  readonly mediaImages: readonly DocxMediaImage[]
+}
+
+/** 内嵌媒体的内容身份。 */
+export type DocxMediaImage = {
+  /** ZIP 内的条目名。 */
+  readonly name: string
+  /** 解压后字节的 SHA-256。 */
+  readonly sha256: string
+  /** 实际图片内容身份。 */
+  readonly image: FigureImageIdentity
 }
 
 /** DOCX 内嵌媒体的一项。 */
@@ -92,6 +120,8 @@ export type DocxFigureCaptionOptions = {
   readonly expectedFigureNumbers?: readonly number[]
   /** 图内已可见承载图号的图号集合；与文档图号重叠即重复绘制。 */
   readonly imageCaptionFigureNumbers?: readonly number[]
+  /** 正文图片序列在说明书附图前的额外图片数（摘要附图占 1 幅）；缺省 0。 */
+  readonly precedingFigureOffset?: number
 }
 
 /** 捕获组文本；正则分组由调用方保证存在。 */
@@ -173,13 +203,15 @@ export function parseDocxFigureCaptions(xml: string): {
 }
 
 /**
- * 重新打开 DOCX，读出整份文件、内嵌媒体与正文图号位置。
- * 解压前按条目数、单条解压大小与总解压大小限流，防止畸形 ZIP 炸弹耗尽内存。
+ * 读取并限流解压 DOCX 归档。
  * @param path - 待读回的 .docx 路径。
- * @returns 文件摘要、媒体条目与正文图号位置。
- * @throws PatentFilingError 文件不是可解析的 ZIP、超出解压安全上限或读取失败时。
+ * @returns 原始字节与全部 ZIP 条目。
+ * @throws PatentFilingError 文件不可读、不是 ZIP 或超出解压安全上限时。
  */
-export async function readDocxDelivery(path: string): Promise<DocxDelivery> {
+async function readDocxArchive(path: string): Promise<{
+  readonly bytes: Buffer
+  readonly entries: Record<string, Uint8Array>
+}> {
   let bytes: Buffer
   try {
     bytes = await readFile(path)
@@ -218,20 +250,99 @@ export async function readDocxDelivery(path: string): Promise<DocxDelivery> {
       'filing_docx_unreadable',
     )
   }
-  const media = Object.entries(entries)
-    .filter(([name]) => name.startsWith('word/media/') && !name.endsWith('/'))
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([name, data]) => ({ name, sha256: sha256Bytes(data) }))
-  const documentXml = entries['word/document.xml']
+  return { bytes, entries }
+}
+
+/** 一个内嵌媒体的字节、摘要与内容身份。 */
+type CollectedMedia = {
+  readonly name: string
+  readonly bytes: Uint8Array
+  readonly sha256: string
+}
+
+/** 从条目中提取 `word/media` 字节与摘要映射。 */
+function collectMediaMaps(entries: Record<string, Uint8Array>): {
+  readonly mediaBytes: Map<string, Uint8Array>
+  readonly mediaDigests: Map<string, string>
+  readonly collected: readonly CollectedMedia[]
+} {
+  const mediaBytes = new Map<string, Uint8Array>()
+  const mediaDigests = new Map<string, string>()
+  const collected: CollectedMedia[] = []
+  for (const [name, data] of Object.entries(entries)) {
+    if (!name.startsWith('word/media/') || name.endsWith('/')) continue
+    const sha256 = sha256Bytes(data)
+    mediaBytes.set(name, data)
+    mediaDigests.set(name, sha256)
+    collected.push({ name, bytes: data, sha256 })
+  }
+  return { mediaBytes, mediaDigests, collected }
+}
+
+/**
+ * 重新打开 DOCX，读出整份文件、内嵌媒体、正文图号与正文附图结构。
+ * 解压前按条目数、单条解压大小与总解压大小限流，防止畸形 ZIP 炸弹耗尽内存。
+ * @param path - 待读回的 .docx 路径。
+ * @returns 文件摘要、媒体条目、正文图号位置与实际附图结构。
+ * @throws PatentFilingError 文件不是可解析的 ZIP、超出解压安全上限或读取失败时。
+ */
+export async function readDocxDelivery(path: string): Promise<DocxDelivery> {
+  const { bytes, entries } = await readDocxArchive(path)
+  const { mediaBytes, mediaDigests, collected } = collectMediaMaps(entries)
+  const media = [...collected]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map(entry => ({ name: entry.name, sha256: entry.sha256 }))
+  const documentXml = entries['word/document.xml'] === undefined
+    ? undefined
+    : Buffer.from(entries['word/document.xml']).toString('utf8')
   const parsed = documentXml === undefined
     ? { figureCaptions: { figureCount: 0, captions: [] }, invalidFigureCaptions: [] }
-    : parseDocxFigureCaptions(Buffer.from(documentXml).toString('utf8'))
+    : parseDocxFigureCaptions(documentXml)
+  const relationshipsXml = entries['word/_rels/document.xml.rels'] === undefined
+    ? ''
+    : Buffer.from(entries['word/_rels/document.xml.rels']).toString('utf8')
+  const inspection = inspectDocxFigures(
+    documentXml ?? '',
+    relationshipsXml,
+    { bytes: mediaBytes, digests: mediaDigests },
+  )
+  const mediaImages: DocxMediaImage[] = [...collected]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map(entry => ({
+      name: entry.name,
+      sha256: entry.sha256,
+      image: inspectImageBytes(entry.bytes),
+    }))
   return {
     docxSha256: sha256Bytes(bytes),
     media,
+    mediaImages,
     figureCaptions: parsed.figureCaptions,
     invalidFigureCaptions: parsed.invalidFigureCaptions,
+    relationships: inspection.relationships,
+    drawings: inspection.drawings,
+    structureIssues: inspection.structureIssues,
   }
+}
+
+/**
+ * 用成品 DOCX 而非源文件生成附图复核预览：返回每个正文绘制对象实际嵌入的
+ * 媒体字节、内容身份、显示尺寸与所在节，按正文顺序排列。
+ * @param path - 成品 .docx 路径。
+ * @returns 可解析到嵌入媒体的正文附图预览。
+ * @throws PatentFilingError 文件不可读、不是 ZIP 或超出解压安全上限时。
+ */
+export async function readDocxFigurePreviews(path: string): Promise<readonly DocxFigurePreview[]> {
+  const { entries } = await readDocxArchive(path)
+  const { mediaBytes, mediaDigests } = collectMediaMaps(entries)
+  const documentXml = entries['word/document.xml'] === undefined
+    ? ''
+    : Buffer.from(entries['word/document.xml']).toString('utf8')
+  const relationshipsXml = entries['word/_rels/document.xml.rels'] === undefined
+    ? ''
+    : Buffer.from(entries['word/_rels/document.xml.rels']).toString('utf8')
+  const inspection = inspectDocxFigures(documentXml, relationshipsXml, { bytes: mediaBytes, digests: mediaDigests })
+  return docxFigurePreviews(inspection.drawings, { bytes: mediaBytes, digests: mediaDigests })
 }
 
 /**
@@ -268,7 +379,8 @@ export function validateDocxFigureCaptions(
       })
     }
     seen.add(caption.figureNumber)
-    if (!caption.directlyAfterFigure || caption.precedingFigures !== caption.figureNumber) {
+    if (!caption.directlyAfterFigure
+      || caption.precedingFigures !== caption.figureNumber + (options.precedingFigureOffset ?? 0)) {
       issues.push({
         code: 'caption-position',
         message: `文档图号「${caption.text}」位置不对：应紧随第 ${String(caption.figureNumber)} 幅附图之后，当前之前已有 ${String(caption.precedingFigures)} 幅图片`,

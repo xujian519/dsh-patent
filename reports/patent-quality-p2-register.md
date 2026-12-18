@@ -264,7 +264,7 @@
 | S9-07 | preset/技能 | `presets/patent.zh.md:77` | 中文指南「15 个预设内技能」与 16 不符，且计数守卫正则漏掉该写法 | fixed |
 | S9-08 | preset/技能 | `patent-fact-check/SKILL.md:21；persona` | `law_verify` 是 6 种判定，技能与 persona 都写「五种」 | fixed |
 | S9-09 | preset/技能 | `presets/patent.patch.yml` | 技能反复引用的 6 个配置键（`approveStageGates`、字号两键、`qualityGate`、`coverageThreshold`、`structureFigureEnabled`）零测试断言 | fixed（W4-7：preset spec 断言六个配置键） |
-| S9-10 | preset/技能 | `apps/web/tests/patent-teams-panel.e2e.ts` | CI 的 web 作业只跑 `test:web:built snapshot`（文件名过滤），该 e2e 永不在 CI 执行 | 登记（见 2.2） |
+| S9-10 | preset/技能 | `apps/web/tests/patent-teams-panel.e2e.ts` | CI 的 web 作业只跑 `test:web:built snapshot`（文件名过滤），该 e2e 永不在 CI 执行 | fixed（2026-12-18：`node-web-snapshots` 新增 `pnpm run test:web:built patent-teams-panel` 步骤，`DSH_SNAPSHOT=replay` 在 PR 上执行该 e2e 3 用例；`scripts/ci-workflow.spec.ts` 钉住步骤；见 `reports/patent-quality-w4-7-recheck.md`） |
 | S5-03 | patent-workflow | `workflow-retry.spec.ts:610-688` | 回退耗尽（`outcome: exhausted`）被钉成 `completed=true` + `degradedSteps=[]`，下游会把 completed 读成「无未闭合缺口」 | fixed（W4-3a：树上既有修复有意保持 completed 并记 `revisions[].outcome='exhausted'` 与输出前缀；本次 README 双语补契约说明，明确未闭合缺口查 revisions；见 `reports/patent-quality-w4-3a-recheck.md`） |
 | S5-04 | patent-workflow | `workflow.spec.ts:53-61` | recap 由 executor 填门 → `completed=true` 被钉住，测试不区分「已审批」与「已收口」 | fixed（W4-3a：回源确认，recap 已删除，测试现断言无 handler 的 approval-gate 拒绝） |
 | S5-05 | patent-workflow | `patent-core/src/graph/checkpoint.ts:191-231` | 跨图恢复无 `graphId` 校验（与 S4-02 同源），本包无图入口，登记给 patent-core | fixed（W4-3a：回源确认，checkpoint 已比较 `resumeFrom.graphId` 并有跨图恢复拒绝用例） |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 443 |
-| 仍 open（估算） | 37 |
+| 已修/已闭合 | 444 |
+| 仍 open（估算） | 36 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -421,3 +421,5 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-16 W4-8d 回源口径：G-W5R1-S4/S6/S7 共 32 条全部闭合（既有防线回源确认 10 条，其余本次修复并补测试：graph live 审批门与 approveCheckpointId 拒绝、flexible-plan approveStageIds、共享路径限制、完整审批摘要、跨 owner 后台唯一性、工作台根限制与否定词、附图标注工作区限制与计数；实施方式计数与实施例标题锚定、化学破折号范围、附图说明 NFKC、最大权项号、占位符扩表、enablement/claim-breadth 未评估；evaluate_evidence.language 三态、total 语义、court+case 拒绝、level 仅 law、检索异常错误码、号码归一与 CNIPR 合并、domain_check manual 判 false），§8 在 381/99 基础上扣减 32 条，至 413/67；明细见 `reports/patent-quality-w4-8d-recheck.md`。
 
 > 2026-12-16 W4-8e 回源口径：G-W5R2-U4–U7 共 30 条全部闭合（逐条补齐边界、错误码、行为断言与夹具清理：200/201 边界、ENOENT 错误码、v2 审批确认、isAbsolute、精确错误码、审批 signal、动态 checkpoint、精确 autoConfirm、完成状态断言、搜索轮次/规则门/路由行为、畸形字典、tmpdir 清理、store 读回、治疗方法与并列图号等反例、真实派生的 claim_units/coverage_entries、limit 观测、revisionTarget:false、11 atom dispose、law-search 错误码与 level 作用域、domain-check manual 渲染、court+case 与 total 断言），§8 在 413/67 基础上扣减 30 条，最终 443/37；明细见 `reports/patent-quality-w4-8e-recheck.md`。
+
+> 2026-12-18 S9-10 闭合口径：`node-web-snapshots` 在 `snapshot` 驱动后新增 `patent-teams-panel` 步骤（`DSH_SNAPSHOT=replay`），CI 在 PR 上真实执行 `apps/web/tests/patent-teams-panel.e2e.ts` 3 用例；§8 在 443/37 基础上扣减 1 条，最终 444/36；明细见 `reports/patent-quality-w4-7-recheck.md`。

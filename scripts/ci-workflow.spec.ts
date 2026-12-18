@@ -589,6 +589,17 @@ describe('CI workflow', () => {
     }
   })
 
+  it('runs the patent teams panel web e2e in the fork Web snapshot lane', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
+    const job = workflowJob(workflow, 'node-web-snapshots')
+    if (!Array.isArray(job.steps)) throw new TypeError('node-web-snapshots must define steps')
+    expect(job.steps).toContainEqual({
+      name: 'Patent teams panel web e2e',
+      env: { DSH_SNAPSHOT: 'replay' },
+      run: 'pnpm run test:web:built patent-teams-panel',
+    })
+  })
+
   it('runs the real filing engine suites in a blocking fork lane', () => {
     const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
     const job = workflowJob(workflow, 'node-patent-engine')

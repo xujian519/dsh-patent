@@ -399,8 +399,9 @@ jobs:
     # fork's own `ui-patent-teams` and `ui-document-studio` tabs, mounted by
     # `packages/bundle/web-app/cordis.patch.yml`.
     #
-    # The `snapshot` filter selects the four assembled drivers and nothing
-    # else. The lane's remaining 158 files stay out: 67 of them fail on master
+    # The `snapshot` filter selects the `*.snapshot.ts` drivers, and the patent
+    # teams step selects the keyless `patent-teams-panel.e2e.ts` scenario by
+    # name. The lane's remaining 158 files stay out: 67 of them fail on master
     # (103 cases) against goldens that predate the same added client plugins,
     # so gating a merge on them would only move that red into CI. Lifting them
     # is its own repair, registered in docs/TECH_DEBT.md.
@@ -451,6 +452,14 @@ jobs:
         env:
           DSH_SNAPSHOT: 'replay'
         run: pnpm run test:web:built snapshot
+
+      - name: Patent teams panel web e2e
+        # The `snapshot` filter above matches only `*.snapshot.ts`, so this
+        # seeded keyless browser scenario needs its own filename filter to run
+        # on pull requests and compare its committed goldens in replay mode.
+        env:
+          DSH_SNAPSHOT: 'replay'
+        run: pnpm run test:web:built patent-teams-panel
 
   node-hygiene:
     if: github.repository_owner == 'xujian519'

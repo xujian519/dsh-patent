@@ -24,6 +24,41 @@ export type {
 } from './claim-figure-coverage.ts'
 export { checkFigureRendering } from './render-check.ts'
 export type { LabelGapMeasurement, RenderCheckFinding, RenderCheckKind, RenderCheckReport } from './render-check.ts'
+export {
+  buildReducedCopySamples,
+  REDUCED_COPY_ABSTRACT_HEIGHT_MM,
+  REDUCED_COPY_ABSTRACT_WIDTH_MM,
+  REDUCED_COPY_DEFAULT_DPI,
+  REDUCED_COPY_LINEAR_SCALE,
+  REDUCED_COPY_SAMPLE_KINDS,
+  REDUCED_COPY_SAMPLE_VERSION,
+} from './reduced-copy.ts'
+export type {
+  FigureMeasurementState,
+  ReducedCopyAssessmentIssue,
+  ReducedCopyFinding,
+  ReducedCopyFindingCode,
+  ReducedCopyLocator,
+  ReducedCopyMeasurement,
+  ReducedCopyRenderResolution,
+  ReducedCopySample,
+  ReducedCopySampleInput,
+  ReducedCopySampleKind,
+  ReducedCopySampleSet,
+  ReducedCopyThresholdBasis,
+  ReducedCopyThresholds,
+} from './reduced-copy.ts'
+export {
+  createReducedCopyConfirmation,
+  reducedCopyCheckReport,
+  reducedCopyConfirmationIssues,
+} from './reduced-copy-review.ts'
+export type {
+  ReducedCopyConfirmation,
+  ReducedCopyConfirmationInput,
+  ReducedCopyConfirmationIssue,
+  ReducedCopyConfirmationIssueCode,
+} from './reduced-copy-review.ts'
 export { createTwoStepAnalysisEngine } from './analysis-engine.ts'
 export type { FigureAnalysisEngine, FigureAnalysisRequest } from './analysis-engine.ts'
 export { judgePaperLabelGaps, paperLabelGapMeasurements } from './submission-sheet.ts'

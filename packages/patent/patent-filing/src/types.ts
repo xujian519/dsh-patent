@@ -182,6 +182,11 @@ export interface FigureSourceSummary {
   dpiY?: number
   /** 源 SVG 的 `<text>` 元素数。 */
   textCount?: number
+  /**
+   * 源 SVG 无 `<text>` 但检出转轮廓文字线索（`aria-label` 或图号 metadata）。
+   * 缺省表示旧引擎未报告，无法区分无文字线稿与转轮廓文字。
+   */
+  outlinedText?: boolean
   /** 源旁存在生成侧 `figure-input.json`。 */
   hasGenerationMetadata: boolean
 }

@@ -3,6 +3,15 @@ import { blockingFindings, checkFigureRendering, clearanceMmForFigure, renderChe
 import type { RenderCheckReport } from '../src/figure/render-check.ts'
 import { clearanceMmForDrawingType } from '../src/figure/render-check-findings.ts'
 import { scanSvg } from '../src/figure/render-check-scan.ts'
+import { buildReducedCopySamples } from '../src/figure/reduced-copy.ts'
+import {
+  createReducedCopyConfirmation,
+  reducedCopyCheckReport,
+  reducedCopyConfirmationIssues,
+} from '../src/figure/reduced-copy-review.ts'
+import type { ReducedCopyThresholds } from '../src/figure/reduced-copy.ts'
+import { summarizeFigureLayout } from '../src/figure/figure-layout.ts'
+import type { FigureLayoutSummary } from '../src/figure/figure-layout.ts'
 import { buildSectionDiagram } from '../src/figure/section-diagram.ts'
 import { SvgAnnotateError } from '../src/figure/svg-annotate.ts'
 import { vectorFigureSvg } from '../src/figure/vector-figure.ts'
@@ -1601,5 +1610,489 @@ describe('规范图型净距', () => {
     expect(clearanceMmForDrawingType('electrical.circuit')).toBe(0.7)
     expect(clearanceMmForDrawingType('appearance.view')).toBe(0)
     expect(clearanceMmForDrawingType('unknown.type')).toBe(0)
+  })
+})
+
+/** 按图形本体尺寸与最终嵌入缩放构造 B2 布局记录（默认横向 120×40、缩放 0.75）。 */
+function reducedLayout(
+  body: string,
+  options: {
+    readonly width?: number
+    readonly height?: number
+    readonly scale?: number
+    readonly rotationDeg?: 0 | 90 | 180 | 270
+    readonly captionRole?: 'none' | 'page' | 'in-image'
+  } = {},
+): FigureLayoutSummary {
+  const width = options.width ?? 120
+  const height = options.height ?? 40
+  const scale = options.scale ?? 0.75
+  const rotationDeg = options.rotationDeg ?? 0
+  const quarter = rotationDeg === 90 || rotationDeg === 270
+  return summarizeFigureLayout({
+    role: 'main-page',
+    pagePolicy: 'single-page',
+    rotationDeg,
+    captionRole: options.captionRole ?? 'none',
+    pageWidthMm: 210,
+    pageHeightMm: 297,
+    areaWidthMm: 180,
+    areaHeightMm: 200,
+    sourceWidthMm: width,
+    sourceHeightMm: height,
+    placedWidthMm: (quarter ? height : width) * scale,
+    placedHeightMm: (quarter ? width : height) * scale,
+    pageScale: scale,
+    offsetXMm: 0,
+    offsetYMm: 0,
+  }, body)
+}
+
+/** 默认部署阈值：阈值只作内控口径。 */
+const COPY_THRESHOLDS: ReducedCopyThresholds = {
+  basis: 'deployment',
+  unit: 'mm',
+  minFontMm: 1,
+  minStrokeWidthMm: 0.1,
+  minTextClearanceMm: 0.5,
+  minLabelGapMm: 0,
+  labelGapToleranceMm: 0.1,
+  minTerminalMm: 0.5,
+}
+
+/** 一条带标号的干净图面：标号在右，引线止于文字框。 */
+const CLEAN_BODY = svg([
+  '<line x1="20" y1="20" x2="78.8" y2="20" stroke-width="0.4" data-dsh-role="leader" data-annotation-id="a"/>',
+  '<text x="80" y="20" font-size="4" text-anchor="middle" fill="#000000" stroke="none" data-annotation-id="a">1</text>',
+].join('\n'))
+
+describe('缩印样张：真实尺寸、字形、线条与间距', () => {
+  it('按最终嵌入尺寸生成原尺寸、线性 2/3 与 40×60 毫米摘要样张并绑定摘要与参数', () => {
+    const layout = reducedLayout(CLEAN_BODY)
+    const set = buildReducedCopySamples({
+      drawingSvg: CLEAN_BODY,
+      layout,
+      renderDpi: 300,
+      thresholds: COPY_THRESHOLDS,
+      expectedFigureNumber: 1,
+    })
+    expect(set.version).toBe(1)
+    expect(set.unit).toBe('mm')
+    expect(set.sourceRef).toBe(layout.sourceRef)
+    expect(set.layoutDigest).toBe(layout.layoutDigest)
+    expect(set.paramsDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(set.samples.map(sample => sample.kind)).toEqual(['original-size', 'linear-two-thirds', 'abstract-40x60'])
+    const [original, reduced, abstract] = set.samples
+    expect(original.widthMm).toBe(90)
+    expect(original.heightMm).toBe(30)
+    expect(reduced.widthMm).toBe(60)
+    expect(reduced.heightMm).toBe(20)
+    expect(abstract.widthMm).toBe(40)
+    expect(abstract.heightMm).toBe(60)
+    expect(original.sourceScale).toBe(0.75)
+    expect(reduced.sourceScale).toBeCloseTo(0.5, 10)
+    expect(abstract.sourceScale).toBeCloseTo(1 / 3, 10)
+    expect(original.relativeScale).toBe(1)
+    expect(reduced.relativeScale).toBeCloseTo(2 / 3, 10)
+    expect(abstract.relativeScale).toBeCloseTo((1 / 3) / 0.75, 10)
+    expect(original.render).toEqual({ unit: 'mm', dpi: 300, pixelWidth: 1063, pixelHeight: 355 })
+    expect(reduced.render).toEqual({ unit: 'mm', dpi: 300, pixelWidth: 709, pixelHeight: 237 })
+    expect(abstract.render).toEqual({ unit: 'mm', dpi: 300, pixelWidth: 473, pixelHeight: 709 })
+    for (const sample of set.samples) {
+      expect(sample.sampleDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+      expect(sample.sourceRef).toBe(layout.sourceRef)
+      expect(sample.layoutDigest).toBe(layout.layoutDigest)
+      expect(sample.measurementVersion).toBe(1)
+      expect(sample.paramsDigest).toBe(set.paramsDigest)
+      expect(sample.svg).toContain(`width="${sample.widthMm}mm"`)
+      expect(sample.measurement.unit).toBe('mm')
+      expect(sample.measurement.glyphState).toBe('measured')
+      expect(sample.measurement.lineState).toBe('measured')
+      expect(sample.measurement.spacingState).toBe('measured')
+      expect(sample.measurement.textCount).toBe(1)
+      expect(sample.measurement.minGlyphHeightMm).toBeCloseTo(4 * 0.87 * Math.round(sample.sourceScale * 1000) / 1000, 6)
+      expect(sample.measurement.minStrokeWidthMm).toBeCloseTo(0.4 * Math.round(sample.sourceScale * 1000) / 1000, 6)
+      expect(sample.measurement.labelGaps).toHaveLength(1)
+      expect(sample.measurement.minLabelGapMm).toBeCloseTo(0, 4)
+      expect(sample.measurement.terminalCount).toBe(0)
+      expect(sample.findings.some(finding => finding.check === 'leader-angle' && finding.severity === 'advisory')).toBe(true)
+      expect(sample.status).toBe('passed')
+    }
+    expect(new Set(set.samples.map(sample => sample.sampleDigest)).size).toBe(3)
+  })
+
+  it('旋转布局使用同一旋转口径，缺省分辨率与无阈值时只做结构性复核', () => {
+    const layout = reducedLayout(CLEAN_BODY, { rotationDeg: 270 })
+    const set = buildReducedCopySamples({ drawingSvg: CLEAN_BODY, layout })
+    expect(set.renderDpi).toBe(300)
+    expect(set.thresholds).toEqual({ basis: 'deployment', unit: 'mm' })
+    const [original, reduced, abstract] = set.samples
+    expect(original.widthMm).toBe(30)
+    expect(original.heightMm).toBe(90)
+    expect(reduced.widthMm).toBe(20)
+    expect(reduced.heightMm).toBe(60)
+    expect(abstract.sourceScale).toBeCloseTo(0.5, 10)
+    for (const sample of set.samples) {
+      expect(sample.rotationDeg).toBe(270)
+      expect(sample.svg).toContain('rotate(270)')
+      expect(sample.findings.some(finding => finding.check === 'stroke-below-minimum')).toBe(false)
+    }
+  })
+
+  it('自定义分辨率与非法输入被拒绝，换图后布局引用不一致被拒绝', () => {
+    const layout = reducedLayout(CLEAN_BODY)
+    const set = buildReducedCopySamples({ drawingSvg: CLEAN_BODY, layout, renderDpi: 150 })
+    expect(set.samples[0].render.dpi).toBe(150)
+    expect(() => buildReducedCopySamples({ drawingSvg: CLEAN_BODY, layout, renderDpi: 0 })).toThrow(/renderDpi/)
+    const badLayout = { ...layout, placedWidthMm: 0 }
+    expect(() => buildReducedCopySamples({ drawingSvg: CLEAN_BODY, layout: badLayout })).toThrow(/落版尺寸不可用/)
+    const otherBody = svg('<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.4"/>')
+    expect(() => buildReducedCopySamples({ drawingSvg: otherBody, layout })).toThrow(/sourceRef/)
+  })
+})
+
+describe('缩印样张：反例定位与不适用/无法测量', () => {
+  it('细线低于部署下限、字形重叠、缺字、端子过小、图号重复均定位到实际样张', () => {
+    const thin = svg([
+      '<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.3"/>',
+      '<line x1="20" y1="25" x2="40" y2="25" stroke-width="0.1"/>',
+      '<line x1="20" y1="27" x2="40" y2="27" stroke-width="0.2"/>',
+      '<line x1="20" y1="30" x2="40" y2="30" stroke-width="0.05" data-dsh-hatch-group="1"/>',
+      '<line x1="20" y1="32" x2="40" y2="32" stroke-width="0.05" stroke-dasharray="2 1"/>',
+      '<text x="40" y="10" font-size="4" fill="#000000" stroke="none">A</text>',
+      '<text x="41" y="10" font-size="4" fill="#000000" stroke="none">B</text>',
+      '<text x="60" y="10" font-size="4" fill="#000000" stroke="none"></text>',
+      '<circle cx="70" cy="20" r="0.1" data-dsh-role="terminal" fill="#000000" stroke="none"/>',
+      '<circle cx="90" cy="20" r="2" data-dsh-role="terminal" fill="#000000" stroke="none"/>',
+    ].join('\n'))
+    const layout = reducedLayout(thin, { scale: 0.5 })
+    const set = buildReducedCopySamples({ drawingSvg: thin, layout, thresholds: COPY_THRESHOLDS })
+    const original = set.samples[0]
+    expect(original.status).toBe('failed')
+    const checks = original.findings.map(finding => finding.check)
+    expect(checks).toContain('stroke-below-minimum')
+    expect(checks).toContain('glyph-overlap')
+    expect(checks).toContain('glyph-missing')
+    expect(checks).toContain('terminal-below-minimum')
+    const stroke = original.findings.find(finding => finding.check === 'stroke-below-minimum')
+    expect(stroke?.message).toContain('不是法定值')
+    expect(stroke?.message).toContain('断线')
+    expect(stroke?.locator).toMatchObject({ unit: 'mm' })
+    expect(stroke?.sampleDigest).toBe(original.sampleDigest)
+    expect(stroke?.paramsDigest).toBe(set.paramsDigest)
+    const overlap = original.findings.find(finding => finding.check === 'glyph-overlap')
+    expect(overlap?.message).toContain('粘连')
+    expect(overlap?.locator?.text).toContain('A / B')
+    const terminal = original.findings.find(finding => finding.check === 'terminal-below-minimum')
+    expect(terminal?.message).toContain('端点')
+    expect(terminal?.locator).toMatchObject({ unit: 'mm' })
+    const missing = original.findings.find(finding => finding.check === 'glyph-missing')
+    expect(missing?.message).toContain('缺字')
+    expect(original.measurement.terminalCount).toBe(2)
+  })
+
+  it('相邻零件剖面线碰撞与显示为空的文字在样张中发现', () => {
+    const body = svg([
+      adjacentHatch(45, 45),
+      '<text x="100" y="20" font-size="4" display="none" fill="#000000" stroke="none">隐藏字</text>',
+    ].join('\n'))
+    const layout = reducedLayout(body)
+    const set = buildReducedCopySamples({ drawingSvg: body, layout })
+    const original = set.samples[0]
+    expect(original.findings.map(finding => finding.check)).toContain('hatch-orientation-collision')
+    expect(original.findings.map(finding => finding.check)).toContain('glyph-missing')
+    expect(original.status).toBe('failed')
+  })
+
+  it('图内图号缺失、重复、写法错误、图序不符均报出；页下图号单独核对', () => {
+    const caption = (text: string): string => `<text x="100" y="30" font-size="4" data-dsh-role="caption" fill="#000000" stroke="none">${text}</text>`
+    const valid = svg(caption('图1'))
+    const validSet = buildReducedCopySamples({
+      drawingSvg: valid,
+      layout: reducedLayout(valid, { captionRole: 'in-image' }),
+      expectedFigureNumber: 1,
+    })
+    expect(validSet.samples[0].findings.some(finding => finding.check === 'figure-number')).toBe(false)
+
+    const missing = svg('<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.4"/>')
+    expect(buildReducedCopySamples({
+      drawingSvg: missing,
+      layout: reducedLayout(missing, { captionRole: 'in-image' }),
+    }).samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('找不到可见图号')
+
+    const duplicated = svg(`${caption('图1')}${caption('图1')}`)
+    const duplicateFinding = buildReducedCopySamples({
+      drawingSvg: duplicated,
+      layout: reducedLayout(duplicated, { captionRole: 'in-image' }),
+    }).samples[0].findings.find(finding => finding.check === 'figure-number')
+    expect(duplicateFinding?.message).toContain('重复绘制')
+    expect(duplicateFinding?.locator?.text).toBe('图1 / 图1')
+
+    const invalid = svg(caption('图1A'))
+    expect(buildReducedCopySamples({
+      drawingSvg: invalid,
+      layout: reducedLayout(invalid, { captionRole: 'in-image' }),
+    }).samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('不是可识别')
+
+    const mismatched = svg(caption('图1'))
+    expect(buildReducedCopySamples({
+      drawingSvg: mismatched,
+      layout: reducedLayout(mismatched, { captionRole: 'in-image' }),
+      expectedFigureNumber: 2,
+    }).samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('不一致')
+
+    const pageBody = svg('<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.4"/>')
+    const pageLayout = reducedLayout(pageBody, { captionRole: 'page' })
+    const unknownPage = buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout })
+    expect(unknownPage.samples[0].assessmentIssues.some(issue => issue.check === 'figure-number')).toBe(true)
+    expect(unknownPage.samples[0].status).toBe('not_assessed')
+    expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, expectedFigureNumber: 1 }).samples[0].status).toBe('passed')
+    expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, caption: '图1A' })
+      .samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('不是可识别')
+    expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, caption: '图1', expectedFigureNumber: 2 })
+      .samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('不一致')
+    expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, caption: '图1', expectedFigureNumber: 1 })
+      .samples[0].findings.some(finding => finding.check === 'figure-number')).toBe(false)
+  })
+
+  it('无文字线稿的字形量测为不适用；转轮廓文字、位图与未量测结构保持无法量测', () => {
+    const lineArt = svg('<line x1="20" y1="20" x2="60" y2="20" stroke-width="0.4"/>')
+    const lineSet = buildReducedCopySamples({
+      drawingSvg: lineArt,
+      layout: reducedLayout(lineArt),
+      thresholds: COPY_THRESHOLDS,
+    })
+    for (const sample of lineSet.samples) {
+      expect(sample.measurement.glyphState).toBe('not_applicable')
+      expect(sample.measurement.spacingState).toBe('not_applicable')
+      expect(sample.measurement.lineState).toBe('measured')
+      expect(sample.status).toBe('passed')
+    }
+
+    const outlined = svg('<path d="M 20 20 h 3 v 3 z" aria-label="1" fill="#000000" stroke="none"/>')
+    const outlinedSet = buildReducedCopySamples({ drawingSvg: outlined, layout: reducedLayout(outlined) })
+    expect(outlinedSet.samples[0].measurement.glyphState).toBe('not_assessed')
+    expect(outlinedSet.samples[0].assessmentIssues.map(issue => issue.check)).toContain('glyph-measurement')
+    expect(outlinedSet.samples[0].status).toBe('not_assessed')
+
+    const metadata = svg('<metadata data-dsh-caption="图1"/><line x1="20" y1="20" x2="60" y2="20" stroke-width="0.4"/>')
+    const metadataSet = buildReducedCopySamples({
+      drawingSvg: metadata,
+      layout: reducedLayout(metadata, { captionRole: 'in-image' }),
+    })
+    expect(metadataSet.samples[0].measurement.glyphState).toBe('not_assessed')
+
+    const image = svg('<image href="x.png" x="0" y="0" width="10" height="10"/>')
+    const imageSet = buildReducedCopySamples({ drawingSvg: image, layout: reducedLayout(image) })
+    expect(imageSet.samples[0].measurement.glyphState).toBe('not_assessed')
+    expect(imageSet.samples[0].measurement.lineState).toBe('not_assessed')
+    expect(imageSet.samples[0].assessmentIssues.map(issue => issue.check)).toContain('line-measurement')
+    expect(imageSet.samples[0].measurement.unmeasured.join('\n')).toContain('<image>')
+
+    const unmeasuredDashed = svg([
+      '<image href="x.png" x="0" y="0" width="10" height="10"/>',
+      '<line x1="20" y1="20" x2="60" y2="20" stroke-width="0.4" stroke-dasharray="2 1"/>',
+    ].join('\n'))
+    const unmeasuredDashedSet = buildReducedCopySamples({ drawingSvg: unmeasuredDashed, layout: reducedLayout(unmeasuredDashed) })
+    expect(unmeasuredDashedSet.samples[0].measurement.lineState).toBe('not_applicable')
+
+    const filledOnly = svg('<rect x="20" y="10" width="20" height="10" fill="#000000" stroke="none"/>')
+    const filledSet = buildReducedCopySamples({ drawingSvg: filledOnly, layout: reducedLayout(filledOnly) })
+    expect(filledSet.samples[0].measurement.lineState).toBe('not_applicable')
+  })
+})
+
+describe('缩印样张：人工确认绑定与四态聚合', () => {
+  it('人工确认逐样张绑定摘要，批准后报告通过，缺少确认时为未评估', () => {
+    const layout = reducedLayout(CLEAN_BODY)
+    const set = buildReducedCopySamples({
+      drawingSvg: CLEAN_BODY,
+      layout,
+      thresholds: COPY_THRESHOLDS,
+    })
+    expect(reducedCopyConfirmationIssues(set)).toEqual([{
+      code: 'not-assessed',
+      message: '缺少人工复核确认：请对照三张样张确认后再放行',
+    }])
+    const confirmation = createReducedCopyConfirmation({
+      sampleSet: set,
+      decision: 'approved',
+      reviewer: '代理师甲',
+      reviewedAt: '2026-12-19T00:00:00Z',
+      note: '三张样张均可读',
+    })
+    expect(confirmation.sourceRef).toBe(set.sourceRef)
+    expect(confirmation.layoutDigest).toBe(set.layoutDigest)
+    expect(confirmation.sampleDigests).toEqual({
+      'original-size': set.samples[0].sampleDigest,
+      'linear-two-thirds': set.samples[1].sampleDigest,
+      'abstract-40x60': set.samples[2].sampleDigest,
+    })
+    expect(confirmation.note).toBe('三张样张均可读')
+    expect(reducedCopyConfirmationIssues(set, confirmation)).toEqual([])
+    const report = reducedCopyCheckReport(set, confirmation)
+    expect(report.status).toBe('passed')
+    expect(report.findings.every(finding => finding.severity === 'advisory')).toBe(true)
+    expect(report.summary).toContain('提示')
+    const unconfirmed = reducedCopyCheckReport(set)
+    expect(unconfirmed.status).toBe('not_assessed')
+    expect(unconfirmed.assessmentIssues.some(issue => issue.code === 'not-assessed')).toBe(true)
+  })
+
+  it('未量测与阻断样张不得批准，拒绝与过期确认均判失效', () => {
+    const layout = reducedLayout(CLEAN_BODY)
+    const set = buildReducedCopySamples({ drawingSvg: CLEAN_BODY, layout, thresholds: COPY_THRESHOLDS })
+    expect(() => createReducedCopyConfirmation({
+      sampleSet: set,
+      decision: 'approved',
+      reviewer: '',
+      reviewedAt: '2026-12-19',
+    })).toThrow(/复核人/)
+    expect(() => createReducedCopyConfirmation({
+      sampleSet: set,
+      decision: 'approved',
+      reviewer: '甲',
+      reviewedAt: ' ',
+    })).toThrow(/复核时间/)
+
+    const outlined = svg('<path d="M 20 20 h 3 v 3 z" aria-label="1" fill="#000000" stroke="none"/>')
+    const unmeasured = buildReducedCopySamples({ drawingSvg: outlined, layout: reducedLayout(outlined) })
+    expect(() => createReducedCopyConfirmation({
+      sampleSet: unmeasured,
+      decision: 'approved',
+      reviewer: '甲',
+      reviewedAt: '2026-12-19',
+    })).toThrow(/未量测/)
+
+    const thin = svg('<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.1"/>')
+    const failed = buildReducedCopySamples({ drawingSvg: thin, layout: reducedLayout(thin, { scale: 0.5 }), thresholds: COPY_THRESHOLDS })
+    expect(() => createReducedCopyConfirmation({
+      sampleSet: failed,
+      decision: 'approved',
+      reviewer: '甲',
+      reviewedAt: '2026-12-19',
+    })).toThrow(/阻断级发现/)
+
+    const rejected = createReducedCopyConfirmation({
+      sampleSet: unmeasured,
+      decision: 'rejected',
+      reviewer: '甲',
+      reviewedAt: '2026-12-19',
+    })
+    expect(rejected.note).toBeUndefined()
+    const rejectedIssues = reducedCopyConfirmationIssues(unmeasured, rejected)
+    expect(rejectedIssues.map(issue => issue.code)).toEqual(['rejected'])
+    const rejectedReport = reducedCopyCheckReport(unmeasured, rejected)
+    expect(rejectedReport.status).toBe('failed')
+    expect(rejectedReport.findings.some(finding => finding.check === 'reduced-copy-confirmation')).toBe(true)
+    expect(rejectedReport.assessmentIssues.some(issue => issue.code === 'not-assessed')).toBe(true)
+
+    const confirmation = createReducedCopyConfirmation({
+      sampleSet: set,
+      decision: 'approved',
+      reviewer: '甲',
+      reviewedAt: '2026-12-19',
+    })
+    const otherBody = svg('<line x1="10" y1="20" x2="30" y2="20" stroke-width="0.4"/>')
+    const otherSet = buildReducedCopySamples({ drawingSvg: otherBody, layout: reducedLayout(otherBody), thresholds: COPY_THRESHOLDS })
+    const stale = reducedCopyConfirmationIssues(otherSet, confirmation)
+    expect(stale.map(issue => issue.code)).toContain('stale-source')
+    expect(stale.map(issue => issue.code)).toContain('stale-layout')
+    expect(stale.filter(issue => issue.code === 'stale-sample')).toHaveLength(3)
+    const staleReport = reducedCopyCheckReport(otherSet, confirmation)
+    expect(staleReport.status).toBe('failed')
+    expect(staleReport.findings.some(finding => finding.check === 'reduced-copy-confirmation')).toBe(true)
+
+    const paramsChanged = { ...set, paramsDigest: `sha256:${'0'.repeat(64)}` }
+    expect(reducedCopyConfirmationIssues(paramsChanged, confirmation).map(issue => issue.code)).toContain('stale-params')
+    const versionChanged = {
+      ...set,
+      samples: [
+        { ...set.samples[0], measurementVersion: 2 },
+        { ...set.samples[1], measurementVersion: 2 },
+        { ...set.samples[2], measurementVersion: 2 },
+      ] as const,
+    }
+    expect(reducedCopyConfirmationIssues(versionChanged, confirmation).map(issue => issue.code)).toContain('stale-params')
+    const unmeasuredWithConfirmation = reducedCopyConfirmationIssues(unmeasured, {
+      ...confirmation,
+      sourceRef: unmeasured.sourceRef,
+      layoutDigest: unmeasured.layoutDigest,
+      sampleDigests: {
+        'original-size': unmeasured.samples[0].sampleDigest,
+        'linear-two-thirds': unmeasured.samples[1].sampleDigest,
+        'abstract-40x60': unmeasured.samples[2].sampleDigest,
+      },
+      paramsDigest: unmeasured.paramsDigest,
+    })
+    expect(unmeasuredWithConfirmation.map(issue => issue.code)).toContain('not-measured')
+    const failedWithConfirmation = reducedCopyConfirmationIssues(failed, {
+      ...confirmation,
+      sourceRef: failed.sourceRef,
+      layoutDigest: failed.layoutDigest,
+      sampleDigests: {
+        'original-size': failed.samples[0].sampleDigest,
+        'linear-two-thirds': failed.samples[1].sampleDigest,
+        'abstract-40x60': failed.samples[2].sampleDigest,
+      },
+      paramsDigest: failed.paramsDigest,
+    })
+    expect(failedWithConfirmation.map(issue => issue.code)).toContain('failed')
+  })
+
+  it('每项发现绑定样张摘要、量测参数与定位；全不适用样张不冒充通过', () => {
+    const overlapping = svg([
+      '<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.3"/>',
+      '<text x="40" y="10" font-size="4" fill="#000000" stroke="none">A</text>',
+      '<text x="41" y="10" font-size="4" fill="#000000" stroke="none">B</text>',
+    ].join('\n'))
+    const set = buildReducedCopySamples({ drawingSvg: overlapping, layout: reducedLayout(overlapping), thresholds: COPY_THRESHOLDS })
+    const report = reducedCopyCheckReport(set)
+    const overlap = report.findings.find(finding => finding.check === 'glyph-overlap')
+    expect(overlap?.message).toContain('量测 v1')
+    expect(overlap?.message).toContain(set.paramsDigest)
+    expect(overlap?.message).toContain('文字「A / B」')
+    expect(overlap?.message).toContain('毫米')
+    const spaced = svg([
+      '<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.3"/>',
+      '<text x="10" y="10" font-size="4" fill="#000000" stroke="none">A</text>',
+      '<text x="80" y="10" font-size="4" fill="#000000" stroke="none">B</text>',
+    ].join('\n'))
+    const spacedSet = buildReducedCopySamples({ drawingSvg: spaced, layout: reducedLayout(spaced) })
+    expect(spacedSet.samples[0].findings.some(finding => finding.check === 'glyph-overlap')).toBe(false)
+    const unmeasuredBody = svg('<image href="x.png" x="0" y="0" width="10" height="10"/>')
+    const unmeasuredSet = buildReducedCopySamples({
+      drawingSvg: unmeasuredBody,
+      layout: reducedLayout(unmeasuredBody),
+      thresholds: COPY_THRESHOLDS,
+    })
+    const unmeasuredReport = reducedCopyCheckReport(unmeasuredSet)
+    expect(unmeasuredReport.assessmentIssues.some(issue => issue.message.includes(unmeasuredSet.paramsDigest))).toBe(true)
+
+    const thinBody = svg('<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.1"/>')
+    const thinSet = buildReducedCopySamples({
+      drawingSvg: thinBody,
+      layout: reducedLayout(thinBody, { scale: 0.5 }),
+      thresholds: COPY_THRESHOLDS,
+    })
+    expect(reducedCopyCheckReport(thinSet).findings.find(finding => finding.check === 'stroke-below-minimum')?.message).toContain('x=')
+
+    const captionBody = svg('<text x="100" y="30" font-size="4" data-dsh-role="caption" fill="#000000" stroke="none">图1A</text>')
+    const captionSet = buildReducedCopySamples({ drawingSvg: captionBody, layout: reducedLayout(captionBody, { captionRole: 'in-image' }) })
+    expect(reducedCopyCheckReport(captionSet).findings.find(finding => finding.check === 'figure-number')?.message).toContain('文字「图1A」')
+
+    const empty = svg('<g/>')
+    const emptySet = buildReducedCopySamples({ drawingSvg: empty, layout: reducedLayout(empty) })
+    const emptyConfirmation = createReducedCopyConfirmation({
+      sampleSet: emptySet,
+      decision: 'approved',
+      reviewer: '甲',
+      reviewedAt: '2026-12-19',
+    })
+    const emptyReport = reducedCopyCheckReport(emptySet, emptyConfirmation)
+    expect(emptyReport.status).toBe('not_applicable')
+    expect(emptyReport.findings).toEqual([])
+    expect(emptyReport.assessmentIssues).toEqual([])
+    expect(emptyReport.summary).toContain('逐项量测通过')
   })
 })

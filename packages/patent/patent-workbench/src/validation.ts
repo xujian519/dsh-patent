@@ -116,7 +116,7 @@ export function capabilitiesFor(restrictedEdit: boolean): readonly WorkbenchCapa
     restrictedEdit
       ? { name: 'restricted-edit', available: true }
       : { name: 'restricted-edit', available: false, reason: '受限标注编辑尚未启用' },
-    { name: 'b3-reduced-copy-review', available: false, reason: '缩印预览仅作视觉辅助，正式缩印复核尚未实现' },
+    { name: 'b3-reduced-copy-review', available: false, reason: '缩印预览仅作视觉辅助，工作台尚未接入正式缩印复核' },
     { name: 'b4-finished-document-review', available: false, reason: '尚未对照成品 DOCX 复核' },
     { name: 'd4-coverage-matrix', available: false, reason: '技术特征覆盖矩阵尚未实现' },
     { name: 'mechanical-structure', available: false, reason: '结构线稿正式图尚未接入' },

@@ -39,6 +39,10 @@
 
 可见图号是图形下方的 `<text data-dsh-role="caption">`。成文前按图序期望「图N」核对可见图号范围与唯一性：隐藏、裁切、重复、图1A/1B 静默改号、非 caption 文字与期望不符都不放行，并核对验收绑定图号与最终图面复核。落版页另写 `<metadata data-dsh-caption="图N"/>`，`outlineSvgText` 在 Inkscape 丢掉它时补回；metadata 只辅助文字转路径后的追踪，纯 metadata 没有图形证据时失败，带轮廓证据的图须绑定图号一致且最终图面复核通过。`captionInImage` 只表达图号在图内的来源声明：位图或仅声明来源时记未评估，按 `figureCaptionGate` 提示或拒绝。`assemble_patent_figures` 拒绝源图自带图号与图序不一致的输入，`buildFigureSheet` 同时拒绝源图已有图号又传入新图号的输入，避免重复绘制图号；落版与拼版结果报告可见图号范围与图号承载方（`captionRole`）。图号由文档承载时核对 `word/document.xml` 中图号段落紧随对应附图、顺序完整且不与图内图号重复绘制；`verify_patent_filing` 看不到嵌入图片里的图号，成文门禁仍是图内图号的核验点。
 
+## 缩印样张
+
+`figure/reduced-copy` 由 B2 布局生成三张真实样张：最终嵌入尺寸的原尺寸、线性 2/3 与 40×60 毫米摘要样张。每张样张记录毫米单位、渲染 DPI 与像素尺寸、自身 SVG 的 `sampleDigest`、原图 `sourceRef`、`layoutDigest`、量测版本与参数摘要。量测读取字形占位框、内容实线宽、标号净距、字形重叠、空文字或隐藏文字、端子尺寸与可见图号；每项发现携带样张类别、样张摘要、量测版本与参数摘要，四态 `reducedCopyCheckReport` 可直接交给现有验收聚合。阈值带 `basis: "deployment"` 并明确写成所内内控口径，不标为法定值。无文字线稿的字形量测为 `not_applicable`；转轮廓文字、位图与扫描无法量测的结构保持 `not_assessed`。`createReducedCopyConfirmation` 把复核人、时间与结论绑定到三张样张摘要；未量测或存在阻断级发现的样张不得批准，换图、布局或参数变化后 `reducedCopyConfirmationIssues` 判旧确认失效。成文包的 `evaluateFigureFontSamples` 用同一组三类样张投影纸面字号门禁，无文字线稿判 `not-applicable`，缺该标记的旧报告保持 `not-measured`。
+
 ## 附图体例
 
 附图体例是数据，不是每次渲染的参数。解析分四层：内置法域基线（`cnipa-base`、`pct-base`、`uspto-base`）、图型默认（例如机械剖视 0.5 毫米轮廓线与 3.5 毫米字号、电路 0.35 毫米）、可选的所级文件、可选的案级文件。`resolveDrawingStyle` 合并四层，返回生效的 `DrawingStyle`、继承 `chain`、canonical SHA-256 `digest` 与案级 `overrides`。
@@ -166,7 +170,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 工作台服务
 
-`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 配合已配置的审批校验器重算四态检查而不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`restrictedEdit`、`approvalIssuer` 与 `approvalKey` 默认关闭；工作台能力行默认只把只读标为可用，不宣称可编辑或可正式交付，B3/B4/D4、电子交付与原生 XML 也保持不可用并附原因；三者齐全时只把受限编辑标为可用，Web 与 SDK 两个 `patent` preset 的提供方与签发配置口径由能力契约测试对照。`restrictedEdit` 启用时，`applyAnnotationPatch` 经标注桥与 Solver 校验绑定的 artifact 引用、摘要、SVG 哈希、视图、部件与可见锚点，写入新的不可变来源与影子 artifact，重算 PDIR-G/SVG/检查，并以 `awaiting-approval` 发布当前指针，旧审批仍绑定旧摘要。`approveRevision` 签发新的 `figure-semantic` receipt 并发布已审批 artifact；窄模式修订不能取得交付资格。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览、检查/问题/能力面板，以及受能力开关控制的受限编辑控件、待审批与 stale 反馈、旧版本并排回读；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态。缺证据显示 `not_assessed`；B3 缩印复核、B4 成品文档复核与 D4 覆盖矩阵仍不可用并作为明确限制展示。
+`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 配合已配置的审批校验器重算四态检查而不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`restrictedEdit`、`approvalIssuer` 与 `approvalKey` 默认关闭；工作台能力行默认只把只读标为可用，不宣称可编辑或可正式交付，B3/B4/D4、电子交付与原生 XML 也保持不可用并附原因；三者齐全时只把受限编辑标为可用，Web 与 SDK 两个 `patent` preset 的提供方与签发配置口径由能力契约测试对照。`restrictedEdit` 启用时，`applyAnnotationPatch` 经标注桥与 Solver 校验绑定的 artifact 引用、摘要、SVG 哈希、视图、部件与可见锚点，写入新的不可变来源与影子 artifact，重算 PDIR-G/SVG/检查，并以 `awaiting-approval` 发布当前指针，旧审批仍绑定旧摘要。`approveRevision` 签发新的 `figure-semantic` receipt 并发布已审批 artifact；窄模式修订不能取得交付资格。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览、检查/问题/能力面板，以及受能力开关控制的受限编辑控件、待审批与 stale 反馈、旧版本并排回读；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态。缺证据显示 `not_assessed`；工作台尚未接入 B3 缩印复核、B4 成品文档复核与 D4 覆盖矩阵，并作为明确限制展示。
 
 ## 相关页面
 

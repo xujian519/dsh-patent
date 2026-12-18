@@ -557,6 +557,51 @@ describe('formal filing delivery', () => {
     }
   })
 
+  it('accepts formal when the abstract figure is text-less line art without applying the font floor', async () => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const lineArtMetric = abstractMetric('/in/fig1.svg', {
+      source: {
+        kind: 'svg',
+        path: '/in/fig1.svg',
+        width_mm: 210,
+        height_mm: 297,
+        text_count: 0,
+        outlined_text: false,
+        has_generation_metadata: false,
+      },
+      paper_font_size_mm: null,
+      font_size_source: 'not-measured',
+      shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'not-measured' },
+    })
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha },
+      figureMetrics: [lineArtMetric],
+      figures: 1,
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      const result = await buildFiling(
+        formalInput({
+          content: contentFromDraft(draft),
+          draft,
+          outputDir: value.work,
+          acceptanceRef: ACCEPTANCE_REF,
+          captionInImage: [true],
+        }),
+        value.engineOptions,
+        value.work,
+        SIGNAL,
+      )
+      expect(result.deliveryProfile).toBe('formal')
+      expect(result.figureMetrics?.[0]?.source.outlinedText).toBe(false)
+      expect(result.warnings.some(warning => warning.includes('摘要附图字号'))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('builds a formal filing with figures when the abstract font meets the threshold', async () => {
     const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
     const value = setup({

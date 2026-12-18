@@ -210,6 +210,7 @@ describe('parseFigureMetrics', () => {
         dpi_x: 72,
         dpi_y: 72,
         text_count: 5,
+        outlined_text: false,
         has_generation_metadata: true,
       }),
       paper_font_size_mm: 1.23,
@@ -229,6 +230,7 @@ describe('parseFigureMetrics', () => {
         dpiX: 72,
         dpiY: 72,
         textCount: 5,
+        outlinedText: false,
         hasGenerationMetadata: true,
       },
       paperFontSizeMm: 1.23,
@@ -277,6 +279,7 @@ describe('parseFigureMetrics', () => {
     expect(() => parseOne({ source: source({ width_mm: 'x' }) })).toThrow(/缺少数字字段 width_mm/)
     expect(() => parseOne({ source: source({ pixel_width: 'x' }) })).toThrow(/不是有限数字/)
     expect(() => parseOne({ source: source({ has_generation_metadata: 'x' }) })).toThrow(/不是布尔值/)
+    expect(() => parseOne({ source: source({ outlined_text: 'x' }) })).toThrow(/outlined_text 不是布尔值/)
     expect(() => parseOne({ shadow: 'x' })).toThrow(/不是 JSON 对象/)
     expect(() => parseOne({ shadow: { metric: 'other', threshold_mm: 1, status: 'ok' } })).toThrow(/metric 非法/)
     expect(() => parseOne({ shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'bad' } })).toThrow(/status 非法/)

@@ -363,6 +363,16 @@ def _font_size_mm_in_root(raw: str, user_unit_to_mm_y: float, y_scale: float) ->
     return value * factor * y_scale
 
 
+def _svg_outlined_text(svg_text: str, text_count: int) -> bool:
+    """无 ``<text>`` 时是否检出转轮廓文字线索（``aria-label`` 或图号 metadata）。"""
+    if text_count > 0:
+        return False
+    return bool(
+        re.search(r"""<path\b[^>]*\baria-label\s*=""", svg_text, re.IGNORECASE)
+        or re.search(r"""\bdata-dsh-caption\s*=""", svg_text, re.IGNORECASE)
+    )
+
+
 def _svg_text_metrics(svg_text: str, viewport: dict) -> dict:
     """SVG 内 ``<text>`` 计数与最小正文字号（根坐标系，毫米）。"""
     stack: list[tuple[str, tuple]] = []
@@ -546,11 +556,13 @@ def inspect_figure_source(source: Path | None, prepared: Path) -> dict:
             svg_text = None
     text_metrics = _svg_text_metrics(svg_text, viewport) if svg_text is not None and viewport is not None else None
     if viewport is not None:
+        text_count = text_metrics["text_count"] if text_metrics is not None else 0
         summary.update({
             "kind": "svg",
             "width_mm": viewport["width_mm"],
             "height_mm": viewport["height_mm"],
-            "text_count": text_metrics["text_count"] if text_metrics is not None else 0,
+            "text_count": text_count,
+            "outlined_text": _svg_outlined_text(svg_text or "", text_count),
         })
     font_size_mm = None
     font_size_source = "not-measured"

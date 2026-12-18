@@ -2664,9 +2664,11 @@
     "7df62a98a9b079d5552415c330e271c78066df7a491641a8babc00d21b263a0d": 1,
     "9ffb2f0c67c6835c6eb04ce094fbe262b65a2e93c0801c47e40c60c8680541e3": 1
   },
-  "packages/patent/patent-core/src/atoms/handlers/builtin/prior-art-filter.ts": {
-    "378593fa43f4292b5a071e590c794e9ea3a1f882404028127ca197d42394fb64": 1,
+  "packages/patent/patent-core/src/atoms/handlers/builtin/prior-art-filter-a24.ts": {
     "48b3785053b19e138ebc50dd91edada35f118c82a8a2e58e5a195aaec2a5b506": 1
+  },
+  "packages/patent/patent-core/src/atoms/handlers/builtin/prior-art-filter.ts": {
+    "378593fa43f4292b5a071e590c794e9ea3a1f882404028127ca197d42394fb64": 1
   },
   "packages/patent/patent-core/src/atoms/handlers/builtin/quote-stage.ts": {
     "01c46d7f31c3fabb360d1b4673a762a37a281cde56746e7f94873f93780faa9e": 1

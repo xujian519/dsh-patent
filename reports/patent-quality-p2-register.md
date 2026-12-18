@@ -164,7 +164,7 @@
 | W2-S5-006 | `quality/slop-engine.ts:220-234 ↔ draft/validate.ts:584` | core/根层/小模块 | `visibleChars` 同名不同义 | fixed（#1170：槽位计数改名 `slotVisibleChars`） |
 | W2-S5-007 | `quality/slop-engine.ts:413` | core/根层/小模块 | checklist 硬编码 `passed: true` | fixed（#1150） |
 | W2-S5-008 | `infringement/all-elements.ts:170-182` | core/根层/小模块 | `construction-dependent` 落入缺项，判 not-covered | fixed（#1173：归入待解释要素，按最保守一类归集） |
-| W2-S5-009 | `index.ts（62 个导出）` | core/根层/小模块 | 全部 `@public` 但无具名外部消费者 | deferred（2026-12-12：需逐个裁决发布面证据；`verify-patent-core-exports` 现以 `@public` 豁免通过，收窄会改动 pre-stable 公共面，另立批） |
+| W2-S5-009 | `index.ts（62 个导出）` | core/根层/小模块 | 全部 `@public` 但无具名外部消费者 | fixed（#1229：逐个复核 62 个标记，删除 10 个无包外消费者且不补全已导入 API 的根导出，保留 52 个并按依赖契约或已发布指南补理由，预算 63→52；见 `docs/upgrade-guide/v0.3.0-rc.4/patent-core-export-adjudication/`） |
 | W2-S5-010 | `notice/office-action.ts:482-492` | core/根层/小模块 | 审查员论点重复且只取首次 | fixed（#1150） |
 | W2-S5-012 | `response/plan.ts:204-214` | core/根层/小模块 | 已判「未修改权项」仍保留「缺独立权项」缺口 | fixed（#1150） |
 

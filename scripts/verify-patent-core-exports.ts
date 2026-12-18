@@ -6,8 +6,9 @@
  * The package entry is a published surface. A helper that only this package
  * calls stays on the module that defines it; re-exporting it makes every rename
  * an external break. `export *` is rejected because a star would publish names
- * this gate does not list. A marker must state why the name is public and when
- * the exception is reviewed; expired markers, markers on names already imported
+ * this gate does not list. A marker must name the imported API whose contract
+ * the name completes, or the released guide that documents it, and when the
+ * exception is reviewed; expired markers, markers on names already imported
  * outside the package, and marker counts above {@link PUBLIC_EXPORT_BUDGET}
  * fail.
  *
@@ -43,7 +44,7 @@ export interface PublicMarker {
 }
 
 /** Maximum number of exports that may carry a `@public` marker. */
-export const PUBLIC_EXPORT_BUDGET = 63
+export const PUBLIC_EXPORT_BUDGET = 52
 
 /** One name the root barrel exports. */
 export interface BarrelExport {

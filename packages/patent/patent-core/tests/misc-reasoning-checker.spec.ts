@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { FactBlackboard, RuleEngine, runeSlice } from '@deepseek-ai/dsh-patent-core'
+import { FactBlackboard, RuleEngine } from '@deepseek-ai/dsh-patent-core'
+import { runeSlice } from '../src/rule/text-utils.ts'
 import { ConfirmedRuleSet } from '../src/reasoning/fact-blackboard.ts'
 import { SyllogismBuilder, assertChain } from '../src/reasoning/syllogism.ts'
 import { checkAtomic, extractTechnicalProblem } from '../src/problem/atomicChecker.ts'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readStateText, resolveKeyList, resolveTrimmedKey } from '../src/index.ts'
+import { readStateText, resolveKeyList, resolveTrimmedKey } from '../src/atoms/handlers/builtin/state-keys.ts'
 
 describe('stage-state readers', () => {
   it('trims a configured key and falls back only when the param is absent', () => {

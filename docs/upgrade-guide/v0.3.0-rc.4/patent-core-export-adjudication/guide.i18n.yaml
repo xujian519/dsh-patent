@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/patent-core-export-adjudication/guide.md
+/:
+  en: 92e4c14a95dca4dc
+  zh: daf5b894e81123b2
+/patent-core-adjudicates-its-public-root-barrel-exports:
+  en: 1ab44a2cbbd5e9f6
+  zh: e4e57f6d3c38b4bb
+/patent-core-adjudicates-its-public-root-barrel-exports/change:
+  en: 7b27fc6646a3d295
+  zh: 1a4a9446614e727b
+/patent-core-adjudicates-its-public-root-barrel-exports/migration:
+  en: f67691a1c044ee2c
+  zh: cea95a11053deddf

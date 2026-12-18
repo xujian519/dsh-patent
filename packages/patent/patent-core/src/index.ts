@@ -55,7 +55,7 @@ export {
 } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
-/** @public return type of sectionBodies for downstream consumers; expires 2027-06-30 */
+/** @public element type of the imported sectionBodies reader; expires 2027-06-30 */
 export type { SpecSectionBody } from './draft/index.ts'
 export type {
   DraftBlock,
@@ -100,8 +100,6 @@ export {
   hasNegationContext,
   locateMatch,
   locationAt,
-  /** @public public text slicing helper used by external rule consumers; expires 2027-06-30 */
-  runeSlice,
 } from './rule/text-utils.ts'
 
 // Deterministic work-product evaluation shared by the `patent_eval` tool and the
@@ -294,13 +292,13 @@ export {
 } from './atoms/handlers/builtin/amendment-basis.ts'
 
 // Search coverage: four deterministic dimensions over one or more search rounds.
-/** @public published search-coverage API and its report types; expires 2027-06-30 */
+/** @public search-coverage API documented in the v0.2.3-alpha.3 patent-search-coverage guide; expires 2027-06-30 */
 export {
   SEARCH_DIMENSIONS,
   assessCoverage,
   formatSearchCoverage,
 } from './search/coverage.ts'
-/** @public published search-coverage API and its report types; expires 2027-06-30 */
+/** @public report and round types of the documented search-coverage API; expires 2027-06-30 */
 export type {
   SearchCoverageReport,
   SearchCoverageRound,
@@ -416,26 +414,26 @@ export {
 // so its return type and the `status` value a caller compares against ship with
 // it; without them a caller can only infer both.
 export type {
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public return type of the imported buildTrizCandidateUnits; expires 2027-06-30 */
   TrizCandidateBuild,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public skipped entry type of the imported buildTrizCandidateUnits result; expires 2027-06-30 */
   TrizCandidateSkip,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public status field type of the imported TrizCandidateUnit; expires 2027-06-30 */
   TrizCandidateStatus,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public unit entry type of the imported buildTrizCandidateUnits result; expires 2027-06-30 */
   TrizCandidateUnit,
   TrizContradictionAnalysis,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public return type of the imported applyTrizDirections; expires 2027-06-30 */
   TrizDirectionApplication,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public extraction input type of the imported applyTrizDirections; expires 2027-06-30 */
   TrizDirectionExtraction,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public return type of the imported extractTrizDirections; expires 2027-06-30 */
   TrizDirectionOutcome,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public physical-contradiction entry type of the imported TrizContradictionAnalysis; expires 2027-06-30 */
   TrizPhysicalContradiction,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public solution-direction entry type of the imported TrizContradictionAnalysis; expires 2027-06-30 */
   TrizPhysicalDirection,
-  /** @public published TRIZ analysis types for candidate and direction results; expires 2027-06-30 */
+  /** @public separation entry type of the imported TrizContradictionAnalysis; expires 2027-06-30 */
   TrizSeparationRef,
   TrizSeparationView,
 } from './triz/index.ts'
@@ -446,7 +444,7 @@ export {
   extractTrizContradictions,
   extractTrizDirections,
   separationView,
-  /** @public status constant paired with the published TRIZ candidate types; expires 2027-06-30 */
+  /** @public status constant typed by TrizCandidateUnit.status for callers of imported buildTrizCandidateUnits; expires 2027-06-30 */
   TRIZ_CANDIDATE_STATUS,
 } from './triz/index.ts'
 
@@ -491,7 +489,7 @@ export {
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
 export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix } from './figure-marks.ts'
-/** @public published figure-mark parsing result types; expires 2027-06-30 */
+/** @public return types of the imported extractNameNumeralPairs and extractNameNumeralPairMatches; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
 
 export {
@@ -559,33 +557,25 @@ export {
 // Deterministic parsers for procedure documents (office action, invalidation /
 // reexamination / design grounds).
 export type {
-  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
+  /** @public key type of the published DESIGN_COVERAGE table; expires 2027-06-30 */
   DesignInvalidationGround,
-  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
+  /** @public ground-finding record documented in the v0.2.1-rc.2 patent-grounds-negation guide; expires 2027-06-30 */
   GroundFinding,
-  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
+  /** @public key type of the published INVALIDATION_COVERAGE table; expires 2027-06-30 */
   InvalidationGround,
   NoticeRejectionGround,
   ParsedOfficeAction,
-  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
+  /** @public patent_subject field of the grounds builtin output, per the v0.2.1-rc.2 patent-grounds-negation guide; expires 2027-06-30 */
   PatentSubject,
-  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
+  /** @public key type of the published REEXAMINATION_COVERAGE table; expires 2027-06-30 */
   ReexaminationGround,
-  /** @public published procedure-ground types returned by the notice parsers; expires 2027-06-30 */
+  /** @public shared base union of InvalidationGround and ReexaminationGround; expires 2027-06-30 */
   SharedGround,
 } from './notice/index.ts'
 export {
   REJECTION_ORDER,
   REJECTION_SHORT_LABELS,
-  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
-  detectPatentSubject,
   formatOfficeActionSummary,
-  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
-  identifyDesignGrounds,
-  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
-  identifyInvalidationGrounds,
-  /** @public published procedure-document parsers for external callers; expires 2027-06-30 */
-  identifyReexaminationGrounds,
   parseOfficeAction,
 } from './notice/index.ts'
 
@@ -612,8 +602,6 @@ export { getStateString, getStateArray } from './atoms/handler.ts'
 export {
   readStateText,
   resolveKeyList,
-  /** @public published state-key trimming helper for external atom packages; expires 2027-06-30 */
-  resolveTrimmedKey,
 } from './atoms/handlers/builtin/state-keys.ts'
 
 // Knowledge-search primitives live in dsh-knowledge-core. This entry re-exports
@@ -634,49 +622,45 @@ export { WorkflowError, isWorkflowStrategy } from './workflow/types.ts'
 export { validateRevisionLog } from './workflow/revision-log.ts'
 export {
   coverageForProgram,
-  /** @public published plan coverage tables paired with coverageForProgram; expires 2027-06-30 */
+  /** @public design coverage table returned by the imported coverageForProgram; expires 2027-06-30 */
   DESIGN_COVERAGE,
-  /** @public published plan coverage tables paired with coverageForProgram; expires 2027-06-30 */
+  /** @public invalidation coverage table returned by the imported coverageForProgram; expires 2027-06-30 */
   INVALIDATION_COVERAGE,
-  /** @public published plan coverage tables paired with coverageForProgram; expires 2027-06-30 */
+  /** @public reexamination coverage table returned by the imported coverageForProgram; expires 2027-06-30 */
   REEXAMINATION_COVERAGE,
 } from './workflow/plan-coverage.ts'
 export { compilePlan } from './workflow/plan-compiler.ts'
 export {
-  /** @public published plan and signal digest helpers; expires 2027-06-30 */
-  digestPlan,
-  /** @public published plan and signal digest helpers; expires 2027-06-30 */
-  digestSignal,
   makePlanId,
   parsePlanId,
 } from './workflow/plan-digest.ts'
-/** @public published plan compiler error class; expires 2027-06-30 */
+/** @public error thrown by the imported compilePlan on invalid manifests or selections; expires 2027-06-30 */
 export { PlanCompilationError } from './workflow/plan-types.ts'
 export type {
   CompiledPlan,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public options parameter type of the imported compilePlan; expires 2027-06-30 */
   CompilePlanOptions,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public coverage value type of the imported coverageForProgram and compilePlan; expires 2027-06-30 */
   GroundCoverage,
   PatentPlanId,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public fallback field type of the imported PlanSelection; expires 2027-06-30 */
   PlanFallback,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public disposition field type of PlanGroundRecord inside the imported PlanSelection; expires 2027-06-30 */
   PlanGroundDisposition,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public grounds entry type of the imported PlanSelection; expires 2027-06-30 */
   PlanGroundRecord,
   PlanSelection,
   PlanSignal,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public grounds entry type of the imported PlanSignal; expires 2027-06-30 */
   PlanSignalEntry,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public reasonCode field type of PlanSkippedStage inside the imported PlanSelection; expires 2027-06-30 */
   PlanSkipReason,
-  /** @public published plan-record and option types; expires 2027-06-30 */
+  /** @public skipped entry type of the imported PlanSelection; expires 2027-06-30 */
   PlanSkippedStage,
 } from './workflow/plan-types.ts'
 export { derivePlanSignal, resolvePlanProgram } from './workflow/plan-signal.ts'
 export type { PlanProgram } from './workflow/plan-coverage.ts'
-/** @public published workflow stage selection type; expires 2027-06-30 */
+/** @public selection field type of the imported WorkflowStage; expires 2027-06-30 */
 export type { StageSelection } from './workflow/types.ts'
 export type {
   RetrySignal,
@@ -701,15 +685,15 @@ export type {
   Annotation,
   AnnotationGroupId,
   AnnotationId,
-  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
+  /** @public target field type of the imported Annotation; expires 2027-06-30 */
   AnnotationTarget,
-  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
+  /** @public appearance field type of the imported Geometry; expires 2027-06-30 */
   AppearanceRef,
   ApplicationType,
   CaseId,
   Component,
   ComponentId,
-  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
+  /** @public constraints entry type of the imported PdirFigure; expires 2027-06-30 */
   Constraint,
   DrawingTypeId,
   DrawingView,
@@ -718,7 +702,7 @@ export type {
   FigureId,
   FigureTypePayload,
   FigureTypePayloadFor,
-  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
+  /** @public map behind the imported FigureTypePayload and FigureTypePayloadFor types; expires 2027-06-30 */
   FigureTypePayloadMap,
   Geometry,
   GeometryAnchor,
@@ -735,7 +719,7 @@ export type {
   RendererAdapterId,
   Shape,
   SourceContentRef,
-  /** @public published PDIR-S/PDIR-G vocabulary consumed by external figure producers; expires 2027-06-30 */
+  /** @public mediaType field type of the imported SourceContentRef; expires 2027-06-30 */
   SourceMediaType,
   ViewId,
 } from './figure/pdir.ts'
@@ -755,7 +739,7 @@ export type {
 export {
   artifactRef,
   canonicalJson,
-  /** @public published canonical-JSON error raised by the digest helpers; expires 2027-06-30 */
+  /** @public error thrown by the imported canonicalJson and contentDigest; expires 2027-06-30 */
   CanonicalJsonError,
   contentDigest,
   figureAcceptanceRef,
@@ -763,7 +747,7 @@ export {
   recordDigest,
   sha256Hex,
 } from './figure/digest.ts'
-/** @public option type for the published canonicalJson helper; expires 2027-06-30 */
+/** @public options parameter type of the imported canonicalJson and contentDigest; expires 2027-06-30 */
 export type { CanonicalJsonOptions } from './figure/digest.ts'
 
 // 版本化附图 artifact：v2 PDIR 通路与 T1b–M3 的 v1 legacy 通路。
@@ -773,9 +757,9 @@ export {
   environmentDigest,
   FigureArtifactError,
   fontDigestState,
-  /** @public version guards paired with the published drawing artifact readers; expires 2027-06-30 */
+  /** @public narrowing guard to the imported DrawingArtifact for a VersionedDrawingArtifact; expires 2027-06-30 */
   isDrawingArtifactV2,
-  /** @public version guards paired with the published drawing artifact readers; expires 2027-06-30 */
+  /** @public narrowing guard to the imported LegacyDrawingArtifact for a VersionedDrawingArtifact; expires 2027-06-30 */
   isLegacyDrawingArtifact,
   LegacyArtifactError,
   legacySemanticDigest,
@@ -808,8 +792,6 @@ export {
   FigureAcceptanceError,
   FigureAcceptanceRecordError,
   parseFigureAcceptanceJson,
-  /** @public error and version reader paired with the published acceptance API; expires 2027-06-30 */
-  readFigureAcceptanceVersion,
 } from './figure/acceptance.ts'
 export type {
   AnnotationCheckEntry,
@@ -840,17 +822,15 @@ export type {
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
 export {
   approvalCaseId,
-  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  /** @public signature helper named in the v0.2.3-alpha.4 patent-approval-receipt-key guide; expires 2027-06-30 */
   approvalReceiptSignature,
   ApprovalReceiptError,
   assertApprovalReceipt,
   assertApprovalReceiptEnvelope,
-  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  /** @public JSON parse entry for the imported ApprovalReceiptEnvelope; expires 2027-06-30 */
   parseApprovalReceiptEnvelopeJson,
-  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
-  readApprovalReceiptVersion,
   signApprovalReceipt,
-  /** @public signature and envelope helpers paired with the published approval receipts; expires 2027-06-30 */
+  /** @public signature helper named in the v0.2.3-alpha.4 patent-approval-receipt-key guide; expires 2027-06-30 */
   verifyApprovalReceiptSignature,
 } from './figure/approval.ts'
 export type {
@@ -873,7 +853,7 @@ export type {
   ApprovalReceiptVerifier,
   ApprovalVerificationRequest,
   ApprovalVerificationResult,
-  /** @public error code type paired with FigureCapabilityError; expires 2027-06-30 */
+  /** @public code union of the imported FigureCapabilityError and FigureVerificationIssue; expires 2027-06-30 */
   FigureCapabilityErrorCode,
   FigureCapabilityProviders,
   FigureDeliveryRecord,

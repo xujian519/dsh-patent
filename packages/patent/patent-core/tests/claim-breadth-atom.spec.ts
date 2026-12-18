@@ -289,6 +289,46 @@ describe('claim-breadth 原子', () => {
     expect((out.claim_breadth_records as Array<{ claim_no: number }>)[0]?.claim_no).toBe(1)
   })
 
+  it('权项编号重复或跳号时在调用模型前降级，不产出判定', async () => {
+    const cases = [
+      {
+        claims: [
+          '1. 一种加热装置，其特征在于，包括加热通道。',
+          '1. 一种加热装置，其特征在于，包括冷却通道。',
+        ].join('\n'),
+        expected: '重复出现',
+      },
+      {
+        claims: [
+          '1. 一种加热装置，其特征在于，包括加热通道。',
+          '3. 根据权利要求1所述的加热装置，其特征在于，所述加热通道为螺旋形通道。',
+        ].join('\n'),
+        expected: '跳号',
+      },
+      {
+        claims: '2. 一种加热装置，其特征在于，包括加热通道。',
+        expected: '必须从 1 开始',
+      },
+    ]
+    for (const item of cases) {
+      let called = false
+      const out = await handler.execute({
+        state: { specification: SPEC, claims_draft: item.claims },
+        provider: {
+          callLLM: async () => {
+            called = true
+            return SUPPORTED_RECORD
+          },
+        },
+      })
+      expect(called, item.expected).toBe(false)
+      expect(String(out._error)).toContain('权利要求编号结构非法')
+      expect(String(out._error)).toContain(item.expected)
+      expect(out.claim_breadth_report).toBeUndefined()
+      expect(out.claim_breadth_passed).toBeUndefined()
+    }
+  })
+
   it('并列下位效果不一致时判未通过，报告如实写出「否」', async () => {
     const out = await handler.execute({
       state: { specification: SPEC, claims_draft: CLAIMS },

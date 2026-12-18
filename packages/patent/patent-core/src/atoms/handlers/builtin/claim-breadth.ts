@@ -25,7 +25,7 @@ import { type Atom } from '../../atom.ts'
 import { type PipelineState, type StageExecuteInput, type StageHandler } from '../../handler.ts'
 import { readClaimNumber } from './claim-json.ts'
 import { degraded, requireLlm } from './llm.ts'
-import { readQuoteStageContext, requestRecords, sourceBlocks } from './quote-stage.ts'
+import { claimStructureFailure, readQuoteStageContext, requestRecords, sourceBlocks } from './quote-stage.ts'
 
 /** A26.4 概括范围的缺陷类型；`none` 表示该上位概括未发现缺陷。 */
 export type ClaimBreadthDefect =
@@ -370,6 +370,9 @@ export class ClaimBreadthHandler implements StageHandler {
     const read = readQuoteStageContext(input.state, 'claim-breadth', { temperature: 0.1, promptLimit: 12000 })
     if (!read.ok) return read.state
     const { temperature, promptLimit, claimsLimit, pfeLimit, specification, claims, pfe, domain } = read.context
+
+    const claimFailure = claimStructureFailure(claims, 'claim-breadth')
+    if (claimFailure !== undefined) return claimFailure
 
     const knownClaimNumbers = claimNumbers(claims)
     const independentNumbers = independentClaimNumbers(claims)

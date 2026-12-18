@@ -155,7 +155,7 @@ const DESCRIPTION = [
   '',
   '批量：model_path 传目录时，对目录内每个受支持模型各出一图，图号自 figure_number 起递增；批量模式不支持 callouts、details 与 centerlines（件号锚点、放大窗口是模型专属坐标，中心线是视图坐标，套到目录内每张图都会落错位置），多个零件要合成一张图时改用 model_paths。',
   '',
-  '产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 图号证据，文字转路径后仍可供成文门禁核验；fit_to_page=false 不写这枚证据。',
+  '产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 转路径追踪声明；成文门禁仍核对可见图号、绑定与最终图面复核；fit_to_page=false 不写这枚证据。',
 ].join('\n')
 
 /**

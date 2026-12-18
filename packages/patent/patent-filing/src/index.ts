@@ -42,6 +42,32 @@ export {
 } from './filing/engine.ts'
 export type * from './filing/engine.ts'
 export { evaluateFigureEvidence } from './filing/figure-evidence.ts'
+export {
+  checkDeclaredCaptionEvidence,
+  checkSvgCaptionEvidence,
+  parseCaptionFigureNumber,
+  svgHasCaptionEvidence,
+} from './filing/svg-caption.ts'
+export type {
+  SvgCaptionBinding,
+  SvgCaptionCheckOptions,
+  SvgCaptionCheckResult,
+  SvgCaptionEvidenceKind,
+  SvgCaptionIssue,
+  SvgCaptionIssueCode,
+  SvgCaptionStatus,
+} from './filing/svg-caption.ts'
+export { parseDocxFigureCaptions, readDocxDelivery, validateDocxFigureCaptions } from './filing/docx-media.ts'
+export type {
+  DocxDelivery,
+  DocxFigureCaption,
+  DocxFigureCaptionIssue,
+  DocxFigureCaptionIssueCode,
+  DocxFigureCaptionOptions,
+  DocxFigureCaptions,
+  DocxInvalidFigureCaption,
+  DocxMediaEntry,
+} from './filing/docx-media.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
 export * from './filing/python.ts'
@@ -79,7 +105,8 @@ export interface Config {
   figureScale: number
   /**
    * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
-   * 默认 `warning`，下一版本改为 `error`。
+   * 核验按图序期望「图N」检查可见图号、隐藏/裁切/重复/改号，并区分 metadata 转路径线索与
+   * `captionInImage` 来源声明；无法证明的图记未评估。默认 `warning`，下一版本改为 `error`。
    */
   figureCaptionGate: FigureCaptionGate
   /**

@@ -1177,9 +1177,9 @@ describe('engine bounds', () => {
 })
 
 describe('figure caption gate', () => {
-  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>'
-  const BARE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><rect width="1" height="1"/></svg>'
-  const METADATA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><metadata data-dsh-caption="图1"/></svg>'
+  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" text-anchor="middle" font-size="4" data-dsh-role="caption">图1</text></svg>'
+  const BARE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect width="10" height="10"/></svg>'
+  const METADATA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><metadata data-dsh-caption="图1"/><path d="M0 0h10v10H0z"/></svg>'
 
   /** 栅格化报告：在测试目录写出产物并返回其路径。 */
   function rasterReport(count: number, dir: string): string {
@@ -1213,9 +1213,9 @@ describe('figure caption gate', () => {
     }
   })
 
-  it('accepts a visible caption role or metadata at the error gate', async () => {
-    for (const body of [CAPTIONED_SVG, METADATA_SVG]) {
-      const { dir, figure } = scene(body)
+  it('accepts a visible caption role at the error gate and rejects metadata without binding', async () => {
+    {
+      const { dir, figure } = scene(CAPTIONED_SVG)
       const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
       try {
         const result = await buildFiling(
@@ -1228,6 +1228,139 @@ describe('figure caption gate', () => {
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
+    }
+    for (const [body, pattern] of [
+      [METADATA_SVG, /附图图号未评估/],
+      ['<svg xmlns="http://www.w3.org/2000/svg"><metadata data-dsh-caption="图1"/></svg>', /附图图号不符合要求/],
+    ] as const) {
+      const { dir, figure } = scene(body)
+      const { spawner, calls } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
+      try {
+        await expect(buildFiling(
+          { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+          { ...buildOptions(spawner), captionGate: 'error' },
+          dir,
+          new AbortController().signal,
+        )).rejects.toThrow(pattern)
+        expect(calls).toHaveLength(0)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('rejects wrong number, duplicate, hidden, cropped, and 图1A at the error gate with the expected figure number', async () => {
+    const cases = [
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" font-size="4" data-dsh-role="caption">图99</text></svg>', /与期望图号「图1」不一致/],
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" font-size="4" data-dsh-role="caption">图1</text><text x="20" y="90" font-size="4" data-dsh-role="caption">图1</text></svg>', /重复图号/],
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" font-size="4" display="none" data-dsh-role="caption">图1</text></svg>', /被隐藏/],
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="-20" y="90" font-size="4" data-dsh-role="caption">图1</text></svg>', /超出画布或被裁切/],
+      ['<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" font-size="4" data-dsh-role="caption">图1A</text></svg>', /不是可绑定的整数图号/],
+    ] as const
+    for (const [body, pattern] of cases) {
+      const { dir, figure } = scene(body)
+      const { spawner, calls } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
+      try {
+        await expect(buildFiling(
+          { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir },
+          { ...buildOptions(spawner), captionGate: 'error' },
+          dir,
+          new AbortController().signal,
+        )).rejects.toThrow(pattern)
+        expect(calls).toHaveLength(0)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('checks each figure against its own expected figure number', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-filing-caption-multi-'))
+    const first = join(dir, 'a.svg')
+    const second = join(dir, 'b.svg')
+    const make = (text: string): string => `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" font-size="4" data-dsh-role="caption">${text}</text></svg>`
+    writeFileSync(first, make('图1'))
+    writeFileSync(second, make('图2'))
+    try {
+      const ok = await buildFiling(
+        { content: { ...CONTENT, figures: [first, second] }, outputName: 'x', outputDir: dir },
+        { ...buildOptions(answering({ 'render_figures.py': rasterReport(2, dir), 'build.py': buildReport() }).spawner), captionGate: 'error' },
+        dir,
+        new AbortController().signal,
+      )
+      expect(ok.warnings).toEqual([])
+      writeFileSync(second, make('图1'))
+      const { spawner, calls } = answering({ 'render_figures.py': rasterReport(2, dir), 'build.py': buildReport() })
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [first, second] }, outputName: 'x', outputDir: dir },
+        { ...buildOptions(spawner), captionGate: 'error' },
+        dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/图 2.*期望图号「图2」/)
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects document-carried captions that duplicate an image caption or sit in the wrong place', async () => {
+    const writeBuildDocx = (figurePath: string, documentXml: string): BuildEngineOptions['subprocess'] => fakeSubprocess((spec) => {
+      const argv = argvOf(spec)
+      const script = argv[1] ?? ''
+      if (script.endsWith('render_figures.py')) {
+        const dir = join(figurePath, '..')
+        return stdoutHandle(rasterReport(1, dir))
+      }
+      if (script.endsWith('build.py')) {
+        const out = argv[argv.indexOf('--out') + 1]
+        const contentPath = argv[argv.indexOf('--content') + 1]
+        if (out === undefined || contentPath === undefined) throw new Error('missing build args')
+        const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+        const entries: Record<string, Uint8Array> = {
+          '[Content_Types].xml': strToU8('<Types/>'),
+          'word/document.xml': strToU8(documentXml),
+        }
+        content.figures.forEach((figure, index) => {
+          entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
+        })
+        writeFileSync(out, zipSync(entries))
+        return stdoutHandle(buildReport())
+      }
+      return stdoutHandle(verifyReport())
+    }).spawner
+    const duplicate = scene(CAPTIONED_SVG)
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [duplicate.figure] }, outputName: 'x', outputDir: duplicate.dir },
+        { ...buildOptions(writeBuildDocx(duplicate.figure, '<w:document><w:body><w:p><w:r><w:drawing/></w:r></w:p><w:p><w:r><w:t>图1</w:t></w:r></w:p></w:body></w:document>')), captionGate: 'error' },
+        duplicate.dir,
+        new AbortController().signal,
+      )).rejects.toMatchObject({ code: 'filing_figure_caption_duplicate' })
+    } finally {
+      rmSync(duplicate.dir, { recursive: true, force: true })
+    }
+    const misplaced = scene(BARE_SVG)
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [misplaced.figure] }, outputName: 'x', outputDir: misplaced.dir },
+        { ...buildOptions(writeBuildDocx(misplaced.figure, '<w:document><w:body><w:p><w:r><w:t>图1</w:t></w:r></w:p><w:p><w:r><w:drawing/></w:r></w:p></w:body></w:document>')), captionGate: 'off' },
+        misplaced.dir,
+        new AbortController().signal,
+      )).rejects.toMatchObject({ code: 'filing_figure_caption_invalid' })
+    } finally {
+      rmSync(misplaced.dir, { recursive: true, force: true })
+    }
+    const carried = scene(BARE_SVG)
+    try {
+      const result = await buildFiling(
+        { content: { ...CONTENT, figures: [carried.figure] }, outputName: 'x', outputDir: carried.dir },
+        { ...buildOptions(writeBuildDocx(carried.figure, '<w:document><w:body><w:p><w:r><w:drawing/></w:r></w:p><w:p><w:r><w:t>图1</w:t></w:r></w:p></w:body></w:document>')), captionGate: 'off' },
+        carried.dir,
+        new AbortController().signal,
+      )
+      expect(existsSync(result.docxPath)).toBe(true)
+    } finally {
+      rmSync(carried.dir, { recursive: true, force: true })
     }
   })
 
@@ -1276,7 +1409,7 @@ describe('figure caption gate', () => {
       )
       expect(undeclared.warnings).toEqual([
         `未声明专利类型（draft.patentType），无法判断照片例外：图 1（${figure}）；位图容器不等同照片，实用新型不得使用照片`,
-        `位图无法核验图号：${figure}；如该图已有图号，请用 captionInImage 逐图声明`,
+        `位图无法核验图号：${figure}；captionInImage 只表达来源声明，仍需绑定与最终图面复核确认期望图号「图1」`,
       ])
 
       const declared = await buildFiling(
@@ -1287,25 +1420,38 @@ describe('figure caption gate', () => {
       )
       expect(declared.warnings).toEqual([
         `附图包含位图容器：图 1（${figure}）；容器不等同照片，发明申请允许照片，但请确认线稿或照片适用性（《专利审查指南》第一部分第一章 4.3）`,
+        `无法核验附图图号（图 1）：${figure}：captionInImage 只表达图号在图内的来源声明；位图无法核验期望图号「图1」，需绑定与最终图面复核确认`,
       ])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it('treats a declared svg as evidential without reading it', async () => {
-    const { dir, figure } = scene(BARE_SVG)
-    const { spawner } = answering({ 'render_figures.py': rasterReport(1, dir), 'build.py': buildReport() })
+  it('does not let captionInImage skip SVG evidence checks', async () => {
+    const bare = scene(BARE_SVG)
+    const { spawner } = answering({ 'render_figures.py': rasterReport(1, bare.dir), 'build.py': buildReport() })
+    try {
+      await expect(buildFiling(
+        { content: { ...CONTENT, figures: [bare.figure] }, outputName: 'x', outputDir: bare.dir, captionInImage: [true] },
+        { ...buildOptions(spawner), captionGate: 'error' },
+        bare.dir,
+        new AbortController().signal,
+      )).rejects.toThrow(/附图图号未评估/)
+    } finally {
+      rmSync(bare.dir, { recursive: true, force: true })
+    }
+    const visible = scene(CAPTIONED_SVG)
+    const visibleSpawner = answering({ 'render_figures.py': rasterReport(1, visible.dir), 'build.py': buildReport() })
     try {
       const result = await buildFiling(
-        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: dir, captionInImage: [true] },
-        { ...buildOptions(spawner), captionGate: 'error' },
-        dir,
+        { content: { ...CONTENT, figures: [visible.figure] }, outputName: 'x', outputDir: visible.dir, captionInImage: [true] },
+        { ...buildOptions(visibleSpawner.spawner), captionGate: 'error' },
+        visible.dir,
         new AbortController().signal,
       )
       expect(result.warnings).toEqual([])
     } finally {
-      rmSync(dir, { recursive: true, force: true })
+      rmSync(visible.dir, { recursive: true, force: true })
     }
   })
 
@@ -1337,7 +1483,7 @@ describe('figure caption gate', () => {
 })
 
 describe('utility model photo gate', () => {
-  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><text data-dsh-role="caption">图1</text></svg>'
+  const CAPTIONED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text x="50" y="90" text-anchor="middle" font-size="4" data-dsh-role="caption">图1</text></svg>'
 
   /** 一张位图或线稿的临时路径。 */
   function figureFile(body: string, name: string): { dir: string; figure: string } {
@@ -1383,7 +1529,7 @@ describe('utility model photo gate', () => {
         dir,
         new AbortController().signal,
       )
-      expect(result.warnings).toEqual([])
+      expect(result.warnings.some(warning => warning.includes('captionInImage') && warning.includes('只表达'))).toBe(true)
       expect(existsSync(result.docxPath)).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })

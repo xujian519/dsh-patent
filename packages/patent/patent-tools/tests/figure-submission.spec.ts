@@ -176,6 +176,8 @@ describe('submission-page：落版', () => {
       bodyFontSize: 10,
     })
     expect(page.svg).toContain('width="210mm" height="297mm"')
+    expect(page.visibleCaptions).toEqual(['图1'])
+    expect(page.visibleFigureNumbers).toEqual([1])
     expect(page.svg).toContain('viewBox="0 0 210 297"')
     expect(page.svg).toContain('text-anchor="middle"')
     expect(page.svg).toContain('>图1</text>')
@@ -208,6 +210,8 @@ describe('submission-page：落版', () => {
     expect(page.svg).not.toContain('text-anchor="middle"')
     expect(page.metrics.charHeightMm).toBeUndefined()
     expect(page.metrics.reducedCharHeightMm).toBeUndefined()
+    expect(page.visibleCaptions).toEqual([])
+    expect(page.visibleFigureNumbers).toEqual([])
   })
 
   it('字高按图内最小实测字号核算：9pt 边标签不被 10pt 正文高估', () => {
@@ -451,6 +455,7 @@ describe('figure-submission：落版应用与布局核算', () => {
     expect(layout.charHeightMm).toBe(3.2)
     expect(layout.reducedCharHeightMm).toBe(2.1)
     expect(layout.caption).toBe('图2')
+    expect(layout.visibleFigureNumbers).toBeUndefined()
     expect(warnings).toEqual([])
   })
 
@@ -967,12 +972,20 @@ describe('generate_patent_figure：落版接线', () => {
       expect(result.isError).toBe(false)
       const value = result as {
         value: {
-          layout: { office: string; caption?: string; sheetNumber: string; pageScale: number; charHeightMm?: number }
+          layout: {
+            office: string
+            caption?: string
+            visibleFigureNumbers?: number[]
+            sheetNumber: string
+            pageScale: number
+            charHeightMm?: number
+          }
           warnings: string[]
         }
       }
       expect(value.value.layout.office).toBe('cnipa')
       expect(value.value.layout.caption).toBe('图1')
+      expect(value.value.layout.visibleFigureNumbers).toEqual([1])
       expect(value.value.layout.sheetNumber).toBe('')
       expect(text(result)).not.toContain('- 页码')
       expect(value.value.layout.charHeightMm).toBeGreaterThan(0)

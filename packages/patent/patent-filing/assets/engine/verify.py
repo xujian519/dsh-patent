@@ -406,11 +406,43 @@ def verify(
             errors.append(
                 f"说明书附图每图一页：{count} 张图之间有 {figure_breaks} 个分页符，应为 {count - 1} 个"
             )
+        seen_captions: set[int] = set()
+        previous_figure = False
+        images_seen = 0
         for el in section_elements:
-            found = re.match(r"^\s*图\s*(\d+)\s*$", _text(el))
+            has_drawing = bool(el.findall(".//" + qn("w:drawing")))
+            text = _text(el).strip()
+            if has_drawing:
+                images_seen += 1
+                previous_figure = True
+                continue
+            page_break = any(
+                br.get(qn("w:type")) == "page"
+                for br in el.findall(".//" + qn("w:br"))
+            )
+            if not text:
+                if page_break:
+                    previous_figure = False
+                continue
+            found = re.match(r"^\s*图\s*(\d+)\s*$", text)
             if found:
-                figure_captions.append(int(found.group(1)))
-        if figure_captions and figure_captions != list(range(1, len(figure_captions) + 1)):
+                number = int(found.group(1))
+                if number in seen_captions:
+                    errors.append(f"文档图号重复：图{number}")
+                if not previous_figure:
+                    errors.append(f"文档图号「{text}」未紧随对应附图：图号应位于该图正下方")
+                if number != images_seen:
+                    errors.append(f"文档图号「{text}」与图序不一致：此前已有 {images_seen} 幅图片")
+                seen_captions.add(number)
+                figure_captions.append(number)
+                previous_figure = False
+            else:
+                if re.match(r"^\s*图\s*\d+\s*[A-Za-z](?:\s*/\s*[A-Za-z0-9]+)*\s*$", text):
+                    errors.append(f"文档图号无法识别为整数图号：{text!r}（图1A/1B 不得静默改号）")
+                previous_figure = False
+        if figure_captions and (
+            len(figure_captions) != count or figure_captions != list(range(1, count + 1))
+        ):
             errors.append(f"图号文字与图序不一致：{figure_captions}")
     if not no_figures:
         abstract_index = next((i for i, sec in enumerate(effective) if sec["key"] == "abstract_figure"), None)

@@ -26,7 +26,7 @@ import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
 import { figureCaption, officeProfile, TARGET_OFFICES } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
 import { findCaptionMetadata } from '../figure/svg-caption-metadata.ts'
-import { parseDrawingSvg } from '../figure/submission-page.ts'
+import { parseDrawingSvg, visibleCaptionRange } from '../figure/submission-page.ts'
 import { buildAbstractFigure, buildFigureSheet } from '../figure/submission-sheet.ts'
 import type { SheetFigureInput } from '../figure/submission-sheet.ts'
 import { readSvgInput } from './internal/svg-input.ts'
@@ -100,6 +100,8 @@ export type AssemblePatentFiguresPage = {
   figureNumbers: number[]
   /** 本页写上的图号文字（已自带图号的输入不重复标注）。 */
   captions: string[]
+  /** 本页实际可见的图号整数（含源图自带与本次写入）。 */
+  visibleFigureNumbers: number[]
   /** 导出的 PDF 路径；未导出时缺省。 */
   pdfPath?: string
   /** 导出的 PDF 绝对路径；未导出时缺省。 */
@@ -146,7 +148,7 @@ const DESCRIPTION = [
   '',
   '页码不入图：拼版页不写页码、不写 `data-dsh-role="sheet-number"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。',
   '',
-  '输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。已自带图号（图号证据或 `data-dsh-role="caption"` 文本）的输入不再重复标注；已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。',
+  '输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。源图自带可见图号时必须恰好一个且与该图序的目标写法一致（图1位置出现图99、重复图号或图1A/1B 均拒绝）；仅 metadata 不算可见图号，会剥离后按目标写法补标。已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。每页返回实际可见图号范围 `visibleFigureNumbers`。',
   '',
   '同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。',
   '',
@@ -253,6 +255,11 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
                   type: 'array',
                   required: true,
                   items: { type: 'string' },
+                },
+                visibleFigureNumbers: {
+                  type: 'array',
+                  required: true,
+                  items: { type: 'integer' },
                 },
                 pdfPath: { type: 'string' },
                 pdfAbsolutePath: { type: 'string' },
@@ -429,11 +436,28 @@ async function runAssemble(
   for (const [index, figure] of args.figures.entries()) {
     const source = await readSvgInput(figure.path, cwd, 'assemble_patent_figures')
     assertSheetSource(source.svg, figure.path)
-    const ownCaption = hasOwnCaption(source.svg)
-    sources.push({
-      ...source,
-      ...(ownCaption ? {} : captionFor(profile, index + 1, args.figures.length)),
-    })
+    const expectedNumber = index + 1
+    const expectedCaption = figureCaption(profile, expectedNumber, args.figures.length)
+    const ownVisible = visibleCaptionRange(source.svg, profile)
+    if (ownVisible.captions.length > 0) {
+      const matches = expectedCaption !== undefined
+        && ownVisible.captions.length === 1
+        && ownVisible.captions[0] === expectedCaption
+        && ownVisible.figureNumbers.length === 1
+        && ownVisible.figureNumbers[0] === expectedNumber
+      if (!matches) {
+        const found = ownVisible.captions.join('、')
+        const expected = expectedCaption ?? '本幅不标图号'
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `第 ${String(expectedNumber)} 幅源图自带可见图号「${found}」，与期望图号「${expected}」不一致或无法唯一识别；请在源图中改正或移除图号后重排（禁止图1A/1B 静默改号与重复图号）`,
+          { tool: 'assemble_patent_figures' },
+        )
+      }
+      sources.push({ ...source })
+    } else {
+      sources.push({ ...source, ...captionFor(profile, expectedNumber, args.figures.length) })
+    }
   }
 
   const pageCount = Math.ceil(sources.length / perSheet)
@@ -456,6 +480,7 @@ async function runAssemble(
       absolutePath: pagePath,
       figureNumbers: chunk.map((_source, offset) => pageIndex * perSheet + offset + 1),
       captions: sheet.captions,
+      visibleFigureNumbers: [...sheet.visibleFigureNumbers],
     }
     if (args.export_pdf === true) {
       const pdfPath = resolve(outputDir, `figure-sheet-${String(pageIndex + 1)}.pdf`)
@@ -526,9 +551,9 @@ function readAbstractIndex(value: number | undefined, figureCount: number): numb
   return value
 }
 
-/** 输入是否已自带图号（图号证据 metadata 或可见的 caption 文本）。 */
+/** 输入是否已自带可见图号或图号 metadata。 */
 function hasOwnCaption(svg: string): boolean {
-  return findCaptionMetadata(svg) !== undefined || CAPTION_TEXT.test(svg)
+  return findCaptionMetadata(svg) !== undefined || CAPTION_TEXT.test(svg) || visibleCaptionRange(svg).captions.length > 0
 }
 
 /**
@@ -574,7 +599,7 @@ function buildSheetPage(args: {
   captionGapMm: number | undefined
   bodyFontSize: number | undefined
   paperGapMinMm: number | undefined
-}): { svg: string; captions: string[]; warnings: string[] } {
+}): { svg: string; captions: string[]; visibleFigureNumbers: number[]; warnings: string[] } {
   const figures: SheetFigureInput[] = args.chunk.map(source => ({
     drawingSvg: source.svg,
     ...(source.caption === undefined ? {} : { caption: source.caption }),
@@ -595,6 +620,7 @@ function buildSheetPage(args: {
   return {
     svg: sheet.svg,
     captions: args.chunk.flatMap(source => (source.caption === undefined ? [] : [source.caption])),
+    visibleFigureNumbers: [...sheet.visibleFigureNumbers],
     warnings: sheet.warnings,
   }
 }

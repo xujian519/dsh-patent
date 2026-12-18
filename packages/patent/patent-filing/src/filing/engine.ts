@@ -67,12 +67,13 @@ import {
 } from './delivery-manifest.ts'
 import { verifyFigureDelivery } from './delivery-verification.ts'
 import { resolveCaseDir } from './case-dir.ts'
-import { readDocxDelivery } from './docx-media.ts'
+import { readDocxDelivery, validateDocxFigureCaptions } from './docx-media.ts'
 import type { DocxDelivery } from './docx-media.ts'
 import { resolveFigureEvidence } from './figure-evidence.ts'
 import type { FigureEvidenceOutcome } from './figure-evidence.ts'
 import { requirePython } from './python.ts'
-import { svgHasCaptionEvidence } from './svg-caption.ts'
+import { checkDeclaredCaptionEvidence, checkSvgCaptionEvidence } from './svg-caption.ts'
+import type { SvgCaptionBinding, SvgCaptionCheckResult } from './svg-caption.ts'
 import { validateContent } from './content.ts'
 import { filingTextsFromDraft } from './fromDraft.ts'
 import { evaluateAbstractFigureFont, parseFigureMetrics } from './figure-metrics.ts'
@@ -191,8 +192,9 @@ export interface BuildFilingInput {
   /** 显式输出目录。优先于案卷目录；真实位置必须留在工作目录内。 */
   outputDir?: string
   /**
-   * 逐图声明该图已有图号，与 `content.figures` 等长；`true` 表示跳过图内证据检查。
-   * 位图无法核验，缺声明时只给提示；`.svg` 缺证据时按 `captionGate` 提示或拒绝。
+   * 逐图来源声明：`true` 只表示图号已在图内，与 `content.figures` 等长。
+   * 声明本身不能证明图号；可见图号仍按期望图号核验，位图与文字转路径图需验收绑定与
+   * 最终图面复核才放行。缺声明或未评估时按 `captionGate` 提示或拒绝。
    */
   captionInImage?: readonly boolean[]
   /** `figure_acceptance@<64 位摘要>`；给出时由能力提供方重算附图证据。 */
@@ -823,6 +825,15 @@ export async function buildFiling(
   const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : (options.filingPreflightGate ?? 'warning')
   const evidence = await resolveFigureEvidence(input, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
   const effectivePatentType = resolveFilingApplicationType(input, content, evidence)
+  for (const [index, binding] of (evidence.bindings ?? []).entries()) {
+    if (binding.artifact.figureNumber !== index + 1) {
+      throw new PatentFilingError(
+        `附图验收绑定图号 ${String(binding.artifact.figureNumber)} 与草案图序 ${String(index + 1)} 不一致`,
+        'filing_figure_binding_failed',
+      )
+    }
+  }
+  const captionBindings = captionBindingsFromEvidence(evidence)
   let preflight: FilingPreflightSummary | undefined
   let preflightWarnings: string[] = []
   let preflightInputs: FilingPreflightInputs | undefined
@@ -966,6 +977,7 @@ export async function buildFiling(
       effectivePatentType,
       cwd,
       content.figureContents,
+      captionBindings,
     )
     const contentPath = join(work, 'content.json')
     await writeFile(contentPath, JSON.stringify({
@@ -995,7 +1007,12 @@ export async function buildFiling(
       && (fontEvaluation.status === 'below-minimum' || fontEvaluation.status === 'not-measured')) {
       fontWarnings.push(`摘要附图字号（review 待确认稿）：${fontEvaluation.message}`)
     }
-    const stagedDelivery = await readBackDelivery(stagedDocx, prepared.figures)
+    const stagedDelivery = await readBackDelivery(stagedDocx, prepared.figures, {
+      expectedFigureNumbers: prepared.figures.map((_, index) => index + 1),
+      imageCaptionFigureNumbers: prepared.captions
+        .filter(caption => caption.status === 'passed')
+        .map(caption => caption.figureNumber),
+    })
     // 验证实际暂存产物；全部通过后才把暂存文件改名为目标文件。
     let verification: FilingVerifyResult
     try {
@@ -1200,7 +1217,11 @@ export async function buildFiling(
  * @returns 读回的文件摘要与媒体。
  * @throws PatentFilingError DOCX 不可读，或媒体缺少任一准备图时。
  */
-async function readBackDelivery(docxPath: string, prepared: readonly string[]): Promise<DocxDelivery> {
+async function readBackDelivery(
+  docxPath: string,
+  prepared: readonly string[],
+  captionOptions: { readonly expectedFigureNumbers: readonly number[]; readonly imageCaptionFigureNumbers: readonly number[] },
+): Promise<DocxDelivery> {
   let delivery: DocxDelivery
   try {
     delivery = await readDocxDelivery(docxPath)
@@ -1220,6 +1241,14 @@ async function readBackDelivery(docxPath: string, prepared: readonly string[]): 
     throw new PatentFilingError(
       `成品已写出（${docxPath}），但 DOCX 内嵌媒体与准备入文的附图不一致：${missing.join('、')}`,
       'filing_docx_media_mismatch',
+    )
+  }
+  const captionIssues = validateDocxFigureCaptions(delivery, captionOptions)
+  if (captionIssues.length > 0) {
+    const duplicateDraw = captionIssues.some(issue => issue.code === 'caption-duplicate-draw')
+    throw new PatentFilingError(
+      `成品已写出（${docxPath}），但文档承载图号不符合要求：${captionIssues.map(issue => issue.message).join('；')}`,
+      duplicateDraw ? 'filing_figure_caption_duplicate' : 'filing_figure_caption_invalid',
     )
   }
   return delivery
@@ -1245,7 +1274,8 @@ async function prepareFigures(
   patentType: PatentType | undefined,
   cwd: string,
   figureContents?: readonly FigureContentIdentity[],
-): Promise<{ figures: string[]; warnings: string[] }> {
+  captionBindings: ReadonlyMap<number, SvgCaptionBinding> = new Map(),
+): Promise<{ figures: string[]; warnings: string[]; captions: readonly FigureCaptionEvidence[] }> {
   const rasters = figures.map(path => resolve(cwd, path))
   const missing = rasters.filter(path => !existsSync(path))
   if (missing.length > 0) {
@@ -1264,8 +1294,14 @@ async function prepareFigures(
   // 容器/照片门禁早于栅格化：容器不等同照片，实用新型缺线稿证据或照片例外在入文前拒绝。
   const warnings = await figureContainerWarnings(rasters, patentType, figureContents)
   // 单幅、全位图与多幅一视同仁：缺图号在这里暴露，早于一次栅格化与成文。
-  warnings.push(...await checkFigureCaptions(rasters, captionInImage, options.captionGate ?? 'warning'))
-  if (svgs.length === 0) return { figures: rasters, warnings }
+  const captionResult = await checkFigureCaptions(
+    rasters,
+    captionInImage,
+    options.captionGate ?? 'warning',
+    captionBindings,
+  )
+  warnings.push(...captionResult.warnings)
+  if (svgs.length === 0) return { figures: rasters, warnings, captions: captionResult.captions }
 
   const outDir = join(work, 'figures')
   const argv: string[] = []
@@ -1289,7 +1325,7 @@ async function prepareFigures(
     }
     return replacement
   })
-  return { figures: prepared, warnings }
+  return { figures: prepared, warnings, captions: captionResult.captions }
 }
 
 /**
@@ -1365,23 +1401,9 @@ async function figureContainerWarnings(
     const declaration = figureContents?.[index]
     const label = `图 ${String(index + 1)}（${path}）`
     const extension = extname(path).toLowerCase()
-    let container = false
-    if (RASTER_EXTENSIONS.has(extension)) {
-      container = true
-    } else if (SVG_EXTENSIONS.has(extension)) {
-      let text: string
-      try {
-        text = await readFile(path, 'utf8')
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error)
-        throw new PatentFilingError(
-          `读取附图失败：${path}：${reason}`,
-          'filing_figure_caption_unreadable',
-          { cause: error },
-        )
-      }
-      container = /<image\b/i.test(text.replace(/<!--[\s\S]*?-->/g, ''))
-    }
+    const container = RASTER_EXTENSIONS.has(extension)
+      ? true
+      : /<image\b/i.test((await readFigureSvg(path)).replace(/<!--[\s\S]*?-->/g, ''))
     const source = declaration?.source
     if (source === 'photo') {
       if (patentType === 'utility_model') {
@@ -1419,10 +1441,42 @@ async function figureContainerWarnings(
   return warnings
 }
 
-/** 读取一张 SVG 并判断图号证据；读取失败按成文错误报告。 */
-async function readCaptionEvidence(path: string): Promise<boolean> {
+/** 单幅附图的图号核验结果，带图号与期望图号。 */
+type FigureCaptionEvidence = SvgCaptionCheckResult & {
+  /** 期望图号。 */
+  readonly figureNumber: number
+  /** 期望图号文本。 */
+  readonly expectedCaption: string
+  /** 附图路径。 */
+  readonly path: string
+}
+
+/**
+ * 从附图证据复核结果构造逐图绑定与最终复核状态。
+ * @param evidence - 附图证据复核结果。
+ * @returns 图号到绑定状态的映射。
+ */
+function captionBindingsFromEvidence(evidence: FigureEvidenceOutcome): Map<number, SvgCaptionBinding> {
+  const bindings = new Map<number, SvgCaptionBinding>()
+  for (const summary of evidence.summaries ?? []) {
+    bindings.set(summary.figureNumber, {
+      figureNumber: summary.figureNumber,
+      finalReviewPassed: summary.manualReview === 'approved',
+      ...(summary.approvalReceiptRef === undefined ? {} : { reference: summary.approvalReceiptRef }),
+    })
+  }
+  return bindings
+}
+
+/**
+ * 读取一张 SVG 并判断图号证据；读取失败按成文错误报告。
+ * @param path - SVG 路径。
+ * @returns SVG 文本。
+ * @throws PatentFilingError 读取失败时。
+ */
+async function readFigureSvg(path: string): Promise<string> {
   try {
-    return svgHasCaptionEvidence(await readFile(path, 'utf8'))
+    return await readFile(path, 'utf8')
   } catch (error) {
     /* v8 ignore next -- readFile 只以 Error 拒绝；非 Error 分支是防御性文案。 */
     const reason = error instanceof Error ? error.message : String(error)
@@ -1435,42 +1489,81 @@ async function readCaptionEvidence(path: string): Promise<boolean> {
 }
 
 /**
- * 核验每幅附图的图号证据。
+ * 核验每幅附图的图号证据与期望图号。
  *
- * 位图无法读取图内文字，缺逐图声明时只提示；`.svg` 缺证据时按档位提示或拒绝。
- * 声明为 `true` 的图跳过检查。
+ * `.svg` 检查可见图号、隐藏/裁切/重复与 metadata 转路径线索；位图与 `captionInImage` 只作
+ * 来源声明，必须有绑定与最终图面复核才能放行。`captionGate` 为 `error` 时拒绝缺证据、
+ * 不符或未评估的图；`warning` 记入提示；`off` 不检查。
  * @param figures - 已解析的附图路径，按图序。
- * @param declared - 逐图声明，与 `figures` 等长。
+ * @param declared - 逐图 `captionInImage` 来源声明。
  * @param gate - 核验档位。
- * @returns 提示文案。
- * @throws PatentFilingError `gate` 为 `error` 且存在缺证据的 `.svg` 时。
+ * @param bindings - 图号到验收绑定/最终复核状态的映射。
+ * @returns 提示文案与逐图核验结果。
+ * @throws PatentFilingError `gate` 为 `error` 且存在缺证据、不符或未评估的图时。
  */
 async function checkFigureCaptions(
   figures: readonly string[],
   declared: readonly boolean[] | undefined,
   gate: FigureCaptionGate,
-): Promise<string[]> {
-  if (gate === 'off') return []
-  const undecidable: string[] = []
+  bindings: ReadonlyMap<number, SvgCaptionBinding>,
+): Promise<{ warnings: string[]; captions: FigureCaptionEvidence[] }> {
+  if (gate === 'off') return { warnings: [], captions: [] }
+  const warnings: string[] = []
+  const captions: FigureCaptionEvidence[] = []
   const missingEvidence: string[] = []
+  const invalid: string[] = []
+  const unverified: string[] = []
   for (const [index, path] of figures.entries()) {
-    if (declared?.[index] === true) continue
+    const figureNumber = index + 1
+    const expectedCaption = `图${String(figureNumber)}`
+    const declaration = declared?.[index] === true
+    const binding = bindings.get(figureNumber)
+    const common = {
+      expectedFigureNumber: figureNumber,
+      captionInImage: declaration,
+      ...(binding === undefined ? {} : { captionBinding: binding }),
+    }
+    let checked: SvgCaptionCheckResult
     if (RASTER_EXTENSIONS.has(extname(path).toLowerCase())) {
-      undecidable.push(path)
+      checked = checkDeclaredCaptionEvidence(common)
+    } else {
+      checked = checkSvgCaptionEvidence(await readFigureSvg(path), common)
+    }
+    const evidence: FigureCaptionEvidence = { ...checked, figureNumber, expectedCaption, path }
+    captions.push(evidence)
+    if (checked.status === 'passed') continue
+    const detail = checked.issues.map(issue => issue.message).join('；')
+    if (checked.status === 'failed') {
+      if (checked.issues.some(issue => issue.code === 'caption-missing')) {
+        missingEvidence.push(path)
+        warnings.push(`附图缺少图号证据（期望「${expectedCaption}」）：${path}；需在图内写入可见「${expectedCaption}」图号（data-dsh-role="caption"）并满足期望图号`)
+      } else {
+        invalid.push(`图 ${String(figureNumber)}（${path}）：${detail}`)
+        warnings.push(`附图图号不符合要求（图 ${String(figureNumber)}）：${path}：${detail}`)
+      }
       continue
     }
-    if (!(await readCaptionEvidence(path))) missingEvidence.push(path)
+    const line = checked.issues.some(issue => issue.code === 'caption-declaration-missing')
+      ? `位图无法核验图号：${path}；captionInImage 只表达来源声明，仍需绑定与最终图面复核确认期望图号「${expectedCaption}」`
+      : `无法核验附图图号（图 ${String(figureNumber)}）：${path}：${detail}`
+    unverified.push(line)
+    warnings.push(line)
   }
-  const warnings = undecidable.map(
-    path => `位图无法核验图号：${path}；如该图已有图号，请用 captionInImage 逐图声明`,
-  )
-  if (missingEvidence.length > 0) {
-    const detail = `附图缺少图号证据：${missingEvidence.join('、')}`
-      + '；需在图内写入可见「图N」图号（data-dsh-role="caption"）或 data-dsh-caption，也可用 captionInImage 逐图声明'
-    if (gate === 'error') throw new PatentFilingError(detail, 'filing_figure_caption_missing')
-    warnings.push(detail)
+  if (gate === 'error') {
+    if (missingEvidence.length > 0) {
+      throw new PatentFilingError(
+        `附图缺少图号证据：${missingEvidence.join('、')}；需在图内写入可见「图N」图号（data-dsh-role="caption"）并满足期望图号，或由绑定与最终图面复核确认`,
+        'filing_figure_caption_missing',
+      )
+    }
+    if (invalid.length > 0) {
+      throw new PatentFilingError(`附图图号不符合要求：${invalid.join('；')}`, 'filing_figure_caption_invalid')
+    }
+    if (unverified.length > 0) {
+      throw new PatentFilingError(`附图图号未评估：${unverified.join('；')}`, 'filing_figure_caption_unverified')
+    }
   }
-  return warnings
+  return { warnings, captions }
 }
 
 /**

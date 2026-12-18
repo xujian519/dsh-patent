@@ -420,6 +420,7 @@ export async function applyStructureLayout(args: {
         ...(page.metrics.reducedCharHeightMm === undefined ? {} : { reducedCharHeightMm: page.metrics.reducedCharHeightMm }),
         /* v8 ignore stop */
         ...(caption === undefined ? {} : { caption }),
+        visibleFigureNumbers: [...page.visibleFigureNumbers],
         sheetNumber: '',
       })
     }

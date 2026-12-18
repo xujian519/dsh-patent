@@ -22,6 +22,7 @@ import type { OfficeProfile } from './office-profile.ts'
 import { checkFigureRendering } from './render-check-findings.ts'
 import type { LabelGapMeasurement } from './render-check.ts'
 import {
+  captionFigureNumber,
   captionTextElement,
   drawingAreaMm,
   indentSvgFragment,
@@ -31,9 +32,10 @@ import {
   parseDrawingSvg,
   resolveCaptionSizes,
   scaleFigureSize,
+  visibleCaptionRange,
 } from './submission-page.ts'
 import type { SubmissionRotation } from './submission-page.ts'
-import { captionMetadataElement, stripCaptionMetadata } from './svg-caption-metadata.ts'
+import { captionMetadataElement, stripCaptionMetadata, stripCaptionText } from './svg-caption-metadata.ts'
 
 /** 一页最多拼两幅：真实附图页的纵向空间只容得下两幅可辨的图形。 */
 export const MAX_FIGURES_PER_SHEET = 2
@@ -88,6 +90,8 @@ export type SheetFigureMetrics = {
   placedHeightMm: number
   /** 本幅的图号；未标注时缺省。 */
   caption?: string
+  /** 本幅实际可见的图号整数（含源图自带与本次写入）。 */
+  visibleFigureNumbers: readonly number[]
   /** 落版后本幅正文数字/字母的字高（毫米）；未提供 bodyFontSize 时缺省。 */
   charHeightMm?: number
 }
@@ -240,6 +244,10 @@ export type FigureSheetResult = {
   paperGapCheck?: PaperGapCheck
   /** 本拼版页落版 SVG 的内容身份。 */
   layoutArtifact: LayoutArtifact
+  /** 拼版页实际可见的图号文本。 */
+  visibleCaptions: readonly string[]
+  /** 拼版页实际可见的图号整数。 */
+  visibleFigureNumbers: readonly number[]
   /** 拼版提示（放大截断、缩得过小、纸面净距不足等）。 */
   warnings: string[]
 }
@@ -262,6 +270,10 @@ export type AbstractFigureResult = {
   paperGapCheck?: PaperGapCheck
   /** 本摘要附图落版 SVG 的内容身份。 */
   layoutArtifact: LayoutArtifact
+  /** 摘要附图实际可见的图号文本（版心内不带图号）。 */
+  visibleCaptions: readonly string[]
+  /** 摘要附图实际可见的图号整数（固定为空）。 */
+  visibleFigureNumbers: readonly number[]
   /** 缩略提示（字高低于部署下限、纸面净距不足等）。 */
   warnings: string[]
 }
@@ -399,11 +411,18 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
       ...paperLabelGapMeasurements(sourceLabelGaps(figure.input, input.paperGapMinMm), pageScale)
         .map(gap => ({ figure: index + 1, ...gap })),
     )
+    const slotVisibleCaptions = [
+      ...visibleCaptionRange(figure.inner, profile).captions,
+      ...(caption === undefined ? [] : [caption]),
+    ]
     metrics.push({
       pageScale,
       placedWidthMm,
       placedHeightMm,
       ...(caption === undefined ? {} : { caption }),
+      visibleFigureNumbers: slotVisibleCaptions
+        .map(text => captionFigureNumber(profile, text))
+        .filter((value): value is number => value !== undefined),
       ...(figure.input.bodyFontSize === undefined
         ? {}
         : {
@@ -423,12 +442,15 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
   if (paperGapCheck !== undefined) {
     warnings.push(...paperGapCheck.findings.map(finding => finding.message))
   }
+  const visible = visibleCaptionRange(svg, profile)
   return {
     svg,
     metrics,
     paperLabelGaps,
     ...(paperGapCheck === undefined ? {} : { paperGapCheck }),
     layoutArtifact: layoutArtifact('main-sheet', svg),
+    visibleCaptions: visible.captions,
+    visibleFigureNumbers: visible.figureNumbers,
     warnings,
   }
 }
@@ -444,7 +466,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
 export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureResult {
   const parsed = parseDrawingSvg(input.drawingSvg)
   const geometry = parsed.geometry
-  const inner = stripCaptionMetadata(geometry.inner)
+  const inner = stripCaptionText(stripCaptionMetadata(geometry.inner))
   const rawScale = Math.min(ABSTRACT_FIGURE_WIDTH_MM / geometry.widthMm, ABSTRACT_FIGURE_HEIGHT_MM / geometry.heightMm)
   if (!Number.isFinite(rawScale) || rawScale <= 0) {
     throw new RangeError('摘要附图源图形的视口尺寸不可用：请检查 width/height 与 viewBox')
@@ -497,6 +519,8 @@ export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureR
     paperLabelGaps,
     ...(paperGapCheck === undefined ? {} : { paperGapCheck }),
     layoutArtifact: layoutArtifact('abstract-figure', svg),
+    visibleCaptions: [],
+    visibleFigureNumbers: [],
     ...(charHeightMm === undefined ? {} : { charHeightMm }),
     warnings,
   }

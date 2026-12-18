@@ -295,7 +295,7 @@ describe('build_patent_filing tool', () => {
     }
   })
 
-  it('passes captionInImage through and rejects a length mismatch', async () => {
+  it('passes captionInImage through as a source declaration and rejects a length mismatch', async () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-filing-tool-'))
     const figure = join(work, 'fig1.png')
     writeFileSync(figure, 'png')
@@ -317,6 +317,7 @@ describe('build_patent_filing tool', () => {
       }, { signal: new AbortController().signal } as never) as FilingBuildResult
       expect(value.warnings).toEqual([
         `附图包含位图容器：图 1（${figure}）；容器不等同照片，发明申请允许照片，但请确认线稿或照片适用性（《专利审查指南》第一部分第一章 4.3）`,
+        `无法核验附图图号（图 1）：${figure}：captionInImage 只表达图号在图内的来源声明；位图无法核验期望图号「图1」，需绑定与最终图面复核确认`,
       ])
 
       await expect(tool.execute({

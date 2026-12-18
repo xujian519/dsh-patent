@@ -1,8 +1,9 @@
 /**
- * 附图根 `<metadata>` 证据：图号与关联标识映射表共用同一落点。
+ * 附图根 `<metadata>` 声明：图号转路径追踪与关联标识映射表共用同一落点。
  *
  * 图号本身是可见的 `<text data-dsh-role="caption">`；文字转路径会把它换成轮廓，
- * 之后只有这枚 metadata 还能说明「本图已有图号」，成文门禁据此核验。
+ * 这枚 metadata 只辅助追踪原图号。成文门禁仍要求可见图号与期望图号一致；纯
+ * metadata 没有图形证据时失败，带轮廓证据的图须验收绑定与最终图面复核通过。
  * @module @deepseek-ai/dsh-patent-tools/figure/svg-caption-metadata
  */
 
@@ -12,7 +13,7 @@ import { escapeXmlAttribute } from './vector-figure.ts'
 /** 一枚图号证据 metadata；自闭合与成对写法都覆盖。 */
 const CAPTION_METADATA = /<metadata\b[^>]*\bdata-dsh-caption\s*=\s*(?:"[^"]*"|'[^']*')[^>]*?(?:\/>|>[\s\S]*?<\/metadata>)/gi
 
-/** 落版生成的可见图号文本；重复落版时随证据一并剥离，避免出现两行「图1」。 */
+/** 落版生成的可见图号文本；重复落版时随追踪声明一并剥离，避免出现两行「图1」。 */
 const CAPTION_TEXT = /<text\b[^>]*\bdata-dsh-role\s*=\s*["']caption["'][^>]*>[\s\S]*?<\/text>/gi
 
 /**

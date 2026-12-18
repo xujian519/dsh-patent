@@ -19,7 +19,7 @@ const DESCRIPTION = [
   '正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。',
   '说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。',
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
-  '成文前核验附图图号：每张 .svg 必须带可见「图N」图号（data-dsh-role="caption"，落版页另写 data-dsh-caption）或由 captionInImage 逐图声明；位图无法核验，缺声明时给提示。verify_patent_filing 只读 .docx，看不到图片内图号，成文门禁是唯一防线。',
+  '成文前按图序逐图核验图号：可见「图N」文本（data-dsh-role="caption"）必须唯一、未隐藏、未被裁切且与期望图号一致，拒绝图1位置出现图99、重复图号、图1A/1B 静默改号与非图号文字。data-dsh-caption 只辅助文字转路径追踪：纯 metadata 无图形证据失败，带图形证据的转路径图需验收绑定图号一致且最终图面复核通过才放行。captionInImage 只表达图号在图内的来源声明，位图或仅声明来源时记未评估，需绑定与最终图面复核确认，按 figureCaptionGate 提示或拒绝。图号由文档承载时核对文档图号位置并禁止图内重复绘制。',
   'draft.patentType 声明 invention 或 utility_model，草案、内容模型、PDIR artifact 与验收记录的申请类型必须一致，冲突直接拒绝，不静默采用较宽松者。draft.figureContents 与 figureFiles 等长，逐图声明 content/source/purpose：位图容器（.png/.jpg/.jpeg 或嵌入 <image> 的 SVG）不等同照片，实用新型缺 source=line-art 线稿证据时在成文前拒绝；source=photo 按申请类型处理（实用新型阻断，photoExceptionConfirmed=true 时按经确认的例外放行；发明只提示）。',
   'deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。',
   '成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。paperCharHeightMm 当前只记录，不参与判定。',
@@ -375,7 +375,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       captionInImage: {
         type: 'array',
         items: { type: 'boolean' },
-        description: '逐图声明该图已有图号，与 draft.figureFiles 等长；索引为 true 的图跳过图内证据检查。长度不一致会被拒绝。',
+        description: '逐图来源声明：true 只表示图号已在图内，与 draft.figureFiles 等长。声明不能代替可见图号、绑定与最终图面复核；可见图号仍按期望图号与图序核验，位图与仅声明来源时记未评估。长度不一致会被拒绝。',
       },
       acceptance_ref: {
         type: 'string',

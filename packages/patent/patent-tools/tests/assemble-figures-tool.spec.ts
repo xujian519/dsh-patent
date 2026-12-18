@@ -544,8 +544,8 @@ describe('assemble_patent_figures', () => {
     const ctx = await ctxWith(cwd)
     try {
       const captioned = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150">
-  <metadata data-dsh-caption="图7"/>
-  <text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图7</text>
+  <metadata data-dsh-caption="图1"/>
+  <text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图1</text>
 </svg>`
       writeFileSync(join(cwd, 'fig1.svg'), captioned)
       const result = await executeToolFixture(ctx, {
@@ -556,8 +556,65 @@ describe('assemble_patent_figures', () => {
       })
       const value = (result as { value: AssemblePatentFiguresOutput }).value
       expect(value.pages[0]?.captions).toEqual([])
+      expect(value.pages[0]?.visibleFigureNumbers).toEqual([1])
       const sheet = readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')
-      expect(sheet.match(/图7/g)).toHaveLength(1)
+      expect(sheet.match(/图1/g)).toHaveLength(1)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('源图自带图号与期望图号不一致、重复或图1A/1B 时拒绝', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const bads = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图7</text></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图1</text><text x="30" y="145" text-anchor="middle" data-dsh-role="caption">图1</text></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图1A</text></svg>',
+      ]
+      for (const [index, bad] of bads.entries()) {
+        writeFileSync(join(cwd, 'bad.svg'), bad)
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(`af-bad-${String(index)}`),
+          name: 'assemble_patent_figures',
+          arguments: { figures: figures(['bad.svg']), output_dir: 'out' },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('与期望图号')
+      }
+      // 单幅 PCT 不标图号：源图自带可见图号同样拒绝。
+      writeFileSync(join(cwd, 'bad.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图1</text></svg>')
+      const pct = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-bad-pct'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['bad.svg']), output_dir: 'out', target_office: 'pct' },
+      })
+      expect(pct.isError).toBe(true)
+      expect(text(pct)).toContain('本幅不标图号')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('输出页携带实际可见图号范围，summary 摘要附图去掉源图可见图号', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const captioned = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150"><text x="50" y="145" text-anchor="middle" data-dsh-role="caption">图1</text></svg>'
+      writeFileSync(join(cwd, 'fig1.svg'), captioned)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-visible'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['fig1.svg']), output_dir: 'out', abstract_figure: 1 },
+      })
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages[0]?.visibleFigureNumbers).toEqual([1])
+      const abstract = readFileSync(join(cwd, 'out', 'abstract-figure.svg'), 'utf8')
+      expect(abstract).not.toContain('data-dsh-role="caption"')
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }

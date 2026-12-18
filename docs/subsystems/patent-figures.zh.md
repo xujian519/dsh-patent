@@ -37,7 +37,7 @@
 
 ## 图号证据
 
-可见图号是图形下方的 `<text data-dsh-role="caption">`。落版页另写 `<metadata data-dsh-caption="图N"/>`；Inkscape 丢掉它时 `outlineSvgText` 会从原图补回，因此文字转路径后成文门禁仍能核验。`build_patent_filing` 对每张 `.svg` 检查两种形态；`captionInImage` 逐图声明图号已存在。位图无法读取，只给提示。`verify_patent_filing` 看不到嵌入图片里的图号。
+可见图号是图形下方的 `<text data-dsh-role="caption">`。成文前按图序期望「图N」核对可见图号范围与唯一性：隐藏、裁切、重复、图1A/1B 静默改号、非 caption 文字与期望不符都不放行，并核对验收绑定图号与最终图面复核。落版页另写 `<metadata data-dsh-caption="图N"/>`，`outlineSvgText` 在 Inkscape 丢掉它时补回；metadata 只辅助文字转路径后的追踪，纯 metadata 没有图形证据时失败，带轮廓证据的图须绑定图号一致且最终图面复核通过。`captionInImage` 只表达图号在图内的来源声明：位图或仅声明来源时记未评估，按 `figureCaptionGate` 提示或拒绝。`assemble_patent_figures` 拒绝源图自带图号与图序不一致的输入，落版与拼版结果报告可见图号范围。图号由文档承载时核对 `word/document.xml` 中图号段落紧随对应附图、顺序完整且不与图内图号重复绘制；`verify_patent_filing` 看不到嵌入图片里的图号，成文门禁仍是图内图号的核验点。
 
 ## 附图体例
 
@@ -176,6 +176,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 - [附图页码升级指南](../upgrade-guide/v0.2.3-alpha.2/figure-page-numbers/guide.zh.md) —— 页码、图号与成文门禁的迁移。
 - [实用新型照片门禁](../upgrade-guide/v0.2.3-alpha.2/utility-model-figure-photos/guide.zh.md) —— 位图拒绝与 `patentType`。
 - [图形内容与申请类型升级指南](../upgrade-guide/v0.3.0-rc.4/patent-figure-content-type/guide.zh.md) —— 内容/来源/用途、位图容器与照片区分，以及申请类型冲突。
+- [图号身份与图序升级指南](../upgrade-guide/v0.3.0-rc.4/patent-figure-caption-identity/guide.zh.md) —— 期望图号、metadata 转路径绑定、来源声明与文档承载图号。
 - [附图体例升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-drawing-style/guide.zh.md) —— 所级与案级体例文件、白名单覆盖与回滚。
 - [影子制品升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-shadow-artifact/guide.zh.md) —— PDIR v2 记录只用于复核，不进入交付。
 - [附图证据升级指南](../upgrade-guide/v0.2.3-alpha.3/patent-figure-evidence/guide.zh.md) —— 验收引用、审批回执与正式 v2 门禁。

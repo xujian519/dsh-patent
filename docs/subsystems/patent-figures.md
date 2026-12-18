@@ -37,7 +37,7 @@ No figure image carries a page number. The DOCX template footer writes a `PAGE` 
 
 ## Caption evidence
 
-The visible caption is a `<text data-dsh-role="caption">` below the drawing. A laid-out page also writes `<metadata data-dsh-caption="图N"/>`, and `outlineSvgText` restores that metadata when Inkscape drops it, so the filing gate can still see the caption after text-to-path. `build_patent_filing` checks every `.svg` for either form; `captionInImage` declares per figure that a caption exists. Bitmaps cannot be inspected and only produce a hint. `verify_patent_filing` cannot see captions inside the embedded images.
+The visible caption is a `<text data-dsh-role="caption">` below the drawing. Before filing, each figure is checked against its expected `图N`: the visible range must be unique, visible, uncropped, free of non-caption text and free of `图1A/1B` renumbering, and must agree with the acceptance binding and final figure review. A laid-out page also writes `<metadata data-dsh-caption="图N"/>`, and `outlineSvgText` restores that metadata when Inkscape drops it; metadata only aids tracing after text-to-path: metadata-only figures fail, while outlined figures need a matching binding and a passed final figure review. `captionInImage` only declares the source (the caption is inside the image): bitmaps or declaration-only figures stay not assessed and are warned or rejected by `figureCaptionGate`. `assemble_patent_figures` rejects a source whose own visible caption disagrees with the expected figure order, and layout/sheet results report the visible figure-number range. When the document carries captions, `word/document.xml` captions must directly follow their figure, cover the complete order and not duplicate a caption drawn inside the image; `verify_patent_filing` cannot see captions inside embedded images, so the build gate remains the in-image caption check.
 
 ## Drawing style
 
@@ -176,6 +176,7 @@ A structure figure's manifest anchors carry `view`, the 3D source point, the pro
 - [Figure page-number upgrade guide](../upgrade-guide/v0.2.3-alpha.2/figure-page-numbers/guide.md) — migration for page numbers, captions, and the caption gate.
 - [Utility-model photo gate](../upgrade-guide/v0.2.3-alpha.2/utility-model-figure-photos/guide.md) — bitmap rejection and `patentType`.
 - [Figure content and application type upgrade guide](../upgrade-guide/v0.3.0-rc.4/patent-figure-content-type/guide.md) — content/source/purpose, raster container versus photo, and application-type conflicts.
+- [Figure caption identity upgrade guide](../upgrade-guide/v0.3.0-rc.4/patent-figure-caption-identity/guide.md) — expected figure numbers, metadata text-to-path binding, source declarations, and document-carried captions.
 - [Drawing style upgrade guide](../upgrade-guide/v0.2.3-alpha.3/patent-figure-drawing-style/guide.md) — office and case style files, whitelisted overrides, and rollback.
 - [Shadow-artifact upgrade guide](../upgrade-guide/v0.2.3-alpha.3/patent-figure-shadow-artifact/guide.md) — PDIR v2 records stay review-only and outside delivery.
 - [Figure-evidence upgrade guide](../upgrade-guide/v0.2.3-alpha.3/patent-figure-evidence/guide.md) — acceptance refs, approval receipts, and the formal v2 gate.

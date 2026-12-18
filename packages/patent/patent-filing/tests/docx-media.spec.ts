@@ -97,3 +97,140 @@ describe('readDocxDelivery', () => {
     }
   })
 })
+
+import { parseDocxFigureCaptions, validateDocxFigureCaptions } from '../src/filing/docx-media.ts'
+
+/** 一个 word/document.xml 段落：文本与可选图片。 */
+function paragraphXml(text: string, hasDrawing = false): string {
+  const drawing = hasDrawing ? '<w:r><w:drawing/></w:r>' : ''
+  const run = text === '' ? '' : `<w:r><w:t>${text}</w:t></w:r>`
+  return `<w:p>${drawing}${run}</w:p>`
+}
+
+/** 由段落拼出最小 document.xml。 */
+function documentXml(paragraphs: readonly string[]): string {
+  return `<w:document><w:body>${paragraphs.join('')}</w:body></w:document>`
+}
+
+describe('docx 正文图号位置', () => {
+  it('读出图片、独立图号段落与相对位置', () => {
+    const xml = documentXml([
+      paragraphXml('说明书摘要'),
+      paragraphXml('', true),
+      paragraphXml('图1'),
+      '<w:p><w:r><w:br w:type="page"/></w:r></w:p>',
+      paragraphXml('', true),
+      paragraphXml('图 2'),
+      paragraphXml('图1A'),
+      paragraphXml('图1A/1B'),
+      paragraphXml('图1为整体结构示意图。'),
+      paragraphXml('', true),
+      paragraphXml('图3'),
+    ])
+    const parsed = parseDocxFigureCaptions(xml)
+    expect(parsed.figureCaptions).toEqual({
+      figureCount: 3,
+      captions: [
+        { figureNumber: 1, text: '图1', paragraphIndex: 2, precedingFigures: 1, directlyAfterFigure: true },
+        { figureNumber: 2, text: '图 2', paragraphIndex: 5, precedingFigures: 2, directlyAfterFigure: true },
+        { figureNumber: 3, text: '图3', paragraphIndex: 10, precedingFigures: 3, directlyAfterFigure: true },
+      ],
+    })
+    expect(parsed.invalidFigureCaptions).toEqual([
+      { text: '图1A', paragraphIndex: 6 },
+      { text: '图1A/1B', paragraphIndex: 7 },
+    ])
+  })
+
+  it('分页符后的图号不算紧随对应附图，空段不打断位置', () => {
+    const xml = documentXml([
+      paragraphXml('', true),
+      paragraphXml(''),
+      paragraphXml('图1'),
+      '<w:p><w:r><w:br w:type="page"/></w:r></w:p>',
+      paragraphXml('', true),
+      paragraphXml(''),
+      paragraphXml('图2'),
+      paragraphXml('', true),
+      '<w:p><w:r><w:br w:type="page"/></w:r></w:p>',
+      paragraphXml('图3'),
+    ])
+    const parsed = parseDocxFigureCaptions(xml)
+    expect(parsed.figureCaptions.captions.map(caption => [caption.figureNumber, caption.directlyAfterFigure])).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+    ])
+    expect(parseDocxFigureCaptions('<w:document/>')).toEqual({
+      figureCaptions: { figureCount: 0, captions: [] },
+      invalidFigureCaptions: [],
+    })
+  })
+
+  it('核对文档图号顺序、重复、缺失与与图内重复绘制', () => {
+    expect(validateDocxFigureCaptions({})).toEqual([])
+    const valid = parseDocxFigureCaptions(documentXml([
+      paragraphXml('', true), paragraphXml('图1'),
+      paragraphXml('', true), paragraphXml('图2'),
+    ]))
+    expect(validateDocxFigureCaptions(valid)).toEqual([])
+    expect(validateDocxFigureCaptions(valid, { expectedFigureNumbers: [1, 2], imageCaptionFigureNumbers: [] })).toEqual([])
+
+    const duplicate = parseDocxFigureCaptions(documentXml([
+      paragraphXml('', true), paragraphXml('图1'), paragraphXml('图1'),
+    ]))
+    expect(validateDocxFigureCaptions(duplicate).map(issue => issue.code)).toContain('caption-duplicate')
+
+    const invalid = parseDocxFigureCaptions(documentXml([
+      paragraphXml('', true), paragraphXml('图1A'),
+    ]))
+    expect(validateDocxFigureCaptions(invalid).map(issue => issue.code)).toContain('caption-invalid')
+
+    const wrongPosition = parseDocxFigureCaptions(documentXml([
+      paragraphXml('图1'), paragraphXml('', true),
+    ]))
+    expect(validateDocxFigureCaptions(wrongPosition).map(issue => issue.code)).toContain('caption-position')
+
+    const wrongNumber = parseDocxFigureCaptions(documentXml([
+      paragraphXml('', true), paragraphXml('图2'),
+    ]))
+    expect(validateDocxFigureCaptions(wrongNumber).map(issue => issue.code)).toContain('caption-position')
+    expect(validateDocxFigureCaptions(wrongNumber).map(issue => issue.code)).toContain('caption-mismatch')
+
+    const missing = parseDocxFigureCaptions(documentXml([
+      paragraphXml('', true), paragraphXml('图1'),
+      paragraphXml('', true),
+    ]))
+    expect(validateDocxFigureCaptions(missing).map(issue => issue.code)).toContain('caption-mismatch')
+
+    expect(validateDocxFigureCaptions(valid, {
+      expectedFigureNumbers: [1],
+      imageCaptionFigureNumbers: [1],
+    }).map(issue => issue.code)).toContain('caption-mismatch')
+    expect(validateDocxFigureCaptions(valid, {
+      expectedFigureNumbers: [1, 2],
+      imageCaptionFigureNumbers: [1],
+    }).map(issue => issue.code)).toContain('caption-duplicate-draw')
+
+    const noCaptions = parseDocxFigureCaptions(documentXml([paragraphXml('', true)]))
+    expect(validateDocxFigureCaptions(noCaptions, { expectedFigureNumbers: [1] })).toEqual([])
+  })
+
+  it('从实际 DOCX 读回正文图号', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-docx-caption-'))
+    const docx = join(work, 'a.docx')
+    try {
+      writeFileSync(docx, zipSync({
+        'word/document.xml': strToU8(documentXml([paragraphXml('', true), paragraphXml('图1')])),
+      }))
+      const delivery = await readDocxDelivery(docx)
+      expect(delivery.figureCaptions).toEqual({
+        figureCount: 1,
+        captions: [{ figureNumber: 1, text: '图1', paragraphIndex: 1, precedingFigures: 1, directlyAfterFigure: true }],
+      })
+      expect(delivery.invalidFigureCaptions).toEqual([])
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+})

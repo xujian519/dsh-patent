@@ -398,6 +398,7 @@ export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
           charHeightMm: { type: 'number' },
           reducedCharHeightMm: { type: 'number' },
           caption: { type: 'string' },
+          visibleFigureNumbers: { type: 'array', items: { type: 'integer' }, description: '落版页实际可见的图号整数' },
           sheetNumber: { type: 'string', required: true, description: '已弃用；页码由文档层承载，固定为空字符串' },
         },
       },

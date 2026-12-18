@@ -194,6 +194,102 @@ export function scaleFigureSize(
   }
 }
 
+/** 落版页内可见图号文本的轻量扫描：注释与不参与渲染的定义块先剥离。 */
+const CAPTION_COMMENT = /<!--[\s\S]*?-->/g
+const CAPTION_NON_VISIBLE = /<(defs|symbol|clipPath|mask)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
+const CAPTION_TEXT_ELEMENT = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi
+const CAPTION_ROLE_ATTRIBUTE = /\bdata-dsh-role\s*=\s*(["'])([^"']*)\1/i
+const CAPTION_HIDDEN_ATTRIBUTE = new RegExp(
+  '(?:\\bdisplay\\s*=\\s*["\']none["\']'
+  + '|\\bvisibility\\s*=\\s*["\'](?:hidden|collapse)["\']'
+  + '|\\bopacity\\s*=\\s*["\']0(?:\\.0+)?["\']'
+  + '|\\bfill-opacity\\s*=\\s*["\']0(?:\\.0+)?["\'])',
+  'i',
+)
+const CAPTION_HIDDEN_STYLE = new RegExp(
+  '(?:display\\s*:\\s*none'
+  + '|visibility\\s*:\\s*(?:hidden|collapse)'
+  + '|(?:fill-)?opacity\\s*:\\s*0(?:\\.0+)?)'
+  + '(?:\\s*!important)?\\s*(?:;|["\']|$)',
+  'i',
+)
+
+/** 一个法域的图号写法解析式。 */
+const CAPTION_FORMAT_PATTERNS: Readonly<Record<TargetOffice, RegExp>> = {
+  cnipa: /^图([1-9]\d*)$/,
+  pct: /^Fig\.\s*([1-9]\d*)$/,
+  uspto: /^FIG\.\s*([1-9]\d*)$/,
+}
+
+/** 落版 SVG 中实际可见的图号范围。 */
+export type VisibleCaptionRange = {
+  /** 可见图号文本，按文档顺序。 */
+  readonly captions: readonly string[]
+  /** 可严格解析为整数图号的图号列表。 */
+  readonly figureNumbers: readonly number[]
+}
+
+/**
+ * 取正则捕获组文本；分组由调用方正则的必选分组保证存在。
+ * @param match - 正则匹配结果或数组。
+ * @param index - 捕获组序号。
+ * @returns 捕获组文本。
+ */
+function group(match: ArrayLike<string | undefined>, index: number): string {
+  /* v8 ignore next -- 捕获组由调用方正则的必选分组保证存在。 */
+  return match[index] ?? ''
+}
+
+/**
+ * 扫描 SVG 中带 caption 角色且未被隐藏的图号文本。
+ * @param svg - SVG 或落版页文本。
+ * @returns 可见图号文本列表。
+ */
+export function visibleCaptionTexts(svg: string): string[] {
+  const source = svg.replace(CAPTION_COMMENT, '').replace(CAPTION_NON_VISIBLE, '')
+  const captions: string[] = []
+  CAPTION_TEXT_ELEMENT.lastIndex = 0
+  for (const match of source.matchAll(CAPTION_TEXT_ELEMENT)) {
+    const attributes = group(match, 1)
+    const role = CAPTION_ROLE_ATTRIBUTE.exec(attributes)
+    if (role === null || !group(role, 2).split(/\s+/).includes('caption')) continue
+    if (CAPTION_HIDDEN_ATTRIBUTE.test(attributes) || CAPTION_HIDDEN_STYLE.test(attributes)) continue
+    const text = group(match, 2).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()
+    if (text !== '') captions.push(text)
+  }
+  return captions
+}
+
+/**
+ * 按目标法域写法把图号文本解析为整数图号；带后缀或多余文字不解析。
+ * @param text - 图号文本。
+ * @param profile - 目标法域规格；缺省只接受中文「图N」。
+ * @returns 图号整数；无法识别时 undefined。
+ */
+export function captionFigureNumber(profile: OfficeProfile | undefined, text: string): number | undefined {
+  const trimmed = text.trim()
+  if (profile === undefined) {
+    const match = CAPTION_FORMAT_PATTERNS.cnipa.exec(trimmed)
+    return match === null ? undefined : Number(match[1])
+  }
+  const match = CAPTION_FORMAT_PATTERNS[profile.office].exec(trimmed)
+  return match === null ? undefined : Number(match[1])
+}
+
+/**
+ * 从 SVG 中提取可见图号范围，供落版与成文核对可见图号、文档图号和期望绑定。
+ * @param svg - SVG 或落版页文本。
+ * @param profile - 目标法域规格；缺省只接受中文「图N」。
+ * @returns 可见图号文本与可解析的图号列表。
+ */
+export function visibleCaptionRange(svg: string, profile?: OfficeProfile): VisibleCaptionRange {
+  const captions = visibleCaptionTexts(svg)
+  const figureNumbers = captions
+    .map(text => captionFigureNumber(profile, text))
+    .filter((value): value is number => value !== undefined)
+  return { captions, figureNumbers }
+}
+
 /** 落版页输入的图形尺寸（毫米）与用户单位映射（按 svg-viewport 解析的视口）。 */
 type SvgGeometry = {
   /** 图形所占视口宽（毫米）：根元素未声明时按 viewBox 的 96 dpi 用户单位换算。 */
@@ -270,6 +366,8 @@ export type SubmissionLayout = {
   reducedCharHeightMm?: number
   /** 落版页上的图号；未标注时缺省。 */
   caption?: string
+  /** 落版页实际可见的图号整数；未标注时缺省。 */
+  visibleFigureNumbers?: number[]
   /**
    * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
    */
@@ -277,13 +375,17 @@ export type SubmissionLayout = {
 }
 
 /** 落版结果。 */
-type SubmissionPageResult = {
+export type SubmissionPageResult = {
   /** 落版后的附图页 SVG。 */
   svg: string
   /** 落版尺寸。 */
   metrics: SubmissionPageMetrics
   /** 落版提示（尺寸声明缺失、放大被截断等）。 */
   warnings: string[]
+  /** 落版页实际可见的图号文本。 */
+  visibleCaptions: readonly string[]
+  /** 落版页实际可见的图号整数。 */
+  visibleFigureNumbers: readonly number[]
 }
 
 /**
@@ -411,7 +513,15 @@ export function buildSubmissionPage(input: SubmissionPageInput): SubmissionPageR
         reductionRatio: profile.reductionRatio,
       })),
   }
-  return { svg: lines.join('\n'), metrics, warnings }
+  const svg = lines.join('\n')
+  const visible = visibleCaptionRange(svg, profile)
+  return {
+    svg,
+    metrics,
+    warnings,
+    visibleCaptions: visible.captions,
+    visibleFigureNumbers: visible.figureNumbers,
+  }
 }
 
 /** 字高核算的输入。 */

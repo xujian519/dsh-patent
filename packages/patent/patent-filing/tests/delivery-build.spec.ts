@@ -244,9 +244,13 @@ function deliverySpawner(mode: 'match' | 'mismatch' | 'text' = 'match') {
     if (script.endsWith('render_figures.py')) {
       const outDir = argv[argv.indexOf('--out-dir') + 1] ?? ''
       mkdirSync(outDir, { recursive: true })
-      const raster = join(outDir, 'raster.png')
-      writeFileSync(raster, 'raster')
-      return stdoutHandle(JSON.stringify({ status: 'ok', figures: [raster] }))
+      const count = Math.max(1, argv.filter(arg => arg === '--svg-file').length)
+      const figures = Array.from({ length: count }, (_, index) => {
+        const raster = join(outDir, `raster${String(index)}.png`)
+        writeFileSync(raster, 'raster')
+        return raster
+      })
+      return stdoutHandle(JSON.stringify({ status: 'ok', figures }))
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
     if (script.endsWith('build.py')) {
@@ -387,6 +391,34 @@ describe('build delivery read-back', () => {
         figureNumber: 1,
         ...(result.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: result.figureDeliveryRef }),
       }, value.options, SIGNAL)).rejects.toMatchObject({ code: 'content-mismatch' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects acceptance bindings whose artifact figure number disagrees with draft order', async () => {
+    const value = setup()
+    try {
+      const second = join(value.work, 'fig2.svg')
+      writeFileSync(second, '<svg/>')
+      const base = providers(artifact(sha('<svg/>')))
+      const input: BuildFilingInput = {
+        ...value.input,
+        content: {
+          ...value.input.content,
+          figures: [value.svg, second],
+        },
+        captionInImage: [false, false],
+      }
+      await expect(buildFiling(input, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        captionGate: 'off',
+        figureCapabilities: () => ({
+          ...base,
+          artifacts: { read: () => Promise.resolve(readResult(artifact(sha('<svg/>')))) },
+        }),
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'filing_figure_binding_failed' })
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

@@ -3,6 +3,7 @@ import { annotateSvgWithLeaderLines } from '../src/figure/leader-line.ts'
 import { officeProfile } from '../src/figure/office-profile.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
 import type { RenderCheckReport } from '../src/figure/render-check.ts'
+import { captionFigureNumber, visibleCaptionRange, visibleCaptionTexts } from '../src/figure/submission-page.ts'
 import {
   ABSTRACT_FIGURE_HEIGHT_MM,
   ABSTRACT_FIGURE_WIDTH_MM,
@@ -39,6 +40,21 @@ function figure(widthMm: number, heightMm: number, body = '<text x="10" y="20" f
 </svg>`
 }
 
+describe('可见图号范围辅助', () => {
+  it('按法域解析图号文本并提取可见图号文本', () => {
+    expect(captionFigureNumber(undefined, '图2')).toBe(2)
+    expect(captionFigureNumber(undefined, '图2A')).toBeUndefined()
+    expect(captionFigureNumber(undefined, 'Fig. 2')).toBeUndefined()
+    expect(captionFigureNumber(officeProfile('pct'), 'Fig. 2')).toBe(2)
+    expect(captionFigureNumber(officeProfile('uspto'), 'FIG. 2')).toBe(2)
+    expect(visibleCaptionTexts('<svg><text data-dsh-role="label">图1</text><text data-dsh-role="caption"> </text><text data-dsh-role="caption">图1</text></svg>')).toEqual(['图1'])
+    expect(visibleCaptionRange('<svg><!-- <text data-dsh-role="caption">图9</text> --><defs><text data-dsh-role="caption">图9</text></defs><text data-dsh-role="caption">图1</text></svg>', CNIPA))
+      .toEqual({ captions: ['图1'], figureNumbers: [1] })
+    expect(visibleCaptionRange('<svg><text data-dsh-role="caption">图1A</text></svg>', CNIPA))
+      .toEqual({ captions: ['图1A'], figureNumbers: [] })
+  })
+})
+
 describe('submission-sheet：附图集拼版', () => {
   it('单幅：落版到 A4，图号在图形正下方，图内不画页码', () => {
     const sheet = buildFigureSheet({
@@ -53,6 +69,9 @@ describe('submission-sheet：附图集拼版', () => {
     expect(sheet.svg).not.toContain('第1页')
     expect(sheet.metrics).toHaveLength(1)
     expect(sheet.metrics[0]?.caption).toBe('图1')
+    expect(sheet.metrics[0]?.visibleFigureNumbers).toEqual([1])
+    expect(sheet.visibleCaptions).toEqual(['图1'])
+    expect(sheet.visibleFigureNumbers).toEqual([1])
     expect(sheet.metrics[0]?.charHeightMm).toBeCloseTo(3.5 * 0.7 * sheet.metrics[0]!.pageScale, 6)
     expect(sheet.warnings).toEqual([])
   })
@@ -72,6 +91,32 @@ describe('submission-sheet：附图集拼版', () => {
     const placedHeights = sheet.metrics.map(metric => metric.placedHeightMm)
     expect(placedHeights[0]).toBeCloseTo(placedHeights[1]!, 6)
     expect(placedHeights[0]!).toBeLessThanOrEqual(122)
+    expect(sheet.visibleFigureNumbers).toEqual([1, 2])
+    expect(sheet.metrics.map(metric => metric.visibleFigureNumbers)).toEqual([[1], [2]])
+  })
+
+  it('可见图号范围反映源图自带图号，无法识别或被隐藏的图号不静默计入', () => {
+    const own = figure(100, 150, '<text x="50" y="130" data-dsh-role="caption" font-size="4">图9</text>')
+    const sheet = buildFigureSheet({ profile: CNIPA, figures: [{ drawingSvg: own }] })
+    expect(sheet.visibleCaptions).toEqual(['图9'])
+    expect(sheet.visibleFigureNumbers).toEqual([9])
+    expect(sheet.metrics[0]?.visibleFigureNumbers).toEqual([9])
+    expect(buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150, '<text x="50" y="130" data-dsh-role="caption" font-size="4">图1A</text>') }],
+    }).visibleFigureNumbers).toEqual([])
+    expect(buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150, '<text x="50" y="130" data-dsh-role="caption" display="none" font-size="4">图1</text>') }],
+    }).visibleFigureNumbers).toEqual([])
+    expect(buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150, '<!-- <text data-dsh-role="caption">图1</text> --><defs><text data-dsh-role="caption">图1</text></defs>') }],
+    }).visibleFigureNumbers).toEqual([])
+    expect(buildFigureSheet({
+      profile: CNIPA,
+      figures: [{ drawingSvg: figure(100, 150, '<text x="50" y="130" data-dsh-role="caption" style="opacity:0" font-size="4">图1</text>') }],
+    }).visibleFigureNumbers).toEqual([])
   })
 
   it('两幅：分别报告源图值、pageScale 与纸面净距', () => {
@@ -217,6 +262,15 @@ describe('submission-sheet：摘要附图', () => {
     expect(abstract.svg).not.toContain('data-dsh-role="caption"')
     expect(abstract.svg).not.toContain('sheet-number')
     expect(abstract.warnings).toEqual([])
+  })
+
+  it('摘要附图去掉源图可见图号与 metadata，可见图号范围为空', () => {
+    const captioned = figure(100, 150, '<metadata data-dsh-caption="图1"/><text x="50" y="130" data-dsh-role="caption" font-size="4">图1</text>')
+    const abstract = buildAbstractFigure({ drawingSvg: captioned })
+    expect(abstract.svg).not.toContain('data-dsh-role="caption"')
+    expect(abstract.svg).not.toContain('data-dsh-caption')
+    expect(abstract.visibleCaptions).toEqual([])
+    expect(abstract.visibleFigureNumbers).toEqual([])
   })
 
   it('横向图形按宽度装进版心', () => {

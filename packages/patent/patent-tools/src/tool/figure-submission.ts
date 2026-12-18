@@ -48,6 +48,8 @@ type AppliedSubmission = {
    * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
    */
   sheetNumber: string
+  /** 落版页实际可见的图号整数；未标注时缺省。 */
+  visibleFigureNumbers?: number[]
   /** 源 SVG 的最细描边（毫米，落版前量测）；未量测时缺省。 */
   minStrokeWidthMm?: number
   /** 本次使用的缩印线宽下限（毫米）；未配置时缺省。 */
@@ -200,6 +202,7 @@ export async function applySubmissionPage(
     metrics: page.metrics,
     caption: plan.caption,
     sheetNumber: '',
+    visibleFigureNumbers: [...page.visibleFigureNumbers],
     ...(minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm }),
     ...(minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm }),
   }
@@ -241,6 +244,7 @@ export function buildLayout(
     ...(metrics.charHeightMm === undefined ? {} : { charHeightMm: metrics.charHeightMm }),
     ...(metrics.reducedCharHeightMm === undefined ? {} : { reducedCharHeightMm: metrics.reducedCharHeightMm }),
     ...(applied.caption === undefined ? {} : { caption: applied.caption }),
+    ...(applied.visibleFigureNumbers === undefined ? {} : { visibleFigureNumbers: [...applied.visibleFigureNumbers] }),
     sheetNumber: applied.sheetNumber,
   }
 }

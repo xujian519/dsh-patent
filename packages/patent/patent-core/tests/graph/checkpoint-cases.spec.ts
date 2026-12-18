@@ -72,3 +72,15 @@ it('runGraphWithCheckpoints：选项透传、超步检查点与同名运行前�
   expect(await store.list('g')).toHaveLength(2)
   expect((await store.load('g-0'))?.state).toEqual({ step: 0 })
 })
+
+it('runGraphWithCheckpoints：没有超步时不产生检查点', async () => {
+  const fake = {
+    run: async (): Promise<GraphRunResult> => ({ completed: true, steps: 0, state: {}, degraded: [] }),
+    resume: async (): Promise<GraphRunResult> => ({ completed: true, steps: 0, state: {}, degraded: [] }),
+  }
+  const store = new InMemoryCheckpointStore()
+  const r = await runGraphWithCheckpoints(fake, {}, { store, graphId: 'g-no-step' })
+  expect(r.result.completed).toBe(true)
+  expect(r.checkpointId).toBeUndefined()
+  expect(await store.list('g-no-step')).toEqual([])
+})

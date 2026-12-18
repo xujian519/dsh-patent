@@ -1,0 +1,7 @@
+# Scenario-local stand-in for the live Google Patents search. The disclosure
+# workflow's search stage resolves its provider from `ctx.patentData`; without
+# this fixture replay calls patents.google.com and the recorded hits drift with
+# the live results.
+- insert:
+    - id: patent-search-fixture
+      name: './patent-search-fixture.mjs'

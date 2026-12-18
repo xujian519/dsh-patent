@@ -92,7 +92,7 @@ A call carrying `acceptance_ref` (`figure_acceptance@<64 hex>`, with `figure_num
 
 When `acceptance_ref` is supplied the build hashes the draft figure at the accepted figure number (an SVG source must match the artifact's delivered SVG digest; a raster must match `rasterSha256`). After staging the DOCX it reopens the actual file, compares every `word/media` entry with the prepared rasters and always writes a v3 `<output>.figure-delivery.json` beside the final DOCX as the last atomic commit point; a build without `acceptance_ref` records empty figure bindings. Under `error` (and always for formal), an unassessed check, pending manual review, source hash mismatch, media mismatch, staging failure or unreadable DOCX rejects the build without replacing the previous filing.
 
-Under `figureEvidenceGate: error`, builds and final verification also recompute the three case-level figure checks from the filing claims and all figure artifacts; a `failed`, `not_assessed`, or record-mismatched case check rejects the call.
+Under `figureEvidenceGate: error`, builds and final verification also recompute the three case-level figure checks from all accepted figures through the shared per-figure collection service; determinable conflicts among PDIR figures fail even when another figure is basic, missing structured data is reported with the specific figure number and reason, and all-basic cases leave case rules not applicable to the basic route. A `failed`, `not_assessed`, or record-mismatched case check rejects the call, and figure order follows explicit figure numbers rather than array position.
 
 <a id="model-experience"></a>
 ## Model Experience

@@ -368,6 +368,37 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
     expect(bothLegacy.numeralTable).toEqual([{ numeral: '1' }, { numeral: '2' }, { numeral: '3' }])
   })
 
+  it('混合 PDIR 与 legacy 图时只把 legacy 图记为缺少图面分析并保留可用图输入', async () => {
+    const dir = await makeDir()
+    const caseId = 'case-mixed' as CaseId
+    const pdir = pdirFor(caseId)
+    const v2 = await storeV2(dir, pdir, 'fig-1')
+    const legacy = await storeLegacy(dir, {
+      caseId,
+      figureNumber: 2,
+      inputRef: 'figure-input-2.json',
+      input: { svg: '<svg/>', numerals: [{ componentId: 'c1', numeral: '1' }] },
+    })
+    const provider = createFilingPreflightProvider()
+    const inputs = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 2,
+      bindings: [
+        { figureNumber: 1, artifactRef: v2.ref, artifactDigest: v2.artifact.digests.artifactDigest },
+        { figureNumber: 2, artifactRef: legacy.ref, artifactDigest: legacy.artifact.digests.artifactDigest },
+      ],
+    })
+    expect(inputs.figureAnalysis?.map(item => item.figureNumber)).toEqual([1])
+    expect(inputs.numeralTable).toEqual([
+      { numeral: '100' },
+      { numeral: '110' },
+      { numeral: '1' },
+    ])
+    expect(inputs.missing).toHaveLength(1)
+    expect(inputs.missing[0]?.reason).toContain('图 2 的 legacy v1 制品')
+    expect(inputs.missing[0]?.reason).not.toContain('图 1')
+  })
+
   it('从 v2 PDIR artifact 解析图面标号与标号表', async () => {
     const dir = await makeDir()
     const caseId = 'case-v2' as CaseId

@@ -51,6 +51,8 @@ export type FigureAssessmentIssue = {
   readonly code: FigureAssessmentCode
   /** 产生该事项的检查标识。 */
   readonly check: string
+  /** 该事项定位的图号；输入不涉及单图或无法定位时省略。 */
+  readonly figureNumber?: number
   readonly message: string
 }
 

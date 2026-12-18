@@ -248,7 +248,7 @@ function evidenceFixture(
   caseId: CaseId,
   svgSha256: string,
   deliveryStatus: FigureCheckReport['status'] = 'passed',
-): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries'> {
+): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries' | 'caseChecks'> {
   const report: FigureCheckReport = { status: 'passed', findings: [], assessmentIssues: [], summary: 'passed' }
   const delivery: FigureCheckReport = {
     status: deliveryStatus,
@@ -322,6 +322,17 @@ function evidenceFixture(
         manifestSha256: '8'.repeat(64),
       }),
     },
+    caseChecks: {
+      verify: async () => ({
+        checks: {
+          setConsistency: report,
+          claimReferenceCheck: report,
+          claimRelationCheck: report,
+        },
+        consistent: true,
+        issues: [],
+      }),
+    },
   }
 }
 
@@ -349,6 +360,7 @@ function providerOptions(options: ProviderOptions = {}) {
     artifacts: evidence?.artifacts ?? { read: () => Promise.reject(new Error('unused')) },
     approvals,
     ...(evidence === undefined ? {} : { deliveries: evidence.deliveries }),
+    ...(evidence === undefined ? {} : { caseChecks: evidence.caseChecks }),
     ...(options.missingPreflight === true
       ? {}
       : {

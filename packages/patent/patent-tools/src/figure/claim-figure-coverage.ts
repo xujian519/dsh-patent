@@ -98,6 +98,11 @@ export type ClaimFigureCoverageFinding = {
 export type ClaimFigureCoverageOptions = {
   /** 已由审批通道校验的语义复核结论；缺省 `not_assessed`，不得由确定性结果推定通过。 */
   semanticReviewStatus?: FigureCheckStatus | undefined
+  /**
+   * 已登记但缺少结构化图面数据的图；这些图不参与标号与关系判定，也不能被当作
+   * 「没有标号或关系」而报出确定失败。
+   */
+  unavailableFigures?: readonly { readonly figureNumber: number; readonly reason: string }[] | undefined
 }
 
 /** 覆盖报告。 */
@@ -188,6 +193,60 @@ function coverageFinding(
     ...(binding.figureNumber === undefined ? {} : { figureNumber: binding.figureNumber }),
     message,
   }
+}
+
+/** 已经排除 matched/unassessed 的关系比对结果。 */
+type RelationMismatchLookup = Exclude<RelationLookup, { readonly result: 'matched' | 'unassessed' }>
+
+/**
+ * 把确定的关系不符投影为一条覆盖发现。
+ * @param binding - 权项关系绑定。
+ * @param feature - 特征文本。
+ * @param relation - 声明的关系。
+ * @param lookup - 已确定的不符类型与图面关系。
+ * @returns 覆盖发现。
+ */
+function relationCoverageFinding(
+  binding: ClaimFeatureBinding,
+  feature: string,
+  relation: ClaimRelationBinding,
+  lookup: RelationMismatchLookup,
+): ClaimFigureCoverageFinding {
+  const ref = `${relation.source.trim()}→${relation.target.trim()}`
+  if (lookup.result === 'reversed') {
+    return coverageFinding(
+      binding,
+      'reversed-relation',
+      feature,
+      ref,
+      `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），图面方向或端点顺序相反`,
+    )
+  }
+  if (lookup.result === 'kind-mismatch') {
+    return coverageFinding(
+      binding,
+      'relation-kind-mismatch',
+      feature,
+      ref,
+      `${binding.claimId} 的特征「${feature}」声明关系 ${ref} 为 ${relation.kind}，图面为 ${lookup.found.kind}`,
+    )
+  }
+  if (lookup.result === 'figure-mismatch') {
+    return coverageFinding(
+      binding,
+      'relation-figure-mismatch',
+      feature,
+      ref,
+      `${binding.claimId} 的特征「${feature}」声明关系 ${ref}，只在图 ${String(lookup.found.figureNumber)} 中找到，与指定图号不符`,
+    )
+  }
+  return coverageFinding(
+    binding,
+    'missing-relation',
+    feature,
+    ref,
+    `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），但图面未识别到该关系`,
+  )
 }
 
 /** 端点相同（无向关系不区分先后）。 */
@@ -294,9 +353,11 @@ export function checkClaimFigureCoverage(
     refsByFigure.set(figure.figureNumber, refs)
   }
 
+  const unavailableNumbers = new Set((options.unavailableFigures ?? []).map(figure => figure.figureNumber))
   const featureBindings = bindings.filter(binding => binding.relationOnly !== true)
   const findings: ClaimFigureCoverageFinding[] = []
   let boundFeatureCount = 0
+  let referenceUnassessed = false
 
   for (const binding of featureBindings) {
     const feature = binding.feature.trim()
@@ -311,15 +372,28 @@ export function checkClaimFigureCoverage(
       continue
     }
 
+    if (binding.figureNumber !== undefined && unavailableNumbers.has(binding.figureNumber)) {
+      referenceUnassessed = true
+      continue
+    }
     const scopedRefs = binding.figureNumber === undefined
       ? knownRefs
       : refsByFigure.get(binding.figureNumber) ?? new Set<string>()
     const missing = refs.filter(ref => !scopedRefs.has(ref))
+    let bindingUnassessed = false
     for (const ref of missing) {
+      if (binding.figureNumber === undefined && unavailableNumbers.size > 0) {
+        bindingUnassessed = true
+        continue
+      }
       const message = binding.figureNumber === undefined
         ? `${binding.claimId} 的技术特征「${feature}」指向标号 ${ref}，但该标号不在任何附图中`
         : `${binding.claimId} 的技术特征「${feature}」指向标号 ${ref}，但该标号不在图 ${String(binding.figureNumber)} 中`
       findings.push(coverageFinding(binding, 'ref-not-on-figure', feature, ref, message))
+    }
+    if (bindingUnassessed) {
+      referenceUnassessed = true
+      continue
     }
     if (missing.length === 0) boundFeatureCount += 1
   }
@@ -331,46 +405,21 @@ export function checkClaimFigureCoverage(
   for (const binding of relationBindings) {
     const relation = binding.relation
     const feature = binding.feature.trim()
+    if (binding.figureNumber !== undefined && unavailableNumbers.has(binding.figureNumber)) {
+      relationUnassessed = true
+      continue
+    }
     const lookup = lookupRelation(relation, binding.figureNumber, actualRelations, figures)
     if (lookup.result === 'matched') continue
+    if (binding.figureNumber === undefined && unavailableNumbers.size > 0) {
+      relationUnassessed = true
+      continue
+    }
     if (lookup.result === 'unassessed') {
       relationUnassessed = true
       continue
     }
-    const ref = `${relation.source.trim()}→${relation.target.trim()}`
-    if (lookup.result === 'reversed') {
-      findings.push(coverageFinding(
-        binding,
-        'reversed-relation',
-        feature,
-        ref,
-        `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），图面方向或端点顺序相反`,
-      ))
-    } else if (lookup.result === 'kind-mismatch') {
-      findings.push(coverageFinding(
-        binding,
-        'relation-kind-mismatch',
-        feature,
-        ref,
-        `${binding.claimId} 的特征「${feature}」声明关系 ${ref} 为 ${relation.kind}，图面为 ${lookup.found.kind}`,
-      ))
-    } else if (lookup.result === 'figure-mismatch') {
-      findings.push(coverageFinding(
-        binding,
-        'relation-figure-mismatch',
-        feature,
-        ref,
-        `${binding.claimId} 的特征「${feature}」声明关系 ${ref}，只在图 ${String(lookup.found.figureNumber)} 中找到，与指定图号不符`,
-      ))
-    } else {
-      findings.push(coverageFinding(
-        binding,
-        'missing-relation',
-        feature,
-        ref,
-        `${binding.claimId} 的特征「${feature}」声明关系 ${ref}（${relation.kind}），但图面未识别到该关系`,
-      ))
-    }
+    findings.push(relationCoverageFinding(binding, feature, relation, lookup))
   }
 
   const referenceFindings = findings.filter(finding =>
@@ -382,6 +431,8 @@ export function checkClaimFigureCoverage(
     referenceStatus = 'not_assessed'
   } else if (referenceFindings.length > 0) {
     referenceStatus = 'failed'
+  } else if (referenceUnassessed || unavailableNumbers.size > 0) {
+    referenceStatus = 'not_assessed'
   } else {
     referenceStatus = 'passed'
   }
@@ -390,7 +441,7 @@ export function checkClaimFigureCoverage(
     relationStatus = 'not_applicable'
   } else if (relationFindings.length > 0) {
     relationStatus = 'failed'
-  } else if (relationUnassessed) {
+  } else if (relationUnassessed || unavailableNumbers.size > 0) {
     relationStatus = 'not_assessed'
   } else {
     relationStatus = 'passed'

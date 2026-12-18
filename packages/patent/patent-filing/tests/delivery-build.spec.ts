@@ -418,6 +418,62 @@ describe('build delivery read-back', () => {
     }
   })
 
+  it('sorts reordered manifest figures by figure number and locates unsynchronized figures', async () => {
+    const value = setup()
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      const second = { ...first, figureNumber: 2 }
+      await writeFigureDeliveryManifest(path, { ...manifest, figures: [second, first] })
+      const synced = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(0, 'ok'),
+      }, SIGNAL)
+      expect(synced.figureDelivery?.figureNumbers).toEqual([1, 2])
+      expect(synced.figureDelivery?.status).toBe('verified')
+
+      const base = providersByFigure(0, 'ok')
+      const unsynced = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => ({
+          ...base,
+          artifacts: {
+            read: (request) => {
+              const number = request.figureNumber ?? 1
+              const swapped = number === 1 ? 2 : 1
+              return Promise.resolve({
+                acceptanceRef,
+                acceptance: {} as never,
+                record: record({ ...artifact(sha('<svg/>')), figureNumber: swapped }),
+                artifactRef,
+                artifact: { ...artifact(sha('<svg/>')), figureNumber: swapped },
+              })
+            },
+          },
+        }),
+      }, SIGNAL)
+      expect(unsynced.figureDelivery?.status).toBe('mismatch')
+      expect(unsynced.figureDelivery?.issues.some(issue => issue.message.startsWith('图 1：'))).toBe(true)
+      expect(unsynced.figureDelivery?.issues.some(issue => issue.message.startsWith('图 2：'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('aggregates a basic evidence grade across the manifest', async () => {
     const value = setup()
     try {

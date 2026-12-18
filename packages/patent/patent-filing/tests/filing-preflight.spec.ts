@@ -406,6 +406,51 @@ describe('buildFiling 成文预检', () => {
     expect(failure.message).not.toContain('修法：')
   }))
 
+  it('legacy v1 缺图面分析时 strict 预检拒绝并在 review 档列出阻断未评估项', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const { spawner } = answering()
+    const draft = draftFixture(figure)
+    const reason = '图 1 的 legacy v1 制品只有标号分配表，没有图面标号分析结果，无法核验图面标号一致性；请改用 v2 PDIR 制品'
+    const provider: FilingPreflightProvider = {
+      resolveFigureInputs: async () => ({
+        numeralTable: [{ numeral: '1' }],
+        missing: [{ id: 'figure-analysis', label: '图面标号一致性', reason }],
+      }),
+      auditDraft: request => ({
+        violations: [],
+        notAssessed: [{ id: 'figure-analysis', label: '图面标号一致性', reason, blocking: true }],
+        formalBlockingPassed: false,
+        draftDigest: preflightDigestOf(request.draft),
+      }),
+    }
+    const failure = await expectCode(buildFiling(
+      { content, draft, outputName: 'legacy-strict', outputDir: dir },
+      buildOptions(spawner, {
+        filingPreflightGate: 'error',
+        figureCapabilities: () => providersWith(provider),
+      }),
+      dir,
+      new AbortController().signal,
+    ), 'filing_preflight_rejected')
+    expect(failure.message).toContain('legacy v1 制品')
+    expect(failure.message).toContain('图 1')
+    expect(existsSync(join(dir, 'legacy-strict.docx'))).toBe(false)
+
+    const review = await buildFiling(
+      { content, draft, outputName: 'legacy-review', outputDir: dir },
+      buildOptions(spawner, {
+        filingPreflightGate: 'warning',
+        figureCapabilities: () => providersWith(provider),
+      }),
+      dir,
+      new AbortController().signal,
+    )
+    expect(review.filingPreflight?.formalBlockingPassed).toBe(false)
+    expect(review.filingPreflight?.blockingNotAssessed).toEqual([
+      expect.objectContaining({ id: 'figure-analysis', reason }),
+    ])
+  }))
+
   it('部署未接线预检提供方时 strict 拒绝、review 跳过', () => withTemp(async (dir) => {
     const { figure, content } = contentFor(dir)
     const { spawner } = answering()

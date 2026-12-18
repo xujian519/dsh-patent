@@ -95,7 +95,7 @@ Schemastery 配置，全部字段可选。
 
 带 `acceptance_ref` 时，同一门禁按验收图号对草案附图取哈希（SVG 源图必须匹配 artifact 的 delivered SVG 摘要，位图必须匹配 `rasterSha256`）。DOCX 暂存后，成文重新打开实际文件，把每一项 `word/media` 与准备入文的位图比对，并始终在最终 DOCX 旁把 v3 `<输出名>.figure-delivery.json` 作为最后一个原子提交点写出；未带 `acceptance_ref` 的成文记录空的逐图绑定。`error`（以及 formal 档始终）下，未评估的检查、人工复核未完成、源图哈希不符、媒体不符、暂存验收失败或 DOCX 不可读都会拒绝成文，且不替换旧成品。
 
-`figureEvidenceGate: error` 下，成文与最终核验还会按草案 claims 与全部图 artifact 重算案级三项检查；结论为 `failed`、`not_assessed` 或与验收记录不一致时拒绝调用。
+`figureEvidenceGate: error` 下，成文与最终核验还会通过共用的按图收集服务从验收文件的全部图重算案级三项检查；PDIR 图之间确定可判的冲突在存在 basic 图时仍报失败，缺少结构化数据的项按具体图号与原因报告，全部为 basic 的案级规则对 basic 通路不适用。结论为 `failed`、`not_assessed` 或与验收记录不一致时拒绝调用；图序按显式图号而非数组位置处理。
 
 <a id="model-experience"></a>
 ## 模型体验

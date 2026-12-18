@@ -116,6 +116,8 @@ export type FigureVerificationRequest = {
 export type FigureVerificationIssue = {
   readonly code: FigureCapabilityErrorCode
   readonly check: string
+  /** 该问题定位的图号；无法定位到单图时省略。 */
+  readonly figureNumber?: number
   readonly message: string
 }
 
@@ -149,8 +151,11 @@ export type CaseCheckVerificationRequest = {
   readonly caseDir: string
   /** `figure_acceptance@<完整 64 位 sha256>`。 */
   readonly acceptanceRef: string
-  /** 已读取的验收文件。 */
-  readonly acceptance: FigureAcceptanceFile
+  /**
+   * 已读取的验收文件；缺省时提供方按 `caseDir` 与 `acceptanceRef` 自行读取验收文件，
+   * 不依赖调用方先选定某一张图的记录。
+   */
+  readonly acceptance?: FigureAcceptanceFile
   /**
    * 权项正文；给出时按它重新推导权项绑定，缺省时使用验收文件持久化的 `case.claimBindings`。
    */

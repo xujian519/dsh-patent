@@ -98,7 +98,7 @@ export interface FigureEvidenceSummary {
   /** 人工复核通过时的 `figure_review@<64 位摘要>`。 */
   approvalReceiptRef?: string
   /** 重算发现的差异与未评估事项。 */
-  issues: { code: string; check: string; message: string }[]
+  issues: { code: string; check: string; figureNumber?: number; message: string }[]
 }
 
 /**

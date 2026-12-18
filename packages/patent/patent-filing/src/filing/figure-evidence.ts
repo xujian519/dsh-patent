@@ -109,7 +109,10 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       ...(request.figureNumber === undefined ? {} : { figureNumber: request.figureNumber }),
     })
   } catch (error) {
-    return evidenceFailure(gate, '验收记录不可读', error)
+    const label = request.figureNumber === undefined
+      ? '验收记录不可读'
+      : `图 ${String(request.figureNumber)} 的验收记录不可读`
+    return evidenceFailure(gate, label, error)
   }
   const declaredGrade = figureAcceptanceEvidenceGrade(read.record)
   const evidenceRoute = declaredGrade ?? 'pdir'
@@ -122,7 +125,7 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       record: read.record,
     })
   } catch (error) {
-    return evidenceFailure(gate, '附图检查重算失败', error)
+    return evidenceFailure(gate, `图 ${String(read.artifact.figureNumber)} 的附图检查重算失败`, error)
   }
   const issues: FigureVerificationIssue[] = [...verified.issues]
   const manualReview = read.record.manualReview.status
@@ -164,11 +167,13 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       message: evidenceRoute === 'basic' ? '基础图证据检查未通过，不能作为交付依据' : '图证据检查未通过，不能作为交付依据',
     })
   }
+  const figureNumber = read.artifact.figureNumber
+  const localizedIssues = issues.map(issue => localizeFigureIssue(issue, figureNumber))
   const evidenceGrade = declaredGrade
     ?? (aggregate === 'passed' && verified.consistent && verified.issues.length === 0 ? 'pdir' : undefined)
   const summary: FigureEvidenceSummary = {
     acceptanceRef,
-    figureNumber: read.artifact.figureNumber,
+    figureNumber,
     artifactRef: read.artifactRef,
     ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
     consistent: verified.consistent,
@@ -177,17 +182,17 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
     ...(read.record.manualReview.approvalReceiptRef === undefined
       ? {}
       : { approvalReceiptRef: read.record.manualReview.approvalReceiptRef }),
-    issues,
+    issues: localizedIssues,
   }
-  if (gate === 'error' && (issues.length > 0 || !verified.consistent)) {
+  if (gate === 'error' && (localizedIssues.length > 0 || !verified.consistent)) {
     throw new PatentFilingError(
-      `附图证据未通过复核（${acceptanceRef}）：${issues
+      `附图证据未通过复核（${acceptanceRef}，图 ${String(figureNumber)}）：${localizedIssues
         .map(issue => `${issue.check}: ${issue.message}`)
         .join('；') || '复核结果不一致'}`,
       'figure_evidence_rejected',
     )
   }
-  const warnings = issues.map(issue => `附图证据：${issue.check}：${issue.message}`)
+  const warnings = localizedIssues.map(issue => `附图证据：${issue.check}：${issue.message}`)
   if (bound.binding === undefined) return { summary, warnings, acceptance: read.acceptance }
   return {
     summary,
@@ -264,37 +269,40 @@ export async function resolveFigureEvidence(
     if (acceptance === undefined && outcome.acceptance !== undefined) acceptance = outcome.acceptance
   }
   // basic 降级门只保证 renderCheck+deliveryReview；legacy v1 无结构化图面标号，无法评估案级检查。
-  const basicEvidence = summaries.some(summary => summary.evidenceGrade === 'basic')
-  if (!basicEvidence) {
-    const caseVerifier = providers.caseChecks
-    if (caseVerifier === undefined) {
-      const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
-      if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
-      warnings.push(message)
-    } else if (acceptance !== undefined) {
-      signal.throwIfAborted()
-      let caseResult
-      try {
-        caseResult = await caseVerifier.verify({
-          caseDir,
-          acceptanceRef,
-          acceptance,
-          claims: input.content.claims,
-        })
-      } catch (error) {
-        return evidenceFailure(gate, '附图案级检查重算失败', error)
-      }
-      for (const issue of caseResult.issues) {
-        warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
-      }
-      if (gate === 'error' && caseResult.issues.length > 0) {
-        throw new PatentFilingError(
-          `附图案级检查未通过复核（${acceptanceRef}）：${caseResult.issues
-            .map(issue => `${issue.check}: ${issue.message}`)
-            .join('；')}`,
-          'figure_evidence_rejected',
-        )
-      }
+  const caseVerifier = providers.caseChecks
+  if (caseVerifier === undefined) {
+    const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
+    if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
+    warnings.push(message)
+  } else if (acceptance !== undefined) {
+    signal.throwIfAborted()
+    let caseResult
+    try {
+      caseResult = await caseVerifier.verify({
+        caseDir,
+        acceptanceRef,
+        acceptance,
+      })
+    } catch (error) {
+      return evidenceFailure(gate, '附图案级检查重算失败', error)
+    }
+    const caseIssues = caseResult.issues.length > 0 || caseResult.consistent
+      ? caseResult.issues
+      : [{
+        code: 'content-mismatch' as const,
+        check: 'case-checks',
+        message: '按验收文件与图面事实重算的案级检查与验收记录不一致',
+      }]
+    for (const issue of caseIssues) {
+      warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
+    }
+    if (gate === 'error' && caseIssues.length > 0) {
+      throw new PatentFilingError(
+        `附图案级检查未通过复核（${acceptanceRef}）：${caseIssues
+          .map(issue => `${issue.check}: ${issue.message}`)
+          .join('；')}`,
+        'figure_evidence_rejected',
+      )
     }
   }
   return {
@@ -348,6 +356,21 @@ export function aggregateEvidenceChecks(checks: FigureChecks, grade: FigureEvide
     reports.map(([name, report]) => ({ check: name, status: report.status })),
     reports.flatMap(([, report]) => report.findings),
   )
+}
+
+/**
+ * 给单图复核事项补充图号与可读前缀，避免多图错误无法定位具体图。
+ * @param issue - 原始复核事项。
+ * @param figureNumber - 该事项所属图号。
+ * @returns 带图号与消息前缀的事项。
+ */
+function localizeFigureIssue(issue: FigureVerificationIssue, figureNumber: number): FigureVerificationIssue {
+  const prefix = `图 ${String(figureNumber)}：`
+  return {
+    ...issue,
+    figureNumber,
+    message: issue.message.startsWith(prefix) ? issue.message : `${prefix}${issue.message}`,
+  }
 }
 
 /**

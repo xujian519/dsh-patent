@@ -80,7 +80,7 @@
 
 ## 附图证据
 
-案级三项检查（`setConsistency`、`claimReferenceCheck`、`claimRelationCheck`）按权项正文与全案图 artifact 计算。`verify_patent_figure` 带 `claims` 写验收时推导权项绑定，把绑定持久化为 `case.claimBindings`，并把三项报告写入 `case.checks`；后续合并未再给 `claims` 时沿用已持久化的绑定。能力服务同时发布 `caseChecks`；`build_patent_filing` 与 `verify_patent_filing` 重算这三项，并在 `figureEvidenceGate: error` 下拒绝 `failed`、`not_assessed` 或与记录不一致的结论。
+案级三项检查（`setConsistency`、`claimReferenceCheck`、`claimRelationCheck`）由验收写盘、成文门禁与交付回读共用的按图收集与按规则判断服务计算。图按显式图号参与；没有结构化 PDIR 图面事实的图（legacy v1 或 basic 记录）按图号与原因记为未评估，不会被当作没有标号，其他 PDIR 图之间确定可判的冲突在存在 basic 图时仍报失败。全部图都只有 basic 数据时案级规则对 basic 通路不适用。`verify_patent_figure` 总是把三项报告写入 `case.checks`，给出 `claims` 时推导并持久化 `case.claimBindings`，后续合并沿用已持久化的绑定；局部图集合不冒充整案通过。能力服务同时发布 `caseChecks`；`build_patent_filing` 与 `verify_patent_filing` 从验收文件的全部图重算这三项，并在 `figureEvidenceGate: error` 下拒绝 `failed`、`not_assessed` 或与记录不一致的结论。
 
 附图验收文件（`figure-acceptance.json`）把一张或多张图绑定到内容寻址的 `drawing_artifact@…` 引用。`verify_patent_figure` 把它写入案卷的内容寻址存储并返回 `acceptance.ref`（`figure_acceptance@…`）；`acceptance_out` 只写可选的人工可读副本。传 `parent_acceptance_ref` 会把本次图合并进该案件级文件：已有图号写新记录版本并指向上一版记录，新图号追加，其它图保持不变，工具返回新的 `figure_acceptance@` 引用。`record_figure_review` 再写入宿主审批回执，接受 `acceptance_out` 或 `acceptance_ref`，并返回新的存储引用。验收记录不是权威：带 `acceptance_ref` 的成文会向部署的 `patentFigureCapabilities` 服务重新读取验收文件与 artifact、重算检查、校验语义确认回执并校验交付回执。部署未发布该服务时，`figureEvidenceGate: error` 报 `setup_required`，`warning` 只记录缺口。
 

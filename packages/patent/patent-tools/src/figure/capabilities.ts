@@ -14,8 +14,9 @@ import type {
   FigureDeliveryRecordRequest,
   FigureDeliveryRecorder,
 } from '@deepseek-ai/dsh-patent-core'
-import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, createFilingReviewReceiptVerifier, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, createFilingReviewReceiptVerifier, putContentAddressed, readFigureAcceptanceFile } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendArtifactChain } from './artifact.ts'
+import { collectCaseReviewFiguresFromAcceptance } from './case-facts.ts'
 import { verifyCaseChecksForAcceptance } from './case-checks.ts'
 import { createFilingPreflightProvider } from './filing-preflight.ts'
 import { createFigureVerification } from './verification.ts'
@@ -126,21 +127,25 @@ export function createFigureCapabilityProviders(
     deliveries: createFigureDeliveryRecorder(),
     caseChecks: {
       async verify(request) {
-        const drawings = []
-        for (const entry of request.acceptance.case.figures) {
-          const read = await artifacts.read({
-            caseDir: request.caseDir,
-            acceptanceRef: request.acceptanceRef,
-            figureNumber: entry.figureNumber,
-          })
-          drawings.push(read.artifact)
-        }
+        const acceptance = request.acceptance
+          ?? await readFigureAcceptanceFile(request.caseDir, request.acceptanceRef)
+        const collected = await collectCaseReviewFiguresFromAcceptance({
+          caseDir: request.caseDir,
+          acceptanceRef: request.acceptanceRef,
+          acceptance,
+          read: readRequest => artifacts.read(readRequest),
+        })
         const result = verifyCaseChecksForAcceptance({
-          acceptance: request.acceptance,
-          artifacts: drawings,
+          acceptance,
+          artifacts: [],
+          figures: collected.figures,
           ...(request.claims === undefined ? {} : { claims: request.claims }),
         })
-        return { checks: result.checks, consistent: result.consistent, issues: result.issues }
+        return {
+          checks: result.checks,
+          consistent: result.consistent,
+          issues: [...collected.issues, ...result.issues],
+        }
       },
     },
     filingPreflight: createFilingPreflightProvider(),

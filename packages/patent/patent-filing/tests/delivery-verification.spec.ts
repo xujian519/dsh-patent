@@ -890,4 +890,43 @@ describe('verifyFigureDelivery', () => {
       rmSync(value.work, { recursive: true, force: true })
     }
   })
+
+  it('selects the requested figure from a reordered manifest and reports unsynchronized figure numbers', async () => {
+    const value = await setup({ input: { figureNumber: 2, expectedDeliveryRef: undefined } })
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
+        ...manifest,
+        figures: [{ ...first, figureNumber: 2 }, first],
+      })
+      const synced = await verifyFigureDelivery({
+        ...value.input,
+        figureCapabilities: () => providers({
+          read: request => Promise.resolve(readResult({
+            ...artifact(),
+            figureNumber: request.figureNumber ?? 1,
+          })),
+        }),
+      }, signal)
+      expect(synced.status).toBe('verified')
+      expect(synced.issues).toEqual([])
+
+      const unsynced = await verifyFigureDelivery({
+        ...value.input,
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult({ ...artifact(), figureNumber: 1 })),
+        }),
+      }, signal)
+      expect(unsynced.status).toBe('mismatch')
+      expect(unsynced.issues).toContainEqual(expect.objectContaining({
+        code: 'reference-mismatch',
+        message: '交付记录的图号 2 与 artifact 1 不一致',
+      }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
 })

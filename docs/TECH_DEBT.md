@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 248 |
 | `structure.large-files` | 131 |
 | `structure.patent-large-files` | 21 |
-| `lint.v8-ignore` | 1517 |
-| `lint.patent-v8-ignore` | 481 |
+| `lint.v8-ignore` | 1516 |
+| `lint.patent-v8-ignore` | 480 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 263 |
 | `packages.patent-directories` | 17 |
@@ -420,6 +420,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-patent-workbench/src/client/locales.ts` | 1063 | 接受 | 1063 | 八种随包语言的 `patentWorkbench` 字典共用同一份 zh 键集真源，全部是文案数据而非逻辑；2026-12-18 W2 增加受限编辑、审批、对比与错误文案后越过 800 行。拆分会把键集真源与各语言字典分离，削弱 `Record<keyof typeof zh, string>` 的编译期完整性检查 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-19 A2 整案复核与图序解耦计入结构债**:新增 `patent-tools/src/figure/case-facts.ts`（按图收集图面事实、预检输入与缺失原因，394 行未越阈值），`case-checks.ts` 635 行、`verify-patent-figure.ts` 870 行与 `figure-evidence.ts` 518 行均未越阈值；拆分 `claim-figure-coverage.ts` 的关系发现投影使 `checkClaimFigureCoverage` 保持在 150 行以下；迁移 legacy 图面分析推导时移除 1 条 `v8 ignore`（该分支改由 `derivePdirFacts` 显式检查覆盖），`lint.v8-ignore`/`lint.patent-v8-ignore` 1517/481 → **1516/480**；其余结构计数不变。
 - **2026-12-18 W2 受限编辑工作台计入结构债**:新增 `packages/patent/patent-workbench/src/revision-writer.ts`（受限补丁、影子发布与重新审批）与 `validation.ts`/客户端编辑表单 hooks，均未越过函数与文件阈值；`case-reader.ts` 通过把能力表移到 `validation.ts` 保持在 800 行以下；`packages/client/ui-patent-workbench/src/client/locales.ts` 增至 **1063** 行，`structure.large-files` 130 → **131**，其余结构债与抑制计数不变；`patent-core/src/index.ts` 因包外消费者已直接导入工作台 DTO 而移除 4 个冗余 `@public` 标记，仍由接受行覆盖。
 - **2026-12-17 上游 v0.3.0-rc.3 同步计入结构债**:上游在 `packages/computer-use/cua/src/application-access.ts` 新增首用提示 `confirmFirstUse`，`select` 内部回调增至 151 行后越过阈值；`structure.long-functions` 242 → **243**，其余计数不变。
 - **2026-12-17 附图 R-1–R-4 合并计入结构债**:`patent-tools/src/tool/verify-patent-figure.ts` 增至 **880**（新增 `parent_acceptance_ref` 多图验收合并与权项绑定案级检查），新增接受行；`structure.long-functions` 242 → **244**、`render-check-findings.ts` 1370 → **1371**、`dot-builder.ts` 877 → **881**、`pdir/electrical-mechanical.ts` 1030 → **1219**、`patent-filing/src/filing/engine.ts` 1482 → **1581**（案级检查门禁与交付合并），均按上表接受；`lint.v8-ignore`/`lint.patent-v8-ignore` 1524/472 → **1530/478**（R-1–R-4 新增分支）

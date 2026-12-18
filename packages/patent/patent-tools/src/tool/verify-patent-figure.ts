@@ -46,7 +46,8 @@ import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.t
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
 import { buildFigureAcceptanceFile, buildFigureFormChecks, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
 import type { FigureFormCheckReports } from '../figure/acceptance.ts'
-import { computeCaseChecks, figureMarkEntriesFromArtifacts, splitClaimTexts } from '../figure/case-checks.ts'
+import { collectCaseReviewFigures } from '../figure/case-facts.ts'
+import { evaluateCaseReview, splitClaimTexts } from '../figure/case-checks.ts'
 import type { CaseCheckComputation } from '../figure/case-checks.ts'
 import {
   LegacyArtifactError,
@@ -196,7 +197,7 @@ const DESCRIPTION = [
   '',
   'analyze_patent_figure 的结果不是 SVG，不能代替本工具。',
   '',
-  '给出 claims 并写验收时，还会按权项正文与案件全部图 artifact 计算案级三项检查（跨图一致性、权项标号引用、权项关系覆盖），写入案件汇总的 case.checks 并持久化权项绑定，供成文门禁复核。',
+  '写验收时，还会按权项正文或沿用的权项绑定与案件全部图 artifact 计算案级三项检查（跨图一致性、权项标号引用、权项关系覆盖），写入案件汇总的 case.checks 并在给出 claims 时持久化权项绑定，供成文门禁复核；缺少 PDIR 图面事实的图不会被当作没有标号，按图号记为未评估。',
 ].join('\n')
 
 /** 工具入参：图面量测的旋钮与交付复核的法域口径。 */
@@ -617,27 +618,21 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   const claims = input.claims
   const claimTextPresent = claims !== undefined && claims.some(text => text.trim() !== '')
   const inheritedBindings = parent?.case.claimBindings ?? []
-  let caseExtras: {
-    readonly caseChecks?: CaseCheckComputation['checks']
-    readonly claimBindings?: CaseCheckComputation['bindings']
-  } = {}
-  if (claimTextPresent || inheritedBindings.length > 0) {
-    const artifacts = await readCaseArtifactsForChecks({
-      store,
-      caseDir,
-      artifact,
-      artifactRef: input.artifactRef,
-      ...(parent === undefined ? {} : { parent }),
-    })
-    const figures = figureMarkEntriesFromArtifacts(artifacts)
-    let computed: CaseCheckComputation
-    if (claims !== undefined && claimTextPresent) {
-      computed = computeCaseChecks({ claims, figures })
-    } else {
-      computed = computeCaseChecks({ bindings: inheritedBindings, figures })
-    }
-    caseExtras = { caseChecks: computed.checks, claimBindings: computed.bindings }
-  }
+  const artifacts = await readCaseArtifactsForChecks({
+    store,
+    caseDir,
+    artifact,
+    artifactRef: input.artifactRef,
+    ...(parent === undefined ? {} : { parent }),
+  })
+  const collected = await collectCaseReviewFigures(caseDir, artifacts)
+  const computed = claims !== undefined && claimTextPresent
+    ? evaluateCaseReview({ claims, figures: collected.figures })
+    : evaluateCaseReview({ bindings: inheritedBindings, figures: collected.figures })
+  const caseExtras: {
+    readonly caseChecks: CaseCheckComputation['checks']
+    readonly claimBindings: CaseCheckComputation['bindings']
+  } = { caseChecks: computed.checks, claimBindings: computed.bindings }
   let file: FigureAcceptanceFile
   const acceptanceBase = {
     generatedBy: { tool: 'verify_patent_figure' as const, version: input.toolVersion },

@@ -13,6 +13,7 @@ import type { FigureChecks } from '@deepseek-ai/dsh-patent-core'
 import {
   computeCaseChecks,
   deriveClaimBindings,
+  evaluateCaseReview,
   figureMarkEntriesFromArtifacts,
   splitClaimTexts,
   verifyCaseChecksForAcceptance,
@@ -434,5 +435,182 @@ describe('case-checks', () => {
     })
     const unassessed = verifyCaseChecksForAcceptance({ acceptance: emptyAcceptance, artifacts: [] })
     expect(unassessed.issues.some(issue => issue.code === 'not-assessed')).toBe(true)
+  })
+})
+
+describe('case review partial evidence and figure-order decoupling', () => {
+  const basicReason = '图 2 的 legacy v1 制品只有标号分配表，没有图面标号分析结果，无法核验图面标号一致性；请改用 v2 PDIR 制品'
+  const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+
+  it('keeps determinable PDIR conflicts when another figure is basic', () => {
+    const first = figureMarkEntriesFromArtifacts([
+      artifactFor(1, [{ id: 'c1', name: '壳体', numeral: '1' }], []),
+    ])[0]!
+    const second = figureMarkEntriesFromArtifacts([
+      artifactFor(2, [{ id: 'c1', name: '底座', numeral: '1' }], []),
+    ])[0]!
+    const reviewed = evaluateCaseReview({
+      figures: [
+        { figureNumber: 1, marks: first },
+        { figureNumber: 2, marks: second },
+        { figureNumber: 3, unavailableReason: basicReason },
+      ],
+    })
+    expect(reviewed.applicable).toBe(true)
+    expect(reviewed.checks.setConsistency.status).toBe('failed')
+    expect(reviewed.checks.setConsistency.findings.map(finding => finding.check)).toContain('name-conflict')
+    expect(reviewed.checks.setConsistency.assessmentIssues).toContainEqual(expect.objectContaining({
+      figureNumber: 3,
+      message: basicReason,
+    }))
+  })
+
+  it('reports unassessed claim rules per figure and lists all-basic cases as not applicable', () => {
+    const artifact = artifactFor(1, [{ id: 'c1', name: '壳体', numeral: '1' }], [])
+    const marks = figureMarkEntriesFromArtifacts([artifact])[0]!
+    const figures = [
+      { figureNumber: 1, marks },
+      { figureNumber: 2, unavailableReason: basicReason },
+    ]
+    const computed = evaluateCaseReview({
+      claims: ['1. 一种装置，其特征在于，包括壳体（1）。'],
+      figures,
+    })
+    expect(computed.checks.setConsistency.status).toBe('not_assessed')
+    expect(computed.checks.claimReferenceCheck.status).toBe('not_assessed')
+    expect(computed.checks.claimReferenceCheck.findings).toEqual([])
+    expect(computed.checks.claimReferenceCheck.assessmentIssues).toContainEqual(expect.objectContaining({
+      figureNumber: 2,
+      message: basicReason,
+    }))
+    const acceptance = buildFigureAcceptanceFile({
+      artifact,
+      checks: checksFixture(),
+      generatedBy,
+      caseChecks: computed.checks,
+      claimBindings: computed.bindings,
+    })
+    const verified = verifyCaseChecksForAcceptance({
+      acceptance,
+      artifacts: [],
+      figures,
+    })
+    expect(verified.consistent).toBe(true)
+    expect(verified.issues).toContainEqual(expect.objectContaining({
+      code: 'not-assessed',
+      check: 'claimReferenceCheck',
+      figureNumber: 2,
+      message: basicReason,
+    }))
+
+    const basicOnly = evaluateCaseReview({
+      claims: ['1. 一种装置，其特征在于，壳体（1）与盖板（2）连接。'],
+      figures: [{ figureNumber: 1, unavailableReason: basicReason }],
+    })
+    expect(basicOnly.applicable).toBe(false)
+    expect(basicOnly.checks.setConsistency.status).toBe('not_assessed')
+    expect(basicOnly.checks.claimReferenceCheck.status).toBe('not_assessed')
+    expect(basicOnly.checks.claimRelationCheck.status).toBe('not_assessed')
+    const basicAcceptance = buildFigureAcceptanceFile({
+      artifact,
+      checks: checksFixture(),
+      generatedBy,
+    })
+    const basicVerified = verifyCaseChecksForAcceptance({
+      acceptance: basicAcceptance,
+      artifacts: [],
+      figures: [{ figureNumber: 1, unavailableReason: basicReason }],
+    })
+    expect(basicVerified.consistent).toBe(true)
+    expect(basicVerified.issues).toEqual([])
+    expect(basicVerified.checks.setConsistency.status).toBe('not_assessed')
+  })
+
+  it('keeps scoped claim reference and relation direction failures despite a basic figure', () => {
+    const artifact = artifactFor(
+      1,
+      [
+        { id: 'c1', name: '壳体', numeral: '1' },
+        { id: 'c2', name: '盖板', numeral: '2' },
+      ],
+      [{ id: 'r1', source: 'c1', target: 'c2', kind: 'supports' }],
+    )
+    const marks = figureMarkEntriesFromArtifacts([artifact])[0]!
+    const reviewed = evaluateCaseReview({
+      bindings: [
+        { claimId: 'claim_1', feature: '壳体', refNumbers: ['9'], figureNumber: 1 },
+        {
+          claimId: 'claim_2',
+          feature: '盖板支撑壳体',
+          refNumbers: ['1', '2'],
+          figureNumber: 1,
+          relation: { source: '2', target: '1', kind: 'supports', direction: 'directed' },
+        },
+      ],
+      figures: [
+        { figureNumber: 1, marks },
+        { figureNumber: 2, unavailableReason: basicReason },
+      ],
+    })
+    expect(reviewed.checks.claimReferenceCheck.status).toBe('failed')
+    expect(reviewed.checks.claimReferenceCheck.findings[0]?.locator).toEqual({ figureNumber: 1 })
+    expect(reviewed.checks.claimRelationCheck.status).toBe('failed')
+    expect(reviewed.checks.claimRelationCheck.findings.map(finding => finding.check)).toContain('reversed-relation')
+  })
+
+  it('does not false-report when figure order changes with synchronized numbers and bindings', () => {
+    const artifacts = [
+      artifactFor(1, [{ id: 'c1', name: '壳体', numeral: '1' }], []),
+      artifactFor(2, [{ id: 'c2', name: '盖板', numeral: '2' }], []),
+    ]
+    const claims = ['1. 一种装置，其特征在于，包括壳体（1）和盖板（2）。']
+    const computed = computeCaseChecks({ claims, figures: figureMarkEntriesFromArtifacts(artifacts) })
+    const acceptance = buildFigureAcceptanceFile({
+      artifact: artifacts[0]!,
+      checks: checksFixture(),
+      generatedBy,
+      caseChecks: computed.checks,
+      claimBindings: computed.bindings,
+    })
+    const forward = verifyCaseChecksForAcceptance({ acceptance, artifacts })
+    const reversed = verifyCaseChecksForAcceptance({ acceptance, artifacts: [...artifacts].reverse() })
+    expect(forward.consistent).toBe(true)
+    expect(reversed.consistent).toBe(true)
+    expect(reversed.issues).toEqual([])
+    expect(reversed.checks).toEqual(forward.checks)
+    expect(reversed.unavailableFigures).toEqual([])
+  })
+
+  it('locates a figure declared by PDIR but missing from the acceptance file', () => {
+    const base = artifactFor(1, [{ id: 'c1', name: '壳体', numeral: '1' }], [])
+    const baseFigure = base.pdir.figures[0]!
+    const declared: DrawingArtifact = {
+      ...base,
+      pdir: {
+        ...base.pdir,
+        figures: [
+          baseFigure,
+          { ...baseFigure, id: 'fig-2' as FigureId, number: 2 },
+        ],
+      },
+    }
+    const acceptance = buildFigureAcceptanceFile({
+      artifact: base,
+      checks: checksFixture(),
+      generatedBy,
+      caseChecks: computeCaseChecks({ figures: [] }).checks,
+    })
+    const verified = verifyCaseChecksForAcceptance({
+      acceptance,
+      artifacts: [declared],
+      claims: ['1. 一种装置，其特征在于，包括壳体（1）。'],
+    })
+    expect(verified.applicable).toBe(true)
+    const missingFigure = verified.unavailableFigures.find(figure => figure.figureNumber === 2)
+    expect(missingFigure).toBeDefined()
+    expect(missingFigure?.reason).toContain('缺少同案的验收记录')
+    const missingIssue = verified.issues.find(issue => issue.code === 'not-assessed' && issue.figureNumber === 2)
+    expect(missingIssue).toBeDefined()
+    expect(missingIssue?.message).toContain('图 2 缺少同案的验收记录')
   })
 })

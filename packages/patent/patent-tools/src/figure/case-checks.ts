@@ -7,7 +7,12 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/case-checks
  */
 
-import { canonicalJson, extractNameNumeralPairMatches, parseClaimDocument } from '@deepseek-ai/dsh-patent-core'
+import {
+  aggregateFigureStatus,
+  canonicalJson,
+  extractNameNumeralPairMatches,
+  parseClaimDocument,
+} from '@deepseek-ai/dsh-patent-core'
 import type {
   CaseCheckName,
   CaseClaimBinding,
@@ -15,17 +20,22 @@ import type {
   FigureAcceptanceFile,
   FigureAssessmentIssue,
   FigureCheckReport,
+  FigureCheckStatus,
   FigureFinding,
   FigureVerificationIssue,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { checkClaimFigureCoverage, isRelationCoverageFinding } from './claim-figure-coverage.ts'
 import type { ClaimFigureCoverageFinding, ClaimFigureCoverageReport, FigureMarkEntry } from './claim-figure-coverage.ts'
+import {
+  figureMarkEntryFromArtifact,
+  reviewFiguresFromArtifactsSync,
+  type CaseReviewFigure,
+} from './case-facts.ts'
 import { checkFigureSetConsistency, setConsistencyFindings } from './figure-set-consistency.ts'
 import type { FigureSetReport } from './figure-set-consistency.ts'
 import { extractClaimNumeralRefs } from './figure-text.ts'
-import { resolveDrawingType } from './registry.ts'
-import { defaultRelationDirection, relationDataStatus } from './relations.ts'
+import { defaultRelationDirection } from './relations.ts'
 import type { RelationKind } from '@deepseek-ai/dsh-patent-core'
 
 /** 关系动词到权威关系类型的映射；更具体的词排在前面。 */
@@ -66,6 +76,40 @@ export type CaseCheckComputation = {
   readonly checks: Readonly<Record<CaseCheckName, FigureCheckReport>>
   /** 本次使用的权项绑定，供验收文件持久化。 */
   readonly bindings: readonly CaseClaimBinding[]
+}
+
+/** 整案规则评估的输入；图项按显式图号参与，不依赖数组顺序。 */
+export type CaseReviewInput = {
+  /** 权项正文；给出时从正文推导权项绑定。 */
+  readonly claims?: readonly string[]
+  /** 已持久化的权项绑定；与 `claims` 同时给出时优先。 */
+  readonly bindings?: readonly CaseClaimBinding[]
+  /** 按图收集的规则输入。 */
+  readonly figures: readonly CaseReviewFigure[]
+}
+
+/** 缺少结构化图面数据的图号与原因。 */
+export type UnavailableCaseFigure = {
+  /** 图号（1 起）。 */
+  readonly figureNumber: number
+  /** 无法参与案级规则评估的具体原因。 */
+  readonly reason: string
+}
+
+/** 整案规则评估结果。 */
+export type CaseReviewComputation = CaseCheckComputation & {
+  /** 至少一张图提供 PDIR 图面事实时为 true；全部图只有 basic/legacy 数据时为 false。 */
+  readonly applicable: boolean
+  /** 缺少结构化图面数据的图，按图号升序。 */
+  readonly unavailableFigures: readonly UnavailableCaseFigure[]
+}
+
+/** 一次案级检查所需的权项上下文。 */
+type CaseCheckContext = {
+  readonly bindings: readonly CaseClaimBinding[]
+  readonly claimContext: string
+  readonly featureBindingCount: number
+  readonly hasRelationBinding: boolean
 }
 
 /** 单条权项关系抽取结果。 */
@@ -203,44 +247,7 @@ export function figureMarkEntriesFromArtifacts(
   artifacts: readonly VersionedDrawingArtifact[],
 ): FigureMarkEntry[] {
   return artifacts
-    .map((artifact): FigureMarkEntry => {
-      if (artifact.version === 1) {
-        return { figureNumber: artifact.figureNumber, components: [] }
-      }
-      const document = artifact.pdir.document
-      const figure = artifact.pdir.figures.find(entry => entry.number === artifact.figureNumber)
-      if (figure === undefined) {
-        return { figureNumber: artifact.figureNumber, components: [] }
-      }
-      const componentById = new Map(document.components.map(component => [component.id, component]))
-      const components = figure.components.flatMap((id) => {
-        const component = componentById.get(id)
-        if (component === undefined || component.numeral === undefined) return []
-        return [{ refNumber: component.numeral, name: component.name }]
-      })
-      const relationById = new Map(document.relations.map(relation => [relation.id, relation]))
-      const relations = figure.relations.flatMap((id) => {
-        const relation = relationById.get(id)
-        if (relation === undefined) return []
-        const source = componentById.get(relation.source)?.numeral
-        const target = componentById.get(relation.target)?.numeral
-        if (source === undefined || target === undefined) return []
-        return [{
-          source,
-          target,
-          kind: relation.kind,
-          direction: relation.direction,
-        }]
-      })
-      const resolution = resolveDrawingType(figure.typeId)
-      const escapeHatch = resolution.ok && resolution.type.escapeHatch === true
-      const relationStatus = relationDataStatus(figure.typeId, relations.length, escapeHatch)
-      return {
-        figureNumber: artifact.figureNumber,
-        components,
-        ...(relationStatus === 'available' ? { relations } : {}),
-      }
-    })
+    .map(figureMarkEntryFromArtifact)
     .sort((left, right) => left.figureNumber - right.figureNumber)
 }
 
@@ -250,23 +257,167 @@ export function figureMarkEntriesFromArtifacts(
  * @returns 三项检查报告与本次使用的绑定。
  */
 export function computeCaseChecks(input: CaseCheckInput): CaseCheckComputation {
+  const computed = evaluateCaseReview({
+    ...(input.claims === undefined ? {} : { claims: input.claims }),
+    ...(input.bindings === undefined ? {} : { bindings: input.bindings }),
+    figures: input.figures.map(figure => ({ figureNumber: figure.figureNumber, marks: figure })),
+  })
+  return { checks: computed.checks, bindings: computed.bindings }
+}
+
+/**
+ * 从权项正文或持久化绑定解析案级检查上下文。
+ * @param input - 权项正文或绑定输入。
+ * @returns 绑定、正文上下文与计数。
+ */
+function caseCheckContext(input: {
+  readonly claims?: readonly string[]
+  readonly bindings?: readonly CaseClaimBinding[]
+}): CaseCheckContext {
   const bindings = input.bindings ?? deriveClaimBindings(input.claims ?? [])
   const claimContext = input.claims !== undefined && input.claims.some(text => text.trim() !== '')
     ? input.claims.join('\n')
     : bindings.map(binding => binding.feature).join('\n')
+  return {
+    bindings,
+    claimContext,
+    featureBindingCount: bindings.filter(binding => binding.relationOnly !== true).length,
+    hasRelationBinding: bindings.some(binding => binding.relation !== undefined),
+  }
+}
+
+/**
+ * 对全部可用的图面事实计算三项案级检查。
+ * @param input - 权项上下文与图面事实。
+ * @param context - 已解析的权项上下文。
+ * @returns 三项检查报告与绑定。
+ */
+function computeAvailableCaseChecks(
+  input: CaseCheckInput,
+  context: CaseCheckContext = caseCheckContext(input),
+): CaseCheckComputation {
   const setReport = checkFigureSetConsistency(
     input.figures.map(figure => ({ figureNumber: figure.figureNumber, components: figure.components })),
-    claimContext === '' ? undefined : claimContext,
+    context.claimContext === '' ? undefined : context.claimContext,
   )
-  const coverage = checkClaimFigureCoverage(bindings, input.figures)
-  const featureBindingCount = bindings.filter(binding => binding.relationOnly !== true).length
+  const coverage = checkClaimFigureCoverage(context.bindings, input.figures)
   return {
     checks: {
       setConsistency: setConsistencyReport(setReport),
-      claimReferenceCheck: claimReferenceReport(coverage, featureBindingCount),
-      claimRelationCheck: claimRelationReport(coverage, bindings.some(binding => binding.relation !== undefined)),
+      claimReferenceCheck: claimReferenceReport(coverage, context.featureBindingCount),
+      claimRelationCheck: claimRelationReport(coverage, context.hasRelationBinding),
     },
-    bindings,
+    bindings: context.bindings,
+  }
+}
+
+/**
+ * 按图收集的整案规则评估。
+ *
+ * 全部图都提供 PDIR 图面事实时与 {@link computeCaseChecks} 输出一致；存在缺少结构化
+ * 图面数据的图时，仍对可用图计算确定可判的失败，未评估项按图号与原因列出，不把
+ * 局部数据当成整案通过。全部图都只有 basic/legacy 数据时 `applicable` 为 false。
+ * @param input - 权项上下文与按图收集的图面事实。
+ * @returns 三项检查、绑定、适用性与不可评估图清单。
+ */
+export function evaluateCaseReview(input: CaseReviewInput): CaseReviewComputation {
+  const figures = [...input.figures].sort((left, right) => left.figureNumber - right.figureNumber)
+  const available = figures.flatMap((figure): FigureMarkEntry[] => (
+    figure.marks === undefined ? [] : [{ ...figure.marks, figureNumber: figure.figureNumber }]
+  ))
+  const unavailable: UnavailableCaseFigure[] = figures
+    .filter(figure => figure.marks === undefined)
+    .map(figure => ({
+      figureNumber: figure.figureNumber,
+      reason: figure.unavailableReason ?? `图 ${String(figure.figureNumber)} 缺少结构化图面数据，无法参与整案检查`,
+    }))
+  if (unavailable.length === 0) {
+    const context = caseCheckContext(input)
+    const computed = computeAvailableCaseChecks({
+      ...(input.claims === undefined ? {} : { claims: input.claims }),
+      ...(input.bindings === undefined ? {} : { bindings: input.bindings }),
+      figures: available,
+    }, context)
+    return { ...computed, applicable: true, unavailableFigures: [] }
+  }
+  const context = caseCheckContext(input)
+  const coverage = checkClaimFigureCoverage(context.bindings, available, {
+    unavailableFigures: unavailable,
+  })
+  return {
+    checks: {
+      setConsistency: partialSetConsistencyReport(figures, available, unavailable, context.claimContext),
+      claimReferenceCheck: claimReferenceReport(coverage, context.featureBindingCount, unavailable),
+      claimRelationCheck: claimRelationReport(coverage, context.hasRelationBinding, unavailable),
+    },
+    bindings: context.bindings,
+    applicable: available.length > 0,
+    unavailableFigures: unavailable,
+  }
+}
+
+/**
+ * 图面数据不完整时的跨图一致性报告：保留可用图之间确定可判的冲突与图号缺陷。
+ * @param figures - 全部按图收集输入。
+ * @param available - 可评估的图面事实。
+ * @param unavailable - 不可评估的图与原因。
+ * @param claimContext - 权项/说明书正文上下文。
+ * @returns 跨图一致性检查报告。
+ */
+function partialSetConsistencyReport(
+  figures: readonly CaseReviewFigure[],
+  available: readonly FigureMarkEntry[],
+  unavailable: readonly UnavailableCaseFigure[],
+  claimContext: string,
+): FigureCheckReport {
+  const entries = figures.map(figure => ({
+    figureNumber: figure.figureNumber,
+    components: figure.marks === undefined ? [] : figure.marks.components,
+  }))
+  const report = checkFigureSetConsistency(
+    entries,
+    claimContext === '' ? undefined : claimContext,
+  )
+  const findings = setConsistencyFindings({
+    conflicts: report.conflicts,
+    missingFigureNumbers: report.missingFigureNumbers,
+    duplicateFigureNumbers: report.duplicateFigureNumbers,
+    missingRefs: [],
+  })
+  const numericStatus: FigureCheckStatus = report.conflicts.length > 0 ? 'failed' : 'not_assessed'
+  const status = aggregateFigureStatus([
+    { check: 'numeric-consistency', status: numericStatus },
+    { check: 'figure-numbering', status: 'passed' },
+    { check: 'claim-alignment', status: 'not_assessed' },
+  ], findings)
+  const assessmentIssues: FigureAssessmentIssue[] = status === 'not_assessed'
+    ? [{ code: 'not-assessed', check: 'claim-alignment', message: '未提供权项正文或图面无数字标号，跨图权项对齐未评估' }]
+    : []
+  for (const figure of unavailable) {
+    assessmentIssues.push({
+      code: 'not-assessed',
+      check: 'set-consistency',
+      figureNumber: figure.figureNumber,
+      message: figure.reason,
+    })
+  }
+  const parts = [
+    `附图 ${String(figures.length)} 张：${String(available.length)} 张可评估，${String(unavailable.length)} 张缺少结构化图面数据。`,
+    `合并识别 ${String(Object.keys(report.numericComponents).length)} 个数字标记。`,
+  ]
+  if (report.conflicts.length > 0) parts.push(`跨图标记冲突 ${String(report.conflicts.length)} 处。`)
+  if (report.missingFigureNumbers.length > 0) parts.push(`缺失图号 ${String(report.missingFigureNumbers.length)} 个。`)
+  if (report.duplicateFigureNumbers.length > 0) parts.push(`重复图号 ${String(report.duplicateFigureNumbers.length)} 个。`)
+  if (status === 'failed') {
+    parts.push('跨图一致性检查未通过。')
+  } else if (status === 'not_assessed') {
+    parts.push('整案图面数据不完整，跨图一致性未评估。')
+  }
+  return {
+    status,
+    findings,
+    assessmentIssues,
+    summary: parts.join(''),
   }
 }
 
@@ -308,9 +459,14 @@ function blockingCoverageFinding(finding: ClaimFigureCoverageFinding): FigureFin
  * 把权项覆盖报告的标号结论转成案级检查报告。
  * @param coverage - 权项图面覆盖报告。
  * @param bindingCount - 权项绑定条数。
+ * @param unavailable - 缺少结构化图面数据的图与原因。
  * @returns 案级检查报告。
  */
-function claimReferenceReport(coverage: ClaimFigureCoverageReport, bindingCount: number): FigureCheckReport {
+function claimReferenceReport(
+  coverage: ClaimFigureCoverageReport,
+  bindingCount: number,
+  unavailable: readonly UnavailableCaseFigure[] = [],
+): FigureCheckReport {
   const findings = coverage.findings
     .filter(finding =>
       finding.check === 'feature-empty'
@@ -327,11 +483,22 @@ function claimReferenceReport(coverage: ClaimFigureCoverageReport, bindingCount:
       message: referenceIssueMessage,
     }]
     : []
+  for (const figure of unavailable) {
+    assessmentIssues.push({
+      code: 'not-assessed',
+      check: 'claim-reference',
+      figureNumber: figure.figureNumber,
+      message: figure.reason,
+    })
+  }
+  const missingNote = unavailable.length === 0
+    ? ''
+    : `图面数据缺失：${unavailable.map(figure => `图 ${String(figure.figureNumber)}`).join('、')}。`
   return {
     status: coverage.referenceStatus,
     findings,
     assessmentIssues,
-    summary: `权项标号引用：${coverage.referenceStatus}；绑定 ${String(bindingCount)} 条。${coverage.summary}`,
+    summary: `权项标号引用：${coverage.referenceStatus}；绑定 ${String(bindingCount)} 条。${coverage.summary}${missingNote}`,
   }
 }
 
@@ -339,9 +506,14 @@ function claimReferenceReport(coverage: ClaimFigureCoverageReport, bindingCount:
  * 把权项覆盖报告的关系结论转成案级检查报告。
  * @param coverage - 权项图面覆盖报告。
  * @param hasRelationBinding - 权项是否声明了关系。
+ * @param unavailable - 缺少结构化图面数据的图与原因。
  * @returns 案级检查报告。
  */
-function claimRelationReport(coverage: ClaimFigureCoverageReport, hasRelationBinding: boolean): FigureCheckReport {
+function claimRelationReport(
+  coverage: ClaimFigureCoverageReport,
+  hasRelationBinding: boolean,
+  unavailable: readonly UnavailableCaseFigure[] = [],
+): FigureCheckReport {
   const findings = coverage.findings
     .filter(finding => isRelationCoverageFinding(finding.check))
     .map(blockingCoverageFinding)
@@ -352,10 +524,23 @@ function claimRelationReport(coverage: ClaimFigureCoverageReport, hasRelationBin
       message: '权项声明了关系，但图面关系数据不足或无法可靠判断',
     }]
     : []
+  if (hasRelationBinding) {
+    for (const figure of unavailable) {
+      assessmentIssues.push({
+        code: 'not-assessed',
+        check: 'claim-relation',
+        figureNumber: figure.figureNumber,
+        message: figure.reason,
+      })
+    }
+  }
   const relationPresence = hasRelationBinding ? '存在' : '不存在'
+  const missingNote = !hasRelationBinding || unavailable.length === 0
+    ? ''
+    : `图面数据缺失：${unavailable.map(figure => `图 ${String(figure.figureNumber)}`).join('、')}。`
   const summary = coverage.relationStatus === 'not_applicable'
     ? '权项未声明关系，关系检查不适用。'
-    : `权项关系检查：${coverage.relationStatus}；声明关系 ${relationPresence}。${coverage.summary}`
+    : `权项关系检查：${coverage.relationStatus}；声明关系 ${relationPresence}。${coverage.summary}${missingNote}`
   return {
     status: coverage.relationStatus,
     findings,
@@ -379,23 +564,37 @@ export function caseChecksConsistent(
 }
 
 /**
- * 从已读取的验收文件与全部图 artifact 重算并比对案级检查。
- * @param input - 案卷目录、验收文件、已读取的 artifact、可选权项正文与已读取的验收引用。
- * @returns 重算结果、一致性与发现。
+ * 从已读取的验收文件与按图收集的事实重算并比对案级检查。
+ *
+ * 缺少 `figures` 时按 artifact 图号同步收集；legacy v1 制品没有图面分析数据，不会被
+ * 当作「没有标号」。全部图都只有 basic/legacy 数据时案级规则不适用，返回计算出的
+ * 未评估报告与空问题列表；混合数据仍报确定失败并按图定位未评估项。
+ * @param input - 验收文件、已读取的 artifact 或按图收集事实、可选权项正文。
+ * @returns 重算结果、适用性、一致性与问题。
  */
 export function verifyCaseChecksForAcceptance(input: {
   readonly acceptance: FigureAcceptanceFile
   readonly artifacts: readonly VersionedDrawingArtifact[]
   readonly claims?: readonly string[]
-}): CaseCheckComputation & { readonly consistent: boolean; readonly issues: readonly FigureVerificationIssue[] } {
+  readonly figures?: readonly CaseReviewFigure[]
+}): CaseCheckComputation & {
+  readonly applicable: boolean
+  readonly unavailableFigures: readonly UnavailableCaseFigure[]
+  readonly consistent: boolean
+  readonly issues: readonly FigureVerificationIssue[]
+} {
+  const figures = input.figures ?? reviewFiguresFromArtifactsSync(input.artifacts)
   const bindings = input.claims !== undefined && input.claims.some(text => text.trim() !== '')
     ? undefined
     : input.acceptance.case.claimBindings
-  const computed = computeCaseChecks({
+  const computed = evaluateCaseReview({
     ...(input.claims === undefined ? {} : { claims: input.claims }),
     ...(bindings === undefined ? {} : { bindings }),
-    figures: figureMarkEntriesFromArtifacts(input.artifacts),
+    figures,
   })
+  if (!computed.applicable) {
+    return { ...computed, consistent: true, issues: [] }
+  }
   const consistent = caseChecksConsistent(input.acceptance.case.checks, computed.checks)
   const issues: FigureVerificationIssue[] = []
   if (!consistent) {
@@ -408,19 +607,28 @@ export function verifyCaseChecksForAcceptance(input: {
   for (const name of ['setConsistency', 'claimReferenceCheck', 'claimRelationCheck'] as const) {
     const report = computed.checks[name]
     if (report.status === 'failed') {
+      const finding = report.findings[0]
+      const figureNumber = finding?.locator?.figureNumber
+      /* v8 ignore next -- failed reports always carry at least one finding. */
+      const baseMessage = finding?.message ?? `${name} 未通过`
       issues.push({
         code: 'check-failed',
         check: name,
-        /* v8 ignore next -- failed reports always carry at least one finding. */
-        message: report.findings[0]?.message ?? `${name} 未通过`,
+        ...(figureNumber === undefined ? {} : { figureNumber }),
+        message: figureNumber === undefined ? baseMessage : `图 ${String(figureNumber)}：${baseMessage}`,
       })
     } else if (report.status === 'not_assessed') {
-      issues.push({
-        code: 'not-assessed',
-        check: name,
-        /* v8 ignore next -- not-assessed reports always explain their assessment issue. */
-        message: report.assessmentIssues[0]?.message ?? `${name} 未评估`,
-      })
+      const figureIssues = report.assessmentIssues.filter(issue => issue.figureNumber !== undefined)
+      const selected = figureIssues.length > 0 ? figureIssues : report.assessmentIssues.slice(0, 1)
+      for (const assessment of selected) {
+        issues.push({
+          code: 'not-assessed',
+          check: name,
+          ...(assessment.figureNumber === undefined ? {} : { figureNumber: assessment.figureNumber }),
+          /* v8 ignore next -- not-assessed reports always explain their assessment issue. */
+          message: assessment.message,
+        })
+      }
     }
   }
   return { ...computed, consistent, issues }

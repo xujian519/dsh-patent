@@ -1382,9 +1382,13 @@ async function verifyFigureDeliveries(
   cwd: string,
   signal: AbortSignal,
 ): Promise<FigureDeliveryVerification> {
-  const numbers = input.figureNumber === undefined
+  const rawNumbers = input.figureNumber === undefined
     ? await deliveryFigureNumbers(input.docxPath)
     : [input.figureNumber]
+  const numbers = input.figureNumber === undefined
+    ? [...rawNumbers].sort((left, right) =>
+      (left ?? Number.MAX_SAFE_INTEGER) - (right ?? Number.MAX_SAFE_INTEGER))
+    : rawNumbers
   const refs = input.figureDeliveryRefs ?? (input.figureDeliveryRef === undefined ? [] : [input.figureDeliveryRef])
   const results: FigureDeliveryVerification[] = []
   for (const [index, figureNumber] of numbers.entries()) {
@@ -1447,7 +1451,6 @@ async function verifyFigureDeliveries(
     options,
     cwd,
     signal,
-    figureNumber: numbers.find((number): number is number => number !== undefined),
   })
   if (caseIssues.length === 0) return merged
   const blocking = caseIssues.filter(issue => issue.code !== 'not-assessed')
@@ -1464,9 +1467,10 @@ async function verifyFigureDeliveries(
 /**
  * 重算案级三项检查并比对验收记录。
  *
- * 交付核验与成文门禁共用同一判据：`error` 门禁下任一不一致、失败或未评估都拒绝；
- * `warning` 门禁下把问题并入交付核验问题列表。
- * @param args - 验收请求、引擎设置、基准目录、取消信号与用于读取验收文件的图号。
+ * 交付核验与成文门禁共用同一案级复核服务：按验收文件的全部图号收集事实，不按
+ * 首图或单图等级跳过；`error` 门禁下任一不一致、失败或未评估都拒绝，`warning`
+ * 门禁下把问题并入交付核验问题列表。
+ * @param args - 验收请求、引擎设置、基准目录与取消信号。
  * @returns 案级检查问题；无问题时为空数组。
  * @throws PatentFilingError 门禁为 `error` 且存在任一问题时。
  */
@@ -1475,7 +1479,6 @@ async function caseCheckIssuesForVerify(args: {
   readonly options: VerifyEngineOptions
   readonly cwd: string
   readonly signal: AbortSignal
-  readonly figureNumber?: number | undefined
 }): Promise<FigureDeliveryIssue[]> {
   const gate = args.options.figureEvidenceGate ?? 'error'
   if (gate === 'off') return []
@@ -1489,22 +1492,6 @@ async function caseCheckIssuesForVerify(args: {
   const providers = args.options.figureCapabilities?.()
   if (providers === undefined) return []
   args.signal.throwIfAborted()
-  let acceptance
-  let basicEvidence = false
-  try {
-    const read = await providers.artifacts.read({
-      caseDir,
-      acceptanceRef: args.input.acceptanceRef as string,
-      ...(args.figureNumber === undefined ? {} : { figureNumber: args.figureNumber }),
-    })
-    acceptance = read.acceptance
-    basicEvidence = read.record.version === 2 && read.record.evidenceGrade === 'basic'
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return [{ code: error instanceof FigureCapabilityError ? error.code : 'artifact-unreadable', message }]
-  }
-  // basic 降级门只保证 renderCheck+deliveryReview；legacy v1 无结构化图面标号，无法评估案级检查。
-  if (basicEvidence) return []
   const verifier = providers.caseChecks
   if (verifier === undefined) {
     const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${args.input.acceptanceRef as string} 无法重算案级检查`
@@ -1516,7 +1503,6 @@ async function caseCheckIssuesForVerify(args: {
     result = await verifier.verify({
       caseDir,
       acceptanceRef: args.input.acceptanceRef as string,
-      acceptance,
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

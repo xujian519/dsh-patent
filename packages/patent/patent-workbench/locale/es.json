@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Banco de trabajo de figuras de patentes",
+    "description": "Instantáneas de solo lectura de casos de figuras de patentes, medios de versiones inmutables y ubicación de problemas mediante una API Remote tipada."
+  }
+}

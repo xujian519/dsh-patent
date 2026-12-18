@@ -28,7 +28,7 @@ export { createTwoStepAnalysisEngine } from './analysis-engine.ts'
 export type { FigureAnalysisEngine, FigureAnalysisRequest } from './analysis-engine.ts'
 export { judgePaperLabelGaps, paperLabelGapMeasurements } from './submission-sheet.ts'
 export type { PaperGapCheck, PaperGapFinding, PaperLabelGap, SheetPaperLabelGap } from './submission-sheet.ts'
-export { verifyEvidenceSource } from './evidence/source-integrity.ts'
+export { resolveSpecificationParagraph, verifyEvidenceSource } from './evidence/source-integrity.ts'
 export type {
   SourceContentReader,
   SourceIntegrityFinding,

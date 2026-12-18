@@ -126,6 +126,13 @@
     - id: plugin-inventory
       name: '@deepseek-ai/dsh-host-plugin-inventory'
 
+    # Read-only patent figure workbench: immutable case snapshots, version
+    # media, and located checks over Typert Remote. No write commands.
+    - id: patent-workbench
+      name: '@deepseek-ai/dsh-patent-workbench'
+      config:
+        caseRoot: !!js "process.env.DSH_PATENT_WORKBENCH_CASE_ROOT ?? ''"
+
     # Session commands, cold reads, and live control over Typert Remote.
     - id: session-controller
       name: '@deepseek-ai/dsh-api-session-controller'
@@ -463,6 +470,10 @@
     # fixed Teams conversation view, both folded from patent-teams/* events.
     - id: ui-patent-teams
       name: '@deepseek-ai/dsh-client-ui-patent-teams'
+
+    # Read-only patent figure workbench conversation view.
+    - id: ui-patent-workbench
+      name: '@deepseek-ai/dsh-client-ui-patent-workbench'
 
     - id: deliverable-file-references
       name: '@deepseek-ai/dsh-deliverable-file-references'

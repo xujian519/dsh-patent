@@ -137,7 +137,11 @@ type RelationLookup =
   | { readonly result: 'unassessed' }
   | { readonly result: 'missing' }
 
-/** 判断发现类型是否属于关系比对。 */
+/**
+ * 判断发现类型是否属于关系比对。
+ * @param check - 发现类型。
+ * @returns 属于关系比对时为 true。
+ */
 export function isRelationCoverageFinding(check: ClaimFigureCoverageFinding['check']): boolean {
   switch (check) {
     case 'missing-relation':

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Patent figure workbench",
+    "description": "Read-only patent figure case snapshots, immutable version media, and issue locations over a typed Remote API."
+  }
+}

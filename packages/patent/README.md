@@ -23,6 +23,7 @@ Native port of the Sati patent domain into harness plugins per the [historical m
 | [`patent-workflow/`](patent-workflow/README.md) | Execution pipeline: workflow/flexible-plan/plantask state machines + HITL approval. | `patentWorkflow` |
 | [`patent-tools/`](patent-tools/README.md) | Model-facing patent tool set (search/metadata/legal-status/case-search/draft/render/rule-check/triz-analysis). | (registers on `ctx.tools`) |
 | [`patent-teams/`](patent-teams/README.md) | Durable multi-agent teams: captain-led members, dependency-aware tasks, mailbox messaging, shared-task scheduler. | `patentTeams` |
+| [`patent-workbench/`](patent-workbench/README.md) | Read-only patent figure workbench Host service: confined case snapshots, immutable media and versions, located issues over Typert Remote. | `patentWorkbench` |
 | [`patent-rule/`](patent-rule/README.md) | Rule engine, compliance assets, output gates on `tools/post-execute`. | (policy plugin) |
 | [`patent-document/`](patent-document/README.md) | Patent document rendering: templates, brand injection, PDF. | (registers on `ctx.tools`) |
 | [`patent-filing/`](patent-filing/README.md) | CNIPA filing assembly: template-derived formatting, structured-content DOCX build, format and content assertions. | (registers on `ctx.tools`) |

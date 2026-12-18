@@ -921,20 +921,29 @@ export type {
 
 // 专利制图工作台的版本化 DTO：只读快照与受限补丁命令。
 export { WORKBENCH_DTO_V1 } from './workbench/version.ts'
-export type { WorkbenchDtoVersion } from './workbench/version.ts'
 export type {
+  /** @public published workbench DTO version contract; expires 2027-06-30 */
+  WorkbenchDtoVersion,
+} from './workbench/version.ts'
+export type {
+  /** @public published workbench annotation patch contract; expires 2027-06-30 */
   AnnotationPatchRequest,
+  /** @public published workbench annotation patch result contract; expires 2027-06-30 */
   AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
   FigureIssue,
   FigureIssueLocation,
   WorkbenchCapability,
+  /** @public published workbench capability vocabulary; expires 2027-06-30 */
   WorkbenchCapabilityName,
   WorkbenchCurrentVersion,
+  /** @public published workbench structured error; expires 2027-06-30 */
   WorkbenchError,
+  /** @public published workbench error code vocabulary; expires 2027-06-30 */
   WorkbenchErrorCode,
   WorkbenchFigureChecks,
+  /** @public published workbench media summary; expires 2027-06-30 */
   WorkbenchFigureMedia,
   WorkbenchSourceDigest,
 } from './workbench/dto.ts'

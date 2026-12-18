@@ -143,6 +143,7 @@ export type {
 export {
   currentPointerPath,
   readCurrentFigurePointer,
+  readCurrentFigurePointerFile,
 } from './source-store.ts'
 export type {
   FigureSourceCurrentPointer,

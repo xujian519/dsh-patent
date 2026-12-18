@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-workbench/README.md
+/:
+  en: c99896e704907c2f
+  zh: 3731083476935e30
+/deepseek-ai-dsh-patent-workbench:
+  en: a093ce5054990ae9
+  zh: 16045f5402c14249
+/deepseek-ai-dsh-patent-workbench/summary:
+  en: 2462e2b6114a146d
+  zh: 4c241cc9cf38db4d
+/deepseek-ai-dsh-patent-workbench/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-patent-workbench/use-this-package:
+  en: 834324174cb8491f
+  zh: a9a637abab50dfd8
+/deepseek-ai-dsh-patent-workbench/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 4ed0861911abaf5d
+/deepseek-ai-dsh-patent-workbench/understand-the-implementation/case-reader:
+  en: 47d9b41e9de38683
+  zh: b8d1eed04ef30914
+/deepseek-ai-dsh-patent-workbench/understand-the-implementation/issues-and-locations:
+  en: 37da05c9cc0607e5
+  zh: a387ff47a2119ec3
+/deepseek-ai-dsh-patent-workbench/understand-the-implementation/source-map:
+  en: 3fa5d1cb860acedf
+  zh: 617a93c8c8cc982e
+/deepseek-ai-dsh-patent-workbench/further-exploration:
+  en: 6e430cdfc159f274
+  zh: 4b414040756f9ca9
+/deepseek-ai-dsh-patent-workbench/model-experience:
+  en: e17e737eb6d0d7af
+  zh: 3b8c751bac00b1b7
+/deepseek-ai-dsh-patent-workbench/model-experience/kv-cache-effect:
+  en: ca75c51c89c2c9b0
+  zh: de54f3467ef3b9be
+/deepseek-ai-dsh-patent-workbench/known-limitations-and-deferred-work:
+  en: 3e419c31813f5fa1
+  zh: 4a4a442ab701f0c7
+/deepseek-ai-dsh-patent-workbench/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: b2ee0fbaa165910d

@@ -153,6 +153,16 @@ export async function readCurrentPointer(
   return pointer
 }
 
+/**
+ * 读取并校验任意当前版本指针文件；文件不存在时返回 undefined。
+ * @param path - 指针文件路径；调用方负责把路径限制在案卷内。
+ * @returns 已校验的当前版本指针或 undefined。
+ * @throws PatentToolError 指针损坏或形状不合法时。
+ */
+export async function readCurrentFigurePointerFile(path: string): Promise<FigureSourceCurrentPointer | undefined> {
+  return readPointerFile(path)
+}
+
 /** 读取并解析指针文件；文件不存在时返回 undefined。 */
 async function readPointerFile(path: string): Promise<FigureSourceCurrentPointer | undefined> {
   let text: string

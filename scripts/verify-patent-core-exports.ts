@@ -44,7 +44,7 @@ export interface PublicMarker {
 }
 
 /** Maximum number of exports that may carry a `@public` marker. */
-export const PUBLIC_EXPORT_BUDGET = 52
+export const PUBLIC_EXPORT_BUDGET = 58
 
 /** One name the root barrel exports. */
 export interface BarrelExport {

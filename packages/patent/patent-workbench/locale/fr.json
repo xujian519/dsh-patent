@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Atelier de figures de brevets",
+    "description": "Instantanés en lecture seule des dossiers de figures de brevets, médias de versions immuables et localisation des problèmes via une API Remote typée."
+  }
+}

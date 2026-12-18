@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Patent figure workbench",
+    "description": "Read-only view of patent case figures, PDIR structure, immutable previews, checks, and issue locations."
+  }
+}

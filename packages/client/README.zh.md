@@ -113,6 +113,7 @@ kind: "package-group"
 | [`ui-file-actions/`](ui-file-actions/README.zh.md) | Web 与 Desktop 的原始文件下载/另存及图片剪贴板操作 | `ctx.fileActions` |
 | [`ui-file-drag/`](ui-file-drag/README.zh.md) | 应用作用域内的文件拖放传递与本地化失败反馈 | `ctx.fileDrag` |
 | [`ui-patent-teams/`](ui-patent-teams/README.zh.md) | 把 PatentTeams 监视面带回 Web UI：一张持久团队卡片与固定的「团队」会话视图 | — |
+| [`ui-patent-workbench/`](ui-patent-workbench/README.zh.md) | 只读专利制图工作台会话视图：案件与 PDIR 树、不可变图面预览、检查与可定位问题 | — |
 
 -----
 

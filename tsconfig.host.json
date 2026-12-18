@@ -490,6 +490,7 @@
     { "path": "./packages/patent/patent-rule" },
     { "path": "./packages/patent/patent-document" },
     { "path": "./packages/patent/patent-filing" },
+    { "path": "./packages/patent/patent-workbench" },
     { "path": "./packages/patent/patent-fees" },
     { "path": "./packages/patent/patent-index-asset" },
     { "path": "./packages/patent/patent-deadline" },

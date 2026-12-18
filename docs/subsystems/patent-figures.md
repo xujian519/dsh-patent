@@ -163,6 +163,10 @@ A structure figure's manifest anchors carry `view`, the 3D source point, the pro
 
 `@deepseek-ai/dsh-patent-core` exports the version `WORKBENCH_DTO_V1` and the workbench contracts: `CaseSummary`, `FigureCaseSnapshot`, `FigureIssue`, `AnnotationPatchRequest`, and `AnnotationPatchResult`. Snapshots carry case and figure identity, `artifactRef`/`artifactDigest`, PDIR-S and optional PDIR-G with digests, delivered SVG and media digests, four-state check reports, issues with measured values and rule sources, source digests, and capability limits; requests bind the previous artifact, artifact digest and SVG digest, and results carry a new snapshot or a structured `WorkbenchError`. DTOs carry no secrets or arbitrary file paths: the Host resolves cases inside its confined root and alone writes sources, artifacts and approvals.
 
+## Workbench service
+
+`@deepseek-ai/dsh-patent-workbench` exposes the read-only `patentWorkbench` Remote namespace over a configured case root. It reads current and historical immutable artifacts, recomputes four-state checks through `buildPdirFigureChecks` without an approval shortcut, resolves issue regions from PDIR-G and specification paragraphs from re-readable sources, and rejects path traversal and cross-case references with stable `WorkbenchError` codes. `@deepseek-ai/dsh-client-ui-patent-workbench` registers the `patent-workbench` conversation view over that namespace: three columns for cases and the PDIR-S tree, shared-SVG original/abstract/reduced previews, and checks/issues/capabilities, with 50%–200% zoom, narrow-screen panel switching, localized empty and error states, and no write commands. Missing evidence reports `not_assessed`; B3 reduced-copy review, B4 finished-document review, and D4 coverage matrix remain unavailable and are displayed as explicit limitations.
+
 ## Related pages
 
 - [Patent subsystem](patent.md) — services, tools, and workflow manifests.

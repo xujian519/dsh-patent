@@ -1,0 +1,367 @@
+/**
+ * Pure view-model helpers for the read-only patent figure workbench.
+ * @module @deepseek-ai/dsh-client-ui-patent-workbench/client/workbench-model
+ */
+
+import type {
+  CaseSummary,
+  FigureCaseSnapshot,
+  FigureIssue,
+  WorkbenchCapabilityName,
+  WorkbenchErrorCode,
+  WorkbenchFigureChecks,
+  WorkbenchFigureMediaPayload,
+  WorkbenchFigureVersion,
+  WorkbenchSpecificationParagraph,
+} from '@deepseek-ai/dsh-patent-workbench/types'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PatentWorkbenchKey } from './locales.ts'
+
+/** Translate function for this plugin's namespace. */
+export type WorkbenchTranslate = PropsLocale<'patentWorkbench'>['t']
+
+/** Client error vocabulary: workbench domain codes plus transport/client failures. */
+export type WorkbenchClientErrorCode = WorkbenchErrorCode | 'TIMEOUT' | 'NETWORK'
+
+/** One client-side workbench failure. */
+export type WorkbenchClientError = {
+  readonly code: WorkbenchClientErrorCode
+  readonly message: string
+}
+
+/** Result branch used by every injected workbench call. */
+export type WorkbenchApiResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: WorkbenchClientError }
+
+type ArgsCall<Args extends readonly unknown[], T> = (
+  ...args: [...Args, AbortSignal?]
+) => Promise<WorkbenchApiResult<T>>
+
+/** Injected read-only workbench API consumed by the view. */
+export type WorkbenchApi = {
+  readonly listCases: ArgsCall<[], readonly CaseSummary[]>
+  readonly readCaseSummary: ArgsCall<[caseId: string], CaseSummary>
+  readonly listFigureVersions: ArgsCall<[caseId: string, figureId: string], readonly WorkbenchFigureVersion[]>
+  readonly readFigureSnapshot: ArgsCall<[caseId: string, figureId: string], FigureCaseSnapshot>
+  readonly readFigureVersionSnapshot: ArgsCall<[caseId: string, figureId: string, artifactRef: string], FigureCaseSnapshot>
+  readonly readFigureMedia: ArgsCall<[caseId: string, figureId: string], WorkbenchFigureMediaPayload>
+  readonly readFigureVersionMedia: ArgsCall<[caseId: string, figureId: string, artifactRef: string], WorkbenchFigureMediaPayload>
+  readonly readSpecificationParagraph: ArgsCall<[caseId: string, paragraphRef: string], WorkbenchSpecificationParagraph>
+}
+
+/** Component type reachable through the workbench DTO without a Host import. */
+export type WorkbenchComponent = FigureCaseSnapshot['pdir']['semantic']['document']['components'][number]
+
+/** Relation type reachable through the workbench DTO without a Host import. */
+export type WorkbenchRelation = FigureCaseSnapshot['pdir']['semantic']['document']['relations'][number]
+
+/** Geometry type reachable through the workbench DTO. */
+export type WorkbenchGeometry = NonNullable<FigureCaseSnapshot['pdir']['geometry']>
+
+/** One component tree node in the figure-scoped PDIR-S tree. */
+export type PdirTreeNode = {
+  readonly component: WorkbenchComponent
+  readonly children: readonly PdirTreeNode[]
+}
+
+/**
+ * Map a client failure to its localized message key.
+ * @param error - Client workbench failure.
+ * @returns Locale dictionary key for the error copy.
+ */
+export function errorCopyKey(error: WorkbenchClientError): PatentWorkbenchKey {
+  switch (error.code) {
+    case 'TIMEOUT':
+      return 'error.timeout'
+    case 'NETWORK':
+      return 'error.network'
+    case 'CASE_NOT_FOUND':
+      return 'error.caseNotFound'
+    case 'FIGURE_NOT_FOUND':
+      return 'error.figureNotFound'
+    case 'INVALID_CASE_ID':
+    case 'INVALID_FIGURE_ID':
+    case 'PATH_NOT_ALLOWED':
+    case 'CROSS_CASE_REFERENCE':
+    case 'INVALID_INPUT':
+    case 'INVALID_ANCHOR':
+    case 'ANCHOR_NOT_VISIBLE':
+    case 'EMPTY_NAME':
+    case 'OPERATION_NOT_ALLOWED':
+    case 'APPROVAL_REQUIRED':
+      return 'error.invalidRequest'
+    case 'ARTIFACT_UNREADABLE':
+    case 'SVG_HASH_MISMATCH':
+      return 'error.artifactCorrupt'
+    case 'STALE_VERSION':
+    case 'CONFLICT':
+      return 'error.versionMismatch'
+    default:
+      return 'error.generic'
+  }
+}
+
+/**
+ * Convert SVG text into a safe image data URL without inline HTML or script execution.
+ * @param svgText - SVG source text.
+ * @returns Data URL safe for an image element.
+ */
+export function svgDataUrl(svgText: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
+}
+
+/**
+ * Check whether a media payload belongs to the exact artifact version in the snapshot.
+ * @param snapshot - Loaded figure snapshot.
+ * @param media - Loaded media payload.
+ * @returns True when artifact ref, digest, and SVG digest all match.
+ */
+export function mediaMatchesSnapshot(snapshot: FigureCaseSnapshot, media: WorkbenchFigureMediaPayload): boolean {
+  return media.artifactRef === snapshot.artifactRef
+    && media.artifactDigest === snapshot.artifactDigest
+    && media.svgSha256 === snapshot.svgSha256
+}
+
+/** Percentage-position style of a highlight rectangle over the rendered SVG. */
+export type HighlightBox = {
+  readonly leftPercent: number
+  readonly topPercent: number
+  readonly widthPercent: number
+  readonly heightPercent: number
+}
+
+/**
+ * Convert a millimetre region into geometry-relative percentages, clamped to the canvas.
+ * @param region - Issue region in millimetres.
+ * @param geometry - Figure geometry with canvas dimensions.
+ * @returns Percentage highlight box, or undefined for an empty or invalid region.
+ */
+export function highlightBox(region: NonNullable<FigureIssue['location']['region']>, geometry: WorkbenchGeometry): HighlightBox | undefined {
+  if (geometry.widthMm <= 0 || geometry.heightMm <= 0) return undefined
+  const left = Math.max(0, Math.min(geometry.widthMm, region.xMm))
+  const top = Math.max(0, Math.min(geometry.heightMm, region.yMm))
+  const right = Math.max(left, Math.min(geometry.widthMm, region.xMm + region.widthMm))
+  const bottom = Math.max(top, Math.min(geometry.heightMm, region.yMm + region.heightMm))
+  if (right - left <= 0 || bottom - top <= 0) return undefined
+  return {
+    leftPercent: (left / geometry.widthMm) * 100,
+    topPercent: (top / geometry.heightMm) * 100,
+    widthPercent: ((right - left) / geometry.widthMm) * 100,
+    heightPercent: ((bottom - top) / geometry.heightMm) * 100,
+  }
+}
+
+/**
+ * Resolve the localized label key for a capability name.
+ * @param name - Workbench capability name.
+ * @returns Locale dictionary key.
+ */
+export function capabilityLabelKey(name: WorkbenchCapabilityName): PatentWorkbenchKey {
+  switch (name) {
+    case 'read-only':
+      return 'capability.read-only'
+    case 'restricted-edit':
+      return 'capability.restricted-edit'
+    case 'b3-reduced-copy-review':
+      return 'capability.b3-reduced-copy-review'
+    case 'b4-finished-document-review':
+      return 'capability.b4-finished-document-review'
+    case 'd4-coverage-matrix':
+      return 'capability.d4-coverage-matrix'
+    case 'mechanical-structure':
+      return 'capability.mechanical-structure'
+    case 'mechanical-assembly':
+      return 'capability.mechanical-assembly'
+    case 'electronic-delivery':
+      return 'capability.electronic-delivery'
+    case 'native-xml-delivery':
+      return 'capability.native-xml-delivery'
+    default:
+      return 'capability.reason.other'
+  }
+}
+
+/**
+ * Resolve the localized reason key for an unavailable capability.
+ * @param name - Workbench capability name.
+ * @returns Locale dictionary key.
+ */
+export function capabilityReasonKey(name: WorkbenchCapabilityName): PatentWorkbenchKey {
+  switch (name) {
+    case 'restricted-edit':
+      return 'capability.reason.restricted-edit'
+    case 'b3-reduced-copy-review':
+      return 'capability.reason.b3'
+    case 'b4-finished-document-review':
+      return 'capability.reason.b4'
+    case 'd4-coverage-matrix':
+      return 'capability.reason.d4'
+    default:
+      return 'capability.reason.other'
+  }
+}
+
+/** Ordered check rows rendered in the right panel. */
+export const CHECK_ROWS: readonly (readonly [keyof WorkbenchFigureChecks, PatentWorkbenchKey])[] = [
+  ['renderCheck', 'checks.renderCheck'],
+  ['annotationCheck', 'checks.annotationCheck'],
+  ['analysisComparison', 'checks.analysisComparison'],
+  ['reproducibilityCheck', 'checks.reproducibilityCheck'],
+  ['evidenceCheck', 'checks.evidenceCheck'],
+  ['deliveryReview', 'checks.deliveryReview'],
+  ['compliance', 'checks.compliance'],
+]
+
+/**
+ * Resolve the localized label key for a four-state status.
+ * @param status - Check status or explicit not-recorded marker.
+ * @returns Locale dictionary key.
+ */
+export function statusLabelKey(status: FigureCaseSnapshot['checks']['renderCheck']['status'] | 'not_recorded'): PatentWorkbenchKey {
+  switch (status) {
+    case 'passed':
+      return 'status.passed'
+    case 'failed':
+      return 'status.failed'
+    case 'not_assessed':
+      return 'status.not_assessed'
+    case 'not_applicable':
+      return 'status.not_applicable'
+    default:
+      return 'status.notRecorded'
+  }
+}
+
+/**
+ * Build the figure-scoped component tree from PDIR-S, keeping cycles finite.
+ * @param snapshot - Figure snapshot with PDIR-S.
+ * @returns Root component nodes in stable numeral order.
+ */
+export function pdirComponentTree(snapshot: FigureCaseSnapshot): readonly PdirTreeNode[] {
+  const figure = snapshot.pdir.semantic.figures.find(candidate => candidate.id === snapshot.figureId)
+  if (figure === undefined) return []
+  const included = new Set(figure.components)
+  const components = snapshot.pdir.semantic.document.components.filter(component => included.has(component.id))
+  const byId = new Map(components.map(component => [component.id, component]))
+  const children = new Map<string, WorkbenchComponent[]>()
+  const roots: WorkbenchComponent[] = []
+  for (const component of components) {
+    if (component.parent !== undefined && byId.has(component.parent) && component.parent !== component.id) {
+      const list = children.get(String(component.parent)) ?? []
+      list.push(component)
+      children.set(String(component.parent), list)
+    } else {
+      roots.push(component)
+    }
+  }
+  const build = (component: WorkbenchComponent, seen: ReadonlySet<string>): PdirTreeNode => {
+    const nextSeen = new Set(seen)
+    nextSeen.add(String(component.id))
+    const kids = (children.get(String(component.id)) ?? [])
+      .filter(child => !nextSeen.has(String(child.id)))
+      .sort(compareComponents)
+      .map(child => build(child, nextSeen))
+    return { component, children: kids }
+  }
+  return roots.sort(compareComponents).map(root => build(root, new Set()))
+}
+
+/**
+ * List relations belonging to the snapshot's figure.
+ * @param snapshot - Figure snapshot with PDIR-S.
+ * @returns Relations referenced by the figure.
+ */
+export function pdirFigureRelations(snapshot: FigureCaseSnapshot): readonly WorkbenchRelation[] {
+  const figure = snapshot.pdir.semantic.figures.find(candidate => candidate.id === snapshot.figureId)
+  if (figure === undefined) return []
+  const included = new Set(figure.relations)
+  return snapshot.pdir.semantic.document.relations.filter(relation => included.has(relation.id))
+}
+
+/** Stable component order: numeral then name. */
+function compareComponents(left: WorkbenchComponent, right: WorkbenchComponent): number {
+  const leftNumeral = left.numeral ?? ''
+  const rightNumeral = right.numeral ?? ''
+  if (leftNumeral !== rightNumeral) return leftNumeral.localeCompare(rightNumeral, undefined, { numeric: true })
+  return left.name.localeCompare(right.name)
+}
+
+/**
+ * Build a display label for a relation from endpoint numerals and names.
+ * @param snapshot - Figure snapshot with PDIR-S.
+ * @param relation - Relation to label.
+ * @returns Human-readable endpoint label.
+ */
+export function relationLabel(snapshot: FigureCaseSnapshot, relation: WorkbenchRelation): string {
+  const source = snapshot.pdir.semantic.document.components.find(component => component.id === relation.source)
+  const target = snapshot.pdir.semantic.document.components.find(component => component.id === relation.target)
+  return `${componentDisplayLabel(source)} → ${componentDisplayLabel(target)} (${relation.kind})`
+}
+
+/**
+ * Build a display label for one PDIR component using its numeral and name.
+ * @param component - Component to label, when present.
+ * @returns Numeral-prefixed name, or `?` for a missing component.
+ */
+export function componentDisplayLabel(component: WorkbenchComponent | undefined): string {
+  if (component === undefined) return '?'
+  if (component.numeral === undefined) return component.name
+  return `${component.numeral} ${component.name}`.trim()
+}
+
+/**
+ * Resolve the display label key for an application type.
+ * @param applicationType - Case application type.
+ * @returns Locale dictionary key.
+ */
+export function applicationLabelKey(applicationType: CaseSummary['applicationType']): PatentWorkbenchKey {
+  return applicationType === 'utility_model' ? 'application.utility_model' : 'application.invention'
+}
+
+/**
+ * Compute a highlight box for one PDIR component from PDIR-G geometry and anchors.
+ * @param snapshot - Figure snapshot with PDIR-G.
+ * @param componentId - Component identifier.
+ * @returns Percentage highlight box, or undefined when geometry lacks the component.
+ */
+export function componentHighlightBox(snapshot: FigureCaseSnapshot, componentId: string): HighlightBox | undefined {
+  const geometry = snapshot.pdir.geometry
+  if (geometry === undefined) return undefined
+  const points: { readonly xMm: number; readonly yMm: number }[] = []
+  const owned = geometry.elements.filter(element =>
+    element.owner.kind === 'component' && String(element.owner.id) === componentId)
+  const visible = owned.filter(element => element.role !== 'leader' && element.role !== 'numeral')
+  for (const element of visible.length > 0 ? visible : owned) points.push(...shapePoints(element.shape))
+  for (const anchor of geometry.anchors) {
+    if (String(anchor.componentId) === componentId) points.push(anchor.point)
+  }
+  if (points.length === 0) return undefined
+  const bounds = points.reduce((current, point) => ({
+    minX: Math.min(current.minX, point.xMm),
+    minY: Math.min(current.minY, point.yMm),
+    maxX: Math.max(current.maxX, point.xMm),
+    maxY: Math.max(current.maxY, point.yMm),
+  }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity })
+  if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.minY)
+    || !Number.isFinite(bounds.maxX) || !Number.isFinite(bounds.maxY)) return undefined
+  const pad = 1.5
+  return highlightBox({
+    xMm: Math.max(0, bounds.minX - pad),
+    yMm: Math.max(0, bounds.minY - pad),
+    widthMm: Math.max(0.5, Math.min(geometry.widthMm, bounds.maxX + pad) - Math.max(0, bounds.minX - pad)),
+    heightMm: Math.max(0.5, Math.min(geometry.heightMm, bounds.maxY + pad) - Math.max(0, bounds.minY - pad)),
+  }, geometry)
+}
+
+/** Extract points for a geometry shape for bounding boxes. */
+function shapePoints(shape: WorkbenchGeometry['elements'][number]['shape']): { readonly xMm: number; readonly yMm: number }[] {
+  if (shape.kind === 'line') return [shape.from, shape.to]
+  if (shape.kind === 'polyline') return [...shape.points]
+  if (shape.kind === 'text') return [shape.origin]
+  if (shape.kind === 'circle') {
+    const { xMm, yMm } = shape.center
+    return [{ xMm: xMm - shape.radiusMm, yMm: yMm - shape.radiusMm }, { xMm: xMm + shape.radiusMm, yMm: yMm + shape.radiusMm }]
+  }
+  return []
+}

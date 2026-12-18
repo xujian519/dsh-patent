@@ -235,6 +235,14 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'messageFeedback/list': 'owner-only', // owner message feedback
   'messageFeedback/put': 'owner-only', // owner message feedback
   'pluginInventory/list': 'owner-only', // owner plugin inventory
+  'patentWorkbench/listCases': 'owner-only', // owner case-root reading; not offered to share viewers
+  'patentWorkbench/listFigureVersions': 'owner-only', // owner case-root reading; not offered to share viewers
+  'patentWorkbench/readCaseSummary': 'owner-only', // owner case-root reading; not offered to share viewers
+  'patentWorkbench/readFigureMedia': 'owner-only', // owner case-root media; not offered to share viewers
+  'patentWorkbench/readFigureSnapshot': 'owner-only', // owner case-root snapshots; not offered to share viewers
+  'patentWorkbench/readFigureVersionMedia': 'owner-only', // owner historical case media; not offered to share viewers
+  'patentWorkbench/readFigureVersionSnapshot': 'owner-only', // owner historical case snapshots; not offered to share viewers
+  'patentWorkbench/readSpecificationParagraph': 'owner-only', // owner case specification text; not offered to share viewers
   'mcpManager/probe': 'owner-only', // owner MCP server management
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management

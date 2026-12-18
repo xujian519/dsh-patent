@@ -163,6 +163,10 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 `@deepseek-ai/dsh-patent-core` 导出版本号 `WORKBENCH_DTO_V1` 与工作台契约：`CaseSummary`、`FigureCaseSnapshot`、`FigureIssue`、`AnnotationPatchRequest` 与 `AnnotationPatchResult`。快照携带案件与图身份、`artifactRef`/`artifactDigest`、PDIR-S 与可选 PDIR-G 及其摘要、交付 SVG 与媒体摘要、四态检查报告、带实测值与规则来源的问题、来源摘要与能力限制；请求绑定旧 artifact、artifact 摘要与 SVG 摘要，结果返回新快照或结构化 `WorkbenchError`。DTO 不含密钥或任意文件路径：Host 在受限根内解析案件，并独占来源、制品与审批写入。
 
+## 工作台服务
+
+`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露只读的 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 重算四态检查且不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览，以及检查/问题/能力面板；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态，不调用任何写命令。缺证据显示 `not_assessed`；B3 缩印复核、B4 成品文档复核与 D4 覆盖矩阵仍不可用并作为明确限制展示。
+
 ## 相关页面
 
 - [专利子系统](patent.zh.md) —— 服务、工具与工作流 manifest。

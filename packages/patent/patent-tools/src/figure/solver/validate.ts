@@ -373,14 +373,51 @@ function assertIntersectsCanvas(bounds: Bounds, what: string, widthMm: number, h
 }
 
 /**
+ * 校验图元的呈现属性。
+ *
+ * 新求解结果（v2）必须显式声明填充、线型、可见性与文字锚点/方向；旧版布局
+ * 缺失的字段保持缺失，不在这里补默认值。文字专属字段不得出现在其他图元上。
+ * @param element - 待校验图元。
+ * @param requirePresentation - 是否要求完整的 v2 呈现属性。
+ * @throws FigureSolverError 字段缺失、成对字段只给一半或文字字段挂到非文字图元时。
+ */
+function assertPresentation(element: Geometry, requirePresentation: boolean): void {
+  const what = `图元 ${element.id}`
+  if (element.shape.kind === 'text') {
+    if ((element.textAnchor === undefined) !== (element.textDirection === undefined)) {
+      invalid(`${what} 的 textAnchor 与 textDirection 必须同时声明`)
+    }
+    if (requirePresentation && element.textAnchor === undefined) {
+      invalid(`${what} 必须声明 textAnchor 与 textDirection`)
+    }
+  } else if (element.textAnchor !== undefined || element.textDirection !== undefined) {
+    invalid(`${what} 只有文字图元可以声明 textAnchor 与 textDirection`)
+  }
+  if (requirePresentation && element.shape.kind !== 'raw'
+    && (element.fill === undefined || element.lineStyle === undefined)) {
+    invalid(`${what} 必须声明 fill 与 lineStyle`)
+  }
+  if (requirePresentation && element.visibility === undefined) {
+    invalid(`${what} 必须声明 visibility`)
+  }
+}
+
+/**
  * 校验全部图元。
  * @param figure - 本图。
  * @param elements - 候选图元。
  * @param widthMm - 画布宽。
  * @param heightMm - 画布高。
- * @throws FigureSolverError 图元为空、id 重复、归属或形状不合法，或图元越出画布时。
+ * @param requirePresentation - 是否要求完整的 v2 呈现属性。
+ * @throws FigureSolverError 图元为空、id 重复、归属、形状或呈现属性不合法，或图元越出画布时。
  */
-function assertElements(figure: PdirFigure, elements: readonly Geometry[], widthMm: number, heightMm: number): void {
+function assertElements(
+  figure: PdirFigure,
+  elements: readonly Geometry[],
+  widthMm: number,
+  heightMm: number,
+  requirePresentation: boolean,
+): void {
   if (elements.length === 0) invalid(`图 ${figure.id} 的布局至少需要一个图元`)
   const ids = new Set<string>()
   for (const element of elements) {
@@ -390,6 +427,7 @@ function assertElements(figure: PdirFigure, elements: readonly Geometry[], width
     if (element.appearance.stylePointer === '') {
       invalid(`图元 ${element.id} 的 appearance.stylePointer 不能为空`)
     }
+    assertPresentation(element, requirePresentation)
     assertOwner(figure, element)
     assertShape(element.shape, `图元 ${element.id}`)
     const bounds = shapeBounds(element.shape)
@@ -425,15 +463,20 @@ function assertAnchors(figure: PdirFigure, anchors: readonly GeometryAnchor[], w
  * 画布与全部坐标以毫米计；调用方不得在这里做单位换算或缩放。
  * @param figure - 待求解的图。
  * @param layout - 图型插件给出的候选布局。
+ * @param options - `requirePresentation` 为 true 时要求完整的 v2 呈现属性。
  * @throws FigureSolverError 画布非法、图元或锚点违反上述不变量时。
  */
-export function assertFigureLayout(figure: PdirFigure, layout: FigureLayout): void {
+export function assertFigureLayout(
+  figure: PdirFigure,
+  layout: FigureLayout,
+  options: { readonly requirePresentation?: boolean } = {},
+): void {
   if (!Number.isFinite(layout.widthMm) || layout.widthMm <= 0) {
     invalid(`图 ${figure.id} 的画布宽必须为正有限数（毫米）：${String(layout.widthMm)}`)
   }
   if (!Number.isFinite(layout.heightMm) || layout.heightMm <= 0) {
     invalid(`图 ${figure.id} 的画布高必须为正有限数（毫米）：${String(layout.heightMm)}`)
   }
-  assertElements(figure, layout.elements, layout.widthMm, layout.heightMm)
+  assertElements(figure, layout.elements, layout.widthMm, layout.heightMm, options.requirePresentation === true)
   assertAnchors(figure, layout.anchors, layout.widthMm, layout.heightMm)
 }

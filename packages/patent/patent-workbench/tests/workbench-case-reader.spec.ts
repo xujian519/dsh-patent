@@ -85,7 +85,7 @@ describe('WorkbenchCaseReader', () => {
       status: 'failed',
       measured: { value: 1.4, unit: 'mm' },
       locatable: true,
-      ruleSource: { ruleId: 'text-clearance', version: '1' },
+      ruleSource: { ruleId: 'text-clearance', version: '2' },
     })
     expect(clearance?.location.componentId).toBeDefined()
     expect(clearance?.location.viewId).toBe('view:fig-1')

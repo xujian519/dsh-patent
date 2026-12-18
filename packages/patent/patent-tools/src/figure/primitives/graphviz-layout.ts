@@ -7,7 +7,8 @@
  * `solver/providers/graphviz.ts`，这样渲染器的输出是坐标的唯一来源。
  *
  * 返回值保持 Graphviz 的点坐标与 y 轴向上；`bounds` 用来做画布换算。未知绘制
- * 指令（颜色、线型、字体声明）忽略，已知指令缺字段或类型不符时 fail loud。
+ * 指令（颜色、字体声明等）忽略，已知指令缺字段或类型不符时 fail loud；轮廓的
+ * 填充由大写/小写指令区分，线型由前导 `S` 指令保留。
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/graphviz-layout
  */
 
@@ -40,12 +41,18 @@ export type GraphvizText = {
   readonly align: GraphvizTextAlign
 }
 
-/** 一个轮廓绘制指令；填充信息不进入几何快照。 */
+/** Graphviz 轮廓的填充与线型；由绘制指令大小写和 `S` 指令给出。 */
+type GraphvizOutlineStyle = {
+  readonly fill: 'solid' | 'none'
+  readonly lineStyle: 'solid' | 'dashed' | 'dotted'
+}
+
+/** 一个轮廓绘制指令。 */
 export type GraphvizOutline =
-  | { readonly kind: 'polygon'; readonly points: readonly GraphvizPoint[] }
-  | { readonly kind: 'polyline'; readonly points: readonly GraphvizPoint[] }
-  | { readonly kind: 'ellipse'; readonly center: GraphvizPoint; readonly rxPt: number; readonly ryPt: number }
-  | { readonly kind: 'bezier'; readonly points: readonly GraphvizPoint[] }
+  | ({ readonly kind: 'polygon'; readonly points: readonly GraphvizPoint[] } & GraphvizOutlineStyle)
+  | ({ readonly kind: 'polyline'; readonly points: readonly GraphvizPoint[] } & GraphvizOutlineStyle)
+  | ({ readonly kind: 'ellipse'; readonly center: GraphvizPoint; readonly rxPt: number; readonly ryPt: number } & GraphvizOutlineStyle)
+  | ({ readonly kind: 'bezier'; readonly points: readonly GraphvizPoint[] } & GraphvizOutlineStyle)
 
 /** 一个 Graphviz 节点：DOT 节点 id、中心点与绘制结果。 */
 export type GraphvizNode = {
@@ -162,31 +169,69 @@ function requireText(record: JsonRecord, what: string): GraphvizText {
   }
 }
 
-/** 解析一条绘制指令；未知指令返回 undefined。 */
+/** 解析 `S` 指令的线型名称；`bold` 等不影响线型的修饰按实线处理。 */
+function graphvizLineStyle(style: string): GraphvizOutlineStyle['lineStyle'] {
+  const tokens = style.toLowerCase().split(',').map(token => token.trim())
+  if (tokens.includes('dashed')) return 'dashed'
+  if (tokens.includes('dotted')) return 'dotted'
+  return 'solid'
+}
+
+/** 解析一条绘制指令；未知指令返回空结果。 */
 function parseOp(
-  value: unknown,
+  record: JsonRecord,
+  op: string,
   what: string,
+  lineStyle: GraphvizOutlineStyle['lineStyle'],
 ): { readonly outline?: GraphvizOutline; readonly text?: GraphvizText } {
-  const record = requireRecord(value, what)
-  const op = requireString(record, 'op', what)
   switch (op) {
     case 'p':
     case 'P':
-      return { outline: { kind: 'polygon', points: requirePoints(record.points, `${what}的 points`) } }
+      return {
+        outline: {
+          kind: 'polygon',
+          points: requirePoints(record.points, `${what}的 points`),
+          fill: op === 'P' ? 'solid' : 'none',
+          lineStyle,
+        },
+      }
     case 'L':
-      return { outline: { kind: 'polyline', points: requirePoints(record.points, `${what}的 points`) } }
+      return {
+        outline: {
+          kind: 'polyline',
+          points: requirePoints(record.points, `${what}的 points`),
+          fill: 'none',
+          lineStyle,
+        },
+      }
     case 'b':
     case 'B':
-      return { outline: { kind: 'bezier', points: requirePoints(record.points, `${what}的 points`) } }
+      return {
+        outline: {
+          kind: 'bezier',
+          points: requirePoints(record.points, `${what}的 points`),
+          fill: op === 'B' ? 'solid' : 'none',
+          lineStyle,
+        },
+      }
     case 'e':
     case 'E': {
       const [xPt, yPt, rxPt, ryPt] = requireQuad(record.rect, `${what}的 rect`)
-      return { outline: { kind: 'ellipse', center: { xPt, yPt }, rxPt, ryPt } }
+      return {
+        outline: {
+          kind: 'ellipse',
+          center: { xPt, yPt },
+          rxPt,
+          ryPt,
+          fill: op === 'E' ? 'solid' : 'none',
+          lineStyle,
+        },
+      }
     }
     case 'T':
       return { text: requireText(record, what) }
     default:
-      // 颜色、线型、字体与填充等指令不影响 PDIR-G 的几何。
+      // 颜色、字体等指令不影响 PDIR-G 的几何与已记录的线型。
       return {}
   }
 }
@@ -197,14 +242,22 @@ type ParsedOps = {
   readonly texts: readonly GraphvizText[]
 }
 
-/** 依次解析多个绘制指令数组。 */
+/** 依次解析多个绘制指令数组；每个数组的 `S` 指令只影响其后的轮廓。 */
 function parseOps(record: JsonRecord, fields: readonly string[], what: string): ParsedOps {
   const outlines: GraphvizOutline[] = []
   const texts: GraphvizText[] = []
   for (const field of fields) {
     const ops = optionalArray(record, field, what)
+    let lineStyle: GraphvizOutlineStyle['lineStyle'] = 'solid'
     ops.forEach((op, index) => {
-      const parsed = parseOp(op, `${what}的 ${field} 第 ${String(index + 1)} 条指令`)
+      const opWhat = `${what}的 ${field} 第 ${String(index + 1)} 条指令`
+      const opRecord = requireRecord(op, opWhat)
+      const opName = requireString(opRecord, 'op', opWhat)
+      if (opName === 'S') {
+        lineStyle = graphvizLineStyle(requireString(opRecord, 'style', `${opWhat}的 S`))
+        return
+      }
+      const parsed = parseOp(opRecord, opName, opWhat, lineStyle)
       if (parsed.outline !== undefined) outlines.push(parsed.outline)
       if (parsed.text !== undefined) texts.push(parsed.text)
     })

@@ -168,7 +168,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 <a id="figure-evidence-chain"></a>
 ## 附图证据链
 
-`figure/` 模块保存附图流转过程中产生的记录。`pdir.ts` 声明 PDIR-S（案件级语义）与 PDIR-G（带归属的毫米几何）；`artifact.ts` 声明版本化附图制品，v2 承载语义、几何与证据链，v1 仅为迁移保留可读；`approval.ts` 为四类审批范围签发凭证并各自绑定摘要；`acceptance.ts` 记录单图的五项检查与交付复核、形式合规结论；`status.ts` 提供各门禁共用的四态词汇与排序规则；`verification.ts` 声明验收读取、检查复核与审批校验三项能力 seam，由 `patent-filing` 注入。版本化的 `workbench/` 契约导出版本号 `WORKBENCH_DTO_V1` 与 `CaseSummary`、`FigureCaseSnapshot`、`FigureIssue`、`AnnotationPatchRequest`、`AnnotationPatchResult`；它们携带身份、摘要、四态检查、问题与能力限制，不含密钥或任意文件路径。`./workbench-types` 子路径只再导出纯 PDIR、附图状态、标注补丁、验收与工作台 DTO 类型，使 Remote 边界无需加载 Host 运行时或 Agent/Session 声明即可引用它们。
+`figure/` 模块保存附图流转过程中产生的记录。`pdir.ts` 声明 PDIR-S（案件级语义）与 PDIR-G（带归属的毫米几何），PDIR-G 版本 2 记录类型化的填充、线型、可见性以及文字锚点与方向，缺版本或版本 1 的几何仍可读取且不补默认值；`artifact.ts` 声明版本化附图制品，v2 承载语义、几何与证据链，v1 仅为迁移保留可读；`approval.ts` 为四类审批范围签发凭证并各自绑定摘要；`acceptance.ts` 记录单图的五项检查与交付复核、形式合规结论；`status.ts` 提供各门禁共用的四态词汇与排序规则；`verification.ts` 声明验收读取、检查复核与审批校验三项能力 seam，由 `patent-filing` 注入。版本化的 `workbench/` 契约导出版本号 `WORKBENCH_DTO_V1` 与 `CaseSummary`、`FigureCaseSnapshot`、`FigureIssue`、`AnnotationPatchRequest`、`AnnotationPatchResult`；它们携带身份、摘要、四态检查、问题与能力限制，不含密钥或任意文件路径。`./workbench-types` 子路径只再导出纯 PDIR、附图状态、标注补丁、验收与工作台 DTO 类型，使 Remote 边界无需加载 Host 运行时或 Agent/Session 声明即可引用它们。
 
 身份始终是重算出的摘要。`digest.ts` 固定 canonical JSON，`recordDigest`、`receiptRef` 与 `artifactRef` 各自在省略该自引用字段后对载荷计算。存储的记录从不自证：读取方必须沿 `artifactRef` 读取制品并重跑检查，验收记录才具权威，因此陈旧或手写的记录不能把未检查的附图变成可交付件。记录格式也把「未检查」与「已检查且干净」分开：检查没有产出结果时 `aggregateFigureStatus` 报 `not_assessed`，写入方未提供的可选报告保持缺省并按未评估读取，空签名密钥被拒绝而不会产生任何调用方都能重算的签名，部署配置密钥后未签名的 receipt 一律校验失败。验收文件使用记录版本 2，逐图带 `evidenceGrade`（`pdir` 或 `basic`）与可选 `reviewCriteria`；版本 1 仍可读取，但只路由到完整 PDIR 校验，不会默认降级为 `basic`。
 

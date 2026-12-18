@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core'
+import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type { CaseId, FigureId, PdirGeometry } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { sanitizeId } from '../src/figure/dot-builder.ts'
 import {
@@ -267,6 +268,64 @@ describe('PDIR-S 投影往返', () => {
       steps: [{ id: 'start', label: '开始', next: [] }],
     })
     expect(recordOf(projectPdirInput(explicit.figure, explicit.document)).view_name).toBe('处理流程')
+  })
+
+  it('PDIR-G presentation changes alter canonical geometry digests', () => {
+    const base: PdirGeometry = {
+      version: 2,
+      figureId: 'figure:1' as FigureId,
+      widthMm: 10,
+      heightMm: 10,
+      elements: [
+        {
+          id: 'line',
+          owner: { kind: 'figure', id: 'figure:1' as FigureId },
+          role: 'outline',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 5, yMm: 5 } },
+          appearance: { stylePointer: '/lineWidthsMm/thin' },
+          fill: 'none',
+          lineStyle: 'solid',
+          visibility: 'visible',
+        },
+        {
+          id: 'label',
+          owner: { kind: 'figure', id: 'figure:1' as FigureId },
+          role: 'caption',
+          shape: { kind: 'text', origin: { xMm: 5, yMm: 8 }, text: '图1' },
+          appearance: { stylePointer: '/fonts/captionMm' },
+          fill: 'solid',
+          lineStyle: 'none',
+          textAnchor: 'middle',
+          textDirection: 'horizontal',
+          visibility: 'visible',
+        },
+      ],
+      anchors: [],
+    }
+    const variants: readonly PdirGeometry[] = [
+      base,
+      {
+        ...base,
+        elements: base.elements.map(element => element.id === 'line' ? { ...element, fill: 'solid' } : element),
+      },
+      {
+        ...base,
+        elements: base.elements.map(element => element.id === 'line' ? { ...element, lineStyle: 'dashed' } : element),
+      },
+      {
+        ...base,
+        elements: base.elements.map(element => element.id === 'label'
+          ? { ...element, textAnchor: 'end', textDirection: 'vertical-up' }
+          : element),
+      },
+      {
+        ...base,
+        elements: base.elements.map(element => element.id === 'label' ? { ...element, visibility: 'hidden' } : element),
+      },
+    ]
+    const texts = variants.map(variant => canonicalJson(variant))
+    expect(new Set(texts).size).toBe(variants.length)
+    expect(new Set(variants.map(variant => sha256Hex(canonicalJson(variant)))).size).toBe(variants.length)
   })
 
   it('rebuilds shape and labels from mutated PDIR instead of the stored input', () => {

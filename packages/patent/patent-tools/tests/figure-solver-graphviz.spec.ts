@@ -300,13 +300,18 @@ describe('M3-3 Graphviz 布局回写', () => {
     }
   })
 
-  it('状态图：初态为圆、终态为两个圆、圆角框为路径', async () => {
+  it('状态图：初态为实心圆、终态为两个圆、圆角框为空心路径', async () => {
     const { geometry } = await solve(STATE_TYPE_ID, stateInput())
     const initial = componentShape(geometry, 'init', 'circle')
     expect(initial).toHaveLength(1)
     const circle = initial[0]?.shape
     expect(circle?.kind).toBe('circle')
     if (circle?.kind === 'circle') expect(circle.radiusMm).toBeCloseTo(9 * MM_PER_PT, 6)
+    expect(initial[0]?.fill).toBe('solid')
+    expect(initial[0]?.lineStyle).toBe('solid')
+    expect(componentShape(geometry, 'idle', 'path')[0]?.fill).toBe('none')
+    expect(relationShapes(geometry, 'polyline').every(element => element.fill === 'solid')).toBe(true)
+    expect(geometry.version).toBe(2)
     expect(componentShape(geometry, 'init', 'text')).toHaveLength(0)
     expect(componentShape(geometry, 'idle', 'path')).toHaveLength(1)
     expect(componentShape(geometry, 'done', 'circle')).toHaveLength(2)
@@ -314,6 +319,7 @@ describe('M3-3 Graphviz 布局回写', () => {
     const labels = relationShapes(geometry, 'text')
     expect(labels).toHaveLength(1)
     expect(labels[0]?.shape.kind === 'text' ? labels[0].shape.text : undefined).toBe('完成')
+    expect(labels[0]?.textAnchor).toBe('middle')
   })
 
   it('框图：输入块为多边形、存储块为两条贝塞尔路径', async () => {
@@ -343,14 +349,14 @@ describe('M3-3 Graphviz 布局回写', () => {
     expect(geometry.anchors.map(anchor => anchor.componentId)).toEqual(['root', 'part'])
   })
 
-  it('文字对齐取文字框左边缘，短贝塞尔退化为折线', () => {
+  it('文字对齐保留基线锚点与文字锚点，短贝塞尔退化为折线', () => {
     const pdir = approvedPdir(FLOWCHART_TYPE_ID, flowchartInput())
     const layout = syntheticLayout(
       [
         {
           id: 'start',
           center: { xPt: 10, yPt: 20 },
-          outlines: [{ kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 10, yPt: 0 }] }],
+          outlines: [{ kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 10, yPt: 0 }], fill: 'none', lineStyle: 'solid' }],
           texts: [
             { text: 'L', xPt: 10, yPt: 20, widthPt: 10, align: 'l' },
             { text: 'R', xPt: 30, yPt: 20, widthPt: 10, align: 'r' },
@@ -363,8 +369,9 @@ describe('M3-3 Graphviz 布局回写', () => {
     const texts = result.elements.filter(element => element.shape.kind === 'text')
     expect(texts.map(element => element.shape.kind === 'text' ? element.shape.origin.xMm : undefined)).toEqual([
       10 * MM_PER_PT,
-      20 * MM_PER_PT,
+      30 * MM_PER_PT,
     ])
+    expect(texts.map(element => element.textAnchor)).toEqual(['start', 'end'])
     const path = result.elements.find(element => element.shape.kind === 'path')
     expect(path?.shape.kind === 'path' ? path.shape.d : '').toContain(' L ')
   })
@@ -376,7 +383,7 @@ describe('M3-3 Graphviz 布局回写', () => {
         {
           id: 's1',
           center: { xPt: 10, yPt: 20 },
-          outlines: [{ kind: 'polyline', points: [{ xPt: 0, yPt: 0 }, { xPt: 10, yPt: 0 }] }],
+          outlines: [{ kind: 'polyline', points: [{ xPt: 0, yPt: 0 }, { xPt: 10, yPt: 0 }], fill: 'none', lineStyle: 'solid' }],
           texts: [],
         },
       ],
@@ -578,7 +585,37 @@ describe('M3-3 Graphviz 布局解析边界', () => {
       edges: [],
     }))
     expect(layout.nodes[0]?.outlines.map(outline => outline.kind)).toEqual(['polyline', 'bezier'])
+    expect(layout.nodes[0]?.outlines.map(outline => outline.fill)).toEqual(['none', 'solid'])
     expect(layout.nodes[0]?.texts.map(text => text.align)).toEqual(['l', 'r'])
+  })
+
+  it('保留 S 指令线型与大小写填充，缺少 style 的 S 指令失败', () => {
+    const layout = parseGraphvizLayout(JSON.stringify({
+      bb: '0,0,100,100',
+      objects: [{
+        name: 'a',
+        pos: '10,20',
+        _draw_: [
+          { op: 'S', style: 'dashed' },
+          { op: 'b', points: [[0, 0], [1, 1], [2, 2], [3, 3]] },
+          { op: 'S', style: 'dotted,rounded' },
+          { op: 'e', rect: [5, 5, 2, 2] },
+          { op: 'S', style: 'solid' },
+          { op: 'p', points: [[0, 0], [1, 0], [1, 1]] },
+          { op: 'S', style: 'bold,rounded' },
+          { op: 'P', points: [[0, 0], [1, 0], [1, 1]] },
+        ],
+      }],
+      edges: [],
+    }))
+    expect(layout.nodes[0]?.outlines.map(outline => outline.fill)).toEqual(['none', 'none', 'none', 'solid'])
+    expect(layout.nodes[0]?.outlines.map(outline => outline.lineStyle))
+      .toEqual(['dashed', 'dotted', 'solid', 'solid'])
+    expect(() => parseGraphvizLayout(JSON.stringify({
+      bb: '0,0,100,100',
+      objects: [{ name: 'a', pos: '10,20', _draw_: [{ op: 'S' }] }],
+      edges: [],
+    }))).toThrow(/style 必须是字符串/)
   })
 })
 
@@ -591,10 +628,12 @@ describe('M3-3 布局回写分支', () => {
         id: 's1',
         center: { xPt: 5, yPt: 5 },
         outlines: [
-          { kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }] },
+          { kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }], fill: 'none', lineStyle: 'solid' },
           {
             kind: 'bezier',
             points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }],
+            fill: 'none',
+            lineStyle: 'solid',
           },
           {
             kind: 'bezier',
@@ -602,8 +641,10 @@ describe('M3-3 布局回写分支', () => {
               { xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 },
               { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }, { xPt: 5, yPt: 5 },
             ],
+            fill: 'none',
+            lineStyle: 'solid',
           },
-          { kind: 'ellipse', center: { xPt: 5, yPt: 5 }, rxPt: 5, ryPt: 3 },
+          { kind: 'ellipse', center: { xPt: 5, yPt: 5 }, rxPt: 5, ryPt: 3, fill: 'none', lineStyle: 'solid' },
         ],
         texts: [],
       }],
@@ -614,7 +655,7 @@ describe('M3-3 布局回写分支', () => {
         id: 's1',
         center: { xPt: 5, yPt: 5 },
         outlines: [
-          { kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }] },
+          { kind: 'bezier', points: [{ xPt: 0, yPt: 0 }, { xPt: 1, yPt: 1 }, { xPt: 2, yPt: 2 }, { xPt: 3, yPt: 3 }, { xPt: 4, yPt: 4 }], fill: 'none', lineStyle: 'solid' },
         ],
         texts: [],
       }],

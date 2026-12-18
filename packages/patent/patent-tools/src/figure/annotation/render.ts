@@ -9,6 +9,7 @@ import type {
   AnnotationPatch,
   DrawingArtifact,
   Geometry,
+  GeometryLineStyle,
   PdirFigure,
   PdirGeometry,
   PdirSemantic,
@@ -114,10 +115,19 @@ function assertNarrowPatch(patch: AnnotationPatch): void {
   }
 }
 
+/** 线型的规范虚线节奏（毫米）；与旧 SVG 通路的返回消息虚线一致。 */
+const DASH_PATTERNS: Partial<Record<GeometryLineStyle, string>> = {
+  dashed: '1.5 1',
+  dotted: '0.5 1',
+  'dash-dot': '8 2 0.4 2',
+}
+
 /**
  * 把 PDIR-G 序列化为独立 SVG。
  *
- * 图元顺序、坐标与体例指针逐项保留；本函数不做布局、碰撞或锚点选择。
+ * 图元顺序、坐标、体例指针与类型化呈现属性逐项保留；隐藏图元不输出。旧版
+ * 缺少呈现属性的图元按原序列化结果写出（空心、实线、文字默认锚点），不伪造
+ * 新版本样式。本函数不做布局、碰撞或锚点选择。
  * @param geometry - 已求解 PDIR-G。
  * @param figure - 对应 PDIR-S 图；用于标注身份。
  * @param style - 已解析体例。
@@ -131,7 +141,10 @@ export function renderPdirGeometry(
 ): string {
   const width = fmt(geometry.widthMm)
   const height = fmt(geometry.heightMm)
-  const body = geometry.elements.map(element => renderElement(element, figure, style)).join('\n')
+  const body = geometry.elements.flatMap((element) => {
+    const rendered = renderElement(element, figure, style)
+    return rendered === undefined ? [] : [rendered]
+  }).join('\n')
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="0 0 ${width} ${height}">`,
@@ -148,20 +161,37 @@ function indent(body: string): string {
   return body.split('\n').map(line => `    ${line}`).join('\n')
 }
 
-/** 序列化单个图元。 */
-function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyle): string {
+/**
+ * 序列化单个图元。
+ * @param element - PDIR-G 图元。
+ * @param figure - 对应 PDIR-S 图。
+ * @param style - 已解析体例。
+ * @returns SVG 片段；隐藏图元返回 undefined。
+ */
+function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyle): string | undefined {
+  if (element.visibility === 'hidden') return undefined
   const identity = svgIdentityAttributes(svgIdentityForGeometry(element, figure.annotations))
   const shape = element.shape
   if (shape.kind === 'text') {
     const fontSize = resolveNumber(style, element.appearance.stylePointer)
+    const anchor = element.textAnchor === undefined ? '' : ` text-anchor="${element.textAnchor}"`
+    const direction = element.textDirection === 'vertical-up'
+      ? ` transform="rotate(-90 ${fmt(shape.origin.xMm)} ${fmt(shape.origin.yMm)})"`
+      : ''
     return `<text x="${fmt(shape.origin.xMm)}" y="${fmt(shape.origin.yMm)}" fill="#000000" stroke="none"`
-      + ` font-family="${escapeXmlAttribute(style.fonts.family)}" font-size="${fmt(fontSize)}"`
+      + ` font-family="${escapeXmlAttribute(style.fonts.family)}" font-size="${fmt(fontSize)}"${anchor}${direction}`
       + ` data-dsh-role="${element.role}"${identity}>`
       + `${escapeXmlAttribute(shape.text)}</text>`
   }
   const strokeWidth = resolveNumber(style, element.appearance.stylePointer)
+  const fill = element.fill === 'solid' ? '#000000' : 'none'
+  const lineStyle = element.lineStyle ?? 'solid'
+  const dash = DASH_PATTERNS[lineStyle]
+  const stroke = lineStyle === 'none'
+    ? ' stroke="none"'
+    : ` stroke="#000000"${dash === undefined ? '' : ` stroke-dasharray="${dash}"`} stroke-width="${fmt(strokeWidth)}"`
   const hatch = element.hatchGroup === undefined ? '' : ` data-dsh-hatch-group="${String(element.hatchGroup)}"`
-  const attrs = ` fill="none" stroke="#000000" stroke-width="${fmt(strokeWidth)}"`
+  const attrs = ` fill="${fill}"${stroke}`
     + ` data-dsh-role="${element.role}"${hatch}${identity}`
   switch (shape.kind) {
     case 'line':

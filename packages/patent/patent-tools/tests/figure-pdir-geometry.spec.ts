@@ -39,6 +39,20 @@ function textElement(overrides: Record<string, unknown> = {}): Record<string, un
   }
 }
 
+const TEXT_PRESENTATION = {
+  fill: 'solid',
+  lineStyle: 'none',
+  textAnchor: 'middle',
+  textDirection: 'vertical-up',
+  visibility: 'visible',
+}
+
+const LINE_PRESENTATION = {
+  fill: 'none',
+  lineStyle: 'solid',
+  visibility: 'visible',
+}
+
 function anchor(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'a1',
@@ -173,6 +187,130 @@ describe('PDIR-G shape validation', () => {
     expectShape((value) => { value['anchors'] = [anchor({ point: { xMm: 0 } })] }, /point\.yMm/)
     expectShape((value) => { value['anchors'] = [anchor({ visibility: 'x' })] }, /visibility/)
     expectShape((value) => { value['anchors'] = [anchor({ source: 'x' })] }, /source/)
+  })
+})
+
+describe('PDIR-G version and presentation', () => {
+  it('reads version 2 typed presentation attributes and raw visibility', () => {
+    const value = {
+      ...valid(),
+      version: 2,
+      elements: [
+        textElement(TEXT_PRESENTATION),
+        {
+          id: 'e2',
+          owner: { kind: 'figure', id: FIGURE },
+          role: 'outline',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+          appearance: { stylePointer: '#/l' },
+          ...LINE_PRESENTATION,
+          lineStyle: 'dash-dot',
+        },
+        {
+          id: 'e3',
+          owner: { kind: 'figure', id: FIGURE },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<rect width="1" height="1"/>' },
+          appearance: { stylePointer: '#/d' },
+          visibility: 'visible',
+        },
+      ],
+    }
+    const parsed = parse(value)
+    expect(parsed.version).toBe(2)
+    expect(parsed.elements[0]).toMatchObject(TEXT_PRESENTATION)
+    expect(parsed.elements[1]).toMatchObject({ ...LINE_PRESENTATION, lineStyle: 'dash-dot' })
+    expect(parsed.elements[2]).toEqual({
+      id: 'e3',
+      owner: { kind: 'figure', id: FIGURE },
+      role: 'decoration',
+      shape: { kind: 'raw', svg: '<rect width="1" height="1"/>' },
+      appearance: { stylePointer: '#/d' },
+      visibility: 'visible',
+    })
+  })
+
+  it('keeps legacy geometry unversioned without fabricating presentation fields', () => {
+    const parsed = parse({ ...valid(), elements: [textElement()] })
+    expect(parsed.version).toBeUndefined()
+    expect(parsed.elements[0]).not.toHaveProperty('fill')
+    expect(parsed.elements[0]).not.toHaveProperty('lineStyle')
+    expect(parsed.elements[0]).not.toHaveProperty('textAnchor')
+    expect(parsed.elements[0]).not.toHaveProperty('textDirection')
+    expect(parsed.elements[0]).not.toHaveProperty('visibility')
+    const explicitV1 = parse({ ...valid(), version: 1, elements: [textElement(TEXT_PRESENTATION)] })
+    expect(explicitV1.version).toBe(1)
+    expect(explicitV1.elements[0]).toMatchObject(TEXT_PRESENTATION)
+  })
+
+  it('rejects unknown versions and incomplete v2 presentation', () => {
+    for (const version of [0, 3, '2']) {
+      expectShape((value) => { value['version'] = version }, /version 必须是 1 或 2/)
+    }
+    expectShape((value) => {
+      value['version'] = 2
+      value['elements'] = [textElement()]
+    }, /必须声明 textAnchor 与 textDirection/)
+    expectShape((value) => {
+      value['version'] = 2
+      value['elements'] = [{ ...textElement({ fill: 'none' }), textAnchor: 'start' }]
+    }, /必须同时声明/)
+    expectShape((value) => {
+      value['elements'] = [{
+        id: 'e2',
+        owner: { kind: 'figure', id: FIGURE },
+        role: 'outline',
+        shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+        appearance: { stylePointer: '#/l' },
+        textAnchor: 'start',
+      }]
+    }, /只有文字图元/)
+    expectShape((value) => {
+      value['version'] = 2
+      value['elements'] = [{
+        id: 'e2',
+        owner: { kind: 'figure', id: FIGURE },
+        role: 'outline',
+        shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+        appearance: { stylePointer: '#/l' },
+        fill: 'none',
+        visibility: 'visible',
+      }]
+    }, /必须声明 fill 与 lineStyle/)
+    expectShape((value) => {
+      value['version'] = 2
+      value['elements'] = [{
+        id: 'e2',
+        owner: { kind: 'figure', id: FIGURE },
+        role: 'outline',
+        shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+        appearance: { stylePointer: '#/l' },
+        lineStyle: 'solid',
+        visibility: 'visible',
+      }]
+    }, /必须声明 fill 与 lineStyle/)
+    expectShape((value) => {
+      value['version'] = 2
+      value['elements'] = [{
+        id: 'e2',
+        owner: { kind: 'figure', id: FIGURE },
+        role: 'outline',
+        shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+        appearance: { stylePointer: '#/l' },
+        ...LINE_PRESENTATION,
+        visibility: undefined,
+      }]
+    }, /必须声明 visibility/)
+    expectShape((value) => {
+      value['version'] = 2
+      value['elements'] = [textElement({ ...TEXT_PRESENTATION, fill: 'gray' })]
+    }, /fill 必须是/)
+    expectShape((value) => {
+      value['elements'] = [textElement({ fill: 'none', lineStyle: 'solid', visibility: 'visible', textAnchor: 'start' })]
+    }, /textAnchor 与 textDirection 必须同时声明/)
+    expectShape((value) => {
+      value['elements'] = [textElement({ ...TEXT_PRESENTATION, textDirection: 'down' })]
+    }, /textDirection 必须是/)
   })
 })
 

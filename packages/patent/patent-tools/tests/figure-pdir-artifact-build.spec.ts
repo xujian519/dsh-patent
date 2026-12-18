@@ -156,6 +156,14 @@ describe('PDIR artifact build', () => {
       expect(built.artifact.chain.checkedSvgSha256).toBe(built.svgSha256)
       expect(built.artifact.pdir.document.semanticConfirmation?.approvalReceiptRef).toBe(RECEIPT_REF)
       expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/[0-9a-f]{64}\.geometry\.json$/)
+      expect(built.artifact.engine.version).toBe('2')
+      const writtenGeometry = JSON.parse(readFileSync(built.geometryPath, 'utf8')) as {
+        version: number
+        elements: readonly { fill?: string; lineStyle?: string; visibility?: string }[]
+      }
+      expect(writtenGeometry.version).toBe(2)
+      expect(writtenGeometry.elements.every(element =>
+        element.fill !== undefined && element.lineStyle !== undefined && element.visibility === 'visible')).toBe(true)
       expect(built.artifact.supportingEvidence.map(source => source.mediaType).sort())
         .toEqual(['application/json', 'image/svg+xml'])
       const stored = await getArtifact(caseDir, built.artifactRef)
@@ -176,6 +184,37 @@ describe('PDIR artifact build', () => {
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
+  })
+
+  it('changes style and artifact digests when the resolved style changes', async () => {
+    const caseDir = makeTempDir()
+    const fixed = {
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: SECTION_INPUT,
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename: 'fig1',
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+    }
+    const baseStyle = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    const changedStyle = resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'electrical.circuit',
+      caseLayer: { file: 'case.yml', value: { fonts: { bodyMm: 3.6 } } },
+    })
+    const first = await buildPdirFigureArtifact({ ...fixed, style: baseStyle })
+    const second = await buildPdirFigureArtifact({ ...fixed, style: changedStyle })
+    expect(second.artifact.styleRef.digest).not.toBe(first.artifact.styleRef.digest)
+    expect(second.artifact.digests.artifactDigest).not.toBe(first.artifact.digests.artifactDigest)
+    expect(second.artifactRef).not.toBe(first.artifactRef)
+    expect(second.svgText).not.toBe(first.svgText)
   })
 
   it('keeps prior figure sources readable after rebuilding the same figure', async () => {

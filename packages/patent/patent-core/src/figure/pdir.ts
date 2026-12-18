@@ -295,6 +295,24 @@ export type PdirSemantic = {
 /** 图面毫米坐标；Solver 是唯一写入者。 */
 export type Point = { readonly xMm: number; readonly yMm: number }
 
+/** PDIR-G 版本；`2` 携带类型化呈现属性，缺省或 `1` 是未携带呈现属性的历史版本。 */
+export type PdirGeometryVersion = 1 | 2
+
+/** 图元填充：`solid` 为黑色实心，`none` 为空心。 */
+export type GeometryFill = 'solid' | 'none'
+
+/** 图元线型：实线、虚线、点线、点划线或不描边。 */
+export type GeometryLineStyle = 'solid' | 'dashed' | 'dotted' | 'dash-dot' | 'none'
+
+/** 文字水平锚点；与 SVG `text-anchor` 同义。 */
+export type GeometryTextAnchor = 'start' | 'middle' | 'end'
+
+/** 文字方向：水平自左向右，或绕原点逆时针旋转 90° 自下而上。 */
+export type GeometryTextDirection = 'horizontal' | 'vertical-up'
+
+/** 图元可见性：隐藏图元不绘制，也不参与遮挡判定。 */
+export type GeometryVisibility = 'visible' | 'hidden'
+
 /** 一个几何图元的形状；不含描边、字号等体例值。 */
 export type Shape =
   | { readonly kind: 'line'; readonly from: Point; readonly to: Point }
@@ -352,6 +370,8 @@ export type GeometryAnchor = {
 
 /** 一张附图的 PDIR-G。 */
 export type PdirGeometry = {
+  /** 缺省按历史版本读取；新求解结果写 `2` 并带齐呈现属性。 */
+  readonly version?: PdirGeometryVersion
   readonly figureId: FigureId
   readonly widthMm: number
   readonly heightMm: number
@@ -384,4 +404,13 @@ export type Geometry = {
   readonly shape: Shape
   /** 指向 `DrawingStyle` 的档位；渲染前解析。 */
   readonly appearance: AppearanceRef
+  /**
+   * 呈现属性；`raw` 图元由片段自带样式，不记录填充与线型。
+   * 旧版 PDIR-G 缺省这些字段，读取方不得用默认值冒充已记录样式。
+   */
+  readonly fill?: GeometryFill
+  readonly lineStyle?: GeometryLineStyle
+  readonly textAnchor?: GeometryTextAnchor
+  readonly textDirection?: GeometryTextDirection
+  readonly visibility?: GeometryVisibility
 }

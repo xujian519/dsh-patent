@@ -64,9 +64,10 @@ export function solveFigure(
   assertSemanticApproved(pdir)
   const resolvedStyle = style ?? resolveDrawingStyle({ office: 'cnipa', typeId: provider.typeId })
   const layout = provider.layout({ figure, document: pdir.document, style: resolvedStyle })
-  assertFigureLayout(figure, layout)
+  assertFigureLayout(figure, layout, { requirePresentation: true })
   return {
     geometry: {
+      version: 2,
       figureId: figure.id,
       widthMm: layout.widthMm,
       heightMm: layout.heightMm,

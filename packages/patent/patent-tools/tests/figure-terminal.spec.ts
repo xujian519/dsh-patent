@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { CaseId, FigureId, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
 import type { TerminalRule } from '../src/figure/drawing-style.ts'
 import { FigureSolverError } from '../src/figure/solver/contracts.ts'
 import { materialThicknessMm, solveTerminal } from '../src/figure/solver/terminal.ts'
 import type { TerminalMaterial, TerminalRequest } from '../src/figure/solver/terminal.ts'
+import { compilePdir } from '../src/figure/pdir/compile.ts'
+import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
+import { SECTION_LAYOUT_PROVIDER } from '../src/figure/solver/providers/section.ts'
+import { solveFigure } from '../src/figure/solver/solve.ts'
+import { renderPdirGeometry } from '../src/figure/annotation/render.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 
 /** M3-6：端子按材料区域选型，圆点/箭头与失败判据。 */
 
@@ -286,5 +294,46 @@ describe('solveTerminal 输入校验', () => {
     expect(() => solveTerminal(request({ direction: { x: 0, y: 0 } }))).toThrow(/零向量/)
     expect(() => solveTerminal(request({ direction: { x: Number.POSITIVE_INFINITY, y: 0 } })))
       .toThrow(/方向必须是有限数/)
+  })
+})
+
+describe('端子呈现属性', () => {
+  it('剖视图的实心端子记录实心填充且不描边，渲染与旧通路一致', () => {
+    const figureId = brandString<FigureId>('figure:terminal')
+    const compiled = compilePdir({
+      caseId: brandString<CaseId>('case:terminal'),
+      applicationType: 'invention',
+      figures: [{
+        figureId,
+        figureNumber: 1,
+        typeId: 'mechanical.section',
+        input: {
+          figure_type: 'cross_section',
+          sections: {
+            parts: [{ label: '壳体', outline: [[0, 0], [20, 0], [20, 10], [0, 10]], hatch: 'none' }],
+            labels: [{ text: '1', at: [10, -6], from: [10, 0] }],
+          },
+        },
+      }],
+    })
+    const pdir: PdirSemantic = {
+      ...compiled,
+      document: {
+        ...compiled.document,
+        semanticConfirmation: {
+          status: 'approved',
+          semanticDigest: caseSemanticDigest(compiled),
+          approvalReceiptRef: `figure_review@${'a'.repeat(64)}`,
+        },
+      },
+    }
+    const figure = pdir.figures[0]
+    if (figure === undefined) throw new Error('缺少剖视图')
+    const { geometry } = solveFigure(pdir, figureId, SECTION_LAYOUT_PROVIDER)
+    const terminal = geometry.elements.find(element => element.role === 'symbol')
+    expect(terminal).toMatchObject({ fill: 'solid', lineStyle: 'none', visibility: 'visible' })
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.section' })
+    const svg = renderPdirGeometry(geometry, figure, style.style)
+    expect(svg).toContain('fill="#000000" stroke="none" data-dsh-role="symbol"')
   })
 })

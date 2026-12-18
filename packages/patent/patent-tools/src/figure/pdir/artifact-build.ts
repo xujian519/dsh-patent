@@ -61,7 +61,7 @@ import {
 import type { FigureSourceCurrentPointer, FigureSourcePointerRef } from './source-store.ts'
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
-export const PDIR_ARTIFACT_ENGINE_VERSION = '1'
+export const PDIR_ARTIFACT_ENGINE_VERSION = '2'
 
 /** 图型能否进入正式求解；`reason` 说明缺什么。 */
 export type PdirSolverReadiness = {

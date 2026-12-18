@@ -24,6 +24,7 @@ it('StageHandlerRegistry：缺少 name 抛错（构造函数经 register 覆盖�
 
 it('collectStateText：skipKey 过滤与数组块', () => {
   expect(collectStateText({ a: 'text' }, { skipKey: key => key === 'a' })).toBe('')
+  expect(collectStateText({ a: 'text', b: 'keep' }, { skipKey: key => key === 'a' })).toBe('## b\nkeep')
   expect(collectStateText({ list: ['x', 'y'] })).toBe('## list\n[\n  "x",\n  "y"\n]')
 })
 

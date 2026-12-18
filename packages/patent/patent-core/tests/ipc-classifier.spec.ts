@@ -69,6 +69,7 @@ describe('ipc-classifier', () => {
     expect(top.noveltyImplications).toBeDefined()
     expect(top.noveltyImplications!.length).toBeGreaterThan(0)
     expect(top.noveltyImplications!.length).toBeLessThanOrEqual(3)
+    expect(top.noveltyImplications).toEqual(getIpcDomain('G')!.inventivenessFocus.slice(0, 3))
   })
 
   it('returns the default B section with low confidence when nothing matches', () => {

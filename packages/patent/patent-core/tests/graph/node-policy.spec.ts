@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { StageCancelledError } from '@deepseek-ai/dsh-patent-core'
 import { runNodeWithPolicy } from '../../src/graph/node-policy.ts'
 import type { GraphNode, StateDelta } from '../../src/graph/types.ts'
@@ -37,17 +37,33 @@ it('runNodeWithPolicy: 重试耗尽返回失败', async () => {
 })
 
 it('runNodeWithPolicy: 超时跨重试截断（总时长含重试）', async () => {
-  let calls = 0
-  const slow: GraphNode = async () => {
-    calls += 1
-    await new Promise(resolve => setTimeout(resolve, 50))
-    return { key: 'late' }
+  vi.useFakeTimers()
+  try {
+    let calls = 0
+    const slow: GraphNode = async () => {
+      calls += 1
+      if (calls === 1) throw new Error('first')
+      await new Promise<void>(() => {})
+      return { key: 'never' }
+    }
+    let settled = false
+    const pending = runNodeWithPolicy(slow, { maxRetries: 3, timeoutMs: 100, retryDelayMs: 10 }, { state: {} })
+    void pending.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toBe(1)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(calls).toBe(2)
+    await vi.advanceTimersByTimeAsync(89)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toBe(true)
+    const outcome = await pending
+    expect(outcome.ok).toBe(false)
+    expect(calls).toBe(2)
+    if (!outcome.ok) expect((outcome.error as Error).message).toContain('超时')
+  } finally {
+    vi.useRealTimers()
   }
-  const outcome = await runNodeWithPolicy(slow, { maxRetries: 3, timeoutMs: 30, retryDelayMs: 1 }, { state: {} })
-  expect(outcome.ok).toBe(false)
-  // 超时后不再重试：仅 1 次调用。
-  expect(calls).toBe(1)
-  if (!outcome.ok) expect(outcome.error instanceof Error).toBe(true)
 })
 
 it('runNodeWithPolicy: 超时注入 AbortSignal（节点可感知）', async () => {

@@ -6,9 +6,14 @@ import { runNodeWithPolicy } from '../../src/graph/node-policy.ts'
 registerBuiltinAtoms()
 
 it('runNodeWithPolicy：重试间隔越过总时长时第二轮回合即超时', async () => {
-  const fastFail = async (): Promise<GraphState> => { throw new Error('fast') }
+  let calls = 0
+  const fastFail = async (): Promise<GraphState> => {
+    calls += 1
+    throw new Error('fast')
+  }
   const outcome = await runNodeWithPolicy(fastFail, { maxRetries: 1, retryDelayMs: 100, timeoutMs: 20 }, { state: {} })
   expect(outcome.ok).toBe(false)
+  expect(calls).toBe(1)
   expect((outcome as { error: Error }).error.message).toMatch(/fast/)
 })
 

@@ -88,19 +88,35 @@ it('黑板：chains/addReasoningChain/constraints/getConfirmedRules 与序列化
     confirmedRules: { entries: [{ rule: { articleId: 'A', articleName: '法条', requirement: 'must', description: 'd' }, status: 'confirmed' }], confirmedAt: 'T6' },
   }), () => 'NOW')
   expect(restored.technicalField).toBe('')
+  expect(restored.caseId).toBe('c2')
+  expect(restored.caseType).toBe('t2')
+  expect(restored.createdAt).toBe('T3')
+  expect(restored.updatedAt).toBe('T4')
   expect(restored.getArticleJudgment('A')?.satisfied).toBe(true)
   expect(restored.isLocked()).toBe(true)
   expect(restored.getConfirmedRules()?.confirmedAt).toBe('T6')
   expect(restored.chains().length).toBe(1)
   expect(restored.constraints().length).toBe(1)
+  expect(restored.allFacts()).toEqual([
+    { id: 'F1', source: 'user_text', content: 'x', confidence: 1, extractedAt: 'T' },
+  ])
 })
 
 it('黑板：锁定后调用方持有的旧引用不能改到内部数据', () => {
   const bb = new FactBlackboard({ caseId: 'c', caseType: 't' })
+  const fact = {
+    id: 'F1',
+    source: 'user_text',
+    content: '原事实',
+    confidence: 1,
+    extractedAt: 'T',
+    tags: ['原标签'],
+  }
   const rule = { articleId: 'A', articleName: '法条', requirement: 'must' as const, description: '原文' }
   const judgment = { articleId: 'A', satisfied: true, reasoning: '原判定', confidence: 1, judgedAt: 'T' }
   const chain: ReasoningChain = { id: 'r1', nodes: [], conclusion: '原结论', confidence: 0.8 }
   const confirmed = new ConfirmedRuleSet([{ rule, status: 'confirmed' }], 'T2')
+  bb.addFact(fact)
   bb.addRuleConstraint(rule)
   bb.setArticleJudgment(judgment)
   bb.addReasoningChain(chain)
@@ -108,21 +124,37 @@ it('黑板：锁定后调用方持有的旧引用不能改到内部数据', () =
   bb.lock()
 
   // 入参对象、getter 返回值、确认集条目三处引用都改不到黑板。
+  fact.content = '被改'
+  fact.tags.push('被改')
   rule.description = '被改'
   judgment.reasoning = '被改'
   chain.conclusion = '被改'
   confirmed.entries[0]!.rule.description = '被改'
+  bb.getFact('F1')!.content = '被改'
+  bb.getFact('F1')!.tags!.push('被改')
+  bb.allFacts()[0]!.content = '被改'
+  bb.activeFacts()[0]!.content = '被改'
   const returnedRule = bb.confirmedRuleConstraints()[0]!
   returnedRule.description = '被改'
   bb.getArticleJudgment('A')!.reasoning = '被改'
   bb.getConfirmedRules()!.entries[0]!.rule.description = '被改'
   bb.chains()[0]!.conclusion = '被改'
 
+  expect(bb.getFact('F1')?.content).toBe('原事实')
+  expect(bb.getFact('F1')?.tags).toEqual(['原标签'])
+  expect(bb.allFacts()[0]?.content).toBe('原事实')
+  expect(bb.activeFacts()[0]?.content).toBe('原事实')
   expect(bb.constraints()[0]?.description).toBe('原文')
   expect(bb.getArticleJudgment('A')?.reasoning).toBe('原判定')
   expect(bb.chains()[0]?.conclusion).toBe('原结论')
   expect(bb.getConfirmedRules()?.entries[0]?.rule.description).toBe('原文')
   expect(bb.confirmedRuleConstraints()[0]?.description).toBe('原文')
+  expect(() => {
+    bb.addFact({ id: 'F2', source: 'user_text', content: '新', confidence: 1, extractedAt: 'T' })
+  }).toThrow('factBlackboard: attempt to mutate a locked blackboard')
+  expect(() => {
+    bb.discardFact('F1')
+  }).toThrow('factBlackboard: attempt to mutate a locked blackboard')
 })
 
 it('FactBlackboard.fromJSON: 损坏记录给出点名错误，而不是原始 TypeError', () => {

@@ -4,7 +4,9 @@ import {
   isRetryableNetworkCode,
   networkFetch,
   normalizeNetworkError,
+  parseRetryAfterHeader,
 } from '../src/network-fetch.ts'
+import type { NetworkRetryOptions } from '../src/network-fetch.ts'
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
@@ -17,6 +19,43 @@ function abortingFetch(): typeof fetch {
       reject(init.signal?.reason as Error)
     })
   })
+}
+
+/**
+ * 在 fake timers 下执行一次「命中可重试状态码 → 第二次请求」，返回第二次请求前
+ * 假时钟推进的毫秒数与调用次数。固定 Math.random 为 0，消除指数退避的抖动。
+ */
+async function retryTiming(
+  makeFirst: () => Response,
+  retry: NetworkRetryOptions,
+  options: { now?: string; waitMs: number },
+): Promise<{ waited: number | undefined; calls: number; ok: boolean }> {
+  vi.useFakeTimers()
+  try {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    if (options.now !== undefined) vi.setSystemTime(new Date(options.now))
+    const startedAt = Date.now()
+    let calls = 0
+    let secondAt: number | undefined
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1
+      if (calls === 1) return makeFirst()
+      secondAt = Date.now() - startedAt
+      return jsonResponse({ ok: 1 })
+    }
+    const pending = networkFetch('https://retry-timing.test/a', {}, { retry, fetchImpl })
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(options.waitMs)
+    if (secondAt === undefined) {
+      void pending.catch(() => undefined)
+      return { waited: undefined, calls, ok: false }
+    }
+    const res = await pending
+    return { waited: secondAt, calls, ok: res.ok }
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
 }
 
 describe('networkFetch', () => {
@@ -49,17 +88,32 @@ describe('networkFetch', () => {
 
   it('uses init.signal as the parent signal when options.signal is absent', async () => {
     const controller = new AbortController()
-    const fetchImpl: typeof fetch = async () => jsonResponse({})
-    const res = await networkFetch('https://init-signal.test/a', { signal: controller.signal }, { fetchImpl })
-    expect(res.ok).toBe(true)
+    let seenSignal: AbortSignal | null | undefined
+    const fetchImpl: typeof fetch = (_input, init) => {
+      seenSignal = init?.signal
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error)
+        })
+      })
+    }
+    const pending = networkFetch('https://init-signal.test/a', { signal: controller.signal }, { timeoutMs: 200, fetchImpl })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'NetworkFetchError', code: 'network_abort' })
+    expect(seenSignal?.aborted).toBe(true)
   })
 
   it('throws without retrying a POST unless retryOnPost is set', async () => {
+    let postCalls = 0
     const noRetryPost: typeof fetch = async () => {
+      postCalls += 1
       throw new Error('ECONNREFUSED')
     }
-    await expect(networkFetch('https://post.test/a', { method: 'POST' }, { fetchImpl: noRetryPost }))
-      .rejects.toMatchObject({ code: 'network_connection_refused' })
+    await expect(networkFetch('https://post.test/a', { method: 'POST' }, {
+      retry: { maxRetries: 2, baseDelayMs: 1, maxDelayMs: 10 },
+      fetchImpl: noRetryPost,
+    })).rejects.toMatchObject({ code: 'network_connection_refused' })
+    expect(postCalls).toBe(1)
 
     let calls = 0
     const retryablePost: typeof fetch = async () => {
@@ -72,6 +126,7 @@ describe('networkFetch', () => {
       fetchImpl: retryablePost,
     })
     expect(res.ok).toBe(true)
+    expect(calls).toBe(2)
   })
 
   it('times out and aborts the in-flight request', async () => {
@@ -201,92 +256,61 @@ describe('networkFetch', () => {
       pull(controller) { controller.enqueue(new TextEncoder().encode('x')) },
       cancel() { throw new Error('cancel failed') },
     })
-    let calls = 0
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1
-      if (calls === 1) return new Response(stream, { status: 418, headers: { 'retry-after': '30' } })
-      return jsonResponse({ ok: 1 })
-    }
-    const controller = new AbortController()
-    const res = await networkFetch('https://status-retry.test/a', {}, {
-      retry: { maxRetries: 1, maxDelayMs: 10, retryStatuses: [418] },
-      fetchImpl,
-      signal: controller.signal,
-    })
-    expect(res.ok).toBe(true)
-    expect(calls).toBe(2)
+    const timing = await retryTiming(
+      () => new Response(stream, { status: 418, headers: { 'retry-after': '30' } }),
+      { maxRetries: 1, maxDelayMs: 10, retryStatuses: [418] },
+      { waitMs: 10 },
+    )
+    expect(timing).toEqual({ waited: 10, calls: 2, ok: true })
   })
 
   it('retries default retryable statuses without a retry-after header', async () => {
-    let calls = 0
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1
-      if (calls === 1) return new Response('', { status: 429 })
-      return jsonResponse({})
-    }
-    const res = await networkFetch('https://status-default.test/a', {}, {
-      retry: { maxRetries: 1, maxDelayMs: 5 },
-      fetchImpl,
-    })
-    expect(res.ok).toBe(true)
+    const timing = await retryTiming(
+      () => new Response('', { status: 429 }),
+      { maxRetries: 1, baseDelayMs: 100, maxDelayMs: 1000 },
+      { waitMs: 100 },
+    )
+    expect(timing).toEqual({ waited: 100, calls: 2, ok: true })
   })
 
-  it('cancels a retry wait immediately when retry-after is zero', async () => {
-    let calls = 0
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1
-      if (calls === 1) return new Response('', { status: 503, headers: { 'retry-after': '0' } })
-      return jsonResponse({})
-    }
-    const res = await networkFetch('https://retry-zero.test/a', {}, {
-      retry: { maxRetries: 1 },
-      fetchImpl,
-    })
-    expect(res.ok).toBe(true)
+  it('retries immediately when retry-after is zero', async () => {
+    const timing = await retryTiming(
+      () => new Response('', { status: 503, headers: { 'retry-after': '0' } }),
+      { maxRetries: 1 },
+      { waitMs: 0 },
+    )
+    expect(timing).toEqual({ waited: 0, calls: 2, ok: true })
   })
 
   it('falls back to exponential backoff for unparseable retry-after values', async () => {
-    let calls = 0
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1
-      if (calls === 1) return new Response('', { status: 429, headers: { 'retry-after': 'later' } })
-      return jsonResponse({})
-    }
-    const res = await networkFetch('https://retry-garbage.test/a', {}, {
-      retry: { maxRetries: 1, maxDelayMs: 5 },
-      fetchImpl,
-    })
-    expect(res.ok).toBe(true)
+    const timing = await retryTiming(
+      () => new Response('', { status: 429, headers: { 'retry-after': 'later' } }),
+      { maxRetries: 1, baseDelayMs: 100, maxDelayMs: 1000 },
+      { waitMs: 100 },
+    )
+    expect(timing).toEqual({ waited: 100, calls: 2, ok: true })
   })
 
   it('parses a future HTTP-date retry-after into a bounded delay', async () => {
-    const future = new Date(Date.now() + 5000).toUTCString()
-    let calls = 0
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1
-      if (calls === 1) return new Response('', { status: 429, headers: { 'retry-after': future } })
-      return jsonResponse({})
-    }
-    const res = await networkFetch('https://retry-date.test/a', {}, {
-      retry: { maxRetries: 1, maxDelayMs: 5 },
-      fetchImpl,
-    })
-    expect(res.ok).toBe(true)
+    const now = '2026-01-01T00:00:00.000Z'
+    const future = new Date(Date.parse(now) + 5000).toUTCString()
+    const timing = await retryTiming(
+      () => new Response('', { status: 429, headers: { 'retry-after': future } }),
+      { maxRetries: 1, baseDelayMs: 100, maxDelayMs: 8000 },
+      { now, waitMs: 5000 },
+    )
+    expect(timing).toEqual({ waited: 5000, calls: 2, ok: true })
   })
 
   it('ignores a past HTTP-date retry-after', async () => {
-    const past = new Date(Date.now() - 5000).toUTCString()
-    let calls = 0
-    const fetchImpl: typeof fetch = async () => {
-      calls += 1
-      if (calls === 1) return new Response('', { status: 429, headers: { 'retry-after': past } })
-      return jsonResponse({})
-    }
-    const res = await networkFetch('https://retry-past.test/a', {}, {
-      retry: { maxRetries: 1, maxDelayMs: 5 },
-      fetchImpl,
-    })
-    expect(res.ok).toBe(true)
+    const now = '2026-01-01T00:00:00.000Z'
+    const past = new Date(Date.parse(now) - 5000).toUTCString()
+    const timing = await retryTiming(
+      () => new Response('', { status: 429, headers: { 'retry-after': past } }),
+      { maxRetries: 1, baseDelayMs: 100, maxDelayMs: 1000 },
+      { now, waitMs: 100 },
+    )
+    expect(timing).toEqual({ waited: 100, calls: 2, ok: true })
   })
 
   it('aborts a pending retry delay when the parent signal fires', async () => {
@@ -326,6 +350,31 @@ describe('networkFetch', () => {
       fetchImpl,
     })).rejects.toMatchObject({ name: 'NetworkFetchError', code: 'network_fetch_failed' })
     expect(called).toBe(false)
+  })
+})
+
+describe('parseRetryAfterHeader', () => {
+  it('parses delta-seconds, zero and blank padding', () => {
+    expect(parseRetryAfterHeader('30')).toBe(30_000)
+    expect(parseRetryAfterHeader('0')).toBe(0)
+    expect(parseRetryAfterHeader(' 12 ')).toBe(12_000)
+    expect(parseRetryAfterHeader('1.5')).toBe(1_500)
+    expect(parseRetryAfterHeader('later')).toBeUndefined()
+    expect(parseRetryAfterHeader('')).toBeUndefined()
+    expect(parseRetryAfterHeader(null)).toBeUndefined()
+    expect(parseRetryAfterHeader(undefined)).toBeUndefined()
+  })
+
+  it('parses future HTTP-dates against the current clock and ignores past dates', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+      const base = Date.parse('2026-01-01T00:00:00.000Z')
+      expect(parseRetryAfterHeader(new Date(base + 5000).toUTCString())).toBe(5000)
+      expect(parseRetryAfterHeader(new Date(base - 5000).toUTCString())).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

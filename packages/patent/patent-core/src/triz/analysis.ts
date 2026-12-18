@@ -224,9 +224,12 @@ export function buildTrizAnalysis(
 
   // 缺口按参数编号合并：同一参数被多次点名时取维度并集，保留首条说明。
   const gapByParameter = new Map<number, { missing: TrizGapKind[]; detail: string }>()
-  for (const raw of asJsonArray(extraction.parameter_gaps)) {
+  for (const [index, raw] of asJsonArray(extraction.parameter_gaps).entries()) {
     const record = asJsonRecord(raw)
-    if (record === undefined) continue
+    if (record === undefined) {
+      unmapped.push({ statement: `第 ${index + 1} 条参数缺口`, reason: '条目不是对象' })
+      continue
+    }
     const no = readParameterNumber(record.parameter)
     const missing = readGapKinds(record.missing)
     if (no === undefined || missing.length === 0) {

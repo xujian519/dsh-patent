@@ -15,7 +15,7 @@ import {
   isBeforeReferenceDate,
   isPreciseDate,
 } from '../src/evidence/date.ts'
-import { inferEvidenceType } from '../src/evidence/judgment.ts'
+import { computeOverallScore, inferEvidenceType } from '../src/evidence/judgment.ts'
 import { platformCredibility } from '../src/evidence/credibility.ts'
 import { parseRuleSet } from '../src/evidence/rule-set.ts'
 import type { EvidenceSpan } from '../src/evidence/span.ts'
@@ -612,7 +612,23 @@ it('综合评分不超 1.0（可信度修正截断）', () => {
       snippet: '完整证据',
     }),
   )
-  expect(j.overallScore <= 1.0).toBeTruthy()
+  expect(j.overallScore).toBeGreaterThan(0)
+  expect(j.overallScore).toBeLessThanOrEqual(1)
+
+  const clamped = computeOverallScore({
+    spanId: 's-high',
+    direction: 'supporting',
+    relevanceJudgment: { dimension: 'relevance', score: 1, level: 'high', reasoning: '' },
+    legalityJudgment: { dimension: 'legality', score: 1, level: 'high', reasoning: '' },
+    authenticityJudgment: { dimension: 'authenticity', score: 1, level: 'high', reasoning: '' },
+    typeSpecificJudgment: { evidenceType: 'general', credibilityScore: 0.95 },
+    overallScore: 0,
+    confidence: 0,
+    reasoning: '',
+    flaggedIssues: [],
+    rulesApplied: [],
+  }, { relevance: 1, legality: 1, authenticity: 1 })
+  expect(clamped).toBe(1)
 })
 
 it('confidence 与评分关联（低分证据不宣称确信）', () => {

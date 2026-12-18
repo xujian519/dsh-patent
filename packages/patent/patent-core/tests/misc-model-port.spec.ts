@@ -14,6 +14,8 @@ it('model-port：assistant 消息与 temperature/maxTokens 缺省透传', async 
     events.push(event)
   }
   expect(captured!.messages[0]!.role).toBe('assistant')
+  expect(captured!.messages[0]!.content).toEqual([{ type: 'text', text: '答' }])
+  expect(captured!.messages[0]!.source).toEqual({ kind: 'model', provider: 'p', model: 'm' })
   expect(captured!.temperature).toBeUndefined()
   expect(captured!.maxTokens).toBeUndefined()
   expect(events).toEqual([{ type: 'done' }])

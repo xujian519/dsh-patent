@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { InMemoryCheckpointStore, JsonFileCheckpointStore, registerBuiltinAtoms, runGraphWithCheckpoints, type GraphCheckpoint } from '@deepseek-ai/dsh-patent-core'
+import type { GraphRunResult, GraphState, RunOptions } from '../../src/graph/types.ts'
 
 registerBuiltinAtoms()
 
@@ -33,19 +34,53 @@ it('JsonFileCheckpointStore：多检查点排序与空存储 loadLatest', async 
   }
 })
 
-it('runGraphWithCheckpoints：选项透传与无检查点路径', async () => {
+it('runGraphWithCheckpoints：选项透传、超步检查点与同名运行前缀切换', async () => {
+  const seen: Array<{ provider?: unknown; failFast?: unknown; signal?: AbortSignal | undefined }> = []
   const fake = {
-    run: async () => ({ completed: true, steps: 0, state: {}, degraded: [] }),
-    resume: async () => ({ completed: true, steps: 0, state: {}, degraded: [] }),
+    run: async (_initial: GraphState, opts?: RunOptions): Promise<GraphRunResult> => {
+      seen.push({ provider: opts?.provider, failFast: opts?.failFast, signal: opts?.signal })
+      await opts?.onSuperStepStart?.(0, ['n1'], { step: 0 })
+      return { completed: true, steps: 1, state: {}, degraded: [] }
+    },
+    resume: async (): Promise<GraphRunResult> => ({ completed: true, steps: 0, state: {}, degraded: [] }),
   }
   const store = new InMemoryCheckpointStore()
-  const r = await runGraphWithCheckpoints(fake, {}, {
+  const provider = {}
+  const signal = new AbortController().signal
+  const first = await runGraphWithCheckpoints(fake, {}, {
     store,
     graphId: 'g',
-    provider: {},
+    provider,
     failFast: true,
-    signal: new AbortController().signal,
+    signal,
   })
+  expect(first.result.completed).toBe(true)
+  expect(first.checkpointId).toBe('g-0')
+  expect(seen[0]).toEqual({ provider, failFast: true, signal })
+  expect(await store.load('g-0')).toMatchObject({
+    id: 'g-0',
+    graphId: 'g',
+    stepIndex: 0,
+    state: { step: 0 },
+    activeNodes: ['n1'],
+  })
+
+  const second = await runGraphWithCheckpoints(fake, {}, { store, graphId: 'g' })
+  expect(seen[1]).toEqual({ provider: undefined, failFast: undefined, signal: undefined })
+  expect(second.checkpointId).toMatch(/^g-r[^-]+-0$/)
+  expect(second.checkpointId).not.toBe('g-0')
+  expect(await store.list('g')).toHaveLength(2)
+  expect((await store.load('g-0'))?.state).toEqual({ step: 0 })
+})
+
+it('runGraphWithCheckpoints：没有超步时不产生检查点', async () => {
+  const fake = {
+    run: async (): Promise<GraphRunResult> => ({ completed: true, steps: 0, state: {}, degraded: [] }),
+    resume: async (): Promise<GraphRunResult> => ({ completed: true, steps: 0, state: {}, degraded: [] }),
+  }
+  const store = new InMemoryCheckpointStore()
+  const r = await runGraphWithCheckpoints(fake, {}, { store, graphId: 'g-no-step' })
   expect(r.result.completed).toBe(true)
   expect(r.checkpointId).toBeUndefined()
+  expect(await store.list('g-no-step')).toEqual([])
 })

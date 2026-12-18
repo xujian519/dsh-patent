@@ -164,6 +164,16 @@ describe('mapChunks failure code preservation', () => {
     )
     await expect(collectPortText(port, '问题')).rejects.toMatchObject({ message: 'stub', code: 'setup_required' })
   })
+
+  it('rethrows aborted finish with the failure.code attached', async () => {
+    const port = createLlmModelPort(
+      streamOf([
+        { type: 'finish', reason: { kind: 'aborted', failure: { message: 'cancelled', code: 'setup_required' } } },
+      ]),
+      { provider: 'deepseek', model: 'deepseek-chat' },
+    )
+    await expect(collectPortText(port, '问题')).rejects.toMatchObject({ message: 'cancelled', code: 'setup_required' })
+  })
 })
 
 describe('per-call temperature', () => {

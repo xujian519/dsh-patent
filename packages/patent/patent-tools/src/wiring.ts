@@ -14,7 +14,7 @@ import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 // Declaration merge only: makes ctx.get('approval') resolve to the approval service.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
-import type { Atom, PatentModelPort, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
+import type { Atom, FigureCapabilityProviders, PatentModelPort, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests, SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
 import { candidateRuleDirs, createCheckerRuleEvaluator } from '@deepseek-ai/dsh-patent-rule'
 import type { GenerateOptions, LlmResolvedModelInfo, ModelModality, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -73,6 +73,7 @@ import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
 import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
 import { createBuildPdirFigureArtifactTool } from './tool/build-pdir-figure-artifact.ts'
+import type { FigureDeploymentCapability } from './figure/capability-preflight.ts'
 import { renderVizLayout } from './figure/viz-wasm-renderer.ts'
 import { createMatterLogAppendTool } from './tool/matter-log-append.ts'
 import { createPatentPdfDownloadTool, type RunEgo } from './tool/patent-pdf-download.ts'
@@ -128,6 +129,47 @@ function resolveRenderBudgets(config: Config): {
  */
 function resolveSheetOffice(office: FigureTargetOffice | undefined): TargetOffice {
   return office === undefined || office === 'none' ? 'cnipa' : office
+}
+
+/** 正式成文要求的完整 `patentFigureCapabilities` 提供方集合。 */
+const FILING_PROVIDER_KEYS = [
+  'verification',
+  'artifacts',
+  'approvals',
+  'deliveries',
+  'caseChecks',
+  'filingPreflight',
+  'filingReview',
+] as const satisfies readonly (keyof FigureCapabilityProviders)[]
+
+/**
+ * 判断部署是否完整发布正式成文所需的能力提供方。
+ * @param providers - `patentFigureCapabilities` 服务值。
+ * @returns 全部七项提供方均存在时为 true。
+ */
+function publishesFilingProviders(providers: FigureCapabilityProviders | undefined): boolean {
+  return providers !== undefined && FILING_PROVIDER_KEYS.every(key => providers[key] !== undefined)
+}
+
+/**
+ * 能力预检读取的部署事实：只报告布尔可用性，不读取或输出密钥值。
+ * 服务与提供方按调用惰性解析，晚挂载的审批服务或能力提供方也能被看到。
+ * @param wiring - 组合点服务与配置。
+ * @returns 每次调用返回当前部署能力快照的函数。
+ */
+function figureDeploymentCapability(wiring: PatentToolWiring): () => FigureDeploymentCapability {
+  const signingIssuer = (wiring.config.figureApprovalIssuer ?? '').trim() !== ''
+  const signingKey = (wiring.config.figureApprovalKey ?? '') !== ''
+  return () => {
+    const providers = wiring.ctx.get('patentFigureCapabilities')
+    return {
+      approvalVerifier: providers?.approvals !== undefined,
+      filingProviders: publishesFilingProviders(providers),
+      signingIssuer,
+      signingKey,
+      approvalService: wiring.ctx.get('approval') !== undefined,
+    }
+  }
 }
 
 /**
@@ -825,6 +867,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     config: wiring.config,
     fontFiles: resolveFigureFontFiles(wiring.config.figureFontFiles),
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+    deployment: figureDeploymentCapability(wiring),
     renderLayout: renderVizLayout,
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。

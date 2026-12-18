@@ -1195,4 +1195,57 @@ describe('figure capability wiring', () => {
     const disabled = await mount({})
     expect(disabled.get('patentFigureCapabilities')).toBeUndefined()
   })
+
+  it('reports deployment capability booleans without exposing the signing key', async () => {
+    const fontPath = join(workspace(), '宋体.ttf')
+    writeFileSync(fontPath, 'font-bytes')
+    const ctx = await mount({
+      provideFigureCapabilities: true,
+      figureApprovalIssuer: 'dsh-patent',
+      figureApprovalKey: 'top-secret-signing-key',
+      figureFontFiles: [fontPath],
+    })
+    const approvalKey: string = 'approval'
+    ctx.provide(approvalKey, { request: async () => ({}) })
+    const deployment = mock.buildArtifact.at(-1)?.deployment?.()
+    expect(deployment).toEqual({
+      approvalVerifier: true,
+      filingProviders: true,
+      signingIssuer: true,
+      signingKey: true,
+      approvalService: true,
+    })
+    expect(JSON.stringify(deployment)).not.toContain('top-secret-signing-key')
+
+    await mount({})
+    expect(mock.buildArtifact.at(-1)?.deployment?.()).toEqual({
+      approvalVerifier: false,
+      filingProviders: false,
+      signingIssuer: false,
+      signingKey: false,
+      approvalService: false,
+    })
+
+    await mount({ provideFigureCapabilities: true, figureApprovalIssuer: 'dsh-patent' })
+    expect(mock.buildArtifact.at(-1)?.deployment?.()).toEqual({
+      approvalVerifier: true,
+      filingProviders: true,
+      signingIssuer: true,
+      signingKey: false,
+      approvalService: false,
+    })
+
+    await mount({ figureApprovalKey: 'key-only-secret' })
+    const keyOnly = mock.buildArtifact.at(-1)?.deployment?.()
+    expect(keyOnly).toMatchObject({ signingIssuer: false, signingKey: true })
+    expect(JSON.stringify(keyOnly)).not.toContain('key-only-secret')
+
+    const partial = await mount({})
+    const capabilitiesKey: string = 'patentFigureCapabilities'
+    partial.provide(capabilitiesKey, { approvals: { verify: async () => ({}) } })
+    expect(mock.buildArtifact.at(-1)?.deployment?.()).toMatchObject({
+      approvalVerifier: true,
+      filingProviders: false,
+    })
+  })
 })

@@ -673,6 +673,8 @@ describe('formal filing delivery', () => {
         expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest: digest },
       })
       expect(value.fixture.preflightRequests).toHaveLength(1)
+      expect(result.figures).toEqual([])
+      expect(result.figureEvidence).toBeUndefined()
       const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
       expect(manifest).toMatchObject({
         version: 3,
@@ -737,9 +739,33 @@ describe('formal filing delivery', () => {
       await expectCode(buildFiling({ ...base, draft: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
       await expectCode(buildFiling({ ...base, caseId: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
       await expectCode(buildFiling({ ...base, filingReviewRef: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
-      await expectCode(buildFiling({ ...base, signingReceiptRef: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
+      const missingSignoff = await expectCode(
+        buildFiling({ ...base, signingReceiptRef: undefined } as never, value.engineOptions, value.work, SIGNAL),
+        'invalid_tool_input',
+      )
+      expect(missingSignoff.message).toContain('signing_receipt_ref')
+      expect(missingSignoff.message).not.toContain('patentFigureCapabilities')
     } finally {
       rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports missing formal capability providers as setup gaps instead of missing signoff', async () => {
+    for (const [key, expected] of [
+      ['missingApprovals', 'patentFigureCapabilities.approvals'],
+      ['missingPreflight', 'patentFigureCapabilities.filingPreflight'],
+      ['missingFilingReview', 'patentFigureCapabilities.filingReview'],
+    ] as const) {
+      const value = setup({ [key]: true })
+      try {
+        const failure = await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'setup_required',
+        )
+        expect(failure.message).toContain(expected)
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
     }
   })
 

@@ -98,6 +98,15 @@ export { pickRenderer } from './render-selector.ts'
 export type { FigureRendererMode } from './render-selector.ts'
 export type * from './pdir.ts'
 export * from './pdir/index.ts'
+export { renderFigureCapabilityReport, reportFigureCapabilities } from './capability-preflight.ts'
+export type {
+  FigureCapabilityBlocker,
+  FigureCapabilityBlockerId,
+  FigureCapabilityLevel,
+  FigureCapabilityReport,
+  FigureCapabilityRequest,
+  FigureDeploymentCapability,
+} from './capability-preflight.ts'
 export * from './annotation/index.ts'
 export { extractFigureSemantics } from './semantics/extract.ts'
 export type { FigureSemanticsExtraction, FigureSemanticsSource } from './semantics/extract.ts'

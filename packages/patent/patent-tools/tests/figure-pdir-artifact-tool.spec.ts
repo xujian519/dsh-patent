@@ -8,8 +8,11 @@ import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
 import { Config } from '../src/config.ts'
 import { createBuildPdirFigureArtifactTool } from '../src/tool/build-pdir-figure-artifact.ts'
 import type {
+  BuildPdirFigureArtifactCapabilitiesOutput,
   BuildPdirFigureArtifactToolOutput,
 } from '../src/tool/build-pdir-figure-artifact.ts'
+import { renderFigureCapabilityReport } from '../src/figure/capability-preflight.ts'
+import type { FigureDeploymentCapability } from '../src/figure/capability-preflight.ts'
 
 /** 正式 artifact 工具：prepare/build 两阶段与案卷解析。 */
 
@@ -592,6 +595,413 @@ describe('build_pdir_figure_artifact tool', () => {
       // 案号标签由共享的 lookupCaseRoot 统一为「案号」（与成文工具同一实现）。
       await expect(tool.execute({ ...base, case_id: '../escape' }, exec))
         .rejects.toThrow(/案号/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+const FULL_DEPLOYMENT: FigureDeploymentCapability = {
+  approvalVerifier: true,
+  filingProviders: true,
+  signingIssuer: true,
+  signingKey: true,
+  approvalService: true,
+}
+
+function capabilityInput(root: string, name: string, value: Record<string, unknown>): string {
+  const path = join(root, name)
+  writeFileSync(path, JSON.stringify(value))
+  return path
+}
+
+function capabilityState(): never {
+  return { signal: new AbortController().signal } as never
+}
+
+describe('build_pdir_figure_artifact capability preflight', () => {
+  it('reports solvable, formally buildable and final deliverable levels before acting', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-capabilities-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const sectionPath = capabilityInput(root, 'section.json', FIGURE_INPUT)
+      const flowPath = capabilityInput(root, 'flow.json', {
+        figure_number: 1,
+        figure_type: 'flowchart',
+        numerals: { a: '1', b: '2' },
+        steps: [
+          { id: 'a', label: '开始', next: ['b'] },
+          { id: 'b', label: '结束', next: [] },
+        ],
+      })
+      const specPath = join(root, 'spec.md')
+      writeFileSync(specPath, SPECIFICATION)
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        targetOffice: 'cnipa',
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        approvals: () => approvals,
+        deployment: () => FULL_DEPLOYMENT,
+        renderLayout: () => Promise.reject(new Error('capabilities must not render')),
+      })
+      const state = capabilityState()
+
+      const section = await tool.execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: sectionPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(section).toMatchObject({
+        action: 'capabilities',
+        capabilities: {
+          figureless: false,
+          figureType: 'mechanical.section',
+          solvable: { available: true, blockers: [] },
+          formallyBuildable: { available: true, blockers: [] },
+          finalDeliverable: { available: true, blockers: [] },
+        },
+      })
+      const sectionText = tool.output?.render?.({}, section) as { type: string; text: string }[] | undefined
+      expect(sectionText?.[0]?.text).toContain('能力预检（图型 mechanical.section）')
+      expect(sectionText?.[0]?.text).toContain('- 可求解：可用')
+      expect(sectionText?.[0]?.text).toContain('- 可正式构建：可用')
+      expect(sectionText?.[0]?.text).toContain('- 可最终交付：可用')
+
+      const flow = await tool.execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: flowPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(flow.capabilities.figureType).toBe('software.flow')
+      expect(flow.capabilities.solvable.available).toBe(true)
+
+      const figureless = await tool.execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(figureless.capabilities).toMatchObject({
+        figureless: true,
+        solvable: { available: true, blockers: [] },
+        formallyBuildable: { available: true, blockers: [] },
+        finalDeliverable: { available: true, blockers: [] },
+      })
+      expect(figureless.capabilities.figureType).toBeUndefined()
+      const figurelessText = tool.output?.render?.({}, figureless) as { type: string; text: string }[] | undefined
+      expect(figurelessText?.[0]?.text).toContain('能力预检（无图案件）')
+
+      const prepared = await tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: sectionPath,
+        specification: specPath,
+      }, state) as BuildPdirFigureArtifactToolOutput
+      expect(prepared.ready).toBe(true)
+      expect(prepared.capabilities?.formallyBuildable.available).toBe(true)
+      const preparedText = tool.output?.render?.({}, prepared) as { type: string; text: string }[] | undefined
+      expect(preparedText?.[0]?.text).toContain('能力预检：可求解 可用；可正式构建 可用；可最终交付 可用')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('gives a concrete remedy for missing fonts, signing config, approval configuration and filing providers', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-capabilities-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const sectionPath = capabilityInput(root, 'section.json', FIGURE_INPUT)
+      const state = capabilityState()
+      const run = async (options: {
+        fontFiles?: readonly { readonly family: string; readonly sha256: string }[]
+        deployment?: FigureDeploymentCapability
+        renderLayout?: boolean
+        figureInput?: string
+      }) => {
+        const deployment = options.deployment
+        const tool = createBuildPdirFigureArtifactTool({
+          cwd: root,
+          workRoot: root,
+          approvals: () => approvals,
+          ...(options.fontFiles === undefined ? {} : { fontFiles: options.fontFiles }),
+          ...(deployment === undefined ? {} : { deployment: () => deployment }),
+          ...(options.renderLayout === true ? { renderLayout: () => Promise.resolve('{}') } : {}),
+        })
+        return await tool.execute({
+          action: 'capabilities',
+          case_id: 'case-1',
+          ...(options.figureInput === undefined ? {} : { figure_input: options.figureInput }),
+        }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      }
+
+      const fonts = await run({ deployment: FULL_DEPLOYMENT, figureInput: sectionPath })
+      expect(fonts.capabilities.solvable.available).toBe(true)
+      expect(fonts.capabilities.formallyBuildable).toMatchObject({ available: false })
+      const fontBlockers = fonts.capabilities.formallyBuildable.blockers
+      expect(fontBlockers).toHaveLength(1)
+      expect(fontBlockers[0]?.id).toBe('font-files')
+      expect(fontBlockers[0]?.remedy).toContain('Config.figureFontFiles')
+      expect(fonts.capabilities.finalDeliverable.blockers.map(blocker => blocker.id)).toContain('font-files')
+      const fontsTool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+        deployment: () => FULL_DEPLOYMENT,
+      })
+      const fontsRendered = fontsTool.output?.render?.({}, fonts) as { type: string; text: string }[] | undefined
+      expect(fontsRendered?.[0]?.text).toContain('[font-files]')
+      expect(fontsRendered?.[0]?.text).toContain('补救：')
+
+      const fontsPresent = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: FULL_DEPLOYMENT,
+        figureInput: sectionPath,
+      })
+      expect(fontsPresent.capabilities.finalDeliverable.available).toBe(true)
+
+      const noKey = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: { ...FULL_DEPLOYMENT, signingKey: false },
+        figureInput: sectionPath,
+      })
+      const signingBlocks = noKey.capabilities.formallyBuildable.blockers.filter(blocker => blocker.id === 'signing-config')
+      expect(signingBlocks).toHaveLength(1)
+      expect(signingBlocks[0]?.reason).toContain('Config.figureApprovalKey')
+      expect(signingBlocks[0]?.reason).not.toContain('Config.figureApprovalIssuer')
+      expect(signingBlocks[0]?.remedy).toContain('Config.figureApprovalKey')
+
+      const noIssuer = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: { ...FULL_DEPLOYMENT, signingIssuer: false },
+        figureInput: sectionPath,
+      })
+      expect(noIssuer.capabilities.formallyBuildable.blockers.find(blocker => blocker.id === 'signing-config')?.reason)
+        .toContain('Config.figureApprovalIssuer')
+
+      const noSigning = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: { ...FULL_DEPLOYMENT, signingIssuer: false, signingKey: false },
+        figureInput: sectionPath,
+      })
+      expect(noSigning.capabilities.formallyBuildable.blockers.find(blocker => blocker.id === 'signing-config')?.reason)
+        .toContain('Config.figureApprovalIssuer、Config.figureApprovalKey')
+
+      const noApprovalProvider = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: { ...FULL_DEPLOYMENT, approvalVerifier: false },
+        figureInput: sectionPath,
+      })
+      const providerBlocker = noApprovalProvider.capabilities.formallyBuildable.blockers
+        .find(blocker => blocker.id === 'approval-provider')
+      expect(providerBlocker?.remedy).toContain('provideFigureCapabilities: true')
+
+      const noApprovalService = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: { ...FULL_DEPLOYMENT, approvalService: false },
+        figureInput: sectionPath,
+      })
+      const serviceBlocker = noApprovalService.capabilities.formallyBuildable.blockers
+        .find(blocker => blocker.id === 'approval-service')
+      expect(serviceBlocker?.remedy).toContain('approval 服务')
+
+      const noFilingProviders = await run({
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: { ...FULL_DEPLOYMENT, filingProviders: false },
+        figureInput: sectionPath,
+      })
+      expect(noFilingProviders.capabilities.formallyBuildable.available).toBe(true)
+      expect(noFilingProviders.capabilities.finalDeliverable.available).toBe(false)
+      expect(noFilingProviders.capabilities.finalDeliverable.blockers.map(blocker => blocker.id))
+        .toContain('filing-providers')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('stops explicit unsupported solvers with remedies and does not require CAD for figureless cases', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-capabilities-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const flowPath = capabilityInput(root, 'flow.json', {
+        figure_number: 1,
+        figure_type: 'flowchart',
+        numerals: { a: '1', b: '2' },
+        steps: [{ id: 'a', label: '开始', next: [] }],
+      })
+      const mechanicalPath = capabilityInput(root, 'mechanical.json', {
+        figure_number: 1,
+        figure_type: 'mechanical.structure',
+      })
+      const assemblyPath = capabilityInput(root, 'assembly.json', {
+        figure_number: 1,
+        figure_type: 'mechanical.assembly',
+      })
+      const rawPath = capabilityInput(root, 'raw.json', {
+        figure_number: 1,
+        figure_type: 'dot.raw',
+      })
+      const state = capabilityState()
+      const tool = (options: { renderLayout?: boolean; deployment?: FigureDeploymentCapability } = {}) => {
+        const deployment = options.deployment
+        return createBuildPdirFigureArtifactTool({
+          cwd: root,
+          workRoot: root,
+          approvals: () => approvals,
+          fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+          ...(deployment === undefined ? {} : { deployment: () => deployment }),
+          ...(options.renderLayout === true ? { renderLayout: () => Promise.resolve('{}') } : {}),
+        })
+      }
+
+      const flow = await tool().execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: flowPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(flow.capabilities.solvable.available).toBe(false)
+      const flowBlockers = flow.capabilities.solvable.blockers
+      expect(flowBlockers).toHaveLength(1)
+      expect(flowBlockers[0]?.id).toBe('graphviz-layout')
+      expect(flowBlockers[0]?.remedy).toContain('renderLayout')
+      expect(flow.capabilities.formallyBuildable.available).toBe(false)
+      expect(flow.capabilities.finalDeliverable.available).toBe(false)
+
+      for (const [path, label] of [[mechanicalPath, 'mechanical.structure'], [assemblyPath, 'mechanical.assembly']] as const) {
+        const mechanical = await tool({ renderLayout: true, deployment: FULL_DEPLOYMENT }).execute({
+          action: 'capabilities',
+          case_id: 'case-1',
+          figure_input: path,
+        }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+        expect(mechanical.capabilities.solvable).toMatchObject({ available: false })
+        const mechanicalBlocker = mechanical.capabilities.solvable.blockers[0]
+        expect(mechanicalBlocker?.id).toBe('mechanical-solver')
+        expect(mechanicalBlocker?.reason).toContain(label)
+        expect(mechanicalBlocker?.reason).toContain('CAD')
+        expect(mechanicalBlocker?.remedy).toContain('FreeCAD')
+      }
+
+      const raw = await tool({ renderLayout: true, deployment: FULL_DEPLOYMENT }).execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: rawPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      const rawBlocker = raw.capabilities.solvable.blockers[0]
+      expect(rawBlocker?.id).toBe('solver')
+      expect(rawBlocker?.reason).toContain('没有 PDIR 求解器')
+      expect(rawBlocker?.remedy).toContain('PDIR 图型')
+
+      const figureless = await tool({
+        deployment: {
+          approvalVerifier: false,
+          filingProviders: false,
+          signingIssuer: false,
+          signingKey: false,
+          approvalService: false,
+        },
+      }).execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(figureless.capabilities.figureless).toBe(true)
+      expect(figureless.capabilities.solvable.available).toBe(true)
+      expect(figureless.capabilities.formallyBuildable.available).toBe(true)
+      expect(figureless.capabilities.finalDeliverable.available).toBe(false)
+      const figurelessJson = JSON.stringify(figureless.capabilities)
+      expect(figurelessJson).not.toContain('CAD')
+      expect(figurelessJson).not.toContain('FreeCAD')
+      expect(figurelessJson).not.toContain('font-files')
+      expect(figurelessJson).not.toContain('mechanical-solver')
+      expect(figureless.capabilities.finalDeliverable.blockers.map(blocker => blocker.id).sort()).toEqual([
+        'approval-provider',
+        'approval-service',
+        'filing-providers',
+        'signing-config',
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('does not misreport a missing semantic receipt as an unconfigured service', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-capabilities-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const sectionPath = capabilityInput(root, 'section.json', FIGURE_INPUT)
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        approvals: () => approvals,
+        deployment: () => FULL_DEPLOYMENT,
+      })
+      const state = capabilityState()
+      const capabilities = await tool.execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: sectionPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(capabilities.capabilities.finalDeliverable.available).toBe(true)
+      let error: unknown
+      try {
+        await tool.execute({
+          action: 'build',
+          case_id: 'case-1',
+          figure_input: sectionPath,
+        }, state)
+      } catch (caught) {
+        error = caught
+      }
+      expect(error).toMatchObject({ code: 'invalid_tool_input' })
+      expect(error instanceof Error ? error.message : '').toContain('semantic_receipt_ref')
+      expect(error instanceof Error ? error.message : '').not.toContain('patentFigureCapabilities')
+      await expect(tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+      }, state)).rejects.toThrow(/figure_input/u)
+      await expect(tool.execute({
+        action: 'build',
+        case_id: 'case-1',
+      }, state)).rejects.toThrow(/figure_input/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports default deployment gaps when no deployment facts are supplied', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-pdir-capabilities-'))
+    try {
+      mkdirSync(join(root, 'case-1'), { recursive: true })
+      const sectionPath = capabilityInput(root, 'section.json', FIGURE_INPUT)
+      const specPath = join(root, 'spec.md')
+      writeFileSync(specPath, SPECIFICATION)
+      const tool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+      })
+      const capabilities = await tool.execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: sectionPath,
+      }, capabilityState()) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(capabilities.capabilities.formallyBuildable.available).toBe(false)
+      expect(capabilities.capabilities.formallyBuildable.blockers.map(blocker => blocker.id)).toEqual([
+        'font-files',
+        'signing-config',
+        'approval-service',
+      ])
+      expect(capabilities.capabilities.finalDeliverable.blockers.map(blocker => blocker.id))
+        .toContain('filing-providers')
+      const prepared = await tool.execute({
+        action: 'prepare',
+        case_id: 'case-1',
+        figure_input: sectionPath,
+        specification: specPath,
+      }, capabilityState()) as BuildPdirFigureArtifactToolOutput
+      const preparedText = tool.output?.render?.({}, prepared) as { type: string; text: string }[] | undefined
+      expect(preparedText?.[0]?.text).toContain('可正式构建 不可用（')
+
+      const { figureType: _ignored, ...withoutType } = capabilities.capabilities
+      expect(renderFigureCapabilityReport({ ...withoutType, figureless: false })[0]).toContain('图型 未知')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -120,6 +120,7 @@ export type {
 } from './tool/assemble-patent-figures.ts'
 export type { VerifyPatentFigureInput, VerifyPatentFigureOutput, VerifyPatentFigureDeps } from './tool/verify-patent-figure.ts'
 export type {
+  BuildPdirFigureArtifactCapabilitiesOutput,
   BuildPdirFigureArtifactDeps,
   BuildPdirFigureArtifactToolInput,
   BuildPdirFigureArtifactToolOutput,

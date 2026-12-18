@@ -3845,7 +3845,9 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 把 `generate_patent_figure` 写出的规范化输入编译成可正式交付的 PDIR v2 制品。
 
-两阶段：action="prepare" 只编译 PDIR-S、按标号把说明书原文证据挂回每个部件/关系/视图/标注，并返回 semanticDigest 与仍缺证据的对象；审批人用该摘要签发 figure-semantic receipt 后，action="build" 再校验 receipt、经 Solver 求 PDIR-G、只从 PDIR-G 序列化 SVG，并把新 artifact 写入案卷的 artifacts/ 内容寻址存储。
+三阶段：action="capabilities" 只按请求图型报告三层能力（可求解、可正式构建、可最终交付），每项阻塞给出具体补救；省略 figure_input 时按无图案件检查，不要求求解器、字体或 CAD。prepare 也携带同一能力报告，能力在动作前可见。action="prepare" 只编译 PDIR-S、按标号把说明书原文证据挂回每个部件/关系/视图/标注，并返回 semanticDigest 与仍缺证据的对象；审批人用该摘要签发 figure-semantic receipt 后，action="build" 再校验 receipt、经 Solver 求 PDIR-G、只从 PDIR-G 序列化 SVG，并把新 artifact 写入案卷的 artifacts/ 内容寻址存储。
+
+能力预检分别检查：图型求解器与 Graphviz 布局端口；实际字体文件摘要（Config.figureFontFiles）；语义审批提供方；签发配置（Config.figureApprovalIssuer / Config.figureApprovalKey 是否已配置，不读取或输出密钥值）；宿主审批服务；正式成文所需的完整能力提供方。缺少签认 receipt 不是服务未配置，build 仍按语义审批步骤提示。
 
 正式构建要求每个对象都有可重读的说明书证据；缺证据时拒绝，不退化成交付影子制品。原始 DOT 与内置模板没有 PDIR 求解器，正式构建同样拒绝。交付前仍需 record_figure_review 的 figure-delivery 审批；本工具只产生 artifact，不签发交付凭证。
 
@@ -3857,10 +3859,11 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
   "properties": {
     "action": {
       "type": "string",
-      "description": "prepare 只返回 semanticDigest 与证据缺口；build 产出 artifact（需要 semantic_receipt_ref）",
+      "description": "capabilities 只报告可求解/可正式构建/可最终交付与补救；prepare 返回 semanticDigest、证据缺口与能力预检；build 产出 artifact（需要 semantic_receipt_ref）",
       "enum": [
         "prepare",
-        "build"
+        "build",
+        "capabilities"
       ]
     },
     "case_id": {
@@ -3869,7 +3872,7 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
     },
     "figure_input": {
       "type": "string",
-      "description": "generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON"
+      "description": "generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON。prepare/build 必填；capabilities 省略时按无图案件检查"
     },
     "figure_input_sha256": {
       "type": "string",
@@ -3915,8 +3918,7 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
   },
   "required": [
     "action",
-    "case_id",
-    "figure_input"
+    "case_id"
   ]
 }
 ```

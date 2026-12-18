@@ -61,7 +61,7 @@
 | `@deepseek-ai/dsh-video-mode` | `media`, `video_assemble`, `video_deliver`, `video_project` | `ctx.tools`、`ctx.fs`、`ctx.subprocess` | `tool/call`、`tool/result` | - | 视频模式：media 选择图像/视频/语音模型并通过 ctx.fs 写入产物；video_project 拥有持久项目文档；video_assemble 通过 ffmpeg 渲染 EDL；video_deliver 检查声明文件并拒绝不完整或超预算的交付。随包提供确定性合成 provider、本地 ComfyUI provider（Wan 2.2 视频、Z-Image 图像），以及云端 MiniMax-H3（按秒计费）与 SiliconFlow Wan2.2（按条计费）视频 provider。 |
 | `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`、`analyze_patent_figure`、`assemble_patent_figures`、`build_pdir_figure_artifact`、`check_claim_figure_coverage`、`check_patent_figure_consistency`、`claim_chart_build`、`claim_lint`、`compare_patent_figure_analysis`、`domain_check`、`draft_claims`、`draft_specification`、`evaluate_evidence`、`flexible_plan`、`generate_patent_figure`、`generate_structure_figure`、`knowledge_note_save`、`matter_log_append`、`parse_office_action`、`patent_analysis_report`、`patent_case_search`、`patent_corpus_status`、`patent_eval`、`patent_kg_query`、`patent_legal_status`、`patent_metadata`、`patent_pdf_download`、`patent_plan_task`、`law_search`、`patent_search`、`patent_wiki_search`、`patent_worker_validate`、`patent_workflow_run`、`recognize_chemical_structure`、`response_diff`、`review_patent_application`、`rule_check`、`search_patent_figure`、`triz_contradiction_analysis`、`validate_specification`、`verify_patent_figure`、`workbench_link_patent_case` | `ctx.tools` | `tool/call`、`tool/result` | - | Sati 专利领域工具集：检索/元数据/法律状态/规范原文（法规与审查指南全文）/判例/wiki/知识图谱查询，权利要求对照表、通知书解析、撰写、申请文件评审、分析报告、说明书校验、证据判定、规则检查、附图分析、PDF 下载、化学结构识别、知识笔记，以及工作流/计划状态机。render_patent_document 由 @deepseek-ai/dsh-patent-document 提供。 |
 | `@deepseek-ai/dsh-patent-document` | `render_patent_document`、`verify_deliverable` | `ctx.tools`、`ctx.subprocess`、`ctx.workingDirectory (Agent executions)` | `tool/call`、`tool/result` | - | render_patent_document 从内置 HTML 模板渲染专利交付物（权利要求书/说明书/检索报告/OA 答复/无效意见），可选通过 ctx.subprocess 调用无头 Chrome 生成 PDF。 |
-| `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`、`verify_patent_filing` | `ctx.tools`、`ctx.subprocess` | `tool/call`、`tool/result` | - | build_patent_filing 把一件 CNIPA 申请文件（说明书摘要、摘要附图、权利要求书、说明书、说明书附图）按随包模板的体例成文为一件 DOCX，段落编号按 spec 的节声明执行；verify_patent_filing 就同一模板对成品跑体例与内容断言（分节数与各节页眉、行距、首行缩进、字号、非黑色文字、说明书五部分、说明书名称、权项数、按节声明生效的编号连续性、残留内部痕迹）。 |
+| `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`、`verify_patent_electronic_delivery`、`verify_patent_filing` | `ctx.tools`、`ctx.subprocess` | `tool/call`、`tool/result` | - | build_patent_filing 把一件 CNIPA 申请文件（说明书摘要、摘要附图、权利要求书、说明书、说明书附图）按随包模板的体例成文为一件 DOCX，段落编号按 spec 的节声明执行；verify_patent_filing 就同一模板对成品跑体例与内容断言（分节数与各节页眉、行距、首行缩进、字号、非黑色文字、说明书五部分、说明书名称、权项数、按节声明生效的编号连续性、残留内部痕迹）。 |
 | `@deepseek-ai/dsh-patent-deadline` | `patent_deadlines` | `ctx.tools` | `tool/call`、`tool/result` | - | patent_deadlines 报告一件中国专利案件的法定与指定期限，适用专利法实施细则的期限与送达规则，并把落在节假日的届满日顺延至其后第一个工作日；由通知起算的期限以待补项返回，并点名所缺的送达记录。 |
 | `@deepseek-ai/dsh-patent-fees` | `patent_fees` | `ctx.tools` | `tool/call`、`tool/result` | - | patent_fees 按本包随包的费用索引为一件中国专利案件计价：案件在调用方点名环节下应缴的费种、每项的数量（每件、超过免费基数的每项权利要求或每页、每项优先权要求、每个专利年度、每请求月数）、每个年度的年费档位、年费超期时的滞纳金，以及案件适用的费用减缴。每行都标明金额是否已核验，任一适用行未核验时不给合计。 |
 | `@deepseek-ai/dsh-patent-law` | `law_verify` | `ctx.tools` | `tool/call`、`tool/result` | - | law_verify 读取一段文本中的法条引用（或直接传入的引用），逐条对照本包随包的法规索引判定：《专利法》《专利法实施细则》按条（及款），《专利审查指南》按归一化节路径。每条判定为 已核验 / 与所引命题不符 / 未与条文对应（未判定）/ 条号超出有效范围 / 索引中不存在 / 条文未转录（未核验）；已索引但条文未转录的条目报「未核验」而不是放行，没有任何条目承载的命题报「未判定」而不是「不符」。指南引用按整节判定：命题由所引节的子节承载即成立，只登记到部分或章一级的条目由其下各节判定。 |
@@ -11270,6 +11270,672 @@ render_patent_document renders patent deliverables (claims/specification/search 
   "required": [
     "draft",
     "outputName"
+  ]
+}
+```
+
+Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent-filing/src/index.ts)
+
+### `verify_patent_electronic_delivery`
+
+只核对官方 WORD 转 XML 编辑器输出的案卷包并生成电子交付报告，不执行提交。 报告绑定官方数据标准、转换工具、正式成文 DOCX 与交付记录、案卷包摘要、逐图映射、官方核对视图和人工结论，分别给出「正式成文完成」「电子文件核对通过」「待人工提交」三阶段；只有给出官方系统真实回执时才记录已提交。 回读按已确认版本 1.0 解析 100001 权利要求书、100002 说明书、100003 说明书附图、100004 说明书摘要，以及 110101/120101 请求书中的摘要附图图号；与草案逐项对照并定位到文件、XML 节点和行。 官方转换件图片按 JPG/TIF 与 165×245 mm、30 MiB 上限核对；与本系统成文里的 PNG 参考图比较时，由随包 Pillow 脚本按容差判定重编码内容。缺少官方回读证据、人工结论或核对视图时不会标记电子文件核对通过。 重新转换后案卷包摘要变化会要求重新复核；人工结论必须绑定当前案卷包摘要。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "draft": {
+      "type": "object",
+      "description": "已批准的申请文件受控草案（SpecDraft）。",
+      "additionalProperties": false,
+      "properties": {
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caseNumber": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "applicant": {
+              "type": "string"
+            },
+            "inventor": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "caseNumber",
+            "title",
+            "applicant",
+            "inventor",
+            "agent",
+            "date"
+          ]
+        },
+        "claims": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstract": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "figureFiles": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstractFigure": {
+          "type": "string",
+          "description": "Optional decimal figure number. Omit it when figureFiles is empty."
+        },
+        "patentType": {
+          "type": "string",
+          "description": "Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.",
+          "enum": [
+            "invention",
+            "utility_model"
+          ]
+        },
+        "figureContents": {
+          "type": "array",
+          "description": "Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string",
+                "enum": [
+                  "structure",
+                  "circuit",
+                  "effect",
+                  "process",
+                  "schematic",
+                  "appearance",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cad-model",
+                  "vector",
+                  "line-art",
+                  "raster-container",
+                  "photo",
+                  "unknown"
+                ]
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "photoExceptionConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "content",
+              "source",
+              "purpose"
+            ]
+          }
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "technicalField": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "background": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "summary": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "drawingDescriptions": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "embodiment": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "technicalField",
+            "background",
+            "summary",
+            "drawingDescriptions",
+            "embodiment"
+          ]
+        }
+      },
+      "required": [
+        "meta",
+        "claims",
+        "abstract",
+        "figureFiles",
+        "sections"
+      ]
+    },
+    "docx": {
+      "type": "string",
+      "description": "正式成文申请文件 .docx 路径。"
+    },
+    "package": {
+      "type": "string",
+      "description": "官方 WORD 转 XML 编辑器输出的案卷包目录或 zip 路径。"
+    },
+    "conversion_tool": {
+      "type": "string",
+      "description": "官方转换工具名称，如 WORD转XML编辑器。"
+    },
+    "conversion_version": {
+      "type": "string",
+      "description": "官方转换工具版本，如 V4.3_2_20261125。"
+    },
+    "conversion_platform": {
+      "type": "string",
+      "description": "转换平台说明。"
+    },
+    "conversion_at": {
+      "type": "string",
+      "description": "转换时间（调用方记录）。"
+    },
+    "verification_view": {
+      "type": "string",
+      "description": "官方 XML 检查或预览核对视图文件路径。"
+    },
+    "verification_view_tool_version": {
+      "type": "string",
+      "description": "生成核对视图的工具版本；缺省用 conversion_version。"
+    },
+    "verification_view_kind": {
+      "type": "string",
+      "description": "核对视图类型；缺省 official-xml-check。",
+      "enum": [
+        "official-xml-check",
+        "official-preview"
+      ]
+    },
+    "reviewer": {
+      "type": "string",
+      "description": "人工复核人。"
+    },
+    "review_decision": {
+      "type": "string",
+      "description": "人工结论；accepted 需要同时给出 review_package_digest。",
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected"
+      ]
+    },
+    "review_package_digest": {
+      "type": "string",
+      "description": "人工结论核对过的案卷包摘要。"
+    },
+    "review_note": {
+      "type": "string",
+      "description": "人工复核说明。"
+    },
+    "reviewed_at": {
+      "type": "string",
+      "description": "人工复核时间（调用方记录）。"
+    },
+    "submission_receipt_id": {
+      "type": "string",
+      "description": "官方系统真实提交回执编号；没有回执时不要传。"
+    },
+    "submission_receipt_received_at": {
+      "type": "string",
+      "description": "收到提交回执的时间。"
+    },
+    "submission_receipt_source": {
+      "type": "string",
+      "description": "回执来源；只接受 official-system。",
+      "enum": [
+        "official-system"
+      ]
+    },
+    "expected_package_digest": {
+      "type": "string",
+      "description": "期望案卷包摘要；用于识别重新转换后的变化。"
+    }
+  },
+  "required": [
+    "draft",
+    "docx",
+    "package",
+    "conversion_tool",
+    "conversion_version"
   ]
 }
 ```

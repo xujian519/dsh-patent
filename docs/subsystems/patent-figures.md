@@ -137,6 +137,8 @@ The reproducibility check passes only when the artifact carries `geometryContent
 
 `build_patent_filing` appends the DOCX hash, delivery-manifest hash, and optional PDF hash to the artifact chain through `patentFigureCapabilities.deliveries`, writes the new `drawing_artifact`, and reports `figureDeliveryRef`. `verify_patent_filing` recomputes the same reference and checks a delivered PDF against the sibling file. A missing recorder under the `error` gate is a setup failure, not a silent skip.
 
+`verifyElectronicFilingPackage` in `dsh-patent-filing` reads an official WORD-to-XML converted package (directory or zip) under the confirmed 20240120 standard profile, validates `List.xml` when present, `100001`–`100004` and optional `110101`/`120101` abstract-figure designation, and compares claims, title, five description sections, paragraphs, tables, lists, formula objects, abstract and figures against the approved draft with file/node/line diagnostics; PNG references compare by byte or pixel identity and JPG/TIF re-encoding uses the packaged Pillow comparator within the deployment tolerance, while missing comparison evidence stays `not_assessed`. `verify_patent_electronic_delivery` and `buildElectronicDeliveryReport` bind the standard, converter, formal DOCX and v3 manifest digests, package digest, per-figure mapping, official check view and manual conclusion, report 「正式成文完成」「电子文件核对通过」「待人工提交」 separately, require a fresh manual conclusion after re-conversion, and record submitted only from a real `official-system` receipt. Official export samples, check views, real receipts and C4 native XML output remain blocked on this host.
+
 ## Per-view anchor visibility
 
 A structure figure's manifest anchors carry `view`, the 3D source point, the projected 2D point, and `visibility`. The FreeCAD renderer accepts an injected HLR evidence probe; with no probe every anchor stays `not_assessed`, and the view carries a warning. An anchor the probe marks `occluded` keeps its leader and is named in that view's warning, so a point hidden in the second view is never reported as visible. The same 3D point may be visible in one view and occluded in another.
@@ -163,6 +165,7 @@ A structure figure's manifest anchors carry `view`, the 3D source point, the pro
 - Captions inside embedded DOCX images: the verifier reads the DOCX, not the picture bytes.
 - Customer SVGs without `data-dsh-role`: crossings, clearance, and roles are only measurable on generated output.
 - Whether a drawing is technically clear: the rules measure geometry and typography; the examiner judges content.
+- Official XML export samples and check views: the macOS development host has no Windows/Word converter or preview plugin; fixture packages are standard-conforming internal tests, and native XML output C4 stays unassessed.
 
 ## Workbench DTO
 

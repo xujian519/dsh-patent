@@ -121,7 +121,7 @@ export function capabilitiesFor(restrictedEdit: boolean): readonly WorkbenchCapa
     { name: 'd4-coverage-matrix', available: false, reason: '技术特征覆盖矩阵尚未实现' },
     { name: 'mechanical-structure', available: false, reason: '结构线稿正式图尚未接入' },
     { name: 'mechanical-assembly', available: false, reason: '装配图正式落版尚未接入' },
-    { name: 'electronic-delivery', available: false, reason: '电子交付尚未实现' },
+    { name: 'electronic-delivery', available: false, reason: '工作台尚未接入电子交付核对' },
     { name: 'native-xml-delivery', available: false, reason: '原生 XML 输出尚未实现' },
   ]
 }

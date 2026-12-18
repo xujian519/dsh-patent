@@ -12,8 +12,8 @@
   en: 48d23f370c710716
   zh: 04138ea7e017cd22
 /deepseek-ai-dsh-patent-filing/table-of-contents:
-  en: 378124a9e1b94e21
-  zh: 16af4ff062a54470
+  en: 610d11f6564ed708
+  zh: 0014abb3ccfcb1f7
 /deepseek-ai-dsh-patent-filing/build-patent-filing-tool:
   en: a31feb5fb7aa7786
   zh: ddada1c84804eda5
@@ -24,11 +24,14 @@
   en: 8bef64df4738932a
   zh: 2ce3bfa84100bb36
 /deepseek-ai-dsh-patent-filing/filing-assets:
-  en: ea80e49825568ec7
-  zh: 1f2952a49740fc50
+  en: 7d8066013be54011
+  zh: 3965a8d57cdedfda
 /deepseek-ai-dsh-patent-filing/configuration:
-  en: 8d7e0a275c1aca83
-  zh: 912afa53b4f313ec
+  en: 04bac546ec70f2c7
+  zh: 1fb0874458418250
+/deepseek-ai-dsh-patent-filing/electronic-delivery-verification:
+  en: 638641e9ac44722f
+  zh: 500abd8b07d8f451
 /deepseek-ai-dsh-patent-filing/model-experience:
   en: 215e7ba838619b7b
   zh: a2b031367304cae4
@@ -55,10 +58,22 @@
   zh: 16cea13314449e73
 /deepseek-ai-dsh-patent-filing/model-experience/verify-patent-filing-tool/kv-cache-effect:
   en: 037822c61c0c57f5
+  zh: 5eb15c3c7804f5c7
+/deepseek-ai-dsh-patent-filing/model-experience/verify-patent-electronic-delivery-tool:
+  en: d6f047c1f0b30803
+  zh: 7299f289196864e2
+/deepseek-ai-dsh-patent-filing/model-experience/verify-patent-electronic-delivery-tool/what-the-model-sees:
+  en: 1e9900a0990fba24
+  zh: 2bce915bdb26c534
+/deepseek-ai-dsh-patent-filing/model-experience/verify-patent-electronic-delivery-tool/token-effect:
+  en: 7dd45b1c30da7e3b
+  zh: a9e29e4e9b05a84b
+/deepseek-ai-dsh-patent-filing/model-experience/verify-patent-electronic-delivery-tool/kv-cache-effect:
+  en: 037822c61c0c57f5
   zh: 791b92ce2892492a
 /deepseek-ai-dsh-patent-filing/known-limitations-and-deferred-work:
-  en: e09da0482b3ba9c6
-  zh: d5e3b875f100d7ec
+  en: 6c355eff298c3264
+  zh: fd8121ac5462b2c1
 /deepseek-ai-dsh-patent-filing/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

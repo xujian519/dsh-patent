@@ -8,6 +8,7 @@ import type {
   FigureCheckStatus,
   FigureContentIdentity,
   FigureEvidenceGrade,
+  SpecDraft,
   FilingPreflightNotAssessed,
   FilingPreflightViolation,
   FilingReviewReport,
@@ -521,6 +522,281 @@ export interface FilingVerifyInfo {
   engineVersion?: string
   /** 明确记录的未测项（如实测能力缺失的纸面字高、未量测的像素摘要等）。 */
   unmeasured?: string[]
+}
+
+/** 电子交付核验的一条问题；定位到文件与 XML 节点/行。 */
+export interface ElectronicFilingIssue {
+  /** 稳定问题码。 */
+  code: string
+  /** 面向模型的具体原因。 */
+  message: string
+  /** 是否阻断电子文件核对通过。 */
+  blocking: boolean
+  /** 问题所在文件（包内相对路径或磁盘路径）。 */
+  file?: string
+  /** 问题所在 XML 节点路径（如 `cn-application-body/cn-claims/claim[2]`）。 */
+  node?: string
+  /** 问题所在行号（1 起）。 */
+  line?: number
+}
+
+/** 官方转换件中一幅图片的引用与内容身份。 */
+export interface ElectronicImageReference {
+  /** 图号（说明书附图）或公式/表格序号；正文内其他图片可缺省。 */
+  figureNumber?: number
+  /** 所属文件编码。 */
+  book: string
+  /** XML 中 `img/@file` 的值。 */
+  file: string
+  /** 包内解析后的相对路径。 */
+  entryPath: string
+  /** XML 节点路径。 */
+  node: string
+  /** 行号。 */
+  line: number
+  /** 声明的 `img-format`。 */
+  declaredFormat: string
+  /** 声明的宽（毫米）。 */
+  widthMm?: number
+  /** 声明的高（毫米）。 */
+  heightMm?: number
+  /** 文件字节 sha256；文件缺失时缺省。 */
+  sha256?: string
+  /** 解析出的图片身份；文件缺失或无法解码时缺省/带原因。 */
+  image?: FigureImageIdentity
+}
+
+/** 供比对使用的参考图：本系统成文准备入文或成品 DOCX 内嵌的图片。 */
+export interface ElectronicReferenceImage {
+  /** 图号（1 起）。 */
+  figureNumber: number
+  /** 参考图来源（成品媒体名或草案图路径）。 */
+  source?: string
+  /** 参考图字节；与 `path` 至少给出一个。 */
+  bytes?: Uint8Array
+  /** 参考图文件路径；与 `bytes` 至少给出一个。 */
+  path?: string
+  /** 参考图显示宽（毫米）。 */
+  widthMm?: number
+  /** 参考图显示高（毫米）。 */
+  heightMm?: number
+}
+
+/** 单张图片内容比对结论。 */
+export type ElectronicImageContentComparison =
+  | { readonly status: 'same'; readonly reason?: string }
+  | { readonly status: 'different'; readonly reason: string }
+  | { readonly status: 'unmeasured'; readonly reason: string }
+
+/** 图片内容比较器：官方 JPG/TIF 重编码等内容比对由调用方注入。 */
+export type ElectronicImageComparator = (input: {
+  readonly reference: ElectronicReferenceImage & { readonly bytes: Uint8Array }
+  readonly candidate: ElectronicImageReference & { readonly bytes: Uint8Array }
+}) => Promise<ElectronicImageContentComparison> | ElectronicImageContentComparison
+
+/** 官方转换件回读与草案对照的单图映射结果。 */
+export interface ElectronicFigureMapping {
+  /** 图号（1 起）。 */
+  figureNumber: number
+  /** 草案源图路径。 */
+  sourceFigure?: string
+  /** 成品 DOCX 媒体名。 */
+  docxMediaName?: string
+  /** 成品 DOCX 媒体字节 sha256。 */
+  docxMediaSha256?: string
+  /** 成品 DOCX 显示宽（毫米）。 */
+  docxWidthMm?: number
+  /** 成品 DOCX 显示高（毫米）。 */
+  docxHeightMm?: number
+  /** 官方转换件图片路径。 */
+  officialFile?: string
+  /** 官方声明的图片格式。 */
+  officialFormat?: string
+  /** 官方声明的宽（毫米）。 */
+  officialWidthMm?: number
+  /** 官方声明的高（毫米）。 */
+  officialHeightMm?: number
+  /** 官方图片字节 sha256。 */
+  officialSha256?: string
+  /** 图片内容核对状态。 */
+  contentStatus: 'same' | 'different' | 'unmeasured' | 'missing'
+  /** 内容核对原因。 */
+  contentReason?: string
+}
+
+/** 官方转换件回读与草案对照输入。 */
+export interface ElectronicFilingComparisonInput {
+  /** 已批准草案（由调用方用 SpecDraft 类型保证）。 */
+  readonly draft: SpecDraft
+  /** 官方转换生成的案卷包目录或 zip。 */
+  readonly packagePath: string
+  /** 参考图；缺省时尝试读取草案的位图文件，SVG 记未测。 */
+  readonly referenceImages?: readonly ElectronicReferenceImage[]
+  /** 解析相对路径的基准目录。 */
+  readonly cwd?: string
+  /** 官方图片重编码内容比较器；缺省只比较 PNG 像素/字节。 */
+  readonly imageComparator?: ElectronicImageComparator
+}
+
+/** 官方转换件回读与草案对照结果。 */
+export interface ElectronicFilingComparisonResult {
+  /** `passed` 仅在无阻断问题且无未测差异时给出。 */
+  readonly status: 'passed' | 'failed' | 'not_assessed'
+  /** 标准标识。 */
+  readonly standardId: string
+  /** 标准版本；无法确认时缺省。 */
+  readonly standardVersion?: string
+  /** 规范案卷包摘要（排序路径与文件 sha256）。 */
+  readonly packageDigest: string
+  /** 识别到的文件与内容计数。 */
+  readonly books: readonly {
+    readonly code: string
+    readonly file?: string
+    readonly present: boolean
+  }[]
+  /** 逐图映射与内容结果。 */
+  readonly figures: readonly ElectronicFigureMapping[]
+  /** 摘要附图指定核对结果。 */
+  readonly abstractFigure: {
+    readonly expected?: number
+    readonly designated?: number
+    readonly sourceFile?: string
+    readonly node?: string
+    readonly status: 'matched' | 'mismatch' | 'not_assessed'
+  }
+  /** 允许差异说明（来自标准档案）。 */
+  readonly allowedDifferences: readonly string[]
+  /** 阻断与提示问题；全部按文件与节点定位。 */
+  readonly issues: readonly ElectronicFilingIssue[]
+}
+
+/** 官方核对视图引用（XML 检查或预览窗口截图/导出件）。 */
+export interface ElectronicDeliveryVerificationView {
+  /** 视图文件路径。 */
+  readonly path: string
+  /** 生成视图的官方工具版本。 */
+  readonly toolVersion: string
+  /** 视图类型。 */
+  readonly kind?: 'official-xml-check' | 'official-preview'
+  /** 可选内容寻址引用。 */
+  readonly ref?: string
+}
+
+/** 人工结论：绑定本次案卷包摘要；摘要变化后旧结论不再有效。 */
+export interface ElectronicDeliveryManualReview {
+  /** 复核人。 */
+  readonly reviewer: string
+  /** 复核决定。 */
+  readonly decision: 'pending' | 'accepted' | 'rejected'
+  /** 该结论核对过的案卷包摘要。 */
+  readonly packageDigest: string
+  /** 复核说明。 */
+  readonly note?: string
+  /** 复核时间（调用方记录）。 */
+  readonly reviewedAt?: string
+}
+
+/** 真实提交回执；没有回执时报告停在待人工提交。 */
+export interface ElectronicDeliverySubmissionReceipt {
+  /** 官方系统回执编号。 */
+  readonly receiptId: string
+  /** 收到时间（调用方记录）。 */
+  readonly receivedAt: string
+  /** 回执来源；只接受官方系统。 */
+  readonly source: 'official-system'
+  /** 可选回执文件摘要。 */
+  readonly digest?: string
+  /** 可选回执引用。 */
+  readonly ref?: string
+}
+
+/** 官方转换工具与输入绑定信息。 */
+export interface ElectronicDeliveryConversionInfo {
+  /** 转换工具名称。 */
+  readonly tool: string
+  /** 转换工具版本。 */
+  readonly version: string
+  /** 运行平台。 */
+  readonly platform?: string
+  /** 转换时间（调用方记录）。 */
+  readonly convertedAt?: string
+}
+
+/** 电子交付报告输入。 */
+export interface ElectronicDeliveryReportInput extends ElectronicFilingComparisonInput {
+  /** 正式完成的申请文件 DOCX。 */
+  readonly docxPath: string
+  /** 官方转换工具信息。 */
+  readonly conversion: ElectronicDeliveryConversionInfo
+  /** 官方核对视图。 */
+  readonly verificationView?: ElectronicDeliveryVerificationView
+  /** 人工结论。 */
+  readonly manualReview?: ElectronicDeliveryManualReview
+  /** 真实提交回执。 */
+  readonly submissionReceipt?: ElectronicDeliverySubmissionReceipt
+  /** 期望的案卷包摘要；用于识别重新转换后的变化。 */
+  readonly expectedPackageDigest?: string
+}
+
+/** 电子交付报告：分别给出正式成文、电子文件核对与人工提交三阶段状态。 */
+export interface ElectronicDeliveryReport {
+  /** 报告版本。 */
+  readonly reportVersion: 1
+  /** 绑定的标准信息。 */
+  readonly standard: {
+    readonly id: string
+    readonly version?: string
+    readonly dtd: string
+    readonly dataStandardName: string
+    readonly noticePublishedAt: string
+    readonly effectiveAt: string
+  }
+  /** 三阶段状态。 */
+  readonly stages: {
+    readonly formalDocument: {
+      readonly label: '正式成文完成'
+      readonly status: 'complete' | 'incomplete'
+      readonly deliveryProfile?: string
+      readonly docxSha256?: string
+      readonly manifestSha256?: string
+      readonly issues: readonly ElectronicFilingIssue[]
+    }
+    readonly electronicCheck: {
+      readonly label: '电子文件核对通过'
+      readonly status: 'passed' | 'failed' | 'not_assessed'
+      readonly packageDigest?: string
+      readonly issues: readonly ElectronicFilingIssue[]
+    }
+    readonly manualSubmission: {
+      readonly label: '待人工提交'
+      readonly status: 'awaiting_manual_submission' | 'submitted'
+      readonly receipt?: ElectronicDeliverySubmissionReceipt
+    }
+  }
+  /** 转换工具与摘要绑定。 */
+  readonly conversion: ElectronicDeliveryConversionInfo & {
+    readonly inputDocxSha256?: string
+    readonly inputManifestSha256?: string
+    readonly packageDigest: string
+  }
+  /** 逐图映射。 */
+  readonly figureMappings: readonly ElectronicFigureMapping[]
+  /** 允许差异说明。 */
+  readonly allowedDifferences: readonly string[]
+  /** 官方核对视图及其摘要。 */
+  readonly verificationView?: {
+    readonly path: string
+    readonly sha256: string
+    readonly toolVersion: string
+    readonly kind: string
+    readonly ref?: string
+  }
+  /** 人工结论与是否仍绑定当前案卷包。 */
+  readonly manualReview?: ElectronicDeliveryManualReview & { readonly boundToCurrentPackage: boolean }
+  /** 汇总问题。 */
+  readonly issues: readonly ElectronicFilingIssue[]
+  /** 正式成文完成且电子文件核对通过时为 true。 */
+  readonly electronicReady: boolean
 }
 
 /**

@@ -16,6 +16,7 @@ Renders a CNIPA patent application document — abstract, abstract drawing, clai
 - [build_patent_filing tool](#build_patent_filing-tool)
 - [Draft mapping](#draft-mapping)
 - [verify_patent_filing tool](#verify_patent_filing-tool)
+- [Electronic delivery verification](#electronic-delivery-verification)
 - [Filing assets](#filing-assets)
 - [Configuration](#configuration)
 - [Model Experience](#model-experience)
@@ -60,7 +61,7 @@ Three assets ship at the package root and are resolved through `import.meta.url`
 | `assets/template/申请文件模板.docx` | The formatting source of truth. `assets/template/TEMPLATE-IDENTITY.md` records the file's fingerprints and the de-identification applied to its `docProps` parts. |
 | `assets/spec/申请文件.json` | The document contract: section plan, numbering policy, and the assertions the verifier runs. Its `style` block is a projection of the template, and its numbering pattern is the one the builder writes and the verifier checks. |
 | `assets/spec/content-hygiene.json` | Versioned shared content-hygiene policy: internal traces, body placeholders, allowed bibliographic placeholders and effect-source hints consumed by both TypeScript and `verify.py`. |
-| `assets/engine/` | The Python engine: `style.py` reverse-derives formatting, `build.py` writes the DOCX, `verify.py` asserts the result, `render_figures.py` rasterizes SVG sources. |
+| `assets/engine/` | The Python engine: `style.py` reverse-derives formatting, `build.py` writes the DOCX, `verify.py` asserts the result, `render_figures.py` rasterizes SVG sources, `compare_images.py` compares reference PNGs with official JPG/TIF images. |
 
 Formatting changes go into the template. A deployment that ships its own template must review `specPath` with it: a `style` block that disagrees with the template stops the build, and that check is the point — a document silently formatted by a different template is the defect this package exists to prevent. A section whose `kind`, source key, or figure index does not match the content stops the build for the same reason: a section that comes out empty would still satisfy the section count, the headers, and the numbering.
 
@@ -94,6 +95,15 @@ When `acceptance_ref` is supplied the build hashes the draft figure at the accep
 
 Under `figureEvidenceGate: error`, builds and final verification also recompute the three case-level figure checks from all accepted figures through the shared per-figure collection service; determinable conflicts among PDIR figures fail even when another figure is basic, missing structured data is reported with the specific figure number and reason, and all-basic cases leave case rules not applicable to the basic route. A `failed`, `not_assessed`, or record-mismatched case check rejects the call, and figure order follows explicit figure numbers rather than array position.
 
+<a id="electronic-delivery-verification"></a>
+## Electronic delivery verification
+
+Official CNIPA XML electronic filing starts on 2026-01-01. The confirmed profile in `filing/electronic/standard.ts` records the 2025-11-12 notice, the 20240120 data standard, the `V4.3_2_20261125` WORD-to-XML editor on Windows 10+/Word 2013+/WPS Professional 2015+, file codes `100001`–`100004` (claims, description, drawings, abstract), the retired `100005` with abstract figure designated in request book `110101`/`120101` at `摘要附图/图号`, relative image references under `<code>/<code>.xml`, optional `List.xml`, and JPG/TIF/ST.33/ST.35 images (JPG preferred, 30 MiB, 165×245 mm, 300 dpi). The pipeline writes PNG into the DOCX as the reference before official conversion. `ELECTRONIC_FIELD_MAPPINGS`, `ELECTRONIC_ALLOWED_DIFFERENCES` and `ELECTRONIC_STANDARD_BLOCKERS` are the C1 mapping table, allowed-difference list and blocker list; the three standard-conforming test packages are under `tests/fixtures/electronic-filing` and are not official export evidence. Official export samples, official check views, the editor package `List.xml` question, real submission receipts and C4 native XML output remain blocked.
+
+`verifyElectronicFilingPackage` reads a converted package directory or zip with path and size limits, strips a shared package root, validates optional `List.xml`, detects standard version 1.0, and parses the four books plus optional request books. It compares claims, invention title, five description sections, paragraphs, tables, lists, formula/image objects, abstract paragraphs, figure labels and order, image format/aspect/size and abstract-figure designation against the approved `SpecDraft`, locating each issue by file, XML node path and line. Image content matches by byte equality, PNG pixel digest, or the packaged Pillow `compare_images.py` for JPG/TIF re-encoding within the deployment tolerance (mean absolute difference ≤ 2, changed-pixel fraction ≤ 0.005); missing comparison evidence stays `not_assessed`. The adapter is invoked explicitly and never modifies historical artifacts.
+
+`verify_patent_electronic_delivery` and `buildElectronicDeliveryReport` bind the standard, converter tool/version, formal DOCX and v3 delivery-manifest digests, package digest, per-figure mapping, official check-view digest, manual conclusion and optional real receipt. The report shows 「正式成文完成」「电子文件核对通过」「待人工提交」 separately: formal document completion requires a v3 formal manifest matching the DOCX digest, passed verification and DOCX main-figure references; electronic verification requires the adapter to pass, the check view to exist, the manual conclusion to be accepted and bound to the current package digest, and the expected package digest to match; submission always stays awaiting manual submission unless an `official-system` receipt with id and received time is supplied. Re-conversion changes the package digest and makes the old manual conclusion stale; the tool never submits and never synthesizes a receipt.
+
 <a id="model-experience"></a>
 ## Model Experience
 
@@ -125,6 +135,20 @@ Fixed definition cost on every request while the tool is enabled; a passing resu
 
 Append-only; newly visible result prose follows the reusable request prefix and does not invalidate existing KV-cache entries.
 
+### verify_patent_electronic_delivery tool
+
+#### What the model sees
+
+One registered tool named `verify_patent_electronic_delivery` with required `draft`, `docx`, `package`, `conversion_tool` and `conversion_version`; optional conversion platform/time, official check view (`verification_view`, optional tool version and kind), reviewer/decision/package digest plus note/time, a submission receipt (`submission_receipt_id`, `submission_receipt_received_at`, `submission_receipt_source`), and `expected_package_digest`. The result renders as the three stage lines, standard and converter identity, package digest, optional check-view line, one line per figure mapping and each issue with file/node/line.
+
+#### Token effect
+
+Fixed definition cost on every request while the tool is enabled; each result is about six lines plus one line per figure mapping and per issue.
+
+#### KV Cache effect
+
+Append-only; newly visible result prose follows the reusable request prefix and does not invalidate existing KV-cache entries.
+
 ## Known Limitations and Deferred Work
 
 - **Figures reach the document as bitmaps** — a `.svg` source is rasterized before inserting, so the DOCX holds images rather than vector drawings. Re-export a drawing by re-running the build; the recorded template fingerprint does not cover figure sources.
@@ -133,6 +157,7 @@ Append-only; newly visible result prose follows the reusable request prefix and 
 - **The DOCX was never opened in Word on the development host** — the porting record states the same limitation; `genoffice` was the page-count arbiter.
 - **The template carries no table formatting** — the packaged template has no table, so `table_size_pt` is the one formatting value the template cannot be reverse-derived for; it is declared in the spec and asserted through `max_sizes_pt`.
 - **A deployment's own template must be paired with its own spec review** — the packaged spec asserts the five statutory sections and their headers; a template with a different section plan fails the build rather than adapting.
+- **Official conversion samples are not yet captured** — this macOS host has no Windows/Word environment to run the official converter or preview plugin; the three fixture packages are standard-conforming internal tests, official export evidence and check views remain blocked, C4 native XML output has no switch, and no real submission receipt exists.
 
 ### Dev Note
 

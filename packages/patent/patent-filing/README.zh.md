@@ -16,6 +16,7 @@ kind: "package-reference"
 - [build_patent_filing 工具](#build_patent_filing-tool)
 - [草案映射](#draft-mapping)
 - [verify_patent_filing 工具](#verify_patent_filing-tool)
+- [电子交付核对](#electronic-delivery-verification)
 - [随包资产](#filing-assets)
 - [配置](#configuration)
 - [模型体验](#model-experience)
@@ -62,7 +63,7 @@ verify_patent_filing 接收一个 `docx` 路径，返回 `passed`、未通过的
 | `assets/template/申请文件模板.docx` | 体例的唯一真相源。`assets/template/TEMPLATE-IDENTITY.md` 记录该文件的指纹与 `docProps` 部件的去标识化动作。 |
 | `assets/spec/申请文件.json` | 文书契约：节序、编号口径，以及验收要跑的断言。它的 `style` 块是模板体例的投影，`numbering_pattern` 是成文写入与验收核对共用的那一份匹配式。 |
 | `assets/spec/content-hygiene.json` | 版本化共享内容卫生策略：内部痕迹、正文占位、著录项允许占位与效果来源提示，TS 与 `verify.py` 共用。 |
-| `assets/engine/` | Python 引擎：`style.py` 反解体例、`build.py` 成文、`verify.py` 验收、`render_figures.py` 栅格化 SVG 源件。 |
+| `assets/engine/` | Python 引擎：`style.py` 反解体例、`build.py` 成文、`verify.py` 验收、`render_figures.py` 栅格化 SVG 源件、`compare_images.py` 比较参考 PNG 与官方 JPG/TIF 图片。 |
 
 改体例就改模板。部署若自带模板，必须连同 `specPath` 一起核对：`style` 块与模板不一致会中断成文——这道检查正是本包存在的理由，用另一份模板悄悄排版出来的成品才是要防的缺陷。节的 `kind`、来源键或附图下标与内容对不上时同样中断成文，理由一样：空掉的那一节照样满足分节数、页眉与编号。
 
@@ -97,6 +98,15 @@ Schemastery 配置，全部字段可选。
 
 `figureEvidenceGate: error` 下，成文与最终核验还会通过共用的按图收集服务从验收文件的全部图重算案级三项检查；PDIR 图之间确定可判的冲突在存在 basic 图时仍报失败，缺少结构化数据的项按具体图号与原因报告，全部为 basic 的案级规则对 basic 通路不适用。结论为 `failed`、`not_assessed` 或与验收记录不一致时拒绝调用；图序按显式图号而非数组位置处理。
 
+<a id="electronic-delivery-verification"></a>
+## 电子交付核对
+
+自 2026-01-01 起，国家知识产权局只接受 XML 格式的专利电子文件。`filing/electronic/standard.ts` 的已确认档案记录 2025-11-12 通知、20240120 数据标准、运行于 Windows 10 及以上配合 Word 2013 及以上或 WPS 专业版 2015 及以上的 `V4.3_2_20261125` WORD 转 XML 编辑器、文件编码 `100001`–`100004`（权利要求书、说明书、说明书附图、说明书摘要）、已停用的 `100005` 以及改为在请求书 `110101`/`120101` 的 `摘要附图/图号` 指定摘要附图、`<code>/<code>.xml` 下相对引用图片、可选 `List.xml`，以及 JPG/TIF/ST.33/ST.35 图片要求（优先 JPG、30 MiB、165×245 毫米、300 dpi）。本链路先把 PNG 写入 DOCX，作为官方转换前的参考图。`ELECTRONIC_FIELD_MAPPINGS`、`ELECTRONIC_ALLOWED_DIFFERENCES` 与 `ELECTRONIC_STANDARD_BLOCKERS` 分别是 C1 字段映射表、允许差异清单与阻塞清单；`tests/fixtures/electronic-filing` 下三套标准一致的测试样包不是官方导出证据。官方导出件、官方核对视图、编辑器输出是否包含 `List.xml`、真实提交回执与 C4 原生 XML 输出仍保持阻塞。
+
+`verifyElectronicFilingPackage` 读取目录或 zip 形式的转换件，限制路径与大小，剥离统一案卷包根目录，校验可选 `List.xml`，识别标准版本 1.0，并解析四书与可选请求书。它把权利要求、发明名称、说明书五部分、段落、表格、列表、公式/图片对象、摘要段落、图号标签与图序、图片格式/宽高比/大小以及摘要附图指定与已批准 `SpecDraft` 对照，每条问题定位到文件、XML 节点路径与行号。图片内容按字节相等、PNG 像素摘要或随包 Pillow `compare_images.py` 核对；JPG/TIF 重编码按部署容差（平均绝对差不超过 2、显著变化像素比例不超过 0.005）比较，缺少比较证据时保持 `not_assessed`。适配器只在显式调用时执行，不改写历史制品。
+
+`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具与版本、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图摘要、人工结论以及可选的真实回执。报告分别显示「正式成文完成」「电子文件核对通过」「待人工提交」：正式成文完成要求 v3 formal 交付记录与 DOCX 摘要一致、验收通过且能读出 DOCX 主图参考；电子文件核对通过要求适配器通过、核对视图存在、人工结论已接受并绑定当前案卷包摘要、期望案卷包摘要一致；除非给出带回执编号与收到时间的 `official-system` 回执，否则人工提交阶段一直保持待人工提交。重新转换会改变案卷包摘要并使旧人工结论失效；工具不执行提交，也不合成回执。
+
 <a id="model-experience"></a>
 ## 模型体验
 
@@ -130,6 +140,21 @@ Schemastery 配置，全部字段可选。
 
 追加式；新出现的结论文本跟在可复用的请求前缀之后，不会使既有 KV 缓存条目失效。
 
+<a id="verify-patent-electronic-delivery-tool-model-experience"></a>
+### verify_patent_electronic_delivery 工具
+
+#### What the model sees
+
+一个名为 `verify_patent_electronic_delivery` 的注册工具，必填 `draft`、`docx`、`package`、`conversion_tool` 与 `conversion_version`；可选转换平台/时间、官方核对视图（`verification_view`，以及可选工具版本与类型）、复核人/决定/案卷包摘要及说明/时间、提交回执（`submission_receipt_id`、`submission_receipt_received_at`、`submission_receipt_source`）与 `expected_package_digest`。结果渲染为三个阶段的结论行、标准与转换工具标识、案卷包摘要、可选核对视图行、逐图映射一行，以及每条带文件/节点/行号的问题。
+
+#### Token effect
+
+工具启用期间每个请求都有固定的定义成本；每次结果约六行、外加每幅图映射一行与每个问题一行。
+
+#### KV Cache effect
+
+追加式；新出现的结论文本跟在可复用的请求前缀之后，不会使既有 KV 缓存条目失效。
+
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与暂缓事项
 
@@ -139,6 +164,7 @@ Schemastery 配置，全部字段可选。
 - **开发机未在真实 Word 中打开过 DOCX** — 移植记录同样如此，当时的页数仲裁基准是 genoffice。
 - **模板里没有表格，故表格字号无来源** — 随包模板不含表格，`table_size_pt` 是模板唯一无法反解的体例项；它在 spec 中声明，并由 `max_sizes_pt` 断言。
 - **部署自带模板时必须连同 spec 一起复核** — 随包 spec 断言五个法定节与各节页眉；分节计划不同的模板会让成文失败，而不是自行适配。
+- **尚未取得官方转换样例** — 本机为 macOS，没有 Windows/Word 环境运行官方转换工具或预览插件；三套测试样包是标准一致的内部测试，官方导出证据与核对视图保持阻塞，C4 原生 XML 输出没有开关，也没有真实提交回执。
 
 ### 开发备注
 

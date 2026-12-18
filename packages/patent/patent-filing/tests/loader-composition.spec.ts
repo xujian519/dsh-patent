@@ -408,11 +408,12 @@ async function boot(options: BootOptions = {}): Promise<Context> {
 }
 
 describe('patent-filing real Loader composition through cordis.yml', () => {
-  it('boots and registers both filing tools', async () => {
+  it('boots and registers the filing tools', async () => {
     const ctx = await boot()
     const names = ctx.tools.getAll().map(schema => schema.name)
     expect(names).toContain('build_patent_filing')
     expect(names).toContain('verify_patent_filing')
+    expect(names).toContain('verify_patent_electronic_delivery')
   }, 30_000)
 
   it('builds through the tool runtime and answers with model-facing prose', async () => {

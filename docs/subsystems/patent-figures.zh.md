@@ -137,6 +137,8 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 `build_patent_filing` 通过 `patentFigureCapabilities.deliveries` 把 DOCX 摘要、交付记录摘要与可选 PDF 摘要追加到 artifact 交付链，写入新的 `drawing_artifact` 并报告 `figureDeliveryRef`。`verify_patent_filing` 重算同一引用，并按同目录 PDF 核对交付记录。`error` 门禁下缺少记录器是 setup 失败，不静默跳过。
 
+`dsh-patent-filing` 的 `verifyElectronicFilingPackage` 按已确认的 20240120 标准档案读取官方 WORD 转 XML 案卷包（目录或 zip），校验可选的 `List.xml`、`100001`–`100004` 与可选的 `110101`/`120101` 摘要附图指定，并把权利要求、发明名称、说明书五部分、段落、表格、列表、公式对象、摘要与附图同已批准草案逐项对照，问题定位到文件、节点与行；PNG 参考图按字节或像素身份比较，JPG/TIF 重编码使用随包 Pillow 比较器按部署容差判定，缺少比较证据时保持 `not_assessed`。`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图与人工结论，分别报告「正式成文完成」「电子文件核对通过」「待人工提交」，重新转换后要求新的人工结论，并只在真实 `official-system` 回执下记录已提交。官方导出样例、核对视图、真实回执与 C4 原生 XML 输出在本机保持阻塞。
+
 ## 逐视图锚点可见性
 
 结构线稿的 manifest 锚点带 `view`、三维来源点、投影二维点与 `visibility`。FreeCAD 渲染器可注入 HLR 证据端口；未注入时每个锚点保持 `not_assessed`，该视图另记一条警告。证据端口判为 `occluded` 的锚点保留引线，并在该视图的警告里点名，因此第二视图里被挡住的点不会被报告为可见。同一个 3D 点可以在一个视图可见、在另一个视图被挡住。
@@ -163,6 +165,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 - 未标 `data-annotation-id` 的客户 SVG：复核不猜测引线与标号的配对，这些引线保持未量测。
 - 未标 `data-dsh-role` 的客户 SVG：交叉、净距与角色只在生成产物上可量测。
 - 图纸在技术上是否清楚：规则量测几何与排版，内容由审查员判断。
+- 官方 XML 导出样例与核对视图：macOS 开发主机没有 Windows/Word 转换工具与预览插件；测试夹具是标准一致的内部测试，C4 原生 XML 输出保持未评估。
 
 ## 制图工作台 DTO
 

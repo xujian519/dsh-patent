@@ -15,6 +15,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { resolveContentHygienePolicy } from './filing/content-hygiene.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
+import { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
 import type { FigureCaptionGate, FigureEvidenceGate, FilingPreflightGate } from './types.ts'
@@ -97,6 +98,16 @@ export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-pat
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
+export { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
+export type { VerifyPatentElectronicDeliveryToolOptions } from './tool/verify-patent-electronic-delivery.ts'
+export {
+  ELECTRONIC_ALLOWED_DIFFERENCES,
+  ELECTRONIC_FIELD_MAPPINGS,
+  ELECTRONIC_FILING_STANDARD,
+  ELECTRONIC_STANDARD_BLOCKERS,
+} from './filing/electronic/standard.ts'
+export { verifyElectronicFilingPackage } from './filing/electronic/compare.ts'
+export { buildElectronicDeliveryReport, renderElectronicDeliveryReport } from './filing/electronic/delivery-report.ts'
 export { PatentFilingError } from './types.ts'
 export type * from './types.ts'
 
@@ -227,4 +238,10 @@ export function apply(ctx: Context, config: Config): void {
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
   ctx.tools.register(createVerifyPatentFilingTool({ ...engineOptions }))
+  ctx.tools.register(createVerifyPatentElectronicDeliveryTool({
+    subprocess: ctx.subprocess,
+    resolveCwd,
+    ...(pythonPath === undefined ? {} : { pythonPath }),
+    timeoutMs,
+  }))
 }

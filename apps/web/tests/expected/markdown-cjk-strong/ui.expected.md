@@ -8,7 +8,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - text: Render adjacent CJK strong emphasis. {{clock}}
 - button "Copy"

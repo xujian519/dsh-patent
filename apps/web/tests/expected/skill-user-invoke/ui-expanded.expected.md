@@ -9,7 +9,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - button "/user-invoke-demo"
 - button "meeting notes-this-is-a-very-long-filename-for-testing-user-message-file-references-and-preview-layout.md"

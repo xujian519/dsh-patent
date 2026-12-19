@@ -8,7 +8,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - text: Render this mathematical proof. {{clock}}
 - button "Copy"

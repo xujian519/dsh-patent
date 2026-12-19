@@ -9,7 +9,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - text: poem.txt TXT 16B
 - button "reference-1.png, click to view original":

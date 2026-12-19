@@ -9,7 +9,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - group "Command input": /goal
 - 'button "goal No goal is currently set. Usage: /goal [<objective>|clear|edit <objective>|pause|resume]"'

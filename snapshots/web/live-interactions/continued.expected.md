@@ -9,7 +9,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - navigation "Turn navigation":
   - button "Jump to turn 1"

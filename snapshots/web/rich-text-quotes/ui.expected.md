@@ -8,7 +8,6 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
-    - tab "Figure workbench"
   - button "More conversation views"
 - text: Durable source phrase selected from an earlier message and preserved as structured quote metadata. {{clock}}
 - button "Copy"

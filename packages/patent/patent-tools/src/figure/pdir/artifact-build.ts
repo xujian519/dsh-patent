@@ -7,7 +7,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/artifact-build
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
   artifactRef,
   canonicalJson,
@@ -23,6 +24,7 @@ import type {
   DrawingStyleRef,
   FigureContentIdentity,
   FigureId,
+  PdirFigure,
   PdirGeometry,
   PdirSemantic,
   PdirIssue,
@@ -50,6 +52,9 @@ import type { FigureSolverErrorCode } from '../solver/contracts.ts'
 import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
+import { solveFreeCadProjection } from '../freecad-pdir.ts'
+import type { StructureRenderPort } from '../freecad-renderer.ts'
+import { resolveProjectionModelSources } from './projection-sources.ts'
 import { PatentToolError } from '../../error.ts'
 import type { PatentToolErrorCode } from '../../error.ts'
 import {
@@ -70,18 +75,38 @@ export type PdirSolverReadiness = {
 }
 
 /**
+ * 判断图型是否为结构/装配投影图型；正式求解需要 FreeCAD 端口与部署开关。
+ * @param typeId - 注册表规范图型 id。
+ * @returns 是否为 `mechanical.structure` 或 `mechanical.assembly`。
+ */
+export function isProjectionDrawingType(typeId: string): boolean {
+  return typeId === 'mechanical.structure' || typeId === 'mechanical.assembly'
+}
+
+/**
  * 判断图型在当前部署下能否完成正式求解。
  *
  * 与 {@link buildPdirFigureArtifact} 的求解分支同源：内置 provider 直接可求解；
- * Graphviz 图型还需要宿主注入布局渲染器；两者都没有的图型（如
- * `mechanical.structure` 与 `mechanical.assembly`）不能产出正式 artifact。prepare 用它让审批不签给一个
- * 必被 build 拒绝的输入。
+ * Graphviz 图型还需要宿主注入布局渲染器；结构线稿与装配图还需要 FreeCAD 投影端口。
+ * prepare 用它让审批不签给一个必被 build 拒绝的输入。
  * @param typeId - 注册表规范图型 id。
  * @param hasRenderLayout - 部署是否注入了 Graphviz json 布局渲染器。
+ * @param hasMechanicalRender - 部署是否已为该投影图型启用并接入了 FreeCAD 端口。
  * @returns 可求解性与缺失原因。
  */
-export function pdirSolverReadiness(typeId: string, hasRenderLayout: boolean): PdirSolverReadiness {
+export function pdirSolverReadiness(
+  typeId: string,
+  hasRenderLayout: boolean,
+  hasMechanicalRender = false,
+): PdirSolverReadiness {
   if (layoutProviderFor(typeId) !== undefined) return { ready: true }
+  if (isProjectionDrawingType(typeId)) {
+    if (hasMechanicalRender) return { ready: true }
+    return {
+      ready: false,
+      reason: `图型 ${typeId} 没有 PDIR 求解器（机械求解尚未接线，当前不会调用 CAD；需要 FreeCAD 投影端口与部署开关）；build 会拒绝正式构建`,
+    }
+  }
   if (graphvizLayoutSourceFor(typeId) === undefined) {
     return {
       ready: false,
@@ -148,6 +173,8 @@ export type PreparePdirFigureInput = {
     readonly text: string
     readonly sourceRef: string
   }
+  /** 已解析的 CAD 模型来源摘要（投影图型）；缺省时由调用方在异步准备阶段补充。 */
+  readonly modelSources?: readonly SourceContentRef[]
 }
 
 /** 准备阶段的结果；不写盘、不审批。 */
@@ -228,7 +255,8 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     const content = input.figureContent ?? deriveFigureContent(typeId, input.figureInput)
     pdir = {
       ...pdir,
-      figures: pdir.figures.map(figure => figure.id === figureId ? { ...figure, content } : figure),
+      // 单图编译只产出一张刚命名的图。
+      figures: pdir.figures.map(figure => ({ ...figure, content })),
     }
   } catch (error) {
     throw new PatentToolError(
@@ -244,13 +272,45 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       specification: input.specification.text,
       sourceRef: input.specification.sourceRef,
     })
+  const withSources = mergeModelSources(supplied.pdir, input.modelSources)
   return {
-    pdir: supplied.pdir,
+    pdir: withSources,
     figureId,
     typeId,
-    semanticDigest: caseSemanticDigest(supplied.pdir),
+    semanticDigest: caseSemanticDigest(withSources),
     missing: supplied.missing,
     issues: supplied.issues,
+  }
+}
+
+/**
+ * 把 CAD 模型来源摘要并入 PDIR 文档来源表；同引用摘要冲突时 fail loud。
+ * @param pdir - 已编译与挂回证据的 PDIR-S。
+ * @param sources - 模型来源摘要；缺省或空数组时原样返回。
+ * @returns 合并后的 PDIR-S。
+ * @throws PatentToolError 同一来源引用出现不同摘要或媒体类型时。
+ */
+function mergeModelSources(
+  pdir: PdirSemantic,
+  sources: readonly SourceContentRef[] | undefined,
+): PdirSemantic {
+  if (sources === undefined || sources.length === 0) return pdir
+  const merged = new Map<string, SourceContentRef>()
+  for (const source of pdir.document.sources) merged.set(source.ref, source)
+  for (const source of sources) {
+    const existing = merged.get(source.ref)
+    if (existing !== undefined && (existing.sha256 !== source.sha256 || existing.mediaType !== source.mediaType)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `来源引用 ${source.ref} 的摘要或媒体类型不一致`,
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
+    merged.set(source.ref, source)
+  }
+  return {
+    ...pdir,
+    document: { ...pdir.document, sources: [...merged.values()] },
   }
 }
 
@@ -328,6 +388,12 @@ export type BuildPdirFigureArtifactInput = PreparePdirFigureInput & {
   readonly approvals: ApprovalReceiptVerifier
   /** 把 DOT 渲染为 Graphviz `json` 布局文本；仅 Graphviz 图型需要。 */
   readonly renderLayout?: (dot: string, engine: string) => Promise<string>
+  /** 宿主注入的 FreeCAD 投影端口；结构线稿/装配图正式构建必需。 */
+  readonly renderStructure?: StructureRenderPort
+  /** 相对模型路径的解析基准（会话工作目录）；缺省 `process.cwd()`。 */
+  readonly cwd?: string
+  /** 调用方取消信号；传给 FreeCAD 投影。 */
+  readonly signal?: AbortSignal
   /** 制品存储；缺省不设根。生产调用点应传入绑定案卷根的受限实例。 */
   readonly store?: ArtifactStore
 }
@@ -378,12 +444,18 @@ export async function buildPdirFigureArtifact(
   input: BuildPdirFigureArtifactInput,
 ): Promise<BuiltPdirFigureArtifact> {
   const panelSuffix = assertPanelSuffix(input.panelSuffix)
-  const prepared = preparePdirFigure(input)
+  const projectionSources = isProjectionDrawingType(canonicalTypeId(input.typeId))
+    ? await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
+    : { resolvedPaths: [], sources: [] }
+  const prepared = preparePdirFigure({
+    ...input,
+    ...(projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
+  })
   const pointerPath = currentPointerPath(input.caseDir, input.figureNumber, panelSuffix)
   const basePointer = await readCurrentPointer(pointerPath, input.caseId, prepared.figureId)
   // 求解能力先于证据检查：图型没有求解器时，补充证据也不会让它可交付，
   // 错误应直指根因而不是先报一批无法补上的缺口。
-  const solver = resolveSolver(prepared.typeId, input.renderLayout)
+  const solver = resolveSolver(prepared.typeId, input.renderLayout, input.renderStructure, projectionSources.resolvedPaths)
   if (prepared.missing.length > 0) {
     throw new PatentToolError(
       'invalid_tool_input',
@@ -407,22 +479,44 @@ export async function buildPdirFigureArtifact(
       { tool: 'build_pdir_figure_artifact' },
     )
   }
+  const specification = input.specification
+  /* v8 ignore start -- 缺说明书时所有对象都会列入 missing 并在上方拒绝；当前图型均至少含一个对象。 */
+  if (specification === undefined) {
+    throw new PatentToolError('invalid_tool_input', '正式构建缺少说明书来源', { tool: BUILD_TOOL })
+  }
+  /* v8 ignore stop */
   const approvals = { caseDir: input.caseDir, receiptRef: input.receiptRef, approvals: input.approvals }
   const approvedPdir = await approveSemanticPdir(prepared.pdir, approvals)
   const figure = requireFigure(approvedPdir, prepared.figureId)
-  const { geometry, warnings: terminalWarnings } = await solvePdirGeometry(
-    approvedPdir,
-    prepared.figureId,
-    solver,
-    {
-      fontName: input.fontName,
-      ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
-      dotEngine: input.dotEngine,
-      style: input.style,
-    },
-  )
+  const effectiveStyle = applyProjectionStyle(input.style, figure)
+  let freecadDir: string | undefined
+  if (solver.kind === 'freecad') {
+    await mkdir(input.outputDir, { recursive: true })
+    freecadDir = await mkdtemp(join(input.outputDir, '.freecad-solve-'))
+  }
+  let solved: { readonly geometry: PdirGeometry; readonly warnings: readonly string[] }
+  try {
+    solved = await solvePdirGeometry(
+      approvedPdir,
+      prepared.figureId,
+      solver,
+      {
+        fontName: input.fontName,
+        ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
+        dotEngine: input.dotEngine,
+        style: effectiveStyle,
+        ...(freecadDir === undefined ? {} : { freecadDir }),
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      },
+    )
+  } finally {
+    if (freecadDir !== undefined) {
+      await rm(freecadDir, { recursive: true, force: true })
+    }
+  }
+  const { geometry, warnings: solverWarnings } = solved
 
-  const svgText = renderPdirGeometry(geometry, figure, input.style.style)
+  const svgText = renderPdirGeometry(geometry, figure, effectiveStyle.style)
   const svgSha256 = sha256Hex(svgText)
   // 正式交付必须真的复核落版 SVG：`chain.checkedSvgSha256` 只有在复核读取过这些
   // 字节时才成立，不能把 delivered 哈希复制过来充数。落版阶段已用同一安全检查
@@ -432,6 +526,7 @@ export async function buildPdirFigureArtifact(
   const geometrySha256 = sha256Hex(geometryText)
   const sources = await persistFigureSources({
     input,
+    specification,
     panelSuffix,
     geometryText,
     geometrySha256,
@@ -448,11 +543,11 @@ export async function buildPdirFigureArtifact(
     },
   }
   const styleRef: DrawingStyleRef = {
-    id: input.style.style.id,
-    version: input.style.style.version,
-    digest: input.style.digest,
-    chain: input.style.chain,
-    overrides: input.style.overrides,
+    id: effectiveStyle.style.id,
+    version: effectiveStyle.style.version,
+    digest: effectiveStyle.digest,
+    chain: effectiveStyle.chain,
+    overrides: effectiveStyle.overrides,
   }
   const supportingEvidence: SourceContentRef[] = [
     { ref: sources.inputRef, sha256: sources.inputSha256, mediaType: 'application/json' },
@@ -465,7 +560,7 @@ export async function buildPdirFigureArtifact(
     engine,
     configDigest: contentDigest({
       typeId: prepared.typeId,
-      styleDigest: input.style.digest,
+      styleDigest: effectiveStyle.digest,
       fontName: input.fontName,
       ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
       dotEngine: input.dotEngine,
@@ -499,7 +594,7 @@ export async function buildPdirFigureArtifact(
       input: { ref: sources.inputRef, sha256: sources.inputSha256 },
       geometry: { ref: sources.geometryRef, sha256: geometrySha256 },
       svg: { ref: sources.svgRef, sha256: svgSha256 },
-      ...(sources.specificationPointer === undefined ? {} : { specification: sources.specificationPointer }),
+      specification: sources.specificationPointer,
     },
   }
   await publishCurrentPointer(pointerPath, pointer, basePointer?.artifactRef)
@@ -517,7 +612,33 @@ export async function buildPdirFigureArtifact(
     geometrySha256,
     currentPointerPath: pointerPath,
     renderCheck,
-    warnings: terminalWarnings,
+    warnings: solverWarnings,
+  }
+}
+
+/**
+ * 读取投影载荷的可见线宽覆盖；未给出或与体例一致时原样返回。
+ * @param style - 输入体例。
+ * @param figure - 待构建的图。
+ * @returns 渲染与 artifact 共用的有效体例。
+ */
+function applyProjectionStyle(style: ResolvedStyle, figure: PdirFigure): ResolvedStyle {
+  if (!isProjectionDrawingType(figure.typeId)) return style
+  const payload = figure.payload as {
+    readonly structure?: { readonly lineWidthMm?: number }
+    readonly assembly?: { readonly lineWidthMm?: number }
+  }
+  const lineWidthMm = payload.structure?.lineWidthMm ?? payload.assembly?.lineWidthMm
+  if (lineWidthMm === undefined || lineWidthMm === style.style.lineWidthsMm.outline) return style
+  const nextStyle = {
+    ...style.style,
+    lineWidthsMm: { ...style.style.lineWidthsMm, outline: lineWidthMm },
+  }
+  return {
+    ...style,
+    style: nextStyle,
+    digest: contentDigest(nextStyle),
+    overrides: [...style.overrides, 'lineWidthsMm.outline'],
   }
 }
 
@@ -530,16 +651,17 @@ type PersistedFigureSources = {
   readonly geometryPath: string
   readonly svgRef: string
   readonly svgPath: string
-  readonly specificationPointer?: FigureSourcePointerRef
+  readonly specificationPointer: FigureSourcePointerRef
 }
 
 /**
  * 写出一次构建的不可变来源与交付 SVG；来源先写入并校验，随后才由调用方发布 artifact。
- * @param args - 构建输入、面板后缀与已求解的几何/SVG 文本和摘要。
- * @returns 来源引用、绝对路径与可选的说明书来源指针。
+ * @param args - 构建输入、说明书来源、面板后缀与已求解的几何/SVG 文本和摘要。
+ * @returns 来源引用、绝对路径与说明书来源指针。
  */
 async function persistFigureSources(args: {
   readonly input: BuildPdirFigureArtifactInput
+  readonly specification: NonNullable<PreparePdirFigureInput['specification']>
   readonly panelSuffix: string | undefined
   readonly geometryText: string
   readonly geometrySha256: string
@@ -560,21 +682,15 @@ async function persistFigureSources(args: {
   const geometryPath = confinedPath(geometryRef, input.caseDir, '几何来源')
   const svgSourcePath = confinedPath(svgRef, input.caseDir, 'SVG 来源')
   const svgPath = confinedPath(`${input.filename}.pdir.svg`, input.outputDir, '交付文件名')
-  const specPath = input.specification === undefined
-    ? undefined
-    : confinedPath(input.specification.sourceRef, input.caseDir, '说明书来源')
+  const specPath = confinedPath(args.specification.sourceRef, input.caseDir, '说明书来源')
   await Promise.all([
     writeImmutableSource(inputPath, inputText, inputSha256, '输入来源'),
     writeImmutableSource(geometryPath, args.geometryText, args.geometrySha256, '几何来源'),
     writeImmutableSource(svgSourcePath, args.svgText, args.svgSha256, 'SVG 来源'),
   ])
-  let specificationPointer: FigureSourcePointerRef | undefined
-  /* v8 ignore else -- 正式构建要求每个对象都有证据；缺说明书时已在写入前拒绝。 */
-  if (input.specification !== undefined && specPath !== undefined) {
-    const specSha256 = sha256Hex(input.specification.text)
-    await writeImmutableSource(specPath, input.specification.text, specSha256, '说明书来源')
-    specificationPointer = { ref: input.specification.sourceRef, sha256: specSha256 }
-  }
+  const specSha256 = sha256Hex(args.specification.text)
+  await writeImmutableSource(specPath, args.specification.text, specSha256, '说明书来源')
+  const specificationPointer: FigureSourcePointerRef = { ref: args.specification.sourceRef, sha256: specSha256 }
   await mkdir(input.outputDir, { recursive: true })
   await writeFile(svgPath, args.svgText, 'utf8')
   return {
@@ -585,7 +701,7 @@ async function persistFigureSources(args: {
     geometryPath,
     svgRef,
     svgPath,
-    ...(specificationPointer === undefined ? {} : { specificationPointer }),
+    specificationPointer,
   }
 }
 
@@ -593,17 +709,39 @@ async function persistFigureSources(args: {
 type PdirSolver =
   | { readonly kind: 'builtin'; readonly provider: NonNullable<ReturnType<typeof layoutProviderFor>> }
   | { readonly kind: 'graphviz'; readonly renderLayout: (dot: string, engine: string) => Promise<string> }
+  | {
+    readonly kind: 'freecad'
+    readonly render: StructureRenderPort
+    readonly resolvedModelPaths: readonly string[]
+  }
 
 /**
  * 解析图型的求解器；不可求解时 fail loud。
  * @param typeId - 注册表规范图型 id。
  * @param renderLayout - 部署注入的 Graphviz 布局渲染器。
+ * @param renderStructure - 部署注入的 FreeCAD 投影端口（结构/装配图）。
+ * @param resolvedModelPaths - 已解析的模型绝对路径。
  * @returns 已接线的求解器。
- * @throws PatentToolError 图型没有求解器，或 Graphviz 渲染器未接线时。
+ * @throws PatentToolError 图型没有求解器，或所需渲染端口未接线时。
  */
-function resolveSolver(typeId: string, renderLayout: BuildPdirFigureArtifactInput['renderLayout']): PdirSolver {
+function resolveSolver(
+  typeId: string,
+  renderLayout: BuildPdirFigureArtifactInput['renderLayout'],
+  renderStructure: StructureRenderPort | undefined,
+  resolvedModelPaths: readonly string[],
+): PdirSolver {
   const provider = layoutProviderFor(typeId)
   if (provider !== undefined) return { kind: 'builtin', provider }
+  if (isProjectionDrawingType(typeId)) {
+    if (renderStructure === undefined) {
+      throw new PatentToolError(
+        'setup_required',
+        `图型 ${typeId} 的机械求解尚未接线：需要 Config 启用对应开关并安装 FreeCAD 1.1+（freecadcmd）`,
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
+    return { kind: 'freecad', render: renderStructure, resolvedModelPaths }
+  }
   if (graphvizLayoutSourceFor(typeId) === undefined) {
     throw new PatentToolError(
       'invalid_tool_input',
@@ -635,6 +773,10 @@ type SolvePdirOptions = {
   readonly fontPt?: number
   readonly dotEngine: string
   readonly style: ResolvedStyle
+  /** FreeCAD 中间产物目录（结构/装配图）。 */
+  readonly freecadDir?: string
+  /** 调用方取消信号。 */
+  readonly signal?: AbortSignal
 }
 
 /**
@@ -656,6 +798,21 @@ async function solvePdirGeometry(
     if (solver.kind === 'builtin') {
       const solved = solveFigure(pdir, figureId, solver.provider, options.style)
       return { geometry: solved.geometry, warnings: terminalFindingMessages(solved.terminalFindings) }
+    }
+    if (solver.kind === 'freecad') {
+      // buildPdirFigureArtifact 在进入 freecad 分支前已创建中间目录。
+      const outputDir = options.freecadDir as string
+      const figure = requireFigure(pdir, figureId)
+      const solved = await solveFreeCadProjection({
+        pdir,
+        figure,
+        resolvedModelPaths: solver.resolvedModelPaths,
+        outputDir,
+        style: options.style,
+        render: solver.render,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      })
+      return { geometry: solved.geometry, warnings: solved.warnings }
     }
     const geometry = await solveGraphvizFigure(
       pdir,
@@ -697,6 +854,7 @@ function solverToolError(error: FigureSolverError): PatentToolError {
 
 /** 按图型选择 artifact 的渲染器标识。 */
 function engineRenderer(typeId: string): RendererAdapterId {
+  if (isProjectionDrawingType(typeId)) return 'freecad-techdraw'
   return graphvizLayoutSourceFor(typeId) === undefined ? 'svg-emitter' : 'graphviz'
 }
 

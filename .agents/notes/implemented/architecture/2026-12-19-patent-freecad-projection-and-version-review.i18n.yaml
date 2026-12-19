@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-19-patent-freecad-projection-and-version-review.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-19-patent-freecad-projection-and-version-review.md
+/agent-note-freecad-pdir-projection-specialist-checks-coverage-matrix-and-version-review:
+  en: 043755ffe57d48cf
+  zh: 56d15ae2777a72ba
+/agent-note-freecad-pdir-projection-specialist-checks-coverage-matrix-and-version-review/problem:
+  en: 506068f6a47a5671
+  zh: 60bfb7a76461d3fb
+/agent-note-freecad-pdir-projection-specialist-checks-coverage-matrix-and-version-review/decision:
+  en: 4954d9bf6acd7437
+  zh: 93126737b6be1983
+/agent-note-freecad-pdir-projection-specialist-checks-coverage-matrix-and-version-review/alternatives-considered:
+  en: 36690fc7b55133d4
+  zh: 038342505a5acdbf
+/agent-note-freecad-pdir-projection-specialist-checks-coverage-matrix-and-version-review/consequences:
+  en: f92caf52cbad271c
+  zh: 7c0d4f3b819244f0

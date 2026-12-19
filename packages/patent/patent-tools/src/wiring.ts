@@ -784,6 +784,22 @@ function registerFigureTools(wiring: PatentToolWiring): void {
         }),
       }
   }
+  // 结构线稿与装配图正式求解共用同一 FreeCAD 投影端口；是否启用由各自开关在
+  // build_pdir_figure_artifact 的依赖里决定。
+  const structureNoSubprocess: GenerateStructureFigureDeps['render'] = () => Promise.resolve({
+    ok: false,
+    code: 'not_installed',
+    error: 'FreeCAD 投影需要 subprocess 服务（宿主未挂载），无法调用 FreeCAD。',
+  })
+  const structureRender: GenerateStructureFigureDeps['render'] = (spec) => {
+    const subprocess = subprocessOf()
+    return subprocess === undefined
+      ? structureNoSubprocess(spec)
+      : renderStructureViews(subprocess, spec, {
+        ...defined('executable', wiring.config.freecadExecutable),
+        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
+      })
+  }
   wiring.ctx.tools.register(createGeneratePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     render: renderDot,
@@ -869,6 +885,9 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
     deployment: figureDeploymentCapability(wiring),
     renderLayout: renderVizLayout,
+    renderStructure: structureRender,
+    mechanicalStructureEnabled: wiring.config.mechanicalStructureEnabled === true,
+    mechanicalAssemblyEnabled: wiring.config.mechanicalAssemblyEnabled === true,
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
@@ -903,21 +922,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // ctx.subprocess. CAD-isolated and off by default (Config.structureFigureEnabled);
   // when the gate is closed or freecadcmd is missing it fails loud with setup
   // guidance at execute — it never silently degrades to a schematic.
-  // 注：返回对象字面量的 async 箭头不能直接作三元分支（TS 解析器缺陷），故先提升为具名常量。
-  const structureNoSubprocess: GenerateStructureFigureDeps['render'] = () => Promise.resolve({
-    ok: false,
-    code: 'not_installed',
-    error: 'generate_structure_figure 需要 subprocess 服务（宿主未挂载），无法调用 FreeCAD。',
-  })
-  const structureRender: GenerateStructureFigureDeps['render'] = (spec) => {
-    const subprocess = subprocessOf()
-    return subprocess === undefined
-      ? structureNoSubprocess(spec)
-      : renderStructureViews(subprocess, spec, {
-        ...defined('executable', wiring.config.freecadExecutable),
-        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
-      })
-  }
+  // 注：返回对象字面量的 async 箭头不能直接作三元分支（TS 解析器缺陷），故已在上方
+  // 提升为具名常量 structureNoSubprocess 与 structureRender（与正式 artifact 工具共用）。
   const structureViews = wiring.config.structureFigureViews
   wiring.ctx.tools.register(createGenerateStructureFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),

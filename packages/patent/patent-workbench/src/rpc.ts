@@ -20,6 +20,10 @@ import type {
   AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
+  FigureCoverageMatrixRequest,
+  FigureCoverageMatrixResult,
+  FigureVersionReviewRequest,
+  FigureVersionReviewResult,
   RevisionApprovalRequest,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
@@ -42,6 +46,12 @@ export interface Config {
   readonly approvalIssuer?: string
   /** Deployment HMAC signing key for semantic receipts; never sent to clients. */
   readonly approvalKey?: string
+  /** Enables the D4 technical-feature coverage-matrix endpoint and capability row. */
+  readonly coverageMatrix?: boolean
+  /** Reports the formal mechanical structure capability when the Host enables it. */
+  readonly mechanicalStructure?: boolean
+  /** Reports the formal mechanical assembly capability when the Host enables it. */
+  readonly mechanicalAssembly?: boolean
 }
 
 /**
@@ -55,6 +65,9 @@ export class PatentWorkbenchService extends TypertRemoteService {
     restrictedEdit: z.boolean().default(false),
     approvalIssuer: z.string().default(''),
     approvalKey: z.string().default(''),
+    coverageMatrix: z.boolean().default(false),
+    mechanicalStructure: z.boolean().default(false),
+    mechanicalAssembly: z.boolean().default(false),
   })
 
   private readonly reader: WorkbenchCaseReader
@@ -81,6 +94,11 @@ export class PatentWorkbenchService extends TypertRemoteService {
     this.reader = new WorkbenchCaseReader(config.caseRoot, {
       restrictedEdit,
       ...(approvals === undefined ? {} : { approvals }),
+      capabilities: {
+        coverageMatrix: config.coverageMatrix === true,
+        mechanicalStructure: config.mechanicalStructure === true,
+        mechanicalAssembly: config.mechanicalAssembly === true,
+      },
     })
     this.writer = new WorkbenchRevisionWriter(config.caseRoot, this.reader, {
       restrictedEdit,
@@ -119,10 +137,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('listFigureVersions')
   listFigureVersions(caseId: string, figureId: string, signal: AbortSignal): Promise<readonly WorkbenchFigureVersion[]> {
-    return this.execute(signal, async () => {
-      signal.throwIfAborted()
-      return this.reader.listFigureVersions(caseId, figureId)
-    })
+    return this.execute(signal, () => this.reader.listFigureVersions(caseId, figureId))
   }
 
   /**
@@ -186,6 +201,37 @@ export class PatentWorkbenchService extends TypertRemoteService {
   }
 
   /**
+   * Build the D4 technical-feature coverage matrix for one figure.
+   * @param request - Case/figure ids, features, and optional customer-drawing regions.
+   * @param signal - Carrier cancellation signal.
+   * @returns coverage rows with explicit degraded reasons when inputs are missing.
+   */
+  @Remote('readCoverageMatrix')
+  readCoverageMatrix(
+    request: FigureCoverageMatrixRequest,
+    signal: AbortSignal,
+  ): Promise<FigureCoverageMatrixResult> {
+    return this.execute(signal, () => this.reader.readCoverageMatrix(request, signal))
+  }
+
+  /**
+   * Compare two immutable versions of one figure (original filing-date vs current/other).
+   * @param request - Version review request bound to case, figure and artifact refs.
+   * @param signal - Carrier cancellation signal.
+   * @returns classified differences, original disclosure locations and receipt validity.
+   */
+  @Remote('compareFigureVersions')
+  compareFigureVersions(request: FigureVersionReviewRequest, signal: AbortSignal): Promise<FigureVersionReviewResult> {
+    return this.execute(signal, () => this.reader.compareFigureVersions(
+      request.caseId,
+      request.figureId,
+      request.originalRef,
+      request.currentRef,
+      signal,
+    ))
+  }
+
+  /**
    * Resolve one specification paragraph locator.
    * @param caseId - Case directory name.
    * @param paragraphRef - `章节#序号` or `[0012]` locator.
@@ -198,10 +244,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
     paragraphRef: string,
     signal: AbortSignal,
   ): Promise<WorkbenchSpecificationParagraph> {
-    return this.execute(signal, async () => {
-      signal.throwIfAborted()
-      return this.reader.readSpecificationParagraph(caseId, paragraphRef)
-    })
+    return this.execute(signal, () => this.reader.readSpecificationParagraph(caseId, paragraphRef))
   }
 
   /**

@@ -368,6 +368,13 @@ export type StructureRenderSpec = StructureScriptParams & {
   visibilityProbe?: StructureVisibilityProbe
 }
 
+/**
+ * 结构投影端口：宿主注入真实 `renderStructureViews`，测试注入替身。
+ * @param spec - 投影请求。
+ * @returns 成功 manifest 路径或分类错误。
+ */
+export type StructureRenderPort = (spec: StructureRenderSpec) => Promise<StructureRenderOutcome>
+
 /** manifest 中由渲染器回写可见性的锚点字段（其余字段原样保留）。 */
 type VisibilityManifestAnchor = {
   numeral: string
@@ -398,9 +405,9 @@ function appendViewWarning(view: VisibilityManifestView, message: string): void 
 /**
  * 把逐视图可见性写回 manifest。
  *
- * 每个锚点记录视图名与 `visible | occluded | not_assessed`；未注入证据端口时一律
- * `not_assessed`。被遮挡的锚点与未评估的标号各在所属视图留一条警告，避免「没查过」
- * 或「被挡住」被读成通过。
+ * 每个锚点记录视图名与 `visible | occluded | not_assessed`；未注入证据端口时保留
+ * 脚本基于几何写入的射线消隐结论，脚本未给出时记 `not_assessed`。被遮挡的锚点与
+ * 未评估的标号各在所属视图留一条警告，避免「没查过」或「被挡住」被读成通过。
  * @param manifestPath - 脚本写出的 manifest 绝对路径。
  * @param modelPaths - 本次渲染的模型文件（与锚点 `model` 同序）。
  * @param probe - 逐视图可见性证据端口；缺省时全部记 `not_assessed`。
@@ -417,8 +424,11 @@ async function annotateStructureVisibility(
     if (anchors.length === 0) continue
     const unassessed: string[] = []
     for (const anchor of anchors) {
+      // 脚本在有几何依据时写入逐视图射线消隐结论；没有注入外部 HLR 端口时保留
+      // 这份结论，缺失或非法值仍按 not_assessed 处理，绝不把未核对写成可见。
+      const reported = anchor.visibility
       const visibility = probe === undefined
-        ? 'not_assessed'
+        ? (reported === 'visible' || reported === 'occluded' ? reported : 'not_assessed')
         : await probe({ view: view.name, model: anchor.model, point3d: anchor.point3d, modelPaths })
       anchor.view = view.name
       anchor.visibility = visibility
@@ -427,8 +437,9 @@ async function annotateStructureVisibility(
           view,
           `件号 ${anchor.numeral} 在视图 ${view.name} 的锚点被其他零件遮挡（occluded）：请换一个在该视图可见的锚点`,
         )
+      } else if (visibility === 'not_assessed') {
+        unassessed.push(anchor.numeral)
       }
-      if (visibility === 'not_assessed') unassessed.push(anchor.numeral)
     }
     if (unassessed.length > 0) {
       appendViewWarning(

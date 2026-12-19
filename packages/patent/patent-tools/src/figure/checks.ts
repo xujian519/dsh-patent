@@ -92,6 +92,40 @@ export {
 export type { FigureAcceptanceBuildInput, FigureApprovalApplication } from './acceptance.ts'
 export { buildAnalysisComparison, buildAnnotationCheck } from './annotation-check.ts'
 export type { AnalysisComparisonInput, AnnotationCheckInput } from './annotation-check.ts'
+export { checkDiagramSpecialty, DIAGRAM_SPECIALTY_PROFILES } from './diagram-specialist-checks.ts'
+export type {
+  DiagramSpecialtyCheck,
+  DiagramSpecialtyFinding,
+  DiagramSpecialtyInput,
+  DiagramSpecialtyProfile,
+  DiagramSpecialtyReport,
+} from './diagram-specialist-checks.ts'
+export { buildFeatureCoverageMatrix } from './feature-coverage-matrix.ts'
+export type {
+  FeatureCoverageEvidence,
+  FeatureCoverageFeature,
+  FeatureCoverageFigureLink,
+  FeatureCoverageIssue,
+  FeatureCoverageMatrix,
+  FeatureCoverageMatrixInput,
+  FeatureCoverageOriginalRegion,
+  FeatureCoverageRow,
+  FeatureCoverageStatus,
+} from './feature-coverage-matrix.ts'
+export { reviewFigureVersion } from './version-review.ts'
+export type {
+  ClaimedOriginalBasis,
+  ClaimedOriginalFinding,
+  OriginalDisclosureLocation,
+  PreviousReceipt,
+  PreviousReceiptStatus,
+  VersionReviewCategory,
+  VersionReviewDifference,
+  VersionReviewInput,
+  VersionReviewResult,
+  VersionReviewSnapshot,
+  VersionSummary,
+} from './version-review.ts'
 export {
   assertGeometryMatchesPdir,
   parsePdirGeometryJson,

@@ -34,7 +34,8 @@ import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import type { FigureSourceCurrentPointer } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import {
-  assertGeometryMatchesPdir, buildPdirFigureChecks, parsePdirGeometryJson, resolveSpecificationParagraph,
+  assertGeometryMatchesPdir, buildFeatureCoverageMatrix, buildPdirFigureChecks, parsePdirGeometryJson,
+  resolveSpecificationParagraph, reviewFigureVersion,
 } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import { WorkbenchReadError } from './errors.ts'
 import { buildFigureIssues } from './figure-issues.ts'
@@ -47,8 +48,12 @@ import {
   errorMessage,
   isMissing,
   limitationsFor,
+  type WorkbenchCapabilityOptions,
 } from './validation.ts'
 import type {
+  FigureCoverageMatrixRequest,
+  FigureCoverageMatrixResult,
+  FigureVersionReviewResult,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
@@ -68,18 +73,25 @@ type CaseManifest = {
 }
 
 /** Verified optional source text. */
-type VerifiedSource = {
-  readonly present: boolean
-  readonly text?: string
-  readonly bytes?: number
-}
+type VerifiedSource =
+  | { readonly present: false }
+  | { readonly present: true; readonly text: string; readonly bytes: number }
+
+/** Verified PDIR-G source with either parsed geometry or the missing result. */
+type ReadGeometryResult =
+  | {
+    readonly geometry: PdirGeometry
+    readonly source: { readonly present: true; readonly text: string; readonly bytes: number }
+    readonly sha256: string
+  }
+  | { readonly geometry?: undefined; readonly source: VerifiedSource; readonly sha256: string }
 
 /** Detached snapshot data read from one artifact and its sources. */
 type SnapshotSources = {
   readonly geometry?: PdirGeometry
   readonly svgText?: string
   readonly svgBytes?: number
-  readonly specificationText?: string
+  readonly specification?: { readonly text: string; readonly sourceRef: string }
   readonly sourceDigests: readonly WorkbenchSourceDigest[]
 }
 
@@ -89,6 +101,8 @@ export type WorkbenchCaseReaderOptions = {
   readonly restrictedEdit?: boolean
   /** Optional approval verifier used when recomputing evidence checks. */
   readonly approvals?: ApprovalReceiptVerifier
+  /** D4/formal mechanical feature flags exposed in capability rows. */
+  readonly capabilities?: WorkbenchCapabilityOptions
 }
 
 /** Verified mutation context for one current figure, consumed only by the Host writer. */
@@ -110,16 +124,18 @@ export class WorkbenchCaseReader {
   private readonly root: string | undefined
   private readonly restrictedEdit: boolean
   private readonly approvals: ApprovalReceiptVerifier | undefined
+  private readonly capabilityOptions: WorkbenchCapabilityOptions
 
   /**
    * @param caseRoot - Directory containing `<caseId>/` case directories; blank/absent enables an empty workbench.
-   * @param options - Restricted-edit capability and optional approval verifier.
+   * @param options - Restricted-edit capability, optional approval verifier, and feature flags.
    */
   constructor(caseRoot?: string, options: WorkbenchCaseReaderOptions = {}) {
     const trimmed = caseRoot?.trim()
     this.root = trimmed === undefined || trimmed === '' ? undefined : resolve(trimmed)
     this.restrictedEdit = options.restrictedEdit === true
     this.approvals = options.approvals
+    this.capabilityOptions = options.capabilities ?? {}
   }
 
   /**
@@ -169,7 +185,7 @@ export class WorkbenchCaseReader {
       artifactRef: pointer.artifactRef,
       artifactDigest: pointer.artifactDigest,
     }))
-    const capabilities = capabilitiesFor(this.restrictedEdit)
+    const capabilities = capabilitiesFor(this.restrictedEdit, this.capabilityOptions)
     return {
       version: WORKBENCH_DTO_V1,
       caseId: caseId as CaseId,
@@ -281,11 +297,11 @@ export class WorkbenchCaseReader {
           current: ref === current.artifactRef,
         })
       } catch (error) {
-        if (error instanceof WorkbenchReadError
-          && (error.workbenchError.code === 'CROSS_CASE_REFERENCE' || error.workbenchError.code === 'ARTIFACT_UNREADABLE')) {
-          continue
+        /* v8 ignore next 4 -- readArtifact 只抛出可跳过的 CROSS_CASE_REFERENCE / ARTIFACT_UNREADABLE */
+        if (!(error instanceof WorkbenchReadError
+          && (error.workbenchError.code === 'CROSS_CASE_REFERENCE' || error.workbenchError.code === 'ARTIFACT_UNREADABLE'))) {
+          throw error
         }
-        throw error
       }
     }
     versions.sort((left, right) => {
@@ -315,6 +331,109 @@ export class WorkbenchCaseReader {
     assertFigureId(figureId)
     const { caseDir, pointer, artifact } = await this.readCurrentFigure(caseId, figureId, signal)
     return this.mediaPayload(caseId, caseDir, artifact, pointer)
+  }
+
+  /**
+   * Build the D4 technical-feature coverage matrix from the current immutable
+   * figure artifact, its re-readable specification source and caller features.
+   * Missing plan/specification stays explicitly degraded instead of claiming a
+   * complete matrix.
+   * @param request - Case/figure ids, features, and optional customer-drawing regions.
+   * @param signal - Optional cancellation signal.
+   * @returns coverage rows, status counts, degraded reasons and summary.
+   */
+  async readCoverageMatrix(
+    request: FigureCoverageMatrixRequest,
+    signal?: AbortSignal,
+  ): Promise<FigureCoverageMatrixResult> {
+    assertCaseId(request.caseId)
+    assertFigureId(request.figureId)
+    const { caseDir, pointer, artifact } = await this.readCurrentFigure(request.caseId, request.figureId, signal)
+    const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
+    return buildFeatureCoverageMatrix({
+      caseId: request.caseId,
+      pdir: artifact.pdir,
+      features: request.features,
+      ...(sources.specification === undefined ? {} : { specification: sources.specification }),
+      ...(request.customerFigureNumbers === undefined ? {} : { customerFigureNumbers: request.customerFigureNumbers }),
+      ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
+    })
+  }
+
+  /**
+   * Compare an original filing-date artifact against the current (or another
+   * immutable) artifact of the same figure without writing to the case.
+   * @param caseId - Case directory name.
+   * @param figureId - Figure id.
+   * @param originalRef - Earlier immutable artifact ref (`drawing_artifact@<sha256>`).
+   * @param currentRef - Comparison artifact ref; omitted uses the current version.
+   * @param signal - Optional cancellation signal.
+   * @returns side-by-side version review with disclosed original locations and receipt validity.
+   */
+  async compareFigureVersions(
+    caseId: string,
+    figureId: string,
+    originalRef: string,
+    currentRef?: string,
+    signal?: AbortSignal,
+  ): Promise<FigureVersionReviewResult> {
+    assertCaseId(caseId)
+    assertFigureId(figureId)
+    assertArtifactRef(originalRef)
+    if (currentRef !== undefined) assertArtifactRef(currentRef)
+    const caseDir = await this.resolveCaseDir(caseId)
+    signal?.throwIfAborted()
+    await this.readManifest(caseDir, caseId)
+    const pointers = await this.readPointers(caseDir, caseId)
+    const load = async (ref: string | undefined): Promise<{
+      readonly snapshot: Parameters<typeof reviewFigureVersion>[0]['original']
+      readonly specification?: { readonly text: string; readonly sourceRef: string }
+      readonly semanticConfirmation?: DrawingArtifact['pdir']['document']['semanticConfirmation']
+    }> => {
+      const pointer = ref === undefined
+        ? pointers.find(candidate => candidate.figureId === figureId)
+        : pointers.find(candidate => candidate.figureId === figureId && candidate.artifactRef === ref)
+      if (ref === undefined && pointer === undefined) {
+        throw new WorkbenchReadError('FIGURE_NOT_FOUND', `案件 ${caseId} 找不到当前图 ${figureId}`)
+      }
+      const artifact = ref === undefined && pointer !== undefined
+        ? await this.readArtifact(caseDir, caseId, figureId, pointer.artifactRef)
+        : await this.readArtifact(caseDir, caseId, figureId, ref as string)
+      const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
+      return {
+        snapshot: {
+          artifactRef: artifactRef(artifact),
+          artifactDigest: artifact.digests.artifactDigest,
+          semanticDigest: artifact.digests.caseSemanticDigest,
+          pdir: artifact.pdir,
+          ...(sources.geometry === undefined ? {} : { geometry: sources.geometry }),
+          svgSha256: artifact.chain.deliveredSvgSha256,
+        },
+        ...(sources.specification === undefined ? {} : { specification: sources.specification }),
+        ...(artifact.pdir.document.semanticConfirmation === undefined
+          ? {}
+          : { semanticConfirmation: artifact.pdir.document.semanticConfirmation }),
+      }
+    }
+    const original = await load(originalRef)
+    signal?.throwIfAborted()
+    const current = await load(currentRef)
+    const confirmation = original.semanticConfirmation
+    const previousReceipt = confirmation === undefined
+      ? undefined
+      : {
+        receiptRef: confirmation.approvalReceiptRef,
+        scope: 'figure-semantic',
+        semanticDigest: confirmation.semanticDigest,
+      }
+    return reviewFigureVersion({
+      caseId: caseId as CaseId,
+      figureId: figureId as FigureId,
+      original: original.snapshot,
+      current: current.snapshot,
+      ...(original.specification === undefined ? {} : { originalDisclosure: original.specification }),
+      ...(previousReceipt === undefined ? {} : { previousReceipt }),
+    })
   }
 
   /** Resolve the current pointer and immutable artifact for one figure. */
@@ -377,11 +496,13 @@ export class WorkbenchCaseReader {
     assertFigureId(figureId)
     const { caseDir, pointer, artifact } = await this.readCurrentFigure(caseId, figureId, signal)
     const geometry = await this.readGeometry(caseDir, artifact, pointer)
-    if (geometry.geometry === undefined || geometry.source.text === undefined) {
+    if (geometry.geometry === undefined) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${figureId} 缺少可读的 PDIR-G`)
     }
+    const geometryValue = geometry.geometry
+    const geometryText = geometry.source.text
     const svg = await this.readSvgText(caseDir, artifact, pointer)
-    if (!svg.present || svg.text === undefined) {
+    if (!svg.present) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${figureId} 缺少可读的交付 SVG`)
     }
     if (sha256Hex(svg.text) !== artifact.chain.deliveredSvgSha256) {
@@ -391,8 +512,8 @@ export class WorkbenchCaseReader {
       caseDir,
       pointer,
       artifact,
-      geometry: geometry.geometry,
-      geometryText: geometry.source.text,
+      geometry: geometryValue,
+      geometryText,
       geometrySha256: geometry.sha256,
       svgText: svg.text,
       svgSha256: artifact.chain.deliveredSvgSha256,
@@ -416,7 +537,7 @@ export class WorkbenchCaseReader {
       const specRef = pointer.sources.specification
       if (specRef === undefined) continue
       const source = await this.readVerified(caseDir, specRef.ref, specRef.sha256, '说明书来源', 'missing')
-      if (!source.present || source.text === undefined) continue
+      if (!source.present) continue
       const text = resolveSpecificationParagraph(source.text, paragraphRef)
       return {
         version: WORKBENCH_DTO_V1,
@@ -577,7 +698,6 @@ export class WorkbenchCaseReader {
       text = await readFile(path, 'utf8')
     } catch (error) {
       if (isMissing(error)) return { present: false }
-      if (error instanceof WorkbenchReadError) throw error
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}不可读：${errorMessage(error)}`)
     }
     if (sha256Hex(text) !== expectedSha) {
@@ -617,11 +737,11 @@ export class WorkbenchCaseReader {
     caseDir: string,
     artifact: DrawingArtifact,
     pointer?: FigureSourceCurrentPointer,
-  ): Promise<{ readonly geometry?: PdirGeometry; readonly source: VerifiedSource; readonly sha256: string }> {
+  ): Promise<ReadGeometryResult> {
     const descriptor = pointer?.sources.geometry ?? artifact.geometryContent
     if (descriptor === undefined) return { source: { present: false }, sha256: '' }
     const source = await this.readVerified(caseDir, descriptor.ref, descriptor.sha256, '几何来源', 'error')
-    if (!source.present || source.text === undefined) return { source, sha256: descriptor.sha256 }
+    if (!source.present) return { source, sha256: descriptor.sha256 }
     try {
       const geometry = parsePdirGeometryJson(source.text)
       assertGeometryMatchesPdir(geometry, artifact.pdir, artifact.figureId)
@@ -639,7 +759,7 @@ export class WorkbenchCaseReader {
   ): Promise<{ readonly sources: SnapshotSources; readonly checks: WorkbenchFigureChecks }> {
     const inputDescriptor = pointer?.sources.input
       ?? artifact.supportingEvidence.find(source => source.mediaType === 'application/json' && source.ref !== artifact.geometryContent?.ref)
-    const input = inputDescriptor === undefined
+    const input: VerifiedSource = inputDescriptor === undefined
       ? { present: false }
       : await this.readVerified(caseDir, inputDescriptor.ref, inputDescriptor.sha256, '输入来源', 'missing')
     const inputSha = inputDescriptor?.sha256 ?? ''
@@ -647,16 +767,19 @@ export class WorkbenchCaseReader {
     const svg = await this.readSvgText(caseDir, artifact, pointer)
     const specDescriptor = pointer?.sources.specification
       ?? artifact.pdir.document.sources.find(source => source.ref.startsWith('figure-sources/specification.'))
-    const specification = specDescriptor === undefined
+    const specification: VerifiedSource = specDescriptor === undefined
       ? { present: false }
       : await this.readVerified(caseDir, specDescriptor.ref, specDescriptor.sha256, '说明书来源', 'missing')
     const specSha = specDescriptor?.sha256 ?? ''
+    const specificationSource = specDescriptor !== undefined && specification.present
+      ? { text: specification.text, sourceRef: specDescriptor.ref }
+      : undefined
     let checks: WorkbenchFigureChecks
     try {
       const computed = await buildPdirFigureChecks({
         caseDir,
         artifact,
-        ...(svg.text === undefined ? {} : { svgText: svg.text }),
+        ...(svg.present ? { svgText: svg.text } : {}),
         ...(this.approvals === undefined ? {} : { approvals: this.approvals }),
       })
       checks = {
@@ -678,9 +801,8 @@ export class WorkbenchCaseReader {
     return {
       sources: {
         ...(geometry.geometry === undefined ? {} : { geometry: geometry.geometry }),
-        ...(svg.text === undefined ? {} : { svgText: svg.text }),
-        ...(svg.bytes === undefined ? {} : { svgBytes: svg.bytes }),
-        ...(specification.text === undefined ? {} : { specificationText: specification.text }),
+        ...(svg.present ? { svgText: svg.text, svgBytes: svg.bytes } : {}),
+        ...(specificationSource === undefined ? {} : { specification: specificationSource }),
         sourceDigests,
       },
       checks,
@@ -714,7 +836,7 @@ export class WorkbenchCaseReader {
         evidenceCheck: checks.evidenceCheck,
       },
       ruleVersion: artifact.digests.ruleVersion,
-      ...(sources.specificationText === undefined ? {} : { specificationText: sources.specificationText }),
+      ...(sources.specification === undefined ? {} : { specificationText: sources.specification.text }),
     })
     return {
       version: WORKBENCH_DTO_V1,
@@ -744,7 +866,7 @@ export class WorkbenchCaseReader {
       checks,
       issues,
       sourceDigests: sources.sourceDigests,
-      capabilities: capabilitiesFor(this.restrictedEdit),
+      capabilities: capabilitiesFor(this.restrictedEdit, this.capabilityOptions),
     }
   }
 
@@ -756,7 +878,7 @@ export class WorkbenchCaseReader {
     pointer?: FigureSourceCurrentPointer,
   ): Promise<WorkbenchFigureMediaPayload> {
     const svg = await this.readSvgText(caseDir, artifact, pointer)
-    if (!svg.present || svg.text === undefined) {
+    if (!svg.present) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${artifact.figureId} 缺少可读的交付 SVG`)
     }
     if (sha256Hex(svg.text) !== artifact.chain.deliveredSvgSha256) {
@@ -772,7 +894,7 @@ export class WorkbenchCaseReader {
       svgSha256: artifact.chain.deliveredSvgSha256,
       mediaType: 'image/svg+xml',
       svgText: svg.text,
-      bytes: svg.bytes ?? new TextEncoder().encode(svg.text).length,
+      bytes: svg.bytes,
     }
   }
 }

@@ -75,6 +75,8 @@ export type FigureCapabilityRequest = {
   readonly typeId?: DrawingTypeId
   /** 部署是否注入了 Graphviz JSON 布局渲染器。 */
   readonly renderLayoutAvailable: boolean
+  /** 部署是否为机械投影图型启用了 FreeCAD 渲染端口。 */
+  readonly freecadRenderAvailable?: boolean
   /** 部署记录的实际字体文件数量。 */
   readonly fontFileCount: number
   readonly deployment: FigureDeploymentCapability
@@ -89,7 +91,11 @@ function level(blockers: FigureCapabilityBlocker[]): FigureCapabilityLevel {
 }
 
 /** 求解阶段对请求图型的阻塞。 */
-function solverBlockers(typeId: DrawingTypeId, renderLayoutAvailable: boolean): FigureCapabilityBlocker[] {
+function solverBlockers(
+  typeId: DrawingTypeId,
+  renderLayoutAvailable: boolean,
+  freecadRenderAvailable: boolean,
+): FigureCapabilityBlocker[] {
   if (layoutProviderFor(typeId) !== undefined) return []
   if (graphvizLayoutSourceFor(typeId) !== undefined) {
     if (renderLayoutAvailable) return []
@@ -100,10 +106,11 @@ function solverBlockers(typeId: DrawingTypeId, renderLayoutAvailable: boolean): 
     }]
   }
   if (MECHANICAL_SOLVERLESS.includes(typeId)) {
+    if (freecadRenderAvailable) return []
     return [{
       id: 'mechanical-solver',
-      reason: `图型 ${typeId} 的机械求解尚未接线，当前不会调用 CAD`,
-      remedy: '完成机械求解接线（FreeCAD 投影回写 PDIR-G）后再正式构建，或改用已接线的矢量图型',
+      reason: `图型 ${typeId} 的机械求解尚未接线，当前不会调用 CAD；需要启用对应部署开关并接入 FreeCAD 投影端口`,
+      remedy: '安装 FreeCAD 1.1+ 并在宿主配置启用 Config.mechanicalStructureEnabled / mechanicalAssemblyEnabled，同时挂载 subprocess 以完成机械求解接线（FreeCAD 投影回写 PDIR-G）',
     }]
   }
   return [{
@@ -191,7 +198,11 @@ export function reportFigureCapabilities(request: FigureCapabilityRequest): Figu
       finalDeliverable: level(deliveryBlockers),
     }
   }
-  const solvers = solverBlockers(request.typeId, request.renderLayoutAvailable)
+  const solvers = solverBlockers(
+    request.typeId,
+    request.renderLayoutAvailable,
+    request.freecadRenderAvailable === true,
+  )
   const formalBlockers = [
     ...solvers,
     ...fontBlocker(request.fontFileCount),

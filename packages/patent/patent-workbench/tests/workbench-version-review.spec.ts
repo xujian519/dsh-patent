@@ -1,0 +1,130 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import { WorkbenchCaseReader } from '../src/case-reader.ts'
+import { PatentWorkbenchService } from '../src/rpc.ts'
+import { capabilitiesFor } from '../src/validation.ts'
+import {
+  buildFixtureFigure,
+  prepareWorkbenchCaseRoot,
+  readWorkbenchFixture,
+} from '../../patent-tools/tests/workbench-fixture-cases.ts'
+
+let root: string
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'dsh-workbench-version-review-'))
+  await prepareWorkbenchCaseRoot(root)
+}, 120_000)
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('workbench D4 coverage matrix and E2 version review', () => {
+  it('builds the coverage matrix from the immutable artifact and marks missing plan as degraded', async () => {
+    const reader = new WorkbenchCaseReader(root)
+    const matrix = await reader.readCoverageMatrix({
+      version: WORKBENCH_DTO_V1,
+      caseId: 'utility-model-shell-spring' as never,
+      figureId: 'fig-1' as never,
+      features: [
+        { claimId: 'claim_1', feature: '壳体1支撑弹簧2' },
+        { claimId: 'claim_1', feature: '限位套3与弹簧2抵靠' },
+        { claimId: 'claim_1', feature: '采用塑料制成', figureNeeded: false },
+      ],
+    })
+    expect(matrix.counts.shown).toBe(2)
+    expect(matrix.counts.no_figure_needed).toBe(1)
+    expect(matrix.degraded).toContain('未提供 FigurePlan：图号/视图按 PDIR 直接映射，未核对规划范围')
+    expect(matrix.complete).toBe(false)
+    expect(matrix.rows[0]?.specification?.paragraph).toMatch(/^具体实施方式#/u)
+    expect(matrix.rows[0]?.figures[0]?.figureNumber).toBe(1)
+    expect(matrix.rows[0]?.evidence.some(item => item.objectKind === 'component')).toBe(true)
+    expect(matrix.rows[2]?.figures).toEqual([])
+    expect(matrix.summary).toContain('已图示 2')
+  })
+
+  it('compares two immutable versions read-only and marks the old receipt stale', async () => {
+    const caseId = 'utility-model-shell-spring'
+    const reader = new WorkbenchCaseReader(root)
+    const oldSnapshot = await reader.readFigureSnapshot(caseId, 'fig-1')
+    const fixture = readWorkbenchFixture('utility-model-shell-spring.json')
+    const figure = fixture.figures[0]!
+    const modified = structuredClone(figure.input)
+    const sections = modified['sections'] as { parts: Array<{ outline: number[][] }> }
+    sections.parts[0]!.outline[0]![0] = 6
+    const rebuilt = await buildFixtureFigure(join(root, caseId), fixture, figure, modified)
+    expect(rebuilt.artifactRef).not.toBe(oldSnapshot.artifactRef)
+    const review = await reader.compareFigureVersions(caseId, 'fig-1', oldSnapshot.artifactRef)
+    expect(review.original.artifactRef).toBe(oldSnapshot.artifactRef)
+    expect(review.current.artifactRef).toBe(rebuilt.artifactRef)
+    expect(review.technicalChanged).toBe(true)
+    expect(review.requiresProfessionalReview).toBe(true)
+    expect(review.status).toBe('requires-professional-review')
+    expect(review.differences.some(diff => diff.code === 'geometry-element-changed')).toBe(true)
+    expect(review.differences.some(diff => diff.code === 'figure-payload-changed')).toBe(true)
+    expect(review.previousReceipt).toMatchObject({ status: 'stale', boundToCurrent: false })
+    await expect(reader.compareFigureVersions(caseId, 'fig-1', 'bad-ref')).rejects.toMatchObject({
+      workbenchError: { code: 'INVALID_INPUT' },
+    })
+    await expect(reader.compareFigureVersions('missing-case', 'fig-1', oldSnapshot.artifactRef)).rejects.toMatchObject({
+      workbenchError: { code: 'CASE_NOT_FOUND' },
+    })
+  })
+
+  it('reports opt-in D4 and mechanical capabilities and exposes both Remote methods', async () => {
+    const defaults = capabilitiesFor(false)
+    expect(defaults.find(item => item.name === 'd4-coverage-matrix')?.available).toBe(false)
+    expect(defaults.find(item => item.name === 'mechanical-structure')?.available).toBe(false)
+    expect(defaults.find(item => item.name === 'mechanical-assembly')?.available).toBe(false)
+    const enabled = capabilitiesFor(true, {
+      coverageMatrix: true,
+      mechanicalStructure: true,
+      mechanicalAssembly: true,
+    })
+    expect(enabled.filter(item => item.available).map(item => item.name)).toEqual([
+      'read-only',
+      'restricted-edit',
+      'd4-coverage-matrix',
+      'mechanical-structure',
+      'mechanical-assembly',
+    ])
+
+    const ctx = new Context()
+    try {
+      await ctx.plugin(PatentWorkbenchService, {
+        caseRoot: root,
+        coverageMatrix: true,
+        mechanicalStructure: true,
+        mechanicalAssembly: true,
+      })
+      const service = ctx.get('patentWorkbench') as PatentWorkbenchService
+      const signal = new AbortController().signal
+      const summary = await service.readCaseSummary('utility-model-shell-spring', signal)
+      expect(summary.capabilities.find(item => item.name === 'd4-coverage-matrix')?.available).toBe(true)
+      expect(summary.capabilities.find(item => item.name === 'mechanical-structure')?.available).toBe(true)
+      expect(summary.capabilities.find(item => item.name === 'mechanical-assembly')?.available).toBe(true)
+      const matrix = await service.readCoverageMatrix({
+        version: WORKBENCH_DTO_V1,
+        caseId: 'utility-model-shell-spring' as never,
+        figureId: 'fig-1' as never,
+        features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2' }],
+      }, signal)
+      expect(matrix.rows[0]?.status).toBe('shown')
+      const snapshot = await service.readFigureSnapshot('utility-model-shell-spring', 'fig-1', signal)
+      const review = await service.compareFigureVersions({
+        version: WORKBENCH_DTO_V1,
+        caseId: 'utility-model-shell-spring' as never,
+        figureId: 'fig-1' as never,
+        originalRef: snapshot.artifactRef,
+      }, signal)
+      expect(review.status).toBe('unchanged')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})

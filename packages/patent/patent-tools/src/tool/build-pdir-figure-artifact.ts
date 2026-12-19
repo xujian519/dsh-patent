@@ -30,6 +30,7 @@ import type { DotEngine } from '../figure/dot-builder.ts'
 import {
   assertPanelSuffix,
   buildPdirFigureArtifact,
+  isProjectionDrawingType,
   pdirFigureStem,
   pdirSolverReadiness,
   preparePdirFigure,
@@ -37,6 +38,8 @@ import {
   resolveFigureInputType,
   specificationSourceRef,
 } from '../figure/pdir/artifact-build.ts'
+import { resolveProjectionModelSources } from '../figure/pdir/projection-sources.ts'
+import type { StructureRenderPort } from '../figure/freecad-renderer.ts'
 import {
   renderFigureCapabilityReport,
   reportFigureCapabilities,
@@ -69,6 +72,12 @@ export type BuildPdirFigureArtifactDeps = {
   readonly fontFiles?: readonly { readonly family: string; readonly sha256: string }[]
   /** Graphviz `json` 布局渲染器；Graphviz 图型正式构建必需。 */
   readonly renderLayout?: (dot: string, engine: string) => Promise<string>
+  /** FreeCAD 投影端口；结构线稿/装配图正式构建必需。 */
+  readonly renderStructure?: StructureRenderPort
+  /** 是否启用结构线稿正式构建（默认关闭；与装配图开关独立）。 */
+  readonly mechanicalStructureEnabled?: boolean
+  /** 是否启用装配图正式构建（默认关闭；与结构线稿开关独立）。 */
+  readonly mechanicalAssemblyEnabled?: boolean
   /** 审批校验能力；由宿主从 `patentFigureCapabilities` 取得。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
   /**
@@ -153,6 +162,14 @@ function deploymentCapability(deps: BuildPdirFigureArtifactDeps): FigureDeployme
   }
 }
 
+/** 结构线稿/装配图在当前部署中是否已启用并接入 FreeCAD 端口。 */
+function mechanicalReadyFor(typeId: string, deps: BuildPdirFigureArtifactDeps): boolean {
+  if (deps.renderStructure === undefined) return false
+  if (typeId === 'mechanical.structure') return deps.mechanicalStructureEnabled === true
+  if (typeId === 'mechanical.assembly') return deps.mechanicalAssemblyEnabled === true
+  return false
+}
+
 /** 按请求图型生成能力预检报告。 */
 function capabilitiesFor(
   typeId: string | undefined,
@@ -161,6 +178,7 @@ function capabilitiesFor(
   return reportFigureCapabilities({
     ...(typeId === undefined ? {} : { typeId }),
     renderLayoutAvailable: deps.renderLayout !== undefined,
+    freecadRenderAvailable: typeId !== undefined && mechanicalReadyFor(typeId, deps),
     fontFileCount: deps.fontFiles?.length ?? 0,
     deployment: deploymentCapability(deps),
   })
@@ -537,6 +555,9 @@ export function createBuildPdirFigureArtifactTool(
       const figureNumber = figureNumberFromInput(figureInput)
       const panelSuffix = panelSuffixFromInput(figureInput)
       const capabilities = capabilitiesFor(typeId, deps)
+      const projectionSources = isProjectionDrawingType(typeId)
+        ? await resolveProjectionModelSources(figureInput, cwd, 'build_pdir_figure_artifact')
+        : { resolvedPaths: [], sources: [] }
       const specification = await readSpecification(args.specification, cwd)
       const caseStyleFile = args.case_style_file === undefined
         ? undefined
@@ -553,13 +574,18 @@ export function createBuildPdirFigureArtifactTool(
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         ...(specification === undefined ? {} : { specification }),
+        ...(projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
       })
       const missingEvidence = prepared.missing.map(item => item.label)
       const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
       const issues = prepared.issues.map(issue => issue.message)
-      // 求解能力也是可交付性的前提：没有 provider、或 Graphviz 图型缺宿主渲染器时，
+      // 求解能力也是可交付性的前提：没有 provider、Graphviz 缺渲染器或机械图未接线时，
       // prepare 若报 ready，审批会签给一个必被 build 拒绝的输入。
-      const readiness = pdirSolverReadiness(typeId, deps.renderLayout !== undefined)
+      const readiness = pdirSolverReadiness(
+        typeId,
+        deps.renderLayout !== undefined,
+        mechanicalReadyFor(typeId, deps),
+      )
       const solverIssues = readiness.reason === undefined ? issues : [...issues, readiness.reason]
       if (args.action === 'prepare') {
         return {
@@ -616,7 +642,12 @@ export function createBuildPdirFigureArtifactTool(
         receiptRef: args.semantic_receipt_ref,
         approvals,
         store,
+        cwd,
+        signal: exec.signal,
         ...(deps.renderLayout === undefined ? {} : { renderLayout: deps.renderLayout }),
+        ...(mechanicalReadyFor(typeId, deps) && deps.renderStructure !== undefined
+          ? { renderStructure: deps.renderStructure }
+          : {}),
         ...(specification === undefined ? {} : { specification }),
       })
       return {

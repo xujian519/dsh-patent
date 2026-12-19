@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 import sys
 import traceback
 
@@ -145,15 +146,16 @@ def leader_end(center_x, center_y, half_w, half_h, unit_x, unit_y):
     return center_x - unit_x * back, center_y - unit_y * back
 
 
-def number_text(text_x, text_y, value):
+def number_text(text_x, text_y, value, extra_attrs=""):
     """件号/窗口标号的文本片段（y-down 画布帧；基线按字高的 0.35 倍下沉以视觉居中）。"""
     return (
         '<text x="%s" y="%s" font-size="%s" font-family="sans-serif" '
-        'text-anchor="middle" fill="#000000" stroke="none">%s</text>'
+        'text-anchor="middle" fill="#000000" stroke="none"%s>%s</text>'
         % (
             fmt(text_x),
             fmt(text_y + NUMERAL_FONT_SIZE * 0.35),
             fmt(NUMERAL_FONT_SIZE),
+            extra_attrs,
             escape_text(value),
         )
     )
@@ -321,7 +323,7 @@ def choose_callout_position(anchor_x, anchor_y, numeral, preferred_x, preferred_
     return None
 
 
-def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y):
+def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y, callout_index):
     """
     引线端子：按图型规则画实心圆点或箭头（GB/T 4458.2-2003 §4.4）。
 
@@ -333,8 +335,9 @@ def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y):
         return []
     if TERMINAL_STYLE == "dot":
         return [
-            '<circle cx="%s" cy="%s" r="%s" fill="#000000" stroke="none" data-dsh-role="terminal"/>'
-            % (fmt(anchor_x), fmt(anchor_y), fmt(TERMINAL_DOT_RADIUS))
+            '<circle cx="%s" cy="%s" r="%s" fill="#000000" stroke="none" '
+            'data-dsh-role="terminal" data-dsh-callout="%d"/>'
+            % (fmt(anchor_x), fmt(anchor_y), fmt(TERMINAL_DOT_RADIUS), callout_index)
         ]
     if TERMINAL_STYLE == "arrow":
         base_x = anchor_x + unit_x * TERMINAL_ARROW_LENGTH
@@ -342,11 +345,13 @@ def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y):
         perp_x, perp_y = -unit_y, unit_x
         half = TERMINAL_ARROW_WIDTH / 2.0
         return [
-            '<polygon points="%s,%s %s,%s %s,%s" fill="#000000" stroke="none" data-dsh-role="terminal"/>'
+            '<polygon points="%s,%s %s,%s %s,%s" fill="#000000" stroke="none" '
+            'data-dsh-role="terminal" data-dsh-callout="%d"/>'
             % (
                 fmt(anchor_x), fmt(anchor_y),
                 fmt(base_x + perp_x * half), fmt(base_y + perp_y * half),
                 fmt(base_x - perp_x * half), fmt(base_y - perp_y * half),
+                callout_index,
             )
         ]
     raise RuntimeError("未知端子样式：%s" % TERMINAL_STYLE)
@@ -381,7 +386,7 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
     warnings = []
     min_x, max_x, min_y, max_y = canvas_extent
     placed = []
-    for callout in CALLOUTS:
+    for callout_index, callout in enumerate(CALLOUTS):
         px, py, pz = callout["point3d"]
         owner = callout["model"]
         # 未声明归属时按单模型处理：目录批量已由工具层拒绝，走到这里必然是单模型。
@@ -417,11 +422,16 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
         end_x, end_y = leader_end(box_x, box_y, half_w, half_h, dir_x, dir_y)
         fragments.append(
             '<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#000000" '
-            'stroke-width="%s" fill="none" data-dsh-role="leader"/>'
-            % (fmt(anchor_x), fmt(anchor_y), fmt(end_x), fmt(end_y), fmt(STROKE_WIDTH))
+            'stroke-width="%s" fill="none" data-dsh-role="leader" data-dsh-callout="%d"/>'
+            % (fmt(anchor_x), fmt(anchor_y), fmt(end_x), fmt(end_y), fmt(STROKE_WIDTH), callout_index)
         )
-        fragments.extend(terminal_fragment(anchor_x, anchor_y, dir_x, dir_y))
-        fragments.append(number_text(text_x, text_y, callout["numeral"]))
+        fragments.extend(terminal_fragment(anchor_x, anchor_y, dir_x, dir_y, callout_index))
+        fragments.append(number_text(
+            text_x,
+            text_y,
+            callout["numeral"],
+            ' data-dsh-role="numeral" data-dsh-callout="%d"' % callout_index,
+        ))
         # 按数字真实占位框外扩画布，多位标号不会被右缘裁掉。
         min_x = min(min_x, box_x - half_w)
         max_x = max(max_x, box_x + half_w)
@@ -431,6 +441,7 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
             {
                 "numeral": callout["numeral"],
                 "label": callout["label"],
+                "callout": callout_index,
                 "model": owner,
                 "modelPath": None if owner is None else MODEL_PATHS[owner],
                 "point3d": [px, py, pz],
@@ -461,7 +472,7 @@ def detail_marking_fragments(view, center, view_name):
     c_x, c_y = center
     fragments = []
     boxes = []
-    for detail in DETAILS:
+    for detail_index, detail in enumerate(DETAILS):
         if detail["base"] != view_name:
             continue
         px, py, pz = detail["center3d"]
@@ -470,11 +481,17 @@ def detail_marking_fragments(view, center, view_name):
         circle_y = -(projected.y - c_y)
         radius = float(detail["radiusMm"])
         fragments.append(
-            '<circle cx="%s" cy="%s" r="%s" stroke="#000000" stroke-width="%s" fill="none"/>'
-            % (fmt(circle_x), fmt(circle_y), fmt(radius), fmt(STROKE_WIDTH))
+            '<circle cx="%s" cy="%s" r="%s" stroke="#000000" stroke-width="%s" fill="none" '
+            'data-dsh-role="detail-marker" data-dsh-detail="%d"/>'
+            % (fmt(circle_x), fmt(circle_y), fmt(radius), fmt(STROKE_WIDTH), detail_index)
         )
         text_x, text_y = detail_label_position(circle_x, circle_y, radius)
-        fragments.append(number_text(text_x, text_y, detail["reference"]))
+        fragments.append(number_text(
+            text_x,
+            text_y,
+            detail["reference"],
+            ' data-dsh-role="detail-label" data-dsh-detail="%d"' % detail_index,
+        ))
         boxes.append((circle_x - radius, circle_x + radius, circle_y - radius, circle_y + radius))
         box_x, box_y, half_w, half_h = numeral_box(text_x, text_y, detail["reference"])
         boxes.append((box_x - half_w, box_x + half_w, box_y - half_h, box_y + half_h))
@@ -536,10 +553,13 @@ def build_detail_view_svg(view, detail, index):
         'width="%smm" height="%smm">'
         % (fmt(-half), fmt(-half), fmt(size), fmt(size), fmt(size), fmt(size)),
         fragment,
-        number_text(text_x, text_y, detail["reference"]),
+        number_text(text_x, text_y, detail["reference"], ' data-dsh-role="detail-label"'),
         "</svg>",
     ]
-    return "".join(parts), {"bbox": [round(-half, 4), round(-half, 4), round(size, 4), round(size, 4)]}
+    return "".join(parts), {
+        "bbox": [round(-half, 4), round(-half, 4), round(size, 4), round(size, 4)],
+        "pathOwners": [None] * len(PATH_OPEN_TAG.findall(fragment)),
+    }
 
 
 def principal_axis(shapes):
@@ -709,6 +729,172 @@ def part_metadata(shapes, part_bounds, center, layout_rects=None):
     return parts
 
 
+PATH_NUMBERS = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+PATH_TAGS = re.compile(r'<path\b[^>]*\bd\s*=\s*"([^"]*)"')
+PATH_OPEN_TAG = re.compile(r"<path\b")
+EDGE_OWNER_TOLERANCE = 0.5
+EDGE_OWNER_TIE_MM = 0.05
+RAY_START_OFFSET = 0.02
+RAY_MAX_DISTANCE = 1e5
+
+
+def path_points(d):
+    """FreeCAD 投影片段的坐标对（只取数字；片段只用 M/L 直线与离散曲线）。"""
+    numbers = [float(value) for value in PATH_NUMBERS.findall(d)]
+    return [(numbers[index], numbers[index + 1]) for index in range(0, len(numbers) - 1, 2)]
+
+
+def point_segment_distance(px, py, segment):
+    """点到线段的距离（毫米）。"""
+    ax, ay, bx, by = segment
+    dx = bx - ax
+    dy = by - ay
+    length_sq = dx * dx + dy * dy
+    if length_sq <= 1e-18:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def projected_part_segments(shape, view, center_x, center_y):
+    """单个零件在视图画布帧里的边段集合，用于把合并投影的路径归属到零件。"""
+    segments = []
+    for edge in shape.Edges:
+        points = []
+        for point in edge.discretize(Number=EDGE_SAMPLES):
+            projected = view.projectPoint(point)
+            points.append((projected.x - center_x, -(projected.y - center_y)))
+        for index in range(len(points) - 1):
+            first = points[index]
+            second = points[index + 1]
+            segments.append((first[0], first[1], second[0], second[1]))
+    return segments
+
+
+def attribute_path_owners(fragment, shapes, view, center):
+    """
+    把合并 HLR 片段的每个 `<path>` 归属到投影它的零件。
+
+    TechDraw 一次投影多个 Source 时只交出一份合并片段，不保留边来自哪个零件。
+    本函数用同一视图的 projectPoint 把每个零件的边离散到画布帧，再按路径采样点到
+    各零件边段的最近距离归属；两条路径都贴近不同零件（重合边）时记为 None，交给
+    视图级 owner，不臆测归属。
+    """
+    segments_by_part = [
+        projected_part_segments(shape, view, center[0], center[1]) for shape in shapes
+    ]
+    owners = []
+    for d in PATH_TAGS.findall(fragment):
+        points = path_points(d)
+        if not points:
+            owners.append(None)
+            continue
+        sample = points if len(points) <= 12 else [
+            points[int(index * (len(points) - 1) / 11)] for index in range(12)
+        ]
+        distances = []
+        for segments in segments_by_part:
+            best = float("inf")
+            if segments:
+                for px, py in sample:
+                    for segment in segments:
+                        distance = point_segment_distance(px, py, segment)
+                        if distance < best:
+                            best = distance
+                        if best <= 0.05:
+                            break
+                    if best <= 0.05:
+                        break
+            distances.append(best)
+        ordered = sorted(range(len(distances)), key=lambda part: distances[part])
+        best_part = ordered[0]
+        if distances[best_part] > EDGE_OWNER_TOLERANCE:
+            owners.append(None)
+            continue
+        if len(ordered) > 1 and distances[ordered[1]] <= distances[best_part] + EDGE_OWNER_TIE_MM:
+            owners.append(None)
+            continue
+        owners.append(best_part)
+    return owners
+
+
+def point_strictly_inside(shape, point, tolerance=1e-4):
+    """
+    判定点是否严格位于实体内部（不含表面/边界）。
+
+    isInside 对表面点在不同形体上返回不一致（实测圆柱顶面判 True、融合体顶面
+    判 False），故再用点到外表面的距离复核：表面距离不超过容差即视为边界相切。
+    """
+    if not shape.isInside(point, tolerance, True):
+        return False
+    shells = shape.Shells
+    if not shells:
+        return False
+    vertex = Part.Vertex(point)
+    return min(vertex.distToShape(shell)[0] for shell in shells) > tolerance
+
+
+def ray_hits_shape(shape, origin, direction):
+    """
+    沿观察者方向发出的射线是否穿过实体内部（用于锚点消隐判定）。
+
+    只看 common 长度会把擦着顶面/边界的切线接触也判成遮挡（实测锚点落在
+    顶面中心时射线沿顶面走）。对每段交线的中点再确认严格在实体内部，边界
+    相切保持可见。
+    """
+    line = Part.makeLine(origin, origin + direction * RAY_MAX_DISTANCE)
+    common = shape.common(line)
+    if common.isNull():
+        return False
+    for edge in common.Edges:
+        if edge.Length <= 1e-6:
+            continue
+        point = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2.0)
+        if point_strictly_inside(shape, point):
+            return True
+    return False
+
+
+def anchor_visibility(point3d, owner_index, shapes, view_name, exploded):
+    """
+    逐视图核对锚点是否可见：沿视图观察方向从锚点外侧发出射线，命中任何实体即遮挡。
+
+    总装图（非 exploded）核对全部零件，包含自身背面遮挡；分解图逐零件投影、零件
+    之间互不遮挡，只核对所属零件自身。方向或射线失败时保持 `not_assessed`，不把
+    未核对写成可见。
+    """
+    direction_pair = DIRECTIONS.get(view_name)
+    if direction_pair is None:
+        return "not_assessed"
+    direction = App.Vector(
+        direction_pair[0][0], direction_pair[0][1], direction_pair[0][2]
+    )
+    if direction.Length <= 1e-9:
+        return "not_assessed"
+    direction.normalize()
+    origin = App.Vector(point3d[0], point3d[1], point3d[2]) + direction * RAY_START_OFFSET
+    try:
+        indices = [owner_index] if exploded else list(range(len(shapes)))
+        for index in indices:
+            if index is None or not (0 <= index < len(shapes)):
+                continue
+            if ray_hits_shape(shapes[index], origin, direction):
+                return "occluded"
+        return "visible"
+    except Exception:
+        return "not_assessed"
+
+
+def apply_anchor_visibility(anchors, shapes, view_name, exploded):
+    """把脚本算出的逐视图可见性写回锚点，供渲染器与 PDIR-G 消费。"""
+    for anchor in anchors:
+        owner = anchor["model"]
+        owner_index = 0 if owner is None else owner
+        anchor["visibility"] = anchor_visibility(
+            anchor["point3d"], owner_index, shapes, view_name, exploded
+        )
+
+
 def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
     """
     逐件投影后沿装配轴排成一维串，生成一张分解图。
@@ -768,6 +954,10 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
         project_point, (min_x, max_x, min_y, max_y), rects, view_name
     )
+    apply_anchor_visibility(anchors, shapes, view_name, True)
+    path_owners = []
+    for part_index, fragment in enumerate(fragments):
+        path_owners.extend([part_index] * len(PATH_OPEN_TAG.findall(fragment)))
     min_x = min(min_x, extent[0] - CANVAS_PADDING)
     max_x = max(max_x, extent[1] + CANVAS_PADDING)
     min_y = min(min_y, extent[2] - CANVAS_PADDING)
@@ -790,6 +980,7 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
         "anchors": anchors,
         "parts": part_metadata(shapes, bounds_list, (0.0, 0.0), rects),
         "warnings": callout_warnings,
+        "pathOwners": path_owners,
         "exploded": True,
     }
 
@@ -813,6 +1004,8 @@ def build_view_svg(view, shapes, view_name):
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
         project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name
     )
+    apply_anchor_visibility(anchors, shapes, view_name, False)
+    path_owners = attribute_path_owners(fragment, shapes, view, center)
     marker_svg, marker_extent = detail_marking_fragments(view, center, view_name)
     if marker_extent is not None:
         extent = (
@@ -844,6 +1037,7 @@ def build_view_svg(view, shapes, view_name):
         "anchors": anchors,
         "parts": part_metadata(shapes, part_bounds, center),
         "warnings": callout_warnings,
+        "pathOwners": path_owners,
     }
 
 
@@ -918,6 +1112,7 @@ def main():
                 "anchors": meta["anchors"],
                 "parts": meta["parts"],
                 "warnings": meta["warnings"],
+                "pathOwners": meta.get("pathOwners", []),
                 "exploded": meta.get("exploded", False),
             }
         )
@@ -948,6 +1143,7 @@ def main():
                 # kind 分支。
                 "parts": [],
                 "warnings": [],
+                "pathOwners": meta.get("pathOwners", []),
                 "base": detail["base"],
                 "center3d": detail["center3d"],
                 "radiusMm": detail["radiusMm"],

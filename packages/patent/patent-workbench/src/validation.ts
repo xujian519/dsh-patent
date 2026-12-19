@@ -79,12 +79,7 @@ export function assertSha256(value: string, label: string): void {
  * @throws WorkbenchReadError with PATH_NOT_ALLOWED when the path escapes `caseDir`.
  */
 export function confinedPath(path: string, caseDir: string, label: string): string {
-  try {
-    return resolveConfinedPath(path, caseDir, label, message => new WorkbenchReadError('PATH_NOT_ALLOWED', message))
-  } catch (error) {
-    if (error instanceof WorkbenchReadError) throw error
-    throw new WorkbenchReadError('PATH_NOT_ALLOWED', `路径越出案卷目录：${errorMessage(error)}`)
-  }
+  return resolveConfinedPath(path, caseDir, label, message => new WorkbenchReadError('PATH_NOT_ALLOWED', message))
 }
 
 /**
@@ -105,12 +100,26 @@ export function isMissing(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
 }
 
+/** Deployment-level feature flags exposed as workbench capabilities. */
+export type WorkbenchCapabilityOptions = {
+  /** Whether the D4 coverage-matrix endpoint is enabled. */
+  readonly coverageMatrix?: boolean
+  /** Whether formal mechanical structure solving is configured. */
+  readonly mechanicalStructure?: boolean
+  /** Whether formal mechanical assembly solving is configured. */
+  readonly mechanicalAssembly?: boolean
+}
+
 /**
  * Build the capability list for one deployment; unavailable capabilities always carry a reason.
  * @param restrictedEdit - Whether restricted editing and revision approval are enabled.
+ * @param options - Optional D4/formal mechanical deployment flags.
  * @returns Capability rows in stable display order.
  */
-export function capabilitiesFor(restrictedEdit: boolean): readonly WorkbenchCapability[] {
+export function capabilitiesFor(
+  restrictedEdit: boolean,
+  options: WorkbenchCapabilityOptions = {},
+): readonly WorkbenchCapability[] {
   return [
     { name: 'read-only', available: true },
     restrictedEdit
@@ -118,9 +127,15 @@ export function capabilitiesFor(restrictedEdit: boolean): readonly WorkbenchCapa
       : { name: 'restricted-edit', available: false, reason: '受限标注编辑尚未启用' },
     { name: 'b3-reduced-copy-review', available: false, reason: '缩印预览仅作视觉辅助，工作台尚未接入正式缩印复核' },
     { name: 'b4-finished-document-review', available: false, reason: '尚未对照成品 DOCX 复核' },
-    { name: 'd4-coverage-matrix', available: false, reason: '技术特征覆盖矩阵尚未实现' },
-    { name: 'mechanical-structure', available: false, reason: '结构线稿正式图尚未接入' },
-    { name: 'mechanical-assembly', available: false, reason: '装配图正式落版尚未接入' },
+    options.coverageMatrix === true
+      ? { name: 'd4-coverage-matrix', available: true }
+      : { name: 'd4-coverage-matrix', available: false, reason: '部署未启用技术特征覆盖矩阵' },
+    options.mechanicalStructure === true
+      ? { name: 'mechanical-structure', available: true }
+      : { name: 'mechanical-structure', available: false, reason: '结构线稿正式图未在部署中启用' },
+    options.mechanicalAssembly === true
+      ? { name: 'mechanical-assembly', available: true }
+      : { name: 'mechanical-assembly', available: false, reason: '装配图正式图未在部署中启用' },
     { name: 'electronic-delivery', available: false, reason: '工作台尚未接入电子交付核对' },
     { name: 'native-xml-delivery', available: false, reason: '原生 XML 输出尚未实现' },
   ]

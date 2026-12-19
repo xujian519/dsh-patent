@@ -121,6 +121,16 @@ PDIR 缺少 `semanticConfirmation` 时，v2 制品仍是影子记录；`buildApp
 
 LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮廓锚点、按配置顺序生成斜向与正交候选、逐级外推、碰撞判定与首个可用位置选择；目标携带调用方给出的 `groupId`，求解器拒绝空或重复的组 id，放置结果让标号与引线共用该 id。`leader.bend: 'single'` 在同一方向与同一外推档的直线候选之前插入折线候选：指向段落到标号所在行，运行段水平补齐最后一段标号净距。`leader.baseline: 'column'` 必须与 `leader.bend: 'single'` 成对出现（样式解析拒绝未配对的组合），并先把每个目标组排到一条共享的竖直或水平基准线：指向段止于基准线，运行段沿基准线走到该标号的槽位；无法排入的组回退单目标候选，适配器按回退数量输出告警。分组按轮廓中心在 y 轴上的距离聚类；相距超过聚类带的一对标号各自成组。`figure/leader-line` 现在是适配器：解析节点组与边占用、调用 `solveLeaderPlacements` 并序列化结果，不再保留第二套候选顺序或锚点实现。求解使用调用方的长度单位——PDIR-G 用毫米，旧 SVG 适配器用用户单位。
 
+## 投影求解、专项检查与版本复核
+
+`mechanical.structure` 与 `mechanical.assembly` 的正式构建经 `solveFreeCadProjection` 和注入的 FreeCAD 投影端口执行。求解器把每个投影视图的 SVG 与 manifest 映射为 PDIR-G 版本 2：按模型给出路径归属，逐视图锚点保留脚本射线消隐的 `visible`/`occluded` 或兜底 `not_assessed` 可见性，分解图的零件归属、局部放大视图的来源视图/窗口/比例、中心线与隐藏线线型一并进入几何；模型文件摘要进入 `PdirDocument.sources` 与 `figureSourceDigest`，渲染失败映射为类型化的 `FigureSolverError` 码。`Config.mechanicalStructureEnabled` 与 `Config.mechanicalAssemblyEnabled` 默认 `false`；开关未开、缺少 `subprocess` 服务或缺少 `freecadcmd` 时显式报 `setup_required` 与安装指引，`capabilities`/`prepare` 另外报告 `freecadRenderAvailable`，与求解器就绪分开。FreeCAD 脚本为引线、端子、局部放大标记与标号写入 `data-dsh-role` 属性供 PDIR 映射；没有消隐证据的锚点保持 `not_assessed` 并在该视图告警。
+
+D3 专项检查位于 `checkDiagramSpecialty` 与 `DIAGRAM_SPECIALTY_PROFILES`，覆盖 `software.flow`、`software.state`、`system.block`、`software.sequence`、`electrical.circuit` 与 `mechanical.plot`。流程图检查分支、不可达步骤、已标注或未标注循环及期望步骤对应；状态图、框图与时序图检查连接方向、可达性、初始/终止状态、返回先于调用与自环消息；电路检查未接元件、极性证据以及导线几何交叉与连接的区别；曲线检查量纲、坐标范围、越界数据点、多序列图例与数据来源。发现区分提示性工程疑点与确定性矛盾；调用方明确确认的例外（不可达步骤、有意悬空、循环、反向时序）记录后不阻断；各图型档案列出限制，一种图型通过不推定另一种受支持。
+
+D4 覆盖矩阵位于 `buildFeatureCoverageMatrix`。每个权项特征对应一行，状态为 `no_figure_needed`、`shown`、`text_only`、`pending_verification` 或 `contradiction`，并给出说明书段落/引文、图号/视图/部件/关系关联与证据条目。显式 `refNumbers` 与 `relation` 核对缺失或不一致引用；`FigurePlan`、说明书正文与客户来图原始区域分别增加检查，缺少规划、说明书、客户区域或确认时记入 `degraded` 且 `complete: false`，不伪造完整覆盖。`figureNeeded: false` 的特征不被强行配图，客户来图保留原始区域与确认状态。
+
+E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要对照两个不可变版本，区分仅排版变化（坐标移动或呈现元素）、标号变化、零件/关系增删与修改以及几何变化；仅排版变化不设置 `technicalChanged`，技术变化与未证实的宣称都要求专业复核。宣称来自原始披露的引文必须在原始材料中逐字定位，缺失或不一致成为 `not-found` 或 `contradiction`。旧回执只有在绑定的语义或制品摘要与当前版本一致时才为 `valid`，否则报告 `stale`。
+
 ## 标注桥
 
 `bridgeAnnotationHints` 把外部标注器的像素提示转换为绑定制品的 `AnnotationPatch`。`createCoordinateSpace` 先换算 surface 像素到 SVG 用户单位，再换算到毫米，缩放、平移与 90 度旋转都可逆。补丁携带精确的 `artifactRef` 与 `artifactDigest`、必填的 `unresolved` 数组，并且只允许四类操作：`move-annotation`、`relabel`、`remove-numeral` 与 `set-view-name`。移动不改变目标部件与视图；锚点要求部件目标且不得与位置提示同时给出，来自其他视图、其他部件或被遮挡的锚点会被拒绝。位置提示是画布毫米中的文字图元原点并取代旧目标锚点；提供方重建布局时对标注图元应用同一套锚点或提示落位，`set-view-name` 会拒绝标注 id 冲突。新增附图、增删零件与改变归属不进入补丁，仍回到规划与语义审批。
@@ -155,7 +165,9 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 未评估项
 
-- 逐视图锚点可见性：没有 HLR 证据时每个锚点保持 `not_assessed`，并由该视图告警。
+- 逐视图锚点可见性：FreeCAD 脚本逐锚点记录几何射线消隐的 `visible`/`occluded`；没有可用脚本结论且未注入 HLR 证据端口时，锚点保持 `not_assessed`，并由该视图告警。
+- 外观设计（E3）：`PatentType` 仍为 `invention | utility_model`；`appearance.view` 只做排版，系统不宣称支持外观设计申请。
+- 专项检查与覆盖矩阵：确定性检查与矩阵行反映调用方提供的特征、期望步骤、客户区域与确认项；语义等价、客户区域识别与未确认宣称保持 `pending_verification` 或要求专业复核。
 - 客户来图中的端子几何：只有生成的 SVG 写 `data-dsh-role="terminal"`；未标记的圆点与箭头按普通墨迹量测。
 - 涂黑剖面填充：剖视输入目前没有填充状态字段，生成剖面按 `blackened: false` 处理；求解器的 `blackened` 规则有直接单测，待填充输入接入。
 - 正式通路中的面板与 escape hatch：`build_pdir_figure_artifact` 从一份规范化输入构建一张图；面板需逐面板构建，原始 DOT 与内置模板没有 PDIR 求解器，仍走预览通路。
@@ -173,7 +185,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 工作台服务
 
-`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 配合已配置的审批校验器重算四态检查而不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`restrictedEdit`、`approvalIssuer` 与 `approvalKey` 默认关闭；工作台能力行默认只把只读标为可用，不宣称可编辑或可正式交付，B3/B4/D4、电子交付与原生 XML 也保持不可用并附原因；三者齐全时只把受限编辑标为可用，Web 与 SDK 两个 `patent` preset 的提供方与签发配置口径由能力契约测试对照。`restrictedEdit` 启用时，`applyAnnotationPatch` 经标注桥与 Solver 校验绑定的 artifact 引用、摘要、SVG 哈希、视图、部件与可见锚点，写入新的不可变来源与影子 artifact，重算 PDIR-G/SVG/检查，并以 `awaiting-approval` 发布当前指针，旧审批仍绑定旧摘要。`approveRevision` 签发新的 `figure-semantic` receipt 并发布已审批 artifact；窄模式修订不能取得交付资格。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览、检查/问题/能力面板，以及受能力开关控制的受限编辑控件、待审批与 stale 反馈、旧版本并排回读；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态。缺证据显示 `not_assessed`；工作台尚未接入 B3 缩印复核、B4 成品文档复核与 D4 覆盖矩阵，并作为明确限制展示。
+`@deepseek-ai/dsh-patent-workbench` 在配置的案件根目录上暴露 `patentWorkbench` Remote 命名空间。它读取当前与历史的不可变 artifact，通过 `buildPdirFigureChecks` 配合已配置的审批校验器重算四态检查而不跳过审批，从 PDIR-G 解析问题区域、从可重读来源解析说明书段落，暴露 D4 覆盖矩阵的 `readCoverageMatrix` 与 E2 只读版本复核的 `compareFigureVersions`（含原始披露定位、宣称原始依据核验与旧回执失效报告），并以稳定的 `WorkbenchError` 码拒绝路径穿越与跨案引用。`restrictedEdit`、`approvalIssuer` 与 `approvalKey` 默认关闭，`coverageMatrix`、`mechanicalStructure` 与 `mechanicalAssembly` 也默认关闭；工作台能力行默认只把只读标为可用，不宣称可编辑或可正式交付，B3/B4、D4、机械结构/装配、电子交付与原生 XML 在对应部署开关启用前保持不可用并附原因；配置受限编辑与签发字段后，受限编辑以及显式启用的功能行变为可用，Web 与 SDK 两个 `patent` preset 的提供方与签发配置口径由能力契约测试对照。`restrictedEdit` 启用时，`applyAnnotationPatch` 经标注桥与 Solver 校验绑定的 artifact 引用、摘要、SVG 哈希、视图、部件与可见锚点，写入新的不可变来源与影子 artifact，重算 PDIR-G/SVG/检查，并以 `awaiting-approval` 发布当前指针，旧审批仍绑定旧摘要。`approveRevision` 签发新的 `figure-semantic` receipt 并发布已审批 artifact；窄模式修订不能取得交付资格。`@deepseek-ai/dsh-client-ui-patent-workbench` 在该命名空间上注册 `patent-workbench` 会话视图：三栏分别显示案件与 PDIR-S 树、共享同一 SVG 字节的正式原图/摘要图/缩印预览、检查/问题/能力面板，以及受能力开关控制的受限编辑控件、待审批与 stale 反馈、旧版本并排回读；支持 50%–200% 缩放、窄屏面板切换与本地化空态和错误态。缺证据显示 `not_assessed`；浏览器视图仍把 B3 缩印复核、B4 成品文档复核、电子交付与原生 XML 输出作为明确限制展示，而 Host 在可选能力开关下暴露 D4 覆盖矩阵与 E2 版本复核端点，liveshare 端点表把这两个方法保持为 owner-only。
 
 ## 相关页面
 

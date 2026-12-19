@@ -121,7 +121,7 @@ describe('PDIR-S 编译', () => {
     ])
     expect(semantic.figures[0]?.typeId).toBe('mechanical.structure')
     expect(semantic.document.components).toEqual([])
-    expect(semantic.figures[0]?.views[0]?.name).toBe('结构示意图')
+    expect(semantic.figures[0]?.views.map(view => view.name)).toEqual(['iso', 'front', 'top', 'right'])
   })
 
   it('merges shared components across panels', () => {

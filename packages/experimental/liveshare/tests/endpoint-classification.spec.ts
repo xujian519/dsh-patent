@@ -5,7 +5,11 @@
  * runtime; these cases pin the diagnostics it reports when the derived action set drifts.
  */
 import { describe, expect, it } from 'vitest'
-import { VIEWER_ENDPOINT_CLASSES, assertSameViewerActions } from '../src/endpoint-classification.ts'
+import {
+  VIEWER_ENDPOINT_CLASSES,
+  assertSameViewerActions,
+  readerPolicyEndpoints,
+} from '../src/endpoint-classification.ts'
 
 /** The table's keys, used as the expected set in the runtime cases. */
 const CLASSIFIED = Object.keys(VIEWER_ENDPOINT_CLASSES)
@@ -25,6 +29,13 @@ describe('viewer endpoint classification', () => {
     expect(() => { assertSameViewerActions(Object.keys(extra), CLASSIFIED, 'VIEWER_ENDPOINT_CLASSES') })
       .toThrow('liveshare: VIEWER_ENDPOINT_CLASSES must name exactly the same actions; '
         + 'missing []; unexpected ["newPlugin/endpoint"]')
+  })
+
+  it('returns only reader-policy endpoints in table order and accepts identical action sets', () => {
+    const readerEndpoints = readerPolicyEndpoints(VIEWER_ENDPOINT_CLASSES)
+    expect(readerEndpoints).toContain('session/prompt')
+    expect(readerEndpoints).not.toContain('account/signOut')
+    expect(() => { assertSameViewerActions(CLASSIFIED, CLASSIFIED, 'VIEWER_ENDPOINT_CLASSES') }).not.toThrow()
   })
 })
 

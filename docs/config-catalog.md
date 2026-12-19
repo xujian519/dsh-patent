@@ -4325,7 +4325,8 @@ export interface Config {
   figureScale: number
   /**
    * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
-   * 默认 `warning`，下一版本改为 `error`。
+   * 核验按图序期望「图N」检查可见图号、隐藏/裁切/重复/改号，并区分 metadata 转路径线索与
+   * `captionInImage` 来源声明；无法证明的图记未评估。默认 `warning`，下一版本改为 `error`。
    */
   figureCaptionGate: FigureCaptionGate
   /**
@@ -4941,6 +4942,16 @@ export interface Config {
   freecadRenderTimeoutMs?: number
   /** 结构线稿门禁（generate_structure_figure）；默认 false（CAD 隔离、默认关闭，未开启即 fail-loud）。 */
   structureFigureEnabled?: boolean
+  /**
+   * 结构线稿（mechanical.structure）正式 PDIR 构建开关；默认 false，需同时挂载
+   * subprocess 并安装 FreeCAD 1.1+。与 generate_structure_figure 的开关独立。
+   */
+  mechanicalStructureEnabled?: boolean
+  /**
+   * 装配图（mechanical.assembly）正式 PDIR 构建开关；默认 false，需同时挂载
+   * subprocess 并安装 FreeCAD 1.1+。与结构线稿开关独立。
+   */
+  mechanicalAssemblyEnabled?: boolean
   /** 结构线稿 TechDraw 投影比例默认；缺省 1。 */
   structureFigureScale?: number
   /** 结构线稿缺省视图集；缺省 iso/front/top/right。元素受限为受支持视图名（非法值在加载时被 schema 拒绝）。 */

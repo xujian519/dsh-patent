@@ -50,6 +50,9 @@
 /patent-figures/layout-solver-and-pdir-g:
   en: 377499b901e00b5d
   zh: d3009bc2ac388be3
+/patent-figures/projection-specialist-checks-and-version-review:
+  en: 033cb8242cd07569
+  zh: 6bd9ea0cae3a3cbc
 /patent-figures/annotation-bridge:
   en: b041c03cce96a6d6
   zh: de0157a3ca239b57
@@ -66,14 +69,14 @@
   en: 724910353d9c3ea2
   zh: 816e23996f1864ee
 /patent-figures/not-assessed:
-  en: fafdf33c02a4459b
-  zh: 90cebb9bdde817ad
+  en: 89fe1a8594ff056c
+  zh: 48b45e807978af24
 /patent-figures/workbench-dto:
   en: ed18e99359a347b1
   zh: c4b1822fb4c0e93b
 /patent-figures/workbench-service:
-  en: 39fb4dc54c8d94f5
-  zh: ce8ebd8870a41ab8
+  en: 764e6aed648c61a7
+  zh: 00871db5c4261e13
 /patent-figures/related-pages:
   en: b0700d0a00432cea
   zh: 8af834908eb53cbb

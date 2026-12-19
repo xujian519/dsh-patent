@@ -28,6 +28,7 @@ export type {
   FigureIssueLocation,
   PdirGeometry,
   PdirSemantic,
+  RelationId,
   ViewId,
   WorkbenchCapability,
   WorkbenchCapabilityName,
@@ -39,6 +40,7 @@ export type {
   WorkbenchFigureMedia,
   WorkbenchSourceDigest,
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type { ComponentId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 
 /** SVG media of one immutable figure version; bytes equal the artifact delivery chain hash. */
 export type WorkbenchFigureMediaPayload = {
@@ -69,6 +71,174 @@ export type WorkbenchSpecificationParagraph = {
   readonly paragraphRef: string
   readonly found: boolean
   readonly text?: string
+}
+
+/** Version review request comparing two immutable figure artifacts. */
+export type FigureVersionReviewRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly caseId: CaseId
+  readonly figureId: FigureId
+  /** Original filing-date version artifact ref (`drawing_artifact@<sha256>`). */
+  readonly originalRef: string
+  /** Current or historical comparison ref; omitted means the current version. */
+  readonly currentRef?: string
+}
+
+/** Original disclosure location found for a version difference. */
+export type VersionReviewOriginalDisclosureLocation = {
+  readonly found: boolean
+  readonly sourceRef?: string
+  readonly paragraph?: string
+  readonly quote?: string
+  readonly range?: { readonly start: number; readonly end: number }
+}
+
+/** One difference between two immutable figure versions. */
+export type VersionReviewDifference = {
+  readonly category:
+    | 'layout'
+    | 'numerals'
+    | 'component-added'
+    | 'component-removed'
+    | 'component-changed'
+    | 'relation-added'
+    | 'relation-removed'
+    | 'relation-changed'
+    | 'geometry-changed'
+  readonly code: string
+  readonly message: string
+  readonly subjectKind: 'component' | 'relation' | 'geometry' | 'numeral' | 'layout'
+  readonly subjectId?: string
+  readonly originalValue?: string
+  readonly currentValue?: string
+  readonly originalDisclosure?: VersionReviewOriginalDisclosureLocation
+  readonly requiresProfessionalReview: boolean
+}
+
+/** Verification result for a claimed original-disclosure basis. */
+export type VersionReviewClaimedOriginalFinding = {
+  readonly subject: 'component' | 'relation'
+  readonly id: string
+  readonly quote: string
+  readonly status: 'located' | 'not-found' | 'unverified'
+  readonly location?: VersionReviewOriginalDisclosureLocation
+  readonly message: string
+}
+
+/** Whether an old receipt can approve the current version. */
+export type VersionReviewPreviousReceipt = {
+  readonly receiptRef: string
+  readonly status: 'valid' | 'stale'
+  readonly boundToCurrent: boolean
+  readonly reason: string
+}
+
+/** Version summary pinned to one immutable artifact. */
+export type VersionReviewSummary = {
+  readonly artifactRef?: string
+  readonly artifactDigest: string
+  readonly semanticDigest: string
+  readonly svgSha256?: string
+}
+
+/** Side-by-side version and correction review result. */
+export type FigureVersionReviewResult = {
+  readonly caseId: CaseId
+  readonly figureId: FigureId
+  readonly original: VersionReviewSummary
+  readonly current: VersionReviewSummary
+  readonly differences: readonly VersionReviewDifference[]
+  readonly claimedOriginalFindings: readonly VersionReviewClaimedOriginalFinding[]
+  readonly previousReceipt?: VersionReviewPreviousReceipt
+  readonly technicalChanged: boolean
+  readonly layoutOnly: boolean
+  readonly requiresProfessionalReview: boolean
+  readonly status: 'unchanged' | 'layout-only' | 'requires-professional-review' | 'contradiction'
+  readonly summary: string
+}
+
+/** Coverage-matrix feature input accepted by the workbench API. */
+export type FigureCoverageFeature = {
+  readonly claimId: string
+  readonly feature: string
+  readonly figureNeeded?: boolean
+  readonly refNumbers?: readonly string[]
+  readonly relation?: {
+    readonly source: string
+    readonly target: string
+    readonly kind?: string
+    readonly direction?: 'directed' | 'undirected'
+  }
+}
+
+/** Customer-drawing original region input accepted by the workbench API. */
+export type FigureCoverageOriginalRegion = {
+  readonly figureNumber: number
+  readonly componentRef?: string
+  readonly region: {
+    readonly xMm: number
+    readonly yMm: number
+    readonly widthMm: number
+    readonly heightMm: number
+  }
+  readonly confirmed: boolean
+  readonly sourceQuote?: string
+}
+
+/** Request to build the technical-feature coverage matrix for one figure. */
+export type FigureCoverageMatrixRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly caseId: CaseId
+  readonly figureId: FigureId
+  readonly features: readonly FigureCoverageFeature[]
+  readonly customerFigureNumbers?: readonly number[]
+  readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+}
+
+/** One issue reported by the coverage matrix. */
+export type FigureCoverageIssue = {
+  readonly code: string
+  readonly severity: 'blocking' | 'advisory'
+  readonly message: string
+}
+
+/** One row of the coverage matrix. */
+export type FigureCoverageRow = {
+  readonly claimId: string
+  readonly feature: string
+  readonly status: 'no_figure_needed' | 'shown' | 'text_only' | 'pending_verification' | 'contradiction'
+  readonly reason: string
+  readonly specification?: { readonly paragraph: string; readonly quote: string }
+  readonly figures: readonly {
+    readonly figureNumber: number
+    readonly figureId: FigureId
+    readonly viewIds: readonly ViewId[]
+    readonly components: readonly ComponentId[]
+    readonly relations: readonly RelationId[]
+  }[]
+  readonly evidence: readonly {
+    readonly objectKind: 'component' | 'relation' | 'view'
+    readonly objectId: string
+    readonly source: string
+    readonly quote: string
+    readonly paragraph?: string
+    readonly locator?: string
+  }[]
+  readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+  readonly issues: readonly FigureCoverageIssue[]
+}
+
+/** Technical-feature coverage matrix returned by the workbench. */
+export type FigureCoverageMatrixResult = {
+  readonly caseId: CaseId
+  readonly rows: readonly FigureCoverageRow[]
+  readonly counts: Readonly<Record<
+    'no_figure_needed' | 'shown' | 'text_only' | 'pending_verification' | 'contradiction',
+    number
+  >>
+  readonly degraded: readonly string[]
+  readonly complete: boolean
+  readonly summary: string
 }
 
 /** Restricted revision approval request bound to one pending immutable artifact. */

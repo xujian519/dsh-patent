@@ -729,7 +729,6 @@ export type {
   RendererAdapterId,
   Shape,
   SourceContentRef,
-  /** @public mediaType field type of the imported SourceContentRef; expires 2027-06-30 */
   SourceMediaType,
   ViewId,
 } from './figure/pdir.ts'

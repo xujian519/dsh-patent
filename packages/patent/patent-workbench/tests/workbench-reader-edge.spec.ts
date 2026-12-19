@@ -383,7 +383,7 @@ describe('workbench reader filesystem and manifest edge cases', () => {
 })
 
 describe('workbench reader snapshot and version edge cases', () => {
-  it('reports pointer identity mismatches and artifact provenance failures', async () => {
+  it('reports pointer identity mismatches and artifact source failures', async () => {
     const { root, caseDir } = copyUtilityCase()
     const reader = new WorkbenchCaseReader(root)
     const basePointer = readPointer(caseDir)

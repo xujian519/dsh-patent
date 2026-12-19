@@ -14,7 +14,7 @@ kind: "package-reference"
 <a id="package-surface"></a>
 ## 包入口与导出
 
-本包导出根入口 `@deepseek-ai/dsh-patent-core`（`lib/index.js`，声明文件 `lib/types/index.d.ts`）以及供工作台边界使用的纯类型子路径 `./workbench-types`；`./src/*` 深层导入不再导出，会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 失败。根 barrel 只再导出另一个包有导入的名字，或在 58 个导出预算内标了 `@public <reason>; expires YYYY-MM-DD` 的说明符。标记只覆盖补全已导入 API 的类型与运行时值——参数、字段、返回值、选项、错误与类型守卫——或已发布升级指南点名的 API；只有本包调用的助手留在定义它的模块。`verify-patent-core-exports` 拒绝其余根 barrel 名字、缺理由或日期无效/已过期的标记、已有包外导入的多余标记，以及超过预算的标记数。下文记述各模块的行为，包括留在包内的助手；内建 atom 的行为经由 `registerBuiltinAtoms()`、图构造函数或对应模块的聚合引擎获得。`tests/package-surface.spec.ts` 校验每个导出目标都包含在 `files` 中。
+本包导出根入口 `@deepseek-ai/dsh-patent-core`（`lib/index.js`，声明文件 `lib/types/index.d.ts`）以及供工作台边界使用的纯类型子路径 `./workbench-types`；`./src/*` 深层导入不再导出，会以 `ERR_PACKAGE_PATH_NOT_EXPORTED` 失败。根 barrel 只再导出另一个包有导入的名字，或在 54 个导出预算内标了 `@public <reason>; expires YYYY-MM-DD` 的说明符。标记只覆盖补全已导入 API 的类型与运行时值——参数、字段、返回值、选项、错误与类型守卫——或已发布升级指南点名的 API；只有本包调用的助手留在定义它的模块。`verify-patent-core-exports` 拒绝其余根 barrel 名字、缺理由或日期无效/已过期的标记、已有包外导入的多余标记，以及超过预算的标记数。下文记述各模块的行为，包括留在包内的助手；内建 atom 的行为经由 `registerBuiltinAtoms()`、图构造函数或对应模块的聚合引擎获得。`tests/package-surface.spec.ts` 校验每个导出目标都包含在 `files` 中。
 
 ## 目录
 

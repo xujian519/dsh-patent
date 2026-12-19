@@ -690,6 +690,8 @@ export interface ElectronicDeliveryManualReview {
   readonly decision: 'pending' | 'accepted' | 'rejected'
   /** 该结论核对过的案卷包摘要。 */
   readonly packageDigest: string
+  /** 人工在官方请求书或预览中核对到的摘要附图图号（1 起）；用于补足编辑器案卷包不含请求书时的摘要附图指定。 */
+  readonly abstractFigureNumber?: number
   /** 复核说明。 */
   readonly note?: string
   /** 复核时间（调用方记录）。 */

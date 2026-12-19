@@ -256,6 +256,7 @@ function parseListXml(
       )
     }
   }
+  const declared = new Set<string>()
   let version: string | undefined
   for (const entry of entriesEl) {
     const pathText = childElements(entry, 'XIANGDUILJ')[0]?.children
@@ -268,8 +269,24 @@ function parseListXml(
       continue
     }
     const normalized = normalizeEntryName(pathText.replaceAll('\\', '/'))
+    declared.add(normalized)
     if (!entries.has(normalized)) {
       addIssue(issues, 'list-resource-missing', `List.xml 声明的文件不存在：${normalized}`, listName, 'BAONEIWJXX/XIANGDUILJ', entry.line)
+    }
+    const fileNameText = childElements(entry, 'WENJIANBZ')[0]?.children
+      .filter(child => child.type === 'text')
+      .map(child => child.text)
+      .join('')
+      .trim()
+    if (fileNameText !== undefined && fileNameText !== '' && fileNameText !== posix.basename(normalized)) {
+      addIssue(
+        issues,
+        'list-file-name-mismatch',
+        `List.xml 文件名 ${fileNameText} 与相对路径 ${normalized} 不一致`,
+        listName,
+        'BAONEIWJXX/WENJIANBZ',
+        entry.line,
+      )
     }
     const versionText = childElements(entry, 'DTDVersion')[0]?.children
       .filter(child => child.type === 'text')
@@ -279,6 +296,12 @@ function parseListXml(
     if (versionText !== undefined && versionText !== '') {
       if (versionText === ELECTRONIC_FILING_STANDARD_VERSION) version = versionText
       else addIssue(issues, 'unknown-standard-version', `List.xml 声明未知 DTDVersion=${versionText}`, listName, 'BAONEIWJXX/DTDVersion', entry.line)
+    }
+  }
+  for (const name of entries.keys()) {
+    if (!name.toLowerCase().endsWith('.xml') || name.toLowerCase() === 'list.xml') continue
+    if (!declared.has(name)) {
+      addIssue(issues, 'list-file-undeclared', `List.xml 未声明案卷包内 XML 文件 ${name}`, listName)
     }
   }
   return { hasListXml: true, ...(version === undefined ? {} : { version }) }
@@ -534,22 +557,20 @@ export async function parseElectronicPackage(packagePath: string): Promise<Parse
   }
 }
 
-/** 检查跨文件夹同名图片；同名不同内容会让办理系统预览混用。 */
+/** 检查跨文件夹同名图片；官方常见问题要求同一案件各文件夹中图片名称保持唯一，否则预览会混用。 */
 function checkDuplicateImageNames(entries: ReadonlyMap<string, Uint8Array>, issues: ElectronicFilingIssue[]): void {
-  const byName = new Map<string, { name: string; sha256: string }[]>()
-  for (const [name, bytes] of entries) {
+  const byName = new Map<string, { first: string; paths: string[] }>()
+  for (const name of entries.keys()) {
     const slash = name.lastIndexOf('/')
     if (slash < 0 || !IMAGE_EXTENSIONS.test(name)) continue
     const base = name.slice(slash + 1)
-    const list = byName.get(base) ?? []
-    list.push({ name, sha256: createHash('sha256').update(bytes).digest('hex') })
-    byName.set(base, list)
+    const existing = byName.get(base)
+    if (existing === undefined) byName.set(base, { first: name, paths: [name] })
+    else existing.paths.push(name)
   }
-  for (const [base, paths] of byName) {
-    if (paths.length < 2) continue
-    if (new Set(paths.map(path => path.sha256)).size > 1) {
-      addIssue(issues, 'duplicate-image-name', `不同目录存在同名不同内容的图片 ${base}：${paths.map(path => path.name).join('、')}`, (paths[0] as { name: string }).name)
-    }
+  for (const [base, entry] of byName) {
+    if (entry.paths.length < 2) continue
+    addIssue(issues, 'duplicate-image-name', `同一案件不同文件夹中存在同名图片 ${base}：${entry.paths.join('、')}`, entry.first)
   }
 }
 

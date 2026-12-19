@@ -21,7 +21,8 @@ const DESCRIPTION = [
   '只核对官方 WORD 转 XML 编辑器输出的案卷包并生成电子交付报告，不执行提交。',
   '报告绑定官方数据标准、转换工具、正式成文 DOCX 与交付记录、案卷包摘要、逐图映射、官方核对视图和人工结论，分别给出「正式成文完成」「电子文件核对通过」「待人工提交」三阶段；只有给出官方系统真实回执时才记录已提交。',
   '回读按已确认版本 1.0 解析 100001 权利要求书、100002 说明书、100003 说明书附图、100004 说明书摘要，以及 110101/120101 请求书中的摘要附图图号；与草案逐项对照并定位到文件、XML 节点和行。',
-  '官方转换件图片按 JPG/TIF 与 165×245 mm、30 MiB 上限核对；与本系统成文里的 PNG 参考图比较时，由随包 Pillow 脚本按容差判定重编码内容。缺少官方回读证据、人工结论或核对视图时不会标记电子文件核对通过。',
+  '官方转换件图片按 JPG/TIF 与 165×245 mm、30 MiB 上限核对；标准档案记录官方 72–300 dpi、TIF Group 4 与图号位于图片外的要求；与本系统成文里的 PNG 参考图比较时，由随包 Pillow 脚本按容差判定重编码内容。缺少官方回读证据、人工结论或核对视图时不会标记电子文件核对通过。',
+  '官方编辑器案卷包不包含请求书；人工结论可给出 review_abstract_figure_number 核对摘要附图指定，只有人工结论接受且绑定当前案卷包时生效。',
   '重新转换后案卷包摘要变化会要求重新复核；人工结论必须绑定当前案卷包摘要。',
 ].join(' ')
 
@@ -167,6 +168,7 @@ const REPORT_SCHEMA = {
         reviewer: { type: 'string', required: true },
         decision: { type: 'string', required: true, enum: ['pending', 'accepted', 'rejected'] },
         packageDigest: { type: 'string', required: true },
+        abstractFigureNumber: { type: 'number' },
         note: { type: 'string' },
         reviewedAt: { type: 'string' },
         boundToCurrentPackage: { type: 'boolean', required: true },
@@ -249,6 +251,7 @@ export function createVerifyPatentElectronicDeliveryTool(
         description: '人工结论；accepted 需要同时给出 review_package_digest。',
       },
       review_package_digest: { type: 'string', description: '人工结论核对过的案卷包摘要。' },
+      review_abstract_figure_number: { type: 'number', description: '人工在官方请求书或预览中核对到的摘要附图图号（1 起）；用于补足编辑器案卷包不含请求书时的摘要附图指定。' },
       review_note: { type: 'string', description: '人工复核说明。' },
       reviewed_at: { type: 'string', description: '人工复核时间（调用方记录）。' },
       submission_receipt_id: { type: 'string', description: '官方系统真实提交回执编号；没有回执时不要传。' },
@@ -270,7 +273,10 @@ export function createVerifyPatentElectronicDeliveryTool(
       const docxPath = resolveConfinedPath(args.docx, cwd, '成品 DOCX', message => new PatentFilingError(message, 'invalid_tool_input'))
       const packagePath = resolveConfinedPath(args.package, cwd, '案卷包', message => new PatentFilingError(message, 'invalid_tool_input'))
       const resolveViewPath = (value: string): string => resolveConfinedPath(value, cwd, '核对视图', message => new PatentFilingError(message, 'invalid_tool_input'))
-      const hasReview = args.reviewer !== undefined || args.review_decision !== undefined || args.review_package_digest !== undefined
+      const hasReview = args.reviewer !== undefined
+        || args.review_decision !== undefined
+        || args.review_package_digest !== undefined
+        || args.review_abstract_figure_number !== undefined
       let manualReview: ElectronicDeliveryReportInput['manualReview']
       if (hasReview) {
         if (args.reviewer === undefined || args.review_decision === undefined || args.review_package_digest === undefined) {
@@ -280,6 +286,7 @@ export function createVerifyPatentElectronicDeliveryTool(
           reviewer: args.reviewer,
           decision: args.review_decision,
           packageDigest: args.review_package_digest,
+          ...(args.review_abstract_figure_number === undefined ? {} : { abstractFigureNumber: args.review_abstract_figure_number }),
           ...(args.review_note === undefined ? {} : { note: args.review_note }),
           ...(args.reviewed_at === undefined ? {} : { reviewedAt: args.reviewed_at }),
         }

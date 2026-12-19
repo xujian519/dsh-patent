@@ -375,6 +375,57 @@ describe('package reading, zip limits and List.xml branches', () => {
     }
   })
 
+  it('accepts official editor archives without List.xml and validates client List.xml fields', async () => {
+    const officialFiles = fullFiles()
+    Reflect.deleteProperty(officialFiles, '110101/110101.xml')
+    Reflect.deleteProperty(officialFiles, '100003/0001.jpg')
+    officialFiles['100003/100003_1.jpg'] = JPEG
+    for (const key of ['100001/100001.xml', '100002/100002.xml', '100003/100003.xml', '100004/100004.xml']) {
+      officialFiles[key] = (officialFiles[key] as string)
+        .replace('<?xml version="1.0" encoding="UTF-8"?>\n', '<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/dtdandxsl/showxml.xsl"?>\n')
+    }
+    officialFiles['100003/100003.xml'] = book('<cn-drawings><figure id="f0001" num="1" figure-labels="图1"><img id="if0001" he="15" wi="10" top="0" left="0" file="100003_1.jpg" img-content="drawing" img-format="jpg" orientation="portrait" inline="no"/></figure></cn-drawings>')
+      .replace('<?xml version="1.0" encoding="UTF-8"?>\n', '<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/dtdandxsl/showxml.xsl"?>\n')
+    const officialDir = writePackage(officialFiles)
+    const official = await verifyElectronicFilingPackage({
+      draft: fullDraft(),
+      packagePath: officialDir,
+      referenceImages: [{ figureNumber: 1, bytes: new Uint8Array(JPEG) }],
+    })
+    expect(official.status).toBe('not_assessed')
+    expect(official.issues.map(item => item.code)).toEqual(['abstract-figure-designation-unmeasured'])
+    expect(official.figures[0]?.contentStatus).toBe('same')
+
+    const listRows = ['100001', '100002', '100003', '100004', '110101'].map((code, index) =>
+      `<BAONEIWJXX><WENJIANBZ>${code}.xml</WENJIANBZ><GESHILX/><BIAOGEDM/><XIANGDUILJ>${code}\\${code}.xml</XIANGDUILJ><DTDVersion>1.0</DTDVersion><PAGES>0</PAGES><COUNTS>${code === '100003' ? 1 : 0}</COUNTS><SHIFOUBZ/><WENJIANMC>${String(index)}</WENJIANMC><ZHENGMINGYT/></BAONEIWJXX>`).join('')
+    const listXml = `<?xml version="1.0" encoding="UTF-8"?><data-bus><QINGQIUXX><DIANZISQAJID>3f6b5b2e-7e4a-4f2f-9c1e-6c1e8d0c9b1a</DIANZISQAJID><SHENQINGFS>0</SHENQINGFS></QINGQIUXX><WENJIANBYSXX><BAOTOUXX><WENJIANBBZ></WENJIANBBZ><WENJIANGS>5</WENJIANGS></BAOTOUXX>${listRows}</WENJIANBYSXX></data-bus>`
+    const referenceImages = [{ figureNumber: 1, bytes: new Uint8Array(JPEG) }]
+    const withList = writePackage({ ...fullFiles(), 'List.xml': listXml })
+    const listed = await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: withList, referenceImages })
+    expect(listed.status).toBe('passed')
+
+    const emptyName = writePackage({
+      ...fullFiles(),
+      'List.xml': listXml.replace('<WENJIANBZ>100001.xml</WENJIANBZ>', '<WENJIANBZ></WENJIANBZ>'),
+    })
+    expect((await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: emptyName, referenceImages })).issues
+      .some(item => item.code === 'list-file-name-mismatch')).toBe(false)
+
+    const mismatchName = writePackage({
+      ...fullFiles(),
+      'List.xml': listXml.replace('<WENJIANBZ>100001.xml</WENJIANBZ>', '<WENJIANBZ>100002.xml</WENJIANBZ>'),
+    })
+    expect((await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: mismatchName, referenceImages })).issues
+      .some(item => item.code === 'list-file-name-mismatch')).toBe(true)
+
+    const undeclared = writePackage({
+      ...fullFiles(),
+      'List.xml': listXml.replace(/<BAONEIWJXX><WENJIANBZ>110101\.xml<\/WENJIANBZ>.*?<\/BAONEIWJXX>/u, ''),
+    })
+    expect((await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: undeclared, referenceImages })).issues
+      .some(item => item.code === 'list-file-undeclared')).toBe(true)
+  })
+
   it('handles empty packages, dtd-version, unknown top-level children, request parse failures and image limits', async () => {
     const empty = tempDir()
     const emptyResult = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: empty })
@@ -416,7 +467,7 @@ describe('package reading, zip limits and List.xml branches', () => {
 
     const duplicateSame = writePackage({ ...figurelessFiles(), '100003/a.jpg': JPEG, '100002/a.jpg': JPEG })
     const sameResult = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: duplicateSame })
-    expect(sameResult.issues.some(item => item.code === 'duplicate-image-name')).toBe(false)
+    expect(sameResult.issues.some(item => item.code === 'duplicate-image-name')).toBe(true)
 
     const rootImage = writePackage({ ...figurelessFiles(), 'root.jpg': JPEG, '999999/x.jpg': JPEG })
     const rootResult = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: rootImage })
@@ -1031,6 +1082,100 @@ describe('electronic delivery report edge branches', () => {
     expect(renderElectronicDeliveryReport(submitted)).toContain('已提交')
   })
 
+  it('resolves editor package abstract-figure designation through bound manual attestation', async () => {
+    const base = await formalSetup()
+    const officialFiles = fullFiles()
+    Reflect.deleteProperty(officialFiles, '110101/110101.xml')
+    const officialDir = writePackage(officialFiles)
+    const comparison = await verifyElectronicFilingPackage({
+      draft: base.draft,
+      packagePath: officialDir,
+      referenceImages: [{ figureNumber: 1, bytes: new Uint8Array(JPEG) }],
+    })
+    expect(comparison.status).toBe('not_assessed')
+    const common = {
+      draft: base.draft,
+      docxPath: base.docxPath,
+      packagePath: officialDir,
+      conversion: { tool: 'WORD转XML编辑器', version: 'V4.3_2_20261125' },
+      verificationView: { path: base.viewPath, toolVersion: 'V4.3_2_20261125' },
+    }
+    const noAttestation = await buildElectronicDeliveryReport({
+      ...common,
+      manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: comparison.packageDigest },
+    })
+    expect(noAttestation.stages.electronicCheck.status).toBe('not_assessed')
+    expect(noAttestation.issues.some(item => item.code === 'abstract-figure-designation-unmeasured')).toBe(true)
+
+    const resolved = await buildElectronicDeliveryReport({
+      ...common,
+      manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: comparison.packageDigest, abstractFigureNumber: 1 },
+    })
+    expect(resolved.stages.electronicCheck.status).toBe('passed')
+    expect(resolved.electronicReady).toBe(true)
+    expect(resolved.manualReview?.abstractFigureNumber).toBe(1)
+    expect(resolved.issues.some(item => item.code === 'abstract-figure-designation-unmeasured')).toBe(false)
+
+    const defaultAbstract = fullDraft()
+    Reflect.deleteProperty(defaultAbstract, 'abstractFigure')
+    const defaultComparison = await verifyElectronicFilingPackage({
+      draft: defaultAbstract,
+      packagePath: officialDir,
+      referenceImages: [{ figureNumber: 1, bytes: new Uint8Array(JPEG) }],
+    })
+    const defaultResolved = await buildElectronicDeliveryReport({
+      ...common,
+      draft: defaultAbstract,
+      manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: defaultComparison.packageDigest, abstractFigureNumber: 1 },
+    })
+    expect(defaultResolved.stages.electronicCheck.status).toBe('passed')
+
+    const pending = await buildElectronicDeliveryReport({
+      ...common,
+      manualReview: { reviewer: 'r', decision: 'pending', packageDigest: comparison.packageDigest, abstractFigureNumber: 1 },
+    })
+    expect(pending.stages.electronicCheck.status).toBe('not_assessed')
+
+    const mismatched = await buildElectronicDeliveryReport({
+      ...common,
+      manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: comparison.packageDigest, abstractFigureNumber: 2 },
+    })
+    expect(mismatched.stages.electronicCheck.status).toBe('failed')
+    expect(mismatched.issues.some(item => item.code === 'manual-abstract-figure-mismatch')).toBe(true)
+
+    for (const invalid of [0, 1.5]) {
+      const invalidReport = await buildElectronicDeliveryReport({
+        ...common,
+        manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: comparison.packageDigest, abstractFigureNumber: invalid },
+      })
+      expect(invalidReport.issues.some(item => item.code === 'manual-abstract-figure-invalid')).toBe(true)
+    }
+
+    const requestMatched = await buildElectronicDeliveryReport({
+      ...common,
+      packagePath: base.packagePath,
+      manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: base.digest, abstractFigureNumber: 1 },
+    })
+    expect(requestMatched.stages.electronicCheck.status).toBe('passed')
+
+    const figurelessDir = tempDir()
+    const figurelessDocx = fixtureDocx({ figures: [] })
+    const figurelessDocxPath = join(figurelessDir, 'a.docx')
+    writeFileSync(figurelessDocxPath, figurelessDocx)
+    writeFileSync(join(figurelessDir, 'a.figure-delivery.json'), JSON.stringify(manifestV3(sha256Edge(figurelessDocx))))
+    const figurelessPackage = writePackage(figurelessFiles())
+    const figurelessComparison = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: figurelessPackage })
+    const unexpected = await buildElectronicDeliveryReport({
+      draft: draftOf(),
+      docxPath: figurelessDocxPath,
+      packagePath: figurelessPackage,
+      conversion: { tool: 'WORD转XML编辑器', version: 'V4.3_2_20261125' },
+      verificationView: { path: base.viewPath, toolVersion: 'V4.3_2_20261125' },
+      manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: figurelessComparison.packageDigest, abstractFigureNumber: 1 },
+    })
+    expect(unexpected.issues.some(item => item.code === 'manual-abstract-figure-unexpected')).toBe(true)
+  })
+
   it('renders failed, not-assessed and missing-file report shapes', async () => {
     const base = await formalSetup()
     const failedReport = await buildElectronicDeliveryReport({
@@ -1173,6 +1318,10 @@ describe('tool argument validation branches', () => {
     await expect(tool.execute({ ...base, reviewer: 'r' }, { signal: new AbortController().signal } as never)).rejects.toThrow(/同时给出/)
     await expect(tool.execute({ ...base, submission_receipt_id: 'r' }, { signal: new AbortController().signal } as never)).rejects.toThrow(/同时给出/)
     await expect(tool.execute({ ...base, reviewer: 'r', review_decision: 'accepted' }, { signal: new AbortController().signal } as never)).rejects.toThrow(/同时给出/)
+    await expect(tool.execute(
+      { ...base, review_abstract_figure_number: 1 },
+      { signal: new AbortController().signal } as never,
+    )).rejects.toThrow(/同时给出/)
 
     const value = await tool.execute({
       ...base,
@@ -1184,6 +1333,7 @@ describe('tool argument validation branches', () => {
       reviewer: 'r',
       review_decision: 'accepted',
       review_package_digest: comparison.packageDigest,
+      review_abstract_figure_number: 1,
       review_note: 'ok',
       reviewed_at: '2026-12-19',
       submission_receipt_id: 'R1',

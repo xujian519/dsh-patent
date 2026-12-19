@@ -249,6 +249,31 @@ function evaluateSubmission(
   return { stage: { label: '待人工提交', status: 'submitted', receipt: { ...receipt } } }
 }
 
+/** 核对人工给出的摘要附图图号；与草案不一致或无效时记阻断问题。 */
+function evaluateManualAbstractFigure(
+  input: ElectronicDeliveryReportInput,
+  issues: ElectronicFilingIssue[],
+): boolean {
+  const attested = input.manualReview?.abstractFigureNumber
+  if (attested === undefined) return false
+  const expected = input.draft.abstractFigure !== undefined
+    ? Number(input.draft.abstractFigure)
+    : input.draft.figureFiles.length > 0 ? 1 : undefined
+  if (!Number.isInteger(attested) || attested <= 0) {
+    issues.push(issue('manual-abstract-figure-invalid', `人工核对的摘要附图图号 ${String(attested)} 不是正整数`))
+    return false
+  }
+  if (expected === undefined) {
+    issues.push(issue('manual-abstract-figure-unexpected', `无附图草案不应人工指定摘要附图，实际指定图${String(attested)}`))
+    return false
+  }
+  if (attested !== expected) {
+    issues.push(issue('manual-abstract-figure-mismatch', `人工核对的摘要附图应为图${String(expected)}，实际为图${String(attested)}`))
+    return false
+  }
+  return true
+}
+
 /** 把成品参考图信息补进逐图映射。 */
 function bindFigureMappings(
   mappings: readonly ElectronicFigureMapping[],
@@ -286,11 +311,26 @@ export async function buildElectronicDeliveryReport(
       ...(input.referenceImages ?? []),
     ],
   })
-  const electronicIssues: ElectronicFilingIssue[] = [...comparison.issues]
+  const manualIssues: ElectronicFilingIssue[] = []
+  const manualAttestationMatches = evaluateManualAbstractFigure(input, manualIssues)
+  const reviewAcceptedBound = input.manualReview?.decision === 'accepted'
+    && input.manualReview.packageDigest === comparison.packageDigest
+  const designationResolved = manualAttestationMatches
+    && comparison.abstractFigure.status === 'not_assessed'
+    && reviewAcceptedBound
+  const otherUnmeasured = comparison.figures.some(figure => figure.contentStatus === 'unmeasured')
+    || comparison.issues.some(item =>
+      item.code !== 'abstract-figure-designation-unmeasured' && UNMEASURED_CODES.has(item.code))
+  const comparisonStatus = designationResolved && comparison.status === 'not_assessed' && !otherUnmeasured
+    ? 'passed'
+    : comparison.status
+  const comparisonIssues = comparison.issues.filter(item =>
+    !(designationResolved && item.code === 'abstract-figure-designation-unmeasured'))
+  const electronicIssues: ElectronicFilingIssue[] = [...comparisonIssues, ...manualIssues]
   const view = await inspectVerificationView(input, electronicIssues)
   const stage = evaluateElectronicStage(
     input,
-    comparison.status,
+    comparisonStatus,
     electronicIssues,
     comparison.packageDigest,
     view !== undefined,

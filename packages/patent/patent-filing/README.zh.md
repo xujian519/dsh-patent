@@ -101,11 +101,11 @@ Schemastery 配置，全部字段可选。
 <a id="electronic-delivery-verification"></a>
 ## 电子交付核对
 
-自 2026-01-01 起，国家知识产权局只接受 XML 格式的专利电子文件。`filing/electronic/standard.ts` 的已确认档案记录 2025-11-12 通知、20240120 数据标准、运行于 Windows 10 及以上配合 Word 2013 及以上或 WPS 专业版 2015 及以上的 `V4.3_2_20261125` WORD 转 XML 编辑器、文件编码 `100001`–`100004`（权利要求书、说明书、说明书附图、说明书摘要）、已停用的 `100005` 以及改为在请求书 `110101`/`120101` 的 `摘要附图/图号` 指定摘要附图、`<code>/<code>.xml` 下相对引用图片、可选 `List.xml`，以及 JPG/TIF/ST.33/ST.35 图片要求（优先 JPG、30 MiB、165×245 毫米、300 dpi）。本链路先把 PNG 写入 DOCX，作为官方转换前的参考图。`ELECTRONIC_FIELD_MAPPINGS`、`ELECTRONIC_ALLOWED_DIFFERENCES` 与 `ELECTRONIC_STANDARD_BLOCKERS` 分别是 C1 字段映射表、允许差异清单与阻塞清单；`tests/fixtures/electronic-filing` 下三套标准一致的测试样包不是官方导出证据。官方导出件、官方核对视图、编辑器输出是否包含 `List.xml`、真实提交回执与 C4 原生 XML 输出仍保持阻塞。
+自 2026-01-01 起，国家知识产权局只接受 XML 格式的专利电子文件。`filing/electronic/standard.ts` 的已确认档案记录 2025-11-12 通知、20240120 数据标准与批量接口、运行于 Windows 10 及以上配合 Word 2013 及以上或 WPS 专业版 2015 及以上的 `V4.3_2_20261125` WORD 转 XML 编辑器安装包及其手册、五书模板、常见问题解答与格式指导，以及 2023-06-02 电子申请指引。档案记录文件编码 `100001`–`100004`（权利要求书、说明书、说明书附图、说明书摘要）、已停用的 `100005` 以及改为在请求书 `110101`/`120101` 的 `摘要附图/图号` 指定摘要附图、扁平 `<code>/<code>.xml` 与相对引用图片，以及 JPG/TIF/ST.33/ST.35 图片要求（指引为 JPEG/TIF、72–300 dpi、30 MiB、165×245 毫米、TIF Group 4、图号以文字形式位于图片外）。对官方 `V4.3_2_20261125` 安装包的静态核对确认：编辑器案卷包不含 `List.xml`（客户端/系统包生成，存在时校验）；输出 XML 带 DOCTYPE `/dtdandxsl/cn-application-body-20080416.dtd`、`xml-stylesheet` 处理指令、根元素 `lang="zh" country="CN"`、`p` 的 `id`/`num`/`Italic` 与 `img` 属性，图片为 JPG 并按 `<code>_<n>.jpg` 命名；这是静态证据，不是 Windows 实际导出结果。本链路先把 PNG 写入 DOCX，作为官方转换前的参考图。`ELECTRONIC_FIELD_MAPPINGS`、`ELECTRONIC_ALLOWED_DIFFERENCES` 与 `ELECTRONIC_STANDARD_BLOCKERS` 分别是 C1 字段映射表、允许差异清单与阻塞清单；`tests/fixtures/electronic-filing` 下三套标准一致的测试样包不是官方导出证据。官方导出件与核对视图、转换工具平台限制、真实提交回执与 C4 原生 XML 输出仍保持阻塞。
 
-`verifyElectronicFilingPackage` 读取目录或 zip 形式的转换件，限制路径与大小，剥离统一案卷包根目录，校验可选 `List.xml`，识别标准版本 1.0，并解析四书与可选请求书。它把权利要求、发明名称、说明书五部分、段落、表格、列表、公式/图片对象、摘要段落、图号标签与图序、图片格式/宽高比/大小以及摘要附图指定与已批准 `SpecDraft` 对照，每条问题定位到文件、XML 节点路径与行号。图片内容按字节相等、PNG 像素摘要或随包 Pillow `compare_images.py` 核对；JPG/TIF 重编码按部署容差（平均绝对差不超过 2、显著变化像素比例不超过 0.005）比较，缺少比较证据时保持 `not_assessed`。适配器只在显式调用时执行，不改写历史制品。
+`verifyElectronicFilingPackage` 读取目录或 zip 形式的转换件，限制路径与大小，剥离统一案卷包根目录，校验可选的 `List.xml`（声明文件数、条目、DTDVersion、`WENJIANBZ`/`XIANGDUILJ` 文件名一致与包内 XML 完整性），识别标准版本 1.0，并解析四书与可选请求书。它把权利要求、发明名称、说明书五部分、段落、表格、列表、公式/图片对象、摘要段落、图号标签与图序、图片格式/宽高比/大小以及摘要附图指定与已批准 `SpecDraft` 对照，每条问题定位到文件、XML 节点路径与行号。按官方问答问题 28，不同文件夹存在同名图片即拒绝，无论字节是否相同。图片内容按字节相等、PNG 像素摘要或随包 Pillow `compare_images.py` 核对；JPG/TIF 重编码按部署容差（平均绝对差不超过 2、显著变化像素比例不超过 0.005）比较，缺少比较证据时保持 `not_assessed`。适配器只在显式调用时执行，不改写历史制品。
 
-`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具与版本、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图摘要、人工结论以及可选的真实回执。报告分别显示「正式成文完成」「电子文件核对通过」「待人工提交」：正式成文完成要求 v3 formal 交付记录与 DOCX 摘要一致、验收通过且能读出 DOCX 主图参考；电子文件核对通过要求适配器通过、核对视图存在、人工结论已接受并绑定当前案卷包摘要、期望案卷包摘要一致；除非给出带回执编号与收到时间的 `official-system` 回执，否则人工提交阶段一直保持待人工提交。重新转换会改变案卷包摘要并使旧人工结论失效；工具不执行提交，也不合成回执。
+`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具与版本、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图摘要、人工结论以及可选的真实回执。报告分别显示「正式成文完成」「电子文件核对通过」「待人工提交」：正式成文完成要求 v3 formal 交付记录与 DOCX 摘要一致、验收通过且能读出 DOCX 主图参考；电子文件核对通过要求适配器通过、核对视图存在、人工结论已接受并绑定当前案卷包摘要、期望案卷包摘要一致；除非给出带回执编号与收到时间的 `official-system` 回执，否则人工提交阶段一直保持待人工提交。由于编辑器案卷包不含请求书，已接受并绑定当前案卷包摘要的人工结论可携带 `abstractFigureNumber`；与草案一致时只补足缺少请求书造成的摘要附图指定证据缺口，不会消除确定性不一致。重新转换会改变案卷包摘要并使旧人工结论失效；工具不执行提交，也不合成回执。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -145,7 +145,7 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `verify_patent_electronic_delivery` 的注册工具，必填 `draft`、`docx`、`package`、`conversion_tool` 与 `conversion_version`；可选转换平台/时间、官方核对视图（`verification_view`，以及可选工具版本与类型）、复核人/决定/案卷包摘要及说明/时间、提交回执（`submission_receipt_id`、`submission_receipt_received_at`、`submission_receipt_source`）与 `expected_package_digest`。结果渲染为三个阶段的结论行、标准与转换工具标识、案卷包摘要、可选核对视图行、逐图映射一行，以及每条带文件/节点/行号的问题。
+一个名为 `verify_patent_electronic_delivery` 的注册工具，必填 `draft`、`docx`、`package`、`conversion_tool` 与 `conversion_version`；可选转换平台/时间、官方核对视图（`verification_view`，以及可选工具版本与类型）、复核人/决定/案卷包摘要、人工核对的 `review_abstract_figure_number` 及说明/时间、提交回执（`submission_receipt_id`、`submission_receipt_received_at`、`submission_receipt_source`）与 `expected_package_digest`。结果渲染为三个阶段的结论行、标准与转换工具标识、案卷包摘要、可选核对视图行、逐图映射一行，以及每条带文件/节点/行号的问题。
 
 #### Token effect
 
@@ -164,7 +164,7 @@ Schemastery 配置，全部字段可选。
 - **开发机未在真实 Word 中打开过 DOCX** — 移植记录同样如此，当时的页数仲裁基准是 genoffice。
 - **模板里没有表格，故表格字号无来源** — 随包模板不含表格，`table_size_pt` 是模板唯一无法反解的体例项；它在 spec 中声明，并由 `max_sizes_pt` 断言。
 - **部署自带模板时必须连同 spec 一起复核** — 随包 spec 断言五个法定节与各节页眉；分节计划不同的模板会让成文失败，而不是自行适配。
-- **尚未取得官方转换样例** — 本机为 macOS，没有 Windows/Word 环境运行官方转换工具或预览插件；三套测试样包是标准一致的内部测试，官方导出证据与核对视图保持阻塞，C4 原生 XML 输出没有开关，也没有真实提交回执。
+- **尚未取得官方转换样例** — 本机为 macOS，没有 Windows/Word 环境运行官方转换工具或预览插件；官方标准、五书模板、手册与编辑器输出规则已记录，三套测试样包是标准一致的内部测试，官方导出证据与核对视图保持阻塞，C4 原生 XML 输出没有开关，也没有真实提交回执。
 
 ### 开发备注
 

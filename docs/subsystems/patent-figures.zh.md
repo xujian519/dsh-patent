@@ -137,7 +137,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 `build_patent_filing` 通过 `patentFigureCapabilities.deliveries` 把 DOCX 摘要、交付记录摘要与可选 PDF 摘要追加到 artifact 交付链，写入新的 `drawing_artifact` 并报告 `figureDeliveryRef`。`verify_patent_filing` 重算同一引用，并按同目录 PDF 核对交付记录。`error` 门禁下缺少记录器是 setup 失败，不静默跳过。
 
-`dsh-patent-filing` 的 `verifyElectronicFilingPackage` 按已确认的 20240120 标准档案读取官方 WORD 转 XML 案卷包（目录或 zip），校验可选的 `List.xml`、`100001`–`100004` 与可选的 `110101`/`120101` 摘要附图指定，并把权利要求、发明名称、说明书五部分、段落、表格、列表、公式对象、摘要与附图同已批准草案逐项对照，问题定位到文件、节点与行；PNG 参考图按字节或像素身份比较，JPG/TIF 重编码使用随包 Pillow 比较器按部署容差判定，缺少比较证据时保持 `not_assessed`。`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图与人工结论，分别报告「正式成文完成」「电子文件核对通过」「待人工提交」，重新转换后要求新的人工结论，并只在真实 `official-system` 回执下记录已提交。官方导出样例、核对视图、真实回执与 C4 原生 XML 输出在本机保持阻塞。
+`dsh-patent-filing` 的 `verifyElectronicFilingPackage` 按已确认的 20240120 标准档案读取官方 WORD 转 XML 案卷包（目录或 zip），校验可选的 `List.xml`（声明文件数、DTDVersion、文件名/路径一致与包内 XML 完整性）、`100001`–`100004` 与可选的 `110101`/`120101` 摘要附图指定，按官方问答问题 28 拒绝跨文件夹同名图片，并把权利要求、发明名称、说明书五部分、段落、表格、列表、公式对象、摘要与附图同已批准草案逐项对照，问题定位到文件、节点与行；PNG 参考图按字节或像素身份比较，JPG/TIF 重编码使用随包 Pillow 比较器按部署容差判定，缺少比较证据时保持 `not_assessed`。标准档案记录 2026-12-19 从官网取得的材料（数据标准、批量接口、编辑器安装包与手册、五书模板、常见问题解答、格式指导与 2023 电子申请指引）；对官方编辑器的静态核对确认编辑器案卷包不含 `List.xml`，输出带 DOCTYPE/stylesheet 处理指令、根元素 `lang="zh" country="CN"`、`p`/`img` 属性与 `<code>_<n>.jpg` 图片，不宣称已完成 Windows 实际导出。`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图与人工结论，分别报告「正式成文完成」「电子文件核对通过」「待人工提交」，允许已接受并绑定当前案卷包的人工 `abstractFigureNumber` 只补足缺少请求书的摘要附图指定缺口，重新转换后要求新的人工结论，并只在真实 `official-system` 回执下记录已提交。官方导出样例、核对视图、真实回执与 C4 原生 XML 输出在本机保持阻塞。
 
 ## 逐视图锚点可见性
 
@@ -165,7 +165,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 - 未标 `data-annotation-id` 的客户 SVG：复核不猜测引线与标号的配对，这些引线保持未量测。
 - 未标 `data-dsh-role` 的客户 SVG：交叉、净距与角色只在生成产物上可量测。
 - 图纸在技术上是否清楚：规则量测几何与排版，内容由审查员判断。
-- 官方 XML 导出样例与核对视图：macOS 开发主机没有 Windows/Word 转换工具与预览插件；测试夹具是标准一致的内部测试，C4 原生 XML 输出保持未评估。
+- 官方 XML 导出样例与核对视图：macOS 开发主机没有 Windows/Word 转换工具与预览插件；官方标准、模板、手册与编辑器输出规则已记录，测试夹具是标准一致的内部测试，C4 原生 XML 输出保持未评估。
 
 ## 制图工作台 DTO
 

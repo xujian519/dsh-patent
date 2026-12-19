@@ -334,11 +334,12 @@ describe('verifyElectronicFilingPackage', () => {
   it('validates List.xml when present and rejects a declared missing file', async () => {
     const dir = cloneFixture(UM)
     writeFileSync(join(dir, 'List.xml'), `<?xml version="1.0" encoding="UTF-8"?>
-<data-bus><WENJIANBYSXX><BAOTOUXX><WENJIANGS>4</WENJIANGS></BAOTOUXX>
+<data-bus><WENJIANBYSXX><BAOTOUXX><WENJIANGS>5</WENJIANGS></BAOTOUXX>
 <BAONEIWJXX><XIANGDUILJ>100001/100001.xml</XIANGDUILJ><DTDVersion>1.0</DTDVersion></BAONEIWJXX>
 <BAONEIWJXX><XIANGDUILJ>100002/100002.xml</XIANGDUILJ><DTDVersion>1.0</DTDVersion></BAONEIWJXX>
 <BAONEIWJXX><XIANGDUILJ>100003/100003.xml</XIANGDUILJ><DTDVersion>1.0</DTDVersion></BAONEIWJXX>
 <BAONEIWJXX><XIANGDUILJ>100004/100004.xml</XIANGDUILJ><DTDVersion>1.0</DTDVersion></BAONEIWJXX>
+<BAONEIWJXX><XIANGDUILJ>120101/120101.xml</XIANGDUILJ><DTDVersion>1.0</DTDVersion></BAONEIWJXX>
 </WENJIANBYSXX></data-bus>`)
     const ok = await verifyElectronicFilingPackage({ draft: utilityDraft(), packagePath: dir })
     expect(ok.status).toBe('passed')

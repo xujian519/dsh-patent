@@ -198,4 +198,105 @@ describe('auditFilingDraft', () => {
     const report = auditFilingDraft(draft, FIGURE_INPUTS)
     expect(report.violations.map(entry => entry.rule)).not.toContain('heading_set')
   })
+
+  it('草案与 artifact 申请类型冲突时阻断，不静默采用较宽松者', () => {
+    const planFigure = {
+      figureNumber: 1,
+      applicationType: 'utility_model' as const,
+      content: 'structure' as const,
+      source: 'vector' as const,
+      purpose: '整体结构图',
+      structureStatus: 'passed' as const,
+      basis: ['component:c1@[0012]'],
+      reason: '有结构依据',
+    }
+    const report = auditFilingDraft(specDraft({ patentType: 'invention' }), {
+      ...FIGURE_INPUTS,
+      figureContents: [planFigure],
+    })
+    const conflict = report.violations.find(entry => entry.rule === 'application_type_conflict')
+    expect(conflict?.blocking).toBe(true)
+    expect(conflict?.message).toContain('不得静默采用较宽松的类型')
+    expect(report.formalBlockingPassed).toBe(false)
+
+    const missingDraftType = auditFilingDraft(specDraft(), {
+      ...FIGURE_INPUTS,
+      figureContents: [planFigure],
+    })
+    expect(missingDraftType.notAssessed.find(item => item.id === 'application-type')?.blocking).toBe(true)
+    expect(missingDraftType.formalBlockingPassed).toBe(false)
+  })
+
+  it('保留图面分析的图型、组件元数据与连接关系，并核对验收申请类型', () => {
+    const report = auditFilingDraft(specDraft({ patentType: 'utility_model' }), {
+      figureAnalysis: [{
+        figureNumber: 1,
+        usable: true,
+        figureType: 'mechanical.section',
+        components: [
+          { refNumber: '1', name: '壳体', kind: 'mechanical', description: '外壳' },
+          { refNumber: '2' },
+        ],
+        connections: [
+          { source: '1', target: '2', kind: 'connects', description: '固定连接' },
+          { source: '2', target: '1', kind: 'connects' },
+        ],
+      }],
+      numeralTable: [{ numeral: '1' }, { numeral: '2' }],
+      figureContents: [{
+        figureNumber: 1,
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+        structureStatus: 'passed',
+        basis: ['component:1@[0012]'],
+        reason: '有结构依据',
+      }],
+      acceptanceApplicationType: 'utility_model',
+    })
+    expect(report.violations.some(item => item.rule === 'application_type_conflict')).toBe(false)
+    expect(report.notAssessed.some(item => item.id === 'figure-structure-expression')).toBe(false)
+  })
+
+  it('实用新型结构表达按 artifact 评估：失败阻断、缺证据未评估、有证据放行', () => {
+    const draft = specDraft({ patentType: 'utility_model' })
+    const entry = (overrides: Record<string, unknown> = {}) => ({
+      figureNumber: 1,
+      applicationType: 'utility_model' as const,
+      content: 'structure' as const,
+      source: 'vector' as const,
+      purpose: '整体结构图',
+      structureStatus: 'passed' as const,
+      basis: ['component:c1@[0012]'],
+      reason: '有结构依据',
+      ...overrides,
+    })
+    const passed = auditFilingDraft(draft, {
+      ...FIGURE_INPUTS,
+      figureContents: [entry(), entry({ figureNumber: 2 })],
+    })
+    expect(passed.violations.some(item => item.rule === 'utility_model_figure_content')).toBe(false)
+    expect(passed.notAssessed.some(item => item.id === 'figure-structure-expression')).toBe(false)
+
+    const failed = auditFilingDraft(draft, {
+      ...FIGURE_INPUTS,
+      figureContents: [
+        entry({ content: 'effect', structureStatus: 'failed', reason: '效果、性能图不能证明产品形状、构造' }),
+        entry({ figureNumber: 2, content: 'effect', structureStatus: 'failed', reason: '效果、性能图不能证明产品形状、构造' }),
+      ],
+    })
+    const violation = failed.violations.find(item => item.rule === 'utility_model_figure_content')
+    expect(violation?.severity).toBe('warning')
+    expect(violation?.blocking).toBe(true)
+
+    const unassessed = auditFilingDraft(draft, {
+      ...FIGURE_INPUTS,
+      figureContents: [
+        entry({ structureStatus: 'not_assessed', basis: [], reason: '缺少组件、视图或关系证据' }),
+        entry({ figureNumber: 2, structureStatus: 'not_assessed', basis: [], reason: '缺少组件、视图或关系证据' }),
+      ],
+    })
+    expect(unassessed.notAssessed.find(item => item.id === 'figure-structure-expression')?.blocking).toBe(true)
+    expect(unassessed.formalBlockingPassed).toBe(false)
+  })
 })

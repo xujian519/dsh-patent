@@ -86,9 +86,20 @@ export function createFigureVerification(options: FigureVerificationOptions = {}
   return {
     async verify(request: FigureVerificationRequest): Promise<FigureVerificationResult> {
       const criteria = request.record.reviewCriteria
+      const applicationTypeIssue = applicationTypeMismatchIssue(request.artifact, request.record)
       if (request.record.version === 2 && request.record.evidenceGrade === 'basic') {
-        const checks = await verifyBasic(request.caseDir, request.artifact, criteria, options, deliveryReviewed(request.record))
-        return compareBasicChecks(request.record.checks, checks)
+        const checks = await verifyBasic(
+          request.caseDir,
+          request.artifact,
+          criteria,
+          options,
+          deliveryReviewed(request.record),
+          request.record,
+        )
+        const compared = compareBasicChecks(request.record.checks, checks)
+        return applicationTypeIssue === undefined
+          ? compared
+          : { ...compared, consistent: false, issues: [...compared.issues, applicationTypeIssue] }
       }
       const checks = request.artifact.version === 1
         ? await verifyLegacy(request.caseDir, request.artifact)
@@ -100,10 +111,16 @@ export function createFigureVerification(options: FigureVerificationOptions = {}
           checks,
           svg === undefined || !deliveryReviewed(request.record)
             ? buildFigureFormChecks([], false)
-            : buildFigureFormChecks(checkFigureDelivery(svg, deliveryOptionsFor(criteria?.delivery)), true),
+            : buildFigureFormChecks(
+              checkFigureDelivery(svg, deliveryOptionsForRecord(criteria?.delivery, request.record)),
+              true,
+            ),
         )
       }
-      return compareChecks(request.record.checks, checks)
+      const compared = compareChecks(request.record.checks, checks)
+      return applicationTypeIssue === undefined
+        ? compared
+        : { ...compared, consistent: false, issues: [...compared.issues, applicationTypeIssue] }
     },
   }
 }
@@ -126,6 +143,40 @@ function pdirOptionsFor(
 }
 
 /**
+ * 检测验收记录、PDIR artifact 与复核判据之间的申请类型冲突。
+ * @param artifact - 被复核的 artifact。
+ * @param record - 验收记录。
+ * @returns 冲突问题；类型一致或旧记录缺字段时 undefined。
+ */
+function applicationTypeMismatchIssue(
+  artifact: VersionedDrawingArtifact,
+  record: FigureAcceptanceRecord,
+): FigureVerificationIssue | undefined {
+  if (artifact.version !== 2) return undefined
+  // 损坏的 v2 形状可能缺少 pdir；由后续形状校验报错，这里不提前抛 TypeError。
+  const structured: { readonly pdir?: { readonly document?: { readonly applicationType?: string } } } = artifact
+  const artifactType = structured.pdir?.document?.applicationType
+  if (artifactType === undefined) return undefined
+  const declared = record.applicationType
+  if (declared !== undefined && declared !== artifactType) {
+    return {
+      code: 'content-mismatch',
+      check: 'applicationType',
+      message: `验收记录申请类型 ${declared} 与 artifact 的 PDIR 申请类型 ${artifactType} 不一致；不得静默采用较宽松者`,
+    }
+  }
+  const criteriaType = record.reviewCriteria?.delivery?.patentType
+  if (criteriaType !== undefined && criteriaType !== artifactType) {
+    return {
+      code: 'content-mismatch',
+      check: 'deliveryReview',
+      message: `验收记录的交付复核申请类型 ${criteriaType} 与 artifact 的 PDIR 申请类型 ${artifactType} 不一致`,
+    }
+  }
+  return undefined
+}
+
+/**
  * 按记录保存的交付复核判据解析交付复核选项。
  * @param criteria - 验收记录的交付复核判据。
  * @returns 交付复核选项；记录没有该判据时 undefined（按工具默认口径）。
@@ -138,6 +189,26 @@ function deliveryOptionsFor(
     ...(criteria.office === undefined ? {} : { office: criteria.office }),
     ...(criteria.patentType === undefined ? {} : { patentType: criteria.patentType }),
   }
+}
+
+/**
+ * 按记录保存的复核判据与单图内容解析交付复核选项。
+ * @param criteria - 验收记录的交付复核判据。
+ * @param record - 验收记录，含单图内容与来源标识。
+ * @returns 交付复核选项；没有判据也没有内容标识时 undefined。
+ */
+function deliveryOptionsForRecord(
+  criteria: FigureReviewCriteria['delivery'] | undefined,
+  record: FigureAcceptanceRecord,
+): DeliveryReviewOptions | undefined {
+  const base = deliveryOptionsFor(criteria)
+  const patentType = base?.patentType ?? record.applicationType
+  const options: DeliveryReviewOptions = {
+    ...(base?.office === undefined ? {} : { office: base.office }),
+    ...(patentType === undefined ? {} : { patentType }),
+    ...(record.content === undefined ? {} : { figureContent: record.content }),
+  }
+  return Object.keys(options).length === 0 ? undefined : options
 }
 
 /** basic 等级重算结果；保证包含 deliveryReview 与 compliance。 */
@@ -174,12 +245,13 @@ async function verifyBasic(
   criteria: FigureReviewCriteria | undefined,
   options: FigureVerificationOptions,
   reviewed: boolean,
+  record: FigureAcceptanceRecord,
 ): Promise<BasicFigureChecks> {
   if (artifact.version === 1) {
     const input = await readLegacyFigureInput(caseDir, artifact)
     assertSemanticDigest(artifact, input)
     const renderReport = recomputeRenderCheck(artifact, input, criteria?.render)
-    const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
+    const deliveryOptions = deliveryOptionsForRecord(criteria?.delivery, record)
     const delivery = input.svg === undefined || !reviewed
       ? buildFigureFormChecks([], false)
       : buildFigureFormChecks(checkFigureDelivery(input.svg, deliveryOptions), true)
@@ -191,7 +263,7 @@ async function verifyBasic(
   }
   const checks = await verifyPdir(caseDir, artifact, pdirOptionsFor(criteria, options))
   const svg = await readPdirCheckedSvg(caseDir, artifact)
-  const deliveryOptions = deliveryOptionsFor(criteria?.delivery)
+  const deliveryOptions = deliveryOptionsForRecord(criteria?.delivery, record)
   const delivery = svg === undefined || !reviewed
     ? buildFigureFormChecks([], false)
     : buildFigureFormChecks(checkFigureDelivery(svg, deliveryOptions), true)
@@ -524,6 +596,14 @@ function compareChecks(recorded: FigureChecks, recomputed: FigureChecks): Figure
         check: name,
         message: `验收记录的 ${name} 与按 artifact 重算的结果不一致`,
       })
+    }
+  }
+  if (recomputed.deliveryReview !== undefined) {
+    const report = recomputed.deliveryReview
+    if (report.status === 'failed') {
+      issues.push({ code: 'check-failed', check: 'deliveryReview', message: report.summary })
+    } else if (report.status !== 'passed') {
+      issues.push({ code: 'not-assessed', check: 'deliveryReview', message: report.summary })
     }
   }
   return {

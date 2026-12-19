@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write scripts/patent-figure-bench/README.md
+/patent-figure-engine-benchmark:
+  en: f08bab60ffd31260
+  zh: 13d495d7da77f86b
+/patent-figure-engine-benchmark/running:
+  en: 50315e5c5956b6f7
+  zh: 875533d5e4a0831f
+/patent-figure-engine-benchmark/samples:
+  en: 2f9882211e484123
+  zh: 2a4a6592591b2d77
+/patent-figure-engine-benchmark/decision-rule:
+  en: 9953e63e3de97b2e
+  zh: 6b1d88465c5d7511
+/patent-figure-engine-benchmark/recorded-environment:
+  en: 717e0ef2209d6481
+  zh: c075d34c1246f1a6
+/patent-figure-engine-benchmark/known-limits:
+  en: 6035e1eaf787c409
+  zh: b87cff22aae925e8

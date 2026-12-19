@@ -7,7 +7,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -35,8 +34,10 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PatentFiling from '@deepseek-ai/dsh-patent-filing'
+import * as PatentTools from '@deepseek-ai/dsh-patent-tools'
 import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 /**
@@ -301,6 +302,8 @@ type BootOptions = {
   /** `none` mounts no provider row, so the consumer must report a missing capability. */
   readonly capabilities?: 'consistent' | 'inconsistent' | 'none'
   readonly evidenceGate?: 'off' | 'warning' | 'error'
+  /** Mount the real patent-tools row with preset-like capability config instead of the fixture provider. */
+  readonly tools?: boolean
 }
 
 /** Boot a cordis.yml carrying the plugin and a stub interpreter, and return the context. */
@@ -320,6 +323,21 @@ async function boot(options: BootOptions = {}): Promise<Context> {
   ]
   if (options.capabilities !== undefined && options.capabilities !== 'none') {
     rows.push("- name: 'figure-capability-fixture'")
+  }
+  if (options.tools === true) {
+    rows.push(
+      "- name: '@deepseek-ai/dsh-patent-tools'",
+      '  config:',
+      '    workflowStageBudget: 32',
+      '    provideFigureCapabilities: true',
+      '    figureApprovalIssuer: dsh-patent',
+      `    workbenchCaseRoot: ${root}`,
+      `    figureIndexFile: ${join(root, 'figure-index.json')}`,
+      `    figureNumeralsFile: ${join(root, 'figure-numerals.json')}`,
+      `    chemistryIndexFile: ${join(root, 'chemistry-index.json')}`,
+      `    noteDir: ${join(root, 'notes')}`,
+      '',
+    )
   }
   rows.push(
     "- name: '@deepseek-ai/dsh-patent-filing'",
@@ -358,11 +376,9 @@ async function boot(options: BootOptions = {}): Promise<Context> {
     if (out !== undefined && contentPath !== undefined) {
       // 读回核对按 DOCX 媒体字节比对：替身必须写出携带同一份附图的真实 ZIP。
       const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-      content.figures.forEach((figure, index) => {
-        entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-      })
-      writeFileSync(out, zipSync(entries))
+      writeFileSync(out, fixtureDocx({
+        figures: content.figures.map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) })),
+      }))
     } else if (out !== undefined) {
       writeFileSync(out, 'docx')
     }
@@ -377,6 +393,7 @@ async function boot(options: BootOptions = {}): Promise<Context> {
     ['@deepseek-ai/dsh-tools', ToolRuntime],
     ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-patent-filing', PatentFiling],
+    ['@deepseek-ai/dsh-patent-tools', PatentTools],
   ])
   if (options.capabilities !== undefined && options.capabilities !== 'none') {
     modules.set('figure-capability-fixture', capabilityModule(options.capabilities === 'consistent'))
@@ -391,11 +408,12 @@ async function boot(options: BootOptions = {}): Promise<Context> {
 }
 
 describe('patent-filing real Loader composition through cordis.yml', () => {
-  it('boots and registers both filing tools', async () => {
+  it('boots and registers the filing tools', async () => {
     const ctx = await boot()
     const names = ctx.tools.getAll().map(schema => schema.name)
     expect(names).toContain('build_patent_filing')
     expect(names).toContain('verify_patent_filing')
+    expect(names).toContain('verify_patent_electronic_delivery')
   }, 30_000)
 
   it('builds through the tool runtime and answers with model-facing prose', async () => {
@@ -555,6 +573,88 @@ describe('patent-filing figure capability composition', () => {
     expect(result.error?.info).toMatchObject({ code: 'setup_required' })
     const text = result.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
     expect(text).toContain('patentFigureCapabilities')
+  }, 30_000)
+})
+
+describe('capability preflight through the real Loader composition', () => {
+  /** Shape of the capability output checked by the tool runtime. */
+  type CapabilityOutput = {
+    action: string
+    capabilities: {
+      figureless: boolean
+      solvable: { available: boolean }
+      formallyBuildable: {
+        available: boolean
+        blockers: { id: string }[]
+      }
+      finalDeliverable: {
+        available: boolean
+        blockers: { id: string; remedy: string }[]
+      }
+    }
+  }
+
+  it('reports preset-like configuration gaps before acting without requiring CAD for a figureless case', async () => {
+    const ctx = await boot({ tools: true })
+    const signal = new AbortController().signal
+    const figureless = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('pdir-capabilities-figureless'),
+      name: 'build_pdir_figure_artifact',
+      arguments: { action: 'capabilities', case_id: 'case-1' },
+    })
+    expect(figureless.isError).toBe(false)
+    if (figureless.isError) throw new Error('expected success')
+    const figurelessValue = figureless.value as CapabilityOutput
+    expect(figurelessValue.action).toBe('capabilities')
+    expect(figurelessValue.capabilities).toMatchObject({
+      figureless: true,
+      solvable: { available: true },
+      formallyBuildable: { available: true },
+      finalDeliverable: { available: false },
+    })
+    expect(figurelessValue.capabilities.finalDeliverable.blockers.map(blocker => blocker.id).sort()).toEqual([
+      'approval-service',
+      'signing-config',
+    ])
+    const figurelessText = figureless.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(figurelessText).toContain('能力预检（无图案件）')
+    expect(figurelessText).not.toContain('CAD')
+
+    const flowPath = join(root ?? '', 'flow.input.json')
+    await writeFile(flowPath, JSON.stringify({
+      figure_number: 1,
+      figure_type: 'flowchart',
+      numerals: { a: '1', b: '2' },
+      steps: [
+        { id: 'a', label: '开始', next: ['b'] },
+        { id: 'b', label: '结束', next: [] },
+      ],
+    }), 'utf8')
+    const flow = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('pdir-capabilities-flow'),
+      name: 'build_pdir_figure_artifact',
+      arguments: { action: 'capabilities', case_id: 'case-1', figure_input: flowPath },
+    })
+    expect(flow.isError).toBe(false)
+    if (flow.isError) throw new Error('expected success')
+    const flowValue = flow.value as CapabilityOutput
+    expect(flowValue.capabilities).toMatchObject({
+      figureless: false,
+      solvable: { available: true },
+      formallyBuildable: { available: false },
+      finalDeliverable: { available: false },
+    })
+    expect(flowValue.capabilities.formallyBuildable.blockers.map(blocker => blocker.id).sort()).toEqual([
+      'approval-service',
+      'font-files',
+      'signing-config',
+    ])
+    const flowText = flow.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(flowText).toContain('能力预检（图型 software.flow）')
+    expect(flowText).toContain('Config.figureFontFiles')
+    expect(flowText).not.toContain('graphviz-layout')
   }, 30_000)
 })
 

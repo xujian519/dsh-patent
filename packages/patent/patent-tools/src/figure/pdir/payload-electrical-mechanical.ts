@@ -69,6 +69,7 @@ export type PlotPayload = {
     readonly yRange?: readonly [number, number]
     readonly tickCount?: number
     readonly showGrid?: boolean
+    readonly dataSource?: string
   }
 }
 
@@ -308,6 +309,7 @@ export const PLOT_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
         yRange: POINT_SCHEMA,
         tickCount: { type: 'integer', minimum: PLOT_TICK_COUNT_MIN, maximum: PLOT_TICK_COUNT_MAX },
         showGrid: { type: 'boolean' },
+        dataSource: { type: 'string', minLength: 1 },
       },
     },
   },

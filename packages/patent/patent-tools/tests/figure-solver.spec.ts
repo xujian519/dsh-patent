@@ -87,6 +87,9 @@ const COMPONENT_ELEMENT: Geometry = {
     closed: true,
   },
   appearance: { stylePointer: '/stroke/outline' },
+  fill: 'none',
+  lineStyle: 'solid',
+  visibility: 'visible',
 }
 
 const RELATION_ELEMENT: Geometry = {
@@ -96,6 +99,9 @@ const RELATION_ELEMENT: Geometry = {
   role: 'edge',
   shape: { kind: 'line', from: { xMm: 10, yMm: 10 }, to: { xMm: 20, yMm: 20 } },
   appearance: { stylePointer: '/stroke/edge' },
+  fill: 'none',
+  lineStyle: 'solid',
+  visibility: 'visible',
 }
 
 const VIEW_ELEMENT: Geometry = {
@@ -105,6 +111,11 @@ const VIEW_ELEMENT: Geometry = {
   role: 'view-name',
   shape: { kind: 'text', origin: { xMm: 5, yMm: 0 }, text: '主视图' },
   appearance: { stylePointer: '/text/view-name' },
+  fill: 'solid',
+  lineStyle: 'none',
+  textAnchor: 'middle',
+  textDirection: 'horizontal',
+  visibility: 'visible',
 }
 
 const FIGURE_ELEMENT: Geometry = {
@@ -113,6 +124,11 @@ const FIGURE_ELEMENT: Geometry = {
   role: 'caption',
   shape: { kind: 'text', origin: { xMm: 80, yMm: 110 }, text: '图1' },
   appearance: { stylePointer: '/text/caption' },
+  fill: 'solid',
+  lineStyle: 'none',
+  textAnchor: 'middle',
+  textDirection: 'horizontal',
+  visibility: 'visible',
 }
 
 const ANNOTATION_ELEMENT: Geometry = {
@@ -122,6 +138,11 @@ const ANNOTATION_ELEMENT: Geometry = {
   role: 'numeral',
   shape: { kind: 'text', origin: { xMm: 12, yMm: 6 }, text: '1' },
   appearance: { stylePointer: '/text/numeral' },
+  fill: 'solid',
+  lineStyle: 'none',
+  textAnchor: 'start',
+  textDirection: 'horizontal',
+  visibility: 'visible',
 }
 
 const ELEMENTS: readonly Geometry[] = [
@@ -177,13 +198,17 @@ function withElement(index: number, element: Geometry): FigureLayout {
 
 /** 去掉图元声明的视图。 */
 function withoutViewId(element: Geometry): Geometry {
-  return {
-    id: element.id,
-    owner: element.owner,
-    role: element.role,
-    shape: element.shape,
-    appearance: element.appearance,
+  const { viewId: _viewId, ...withoutView } = element
+  return withoutView
+}
+
+/** 删除指定字段，用于构造缺失呈现属性的布局。 */
+function withoutFields<T extends object, K extends keyof T>(value: T, ...keys: readonly K[]): Omit<T, K> {
+  const copy: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (!keys.includes(key as K)) copy[key] = entry
   }
+  return copy as Omit<T, K>
 }
 
 /** 以给定图构造案件级 PDIR-S。 */
@@ -247,6 +272,7 @@ describe('Solver 核心', () => {
     const pdir = approved()
     const { geometry } = solveFigure(pdir, FIGURE_ID, provider)
     expect(geometry).toEqual({
+      version: 2,
       figureId: FIGURE_ID,
       widthMm: 180,
       heightMm: 120,
@@ -338,6 +364,31 @@ describe('Solver 结构校验', () => {
       name: '外观引用为空',
       layout: withElement(0, { ...COMPONENT_ELEMENT, appearance: { stylePointer: '' } }),
       message: 'stylePointer 不能为空',
+    },
+    {
+      name: '缺少填充与线型',
+      layout: withElement(0, withoutFields(COMPONENT_ELEMENT, 'fill', 'lineStyle')),
+      message: '必须声明 fill 与 lineStyle',
+    },
+    {
+      name: '缺少可见性',
+      layout: withElement(0, withoutFields(COMPONENT_ELEMENT, 'visibility')),
+      message: '必须声明 visibility',
+    },
+    {
+      name: '文字缺少锚点与方向',
+      layout: withElement(2, withoutFields(VIEW_ELEMENT, 'textAnchor', 'textDirection')),
+      message: '必须声明 textAnchor 与 textDirection',
+    },
+    {
+      name: '文字只声明锚点',
+      layout: withElement(2, withoutFields(VIEW_ELEMENT, 'textDirection')),
+      message: '必须同时声明',
+    },
+    {
+      name: '非文字声明文字锚点',
+      layout: withElement(0, { ...COMPONENT_ELEMENT, textAnchor: 'middle' }),
+      message: '只有文字图元',
     },
     {
       name: 'owner id 为空',
@@ -539,8 +590,11 @@ describe('Solver 结构校验', () => {
 
   it('圆、文字与 raw 图元按各自口径量测', () => {
     const accept = (shape: Geometry['shape']): void => {
+      const element = shape.kind === 'text'
+        ? { ...COMPONENT_ELEMENT, id: 'element:shape', shape, textAnchor: 'start' as const, textDirection: 'horizontal' as const }
+        : { ...COMPONENT_ELEMENT, id: 'element:shape', shape }
       expect(() => solveFigure(approved(pdirOf(FIGURE)), FIGURE_ID, providerOf(layoutOf({
-        elements: [...ELEMENTS, { ...COMPONENT_ELEMENT, id: 'element:shape', shape }],
+        elements: [...ELEMENTS, element],
       })))).not.toThrow()
     }
     accept({ kind: 'circle', center: { xMm: 5, yMm: 5 }, radiusMm: 1 })
@@ -558,6 +612,8 @@ describe('Solver 结构校验', () => {
         ...COMPONENT_ELEMENT,
         id: 'element:text',
         shape: { kind: 'text', origin: { xMm: -10, yMm: -10 }, text: 'x' },
+        textAnchor: 'start',
+        textDirection: 'horizontal',
       }],
     }), '完全落在画布')
   })

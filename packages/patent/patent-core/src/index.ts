@@ -489,7 +489,7 @@ export {
 
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
-export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix } from './figure-marks.ts'
+export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix, isNumeralMeasurementSuffix } from './figure-marks.ts'
 /** @public return types of the imported extractNameNumeralPairs and extractNameNumeralPairMatches; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
 
@@ -700,17 +700,26 @@ export type {
   DrawingView,
   EvidenceBase,
   EvidenceRef,
+  FigureContentIdentity,
+  FigureContentKind,
   FigureId,
+  FigureSourceKind,
   FigureTypePayload,
   FigureTypePayloadFor,
   /** @public map behind the imported FigureTypePayload and FigureTypePayloadFor types; expires 2027-06-30 */
   FigureTypePayloadMap,
   Geometry,
   GeometryAnchor,
+  GeometryFill,
+  GeometryLineStyle,
   GeometryOwner,
+  GeometryTextAnchor,
+  GeometryTextDirection,
+  GeometryVisibility,
   PdirDocument,
   PdirFigure,
   PdirGeometry,
+  PdirGeometryVersion,
   PdirIssue,
   PdirSemantic,
   Point,
@@ -720,7 +729,6 @@ export type {
   RendererAdapterId,
   Shape,
   SourceContentRef,
-  /** @public mediaType field type of the imported SourceContentRef; expires 2027-06-30 */
   SourceMediaType,
   ViewId,
 } from './figure/pdir.ts'
@@ -868,6 +876,7 @@ export type {
 export type {
   FilingPreflightAuditRequest,
   FilingPreflightFigureAnalysis,
+  FilingPreflightFigureContent,
   FilingPreflightInputs,
   FilingPreflightMissingInput,
   FilingPreflightNotAssessed,
@@ -918,6 +927,31 @@ export type {
   FigureFinding,
   FigureSeverity,
 } from './figure/status.ts'
+
+// 专利制图工作台的版本化 DTO：只读快照与受限补丁命令。
+export { WORKBENCH_DTO_V1 } from './workbench/version.ts'
+export type {
+  /** @public published workbench DTO version contract; expires 2027-06-30 */
+  WorkbenchDtoVersion,
+} from './workbench/version.ts'
+export type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
+  CaseSummary,
+  FigureCaseSnapshot,
+  FigureIssue,
+  FigureIssueLocation,
+  WorkbenchCapability,
+  /** @public published workbench capability vocabulary; expires 2027-06-30 */
+  WorkbenchCapabilityName,
+  WorkbenchCurrentVersion,
+  WorkbenchError,
+  WorkbenchErrorCode,
+  WorkbenchFigureChecks,
+  /** @public published workbench media summary; expires 2027-06-30 */
+  WorkbenchFigureMedia,
+  WorkbenchSourceDigest,
+} from './workbench/dto.ts'
 
 // 审查意见答复的篇幅预算：工作流 draft 指引与成文槽位配额共用同一份定标。
 export { OA_RESPONSE_DRAFT_BUDGET } from './oa-response-budget.ts'

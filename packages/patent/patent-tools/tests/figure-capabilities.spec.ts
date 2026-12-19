@@ -20,7 +20,7 @@ function svg(body: string): string {
 }
 
 describe('figure capability case-check verification', () => {
-  it('recomputes case checks from stored acceptance artifacts with and without claims', async () => {
+  it('marks legacy basic figures without structured marks as unassessed instead of failed', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-capabilities-'))
     try {
       const svgText = svg('<text x="10" y="15" font-size="5">1</text>')
@@ -60,8 +60,11 @@ describe('figure capability case-check verification', () => {
         acceptance,
       })
       expect(withoutClaims.checks.claimReferenceCheck.status).toBe('not_assessed')
-      expect(withoutClaims.consistent).toBe(false)
-      expect(withoutClaims.issues.length).toBeGreaterThan(0)
+      expect(withoutClaims.consistent).toBe(true)
+      expect(withoutClaims.issues).toEqual([])
+      const withoutClaimsIssue = withoutClaims.checks.setConsistency.assessmentIssues
+        .find(issue => issue.figureNumber === 1)
+      expect(withoutClaimsIssue?.message).toContain('legacy v1 制品')
 
       const withClaims = await providers.caseChecks.verify({
         caseDir,
@@ -69,7 +72,12 @@ describe('figure capability case-check verification', () => {
         acceptance,
         claims: ['1. 一种装置，其特征在于，包括壳体（1）。'],
       })
-      expect(withClaims.checks.claimReferenceCheck.status).toBe('failed')
+      expect(withClaims.checks.claimReferenceCheck.status).toBe('not_assessed')
+      expect(withClaims.checks.claimReferenceCheck.findings).toEqual([])
+      const withClaimsIssue = withClaims.checks.claimReferenceCheck.assessmentIssues
+        .find(issue => issue.figureNumber === 1)
+      expect(withClaimsIssue?.message).toContain('legacy v1 制品')
+      expect(withClaims.issues).toEqual([])
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

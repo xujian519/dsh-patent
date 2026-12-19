@@ -42,6 +42,8 @@ export const FINDING_FIELDS = {
   message: { type: 'string', required: true },
   /** 提示级：报告但不阻断交付；缺省为阻断级。 */
   advisory: { type: 'boolean' },
+  /** 未评估：需人工确认；既不当作通过也不当作失败。 */
+  not_assessed: { type: 'boolean' },
 } as const
 
 /** `findingListSchema` 的输出形状：固定数组外壳，条目字段由调用方给。 */

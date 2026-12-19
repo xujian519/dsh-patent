@@ -208,12 +208,15 @@ describe('buildStructureScript', () => {
     expect(payload.callouts).toEqual([{ numeral: '103', point3d: null, label: '底板', model: 0 }])
   })
 
-  it('manifest 锚点记录视图名与缺省可见性，等待渲染器回写 HLR 证据', () => {
+  it('manifest 锚点记录视图名与脚本射线消隐结论，边界相切不算遮挡', () => {
     const script = buildStructureScript(params())
-    // 脚本没有逐视图消隐结论：先记 not_assessed，绝不把未核对写成可见。
     expect(script).toContain('def callout_fragments(project_point, canvas_extent, part_rects, view_name):')
     expect(script).toContain('"view": view_name,')
     expect(script).toContain('"visibility": "not_assessed",')
+    expect(script).toContain('apply_anchor_visibility(anchors, shapes, view_name, False)')
+    expect(script).toContain('apply_anchor_visibility(anchors, shapes, view_name, True)')
+    expect(script).toContain('def ray_hits_shape(shape, origin, direction):')
+    expect(script).toContain('def point_strictly_inside(shape, point, tolerance=1e-4):')
   })
 
   it('结构线稿按 mechanical.structure 默认规则画圆点端子', () => {
@@ -226,7 +229,21 @@ describe('buildStructureScript', () => {
     })
     expect(script).toContain('TERMINAL_STYLE = TERMINAL["style"]')
     expect(script).toContain('data-dsh-role="terminal"')
-    expect(script).toContain('terminal_fragment(anchor_x, anchor_y, dir_x, dir_y)')
+    expect(script).toContain('terminal_fragment(anchor_x, anchor_y, dir_x, dir_y, callout_index)')
+  })
+
+  it('脚本给件号/细节/路径归属输出稳定的追踪属性与 pathOwners 字段', () => {
+    const script = buildStructureScript(params({
+      modelPaths: ['/abs/plate.step', '/abs/pin.step'],
+      views: ['front'],
+      callouts: [{ numeral: '100', point3d: [0, 0, 8], model: 0 }],
+      details: [{ base: 'front', center: [0, 0, 8], radiusMm: 8, scale: 2, reference: 'Ⅰ' }],
+    }))
+    expect(script).toContain('data-dsh-callout="%d"')
+    expect(script).toContain('data-dsh-detail="%d"')
+    expect(script).toContain('"pathOwners": path_owners,')
+    expect(script).toContain('"pathOwners": meta.get("pathOwners", []),')
+    expect(script).toContain('attribute_path_owners(fragment, shapes, view, center)')
   })
 
   it('局部放大：payload 带窗口、文件名按序号，脚本用实测属性接线', () => {

@@ -26,9 +26,11 @@ import {
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import type { FigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
-import { verifyFigureDelivery } from '../src/filing/delivery-verification.ts'
+import { documentFigureDeliveryIssues, verifyFigureDelivery } from '../src/filing/delivery-verification.ts'
 import type { FigureDeliveryVerificationInput } from '../src/filing/delivery-verification.ts'
 import { deliveryExpectation } from '../src/filing/figure-evidence.ts'
+import { fixtureDocx } from './docx-fixture.ts'
+import { readDocxDelivery } from '../src/filing/docx-media.ts'
 
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 const acceptanceRef = `figure_acceptance@${sha('acceptance')}`
@@ -160,18 +162,20 @@ function fixture(manifestOverrides: ManifestOverrides = {}): {
   const delivery = {
     docxSha256: '',
     media: [{ name: 'word/media/image1.png', sha256: sha('raster') }],
+    mediaImages: [],
   }
-  writeFileSync(docxPath, zipSync({
-    '[Content_Types].xml': strToU8('<Types/>'),
-    'word/media/image1.png': strToU8('raster'),
+  writeFileSync(docxPath, fixtureDocx({
+    figures: [{ bytes: 'raster' }],
+    abstractFigureNumber: manifestOverrides.figureNumber ?? 1,
   }))
   delivery.docxSha256 = createHash('sha256')
     .update(readFileSync(docxPath))
     .digest('hex')
+  const fixtureFigureNumber = manifestOverrides.figureNumber ?? 1
   const base = buildFigureDeliveryManifest({
     caseId: 'case-1',
     figures: [{
-      figureNumber: 1,
+      figureNumber: fixtureFigureNumber,
       acceptanceRef,
       artifactRef,
       artifactDigest: artifact().digests.artifactDigest,
@@ -179,6 +183,7 @@ function fixture(manifestOverrides: ManifestOverrides = {}): {
       sourceFigureKind: 'svg',
       preparedRasterSha256: sha('raster'),
     }],
+    abstractFigureNumber: fixtureFigureNumber,
     delivery,
   })
   const first = base.figures[0]
@@ -327,10 +332,7 @@ describe('verifyFigureDelivery basic grade', () => {
       input: { gate: 'error', figureCapabilities: () => basicProviders() },
     })
     try {
-      writeFileSync(replaced.docxPath, zipSync({
-        '[Content_Types].xml': strToU8('<Types/>'),
-        'word/media/image1.png': strToU8('replaced'),
-      }))
+      writeFileSync(replaced.docxPath, fixtureDocx({ figures: [{ bytes: 'replaced' }] }))
       await expect(verifyFigureDelivery(replaced.input, signal))
         .rejects.toMatchObject({ code: 'content-mismatch' })
     } finally {
@@ -558,10 +560,7 @@ describe('verifyFigureDelivery', () => {
   it('reports replaced DOCX media and rejects under the error gate', async () => {
     const value = await setup()
     try {
-      writeFileSync(value.docxPath, zipSync({
-        '[Content_Types].xml': strToU8('<Types/>'),
-        'word/media/image1.png': strToU8('replaced'),
-      }))
+      writeFileSync(value.docxPath, fixtureDocx({ figures: [{ bytes: 'replaced' }] }))
       const warning = await verifyFigureDelivery(value.input, signal)
       expect(warning.status).toBe('mismatch')
       expect(warning.issues).toContainEqual(expect.objectContaining({ code: 'content-mismatch' }))
@@ -848,8 +847,8 @@ describe('verifyFigureDelivery', () => {
       })
       const input: FigureDeliveryVerificationInput = { ...value.input, expectedDeliveryRef: undefined }
       const result = await verifyFigureDelivery(input, signal)
-      expect(result.status).toBe('verified')
-      expect(result.issues).toEqual([])
+      expect(result.status).toBe('not_assessed')
+      expect(result.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
@@ -889,5 +888,172 @@ describe('verifyFigureDelivery', () => {
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
+  })
+
+  it('selects the requested figure from a reordered manifest and reports unsynchronized figure numbers', async () => {
+    const value = await setup({ input: { figureNumber: 2, expectedDeliveryRef: undefined } })
+    try {
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath))
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
+      const first = manifest.figures[0]
+      if (first === undefined) throw new Error('expected one figure binding')
+      const docxBytes = fixtureDocx({
+        figures: [{ bytes: 'raster' }, { bytes: 'raster' }],
+      })
+      writeFileSync(value.docxPath, docxBytes)
+      await writeFigureDeliveryManifest(figureDeliveryManifestPath(value.docxPath), {
+        ...manifest,
+        docxSha256: createHash('sha256').update(docxBytes).digest('hex'),
+        media: [{ name: 'word/media/image1.png', sha256: sha('raster') }],
+        figures: [{ ...first, figureNumber: 2 }, first],
+      })
+      const synced = await verifyFigureDelivery({
+        ...value.input,
+        figureCapabilities: () => providers({
+          read: request => Promise.resolve(readResult({
+            ...artifact(),
+            figureNumber: request.figureNumber ?? 1,
+          })),
+        }),
+      }, signal)
+      expect(synced.status).toBe('verified')
+      expect(synced.issues).toEqual([])
+
+      const unsynced = await verifyFigureDelivery({
+        ...value.input,
+        figureCapabilities: () => providers({
+          read: () => Promise.resolve(readResult({ ...artifact(), figureNumber: 1 })),
+        }),
+      }, signal)
+      expect(unsynced.status).toBe('mismatch')
+      expect(unsynced.issues).toContainEqual(expect.objectContaining({
+        code: 'reference-mismatch',
+        message: '交付记录的图号 2 与 artifact 1 不一致',
+      }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('documentFigureDeliveryIssues', () => {
+  const prepared = (bytes: string) => sha(bytes)
+
+  function verificationManifest(figureNumber = 1) {
+    return buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [
+        {
+          figureNumber,
+          acceptanceRef,
+          artifactRef,
+          artifactDigest: artifact().digests.artifactDigest,
+          sourceFigureSha256: sha('svg'),
+          sourceFigureKind: 'svg',
+          preparedRasterSha256: prepared('one'),
+        },
+        {
+          figureNumber: figureNumber + 1,
+          acceptanceRef,
+          artifactRef,
+          artifactDigest: artifact().digests.artifactDigest,
+          sourceFigureSha256: sha('svg'),
+          sourceFigureKind: 'svg',
+          preparedRasterSha256: prepared('two'),
+        },
+      ],
+      abstractFigureNumber: figureNumber,
+      placements: [
+        {
+          order: 0,
+          figureNumber,
+          section: 'abstract_figure',
+          role: 'abstract-view',
+          widthMm: 40,
+          heightMm: 60,
+          areaWidthMm: 40,
+          areaHeightMm: 60,
+        },
+        {
+          order: 1,
+          figureNumber,
+          section: 'figures',
+          role: 'main-page',
+          widthMm: 100,
+          heightMm: 100,
+          areaWidthMm: 146,
+          areaHeightMm: 246,
+        },
+        {
+          order: 2,
+          figureNumber: figureNumber + 1,
+          section: 'figures',
+          role: 'main-page',
+          widthMm: 100,
+          heightMm: 100,
+          areaWidthMm: 146,
+          areaHeightMm: 246,
+        },
+      ],
+      delivery: { docxSha256: sha('docx'), media: [] },
+    })
+  }
+
+  it('verifies order, abstract designation and dimensions from finished DOCX drawings', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-document-'))
+    try {
+      const manifest = verificationManifest()
+      const valid = join(work, 'valid.docx')
+      writeFileSync(valid, fixtureDocx({ figures: [{ bytes: 'one' }, { bytes: 'two' }] }))
+      expect(documentFigureDeliveryIssues(manifest, await readDocxDelivery(valid))).toEqual([])
+
+      const swapped = join(work, 'swapped.docx')
+      writeFileSync(swapped, fixtureDocx({ figures: [{ bytes: 'two' }, { bytes: 'one' }] }))
+      const swappedIssues = documentFigureDeliveryIssues(manifest, await readDocxDelivery(swapped))
+      expect(swappedIssues.some(issue =>
+        issue.code === 'figure-order-mismatch' || issue.code === 'figure-content-mismatch')).toBe(true)
+
+      const noRelations = join(work, 'no-relations.docx')
+      writeFileSync(noRelations, fixtureDocx({
+        figures: [{ bytes: 'one' }, { bytes: 'two' }],
+        relationshipsXml: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>',
+      }))
+      const relationIssues = documentFigureDeliveryIssues(manifest, await readDocxDelivery(noRelations))
+      expect(relationIssues).toContainEqual(expect.objectContaining({ code: 'relationship-missing' }))
+
+      const resized = join(work, 'resized.docx')
+      writeFileSync(resized, fixtureDocx({
+        figures: [{ bytes: 'one' }, { bytes: 'two' }],
+        abstractWidthMm: 50,
+      }))
+      const sizeIssues = documentFigureDeliveryIssues(manifest, await readDocxDelivery(resized))
+      expect(sizeIssues).toContainEqual(expect.objectContaining({ code: 'figure-size-mismatch' }))
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('marks legacy or undesignated records as not assessed for document checks', async () => {
+    const manifest = buildFigureDeliveryManifest({
+      caseId: 'case-1',
+      figures: [{
+        figureNumber: 1,
+        acceptanceRef,
+        artifactRef,
+        artifactDigest: artifact().digests.artifactDigest,
+        sourceFigureSha256: sha('svg'),
+        sourceFigureKind: 'svg',
+        preparedRasterSha256: prepared('one'),
+      }],
+      delivery: { docxSha256: sha('docx'), media: [] },
+    })
+    const delivery = {
+      docxSha256: sha('docx'),
+      media: [],
+      mediaImages: [],
+      drawings: [],
+      structureIssues: [],
+    }
+    expect(documentFigureDeliveryIssues(manifest, delivery)).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
   })
 })

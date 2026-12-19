@@ -617,6 +617,39 @@ describe('renderStructureViews 逐视图可见性', () => {
     }
   })
 
+  it('preserves script-reported visible and occluded visibility when no probe is injected', async () => {
+    const { exe } = fakeFreecad()
+    const outputDir = tempDir()
+    try {
+      const { runtime } = fakeSubprocess((spawnSpec) => {
+        writeStructureManifest(spawnSpec.cwd, [
+          {
+            name: 'iso',
+            anchors: [
+              { ...ANCHOR, visibility: 'visible' },
+              { ...ANCHOR, numeral: '101', point3d: [1, 1, 1], visibility: 'occluded' },
+              { ...ANCHOR, numeral: '102', point3d: [2, 2, 2], visibility: 'bogus' },
+            ],
+          },
+        ])
+        return handleWith({ exitCode: 0, signal: null })
+      })
+      const result = await renderStructureViews(
+        runtime,
+        spec({ outputDir, views: ['iso'], callouts: [{ numeral: '100', point3d: [0, 0, 8], label: '立柱', model: 0 }] }),
+        { executable: exe, renderTimeoutMs: TEST_RENDER_TIMEOUT_MS },
+      )
+      expect(result.ok).toBe(true)
+      const manifest = JSON.parse(readFileSync(join(outputDir, STRUCTURE_MANIFEST_FILENAME), 'utf8')) as {
+        views: WrittenView[]
+      }
+      expect(manifest.views[0]?.anchors.map(anchor => anchor.visibility)).toEqual(['visible', 'occluded', 'not_assessed'])
+      expect(manifest.views[0]?.warnings?.some(note => note.includes('遮挡'))).toBe(true)
+    } finally {
+      rmSync(outputDir, { recursive: true, force: true })
+    }
+  })
+
   it('没有 HLR 证据时每个锚点记 not_assessed 并告警，不把未核对读成通过', async () => {
     const { exe } = fakeFreecad()
     const outputDir = tempDir()

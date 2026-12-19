@@ -30,6 +30,7 @@ import type { DotEngine } from '../figure/dot-builder.ts'
 import {
   assertPanelSuffix,
   buildPdirFigureArtifact,
+  isProjectionDrawingType,
   pdirFigureStem,
   pdirSolverReadiness,
   preparePdirFigure,
@@ -37,6 +38,17 @@ import {
   resolveFigureInputType,
   specificationSourceRef,
 } from '../figure/pdir/artifact-build.ts'
+import { resolveProjectionModelSources } from '../figure/pdir/projection-sources.ts'
+import type { StructureRenderPort } from '../figure/freecad-renderer.ts'
+import {
+  renderFigureCapabilityReport,
+  reportFigureCapabilities,
+} from '../figure/capability-preflight.ts'
+import type {
+  FigureCapabilityLevel,
+  FigureCapabilityReport,
+  FigureDeploymentCapability,
+} from '../figure/capability-preflight.ts'
 
 /** 工具依赖：案卷解析、体例与求解端口。 */
 export type BuildPdirFigureArtifactDeps = {
@@ -60,18 +72,31 @@ export type BuildPdirFigureArtifactDeps = {
   readonly fontFiles?: readonly { readonly family: string; readonly sha256: string }[]
   /** Graphviz `json` 布局渲染器；Graphviz 图型正式构建必需。 */
   readonly renderLayout?: (dot: string, engine: string) => Promise<string>
+  /** FreeCAD 投影端口；结构线稿/装配图正式构建必需。 */
+  readonly renderStructure?: StructureRenderPort
+  /** 是否启用结构线稿正式构建（默认关闭；与装配图开关独立）。 */
+  readonly mechanicalStructureEnabled?: boolean
+  /** 是否启用装配图正式构建（默认关闭；与结构线稿开关独立）。 */
+  readonly mechanicalAssemblyEnabled?: boolean
+  /** 部署对机械图型的实时可求解判定（开关、subprocess 与实际 FreeCAD 可执行文件）。 */
+  readonly mechanicalReady?: (typeId: string) => boolean
   /** 审批校验能力；由宿主从 `patentFigureCapabilities` 取得。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
+  /**
+   * 能力预检读取的部署能力事实；由 `wiring.ts` 提供，只含布尔值（不含密钥值）。
+   * 缺省时按未配置签发、未挂载审批服务、未发布成文能力提供方处理。
+   */
+  readonly deployment?: () => FigureDeploymentCapability
 }
 
 /** 一次构建请求。 */
 export type BuildPdirFigureArtifactToolInput = {
-  /** `prepare` 只返回摘要与缺口；`build` 产出 artifact。 */
-  readonly action: 'prepare' | 'build'
+  /** `prepare` 只返回摘要与缺口；`build` 产出 artifact；`capabilities` 只报告三层能力。 */
+  readonly action: 'prepare' | 'build' | 'capabilities'
   /** 案号；决定案卷目录与 artifact 存储位置。 */
   readonly case_id: string
-  /** `generate_patent_figure` 写出的规范化输入 JSON 路径。 */
-  readonly figure_input: string
+  /** `generate_patent_figure` 写出的规范化输入 JSON 路径；`capabilities` 省略时按无图案件检查。 */
+  readonly figure_input?: string
   /** `generate_patent_figure` 报告的输入摘要；给定时拒绝已被改动的输入文件。 */
   readonly figure_input_sha256?: string
   /** 说明书 Markdown 路径；正式构建必须给出。 */
@@ -90,7 +115,7 @@ export type BuildPdirFigureArtifactToolInput = {
   readonly filename?: string
 }
 
-/** 工具输出。 */
+/** 工具输出：prepare/build。 */
 export type BuildPdirFigureArtifactToolOutput = {
   readonly action: 'prepare' | 'build'
   readonly figureId: string
@@ -106,12 +131,68 @@ export type BuildPdirFigureArtifactToolOutput = {
   readonly svgSha256?: string
   readonly inputPath?: string
   readonly geometryPath?: string
+  /** 三层能力预检报告；在 prepare 阶段提前暴露可求解、可正式构建与可最终交付。 */
+  readonly capabilities?: FigureCapabilityReport
+}
+
+/** 工具输出：capabilities。 */
+export type BuildPdirFigureArtifactCapabilitiesOutput = {
+  readonly action: 'capabilities'
+  readonly capabilities: FigureCapabilityReport
+}
+
+/** 能力状态的一行摘要。 */
+function capabilityStatus(level: FigureCapabilityLevel): string {
+  if (level.available) return '可用'
+  return `不可用（${level.blockers.map(blocker => blocker.reason).join('；')}）`
+}
+
+/** prepare/build 输出中的能力摘要。 */
+function capabilitySummary(report: FigureCapabilityReport): string {
+  return `能力预检：可求解 ${capabilityStatus(report.solvable)}；可正式构建 ${capabilityStatus(report.formallyBuildable)}；可最终交付 ${capabilityStatus(report.finalDeliverable)}`
+}
+
+/** 读取部署能力事实；缺省按未配置处理。 */
+function deploymentCapability(deps: BuildPdirFigureArtifactDeps): FigureDeploymentCapability {
+  if (deps.deployment !== undefined) return deps.deployment()
+  return {
+    approvalVerifier: deps.approvals?.() !== undefined,
+    filingProviders: false,
+    signingIssuer: false,
+    signingKey: false,
+    approvalService: false,
+  }
+}
+
+/** 结构线稿/装配图在当前部署中是否已启用并接入 FreeCAD 端口。 */
+function mechanicalReadyFor(typeId: string, deps: BuildPdirFigureArtifactDeps): boolean {
+  if (deps.mechanicalReady !== undefined) return deps.mechanicalReady(typeId)
+  if (deps.renderStructure === undefined) return false
+  if (typeId === 'mechanical.structure') return deps.mechanicalStructureEnabled === true
+  if (typeId === 'mechanical.assembly') return deps.mechanicalAssemblyEnabled === true
+  return false
+}
+
+/** 按请求图型生成能力预检报告。 */
+function capabilitiesFor(
+  typeId: string | undefined,
+  deps: BuildPdirFigureArtifactDeps,
+): FigureCapabilityReport {
+  return reportFigureCapabilities({
+    ...(typeId === undefined ? {} : { typeId }),
+    renderLayoutAvailable: deps.renderLayout !== undefined,
+    freecadRenderAvailable: typeId !== undefined && mechanicalReadyFor(typeId, deps),
+    fontFileCount: deps.fontFiles?.length ?? 0,
+    deployment: deploymentCapability(deps),
+  })
 }
 
 const DESCRIPTION = [
   '把 `generate_patent_figure` 写出的规范化输入编译成可正式交付的 PDIR v2 制品。',
   '',
-  '两阶段：action="prepare" 只编译 PDIR-S、按标号把说明书原文证据挂回每个部件/关系/视图/标注，并返回 semanticDigest 与仍缺证据的对象；审批人用该摘要签发 figure-semantic receipt 后，action="build" 再校验 receipt、经 Solver 求 PDIR-G、只从 PDIR-G 序列化 SVG，并把新 artifact 写入案卷的 artifacts/ 内容寻址存储。',
+  '三阶段：action="capabilities" 只按请求图型报告三层能力（可求解、可正式构建、可最终交付），每项阻塞给出具体补救；省略 figure_input 时按无图案件检查，不要求求解器、字体或 CAD。prepare 也携带同一能力报告，能力在动作前可见。action="prepare" 只编译 PDIR-S、按标号把说明书原文证据挂回每个部件/关系/视图/标注，并返回 semanticDigest 与仍缺证据的对象；审批人用该摘要签发 figure-semantic receipt 后，action="build" 再校验 receipt、经 Solver 求 PDIR-G、只从 PDIR-G 序列化 SVG，并把新 artifact 写入案卷的 artifacts/ 内容寻址存储。',
+  '',
+  '能力预检分别检查：图型求解器与 Graphviz 布局端口；实际字体文件摘要（Config.figureFontFiles）；语义审批提供方；签发配置（Config.figureApprovalIssuer / Config.figureApprovalKey 是否已配置，不读取或输出密钥值）；宿主审批服务；正式成文所需的完整能力提供方。缺少签认 receipt 不是服务未配置，build 仍按语义审批步骤提示。',
   '',
   '正式构建要求每个对象都有可重读的说明书证据；缺证据时拒绝，不退化成交付影子制品。原始 DOT 与内置模板没有 PDIR 求解器，正式构建同样拒绝。交付前仍需 record_figure_review 的 figure-delivery 审批；本工具只产生 artifact，不签发交付凭证。',
   '',
@@ -122,8 +203,8 @@ const PARAMETERS = {
   action: {
     type: 'string',
     required: true,
-    enum: ['prepare', 'build'],
-    description: 'prepare 只返回 semanticDigest 与证据缺口；build 产出 artifact（需要 semantic_receipt_ref）',
+    enum: ['prepare', 'build', 'capabilities'],
+    description: 'capabilities 只报告可求解/可正式构建/可最终交付与补救；prepare 返回 semanticDigest、证据缺口与能力预检；build 产出 artifact（需要 semantic_receipt_ref）',
   },
   case_id: {
     type: 'string',
@@ -132,8 +213,7 @@ const PARAMETERS = {
   },
   figure_input: {
     type: 'string',
-    required: true,
-    description: 'generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON',
+    description: 'generate_patent_figure 返回的 figureInputPath；必须是规范化输入 JSON。prepare/build 必填；capabilities 省略时按无图案件检查',
   },
   figure_input_sha256: {
     type: 'string',
@@ -336,6 +416,52 @@ async function resolveBuildTargets(input: {
   }
 }
 
+const CAPABILITY_LEVEL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    available: { type: 'boolean', required: true },
+    blockers: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: {
+            type: 'string',
+            required: true,
+            enum: [
+              'graphviz-layout',
+              'mechanical-solver',
+              'solver',
+              'font-files',
+              'approval-provider',
+              'signing-config',
+              'approval-service',
+              'filing-providers',
+            ],
+          },
+          reason: { type: 'string', required: true },
+          remedy: { type: 'string', required: true },
+        },
+      },
+    },
+  },
+} as const
+
+const CAPABILITY_REPORT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    figureless: { type: 'boolean', required: true },
+    figureType: { type: 'string' },
+    solvable: { ...CAPABILITY_LEVEL_SCHEMA, required: true },
+    formallyBuildable: { ...CAPABILITY_LEVEL_SCHEMA, required: true },
+    finalDeliverable: { ...CAPABILITY_LEVEL_SCHEMA, required: true },
+  },
+} as const
+
 /**
  * 构造 `build_pdir_figure_artifact` 工具。
  * @param deps - 案卷解析、体例、字体与求解端口。
@@ -350,44 +476,91 @@ export function createBuildPdirFigureArtifactTool(
     parameters: { ...PARAMETERS },
     output: {
       schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          action: { type: 'string', required: true, enum: ['prepare', 'build'] },
-          figureId: { type: 'string', required: true },
-          figureNumber: { type: 'integer', required: true },
-          panelSuffix: { type: 'string', description: '面板后缀（FIG.1A → A）；单图省略' },
-          semanticDigest: { type: 'string', required: true },
-          ready: { type: 'boolean', required: true },
-          missingEvidence: { type: 'array', required: true, items: { type: 'string' } },
-          issues: { type: 'array', required: true, items: { type: 'string' } },
-          artifactRef: { type: 'string' },
-          svgPath: { type: 'string' },
-          svgSha256: { type: 'string' },
-          inputPath: { type: 'string' },
-          geometryPath: { type: 'string' },
-        },
+        oneOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: { type: 'string', required: true, enum: ['prepare', 'build'] },
+              figureId: { type: 'string', required: true },
+              figureNumber: { type: 'integer', required: true },
+              panelSuffix: { type: 'string', description: '面板后缀（FIG.1A → A）；单图省略' },
+              semanticDigest: { type: 'string', required: true },
+              ready: { type: 'boolean', required: true },
+              missingEvidence: { type: 'array', required: true, items: { type: 'string' } },
+              issues: { type: 'array', required: true, items: { type: 'string' } },
+              artifactRef: { type: 'string' },
+              svgPath: { type: 'string' },
+              svgSha256: { type: 'string' },
+              inputPath: { type: 'string' },
+              geometryPath: { type: 'string' },
+              capabilities: CAPABILITY_REPORT_SCHEMA,
+            },
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              action: { type: 'string', required: true, enum: ['capabilities'] },
+              capabilities: { ...CAPABILITY_REPORT_SCHEMA, required: true },
+            },
+          },
+        ],
       },
-      render: (_args, value) => [{
-        type: 'text',
-        text: [
-          value.ready
-            ? `PDIR 制品已就绪：图 ${String(value.figureNumber)}（${value.figureId}）`
-            : `PDIR 证据未齐：图 ${String(value.figureNumber)} 仍缺 ${String(value.missingEvidence.length)} 项`,
-          `semanticDigest：${value.semanticDigest}`,
-          ...(value.artifactRef === undefined ? [] : [`artifactRef：${value.artifactRef}`]),
-          ...(value.svgPath === undefined ? [] : [`交付 SVG：${value.svgPath}`]),
-          ...value.missingEvidence.map(item => `  - 缺证据：${item}`),
-          ...value.issues.map(issue => `  - 提示：${issue}`),
-        ].join('\n'),
-      }],
+      render: (_args, value) => {
+        if (value.action === 'capabilities') {
+          return [{ type: 'text', text: renderFigureCapabilityReport(value.capabilities).join('\n') }]
+        }
+        return [{
+          type: 'text',
+          text: [
+            value.ready
+              ? `PDIR 制品已就绪：图 ${String(value.figureNumber)}（${value.figureId}）`
+              : `PDIR 证据未齐：图 ${String(value.figureNumber)} 仍缺 ${String(value.missingEvidence.length)} 项`,
+            `semanticDigest：${value.semanticDigest}`,
+            ...(value.artifactRef === undefined ? [] : [`artifactRef：${value.artifactRef}`]),
+            ...(value.svgPath === undefined ? [] : [`交付 SVG：${value.svgPath}`]),
+            ...value.missingEvidence.map(item => `  - 缺证据：${item}`),
+            ...value.issues.map(issue => `  - 提示：${issue}`),
+            ...(value.capabilities === undefined ? [] : [capabilitySummary(value.capabilities)]),
+          ].join('\n'),
+        }]
+      },
     },
-    async execute(args, exec): Promise<BuildPdirFigureArtifactToolOutput> {
+    async execute(
+      args,
+      exec,
+    ): Promise<BuildPdirFigureArtifactToolOutput | BuildPdirFigureArtifactCapabilitiesOutput> {
       const cwd = await callCwd(deps, exec)
+      if (args.action === 'capabilities') {
+        let typeId: string | undefined
+        if (args.figure_input !== undefined) {
+          const capabilitiesInput = await readFigureInputJson(
+            resolve(cwd, args.figure_input),
+            args.figure_input_sha256,
+          )
+          typeId = resolveFigureInputType(capabilitiesInput)
+        }
+        return {
+          action: 'capabilities',
+          capabilities: capabilitiesFor(typeId, deps),
+        }
+      }
+      if (args.figure_input === undefined) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `action="${args.action}" 必须给出 figure_input；只有 action="capabilities" 可以省略（按无图案件检查）`,
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
       const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
       const figureNumber = figureNumberFromInput(figureInput)
       const panelSuffix = panelSuffixFromInput(figureInput)
+      const capabilities = capabilitiesFor(typeId, deps)
+      const projectionSources = isProjectionDrawingType(typeId)
+        ? await resolveProjectionModelSources(figureInput, cwd, 'build_pdir_figure_artifact')
+        : { resolvedPaths: [], sources: [] }
       const specification = await readSpecification(args.specification, cwd)
       const caseStyleFile = args.case_style_file === undefined
         ? undefined
@@ -404,13 +577,18 @@ export function createBuildPdirFigureArtifactTool(
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         ...(specification === undefined ? {} : { specification }),
+        ...(projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
       })
       const missingEvidence = prepared.missing.map(item => item.label)
       const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
       const issues = prepared.issues.map(issue => issue.message)
-      // 求解能力也是可交付性的前提：没有 provider、或 Graphviz 图型缺宿主渲染器时，
+      // 求解能力也是可交付性的前提：没有 provider、Graphviz 缺渲染器或机械图未接线时，
       // prepare 若报 ready，审批会签给一个必被 build 拒绝的输入。
-      const readiness = pdirSolverReadiness(typeId, deps.renderLayout !== undefined)
+      const readiness = pdirSolverReadiness(
+        typeId,
+        deps.renderLayout !== undefined,
+        mechanicalReadyFor(typeId, deps),
+      )
       const solverIssues = readiness.reason === undefined ? issues : [...issues, readiness.reason]
       if (args.action === 'prepare') {
         return {
@@ -422,6 +600,7 @@ export function createBuildPdirFigureArtifactTool(
           ready: prepared.missing.length === 0 && blockingIssues.length === 0 && readiness.ready,
           missingEvidence,
           issues: solverIssues,
+          capabilities,
         }
       }
       if (args.semantic_receipt_ref === undefined) {
@@ -466,7 +645,12 @@ export function createBuildPdirFigureArtifactTool(
         receiptRef: args.semantic_receipt_ref,
         approvals,
         store,
+        cwd,
+        signal: exec.signal,
         ...(deps.renderLayout === undefined ? {} : { renderLayout: deps.renderLayout }),
+        ...(mechanicalReadyFor(typeId, deps) && deps.renderStructure !== undefined
+          ? { renderStructure: deps.renderStructure }
+          : {}),
         ...(specification === undefined ? {} : { specification }),
       })
       return {
@@ -483,6 +667,7 @@ export function createBuildPdirFigureArtifactTool(
         svgSha256: built.svgSha256,
         inputPath: built.inputPath,
         geometryPath: built.geometryPath,
+        capabilities,
       }
     },
   })

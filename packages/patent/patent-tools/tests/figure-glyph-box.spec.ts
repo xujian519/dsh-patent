@@ -197,3 +197,23 @@ describe('inflateQuad', () => {
     expect(box).toEqual({ minX: 0, minY: 0, maxX: 10, maxY: 4 })
   })
 })
+
+describe('缩印字形框线性换算', () => {
+  it('线性 2/3 缩印后字形框宽高按同一比例缩小', () => {
+    const base = glyphBox('接地1', [20, 10], 4, 'middle')
+    const factor = 2 / 3
+    const reduced = glyphBox('接地1', [20 * factor, 10 * factor], 4 * factor, 'middle')
+    expect(reduced.maxX - reduced.minX).toBeCloseTo((base.maxX - base.minX) * factor, 10)
+    expect(reduced.maxY - reduced.minY).toBeCloseTo((base.maxY - base.minY) * factor, 10)
+    expect(reduced.minX).toBeCloseTo(base.minX * factor, 10)
+    expect(reduced.minY).toBeCloseTo(base.minY * factor, 10)
+  })
+
+  it('摘要版心缩放后全角与西文宽度比例保持一致', () => {
+    const baseFont = 4
+    const scale = 0.333
+    const base = textWidthMm('接1GND', baseFont)
+    const scaled = textWidthMm('接1GND', baseFont * scale)
+    expect(scaled).toBeCloseTo(base * scale, 10)
+  })
+})

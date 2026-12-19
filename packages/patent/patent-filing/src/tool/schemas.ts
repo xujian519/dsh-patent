@@ -95,6 +95,8 @@ export const VERIFY_RESULT_SCHEMA = {
           },
         },
         contentHygiene: CONTENT_HYGIENE_SCHEMA,
+        engineVersion: { type: 'string' },
+        unmeasured: { type: 'array', items: { type: 'string' } },
       },
     },
   },

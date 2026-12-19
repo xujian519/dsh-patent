@@ -59,6 +59,28 @@
       "charHeightMm": 9.30851063829787,
       "reducedCharHeightMm": 6.205673758865246,
       "caption": "图1",
+      "visibleFigureNumbers": [
+        1
+      ],
+      "layout": {
+        "role": "main-page",
+        "pagePolicy": "single-page",
+        "rotationDeg": 0,
+        "captionRole": "page",
+        "pageWidthMm": 210,
+        "pageHeightMm": 297,
+        "areaWidthMm": 170,
+        "areaHeightMm": 250,
+        "sourceWidthMm": 26.10555555555555,
+        "sourceHeightMm": 66.32222222222222,
+        "placedWidthMm": 98.40425531914892,
+        "placedHeightMm": 250,
+        "pageScale": 3.7694756240576313,
+        "offsetXMm": 35.79787234042554,
+        "offsetYMm": 0,
+        "sourceRef": "sha256:8af6204dc492cab5d45657b392fb202cd48172e09dd8ccee5947a0a6e70ac96a",
+        "layoutDigest": "sha256:d6635067329d0a04bc86f5d03fd0b436e7625624cba552b59561236c9acd5c8c"
+      },
       "sheetNumber": ""
     },
     "checkedSvgs": [

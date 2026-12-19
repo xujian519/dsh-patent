@@ -141,6 +141,17 @@ export type {
   PreparePdirFigureInput,
 } from './artifact-build.ts'
 export {
+  currentPointerPath,
+  publishCurrentPointer,
+  readCurrentFigurePointer,
+  readCurrentFigurePointerFile,
+  writeImmutableSource,
+} from './source-store.ts'
+export type {
+  FigureSourceCurrentPointer,
+  FigureSourcePointerRef,
+} from './source-store.ts'
+export {
   SOFTWARE_FLOW_PLUGIN,
   SOFTWARE_SEQUENCE_PLUGIN,
   SOFTWARE_STATE_PLUGIN,

@@ -368,6 +368,37 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
     expect(bothLegacy.numeralTable).toEqual([{ numeral: '1' }, { numeral: '2' }, { numeral: '3' }])
   })
 
+  it('混合 PDIR 与 legacy 图时只把 legacy 图记为缺少图面分析并保留可用图输入', async () => {
+    const dir = await makeDir()
+    const caseId = 'case-mixed' as CaseId
+    const pdir = pdirFor(caseId)
+    const v2 = await storeV2(dir, pdir, 'fig-1')
+    const legacy = await storeLegacy(dir, {
+      caseId,
+      figureNumber: 2,
+      inputRef: 'figure-input-2.json',
+      input: { svg: '<svg/>', numerals: [{ componentId: 'c1', numeral: '1' }] },
+    })
+    const provider = createFilingPreflightProvider()
+    const inputs = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 2,
+      bindings: [
+        { figureNumber: 1, artifactRef: v2.ref, artifactDigest: v2.artifact.digests.artifactDigest },
+        { figureNumber: 2, artifactRef: legacy.ref, artifactDigest: legacy.artifact.digests.artifactDigest },
+      ],
+    })
+    expect(inputs.figureAnalysis?.map(item => item.figureNumber)).toEqual([1])
+    expect(inputs.numeralTable).toEqual([
+      { numeral: '100' },
+      { numeral: '110' },
+      { numeral: '1' },
+    ])
+    expect(inputs.missing).toHaveLength(1)
+    expect(inputs.missing[0]?.reason).toContain('图 2 的 legacy v1 制品')
+    expect(inputs.missing[0]?.reason).not.toContain('图 1')
+  })
+
   it('从 v2 PDIR artifact 解析图面标号与标号表', async () => {
     const dir = await makeDir()
     const caseId = 'case-v2' as CaseId
@@ -422,6 +453,79 @@ describe('createFilingPreflightProvider.resolveFigureInputs', () => {
       { numeral: '200' },
       { numeral: '210' },
     ])
+  })
+
+  it('从 PDIR 汇总逐图内容、来源、用途与结构表达，并贯通申请类型', async () => {
+    const dir = await makeDir()
+    const caseId = 'case-content' as CaseId
+    const evidence = {
+      source: 'specification' as const,
+      quote: '壳体1与电源2电连接',
+      documentDigest: HEX('d'),
+      sourceContent: { ref: 'spec.md', sha256: HEX('a'), mediaType: 'text/plain' as const },
+      paragraph: '[0012]',
+    }
+    const withEvidence = (
+      base: PdirSemantic,
+      typeId: string,
+      content: 'circuit' | 'process',
+    ): PdirSemantic => ({
+      document: {
+        ...base.document,
+        applicationType: 'utility_model',
+        components: base.document.components.map(component => ({ ...component, evidence: [evidence] })),
+        relations: base.document.relations.map(relation => ({ ...relation, evidence: [evidence] })),
+      },
+      figures: base.figures.map(figure => ({
+        ...figure,
+        typeId,
+        content: { content, source: 'vector', purpose: content === 'circuit' ? '电路结构图' : '控制流程图' },
+        views: figure.views.map(view => ({ ...view, evidence: [evidence] })),
+      })),
+    })
+    const circuit = await storeDerivedPdir(
+      dir,
+      caseId,
+      withEvidence(pdirFor(caseId), 'electrical.circuit', 'circuit'),
+    )
+    const provider = createFilingPreflightProvider()
+    const inputs = await provider.resolveFigureInputs({
+      caseDir: dir,
+      figureCount: 1,
+      bindings: [{
+        figureNumber: 1,
+        artifactRef: circuit.ref,
+        artifactDigest: circuit.artifact.digests.artifactDigest,
+      }],
+    })
+    expect(inputs.figureContents?.[0]).toMatchObject({
+      figureNumber: 1,
+      applicationType: 'utility_model',
+      content: 'circuit',
+      source: 'vector',
+      purpose: '电路结构图',
+      structureStatus: 'passed',
+    })
+    expect(inputs.figureContents?.[0]?.basis.length).toBeGreaterThan(0)
+
+    const flowDir = await makeDir()
+    const flowCase = 'case-flow-content' as CaseId
+    const flow = await storeDerivedPdir(
+      flowDir,
+      flowCase,
+      withEvidence(pdirFor(flowCase), 'software.flow', 'process'),
+    )
+    const flowInputs = await provider.resolveFigureInputs({
+      caseDir: flowDir,
+      figureCount: 1,
+      bindings: [{
+        figureNumber: 1,
+        artifactRef: flow.ref,
+        artifactDigest: flow.artifact.digests.artifactDigest,
+      }],
+    })
+    expect(flowInputs.figureContents?.[0]?.structureStatus).toBe('failed')
+    expect(flowInputs.figureContents?.[0]?.reason).toContain('不能证明产品的形状、构造')
   })
 
   it('从 legacy v1 artifact 的 inputContent 解析标号', async () => {
@@ -629,5 +733,17 @@ describe('createFilingPreflightProvider.auditDraft', () => {
     })
     expect(missing.formalBlockingPassed).toBe(false)
     expect(missing.notAssessed.find(item => item.id === 'figure-analysis')?.reason).toBe('artifact 解析失败')
+
+    const withExtras = provider.auditDraft({
+      draft,
+      acceptanceApplicationType: 'invention',
+      inputs: {
+        figureAnalysis: [{ figureNumber: 1, usable: true, components: [] }],
+        numeralTable: [],
+        figureContents: [],
+        missing: [],
+      },
+    })
+    expect(withExtras.formalBlockingPassed).toBe(true)
   })
 })

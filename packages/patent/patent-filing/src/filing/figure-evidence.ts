@@ -24,6 +24,7 @@ import type {
   FigureEvidenceGrade,
   FigureVerificationIssue,
   FigureVerificationResult,
+  PatentType,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { PatentFilingError } from '../types.ts'
@@ -88,6 +89,17 @@ export type FigureEvidenceRequest = {
 }
 
 /**
+ * 安全读取 v2 artifact 的 PDIR 申请类型；缺 pdir 的损坏输入返回 undefined，由后续校验报错。
+ * @param artifact - 版本化 artifact。
+ * @returns 申请类型；legacy 或结构不完整时 undefined。
+ */
+function artifactApplicationType(artifact: VersionedDrawingArtifact): PatentType | undefined {
+  if (artifact.version !== 2) return undefined
+  const structured: { readonly pdir?: { readonly document?: { readonly applicationType?: PatentType } } } = artifact
+  return structured.pdir?.document?.applicationType
+}
+
+/**
  * 按验收引用重算单图证据，并按门禁档位拒绝或记提示。
  *
  * `pdir` 等级的 `error` 门禁要求正式 PDIR artifact、五项检查重算一致、`consistent=true`、
@@ -109,7 +121,10 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       ...(request.figureNumber === undefined ? {} : { figureNumber: request.figureNumber }),
     })
   } catch (error) {
-    return evidenceFailure(gate, '验收记录不可读', error)
+    const label = request.figureNumber === undefined
+      ? '验收记录不可读'
+      : `图 ${String(request.figureNumber)} 的验收记录不可读`
+    return evidenceFailure(gate, label, error)
   }
   const declaredGrade = figureAcceptanceEvidenceGrade(read.record)
   const evidenceRoute = declaredGrade ?? 'pdir'
@@ -122,9 +137,33 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
       record: read.record,
     })
   } catch (error) {
-    return evidenceFailure(gate, '附图检查重算失败', error)
+    return evidenceFailure(gate, `图 ${String(read.artifact.figureNumber)} 的附图检查重算失败`, error)
   }
   const issues: FigureVerificationIssue[] = [...verified.issues]
+  const artifactType = artifactApplicationType(read.artifact)
+  const recordedType = read.record.applicationType
+  const criteriaType = read.record.reviewCriteria?.delivery?.patentType
+  if (artifactType !== undefined && recordedType !== undefined && recordedType !== artifactType) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'applicationType',
+      message: `验收记录申请类型 ${recordedType} 与 artifact 的 PDIR 申请类型 ${artifactType} 不一致；不得静默采用较宽松者`,
+    })
+  }
+  if (artifactType === 'utility_model' && recordedType === undefined && criteriaType === undefined) {
+    issues.push({
+      code: 'not-assessed',
+      check: 'applicationType',
+      message: '验收记录未声明申请类型，而 artifact 的 PDIR 为 utility_model；正式交付不得静默按发明推断，请补写 applicationType 或 reviewCriteria.delivery.patentType',
+    })
+  }
+  if (artifactType !== undefined && criteriaType !== undefined && criteriaType !== artifactType) {
+    issues.push({
+      code: 'content-mismatch',
+      check: 'applicationType',
+      message: `验收记录交付复核申请类型 ${criteriaType} 与 artifact 的 PDIR 申请类型 ${artifactType} 不一致`,
+    })
+  }
   const manualReview = read.record.manualReview.status
   if (manualReview === 'approved') {
     const receiptRef = read.record.manualReview.approvalReceiptRef
@@ -157,15 +196,20 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
   if (aggregate === 'not_assessed' && !issues.some(issue => issue.code === 'not-assessed')) {
     issues.push({ code: 'not-assessed', check: 'aggregate', message: '存在未评估的检查，不能作为正式交付依据' })
   }
-  if (evidenceRoute === 'basic' && aggregate === 'failed'
-    && !issues.some(issue => issue.code === 'check-failed')) {
-    issues.push({ code: 'check-failed', check: 'aggregate', message: '基础图证据检查未通过，不能作为交付依据' })
+  if (aggregate === 'failed' && !issues.some(issue => issue.code === 'check-failed')) {
+    issues.push({
+      code: 'check-failed',
+      check: 'aggregate',
+      message: evidenceRoute === 'basic' ? '基础图证据检查未通过，不能作为交付依据' : '图证据检查未通过，不能作为交付依据',
+    })
   }
+  const figureNumber = read.artifact.figureNumber
+  const localizedIssues = issues.map(issue => localizeFigureIssue(issue, figureNumber))
   const evidenceGrade = declaredGrade
     ?? (aggregate === 'passed' && verified.consistent && verified.issues.length === 0 ? 'pdir' : undefined)
   const summary: FigureEvidenceSummary = {
     acceptanceRef,
-    figureNumber: read.artifact.figureNumber,
+    figureNumber,
     artifactRef: read.artifactRef,
     ...(evidenceGrade === undefined ? {} : { evidenceGrade }),
     consistent: verified.consistent,
@@ -174,17 +218,17 @@ export async function evaluateFigureEvidence(request: FigureEvidenceRequest): Pr
     ...(read.record.manualReview.approvalReceiptRef === undefined
       ? {}
       : { approvalReceiptRef: read.record.manualReview.approvalReceiptRef }),
-    issues,
+    issues: localizedIssues,
   }
-  if (gate === 'error' && (issues.length > 0 || !verified.consistent)) {
+  if (gate === 'error' && (localizedIssues.length > 0 || !verified.consistent)) {
     throw new PatentFilingError(
-      `附图证据未通过复核（${acceptanceRef}）：${issues
+      `附图证据未通过复核（${acceptanceRef}，图 ${String(figureNumber)}）：${localizedIssues
         .map(issue => `${issue.check}: ${issue.message}`)
         .join('；') || '复核结果不一致'}`,
       'figure_evidence_rejected',
     )
   }
-  const warnings = issues.map(issue => `附图证据：${issue.check}：${issue.message}`)
+  const warnings = localizedIssues.map(issue => `附图证据：${issue.check}：${issue.message}`)
   if (bound.binding === undefined) return { summary, warnings, acceptance: read.acceptance }
   return {
     summary,
@@ -261,37 +305,40 @@ export async function resolveFigureEvidence(
     if (acceptance === undefined && outcome.acceptance !== undefined) acceptance = outcome.acceptance
   }
   // basic 降级门只保证 renderCheck+deliveryReview；legacy v1 无结构化图面标号，无法评估案级检查。
-  const basicEvidence = summaries.some(summary => summary.evidenceGrade === 'basic')
-  if (!basicEvidence) {
-    const caseVerifier = providers.caseChecks
-    if (caseVerifier === undefined) {
-      const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
-      if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
-      warnings.push(message)
-    } else if (acceptance !== undefined) {
-      signal.throwIfAborted()
-      let caseResult
-      try {
-        caseResult = await caseVerifier.verify({
-          caseDir,
-          acceptanceRef,
-          acceptance,
-          claims: input.content.claims,
-        })
-      } catch (error) {
-        return evidenceFailure(gate, '附图案级检查重算失败', error)
-      }
-      for (const issue of caseResult.issues) {
-        warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
-      }
-      if (gate === 'error' && caseResult.issues.length > 0) {
-        throw new PatentFilingError(
-          `附图案级检查未通过复核（${acceptanceRef}）：${caseResult.issues
-            .map(issue => `${issue.check}: ${issue.message}`)
-            .join('；')}`,
-          'figure_evidence_rejected',
-        )
-      }
+  const caseVerifier = providers.caseChecks
+  if (caseVerifier === undefined) {
+    const message = `附图证据门禁：部署未发布 patentFigureCapabilities.caseChecks，验收 ${acceptanceRef} 无法重算案级检查`
+    if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
+    warnings.push(message)
+  } else if (acceptance !== undefined) {
+    signal.throwIfAborted()
+    let caseResult
+    try {
+      caseResult = await caseVerifier.verify({
+        caseDir,
+        acceptanceRef,
+        acceptance,
+      })
+    } catch (error) {
+      return evidenceFailure(gate, '附图案级检查重算失败', error)
+    }
+    const caseIssues = caseResult.issues.length > 0 || caseResult.consistent
+      ? caseResult.issues
+      : [{
+        code: 'content-mismatch' as const,
+        check: 'case-checks',
+        message: '按验收文件与图面事实重算的案级检查与验收记录不一致',
+      }]
+    for (const issue of caseIssues) {
+      warnings.push(`附图案级检查：${issue.check}：${issue.message}`)
+    }
+    if (gate === 'error' && caseIssues.length > 0) {
+      throw new PatentFilingError(
+        `附图案级检查未通过复核（${acceptanceRef}）：${caseIssues
+          .map(issue => `${issue.check}: ${issue.message}`)
+          .join('；')}`,
+        'figure_evidence_rejected',
+      )
     }
   }
   return {
@@ -319,8 +366,9 @@ export const BASIC_CHECK_NAMES = ['renderCheck', 'deliveryReview'] as const
 /**
  * 按图证据等级聚合检查状态。
  *
- * pdir 聚合五项检查；basic 只要求 renderCheck 与 deliveryReview 通过，其余三项允许
- * 未评估。缺 deliveryReview 按未评估处理，不能冒充通过。
+ * pdir 聚合五项检查，并在记录带 `deliveryReview` 时一并聚合；basic 只要求
+ * renderCheck 与 deliveryReview 通过，其余三项允许未评估。缺 deliveryReview 按
+ * 未评估处理，不能冒充通过；`compliance` 在证据补齐前保持可选。
  * @param checks - 重算后的检查集合。
  * @param grade - 图证据等级。
  * @returns 聚合后的四态。
@@ -336,10 +384,29 @@ export function aggregateEvidenceChecks(checks: FigureChecks, grade: FigureEvide
       reports.flatMap(report => report?.findings ?? []),
     )
   }
+  const reports: readonly (readonly [string, FigureCheckReport])[] = [
+    ...CHECK_NAMES.map(name => [name, checks[name]] as const),
+    ...(checks.deliveryReview === undefined ? [] : [['deliveryReview', checks.deliveryReview] as const]),
+  ]
   return aggregateFigureStatus(
-    CHECK_NAMES.map(name => ({ check: name, status: checks[name].status })),
-    CHECK_NAMES.flatMap(name => checks[name].findings),
+    reports.map(([name, report]) => ({ check: name, status: report.status })),
+    reports.flatMap(([, report]) => report.findings),
   )
+}
+
+/**
+ * 给单图复核事项补充图号与可读前缀，避免多图错误无法定位具体图。
+ * @param issue - 原始复核事项。
+ * @param figureNumber - 该事项所属图号。
+ * @returns 带图号与消息前缀的事项。
+ */
+function localizeFigureIssue(issue: FigureVerificationIssue, figureNumber: number): FigureVerificationIssue {
+  const prefix = `图 ${String(figureNumber)}：`
+  return {
+    ...issue,
+    figureNumber,
+    message: issue.message.startsWith(prefix) ? issue.message : `${prefix}${issue.message}`,
+  }
 }
 
 /**

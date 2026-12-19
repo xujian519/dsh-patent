@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { EvidenceRef, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
 import { extractFigureSemantics } from '../src/figure/semantics/extract.ts'
-import { verifyEvidenceSource } from '../src/figure/evidence/source-integrity.ts'
+import { resolveSpecificationParagraph, verifyEvidenceSource } from '../src/figure/evidence/source-integrity.ts'
 
 /** M2-2：逐条证据的来源完整性复核。 */
 
@@ -177,6 +177,11 @@ describe('来源完整性', () => {
       .toEqual(['locator-unresolved'])
     expect(codesOf(verifyEvidenceSource({ ...evidence, locator: '' }, readerOf(content))))
       .toEqual(['locator-unresolved'])
+  })
+
+  it('exposes specification paragraph resolution for callers', () => {
+    expect(resolveSpecificationParagraph(SPEC, '具体实施方式#1')).toContain('壳体1的顶部与底座2固定连接。')
+    expect(resolveSpecificationParagraph(SPEC, 'missing#1')).toBeUndefined()
   })
 
   it('用户确认依据只核对内容与片段', () => {

@@ -4327,7 +4327,8 @@ export interface Config {
   figureScale: number
   /**
    * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
-   * 默认 `warning`，下一版本改为 `error`。
+   * 核验按图序期望「图N」检查可见图号、隐藏/裁切/重复/改号，并区分 metadata 转路径线索与
+   * `captionInImage` 来源声明；无法证明的图记未评估。默认 `warning`，下一版本改为 `error`。
    */
   figureCaptionGate: FigureCaptionGate
   /**
@@ -4943,6 +4944,16 @@ export interface Config {
   freecadRenderTimeoutMs?: number
   /** 结构线稿门禁（generate_structure_figure）；默认 false（CAD 隔离、默认关闭，未开启即 fail-loud）。 */
   structureFigureEnabled?: boolean
+  /**
+   * 结构线稿（mechanical.structure）正式 PDIR 构建开关；默认 false，需同时挂载
+   * subprocess 并安装 FreeCAD 1.1+。与 generate_structure_figure 的开关独立。
+   */
+  mechanicalStructureEnabled?: boolean
+  /**
+   * 装配图（mechanical.assembly）正式 PDIR 构建开关；默认 false，需同时挂载
+   * subprocess 并安装 FreeCAD 1.1+。与结构线稿开关独立。
+   */
+  mechanicalAssemblyEnabled?: boolean
   /** 结构线稿 TechDraw 投影比例默认；缺省 1。 */
   structureFigureScale?: number
   /** 结构线稿缺省视图集；缺省 iso/front/top/right。元素受限为受支持视图名（非法值在加载时被 schema 拒绝）。 */
@@ -8400,6 +8411,7 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-client-ui-model-selection` | — | [`packages/client/ui-model-selection/src/index.ts`](../packages/client/ui-model-selection/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-open-in-app` | — | [`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-patent-teams` | — | [`packages/client/ui-patent-teams/src/index.ts`](../packages/client/ui-patent-teams/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-patent-workbench` | — | [`packages/client/ui-patent-workbench/src/index.ts`](../packages/client/ui-patent-workbench/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-permission-presets` | — | [`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plan` | — | [`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plugin-catalog` | — | [`packages/client/ui-plugin-catalog/src/index.ts`](../packages/client/ui-plugin-catalog/src/index.ts) |
@@ -8591,6 +8603,7 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-package-manifest` | — | [`packages/util/package-manifest/src/index.ts`](../packages/util/package-manifest/src/index.ts) |
 | `@deepseek-ai/dsh-patent-core` | — | [`packages/patent/patent-core/src/index.ts`](../packages/patent/patent-core/src/index.ts) |
 | `@deepseek-ai/dsh-patent-index-asset` | — | [`packages/patent/patent-index-asset/src/index.ts`](../packages/patent/patent-index-asset/src/index.ts) |
+| `@deepseek-ai/dsh-patent-workbench` | — | [`packages/patent/patent-workbench/src/index.ts`](../packages/patent/patent-workbench/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-detail` | — | [`packages/util/plugin-detail/src/index.ts`](../packages/util/plugin-detail/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-market-index` | — | [`packages/util/plugin-market-index/src/index.ts`](../packages/util/plugin-market-index/src/index.ts) |
 | `@deepseek-ai/dsh-read-aloud-bundle` | — | [`packages/experimental/read-aloud-bundle/src/index.ts`](../packages/experimental/read-aloud-bundle/src/index.ts) |

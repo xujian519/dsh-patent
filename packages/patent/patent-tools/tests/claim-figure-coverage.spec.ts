@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkClaimFigureCoverage } from '../src/figure/claim-figure-coverage.ts'
+import { checkClaimFigureCoverage, checkClaimMarkReferences } from '../src/figure/claim-figure-coverage.ts'
 import type { ClaimFeatureBinding, FigureMarkEntry } from '../src/figure/claim-figure-coverage.ts'
 
 const figures: FigureMarkEntry[] = [
@@ -413,6 +413,32 @@ describe('checkClaimFigureCoverage', () => {
     expect(undirected.findings.map(finding => finding.check)).toEqual(['reversed-relation'])
   })
 
+  it('marks scoped feature and relation bindings on unavailable figures as unassessed', () => {
+    const report = checkClaimFigureCoverage(
+      [
+        { claimId: 'claim_1', feature: '壳体', refNumbers: ['10'], figureNumber: 1 },
+        {
+          claimId: 'claim_1',
+          feature: '壳体与盖板连接',
+          refNumbers: ['10', '20'],
+          figureNumber: 2,
+          relation: { source: '10', target: '20', kind: 'connects' },
+        },
+      ],
+      figures,
+      {
+        unavailableFigures: [
+          { figureNumber: 1, reason: '图 1 缺少结构化图面数据' },
+          { figureNumber: 2, reason: '图 2 缺少结构化图面数据' },
+        ],
+      },
+    )
+    expect(report.findings).toEqual([])
+    expect(report.boundFeatureCount).toBe(0)
+    expect(report.referenceStatus).toBe('not_assessed')
+    expect(report.relationStatus).toBe('not_assessed')
+  })
+
   it('reports references against a figure number missing from the figure list', () => {
     const report = checkClaimFigureCoverage(
       [{ claimId: 'claim_1', feature: '壳体', refNumbers: ['10'], figureNumber: 99 }],
@@ -420,5 +446,58 @@ describe('checkClaimFigureCoverage', () => {
     )
     expect(report.findings[0]).toMatchObject({ check: 'ref-not-on-figure', figureNumber: 99 })
     expect(report.findings[0]?.message).toContain('不在图 99 中')
+  })
+})
+
+describe('checkClaimMarkReferences', () => {
+  const oneFigure = [{ figureNumber: 1, usable: true, components: [{ refNumber: '1', name: '壳体' }] }]
+
+  it('splits not applicable, passed and failed on claim mark references', () => {
+    expect(checkClaimMarkReferences('一种装置，包括壳体。', oneFigure)).toMatchObject({
+      status: 'not_applicable',
+      referencedMarks: [],
+      missingMarks: [],
+    })
+    expect(checkClaimMarkReferences('一种装置，包括壳体（1）。', oneFigure)).toMatchObject({
+      status: 'passed',
+      referencedMarks: ['1'],
+      missingMarks: [],
+    })
+    expect(checkClaimMarkReferences('一种装置，包括壳体（9）。', oneFigure)).toMatchObject({
+      status: 'failed',
+      referencedMarks: ['9'],
+      missingMarks: ['9'],
+    })
+  })
+
+  it('marks missing or unreliable claims as not assessed', () => {
+    expect(checkClaimMarkReferences(undefined, oneFigure).status).toBe('not_assessed')
+    expect(checkClaimMarkReferences('   ', oneFigure).status).toBe('not_assessed')
+    const bare = checkClaimMarkReferences('一种装置，包括壳体1。', oneFigure)
+    expect(bare.status).toBe('not_assessed')
+    expect(bare.unreliableMarks).toEqual(['壳体1'])
+  })
+
+  it('does not read step ordinals or physical quantities as claim marks', () => {
+    expect(checkClaimMarkReferences('一种方法，包括步骤（1）和步骤1。', oneFigure).status).toBe('not_applicable')
+    expect(checkClaimMarkReferences('一种装置，壁厚10毫米，包括壳体。', oneFigure).status).toBe('not_applicable')
+  })
+
+  it('ignores blank component references while checking claim mark existence', () => {
+    const blank = checkClaimMarkReferences('一种装置，包括壳体（1）。', [
+      { usable: true, components: [{ refNumber: '   ' }] },
+    ])
+    expect(blank.status).toBe('failed')
+    expect(blank.missingMarks).toEqual(['1'])
+  })
+
+  it('looks for claim marks across all figures and does not blame an incomplete figure set', () => {
+    const figures = [
+      { figureNumber: 1, usable: true, components: [{ refNumber: '1', name: '壳体' }] },
+      { figureNumber: 2, usable: true, components: [{ refNumber: '2', name: '盖板' }] },
+    ]
+    expect(checkClaimMarkReferences('一种装置，包括壳体（1）和盖板（2）。', figures).status).toBe('passed')
+    const incomplete = [{ figureNumber: 1, usable: false, components: [{ refNumber: '1', name: '壳体' }] }]
+    expect(checkClaimMarkReferences('一种装置，包括壳体（9）。', incomplete).status).toBe('not_assessed')
   })
 })

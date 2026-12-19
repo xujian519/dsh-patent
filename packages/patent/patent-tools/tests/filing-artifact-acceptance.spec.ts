@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { strToU8, zipSync } from 'fflate'
+import { fixtureDocx } from './docx-fixture.ts'
 import { Context } from '@deepseek-ai/cordis'
 import {
   isJsonRecord,
@@ -102,11 +102,7 @@ class ChannelSubprocess extends SubprocessRuntime {
       }
       this.contentJson = readFileSync(contentPath, 'utf8')
       const content = JSON.parse(this.contentJson) as { figures: string[] }
-      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-      content.figures.forEach((figure, index) => {
-        entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-      })
-      writeFileSync(outPath, zipSync(entries))
+      writeFileSync(outPath, fixtureDocx(content.figures.map(figure => new Uint8Array(readFileSync(figure)))))
       return stdoutHandle(BUILD_REPORT)
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)

@@ -12,8 +12,14 @@ import type {
   FigureId,
   Geometry,
   GeometryAnchor,
+  GeometryFill,
+  GeometryLineStyle,
   GeometryOwner,
+  GeometryTextAnchor,
+  GeometryTextDirection,
+  GeometryVisibility,
   PdirGeometry,
+  PdirGeometryVersion,
   PdirSemantic,
   Point,
   Shape,
@@ -53,6 +59,11 @@ const ROLES: ReadonlySet<string> = new Set([
 ])
 const VISIBILITIES: ReadonlySet<string> = new Set(['visible', 'occluded', 'not_assessed'])
 const ANCHOR_SOURCES: ReadonlySet<string> = new Set(['auto', 'explicit'])
+const FILLS: ReadonlySet<GeometryFill> = new Set(['solid', 'none'])
+const LINE_STYLES: ReadonlySet<GeometryLineStyle> = new Set(['solid', 'dashed', 'dotted', 'dash-dot', 'none'])
+const TEXT_ANCHORS: ReadonlySet<GeometryTextAnchor> = new Set(['start', 'middle', 'end'])
+const TEXT_DIRECTIONS: ReadonlySet<GeometryTextDirection> = new Set(['horizontal', 'vertical-up'])
+const ELEMENT_VISIBILITIES: ReadonlySet<GeometryVisibility> = new Set(['visible', 'hidden'])
 
 /** 判断值是否为非数组对象。 */
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -94,6 +105,26 @@ function requireEnum(value: unknown, allowed: ReadonlySet<string>, path: string)
     throw new PdirGeometryError('shape-invalid', `${path} 必须是 ${[...allowed].join('、')} 之一`)
   }
   return value
+}
+
+/** 读取可选枚举值；缺省返回 undefined，不补默认值。 */
+function optionalEnum<T extends string>(
+  value: unknown,
+  allowed: ReadonlySet<T>,
+  path: string,
+): T | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !allowed.has(value as T)) {
+    throw new PdirGeometryError('shape-invalid', `${path} 必须是 ${[...allowed].join('、')} 之一`)
+  }
+  return value as T
+}
+
+/** 读取 PDIR-G 版本；缺省保持缺省以保留历史档的未版本化形态。 */
+function optionalVersion(value: unknown): PdirGeometryVersion | undefined {
+  if (value === undefined) return undefined
+  if (value === 1 || value === 2) return value
+  throw new PdirGeometryError('shape-invalid', 'version 必须是 1 或 2')
 }
 
 /** 读取点坐标。 */
@@ -160,8 +191,63 @@ function requireShape(value: unknown, path: string): Shape {
   }
 }
 
+/** 图元呈现属性字段；旧版缺省时不写回任何默认值。 */
+type GeometryPresentationFields = Pick<
+  Geometry,
+  'fill' | 'lineStyle' | 'textAnchor' | 'textDirection' | 'visibility'
+>
+
+/**
+ * 读取图元呈现属性。
+ *
+ * version 2 要求非 `raw` 图元声明填充与线型、所有图元声明可见性、文字图元
+ * 声明锚点与方向；旧版缺字段保持缺省。文字专属字段出现在其他图元上即拒绝。
+ */
+function requirePresentation(
+  value: Record<string, unknown>,
+  path: string,
+  shape: Shape,
+  version: PdirGeometryVersion | undefined,
+): GeometryPresentationFields {
+  const fill = optionalEnum(value['fill'], FILLS, `${path}.fill`)
+  const lineStyle = optionalEnum(value['lineStyle'], LINE_STYLES, `${path}.lineStyle`)
+  const textAnchor = optionalEnum(value['textAnchor'], TEXT_ANCHORS, `${path}.textAnchor`)
+  const textDirection = optionalEnum(value['textDirection'], TEXT_DIRECTIONS, `${path}.textDirection`)
+  const visibility = optionalEnum(value['visibility'], ELEMENT_VISIBILITIES, `${path}.visibility`)
+  if (shape.kind === 'text') {
+    if ((textAnchor === undefined) !== (textDirection === undefined)) {
+      throw new PdirGeometryError('shape-invalid', `${path} 的 textAnchor 与 textDirection 必须同时声明`)
+    }
+    if (version === 2 && textAnchor === undefined) {
+      throw new PdirGeometryError('shape-invalid', `${path} 在 version 2 必须声明 textAnchor 与 textDirection`)
+    }
+  } else if (textAnchor !== undefined || textDirection !== undefined) {
+    throw new PdirGeometryError('shape-invalid', `${path} 只有文字图元可以声明 textAnchor 与 textDirection`)
+  }
+  if (version === 2) {
+    if (shape.kind !== 'raw' && (fill === undefined || lineStyle === undefined)) {
+      throw new PdirGeometryError('shape-invalid', `${path} 在 version 2 必须声明 fill 与 lineStyle`)
+    }
+    if (visibility === undefined) {
+      throw new PdirGeometryError('shape-invalid', `${path} 在 version 2 必须声明 visibility`)
+    }
+  }
+  return {
+    ...(fill === undefined ? {} : { fill }),
+    ...(lineStyle === undefined ? {} : { lineStyle }),
+    ...(textAnchor === undefined ? {} : { textAnchor }),
+    ...(textDirection === undefined ? {} : { textDirection }),
+    ...(visibility === undefined ? {} : { visibility }),
+  }
+}
+
 /** 读取一个已求解图元。 */
-function requireGeometry(value: unknown, path: string, seen: Set<string>): Geometry {
+function requireGeometry(
+  value: unknown,
+  path: string,
+  seen: Set<string>,
+  version: PdirGeometryVersion | undefined,
+): Geometry {
   if (!isRecord(value)) throw new PdirGeometryError('shape-invalid', `${path} 必须是 JSON 对象`)
   const id = requireText(value['id'], `${path}.id`)
   if (seen.has(id)) throw new PdirGeometryError('shape-invalid', `${path}.id ${id} 重复`)
@@ -173,14 +259,16 @@ function requireGeometry(value: unknown, path: string, seen: Set<string>): Geome
   if (hatchGroup !== undefined && (typeof hatchGroup !== 'number' || !Number.isInteger(hatchGroup) || hatchGroup < 0)) {
     throw new PdirGeometryError('shape-invalid', `${path}.hatchGroup 必须是非负整数`)
   }
+  const shape = requireShape(value['shape'], `${path}.shape`)
   return {
     id,
     owner: requireOwner(value['owner'], `${path}.owner`),
     ...(viewId === undefined ? {} : { viewId: viewId as ViewId }),
     role: requireEnum(value['role'], ROLES, `${path}.role`) as Geometry['role'],
     ...(hatchGroup === undefined ? {} : { hatchGroup }),
-    shape: requireShape(value['shape'], `${path}.shape`),
+    shape,
     appearance: { stylePointer: requireText(appearance['stylePointer'], `${path}.appearance.stylePointer`) },
+    ...requirePresentation(value, path, shape, version),
   }
 }
 
@@ -217,6 +305,7 @@ export function parsePdirGeometryJson(text: string): PdirGeometry {
     throw new PdirGeometryError('shape-invalid', 'PDIR-G 正文不是合法 JSON')
   }
   if (!isRecord(parsed)) throw new PdirGeometryError('shape-invalid', 'PDIR-G 必须是 JSON 对象')
+  const version = optionalVersion(parsed['version'])
   const figureId = requireText(parsed['figureId'], 'figureId')
   const widthMm = requirePositive(parsed['widthMm'], 'widthMm')
   const heightMm = requirePositive(parsed['heightMm'], 'heightMm')
@@ -239,11 +328,12 @@ export function parsePdirGeometryJson(text: string): PdirGeometry {
     return parsedAnchor
   })
   return {
+    ...(version === undefined ? {} : { version }),
     figureId: figureId as FigureId,
     widthMm,
     heightMm,
     elements: rawElements.map((element, index) =>
-      requireGeometry(element, `elements[${String(index)}]`, elementIds)),
+      requireGeometry(element, `elements[${String(index)}]`, elementIds, version)),
     anchors,
   }
 }

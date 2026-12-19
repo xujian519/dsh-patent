@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -22,6 +22,7 @@ import {
   terminalFindingMessages,
 } from '../src/figure/pdir/artifact-build.ts'
 import { resolveDrawingStyle } from '../src/figure/style.ts'
+import { readCurrentFigurePointer } from '../src/figure/pdir/source-store.ts'
 
 /** 生成侧正式制品：证据供给、语义审批、Solver 出图与内容寻址写入。 */
 
@@ -154,7 +155,15 @@ describe('PDIR artifact build', () => {
       expect(built.renderCheck.findings).toEqual(expect.any(Array))
       expect(built.artifact.chain.checkedSvgSha256).toBe(built.svgSha256)
       expect(built.artifact.pdir.document.semanticConfirmation?.approvalReceiptRef).toBe(RECEIPT_REF)
-      expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/fig1\.geometry\.json$/)
+      expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/[0-9a-f]{64}\.geometry\.json$/)
+      expect(built.artifact.engine.version).toBe('2')
+      const writtenGeometry = JSON.parse(readFileSync(built.geometryPath, 'utf8')) as {
+        version: number
+        elements: readonly { fill?: string; lineStyle?: string; visibility?: string }[]
+      }
+      expect(writtenGeometry.version).toBe(2)
+      expect(writtenGeometry.elements.every(element =>
+        element.fill !== undefined && element.lineStyle !== undefined && element.visibility === 'visible')).toBe(true)
       expect(built.artifact.supportingEvidence.map(source => source.mediaType).sort())
         .toEqual(['application/json', 'image/svg+xml'])
       const stored = await getArtifact(caseDir, built.artifactRef)
@@ -175,6 +184,225 @@ describe('PDIR artifact build', () => {
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }
+  })
+
+  it('changes style and artifact digests when the resolved style changes', async () => {
+    const caseDir = makeTempDir()
+    const fixed = {
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: SECTION_INPUT,
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename: 'fig1',
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+    }
+    const baseStyle = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    const changedStyle = resolveDrawingStyle({
+      office: 'cnipa',
+      typeId: 'electrical.circuit',
+      caseLayer: { file: 'case.yml', value: { fonts: { bodyMm: 3.6 } } },
+    })
+    const first = await buildPdirFigureArtifact({ ...fixed, style: baseStyle })
+    const second = await buildPdirFigureArtifact({ ...fixed, style: changedStyle })
+    expect(second.artifact.styleRef.digest).not.toBe(first.artifact.styleRef.digest)
+    expect(second.artifact.digests.artifactDigest).not.toBe(first.artifact.digests.artifactDigest)
+    expect(second.artifactRef).not.toBe(first.artifactRef)
+    expect(second.svgText).not.toBe(first.svgText)
+  })
+
+  it('keeps prior figure sources readable after rebuilding the same figure', async () => {
+    const caseDir = makeTempDir()
+    const sourceRef = specificationSourceRef(SPECIFICATION)
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    const build = (figureInput: Record<string, JsonValue>) => buildPdirFigureArtifact({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput,
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename: 'fig1',
+      style,
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      specification: { text: SPECIFICATION, sourceRef },
+    })
+    const first = await build(SECTION_INPUT)
+    const firstSources = [
+      ...first.artifact.supportingEvidence,
+      ...(first.artifact.geometryContent === undefined ? [] : [first.artifact.geometryContent]),
+    ]
+    const expectedHashes = firstSources.map(source => source.sha256)
+    const readHashes = () => firstSources.map(source => sha256Hex(readFileSync(join(caseDir, source.ref), 'utf8')))
+    expect(firstSources).toHaveLength(3)
+    expect(readHashes()).toEqual(expectedHashes)
+
+    const second = await build({ ...SECTION_INPUT, view_name: '修订视图' })
+    expect(second.artifactRef).not.toBe(first.artifactRef)
+    expect(readHashes()).toEqual(expectedHashes)
+  })
+
+  it('is idempotent for an unchanged input retry and keeps one current pointer', async () => {
+    const caseDir = makeTempDir()
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    const build = () => buildPdirFigureArtifact({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: SECTION_INPUT,
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename: 'fig1',
+      style,
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+    })
+    const first = await build()
+    const retry = await build()
+    expect(retry.artifactRef).toBe(first.artifactRef)
+    expect(retry.inputPath).toBe(first.inputPath)
+    expect(retry.geometryPath).toBe(first.geometryPath)
+    const pointer = JSON.parse(readFileSync(retry.currentPointerPath, 'utf8')) as {
+      artifactRef: string
+      artifactDigest: string
+      sources: { input: { ref: string; sha256: string } }
+    }
+    expect(pointer.artifactRef).toBe(first.artifactRef)
+    expect(pointer.artifactDigest).toBe(first.artifact.digests.artifactDigest)
+    expect(pointer.sources.input.ref).toMatch(/^figure-sources\/[0-9a-f]{64}\.input\.json$/)
+    const read = await readCurrentFigurePointer(caseDir, 1)
+    expect(read?.artifactRef).toBe(first.artifactRef)
+    expect(read?.sources.svg.sha256).toBe(first.svgSha256)
+  })
+
+  it('rejects the later concurrent build with a different content and preserves the winner', async () => {
+    const caseDir = makeTempDir()
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    const build = (viewName: string, filename: string) => buildPdirFigureArtifact({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: { ...SECTION_INPUT, view_name: viewName },
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename,
+      style,
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+    })
+    const outcomes = await Promise.allSettled([
+      build('并发修订甲', 'fig1'),
+      build('并发修订乙', 'fig1'),
+    ])
+    const fulfilled = outcomes.filter((entry): entry is PromiseFulfilledResult<Awaited<ReturnType<typeof build>>> =>
+      entry.status === 'fulfilled')
+    const rejected = outcomes.filter((entry): entry is PromiseRejectedResult => entry.status === 'rejected')
+    expect(fulfilled).toHaveLength(1)
+    expect(rejected).toHaveLength(1)
+    expect(rejected[0]?.reason).toMatchObject({ code: 'file_conflict' })
+    const winner = fulfilled[0]!.value
+    const pointer = JSON.parse(readFileSync(winner.currentPointerPath, 'utf8')) as { artifactRef: string }
+    expect(pointer.artifactRef).toBe(winner.artifactRef)
+    expect(readFileSync(winner.svgPath, 'utf8')).toBe(winner.svgText)
+    for (const source of [...winner.artifact.supportingEvidence, winner.artifact.geometryContent!]) {
+      expect(sha256Hex(readFileSync(join(caseDir, source.ref), 'utf8'))).toBe(source.sha256)
+    }
+  })
+
+  it('does not publish a current pointer when artifact storage fails after sources are written', async () => {
+    const caseDir = makeTempDir()
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    const base = {
+      caseId: CASE_ID,
+      figureNumber: 1,
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename: 'fig1',
+      style,
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals,
+      specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+    }
+    const first = await buildPdirFigureArtifact({ ...base, figureInput: SECTION_INPUT })
+    await expect(buildPdirFigureArtifact({
+      ...base,
+      figureInput: { ...SECTION_INPUT, view_name: '写入中断' },
+      store: {
+        putArtifact: () => Promise.reject(new Error('storage offline')),
+        putContentAddressed: () => Promise.reject(new Error('storage offline')),
+        getArtifact: () => Promise.reject(new Error('storage offline')),
+        listArtifacts: () => Promise.reject(new Error('storage offline')),
+      },
+    })).rejects.toThrow('storage offline')
+    const pointer = JSON.parse(readFileSync(first.currentPointerPath, 'utf8')) as { artifactRef: string }
+    expect(pointer.artifactRef).toBe(first.artifactRef)
+    expect(readFileSync(first.svgPath, 'utf8')).toBe(first.svgText)
+    expect(readdirSync(join(caseDir, '04-撰写')).filter(name => name.endsWith('.tmp'))).toEqual([])
+    for (const source of [...first.artifact.supportingEvidence, first.artifact.geometryContent!]) {
+      expect(sha256Hex(readFileSync(join(caseDir, source.ref), 'utf8'))).toBe(source.sha256)
+    }
+  })
+
+  it('rejects a stale semantic receipt after technical content changes', async () => {
+    const caseDir = makeTempDir()
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'electrical.circuit' })
+    let approvedSemanticDigest: string | undefined
+    const boundApprovals: ApprovalReceiptVerifier = {
+      verify: (request) => {
+        if (request.expected.scope === 'figure-semantic') {
+          if (approvedSemanticDigest !== undefined && request.expected.semanticDigest !== approvedSemanticDigest) {
+            return Promise.reject(new Error('semantic receipt does not cover changed figure'))
+          }
+          approvedSemanticDigest = request.expected.semanticDigest
+        }
+        return Promise.resolve({
+          receiptRef: request.receiptRef,
+          issuer: 'host',
+          decision: 'approved' as const,
+        })
+      },
+    }
+    const build = (figureInput: Record<string, JsonValue>) => buildPdirFigureArtifact({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput,
+      typeId: 'electrical.circuit',
+      caseDir,
+      outputDir: join(caseDir, '04-撰写'),
+      filename: 'fig1',
+      style,
+      fontName: 'Helvetica',
+      dotEngine: 'dot',
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      receiptRef: RECEIPT_REF,
+      approvals: boundApprovals,
+      specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
+    })
+    await build(SECTION_INPUT)
+    await expect(build({ ...SECTION_INPUT, view_name: '技术内容变化' }))
+      .rejects.toThrow(/semantic receipt does not cover changed figure/u)
   })
 
   it('solves and renders a Graphviz type through the injected layout renderer', async () => {
@@ -236,8 +464,9 @@ describe('PDIR artifact build', () => {
       })
       expect(String(built.figureId)).toBe('fig-1A')
       expect(built.svgPath).toMatch(/fig1A\.pdir\.svg$/u)
-      expect(built.inputPath).toMatch(/fig1A\.input\.json$/u)
-      expect(built.geometryPath).toMatch(/fig1A\.geometry\.json$/u)
+      expect(built.inputPath).toMatch(/figure-sources\/[0-9a-f]{64}\.input\.json$/u)
+      expect(built.geometryPath).toMatch(/figure-sources\/[0-9a-f]{64}\.geometry\.json$/u)
+      expect(built.currentPointerPath).toMatch(/figure-sources\/current\/fig1A\.json$/u)
       const input = JSON.parse(readFileSync(built.inputPath, 'utf8')) as Record<string, unknown>
       expect(input.panel_suffix).toBe('A')
       expect(input.figure_number).toBe(1)
@@ -320,7 +549,7 @@ describe('PDIR artifact build', () => {
       })
       // 视图片段原样进入成品 SVG，而不是只剩落版外框。
       expect(built.svgText).toContain('<rect x="0" y="0" width="10" height="10"/>')
-      expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/fig1\.geometry\.json$/)
+      expect(built.artifact.geometryContent?.ref).toMatch(/^figure-sources\/[0-9a-f]{64}\.geometry\.json$/)
       const checks = await buildPdirFigureChecks({
         caseDir,
         artifact: built.artifact,

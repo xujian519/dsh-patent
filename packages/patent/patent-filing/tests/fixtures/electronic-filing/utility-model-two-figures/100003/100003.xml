@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cn-application-body SYSTEM "/dtdandxsl/cn-application-body-20080416.dtd">
+<cn-application-body lang="zh" country="CN">
+<cn-drawings>
+<figure id="f1" num="1" figure-labels="图1"><img id="if1" he="20" wi="30" file="0001.jpg" img-format="jpg" img-content="drawing" orientation="portrait" inline="no"/></figure>
+<figure id="f2" num="2" figure-labels="图2"><img id="if2" he="30" wi="20" file="0002.jpg" img-format="jpg" img-content="drawing" orientation="portrait" inline="no"/></figure>
+</cn-drawings>
+</cn-application-body>

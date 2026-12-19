@@ -23,6 +23,7 @@ patent 组按历史迁移计划 `docs/sati-as-dsh-plugins-plan.md` 将 Sati 专�
 | [`patent-workflow/`](patent-workflow/README.zh.md) | 执行管线：workflow/flexible-plan/plantask 状态机 + HITL 审批。 | `patentWorkflow` |
 | [`patent-tools/`](patent-tools/README.zh.md) | 模型可见专利工具集（检索/元数据/法律状态/判例/撰写/渲染/规则检查/TRIZ 分析）。 | （注册于 `ctx.tools`） |
 | [`patent-teams/`](patent-teams/README.zh.md) | 持久多智能体团队：队长领导成员、依赖感知任务、邮箱消息、共享任务调度器。 | `patentTeams` |
+| [`patent-workbench/`](patent-workbench/README.zh.md) | 只读专利制图工作台 Host 服务：受限案件快照、不可变媒体与版本、可定位问题，经 Typert Remote 暴露。 | `patentWorkbench` |
 | [`patent-rule/`](patent-rule/README.zh.md) | 规则引擎、合规资产、`tools/post-execute` 输出门禁。 | （策略插件） |
 | [`patent-document/`](patent-document/README.zh.md) | 专利文书渲染：模板、品牌注入、PDF。 | （注册于 `ctx.tools`） |
 | [`patent-filing/`](patent-filing/README.zh.md) | 申请文件出件：模板反解体例、结构化内容成文 DOCX、体例与内容断言。 | （注册于 `ctx.tools`） |

@@ -1610,6 +1610,126 @@ describe('annotation render edges', () => {
     expect(svgText).toContain('<rect width="1" height="1"/>')
   })
 
+  it('serializes typed presentation attributes and omits hidden elements', () => {
+    const figure = renderFigure()
+    const base = {
+      owner: { kind: 'figure' as const, id: FIGURE },
+      appearance: { stylePointer: '/lineWidthsMm/thin' },
+      visibility: 'visible' as const,
+    }
+    const svgText = renderPdirGeometry({
+      version: 2,
+      figureId: FIGURE,
+      widthMm: 20,
+      heightMm: 10,
+      elements: [
+        {
+          ...base,
+          id: 'solid',
+          role: 'symbol',
+          fill: 'solid',
+          lineStyle: 'none',
+          shape: { kind: 'circle', center: { xMm: 2, yMm: 2 }, radiusMm: 1 },
+        },
+        {
+          ...base,
+          id: 'dashed',
+          role: 'edge',
+          fill: 'none',
+          lineStyle: 'dashed',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 3 }, to: { xMm: 5, yMm: 3 } },
+        },
+        {
+          ...base,
+          id: 'dotted',
+          role: 'edge',
+          fill: 'none',
+          lineStyle: 'dotted',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 4 }, to: { xMm: 5, yMm: 4 } },
+        },
+        {
+          ...base,
+          id: 'dash-dot',
+          role: 'centerline',
+          fill: 'none',
+          lineStyle: 'dash-dot',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 5 }, to: { xMm: 5, yMm: 5 } },
+        },
+        {
+          ...base,
+          id: 'hollow',
+          role: 'outline',
+          fill: 'none',
+          lineStyle: 'solid',
+          shape: {
+            kind: 'polyline',
+            points: [{ xMm: 6, yMm: 0 }, { xMm: 8, yMm: 0 }, { xMm: 8, yMm: 2 }],
+            closed: true,
+          },
+        },
+        {
+          ...base,
+          id: 'label',
+          role: 'numeral',
+          fill: 'solid',
+          lineStyle: 'none',
+          textAnchor: 'middle',
+          textDirection: 'vertical-up',
+          appearance: { stylePointer: '/fonts/bodyMm' },
+          shape: { kind: 'text', origin: { xMm: 10, yMm: 8 }, text: '中文' },
+        },
+        {
+          ...base,
+          id: 'hidden',
+          role: 'outline',
+          fill: 'solid',
+          lineStyle: 'none',
+          visibility: 'hidden',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+        },
+      ],
+      anchors: [],
+    }, figure, styleFor().style)
+    expect(svgText).toContain('<circle cx="2" cy="2" r="1" fill="#000000" stroke="none"')
+    expect(svgText).toContain('fill="none" stroke="#000000" stroke-dasharray="1.5 1"')
+    expect(svgText).toContain('fill="none" stroke="#000000" stroke-dasharray="0.5 1"')
+    expect(svgText).toContain('fill="none" stroke="#000000" stroke-dasharray="8 2 0.4 2"')
+    expect(svgText).toContain('<polygon points="6,0 8,0 8,2" fill="none" stroke="#000000"')
+    expect(svgText).toContain('text-anchor="middle" transform="rotate(-90 10 8)"')
+    expect(svgText).not.toContain('x1="0" y1="0" x2="1" y2="1"')
+  })
+
+  it('keeps legacy geometry rendering without fabricated attributes', () => {
+    const figure = renderFigure()
+    const svgText = renderPdirGeometry({
+      figureId: FIGURE,
+      widthMm: 20,
+      heightMm: 10,
+      elements: [
+        {
+          id: 'legacy-line',
+          owner: { kind: 'figure', id: FIGURE },
+          role: 'outline',
+          shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 1, yMm: 1 } },
+          appearance: { stylePointer: '/lineWidthsMm/thin' },
+        },
+        {
+          id: 'legacy-text',
+          owner: { kind: 'figure', id: FIGURE },
+          role: 'caption',
+          shape: { kind: 'text', origin: { xMm: 3, yMm: 4 }, text: '图1' },
+          appearance: { stylePointer: '/fonts/captionMm' },
+        },
+      ],
+      anchors: [],
+    }, figure, styleFor().style)
+    expect(svgText).toContain('fill="none" stroke="#000000" stroke-width="0.25" data-dsh-role="outline"')
+    expect(svgText).not.toContain('stroke-dasharray')
+    expect(svgText).toContain('<text x="3" y="4" fill="#000000" stroke="none"')
+    expect(svgText).not.toContain('text-anchor')
+    expect(svgText).not.toContain('transform="rotate')
+  })
+
   it('rejects invalid style pointers', () => {
     const figure = renderFigure()
     const element = {

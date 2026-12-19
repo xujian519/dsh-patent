@@ -112,6 +112,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-client-ui-model-selection` | no | Model selection over the shared model catalog, Session projection, and session.selectModel |
 | `@deepseek-ai/dsh-client-ui-open-in-app` | no | Session application submenus and native opening controls for directories and previewed files |
 | `@deepseek-ai/dsh-client-ui-patent-teams` | no | Patent-teams Conversation Node card and fixed Teams conversation view folded from patent-teams/* session events |
+| `@deepseek-ai/dsh-client-ui-patent-workbench` | no | Patent figure workbench view: cases, PDIR tree, immutable previews, located checks, restricted annotation edits, and re-approval |
 | `@deepseek-ai/dsh-client-ui-permission-presets` | no | Permission surfaces: a new-session default in General settings and a current-session /permission popup over the permissions projection |
 | `@deepseek-ai/dsh-client-ui-plan` | no | Plan mode controls, persistent transcript plan cards, and sidebar Markdown previews |
 | `@deepseek-ai/dsh-client-ui-plugin-catalog` | no | Read-only plugin discovery tab in Web Plugins settings: catalog sources, search, and install preview. |

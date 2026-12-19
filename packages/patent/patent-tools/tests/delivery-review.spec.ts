@@ -7,9 +7,28 @@ function svg(body: string, width = '100mm', height = '100mm', viewBox = '0 0 100
 }
 
 describe('checkFigureDelivery', () => {
-  it('位图/照片给出 figure-photo', () => {
+  it('位图容器不直接等同照片：无内容证据时报未评估的容器发现', () => {
     const findings = checkFigureDelivery(svg('<image href="photo.png" width="10" height="10"/>'))
-    expect(findings.map(finding => finding.check)).toContain('figure-photo')
+    expect(findings.map(finding => finding.check)).toContain('figure-raster-container')
+    expect(findings.some(finding => finding.check === 'figure-photo')).toBe(false)
+    expect(findings.find(finding => finding.check === 'figure-raster-container')?.notAssessed).toBe(true)
+  })
+
+  it('明确内容证据为照片时按申请类型给出 figure-photo，线稿不报', () => {
+    const photoSvg = svg('<image href="photo.png" width="10" height="10"/>')
+    const photo = checkFigureDelivery(photoSvg, {
+      patentType: 'utility_model',
+      figureContent: { content: 'structure', source: 'photo', purpose: '整体结构图' },
+    }).find(finding => finding.check === 'figure-photo')
+    expect(photo?.notAssessed).toBeUndefined()
+    expect(photo?.advisory).toBeUndefined()
+    expect(photo?.message).toContain('形状、构造')
+
+    const lineArt = checkFigureDelivery(photoSvg, {
+      patentType: 'utility_model',
+      figureContent: { content: 'structure', source: 'line-art', purpose: '整体结构图' },
+    })
+    expect(lineArt).toEqual([])
   })
 
   it('横向图纸给出 figure-orientation', () => {
@@ -110,13 +129,22 @@ describe('checkFigureDelivery', () => {
 })
 
 describe('checkFigureDelivery：申请类型与目标法域口径', () => {
-  it('实用新型下照片为阻断级，发明下为提示级', () => {
+  it('实用新型下照片为阻断级，发明下为提示级，确认例外后放行', () => {
     const photo = svg('<image href="photo.png" width="10" height="10"/>')
-    const model = checkFigureDelivery(photo, { patentType: 'utility_model' }).find(finding => finding.check === 'figure-photo')
+    const content = { content: 'structure' as const, source: 'photo' as const, purpose: '整体结构图' }
+    const model = checkFigureDelivery(photo, { patentType: 'utility_model', figureContent: content })
+      .find(finding => finding.check === 'figure-photo')
     expect(model?.advisory).toBeUndefined()
     expect(model?.message).toContain('形状、构造')
-    const invention = checkFigureDelivery(photo, { patentType: 'invention' }).find(finding => finding.check === 'figure-photo')
+    const invention = checkFigureDelivery(photo, { patentType: 'invention', figureContent: content })
+      .find(finding => finding.check === 'figure-photo')
     expect(invention?.advisory).toBe(true)
+    const exception = checkFigureDelivery(photo, {
+      patentType: 'utility_model',
+      figureContent: { ...content, photoExceptionConfirmed: true },
+    }).find(finding => finding.check === 'figure-photo')
+    expect(exception?.advisory).toBe(true)
+    expect(exception?.message).toContain('照片例外')
   })
 
   it('横向提示：中国法域给图顶朝左指引且阻断，pct 降为提示', () => {

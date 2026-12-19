@@ -147,6 +147,16 @@ export function verifyEvidenceSource(evidence: EvidenceRef, read?: SourceContent
 }
 
 /**
+ * 按 `章节#序号` 或 `[0012]` 定位解析重读来源中的段落正文。
+ * @param content - 重读的来源正文。
+ * @param paragraph - 段落定位串。
+ * @returns 解析到的段落文本；无法解析时为 undefined。
+ */
+export function resolveSpecificationParagraph(content: string, paragraph: string): string | undefined {
+  return locateParagraph(content, paragraph)
+}
+
+/**
  * 在重读内容中解析段落定位。
  *
  * 支持 `[0012]` 括号编号与 `章节#序号` 两种形式。`drawing`／`cad-model` 的

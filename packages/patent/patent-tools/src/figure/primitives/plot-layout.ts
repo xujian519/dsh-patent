@@ -56,6 +56,8 @@ export type PlotDiagramInput = {
   tickCount?: number
   /** 是否绘制网格线（细实线），默认 false。 */
   showGrid?: boolean
+  /** 数据来源（如实验记录、标准表格编号）；供领域复核核对曲线依据。 */
+  dataSource?: string
   /** 画布宽（毫米），默认 120。 */
   widthMm?: number
   /** 画布高（毫米），默认 80。 */

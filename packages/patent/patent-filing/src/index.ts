@@ -15,6 +15,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { resolveContentHygienePolicy } from './filing/content-hygiene.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
+import { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
 import type { FigureCaptionGate, FigureEvidenceGate, FilingPreflightGate } from './types.ts'
@@ -42,6 +43,36 @@ export {
 } from './filing/engine.ts'
 export type * from './filing/engine.ts'
 export { evaluateFigureEvidence } from './filing/figure-evidence.ts'
+export type {
+  SvgCaptionBinding,
+  SvgCaptionCheckOptions,
+  SvgCaptionCheckResult,
+  SvgCaptionEvidenceKind,
+  SvgCaptionIssue,
+  SvgCaptionIssueCode,
+  SvgCaptionStatus,
+} from './filing/svg-caption.ts'
+export type {
+  DocxDelivery,
+  DocxFigureCaption,
+  DocxFigureCaptionIssue,
+  DocxFigureCaptionIssueCode,
+  DocxFigureCaptionOptions,
+  DocxFigureCaptions,
+  DocxInvalidFigureCaption,
+  DocxMediaEntry,
+} from './filing/docx-media.ts'
+export type {
+  DocxDrawing,
+  DocxFigureInspection,
+  DocxFigureIssue,
+  DocxFigureObservation,
+  DocxFigurePreview,
+  DocxMediaLookup,
+  DocxRelationship,
+  DocxStructureIssue,
+  DocxStructureIssueCode,
+} from './filing/docx-figures.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
 export * from './filing/python.ts'
@@ -49,6 +80,7 @@ export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-pat
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
+export type { VerifyPatentElectronicDeliveryToolOptions } from './tool/verify-patent-electronic-delivery.ts'
 export { PatentFilingError } from './types.ts'
 export type * from './types.ts'
 
@@ -79,7 +111,8 @@ export interface Config {
   figureScale: number
   /**
    * 附图图号核验档位：`off` 不检查、`warning` 记入结果提示、`error` 拒绝成文。
-   * 默认 `warning`，下一版本改为 `error`。
+   * 核验按图序期望「图N」检查可见图号、隐藏/裁切/重复/改号，并区分 metadata 转路径线索与
+   * `captionInImage` 来源声明；无法证明的图记未评估。默认 `warning`，下一版本改为 `error`。
    */
   figureCaptionGate: FigureCaptionGate
   /**
@@ -178,4 +211,10 @@ export function apply(ctx: Context, config: Config): void {
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
   ctx.tools.register(createVerifyPatentFilingTool({ ...engineOptions }))
+  ctx.tools.register(createVerifyPatentElectronicDeliveryTool({
+    subprocess: ctx.subprocess,
+    resolveCwd,
+    ...(pythonPath === undefined ? {} : { pythonPath }),
+    timeoutMs,
+  }))
 }

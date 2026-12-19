@@ -24,7 +24,7 @@ import type {
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CIRCUIT_SYMBOL_KINDS } from '../circuit-diagram.ts'
 import { drawingTypeDefaults } from '../drawing-type.ts'
-import { STRUCTURE_VIEWS } from '../freecad-structure-script.ts'
+import { DEFAULT_STRUCTURE_VIEWS, STRUCTURE_VIEWS } from '../freecad-structure-script.ts'
 import type { StructureViewName } from '../freecad-structure-script.ts'
 import {
   DEFAULT_HATCH,
@@ -290,6 +290,7 @@ function readPlot(record: Record<string, unknown>): {
   readonly yRange?: SectionPoint
   readonly tickCount?: number
   readonly showGrid?: boolean
+  readonly dataSource?: string
 } {
   const plot = requireRecord(record.plot, PLOT_TYPE, 'plot')
   const series = requireArray(plot, 'series', PLOT_TYPE).map((entry, index) => {
@@ -311,6 +312,7 @@ function readPlot(record: Record<string, unknown>): {
   const yUnit = optionalString(plot, 'y_unit', PLOT_TYPE)
   const tickCount = optionalIntegerInRange(plot, 'tick_count', PLOT_TICK_COUNT_MIN, PLOT_TICK_COUNT_MAX, PLOT_TYPE)
   const showGrid = optionalBoolean(plot, 'show_grid', PLOT_TYPE)
+  const dataSource = optionalString(plot, 'data_source', PLOT_TYPE)
   return {
     series,
     xLabel: requireString(plot, 'x_label', PLOT_TYPE),
@@ -321,6 +323,7 @@ function readPlot(record: Record<string, unknown>): {
     ...(plot.y_range === undefined ? {} : { yRange: readPoint(plot.y_range, PLOT_TYPE, 'y_range') }),
     ...(tickCount === undefined ? {} : { tickCount }),
     ...(showGrid === undefined ? {} : { showGrid }),
+    ...(dataSource === undefined ? {} : { dataSource }),
   }
 }
 
@@ -344,6 +347,7 @@ function compilePlot(request: FigureTypeCompileRequest): FigureTypeCompileResult
       ...(plot.yRange === undefined ? {} : { yRange: plot.yRange }),
       ...(plot.tickCount === undefined ? {} : { tickCount: plot.tickCount }),
       ...(plot.showGrid === undefined ? {} : { showGrid: plot.showGrid }),
+      ...(plot.dataSource === undefined ? {} : { dataSource: plot.dataSource }),
     },
   }
   const issues = [evidenceIssue(request.figureId)]
@@ -385,6 +389,7 @@ function projectPlot(figure: PdirFigure): JsonValue {
       ...(payload.plot.yRange === undefined ? {} : { y_range: [payload.plot.yRange[0], payload.plot.yRange[1]] }),
       ...(payload.plot.tickCount === undefined ? {} : { tick_count: payload.plot.tickCount }),
       ...(payload.plot.showGrid === undefined ? {} : { show_grid: payload.plot.showGrid }),
+      ...(payload.plot.dataSource === undefined ? {} : { data_source: payload.plot.dataSource }),
     },
   }
 }
@@ -999,6 +1004,13 @@ function compileProjection(
 ): FigureTypeCompileResult {
   const record = inputRecord(request.input, typeId)
   const structure = readProjection(record, typeId, assembly)
+  const effectiveViews = structure.views ?? DEFAULT_STRUCTURE_VIEWS
+  if (structure.exploded === true && structure.details.length > 0) {
+    throw new PdirCompileError('invalid-input', `${typeId} 的 exploded 与 details 不能同时使用`)
+  }
+  if (structure.exploded === true && structure.modelPaths.length < 2) {
+    throw new PdirCompileError('invalid-input', `${typeId} 的 exploded 需要至少两个零件模型`)
+  }
   const prefix = `${assembly ? 'assembly' : 'structure'}_part_${sanitizedId(String(request.figureId), typeId)}`
   const numerals = new Map<string, string>()
   const calloutInputs = structure.callouts.map((callout, index) => {
@@ -1009,19 +1021,34 @@ function compileProjection(
   const { components, ids } = buildComponents(calloutInputs, numerals, typeId)
   const views: DrawingView[] = []
   const viewIds = new Map<string, ViewId>()
-  if (structure.views === undefined) {
-    views.push(primaryView(request.figureId, TYPE_TITLES[typeId]))
-  } else {
-    for (const [index, name] of structure.views.entries()) {
-      const id = brandString<ViewId>(`view:${request.figureId}:${name}`)
-      viewIds.set(name, id)
-      views.push({
-        id,
-        kind: index === 0 ? 'primary' : 'auxiliary',
-        name,
-        evidence: [],
-        projection: 'first-angle',
-      })
+  // 投影图型的 PDIR-S 必须登记实际投影的视图：缺省视图同样逐视图登记，求解器
+  // 才能把 manifest 的每个视图与件号锚点落到对应 PDIR 视图；载荷仍保留原始
+  // `views` 缺省，投影回旧输入时不擅自改写输入。
+  for (const [index, name] of effectiveViews.entries()) {
+    const id = brandString<ViewId>(`view:${request.figureId}:${name}`)
+    viewIds.set(name, id)
+    views.push({
+      id,
+      kind: index === 0 ? 'primary' : 'auxiliary',
+      name,
+      evidence: [],
+      projection: 'first-angle',
+    })
+  }
+  for (const detail of structure.details) {
+    if (!effectiveViews.includes(detail.base)) {
+      throw new PdirCompileError(
+        'invalid-input',
+        `${typeId} 的放大视图 base=${detail.base} 不在本次渲染的视图里（${effectiveViews.join('、')}）`,
+      )
+    }
+  }
+  for (const line of structure.centerlines) {
+    if (!effectiveViews.includes(line.view)) {
+      throw new PdirCompileError(
+        'invalid-input',
+        `${typeId} 的中心线 view=${line.view} 不在本次渲染的视图里（${effectiveViews.join('、')}）`,
+      )
     }
   }
   structure.details.forEach((detail, index) => {
@@ -1033,7 +1060,7 @@ function compileProjection(
       name: detail.reference ?? `detail-${String(index + 1)}`,
       evidence: [],
       projection: 'first-angle',
-      ...(baseView === undefined ? {} : { baseView }),
+      baseView: baseView as ViewId,
       ...(detail.scale === undefined ? {} : { scale: detail.scale }),
     })
   })

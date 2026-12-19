@@ -10,11 +10,14 @@
  */
 
 import { extractNameNumeralPairs } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCheckStatus, FigureContentKind, FilingPreflightFigureContent } from '@deepseek-ai/dsh-patent-core'
+import { assessFigureContent, figurePurposeClues } from '../figure/registry.ts'
+import type { FigureContentAssessment, FigureEvidenceGroup } from '../figure/registry.ts'
 import { claimSubjects } from './internal/claim-subjects.ts'
 import { drawingEntries, getDrawingSection } from './spec-figure-marks.ts'
 import { sectionBodies } from './spec-placeholder.ts'
 import type { PatentType } from './draft-claims.ts'
-import type { SpecViolation } from './spec-types.ts'
+import type { FigureAnalysisResult, SpecNotAssessed, SpecViolation } from './spec-types.ts'
 
 /**
  * A standard citation carries its number or a recognized code prefix. A bare
@@ -210,36 +213,253 @@ export function checkTermConsistency(text: string): SpecViolation[] {
   return violations
 }
 
-/**
- * 附图名里表示效果、性能或纯关系而不表示产品形状构造的词语。按图名匹配，
- * 命中其一即认为该幅不是结构图。物理量词只在跟「变化/分布/关系/曲线」时才计入：
- * 「压力容器结构图」是结构图，不能因为含「压力」而被当成性能图。
- */
-const NON_STRUCTURAL_FIGURE_NAME = /现有技术|对比文件|性能|效果|特性|曲线|变化图|关系图|(?:温度|湿度|压力|流量|浓度|转速)(?:变化|分布|关系|曲线|图)/
+/** 组件类型中能表达产品结构证据的取值。 */
+const STRUCTURAL_COMPONENT_KINDS: ReadonlySet<string> = new Set([
+  'mechanical', 'electrical', 'interface', 'sensor', 'actuator',
+])
+
+/** 连接关系中能表达产品结构证据的取值；流程、数据流与控制流不作为结构依据。 */
+const STRUCTURAL_RELATION_KINDS: ReadonlySet<string> = new Set([
+  'contains', 'supports', 'connects', 'drives', 'slides', 'rotates', 'coaxial', 'adjacent', 'electrical',
+])
+
+/** 实用新型附图内容评估结果；未评估与违规分开返回，供正式预检分别记录。 */
+export type UtilityModelFigureContentReport = {
+  /** 聚合四态结论。 */
+  readonly status: FigureCheckStatus
+  /** 已确定的规则违规（仅失败项）；图名线索与缺证不进入 violations。 */
+  readonly violations: readonly SpecViolation[]
+  /** 缺少结构化证据或识图不可用时的未评估项。 */
+  readonly notAssessed: readonly SpecNotAssessed[]
+  /** 逐图评估明细。 */
+  readonly assessments: readonly FigureContentAssessment[]
+}
 
 /**
- * A utility model needs drawings that show the claimed structure; prior-art
- * drawings or performance curves alone do not qualify.
+ * 从识图结果组件推断内容类别（仅在无图型时使用）。
+ * @param analysis - 附图分析结果。
+ * @returns 能由组件类型与关系类型推出的内容类别。
+ */
+function inferContentFromAnalysis(analysis: FigureAnalysisResult): FigureContentKind | undefined {
+  const components = analysis.components ?? []
+  const connections = analysis.connections ?? []
+  if (components.some(component => component.kind !== undefined && STRUCTURAL_COMPONENT_KINDS.has(component.kind))) {
+    return 'structure'
+  }
+  if (connections.some(connection => STRUCTURAL_RELATION_KINDS.has(connection.kind))) return 'structure'
+  return undefined
+}
+
+/**
+ * 把一幅图的识图结果转为内容评估输入。
+ * @param figureNumber - 图号。
+ * @param name - 附图说明中的图名（仅作线索）。
+ * @param analysis - 对应的识图结果。
+ * @returns 统一评估结果。
+ */
+function assessAnalysisFigure(
+  figureNumber: number,
+  name: string,
+  analysis: FigureAnalysisResult | undefined,
+): FigureContentAssessment {
+  if (analysis === undefined) {
+    return assessFigureContent({
+      figureNumber,
+      applicationType: 'utility_model',
+      purpose: name,
+    })
+  }
+  if (!analysis.usable) {
+    return assessFigureContent({
+      figureNumber,
+      applicationType: 'utility_model',
+      typeId: 'unknown',
+      purpose: name,
+    })
+  }
+  const components: FigureEvidenceGroup[] = (analysis.components ?? []).map(component => ({
+    id: component.refNumber,
+    evidence: [{ locator: component.name ?? component.refNumber }],
+  }))
+  const relations: FigureEvidenceGroup[] = (analysis.connections ?? []).map(connection => ({
+    id: `${connection.source}->${connection.target}`,
+    evidence: [{ locator: connection.kind }],
+  }))
+  const inferred = analysis.figureType === undefined || analysis.figureType.trim() === ''
+    ? inferContentFromAnalysis(analysis)
+    : undefined
+  return assessFigureContent({
+    figureNumber,
+    applicationType: 'utility_model',
+    ...(analysis.figureType === undefined ? {} : { typeId: analysis.figureType }),
+    ...(inferred === undefined ? {} : { content: inferred }),
+    // 识图结果不携带来源类别；显式记 unknown，让结构/电路图等待线稿或 CAD 来源证据。
+    source: 'unknown',
+    purpose: name,
+    ...(components.length === 0 ? {} : { components }),
+    ...(relations.length === 0 ? {} : { relations }),
+  })
+}
+
+/**
+ * 评估实用新型附图是否表达受保护产品的形状、构造。
+ *
+ * 图型与结构化证据（组件、视图、关系）决定结论；图名正则只保留为线索，用于在缺证
+ * 时提示人工复核，不单独判违法。只有流程图、改名性能图或明确非结构图型才判失败；
+ * 结构图型缺来源或证据记 `not_assessed`，既不误放行也不伪造确定性违法结论。
+ * @param text - 说明书文本。
+ * @param patentType - 申请类型；非实用新型不检查。
+ * @param figureAnalysis - 识图结果（可选）；缺省时无法证明结构，记未评估。
+ * @returns 四态结论、违规与未评估项。
+ */
+export function evaluateUtilityModelFigureContent(
+  text: string,
+  patentType: PatentType | undefined,
+  figureAnalysis?: readonly FigureAnalysisResult[],
+): UtilityModelFigureContentReport {
+  if (patentType !== 'utility_model') {
+    return { status: 'not_applicable', violations: [], notAssessed: [], assessments: [] }
+  }
+  const entries = drawingEntries(getDrawingSection(text))
+  const analysis = figureAnalysis ?? []
+  if (entries.length === 0 && analysis.length === 0) {
+    return { status: 'not_applicable', violations: [], notAssessed: [], assessments: [] }
+  }
+  const count = Math.max(entries.length, analysis.length)
+  const assessments: FigureContentAssessment[] = []
+  for (let index = 0; index < count; index += 1) {
+    const figureNumber = index + 1
+    const name = entries[index]?.name.trim() ?? ''
+    const found = analysis.find(item => (item.figureNumber ?? index + 1) === figureNumber) ?? analysis[index]
+    const base = assessAnalysisFigure(figureNumber, name, found)
+    if (found !== undefined && !found.usable) {
+      assessments.push({
+        ...base,
+        status: 'not_assessed',
+        findings: [{
+          rule: 'figure-shape-structure',
+          status: 'not_assessed',
+          message: `图 ${String(figureNumber)} 的图面分析不可用：结构表达未评估，需人工复核`,
+        }],
+        reason: `图 ${String(figureNumber)} 的图面分析不可用：结构表达未评估，需人工复核`,
+      })
+      continue
+    }
+    assessments.push(base)
+  }
+  const failed = assessments.filter(assessment => assessment.status === 'failed')
+  const unassessed = assessments.filter(assessment => assessment.status === 'not_assessed')
+  const violations: SpecViolation[] = []
+  if (failed.length > 0) {
+    const messages = failed.map(assessment => assessment.reason)
+    violations.push({
+      rule: 'utility_model_figure_content',
+      family: 'figures',
+      severity: 'warning',
+      section: '附图说明',
+      message: `${messages.join('；')}（《专利审查指南》第一部分第二章 7.3）`,
+      suggestion: '补充表示产品形状、构造的结构视图（主视图、剖视图、爆炸图等），删除或标注现有技术图与流程图',
+    })
+  }
+  const notAssessed: SpecNotAssessed[] = []
+  const reasons = [...failed, ...unassessed]
+    .flatMap((assessment) => {
+      if (assessment.status === 'not_assessed') return [assessment.reason]
+      return assessment.findings
+        .filter(item => item.status === 'failed')
+        .map(item => item.message)
+    })
+  if (unassessed.length > 0) {
+    const clues = entries.map(entry => entry.name.trim()).filter((name) => {
+      const hint = figurePurposeClues(name)
+      return hint.effect || hint.process
+    })
+    const clueNote = clues.length > 0
+      ? `；图名线索（${clues.join('、')}）仅作提示，不单独定论`
+      : ''
+    notAssessed.push({
+      id: 'figure-structure-expression',
+      label: '实用新型结构表达',
+      reason: `${[...new Set(reasons)].join('；')}${clueNote}`,
+      blocking: true,
+    })
+  }
+  const status: FigureCheckStatus = failed.length > 0 ? 'failed' : 'not_assessed'
+  return { status, violations, notAssessed, assessments }
+}
+
+/**
+ * 从同案 PDIR artifact 汇总的逐图评估生成实用新型结构表达结论。
+ *
+ * 已评估的 `structureStatus` 来自 `assessFigureContent`（PDIR 类型、来源与部件/视图/关系
+ * 证据）；图名仍只作为线索附在未评估原因中。任一幅图通过即满足「至少一幅表示形状构造」，
+ * 全部失败时报告确定性违规，只有未评估时记未评估项。
+ * @param text - 说明书文本。
+ * @param patentType - 申请类型；非实用新型不检查。
+ * @param contents - 逐图内容、来源、用途与结构表达评估。
+ * @returns 四态结论、违规与未评估项。
+ */
+export function evaluateUtilityModelFigureContents(
+  text: string,
+  patentType: PatentType | undefined,
+  contents: readonly FilingPreflightFigureContent[],
+): UtilityModelFigureContentReport {
+  if (patentType !== 'utility_model') {
+    return { status: 'not_applicable', violations: [], notAssessed: [], assessments: [] }
+  }
+  if (contents.length === 0) {
+    return evaluateUtilityModelFigureContent(text, patentType)
+  }
+  const names = drawingEntries(getDrawingSection(text))
+    .map(entry => entry.name.trim())
+    .filter(name => name.length > 0)
+  const clues = names.filter((name) => {
+    const hint = figurePurposeClues(name)
+    return hint.effect || hint.process
+  })
+  const clueNote = clues.length > 0 ? `；图名线索（${clues.join('、')}）仅作提示，不单独定论` : ''
+  const passed = contents.filter(entry => entry.structureStatus === 'passed')
+  if (passed.length > 0) {
+    return { status: 'passed', violations: [], notAssessed: [], assessments: [] }
+  }
+  const failed = contents.filter(entry => entry.structureStatus === 'failed')
+  const unassessed = contents.filter(entry => entry.structureStatus === 'not_assessed')
+  const violations: SpecViolation[] = failed.length === 0
+    ? []
+    : [{
+      rule: 'utility_model_figure_content',
+      family: 'figures',
+      severity: 'warning',
+      section: '附图说明',
+      message: `${failed.map(entry => entry.reason).join('；')}${clueNote}（《专利审查指南》第一部分第二章 7.3）`,
+      suggestion: '补充表示产品形状、构造的结构视图（主视图、剖视图、爆炸图等），删除或标注现有技术图与流程图',
+    }]
+  const notAssessed: SpecNotAssessed[] = [{
+    id: 'figure-structure-expression',
+    label: '实用新型结构表达',
+    reason: `${[...unassessed.map(entry => entry.reason), ...failed.map(entry => entry.reason)].join('；')}${clueNote}`,
+    blocking: true,
+  }]
+  const status: FigureCheckStatus = failed.length > 0 ? 'failed' : 'not_assessed'
+  return { status, violations, notAssessed, assessments: [] }
+}
+
+/**
+ * 实用新型附图内容检查的便捷入口，仅返回已确定的违规。
+ *
+ * 图名正则降为线索：缺结构化图面分析时不再依据图名直接报违法，而是由
+ * {@link evaluateUtilityModelFigureContent} 返回未评估项。
  * @param text - the specification text.
  * @param patentType - the application type; other types are not checked.
- * @returns one warning when every drawing entry names a prior-art, effect, or curve figure.
+ * @param figureAnalysis - 识图结果（可选）。
+ * @returns 已确定的违规；缺证由调用方从评估结果取未评估项。
  */
-export function checkUtilityModelFigureContent(text: string, patentType: PatentType | undefined): SpecViolation[] {
-  if (patentType !== 'utility_model') return []
-  const entries = drawingEntries(getDrawingSection(text))
-  const names = entries.map(entry => entry.name.trim()).filter(name => name.length > 0)
-  if (names.length === 0) return []
-  // 判据是存在性：只要有一幅图不落在非结构词表内（如「整体结构图」「A-A 剖视图」）就放过；
-  // 全部命中才说明附图没有表示形状构造。
-  if (names.some(name => !NON_STRUCTURAL_FIGURE_NAME.test(name))) return []
-  return [{
-    rule: 'utility_model_figure_content',
-    family: 'figures',
-    severity: 'warning',
-    section: '附图说明',
-    message: '实用新型的附图均为现有技术图或性能曲线图：应提交表示要求保护的产品的形状、构造的附图（《专利审查指南》第一部分第二章 7.3）',
-    suggestion: '补充产品的结构视图（主视图、剖视图、爆炸图等），删除或标注现有技术图',
-  }]
+export function checkUtilityModelFigureContent(
+  text: string,
+  patentType: PatentType | undefined,
+  figureAnalysis?: readonly FigureAnalysisResult[],
+): SpecViolation[] {
+  return [...evaluateUtilityModelFigureContent(text, patentType, figureAnalysis).violations]
 }
 
 /** 权利要求主题名称落在末尾的方法或工艺表述（实用新型不含方法主题）。 */

@@ -5,8 +5,8 @@
  * 输入重新解析，也不保留 `LegacyExpectation`。摘要辅助同时供影子 artifact v2
  * 复用，读取方必须能由内容重算同一结果。
  *
- * `figureSourceDigest` 覆盖 PDIR 已带完整摘要的 `SourceContentRef`；结构线稿与
- * 剖视的来源文件内容绑定由后续来源完整性阶段补齐，当前不把文件路径冒充内容摘要。
+ * `figureSourceDigest` 覆盖 PDIR 已带完整摘要的 `SourceContentRef`，包含按载荷
+ * 模型路径对齐的 CAD 模型内容摘要；文件路径本身不当作内容摘要。
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/expectation
  */
 
@@ -167,7 +167,7 @@ export function figureSourceDigest(pdir: PdirSemantic, figure: PdirFigure): stri
   return contentDigest({
     typeId: figure.typeId,
     payload: figure.payload,
-    sources: collectFigureSources(figure),
+    sources: collectFigureSources(figure, pdir.document),
     numerals,
   })
 }
@@ -269,7 +269,7 @@ function extractionIncomplete(figure: PdirFigure): boolean {
  * @returns 去重后的来源引用。
  * @throws PdirCompileError 同一引用出现不同摘要或媒体类型时。
  */
-function collectFigureSources(figure: PdirFigure): readonly SourceContentRef[] {
+function collectFigureSources(figure: PdirFigure, document: PdirDocument): readonly SourceContentRef[] {
   const sources = new Map<string, SourceContentRef>()
   const add = (source: SourceContentRef): void => {
     addSourceRef(sources, source, 'invalid-pdir')
@@ -280,5 +280,21 @@ function collectFigureSources(figure: PdirFigure): readonly SourceContentRef[] {
   if ('sourceContent' in figure.payload) {
     add(figure.payload.sourceContent)
   }
+  // CAD 模型内容摘要按载荷里的模型路径对齐；模型字节变化会改变单图来源摘要。
+  const modelPaths = new Set(figureModelPaths(figure))
+  for (const source of document.sources) {
+    if (modelPaths.has(source.ref)) add(source)
+  }
   return [...sources.values()].sort((left, right) => left.ref.localeCompare(right.ref, 'en'))
+}
+
+/** 读出图载荷引用的 CAD 模型路径；没有模型来源时为空数组。 */
+function figureModelPaths(figure: PdirFigure): readonly string[] {
+  if ('structure' in figure.payload) return figure.payload.structure.modelPaths
+  if ('assembly' in figure.payload) return figure.payload.assembly.modelPaths
+  if ('cross_section' in figure.payload) {
+    const source = figure.payload.cross_section.source
+    return source === undefined ? [] : [source.modelPath]
+  }
+  return []
 }

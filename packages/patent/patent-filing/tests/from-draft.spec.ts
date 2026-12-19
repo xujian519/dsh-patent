@@ -114,6 +114,14 @@ describe('contentFromDraft', () => {
     expect(contentFromDraft(specDraft({ abstractFigure: '2' })).abstractFigureIndex).toBe(1)
   })
 
+  it('figureContents 原样下传', () => {
+    const entries = [
+      { content: 'structure' as const, source: 'line-art' as const, purpose: '整体结构图' },
+      { content: 'structure' as const, source: 'line-art' as const, purpose: '剖视图' },
+    ]
+    expect(contentFromDraft(specDraft({ figureContents: entries })).figureContents).toEqual(entries)
+  })
+
   it('无附图草案省略附图说明章节与摘要附图下标', () => {
     const draft = specDraft({
       figureFiles: [],

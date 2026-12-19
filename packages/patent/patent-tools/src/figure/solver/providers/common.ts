@@ -2,8 +2,9 @@
  * 直绘图型 Solver 提供方的共用映射：把布局中间层的毫米图元转成 PDIR-G，
  * 解析归属、视图与图元 id，并把布局锚点补成逐视图锚点。
  *
- * 映射只读布局结果，不重新计算坐标；渲染所需的样式以 `appearance.stylePointer`
- * 记录，具体线宽与字号由渲染器按体例解析。
+ * 映射只读布局结果，不重新计算坐标；渲染所需的数值以 `appearance.stylePointer`
+ * 记录，具体线宽与字号由渲染器按体例解析；填充、线型、文字锚点、方向与可见性
+ * 由 {@link primitivePresentation} 与遮挡判定共享同一份推导。
  * @module @deepseek-ai/dsh-patent-tools/figure/solver/providers/common
  */
 
@@ -27,6 +28,7 @@ import { TERMINAL_FINDING_CODES } from '../../primitives/terminal.ts'
 import type { TerminalFinding } from '../../primitives/terminal.ts'
 import { fmt } from '../../primitives/vector-figure.ts'
 import { viewNameHeader } from '../../primitives/vector-view-name.ts'
+import { primitivePresentation } from './presentation.ts'
 import type {
   LayoutAnchor,
   LayoutOwnerKey,
@@ -245,6 +247,7 @@ function geometryOf(
     role: meta.role,
     ...(meta.hatchGroup === undefined ? {} : { hatchGroup: meta.hatchGroup }),
     appearance: { stylePointer: meta.stylePointer ?? STYLE_BY_ROLE[meta.role] },
+    ...primitivePresentation(primitive),
   }
   const rotate = (point: LayoutPoint): LayoutPoint =>
     transform === undefined ? point : rotatePoint(point, transform.deg, transform.cx, transform.cy)
@@ -396,6 +399,7 @@ function anchorVisibility(
   let lastOwn = -1
   let lastOwnCovering = -1
   for (const [index, primitive] of primitives.entries()) {
+    if (hiddenPrimitive(primitive)) continue
     if (primitive.owner?.kind !== 'component' || primitive.owner.index !== componentIndex) continue
     lastOwn = index
     if (filledPrimitiveContains(primitive, point)) lastOwnCovering = index
@@ -407,6 +411,7 @@ function anchorVisibility(
   for (let index = boundary + 1; index < primitives.length; index += 1) {
     // oxlint-disable-next-line typescript/no-non-null-assertion -- the loop bounds index inside primitives
     const primitive = primitives[index]!
+    if (hiddenPrimitive(primitive)) continue
     if (primitive.owner?.kind !== 'component' || primitive.owner.index === componentIndex) continue
     if (filledPrimitiveContains(primitive, point)) return 'occluded'
   }
@@ -414,10 +419,20 @@ function anchorVisibility(
 }
 
 /**
- * 闭合图元是否包含一个点。
+ * 图元是否隐藏而不参与绘制顺序。
+ * @param primitive - 布局图元。
+ * @returns 隐藏时 true。
+ */
+function hiddenPrimitive(primitive: VectorPrimitive): boolean {
+  if (primitive.kind === 'group' || primitive.kind === 'inline') return primitive.visibility === 'hidden'
+  return primitivePresentation(primitive).visibility === 'hidden'
+}
+
+/**
+ * 实心闭合图元是否包含一个点。
  *
- * PDIR-G 不携带 fill 属性，闭合图元按实心处理：后绘制的部件盖住先前锚点时，
- * 该锚点不可见。线、折线、路径、文字与 raw 片段不遮挡。
+ * 只有与渲染共享的 `fill: 'solid'` 图元遮挡后续锚点；空心轮廓、线、折线、
+ * 路径、文字、隐藏图元与 raw 片段都不遮挡。
  * @param primitive - 布局图元。
  * @param point - 待判定点。
  * @returns 包含时 true。
@@ -425,15 +440,18 @@ function anchorVisibility(
 function filledPrimitiveContains(primitive: VectorPrimitive, point: LayoutPoint): boolean {
   switch (primitive.kind) {
     case 'circle':
-      return Math.hypot(primitive.cx - point.x, primitive.cy - point.y) <= primitive.r
+      return primitivePresentation(primitive).fill === 'solid'
+        && Math.hypot(primitive.cx - point.x, primitive.cy - point.y) <= primitive.r
     case 'rect':
-      return point.x >= primitive.x && point.x <= primitive.x + primitive.width
+      return primitivePresentation(primitive).fill === 'solid'
+        && point.x >= primitive.x && point.x <= primitive.x + primitive.width
         && point.y >= primitive.y && point.y <= primitive.y + primitive.height
     case 'polygon':
-      return pointInPolygon(primitive.points, point)
+      return primitivePresentation(primitive).fill === 'solid'
+        && pointInPolygon(primitive.points, point)
     case 'group':
     case 'inline':
-      return primitive.children.some(child => filledPrimitiveContains(child, point))
+      return primitive.children.some(child => !hiddenPrimitive(child) && filledPrimitiveContains(child, point))
     case 'line':
     case 'polyline':
     case 'path':
@@ -618,7 +636,7 @@ function attachViewNames(layout: VectorLayout, refs: LayoutRefs): { layout: Vect
         x: widthMm / 2,
         y: placement.textY,
         text: placement.text,
-        extra: '',
+        extra: 'text-anchor="middle" fill="#000000" stroke="none"',
         owner: { kind: 'annotation', index: placement.ownerIndex },
         role: 'view-name',
       })

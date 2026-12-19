@@ -141,6 +141,7 @@
 | `plot.y_range` | `PDIR-S payload.plot.yRange` | `preserve` | `preserve` | 两元素范围 |
 | `plot.tick_count` | `PDIR-S payload.plot.tickCount` | `preserve` | `n/a` | 刻度数 |
 | `plot.show_grid` | `PDIR-S payload.plot.showGrid` | `preserve` | `n/a` | 网格开关 |
+| `plot.data_source` | `PDIR-S payload.plot.dataSource` | `preserve` | `n/a` | 数据来源（领域复核核对曲线依据） |
 | `plot.width_mm` | `restored:sheet-options` | `preserve` | `n/a` | 画布尺寸，不进入语义 |
 | `plot.height_mm` | `restored:sheet-options` | `preserve` | `n/a` | 画布尺寸，不进入语义 |
 

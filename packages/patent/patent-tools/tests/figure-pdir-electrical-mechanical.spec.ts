@@ -149,6 +149,7 @@ const PLOT_INPUT = {
     y_range: [0, 40],
     tick_count: 6,
     show_grid: true,
+    data_source: '实验记录',
     width_mm: 150,
     height_mm: 90,
   },
@@ -344,6 +345,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
         yRange: [0, 40],
         tickCount: 6,
         showGrid: true,
+        dataSource: '实验记录',
       },
     })
 
@@ -368,6 +370,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       yRange: [0, 40],
       tickCount: 6,
       showGrid: true,
+      dataSource: '实验记录',
     })
     const regenerated = buildPlotDiagram(plot)
     expect(regenerated.body).toBe(direct.body)
@@ -577,7 +580,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(payload.assembly.modelPaths).toEqual(['/tmp/a.step', '/tmp/b.step'])
     expect(payload.assembly.exploded).toBe(true)
     expect(result.figure.typeId).toBe('mechanical.assembly')
-    expect(result.figure.views[0]?.name).toBe('装配图')
+    expect(result.figure.views.map(view => view.name)).toEqual(['iso', 'front', 'top', 'right'])
     const projectedRecord = recordOf(projected)
     expect(projectedRecord.model_paths).toEqual(['/tmp/a.step', '/tmp/b.step'])
     expect(projectedRecord.model_path).toBeUndefined()
@@ -876,14 +879,15 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(recordOf(sectionsOf(projected).source).model_path).toBe('/tmp/part.brep')
   })
 
-  it('keeps structure details without a requested base view', () => {
+  it('binds structure details to the default rendered front view when views are omitted', () => {
     const { result, projected } = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, {
       model_path: '/tmp/a.brep',
       details: [{ base: 'front', center: [0, 0, 0], radius_mm: 1 }],
     })
-    expect(result.figure.views.map(view => view.name)).toEqual(['结构示意图', 'detail-1'])
-    expect(result.figure.views[1]?.baseView).toBeUndefined()
-    expect(result.figure.views[1]?.scale).toBeUndefined()
+    expect(result.figure.views.map(view => view.name)).toEqual(['iso', 'front', 'top', 'right', 'detail-1'])
+    const frontView = result.figure.views.find(view => view.name === 'front')
+    expect(result.figure.views[4]?.baseView).toBe(frontView?.id)
+    expect(result.figure.views[4]?.scale).toBeUndefined()
     const record = recordOf(projected)
     expect(record.model_path).toBe('/tmp/a.brep')
     expect(record.details).toEqual([{ base: 'front', center: [0, 0, 0], radius_mm: 1 }])
@@ -896,7 +900,7 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     })
     const projected = recordOf(MECHANICAL_STRUCTURE_PLUGIN.projectLegacy(result.figure, documentOf(result)))
     expect(projected.callouts).toEqual([{ numeral: '7' }])
-    expect(result.figure.views.map(view => view.name)).toEqual(['结构示意图'])
+    expect(result.figure.views.map(view => view.name)).toEqual(['iso', 'front', 'top', 'right'])
   })
 
   it('rejects inconsistent PDIR instead of projecting partial objects', () => {
@@ -1018,6 +1022,10 @@ describe('figure PDIR electrical and mechanical payloads', () => {
       [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step', '/tmp/b.step'], callouts: [{ numeral: '1' }] }, '件号 model 必填'],
       [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step', '/tmp/b.step'], callouts: [{ numeral: '1', model: 2 }] }, '件号 model 超出零件范围'],
       [MECHANICAL_ASSEMBLY_PLUGIN, { model_paths: ['/tmp/a.step', '/tmp/b.step'], exploded: true, details: [{ base: 'front', center: [0, 0, 0], radius_mm: 2 }] }, 'exploded 与 details 不能同时使用'],
+      [MECHANICAL_STRUCTURE_PLUGIN, { model_path: '/tmp/a.step', exploded: true, details: [{ base: 'front', center: [0, 0, 0], radius_mm: 2 }] }, 'exploded 与 details 不能同时使用'],
+      [MECHANICAL_STRUCTURE_PLUGIN, { model_path: '/tmp/a.step', exploded: true }, '至少两个零件模型'],
+      [MECHANICAL_STRUCTURE_PLUGIN, { model_path: '/tmp/a.step', views: ['front'], details: [{ base: 'top', center: [0, 0, 0], radius_mm: 2 }] }, '不在本次渲染的视图里'],
+      [MECHANICAL_STRUCTURE_PLUGIN, { model_path: '/tmp/a.step', views: ['front'], centerlines: [{ view: 'top', from: [0, 0], to: [1, 1] }] }, '不在本次渲染的视图里'],
     ]
     for (const [plugin, input, message] of failures) {
       expectCompileFailure(plugin, input, message)

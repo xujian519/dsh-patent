@@ -159,6 +159,16 @@ const PLAN_PARAMETER = {
           figureNumber: { type: 'integer', required: true, description: '案件内唯一的图号，从 1 起' },
           typeId: { type: 'string', required: true, description: '规范图型 id，不接受旧工具名' },
           purpose: { type: 'string', required: true, description: '表达目的，一句；进入附图说明' },
+          content: {
+            type: 'string',
+            enum: ['structure', 'circuit', 'effect', 'process', 'schematic', 'appearance', 'unknown'] as const,
+            description: '显式内容类别；缺省由图型推导',
+          },
+          source: {
+            type: 'string',
+            enum: ['cad-model', 'vector', 'line-art', 'raster-container', 'photo', 'unknown'] as const,
+            description: '图面来源；位图容器不等同照片',
+          },
           components: { type: 'array', required: true, items: { type: 'string' } },
           views: {
             type: 'array',
@@ -636,7 +646,12 @@ function reviewQuestion(args: RecordFigureReviewInput, prepared: PreparedReview)
 function planQuestion(args: RecordFigureReviewInput, plan: FigurePlanDraft, planDigest: string): string {
   const lines = [`为案件 ${args.case_id} 记录附图规划审批：`]
   for (const item of plan.items) {
-    lines.push(`- 图${item.figureNumber} ${item.typeId}：${item.purpose}`)
+    const details = [
+      ...(item.content === undefined ? [] : [`内容 ${item.content}`]),
+      ...(item.source === undefined ? [] : [`来源 ${item.source}`]),
+    ]
+    const suffix = details.length === 0 ? '' : `（${details.join('，')}）`
+    lines.push(`- 图${item.figureNumber} ${item.typeId}${suffix}：${item.purpose}`)
   }
   for (const exclusion of plan.excluded) {
     lines.push(`- 排除 ${exclusion.typeId}：${exclusion.reason}`)

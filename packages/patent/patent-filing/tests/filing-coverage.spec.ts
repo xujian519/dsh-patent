@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import {
   FigureCapabilityError,
   artifactRef as drawingArtifactRef,
@@ -25,6 +24,7 @@ import {
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import { fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 const signal = new AbortController().signal
 const VERIFY_OK_REPORT = JSON.stringify({
@@ -161,10 +161,7 @@ async function fixture(options: { manifest?: boolean } = {}): Promise<Fixture> {
   const docx = join(work, 'a.docx')
   const value = drawing()
   const media = { name: 'word/media/image1.png', sha256: sha('raster') }
-  writeFileSync(docx, zipSync({
-    '[Content_Types].xml': strToU8('<Types/>'),
-    'word/media/image1.png': strToU8('raster'),
-  }))
+  writeFileSync(docx, fixtureDocx({ figures: [{ bytes: 'raster' }] }))
   const manifest = buildFigureDeliveryManifest({
     caseId: 'case-1',
     figures: [{
@@ -176,6 +173,7 @@ async function fixture(options: { manifest?: boolean } = {}): Promise<Fixture> {
       sourceFigureKind: 'svg',
       preparedRasterSha256: sha('raster'),
     }],
+    abstractFigureNumber: 1,
     delivery: { docxSha256: sha(readFileSync(docx)), media: [media] },
   })
   if (options.manifest !== false) {

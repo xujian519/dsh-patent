@@ -11,10 +11,11 @@
 
 import { extractNameNumeralPairs } from '@deepseek-ai/dsh-patent-core'
 import type { FigureCheckStatus } from '@deepseek-ai/dsh-patent-core'
+import { checkClaimMarkReferences } from './claim-figure-coverage.ts'
+import type { ClaimMarkReferenceReport } from './claim-figure-coverage.ts'
 import {
   drawingEntries,
   drawingListedMarks,
-  extractClaimMarks,
   extractClaimNumeralRefs,
   figureNumbersIn,
   getDrawingSection,
@@ -160,6 +161,14 @@ export type FigureConsistencyEvaluation = {
   readonly tableNumerals: string[]
   /** 可用图面标号（按首次出现顺序）。 */
   readonly figureMarks: string[]
+  /** 权项引用附图标记的独立判定；不替代说明书支持或图面语义复核。 */
+  readonly claimMarkReferences: ClaimMarkReferenceReport
+  /**
+   * 说明书文字与图面标号双向对应的独立状态：悬空标号 error 为 `failed`，
+   * 图面分析不完整、缺少图面标号或缺少附图说明为 `not_assessed`，无说明书为
+   * `not_applicable`，其余为 `passed`。
+   */
+  readonly markCorrespondenceStatus: FigureCheckStatus
 }
 
 /** 与旧报告一致的图号连续性结论。 */
@@ -272,13 +281,16 @@ function drawingNumberFindings(
   return findings
 }
 
-/** 附图说明、图面、正文、权利要求与标号表之间的标号检查。 */
+/**
+ * 说明书文字与图面标号之间的双向标号检查。
+ *
+ * 图面标号必须在附图说明列出并在说明书正文提及；附图说明列出的标号必须在
+ * 图面存在。权利要求与标号表的出现不能证明说明书正文或图面提及。
+ */
 function markFindings(
   specification: string,
-  claims: string | undefined,
   figureMarks: readonly string[],
   analysisComplete: boolean,
-  tableNumerals: readonly string[],
 ): FigureConsistencyFinding[] {
   if (figureMarks.length === 0) return []
   const findings: FigureConsistencyFinding[] = []
@@ -294,21 +306,15 @@ function markFindings(
   if (unlisted.length > 0) {
     findings.push({ code: 'figure-mark-unlisted', severity: 'warning', refs: unlisted })
   }
-  const registered = new Set(tableNumerals)
-  const dangling = listedMarks.filter(mark => !figureSet.has(mark) && !registered.has(mark))
+  const dangling = listedMarks.filter(mark => !figureSet.has(mark))
   if (analysisComplete && dangling.length > 0) {
     findings.push({ code: 'figure-mark-dangling', severity: 'error', refs: dangling })
   }
 
   const outside = withoutDrawingSection(specification)
-  const unmentioned = figureMarks.filter(mark => !mentionedAsToken(outside, mark) && !mentionedAsToken(claims ?? '', mark))
+  const unmentioned = figureMarks.filter(mark => !mentionedAsToken(outside, mark))
   if (unmentioned.length > 0) {
     findings.push({ code: 'figure-mark-unmentioned', severity: 'warning', refs: unmentioned })
-  }
-  const claimed = extractClaimMarks(claims)
-  const claimedMissing = claimed.filter(mark => !figureSet.has(mark))
-  if (analysisComplete && claimedMissing.length > 0) {
-    findings.push({ code: 'claim-mark-not-on-figure', severity: 'warning', refs: claimedMissing })
   }
   return findings
 }
@@ -440,22 +446,37 @@ export function evaluateFigureConsistency(input: FigureConsistencyInput): Figure
 
   const specification = input.specification ?? ''
   const tableNumerals = tableNumeralsOf(input.numeralTable)
+  const claimMarkReferences = checkClaimMarkReferences(input.claims, input.figures ?? [])
   if (specification !== '') {
-    const marks = figureMarkOrder
     if (analysisUnusableCount > 0) {
       findings.push({ code: 'analysis-unusable', severity: 'warning', count: analysisUnusableCount })
     }
-    findings.push(...markFindings(
-      specification,
-      input.claims,
-      marks,
-      analysisUnusableCount === 0,
-      tableNumerals,
-    ))
+    findings.push(...markFindings(specification, figureMarkOrder, analysisUnusableCount === 0))
     findings.push(...drawingNumberFindings(specification, input.declaredDrawingCount))
     findings.push(...tableFindings(specification, tableNumerals))
   }
+  if (claimMarkReferences.status === 'failed') {
+    findings.push({
+      code: 'claim-mark-not-on-figure',
+      severity: 'warning',
+      refs: claimMarkReferences.missingMarks,
+    })
+  }
   findings.push(...figureMarkRegistrationFindings(figureMarkOrder, tableNumerals))
+  let markCorrespondenceStatus: FigureCheckStatus
+  if (specification === '') {
+    markCorrespondenceStatus = 'not_applicable'
+  } else if (
+    analysisUnusableCount > 0
+    || figureMarkOrder.length === 0
+    || findings.some(finding => finding.code === 'drawing-section-missing')
+  ) {
+    markCorrespondenceStatus = 'not_assessed'
+  } else if (findings.some(finding => finding.code === 'figure-mark-dangling')) {
+    markCorrespondenceStatus = 'failed'
+  } else {
+    markCorrespondenceStatus = 'passed'
+  }
 
   return {
     figureCount: figures.length,
@@ -470,6 +491,8 @@ export function evaluateFigureConsistency(input: FigureConsistencyInput): Figure
     bodyNumerals: [...new Set(extractNameNumeralPairs(specification).map(pair => pair.numeral.normalize('NFKC')))],
     tableNumerals,
     figureMarks: figureMarkOrder,
+    claimMarkReferences,
+    markCorrespondenceStatus,
   }
 }
 

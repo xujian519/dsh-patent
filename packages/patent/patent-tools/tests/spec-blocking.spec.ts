@@ -126,12 +126,27 @@ describe('validateSpecification 正式提交阻断口径', () => {
       patent_type: 'utility_model',
       has_drawings: true,
       drawing_count: 1,
-      ...FIGURE_INPUTS,
+      figure_analysis: [{
+        figureNumber: 1,
+        usable: true,
+        figureType: 'mechanical.section',
+        components: [{ refNumber: '1', name: '壳体', kind: 'mechanical' }],
+      }],
+      figure_contents: [{
+        figureNumber: 1,
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+        structureStatus: 'passed',
+        basis: ['component:1@壳体'],
+        reason: '结构图证据齐全',
+      }],
+      numeral_table: [],
     })
     expect(product.formalBlockingPassed).toBe(true)
   })
 
-  it('实用新型附图内容 warning 阻断正式提交，结构图放行', () => {
+  it('实用新型附图内容 warning 阻断正式提交，结构图放行，缺证据转未评估', () => {
     const effectText = [
       '## 技术领域',
       '本发明涉及一种检测装置。',
@@ -154,13 +169,29 @@ describe('validateSpecification 正式提交阻断口径', () => {
       patent_type: 'utility_model',
       has_drawings: true,
       drawing_count: 2,
-      figure_analysis: [{ figureNumber: 1, usable: true, components: [] }],
+      figure_analysis: [
+        { figureNumber: 1, usable: true, figureType: 'plot', components: [{ refNumber: '1', kind: 'mechanical' }] },
+        { figureNumber: 2, usable: true, figureType: 'mechanical.plot', components: [{ refNumber: '2', kind: 'mechanical' }] },
+      ],
       numeral_table: [],
     })
     const warning = bad.violations.find(v => v.rule === 'utility_model_figure_content')
     expect(warning?.severity).toBe('warning')
     expect(warning?.blocking).toBe(true)
     expect(bad.formalBlockingPassed).toBe(false)
+
+    const missingEvidence = validateSpecification({
+      text: VALID_SPEC,
+      title: '一种检测装置',
+      claims: '1. 一种检测装置，其特征在于：包括壳体。',
+      patent_type: 'utility_model',
+      has_drawings: true,
+      drawing_count: 1,
+      ...FIGURE_INPUTS,
+    })
+    expect(missingEvidence.violations.some(v => v.rule === 'utility_model_figure_content')).toBe(false)
+    expect(missingEvidence.not_assessed.some(item => item.id === 'figure-structure-expression' && item.blocking === true)).toBe(true)
+    expect(missingEvidence.formalBlockingPassed).toBe(false)
 
     const good = validateSpecification({
       text: VALID_SPEC,
@@ -169,7 +200,22 @@ describe('validateSpecification 正式提交阻断口径', () => {
       patent_type: 'utility_model',
       has_drawings: true,
       drawing_count: 1,
-      ...FIGURE_INPUTS,
+      figure_analysis: [{
+        figureNumber: 1,
+        usable: true,
+        figureType: 'mechanical.section',
+        components: [{ refNumber: '1', name: '壳体', kind: 'mechanical' }],
+      }],
+      figure_contents: [{
+        figureNumber: 1,
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+        structureStatus: 'passed',
+        basis: ['component:1@壳体'],
+        reason: '结构图证据齐全',
+      }],
+      numeral_table: [],
     })
     expect(good.violations.some(v => v.rule === 'utility_model_figure_content')).toBe(false)
     expect(good.formalBlockingPassed).toBe(true)

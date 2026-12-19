@@ -93,6 +93,9 @@
       "path": "../../host/plugin-inventory"
     },
     {
+      "path": "../../patent/patent-workbench"
+    },
+    {
       "path": "../../account/deepseek-account"
     },
     {

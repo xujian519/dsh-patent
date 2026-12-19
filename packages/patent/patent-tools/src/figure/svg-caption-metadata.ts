@@ -1,8 +1,9 @@
 /**
- * 附图根 `<metadata>` 证据：图号与关联标识映射表共用同一落点。
+ * 附图根 `<metadata>` 声明：图号转路径追踪与关联标识映射表共用同一落点。
  *
  * 图号本身是可见的 `<text data-dsh-role="caption">`；文字转路径会把它换成轮廓，
- * 之后只有这枚 metadata 还能说明「本图已有图号」，成文门禁据此核验。
+ * 这枚 metadata 只辅助追踪原图号。成文门禁仍要求可见图号与期望图号一致；纯
+ * metadata 没有图形证据时失败，带轮廓证据的图须验收绑定与最终图面复核通过。
  * @module @deepseek-ai/dsh-patent-tools/figure/svg-caption-metadata
  */
 
@@ -12,7 +13,7 @@ import { escapeXmlAttribute } from './vector-figure.ts'
 /** 一枚图号证据 metadata；自闭合与成对写法都覆盖。 */
 const CAPTION_METADATA = /<metadata\b[^>]*\bdata-dsh-caption\s*=\s*(?:"[^"]*"|'[^']*')[^>]*?(?:\/>|>[\s\S]*?<\/metadata>)/gi
 
-/** 落版生成的可见图号文本；重复落版时随证据一并剥离，避免出现两行「图1」。 */
+/** 落版生成的可见图号文本；重复落版时随追踪声明一并剥离，避免出现两行「图1」。 */
 const CAPTION_TEXT = /<text\b[^>]*\bdata-dsh-role\s*=\s*["']caption["'][^>]*>[\s\S]*?<\/text>/gi
 
 /**
@@ -40,6 +41,57 @@ export function findCaptionMetadata(svg: string): string | undefined {
  */
 export function stripCaptionMetadata(svg: string): string {
   return svg.replace(CAPTION_METADATA, '')
+}
+
+/**
+ * 读取 SVG 中全部图号 metadata 文本，按文档顺序返回。
+ * @param svg - SVG 文本。
+ * @returns 已解码的图号文本列表；没有时为空。
+ */
+export function captionMetadataValues(svg: string): string[] {
+  const captions: string[] = []
+  for (const match of svg.matchAll(/\bdata-dsh-caption\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const text = String(match[1] ?? match[2]).trim()
+    if (text !== '') captions.push(decodeCaptionEntities(text))
+  }
+  return captions
+}
+
+/** 解码图号属性中的常见 XML 实体。 */
+function decodeCaptionEntities(value: string): string {
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&')
+}
+
+/**
+ * 删除转路径后的图号轮廓：Inkscape 把 `<text>` 换成带 `aria-label` 的 `<path>`。
+ * 只删除 `aria-label` 与图号 metadata 完全一致的路径，保留其它带标签路径。
+ * @param svg - 含图号 metadata 的 SVG 文本。
+ * @returns 删除图号轮廓后的文本。
+ */
+export function stripOutlinedCaption(svg: string): string {
+  const captions = captionMetadataValues(svg)
+  if (captions.length === 0) return svg
+  return svg.replace(
+    /<path\b[^>]*\baria-label\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*\/?>/gi,
+    (tag, double: string | undefined, single: string | undefined) => {
+      const label = decodeCaptionEntities(String(double ?? single).trim())
+      return captions.includes(label) ? '' : tag
+    },
+  )
+}
+
+/**
+ * 剥离一次 SVG 中全部图号承载：可见 `<text>`、转路径轮廓与图号 metadata。
+ * @param svg - SVG 文本。
+ * @returns 不含图号承载的文本。
+ */
+export function stripCaptionEvidence(svg: string): string {
+  return stripCaptionMetadata(stripOutlinedCaption(stripCaptionText(svg)))
 }
 
 /**

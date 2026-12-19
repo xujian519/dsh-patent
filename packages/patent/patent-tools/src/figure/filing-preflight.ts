@@ -18,16 +18,16 @@ import {
 import type {
   CaseId,
   FilingPreflightFigureAnalysis,
+  FilingPreflightFigureContent,
   FilingPreflightInputs,
   FilingPreflightNumeral,
   FilingPreflightProvider,
   FilingPreflightReport,
-  LegacyDrawingArtifact,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { auditFilingDraft } from '../tool/internal/filing-form-audit.ts'
-import { readLegacyFigureInput } from './verification.ts'
+import { legacyFigureAnalysisReason, readFigureCaseFacts } from './case-facts.ts'
 
 /** 预检输入解析失败：由 resolveFigureInputs 捕获并转为缺失原因。 */
 function preflightInputError(message: string): FigureCapabilityError {
@@ -63,58 +63,6 @@ function parseArtifact(text: string, ref: string): VersionedDrawingArtifact {
   }
 }
 
-/** 从 PDIR artifact 解析图面标号与登记表。 */
-function derivePdirInputs(artifact: Extract<VersionedDrawingArtifact, { version: 2 }>): {
-  readonly analysis: FilingPreflightFigureAnalysis
-  readonly numerals: readonly FilingPreflightNumeral[]
-} {
-  const figure = artifact.pdir.figures.find(candidate => candidate.id === artifact.figureId)
-  /* v8 ignore next -- parseDrawingArtifactJson 已校验 artifact.figureId 存在于 pdir.figures */
-  if (figure === undefined) throw preflightInputError(`artifact 的 PDIR 中没有图 ${artifact.figureId}`)
-  const componentById = new Map(artifact.pdir.document.components.map(component => [component.id, component]))
-  const refs: { refNumber: string }[] = []
-  const seen = new Set<string>()
-  const add = (value: string | undefined): void => {
-    const trimmed = value?.trim() ?? ''
-    if (trimmed === '' || seen.has(trimmed)) return
-    seen.add(trimmed)
-    refs.push({ refNumber: trimmed })
-  }
-  for (const componentId of figure.components) add(componentById.get(componentId)?.numeral)
-  for (const annotation of figure.annotations) {
-    if (annotation.kind === 'numeral') add(annotation.text)
-  }
-  const numerals: FilingPreflightNumeral[] = []
-  const numeralSeen = new Set<string>()
-  for (const component of artifact.pdir.document.components) {
-    const numeral = component.numeral?.trim() ?? ''
-    if (numeral === '' || numeralSeen.has(numeral)) continue
-    numeralSeen.add(numeral)
-    numerals.push({ numeral })
-  }
-  return {
-    analysis: { figureNumber: artifact.figureNumber, usable: true, components: refs },
-    numerals,
-  }
-}
-
-/** 从 legacy artifact 的规范化输入解析标号分配；legacy 没有图面分析证据。 */
-async function deriveLegacyNumerals(
-  caseDir: string,
-  artifact: LegacyDrawingArtifact,
-): Promise<readonly FilingPreflightNumeral[]> {
-  const input = await readLegacyFigureInput(caseDir, artifact)
-  const numerals: FilingPreflightNumeral[] = []
-  const seen = new Set<string>()
-  for (const item of input.numerals ?? []) {
-    const numeral = item.numeral.trim()
-    if (numeral === '' || seen.has(numeral)) continue
-    seen.add(numeral)
-    numerals.push({ numeral })
-  }
-  return numerals
-}
-
 /**
  * 创建成文预检提供方。
  * @returns 可经 `patentFigureCapabilities.filingPreflight` 发布的提供方。
@@ -144,6 +92,7 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
         }
       }
       const analyses: FilingPreflightFigureAnalysis[] = []
+      const figureContents: FilingPreflightFigureContent[] = []
       const numerals: FilingPreflightNumeral[] = []
       const numeralSeen = new Set<string>()
       const legacyFigures: number[] = []
@@ -165,21 +114,17 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
             throw preflightInputError(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${caseId} 不一致`)
           }
           caseId = artifact.caseId
-          if (artifact.version === 1) {
+          const facts = await readFigureCaseFacts(caseDir, artifact)
+          if (facts.status === 'unavailable') {
             legacyFigures.push(binding.figureNumber)
-            for (const item of await deriveLegacyNumerals(caseDir, artifact)) {
-              if (numeralSeen.has(item.numeral)) continue
-              numeralSeen.add(item.numeral)
-              numerals.push(item)
-            }
           } else {
-            const derived = derivePdirInputs(artifact)
-            analyses.push(derived.analysis)
-            for (const item of derived.numerals) {
-              if (numeralSeen.has(item.numeral)) continue
-              numeralSeen.add(item.numeral)
-              numerals.push(item)
-            }
+            analyses.push(facts.analysis)
+            figureContents.push(facts.figureContent)
+          }
+          for (const item of facts.numerals) {
+            if (numeralSeen.has(item.numeral)) continue
+            numeralSeen.add(item.numeral)
+            numerals.push(item)
           }
         } catch (error) {
           return missingInputs(
@@ -189,20 +134,24 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
       }
       return {
         ...(analyses.length === 0 ? {} : { figureAnalysis: analyses }),
+        ...(figureContents.length === 0 ? {} : { figureContents }),
         numeralTable: numerals,
         missing: legacyFigures.length === 0
           ? []
           : [{
             id: 'figure-analysis',
             label: '图面标号一致性',
-            reason: `图 ${legacyFigures.join('、')} 的 legacy v1 制品只有标号分配表，没有图面标号分析结果，无法核验图面标号一致性；请改用 v2 PDIR 制品`,
+            reason: legacyFigureAnalysisReason(legacyFigures),
           }],
       }
     },
     auditDraft(request): FilingPreflightReport {
+      const acceptanceApplicationType = request.acceptanceApplicationType ?? request.inputs.acceptanceApplicationType
       return auditFilingDraft(request.draft, {
         ...(request.inputs.figureAnalysis === undefined ? {} : { figureAnalysis: request.inputs.figureAnalysis }),
+        ...(request.inputs.figureContents === undefined ? {} : { figureContents: request.inputs.figureContents }),
         ...(request.inputs.numeralTable === undefined ? {} : { numeralTable: request.inputs.numeralTable }),
+        ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
         missing: request.inputs.missing,
       })
     },

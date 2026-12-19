@@ -29,6 +29,7 @@ export const RENDER_CHECK_FINDING_CODES = [
 /** 交付复核产出的类别；只在 `verify_patent_figure` 的 `delivery_review` 下出现。 */
 export const DELIVERY_FINDING_CODES = [
   'figure-photo',
+  'figure-raster-container',
   'figure-orientation',
   'figure-frame',
   'figure-wording',
@@ -57,6 +58,8 @@ export type FigureFinding = {
   readonly message: string
   /** 提示级：报告但不阻断交付。 */
   readonly advisory?: boolean
+  /** 未评估：需人工确认；既不当作通过也不当作失败。 */
+  readonly notAssessed?: boolean
 }
 
 /** 生成侧对同一类别的处理方式。 */
@@ -88,6 +91,7 @@ export const FIGURE_FINDING_GENERATE_GATE: Readonly<Record<FigureFindingCode, {
   'sheet-underfill': { gate: 'report-only', reason: 'the finding is advisory, so strict mode keeps the generated file.' },
   'not-measured': { gate: 'fail-fast', reason: 'strict mode treats an unmeasured structure as not assessed and refuses delivery.' },
   'figure-photo': { gate: 'report-only', reason: 'delivery review runs only in verify; generate never enables it.' },
+  'figure-raster-container': { gate: 'report-only', reason: 'delivery review runs only in verify; generate never enables it.' },
   'figure-orientation': { gate: 'report-only', reason: 'delivery review runs only in verify; generate never enables it.' },
   'figure-frame': { gate: 'report-only', reason: 'delivery review runs only in verify; generate never enables it.' },
   'figure-wording': { gate: 'report-only', reason: 'delivery review runs only in verify; generate never enables it.' },

@@ -22,13 +22,16 @@ import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
 import { evaluateFigureEvidence } from '@deepseek-ai/dsh-patent-filing'
 import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
+import type { FigureLayoutSummary } from '../figure/figure-layout.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
 import { figureCaption, officeProfile, TARGET_OFFICES } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
-import { findCaptionMetadata } from '../figure/svg-caption-metadata.ts'
-import { parseDrawingSvg } from '../figure/submission-page.ts'
+import { captionMetadataValues, findCaptionMetadata } from '../figure/svg-caption-metadata.ts'
+import { captionFigureNumber, parseDrawingSvg, submissionRotationWarnings, visibleCaptionRange } from '../figure/submission-page.ts'
 import { buildAbstractFigure, buildFigureSheet } from '../figure/submission-sheet.ts'
 import type { SheetFigureInput } from '../figure/submission-sheet.ts'
+import { readRotation } from './figure-submission.ts'
+import { FIGURE_LAYOUT_SUMMARY_SCHEMA } from './figure-tool-schemas.ts'
 import { readSvgInput } from './internal/svg-input.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
@@ -86,6 +89,8 @@ export type AssemblePatentFiguresInput = {
   caption_gap_mm?: number
   /** 图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高。 */
   body_font_size?: number
+  /** 每幅图形绕各自版心中心顺时针旋转的角度（默认 0）；与单幅落版共用旋转口径。 */
+  rotate_deg?: number
   /** 为 true 时把每页再导出同名 PDF；需要 Inkscape 与 subprocess 服务。 */
   export_pdf?: boolean
 }
@@ -100,6 +105,10 @@ export type AssemblePatentFiguresPage = {
   figureNumbers: number[]
   /** 本页写上的图号文字（已自带图号的输入不重复标注）。 */
   captions: string[]
+  /** 本页实际可见的图号整数（含源图自带与本次写入）。 */
+  visibleFigureNumbers: number[]
+  /** 本页各幅的落版记录（策略为 `packed-sheet`）。 */
+  layouts: FigureLayoutSummary[]
   /** 导出的 PDF 路径；未导出时缺省。 */
   pdfPath?: string
   /** 导出的 PDF 绝对路径；未导出时缺省。 */
@@ -114,6 +123,8 @@ export type AssemblePatentFiguresAbstract = {
   absolutePath: string
   /** 缩略后的缩放比。 */
   pageScale: number
+  /** 摘要视图的落版记录；与同图主图页的原图引用相同、布局摘要不同。 */
+  layout: FigureLayoutSummary
   /** 缩略后正文数字/字母的字高（毫米）；未提供 body_font_size 时缺省。 */
   charHeightMm?: number
 }
@@ -146,9 +157,9 @@ const DESCRIPTION = [
   '',
   '页码不入图：拼版页不写页码、不写 `data-dsh-role="sheet-number"`，分页与连续页码由成文文档页脚或提交系统承载。产物文件名带页序（`figure-sheet-1.svg`…），这是排版顺序，不是图内页码。',
   '',
-  '输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。已自带图号（图号证据或 `data-dsh-role="caption"` 文本）的输入不再重复标注；已落版的 A4 页会被当作整页缩略图拼入，图内原有的页边距与图号会一并缩小。',
+  '输入应是未落版的图形 SVG（`generate_patent_figure` 传 `target_office: "none"`、直绘图型，或 `generate_structure_figure` 的视图片段）。源图自带可见图号时必须恰好一个且与该图序的目标写法一致（图1位置出现图99、重复图号或图1A/1B 均拒绝）；仅 metadata 不算可见图号，会剥离后按目标写法补标。已落版的主体页（A4 幅面或拼版页）与 40×60 毫米摘要视图会被拒绝：整页再次拼版会双重缩放、出现重复图号并裁边；请传图形本体。每页返回实际可见图号范围 `visibleFigureNumbers` 与逐幅落版记录 `layouts`（角色、策略、旋转、图号角色、留白、尺寸、原图引用与布局摘要）。',
   '',
-  '同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示。',
+  '同一页只拼方向一致的图形：竖向与横向混拼会拒绝，调用方应按方向分页或先统一旋转角。`rotate_deg`（0/90/180/270，默认 0）把每幅图形绕各自版心中心顺时针旋转，与单幅落版共用旋转口径；中国法域顺时针 90° 图顶朝右、180° 倒置，横放需要图顶朝左时用 270°。单幅按可绘图区等比缩放，放大上限 4 倍、缩小到 25% 以下给出提示；横长图与超高图按旋转后的占位等比适配，不会裁边。',
   '',
   '`abstract_figure` 给出图序时另写 `abstract-figure.svg`：把该图等比缩进 40×60 毫米版心（《专利审查指南》第二部分第二章 2.4），不画图号与页码；给 `body_font_size` 时按图内最小实测字号核算缩略后的字高，低于部署的 `figureMinCharHeightMm` 时提示。',
   '',
@@ -209,6 +220,11 @@ const PARAMETERS = {
     type: 'number',
     description: '图面正文字号（用户单位：DOT 为 pt、直绘为毫米），只用于核算落版字高与摘要附图可辨量',
   },
+  rotate_deg: {
+    type: 'integer',
+    enum: [0, 90, 180, 270],
+    description: '每幅图形绕各自版心中心顺时针旋转的角度（默认 0）：横长图配竖向版心时用 270（图顶朝左），落版宽高随之互换；图号仍落在图形正下方',
+  },
   export_pdf: {
     type: 'boolean',
     description: '默认 false：为 true 时用本机 Inkscape 把每页导出同名 PDF；需要 Inkscape 与 subprocess',
@@ -254,6 +270,16 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
                   required: true,
                   items: { type: 'string' },
                 },
+                visibleFigureNumbers: {
+                  type: 'array',
+                  required: true,
+                  items: { type: 'integer' },
+                },
+                layouts: {
+                  type: 'array',
+                  required: true,
+                  items: FIGURE_LAYOUT_SUMMARY_SCHEMA,
+                },
                 pdfPath: { type: 'string' },
                 pdfAbsolutePath: { type: 'string' },
               },
@@ -265,6 +291,7 @@ export function createAssemblePatentFiguresTool(deps: AssemblePatentFiguresDeps 
             properties: {
               ...FILE_PATH_PROPERTIES,
               pageScale: { type: 'number', required: true },
+              layout: { ...FIGURE_LAYOUT_SUMMARY_SCHEMA, required: true },
               charHeightMm: { type: 'number' },
             },
           },
@@ -412,6 +439,7 @@ async function runAssemble(
   const degraded = await checkAssembleEvidence(args, deps, cwd, exec, warnings)
   const office = args.target_office ?? deps.defaultOffice ?? 'cnipa'
   const profile = officeProfile(office)
+  const rotateDeg = readRotation(args.rotate_deg, 'assemble_patent_figures')
   const paperGapMinMm = deps.resolvePaperGapMinMm === undefined ? undefined : await deps.resolvePaperGapMinMm(office)
   const perSheet = args.figures_per_sheet ?? 1
   const abstractIndex = readAbstractIndex(args.abstract_figure, args.figures.length)
@@ -429,11 +457,28 @@ async function runAssemble(
   for (const [index, figure] of args.figures.entries()) {
     const source = await readSvgInput(figure.path, cwd, 'assemble_patent_figures')
     assertSheetSource(source.svg, figure.path)
-    const ownCaption = hasOwnCaption(source.svg)
-    sources.push({
-      ...source,
-      ...(ownCaption ? {} : captionFor(profile, index + 1, args.figures.length)),
-    })
+    const expectedNumber = index + 1
+    const expectedCaption = figureCaption(profile, expectedNumber, args.figures.length)
+    const ownVisible = visibleCaptionRange(source.svg, profile)
+    const ownCaptions = ownVisible.captions.length > 0 ? ownVisible.captions : captionMetadataValues(source.svg)
+    if (ownCaptions.length > 0) {
+      const matches = expectedCaption !== undefined
+        && ownCaptions.length === 1
+        && ownCaptions[0] === expectedCaption
+        && ownCaptions.every(caption => captionFigureNumber(profile, caption) === expectedNumber)
+      if (!matches) {
+        const found = ownCaptions.join('、')
+        const expected = expectedCaption ?? '本幅不标图号'
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `第 ${String(expectedNumber)} 幅源图自带可见图号「${found}」，与期望图号「${expected}」不一致或无法唯一识别；请在源图中改正或移除图号后重排（禁止图1A/1B 静默改号与重复图号）`,
+          { tool: 'assemble_patent_figures' },
+        )
+      }
+      sources.push({ ...source })
+    } else {
+      sources.push({ ...source, ...captionFor(profile, expectedNumber, args.figures.length) })
+    }
   }
 
   const pageCount = Math.ceil(sources.length / perSheet)
@@ -446,6 +491,7 @@ async function runAssemble(
       captionFontMm: args.caption_font_mm,
       captionGapMm: args.caption_gap_mm,
       bodyFontSize: args.body_font_size,
+      rotateDeg,
       paperGapMinMm,
     })
     warnings.push(...sheet.warnings.map(warning => `第${String(pageIndex + 1)}页：${warning}`))
@@ -456,6 +502,8 @@ async function runAssemble(
       absolutePath: pagePath,
       figureNumbers: chunk.map((_source, offset) => pageIndex * perSheet + offset + 1),
       captions: sheet.captions,
+      visibleFigureNumbers: [...sheet.visibleFigureNumbers],
+      layouts: [...sheet.layouts],
     }
     if (args.export_pdf === true) {
       const pdfPath = resolve(outputDir, `figure-sheet-${String(pageIndex + 1)}.pdf`)
@@ -491,9 +539,11 @@ async function runAssemble(
     const abstract = buildAbstractFigure({
       drawingSvg: source.svg,
       ...(args.body_font_size === undefined ? {} : { bodyFontSize: args.body_font_size }),
+      rotateDeg,
       ...(deps.minCharHeightMm === undefined ? {} : { minCharHeightMm: deps.minCharHeightMm }),
       ...(paperGapMinMm === undefined ? {} : { paperGapMinMm }),
     })
+    warnings.push(...submissionRotationWarnings(profile, rotateDeg).map(warning => `摘要附图：${warning}`))
     warnings.push(...abstract.warnings.map(warning => `摘要附图：${warning}`))
     const abstractPath = resolve(outputDir, 'abstract-figure.svg')
     await writeFileAtomic(abstractPath, abstract.svg, { mode: 0o644 })
@@ -501,6 +551,7 @@ async function runAssemble(
       path: relative(cwd, abstractPath),
       absolutePath: abstractPath,
       pageScale: abstract.pageScale,
+      layout: abstract.layout,
       ...(abstract.charHeightMm === undefined ? {} : { charHeightMm: abstract.charHeightMm }),
     }
   }
@@ -526,9 +577,9 @@ function readAbstractIndex(value: number | undefined, figureCount: number): numb
   return value
 }
 
-/** 输入是否已自带图号（图号证据 metadata 或可见的 caption 文本）。 */
+/** 输入是否已自带可见图号或图号 metadata。 */
 function hasOwnCaption(svg: string): boolean {
-  return findCaptionMetadata(svg) !== undefined || CAPTION_TEXT.test(svg)
+  return findCaptionMetadata(svg) !== undefined || CAPTION_TEXT.test(svg) || visibleCaptionRange(svg).captions.length > 0
 }
 
 /**
@@ -555,7 +606,7 @@ function captionFor(
  */
 function assertSheetSource(svg: string, path: string): void {
   try {
-    parseDrawingSvg(svg)
+    parseDrawingSvg(svg, '拼版：')
   } catch (error) {
     throw new PatentToolError('invalid_tool_input', `附图不是可落版的 SVG：${path}（${errorMessage(error)}）`, { tool: 'assemble_patent_figures' })
   }
@@ -563,8 +614,8 @@ function assertSheetSource(svg: string, path: string): void {
 
 /**
  * 拼一页并把结果收敛成工具层需要的形态。
- * @param args - 目标法域、本页源图与图号/字高参数。
- * @returns 拼版 SVG、本页图号与提示。
+ * @param args - 目标法域、本页源图与图号/字高/旋转参数。
+ * @returns 拼版 SVG、本页图号、落版记录与提示。
  * @throws PatentToolError('invalid_tool_input') 图形尺寸或方向不允许拼版时。
  */
 function buildSheetPage(args: {
@@ -573,12 +624,14 @@ function buildSheetPage(args: {
   captionFontMm: number | undefined
   captionGapMm: number | undefined
   bodyFontSize: number | undefined
+  rotateDeg: 0 | 90 | 180 | 270
   paperGapMinMm: number | undefined
-}): { svg: string; captions: string[]; warnings: string[] } {
+}): { svg: string; captions: string[]; visibleFigureNumbers: number[]; layouts: FigureLayoutSummary[]; warnings: string[] } {
   const figures: SheetFigureInput[] = args.chunk.map(source => ({
     drawingSvg: source.svg,
     ...(source.caption === undefined ? {} : { caption: source.caption }),
     ...(args.bodyFontSize === undefined ? {} : { bodyFontSize: args.bodyFontSize }),
+    rotateDeg: args.rotateDeg,
   }))
   let sheet
   try {
@@ -595,6 +648,8 @@ function buildSheetPage(args: {
   return {
     svg: sheet.svg,
     captions: args.chunk.flatMap(source => (source.caption === undefined ? [] : [source.caption])),
+    visibleFigureNumbers: [...sheet.visibleFigureNumbers],
+    layouts: [...sheet.layouts],
     warnings: sheet.warnings,
   }
 }

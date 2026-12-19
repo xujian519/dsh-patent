@@ -25,6 +25,7 @@ import pluginMarketRemote from '@deepseek-ai/dsh-plugin-market/remote'
 import actionCardsRemote from '@deepseek-ai/dsh-action-cards/remote'
 import pluginRecommendationsRemote from '@deepseek-ai/dsh-plugin-recommendations/remote'
 import pluginInventoryRemote from '@deepseek-ai/dsh-host-plugin-inventory/remote'
+import patentWorkbenchRemote from '@deepseek-ai/dsh-patent-workbench/remote'
 import messageFeedbackRemote from '@deepseek-ai/dsh-message-feedback/remote'
 import permissionPresetsRemote from '@deepseek-ai/dsh-permission-presets/remote'
 import sessionFeedbackRemote from '@deepseek-ai/dsh-command-feedback/remote'
@@ -66,6 +67,12 @@ export type {
   MarketQuery, MarketSearchResult, MarketSort, PluginDetail, PluginDetailDocumentId, PluginDetailOrigin,
 } from '@deepseek-ai/dsh-plugin-market/types'
 export type { PluginInventorySnapshot } from '@deepseek-ai/dsh-host-plugin-inventory/types'
+export type {
+  CaseSummary, FigureCaseSnapshot, FigureIssue, FigureIssueLocation, WorkbenchCapability, WorkbenchCapabilityName,
+  WorkbenchCurrentVersion, WorkbenchDtoVersion, WorkbenchError, WorkbenchErrorCode, WorkbenchFigureChecks,
+  WorkbenchFigureMedia, WorkbenchFigureMediaPayload, WorkbenchFigureVersion, WorkbenchSourceDigest,
+  WorkbenchSpecificationParagraph,
+} from '@deepseek-ai/dsh-patent-workbench/types'
 export type {} from '@deepseek-ai/dsh-agent-preset-registry/remote'
 export type {} from '@deepseek-ai/dsh-user-questions/remote'
 export type {} from '@deepseek-ai/dsh-commands/remote'
@@ -82,6 +89,7 @@ export type {} from '@deepseek-ai/dsh-schedule/remote'
 export type {} from '@deepseek-ai/dsh-office-kit/remote'
 export type {} from '@deepseek-ai/dsh-llm/remote'
 export type {} from '@deepseek-ai/dsh-host-plugin-inventory/remote'
+export type {} from '@deepseek-ai/dsh-patent-workbench/remote'
 export type {} from '@deepseek-ai/dsh-message-feedback/remote'
 export type {} from '@deepseek-ai/dsh-permission-presets/remote'
 export type {} from '@deepseek-ai/dsh-command-feedback/remote'
@@ -215,7 +223,8 @@ export const REMOTE_CONTRIBUTIONS: readonly TypertRemoteContribution[] = [
   productAnalyticsRemote,
   agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
   goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
-  pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, pluginMarketRemote, pluginCatalogRemote, pluginRegistryProbeRemote,
+  pluginInventoryRemote, patentWorkbenchRemote, pluginManagerRemote, mcpManagerRemote,
+  pluginMarketRemote, pluginCatalogRemote, pluginRegistryProbeRemote,
   connectorAccountsRemote,
   toolResultsRemote,
   messageFeedbackRemote,

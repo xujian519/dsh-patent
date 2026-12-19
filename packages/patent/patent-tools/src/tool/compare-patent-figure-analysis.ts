@@ -38,6 +38,7 @@ type CompareSideInput = {
   relations?: readonly CompareRelationInput[] | undefined
 }
 
+/** 图文比对输入：期望清单与识别结果各占一侧。 */
 export type ComparePatentFigureAnalysisInput = {
   /** 出图时声明的期望。 */
   expected: CompareSideInput

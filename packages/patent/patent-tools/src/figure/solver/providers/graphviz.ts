@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/solver/providers/graphviz
  */
 
-import type { DrawingTypeId, Geometry, RelationId } from '@deepseek-ai/dsh-patent-core'
+import type { DrawingTypeId, Geometry, GeometryTextAnchor, RelationId } from '@deepseek-ai/dsh-patent-core'
 import type { GraphvizEdge, GraphvizLayout, GraphvizOutline, GraphvizText } from '../../primitives/graphviz-layout.ts'
 import { relationIndex } from '../../pdir/shared.ts'
 import { fmt } from '../../primitives/vector-figure.ts'
@@ -106,6 +106,13 @@ function bezierPath(points: readonly LayoutPoint[]): string {
   return commands.join(' ')
 }
 
+/** Graphviz 文字对齐到 PDIR-G 文字锚点的映射。 */
+const TEXT_ANCHORS: Readonly<Record<GraphvizText['align'], GeometryTextAnchor>> = {
+  l: 'start',
+  c: 'middle',
+  r: 'end',
+}
+
 /** 把椭圆轮廓转成圆或两段圆弧路径。 */
 function ellipsePrimitive(
   outline: Extract<GraphvizOutline, { kind: 'ellipse' }>,
@@ -116,54 +123,55 @@ function ellipsePrimitive(
   const center = pointOf(layout, outline.center.xPt, outline.center.yPt)
   const rx = outline.rxPt * MM_PER_PT
   const ry = outline.ryPt * MM_PER_PT
-  if (Math.abs(rx - ry) < 1e-9) return { kind: 'circle', cx: center.x, cy: center.y, r: rx, owner, role }
+  const style = { fill: outline.fill, lineStyle: outline.lineStyle }
+  if (Math.abs(rx - ry) < 1e-9) return { kind: 'circle', cx: center.x, cy: center.y, r: rx, owner, role, ...style }
   const d = [
     `M ${fmt(center.x - rx)} ${fmt(center.y)}`,
     `a ${fmt(rx)} ${fmt(ry)} 0 1 0 ${fmt(rx * 2)} 0`,
     `a ${fmt(rx)} ${fmt(ry)} 0 1 0 ${fmt(-rx * 2)} 0`,
   ].join(' ')
-  return { kind: 'path', d, owner, role }
+  return { kind: 'path', d, owner, role, ...style }
 }
 
-/** 把一个 Graphviz 轮廓转成毫米图元。 */
+/** 把一个 Graphviz 轮廓转成毫米图元；填充与线型随轮廓一起保留。 */
 function outlinePrimitive(
   outline: GraphvizOutline,
   owner: LayoutOwnerKey,
   layout: GraphvizLayout,
   role: Geometry['role'],
 ): VectorPrimitive {
+  const style = { fill: outline.fill, lineStyle: outline.lineStyle }
   switch (outline.kind) {
     case 'polygon':
-      return { kind: 'polygon', points: outline.points.map(point => pointOf(layout, point.xPt, point.yPt)), owner, role }
+      return { kind: 'polygon', points: outline.points.map(point => pointOf(layout, point.xPt, point.yPt)), owner, role, ...style }
     case 'polyline':
-      return { kind: 'polyline', points: outline.points.map(point => pointOf(layout, point.xPt, point.yPt)), owner, role }
+      return { kind: 'polyline', points: outline.points.map(point => pointOf(layout, point.xPt, point.yPt)), owner, role, ...style }
     case 'ellipse':
       return ellipsePrimitive(outline, owner, layout, role)
     case 'bezier':
-      return { kind: 'path', d: bezierPath(outline.points.map(point => pointOf(layout, point.xPt, point.yPt))), owner, role }
+      return { kind: 'path', d: bezierPath(outline.points.map(point => pointOf(layout, point.xPt, point.yPt))), owner, role, ...style }
   }
 }
 
-/** 把一段文字转成毫米文字图元；x 取文字框左边缘，y 取基线。 */
+/** 把一段文字转成毫米文字图元；原点取 Graphviz 给出的基线锚点。 */
 function textPrimitive(
   text: GraphvizText,
   owner: LayoutOwnerKey,
   layout: GraphvizLayout,
   role: Geometry['role'],
 ): VectorPrimitive {
-  const leftPt = text.align === 'l'
-    ? text.xPt
-    : text.align === 'c'
-      ? text.xPt - text.widthPt / 2
-      : text.xPt - text.widthPt
   return {
     kind: 'text',
-    x: xMm(layout, leftPt),
+    x: xMm(layout, text.xPt),
     y: yMm(layout, text.yPt),
     text: text.text,
     extra: '',
     owner,
     role,
+    fill: 'solid',
+    lineStyle: 'none',
+    textAnchor: TEXT_ANCHORS[text.align],
+    textDirection: 'horizontal',
   }
 }
 

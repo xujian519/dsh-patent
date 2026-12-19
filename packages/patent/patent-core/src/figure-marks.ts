@@ -66,11 +66,29 @@ const QUANTITY_PREFIX = /^[一二三四五六七八九十百千两几]+\s*个/
 /** 标准件名称 + 四位数字（如 `轴承6205`）是件号，不是附图标记。 */
 const STANDARD_PART_NAME = /(?:轴承|螺栓|螺母|螺钉|螺柱|垫圈|销|键)$/
 
-/** 数字之后（跳过空白）出现这些字符即说明是数值或单位。 */
-const VALUE_SUFFIX = /^[A-Za-z%℃Ω°·]/
+/**
+ * 数字之后（跳过空白）出现计量单位即说明是物理量；单字中文单位只在
+ * 词尾、空白、标点或「的」前成立，避免把「壳体1安装」读成单位「安」。
+ */
+const VALUE_SUFFIX = new RegExp(
+  '^(?:[A-Za-z%℃Ω°·‰µμ]'
+  + '|(?:毫米|厘米|分米|千米|微米|纳米|千克|公斤|毫克|毫升|分钟|小时|摄氏度|兆帕|千帕|帕斯卡|牛顿|焦耳|瓦特|伏特|安培|欧姆|赫兹|千赫|兆赫)'
+  + '|(?:[米克吨升倍]|度|秒)(?:$|[\\s，。；：、,.;:!?的]))',
+  'u',
+)
 
 /** 数字之后允许的字符：汉字、正文标点、引号与斜线（`壳体1/壳体2`）。 */
 const ALLOWED_AFTER = /^[\u4e00-\u9fff，。；：、,.;:!?/（）()〔〕【】「」“”"'《》]/
+
+/**
+ * 数字之后是否紧跟计量单位（物理量或量值，不是附图标记）。
+ * @param textAfterNumeral - 数字之后的原文（可含前导空白）。
+ * @returns 命中计量单位时为 true。
+ */
+export function isNumeralMeasurementSuffix(textAfterNumeral: string): boolean {
+  const rest = textAfterNumeral.replace(/^\s+/, '')
+  return rest !== '' && VALUE_SUFFIX.test(rest)
+}
 
 /** 括号形：`名称（N）` 与 `名称(N)`。 */
 const BRACKETED_PAIR = /([\u4e00-\u9fff]{2,12})\s*[（(]\s*(\d{1,4})\s*[）)]/gu
@@ -138,7 +156,7 @@ function readCandidate(match: RegExpExecArray, text: string): { name: string; nu
 function isBareBoundary(after: string): boolean {
   const rest = after.replace(/^\s+/, '')
   if (rest === '') return true
-  if (VALUE_SUFFIX.test(rest)) return false
+  if (isNumeralMeasurementSuffix(rest)) return false
   if (/^[.,．，]\d/.test(rest)) return false
   return ALLOWED_AFTER.test(rest)
 }

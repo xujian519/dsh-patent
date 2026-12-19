@@ -70,6 +70,16 @@ export function validateContent(content: FilingContent): FilingContent {
   }
   // 指南第二部分第二章 2.3：发明可以没有附图；无图时不得指定摘要附图。
   content.figures.forEach((figure, index) => { nonEmpty(figure, `figures[${index}]`) })
+  if (content.figureContents !== undefined && content.figureContents.length !== content.figures.length) {
+    throw new PatentFilingError(
+      `figureContents 有 ${String(content.figureContents.length)} 项，附图有 ${String(content.figures.length)} 张：两数组长度必须一致`,
+    )
+  }
+  for (const [index, entry] of (content.figureContents ?? []).entries()) {
+    if (entry.purpose.trim() === '') {
+      throw new PatentFilingError(`figureContents[${index}].purpose 不能为空`)
+    }
+  }
   if (content.abstractFigureIndex !== undefined) {
     const index = content.abstractFigureIndex
     if (content.figures.length === 0) {

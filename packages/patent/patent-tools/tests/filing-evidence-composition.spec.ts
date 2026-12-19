@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
+import { fixtureDocx } from './docx-fixture.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
@@ -149,11 +149,7 @@ class EngineStub extends SubprocessRuntime {
         throw new Error('build.py 缺少 --content 或 --out')
       }
       const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-      content.figures.forEach((figure, index) => {
-        entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-      })
-      writeFileSync(out, zipSync(entries))
+      writeFileSync(out, fixtureDocx(content.figures.map(figure => new Uint8Array(readFileSync(figure)))))
       return stdoutHandle(BUILD_REPORT)
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)

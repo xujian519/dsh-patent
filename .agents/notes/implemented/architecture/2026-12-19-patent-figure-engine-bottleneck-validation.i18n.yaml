@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for 2026-12-19-patent-figure-engine-bottleneck-validation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-19-patent-figure-engine-bottleneck-validation.md
+/agent-note-patent-figure-engine-bottleneck-validation:
+  en: 2f04a603b3b8f794
+  zh: e8d625b906081dc0
+/agent-note-patent-figure-engine-bottleneck-validation/problem:
+  en: 2d6b8052e66fc444
+  zh: bb5271248e808177
+/agent-note-patent-figure-engine-bottleneck-validation/decision:
+  en: e1d83a087d294841
+  zh: 0da4fc8290487af3
+/agent-note-patent-figure-engine-bottleneck-validation/decision/measured-environment-and-engine-costs:
+  en: 7dfd7e11ea276217
+  zh: cee2d714a2f7c9ba
+/agent-note-patent-figure-engine-bottleneck-validation/decision/bottleneck-results:
+  en: 4ca5a534a5478956
+  zh: 0f9e4e3f740e9c23
+/agent-note-patent-figure-engine-bottleneck-validation/decision/single-component-rasterization-comparison:
+  en: 5b9f99d93507db79
+  zh: 07522d9205059716
+/agent-note-patent-figure-engine-bottleneck-validation/decision/retained-behavior-and-limits:
+  en: 8eab75c82522d2ec
+  zh: a2d87393d7a4ab8b
+/agent-note-patent-figure-engine-bottleneck-validation/alternatives-considered:
+  en: 80fe120fc1e57dba
+  zh: e60b377c2654d0b7
+/agent-note-patent-figure-engine-bottleneck-validation/consequences:
+  en: a0a75194fd874ea2
+  zh: 93c273fe9ff8c4cf

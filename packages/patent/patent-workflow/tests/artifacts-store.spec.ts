@@ -53,7 +53,7 @@ async function writeIndex(dir: string, value: unknown): Promise<void> {
 
 describe('artifact subpath barrel', () => {
   it('re-exports the store and collector API', () => {
-    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(6)
+    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(7)
     expect(artifactBarrel.putArtifact).toBeTypeOf('function')
     expect(artifactBarrel.putContentAddressed).toBeTypeOf('function')
     expect(artifactBarrel.getArtifact).toBeTypeOf('function')

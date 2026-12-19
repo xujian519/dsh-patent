@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-patent-workbench/README.md
+/:
+  en: f13f06e883271cc2
+  zh: b49c508845fa73f5
+/deepseek-ai-dsh-client-ui-patent-workbench:
+  en: ec2dbac01f0fd218
+  zh: 17cd76bedb694e61
+/deepseek-ai-dsh-client-ui-patent-workbench/summary:
+  en: 343b1f9929bf7614
+  zh: af48d60935931a4c
+/deepseek-ai-dsh-client-ui-patent-workbench/table-of-contents:
+  en: 3e0a988cdd41f9e9
+  zh: 39b7521b5f9b5ca7
+/deepseek-ai-dsh-client-ui-patent-workbench/use-this-package:
+  en: dee5ce0fb5f6fe5b
+  zh: 7b32253885065535
+/deepseek-ai-dsh-client-ui-patent-workbench/bidirectional-location:
+  en: e2501218774f4ab2
+  zh: 067baf42cd924e73
+/deepseek-ai-dsh-client-ui-patent-workbench/restricted-editing-and-re-approval:
+  en: 5b6337d8c1f36564
+  zh: 73dd1457039469a9
+/deepseek-ai-dsh-client-ui-patent-workbench/responsive-layout-and-localization:
+  en: 2ccb1469060562e7
+  zh: ce23b4b48b0821e1
+/deepseek-ai-dsh-client-ui-patent-workbench/composition:
+  en: d22bdbaabb384c54
+  zh: 96b9ef6b1b38bc2f
+/deepseek-ai-dsh-client-ui-patent-workbench/model-experience:
+  en: 1bd8a93341657e0e
+  zh: 184f69a920b1f68c
+/deepseek-ai-dsh-client-ui-patent-workbench/model-experience/kv-cache-effect:
+  en: e576000db41624ec
+  zh: 3cf2c21168124075
+/deepseek-ai-dsh-client-ui-patent-workbench/known-limitations-and-deferred-work:
+  en: fcdba0db3a442022
+  zh: 4de4d12e9da2b767
+/deepseek-ai-dsh-client-ui-patent-workbench/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: b2ee0fbaa165910d

@@ -184,6 +184,7 @@
     "@deepseek-ai/dsh-host-frontend-static": "workspace:*",
     "@deepseek-ai/dsh-host-open-in-app": "workspace:*",
     "@deepseek-ai/dsh-host-plugin-inventory": "workspace:*",
+    "@deepseek-ai/dsh-patent-workbench": "workspace:*",
     "@deepseek-ai/dsh-host-product-telemetry-otel": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-latest-reminder": "workspace:*",
@@ -255,6 +256,7 @@
     "@deepseek-ai/dsh-api-plugin-market-controller": "workspace:*",
     "@deepseek-ai/dsh-client-ui-document-studio": "workspace:*",
     "@deepseek-ai/dsh-client-ui-patent-teams": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-patent-workbench": "workspace:*",
     "@deepseek-ai/dsh-client-ui-plugin-catalog": "workspace:*",
     "@deepseek-ai/dsh-client-ui-brand-patent": "workspace:*",
     "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*"

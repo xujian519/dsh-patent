@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 1,
+  "caseId": "utility-model-shell-spring",
+  "title": "一种弹簧限位装置",
+  "applicationType": "utility_model",
+  "abstractFigureNumber": 2,
+  "draft": {
+    "meta": {
+      "caseNumber": "CN2026-U-0001",
+      "title": "一种弹簧限位装置",
+      "applicant": "示例申请人",
+      "inventor": "示例发明人",
+      "agent": "示例代理",
+      "date": "2026-12-18"
+    },
+    "claims": [
+      "1. 一种弹簧限位装置，其特征在于，包括壳体（1）、弹簧（2）和限位套（3），所述弹簧（2）位于所述壳体（1）内，所述限位套（3）与所述弹簧（2）抵接。"
+    ],
+    "abstract": [
+      "本实用新型公开了一种弹簧限位装置，包括壳体、弹簧和限位套。"
+    ],
+    "figureFiles": [
+      "fig1.svg",
+      "fig2.svg"
+    ],
+    "abstractFigure": "2",
+    "sections": {
+      "technicalField": [
+        {
+          "kind": "paragraph",
+          "text": "本实用新型涉及机械结构技术领域，尤其涉及一种弹簧限位装置。"
+        }
+      ],
+      "background": [
+        {
+          "kind": "paragraph",
+          "text": "现有弹簧限位结构复杂，装配不便。"
+        }
+      ],
+      "summary": [
+        {
+          "kind": "paragraph",
+          "text": "本实用新型提供一种结构简单的弹簧限位装置。"
+        }
+      ],
+      "drawingDescriptions": [
+        {
+          "kind": "list",
+          "items": [
+            "整体结构示意图",
+            "剖视示意图"
+          ]
+        }
+      ],
+      "embodiment": [
+        {
+          "kind": "paragraph",
+          "text": "如图1和图2所示，壳体1支撑所述弹簧2。限位套3与弹簧2抵靠。"
+        }
+      ]
+    }
+  },
+  "figures": [
+    {
+      "figureNumber": 1,
+      "typeId": "mechanical.section",
+      "input": {
+        "figure_type": "cross_section",
+        "figure_number": 1,
+        "view_name": "整体结构示意图",
+        "numerals": {
+          "section_part_fig-1_0": "1",
+          "section_part_fig-1_1": "2",
+          "section_part_fig-1_2": "3"
+        },
+        "sections": {
+          "outline": [
+            [
+              0,
+              0
+            ],
+            [
+              70,
+              0
+            ],
+            [
+              70,
+              50
+            ],
+            [
+              0,
+              50
+            ]
+          ],
+          "parts": [
+            {
+              "label": "壳体",
+              "outline": [
+                [
+                  4,
+                  4
+                ],
+                [
+                  20,
+                  4
+                ],
+                [
+                  20,
+                  36
+                ],
+                [
+                  4,
+                  36
+                ]
+              ],
+              "anchor": [
+                12,
+                20
+              ],
+              "hatch": "none"
+            },
+            {
+              "label": "弹簧",
+              "outline": [
+                [
+                  23,
+                  10
+                ],
+                [
+                  43,
+                  10
+                ],
+                [
+                  43,
+                  30
+                ],
+                [
+                  23,
+                  30
+                ]
+              ],
+              "anchor": [
+                33,
+                20
+              ],
+              "hatch": "none"
+            },
+            {
+              "label": "限位套",
+              "outline": [
+                [
+                  47,
+                  14
+                ],
+                [
+                  65,
+                  14
+                ],
+                [
+                  65,
+                  26
+                ],
+                [
+                  47,
+                  26
+                ]
+              ],
+              "anchor": [
+                56,
+                20
+              ],
+              "hatch": "none"
+            }
+          ],
+          "labels": [
+            {
+              "text": "1",
+              "at": [
+                4,
+                44
+              ],
+              "from": [
+                12,
+                20
+              ]
+            },
+            {
+              "text": "2",
+              "at": [
+                38,
+                44
+              ],
+              "from": [
+                33,
+                20
+              ]
+            },
+            {
+              "text": "3",
+              "at": [
+                62,
+                44
+              ],
+              "from": [
+                56,
+                20
+              ]
+            }
+          ],
+          "relations": [
+            {
+              "from": "壳体",
+              "to": "弹簧",
+              "kind": "supports",
+              "direction": "directed"
+            },
+            {
+              "from": "限位套",
+              "to": "弹簧",
+              "kind": "adjacent",
+              "direction": "undirected"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "figureNumber": 2,
+      "typeId": "mechanical.section",
+      "input": {
+        "figure_type": "cross_section",
+        "figure_number": 2,
+        "view_name": "剖视示意图",
+        "numerals": {
+          "section_part_fig-2_0": "1",
+          "section_part_fig-2_1": "2",
+          "section_part_fig-2_2": "3"
+        },
+        "sections": {
+          "outline": [
+            [
+              0,
+              0
+            ],
+            [
+              70,
+              0
+            ],
+            [
+              70,
+              50
+            ],
+            [
+              0,
+              50
+            ]
+          ],
+          "parts": [
+            {
+              "label": "壳体",
+              "outline": [
+                [
+                  4,
+                  4
+                ],
+                [
+                  20,
+                  4
+                ],
+                [
+                  20,
+                  36
+                ],
+                [
+                  4,
+                  36
+                ]
+              ],
+              "anchor": [
+                12,
+                20
+              ],
+              "hatch": {
+                "angle_deg": 45,
+                "spacing_mm": 3,
+                "direction": "forward"
+              }
+            },
+            {
+              "label": "弹簧",
+              "outline": [
+                [
+                  23,
+                  10
+                ],
+                [
+                  43,
+                  10
+                ],
+                [
+                  43,
+                  30
+                ],
+                [
+                  23,
+                  30
+                ]
+              ],
+              "anchor": [
+                33,
+                20
+              ],
+              "hatch": "none"
+            },
+            {
+              "label": "限位套",
+              "outline": [
+                [
+                  47,
+                  14
+                ],
+                [
+                  65,
+                  14
+                ],
+                [
+                  65,
+                  26
+                ],
+                [
+                  47,
+                  26
+                ]
+              ],
+              "anchor": [
+                56,
+                20
+              ],
+              "hatch": {
+                "angle_deg": 30,
+                "spacing_mm": 2,
+                "direction": "backward"
+              }
+            }
+          ],
+          "labels": [
+            {
+              "text": "1",
+              "at": [
+                4,
+                44
+              ],
+              "from": [
+                12,
+                20
+              ]
+            },
+            {
+              "text": "2",
+              "at": [
+                38,
+                44
+              ],
+              "from": [
+                33,
+                20
+              ]
+            },
+            {
+              "text": "3",
+              "at": [
+                62,
+                44
+              ],
+              "from": [
+                56,
+                20
+              ]
+            }
+          ],
+          "relations": [
+            {
+              "from": "壳体",
+              "to": "弹簧",
+              "kind": "supports",
+              "direction": "directed"
+            },
+            {
+              "from": "限位套",
+              "to": "弹簧",
+              "kind": "adjacent",
+              "direction": "undirected"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "pdir": {
+    "caseSemanticDigest": "c06ba614d69e4c45e003cf6e191ddb1dad0913d0ad8ca2db3b477ae967417e05",
+    "caseSourceDigest": "4e60a0deda7ee9d829904e581ebb31ee4b4a9ae1797281044a27ed0f698a9420",
+    "figures": [
+      {
+        "id": "fig-1",
+        "digest": "bd8bdb56d024bcad2af45fdc3cdf96fd8a3698535ec604e431af38ffa2d473a9"
+      },
+      {
+        "id": "fig-2",
+        "digest": "6d49088ad07b58729bc891f693045b1b3bab52fa04e8839359c1e36601395c48"
+      }
+    ]
+  },
+  "expectedChecks": {
+    "figureCount": 2,
+    "figures": [
+      {
+        "figureNumber": 1,
+        "typeId": "mechanical.section",
+        "viewCount": 1,
+        "componentCount": 3,
+        "relationCount": 2,
+        "annotationCount": 4,
+        "expectedStatuses": {
+          "renderCheck": "failed",
+          "annotationCheck": "passed",
+          "analysisComparison": "passed"
+        }
+      },
+      {
+        "figureNumber": 2,
+        "typeId": "mechanical.section",
+        "viewCount": 1,
+        "componentCount": 3,
+        "relationCount": 2,
+        "annotationCount": 4,
+        "expectedStatuses": {
+          "renderCheck": "failed",
+          "annotationCheck": "passed",
+          "analysisComparison": "passed"
+        }
+      }
+    ]
+  }
+}

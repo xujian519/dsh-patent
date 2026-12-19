@@ -7,8 +7,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/figure-text
  */
 
-import { hasNumeralPrefix, parseCnNumber, sectionBodies } from '@deepseek-ai/dsh-patent-core'
-import { NUMERAL_REF_SOURCE, capturedNumeral, compareNumerals, createBareRefPattern, createBracketedRefPattern, extractBracketedRefs } from './numeral-token.ts'
+import { hasNumeralPrefix, isNumeralMeasurementSuffix, parseCnNumber, sectionBodies } from '@deepseek-ai/dsh-patent-core'
+import { NUMERAL_REF_SOURCE, capturedNumeral, compareNumerals, createBareRefPattern, createBracketedRefPattern } from './numeral-token.ts'
 
 /** Figure number token: Arabic digits (half- or full-width) or a Chinese numeral up to 999. */
 const FIGURE_NUMBER_SOURCE = '(?:[0-9０-９]{1,3}|[零一二三四五六七八九十百]{1,6})'
@@ -152,14 +152,12 @@ export function drawingEntries(section: string): DrawingEntry[] {
   })
 }
 
-/** 量值单位：数字紧跟这些符号时是测量值，不是附图标记。 */
-const MEASUREMENT_SUFFIX = /[℃°%‰]/u
-
 /**
  * 标号是否以独立数字 token 出现在给定文本中。
  *
- * 除字母数字外还要排除两类同形出现：「第 N 步」里的序号，以及「10℃」这类带单位
- * 的量值——两者都不是附图标记，误判会让标号一致性检查凭空多出一个引用。
+ * 除字母数字外还要排除三类同形出现：编号词之后的序号（步骤1、第1步、实施例1、
+ * 图1 等），以及「10℃」「10毫米」这类带单位的量值——它们都不是附图标记，误判
+ * 会让标号一致性检查凭空多出一个引用。
  * @param text - 待检查文本。
  * @param numeral - 标号。
  * @returns 是否作为附图标记出现。
@@ -174,10 +172,10 @@ export function mentionedAsToken(text: string, numeral: string): boolean {
   for (const match of haystack.matchAll(pattern)) {
     const matched = match[0]
     const start = match.index + matched.indexOf(target)
-    const before = haystack.slice(Math.max(0, start - 1), start)
-    const after = haystack.slice(start + target.length, start + target.length + 1)
-    if (before === '第') continue
-    if (MEASUREMENT_SUFFIX.test(after)) continue
+    const before = haystack.slice(0, start)
+    const after = haystack.slice(start + target.length, start + target.length + 8)
+    if (hasNumeralPrefix(before)) continue
+    if (isNumeralMeasurementSuffix(after)) continue
     return true
   }
   return false
@@ -185,12 +183,13 @@ export function mentionedAsToken(text: string, numeral: string): boolean {
 
 /**
  * 提取权利要求中带括号引用的附图标记（细则第二十二条第四款规定的引用形式）。
+ * 编号词（步骤、公式、实施例等）与日期语境后的数字不算附图标记。
  * @param claims - 权利要求书全文；缺省时返回空数组。
  * @returns 去重后的标号列表（保持首次出现顺序）。
  */
 export function extractClaimMarks(claims: string | undefined): string[] {
   if (claims === undefined || claims === '') return []
-  return extractBracketedRefs(claims)
+  return bracketedClaimRefs(claims, 40)
 }
 
 /**
@@ -307,10 +306,7 @@ export function extractClaimNumeralRefs(text: string | undefined, limit = 40): s
   if (text === undefined || text === '') return []
   const found = new Set<string>()
   // ① 括号形：`(10)` / `（10）`；边界由共享词法提供，防四位年份被截出三位数字。
-  for (const match of text.matchAll(createBracketedRefPattern())) {
-    const token = capturedNumeral(match)
-    const before = text.slice(0, match.index)
-    if (hasNumeralPrefix(before) || isYearLikeRef(token, before)) continue
+  for (const token of bracketedClaimRefs(text, limit)) {
     found.add(token)
     if (found.size >= limit) return [...found].sort(compareNumerals)
   }
@@ -326,4 +322,22 @@ export function extractClaimNumeralRefs(text: string | undefined, limit = 40): s
     if (found.size >= limit) break
   }
   return [...found].sort(compareNumerals)
+}
+
+/**
+ * 抽取文中合法的括号形标号：排除编号词（步骤、公式等）与日期语境后的数字。
+ * @param text - 权利要求或说明书正文。
+ * @param limit - 最多收集的标号数。
+ * @returns 去重后的标号，保持首次出现顺序。
+ */
+function bracketedClaimRefs(text: string, limit: number): string[] {
+  const found: string[] = []
+  for (const match of text.matchAll(createBracketedRefPattern())) {
+    const token = capturedNumeral(match)
+    const before = text.slice(0, match.index)
+    if (hasNumeralPrefix(before) || isYearLikeRef(token, before)) continue
+    if (!found.includes(token)) found.push(token)
+    if (found.length >= limit) break
+  }
+  return found
 }

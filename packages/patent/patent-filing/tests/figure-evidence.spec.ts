@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import {
@@ -495,7 +495,12 @@ describe('resolveFigureEvidence review and approval', () => {
       '/tmp/work',
       signal,
     )
-    expect(errorFailure.summary?.issues).toContainEqual(expect.objectContaining({ message: 'approval-boom' }))
+    expect(errorFailure.summary?.issues).toContainEqual(expect.objectContaining({
+      code: 'approval-rejected',
+      check: 'manual-review',
+      figureNumber: 1,
+      message: '图 1：approval-boom',
+    }))
 
     await expectCode(resolveFigureEvidence(
       input(),
@@ -609,6 +614,34 @@ describe('resolveFigureEvidence review and approval', () => {
       )
       expect(result.summary?.status).toBe('passed')
       expect(result.binding?.artifactRef).toBe(`drawing_artifact@${'7'.repeat(64)}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    { status: 'failed' as const },
+    { status: 'not_assessed' as const },
+  ])('rejects a PDIR artifact whose $status delivery review is otherwise consistent', async ({ status }) => {
+    const { dir, svgPath, v2 } = formalV2()
+    const withDelivery = { ...checks(), deliveryReview: report(status) }
+    try {
+      await expectCode(resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [svgPath] } }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult({
+              ...record({ status: 'approved', approvalReceiptRef: receiptRef }),
+              checks: withDelivery,
+            }, v2)),
+            verify: () => Promise.resolve({ checks: withDelivery, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -985,6 +1018,92 @@ describe('resolveFigureEvidence source binding', () => {
     return { ...artifact(), chain }
   }
 
+  it('passes swapped figures with synchronized numbers and bindings, and locates each unsynchronized figure', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
+    const svgA = join(work, 'figA.svg')
+    const svgB = join(work, 'figB.svg')
+    writeFileSync(svgA, '<svg id="A"/>')
+    writeFileSync(svgB, '<svg id="B"/>')
+    const basicChecksKnown = { ...checks(), deliveryReview: report('passed') }
+    const basicRecord = {
+      ...record({ status: 'approved', approvalReceiptRef: receiptRef }),
+      version: 2 as const,
+      evidenceGrade: 'basic' as const,
+      checks: basicChecksKnown,
+    }
+    const artifactFor = (figureNumber: number, svgPath: string) => ({
+      ...artifact(),
+      figureNumber,
+      chain: { checkedSvgSha256: sha(readFileSync(svgPath, 'utf8')), deliveredSvgSha256: sha(readFileSync(svgPath, 'utf8')) },
+    })
+    try {
+      const draft = input({ content: { abstract: [], claims: [], specification: [], figures: [svgB, svgA] } })
+      const synced = await resolveFigureEvidence(
+        draft,
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: request => Promise.resolve(readResult(
+              basicRecord,
+              request.figureNumber === 1 ? artifactFor(1, svgB) : artifactFor(2, svgA),
+            )),
+            verify: () => Promise.resolve({ checks: basicChecksKnown, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(synced.warnings).toEqual([])
+      expect(synced.bindings?.map(binding => binding.sourcePath)).toEqual([svgB, svgA])
+
+      const unsynced = await resolveFigureEvidence(
+        draft,
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: request => Promise.resolve(readResult(
+              basicRecord,
+              request.figureNumber === 1 ? artifactFor(1, svgA) : artifactFor(2, svgB),
+            )),
+            verify: () => Promise.resolve({ checks: basicChecksKnown, consistent: true, issues: [] }),
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      const joined = unsynced.warnings.join('\n')
+      expect(joined).toContain('figure-source：图 1：')
+      expect(joined).toContain('figure-source：图 2：')
+
+      let errorMessage = ''
+      try {
+        await resolveFigureEvidence(
+          draft,
+          options({
+            figureEvidenceGate: 'error',
+            workRoot: '/tmp',
+            figureCapabilities: () => providers({
+              read: request => Promise.resolve(readResult(
+                basicRecord,
+                request.figureNumber === 1 ? artifactFor(1, svgA) : artifactFor(2, svgB),
+              )),
+              verify: () => Promise.resolve({ checks: basicChecksKnown, consistent: true, issues: [] }),
+            }),
+          }),
+          '/tmp/work',
+          signal,
+        )
+      } catch (error) {
+        errorMessage = error instanceof Error ? error.message : String(error)
+      }
+      expect(errorMessage).toContain('图 1')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
   it('binds an SVG draft figure to the artifact delivered digest', async () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-figure-binding-'))
     const svg = join(work, 'fig1.svg')
@@ -1123,8 +1242,8 @@ describe('resolveFigureEvidence source binding', () => {
         signal,
       )
       expect(result.binding).toBeUndefined()
-      expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'figure-source' }))
-      expect(result.warnings).toContainEqual(expect.stringContaining('figure-source：草案附图'))
+      expect(result.summary?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed', check: 'figure-source', figureNumber: 1 }))
+      expect(result.warnings).toContainEqual(expect.stringContaining('figure-source：图 1：草案附图'))
       expect(result.warnings.join('\n')).toContain('无法核对源图')
     } finally {
       rmSync(work, { recursive: true, force: true })
@@ -1356,6 +1475,109 @@ describe('resolveFigureEvidence case-check gate', () => {
     return { abstract: [], claims: [], specification: [], figures: [svgPath] }
   }
 
+  it('runs case checks when one figure is basic and reports the conflicting figure', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-figure-mixed-'))
+    const svgBasic = join(work, 'fig1.svg')
+    const svgPdir = join(work, 'fig2.svg')
+    writeFileSync(svgBasic, '<svg id="basic"/>')
+    writeFileSync(svgPdir, '<svg id="pdir"/>')
+    const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+    const basicChecks = { ...checks(), deliveryReview: report('passed') }
+    const basicRecord = {
+      ...record({ status: 'approved', approvalReceiptRef: receiptRef }),
+      version: 2 as const,
+      evidenceGrade: 'basic' as const,
+      checks: basicChecks,
+    }
+    const pdirRecord = {
+      ...record({ status: 'approved', approvalReceiptRef: receiptRef }),
+      version: 2 as const,
+      evidenceGrade: 'pdir' as const,
+      checks: checks(),
+    }
+    const basicArtifact: VersionedDrawingArtifact = {
+      ...artifact(),
+      chain: { checkedSvgSha256: sha('<svg id="basic"/>'), deliveredSvgSha256: sha('<svg id="basic"/>') },
+    }
+    const pdirBase = formalV2()
+    const pdirArtifact: VersionedDrawingArtifact = {
+      ...pdirBase.v2,
+      figureNumber: 2,
+      chain: { checkedSvgSha256: sha('<svg id="pdir"/>'), deliveredSvgSha256: sha('<svg id="pdir"/>') },
+    }
+    let caseCheckCalls = 0
+    const caseChecksWithConflict = {
+      verify: () => {
+        caseCheckCalls += 1
+        return Promise.resolve({
+          checks: caseChecks('failed'),
+          consistent: true,
+          issues: [{
+            code: 'check-failed' as const,
+            check: 'setConsistency',
+            figureNumber: 2,
+            message: '图 2：跨图标记冲突',
+          }],
+        })
+      },
+    }
+    try {
+      const content = { abstract: [], claims: [], specification: [], figures: [svgBasic, svgPdir] }
+      const warned = await resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: request => Promise.resolve(readResult(
+              request.figureNumber === 1 ? basicRecord : pdirRecord,
+              request.figureNumber === 1 ? basicArtifact : pdirArtifact,
+            )),
+            verify: request => Promise.resolve({
+              checks: request.record.version === 2 && request.record.evidenceGrade === 'basic'
+                ? basicChecks
+                : checks(),
+              consistent: true,
+              issues: [],
+            }),
+            caseChecks: caseChecksWithConflict,
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(caseCheckCalls).toBe(1)
+      expect(warned.warnings).toContainEqual(expect.stringContaining('图 2：跨图标记冲突'))
+      await expectCode(resolveFigureEvidence(
+        input({ content }),
+        options({
+          figureEvidenceGate: 'error',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: request => Promise.resolve(readResult(
+              request.figureNumber === 1 ? basicRecord : pdirRecord,
+              request.figureNumber === 1 ? basicArtifact : pdirArtifact,
+            )),
+            verify: request => Promise.resolve({
+              checks: request.record.version === 2 && request.record.evidenceGrade === 'basic'
+                ? basicChecks
+                : checks(),
+              consistent: true,
+              issues: [],
+            }),
+            caseChecks: caseChecksWithConflict,
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      ), 'figure_evidence_rejected')
+      expect(caseCheckCalls).toBe(2)
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+      rmSync(pdirBase.dir, { recursive: true, force: true })
+    }
+  })
+
   it('reports a missing caseChecks provider under warning and rejects it under error', async () => {
     const value = formalV2()
     try {
@@ -1450,6 +1672,131 @@ describe('resolveFigureEvidence case-check gate', () => {
         '/tmp/work',
         signal,
       ), 'figure_evidence_rejected')
+    } finally {
+      rmSync(value.dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('evaluateFigureEvidence application type and localization branches', () => {
+  const base = artifact()
+  const v2WithType = (applicationType: 'invention' | 'utility_model'): VersionedDrawingArtifact => ({
+    ...base,
+    version: 2,
+    pdir: { document: { applicationType } },
+  }) as never
+
+  function evaluatedRecord(overrides: Record<string, unknown> = {}): FigureAcceptanceRecord {
+    return { ...record({ status: 'pending' }), ...overrides }
+  }
+
+  it('labels an unnumbered artifact read failure', async () => {
+    const outcome = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({ read: () => Promise.reject(new Error('boom')) }),
+      signal,
+    })
+    expect(outcome.warnings).toContain('验收记录不可读：boom')
+  })
+
+  it('reports application type mismatches and missing declaration', async () => {
+    const mismatch = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(
+          readResult(evaluatedRecord({ applicationType: 'utility_model' }), v2WithType('invention')),
+        ),
+      }),
+      signal,
+    })
+    expect(mismatch.summary?.issues).toContainEqual(
+      expect.objectContaining({ code: 'content-mismatch', check: 'applicationType' }),
+    )
+    expect(mismatch.summary?.issues.find(issue => issue.check === 'applicationType')?.message)
+      .toContain('申请类型 utility_model 与 artifact 的 PDIR 申请类型 invention 不一致')
+
+    const missing = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(readResult(evaluatedRecord(), v2WithType('utility_model'))),
+      }),
+      signal,
+    })
+    expect(missing.summary?.issues).toContainEqual(
+      expect.objectContaining({ code: 'not-assessed', check: 'applicationType' }),
+    )
+
+    const criteriaMismatch = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(readResult(
+          evaluatedRecord({ reviewCriteria: { delivery: { patentType: 'utility_model' } } }),
+          v2WithType('invention'),
+        )),
+      }),
+      signal,
+    })
+    expect(criteriaMismatch.summary?.issues).toContainEqual(
+      expect.objectContaining({ code: 'content-mismatch', check: 'applicationType' }),
+    )
+    expect(criteriaMismatch.summary?.issues.find(issue => issue.check === 'applicationType')?.message)
+      .toContain('交付复核申请类型 utility_model 与 artifact 的 PDIR 申请类型 invention 不一致')
+  })
+
+  it('keeps an already localized verification issue without duplicating the prefix', async () => {
+    const outcome = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(readResult(evaluatedRecord(), base)),
+        verify: () => Promise.resolve({
+          checks: checks(),
+          consistent: true,
+          issues: [{ code: 'content-mismatch', check: 'renderCheck', message: '图 1：已有定位' }],
+        }),
+      }),
+      signal,
+    })
+    expect(outcome.warnings).toContain('附图证据：renderCheck：图 1：已有定位')
+  })
+})
+
+describe('resolveFigureEvidence case checks inconsistent without issues', () => {
+  it('synthesizes an issue when case checks are inconsistent with no findings', async () => {
+    const value = formalV2()
+    try {
+      const outcome = await resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [value.svgPath] } }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'pending' }), value.v2)),
+            caseChecks: {
+              verify: () => Promise.resolve({ checks: caseChecks(), consistent: false, issues: [] }),
+            },
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(outcome.warnings).toContainEqual(
+        expect.stringContaining('按验收文件与图面事实重算的案级检查与验收记录不一致'),
+      )
     } finally {
       rmSync(value.dir, { recursive: true, force: true })
     }

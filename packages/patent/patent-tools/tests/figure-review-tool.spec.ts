@@ -169,6 +169,40 @@ describe('record_figure_review', () => {
     }
   })
 
+  it('shows planned content and source in the approval question', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
+    const reasons: string[] = []
+    const ctx = await ctxWith({
+      cwd: caseDir,
+      issuer: 'dsh-host',
+      approval: () => ({
+        policyOf: () => 'ask' as const,
+        request: async (request) => {
+          reasons.push(request.reason ?? '')
+          return 'allowed-once'
+        },
+      }),
+    })
+    try {
+      const base = planFixture(caseDir)
+      const plan = {
+        ...base,
+        items: base.items.map(item => ({ ...item, content: 'structure' as const, source: 'vector' as const })),
+      }
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf-plan-details'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'figure-plan', plan },
+      })
+      expect(result.isError).toBe(false)
+      expect(reasons[0]).toContain('图1 mechanical.section（内容 structure，来源 vector）：')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
   it('signs a plan that excludes nothing', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = await ctxWith({ cwd: caseDir, issuer: 'dsh-host', approval: () => approvalOf('allowed-once') })

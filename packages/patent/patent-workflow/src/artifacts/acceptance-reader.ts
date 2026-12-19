@@ -37,14 +37,28 @@ import { ArtifactError, getArtifact } from './store.ts'
 const STORE_REF_PATTERN = /^(drawing_artifact|figure_acceptance)@[0-9a-f]{64}$/
 
 /**
+ * 按内容寻址引用读取并校验验收文件，不预先选定任何图记录。
+ * @param caseDir - 案件根目录；验收文件位于其制品库中。
+ * @param acceptanceRef - `figure_acceptance@<完整 64 位 sha256>`。
+ * @returns 已校验的验收文件。
+ * @throws FigureCapabilityError 引用缺失、摘要不符、版本未发布或文件形状非法时。
+ */
+export async function readFigureAcceptanceFile(
+  caseDir: string,
+  acceptanceRef: string,
+): Promise<FigureAcceptanceFile> {
+  const acceptanceText = await readStoreText(caseDir, acceptanceRef, 'acceptance')
+  return parseAcceptance(acceptanceText, acceptanceRef)
+}
+
+/**
  * 创建只读两级引用读取器；不持有可变状态。
  * @returns 可供 `patent-filing` 注入的 `AcceptanceArtifactReader`。
  */
 export function createAcceptanceArtifactReader(): AcceptanceArtifactReader {
   return {
     async read(request: AcceptanceArtifactRequest): Promise<AcceptanceArtifactResult> {
-      const acceptanceText = await readStoreText(request.caseDir, request.acceptanceRef, 'acceptance')
-      const acceptance = parseAcceptance(acceptanceText, request.acceptanceRef)
+      const acceptance = await readFigureAcceptanceFile(request.caseDir, request.acceptanceRef)
       const selected = selectRecord(acceptance, request.figureNumber)
       const artifactText = await readStoreText(request.caseDir, selected.record.artifactRef, 'artifact')
       const artifact = parseArtifact(artifactText, selected.record.artifactRef)

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   captionMetadataElement,
+  captionMetadataValues,
   findCaptionMetadata,
   insertCaptionMetadata,
+  stripCaptionEvidence,
   stripCaptionMetadata,
+  stripOutlinedCaption,
 } from '../src/figure/svg-caption-metadata.ts'
 
 /** 带根元素的 SVG 外壳。 */
@@ -35,5 +38,23 @@ describe('svg-caption-metadata', () => {
     expect(insertCaptionMetadata(`${ROOT}<g/></svg>`, '<metadata data-dsh-caption="图1"/>'))
       .toBe(`${ROOT}\n  <metadata data-dsh-caption="图1"/><g/></svg>`)
     expect(() => insertCaptionMetadata('<g/>', '<metadata data-dsh-caption="图1"/>')).toThrow(/缺少 <svg> 根元素/)
+  })
+
+  it('读取全部图号 metadata 并解码实体', () => {
+    expect(captionMetadataValues('<svg><metadata data-dsh-caption="图1"/><metadata data-dsh-caption=\'图2\'/><metadata data-dsh-caption=" " /></svg>'))
+      .toEqual(['图1', '图2'])
+    expect(captionMetadataValues('<svg><metadata data-dsh-caption="Fig.&amp;1"/></svg>')).toEqual(['Fig.&1'])
+    expect(captionMetadataValues(ROOT)).toEqual([])
+  })
+
+  it('删除转路径图号轮廓并保留其它带标签路径', () => {
+    const svg = `${ROOT}<metadata data-dsh-caption="图1"/><path aria-label="图1" d="M0 0"/><path aria-label="壳体" d="M1 1"/><path d="M2 2"/></svg>`
+    expect(stripOutlinedCaption(svg)).not.toContain('aria-label="图1"')
+    expect(stripOutlinedCaption(svg)).toContain('aria-label="壳体"')
+    expect(stripOutlinedCaption(svg)).toContain('d="M2 2"')
+    expect(stripOutlinedCaption(`${ROOT}<path aria-label="图1"/></svg>`)).toContain('aria-label="图1"')
+    expect(stripCaptionEvidence(
+      `${ROOT}<metadata data-dsh-caption="图1"/><text data-dsh-role="caption">图1</text><path aria-label='图1' d="M0 0"/><path d="M1 1"/></svg>`,
+    )).toBe(`${ROOT}<path d="M1 1"/></svg>`)
   })
 })

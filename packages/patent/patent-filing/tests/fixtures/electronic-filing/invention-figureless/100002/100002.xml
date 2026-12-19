@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cn-application-body SYSTEM "/dtdandxsl/cn-application-body-20080416.dtd">
+<cn-application-body lang="zh" country="CN">
+<description>
+<invention-title>一种检测方法</invention-title>
+<technical-field><heading>技术领域</heading><p num="0001" Italic="0">本发明涉及信号检测技术领域。</p></technical-field>
+<background-art><heading>背景技术</heading><p num="0002" Italic="0">现有检测方法精度不足。</p></background-art>
+<disclosure><heading>发明内容</heading><p num="0003" Italic="0">本发明提供一种检测方法，能够提高检测精度。</p></disclosure>
+<mode-for-invention><heading>具体实施方式</heading><p num="0004" Italic="0">实施例中，获得检测信号并计算检测结果。</p></mode-for-invention>
+</description>
+</cn-application-body>

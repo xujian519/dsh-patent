@@ -244,6 +244,16 @@ export interface Config {
   freecadRenderTimeoutMs?: number
   /** 结构线稿门禁（generate_structure_figure）；默认 false（CAD 隔离、默认关闭，未开启即 fail-loud）。 */
   structureFigureEnabled?: boolean
+  /**
+   * 结构线稿（mechanical.structure）正式 PDIR 构建开关；默认 false，需同时挂载
+   * subprocess 并安装 FreeCAD 1.1+。与 generate_structure_figure 的开关独立。
+   */
+  mechanicalStructureEnabled?: boolean
+  /**
+   * 装配图（mechanical.assembly）正式 PDIR 构建开关；默认 false，需同时挂载
+   * subprocess 并安装 FreeCAD 1.1+。与结构线稿开关独立。
+   */
+  mechanicalAssemblyEnabled?: boolean
   /** 结构线稿 TechDraw 投影比例默认；缺省 1。 */
   structureFigureScale?: number
   /** 结构线稿缺省视图集；缺省 iso/front/top/right。元素受限为受支持视图名（非法值在加载时被 schema 拒绝）。 */
@@ -340,6 +350,8 @@ export const Config: z<Config> = z.object({
   freecadExecutable: z.string(),
   freecadRenderTimeoutMs: z.number().step(1).min(1).default(DEFAULT_FREECAD_RENDER_TIMEOUT_MS),
   structureFigureEnabled: z.boolean(),
+  mechanicalStructureEnabled: z.boolean(),
+  mechanicalAssemblyEnabled: z.boolean(),
   structureFigureScale: z.number(),
   structureFigureViews: z.array(z.union(STRUCTURE_VIEWS)),
   figureHiddenLineStyle: z.union(['solid', 'dashed']),

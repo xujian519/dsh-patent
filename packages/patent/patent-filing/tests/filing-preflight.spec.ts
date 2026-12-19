@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import {
   filingTextsFromDraft,
   buildFiling,
@@ -49,6 +48,7 @@ import {
   validateSpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 function buildReport(): string {
   return JSON.stringify({
@@ -87,6 +87,10 @@ function verifyReport(): string {
       template: { sections: 5, sizes_pt: [12], line_spacings: [1.5] },
     },
   })
+}
+
+function report(status: FigureCheckReport['status']): FigureCheckReport {
+  return { status, findings: [], assessmentIssues: [], summary: status }
 }
 
 const CONTENT: FilingContent = {
@@ -150,15 +154,12 @@ function answering(): {
     if (script.endsWith('build.py')) {
       const out = argv[argv.indexOf('--out') + 1]
       if (out !== undefined) {
-        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
         const contentPath = argv[argv.indexOf('--content') + 1]
-        if (contentPath !== undefined) {
-          const prepared = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-          prepared.figures.forEach((figure, index) => {
-            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-          })
-        }
-        writeFileSync(out, zipSync(entries))
+        const figures = contentPath === undefined
+          ? []
+          : (JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }).figures
+            .map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) }))
+        writeFileSync(out, fixtureDocx({ figures }))
       }
       return stdoutHandle(buildReport())
     }
@@ -270,6 +271,23 @@ function contentFor(dir: string): { readonly figure: string; readonly content: F
 }
 
 describe('buildFiling 成文预检', () => {
+  it('草案与内容模型申请类型冲突时直接拒绝，不静默采用较宽松者', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const { spawner } = answering()
+    await expectCode(buildFiling(
+      {
+        content: { ...content, patentType: 'invention' },
+        draft: { ...draftFixture(figure), patentType: 'utility_model' },
+        outputName: 'x',
+        outputDir: dir,
+        caseId: 'CN-1',
+      },
+      buildOptions(spawner, { workRoot: dir }),
+      dir,
+      new AbortController().signal,
+    ), 'filing_application_type_conflict')
+  }))
+
   it('review 档把阻断项写入 warnings 与结构化摘要并继续成文', () => withTemp(async (dir) => {
     const { figure, content } = contentFor(dir)
     const { spawner } = answering()
@@ -406,6 +424,51 @@ describe('buildFiling 成文预检', () => {
     expect(failure.message).not.toContain('修法：')
   }))
 
+  it('legacy v1 缺图面分析时 strict 预检拒绝并在 review 档列出阻断未评估项', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const { spawner } = answering()
+    const draft = draftFixture(figure)
+    const reason = '图 1 的 legacy v1 制品只有标号分配表，没有图面标号分析结果，无法核验图面标号一致性；请改用 v2 PDIR 制品'
+    const provider: FilingPreflightProvider = {
+      resolveFigureInputs: async () => ({
+        numeralTable: [{ numeral: '1' }],
+        missing: [{ id: 'figure-analysis', label: '图面标号一致性', reason }],
+      }),
+      auditDraft: request => ({
+        violations: [],
+        notAssessed: [{ id: 'figure-analysis', label: '图面标号一致性', reason, blocking: true }],
+        formalBlockingPassed: false,
+        draftDigest: preflightDigestOf(request.draft),
+      }),
+    }
+    const failure = await expectCode(buildFiling(
+      { content, draft, outputName: 'legacy-strict', outputDir: dir },
+      buildOptions(spawner, {
+        filingPreflightGate: 'error',
+        figureCapabilities: () => providersWith(provider),
+      }),
+      dir,
+      new AbortController().signal,
+    ), 'filing_preflight_rejected')
+    expect(failure.message).toContain('legacy v1 制品')
+    expect(failure.message).toContain('图 1')
+    expect(existsSync(join(dir, 'legacy-strict.docx'))).toBe(false)
+
+    const review = await buildFiling(
+      { content, draft, outputName: 'legacy-review', outputDir: dir },
+      buildOptions(spawner, {
+        filingPreflightGate: 'warning',
+        figureCapabilities: () => providersWith(provider),
+      }),
+      dir,
+      new AbortController().signal,
+    )
+    expect(review.filingPreflight?.formalBlockingPassed).toBe(false)
+    expect(review.filingPreflight?.blockingNotAssessed).toEqual([
+      expect.objectContaining({ id: 'figure-analysis', reason }),
+    ])
+  }))
+
   it('部署未接线预检提供方时 strict 拒绝、review 跳过', () => withTemp(async (dir) => {
     const { figure, content } = contentFor(dir)
     const { spawner } = answering()
@@ -524,12 +587,6 @@ describe('buildFiling 成文预检', () => {
         rasterSha256: figureSha,
       },
     }
-    const report = (status: FigureCheckReport['status']): FigureCheckReport => ({
-      status,
-      findings: [],
-      assessmentIssues: [],
-      summary: status,
-    })
     const checks: FigureChecks = {
       renderCheck: report('passed'),
       annotationCheck: report('passed'),
@@ -597,6 +654,99 @@ describe('buildFiling 成文预检', () => {
         artifactDigest: artifact.digests.artifactDigest,
       }],
     })
+  }))
+
+  it('把验收记录声明的申请类型传给成文预检', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const figureSha = createHash('sha256').update('png').digest('hex')
+    const artifact: LegacyDrawingArtifact = {
+      version: 1,
+      caseId: 'CN-1' as CaseId,
+      figureId: 'fig-1' as FigureId,
+      figureNumber: 1,
+      inputContent: { ref: 'input.json', sha256: 'c'.repeat(64), mediaType: 'application/json' },
+      supportingEvidence: [],
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'd'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'e'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      digests: {
+        legacySemanticDigest: 'f'.repeat(64),
+        figureSourceDigest: '0'.repeat(64),
+        configDigest: '1'.repeat(64),
+        environmentDigest: '2'.repeat(64),
+        artifactDigest: '3'.repeat(64),
+        ruleVersion: '1',
+      },
+      chain: {
+        checkedSvgSha256: '4'.repeat(64),
+        deliveredSvgSha256: '5'.repeat(64),
+        rasterSha256: figureSha,
+      },
+    }
+    const checks: FigureChecks = {
+      renderCheck: report('passed'),
+      annotationCheck: report('passed'),
+      analysisComparison: report('passed'),
+      reproducibilityCheck: report('passed'),
+      evidenceCheck: { ...report('passed'), objects: [] },
+    }
+    const artifactRef = `drawing_artifact@${'7'.repeat(64)}`
+    const acceptanceRef = `figure_acceptance@${'a'.repeat(64)}`
+    const read: AcceptanceArtifactResult = {
+      acceptanceRef,
+      acceptance: {
+        figures: [
+          { applicationType: 'invention' },
+          { reviewCriteria: { delivery: { patentType: 'invention' } } },
+          { reviewCriteria: {} },
+          { reviewCriteria: { delivery: {} } },
+        ],
+      } as never,
+      record: {
+        version: 1,
+        scope: 'figure',
+        recordDigest: '6'.repeat(64),
+        generatedBy: { tool: 'fixture', version: '1' },
+        artifactRef,
+        artifactDigest: artifact.digests.artifactDigest,
+        checks,
+        manualReview: { status: 'pending' },
+      },
+      artifactRef,
+      artifact,
+    }
+    const captured = captureProvider(CLEAN_REPORT)
+    const providers: FigureCapabilityProviders = {
+      artifacts: { read: () => Promise.resolve(read) },
+      verification: {
+        verify: () => Promise.resolve({
+          checks,
+          consistent: true,
+          issues: [],
+        } satisfies FigureVerificationResult),
+      },
+      approvals: { verify: () => Promise.reject(new Error('unused')) },
+      filingPreflight: captured.provider,
+    }
+    const { spawner } = answering()
+    await buildFiling(
+      {
+        content,
+        draft: draftFixture(figure),
+        outputName: 'acceptance-type',
+        outputDir: dir,
+        caseId: 'CN-1',
+        acceptanceRef,
+      },
+      buildOptions(spawner, {
+        workRoot: dir,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providers,
+      }),
+      dir,
+      new AbortController().signal,
+    )
+    expect(captured.auditRequests[0]?.inputs.acceptanceApplicationType).toBe('invention')
   }))
 })
 

@@ -14,7 +14,7 @@ import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 // Declaration merge only: makes ctx.get('approval') resolve to the approval service.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
-import type { Atom, PatentModelPort, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
+import type { Atom, FigureCapabilityProviders, PatentModelPort, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
 import { builtinPatentManifests, SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
 import { candidateRuleDirs, createCheckerRuleEvaluator } from '@deepseek-ai/dsh-patent-rule'
 import type { GenerateOptions, LlmResolvedModelInfo, ModelModality, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -65,7 +65,7 @@ import { createGeneratePatentFigureTool } from './tool/generate-patent-figure.ts
 import { createGenerateStructureFigureTool } from './tool/generate-structure-figure.ts'
 import type { FigureTargetOffice, TargetOffice } from './figure/office-profile.ts'
 import type { GenerateStructureFigureDeps } from './tool/generate-structure-figure.ts'
-import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, renderSectionGeometry, renderSectionHatch, renderStructureViews } from './figure/freecad-renderer.ts'
+import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, findFreeCadCmd, renderSectionGeometry, renderSectionHatch, renderStructureViews } from './figure/freecad-renderer.ts'
 import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
@@ -73,6 +73,7 @@ import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
 import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
 import { createBuildPdirFigureArtifactTool } from './tool/build-pdir-figure-artifact.ts'
+import type { FigureDeploymentCapability } from './figure/capability-preflight.ts'
 import { renderVizLayout } from './figure/viz-wasm-renderer.ts'
 import { createMatterLogAppendTool } from './tool/matter-log-append.ts'
 import { createPatentPdfDownloadTool, type RunEgo } from './tool/patent-pdf-download.ts'
@@ -128,6 +129,47 @@ function resolveRenderBudgets(config: Config): {
  */
 function resolveSheetOffice(office: FigureTargetOffice | undefined): TargetOffice {
   return office === undefined || office === 'none' ? 'cnipa' : office
+}
+
+/** 正式成文要求的完整 `patentFigureCapabilities` 提供方集合。 */
+const FILING_PROVIDER_KEYS = [
+  'verification',
+  'artifacts',
+  'approvals',
+  'deliveries',
+  'caseChecks',
+  'filingPreflight',
+  'filingReview',
+] as const satisfies readonly (keyof FigureCapabilityProviders)[]
+
+/**
+ * 判断部署是否完整发布正式成文所需的能力提供方。
+ * @param providers - `patentFigureCapabilities` 服务值。
+ * @returns 全部七项提供方均存在时为 true。
+ */
+function publishesFilingProviders(providers: FigureCapabilityProviders | undefined): boolean {
+  return providers !== undefined && FILING_PROVIDER_KEYS.every(key => providers[key] !== undefined)
+}
+
+/**
+ * 能力预检读取的部署事实：只报告布尔可用性，不读取或输出密钥值。
+ * 服务与提供方按调用惰性解析，晚挂载的审批服务或能力提供方也能被看到。
+ * @param wiring - 组合点服务与配置。
+ * @returns 每次调用返回当前部署能力快照的函数。
+ */
+function figureDeploymentCapability(wiring: PatentToolWiring): () => FigureDeploymentCapability {
+  const signingIssuer = (wiring.config.figureApprovalIssuer ?? '').trim() !== ''
+  const signingKey = (wiring.config.figureApprovalKey ?? '') !== ''
+  return () => {
+    const providers = wiring.ctx.get('patentFigureCapabilities')
+    return {
+      approvalVerifier: providers?.approvals !== undefined,
+      filingProviders: publishesFilingProviders(providers),
+      signingIssuer,
+      signingKey,
+      approvalService: wiring.ctx.get('approval') !== undefined,
+    }
+  }
 }
 
 /**
@@ -742,6 +784,22 @@ function registerFigureTools(wiring: PatentToolWiring): void {
         }),
       }
   }
+  // 结构线稿与装配图正式求解共用同一 FreeCAD 投影端口；是否启用由各自开关在
+  // build_pdir_figure_artifact 的依赖里决定。
+  const structureNoSubprocess: GenerateStructureFigureDeps['render'] = () => Promise.resolve({
+    ok: false,
+    code: 'not_installed',
+    error: 'FreeCAD 投影需要 subprocess 服务（宿主未挂载），无法调用 FreeCAD。',
+  })
+  const structureRender: GenerateStructureFigureDeps['render'] = (spec) => {
+    const subprocess = subprocessOf()
+    return subprocess === undefined
+      ? structureNoSubprocess(spec)
+      : renderStructureViews(subprocess, spec, {
+        ...defined('executable', wiring.config.freecadExecutable),
+        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
+      })
+  }
   wiring.ctx.tools.register(createGeneratePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     render: renderDot,
@@ -825,7 +883,19 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     config: wiring.config,
     fontFiles: resolveFigureFontFiles(wiring.config.figureFontFiles),
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+    deployment: figureDeploymentCapability(wiring),
     renderLayout: renderVizLayout,
+    renderStructure: structureRender,
+    mechanicalStructureEnabled: wiring.config.mechanicalStructureEnabled === true,
+    mechanicalAssemblyEnabled: wiring.config.mechanicalAssemblyEnabled === true,
+    mechanicalReady: (typeId) => {
+      const enabled = typeId === 'mechanical.structure'
+        ? wiring.config.mechanicalStructureEnabled === true
+        : typeId === 'mechanical.assembly' && wiring.config.mechanicalAssemblyEnabled === true
+      return enabled
+        && subprocessOf() !== undefined
+        && findFreeCadCmd(wiring.config.freecadExecutable) !== undefined
+    },
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({
@@ -860,21 +930,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   // ctx.subprocess. CAD-isolated and off by default (Config.structureFigureEnabled);
   // when the gate is closed or freecadcmd is missing it fails loud with setup
   // guidance at execute — it never silently degrades to a schematic.
-  // 注：返回对象字面量的 async 箭头不能直接作三元分支（TS 解析器缺陷），故先提升为具名常量。
-  const structureNoSubprocess: GenerateStructureFigureDeps['render'] = () => Promise.resolve({
-    ok: false,
-    code: 'not_installed',
-    error: 'generate_structure_figure 需要 subprocess 服务（宿主未挂载），无法调用 FreeCAD。',
-  })
-  const structureRender: GenerateStructureFigureDeps['render'] = (spec) => {
-    const subprocess = subprocessOf()
-    return subprocess === undefined
-      ? structureNoSubprocess(spec)
-      : renderStructureViews(subprocess, spec, {
-        ...defined('executable', wiring.config.freecadExecutable),
-        renderTimeoutMs: renderBudgets.freecadRenderTimeoutMs,
-      })
-  }
+  // 注：返回对象字面量的 async 箭头不能直接作三元分支（TS 解析器缺陷），故已在上方
+  // 提升为具名常量 structureNoSubprocess 与 structureRender（与正式 artifact 工具共用）。
   const structureViews = wiring.config.structureFigureViews
   wiring.ctx.tools.register(createGenerateStructureFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),

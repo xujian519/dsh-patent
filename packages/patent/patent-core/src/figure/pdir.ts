@@ -37,6 +37,42 @@ export type AnchorId = Branded<'AnchorId'>
 /** 申请类型；外观设计不在本期 PDIR 范围内。 */
 export type ApplicationType = 'invention' | 'utility_model'
 
+/** 单图内容类别：结构、效果/性能、流程、示意、外观或未知。 */
+export type FigureContentKind =
+  | 'structure'
+  | 'circuit'
+  | 'effect'
+  | 'process'
+  | 'schematic'
+  | 'appearance'
+  | 'unknown'
+
+/**
+ * 单图来源类别。
+ *
+ * `raster-container` 只表示位图容器（PNG/JPEG 文件或 SVG 内嵌 `<image>`），
+ * 不表示照片内容；照片须由 `photo` 明确标识或经确认的例外给出。
+ */
+export type FigureSourceKind =
+  | 'cad-model'
+  | 'vector'
+  | 'line-art'
+  | 'raster-container'
+  | 'photo'
+  | 'unknown'
+
+/** 单图的内容、来源与用途标识；每幅图一条，供规划、PDIR、验收与预检共用。 */
+export type FigureContentIdentity = {
+  /** 图型与证据支持的内容类别。 */
+  readonly content: FigureContentKind
+  /** 图面来源；位图容器不等同照片。 */
+  readonly source: FigureSourceKind
+  /** 表达目的；与附图说明或规划用途一致。 */
+  readonly purpose: string
+  /** 照片例外经人工确认时为 true；依据写入 `basis` 或审批记录。 */
+  readonly photoExceptionConfirmed?: boolean
+}
+
 /** 注册表图型 id（如 `mechanical.section`）；旧工具名只作为注册表别名接受。 */
 export type DrawingTypeId = string
 
@@ -243,6 +279,8 @@ export type PdirFigure = {
   readonly relations: readonly RelationId[]
   /** 无损保存该图型全部语义输入；坐标提示不是权威几何。 */
   readonly payload: FigureTypePayload
+  /** 内容、来源与用途标识；旧制品缺省时由类型与证据推导。 */
+  readonly content?: FigureContentIdentity
   readonly annotations: readonly Annotation[]
   readonly constraints: readonly Constraint[]
   readonly issues: readonly PdirIssue[]
@@ -256,6 +294,24 @@ export type PdirSemantic = {
 
 /** 图面毫米坐标；Solver 是唯一写入者。 */
 export type Point = { readonly xMm: number; readonly yMm: number }
+
+/** PDIR-G 版本；`2` 携带类型化呈现属性，缺省或 `1` 是未携带呈现属性的历史版本。 */
+export type PdirGeometryVersion = 1 | 2
+
+/** 图元填充：`solid` 为黑色实心，`none` 为空心。 */
+export type GeometryFill = 'solid' | 'none'
+
+/** 图元线型：实线、虚线、点线、点划线或不描边。 */
+export type GeometryLineStyle = 'solid' | 'dashed' | 'dotted' | 'dash-dot' | 'none'
+
+/** 文字水平锚点；与 SVG `text-anchor` 同义。 */
+export type GeometryTextAnchor = 'start' | 'middle' | 'end'
+
+/** 文字方向：水平自左向右，或绕原点逆时针旋转 90° 自下而上。 */
+export type GeometryTextDirection = 'horizontal' | 'vertical-up'
+
+/** 图元可见性：隐藏图元不绘制，也不参与遮挡判定。 */
+export type GeometryVisibility = 'visible' | 'hidden'
 
 /** 一个几何图元的形状；不含描边、字号等体例值。 */
 export type Shape =
@@ -314,6 +370,8 @@ export type GeometryAnchor = {
 
 /** 一张附图的 PDIR-G。 */
 export type PdirGeometry = {
+  /** 缺省按历史版本读取；新求解结果写 `2` 并带齐呈现属性。 */
+  readonly version?: PdirGeometryVersion
   readonly figureId: FigureId
   readonly widthMm: number
   readonly heightMm: number
@@ -346,4 +404,13 @@ export type Geometry = {
   readonly shape: Shape
   /** 指向 `DrawingStyle` 的档位；渲染前解析。 */
   readonly appearance: AppearanceRef
+  /**
+   * 呈现属性；`raw` 图元由片段自带样式，不记录填充与线型。
+   * 旧版 PDIR-G 缺省这些字段，读取方不得用默认值冒充已记录样式。
+   */
+  readonly fill?: GeometryFill
+  readonly lineStyle?: GeometryLineStyle
+  readonly textAnchor?: GeometryTextAnchor
+  readonly textDirection?: GeometryTextDirection
+  readonly visibility?: GeometryVisibility
 }

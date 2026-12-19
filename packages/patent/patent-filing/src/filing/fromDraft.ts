@@ -138,5 +138,6 @@ export function contentFromDraft(draft: SpecDraft): FilingContent {
       ? { abstractFigureIndex: Number(draft.abstractFigure) - 1 }
       : {}),
     ...(draft.patentType === undefined ? {} : { patentType: draft.patentType }),
+    ...(draft.figureContents === undefined ? {} : { figureContents: draft.figureContents }),
   }
 }

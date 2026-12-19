@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE cn-application-body SYSTEM "/dtdandxsl/cn-application-body-20080416.dtd">
+<cn-application-body lang="zh" country="CN">
+<description>
+<invention-title>一种控制装置</invention-title>
+<technical-field><heading>技术领域</heading><p num="0001" Italic="0">本发明涉及自动控制技术领域。</p></technical-field>
+<background-art><heading>背景技术</heading><p num="0002" Italic="0">现有控制装置缺少部件对应表。</p></background-art>
+<disclosure><heading>发明内容</heading><p num="0003" Italic="0">本发明提供一种控制装置，包括控制器与传感器。</p></disclosure>
+<description-of-drawings><heading>附图说明</heading><p num="0004" Italic="0">图1为控制装置的框图。</p></description-of-drawings>
+<mode-for-invention><heading>具体实施方式</heading><p num="0005" Italic="0">实施例中，控制器连接传感器。</p><p num="0006" Italic="0">表 1 · 部件标记表</p><tables><table><tgroup cols="2"><tbody><row><entry>部件</entry><entry>标记</entry></row><row><entry>控制器</entry><entry>1</entry></row></tbody></tgroup></table></tables></mode-for-invention>
+</description>
+</cn-application-body>

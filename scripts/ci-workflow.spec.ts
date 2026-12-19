@@ -616,7 +616,7 @@ describe('CI workflow', () => {
     for (const step of job.steps) {
       if (isRecord(step) && typeof step.run === 'string') runs.push(step.run)
     }
-    expect(runs).toContain('python -m pip install python-docx==1.2.0')
+    expect(runs).toContain('python -m pip install python-docx==1.2.0 pillow==12.3.0')
     const suites = runs.find(run => run.includes('filing-engine.e2e.ts'))
     if (suites === undefined) throw new Error('node-patent-engine must run filing-engine.e2e.ts')
     expect(suites).toContain('--config vitest.e2e.config.ts')

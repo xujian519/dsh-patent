@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import {
   FILING_DRAFT_PROJECTION_VERSION,
   FigureCapabilityError,
@@ -39,6 +38,7 @@ import type { BuildEngineOptions } from '@deepseek-ai/dsh-patent-filing'
 import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
 import { filingOutputStem } from '../src/filing/engine.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
 const SIGNAL = new AbortController().signal
 const REVIEW_REF = `filing_review@${'a'.repeat(64)}`
@@ -146,6 +146,7 @@ type ProviderOptions = {
   readonly figureEvidence?: {
     readonly caseId: CaseId
     readonly svgSha256: string
+    readonly deliveryStatus?: FigureCheckReport['status']
   }
   readonly figureMetrics?: readonly Record<string, unknown>[]
   readonly figures?: number
@@ -195,15 +196,20 @@ function buildSpawner(options: ProviderOptions) {
       options.onBuild?.()
       const out = argv[argv.indexOf('--out') + 1]
       if (out !== undefined) {
-        const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
         const contentPath = argv[argv.indexOf('--content') + 1]
-        if (contentPath !== undefined) {
-          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures?: string[] }
-          for (const [index, figure] of (content.figures ?? []).entries()) {
-            entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-          }
-        }
-        writeFileSync(out, zipSync(entries))
+        const content = contentPath === undefined
+          ? { figures: [] }
+          : JSON.parse(readFileSync(contentPath, 'utf8')) as { figures?: string[] }
+        const abstractMetric = options.figureMetrics?.find(metric => metric['section'] === 'abstract_figure')
+        writeFileSync(out, fixtureDocx({
+          figures: (content.figures ?? []).map(figure => ({ bytes: new Uint8Array(readFileSync(figure)) })),
+          ...(typeof abstractMetric?.['placed_width_mm'] === 'number'
+            ? { abstractWidthMm: abstractMetric['placed_width_mm'] }
+            : {}),
+          ...(typeof abstractMetric?.['placed_height_mm'] === 'number'
+            ? { abstractHeightMm: abstractMetric['placed_height_mm'] }
+            : {}),
+        }))
       }
       return stdoutHandle(buildReport)
     }
@@ -246,15 +252,22 @@ function buildSpawner(options: ProviderOptions) {
 function evidenceFixture(
   caseId: CaseId,
   svgSha256: string,
-): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries'> {
+  deliveryStatus: FigureCheckReport['status'] = 'passed',
+): Pick<FigureCapabilityProviders, 'artifacts' | 'verification' | 'deliveries' | 'caseChecks'> {
   const report: FigureCheckReport = { status: 'passed', findings: [], assessmentIssues: [], summary: 'passed' }
+  const delivery: FigureCheckReport = {
+    status: deliveryStatus,
+    findings: [],
+    assessmentIssues: [],
+    summary: `delivery ${deliveryStatus}`,
+  }
   const checks: FigureChecks = {
     renderCheck: report,
     annotationCheck: report,
     analysisComparison: report,
     reproducibilityCheck: report,
     evidenceCheck: { ...report, objects: [] },
-    deliveryReview: report,
+    deliveryReview: delivery,
   }
   const artifactDigest = '3'.repeat(64)
   const artifactRef = `drawing_artifact@${'7'.repeat(64)}`
@@ -314,6 +327,17 @@ function evidenceFixture(
         manifestSha256: '8'.repeat(64),
       }),
     },
+    caseChecks: {
+      verify: async () => ({
+        checks: {
+          setConsistency: report,
+          claimReferenceCheck: report,
+          claimRelationCheck: report,
+        },
+        consistent: true,
+        issues: [],
+      }),
+    },
   }
 }
 
@@ -331,12 +355,17 @@ function providerOptions(options: ProviderOptions = {}) {
   }
   const evidence = options.figureEvidence === undefined
     ? undefined
-    : evidenceFixture(options.figureEvidence.caseId, options.figureEvidence.svgSha256)
+    : evidenceFixture(
+      options.figureEvidence.caseId,
+      options.figureEvidence.svgSha256,
+      options.figureEvidence.deliveryStatus,
+    )
   const providers: FigureCapabilityProviders = {
     verification: evidence?.verification ?? { verify: () => Promise.reject(new Error('unused')) },
     artifacts: evidence?.artifacts ?? { read: () => Promise.reject(new Error('unused')) },
     approvals,
     ...(evidence === undefined ? {} : { deliveries: evidence.deliveries }),
+    ...(evidence === undefined ? {} : { caseChecks: evidence.caseChecks }),
     ...(options.missingPreflight === true
       ? {}
       : {
@@ -533,6 +562,51 @@ describe('formal filing delivery', () => {
     }
   })
 
+  it('accepts formal when the abstract figure is text-less line art without applying the font floor', async () => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const lineArtMetric = abstractMetric('/in/fig1.svg', {
+      source: {
+        kind: 'svg',
+        path: '/in/fig1.svg',
+        width_mm: 210,
+        height_mm: 297,
+        text_count: 0,
+        outlined_text: false,
+        has_generation_metadata: false,
+      },
+      paper_font_size_mm: null,
+      font_size_source: 'not-measured',
+      shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'not-measured' },
+    })
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha },
+      figureMetrics: [lineArtMetric],
+      figures: 1,
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      const result = await buildFiling(
+        formalInput({
+          content: contentFromDraft(draft),
+          draft,
+          outputDir: value.work,
+          acceptanceRef: ACCEPTANCE_REF,
+          captionInImage: [true],
+        }),
+        value.engineOptions,
+        value.work,
+        SIGNAL,
+      )
+      expect(result.deliveryProfile).toBe('formal')
+      expect(result.figureMetrics?.[0]?.source.outlinedText).toBe(false)
+      expect(result.warnings.some(warning => warning.includes('摘要附图字号'))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('builds a formal filing with figures when the abstract font meets the threshold', async () => {
     const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
     const value = setup({
@@ -588,6 +662,40 @@ describe('formal filing delivery', () => {
     }
   })
 
+  it('rejects formal figures when a consistent delivery review failed', async () => {
+    const sha = createHash('sha256').update(FIGURE_SVG).digest('hex')
+    const value = setup({
+      figureEvidence: { caseId: 'CN-1' as CaseId, svgSha256: sha, deliveryStatus: 'failed' },
+      figureMetrics: [abstractMetric('/in/fig1.svg', {
+        paper_font_size_mm: 1.3333,
+        shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' },
+      })],
+      figures: 1,
+    })
+    try {
+      const figurePath = join(value.work, 'fig1.svg')
+      writeFileSync(figurePath, FIGURE_SVG)
+      const draft = figureDraft(figurePath)
+      await expectCode(
+        buildFiling(
+          formalInput({
+            content: contentFromDraft(draft),
+            draft,
+            outputDir: value.work,
+            acceptanceRef: ACCEPTANCE_REF,
+            captionInImage: [true],
+          }),
+          value.engineOptions,
+          value.work,
+          SIGNAL,
+        ),
+        'figure_evidence_rejected',
+      )
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('builds a formal filing with verified review, signoff, digest filename and v3 manifest', async () => {
     const value = setup()
     try {
@@ -615,6 +723,8 @@ describe('formal filing delivery', () => {
         expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest: digest },
       })
       expect(value.fixture.preflightRequests).toHaveLength(1)
+      expect(result.figures).toEqual([])
+      expect(result.figureEvidence).toBeUndefined()
       const manifest = await readFigureDeliveryManifest(result.deliveryManifestPath)
       expect(manifest).toMatchObject({
         version: 3,
@@ -679,9 +789,33 @@ describe('formal filing delivery', () => {
       await expectCode(buildFiling({ ...base, draft: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
       await expectCode(buildFiling({ ...base, caseId: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
       await expectCode(buildFiling({ ...base, filingReviewRef: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
-      await expectCode(buildFiling({ ...base, signingReceiptRef: undefined } as never, value.engineOptions, value.work, SIGNAL), 'invalid_tool_input')
+      const missingSignoff = await expectCode(
+        buildFiling({ ...base, signingReceiptRef: undefined } as never, value.engineOptions, value.work, SIGNAL),
+        'invalid_tool_input',
+      )
+      expect(missingSignoff.message).toContain('signing_receipt_ref')
+      expect(missingSignoff.message).not.toContain('patentFigureCapabilities')
     } finally {
       rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports missing formal capability providers as setup gaps instead of missing signoff', async () => {
+    for (const [key, expected] of [
+      ['missingApprovals', 'patentFigureCapabilities.approvals'],
+      ['missingPreflight', 'patentFigureCapabilities.filingPreflight'],
+      ['missingFilingReview', 'patentFigureCapabilities.filingReview'],
+    ] as const) {
+      const value = setup({ [key]: true })
+      try {
+        const failure = await expectCode(
+          buildFiling(formalInput({ outputDir: value.work }), value.engineOptions, value.work, SIGNAL),
+          'setup_required',
+        )
+        expect(failure.message).toContain(expected)
+      } finally {
+        rmSync(value.work, { recursive: true, force: true })
+      }
     }
   })
 

@@ -6,11 +6,11 @@
   en: 96dcd83774d67e32
   zh: 1adb63d9c76544e2
 /patent-figures/chinese-filing-rules:
-  en: 5aae3daf5cfb6913
-  zh: 34f043009294292a
+  en: 99b417f97306f56c
+  zh: f6f27a9365f7643b
 /patent-figures/seven-pipeline-layers:
-  en: c654fe733e20cc1d
-  zh: 61f35eee72ce047c
+  en: dfef61313823d1b2
+  zh: 640c3951a5aeeceb
 /patent-figures/library-entry-points:
   en: 9ee80b1d69b80e36
   zh: 17de41ba10ed7085
@@ -18,8 +18,11 @@
   en: d3cf5625fcdb3621
   zh: 84933f9828822197
 /patent-figures/caption-evidence:
-  en: 330321ab808b19e3
-  zh: 3f1d98c8f8dbefa8
+  en: 3c29dfb5d25fba38
+  zh: c1b17a792786ed07
+/patent-figures/reduced-copy-samples:
+  en: fddc4fba1368fbf3
+  zh: 1923c7e584abaa34
 /patent-figures/drawing-style:
   en: c565c2637a49f59e
   zh: 19a4d341730a01b6
@@ -36,23 +39,26 @@
   en: 2caf1b0fcf36ed4a
   zh: f3869a8e18eb74aa
 /patent-figures/four-state-check-status:
-  en: 58d2807621778255
-  zh: 6eec6eb6adb4d145
+  en: 66a59c52893b2d40
+  zh: a602783c56e92ed9
 /patent-figures/figure-evidence:
-  en: 0a7207ffc05cf541
-  zh: a713df4bc712065a
+  en: 868aa3d6e4b668dc
+  zh: a929a9085d8d2e53
 /patent-figures/pdir-shadow-stage:
-  en: 65366b90f621a3fe
-  zh: 8c88a6e890cadf2d
+  en: 09bf5e2f7bac689b
+  zh: d746cfd7537b0a2f
 /patent-figures/layout-solver-and-pdir-g:
-  en: f7d66d3b7fa3e7d4
-  zh: cf40841d3dc160dd
+  en: 377499b901e00b5d
+  zh: d3009bc2ac388be3
+/patent-figures/projection-specialist-checks-and-version-review:
+  en: 033cb8242cd07569
+  zh: 6bd9ea0cae3a3cbc
 /patent-figures/annotation-bridge:
   en: b041c03cce96a6d6
   zh: de0157a3ca239b57
 /patent-figures/formal-delivery:
-  en: 288591fa33ad46eb
-  zh: a0bbe4319111cfba
+  en: 48085a3986a6c824
+  zh: b8c4bf018238d9cf
 /patent-figures/per-view-anchor-visibility:
   en: aaabc6b4f4a62dbc
   zh: fec7129f0475ba35
@@ -63,8 +69,14 @@
   en: 724910353d9c3ea2
   zh: 816e23996f1864ee
 /patent-figures/not-assessed:
-  en: 119d467cb71fc537
-  zh: 85b3a0c837b367fb
+  en: 89fe1a8594ff056c
+  zh: 48b45e807978af24
+/patent-figures/workbench-dto:
+  en: ed18e99359a347b1
+  zh: c4b1822fb4c0e93b
+/patent-figures/workbench-service:
+  en: 764e6aed648c61a7
+  zh: 00871db5c4261e13
 /patent-figures/related-pages:
-  en: bd477d0a23e527a0
-  zh: 1c0129c092c556e2
+  en: b0700d0a00432cea
+  zh: 8af834908eb53cbb

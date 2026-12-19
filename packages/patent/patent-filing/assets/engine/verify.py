@@ -30,10 +30,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
+import posixpath
 import re
 import sys
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -41,7 +45,20 @@ from docx.text.paragraph import Paragraph
 
 from style import template_style
 
+try:
+    from PIL import Image
+except ImportError:  # pragma: no cover - 随包运行时包含 Pillow；缺库时记为未测
+    Image = None
+
 WP = qn("w:p")
+DRAWING = qn("w:drawing")
+SECTPR = qn("w:sectPr")
+EXTENT = qn("wp:extent")
+BLIP = qn("a:blip")
+SRCRECT = qn("a:srcRect")
+REL_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+EMU_PER_MM = 36000.0
+EXTENT_TOLERANCE_MM = 0.1
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parent.parent / "spec" / "content-hygiene.json"
 HYGIENE_CATEGORIES = ("internalTraces", "bodyPlaceholders", "bibliographicPlaceholders", "effectSourceHints")
 
@@ -175,6 +192,365 @@ def _footer_has_page(footer):
     )
 
 
+def _engine_version() -> str:
+    """从随包 package.json 读取引擎版本；读不到时记为 unknown。"""
+    package = Path(__file__).resolve().parents[2] / "package.json"
+    try:
+        data = json.loads(package.read_text(encoding="utf-8"))
+        version = data.get("version")
+        if isinstance(version, str) and version:
+            return version
+    except (OSError, ValueError):
+        pass
+    return "unknown"
+
+
+def _inspect_image(blob: bytes) -> dict:
+    """解码实际嵌入图片并返回格式、像素尺寸、像素摘要与物理宽高比。"""
+    if Image is None:
+        return {"format": "other", "unmeasured_reason": "pillow-unavailable"}
+    try:
+        with Image.open(io.BytesIO(blob)) as image:
+            fmt = (image.format or "").lower()
+            if fmt == "jpg":
+                fmt = "jpeg"
+            if fmt not in ("png", "jpeg"):
+                fmt = "other"
+            width, height = image.size
+            rgba = image.convert("RGBA")
+            prefix = f"rgba8:{width}x{height}:".encode("ascii")
+            digest = hashlib.sha256(prefix + rgba.tobytes()).hexdigest()
+            dpi = image.info.get("dpi")
+            dpi_x = dpi_y = 72.0
+            if isinstance(dpi, (tuple, list)) and len(dpi) >= 2:
+                try:
+                    candidate_x = float(dpi[0])
+                    candidate_y = float(dpi[1])
+                    if candidate_x > 0 and candidate_y > 0:
+                        dpi_x, dpi_y = candidate_x, candidate_y
+                except (TypeError, ValueError):
+                    pass
+            aspect = (height / dpi_y) / (width / dpi_x) if width > 0 and height > 0 else None
+            return {
+                "format": fmt,
+                "width_px": width,
+                "height_px": height,
+                "pixel_sha256": digest,
+                "aspect": aspect,
+            }
+    except Exception as exc:  # noqa: BLE001 - 解码失败统一记为未测
+        return {"format": "other", "unmeasured_reason": f"image-decode-failed:{type(exc).__name__}"}
+
+
+def _read_relationships(archive: zipfile.ZipFile) -> tuple[dict, list[str]]:
+    """读取 document.xml.rels，返回关系表与结构错误。"""
+    names = set(archive.namelist())
+    if "word/_rels/document.xml.rels" not in names:
+        return {}, []
+    errors: list[str] = []
+    try:
+        root = ElementTree.fromstring(archive.read("word/_rels/document.xml.rels"))
+    except ElementTree.ParseError as exc:
+        return {}, [f"文档关系部件无法解析：{exc}"]
+    relationships: dict[str, dict] = {}
+    for node in root:
+        if node.tag != f"{REL_NS}Relationship":
+            continue
+        rid = node.get("Id")
+        rtype = node.get("Type") or ""
+        target = node.get("Target") or ""
+        mode = (node.get("TargetMode") or "").lower()
+        if not rid:
+            errors.append("文档关系缺少 Id")
+            continue
+        if rid in relationships:
+            errors.append(f"关系 ID {rid} 重复定义")
+            continue
+        relationships[rid] = {"type": rtype, "target": target, "external": mode == "external"}
+    return relationships, errors
+
+
+def _resolve_target(target: str) -> str:
+    """把关系 Target 解析为 ZIP 内条目名。"""
+    normalized = target.replace("\\", "/")
+    if normalized.startswith("/"):
+        return posixpath.normpath(normalized.lstrip("/"))
+    return posixpath.normpath(posixpath.join("word", normalized))
+
+
+def _iter_document_drawings(doc):
+    """按正文顺序产出 (节序号, 绘制元素)。"""
+    section_index = 0
+    for kind, el in _iter_body(doc):
+        paragraphs = [el] if kind == "p" else list(el.iter(WP))
+        for paragraph in paragraphs:
+            for drawing in paragraph.iter(DRAWING):
+                yield section_index, drawing
+            pPr = paragraph.find(qn("w:pPr"))
+            if pPr is not None and pPr.find(SECTPR) is not None:
+                section_index += 1
+
+
+def _drawing_fields(drawing) -> tuple[str | None, float | None, float | None, bool]:
+    """读取绘制对象的关系 ID、显示尺寸与裁切状态。"""
+    blip = next(drawing.iter(BLIP), None)
+    embed = None
+    if blip is not None:
+        embed = blip.get(qn("r:embed")) or blip.get(qn("r:link"))
+    extent = next(drawing.iter(EXTENT), None)
+    width_mm = height_mm = None
+    if extent is not None:
+        try:
+            cx = float(extent.get("cx") or 0)
+            cy = float(extent.get("cy") or 0)
+            if cx > 0 and cy > 0:
+                width_mm = cx / EMU_PER_MM
+                height_mm = cy / EMU_PER_MM
+        except ValueError:
+            pass
+    cropped = False
+    for rect in drawing.iter(SRCRECT):
+        for side in ("l", "t", "r", "b"):
+            value = rect.get(side)
+            if value not in (None, "", "0"):
+                cropped = True
+    return embed, width_mm, height_mm, cropped
+
+
+def _section_area_mm(section) -> tuple[float, float]:
+    """由节页面与页边距计算正文可用区尺寸（毫米）。"""
+    try:
+        width = (int(section.page_width) - int(section.left_margin) - int(section.right_margin)) / EMU_PER_MM
+        height = (int(section.page_height) - int(section.top_margin) - int(section.bottom_margin)) / EMU_PER_MM
+    except (TypeError, ValueError):
+        return 0.0, 0.0
+    return width, height
+
+
+def _load_expectations(path: Path | None) -> dict | None:
+    """读取落版期望 JSON；结构不合法时直接退出。"""
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"落版期望文件无法解析：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("drawings"), list):
+        raise SystemExit("落版期望文件必须是含 drawings 数组的 JSON 对象")
+    for index, entry in enumerate(data["drawings"]):
+        if not isinstance(entry, dict):
+            raise SystemExit(f"落版期望 drawings[{index}] 必须是 JSON 对象")
+    return data
+
+
+def _verify_document_figures(
+    docx_path: Path,
+    doc,
+    effective: list[dict],
+    expectations: dict | None,
+    errors: list[str],
+) -> dict:
+    """核对成品 DOCX 的图片关系、实际顺序、显示尺寸、缺图重图、摘要指定与内容一致性。"""
+    unmeasured: list[str] = []
+    drawings_info: list[dict] = []
+    try:
+        archive = zipfile.ZipFile(str(docx_path))
+    except (OSError, zipfile.BadZipFile) as exc:
+        errors.append(f"成品 DOCX 无法作为 ZIP 打开以核对图片关系：{exc}")
+        return {"drawings": drawings_info, "unmeasured": unmeasured}
+    with archive:
+        names = set(archive.namelist())
+        relationships, rel_errors = _read_relationships(archive)
+        errors.extend(rel_errors)
+        if expectations is not None:
+            for item in expectations.get("unmeasured", []):
+                if isinstance(item, str) and item not in unmeasured:
+                    unmeasured.append(item)
+        actual: list[dict] = []
+        for order, (section_index, drawing) in enumerate(_iter_document_drawings(doc)):
+            embed, width_mm, height_mm, cropped = _drawing_fields(drawing)
+            section_key = effective[section_index].get("key") if section_index < len(effective) else None
+            where = f"正文第 {order + 1} 幅"
+            media_name = None
+            media_sha = None
+            identity = None
+            if not embed:
+                errors.append(f"{where}缺少图片关系 ID（r:embed）")
+            elif embed not in relationships:
+                errors.append(f"{where}的关系 ID {embed} 不存在（关系 ID 错指）")
+            else:
+                relationship = relationships[embed]
+                if relationship["external"]:
+                    errors.append(f"{where}的关系 ID {embed} 指向外部目标 {relationship['target']}")
+                elif not relationship["type"].endswith("/image"):
+                    errors.append(f"{where}的关系 ID {embed} 不是图片关系")
+                else:
+                    media_name = _resolve_target(relationship["target"])
+                    if not media_name.startswith("word/media/") or ".." in media_name:
+                        errors.append(f"{where}的关系 ID {embed} 指向 word/media 之外：{media_name}")
+                        media_name = None
+                    elif media_name not in names:
+                        errors.append(f"{where}的关系 ID {embed} 指向的媒体 {media_name} 不存在")
+                        media_name = None
+                    else:
+                        blob = archive.read(media_name)
+                        media_sha = hashlib.sha256(blob).hexdigest()
+                        identity = _inspect_image(blob)
+                        if "pixel_sha256" not in identity:
+                            reason = identity.get("unmeasured_reason", "unknown")
+                            unmeasured.append(f"{where}像素摘要未测：{reason}")
+            if width_mm is None or height_mm is None:
+                errors.append(f"{where}缺少有效的显示尺寸（wp:extent）")
+            if cropped:
+                errors.append(f"{where}在页内被裁剪（存在非零 a:srcRect）")
+            spec_section = effective[section_index] if section_index < len(effective) else None
+            if width_mm is not None and height_mm is not None:
+                box = spec_section.get("figure_box_mm") if spec_section is not None else None
+                if isinstance(box, list) and len(box) == 2:
+                    limit_width, limit_height = float(box[0]), float(box[1])
+                    limit_label = f"{limit_width:g}×{limit_height:g} mm 版心"
+                else:
+                    sections = doc.sections
+                    limit_width, limit_height = _section_area_mm(sections[section_index]) if section_index < len(sections) else (0.0, 0.0)
+                    limit_label = f"{limit_width:.2f}×{limit_height:.2f} mm 可用区"
+                if limit_width > 0 and limit_height > 0 and (
+                    width_mm > limit_width + EXTENT_TOLERANCE_MM or height_mm > limit_height + EXTENT_TOLERANCE_MM
+                ):
+                    errors.append(
+                        f"{where}显示尺寸 {width_mm:.2f}×{height_mm:.2f} mm 超出{limit_label}（页内裁切）"
+                    )
+                if identity is not None and identity.get("aspect") is not None:
+                    actual_aspect = height_mm / width_mm if width_mm > 0 else 0.0
+                    expected_aspect = float(identity["aspect"])
+                    if expected_aspect > 0 and abs(actual_aspect / expected_aspect - 1.0) > 0.02:
+                        errors.append(
+                            f"{where}显示尺寸宽高比 {actual_aspect:.4f} 与嵌入图片物理宽高比 {expected_aspect:.4f} 不一致（拉伸或裁切）"
+                        )
+            actual.append({
+                "order": order,
+                "section": section_key,
+                "relationship_id": embed,
+                "media": media_name,
+                "media_sha256": media_sha,
+                "width_mm": width_mm,
+                "height_mm": height_mm,
+                "image": identity,
+                "cropped": cropped,
+            })
+            drawings_info.append({
+                "order": order,
+                "section": section_key,
+                "relationship_id": embed,
+                "media": media_name,
+                "media_sha256": media_sha,
+                "width_mm": width_mm,
+                "height_mm": height_mm,
+                **({"width_px": identity["width_px"]} if identity and "width_px" in identity else {}),
+                **({"height_px": identity["height_px"]} if identity and "height_px" in identity else {}),
+                **({"pixel_sha256": identity["pixel_sha256"]} if identity and "pixel_sha256" in identity else {}),
+                "cropped": cropped,
+            })
+        _verify_figure_expectations(actual, effective, expectations, errors, unmeasured)
+        _verify_figure_generic(actual, effective, expectations, errors)
+    return {"drawings": drawings_info, "unmeasured": unmeasured}
+
+
+def _verify_figure_expectations(
+    actual: list[dict],
+    effective: list[dict],
+    expectations: dict | None,
+    errors: list[str],
+    unmeasured: list[str],
+) -> None:
+    """按成文期望逐幅核对图序、摘要指定、显示尺寸与内容身份。"""
+    if expectations is None:
+        if actual:
+            unmeasured.append("未提供落版期望，未核对摘要图号、图序与显示尺寸漂移")
+        return
+    expected_drawings = expectations["drawings"]
+    if len(actual) != len(expected_drawings):
+        detail = "缺图" if len(actual) < len(expected_drawings) else "重图/多图"
+        errors.append(f"成品正文附图 {len(actual)} 幅 ≠ 期望 {len(expected_drawings)} 幅（{detail}）")
+    abstract_number = expectations.get("abstractFigureNumber")
+    for index in range(min(len(actual), len(expected_drawings))):
+        observed = actual[index]
+        wanted = expected_drawings[index]
+        if not isinstance(wanted, dict):
+            continue
+        figure_number = wanted.get("figureNumber")
+        where = f"正文第 {index + 1} 幅（期望图{figure_number}）"
+        role = wanted.get("role")
+        if role == "abstract-view" and abstract_number is not None and figure_number != abstract_number:
+            errors.append(f"{where}的落版期望与摘要附图号 {abstract_number} 不一致")
+        wanted_section = wanted.get("section")
+        if isinstance(wanted_section, str) and observed.get("section") is not None and observed["section"] != wanted_section:
+            errors.append(f"{where}位于节 {observed['section']}，期望 {wanted_section}（摘要指定或节归属错误）")
+        for expected_key, observed_key, label in (
+            ("widthMm", "width_mm", "宽"),
+            ("heightMm", "height_mm", "高"),
+        ):
+            expected_value = wanted.get(expected_key)
+            actual_value = observed.get(observed_key)
+            if isinstance(expected_value, (int, float)) and actual_value is not None:
+                if abs(float(actual_value) - float(expected_value)) > EXTENT_TOLERANCE_MM:
+                    errors.append(
+                        f"{where}实际显示{label} {float(actual_value):.2f} mm 与期望 {float(expected_value):.2f} mm 不一致（实际尺寸漂移）"
+                    )
+        expected_sha = wanted.get("mediaSha256")
+        if isinstance(expected_sha, str) and observed.get("media_sha256") is not None and observed["media_sha256"] != expected_sha:
+            expected_image = wanted.get("image") or {}
+            actual_identity = observed.get("image") or {}
+            pixel_match = (
+                isinstance(expected_image.get("pixelSha256"), str)
+                and expected_image.get("pixelSha256") == actual_identity.get("pixel_sha256")
+                and expected_image.get("widthPx", actual_identity.get("width_px"))
+                == actual_identity.get("width_px")
+                and expected_image.get("heightPx", actual_identity.get("height_px"))
+                == actual_identity.get("height_px")
+            )
+            if not pixel_match:
+                prefix = "摘要附图" if role == "abstract-view" else "附图"
+                errors.append(
+                    f"{where}（{prefix}）嵌入图 sha256 {observed['media_sha256']} 与期望 {expected_sha} 不一致（换图、调序或同名不同内容）"
+                )
+
+
+def _verify_figure_generic(
+    actual: list[dict],
+    effective: list[dict],
+    expectations: dict | None,
+    errors: list[str],
+) -> None:
+    """无期望时仍核对摘要附图来自说明书附图且主图不重复。"""
+    if expectations is not None:
+        return
+    abstract_key = None
+    figures_key = None
+    for section in effective:
+        if section.get("key") == "abstract_figure":
+            abstract_key = "abstract_figure"
+        if section.get("key") == "figures":
+            figures_key = "figures"
+    if abstract_key is not None and figures_key is not None:
+        abstract_drawings = [entry for entry in actual if entry.get("section") == abstract_key]
+        main_drawings = [entry for entry in actual if entry.get("section") == figures_key]
+        main_hashes = {entry.get("media_sha256") for entry in main_drawings if entry.get("media_sha256")}
+        if len(abstract_drawings) == 1:
+            abstract_sha = abstract_drawings[0].get("media_sha256")
+            if abstract_sha is not None and main_hashes and abstract_sha not in main_hashes:
+                errors.append("摘要附图不在说明书附图中（摘要指定错误）")
+    main_seen: set[str] = set()
+    for entry in actual:
+        if entry.get("section") != "figures":
+            continue
+        digest = entry.get("media_sha256")
+        if not digest:
+            continue
+        if digest in main_seen:
+            errors.append(f"说明书附图重复使用同一图片（重图）：{entry.get('media') or digest[:12]}")
+        main_seen.add(digest)
+
+
 def verify(
     spec: dict,
     docx_path: Path,
@@ -182,6 +558,7 @@ def verify(
     content_policy: dict | None = None,
     content_policy_digest: str = "",
     delivery_profile: str = "formal",
+    expectations: dict | None = None,
 ) -> dict:
     """对成品 .docx 跑断言。
 
@@ -406,16 +783,51 @@ def verify(
             errors.append(
                 f"说明书附图每图一页：{count} 张图之间有 {figure_breaks} 个分页符，应为 {count - 1} 个"
             )
+        seen_captions: set[int] = set()
+        previous_figure = False
+        images_seen = 0
         for el in section_elements:
-            found = re.match(r"^\s*图\s*(\d+)\s*$", _text(el))
+            has_drawing = bool(el.findall(".//" + qn("w:drawing")))
+            text = _text(el).strip()
+            if has_drawing:
+                images_seen += 1
+                previous_figure = True
+                continue
+            page_break = any(
+                br.get(qn("w:type")) == "page"
+                for br in el.findall(".//" + qn("w:br"))
+            )
+            if not text:
+                if page_break:
+                    previous_figure = False
+                continue
+            found = re.match(r"^\s*图\s*(\d+)\s*$", text)
             if found:
-                figure_captions.append(int(found.group(1)))
-        if figure_captions and figure_captions != list(range(1, len(figure_captions) + 1)):
+                number = int(found.group(1))
+                if number in seen_captions:
+                    errors.append(f"文档图号重复：图{number}")
+                if not previous_figure:
+                    errors.append(f"文档图号「{text}」未紧随对应附图：图号应位于该图正下方")
+                if number != images_seen:
+                    errors.append(f"文档图号「{text}」与图序不一致：此前已有 {images_seen} 幅图片")
+                seen_captions.add(number)
+                figure_captions.append(number)
+                previous_figure = False
+            else:
+                if re.match(r"^\s*图\s*\d+\s*[A-Za-z](?:\s*/\s*[A-Za-z0-9]+)*\s*$", text):
+                    errors.append(f"文档图号无法识别为整数图号：{text!r}（图1A/1B 不得静默改号）")
+                previous_figure = False
+        if figure_captions and (
+            len(figure_captions) != count or figure_captions != list(range(1, count + 1))
+        ):
             errors.append(f"图号文字与图序不一致：{figure_captions}")
     if not no_figures:
         abstract_index = next((i for i, sec in enumerate(effective) if sec["key"] == "abstract_figure"), None)
         if abstract_index is not None and abstract_index < len(layout) and layout[abstract_index][1] != 1:
             errors.append(f"摘要附图节应恰有 1 张图，实测 {layout[abstract_index][1]} 张")
+
+    # ---- 成品附图：关系、顺序、尺寸、摘要指定与内容一致性
+    document_figures = _verify_document_figures(docx_path, d, effective, expectations, errors)
 
     info = {
         "sections": len(d.sections),
@@ -435,6 +847,9 @@ def verify(
             "policy_digest": content_policy_digest,
             **hygiene,
         },
+        "engine_version": _engine_version(),
+        "unmeasured": document_figures["unmeasured"],
+        "document_figures": document_figures["drawings"],
     }
 
     # ---- 模板体例未漂移（可选）
@@ -461,11 +876,13 @@ def main(argv=None):
     ap.add_argument("--content-policy", type=Path)
     ap.add_argument("--content-policy-sha256")
     ap.add_argument("--delivery-profile", choices=("review", "formal"), default="formal")
+    ap.add_argument("--expectations", type=Path)
     args = ap.parse_args(argv)
 
     spec = json.loads(args.spec.read_text(encoding="utf-8"))
     policy, digest = _load_policy(args.content_policy, args.content_policy_sha256)
-    result = verify(spec, args.docx, args.template, policy, digest, args.delivery_profile)
+    expectations = _load_expectations(args.expectations)
+    result = verify(spec, args.docx, args.template, policy, digest, args.delivery_profile, expectations)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["passed"] else 1
 

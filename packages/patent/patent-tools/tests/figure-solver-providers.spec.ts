@@ -42,6 +42,8 @@ import { buildAppearanceViewSheet } from '../src/figure/appearance-view-sheet.ts
 import type { AppearanceSheetInput } from '../src/figure/appearance-view-sheet.ts'
 import { solveFigure } from '../src/figure/solver/solve.ts'
 import { anchorId } from '../src/figure/solver/anchors.ts'
+import { renderPdirGeometry } from '../src/figure/annotation/render.ts'
+import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { loadManifest } from './figure-baseline-harness.ts'
 
 /** P0-6 登记的直绘图型等价容差（毫米）。 */
@@ -649,6 +651,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
     const occludedAnchor = solved.anchors.find(candidate =>
       candidate.componentId === occludedComponentId)
     if (occludedAnchor === undefined) throw new Error('缺少部件锚点')
+    // 两份零件轮廓同重心、各带一个实心端子：后绘制的实心端子盖住先前的锚点。
     expect(occludedAnchor.visibility).toBe('occluded')
     const occludedPatched: PdirSemantic = {
       ...occludedPdir,
@@ -671,7 +674,7 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
       .toThrow(/目标锚点 .* 不可用/)
   })
 
-  it('闭合图元按实心遮挡，开放图元不遮挡', () => {
+  it('实心闭合图元遮挡，空心、开放与隐藏图元不遮挡', () => {
     const componentB = brandString<ComponentId>('component:b')
     const refs: LayoutRefs = {
       figure: mapFigure(),
@@ -687,11 +690,13 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
     const visibility = (primitive: VectorPrimitive): string | undefined =>
       toFigureLayout(layoutOf([ownPrimitive, primitive], [anchor]), refs).anchors[0]?.visibility
     const ownedByB = { kind: 'component' as const, index: 1 }
-    expect(visibility({ kind: 'circle', cx: 5, cy: 5, r: 2, owner: ownedByB, role: 'outline' })).toBe('occluded')
-    expect(visibility({ kind: 'rect', x: 2, y: 2, width: 6, height: 6, owner: ownedByB, role: 'outline' })).toBe('occluded')
+    const solid = 'fill="#000000" stroke="none"'
+    expect(visibility({ kind: 'circle', cx: 5, cy: 5, r: 2, extra: solid, owner: ownedByB, role: 'outline' })).toBe('occluded')
+    expect(visibility({ kind: 'rect', x: 2, y: 2, width: 6, height: 6, extra: 'fill="black"', owner: ownedByB, role: 'outline' })).toBe('occluded')
     expect(visibility({
       kind: 'polygon',
       points: [{ x: 2, y: 2 }, { x: 8, y: 2 }, { x: 8, y: 8 }, { x: 2, y: 8 }],
+      extra: solid,
       owner: ownedByB,
       role: 'outline',
     })).toBe('occluded')
@@ -700,22 +705,36 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
       rotateDeg: 0,
       cx: 0,
       cy: 0,
-      children: [{ kind: 'circle', cx: 5, cy: 5, r: 2 }],
+      children: [{ kind: 'circle', cx: 5, cy: 5, r: 2, extra: solid }],
       owner: ownedByB,
       role: 'outline',
     })).toBe('occluded')
     expect(visibility({
       kind: 'inline',
-      children: [{ kind: 'rect', x: 2, y: 2, width: 6, height: 6 }],
+      children: [{ kind: 'rect', x: 2, y: 2, width: 6, height: 6, extra: solid }],
       owner: ownedByB,
       role: 'outline',
     })).toBe('occluded')
+    // 空心轮廓、组内空心子图元与隐藏图元使用与渲染相同的填充依据。
+    expect(visibility({ kind: 'circle', cx: 5, cy: 5, r: 2, owner: ownedByB, role: 'outline' })).toBe('visible')
+    expect(visibility({ kind: 'polygon', points: [{ x: 2, y: 2 }, { x: 8, y: 2 }, { x: 8, y: 8 }], extra: 'fill="none"', owner: ownedByB, role: 'outline' })).toBe('visible')
     expect(visibility({
       kind: 'group',
       rotateDeg: 0,
       cx: 0,
       cy: 0,
-      children: [{ kind: 'circle', cx: 0, cy: 0, r: 1 }],
+      children: [{ kind: 'circle', cx: 0, cy: 0, r: 1, extra: solid }],
+      owner: ownedByB,
+      role: 'outline',
+    })).toBe('visible')
+    expect(visibility({ kind: 'circle', cx: 5, cy: 5, r: 2, extra: solid, visibility: 'hidden', owner: ownedByB, role: 'outline' })).toBe('visible')
+    expect(visibility({ kind: 'circle', cx: 5, cy: 5, r: 2, extra: `${solid} visibility="hidden"`, owner: ownedByB, role: 'outline' })).toBe('visible')
+    expect(visibility({
+      kind: 'group',
+      rotateDeg: 0,
+      cx: 0,
+      cy: 0,
+      children: [{ kind: 'circle', cx: 5, cy: 5, r: 2, extra: `${solid} visibility="collapse"` }],
       owner: ownedByB,
       role: 'outline',
     })).toBe('visible')
@@ -909,6 +928,155 @@ describe('M3-2 直绘图型 Solver 提供方', () => {
     ])
     expect(layoutProviderFor('mechanical.plot')).toBe(PLOT_LAYOUT_PROVIDER)
     expect(layoutProviderFor('process.flowchart')).toBeUndefined()
+  })
+})
+
+describe('PDIR-G 呈现属性与渲染一致性', () => {
+  it('时序图：实心/空心箭头、虚线、居中文字在 PDIR-G 与 SVG 中保持一致', () => {
+    const input: JsonValue = {
+      figure_type: 'sequence_diagram',
+      sequence: {
+        participants: [{ id: 'a', label: '模块A' }, { id: 'b', label: '模块B' }],
+        messages: [
+          { from: 'a', to: 'b', label: '请求', kind: 'sync' },
+          { from: 'b', to: 'a', label: '返回', kind: 'return' },
+          { from: 'a', to: 'b', label: '异步', kind: 'async' },
+        ],
+      },
+    }
+    const pdir = approvedPdir('software.sequence', input)
+    const figure = pdir.figures[0]
+    if (figure === undefined) throw new Error('缺少时序图')
+    const { geometry } = solveFigure(pdir, FIGURE_ID, SEQUENCE_LAYOUT_PROVIDER)
+    expect(geometry.version).toBe(2)
+    const lines = geometry.elements.filter(element => element.owner.kind === 'relation' && element.shape.kind === 'line')
+    expect(lines.map(element => element.lineStyle)).toEqual(['solid', 'dashed', 'solid'])
+    const arrows = geometry.elements.filter(element => element.owner.kind === 'relation' && element.shape.kind === 'polyline')
+    expect(arrows.map(element => element.fill)).toEqual(['solid', 'solid', 'none'])
+    const labels = geometry.elements.filter(element =>
+      element.owner.kind === 'relation' && element.shape.kind === 'text')
+    expect(labels).toHaveLength(3)
+    for (const label of labels) {
+      expect(label).toMatchObject({
+        fill: 'solid',
+        lineStyle: 'none',
+        textAnchor: 'middle',
+        textDirection: 'horizontal',
+        visibility: 'visible',
+      })
+    }
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'software.sequence' })
+    const svg = renderPdirGeometry(geometry, figure, style.style)
+    expect(svg).toContain('stroke-dasharray="1.5 1"')
+    expect(svg).toContain('text-anchor="middle"')
+    expect(svg).toContain('fill="#000000" stroke="#000000"')
+    expect(svg).toContain('fill="none" stroke="#000000"')
+    const legacy = buildSequenceDiagram(sequenceDiagram())
+    expect(legacy.body).toContain('stroke-dasharray="1.5 1"')
+    expect(legacy.body).toContain('text-anchor="middle"')
+  })
+
+  it('剖视图：实心端子与空心轮廓分别记录填充和线型', () => {
+    const pdir = approvedPdir('mechanical.section', sectionJson())
+    const figure = pdir.figures[0]
+    if (figure === undefined) throw new Error('缺少剖视图')
+    const { geometry } = solveFigure(pdir, FIGURE_ID, SECTION_LAYOUT_PROVIDER)
+    const terminal = geometry.elements.find(element => element.role === 'symbol')
+    expect(terminal).toMatchObject({ fill: 'solid', lineStyle: 'none', visibility: 'visible' })
+    const outline = geometry.elements.find(element =>
+      element.role === 'outline' && element.shape.kind === 'polyline' && element.shape.closed)
+    expect(outline).toMatchObject({ fill: 'none', lineStyle: 'solid', visibility: 'visible' })
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.section' })
+    const svg = renderPdirGeometry(geometry, figure, style.style)
+    expect(svg).toContain('fill="#000000" stroke="none" data-dsh-role="symbol"')
+    expect(svg).toContain('fill="none" stroke="#000000"')
+    const legacy = buildSectionDiagram(sectionDiagram())
+    expect(legacy.body).toContain('fill="#000000" stroke="none" data-dsh-role="terminal"')
+  })
+
+  it('曲线图：轴标目方向、刻度锚点与空心标记随 PDIR-G 序列化', () => {
+    const pdir = approvedPdir('mechanical.plot', plotJson())
+    const figure = pdir.figures[0]
+    if (figure === undefined) throw new Error('缺少曲线图')
+    const { geometry } = solveFigure(pdir, FIGURE_ID, PLOT_LAYOUT_PROVIDER)
+    const vertical = geometry.elements.find(element =>
+      element.shape.kind === 'text' && element.shape.text.startsWith('温度'))
+    expect(vertical).toMatchObject({
+      textAnchor: 'middle',
+      textDirection: 'vertical-up',
+      fill: 'solid',
+      lineStyle: 'none',
+    })
+    expect(geometry.elements.some(element =>
+      element.shape.kind === 'text' && element.textAnchor === 'end')).toBe(true)
+    const marker = geometry.elements.find(element =>
+      element.owner.kind === 'figure' && element.shape.kind === 'circle')
+    expect(marker).toMatchObject({ fill: 'none', lineStyle: 'solid' })
+    const style = resolveDrawingStyle({ office: 'cnipa', typeId: 'mechanical.plot' })
+    const svg = renderPdirGeometry(geometry, figure, style.style)
+    expect(svg).toContain('text-anchor="middle" transform="rotate(-90 ')
+    expect(svg).toContain('fill="none" stroke="#000000"')
+    const legacy = buildPlotDiagram(plotDiagram())
+    expect(legacy.body).toContain('transform="rotate(-90 ')
+  })
+
+  it('外观视图的不透明片段只记录可见性', () => {
+    const pdir = approvedPdir('appearance.view', appearanceJson())
+    const { geometry } = solveFigure(pdir, FIGURE_ID, APPEARANCE_LAYOUT_PROVIDER)
+    for (const element of geometry.elements.filter(candidate => candidate.shape.kind === 'raw')) {
+      expect(element.visibility).toBe('visible')
+      expect(element.fill).toBeUndefined()
+      expect(element.lineStyle).toBeUndefined()
+    }
+  })
+
+  it('布局呈现属性支持类型化覆盖并拒绝无法映射的样式', () => {
+    const refs = refsOf()
+    const mapped = toFigureLayout(layoutOf([
+      {
+        kind: 'text',
+        x: 1,
+        y: 2,
+        text: 'x',
+        extra: 'text-anchor="center" fill="red" transform="rotate(45 1 2)" visibility="weird"',
+        fill: 'solid',
+        lineStyle: 'none',
+        textAnchor: 'end',
+        textDirection: 'vertical-up',
+        visibility: 'visible',
+      },
+      { kind: 'circle', cx: 5, cy: 5, r: 1, extra: 'fill="transparent" stroke-dasharray="none"' },
+      { kind: 'raw', svg: '<g/>' },
+    ]), refs)
+    expect(mapped.elements[0]).toMatchObject({
+      fill: 'solid',
+      lineStyle: 'none',
+      textAnchor: 'end',
+      textDirection: 'vertical-up',
+      visibility: 'visible',
+    })
+    expect(mapped.elements[1]).toMatchObject({ fill: 'none', lineStyle: 'solid', visibility: 'visible' })
+    expect(mapped.elements[2]).toMatchObject({ visibility: 'visible' })
+    expect(mapped.elements[2]?.fill).toBeUndefined()
+    expect(mapped.elements[2]?.lineStyle).toBeUndefined()
+
+    const messageOf = (primitive: VectorPrimitive): string => {
+      try {
+        toFigureLayout(layoutOf([primitive]), refs)
+        return ''
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    }
+    expect(messageOf({ kind: 'circle', cx: 5, cy: 5, r: 1, extra: 'fill="red"' })).toContain('图元填充')
+    expect(messageOf({ kind: 'circle', cx: 5, cy: 5, r: 1, extra: 'fill="none" visibility="weird"' }))
+      .toContain('图元可见性')
+    expect(messageOf({ kind: 'text', x: 1, y: 2, text: 'x', extra: 'text-anchor="center"' }))
+      .toContain('文字锚点')
+    expect(messageOf({ kind: 'text', x: 1, y: 2, text: 'x', extra: 'transform="rotate(45 1 2)"' }))
+      .toContain('文字变换')
+    expect(messageOf({ kind: 'text', x: 1, y: 2, text: 'x', extra: 'transform="rotate(-90 0 0)"' }))
+      .toContain('旋转中心')
   })
 })
 

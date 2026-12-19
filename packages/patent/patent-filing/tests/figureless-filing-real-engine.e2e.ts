@@ -9,7 +9,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import type { SubprocessHandle, SubprocessRuntime, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -167,6 +167,10 @@ describe.skipIf(pythonPath === undefined)('real figureless filing end to end (ne
       { signal: new AbortController().signal } as never,
     ) as FilingVerifyResult
 
+    const version = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
+    expect(result.engineVersion).toBe(version)
+    expect(checked.info.engineVersion).toBe(version)
+    expect(checked.info.unmeasured).toEqual([])
     expect(checked.errors).toEqual([])
     expect(checked.passed).toBe(true)
     expect(checked.info.sections).toBe(3)

@@ -35,6 +35,9 @@ import {
   type FigureDeliveryManifestV1,
 } from './delivery-manifest.ts'
 import { readDocxDelivery, type DocxDelivery } from './docx-media.ts'
+import { validateDocxFigures } from './docx-figures.ts'
+import { expectationsFromManifest } from './document-expectations.ts'
+import { sameImagePixels } from './image-digest.ts'
 
 /** 最终交付核验的输入。 */
 export type FigureDeliveryVerificationInput = {
@@ -58,6 +61,17 @@ export type FigureDeliveryVerificationInput = {
   readonly gate: FigureEvidenceGate
   /** 按需读取能力提供方；缺省表示部署未发布。 */
   readonly figureCapabilities?: (() => FigureCapabilityProviders | undefined) | undefined
+  /** 多图聚合时由外层统一执行正文文档级核对；单图调用保持缺省。 */
+  readonly skipDocumentFigures?: boolean | undefined
+}
+
+/** 门禁关闭时的固定结论。 */
+function offGateVerification(acceptanceRef: string): FigureDeliveryVerification {
+  return {
+    status: 'not_assessed',
+    acceptanceRef,
+    issues: [{ code: 'not-assessed', message: '附图证据门禁已关闭，未核验交付记录' }],
+  }
 }
 
 /**
@@ -100,13 +114,7 @@ export async function verifyFigureDelivery(
   input: FigureDeliveryVerificationInput,
   signal: AbortSignal,
 ): Promise<FigureDeliveryVerification> {
-  if (input.gate === 'off') {
-    return {
-      status: 'not_assessed',
-      acceptanceRef: input.acceptanceRef,
-      issues: [{ code: 'not-assessed', message: '附图证据门禁已关闭，未核验交付记录' }],
-    }
-  }
+  if (input.gate === 'off') return offGateVerification(input.acceptanceRef)
   const issues: FigureDeliveryIssue[] = []
   const caseDir = resolveCaseDir({ caseId: input.caseId }, input.workRoot, input.cwd, input.allowCasePath === true)
   let artifactRef: string | undefined
@@ -179,6 +187,9 @@ export async function verifyFigureDelivery(
           docxSha256 = delivery.docxSha256
           mediaCount = delivery.media.length
           if (loaded !== undefined && binding !== undefined) compareDelivery(binding, delivery, issues)
+          if (loaded !== undefined && input.skipDocumentFigures !== true) {
+            issues.push(...documentFigureDeliveryIssues(loaded.manifest, delivery))
+          }
         }
         let verified: FigureVerificationResult | undefined
         try {
@@ -244,7 +255,6 @@ export async function verifyFigureDelivery(
     issues,
   }
 }
-
 /**
  * 把人工复核状态归入交付核验事项：`approved` 必须带可校验的审批信封，
  * `pending` 记未评估，`rejected` 直接记审批失败。记录本身不是权威，只作待核声明。
@@ -432,6 +442,30 @@ async function loadDelivery(
 }
 
 /**
+ * 按交付记录核对成品 DOCX 的正文附图结构：图序、摘要指定、替换、重图、
+ * 缺图、显示尺寸漂移与页内裁切。旧记录缺少摘要指定或落版位置时返回未评估。
+ * @param manifest - 完整交付记录。
+ * @param delivery - 写盘后读回的实际文件。
+ * @returns 正文附图问题；空数组表示全部核对项一致。
+ */
+export function documentFigureDeliveryIssues(
+  manifest: FigureDeliveryManifest,
+  delivery: DocxDelivery,
+): FigureDeliveryIssue[] {
+  const expectations = expectationsFromManifest(manifest)
+  if (expectations === undefined) {
+    return [{
+      code: 'not-assessed',
+      message: '交付记录缺少摘要附图号或正文落版位置期望，无法复核成品 DOCX 的图序、摘要指定与显示尺寸',
+    }]
+  }
+  return validateDocxFigures(delivery, expectations).map(issue => ({
+    code: issue.code,
+    message: issue.message,
+  }))
+}
+
+/**
  * 对照交付记录与当前 artifact。
  * @param manifest - 成文时的交付记录。
  * @param artifact - 当前验收引用指向的 artifact。
@@ -496,7 +530,11 @@ function compareDelivery(
   if (!sameMedia) {
     issues.push({ code: 'content-mismatch', message: 'DOCX 的内嵌媒体与交付记录不一致' })
   }
-  if (!delivery.media.some(entry => entry.sha256 === manifest.preparedRasterSha256)) {
+  const preparedImage = manifest.preparedImage
+  const preparedInMedia = delivery.media.some(entry => entry.sha256 === manifest.preparedRasterSha256)
+    || (preparedImage !== undefined
+      && delivery.mediaImages.some(entry => sameImagePixels(preparedImage, entry.image)))
+  if (!preparedInMedia) {
     issues.push({ code: 'content-mismatch', message: '交付记录中的入文位图不在 DOCX 内嵌媒体中' })
   }
 }

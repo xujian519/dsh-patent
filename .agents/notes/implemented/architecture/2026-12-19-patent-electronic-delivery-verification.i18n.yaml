@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-19-patent-electronic-delivery-verification.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-19-patent-electronic-delivery-verification.md
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report:
+  en: e11d54ad73553ffb
+  zh: 31509ade54cf9c5b
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/problem:
+  en: 72be2b4b55d1030b
+  zh: b8c8eee483ab6c71
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/decision:
+  en: 8a695bfb6ab9d50e
+  zh: 725049afeee02073
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/decision/confirmed-standard-and-c1-evidence:
+  en: 35e80c134ac2ee76
+  zh: b9bc99c500baf58b
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/decision/readback-and-comparison:
+  en: 6914bec75d99a215
+  zh: 05a6981f861e946c
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/decision/electronic-delivery-report:
+  en: 16dce317e050d0d2
+  zh: efdf6573a7b62432
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/alternatives-considered:
+  en: ade3c12822ec9cfc
+  zh: fdca675ec0f3a6a8
+/agent-note-patent-electronic-filing-conversion-verification-and-delivery-report/consequences:
+  en: 9c17f7fc27f11fdb
+  zh: b2b02430920816f0

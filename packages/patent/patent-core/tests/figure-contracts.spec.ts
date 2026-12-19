@@ -398,6 +398,63 @@ describe('figure acceptance validation', () => {
       .toThrow(/figures\[0\]\.version 必须是 1/)
   })
 
+  it('rejects invalid application type and figure content fields', () => {
+    const base = acceptanceFixture()
+    const withFigure = (overrides: Record<string, unknown>): FigureAcceptanceFile =>
+      ({ ...base, figures: [{ ...base.figures[0], ...overrides }] }) as never
+    expect(() => { assertFigureAcceptanceFile(withFigure({ applicationType: 'design' })) })
+      .toThrow(/figures\[0\]\.applicationType 非法/)
+    expect(() => { assertFigureAcceptanceFile(withFigure({ content: 'text' })) })
+      .toThrow(/figures\[0\]\.content 必须是对象/)
+    expect(() => { assertFigureAcceptanceFile(withFigure({ content: { content: 'bad', source: 'line-art', purpose: '图' } })) })
+      .toThrow(/figures\[0\]\.content\.content 非法/)
+    expect(() => { assertFigureAcceptanceFile(withFigure({ content: { content: 'structure', source: 'bad', purpose: '图' } })) })
+      .toThrow(/figures\[0\]\.content\.source 非法/)
+    expect(() => { assertFigureAcceptanceFile(withFigure({ content: { content: 'structure', source: 'line-art', purpose: '  ' } })) })
+      .toThrow(/figures\[0\]\.content\.purpose 必须是非空字符串/)
+    expect(() => {
+      assertFigureAcceptanceFile(withFigure({
+        content: { content: 'structure', source: 'line-art', purpose: '图', photoExceptionConfirmed: 'yes' },
+      }))
+    }).toThrow(/figures\[0\]\.content\.photoExceptionConfirmed 必须是布尔值/)
+
+    const validRecordFields = {
+      ...base.figures[0]!,
+      applicationType: 'utility_model' as const,
+      content: { content: 'structure' as const, source: 'line-art' as const, purpose: '图', photoExceptionConfirmed: true },
+    }
+    const validRecord = { ...validRecordFields, recordDigest: recordDigest(validRecordFields) }
+    const validCase = {
+      ...base.case,
+      figures: [{ ...base.case.figures[0]!, recordDigest: validRecord.recordDigest }],
+    }
+    const validFileFields = { ...base, figures: [validRecord], case: validCase }
+    expect(() => {
+      assertFigureAcceptanceFile({ ...validFileFields, recordDigest: recordDigest(validFileFields) })
+    }).not.toThrow()
+
+    expect(() => { assertFigureAcceptanceFile({ ...base, recordDigest: '0'.repeat(64) }) })
+      .toThrow(/figure-acceptance\.json 的 recordDigest 与内容不符/)
+    const badRefBase = { ...base, figures: [{ ...base.figures[0]!, artifactRef: 'drawing_artifact@bad' }] }
+    expect(() => {
+      assertFigureAcceptanceFile({ ...badRefBase, recordDigest: recordDigest(badRefBase) })
+    }).toThrow(/artifactRef 必须是完整 64 位摘要/)
+
+    const renderOnlyRecordFields = {
+      ...base.figures[0]!,
+      reviewCriteria: { render: { minFontMm: 1 } },
+    }
+    const renderOnlyRecord = { ...renderOnlyRecordFields, recordDigest: recordDigest(renderOnlyRecordFields) }
+    const renderOnlyCase = {
+      ...base.case,
+      figures: [{ ...base.case.figures[0]!, recordDigest: renderOnlyRecord.recordDigest }],
+    }
+    const renderOnlyFileFields = { ...base, figures: [renderOnlyRecord], case: renderOnlyCase }
+    expect(() => {
+      assertFigureAcceptanceFile({ ...renderOnlyFileFields, recordDigest: recordDigest(renderOnlyFileFields) })
+    }).not.toThrow()
+  })
+
   it('evidenceDigest excludes the confirmation receipt and covers the other fields', () => {
     const base = {
       source: 'user-confirmed' as const,
@@ -443,6 +500,27 @@ describe('figure acceptance validation', () => {
     }
     const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
     expect(() => { assertFigureAcceptanceChain(parent, child) }).not.toThrow()
+
+    const replaceBase = {
+      ...recordBase,
+      artifactDigest: '8'.repeat(64),
+      parentRecordDigest: parentRecord.recordDigest,
+    }
+    const replacement: FigureAcceptanceRecord = { ...replaceBase, recordDigest: recordDigest(replaceBase) }
+    const replacedChildBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      figures: [replacement],
+      case: {
+        ...parent.case,
+        figures: [{ figureNumber: 1, artifactDigest: replacement.artifactDigest, recordDigest: replacement.recordDigest }],
+      },
+    }
+    const replacedChild: FigureAcceptanceFile = {
+      ...replacedChildBase,
+      recordDigest: recordDigest(replacedChildBase),
+    }
+    expect(() => { assertFigureAcceptanceChain(parent, replacedChild) }).not.toThrow()
   })
 
   it('rejects chain mismatches: parent digest, case, and record figure number', () => {
@@ -498,6 +576,31 @@ describe('figure acceptance validation', () => {
     }
     expect(() => { assertFigureAcceptanceChain(parent, mismatch) })
       .toThrow(/未指向上一版的同一图号/)
+
+    const orphanBase = { ...recordBase, artifactDigest: '9'.repeat(64) }
+    const orphan: FigureAcceptanceRecord = { ...orphanBase, recordDigest: recordDigest(orphanBase) }
+    const orphanChildBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      figures: [orphan],
+      case: {
+        ...parent.case,
+        figures: [{ figureNumber: 1, artifactDigest: orphan.artifactDigest, recordDigest: orphan.recordDigest }],
+      },
+    }
+    const orphanChild: FigureAcceptanceFile = { ...orphanChildBase, recordDigest: recordDigest(orphanChildBase) }
+    expect(() => { assertFigureAcceptanceChain(parent, orphanChild) })
+      .toThrow(/缺少 parentRecordDigest，且不是新增图号/)
+
+    const droppedChildBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      figures: [],
+      case: { ...parent.case, figures: [] },
+    }
+    const droppedChild: FigureAcceptanceFile = { ...droppedChildBase, recordDigest: recordDigest(droppedChildBase) }
+    expect(() => { assertFigureAcceptanceChain(parent, droppedChild) })
+      .toThrow(/子文件缺少上一版已有图 1 的记录/)
   })
 
   it('rejects a child case entry whose updated record is missing from the file', () => {

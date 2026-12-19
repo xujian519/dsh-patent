@@ -12,6 +12,36 @@ import { TARGET_OFFICES } from '../figure/office-profile.ts'
 import { BLOCK_CONNECTION_KINDS, RELATION_DIRECTIONS, SECTION_RELATION_KINDS } from '../figure/relations.ts'
 import { APPEARANCE_VIEW_NAMES_ALL, CIRCUIT_SYMBOL_KIND_NAMES } from '../figure/vector-figure-build.ts'
 
+/** 一幅图形的落版记录 schema：角色、变换、图号、留白、尺寸与摘要。 */
+export const FIGURE_LAYOUT_SUMMARY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    role: { type: 'string', required: true, enum: ['main-page', 'abstract-view'], description: '落版产物角色' },
+    pagePolicy: {
+      type: 'string',
+      required: true,
+      enum: ['single-page', 'packed-sheet', 'document-one-per-page', 'abstract-box'],
+      description: '页面策略（拼版页与 DOCX 一图一页分开）',
+    },
+    rotationDeg: { type: 'integer', required: true, enum: [0, 90, 180, 270], description: '顺时针旋转角（度）' },
+    captionRole: { type: 'string', required: true, enum: ['none', 'page', 'in-image'], description: '图号由谁承载' },
+    pageWidthMm: { type: 'number', required: true, description: '纸张或版心宽（毫米）' },
+    pageHeightMm: { type: 'number', required: true, description: '纸张或版心高（毫米）' },
+    areaWidthMm: { type: 'number', required: true, description: '可用落版区宽（毫米）' },
+    areaHeightMm: { type: 'number', required: true, description: '可用落版区高（毫米）' },
+    sourceWidthMm: { type: 'number', required: true, description: '图形本体宽（毫米）' },
+    sourceHeightMm: { type: 'number', required: true, description: '图形本体高（毫米）' },
+    placedWidthMm: { type: 'number', required: true, description: '实际嵌入宽（毫米）' },
+    placedHeightMm: { type: 'number', required: true, description: '实际嵌入高（毫米）' },
+    pageScale: { type: 'number', required: true, description: '图形本体到纸面的缩放比' },
+    offsetXMm: { type: 'number', required: true, description: '相对可用落版区的横向偏移（毫米）' },
+    offsetYMm: { type: 'number', required: true, description: '相对可用落版区的纵向偏移（毫米）' },
+    sourceRef: { type: 'string', required: true, description: '原图引用 `sha256:<64 hex>`' },
+    layoutDigest: { type: 'string', required: true, description: '布局摘要 `sha256:<64 hex>`' },
+  },
+} as const
+
 /** 落版结果 schema（单图与 panels 共用）。 */
 export const LAYOUT_SCHEMA = {
   type: 'object',
@@ -24,6 +54,8 @@ export const LAYOUT_SCHEMA = {
     charHeightMm: { type: 'number', description: '落版后图中数字与字母字高（毫米）' },
     reducedCharHeightMm: { type: 'number', description: '再缩小到三分之二后的字高（毫米）' },
     caption: { type: 'string', description: '落版页上的图号' },
+    visibleFigureNumbers: { type: 'array', items: { type: 'integer' }, description: '落版页实际可见的图号整数' },
+    layout: { ...FIGURE_LAYOUT_SUMMARY_SCHEMA, description: '与拼版页、摘要视图逐项对照的落版记录' },
     sheetNumber: { type: 'string', required: true, description: '已弃用；页码由文档层承载，固定为空字符串' },
   },
 } as const
@@ -87,6 +119,7 @@ export const PLOT_INPUT_SCHEMA = {
     y_range: { type: 'array', items: { type: 'number' } },
     tick_count: { type: 'integer', description: '每轴刻度数（2..11），默认 5' },
     show_grid: { type: 'boolean', description: '是否画网格线，默认 false' },
+    data_source: { type: 'string', description: '曲线数据来源（领域复核依据）' },
     width_mm: { type: 'number', description: '画布宽（毫米），默认 120' },
     height_mm: { type: 'number', description: '画布高（毫米），默认 80' },
   },

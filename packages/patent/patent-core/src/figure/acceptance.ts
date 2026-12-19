@@ -13,6 +13,7 @@ import type {
   CaseId,
   ComponentId,
   EvidenceRef,
+  FigureContentIdentity,
   RelationId,
   ViewId,
 } from './pdir.ts'
@@ -185,6 +186,10 @@ type FigureAcceptanceRecordBase = {
   /** `drawing_artifact@<完整 64 位 sha256>`，唯一指向 artifact。 */
   readonly artifactRef: string
   readonly artifactDigest: string
+  /** 申请类型；v2 记录取自 artifact 的 PDIR，旧记录缺省。 */
+  readonly applicationType?: PatentType
+  /** 单图内容、来源与用途标识；旧记录缺省。 */
+  readonly content?: FigureContentIdentity
   readonly checks: FigureChecks
   readonly manualReview: {
     readonly status: 'pending' | 'approved' | 'rejected'
@@ -368,6 +373,8 @@ function assertFigureAcceptanceShape(value: unknown): void {
     assertFigureRecordShape(entry, where)
     const figureRecord = entry as Record<string, unknown>
     assertReviewCriteriaShape(figureRecord['reviewCriteria'], `${where}.reviewCriteria`)
+    assertApplicationTypeField(figureRecord['applicationType'], `${where}.applicationType`)
+    assertFigureContentField(figureRecord['content'], `${where}.content`)
     if (version === 1 || version === 2) {
       if (figureRecord['version'] !== version) {
         throw new FigureAcceptanceRecordError(
@@ -466,6 +473,60 @@ function assertReviewCriteriaShape(value: unknown, where: string): void {
         `${where}.delivery.patentType 非法：${JSON.stringify(patentType)}`,
       )
     }
+  }
+}
+
+/** 内容类别词表；与 `FigureContentKind` 保持同步。 */
+const FIGURE_CONTENT_KINDS: ReadonlySet<string> = new Set([
+  'structure', 'circuit', 'effect', 'process', 'schematic', 'appearance', 'unknown',
+])
+
+/** 来源类别词表；位图容器与照片分开登记。 */
+const FIGURE_SOURCE_KINDS: ReadonlySet<string> = new Set([
+  'cad-model', 'vector', 'line-art', 'raster-container', 'photo', 'unknown',
+])
+
+/**
+ * 校验可选的申请类型字段。
+ * @param value - 待校验值。
+ * @param where - 面向消息的位置。
+ * @throws FigureAcceptanceRecordError 不是 invention/utility_model 时。
+ */
+function assertApplicationTypeField(value: unknown, where: string): void {
+  if (value === undefined) return
+  if (value !== 'invention' && value !== 'utility_model') {
+    throw new FigureAcceptanceRecordError(
+      'shape-invalid',
+      `${where} 非法：${JSON.stringify(value)}；只接受 invention 或 utility_model`,
+    )
+  }
+}
+
+/**
+ * 校验可选的内容、来源与用途字段。
+ * @param value - 待校验值。
+ * @param where - 面向消息的位置。
+ * @throws FigureAcceptanceRecordError 内容、来源或用途不合法时。
+ */
+function assertFigureContentField(value: unknown, where: string): void {
+  if (value === undefined) return
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where} 必须是对象`)
+  }
+  const record = value as Record<string, unknown>
+  const content = record['content']
+  if (typeof content !== 'string' || !FIGURE_CONTENT_KINDS.has(content)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where}.content 非法：${JSON.stringify(content)}`)
+  }
+  const source = record['source']
+  if (typeof source !== 'string' || !FIGURE_SOURCE_KINDS.has(source)) {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where}.source 非法：${JSON.stringify(source)}`)
+  }
+  if (typeof record['purpose'] !== 'string' || record['purpose'].trim() === '') {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where}.purpose 必须是非空字符串`)
+  }
+  if (record['photoExceptionConfirmed'] !== undefined && typeof record['photoExceptionConfirmed'] !== 'boolean') {
+    throw new FigureAcceptanceRecordError('shape-invalid', `${where}.photoExceptionConfirmed 必须是布尔值`)
   }
 }
 

@@ -70,7 +70,7 @@ function expectSpecViolation(input: unknown, ...fragments: string[]): void {
 describe('SPEC_DRAFT_SCHEMA', () => {
   it('顶层键与说明书五部分键和校验器一致', () => {
     expect(Object.keys(SPEC_DRAFT_SCHEMA.properties)).toEqual([
-      'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'sections',
+      'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'figureContents', 'sections',
     ])
     expect(Object.keys(SPEC_DRAFT_SCHEMA.properties.sections.properties)).toEqual([...SPEC_PART_ORDER])
     expect(SPEC_DRAFT_SCHEMA.additionalProperties).toBe(false)
@@ -146,7 +146,56 @@ describe('validateSpecDraft', () => {
   })
 
   it('拒绝未知顶层键并列出可用项', () => {
-    expectSpecViolation(withSpecDraft({ extra: 1 }), 'extra', 'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'sections')
+    expectSpecViolation(
+      withSpecDraft({ extra: 1 }),
+      'extra', 'meta', 'claims', 'abstract', 'figureFiles', 'abstractFigure', 'patentType', 'figureContents', 'sections',
+    )
+  })
+
+  it('接受与 figureFiles 等长的 figureContents，拒绝长度或字段非法', () => {
+    const entries = [
+      { content: 'structure', source: 'line-art', purpose: '整体结构图' },
+      { content: 'structure', source: 'line-art', purpose: '剖视图' },
+    ]
+    const draft = withSpecDraft({ figureContents: entries })
+    expect(validateSpecDraft(draft).figureContents).toEqual(entries)
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [] }),
+      'figureContents 有 0 项', 'figureFiles 有 2 项',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ content: 'design', source: 'photo', purpose: '图' }, entries[1]] }),
+      'figureContents[0].content 必须是已登记内容类别',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ content: 'structure', source: 'bitmap', purpose: '图' }, entries[1]] }),
+      'figureContents[0].source 必须是已登记来源类别',
+    )
+  })
+
+  it('figureContents 拒绝非数组、非对象条目、未知键、空用途与非法确认位', () => {
+    const entry = { content: 'structure', source: 'line-art', purpose: '整体结构图' }
+    expectSpecViolation(withSpecDraft({ figureContents: 'bad' }), 'figureContents 必须是数组')
+    expectSpecViolation(withSpecDraft({ figureContents: ['bad', entry] }), 'figureContents[0] 必须是对象')
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ ...entry, extra: true }, entry] }),
+      'figureContents[0].extra 未知',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ content: 'structure', source: 'line-art' }, entry] }),
+      'figureContents[0].purpose 必须是字符串',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ ...entry, purpose: '   ' }, entry] }),
+      'figureContents[0].purpose 为空',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ ...entry, photoExceptionConfirmed: 'yes' }, entry] }),
+      'figureContents[0].photoExceptionConfirmed 必须是布尔值',
+    )
+    const confirmed = { ...entry, photoExceptionConfirmed: true }
+    expect(validateSpecDraft(withSpecDraft({ figureContents: [confirmed, entry] })).figureContents)
+      .toEqual([confirmed, entry])
   })
 
   it('meta 缺失时报缺失并列出可用项', () => {

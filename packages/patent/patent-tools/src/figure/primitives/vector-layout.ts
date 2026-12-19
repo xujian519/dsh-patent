@@ -9,7 +9,14 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/vector-layout
  */
 
-import type { Geometry } from '@deepseek-ai/dsh-patent-core'
+import type {
+  Geometry,
+  GeometryFill,
+  GeometryLineStyle,
+  GeometryTextAnchor,
+  GeometryTextDirection,
+  GeometryVisibility,
+} from '@deepseek-ai/dsh-patent-core'
 import { escapeXmlAttribute, fmt } from './vector-figure.ts'
 import type { VectorFigureSpec } from './vector-figure.ts'
 
@@ -31,6 +38,12 @@ export type LayoutElementMeta = {
   readonly hatchGroup?: number
   /** 体例档位；缺省时按角色取向量图型默认档位。 */
   readonly stylePointer?: string
+  /** 类型化呈现属性；缺省时由 `extra` 的 SVG 属性推导，供无 `extra` 的提供方直接声明。 */
+  readonly fill?: GeometryFill
+  readonly lineStyle?: GeometryLineStyle
+  readonly textAnchor?: GeometryTextAnchor
+  readonly textDirection?: GeometryTextDirection
+  readonly visibility?: GeometryVisibility
 }
 
 /** 布局毫米坐标点。 */

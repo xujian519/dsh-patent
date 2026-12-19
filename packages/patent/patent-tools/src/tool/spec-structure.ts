@@ -4,9 +4,10 @@
  * them.
  *
  * 《专利审查指南》第二部分第二章 2.3 allows an invention without drawings; a
- * utility model must have drawings (《专利法》第二十七条；指南第一部分第二章
- * 6.1). The required-section set is therefore computed per application instead of
- * being the fixed five parts.
+ * utility model must have drawings representing the claimed shape or structure
+ * (《专利法实施细则》第二十条第五款，2023 年第三次修订；《专利审查指南》第一部分
+ * 第二章 7.3). The required-section set is therefore computed per application
+ * instead of being the fixed five parts.
  */
 
 import type { PatentType } from './draft-claims.ts'
@@ -95,7 +96,7 @@ export function checkStructure(
       rule: 'utility_model_drawings',
       family: 'structure',
       severity: 'error',
-      message: '实用新型必须附带附图，但当前文本没有附图（《专利法》第二十七条；《专利审查指南》第一部分第二章 7.3）',
+      message: '实用新型必须附带附图，但当前文本没有附图（《专利法实施细则》第二十条第五款：实用新型专利申请说明书应当有表示要求保护的产品的形状、构造或者其结合的附图；《专利审查指南》第一部分第二章 7.3）',
       suggestion: '补充至少一幅附图并在附图说明中列出图名',
     })
   }

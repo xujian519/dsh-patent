@@ -82,7 +82,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
     expect(Pkg.DEFAULT_OUTPUT_DIR).toBe('.dsh/documents')
   })
 
-  it('registers both tools through the plugin and unregisters them on dispose (HMR-safety)', async () => {
+  it('registers all tools through the plugin and unregisters them on dispose (HMR-safety)', async () => {
     const python = pythonStub()
     try {
       const ctx = new Context()
@@ -96,10 +96,12 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
       const names = ctx.tools.getAll().map(schema => schema.name)
       expect(names).toContain('build_patent_filing')
       expect(names).toContain('verify_patent_filing')
+      expect(names).toContain('verify_patent_electronic_delivery')
       await fiber.dispose()
       const after = ctx.tools.getAll().map(schema => schema.name)
       expect(after).not.toContain('build_patent_filing')
       expect(after).not.toContain('verify_patent_filing')
+      expect(after).not.toContain('verify_patent_electronic_delivery')
     } finally {
       python.cleanup()
     }
@@ -149,7 +151,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
       // 缺解释器是主机能力问题，不是部署配置错误：整份组合仍要挂得上，缺解释器只挡调用。
       const registered: string[] = []
       Pkg.apply({ tools: { register: (tool: { name: string }) => { registered.push(tool.name) } } } as never, Pkg.Config({}))
-      expect(registered).toEqual(['build_patent_filing', 'verify_patent_filing'])
+      expect(registered).toEqual(['build_patent_filing', 'verify_patent_filing', 'verify_patent_electronic_delivery'])
     } finally {
       if (saved.home !== undefined) process.env.HOME = saved.home
       if (saved.dshHome !== undefined) process.env.DSH_HOME = saved.dshHome

@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
 import { FigureCapabilityError, artifactRef as computeArtifactRef, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type {
   AcceptanceArtifactResult,
@@ -30,8 +29,9 @@ import {
   writeFigureDeliveryManifest,
 } from '../src/filing/delivery-manifest.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
+import { fixtureDocx } from './docx-fixture.ts'
 
-const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+const sha = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
 
 /** 去掉可选的交付门禁设置，让引擎按缺省档位运行。 */
 function withoutGate<T extends { figureEvidenceGate?: string }>(options: T): Omit<T, 'figureEvidenceGate'> {
@@ -237,16 +237,23 @@ const VERIFY_REPORT = JSON.stringify({
 })
 
 /** 成文与验收替身：渲染写出位图，成文按内容写出携带媒体的 ZIP。 */
-function deliverySpawner(mode: 'match' | 'mismatch' | 'text' = 'match') {
+function deliverySpawner(
+  mode: 'match' | 'mismatch' | 'text' = 'match',
+  extraReport: Record<string, unknown> = {},
+) {
   return fakeSubprocess((spec) => {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
     if (script.endsWith('render_figures.py')) {
       const outDir = argv[argv.indexOf('--out-dir') + 1] ?? ''
       mkdirSync(outDir, { recursive: true })
-      const raster = join(outDir, 'raster.png')
-      writeFileSync(raster, 'raster')
-      return stdoutHandle(JSON.stringify({ status: 'ok', figures: [raster] }))
+      const count = Math.max(1, argv.filter(arg => arg === '--svg-file').length)
+      const figures = Array.from({ length: count }, (_, index) => {
+        const raster = join(outDir, `raster${String(index)}.png`)
+        writeFileSync(raster, 'raster')
+        return raster
+      })
+      return stdoutHandle(JSON.stringify({ status: 'ok', figures }))
     }
     if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
     if (script.endsWith('build.py')) {
@@ -256,17 +263,14 @@ function deliverySpawner(mode: 'match' | 'mismatch' | 'text' = 'match') {
         writeFileSync(out, 'docx')
         return stdoutHandle(BUILD_REPORT)
       }
-      const entries: Record<string, Uint8Array> = { '[Content_Types].xml': strToU8('<Types/>') }
-      if (mode === 'mismatch') {
-        entries['word/media/image1.png'] = strToU8('other')
-      } else {
-        const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
-        content.figures.forEach((figure, index) => {
-          entries[`word/media/image${String(index + 1)}.png`] = new Uint8Array(readFileSync(figure))
-        })
-      }
-      writeFileSync(out, zipSync(entries))
-      return stdoutHandle(BUILD_REPORT)
+      const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+      const figures = content.figures.map(figure => ({
+        bytes: mode === 'mismatch' ? 'other' : new Uint8Array(readFileSync(figure)),
+      }))
+      writeFileSync(out, fixtureDocx({ figures }))
+      return stdoutHandle(Object.keys(extraReport).length === 0
+        ? BUILD_REPORT
+        : JSON.stringify({ ...(JSON.parse(BUILD_REPORT) as Record<string, unknown>), ...extraReport }))
     }
     throw new Error(`unexpected engine script: ${script}`)
   })
@@ -274,7 +278,7 @@ function deliverySpawner(mode: 'match' | 'mismatch' | 'text' = 'match') {
 
 describe('build delivery read-back', () => {
   /** 一次带验收引用的成文设置。 */
-  function setup(mode: 'match' | 'mismatch' | 'text' = 'match'): {
+  function setup(mode: 'match' | 'mismatch' | 'text' = 'match', figureCount = 1): {
     readonly work: string
     readonly root: string
     readonly outDir: string
@@ -289,6 +293,11 @@ describe('build delivery read-back', () => {
     mkdirSync(outDir, { recursive: true })
     const svg = join(work, 'fig1.svg')
     writeFileSync(svg, '<svg/>')
+    const figures = Array.from({ length: figureCount }, (_, index) => {
+      const path = join(work, `fig${String(index + 1)}.svg`)
+      writeFileSync(path, '<svg/>')
+      return path
+    })
     const drawing = artifact(sha('<svg/>'))
     const options: BuildEngineOptions = {
       subprocess: deliverySpawner(mode).spawner,
@@ -300,14 +309,14 @@ describe('build delivery read-back', () => {
       figureScale: 1,
       timeoutMs: 1_000,
       figureEvidenceGate: 'error',
-      figureCapabilities: () => providers(drawing),
+      figureCapabilities: () => figureCount > 1 ? providersByFigure(0, 'ok') : providers(drawing),
     }
     const input = {
       content: {
         abstract: ['摘要正文。'],
         claims: ['1. 一种装置，其特征在于，包括本体。'],
         specification: [{ kind: 'p' as const, text: '本发明属于机械领域。' }],
-        figures: [svg],
+        figures,
       },
       outputName: '案卷_申请文件',
       caseId: 'case-1',
@@ -392,6 +401,34 @@ describe('build delivery read-back', () => {
     }
   })
 
+  it('rejects acceptance bindings whose artifact figure number disagrees with draft order', async () => {
+    const value = setup()
+    try {
+      const second = join(value.work, 'fig2.svg')
+      writeFileSync(second, '<svg/>')
+      const base = providers(artifact(sha('<svg/>')))
+      const input: BuildFilingInput = {
+        ...value.input,
+        content: {
+          ...value.input.content,
+          figures: [value.svg, second],
+        },
+        captionInImage: [false, false],
+      }
+      await expect(buildFiling(input, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        captionGate: 'off',
+        figureCapabilities: () => ({
+          ...base,
+          artifacts: { read: () => Promise.resolve(readResult(artifact(sha('<svg/>')))) },
+        }),
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'filing_figure_binding_failed' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('aggregates every figure in the delivery manifest and prefixes their issues', async () => {
     const value = setup()
     try {
@@ -418,19 +455,66 @@ describe('build delivery read-back', () => {
     }
   })
 
-  it('aggregates a basic evidence grade across the manifest', async () => {
-    const value = setup()
+  it('sorts reordered manifest figures by figure number and locates unsynchronized figures', async () => {
+    const value = setup('match', 2)
     try {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const path = figureDeliveryManifestPath(result.docxPath)
       const manifest = await readFigureDeliveryManifest(path)
       if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
       const first = manifest.figures[0]
-      if (first === undefined) throw new Error('expected one figure binding')
-      await writeFigureDeliveryManifest(path, {
-        ...manifest,
-        figures: [first, { ...first, figureNumber: 2 }],
-      })
+      const second = manifest.figures[1]
+      if (first === undefined || second === undefined) throw new Error('expected two figure bindings')
+      await writeFigureDeliveryManifest(path, { ...manifest, figures: [second, first] })
+      const synced = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(0, 'ok'),
+      }, SIGNAL)
+      expect(synced.figureDelivery?.figureNumbers).toEqual([1, 2])
+      expect(synced.figureDelivery?.status).toBe('verified')
+
+      const base = providersByFigure(0, 'ok')
+      const unsynced = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => ({
+          ...base,
+          artifacts: {
+            read: (request) => {
+              const number = request.figureNumber ?? 1
+              const swapped = number === 1 ? 2 : 1
+              return Promise.resolve({
+                acceptanceRef,
+                acceptance: {} as never,
+                record: record({ ...artifact(sha('<svg/>')), figureNumber: swapped }),
+                artifactRef,
+                artifact: { ...artifact(sha('<svg/>')), figureNumber: swapped },
+              })
+            },
+          },
+        }),
+      }, SIGNAL)
+      expect(unsynced.figureDelivery?.status).toBe('mismatch')
+      expect(unsynced.figureDelivery?.issues.some(issue => issue.message.startsWith('图 1：'))).toBe(true)
+      expect(unsynced.figureDelivery?.issues.some(issue => issue.message.startsWith('图 2：'))).toBe(true)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('aggregates a basic evidence grade across the manifest', async () => {
+    const value = setup('match', 2)
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
       const drawing = artifact(sha('<svg/>'))
       const deliveryReview = report('passed')
       const basicChecks: FigureChecks = { ...checks(), deliveryReview }
@@ -520,18 +604,9 @@ describe('build delivery read-back', () => {
   })
 
   it('aggregates a not assessed figure across the manifest', async () => {
-    const value = setup()
+    const value = setup('match', 2)
     try {
       const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
-      const path = figureDeliveryManifestPath(result.docxPath)
-      const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
-      const first = manifest.figures[0]
-      if (first === undefined) throw new Error('expected one figure binding')
-      await writeFigureDeliveryManifest(path, {
-        ...manifest,
-        figures: [first, { ...first, figureNumber: 2 }],
-      })
       const verified = await verifyFiling({
         docxPath: result.docxPath,
         acceptanceRef,
@@ -578,20 +653,11 @@ describe('build delivery read-back', () => {
   })
 
   it('verifies every figure and carries the PDF digest across the manifest', async () => {
-    const value = setup()
+    const value = setup('match', 2)
     try {
       const pdfPath = join(value.outDir, '案卷_申请文件（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, '%PDF-1.4 delivery')
       const result = await buildFiling({ ...value.input, deliveryPdf: pdfPath }, value.options, value.work, SIGNAL)
-      const path = figureDeliveryManifestPath(result.docxPath)
-      const manifest = await readFigureDeliveryManifest(path)
-      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
-      const first = manifest.figures[0]
-      if (first === undefined) throw new Error('expected one figure binding')
-      await writeFigureDeliveryManifest(path, {
-        ...manifest,
-        figures: [first, { ...first, figureNumber: 2 }],
-      })
       const verified = await verifyFiling({
         docxPath: result.docxPath,
         acceptanceRef,
@@ -660,7 +726,8 @@ describe('build delivery read-back', () => {
         acceptanceRef,
         caseId: 'case-1',
       }, { ...value.options, figureEvidenceGate: 'warning' }, SIGNAL)
-      expect(verified.figureDelivery?.status).toBe('verified')
+      expect(verified.figureDelivery?.status).toBe('not_assessed')
+      expect(verified.figureDelivery?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }
@@ -817,6 +884,303 @@ describe('build delivery read-back', () => {
       rmSync(value.work, { recursive: true, force: true })
     }
   })
+  it('rejects a finished DOCX whose figures are swapped before publishing any record', async () => {
+    const value = setup()
+    try {
+      const fig1 = join(value.work, 'swap1.png')
+      const fig2 = join(value.work, 'swap2.png')
+      writeFileSync(fig1, 'one')
+      writeFileSync(fig2, 'two')
+      const spawner = fakeSubprocess((spec) => {
+        const argv = argvOf(spec)
+        const script = argv[1] ?? ''
+        if (script.endsWith('build.py')) {
+          const out = argv[argv.indexOf('--out') + 1]
+          const contentPath = argv[argv.indexOf('--content') + 1]
+          if (out === undefined || contentPath === undefined) throw new Error('missing args')
+          const content = JSON.parse(readFileSync(contentPath, 'utf8')) as { figures: string[] }
+          writeFileSync(out, fixtureDocx({
+            figures: [...content.figures].reverse().map(path => ({ bytes: new Uint8Array(readFileSync(path)) })),
+          }))
+          return stdoutHandle(BUILD_REPORT)
+        }
+        return stdoutHandle(VERIFY_REPORT)
+      }).spawner
+      const input: BuildFilingInput = {
+        ...value.input,
+        content: { ...value.input.content, figures: [fig1, fig2] },
+        outputName: 'swapped',
+        outputDir: value.work,
+      }
+      await expect(buildFiling(input, {
+        ...value.options,
+        subprocess: spawner,
+        figureEvidenceGate: 'off',
+        captionGate: 'off',
+      }, value.work, SIGNAL)).rejects.toMatchObject({ code: 'filing_docx_figures_invalid' })
+      expect(existsSync(join(value.work, 'swapped（待确认稿，非提交件）.docx'))).toBe(false)
+      expect(existsSync(join(value.work, 'swapped（待确认稿，非提交件）.figure-delivery.json'))).toBe(false)
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts embedded media re-encoded with identical pixels', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-transcode-'))
+    try {
+      const original = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
+        'base64',
+      )
+      const png = join(work, 'fig1.png')
+      writeFileSync(png, original)
+      const iend = original.indexOf(Buffer.from('IEND', 'ascii')) - 4
+      const variant = Buffer.concat([
+        original.subarray(0, iend),
+        Buffer.from([0, 0, 0, 4]),
+        Buffer.from('tEXt', 'ascii'),
+        Buffer.from('test', 'ascii'),
+        Buffer.from([0, 0, 0, 0]),
+        original.subarray(iend),
+      ])
+      const spawner = fakeSubprocess((spec) => {
+        const argv = argvOf(spec)
+        const script = argv[1] ?? ''
+        if (script.endsWith('build.py')) {
+          const out = argv[argv.indexOf('--out') + 1]
+          if (out === undefined) throw new Error('missing out')
+          writeFileSync(out, fixtureDocx({ figures: [{ bytes: variant }] }))
+          return stdoutHandle(BUILD_REPORT)
+        }
+        return stdoutHandle(VERIFY_REPORT)
+      }).spawner
+      const result = await buildFiling({
+        content: {
+          abstract: ['摘要正文。'],
+          claims: ['1. 一种装置，其特征在于，包括本体。'],
+          specification: [{ kind: 'p', text: '本发明属于机械领域。' }],
+          figures: [png],
+        },
+        outputName: '转码',
+        outputDir: work,
+      }, {
+        subprocess: spawner,
+        pythonPath: '/usr/bin/python3',
+        specPath: defaultSpecPath(),
+        templatePath: defaultTemplatePath(),
+        outputRoot: work,
+        figureScale: 1,
+        figureEvidenceGate: 'off',
+        captionGate: 'off',
+        timeoutMs: 1_000,
+      }, work, SIGNAL)
+      expect(result.verification.passed).toBe(true)
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
+      expect(manifest.media[0]?.sha256).toBe(sha(variant))
+      expect(manifest.media[0]?.sha256).not.toBe(sha(original))
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('records placements, prepared image identity and engine version in the manifest', async () => {
+    const value = setup()
+    try {
+      const layout = (role: 'abstract-view' | 'main-page') => ({
+        role,
+        page_policy: role === 'abstract-view' ? 'abstract-box' : 'document-one-per-page',
+        rotation_deg: 0,
+        caption_role: 'none',
+        page_width_mm: role === 'abstract-view' ? 40 : 210,
+        page_height_mm: role === 'abstract-view' ? 60 : 297,
+        area_width_mm: role === 'abstract-view' ? 40 : 100,
+        area_height_mm: role === 'abstract-view' ? 60 : 100,
+        source_width_mm: 40,
+        source_height_mm: 60,
+        placed_width_mm: role === 'abstract-view' ? 40 : 100,
+        placed_height_mm: role === 'abstract-view' ? 60 : 100,
+        scale: 1,
+        translate_x_mm: 0,
+        translate_y_mm: 0,
+        source_ref: `sha256:${'a'.repeat(64)}`,
+        layout_digest: `sha256:${role === 'abstract-view' ? 'b' : 'c'}`.padEnd(7 + 64, role === 'abstract-view' ? 'b' : 'c'),
+      })
+      const metric = (role: 'abstract-view' | 'main-page') => ({
+        section: role === 'abstract-view' ? 'abstract_figure' : 'figures',
+        figure_index: 0,
+        figure_number: 1,
+        width_basis: role === 'abstract-view' ? 'section-box' : 'template-width',
+        ...(role === 'abstract-view' ? { box_mm: [40, 60] } : {}),
+        placed_width_mm: role === 'abstract-view' ? 40 : 100,
+        placed_height_mm: role === 'abstract-view' ? 60 : 100,
+        placed_scale: 1,
+        scale_source: 'raster-dpi',
+        source: {
+          kind: 'raster',
+          path: value.svg,
+          width_mm: 40,
+          height_mm: 60,
+          pixel_width: 400,
+          pixel_height: 600,
+          dpi_x: 254,
+          dpi_y: 254,
+          has_generation_metadata: true,
+        },
+        paper_font_size_mm: role === 'abstract-view' ? 2 : undefined,
+        font_size_source: role === 'abstract-view' ? 'figure-input-json' : 'not-measured',
+        paper_char_height_mm: null,
+        char_height_source: 'not-measured',
+        ...(role === 'abstract-view'
+          ? { shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' } }
+          : {}),
+        layout: layout(role),
+      })
+      const result = await buildFiling(value.input, {
+        ...value.options,
+        subprocess: deliverySpawner('match', {
+          figure_metrics: [metric('abstract-view'), metric('main-page')],
+          engine_version: '0.3.0',
+        }).spawner,
+      }, value.work, SIGNAL)
+      expect(result.engineVersion).toBe('0.3.0')
+      const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(result.docxPath))
+      expect(manifest).toMatchObject({
+        engineVersion: '0.3.0',
+        abstractFigureNumber: 1,
+        placements: [
+          { order: 0, figureNumber: 1, section: 'abstract_figure', role: 'abstract-view', widthMm: 40, heightMm: 60 },
+          { order: 1, figureNumber: 1, section: 'figures', role: 'main-page', widthMm: 100, heightMm: 100 },
+        ],
+      })
+      expect(manifest.version === 3 ? manifest.figures[0]?.preparedImage : undefined)
+        .toMatchObject({ format: 'other', unmeasuredReason: 'unsupported-image-format' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+
+  it('rejects blocking document-level mismatches for multi-figure deliveries under the error gate', async () => {
+    const value = setup('match', 2)
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        placements: [
+          { order: 0, figureNumber: 1, section: 'abstract_figure', role: 'abstract-view', widthMm: 40, heightMm: 60, areaWidthMm: 40, areaHeightMm: 60 },
+          { order: 1, figureNumber: 1, section: 'figures', role: 'main-page', widthMm: 90, heightMm: 100, areaWidthMm: 90, areaHeightMm: 100 },
+          { order: 2, figureNumber: 2, section: 'figures', role: 'main-page', widthMm: 100, heightMm: 100, areaWidthMm: 100, areaHeightMm: 100 },
+        ],
+      })
+      const capabilities = providersByFigure(0, 'ok')
+      const refs: string[] = []
+      for (const figureNumber of [1, 2]) {
+        const single = await verifyFiling({
+          docxPath: result.docxPath,
+          acceptanceRef,
+          caseId: 'case-1',
+          figureNumber,
+        }, {
+          ...value.options,
+          figureEvidenceGate: 'warning',
+          figureCapabilities: () => capabilities,
+        }, SIGNAL)
+        expect(single.figureDelivery?.deliveryArtifactRef).toBeTypeOf('string')
+        refs.push(single.figureDelivery?.deliveryArtifactRef ?? '')
+      }
+      await expect(verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureDeliveryRefs: refs,
+      }, {
+        ...value.options,
+        figureCapabilities: () => capabilities,
+      }, SIGNAL)).rejects.toMatchObject({ code: 'figure-size-mismatch' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('propagates PatentFilingError from the multi-figure document check', async () => {
+    const value = setup('match', 2)
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      writeFileSync(result.docxPath, 'not a zip')
+      await expect(verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(0, 'ok'),
+      }, SIGNAL)).rejects.toMatchObject({ code: 'filing_docx_unreadable' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('marks a multi-figure record without document expectations as not assessed', async () => {
+    const value = setup('match', 2)
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
+      await writeFigureDeliveryManifest(path, {
+        version: 2,
+        caseId: manifest.caseId,
+        figures: manifest.figures,
+        docxSha256: manifest.docxSha256,
+        media: manifest.media,
+        generatedBy: manifest.generatedBy,
+      })
+      const verified = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(0, 'ok'),
+      }, SIGNAL)
+      expect(verified.figureDelivery?.status).toBe('not_assessed')
+      expect(verified.figureDelivery?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
+
+      const capabilities = providersByFigure(0, 'ok')
+      const refs: string[] = []
+      for (const figureNumber of [1, 2]) {
+        const single = await verifyFiling({
+          docxPath: result.docxPath,
+          acceptanceRef,
+          caseId: 'case-1',
+          figureNumber,
+        }, {
+          ...value.options,
+          figureEvidenceGate: 'warning',
+          figureCapabilities: () => capabilities,
+        }, SIGNAL)
+        refs.push(single.figureDelivery?.deliveryArtifactRef ?? '')
+      }
+      const defaultGate = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureDeliveryRefs: refs,
+      }, {
+        ...withoutGate(value.options),
+        figureCapabilities: () => capabilities,
+      }, SIGNAL)
+      expect(defaultGate.figureDelivery?.status).toBe('not_assessed')
+      expect(defaultGate.figureDelivery?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('verify final delivery path', () => {
@@ -865,10 +1229,7 @@ describe('verify final delivery path', () => {
       expect(verified.passed).toBe(true)
       expect(verified.figureDelivery).toMatchObject({ status: 'verified', artifactRef, mediaCount: 1 })
 
-      writeFileSync(built.docxPath, zipSync({
-        '[Content_Types].xml': strToU8('<Types/>'),
-        'word/media/image1.png': strToU8('replaced'),
-      }))
+      writeFileSync(built.docxPath, fixtureDocx({ figures: [{ bytes: 'replaced' }] }))
       await expect(verifyFiling({
         docxPath: built.docxPath,
         acceptanceRef,
@@ -966,4 +1327,5 @@ describe('verify final delivery path', () => {
       rmSync(work, { recursive: true, force: true })
     }
   })
+
 })

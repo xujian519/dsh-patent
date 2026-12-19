@@ -9,11 +9,13 @@ import { PatentToolError } from '../error.ts'
 import { drawingComplianceWarnings, measureMinStrokeWidthMm } from '../figure/compliance.ts'
 import type { DotFormat } from '../figure/dot-builder.ts'
 import { resolveFigureCaption } from '../figure/figure-caption.ts'
+import type { FigureLayoutSummary } from '../figure/figure-layout.ts'
 import { officeProfile } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
 import { buildSubmissionPage, DEFAULT_CAPTION_FONT_MM, DEFAULT_CAPTION_GAP_MM, SUBMISSION_ROTATIONS, submissionRotationWarnings } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
-import type { SubmissionPageMetrics } from '../figure/submission-page.ts'
+import type { SubmissionPageMetrics, SubmissionPageResult } from '../figure/submission-page.ts'
+import { SvgAnnotateError } from '../figure/svg-annotate.ts'
 import type { GeneratePatentFigureLayout } from './figure-input.ts'
 
 /**
@@ -43,11 +45,15 @@ type SubmissionPlan = {
 /** 落版执行结果（指标 + 实际写上图面的图号）。 */
 type AppliedSubmission = {
   metrics: SubmissionPageMetrics
+  /** 与拼版页、摘要视图逐项对照的落版记录；手工构造结果时缺省。 */
+  layout?: FigureLayoutSummary
   caption?: string | undefined
   /**
    * 落版页上的页码。页码已移到文档层，本字段固定为空字符串。
    */
   sheetNumber: string
+  /** 落版页实际可见的图号整数；未标注时缺省。 */
+  visibleFigureNumbers?: number[]
   /** 源 SVG 的最细描边（毫米，落版前量测）；未量测时缺省。 */
   minStrokeWidthMm?: number
   /** 本次使用的缩印线宽下限（毫米）；未配置时缺省。 */
@@ -122,7 +128,7 @@ export function resolveSubmission(
 }
 
 /** 可要求落版旋转的附图工具名（用于报错定位）。 */
-export type RotationToolName = 'generate_patent_figure' | 'generate_structure_figure'
+export type RotationToolName = 'generate_patent_figure' | 'generate_structure_figure' | 'assemble_patent_figures'
 
 /**
  * 落版旋转角的边界校验：schema 的 enum 只约束模型 JSON，这里对全部调用方收口。
@@ -184,22 +190,32 @@ export async function applySubmissionPage(
   const minStrokeWidthMm = minStrokeWidthThresholdMm === undefined
     ? undefined
     : measureMinStrokeWidthMm(rendered)
-  const page = buildSubmissionPage({
-    drawingSvg: rendered,
-    profile: plan.profile,
-    caption: plan.caption,
-    bodyFontSize: plan.bodyFontSize,
-    captionFontMm: plan.captionFontMm,
-    captionGapMm: plan.captionGapMm,
-    rotateDeg: plan.rotateDeg,
-  })
+  let page: SubmissionPageResult
+  try {
+    page = buildSubmissionPage({
+      drawingSvg: rendered,
+      profile: plan.profile,
+      caption: plan.caption,
+      bodyFontSize: plan.bodyFontSize,
+      captionFontMm: plan.captionFontMm,
+      captionGapMm: plan.captionGapMm,
+      rotateDeg: plan.rotateDeg,
+    })
+  } catch (error) {
+    if (error instanceof SvgAnnotateError) {
+      throw new PatentToolError('invalid_tool_input', error.message, { tool: 'generate_patent_figure' })
+    }
+    throw error
+  }
   warnings.push(...page.warnings.map(w => `落版：${w}`))
   warnings.push(...submissionRotationWarnings(plan.profile, plan.rotateDeg).map(w => `落版：${w}`))
   if (plan.fitToPage) await writeFile(outcomePath, page.svg, 'utf8')
   return {
     metrics: page.metrics,
+    layout: page.layout,
     caption: plan.caption,
     sheetNumber: '',
+    visibleFigureNumbers: [...page.visibleFigureNumbers],
     ...(minStrokeWidthMm === undefined ? {} : { minStrokeWidthMm }),
     ...(minStrokeWidthThresholdMm === undefined ? {} : { minStrokeWidthThresholdMm }),
   }
@@ -241,6 +257,8 @@ export function buildLayout(
     ...(metrics.charHeightMm === undefined ? {} : { charHeightMm: metrics.charHeightMm }),
     ...(metrics.reducedCharHeightMm === undefined ? {} : { reducedCharHeightMm: metrics.reducedCharHeightMm }),
     ...(applied.caption === undefined ? {} : { caption: applied.caption }),
+    ...(applied.visibleFigureNumbers === undefined ? {} : { visibleFigureNumbers: [...applied.visibleFigureNumbers] }),
+    ...(applied.layout === undefined ? {} : { layout: applied.layout }),
     sheetNumber: applied.sheetNumber,
   }
 }

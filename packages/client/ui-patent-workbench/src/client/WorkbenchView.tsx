@@ -61,6 +61,12 @@ function resolveHighlight(
   return undefined
 }
 
+type IssueSelectionState = {
+  readonly snapshot?: FigureCaseSnapshot | undefined
+  readonly issueIndex?: number | undefined
+  readonly componentId?: string | undefined
+}
+
 /**
  * Render the workbench with cases, PDIR tree, previews, checks, located issues, and restricted edits.
  * @param props - Injected API, media-query seat, and locale translate function.
@@ -74,13 +80,10 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
   const selection = useFigureSelection(caseSummary.summary)
   const versions = useFigureVersions(api, caseList.selectedCaseId, selection.selectedFigureId, refreshKey)
   const figure = useFigureSnapshot(api, caseList.selectedCaseId, selection.selectedFigureId, selection.selectedArtifactRef, refreshKey)
-  const [selectionState, setSelectionState] = useState<{
-    readonly snapshot?: FigureCaseSnapshot | undefined
-    readonly issueIndex?: number | undefined
-    readonly componentId?: string | undefined
-  }>({})
-  const selectedIssueIndex = selectionState.snapshot === figure.snapshot ? selectionState.issueIndex : undefined
-  const selectedComponentId = selectionState.snapshot === figure.snapshot ? selectionState.componentId : undefined
+  const [selectionState, setSelectionState] = useState<IssueSelectionState>({})
+  const currentSelection = selectionState.snapshot === figure.snapshot ? selectionState : undefined
+  const selectedIssueIndex = currentSelection?.issueIndex
+  const selectedComponentId = currentSelection?.componentId
   const [pdirExpanded, setPdirExpanded] = useState(true)
   const [mode, setMode] = useState<FigureMode>('original')
   const [zoom, setZoom] = useState(100)
@@ -143,11 +146,7 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
   const handleSelectComponent = useCallback((componentId: string) => {
     const index = (figure.snapshot as FigureCaseSnapshot).issues.findIndex(issue => issue.location.componentId !== undefined
       && String(issue.location.componentId) === componentId)
-    setSelectionState({
-      snapshot: figure.snapshot,
-      issueIndex: index < 0 ? undefined : index,
-      componentId,
-    })
+    setSelectionState({ snapshot: figure.snapshot, issueIndex: index < 0 ? undefined : index, componentId })
   }, [figure.snapshot])
 
   const handleTogglePdir = useCallback(() => { setPdirExpanded(value => !value) }, [])

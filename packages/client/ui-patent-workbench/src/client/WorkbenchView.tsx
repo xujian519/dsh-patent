@@ -74,8 +74,13 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
   const selection = useFigureSelection(caseSummary.summary)
   const versions = useFigureVersions(api, caseList.selectedCaseId, selection.selectedFigureId, refreshKey)
   const figure = useFigureSnapshot(api, caseList.selectedCaseId, selection.selectedFigureId, selection.selectedArtifactRef, refreshKey)
-  const [selectedIssueIndex, setSelectedIssueIndex] = useState<number>()
-  const [selectedComponentId, setSelectedComponentId] = useState<string>()
+  const [selectionState, setSelectionState] = useState<{
+    readonly snapshot?: FigureCaseSnapshot | undefined
+    readonly issueIndex?: number | undefined
+    readonly componentId?: string | undefined
+  }>({})
+  const selectedIssueIndex = selectionState.snapshot === figure.snapshot ? selectionState.issueIndex : undefined
+  const selectedComponentId = selectionState.snapshot === figure.snapshot ? selectionState.componentId : undefined
   const [pdirExpanded, setPdirExpanded] = useState(true)
   const [mode, setMode] = useState<FigureMode>('original')
   const [zoom, setZoom] = useState(100)
@@ -100,11 +105,6 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
     refreshKey,
     true,
   )
-
-  useEffect(() => {
-    setSelectedIssueIndex(undefined)
-    setSelectedComponentId(undefined)
-  }, [figure.snapshot])
 
   useEffect(() => {
     revisions.selectCompareVersion(undefined)
@@ -141,18 +141,24 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
   }, [selection])
 
   const handleSelectComponent = useCallback((componentId: string) => {
-    setSelectedComponentId(componentId)
     const index = (figure.snapshot as FigureCaseSnapshot).issues.findIndex(issue => issue.location.componentId !== undefined
       && String(issue.location.componentId) === componentId)
-    setSelectedIssueIndex(index < 0 ? undefined : index)
+    setSelectionState({
+      snapshot: figure.snapshot,
+      issueIndex: index < 0 ? undefined : index,
+      componentId,
+    })
   }, [figure.snapshot])
 
   const handleTogglePdir = useCallback(() => { setPdirExpanded(value => !value) }, [])
 
   const handleSelectIssue = useCallback((index: number) => {
-    setSelectedIssueIndex(index)
     const issue = figure.snapshot?.issues[index]
-    setSelectedComponentId(issue?.location.componentId === undefined ? undefined : String(issue.location.componentId))
+    setSelectionState({
+      snapshot: figure.snapshot,
+      issueIndex: index,
+      componentId: issue?.location.componentId === undefined ? undefined : String(issue.location.componentId),
+    })
   }, [figure.snapshot])
 
   const snapshotError = caseSummary.error ?? figure.snapshotError

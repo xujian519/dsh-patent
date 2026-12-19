@@ -1846,13 +1846,20 @@ describe('缩印样张：反例定位与不适用/无法测量', () => {
     const unknownPage = buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout })
     expect(unknownPage.samples[0].assessmentIssues.some(issue => issue.check === 'figure-number')).toBe(true)
     expect(unknownPage.samples[0].status).toBe('not_assessed')
-    expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, expectedFigureNumber: 1 }).samples[0].status).toBe('passed')
+    expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, expectedFigureNumber: 1 }).samples[0].status).toBe('not_assessed')
     expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, caption: '图1A' })
       .samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('不是可识别')
     expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, caption: '图1', expectedFigureNumber: 2 })
       .samples[0].findings.find(finding => finding.check === 'figure-number')?.message).toContain('不一致')
     expect(buildReducedCopySamples({ drawingSvg: pageBody, layout: pageLayout, caption: '图1', expectedFigureNumber: 1 })
       .samples[0].findings.some(finding => finding.check === 'figure-number')).toBe(false)
+    expect(buildReducedCopySamples({
+      drawingSvg: pageBody,
+      layout: pageLayout,
+      caption: 'Fig. 1',
+      expectedFigureNumber: 1,
+      office: 'pct',
+    }).samples[0].findings.some(finding => finding.check === 'figure-number')).toBe(false)
   })
 
   it('无文字线稿的字形量测为不适用；转轮廓文字、位图与未量测结构保持无法量测', () => {

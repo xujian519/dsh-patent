@@ -634,4 +634,114 @@ describe('E2 version review', () => {
     expect(identical.status).toBe('unchanged')
     expect(identical.summary).toContain('无差异')
   })
+
+  it('detects rotation, polyline/path shape changes and raw dimension changes while ignoring pure translation', () => {
+    const rotatedLine = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), geometryOf([
+        element('line-1', { shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 10, yMm: 0 } } }),
+      ]), 'a'),
+      current: snapshot(pdirOf(), geometryOf([
+        element('line-1', { shape: { kind: 'line', from: { xMm: 0, yMm: 0 }, to: { xMm: 0, yMm: 10 } } }),
+      ]), 'b'),
+    })
+    expect(rotatedLine.technicalChanged).toBe(true)
+    expect(rotatedLine.differences.some(diff => diff.code === 'geometry-element-changed')).toBe(true)
+
+    const translated = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), geometryOf([
+        element('poly-1', {
+          shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 4, yMm: 0 }, { xMm: 4, yMm: 4 }], closed: false },
+        }),
+        element('path-1', { shape: { kind: 'path', d: 'M 0 0 L 10 0 L 10 5' } }),
+        element('raw-1', {
+          owner: { kind: 'figure', id: FIGURE_ID },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<rect x="1" y="2" width="3" height="4"/>' },
+        }),
+        element('raw-2', {
+          owner: { kind: 'figure', id: FIGURE_ID },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<path d="M 0 0 L 10 0"/>' },
+        }),
+        element('raw-3', {
+          owner: { kind: 'figure', id: FIGURE_ID },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: "<path d='M 0 5 L 10 5'/>" },
+        }),
+      ]), 'a'),
+      current: snapshot(pdirOf(), geometryOf([
+        element('poly-1', {
+          shape: { kind: 'polyline', points: [{ xMm: 10, yMm: 10 }, { xMm: 14, yMm: 10 }, { xMm: 14, yMm: 14 }], closed: false },
+        }),
+        element('path-1', { shape: { kind: 'path', d: 'M 10 10 L 20 10 L 20 15' } }),
+        element('raw-1', {
+          owner: { kind: 'figure', id: FIGURE_ID },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<rect x="9" y="8" width="3" height="4"/>' },
+        }),
+        element('raw-2', {
+          owner: { kind: 'figure', id: FIGURE_ID },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: '<path d="M 4 6 L 14 6"/>' },
+        }),
+        element('raw-3', {
+          owner: { kind: 'figure', id: FIGURE_ID },
+          role: 'decoration',
+          shape: { kind: 'raw', svg: "<path d='M 9 9 L 19 9'/>" },
+        }),
+      ]), 'b'),
+    })
+    expect(translated.technicalChanged).toBe(false)
+    expect(translated.layoutOnly).toBe(true)
+
+    const shaped = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), geometryOf([
+        element('poly-1', {
+          shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 4, yMm: 0 }, { xMm: 4, yMm: 4 }], closed: false },
+        }),
+        element('path-1', { shape: { kind: 'path', d: 'M 0 0 L 10 0 L 10 5' } }),
+      ]), 'a'),
+      current: snapshot(pdirOf(), geometryOf([
+        element('poly-1', {
+          shape: { kind: 'polyline', points: [{ xMm: 0, yMm: 0 }, { xMm: 4, yMm: 4 }, { xMm: 4, yMm: 0 }], closed: false },
+        }),
+        element('path-1', { shape: { kind: 'path', d: 'M 0 0 L 10 5 L 10 0' } }),
+      ]), 'b'),
+    })
+    expect(shaped.technicalChanged).toBe(true)
+    expect(shaped.differences.filter(diff => diff.code === 'geometry-element-changed')).toHaveLength(2)
+
+    const numeralOnly = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), geometryOf([element('line-1')]), 'a'),
+      current: snapshot(pdirOf({
+        components: [component('shell', '壳体', '10'), component('spring', '弹簧', '2')],
+      }), geometryOf([element('line-1')]), 'b'),
+    })
+    expect(numeralOnly.technicalChanged).toBe(true)
+    expect(numeralOnly.layoutOnly).toBe(false)
+    expect(numeralOnly.requiresProfessionalReview).toBe(true)
+    expect(numeralOnly.status).toBe('requires-professional-review')
+
+    const invalidPath = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), geometryOf([
+        element('path-1', { shape: { kind: 'path', d: 'M 0 0 X 1 1' } }),
+      ]), 'a'),
+      current: snapshot(pdirOf(), geometryOf([
+        element('path-1', { shape: { kind: 'path', d: 'M 0 0 X 1 1' } }),
+      ]), 'b'),
+    })
+    expect(invalidPath.technicalChanged).toBe(false)
+    expect(invalidPath.differences).toEqual([])
+    expect(invalidPath.status).toBe('unchanged')
+  })
 })

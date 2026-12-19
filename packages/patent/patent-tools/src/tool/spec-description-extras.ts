@@ -293,6 +293,8 @@ function assessAnalysisFigure(
     applicationType: 'utility_model',
     ...(analysis.figureType === undefined ? {} : { typeId: analysis.figureType }),
     ...(inferred === undefined ? {} : { content: inferred }),
+    // 识图结果不携带来源类别；显式记 unknown，让结构/电路图等待线稿或 CAD 来源证据。
+    source: 'unknown',
     purpose: name,
     ...(components.length === 0 ? {} : { components }),
     ...(relations.length === 0 ? {} : { relations }),
@@ -345,17 +347,11 @@ export function evaluateUtilityModelFigureContent(
     }
     assessments.push(base)
   }
-  if (assessments.some(assessment => assessment.status === 'passed')) {
-    return { status: 'passed', violations: [], notAssessed: [], assessments }
-  }
   const failed = assessments.filter(assessment => assessment.status === 'failed')
   const unassessed = assessments.filter(assessment => assessment.status === 'not_assessed')
   const violations: SpecViolation[] = []
   if (failed.length > 0) {
-    const messages = failed.map((assessment) => {
-      const finding = assessment.findings.find(item => item.status === 'failed')
-      return finding?.message ?? assessment.reason
-    })
+    const messages = failed.map(assessment => assessment.reason)
     violations.push({
       rule: 'utility_model_figure_content',
       family: 'figures',
@@ -369,9 +365,11 @@ export function evaluateUtilityModelFigureContent(
   const reasons = [...failed, ...unassessed]
     .flatMap((assessment) => {
       if (assessment.status === 'not_assessed') return [assessment.reason]
-      return assessment.findings.filter(item => item.status === 'not_assessed').map(item => item.message)
+      return assessment.findings
+        .filter(item => item.status === 'failed')
+        .map(item => item.message)
     })
-  if (unassessed.length > 0 || failed.length > 0) {
+  if (unassessed.length > 0) {
     const clues = entries.map(entry => entry.name.trim()).filter((name) => {
       const hint = figurePurposeClues(name)
       return hint.effect || hint.process
@@ -382,15 +380,11 @@ export function evaluateUtilityModelFigureContent(
     notAssessed.push({
       id: 'figure-structure-expression',
       label: '实用新型结构表达',
-      reason: `${[...new Set(reasons)].join('；') || '缺少结构化图面证据'}${clueNote}`,
+      reason: `${[...new Set(reasons)].join('；')}${clueNote}`,
       blocking: true,
     })
   }
-  const status: FigureCheckStatus = failed.length > 0
-    ? 'failed'
-    : unassessed.length > 0
-      ? 'not_assessed'
-      : 'passed'
+  const status: FigureCheckStatus = failed.length > 0 ? 'failed' : 'not_assessed'
   return { status, violations, notAssessed, assessments }
 }
 
@@ -440,19 +434,13 @@ export function evaluateUtilityModelFigureContents(
       message: `${failed.map(entry => entry.reason).join('；')}${clueNote}（《专利审查指南》第一部分第二章 7.3）`,
       suggestion: '补充表示产品形状、构造的结构视图（主视图、剖视图、爆炸图等），删除或标注现有技术图与流程图',
     }]
-  const notAssessed: SpecNotAssessed[] = unassessed.length === 0 && failed.length === 0
-    ? []
-    : [{
-      id: 'figure-structure-expression',
-      label: '实用新型结构表达',
-      reason: `${[...unassessed.map(entry => entry.reason), ...failed.map(entry => entry.reason)].join('；')}${clueNote}`,
-      blocking: true,
-    }]
-  const status: FigureCheckStatus = failed.length > 0
-    ? 'failed'
-    : unassessed.length > 0
-      ? 'not_assessed'
-      : 'passed'
+  const notAssessed: SpecNotAssessed[] = [{
+    id: 'figure-structure-expression',
+    label: '实用新型结构表达',
+    reason: `${[...unassessed.map(entry => entry.reason), ...failed.map(entry => entry.reason)].join('；')}${clueNote}`,
+    blocking: true,
+  }]
+  const status: FigureCheckStatus = failed.length > 0 ? 'failed' : 'not_assessed'
   return { status, violations, notAssessed, assessments: [] }
 }
 

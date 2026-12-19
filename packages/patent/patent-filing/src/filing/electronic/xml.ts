@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-patent-filing/filing/electronic/xml
  */
 
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentFilingError } from '../../types.ts'
 
 /** XML 文本节点。 */
@@ -285,6 +286,41 @@ function parseElement(cursor: Cursor, depth: number, counter: { count: number })
  * @returns 解析后的文档树。
  * @throws PatentFilingError XML 非法、含未知实体或超过解析限制时。
  */
+/**
+ * 按 XML 声明的编码解码字节；支持 BOM、UTF-8、UTF-16 与 GB18030/GBK 族，
+ * 未知编码或非法字节序列拒绝，不以替换字符继续比较。
+ * @param bytes - XML 原始字节。
+ * @returns 解码后的 XML 文本。
+ * @throws PatentFilingError 编码不支持或字节不是该编码的合法序列时。
+ */
+export function decodeXmlBytes(bytes: Uint8Array): string {
+  let encoding: string
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'utf-16le'
+  else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'utf-16be'
+  else {
+    let head = ''
+    for (const byte of bytes.subarray(0, 256)) {
+      if (byte === 0) break
+      head += String.fromCharCode(byte)
+    }
+    const match = /<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/i.exec(head)
+    const declared = match?.[1]?.trim().toLowerCase()
+    encoding = declared === undefined
+      ? 'utf-8'
+      : declared === 'gb2312' || declared === 'gbk'
+        ? 'gb18030'
+        : declared
+  }
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes)
+  } catch (error) {
+    throw new PatentFilingError(
+      `XML 编码无法解码（encoding=${encoding}）：${errorMessage(error)}`,
+      'filing_electronic_xml_invalid',
+    )
+  }
+}
+
 export function parseXmlDocument(input: string): XmlDocument {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input
   const cursor: Cursor = { text, index: 0, lineStarts: lineStartsOf(text) }

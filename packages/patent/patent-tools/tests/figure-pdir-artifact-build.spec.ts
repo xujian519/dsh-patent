@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -309,8 +309,8 @@ describe('PDIR artifact build', () => {
       specification: { text: SPECIFICATION, sourceRef: specificationSourceRef(SPECIFICATION) },
     })
     const outcomes = await Promise.allSettled([
-      build('并发修订甲', 'fig1-a'),
-      build('并发修订乙', 'fig1-b'),
+      build('并发修订甲', 'fig1'),
+      build('并发修订乙', 'fig1'),
     ])
     const fulfilled = outcomes.filter((entry): entry is PromiseFulfilledResult<Awaited<ReturnType<typeof build>>> =>
       entry.status === 'fulfilled')
@@ -321,6 +321,7 @@ describe('PDIR artifact build', () => {
     const winner = fulfilled[0]!.value
     const pointer = JSON.parse(readFileSync(winner.currentPointerPath, 'utf8')) as { artifactRef: string }
     expect(pointer.artifactRef).toBe(winner.artifactRef)
+    expect(readFileSync(winner.svgPath, 'utf8')).toBe(winner.svgText)
     for (const source of [...winner.artifact.supportingEvidence, winner.artifact.geometryContent!]) {
       expect(sha256Hex(readFileSync(join(caseDir, source.ref), 'utf8'))).toBe(source.sha256)
     }
@@ -357,6 +358,8 @@ describe('PDIR artifact build', () => {
     })).rejects.toThrow('storage offline')
     const pointer = JSON.parse(readFileSync(first.currentPointerPath, 'utf8')) as { artifactRef: string }
     expect(pointer.artifactRef).toBe(first.artifactRef)
+    expect(readFileSync(first.svgPath, 'utf8')).toBe(first.svgText)
+    expect(readdirSync(join(caseDir, '04-撰写')).filter(name => name.endsWith('.tmp'))).toEqual([])
     for (const source of [...first.artifact.supportingEvidence, first.artifact.geometryContent!]) {
       expect(sha256Hex(readFileSync(join(caseDir, source.ref), 'utf8'))).toBe(source.sha256)
     }

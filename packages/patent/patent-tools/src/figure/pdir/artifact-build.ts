@@ -7,7 +7,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/artifact-build
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   artifactRef,
@@ -533,86 +534,95 @@ export async function buildPdirFigureArtifact(
     svgText,
     svgSha256,
   })
-  const engine: DrawingArtifactEngine = {
-    renderer: engineRenderer(prepared.typeId),
-    ...(solver.kind === 'graphviz' ? { flavor: 'wasm' as const } : {}),
-    version: PDIR_ARTIFACT_ENGINE_VERSION,
-    environment: {
-      fontFiles: [...input.fontFiles],
-      platform: process.platform,
-    },
-  }
-  const styleRef: DrawingStyleRef = {
-    id: effectiveStyle.style.id,
-    version: effectiveStyle.style.version,
-    digest: effectiveStyle.digest,
-    chain: effectiveStyle.chain,
-    overrides: effectiveStyle.overrides,
-  }
-  const supportingEvidence: SourceContentRef[] = [
-    { ref: sources.inputRef, sha256: sources.inputSha256, mediaType: 'application/json' },
-    { ref: sources.svgRef, sha256: svgSha256, mediaType: 'image/svg+xml' },
-  ]
-  const buildInput: DrawingArtifactV2BuildInput = {
-    pdir: approvedPdir,
-    figureId: prepared.figureId,
-    styleRef,
-    engine,
-    configDigest: contentDigest({
-      typeId: prepared.typeId,
-      styleDigest: effectiveStyle.digest,
-      fontName: input.fontName,
-      ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
-      dotEngine: input.dotEngine,
-    }),
-    ruleVersion: PDIR_ARTIFACT_ENGINE_VERSION,
-    chain: { checkedSvgSha256: svgSha256, deliveredSvgSha256: svgSha256 },
-    supportingEvidence,
-    geometryContent: {
-      ref: sources.geometryRef,
-      sha256: geometrySha256,
-      mediaType: 'application/json',
-    },
-  }
-  const artifact = await buildApprovedDrawingArtifactV2(buildInput, approvals)
-  const ref = artifactRef(artifact)
-  const store = input.store ?? createUnconfinedArtifactStore()
-  const stored = await store.putContentAddressed(input.caseDir, 'drawing_artifact', canonicalJson(artifact))
-  /* v8 ignore next -- 内容寻址存储与 artifactRef 使用同一 canonical JSON 摘要。 */
-  if (stored.ref !== ref) {
-    throw new PatentToolError('tool_execution_failed', `artifact 引用不一致：${ref} / ${stored.ref}`, { tool: BUILD_TOOL })
-  }
-  const pointer: FigureSourceCurrentPointer = {
-    version: 1,
-    caseId: input.caseId,
-    figureId: prepared.figureId,
-    figureNumber: input.figureNumber,
-    ...(panelSuffix === undefined ? {} : { panelSuffix }),
-    artifactRef: ref,
-    artifactDigest: artifact.digests.artifactDigest,
-    sources: {
-      input: { ref: sources.inputRef, sha256: sources.inputSha256 },
-      geometry: { ref: sources.geometryRef, sha256: geometrySha256 },
-      svg: { ref: sources.svgRef, sha256: svgSha256 },
-      specification: sources.specificationPointer,
-    },
-  }
-  await publishCurrentPointer(pointerPath, pointer, basePointer?.artifactRef)
-  return {
-    artifact,
-    artifactRef: ref,
-    figureId: prepared.figureId,
-    figureNumber: input.figureNumber,
-    semanticDigest: prepared.semanticDigest,
-    svgText,
-    svgSha256,
-    svgPath: sources.svgPath,
-    inputPath: sources.inputPath,
-    geometryPath: sources.geometryPath,
-    geometrySha256,
-    currentPointerPath: pointerPath,
-    renderCheck,
-    warnings: solverWarnings,
+  try {
+    const engine: DrawingArtifactEngine = {
+      renderer: engineRenderer(prepared.typeId),
+      ...(solver.kind === 'graphviz' ? { flavor: 'wasm' as const } : {}),
+      version: PDIR_ARTIFACT_ENGINE_VERSION,
+      environment: {
+        fontFiles: [...input.fontFiles],
+        platform: process.platform,
+      },
+    }
+    const styleRef: DrawingStyleRef = {
+      id: effectiveStyle.style.id,
+      version: effectiveStyle.style.version,
+      digest: effectiveStyle.digest,
+      chain: effectiveStyle.chain,
+      overrides: effectiveStyle.overrides,
+    }
+    const supportingEvidence: SourceContentRef[] = [
+      { ref: sources.inputRef, sha256: sources.inputSha256, mediaType: 'application/json' },
+      { ref: sources.svgRef, sha256: svgSha256, mediaType: 'image/svg+xml' },
+    ]
+    const buildInput: DrawingArtifactV2BuildInput = {
+      pdir: approvedPdir,
+      figureId: prepared.figureId,
+      styleRef,
+      engine,
+      configDigest: contentDigest({
+        typeId: prepared.typeId,
+        styleDigest: effectiveStyle.digest,
+        fontName: input.fontName,
+        ...(input.fontPt === undefined ? {} : { fontPt: input.fontPt }),
+        dotEngine: input.dotEngine,
+      }),
+      ruleVersion: PDIR_ARTIFACT_ENGINE_VERSION,
+      chain: { checkedSvgSha256: svgSha256, deliveredSvgSha256: svgSha256 },
+      supportingEvidence,
+      geometryContent: {
+        ref: sources.geometryRef,
+        sha256: geometrySha256,
+        mediaType: 'application/json',
+      },
+    }
+    const artifact = await buildApprovedDrawingArtifactV2(buildInput, approvals)
+    const ref = artifactRef(artifact)
+    const store = input.store ?? createUnconfinedArtifactStore()
+    const stored = await store.putContentAddressed(input.caseDir, 'drawing_artifact', canonicalJson(artifact))
+    /* v8 ignore next -- 内容寻址存储与 artifactRef 使用同一 canonical JSON 摘要。 */
+    if (stored.ref !== ref) {
+      throw new PatentToolError('tool_execution_failed', `artifact 引用不一致：${ref} / ${stored.ref}`, { tool: BUILD_TOOL })
+    }
+    const pointer: FigureSourceCurrentPointer = {
+      version: 1,
+      caseId: input.caseId,
+      figureId: prepared.figureId,
+      figureNumber: input.figureNumber,
+      ...(panelSuffix === undefined ? {} : { panelSuffix }),
+      artifactRef: ref,
+      artifactDigest: artifact.digests.artifactDigest,
+      sources: {
+        input: { ref: sources.inputRef, sha256: sources.inputSha256 },
+        geometry: { ref: sources.geometryRef, sha256: geometrySha256 },
+        svg: { ref: sources.svgRef, sha256: svgSha256 },
+        specification: sources.specificationPointer,
+      },
+    }
+    await publishCurrentPointer(
+      pointerPath,
+      pointer,
+      basePointer?.artifactRef,
+      () => rename(sources.stagedSvgPath, sources.svgPath),
+    )
+    return {
+      artifact,
+      artifactRef: ref,
+      figureId: prepared.figureId,
+      figureNumber: input.figureNumber,
+      semanticDigest: prepared.semanticDigest,
+      svgText,
+      svgSha256,
+      svgPath: sources.svgPath,
+      inputPath: sources.inputPath,
+      geometryPath: sources.geometryPath,
+      geometrySha256,
+      currentPointerPath: pointerPath,
+      renderCheck,
+      warnings: solverWarnings,
+    }
+  } finally {
+    await rm(sources.stagedSvgPath, { force: true })
   }
 }
 
@@ -651,6 +661,7 @@ type PersistedFigureSources = {
   readonly geometryPath: string
   readonly svgRef: string
   readonly svgPath: string
+  readonly stagedSvgPath: string
   readonly specificationPointer: FigureSourcePointerRef
 }
 
@@ -692,7 +703,8 @@ async function persistFigureSources(args: {
   await writeImmutableSource(specPath, args.specification.text, specSha256, '说明书来源')
   const specificationPointer: FigureSourcePointerRef = { ref: args.specification.sourceRef, sha256: specSha256 }
   await mkdir(input.outputDir, { recursive: true })
-  await writeFile(svgPath, args.svgText, 'utf8')
+  const stagedSvgPath = `${svgPath}.${randomUUID()}.tmp`
+  await writeFile(stagedSvgPath, args.svgText, 'utf8')
   return {
     inputRef,
     inputSha256,
@@ -701,6 +713,7 @@ async function persistFigureSources(args: {
     geometryPath,
     svgRef,
     svgPath,
+    stagedSvgPath,
     specificationPointer,
   }
 }

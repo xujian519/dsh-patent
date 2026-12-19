@@ -19,9 +19,13 @@ import { BOTTLENECK_PAIRS, CANDIDATE_REVIEWS, COMPARISON_PAIRS, SAMPLE_DEFINITIO
 import { assembleReport, renderMarkdown, type RawMeasurement } from './report.ts'
 import type { BenchmarkReport, WorkerSampleResult } from './types.ts'
 import { runWorkerSample } from './worker.ts'
+import { signalProcessTree } from './sample-helpers.ts'
 
 /** Prefix that separates the worker JSON from incidental stdout lines. */
 const RESULT_MARKER = '__BENCH_RESULT__'
+
+/** Hard wall-clock limit for one worker process. */
+const WORKER_TIMEOUT_MS = 10 * 60_000
 
 /** Parsed parent CLI options. */
 type CliOptions = {
@@ -141,17 +145,32 @@ async function runSampleProcess(sampleId: string, repoRoot: string, runsOverride
     sampleId,
     ...(runsOverride === undefined ? [] : ['--runs', String(runsOverride)]),
   ]
-  const child = spawn(process.execPath, argv, { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, argv, {
+    cwd: repoRoot,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
+  })
   const sampler = child.pid === undefined ? undefined : startProcessTreeSampler(child.pid)
   let stdout = ''
   let stderr = ''
+  const timeoutState = { timedOut: false }
   child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
   child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
   const close = new Promise<number | null>((resolveClose) => {
     child.on('close', (code) => { resolveClose(code) })
     child.on('error', () => { resolveClose(null) })
   })
-  const exitCode = await close
+  const timeoutMs = WORKER_TIMEOUT_MS
+  const timeout = new Promise<number | null>((resolveTimeout) => {
+    const timer = setTimeout(() => {
+      timeoutState.timedOut = true
+      signalProcessTree(child, 'SIGTERM')
+      setTimeout(() => { signalProcessTree(child, 'SIGKILL') }, 1_000)
+      setTimeout(() => { resolveTimeout(null) }, 2_000)
+    }, timeoutMs)
+    void close.finally(() => { clearTimeout(timer) })
+  })
+  const exitCode = await Promise.race([close, timeout])
   const peakTreeRssBytes = sampler?.stop() ?? null
   const parsed = parseWorkerOutput(stdout)
   const runs = runsOverride ?? definition.runs
@@ -167,7 +186,9 @@ async function runSampleProcess(sampleId: string, repoRoot: string, runsOverride
       correct: false,
       checks: {},
       workerPeakRssBytes: 0,
-      error: `worker 退出码 ${String(exitCode)}，无法解析结果：${(stderr || stdout).slice(-500)}`,
+      error: timeoutState.timedOut
+        ? `worker 超时（${String(timeoutMs)} ms），已终止进程树`
+        : `worker 退出码 ${String(exitCode)}，无法解析结果：${(stderr || stdout).slice(-500)}`,
     },
   }
 }

@@ -158,6 +158,60 @@ describe('图内容与容器识别', () => {
       .toEqual({ container: 'svg', embeddedRaster: false })
   })
 
+  it('容器识别覆盖缺省路径、内嵌图、未知扩展名与带路径的 SVG', () => {
+    expect(figurePurposeClues(undefined)).toEqual({ effect: false, process: false, structure: false })
+    expect(detectFigureContainer({})).toEqual({ container: 'unknown', embeddedRaster: false })
+    expect(detectFigureContainer({ svg: '<svg><image href="a.png"/></svg>' }))
+      .toEqual({ container: 'svg', embeddedRaster: true })
+    expect(detectFigureContainer({ path: 'fig.png', svg: '<svg><image href="a.png"/></svg>' }))
+      .toEqual({ container: 'raster', embeddedRaster: false })
+    expect(detectFigureContainer({ path: 'fig.bmp' })).toEqual({ container: 'unknown', embeddedRaster: false })
+  })
+
+  it('内容评估覆盖缺省用途、未知图型、外观、效果线索与各类证据定位', () => {
+    const unknownType = assessFigureContent({
+      applicationType: 'utility_model',
+      content: 'effect',
+      source: 'vector',
+    })
+    expect(unknownType.status).toBe('failed')
+    expect(unknownType.findings[0]?.message).toContain('未知')
+
+    const process = assessFigureContent({
+      applicationType: 'utility_model',
+      content: 'process',
+      source: 'vector',
+    })
+    expect(process.status).toBe('failed')
+    expect(process.findings[0]?.message).toContain('未知')
+
+    const appearance = assessFigureContent({
+      applicationType: 'utility_model',
+      typeId: 'appearance.view',
+      purpose: '外观视图',
+      source: 'vector',
+    })
+    expect(appearance.status).toBe('not_assessed')
+    expect(appearance.findings[0]?.message).toContain('外观设计')
+
+    const effectClue = assessFigureContent({
+      applicationType: 'utility_model',
+      typeId: 'mechanical.section',
+      purpose: '性能曲线图',
+      source: 'vector',
+      components: [{
+        id: 'c1',
+        evidence: [
+          { source: 'drawing', locator: 'svg#c1', quote: 'c1' },
+          { source: 'user-confirmed', quote: '已确认' },
+        ],
+      }],
+    })
+    expect(effectClue.status).toBe('not_assessed')
+    expect(effectClue.findings[0]?.message).toContain('效果、性能')
+    expect(effectClue.basis).toEqual(['component:c1@svg#c1', 'component:c1@user-confirmed'])
+  })
+
   it('实用新型：仅流程图或改名性能图失败，电路图有结构证据通过，缺证据未评估', () => {
     const flow = assessFigureContent({
       applicationType: 'utility_model',

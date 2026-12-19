@@ -57,6 +57,12 @@ function translateArgs(
   const upper = command.toUpperCase()
   const arity = PATH_ARITY[upper] as CommandArity
   if (command !== upper && !(command === 'm' && firstCommand)) return [...args]
+  if (command === 'm' && firstCommand) {
+    const moved = [...args]
+    moved[0] = (moved[0] as number) + dx
+    moved[1] = (moved[1] as number) + dy
+    return moved
+  }
   switch (arity.mode) {
     case 'pairs': {
       const moved = [...args]

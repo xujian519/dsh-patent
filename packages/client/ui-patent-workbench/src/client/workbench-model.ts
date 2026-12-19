@@ -451,6 +451,10 @@ export function capabilityReasonKey(name: WorkbenchCapabilityName): PatentWorkbe
       return 'capability.reason.b4'
     case 'd4-coverage-matrix':
       return 'capability.reason.d4'
+    case 'mechanical-structure':
+      return 'capability.reason.mechanical-structure'
+    case 'mechanical-assembly':
+      return 'capability.reason.mechanical-assembly'
     default:
       return 'capability.reason.other'
   }

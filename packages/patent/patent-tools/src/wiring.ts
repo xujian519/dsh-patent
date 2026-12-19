@@ -65,7 +65,7 @@ import { createGeneratePatentFigureTool } from './tool/generate-patent-figure.ts
 import { createGenerateStructureFigureTool } from './tool/generate-structure-figure.ts'
 import type { FigureTargetOffice, TargetOffice } from './figure/office-profile.ts'
 import type { GenerateStructureFigureDeps } from './tool/generate-structure-figure.ts'
-import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, renderSectionGeometry, renderSectionHatch, renderStructureViews } from './figure/freecad-renderer.ts'
+import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, findFreeCadCmd, renderSectionGeometry, renderSectionHatch, renderStructureViews } from './figure/freecad-renderer.ts'
 import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
@@ -888,6 +888,14 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     renderStructure: structureRender,
     mechanicalStructureEnabled: wiring.config.mechanicalStructureEnabled === true,
     mechanicalAssemblyEnabled: wiring.config.mechanicalAssemblyEnabled === true,
+    mechanicalReady: (typeId) => {
+      const enabled = typeId === 'mechanical.structure'
+        ? wiring.config.mechanicalStructureEnabled === true
+        : typeId === 'mechanical.assembly' && wiring.config.mechanicalAssemblyEnabled === true
+      return enabled
+        && subprocessOf() !== undefined
+        && findFreeCadCmd(wiring.config.freecadExecutable) !== undefined
+    },
   }))
   // 附图审批：唯一能签发 receipt 的模型面入口；签发方来自部署配置，审批来自宿主服务。
   wiring.ctx.tools.register(createRecordFigureReviewTool({

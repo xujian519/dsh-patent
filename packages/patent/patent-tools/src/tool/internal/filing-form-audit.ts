@@ -62,9 +62,27 @@ function normalizeFigureInputs(options: FilingDraftAuditOptions): {
         figure_analysis: options.figureAnalysis.map(figure => ({
           ...(figure.figureNumber === undefined ? {} : { figureNumber: figure.figureNumber }),
           usable: figure.usable,
+          ...(figure.figureType === undefined ? {} : { figureType: figure.figureType }),
           ...(figure.components === undefined
             ? {}
-            : { components: figure.components.map(component => ({ refNumber: component.refNumber })) }),
+            : {
+              components: figure.components.map(component => ({
+                refNumber: component.refNumber,
+                ...(component.name === undefined ? {} : { name: component.name }),
+                ...(component.kind === undefined ? {} : { kind: component.kind }),
+                ...(component.description === undefined ? {} : { description: component.description }),
+              })),
+            }),
+          ...(figure.connections === undefined
+            ? {}
+            : {
+              connections: figure.connections.map(connection => ({
+                source: connection.source,
+                target: connection.target,
+                kind: connection.kind,
+                ...(connection.description === undefined ? {} : { description: connection.description }),
+              })),
+            }),
         })),
       }),
     ...(options.numeralTable === undefined

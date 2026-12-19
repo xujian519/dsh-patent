@@ -24,6 +24,7 @@ import type {
   Relation,
 } from '@deepseek-ai/dsh-patent-core'
 import { specificationParagraphs } from './semantics/paragraphs.ts'
+import { translateSvgPathData } from './svg-path-transform.ts'
 
 /** 一个不可变版本的对照输入。 */
 export type VersionReviewSnapshot = {
@@ -158,27 +159,28 @@ function roundMm(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
-/** 取 path 坐标包围盒与命令序列（只用于判定主体尺寸/拓扑是否变化）。 */
-function pathSignature(d: string): string {
-  const commands = [...d.matchAll(/[A-Za-z]/g)].map(match => match[0]).join('')
+/** 把 path 数据平移到首点原点，消去纯平移对技术签名的影响。 */
+function normalizedPathData(d: string): string {
   const numbers = [...d.matchAll(/-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g)].map(match => Number(match[0]))
-  if (numbers.length < 2) return `cmds:${commands}`
-  let minX = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  for (let index = 0; index + 1 < numbers.length; index += 2) {
-    const x = numbers[index] as number
-    const y = numbers[index + 1] as number
-    minX = Math.min(minX, x)
-    maxX = Math.max(maxX, x)
-    minY = Math.min(minY, y)
-    maxY = Math.max(maxY, y)
+  if (numbers.length < 2) return d
+  try {
+    return translateSvgPathData(d, -(numbers[0] as number), -(numbers[1] as number))
+  } catch {
+    // 非法 path 无法平移，按原文本比较，避免隐藏形状或命令变化。
+    return d
   }
-  return `cmds:${commands}|w:${String(roundMm(maxX - minX))}|h:${String(roundMm(maxY - minY))}`
 }
 
-/** 图元的主体技术签名：忽略绝对坐标位置，保留形状尺寸/拓扑、文字与呈现属性。 */
+/** 原始 SVG 片段的技术签名：忽略纯平移属性，保留尺寸、形状命令与内容。 */
+function rawTechnicalSignature(svg: string): string {
+  return svg
+    .replace(/\btransform\s*=\s*["']translate\([^)]*\)["']/gi, '')
+    .replace(/\b(?:x|y|cx|cy|x1|y1|x2|y2)\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
+    .replace(/\bd\s*=\s*"([^"]*)"/gi, (_match, path: string) => `d="${normalizedPathData(path)}"`)
+    .replace(/\bd\s*=\s*'([^']*)'/gi, (_match, path: string) => `d='${normalizedPathData(path)}'`)
+}
+
+/** 图元的主体技术签名：忽略绝对坐标位置，保留方向、形状、文字与呈现属性。 */
 function technicalSignature(element: Geometry): string {
   const shape = element.shape
   const head = [
@@ -194,24 +196,25 @@ function technicalSignature(element: Geometry): string {
   ].join('|')
   switch (shape.kind) {
     case 'line': {
-      const length = Math.hypot(shape.to.xMm - shape.from.xMm, shape.to.yMm - shape.from.yMm)
-      return `${head}|len:${String(roundMm(length))}`
+      const dx = roundMm(shape.to.xMm - shape.from.xMm)
+      const dy = roundMm(shape.to.yMm - shape.from.yMm)
+      return `${head}|dx:${String(dx)}|dy:${String(dy)}`
     }
     case 'polyline': {
-      const xs = shape.points.map(point => point.xMm)
-      const ys = shape.points.map(point => point.yMm)
-      const width = xs.length === 0 ? 0 : Math.max(...xs) - Math.min(...xs)
-      const height = ys.length === 0 ? 0 : Math.max(...ys) - Math.min(...ys)
-      return `${head}|pts:${String(shape.points.length)}|closed:${String(shape.closed)}|w:${String(roundMm(width))}|h:${String(roundMm(height))}`
+      const origin = shape.points[0]
+      if (origin === undefined) return `${head}|empty:${String(shape.closed)}`
+      const relative = shape.points.map(point =>
+        `${String(roundMm(point.xMm - origin.xMm))},${String(roundMm(point.yMm - origin.yMm))}`)
+      return `${head}|closed:${String(shape.closed)}|points:${relative.join(' ')}`
     }
     case 'circle':
       return `${head}|r:${String(roundMm(shape.radiusMm))}`
     case 'path':
-      return `${head}|${pathSignature(shape.d)}`
+      return `${head}|${normalizedPathData(shape.d)}`
     case 'text':
       return `${head}|text:${shape.text}`
     case 'raw':
-      return `${head}|raw:${shape.svg}`
+      return `${head}|raw:${rawTechnicalSignature(shape.svg)}`
   }
 }
 
@@ -350,7 +353,7 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
         originalValue: before.numeral ?? '',
         currentValue: after.numeral ?? '',
         originalDisclosure: locator.locate([after.name, `${after.name}${after.numeral ?? ''}`]),
-        requiresProfessionalReview: false,
+        requiresProfessionalReview: true,
       })
     }
     if (before.name !== after.name || before.kind !== after.kind || before.parent !== after.parent) {
@@ -573,11 +576,10 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
     }
   }
   const contradiction = claimedOriginalFindings.some(finding => finding.status === 'not-found')
-  const technicalChanged = differences.some(diff =>
-    diff.category !== 'layout' && diff.category !== 'numerals')
+  const technicalChanged = differences.some(diff => diff.category !== 'layout')
   const requiresProfessionalReview = differences.some(diff => diff.requiresProfessionalReview)
     || claimedOriginalFindings.some(finding => finding.status !== 'located')
-  const layoutOnly = differences.length > 0 && !technicalChanged
+  const layoutOnly = differences.length > 0 && differences.every(diff => diff.category === 'layout')
   let status: VersionReviewResult['status']
   if (contradiction) status = 'contradiction'
   else if (requiresProfessionalReview) status = 'requires-professional-review'

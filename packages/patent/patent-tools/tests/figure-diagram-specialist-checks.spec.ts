@@ -128,6 +128,30 @@ describe('D3 diagram specialist checks', () => {
     expect(failedLoop.status).toBe('failed')
     expect(failedLoop.findings.some(finding => finding.check === 'flow-cycle-unlabeled')).toBe(true)
 
+    const partialAck = run(unlabeledLoop, {
+      expectedSteps: ['开始', '处理'],
+      acknowledged: { cycles: [['开始'], []] },
+    })
+    expect(partialAck.status).toBe('failed')
+    expect(partialAck.findings.some(finding => finding.check === 'flow-cycle-unlabeled' && finding.status === 'failed')).toBe(true)
+
+    const reversedDeclaration = compile('flowchart', {
+      steps: [
+        { id: 'b', label: '结束', next: [] },
+        { id: 'a', label: '开始', next: ['b'] },
+      ],
+    })
+    const graphOrdered = run(reversedDeclaration, { expectedSteps: ['开始', '结束'] })
+    expect(graphOrdered.status).toBe('passed')
+    expect(graphOrdered.findings.some(finding => finding.check === 'flow-step-order')).toBe(false)
+
+    const reversedExpected = run(positive, { expectedSteps: ['结束', '处理', '开始'] })
+    expect(reversedExpected.status).toBe('failed')
+    expect(reversedExpected.findings).toContainEqual(expect.objectContaining({
+      check: 'flow-step-order',
+      status: 'failed',
+    }))
+
     const stepMismatch = compile('flowchart', {
       steps: [
         { id: 'a', label: '一', next: ['b'] },

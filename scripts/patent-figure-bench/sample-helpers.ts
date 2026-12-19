@@ -5,7 +5,7 @@
  * @module patent-figure-bench/sample-helpers
  */
 
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -22,10 +22,34 @@ export type CommandResult = {
 }
 
 /**
+ * Signal a child process tree, using the process group on POSIX.
+ * @param child - Spawned child.
+ * @param signal - Signal to send.
+ */
+export function signalProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid
+  if (pid !== undefined && process.platform !== 'win32') {
+    try {
+      process.kill(-pid, signal)
+      return
+    } catch (error) {
+      // The child may already have exited or been started outside a group; fall back to direct kill.
+      void error
+    }
+  }
+  try {
+    child.kill(signal)
+  } catch (error) {
+    // A process that already exited rejects the signal; cleanup continues.
+    void error
+  }
+}
+
+/**
  * Run a command asynchronously and capture its output.
  * @param argv - Program and arguments, passed without a shell.
  * @param cwd - Working directory, or undefined for the current directory.
- * @param timeoutMs - Kill the process after this many milliseconds.
+ * @param timeoutMs - Kill the process tree after this many milliseconds.
  * @returns Exit status and captured output.
  */
 export function runCommand(
@@ -37,20 +61,28 @@ export function runCommand(
     const child = spawn(argv[0] as string, argv.slice(1), {
       ...(cwd === undefined ? {} : { cwd }),
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
     })
     let stdout = ''
     let stderr = ''
     let error: string | undefined
     let settled = false
+    let killTimer: ReturnType<typeof setTimeout> | undefined
     const finish = (status: number | null): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (killTimer !== undefined) clearTimeout(killTimer)
       resolve({ status, stdout, stderr, ...(error === undefined ? {} : { error }) })
     }
     const timer = setTimeout(() => {
       error = `command timed out after ${String(timeoutMs)} ms`
-      child.kill('SIGTERM')
+      signalProcessTree(child, 'SIGTERM')
+      killTimer = setTimeout(() => {
+        signalProcessTree(child, 'SIGKILL')
+        // A detached descendant can keep close from firing; complete the measurement as timed out.
+        killTimer = setTimeout(() => { finish(null) }, 1_000)
+      }, 1_000)
     }, timeoutMs)
     child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
     child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })

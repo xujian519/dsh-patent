@@ -78,6 +78,8 @@ export type BuildPdirFigureArtifactDeps = {
   readonly mechanicalStructureEnabled?: boolean
   /** 是否启用装配图正式构建（默认关闭；与结构线稿开关独立）。 */
   readonly mechanicalAssemblyEnabled?: boolean
+  /** 部署对机械图型的实时可求解判定（开关、subprocess 与实际 FreeCAD 可执行文件）。 */
+  readonly mechanicalReady?: (typeId: string) => boolean
   /** 审批校验能力；由宿主从 `patentFigureCapabilities` 取得。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
   /**
@@ -164,6 +166,7 @@ function deploymentCapability(deps: BuildPdirFigureArtifactDeps): FigureDeployme
 
 /** 结构线稿/装配图在当前部署中是否已启用并接入 FreeCAD 端口。 */
 function mechanicalReadyFor(typeId: string, deps: BuildPdirFigureArtifactDeps): boolean {
+  if (deps.mechanicalReady !== undefined) return deps.mechanicalReady(typeId)
   if (deps.renderStructure === undefined) return false
   if (typeId === 'mechanical.structure') return deps.mechanicalStructureEnabled === true
   if (typeId === 'mechanical.assembly') return deps.mechanicalAssemblyEnabled === true

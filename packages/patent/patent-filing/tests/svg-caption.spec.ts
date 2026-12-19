@@ -120,6 +120,8 @@ describe('checkSvgCaptionEvidence', () => {
       '<text x="50" y="90" data-dsh-role="caption" display="none">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" style="font-weight:bold; display: none !important">图1</text>',
       `<g style="visibility:hidden">${caption('图1')}</g>`,
+      `<g fill="none">${caption('图1')}</g>`,
+      '<g font-size="0"><text x="50" y="90" data-dsh-role="caption">图1</text></g>',
       '<text x="50" y="90" data-dsh-role="caption" opacity="0">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" fill-opacity="0.0">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" fill="none">图1</text>',
@@ -132,6 +134,7 @@ describe('checkSvgCaptionEvidence', () => {
       expect(result.visibleCaptions).toEqual([])
     }
     expect(checkSvgCaptionEvidence(svg('<text x="50" y="90" data-dsh-role="caption" style="display:block">图1</text>'), { expectedFigureNumber: 1 }).status).toBe('passed')
+    expect(checkSvgCaptionEvidence(svg(`<g fill="none" stroke="black">${caption('图1')}</g>`), { expectedFigureNumber: 1 }).status).toBe('passed')
     expect(checkSvgCaptionEvidence(svg('<text x="50" y="90" data-dsh-role="caption" style="invalid">图1</text>'), { expectedFigureNumber: 1 }).status).toBe('passed')
   })
 

@@ -646,7 +646,12 @@ function reviewQuestion(args: RecordFigureReviewInput, prepared: PreparedReview)
 function planQuestion(args: RecordFigureReviewInput, plan: FigurePlanDraft, planDigest: string): string {
   const lines = [`为案件 ${args.case_id} 记录附图规划审批：`]
   for (const item of plan.items) {
-    lines.push(`- 图${item.figureNumber} ${item.typeId}：${item.purpose}`)
+    const details = [
+      ...(item.content === undefined ? [] : [`内容 ${item.content}`]),
+      ...(item.source === undefined ? [] : [`来源 ${item.source}`]),
+    ]
+    const suffix = details.length === 0 ? '' : `（${details.join('，')}）`
+    lines.push(`- 图${item.figureNumber} ${item.typeId}${suffix}：${item.purpose}`)
   }
   for (const exclusion of plan.excluded) {
     lines.push(`- 排除 ${exclusion.typeId}：${exclusion.reason}`)

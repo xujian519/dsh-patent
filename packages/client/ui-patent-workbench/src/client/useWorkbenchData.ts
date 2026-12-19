@@ -228,64 +228,63 @@ export function useFigureSnapshot(
   refreshKey = 0,
   requireVersionRef = false,
 ): FigureSnapshotState {
-  const [snapshot, setSnapshot] = useState<FigureCaseSnapshot>()
-  const [snapshotLoading, setSnapshotLoading] = useState(false)
-  const [snapshotError, setSnapshotError] = useState<WorkbenchClientError>()
-  const [media, setMedia] = useState<WorkbenchFigureMediaPayload>()
-  const [mediaLoading, setMediaLoading] = useState(false)
-  const [mediaError, setMediaError] = useState<WorkbenchClientError>()
+  type LoadState = {
+    readonly key?: string
+    readonly snapshot?: FigureCaseSnapshot
+    readonly snapshotLoading: boolean
+    readonly snapshotError?: WorkbenchClientError
+    readonly media?: WorkbenchFigureMediaPayload
+    readonly mediaLoading: boolean
+    readonly mediaError?: WorkbenchClientError
+  }
+  const [state, setState] = useState<LoadState>({ snapshotLoading: false, mediaLoading: false })
   const [tick, setTick] = useState(0)
+  const active = caseId !== undefined && figureId !== undefined && (!requireVersionRef || artifactRef !== undefined)
+  const key = active
+    ? `${caseId}\u0000${figureId}\u0000${artifactRef ?? ''}\u0000${String(refreshKey)}\u0000${String(tick)}\u0000${String(requireVersionRef)}`
+    : undefined
   useEffect(() => {
-    if (caseId === undefined || figureId === undefined || (requireVersionRef && artifactRef === undefined)) {
-      setSnapshot(undefined)
-      setMedia(undefined)
-      setSnapshotLoading(false)
-      setMediaLoading(false)
-      setSnapshotError(undefined)
-      setMediaError(undefined)
+    if (key === undefined || caseId === undefined || figureId === undefined) {
+      setState({ snapshotLoading: false, mediaLoading: false })
       return
     }
     const controller = new AbortController()
-    setSnapshotLoading(true)
-    setMediaLoading(true)
-    setSnapshotError(undefined)
-    setMediaError(undefined)
-    setMedia(undefined)
+    setState({ key, snapshotLoading: true, mediaLoading: true })
     void (async () => {
       const snapshotResult = artifactRef === undefined
         ? await api.readFigureSnapshot(caseId, figureId, controller.signal)
         : await api.readFigureVersionSnapshot(caseId, figureId, artifactRef, controller.signal)
       if (isAborted(controller.signal)) return
       if (!snapshotResult.ok) {
-        setSnapshotLoading(false)
-        setMediaLoading(false)
-        setSnapshot(undefined)
-        setSnapshotError(snapshotResult.error)
+        setState({ key, snapshotLoading: false, mediaLoading: false, snapshotError: snapshotResult.error })
         return
       }
-      setSnapshot(snapshotResult.value)
-      setSnapshotLoading(false)
+      setState(prev => ({ ...prev, key, snapshot: snapshotResult.value, snapshotLoading: false }))
       const mediaResult = artifactRef === undefined
         ? await api.readFigureMedia(caseId, figureId, controller.signal)
         : await api.readFigureVersionMedia(caseId, figureId, artifactRef, controller.signal)
       if (isAborted(controller.signal)) return
-      setMediaLoading(false)
-      if (!mediaResult.ok) {
-        setMediaError(mediaResult.error)
-        return
-      }
-      if (!mediaMatchesSnapshot(snapshotResult.value, mediaResult.value)) {
-        setMediaError({ code: 'STALE_VERSION', message: '' })
-        return
-      }
-      setMedia(mediaResult.value)
+      setState(prev => !mediaResult.ok
+        ? { ...prev, key, mediaLoading: false, mediaError: mediaResult.error }
+        : !mediaMatchesSnapshot(snapshotResult.value, mediaResult.value)
+          ? { ...prev, key, mediaLoading: false, mediaError: { code: 'STALE_VERSION', message: '' } }
+          : { ...prev, key, mediaLoading: false, media: mediaResult.value })
     })()
     return () => {
       controller.abort()
     }
-  }, [api, caseId, figureId, artifactRef, tick, refreshKey, requireVersionRef])
+  }, [api, active, artifactRef, caseId, figureId, key, requireVersionRef])
+  const matched = key !== undefined && state.key === key
   const retry = useCallback(() => { setTick(value => value + 1) }, [])
-  return { snapshot, snapshotLoading, snapshotError, media, mediaLoading, mediaError, retry }
+  return {
+    ...(matched && state.snapshot !== undefined ? { snapshot: state.snapshot } : {}),
+    snapshotLoading: active && (!matched || state.snapshotLoading),
+    ...(matched && state.snapshotError !== undefined ? { snapshotError: state.snapshotError } : {}),
+    ...(matched && state.media !== undefined ? { media: state.media } : {}),
+    mediaLoading: active && (!matched || state.mediaLoading),
+    ...(matched && state.mediaError !== undefined ? { mediaError: state.mediaError } : {}),
+    retry,
+  }
 }
 
 /**

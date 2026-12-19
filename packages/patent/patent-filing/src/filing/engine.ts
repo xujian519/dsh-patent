@@ -861,13 +861,15 @@ export async function buildFiling(
   const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : (options.filingPreflightGate ?? 'warning')
   const evidence = await resolveFigureEvidence(input, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
   const effectivePatentType = resolveFilingApplicationType(input, content, evidence)
-  for (const [index, binding] of (evidence.bindings ?? []).entries()) {
-    if (binding.artifact.figureNumber !== index + 1) {
+  const boundIndexes = new Set<number>()
+  for (const binding of evidence.bindings ?? []) {
+    if (binding.artifact.figureNumber !== binding.figureIndex + 1 || boundIndexes.has(binding.figureIndex)) {
       throw new PatentFilingError(
-        `附图验收绑定图号 ${String(binding.artifact.figureNumber)} 与草案图序 ${String(index + 1)} 不一致`,
+        `附图验收绑定图号 ${String(binding.artifact.figureNumber)} 与草案图序 ${String(binding.figureIndex + 1)} 不一致`,
         'filing_figure_binding_failed',
       )
     }
+    boundIndexes.add(binding.figureIndex)
   }
   const captionBindings = captionBindingsFromEvidence(evidence)
   let preflight: FilingPreflightSummary | undefined
@@ -1166,11 +1168,13 @@ export async function buildFiling(
       }
       engineVersion = engineVersionRaw
     }
+    const allFiguresBound = bindings.length === prepared.figures.length
     const manifestsFigureNumbers = new Set(figures.map(figure => figure.figureNumber))
-    const manifestAbstract = abstractFigureNumber !== undefined && manifestsFigureNumbers.has(abstractFigureNumber)
+    const manifestAbstract = allFiguresBound && abstractFigureNumber !== undefined && manifestsFigureNumbers.has(abstractFigureNumber)
       ? abstractFigureNumber
       : undefined
-    const manifestPlacements = placements !== undefined
+    const manifestPlacements = allFiguresBound
+      && placements !== undefined
       && placements.every(placement => manifestsFigureNumbers.has(placement.figureNumber))
       && manifestsFigureNumbers.size > 0
       ? placements
@@ -1573,9 +1577,11 @@ type FigureCaptionEvidence = SvgCaptionCheckResult & {
 function captionBindingsFromEvidence(evidence: FigureEvidenceOutcome): Map<number, SvgCaptionBinding> {
   const bindings = new Map<number, SvgCaptionBinding>()
   for (const summary of evidence.summaries ?? []) {
+    const manualReviewVerified = summary.manualReview === 'approved'
+      && !summary.issues.some(issue => issue.check === 'manual-review')
     bindings.set(summary.figureNumber, {
       figureNumber: summary.figureNumber,
-      finalReviewPassed: summary.manualReview === 'approved',
+      finalReviewPassed: manualReviewVerified,
       ...(summary.approvalReceiptRef === undefined ? {} : { reference: summary.approvalReceiptRef }),
     })
   }
@@ -1685,14 +1691,14 @@ async function checkFigureCaptions(
  * @param docxPath - 成品路径，用于派生交付记录路径。
  * @returns 图号列表；v1 为单图，v2 为全部逐图绑定。
  */
-async function deliveryFigureNumbers(docxPath: string): Promise<(number | undefined)[]> {
+async function deliveryFigureNumbers(docxPath: string): Promise<readonly number[] | undefined> {
   try {
     const manifest = await readFigureDeliveryManifest(figureDeliveryManifestPath(docxPath))
     return manifest.version === 1
       ? [manifest.figureNumber]
       : manifest.figures.map(figure => figure.figureNumber)
   } catch {
-    return [undefined]
+    return undefined
   }
 }
 
@@ -1714,10 +1720,9 @@ async function verifyFigureDeliveries(
   const rawNumbers = input.figureNumber === undefined
     ? await deliveryFigureNumbers(input.docxPath)
     : [input.figureNumber]
-  const numbers = input.figureNumber === undefined
-    ? [...rawNumbers].sort((left, right) =>
-      (left ?? Number.MAX_SAFE_INTEGER) - (right ?? Number.MAX_SAFE_INTEGER))
-    : rawNumbers
+  const numbers: readonly (number | undefined)[] = rawNumbers === undefined
+    ? [undefined]
+    : [...rawNumbers].sort((left, right) => left - right)
   const refs = input.figureDeliveryRefs ?? (input.figureDeliveryRef === undefined ? [] : [input.figureDeliveryRef])
   const results: FigureDeliveryVerification[] = []
   for (const [index, figureNumber] of numbers.entries()) {
@@ -1788,10 +1793,20 @@ async function verifyFigureDeliveries(
           status: merged.status === 'mismatch' || blockingDocument.length > 0 ? 'mismatch' : 'not_assessed',
           issues: [...merged.issues, ...documentIssues],
         }
+        if ((options.figureEvidenceGate ?? 'error') === 'error' && blockingDocument.length > 0) {
+          throw new PatentFilingError(
+            `附图交付正文核对未通过：${blockingDocument.map(issue => issue.message).join('；')}`,
+            (blockingDocument[0] as FigureDeliveryIssue).code,
+          )
+        }
       }
     } catch (error) {
-      // 交付记录或 DOCX 不可读已由逐图核验记录为问题。
-      void error
+      /* v8 ignore else -- readFigureDeliveryManifest 与 readDocxDelivery 只以 PatentFilingError 拒绝。 */
+      if (error instanceof PatentFilingError) {
+        throw error
+      } else {
+        void error
+      }
     }
   }
   const caseIssues = await caseCheckIssuesForVerify({

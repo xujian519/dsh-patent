@@ -13,7 +13,8 @@ import {
   type ElectronicDeliveryReport,
 } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
-import { childElements, elementText, firstChildElement, inlineText, parseXmlDocument } from '../src/filing/electronic/xml.ts'
+import { childElements, decodeXmlBytes, elementText, firstChildElement, inlineText, parseXmlDocument } from '../src/filing/electronic/xml.ts'
+import { inspectImageBytes } from '../src/filing/image-digest.ts'
 import { parseRequestBook } from '../src/filing/electronic/parse-books.ts'
 import { createPythonImageComparator } from '../src/filing/electronic/python-image-compare.ts'
 import { fakeSubprocess, stdoutHandle } from './helpers.ts'
@@ -82,6 +83,29 @@ describe('XML parser edge branches', () => {
     const doc = parseXmlDocument('\ufeff<r a="&amp;&lt;&gt;&quot;&apos;&#65;&#x42;">&amp;&lt;&gt;&quot;&apos;&#65;&#x42;</r>')
     expect(doc.root.attributes['a']).toBe('&<>"\'AB')
     expect(elementText(doc.root)).toBe('&<>"\'AB')
+  })
+
+  it('decodes XML bytes from UTF-16 BOMs and stops header scanning at NUL bytes', () => {
+    const text = '<?xml version="1.0"?><r>图</r>'
+    const le = new Uint8Array(2 + text.length * 2)
+    le[0] = 0xff
+    le[1] = 0xfe
+    for (const [index, char] of Array.from(text).entries()) {
+      const code = char.charCodeAt(0)
+      le[2 + index * 2] = code & 0xff
+      le[3 + index * 2] = code >> 8
+    }
+    const be = new Uint8Array(2 + text.length * 2)
+    be[0] = 0xfe
+    be[1] = 0xff
+    for (const [index, char] of Array.from(text).entries()) {
+      const code = char.charCodeAt(0)
+      be[2 + index * 2] = code >> 8
+      be[3 + index * 2] = code & 0xff
+    }
+    expect(decodeXmlBytes(le)).toBe(text)
+    expect(decodeXmlBytes(be)).toBe(text)
+    expect(decodeXmlBytes(new Uint8Array([0, 0x3c]))).toBe('\0<')
   })
 
   it('rejects malformed entities, attributes and tags', () => {
@@ -263,6 +287,7 @@ describe('image attributes and deeper book structures', () => {
     expect(result.issues.some(item => item.code === 'image-format-mismatch')).toBe(true)
     expect(result.issues.some(item => item.code === 'image-path-invalid')).toBe(true)
     expect(result.issues.some(item => item.code === 'figure-image-count')).toBe(true)
+    expect(result.issues.some(item => item.code === 'image-format-unverified')).toBe(true)
   })
 
   it('covers description list/maths/inline-object branches and missing sections', async () => {
@@ -373,6 +398,38 @@ describe('package reading, zip limits and List.xml branches', () => {
       const result = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: dir })
       expect(result.issues.some(item => item.code === code)).toBe(true)
     }
+    const badPath = writePackage({
+      ...figurelessFiles(),
+      'List.xml': '<data-bus><WENJIANBYSXX><BAONEIWJXX><XIANGDUILJ>../escape.xml</XIANGDUILJ></BAONEIWJXX></WENJIANBYSXX></data-bus>',
+    })
+    const badPathResult = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: badPath })
+    expect(badPathResult.issues.some(item => item.code === 'list-path-invalid')).toBe(true)
+  })
+
+  it('rejects missing abstract figure designation when a request book exists', async () => {
+    const files = {
+      ...fullFiles(),
+      '110101/110101.xml': '<?xml version="1.0"?><发明专利请求书/>',
+    }
+    const result = await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: writePackage(files) })
+    expect(result.status).toBe('failed')
+    expect(result.abstractFigure.status).toBe('mismatch')
+    expect(result.issues.some(item => item.code === 'abstract-figure-designation-missing')).toBe(true)
+  })
+
+  it('rejects unknown XML encodings and accepts GBK declarations for ASCII content', async () => {
+    const unknown = writePackage({
+      ...fullFiles(),
+      '100001/100001.xml': '<?xml version="1.0" encoding="x-unknown"?><cn-application-body lang="zh" country="CN"><cn-claims/></cn-application-body>',
+    })
+    const unknownResult = await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: unknown })
+    expect(unknownResult.issues.some(item => item.code === 'invalid-xml')).toBe(true)
+    const gbk = writePackage({
+      ...fullFiles(),
+      '100001/100001.xml': '<?xml version="1.0" encoding="GBK"?><cn-application-body lang="zh" country="CN"><cn-claims><claim num="1"><claim-text>claim 1</claim-text></claim></cn-claims></cn-application-body>',
+    })
+    const gbkResult = await verifyElectronicFilingPackage({ draft: fullDraft(), packagePath: gbk })
+    expect(gbkResult.issues.some(item => item.code === 'invalid-xml')).toBe(false)
   })
 
   it('accepts official editor archives without List.xml and validates client List.xml fields', async () => {
@@ -817,7 +874,7 @@ function figureManifest(docxSha: string, overrides: Record<string, unknown> = {}
       artifactDigest: 'f'.repeat(64),
       sourceFigureSha256: '1'.repeat(64),
       sourceFigureKind: 'raster',
-      preparedRasterSha256: docxSha,
+      preparedRasterSha256: sha256Edge(JPEG),
       evidenceGrade: 'pdir',
     }],
     abstractFigureNumber: 1,
@@ -996,6 +1053,62 @@ describe('electronic delivery report edge branches', () => {
       conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
     })
     expect(badDocx.issues.some(item => item.code === 'docx-figures-unreadable')).toBe(true)
+  })
+
+  it('binds formal delivery manifest draft digest and embedded figures to the finished document', async () => {
+    const base = await formalSetup()
+    const common = {
+      draft: base.draft,
+      docxPath: base.docxPath,
+      packagePath: base.packagePath,
+      conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
+    }
+    const digestMismatch = await buildElectronicDeliveryReport({
+      ...common,
+      expectedDraftDigest: `sha256:${'0'.repeat(64)}`,
+    })
+    expect(digestMismatch.stages.formalDocument.status).toBe('incomplete')
+    expect(digestMismatch.issues.some(item => item.code === 'document-draft-digest-mismatch')).toBe(true)
+
+    const dir = tempDir()
+    const docxBytes = Buffer.from(fixtureDocx({ figures: [{ bytes: JPEG, widthMm: 10, heightMm: 15 }], abstractFigureNumber: 1 }))
+    const docxPath = join(dir, '申请文件.docx')
+    writeFileSync(docxPath, docxBytes)
+    const manifest = figureManifest(sha256Edge(docxBytes))
+    const figures = manifest['figures'] as Record<string, unknown>[]
+    const modified = {
+      ...manifest,
+      figures: [{ ...figures[0], preparedRasterSha256: '0'.repeat(64) }],
+    }
+    writeFileSync(join(dir, '申请文件.figure-delivery.json'), JSON.stringify(modified))
+    const contentMismatch = await buildElectronicDeliveryReport({
+      ...common,
+      docxPath,
+    })
+    expect(contentMismatch.stages.formalDocument.status).toBe('incomplete')
+    expect(contentMismatch.issues.some(item => item.code === 'docx-figure-content-mismatch')).toBe(true)
+
+    const pixelDir = tempDir()
+    const png = waitPngBlack()
+    const pixelBytes = Buffer.from(fixtureDocx({ figures: [{ bytes: png, widthMm: 10, heightMm: 15 }], abstractFigureNumber: 1 }))
+    const pixelPath = join(pixelDir, '申请文件.docx')
+    writeFileSync(pixelPath, pixelBytes)
+    const pixelManifest = figureManifest(sha256Edge(pixelBytes))
+    const pixelFigures = pixelManifest['figures'] as Record<string, unknown>[]
+    writeFileSync(join(pixelDir, '申请文件.figure-delivery.json'), JSON.stringify({
+      ...pixelManifest,
+      figures: [{
+        ...pixelFigures[0],
+        preparedRasterSha256: '0'.repeat(64),
+        preparedImage: inspectImageBytes(new Uint8Array(png)),
+      }],
+    }))
+    const pixelMatch = await buildElectronicDeliveryReport({
+      ...common,
+      docxPath: pixelPath,
+    })
+    expect(pixelMatch.stages.formalDocument.status).toBe('complete')
+    expect(pixelMatch.issues.some(item => item.code === 'docx-figure-content-mismatch')).toBe(false)
   })
 
   it('reports verification view and manual review branches', async () => {

@@ -1060,6 +1060,70 @@ describe('build delivery read-back', () => {
   })
 
 
+  it('rejects blocking document-level mismatches for multi-figure deliveries under the error gate', async () => {
+    const value = setup('match', 2)
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      const path = figureDeliveryManifestPath(result.docxPath)
+      const manifest = await readFigureDeliveryManifest(path)
+      if (manifest.version !== 3) throw new Error('expected a version 3 manifest')
+      await writeFigureDeliveryManifest(path, {
+        ...manifest,
+        placements: [
+          { order: 0, figureNumber: 1, section: 'abstract_figure', role: 'abstract-view', widthMm: 40, heightMm: 60, areaWidthMm: 40, areaHeightMm: 60 },
+          { order: 1, figureNumber: 1, section: 'figures', role: 'main-page', widthMm: 90, heightMm: 100, areaWidthMm: 90, areaHeightMm: 100 },
+          { order: 2, figureNumber: 2, section: 'figures', role: 'main-page', widthMm: 100, heightMm: 100, areaWidthMm: 100, areaHeightMm: 100 },
+        ],
+      })
+      const capabilities = providersByFigure(0, 'ok')
+      const refs: string[] = []
+      for (const figureNumber of [1, 2]) {
+        const single = await verifyFiling({
+          docxPath: result.docxPath,
+          acceptanceRef,
+          caseId: 'case-1',
+          figureNumber,
+        }, {
+          ...value.options,
+          figureEvidenceGate: 'warning',
+          figureCapabilities: () => capabilities,
+        }, SIGNAL)
+        expect(single.figureDelivery?.deliveryArtifactRef).toBeTypeOf('string')
+        refs.push(single.figureDelivery?.deliveryArtifactRef ?? '')
+      }
+      await expect(verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureDeliveryRefs: refs,
+      }, {
+        ...value.options,
+        figureCapabilities: () => capabilities,
+      }, SIGNAL)).rejects.toMatchObject({ code: 'figure-size-mismatch' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('propagates PatentFilingError from the multi-figure document check', async () => {
+    const value = setup('match', 2)
+    try {
+      const result = await buildFiling(value.input, value.options, value.work, SIGNAL)
+      writeFileSync(result.docxPath, 'not a zip')
+      await expect(verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+      }, {
+        ...value.options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providersByFigure(0, 'ok'),
+      }, SIGNAL)).rejects.toMatchObject({ code: 'filing_docx_unreadable' })
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
   it('marks a multi-figure record without document expectations as not assessed', async () => {
     const value = setup('match', 2)
     try {
@@ -1086,6 +1150,33 @@ describe('build delivery read-back', () => {
       }, SIGNAL)
       expect(verified.figureDelivery?.status).toBe('not_assessed')
       expect(verified.figureDelivery?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
+
+      const capabilities = providersByFigure(0, 'ok')
+      const refs: string[] = []
+      for (const figureNumber of [1, 2]) {
+        const single = await verifyFiling({
+          docxPath: result.docxPath,
+          acceptanceRef,
+          caseId: 'case-1',
+          figureNumber,
+        }, {
+          ...value.options,
+          figureEvidenceGate: 'warning',
+          figureCapabilities: () => capabilities,
+        }, SIGNAL)
+        refs.push(single.figureDelivery?.deliveryArtifactRef ?? '')
+      }
+      const defaultGate = await verifyFiling({
+        docxPath: result.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureDeliveryRefs: refs,
+      }, {
+        ...withoutGate(value.options),
+        figureCapabilities: () => capabilities,
+      }, SIGNAL)
+      expect(defaultGate.figureDelivery?.status).toBe('not_assessed')
+      expect(defaultGate.figureDelivery?.issues).toContainEqual(expect.objectContaining({ code: 'not-assessed' }))
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

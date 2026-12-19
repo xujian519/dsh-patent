@@ -510,6 +510,19 @@ describe('D4 feature coverage matrix', () => {
     expect(matrix.degraded.some(reason => reason.includes('FigurePlan'))).toBe(true)
     expect(matrix.complete).toBe(false)
 
+    const customerUnconfirmed = build([{ claimId: 'claim_1', feature: '采用塑料制成', figureNeeded: false }], {
+      customerFigureNumbers: [1],
+      originalRegions: [{ figureNumber: 1, region: { xMm: 0, yMm: 0, widthMm: 1, heightMm: 1 }, confirmed: false }],
+    })
+    expect(customerUnconfirmed.degraded).toContain('客户来图图 1 的原始区域尚未经人工确认')
+    expect(customerUnconfirmed.degraded).toContain('客户来图图 1 的原始区域缺少来源说明')
+    expect(customerUnconfirmed.complete).toBe(false)
+    const customerMissing = build([{ claimId: 'claim_1', feature: '采用塑料制成', figureNeeded: false }], {
+      customerFigureNumbers: [2],
+    })
+    expect(customerMissing.degraded).toContain('客户来图图 2 缺少原始区域')
+    expect(customerMissing.complete).toBe(false)
+
     const emptyFeatures = build([])
     expect(emptyFeatures.rows).toEqual([])
     expect(emptyFeatures.complete).toBe(false)

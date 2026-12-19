@@ -194,7 +194,7 @@ describe('validateDocxFigures', () => {
   const secondDrawing: DocxDrawing = {
     order: 1,
     paragraphIndex: 1,
-    sectionIndex: 0,
+    sectionIndex: 4,
     relationshipId: 'rId2',
     mediaName: 'word/media/image2.png',
     mediaSha256: '2'.repeat(64),
@@ -296,6 +296,23 @@ describe('validateDocxFigures', () => {
     expect(resized.filter(issue => issue.code === 'figure-crop')).toHaveLength(2)
     expect(resized.filter(issue => issue.code === 'figure-size-mismatch')).toHaveLength(2)
     expect(resized.some(issue => issue.message.includes('超出可用区'))).toBe(true)
+
+    const wrongSection = validateDocxFigures(observed({
+      drawings: [
+        { ...firstDrawing, sectionIndex: 2 },
+        { ...secondDrawing, sectionIndex: 1 },
+      ],
+    }), expected)
+    expect(wrongSection).toContainEqual(expect.objectContaining({ code: 'figure-section-mismatch' }))
+    const multipleAbstractSections = validateDocxFigures(observed({
+      drawings: [firstDrawing, { ...firstDrawing, order: 2, sectionIndex: 3 }],
+    }), { ...expected, drawings: [abstractExpected, { ...abstractExpected, order: 2 }] })
+    expect(multipleAbstractSections.some(issue => issue.code === 'figure-section-mismatch')).toBe(true)
+    const abstractMismatch = validateDocxFigures(observed(), {
+      ...expected,
+      abstractFigureNumber: 2,
+    })
+    expect(abstractMismatch).toContainEqual(expect.objectContaining({ code: 'figure-abstract-mismatch' }))
   })
 
   it('handles missing observations, unnamed media and sparse inputs', () => {
@@ -328,8 +345,8 @@ describe('validateDocxFigures', () => {
   it('skips checks whose observed or expected values are unavailable', () => {
     const skip = validateDocxFigures({
       drawings: [
-        { order: 0, paragraphIndex: 0, sectionIndex: 0, cropped: false },
-        { order: 1, paragraphIndex: 1, sectionIndex: 0, widthMm: 10, heightMm: 10, mediaSha256: '2'.repeat(64), cropped: false },
+        { order: 0, paragraphIndex: 0, sectionIndex: 1, cropped: false },
+        { order: 1, paragraphIndex: 1, sectionIndex: 4, widthMm: 10, heightMm: 10, mediaSha256: '2'.repeat(64), cropped: false },
       ],
     }, expected)
     expect(skip.every(issue => issue.code !== 'figure-size-mismatch')).toBe(true)

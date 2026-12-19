@@ -1160,6 +1160,39 @@ describe('figure capability wiring', () => {
       .rejects.toThrow(/字体文件不可读/)
   })
 
+  it('reports mechanical solver readiness from feature flags, subprocess and FreeCAD executable', async () => {
+    const freecad = fakeExecutable('freecadcmd')
+    await mount({
+      mechanicalStructureEnabled: true,
+      mechanicalAssemblyEnabled: true,
+      freecadExecutable: freecad,
+    }, { subprocess: true })
+    const ready = mock.buildArtifact.at(-1)?.mechanicalReady
+    expect(ready?.('mechanical.structure')).toBe(true)
+    expect(ready?.('mechanical.assembly')).toBe(true)
+    expect(ready?.('mechanical.section')).toBe(false)
+
+    await mount({
+      mechanicalStructureEnabled: true,
+      mechanicalAssemblyEnabled: true,
+      freecadExecutable: freecad,
+    })
+    expect(mock.buildArtifact.at(-1)?.mechanicalReady?.('mechanical.structure')).toBe(false)
+
+    await mount({
+      mechanicalStructureEnabled: true,
+      freecadExecutable: join(workspace(), 'missing-freecad'),
+    }, { subprocess: true })
+    expect(mock.buildArtifact.at(-1)?.mechanicalReady?.('mechanical.structure')).toBe(false)
+
+    await mount({ freecadExecutable: freecad }, { subprocess: true })
+    expect(mock.buildArtifact.at(-1)?.mechanicalReady?.('mechanical.structure')).toBe(false)
+    expect(mock.buildArtifact.at(-1)?.mechanicalReady?.('mechanical.assembly')).toBe(false)
+
+    await mount({ mechanicalStructureEnabled: true, freecadExecutable: freecad }, { subprocess: true })
+    expect(mock.buildArtifact.at(-1)?.mechanicalReady?.('mechanical.assembly')).toBe(false)
+  })
+
   it('passes the deployment workspace root to add_patent_figure_references', async () => {
     await mount({})
     expect(mock.addReferences.at(-1)?.workspaceRoot).toBe(workspace())

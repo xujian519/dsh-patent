@@ -9,16 +9,13 @@
 
 import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../../error.ts'
 
 /** 来源写入与指针发布的工具标识。 */
 const SOURCE_TOOL = 'build_pdir_figure_artifact'
-
-/** 同一图当前版本指针写入的串行队列；同一案卷共用一条发布顺序。 */
-const pointerLocks = new Map<string, Promise<unknown>>()
 
 /** 当前版本指针中的一条来源引用；摘要是完整 64 位十六进制。 */
 export type FigureSourcePointerRef = {
@@ -174,7 +171,7 @@ async function readPointerFile(path: string): Promise<FigureSourceCurrentPointer
     if (isMissingFile(error)) return undefined
     throw new PatentToolError(
       'tool_execution_failed',
-      `当前版本指针不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
+      `当前版本指针不可读：${path}：${error instanceof Error ? error.message : /* v8 ignore next -- readFile 只以 Error 拒绝 */ String(error)}`,
       { tool: SOURCE_TOOL },
     )
   }
@@ -228,43 +225,52 @@ function parseCurrentPointer(value: unknown, path: string): FigureSourceCurrentP
 
 /**
  * 原子发布当前版本指针；同一基线的并发构建只有一个能推进指针。
+ *
+ * 读-比较-写入在跨进程文件锁内完成；发布成功或内容已同引用时，在同一把锁内
+ * 执行调用方的提交动作（例如替换配套交付 SVG），避免其它构建插入覆盖。
  * @param path - 指针路径。
  * @param pointer - 待发布指针。
  * @param expectedBaseRef - 本次构建开始时读取到的当前 artifact 引用。
- * @throws PatentToolError 当前指针已被其他构建推进到不同内容时。
+ * @param commit - 指针确认后、锁释放前执行的提交动作。
+ * @throws PatentToolError 当前指针已被其他构建推进到不同内容，或无法取得写入锁时。
  */
 export async function publishCurrentPointer(
   path: string,
   pointer: FigureSourceCurrentPointer,
   expectedBaseRef: string | undefined,
+  commit?: () => Promise<void>,
 ): Promise<void> {
-  await withPointerLock(path, async () => {
-    const current = await readCurrentPointer(path, pointer.caseId, pointer.figureId)
-    if (current?.artifactRef === pointer.artifactRef) return
-    if (current?.artifactRef !== expectedBaseRef) {
+  await mkdir(dirname(path), { recursive: true })
+  try {
+    await withFileLock(path, async () => {
+      const current = await readCurrentPointer(path, pointer.caseId, pointer.figureId)
+      if (current?.artifactRef !== pointer.artifactRef) {
+        if (current?.artifactRef !== expectedBaseRef) {
+          throw new PatentToolError(
+            'file_conflict',
+            `图 ${pointer.figureId} 的当前版本已变化：基线 ${expectedBaseRef ?? '无'}，当前 ${current?.artifactRef ?? '无'}；请基于最新版本重新构建`,
+            {
+              tool: SOURCE_TOOL,
+              figureId: pointer.figureId,
+              expectedArtifactRef: expectedBaseRef ?? null,
+              actualArtifactRef: current?.artifactRef ?? null,
+            },
+          )
+        }
+        await writeFileAtomic(path, `${canonicalJson(pointer)}\n`, { mode: 0o644 })
+      }
+      await commit?.()
+    })
+  } catch (error) {
+    if (error instanceof FileLockError) {
       throw new PatentToolError(
         'file_conflict',
-        `图 ${pointer.figureId} 的当前版本已变化：基线 ${expectedBaseRef ?? '无'}，当前 ${current?.artifactRef ?? '无'}；请基于最新版本重新构建`,
-        {
-          tool: SOURCE_TOOL,
-          figureId: pointer.figureId,
-          expectedArtifactRef: expectedBaseRef ?? null,
-          actualArtifactRef: current?.artifactRef ?? null,
-        },
+        `图 ${pointer.figureId} 的当前版本正在被其他构建写入`,
+        { tool: SOURCE_TOOL, figureId: pointer.figureId },
       )
     }
-    await writeFileAtomic(path, `${canonicalJson(pointer)}\n`, { mode: 0o644 })
-  })
-}
-
-/** 以指针路径为键串行化读取-比较-写入。 */
-function withPointerLock<T>(path: string, task: () => Promise<T>): Promise<T> {
-  const previous = pointerLocks.get(path) ?? Promise.resolve()
-  const next = previous.catch(() => undefined).then(task)
-  pointerLocks.set(path, next)
-  return next.finally(() => {
-    if (pointerLocks.get(path) === next) pointerLocks.delete(path)
-  })
+    throw error
+  }
 }
 
 /** 判断文件系统错误是否为不存在。 */

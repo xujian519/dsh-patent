@@ -228,6 +228,10 @@ export class PatentWorkbenchService extends TypertRemoteService {
       request.originalRef,
       request.currentRef,
       signal,
+      {
+        ...(request.claimedOriginal === undefined ? {} : { claimedOriginal: request.claimedOriginal }),
+        ...(request.previousReceipt === undefined ? {} : { previousReceipt: request.previousReceipt }),
+      },
     ))
   }
 

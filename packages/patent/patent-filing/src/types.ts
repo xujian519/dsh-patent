@@ -738,6 +738,8 @@ export interface ElectronicDeliveryReportInput extends ElectronicFilingCompariso
   readonly submissionReceipt?: ElectronicDeliverySubmissionReceipt
   /** 期望的案卷包摘要；用于识别重新转换后的变化。 */
   readonly expectedPackageDigest?: string
+  /** 当前草案的版本化投影摘要；给出时核对正式交付记录绑定的草案摘要。 */
+  readonly expectedDraftDigest?: string
 }
 
 /** 电子交付报告：分别给出正式成文、电子文件核对与人工提交三阶段状态。 */

@@ -119,6 +119,7 @@ export const PLOT_INPUT_SCHEMA = {
     y_range: { type: 'array', items: { type: 'number' } },
     tick_count: { type: 'integer', description: '每轴刻度数（2..11），默认 5' },
     show_grid: { type: 'boolean', description: '是否画网格线，默认 false' },
+    data_source: { type: 'string', description: '曲线数据来源（领域复核依据）' },
     width_mm: { type: 'number', description: '画布宽（毫米），默认 120' },
     height_mm: { type: 'number', description: '画布高（毫米），默认 80' },
   },

@@ -23,6 +23,7 @@ import { measureMinStrokeWidthMm } from './compliance.ts'
 import { fitFigureInArea } from './figure-layout.ts'
 import type { FigureLayoutSummary, SubmissionRotation } from './figure-layout.ts'
 import { formatMm as fmtMm } from './mm-primitives.ts'
+import type { TargetOffice } from './office-profile.ts'
 import { checkFigureRendering, RENDER_CURVE_TOLERANCE_MM } from './render-check-findings.ts'
 import type { LabelGapMeasurement, RenderCheckFinding } from './render-check-findings.ts'
 import { quadCorners, scanSvg, TERMINAL_ROLE, textQuad } from './render-check-scan.ts'
@@ -36,7 +37,7 @@ import {
   terminalFindings,
 } from './reduced-copy-findings.ts'
 import type { MeasureContext } from './reduced-copy-findings.ts'
-import { stripCaptionMetadata, stripCaptionText } from './svg-caption-metadata.ts'
+import { stripCaptionEvidence } from './svg-caption-metadata.ts'
 import { SvgAnnotateError } from './svg-annotate.ts'
 
 /** 缩印样张量测版本；写入每个样张、发现与人工确认。 */
@@ -262,6 +263,8 @@ export type ReducedCopySampleInput = {
   readonly expectedFigureNumber?: number
   /** 页下图号文字；`captionRole="page"` 时用于核对图号写法。 */
   readonly caption?: string
+  /** 目标法域；决定图号写法，缺省 CNIPA。 */
+  readonly office?: TargetOffice
 }
 
 /**
@@ -354,6 +357,7 @@ function hasTextEvidence(inner: string): boolean {
  * @param layout - B2 布局记录。
  * @param expectedFigureNumber - 期望图号。
  * @param caption - 页下图号文字。
+ * @param office - 目标法域，决定图号写法。
  * @returns 量测结果与结论。
  */
 function measureSample(
@@ -362,6 +366,7 @@ function measureSample(
   layout: FigureLayoutSummary,
   expectedFigureNumber: number | undefined,
   caption: string | undefined,
+  office: TargetOffice | undefined,
 ): {
   measurement: ReducedCopyMeasurement
   findings: ReducedCopyFinding[]
@@ -404,7 +409,7 @@ function measureSample(
   findings.push(...terminalFindings(scan, context))
   const missingGlyph = missingGlyphFinding(scan, context)
   if (missingGlyph !== undefined) findings.push(missingGlyph)
-  const figureNumber = figureNumberChecks(context, svg, layout, expectedFigureNumber, caption)
+  const figureNumber = figureNumberChecks(context, svg, layout, expectedFigureNumber, caption, office)
   findings.push(...figureNumber.findings)
   assessmentIssues.push(...figureNumber.issues)
   if (glyphState === 'not_assessed') {
@@ -487,7 +492,7 @@ export function buildReducedCopySamples(input: ReducedCopySampleInput): ReducedC
   const params = paramsDigest(renderDpi, thresholds)
   const preparedInner = layout.captionRole === 'in-image'
     ? geometry.inner
-    : stripCaptionText(stripCaptionMetadata(geometry.inner))
+    : stripCaptionEvidence(geometry.inner)
   const abstractFit = fitFigureInArea({
     sourceWidthMm: layout.sourceWidthMm,
     sourceHeightMm: layout.sourceHeightMm,
@@ -550,7 +555,7 @@ export function buildReducedCopySamples(input: ReducedCopySampleInput): ReducedC
       svg,
       preparedInner,
     }
-    const measured = measureSample(svg, context, layout, input.expectedFigureNumber, input.caption)
+    const measured = measureSample(svg, context, layout, input.expectedFigureNumber, input.caption, input.office)
     return {
       kind: plate.kind,
       unit: 'mm',

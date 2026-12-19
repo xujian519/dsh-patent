@@ -92,15 +92,32 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
     <div className={css.root} data-testid="workbench-root">
       {narrow ? (
         <div className={css.mobileNav} role="tablist" aria-label={t('view.workbench')}>
-          {panels.map(([key, label]) => (
+          {panels.map(([key, label], index) => (
             <button
               key={key}
+              id={`workbench-tab-${key}`}
               type="button"
               role="tab"
               className={narrowPanel === key ? css.mobileTabActive : css.mobileTab}
               aria-selected={narrowPanel === key}
+              aria-controls={`workbench-panel-${key}`}
+              tabIndex={narrowPanel === key ? 0 : -1}
               data-testid={`mobile-panel-${key}`}
               onClick={() => { onSelectNarrowPanel(key) }}
+              onKeyDown={(event) => {
+                const nextIndex = event.key === 'ArrowRight'
+                  ? (index + 1) % panels.length
+                  : event.key === 'ArrowLeft'
+                    ? (index - 1 + panels.length) % panels.length
+                    : event.key === 'Home'
+                      ? 0
+                      : event.key === 'End' ? panels.length - 1 : undefined
+                if (nextIndex === undefined) return
+                const next = (panels[nextIndex] as readonly [NarrowPanel, string])[0]
+                event.preventDefault()
+                onSelectNarrowPanel(next)
+                document.getElementById(`workbench-tab-${next}`)?.focus()
+              }}
             >
               {label}
             </button>
@@ -109,76 +126,91 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
       ) : null}
       <div className={narrow ? css.layoutNarrow : css.layout}>
         {renderCases ? (
-          <CaseList
-            cases={props.cases}
-            selectedCaseId={props.selectedCaseId}
-            summary={props.summary}
-            snapshot={props.snapshot}
-            selectedFigureId={props.selectedFigureId}
-            selectedComponentId={props.selectedComponentId}
-            loading={props.casesLoading}
-            error={props.casesError}
-            pdirExpanded={props.pdirExpanded}
-            onTogglePdir={props.onTogglePdir}
-            onSelectCase={props.onSelectCase}
-            onSelectFigure={props.onSelectFigure}
-            onSelectComponent={props.onSelectComponent}
-            onRetry={props.onRetryCases}
-            t={t}
-          />
+          <div
+            className={css.panelSlot}
+            {...(narrow ? { role: 'tabpanel', id: 'workbench-panel-cases', 'aria-labelledby': 'workbench-tab-cases' } : {})}
+          >
+            <CaseList
+              cases={props.cases}
+              selectedCaseId={props.selectedCaseId}
+              summary={props.summary}
+              snapshot={props.snapshot}
+              selectedFigureId={props.selectedFigureId}
+              selectedComponentId={props.selectedComponentId}
+              loading={props.casesLoading}
+              error={props.casesError}
+              pdirExpanded={props.pdirExpanded}
+              onTogglePdir={props.onTogglePdir}
+              onSelectCase={props.onSelectCase}
+              onSelectFigure={props.onSelectFigure}
+              onSelectComponent={props.onSelectComponent}
+              onRetry={props.onRetryCases}
+              t={t}
+            />
+          </div>
         ) : null}
         {renderFigure ? (
-          <FigureViewer
-            summary={props.summary}
-            snapshot={props.snapshot}
-            snapshotLoading={props.snapshotLoading}
-            snapshotError={props.snapshotError}
-            media={props.media}
-            mediaLoading={props.mediaLoading}
-            mediaError={props.mediaError}
-            versions={props.versions}
-            selectedArtifactRef={props.selectedArtifactRef}
-            onSelectVersion={props.onSelectVersion}
-            comparedArtifactRef={props.comparedArtifactRef}
-            onSelectCompareVersion={props.onSelectCompareVersion}
-            comparedSnapshot={props.comparedSnapshot}
-            comparedMedia={props.comparedMedia}
-            comparedLoading={props.comparedLoading}
-            comparedError={props.comparedError}
-            mode={props.mode}
-            onChangeMode={props.onChangeMode}
-            zoom={props.zoom}
-            onChangeZoom={props.onChangeZoom}
-            highlight={props.highlight}
-            highlightedComponentId={props.highlightedComponentId}
-            highlightLabel={props.highlightLabel}
-            activeIssue={props.activeIssue}
-            onGoAbstract={props.onGoAbstract}
-            onRetry={props.onRetryFigure}
-            t={t}
-          />
+          <div
+            className={css.panelSlot}
+            {...(narrow ? { role: 'tabpanel', id: 'workbench-panel-figure', 'aria-labelledby': 'workbench-tab-figure' } : {})}
+          >
+            <FigureViewer
+              summary={props.summary}
+              snapshot={props.snapshot}
+              snapshotLoading={props.snapshotLoading}
+              snapshotError={props.snapshotError}
+              media={props.media}
+              mediaLoading={props.mediaLoading}
+              mediaError={props.mediaError}
+              versions={props.versions}
+              selectedArtifactRef={props.selectedArtifactRef}
+              onSelectVersion={props.onSelectVersion}
+              comparedArtifactRef={props.comparedArtifactRef}
+              onSelectCompareVersion={props.onSelectCompareVersion}
+              comparedSnapshot={props.comparedSnapshot}
+              comparedMedia={props.comparedMedia}
+              comparedLoading={props.comparedLoading}
+              comparedError={props.comparedError}
+              mode={props.mode}
+              onChangeMode={props.onChangeMode}
+              zoom={props.zoom}
+              onChangeZoom={props.onChangeZoom}
+              highlight={props.highlight}
+              highlightedComponentId={props.highlightedComponentId}
+              highlightLabel={props.highlightLabel}
+              activeIssue={props.activeIssue}
+              onGoAbstract={props.onGoAbstract}
+              onRetry={props.onRetryFigure}
+              t={t}
+            />
+          </div>
         ) : null}
         {renderIssues ? (
-          <IssuePanel
-            summary={props.summary}
-            snapshot={props.snapshot}
-            snapshotLoading={props.snapshotLoading}
-            snapshotError={props.snapshotError}
-            selectedIssueIndex={props.selectedIssueIndex}
-            activeIssue={props.activeIssue}
-            onSelectIssue={props.onSelectIssue}
-            specParagraph={props.specParagraph}
-            specParagraphLoading={props.specParagraphLoading}
-            selectedComponentId={props.selectedComponentId}
-            editAvailable={props.editAvailable}
-            editBusy={props.editBusy}
-            editError={props.editError}
-            editFeedback={props.editFeedback}
-            onApplyEdit={props.onApplyEdit}
-            onApproveRevision={props.onApproveRevision}
-            onRetry={props.onRetryFigure}
-            t={t}
-          />
+          <div
+            className={css.panelSlot}
+            {...(narrow ? { role: 'tabpanel', id: 'workbench-panel-issues', 'aria-labelledby': 'workbench-tab-issues' } : {})}
+          >
+            <IssuePanel
+              summary={props.summary}
+              snapshot={props.snapshot}
+              snapshotLoading={props.snapshotLoading}
+              snapshotError={props.snapshotError}
+              selectedIssueIndex={props.selectedIssueIndex}
+              activeIssue={props.activeIssue}
+              onSelectIssue={props.onSelectIssue}
+              specParagraph={props.specParagraph}
+              specParagraphLoading={props.specParagraphLoading}
+              selectedComponentId={props.selectedComponentId}
+              editAvailable={props.editAvailable}
+              editBusy={props.editBusy}
+              editError={props.editError}
+              editFeedback={props.editFeedback}
+              onApplyEdit={props.onApplyEdit}
+              onApproveRevision={props.onApproveRevision}
+              onRetry={props.onRetryFigure}
+              t={t}
+            />
+          </div>
         ) : null}
       </div>
     </div>

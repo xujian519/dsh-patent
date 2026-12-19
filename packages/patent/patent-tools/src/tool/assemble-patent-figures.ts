@@ -26,8 +26,8 @@ import type { FigureLayoutSummary } from '../figure/figure-layout.ts'
 import type { ExportFigurePort } from '../figure/inkscape-renderer.ts'
 import { figureCaption, officeProfile, TARGET_OFFICES } from '../figure/office-profile.ts'
 import type { OfficeProfile, TargetOffice } from '../figure/office-profile.ts'
-import { findCaptionMetadata } from '../figure/svg-caption-metadata.ts'
-import { parseDrawingSvg, submissionRotationWarnings, visibleCaptionRange } from '../figure/submission-page.ts'
+import { captionMetadataValues, findCaptionMetadata } from '../figure/svg-caption-metadata.ts'
+import { captionFigureNumber, parseDrawingSvg, submissionRotationWarnings, visibleCaptionRange } from '../figure/submission-page.ts'
 import { buildAbstractFigure, buildFigureSheet } from '../figure/submission-sheet.ts'
 import type { SheetFigureInput } from '../figure/submission-sheet.ts'
 import { readRotation } from './figure-submission.ts'
@@ -460,14 +460,14 @@ async function runAssemble(
     const expectedNumber = index + 1
     const expectedCaption = figureCaption(profile, expectedNumber, args.figures.length)
     const ownVisible = visibleCaptionRange(source.svg, profile)
-    if (ownVisible.captions.length > 0) {
+    const ownCaptions = ownVisible.captions.length > 0 ? ownVisible.captions : captionMetadataValues(source.svg)
+    if (ownCaptions.length > 0) {
       const matches = expectedCaption !== undefined
-        && ownVisible.captions.length === 1
-        && ownVisible.captions[0] === expectedCaption
-        && ownVisible.figureNumbers.length === 1
-        && ownVisible.figureNumbers[0] === expectedNumber
+        && ownCaptions.length === 1
+        && ownCaptions[0] === expectedCaption
+        && ownCaptions.every(caption => captionFigureNumber(profile, caption) === expectedNumber)
       if (!matches) {
-        const found = ownVisible.captions.join('、')
+        const found = ownCaptions.join('、')
         const expected = expectedCaption ?? '本幅不标图号'
         throw new PatentToolError(
           'invalid_tool_input',

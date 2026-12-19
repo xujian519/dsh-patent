@@ -205,6 +205,7 @@ export class WorkbenchRevisionWriter {
   private readonly approvalKey: string
   private readonly now: (() => Date) | undefined
   private readonly store: ArtifactStore | undefined
+  private readonly commandResults = new Map<string, RevisionCommandReplayEntry>()
 
   /**
    * @param caseRoot - Configured case root directory; blank disables every command.
@@ -239,8 +240,9 @@ export class WorkbenchRevisionWriter {
       }
       validatePatchRequest(request)
       if (isAborted(signal)) throw aborted()
+      const fingerprint = sha256Hex(canonicalJson(request))
       return await enqueueRevision(this.lockKey(request.caseId, request.figureId), () =>
-        this.runApply(request, signal))
+        this.executeIdempotent(request, fingerprint, signal, () => this.runApply(request, signal)))
     } catch (error) {
       if (isAbortFailure(error) || isAborted(signal)) throw error
       const workbenchError = workbenchErrorOf(error)
@@ -265,8 +267,9 @@ export class WorkbenchRevisionWriter {
       }
       validateApprovalRequest(request)
       if (isAborted(signal)) throw aborted()
+      const fingerprint = sha256Hex(canonicalJson(request))
       return await enqueueRevision(this.lockKey(request.caseId, request.figureId), () =>
-        this.runApprove(request, signal))
+        this.executeIdempotent(request, fingerprint, signal, () => this.runApprove(request, signal)))
     } catch (error) {
       if (isAbortFailure(error) || isAborted(signal)) throw error
       const workbenchError = workbenchErrorOf(error)
@@ -277,6 +280,44 @@ export class WorkbenchRevisionWriter {
   /** Lock key scoped by case root and figure identity. */
   private lockKey(caseId: string, figureId: string): string {
     return `${this.root ?? ''}\u0000${caseId}\u0000${figureId}`
+  }
+
+  /** Execute a command once per requestId; identical retries return the first result. */
+  private async executeIdempotent(
+    request: { readonly caseId: string; readonly figureId: string; readonly requestId: string },
+    fingerprint: string,
+    signal: AbortSignal | undefined,
+    run: () => Promise<AnnotationPatchResult>,
+  ): Promise<AnnotationPatchResult> {
+    const key = `${request.caseId}\u0000${request.figureId}\u0000${request.requestId}`
+    const cached = this.commandResults.get(key)
+    if (cached !== undefined) {
+      if (cached.fingerprint !== fingerprint) {
+        throw new WorkbenchReadError('CONFLICT', '同一 requestId 已用于不同请求；请使用新的 requestId')
+      }
+      return cached.result
+    }
+    try {
+      if (isAborted(signal)) throw aborted()
+      const result = await run()
+      rememberRevisionCommandResult(this.commandResults, key, fingerprint, result)
+      return result
+    } catch (error) {
+      if (isAbortFailure(error) || isAborted(signal)) throw error
+      return rejectedResult(request.requestId, workbenchErrorOf(error))
+    }
+  }
+
+  /** Read the snapshot after publication; a read failure must not report a committed write as rejected. */
+  private async snapshotAfterPublish(
+    caseId: string,
+    figureId: string,
+  ): Promise<AnnotationPatchResult['snapshot']> {
+    try {
+      return await this.reader.readFigureSnapshot(caseId, figureId)
+    } catch {
+      return undefined
+    }
   }
 
   /** Read the current version and verify every request binding against it. */
@@ -307,7 +348,7 @@ export class WorkbenchRevisionWriter {
     if (figure === undefined) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `PDIR 中没有图 ${artifact.figureId}`)
     }
-    const style = resolveDrawingStyle({ office: 'cnipa', typeId: figure.typeId })
+    const style = resolveDrawingStyle({ office: officeForStyle(artifact.styleRef), typeId: figure.typeId })
     if (style.digest !== artifact.styleRef.digest) {
       throw new WorkbenchReadError('INVALID_INPUT', '体例摘要与制品不一致；无法按原体例重算')
     }
@@ -356,15 +397,15 @@ export class WorkbenchRevisionWriter {
       ])
     } catch (error) {
       throw isFileConflict(error)
-        ? new WorkbenchReadError('CONFLICT', `修订来源已存在不同内容：${errorMessage(error)}`)
-        : new WorkbenchReadError('ARTIFACT_UNREADABLE', `写入修订来源失败：${errorMessage(error)}`)
+        ? new WorkbenchReadError('CONFLICT', '修订来源已存在不同内容')
+        : new WorkbenchReadError('ARTIFACT_UNREADABLE', '写入修订来源失败')
     }
     const shadowRef = artifactRef(shadow)
     let storedShadow: { readonly ref: string }
     try {
       storedShadow = await store.putContentAddressed(caseDir, 'drawing_artifact', canonicalJson(shadow))
-    } catch (error) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `写入修订制品失败：${errorMessage(error)}`)
+    } catch {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '写入修订制品失败')
     }
     if (storedShadow.ref !== shadowRef) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品引用不一致：${shadowRef} / ${storedShadow.ref}`)
@@ -393,16 +434,16 @@ export class WorkbenchRevisionWriter {
       if (isFileConflict(error)) {
         throw new WorkbenchReadError('STALE_VERSION', '当前版本已被其他修订推进；请刷新后重试')
       }
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `发布当前版本失败：${errorMessage(error)}`)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '发布当前版本失败')
     }
-    const snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
     return {
       version: WORKBENCH_DTO_V1,
       requestId: request.requestId,
       status: 'awaiting-approval',
       artifactRef: shadowRef,
       artifactDigest: shadow.digests.artifactDigest,
-      snapshot,
+      ...(snapshot === undefined ? {} : { snapshot }),
       approvalRequired: true,
       invalidatesApproval: true,
     }
@@ -440,14 +481,14 @@ export class WorkbenchRevisionWriter {
       } catch (error) {
         throw new WorkbenchReadError('APPROVAL_REQUIRED', `当前语义审批不可用：${errorMessage(error)}`)
       }
-      const snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+      const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
       return {
         version: WORKBENCH_DTO_V1,
         requestId: request.requestId,
         status: 'applied',
         artifactRef: pointer.artifactRef,
         artifactDigest: artifact.digests.artifactDigest,
-        snapshot,
+        ...(snapshot === undefined ? {} : { snapshot }),
         approvalRequired: false,
         invalidatesApproval: false,
       }
@@ -500,8 +541,8 @@ export class WorkbenchRevisionWriter {
     let storedReceipt: { readonly receiptRef: string }
     try {
       storedReceipt = await putApprovalReceipt(caseDir, receipt, key, store)
-    } catch (error) {
-      throw new WorkbenchReadError('APPROVAL_REQUIRED', `写入审批信封失败：${errorMessage(error)}`)
+    } catch {
+      throw new WorkbenchReadError('APPROVAL_REQUIRED', '写入审批信封失败')
     }
     if (storedReceipt.receiptRef !== newReceiptRef) {
       throw new WorkbenchReadError('APPROVAL_REQUIRED', `审批引用不一致：${newReceiptRef} / ${storedReceipt.receiptRef}`)
@@ -510,8 +551,8 @@ export class WorkbenchRevisionWriter {
     let storedApproved: { readonly ref: string }
     try {
       storedApproved = await store.putContentAddressed(caseDir, 'drawing_artifact', canonicalJson(approved))
-    } catch (error) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `写入已审批制品失败：${errorMessage(error)}`)
+    } catch {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '写入已审批制品失败')
     }
     if (storedApproved.ref !== approvedRef) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品引用不一致：${approvedRef} / ${storedApproved.ref}`)
@@ -529,16 +570,16 @@ export class WorkbenchRevisionWriter {
       if (isFileConflict(error)) {
         throw new WorkbenchReadError('STALE_VERSION', '当前版本已被其他修订推进；请刷新后重试')
       }
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `发布已审批版本失败：${errorMessage(error)}`)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '发布已审批版本失败')
     }
-    const snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
     return {
       version: WORKBENCH_DTO_V1,
       requestId: request.requestId,
       status: 'applied',
       artifactRef: approvedRef,
       artifactDigest: approved.digests.artifactDigest,
-      snapshot,
+      ...(snapshot === undefined ? {} : { snapshot }),
       approvalRequired: false,
       invalidatesApproval: false,
     }
@@ -551,6 +592,47 @@ export class WorkbenchRevisionWriter {
     }
     return this.store
   }
+}
+
+/** One cached result of a completed revision command. */
+export type RevisionCommandReplayEntry = {
+  readonly fingerprint: string
+  readonly result: AnnotationPatchResult
+}
+
+/** Replay-cache capacity per writer. */
+const MAX_REVISION_REPLAY_ENTRIES = 200
+
+/**
+ * Store one completed command result, evicting the oldest entry at the cache bound.
+ * @param cache - Per-writer replay cache.
+ * @param key - Figure-scoped request key.
+ * @param fingerprint - Full request fingerprint.
+ * @param result - Successful command result.
+ */
+export function rememberRevisionCommandResult(
+  cache: Map<string, RevisionCommandReplayEntry>,
+  key: string,
+  fingerprint: string,
+  result: AnnotationPatchResult,
+): void {
+  if (cache.size >= MAX_REVISION_REPLAY_ENTRIES) {
+    const oldest = cache.keys().next().value as string
+    cache.delete(oldest)
+  }
+  cache.set(key, { fingerprint, result })
+}
+
+/**
+ * Derive the target office from an artifact's style chain, keeping built-in baselines editable.
+ * @param styleRef - Artifact style reference.
+ * @returns Target office for style resolution.
+ */
+export function officeForStyle(styleRef: DrawingArtifact['styleRef']): 'cnipa' | 'pct' | 'uspto' {
+  const baseId = styleRef.chain[0]?.id ?? styleRef.id
+  if (baseId.startsWith('pct')) return 'pct'
+  if (baseId.startsWith('uspto')) return 'uspto'
+  return 'cnipa'
 }
 
 /** Build one structured rejected/stale/conflict result. */

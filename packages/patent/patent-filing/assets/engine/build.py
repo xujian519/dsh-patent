@@ -637,6 +637,8 @@ def place_figure(
         box_w = template_box["area_width_mm"]
         box_h = template_box["area_height_mm"]
         width_basis = "template-width"
+    box_w = min(box_w, 165.0)
+    box_h = min(box_h, 245.0)
     rotation = 0
     quarter_turn = rotation in (90, 270)
     aspect = float(info["aspect"]) if float(info["aspect"]) > 0 else source_height / source_width

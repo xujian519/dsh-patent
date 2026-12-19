@@ -79,7 +79,7 @@ export function assertSha256(value: string, label: string): void {
  * @throws WorkbenchReadError with PATH_NOT_ALLOWED when the path escapes `caseDir`.
  */
 export function confinedPath(path: string, caseDir: string, label: string): string {
-  return resolveConfinedPath(path, caseDir, label, message => new WorkbenchReadError('PATH_NOT_ALLOWED', message))
+  return resolveConfinedPath(path, caseDir, label, () => new WorkbenchReadError('PATH_NOT_ALLOWED', `${label} 越出案件目录`))
 }
 
 /**

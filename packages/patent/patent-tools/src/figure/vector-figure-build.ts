@@ -62,6 +62,7 @@ export type PlotFigureJson = {
   y_range?: readonly number[]
   tick_count?: number
   show_grid?: boolean
+  data_source?: string
   width_mm?: number
   height_mm?: number
 }
@@ -355,6 +356,7 @@ function buildPlotSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): Vec
       ...(plot.y_range === undefined ? {} : { yRange: requirePair(plot.y_range, 'y_range') }),
       ...defined('tickCount', plot.tick_count),
       ...defined('showGrid', plot.show_grid),
+      ...defined('dataSource', plot.data_source),
       ...defined('widthMm', plot.width_mm),
       ...defined('heightMm', plot.height_mm),
     }, style),

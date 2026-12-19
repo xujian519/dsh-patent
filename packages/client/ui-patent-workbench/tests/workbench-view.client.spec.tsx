@@ -21,6 +21,7 @@ import { createWorkbenchApi, type PatentWorkbenchRemoteFace } from '../src/clien
 import { zh } from '../src/client/locales.ts'
 import type {} from '../src/client/index.ts'
 import {
+  capabilityReasonKey,
   editableAnchors,
   editableAnnotations,
   annotationPosition,
@@ -726,6 +727,274 @@ describe('WorkbenchView', () => {
     expect(await screen.findAllByTestId('edit-feedback')).not.toHaveLength(0)
   })
 
+  it('clears the previous snapshot while another figure loads and aborts its in-flight edit command', async () => {
+    const first = makeEditableSnapshot()
+    const secondId = 'fig-2' as FigureCaseSnapshot['figureId']
+    const second = makeEditableSnapshot({
+      figureId: secondId,
+      figureNumber: 2,
+      abstractFigure: false,
+    })
+    const baseSummary = editableSummary()
+    const summary = {
+      ...baseSummary,
+      currentVersions: [
+        ...baseSummary.currentVersions,
+        {
+          figureNumber: 2,
+          figureId: secondId,
+          artifactRef: second.artifactRef,
+          artifactDigest: second.artifactDigest,
+        },
+      ],
+    }
+    let resolveSecond: ((result: Awaited<ReturnType<WorkbenchApi['readFigureSnapshot']>>) => void) | undefined
+    let resolveApply: ((result: Awaited<ReturnType<WorkbenchApi['applyAnnotationPatch']>>) => void) | undefined
+    const apply = vi.fn((_request: AnnotationPatchRequest, _signal?: AbortSignal) =>
+      new Promise<Awaited<ReturnType<WorkbenchApi['applyAnnotationPatch']>>>((resolve) => { resolveApply = resolve }))
+    const api = makeApi({
+      summary,
+      snapshot: first,
+      overrides: {
+        readFigureSnapshot: vi.fn((_caseId: string, figureId: string) => {
+          if (figureId === secondId) {
+            return new Promise<Awaited<ReturnType<WorkbenchApi['readFigureSnapshot']>>>((resolve) => {
+              resolveSecond = resolve
+            })
+          }
+          return Promise.resolve({ ok: true as const, value: first })
+        }),
+        readFigureMedia: vi.fn(async (_caseId: string, figureId: string) => ({
+          ok: true as const,
+          value: makeMedia(figureId === secondId ? second : first),
+        })),
+        applyAnnotationPatch: apply,
+      },
+    })
+    renderView(api)
+    await screen.findByTestId('edit-panel')
+    fireEvent.click(screen.getByTestId('edit-move-anchor'))
+    await waitFor(() => { expect(apply).toHaveBeenCalledTimes(1) })
+    const signal = apply.mock.calls[0]?.[1]
+    expect(signal?.aborted).toBe(false)
+    fireEvent.click(screen.getByTestId('figure-2'))
+    await waitFor(() => { expect(screen.queryByTestId('edit-panel')).toBeNull() })
+    expect(signal?.aborted).toBe(true)
+    expect(screen.getAllByText(zh['figure.loading']).length).toBeGreaterThan(0)
+    resolveApply?.({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'aborted-test',
+        status: 'awaiting-approval' as const,
+        approvalRequired: true,
+        invalidatesApproval: true,
+      },
+    })
+    resolveSecond?.({ ok: true as const, value: second })
+    await waitFor(() => { expect(screen.getByTestId('figure-frame')).toBeTruthy() })
+    expect(screen.queryByTestId('edit-feedback')).toBeNull()
+  })
+
+  it('ignores stale snapshot and media responses after switching figures', async () => {
+    const first = makeEditableSnapshot()
+    const secondId = 'fig-2' as FigureCaseSnapshot['figureId']
+    const second = makeEditableSnapshot({
+      figureId: secondId,
+      figureNumber: 2,
+      abstractFigure: false,
+    })
+    const baseSummary = editableSummary()
+    const summary = {
+      ...baseSummary,
+      currentVersions: [
+        ...baseSummary.currentVersions,
+        {
+          figureNumber: 2,
+          figureId: secondId,
+          artifactRef: second.artifactRef,
+          artifactDigest: second.artifactDigest,
+        },
+      ],
+    }
+    let resolveFirstSnapshot: ((result: Awaited<ReturnType<WorkbenchApi['readFigureSnapshot']>>) => void) | undefined
+    let resolveFirstMedia: ((result: Awaited<ReturnType<WorkbenchApi['readFigureMedia']>>) => void) | undefined
+    const api = makeApi({
+      summary,
+      snapshot: first,
+      overrides: {
+        readFigureSnapshot: vi.fn((_caseId: string, figureId: string) =>
+          figureId === secondId
+            ? Promise.resolve({ ok: true as const, value: second })
+            : new Promise<Awaited<ReturnType<WorkbenchApi['readFigureSnapshot']>>>((resolve) => {
+              resolveFirstSnapshot = resolve
+            })),
+        readFigureMedia: vi.fn((_caseId: string, figureId: string) =>
+          figureId === secondId
+            ? Promise.resolve({ ok: true as const, value: makeMedia(second) })
+            : new Promise<Awaited<ReturnType<WorkbenchApi['readFigureMedia']>>>((resolve) => {
+              resolveFirstMedia = resolve
+            })),
+      },
+    })
+    renderView(api)
+    await waitFor(() => {
+      expect(api.readFigureSnapshot).toHaveBeenCalledWith(CASE_ID, FIGURE_ID, expect.any(AbortSignal))
+    })
+    fireEvent.click(screen.getByTestId('figure-2'))
+    await waitFor(() => {
+      expect(screen.getByTestId('figure-frame').getAttribute('aria-label')).toBe('图 2')
+    })
+    resolveFirstSnapshot?.({ ok: true as const, value: first })
+    resolveFirstMedia?.({ ok: true as const, value: makeMedia(first) })
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByTestId('figure-frame').getAttribute('aria-label')).toBe('图 2')
+  })
+
+  it('ignores a media response aborted after switching figures', async () => {
+    const first = makeEditableSnapshot()
+    const secondId = 'fig-2' as FigureCaseSnapshot['figureId']
+    const second = makeEditableSnapshot({
+      figureId: secondId,
+      figureNumber: 2,
+      abstractFigure: false,
+    })
+    const baseSummary = editableSummary()
+    const summary = {
+      ...baseSummary,
+      currentVersions: [
+        ...baseSummary.currentVersions,
+        {
+          figureNumber: 2,
+          figureId: secondId,
+          artifactRef: second.artifactRef,
+          artifactDigest: second.artifactDigest,
+        },
+      ],
+    }
+    let resolveFirstMedia: ((result: Awaited<ReturnType<WorkbenchApi['readFigureMedia']>>) => void) | undefined
+    const api = makeApi({
+      summary,
+      snapshot: first,
+      overrides: {
+        readFigureSnapshot: vi.fn(async (_caseId: string, figureId: string) => ({
+          ok: true as const,
+          value: figureId === secondId ? second : first,
+        })),
+        readFigureMedia: vi.fn((_caseId: string, figureId: string) =>
+          figureId === secondId
+            ? Promise.resolve({ ok: true as const, value: makeMedia(second) })
+            : new Promise<Awaited<ReturnType<WorkbenchApi['readFigureMedia']>>>((resolve) => {
+              resolveFirstMedia = resolve
+            })),
+      },
+    })
+    renderView(api)
+    await waitFor(() => {
+      expect(api.readFigureMedia).toHaveBeenCalledWith(CASE_ID, FIGURE_ID, expect.any(AbortSignal))
+    })
+    fireEvent.click(screen.getByTestId('figure-2'))
+    await waitFor(() => {
+      expect(screen.getByTestId('figure-frame').getAttribute('aria-label')).toBe('图 2')
+    })
+    resolveFirstMedia?.({ ok: true as const, value: makeMedia(first) })
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByTestId('figure-frame').getAttribute('aria-label')).toBe('图 2')
+  })
+
+  it('shows the edit panel geometry notice when geometry is unavailable', async () => {
+    const editable = makeEditableSnapshot()
+    const snapshot = makeEditableSnapshot({
+      pdir: {
+        semantic: editable.pdir.semantic,
+        semanticDigest: editable.pdir.semanticDigest,
+        sourceDigest: editable.pdir.sourceDigest,
+        figureSourceDigest: editable.pdir.figureSourceDigest,
+      },
+    })
+    const api = makeApi({ summary: editableSummary(), snapshot })
+    renderView(api)
+    expect(await screen.findByTestId('edit-no-geometry')).toBeTruthy()
+  })
+
+  it('ignores an aborted approval result and tolerates media errors with retry', async () => {
+    const pending = makeEditableSnapshot()
+    const secondId = 'fig-2' as FigureCaseSnapshot['figureId']
+    const second = makeEditableSnapshot({
+      figureId: secondId,
+      figureNumber: 2,
+      abstractFigure: false,
+    })
+    const baseSummary = editableSummary()
+    const summary = {
+      ...baseSummary,
+      currentVersions: [
+        ...baseSummary.currentVersions,
+        {
+          figureNumber: 2,
+          figureId: secondId,
+          artifactRef: second.artifactRef,
+          artifactDigest: second.artifactDigest,
+        },
+      ],
+    }
+    let resolveApprove: ((result: Awaited<ReturnType<WorkbenchApi['approveRevision']>>) => void) | undefined
+    const approve = vi.fn((_request: RevisionApprovalRequest, _signal?: AbortSignal) =>
+      new Promise<Awaited<ReturnType<WorkbenchApi['approveRevision']>>>((resolve) => { resolveApprove = resolve }))
+    const api = makeApi({
+      summary,
+      snapshot: pending,
+      overrides: {
+        approveRevision: approve,
+        readFigureSnapshot: vi.fn(async (_caseId: string, figureId: string) => ({
+          ok: true as const,
+          value: figureId === secondId ? second : pending,
+        })),
+        readFigureMedia: vi.fn(async (_caseId: string, figureId: string) => ({
+          ok: true as const,
+          value: makeMedia(figureId === secondId ? second : pending),
+        })),
+      },
+    })
+    renderView(api)
+    await screen.findByTestId('approve-revision')
+    fireEvent.click(screen.getByTestId('approve-revision'))
+    await waitFor(() => { expect(approve).toHaveBeenCalledTimes(1) })
+    const signal = approve.mock.calls[0]?.[1]
+    expect(signal?.aborted).toBe(false)
+    fireEvent.click(screen.getByTestId('figure-2'))
+    await waitFor(() => {
+      expect(screen.getByTestId('figure-frame').getAttribute('aria-label')).toBe('图 2')
+    })
+    expect(signal?.aborted).toBe(true)
+    resolveApprove?.({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'aborted-approval',
+        status: 'applied' as const,
+        approvalRequired: false,
+        invalidatesApproval: false,
+      },
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByTestId('edit-feedback')).toBeNull()
+    cleanup()
+
+    const mediaError = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'NETWORK' as const, message: '500' },
+    }))
+    const mediaApi = makeApi({
+      overrides: { readFigureMedia: mediaError },
+    })
+    renderView(mediaApi)
+    expect(await screen.findByTestId('figure-media-error')).toBeTruthy()
+    const retries = screen.getAllByRole('button', { name: zh['common.retry'] })
+    fireEvent.click(retries[0]!)
+    await waitFor(() => { expect(mediaError.mock.calls.length).toBeGreaterThan(1) })
+  })
+
   it('re-approves the pending shadow version and reports stale conflicts with a refresh', async () => {
     const pending = makeEditableSnapshot()
     const approve = vi.fn(async (_request: RevisionApprovalRequest) => ({
@@ -818,6 +1087,47 @@ describe('WorkbenchView', () => {
     expect(await screen.findByTestId('compare-frame')).toBeTruthy()
     expect(screen.getByTestId('compare-frame').textContent).toContain('8'.repeat(12))
     expect(screen.getByTestId('figure-frame')).toBeTruthy()
+    fireEvent.change(screen.getByTestId('version-select'), { target: { value: oldRef } })
+    await waitFor(() => {
+      expect(screen.queryByTestId('edit-panel')).toBeNull()
+    })
+  })
+
+  it('keeps component and view rename available when a figure has no numeral annotations', async () => {
+    const snapshot = makeEditableSnapshot()
+    const semantic = {
+      ...snapshot.pdir.semantic,
+      figures: snapshot.pdir.semantic.figures.map(figure => ({ ...figure, annotations: [] })),
+    }
+    const noAnnotations = {
+      ...snapshot,
+      pdir: { ...snapshot.pdir, semantic },
+    }
+    const apply = vi.fn(async (_request: AnnotationPatchRequest) => ({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'relabel-test',
+        status: 'awaiting-approval' as const,
+        approvalRequired: true,
+        invalidatesApproval: true,
+      },
+    }))
+    const api = makeApi({
+      summary: editableSummary(),
+      snapshot: noAnnotations,
+      overrides: { applyAnnotationPatch: apply },
+    })
+    renderView(api)
+    expect(await screen.findByTestId('edit-no-annotations')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.getByTestId<HTMLInputElement>('edit-component-name').value).toBe('壳体')
+    })
+    const relabel = screen.getByTestId<HTMLButtonElement>('edit-relabel')
+    expect(relabel.disabled).toBe(false)
+    fireEvent.click(relabel)
+    await waitFor(() => { expect(apply).toHaveBeenCalledTimes(1) })
+    expect(apply.mock.calls[0]?.[0]?.patch.ops[0]).toMatchObject({ op: 'relabel', name: '壳体' })
   })
 
   it('keeps the edit controls reachable in the narrow issues panel and hides them when editing is unavailable', async () => {
@@ -840,12 +1150,24 @@ describe('WorkbenchView', () => {
     await screen.findByTestId('figure-frame')
     expect(screen.queryByTestId('panel-cases')).toBeNull()
     expect(screen.getByTestId('panel-figure')).toBeTruthy()
+    expect(screen.getByTestId('mobile-panel-figure').getAttribute('aria-controls')).toBe('workbench-panel-figure')
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('workbench-tab-figure')
     fireEvent.click(screen.getByTestId('mobile-panel-cases'))
     expect(screen.getByTestId('panel-cases')).toBeTruthy()
     expect(screen.queryByTestId('panel-figure')).toBeNull()
     fireEvent.click(screen.getByTestId('mobile-panel-issues'))
     expect(screen.getByTestId('panel-issues')).toBeTruthy()
     expect(screen.queryByTestId('panel-cases')).toBeNull()
+    fireEvent.keyDown(screen.getByTestId('mobile-panel-issues'), { key: 'ArrowLeft' })
+    expect(screen.getByTestId('panel-figure')).toBeTruthy()
+    fireEvent.keyDown(screen.getByTestId('mobile-panel-figure'), { key: 'End' })
+    expect(screen.getByTestId('panel-issues')).toBeTruthy()
+    fireEvent.keyDown(screen.getByTestId('mobile-panel-issues'), { key: 'Home' })
+    expect(screen.getByTestId('panel-cases')).toBeTruthy()
+    fireEvent.keyDown(screen.getByTestId('mobile-panel-cases'), { key: 'ArrowRight' })
+    expect(screen.getByTestId('panel-figure')).toBeTruthy()
+    fireEvent.keyDown(screen.getByTestId('mobile-panel-figure'), { key: 'Tab' })
+    expect(screen.getByTestId('panel-figure')).toBeTruthy()
     fireEvent.click(screen.getByTestId('mobile-panel-figure'))
     expect(screen.getByTestId('panel-figure')).toBeTruthy()
   })
@@ -1027,5 +1349,8 @@ describe('createWorkbenchApi', () => {
     const approvalRequest: RevisionApprovalRequest = buildRevisionApprovalRequest(snapshot, 'approve-r')
     expect(annotationRequest.patch.unresolved).toEqual([])
     expect(approvalRequest.artifactRef).toBe(snapshot.artifactRef)
+    expect(capabilityReasonKey('mechanical-structure')).toBe('capability.reason.mechanical-structure')
+    expect(capabilityReasonKey('mechanical-assembly')).toBe('capability.reason.mechanical-assembly')
+    expect(capabilityReasonKey('unknown-capability' as never)).toBe('capability.reason.other')
   })
 })

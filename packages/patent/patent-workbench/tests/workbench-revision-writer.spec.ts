@@ -11,19 +11,25 @@ import {
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
 import type {
   AnnotationPatchOp,
   AnnotationPatchRequest,
   AnnotationPatchResult,
+  DrawingArtifact,
   FigureCaseSnapshot,
 } from '@deepseek-ai/dsh-patent-core'
 import { createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
-import { WorkbenchRevisionWriter } from '../src/revision-writer.ts'
+import {
+  officeForStyle,
+  rememberRevisionCommandResult,
+  WorkbenchRevisionWriter,
+  type RevisionCommandReplayEntry,
+} from '../src/revision-writer.ts'
 import { PatentWorkbenchService } from '../src/rpc.ts'
 import type { RevisionApprovalRequest } from '../src/types.ts'
 import {
@@ -382,6 +388,34 @@ describe('WorkbenchRevisionWriter', () => {
     expect(recovered.status).toBe('awaiting-approval')
   })
 
+  it('replays identical requestId results once, rejects reuse with a different payload, and tolerates snapshot read failure after commit', async () => {
+    const root = tempRoot('dsh-workbench-revision-idempotent-')
+    await prepareWorkbenchCaseRoot(root, ['utility-model-shell-spring.json'])
+    const reader = makeReader(root)
+    const writer = makeWriter(root, reader)
+    const base = await reader.readFigureSnapshot(CASE, FIGURE)
+    const request = patchRequest(base, [moveLabel(LABEL_0, 20, 62)])
+    const first = await writer.applyAnnotationPatch(request)
+    expect(first.status).toBe('awaiting-approval')
+    const replay = await writer.applyAnnotationPatch(request)
+    expect(replay).toMatchObject({ status: 'awaiting-approval', artifactRef: first.artifactRef })
+    expect((await reader.listFigureVersions(CASE, FIGURE))).toHaveLength(2)
+    const conflicting = await writer.applyAnnotationPatch({
+      ...request,
+      patch: { ...request.patch, ops: [moveLabel(LABEL_0, 24, 64)] },
+    })
+    expect(conflicting).toMatchObject({ status: 'conflict', error: { code: 'CONFLICT' } })
+
+    const freshWriter = makeWriter(root, reader)
+    const current = await reader.readFigureSnapshot(CASE, FIGURE)
+    const nextRequest = patchRequest(current, [moveLabel(LABEL_1, 30, 62)])
+    vi.spyOn(reader, 'readFigureSnapshot').mockRejectedValueOnce(new Error('snapshot offline'))
+    const committed = await freshWriter.applyAnnotationPatch(nextRequest)
+    expect(committed.status).toBe('awaiting-approval')
+    expect(committed.snapshot).toBeUndefined()
+    expect((await reader.readFigureSnapshot(CASE, FIGURE)).artifactRef).toBe(committed.artifactRef)
+  })
+
   it('retries after a partial source conflict without publishing a half-built version and keeps the old version readable', async () => {
     const probeRoot = tempRoot('dsh-workbench-revision-probe-')
     await prepareWorkbenchCaseRoot(probeRoot, ['utility-model-shell-spring.json'])
@@ -412,6 +446,60 @@ describe('WorkbenchRevisionWriter', () => {
     const retried = await writer.applyAnnotationPatch(request)
     expect(retried.status).toBe('awaiting-approval')
     expect((await reader.readFigureSnapshot(CASE, FIGURE)).artifactRef).toBe(retried.artifactRef)
+  })
+
+  it('aborts a queued command when cancellation arrives before its turn', async () => {
+    const root = tempRoot('dsh-workbench-revision-queue-abort-')
+    await prepareWorkbenchCaseRoot(root, ['utility-model-shell-spring.json'])
+    const reader = makeReader(root)
+    const writer = makeWriter(root, reader)
+    const base = await reader.readFigureSnapshot(CASE, FIGURE)
+    const first = writer.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 20, 62)]))
+    const controller = new AbortController()
+    const queued = writer.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 24, 64)]), controller.signal)
+    controller.abort()
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' })
+    expect((await first).status).toBe('awaiting-approval')
+  })
+
+  it('bounds the replay cache and derives style offices', () => {
+    const cache = new Map<string, RevisionCommandReplayEntry>()
+    const result = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'req-cache',
+      status: 'awaiting-approval',
+      artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+      artifactDigest: 'b'.repeat(64),
+      approvalRequired: true,
+      invalidatesApproval: true,
+    } satisfies AnnotationPatchResult
+    rememberRevisionCommandResult(cache, 'key-0', 'fp-0', result)
+    expect(cache.size).toBe(1)
+    for (let index = 1; index < 200; index += 1) {
+      rememberRevisionCommandResult(cache, `key-${String(index)}`, `fp-${String(index)}`, result)
+    }
+    expect(cache.size).toBe(200)
+    expect(cache.has('key-0')).toBe(true)
+    rememberRevisionCommandResult(cache, 'key-200', 'fp-200', result)
+    expect(cache.size).toBe(200)
+    expect(cache.has('key-0')).toBe(false)
+    expect(cache.has('key-200')).toBe(true)
+
+    const style = (
+      id: string,
+      chain: readonly { readonly id: string; readonly version: number }[] = [],
+    ): DrawingArtifact['styleRef'] => ({
+      id,
+      version: 1,
+      digest: 'c'.repeat(64),
+      chain,
+      overrides: [],
+    })
+    expect(officeForStyle(style('pct.general'))).toBe('pct')
+    expect(officeForStyle(style('uspto.general'))).toBe('uspto')
+    expect(officeForStyle(style('cnipa.general'))).toBe('cnipa')
+    expect(officeForStyle(style('custom', [{ id: 'pct.general', version: 1 }]))).toBe('pct')
+    expect(officeForStyle(style('custom', [{ id: 'uspto.general', version: 1 }]))).toBe('uspto')
   })
 
   it('rejects aborted commands before writing and keeps the shadow revision pending when approval config is missing', async () => {

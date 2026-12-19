@@ -43,6 +43,7 @@ import {
   assertArtifactRef,
   assertCaseId,
   assertFigureId,
+  assertSha256,
   capabilitiesFor,
   confinedPath,
   errorMessage,
@@ -54,6 +55,8 @@ import type {
   FigureCoverageMatrixRequest,
   FigureCoverageMatrixResult,
   FigureVersionReviewResult,
+  VersionReviewClaimedOriginalInput,
+  VersionReviewPreviousReceiptInput,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
@@ -210,9 +213,6 @@ export class WorkbenchCaseReader {
     assertCaseId(caseId)
     assertFigureId(figureId)
     const { caseDir, manifest, pointers, pointer, artifact } = await this.readCurrentFigure(caseId, figureId, signal)
-    if (artifact.digests.artifactDigest !== pointer.artifactDigest || artifact.figureNumber !== pointer.figureNumber) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${figureId} 的当前指针与 artifact 身份不一致`)
-    }
     return this.buildSnapshot({
       caseId,
       caseDir,
@@ -346,6 +346,9 @@ export class WorkbenchCaseReader {
     request: FigureCoverageMatrixRequest,
     signal?: AbortSignal,
   ): Promise<FigureCoverageMatrixResult> {
+    if (this.capabilityOptions.coverageMatrix !== true) {
+      throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '技术特征覆盖矩阵未启用（Config.coverageMatrix=false）')
+    }
     assertCaseId(request.caseId)
     assertFigureId(request.figureId)
     const { caseDir, pointer, artifact } = await this.readCurrentFigure(request.caseId, request.figureId, signal)
@@ -376,11 +379,33 @@ export class WorkbenchCaseReader {
     originalRef: string,
     currentRef?: string,
     signal?: AbortSignal,
+    options?: {
+      readonly claimedOriginal?: readonly VersionReviewClaimedOriginalInput[]
+      readonly previousReceipt?: VersionReviewPreviousReceiptInput
+    },
   ): Promise<FigureVersionReviewResult> {
     assertCaseId(caseId)
     assertFigureId(figureId)
     assertArtifactRef(originalRef)
     if (currentRef !== undefined) assertArtifactRef(currentRef)
+    if (options?.claimedOriginal !== undefined) {
+      const subjects: readonly string[] = ['component', 'relation']
+      for (const claim of options.claimedOriginal) {
+        if (!subjects.includes(claim.subject)
+          || typeof claim.id !== 'string' || claim.id.trim() === ''
+          || typeof claim.quote !== 'string' || claim.quote.trim() === '') {
+          throw new WorkbenchReadError('INVALID_INPUT', 'claimedOriginal 条目必须包含有效的 subject/id/quote')
+        }
+      }
+    }
+    if (options?.previousReceipt !== undefined) {
+      const receipt = options.previousReceipt
+      if (typeof receipt.receiptRef !== 'string' || receipt.receiptRef.trim() === '') {
+        throw new WorkbenchReadError('INVALID_INPUT', 'previousReceipt.receiptRef 不能为空')
+      }
+      if (receipt.semanticDigest !== undefined) assertSha256(receipt.semanticDigest, 'previousReceipt.semanticDigest')
+      if (receipt.artifactDigest !== undefined) assertSha256(receipt.artifactDigest, 'previousReceipt.artifactDigest')
+    }
     const caseDir = await this.resolveCaseDir(caseId)
     signal?.throwIfAborted()
     await this.readManifest(caseDir, caseId)
@@ -399,6 +424,9 @@ export class WorkbenchCaseReader {
       const artifact = ref === undefined && pointer !== undefined
         ? await this.readArtifact(caseDir, caseId, figureId, pointer.artifactRef)
         : await this.readArtifact(caseDir, caseId, figureId, ref as string)
+      if (pointer !== undefined) {
+        this.assertPointerMatchesArtifact(pointer, artifact)
+      }
       const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
       return {
         snapshot: {
@@ -419,19 +447,21 @@ export class WorkbenchCaseReader {
     signal?.throwIfAborted()
     const current = await load(currentRef)
     const confirmation = original.semanticConfirmation
-    const previousReceipt = confirmation === undefined
+    const derivedReceipt = confirmation === undefined
       ? undefined
       : {
         receiptRef: confirmation.approvalReceiptRef,
         scope: 'figure-semantic',
         semanticDigest: confirmation.semanticDigest,
       }
+    const previousReceipt = options?.previousReceipt ?? derivedReceipt
     return reviewFigureVersion({
       caseId: caseId as CaseId,
       figureId: figureId as FigureId,
       original: original.snapshot,
       current: current.snapshot,
       ...(original.specification === undefined ? {} : { originalDisclosure: original.specification }),
+      ...(options?.claimedOriginal === undefined ? {} : { claimedOriginal: options.claimedOriginal }),
       ...(previousReceipt === undefined ? {} : { previousReceipt }),
     })
   }
@@ -453,7 +483,15 @@ export class WorkbenchCaseReader {
       throw new WorkbenchReadError('FIGURE_NOT_FOUND', `案件 ${caseId} 找不到当前图 ${figureId}`)
     }
     const artifact = await this.readArtifact(caseDir, caseId, figureId, pointer.artifactRef)
+    this.assertPointerMatchesArtifact(pointer, artifact)
     return { caseDir, manifest, pointers, pointer, artifact }
+  }
+
+  /** 当前指针与它指向的不可变 artifact 必须在摘要与图号上一致。 */
+  private assertPointerMatchesArtifact(pointer: FigureSourceCurrentPointer, artifact: DrawingArtifact): void {
+    if (artifact.digests.artifactDigest !== pointer.artifactDigest || artifact.figureNumber !== pointer.figureNumber) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${String(artifact.figureId)} 的当前指针与 artifact 身份不一致`)
+    }
   }
 
   /**
@@ -539,12 +577,8 @@ export class WorkbenchCaseReader {
       const source = await this.readVerified(caseDir, specRef.ref, specRef.sha256, '说明书来源', 'missing')
       if (!source.present) continue
       const text = resolveSpecificationParagraph(source.text, paragraphRef)
-      return {
-        version: WORKBENCH_DTO_V1,
-        caseId: caseId as CaseId,
-        paragraphRef,
-        found: text !== undefined,
-        ...(text === undefined ? {} : { text }),
+      if (text !== undefined) {
+        return { version: WORKBENCH_DTO_V1, caseId: caseId as CaseId, paragraphRef, found: true, text }
       }
     }
     return { version: WORKBENCH_DTO_V1, caseId: caseId as CaseId, paragraphRef, found: false }
@@ -562,7 +596,7 @@ export class WorkbenchCaseReader {
     } catch (error) {
       if (error instanceof WorkbenchReadError) throw error
       if (isMissing(error)) throw new WorkbenchReadError('CASE_NOT_FOUND', `案件 ${caseId} 不存在`)
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `案件目录不可读：${errorMessage(error)}`)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '案件目录不可读')
     }
     return candidate
   }
@@ -581,10 +615,10 @@ export class WorkbenchCaseReader {
     try {
       parsed = JSON.parse(text)
     } catch {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `案件清单不是合法 JSON：${path}`)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '案件清单不是合法 JSON')
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `案件清单必须是 JSON 对象：${path}`)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '案件清单必须是 JSON 对象')
     }
     const record = parsed as Record<string, unknown>
     if (record['schemaVersion'] !== 1) {
@@ -660,11 +694,12 @@ export class WorkbenchCaseReader {
   /** Read, parse, and verify one immutable artifact from the case store. */
   private async readArtifact(caseDir: string, caseId: string, figureId: string, ref: string): Promise<DrawingArtifact> {
     assertArtifactRef(ref)
+    confinedPath(`artifacts/${ref}.json`, caseDir, '制品')
     let text: string
     try {
       text = (await getArtifact(caseDir, ref)).text
-    } catch (error) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 不可读：${errorMessage(error)}`)
+    } catch {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 不可读`)
     }
     let artifact: DrawingArtifact
     try {
@@ -698,7 +733,7 @@ export class WorkbenchCaseReader {
       text = await readFile(path, 'utf8')
     } catch (error) {
       if (isMissing(error)) return { present: false }
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}不可读：${errorMessage(error)}`)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}不可读`)
     }
     if (sha256Hex(text) !== expectedSha) {
       if (mismatch === 'svg') throw new WorkbenchReadError('SVG_HASH_MISMATCH', `${label}摘要与声明不符：${ref}`)
@@ -742,12 +777,17 @@ export class WorkbenchCaseReader {
     if (descriptor === undefined) return { source: { present: false }, sha256: '' }
     const source = await this.readVerified(caseDir, descriptor.ref, descriptor.sha256, '几何来源', 'error')
     if (!source.present) return { source, sha256: descriptor.sha256 }
+    if (pointer !== undefined
+      && artifact.geometryContent !== undefined
+      && pointer.sources.geometry.sha256 !== artifact.geometryContent.sha256) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '当前指针的几何来源与 artifact 的 geometryContent 不一致')
+    }
     try {
       const geometry = parsePdirGeometryJson(source.text)
       assertGeometryMatchesPdir(geometry, artifact.pdir, artifact.figureId)
       return { geometry, source, sha256: descriptor.sha256 }
-    } catch (error) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `PDIR-G 校验失败：${errorMessage(error)}`)
+    } catch {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', 'PDIR-G 校验失败')
     }
   }
 
@@ -789,8 +829,8 @@ export class WorkbenchCaseReader {
         reproducibilityCheck: computed.reproducibilityCheck,
         evidenceCheck: computed.evidenceCheck,
       }
-    } catch (error) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `附图检查无法重算：${errorMessage(error)}`)
+    } catch {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '附图检查无法重算')
     }
     const sourceDigests: WorkbenchSourceDigest[] = [
       { role: 'input', mediaType: 'application/json', sha256: inputSha, present: input.present },

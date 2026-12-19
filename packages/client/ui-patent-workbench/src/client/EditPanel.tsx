@@ -244,18 +244,20 @@ export function EditPanel({
   let body: ReactNode
   if (geometryMissing) {
     body = <p className={css.notice} data-testid="edit-no-geometry">{t('edit.noGeometry')}</p>
-  } else if (noAnnotations) {
-    body = <p className={css.notice} data-testid="edit-no-annotations">{t('edit.noAnnotations')}</p>
   } else {
     body = (
       <>
-        <MoveSection
-          snapshot={snapshot}
-          selectedComponentId={selectedComponentId}
-          busy={busy}
-          onApply={onApply}
-          t={t}
-        />
+        {noAnnotations
+          ? <p className={css.notice} data-testid="edit-no-annotations">{t('edit.noAnnotations')}</p>
+          : (
+            <MoveSection
+              snapshot={snapshot}
+              selectedComponentId={selectedComponentId}
+              busy={busy}
+              onApply={onApply}
+              t={t}
+            />
+          )}
         <RenameSection
           snapshot={snapshot}
           selectedComponentId={selectedComponentId}

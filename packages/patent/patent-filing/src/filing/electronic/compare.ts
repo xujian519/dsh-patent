@@ -310,6 +310,17 @@ function compareAbstractFigure(
     }])
   if (designations.length === 0) {
     if (expected === undefined) return { status: 'matched' }
+    const request = parsed.requests[0]
+    if (request !== undefined) {
+      issues.push(issue(
+        'abstract-figure-designation-missing',
+        `请求书 ${request.file} 存在但缺少摘要附图指定（摘要附图/图号），无法核对摘要图号 ${String(expected)}`,
+        request.file,
+        request.node,
+        request.line,
+      ))
+      return { expected, status: 'mismatch' }
+    }
     issues.push(issue(
       'abstract-figure-designation-unmeasured',
       `案卷包未包含请求书摘要附图指定（${ELECTRONIC_FILING_REQUEST_BOOKS.join('/')}），无法核对摘要图号 ${String(expected)}`,

@@ -353,7 +353,7 @@ function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-function formalManifest(docxSha: string, withFigure: boolean): Record<string, unknown> {
+function formalManifest(docxSha: string, withFigure: boolean, preparedRasterSha256 = docxSha): Record<string, unknown> {
   return {
     version: 3,
     caseId: 'CN-2026-1',
@@ -372,7 +372,7 @@ function formalManifest(docxSha: string, withFigure: boolean): Record<string, un
         artifactDigest: 'f'.repeat(64),
         sourceFigureSha256: '1'.repeat(64),
         sourceFigureKind: 'raster',
-        preparedRasterSha256: docxSha,
+        preparedRasterSha256,
         evidenceGrade: 'pdir',
       }]
       : [],
@@ -398,7 +398,11 @@ describe('buildElectronicDeliveryReport', () => {
       : fixtureDocx({ figures: [] })
     const docxPath = join(dir, '申请文件.docx')
     writeFileSync(docxPath, docx)
-    writeFileSync(join(dir, '申请文件.figure-delivery.json'), JSON.stringify(formalManifest(sha256(docx), withFigure)))
+    writeFileSync(join(dir, '申请文件.figure-delivery.json'), JSON.stringify(formalManifest(
+      sha256(docx),
+      withFigure,
+      withFigure ? sha256(png) : undefined,
+    )))
     return { dir, docxPath }
   }
 

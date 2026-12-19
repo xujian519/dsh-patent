@@ -34,6 +34,18 @@
   box-sizing: border-box;
 }
 
+.panelSlot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.panelSlot > * {
+  flex: 1;
+  min-height: 0;
+}
+
 .mobileNav {
   display: flex;
   flex-wrap: wrap;

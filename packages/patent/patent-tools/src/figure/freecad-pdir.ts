@@ -669,6 +669,7 @@ export async function solveFreeCadProjection(
     figureNumber: figure.number,
     outputDir: input.outputDir,
     strokeWidth: input.style.style.lineWidthsMm.outline,
+    thinStrokeWidth: input.style.style.lineWidthsMm.thin,
     ...(payload.exploded === undefined ? {} : { exploded: payload.exploded }),
     details: payload.details.map(detail => ({
       base: detail.base,
@@ -706,6 +707,9 @@ export async function solveFreeCadProjection(
   }
   if (manifest.modelPaths.length !== input.resolvedModelPaths.length) {
     throw new FigureSolverError('render-failed', 'FreeCAD manifest 的模型数量与求解请求不符')
+  }
+  if (manifest.modelPaths.some((path, index) => path !== input.resolvedModelPaths[index])) {
+    throw new FigureSolverError('render-failed', 'FreeCAD manifest 的模型路径列表与求解请求不一致')
   }
   const normalManifest = manifest.views.filter(view => view.kind === 'view')
   const detailManifest = manifest.views.filter(view => view.kind === 'detail')

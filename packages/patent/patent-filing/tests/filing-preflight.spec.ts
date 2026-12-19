@@ -89,6 +89,10 @@ function verifyReport(): string {
   })
 }
 
+function report(status: FigureCheckReport['status']): FigureCheckReport {
+  return { status, findings: [], assessmentIssues: [], summary: status }
+}
+
 const CONTENT: FilingContent = {
   abstract: ['摘要正文。'],
   claims: ['1. 一种装置，其特征在于，包括本体。'],
@@ -583,12 +587,6 @@ describe('buildFiling 成文预检', () => {
         rasterSha256: figureSha,
       },
     }
-    const report = (status: FigureCheckReport['status']): FigureCheckReport => ({
-      status,
-      findings: [],
-      assessmentIssues: [],
-      summary: status,
-    })
     const checks: FigureChecks = {
       renderCheck: report('passed'),
       annotationCheck: report('passed'),
@@ -656,6 +654,99 @@ describe('buildFiling 成文预检', () => {
         artifactDigest: artifact.digests.artifactDigest,
       }],
     })
+  }))
+
+  it('把验收记录声明的申请类型传给成文预检', () => withTemp(async (dir) => {
+    const { figure, content } = contentFor(dir)
+    const figureSha = createHash('sha256').update('png').digest('hex')
+    const artifact: LegacyDrawingArtifact = {
+      version: 1,
+      caseId: 'CN-1' as CaseId,
+      figureId: 'fig-1' as FigureId,
+      figureNumber: 1,
+      inputContent: { ref: 'input.json', sha256: 'c'.repeat(64), mediaType: 'application/json' },
+      supportingEvidence: [],
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'd'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'e'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      digests: {
+        legacySemanticDigest: 'f'.repeat(64),
+        figureSourceDigest: '0'.repeat(64),
+        configDigest: '1'.repeat(64),
+        environmentDigest: '2'.repeat(64),
+        artifactDigest: '3'.repeat(64),
+        ruleVersion: '1',
+      },
+      chain: {
+        checkedSvgSha256: '4'.repeat(64),
+        deliveredSvgSha256: '5'.repeat(64),
+        rasterSha256: figureSha,
+      },
+    }
+    const checks: FigureChecks = {
+      renderCheck: report('passed'),
+      annotationCheck: report('passed'),
+      analysisComparison: report('passed'),
+      reproducibilityCheck: report('passed'),
+      evidenceCheck: { ...report('passed'), objects: [] },
+    }
+    const artifactRef = `drawing_artifact@${'7'.repeat(64)}`
+    const acceptanceRef = `figure_acceptance@${'a'.repeat(64)}`
+    const read: AcceptanceArtifactResult = {
+      acceptanceRef,
+      acceptance: {
+        figures: [
+          { applicationType: 'invention' },
+          { reviewCriteria: { delivery: { patentType: 'invention' } } },
+          { reviewCriteria: {} },
+          { reviewCriteria: { delivery: {} } },
+        ],
+      } as never,
+      record: {
+        version: 1,
+        scope: 'figure',
+        recordDigest: '6'.repeat(64),
+        generatedBy: { tool: 'fixture', version: '1' },
+        artifactRef,
+        artifactDigest: artifact.digests.artifactDigest,
+        checks,
+        manualReview: { status: 'pending' },
+      },
+      artifactRef,
+      artifact,
+    }
+    const captured = captureProvider(CLEAN_REPORT)
+    const providers: FigureCapabilityProviders = {
+      artifacts: { read: () => Promise.resolve(read) },
+      verification: {
+        verify: () => Promise.resolve({
+          checks,
+          consistent: true,
+          issues: [],
+        } satisfies FigureVerificationResult),
+      },
+      approvals: { verify: () => Promise.reject(new Error('unused')) },
+      filingPreflight: captured.provider,
+    }
+    const { spawner } = answering()
+    await buildFiling(
+      {
+        content,
+        draft: draftFixture(figure),
+        outputName: 'acceptance-type',
+        outputDir: dir,
+        caseId: 'CN-1',
+        acceptanceRef,
+      },
+      buildOptions(spawner, {
+        workRoot: dir,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => providers,
+      }),
+      dir,
+      new AbortController().signal,
+    )
+    expect(captured.auditRequests[0]?.inputs.acceptanceApplicationType).toBe('invention')
   }))
 })
 

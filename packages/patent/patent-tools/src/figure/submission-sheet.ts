@@ -38,7 +38,12 @@ import {
 import type { SubmissionRotation } from './submission-page.ts'
 import { fitFigureInArea, summarizeFigureLayout } from './figure-layout.ts'
 import type { FigureFit, FigureLayoutSummary } from './figure-layout.ts'
-import { captionMetadataElement, stripCaptionMetadata, stripCaptionText } from './svg-caption-metadata.ts'
+import {
+  captionMetadataElement,
+  captionMetadataValues,
+  stripCaptionEvidence,
+  stripCaptionMetadata,
+} from './svg-caption-metadata.ts'
 
 /** 一页最多拼两幅：真实附图页的纵向空间只容得下两幅可辨的图形。 */
 export const MAX_FIGURES_PER_SHEET = 2
@@ -322,6 +327,8 @@ type ResolvedSheetFigure = {
   boundingWidthMm: number
   boundingHeightMm: number
   ownCaptions: readonly string[]
+  /** 转路径图号的追踪 metadata；源图无可见图号文本时保留。 */
+  outlinedCaptionMetadata: readonly string[]
   warnings: string[]
 }
 
@@ -374,8 +381,14 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${fmtMm(profile.paper.widthMm)}mm" height="${fmtMm(profile.paper.heightMm)}mm" viewBox="0 0 ${fmtMm(profile.paper.widthMm)} ${fmtMm(profile.paper.heightMm)}">`,
     '  <!-- 附图集拼版页：页码由成文文档页脚或提交系统承载，图内不画页码 -->',
   ]
-  for (const figure of figures) {
-    if (figure.caption !== undefined) lines.push(`  ${captionMetadataElement(figure.caption)}`)
+  for (const figure of resolved) {
+    if (figure.input.caption !== undefined) {
+      lines.push(`  ${captionMetadataElement(figure.input.caption)}`)
+      continue
+    }
+    for (const caption of figure.outlinedCaptionMetadata) {
+      lines.push(`  ${captionMetadataElement(caption)}`)
+    }
   }
 
   let cursorY = profile.margins.topMm
@@ -450,7 +463,14 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
   if (paperGapCheck !== undefined) {
     warnings.push(...paperGapCheck.findings.map(finding => finding.message))
   }
-  const visible = visibleCaptionRange(svg, profile)
+  const visibleCaptions = resolved.flatMap((figure) => {
+    if (figure.input.caption !== undefined) return [figure.input.caption]
+    if (figure.outlinedCaptionMetadata.length > 0) return figure.outlinedCaptionMetadata
+    return visibleCaptionRange(figure.inner, profile).captions
+  })
+  const visibleFigureNumbers = visibleCaptions
+    .map(text => captionFigureNumber(profile, text))
+    .filter((value): value is number => value !== undefined)
   return {
     svg,
     metrics,
@@ -458,8 +478,8 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
     ...(paperGapCheck === undefined ? {} : { paperGapCheck }),
     layoutArtifact: layoutArtifact('main-sheet', svg),
     layouts,
-    visibleCaptions: visible.captions,
-    visibleFigureNumbers: visible.figureNumbers,
+    visibleCaptions,
+    visibleFigureNumbers,
     warnings,
   }
 }
@@ -484,8 +504,9 @@ function sheetFigureRecord(args: {
   const { pageScale, placedWidthMm, placedHeightMm } = fit
   const gaps = paperLabelGapMeasurements(sourceLabelGaps(figure.input, args.paperGapMinMm), pageScale)
     .map(gap => ({ figure: index + 1, ...gap }))
+  const innerCaptions = visibleCaptionRange(figure.inner, profile).captions
   const visibleCaptions = [
-    ...visibleCaptionRange(figure.inner, profile).captions,
+    ...(innerCaptions.length > 0 ? innerCaptions : figure.ownCaptions),
     ...(caption === undefined ? [] : [caption]),
   ]
   const captionRole = caption !== undefined ? 'page' : figure.ownCaptions.length > 0 ? 'in-image' : 'none'
@@ -541,7 +562,7 @@ function sheetFigureRecord(args: {
 export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureResult {
   const parsed = parseDrawingSvg(input.drawingSvg, '摘要视图：')
   const geometry = parsed.geometry
-  const inner = stripCaptionText(stripCaptionMetadata(geometry.inner))
+  const inner = stripCaptionEvidence(geometry.inner)
   const rotateDeg = input.rotateDeg ?? 0
   const fit = fitFigureInArea({
     sourceWidthMm: geometry.widthMm,
@@ -638,7 +659,10 @@ export function buildAbstractFigure(input: AbstractFigureInput): AbstractFigureR
 function resolveSheetFigure(figure: SheetFigureInput): ResolvedSheetFigure {
   const parsed = parseDrawingSvg(figure.drawingSvg, '拼版：')
   const geometry = parsed.geometry
+  const metadataCaptions = captionMetadataValues(geometry.inner)
   const inner = stripCaptionMetadata(geometry.inner)
+  const visibleCaptions = visibleCaptionTexts(inner)
+  const outlinedCaptionMetadata = visibleCaptions.length === 0 ? metadataCaptions : []
   const quarterTurn = figure.rotateDeg === 90 || figure.rotateDeg === 270
   return {
     input: figure,
@@ -651,7 +675,8 @@ function resolveSheetFigure(figure: SheetFigureInput): ResolvedSheetFigure {
     viewBoxY: geometry.viewBoxY,
     boundingWidthMm: quarterTurn ? geometry.heightMm : geometry.widthMm,
     boundingHeightMm: quarterTurn ? geometry.widthMm : geometry.heightMm,
-    ownCaptions: visibleCaptionTexts(inner),
+    ownCaptions: visibleCaptions.length > 0 ? visibleCaptions : metadataCaptions,
+    outlinedCaptionMetadata,
     warnings: parsed.warnings,
   }
 }

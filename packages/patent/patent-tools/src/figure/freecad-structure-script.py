@@ -52,6 +52,7 @@ CALLOUT_DIRECTION_STEPS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 1
 CALLOUT_DISTANCE_SCALES = [1.0, 1.6, 2.4]
 CANVAS_PADDING = float(PARAMS["canvasPadding"])
 STROKE_WIDTH = float(PARAMS["strokeWidth"])
+THIN_STROKE_WIDTH = float(PARAMS.get("thinStrokeWidth", PARAMS["strokeWidth"]))
 EDGE_SAMPLES = int(PARAMS["edgeSamples"])
 
 # 数字占位框的比例：与绘图层 glyph-box.ts 的 textWidthMm/glyphBox 同口径
@@ -423,7 +424,7 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
         fragments.append(
             '<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#000000" '
             'stroke-width="%s" fill="none" data-dsh-role="leader" data-dsh-callout="%d"/>'
-            % (fmt(anchor_x), fmt(anchor_y), fmt(end_x), fmt(end_y), fmt(STROKE_WIDTH), callout_index)
+            % (fmt(anchor_x), fmt(anchor_y), fmt(end_x), fmt(end_y), fmt(THIN_STROKE_WIDTH), callout_index)
         )
         fragments.extend(terminal_fragment(anchor_x, anchor_y, dir_x, dir_y, callout_index))
         fragments.append(number_text(

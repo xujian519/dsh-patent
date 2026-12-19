@@ -338,12 +338,14 @@ function inspectPng(bytes: Uint8Array): FigureImageIdentity {
   const unsupported = pngUnsupportedReason(header)
   if (unsupported !== undefined) return { ...base, unmeasuredReason: unsupported }
   let inflated: Buffer
+  const channels = pngChannels(header.colorType)
+  const expectedBytes = header.height * (Math.ceil((header.width * channels * header.bitDepth) / 8) + 1)
   try {
-    inflated = inflateSync(raw.idat)
+    inflated = inflateSync(raw.idat, { maxOutputLength: expectedBytes })
   } catch {
     return { ...base, unmeasuredReason: 'png-inflate-failed' }
   }
-  const rows = unfilterPng(inflated, header, pngChannels(header.colorType))
+  const rows = unfilterPng(inflated, header, channels)
   if (rows === undefined) return { ...base, unmeasuredReason: 'png-scanline-invalid' }
   if (header.colorType === 3 && raw.palette === undefined) {
     return { ...base, unmeasuredReason: 'png-palette-missing' }

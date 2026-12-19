@@ -374,7 +374,7 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
           '',
           ...(value.findings.length === 0
             ? ['## 发现的问题', '- 未发现问题']
-            : ['## 发现的问题', ...value.findings.map(finding => `- [${finding.check}] ${finding.message}${finding.advisory === true ? '（提示级：报告但不阻断交付）' : ''}`)]),
+            : ['## 发现的问题', ...value.findings.map(finding => `- [${finding.check}] ${finding.message}${finding.advisory === true ? '（提示级：报告但不阻断交付）' : ''}${finding.not_assessed === true ? '（未评估：需补证或人工确认）' : ''}`)]),
           ...(value.acceptance === undefined
             ? []
             : [
@@ -438,13 +438,12 @@ async function hasFigureGenerationMetadata(svgPath: string): Promise<boolean> {
  * @throws PatentToolError artifact 不可读或申请类型冲突。
  */
 async function resolveAcceptanceTarget(
+  artifactRef: string,
+  caseId: string,
   args: VerifyPatentFigureInput,
   deps: VerifyPatentFigureDeps,
   cwd: string,
-): Promise<{ readonly artifact?: VersionedDrawingArtifact; readonly applicationType?: PatentType }> {
-  const artifactRef = args.artifact_ref
-  const caseId = args.case_id
-  if (artifactRef === undefined || caseId === undefined) return {}
+): Promise<{ readonly artifact: VersionedDrawingArtifact; readonly applicationType?: PatentType }> {
   const store = artifactStore(cwd, deps.workRoot, deps.allowCasePath === true)
   const caseDir = resolveCaseDir(caseId, cwd, deps.workRoot, deps.allowCasePath === true)
   const artifact = await readArtifactForAcceptance(store, caseDir, artifactRef)
@@ -523,13 +522,16 @@ async function verifyFigure(
   const hierarchyFindings = args.hierarchy !== undefined && args.claims !== undefined
     ? checkFigureHierarchy(args.hierarchy, args.claims)
     : []
-  const preRead = artifactRefArg !== undefined && caseId !== undefined
-    ? await resolveAcceptanceTarget(args, deps, cwd)
-    : {}
-  const acceptanceArtifact = preRead.artifact
-  const recordedApplicationType = preRead.applicationType
+  const acceptanceTarget = artifactRefArg !== undefined && caseId !== undefined
+    ? { caseId, artifactRef: artifactRefArg, ...(await resolveAcceptanceTarget(artifactRefArg, caseId, args, deps, cwd)) }
+    : undefined
+  const acceptanceArtifact = acceptanceTarget?.artifact
+  const recordedApplicationType = acceptanceTarget?.applicationType
   const effectivePatentType = recordedApplicationType ?? args.patent_type
-  const figureContent: FigureContentIdentity | undefined = args.figure_content === undefined
+  const artifactContent = acceptanceArtifact?.version === 2
+    ? acceptanceArtifact.pdir.figures.find(figure => figure.id === acceptanceArtifact.figureId)?.content
+    : undefined
+  const requestedContent: FigureContentIdentity | undefined = args.figure_content === undefined
     ? undefined
     : {
       content: args.figure_content.content,
@@ -537,6 +539,18 @@ async function verifyFigure(
       purpose: args.figure_content.purpose,
       ...(args.figure_content.photoExceptionConfirmed === true ? { photoExceptionConfirmed: true } : {}),
     }
+  if (requestedContent !== undefined && artifactContent !== undefined
+    && (requestedContent.content !== artifactContent.content
+      || requestedContent.source !== artifactContent.source
+      || requestedContent.purpose !== artifactContent.purpose
+      || (requestedContent.photoExceptionConfirmed === true) !== (artifactContent.photoExceptionConfirmed === true))) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      '图面内容声明与 artifact 已记录的内容/来源/用途冲突；验收复核不得静默覆盖 artifact 的内容证据',
+      { tool: 'verify_patent_figure' },
+    )
+  }
+  const figureContent: FigureContentIdentity | undefined = requestedContent ?? artifactContent
   let deliveryCriteria: FigureReviewCriteria['delivery'] | undefined
   let deliveryFindings: ReturnType<typeof checkFigureDelivery> = []
   if (args.delivery_review === true) {
@@ -551,14 +565,14 @@ async function verifyFigure(
     })
   }
   let acceptance: FigureAcceptanceReceipt | undefined
-  if (artifactRefArg !== undefined && caseId !== undefined) {
+  if (acceptanceTarget !== undefined) {
     acceptance = await writeAcceptanceRecord({
       cwd,
       ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
       allowCasePath: deps.allowCasePath === true,
-      caseId,
-      artifactRef: artifactRefArg,
-      ...(acceptanceArtifact === undefined ? {} : { artifact: acceptanceArtifact }),
+      caseId: acceptanceTarget.caseId,
+      artifactRef: acceptanceTarget.artifactRef,
+      artifact: acceptanceTarget.artifact,
       ...(acceptanceOut === undefined ? {} : { acceptanceOut }),
       ...(parentAcceptanceRef === undefined ? {} : { parentAcceptanceRef }),
       svg,
@@ -631,8 +645,8 @@ type WriteAcceptanceInput = {
   readonly applicationType?: PatentType
   /** 单图内容、来源与用途标识。 */
   readonly content?: FigureContentIdentity
-  /** 预先读取并校验的 artifact；给出时不再重复读取。 */
-  readonly artifact?: VersionedDrawingArtifact
+  /** 预先读取并校验的 artifact。 */
+  readonly artifact: VersionedDrawingArtifact
   /** 审批校验能力；给出时校验 v2 的语义确认。 */
   readonly approvals?: () => ApprovalReceiptVerifier | undefined
   /** 权项正文；给出时按全案图 artifact 计算三项案级检查并持久化权项绑定。 */
@@ -697,23 +711,7 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   const allowCasePath = input.allowCasePath === true
   const store = artifactStore(input.cwd, input.workRoot, allowCasePath)
   const caseDir = resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
-  const artifact = input.artifact ?? await readArtifactForAcceptance(store, caseDir, input.artifactRef)
-  if (artifact.version === 2
-    && input.applicationType !== undefined
-    && input.applicationType !== artifact.pdir.document.applicationType) {
-    throw new PatentToolError(
-      'invalid_tool_input',
-      `申请类型冲突：artifact 的 PDIR 为 ${artifact.pdir.document.applicationType}，验收传入 ${input.applicationType}；不得静默采用较宽松的规则`,
-      { tool: 'verify_patent_figure', artifact: input.artifactRef },
-    )
-  }
-  if (artifactRef(artifact) !== input.artifactRef) {
-    throw new PatentToolError(
-      'invalid_tool_input',
-      `artifact ${input.artifactRef} 的完整摘要与内容不符；拒绝写出验收记录。`,
-      { tool: 'verify_patent_figure', artifact: input.artifactRef },
-    )
-  }
+  const artifact = input.artifact
   const svgSha256 = sha256Hex(input.svg)
   if (
     artifact.chain.checkedSvgSha256 !== svgSha256

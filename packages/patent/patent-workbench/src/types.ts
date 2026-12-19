@@ -73,6 +73,21 @@ export type WorkbenchSpecificationParagraph = {
   readonly text?: string
 }
 
+/** A claimed original-disclosure quote supplied with a version review request. */
+export type VersionReviewClaimedOriginalInput = {
+  readonly subject: 'component' | 'relation'
+  readonly id: string
+  readonly quote: string
+}
+
+/** An old receipt whose binding is checked against the current version. */
+export type VersionReviewPreviousReceiptInput = {
+  readonly receiptRef: string
+  readonly scope?: string
+  readonly semanticDigest?: string
+  readonly artifactDigest?: string
+}
+
 /** Version review request comparing two immutable figure artifacts. */
 export type FigureVersionReviewRequest = {
   readonly version: WorkbenchDtoVersion
@@ -82,6 +97,10 @@ export type FigureVersionReviewRequest = {
   readonly originalRef: string
   /** Current or historical comparison ref; omitted means the current version. */
   readonly currentRef?: string
+  /** Claimed original-disclosure quotes to verify against the original specification. */
+  readonly claimedOriginal?: readonly VersionReviewClaimedOriginalInput[]
+  /** Old receipt to test; omitted checks the original artifact's semantic confirmation. */
+  readonly previousReceipt?: VersionReviewPreviousReceiptInput
 }
 
 /** Original disclosure location found for a version difference. */

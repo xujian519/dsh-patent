@@ -406,6 +406,14 @@ export function validateDocxFigures(
     const wanted = expectedDrawings[index]
     if (actual === undefined || wanted === undefined) continue
     const where = `正文第 ${String(index + 1)} 幅（期望图${String(wanted.figureNumber)}）`
+    if (wanted.role === 'abstract-view'
+      && expected.abstractFigureNumber !== undefined
+      && wanted.figureNumber !== expected.abstractFigureNumber) {
+      issues.push({
+        code: 'figure-abstract-mismatch',
+        message: `${where}的落版期望与摘要附图号 ${String(expected.abstractFigureNumber)} 不一致`,
+      })
+    }
     if (wanted.mediaSha256 !== actual.mediaSha256 && actual.mediaSha256 !== undefined) {
       const pixelMatch = wanted.image !== undefined && actual.image !== undefined && sameImagePixels(wanted.image, actual.image)
       if (!pixelMatch) {
@@ -473,6 +481,26 @@ export function validateDocxFigures(
         message: `${where}显示尺寸 ${String(actual.widthMm)}×${String(actual.heightMm)} mm 超出可用区 ${String(wanted.areaWidthMm)}×${String(wanted.areaHeightMm)} mm，会页内裁切`,
       })
     }
+  }
+  const abstractOrders = new Set(expectedDrawings.filter(entry => entry.section === 'abstract_figure').map(entry => entry.order))
+  const mainOrders = new Set(expectedDrawings.filter(entry => entry.section === 'figures').map(entry => entry.order))
+  const abstractSections = [...new Set(drawings.filter(entry => abstractOrders.has(entry.order)).map(entry => entry.sectionIndex))]
+  const mainSections = [...new Set(drawings.filter(entry => mainOrders.has(entry.order)).map(entry => entry.sectionIndex))]
+  if (abstractSections.length > 1) {
+    issues.push({
+      code: 'figure-section-mismatch',
+      message: `摘要附图跨多个节（节 ${abstractSections.join('、')}）：摘要指定必须落在单独一节`,
+    })
+  }
+  const abstractSection = abstractSections[0]
+  const hasMultipleSections = drawings.some(entry => entry.sectionIndex > 0)
+  if (hasMultipleSections
+    && abstractSection !== undefined
+    && mainSections.some(section => section === abstractSection || section < abstractSection)) {
+    issues.push({
+      code: 'figure-section-mismatch',
+      message: `主图与摘要附图节归属错误：摘要附图在节 ${String(abstractSection)}，主图在节 ${mainSections.join('、')}`,
+    })
   }
   return issues
 }

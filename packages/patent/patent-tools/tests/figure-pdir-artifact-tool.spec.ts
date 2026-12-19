@@ -865,6 +865,40 @@ describe('build_pdir_figure_artifact capability preflight', () => {
       expect(flow.capabilities.formallyBuildable.available).toBe(false)
       expect(flow.capabilities.finalDeliverable.available).toBe(false)
 
+      const mechanicalTool = createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: () => FULL_DEPLOYMENT,
+        renderStructure: () => Promise.reject(new Error('capabilities must not render')),
+        mechanicalStructureEnabled: true,
+        mechanicalReady: typeId => typeId !== 'mechanical.structure',
+      })
+      const unready = await mechanicalTool.execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: mechanicalPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(unready.capabilities.solvable.available).toBe(false)
+      expect(unready.capabilities.solvable.blockers[0]?.id).toBe('mechanical-solver')
+      const ready = await createBuildPdirFigureArtifactTool({
+        cwd: root,
+        workRoot: root,
+        approvals: () => approvals,
+        fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+        deployment: () => FULL_DEPLOYMENT,
+        renderStructure: () => Promise.reject(new Error('capabilities must not render')),
+        mechanicalStructureEnabled: true,
+        mechanicalAssemblyEnabled: true,
+        mechanicalReady: () => true,
+      }).execute({
+        action: 'capabilities',
+        case_id: 'case-1',
+        figure_input: mechanicalPath,
+      }, state) as BuildPdirFigureArtifactCapabilitiesOutput
+      expect(ready.capabilities.solvable.available).toBe(true)
+
       for (const [path, label] of [[mechanicalPath, 'mechanical.structure'], [assemblyPath, 'mechanical.assembly']] as const) {
         const mechanical = await tool({ renderLayout: true, deployment: FULL_DEPLOYMENT }).execute({
           action: 'capabilities',

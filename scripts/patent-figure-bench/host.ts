@@ -8,9 +8,9 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { release } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, sep } from 'node:path'
 import { findDot } from '@deepseek-ai/dsh-patent-tools/src/figure/graphviz-renderer.ts'
 import { findInkscape } from '@deepseek-ai/dsh-patent-tools/src/figure/inkscape-renderer.ts'
 import { findPython } from '@deepseek-ai/dsh-patent-filing'
@@ -172,25 +172,29 @@ export function pathSizeBytes(path: string): number | null {
  * @returns Total bytes, or null when the path cannot be read.
  */
 function directoryWalkBytes(root: string): number | null {
-  const script = [
-    'import os, sys',
-    'total = 0',
-    'try:',
-    '  if os.path.isfile(sys.argv[1]):',
-    '    print(os.path.getsize(sys.argv[1]))',
-    '  else:',
-    '    for base, _, files in os.walk(sys.argv[1]):',
-    '      for name in files:',
-    '        path = os.path.join(base, name)',
-    '        if not os.path.islink(path): total += os.path.getsize(path)',
-    '    print(total)',
-    'except OSError:',
-    '  sys.exit(1)',
-  ].join('\n')
-  const result = spawnSync('python3', ['-c', script, root], { encoding: 'utf8' })
-  if (result.status !== 0) return null
-  const value = Number.parseInt(result.stdout.trim(), 10)
-  return Number.isFinite(value) ? value : null
+  try {
+    const rootInfo = lstatSync(root)
+    if (rootInfo.isSymbolicLink()) return null
+    if (rootInfo.isFile()) return rootInfo.size
+    if (!rootInfo.isDirectory()) return null
+    let total = 0
+    const stack = [root]
+    while (stack.length > 0) {
+      const current = stack.pop() as string
+      for (const name of readdirSync(current)) {
+        const child = join(current, name)
+        const info = lstatSync(child)
+        if (info.isSymbolicLink()) continue
+        if (info.isDirectory()) stack.push(child)
+        else if (info.isFile()) total += info.size
+      }
+    }
+    return total
+  } catch (error) {
+    // Missing or unreadable paths are reported as an unknown install size.
+    void error
+    return null
+  }
 }
 
 /**
@@ -311,10 +315,16 @@ export function installRootForExecutable(executable: string): string | undefined
   const real = existsSync(executable) ? realpathSync(executable) : executable
   const appMarker = real.indexOf('.app/')
   if (appMarker >= 0) return real.slice(0, appMarker + 4)
-  const parts = real.split('/')
-  const binIndex = parts.lastIndexOf('bin')
-  if (binIndex > 0 && /(?:graphviz|inkscape)/i.test(real)) {
-    return parts.slice(0, binIndex).join('/') || '/'
-  }
-  return undefined
+  const normalized = real.replaceAll('\\', '/')
+  const parts = normalized.split('/')
+  const packageIndex = parts.findIndex(part => /(?:graphviz|inkscape)/i.test(part))
+  if (packageIndex <= 0) return undefined
+  const trailing = parts.slice(packageIndex + 1)
+  const binIndex = trailing.findIndex(part => part.toLowerCase() === 'bin')
+  if (binIndex < 0) return undefined
+  const versionSegment = trailing[0]
+  const end = versionSegment !== undefined && /^\d/.test(versionSegment)
+    ? packageIndex + 2
+    : packageIndex + 1
+  return parts.slice(0, end).join(sep)
 }

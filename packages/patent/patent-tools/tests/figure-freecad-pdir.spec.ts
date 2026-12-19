@@ -571,6 +571,9 @@ describe('FreeCAD PDIR solve units', () => {
     const wrongModels = baseManifest()
     wrongModels['modelPaths'] = ['/m/a.step', '/m/b.step']
     await expect(solveManifest(wrongModels)).rejects.toThrow(/模型数量/u)
+    const wrongModelPaths = baseManifest()
+    wrongModelPaths['modelPaths'] = ['/m/other.step']
+    await expect(solveManifest(wrongModelPaths)).rejects.toThrow(/模型路径列表/u)
     const noViews = baseManifest()
     noViews['views'] = []
     await expect(solveManifest(noViews)).rejects.toThrow(/普通视图/u)

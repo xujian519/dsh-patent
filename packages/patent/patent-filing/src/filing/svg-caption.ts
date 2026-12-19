@@ -109,10 +109,19 @@ function isHidden(attributes: Attributes, ancestors: readonly Attributes[]): boo
     const fillOpacity = presentationalValue(candidate, 'fill-opacity')
     if (fillOpacity !== undefined && Number(fillOpacity) <= 0) return true
   }
-  const fill = presentationalValue(attributes, 'fill')?.toLowerCase()
-  const stroke = presentationalValue(attributes, 'stroke')?.toLowerCase()
+  const inherited = (name: string): string | undefined => {
+    const own = presentationalValue(attributes, name)
+    if (own !== undefined) return own
+    for (const ancestor of ancestors.slice().reverse()) {
+      const value = presentationalValue(ancestor, name)
+      if (value !== undefined) return value
+    }
+    return undefined
+  }
+  const fill = inherited('fill')?.toLowerCase()
+  const stroke = inherited('stroke')?.toLowerCase()
   if ((fill === 'none' || fill === 'transparent') && (stroke === undefined || stroke === 'none')) return true
-  const fontSize = presentationalValue(attributes, 'font-size')
+  const fontSize = inherited('font-size')
   if (fontSize !== undefined && parseNumericLength(fontSize) === 0) return true
   return false
 }

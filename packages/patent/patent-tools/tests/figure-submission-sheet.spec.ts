@@ -273,6 +273,25 @@ describe('submission-sheet：摘要附图', () => {
     expect(abstract.visibleFigureNumbers).toEqual([])
   })
 
+  it('文字转路径的图号在拼版中保留图内角色与追踪证据，在摘要图中连同轮廓删除', () => {
+    const outlined = figure(
+      100,
+      150,
+      '<metadata data-dsh-caption="图1"/><path aria-label="图1" d="M 45 130 h 10 v 4 h -10 z"/><path d="M 10 10 h 20 v 20 h -20 z"/>',
+    )
+    const sheet = buildFigureSheet({ profile: CNIPA, figures: [{ drawingSvg: outlined }] })
+    expect(sheet.visibleCaptions).toEqual(['图1'])
+    expect(sheet.visibleFigureNumbers).toEqual([1])
+    expect(sheet.layouts[0]?.captionRole).toBe('in-image')
+    expect(sheet.svg).toContain('<metadata data-dsh-caption="图1"/>')
+    expect(sheet.svg).toContain('aria-label="图1"')
+    expect(sheet.svg.match(/data-dsh-role="caption"/g)).toBeNull()
+    const abstract = buildAbstractFigure({ drawingSvg: outlined })
+    expect(abstract.svg).not.toContain('aria-label="图1"')
+    expect(abstract.svg).not.toContain('data-dsh-caption')
+    expect(abstract.svg).toContain('d="M 10 10 h 20 v 20 h -20 z"')
+  })
+
   it('横向图形按宽度装进版心', () => {
     const abstract = buildAbstractFigure({ drawingSvg: figure(160, 60) })
     expect(abstract.pageScale).toBeCloseTo(0.25, 6)

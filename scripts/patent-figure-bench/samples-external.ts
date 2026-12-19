@@ -135,14 +135,28 @@ function inkscapeOutlineCapSample(): SampleDefinition {
     runs: 1,
     async create(setup): Promise<SampleRunner> {
       const executable = requireExecutable(setup.host.inkscape, 'Inkscape')
+      const minimalNodes = OUTLINE_CAP_MINIMAL_NODES
+      const belowNodes = minimalNodes - 1
       const sourcePath = await renderSvgFixture(
         setup.dir,
         'outline-cap-source',
-        flowchartDot(OUTLINE_CAP_MINIMAL_NODES, setup.host.fontFamily),
+        flowchartDot(minimalNodes, setup.host.fontFamily),
+      )
+      const belowPath = await renderSvgFixture(
+        setup.dir,
+        'outline-below-cap-source',
+        flowchartDot(belowNodes, setup.host.fontFamily),
       )
       const source = readText(sourcePath)
+      const belowSource = readText(belowPath)
       return {
         async run(): Promise<SampleOutcome> {
+          const belowWork = join(setup.dir, 'outline-below.svg')
+          writeFileSync(belowWork, belowSource, 'utf8')
+          const belowOutcome = await outlineSvgText(setup.subprocess, { path: belowWork }, {
+            executable,
+            renderTimeoutMs: 30_000,
+          })
           const workPath = join(setup.dir, 'outline-cap.svg')
           writeFileSync(workPath, source, 'utf8')
           const outcome = await outlineSvgText(setup.subprocess, { path: workPath }, {
@@ -150,13 +164,17 @@ function inkscapeOutlineCapSample(): SampleDefinition {
             renderTimeoutMs: 30_000,
           })
           const rejectedByCap = !outcome.ok && outcome.error.includes('SVG 过大')
+          const belowPassed = belowOutcome.ok
           return {
-            correct: rejectedByCap,
+            correct: rejectedByCap && belowPassed,
             checks: {
-              nodes: OUTLINE_CAP_MINIMAL_NODES,
+              nodes: minimalNodes,
+              belowCapNodes: belowNodes,
+              belowCapOutlined: belowPassed,
               outlined: outcome.ok,
               rejectedBySvgCap: rejectedByCap,
               ...(outcome.ok ? {} : { error: outcome.error }),
+              ...(belowOutcome.ok ? {} : { belowCapError: belowOutcome.error }),
             },
           }
         },
@@ -181,6 +199,7 @@ function rasterOutputChecks(
 ): {
   readonly correct: boolean
   readonly checks: {
+    readonly dimensionsMatch: boolean
     readonly validPng: boolean
     readonly widthPx: number
     readonly heightPx: number
@@ -199,9 +218,11 @@ function rasterOutputChecks(
       Math.abs(size.widthPx - cssWidthPx * RASTER_SCALE),
       Math.abs(size.heightPx - cssHeightPx * RASTER_SCALE),
     )
+  const dimensionsMatch = size !== undefined && dimensionDeltaPx >= 0 && dimensionDeltaPx <= 1
   return {
-    correct: size !== undefined && widthPx > 0 && heightPx > 0,
+    correct: size !== undefined && widthPx > 0 && heightPx > 0 && dimensionsMatch,
     checks: {
+      dimensionsMatch,
       validPng: size !== undefined,
       widthPx,
       heightPx,

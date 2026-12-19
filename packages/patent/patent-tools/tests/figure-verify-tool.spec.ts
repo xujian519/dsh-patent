@@ -67,7 +67,11 @@ ${body}
 }
 
 /** 一张 v2 制品：给定 SVG 作为交付链与支持证据，图型 dot.raw（净距判据 0.5 毫米）。 */
-async function putV2Artifact(caseDir: string, svgText: string): Promise<{ ref: string }> {
+async function putV2Artifact(
+  caseDir: string,
+  svgText: string,
+  content?: PdirSemantic['figures'][number]['content'],
+): Promise<{ ref: string }> {
   const svgRef: SourceContentRef = {
     ref: (await putArtifact(caseDir, {
       name: 'drawing_artifact',
@@ -99,6 +103,7 @@ async function putV2Artifact(caseDir: string, svgText: string): Promise<{ ref: s
       annotations: [],
       constraints: [],
       issues: [],
+      ...(content === undefined ? {} : { content }),
     }],
   }
   const artifact = buildDrawingArtifactV2({
@@ -1861,6 +1866,68 @@ describe('verify_patent_figure acceptance_out', () => {
       expect(result.isError).toBe(true)
       expect(text(result)).toContain('申请类型冲突')
       expect(existsSync(join(root, 'figure-acceptance.json'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects figure_content conflicting with the v2 artifact content and reuses it when omitted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-content-conflict-'))
+    const caseDir = join(root, 'case')
+    mkdirSync(caseDir)
+    const ctx = await ctxWith(root)
+    try {
+      const svgText = svg('<text x="10" y="15" font-size="5">1</text>')
+      writeFileSync(join(root, 'fig1.svg'), svgText)
+      const artifactRefValue = (await putV2Artifact(caseDir, svgText, {
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+      })).ref
+      const matching = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-content-match'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: artifactRefValue,
+          case_id: caseDir,
+          figure_content: { content: 'structure', source: 'vector', purpose: '整体结构图' },
+        },
+      })
+      expect(matching.isError).toBe(false)
+      const omitted = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-content-omitted'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: artifactRefValue,
+          case_id: caseDir,
+        },
+      })
+      expect(omitted.isError).toBe(false)
+      const conflicts = [
+        { content: 'circuit', source: 'vector', purpose: '整体结构图' },
+        { content: 'structure', source: 'photo', purpose: '整体结构图' },
+        { content: 'structure', source: 'vector', purpose: '另一用途' },
+        { content: 'structure', source: 'vector', purpose: '整体结构图', photoExceptionConfirmed: true },
+      ]
+      for (const [index, figureContent] of conflicts.entries()) {
+        const result = await executeToolFixture(ctx, {
+          signal,
+          callId: ToolCallId(`vf-content-conflict-${String(index)}`),
+          name: 'verify_patent_figure',
+          arguments: {
+            svg_path: 'fig1.svg',
+            artifact_ref: artifactRefValue,
+            case_id: caseDir,
+            figure_content: figureContent,
+          },
+        })
+        expect(result.isError).toBe(true)
+        expect(text(result)).toContain('冲突')
+      }
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

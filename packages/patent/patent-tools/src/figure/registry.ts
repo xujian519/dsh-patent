@@ -339,7 +339,7 @@ function collectStructureBasis(
   const basis: string[] = []
   for (const group of groups ?? []) {
     for (const evidence of group.evidence) {
-      const location = evidence.paragraph ?? evidence.locator ?? evidence.source ?? '未定位'
+      const location = evidence.paragraph ?? evidence.locator ?? evidence.source
       basis.push(`${kind}:${group.id}@${location}`)
     }
   }
@@ -530,7 +530,6 @@ function assessStructureFindings(
       message: `${figureLabel}的图型未知或不可用：无法判断是否表达产品的形状、构造`,
     }]
   }
-  if (!structural) return []
   const photoAllowed = source === 'photo' && input.photoExceptionConfirmed === true
   if (source === 'photo' && !photoAllowed) return []
   if (photoAllowed) {
@@ -541,18 +540,18 @@ function assessStructureFindings(
       message: `${figureLabel}按经确认的照片例外处理；结构表达是否足够由人工复核`,
     }]
   }
-  if (sourceDeclared && (source === 'raster-container' || source === 'unknown' || photoEvidence === 'not_assessed')) {
-    return [{
-      rule: 'figure-shape-structure',
-      status: 'not_assessed',
-      message: `${figureLabel}缺少线稿来源证据（矢量、线条图或 CAD 模型）：位图容器不等同线稿，需补证或人工确认`,
-    }]
-  }
   if (basis.length === 0) {
     return [{
       rule: 'figure-shape-structure',
       status: 'not_assessed',
       message: `${figureLabel}缺少组件、视图或关系证据：不能证明表达受保护产品的形状、构造，转人工复核`,
+    }]
+  }
+  if (sourceDeclared && (source === 'raster-container' || source === 'unknown' || photoEvidence === 'not_assessed')) {
+    return [{
+      rule: 'figure-shape-structure',
+      status: 'not_assessed',
+      message: `${figureLabel}缺少线稿来源证据（矢量、线条图或 CAD 模型）：位图容器不等同线稿，需补证或人工确认`,
     }]
   }
   if (effectClue) {

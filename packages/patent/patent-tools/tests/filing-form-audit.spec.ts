@@ -227,6 +227,37 @@ describe('auditFilingDraft', () => {
     expect(missingDraftType.formalBlockingPassed).toBe(false)
   })
 
+  it('保留图面分析的图型、组件元数据与连接关系，并核对验收申请类型', () => {
+    const report = auditFilingDraft(specDraft({ patentType: 'utility_model' }), {
+      figureAnalysis: [{
+        figureNumber: 1,
+        usable: true,
+        figureType: 'mechanical.section',
+        components: [
+          { refNumber: '1', name: '壳体', kind: 'mechanical', description: '外壳' },
+          { refNumber: '2' },
+        ],
+        connections: [
+          { source: '1', target: '2', kind: 'connects', description: '固定连接' },
+          { source: '2', target: '1', kind: 'connects' },
+        ],
+      }],
+      numeralTable: [{ numeral: '1' }, { numeral: '2' }],
+      figureContents: [{
+        figureNumber: 1,
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+        structureStatus: 'passed',
+        basis: ['component:1@[0012]'],
+        reason: '有结构依据',
+      }],
+      acceptanceApplicationType: 'utility_model',
+    })
+    expect(report.violations.some(item => item.rule === 'application_type_conflict')).toBe(false)
+    expect(report.notAssessed.some(item => item.id === 'figure-structure-expression')).toBe(false)
+  })
+
   it('实用新型结构表达按 artifact 评估：失败阻断、缺证据未评估、有证据放行', () => {
     const draft = specDraft({ patentType: 'utility_model' })
     const entry = (overrides: Record<string, unknown> = {}) => ({

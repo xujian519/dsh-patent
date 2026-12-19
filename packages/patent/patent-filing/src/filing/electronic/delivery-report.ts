@@ -22,6 +22,7 @@ import {
   type FigureDeliveryManifestV3,
 } from '../delivery-manifest.ts'
 import { readDocxFigurePreviews } from '../docx-media.ts'
+import { sameImagePixels } from '../image-digest.ts'
 import { verifyElectronicFilingPackage } from './compare.ts'
 import { ELECTRONIC_FILING_STANDARD } from './standard.ts'
 
@@ -104,6 +105,13 @@ async function inspectFormalDocument(
       if (manifest.docxSha256 !== docxSha256) {
         issues.push(issue('docx-digest-mismatch', `DOCX 摘要 ${docxSha256} 与交付记录 ${manifest.docxSha256} 不一致`, input.docxPath))
       }
+      if (input.expectedDraftDigest !== undefined && manifest.draftDigest !== input.expectedDraftDigest) {
+        issues.push(issue(
+          'document-draft-digest-mismatch',
+          `交付记录草案摘要 ${String(manifest.draftDigest)} 与当前草案投影 ${input.expectedDraftDigest} 不一致`,
+          manifestPath,
+        ))
+      }
       if (!manifest.verification.passed) {
         issues.push(issue('document-verification-failed', `交付记录验收未通过：${manifest.verification.errors.join('；')}`, manifestPath))
       }
@@ -117,6 +125,26 @@ async function inspectFormalDocument(
         const preview = previews.find(item => item.order === placement.order)
         if (preview === undefined) {
           issues.push(issue('docx-figure-missing', `交付记录声明的图${String(placement.figureNumber)}（正文顺序 ${String(placement.order)}）在 DOCX 中未找到`, input.docxPath))
+          continue
+        }
+        const binding = manifest.figures.find(figure => figure.figureNumber === placement.figureNumber)
+        /* v8 ignore next 7 -- parseFigureDeliveryManifest 已校验每个 placements 图号都在 figures 中 */
+        if (binding === undefined) {
+          issues.push(issue(
+            'docx-figure-unbound',
+            `成品图${String(placement.figureNumber)}在交付记录中没有对应的逐图绑定`,
+            manifestPath,
+          ))
+          continue
+        }
+        const sameImage = preview.mediaSha256 === binding.preparedRasterSha256
+          || (binding.preparedImage !== undefined && sameImagePixels(binding.preparedImage, preview.image))
+        if (!sameImage) {
+          issues.push(issue(
+            'docx-figure-content-mismatch',
+            `成品图${String(placement.figureNumber)}的嵌入媒体 ${preview.mediaSha256} 与交付记录的准备位图 ${binding.preparedRasterSha256} 不一致`,
+            input.docxPath,
+          ))
           continue
         }
         references.push({
@@ -307,8 +335,8 @@ export async function buildElectronicDeliveryReport(
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     ...(input.imageComparator === undefined ? {} : { imageComparator: input.imageComparator }),
     referenceImages: [
-      ...document.references,
       ...(input.referenceImages ?? []),
+      ...document.references,
     ],
   })
   const manualIssues: ElectronicFilingIssue[] = []

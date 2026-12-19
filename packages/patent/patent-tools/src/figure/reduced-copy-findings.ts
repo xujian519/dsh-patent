@@ -8,6 +8,8 @@ import { formatMm as fmtMm, boundsOfPoints } from './mm-primitives.ts'
 import type { RenderCheckFinding } from './render-check-findings.ts'
 import { quadCorners, textQuad, TERMINAL_ROLE } from './render-check-scan.ts'
 import type { Point, Scan, ScannedText } from './render-check-scan.ts'
+import { officeProfile } from './office-profile.ts'
+import type { TargetOffice } from './office-profile.ts'
 import { captionFigureNumber, visibleCaptionRange } from './submission-page.ts'
 import type {
   ReducedCopyAssessmentIssue,
@@ -241,6 +243,7 @@ export function missingGlyphFinding(scan: Scan, context: MeasureContext): Reduce
  * @param layout - 布局记录（决定图号角色）。
  * @param expectedFigureNumber - 期望图号。
  * @param caption - 页下图号文字。
+ * @param office - 目标法域，决定图号写法。
  * @returns 发现与未评估事项。
  */
 export function figureNumberChecks(
@@ -249,11 +252,13 @@ export function figureNumberChecks(
   layout: FigureLayoutSummary,
   expectedFigureNumber: number | undefined,
   caption: string | undefined,
+  office: TargetOffice = 'cnipa',
 ): { findings: ReducedCopyFinding[]; issues: ReducedCopyAssessmentIssue[] } {
   const findings: ReducedCopyFinding[] = []
   const issues: ReducedCopyAssessmentIssue[] = []
+  const profile = officeProfile(office)
   if (layout.captionRole === 'in-image') {
-    const captions = visibleCaptionRange(sample).captions
+    const captions = visibleCaptionRange(sample, profile).captions
     if (captions.length === 0) {
       findings.push(findingFor(context, 'figure-number', '图号角色声明在图内，但样张中找不到可见图号：缩印后会缺图号', { unit: 'mm' }))
     } else if (captions.length > 1) {
@@ -265,7 +270,7 @@ export function figureNumberChecks(
       ))
     } else {
       const text = captions[0] as string
-      const number = captionFigureNumber(undefined, text)
+      const number = captionFigureNumber(profile, text)
       if (number === undefined) {
         findings.push(findingFor(context, 'figure-number', `样张图号「${text}」不是可识别的「图N」写法`, { unit: 'mm', text }))
       } else if (expectedFigureNumber !== undefined && number !== expectedFigureNumber) {
@@ -281,20 +286,18 @@ export function figureNumberChecks(
   }
   if (layout.captionRole === 'page') {
     if (caption === undefined) {
-      if (expectedFigureNumber === undefined) {
-        issues.push({
-          code: 'not-assessed',
-          check: 'figure-number',
-          message: '页下图号未随样张给出，无法核对图号写法与图序',
-          sample: context.kind,
-          sampleDigest: context.sampleDigest,
-          measurementVersion: context.measurementVersion,
-          paramsDigest: context.paramsDigest,
-        })
-      }
+      issues.push({
+        code: 'not-assessed',
+        check: 'figure-number',
+        message: '页下图号未随样张给出，无法核对图号写法与图序',
+        sample: context.kind,
+        sampleDigest: context.sampleDigest,
+        measurementVersion: context.measurementVersion,
+        paramsDigest: context.paramsDigest,
+      })
       return { findings, issues }
     }
-    const number = captionFigureNumber(undefined, caption)
+    const number = captionFigureNumber(profile, caption)
     if (number === undefined) {
       findings.push(findingFor(context, 'figure-number', `页下图号「${caption}」不是可识别的「图N」写法`, { unit: 'mm', text: caption }))
     } else if (expectedFigureNumber !== undefined && number !== expectedFigureNumber) {

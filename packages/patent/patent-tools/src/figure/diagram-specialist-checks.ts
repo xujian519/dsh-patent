@@ -273,10 +273,12 @@ function cycleAcknowledged(
   acknowledged: readonly (readonly string[])[] | undefined,
 ): boolean {
   if (acknowledged === undefined) return false
-  const refs = cycleNodes.flatMap(componentRefs)
-  const refSet = new Set(refs)
-  return acknowledged.some(group =>
-    group.length > 0 && group.every(entry => refSet.has(entry)) && group.some(entry => refSet.has(entry)))
+  return acknowledged.some((group) => {
+    if (group.length === 0) return false
+    const groupRefs = new Set(group)
+    // 每一枚环上节点都必须被该组引用命中（允许组同时包含环外节点）；子集不能放行整个环。
+    return cycleNodes.every(node => componentRefs(node).some(ref => groupRefs.has(ref)))
+  })
 }
 
 /** 报告环：已确认或每条边已标注为提示，否则阻断。 */
@@ -403,8 +405,23 @@ function checkFlowchart(context: CheckContext, input: DiagramSpecialtyInput): vo
       ref: extra.map(entry => entry.value).join('、'),
     })
   }
-  const ordered = matched.filter((index): index is number => index !== undefined)
-  const orderMismatch = ordered.some((value, index) => index > 0 && value < (ordered[index - 1] as number))
+  const expectedIds = matched.map(index =>
+    index === undefined ? undefined : String((actual[index] as (typeof actual)[number]).node.id))
+  const reachable = new Map<string, ReadonlySet<string>>()
+  for (const id of expectedIds) {
+    if (id === undefined || reachable.has(id)) continue
+    reachable.set(id, reachableIds([id], outgoing))
+  }
+  const orderMismatch = expectedIds.some((earlierId, earlierIndex) => {
+    if (earlierId === undefined) return false
+    return expectedIds.slice(earlierIndex + 1).some((laterId) => {
+      if (laterId === undefined || laterId === earlierId) return false
+      const laterReachesEarlier = reachable.get(laterId)?.has(earlierId) === true
+      const earlierReachesLater = reachable.get(earlierId)?.has(laterId) === true
+      // 互相可达属于循环，交由循环检查处理；只有单向反向路径才算顺序颠倒。
+      return laterReachesEarlier && !earlierReachesLater
+    })
+  })
   if (missing.length === 0 && extra.length === 0 && orderMismatch) {
     issue(context, 'flow-step-order', 'blocking', 'failed', `流程图步骤顺序与期望不一致：期望 ${expected.join(' → ')}`)
   }

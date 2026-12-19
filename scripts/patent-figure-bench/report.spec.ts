@@ -124,6 +124,67 @@ describe('report assembly', () => {
     expect(markdown).toContain('Graphviz WASM')
   })
 
+  it('requires correctness for bottleneck reproduction and comparison decisions and filters covered gaps', () => {
+    const normal = definition('normal', 'figure-checks', 'dense', 'normal')
+    const stress = definition('stress', 'figure-checks', 'dense', 'stress')
+    const candidate = definition('candidate', 'inkscape', 'rasterization', 'comparison')
+    const wrongStress = {
+      ...workerResult([100, 300, 400], false),
+    }
+    const raw: RawMeasurement[] = [
+      { sample: normal, runs: 3, result: workerResult([1, 2, 3]), peakTreeRssBytes: null },
+      { sample: stress, runs: 3, result: wrongStress, peakTreeRssBytes: null },
+      { sample: candidate, runs: 3, result: workerResult([2, 3, 4], false), peakTreeRssBytes: null },
+    ]
+    const report = assembleReport({
+      host,
+      engines,
+      raw,
+      pairs: [{ id: 'dense', engine: 'figure-checks', normalSample: 'normal', stressSample: 'stress' }],
+      comparisons: [{
+        id: 'raster',
+        changedComponent: 'rasterizer',
+        baselineSample: 'normal',
+        candidateSample: 'candidate',
+        decision: 'retain-current',
+        rationale: 'candidate faster',
+      }],
+      notEvaluated: [
+        { candidate: 'dense-candidate', bottleneck: 'dense', reason: 'covered by failed reproduction' },
+        { candidate: 'ocr', bottleneck: 'ocr', reason: 'not used' },
+      ],
+      generatedAt: '2026-12-19T00:00:00.000Z',
+    })
+    expect(report.bottlenecks[0]).toMatchObject({ reproduced: false })
+    expect(report.bottlenecks[0]?.note).toContain('正确性')
+    expect(report.comparisons[0]).toMatchObject({ bothCorrect: false, decision: 'not-assessed' })
+    expect(report.comparisons[0]?.rationale).toContain('未同时通过正确性检查')
+    expect(report.notEvaluated).toEqual([
+      { candidate: 'dense-candidate', bottleneck: 'dense', reason: 'covered by failed reproduction' },
+      { candidate: 'ocr', bottleneck: 'ocr', reason: 'not used' },
+    ])
+
+    const reproduced = assembleReport({
+      host,
+      engines,
+      raw: [
+        { sample: normal, runs: 3, result: workerResult([1, 2, 3]), peakTreeRssBytes: null },
+        { sample: stress, runs: 3, result: workerResult([100, 300, 400]), peakTreeRssBytes: null },
+      ],
+      pairs: [{ id: 'dense', engine: 'figure-checks', normalSample: 'normal', stressSample: 'stress' }],
+      comparisons: [],
+      notEvaluated: [
+        { candidate: 'dense-candidate', bottleneck: 'dense', reason: 'covered by reproduction' },
+        { candidate: 'ocr', bottleneck: 'ocr', reason: 'not used' },
+      ],
+      generatedAt: '2026-12-19T00:00:00.000Z',
+    })
+    expect(reproduced.bottlenecks[0]?.reproduced).toBe(true)
+    expect(reproduced.notEvaluated).toEqual([
+      { candidate: 'ocr', bottleneck: 'ocr', reason: 'not used' },
+    ])
+  })
+
   it('marks reproduced bottlenecks and failed measurements without inventing timings', () => {
     const normal = definition('normal', 'figure-checks', 'dense', 'normal')
     const stress = definition('stress', 'figure-checks', 'dense', 'stress')

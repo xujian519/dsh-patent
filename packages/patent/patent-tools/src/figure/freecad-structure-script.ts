@@ -121,6 +121,8 @@ export type StructureScriptParams = {
   outputDir: string
   /** 描边宽度（毫米）；缺省用脚本冻结的 0.5，调用方传入解析后的体例值。 */
   strokeWidth?: number
+  /** 引线与细线宽度（毫米）；缺省沿用 strokeWidth。 */
+  thinStrokeWidth?: number
 }
 
 /** 单个视图的 [Direction(x,y,z), XDirection(x,y,z)] 朝向对。 */
@@ -230,6 +232,7 @@ type ScriptPayload = {
   leaderOffset: number
   canvasPadding: number
   strokeWidth: number
+  thinStrokeWidth: number
   edgeSamples: number
   terminal: {
     style: 'none' | 'dot' | 'arrow'
@@ -319,6 +322,7 @@ export function buildStructureScript(params: StructureScriptParams): string {
     leaderOffset: STRUCTURE_LEADER_OFFSET,
     canvasPadding: STRUCTURE_CANVAS_PADDING,
     strokeWidth: params.strokeWidth ?? STRUCTURE_STROKE_WIDTH,
+    thinStrokeWidth: params.thinStrokeWidth ?? params.strokeWidth ?? STRUCTURE_STROKE_WIDTH,
     edgeSamples: STRUCTURE_EDGE_SAMPLES,
     terminal: {
       // 结构线稿是三维投影，没有材料区域；只有图型的 default 规则适用。

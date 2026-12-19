@@ -44,6 +44,57 @@ export function stripCaptionMetadata(svg: string): string {
 }
 
 /**
+ * 读取 SVG 中全部图号 metadata 文本，按文档顺序返回。
+ * @param svg - SVG 文本。
+ * @returns 已解码的图号文本列表；没有时为空。
+ */
+export function captionMetadataValues(svg: string): string[] {
+  const captions: string[] = []
+  for (const match of svg.matchAll(/\bdata-dsh-caption\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const text = String(match[1] ?? match[2]).trim()
+    if (text !== '') captions.push(decodeCaptionEntities(text))
+  }
+  return captions
+}
+
+/** 解码图号属性中的常见 XML 实体。 */
+function decodeCaptionEntities(value: string): string {
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&')
+}
+
+/**
+ * 删除转路径后的图号轮廓：Inkscape 把 `<text>` 换成带 `aria-label` 的 `<path>`。
+ * 只删除 `aria-label` 与图号 metadata 完全一致的路径，保留其它带标签路径。
+ * @param svg - 含图号 metadata 的 SVG 文本。
+ * @returns 删除图号轮廓后的文本。
+ */
+export function stripOutlinedCaption(svg: string): string {
+  const captions = captionMetadataValues(svg)
+  if (captions.length === 0) return svg
+  return svg.replace(
+    /<path\b[^>]*\baria-label\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*\/?>/gi,
+    (tag, double: string | undefined, single: string | undefined) => {
+      const label = decodeCaptionEntities(String(double ?? single).trim())
+      return captions.includes(label) ? '' : tag
+    },
+  )
+}
+
+/**
+ * 剥离一次 SVG 中全部图号承载：可见 `<text>`、转路径轮廓与图号 metadata。
+ * @param svg - SVG 文本。
+ * @returns 不含图号承载的文本。
+ */
+export function stripCaptionEvidence(svg: string): string {
+  return stripCaptionMetadata(stripOutlinedCaption(stripCaptionText(svg)))
+}
+
+/**
  * 删除落版生成的可见图号文本，保证重复落版只有一行图号。
  * @param svg - SVG 文本。
  * @returns 不含可见图号文本的文本。

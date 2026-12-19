@@ -1746,6 +1746,49 @@ describe('utility model photo gate', () => {
     }
   })
 
+  it('warns for an invention photo and an untyped photo', async () => {
+    const { dir, figure } = figureFile('png', 'fig.png')
+    const { spawner } = answering({ 'build.py': buildReport() })
+    try {
+      const invention = await buildFiling(
+        {
+          content: {
+            ...CONTENT,
+            figures: [figure],
+            patentType: 'invention',
+            figureContents: [{ content: 'structure', source: 'photo', purpose: '整体结构图' }],
+          },
+          outputName: 'x',
+          outputDir: dir,
+          captionInImage: [true],
+        },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(invention.warnings.some(warning => warning.includes('附图包含照片'))).toBe(true)
+
+      const untyped = await buildFiling(
+        {
+          content: {
+            ...CONTENT,
+            figures: [figure],
+            figureContents: [{ content: 'structure', source: 'photo', purpose: '整体结构图' }],
+          },
+          outputName: 'y',
+          outputDir: dir,
+          captionInImage: [true],
+        },
+        buildOptions(spawner),
+        dir,
+        new AbortController().signal,
+      )
+      expect(untyped.warnings.some(warning => warning.includes('未声明专利类型（draft.patentType），无法判断照片例外'))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('warns for an invention bitmap and still builds', async () => {
     const { dir, figure } = figureFile('png', 'fig.png')
     const { spawner } = answering({ 'build.py': buildReport() })

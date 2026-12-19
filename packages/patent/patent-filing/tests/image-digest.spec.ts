@@ -259,6 +259,12 @@ describe('inspectImageBytes', () => {
     expect(inspectImageBytes(rawPng(Buffer.from([9, 0, 0, 0, 0]))).unmeasuredReason).toBe('png-scanline-invalid')
     expect(inspectImageBytes(encodePng({ width: 1, height: 1, colorType: 6, idat: Buffer.from('not-deflate') })).unmeasuredReason)
       .toBe('png-inflate-failed')
+    expect(inspectImageBytes(encodePng({
+      width: 1,
+      height: 1,
+      colorType: 6,
+      idat: deflateSync(Buffer.alloc(4096)),
+    })).unmeasuredReason).toBe('png-inflate-failed')
     expect(inspectImageBytes(encodePng({ width: 1, height: 1, colorType: 3, bitDepth: 8 })).unmeasuredReason)
       .toBe('png-palette-missing')
   })

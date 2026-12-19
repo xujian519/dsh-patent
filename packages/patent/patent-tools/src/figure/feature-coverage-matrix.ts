@@ -634,6 +634,19 @@ export function buildFeatureCoverageMatrix(input: FeatureCoverageMatrixInput): F
   if (input.specification === undefined) {
     degraded.push('未提供说明书：说明书段落列未评估')
   }
+  for (const figureNumber of input.customerFigureNumbers ?? []) {
+    const regions = (input.originalRegions ?? []).filter(entry => entry.figureNumber === figureNumber)
+    if (regions.length === 0) {
+      degraded.push(`客户来图图 ${String(figureNumber)} 缺少原始区域`)
+      continue
+    }
+    if (regions.some(region => !region.confirmed)) {
+      degraded.push(`客户来图图 ${String(figureNumber)} 的原始区域尚未经人工确认`)
+    }
+    if (regions.some(region => (region.sourceQuote?.trim() ?? '') === '')) {
+      degraded.push(`客户来图图 ${String(figureNumber)} 的原始区域缺少来源说明`)
+    }
+  }
   const rows = input.features.map((feature): FeatureCoverageRow => {
     const state: RowState = {
       input: feature,

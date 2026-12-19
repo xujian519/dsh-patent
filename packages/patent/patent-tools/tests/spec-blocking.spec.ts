@@ -132,6 +132,15 @@ describe('validateSpecification 正式提交阻断口径', () => {
         figureType: 'mechanical.section',
         components: [{ refNumber: '1', name: '壳体', kind: 'mechanical' }],
       }],
+      figure_contents: [{
+        figureNumber: 1,
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+        structureStatus: 'passed',
+        basis: ['component:1@壳体'],
+        reason: '结构图证据齐全',
+      }],
       numeral_table: [],
     })
     expect(product.formalBlockingPassed).toBe(true)
@@ -196,6 +205,15 @@ describe('validateSpecification 正式提交阻断口径', () => {
         usable: true,
         figureType: 'mechanical.section',
         components: [{ refNumber: '1', name: '壳体', kind: 'mechanical' }],
+      }],
+      figure_contents: [{
+        figureNumber: 1,
+        content: 'structure',
+        source: 'vector',
+        purpose: '整体结构图',
+        structureStatus: 'passed',
+        basis: ['component:1@壳体'],
+        reason: '结构图证据齐全',
       }],
       numeral_table: [],
     })

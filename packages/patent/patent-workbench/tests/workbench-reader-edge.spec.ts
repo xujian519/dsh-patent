@@ -552,6 +552,24 @@ describe('workbench reader snapshot and version edge cases', () => {
   })
 })
 
+describe('workbench reader artifact confinement', () => {
+  it('rejects an artifact symlink that resolves outside the case directory', async () => {
+    if (process.platform === 'win32') return
+    const { root, caseDir } = copyUtilityCase()
+    const pointer = readPointer(caseDir)
+    const artifactPath = join(caseDir, 'artifacts', `${pointer.artifactRef}.json`)
+    const outsideDir = tempRoot('dsh-workbench-outside-')
+    const outsidePath = join(outsideDir, 'artifact.json')
+    cpSync(artifactPath, outsidePath)
+    unlinkSync(artifactPath)
+    symlinkSync(outsidePath, artifactPath)
+    const reader = new WorkbenchCaseReader(root)
+    await expect(reader.readFigureSnapshot(CASE, FIGURE)).rejects.toMatchObject({
+      workbenchError: { code: 'PATH_NOT_ALLOWED' },
+    })
+  })
+})
+
 describe('workbench reader optional-source edge cases', () => {
   it('reports missing geometry, unreadable inputs, hash mismatches, and check failures', async () => {
     const { root, caseDir } = copyUtilityCase()
@@ -619,6 +637,19 @@ describe('workbench reader optional-source edge cases', () => {
     await expect(reader.readFigureSnapshot(CASE, FIGURE)).rejects.toMatchObject({
       workbenchError: { code: 'ARTIFACT_UNREADABLE' },
     })
+
+    const withoutGeometryArtifact = await putVariant(
+      caseDir,
+      omit(artifactForPointer(caseDir, pointer), 'geometryContent'),
+    )
+    const parseFailurePointer = structuredClone(pointer)
+    parseFailurePointer.artifactRef = withoutGeometryArtifact.ref
+    parseFailurePointer.artifactDigest = withoutGeometryArtifact.artifact.digests.artifactDigest
+    parseFailurePointer.sources.geometry = { ref: badGeometryRef, sha256: sha256Hex(badGeometryText) }
+    writePointer(caseDir, parseFailurePointer)
+    await expect(reader.readFigureSnapshot(CASE, FIGURE)).rejects.toMatchObject({
+      workbenchError: { code: 'ARTIFACT_UNREADABLE' },
+    })
   })
 
   it('reports SVG source hash mismatches and media payload mismatches', async () => {
@@ -667,7 +698,7 @@ describe('workbench reader optional-source edge cases', () => {
 
   it('reads artifacts without optional geometry, input, specification, and semantic confirmation', async () => {
     const { root, caseDir } = copyUtilityCase()
-    const reader = new WorkbenchCaseReader(root)
+    const reader = new WorkbenchCaseReader(root, { capabilities: { coverageMatrix: true } })
     const pointer = readPointer(caseDir)
     const baseArtifact = artifactForPointer(caseDir, pointer)
 

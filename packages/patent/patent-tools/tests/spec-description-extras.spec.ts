@@ -8,6 +8,7 @@ import {
   checkUtilityModelFigureContent,
   checkUtilityModelSubjectMatter,
   evaluateUtilityModelFigureContent,
+  evaluateUtilityModelFigureContents,
 } from '../src/tool/spec-description-extras.ts'
 
 /** 组合一段带指定小节正文的说明书文本。 */
@@ -146,7 +147,7 @@ describe('checkUtilityModelFigureContent', () => {
     expect(renamedPlot.violations[0]?.message).toContain('效果、性能')
   })
 
-  it('有组件与关系证据的电路图、结构图通过，不因非机械图误拒', () => {
+  it('识图结果缺少线稿来源证据时转人工，不因组件证据齐全直接放行', () => {
     const circuit = evaluateUtilityModelFigureContent(
       '## 附图说明\n图1为电路图。',
       'utility_model',
@@ -158,16 +159,16 @@ describe('checkUtilityModelFigureContent', () => {
         connections: [{ source: '1', target: '2', kind: 'electrical' }],
       }],
     )
-    expect(circuit.status).toBe('passed')
+    expect(circuit.status).toBe('not_assessed')
     expect(circuit.violations).toEqual([])
-    expect(circuit.notAssessed).toEqual([])
+    expect(circuit.notAssessed[0]?.reason).toContain('缺少线稿来源证据')
 
     const mixed = '## 附图说明\n图1为温度变化曲线图。\n图2为压力容器结构图。'
     const withEvidence = evaluateUtilityModelFigureContent(mixed, 'utility_model', [
       { figureNumber: 1, usable: true, figureType: 'plot', components: [{ refNumber: '1', name: '温度', kind: 'mechanical' }] },
       { figureNumber: 2, usable: true, figureType: 'cross_section', components: [{ refNumber: '2', name: '壳体', kind: 'mechanical' }] },
     ])
-    expect(withEvidence.status).toBe('passed')
+    expect(withEvidence.status).toBe('failed')
   })
 
   it('结构图型缺证据时未评估，不伪造确定性违法结论', () => {
@@ -185,6 +186,106 @@ describe('checkUtilityModelFigureContent', () => {
   it('发明或没有附图说明时不检查', () => {
     expect(checkUtilityModelFigureContent(text, 'invention')).toEqual([])
     expect(evaluateUtilityModelFigureContent('## 技术领域\n检测。', 'utility_model').status).toBe('not_applicable')
+  })
+
+  it('无图型时从组件或连接推断结构，并处理缺字段与不可用分析', () => {
+    const inferredByComponent = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{ figureNumber: 1, usable: true, components: [{ refNumber: '1', kind: 'mechanical' }] }],
+    )
+    expect(inferredByComponent.status).toBe('not_assessed')
+    expect(inferredByComponent.assessments[0]?.identity.content).toBe('structure')
+    expect(inferredByComponent.notAssessed[0]?.reason).toContain('缺少线稿来源证据')
+
+    const inferredByConnection = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{
+        figureNumber: 1,
+        usable: true,
+        components: [{ refNumber: '1', kind: 'other' }],
+        connections: [{ source: '1', target: '1', kind: 'connects' }],
+      }],
+    )
+    expect(inferredByConnection.assessments[0]?.identity.content).toBe('structure')
+
+    const unknown = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{
+        figureNumber: 1,
+        usable: true,
+        components: [{ refNumber: '1' }],
+        connections: [{ source: '1', target: '1', kind: 'data-flow' }],
+      }],
+    )
+    expect(unknown.assessments[0]?.identity.content).toBe('unknown')
+
+    const sparse = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{ figureNumber: 1, usable: true }],
+    )
+    expect(sparse.status).toBe('not_assessed')
+
+    const unusable = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{ figureNumber: 1, usable: false, figureType: 'mechanical.section' }],
+    )
+    expect(unusable.status).toBe('not_assessed')
+    expect(unusable.assessments[0]?.reason).toContain('图面分析不可用')
+
+    const mismatchedNumber = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{ figureNumber: 2, usable: true, figureType: 'mechanical.section' }],
+    )
+    expect(mismatchedNumber.status).toBe('not_assessed')
+
+    const fallbackNumber = evaluateUtilityModelFigureContent(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [{ usable: true, figureType: 'mechanical.section' }],
+    )
+    expect(fallbackNumber.status).toBe('not_assessed')
+  })
+
+  it('按逐图 artifact 结论汇总，空输入委托逐图分析与图名线索提示', () => {
+    const entry = (overrides: Record<string, unknown> = {}) => ({
+      figureNumber: 1,
+      content: 'structure' as const,
+      source: 'vector' as const,
+      purpose: '整体结构图',
+      structureStatus: 'passed' as const,
+      basis: ['component:1@[0012]'],
+      reason: '结构图证据齐全',
+      ...overrides,
+    })
+    expect(evaluateUtilityModelFigureContents(text, 'invention', [entry()]).status).toBe('not_applicable')
+    const empty = evaluateUtilityModelFigureContents('## 附图说明\n图1为整体结构图。', 'utility_model', [])
+    expect(empty.status).toBe('not_assessed')
+
+    const passed = evaluateUtilityModelFigureContents('## 附图说明\n图1为结构图。', 'utility_model', [entry()])
+    expect(passed.status).toBe('passed')
+
+    const failed = evaluateUtilityModelFigureContents(
+      '## 附图说明\n图1为性能曲线图。',
+      'utility_model',
+      [entry({ structureStatus: 'failed', reason: '效果图不能证明形状构造' })],
+    )
+    expect(failed.status).toBe('failed')
+    expect(failed.violations[0]?.message).toContain('图名线索')
+    expect(failed.notAssessed[0]?.reason).toContain('效果图不能证明形状构造')
+
+    const unassessed = evaluateUtilityModelFigureContents(
+      '## 附图说明\n图1为结构图。',
+      'utility_model',
+      [entry({ structureStatus: 'not_assessed', reason: '缺少线稿来源证据' })],
+    )
+    expect(unassessed.status).toBe('not_assessed')
+    expect(unassessed.notAssessed[0]?.reason).toContain('缺少线稿来源证据')
   })
 })
 

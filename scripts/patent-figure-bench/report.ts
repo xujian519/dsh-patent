@@ -109,7 +109,12 @@ function bottleneckRecord(pair: BottleneckPair, bySample: ReadonlyMap<string, Me
   const normal = bySample.get(pair.normalSample)
   const stress = bySample.get(pair.stressSample)
   const evaluation = evaluateBottleneck(p95Of(normal), p95Of(stress))
-  const notes = [pair.note, evaluation.note].filter((value): value is string => value !== undefined)
+  const bothCorrect = normal?.correct === true && stress?.correct === true
+  const reproduced = evaluation.reproduced && bothCorrect
+  const correctnessNote = evaluation.reproduced && !bothCorrect
+    ? '测量未同时通过正确性检查，不能判定为已复现瓶颈'
+    : undefined
+  const notes = [pair.note, evaluation.note, correctnessNote].filter((value): value is string => value !== undefined)
   return {
     id: pair.id,
     engine: pair.engine,
@@ -119,7 +124,7 @@ function bottleneckRecord(pair: BottleneckPair, bySample: ReadonlyMap<string, Me
     normalP95Ms: p95Of(normal),
     stressP95Ms: p95Of(stress),
     ratio: evaluation.ratio === null ? null : Number(evaluation.ratio.toFixed(2)),
-    reproduced: evaluation.reproduced,
+    reproduced,
     ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
   }
 }
@@ -145,8 +150,10 @@ function comparisonRecord(pair: ComparisonPair, bySample: ReadonlyMap<string, Me
     ratio: latency.ratio === null ? null : Number(latency.ratio.toFixed(2)),
     changePct: latency.changePct === null ? null : Number(latency.changePct.toFixed(1)),
     bothCorrect,
-    decision: pair.decision,
-    rationale: pair.rationale,
+    decision: bothCorrect ? pair.decision : 'not-assessed',
+    rationale: bothCorrect
+      ? pair.rationale
+      : `${pair.rationale}（本次测量未同时通过正确性检查，结论未评估）`,
   }
 }
 
@@ -158,6 +165,8 @@ function comparisonRecord(pair: ComparisonPair, bySample: ReadonlyMap<string, Me
 export function assembleReport(input: ReportInput): BenchmarkReport {
   const measurements = input.raw.map(measurementRecord)
   const bySample = new Map(measurements.map(record => [record.sample, record]))
+  const bottlenecks = input.pairs.map(pair => bottleneckRecord(pair, bySample))
+  const reproducedIds = new Set(bottlenecks.filter(record => record.reproduced).map(record => record.id))
   return {
     schemaVersion: 1,
     generatedAt: input.generatedAt ?? new Date().toISOString(),
@@ -168,10 +177,10 @@ export function assembleReport(input: ReportInput): BenchmarkReport {
       node: input.host.node,
     },
     measurements,
-    bottlenecks: input.pairs.map(pair => bottleneckRecord(pair, bySample)),
+    bottlenecks,
     comparisons: input.comparisons.map(pair => comparisonRecord(pair, bySample)),
     engines: [...input.engines],
-    notEvaluated: [...input.notEvaluated],
+    notEvaluated: input.notEvaluated.filter(entry => !reproducedIds.has(entry.bottleneck)),
   }
 }
 

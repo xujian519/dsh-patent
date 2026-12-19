@@ -29,7 +29,7 @@ import {
   ELECTRONIC_FILING_STANDARD,
   ELECTRONIC_FILING_STANDARD_VERSION,
 } from './standard.ts'
-import { childElements, parseXmlDocument, type XmlDocument } from './xml.ts'
+import { childElements, decodeXmlBytes, parseXmlDocument, type XmlDocument } from './xml.ts'
 
 /** 案卷包读取限制，避免压缩炸弹或异常包耗尽资源。 */
 export const ELECTRONIC_PACKAGE_LIMITS = {
@@ -183,7 +183,8 @@ async function readEntries(packagePath: string): Promise<Map<string, Uint8Array>
 /** 计算规范包摘要：按路径排序，覆盖每个路径与文件原始字节。 */
 function packageDigestOf(entries: ReadonlyMap<string, Uint8Array>): string {
   const hash = createHash('sha256')
-  for (const [name, bytes] of [...entries.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+  // Map 键互不相同，比较器不会收到相等路径。
+  for (const [name, bytes] of [...entries.entries()].sort(([left], [right]) => left < right ? -1 : 1)) {
     hash.update(name, 'utf8')
     hash.update('\0')
     hash.update(bytes)
@@ -222,7 +223,7 @@ function parseListXml(
   const [listName, bytes] = listEntry
   let document: XmlDocument
   try {
-    document = parseXmlDocument(Buffer.from(bytes).toString('utf8'))
+    document = parseXmlDocument(decodeXmlBytes(bytes))
   } catch (error) {
     addIssue(issues, 'invalid-list-xml', errorMessage(error), listName)
     return { hasListXml: true }
@@ -268,7 +269,20 @@ function parseListXml(
       addIssue(issues, 'list-path-missing', 'List.xml 文件条目缺少 XIANGDUILJ', listName, 'BAONEIWJXX', entry.line)
       continue
     }
-    const normalized = normalizeEntryName(pathText.replaceAll('\\', '/'))
+    let normalized: string
+    try {
+      normalized = normalizeEntryName(pathText.replaceAll('\\', '/'))
+    } catch (error) {
+      addIssue(
+        issues,
+        'list-path-invalid',
+        errorMessage(error),
+        listName,
+        'BAONEIWJXX/XIANGDUILJ',
+        entry.line,
+      )
+      continue
+    }
     declared.add(normalized)
     if (!entries.has(normalized)) {
       addIssue(issues, 'list-resource-missing', `List.xml 声明的文件不存在：${normalized}`, listName, 'BAONEIWJXX/XIANGDUILJ', entry.line)
@@ -342,7 +356,7 @@ function formatMatches(declaredFormat: string, bytes: Uint8Array): boolean {
 }
 
 /** 图片扩展名集合。 */
-const IMAGE_EXTENSIONS = /\.(?:jpe?g|tiff?|png)$/iu
+const IMAGE_EXTENSIONS = /\.(?:jpe?g|tiff?|png|st33|st35)$/iu
 
 /** 构造图片登记器：解析相对引用、读取内容身份并检查格式与尺寸上限。 */
 function createImageRegistrar(
@@ -385,6 +399,16 @@ function createImageRegistrar(
     if (!formatMatches(input.declaredFormat, bytes)) {
       addIssue(issues, 'image-format-mismatch', `声明 img-format=${input.declaredFormat} 与实际图片字节不符：${entryPath}`, `${input.book}/${input.book}.xml`, input.node, input.line)
     }
+    if (input.declaredFormat === 'st33' || input.declaredFormat === 'st35') {
+      addIssue(
+        issues,
+        'image-format-unverified',
+        `声明 img-format=${input.declaredFormat} 没有可核验的文件签名，无法确认图片内容与格式：${entryPath}`,
+        `${input.book}/${input.book}.xml`,
+        input.node,
+        input.line,
+      )
+    }
     if (bytes.byteLength > ELECTRONIC_FILING_STANDARD.images.maxBytes) {
       addIssue(issues, 'image-too-large', `图片 ${entryPath} 超过 30 MiB 上限`, `${input.book}/${input.book}.xml`, input.node, input.line)
     }
@@ -411,7 +435,7 @@ function parseBookDocument(
     return undefined
   }
   try {
-    return parseXmlDocument(Buffer.from(bytes).toString('utf8'))
+    return parseXmlDocument(decodeXmlBytes(bytes))
   } catch (error) {
     addIssue(issues, 'invalid-xml', errorMessage(error), file)
     return undefined

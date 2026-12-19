@@ -413,6 +413,32 @@ describe('checkClaimFigureCoverage', () => {
     expect(undirected.findings.map(finding => finding.check)).toEqual(['reversed-relation'])
   })
 
+  it('marks scoped feature and relation bindings on unavailable figures as unassessed', () => {
+    const report = checkClaimFigureCoverage(
+      [
+        { claimId: 'claim_1', feature: '壳体', refNumbers: ['10'], figureNumber: 1 },
+        {
+          claimId: 'claim_1',
+          feature: '壳体与盖板连接',
+          refNumbers: ['10', '20'],
+          figureNumber: 2,
+          relation: { source: '10', target: '20', kind: 'connects' },
+        },
+      ],
+      figures,
+      {
+        unavailableFigures: [
+          { figureNumber: 1, reason: '图 1 缺少结构化图面数据' },
+          { figureNumber: 2, reason: '图 2 缺少结构化图面数据' },
+        ],
+      },
+    )
+    expect(report.findings).toEqual([])
+    expect(report.boundFeatureCount).toBe(0)
+    expect(report.referenceStatus).toBe('not_assessed')
+    expect(report.relationStatus).toBe('not_assessed')
+  })
+
   it('reports references against a figure number missing from the figure list', () => {
     const report = checkClaimFigureCoverage(
       [{ claimId: 'claim_1', feature: '壳体', refNumbers: ['10'], figureNumber: 99 }],
@@ -455,6 +481,14 @@ describe('checkClaimMarkReferences', () => {
   it('does not read step ordinals or physical quantities as claim marks', () => {
     expect(checkClaimMarkReferences('一种方法，包括步骤（1）和步骤1。', oneFigure).status).toBe('not_applicable')
     expect(checkClaimMarkReferences('一种装置，壁厚10毫米，包括壳体。', oneFigure).status).toBe('not_applicable')
+  })
+
+  it('ignores blank component references while checking claim mark existence', () => {
+    const blank = checkClaimMarkReferences('一种装置，包括壳体（1）。', [
+      { usable: true, components: [{ refNumber: '   ' }] },
+    ])
+    expect(blank.status).toBe('failed')
+    expect(blank.missingMarks).toEqual(['1'])
   })
 
   it('looks for claim marks across all figures and does not blame an incomplete figure set', () => {

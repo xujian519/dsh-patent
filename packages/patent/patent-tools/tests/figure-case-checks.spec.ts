@@ -614,3 +614,43 @@ describe('case review partial evidence and figure-order decoupling', () => {
     expect(missingIssue?.message).toContain('图 2 缺少同案的验收记录')
   })
 })
+
+describe('case check partial summaries and failure locators', () => {
+  it('summarizes partial case checks with missing and duplicate figure numbers', () => {
+    const result = evaluateCaseReview({
+      claims: ['1. 壳体（1）与盖板（2）连接。'],
+      figures: [
+        { figureNumber: 1, marks: { figureNumber: 1, components: [{ refNumber: '1', name: '壳体' }] } },
+        { figureNumber: 1 },
+        { figureNumber: 4, marks: { figureNumber: 4, components: [{ refNumber: '1', name: '壳体' }] } },
+      ],
+    })
+    expect(result.checks.setConsistency.summary).toContain('重复图号')
+    expect(result.checks.setConsistency.summary).toContain('缺失图号')
+    expect(result.unavailableFigures).toEqual([
+      expect.objectContaining({
+        figureNumber: 1,
+        reason: '图 1 缺少结构化图面数据，无法参与整案检查',
+      }),
+    ])
+  })
+
+  it('carries figureNumber from a failed check finding into acceptance issues', () => {
+    const artifacts = [artifactFor(1, [{ id: 'c1', name: '壳体', numeral: '1' }], [])]
+    const computed = computeCaseChecks({
+      bindings: [{ claimId: 'claim_1', feature: '壳体', refNumbers: ['9'], figureNumber: 1 }],
+      figures: figureMarkEntriesFromArtifacts(artifacts),
+    })
+    const acceptance = buildFigureAcceptanceFile({
+      artifact: artifacts[0]!,
+      checks: checksFixture(),
+      generatedBy: { tool: 'verify_patent_figure', version: '1' },
+      caseChecks: computed.checks,
+      claimBindings: computed.bindings,
+    })
+    const verified = verifyCaseChecksForAcceptance({ acceptance, artifacts })
+    const issue = verified.issues.find(candidate =>
+      candidate.code === 'check-failed' && candidate.check === 'claimReferenceCheck' && candidate.figureNumber === 1)
+    expect(issue?.message).toContain('图 1：')
+  })
+})

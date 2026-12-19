@@ -173,6 +173,31 @@ describe('validateSpecDraft', () => {
     )
   })
 
+  it('figureContents 拒绝非数组、非对象条目、未知键、空用途与非法确认位', () => {
+    const entry = { content: 'structure', source: 'line-art', purpose: '整体结构图' }
+    expectSpecViolation(withSpecDraft({ figureContents: 'bad' }), 'figureContents 必须是数组')
+    expectSpecViolation(withSpecDraft({ figureContents: ['bad', entry] }), 'figureContents[0] 必须是对象')
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ ...entry, extra: true }, entry] }),
+      'figureContents[0].extra 未知',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ content: 'structure', source: 'line-art' }, entry] }),
+      'figureContents[0].purpose 必须是字符串',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ ...entry, purpose: '   ' }, entry] }),
+      'figureContents[0].purpose 为空',
+    )
+    expectSpecViolation(
+      withSpecDraft({ figureContents: [{ ...entry, photoExceptionConfirmed: 'yes' }, entry] }),
+      'figureContents[0].photoExceptionConfirmed 必须是布尔值',
+    )
+    const confirmed = { ...entry, photoExceptionConfirmed: true }
+    expect(validateSpecDraft(withSpecDraft({ figureContents: [confirmed, entry] })).figureContents)
+      .toEqual([confirmed, entry])
+  })
+
   it('meta 缺失时报缺失并列出可用项', () => {
     const { meta: _meta, ...rest } = validSpecDraft()
     expectSpecViolation(rest, 'meta 缺失', 'caseNumber', 'title', 'applicant', 'inventor', 'agent', 'date')

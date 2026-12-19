@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { CaseId, FigureId, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { StructurePayload } from '../src/figure/pdir/payload-electrical-mechanical.ts'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import { compilePdir } from '../src/figure/pdir/compile.ts'
 import { resolveDrawingStyle } from '../src/figure/style.ts'
 import {
@@ -705,6 +706,23 @@ describe('FreeCAD PDIR solve units', () => {
       specification: { text, sourceRef },
       modelSources: [{ ref: sourceRef, sha256: 'b'.repeat(64), mediaType: 'text/plain' }],
     })).toThrow(/摘要或媒体类型不一致/u)
+    expect(() => preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: input,
+      typeId: 'mechanical.structure',
+      specification: { text, sourceRef },
+      modelSources: [{ ref: sourceRef, sha256: sha256Hex(text), mediaType: 'application/json' }],
+    })).toThrow(/摘要或媒体类型不一致/u)
+    const matchingSource = preparePdirFigure({
+      caseId: CASE_ID,
+      figureNumber: 1,
+      figureInput: input,
+      typeId: 'mechanical.structure',
+      specification: { text, sourceRef },
+      modelSources: [{ ref: sourceRef, sha256: sha256Hex(text), mediaType: 'text/plain' }],
+    })
+    expect(matchingSource.pdir.document.sources.some(source => source.ref === sourceRef)).toBe(true)
 
     const described = preparePdirFigure({
       caseId: CASE_ID,
@@ -752,6 +770,40 @@ describe('FreeCAD PDIR solve units', () => {
       },
     }
     expect(caseSourceDigest(sameSource)).toMatch(/^[0-9a-f]{64}$/u)
+  })
+
+  it('maps circle callouts without a stroke width and passes exploded payloads to the renderer', async () => {
+    const circleSvg = BASE_SVG
+      .replace('<g fill="none" stroke-width="0.7" transform="translate(1 2)">', '<g fill="none" transform="translate(1 2)">')
+      .replace('<circle cx="1" cy="1" r="1" stroke-width="0.7"/>', '<circle cx="2" cy="2" r="1" data-dsh-callout="0"/>')
+    const circleResult = await solveFreeCadProjection(solveInput(
+      structurePdir(),
+      portOf({ manifest: baseManifest(), files: { 'fig1_front.svg': circleSvg } }),
+    ))
+    expect(circleResult.geometry.elements.some(element => element.shape.kind === 'circle')).toBe(true)
+
+    const exploded = structurePdir({
+      model_path: undefined,
+      model_paths: ['/m/a.step', '/m/b.step'],
+      callouts: [{ numeral: '1', label: '壳体' }],
+      exploded: true,
+    })
+    const manifest = baseManifest()
+    manifest['modelPaths'] = ['/m/a.step', '/m/b.step']
+    const view = (manifest['views'] as Record<string, unknown>[])[0]!
+    view['anchors'] = []
+    view['pathOwners'] = [0, null, null, null]
+    let seenExploded: boolean | undefined
+    await solveFreeCadProjection(solveInput(
+      exploded,
+      portOf({
+        manifest,
+        files: { 'fig1_front.svg': BASE_SVG },
+        onRender: (spec) => { seenExploded = spec.exploded },
+      }),
+      { resolvedModelPaths: ['/m/a.step', '/m/b.step'] },
+    ))
+    expect(seenExploded).toBe(true)
   })
 
   it('builds formal artifacts through the injected FreeCAD port and tool capability gates', async () => {

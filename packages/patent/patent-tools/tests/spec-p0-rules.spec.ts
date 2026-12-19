@@ -151,6 +151,7 @@ describe('figure sequence checks', () => {
   })
 
   it('normalizes full-width digits when checking whether a mark is mentioned', () => {
+    expect(mentionedAsToken('', '10')).toBe(false)
     expect(mentionedAsToken('壳体１０固定连接', '10')).toBe(true)
     expect(mentionedAsToken('第1步，加热至10℃', '1')).toBe(false)
     expect(mentionedAsToken('第1步，加热至10℃', '10')).toBe(false)

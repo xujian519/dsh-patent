@@ -142,8 +142,8 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
 
   const handleSelectComponent = useCallback((componentId: string) => {
     setSelectedComponentId(componentId)
-    const index = figure.snapshot?.issues.findIndex(issue => issue.location.componentId !== undefined
-      && String(issue.location.componentId) === componentId) ?? -1
+    const index = (figure.snapshot as FigureCaseSnapshot).issues.findIndex(issue => issue.location.componentId !== undefined
+      && String(issue.location.componentId) === componentId)
     setSelectedIssueIndex(index < 0 ? undefined : index)
   }, [figure.snapshot])
 

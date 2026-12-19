@@ -263,8 +263,10 @@ function FigureFrame({
   highlightedComponentId,
   highlightLabel,
   t,
-}: Pick<FigureViewerProps, 'snapshot' | 'media' | 'mode' | 'zoom' | 'highlight' | 'highlightedComponentId' | 'highlightLabel' | 't'>): ReactNode {
-  if (snapshot === undefined || media === undefined) return null
+}: Pick<FigureViewerProps, 'mode' | 'zoom' | 'highlight' | 'highlightedComponentId' | 'highlightLabel' | 't'> & {
+  readonly snapshot: FigureCaseSnapshot
+  readonly media: WorkbenchFigureMediaPayload
+}): ReactNode {
   const label = t('figure.label', { number: snapshot.figureNumber })
   const image = (
     <HighlightedImage

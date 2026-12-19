@@ -72,4 +72,13 @@ describe('validateContent', () => {
     expect(() => validateContent(withTable([['a'], ['a', 'b']]))).toThrow(/第 2 行有 2 列，与首行的 1 列不一致/)
     expect(() => validateContent(withTable([['a', '']]))).toThrow(/第 1 行第 2 列 不能为空/)
   })
+
+  it('rejects figureContents length mismatch and blank purpose', () => {
+    const entry = { content: 'structure' as const, source: 'line-art' as const, purpose: '整体结构图' }
+    expect(validateContent(content({ figureContents: [entry] })).figureContents).toEqual([entry])
+    expect(() => validateContent(content({ figureContents: [entry, entry] })))
+      .toThrow(/figureContents 有 2 项，附图有 1 张/)
+    expect(() => validateContent(content({ figureContents: [{ ...entry, purpose: '  ' }] })))
+      .toThrow(/figureContents\[0\]\.purpose 不能为空/)
+  })
 })

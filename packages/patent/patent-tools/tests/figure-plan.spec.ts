@@ -281,6 +281,20 @@ describe('figure plan', () => {
     expectStoredPlanError({ ...plan, extra: true }, 'shape-invalid', '不接受字段 extra')
   })
 
+  it('rejects unregistered content and source kinds', () => {
+    const item = firstItem()
+    expectPlanError(
+      { ...draft(), items: [{ ...item, content: 'not-a-kind' }] },
+      'invalid-item',
+      'content 不是已登记的内容类别',
+    )
+    expectPlanError(
+      { ...draft(), items: [{ ...item, source: 'not-a-kind' }] },
+      'invalid-item',
+      'source 不是已登记的来源类别',
+    )
+  })
+
   it('changes the digest when any audited content changes', () => {
     const base = createFigurePlan(draft())
     const item = firstItem()

@@ -424,9 +424,7 @@ export class WorkbenchCaseReader {
       const artifact = ref === undefined && pointer !== undefined
         ? await this.readArtifact(caseDir, caseId, figureId, pointer.artifactRef)
         : await this.readArtifact(caseDir, caseId, figureId, ref as string)
-      if (pointer !== undefined) {
-        this.assertPointerMatchesArtifact(pointer, artifact)
-      }
+      this.assertPointerMatchesArtifact(pointer, artifact)
       const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
       return {
         snapshot: {
@@ -488,7 +486,8 @@ export class WorkbenchCaseReader {
   }
 
   /** 当前指针与它指向的不可变 artifact 必须在摘要与图号上一致。 */
-  private assertPointerMatchesArtifact(pointer: FigureSourceCurrentPointer, artifact: DrawingArtifact): void {
+  private assertPointerMatchesArtifact(pointer: FigureSourceCurrentPointer | undefined, artifact: DrawingArtifact): void {
+    if (pointer === undefined) return
     if (artifact.digests.artifactDigest !== pointer.artifactDigest || artifact.figureNumber !== pointer.figureNumber) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `图 ${String(artifact.figureId)} 的当前指针与 artifact 身份不一致`)
     }

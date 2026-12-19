@@ -572,4 +572,116 @@ describe('WorkbenchRevisionWriter', () => {
       await ctx.fiber.dispose()
     }
   })
+
+  it('validates request ids, patch bindings, reviewer text, rootless writers, and missing figures or style digests', async () => {
+    const root = tempRoot('dsh-workbench-revision-validation-')
+    await prepareWorkbenchCaseRoot(root, ['utility-model-shell-spring.json'])
+    const reader = makeReader(root)
+    const writer = makeWriter(root, reader)
+    const base = await reader.readFigureSnapshot(CASE, FIGURE)
+    const invalidId = await writer.applyAnnotationPatch({
+      ...patchRequest(base, [moveLabel(LABEL_0, 20, 62)]),
+      requestId: 'bad id',
+    })
+    expect(invalidId).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } })
+    const request = patchRequest(base, [moveLabel(LABEL_0, 20, 62)])
+    const mismatchedPatch = await writer.applyAnnotationPatch({
+      ...request,
+      patch: { ...request.patch, artifactRef: `drawing_artifact@${'c'.repeat(64)}` },
+    })
+    expect(mismatchedPatch).toMatchObject({ status: 'stale', error: { code: 'STALE_VERSION' } })
+    const blankReviewer = await writer.approveRevision({ ...approvalRequest(base), reviewer: '   ' })
+    expect(blankReviewer).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } })
+    const longReviewer = await writer.approveRevision({ ...approvalRequest(base), reviewer: 'x'.repeat(201) })
+    expect(longReviewer).toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } })
+
+    const rootless = new WorkbenchRevisionWriter(undefined, reader, { restrictedEdit: true })
+    expect(await rootless.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 20, 62)]))).toMatchObject({
+      status: 'rejected',
+      error: { code: 'CASE_NOT_FOUND' },
+    })
+    const blankRoot = new WorkbenchRevisionWriter('   ', reader, { restrictedEdit: true })
+    expect(await blankRoot.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 20, 62)]))).toMatchObject({
+      status: 'rejected',
+      error: { code: 'CASE_NOT_FOUND' },
+    })
+
+    const context = await reader.readCurrentRevisionContext(CASE, FIGURE)
+    vi.spyOn(reader, 'readCurrentRevisionContext').mockResolvedValueOnce({
+      ...context,
+      artifact: { ...context.artifact, pdir: { ...context.artifact.pdir, figures: [] } },
+    })
+    expect(await writer.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 20, 62)]))).toMatchObject({
+      status: 'rejected',
+      error: { code: 'ARTIFACT_UNREADABLE' },
+    })
+    const styleContext = await reader.readCurrentRevisionContext(CASE, FIGURE)
+    vi.spyOn(reader, 'readCurrentRevisionContext').mockResolvedValueOnce({
+      ...styleContext,
+      artifact: {
+        ...styleContext.artifact,
+        styleRef: { ...styleContext.artifact.styleRef, digest: '0'.repeat(64) },
+      },
+    })
+    expect(await writer.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 20, 62)]))).toMatchObject({
+      status: 'rejected',
+      error: { code: 'INVALID_INPUT' },
+    })
+  })
+
+  it('rejects semantic digest mismatches, invalid existing approval receipts, and handles snapshot failures and default reviewers', async () => {
+    const root = tempRoot('dsh-workbench-revision-approval-')
+    await prepareWorkbenchCaseRoot(root, ['utility-model-shell-spring.json'])
+    const reader = makeReader(root)
+    const writer = makeWriter(root, reader)
+    const base = await reader.readFigureSnapshot(CASE, FIGURE)
+    const semanticMismatch = await writer.approveRevision({
+      ...approvalRequest(base),
+      semanticDigest: '0'.repeat(64),
+    })
+    expect(semanticMismatch).toMatchObject({ status: 'stale', error: { code: 'STALE_VERSION' } })
+    const wrongKeyWriter = makeWriter(root, reader, { approvalKey: 'wrong-key' })
+    const badExisting = await wrongKeyWriter.approveRevision(approvalRequest(base))
+    expect(badExisting).toMatchObject({ status: 'rejected', error: { code: 'APPROVAL_REQUIRED' } })
+    vi.spyOn(reader, 'readFigureSnapshot').mockRejectedValueOnce(new Error('snapshot offline'))
+    const existingNoSnapshot = await writer.approveRevision(approvalRequest(base))
+    expect(existingNoSnapshot.status).toBe('applied')
+    expect(existingNoSnapshot.snapshot).toBeUndefined()
+
+    const applied = await writer.applyAnnotationPatch(patchRequest(base, [moveLabel(LABEL_0, 20, 62)]))
+    expect(applied.status).toBe('awaiting-approval')
+    const shadow = applied.snapshot as FigureCaseSnapshot
+    const approval = approvalRequest(shadow)
+    const { reviewer: _reviewer, ...withoutReviewer } = approval
+    vi.spyOn(reader, 'readFigureSnapshot').mockRejectedValueOnce(new Error('snapshot offline'))
+    const approved = await writer.approveRevision(withoutReviewer)
+    expect(approved.status).toBe('applied')
+    expect(approved.snapshot).toBeUndefined()
+  })
+
+  it('publishes panel revisions without a specification source and defaults delivery eligibility', async () => {
+    const root = tempRoot('dsh-workbench-revision-panel-')
+    await prepareWorkbenchCaseRoot(root, ['utility-model-shell-spring.json'])
+    const reader = makeReader(root)
+    const writer = makeWriter(root, reader)
+    const pointerPath = join(root, CASE, 'figure-sources', 'current', 'fig1.json')
+    const panelPath = join(root, CASE, 'figure-sources', 'current', 'fig1A.json')
+    const original = JSON.parse(readFileSync(pointerPath, 'utf8')) as {
+      sources: Record<string, unknown>
+    } & Record<string, unknown>
+    const { specification: _specification, ...sources } = original.sources
+    chmodSync(pointerPath, 0o644)
+    writeFileSync(panelPath, JSON.stringify({ ...original, panelSuffix: 'A', sources }), 'utf8')
+    rmSync(pointerPath)
+    const snapshot = await reader.readFigureSnapshot(CASE, FIGURE)
+    const applied = await writer.applyAnnotationPatch(patchRequest(snapshot, [moveLabel(LABEL_0, 20, 62)]))
+    expect(applied.status).toBe('awaiting-approval')
+    expect(applied.snapshot?.panelSuffix).toBe('A')
+    const revisedPointer = JSON.parse(readFileSync(panelPath, 'utf8')) as Record<string, unknown>
+    delete revisedPointer['deliveryEligible']
+    writeFileSync(panelPath, JSON.stringify(revisedPointer), 'utf8')
+    const approved = await writer.approveRevision(approvalRequest(applied.snapshot as FigureCaseSnapshot))
+    expect(approved.status).toBe('applied')
+    expect(approved.snapshot?.panelSuffix).toBe('A')
+  })
 })

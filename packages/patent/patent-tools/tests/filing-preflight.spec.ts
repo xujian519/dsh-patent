@@ -733,5 +733,17 @@ describe('createFilingPreflightProvider.auditDraft', () => {
     })
     expect(missing.formalBlockingPassed).toBe(false)
     expect(missing.notAssessed.find(item => item.id === 'figure-analysis')?.reason).toBe('artifact 解析失败')
+
+    const withExtras = provider.auditDraft({
+      draft,
+      acceptanceApplicationType: 'invention',
+      inputs: {
+        figureAnalysis: [{ figureNumber: 1, usable: true, components: [] }],
+        numeralTable: [],
+        figureContents: [],
+        missing: [],
+      },
+    })
+    expect(withExtras.formalBlockingPassed).toBe(true)
   })
 })

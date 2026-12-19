@@ -59,9 +59,7 @@ type LocationHint = {
   readonly view?: string
   readonly paragraph?: string
   readonly componentId?: ComponentId
-  readonly annotationId?: AnnotationId
-  readonly message?: string
-  readonly textHint?: string
+  readonly message: string
 }
 
 /** Resolved location plus explicit non-locatable reason. */
@@ -200,7 +198,6 @@ function resolveLocation(context: IssueContext, hint: LocationHint): ResolvedLoc
     ...(hint.numeral === undefined ? {} : { numeral: hint.numeral }),
     ...(hint.view === undefined ? {} : { viewId: hint.view as ViewId }),
     ...(hint.componentId === undefined ? {} : { componentId: hint.componentId }),
-    ...(hint.annotationId === undefined ? {} : { annotationId: hint.annotationId }),
   }
   if (context.duplicateFigureNumber) {
     return {
@@ -215,7 +212,7 @@ function resolveLocation(context: IssueContext, hint: LocationHint): ResolvedLoc
   const semantic = context.input.semantic
   const figure = context.figure
   let componentId = hint.componentId
-  let annotationId = hint.annotationId
+  let annotationId: AnnotationId | undefined
   let viewId = hint.view === undefined ? undefined : findViewId(figure, hint.view)
   if (componentId !== undefined) {
     const component = semantic.document.components.find(candidate => candidate.id === componentId)
@@ -226,9 +223,6 @@ function resolveLocation(context: IssueContext, hint: LocationHint): ResolvedLoc
         locationProblem: '部件已删除，问题可能过期',
       }
     }
-  }
-  if (annotationId !== undefined && figure?.annotations.some(candidate => candidate.id === annotationId) !== true) {
-    return { location, locatable: false, locationProblem: '标注已删除，问题可能过期' }
   }
   if (componentId === undefined && annotationId === undefined) {
     const numeral = hint.numeral?.trim()
@@ -242,7 +236,7 @@ function resolveLocation(context: IssueContext, hint: LocationHint): ResolvedLoc
     }
   }
   const mention = componentId === undefined && annotationId === undefined && viewId === undefined
-    ? mentionedObject(context, hint.message ?? '')
+    ? mentionedObject(context, hint.message)
     : undefined
   if (mention !== undefined) {
     if (mention.kind === 'component') {
@@ -260,8 +254,8 @@ function resolveLocation(context: IssueContext, hint: LocationHint): ResolvedLoc
       viewId = mention.id
     }
   }
-  if (componentId === undefined && annotationId === undefined && viewId === undefined && hint.textHint === undefined) {
-    const named = namedComponent(context, hint.message ?? '')
+  if (componentId === undefined && annotationId === undefined && viewId === undefined) {
+    const named = namedComponent(context, hint.message)
     if (named !== undefined) componentId = named.id
   }
   if (componentId !== undefined) {
@@ -288,7 +282,7 @@ function resolveLocation(context: IssueContext, hint: LocationHint): ResolvedLoc
   const region = regionFor(context, componentId, annotationId, viewId)
   const mergedLocation: FigureIssueLocation = {
     figureNumber,
-    ...(figureId === undefined ? {} : { figureId }),
+    figureId: context.input.figureId,
     ...(hint.numeral === undefined ? {} : { numeral: hint.numeral }),
     ...(viewId === undefined ? {} : { viewId }),
     ...(componentId === undefined ? {} : { componentId }),
@@ -381,10 +375,12 @@ function paragraphFromEvidence(
 ): string | undefined {
   const semantic = context.input.semantic
   const figure = context.figure
+  const annotations = figure === undefined ? [] : figure.annotations
+  const views = figure === undefined ? [] : figure.views
   const candidates = [
     ...(componentId === undefined ? [] : semantic.document.components.filter(component => component.id === componentId)),
-    ...(annotationId === undefined ? [] : (figure?.annotations ?? []).filter(annotation => annotation.id === annotationId)),
-    ...(viewId === undefined ? [] : (figure?.views ?? []).filter(view => view.id === viewId)),
+    ...(annotationId === undefined ? [] : annotations.filter(annotation => annotation.id === annotationId)),
+    ...(viewId === undefined ? [] : views.filter(view => view.id === viewId)),
   ]
   for (const candidate of candidates) {
     for (const evidence of candidate.evidence) {
@@ -477,8 +473,6 @@ function shapePoints(shape: Shape): Point[] {
       return [shape.origin]
     case 'path':
     case 'raw':
-      return []
-    default:
       return []
   }
 }

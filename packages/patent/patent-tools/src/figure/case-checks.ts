@@ -410,7 +410,7 @@ function partialSetConsistencyReport(
   if (report.duplicateFigureNumbers.length > 0) parts.push(`重复图号 ${String(report.duplicateFigureNumbers.length)} 个。`)
   if (status === 'failed') {
     parts.push('跨图一致性检查未通过。')
-  } else if (status === 'not_assessed') {
+  } else {
     parts.push('整案图面数据不完整，跨图一致性未评估。')
   }
   return {

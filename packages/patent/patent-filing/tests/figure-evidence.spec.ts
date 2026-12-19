@@ -1677,3 +1677,128 @@ describe('resolveFigureEvidence case-check gate', () => {
     }
   })
 })
+
+describe('evaluateFigureEvidence application type and localization branches', () => {
+  const base = artifact()
+  const v2WithType = (applicationType: 'invention' | 'utility_model'): VersionedDrawingArtifact => ({
+    ...base,
+    version: 2,
+    pdir: { document: { applicationType } },
+  }) as never
+
+  function evaluatedRecord(overrides: Record<string, unknown> = {}): FigureAcceptanceRecord {
+    return { ...record({ status: 'pending' }), ...overrides }
+  }
+
+  it('labels an unnumbered artifact read failure', async () => {
+    const outcome = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({ read: () => Promise.reject(new Error('boom')) }),
+      signal,
+    })
+    expect(outcome.warnings).toContain('验收记录不可读：boom')
+  })
+
+  it('reports application type mismatches and missing declaration', async () => {
+    const mismatch = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(
+          readResult(evaluatedRecord({ applicationType: 'utility_model' }), v2WithType('invention')),
+        ),
+      }),
+      signal,
+    })
+    expect(mismatch.summary?.issues).toContainEqual(
+      expect.objectContaining({ code: 'content-mismatch', check: 'applicationType' }),
+    )
+    expect(mismatch.summary?.issues.find(issue => issue.check === 'applicationType')?.message)
+      .toContain('申请类型 utility_model 与 artifact 的 PDIR 申请类型 invention 不一致')
+
+    const missing = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(readResult(evaluatedRecord(), v2WithType('utility_model'))),
+      }),
+      signal,
+    })
+    expect(missing.summary?.issues).toContainEqual(
+      expect.objectContaining({ code: 'not-assessed', check: 'applicationType' }),
+    )
+
+    const criteriaMismatch = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(readResult(
+          evaluatedRecord({ reviewCriteria: { delivery: { patentType: 'utility_model' } } }),
+          v2WithType('invention'),
+        )),
+      }),
+      signal,
+    })
+    expect(criteriaMismatch.summary?.issues).toContainEqual(
+      expect.objectContaining({ code: 'content-mismatch', check: 'applicationType' }),
+    )
+    expect(criteriaMismatch.summary?.issues.find(issue => issue.check === 'applicationType')?.message)
+      .toContain('交付复核申请类型 utility_model 与 artifact 的 PDIR 申请类型 invention 不一致')
+  })
+
+  it('keeps an already localized verification issue without duplicating the prefix', async () => {
+    const outcome = await evaluateFigureEvidence({
+      caseDir: '/tmp/case-1',
+      acceptanceRef,
+      sourcePaths: [],
+      gate: 'warning',
+      providers: providers({
+        read: () => Promise.resolve(readResult(evaluatedRecord(), base)),
+        verify: () => Promise.resolve({
+          checks: checks(),
+          consistent: true,
+          issues: [{ code: 'content-mismatch', check: 'renderCheck', message: '图 1：已有定位' }],
+        }),
+      }),
+      signal,
+    })
+    expect(outcome.warnings).toContain('附图证据：renderCheck：图 1：已有定位')
+  })
+})
+
+describe('resolveFigureEvidence case checks inconsistent without issues', () => {
+  it('synthesizes an issue when case checks are inconsistent with no findings', async () => {
+    const value = formalV2()
+    try {
+      const outcome = await resolveFigureEvidence(
+        input({ content: { abstract: [], claims: [], specification: [], figures: [value.svgPath] } }),
+        options({
+          figureEvidenceGate: 'warning',
+          workRoot: '/tmp',
+          figureCapabilities: () => providers({
+            read: () => Promise.resolve(readResult(record({ status: 'pending' }), value.v2)),
+            caseChecks: {
+              verify: () => Promise.resolve({ checks: caseChecks(), consistent: false, issues: [] }),
+            },
+          }),
+        }),
+        '/tmp/work',
+        signal,
+      )
+      expect(outcome.warnings).toContainEqual(
+        expect.stringContaining('按验收文件与图面事实重算的案级检查与验收记录不一致'),
+      )
+    } finally {
+      rmSync(value.dir, { recursive: true, force: true })
+    }
+  })
+})

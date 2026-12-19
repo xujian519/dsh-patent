@@ -137,6 +137,14 @@ describe('WorkbenchCaseReader', () => {
     })
   })
 
+  it('validates the current pointer when reading the current version by artifact reference', async () => {
+    const reader = new WorkbenchCaseReader(baseRoot)
+    const current = await reader.readFigureSnapshot('utility-model-shell-spring', 'fig-1')
+    const byRef = await reader.readFigureVersionSnapshot('utility-model-shell-spring', 'fig-1', current.artifactRef)
+    expect(byRef.artifactRef).toBe(current.artifactRef)
+    expect(byRef.artifactDigest).toBe(current.artifactDigest)
+  })
+
   it('rejects invalid case ids, path traversal, and cross-case artifact references', async () => {
     const reader = new WorkbenchCaseReader(baseRoot)
     await expect(reader.readCaseSummary('../../../etc/passwd')).rejects.toMatchObject({

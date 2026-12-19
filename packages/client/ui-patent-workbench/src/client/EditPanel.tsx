@@ -54,7 +54,7 @@ function MoveSection({
         <span>{t('edit.annotationLabel')}</span>
         <select
           className={css.select}
-          value={editor.activeAnnotationId ?? ''}
+          value={editor.activeAnnotationId}
           data-testid="edit-annotation"
           onChange={(event) => { editor.setAnnotationId(event.target.value) }}
         >

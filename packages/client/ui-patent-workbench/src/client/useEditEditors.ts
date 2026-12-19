@@ -66,7 +66,8 @@ export function useMoveEditor(
       const existing = previous === undefined ? undefined : annotations.find(annotation => String(annotation.id) === previous)
       if (preferred !== undefined && existing?.componentId !== preferred.componentId) return String(preferred.id)
       if (existing !== undefined) return String(existing.id)
-      return String((preferred ?? annotations[0])?.id ?? '')
+      const target = (preferred ?? annotations[0]) as EditableAnnotation
+      return String(target.id)
     })
   }, [annotations, selectedComponentId])
   const selectedAnnotation = annotations.find(annotation => String(annotation.id) === annotationId) ?? annotations[0]
@@ -184,7 +185,7 @@ export function useRenameEditor(
     setComponentId((previous) => {
       if (preferred !== undefined && String(preferred.id) !== previous) return String(preferred.id)
       if (previous !== undefined && components.some(component => String(component.id) === previous)) return previous
-      return String(components[0]?.id ?? '')
+      return String((components[0] as WorkbenchComponent).id)
     })
   }, [components, selectedComponentId])
   const activeComponentId = componentId ?? String(components[0]?.id ?? '')
@@ -201,7 +202,7 @@ export function useRenameEditor(
       return
     }
     setViewId(previous =>
-      previous !== undefined && views.some(view => String(view.id) === previous) ? previous : String(views[0]?.id ?? ''))
+      previous !== undefined && views.some(view => String(view.id) === previous) ? previous : String((views[0] as WorkbenchFigureView).id))
   }, [views])
   const activeViewId = viewId ?? String(views[0]?.id ?? '')
   const selectedView = views.find(view => String(view.id) === activeViewId) ?? views[0]

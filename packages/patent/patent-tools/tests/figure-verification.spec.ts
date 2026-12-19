@@ -136,6 +136,8 @@ type PdirSeedOptions = {
   readonly wrongSvgHash?: boolean
   /** Record one actual font file, making the environment reproducible. */
   readonly fonts?: boolean
+  /** PDIR document application type (defaults to invention). */
+  readonly applicationType?: 'invention' | 'utility_model'
 }
 
 /** Build a v2 artifact with one component, optional SVG evidence and a matching record. */
@@ -210,7 +212,7 @@ async function seedPdir(caseDir: string, options: PdirSeedOptions = {}) {
     document: {
       version: 1,
       caseId: caseDir as CaseId,
-      applicationType: 'invention',
+      applicationType: options.applicationType ?? 'invention',
       components: [{
         id: componentId,
         name: '壳体',
@@ -1283,4 +1285,107 @@ describe('v2 PDIR check builder', () => {
     }
   })
 
+})
+describe('buildFigureFormChecks finding mapping', () => {
+  it('maps not-assessed findings to manual severity and records assessment issues', () => {
+    const manualWithAdvisory = buildFigureFormChecks([
+      { check: 'figure-raster-container', message: '位图容器需人工确认', notAssessed: true },
+      { check: 'figure-wording', message: '非必需注释', advisory: true },
+    ], true)
+    expect(manualWithAdvisory.deliveryReview.status).toBe('not_assessed')
+    expect(manualWithAdvisory.deliveryReview.findings).toEqual([
+      expect.objectContaining({ check: 'figure-raster-container', severity: 'manual' }),
+      expect.objectContaining({ check: 'figure-wording', severity: 'advisory' }),
+    ])
+    expect(manualWithAdvisory.deliveryReview.assessmentIssues).toEqual([
+      expect.objectContaining({ code: 'not-assessed', check: 'figure-raster-container', message: '位图容器需人工确认' }),
+    ])
+    expect(manualWithAdvisory.deliveryReview.summary).toContain('1 项未评估')
+    expect(manualWithAdvisory.deliveryReview.summary).toContain('1 条提示')
+
+    const manualOnly = buildFigureFormChecks([
+      { check: 'figure-raster-container', message: '位图容器需人工确认', notAssessed: true },
+    ], true)
+    expect(manualOnly.deliveryReview.summary).toContain('1 项未评估')
+    expect(manualOnly.deliveryReview.summary).not.toContain('条提示')
+  })
+})
+describe('application type and content criteria verification', () => {
+  it('reports application type mismatches for record and delivery criteria and accepts a match', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const seeded = await seedPdir(caseDir, { svgText: BASIC_SVG, applicationType: 'utility_model' })
+      const delivery = buildFigureFormChecks(checkFigureDelivery(BASIC_SVG), true)
+      const base: FigureAcceptanceRecord = {
+        ...seeded.record,
+        checks: { ...seeded.record.checks, ...delivery },
+        applicationType: 'invention',
+      }
+      const mismatched = await verification().verify({ caseDir, artifact: seeded.artifact, record: base })
+      expect(mismatched.consistent).toBe(false)
+      expect(mismatched.issues).toContainEqual(expect.objectContaining({
+        code: 'content-mismatch',
+        check: 'applicationType',
+      }))
+
+      const matched: FigureAcceptanceRecord = { ...base, applicationType: 'utility_model' }
+      const matching = await verification().verify({ caseDir, artifact: seeded.artifact, record: matched })
+      expect(matching.consistent).toBe(true)
+      expect(matching.issues).not.toContainEqual(expect.objectContaining({ check: 'applicationType' }))
+
+      const criteriaMismatch: FigureAcceptanceRecord = {
+        ...matched,
+        reviewCriteria: { delivery: { patentType: 'invention' } },
+      }
+      const criteria = await verification().verify({ caseDir, artifact: seeded.artifact, record: criteriaMismatch })
+      expect(criteria.consistent).toBe(false)
+      expect(criteria.issues).toContainEqual(expect.objectContaining({
+        code: 'content-mismatch',
+        check: 'deliveryReview',
+      }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('reports an application type mismatch on a basic v2 record', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const seeded = await seedPdir(caseDir, { svgText: BASIC_SVG, confirmed: true, applicationType: 'utility_model' })
+      const delivery = buildFigureFormChecks(checkFigureDelivery(BASIC_SVG), true)
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        version: 2,
+        evidenceGrade: 'basic',
+        applicationType: 'invention',
+        checks: { ...seeded.record.checks, ...delivery },
+        reviewCriteria: { render: { minFontMm: 1 }, delivery: { patentType: 'invention' } },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(false)
+      expect(result.issues).toContainEqual(expect.objectContaining({
+        code: 'content-mismatch',
+        check: 'applicationType',
+      }))
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes recorded figure content into delivery verification', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const seeded = await seedPdir(caseDir, { svgText: BASIC_SVG })
+      const delivery = buildFigureFormChecks(checkFigureDelivery(BASIC_SVG), true)
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        checks: { ...seeded.record.checks, ...delivery },
+        content: { content: 'structure', source: 'vector', purpose: '结构示意图' },
+      }
+      const result = await verification().verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(true)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
 })

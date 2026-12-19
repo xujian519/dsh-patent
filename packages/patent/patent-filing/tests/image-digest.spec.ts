@@ -43,7 +43,11 @@ function encodePng(options: {
 }): Buffer {
   const bitDepth = options.bitDepth ?? 8
   const colorType = options.colorType ?? 6
-  const channels = colorType === 0 || colorType === 3 ? 1 : colorType === 2 ? 3 : colorType === 4 ? 2 : 4
+  let channels: number
+  if (colorType === 0 || colorType === 3) channels = 1
+  else if (colorType === 2) channels = 3
+  else if (colorType === 4) channels = 2
+  else channels = 4
   const sampleRows = options.pixels !== undefined
     ? options.pixels.map(row => [...row])
     : Array.from({ length: options.height }, (_, y) =>
@@ -89,7 +93,9 @@ function encodePng(options: {
         const da = Math.abs(estimate - left)
         const db = Math.abs(estimate - up)
         const dc = Math.abs(estimate - upperLeft)
-        predicted = da <= db && da <= dc ? left : db <= dc ? up : upperLeft
+        if (da <= db && da <= dc) predicted = left
+        else if (db <= dc) predicted = up
+        else predicted = upperLeft
       }
       out[index + 1] = (current - predicted) & 0xff
     }

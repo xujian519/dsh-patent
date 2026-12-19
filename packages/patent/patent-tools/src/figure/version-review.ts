@@ -585,9 +585,15 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
   else if (requiresProfessionalReview) status = 'requires-professional-review'
   else if (differences.length === 0) status = 'unchanged'
   else status = 'layout-only'
-  const summary = differences.length === 0
-    ? `版本复核：两版无差异${contradiction ? '（原始依据核验存在矛盾）' : ''}`
-    : `版本复核：${String(differences.length)} 项差异（技术变化 ${technicalChanged ? '是' : '否'}，需专业复核 ${requiresProfessionalReview ? '是' : '否'}）`
+  let summary: string
+  if (differences.length === 0) {
+    const contradictionSuffix = contradiction ? '（原始依据核验存在矛盾）' : ''
+    summary = `版本复核：两版无差异${contradictionSuffix}`
+  } else {
+    const technicalText = technicalChanged ? '是' : '否'
+    const reviewText = requiresProfessionalReview ? '是' : '否'
+    summary = `版本复核：${String(differences.length)} 项差异（技术变化 ${technicalText}，需专业复核 ${reviewText}）`
+  }
   return {
     caseId: input.caseId,
     figureId: input.figureId,

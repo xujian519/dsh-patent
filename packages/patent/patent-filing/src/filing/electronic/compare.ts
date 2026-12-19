@@ -297,9 +297,9 @@ function compareAbstractFigure(
   parsed: Awaited<ReturnType<typeof parseElectronicPackage>>,
   issues: ElectronicFilingIssue[],
 ): ElectronicFilingComparisonResult['abstractFigure'] {
-  const expected = draft.abstractFigure !== undefined
-    ? Number(draft.abstractFigure)
-    : draft.figureFiles.length > 0 ? 1 : undefined
+  let expected: number | undefined
+  if (draft.abstractFigure !== undefined) expected = Number(draft.abstractFigure)
+  else if (draft.figureFiles.length > 0) expected = 1
   const designations = parsed.requests.flatMap(request => request.abstractFigureNumber === undefined
     ? []
     : [{
@@ -583,11 +583,10 @@ export async function verifyElectronicFilingPackage(
   const unmeasured = issues.some(item => UNMEASURED_CODES.has(item.code))
     || figures.some(figure => figure.contentStatus === 'unmeasured')
     || abstractFigure.status === 'not_assessed'
-  const status: ElectronicFilingComparisonResult['status'] = definite.length > 0
-    ? 'failed'
-    : blockingIssues.length > 0 || unmeasured
-      ? 'not_assessed'
-      : 'passed'
+  let status: ElectronicFilingComparisonResult['status']
+  if (definite.length > 0) status = 'failed'
+  else if (blockingIssues.length > 0 || unmeasured) status = 'not_assessed'
+  else status = 'passed'
   const bookCodes = [
     ...ELECTRONIC_FILING_BOOKS.map(book => book.code),
     ...ELECTRONIC_FILING_REQUEST_BOOKS.filter(code => parsed.books.has(code)),

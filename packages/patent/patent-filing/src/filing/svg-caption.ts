@@ -136,17 +136,13 @@ function parseNumericLength(raw: string): number | undefined {
   if (match === null) return undefined
   const value = Number(group(match, 1))
   const unit = group(match, 2).toLowerCase()
-  const factor = unit === 'mm'
-    ? 96 / 25.4
-    : unit === 'cm'
-      ? 96 / 2.54
-      : unit === 'in'
-        ? 96
-        : unit === 'pt'
-          ? 96 / 72
-          : unit === 'pc'
-            ? 16
-            : 1
+  let factor: number
+  if (unit === 'mm') factor = 96 / 25.4
+  else if (unit === 'cm') factor = 96 / 2.54
+  else if (unit === 'in') factor = 96
+  else if (unit === 'pt') factor = 96 / 72
+  else if (unit === 'pc') factor = 16
+  else factor = 1
   return value * factor
 }
 
@@ -345,11 +341,15 @@ function estimateTextBounds(
   let emWidth = 0
   for (const char of text) {
     const code = char.charCodeAt(0)
-    emWidth += code >= 0x3400 && code <= 0x9fff ? 1 : /[A-Za-z0-9]/.test(char) ? 0.6 : 0.5
+    if (code >= 0x3400 && code <= 0x9fff) emWidth += 1
+    else if (/[A-Za-z0-9]/.test(char)) emWidth += 0.6
+    else emWidth += 0.5
   }
   emWidth *= font
   const anchor = presentationalValue(attributes, 'text-anchor')?.toLowerCase()
-  const startX = anchor === 'middle' ? x - emWidth / 2 : anchor === 'end' ? x - emWidth : x
+  let startX = x
+  if (anchor === 'middle') startX = x - emWidth / 2
+  else if (anchor === 'end') startX = x - emWidth
   const matrix = elementMatrix(ancestors, attributes)
   const corners = [
     transformPoint(matrix, startX, y - font * 0.8),
@@ -582,12 +582,12 @@ export function checkSvgCaptionEvidence(
 ): SvgCaptionCheckResult {
   const expectedNumber = options.expectedFigureNumber
   if (expectedNumber !== undefined && (!Number.isInteger(expectedNumber) || expectedNumber < 1)) {
-    throw new RangeError(`期望图号必须是正整数：${String(expectedNumber)}`)
+    throw /* plain-error: 公开核验函数的调用方契约要求正整数图号；违反时按文档 @throws RangeError 报错 */ new RangeError(`期望图号必须是正整数：${String(expectedNumber)}`)
   }
   const expectedRange = options.expectedFigureNumbers
   if (expectedRange !== undefined
     && (expectedRange.length === 0 || expectedRange.some(number => !Number.isInteger(number) || number < 1))) {
-    throw new RangeError('期望图号范围必须是非空正整数数组')
+    throw /* plain-error: 公开核验函数的调用方契约要求非空正整数图号数组；违反时按文档 @throws RangeError 报错 */ new RangeError('期望图号范围必须是非空正整数数组')
   }
   const expectedText = options.expectedCaption ?? (expectedNumber === undefined ? undefined : `图${String(expectedNumber)}`)
   const cleaned = svg.replace(COMMENT, '')
@@ -795,7 +795,7 @@ export function checkDeclaredCaptionEvidence(
 ): SvgCaptionCheckResult {
   const { expectedFigureNumber, expectedCaption, captionInImage, documentCarriesCaption, captionBinding } = options
   if (!Number.isInteger(expectedFigureNumber) || expectedFigureNumber < 1) {
-    throw new RangeError(`期望图号必须是正整数：${String(expectedFigureNumber)}`)
+    throw /* plain-error: 公开核验函数的调用方契约要求正整数图号；违反时按文档 @throws RangeError 报错 */ new RangeError(`期望图号必须是正整数：${String(expectedFigureNumber)}`)
   }
   const expectedText = expectedCaption ?? `图${String(expectedFigureNumber)}`
   const issues: SvgCaptionIssue[] = []

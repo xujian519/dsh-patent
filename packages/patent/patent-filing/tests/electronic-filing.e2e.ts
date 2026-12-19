@@ -13,11 +13,9 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
-import {
-  buildElectronicDeliveryReport,
-  findPython,
-  verifyElectronicFilingPackage,
-} from '@deepseek-ai/dsh-patent-filing'
+import { findPython } from '@deepseek-ai/dsh-patent-filing'
+import { buildElectronicDeliveryReport } from '../src/filing/electronic/delivery-report.ts'
+import { verifyElectronicFilingPackage } from '../src/filing/electronic/compare.ts'
 import { createPythonImageComparator } from '../src/filing/electronic/python-image-compare.ts'
 import { fixtureDocx } from './docx-fixture.ts'
 

@@ -68,26 +68,29 @@ function graphvizSample(input: GraphvizSampleInput): SampleDefinition {
       return {
         async run(iteration): Promise<SampleOutcome> {
           const filename = `gv-${String(iteration)}`
-          const outcome = input.engine === 'graphviz-wasm'
-            ? await renderWithVizWasm({
+          let outcome: Awaited<ReturnType<typeof renderWithVizWasm>>
+          if (input.engine === 'graphviz-wasm') {
+            outcome = await renderWithVizWasm({
               dot: input.dot,
               filename,
               format: 'svg',
               engine: input.scenario === 'large-flowchart-force' ? 'fdp' : 'dot',
               outputDir: setup.dir,
             })
-            : setup.host.dot === undefined
-              ? { ok: false as const, code: 'not_installed' as const, error: 'dot CLI not found' }
-              : await renderWithGraphviz(setup.subprocess, {
-                dot: input.dot,
-                filename,
-                format: 'svg',
-                engine: input.scenario === 'large-flowchart-force' ? 'fdp' : 'dot',
-                outputDir: setup.dir,
-              }, {
-                executable: setup.host.dot,
-                renderTimeoutMs: DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS,
-              })
+          } else if (setup.host.dot === undefined) {
+            outcome = { ok: false as const, code: 'not_installed' as const, error: 'dot CLI not found' }
+          } else {
+            outcome = await renderWithGraphviz(setup.subprocess, {
+              dot: input.dot,
+              filename,
+              format: 'svg',
+              engine: input.scenario === 'large-flowchart-force' ? 'fdp' : 'dot',
+              outputDir: setup.dir,
+            }, {
+              executable: setup.host.dot,
+              renderTimeoutMs: DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS,
+            })
+          }
           const ok = outcome.ok
           const checks: Record<string, boolean | number | string> = {
             rendered: ok,

@@ -25,6 +25,7 @@ import type {
   RelationId,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
+import { escapeRegExp } from '@deepseek-ai/dsh-value'
 import type { FigurePlan } from './plan.ts'
 import { specificationParagraphs } from './semantics/paragraphs.ts'
 
@@ -184,11 +185,6 @@ function matchesComponent(component: Component, ref: string): boolean {
     || normalized(component.name) === target
 }
 
-/** 转义正则元字符。 */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 /** 在文档组件里按引用找组件。 */
 function findComponent(components: readonly Component[], ref: string): Component | undefined {
   return components.find(component => matchesComponent(component, ref))
@@ -197,7 +193,9 @@ function findComponent(components: readonly Component[], ref: string): Component
 /** 组件标签（标号优先）。 */
 function componentLabel(component: Component): string {
   const numeral = component.numeral?.trim() ?? ''
-  return numeral === '' ? (component.name.trim() === '' ? String(component.id) : component.name.trim()) : numeral
+  if (numeral !== '') return numeral
+  const name = component.name.trim()
+  return name === '' ? String(component.id) : name
 }
 
 /** 收集对象证据。 */

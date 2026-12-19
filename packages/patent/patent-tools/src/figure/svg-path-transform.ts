@@ -31,7 +31,7 @@ const PATH_ARITY: Readonly<Record<string, CommandArity>> = {
 }
 
 /** 路径平移失败：命令未知、参数不足或引用未成对。 */
-export class SvgPathTransformError extends Error {
+export class SvgPathTransformError extends /* plain-error: 纯路径平移辅助模块的解析失败，调用方按类型识别 */ Error {
   /**
    * @param message - 具体原因与命令上下文。
    */

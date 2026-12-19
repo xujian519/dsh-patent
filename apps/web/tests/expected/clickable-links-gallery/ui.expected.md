@@ -8,6 +8,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: "Assemble the link gallery: write the report and styles, inspect the sources, and summarize. {{clock}}"
 - button "Copy"

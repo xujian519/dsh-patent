@@ -386,18 +386,15 @@ export function assessFigureContent(input: FigureContentAssessmentInput): Figure
   const decisive = findings.filter(finding => finding.advisory !== true)
   const failed = decisive.find(finding => finding.status === 'failed')
   const unassessed = decisive.find(finding => finding.status === 'not_assessed')
-  const status: FigureCheckStatus = failed !== undefined
-    ? 'failed'
-    : unassessed !== undefined
-      ? 'not_assessed'
-      : 'passed'
-  const reason = failed !== undefined
-    ? failed.message
-    : unassessed !== undefined
-      ? unassessed.message
-      : basis.length > 0
-        ? `${figureLabel}内容为 ${content}，来源 ${source}，有 ${String(basis.length)} 项可定位结构依据`
-        : `${figureLabel}内容为 ${content}，来源 ${source}`
+  let status: FigureCheckStatus
+  if (failed !== undefined) status = 'failed'
+  else if (unassessed !== undefined) status = 'not_assessed'
+  else status = 'passed'
+  let reason: string
+  if (failed !== undefined) reason = failed.message
+  else if (unassessed !== undefined) reason = unassessed.message
+  else if (basis.length > 0) reason = `${figureLabel}内容为 ${content}，来源 ${source}，有 ${String(basis.length)} 项可定位结构依据`
+  else reason = `${figureLabel}内容为 ${content}，来源 ${source}`
   return {
     ...(input.figureNumber === undefined ? {} : { figureNumber: input.figureNumber }),
     applicationType: input.applicationType,

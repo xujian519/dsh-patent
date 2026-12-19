@@ -19,6 +19,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - button "GitHub event received {{clock}}":
   - text: GitHub event received

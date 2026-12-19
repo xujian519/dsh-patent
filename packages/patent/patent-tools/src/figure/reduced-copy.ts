@@ -386,16 +386,19 @@ function measureSample(
   })
   const minGlyphHeightMm = heights.length === 0 ? undefined : Math.min(...heights)
   const sourceHasText = hasTextEvidence(context.preparedInner)
-  const glyphState: FigureMeasurementState = scan.texts.length > 0
-    ? 'measured'
-    : scan.unmeasured.length > 0 || sourceHasText ? 'not_assessed' : 'not_applicable'
+  let glyphState: FigureMeasurementState
+  if (scan.texts.length > 0) glyphState = 'measured'
+  else if (scan.unmeasured.length > 0 || sourceHasText) glyphState = 'not_assessed'
+  else glyphState = 'not_applicable'
   const solidMinStrokeMm = measureMinStrokeWidthMm(svg)
-  const lineState: FigureMeasurementState = solidMinStrokeMm !== undefined
-    ? 'measured'
-    : scan.unmeasured.length > 0 && !scan.shapes.some(shape => shape.stroked) ? 'not_assessed' : 'not_applicable'
-  const spacingState: FigureMeasurementState = scan.texts.length > 0
-    ? 'measured'
-    : scan.unmeasured.length > 0 || sourceHasText ? 'not_assessed' : 'not_applicable'
+  let lineState: FigureMeasurementState
+  if (solidMinStrokeMm !== undefined) lineState = 'measured'
+  else if (scan.unmeasured.length > 0 && !scan.shapes.some(shape => shape.stroked)) lineState = 'not_assessed'
+  else lineState = 'not_applicable'
+  let spacingState: FigureMeasurementState
+  if (scan.texts.length > 0) spacingState = 'measured'
+  else if (scan.unmeasured.length > 0 || sourceHasText) spacingState = 'not_assessed'
+  else spacingState = 'not_applicable'
   const terminalCount = scan.shapes.filter(shape => shape.role === TERMINAL_ROLE).length
   const minLabelGapMm = renderReport.labelGaps.length === 0
     ? undefined
@@ -448,10 +451,15 @@ function measureSample(
     terminalCount,
     unmeasured: scan.unmeasured,
   }
+  const outcomeStatus = (state: FigureMeasurementState): FigureCheckOutcome['status'] => {
+    if (state === 'measured') return 'passed'
+    if (state === 'not_applicable') return 'not_applicable'
+    return 'not_assessed'
+  }
   const outcomes: FigureCheckOutcome[] = [
-    { check: 'reduced-copy-glyph', status: glyphState === 'measured' ? 'passed' : glyphState === 'not_applicable' ? 'not_applicable' : 'not_assessed' },
-    { check: 'reduced-copy-line', status: lineState === 'measured' ? 'passed' : lineState === 'not_applicable' ? 'not_applicable' : 'not_assessed' },
-    { check: 'reduced-copy-spacing', status: spacingState === 'measured' ? 'passed' : spacingState === 'not_applicable' ? 'not_applicable' : 'not_assessed' },
+    { check: 'reduced-copy-glyph', status: outcomeStatus(glyphState) },
+    { check: 'reduced-copy-line', status: outcomeStatus(lineState) },
+    { check: 'reduced-copy-spacing', status: outcomeStatus(spacingState) },
   ]
   if (assessmentIssues.length > 0) outcomes.push({ check: 'reduced-copy-issues', status: 'not_assessed' })
   const status = aggregateFigureStatus(outcomes, findings.map(finding => ({
@@ -472,7 +480,7 @@ function measureSample(
 export function buildReducedCopySamples(input: ReducedCopySampleInput): ReducedCopySampleSet {
   const renderDpi = input.renderDpi ?? REDUCED_COPY_DEFAULT_DPI
   if (!Number.isFinite(renderDpi) || renderDpi <= 0) {
-    throw new RangeError(`renderDpi 必须为正的有限数：${String(renderDpi)}`)
+    throw /* plain-error: 渲染分辨率必须为正有限数，纯样张构建函数按文档契约抛 RangeError */ new RangeError(`renderDpi 必须为正的有限数：${String(renderDpi)}`)
   }
   const thresholds: ReducedCopyThresholds = input.thresholds ?? { basis: 'deployment', unit: 'mm' }
   const { geometry } = parseDrawingSvg(input.drawingSvg, '缩印样张：')
@@ -486,7 +494,7 @@ export function buildReducedCopySamples(input: ReducedCopySampleInput): ReducedC
   const { layout } = input
   for (const value of [layout.sourceWidthMm, layout.sourceHeightMm, layout.placedWidthMm, layout.placedHeightMm, layout.pageScale]) {
     if (!Number.isFinite(value) || value <= 0) {
-      throw new RangeError(`落版尺寸不可用：${String(value)}`)
+      throw /* plain-error: 落版尺寸必须为正有限数，纯样张构建函数按文档契约抛 RangeError */ new RangeError(`落版尺寸不可用：${String(value)}`)
     }
   }
   const params = paramsDigest(renderDpi, thresholds)

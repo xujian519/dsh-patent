@@ -338,11 +338,10 @@ function deriveFigureContent(
   const source = hasCadSource ? 'cad-model' : 'vector'
   const viewName = figureInput.view_name
   const description = figureInput.figure_description
-  const purpose = typeof viewName === 'string' && viewName.trim() !== ''
-    ? viewName.trim()
-    : typeof description === 'string' && description.trim() !== ''
-      ? description.trim()
-      : content
+  let purpose: string
+  if (typeof viewName === 'string' && viewName.trim() !== '') purpose = viewName.trim()
+  else if (typeof description === 'string' && description.trim() !== '') purpose = description.trim()
+  else purpose = content
   return { content, source, purpose }
 }
 

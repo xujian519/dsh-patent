@@ -13,6 +13,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: Give one concrete event sourcing example. {{clock}}
 - button "Copy"

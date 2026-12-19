@@ -601,15 +601,17 @@ export function buildFigureFormChecks(
   findings: readonly DeliveryFinding[],
   reviewed: boolean,
 ): { readonly deliveryReview: FigureCheckReport; readonly compliance: FigureCheckReport } {
-  const mapped = findings.map(finding => ({
-    check: finding.check,
-    severity: finding.notAssessed === true
-      ? 'manual' as const
-      : finding.advisory === true
-        ? 'advisory' as const
-        : 'blocking' as const,
-    message: finding.message,
-  }))
+  const mapped = findings.map((finding) => {
+    let severity: FigureFinding['severity']
+    if (finding.notAssessed === true) severity = 'manual'
+    else if (finding.advisory === true) severity = 'advisory'
+    else severity = 'blocking'
+    return {
+      check: finding.check,
+      severity,
+      message: finding.message,
+    }
+  })
   const blocking = mapped.filter(finding => finding.severity === 'blocking').length
   const manual = mapped.filter(finding => finding.severity === 'manual').length
   const advisory = mapped.length - blocking - manual
@@ -625,8 +627,12 @@ export function buildFigureFormChecks(
   }
   let deliveryReview: FigureCheckReport
   if (reviewed) {
+    let status: FigureCheckReport['status']
+    if (blocking > 0) status = 'failed'
+    else if (manual > 0) status = 'not_assessed'
+    else status = 'passed'
     deliveryReview = {
-      status: blocking > 0 ? 'failed' : manual > 0 ? 'not_assessed' : 'passed',
+      status,
       findings: mapped,
       assessmentIssues: mapped
         .filter(finding => finding.severity === 'manual')

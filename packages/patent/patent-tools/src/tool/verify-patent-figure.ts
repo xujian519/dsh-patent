@@ -531,14 +531,15 @@ async function verifyFigure(
   const artifactContent = acceptanceArtifact?.version === 2
     ? acceptanceArtifact.pdir.figures.find(figure => figure.id === acceptanceArtifact.figureId)?.content
     : undefined
-  const requestedContent: FigureContentIdentity | undefined = args.figure_content === undefined
-    ? undefined
-    : {
+  let requestedContent: FigureContentIdentity | undefined
+  if (args.figure_content !== undefined) {
+    requestedContent = {
       content: args.figure_content.content,
       source: args.figure_content.source,
       purpose: args.figure_content.purpose,
       ...(args.figure_content.photoExceptionConfirmed === true ? { photoExceptionConfirmed: true } : {}),
     }
+  }
   if (requestedContent !== undefined && artifactContent !== undefined
     && (requestedContent.content !== artifactContent.content
       || requestedContent.source !== artifactContent.source

@@ -187,9 +187,13 @@ function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyl
   const fill = element.fill === 'solid' ? '#000000' : 'none'
   const lineStyle = element.lineStyle ?? 'solid'
   const dash = DASH_PATTERNS[lineStyle]
-  const stroke = lineStyle === 'none'
-    ? ' stroke="none"'
-    : ` stroke="#000000"${dash === undefined ? '' : ` stroke-dasharray="${dash}"`} stroke-width="${fmt(strokeWidth)}"`
+  let stroke: string
+  if (lineStyle === 'none') {
+    stroke = ' stroke="none"'
+  } else {
+    const dashAttr = dash === undefined ? '' : ` stroke-dasharray="${dash}"`
+    stroke = ` stroke="#000000"${dashAttr} stroke-width="${fmt(strokeWidth)}"`
+  }
   const hatch = element.hatchGroup === undefined ? '' : ` data-dsh-hatch-group="${String(element.hatchGroup)}"`
   const attrs = ` fill="${fill}"${stroke}`
     + ` data-dsh-role="${element.role}"${hatch}${identity}`

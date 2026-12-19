@@ -245,11 +245,10 @@ function evaluateElectronicStage(
   const hasDefinite = comparisonStatus === 'failed' || issues.some(item => item.blocking && !UNMEASURED_CODES.has(item.code))
   const hasUnmeasured = comparisonStatus === 'not_assessed' || issues.some(item => UNMEASURED_CODES.has(item.code))
   const reviewAccepted = review?.decision === 'accepted' && manualReview?.boundToCurrentPackage === true
-  const status: 'passed' | 'failed' | 'not_assessed' = hasDefinite
-    ? 'failed'
-    : hasUnmeasured || !viewPresent || !reviewAccepted
-      ? 'not_assessed'
-      : 'passed'
+  let status: 'passed' | 'failed' | 'not_assessed'
+  if (hasDefinite) status = 'failed'
+  else if (hasUnmeasured || !viewPresent || !reviewAccepted) status = 'not_assessed'
+  else status = 'passed'
   return {
     status,
     issues,
@@ -284,9 +283,9 @@ function evaluateManualAbstractFigure(
 ): boolean {
   const attested = input.manualReview?.abstractFigureNumber
   if (attested === undefined) return false
-  const expected = input.draft.abstractFigure !== undefined
-    ? Number(input.draft.abstractFigure)
-    : input.draft.figureFiles.length > 0 ? 1 : undefined
+  let expected: number | undefined
+  if (input.draft.abstractFigure !== undefined) expected = Number(input.draft.abstractFigure)
+  else if (input.draft.figureFiles.length > 0) expected = 1
   if (!Number.isInteger(attested) || attested <= 0) {
     issues.push(issue('manual-abstract-figure-invalid', `人工核对的摘要附图图号 ${String(attested)} 不是正整数`))
     return false
@@ -437,7 +436,12 @@ export function renderElectronicDeliveryReport(report: ElectronicDeliveryReport)
     lines.push(`图${String(mapping.figureNumber)}：官方 ${mapping.officialFile ?? '缺失'} · 内容 ${mapping.contentStatus}`)
   }
   for (const item of report.issues) {
-    const where = item.file === undefined ? '' : ` [${item.file}${item.line === undefined ? '' : `:${String(item.line)}`}${item.node === undefined ? '' : ` ${item.node}`}]`
+    let where = ''
+    if (item.file !== undefined) {
+      const lineSuffix = item.line === undefined ? '' : `:${String(item.line)}`
+      const nodeSuffix = item.node === undefined ? '' : ` ${item.node}`
+      where = ` [${item.file}${lineSuffix}${nodeSuffix}]`
+    }
     lines.push(`  - ${item.blocking ? '❌' : '⚠️'} ${item.code}${where} ${item.message}`)
   }
   return lines.join('\n')

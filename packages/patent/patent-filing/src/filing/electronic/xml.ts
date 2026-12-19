@@ -305,11 +305,9 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
     }
     const match = /<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/i.exec(head)
     const declared = match?.[1]?.trim().toLowerCase()
-    encoding = declared === undefined
-      ? 'utf-8'
-      : declared === 'gb2312' || declared === 'gbk'
-        ? 'gb18030'
-        : declared
+    if (declared === undefined) encoding = 'utf-8'
+    else if (declared === 'gb2312' || declared === 'gbk') encoding = 'gb18030'
+    else encoding = declared
   }
   try {
     return new TextDecoder(encoding, { fatal: true }).decode(bytes)

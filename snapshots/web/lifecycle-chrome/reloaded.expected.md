@@ -9,6 +9,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: Reply with the single word LIGHTHOUSE and stop. {{clock}}
 - button "Copy"

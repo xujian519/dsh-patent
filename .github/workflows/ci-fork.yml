@@ -266,9 +266,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install python-docx
-        # Pinned to the version recorded in THIRD_PARTY_NOTICES.md.
-        run: python -m pip install python-docx==1.2.0
+      - name: Install Python libraries
+        # Pinned to the versions recorded in THIRD_PARTY_NOTICES.md.
+        run: python -m pip install python-docx==1.2.0 pillow==12.3.0
 
       - name: Real filing engine suites
         # vitest.e2e.config.ts retries provider failures; the filing engine is local

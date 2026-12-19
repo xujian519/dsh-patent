@@ -5,15 +5,15 @@ import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
-import {
-  buildElectronicDeliveryReport,
-  createVerifyPatentElectronicDeliveryTool,
-  renderElectronicDeliveryReport,
-  verifyElectronicFilingPackage,
-  type ElectronicDeliveryReport,
-} from '@deepseek-ai/dsh-patent-filing'
+import type { ElectronicDeliveryReport } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import { childElements, decodeXmlBytes, elementText, firstChildElement, inlineText, parseXmlDocument } from '../src/filing/electronic/xml.ts'
+import { verifyElectronicFilingPackage } from '../src/filing/electronic/compare.ts'
+import {
+  buildElectronicDeliveryReport,
+  renderElectronicDeliveryReport,
+} from '../src/filing/electronic/delivery-report.ts'
+import { createVerifyPatentElectronicDeliveryTool } from '../src/tool/verify-patent-electronic-delivery.ts'
 import { inspectImageBytes } from '../src/filing/image-digest.ts'
 import { parseRequestBook } from '../src/filing/electronic/parse-books.ts'
 import { createPythonImageComparator } from '../src/filing/electronic/python-image-compare.ts'

@@ -209,9 +209,11 @@ async function runBenchmark(options: CliOptions): Promise<BenchmarkReport> {
   for (const [index, sample] of selected.entries()) {
     process.stderr.write(`[${String(index + 1)}/${String(selected.length)}] ${sample.id} ... `)
     const measurement = await runSampleProcess(sample.id, repoRoot, options.runs)
-    const status = measurement.result.correct
-      ? `ok (${measurement.result.timingsMs.length} runs)`
-      : `FAILED${measurement.result.error === undefined ? '' : `: ${measurement.result.error}`}`
+    let status = `ok (${measurement.result.timingsMs.length} runs)`
+    if (!measurement.result.correct) {
+      const errorSuffix = measurement.result.error === undefined ? '' : `: ${measurement.result.error}`
+      status = `FAILED${errorSuffix}`
+    }
     process.stderr.write(`${status}\n`)
     raw.push(measurement)
   }

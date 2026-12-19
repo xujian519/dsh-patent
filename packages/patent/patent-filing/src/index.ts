@@ -43,12 +43,6 @@ export {
 } from './filing/engine.ts'
 export type * from './filing/engine.ts'
 export { evaluateFigureEvidence } from './filing/figure-evidence.ts'
-export {
-  checkDeclaredCaptionEvidence,
-  checkSvgCaptionEvidence,
-  parseCaptionFigureNumber,
-  svgHasCaptionEvidence,
-} from './filing/svg-caption.ts'
 export type {
   SvgCaptionBinding,
   SvgCaptionCheckOptions,
@@ -58,12 +52,6 @@ export type {
   SvgCaptionIssueCode,
   SvgCaptionStatus,
 } from './filing/svg-caption.ts'
-export {
-  parseDocxFigureCaptions,
-  readDocxDelivery,
-  readDocxFigurePreviews,
-  validateDocxFigureCaptions,
-} from './filing/docx-media.ts'
 export type {
   DocxDelivery,
   DocxFigureCaption,
@@ -74,11 +62,6 @@ export type {
   DocxInvalidFigureCaption,
   DocxMediaEntry,
 } from './filing/docx-media.ts'
-export {
-  inspectDocxFigures,
-  parseDocxRelationships,
-  validateDocxFigures,
-} from './filing/docx-figures.ts'
 export type {
   DocxDrawing,
   DocxFigureInspection,
@@ -90,7 +73,6 @@ export type {
   DocxStructureIssue,
   DocxStructureIssueCode,
 } from './filing/docx-figures.ts'
-export { inspectImageBytes } from './filing/image-digest.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
 export * from './filing/python.ts'
@@ -98,16 +80,7 @@ export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-pat
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
-export { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
 export type { VerifyPatentElectronicDeliveryToolOptions } from './tool/verify-patent-electronic-delivery.ts'
-export {
-  ELECTRONIC_ALLOWED_DIFFERENCES,
-  ELECTRONIC_FIELD_MAPPINGS,
-  ELECTRONIC_FILING_STANDARD,
-  ELECTRONIC_STANDARD_BLOCKERS,
-} from './filing/electronic/standard.ts'
-export { verifyElectronicFilingPackage } from './filing/electronic/compare.ts'
-export { buildElectronicDeliveryReport, renderElectronicDeliveryReport } from './filing/electronic/delivery-report.ts'
 export { PatentFilingError } from './types.ts'
 export type * from './types.ts'
 

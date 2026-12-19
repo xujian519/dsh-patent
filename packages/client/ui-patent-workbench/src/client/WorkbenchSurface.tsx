@@ -71,6 +71,15 @@ export type WorkbenchSurfaceProps = {
   readonly t: WorkbenchTranslate
 }
 
+function tabPanelProps(narrow: boolean, panel: NarrowPanel): Record<string, string> {
+  if (!narrow) return {}
+  return {
+    role: 'tabpanel',
+    id: `workbench-panel-${panel}`,
+    'aria-labelledby': `workbench-tab-${panel}`,
+  }
+}
+
 /**
  * Render the mobile tabs and the desktop/narrow panel layout.
  * @param props - View model and callback inputs.
@@ -105,13 +114,16 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
               data-testid={`mobile-panel-${key}`}
               onClick={() => { onSelectNarrowPanel(key) }}
               onKeyDown={(event) => {
-                const nextIndex = event.key === 'ArrowRight'
-                  ? (index + 1) % panels.length
-                  : event.key === 'ArrowLeft'
-                    ? (index - 1 + panels.length) % panels.length
-                    : event.key === 'Home'
-                      ? 0
-                      : event.key === 'End' ? panels.length - 1 : undefined
+                let nextIndex: number | undefined
+                if (event.key === 'ArrowRight') {
+                  nextIndex = (index + 1) % panels.length
+                } else if (event.key === 'ArrowLeft') {
+                  nextIndex = (index - 1 + panels.length) % panels.length
+                } else if (event.key === 'Home') {
+                  nextIndex = 0
+                } else if (event.key === 'End') {
+                  nextIndex = panels.length - 1
+                }
                 if (nextIndex === undefined) return
                 const next = (panels[nextIndex] as readonly [NarrowPanel, string])[0]
                 event.preventDefault()
@@ -128,7 +140,7 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
         {renderCases ? (
           <div
             className={css.panelSlot}
-            {...(narrow ? { role: 'tabpanel', id: 'workbench-panel-cases', 'aria-labelledby': 'workbench-tab-cases' } : {})}
+            {...tabPanelProps(narrow, 'cases')}
           >
             <CaseList
               cases={props.cases}
@@ -152,7 +164,7 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
         {renderFigure ? (
           <div
             className={css.panelSlot}
-            {...(narrow ? { role: 'tabpanel', id: 'workbench-panel-figure', 'aria-labelledby': 'workbench-tab-figure' } : {})}
+            {...tabPanelProps(narrow, 'figure')}
           >
             <FigureViewer
               summary={props.summary}
@@ -188,7 +200,7 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
         {renderIssues ? (
           <div
             className={css.panelSlot}
-            {...(narrow ? { role: 'tabpanel', id: 'workbench-panel-issues', 'aria-labelledby': 'workbench-tab-issues' } : {})}
+            {...tabPanelProps(narrow, 'issues')}
           >
             <IssuePanel
               summary={props.summary}

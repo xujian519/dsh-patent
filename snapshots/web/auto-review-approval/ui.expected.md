@@ -10,6 +10,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: Clean up the stale build log. {{clock}}
 - button "Copy"
@@ -40,6 +41,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: Clean up the stale build log. {{clock}}
 - button "Copy"

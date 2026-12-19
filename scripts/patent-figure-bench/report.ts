@@ -70,7 +70,12 @@ function measurementRecord(raw: RawMeasurement): MeasurementRecord {
   const latencyMs = result.timingsMs.length === 0 ? EMPTY_LATENCY : summarizeLatency(result.timingsMs)
   const treeMiB = bytesToMiB(raw.peakTreeRssBytes)
   const workerMiB = bytesToMiB(result.workerPeakRssBytes)
-  const peakMemoryMiB = treeMiB === null ? workerMiB : workerMiB === null ? treeMiB : Math.max(treeMiB, workerMiB)
+  let peakMemoryMiB: number | null
+  if (treeMiB !== null) {
+    peakMemoryMiB = workerMiB === null ? treeMiB : Math.max(treeMiB, workerMiB)
+  } else {
+    peakMemoryMiB = workerMiB
+  }
   return {
     sample: raw.sample.id,
     engine: raw.sample.engine,
@@ -231,6 +236,11 @@ function renderMeasurements(report: BenchmarkReport): string {
   for (const measurement of report.measurements) {
     const checkError = typeof measurement.checks['error'] === 'string' ? measurement.checks['error'] : undefined
     const failure = measurement.error ?? checkError
+    let correctness = 'yes'
+    if (!measurement.correct) {
+      const failureSuffix = failure === undefined ? '' : ` (${failure})`
+      correctness = `no${failureSuffix}`
+    }
     const cells = [
       measurement.sample,
       measurement.engine,
@@ -240,7 +250,7 @@ function renderMeasurements(report: BenchmarkReport): string {
       ms(measurement.runs === 0 ? null : measurement.latencyMs.p50Ms),
       ms(measurement.runs === 0 ? null : measurement.latencyMs.p95Ms),
       mib(measurement.peakMemoryMiB),
-      measurement.correct ? 'yes' : `no${failure === undefined ? '' : ` (${failure})`}`,
+      correctness,
     ]
     lines.push(`| ${cells.join(' | ')} |`)
   }

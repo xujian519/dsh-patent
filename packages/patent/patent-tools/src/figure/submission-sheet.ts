@@ -396,7 +396,7 @@ export function buildFigureSheet(input: FigureSheetInput): FigureSheetResult {
     const label = `第${String(index + 1)}幅`
     const caption = figure.input.caption
     if (caption !== undefined && figure.ownCaptions.length > 0) {
-      throw new RangeError(
+      throw /* plain-error: 源图已带可见图号时按拼版契约拒绝，抛 RangeError 报告原因 */ new RangeError(
         `${label}源图已带可见图号（${figure.ownCaptions.join('、')}）：不得重复标注；请移除源图图号或不再传入本幅图号`,
       )
     }
@@ -509,7 +509,10 @@ function sheetFigureRecord(args: {
     ...(innerCaptions.length > 0 ? innerCaptions : figure.ownCaptions),
     ...(caption === undefined ? [] : [caption]),
   ]
-  const captionRole = caption !== undefined ? 'page' : figure.ownCaptions.length > 0 ? 'in-image' : 'none'
+  let captionRole: FigureLayoutSummary['captionRole']
+  if (caption !== undefined) captionRole = 'page'
+  else if (figure.ownCaptions.length > 0) captionRole = 'in-image'
+  else captionRole = 'none'
   const layout = summarizeFigureLayout({
     role: 'main-page',
     pagePolicy: 'packed-sheet',

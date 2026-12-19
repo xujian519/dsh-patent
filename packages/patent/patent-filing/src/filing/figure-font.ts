@@ -185,7 +185,10 @@ export function evaluateFigureFontSamples(
     : { sourceRef: metric.layout.sourceRef, layoutDigest: metric.layout.layoutDigest }
   const baseFont = metric.fontSizeSource === 'not-measured' ? undefined : metric.paperFontSizeMm
   return FIGURE_FONT_SAMPLE_KINDS.map((kind): FigureFontSampleEvaluation => {
-    const scale = kind === 'original-size' ? 1 : kind === 'linear-two-thirds' ? 2 / 3 : abstractSampleScale(metric)
+    let scale: number
+    if (kind === 'original-size') scale = 1
+    else if (kind === 'linear-two-thirds') scale = 2 / 3
+    else scale = abstractSampleScale(metric)
     const base = {
       kind,
       unit: 'mm' as const,

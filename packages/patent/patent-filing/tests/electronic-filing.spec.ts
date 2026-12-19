@@ -7,16 +7,16 @@ import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
-import {
-  buildElectronicDeliveryReport,
-  createVerifyPatentElectronicDeliveryTool,
-  renderElectronicDeliveryReport,
-  verifyElectronicFilingPackage,
-  type ElectronicImageComparator,
-} from '@deepseek-ai/dsh-patent-filing'
+import type { ElectronicImageComparator } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import { fakeSubprocess, stdoutHandle } from './helpers.ts'
 import { parseXmlDocument } from '../src/filing/electronic/xml.ts'
+import { verifyElectronicFilingPackage } from '../src/filing/electronic/compare.ts'
+import {
+  buildElectronicDeliveryReport,
+  renderElectronicDeliveryReport,
+} from '../src/filing/electronic/delivery-report.ts'
+import { createVerifyPatentElectronicDeliveryTool } from '../src/tool/verify-patent-electronic-delivery.ts'
 import { fixtureDocx } from './docx-fixture.ts'
 
 const FIXTURE_ROOT = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'electronic-filing')

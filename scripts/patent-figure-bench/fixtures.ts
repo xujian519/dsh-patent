@@ -96,18 +96,28 @@ export function flowchartDot(nodeCount: number, fontName: string): string {
   const midpoint = Math.floor(nodeCount / 2)
   const steps: FlowchartStep[] = Array.from({ length: nodeCount }, (_, index) => {
     const terminal = index === 0 || index === nodeCount - 1
-    const label = index === 0
-      ? '开始'
-      : index === nodeCount - 1
-        ? '结束'
-        : `处理步骤${String(index)}：校验输入参数并记录结果`
-    const next: FlowchartStep['next'] = index === nodeCount - 1
-      ? []
-      : [{ id: `s${String(index + 1)}`, label: index % 7 === 0 ? '是' : index % 7 === 1 ? '否' : '继续' }]
+    let label: string
+    if (index === 0) label = '开始'
+    else if (index === nodeCount - 1) label = '结束'
+    else label = `处理步骤${String(index)}：校验输入参数并记录结果`
+    let next: FlowchartStep['next']
+    if (index === nodeCount - 1) {
+      next = []
+    } else {
+      let edgeLabel: string
+      if (index % 7 === 0) edgeLabel = '是'
+      else if (index % 7 === 1) edgeLabel = '否'
+      else edgeLabel = '继续'
+      next = [{ id: `s${String(index + 1)}`, label: edgeLabel }]
+    }
+    let shape: FlowchartStep['shape']
+    if (index === midpoint) shape = 'diamond'
+    else if (terminal) shape = 'ellipse'
+    else shape = 'box'
     return {
       id: `s${String(index)}`,
       label,
-      shape: index === midpoint ? 'diamond' : terminal ? 'ellipse' : 'box',
+      shape,
       next,
     }
   })
@@ -470,19 +480,14 @@ export function svgPixelSize(svg: string): { readonly widthPx: number; readonly 
     if (length === null) throw new Error(`SVG ${name} 无法换算：${match[1]}`)
     const value = Number(length[1])
     const unit = (length[2] as string).toLowerCase()
-    const factor = unit === '' || unit === 'px'
-      ? 1
-      : unit === 'pt'
-        ? 96 / 72
-        : unit === 'pc'
-          ? 16
-          : unit === 'in'
-            ? 96
-            : unit === 'mm'
-              ? 96 / 25.4
-              : unit === 'cm'
-                ? 96 / 2.54
-                : undefined
+    let factor: number | undefined
+    if (unit === '' || unit === 'px') factor = 1
+    else if (unit === 'pt') factor = 96 / 72
+    else if (unit === 'pc') factor = 16
+    else if (unit === 'in') factor = 96
+    else if (unit === 'mm') factor = 96 / 25.4
+    else if (unit === 'cm') factor = 96 / 2.54
+    else factor = undefined
     if (factor === undefined) throw new Error(`SVG ${name} 单位不受支持：${unit}`)
     return Math.ceil(value * factor)
   }

@@ -135,9 +135,8 @@ export function expectationsFromFigures(input: {
     }
   }
   if (input.abstractFigureNumber === undefined) {
-    return sortedFigures.length === 0
-      ? { drawings: [], ...(unmeasured === undefined ? {} : { unmeasured }) }
-      : undefined
+    if (sortedFigures.length > 0) return undefined
+    return { drawings: [], ...(unmeasured === undefined ? {} : { unmeasured }) }
   }
   const abstractFigure = byNumber.get(input.abstractFigureNumber)
   if (abstractFigure === undefined) return undefined
@@ -261,6 +260,7 @@ export function expectationsFromBuildFigures(input: {
   ]
   const drawings: DocumentFigureExpectation[] = order.map((entry, index) => {
     const metric = metricFor(entry.binding.figureNumber, entry.role)
+    const layoutFields = metric?.layout === undefined ? {} : { layoutDigest: metric.layout.layoutDigest }
     return {
       order: index,
       figureNumber: entry.binding.figureNumber,
@@ -271,7 +271,7 @@ export function expectationsFromBuildFigures(input: {
         heightMm: metric.placedHeightMm,
         areaWidthMm: metric.layout?.areaWidthMm ?? metric.placedWidthMm,
         areaHeightMm: metric.layout?.areaHeightMm ?? metric.placedHeightMm,
-        ...(metric.layout === undefined ? {} : { layoutDigest: metric.layout.layoutDigest }),
+        ...layoutFields,
       }),
       mediaSha256: entry.binding.preparedRasterSha256,
       ...(entry.binding.preparedImage === undefined ? {} : { image: entry.binding.preparedImage }),

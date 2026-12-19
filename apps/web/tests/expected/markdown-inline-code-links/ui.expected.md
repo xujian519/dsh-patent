@@ -7,6 +7,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: Show the local preview URL. {{clock}}
 - button "Copy"

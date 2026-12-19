@@ -34,9 +34,9 @@ function drawingXml(options: {
   readonly crop?: string
   readonly noExtent?: boolean
 }): string {
-  const blip = options.embed === undefined && options.link === undefined
-    ? ''
-    : `<a:blip ${options.embed === undefined ? `r:link="${options.link ?? ''}"` : `r:embed="${options.embed}"`}/>`
+  let blip = ''
+  if (options.embed !== undefined) blip = `<a:blip r:embed="${options.embed}"/>`
+  else if (options.link !== undefined) blip = `<a:blip r:link="${options.link}"/>`
   const extent = options.noExtent === true
     ? ''
     : `<wp:extent cx="${String(options.cx ?? 360_000)}" cy="${String(options.cy ?? 720_000)}"/>`

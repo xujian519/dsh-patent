@@ -264,11 +264,15 @@ export function useFigureSnapshot(
         ? await api.readFigureMedia(caseId, figureId, controller.signal)
         : await api.readFigureVersionMedia(caseId, figureId, artifactRef, controller.signal)
       if (isAborted(controller.signal)) return
-      setState(prev => !mediaResult.ok
-        ? { ...prev, key, mediaLoading: false, mediaError: mediaResult.error }
-        : !mediaMatchesSnapshot(snapshotResult.value, mediaResult.value)
-          ? { ...prev, key, mediaLoading: false, mediaError: { code: 'STALE_VERSION', message: '' } }
-          : { ...prev, key, mediaLoading: false, media: mediaResult.value })
+      setState((prev) => {
+        if (!mediaResult.ok) {
+          return { ...prev, key, mediaLoading: false, mediaError: mediaResult.error }
+        }
+        if (!mediaMatchesSnapshot(snapshotResult.value, mediaResult.value)) {
+          return { ...prev, key, mediaLoading: false, mediaError: { code: 'STALE_VERSION', message: '' } }
+        }
+        return { ...prev, key, mediaLoading: false, media: mediaResult.value }
+      })
     })()
     return () => {
       controller.abort()

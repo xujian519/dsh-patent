@@ -15,7 +15,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) {
     try {
       chmodSync(join(dir, 'locked.step'), 0o644)
-    } catch {
+    } catch (_cleanupFailed) {
       // File may not exist for this test; cleanup continues.
     }
     rmSync(dir, { recursive: true, force: true })

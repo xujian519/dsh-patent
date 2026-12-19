@@ -721,7 +721,9 @@ function parseAbstractSection(section: XmlElement, sectionPath: string, context:
  * @returns 摘要附图指定；未找到时缺省图号。
  */
 export function parseRequestBook(code: string, file: string, root: XmlElement, context: BookParseContext): ParsedRequestBook {
-  const expectedRoot = code === '110101' ? '发明专利请求书' : code === '120101' ? '实用新型专利请求书' : undefined
+  let expectedRoot: string | undefined
+  if (code === '110101') expectedRoot = '发明专利请求书'
+  else if (code === '120101') expectedRoot = '实用新型专利请求书'
   if (expectedRoot !== undefined && root.name !== expectedRoot) {
     addIssue(context.issues, 'request-root-unexpected', `请求书根元素应为 ${expectedRoot}，实际为 ${root.name}`, file, root.name, root.line)
   }

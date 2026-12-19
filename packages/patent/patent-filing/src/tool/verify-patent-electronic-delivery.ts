@@ -309,6 +309,14 @@ export function createVerifyPatentElectronicDeliveryTool(
           source: args.submission_receipt_source,
         }
       }
+      let verificationView: ElectronicDeliveryReportInput['verificationView']
+      if (args.verification_view !== undefined) {
+        verificationView = {
+          path: resolveViewPath(args.verification_view),
+          toolVersion: args.verification_view_tool_version ?? args.conversion_version,
+          ...(args.verification_view_kind === undefined ? {} : { kind: args.verification_view_kind }),
+        }
+      }
       const report = await buildElectronicDeliveryReport({
         draft,
         docxPath,
@@ -320,13 +328,7 @@ export function createVerifyPatentElectronicDeliveryTool(
           ...(args.conversion_platform === undefined ? {} : { platform: args.conversion_platform }),
           ...(args.conversion_at === undefined ? {} : { convertedAt: args.conversion_at }),
         },
-        ...(args.verification_view === undefined ? {} : {
-          verificationView: {
-            path: resolveViewPath(args.verification_view),
-            toolVersion: args.verification_view_tool_version ?? args.conversion_version,
-            ...(args.verification_view_kind === undefined ? {} : { kind: args.verification_view_kind }),
-          },
-        }),
+        ...(verificationView === undefined ? {} : { verificationView }),
         ...(manualReview === undefined ? {} : { manualReview }),
         ...(submissionReceipt === undefined ? {} : { submissionReceipt }),
         ...(args.expected_package_digest === undefined ? {} : { expectedPackageDigest: args.expected_package_digest }),

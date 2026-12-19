@@ -35,8 +35,6 @@ import {
   fileFingerprint,
   filingTextsFromDraft,
   findPython,
-  inspectImageBytes,
-  readDocxFigurePreviews,
   verifyFiling,
 } from '@deepseek-ai/dsh-patent-filing'
 import type {
@@ -46,6 +44,8 @@ import type {
   VerifyEngineOptions,
 } from '@deepseek-ai/dsh-patent-filing'
 import { readFigureDeliveryManifest } from '../src/filing/delivery-manifest.ts'
+import { readDocxFigurePreviews } from '../src/filing/docx-media.ts'
+import { inspectImageBytes } from '../src/filing/image-digest.ts'
 import { getEngineDir } from '../src/filing/assets.ts'
 import { resolveContentHygienePolicy } from '../src/filing/content-hygiene.ts'
 import { inspectFinalDocx, inspectFinalPdf } from './final-artifact.ts'
@@ -496,8 +496,7 @@ describe.skipIf(interpreter === undefined)('filing engine end to end', () => {
       expect(metrics[1]?.placedWidthMm).toBeCloseTo(146.51, 2)
       expect(metrics[1]?.placedHeightMm).toBeCloseTo(219.76, 2)
       expect(metrics[1]?.layout?.areaWidthMm).toBeCloseTo(146.5086, 3)
-      expect(metrics[1]?.layout?.areaHeightMm).toBeGreaterThan(246)
-      expect(metrics[1]?.layout?.areaHeightMm).toBeLessThan(247)
+      expect(metrics[1]?.layout?.areaHeightMm).toBeCloseTo(245, 2)
       expect(metrics[1]?.layout?.sourceWidthMm).toBeCloseTo(metrics[1]!.source.widthMm, 4)
       expect(metrics[1]?.layout?.sourceHeightMm).toBeCloseTo(metrics[1]!.source.heightMm, 4)
       expect(metrics[1]?.layout?.sourceRef).toBe(metrics[0]?.layout?.sourceRef)

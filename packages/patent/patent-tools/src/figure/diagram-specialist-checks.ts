@@ -611,7 +611,7 @@ function checkCircuitDiagram(context: CheckContext, input: DiagramSpecialtyInput
   const componentName = new Map<string, string>()
   const connections = context.figure.relations.map((id) => {
     const relation = context.relations.get(String(id))
-    if (relation === undefined) throw new Error(`missing relation ${String(id)}`)
+    if (relation === undefined) throw /* plain-error: compiled PDIR-S 的关系索引与图引用一致；此处未命中表示内部不变量被破坏 */ new Error(`missing relation ${String(id)}`)
     return relation
   })
   const connected = new Set<string>()
@@ -763,7 +763,7 @@ function checkPlotDiagram(context: CheckContext): void {
 export function checkDiagramSpecialty(input: DiagramSpecialtyInput): DiagramSpecialtyReport {
   const figure = input.pdir.figures.find(candidate => candidate.id === input.figureId)
   if (figure === undefined) {
-    throw new Error(`PDIR 中没有图 ${String(input.figureId)}`)
+    throw /* plain-error: 纯检查器按调用方给出的图号在 PDIR 中查找，未命中时按契约报错 */ new Error(`PDIR 中没有图 ${String(input.figureId)}`)
   }
   const components = new Map<string, Component>(
     [...componentIndex(input.pdir.document)].map(([key, value]) => [key, value]),

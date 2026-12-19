@@ -8,6 +8,7 @@
     - tab "Trajectory"
     - tab "Deliverables"
     - tab "Teams"
+    - tab "Figure workbench"
   - button "More conversation views"
 - text: Show the Markdown image policy. {{clock}}
 - button "Copy"

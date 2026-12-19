@@ -97,19 +97,19 @@ function kindLabel(kind: ReducedCopySampleKind): string {
  * @throws RangeError 复核人或时间为空、或批准时存在未量测/阻断样张时。
  */
 export function createReducedCopyConfirmation(input: ReducedCopyConfirmationInput): ReducedCopyConfirmation {
-  if (input.reviewer.trim() === '') throw new RangeError('复核人不能为空')
-  if (input.reviewedAt.trim() === '') throw new RangeError('复核时间不能为空')
+  if (input.reviewer.trim() === '') throw /* plain-error: 人工确认工厂对空复核人按文档契约抛 RangeError */ new RangeError('复核人不能为空')
+  if (input.reviewedAt.trim() === '') throw /* plain-error: 人工确认工厂对空复核时间按文档契约抛 RangeError */ new RangeError('复核时间不能为空')
   const { sampleSet } = input
   if (input.decision === 'approved') {
     const unmeasured = sampleSet.samples.filter(sample => sample.status === 'not_assessed')
     if (unmeasured.length > 0) {
-      throw new RangeError(
+      throw /* plain-error: 存在未量测样张时按确认契约拒绝，抛 RangeError 报告原因 */ new RangeError(
         `存在未量测样张（${unmeasured.map(sample => kindLabel(sample.kind)).join('、')}），不能确认通过：未量测不得冒充通过`,
       )
     }
     const failed = sampleSet.samples.filter(sample => sample.status === 'failed')
     if (failed.length > 0) {
-      throw new RangeError(
+      throw /* plain-error: 存在阻断级样张发现时按确认契约拒绝，抛 RangeError 报告原因 */ new RangeError(
         `样张存在阻断级发现（${failed.map(sample => kindLabel(sample.kind)).join('、')}），不能确认通过，请先修正图面`,
       )
     }
@@ -241,9 +241,13 @@ export function reducedCopyCheckReport(
     }
   }
   const allNotApplicable = sampleSet.samples.every(sample => sample.status === 'not_applicable')
+  let reducedCopyStatus: FigureCheckOutcome['status']
+  if (assessmentIssues.length > 0) reducedCopyStatus = 'not_assessed'
+  else if (allNotApplicable) reducedCopyStatus = 'not_applicable'
+  else reducedCopyStatus = 'passed'
   const outcomes: FigureCheckOutcome[] = [{
     check: 'reduced-copy',
-    status: assessmentIssues.length > 0 ? 'not_assessed' : allNotApplicable ? 'not_applicable' : 'passed',
+    status: reducedCopyStatus,
   }]
   const status = aggregateFigureStatus(outcomes, findings)
   const blocking = findings.filter(finding => finding.severity === 'blocking').length

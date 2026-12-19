@@ -427,9 +427,12 @@ async function annotateStructureVisibility(
       // 脚本在有几何依据时写入逐视图射线消隐结论；没有注入外部 HLR 端口时保留
       // 这份结论，缺失或非法值仍按 not_assessed 处理，绝不把未核对写成可见。
       const reported = anchor.visibility
-      const visibility = probe === undefined
-        ? (reported === 'visible' || reported === 'occluded' ? reported : 'not_assessed')
-        : await probe({ view: view.name, model: anchor.model, point3d: anchor.point3d, modelPaths })
+      let visibility: StructureAnchorVisibility
+      if (probe === undefined) {
+        visibility = reported === 'visible' || reported === 'occluded' ? reported : 'not_assessed'
+      } else {
+        visibility = await probe({ view: view.name, model: anchor.model, point3d: anchor.point3d, modelPaths })
+      }
       anchor.view = view.name
       anchor.visibility = visibility
       if (visibility === 'occluded') {

@@ -5645,6 +5645,10 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
           "type": "boolean",
           "description": "是否画网格线，默认 false"
         },
+        "data_source": {
+          "type": "string",
+          "description": "曲线数据来源（领域复核依据）"
+        },
         "width_mm": {
           "type": "number",
           "description": "画布宽（毫米），默认 120"

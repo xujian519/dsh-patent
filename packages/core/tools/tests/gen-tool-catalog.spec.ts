@@ -56,7 +56,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'stagehand_screenshot', 'stagehand_tabs', 'str_replace_editor', 'subagent', 'subagent_oar', 'team_task_create',
       'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list', 'terminal_open',
       'terminal_read', 'terminal_send', 'terminal_signal', 'todo_write', 'triz', 'triz_contradiction_analysis',
-      'update_goal', 'user_terminal_list', 'user_terminal_read', 'validate_specification', 'verify_deliverable', 'verify_patent_figure',
+      'update_goal', 'user_terminal_list', 'user_terminal_read', 'validate_specification', 'verify_deliverable', 'verify_patent_electronic_delivery', 'verify_patent_figure',
       'verify_patent_filing', 'video_assemble', 'video_deliver', 'video_project', 'wait_agent', 'web_fetch',
       'web_search', 'workbench_link_patent_case', 'write',
     ])

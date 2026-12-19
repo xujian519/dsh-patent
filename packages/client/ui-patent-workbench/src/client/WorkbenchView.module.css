@@ -10,6 +10,8 @@
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 20px;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
 .layout {
@@ -234,6 +236,7 @@
 .badge {
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
   color: var(--dsw-alias-state-business-primary);
   font-size: 11px;
@@ -339,6 +342,7 @@
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
   color: var(--dsw-alias-label-primary);
   font-size: 11px;
@@ -415,7 +419,7 @@
 
 .approvedLine {
   margin: 0;
-  color: var(--dsw-alias-state-success-primary, #1a7f37);
+  color: var(--dsw-alias-state-success-primary);
   font-size: 12px;
   line-height: 18px;
 }
@@ -509,7 +513,7 @@
   overflow: auto;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
-  background: #ffffff;
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .previewFrame {
@@ -532,7 +536,7 @@
   overflow: auto;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
-  background: #ffffff;
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .canvasInner {
@@ -606,18 +610,19 @@
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: round;
   font-size: 11px;
   line-height: 16px;
 }
 
 .statusPassed {
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #1a7f37) 12%, transparent);
-  color: var(--dsw-alias-state-success-primary, #1a7f37);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
 }
 
 .statusFailed {
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf222e) 12%, transparent);
-  color: var(--dsw-alias-state-error-primary, #cf222e);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .statusNeutral {
@@ -673,7 +678,7 @@
 .specText {
   margin: 0;
   padding: 4px 8px;
-  border-left: 2px solid var(--dsw-alias-border-l2);
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;

@@ -23,7 +23,6 @@
     "packages/patent/patent-core/src/atoms/handlers/builtin/citation.ts|packages/patent/patent-tools/src/atoms/slop-gate.ts",
     "packages/patent/patent-core/src/atoms/handlers/builtin/claim-strategy.ts|packages/patent/patent-tools/src/atoms/tighten.ts",
     "packages/patent/patent-core/src/atoms/handlers/builtin/compare.ts|packages/patent/patent-core/src/atoms/handlers/builtin/draft.ts",
-    "packages/patent/patent-core/src/atoms/handlers/builtin/compare.ts|packages/patent/patent-core/src/atoms/handlers/builtin/extract.ts",
     "packages/patent/patent-core/src/atoms/handlers/builtin/compare.ts|packages/patent/patent-core/src/atoms/handlers/builtin/reason.ts",
     "packages/patent/patent-core/src/atoms/handlers/builtin/compare.ts|packages/patent/patent-core/src/atoms/handlers/builtin/search.ts",
     "packages/patent/patent-core/src/atoms/handlers/builtin/draft.ts|packages/patent/patent-core/src/atoms/handlers/builtin/extract.ts",

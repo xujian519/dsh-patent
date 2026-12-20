@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, {
+  createUserMessage,
   LlmAdapter,
   LlmError,
   type GenerateOptions,
@@ -62,18 +63,15 @@ describe('LLM request admission', () => {
       }
     })
 
-    const chunks = await collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] }))
+    await expect(collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] })))
+      .rejects.toMatchObject({
+        code: 'REQUEST_BLOCKED',
+        message: 'case policy denied this request',
+      })
 
     expect(observed?.provider).toBe('route')
     expect(observed?.model).toBe('m')
     expect(adapters.get('route')?.requests).toHaveLength(0)
-    expect(chunks).toEqual([{
-      type: 'finish',
-      reason: {
-        kind: 'error',
-        failure: { code: 'REQUEST_BLOCKED', message: 'case policy denied this request' },
-      },
-    }])
   })
 
   it('checks the provider route produced by an llm/stream router', async () => {
@@ -150,7 +148,8 @@ describe('LLM request admission', () => {
       calls.push('third')
     })
 
-    await collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] }))
+    await expect(collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] })))
+      .rejects.toMatchObject({ code: 'REQUEST_BLOCKED', message: 'second listener denied' })
 
     expect(calls).toEqual(['first', 'second'])
     expect(adapters.get('route')?.requests).toHaveLength(0)
@@ -162,15 +161,69 @@ describe('LLM request admission', () => {
       throw LlmError.fromFailure({ code: 'REQUEST_BLOCKED', message: 'admission unavailable' })
     })
 
-    const chunks = await collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] }))
+    await expect(collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] })))
+      .rejects.toMatchObject({ code: 'REQUEST_BLOCKED', message: 'admission unavailable' })
 
     expect(adapters.get('route')?.requests).toHaveLength(0)
-    expect(chunks).toEqual([{
+  })
+
+  it('does not dispatch after the request is cancelled while admission is waiting', async () => {
+    const { ctx, adapters } = await setup()
+    const controller = new AbortController()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    ctx.on('llm/request-admission', async (request) => {
+      expect(request.signal).toBe(controller.signal)
+      entered.resolve(undefined)
+      await release.promise
+    })
+    const chunksPromise = collect(ctx.llm.stream({
+      provider: 'route',
+      model: 'm',
+      messages: [],
+      signal: controller.signal,
+    }))
+    await entered.promise
+    controller.abort(new DOMException('cancelled during admission', 'AbortError'))
+    release.resolve(undefined)
+
+    const chunks = await chunksPromise
+
+    expect(chunks).toMatchObject([{
       type: 'finish',
       reason: {
-        kind: 'error',
-        failure: { code: 'REQUEST_BLOCKED', message: 'admission unavailable' },
+        kind: 'aborted',
+        failure: { message: 'cancelled during admission' },
       },
     }])
+    expect(adapters.get('route')?.requests).toHaveLength(0)
+  })
+
+  it('passes an immutable detached request to direct-call admission listeners', async () => {
+    const { ctx, adapters } = await setup()
+    const original: GenerateOptions = {
+      provider: 'route',
+      model: 'm',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'original' }], source: { kind: 'user' } })],
+    }
+    let observed = false
+    ctx.on('llm/request-admission', (request) => {
+      observed = true
+      expect(() => {
+        (request as { provider: string }).provider = 'changed'
+      }).toThrow(TypeError)
+      const messages = request.messages
+      expect(() => messages.push(
+        createUserMessage({ content: [{ type: 'text', text: 'injected' }], source: { kind: 'user' } }),
+      )).toThrow(TypeError)
+    })
+
+    await collect(ctx.llm.stream(original))
+
+    expect(observed).toBe(true)
+    expect(original.provider).toBe('route')
+    expect(original.messages).toHaveLength(1)
+    expect(adapters.get('route')?.requests[0]).toMatchObject({ provider: 'route', model: 'm' })
+    expect(adapters.get('route')?.requests[0]?.messages).toEqual(original.messages)
   })
 })

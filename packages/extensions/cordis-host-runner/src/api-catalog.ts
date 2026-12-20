@@ -7765,8 +7765,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'llm/request-admission',
     mode: 'serial',
     signature: '\'llm/request-admission\'( this: LlmRuntime, request: Readonly<GenerateOptions>, ): LlmRequestDenial | undefined | Promise<LlmRequestDenial | undefined>',
-    summary: 'Final serial veto before one adapter receives a routed model request.',
-    description: 'Final serial veto before one adapter receives a routed model request. Runs after llm/stream routing and model defaults are fixed, before file and image projection or adapter I/O. Each listener reads the request and returns undefined to allow later listeners to run, or a denial to stop admission. Listeners cannot rewrite the request. Throwing also prevents adapter dispatch.',
+    summary: 'Final serial veto before one adapter stream receives a routed model request.',
+    description: 'Final serial veto before one adapter stream receives a routed model request. Runs after llm/stream routing and model defaults are fixed, before file and image projection or adapter stream dispatch. Each listener reads the request and returns undefined to allow later listeners to run, or a denial to stop admission. Listeners cannot rewrite the request. Throwing also prevents adapter dispatch.',
     parameters: [{ name: 'request', description: 'final routed request; loop-built requests are deep-frozen.' }],
   },
   {
@@ -11467,7 +11467,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRequestDenial',
-    declaration: 'export interface LlmRequestDenial {\n    readonly failure: LlmFailure;\n}',
+    declaration: 'export interface LlmRequestDenial {\n    readonly failure: LlmFailure & {\n        readonly code: \'REQUEST_BLOCKED\';\n    };\n}',
   },
   {
     name: 'LlmRequestPurpose',

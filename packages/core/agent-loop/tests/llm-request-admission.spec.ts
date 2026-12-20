@@ -42,17 +42,34 @@ describe('Agent LLM request admission', () => {
       model: 'mock',
     })
     let observedSession: string | undefined
+    let recoveryCalls = 0
     ctx.on('llm/request-admission', async (request) => {
       observedSession = request.sessionId
       return {
         failure: { code: 'REQUEST_BLOCKED', message: 'blocked by admission test' },
       }
     })
+    ctx.on('agent/request-error', async () => {
+      recoveryCalls += 1
+      return { kind: 'retry' }
+    })
 
     await send(agent, 'do not leave this process')
 
     expect(observedSession).toBe(agent.session.id)
     expect(adapter.requests).toHaveLength(0)
+    expect(recoveryCalls).toBe(0)
+    const events = agent.session.snapshotEvents()
+    expect(events.some(event => event.type === 'assistant/message')).toBe(false)
+    expect(events.findLast(event => event.type === 'turn/end')).toMatchObject({
+      type: 'turn/end',
+      data: {
+        reason: {
+          kind: 'error',
+          error: { code: 'REQUEST_BLOCKED', message: 'blocked by admission test' },
+        },
+      },
+    })
   })
 
   it('rechecks every Agent retry before each provider attempt', async () => {

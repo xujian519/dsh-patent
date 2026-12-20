@@ -290,6 +290,84 @@ describe('useRevisionCommands', () => {
     unmount()
   })
 
+  it('aborts an in-flight edit when the same figure advances to a new immutable version', async () => {
+    const first = makeEditableSnapshot()
+    const second = makeEditableSnapshot({
+      artifactRef: `drawing_artifact@${'b'.repeat(64)}`,
+      artifactDigest: 'e'.repeat(64),
+      svgSha256: 'f'.repeat(64),
+    })
+    const pending = deferred<WorkbenchApiResult<AnnotationPatchResult>>()
+    const apply = vi.fn<WorkbenchApi['applyAnnotationPatch']>(() => pending.promise)
+    const api = makeApi({ overrides: { applyAnnotationPatch: apply } })
+    const selectVersion = vi.fn()
+    const onRefresh = vi.fn()
+    const { result, rerender, unmount } = renderHook(
+      ({ snapshot }: { snapshot: FigureCaseSnapshot }) => useRevisionCommands({
+        api,
+        snapshot,
+        selectionKey: `${String(snapshot.caseId)}\0${String(snapshot.figureId)}`,
+        restrictedEditAvailable: true,
+        selectVersion,
+        onRefresh,
+      }),
+      { initialProps: { snapshot: first } },
+    )
+    act(() => { result.current.apply([]) })
+    await waitFor(() => { expect(result.current.busy).toBe(true) })
+    const signal = apply.mock.calls[0]?.[1]
+    expect(signal?.aborted).toBe(false)
+    rerender({ snapshot: second })
+    await waitFor(() => { expect(result.current.busy).toBe(false) })
+    expect(signal?.aborted).toBe(true)
+    pending.resolve({ ok: true, value: patchResult({ status: 'awaiting-approval', artifactDigest: first.artifactDigest }) })
+    await act(async () => { await Promise.resolve() })
+    expect(result.current.feedback).toBeUndefined()
+    expect(onRefresh).not.toHaveBeenCalled()
+
+    apply.mockResolvedValueOnce({ ok: true, value: patchResult({ status: 'awaiting-approval', artifactDigest: second.artifactDigest }) })
+    act(() => { result.current.apply([]) })
+    await waitFor(() => { expect(result.current.feedback?.artifactDigest).toBe(second.artifactDigest) })
+    expect(apply.mock.calls[1]?.[0]).toMatchObject({
+      artifactRef: second.artifactRef,
+      artifactDigest: second.artifactDigest,
+      svgSha256: second.svgSha256,
+    })
+    unmount()
+  })
+
+  it('ignores an approval response aborted by a selection-key change', async () => {
+    const snapshot = makeEditableSnapshot()
+    const pending = deferred<WorkbenchApiResult<AnnotationPatchResult>>()
+    const approve = vi.fn<WorkbenchApi['approveRevision']>(() => pending.promise)
+    const api = makeApi({ overrides: { approveRevision: approve } })
+    const selectVersion = vi.fn()
+    const onRefresh = vi.fn()
+    const { result, rerender, unmount } = renderHook(
+      ({ selectionKey }: { selectionKey: string }) => useRevisionCommands({
+        api,
+        snapshot,
+        selectionKey,
+        restrictedEditAvailable: true,
+        selectVersion,
+        onRefresh,
+      }),
+      { initialProps: { selectionKey: 'case-a\0fig-1' } },
+    )
+    act(() => { result.current.approve() })
+    await waitFor(() => { expect(result.current.busy).toBe(true) })
+    const signal = approve.mock.calls[0]?.[1]
+    expect(signal?.aborted).toBe(false)
+    rerender({ selectionKey: 'case-a\0fig-2' })
+    await waitFor(() => { expect(result.current.busy).toBe(false) })
+    expect(signal?.aborted).toBe(true)
+    pending.resolve({ ok: true, value: patchResult({ status: 'applied', artifactDigest: snapshot.artifactDigest }) })
+    await act(async () => { await Promise.resolve() })
+    expect(result.current.feedback).toBeUndefined()
+    expect(onRefresh).not.toHaveBeenCalled()
+    unmount()
+  })
+
   it('reports patch failures, rejections, stale results, and successful feedback', async () => {
     const snapshot = makeEditableSnapshot()
     const selectVersion = vi.fn()
@@ -609,6 +687,38 @@ describe('useWorkbenchData hooks', () => {
     stale.resolve({ ok: true, value: versions })
     await act(async () => { await Promise.resolve() })
     expect(result.current).toEqual([])
+  })
+
+  it('hides the previous figure versions immediately when the resource key changes', async () => {
+    const snapshot = makeSnapshot()
+    const firstVersions: readonly WorkbenchFigureVersion[] = [{
+      artifactRef: snapshot.artifactRef,
+      artifactDigest: snapshot.artifactDigest,
+      evidenceGrade: 'pdir',
+      current: true,
+    }]
+    const secondId = 'fig-2' as FigureCaseSnapshot['figureId']
+    const secondVersions: readonly WorkbenchFigureVersion[] = [{
+      artifactRef: `drawing_artifact@${'e'.repeat(64)}`,
+      artifactDigest: 'f'.repeat(64),
+      evidenceGrade: 'pdir',
+      current: true,
+    }]
+    const pending = deferred<WorkbenchApiResult<readonly WorkbenchFigureVersion[]>>()
+    const listFigureVersions = vi.fn<WorkbenchApi['listFigureVersions']>()
+      .mockResolvedValueOnce({ ok: true as const, value: firstVersions })
+      .mockReturnValueOnce(pending.promise)
+    const api = makeApi({ overrides: { listFigureVersions } })
+    const { result, rerender } = renderHook(
+      ({ caseId, figureId }: { caseId: string; figureId: string }) =>
+        useFigureVersions(api, caseId, figureId),
+      { initialProps: { caseId: CASE_ID, figureId: FIGURE_ID } },
+    )
+    await waitFor(() => { expect(result.current).toEqual(firstVersions) })
+    rerender({ caseId: CASE_ID, figureId: secondId })
+    expect(result.current).toEqual([])
+    pending.resolve({ ok: true, value: secondVersions })
+    await waitFor(() => { expect(result.current).toEqual(secondVersions) })
   })
 
   it('covers spec paragraph success, failure, inactive, and stale cancellation', async () => {

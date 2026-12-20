@@ -155,7 +155,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * Read one case summary.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param signal - Carrier cancellation signal.
    * @returns the case summary and current figure pointers.
    */
@@ -166,7 +166,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * List immutable artifact versions for one figure.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param figureId - Figure id.
    * @param signal - Carrier cancellation signal.
    * @returns current version first, then historical versions.
@@ -178,7 +178,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * Read the current figure snapshot.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param figureId - Current figure id.
    * @param signal - Carrier cancellation signal.
    * @returns current immutable snapshot with checks and issues.
@@ -190,7 +190,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * Read one historical figure snapshot.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param figureId - Figure id bound by the artifact.
    * @param artifactRef - Immutable artifact reference.
    * @param signal - Carrier cancellation signal.
@@ -208,7 +208,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * Read the current version's SVG media.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param figureId - Current figure id.
    * @param signal - Carrier cancellation signal.
    * @returns SVG text bound to the artifact delivery hash.
@@ -220,7 +220,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * Read one historical version's SVG media.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param figureId - Figure id bound by the artifact.
    * @param artifactRef - Immutable artifact reference.
    * @param signal - Carrier cancellation signal.
@@ -273,7 +273,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /**
    * Resolve one specification paragraph locator.
-   * @param caseId - Case directory name.
+   * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
    * @param paragraphRef - `章节#序号` or `[0012]` locator.
    * @param signal - Carrier cancellation signal.
    * @returns found flag and resolved paragraph text.

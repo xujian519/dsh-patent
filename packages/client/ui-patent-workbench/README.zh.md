@@ -14,6 +14,7 @@ kind: "package-reference"
 ## 目录
 
 - [使用本包](#use-this-package)
+- [稳定身份与恢复](#stable-identity-and-recovery)
 - [图文双向定位](#bidirectional-location)
 - [受限编辑与重新审批](#restricted-editing-and-re-approval)
 - [响应式布局与本地化](#responsive-layout-and-localization)
@@ -30,6 +31,13 @@ kind: "package-reference"
 打开「制图工作台」会话视图标签页。视图列出 Host 提供的案件，加载所选案件概要与图版本，并渲染当前或所选历史快照。每张图显示来自其不可变制品的交付 SVG、四态检查、带不可用原因的能力行与问题列表。只有媒体载荷的 artifact 引用、artifact 摘要与 SVG 摘要都与已加载快照一致时才渲染；不一致时显示本地化的版本不一致错误。
 
 正式原图、摘要图与缩印预览三种模式都渲染所选不可变版本的同一份 SVG 字节。缩印模式标明仅作视觉辅助、不是 B3 正式缩印复核；摘要图模式在当前图不是摘要指定图时明确提示并提供切换入口。
+
+<a id="stable-identity-and-recovery"></a>
+## 稳定身份与恢复
+
+视图把 `CaseSummary.caseId` 当作不透明的稳定身份使用。受管模式由 Host 返回案件的 `MatterId`；legacy 模式只在兼容读取时让同一字段承载旧案件键。图以 `figureId` 标识，不可变版本以 `artifactRef`、`artifactDigest`、`svgSha256` 与语义摘要共同标识。待完成的读取和修订命令把这些标识纳入缓存与重置键，因此切换案件、图或版本会中止旧请求并忽略迟到响应，即使显示标题或图号相同也不会误用。
+
+远程失败会保留 `WorkbenchError.details`。`CONTENT_WAITING`、`CASE_NOT_ADOPTED`、授权被拒、`patentCase` 服务不可用、格式不受支持或工具尚未适配等受管原因会映射为不同的本地化恢复提示，明确告知用户等待同步、检查授权、更新应用或更换入口后再重试。窄屏面板、取消与重试行为保持不变。
 
 -----
 

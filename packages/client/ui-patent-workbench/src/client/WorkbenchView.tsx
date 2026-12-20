@@ -23,6 +23,7 @@ import {
 import {
   componentDisplayLabel,
   componentHighlightBox,
+  figureResourceKey,
   highlightBox,
   type WorkbenchApi,
   type WorkbenchTranslate,
@@ -95,7 +96,7 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
   const revisions = useRevisionCommands({
     api,
     snapshot: figure.snapshot,
-    selectionKey: `${caseList.selectedCaseId ?? ''}\u0000${selection.selectedFigureId ?? ''}`,
+    selectionKey: figureResourceKey(caseList.selectedCaseId ?? '', selection.selectedFigureId ?? ''),
     restrictedEditAvailable,
     selectVersion: selection.selectVersion,
     onRefresh: refresh,

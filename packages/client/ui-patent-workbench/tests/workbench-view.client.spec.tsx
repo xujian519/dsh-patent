@@ -634,6 +634,40 @@ describe('WorkbenchView', () => {
     expect(screen.getByTestId('figure-media-error').textContent).toContain('版本不一致，请重新生成')
   })
 
+  it('shows actionable managed-case errors from protocol details', async () => {
+    const waiting = makeApi({
+      overrides: {
+        readFigureSnapshot: vi.fn(async () => ({
+          ok: false as const,
+          error: {
+            code: 'ARTIFACT_UNREADABLE' as const,
+            message: 'waiting',
+            details: { patentCaseCode: 'CONTENT_WAITING' },
+          },
+        })),
+      },
+    })
+    renderView(waiting)
+    expect(await screen.findByTestId('figure-error')).toBeTruthy()
+    expect(screen.getByTestId('figure-error').textContent).toContain(zh['error.contentWaiting'])
+    cleanup()
+
+    const denied = makeApi({
+      overrides: {
+        readCaseSummary: vi.fn(async () => ({
+          ok: false as const,
+          error: {
+            code: 'OPERATION_NOT_ALLOWED' as const,
+            message: 'denied',
+            details: { patentCaseCode: 'AUTHORIZATION_DENIED' },
+          },
+        })),
+      },
+    })
+    renderView(denied)
+    expect((await screen.findAllByText(zh['error.accessDenied'])).length).toBeGreaterThan(0)
+  })
+
   it('sends a position move, anchor move, relabel, view rename, and numeral-group removal through the restricted API', async () => {
     const snapshot = makeEditableSnapshot()
     const apply = vi.fn(async (_request: AnnotationPatchRequest) => ({

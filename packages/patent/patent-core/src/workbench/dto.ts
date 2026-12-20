@@ -51,7 +51,7 @@ export type WorkbenchCurrentVersion = {
   readonly evidenceGrade?: FigureEvidenceGrade
 }
 
-/** 案件列表与基本信息；`currentVersions` 指向当前已发布的不可变版本。 */
+/** 案件列表与基本信息；`caseId` 在受管模式中为稳定 MatterId，旧目录名仅由兼容读取器映射；`currentVersions` 指向当前已发布的不可变版本。 */
 export type CaseSummary = {
   readonly version: WorkbenchDtoVersion
   readonly caseId: CaseId
@@ -134,7 +134,7 @@ export type WorkbenchFigureChecks = {
   readonly compliance?: FigureCheckReport
 }
 
-/** 单图快照；同一版本的 PDIR-S/G、SVG/媒体摘要、检查与问题一起固定。 */
+/** 单图快照；`caseId`、`figureId`、`artifactRef` 与 `artifactDigest` 共同标识稳定案件、资源和不可变版本，同一版本的 PDIR-S/G、SVG/媒体摘要、检查与问题一起固定。 */
 export type FigureCaseSnapshot = {
   readonly version: WorkbenchDtoVersion
   readonly caseId: CaseId
@@ -197,7 +197,7 @@ export type WorkbenchErrorCode =
   | 'APPROVAL_REQUIRED'
   | 'INVALID_INPUT'
 
-/** 工作台结构化错误。 */
+/** 工作台结构化错误；`details.patentCaseCode` 保留案件层的具体原因，客户端可据此显示可执行的恢复提示。 */
 export type WorkbenchError = {
   readonly code: WorkbenchErrorCode
   readonly message: string

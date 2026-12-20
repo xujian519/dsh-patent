@@ -12,6 +12,7 @@ import type { AnnotationPatchOp, FigureCaseSnapshot } from '@deepseek-ai/dsh-pat
 import {
   buildAnnotationPatchRequest,
   buildRevisionApprovalRequest,
+  figureVersionKey,
   nextRevisionRequestId,
   revisionResultError,
   type RevisionFeedback,
@@ -72,6 +73,10 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
   const controllerRef = useRef<AbortController | undefined>(undefined)
   const figureKey = selectionKey
   const previousFigureKey = useRef<string>(figureKey)
+  const versionKey = snapshot === undefined ? undefined : figureVersionKey(snapshot)
+  const activeVersionKey = useRef(versionKey)
+  activeVersionKey.current = versionKey
+  const previousVersionKey = useRef(versionKey)
   useEffect(() => {
     if (previousFigureKey.current === figureKey) return
     previousFigureKey.current = figureKey
@@ -81,6 +86,14 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
     setError(undefined)
     setFeedback(undefined)
   }, [figureKey])
+  useEffect(() => {
+    if (previousVersionKey.current === versionKey) return
+    previousVersionKey.current = versionKey
+    if (controllerRef.current === undefined) return
+    controllerRef.current.abort()
+    controllerRef.current = undefined
+    setBusy(false)
+  }, [versionKey])
   useEffect(() => () => {
     controllerRef.current?.abort()
   }, [])
@@ -96,7 +109,9 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
     setFeedback(undefined)
     const previousRef = snapshot.artifactRef
     const request = buildAnnotationPatchRequest(snapshot, ops, nextRevisionRequestId('patch'))
+    const startedVersion = activeVersionKey.current
     void api.applyAnnotationPatch(request, controller.signal).then((result) => {
+      if (activeVersionKey.current !== startedVersion) return
       const value = settleCommand(controller, controllerRef, setBusy, setError, result)
       if (value === undefined) return
       if (value.status === 'rejected' || value.status === 'stale' || value.status === 'conflict') {
@@ -124,7 +139,9 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
     setError(undefined)
     setFeedback(undefined)
     const request = buildRevisionApprovalRequest(snapshot, nextRevisionRequestId('approve'))
+    const startedVersion = activeVersionKey.current
     void api.approveRevision(request, controller.signal).then((result) => {
+      if (activeVersionKey.current !== startedVersion) return
       const value = settleCommand(controller, controllerRef, setBusy, setError, result)
       if (value === undefined) return
       if (value.status !== 'applied' && value.status !== 'awaiting-approval') {

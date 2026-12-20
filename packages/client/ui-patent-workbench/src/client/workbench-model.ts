@@ -16,6 +16,7 @@ import type {
   RevisionApprovalRequest,
   ViewId,
   WorkbenchCapabilityName,
+  WorkbenchError,
   WorkbenchErrorCode,
   WorkbenchFigureChecks,
   WorkbenchFigureMediaPayload,
@@ -35,6 +36,56 @@ export type WorkbenchClientErrorCode = WorkbenchErrorCode | 'TIMEOUT' | 'NETWORK
 export type WorkbenchClientError = {
   readonly code: WorkbenchClientErrorCode
   readonly message: string
+  readonly details?: WorkbenchError['details']
+}
+
+/**
+ * Build a cache key for one figure resource inside one stable case.
+ * @param caseId - Stable case identity; never a display title or directory path.
+ * @param figureId - Stable figure resource id.
+ * @returns Collision-safe cache key.
+ */
+export function figureResourceKey(caseId: string, figureId: string): string {
+  return JSON.stringify([caseId, figureId])
+}
+
+/**
+ * Build a cache key for one immutable figure version, including its semantic digest.
+ * @param snapshot - Loaded immutable figure snapshot.
+ * @returns Collision-safe version key.
+ */
+export function figureVersionKey(snapshot: FigureCaseSnapshot): string {
+  return JSON.stringify([
+    snapshot.caseId,
+    snapshot.figureId,
+    snapshot.artifactRef,
+    snapshot.artifactDigest,
+    snapshot.svgSha256,
+    snapshot.pdir.semanticDigest,
+  ])
+}
+
+/**
+ * Build the key for one snapshot/media load attempt.
+ * @param input - Stable case, resource, optional version, and reload generations.
+ * @returns Collision-safe load key.
+ */
+export function figureSnapshotLoadKey(input: {
+  readonly caseId: string
+  readonly figureId: string
+  readonly artifactRef?: string
+  readonly refreshKey: number
+  readonly retryKey: number
+  readonly requireVersionRef: boolean
+}): string {
+  return JSON.stringify([
+    input.caseId,
+    input.figureId,
+    input.artifactRef ?? null,
+    input.refreshKey,
+    input.retryKey,
+    input.requireVersionRef,
+  ])
 }
 
 /** Result branch used by every injected workbench call. */
@@ -105,6 +156,8 @@ export type RevisionFeedback = {
  * @returns Locale key for edit feedback.
  */
 export function revisionErrorKey(error: WorkbenchClientError): PatentWorkbenchKey {
+  const protocolKey = protocolErrorCopyKey(error)
+  if (protocolKey !== undefined) return protocolKey
   switch (error.code) {
     case 'STALE_VERSION':
       return 'edit.error.stale'
@@ -125,7 +178,7 @@ export function revisionErrorKey(error: WorkbenchClientError): PatentWorkbenchKe
     case 'NETWORK':
       return 'error.network'
     default:
-      return 'error.invalidRequest'
+      return errorCopyKey(error)
   }
 }
 
@@ -135,7 +188,13 @@ export function revisionErrorKey(error: WorkbenchClientError): PatentWorkbenchKe
  * @returns Client error suitable for localized edit feedback.
  */
 export function revisionResultError(result: AnnotationPatchResult): WorkbenchClientError {
-  if (result.error !== undefined) return { code: result.error.code, message: result.error.message }
+  if (result.error !== undefined) {
+    return {
+      code: result.error.code,
+      message: result.error.message,
+      ...(result.error.details === undefined ? {} : { details: result.error.details }),
+    }
+  }
   if (result.status === 'stale') return { code: 'STALE_VERSION', message: '' }
   if (result.status === 'conflict') return { code: 'CONFLICT', message: '' }
   return { code: 'INVALID_INPUT', message: '' }
@@ -325,6 +384,8 @@ export type PdirTreeNode = {
  * @returns Locale dictionary key for the error copy.
  */
 export function errorCopyKey(error: WorkbenchClientError): PatentWorkbenchKey {
+  const protocolKey = protocolErrorCopyKey(error)
+  if (protocolKey !== undefined) return protocolKey
   switch (error.code) {
     case 'TIMEOUT':
       return 'error.timeout'
@@ -353,6 +414,28 @@ export function errorCopyKey(error: WorkbenchClientError): PatentWorkbenchKey {
       return 'error.versionMismatch'
     default:
       return 'error.generic'
+  }
+}
+
+function protocolErrorCopyKey(error: WorkbenchClientError): PatentWorkbenchKey | undefined {
+  const code = error.details?.['patentCaseCode']
+  if (typeof code !== 'string') return undefined
+  switch (code) {
+    case 'SERVICE_UNAVAILABLE':
+      return 'error.serviceUnavailable'
+    case 'AUTHORIZATION_DENIED':
+    case 'AUTHENTICATION_REQUIRED':
+      return 'error.accessDenied'
+    case 'CASE_NOT_ADOPTED':
+      return 'error.caseNotAdopted'
+    case 'CONTENT_WAITING':
+      return 'error.contentWaiting'
+    case 'FORMAT_UNSUPPORTED':
+      return 'error.formatUnsupported'
+    case 'TOOL_NOT_ADAPTED':
+      return 'error.toolNotAdapted'
+    default:
+      return undefined
   }
 }
 

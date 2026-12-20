@@ -13,7 +13,13 @@ import type {
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
 } from '@deepseek-ai/dsh-patent-workbench/types'
-import { mediaMatchesSnapshot, type WorkbenchApi, type WorkbenchClientError } from './workbench-model.ts'
+import {
+  figureResourceKey,
+  figureSnapshotLoadKey,
+  mediaMatchesSnapshot,
+  type WorkbenchApi,
+  type WorkbenchClientError,
+} from './workbench-model.ts'
 
 /** State returned by the case-list hook. */
 export type CaseListState = {
@@ -181,22 +187,26 @@ export function useFigureVersions(
   figureId: string | undefined,
   refreshKey = 0,
 ): readonly WorkbenchFigureVersion[] {
-  const [versions, setVersions] = useState<readonly WorkbenchFigureVersion[]>([])
+  const resourceKey = caseId === undefined || figureId === undefined
+    ? undefined
+    : figureResourceKey(caseId, figureId)
+  const loadKey = resourceKey === undefined ? undefined : JSON.stringify([resourceKey, refreshKey])
+  const [loaded, setLoaded] = useState<{
+    readonly key: string
+    readonly versions: readonly WorkbenchFigureVersion[]
+  }>()
   useEffect(() => {
-    if (caseId === undefined || figureId === undefined) {
-      setVersions([])
-      return
-    }
+    if (caseId === undefined || figureId === undefined || loadKey === undefined) return
     const controller = new AbortController()
     void api.listFigureVersions(caseId, figureId, controller.signal).then((result) => {
       if (isAborted(controller.signal)) return
-      setVersions(result.ok ? result.value : [])
+      setLoaded({ key: loadKey, versions: result.ok ? result.value : [] })
     })
     return () => {
       controller.abort()
     }
-  }, [api, caseId, figureId, refreshKey])
-  return versions
+  }, [api, caseId, figureId, loadKey])
+  return loadKey !== undefined && loaded?.key === loadKey ? loaded.versions : []
 }
 
 /** Snapshot and media state for one selected figure version. */
@@ -239,10 +249,17 @@ export function useFigureSnapshot(
   }
   const [state, setState] = useState<LoadState>({ snapshotLoading: false, mediaLoading: false })
   const [tick, setTick] = useState(0)
-  const active = caseId !== undefined && figureId !== undefined && (!requireVersionRef || artifactRef !== undefined)
-  const key = active
-    ? `${caseId}\u0000${figureId}\u0000${artifactRef ?? ''}\u0000${String(refreshKey)}\u0000${String(tick)}\u0000${String(requireVersionRef)}`
+  const key = caseId !== undefined && figureId !== undefined && (!requireVersionRef || artifactRef !== undefined)
+    ? figureSnapshotLoadKey({
+      caseId,
+      figureId,
+      ...(artifactRef === undefined ? {} : { artifactRef }),
+      refreshKey,
+      retryKey: tick,
+      requireVersionRef,
+    })
     : undefined
+  const active = key !== undefined
   useEffect(() => {
     if (key === undefined || caseId === undefined || figureId === undefined) {
       setState({ snapshotLoading: false, mediaLoading: false })

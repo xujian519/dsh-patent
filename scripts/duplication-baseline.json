@@ -122,6 +122,7 @@
     "packages/patent/patent-tools/src/figure/solver/leader.ts|packages/patent/patent-tools/src/figure/solver/leader.ts",
     "packages/patent/patent-tools/src/figure/solver/providers/appearance.ts|packages/patent/patent-tools/src/figure/solver/providers/plot.ts",
     "packages/patent/patent-tools/src/figure/solver/providers/circuit.ts|packages/patent/patent-tools/src/figure/solver/providers/sequence.ts",
+    "packages/patent/patent-tools/src/figure/structure-auto-centerlines.ts|packages/patent/patent-tools/src/figure/structure-auto-centerlines.ts",
     "packages/patent/patent-tools/src/figure/submission-page.ts|packages/patent/patent-tools/src/figure/submission-sheet.ts",
     "packages/patent/patent-tools/src/figure/verification.ts|packages/patent/patent-tools/src/figure/verification.ts",
     "packages/patent/patent-tools/src/figure/version-review.ts|packages/patent/patent-workbench/src/types.ts",

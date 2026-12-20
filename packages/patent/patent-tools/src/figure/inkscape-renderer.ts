@@ -160,6 +160,19 @@ export function inkscapeInstallMessage(executable: string | undefined): string {
 }
 
 /**
+ * 生成预览工具（`preview_patent_figure`）缺少 Inkscape 或宿主 subprocess 时的安装引导文案。
+ * 预览导出必经 Inkscape，提示不含文字转路径开关（关闭 `figureTextToPath` 无助于预览）。
+ * @returns 面向用户的安装与配置引导文本。
+ */
+export function inkscapePreviewInstallMessage(): string {
+  return [
+    '导出预览 PNG 需要本机 Inkscape 与宿主 subprocess 服务。',
+    '请安装 Inkscape（macOS：brew install --cask inkscape；Ubuntu/Debian：sudo apt install inkscape；Windows：winget install Inkscape.Inkscape），',
+    '或通过 Config.inkscapeExecutable / DSH_INKSCAPE 指定可执行文件路径后重试 preview_patent_figure。',
+  ].join('')
+}
+
+/**
  * 解析 Inkscape 可执行文件路径。
  * @param override - 显式覆盖路径（Config.inkscapeExecutable）；提供时不存在则视为未找到，不回落自动探测。
  * @returns 可执行文件绝对路径，或 undefined。

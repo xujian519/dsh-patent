@@ -69,6 +69,7 @@ import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, findFreeCadCmd, renderSectionGeometr
 import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
+import { createPreviewPatentFigureTool } from './tool/preview-patent-figure.ts'
 import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
 import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
@@ -762,7 +763,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
   }
   const exportFigureOf = (): ExportFigurePort | undefined => {
     const subprocess = subprocessOf()
-    return subprocess !== undefined && inkscapeExecutable !== undefined
+    const executable = findInkscape(wiring.config.inkscapeExecutable)
+    return subprocess !== undefined && executable !== undefined
       ? spec => exportWithInkscape(subprocess, spec, {
         ...defined('executable', wiring.config.inkscapeExecutable),
         renderTimeoutMs: renderBudgets.inkscapeRenderTimeoutMs,
@@ -870,6 +872,25 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+  }))
+  // 预览闭环：把已生成/已交付的 SVG 经既有 Inkscape 导出端口栅格化为预览 PNG；
+  // 当前会话模型声明图片输入时附带图片内容块，否则降级为路径与查看指引。
+  wiring.ctx.tools.register(createPreviewPatentFigureTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
+    ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+    get exportFigure() { return exportFigureOf() },
+    saveImage: async (input) => {
+      const attachments = wiring.ctx.get('attachments')
+      if (attachments === undefined) {
+        throw new PatentToolError(
+          'setup_required',
+          '附件服务不可用（未挂载 dsh-attachment），无法把预览图片送入模型。',
+          { tool: 'preview_patent_figure' },
+        )
+      }
+      return attachments.saveImage(input)
+    },
+    get resolveImageInputModalities() { return buildImageGateResolver(wiring.ctx) },
   }))
   // 正式 artifact：从生成侧规范化输入编译 PDIR-S，挂回说明书证据，经 Solver 出 PDIR-G
   // 并只从 PDIR-G 序列化 SVG；语义审批覆盖完整 PDIR-S 后才写内容寻址制品。

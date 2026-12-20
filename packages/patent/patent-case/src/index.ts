@@ -69,10 +69,12 @@ import type {
   RevisionId,
 } from './types.ts'
 import { validateRecord } from './validate.ts'
+import { WorkspaceModeRuntime, type CaseWorkspaceMode, type WorkspaceModeBinding } from './workspace-mode.ts'
 
 export { PatentCaseProtocolError } from './error.ts'
 export type { PatentCaseProtocolErrorCode } from './error.ts'
 export type { Config, ResolvedConfig } from './config.ts'
+export type { CaseWorkspaceMode, WorkspaceModeBinding } from './workspace-mode.ts'
 export type * from './types.ts'
 export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
 export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
@@ -154,12 +156,17 @@ export default class PatentCase extends Service {
   readonly config: ResolvedConfig
 
   private readonly runtime: PatentCaseRuntime
+  private readonly workspaceModes: WorkspaceModeRuntime
 
   constructor(ctx: Context, config: Config = { workspaces: [] }) {
     super(ctx, 'patentCase')
     ensureInvocationAccessor(ctx)
     this.config = resolvePatentCaseConfig(config)
     this.runtime = new PatentCaseRuntime(this.config)
+    this.workspaceModes = new WorkspaceModeRuntime(
+      this.config,
+      (invocation, capability, workspaceRoot) => this.runtime.authorize(invocation, capability, workspaceRoot, null),
+    )
     attachCaseRuntime(this, this.runtime)
   }
 
@@ -188,6 +195,24 @@ export default class PatentCase extends Service {
    */
   createId<K extends PatentCaseEntityKind>(kind: K): EntityIdByKind[K] {
     return newEntityId(kind)
+  }
+
+  /**
+   * Read the durable case storage mode selected for one authorized workspace.
+   * @param workspaceRoot - Configured local workspace root.
+   * @returns `legacy` until this device records an explicit managed-mode confirmation.
+   */
+  async readWorkspaceMode(workspaceRoot: string): Promise<CaseWorkspaceMode> {
+    return this.workspaceModes.read(workspaceRoot, this.ctx.invocation)
+  }
+
+  /**
+   * Record this device's explicit confirmation to use managed-local storage for one workspace.
+   * @param workspaceRoot - Configured local workspace root.
+   * @returns Durable managed-local binding shared by official hosts using the same device root.
+   */
+  async activateManagedLocalWorkspace(workspaceRoot: string): Promise<WorkspaceModeBinding> {
+    return this.workspaceModes.activateManagedLocal(workspaceRoot, this.ctx.invocation)
   }
 
   /**

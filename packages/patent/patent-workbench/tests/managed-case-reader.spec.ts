@@ -339,7 +339,7 @@ async function serviceFor(
   context: Context,
   workspace: string,
   options: {
-    readonly mode?: 'legacy' | 'managed'
+    readonly mode?: 'legacy' | 'managed' | 'device'
     readonly coverageMatrix?: boolean
     readonly restrictedEdit?: boolean
     readonly approvalIssuer?: string
@@ -609,6 +609,27 @@ describe('managed workbench reader', () => {
     })
   })
 
+  it('follows the device-local workspace mode without allowing a manual caseRoot fallback', async () => {
+    const workspace = await tempRoot('dsh-managed-device-mode-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-device-mode-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    await context.plugin(PatentWorkbenchService, {
+      mode: 'device',
+      caseRoot: legacyRoot,
+      workspaceRoot: workspace,
+    })
+    const service = context.get('patentWorkbench') as PatentWorkbenchService
+    const signal = new AbortController().signal
+
+    expect((await service.listCases(signal)).map(item => item.caseId)).toContain(UTILITY_CASE)
+    await context.patentCase.activateManagedLocalWorkspace(workspace)
+    expect((await service.listCases(signal)).map(item => item.caseId)).toEqual([matterId])
+    await expect(service.readFigureSnapshot(UTILITY_CASE, 'fig-1', signal))
+      .rejects.toMatchObject({ details: { workbenchError: { code: 'CASE_NOT_FOUND' } } })
+  })
+
   it('fails closed without patentCase, workspace config, or authorization and gates managed writes', async () => {
     const workspace = await tempRoot('dsh-managed-fail-workspace-')
     const otherWorkspace = await tempRoot('dsh-managed-fail-other-')
@@ -636,6 +657,9 @@ describe('managed workbench reader', () => {
     const invalidContext = new Context()
     contexts.push(invalidContext)
     await expect(invalidContext.plugin(PatentWorkbenchService, { mode: 'managed' })).rejects.toThrow(/workspaceRoot/u)
+    const invalidDeviceContext = new Context()
+    contexts.push(invalidDeviceContext)
+    await expect(invalidDeviceContext.plugin(PatentWorkbenchService, { mode: 'device' })).rejects.toThrow(/workspaceRoot/u)
 
     const unauthorizedContext = await caseContext(deviceRoot, [otherWorkspace])
     await unauthorizedContext.plugin(PatentWorkbenchService, { mode: 'managed', workspaceRoot: workspace })

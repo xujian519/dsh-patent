@@ -24,6 +24,8 @@ This package enforces managed patent-case restrictions for Session-bound model r
 
 Config.workspaces is an optional list of absolute managed workspace roots. When it is empty, the service uses the mounted ctx.patentCase workspaces, so one workspace configuration serves both services. Configured workspaces must not overlap. Config.localProviders names model provider routes whose recipients are local; every other provider is classified as remote.
 
+After a configured workspace enters durable `managed-local` mode, an unbound Session there cannot use unadapted tools, and ordinary file writes fail with `CASE_NOT_ADOPTED` until the target case is adopted or its readable file binding is available. Reads remain available for legacy inspection, and a workspace without activation keeps its previous legacy behavior.
+
 ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) binds an Agent Session to one anchored matter. Binding is idempotent for the same matter and refuses conflicting rebinding. The binding is a durable patent-case/session-binding event; forked Sessions inherit it, and malformed, conflicting, or no-longer-configured bindings fail closed.
 
 An unbound Session that distinguishes one currently present materialized case file, or that operates in a workspace with exactly one anchored matter, is bound automatically before the file tool proceeds. Missing or unreadable historical bindings do not participate in that match. Ambiguous multi-matter targets return CASE_NOT_ADOPTED and require an explicit case selection.

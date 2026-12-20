@@ -425,7 +425,12 @@ export class PatentCasePolicyService extends Service {
       return deny('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，拒绝访问已配置的受管工作目录')
     }
     const matters = await patentCase.listAuthorizedCases(workspace)
-    if (matters.length === 0) return undefined
+    if (matters.length === 0) {
+      if (extracted.mode === 'write' && await patentCase.readWorkspaceMode(workspace) !== 'legacy') {
+        return deny('CASE_NOT_ADOPTED', '该工作目录已进入受管模式；请先接管案件，再通过受管入口修改文件')
+      }
+      return undefined
+    }
     if (state.kind === 'unbound' && exec.agent !== undefined) {
       const agent = exec.agent
       const matching = await this.matchingMatters(patentCase, workspace, matters, group, exec.signal)
@@ -579,6 +584,7 @@ export class PatentCasePolicyService extends Service {
       if (!this.ctx.fs.contains(root, cwdTarget)) continue
       const patentCase = this.ctx.get('patentCase')
       if (patentCase === undefined) return true
+      if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') return true
       if ((await patentCase.listAuthorizedCases(workspace)).length > 0) return true
     }
     return false

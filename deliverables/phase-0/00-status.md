@@ -49,11 +49,12 @@
 - 准备 T3-3 的双 Mac 验收工具与操作记录：新增 `deliverables/phase-0/icloud-dual-mac/probe.ts`，用固定虚构案件和 `MacOsIcloudFileSystem` 执行 A 保存、B 收到并续写、A 再收到、两端从同一父提交分叉、双分支保留、A 记录选择及 B 核验同一决定。真实模式要求 macOS 把所选目录报告为 iCloud 项目，否则失败关闭；输出只声称本机观察到的事实，`remoteAvailability` 仍为 `unconfirmed`。`dry-run` 在单机临时目录覆盖完整命令顺序并通过，同时明确标记 `acceptanceEvidence: false`。执行步骤和判据见 `deliverables/phase-0/13-icloud-dual-mac-acceptance.md`；两台真实 Mac 尚未执行，G3 未通过，`managed-synced` 继续关闭。
 - 补齐 T3-3 的本地故障矩阵：`MacOsIcloudFileSystem` 记录所选根目录的设备与 inode，每次访问共享路径前核对；目录移动、替换、改为符号链接或无法检查时失败关闭，不再于旧路径重建目录。`readFile` 只在提供程序报告 iCloud 下载状态为当前时返回字节，未下载、过期或未知状态以 `CONTENT_WAITING` 拒绝，并在 `NSFileCoordinator` 访问内再次核对；本地文件退出账号后仍可读取，`remoteAvailability` 保持 `unconfirmed`。`LocalCasePackage` 读取遇到等待的记录或对象时跳过该文件，使投影把依赖的提交与内容报告为等待；发布阶段空间不足（`ENOSPC`）不留目标文件或暂存临时文件。新增未下载与过期内容、退出账号、空间不足、目录移动与替换、不可检查根、等待记录或对象投影，以及损坏对象从已核验副本重取后恢复等测试；`patent-case` 30 个测试文件 265 项通过，包内源码四项覆盖率 100%。真实双 Mac 与 Windows 真机验收仍未完成，`managed-synced` 继续关闭。
 - 完成 T3-3 的真实双 Mac 验收：通过 Tailscale 连接第二台真实 Mac，与本机使用同一 Apple 账号下的真实 iCloud Drive 目录运行固定虚构案件，运行标识 `dsh-20261221-d8c1d4e2`。三项均通过：B 收到 A 的初始提交 `sha256:253bc988…` 并续写为 `cbb0bdd9…`，A 收到续写；两台设备在 Wi‑Fi 均为 Off 时基于 `cbb0bdd9…` 各自离线分叉，恢复联网后 A 核验两个分支提交 `916c9995…` 和 `8589eeb4…` 都为唯一资源头且 `requiresResolution: true`；A 写入选择 A、拒绝 B 的决定 `e8bde571…` 后，B 核验到同一决定摘要、唯一决定头及两个保留分支。完整两端 JSON、系统与代码摘要见 `deliverables/phase-0/icloud-dual-mac/runs/dsh-20261221-d8c1d4e2/acceptance-record.md`，全部操作 `evidenceEligible: true` 且 `remoteAvailability: unconfirmed`。真实设备同时暴露：新建 iCloud 目录可能先为不可检查占位，文件可能保持 `not-downloaded`；本次在等待期间通过系统下载接口实体化目录并对案件包文件调用 `requestDownload`。正式 `managed-synced` 仍需单独接入模式门槛及根目录实体化、按需下载调度，继续关闭。
+- 实现 `managed-local` 的共享设备模式基础：`patent-case` 在设备本地 `bindings/workspace-modes/` 持久保存工作目录的明确确认，默认仍为 `legacy`，`managed-synced` 未开放；多个服务实例使用同一设备根时读取同一模式。正式 Web 宿主通过 `DSH_PATENT_CASE_WORKSPACE` 授权一个工作目录并让制图以 `device` 模式跟随确认，缺少或未授权 `patentCase` 时失败关闭。工作目录进入 `managed-local` 后，旧会话不能再改动未接管案件，普通文件写入返回 `CASE_NOT_ADOPTED`，未适配工具返回 `TOOL_NOT_ADAPTED`；尚未激活的工作目录保持旧行为。模式状态和访问控制测试覆盖跨服务实例读取、未授权目录、损坏或错位记录和非普通文件，新增源码四项覆盖率为 100%。正式用户接管入口及 Desktop/Web 端到端流程仍待接入。
 
 ## 下一步
 
 - 在 Windows 主机运行真实进程互斥与强制终止后接管验证；T3-3 三项真实双 Mac 验收已完成，证据见上述运行记录。
-- 以单独代码变更接入正式 `managed-synced` 模式门槛，并在宿主中接入 iCloud 根目录实体化与对等待记录/对象的 `requestDownload` 调度；接入和复核前继续保持 `managed-synced` 关闭。
+- 接入用户可选择并确认工作目录、审阅并确认旧案接管的正式入口，再完成 Desktop 与受控回环 Web 共享同一目录的端到端验收；之后接入 `managed-synced` 正式门槛和宿主下载调度，在完成前继续保持关闭。
 
 ## iCloud 范围的简化
 

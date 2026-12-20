@@ -870,6 +870,23 @@ describe('managed patent-case tool policy', () => {
     expect(adapter.requests).toHaveLength(0)
   })
 
+  it('closes legacy writes and unadapted tools after the workspace enters managed-local mode', async () => {
+    const { ctx, workspace, bodies } = await fixture({ initializeCase: false })
+    await ctx.patentCase.activateManagedLocalWorkspace(workspace)
+    const legacy = await ctx.agentLoop.create(
+      brandString<SessionId>('managed-workspace-without-case'),
+      { provider: 'mock', model: 'mock' },
+      { cwd: workspace },
+    )
+
+    expect(await call(ctx, legacy, 'generate_patent_figure', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    expect(await call(ctx, legacy, 'write', { file_path: 'legacy.md', content: 'x' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(bodies.get('generate_patent_figure') ?? 0).toBe(0)
+    expect(bodies.get('write') ?? 0).toBe(0)
+  })
+
   it('allows standalone daily-file writes and bound writes outside the case workspace without a case change', async () => {
     const { ctx, workspace, bodies } = await fixture()
     const outside = await tempDirectory('dsh-case-policy-file-outside-')

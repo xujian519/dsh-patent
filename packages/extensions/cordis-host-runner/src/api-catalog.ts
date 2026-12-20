@@ -3954,9 +3954,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Recorded or replayed status.',
       },
       {
-        signature: 'async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, ): Promise<CasePackageWriteResult>',
+        signature: 'async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>',
         description: 'Initialize an authorized case package and publish its immutable bootstrap record.',
-        parameters: [{ name: 'context', description: 'Host context whose matter and operation id must match the bootstrap.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing `_patent-case`.' }, { name: 'input', description: 'Untrusted `case.bootstrap` record.' }],
+        parameters: [{ name: 'context', description: 'Host context whose matter and operation id must match the bootstrap.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing `_patent-case`.' }, { name: 'input', description: 'Untrusted `case.bootstrap` record.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
         returns: 'Bootstrap digest and whether this call created the file.',
       },
       {
@@ -3966,9 +3966,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Content digest and whether this call created the object file.',
       },
       {
-        signature: 'async putCaseRecord(context: unknown, workspaceRoot: string, input: unknown): Promise<CasePackageWriteResult>',
+        signature: 'async putCaseRecord( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>',
         description: 'Publish one immutable non-commit case record under a host-minted context.',
-        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'input', description: 'Untrusted record candidate.' }],
+        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'input', description: 'Untrusted record candidate.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
         returns: 'Record digest and whether this call created the file.',
       },
       {
@@ -3982,6 +3982,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Rebuild one package projection from an authorized workspace without an index.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
         returns: 'Case state derived directly from immutable package files.',
+      },
+      {
+        signature: 'async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>',
+        description: 'Materialize one committed revision into a new readable file and record its local binding.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context for this local materialization request.' }, { name: 'workspaceRoot', description: 'Configured local workspace root receiving the readable file.' }, { name: 'input', description: 'Revision identity and workspace-relative destination path.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'New or already existing binding for the exact readable file.',
+      },
+      {
+        signature: 'async captureCaseExternalChange( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CaptureCaseExternalChangeResult>',
+        description: 'Capture a modified readable file as a candidate based on its bound revision.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context declaring the bound revision as a base.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing the readable file.' }, { name: 'input', description: 'Candidate identity and the bound readable path.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Unchanged, recorded, or replayed external candidate evidence.',
+      },
+      {
+        signature: 'async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>',
+        description: 'Read committed resource heads and their readable-file materialization state.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Pending, materialized, modified, missing, or unreadable views.',
       },
       {
         signature: 'async recordCaseOperationResult( context: unknown, workspaceRoot: string, result: unknown, options: CasePackageReadOptions = {}, ): Promise<RecordedOperationResult>',
@@ -8848,6 +8866,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CandidateTarget {\n    readonly resourceId: ResourceId;\n    readonly baseRevisionId: RevisionId | null;\n}',
   },
   {
+    name: 'CaptureCaseExternalChangeResult',
+    declaration: 'export interface CaptureCaseExternalChangeResult {\n    readonly status: \'recorded\' | \'replayed\' | \'unchanged\';\n    readonly candidateId: CandidateId;\n    readonly recordId?: Digest;\n    readonly observedDigest?: Digest;\n}',
+  },
+  {
     name: 'CaseAggregate',
     declaration: 'export interface CaseAggregate {\n    caseId: CaseId;\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    runs: CaseRunRecord[];\n}',
   },
@@ -8862,6 +8884,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseId',
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
+  },
+  {
+    name: 'CaseMaterializationView',
+    declaration: 'export interface CaseMaterializationView {\n    readonly matterId: MatterId;\n    readonly heads: readonly MaterializationHeadView[];\n    readonly bindings: readonly MaterializationBindingView[];\n}',
   },
   {
     name: 'CasePackageReadOptions',
@@ -11856,6 +11882,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type MatcherValue = string | number | boolean | null | RegExp | readonly (string | number | boolean | null)[];',
   },
   {
+    name: 'MaterializationBinding',
+    declaration: 'export interface MaterializationBinding {\n    readonly schemaVersion: 1;\n    readonly matterId: MatterId;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly workspaceRoot: string;\n    readonly relativePath: string;\n    readonly operationId: OperationId;\n    readonly materializedAt: string;\n}',
+  },
+  {
+    name: 'MaterializationBindingState',
+    declaration: 'export type MaterializationBindingState = \'materialized\' | \'modified\' | \'missing\' | \'unreadable\';',
+  },
+  {
+    name: 'MaterializationBindingView',
+    declaration: 'export interface MaterializationBindingView {\n    readonly binding: MaterializationBinding;\n    readonly state: MaterializationBindingState;\n    readonly externalChange?: MaterializationExternalChange;\n}',
+  },
+  {
+    name: 'MaterializationExternalChange',
+    declaration: 'export interface MaterializationExternalChange {\n    readonly digest: Digest;\n    readonly byteLength: number;\n}',
+  },
+  {
+    name: 'MaterializationHeadView',
+    declaration: 'export interface MaterializationHeadView {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId?: ProjectId;\n    readonly requiresResolution: boolean;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly contentStatus: PatentCaseProjection[\'contents\'][number][\'status\'];\n    readonly state: \'pending\' | MaterializationBindingState;\n    readonly relativePath?: string;\n    readonly externalChange?: MaterializationExternalChange;\n}',
+  },
+  {
+    name: 'MaterializeCaseRevisionResult',
+    declaration: 'export interface MaterializeCaseRevisionResult {\n    readonly status: \'written\' | \'existing\';\n    readonly binding: MaterializationBinding;\n}',
+  },
+  {
     name: 'MatterId',
     declaration: 'export type MatterId = Branded<\'PatentCaseMatterId\'>;',
   },
@@ -12437,7 +12487,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentCaseProtocolErrorCode',
-    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
+    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'WORKSPACE_CONFLICT\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
   },
   {
     name: 'PatentKgSearchOptions',

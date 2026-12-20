@@ -1,10 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { canonicalDigest, contentDigest, parseCaseJson, type MatterId } from '../src/index.ts'
+import {
+  canonicalDigest,
+  contentDigest,
+  parseCaseJson,
+  type Digest,
+  type MatterId,
+  type PatentCaseProtocolErrorCode,
+  type ProjectionIssue,
+} from '../src/index.ts'
+import { checkImmutableLinkFailure } from '../src/immutable-file.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
+import { strongestCommitIssue } from '../src/projection.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -90,10 +100,20 @@ async function listFiles(directory: string): Promise<string[]> {
 
 const otherMatterId = brandString<MatterId>('matter_22222222222222222222222222222222')
 
+async function initializePackage(store: LocalCasePackageStore, bootstrapRecord: ReturnType<typeof bootstrap>) {
+  const pkg = store.open(bootstrapRecord.body.matterId as MatterId)
+  await pkg.putRecord(bootstrapRecord)
+  return pkg
+}
+
+function projectionIssue(code: PatentCaseProtocolErrorCode): ProjectionIssue {
+  return { code, message: code, ref: 'test' }
+}
+
 describe('immutable local case package', () => {
   it('publishes content and records without replacement and keeps objects per matter', async () => {
     const { store, deviceRoot } = await rootsForTest()
-    const pkg = await store.initialize(bootstrap())
+    const pkg = await initializePackage(store, bootstrap())
     const bytes = encoder.encode('claims')
     const digest = contentDigest(bytes)
     expect(await pkg.putObject(bytes)).toEqual({ status: 'written', digest })
@@ -110,9 +130,8 @@ describe('immutable local case package', () => {
     })
     await expect(pkg.putRecord(commit(digest))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
     await expect(pkg.putRecord(bootstrap(otherMatterId))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
-    await expect(store.initialize(resource())).rejects.toMatchObject({ code: 'RECORD_INVALID' })
 
-    const second = await store.initialize(bootstrap(otherMatterId))
+    const second = await initializePackage(store, bootstrap(otherMatterId))
     expect(await second.putObject(bytes)).toEqual({ status: 'written', digest })
     const files = await listFiles(pkg.root)
     expect(files.every(file => !file.endsWith('.tmp'))).toBe(true)
@@ -131,7 +150,7 @@ describe('immutable local case package', () => {
 
   it('publishes a commit last, blocks incomplete commits and rebuilds projection from package files', async () => {
     const { store } = await rootsForTest()
-    const pkg = await store.initialize(bootstrap())
+    const pkg = await initializePackage(store, bootstrap())
     const bytes = encoder.encode('claims')
     const digest = contentDigest(bytes)
     await expect(pkg.publishCommit(resource())).rejects.toMatchObject({ code: 'RECORD_INVALID' })
@@ -185,14 +204,17 @@ describe('immutable local case package', () => {
     await expect(brokenStore.open(otherMatterId).read()).rejects.toThrow(/ENOTDIR|not a directory/u)
 
     const unreadableStore = await rootsForTest()
-    const broken = await unreadableStore.store.initialize(bootstrap('matter_44444444444444444444444444444444'))
+    const broken = await initializePackage(
+      unreadableStore.store,
+      bootstrap('matter_44444444444444444444444444444444'),
+    )
     await writeFile(join(broken.root, 'commits'), 'not a directory')
-    await expect(broken.read()).rejects.toThrow(/ENOTDIR|not a directory/u)
+    expect((await broken.read()).unexpectedEntries).toContain('commits')
   })
 
   it('serializes concurrent identical publications and reports unexpected package entries', async () => {
     const { store } = await rootsForTest()
-    const pkg = await store.initialize(bootstrap())
+    const pkg = await initializePackage(store, bootstrap())
     const bytes = encoder.encode('concurrent')
     const results = await Promise.all([pkg.putObject(bytes), pkg.putObject(bytes)])
     expect(results.map(item => item.status).sort()).toEqual(['existing', 'written'])
@@ -217,5 +239,102 @@ describe('immutable local case package', () => {
       'records/case.resource/extra.txt',
     ]))
     expect(snapshot.records.some(item => item.id === 'not-a-digest')).toBe(true)
+    await expect(pkg.publishCommit(commit(contentDigest(encoder.encode('claims')))))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('copies caller object bytes before synchronous mutation', async () => {
+    const { store } = await rootsForTest()
+    const pkg = await initializePackage(store, bootstrap())
+    const bytes = encoder.encode('claims')
+    const expected = contentDigest(bytes)
+    const pending = pkg.putObject(bytes)
+    bytes[0] = 0x58
+    const result = await pending
+    expect(result).toEqual({ status: 'written', digest: expected })
+    const hex = result.digest.slice('sha256:'.length)
+    const stored = await readFile(join(pkg.root, 'objects', 'sha256', hex.slice(0, 2), hex.slice(2)))
+    expect(contentDigest(stored)).toBe(result.digest)
+    expect(stored.toString('utf8')).toBe('claims')
+  })
+
+  it.skipIf(process.platform === 'win32')('does not follow symlinked package directories outside the package', async () => {
+    const { workspace, store } = await rootsForTest()
+    const pkg = store.open(brandString<MatterId>('matter_66666666666666666666666666666666'))
+    const bytes = encoder.encode('outside-object')
+    const digest = contentDigest(bytes)
+    const outsideBootstrap = join(workspace, 'outside-bootstrap')
+    const outsideCommits = join(workspace, 'outside-commits')
+    const outsideRecords = join(workspace, 'outside-records')
+    const outsideObjects = join(workspace, 'outside-objects')
+    await mkdir(outsideBootstrap, { recursive: true })
+    await mkdir(outsideCommits, { recursive: true })
+    await mkdir(join(outsideRecords, 'case.resource'), { recursive: true })
+    await mkdir(join(outsideObjects, 'sha256', digest.slice(7, 9)), { recursive: true })
+    await writeFile(join(outsideBootstrap, 'leak.json'), '{}')
+    await writeFile(join(outsideCommits, 'leak.json'), '{}')
+    await writeFile(join(outsideRecords, 'case.resource', 'leak.json'), '{}')
+    const hex = digest.slice('sha256:'.length)
+    await writeFile(join(outsideObjects, 'sha256', hex.slice(0, 2), hex.slice(2)), bytes)
+    await mkdir(pkg.root, { recursive: true })
+    await symlink(outsideBootstrap, join(pkg.root, 'bootstrap'), 'dir')
+    await symlink(outsideCommits, join(pkg.root, 'commits'), 'dir')
+    await symlink(outsideRecords, join(pkg.root, 'records'), 'dir')
+    await symlink(outsideObjects, join(pkg.root, 'objects'), 'dir')
+
+    const snapshot = await pkg.read()
+    expect(snapshot.records).toEqual([])
+    expect(snapshot.contents).toEqual([])
+    expect(snapshot.unexpectedEntries).toEqual(['bootstrap', 'commits', 'objects', 'records'])
+    await expect(pkg.publishCommit(commit(digest))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('turns a cross-filesystem link failure into a typed service error', () => {
+    const existing = Object.assign(new Error('target exists'), { code: 'EEXIST' })
+    expect(() => { checkImmutableLinkFailure(existing, 'staging', 'target') }).not.toThrow()
+    const crossDevice = Object.assign(new Error('cross device'), { code: 'EXDEV' })
+    expect(() => { checkImmutableLinkFailure(crossDevice, 'staging', 'target') })
+      .toThrow(expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }))
+    const unexpected = Object.assign(new Error('unexpected link failure'), { code: 'EACCES' })
+    expect(() => { checkImmutableLinkFailure(unexpected, 'staging', 'target') }).toThrow(unexpected)
+  })
+
+  it('treats empty object directories as empty and propagates unreadable package directories', async () => {
+    const { store } = await rootsForTest()
+    const pkg = await initializePackage(store, bootstrap('matter_77777777777777777777777777777777'))
+    await mkdir(join(pkg.root, 'objects'), { recursive: true })
+    expect((await pkg.read()).contents).toEqual([])
+    await writeFile(join(pkg.root, 'objects', 'sha256'), 'not a directory')
+    expect((await pkg.read()).unexpectedEntries).toContain('objects/sha256')
+    if (process.platform !== 'win32') {
+      const records = join(pkg.root, 'records')
+      await mkdir(records)
+      await chmod(records, 0o000)
+      await expect(pkg.read()).rejects.toThrow(/EACCES|permission denied/u)
+      await chmod(records, 0o700)
+    }
+  })
+
+  it('selects the strongest commit issue and rejects mixed invalid commits as invalid', async () => {
+    const recordId = brandString<Digest>(`sha256:${'a'.repeat(64)}`)
+    const waiting = projectionIssue('REFERENCE_MISSING')
+    const invalid = projectionIssue('RECORD_INVALID')
+    expect(strongestCommitIssue({ recordId, status: 'invalid', issues: [waiting, invalid] })).toEqual(invalid)
+    expect(strongestCommitIssue({ recordId, status: 'invalid', issues: [invalid, waiting] })).toEqual(invalid)
+
+    const { store } = await rootsForTest()
+    const pkg = await initializePackage(store, bootstrap())
+    const invalidRecordId = 'f'.repeat(64)
+    await mkdir(join(pkg.root, 'records', 'case.resource'), { recursive: true })
+    await writeFile(join(pkg.root, 'records', 'case.resource', `${invalidRecordId}.json`), 'not-json')
+    const missingParent = `sha256:${'e'.repeat(64)}`
+    const mixedCommit = record('case.commit', {
+      operationId: operationId(),
+      parentCommitIds: [missingParent],
+      revisions: [],
+      recordRefs: [`sha256:${invalidRecordId}`],
+      restrictionGeneration: 0,
+    })
+    await expect(pkg.publishCommit(mixedCommit)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
   })
 })

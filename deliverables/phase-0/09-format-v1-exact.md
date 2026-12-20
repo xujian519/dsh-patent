@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入和设备本机短锁已由 `patent-case` 实现；派生索引、物化、传输和受管工具接入尚未实现。
+状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入、设备本机短锁和可读文件物化已由 `patent-case` 实现；派生索引、传输和受管工具接入尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码
@@ -44,7 +44,7 @@
 
 案件包内所有 JSON 都是不可变记录。临时文件、SQLite、锁和未提交内容不得出现在这些目录。写入使用同设备暂存和独占创建，不以替换方式发布已有文件。
 
-`LocalCasePackageStore` 实现上述目录结构，并由 `PatentCase` 的授权方法接受配置白名单内的工作目录和宿主签发的 OperationContext：临时文件位于设备根 staging，不在案件包内；对象和记录先同步到临时文件，再通过不替换硬链接发布。读取直接扫描 bootstrap、records、commits 与 objects；没有可变的 current 指针或共享索引。
+`LocalCasePackageStore` 实现上述目录结构，并由 `PatentCase` 的授权方法接受配置白名单内的工作目录和宿主签发的 OperationContext：临时文件位于设备根 staging，不在案件包内；对象和记录先同步到临时文件，再通过不替换硬链接发布，因此工作目录与设备根必须位于同一文件系统，跨文件系统发布会以 `SERVICE_UNAVAILABLE` 失败关闭。读取只检查真实目录并跳过符号链接，直接扫描 bootstrap、records、commits 与 objects；没有可变的 current 指针或共享索引。
 
 ## 4. 通用记录外层
 
@@ -100,7 +100,7 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 只有记录有效且所有未清除内容可用时，提交才进入工作状态。清理器不得把正在创建提交的对象当成孤儿。
 
-创建方调用 `publishCommit` 时，存储层先把待写提交加入内存投影并核对它为 `ready`；缺失内容、无效记录或冲突操作都使发布失败且不产生提交文件。通过后才以最后一个不可变文件发布提交。正式宿主通过 `publishCaseCommit` 在设备根 `locks/cases/<matterId>.lock` 上取得非阻塞内核锁，并在锁内复核操作结果、发布提交和登记结果；同机另一正式宿主竞争时返回 `CONCURRENT_WRITE`，持有进程退出后内核释放锁，Windows 在接入本机锁前失败关闭。不同设备不共享锁，并发提交保留为具有不可变父版本的分支。
+创建方调用 `publishCommit` 时，存储层先拒绝包含非预期条目或非常规路径的案件包（`RECORD_INVALID`），再把待写提交加入内存投影并核对它为 `ready`；缺失内容、无效记录或冲突操作都使发布失败且不产生提交文件。通过后才以最后一个不可变文件发布提交。正式宿主通过 `publishCaseCommit` 在设备根 `locks/cases/<matterId>.lock` 上取得非阻塞内核锁，并在锁内复核操作结果、发布提交和登记结果；同机另一正式宿主竞争时返回 `CONCURRENT_WRITE`，持有进程退出后内核释放锁，Windows 在接入本机锁前失败关闭。不同设备不共享锁，并发提交保留为具有不可变父版本的分支。
 
 候选同时报告技术可用性和当前接受状态。基准不是当前工作头部、限制代次落后或新资源已经存在头部时为过期；依赖缺失为等待；内容损坏或清除为阻断。同一操作编号产生多个候选或提交时，相关结果无效。决定只从其仍然有效且未被后继决定继承的头部计算当前接受或拒绝状态，因此并发接受与拒绝显示为冲突，不能由到达顺序覆盖。
 
@@ -112,7 +112,13 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 设备级数据根保存 device.json、catalog.sqlite、operations/、staging/、bindings/ 和 locks/。catalog.sqlite 是派生索引；权威状态只来自案件包。
 
-当前 `patent-case` 实现 device.json、`operations/{intents,results,staging}/` 与 `locks/cases/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。SQLite 派生索引和物化绑定仍未实现。
+当前 `patent-case` 实现 device.json、`operations/{intents,results,staging}/`、`locks/cases/`、`bindings/materials/` 与 `bindings/workspaces/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。SQLite 派生索引尚未实现。
+
+可读文件物化只为已就绪提交包含、内容可用且摘要和字节长度匹配的资源版本创建新文件。目标必须是获授权工作目录内、不进入 `_patent-case` 的工作目录相对路径；服务拒绝路径越界和符号链接逃逸，通过同目录暂存与不替换链接发布，绝不覆盖已有文件。设备根 `bindings/materials/<matterId>/` 保存不可变绑定，记录准确案件、资源、版本、路径、摘要、媒体类型、字节长度和物化操作。
+
+读取视图按已提交资源头部返回 `pending`、`materialized`、`modified`、`missing` 或 `unreadable`。外部编辑器改变绑定文件时，案件包中的旧快照不变，视图报告观察到的字节摘要和长度；`captureCaseExternalChange` 在受控操作上下文下保存外部字节并登记基于所绑定版本的 `case.candidate`，同一操作重试返回同一候选。外部重命名、移动、复制和删除的自动绑定协调尚未实现。
+
+同一设备首次授权写入会在 `bindings/workspaces/<matterId>.json` 锚定该 Matter 的唯一案件包工作目录；其他获授权工作目录不能再为同一 Matter 打开写入或读取锚点，返回 `WORKSPACE_CONFLICT`。锚点属于设备状态，不随案件包传输。写入记录时宿主声明能够理解的能力；含其他必需能力的记录以 `FORMAT_UNSUPPORTED` 拒绝。候选记录必须匹配当前 `OperationContext` 的操作编号、请求摘要、限制代次和声明的基准版本。
 
 operation 开始时先以独占创建保存不可变 intent，至少包含：
 
@@ -178,4 +184,4 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 公共 TypeScript 纯协议签名已经建立；OperationContext 已由宿主实例签发并用私有 WeakMap 校验，取消、提交和完整工作流重试边界仍待实现。
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
 - 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
-- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁。SQLite 索引、物化绑定、崩溃遗留清理、备份恢复、交换、Windows 写入锁和 iCloud 适配仍待实现。
+- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化和外部修改候选已接入设备本地绑定。SQLite 派生索引、外部重命名/移动/复制协调、崩溃遗留清理、备份恢复、交换、Windows 写入锁和 iCloud 适配仍待实现。

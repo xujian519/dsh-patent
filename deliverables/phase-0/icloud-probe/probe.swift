@@ -11,6 +11,9 @@ struct ProbeResult: Encodable {
     let downloadingStatus: String?
     let coordinatedRename: Bool
     let renamedStillUbiquitous: Bool?
+    let hardLinkCreated: Bool
+    let hardLinkSameInode: Bool?
+    let hardLinkCleaned: Bool
     let cleanedUp: Bool
     let passed: Bool
     let failures: [String]
@@ -58,6 +61,9 @@ var created = false
 var wrote = false
 var readBack = false
 var renamed = false
+var hardLinkCreated = false
+var hardLinkSameInode: Bool? = nil
+var hardLinkCleaned = false
 var cleaned = false
 var facts = ResourceFacts()
 var renamedFacts = ResourceFacts()
@@ -65,6 +71,8 @@ let coordinator = NSFileCoordinator()
 let payload = "DSH Patent synthetic iCloud probe \(UUID().uuidString)\n"
 let original = root.appendingPathComponent("probe.txt")
 let renamedURL = root.appendingPathComponent("probe-renamed.txt")
+let linkSource = root.appendingPathComponent("link-source.txt")
+let linkTarget = root.appendingPathComponent("link-target.txt")
 
 do {
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -99,7 +107,24 @@ do {
     if renameError != nil { renamed = false }
     renamedFacts = resourceFacts(renamedURL)
     try? fm.removeItem(at: renamedURL)
+    try? Data(payload.utf8).write(to: linkSource, options: .atomic)
+    do {
+        try fm.linkItem(at: linkSource, to: linkTarget)
+        hardLinkCreated = true
+    } catch {
+        fputs("hard link failed: \(error)\n", stderr)
+    }
+    if hardLinkCreated,
+       let sourceAttributes = try? fm.attributesOfItem(atPath: linkSource.path),
+       let targetAttributes = try? fm.attributesOfItem(atPath: linkTarget.path),
+       let sourceInode = sourceAttributes[.systemFileNumber] as? NSNumber,
+       let targetInode = targetAttributes[.systemFileNumber] as? NSNumber,
+       let sourceText = try? String(contentsOf: linkSource, encoding: .utf8),
+       let targetText = try? String(contentsOf: linkTarget, encoding: .utf8) {
+        hardLinkSameInode = sourceInode == targetInode && sourceText == payload && targetText == payload
+    }
     try? fm.removeItem(at: root)
+    hardLinkCleaned = !fm.fileExists(atPath: linkSource.path) && !fm.fileExists(atPath: linkTarget.path)
     cleaned = !fm.fileExists(atPath: root.path)
 } catch {
     fputs("probe failed: \(error)\n", stderr)
@@ -112,6 +137,9 @@ if !readBack { failures.append("read-back content did not match") }
 if facts.isUbiquitous != true { failures.append("file was not recognized as an iCloud item") }
 if !renamed { failures.append("coordinated rename failed") }
 if renamedFacts.isUbiquitous != true { failures.append("renamed file was no longer an iCloud item") }
+if !hardLinkCreated { failures.append("hard link creation failed") }
+if hardLinkSameInode != true { failures.append("hard link did not preserve the same inode and content") }
+if !hardLinkCleaned { failures.append("hard link probe files were not cleaned") }
 if !cleaned { failures.append("synthetic probe directory was not cleaned") }
 
 let result = ProbeResult(
@@ -125,6 +153,9 @@ let result = ProbeResult(
     downloadingStatus: facts.downloadingStatus,
     coordinatedRename: renamed,
     renamedStillUbiquitous: renamedFacts.isUbiquitous,
+    hardLinkCreated: hardLinkCreated,
+    hardLinkSameInode: hardLinkSameInode,
+    hardLinkCleaned: hardLinkCleaned,
     cleanedUp: cleaned,
     passed: failures.isEmpty,
     failures: failures,

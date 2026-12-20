@@ -81,13 +81,13 @@ function schemaText(error: z.ZodError): string {
 
 function parseDeviceText(text: string): DeviceRecord {
   const parsed = deviceRecordSchema.safeParse(parseCaseJson(text))
-  if (!parsed.success) throw new Error(schemaText(parsed.error))
+  if (!parsed.success) throw unknownState(schemaText(parsed.error), { cause: parsed.error })
   return parsed.data
 }
 
 function parseResultRecordText(text: string): OperationResultRecord {
   const parsed = resultRecordSchema.safeParse(parseCaseJson(text))
-  if (!parsed.success) throw new Error(schemaText(parsed.error))
+  if (!parsed.success) throw unknownState(schemaText(parsed.error), { cause: parsed.error })
   return parsed.data
 }
 

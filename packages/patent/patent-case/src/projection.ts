@@ -151,6 +151,7 @@ function statusPriority(status: CommitProjection['status']): number {
 
 const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProjection['status']>> = {
   AUTHORIZATION_DENIED: 'invalid',
+  WORKSPACE_CONFLICT: 'invalid',
   FORMAT_UNSUPPORTED: 'unsupported',
   RECORD_INVALID: 'invalid',
   DIGEST_MISMATCH: 'invalid',
@@ -175,6 +176,21 @@ function statusFromIssues(issues: readonly ProjectionIssue[]): CommitProjection[
     if (statusPriority(current) > statusPriority(status)) status = current
   }
   return status
+}
+
+/**
+ * Select the issue that determines a non-ready commit's status.
+ * @param commit - Commit projection with at least one recorded issue.
+ * @returns The issue whose mapped status has the highest priority.
+ */
+export function strongestCommitIssue(commit: CommitProjection): ProjectionIssue {
+  let strongest = commit.issues[0] as ProjectionIssue
+  for (const item of commit.issues) {
+    if (statusPriority(COMMIT_STATUS_BY_CODE[item.code]) > statusPriority(COMMIT_STATUS_BY_CODE[strongest.code])) {
+      strongest = item
+    }
+  }
+  return strongest
 }
 
 function issueForStatus(status: Exclude<CommitProjection['status'], 'ready'>, ref: string): ProjectionIssue {

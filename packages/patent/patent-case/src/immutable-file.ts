@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { link, mkdir, open, rm, type FileHandle } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isEEXIST } from '@deepseek-ai/dsh-value'
+import { PatentCaseProtocolError } from './error.ts'
 
 async function bestEffortDirectorySync(path: string): Promise<void> {
   try {
@@ -18,10 +19,30 @@ async function bestEffortDirectorySync(path: string): Promise<void> {
 }
 
 /**
+ * Classify one failed hard-link publication. Existing destinations return so the caller can verify
+ * the stored bytes; a cross-filesystem link fails closed with a structured error.
+ * @param error - Error thrown by `link`.
+ * @param stagingDir - Staging directory holding the complete temporary file.
+ * @param path - Destination path in the published tree.
+ * @returns Nothing when the destination already existed.
+ */
+export function checkImmutableLinkFailure(error: unknown, stagingDir: string, path: string): void {
+  if (isEEXIST(error)) return
+  if ((error as NodeJS.ErrnoException | null)?.code === 'EXDEV') {
+    throw new PatentCaseProtocolError(
+      'SERVICE_UNAVAILABLE',
+      `无法从 ${stagingDir} 向 ${path} 发布不可变文件：暂存目录与目标目录必须位于同一文件系统`,
+      { cause: error },
+    )
+  }
+  throw error
+}
+
+/**
  * Publish complete bytes at a new immutable path without replacing an existing file.
  * @param path - Final path that must not already exist.
  * @param content - Complete file bytes or UTF-8 text.
- * @param stagingDir - Application-private staging directory outside the published tree.
+ * @param stagingDir - Application-private staging directory outside the published tree, on the same filesystem as `path`.
  * @returns `true` when this call linked the path, or `false` when the destination already existed.
  */
 export async function publishImmutableFile(
@@ -43,8 +64,7 @@ export async function publishImmutableFile(
     try {
       await link(temporary, path)
     } catch (error) {
-      /* v8 ignore next 2 -- non-EEXIST is an external filesystem failure that must propagate unchanged. */
-      if (!isEEXIST(error)) throw error
+      checkImmutableLinkFailure(error, stagingDir, path)
       return false
     }
     await bestEffortDirectorySync(dirname(path))

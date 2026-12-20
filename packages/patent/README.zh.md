@@ -20,7 +20,7 @@ patent 组按历史迁移计划 `docs/sati-as-dsh-plugins-plan.md` 将 Sati 专�
 | [`patent-data/`](patent-data/README.zh.md) | 专利数据访问：nuo-patent 映射/检索 provider + ego-browser 子进程 provider。 | `patentData` |
 | [`patent-knowledge/`](patent-knowledge/README.zh.md) | knowledge.db 查询：判例 FTS、法规、wiki 卡片、知识图谱 + 安装命令。 | `patentKnowledge` |
 | [`patent-core/`](patent-core/README.zh.md) | 纯专利域库：ModelPort、atoms、checker、claim-chart、problem、evidence、reasoning、graph。 | — |
-| [`patent-case/`](patent-case/README.zh.md) | 可移植专利案件协议、确定性投影、操作日志与不可变案件包存储。 | `patentCase` |
+| [`patent-case/`](patent-case/README.zh.md) | 可移植专利案件协议、确定性投影、操作日志、不可变案件包存储与可读文件物化。 | `patentCase` |
 | [`patent-workflow/`](patent-workflow/README.zh.md) | 执行管线：workflow/flexible-plan/plantask 状态机 + HITL 审批。 | `patentWorkflow` |
 | [`patent-tools/`](patent-tools/README.zh.md) | 模型可见专利工具集（检索/元数据/法律状态/判例/撰写/渲染/规则检查/TRIZ 分析）。 | （注册于 `ctx.tools`） |
 | [`patent-teams/`](patent-teams/README.zh.md) | 持久多智能体团队：队长领导成员、依赖感知任务、邮箱消息、共享任务调度器。 | `patentTeams` |

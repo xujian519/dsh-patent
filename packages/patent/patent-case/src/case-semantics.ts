@@ -114,6 +114,7 @@ const DECISION_PRIORITY: Readonly<Record<DecisionStatus, number>> = AVAILABILITY
 
 const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailability>> = {
   AUTHORIZATION_DENIED: 'invalid',
+  WORKSPACE_CONFLICT: 'invalid',
   FORMAT_UNSUPPORTED: 'unsupported',
   RECORD_INVALID: 'invalid',
   DIGEST_MISMATCH: 'invalid',

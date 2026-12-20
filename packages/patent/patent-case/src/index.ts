@@ -25,14 +25,26 @@ import {
   type CasePackageWriteResult,
 } from './local-case-store.ts'
 import {
+  LocalMaterializationStore,
+  resolveMaterializableRevision,
+  validateCaptureCaseExternalChangeRequest,
+  validateMaterializeCaseRevisionRequest,
+  type CaptureCaseExternalChangeRequest,
+  type CaptureCaseExternalChangeResult,
+  type CaseMaterializationView,
+  type MaterializeCaseRevisionRequest,
+  type MaterializeCaseRevisionResult,
+} from './materialization.ts'
+import {
   resolveOperationIntent,
   validateOperationIntent,
   validateOperationResultRef,
 } from './operation-intent.ts'
-import { projectPatentCase } from './projection.ts'
+import { projectPatentCase, strongestCommitIssue } from './projection.ts'
 import { evaluateRestrictions } from './restrictions.ts'
 import type {
   CaseRecord,
+  CommitProjection,
   CoreCaseRecord,
   Digest,
   EntityIdByKind,
@@ -51,6 +63,7 @@ import type {
   RestrictionRequest,
 } from './types.ts'
 import { validateRecord } from './validate.ts'
+import { LocalWorkspaceAnchorStore } from './workspace-anchor.ts'
 
 export * from './error.ts'
 export { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
@@ -60,6 +73,18 @@ export { evaluateRestrictions } from './restrictions.ts'
 export type * from './types.ts'
 export { validateRecord } from './validate.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
+export type {
+  CaptureCaseExternalChangeRequest,
+  CaptureCaseExternalChangeResult,
+  CaseMaterializationView,
+  MaterializationBinding,
+  MaterializationBindingState,
+  MaterializationBindingView,
+  MaterializationExternalChange,
+  MaterializationHeadView,
+  MaterializeCaseRevisionRequest,
+  MaterializeCaseRevisionResult,
+} from './materialization.ts'
 
 /** Deployment configuration for case-package storage and device-local operation state. */
 export interface Config {
@@ -144,6 +169,30 @@ function operationIdOfRecord(record: CaseRecord): OperationId | undefined {
   return record.body.operationId
 }
 
+function assertRequiredCapabilities(record: CaseRecord, options: CasePackageReadOptions): void {
+  const supported = new Set(options.capabilities ?? [])
+  const missing = (record.requires ?? []).filter(capability => !supported.has(capability))
+  if (missing.length > 0) {
+    throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', `记录需要宿主不支持的能力：${missing.join(', ')}`)
+  }
+}
+
+function assertCandidateMatchesIntent(
+  record: Extract<CoreCaseRecord, { kind: 'case.candidate' }>,
+  intent: OperationIntent,
+): void {
+  const body = record.body
+  if (body.operationId !== intent.operationId
+    || body.requestDigest !== intent.requestDigest
+    || body.restrictionGeneration !== intent.restrictionGeneration) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', '候选必须匹配 OperationContext 的操作、请求摘要和限制代次')
+  }
+  const declared = new Set(intent.baseRevisions.map(ref => `${ref.resourceId}\u0000${ref.revisionId ?? ''}`))
+  if (body.targets.some(target => !declared.has(`${target.resourceId}\u0000${target.baseRevisionId ?? ''}`))) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', '候选目标基准必须属于 OperationContext 声明的基准版本')
+  }
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     patentCase: PatentCase
@@ -162,12 +211,16 @@ export default class PatentCase extends Service {
   readonly config: ResolvedConfig
 
   private readonly journal: LocalOperationJournal
+  private readonly materializations: LocalMaterializationStore
+  private readonly anchors: LocalWorkspaceAnchorStore
   private readonly contexts = new WeakMap<object, OperationIntent>()
 
   constructor(ctx: Context, config: Config = { workspaces: [] }) {
     super(ctx, 'patentCase')
     this.config = resolvePatentCaseConfig(config)
     this.journal = new LocalOperationJournal(this.config.deviceRoot)
+    this.materializations = new LocalMaterializationStore(this.config.deviceRoot)
+    this.anchors = new LocalWorkspaceAnchorStore(this.config.deviceRoot)
   }
 
   /**
@@ -301,12 +354,14 @@ export default class PatentCase extends Service {
    * @param context - Host context whose matter and operation id must match the bootstrap.
    * @param workspaceRoot - Configured local workspace root containing `_patent-case`.
    * @param input - Untrusted `case.bootstrap` record.
+   * @param options - Required record capabilities understood by this host.
    * @returns Bootstrap digest and whether this call created the file.
    */
   async initializeCasePackage(
     context: unknown,
     workspaceRoot: string,
     input: unknown,
+    options: CasePackageReadOptions = {},
   ): Promise<CasePackageWriteResult> {
     const intent = this.intentFor(context)
     const record = validateRecord(input)
@@ -314,7 +369,8 @@ export default class PatentCase extends Service {
       || record.body.operationId !== intent.operationId) {
       throw new PatentCaseProtocolError('RECORD_INVALID', 'bootstrap 必须匹配当前 OperationContext 的案件和操作')
     }
-    return this.casePackage(workspaceRoot, intent.matterId).putRecord(record)
+    assertRequiredCapabilities(record, options)
+    return (await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')).putRecord(record)
   }
 
   /**
@@ -329,7 +385,7 @@ export default class PatentCase extends Service {
     if (!(bytes instanceof Uint8Array)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件对象必须是 Uint8Array 字节')
     }
-    return this.casePackage(workspaceRoot, intent.matterId).putObject(bytes)
+    return (await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')).putObject(bytes)
   }
 
   /**
@@ -337,16 +393,24 @@ export default class PatentCase extends Service {
    * @param context - Host-minted operation context.
    * @param workspaceRoot - Configured local workspace root.
    * @param input - Untrusted record candidate.
+   * @param options - Required record capabilities understood by this host.
    * @returns Record digest and whether this call created the file.
    */
-  async putCaseRecord(context: unknown, workspaceRoot: string, input: unknown): Promise<CasePackageWriteResult> {
+  async putCaseRecord(
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<CasePackageWriteResult> {
     const intent = this.intentFor(context)
     const record = validateRecord(input)
     const recordOperationId = operationIdOfRecord(record)
     if (recordOperationId !== undefined && recordOperationId !== intent.operationId) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件记录的操作编号与 OperationContext 不一致')
     }
-    return this.casePackage(workspaceRoot, intent.matterId).putRecord(record)
+    if (record.kind === 'case.candidate') assertCandidateMatchesIntent(record, intent)
+    assertRequiredCapabilities(record, options)
+    return (await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')).putRecord(record)
   }
 
   /**
@@ -371,7 +435,7 @@ export default class PatentCase extends Service {
       throw new PatentCaseProtocolError('RECORD_INVALID', '提交必须匹配当前 OperationContext 的操作和限制代次')
     }
     const digest = recordDigest(record)
-    const pkg = this.casePackage(workspaceRoot, intent.matterId)
+    const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
     return this.withCaseWriteLock(intent.matterId, async () => {
       const existingResult = await this.journal.readResult(intent)
       if (existingResult !== undefined
@@ -396,7 +460,146 @@ export default class PatentCase extends Service {
     matterId: MatterId,
     options: CasePackageReadOptions = {},
   ): Promise<PatentCaseProjection> {
-    return this.casePackage(workspaceRoot, matterId).readProjection(options)
+    const pkg = await this.anchoredPackage(workspaceRoot, matterId, 'read')
+    return pkg.readProjection(options)
+  }
+
+  /**
+   * Materialize one committed revision into a new readable file and record its local binding.
+   * @param context - Host-minted operation context for this local materialization request.
+   * @param workspaceRoot - Configured local workspace root receiving the readable file.
+   * @param input - Revision identity and workspace-relative destination path.
+   * @param options - Required record capabilities understood by this host.
+   * @returns New or already existing binding for the exact readable file.
+   */
+  async materializeCaseRevision(
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<MaterializeCaseRevisionResult> {
+    const intent = this.intentFor(context)
+    const request: MaterializeCaseRevisionRequest = validateMaterializeCaseRevisionRequest(input)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, intent.matterId, 'read')
+    const observed = await pkg.readObservation(options)
+    const source = resolveMaterializableRevision(observed.snapshot, observed.projection, request.resourceId, request.revisionId)
+    return this.withCaseWriteLock(intent.matterId, () => this.materializations.materialize(
+      authorized,
+      source,
+      request,
+      intent.operationId,
+    ))
+  }
+
+  /**
+   * Capture a modified readable file as a candidate based on its bound revision.
+   * @param context - Host-minted operation context declaring the bound revision as a base.
+   * @param workspaceRoot - Configured local workspace root containing the readable file.
+   * @param input - Candidate identity and the bound readable path.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Unchanged, recorded, or replayed external candidate evidence.
+   */
+  async captureCaseExternalChange(
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaptureCaseExternalChangeResult> {
+    const intent = this.intentFor(context)
+    const request: CaptureCaseExternalChangeRequest = validateCaptureCaseExternalChangeRequest(input)
+    if (!intent.baseRevisions.some(ref => ref.resourceId === request.resourceId && ref.revisionId === request.revisionId)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '外部修改候选的操作意图必须声明绑定的资源和版本')
+    }
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write')
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      const existingResult = await this.journal.readResult(intent)
+      if (existingResult !== undefined) {
+        if (existingResult.kind !== 'candidate') {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定非候选项的外部结果')
+        }
+        const projection = await pkg.readProjection(options)
+        const state = projection.records.find(item => item.id === existingResult.recordId)
+        if (state?.status !== 'valid' || state.record.kind !== 'case.candidate'
+          || state.record.body.operationId !== intent.operationId) {
+          throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '操作结果的候选记录无法从案件包核验')
+        }
+        if (state.record.body.candidateId !== request.candidateId) {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一外部修改候选')
+        }
+        return { status: 'replayed', candidateId: request.candidateId, recordId: existingResult.recordId }
+      }
+      const binding = await this.materializations.findBinding(
+        authorized,
+        intent.matterId,
+        request.resourceId,
+        request.revisionId,
+        request.relativePath,
+      )
+      if (binding === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', '尚未建立该资源版本的物化绑定')
+      }
+      const observed = await this.materializations.readChange(binding)
+      if (observed.state === 'unchanged') {
+        return { status: 'unchanged', candidateId: request.candidateId }
+      }
+      if (observed.state === 'missing') {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', '已绑定文件已不存在，不能登记外部修改')
+      }
+      if (observed.state === 'unreadable') {
+        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '已绑定文件当前不可读取')
+      }
+      const object = await pkg.putObject(observed.bytes)
+      const candidate = {
+        schemaVersion: 1,
+        kind: 'case.candidate',
+        createdAt: binding.materializedAt,
+        producer: {
+          kind: 'external',
+          id: 'materialized-file',
+          actorName: '本机外部修改',
+          actorId: intent.principal.actorId,
+          deviceId: intent.principal.deviceId,
+        },
+        body: {
+          candidateId: request.candidateId,
+          operationId: intent.operationId,
+          targets: [{ resourceId: request.resourceId, baseRevisionId: request.revisionId }],
+          artifactDigests: [object.digest],
+          domainRecordIds: [],
+          inputRefs: [],
+          restrictionGeneration: intent.restrictionGeneration,
+          requestDigest: intent.requestDigest,
+        },
+      }
+      const written = await pkg.putRecord(candidate)
+      const recorded = await this.journal.recordResult(intent, { kind: 'candidate', recordId: written.digest })
+      return {
+        status: recorded.status,
+        candidateId: request.candidateId,
+        recordId: written.digest,
+        observedDigest: observed.digest,
+      }
+    })
+  }
+
+  /**
+   * Read committed resource heads and their readable-file materialization state.
+   * @param workspaceRoot - Configured local workspace root containing the readable files.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Pending, materialized, modified, missing, or unreadable views.
+   */
+  async readCaseMaterializations(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseMaterializationView> {
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'read')
+    const projection = await pkg.readProjection(options)
+    return this.materializations.view(authorized, matterId, projection)
   }
 
   /**
@@ -416,23 +619,33 @@ export default class PatentCase extends Service {
   ): Promise<RecordedOperationResult> {
     const intent = this.intentFor(context)
     const reference = validateOperationResultRef(result)
-    const pkg = this.casePackage(workspaceRoot, intent.matterId)
+    const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
     return this.withCaseWriteLock(intent.matterId, async () => {
       const projection = await pkg.readProjection(options)
       const state = projection.records.find(record => record.id === reference.recordId)
-      if (state?.status !== 'valid') {
-        throw new PatentCaseProtocolError('REFERENCE_MISSING', '操作结果记录尚不存在或无效')
+      if (state === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', '操作结果记录尚不存在')
+      }
+      if (state.status === 'unsupported') {
+        throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', state.message)
+      }
+      if (state.status === 'invalid') {
+        throw new PatentCaseProtocolError(state.code, state.message)
       }
       if (reference.kind === 'candidate') {
-        if (state.record.kind !== 'case.candidate' || state.record.body.operationId !== intent.operationId) {
-          throw new PatentCaseProtocolError('RECORD_INVALID', '候选结果与 OperationContext 不匹配')
+        if (state.record.kind !== 'case.candidate') {
+          throw new PatentCaseProtocolError('RECORD_INVALID', '候选结果记录类型不匹配')
         }
+        assertCandidateMatchesIntent(state.record, intent)
       } else {
-        if (state.record.kind !== 'case.commit' || state.record.body.operationId !== intent.operationId) {
+        if (state.record.kind !== 'case.commit' || state.record.body.operationId !== intent.operationId
+          || state.record.body.restrictionGeneration !== intent.restrictionGeneration) {
           throw new PatentCaseProtocolError('RECORD_INVALID', '提交结果与 OperationContext 不匹配')
         }
-        if (!projection.commits.some(commit => commit.recordId === reference.recordId && commit.status === 'ready')) {
-          throw new PatentCaseProtocolError('REFERENCE_MISSING', '提交结果尚未通过案件包完整性核验')
+        const commit = projection.commits.find(item => item.recordId === reference.recordId) as CommitProjection
+        if (commit.status !== 'ready') {
+          const failure = strongestCommitIssue(commit)
+          throw new PatentCaseProtocolError(failure.code, `提交结果尚未通过案件包完整性核验：${failure.message}`)
         }
       }
       return this.journal.recordResult(intent, reference)
@@ -447,8 +660,14 @@ export default class PatentCase extends Service {
     return normalized
   }
 
-  private casePackage(workspaceRoot: string, matterId: MatterId): LocalCasePackage {
-    return new LocalCasePackageStore(this.authorizedWorkspace(workspaceRoot), this.config.deviceRoot).open(matterId)
+  private async anchoredPackage(
+    workspaceRoot: string,
+    matterId: MatterId,
+    mode: 'read' | 'write',
+  ): Promise<LocalCasePackage> {
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const anchored = await this.anchors.bind(matterId, authorized, mode)
+    return new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
   }
 
   private async withCaseWriteLock<T>(matterId: MatterId, operation: () => Promise<T>): Promise<T> {

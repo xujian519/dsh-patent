@@ -23,10 +23,13 @@ async function rootsForTest() {
   return { workspace, otherWorkspace, deviceRoot }
 }
 
-async function service(deviceRoot: string, workspace: string) {
+async function service(deviceRoot: string, workspace: string | readonly string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await context.plugin(PatentCase, {
+    deviceRoot,
+    workspaces: typeof workspace === 'string' ? [workspace] : [...workspace],
+  })
   return context.patentCase
 }
 
@@ -39,16 +42,17 @@ const producer = {
   deviceId: 'device_22222222222222222222222222222222',
 } as const
 const matterId = brandString<MatterId>('matter_11111111111111111111111111111111')
+const otherMatterId = brandString<MatterId>('matter_22222222222222222222222222222222')
 
 function record<B extends Record<string, unknown>>(kind: string, body: B) {
   return { schemaVersion: 1, kind, createdAt: '2026-12-20T00:00:00.000Z', producer, body }
 }
 
-function operation(operationId: string, restrictionGeneration = 0) {
+function operation(operationId: string, restrictionGeneration = 0, matter: MatterId = matterId) {
   return {
     operationId,
     requestDigest: `sha256:${'a'.repeat(64)}`,
-    matterId,
+    matterId: matter,
     projectId: null,
     baseRevisions: [],
     restrictionGeneration,
@@ -167,7 +171,13 @@ describe('authorized case package operations', () => {
     await expect(patentCase.publishCaseCommit(write.context, workspace, commit)).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
     await held.release()
 
-    const candidateOperation = await patentCase.beginOperation(operation('operation_33333333333333333333333333333333'))
+    const candidateOperation = await patentCase.beginOperation({
+      ...operation('operation_33333333333333333333333333333333'),
+      baseRevisions: [{
+        resourceId: 'resource_11111111111111111111111111111111',
+        revisionId: 'revision_11111111111111111111111111111111',
+      }],
+    })
     const candidate = record('case.candidate', {
       candidateId: 'candidate_11111111111111111111111111111111',
       operationId: candidateOperation.context.operationId,
@@ -176,7 +186,7 @@ describe('authorized case package operations', () => {
       domainRecordIds: [],
       inputRefs: [],
       restrictionGeneration: 0,
-      requestDigest: digest,
+      requestDigest: candidateOperation.context.requestDigest,
     })
     const candidateDigest = canonicalDigest(candidate)
     await expect(patentCase.recordCaseOperationResult(candidateOperation.context, workspace, {
@@ -235,5 +245,199 @@ describe('authorized case package operations', () => {
     await expect(patentCase.recordCaseOperationResult(incomplete.context, workspace, {
       kind: 'commit', recordId: digest,
     })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('checks required capabilities on writes and reports classified record states', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, workspace)
+    const create = await patentCase.beginOperation(operation('operation_11111111111111111111111111111111'))
+    const bootstrap = record('case.bootstrap', {
+      matterId, source: { kind: 'new' }, operationId: create.context.operationId,
+    })
+    await expect(patentCase.initializeCasePackage(create.context, workspace, {
+      ...bootstrap, requires: ['future.bootstrap.v1'],
+    })).rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+    await patentCase.initializeCasePackage(create.context, workspace, bootstrap)
+
+    const write = await patentCase.beginOperation(operation('operation_22222222222222222222222222222222'))
+    const domain = {
+      ...record('patent.writing.analysis', { ok: true }),
+      requires: ['future.domain.v1'],
+    }
+    await expect(patentCase.putCaseRecord(write.context, workspace, domain))
+      .rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+    expect((await patentCase.putCaseRecord(
+      write.context, workspace, domain, { capabilities: ['future.domain.v1'] },
+    )).status).toBe('written')
+
+    const resource = record('case.resource', {
+      resourceId: 'resource_11111111111111111111111111111111',
+      scope: 'shared',
+      domainType: 'patent-writing',
+      operationId: write.context.operationId,
+    })
+    await patentCase.putCaseRecord(write.context, workspace, resource)
+    await expect(patentCase.recordCaseOperationResult(write.context, workspace, {
+      kind: 'candidate', recordId: canonicalDigest(resource),
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(patentCase.recordCaseOperationResult(write.context, workspace, {
+      kind: 'candidate', recordId: `sha256:${'b'.repeat(64)}`,
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+
+    const invalidHex = 'c'.repeat(64)
+    const recordsRoot = join(workspace, '_patent-case', 'packages', matterId, 'records', 'case.candidate')
+    await mkdir(recordsRoot, { recursive: true })
+    await writeFile(join(recordsRoot, `${invalidHex}.json`), 'not-json')
+    await expect(patentCase.recordCaseOperationResult(write.context, workspace, {
+      kind: 'candidate', recordId: `sha256:${invalidHex}`,
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const candidateOperation = await patentCase.beginOperation({
+      ...operation('operation_33333333333333333333333333333333'),
+      baseRevisions: [{
+        resourceId: 'resource_11111111111111111111111111111111',
+        revisionId: null,
+      }],
+    })
+    const candidate = {
+      ...record('case.candidate', {
+        candidateId: 'candidate_11111111111111111111111111111111',
+        operationId: candidateOperation.context.operationId,
+        targets: [{ resourceId: 'resource_11111111111111111111111111111111', baseRevisionId: null }],
+        artifactDigests: [],
+        domainRecordIds: [],
+        inputRefs: [],
+        restrictionGeneration: 0,
+        requestDigest: candidateOperation.context.requestDigest,
+      }),
+      requires: ['future.candidate.v1'],
+    }
+    const candidateDigest = canonicalDigest(candidate)
+    await expect(patentCase.putCaseRecord(candidateOperation.context, workspace, candidate))
+      .rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+    await patentCase.putCaseRecord(
+      candidateOperation.context, workspace, candidate, { capabilities: ['future.candidate.v1'] },
+    )
+    await expect(patentCase.recordCaseOperationResult(candidateOperation.context, workspace, {
+      kind: 'candidate', recordId: candidateDigest,
+    })).rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+    expect(await patentCase.recordCaseOperationResult(candidateOperation.context, workspace, {
+      kind: 'candidate', recordId: candidateDigest,
+    }, { capabilities: ['future.candidate.v1'] })).toEqual({
+      status: 'recorded', result: { kind: 'candidate', recordId: candidateDigest },
+    })
+
+    const commitOperation = await patentCase.beginOperation(operation('operation_44444444444444444444444444444444'))
+    const mismatchedCommit = record('case.commit', {
+      operationId: commitOperation.context.operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 1,
+    })
+    const mismatchedDigest = canonicalDigest(mismatchedCommit)
+    const commitsRoot = join(workspace, '_patent-case', 'packages', matterId, 'commits')
+    await mkdir(commitsRoot, { recursive: true })
+    await writeFile(join(commitsRoot, `${mismatchedDigest.slice(7)}.json`), canonicalizeJson(mismatchedCommit))
+    await expect(patentCase.recordCaseOperationResult(commitOperation.context, workspace, {
+      kind: 'commit', recordId: mismatchedDigest,
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('binds candidate records to the context request digest, restriction generation and declared bases', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, workspace)
+    const create = await patentCase.beginOperation(operation('operation_11111111111111111111111111111111'))
+    await patentCase.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
+      matterId, source: { kind: 'new' }, operationId: create.context.operationId,
+    }))
+    const candidateOperation = await patentCase.beginOperation({
+      ...operation('operation_22222222222222222222222222222222'),
+      baseRevisions: [{
+        resourceId: 'resource_11111111111111111111111111111111',
+        revisionId: 'revision_11111111111111111111111111111111',
+      }],
+    })
+    const body = {
+      candidateId: 'candidate_11111111111111111111111111111111',
+      operationId: candidateOperation.context.operationId,
+      targets: [{ resourceId: 'resource_11111111111111111111111111111111', baseRevisionId: 'revision_11111111111111111111111111111111' }],
+      artifactDigests: [],
+      domainRecordIds: [],
+      inputRefs: [],
+      restrictionGeneration: 0,
+      requestDigest: candidateOperation.context.requestDigest,
+    }
+    await expect(patentCase.putCaseRecord(candidateOperation.context, workspace, record('case.candidate', {
+      ...body, requestDigest: `sha256:${'b'.repeat(64)}`,
+    }))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(patentCase.putCaseRecord(candidateOperation.context, workspace, record('case.candidate', {
+      ...body, restrictionGeneration: 1,
+    }))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(patentCase.putCaseRecord(candidateOperation.context, workspace, record('case.candidate', {
+      ...body,
+      targets: [{ resourceId: 'resource_22222222222222222222222222222222', baseRevisionId: 'revision_22222222222222222222222222222222' }],
+    }))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(patentCase.putCaseRecord(candidateOperation.context, workspace, record('case.candidate', {
+      ...body,
+      targets: [{ resourceId: 'resource_11111111111111111111111111111111', baseRevisionId: null }],
+    }))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const written = await patentCase.putCaseRecord(candidateOperation.context, workspace, record('case.candidate', body))
+    expect(written.status).toBe('written')
+    expect(await patentCase.recordCaseOperationResult(candidateOperation.context, workspace, {
+      kind: 'candidate', recordId: written.digest,
+    })).toEqual({
+      status: 'recorded', result: { kind: 'candidate', recordId: written.digest },
+    })
+  })
+
+  it('anchors one matter to one configured workspace across all package operations', async () => {
+    const { workspace, otherWorkspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace, otherWorkspace])
+    await expect(patentCase.readCaseProjection(workspace, matterId)).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    const create = await patentCase.beginOperation(operation('operation_11111111111111111111111111111111'))
+    await patentCase.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
+      matterId, source: { kind: 'new' }, operationId: create.context.operationId,
+    }))
+    await expect(patentCase.readCaseProjection(workspace, matterId)).resolves.toMatchObject({
+      records: [expect.objectContaining({ status: 'valid' })],
+    })
+    await expect(patentCase.readCaseProjection(otherWorkspace, matterId)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(patentCase.readCaseMaterializations(otherWorkspace, matterId))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const createOther = await patentCase.beginOperation(operation('operation_22222222222222222222222222222222'))
+    await expect(patentCase.initializeCasePackage(createOther.context, otherWorkspace, record('case.bootstrap', {
+      matterId, source: { kind: 'new' }, operationId: createOther.context.operationId,
+    }))).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    const write = await patentCase.beginOperation(operation('operation_33333333333333333333333333333333'))
+    await expect(patentCase.putCaseObject(write.context, otherWorkspace, new TextEncoder().encode('claims')))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    const resource = record('case.resource', {
+      resourceId: 'resource_11111111111111111111111111111111',
+      scope: 'shared',
+      domainType: 'patent-writing',
+      operationId: write.context.operationId,
+    })
+    await expect(patentCase.putCaseRecord(write.context, otherWorkspace, resource))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(patentCase.recordCaseOperationResult(write.context, otherWorkspace, {
+      kind: 'candidate', recordId: `sha256:${'a'.repeat(64)}`,
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    const commit = record('case.commit', {
+      operationId: write.context.operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    })
+    await expect(patentCase.publishCaseCommit(write.context, otherWorkspace, commit))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const otherCreate = await patentCase.beginOperation(operation('operation_44444444444444444444444444444444', 0, otherMatterId))
+    await expect(patentCase.initializeCasePackage(otherCreate.context, otherWorkspace, record('case.bootstrap', {
+      matterId: otherMatterId, source: { kind: 'new' }, operationId: otherCreate.context.operationId,
+    }))).resolves.toMatchObject({ status: 'written' })
   })
 })

@@ -371,6 +371,7 @@ export class WorkbenchCaseReader {
    * @param originalRef - Earlier immutable artifact ref (`drawing_artifact@<sha256>`).
    * @param currentRef - Comparison artifact ref; omitted uses the current version.
    * @param signal - Optional cancellation signal.
+   * @param options - Optional claimed original regions and previous receipt context.
    * @returns side-by-side version review with disclosed original locations and receipt validity.
    */
   async compareFigureVersions(

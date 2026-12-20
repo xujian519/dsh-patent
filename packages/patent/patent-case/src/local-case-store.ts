@@ -1,16 +1,14 @@
 import type { Dirent } from 'node:fs'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { canonicalDigest, canonicalizeJson, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
-import { projectPatentCase } from './projection.ts'
+import { projectPatentCase, strongestCommitIssue } from './projection.ts'
 import type {
-  CaseRecord,
   Digest,
   MatterId,
   PatentCaseProjection,
-  ProjectionIssue,
   ProjectionContentInput,
   ProjectionRecordInput,
 } from './types.ts'
@@ -58,13 +56,8 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
   return true
 }
 
-async function optionalEntries(path: string): Promise<Dirent[]> {
-  try {
-    return await readdir(path, { withFileTypes: true })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return []
-    throw error
-  }
+async function directoryEntries(path: string): Promise<Dirent[]> {
+  return readdir(path, { withFileTypes: true })
 }
 
 /**
@@ -93,12 +86,13 @@ export class LocalCasePackage {
    * @returns New or already existing exact object digest.
    */
   async putObject(bytes: Uint8Array): Promise<CasePackageWriteResult> {
-    const digest = contentDigest(bytes)
+    const owned = Uint8Array.from(bytes)
+    const digest = contentDigest(owned)
     const hex = hexDigest(digest)
     const path = join(this.root, 'objects', 'sha256', hex.slice(0, 2), hex.slice(2))
-    if (await publishImmutableFile(path, bytes, this.stagingDir)) return { status: 'written', digest }
+    if (await publishImmutableFile(path, owned, this.stagingDir)) return { status: 'written', digest }
     const existing = await readFile(path)
-    if (!sameBytes(existing, bytes)) {
+    if (!sameBytes(existing, owned)) {
       throw new PatentCaseProtocolError('CONTENT_CORRUPT', `案件对象 ${digest} 已存在但字节摘要不匹配`)
     }
     return { status: 'existing', digest }
@@ -144,6 +138,12 @@ export class LocalCasePackage {
       throw new PatentCaseProtocolError('RECORD_INVALID', 'publishCommit 只接受 case.commit 记录')
     }
     const snapshot = await this.read()
+    if (snapshot.unexpectedEntries.length > 0) {
+      throw new PatentCaseProtocolError(
+        'RECORD_INVALID',
+        `案件包包含非预期条目：${snapshot.unexpectedEntries.join(', ')}`,
+      )
+    }
     const digest = canonicalDigest(record)
     const text = canonicalizeJson(record)
     const projection = projectPatentCase({
@@ -162,7 +162,7 @@ export class LocalCasePackage {
       throw new PatentCaseProtocolError('RECORD_INVALID', '提交记录与现有不可变文件冲突，完整性预检失败')
     }
     if (commit.status !== 'ready') {
-      const failure = commit.issues[0] as ProjectionIssue
+      const failure = strongestCommitIssue(commit)
       throw new PatentCaseProtocolError(
         failure.code,
         `提交未通过完整性预检：${failure.message}`,
@@ -196,25 +196,56 @@ export class LocalCasePackage {
     const records: ProjectionRecordInput[] = []
     const contents: ProjectionContentInput[] = []
     const expectedRoot = new Set(['bootstrap', 'records', 'commits', 'objects'])
+    const directories = new Set<string>()
     for (const entry of rootEntries) {
-      if (!expectedRoot.has(entry.name) || !entry.isDirectory()) unexpectedEntries.push(entry.name)
-    }
-
-    await this.collectRecordDirectory(join(this.root, 'bootstrap'), records, unexpectedEntries)
-    await this.collectRecordDirectory(join(this.root, 'commits'), records, unexpectedEntries)
-    for (const kind of await optionalEntries(join(this.root, 'records'))) {
-      const relative = `records/${kind.name}`
-      if (!kind.isDirectory()) {
-        unexpectedEntries.push(relative)
+      if (!expectedRoot.has(entry.name) || !entry.isDirectory()) {
+        unexpectedEntries.push(entry.name)
         continue
       }
-      await this.collectRecordDirectory(join(this.root, 'records', kind.name), records, unexpectedEntries)
+      directories.add(entry.name)
     }
-    await this.collectObjects(contents, unexpectedEntries)
+
+    if (directories.has('bootstrap')) {
+      await this.collectRecordDirectory(join(this.root, 'bootstrap'), records, unexpectedEntries)
+    }
+    if (directories.has('commits')) {
+      await this.collectRecordDirectory(join(this.root, 'commits'), records, unexpectedEntries)
+    }
+    if (directories.has('records')) {
+      for (const kind of await directoryEntries(join(this.root, 'records'))) {
+        const relative = `records/${kind.name}`
+        if (!kind.isDirectory()) {
+          unexpectedEntries.push(relative)
+          continue
+        }
+        await this.collectRecordDirectory(join(this.root, 'records', kind.name), records, unexpectedEntries)
+      }
+    }
+    if (directories.has('objects')) await this.collectObjects(contents, unexpectedEntries)
     records.sort((left, right) => left.id.localeCompare(right.id))
     contents.sort((left, right) => left.digest.localeCompare(right.digest))
     unexpectedEntries.sort()
     return { matterId: this.matterId, records, contents, unexpectedEntries }
+  }
+
+  /**
+   * Read immutable package files and derive their exact protocol projection.
+   * @param options - Record capabilities supported by this reader.
+   * @returns Both the observed files and their deterministic projection.
+   */
+  async readObservation(options: CasePackageReadOptions = {}): Promise<{
+    readonly snapshot: CasePackageSnapshot
+    readonly projection: PatentCaseProjection
+  }> {
+    const snapshot = await this.read()
+    return {
+      snapshot,
+      projection: projectPatentCase({
+        records: snapshot.records,
+        contents: snapshot.contents,
+        capabilities: options.capabilities ?? [],
+      }),
+    }
   }
 
   /**
@@ -223,12 +254,7 @@ export class LocalCasePackage {
    * @returns Deterministic projection independent of any SQLite catalog.
    */
   async readProjection(options: CasePackageReadOptions = {}): Promise<PatentCaseProjection> {
-    const snapshot = await this.read()
-    return projectPatentCase({
-      records: snapshot.records,
-      contents: snapshot.contents,
-      capabilities: options.capabilities ?? [],
-    })
+    return (await this.readObservation(options)).projection
   }
 
   private async collectRecordDirectory(
@@ -237,7 +263,7 @@ export class LocalCasePackage {
     unexpectedEntries: string[],
   ): Promise<void> {
     const relativeDirectory = directory.slice(this.root.length + 1).replaceAll('\\', '/')
-    for (const entry of await optionalEntries(directory)) {
+    for (const entry of await directoryEntries(directory)) {
       const relative = `${relativeDirectory}/${entry.name}`
       if (!entry.isFile() || !entry.name.endsWith('.json')) {
         unexpectedEntries.push(relative)
@@ -250,17 +276,17 @@ export class LocalCasePackage {
   }
 
   private async collectObjects(contents: ProjectionContentInput[], unexpectedEntries: string[]): Promise<void> {
-    for (const objectsEntry of await optionalEntries(join(this.root, 'objects'))) {
+    for (const objectsEntry of await directoryEntries(join(this.root, 'objects'))) {
       if (!objectsEntry.isDirectory() || objectsEntry.name !== 'sha256') {
         unexpectedEntries.push(`objects/${objectsEntry.name}`)
         continue
       }
-      for (const shard of await optionalEntries(join(this.root, 'objects', 'sha256'))) {
+      for (const shard of await directoryEntries(join(this.root, 'objects', 'sha256'))) {
         if (!shard.isDirectory() || !OBJECT_SHARD.test(shard.name)) {
           unexpectedEntries.push(`objects/sha256/${shard.name}`)
           continue
         }
-        for (const object of await optionalEntries(join(this.root, 'objects', 'sha256', shard.name))) {
+        for (const object of await directoryEntries(join(this.root, 'objects', 'sha256', shard.name))) {
           if (!object.isFile() || !OBJECT_NAME.test(object.name)) {
             unexpectedEntries.push(`objects/sha256/${shard.name}/${object.name}`)
             continue
@@ -300,21 +326,5 @@ export class LocalCasePackageStore {
   open(matterId: MatterId): LocalCasePackage {
     assertMatterId(matterId)
     return new LocalCasePackage(matterId, join(this.packagesRoot, matterId), this.stagingDir)
-  }
-
-  /**
-   * Create a package directory and publish its first immutable bootstrap record.
-   * @param input - Untrusted bootstrap record candidate.
-   * @returns Opened package handle after durable bootstrap publication.
-   */
-  async initialize(input: unknown): Promise<LocalCasePackage> {
-    const record: CaseRecord = validateRecord(input)
-    if (record.kind !== 'case.bootstrap') {
-      throw new PatentCaseProtocolError('RECORD_INVALID', 'initialize 只接受 case.bootstrap 记录')
-    }
-    const pkg = this.open(record.body.matterId)
-    await mkdir(pkg.root, { recursive: true, mode: 0o700 })
-    await pkg.putRecord(record)
-    return pkg
   }
 }

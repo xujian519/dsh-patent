@@ -128,9 +128,10 @@ async recordOperationResult(context: unknown, result: unknown): Promise<Recorded
  * @param context - Host context whose matter and operation id must match the bootstrap.
  * @param workspaceRoot - Configured local workspace root containing `_patent-case`.
  * @param input - Untrusted `case.bootstrap` record.
+ * @param options - Required record capabilities understood by this host.
  * @returns Bootstrap digest and whether this call created the file.
  */
-async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, ): Promise<CasePackageWriteResult>
+async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>
 
 /**
  * Publish exact object bytes into an authorized operation's matter package.
@@ -146,9 +147,10 @@ async putCaseObject(context: unknown, workspaceRoot: string, bytes: unknown): Pr
  * @param context - Host-minted operation context.
  * @param workspaceRoot - Configured local workspace root.
  * @param input - Untrusted record candidate.
+ * @param options - Required record capabilities understood by this host.
  * @returns Record digest and whether this call created the file.
  */
-async putCaseRecord(context: unknown, workspaceRoot: string, input: unknown): Promise<CasePackageWriteResult>
+async putCaseRecord( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>
 
 /**
  * Publish an authorized commit as the final immutable file while holding the short matter lock.
@@ -171,6 +173,35 @@ async publishCaseCommit( context: unknown, workspaceRoot: string, input: unknown
 async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>
 
 /**
+ * Materialize one committed revision into a new readable file and record its local binding.
+ * @param context - Host-minted operation context for this local materialization request.
+ * @param workspaceRoot - Configured local workspace root receiving the readable file.
+ * @param input - Revision identity and workspace-relative destination path.
+ * @param options - Required record capabilities understood by this host.
+ * @returns New or already existing binding for the exact readable file.
+ */
+async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>
+
+/**
+ * Capture a modified readable file as a candidate based on its bound revision.
+ * @param context - Host-minted operation context declaring the bound revision as a base.
+ * @param workspaceRoot - Configured local workspace root containing the readable file.
+ * @param input - Candidate identity and the bound readable path.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Unchanged, recorded, or replayed external candidate evidence.
+ */
+async captureCaseExternalChange( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CaptureCaseExternalChangeResult>
+
+/**
+ * Read committed resource heads and their readable-file materialization state.
+ * @param workspaceRoot - Configured local workspace root containing the readable files.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Pending, materialized, modified, missing, or unreadable views.
+ */
+async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>
+
+/**
  * Verify a candidate or ready commit exists in its case package before recording the operation result.
  * @param context - Host-minted operation context.
  * @param workspaceRoot - Configured local workspace root.
@@ -182,7 +213,7 @@ async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: Ca
 async recordCaseOperationResult( context: unknown, workspaceRoot: string, result: unknown, options: CasePackageReadOptions = {}, ): Promise<RecordedOperationResult>
 ```
 
-Types: [CasePackageReadOptions](../../packages/patent/patent-case/README.zh.md#service-surface) · [CasePackageWriteResult](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [MatterId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.zh.md#service-surface) · [RecordedOperationResult](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.zh.md#protocol-behavior)
+Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CasePackageReadOptions](../../packages/patent/patent-case/README.zh.md#service-surface) · [CasePackageWriteResult](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.zh.md#service-surface) · [RecordedOperationResult](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.zh.md#protocol-behavior)
 
 Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
 

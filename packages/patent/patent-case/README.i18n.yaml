@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-case/README.md
 /:
-  en: b3fa60c638db1126
-  zh: 94fbebc75d6f0731
+  en: 953d62a0e1b0e004
+  zh: cd85d7c19b23f695
 /deepseek-ai-dsh-patent-case:
   en: 27cf0317b3f4f9b5
   zh: ac65c0273adc04c9
 /deepseek-ai-dsh-patent-case/summary:
-  en: f06963970b042e2b
-  zh: 45c4e9b00a50f679
+  en: a331fd81d44db37a
+  zh: db3ed4ee57ce5629
 /deepseek-ai-dsh-patent-case/table-of-contents:
   en: 05306b06b041c150
   zh: e05f7ce528862550
 /deepseek-ai-dsh-patent-case/service-surface:
-  en: 40eaef68e88d82c7
-  zh: 235b5d9f8b1c698d
+  en: dd2a957adf71d316
+  zh: 9d1c4c0390d48494
 /deepseek-ai-dsh-patent-case/protocol-behavior:
-  en: e0d267e4bf600884
-  zh: 485324be0ec0c6e9
+  en: fe9257759c7aa85b
+  zh: 5e951a1c3adff265
 /deepseek-ai-dsh-patent-case/device-local-operation-journal:
   en: 6b19757f534a4a47
   zh: b8268ddcf85698ed
@@ -39,8 +39,8 @@
   en: 4e18d8e4ab1ff0b1
   zh: efb9fc413f31caf4
 /deepseek-ai-dsh-patent-case/known-limitations-and-deferred-work:
-  en: b7976e6bcbf67c3a
-  zh: e1bdb5fa8662da70
+  en: dc15237a123087ea
+  zh: e94ed84bb4e0cf0f
 /deepseek-ai-dsh-patent-case/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

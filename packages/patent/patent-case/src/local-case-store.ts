@@ -30,7 +30,14 @@ export interface CasePackageSnapshot {
   readonly matterId: MatterId
   readonly records: readonly ProjectionRecordInput[]
   readonly contents: readonly ProjectionContentInput[]
+  readonly files: readonly CasePackageFile[]
   readonly unexpectedEntries: readonly string[]
+}
+
+/** Raw immutable file bytes keyed by their package-relative path. */
+export interface CasePackageFile {
+  readonly relativePath: string
+  readonly bytes: Uint8Array
 }
 
 /** Options controlling which required record capabilities the caller can understand. */
@@ -195,6 +202,7 @@ export class LocalCasePackage {
     const unexpectedEntries: string[] = []
     const records: ProjectionRecordInput[] = []
     const contents: ProjectionContentInput[] = []
+    const files: CasePackageFile[] = []
     const expectedRoot = new Set(['bootstrap', 'records', 'commits', 'objects'])
     const directories = new Set<string>()
     for (const entry of rootEntries) {
@@ -206,10 +214,10 @@ export class LocalCasePackage {
     }
 
     if (directories.has('bootstrap')) {
-      await this.collectRecordDirectory(join(this.root, 'bootstrap'), records, unexpectedEntries)
+      await this.collectRecordDirectory(join(this.root, 'bootstrap'), records, files, unexpectedEntries)
     }
     if (directories.has('commits')) {
-      await this.collectRecordDirectory(join(this.root, 'commits'), records, unexpectedEntries)
+      await this.collectRecordDirectory(join(this.root, 'commits'), records, files, unexpectedEntries)
     }
     if (directories.has('records')) {
       for (const kind of await directoryEntries(join(this.root, 'records'))) {
@@ -218,14 +226,15 @@ export class LocalCasePackage {
           unexpectedEntries.push(relative)
           continue
         }
-        await this.collectRecordDirectory(join(this.root, 'records', kind.name), records, unexpectedEntries)
+        await this.collectRecordDirectory(join(this.root, 'records', kind.name), records, files, unexpectedEntries)
       }
     }
-    if (directories.has('objects')) await this.collectObjects(contents, unexpectedEntries)
+    if (directories.has('objects')) await this.collectObjects(contents, files, unexpectedEntries)
     records.sort((left, right) => left.id.localeCompare(right.id))
     contents.sort((left, right) => left.digest.localeCompare(right.digest))
+    files.sort((left, right) => left.relativePath.localeCompare(right.relativePath))
     unexpectedEntries.sort()
-    return { matterId: this.matterId, records, contents, unexpectedEntries }
+    return { matterId: this.matterId, records, contents, files, unexpectedEntries }
   }
 
   /**
@@ -260,6 +269,7 @@ export class LocalCasePackage {
   private async collectRecordDirectory(
     directory: string,
     records: ProjectionRecordInput[],
+    files: CasePackageFile[],
     unexpectedEntries: string[],
   ): Promise<void> {
     const relativeDirectory = directory.slice(this.root.length + 1).replaceAll('\\', '/')
@@ -271,11 +281,17 @@ export class LocalCasePackage {
       }
       const stem = entry.name.slice(0, -'.json'.length)
       const id = DIGEST_HEX.test(stem) ? `sha256:${stem}` : stem
-      records.push({ id, text: await readFile(join(directory, entry.name), 'utf8') })
+      const bytes = await readFile(join(directory, entry.name))
+      records.push({ id, text: bytes.toString('utf8') })
+      files.push({ relativePath: relative, bytes })
     }
   }
 
-  private async collectObjects(contents: ProjectionContentInput[], unexpectedEntries: string[]): Promise<void> {
+  private async collectObjects(
+    contents: ProjectionContentInput[],
+    files: CasePackageFile[],
+    unexpectedEntries: string[],
+  ): Promise<void> {
     for (const objectsEntry of await directoryEntries(join(this.root, 'objects'))) {
       if (!objectsEntry.isDirectory() || objectsEntry.name !== 'sha256') {
         unexpectedEntries.push(`objects/${objectsEntry.name}`)
@@ -291,10 +307,14 @@ export class LocalCasePackage {
             unexpectedEntries.push(`objects/sha256/${shard.name}/${object.name}`)
             continue
           }
+          const relativePath = `objects/sha256/${shard.name}/${object.name}`
+          const bytes = await readFile(join(this.root, 'objects', 'sha256', shard.name, object.name))
+          const digest = `sha256:${shard.name}${object.name}`
           contents.push({
-            digest: `sha256:${shard.name}${object.name}`,
-            bytes: await readFile(join(this.root, 'objects', 'sha256', shard.name, object.name)),
+            digest,
+            bytes,
           })
+          files.push({ relativePath, bytes })
         }
       }
     }

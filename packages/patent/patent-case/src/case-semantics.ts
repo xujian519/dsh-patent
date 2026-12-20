@@ -121,6 +121,8 @@ const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailabi
   POLICY_DENIED: 'invalid',
   CONCURRENT_WRITE: 'waiting',
   SERVICE_UNAVAILABLE: 'unsupported',
+  BACKUP_INCOMPLETE: 'invalid',
+  RESTORE_CONFLICT: 'invalid',
   OPERATION_ID_CONFLICT: 'invalid',
   OPERATION_OUTCOME_UNKNOWN: 'invalid',
   CONTENT_CORRUPT: 'blocked',

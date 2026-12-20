@@ -16,6 +16,14 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import z from '@deepseek-ai/schemastery'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
+import {
+  exportCaseBackup,
+  restoreCaseBackup,
+  verifyCaseBackup as verifyCaseBackupDirectory,
+  type CaseBackupExportResult,
+  type CaseBackupManifest,
+  type CaseBackupRestoreResult,
+} from './case-backup.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { LocalOperationJournal } from './local-operations.ts'
 import {
@@ -46,11 +54,15 @@ import {
   validateOperationResultRef,
 } from './operation-intent.ts'
 import { projectPatentCase, strongestCommitIssue } from './projection.ts'
+import {
+  assertCandidateMatchesIntent,
+  assertRequiredCapabilities,
+  operationIdOfRecord,
+} from './record-authorization.ts'
 import { evaluateRestrictions } from './restrictions.ts'
 import type {
   CaseRecord,
   CommitProjection,
-  CoreCaseRecord,
   Digest,
   EntityIdByKind,
   MatterId,
@@ -59,7 +71,6 @@ import type {
   PatentCaseProjectionInput,
   OperationIntent,
   OperationContext,
-  OperationId,
   OperationResolution,
   OperationResultRef,
   OperationStarted,
@@ -79,6 +90,12 @@ export type * from './types.ts'
 export { validateRecord } from './validate.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
+export type {
+  CaseBackupExportResult,
+  CaseBackupFile,
+  CaseBackupManifest,
+  CaseBackupRestoreResult,
+} from './case-backup.ts'
 export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
@@ -163,40 +180,6 @@ export function newEntityId<K extends PatentCaseEntityKind>(kind: K): EntityIdBy
  */
 export function recordDigest(record: CaseRecord): Digest {
   return canonicalDigest(record)
-}
-
-function isCoreCaseRecord(record: CaseRecord): record is CoreCaseRecord {
-  return record.kind.startsWith('case.')
-}
-
-function operationIdOfRecord(record: CaseRecord): OperationId | undefined {
-  if (!isCoreCaseRecord(record)) return undefined
-  if (record.kind === 'case.revision' || record.kind === 'case.validation') return undefined
-  return record.body.operationId
-}
-
-function assertRequiredCapabilities(record: CaseRecord, options: CasePackageReadOptions): void {
-  const supported = new Set(options.capabilities ?? [])
-  const missing = (record.requires ?? []).filter(capability => !supported.has(capability))
-  if (missing.length > 0) {
-    throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', `记录需要宿主不支持的能力：${missing.join(', ')}`)
-  }
-}
-
-function assertCandidateMatchesIntent(
-  record: Extract<CoreCaseRecord, { kind: 'case.candidate' }>,
-  intent: OperationIntent,
-): void {
-  const body = record.body
-  if (body.operationId !== intent.operationId
-    || body.requestDigest !== intent.requestDigest
-    || body.restrictionGeneration !== intent.restrictionGeneration) {
-    throw new PatentCaseProtocolError('RECORD_INVALID', '候选必须匹配 OperationContext 的操作、请求摘要和限制代次')
-  }
-  const declared = new Set(intent.baseRevisions.map(ref => `${ref.resourceId}\u0000${ref.revisionId ?? ''}`))
-  if (body.targets.some(target => !declared.has(`${target.resourceId}\u0000${target.baseRevisionId ?? ''}`))) {
-    throw new PatentCaseProtocolError('RECORD_INVALID', '候选目标基准必须属于 OperationContext 声明的基准版本')
-  }
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -519,6 +502,46 @@ export default class PatentCase extends Service {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
     return this.catalog.read(anchored, matterId, options.capabilities ?? [])
+  }
+
+  /**
+   * Export one anchored case package as a complete, independently verifiable backup.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param matterId - Stable matter identity.
+   * @param destinationDirectory - New backup directory; existing paths are never overwritten.
+   * @returns Backup root and manifest written last.
+   */
+  async exportCasePackage(
+    workspaceRoot: string,
+    matterId: MatterId,
+    destinationDirectory: string,
+  ): Promise<CaseBackupExportResult> {
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const anchored = await this.anchors.bind(matterId, authorized, 'read')
+    const pkg = new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
+    return exportCaseBackup(await pkg.read(), pkg.root, destinationDirectory)
+  }
+
+  /**
+   * Verify a complete case backup without modifying it or any active case.
+   * @param backupRoot - Backup directory containing `manifest.json` and `package/`.
+   * @returns Verified backup manifest.
+   */
+  async verifyCaseBackup(backupRoot: string): Promise<CaseBackupManifest> {
+    return (await verifyCaseBackupDirectory(backupRoot)).manifest
+  }
+
+  /**
+   * Restore a verified backup into a new isolated directory under an authorized workspace.
+   * @param backupRoot - Complete backup directory to verify and copy.
+   * @param workspaceRoot - Configured local workspace receiving `_patent-case/restores/...`.
+   * @returns Matter identity, source digest, and isolated restore directory.
+   */
+  async restoreCasePackageBackup(
+    backupRoot: string,
+    workspaceRoot: string,
+  ): Promise<CaseBackupRestoreResult> {
+    return restoreCaseBackup(backupRoot, this.authorizedWorkspace(workspaceRoot))
   }
 
   /**

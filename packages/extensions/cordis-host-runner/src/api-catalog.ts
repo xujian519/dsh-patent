@@ -3996,6 +3996,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Cached derived snapshot for the same capability set, or `undefined` when absent or stale for those capabilities.',
       },
       {
+        signature: 'async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
+        description: 'Export one anchored case package as a complete, independently verifiable backup.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the anchored package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
+        returns: 'Backup root and manifest written last.',
+      },
+      {
+        signature: 'async verifyCaseBackup(backupRoot: string): Promise<CaseBackupManifest>',
+        description: 'Verify a complete case backup without modifying it or any active case.',
+        parameters: [{ name: 'backupRoot', description: 'Backup directory containing `manifest.json` and `package/`.' }],
+        returns: 'Verified backup manifest.',
+      },
+      {
+        signature: 'async restoreCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupRestoreResult>',
+        description: 'Restore a verified backup into a new isolated directory under an authorized workspace.',
+        parameters: [{ name: 'backupRoot', description: 'Complete backup directory to verify and copy.' }, { name: 'workspaceRoot', description: 'Configured local workspace receiving `_patent-case/restores/...`.' }],
+        returns: 'Matter identity, source digest, and isolated restore directory.',
+      },
+      {
         signature: 'async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>',
         description: 'Materialize one committed revision into a new readable file and record its local binding.',
         parameters: [{ name: 'context', description: 'Host-minted operation context for this local materialization request.' }, { name: 'workspaceRoot', description: 'Configured local workspace root receiving the readable file.' }, { name: 'input', description: 'Revision identity and workspace-relative destination path.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
@@ -8894,6 +8912,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CaseAnchorQuery = {\n    topic?: string;\n    basis?: string;\n    limit?: number;\n};',
   },
   {
+    name: 'CaseBackupExportResult',
+    declaration: 'export interface CaseBackupExportResult {\n    readonly backupRoot: string;\n    readonly manifest: CaseBackupManifest;\n}',
+  },
+  {
+    name: 'CaseBackupFile',
+    declaration: 'export interface CaseBackupFile {\n    readonly relativePath: string;\n    readonly digest: Digest;\n    readonly byteLength: number;\n}',
+  },
+  {
+    name: 'CaseBackupManifest',
+    declaration: 'export interface CaseBackupManifest {\n    readonly schemaVersion: 1;\n    readonly kind: \'patent-case.backup\';\n    readonly matterId: MatterId;\n    readonly createdAt: string;\n    readonly sourceDigest: Digest;\n    readonly files: readonly CaseBackupFile[];\n}',
+  },
+  {
+    name: 'CaseBackupRestoreResult',
+    declaration: 'export interface CaseBackupRestoreResult {\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly restoreRoot: string;\n}',
+  },
+  {
     name: 'CaseId',
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
   },
@@ -12507,7 +12541,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentCaseProtocolErrorCode',
-    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'WORKSPACE_CONFLICT\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
+    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'WORKSPACE_CONFLICT\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'BACKUP_INCOMPLETE\' | \'RESTORE_CONFLICT\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
   },
   {
     name: 'PatentKgSearchOptions',

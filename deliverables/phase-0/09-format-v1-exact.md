@@ -108,6 +108,8 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 设备级数据根保存 device.json、catalog.sqlite、operations/、staging/、bindings/ 和 locks/。catalog.sqlite 是派生索引；权威状态只来自案件包。
 
+当前 `patent-case` 只实现其中不可变操作日志所需的子集：device.json 与 `operations/{intents,results,staging}/`。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`；同一操作系统用户的正式宿主必须解析到同一根目录。案件包、索引、物化绑定和锁仍未实现。
+
 operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 ~~~text
@@ -124,7 +126,9 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 }
 ~~~
 
-同 operationId 的完整意图一致时作为重放处理，读取既有结果；任一绑定字段变化都必须以 OPERATION_ID_CONFLICT 拒绝。操作结果和候选是独立记录，不通过改写 intent 来表达完成。
+同 operationId 的完整意图一致时作为重放处理，读取既有结果；任一绑定字段变化都必须以 OPERATION_ID_CONFLICT 拒绝。意图先写入同步后的临时文件，再通过不替换的硬链接发布为不可变文件；操作结果和候选仍是独立记录，不通过改写 intent 来表达完成。
+
+宿主从 device.json 生成不可由调用方提供的主体，并签发冻结的 OperationContext；当前服务实例通过私有 WeakMap 验证上下文，克隆、序列化或由其他实例签发的上下文一律拒绝。操作结果只保存 `{ kind: candidate | commit, recordId }` 引用，同一操作首次记录或相同重放；不同结果拒绝，损坏或无法回读的持久文件以 OPERATION_OUTCOME_UNKNOWN 失败关闭，不能覆盖。当前日志尚不能证明被引用记录已经存在于案件包。
 
 ## 8. 公共接口草案
 
@@ -167,7 +171,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 - `patent-case` 已用正式记录校验器替代 JSON Schema 草案作为运行时读取入口，并实现候选基准、决定谱系、并发拒绝、限制继承、并发头部合并和操作意图重放判断。
 - 规范 JSON 已与四个黄金向量逐字节一致，并覆盖重复键、非法标量字符串、稀疏数组、访问器和循环引用。
-- 公共 TypeScript 纯协议签名已经建立；OperationContext 的宿主封装、取消、提交和重试执行边界仍待实现。
+- 公共 TypeScript 纯协议签名已经建立；OperationContext 已由宿主实例签发并用私有 WeakMap 校验，取消、提交和完整工作流重试边界仍待实现。
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
-- 操作意图比较已经实现；把意图、候选和提交持久化并在重启后返回同一结果属于设备本地存储。
+- 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；它尚未验证案件包中是否存在该记录，也没有清理器、SQLite 索引或案件写入锁。
 - 数据库索引模式、锁键算法、迁移/版本探测、文件存储和 iCloud 适配均尚未实现。

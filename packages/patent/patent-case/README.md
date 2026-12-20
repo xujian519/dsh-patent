@@ -1,5 +1,5 @@
 ---
-description: "Pure portable patent-case protocol for official DSH Patent entries: immutable records, RFC 8785 encoding, exact digests, commit integrity and deterministic state projection."
+description: "Portable patent-case protocol for official DSH Patent entries: immutable records, deterministic state projection and a device-local operation journal."
 kind: "package-reference"
 ---
 
@@ -9,19 +9,20 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package defines what an official DSH Patent entry can safely treat as a committed case version. It parses and validates format-version-1 records, hashes exact content bytes, and projects records plus observed bytes without filesystem or network access. A case package contains immutable files transferred by an ordinary folder, such as iCloud Drive; this package does not provide that storage or claim that a local file is already present on another device.
+This package defines what an official DSH Patent entry can safely treat as a committed case version. It parses and validates format-version-1 records, hashes exact content bytes, projects immutable observations without filesystem access, and owns a device-local journal for operation intents and result references. A case package contains immutable files transferred by an ordinary folder, such as iCloud Drive; this package does not provide that case storage or claim that a local file is already present on another device.
 
 ## Table of Contents
 
 - [Service surface](#service-surface)
 - [Protocol behavior](#protocol-behavior)
+- [Device-local operation journal](#device-local-operation-journal)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 
 <a id="service-surface"></a>
 ## Service surface
 
-The default export is a Cordis Host service mounted at `ctx.patentCase`. It keeps no mutable shared state and exposes pure operations with the same behavior as the package's named exports: `canonicalizeJson`, `parseCaseJson`, `newEntityId`, `contentDigest`, `canonicalDigest`, `recordDigest`, `validateRecord`, `projectPatentCase`, `validateOperationIntent`, `resolveOperationIntent`, and `evaluateRestrictions` (with `PatentCaseProtocolError` and the protocol types). `projectPatentCase` accepts record filenames with JSON text, observed content bytes, and supported capability names, then returns records, content, commits, resources, candidates, decisions, and restriction state in stable order.
+The default export is a Cordis Host service mounted at `ctx.patentCase`. It keeps no mutable global state and exposes pure operations with the same behavior as the package's named exports: `canonicalizeJson`, `parseCaseJson`, `newEntityId`, `contentDigest`, `canonicalDigest`, `recordDigest`, `validateRecord`, `projectPatentCase`, `validateOperationIntent`, `resolveOperationIntent`, and `evaluateRestrictions` (with `PatentCaseProtocolError` and the protocol types). `projectPatentCase` accepts record filenames with JSON text, observed content bytes, and supported capability names, then returns records, content, commits, resources, candidates, decisions, and restriction state in stable order. Host-local methods `beginOperation`, `readOperationResult`, and `recordOperationResult` require contexts minted by the same service instance.
 
 <a id="protocol-behavior"></a>
 ## Protocol behavior
@@ -35,6 +36,13 @@ The default export is a Cordis Host service mounted at `ctx.patentCase`. It keep
 - Decisions are retained as immutable causal branches. Missing dependencies stay waiting, concurrently accepted and rejected evidence reports conflict, and `merge` or `integrate` cannot reintroduce a candidate or revision rejected on another decision head without inheriting that rejection in a newer explicit decision.
 - Professional integration applies all immutable case-wide requirements for the selected domain types and validation evidence referenced by the decision's candidates. A passed `independent` or `joint` validation must name the exact revision snapshots, capability, implementation version, rule version, current restriction generation, empty conditions, and outputs owned by that candidate; otherwise the decision stays waiting, stale, or invalid with the specific cause.
 - Operation intents bind operation id, request digest, principal, matter, project, exact base revisions, restriction generation, and action. The same operation replays only when the whole intent matches; reusing its id for another request raises `OPERATION_ID_CONFLICT` before work starts.
+
+<a id="device-local-operation-journal"></a>
+## Device-local operation journal
+
+`Config.deviceRoot` selects the application-private root shared by official hosts for one operating-system user; its default is `~/.dsh/patent-case/device`. The first operation exclusively creates `device.json` with a random device id, local actor id, and display name. Intents live at `operations/intents/<operationId>.json` and result references at `operations/results/<operationId>.json`; complete temporary files are fsynced, published through a non-replacing link, and removed afterward.
+
+`beginOperation(request)` rejects a caller-supplied principal, builds the principal from `device.json`, and returns `started` or `replayed`. `readOperationResult(context)` returns the stored `{ kind, recordId }` or `undefined`; `recordOperationResult(context, result)` returns `recorded` or `replayed` and refuses a different result for the same operation. `OperationContext` is frozen and registered in a private per-service `WeakMap`; cloned, serialized, fabricated, or other-instance contexts fail with `AUTHORIZATION_DENIED`.
 
 ## Model Experience
 
@@ -54,9 +62,9 @@ None; it does not alter model requests or reusable prefixes.
 
 ## Known Limitations and Deferred Work
 
-- **No storage implementation yet** — this package reads supplied text and bytes only. Durable exclusive creation, device data roots, SQLite indexes, materialization, export, import, and macOS iCloud coordination belong to later stages.
+- **No case-package storage yet** — the journal stores only device-local operation intents and result references. Case objects, immutable records, commits, SQLite indexes, materialization, export, import, crash-orphan stage cleanup, and macOS iCloud coordination belong to later stages.
 - **Integration evidence is protocol-level only** — the package verifies that an official service recorded matching requirements and evidence, but it does not execute the professional validation or prove legal correctness; the domain service owns that decision and any non-empty conditions keep integration waiting.
-- **Operation intent storage and result replay are not implemented** — this package compares immutable intents but does not persist them, store generated results, or return an earlier candidate or commit after restart; those operations belong to the device-local store.
+- **Operation results are references, not content storage** — `recordOperationResult` requires a host context and a structurally valid candidate or commit digest, but until the case store exists it cannot prove that the referenced record is present, complete, or committed in a case package.
 - **No platform synchronization guarantee** — observing a file locally does not prove upload or arrival on another device. The iCloud adapter must keep system transfer status separate from case validity.
 - **No application-layer encryption** — version 1 records and content rely on operating-system and storage protection; digests detect corruption but do not prove authorship.
 

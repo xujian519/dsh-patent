@@ -24,7 +24,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.patentCase` — `PatentCase`
 
-Host service exposing the pure case protocol at `ctx.patentCase`. Every method derives its answer from explicit input and retains no mutable global state.
+Host service exposing the case protocol and device-local operation journal at `ctx.patentCase`. Context keys live on this service instance; immutable intent files live under the shared device root.
 
 ```ts cordis-catalog
 /**
@@ -98,9 +98,31 @@ resolveOperationIntent(incoming: unknown, existing?: unknown): OperationResoluti
  * @returns Allow, definite deny, or fail-closed block.
  */
 evaluateRestrictions( projection: Pick<PatentCaseProjection, 'restrictions' | 'securityIssues'>, request: RestrictionRequest, ): RestrictionEvaluation
+
+/**
+ * Persist or replay one immutable operation intent and mint its host context.
+ * @param request - Untrusted operation fields without a caller-supplied principal.
+ * @returns Unforgeable context plus whether this call started or replayed the intent.
+ */
+async beginOperation(request: unknown): Promise<OperationStarted>
+
+/**
+ * Read the persisted candidate or commit result for a host-minted context.
+ * @param context - Context minted by this service instance.
+ * @returns The stored result reference, or `undefined` while computation has not produced one.
+ */
+async readOperationResult(context: unknown): Promise<OperationResultRef | undefined>
+
+/**
+ * Persist one operation result, or replay its identical immutable record reference.
+ * @param context - Context minted by this service instance.
+ * @param result - Candidate or commit record reference.
+ * @returns Recorded or replayed status.
+ */
+async recordOperationResult(context: unknown, result: unknown): Promise<RecordedOperationResult>
 ```
 
-Types: [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior)
+Types: [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [RecordedOperationResult](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior)
 
 Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
 

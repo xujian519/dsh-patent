@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-patent-case",
-  "description": "Portable patent-case records, canonical encoding, integrity checks and arrival-order-independent state projection",
+  "description": "Portable patent-case records, deterministic state projection and a device-local operation journal",
   "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
@@ -32,7 +32,10 @@
   "dependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-error": "workspace:*",
+    "@deepseek-ai/dsh-home-paths": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
+    "@deepseek-ai/dsh-value": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"
   },
   "peerDependencies": {

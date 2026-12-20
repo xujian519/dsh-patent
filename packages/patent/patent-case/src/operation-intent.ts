@@ -10,6 +10,7 @@ import type {
   OperationId,
   OperationIntent,
   OperationResolution,
+  OperationStartRequest,
   ProjectId,
   ResourceId,
   RevisionId,
@@ -28,6 +29,11 @@ const baseRevisionSchema = z.object({
   revisionId: brandedId<RevisionId>('revision').nullable(),
 }).strict()
 
+const baseRevisionsSchema = z.array(baseRevisionSchema).refine((items) => {
+  const keys = items.map(item => canonicalizeJson(item))
+  return new Set(keys).size === keys.length
+}, 'baseRevisions 不能包含重复目标')
+
 const operationIntentSchema: z.ZodType<OperationIntent> = z.object({
   schemaVersion: z.literal(1),
   operationId: brandedId<OperationId>('operation'),
@@ -38,10 +44,17 @@ const operationIntentSchema: z.ZodType<OperationIntent> = z.object({
   }).strict(),
   matterId: brandedId<MatterId>('matter'),
   projectId: brandedId<ProjectId>('project').nullable(),
-  baseRevisions: z.array(baseRevisionSchema).refine((items) => {
-    const keys = items.map(item => canonicalizeJson(item))
-    return new Set(keys).size === keys.length
-  }, 'baseRevisions 不能包含重复目标'),
+  baseRevisions: baseRevisionsSchema,
+  restrictionGeneration: z.number().int().min(0),
+  action: z.string().min(1),
+}).strict()
+
+const operationStartRequestSchema: z.ZodType<OperationStartRequest> = z.object({
+  operationId: brandedId<OperationId>('operation'),
+  requestDigest: digestSchema,
+  matterId: brandedId<MatterId>('matter'),
+  projectId: brandedId<ProjectId>('project').nullable(),
+  baseRevisions: baseRevisionsSchema,
   restrictionGeneration: z.number().int().min(0),
   action: z.string().min(1),
 }).strict()
@@ -63,6 +76,20 @@ export function validateOperationIntent(input: unknown): OperationIntent {
     }
   }
   const parsed = operationIntentSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', issuesOf(parsed.error), { cause: parsed.error })
+  }
+  canonicalizeJson(parsed.data)
+  return parsed.data
+}
+
+/**
+ * Validate caller-supplied operation fields before adding the device principal.
+ * @param input - Untrusted request without a trusted principal.
+ * @returns Validated request fields that exclude any caller-supplied identity.
+ */
+export function validateOperationStartRequest(input: unknown): OperationStartRequest {
+  const parsed = operationStartRequestSchema.safeParse(input)
   if (!parsed.success) {
     throw new PatentCaseProtocolError('RECORD_INVALID', issuesOf(parsed.error), { cause: parsed.error })
   }

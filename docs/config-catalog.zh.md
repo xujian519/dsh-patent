@@ -4134,6 +4134,22 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-otel -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->
+<a id="deepseek-aidsh-patent-case"></a>
+
+## `@deepseek-ai/dsh-patent-case`
+
+- `source`: [`packages/patent/patent-case/src/index.ts`](../packages/patent/patent-case/src/index.ts)
+
+```ts config-catalog
+/** Deployment configuration for the device-local operation journal. */
+export interface Config {
+  /** Absolute or tilde-expanded application-private root shared by official hosts. */
+  readonly deviceRoot?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-patent-data -->
 <a id="deepseek-aidsh-patent-data"></a>
 

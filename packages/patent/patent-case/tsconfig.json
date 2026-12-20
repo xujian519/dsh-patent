@@ -12,10 +12,19 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../../util/brand"
     },
     {
       "path": "../../util/error"
+    },
+    {
+      "path": "../../util/home-paths"
+    },
+    {
+      "path": "../../util/value"
     },
     {
       "path": "../../util/values"

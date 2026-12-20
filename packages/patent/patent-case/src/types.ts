@@ -236,6 +236,48 @@ export interface OperationIntent {
   readonly action: string
 }
 
+/** Caller-supplied fields used to mint a host-owned operation context. */
+export interface OperationStartRequest {
+  readonly operationId: OperationId
+  readonly requestDigest: Digest
+  readonly matterId: MatterId
+  readonly projectId: ProjectId | null
+  readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
+  readonly restrictionGeneration: number
+  readonly action: string
+}
+
+/** Unforgeable host-minted grant required by governed operation methods. */
+export interface OperationContext {
+  readonly kind: 'patent-case.operation'
+  readonly operationId: OperationId
+  readonly requestDigest: Digest
+  readonly principal: { readonly actorId: ActorId; readonly deviceId: DeviceId }
+  readonly matterId: MatterId
+  readonly projectId: ProjectId | null
+  readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
+  readonly restrictionGeneration: number
+  readonly action: string
+}
+
+/** Result of starting or replaying one durable operation intent. */
+export interface OperationStarted {
+  readonly context: OperationContext
+  readonly status: 'started' | 'replayed'
+}
+
+/** Immutable candidate or commit record selected as an operation result. */
+export interface OperationResultRef {
+  readonly kind: 'candidate' | 'commit'
+  readonly recordId: Digest
+}
+
+/** Result of first recording or replaying one immutable operation result. */
+export interface RecordedOperationResult {
+  readonly status: 'recorded' | 'replayed'
+  readonly result: OperationResultRef
+}
+
 /** Result of comparing one operation request with the existing durable intent. */
 export type OperationResolution =
   | { readonly status: 'start'; readonly operationId: OperationId; readonly requestDigest: Digest }

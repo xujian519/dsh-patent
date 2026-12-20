@@ -134,6 +134,10 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 `activateCasePackageBackup` 接受原始备份目录或上述隔离恢复目录，在按 Matter 的初始化锁内再次核对，并把备份接管为活动案件：它先检查本机锚点与目标位置，拒绝覆盖已锚定到另一工作目录的案件或内容不同的既有案件包；然后把重新校验过的副本暂存到 `_patent-case/restores/`，再次校验后整体移入 `_patent-case/packages/<matterId>/`，最后写入工作目录锚点。内容相同的未锚定案件包可被重新锚定以完成中断的接管；内容相同的已活动案件返回 `existing` 且不改写文件。激活保留备份自带的不可变清除记录，不把它们套用到既有活动案件；任何失败都不会留下已锚定的半接管活动案件。
 
+完整导出案件包也可按普通文件交给其他用户，`inspectCaseExchange` 只读核对清单、能力需求、来源记录和当前投影，`exportCaseExchange` 可把待核对副本复制到新目录而不激活。`receiveCaseExchange` 核对接收宿主支持的能力和完整包后，在尚无本机同 Matter 位置时保留原 MatterId、全部资源和提交及共同历史，只建立当前设备的工作目录锚点；后续本机提交使用当前设备身份和共同父版本。已有内容相同且已锚定的案件返回 `existing`；本机已有同 Matter 锚点、同 ID 案件包或其他活动位置冲突时，来件只复制到 `_patent-case/exchanges/<matterId>-<sourceDigest>/`，不建立写权限、不修改活动案件，也不自动合并。设备锁、工作目录锚点、操作日志、缓存和恢复副本从不进入交换包。
+
+`createIndependentCaseFromExchange` 只在用户明确选择时由宿主为新 MatterId 签发上下文并建立新案件。它保留除初始化记录外的全部不可变文件，以一条新的 `case.bootstrap` 替换旧 bootstrap；新记录使用接收设备的主体与操作编号，`source.kind` 为 `imported`，`sourceMatterId` 指向原案件，`evidenceDigests` 保存原交换包的 `sourceDigest`。若现有提交直接引用将被替换的 bootstrap，另建操作以 `RECORD_INVALID` 失败关闭。独立案件单独锚定，原活动案件及同 ID 待核对副本均不改变。
+
 operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 ~~~text
@@ -167,7 +171,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 物化：为准确版本创建新可读文件并建立本机绑定；查询外部变化候选。
 - 备份与交换：导出完整包、校验和隔离导入、选择主初始化记录、恢复本机授权。
 
-当前 `patent-case` 已在 `ctx.patentCase` 上落地的公共方法包括：`beginOperation`、`readOperationResult`、`registerAccessAuthorizer`、`listAuthorizedCases`、`readCaseProjection`、`readCaseStorageStats`、`readCaseMaintenance`、`quarantineCaseObjects`、`clearCaseObjects`、`listCaseBootstraps`、`selectPrimaryBootstrap`、`cleanupCaseStaging`、`listCaseRevisions`、`readCaseRevision`、`rebuildCaseIndex`、`readCaseIndex`、`exportCasePackage`、`verifyCaseBackup`、`restoreCasePackageBackup`、`activateCasePackageBackup`、`materializeCaseRevision`、`captureCaseExternalChange` 和 `readCaseMaterializations`。`readCaseStorageStats` 从同一不可变快照与能力投影报告文件、字节、记录状态和内容引用统计，不更改案件包，也不把共享包中未引用对象视为可自动删除。`readCaseMaintenance` 只读报告对象分类、预留和恢复副本；`quarantineCaseObjects` 只复制明确选择的未引用对象到本机恢复区；`clearCaseObjects` 在明确请求、核验目标与隔离恢复后，先写清除记录再删除本机准确对象文件。`cleanupCaseStaging` 只清理设备本地可证明无活动租约的暂存临时文件。`listAuthorizedCases` 只枚举配置工作目录中真实存在、工作目录锚点不冲突且调用者可读的案件包；`listCaseRevisions` 和 `readCaseRevision` 按稳定 Matter/Resource/Revision 标识读取，不猜当前文件，并在未提交、内容等待、损坏、清除或不支持能力时返回稳定错误。
+当前 `patent-case` 已在 `ctx.patentCase` 上落地的公共方法包括：`beginOperation`、`readOperationResult`、`registerAccessAuthorizer`、`listAuthorizedCases`、`readCaseProjection`、`readCaseStorageStats`、`readCaseMaintenance`、`quarantineCaseObjects`、`clearCaseObjects`、`listCaseBootstraps`、`selectPrimaryBootstrap`、`cleanupCaseStaging`、`listCaseRevisions`、`readCaseRevision`、`rebuildCaseIndex`、`readCaseIndex`、`exportCasePackage`、`verifyCaseBackup`、`inspectCaseExchange`、`exportCaseExchange`、`receiveCaseExchange`、`createIndependentCaseFromExchange`、`restoreCasePackageBackup`、`activateCasePackageBackup`、`materializeCaseRevision`、`captureCaseExternalChange` 和 `readCaseMaterializations`。`readCaseStorageStats` 从同一不可变快照与能力投影报告文件、字节、记录状态和内容引用统计，不更改案件包，也不把共享包中未引用对象视为可自动删除。`readCaseMaintenance` 只读报告对象分类、预留和恢复副本；`quarantineCaseObjects` 只复制明确选择的未引用对象到本机恢复区；`clearCaseObjects` 在明确请求、核验目标与隔离恢复后，先写清除记录再删除本机准确对象文件。`cleanupCaseStaging` 只清理设备本地可证明无活动租约的暂存临时文件。`listAuthorizedCases` 只枚举配置工作目录中真实存在、工作目录锚点不冲突且调用者可读的案件包；`listCaseRevisions` 和 `readCaseRevision` 按稳定 Matter/Resource/Revision 标识读取，不猜当前文件，并在未提交、内容等待、损坏、清除或不支持能力时返回稳定错误。
 
 完整记录写入、对象发布、提交发布和底层结果登记只在 `CaseHostWriter` 上：`createCaseHostWriter(ctx.patentCase)` 返回绑定当前宿主调用者身份的写入能力，提供 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit`、`recordOperationResult` 和 `recordCaseOperationResult`。专业服务使用宿主签发的不可识别 OperationContext；模型和远端客户端不能通过参数构造或伪造该对象。`ctx.patentCase` 不提供任意写记录入口，公开 Remote 接口也不暴露写入器。
 

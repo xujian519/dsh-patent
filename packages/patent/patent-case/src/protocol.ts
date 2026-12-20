@@ -36,6 +36,14 @@ export type {
   CaseBackupRestoreResult,
 } from './case-backup.ts'
 export type {
+  CaseExchangeIndependentOrigin,
+  CaseExchangeInspection,
+  CaseExchangeQuarantinedResult,
+  CaseExchangeReceivedResult,
+  CreateIndependentCaseFromExchangeResult,
+  ReceiveCaseExchangeResult,
+} from './case-exchange.ts'
+export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
   CaseMaterializationReconciliation,

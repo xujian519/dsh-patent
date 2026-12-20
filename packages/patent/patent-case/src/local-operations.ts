@@ -155,6 +155,14 @@ export class LocalOperationJournal {
   }
 
   /**
+   * Read or initialize the local display identity used for official immutable records.
+   * @returns The operating-system account name stored in this device's identity file.
+   */
+  async actorName(): Promise<string> {
+    return (await this.device()).actorName
+  }
+
+  /**
    * Read the immutable result reference for one authenticated operation intent.
    * @param intent - Intent bound to a host-minted context.
    * @returns The stored candidate or commit reference, or `undefined` before a result is recorded.

@@ -4050,6 +4050,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Verified backup manifest.',
       },
       {
+        signature: 'async inspectCaseExchange( exchangeRoot: string, options: CasePackageReadOptions = {}, ): Promise<CaseExchangeInspection>',
+        description: 'Inspect a complete exchange package without changing any active or isolated case.',
+        parameters: [{ name: 'exchangeRoot', description: 'Exchange directory containing `manifest.json` and `package/`.' }, { name: 'options', description: 'Record capabilities used to project the observed package.' }],
+        returns: 'Verified manifest, source digest, and projection.',
+      },
+      {
+        signature: 'async exportCaseExchange( exchangeRoot: string, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
+        description: 'Export a complete exchange or isolated review copy to a new directory.',
+        parameters: [{ name: 'exchangeRoot', description: 'Exchange or pending-review directory to verify before copying.' }, { name: 'destinationDirectory', description: 'New directory receiving the package; it must not exist.' }],
+        returns: 'New export root and manifest.',
+      },
+      {
+        signature: 'async receiveCaseExchange( exchangeRoot: string, workspaceRoot: string, options: CasePackageReadOptions = {}, ): Promise<CaseExchangeReceivedResult | CaseExchangeQuarantinedResult>',
+        description: 'Receive a complete exchange under its original MatterId or isolate a same-Matter conflict.',
+        parameters: [{ name: 'exchangeRoot', description: 'Complete exchange directory to verify and receive.' }, { name: 'workspaceRoot', description: 'Authorized workspace receiving the active case or pending review.' }, { name: 'options', description: 'Record capabilities supported by the receiving host.' }],
+        returns: 'Activated, identical-existing, or isolated pending-review outcome.',
+      },
+      {
+        signature: 'async createIndependentCaseFromExchange( context: unknown, exchangeRoot: string, workspaceRoot: string, options: CasePackageReadOptions = {}, ): Promise<CreateIndependentCaseFromExchangeResult>',
+        description: 'Explicitly create a distinct independent case from a complete exchange or review copy.',
+        parameters: [{ name: 'context', description: 'Host context for the fresh MatterId and local operation identity.' }, { name: 'exchangeRoot', description: 'Complete exchange or pending-review directory to copy.' }, { name: 'workspaceRoot', description: 'Authorized workspace receiving the new active case.' }, { name: 'options', description: 'Record capabilities supported by the receiving host.' }],
+        returns: 'New matter, original source identity and version, workspace, and bootstrap digest.',
+      },
+      {
         signature: 'async restoreCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupRestoreResult>',
         description: 'Restore a verified backup into a new isolated directory under an authorized workspace.',
         parameters: [{ name: 'backupRoot', description: 'Complete backup directory to verify and copy.' }, { name: 'workspaceRoot', description: 'Configured local workspace receiving `_patent-case/restores/...`.' }],
@@ -9041,6 +9065,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaseBootstrapSummary {\n    readonly recordId: Digest;\n    readonly createdAt: string;\n    readonly operationId: OperationId;\n    readonly source: BootstrapBody[\'source\'];\n    readonly producer: RecordProducer;\n    readonly primary: boolean;\n}',
   },
   {
+    name: 'CaseExchangeInspection',
+    declaration: 'export interface CaseExchangeInspection {\n    readonly manifest: CaseBackupManifest;\n    readonly sourceDigest: Digest;\n    readonly projection: PatentCaseProjection;\n}',
+  },
+  {
+    name: 'CaseExchangeQuarantinedResult',
+    declaration: 'export interface CaseExchangeQuarantinedResult {\n    readonly status: \'quarantined\';\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly reviewRoot: string;\n}',
+  },
+  {
+    name: 'CaseExchangeReceivedResult',
+    declaration: 'export interface CaseExchangeReceivedResult {\n    readonly status: \'received\' | \'existing\';\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly sourceDigest: Digest;\n    readonly bootstrapIds: readonly Digest[];\n}',
+  },
+  {
     name: 'CaseId',
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
   },
@@ -9735,6 +9771,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CreateGoalResult',
     declaration: 'export interface CreateGoalResult {\n    readonly ref: GoalRef;\n}',
+  },
+  {
+    name: 'CreateIndependentCaseFromExchangeResult',
+    declaration: 'export interface CreateIndependentCaseFromExchangeResult {\n    readonly status: \'created\' | \'existing\';\n    readonly matterId: MatterId;\n    readonly sourceMatterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly workspaceRoot: string;\n    readonly bootstrapId: Digest;\n}',
   },
   {
     name: 'CreateNuoSearchProviderOptions',

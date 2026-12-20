@@ -16,6 +16,12 @@ import type {
   CaseBackupRestoreResult,
 } from './case-backup.ts'
 import type {
+  CaseExchangeInspection,
+  CaseExchangeQuarantinedResult,
+  CaseExchangeReceivedResult,
+  CreateIndependentCaseFromExchangeResult,
+} from './case-exchange.ts'
+import type {
   CaseBootstrapListing,
   SelectPrimaryBootstrapResult,
 } from './bootstrap-selection.ts'
@@ -80,6 +86,14 @@ export type {
   CaseBackupManifest,
   CaseBackupRestoreResult,
 } from './case-backup.ts'
+export type {
+  CaseExchangeIndependentOrigin,
+  CaseExchangeInspection,
+  CaseExchangeQuarantinedResult,
+  CaseExchangeReceivedResult,
+  CreateIndependentCaseFromExchangeResult,
+  ReceiveCaseExchangeResult,
+} from './case-exchange.ts'
 export type {
   CaseBootstrapListing,
   CaseBootstrapSummary,
@@ -504,6 +518,70 @@ export default class PatentCase extends Service {
    */
   async verifyCaseBackup(backupRoot: string): Promise<CaseBackupManifest> {
     return this.runtime.verifyCaseBackup(backupRoot, this.ctx.invocation)
+  }
+
+  /**
+   * Inspect a complete exchange package without changing any active or isolated case.
+   * @param exchangeRoot - Exchange directory containing `manifest.json` and `package/`.
+   * @param options - Record capabilities used to project the observed package.
+   * @returns Verified manifest, source digest, and projection.
+   */
+  async inspectCaseExchange(
+    exchangeRoot: string,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseExchangeInspection> {
+    return this.runtime.inspectCaseExchange(exchangeRoot, options, this.ctx.invocation)
+  }
+
+  /**
+   * Export a complete exchange or isolated review copy to a new directory.
+   * @param exchangeRoot - Exchange or pending-review directory to verify before copying.
+   * @param destinationDirectory - New directory receiving the package; it must not exist.
+   * @returns New export root and manifest.
+   */
+  async exportCaseExchange(
+    exchangeRoot: string,
+    destinationDirectory: string,
+  ): Promise<CaseBackupExportResult> {
+    return this.runtime.exportCaseExchange(exchangeRoot, destinationDirectory, this.ctx.invocation)
+  }
+
+  /**
+   * Receive a complete exchange under its original MatterId or isolate a same-Matter conflict.
+   * @param exchangeRoot - Complete exchange directory to verify and receive.
+   * @param workspaceRoot - Authorized workspace receiving the active case or pending review.
+   * @param options - Record capabilities supported by the receiving host.
+   * @returns Activated, identical-existing, or isolated pending-review outcome.
+   */
+  async receiveCaseExchange(
+    exchangeRoot: string,
+    workspaceRoot: string,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseExchangeReceivedResult | CaseExchangeQuarantinedResult> {
+    return this.runtime.receiveCaseExchange(exchangeRoot, workspaceRoot, options, this.ctx.invocation)
+  }
+
+  /**
+   * Explicitly create a distinct independent case from a complete exchange or review copy.
+   * @param context - Host context for the fresh MatterId and local operation identity.
+   * @param exchangeRoot - Complete exchange or pending-review directory to copy.
+   * @param workspaceRoot - Authorized workspace receiving the new active case.
+   * @param options - Record capabilities supported by the receiving host.
+   * @returns New matter, original source identity and version, workspace, and bootstrap digest.
+   */
+  async createIndependentCaseFromExchange(
+    context: unknown,
+    exchangeRoot: string,
+    workspaceRoot: string,
+    options: CasePackageReadOptions = {},
+  ): Promise<CreateIndependentCaseFromExchangeResult> {
+    return this.runtime.createIndependentCaseFromExchange(
+      this.ctx.invocation,
+      context,
+      exchangeRoot,
+      workspaceRoot,
+      options,
+    )
   }
 
   /**

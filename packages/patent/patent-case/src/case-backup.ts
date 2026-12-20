@@ -154,25 +154,35 @@ async function assertOutsidePackageTrees(destination: string, protectedRoots: re
   }
 }
 
-async function assertRestoreTreeWithinWorkspace(workspaceRoot: string): Promise<void> {
+/**
+ * Verify that fixed child directories below an authorized workspace are real directories.
+ * @param workspaceRoot - Authorized workspace root.
+ * @param segments - Relative directory names from the workspace root.
+ * @returns Absolute workspace root after every existing segment passes the check.
+ */
+export async function assertCaseWorkspaceSubdirectory(
+  workspaceRoot: string,
+  segments: readonly string[],
+): Promise<string> {
   const root = resolve(workspaceRoot)
   let current = root
-  for (const segment of ['_patent-case', 'restores']) {
+  for (const segment of segments) {
     current = join(current, segment)
     try {
       const stat = await lstat(current)
       if (stat.isSymbolicLink()) {
-        throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', `恢复路径不能经过符号链接：${current}`)
+        throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', `隔离路径不能经过符号链接：${current}`)
       }
       if (!stat.isDirectory()) {
-        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `恢复父路径不是目录：${current}`)
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `隔离父路径不是目录：${current}`)
       }
     } catch (error) {
       if (error instanceof PatentCaseProtocolError) throw error
       if (isENOENT(error)) break
-      throw unavailable('无法核对隔离恢复目录', error)
+      throw unavailable('无法核对隔离目录', error)
     }
   }
+  return root
 }
 
 function decodeRecord(bytes: Uint8Array): string {
@@ -289,7 +299,12 @@ function assertCompleteReferences(matterId: MatterId, entries: readonly ParsedBa
   }
 }
 
-function validateBackupSnapshot(snapshot: CasePackageSnapshot): {
+/**
+ * Verify that one observed package snapshot has no gaps, unexpected entries, or unready commits.
+ * @param snapshot - Package files observed from immutable storage.
+ * @returns Exact file manifest entries and semantic source digest.
+ */
+export function validateCasePackageCompleteness(snapshot: CasePackageSnapshot): {
   readonly sourceDigest: Digest
   readonly files: readonly CaseBackupFile[]
 } {
@@ -432,7 +447,7 @@ export async function exportCaseBackup(
   }
   const destination = resolve(destinationDirectory)
   await assertOutsidePackageTrees(destination, [sourcePackageRoot, ...protectedPackageRoots])
-  const verified = validateBackupSnapshot(snapshot)
+  const verified = validateCasePackageCompleteness(snapshot)
   const manifest: CaseBackupManifest = {
     schemaVersion: 1,
     kind: 'patent-case.backup',
@@ -464,7 +479,7 @@ export async function verifyCaseBackup(backupRoot: string): Promise<VerifiedCase
   } catch (error) {
     throw incomplete('备份案件包无法读取或格式无效', error)
   }
-  const verified = validateBackupSnapshot(snapshot)
+  const verified = validateCasePackageCompleteness(snapshot)
   if (verified.sourceDigest !== manifest.sourceDigest
     || !sameBackupFiles(manifest.files, verified.files)) {
     throw incomplete('备份清单与案件包内容不一致')
@@ -489,7 +504,7 @@ export async function restoreCaseBackup(
   }
   const verified: VerifiedCaseBackup = await verifyCaseBackup(backupRoot)
   const restoresRoot = join(resolve(workspaceRoot), '_patent-case', 'restores')
-  await assertRestoreTreeWithinWorkspace(workspaceRoot)
+  await assertCaseWorkspaceSubdirectory(workspaceRoot, ['_patent-case', 'restores'])
   const restoreRoot = join(restoresRoot, `${verified.manifest.matterId}-${restoreToken}`)
   await createFreshDirectory(restoreRoot, 'RESTORE_CONFLICT', `恢复目录已存在：${restoreRoot}`)
   await writeCaseBackupTree(restoreRoot, verified.snapshot.files, verified.manifest)
@@ -506,9 +521,8 @@ export async function stageVerifiedCaseBackupActivation(
   verified: VerifiedCaseBackup,
   workspaceRoot: string,
 ): Promise<StagedCaseBackupActivation> {
-  const root = resolve(workspaceRoot)
+  const root = await assertCaseWorkspaceSubdirectory(workspaceRoot, ['_patent-case', 'restores'])
   const restoresRoot = join(root, '_patent-case', 'restores')
-  await assertRestoreTreeWithinWorkspace(root)
   const activationRoot = join(restoresRoot, `${verified.manifest.matterId}-${randomBytes(16).toString('hex')}`)
   await createFreshDirectory(activationRoot, 'RESTORE_CONFLICT', `恢复目录已存在：${activationRoot}`)
   await writeCaseBackupTree(activationRoot, verified.snapshot.files, verified.manifest)

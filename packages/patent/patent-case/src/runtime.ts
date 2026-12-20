@@ -18,6 +18,16 @@ import {
 } from './case-backup.ts'
 import { activateCasePackageBackup as activateBackupPackage } from './case-activation.ts'
 import {
+  createIndependentCaseFromExchange as createIndependentExchangeCase,
+  exportCaseExchange as exportVerifiedExchange,
+  inspectCaseExchange as inspectVerifiedExchange,
+  receiveCaseExchange as receiveVerifiedExchange,
+  type CaseExchangeInspection,
+  type CaseExchangeReceivedResult,
+  type CaseExchangeQuarantinedResult,
+  type CreateIndependentCaseFromExchangeResult,
+} from './case-exchange.ts'
+import {
   LocalPrimaryBootstrapStore,
   listValidBootstraps,
   type CaseBootstrapListing,
@@ -785,6 +795,106 @@ export class PatentCaseRuntime {
   ): Promise<CaseBackupManifest> {
     await this.authorize(invocation, 'read', null, null)
     return (await verifyCaseBackupDirectory(backupRoot)).manifest
+  }
+
+  /**
+   * Inspect a complete exchange package without changing any active or isolated case.
+   * @param exchangeRoot - Exchange directory containing `manifest.json` and `package/`.
+   * @param options - Record capabilities used to project the observed package.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Verified manifest, source digest, and projection.
+   */
+  async inspectCaseExchange(
+    exchangeRoot: string,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseExchangeInspection> {
+    await this.authorize(invocation, 'read', null, null)
+    return inspectVerifiedExchange(exchangeRoot, options)
+  }
+
+  /**
+   * Export a complete exchange or isolated review copy to a new directory.
+   * @param exchangeRoot - Exchange or pending-review directory to verify before copying.
+   * @param destinationDirectory - New directory receiving the package; it must not exist.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns New export root and manifest.
+   */
+  async exportCaseExchange(
+    exchangeRoot: string,
+    destinationDirectory: string,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseBackupExportResult> {
+    await this.authorize(invocation, 'read', null, null)
+    return exportVerifiedExchange(
+      exchangeRoot,
+      destinationDirectory,
+      this.config.workspaces.map(workspace => join(workspace, '_patent-case', 'packages')),
+    )
+  }
+
+  /**
+   * Receive a complete exchange under its original MatterId or isolate a same-Matter conflict.
+   * @param exchangeRoot - Complete exchange directory to verify and receive.
+   * @param workspaceRoot - Authorized workspace receiving the active case or pending review.
+   * @param options - Record capabilities supported by the receiving host.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Activated, identical-existing, or isolated pending-review outcome.
+   */
+  async receiveCaseExchange(
+    exchangeRoot: string,
+    workspaceRoot: string,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseExchangeReceivedResult | CaseExchangeQuarantinedResult> {
+    const normalized = normalizeWorkspacePath(workspaceRoot)
+    const authorized = this.authorizedWorkspace(normalized)
+    const initial = await verifyCaseBackupDirectory(exchangeRoot)
+    await this.authorize(invocation, 'write', authorized, initial.manifest.matterId)
+    return receiveVerifiedExchange(exchangeRoot, authorized, {
+      deviceRoot: this.config.deviceRoot,
+      anchors: this.anchors,
+    }, options)
+  }
+
+  /**
+   * Explicitly create a distinct independent case from a complete exchange or review copy.
+   * @param invocation - Trusted invocation of the access site.
+   * @param context - Host context for the fresh MatterId and local operation identity.
+   * @param exchangeRoot - Complete exchange or pending-review directory to copy.
+   * @param workspaceRoot - Authorized workspace receiving the new active case.
+   * @param options - Record capabilities supported by the receiving host.
+   * @returns New matter, original source identity and version, workspace, and bootstrap digest.
+   */
+  async createIndependentCaseFromExchange(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    exchangeRoot: string,
+    workspaceRoot: string,
+    options: CasePackageReadOptions = {},
+  ): Promise<CreateIndependentCaseFromExchangeResult> {
+    const intent = this.intentFor(context)
+    const normalized = normalizeWorkspacePath(workspaceRoot)
+    const authorized = this.authorizedWorkspace(normalized)
+    await this.authorize(invocation, 'write', authorized, intent.matterId)
+    return createIndependentExchangeCase(
+      exchangeRoot,
+      authorized,
+      {
+        matterId: intent.matterId,
+        operationId: intent.operationId,
+        producer: {
+          kind: 'service',
+          id: 'patent-case.exchange',
+          version: '1',
+          actorName: await this.journal.actorName(),
+          actorId: intent.principal.actorId,
+          deviceId: intent.principal.deviceId,
+        },
+      },
+      { deviceRoot: this.config.deviceRoot, anchors: this.anchors },
+      options,
+    )
   }
 
   /**

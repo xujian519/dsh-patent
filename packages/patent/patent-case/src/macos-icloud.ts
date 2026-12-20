@@ -103,6 +103,9 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
   async readFile(path: string): Promise<Uint8Array> {
     const target = this.sharedPath(path)
     const native = await this.native()
+    if (native.inspectResource(target).hasUnresolvedConflicts === true) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `同步提供程序报告文件仍有未解决冲突：${target}`)
+    }
     return native.coordinateRead(target, (coordinatedPath) => {
       const actual = this.sharedPath(coordinatedPath)
       try {

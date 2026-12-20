@@ -44,11 +44,12 @@
 - 完成 T1E-1 的完整交换、跨用户交接与同 ID 回传隔离：新增 `inspectCaseExchange`、`exportCaseExchange`、`receiveCaseExchange` 与 `createIndependentCaseFromExchange`。完整导出包可在没有原工作目录、设备锁、缓存、恢复副本或密钥授权的新安装中按原 MatterId 接收，保留全部不可变资源和提交并只建立当前设备的工作目录锚点；随后由本机设备身份和共同父版本继续提交。内容相同的已锚定案件返回 `existing`，未锚定但内容相同的活动目录可完成锚定恢复；本机已有同 Matter 锚点、同 ID 案件包或其他活动位置冲突时，来件只写入 `_patent-case/exchanges/<matterId>-<sourceDigest>/` 并保持现有活动案件不变，不产生第二处写权限，也不自动合并。待核对副本可通过只读投影查看来源并由显式导出复制。另建独立案件必须由宿主为新 MatterId 签发上下文，保留全部非 bootstrap 文件，把旧初始化替换为一条带本机设备与操作者来源的 `imported` bootstrap，记录原 MatterId 和原交换包摘要；现有提交若直接引用将被替换的 bootstrap，则拒绝另建。未知必需能力、缺失初始化、无效安全记录、损坏或不完整包及不安全隔离路径均在锚定前失败关闭。`patent-case` 23 个测试文件 201 项通过，包内源码四项覆盖率 100%；`patent-case-adoption`、`patent-case-policy`、`patent-case-tools` 与 `patent-workbench` 21 个测试文件 172 项通过；全仓类型检查、lint、11 项构建门禁、31 项文档门禁、技术债计数与生成的 Cordis 目录检查通过。中英文 README、格式说明、组 README 与阶段记录已同步。
 - 实现 Windows 本机写入锁：`patent-case` 的三个设备锁入口在 Windows 上先规范化并验证 `locks/cases` 下的锁路径可访问，再按该路径派生当前登录会话内的单计数命名内核信号量。案件提交、确认初始化和派生索引重建分别使用独立名字，同机同设备根的同名锁互斥并返回 `CONCURRENT_WRITE`，关闭句柄或进程退出时由内核释放；取得、等待和释放失败均映射为稳定错误码。POSIX 仍使用 `flock`。Win32 API 单元测试覆盖路径大小写归一、竞争、创建与等待失败、释放与关闭失败；真实子进程强制终止后接管用例已保留，待 Windows 主机运行。`patent-case` 全部 206 项测试通过，`case-lock.ts` 与 `win32-lock.ts` 四项覆盖率均为 100%。
 - 实现 T3-1 的同步文件存储接口与 macOS iCloud 适配：`/host` 导出 `MacOsIcloudFileSystem`、`CaseTransferFileSystem` 及传输观察类型；它用 `NSFileCoordinator` 协调读取、父目录创建和以设备本地完整暂存文件进行的不替换硬链接发布，用 `NSFileManager.startDownloadingUbiquitousItemAtURL:error:` 启动按需下载。适配器只允许所选 iCloud 案件根内的普通工作文件与 `_patent-case/packages/<matterId>`，拒绝设备根、其他 `_patent-case` 子树、越界路径和同步根内暂存。`inspectTransfer` 只报告本机观察到的事实，`remoteAvailability` 永远为 `unconfirmed`；`system-reported-uploaded` 不被命名为已同步。该适配器尚未接入正式运行时或开放 `managed-synced`。在目标 macOS 的真实 iCloud Drive 唯一虚构目录中再次验证了协调读取、不可变发布、覆盖拒绝、状态观察和已是最新项目不重复请求下载，随后清理全部探针；本地 APFS 真实系统接口测试通过。原生桥接、适配器和状态分类均有跨平台注入测试，`patent-case` 28 个测试文件 231 项通过，包内源码四项覆盖率 100%。
+- 实现 T3-2 的本地冲突处理：`/host` 导出 `classifyCaseFileConflicts`，只依据提供程序明确报告的原路径与观察路径对分类，不按名称或后缀猜测；派生视图 `_matter-log.md` 的冲突忽略并重建，任一路径进入 `_patent-case` 时只报告包内异常，普通文件只有原路径恰好匹配同一 Matter 的唯一物化绑定时才形成外部候选输入。`captureCaseExternalChange` 增加可选 `observedRelativePath`，可读取普通文稿或图面的明确冲突副本并登记基于原绑定的候选，原文件、原绑定和快照不变；提供程序报告未解决冲突时 macOS 文件协调适配器以 `WORKSPACE_CONFLICT` 拒绝读取。`listCasePackageAnomalies` 与 `quarantineCasePackageAnomalies` 识别非规范案件包文件，并把明确选择且已有安全字节的异常复制到设备本地隔离区，不删除共享包内容。晚到内容与父记录、并发限制并集、分支决定和清除优先仍由既有确定性投影与不可变记录覆盖。`patent-case` 29 个测试文件 243 项通过，`case-conflicts.ts`、`materialization.ts`、`runtime.ts` 与 `macos-icloud.ts` 四项覆盖率均为 100%。平台自动枚举冲突路径对尚未接入正式运行时，真实双 Mac 的 T3-3 验收仍为开放 `managed-synced` 的门槛。
 
 ## 下一步
 
-- 在 Windows 主机运行真实进程互斥与强制终止后接管验证；继续 T3-2 的晚到内容、缺失父记录、冲突副本和清除传播处理。
-- 将真实双 Mac 的顺序传播、同版本离线分叉和决定回传移到阶段 3 的 managed-synced 启用门槛；本机协议测试不等待这些平台场景。
+- 在 Windows 主机运行真实进程互斥与强制终止后接管验证；把提供程序报告的冲突路径对与设备本地隔离接入正式宿主，再由 T3-3 验证真实双 Mac 的顺序传播、同版本离线分叉和决定回传。
+- 未完成三项双 Mac 验收前继续保持 `managed-synced` 关闭，不把本机观察或合成冲突当成跨设备传播证明。
 
 ## iCloud 范围的简化
 

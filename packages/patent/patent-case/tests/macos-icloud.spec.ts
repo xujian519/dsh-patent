@@ -186,6 +186,23 @@ describe('macOS iCloud file system', () => {
     expect(await readFile(object, 'utf8')).toBe('bytes')
   })
 
+  it('refuses to read an item while the provider reports unresolved conflicts', async () => {
+    const directory = await root()
+    const records = join(directory, '_patent-case', 'packages', matter, 'records')
+    const path = join(records, 'draft.json')
+    await mkdir(records, { recursive: true })
+    await writeFile(path, 'current copy')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      hasUnresolvedConflicts: true,
+    }
+    await expect(files.readFile(path)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, hasUnresolvedConflicts: false }
+    expect(new TextDecoder().decode(await files.readFile(path))).toBe('current copy')
+  })
+
   it('keeps the existing immutable package model when backed by coordinated files', async () => {
     const directory = await root()
     const staging = await root()

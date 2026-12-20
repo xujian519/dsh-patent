@@ -1040,16 +1040,14 @@ export class PatentCaseRuntime {
       if (binding === undefined) {
         throw new PatentCaseProtocolError('REFERENCE_MISSING', '尚未建立该资源版本的物化绑定')
       }
-      const observed = await this.materializations.readChange(binding)
-      if (observed.state === 'unchanged') {
-        return { status: 'unchanged', candidateId: request.candidateId }
-      }
+      const observed = await this.materializations.readCaptureSource(binding, request.observedRelativePath ?? request.relativePath)
       if (observed.state === 'missing') {
-        throw new PatentCaseProtocolError('REFERENCE_MISSING', '已绑定文件已不存在，不能登记外部修改')
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', request.observedRelativePath === undefined ? '已绑定文件已不存在，不能登记外部修改' : '登记的同步冲突副本已不存在，不能登记外部候选')
       }
       if (observed.state === 'unreadable') {
-        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '已绑定文件当前不可读取')
+        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', request.observedRelativePath === undefined ? '已绑定文件当前不可读取' : '登记的同步冲突副本当前不可读取')
       }
+      if (observed.state === 'unchanged') return { status: 'unchanged', candidateId: request.candidateId }
       const object = await pkg.putObject(observed.bytes)
       const candidate = {
         schemaVersion: 1,
@@ -1057,8 +1055,8 @@ export class PatentCaseRuntime {
         createdAt: binding.materializedAt,
         producer: {
           kind: 'external',
-          id: 'materialized-file',
-          actorName: '本机外部修改',
+          id: request.observedRelativePath === undefined ? 'materialized-file' : 'provider-conflict-copy',
+          actorName: request.observedRelativePath === undefined ? '本机外部修改' : '同步冲突副本',
           actorId: intent.principal.actorId,
           deviceId: intent.principal.deviceId,
         },

@@ -36,6 +36,8 @@ kind: "package-reference"
 
 `inspectTransfer` 把提供程序事实报告为 `local-only`、下载状态、`ready-locally`、上传提示、`conflict` 或 `unknown`，并始终附带 `remoteAvailability: 'unconfirmed'`。`system-reported-uploaded` 只表示本机提供程序报告上传完成，不证明另一台设备已收到或已提交文件。`requestDownload` 请求 macOS 获取当前项目，并把已接受的请求与后续内容校验分开报告。宿主可以显式使用该适配器；它不会开放 `managed-synced`，官方运行时在双 Mac 验收通过前继续使用本机后端。
 
+`readFile` 在提供程序报告项目仍有未解决冲突时以 `WORKSPACE_CONFLICT` 拒绝读取，不会接受当前恰好留在本机的任一副本。宿主辅助函数只分类明确提供的提供程序路径对：`classifyCaseFileConflicts` 把可重建的 `_matter-log.md` 冲突映射为忽略并重建，把 `_patent-case` 内路径映射为隔离，并仅把普通文件关联到唯一的准确绑定；名称相似但未绑定的文件仍保持待确认。`captureCaseExternalChange` 接受可选的 `observedRelativePath` 指向冲突副本，按未改变的绑定登记候选，且绝不修改绑定文件。`listCasePackageAnomalies` 与 `quarantineCasePackageAnomalies` 把明确选择的非规范案件包文件复制到设备本地隔离区，不从共享案件包删除它们。
+
 <a id="protocol-behavior"></a>
 ## 协议行为
 
@@ -89,7 +91,7 @@ kind: "package-reference"
 
 ## Known Limitations and Deferred Work
 
-- **案件包功能只覆盖本机不可变读写** — 系统刻意不自动删除共享对象：维护分类、隔离与清除只在显式调用时运行，跨设备不会因未引用而移除对象。同 Matter 的交换回传留在待核对区，永不自动合并。权威读取仍扫描整个案件包，SQLite 索引需要显式重建，绑定协调仅在调用 `reconcileCaseMaterializations` 时运行，备份是显式本地导出而非自动 iCloud 备份；macOS 适配器尚未接入运行时或开放 `managed-synced`，也没有后台文件监视器，平台不提供内核文件租约时，崩溃遗留暂存清理仍不可用。
+- **案件包功能只覆盖本机不可变读写** — 系统刻意不自动删除共享对象：维护分类、隔离与清除只在显式调用时运行，跨设备不会因未引用而移除对象。同 Matter 的交换回传留在待核对区，永不自动合并。权威读取仍扫描整个案件包，SQLite 索引需要显式重建，绑定协调仅在调用 `reconcileCaseMaterializations` 时运行，备份是显式本地导出而非自动 iCloud 备份；macOS 适配器尚未接入运行时或开放 `managed-synced`，平台冲突提取尚未接入，需要宿主显式提供提供程序报告的冲突路径对，也没有后台文件监视器，平台不提供内核文件租约时，崩溃遗留暂存清理仍不可用。
 - **整合证据仍只由协议核对** — 本包核对正式服务是否记录了匹配的要求与证据，但不执行专业校验，也不证明法律结论正确；专业服务拥有该决定，任何非空条件都会让整合保持等待。
 - **本机结果日志不证明另一设备具备对应数据** — 日志只绑定本机操作和结果引用；跨设备可见性仍由普通文件传输和案件包投影决定。
 - **不提供平台同步保证** — 本机观察到文件并不能证明已上传或已到另一台设备。iCloud 适配器必须分开显示系统传输状态和案件有效性。

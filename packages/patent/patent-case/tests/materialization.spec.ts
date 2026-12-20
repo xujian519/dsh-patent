@@ -8,7 +8,10 @@ import PatentCase from '../src/index.ts'
 import { createCaseHostWriter } from '../src/host.ts'
 import {
   canonicalDigest, contentDigest, type CandidateId, type Digest, type MatterId, type OperationId, type ProjectId, type ResourceId, type RevisionId } from '../src/protocol.ts'
-import { LocalMaterializationStore } from '../src/materialization.ts'
+import {
+  LocalMaterializationStore,
+  validateCaptureCaseExternalChangeRequest,
+} from '../src/materialization.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -701,6 +704,110 @@ describe('readable-file materialization', () => {
     await expect(patentCase.captureCaseExternalChange(unreadable.context, workspace, {
       ...request, candidateId: otherCandidate,
     })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('captures an explicitly observed conflict copy while preserving the bound file', async () => {
+    const { workspace, deviceRoot, outside } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const ready = await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const relativePath = '04-撰写/claims.md'
+    const observedRelativePath = '04-撰写/claims 2.md'
+    await mkdir(join(workspace, '04-撰写'))
+    await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath,
+    })
+    const conflictBytes = encoder.encode('provider conflict copy')
+    await writeFile(join(workspace, observedRelativePath), conflictBytes)
+    const baseRevisions = [{ resourceId, revisionId }]
+    const capture = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+    const request = {
+      candidateId,
+      resourceId,
+      revisionId,
+      relativePath,
+      observedRelativePath,
+    }
+    expect(validateCaptureCaseExternalChangeRequest({
+      ...request,
+      observedRelativePath: '04-撰写\\claims.md',
+    })).toEqual({ candidateId, resourceId, revisionId, relativePath })
+    const captured = await patentCase.captureCaseExternalChange(capture.context, workspace, request)
+    expect(captured).toMatchObject({
+      status: 'recorded',
+      candidateId,
+      observedDigest: contentDigest(conflictBytes),
+    })
+    expect(await readFile(join(workspace, relativePath))).toEqual(Buffer.from(ready.bytes))
+    expect(await readFile(join(workspace, observedRelativePath))).toEqual(Buffer.from(conflictBytes))
+    expect((await patentCase.readCaseMaterializations(workspace, matterId)).bindings[0]?.state).toBe('materialized')
+    const projection = await patentCase.readCaseProjection(workspace, matterId)
+    expect(projection.records.find(item => item.id === captured.recordId)).toMatchObject({
+      status: 'valid',
+      record: {
+        kind: 'case.candidate',
+        producer: { kind: 'external', id: 'provider-conflict-copy' },
+        body: { artifactDigests: [contentDigest(conflictBytes)] },
+      },
+    })
+    expect(await patentCase.captureCaseExternalChange(capture.context, workspace, request)).toEqual({
+      status: 'replayed',
+      candidateId,
+      recordId: captured.recordId,
+    })
+
+    const unchanged = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+    await writeFile(join(workspace, observedRelativePath), ready.bytes)
+    const otherCandidate = brandString<CandidateId>('candidate_22222222222222222222222222222222')
+    expect(await patentCase.captureCaseExternalChange(unchanged.context, workspace, {
+      ...request, candidateId: otherCandidate,
+    })).toEqual({
+      status: 'unchanged',
+      candidateId: otherCandidate,
+    })
+
+    const missing = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+    await expect(patentCase.captureCaseExternalChange(missing.context, workspace, {
+      ...request,
+      candidateId: brandString<CandidateId>('candidate_44444444444444444444444444444444'),
+      observedRelativePath: 'missing-conflict.md',
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    const folder = 'conflict-folder.md'
+    await mkdir(join(workspace, folder))
+    const unreadable = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+    await expect(patentCase.captureCaseExternalChange(unreadable.context, workspace, {
+      ...request,
+      candidateId: brandString<CandidateId>('candidate_55555555555555555555555555555555'),
+      observedRelativePath: folder,
+    })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    const invalid = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+    await expect(patentCase.captureCaseExternalChange(invalid.context, workspace, {
+      ...request,
+      candidateId: brandString<CandidateId>('candidate_66666666666666666666666666666666'),
+      observedRelativePath: '../outside.md',
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    if (process.platform !== 'win32') {
+      const unreadablePath = 'unreadable-conflict.md'
+      await writeFile(join(workspace, unreadablePath), 'unreadable bytes')
+      await chmod(join(workspace, unreadablePath), 0o000)
+      const permissionDenied = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+      await expect(patentCase.captureCaseExternalChange(permissionDenied.context, workspace, {
+        ...request,
+        candidateId: brandString<CandidateId>('candidate_77777777777777777777777777777777'),
+        observedRelativePath: unreadablePath,
+      })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+      await chmod(join(workspace, unreadablePath), 0o600)
+      const link = 'observed-link.md'
+      await writeFile(join(outside, 'external.md'), 'outside bytes')
+      await symlink(join(outside, 'external.md'), join(workspace, link))
+      const unsafe = await patentCase.beginOperation(operation('case.capture-conflict', baseRevisions))
+      await expect(patentCase.captureCaseExternalChange(unsafe.context, workspace, {
+        ...request,
+        candidateId: brandString<CandidateId>('candidate_33333333333333333333333333333333'),
+        observedRelativePath: link,
+      })).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    }
   })
 
   it('continues a binding only through unique file identity across renames and moves', async () => {

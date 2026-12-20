@@ -9,6 +9,20 @@ export type { CaseHostWriter } from './host-writer.ts'
 export { CaseInitializationLock } from './case-lock.ts'
 export { MacOsIcloudFileSystem } from './macos-icloud.ts'
 export { observeCaseTransfer } from './case-transfer.ts'
+export {
+  classifyCaseFileConflicts,
+  DEFAULT_REBUILDABLE_CASE_VIEWS,
+  listCasePackageAnomalies,
+  quarantineCasePackageAnomalies,
+} from './case-conflicts.ts'
+export type {
+  CaseFileConflictDisposition,
+  CaseFileConflictObservation,
+  CasePackageAnomaly,
+  CasePackageAnomalyQuarantineResult,
+  ClassifyCaseFileConflictsInput,
+  QuarantineCasePackageAnomaliesResult,
+} from './case-conflicts.ts'
 export type {
   CaseDownloadRequestOutcome,
   CaseDownloadRequestResult,

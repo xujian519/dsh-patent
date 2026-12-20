@@ -74,6 +74,8 @@ export interface CaptureCaseExternalChangeRequest {
   readonly resourceId: ResourceId
   readonly revisionId: RevisionId
   readonly relativePath: string
+  /** Provider-confirmed conflict copy or version path; omitted means the bound file itself. */
+  readonly observedRelativePath?: string | undefined
 }
 
 /** Outcome of recording or replaying an external-change candidate. */
@@ -167,6 +169,11 @@ export type MaterializationChangeObservation =
   | { readonly state: 'missing' }
   | { readonly state: 'unreadable' }
 
+type MaterializationExternalSourceObservation =
+  | { readonly state: 'present'; readonly bytes: Uint8Array; readonly digest: Digest }
+  | { readonly state: 'missing' }
+  | { readonly state: 'unreadable' }
+
 function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
   return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`)).transform(value => value as T)
 }
@@ -186,6 +193,7 @@ const captureRequestSchema: z.ZodType<CaptureCaseExternalChangeRequest> = z.obje
   resourceId: brandedId<ResourceId>('resource'),
   revisionId: brandedId<RevisionId>('revision'),
   relativePath: z.string().min(1),
+  observedRelativePath: z.string().min(1).optional(),
 }).strict()
 
 const bindingSchema: z.ZodType<MaterializationBinding> = z.object({
@@ -238,7 +246,18 @@ export function validateCaptureCaseExternalChangeRequest(input: unknown): Captur
       cause: parsed.error,
     })
   }
-  return { ...parsed.data, relativePath: normalizeRelativePath(parsed.data.relativePath).relativePath }
+  const { observedRelativePath: parsedObservedPath, ...fields } = parsed.data
+  const relativePath = normalizeRelativePath(parsed.data.relativePath).relativePath
+  const observedRelativePath = parsedObservedPath === undefined
+    ? undefined
+    : normalizeRelativePath(parsedObservedPath).relativePath
+  return {
+    ...fields,
+    relativePath,
+    ...(observedRelativePath === undefined || observedRelativePath === relativePath
+      ? {}
+      : { observedRelativePath }),
+  }
 }
 
 interface NormalizedMaterializationPath {
@@ -637,6 +656,44 @@ export class LocalMaterializationStore {
       if (digest === binding.snapshotDigest) return { state: 'unchanged' }
       return { state: 'modified', bytes, digest }
     } catch (error) {
+      if (isENOENT(error)) return { state: 'missing' }
+      return { state: 'unreadable' }
+    }
+  }
+
+  /**
+   * Read one bound or explicitly reported conflict-copy source and compare it with the bound digest.
+   * @param binding - Existing local binding that remains unchanged.
+   * @param relativePath - Bound path or provider-confirmed workspace-relative conflict copy.
+   * @returns Unchanged, changed exact bytes, missing, or unreadable.
+   */
+  async readCaptureSource(
+    binding: MaterializationBinding,
+    relativePath: string,
+  ): Promise<MaterializationChangeObservation> {
+    const normalized = normalizeRelativePath(relativePath)
+    if (normalized.relativePath === binding.relativePath) return this.readChange(binding)
+    const observed = await this.readExternalSource(binding.workspaceRoot, normalized.relativePath)
+    if (observed.state !== 'present') return observed
+    if (observed.digest === binding.snapshotDigest) return { state: 'unchanged' }
+    return { state: 'modified', bytes: observed.bytes, digest: observed.digest }
+  }
+
+  private async readExternalSource(
+    workspaceRoot: string,
+    relativePath: string,
+  ): Promise<MaterializationExternalSourceObservation> {
+    const normalized = normalizeRelativePath(relativePath)
+    const root = resolve(workspaceRoot)
+    const target = targetPath(root, normalized)
+    try {
+      await assertRealTargetWithinWorkspace(root, target)
+      const stat = await lstat(target)
+      if (!stat.isFile()) return { state: 'unreadable' }
+      const bytes = await readFile(target)
+      return { state: 'present', bytes, digest: contentDigest(bytes) }
+    } catch (error) {
+      if (error instanceof PatentCaseProtocolError) throw error
       if (isENOENT(error)) return { state: 'missing' }
       return { state: 'unreadable' }
     }

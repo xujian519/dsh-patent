@@ -8670,7 +8670,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 把已生成或已交付的 SVG 说明书附图经本机 Inkscape 栅格化为预览 PNG，供目检图面：默认写到源 SVG 同目录 &lt;stem&gt;.preview.png，不修改源 SVG，写到目标同目录的临时文件成功后再原子替换。当前会话模型声明图片输入时，预览 PNG 作为图片内容块随结果返回；模型不支持图像、无模型路由或附件服务不可用时仍成功产出 PNG，并在 warnings 与文本中写明原因与替代查看方式。
 
-width 是预览像素宽（整数，200–4000，默认 1200），按根元素声明的毫米宽高换算 dpi；源 SVG 缺可解析毫米画布尺寸时请改用已落版 SVG（落版或拼版产物）。png_path 可选，必须以 .png 结尾、留在工作区内且不得指向源 SVG 本身；源 SVG 在工作区外时必须显式给出工作区内的 png_path。
+width 是预览像素宽（整数，200–4000，默认 1200），按根元素声明的画布宽高（像素、点、厘米等折算为毫米）换算 dpi；源 SVG 缺可解析且为正的画布尺寸时请改用已落版 SVG（落版或拼版产物）。预览栅格超过上限（高 8192 px 或总像素 3200 万）时拒绝，导出 PNG 超过 32 MiB 时按工具执行失败处理。png_path 可选，必须以 .png 结尾、留在工作区内且不得指向源 SVG 本身；源 SVG 在工作区外时必须显式给出工作区内的 png_path。
 
 顶层 width_px/height_px/bytes 来自实际导出的 PNG 文件；image 是附件服务规范化后的引用，可能与源文件编码或尺寸不同。本工具不替代 verify_patent_figure 的渲染复核：预览目检后仍按 verify_patent_figure 处理 finding。
 
@@ -8688,7 +8688,7 @@ width 是预览像素宽（整数，200–4000，默认 1200），按根元素�
     },
     "width": {
       "type": "integer",
-      "description": "预览像素宽（整数，200–4000，默认 1200）；由源 SVG 根元素声明的毫米宽高换算 Inkscape 的 dpi",
+      "description": "预览像素宽（整数，200–4000，默认 1200）；由源 SVG 根元素声明的画布宽高（折算为毫米）换算 Inkscape 的 dpi",
       "minimum": 200,
       "maximum": 4000
     },

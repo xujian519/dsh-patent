@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -180,6 +180,13 @@ describe('resolvePreviewDpi', () => {
       expect(() => resolvePreviewDpi(source, 1200)).toThrow(/已落版 SVG/)
     }
   })
+
+  it('rejects derived raster dimensions beyond the preview height or pixel cap', () => {
+    expect(resolvePreviewDpi(svg('40mm', '80mm'), 4000)).toBeCloseTo((4000 * 25.4) / 40, 6)
+    expect(() => resolvePreviewDpi(svg('1mm', '42mm'), 200)).toThrow(/超过上限/)
+    expect(() => resolvePreviewDpi(svg('40mm', '80.01mm'), 4000)).toThrow(/超过上限/)
+    expect(() => resolvePreviewDpi(svg('1mm', '100000mm'), 4000)).toThrow(/超过上限/)
+  })
 })
 
 describe('preview_patent_figure export', () => {
@@ -272,6 +279,9 @@ describe('preview_patent_figure export', () => {
     await expect(runTool(deps, { svg_path: 'fig.svg', png_path: 'fig.svg' }))
       .rejects.toMatchObject({ code: 'invalid_tool_input' })
     await expect(runTool(deps, { svg_path: 'source.png', png_path: 'source.png' }))
+      .rejects.toThrow(/不得与源 SVG 指向同一文件/)
+    linkSync(join(root, 'source.png'), join(root, 'alias.png'))
+    await expect(runTool(deps, { svg_path: 'source.png', png_path: 'alias.png' }))
       .rejects.toThrow(/不得与源 SVG 指向同一文件/)
   })
 
@@ -386,6 +396,21 @@ describe('preview_patent_figure export', () => {
       expect((malformed as Error).message).toContain('PNG')
       expect(readdirSync(dir)).toEqual(['fig.svg'])
     }
+  })
+
+  it('rejects an exported PNG above the preview byte cap and cleans up', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'fig.svg'), svg())
+    const oversized: ExportFigurePort = async (spec) => {
+      writeFileSync(spec.outcomePath, makePng(10, 10))
+      truncateSync(spec.outcomePath, 32 * 1024 * 1024 + 1)
+      return { ok: true }
+    }
+    const failed = await runTool({ cwd: dir, workspaceRoot: dir, exportFigure: oversized }, { svg_path: 'fig.svg' })
+      .catch((reason: unknown) => reason)
+    expect(failed).toMatchObject({ code: 'tool_execution_failed' })
+    expect((failed as Error).message).toContain('大小上限')
+    expect(readdirSync(dir)).toEqual(['fig.svg'])
   })
 })
 

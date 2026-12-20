@@ -34,6 +34,12 @@ const TOOL = 'preview_patent_figure'
 const DEFAULT_WIDTH_PX = 1200
 const MIN_WIDTH_PX = 200
 const MAX_WIDTH_PX = 4000
+/** 预览栅格高度上限（像素）：A4 在 4000 px 宽时约 5657 px，留出常见页面比例余量。 */
+const MAX_PREVIEW_HEIGHT_PX = 8192
+/** 预览栅格总像素上限：允许 A4 在 4000 px 宽下约 2260 万像素，拦住极端长图。 */
+const MAX_PREVIEW_PIXELS = 32_000_000
+/** 导出 PNG 读入内存的字节上限，避免把超大产物整份读入。 */
+const MAX_PREVIEW_BYTES = 32 * 1024 * 1024
 const IMAGE_GUIDANCE = '可用 analyze_patent_figure 读图，或让有图像模态的模型查看该 PNG。'
 /** PNG 文件签名（8 字节）。 */
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -48,7 +54,7 @@ export type PreviewPatentFigureInput = {
    * （源 SVG 在工作区外时须显式给出工作区内路径）。
    */
   png_path?: string
-  /** 预览像素宽（整数，200–4000，默认 1200）；由源 SVG 的毫米宽高换算 dpi。 */
+  /** 预览像素宽（整数，200–4000，默认 1200）；由源 SVG 的画布宽高（折算为毫米）换算 dpi。 */
   width?: number
   /** 当前会话模型声明图片输入时附带预览图片内容块（默认 true）。 */
   include_image?: boolean
@@ -113,7 +119,8 @@ export function resolvePreviewWidth(value: number | undefined): number {
  * @param svg - source SVG text.
  * @param widthPx - requested preview pixel width.
  * @returns dpi = widthPx * 25.4 / widthMm.
- * @throws PatentToolError('invalid_tool_input') when the root width/height are absent, unparsable, or non-positive.
+ * @throws PatentToolError('invalid_tool_input') when the root width/height are absent,
+ *   unparsable, non-positive, or the derived raster exceeds the preview height or pixel cap.
  */
 export function resolvePreviewDpi(svg: string, widthPx: number): number {
   const openTag = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? ''
@@ -123,7 +130,15 @@ export function resolvePreviewDpi(svg: string, widthPx: number): number {
   if (widthMm === undefined || heightMm === undefined || widthMm <= 0 || heightMm <= 0) {
     throw new PatentToolError(
       'invalid_tool_input',
-      'SVG 缺少可解析的 width/height 毫米尺寸，无法换算预览 dpi；请传入已落版 SVG（根元素声明毫米等绝对画布尺寸）后再预览。',
+      'SVG 缺少可解析且为正的 width/height 物理尺寸，无法换算预览 dpi；请传入已落版 SVG（根元素声明毫米等绝对画布尺寸）后再预览。',
+      { tool: TOOL },
+    )
+  }
+  const heightPx = (widthPx * heightMm) / widthMm
+  if (heightPx > MAX_PREVIEW_HEIGHT_PX || widthPx * heightPx > MAX_PREVIEW_PIXELS) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `预览栅格尺寸 ${String(widthPx)}×${String(Math.round(heightPx))} px 超过上限（高 ${String(MAX_PREVIEW_HEIGHT_PX)} px 或总像素 ${String(MAX_PREVIEW_PIXELS)}）；请降低 width 或改用画布比例正常的已落版 SVG。`,
       { tool: TOOL },
     )
   }
@@ -140,6 +155,23 @@ function previewInputError(message: string): PatentToolError {
 }
 
 /**
+ * 判断两个路径当前是否指向同一个已存在文件：`stat` 跟随符号链接，并按设备号 +
+ * inode 识别大小写不敏感文件系统上的同文件别名。
+ * @param left - first path.
+ * @param right - second path.
+ * @returns true when both paths exist and share one underlying file.
+ */
+async function sameExistingFile(left: string, right: string): Promise<boolean> {
+  try {
+    const [leftInfo, rightInfo] = await Promise.all([stat(left), stat(right)])
+    return leftInfo.dev === rightInfo.dev && leftInfo.ino === rightInfo.ino
+  } catch (_targetMissing) {
+    // 目标通常尚未创建；不存在的条目不可能与已存在的源 SVG 是同一文件。
+    return false
+  }
+}
+
+/**
  * 解析并约束预览 PNG 目标路径：默认同目录 `<stem>.preview.png`，显式路径相对 cwd
  * 解析后仍须留在工作区根内且不得指向源 SVG。
  * @param args - 工具入参。
@@ -149,12 +181,12 @@ function previewInputError(message: string): PatentToolError {
  * @returns 目标 PNG 的绝对路径。
  * @throws PatentToolError('invalid_tool_input') 路径越界、非 .png 或指向源 SVG 时。
  */
-function resolvePreviewPngPath(
+async function resolvePreviewPngPath(
   args: PreviewPatentFigureInput,
   sourceAbsolutePath: string,
   cwd: string,
   root: string,
-): string {
+): Promise<string> {
   if (args.png_path === undefined) {
     const stem = basename(sourceAbsolutePath, extname(sourceAbsolutePath))
     const candidate = join(dirname(sourceAbsolutePath), `${stem}.preview.png`)
@@ -175,7 +207,7 @@ function resolvePreviewPngPath(
   const target = resolveConfinedPath(fromCwd, root, 'png_path', () => previewInputError(
     `png_path 越出工作区：${args.png_path}（解析为 ${fromCwd}，工作区根 ${root}）`,
   ))
-  if (target === resolve(sourceAbsolutePath)) {
+  if (target === resolve(sourceAbsolutePath) || await sameExistingFile(target, sourceAbsolutePath)) {
     throw previewInputError(`png_path 不得与源 SVG 指向同一文件：${args.png_path}`)
   }
   return target
@@ -190,13 +222,22 @@ type PreviewPng = {
 }
 
 /**
- * 读取导出后的 PNG 文件：解析 PNG 签名与 IHDR 宽高，并从 stat 取字节数。
+ * 读取导出后的 PNG 文件：先检查字节上限再读入内存，解析 PNG 签名与 IHDR 宽高，
+ * 并从 stat 取字节数。
  * @param pngPath - PNG 绝对路径。
  * @returns 文件字节、像素宽高与字节数。
- * @throws PatentToolError('tool_execution_failed') 文件缺少 PNG 签名或 IHDR 头时。
+ * @throws PatentToolError('tool_execution_failed') 文件超过预览字节上限，或缺少 PNG 签名/IHDR 头时。
  */
 async function readPreviewPng(pngPath: string): Promise<PreviewPng> {
-  const [data, info] = await Promise.all([readFile(pngPath), stat(pngPath)])
+  const info = await stat(pngPath)
+  if (info.size > MAX_PREVIEW_BYTES) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `预览导出的 PNG 超过大小上限 ${String(MAX_PREVIEW_BYTES)} 字节（实际 ${String(info.size)} 字节）：${pngPath}`,
+      { tool: TOOL },
+    )
+  }
+  const data = await readFile(pngPath)
   if (data.length < 24) throw invalidPng(pngPath)
   if (!data.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) throw invalidPng(pngPath)
   if (data.subarray(12, 16).toString('latin1') !== 'IHDR') throw invalidPng(pngPath)
@@ -305,7 +346,7 @@ function previewAborted(): PatentToolError {
 const DESCRIPTION = [
   '把已生成或已交付的 SVG 说明书附图经本机 Inkscape 栅格化为预览 PNG，供目检图面：默认写到源 SVG 同目录 <stem>.preview.png，不修改源 SVG，写到目标同目录的临时文件成功后再原子替换。当前会话模型声明图片输入时，预览 PNG 作为图片内容块随结果返回；模型不支持图像、无模型路由或附件服务不可用时仍成功产出 PNG，并在 warnings 与文本中写明原因与替代查看方式。',
   '',
-  'width 是预览像素宽（整数，200–4000，默认 1200），按根元素声明的毫米宽高换算 dpi；源 SVG 缺可解析毫米画布尺寸时请改用已落版 SVG（落版或拼版产物）。png_path 可选，必须以 .png 结尾、留在工作区内且不得指向源 SVG 本身；源 SVG 在工作区外时必须显式给出工作区内的 png_path。',
+  'width 是预览像素宽（整数，200–4000，默认 1200），按根元素声明的画布宽高（像素、点、厘米等折算为毫米）换算 dpi；源 SVG 缺可解析且为正的画布尺寸时请改用已落版 SVG（落版或拼版产物）。预览栅格超过上限（高 8192 px 或总像素 3200 万）时拒绝，导出 PNG 超过 32 MiB 时按工具执行失败处理。png_path 可选，必须以 .png 结尾、留在工作区内且不得指向源 SVG 本身；源 SVG 在工作区外时必须显式给出工作区内的 png_path。',
   '',
   '顶层 width_px/height_px/bytes 来自实际导出的 PNG 文件；image 是附件服务规范化后的引用，可能与源文件编码或尺寸不同。本工具不替代 verify_patent_figure 的渲染复核：预览目检后仍按 verify_patent_figure 处理 finding。',
 ].join('\n')
@@ -354,7 +395,7 @@ export function createPreviewPatentFigureTool(deps: PreviewPatentFigureDeps = {}
         type: 'integer',
         minimum: MIN_WIDTH_PX,
         maximum: MAX_WIDTH_PX,
-        description: '预览像素宽（整数，200–4000，默认 1200）；由源 SVG 根元素声明的毫米宽高换算 Inkscape 的 dpi',
+        description: '预览像素宽（整数，200–4000，默认 1200）；由源 SVG 根元素声明的画布宽高（折算为毫米）换算 Inkscape 的 dpi',
       },
       include_image: {
         type: 'boolean',
@@ -411,7 +452,7 @@ export function createPreviewPatentFigureTool(deps: PreviewPatentFigureDeps = {}
         throw previewInputError(`SVG 预览被拒：${errorMessage(error)}`)
       }
       const dpi = resolvePreviewDpi(source.svg, width)
-      const pngAbs = resolvePreviewPngPath(args, source.absolutePath, cwd, root)
+      const pngAbs = await resolvePreviewPngPath(args, source.absolutePath, cwd, root)
       const exportFigure = deps.exportFigure
       if (exportFigure === undefined) {
         throw new PatentToolError('setup_required', inkscapePreviewInstallMessage(), { tool: TOOL })

@@ -173,6 +173,23 @@ async publishCaseCommit( context: unknown, workspaceRoot: string, input: unknown
 async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>
 
 /**
+ * Rebuild the device-local SQLite index from one anchored case package.
+ * @param workspaceRoot - Configured local workspace root containing the anchored package.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Freshly derived index snapshot and source digest.
+ */
+async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>
+
+/**
+ * Read a cached SQLite index snapshot without consulting it for authoritative writes.
+ * @param workspaceRoot - Configured local workspace root containing the anchored package.
+ * @param matterId - Stable matter identity.
+ * @returns Cached derived snapshot, or `undefined` until the case is indexed.
+ */
+async readCaseIndex( workspaceRoot: string, matterId: MatterId, ): Promise<CaseIndexSnapshot | undefined>
+
+/**
  * Materialize one committed revision into a new readable file and record its local binding.
  * @param context - Host-minted operation context for this local materialization request.
  * @param workspaceRoot - Configured local workspace root receiving the readable file.
@@ -213,7 +230,7 @@ async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, optio
 async recordCaseOperationResult( context: unknown, workspaceRoot: string, result: unknown, options: CasePackageReadOptions = {}, ): Promise<RecordedOperationResult>
 ```
 
-Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.md#protocol-behavior) · [CasePackageReadOptions](../../packages/patent/patent-case/README.md#service-surface) · [CasePackageWriteResult](../../packages/patent/patent-case/README.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [RecordedOperationResult](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior)
+Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.md#protocol-behavior) · [CasePackageReadOptions](../../packages/patent/patent-case/README.md#service-surface) · [CasePackageWriteResult](../../packages/patent/patent-case/README.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [RecordedOperationResult](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior)
 
 Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
 

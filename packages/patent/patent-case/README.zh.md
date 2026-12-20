@@ -1,5 +1,5 @@
 ---
-description: "面向 DSH Patent 正式入口的可移植案件协议：不可变记录、确定性投影、设备本地操作日志、案件包存储与可读文件物化。"
+description: "面向 DSH Patent 正式入口的可移植案件协议：不可变记录、确定性投影、设备本地操作日志、案件包存储、可读文件物化与可重建本机案件索引。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包定义 DSH Patent 各正式入口可以安全视为已提交案件版本的内容。它解析并校验格式版本 1 记录，为准确内容字节计算摘要，不访问文件系统即可投影不可变观察结果，拥有设备本地的操作意图与结果引用日志，并通过宿主授权的配置工作位置和 OperationContext 提供不可变案件包存储与可读文件绑定。案件包由普通文件夹传输，例如 iCloud Drive；本包不声称本机已有文件就一定已到另一台设备。
+本包定义 DSH Patent 各正式入口可以安全视为已提交案件版本的内容。它解析并校验格式版本 1 记录，为准确内容字节计算摘要，不访问文件系统即可投影不可变观察结果，拥有设备本地的操作意图与结果引用日志，并通过宿主授权的配置工作位置和 OperationContext 提供不可变案件包存储、可读文件绑定与可重建 SQLite 派生索引。案件包由普通文件夹传输，例如 iCloud Drive；本包不声称本机已有文件就一定已到另一台设备。
 
 ## 目录
 
@@ -24,7 +24,7 @@ kind: "package-reference"
 
 默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务。它不保留可变全局状态，并提供与包命名导出行为一致的纯操作：`canonicalizeJson`、`parseCaseJson`、`newEntityId`、`contentDigest`、`canonicalDigest`、`recordDigest`、`validateRecord`、`projectPatentCase`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions`（另有 `PatentCaseProtocolError` 与协议类型）。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
 
-`Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录，首次案件包写入会把该 Matter 锚定到唯一工作目录并记录在 `bindings/workspaces/<matterId>.json`，在另一已授权工作目录操作会抛出 `WORKSPACE_CONFLICT`。`beginOperation`、`readOperationResult` 和 `recordOperationResult` 只接受由同一服务实例签发的上下文；案件包写入方法 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit` 和 `recordCaseOperationResult` 同时要求已授权工作目录和匹配案件与操作的上下文；`initializeCasePackage` 和 `putCaseRecord` 拒绝 `requires` 能力未包含在 `options.capabilities` 中的记录，候选记录还必须匹配上下文的请求摘要、限制代次和声明的基准版本。`readCaseProjection` 在核对工作目录后只读扫描案件包并重建投影。`materializeCaseRevision` 和 `captureCaseExternalChange` 建立本机可读文件绑定；`readCaseMaterializations` 报告已提交头部、待物化版本和观察到的外部文件状态。
+`Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录，首次案件包写入会把该 Matter 锚定到唯一工作目录并记录在 `bindings/workspaces/<matterId>.json`，在另一已授权工作目录操作会抛出 `WORKSPACE_CONFLICT`。`beginOperation`、`readOperationResult` 和 `recordOperationResult` 只接受由同一服务实例签发的上下文；案件包写入方法 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit` 和 `recordCaseOperationResult` 同时要求已授权工作目录和匹配案件与操作的上下文；`initializeCasePackage` 和 `putCaseRecord` 拒绝 `requires` 能力未包含在 `options.capabilities` 中的记录，候选记录还必须匹配上下文的请求摘要、限制代次和声明的基准版本。`readCaseProjection` 在核对工作目录后只读扫描案件包并重建投影。`rebuildCaseIndex` 从锚定案件包重建设备级 SQLite 索引，`readCaseIndex` 返回已缓存派生结果或 `undefined`。`materializeCaseRevision` 和 `captureCaseExternalChange` 建立本机可读文件绑定；`readCaseMaterializations` 报告已提交头部、待物化版本和观察到的外部文件状态。
 
 <a id="protocol-behavior"></a>
 ## 协议行为
@@ -38,6 +38,7 @@ kind: "package-reference"
 - `initializeCasePackage` 和 `putCaseRecord` 接受调用宿主声明能够理解的记录能力，并拒绝声明其他必需能力的记录。候选还必须匹配当前操作的操作编号、请求摘要、限制代次和声明的基准版本。
 - 物化只接受已就绪提交包含且内容可用、摘要匹配的资源版本。它在新的工作目录相对路径创建完整文件而不替换已有文件，拒绝 `_patent-case`、路径越界和符号链接逃逸，并登记准确案件、资源、版本、路径和摘要的设备本地绑定。新版本必须使用新路径，旧可读文件继续绑定旧版本。
 - `readCaseMaterializations` 把每个已提交头部报告为 `pending`、`materialized`、`modified`、`missing` 或 `unreadable`。外部修改不会改变案件包快照，并会报告观察到的字节摘要与长度；`captureCaseExternalChange` 把这些字节写入案件包并登记一份基于所绑定版本的不可变候选，同一操作重试返回已保存候选。
+- 设备根 `catalog.sqlite` 只保存从不可变案件包派生、可完整重建的查询索引：案件快照摘要、资源与头部、提交、候选和内容状态。`sourceDigest` 绑定产生投影的准确包文件观察结果；事件写入不依赖该缓存，删除或篡改索引不会改变 `readCaseProjection` 或提交校验。`rebuildCaseIndex` 以事务替换一个案件的缓存行，`readCaseIndex` 只报告缓存中已有结果，未显式重建时可能落后于案件包。
 - 资源头部只来自已就绪提交。后继会取代其父版本成为头部；同一资源的两个头部仍可见，并带 `requiresResolution: true`；无关资源一起到达本身不构成冲突。
 - 限制形成不可变代次关系。并发头部按并集生效，匹配的受控动作会被拒绝，缺少选择器属性时失败关闭；放宽记录必须继承当前头部、替代已命名的继承规则并携带授权引用。并发限制头部尚未解决时，新候选保持等待。
 - 只有当目标基准仍然当前、产物和配套内容可用、准确限制代次与当前一致，且同一操作没有产生两个候选时，候选才可用。接受状态与技术可用性分开报告，因此过期候选可以保留早先接受的历史，同时不能继续被采用。
@@ -48,7 +49,7 @@ kind: "package-reference"
 <a id="device-local-operation-journal"></a>
 ## 设备本地操作日志
 
-`Config.deviceRoot` 选择一个操作系统用户下各正式宿主共用的应用私有根目录，默认是 `~/.dsh/patent-case/device`。首次操作会以独占方式创建 `device.json`，保存随机设备编号、本机操作者编号和显示名。操作意图位于 `operations/intents/<operationId>.json`，结果引用位于 `operations/results/<operationId>.json`，工作目录锚点位于 `bindings/workspaces/<matterId>.json`，可读文件绑定位于 `bindings/materials/<matterId>/`，案件锁位于 `locks/cases/<matterId>.lock`；完整临时文件先同步，再通过不替换的硬链接发布，最后清理临时文件。
+`Config.deviceRoot` 选择一个操作系统用户下各正式宿主共用的应用私有根目录，默认是 `~/.dsh/patent-case/device`。首次操作会以独占方式创建 `device.json`，保存随机设备编号、本机操作者编号和显示名。派生索引位于 `catalog.sqlite`，操作意图位于 `operations/intents/<operationId>.json`，结果引用位于 `operations/results/<operationId>.json`，工作目录锚点位于 `bindings/workspaces/<matterId>.json`，可读文件绑定位于 `bindings/materials/<matterId>/`，案件锁位于 `locks/cases/<matterId>.lock`；完整临时文件先同步，再通过不替换的硬链接发布，最后清理临时文件。
 
 `beginOperation(request)` 拒绝调用方携带主体，从 `device.json` 构造主体，并返回 `started` 或 `replayed`。`readOperationResult(context)` 返回已保存的 `{ kind, recordId }` 或 `undefined`；`recordOperationResult(context, result)` 是底层日志方法，返回 `recorded` 或 `replayed`，并拒绝为同一操作写入不同结果。`recordCaseOperationResult` 先核对案件包中对应的有效候选，或已通过完整性核验的提交，再写入结果；`publishCaseCommit` 在发布提交后写入同一结果引用，因此同操作重放不会把已有候选改写为提交。`OperationContext` 被冻结并登记在服务实例私有的 `WeakMap` 中；克隆、序列化、伪造或其他实例签发的上下文都会以 `AUTHORIZATION_DENIED` 失败。
 
@@ -70,7 +71,7 @@ kind: "package-reference"
 
 ## Known Limitations and Deferred Work
 
-- **案件包功能只覆盖本机不可变读写** — 尚未建立可重建的 SQLite 派生索引，也没有崩溃遗留暂存清理、备份导入导出、外部重命名／移动／复制的自动绑定协调或 macOS iCloud 适配；读取需要扫描整个案件包，Windows 的提交发布和结果登记保持失败关闭。
+- **案件包功能只覆盖本机不可变读写** — 权威读取仍扫描整个案件包，SQLite 索引是需要显式重建的派生缓存；还没有崩溃遗留暂存清理、备份导入导出、外部重命名／移动／复制的自动绑定协调或 macOS iCloud 适配，Windows 的提交发布和结果登记保持失败关闭。
 - **整合证据仍只由协议核对** — 本包核对正式服务是否记录了匹配的要求与证据，但不执行专业校验，也不证明法律结论正确；专业服务拥有该决定，任何非空条件都会让整合保持等待。
 - **本机结果日志不证明另一设备具备对应数据** — 日志只绑定本机操作和结果引用；跨设备可见性仍由普通文件传输和案件包投影决定。
 - **不提供平台同步保证** — 本机观察到文件并不能证明已上传或已到另一台设备。iCloud 适配器必须分开显示系统传输状态和案件有效性。

@@ -3984,6 +3984,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Case state derived directly from immutable package files.',
       },
       {
+        signature: 'async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>',
+        description: 'Rebuild the device-local SQLite index from one anchored case package.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the anchored package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Freshly derived index snapshot and source digest.',
+      },
+      {
+        signature: 'async readCaseIndex( workspaceRoot: string, matterId: MatterId, ): Promise<CaseIndexSnapshot | undefined>',
+        description: 'Read a cached SQLite index snapshot without consulting it for authoritative writes.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the anchored package.' }, { name: 'matterId', description: 'Stable matter identity.' }],
+        returns: 'Cached derived snapshot, or `undefined` until the case is indexed.',
+      },
+      {
         signature: 'async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>',
         description: 'Materialize one committed revision into a new readable file and record its local binding.',
         parameters: [{ name: 'context', description: 'Host-minted operation context for this local materialization request.' }, { name: 'workspaceRoot', description: 'Configured local workspace root receiving the readable file.' }, { name: 'input', description: 'Revision identity and workspace-relative destination path.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
@@ -8884,6 +8896,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseId',
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
+  },
+  {
+    name: 'CaseIndexResource',
+    declaration: 'export interface CaseIndexResource {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId: ProjectId | null;\n    readonly requiresResolution: boolean;\n    readonly heads: readonly ResourceHead[];\n}',
+  },
+  {
+    name: 'CaseIndexSnapshot',
+    declaration: 'export interface CaseIndexSnapshot {\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly refreshedAt: string;\n    readonly counts: {\n        readonly records: number;\n        readonly contents: number;\n        readonly commits: number;\n        readonly resources: number;\n        readonly candidates: number;\n        readonly decisions: number;\n    };\n    readonly resources: readonly CaseIndexResource[];\n    readonly commits: readonly Pick<CommitProjection, \'recordId\' | \'status\'>[];\n    readonly candidates: readonly Pick<CandidateProjection, \'recordId\' | \'candidateId\' | \'operationId\' | \'availability\' | \'acceptance\'>[];\n    readonly contents: readonly ContentProjection[];\n}',
   },
   {
     name: 'CaseMaterializationView',

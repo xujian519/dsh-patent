@@ -380,6 +380,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PatentCaseProjectionInput: '../../packages/patent/patent-case/README.md#service-surface',
   CasePackageReadOptions: '../../packages/patent/patent-case/README.md#service-surface',
   CasePackageWriteResult: '../../packages/patent/patent-case/README.md#service-surface',
+  CaseIndexResource: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  CaseIndexSnapshot: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaptureCaseExternalChangeRequest: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaptureCaseExternalChangeResult: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaseMaterializationView: '../../packages/patent/patent-case/README.md#protocol-behavior',

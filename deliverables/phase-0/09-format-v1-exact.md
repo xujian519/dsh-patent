@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入、设备本机短锁和可读文件物化已由 `patent-case` 实现；派生索引、传输和受管工具接入尚未实现。
+状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入、设备本机短锁、可读文件物化与可重建 SQLite 派生索引已由 `patent-case` 实现；传输和受管工具接入尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码
@@ -112,7 +112,9 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 设备级数据根保存 device.json、catalog.sqlite、operations/、staging/、bindings/ 和 locks/。catalog.sqlite 是派生索引；权威状态只来自案件包。
 
-当前 `patent-case` 实现 device.json、`operations/{intents,results,staging}/`、`locks/cases/`、`bindings/materials/` 与 `bindings/workspaces/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。SQLite 派生索引尚未实现。
+当前 `patent-case` 实现 device.json、`catalog.sqlite`、`operations/{intents,results,staging}/`、`locks/cases/`、`bindings/materials/` 与 `bindings/workspaces/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。
+
+`catalog.sqlite` 由案件模块自己定义 STRICT 表，按工作目录和 Matter 保存源文件观察摘要、资源和头部、提交、候选与内容状态。`rebuildCaseIndex` 扫描不可变案件包后在 `BEGIN IMMEDIATE` 事务中替换该案件的全部派生行；`readCaseIndex` 只读取缓存样本，数据库缺失时返回未建立。权威读取和提交校验始终扫描案件包，不读取这份索引，因此删除或修改索引行不会使不存在状态可用，重建可恢复全部派生行。当前索引由调用方显式重建，不声称自动跟随后台变化。
 
 可读文件物化只为已就绪提交包含、内容可用且摘要和字节长度匹配的资源版本创建新文件。目标必须是获授权工作目录内、不进入 `_patent-case` 的工作目录相对路径；服务拒绝路径越界和符号链接逃逸，通过同目录暂存与不替换链接发布，绝不覆盖已有文件。设备根 `bindings/materials/<matterId>/` 保存不可变绑定，记录准确案件、资源、版本、路径、摘要、媒体类型、字节长度和物化操作。
 
@@ -184,4 +186,4 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 公共 TypeScript 纯协议签名已经建立；OperationContext 已由宿主实例签发并用私有 WeakMap 校验，取消、提交和完整工作流重试边界仍待实现。
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
 - 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
-- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化和外部修改候选已接入设备本地绑定。SQLite 派生索引、外部重命名/移动/复制协调、崩溃遗留清理、备份恢复、交换、Windows 写入锁和 iCloud 适配仍待实现。
+- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选和可重建 SQLite 派生索引已接入设备本地状态。外部重命名/移动/复制协调、崩溃遗留清理、备份恢复、交换、Windows 写入锁和 iCloud 适配仍待实现。

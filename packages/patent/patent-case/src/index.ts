@@ -25,6 +25,11 @@ import {
   type CasePackageWriteResult,
 } from './local-case-store.ts'
 import {
+  LocalCaseCatalog,
+  casePackageSourceDigest,
+  type CaseIndexSnapshot,
+} from './local-case-catalog.ts'
+import {
   LocalMaterializationStore,
   resolveMaterializableRevision,
   validateCaptureCaseExternalChangeRequest,
@@ -73,6 +78,7 @@ export { evaluateRestrictions } from './restrictions.ts'
 export type * from './types.ts'
 export { validateRecord } from './validate.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
+export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
 export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
@@ -211,6 +217,7 @@ export default class PatentCase extends Service {
   readonly config: ResolvedConfig
 
   private readonly journal: LocalOperationJournal
+  private readonly catalog: LocalCaseCatalog
   private readonly materializations: LocalMaterializationStore
   private readonly anchors: LocalWorkspaceAnchorStore
   private readonly contexts = new WeakMap<object, OperationIntent>()
@@ -219,6 +226,7 @@ export default class PatentCase extends Service {
     super(ctx, 'patentCase')
     this.config = resolvePatentCaseConfig(config)
     this.journal = new LocalOperationJournal(this.config.deviceRoot)
+    this.catalog = new LocalCaseCatalog(this.config.deviceRoot)
     this.materializations = new LocalMaterializationStore(this.config.deviceRoot)
     this.anchors = new LocalWorkspaceAnchorStore(this.config.deviceRoot)
   }
@@ -462,6 +470,47 @@ export default class PatentCase extends Service {
   ): Promise<PatentCaseProjection> {
     const pkg = await this.anchoredPackage(workspaceRoot, matterId, 'read')
     return pkg.readProjection(options)
+  }
+
+  /**
+   * Rebuild the device-local SQLite index from one anchored case package.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Freshly derived index snapshot and source digest.
+   */
+  async rebuildCaseIndex(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseIndexSnapshot> {
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const anchored = await this.anchors.bind(matterId, authorized, 'read')
+    const observed = await new LocalCasePackageStore(anchored, this.config.deviceRoot)
+      .open(matterId)
+      .readObservation(options)
+    return this.catalog.replace(
+      anchored,
+      matterId,
+      casePackageSourceDigest(observed.snapshot),
+      new Date().toISOString(),
+      observed.projection,
+    )
+  }
+
+  /**
+   * Read a cached SQLite index snapshot without consulting it for authoritative writes.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param matterId - Stable matter identity.
+   * @returns Cached derived snapshot, or `undefined` until the case is indexed.
+   */
+  async readCaseIndex(
+    workspaceRoot: string,
+    matterId: MatterId,
+  ): Promise<CaseIndexSnapshot | undefined> {
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const anchored = await this.anchors.bind(matterId, authorized, 'read')
+    return this.catalog.read(anchored, matterId)
   }
 
   /**

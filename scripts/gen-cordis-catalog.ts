@@ -394,6 +394,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   CaseBackupManifest: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaseBackupRestoreResult: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaseStorageStats: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  CaseStagingCleanupResult: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaptureCaseExternalChangeRequest: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaptureCaseExternalChangeResult: '../../packages/patent/patent-case/README.md#protocol-behavior',
   CaseMaterializationView: '../../packages/patent/patent-case/README.md#protocol-behavior',

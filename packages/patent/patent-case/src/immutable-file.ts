@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto'
-import { link, mkdir, open, rm, type FileHandle } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { link, mkdir, open, rm } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { isEEXIST } from '@deepseek-ai/dsh-value'
 import { PatentCaseProtocolError } from './error.ts'
+import { openLeasedTemporary } from './staging-lease.ts'
 
 async function bestEffortDirectorySync(path: string): Promise<void> {
   try {
@@ -51,18 +51,12 @@ export async function publishImmutableFile(
   stagingDir: string,
 ): Promise<boolean> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-  await mkdir(stagingDir, { recursive: true, mode: 0o700 })
-  const temporary = join(stagingDir, `${process.pid}-${randomBytes(16).toString('hex')}.tmp`)
+  const temporary = await openLeasedTemporary(stagingDir)
   try {
-    const handle: FileHandle = await open(temporary, 'wx', 0o600)
+    await temporary.handle.writeFile(content)
+    await temporary.handle.sync()
     try {
-      await handle.writeFile(content)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    try {
-      await link(temporary, path)
+      await link(temporary.path, path)
     } catch (error) {
       checkImmutableLinkFailure(error, stagingDir, path)
       return false
@@ -70,6 +64,10 @@ export async function publishImmutableFile(
     await bestEffortDirectorySync(dirname(path))
     return true
   } finally {
-    await rm(temporary, { force: true })
+    try {
+      await temporary.handle.close()
+    } finally {
+      await rm(temporary.path, { force: true })
+    }
   }
 }

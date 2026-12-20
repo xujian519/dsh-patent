@@ -4002,6 +4002,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'File, byte, record-state, and content-reference counts; package files are never changed.',
       },
       {
+        signature: 'async cleanupCaseStaging(): Promise<CaseStagingCleanupResult>',
+        description: 'Remove crash-left device-local staging temporaries whose kernel lease proves no writer remains active.',
+        parameters: [],
+        returns: 'Removed file and byte counts, active leases skipped, and unrecognized entries left untouched.',
+      },
+      {
         signature: 'async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
         description: 'Export one case package as a complete, independently verifiable backup.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
@@ -9019,6 +9025,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseRunRecord',
     declaration: 'export interface CaseRunRecord {\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    sessionId?: string;\n    note?: string;\n}',
+  },
+  {
+    name: 'CaseStagingCleanupResult',
+    declaration: 'export interface CaseStagingCleanupResult {\n    readonly removedFiles: number;\n    readonly removedBytes: number;\n    readonly activeFiles: number;\n    readonly ignoredEntries: number;\n}',
   },
   {
     name: 'CaseStorageByteCounts',

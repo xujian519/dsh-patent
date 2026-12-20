@@ -36,10 +36,11 @@
 - 完成 T1C-3/T1F 的受管工具执行接线：`patent-case-policy` 从会话持久绑定、稳定 MatterId、调用 ID、动作、当前限制代次与 `patent.figure.workbench` 当前唯一资源版本生成确定性操作；Matter 形式的案件 ID 可在唯一受管目录中自动绑定会话，缺失、重复或有分支的目标资源失败关闭。`verify_patent_figure` 与 `record_figure_review` 只在策略挂载时声明为受管工具，逐调用取得 `CaseToolScope`；每次制品、对象和候选操作前重新检查会话绑定、限制代次、限制规则、取消和策略服务，`verify_patent_figure` 的 receipt 校验也绑定到受管制品端口。`patent-case-tools` 在每次作用域读写与候选发布前核对限制代次，变化时返回 `RESTRICTION_CHANGED`。新增正式组合接线与真实策略/案件集成测试；相关 23 个测试文件 368 项通过，策略、作用域适配与接线四个核心执行文件四项覆盖率 100%，`verify/review/wiring` 的新增路径均由集成测试覆盖；宿主聚合编译、全仓 lint、31 项文档门禁、11 项构建门禁、2 项构建检查与包依赖校验通过。
 - 完成 T1D-2 的确认后旧案接管提交：`patent-case-adoption` 新增 `adoptLegacyCandidate`，复核确认的匿名预览指纹和每个源文件准确字节后，把单个候选写成新的不可变案件包。接管提交只从用户确认的项目提示建立项目归属和项目级资源，未确认提示保持共享，所有候选之外的未归属文件不纳入；原文件只读、不改名、不移动。每个文件建立资源、修订和 `patent.adoption.file` 快照记录，案内相同字节共享对象但保留独立资源；`_matter-log.md` 与旧 `artifacts/index.json` 保存为非权威 `patent.adoption.legacy-clue` 记录，不生成候选或决定。同一 `operationId` 重放返回同一提交，`CaseInitializationLock` 串行化同设备确认初始化，另一操作或另一初始化记录不会自动并入。新增 13 项接管测试与 2 项初始化锁测试，`patent-case-adoption` 与 `case-lock.ts` 源码四项覆盖率 100%。
 - 完成 T1D-2 的只读引用与容量统计：`patent-case` 新增 `readCaseStorageStats`，从同一次案件包快照与能力投影报告 bootstrap、记录、提交和对象文件数及字节数，非预期条目，记录有效、不支持与无效数量，内容可用、等待、损坏与清除状态，已存储的已引用与未引用对象及未引用摘要。统计不改写文件，不把未引用对象标为可自动删除；无效和需其他能力的记录仍按状态计数。`patent-case` 18 个测试文件 148 项通过，`case-storage.ts` 与新增公共入口四项覆盖率 100%，中英文 README 与格式说明已同步。
+- 完成 T1D-2 的崩溃遗留暂存清理：`patent-case` 新增 `cleanupCaseStaging`，设备本地发布临时文件在平台支持内核文件锁时持有排他租约，清理器只删除可取得该锁的租约命名临时文件，仍被活动写入持有的文件报告为活动并保留；旧格式 `.tmp`、非文件条目、其他名称、操作意图、共享案件包未提交对象、索引、备份与清除记录不参与清理，平台缺少内核租约时以 `SERVICE_UNAVAILABLE` 失败关闭。真实子进程持锁与强制终止用例验证了活动文件保留及崩溃释放后可清理。`patent-case` 与 `patent-case-adoption` 27 个测试文件 191 项通过；`case-staging.ts`、`staging-lease.ts`、`immutable-file.ts` 与公共入口四项覆盖率 100%，中英文 README 与格式说明已同步。
 
 ## 下一步
 
-- 继续 T1D-2：重复初始化的主记录选择、崩溃遗留清理、备份接管为活动案件和外部重命名／移动／复制协调。
+- 继续 T1D-2：重复初始化的主记录选择、备份接管为活动案件和外部重命名／移动／复制协调。
 - 将真实双 Mac 的顺序传播、同版本离线分叉和决定回传移到阶段 3 的 managed-synced 启用门槛；本机协议测试不等待这些平台场景。
 
 ## iCloud 范围的简化

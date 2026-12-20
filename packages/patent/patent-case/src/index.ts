@@ -15,6 +15,7 @@ import type {
   CaseBackupRestoreResult,
 } from './case-backup.ts'
 import type { CaseStorageStats } from './case-storage.ts'
+import type { CaseStagingCleanupResult } from './case-staging.ts'
 import type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { Config, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
@@ -74,6 +75,7 @@ export type {
   CaseStorageRecordCounts,
   CaseStorageStats,
 } from './case-storage.ts'
+export type { CaseStagingCleanupResult } from './case-staging.ts'
 export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
@@ -356,6 +358,14 @@ export default class PatentCase extends Service {
     options: CasePackageReadOptions = {},
   ): Promise<CaseStorageStats> {
     return this.runtime.readCaseStorageStats(workspaceRoot, matterId, options, this.ctx.invocation)
+  }
+
+  /**
+   * Remove crash-left device-local staging temporaries whose kernel lease proves no writer remains active.
+   * @returns Removed file and byte counts, active leases skipped, and unrecognized entries left untouched.
+   */
+  async cleanupCaseStaging(): Promise<CaseStagingCleanupResult> {
+    return this.runtime.cleanupCaseStaging(this.ctx.invocation)
   }
 
   /**

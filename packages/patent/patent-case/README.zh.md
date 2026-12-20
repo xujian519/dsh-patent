@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包定义 DSH Patent 各正式入口可以安全视为已提交案件版本的内容。它解析并校验格式版本 1 记录，为准确内容字节计算摘要，不访问文件系统即可投影不可变观察结果，拥有设备本地的操作意图与结果引用日志，并通过宿主授权的配置工作位置和 OperationContext 提供不可变案件包存储、可读文件绑定、可重建 SQLite 派生索引、只读存储统计、完整本地备份与隔离恢复。案件包由普通文件夹传输，例如 iCloud Drive；本包不声称本机已有文件就一定已到另一台设备。
+本包定义 DSH Patent 各正式入口可以安全视为已提交案件版本的内容。它解析并校验格式版本 1 记录，为内容字节计算摘要，不访问文件系统即可投影不可变观察结果，拥有设备本地的操作意图与结果引用日志，并通过宿主授权的工作位置和 OperationContext 提供不可变案件包存储、可读文件绑定、可重建 SQLite 派生索引、只读存储统计、暂存清理、完整本地备份与隔离恢复。案件包由普通文件夹传输，例如 iCloud Drive；本包不声称本机已有文件就一定已到另一台设备。
 
 ## 目录
 
@@ -24,7 +24,7 @@ kind: "package-reference"
 
 默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务，包根入口只加载该服务。纯协议辅助函数从 `@deepseek-ai/dsh-patent-case/protocol` 导出（`canonicalizeJson`、`parseCaseJson`、`newEntityId`、`contentDigest`、`canonicalDigest`、`recordDigest`、`validateRecord`、`projectPatentCase`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions`，另有 `PatentCaseProtocolError` 与协议类型）；仅宿主可用的子路径 `@deepseek-ai/dsh-patent-case/host` 导出写入工厂 `createCaseHostWriter` 和供受信任确认初始化流程使用的 `CaseInitializationLock`。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
 
-`Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录。`listAuthorizedCases(workspaceRoot)` 在核对工作目录锚点后列出调用者可见的真实案件包目录。`readCaseProjection`、`listCaseRevisions` 和 `readCaseRevision` 直接从案件包文件读取权威状态；`readCaseRevision` 返回准确的已提交字节和元数据，或稳定失败类别（`CONTENT_WAITING`、`CONTENT_CORRUPT`、`CONTENT_CLEARED`、`DEPENDENCY_STALE`、`FORMAT_UNSUPPORTED`、`RECORD_INVALID` 或 `REFERENCE_MISSING`）。`readCaseObject(workspaceRoot, matterId, digest, options?)` 按内容摘要校验并返回准确的不可变对象字节，包括仅被未提交候选或证据记录引用的对象。`readCaseStorageStats(workspaceRoot, matterId, options?)` 从同一案件包快照与能力投影报告文件、字节、记录状态和内容引用总计，不写入文件。`beginOperation` 签发实例私有的 `OperationContext`，`readOperationResult` 读取已保存的结果引用。远端调用从 `ctx.invocation` 取得调用者身份；本机调用者和所有者使用已配置工作目录，非所有者主体必须由通过 `registerAccessAuthorizer` 注册的授权器逐案放行，否则案件操作返回 `AUTHORIZATION_DENIED`。
+`Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录。`listAuthorizedCases(workspaceRoot)` 在核对工作目录锚点后列出调用者可见的真实案件包目录。`readCaseProjection`、`listCaseRevisions` 和 `readCaseRevision` 直接从案件包文件读取权威状态；`readCaseRevision` 返回准确的已提交字节和元数据，或稳定失败类别（`CONTENT_WAITING`、`CONTENT_CORRUPT`、`CONTENT_CLEARED`、`DEPENDENCY_STALE`、`FORMAT_UNSUPPORTED`、`RECORD_INVALID` 或 `REFERENCE_MISSING`）。`readCaseObject(workspaceRoot, matterId, digest, options?)` 按内容摘要校验并返回准确的不可变对象字节，包括仅被未提交候选或证据记录引用的对象。`readCaseStorageStats(workspaceRoot, matterId, options?)` 从同一案件包快照与能力投影报告文件、字节、记录状态和内容引用总计，不写入文件。`cleanupCaseStaging()` 删除设备本地暂存中能够由内核租约证明已无活动写入者的临时文件；仍持有租约的文件、未识别条目、操作意图、共享案件包对象、索引、备份与清除记录保持不动。`beginOperation` 签发实例私有的 `OperationContext`，`readOperationResult` 读取已保存的结果引用。远端调用从 `ctx.invocation` 取得调用者身份；本机调用者和所有者使用已配置工作目录，非所有者主体必须由通过 `registerAccessAuthorizer` 注册的授权器逐案放行，否则案件操作返回 `AUTHORIZATION_DENIED`。
 
 任意案件包写入不再放在 `ctx.patentCase` 上，而由 `createCaseHostWriter(ctx.patentCase)` 返回的仅宿主可用 `CaseHostWriter` 提供：`initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit`、`recordOperationResult` 和 `recordCaseOperationResult`。这些方法同时要求已授权工作目录和由同一服务实例签发、匹配案件与操作的上下文；`initializeCasePackage` 和 `putCaseRecord` 拒绝 `requires` 能力未包含在 `options.capabilities` 中的记录，候选记录还必须匹配上下文的请求摘要、限制代次和声明的基准版本。未在本机锚定却已有文件的案件包不能直接初始化，未锚定案件也不能继续写入，二者都以 `CASE_NOT_ADOPTED` 拒绝；初始化不存在或空的案件包会取得工作目录锚点。`rebuildCaseIndex` 从锚定案件包重建设备级 SQLite 索引，`readCaseIndex` 只返回与当前 `options.capabilities` 相同的缓存，缺失或能力集合不同时返回 `undefined`。`exportCasePackage`、`verifyCaseBackup` 和 `restoreCasePackageBackup` 完整复制并校验案件包，只恢复到获授权工作目录的独立 `_patent-case/restores/` 目录。`materializeCaseRevision` 和 `captureCaseExternalChange` 建立本机可读文件绑定；`readCaseMaterializations` 报告已提交头部、待物化版本和观察到的外部文件状态。
 
@@ -44,6 +44,7 @@ kind: "package-reference"
 - 设备根 `catalog.sqlite` 只保存从不可变案件包派生、可完整重建的查询索引：案件快照摘要、所用能力集合、资源与头部、提交、候选和内容状态。`sourceDigest` 绑定产生投影的准确包文件观察结果；不同宿主只有在能力集合一致时才复用同一行结果。事件写入不依赖该缓存，删除或篡改索引不会改变 `readCaseProjection` 或提交校验。`rebuildCaseIndex` 在独立的按 Matter 索引锁内扫描并在事务中替换缓存行，不与包提交锁互相阻塞；`readCaseIndex` 在单个只读事务中返回内部一致的缓存，未显式重建或能力集合不同时返回 `undefined`。
 - `exportCasePackage` 在复制前核验案件包没有非预期条目、每条记录的路径类型与规范摘要一致、每个 bootstrap 与案件包 Matter 一致、全部协议记录引用闭合、每个非清除对象与摘要一致、被引用内容可用且每个提交均已就绪，并拒绝任何位于已配置案件包目录树内的备份目标。随后它在新目录先写案件包文件、最后写包含逐文件摘要和长度的 `manifest.json`。缺少或损坏非清除内容会以 `BACKUP_INCOMPLETE` 失败；有效清除记录允许对象不存在。`verifyCaseBackup` 重新核对备份根目录、清单、精确文件集合和案件包完整性。`restoreCasePackageBackup` 先校验，拒绝经过符号链接或不是目录的 `_patent-case/restores` 路径段，再只写入获授权工作目录下全新的隔离恢复目录，不激活、不锚定也不覆盖活动案件。
 - `readCaseStorageStats` 只读扫描一个已锚定案件包，报告识别到的 bootstrap、记录、提交和对象数量与字节数，非预期条目，记录有效性计数，内容状态，已存储的已引用与未引用对象以及未引用对象摘要。没有有效协议引用的已存储对象仍保留在共享案件包中供检查；本报告不把它们标记为可自动删除。
+- `cleanupCaseStaging` 扫描设备本地 `staging/patent-case` 与 `operations/staging` 中使用租约命名的临时文件。清理器只有在能够取得非阻塞内核文件锁时才把该文件视为无活动写入并删除；仍由其他写入者持有的租约计入活动文件并保留。其他名称和条目类型、操作意图、共享案件包对象、索引、备份与清除记录都不是清理候选。平台缺少该内核租约时，清理以 `SERVICE_UNAVAILABLE` 失败关闭。
 - 资源头部只来自已就绪提交。后继会取代其父版本成为头部；同一资源的两个头部仍可见，并带 `requiresResolution: true`；无关资源一起到达本身不构成冲突。
 - 限制形成不可变代次关系。并发头部按并集生效，匹配的受控动作会被拒绝，缺少选择器属性时失败关闭；放宽记录必须继承当前头部、替代已命名的继承规则并携带授权引用。并发限制头部尚未解决时，新候选保持等待。
 - 只有当目标基准仍然当前、产物和配套内容可用、准确限制代次与当前一致，且同一操作没有产生两个候选时，候选才可用。接受状态与技术可用性分开报告，因此过期候选可以保留早先接受的历史，同时不能继续被采用。
@@ -76,7 +77,7 @@ kind: "package-reference"
 
 ## Known Limitations and Deferred Work
 
-- **案件包功能只覆盖本机不可变读写** — 权威读取仍扫描整个案件包，SQLite 索引需要显式重建，备份是显式本地导出而非自动 iCloud 备份；还没有崩溃遗留暂存清理、基于引用的清理或隔离、外部重命名／移动／复制的自动绑定协调、将备份接管为活动案件或 macOS iCloud 适配，Windows 的提交发布和结果登记保持失败关闭。
+- **案件包功能只覆盖本机不可变读写** — 权威读取仍扫描整个案件包，SQLite 索引需要显式重建，备份是显式本地导出而非自动 iCloud 备份；还没有基于引用的清理或隔离、外部重命名／移动／复制的自动绑定协调、将备份接管为活动案件或 macOS iCloud 适配，Windows 的提交发布和结果登记保持失败关闭。
 - **整合证据仍只由协议核对** — 本包核对正式服务是否记录了匹配的要求与证据，但不执行专业校验，也不证明法律结论正确；专业服务拥有该决定，任何非空条件都会让整合保持等待。
 - **本机结果日志不证明另一设备具备对应数据** — 日志只绑定本机操作和结果引用；跨设备可见性仍由普通文件传输和案件包投影决定。
 - **不提供平台同步保证** — 本机观察到文件并不能证明已上传或已到另一台设备。iCloud 适配器必须分开显示系统传输状态和案件有效性。

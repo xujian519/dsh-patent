@@ -16,6 +16,7 @@ import {
   type CaseBackupRestoreResult,
 } from './case-backup.ts'
 import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
+import { cleanupCaseStaging as cleanupLocalCaseStaging, type CaseStagingCleanupResult } from './case-staging.ts'
 import { summarizeCaseStorage, type CaseStorageStats } from './case-storage.ts'
 import { contentDigest } from './canonical-json.ts'
 import {
@@ -536,6 +537,16 @@ export class PatentCaseRuntime {
     const pkg = await this.anchoredPackage(authorized, matterId, 'read')
     const observed = await pkg.readObservation(options)
     return summarizeCaseStorage(observed.snapshot, observed.projection)
+  }
+
+  /**
+   * Remove only device-local staging files whose kernel lease proves no writer remains active.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Counts for removed, active, and unrecognized staging entries.
+   */
+  async cleanupCaseStaging(invocation: RemoteInvocation | undefined): Promise<CaseStagingCleanupResult> {
+    await this.authorize(invocation, 'write', null, null)
+    return cleanupLocalCaseStaging(this.config.deviceRoot)
   }
 
   /**

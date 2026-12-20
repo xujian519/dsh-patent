@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dsh:patent:case-operation-intent:1",
+  "title": "DSH Patent local operation intent version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "operationId",
+    "requestDigest",
+    "principal",
+    "matterId",
+    "projectId",
+    "baseRevisions",
+    "restrictionGeneration",
+    "action"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "operationId": { "type": "string", "pattern": "^operation_[0-9a-f]{32}$" },
+    "requestDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actorId", "deviceId"],
+      "properties": {
+        "actorId": { "type": "string", "pattern": "^actor_[0-9a-f]{32}$" },
+        "deviceId": { "type": "string", "pattern": "^device_[0-9a-f]{32}$" }
+      }
+    },
+    "matterId": { "type": "string", "pattern": "^matter_[0-9a-f]{32}$" },
+    "projectId": {
+      "oneOf": [
+        { "type": "string", "pattern": "^project_[0-9a-f]{32}$" },
+        { "type": "null" }
+      ]
+    },
+    "baseRevisions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "revisionId"],
+        "properties": {
+          "resourceId": { "type": "string", "pattern": "^resource_[0-9a-f]{32}$" },
+          "revisionId": {
+            "oneOf": [
+              { "type": "string", "pattern": "^revision_[0-9a-f]{32}$" },
+              { "type": "null" }
+            ]
+          }
+        }
+      }
+    },
+    "restrictionGeneration": { "type": "integer", "minimum": 0 },
+    "action": { "type": "string", "minLength": 1 }
+  }
+}

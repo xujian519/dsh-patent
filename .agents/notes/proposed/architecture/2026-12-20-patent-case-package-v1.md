@@ -30,7 +30,7 @@ A workspace may contain several packages. One package belongs to one matter and 
 
 Matter, project, and resource identifiers are random 128-bit identifiers generated without deriving identity from path, title, case number, or content digest. An operation identifier is random and never reused. Content is addressed by SHA-256 of its exact bytes and written once without replacement. A record identifier and commit identifier are the SHA-256 digest of their canonical JSON bytes; they are not stored inside the object they name.
 
-Canonical JSON is UTF-8 without a byte-order mark. Object keys are sorted by Unicode code point, insignificant whitespace is omitted, arrays retain their order, and duplicate keys, non-finite numbers, and unsupported values are rejected. Implementations use one named canonicalization function and a golden vector; another JSON writer does not create a second encoding.
+Canonical JSON follows RFC 8785 and is UTF-8 without a byte-order mark. Object keys are sorted by UTF-16 code units, insignificant whitespace is omitted, arrays retain their order, and duplicate keys, non-finite numbers, and unsupported values are rejected. Implementations use one named canonicalization function and golden vectors; another JSON writer does not create a second encoding.
 
 ### Records
 

@@ -13,5 +13,39 @@
     "canonical": "{\"a\":1,\"b\":[true,null,\"专利\"],\"z\":\"x\"}",
     "canonicalSha256": "sha256:25ff3c554da549ed49ce93138d3515644803c4018f4d988442f629c00547c64f",
     "encoding": "UTF-8 without BOM; no trailing newline"
+  },
+  {
+    "name": "utf16-code-unit-key-order",
+    "input": {
+      "！": 1,
+      "𐀀": 2
+    },
+    "canonical": "{\"𐀀\":2,\"！\":1}",
+    "canonicalSha256": "sha256:6709f3ebd8ee8ba53a1f2367f071b0bea6d120592f3d0906f2a2740db35c05b3",
+    "encoding": "UTF-8 without BOM; no trailing newline"
+  },
+  {
+    "name": "number-canonicalization",
+    "input": {
+      "b": 1e+30,
+      "a": 0,
+      "c": 0.000001,
+      "d": 1e-7
+    },
+    "canonical": "{\"a\":0,\"b\":1e+30,\"c\":0.000001,\"d\":1e-7}",
+    "canonicalSha256": "sha256:6d53e2028ac3c1388a5230f433ec3045ca382611090efbeea7fbcdbc80095a78",
+    "encoding": "UTF-8 without BOM; no trailing newline"
+  },
+  {
+    "name": "string-control-escapes",
+    "input": {
+      "quote": "\"",
+      "slash": "/",
+      "control": "\u000f",
+      "line": "\n"
+    },
+    "canonical": "{\"control\":\"\\u000f\",\"line\":\"\\n\",\"quote\":\"\\\"\",\"slash\":\"/\"}",
+    "canonicalSha256": "sha256:e95cb83b2781a179a7b33195eacbecb9eb6128b7270450b4f5e04bbf4178a8f2",
+    "encoding": "UTF-8 without BOM; no trailing newline"
   }
 ]

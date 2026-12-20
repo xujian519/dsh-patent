@@ -8,11 +8,11 @@
 ## 1. 基本编码
 
 - 文本编码为 UTF-8，无 BOM。
-- JSON 记录使用 RFC 8785 JSON Canonicalization Scheme 的规范结果；记录文件不附加末尾换行。
+- JSON 记录使用 RFC 8785 JSON Canonicalization Scheme 的规范结果，对象键按 UTF-16 码元排序；记录文件不附加末尾换行。
 - 只允许 I-JSON 值：对象键为字符串，数值为有限 IEEE 754 值，不接受 undefined、NaN、Infinity、BigInt、重复对象键或非 JSON 类型。
 - 内容对象摘要为原始字节的 SHA-256，写作 sha256:<64 位小写十六进制>。
 - 记录 ID、提交 ID 为规范 JSON 字节的同一摘要。摘要不写回被命名的记录自身。
-- 黄金向量位于 deliverables/phase-0/spec-v1/canonical-json-vectors.json。未实现与该向量完全一致前，不生成正式记录。
+- 黄金向量位于 deliverables/phase-0/spec-v1/canonical-json-vectors.json，覆盖 UTF-16 键排序、数值和字符串转义。未实现与全部向量一致前，不生成正式记录。
 
 ## 2. 标识
 
@@ -110,7 +110,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
   "principal": { "actorId": "actor_<32hex>", "deviceId": "device_<32hex>" },
   "matterId": "...",
   "projectId": "...",
-  "baseRevisions": {},
+  "baseRevisions": [{ "resourceId": "resource_<32hex>", "revisionId": null }],
   "restrictionGeneration": 1,
   "action": "..."
 }
@@ -148,11 +148,17 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 错误报告必须给出稳定代码、人类可读原因和可行下一步。不能把等待、未授权和工具未适配统一显示为文件不存在。
 
-## 10. 仍需在实现前固定的内容
+## 10. 已形成的机器可读草案
 
-- 每类记录的完整 JSON Schema、字段限制和未知字段规则。
-- 规范 JSON 实现及超过当前黄金向量的数字、转义、排序边界向量。
-- 资源和领域类型的命名空间规则。
+- deliverables/phase-0/spec-v1/case-format-v1.schema.json：公共记录外层和九类公共记录草案。
+- deliverables/phase-0/spec-v1/operation-intent.schema.json：设备级操作意图草案。
+- deliverables/phase-0/spec-v1/error-codes.json：稳定公共错误类别。
+- deliverables/phase-0/spec-v1/validate-spec.py：内部引用、错误码唯一性和黄金向量摘要自检。
+
+## 11. 仍需在实现前确认的内容
+
+- Schema 草案仍需正式校验器验证；JSON Schema 不能表达所有引用唯一性、跨记录因果和当前状态约束，这些仍由协议投影器检查。
+- 规范 JSON 实现仍须逐字节匹配四个黄金向量，并补充正式实现中发现的其他值边界。
 - 限制规则的完整可执行语法与合并算法。
 - 公共 TypeScript 签名、OperationContext 的宿主封装方式、取消与重试边界。
 - 数据库索引模式、锁键算法和迁移/版本探测。

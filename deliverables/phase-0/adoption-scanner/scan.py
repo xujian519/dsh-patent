@@ -84,7 +84,25 @@ def validate(result: dict, extension_total: int) -> list[str]:
         failures.append("matter log counts do not reconcile")
     if result["duplicateFiles"] < 0 or result["excludedFiles"] < 0 or result["excludedBytes"] < 0:
         failures.append("negative counter")
+    if sum(item["files"] for item in result["preview"]) + result["unassignedFiles"] != result["includedFiles"]:
+        failures.append("candidate preview file counts do not sum to includedFiles")
+    if sum(item["bytes"] for item in result["preview"]) + result["unassignedBytes"] != result["includedBytes"]:
+        failures.append("candidate preview bytes do not sum to includedBytes")
     return failures
+
+
+def candidate_area_kind(root: Path, owner: Path, has_manifest: bool) -> str:
+    relative = owner.relative_to(root)
+    top = relative.parts[0] if relative.parts else ""
+    if top == "04-审查意见":
+        return "office-action"
+    if top in {"02-复审无效", "02-无效诉讼"}:
+        return "reexamination-or-invalidation"
+    if has_manifest:
+        return "figure-workbench"
+    if any((owner / name).is_dir() for name in ("04-撰写", "05-答复", "05-交付")):
+        return "authored-work"
+    return "generic"
 
 
 def main() -> int:
@@ -131,6 +149,7 @@ def main() -> int:
     total_bytes = 0
     extensions = Counter()
     unreadable_files = 0
+    file_sizes = {}
     for path in files:
         try:
             size = path.stat().st_size
@@ -139,6 +158,7 @@ def main() -> int:
             unreadable_files += 1
             continue
         included_paths.append(path)
+        file_sizes[path] = size
         total_bytes += size
         by_digest[digest].append(size)
         suffix = path.suffix.lower().lstrip(".") or "(none)"
@@ -146,6 +166,7 @@ def main() -> int:
 
     logs = [p for p in included_paths if p.name == "_matter-log.md"]
     manifests = [p for p in included_paths if p.name == "workbench-case.json"]
+    manifest_roots = {p.parent for p in manifests}
     log_stats = Counter()
     artifact_refs = 0
     artifact_found = 0
@@ -153,11 +174,23 @@ def main() -> int:
     supersede_found = 0
     logs_with_entries = 0
     unreadable_logs = 0
+    log_details = {}
     for log in logs:
+        local_artifact_refs = 0
+        local_artifact_found = 0
+        local_supersede_refs = 0
+        local_supersede_found = 0
         try:
             text = log.read_text(errors="replace")
         except OSError:
             unreadable_logs += 1
+            log_details[log.parent] = {
+                "bytes": 0,
+                "entries": 0,
+                "artifactRefsMissing": 0,
+                "supersedeRefsMissing": 0,
+                "unreadable": True,
+            }
             continue
         entries = 0
         for line in text.splitlines():
@@ -177,15 +210,62 @@ def main() -> int:
                         target = log.parent / target
                     exists = target.exists()
                     if field == "artifacts":
-                        artifact_refs += 1
-                        artifact_found += int(exists)
+                        local_artifact_refs += 1
+                        local_artifact_found += int(exists)
                     else:
-                        supersede_refs += 1
-                        supersede_found += int(exists)
+                        local_supersede_refs += 1
+                        local_supersede_found += int(exists)
         if entries:
             logs_with_entries += 1
         log_stats["bytes"] += log.stat().st_size
         log_stats["entries"] += entries
+        artifact_refs += local_artifact_refs
+        artifact_found += local_artifact_found
+        supersede_refs += local_supersede_refs
+        supersede_found += local_supersede_found
+        log_details[log.parent] = {
+            "bytes": log.stat().st_size,
+            "entries": entries,
+            "artifactRefsMissing": local_artifact_refs - local_artifact_found,
+            "supersedeRefsMissing": local_supersede_refs - local_supersede_found,
+            "unreadable": False,
+        }
+
+    candidate_roots = sorted(log_details, key=lambda path: str(path.relative_to(root)))
+    candidate_files = Counter()
+    candidate_bytes = Counter()
+    candidate_children = {owner: set() for owner in candidate_roots}
+    unassigned_files = 0
+    unassigned_bytes = 0
+    for path in included_paths:
+        owner = next((parent for parent in path.parents if parent in log_details), None)
+        if owner is None:
+            unassigned_files += 1
+            unassigned_bytes += file_sizes[path]
+            continue
+        candidate_files[owner] += 1
+        candidate_bytes[owner] += file_sizes[path]
+        relative = path.relative_to(owner)
+        if len(relative.parts) > 1:
+            candidate_children[owner].add(relative.parts[0])
+
+    preview = []
+    for index, owner in enumerate(candidate_roots, 1):
+        details = log_details[owner]
+        preview.append({
+            "previewId": f"preview_{index:03d}",
+            "areaKind": candidate_area_kind(root, owner, owner in manifest_roots),
+            "files": candidate_files[owner],
+            "bytes": candidate_bytes[owner],
+            "childWorkspaces": len(candidate_children[owner]),
+            "matterLogBytes": details["bytes"],
+            "structuredEntries": details["entries"],
+            "artifactRefsMissing": details["artifactRefsMissing"],
+            "supersedeRefsMissing": details["supersedeRefsMissing"],
+            "hasWorkbenchManifest": owner in manifest_roots,
+            "unreadableMatterLog": details["unreadable"],
+            "requiresUserConfirmation": True,
+        })
 
     duplicate_files = sum(len(items) - 1 for items in by_digest.values() if len(items) > 1)
     duplicate_bytes = sum(sum(sorted(items)[:-1]) for items in by_digest.values() if len(items) > 1)
@@ -217,6 +297,10 @@ def main() -> int:
         "supersedeRefsNotFound": supersede_refs - supersede_found,
         "workbenchManifests": len(manifests),
         "topExtensions": extensions.most_common(12),
+        "candidateRoots": len(candidate_roots),
+        "unassignedFiles": unassigned_files,
+        "unassignedBytes": unassigned_bytes,
+        "preview": preview,
     }
     failures = validate(result, sum(extensions.values()))
     result["validation"] = {"passed": not failures, "failures": failures}

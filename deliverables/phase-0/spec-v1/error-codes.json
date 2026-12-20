@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "groups": {
+    "authorization": [
+      "AUTHENTICATION_REQUIRED",
+      "AUTHORIZATION_DENIED",
+      "CASE_NOT_ADOPTED",
+      "CASE_READ_ONLY",
+      "WORKSPACE_CONFLICT"
+    ],
+    "formatAndIntegrity": [
+      "FORMAT_UNSUPPORTED",
+      "RECORD_INVALID",
+      "DIGEST_MISMATCH",
+      "REFERENCE_MISSING"
+    ],
+    "content": [
+      "CONTENT_WAITING",
+      "CONTENT_CORRUPT",
+      "CONTENT_CLEARED"
+    ],
+    "state": [
+      "REVISION_STALE",
+      "DEPENDENCY_STALE",
+      "RESTRICTION_CHANGED"
+    ],
+    "concurrency": [
+      "OPERATION_ID_CONFLICT",
+      "OPERATION_OUTCOME_UNKNOWN",
+      "CONCURRENT_WRITE"
+    ],
+    "policyAndTools": [
+      "TOOL_NOT_ADAPTED",
+      "POLICY_DENIED",
+      "SERVICE_UNAVAILABLE"
+    ],
+    "maintenance": [
+      "BACKUP_INCOMPLETE",
+      "RESTORE_CONFLICT"
+    ]
+  }
+}

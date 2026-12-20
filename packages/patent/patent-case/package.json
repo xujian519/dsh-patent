@@ -47,6 +47,7 @@
     "@deepseek-ai/dsh-value": "workspace:*",
     "@deepseek-ai/node-addon-system": "workspace:~",
     "@deepseek-ai/schemastery": "workspace:~",
+    "koffi": "3.1.1",
     "zod": "4.6.6"
   },
   "peerDependencies": {

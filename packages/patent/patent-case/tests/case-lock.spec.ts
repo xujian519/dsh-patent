@@ -22,12 +22,8 @@ async function root() {
 }
 
 describe('kernel case package write lock', () => {
-  it('excludes another holder, releases by close and fails closed on Windows', async () => {
+  it('excludes another holder and releases by closing the kernel lock', async () => {
     const deviceRoot = await root()
-    await expect(CasePackageWriteLock.acquire(deviceRoot, matterId, 'win32'))
-      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
-    if (process.platform === 'win32') return
-
     const held = await CasePackageWriteLock.acquire(deviceRoot, matterId)
     await expect(CasePackageWriteLock.acquire(deviceRoot, matterId)).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
     await held.release()
@@ -37,7 +33,7 @@ describe('kernel case package write lock', () => {
     await next.release()
   })
 
-  it.skipIf(process.platform === 'win32')('is released by the kernel when the holder process is killed', async () => {
+  it('is released by the kernel when the holder process is killed', async () => {
     const deviceRoot = await root()
     const fixture = fileURLToPath(new URL('./fixtures/hold-case-lock.ts', import.meta.url))
     const child = spawn(process.execPath, ['--import', 'tsx/esm', fixture, deviceRoot, matterId], {
@@ -89,13 +85,14 @@ describe('kernel case package write lock', () => {
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
   })
 
-  it('fails closed when initialization locking is unavailable', async () => {
+  it.skipIf(process.platform === 'win32')('maps a non-file lock slot to a service error', async () => {
     const deviceRoot = await root()
-    await expect(CaseInitializationLock.acquire(deviceRoot, matterId, 'win32'))
+    await mkdir(join(deviceRoot, 'locks', 'cases', `${matterId}.lock`), { recursive: true })
+    await expect(CasePackageWriteLock.acquire(deviceRoot, matterId))
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
   })
 
-  it.skipIf(process.platform === 'win32')('serializes confirmed initialization separately from package commits', async () => {
+  it('serializes confirmed initialization separately from package commits', async () => {
     const deviceRoot = await root()
     const initialization = await CaseInitializationLock.acquire(deviceRoot, matterId)
     const commit = await CasePackageWriteLock.acquire(deviceRoot, matterId)

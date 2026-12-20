@@ -349,7 +349,7 @@ describe('complete case exchange', () => {
       .toContain(workspaceA)
   })
 
-  it('creates an explicitly independent case with a fresh identity and complete provenance', async () => {
+  it('creates an explicitly independent case with a fresh identity and complete source attribution', async () => {
     const { workspaceA, workspaceA2, workspaceB, deviceRootA, deviceRootB, support } = await rootsForTest()
     const sourceCase = await service(deviceRootA, [workspaceA, workspaceA2])
     const receiverCase = await service(deviceRootB, [workspaceB])
@@ -443,7 +443,7 @@ describe('complete case exchange', () => {
     expect(unchanged.manifest.matterId).toBe(independentMatterId)
   })
 
-  it('requires supported capabilities and rejects security or provenance gaps before anchoring', async () => {
+  it('requires supported capabilities and rejects security or source-attribution gaps before anchoring', async () => {
     const { workspaceA, workspaceB, deviceRootA, deviceRootB, support } = await rootsForTest()
     const sourceCase = await service(deviceRootA, [workspaceA])
     const receiverCase = await service(deviceRootB, [workspaceB])

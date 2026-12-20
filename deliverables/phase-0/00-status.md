@@ -42,10 +42,11 @@
 - 完成 T1B-4 的维护分类、明确隔离与清除：`readCaseMaintenance` 在同一案件包快照和能力投影上区分被引用、已清除、未引用和损坏对象，并叠加设备本地预留与恢复副本状态；案件包含当前宿主不支持、无效或存在安全问题的记录时，分类、隔离和清除都失败关闭。`putCaseObject` 在对象发布前把操作与摘要写入设备本地不可变预留；只有该操作记录了有效且就绪的候选或提交结果，预留才释放，缺失、损坏、文件名不匹配或指向未就绪记录的本地结果都继续保护对象，已释放记录也不会自动清理。`quarantineCaseObjects` 只复制明确选择、未被引用、摘要匹配且没有活动预留的对象到设备本地恢复区，共享案件包不变。`clearCaseObjects` 要求明确清除编号、摘要、原因和生效时间，先保留经过核验的本机恢复副本，再发布不可变 `case.clearing` 记录，最后只移除准确的普通案件文件；活动预留、对象缺失、无法核验的损坏字节、冲突编号以及被替换的符号链接或目录均失败关闭。相同操作和请求可完成清除记录发布后的中断，清除记录已存在时旧对象再次出现仍不会恢复为可用内容；清除不声称远程抹除。`patent-case`、`patent-case-adoption`、`patent-case-policy`、`patent-case-tools` 与 `patent-workbench` 相关 42 个测试文件 363 项通过；`case-maintenance.ts`、`local-operations.ts`、`runtime.ts` 与公共入口四项覆盖率 100%，中英文 README、格式说明、组 README 与生成的 Cordis 目录已同步。
 
 - 完成 T1E-1 的完整交换、跨用户交接与同 ID 回传隔离：新增 `inspectCaseExchange`、`exportCaseExchange`、`receiveCaseExchange` 与 `createIndependentCaseFromExchange`。完整导出包可在没有原工作目录、设备锁、缓存、恢复副本或密钥授权的新安装中按原 MatterId 接收，保留全部不可变资源和提交并只建立当前设备的工作目录锚点；随后由本机设备身份和共同父版本继续提交。内容相同的已锚定案件返回 `existing`，未锚定但内容相同的活动目录可完成锚定恢复；本机已有同 Matter 锚点、同 ID 案件包或其他活动位置冲突时，来件只写入 `_patent-case/exchanges/<matterId>-<sourceDigest>/` 并保持现有活动案件不变，不产生第二处写权限，也不自动合并。待核对副本可通过只读投影查看来源并由显式导出复制。另建独立案件必须由宿主为新 MatterId 签发上下文，保留全部非 bootstrap 文件，把旧初始化替换为一条带本机设备与操作者来源的 `imported` bootstrap，记录原 MatterId 和原交换包摘要；现有提交若直接引用将被替换的 bootstrap，则拒绝另建。未知必需能力、缺失初始化、无效安全记录、损坏或不完整包及不安全隔离路径均在锚定前失败关闭。`patent-case` 23 个测试文件 201 项通过，包内源码四项覆盖率 100%；`patent-case-adoption`、`patent-case-policy`、`patent-case-tools` 与 `patent-workbench` 21 个测试文件 172 项通过；全仓类型检查、lint、11 项构建门禁、31 项文档门禁、技术债计数与生成的 Cordis 目录检查通过。中英文 README、格式说明、组 README 与阶段记录已同步。
+- 实现 Windows 本机写入锁：`patent-case` 的三个设备锁入口在 Windows 上先规范化并验证 `locks/cases` 下的锁路径可访问，再按该路径派生当前登录会话内的单计数命名内核信号量。案件提交、确认初始化和派生索引重建分别使用独立名字，同机同设备根的同名锁互斥并返回 `CONCURRENT_WRITE`，关闭句柄或进程退出时由内核释放；取得、等待和释放失败均映射为稳定错误码。POSIX 仍使用 `flock`。Win32 API 单元测试覆盖路径大小写归一、竞争、创建与等待失败、释放与关闭失败；真实子进程强制终止后接管用例已保留，待 Windows 主机运行。`patent-case` 全部 206 项测试通过，`case-lock.ts` 与 `win32-lock.ts` 四项覆盖率均为 100%。
 
 ## 下一步
 
-- T1E-1 的完整交换、跨用户交接与同 ID 回传隔离已完成；下一步完成 Windows 写入锁，再实现 macOS iCloud 适配。
+- 在 Windows 主机运行真实进程互斥与强制终止后接管验证；本地协议工作继续实现 macOS iCloud 适配。
 - 将真实双 Mac 的顺序传播、同版本离线分叉和决定回传移到阶段 3 的 managed-synced 启用门槛；本机协议测试不等待这些平台场景。
 
 ## iCloud 范围的简化

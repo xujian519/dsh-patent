@@ -351,7 +351,7 @@ function independentSnapshot(
 }
 
 /**
- * Copy a complete exchange into a new independently writable MatterId with explicit provenance.
+ * Copy a complete exchange into a new independently writable MatterId with explicit source attribution.
  * @param exchangeRoot - Complete exchange or isolated pending-review directory to copy.
  * @param workspaceRoot - Authorized local workspace receiving the new active case.
  * @param origin - Fresh matter, operation, and locally attributed producer for the new bootstrap.

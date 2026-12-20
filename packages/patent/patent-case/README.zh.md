@@ -35,7 +35,7 @@ kind: "package-reference"
 - 内容以准确字节的 SHA-256 寻址。投影区分 `available`、`waiting`、`corrupt` 和 `cleared`；清除记录优先于之后重新出现的字节。
 - 只有提交记录、声明的父提交、引用记录、资源定义、版本谱系和未清除的必需内容都齐全且有效时，提交才变为 `ready`。缺失数据保持 `waiting`，损坏内容变为 `blocked`，不支持的必需能力变为 `unsupported`。
 - 授权案件包写入把准确对象和记录不替换地写入 `_patent-case/packages/<matter-id>`，只有全量投影为 `ready` 后才最后发布提交记录，并通过扫描不可变文件重建状态，不依赖共享索引或 SQLite 目录。设备私有暂存位于设备根 `staging/patent-case`，不会进入案件包；由于发布使用不替换硬链接，暂存目录与工作目录必须位于同一文件系统，跨文件系统发布会以 `SERVICE_UNAVAILABLE` 失败关闭。读取案件包时只检查真实目录，不跟随符号链接；`publishCaseCommit` 会以 `RECORD_INVALID` 拒绝包含非预期条目或非常规路径的案件包。
-- 提交发布、对象发布、结果登记、隔离和清除在同一 Matter 的设备本机短锁下串行执行。发布对象前，`putCaseObject` 先写一份不可变操作与摘要预留。确认的包初始化还可以在整个写入与发布序列期间持有位于 `locks/cases/<matterId>.init.lock` 的 `CaseInitializationLock`；这把独立锁在 Windows 上失败关闭，不替代短案件锁。POSIX 系统使用内核文件锁；竞争返回 `CONCURRENT_WRITE`，宿主进程退出时内核释放锁。Windows 的本机写入锁尚未接入，这些写入以 `SERVICE_UNAVAILABLE` 失败关闭。不同设备不共享这些锁，并发提交通过不可变父版本形成可发现分支。
+- 提交发布、对象发布、结果登记、隔离和清除在同一 Matter 的设备本机短锁下串行执行。发布对象前，`putCaseObject` 先写一份不可变操作与摘要预留。确认的包初始化还可以在整个写入与发布序列期间持有位于 `locks/cases/<matterId>.init.lock` 的 `CaseInitializationLock`；这把独立锁不替代短案件锁。POSIX 系统使用内核文件锁。Windows 先验证锁路径可访问，再以规范化且忽略大小写的路径派生当前登录会话内的单计数命名内核信号量。竞争返回 `CONCURRENT_WRITE`，关闭锁或持有进程退出时内核释放该锁。不同设备不共享这些锁，并发提交通过不可变父版本形成可发现分支。
 - 初始化不存在或空的案件包会把 Matter 锚定到一个工作目录，锚点位于 `bindings/workspaces/<matterId>.json`。此后写入必须具有本机锚点（否则返回 `CASE_NOT_ADOPTED`），通过另一获授权工作目录读取或写入会以 `WORKSPACE_CONFLICT` 拒绝。锚点只留在本设备，不复制进可移植案件包。
 - 多份 bootstrap 记录永不删除或合并。案件包包含多份有效 bootstrap 时，包写入、物化与外部修改登记必须先在本机 `bindings/bootstraps/<matterId>.json` 中有匹配的主记录选择，否则失败关闭；读取与 `listCaseBootstraps` 仍可用于核对。重复选择同一记录会幂等返回，选择另一条记录会因绑定只能写入一次而以 `WORKSPACE_CONFLICT` 拒绝。旧案接管只有在所选主记录与确认的接管请求一致时才会继续；否则失败关闭且不新增记录，确需另建案件时必须使用新的 `MatterId`。
 - 宿主写入器上的 `initializeCasePackage` 和 `putCaseRecord` 接受调用宿主声明能够理解的记录能力，并拒绝声明其他必需能力的记录。候选还必须匹配当前操作的操作编号、请求摘要、限制代次和声明的基准版本。
@@ -81,7 +81,7 @@ kind: "package-reference"
 
 ## Known Limitations and Deferred Work
 
-- **案件包功能只覆盖本机不可变读写** — 系统刻意不自动删除共享对象：维护分类、隔离与清除只在显式调用时运行，跨设备不会因未引用而移除对象。同 Matter 的交换回传留在待核对区，永不自动合并。权威读取仍扫描整个案件包，SQLite 索引需要显式重建，绑定协调仅在调用 `reconcileCaseMaterializations` 时运行，备份是显式本地导出而非自动 iCloud 备份；还没有后台文件监视器或 macOS iCloud 适配，Windows 的提交发布和结果登记保持失败关闭。
+- **案件包功能只覆盖本机不可变读写** — 系统刻意不自动删除共享对象：维护分类、隔离与清除只在显式调用时运行，跨设备不会因未引用而移除对象。同 Matter 的交换回传留在待核对区，永不自动合并。权威读取仍扫描整个案件包，SQLite 索引需要显式重建，绑定协调仅在调用 `reconcileCaseMaterializations` 时运行，备份是显式本地导出而非自动 iCloud 备份；还没有后台文件监视器或 macOS iCloud 适配，平台不提供内核文件租约时，崩溃遗留暂存清理仍不可用。
 - **整合证据仍只由协议核对** — 本包核对正式服务是否记录了匹配的要求与证据，但不执行专业校验，也不证明法律结论正确；专业服务拥有该决定，任何非空条件都会让整合保持等待。
 - **本机结果日志不证明另一设备具备对应数据** — 日志只绑定本机操作和结果引用；跨设备可见性仍由普通文件传输和案件包投影决定。
 - **不提供平台同步保证** — 本机观察到文件并不能证明已上传或已到另一台设备。iCloud 适配器必须分开显示系统传输状态和案件有效性。

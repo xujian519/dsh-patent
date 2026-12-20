@@ -560,39 +560,43 @@ function summarizeCylinders(
 
 function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layouts' | 'numeralMap' | 'warnings' | 'cylinderSummary'>): { type: 'text'; text: string }[] {
   const summary = value.cylinderSummary
-  const totalCylinders = summary === undefined
-    ? 0
-    : summary.throughHoles + summary.blindHoles + summary.shafts
-  const cylinderLines = summary === undefined
-    ? []
-    : [
-      '',
-      '## 圆柱特征',
-      ...(totalCylinders === 0
-        ? ['未识别到圆柱特征。']
-        : [`共 ${String(totalCylinders)} 个：通孔 ${String(summary.throughHoles)}、盲孔 ${String(summary.blindHoles)}、轴 ${String(summary.shafts)}；直径 ${summary.diameters.map(value => `Ø${String(value)}`).join('、')}。`]),
-      ...(summary.autoCenterlines
-        ? [`自动中心线：绘制 ${String(summary.drawn)} 组，缩短 ${String(summary.retried)} 组，跳过 ${String(summary.skipped)} 组。`]
-        : totalCylinders > 0
-          ? [`检测到 ${String(totalCylinders)} 个圆柱特征，未开启自动中心线。`]
-          : []),
-    ]
   const lines = [
     `已生成结构线稿附图（${value.figures.length} 张图，${value.paths.length} 个视图）：`,
     ...value.figures.map(figure => `- 图${figure.figureNumber}（${manifestViewNames(figure.manifest)}）：${figure.paths.join('、')}`),
     '',
     value.figureDescription,
-    ...cylinderLines,
-    ...(value.layouts === undefined
-      ? []
-      : [
-        '',
-        '## 落版',
-        ...value.layouts.map(item =>
-          `- ${item.path}（${item.office}）：缩放 ${String(item.pageScale)}，图形 ${String(item.placedWidthMm)}×${String(item.placedHeightMm)} 毫米`),
-      ]),
-    ...(value.numeralMap.length > 0 ? ['', '## 参考标号', ...value.numeralMap.map(m => `- ${m.numeral} ${m.label}`.trimEnd())] : []),
-    ...warningSection(value.warnings),
   ]
+  if (summary !== undefined) {
+    const totalCylinders = summary.throughHoles + summary.blindHoles + summary.shafts
+    lines.push('', '## 圆柱特征')
+    if (totalCylinders === 0) {
+      lines.push('未识别到圆柱特征。')
+    } else {
+      const diameters = summary.diameters.map(value => `Ø${String(value)}`).join('、')
+      lines.push(
+        `共 ${String(totalCylinders)} 个：通孔 ${String(summary.throughHoles)}、`
+        + `盲孔 ${String(summary.blindHoles)}、轴 ${String(summary.shafts)}；直径 ${diameters}。`,
+      )
+    }
+    if (summary.autoCenterlines) {
+      lines.push(`自动中心线：绘制 ${String(summary.drawn)} 组，缩短 ${String(summary.retried)} 组，跳过 ${String(summary.skipped)} 组。`)
+    } else if (totalCylinders > 0) {
+      lines.push(`检测到 ${String(totalCylinders)} 个圆柱特征，未开启自动中心线。`)
+    }
+  }
+  if (value.layouts !== undefined) {
+    lines.push('', '## 落版')
+    for (const item of value.layouts) {
+      lines.push(
+        `- ${item.path}（${item.office}）：缩放 ${String(item.pageScale)}，`
+        + `图形 ${String(item.placedWidthMm)}×${String(item.placedHeightMm)} 毫米`,
+      )
+    }
+  }
+  if (value.numeralMap.length > 0) {
+    lines.push('', '## 参考标号')
+    for (const entry of value.numeralMap) lines.push(`- ${entry.numeral} ${entry.label}`.trimEnd())
+  }
+  lines.push(...warningSection(value.warnings))
   return [{ type: 'text', text: lines.join('\n') }]
 }

@@ -106,7 +106,6 @@ export type {
 } from './tool/figure-input.ts'
 export { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 export { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
-export { createPreviewPatentFigureTool, resolvePreviewDpi, resolvePreviewWidth } from './tool/preview-patent-figure.ts'
 export type { PreviewPatentFigureInput, PreviewPatentFigureOutput, PreviewPatentFigureDeps } from './tool/preview-patent-figure.ts'
 export type {
   RecordFigureReviewDeps,

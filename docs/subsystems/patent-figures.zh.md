@@ -27,6 +27,10 @@
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
 7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX 的模板实际版心（纸张尺寸减页边距），不再用固定宽度：超高图按可用高度收缩，横长图不越出可用宽度。每条落版记录带 `role`、`page_policy: document-one-per-page`（拼版路径保持 `packed-sheet`）、`caption_role`、旋转、纸张/可用区/占位毫米、`source_ref` 与 `layout_digest`；同一幅图同时进主图与摘要时共用 `source_ref` 且布局摘要不同，旧引擎缺少落版记录的报告保持可读。页码由文档层提供。
 
+## 预览闭环
+
+`preview_patent_figure` 在不引入浏览器依赖的前提下闭合 SVG 预览闭环：读取已生成或已交付的 SVG，按其它 SVG 输入同一安全校验检查后，解析根元素毫米视口换算 `dpi = width × 25.4 / widthMm`（`width` 默认 1200 像素），经宿主 Inkscape 导出端口（`--export-area-page`）写到目标同目录的临时 PNG，再原子 rename 为 `<stem>.preview.png` 或工作区内的显式 `png_path`，源 SVG 始终不被写入。顶层像素尺寸与字节数描述实际导出的 PNG 文件；当前会话模型声明 `image` 输入模态时，PNG 经附件服务入库并与文本一起作为图片内容块返回，其附件原样使用服务返回的规范化引用。文本模型、缺少模型路由或附件服务不可用时保留 PNG，在结果中写明原因与 `analyze_patent_figure`/有图像模态模型的查看指引而不失败；缺少 Inkscape 或 subprocess 报 `setup_required` 并给出预览专用安装引导，取消映射为 `tool_aborted`，失败或取消只删除尚未 rename 的临时 PNG，已有目标保持原样。
+
 ## 库入口
 
 本包发布四个入口。根入口承载 Cordis 插件、模型可见的工具工厂与工作流原子。新代码用 `./figure/engine` 生成附图：图型与体例、PDIR、求解、渲染器、制品、标注、计划与拼版；用 `./figure/checks` 复核附图：渲染量测、跨图一致性与覆盖、证据、分析比对、验收记录与复核。合并的 `./figure` 子路径为存量消费方保留原附图面。两个面把该面的运行时导出分成互不重叠且无遗漏的两半；新增文件若从合并 barrel 导入，`figure-public-subpaths.spec.ts` 失败。

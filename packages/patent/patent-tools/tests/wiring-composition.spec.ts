@@ -29,6 +29,7 @@ import { registerPatentTools, resolveDotFont } from '../src/wiring.ts'
 import type { PatentWorkflowRunDeps } from '../src/tool/patent-workflow-run.ts'
 import type { FlexiblePlanToolDeps } from '../src/tool/patent-flexible-plan.ts'
 import type { VerifyPatentFigureDeps } from '../src/tool/verify-patent-figure.ts'
+import type { PreviewPatentFigureDeps } from '../src/tool/preview-patent-figure.ts'
 import type { BuildPdirFigureArtifactDeps } from '../src/tool/build-pdir-figure-artifact.ts'
 import type { RecordFigureReviewDeps } from '../src/tool/record-figure-review.ts'
 // Type-only: makes ctx.provide('approval', …) resolve.
@@ -75,6 +76,7 @@ const mock = vi.hoisted(() => ({
   workflowRun: [] as PatentWorkflowRunDeps[],
   flexiblePlan: [] as FlexiblePlanToolDeps[],
   verifyFigure: [] as VerifyPatentFigureDeps[],
+  preview: [] as PreviewPatentFigureDeps[],
   buildArtifact: [] as BuildPdirFigureArtifactDeps[],
   recordReview: [] as RecordFigureReviewDeps[],
   noteDirs: [] as string[],
@@ -292,6 +294,17 @@ vi.mock('../src/tool/verify-patent-figure.ts', async (importOriginal) => {
   }
 })
 
+vi.mock('../src/tool/preview-patent-figure.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/preview-patent-figure.ts')>()
+  return {
+    ...actual,
+    createPreviewPatentFigureTool: (deps: PreviewPatentFigureDeps = {}) => {
+      mock.preview.push(deps)
+      return actual.createPreviewPatentFigureTool(deps)
+    },
+  }
+})
+
 vi.mock('../src/tool/build-pdir-figure-artifact.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/tool/build-pdir-figure-artifact.ts')>()
   return {
@@ -498,6 +511,9 @@ describe('registerPatentTools 缺省配置', () => {
     const assembly = mock.assembly.at(-1)
     expect(assembly?.defaultOffice).toBe('cnipa')
     expect(assembly?.exportFigure).toBeUndefined()
+    expect(mock.preview.at(-1)?.exportFigure).toBeUndefined()
+    expect(mock.preview.at(-1)?.workspaceRoot).toBe(workspace())
+    expect(mock.preview.at(-1)?.resolveImageInputModalities).toBeUndefined()
     expect(assembly?.defaultOutputDir).toBeUndefined()
     expect(assembly?.minCharHeightMm).toBeUndefined()
     // 所级体例未设置纸面净距下限时，闭包按目标法域读取真实目录并返回 undefined。
@@ -524,7 +540,7 @@ describe('registerPatentTools 缺省配置', () => {
   it('注册的模型可见工具集合等于包清单，且不含 render_patent_document', async () => {
     const ctx = await mount({})
     // 与服务接线无关的分支（知识库缺席、渲染端口缺省）都必须仍注册同名工具：
-    // 无知识服务时精确集合为 43 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
+    // 无知识服务时精确集合为 44 个（patent_case_anchors 随 patentKnowledge 挂载才加入）。
     const expected = [
       'add_patent_figure_references', 'analyze_patent_figure', 'assemble_patent_figures', 'build_pdir_figure_artifact',
       'check_claim_figure_coverage', 'check_patent_figure_consistency', 'claim_chart_build', 'claim_lint',
@@ -534,11 +550,11 @@ describe('registerPatentTools 缺省配置', () => {
       'patent_analysis_report', 'patent_case_search', 'patent_corpus_status', 'patent_eval',
       'patent_kg_query', 'patent_legal_status', 'patent_metadata', 'patent_pdf_download',
       'patent_plan_task', 'patent_search', 'patent_wiki_search', 'patent_worker_validate',
-      'patent_workflow_run', 'recognize_chemical_structure', 'record_figure_review', 'response_diff',
+      'patent_workflow_run', 'preview_patent_figure', 'recognize_chemical_structure', 'record_figure_review', 'response_diff',
       'review_patent_application', 'rule_check', 'search_patent_figure', 'triz_contradiction_analysis',
       'validate_specification', 'verify_patent_figure', 'workbench_link_patent_case',
     ]
-    expect(expected).toHaveLength(43)
+    expect(expected).toHaveLength(44)
     expect(ctx.tools.getAll().map(schema => schema.name).sort()).toEqual([...expected].sort())
     expect(ctx.tools.get('render_patent_document')).toBeUndefined()
   })
@@ -703,6 +719,7 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(assembly?.defaultOffice).toBe('pct')
     expect(assembly?.exportFigure).toBeDefined()
     expect(assembly?.defaultOutputDir).toBe(join(workspace(), 'figures'))
+    expect(mock.preview.at(-1)?.exportFigure).toBeDefined()
 
     const source = join(workspace(), 'fig.svg')
     writeFileSync(source, '<svg xmlns="http://www.w3.org/2000/svg"><text>图</text></svg>')
@@ -876,7 +893,7 @@ describe('registerPatentTools 知识服务接线', () => {
     expect(hits?.every(hit => hit.topic === '创造性')).toBe(true)
     await expect.poll(() => ctx.tools.get('patent_case_anchors')).toBeDefined()
     const names = ctx.tools.getAll().map(schema => schema.name).sort()
-    expect(names).toHaveLength(44)
+    expect(names).toHaveLength(45)
     expect(names).toContain('patent_case_anchors')
     await ctx.fiber.dispose()
   })
@@ -908,6 +925,7 @@ describe('registerPatentTools 可选择服务晚绑定', () => {
     const noRoute = await mount({})
     expect(mock.analyze.at(-1)?.imageModel).toBeUndefined()
     expect(mock.analyze.at(-1)?.resolveImageInputModalities).toBeUndefined()
+    expect(mock.preview.at(-1)?.resolveImageInputModalities).toBeUndefined()
     await noRoute.fiber.dispose()
 
     const withRoute = await mount({ provider: 'p', model: 'm', maxTokens: 32 })
@@ -929,6 +947,8 @@ describe('registerPatentTools 可选择服务晚绑定', () => {
     expect(imageModel?.route).toEqual({ provider: 'p', model: 'm' })
     expect(mock.analyze.at(-1)?.resolveImageInputModalities).toBeDefined()
     await expect(mock.analyze.at(-1)?.resolveImageInputModalities?.('p', 'm')).resolves.toEqual(['image'])
+    expect(mock.preview.at(-1)?.resolveImageInputModalities).toBeDefined()
+    await expect(mock.preview.at(-1)?.resolveImageInputModalities?.('p', 'm')).resolves.toEqual(['image'])
     const events: unknown[] = []
     if (imageModel === undefined) throw new Error('缺少 imageModel 端口')
     for await (const event of imageModel.stream({ messages: [{ role: 'user', content: 'ping' }] })) events.push(event)
@@ -949,6 +969,24 @@ describe('registerPatentTools 可选择服务晚绑定', () => {
       .rejects.toMatchObject({ code: 'setup_required' })
     const key: string = 'attachments'
     const ref = { id: 'att-late', mediaType: 'image/png', size: 1 }
+    ctx.provide(key, { saveImage: async () => ref })
+    await expect(deps?.saveImage?.({ data: Buffer.from('x'), mediaType: 'image/png', name: 'x.png' }))
+      .resolves.toEqual(ref)
+    await ctx.fiber.dispose()
+  })
+
+  it('preview 导出端口按访问时探测 Inkscape，附件保存晚绑定 dsh-attachment', async () => {
+    const late = join(workspace(), 'inkscape-late')
+    const ctx = await mount({ inkscapeExecutable: late }, { subprocess: true })
+    const deps = mock.preview.at(-1)
+    expect(deps?.exportFigure).toBeUndefined()
+    writeFileSync(late, '')
+    expect(deps?.exportFigure).toBeDefined()
+
+    await expect(deps?.saveImage?.({ data: Buffer.from('x'), mediaType: 'image/png', name: 'x.png' }))
+      .rejects.toMatchObject({ code: 'setup_required' })
+    const key: string = 'attachments'
+    const ref = { attachmentId: 'att-late', mediaType: 'image/png', bytes: 1, width: 1, height: 1 }
     ctx.provide(key, { saveImage: async () => ref })
     await expect(deps?.saveImage?.({ data: Buffer.from('x'), mediaType: 'image/png', name: 'x.png' }))
       .resolves.toEqual(ref)
@@ -1054,6 +1092,7 @@ describe('输出路径锚定部署工作区根', () => {
     expect(mock.figures.at(-1)?.workRoot).toBe(join(root, 'matters'))
     expect(mock.structures.at(-1)?.outputDir).toBeUndefined()
     expect(mock.structures.at(-1)?.workRoot).toBe(join(root, 'matters'))
+    expect(mock.preview.at(-1)?.workspaceRoot).toBeUndefined()
   })
 
   it('未配置 workbenchCaseRoot 时不把部署工作区根当作案卷工作根', async () => {

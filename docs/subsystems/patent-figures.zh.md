@@ -161,6 +161,8 @@ E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要�
 
 结构 manifest 在已载入模型 `isValid()` 为假或存在未闭合壳时，顶层还会带不阻断的 `modelWarnings`；零面或零边模型在投影前走现有渲染失败路径；`generate_structure_figure` 与 `solveFreeCadProjection` 把这些说明并入各自的 warnings，没有 `modelWarnings` 的旧 manifest 仍可读。
 
+结构线稿的三维建模交给外部 dsh-cad-studio 插件：在其中完成建模，用 `cad_studio_measure` 与 `cad_studio_check` 校核尺寸和几何，再用 `cad_studio_export` 把 STEP/BREP 导出到案卷目录（建议同时保留 `cad-models/*.json` 建模源副本或记录插件版本作为建模源留档）。随后由本仓 `generate_structure_figure` 与正式的 `mechanical.structure`/`mechanical.assembly` PDIR 构建消费该模型文件，完成投影、件号、局部放大、中心线、落版与复核；现有求解器把模型文件摘要绑定进 `PdirDocument.sources` 与 `figureSourceDigest`，`auto_centerlines` 作为 PDIR 载荷字段随审批与制品摘要绑定。`cad_studio_sheet` 只用于内部工程图校核，不得作为说明书附图提交：其图框、标题栏、尺寸、BOM、球标与文字标注不符合《专利审查指南》第一部分第一章 4.3 的要求。
+
 `figure/solver/anchors` 持有锚点身份与选择规则。id 由视图、部件与候选序号组成，同一部件在两个视图得到不同 id，各自保存自己的可见性。`buildViewAnchors` 保留全部候选，并把缺失的观测记成 `not_assessed`。`selectVisibleAnchor` 只在该视图与部件的候选里取第一个可见锚点，没有可见候选就返回 `not_assessed`，不复用遮挡点。`figure/solver/providers/freecad` 把 manifest 的视图名与零件下标映射为 PDIR 标识，缺少所需映射即 fail loud，且不会从另一个视图读取可见性。
 
 ## 引线端子

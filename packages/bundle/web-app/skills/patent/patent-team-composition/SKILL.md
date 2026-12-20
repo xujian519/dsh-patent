@@ -43,7 +43,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 | 合议组/裁判 | `adjudicator` | 中立裁判 | 程序规则核验（前置审查/口审/庭审/举证期限/证据规则）、双方论点对抗评估、证据采信、结果预判与理由 | 复审、无效宣告、侵权诉讼 | `adjudicator`（程序核验/对抗评估/结果预判） |
 | 被告代理人 | `defendant-counsel` | 抗辩方 | 不侵权/现有技术抗辩、禁反言与捐献排除等同、提无效反制、豁免抗辩 | 侵权诉讼 | `defendant-counsel`（不侵权主张/现有技术抗辩/等同排除理由） |
 | 技术调查官 | `tech-investigator` | 中立技术查明 | 实施例/特征比对/等同的技术维度独立判断，与"技术专家"的我方立场区分 | 侵权诉讼（高价值案件可选） | `tech-investigator`（特征比对技术意见/等同技术维度） |
-| 制图员 | `illustrator` | 中立（流程） | 附图的唯一权威产出与核验：按案情出图（示意图/流程图/框图/层级图/状态图/电路图/曲线图/剖视图/时序图/外观设计视图排布，三维模型走结构线稿）、维护附图标记表（细则21.2 双向一致的唯一标记源）、标号回填、图文双向一致性核验、形式要件核验（图号正下方/除必需词语外无注释/色彩与落版尺寸）；答复、补正、复审场景的附图修改执行 | 撰写、答复、补正、复审 | `patent-illustrator`（附图文件/附图标记表/图文一致性/形式要件核验） |
+| 制图员 | `illustrator` | 中立（流程） | 附图的唯一权威产出与核验：按案情出图（示意图/流程图/框图/层级图/状态图/电路图/曲线图/剖视图/时序图/外观设计视图排布，三维模型先由外部 dsh-cad-studio 建模、`cad_studio_measure` / `cad_studio_check` 校核、`cad_studio_export` 导出 STEP/BREP 到 `04-撰写/cad-models/`，再走 `generate_structure_figure` 出结构线稿；`cad_studio_sheet` 仅作内部工程图校核，不作说明书附图提交）、维护附图标记表（细则21.2 双向一致的唯一标记源）、标号回填、图文双向一致性核验、形式要件核验（图号正下方/除必需词语外无注释/色彩与落版尺寸）；答复、补正、复审场景的附图修改执行 | 撰写、答复、补正、复审 | `patent-illustrator`（附图文件/附图标记表/图文一致性/形式要件核验） |
 | 文档专员 | `document-specialist` | 中立（流程） | 按场景输出正式交付文档（场景→模板映射：专利性意见/检索报告/OA答复/权要+说明书/补正书/复审请求书/无效意见/侵权比对意见/诉讼文书）、矫正（术语/法条引用/数字/编号/称谓）、美化（模板渲染/品牌/A4） | 全部场景（交付收口） | `document-specialist`（交付场景/矫正清单/渲染产物） |
 
 立场纪律：裁判角色不得参与任一方案略起草（中立性）；技术事实（技术专家/调查官）与法律论证（代理角色/裁判）分离，互不越界；流程节点（期限、送达日、费用）由案件管理员核验，禁止心算。
@@ -76,7 +76,7 @@ description: 专利案持久团队组建模板，仅在用户明确要求组队�
 |---|---|---|---|---|
 | t1 | 交底书理解：PFIE 四元组 + 发明点分级（成员自读，校验 manifest 的 `merge` 结果） | 团队 | 撰写员 | — |
 | t2 | 现有技术检索：对比文件 + 布局依据（校验 `search`/`prior_art_filter`/`novelty` 结果） | 团队 | 检索员 | t1 |
-| t3 | 附图与附图标记表：按图面类型出图（`generate_patent_figure`，标号随 `labels[]` 内嵌；三维模型走 `generate_structure_figure`）、外部 SVG 标号回填（`add_patent_figure_references`，仅自绘/外部来源图需要）、图文双向一致性核验（`validate_specification` + `analyze_patent_figure`；权项技术特征到图面元素的覆盖另用 `check_claim_figure_coverage` 逐特征指认标号），产出 `figure-deliverable.md` | 团队 | 制图员 | t1 |
+| t3 | 附图与附图标记表：按图面类型出图（`generate_patent_figure`，标号随 `labels[]` 内嵌；三维模型先由外部 dsh-cad-studio 建模并用 `cad_studio_measure` / `cad_studio_check` 校核，`cad_studio_export` 导出 STEP/BREP 到 `04-撰写/cad-models/` 并保留建模源副本或插件版本，再走 `generate_structure_figure`；`cad_studio_sheet` 仅作内部工程图校核，不作说明书附图提交）、外部 SVG 标号回填（`add_patent_figure_references`，仅自绘/外部来源图需要）、图文双向一致性核验（`validate_specification` + `analyze_patent_figure`；权项技术特征到图面元素的覆盖另用 `check_claim_figure_coverage` 逐特征指认标号），产出 `figure-deliverable.md` | 团队 | 制图员 | t1 |
 | t4 | 披露链执行：`preprocess` → `eligibility` → `extract_problem/features/effects` → `merge` → `groundedness` → `consistency` → `generate_keywords` → `time_baseline` → `search` → `prior_art_filter` → `novelty` → `citation_check` → `report` → `claim_strategy` → `draft_claims` → `figure_analysis`/`figure_analysis_parse` → `draft_specification` → `spec_check` → `figure_consistency` → `enablement_report` → `claim_breadth` → `slop_clean` → `draft_review` → `revision_ledger` → `legal_gaps` → `draft_quality`，停在 `review_gate` | manifest | captain | t2, t3 |
 | t5 | 权项复核：只读 `claim_strategy` 策略表与 `draft_claims` 草稿，核对特征编号、原文锚点、多路从权引用方向；指出越界或漏特征，**不重写权项** | 团队 | 申请人代理 | t4 |
 | t6 | 说明书互证：`enablement_report`（A26.3 充分公开）与 `claim_breadth`（A26.4 概括范围）逐条复核，核对实施例摘录与原文锚点，并核对实施例索引只收录交底原文已定位的替代，缺口不补写 | 团队 | 对立审查员 | t4 |

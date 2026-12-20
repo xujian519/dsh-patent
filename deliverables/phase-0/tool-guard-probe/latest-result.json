@@ -1,0 +1,29 @@
+{
+  "managedPackageWrite": {
+    "isError": true,
+    "text": "Error: generic tools cannot write managed case package data"
+  },
+  "dailyFileWrite": {
+    "isError": false,
+    "text": "written"
+  },
+  "governedNetworkCall": {
+    "isError": true,
+    "text": "Error: external network access is not allowed for this governed case material"
+  },
+  "cleanNetworkCall": {
+    "isError": false,
+    "text": "fetched"
+  },
+  "effects": [
+    "write:/case/04-撰写/说明书.md",
+    "web_fetch:https://example.invalid/public"
+  ],
+  "classifications": [
+    {
+      "tool": "write",
+      "target": "/case/04-撰写/说明书.md",
+      "effect": "external-change"
+    }
+  ]
+}

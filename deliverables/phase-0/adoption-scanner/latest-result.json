@@ -1,0 +1,72 @@
+{
+  "artifactRefs": 6107,
+  "artifactRefsFound": 5132,
+  "artifactRefsNotFound": 975,
+  "contentAddressedUniqueBytes": 5155157963,
+  "duplicateBytes": 639187686,
+  "duplicateFiles": 8113,
+  "excludedDirectories": 214,
+  "excludedFiles": 244,
+  "includedBytes": 5794345649,
+  "includedFiles": 31146,
+  "logsWithStructuredEntries": 147,
+  "logsWithoutStructuredEntries": 28,
+  "matterLogBytes": 7284433,
+  "matterLogs": 175,
+  "scannerVersion": 1,
+  "structuredEntries": 1629,
+  "supersedeRefs": 1055,
+  "supersedeRefsFound": 687,
+  "supersedeRefsNotFound": 368,
+  "topExtensions": [
+    [
+      "md",
+      7584
+    ],
+    [
+      "png",
+      4996
+    ],
+    [
+      "(none)",
+      3310
+    ],
+    [
+      "svg",
+      2620
+    ],
+    [
+      "json",
+      2595
+    ],
+    [
+      "pdf",
+      2513
+    ],
+    [
+      "txt",
+      2009
+    ],
+    [
+      "py",
+      1240
+    ],
+    [
+      "docx",
+      809
+    ],
+    [
+      "html",
+      446
+    ],
+    [
+      "jpg",
+      315
+    ],
+    [
+      "binarypb",
+      289
+    ]
+  ],
+  "workbenchManifests": 6
+}

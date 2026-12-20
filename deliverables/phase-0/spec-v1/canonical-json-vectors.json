@@ -1,0 +1,17 @@
+[
+  {
+    "name": "unicode-and-key-order",
+    "input": {
+      "z": "x",
+      "b": [
+        true,
+        null,
+        "专利"
+      ],
+      "a": 1
+    },
+    "canonical": "{\"a\":1,\"b\":[true,null,\"专利\"],\"z\":\"x\"}",
+    "canonicalSha256": "sha256:25ff3c554da549ed49ce93138d3515644803c4018f4d988442f629c00547c64f",
+    "encoding": "UTF-8 without BOM; no trailing newline"
+  }
+]

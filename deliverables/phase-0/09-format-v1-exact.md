@@ -1,0 +1,155 @@
+# 案件包格式 v1 接口草案
+
+日期：2026-12-20
+分支：codex/patent-case-protocol
+状态：阶段 0 协议草案，不是已实现包接口。
+依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
+
+## 1. 基本编码
+
+- 文本编码为 UTF-8，无 BOM。
+- JSON 记录使用 RFC 8785 JSON Canonicalization Scheme 的规范结果；记录文件不附加末尾换行。
+- 只允许 I-JSON 值：对象键为字符串，数值为有限 IEEE 754 值，不接受 undefined、NaN、Infinity、BigInt、重复对象键或非 JSON 类型。
+- 内容对象摘要为原始字节的 SHA-256，写作 sha256:<64 位小写十六进制>。
+- 记录 ID、提交 ID 为规范 JSON 字节的同一摘要。摘要不写回被命名的记录自身。
+- 黄金向量位于 deliverables/phase-0/spec-v1/canonical-json-vectors.json。未实现与该向量完全一致前，不生成正式记录。
+
+## 2. 标识
+
+| 类型 | 形式 | 生成 |
+|---|---|---|
+| MatterId | matter_<32 位小写十六进制> | 新案件、首次接管或另建独立案件时随机生成 |
+| ProjectId | project_<32 位十六进制> | 创建项目时随机生成 |
+| ResourceId | resource_<32 位十六进制> | 创建资源时随机生成 |
+| RevisionId | revision_<32 位十六进制> | 创建资源版本时随机生成 |
+| CandidateId | candidate_<32 位十六进制> | 登记候选时随机生成 |
+| DecisionId | decision_<32 位十六进制> | 形成决定时随机生成 |
+| OperationId | operation_<32 位十六进制> | 开始操作前随机生成，永不复用 |
+| DeviceId | device_<32 位十六进制> | 首次建立设备数据根时随机生成 |
+| RecordId / CommitId | sha256:<64 位十六进制> | 对规范 JSON 字节计算 |
+
+路径、案号、文件名、时间戳、内容摘要和模型输出都不能替代上述实体标识。
+
+## 3. 包布局
+
+~~~text
+<工作目录>/
+  _patent-case/packages/<matter-id>/
+    bootstrap/<64 位摘要>.json
+    objects/sha256/<前两位>/<后 62 位>
+    records/<kind>/<64 位摘要>.json
+    commits/<64 位摘要>.json
+~~~
+
+案件包内所有 JSON 都是不可变记录。临时文件、SQLite、锁和未提交内容不得出现在这些目录。写入使用同设备暂存和独占创建，不以替换方式发布已有文件。
+
+## 4. 通用记录外层
+
+~~~text
+{
+  "schemaVersion": 1,
+  "kind": "...",
+  "createdAt": "ISO-8601 UTC",
+  "producer": {
+    "kind": "service" | "human" | "external",
+    "id": "...",
+    "version": "...",
+    "actorId": "actor_<32hex>",
+    "deviceId": "device_<32hex>"
+  },
+  "requires": ["..."],
+  "body": {}
+}
+~~~
+
+version 对 human 和 external 可省略；service 必填。actorId 只区分本机用户档案，deviceId 只用于来源记录，两者都不是授权凭证。requires 声明理解该记录所需的能力；不认识必需能力的读取器不可写入，未知普通字段和未知领域正文不得被改写。
+
+## 5. 最小记录正文
+
+| kind | body 必填字段 |
+|---|---|
+| case.bootstrap | matterId、source.kind、createdByOperation |
+| case.resource | resourceId、scope（shared 或 project）、projectId（scope 为 project 时）、domainType、createdByOperation |
+| case.revision | revisionId、resourceId、parentRevisionIds、snapshotDigest、mediaType、byteLength、domainRecordIds |
+| case.candidate | candidateId、operationId、targets、artifactDigests、domainRecordIds、inputRefs、restrictionGeneration、requestDigest |
+| case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds、createdBy |
+| case.validation | validationId、capability、implementationVersion、ruleVersion、inputRefs、outputDigests、outcome、conditions、restrictionGeneration |
+| case.restriction | restrictionId、generation、parentRestrictionIds、rules、grantOperationId |
+| case.clearing | clearingId、operationId、objectDigests、reason、effectiveAt、authorizedBy |
+| case.commit | operationId、parentCommitIds、revisions、recordRefs、restrictionGeneration、producer |
+
+targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId 与 revisionId 的列表。recordRefs 引用规范记录摘要。输入、规则、实现、限制代次和条件必须按准确摘要或版本保存，不能保存可变的“latest”。
+
+## 6. 提交与到达
+
+创建方先确认所有快照和记录已经写入并可读，再以独占创建写入 commits/<commit-id>.json。该文件没有可回写的状态字段。
+
+接收方分别计算记录状态和内容状态：
+
+- 记录等待：父提交、必需决定、限制或引用记录尚未到齐。
+- 记录不支持：存在无法理解的 requires。
+- 记录无效：JSON、摘要、字段或引用关系违反格式。
+- 内容等待、损坏、可用或已清除：按对象摘要判断。
+
+只有记录有效且所有未清除内容可用时，提交才进入工作状态。清理器不得把正在创建提交的对象当成孤儿。
+
+## 7. 设备状态和操作
+
+设备级数据根保存 device.json、catalog.sqlite、operations/、staging/、bindings/ 和 locks/。catalog.sqlite 是派生索引；权威状态只来自案件包。
+
+operation 开始时先以独占创建保存不可变 intent，至少包含：
+
+~~~text
+{
+  "schemaVersion": 1,
+  "operationId": "operation_<32hex>",
+  "requestDigest": "sha256:...",
+  "principal": { "actorId": "actor_<32hex>", "deviceId": "device_<32hex>" },
+  "matterId": "...",
+  "projectId": "...",
+  "baseRevisions": {},
+  "restrictionGeneration": 1,
+  "action": "..."
+}
+~~~
+
+同 operationId 同 requestDigest 的重试读取既有结果；不同 requestDigest 必须拒绝。操作结果和候选是独立记录，不通过改写 intent 来表达完成。
+
+## 8. 公共接口草案
+
+以下是宿主服务方法组，具体 TypeScript 签名在包创建时确定：
+
+- 授权与发现：申请工作目录授权、列出授权工作位置、预览接管、创建或另接案件。
+- 项目：列出项目、创建项目、把资源声明为案件共享或项目拥有。
+- 读取：按 MatterId、ProjectId、ResourceId、RevisionId 获取记录、对象和状态；只读接口不猜当前文件。
+- 操作：开始或恢复 operationId、读取结果、取消尚未发布的本地操作。
+- 候选：登记不可变候选组、查询候选与适用限制、判断过期原因。
+- 决定与提交：提交接受或拒绝决定、专业校验、正式提交；只有宿主签发的 OperationContext 可以发起。
+- 物化：为准确版本创建新可读文件并建立本机绑定；查询外部变化候选。
+- 备份与交换：导出完整包、校验和隔离导入、选择主初始化记录、恢复本机授权。
+
+专业服务使用宿主签发的不可识别 OperationContext；模型和远端客户端不能通过参数构造或伪造该对象。公开 Remote 接口不提供任意写记录方法。
+
+## 9. 错误类别
+
+稳定错误至少区分：
+
+- AUTHENTICATION_REQUIRED、AUTHORIZATION_DENIED。
+- CASE_NOT_ADOPTED、CASE_READ_ONLY、WORKSPACE_CONFLICT。
+- FORMAT_UNSUPPORTED、RECORD_INVALID、DIGEST_MISMATCH、REFERENCE_MISSING。
+- CONTENT_WAITING、CONTENT_CORRUPT、CONTENT_CLEARED。
+- REVISION_STALE、DEPENDENCY_STALE、RESTRICTION_CHANGED。
+- OPERATION_ID_CONFLICT、OPERATION_OUTCOME_UNKNOWN、CONCURRENT_WRITE。
+- TOOL_NOT_ADAPTED、POLICY_DENIED、SERVICE_UNAVAILABLE。
+- BACKUP_INCOMPLETE、RESTORE_CONFLICT。
+
+错误报告必须给出稳定代码、人类可读原因和可行下一步。不能把等待、未授权和工具未适配统一显示为文件不存在。
+
+## 10. 仍需在实现前固定的内容
+
+- 每类记录的完整 JSON Schema、字段限制和未知字段规则。
+- 规范 JSON 实现及超过当前黄金向量的数字、转义、排序边界向量。
+- 资源和领域类型的命名空间规则。
+- 限制规则的完整可执行语法与合并算法。
+- 公共 TypeScript 签名、OperationContext 的宿主封装方式、取消与重试边界。
+- 数据库索引模式、锁键算法和迁移/版本探测。

@@ -1,0 +1,118 @@
+import Foundation
+
+struct ProbeResult: Encodable {
+    let rootCreated: Bool
+    let coordinatedWrite: Bool
+    let readBackMatches: Bool
+    let isUbiquitous: Bool?
+    let uploaded: Bool?
+    let uploading: Bool?
+    let hasUnresolvedConflicts: Bool?
+    let downloadingStatus: String?
+    let coordinatedRename: Bool
+    let renamedStillUbiquitous: Bool?
+    let cleanedUp: Bool
+    let note: String
+}
+
+func resourceFacts(_ url: URL) -> (Bool?, Bool?, Bool?, Bool?, String?) {
+    do {
+        let values = try url.resourceValues(forKeys: [
+            .isUbiquitousItemKey,
+            .ubiquitousItemIsUploadedKey,
+            .ubiquitousItemIsUploadingKey,
+            .ubiquitousItemHasUnresolvedConflictsKey,
+            .ubiquitousItemDownloadingStatusKey,
+        ])
+        return (
+            values.isUbiquitousItem,
+            values.ubiquitousItemIsUploaded,
+            values.ubiquitousItemIsUploading,
+            values.ubiquitousItemHasUnresolvedConflicts,
+            values.ubiquitousItemDownloadingStatus?.rawValue
+        )
+    } catch {
+        return (nil, nil, nil, nil, nil)
+    }
+}
+
+guard CommandLine.arguments.count == 2 else {
+    fputs("usage: probe.swift <iCloud Drive directory>\n", stderr)
+    exit(2)
+}
+
+let fm = FileManager.default
+let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    .appendingPathComponent("DSH-Patent-Probe-\(UUID().uuidString)", isDirectory: true)
+var created = false
+var wrote = false
+var readBack = false
+var renamed = false
+var cleaned = false
+var facts: (Bool?, Bool?, Bool?, Bool?, String?) = (nil, nil, nil, nil, nil)
+var renamedFacts: (Bool?, Bool?, Bool?, Bool?, String?) = (nil, nil, nil, nil, nil)
+let coordinator = NSFileCoordinator()
+let payload = "DSH Patent synthetic iCloud probe \(UUID().uuidString)\n"
+let original = root.appendingPathComponent("probe.txt")
+let renamedURL = root.appendingPathComponent("probe-renamed.txt")
+
+do {
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    created = true
+    let writeError = UnsafeMutablePointer<NSError?>?.none
+    var writeCoordinationError: NSError?
+    _ = writeError
+    coordinator.coordinate(writingItemAt: original, options: .forReplacing, error: &writeCoordinationError) { coordinatedURL in
+        do {
+            try Data(payload.utf8).write(to: coordinatedURL, options: .atomic)
+            wrote = true
+        } catch {
+            fputs("write failed: \(error)\n", stderr)
+        }
+    }
+    if writeCoordinationError != nil { wrote = false }
+    if let text = try? String(contentsOf: original, encoding: .utf8) {
+        readBack = text == payload
+    }
+    facts = resourceFacts(original)
+    for _ in 0..<30 {
+        facts = resourceFacts(original)
+        if facts.1 == true || (facts.0 == false && facts.2 == false) { break }
+        Thread.sleep(forTimeInterval: 1)
+    }
+    var renameError: NSError?
+    coordinator.coordinate(writingItemAt: original, options: .forMoving, error: &renameError) { _ in
+        do {
+            try fm.moveItem(at: original, to: renamedURL)
+            renamed = true
+        } catch {
+            fputs("rename failed: \(error)\n", stderr)
+        }
+    }
+    if renameError != nil { renamed = false }
+    renamedFacts = resourceFacts(renamedURL)
+    try? fm.removeItem(at: renamedURL)
+    try? fm.removeItem(at: root)
+    cleaned = !fm.fileExists(atPath: root.path)
+} catch {
+    fputs("probe failed: \(error)\n", stderr)
+}
+
+let result = ProbeResult(
+    rootCreated: created,
+    coordinatedWrite: wrote,
+    readBackMatches: readBack,
+    isUbiquitous: facts.0,
+    uploaded: facts.1,
+    uploading: facts.2,
+    hasUnresolvedConflicts: facts.3,
+    downloadingStatus: facts.4,
+    coordinatedRename: renamed,
+    renamedStillUbiquitous: renamedFacts.0,
+    cleanedUp: cleaned,
+    note: "Synthetic content only. No account changes or cross-device conflict was induced."
+)
+let encoder = JSONEncoder()
+encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+let data = try encoder.encode(result)
+print(String(decoding: data, as: UTF8.self))

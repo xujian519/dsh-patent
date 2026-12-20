@@ -592,6 +592,18 @@ describe('decision resolution', () => {
 
     const waiting = decision('7', 'select', { selectedRevisionIds: [revisionA] })
     expect(project([resource(), revision(revisionA, baseDigest), waiting], []).decisions[0]?.status).toBe('waiting')
+
+    const missingDomain = decision('8', 'select', { selectedRevisionIds: [revisionA] })
+    const revisionWithMissingDomain = record('case.revision', {
+      revisionId: revisionA,
+      resourceId,
+      parentRevisionIds: [],
+      snapshotDigest: baseDigest,
+      mediaType: 'text/plain',
+      byteLength: 4,
+      domainRecordIds: [`sha256:${'f'.repeat(64)}`],
+    })
+    expect(project([resource(), revisionWithMissingDomain, missingDomain]).decisions[0]?.status).toBe('waiting')
   })
 
   it('propagates unsupported security records into candidate availability', () => {

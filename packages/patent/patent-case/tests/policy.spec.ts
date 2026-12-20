@@ -141,6 +141,27 @@ describe('content restriction semantics', () => {
     expect(evaluateRestrictions(projection, request({ recipients: ['remote'] })).status).toBe('denied')
   })
 
+  it('fails closed for concurrent relaxations of the same restriction head', () => {
+    const base = restriction('1', 1, [denyModel, denyNetwork])
+    const first = restriction('2', 2, [], {
+      mode: 'relax',
+      parents: [canonicalDigest(base)],
+      replacedRuleIds: ['no-external-model'],
+      authorizationRef: 'local-auth:first',
+    })
+    const second = restriction('3', 2, [], {
+      mode: 'relax',
+      parents: [canonicalDigest(base)],
+      replacedRuleIds: ['no-network'],
+      authorizationRef: 'local-auth:second',
+    })
+    const projection = projectPatentCase({ records: [base, first, second].map(stored) })
+    expect(projection.restrictions.filter(item => item.mode === 'relax').every(item => item.status === 'invalid' && !item.active))
+      .toBe(true)
+    expect(projection.restrictionGeneration).toBe(1)
+    expect(evaluateRestrictions(projection, request())).toMatchObject({ status: 'blocked' })
+  })
+
   it('fails closed on cross-branch relaxations, missing replacements and non-increasing generations', () => {
     const base = restriction('1', 1, [denyModel])
     const stricter = restriction('2', 2, [denyNetwork], { parents: [canonicalDigest(base)] })

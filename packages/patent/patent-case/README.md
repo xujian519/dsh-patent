@@ -21,7 +21,7 @@ This package defines what an official DSH Patent entry can safely treat as a com
 <a id="service-surface"></a>
 ## Service surface
 
-The default export is a Cordis Host service mounted at `ctx.patentCase`. It keeps no mutable shared state and exposes the same pure operations as named exports: `canonicalize`, `parse`, `createId`, `digestContent`, `digestRecord`, `validateRecord`, `project`, `validateOperationIntent`, `resolveOperationIntent`, and `evaluateRestrictions`. `projectPatentCase` accepts record filenames with JSON text, observed content bytes, and supported capability names, then returns records, content, commits, resources, candidates, decisions, and restriction state in stable order.
+The default export is a Cordis Host service mounted at `ctx.patentCase`. It keeps no mutable shared state and exposes pure operations with the same behavior as the package's named exports: `canonicalizeJson`, `parseCaseJson`, `newEntityId`, `contentDigest`, `canonicalDigest`, `recordDigest`, `validateRecord`, `projectPatentCase`, `validateOperationIntent`, `resolveOperationIntent`, and `evaluateRestrictions` (with `PatentCaseProtocolError` and the protocol types). `projectPatentCase` accepts record filenames with JSON text, observed content bytes, and supported capability names, then returns records, content, commits, resources, candidates, decisions, and restriction state in stable order.
 
 <a id="protocol-behavior"></a>
 ## Protocol behavior

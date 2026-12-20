@@ -72,13 +72,21 @@ function mergeRules(
   return valid
 }
 
+function statusesOf(
+  evaluations: ReadonlyMap<Digest, RestrictionEvaluation>,
+): Map<Digest, RestrictionProjection['status']> {
+  const statuses = new Map<Digest, RestrictionProjection['status']>()
+  for (const [id, evaluation] of evaluations) statuses.set(id, evaluation.status)
+  return statuses
+}
+
 function restrictionHeadIds(
   evaluations: ReadonlyMap<Digest, RestrictionEvaluation>,
+  statuses: ReadonlyMap<Digest, RestrictionProjection['status']>,
   exclude?: Digest,
 ): Digest[] {
-  const ids = [...evaluations.entries()]
-    .filter(([id, evaluation]) => id !== exclude && evaluation.status === 'valid')
-    .map(([id]) => id)
+  const ids = [...evaluations.keys()]
+    .filter(id => id !== exclude && statuses.get(id) === 'valid')
   const inherited = new Set<Digest>()
   for (const id of ids) {
     for (const parentId of (evaluations.get(id) as RestrictionEvaluation).parentIds) {
@@ -182,13 +190,18 @@ export function projectRestrictions(
 
   for (const source of sources) evaluate(source)
 
+  const initialStatuses = statusesOf(cache)
+  const failedRelaxHeads: { id: Digest; evaluation: RestrictionEvaluation }[] = []
   for (const [id, evaluation] of cache) {
-    if (evaluation.status !== 'valid' || evaluation.mode !== 'relax') continue
-    const headsWithoutSelf = new Set(restrictionHeadIds(cache, id))
+    if (initialStatuses.get(id) !== 'valid' || evaluation.mode !== 'relax') continue
+    const headsWithoutSelf = new Set(restrictionHeadIds(cache, initialStatuses, id))
     if (evaluation.parentIds.some(parentId => !headsWithoutSelf.has(parentId))) {
-      evaluation.status = 'invalid'
-      evaluation.issues.push(issue('POLICY_DENIED', '放宽记录必须继承当前限制分支', id))
+      failedRelaxHeads.push({ id, evaluation })
     }
+  }
+  for (const { id, evaluation } of failedRelaxHeads) {
+    evaluation.status = 'invalid'
+    evaluation.issues.push(issue('POLICY_DENIED', '放宽记录必须继承当前限制分支', id))
   }
   const ordered = [...cache.entries()].sort(([leftId, left], [rightId, right]) =>
     left.generation - right.generation || leftId.localeCompare(rightId))
@@ -201,7 +214,7 @@ export function projectRestrictions(
     }
   }
 
-  const activeIds = new Set(restrictionHeadIds(cache))
+  const activeIds = new Set(restrictionHeadIds(cache, statusesOf(cache)))
   const restrictions = sources.map((source) => {
     const evaluation = cache.get(source.id) as RestrictionEvaluation
     const active = evaluation.status === 'valid' && activeIds.has(source.id)

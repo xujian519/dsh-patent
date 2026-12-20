@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案。规范 JSON、基础记录校验和部分状态投影已由 `patent-case` 的纯协议实现；存储、候选整合、限制、清除授权和操作幂等尚未实现。
+状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图的内存投影已由 `patent-case` 的纯协议实现；持久化存储、传输、专业整合校验和受管写入尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码

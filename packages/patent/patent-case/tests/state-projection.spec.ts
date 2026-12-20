@@ -174,6 +174,90 @@ describe('commit arrival and content integrity', () => {
       .toMatchObject({ status: 'invalid', code: 'DIGEST_MISMATCH' })
     expect(mismatched.commits[0]?.status).toBe('ready')
   })
+
+  it('does not advance resource heads from commits sharing one operation id', () => {
+    const res = resource()
+    const revA = revision(revisionA, [], digestA)
+    const revB = revision(revisionB, [revisionA], digestA)
+    const first = record('case.commit', {
+      operationId,
+      parentCommitIds: [],
+      revisions: [{ resourceId, revisionId: revisionA }],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    })
+    const second = record('case.commit', {
+      operationId,
+      parentCommitIds: [],
+      revisions: [{ resourceId, revisionId: revisionA }],
+      recordRefs: [],
+      restrictionGeneration: 1,
+    })
+    const child = commit([{ resourceId, revisionId: revisionB }], [canonicalDigest(first)])
+    const projection = projectPatentCase(input([res, revA, revB, first, second, child], [[digestA, bytesA]]))
+    expect(projection.commits.filter(item => item.issues.some(issue => issue.code === 'OPERATION_ID_CONFLICT')))
+      .toHaveLength(2)
+    expect(projection.commits.find(item => item.recordId === canonicalDigest(child))?.status).toBe('invalid')
+    expect(projection.resources[0]?.heads).toEqual([])
+  })
+
+  it('requires revision domain records before a commit becomes ready', () => {
+    const res = resource()
+    const missing = `sha256:${'f'.repeat(64)}`
+    const invalidDomain = record('case.decision', {})
+    const unsupportedDomain = record('patent.writing.analysis', { ok: true }, { requires: ['future.domain.v1'] })
+    const validDomain = record('patent.writing.analysis', { ok: true })
+    const revisionWithDomain = (domainRecordIds: string[]) => record('case.revision', {
+      revisionId: revisionA,
+      resourceId,
+      parentRevisionIds: [],
+      snapshotDigest: digestA,
+      mediaType: 'text/plain',
+      byteLength: 6,
+      domainRecordIds,
+    })
+    const statusFor = (domainRecordIds: string[], extra: unknown[] = []) => {
+      const first = commit([{ resourceId, revisionId: revisionA }])
+      const projection = projectPatentCase(input(
+        [res, revisionWithDomain(domainRecordIds), first, ...extra],
+        [[digestA, bytesA]],
+      ))
+      return projection.commits.find(item => item.recordId === canonicalDigest(first))?.status
+    }
+    expect(statusFor([missing])).toBe('waiting')
+    expect(statusFor([canonicalDigest(invalidDomain)], [invalidDomain])).toBe('invalid')
+    expect(statusFor([canonicalDigest(unsupportedDomain)], [unsupportedDomain])).toBe('unsupported')
+    expect(statusFor([canonicalDigest(validDomain)], [validDomain])).toBe('ready')
+  })
+
+  it('rejects cyclic revision lineage', () => {
+    const res = resource()
+    const selfParent = revision(revisionA, [revisionA], digestA)
+    const first = commit([{ resourceId, revisionId: revisionA }])
+    const selfProjection = projectPatentCase(input([res, selfParent, first], [[digestA, bytesA]]))
+    expect(selfProjection.commits[0]).toMatchObject({ status: 'invalid' })
+    expect(selfProjection.commits[0]?.issues.some(item => item.code === 'RECORD_INVALID')).toBe(true)
+    expect(selfProjection.resources[0]?.heads).toEqual([])
+    const cycleA = revision(revisionA, [revisionB], digestA)
+    const cycleB = revision(revisionB, [revisionA], digestA)
+    const commitA = commit([{ resourceId, revisionId: revisionA }])
+    const commitB = commit([{ resourceId, revisionId: revisionB }])
+    const cycleProjection = projectPatentCase(input([res, cycleA, cycleB, commitA, commitB], [[digestA, bytesA]]))
+    expect(cycleProjection.commits.every(item => item.status === 'invalid')).toBe(true)
+    expect(cycleProjection.resources[0]?.heads).toEqual([])
+  })
+
+  it('classifies an invalid referenced record instead of waiting for it', () => {
+    const res = resource()
+    const rev = revision(revisionA, [], digestA)
+    const invalidDecision = record('case.decision', {})
+    const first = commit([{ resourceId, revisionId: revisionA }], [], [canonicalDigest(invalidDecision)])
+    const projection = projectPatentCase(input([res, rev, invalidDecision, first], [[digestA, bytesA]]))
+    expect(projection.commits[0]).toMatchObject({ status: 'invalid' })
+    expect(projection.commits[0]?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'RECORD_INVALID', ref: canonicalDigest(invalidDecision) }),
+    ]))
+  })
 })
 
 describe('branches, decisions and capabilities', () => {

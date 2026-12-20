@@ -84,6 +84,20 @@ function issue(code: ProjectionIssue['code'], message: string, ref: string): Pro
   return { code, message, ref }
 }
 
+function appendRecordReferenceIssues(
+  ids: readonly string[],
+  statesById: ReadonlyMap<string, RecordProjection>,
+  issues: ProjectionIssue[],
+  missingMessage: string,
+): void {
+  for (const digest of ids) {
+    const state = statesById.get(digest)
+    if (state === undefined) issues.push(issue('REFERENCE_MISSING', missingMessage, digest))
+    else if (state.status === 'invalid') issues.push(issue(state.code, state.message, digest))
+    else if (state.status === 'unsupported') issues.push(issue('FORMAT_UNSUPPORTED', state.message, digest))
+  }
+}
+
 const AVAILABILITY_PRIORITY: Readonly<Record<CandidateAvailability, number>> = {
   ready: 0,
   waiting: 1,
@@ -211,6 +225,7 @@ function candidateProjectionFromEntry(
       else if (baseContent === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '候选基准内容损坏', base.value.record.body.snapshotDigest))
       else if (baseContent === 'waiting') issues.push(issue('CONTENT_WAITING', '候选基准内容尚未到齐', base.value.record.body.snapshotDigest))
       else if (currentHead === undefined) issues.push(issue('REVISION_STALE', '候选基准已不是当前工作头部', target.baseRevisionId))
+      appendRecordReferenceIssues(base.value.record.body.domainRecordIds, statesById, issues, '资源版本配套记录尚未到齐')
     }
     for (const digest of body.artifactDigests) {
       const status = contents.get(digest) as ContentProjection['status']
@@ -218,12 +233,7 @@ function candidateProjectionFromEntry(
       else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '候选产物内容损坏', digest))
       else if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '候选产物内容尚未到齐', digest))
     }
-    for (const digest of body.domainRecordIds) {
-      const state = statesById.get(digest)
-      if (state === undefined) issues.push(issue('REFERENCE_MISSING', '候选配套记录尚未到齐', digest))
-      else if (state.status === 'invalid') issues.push(issue(state.code, state.message, digest))
-      else if (state.status === 'unsupported') issues.push(issue('FORMAT_UNSUPPORTED', state.message, digest))
-    }
+    appendRecordReferenceIssues(body.domainRecordIds, statesById, issues, '候选配套记录尚未到齐')
     for (const securityIssue of input.securityIssues) issues.push(securityIssue)
     if (input.activeRestrictionHeads > 1) {
       issues.push(issue('REFERENCE_MISSING', '并发内容限制尚未合并为单一有效头部', entry.id))
@@ -301,26 +311,29 @@ function markCandidateConflicts(candidates: MutableCandidate[]): void {
   }
 }
 
-function selectedRevisionIssue(
+function selectedRevisionIssues(
   revisionId: string,
   revisionsBySemantic: ReadonlyMap<string, RevisionSemanticsSource[]>,
   resourcesBySemantic: ReadonlyMap<string, ResourceSemanticsSource[]>,
   contents: ReadonlyMap<string, ContentProjection['status']>,
-): ProjectionIssue | undefined {
+  statesById: ReadonlyMap<string, RecordProjection>,
+): ProjectionIssue[] {
   const found = lookup(revisionsBySemantic, revisionId)
-  if (found.kind === 'missing') return issue('REFERENCE_MISSING', '决定引用的资源版本尚未到齐', revisionId)
-  if (found.kind === 'ambiguous') return issue('RECORD_INVALID', '决定引用的资源版本编号不唯一', revisionId)
-  if (found.value.status === 'unsupported') return issue('FORMAT_UNSUPPORTED', '决定引用的资源版本需要未支持的能力', revisionId)
+  if (found.kind === 'missing') return [issue('REFERENCE_MISSING', '决定引用的资源版本尚未到齐', revisionId)]
+  if (found.kind === 'ambiguous') return [issue('RECORD_INVALID', '决定引用的资源版本编号不唯一', revisionId)]
+  if (found.value.status === 'unsupported') return [issue('FORMAT_UNSUPPORTED', '决定引用的资源版本需要未支持的能力', revisionId)]
   const revision = found.value.record.body
   const resource = lookup(resourcesBySemantic, revision.resourceId)
-  if (resource.kind === 'missing') return issue('REFERENCE_MISSING', '决定引用版本的资源尚未定义', revision.resourceId)
-  if (resource.kind === 'ambiguous') return issue('RECORD_INVALID', '决定引用版本的资源定义不唯一', revision.resourceId)
-  if (resource.value.status === 'unsupported') return issue('FORMAT_UNSUPPORTED', '决定引用版本的资源需要未支持的能力', revision.resourceId)
+  if (resource.kind === 'missing') return [issue('REFERENCE_MISSING', '决定引用版本的资源尚未定义', revision.resourceId)]
+  if (resource.kind === 'ambiguous') return [issue('RECORD_INVALID', '决定引用版本的资源定义不唯一', revision.resourceId)]
+  if (resource.value.status === 'unsupported') return [issue('FORMAT_UNSUPPORTED', '决定引用版本的资源需要未支持的能力', revision.resourceId)]
   const status = contents.get(revision.snapshotDigest) as ContentProjection['status']
-  if (status === 'cleared') return issue('CONTENT_CLEARED', '决定选择的版本已清除', revision.snapshotDigest)
-  if (status === 'corrupt') return issue('CONTENT_CORRUPT', '决定选择的版本内容损坏', revision.snapshotDigest)
-  if (status === 'waiting') return issue('CONTENT_WAITING', '决定选择的版本内容尚未到齐', revision.snapshotDigest)
-  return undefined
+  if (status === 'cleared') return [issue('CONTENT_CLEARED', '决定选择的版本已清除', revision.snapshotDigest)]
+  if (status === 'corrupt') return [issue('CONTENT_CORRUPT', '决定选择的版本内容损坏', revision.snapshotDigest)]
+  if (status === 'waiting') return [issue('CONTENT_WAITING', '决定选择的版本内容尚未到齐', revision.snapshotDigest)]
+  const issues: ProjectionIssue[] = []
+  appendRecordReferenceIssues(revision.domainRecordIds, statesById, issues, '资源版本配套记录尚未到齐')
+  return issues
 }
 
 function applyRejectionPolicy(decisions: readonly MutableDecision[]): void {
@@ -438,8 +451,13 @@ export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsRe
         }
       }
       for (const revisionId of body.selectedRevisionIds) {
-        const problem = selectedRevisionIssue(revisionId, revisionsBySemantic, resourcesBySemantic, contents)
-        if (problem !== undefined) issues.push(problem)
+        issues.push(...selectedRevisionIssues(
+          revisionId,
+          revisionsBySemantic,
+          resourcesBySemantic,
+          contents,
+          statesById,
+        ))
       }
       for (const revisionId of body.rejectedRevisionIds ?? []) {
         const found = lookup(revisionsBySemantic, revisionId)

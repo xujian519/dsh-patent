@@ -91,7 +91,7 @@ export interface RecordEnvelope<K extends string, B> {
   readonly body: B
 }
 
-/** Matter creation or adoption provenance. */
+/** Matter creation or adoption origin. */
 export interface BootstrapBody {
   readonly matterId: MatterId
   readonly source: {

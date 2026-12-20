@@ -149,16 +149,23 @@ function statusPriority(status: CommitProjection['status']): number {
   }
 }
 
+const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProjection['status']>> = {
+  FORMAT_UNSUPPORTED: 'unsupported',
+  RECORD_INVALID: 'invalid',
+  DIGEST_MISMATCH: 'invalid',
+  POLICY_DENIED: 'invalid',
+  OPERATION_ID_CONFLICT: 'invalid',
+  CONTENT_CORRUPT: 'blocked',
+  CONTENT_CLEARED: 'blocked',
+  REVISION_STALE: 'waiting',
+  CONTENT_WAITING: 'waiting',
+  REFERENCE_MISSING: 'waiting',
+}
+
 function statusFromIssues(issues: readonly ProjectionIssue[]): CommitProjection['status'] {
   let status: CommitProjection['status'] = 'ready'
   for (const item of issues) {
-    const current: CommitProjection['status'] = item.code === 'FORMAT_UNSUPPORTED'
-      ? 'unsupported'
-      : item.code === 'CONTENT_CORRUPT'
-        ? 'blocked'
-        : item.code === 'RECORD_INVALID'
-          ? 'invalid'
-          : 'waiting'
+    const current = COMMIT_STATUS_BY_CODE[item.code]
     if (statusPriority(current) > statusPriority(status)) status = current
   }
   return status
@@ -175,6 +182,7 @@ function issueForStatus(status: Exclude<CommitProjection['status'], 'ready'>, re
 
 class CommitResolver {
   private readonly cache = new Map<string, CommitProjection>()
+  private readonly revisionCycleCache = new Map<string, boolean>()
 
   constructor(
     private readonly commitsById: ReadonlyMap<string, CommitEntry>,
@@ -183,6 +191,7 @@ class CommitResolver {
     private readonly resourcesById: ReadonlyMap<string, ResourceEntry[]>,
     private readonly revisionsById: ReadonlyMap<string, RevisionEntry[]>,
     private readonly contentStatus: (digest: string) => ContentProjection['status'],
+    private readonly conflictingCommitIds: ReadonlySet<string>,
   ) {}
 
   projectCommits(): CommitProjection[] {
@@ -195,17 +204,49 @@ class CommitResolver {
     return this.evaluate(recordId).status === 'ready'
   }
 
-  private resolveRecordDependency(id: Digest, issues: ProjectionIssue[]): ParsedEntry | undefined {
+  private resolveRecordDependency(
+    id: Digest,
+    issues: ProjectionIssue[],
+    missingMessage = '提交引用的记录尚未到齐',
+  ): ParsedEntry | undefined {
     const dependency = this.byId.get(id)
-    if (dependency === undefined) {
-      issues.push(issue('REFERENCE_MISSING', '提交引用的记录尚未到齐', id))
-      return undefined
+    if (dependency !== undefined) {
+      if (dependency.state.status === 'unsupported') {
+        issues.push(issue('FORMAT_UNSUPPORTED', dependency.state.message, id))
+        return undefined
+      }
+      return dependency
     }
-    if (dependency.state.status === 'unsupported') {
-      issues.push(issue('FORMAT_UNSUPPORTED', dependency.state.message, id))
-      return undefined
+    const state = this.stateById.get(id)
+    if (state?.status === 'invalid') {
+      issues.push(issue(state.code, state.message, id))
+    } else if (state?.status === 'unsupported') {
+      issues.push(issue('FORMAT_UNSUPPORTED', state.message, id))
+    } else {
+      issues.push(issue('REFERENCE_MISSING', missingMessage, id))
     }
-    return dependency
+    return undefined
+  }
+
+  private hasRevisionCycle(revisionId: RevisionId, visiting = new Set<string>()): boolean {
+    const cached = this.revisionCycleCache.get(revisionId)
+    if (cached !== undefined) return cached
+    if (visiting.has(revisionId)) return true
+    const found = lookup(this.revisionsById, revisionId)
+    if (found.kind !== 'found' || found.value.state.status !== 'valid') return false
+    visiting.add(revisionId)
+    try {
+      for (const parentId of found.value.record.body.parentRevisionIds) {
+        if (this.hasRevisionCycle(parentId, visiting)) {
+          this.revisionCycleCache.set(revisionId, true)
+          return true
+        }
+      }
+    } finally {
+      visiting.delete(revisionId)
+    }
+    this.revisionCycleCache.set(revisionId, false)
+    return false
   }
 
   private checkRevision(revisionId: RevisionId, expectedResourceId: string, issues: ProjectionIssue[]): RevisionBody | undefined {
@@ -240,6 +281,12 @@ class CommitResolver {
       issues.push(issue('FORMAT_UNSUPPORTED', '资源定义需要未支持的能力', body.resourceId))
       return undefined
     }
+    if (this.hasRevisionCycle(revisionId)) {
+      issues.push(issue('RECORD_INVALID', '资源版本谱系包含循环', revisionId))
+    }
+    for (const domainRecordId of body.domainRecordIds) {
+      this.resolveRecordDependency(domainRecordId, issues, '资源版本配套记录尚未到齐')
+    }
     for (const parentId of body.parentRevisionIds) {
       const parent = lookup(this.revisionsById, parentId)
       if (parent.kind === 'missing') {
@@ -270,34 +317,38 @@ class CommitResolver {
       }
       return { recordId, status: 'invalid', issues: [issue('RECORD_INVALID', '父提交引用指向了非提交记录', recordId)] }
     }
-    if (entry.state.status === 'unsupported') {
-      return { recordId: entry.id, status: 'unsupported', issues: [issue('FORMAT_UNSUPPORTED', '提交需要未支持的能力', entry.id)] }
-    }
-    const body = entry.record.body
     const issues: ProjectionIssue[] = []
-    for (const parentId of body.parentCommitIds) {
-      const parent = this.evaluate(parentId)
-      if (parent.status !== 'ready') issues.push(issueForStatus(parent.status, parentId))
-    }
-    for (const recordRef of body.recordRefs) {
-      const dependent = this.resolveRecordDependency(recordRef, issues)
-      if (dependent !== undefined) {
-        for (const digest of contentDigestsInRecord(dependent.record)) {
-          const status = this.contentStatus(digest)
-          if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '提交引用的内容尚未到齐', digest))
-          else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '提交引用的内容摘要不匹配', digest))
+    if (entry.state.status === 'unsupported') {
+      issues.push(issue('FORMAT_UNSUPPORTED', '提交需要未支持的能力', entry.id))
+    } else {
+      const body = entry.record.body
+      for (const parentId of body.parentCommitIds) {
+        const parent = this.evaluate(parentId)
+        if (parent.status !== 'ready') issues.push(issueForStatus(parent.status, parentId))
+      }
+      for (const recordRef of body.recordRefs) {
+        const dependent = this.resolveRecordDependency(recordRef, issues)
+        if (dependent !== undefined) {
+          for (const digest of contentDigestsInRecord(dependent.record)) {
+            const status = this.contentStatus(digest)
+            if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '提交引用的内容尚未到齐', digest))
+            else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '提交引用的内容摘要不匹配', digest))
+          }
         }
       }
+      const commitContent = new Set<Digest>()
+      for (const pair of body.revisions) {
+        const revision = this.checkRevision(pair.revisionId, pair.resourceId, issues)
+        if (revision !== undefined) commitContent.add(revision.snapshotDigest)
+      }
+      for (const digest of commitContent) {
+        const status = this.contentStatus(digest)
+        if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '提交引用的快照内容尚未到齐', digest))
+        else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '提交引用的快照内容摘要不匹配', digest))
+      }
     }
-    const commitContent = new Set<Digest>()
-    for (const pair of body.revisions) {
-      const revision = this.checkRevision(pair.revisionId, pair.resourceId, issues)
-      if (revision !== undefined) commitContent.add(revision.snapshotDigest)
-    }
-    for (const digest of commitContent) {
-      const status = this.contentStatus(digest)
-      if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '提交引用的快照内容尚未到齐', digest))
-      else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '提交引用的快照内容摘要不匹配', digest))
+    if (this.conflictingCommitIds.has(entry.id)) {
+      issues.push(issue('OPERATION_ID_CONFLICT', '同一操作编号产生了多个提交', entry.id))
     }
     const result: CommitProjection = { recordId: entry.id, status: statusFromIssues(issues), issues }
     this.cache.set(recordId, result)
@@ -305,24 +356,14 @@ class CommitResolver {
   }
 }
 
-function applyCommitOperationConflicts(
-  projections: readonly CommitProjection[],
-  commits: readonly CommitEntry[],
-): CommitProjection[] {
-  const groups = new Map<string, Digest[]>()
-  for (const entry of commits) {
-    const group = groups.get(entry.record.body.operationId)
-    if (group === undefined) groups.set(entry.record.body.operationId, [entry.id])
-    else group.push(entry.id)
+function duplicateOperationCommitIds(commits: readonly CommitEntry[]): ReadonlySet<string> {
+  const groups = new Map<string, string[]>()
+  for (const entry of commits) appendIndex(groups, entry.record.body.operationId, entry.id)
+  const conflicting = new Set<string>()
+  for (const ids of groups.values()) {
+    if (ids.length > 1) for (const id of ids) conflicting.add(id)
   }
-  const conflicting = new Set([...groups.values()].filter(group => group.length > 1).flat())
-  return projections.map(projection => conflicting.has(projection.recordId)
-    ? {
-      ...projection,
-      status: 'invalid',
-      issues: [...projection.issues, issue('OPERATION_ID_CONFLICT', '同一操作编号产生了多个提交', projection.recordId)],
-    }
-    : projection)
+  return conflicting
 }
 
 /**
@@ -397,8 +438,9 @@ export function projectPatentCase(input: PatentCaseProjectionInput): PatentCaseP
     resourcesById,
     revisionsById,
     contentStatus,
+    duplicateOperationCommitIds(commits),
   )
-  const commitProjections = applyCommitOperationConflicts(commitResolver.projectCommits(), commits)
+  const commitProjections = commitResolver.projectCommits()
 
   const activeRevisionsByResource = new Map<string, Map<string, RevisionBody>>()
   for (const entry of commits) {

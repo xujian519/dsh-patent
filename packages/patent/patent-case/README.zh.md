@@ -21,7 +21,7 @@ kind: "package-reference"
 <a id="service-surface"></a>
 ## 服务接口
 
-默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务。它不保留可变共享状态，并将 `canonicalize`、`parse`、`createId`、`digestContent`、`digestRecord`、`validateRecord`、`project`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions` 暴露为与命名导出相同的纯操作。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
+默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务。它不保留可变共享状态，并提供与包命名导出行为一致的纯操作：`canonicalizeJson`、`parseCaseJson`、`newEntityId`、`contentDigest`、`canonicalDigest`、`recordDigest`、`validateRecord`、`projectPatentCase`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions`（另有 `PatentCaseProtocolError` 与协议类型）。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
 
 <a id="protocol-behavior"></a>
 ## 协议行为

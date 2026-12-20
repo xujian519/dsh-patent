@@ -4002,6 +4002,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'File, byte, record-state, and content-reference counts; package files are never changed.',
       },
       {
+        signature: 'async readCaseMaintenance( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaintenancePreview>',
+        description: 'Inspect exact object references, local operation protections, and recovery copies without writing.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required capabilities for protocol-visible history references.' }],
+        returns: 'Object classifications, reservation counts, and recovery entries.',
+      },
+      {
+        signature: 'async quarantineCaseObjects( workspaceRoot: string, matterId: MatterId, objectDigests: unknown, options: CasePackageReadOptions = {}, ): Promise<QuarantineCaseObjectsResult>',
+        description: 'Copy explicitly selected unreferenced objects to device-local recovery storage.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'objectDigests', description: 'Exact unreferenced object digests selected for local quarantine.' }, { name: 'options', description: 'Required capabilities for protocol-visible history references.' }],
+        returns: 'New or existing recovery copies; shared package files remain unchanged.',
+      },
+      {
+        signature: 'async clearCaseObjects( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<ClearCaseObjectsResult>',
+        description: 'Publish explicit clearing history, retain local recovery copies, and remove exact package objects.',
+        parameters: [{ name: 'context', description: 'Host-minted operation and trusted actor identity.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'input', description: 'Clearing identity, exact object digests, reason, and effective time.' }, { name: 'options', description: 'Required capabilities for protocol-visible history references.' }],
+        returns: 'Clearing record identity, recovery entries, and exact objects removed by this call.',
+      },
+      {
         signature: 'async listCaseBootstraps( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseBootstrapListing>',
         description: 'List every immutable bootstrap record and this device\'s primary selection.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
@@ -9035,6 +9053,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaseIndexSnapshot {\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly refreshedAt: string;\n    readonly capabilities: readonly string[];\n    readonly counts: {\n        readonly records: number;\n        readonly contents: number;\n        readonly commits: number;\n        readonly resources: number;\n        readonly candidates: number;\n        readonly decisions: number;\n    };\n    readonly resources: readonly CaseIndexResource[];\n    readonly commits: readonly Pick<CommitProjection, \'recordId\' | \'status\'>[];\n    readonly candidates: readonly Pick<CandidateProjection, \'recordId\' | \'candidateId\' | \'operationId\' | \'availability\' | \'acceptance\'>[];\n    readonly contents: readonly ContentProjection[];\n}',
   },
   {
+    name: 'CaseMaintenanceObject',
+    declaration: 'export interface CaseMaintenanceObject {\n    readonly digest: Digest;\n    readonly byteLength: number;\n    readonly state: \'referenced\' | \'unreferenced\' | \'cleared\' | \'corrupt\';\n    readonly protectedBy: readonly CaseMaintenanceProtection[];\n    readonly quarantined: boolean;\n}',
+  },
+  {
+    name: 'CaseMaintenancePreview',
+    declaration: 'export interface CaseMaintenancePreview {\n    readonly matterId: MatterId;\n    readonly objects: readonly CaseMaintenanceObject[];\n    readonly reservations: {\n        readonly active: number;\n        readonly released: number;\n    };\n    readonly recovery: CaseMaintenanceRecovery;\n}',
+  },
+  {
+    name: 'CaseMaintenanceProtection',
+    declaration: 'export type CaseMaintenanceProtection = \'history\' | \'active-operation\' | \'content-mismatch\';',
+  },
+  {
+    name: 'CaseMaintenanceRecovery',
+    declaration: 'export interface CaseMaintenanceRecovery {\n    readonly objects: number;\n    readonly corrupt: number;\n    readonly digests: readonly Digest[];\n}',
+  },
+  {
     name: 'CaseMaterializationReconciliation',
     declaration: 'export interface CaseMaterializationReconciliation {\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly continued: readonly MaterializationContinuation[];\n    readonly deleted: readonly MaterializationBinding[];\n    readonly pending: readonly MaterializationPendingConfirmation[];\n    readonly view: CaseMaterializationView;\n}',
   },
@@ -9049,6 +9083,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CasePackageReadOptions',
     declaration: 'export interface CasePackageReadOptions {\n    readonly capabilities?: readonly string[];\n}',
+  },
+  {
+    name: 'CaseQuarantineWriteResult',
+    declaration: 'export interface CaseQuarantineWriteResult {\n    readonly digest: Digest;\n    readonly status: \'written\' | \'existing\';\n}',
   },
   {
     name: 'CaseRecord',
@@ -9221,6 +9259,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ClaimTaskResult',
     declaration: 'export interface ClaimTaskResult {\n    task_id: string;\n    status: string;\n    assignee: string;\n    attempt: number;\n    attempt_id?: string;\n}',
+  },
+  {
+    name: 'ClearCaseObjectsResult',
+    declaration: 'export interface ClearCaseObjectsResult {\n    readonly status: \'cleared\' | \'replayed\';\n    readonly clearingId: string;\n    readonly recordId: Digest;\n    readonly quarantined: readonly CaseQuarantineWriteResult[];\n    readonly removed: readonly Digest[];\n}',
   },
   {
     name: 'ClearingBody',
@@ -13309,6 +13351,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PtcRuntime',
     declaration: 'export abstract class PtcRuntime extends Service {\n    abstract readonly language: string;\n    abstract readonly isolation: string;\n    get programFormat(): PtcProgramFormat;\n    get retainsState(): boolean;\n    release(owner: object): Promise<void>;\n    registerEnvironmentInitializer(program: string): () => Promise<void>;\n    get executionInstructions(): string;\n    get sandboxMode(): SandboxMode | undefined;\n    get timeout(): {\n        defaultMs: number;\n        maxMs: number;\n    } | undefined;\n    constructor(ctx: Context);\n    abstract resolve(request: PtcRunRequest): PtcRunSpec;\n    abstract run(spec: PtcRunSpec): Promise<PtcRunResult>;\n}',
+  },
+  {
+    name: 'QuarantineCaseObjectsResult',
+    declaration: 'export interface QuarantineCaseObjectsResult {\n    readonly matterId: MatterId;\n    readonly quarantined: readonly CaseQuarantineWriteResult[];\n}',
   },
   {
     name: 'QuestionTimeoutEvent',

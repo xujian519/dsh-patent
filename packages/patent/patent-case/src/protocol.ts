@@ -18,6 +18,16 @@ export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } fr
 export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 export type { CaseHostWriter } from './host-writer.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
+export type {
+  CaseMaintenanceObject,
+  CaseMaintenancePreview,
+  CaseMaintenanceProtection,
+  CaseMaintenanceRecovery,
+  CaseQuarantineWriteResult,
+  ClearCaseObjectsRequest,
+  ClearCaseObjectsResult,
+  QuarantineCaseObjectsResult,
+} from './case-maintenance.ts'
 export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
 export type {
   CaseBackupExportResult,

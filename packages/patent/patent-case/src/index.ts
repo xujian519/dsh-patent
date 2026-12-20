@@ -20,6 +20,11 @@ import type {
   SelectPrimaryBootstrapResult,
 } from './bootstrap-selection.ts'
 import type { CaseStorageStats } from './case-storage.ts'
+import type {
+  CaseMaintenancePreview,
+  ClearCaseObjectsResult,
+  QuarantineCaseObjectsResult,
+} from './case-maintenance.ts'
 import type { CaseStagingCleanupResult } from './case-staging.ts'
 import type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
@@ -87,6 +92,16 @@ export type {
   CaseStorageRecordCounts,
   CaseStorageStats,
 } from './case-storage.ts'
+export type {
+  CaseMaintenanceObject,
+  CaseMaintenancePreview,
+  CaseMaintenanceProtection,
+  CaseMaintenanceRecovery,
+  CaseQuarantineWriteResult,
+  ClearCaseObjectsRequest,
+  ClearCaseObjectsResult,
+  QuarantineCaseObjectsResult,
+} from './case-maintenance.ts'
 export type { CaseStagingCleanupResult } from './case-staging.ts'
 export type {
   CaptureCaseExternalChangeRequest,
@@ -376,6 +391,55 @@ export default class PatentCase extends Service {
     options: CasePackageReadOptions = {},
   ): Promise<CaseStorageStats> {
     return this.runtime.readCaseStorageStats(workspaceRoot, matterId, options, this.ctx.invocation)
+  }
+
+  /**
+   * Inspect exact object references, local operation protections, and recovery copies without writing.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required capabilities for protocol-visible history references.
+   * @returns Object classifications, reservation counts, and recovery entries.
+   */
+  async readCaseMaintenance(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseMaintenancePreview> {
+    return this.runtime.readCaseMaintenance(workspaceRoot, matterId, options, this.ctx.invocation)
+  }
+
+  /**
+   * Copy explicitly selected unreferenced objects to device-local recovery storage.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param objectDigests - Exact unreferenced object digests selected for local quarantine.
+   * @param options - Required capabilities for protocol-visible history references.
+   * @returns New or existing recovery copies; shared package files remain unchanged.
+   */
+  async quarantineCaseObjects(
+    workspaceRoot: string,
+    matterId: MatterId,
+    objectDigests: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<QuarantineCaseObjectsResult> {
+    return this.runtime.quarantineCaseObjects(workspaceRoot, matterId, objectDigests, options, this.ctx.invocation)
+  }
+
+  /**
+   * Publish explicit clearing history, retain local recovery copies, and remove exact package objects.
+   * @param context - Host-minted operation and trusted actor identity.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param input - Clearing identity, exact object digests, reason, and effective time.
+   * @param options - Required capabilities for protocol-visible history references.
+   * @returns Clearing record identity, recovery entries, and exact objects removed by this call.
+   */
+  async clearCaseObjects(
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<ClearCaseObjectsResult> {
+    return this.runtime.clearCaseObjects(this.ctx.invocation, context, workspaceRoot, input, options)
   }
 
   /**

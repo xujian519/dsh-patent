@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import type { Dirent } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -18,6 +19,7 @@ import type {
   ActorId,
   DeviceId,
   Digest,
+  OperationId,
   OperationIntent,
   OperationResultRef,
   RecordedOperationResult,
@@ -34,6 +36,13 @@ interface OperationResultRecord {
   readonly schemaVersion: 1
   readonly operationId: OperationIntent['operationId']
   readonly requestDigest: Digest
+  readonly kind: OperationResultRef['kind']
+  readonly recordId: Digest
+}
+
+/** One device-local operation result reference read from the immutable result journal. */
+export interface StoredOperationResult {
+  readonly operationId: OperationId
   readonly kind: OperationResultRef['kind']
   readonly recordId: Digest
 }
@@ -182,6 +191,37 @@ export class LocalOperationJournal {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${intent.operationId} 已绑定另一结果，拒绝改写`)
     }
     return { status: 'replayed', result: parsed }
+  }
+
+  /**
+   * List every complete operation result reference without treating missing directories as corruption.
+   * @returns Parsed operation results sorted by operation id; a corrupt entry fails closed.
+   */
+  async listResults(): Promise<readonly StoredOperationResult[]> {
+    let entries: Dirent[]
+    try {
+      entries = await readdir(this.resultDir, { withFileTypes: true })
+    } catch (error) {
+      if (isENOENT(error)) return []
+      throw unknownState('无法读取设备本地操作结果目录', { cause: error })
+    }
+    const results: StoredOperationResult[] = []
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.json')) {
+        throw unknownState(`设备本地操作结果目录包含无法识别的条目：${entry.name}`)
+      }
+      let record: OperationResultRecord
+      try {
+        record = parseResultRecordText(await readFile(join(this.resultDir, entry.name), 'utf8'))
+      } catch (error) {
+        throw unknownState(`操作结果 ${entry.name} 已损坏`, { cause: error })
+      }
+      if (entry.name !== `${record.operationId}.json`) {
+        throw unknownState(`操作结果 ${entry.name} 的文件名与操作编号不一致`)
+      }
+      results.push({ operationId: record.operationId, kind: record.kind, recordId: record.recordId })
+    }
+    return results.sort((left, right) => left.operationId.localeCompare(right.operationId))
   }
 
   private intentPath(operationId: OperationIntent['operationId']): string {

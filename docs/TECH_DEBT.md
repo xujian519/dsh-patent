@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 255 |
 | `structure.large-files` | 138 |
 | `structure.patent-large-files` | 28 |
-| `lint.v8-ignore` | 1590 |
-| `lint.patent-v8-ignore` | 554 |
+| `lint.v8-ignore` | 1597 |
+| `lint.patent-v8-ignore` | 561 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 264 |
 | `packages.patent-directories` | 21 |
@@ -411,7 +411,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-filing/src/types.ts` | 接受 | 821 | 本包公共类型定义：内容模型、报告、交付核验与电子交付类型的唯一对外声明集中于此，供 index/types 入口与测试导入，无运行时逻辑；2026-12-19 C 批增加电子交付回读/报告类型后越过 800 行，补充人工摘要附图图号字段后到 819 行；拆分会新增公共子路径或把同一组结果类型分到两个公开模块，且没有第二消费方 |
 | `packages/patent/patent-tools/src/figure/freecad-pdir.ts` | 接受 | 1091 | FreeCAD 正式投影求解：manifest 与视图 SVG 到 PDIR-G 版本 2 的归属、锚点、分解、局部放大、中心线与模型来源映射同处一个适配器，2026-12-21 P1 自动中心线接入（共享去重/冲突降级与 `centerline` 图元）与审阅修复加了 96 行；同日 P3 解析可选 `modelWarnings` 并并入求解警告，文件到 **1091** 行；错误码与体例读取共用同一份 manifest 结构；无 I/O、无第二消费方。2026-12-19 D1/D2 新增正式结构/装配求解后越过阈值 |
 | `packages/patent/patent-tools/src/figure/pdir/artifact-build.ts` | 接受 | 961 | 正式制品的单一构建入口：准备、证据挂回、语义审批、求解器分派、体例覆盖、来源持久化与指针发布共享同一份构建状态；拆分会把审批与求解器接线跨模块传递。2026-12-19 D/E 批接入 FreeCAD 求解端口、模型来源合并与投影体例后越过阈值 |
-| `packages/patent/patent-case/src/runtime.ts` | 接受 | 998 | 设备本机案件服务运行实现：操作上下文 WeakMap、工作目录锚点、案件写锁、物化与索引/备份共用同一实例状态；2026-12-20 T1B-5 拆分服务接口后为 771 行，增加精确对象读取 `readCaseObject` 后到 814 行，增加跨构建副本的 runtime symbol 后到 824 行，增加只读存储统计查询后到 846 行，增加崩溃遗留暂存清理入口后到 857 行，增加重复初始化主记录选择与备份激活入口后到 973 行，增加本地可读文件绑定协调入口后到 998 行，拆分会把私有上下文校验与写入锁拆成跨模块传递，保持单文件直至单独重构 |
+| `packages/patent/patent-case/src/runtime.ts` | 接受 | 1117 | 设备本机案件服务运行实现：操作上下文 WeakMap、工作目录锚点、案件写锁、物化与索引/备份共用同一实例状态；2026-12-20 T1B-5 拆分服务接口后为 771 行，增加精确对象读取 `readCaseObject` 后到 814 行，增加跨构建副本的 runtime symbol 后到 824 行，增加只读存储统计查询后到 846 行，增加崩溃遗留暂存清理入口后到 857 行，增加重复初始化主记录选择与备份激活入口后到 973 行，增加本地可读文件绑定协调入口后到 998 行，T1B-4 增加维护分类、显式隔离与清除入口、对象预留和结果锁接线后到 1117 行，拆分会把私有上下文校验与写入锁拆成跨模块传递，保持单文件直至单独重构 |
 | `packages/patent/patent-workbench/src/case-reader.ts` | 接受 | 976 | 受限案件读取器：指针、artifact、几何、SVG、说明书来源与检查重算共用一个路径约束与失败分类；2026-12-20 T1F-1 增加 legacy/managed 共用存储钩子与内存来源检查后为 976 行，拆分会把同一份来源读取与错误码映射复制两份 |
 | `packages/patent/patent-tools/src/figure/diagram-specialist-checks.ts` | 接受 | 828 | 软件、电路与曲线专项检查：六类图型的确定性规则共享部件/关系遍历、循环发现与逐项问题格式，同一份图型档案同时服务检查与公开能力；2026-12-19 D3 新增后越过阈值 |
 <!-- structure-baseline:end -->
@@ -437,6 +437,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 - **2026-12-21 案件包崩溃遗留暂存清理计入结构债**:新增 `packages/patent/patent-case/src/staging-lease.ts` 与 `case-staging.ts`，以内核文件租约约束发布临时文件并只清理可证明无活动写入的租约命名暂存；新文件不足 800 行且所有函数不足 150 行，未超过结构阈值。`runtime.ts` 846 → **857** 行，按上表重定接受上限；8 条带理由的 `v8 ignore` 分别覆盖随机名碰撞、清理器与发布器的短竞态、租约前的外部替换，以及清理时条目消失或锁定路径被替换，均不改变可测试的业务分支行为，`lint.v8-ignore`/`lint.patent-v8-ignore` 1572/536 → **1580/544**；其余结构与抑制计数不变。
 - **2026-12-21 案件包重复初始化主记录选择与备份激活计入结构债**:新增 `bootstrap-selection.ts` 与 `case-activation.ts`，分别保存设备本地主记录绑定及已校验备份的原子激活，均不足 800 行且所有函数不足 150 行。`runtime.ts` 857 → **973** 行，按上表重定接受上限；`case-activation.ts` 的 5 条带理由 `v8 ignore` 覆盖激活完成后清理的不可达失败、两次核验间外部替换、锁内检查后外部创建目标冲突及并发非锁宿主锚定失败，`lint.v8-ignore`/`lint.patent-v8-ignore` 1580/544 → **1585/549**；其余结构与抑制计数不变。
 - **2026-12-21 可读文件绑定协调计入结构债**:新增 `materialization-coordination.ts`（264 行）承载文件身份、工作目录扫描与唯一证据的绑定延续，`materialization.ts` 经拆分后为 **716** 行，两者均不足 800 行且函数不足 150 行；`runtime.ts` 973 → **998** 行并按上表重定接受上限。新文件含 5 条带理由的 `v8 ignore`，覆盖发布后与 `lstat` 之间的外部替换、特殊文件、扫描中的外部删除及发布前的两个外部替换竞态，`lint.v8-ignore`/`lint.patent-v8-ignore` 1585/549 → **1590/554**；`structure.long-functions`、`structure.large-files` 与 `structure.patent-large-files` 保持 **254/138/28**。
+- **2026-12-21 案件包维护分类、隔离与清除计入结构债**:新增 `case-maintenance.ts`（638 行），承载对象预留、恢复副本、维护分类和明确清除；新文件不足 800 行且所有函数不足 150 行。`runtime.ts` 998 → **1117** 行并按上表重定接受上限；其中 7 条带理由的 `v8 ignore` 覆盖不可强制的并发文件系统失败、宿主写入器已核验的提交结果不变量与符号链接替换后的删除竞态，不改变失败关闭结果，`lint.v8-ignore`/`lint.patent-v8-ignore` 1590/554 → **1597/561**；`structure.long-functions`、`structure.large-files` 与 `structure.patent-large-files` 保持 **254/138/28**。
 - **2026-12-20 旧案接管预览与制图受管读取计入结构债**:新增 `packages/patent/patent-case-adoption`（只读扫描、日志与旧索引线索解析、按案去重空间估算和匿名接管预览，全部文件 <800 行、函数 <150 行，22 项测试、包内源码覆盖率 100%，未新增 `v8 ignore`）；`patent-workbench/src/case-reader.ts` 增加 legacy/managed 共用存储钩子后 950 → **976** 行，按上表重定接受上限；`packages.patent-directories` 19 → **20**；其余结构与抑制计数不变。
 - **2026-12-20 设备本地日志和案件包存储计入抑制计数**:`patent-case` 新增不可变发布、设备操作日志、本机案件包存储和设备本机锁，无 >800 行文件、无 >150 行函数，定向源码覆盖率 100%；三处带理由的 `v8 ignore` 分别覆盖本机锁平台或内核拒绝、Windows 无法同步目录句柄和预检后被外部篡改的提交文件，`lint.v8-ignore`/`lint.patent-v8-ignore` 1547/511 → **1548/512**，其余结构与计数不变。
 - **2026-12-20 专利统一案件纯协议包计入结构债**:新增 `packages/patent/patent-case`（协议、校验、投影与测试均无 >800 行文件，所有函数 <150 行，四份测试的包内源码覆盖率 100%，未增加 `v8 ignore`）；`packages.patent-directories` 17 → **18**，其余结构与抑制计数不变。

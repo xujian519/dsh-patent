@@ -26,6 +26,18 @@ import {
 import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
 import { cleanupCaseStaging as cleanupLocalCaseStaging, type CaseStagingCleanupResult } from './case-staging.ts'
 import { summarizeCaseStorage, type CaseStorageStats } from './case-storage.ts'
+import {
+  clearExactCaseObjects,
+  LocalCaseQuarantineStore,
+  LocalObjectReservationStore,
+  quarantineUnreferencedObjects,
+  summarizeCaseMaintenance,
+  validateCaseObjectDigests,
+  validateClearCaseObjectsRequest,
+  type CaseMaintenancePreview,
+  type ClearCaseObjectsResult,
+  type QuarantineCaseObjectsResult,
+} from './case-maintenance.ts'
 import { contentDigest } from './canonical-json.ts'
 import {
   listRevisionSummaries,
@@ -133,6 +145,8 @@ export class PatentCaseRuntime {
   private readonly materializations: LocalMaterializationStore
   private readonly anchors: LocalWorkspaceAnchorStore
   private readonly bootstraps: LocalPrimaryBootstrapStore
+  private readonly reservations: LocalObjectReservationStore
+  private readonly quarantine: LocalCaseQuarantineStore
   private readonly contexts = new WeakMap<object, OperationIntent>()
   private readonly authorizers = new Set<CaseAccessAuthorizer>()
 
@@ -143,6 +157,8 @@ export class PatentCaseRuntime {
     this.materializations = new LocalMaterializationStore(config.deviceRoot)
     this.anchors = new LocalWorkspaceAnchorStore(config.deviceRoot)
     this.bootstraps = new LocalPrimaryBootstrapStore(config.deviceRoot)
+    this.reservations = new LocalObjectReservationStore(config.deviceRoot)
+    this.quarantine = new LocalCaseQuarantineStore(config.deviceRoot)
   }
 
   /**
@@ -215,7 +231,7 @@ export class PatentCaseRuntime {
   ): Promise<RecordedOperationResult> {
     const intent = this.intentFor(context)
     await this.authorize(invocation, 'write', null, intent.matterId)
-    return this.journal.recordResult(intent, result)
+    return this.withCaseWriteLock(intent.matterId, () => this.journal.recordResult(intent, result))
   }
 
   /**
@@ -307,9 +323,14 @@ export class PatentCaseRuntime {
     if (!(bytes instanceof Uint8Array)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件对象必须是 Uint8Array 字节')
     }
+    const owned = Uint8Array.from(bytes)
+    const digest = contentDigest(owned)
     const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
-    await this.assertPrimaryResolved(pkg)
-    return pkg.putObject(bytes)
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      await this.assertPrimaryResolved(pkg)
+      await this.reservations.reserve(intent.matterId, intent.operationId, digest)
+      return pkg.putObject(owned)
+    })
   }
 
   /**
@@ -555,6 +576,104 @@ export class PatentCaseRuntime {
     const pkg = await this.anchoredPackage(authorized, matterId, 'read')
     const observed = await pkg.readObservation(options)
     return summarizeCaseStorage(observed.snapshot, observed.projection)
+  }
+
+  /**
+   * Read the exact maintenance classification of package objects and local recovery copies.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required capabilities for protocol-visible history references.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Object states, protections, reservation counts, and recovery entries without writing.
+   */
+  async readCaseMaintenance(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseMaintenancePreview> {
+    await this.authorize(invocation, 'read', normalizeWorkspacePath(workspaceRoot), matterId)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'read')
+    const observed = await pkg.readObservation(options)
+    return summarizeCaseMaintenance(
+      observed.snapshot,
+      observed.projection,
+      await this.reservations.list(matterId),
+      await this.quarantine.list(matterId),
+      await this.journal.listResults(),
+    )
+  }
+
+  /**
+   * Retain explicitly selected unreferenced objects in device-local recovery storage.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param matterId - Stable matter identity.
+   * @param input - Untrusted exact digest list.
+   * @param options - Required capabilities for protocol-visible history references.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns New or existing local recovery entries while the package remains unchanged.
+   */
+  async quarantineCaseObjects(
+    workspaceRoot: string,
+    matterId: MatterId,
+    input: unknown,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<QuarantineCaseObjectsResult> {
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), matterId)
+    const digests = validateCaseObjectDigests(input)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'write')
+    return this.withCaseWriteLock(matterId, async () => {
+      await this.assertPrimaryResolved(pkg)
+      const observed = await pkg.readObservation(options)
+      return quarantineUnreferencedObjects(
+        observed.snapshot,
+        observed.projection,
+        await this.reservations.list(matterId),
+        this.quarantine,
+        digests,
+        await this.journal.listResults(),
+      )
+    })
+  }
+
+  /**
+   * Publish explicit immutable clearing history before removing exact case-package objects.
+   * @param invocation - Trusted invocation of the access site.
+   * @param context - Host-minted operation identity and trusted actor.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param input - Untrusted clearing identity, exact objects, reason, and effective time.
+   * @param options - Required capabilities for protocol-visible history references.
+   * @returns Clearing record identity, new recovery entries, and exact removals from this call.
+   */
+  async clearCaseObjects(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+    options: CasePackageReadOptions,
+  ): Promise<ClearCaseObjectsResult> {
+    const intent = this.intentFor(context)
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const request = validateClearCaseObjectsRequest(input)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write')
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      await this.assertPrimaryResolved(pkg)
+      const observed = await pkg.readObservation(options)
+      return clearExactCaseObjects(
+        pkg,
+        observed.snapshot,
+        observed.projection,
+        await this.reservations.list(intent.matterId),
+        this.quarantine,
+        intent,
+        request,
+        await this.journal.listResults(),
+      )
+    })
   }
 
   /**

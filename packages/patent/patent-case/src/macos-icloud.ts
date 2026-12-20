@@ -76,6 +76,26 @@ function isInside(root: string, candidate: string): boolean {
   return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))
 }
 
+interface ResolvedIcloudRoot {
+  readonly path: string
+  readonly dev: number
+  readonly ino: number
+}
+
+function resolveIcloudRoot(syncRoot: string): ResolvedIcloudRoot {
+  let canonical: string
+  try {
+    canonical = realpathSync(resolve(syncRoot))
+    const stat = statSync(canonical)
+    if (!stat.isDirectory()) throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', 'iCloud 案件根必须是目录')
+    return { path: canonical, dev: stat.dev, ino: stat.ino }
+  } catch (error) {
+    if (error instanceof PatentCaseProtocolError) throw error
+    if (isENOENT(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', `iCloud 案件根不存在：${syncRoot}`, { cause: error })
+    throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法访问 iCloud 案件根：${syncRoot}`, { cause: error })
+  }
+}
+
 interface TrackedConflictVersion {
   readonly originalPath: string
   readonly versionPath: string
@@ -88,6 +108,7 @@ interface TrackedConflictVersion {
  */
 export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackageFileSystem, CaseFileConflictFileSystem {
   private readonly root: string
+  private readonly rootIdentity: { readonly dev: number; readonly ino: number }
   private readonly conflictVersions = new Map<string, TrackedConflictVersion>()
   private readonly workspaceConflictCopies = new Map<string, Set<string>>()
   private coordinator: Promise<DarwinFileCoordinator> | undefined
@@ -101,16 +122,9 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
     if (platform !== 'darwin') {
       throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', 'macOS iCloud 存储适配只能在 macOS 上启用')
     }
-    let canonical: string
-    try {
-      canonical = realpathSync(resolve(syncRoot))
-      if (!statSync(canonical).isDirectory()) throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', 'iCloud 案件根必须是目录')
-    } catch (error) {
-      if (error instanceof PatentCaseProtocolError) throw error
-      if (isENOENT(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', `iCloud 案件根不存在：${syncRoot}`, { cause: error })
-      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法访问 iCloud 案件根：${syncRoot}`, { cause: error })
-    }
-    this.root = canonical
+    const resolved = resolveIcloudRoot(syncRoot)
+    this.root = resolved.path
+    this.rootIdentity = { dev: resolved.dev, ino: resolved.ino }
   }
 
   /** @param path - Path whose complete bytes are needed locally. @returns Coordinated exact bytes. */
@@ -118,9 +132,11 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
     const target = this.sharedPath(path)
     const native = await this.native()
     this.assertNoUnresolvedConflict(native, target)
+    this.assertLocallyReadable(native, target)
     return native.coordinateRead(target, (coordinatedPath) => {
       const actual = this.sharedPath(coordinatedPath)
       this.assertNoUnresolvedConflict(native, actual)
+      this.assertLocallyReadable(native, actual)
       try {
         this.rejectLink(actual)
         return Uint8Array.from(readFileSync(actual))
@@ -333,6 +349,7 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
   }
 
   private sharedPath(path: string): string {
+    this.assertRootCurrent()
     const candidate = canonicalTarget(path)
     if (!isInside(this.root, candidate)) this.deny(path, 'iCloud 案件根之外')
     const rel = relative(this.root, candidate)
@@ -413,6 +430,29 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
     if (facts.hasUnresolvedConflicts === true
       || (facts.isUbiquitous !== false && facts.hasUnresolvedConflicts === null)) {
       throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `同步提供程序报告文件仍有未解决冲突：${target}`)
+    }
+  }
+
+  private assertLocallyReadable(native: DarwinFileCoordinator, target: string): void {
+    const facts = native.inspectResource(target)
+    if (facts.isUbiquitous === false) return
+    if (facts.isUbiquitous === true && downloadStatus(facts.downloadStatus) === 'current') return
+    throw new PatentCaseProtocolError('CONTENT_WAITING', `iCloud 项目尚未在本地完整下载或状态无法确认：${target}`)
+  }
+
+  private assertRootCurrent(): void {
+    let stat: ReturnType<typeof lstatSync>
+    try {
+      stat = lstatSync(this.root)
+    } catch (error) {
+      if (isENOENT(error)) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', `iCloud 案件根已移动或不存在：${this.root}`, { cause: error })
+      }
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法确认 iCloud 案件根：${this.root}`, { cause: error })
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()
+      || stat.dev !== this.rootIdentity.dev || stat.ino !== this.rootIdentity.ino) {
+      this.deny(this.root, 'iCloud 案件根已被移动、替换或不再是原目录')
     }
   }
 

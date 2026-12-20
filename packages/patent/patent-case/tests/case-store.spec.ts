@@ -148,6 +148,34 @@ describe('immutable local case package', () => {
     await expect(pkg.putRecord(resourceRecord)).rejects.toMatchObject({ code: 'DIGEST_MISMATCH' })
   })
 
+  it('blocks corrupted content until a verified re-fetch replaces the local object', async () => {
+    const { store } = await rootsForTest()
+    const pkg = await initializePackage(store, bootstrap())
+    const bytes = encoder.encode('claims')
+    const digest = contentDigest(bytes)
+    await pkg.putObject(bytes)
+    await pkg.putRecord(resource())
+    await pkg.putRecord(revision(digest))
+    await pkg.publishCommit(commit(digest))
+
+    const before = await pkg.readProjection()
+    expect(before.commits[0]?.status).toBe('ready')
+    expect(before.contents.find(item => item.digest === digest)?.status).toBe('available')
+
+    const objectPath = join(pkg.root, 'objects', 'sha256', digest.slice(7, 9), digest.slice(9))
+    await writeFile(objectPath, 'damaged')
+    const corrupt = await pkg.readProjection()
+    expect(corrupt.commits[0]?.status).toBe('blocked')
+    expect(corrupt.contents.find(item => item.digest === digest)?.status).toBe('corrupt')
+
+    // Simulate the storage provider re-fetching the immutable object from another verified copy.
+    await rm(objectPath)
+    expect(await pkg.putObject(bytes)).toEqual({ status: 'written', digest })
+    const repaired = await pkg.readProjection()
+    expect(repaired.commits[0]?.status).toBe('ready')
+    expect(repaired.contents.find(item => item.digest === digest)?.status).toBe('available')
+  })
+
   it('lists real matter package directories in stable order and ignores non-directories', async () => {
     const { workspace, deviceRoot, store } = await rootsForTest()
     expect(await store.listMatterIds()).toEqual([])

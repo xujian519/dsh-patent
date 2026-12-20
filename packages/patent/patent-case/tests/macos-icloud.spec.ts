@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { PatentCaseProtocolError } from '../src/error.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
+import { canonicalDigest, contentDigest } from '../src/protocol.ts'
 import type {
   DarwinFileCoordinator,
   DarwinResourceFacts,
@@ -204,6 +205,7 @@ describe('macOS iCloud file system', () => {
     coordinator.resourceFacts = {
       ...LOCAL_FACTS,
       isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
       hasUnresolvedConflicts: true,
     }
     await expect(files.readFile(path)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
@@ -235,10 +237,16 @@ describe('macOS iCloud file system', () => {
     await writeFile(workspaceCopy, 'workspace copy')
     await writeFile(versionPath, 'system version')
     const files = new MacOsIcloudFileSystem(directory, 'darwin')
-    coordinator.resourceFacts = { ...LOCAL_FACTS, isUbiquitous: true, hasUnresolvedConflicts: true }
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+      hasUnresolvedConflicts: true,
+    }
     coordinator.resourceFactsByPath.set(workspaceCopy, {
       ...LOCAL_FACTS,
       isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
       hasUnresolvedConflicts: false,
     })
     await expect(files.readFileConflict({ kind: 'workspace-relative', relativePath: 'draft conflict.md' }))
@@ -353,6 +361,145 @@ describe('macOS iCloud file system', () => {
     expect(await store.listMatterIds()).toEqual([matterId])
   })
 
+  it('projects a not-yet-downloaded object as waiting content instead of failing the package read', async () => {
+    const directory = await root()
+    const staging = await root()
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    }
+    const store = new LocalCasePackageStore(directory, staging, files)
+    const matterId = brandString<MatterId>(matter)
+    const pkg = store.open(matterId)
+    const producer = {
+      kind: 'service',
+      id: 'patent-case',
+      version: '0.3.0',
+      actorName: '测试用户',
+      actorId: 'actor_11111111111111111111111111111111',
+      deviceId: 'device_22222222222222222222222222222222',
+    } as const
+    const base = { schemaVersion: 1, createdAt: '2026-12-21T00:00:00.000Z', producer }
+    const resourceId = 'resource_11111111111111111111111111111111'
+    const revisionId = 'revision_11111111111111111111111111111111'
+    const bootstrap = {
+      ...base,
+      kind: 'case.bootstrap',
+      body: {
+        matterId,
+        source: { kind: 'new' },
+        operationId: 'operation_11111111111111111111111111111111',
+      },
+    }
+    const resource = {
+      ...base,
+      kind: 'case.resource',
+      body: {
+        resourceId,
+        scope: 'shared',
+        domainType: 'patent-writing',
+        operationId: 'operation_22222222222222222222222222222222',
+      },
+    }
+    const bytes = new TextEncoder().encode('claims')
+    const digest = contentDigest(bytes)
+    const revision = {
+      ...base,
+      kind: 'case.revision',
+      body: {
+        revisionId,
+        resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: digest,
+        mediaType: 'text/plain',
+        byteLength: bytes.byteLength,
+        domainRecordIds: [],
+      },
+    }
+    const commit = {
+      ...base,
+      kind: 'case.commit',
+      body: {
+        operationId: 'operation_33333333333333333333333333333333',
+        parentCommitIds: [],
+        revisions: [{ resourceId, revisionId }],
+        recordRefs: [canonicalDigest(revision)],
+        restrictionGeneration: 0,
+      },
+    }
+    await pkg.putObject(bytes)
+    await pkg.putRecord(bootstrap)
+    await pkg.putRecord(resource)
+    await pkg.putRecord(revision)
+    await pkg.publishCommit(commit)
+
+    const objectPath = join(await realpath(pkg.root), 'objects', 'sha256', digest.slice(7, 9), digest.slice(9))
+    coordinator.resourceFactsByPath.set(objectPath, {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusNotDownloaded',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    })
+    const waiting = await pkg.readProjection()
+    expect(waiting.commits[0]?.status).toBe('waiting')
+    expect(waiting.contents.find(item => item.digest === digest)?.status).toBe('waiting')
+
+    coordinator.resourceFactsByPath.set(objectPath, {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    })
+    const ready = await pkg.readProjection()
+    expect(ready.commits[0]?.status).toBe('ready')
+    expect(ready.contents.find(item => item.digest === digest)?.status).toBe('available')
+
+    const revisionPath = join(
+      await realpath(pkg.root),
+      'records',
+      'case.revision',
+      `${canonicalDigest(revision).slice(7)}.json`,
+    )
+    coordinator.resourceFactsByPath.set(revisionPath, {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusNotDownloaded',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    })
+    const waitingRecord = await pkg.readProjection()
+    expect(waitingRecord.commits[0]?.status).toBe('waiting')
+    coordinator.resourceFactsByPath.set(revisionPath, {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    })
+
+    coordinator.readPath = (path) => {
+      if (path.endsWith('.json')) throw new Error('record read failed')
+      return path
+    }
+    await expect(pkg.readProjection()).rejects.toThrow('record read failed')
+    let objectReadAttempts = 0
+    coordinator.readPath = (path) => {
+      if (path.includes('objects') && path.endsWith(digest.slice(9))) {
+        objectReadAttempts += 1
+        throw new Error('object read failed')
+      }
+      return path
+    }
+    await expect(pkg.readProjection()).rejects.toThrow('object read failed')
+    expect(objectReadAttempts).toBeGreaterThan(0)
+  })
+
   it('maps every provider download status and keeps remote availability unconfirmed', async () => {
     const directory = await root()
     const file = join(directory, 'file.txt')
@@ -407,5 +554,143 @@ describe('macOS iCloud file system', () => {
     }
     expect((await files.requestDownload(file)).outcome).toBe('requested')
     expect(relative(await realpath(directory), coordinator.requested[0] ?? '')).toBe('file.txt')
+  })
+
+  it('waits for on-demand download and reads only after the provider reports current content', async () => {
+    const directory = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'placeholder bytes')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusNotDownloaded',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    }
+
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'CONTENT_WAITING' })
+    expect((await files.inspectTransfer(file)).state).toBe('waiting-for-download')
+    const requested = await files.requestDownload(file)
+    expect(requested).toMatchObject({
+      outcome: 'requested',
+      observation: {
+        state: 'waiting-for-download',
+        remoteAvailability: 'unconfirmed',
+      },
+    })
+    expect(relative(await realpath(directory), coordinator.requested[0] ?? '')).toBe('file.txt')
+
+    await writeFile(file, 'complete downloaded bytes')
+    coordinator.resourceFacts = {
+      ...coordinator.resourceFacts,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+    }
+    expect(new TextDecoder().decode(await files.readFile(file))).toBe('complete downloaded bytes')
+  })
+
+  it('rejects stale downloaded content until the provider reports a current item', async () => {
+    const directory = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'stale bytes')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusDownloaded',
+      isDownloading: false,
+      hasUnresolvedConflicts: false,
+    }
+
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'CONTENT_WAITING' })
+    expect((await files.inspectTransfer(file)).state).toBe('downloaded-stale')
+    expect((await files.requestDownload(file)).outcome).toBe('requested')
+
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, isUbiquitous: null }
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'CONTENT_WAITING' })
+  })
+
+  it('keeps local files readable after account sign-out without claiming or requesting sync', async () => {
+    const directory = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'offline local bytes')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = LOCAL_FACTS
+
+    expect(await files.inspectTransfer(file)).toMatchObject({
+      state: 'local-only',
+      remoteAvailability: 'unconfirmed',
+    })
+    expect((await files.requestDownload(file)).outcome).toBe('local-only')
+    expect(coordinator.requested).toEqual([])
+    expect(new TextDecoder().decode(await files.readFile(file))).toBe('offline local bytes')
+  })
+
+  it('leaves no published file or staged temporary when publication reports no space', async () => {
+    const directory = await root()
+    const staging = await root()
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    const object = join(directory, '_patent-case', 'packages', matter, 'objects', 'object')
+    let creates = 0
+    coordinator.createPath = (path) => {
+      creates += 1
+      if (creates === 2) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+      return path
+    }
+
+    await expect(files.publishImmutableFile(object, 'complete bytes', staging)).rejects.toMatchObject({ code: 'ENOSPC' })
+    expect(await files.inspectPath(object)).toBe('missing')
+    expect(await readdir(staging)).toEqual([])
+  })
+
+  it('fails closed after the selected root moves or is replaced instead of recreating it', async () => {
+    const parent = await root()
+    const directory = join(parent, 'case-root')
+    const moved = join(parent, 'moved-root')
+    const staging = await root()
+    await mkdir(directory)
+    const file = join(directory, 'draft.md')
+    await writeFile(file, 'synthetic')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    expect(new TextDecoder().decode(await files.readFile(file))).toBe('synthetic')
+
+    await rename(directory, moved)
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(files.publishImmutableFile(
+      join(directory, '_patent-case', 'packages', matter, 'objects', 'object'),
+      'complete bytes',
+      staging,
+    )).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readdir(moved)).toEqual(['draft.md'])
+
+    await writeFile(directory, 'replacement file')
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await rm(directory)
+    await symlink(moved, directory)
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await rm(directory)
+    await mkdir(directory)
+    await expect(files.publishImmutableFile(
+      join(directory, '_patent-case', 'packages', matter, 'objects', 'object'),
+      'complete bytes',
+      staging,
+    )).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    expect(await readdir(directory)).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('fails closed when the selected root becomes uninspectable', async () => {
+    const parent = await root()
+    const directory = join(parent, 'case-root')
+    await mkdir(directory)
+    await writeFile(join(directory, 'draft.md'), 'synthetic')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+
+    await chmod(parent, 0o000)
+    try {
+      await expect(files.readFile(join(directory, 'draft.md'))).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    } finally {
+      await chmod(parent, 0o700)
+    }
   })
 })

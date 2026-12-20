@@ -92,6 +92,10 @@ function isMissingPath(error: unknown): boolean {
   return isENOENT(error) || (error instanceof PatentCaseProtocolError && error.code === 'REFERENCE_MISSING')
 }
 
+function isContentWaiting(error: unknown): boolean {
+  return error instanceof PatentCaseProtocolError && error.code === 'CONTENT_WAITING'
+}
+
 const NODE_CASE_FILE_SYSTEM: CasePackageFileSystem = {
   async readFile(path) {
     return readFile(path)
@@ -366,7 +370,13 @@ export class LocalCasePackage {
       }
       const stem = entry.name.slice(0, -'.json'.length)
       const id = DIGEST_HEX.test(stem) ? `sha256:${stem}` : stem
-      const bytes = await this.files.readFile(join(directory, entry.name))
+      let bytes: Uint8Array
+      try {
+        bytes = await this.files.readFile(join(directory, entry.name))
+      } catch (error) {
+        if (isContentWaiting(error)) continue
+        throw error
+      }
       records.push({ id, text: decodeUtf8(bytes) })
       files.push({ relativePath: relative, bytes })
     }
@@ -393,7 +403,13 @@ export class LocalCasePackage {
             continue
           }
           const relativePath = `objects/sha256/${shard.name}/${object.name}`
-          const bytes = await this.files.readFile(join(this.root, 'objects', 'sha256', shard.name, object.name))
+          let bytes: Uint8Array
+          try {
+            bytes = await this.files.readFile(join(this.root, 'objects', 'sha256', shard.name, object.name))
+          } catch (error) {
+            if (isContentWaiting(error)) continue
+            throw error
+          }
           const digest = brandString<Digest>(`sha256:${shard.name}${object.name}`)
           contents.push({
             digest,

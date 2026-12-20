@@ -1,0 +1,33 @@
+{
+  "probe": "dsh-patent-icloud-acceptance/v1",
+  "step": "verify-fork",
+  "passed": true,
+  "evidenceEligible": true,
+  "runId": "dsh-20261221-d8c1d4e2",
+  "matterId": "matter_ffabc01cd4435c37bd45df9c6fe98505",
+  "role": "a",
+  "checkedAt": "2026-12-20T21:32:02.475Z",
+  "platform": "darwin",
+  "osRelease": "27.3.0",
+  "node": "v24.22.3",
+  "rootTransfer": {
+    "state": "system-reported-uploaded",
+    "remoteAvailability": "unconfirmed"
+  },
+  "result": {
+    "commonCommitDigest": "sha256:cbb0bdd9ca8310ffb80d3bb08644804857d1c89e0f6fab72b9b14f5e3ed4d880",
+    "branches": [
+      {
+        "revisionId": "revision_ee76598ec1e8a6ca1db64792e63b1faf",
+        "commitDigest": "sha256:916c9995a31979cc0d2fc8815822955f6fc23322de4fb42de3d0ee49888f3d8e",
+        "snapshotDigest": "sha256:447344dd8ccd94cb7f135c7904b24a47da92e087a4195598567b48f9b3982741"
+      },
+      {
+        "revisionId": "revision_c8faf63eee04b76c4a5722dfa756bc6c",
+        "commitDigest": "sha256:8589eeb419e523115c3325b59eae285a0952a4ac8513392a8894daaf9d8510a8",
+        "snapshotDigest": "sha256:f2ae0525bfb016831f1649174f69571025ef2d342b47cc7ee421b56f0ca1c8ad"
+      }
+    ],
+    "requiresResolution": true
+  }
+}

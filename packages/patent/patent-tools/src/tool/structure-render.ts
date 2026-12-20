@@ -251,8 +251,8 @@ export async function applyViewLineStyles(args: {
 }
 
 /**
- * 视图落版缩放（未落版时为 1）：自动中心线的冲突净距在落版后会按该比例缩小，
- * 预落版检查需要按 `1 / min(1, pageScale)` 放大有效净距。
+ * 视图落版缩放（未落版时为 1）：自动中心线的文字净距与共线重叠阈值都以落版后的
+ * 物理毫米判定，预落版检查按 pageScale 折算阈值。
  */
 function viewPageScale(run: StructureRun, drawingSvg: string): number {
   if (run.targetOffice === undefined) return 1
@@ -296,6 +296,7 @@ export async function applyViewCenterlines(args: {
       if (manual.length === 0 && !autoForView) continue
       const path = resolve(run.cwd, view.path)
       const original = await readFile(path, 'utf8')
+      const pageScale = autoForView ? viewPageScale(run, original) : 1
       const result = resolveAutoViewCenterlines({
         svg: original,
         figureNumber: figure.figureNumber,
@@ -306,7 +307,10 @@ export async function applyViewCenterlines(args: {
         manualCenterlines: manual,
         autoCenterlines: run.autoCenterlines,
         ...(autoForView
-          ? { textClearanceMm: DEFAULT_AUTO_CENTERLINE_TEXT_CLEARANCE_MM / Math.min(1, viewPageScale(run, original)) }
+          ? {
+            textClearanceMm: DEFAULT_AUTO_CENTERLINE_TEXT_CLEARANCE_MM / pageScale,
+            centerlineOverlapScale: pageScale,
+          }
           : {}),
       })
       warnings.push(...result.warnings)

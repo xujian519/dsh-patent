@@ -804,8 +804,8 @@ function centerlineCrossesLeaderFinding(
   }
 }
 
-/** 两条线段共线重叠的长度（毫米）；不平行或间距超过 0.05 毫米时为 0。 */
-function collinearOverlapLength(first: Segment, second: Segment): number {
+/** 两条线段共线重叠的长度（毫米）；不平行或间距超过容差时为 0。 */
+function collinearOverlapLength(first: Segment, second: Segment, axisToleranceMm: number): number {
   const firstX = first.x2 - first.x1
   const firstY = first.y2 - first.y1
   const firstLength = Math.hypot(firstX, firstY)
@@ -819,8 +819,8 @@ function collinearOverlapLength(first: Segment, second: Segment): number {
   const otherY = secondY / secondLength
   if (Math.abs(unitX * otherY - unitY * otherX) > 1e-3) return 0
   const perpendicular = (x: number, y: number): number => Math.abs((x - first.x1) * unitY - (y - first.y1) * unitX)
-  if (perpendicular(second.x1, second.y1) > AXIS_TOLERANCE_MM
-    || perpendicular(second.x2, second.y2) > AXIS_TOLERANCE_MM) return 0
+  if (perpendicular(second.x1, second.y1) > axisToleranceMm
+    || perpendicular(second.x2, second.y2) > axisToleranceMm) return 0
   const along = (x: number, y: number): number => (x - first.x1) * unitX + (y - first.y1) * unitY
   const secondStart = along(second.x1, second.y1)
   const secondEnd = along(second.x2, second.y2)
@@ -835,17 +835,21 @@ function collinearOverlapLength(first: Segment, second: Segment): number {
  * 相交不算重叠。
  * @param centerlines - 中心线线段（已展开虚线段）。
  * @param solids - 非中心线、非端子的描边线段。
+ * @param overlapScale - 后续缩放倍数（如落版 pageScale）：重叠长度与共线间距阈值按 1/该值折算。
  * @returns 一条汇总发现；无重叠时 undefined。
  */
 function centerlineOverlapFinding(
   centerlines: readonly Segment[],
   solids: readonly Segment[],
+  overlapScale: number,
 ): RenderCheckFinding | undefined {
+  const minOverlapMm = OVERLAP_MIN_MM / overlapScale
+  const axisToleranceMm = AXIS_TOLERANCE_MM / overlapScale
   let count = 0
   let sample: readonly [Segment, Segment] | undefined
   for (const line of centerlines) {
     for (const solid of solids) {
-      if (collinearOverlapLength(line, solid) <= OVERLAP_MIN_MM) continue
+      if (collinearOverlapLength(line, solid, axisToleranceMm) <= minOverlapMm) continue
       count += 1
       sample ??= [line, solid]
       break
@@ -1309,7 +1313,9 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
  * {@link DEFAULT_TEXT_CLEARANCE_MM}，`0` 关闭该判据）；`minSheetFillRatio` 为版面
  * 利用率下限（0–1，省略或 `0` 关闭该判据，命中只报提示级发现）；`labelGapMm` 为
  * 引线端到标号文字框边的源图净距（毫米），给出后按 `labelGapToleranceMm`
- * （缺省 {@link DEFAULT_LABEL_GAP_TOLERANCE_MM}）判定并报告 `label-gap`。
+ * （缺省 {@link DEFAULT_LABEL_GAP_TOLERANCE_MM}）判定并报告 `label-gap`；
+ * `centerlineOverlapScale` 为预落版检查模拟的后续缩放倍数（缺省 1），中心线共线
+ * 重叠与共线间距阈值按 1/该值折算。
  * @returns 量测值与发现的问题。
  * @throws SvgAnnotateError 输入未通过 {@link assertSafeSvg} 时。
  */
@@ -1322,6 +1328,7 @@ export function checkFigureRendering(
     minSheetFillRatio?: number
     labelGapMm?: number
     labelGapToleranceMm?: number
+    centerlineOverlapScale?: number
   } = {},
 ): RenderCheckReport {
   assertSafeSvg(svg, options.maxBytes ?? DEFAULT_SVG_MAX_BYTES)
@@ -1439,7 +1446,11 @@ export function checkFigureRendering(
     terminalPolys,
   )
   if (centerlineCrossing !== undefined) findings.push(centerlineCrossing)
-  const centerlineOverlap = centerlineOverlapFinding(centerlinePieces, solidSegments)
+  const centerlineOverlap = centerlineOverlapFinding(
+    centerlinePieces,
+    solidSegments,
+    options.centerlineOverlapScale ?? 1,
+  )
   if (centerlineOverlap !== undefined) findings.push(centerlineOverlap)
   const ink = inkOutsideCanvas(scan)
   if (ink !== undefined) findings.push(ink)

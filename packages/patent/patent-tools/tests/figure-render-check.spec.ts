@@ -2148,4 +2148,44 @@ describe('中心线冲突判据：centerline-crosses-leader 与 centerline-overl
     ].join('\n')))
     expect(report.findings.filter(finding => finding.check.startsWith('centerline-'))).toEqual([])
   })
+
+  it('stroke-dasharray 画出的中心线仍按虚线段判定共线重叠', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline">'
+        + '<line x1="20" y1="20" x2="60" y2="20" stroke-width="0.13" stroke-dasharray="8 2 0.4 2"/>'
+        + '</g>',
+      '<line x1="30" y1="20" x2="50" y2="20" stroke="#000000" stroke-width="0.35"/>',
+    ].join('\n')))
+    expect(report.findings.map(finding => finding.check)).toContain('centerline-overlap')
+  })
+
+  it('开放式端子轮廓不按闭合多边形处理，线段相交仍报中心线冲突', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline"><line x1="20" y1="20" x2="80" y2="20" stroke-width="0.13"/></g>',
+      '<line x1="50" y1="10" x2="50" y2="30" stroke="#000000" stroke-width="0.3" data-dsh-role="terminal"/>',
+    ].join('\n')))
+    expect(report.findings.map(finding => finding.check)).toContain('centerline-crosses-leader')
+  })
+
+  it('零长线段不触发中心线重叠且连续共线合并跳过退化段', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline">'
+        + '<line x1="20" y1="20" x2="20" y2="20" stroke-width="0.13"/>'
+        + '<line x1="20" y1="20" x2="40" y2="20" stroke-width="0.13"/>'
+        + '</g>',
+      '<line x1="30" y1="20" x2="30.1" y2="20" stroke="#000000" stroke-width="0.35"/>',
+      '<path d="M 60 20 L 60 20 L 70 20"/>',
+    ].join('\n')))
+    expect(report.findings.filter(finding => finding.check === 'centerline-overlap')).toEqual([])
+  })
+
+  it('centerlineOverlapScale 按后续缩放倍数折算共线重叠阈值', () => {
+    const body = [
+      '<g data-dsh-role="centerline"><line x1="20" y1="20" x2="60" y2="20" stroke-width="0.13"/></g>',
+      '<line x1="30" y1="20" x2="30.15" y2="20" stroke="#000000" stroke-width="0.35"/>',
+    ].join('\n')
+    expect(checkFigureRendering(svg(body)).findings.map(finding => finding.check)).not.toContain('centerline-overlap')
+    expect(checkFigureRendering(svg(body), { centerlineOverlapScale: 2 }).findings.map(finding => finding.check))
+      .toContain('centerline-overlap')
+  })
 })

@@ -364,6 +364,9 @@ function assertManifestCylinders(view: StructureManifestView, modelPaths: readon
   }
   for (const [index, cylinder] of view.cylinders.entries()) {
     const item = `${where}[${String(index)}]`
+    if (!isRecord(cylinder)) {
+      throw new PatentToolError('tool_execution_failed', `${item} 必须是对象`, { tool: 'generate_structure_figure' })
+    }
     if (typeof cylinder.featureId !== 'string' || cylinder.featureId.trim() === '') {
       throw new PatentToolError('tool_execution_failed', `${item} 的 featureId 必须是非空字符串`, { tool: 'generate_structure_figure' })
     }

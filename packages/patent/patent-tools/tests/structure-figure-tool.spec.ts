@@ -1802,17 +1802,164 @@ describe('generate_structure_figure 自动中心线', () => {
     }
   })
 
-  it('manifest cylinders 非法字段 fail loud', async () => {
+  it.each([
+    ['cylinders 非数组', 'bad', 'cylinders 不是数组'],
+    ['条目非对象', [null], '必须是对象'],
+    ['featureId 非字符串', [{ ...CYLINDER, featureId: 1 }], 'featureId 必须是非空字符串'],
+    ['featureId 空白', [{ ...CYLINDER, featureId: '  ' }], 'featureId 必须是非空字符串'],
+    ['model 非整数', [{ ...CYLINDER, model: 0.5 }], 'model 下标非法'],
+    ['model 负数', [{ ...CYLINDER, model: -1 }], 'model 下标非法'],
+    ['model 越界', [{ ...CYLINDER, model: 1 }], 'model 下标非法'],
+    ['role 非法', [{ ...CYLINDER, role: 'cone' }], 'role 非法'],
+    ['axis 非数组', [{ ...CYLINDER, axis: 'x' }], 'axis 必须是三个有限数'],
+    ['axis 长度错误', [{ ...CYLINDER, axis: [0, 0] }], 'axis 必须是三个有限数'],
+    ['axis 含非有限数', [{ ...CYLINDER, axis: [0, 0, 'x'] }], 'axis 必须是三个有限数'],
+    ['center3d 非数组', [{ ...CYLINDER, center3d: 'x' }], 'center3d 必须是三个有限数'],
+    ['center3d 长度错误', [{ ...CYLINDER, center3d: [0, 0] }], 'center3d 必须是三个有限数'],
+    ['center3d 含非有限数', [{ ...CYLINDER, center3d: [0, 0, 'x'] }], 'center3d 必须是三个有限数'],
+    ['diameter 非数', [{ ...CYLINDER, diameter: 'x' }], 'diameter 必须是正有限数'],
+    ['diameter 非正', [{ ...CYLINDER, diameter: 0 }], 'diameter 必须是正有限数'],
+    ['axialLength 非数', [{ ...CYLINDER, axialLength: 'x' }], 'axialLength 必须是正有限数'],
+    ['axialLength 非正', [{ ...CYLINDER, axialLength: 0 }], 'axialLength 必须是正有限数'],
+    ['axialRange 非数组', [{ ...CYLINDER, axialRange: 'x' }], 'axialRange 必须是两个有限数'],
+    ['axialRange 长度错误', [{ ...CYLINDER, axialRange: [0] }], 'axialRange 必须是两个有限数'],
+    ['axialRange 含非有限数', [{ ...CYLINDER, axialRange: [0, 'x'] }], 'axialRange 必须是两个有限数'],
+    ['center2d 非数组', [{ ...CYLINDER, center2d: 'x' }], 'center2d 必须是 null 或两个有限数'],
+    ['center2d 长度错误', [{ ...CYLINDER, center2d: [0] }], 'center2d 必须是 null 或两个有限数'],
+    ['center2d 含非有限数', [{ ...CYLINDER, center2d: [0, 'x'] }], 'center2d 必须是 null 或两个有限数'],
+    ['axis2d 非数组', [{ ...CYLINDER, axis2d: 'x' }], 'axis2d 必须是 null 或两个有限数'],
+    ['axis2d 长度错误', [{ ...CYLINDER, axis2d: [0] }], 'axis2d 必须是 null 或两个有限数'],
+    ['axis2d 含非有限数', [{ ...CYLINDER, axis2d: [0, 'x'] }], 'axis2d 必须是 null 或两个有限数'],
+    ['centerlines 非数组', [{ ...CYLINDER, centerlines: 'x' }], 'centerlines 必须是数组'],
+    ['retryCenterlines 非数组', [{ ...CYLINDER, retryCenterlines: 'x' }], 'retryCenterlines 必须是数组'],
+    ['centerline 起点非有限数组', [{ ...CYLINDER, centerlines: [{ from: [0, 'x'], to: [0, 0] }] }], 'from/to 必须是两个有限数'],
+    ['centerline 起点长度错误', [{ ...CYLINDER, centerlines: [{ from: [0], to: [0, 0] }] }], 'from/to 必须是两个有限数'],
+    ['centerline 终点非有限数组', [{ ...CYLINDER, centerlines: [{ from: [0, 0], to: ['x', 0] }] }], 'from/to 必须是两个有限数'],
+    ['centerline 终点长度错误', [{ ...CYLINDER, centerlines: [{ from: [0, 0], to: [0] }] }], 'from/to 必须是两个有限数'],
+    ['visibleInView 非布尔', [{ ...CYLINDER, visibleInView: 'yes' }], 'visibleInView 必须是布尔值'],
+  ])('manifest cylinders 非法字段 fail loud：%s', async (_label, cylinders, needle) => {
     const dir = tempDir()
     try {
-      const bad = { ...CYLINDER, axialRange: [0] }
       const { result } = await run(dir, {
         model_path: writeModel(dir, 'bad.step'),
         views: ['top'],
         persist_index: false,
-      }, { cylinders: [bad] })
+      }, { cylinders })
       expect(result.isError).toBe(true)
-      expect(result.content.map(block => block.text ?? '').join('')).toContain('axialRange 必须是两个有限数')
+      expect(text(result)).toContain(needle)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('合法边界：null model/center2d、数组 axis2d 与缺省 visibleInView 均接受并汇总多直径', async () => {
+    const dir = tempDir()
+    try {
+      const noVisible = {
+        featureId: 'm0-c2',
+        model: null,
+        role: 'shaft',
+        axis: [0, 0, -1],
+        center3d: [-20, 0, 4],
+        diameter: 12,
+        axialLength: 8,
+        axialRange: [-4, 4],
+        center2d: null,
+        axis2d: [1, 0],
+        centerlines: [{ from: [-29, 0], to: [-11, 0] }],
+        retryCenterlines: [],
+      }
+      const { result } = await run(dir, {
+        model_path: writeModel(dir, 'boundary.step'),
+        views: ['top'],
+        persist_index: false,
+      }, { cylinders: [CYLINDER, noVisible] })
+      expect(result.isError).toBe(false)
+      expect(result.value.cylinderSummary).toMatchObject({
+        throughHoles: 1,
+        shafts: 1,
+        diameters: [10, 12],
+        drawn: 2,
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('零圆柱摘要与关闭自动中心线文案', async () => {
+    const dir = tempDir()
+    try {
+      const model = writeModel(dir, 'empty.step')
+      const emptyOn = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        reuse: false,
+      }, { cylinders: [] })
+      expect(emptyOn.result.isError).toBe(false)
+      expect(emptyOn.result.value.cylinderSummary).toMatchObject({
+        autoCenterlines: true,
+        throughHoles: 0,
+        blindHoles: 0,
+        shafts: 0,
+        diameters: [],
+        drawn: 0,
+      })
+      expect(text(emptyOn.result)).toContain('未识别到圆柱特征。')
+      expect(text(emptyOn.result)).toContain('自动中心线：绘制 0 组')
+      const emptyOff = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        reuse: false,
+        auto_centerlines: false,
+      }, { cylinders: [] })
+      expect(text(emptyOff.result)).toContain('未识别到圆柱特征。')
+      expect(text(emptyOff.result)).not.toContain('未开启自动中心线')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('部署默认 autoCenterlines 非布尔值时 fail loud', async () => {
+    const dir = tempDir()
+    try {
+      const { result } = await run(dir, {
+        model_path: writeModel(dir, 'bad-default.step'),
+        views: ['top'],
+        persist_index: false,
+      }, {
+        deps: { defaultAutoCenterlines: 'yes' as never },
+        cylinders: [CYLINDER],
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('auto_centerlines 必须是布尔值')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('落版缩放换算自动中心线冲突阈值（有图号与不编号两种法域）', async () => {
+    const dir = tempDir()
+    try {
+      const model = writeModel(dir, 'layout.step')
+      const cnipa = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        target_office: 'cnipa',
+      }, { cylinders: [CYLINDER] })
+      expect(cnipa.result.isError).toBe(false)
+      expect(cnipa.result.value.cylinderSummary).toMatchObject({ drawn: 1 })
+      const pct = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        target_office: 'pct',
+        figure_count: 1,
+      }, { cylinders: [CYLINDER] })
+      expect(pct.result.isError).toBe(false)
+      expect(pct.result.value.cylinderSummary).toMatchObject({ drawn: 1 })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

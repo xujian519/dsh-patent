@@ -241,7 +241,7 @@
 ## 8. P5：专利域 3D 建模入口（已裁决：路线 A）
 
 - 裁决：采用路线 A —— 外部 dsh-cad-studio 作为建模作者端，导出 STEP/BREP 进入案卷目录，本仓 `generate_structure_figure` 消费出图；路线 B（仓内自建建模工具）不立项。触发再评估路线 B 的硬需求：部署环境不能安装第三方插件，或必须对建模源（特征 JSON、版本）做仓内内容寻址与证据绑定/复现。
-- 路线 A 工作流（只补文档与技能，不改代码）：建模 → `cad_studio_measure`/`cad_studio_check` 校核 → `cad_studio_export` 把 STEP/BREP 写到案卷目录（建议同时保留 `cad-models/*.json` 建模源副本或记录插件版本作为 provenance）→ 本仓 `generate_structure_figure` 出结构线稿、件号、局部放大、中心线、落版与复核。合规提示写明 `cad_studio_sheet` 仅作内部工程图校核，不作说明书附图提交（图框/标题栏/尺寸/BOM/球标/文字标注不合 CNIPA 4.3）。
+- 路线 A 工作流（只补文档与技能，不改代码）：建模 → `cad_studio_measure`/`cad_studio_check` 校核 → `cad_studio_export` 把 STEP/BREP 写到案卷目录（建议同时保留 `cad-models/*.json` 建模源副本或记录插件版本作为建模源留档）→ 本仓 `generate_structure_figure` 出结构线稿、件号、局部放大、中心线、落版与复核。合规提示写明 `cad_studio_sheet` 仅作内部工程图校核，不作说明书附图提交（图框/标题栏/尺寸/BOM/球标/文字标注不合 CNIPA 4.3）。
 - 证据链：`mechanical.structure`/`mechanical.assembly` 求解器已把结构模型文件摘要写入 `PdirDocument.sources` 与 `figureSourceDigest`，STEP/BREP 进入案卷即可沿用现有 PDIR 求解、证据与成文绑定链；自动中心线是否开启作为 PDIR 载荷字段随审批与制品摘要绑定，变更会正确使旧审批/旧制品失效。修改落在 `patent-workspace-layout`、`patent-team-composition`、`patent-document-polish`、`patent-quality-gate` 等技能的附图步骤与 `docs/subsystems/patent-figures.md` 及其中文配对。
 - 路线 B（不立项，保留设计备忘）：若将来出现上述硬需求，再评估在 `patent-tools` 增加默认关闭的受控建模工具：最小特征集（box / cylinder / extrude / revolve / fuse / cut / fillet / chamfer / shell / pattern + 参数与简单草图）、产物 STEP/BREP 进案卷 artifacts、逐部件/逐特征 `EvidenceRef`（C7）、解析体积/包围盒断言与选择器失败可见等测试；不在本轮实施。
 

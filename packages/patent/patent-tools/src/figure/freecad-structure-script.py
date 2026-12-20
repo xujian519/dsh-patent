@@ -1200,46 +1200,64 @@ def _detect_faces(shape, model_index, warnings):
     return raw
 
 
+def _merge_feature_into(existing, feature):
+    """把可与 existing 合并的 feature 并入 existing；不能合并时返回 False。"""
+    if existing["role"] != feature["role"]:
+        return False
+    existing_axis = existing["axis"]
+    dot_value = existing_axis.dot(feature["axis"])
+    if abs(dot_value) < CYLINDER_AXIS_PARALLEL_MIN:
+        return False
+    delta = feature["center3d"] - existing["center3d"]
+    perpendicular = delta - existing_axis * delta.dot(existing_axis)
+    if perpendicular.Length > CYLINDER_AXIS_DISTANCE_TOLERANCE:
+        return False
+    if abs(existing["radius"] - feature["radius"]) > CYLINDER_RADIUS_TOLERANCE:
+        return False
+    offset = delta.dot(existing_axis)
+    low, high = existing["axial_range"]
+    if dot_value >= 0:
+        feature_low = offset + feature["axial_range"][0]
+        feature_high = offset + feature["axial_range"][1]
+    else:
+        feature_low = offset - feature["axial_range"][1]
+        feature_high = offset - feature["axial_range"][0]
+    if feature_low > high + CYLINDER_AXIAL_GAP_TOLERANCE:
+        return False
+    if feature_high < low - CYLINDER_AXIAL_GAP_TOLERANCE:
+        return False
+    new_low = min(low, feature_low)
+    new_high = max(high, feature_high)
+    midpoint = (new_low + new_high) / 2.0
+    existing["center3d"] = existing["center3d"] + existing_axis * midpoint
+    existing["axial_range"] = [new_low - midpoint, new_high - midpoint]
+    existing["axial_length"] = new_high - new_low
+    return True
+
+
 def _merge_model_features(features):
-    """同一模型内合并同轴同径且轴向区间相接/重叠的拆面特征。"""
+    """同一模型内合并同轴同径且轴向区间相接/重叠的拆面特征（传递合并）。"""
     merged = []
     for feature in features:
         target = None
         for existing in merged:
-            if existing["role"] != feature["role"]:
-                continue
-            existing_axis = existing["axis"]
-            dot_value = existing_axis.dot(feature["axis"])
-            if abs(dot_value) < CYLINDER_AXIS_PARALLEL_MIN:
-                continue
-            delta = feature["center3d"] - existing["center3d"]
-            perpendicular = delta - existing_axis * delta.dot(existing_axis)
-            if perpendicular.Length > CYLINDER_AXIS_DISTANCE_TOLERANCE:
-                continue
-            if abs(existing["radius"] - feature["radius"]) > CYLINDER_RADIUS_TOLERANCE:
-                continue
-            offset = delta.dot(existing_axis)
-            low, high = existing["axial_range"]
-            if dot_value >= 0:
-                feature_low = offset + feature["axial_range"][0]
-                feature_high = offset + feature["axial_range"][1]
-            else:
-                feature_low = offset - feature["axial_range"][1]
-                feature_high = offset - feature["axial_range"][0]
-            if feature_low > high + CYLINDER_AXIAL_GAP_TOLERANCE:
-                continue
-            if feature_high < low - CYLINDER_AXIAL_GAP_TOLERANCE:
-                continue
-            new_low = min(low, feature_low)
-            new_high = max(high, feature_high)
-            midpoint = (new_low + new_high) / 2.0
-            existing["center3d"] = existing["center3d"] + existing_axis * midpoint
-            existing["axial_range"] = [new_low - midpoint, new_high - midpoint]
-            existing["axial_length"] = new_high - new_low
-            target = existing
-            break
+            if _merge_feature_into(existing, feature):
+                target = existing
+                break
         if target is None:
             merged.append(feature)
+            continue
+        # 扩展后的 target 可能与新相邻的其他拆面接通，反复合并直到稳定。
+        changed = True
+        while changed:
+            changed = False
+            for existing in list(merged):
+                if existing is target:
+                    continue
+                if _merge_feature_into(target, existing):
+                    merged.remove(existing)
+                    changed = True
+                    break
     return merged
 
 

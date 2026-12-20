@@ -845,17 +845,18 @@ export async function solveFreeCadProjection(
           from: [line.from[0], line.from[1]] as [number, number],
           to: [line.to[0], line.to[1]] as [number, number],
         }))
+    const cylinders = manifestView.cylinders ?? []
     let acceptedAutoLines: StructureCenterline[] = []
     if (manifestView.kind === 'view'
       && payload.exploded !== true
-      && (manifestView.cylinders?.length ?? 0) > 0) {
+      && cylinders.length > 0) {
       const autoCenterlines = resolveAutoViewCenterlines({
         svg: svgText,
         figureNumber: figure.number,
         viewName: manifestView.name,
         viewKind: manifestView.kind,
         exploded: false,
-        cylinders: manifestView.cylinders ?? [],
+        cylinders,
         manualCenterlines,
         autoCenterlines: payload.autoCenterlines === true,
       })

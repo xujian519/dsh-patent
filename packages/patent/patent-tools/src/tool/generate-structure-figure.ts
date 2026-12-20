@@ -525,7 +525,7 @@ function summarizeCylinders(
       for (const cylinder of view.cylinders) {
         const modelPath = cylinder.model === null
           ? null
-          : (figure.manifest.modelPaths[cylinder.model] ?? null)
+          : figure.manifest.modelPaths[cylinder.model]
         const key = JSON.stringify([
           figure.figureNumber,
           cylinder.model,
@@ -567,7 +567,7 @@ function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths
       '## 圆柱特征',
       ...(totalCylinders === 0
         ? ['未识别到圆柱特征。']
-        : [`共 ${String(totalCylinders)} 个：通孔 ${String(summary.throughHoles)}、盲孔 ${String(summary.blindHoles)}、轴 ${String(summary.shafts)}${summary.diameters.length === 0 ? '' : `；直径 ${summary.diameters.map(value => `Ø${String(value)}`).join('、')}`}。`]),
+        : [`共 ${String(totalCylinders)} 个：通孔 ${String(summary.throughHoles)}、盲孔 ${String(summary.blindHoles)}、轴 ${String(summary.shafts)}；直径 ${summary.diameters.map(value => `Ø${String(value)}`).join('、')}。`]),
       ...(summary.autoCenterlines
         ? [`自动中心线：绘制 ${String(summary.drawn)} 组，缩短 ${String(summary.retried)} 组，跳过 ${String(summary.skipped)} 组。`]
         : totalCylinders > 0

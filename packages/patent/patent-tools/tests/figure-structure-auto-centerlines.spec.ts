@@ -159,4 +159,184 @@ describe('resolveAutoViewCenterlines', () => {
     expect(result.skipped).toBe(1)
     expect(result.svg).toContain('<line x1="-20" y1="30"')
   })
+
+  const SLIGHT_OVERLAP = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" width="100mm" height="100mm">',
+    '<g fill="none" stroke="#000000" stroke-width="0.7"><path d="M-4 0 L-3.85 0"/></g>',
+    '</svg>',
+  ].join('')
+
+  function axisCylinder(overrides: Partial<AutoCenterlineCylinder> = {}): AutoCenterlineCylinder {
+    return {
+      featureId: 'm0-a1',
+      role: 'shaft',
+      center2d: [0, 0],
+      axis2d: [1, 0],
+      diameter: 8,
+      centerlines: [{ from: [-6, 0], to: [6, 0] }],
+      retryCenterlines: [{ from: [-4, 0], to: [4, 0] }],
+      visibleInView: true,
+      ...overrides,
+    }
+  }
+
+  it('过滤非法与零长候选，并跳过无中心点的圆柱', () => {
+    const messy = circleCylinder({
+      centerlines: [
+        { from: [0, 0, 0], to: [1, 0] },
+        { from: [0, 0], to: [1, 0, 0] },
+        { from: [Number.NaN, 0], to: [1, 0] },
+        { from: [0, Number.NaN], to: [1, 0] },
+        { from: [2, 2], to: [2, 2] },
+        { from: [-4, 0], to: [4, 0] },
+      ],
+      retryCenterlines: [],
+    })
+    const result = resolveAutoViewCenterlines(args({ cylinders: [messy] }))
+    expect(result.drawn).toBe(1)
+    expect(result.accepted).toEqual([{ from: [-4, 0], to: [4, 0] }])
+
+    const skipped = resolveAutoViewCenterlines(args({
+      cylinders: [
+        circleCylinder({ featureId: 'm0-c1', center2d: null }),
+        circleCylinder({ featureId: 'm0-c2', center2d: [0] }),
+        circleCylinder({ featureId: 'm0-c3', centerlines: [] }),
+        axisCylinder({ featureId: 'm0-a1', centerlines: [] }),
+        axisCylinder({ featureId: 'm0-a2', centerlines: [{ from: [0, 0], to: [1e-12, 0] }], retryCenterlines: [] }),
+      ],
+    }))
+    expect(skipped.accepted).toEqual([])
+    expect(skipped.drawn + skipped.skipped + skipped.retried).toBe(0)
+  })
+
+  it('同径同心圆柱以 featureId 最小者为代表并合并特征标记', () => {
+    const first = circleCylinder({ featureId: 'm0-c1', diameter: 6 })
+    const second = circleCylinder({ featureId: 'm0-c2', diameter: 6 })
+    const result = resolveAutoViewCenterlines(args({ svg: SOLID_BOTH, cylinders: [second, first] }))
+    expect(result.skipped).toBe(1)
+    expect(result.warnings[0]).toContain('featureId=m0-c1（合并 2 个特征）')
+    expect(result.warnings[0]).toContain('直径=6毫米')
+  })
+
+  it('同心成员按最大直径选择代表候选', () => {
+    const smaller = circleCylinder({ featureId: 'm0-c1', diameter: 6 })
+    const larger = circleCylinder({
+      featureId: 'm0-c2',
+      diameter: 12,
+      centerlines: [
+        { from: [-10, 0], to: [10, 0] },
+        { from: [0, -10], to: [0, 10] },
+      ],
+      retryCenterlines: [
+        { from: [-8, 0], to: [8, 0] },
+        { from: [0, -8], to: [0, 8] },
+      ],
+    })
+    const result = resolveAutoViewCenterlines(args({ cylinders: [smaller, larger] }))
+    expect(result.drawn).toBe(1)
+    expect(result.accepted).toContainEqual({ from: [-10, 0], to: [10, 0] })
+  })
+
+  const INITIAL_CROSS: StructureCenterline[] = [
+    { from: [-4, 0], to: [4, 0] },
+    { from: [0, -4], to: [0, 4] },
+  ]
+  const copyInitial = (): { from: [number, number]; to: [number, number] }[] => INITIAL_CROSS.map(line => ({
+    from: [...line.from] as [number, number],
+    to: [...line.to] as [number, number],
+  }))
+  const withChangedEndpoint = (
+    lineIndex: number,
+    end: 'from' | 'to',
+    axis: 0 | 1,
+  ): { from: [number, number]; to: [number, number] }[] => {
+    const lines = copyInitial()
+    const line = lines[lineIndex] as { from: [number, number]; to: [number, number] }
+    line[end][axis] += 0.1
+    return lines
+  }
+
+  it.each([
+    ['相同候选', copyInitial()],
+    ['长度不同', [copyInitial()[0] as { from: [number, number]; to: [number, number] }]],
+    ['起点 x 不同', withChangedEndpoint(0, 'from', 0)],
+    ['起点 y 不同', withChangedEndpoint(0, 'from', 1)],
+    ['终点 x 不同', withChangedEndpoint(0, 'to', 0)],
+    ['终点 y 不同', withChangedEndpoint(0, 'to', 1)],
+  ])('重试候选比较：%s 时按是否可重试降级', (_name, retry) => {
+    const result = resolveAutoViewCenterlines(args({
+      svg: SOLID_BOTH,
+      cylinders: [circleCylinder({ retryCenterlines: retry })],
+    }))
+    expect(result.drawn).toBe(0)
+    expect(result.skipped + result.retried).toBe(1)
+  })
+
+  it('无可用缩短候选（空数组或与初始相同）时直接跳过', () => {
+    const emptyRetry = resolveAutoViewCenterlines(args({
+      svg: SOLID_BOTH,
+      cylinders: [circleCylinder({ retryCenterlines: [] })],
+    }))
+    expect(emptyRetry.skipped).toBe(1)
+    expect(emptyRetry.warnings[0]).toContain('无可用缩短候选')
+  })
+
+  it('轴线方向翻转与反向区间均归一为同一条中心线', () => {
+    const downward = axisCylinder({
+      featureId: 'm0-v1',
+      axis2d: [0, 1],
+      centerlines: [{ from: [0, 10], to: [0, -10] }],
+      retryCenterlines: [{ from: [0, 8], to: [0, -8] }],
+    })
+    const down = resolveAutoViewCenterlines(args({ cylinders: [downward] }))
+    expect(down.drawn).toBe(1)
+    expect(down.accepted).toEqual([{ from: [0, -10], to: [0, 10] }])
+
+    const leftward = axisCylinder({
+      featureId: 'm0-h1',
+      centerlines: [{ from: [10, 0], to: [-10, 0] }],
+      retryCenterlines: [],
+    })
+    const left = resolveAutoViewCenterlines(args({ cylinders: [leftward] }))
+    expect(left.drawn).toBe(1)
+    expect(left.accepted).toEqual([{ from: [-10, 0], to: [10, 0] }])
+
+    const upward = axisCylinder({
+      featureId: 'm0-v2',
+      axis2d: [0, 1],
+      centerlines: [{ from: [0, -10], to: [0, 10] }],
+      retryCenterlines: [],
+    })
+    const up = resolveAutoViewCenterlines(args({ cylinders: [upward] }))
+    expect(up.drawn).toBe(1)
+    expect(up.accepted).toEqual([{ from: [0, -10], to: [0, 10] }])
+  })
+
+  it('基线中的非冲突发现不阻断自动中心线', () => {
+    const withLeader = BASE_SVG.replace(
+      '</svg>',
+      '<line x1="5" y1="5" x2="15" y2="5" data-dsh-role="leader" stroke="#000000" stroke-width="0.25"/></svg>',
+    )
+    const result = resolveAutoViewCenterlines(args({ svg: withLeader }))
+    expect(result.drawn).toBe(1)
+  })
+
+  it('空圆柱列表直接返回；显式选项与自定义前缀参与降级判断', () => {
+    const empty = resolveAutoViewCenterlines(args({ cylinders: [] }))
+    expect(empty.accepted).toEqual([])
+    expect(empty.svg).toBe(BASE_SVG)
+
+    const unscaled = resolveAutoViewCenterlines(args({ svg: SLIGHT_OVERLAP }))
+    expect(unscaled.drawn).toBe(1)
+    expect(unscaled.retried).toBe(0)
+
+    const scaled = resolveAutoViewCenterlines(args({
+      svg: SLIGHT_OVERLAP,
+      textClearanceMm: 0,
+      centerlineOverlapScale: 2,
+      label: '自定义',
+    }))
+    expect(scaled.retried).toBe(1)
+    expect(scaled.warnings[0]).toMatch(/^自定义 自动中心线已缩短/)
+  })
 })

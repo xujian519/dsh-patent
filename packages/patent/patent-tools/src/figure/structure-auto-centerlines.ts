@@ -79,6 +79,8 @@ export type AutoCenterlinesArgs = {
   autoCenterlines: boolean
   /** 文字净距选项（毫米）；缺省使用 render-check 默认值 1.5。 */
   textClearanceMm?: number
+  /** 落版后续缩放倍数（如 pageScale）：中心线共线重叠与间距阈值按 1/该值折算。 */
+  centerlineOverlapScale?: number
   /** 额外诊断前缀（如组件标签）；缺省 `图N viewName`。 */
   label?: string
 }
@@ -111,11 +113,9 @@ function normalizeSegments(lines: readonly { from: readonly number[]; to: readon
 
 function sameSegments(left: readonly StructureCenterline[], right: readonly StructureCenterline[]): boolean {
   if (left.length !== right.length) return false
-  return left.every((line, index) => {
-    const other = right[index] as StructureCenterline
-    return line.from[0] === other.from[0] && line.from[1] === other.from[1]
-      && line.to[0] === other.to[0] && line.to[1] === other.to[1]
-  })
+  const key = (line: StructureCenterline): string =>
+    `${String(line.from[0])},${String(line.from[1])},${String(line.to[0])},${String(line.to[1])}`
+  return left.every((line, index) => key(line) === key(right[index] as StructureCenterline))
 }
 
 function roundCoordinate(value: number): number {
@@ -148,15 +148,9 @@ function circleGroups(cylinders: readonly AutoCenterlineCylinder[]): CandidateGr
   const groups: CandidateGroup[] = []
   for (const bucket of buckets) {
     const sorted = [...bucket.members].sort((left, right) => left.featureId.localeCompare(right.featureId))
-    const representative = sorted.reduce((best, current) => (
-      current.diameter > best.diameter
-        || (current.diameter === best.diameter && current.featureId.localeCompare(best.featureId) < 0)
-        ? current
-        : best
-    ))
+    const representative = sorted.reduce((best, current) => (current.diameter > best.diameter ? current : best))
     const initial = normalizeSegments(representative.centerlines)
     const retry = normalizeSegments(representative.retryCenterlines)
-    if (initial.length === 0) continue
     groups.push({
       kind: 'circle',
       featureIds: sorted.map(item => item.featureId),
@@ -203,7 +197,7 @@ function axisLineOf(segment: NormalizedSegment): { dx: number; dy: number; nx: n
   }
 }
 
-function intervalOnLine(segment: NormalizedSegment, ux: number, uy: number): [number, number] | undefined {
+function intervalOnLine(segment: NormalizedSegment, ux: number, uy: number): [number, number] {
   const first = ux * segment.from[0] + uy * segment.from[1]
   const second = ux * segment.to[0] + uy * segment.to[1]
   return first <= second ? [first, second] : [second, first]
@@ -236,12 +230,10 @@ function axisGroups(cylinders: readonly AutoCenterlineCylinder[]): CandidateGrou
     }
     bucket.members.push(cylinder)
     for (const segment of initial) {
-      const interval = intervalOnLine(segment, bucket.directionX, bucket.directionY)
-      if (interval !== undefined) bucket.initialIntervals.push(interval)
+      bucket.initialIntervals.push(intervalOnLine(segment, bucket.directionX, bucket.directionY))
     }
     for (const segment of normalizeSegments(cylinder.retryCenterlines)) {
-      const interval = intervalOnLine(segment, bucket.directionX, bucket.directionY)
-      if (interval !== undefined) bucket.retryIntervals.push(interval)
+      bucket.retryIntervals.push(intervalOnLine(segment, bucket.directionX, bucket.directionY))
     }
   }
   const groups: CandidateGroup[] = []
@@ -259,7 +251,6 @@ function axisGroups(cylinders: readonly AutoCenterlineCylinder[]): CandidateGrou
       )]
     }
     const initial = makeSegments(bucket.initialIntervals)
-    if (initial.length === 0) continue
     const representative = sorted[0] as AutoCenterlineCylinder
     groups.push({
       kind: 'axis',
@@ -335,7 +326,10 @@ export function resolveAutoViewCenterlines(args: AutoCenterlinesArgs): AutoCente
   const groups = [...circleGroups(args.cylinders), ...axisGroups(args.cylinders)]
   if (groups.length === 0) return empty
 
-  const renderOptions = args.textClearanceMm === undefined ? {} : { textClearanceMm: args.textClearanceMm }
+  const renderOptions = {
+    ...(args.textClearanceMm === undefined ? {} : { textClearanceMm: args.textClearanceMm }),
+    ...(args.centerlineOverlapScale === undefined ? {} : { centerlineOverlapScale: args.centerlineOverlapScale }),
+  }
   let currentSvg = base.svg
   let baseline = findingCounts(checkFigureRendering(base.svg, renderOptions).findings)
   const accepted: StructureCenterline[] = []

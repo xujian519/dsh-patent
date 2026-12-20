@@ -289,6 +289,84 @@ describe('FreeCAD PDIR solve units', () => {
     expect(legacy.geometry.elements.some(element => element.role === 'centerline')).toBe(false)
   })
 
+  const VALID_CYLINDER = {
+    featureId: 'm0-c1',
+    model: 0,
+    role: 'through_hole',
+    axis: [0, 0, 1],
+    center3d: [0, 0, 4],
+    diameter: 10,
+    axialLength: 8,
+    axialRange: [-4, 4],
+    center2d: [16, 20],
+    axis2d: null,
+    centerlines: [{ from: [7, 20], to: [25, 20] }],
+    retryCenterlines: [{ from: [9, 20], to: [23, 20] }],
+    visibleInView: true,
+  }
+
+  const CYLINDER_SVG = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 40" width="50mm" height="40mm">',
+    '<g fill="none" stroke="#000000" stroke-width="0.7"><path d="M 5 5 L 45 5"/></g>',
+    '</svg>',
+  ].join('')
+
+  function manifestWithCylinders(cylinders: unknown): Record<string, unknown> {
+    return {
+      figureNumber: 1,
+      modelPaths: ['/m/a.step'],
+      views: [{
+        name: 'front',
+        kind: 'view',
+        bbox: [0, 0, 50, 40],
+        anchors: [],
+        cylinders,
+      }],
+    }
+  }
+
+  it('accepts blind_hole/shaft roles and omitted visibleInView in manifest cylinders', async () => {
+    const pdir = structurePdir({ views: ['front'], callouts: [], auto_centerlines: true })
+    const blind = { ...VALID_CYLINDER, featureId: 'm0-c1', role: 'blind_hole' }
+    const shaft = { ...VALID_CYLINDER, featureId: 'm0-c2', role: 'shaft', center2d: [34, 20] }
+    const withoutVisible = Object.fromEntries(Object.entries(shaft).filter(([key]) => key !== 'visibleInView'))
+    const result = await solveFreeCadProjection(solveInput(
+      pdir,
+      portOf({
+        manifest: manifestWithCylinders([blind, withoutVisible]),
+        files: { 'fig1_front.svg': CYLINDER_SVG },
+      }),
+    ))
+    expect(result.geometry.elements.filter(element => element.role === 'centerline')).toHaveLength(2)
+  })
+
+  it.each([
+    ['cylinders 非数组', {}, 'cylinders 必须是数组'],
+    ['条目非对象', [null], '必须是对象'],
+    ['featureId 非字符串', [{ ...VALID_CYLINDER, featureId: 1 }], '缺少 featureId'],
+    ['featureId 为空', [{ ...VALID_CYLINDER, featureId: '' }], '缺少 featureId'],
+    ['role 非法', [{ ...VALID_CYLINDER, role: 'cone' }], 'role 非法'],
+    ['diameter 非数', [{ ...VALID_CYLINDER, diameter: 'x' }], 'diameter 非法'],
+    ['diameter 非正', [{ ...VALID_CYLINDER, diameter: 0 }], 'diameter 非法'],
+    ['center2d 非法', [{ ...VALID_CYLINDER, center2d: [1] }], 'center2d 必须是 null 或两个有限数'],
+    ['axis2d 非法', [{ ...VALID_CYLINDER, axis2d: 'x' }], 'axis2d 必须是 null 或两个有限数'],
+    ['centerlines 非数组', [{ ...VALID_CYLINDER, centerlines: 'x' }], 'centerlines 必须是数组'],
+    ['retryCenterlines 非数组', [{ ...VALID_CYLINDER, retryCenterlines: 'x' }], 'retryCenterlines 必须是数组'],
+    ['centerline 条目非对象', [{ ...VALID_CYLINDER, centerlines: [null] }], 'centerlines[0] 必须是对象'],
+    ['centerline from 非法', [{ ...VALID_CYLINDER, centerlines: [{ from: [1], to: [2, 2] }] }], 'from/to 必须是两个有限数'],
+    ['centerline to 非法', [{ ...VALID_CYLINDER, centerlines: [{ from: [1, 1], to: [2] }] }], 'from/to 必须是两个有限数'],
+    ['visibleInView 非法', [{ ...VALID_CYLINDER, visibleInView: 'yes' }], 'visibleInView 必须是布尔值'],
+  ])('manifest cylinders 校验失败：%s', async (_label, cylinders, needle) => {
+    const pdir = structurePdir({ views: ['front'], callouts: [] })
+    await expect(solveFreeCadProjection(solveInput(
+      pdir,
+      portOf({
+        manifest: manifestWithCylinders(cylinders),
+        files: { 'fig1_front.svg': CYLINDER_SVG },
+      }),
+    ))).rejects.toThrow(needle)
+  })
+
   it('handles 3-view grid layout, default views, omitted path owners and unclosed text nodes', async () => {
     const threeViews = structurePdir({ views: ['front', 'top', 'right'] })
     const views = ['front', 'top', 'right'].map(name => ({

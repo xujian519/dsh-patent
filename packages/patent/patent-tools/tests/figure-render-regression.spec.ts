@@ -188,7 +188,7 @@ describe('D12 渲染回归快照：DOT 与投影脚本', () => {
     const script = buildStructureScript(STRUCTURE_INPUT)
     // 摘要钉住模板全文；模板或 payload 字段变化时测试失败，需人工核对差异后更新。
     expect(createHash('sha256').update(script, 'utf8').digest('hex'))
-      .toBe('72ae7a83e34186c38e3725e36e9898e4ce9935b3c4af74ea611a9c26a436fb90')
+      .toBe('cdf21661d401a815133847f4389d76a05d3a5193349b091ba49bae1d4c00f552')
     expect(script).toContain('PARAMS = json.loads(')
     expect(script).toContain('"callouts"')
     // 自动锚点（省略 point3d）必须以 null 传入，脚本据此走 resolve_auto_anchors；

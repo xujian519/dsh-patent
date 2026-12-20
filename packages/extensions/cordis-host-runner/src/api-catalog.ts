@@ -4002,6 +4002,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'File, byte, record-state, and content-reference counts; package files are never changed.',
       },
       {
+        signature: 'async listCaseBootstraps( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseBootstrapListing>',
+        description: 'List every immutable bootstrap record and this device\'s primary selection.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Valid initialization records with source metadata and the local selection state.',
+      },
+      {
+        signature: 'async selectPrimaryBootstrap( workspaceRoot: string, matterId: MatterId, bootstrapId: Digest, options: CasePackageReadOptions = {}, ): Promise<SelectPrimaryBootstrapResult>',
+        description: 'Record the user\'s primary initialization record on this device without changing the package.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'bootstrapId', description: 'Exact digest of one valid bootstrap record in the package.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Selected bootstrap identity and whether the local binding already existed.',
+      },
+      {
         signature: 'async cleanupCaseStaging(): Promise<CaseStagingCleanupResult>',
         description: 'Remove crash-left device-local staging temporaries whose kernel lease proves no writer remains active.',
         parameters: [],
@@ -4024,6 +4036,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Restore a verified backup into a new isolated directory under an authorized workspace.',
         parameters: [{ name: 'backupRoot', description: 'Complete backup directory to verify and copy.' }, { name: 'workspaceRoot', description: 'Configured local workspace receiving `_patent-case/restores/...`.' }],
         returns: 'Matter identity, source digest, and isolated restore directory.',
+      },
+      {
+        signature: 'async activateCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupActivationResult>',
+        description: 'Activate a verified backup as this device\'s immutable case package and workspace anchor.',
+        parameters: [{ name: 'backupRoot', description: 'Complete backup or isolated restore directory to verify under lock.' }, { name: 'workspaceRoot', description: 'Authorized workspace receiving the active package and local anchor.' }],
+        returns: 'Activated or already-active matter identity, workspace, and verified source digest.',
       },
       {
         signature: 'async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>',
@@ -8971,6 +8989,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CaseAnchorQuery = {\n    topic?: string;\n    basis?: string;\n    limit?: number;\n};',
   },
   {
+    name: 'CaseBackupActivationResult',
+    declaration: 'export interface CaseBackupActivationResult {\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly sourceDigest: Digest;\n    readonly status: \'activated\' | \'existing\';\n}',
+  },
+  {
     name: 'CaseBackupExportResult',
     declaration: 'export interface CaseBackupExportResult {\n    readonly backupRoot: string;\n    readonly manifest: CaseBackupManifest;\n}',
   },
@@ -8985,6 +9007,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseBackupRestoreResult',
     declaration: 'export interface CaseBackupRestoreResult {\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly restoreRoot: string;\n}',
+  },
+  {
+    name: 'CaseBootstrapListing',
+    declaration: 'export interface CaseBootstrapListing {\n    readonly matterId: MatterId;\n    readonly bootstraps: readonly CaseBootstrapSummary[];\n    readonly primaryBootstrapId: Digest | null;\n    readonly requiresPrimarySelection: boolean;\n}',
+  },
+  {
+    name: 'CaseBootstrapSummary',
+    declaration: 'export interface CaseBootstrapSummary {\n    readonly recordId: Digest;\n    readonly createdAt: string;\n    readonly operationId: OperationId;\n    readonly source: BootstrapBody[\'source\'];\n    readonly producer: RecordProducer;\n    readonly primary: boolean;\n}',
   },
   {
     name: 'CaseId',
@@ -13873,6 +13903,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SegmentRequest',
     declaration: 'export interface SegmentRequest extends ReadingTarget, ReadingSegment {\n    readonly seq: number;\n    readonly voice: string;\n}',
+  },
+  {
+    name: 'SelectPrimaryBootstrapResult',
+    declaration: 'export interface SelectPrimaryBootstrapResult {\n    readonly matterId: MatterId;\n    readonly bootstrapId: Digest;\n    readonly status: \'selected\' | \'existing\';\n}',
   },
   {
     name: 'SelfEvolveAgentContext',

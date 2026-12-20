@@ -1213,7 +1213,6 @@ describe('managed tool operation resolution', () => {
       .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
 
     const branched = await fixture()
-    await initializeCase(branched.ctx, branched.workspace)
     await addFigureProjection(branched.ctx, branched.workspace)
     await addSecondFigureHead(branched.ctx, branched.workspace)
     const branchAgent = await makeAgent(branched.ctx, branched.workspace, 'managed-operation-branch')
@@ -1222,7 +1221,6 @@ describe('managed tool operation resolution', () => {
       .rejects.toMatchObject({ code: 'REVISION_STALE' })
 
     const empty = await fixture()
-    await initializeCase(empty.ctx, empty.workspace)
     await addFigureProjection(empty.ctx, empty.workspace, matterId, { commit: false })
     const emptyAgent = await makeAgent(empty.ctx, empty.workspace, 'managed-operation-empty-target')
     await empty.ctx.patentCasePolicy.bindSession(emptyAgent, { workspaceRoot: empty.workspace, matterId })

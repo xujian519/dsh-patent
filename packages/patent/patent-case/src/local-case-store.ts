@@ -1,9 +1,9 @@
 import type { Dirent } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
-import { canonicalDigest, canonicalizeJson, contentDigest } from './canonical-json.ts'
+import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import { projectPatentCase, strongestCommitIssue } from './projection.ts'
@@ -271,6 +271,44 @@ export class LocalCasePackage {
    */
   async readProjection(options: CasePackageReadOptions = {}): Promise<PatentCaseProjection> {
     return (await this.readObservation(options)).projection
+  }
+
+  /**
+   * List valid initialization record digests without scanning records, commits, or objects.
+   * @returns Sorted digests of bootstrap files that validate for this matter.
+   * @remarks Malformed bootstrap files are reported by package projection and are not selectable
+   *   as the primary initialization. Filesystem read failures still propagate.
+   */
+  async readValidBootstrapIds(): Promise<readonly Digest[]> {
+    const directory = join(this.root, 'bootstrap')
+    try {
+      const stat = await lstat(directory)
+      if (!stat.isDirectory()) return []
+    } catch (error) {
+      if (isENOENT(error)) return []
+      throw error
+    }
+    const entries = await directoryEntries(directory)
+    const ids: Digest[] = []
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const match = /^([0-9a-f]{64})\.json$/.exec(entry.name)
+      if (match === null) continue
+      const bytes = await readFile(join(this.root, 'bootstrap', entry.name))
+      const id = `sha256:${match[1] as string}` as Digest
+      let record: ReturnType<typeof validateRecord>
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+        record = validateRecord(parseCaseJson(text))
+      } catch {
+        // Malformed bootstrap files are reported by package projection; they are not selectable initializations.
+        continue
+      }
+      if (record.kind !== 'case.bootstrap' || record.body.matterId !== this.matterId) continue
+      if (canonicalDigest(record) !== id) continue
+      ids.push(id)
+    }
+    return ids.sort((left, right) => left.localeCompare(right))
   }
 
   private async collectRecordDirectory(

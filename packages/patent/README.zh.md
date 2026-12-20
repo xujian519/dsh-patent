@@ -20,7 +20,7 @@ patent 组按历史迁移计划 `docs/sati-as-dsh-plugins-plan.md` 将 Sati 专�
 | [`patent-data/`](patent-data/README.zh.md) | 专利数据访问：nuo-patent 映射/检索 provider + ego-browser 子进程 provider。 | `patentData` |
 | [`patent-knowledge/`](patent-knowledge/README.zh.md) | knowledge.db 查询：判例 FTS、法规、wiki 卡片、知识图谱 + 安装命令。 | `patentKnowledge` |
 | [`patent-core/`](patent-core/README.zh.md) | 纯专利域库：ModelPort、atoms、checker、claim-chart、problem、evidence、reasoning、graph。 | — |
-| [`patent-case/`](patent-case/README.zh.md) | 可移植专利案件协议、确定性投影、操作日志、不可变案件包存储、可读文件物化、可重建本机索引、只读存储统计、崩溃遗留暂存清理与完整本地备份。 | `patentCase` |
+| [`patent-case/`](patent-case/README.zh.md) | 可移植专利案件协议、确定性投影、操作日志、不可变案件包存储、可读文件物化、可重建本机索引、只读存储统计、崩溃遗留暂存清理、重复初始化主记录选择、完整本地备份与备份激活。 | `patentCase` |
 | [`patent-case-adoption/`](patent-case-adoption/README.zh.md) | 旧专利案件目录的只读发现、分类、接管预览与经确认的不可变接管提交。 | — |
 | [`patent-case-policy/`](patent-case-policy/README.zh.md) | 受管案件会话绑定、模型与联网准入、普通文件工具保护及外部变更记录。 | `patentCasePolicy` |
 | [`patent-case-tools/`](patent-case-tools/README.zh.md) | 逐调用受管案件适配器：无路径制品、候选登记与仅宿主写入。 | — |

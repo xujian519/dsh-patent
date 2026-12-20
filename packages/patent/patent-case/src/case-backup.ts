@@ -49,10 +49,27 @@ export interface CaseBackupRestoreResult {
   readonly restoreRoot: string
 }
 
-interface VerifiedCaseBackup {
+/** Result of activating a verified backup as the local active case package. */
+export interface CaseBackupActivationResult {
+  readonly matterId: MatterId
+  readonly workspaceRoot: string
+  readonly sourceDigest: Digest
+  readonly status: 'activated' | 'existing'
+}
+
+/** Verified backup manifest, package snapshot, and source digest. */
+export interface VerifiedCaseBackup {
   readonly manifest: CaseBackupManifest
   readonly snapshot: CasePackageSnapshot
   readonly sourceDigest: Digest
+}
+
+/** Verified isolated copy prepared for atomic activation into the active package tree. */
+export interface StagedCaseBackupActivation {
+  readonly manifest: CaseBackupManifest
+  readonly sourceDigest: Digest
+  readonly activationRoot: string
+  readonly packageRoot: string
 }
 
 function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
@@ -434,11 +451,7 @@ export async function exportCaseBackup(
  * @param backupRoot - Directory containing `manifest.json` and `package/`.
  * @returns Verified backup data, manifest, and package snapshot.
  */
-export async function verifyCaseBackup(backupRoot: string): Promise<{
-  readonly manifest: CaseBackupManifest
-  readonly snapshot: CasePackageSnapshot
-  readonly sourceDigest: Digest
-}> {
+export async function verifyCaseBackup(backupRoot: string): Promise<VerifiedCaseBackup> {
   const resolved = resolve(backupRoot)
   const manifest = await readManifest(resolved)
   let snapshot: CasePackageSnapshot
@@ -481,4 +494,29 @@ export async function restoreCaseBackup(
   await createFreshDirectory(restoreRoot, 'RESTORE_CONFLICT', `恢复目录已存在：${restoreRoot}`)
   await writeCaseBackupTree(restoreRoot, verified.snapshot.files, verified.manifest)
   return { matterId: verified.manifest.matterId, sourceDigest: verified.sourceDigest, restoreRoot }
+}
+
+/**
+ * Verify a backup and write a fresh isolated copy prepared for atomic activation.
+ * @param verified - Backup manifest, snapshot, and digest already verified by the caller.
+ * @param workspaceRoot - Authorized workspace receiving `_patent-case/restores/...`.
+ * @returns Verified isolated paths and source digest ready to move into the active package tree.
+ */
+export async function stageVerifiedCaseBackupActivation(
+  verified: VerifiedCaseBackup,
+  workspaceRoot: string,
+): Promise<StagedCaseBackupActivation> {
+  const root = resolve(workspaceRoot)
+  const restoresRoot = join(root, '_patent-case', 'restores')
+  await assertRestoreTreeWithinWorkspace(root)
+  const activationRoot = join(restoresRoot, `${verified.manifest.matterId}-${randomBytes(16).toString('hex')}`)
+  await createFreshDirectory(activationRoot, 'RESTORE_CONFLICT', `恢复目录已存在：${activationRoot}`)
+  await writeCaseBackupTree(activationRoot, verified.snapshot.files, verified.manifest)
+  const staged = await verifyCaseBackup(activationRoot)
+  return {
+    manifest: staged.manifest,
+    sourceDigest: staged.sourceDigest,
+    activationRoot,
+    packageRoot: join(activationRoot, 'package'),
+  }
 }

@@ -7,7 +7,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import PatentCase from '@deepseek-ai/dsh-patent-case'
 import type { CaseRecord, DomainCaseRecord, JsonObject, PatentCaseProjection, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
-import type { Digest } from '@deepseek-ai/dsh-patent-case/protocol'
+import { canonicalDigest, canonicalizeJson, type Digest } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   adoptLegacyCandidate,
   scanLegacyWorkspace,
@@ -140,6 +140,53 @@ function bootstrapBody(projection: PatentCaseProjection) {
     if (item.status === 'valid' && item.record.kind === 'case.bootstrap') return item.record
   }
   throw new Error('missing bootstrap record')
+}
+
+async function writeStartingBootstrap(
+  service: Context['patentCase'],
+  request: AdoptLegacyCandidateRequest,
+  candidate: AdoptionCandidatePreview,
+  createdAt = fixedCreatedAt,
+) {
+  const started = await service.beginOperation({
+    operationId: request.operationId,
+    requestDigest: adoptionRequestDigest(request),
+    matterId: request.matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: 0,
+    action: 'case.adopt',
+  })
+  const bootstrap = {
+    schemaVersion: 1,
+    kind: 'case.bootstrap',
+    createdAt,
+    producer: {
+      kind: 'service',
+      id: producer.id,
+      version: producer.version,
+      actorName: producer.actorName,
+      actorId: started.context.principal.actorId,
+      deviceId: started.context.principal.deviceId,
+    },
+    body: {
+      matterId: request.matterId,
+      source: { kind: 'adopted', evidenceDigests: [candidate.fingerprint] },
+      operationId: request.operationId,
+    },
+  } as const
+  await createCaseHostWriter(service).initializeCasePackage(started.context, request.workspaceRoot, bootstrap)
+  return { started, bootstrap }
+}
+
+async function writeOtherBootstrap(
+  service: Context['patentCase'],
+  request: AdoptLegacyCandidateRequest,
+  candidate: AdoptionCandidatePreview,
+  createdAt: string,
+) {
+  const otherRequest = { ...request, operationId: service.createId('operation') }
+  return writeStartingBootstrap(service, otherRequest, candidate, createdAt)
 }
 
 describe('confirmed legacy adoption commit', () => {
@@ -354,33 +401,7 @@ describe('confirmed legacy adoption commit', () => {
     const service = context.patentCase
     const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
     const request = requestFor(service, candidate, legacyRoot, workspace)
-    const started = await service.beginOperation({
-      operationId: request.operationId,
-      requestDigest: adoptionRequestDigest(request),
-      matterId: request.matterId,
-      projectId: null,
-      baseRevisions: [],
-      restrictionGeneration: 0,
-      action: 'case.adopt',
-    })
-    await createCaseHostWriter(service).initializeCasePackage(started.context, workspace, {
-      schemaVersion: 1,
-      kind: 'case.bootstrap',
-      createdAt: fixedCreatedAt,
-      producer: {
-        kind: 'service',
-        id: producer.id,
-        version: producer.version,
-        actorName: producer.actorName,
-        actorId: started.context.principal.actorId,
-        deviceId: started.context.principal.deviceId,
-      },
-      body: {
-        matterId: request.matterId,
-        source: { kind: 'adopted', evidenceDigests: [candidate.fingerprint] },
-        operationId: request.operationId,
-      },
-    })
+    await writeStartingBootstrap(service, request, candidate)
 
     const result = await adoptLegacyCandidate(service, request)
 
@@ -392,6 +413,55 @@ describe('confirmed legacy adoption commit', () => {
       if (item.status === 'valid') expect(item.record.createdAt).toBe(fixedCreatedAt)
     }
     expect(domainBodies(projection, 'patent.adoption.file')).toHaveLength(11)
+  })
+
+  it('requires a primary choice among duplicate initializations and resumes only the selected adoption', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await writeStartingBootstrap(service, request, candidate)
+    const second = await writeOtherBootstrap(service, request, candidate, '2026-12-20T00:01:00.000Z')
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    const before = await snapshotTree(packageRoot)
+
+    await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(before)
+
+    const selected = await service.selectPrimaryBootstrap(workspace, request.matterId, canonicalDigest(first.bootstrap))
+    expect(selected.status).toBe('selected')
+    const result = await adoptLegacyCandidate(service, request)
+    expect(result).toMatchObject({ status: 'replayed', matterId: request.matterId, operationId: request.operationId })
+
+    const projection = await service.readCaseProjection(workspace, request.matterId)
+    expect(projection.records.filter(item => item.status === 'valid' && item.record.kind === 'case.bootstrap')).toHaveLength(2)
+    expect(projection.commits).toHaveLength(1)
+    expect(projection.commits[0]?.status).toBe('ready')
+    for (const item of projection.records) {
+      if (item.status === 'valid' && item.record.kind !== 'case.bootstrap') {
+        expect(item.record.createdAt).toBe(fixedCreatedAt)
+      }
+    }
+    const secondDigest = canonicalDigest(second.bootstrap)
+    expect(await readFile(join(packageRoot, 'bootstrap', `${secondDigest.slice(7)}.json`), 'utf8'))
+      .toBe(canonicalizeJson(second.bootstrap))
+  })
+
+  it('refuses to merge an adoption when another duplicate initialization is the selected primary', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    await writeStartingBootstrap(service, request, candidate)
+    const second = await writeOtherBootstrap(service, request, candidate, '2026-12-20T00:01:00.000Z')
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    await service.selectPrimaryBootstrap(workspace, request.matterId, canonicalDigest(second.bootstrap))
+    const before = await snapshotTree(packageRoot)
+
+    await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(before)
   })
 
   it('rejects stale previews, invalid confirmations, and incomplete producer identities', async () => {

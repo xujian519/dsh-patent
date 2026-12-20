@@ -1,5 +1,5 @@
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
-import type { Digest, OperationContext, PatentCaseProjection, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
+import type { BootstrapBody, Digest, MatterId, OperationContext, OperationId, PatentCaseProjection, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import { CaseInitializationLock, createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
@@ -60,17 +60,30 @@ async function inspectExistingInitialization(
   if (bootstraps.length === 0) {
     return undefined
   }
-  if (bootstraps.length > 1) {
-    throw initializationConflict('案件包包含多份初始化记录，需先由用户选择主记录，不能自动合并')
+  const matchesRequest = (candidate: {
+    readonly matterId: MatterId
+    readonly operationId: OperationId
+    readonly source: BootstrapBody['source']
+  }): boolean => candidate.matterId === request.matterId
+    && candidate.operationId === request.operationId
+    && candidate.source.kind === 'adopted'
+    && candidate.source.evidenceDigests?.includes(request.fingerprint) === true
+  if (bootstraps.length === 1) {
+    const bootstrap = bootstraps[0] as (typeof bootstraps)[number]
+    if (!matchesRequest(bootstrap.body)) {
+      throw initializationConflict('案件包已有另一次初始化记录，未选内容不能自动并入')
+    }
+    return { createdAt: bootstrap.createdAt }
   }
-  const bootstrap = bootstraps[0] as (typeof bootstraps)[number]
-  if (bootstrap.body.matterId !== request.matterId
-    || bootstrap.body.operationId !== request.operationId
-    || bootstrap.body.source.kind !== 'adopted'
-    || bootstrap.body.source.evidenceDigests?.includes(request.fingerprint) !== true) {
-    throw initializationConflict('案件包已有另一次初始化记录，未选内容不能自动并入')
+  const listing = await service.listCaseBootstraps(request.workspaceRoot, request.matterId)
+  const selected = listing.bootstraps.find(item => item.recordId === listing.primaryBootstrapId)
+  if (selected?.primary !== true) {
+    throw initializationConflict('案件包包含多份初始化记录，需先由用户选择主初始化记录，不能自动合并')
   }
-  return { createdAt: bootstrap.createdAt }
+  if (!matchesRequest({ matterId: request.matterId, operationId: selected.operationId, source: selected.source })) {
+    throw initializationConflict('本机选择的主初始化记录属于另一次初始化，未选内容不能自动并入')
+  }
+  return { createdAt: selected.createdAt }
 }
 
 async function existingCommitResult(

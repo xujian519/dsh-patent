@@ -28,7 +28,7 @@ kind: "package-reference"
 
 `adoptLegacyCandidate(service, request, scanOptions?)` 执行明确的确认步骤。调用方提供新的 `MatterId`、作为幂等键的新 `OperationId`、已确认的 `previewId` 与 `fingerprint`、已授权工作目录和宿主生产者身份。函数重新扫描根目录，预览缺失或变化时以 `REVISION_STALE` 拒绝；它通过禁止跟随符号链接的描述符重新读取每个确认文件，写入前核对准确摘要和字节长度。随后创建一份 bootstrap、一份接管汇总、每个已确认非共享项目提示的一份 `patent.adoption.project` 记录、每个文件的一份 `patent.adoption.file` 快照及各自资源与初始版本、`_matter-log.md` 和旧 `artifacts/index.json` 的非权威 `patent.adoption.legacy-clue` 记录，以及一个初始提交。相同字节共享一个内容寻址对象，但每个文件保留自己的资源和版本。未确认的项目提示把文件保留为共享资源；所有候选之外的未归属文件不会包含在内。旧文件只被读取，不会改名、移动或修改。
 
-使用同一 `operationId` 和完整请求重试会返回已有提交及 `status: 'replayed'`。对已初始化案件使用另一操作会以 `WORKSPACE_CONFLICT` 失败，不追加记录。同一设备的确认初始化由 `CaseInitializationLock` 串行化，首个提交仍通过正常的案件写入锁发布。
+使用同一 `operationId` 和完整请求重试会返回已有提交及 `status: 'replayed'`。对已初始化案件使用另一操作会以 `WORKSPACE_CONFLICT` 失败，不追加记录。案件包包含多份初始化记录时，只有在用户通过 `ctx.patentCase.selectPrimaryBootstrap` 选择了主 bootstrap 并使其匹配本次接管操作与证据指纹后，操作才会继续；未选择或不匹配的主记录都会以 `WORKSPACE_CONFLICT` 失败关闭且不新增记录，未选 bootstrap 原样保留、不会自动并入。使用同一旧材料另建案件时必须提供新的 `MatterId`。同一设备的确认初始化由 `CaseInitializationLock` 串行化，首个提交仍通过正常的案件写入锁发布。
 
 旧 `artifacts/index.json` 只作发现线索，不用来确定当前版本、证明日志引用存在或生成候选与决定状态。确认接管时，其解析条目和案卷日志条目保存在标记 `authoritative: false` 的 `patent.adoption.legacy-clue` 记录中。
 
@@ -68,9 +68,9 @@ kind: "package-reference"
 ## Known Limitations and Deferred Work
 
 - **分类只是启发式线索** —— 内容角色、项目提示和候选区域类型来自目录与文件名；扫描器不读取文档正文、PDF、OCR 或语义关系，所有提示都需要用户确认。
-- **接管提交需要调用方明确确认** —— `adoptLegacyCandidate` 只提交一个指纹与确认预览一致的候选。重复初始化中的主 bootstrap 选择、恢复备份并激活、接管未归属文件，以及把旧线索转为正式版本或决定，仍属于独立流程；本包不改动被扫描目录中的任何文件。
+- **接管提交需要调用方明确确认** —— `adoptLegacyCandidate` 只提交一个指纹与确认预览一致的候选。接管未归属文件，以及把旧线索转为正式版本或决定，仍属于独立流程；本包不改动被扫描目录中的任何文件。
 - **引用只在单个扫描根内核对** —— 日志引用只有解析为同次扫描中纳入的常规文件时才算找到；根外绝对路径、被排除的备份或临时内容、符号链接和缺失目标都保持未定位。
-- **不包含同步状态** —— 发现与接管只针对本机文件系统；iCloud 下载或上传状态、多设备并发接管、主 bootstrap 选择和冲突协调不在本包范围内。
+- **不包含同步状态** —— 发现与接管只针对本机文件系统；iCloud 下载或上传状态、多设备并发接管与冲突协调不在本包范围内。重复初始化的主记录选择由 `@deepseek-ai/dsh-patent-case` 负责。
 
 ### 开发备注
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -14,6 +14,8 @@ import {
   writeCaseBackupTree,
   type CaseBackupManifest,
 } from '../src/case-backup.ts'
+import { activateCasePackageBackup } from '../src/case-activation.ts'
+import { LocalWorkspaceAnchorStore } from '../src/workspace-anchor.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -84,7 +86,7 @@ function objectPath(workspace: string, digest: Digest): string {
 async function buildCase(
   patentCase: Context['patentCase'],
   workspace: string,
-  options: { object?: boolean; commit?: boolean; requires?: readonly string[] } = {},
+  options: { object?: boolean; commit?: boolean; requires?: readonly string[]; content?: string } = {},
 ) {
   const create = await patentCase.beginOperation(operation('case.create'))
   await createCaseHostWriter(patentCase).initializeCasePackage(create.context, workspace, record('case.bootstrap', {
@@ -94,7 +96,7 @@ async function buildCase(
   await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.resource', {
     resourceId, scope: 'shared', domainType: 'patent-writing', operationId: write.context.operationId,
   }))
-  const bytes = encoder.encode('complete case bytes')
+  const bytes = encoder.encode(options.content ?? 'complete case bytes')
   const digest = contentDigest(bytes)
   const requires = options.requires
   const revision = record('case.revision', {
@@ -608,6 +610,266 @@ describe('complete case backup and isolated restore', () => {
       await expect(unreadableService.restoreCasePackageBackup(unreadableBackup, unreadableRoot.restoreWorkspace))
         .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
       await chmod(patentCaseRoot, 0o700)
+    }
+  })
+})
+
+describe('backup activation into an active case', () => {
+  it('activates a verified backup in a new workspace and replays without changing the package', async () => {
+    const source = await rootsForTest()
+    const sourceCase = await service(source.deviceRoot, [source.workspace])
+    const built = await buildCase(sourceCase, source.workspace)
+    const backupRoot = join(source.support, 'backup')
+    const exported = await sourceCase.exportCasePackage(source.workspace, matterId, backupRoot)
+
+    const target = await rootsForTest()
+    const targetCase = await service(target.deviceRoot, [target.workspace, target.restoreWorkspace])
+    const restored = await targetCase.restoreCasePackageBackup(backupRoot, target.restoreWorkspace)
+    const activation = await targetCase.activateCasePackageBackup(restored.restoreRoot, target.workspace)
+    expect(activation).toEqual({
+      matterId,
+      workspaceRoot: target.workspace,
+      sourceDigest: exported.manifest.sourceDigest,
+      status: 'activated',
+    })
+
+    const packageRoot = join(target.workspace, '_patent-case', 'packages', matterId)
+    expect((await readdir(packageRoot)).sort()).toEqual(['bootstrap', 'commits', 'objects', 'records'])
+    const anchorPath = join(target.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`)
+    expect(JSON.parse(await readFile(anchorPath, 'utf8'))).toEqual({
+      schemaVersion: 1,
+      matterId,
+      workspaceRoot: target.workspace,
+    })
+    expect(await targetCase.listAuthorizedCases(target.workspace)).toEqual([matterId])
+    expect((await targetCase.readCaseProjection(target.workspace, matterId)).commits[0]?.status).toBe('ready')
+    expect(Buffer.from((await targetCase.readCaseObject(target.workspace, matterId, built.digest)).bytes).toString('utf8'))
+      .toBe('complete case bytes')
+
+    const materialize = await targetCase.beginOperation(operation('case.materialize'))
+    await expect(targetCase.materializeCaseRevision(materialize.context, target.workspace, {
+      resourceId,
+      revisionId,
+      relativePath: 'restored.txt',
+    })).resolves.toMatchObject({ status: 'written' })
+    expect(await readFile(join(target.workspace, 'restored.txt'), 'utf8')).toBe('complete case bytes')
+
+    const beforeReplay = await targetCase.exportCasePackage(
+      target.workspace,
+      matterId,
+      join(target.support, 'before-replay'),
+    )
+    const replay = await targetCase.activateCasePackageBackup(backupRoot, target.workspace)
+    expect(replay).toEqual({
+      matterId,
+      workspaceRoot: target.workspace,
+      sourceDigest: exported.manifest.sourceDigest,
+      status: 'existing',
+    })
+    const afterReplay = await targetCase.exportCasePackage(
+      target.workspace,
+      matterId,
+      join(target.support, 'after-replay'),
+    )
+    expect(afterReplay.manifest.sourceDigest).toBe(beforeReplay.manifest.sourceDigest)
+    expect(await targetCase.verifyCaseBackup(backupRoot)).toEqual(exported.manifest)
+  })
+
+  it('refuses to overwrite an active case and keeps backup clearing state isolated', async () => {
+    const source = await rootsForTest()
+    const sourceCase = await service(source.deviceRoot, [source.workspace])
+    const builtA = await buildCase(sourceCase, source.workspace, { object: false, commit: false })
+    const clear = await sourceCase.beginOperation(operation('case.clear'))
+    await createCaseHostWriter(sourceCase).putCaseRecord(clear.context, source.workspace, record('case.clearing', {
+      clearingId: 'clearing_11111111111111111111111111111111',
+      operationId: clear.context.operationId,
+      objectDigests: [builtA.digest],
+      reason: '已移除的中间内容',
+      effectiveAt: '2026-12-20T00:00:00.000Z',
+      authorizedBy: '测试用户',
+    }))
+    const backupRoot = join(source.support, 'clearing-backup')
+    await sourceCase.exportCasePackage(source.workspace, matterId, backupRoot)
+
+    const target = await rootsForTest()
+    const targetCase = await service(target.deviceRoot, [target.workspace])
+    const builtB = await buildCase(targetCase, target.workspace)
+    const before = await targetCase.exportCasePackage(target.workspace, matterId, join(target.support, 'before'))
+    await expect(targetCase.activateCasePackageBackup(backupRoot, target.workspace))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    const after = await targetCase.exportCasePackage(target.workspace, matterId, join(target.support, 'after'))
+    expect(after.manifest.sourceDigest).toBe(before.manifest.sourceDigest)
+    const activeProjection = await targetCase.readCaseProjection(target.workspace, matterId)
+    expect(activeProjection.records.some(item => item.status === 'valid' && item.record.kind === 'case.clearing')).toBe(false)
+    expect(activeProjection.contents.find(item => item.digest === builtB.digest)?.status).toBe('available')
+    expect(Buffer.from((await targetCase.readCaseObject(target.workspace, matterId, builtB.digest)).bytes).toString('utf8'))
+      .toBe('complete case bytes')
+
+    const fresh = await rootsForTest()
+    const freshCase = await service(fresh.deviceRoot, [fresh.workspace])
+    await expect(freshCase.activateCasePackageBackup(backupRoot, fresh.workspace))
+      .resolves.toMatchObject({ matterId, status: 'activated' })
+    const freshProjection = await freshCase.readCaseProjection(fresh.workspace, matterId)
+    expect(freshProjection.records.some(item => item.status === 'valid' && item.record.kind === 'case.clearing')).toBe(true)
+    expect(freshProjection.contents.find(item => item.digest === builtA.digest)?.status).toBe('cleared')
+    await expect(freshCase.readCaseObject(fresh.workspace, matterId, builtA.digest))
+      .rejects.toMatchObject({ code: 'CONTENT_CLEARED' })
+  })
+
+  it('refuses activation for an existing anchor location or an invalid destination', async () => {
+    const source = await rootsForTest()
+    const sourceCase = await service(source.deviceRoot, [source.workspace, source.restoreWorkspace])
+    await buildCase(sourceCase, source.workspace)
+    const backupRoot = join(source.support, 'backup')
+    await sourceCase.exportCasePackage(source.workspace, matterId, backupRoot)
+
+    await expect(sourceCase.activateCasePackageBackup(backupRoot, source.restoreWorkspace))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await readdir(source.restoreWorkspace)).toEqual([])
+
+    const invalid = await rootsForTest()
+    const invalidCase = await service(invalid.deviceRoot, [invalid.workspace])
+    const invalidPackageRoot = join(invalid.workspace, '_patent-case', 'packages', matterId)
+    await mkdir(dirname(invalidPackageRoot), { recursive: true })
+    await writeFile(invalidPackageRoot, 'not a package directory')
+    await expect(invalidCase.activateCasePackageBackup(backupRoot, invalid.workspace))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await readFile(invalidPackageRoot, 'utf8')).toBe('not a package directory')
+    await expect(readFile(join(invalid.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+
+    const orphan = await rootsForTest()
+    const orphanCase = await service(orphan.deviceRoot, [orphan.workspace])
+    const orphanAnchor = join(orphan.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`)
+    await mkdir(dirname(orphanAnchor), { recursive: true })
+    await writeFile(orphanAnchor, canonicalizeJson({ schemaVersion: 1, matterId, workspaceRoot: orphan.workspace }))
+    await expect(orphanCase.activateCasePackageBackup(backupRoot, orphan.workspace))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(stat(join(orphan.workspace, '_patent-case', 'packages', matterId)))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('recovers an unanchored identical package and refuses an unanchored different package', async () => {
+    const source = await rootsForTest()
+    const sourceCase = await service(source.deviceRoot, [source.workspace])
+    await buildCase(sourceCase, source.workspace)
+    const backupRoot = join(source.support, 'backup')
+    const exported = await sourceCase.exportCasePackage(source.workspace, matterId, backupRoot)
+    const sourcePackage = join(source.workspace, '_patent-case', 'packages', matterId)
+
+    const identical = await rootsForTest()
+    const identicalPackage = join(identical.workspace, '_patent-case', 'packages', matterId)
+    await mkdir(dirname(identicalPackage), { recursive: true })
+    await cp(sourcePackage, identicalPackage, { recursive: true })
+    const identicalCase = await service(identical.deviceRoot, [identical.workspace])
+    await expect(identicalCase.activateCasePackageBackup(backupRoot, identical.workspace))
+      .resolves.toMatchObject({ matterId, status: 'activated', sourceDigest: exported.manifest.sourceDigest })
+    await expect(readFile(join(identical.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
+      .resolves.toContain(identical.workspace)
+
+    const different = await rootsForTest()
+    const differentCase = await service(different.deviceRoot, [different.workspace])
+    await buildCase(differentCase, different.workspace, { content: 'different active content' })
+    const differentAnchor = join(different.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`)
+    await rm(differentAnchor)
+    const differentBefore = await differentCase.exportCasePackage(
+      different.workspace,
+      matterId,
+      join(different.support, 'before'),
+    )
+    await expect(differentCase.activateCasePackageBackup(backupRoot, different.workspace))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    const differentAfter = await differentCase.exportCasePackage(
+      different.workspace,
+      matterId,
+      join(different.support, 'after'),
+    )
+    expect(differentAfter.manifest.sourceDigest).toBe(differentBefore.manifest.sourceDigest)
+    await expect(readFile(differentAnchor, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('fails closed before anchoring when the target cannot become an active package', async () => {
+    const source = await rootsForTest()
+    const sourceCase = await service(source.deviceRoot, [source.workspace])
+    await buildCase(sourceCase, source.workspace)
+    const backupRoot = join(source.support, 'backup')
+    await sourceCase.exportCasePackage(source.workspace, matterId, backupRoot)
+
+    const blocked = await rootsForTest()
+    const blockedCase = await service(blocked.deviceRoot, [blocked.workspace])
+    await mkdir(join(blocked.workspace, '_patent-case'), { recursive: true })
+    await writeFile(join(blocked.workspace, '_patent-case', 'packages'), 'not a directory')
+    await expect(blockedCase.activateCasePackageBackup(backupRoot, blocked.workspace))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    await expect(readFile(join(blocked.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+
+    const corruptAnchor = await rootsForTest()
+    const corruptAnchorCase = await service(corruptAnchor.deviceRoot, [corruptAnchor.workspace])
+    const corruptAnchorPath = join(corruptAnchor.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`)
+    await mkdir(dirname(corruptAnchorPath), { recursive: true })
+    await writeFile(corruptAnchorPath, '{broken')
+    await expect(corruptAnchorCase.activateCasePackageBackup(backupRoot, corruptAnchor.workspace))
+      .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
+    await expect(stat(join(corruptAnchor.workspace, '_patent-case', 'packages', matterId)))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+
+    class ThrowingAnchorStore extends LocalWorkspaceAnchorStore {
+      override async bind(): Promise<string> {
+        throw new Error('anchor failure')
+      }
+    }
+    const throwing = await rootsForTest()
+    const throwingAnchor = new ThrowingAnchorStore(throwing.deviceRoot)
+    await expect(activateCasePackageBackup(backupRoot, throwing.workspace, {
+      deviceRoot: throwing.deviceRoot,
+      anchors: throwingAnchor,
+    })).rejects.toThrow('anchor failure')
+    await expect(stat(join(throwing.workspace, '_patent-case', 'packages', matterId)))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+
+    if (process.platform !== 'win32') {
+      const dangling = await rootsForTest()
+      const danglingCase = await service(dangling.deviceRoot, [dangling.workspace])
+      await mkdir(join(dangling.workspace, '_patent-case'), { recursive: true })
+      await symlink(
+        join(dangling.support, 'missing-packages'),
+        join(dangling.workspace, '_patent-case', 'packages'),
+        'dir',
+      )
+      await expect(danglingCase.activateCasePackageBackup(backupRoot, dangling.workspace))
+        .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+      await expect(readFile(join(dangling.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
+        .rejects.toMatchObject({ code: 'ENOENT' })
+
+      const readOnly = await rootsForTest()
+      const readOnlyCase = await service(readOnly.deviceRoot, [readOnly.workspace])
+      const packagesRoot = join(readOnly.workspace, '_patent-case', 'packages')
+      await mkdir(packagesRoot, { recursive: true })
+      await chmod(packagesRoot, 0o500)
+      try {
+        await expect(readOnlyCase.activateCasePackageBackup(backupRoot, readOnly.workspace))
+          .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+        await expect(stat(join(packagesRoot, matterId))).rejects.toMatchObject({ code: 'ENOENT' })
+        await expect(readFile(join(readOnly.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
+          .rejects.toMatchObject({ code: 'ENOENT' })
+      } finally {
+        await chmod(packagesRoot, 0o700)
+      }
+
+      const unreadable = await rootsForTest()
+      const unreadableCase = await service(unreadable.deviceRoot, [unreadable.workspace])
+      const unreadablePackage = join(unreadable.workspace, '_patent-case', 'packages', matterId)
+      await mkdir(unreadablePackage, { recursive: true })
+      await chmod(unreadablePackage, 0o000)
+      try {
+        await expect(unreadableCase.activateCasePackageBackup(backupRoot, unreadable.workspace))
+          .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+        await expect(readFile(join(unreadable.deviceRoot, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
+          .rejects.toMatchObject({ code: 'ENOENT' })
+      } finally {
+        await chmod(unreadablePackage, 0o700)
+      }
     }
   })
 })

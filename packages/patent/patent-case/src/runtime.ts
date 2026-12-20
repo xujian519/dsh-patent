@@ -11,10 +11,18 @@ import {
   exportCaseBackup,
   restoreCaseBackup,
   verifyCaseBackup as verifyCaseBackupDirectory,
+  type CaseBackupActivationResult,
   type CaseBackupExportResult,
   type CaseBackupManifest,
   type CaseBackupRestoreResult,
 } from './case-backup.ts'
+import { activateCasePackageBackup as activateBackupPackage } from './case-activation.ts'
+import {
+  LocalPrimaryBootstrapStore,
+  listValidBootstraps,
+  type CaseBootstrapListing,
+  type SelectPrimaryBootstrapResult,
+} from './bootstrap-selection.ts'
 import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
 import { cleanupCaseStaging as cleanupLocalCaseStaging, type CaseStagingCleanupResult } from './case-staging.ts'
 import { summarizeCaseStorage, type CaseStorageStats } from './case-storage.ts'
@@ -123,6 +131,7 @@ export class PatentCaseRuntime {
   private readonly catalog: LocalCaseCatalog
   private readonly materializations: LocalMaterializationStore
   private readonly anchors: LocalWorkspaceAnchorStore
+  private readonly bootstraps: LocalPrimaryBootstrapStore
   private readonly contexts = new WeakMap<object, OperationIntent>()
   private readonly authorizers = new Set<CaseAccessAuthorizer>()
 
@@ -132,6 +141,7 @@ export class PatentCaseRuntime {
     this.catalog = new LocalCaseCatalog(config.deviceRoot)
     this.materializations = new LocalMaterializationStore(config.deviceRoot)
     this.anchors = new LocalWorkspaceAnchorStore(config.deviceRoot)
+    this.bootstraps = new LocalPrimaryBootstrapStore(config.deviceRoot)
   }
 
   /**
@@ -272,7 +282,9 @@ export class PatentCaseRuntime {
       if (await packageHasExistingContent(store.open(intent.matterId))) throw error
       anchored = await this.anchors.bind(intent.matterId, authorized, 'write')
     }
-    return new LocalCasePackageStore(anchored, this.config.deviceRoot).open(intent.matterId).putRecord(record)
+    const pkg = new LocalCasePackageStore(anchored, this.config.deviceRoot).open(intent.matterId)
+    await this.assertPrimaryResolved(pkg)
+    return pkg.putRecord(record)
   }
 
   /**
@@ -294,7 +306,9 @@ export class PatentCaseRuntime {
     if (!(bytes instanceof Uint8Array)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件对象必须是 Uint8Array 字节')
     }
-    return (await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')).putObject(bytes)
+    const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
+    await this.assertPrimaryResolved(pkg)
+    return pkg.putObject(bytes)
   }
 
   /**
@@ -322,7 +336,9 @@ export class PatentCaseRuntime {
     }
     if (record.kind === 'case.candidate') assertCandidateMatchesIntent(record, intent)
     assertRequiredCapabilities(record, options)
-    return (await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')).putRecord(record)
+    const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
+    await this.assertPrimaryResolved(pkg)
+    return pkg.putRecord(record)
   }
 
   /**
@@ -356,6 +372,7 @@ export class PatentCaseRuntime {
         && (existingResult.kind !== 'commit' || existingResult.recordId !== digest)) {
         throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记另一候选或提交结果')
       }
+      if (existingResult === undefined) await this.assertPrimaryResolved(pkg)
       const result = await pkg.publishCommit(record, options)
       await this.journal.recordResult(intent, { kind: 'commit', recordId: digest })
       return result
@@ -540,6 +557,67 @@ export class PatentCaseRuntime {
   }
 
   /**
+   * List every immutable bootstrap record and this device's primary selection.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities understood by this host.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Valid bootstraps with source metadata and the local selection state.
+   */
+  async listCaseBootstraps(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseBootstrapListing> {
+    await this.authorize(invocation, 'read', normalizeWorkspacePath(workspaceRoot), matterId)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'read')
+    const projection = await pkg.readProjection(options)
+    return listValidBootstraps(matterId, projection, await this.bootstraps.read(matterId))
+  }
+
+  /**
+   * Record the user's primary initialization record on this device without changing the package.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param bootstrapId - Exact digest of one valid bootstrap record in the package.
+   * @param options - Required record capabilities understood by this host.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Selected bootstrap identity and whether the binding already existed.
+   */
+  async selectPrimaryBootstrap(
+    workspaceRoot: string,
+    matterId: MatterId,
+    bootstrapId: Digest,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<SelectPrimaryBootstrapResult> {
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), matterId)
+    if (!/^sha256:[0-9a-f]{64}$/.test(bootstrapId)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '主初始化记录编号必须是有效的 sha256 摘要')
+    }
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'read')
+    const projection = await pkg.readProjection(options)
+    const state = projection.records.find(item => item.id === bootstrapId)
+    if (state === undefined) {
+      throw new PatentCaseProtocolError('REFERENCE_MISSING', `案件包中不存在初始化记录 ${bootstrapId}`)
+    }
+    if (state.status === 'unsupported') {
+      throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', state.message)
+    }
+    if (state.status === 'invalid') {
+      throw new PatentCaseProtocolError(state.code, state.message)
+    }
+    if (state.record.kind !== 'case.bootstrap' || state.record.body.matterId !== matterId) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', `记录 ${bootstrapId} 不是本案件的有效初始化记录`)
+    }
+    const status = await this.bootstraps.select(matterId, bootstrapId)
+    return { matterId, bootstrapId, status }
+  }
+
+  /**
    * Remove only device-local staging files whose kernel lease proves no writer remains active.
    * @param invocation - Trusted invocation of the access site.
    * @returns Counts for removed, active, and unrecognized staging entries.
@@ -606,6 +684,25 @@ export class PatentCaseRuntime {
   }
 
   /**
+   * Activate a verified backup as this device's immutable case package and workspace anchor.
+   * @param backupRoot - Complete backup or isolated restore directory to verify under lock.
+   * @param workspaceRoot - Authorized workspace receiving the active package and local anchor.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Activated or already-active matter identity, workspace, and verified source digest.
+   */
+  async activateCasePackageBackup(
+    backupRoot: string,
+    workspaceRoot: string,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseBackupActivationResult> {
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), null)
+    return activateBackupPackage(backupRoot, this.authorizedWorkspace(workspaceRoot), {
+      deviceRoot: this.config.deviceRoot,
+      anchors: this.anchors,
+    })
+  }
+
+  /**
    * Materialize one committed revision into a new readable file and record its local binding.
    * @param invocation - Trusted invocation of the access site.
    * @param context - Host-minted operation context for this local materialization request.
@@ -626,6 +723,7 @@ export class PatentCaseRuntime {
     const request: MaterializeCaseRevisionRequest = validateMaterializeCaseRevisionRequest(input)
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write')
+    await this.assertPrimaryResolved(pkg)
     const observed = await pkg.readObservation(options)
     const source = resolveMaterializableRevision(observed.snapshot, observed.projection, request.resourceId, request.revisionId)
     return this.withCaseWriteLock(intent.matterId, () => this.materializations.materialize(
@@ -677,6 +775,7 @@ export class PatentCaseRuntime {
         }
         return { status: 'replayed', candidateId: request.candidateId, recordId: existingResult.recordId }
       }
+      await this.assertPrimaryResolved(pkg)
       const binding = await this.materializations.findBinding(
         authorized,
         intent.matterId,
@@ -816,6 +915,23 @@ export class PatentCaseRuntime {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, mode === 'read' ? 'read' : 'require')
     return new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
+  }
+
+  private async assertPrimaryResolved(pkg: LocalCasePackage): Promise<void> {
+    const bootstraps = await pkg.readValidBootstrapIds()
+    const selected = await this.bootstraps.read(pkg.matterId)
+    if (bootstraps.length > 1 && selected === undefined) {
+      throw new PatentCaseProtocolError(
+        'WORKSPACE_CONFLICT',
+        `案件包包含 ${bootstraps.length} 份初始化记录，需先由用户选择主初始化记录`,
+      )
+    }
+    if (selected !== undefined && !bootstraps.includes(selected)) {
+      throw new PatentCaseProtocolError(
+        'WORKSPACE_CONFLICT',
+        `本机选择的主初始化记录 ${selected} 不在案件包中`,
+      )
+    }
   }
 
   private async withCaseWriteLock<T>(matterId: MatterId, operation: () => Promise<T>): Promise<T> {

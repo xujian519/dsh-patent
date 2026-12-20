@@ -10,10 +10,15 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import z from '@deepseek-ai/schemastery'
 import { ensureInvocationAccessor, type CaseAccessAuthorizer } from './access.ts'
 import type {
+  CaseBackupActivationResult,
   CaseBackupExportResult,
   CaseBackupManifest,
   CaseBackupRestoreResult,
 } from './case-backup.ts'
+import type {
+  CaseBootstrapListing,
+  SelectPrimaryBootstrapResult,
+} from './bootstrap-selection.ts'
 import type { CaseStorageStats } from './case-storage.ts'
 import type { CaseStagingCleanupResult } from './case-staging.ts'
 import type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
@@ -63,11 +68,17 @@ export type { CaseHostWriter } from './host-writer.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
 export type {
+  CaseBackupActivationResult,
   CaseBackupExportResult,
   CaseBackupFile,
   CaseBackupManifest,
   CaseBackupRestoreResult,
 } from './case-backup.ts'
+export type {
+  CaseBootstrapListing,
+  CaseBootstrapSummary,
+  SelectPrimaryBootstrapResult,
+} from './bootstrap-selection.ts'
 export type {
   CaseStorageByteCounts,
   CaseStorageFileCounts,
@@ -361,6 +372,38 @@ export default class PatentCase extends Service {
   }
 
   /**
+   * List every immutable bootstrap record and this device's primary selection.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Valid initialization records with source metadata and the local selection state.
+   */
+  async listCaseBootstraps(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseBootstrapListing> {
+    return this.runtime.listCaseBootstraps(workspaceRoot, matterId, options, this.ctx.invocation)
+  }
+
+  /**
+   * Record the user's primary initialization record on this device without changing the package.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param bootstrapId - Exact digest of one valid bootstrap record in the package.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Selected bootstrap identity and whether the local binding already existed.
+   */
+  async selectPrimaryBootstrap(
+    workspaceRoot: string,
+    matterId: MatterId,
+    bootstrapId: Digest,
+    options: CasePackageReadOptions = {},
+  ): Promise<SelectPrimaryBootstrapResult> {
+    return this.runtime.selectPrimaryBootstrap(workspaceRoot, matterId, bootstrapId, options, this.ctx.invocation)
+  }
+
+  /**
    * Remove crash-left device-local staging temporaries whose kernel lease proves no writer remains active.
    * @returns Removed file and byte counts, active leases skipped, and unrecognized entries left untouched.
    */
@@ -403,6 +446,19 @@ export default class PatentCase extends Service {
     workspaceRoot: string,
   ): Promise<CaseBackupRestoreResult> {
     return this.runtime.restoreCasePackageBackup(backupRoot, workspaceRoot, this.ctx.invocation)
+  }
+
+  /**
+   * Activate a verified backup as this device's immutable case package and workspace anchor.
+   * @param backupRoot - Complete backup or isolated restore directory to verify under lock.
+   * @param workspaceRoot - Authorized workspace receiving the active package and local anchor.
+   * @returns Activated or already-active matter identity, workspace, and verified source digest.
+   */
+  async activateCasePackageBackup(
+    backupRoot: string,
+    workspaceRoot: string,
+  ): Promise<CaseBackupActivationResult> {
+    return this.runtime.activateCasePackageBackup(backupRoot, workspaceRoot, this.ctx.invocation)
   }
 
   /**

@@ -112,7 +112,7 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 设备级数据根保存 device.json、catalog.sqlite、operations/、staging/、bindings/ 和 locks/。catalog.sqlite 是派生索引；权威状态只来自案件包。
 
-当前 `patent-case` 实现 device.json、`catalog.sqlite`、`operations/{intents,results,staging}/`、`staging/patent-case/`、`locks/cases/`、`bindings/materials/` 与 `bindings/workspaces/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。
+当前 `patent-case` 实现 device.json、`catalog.sqlite`、`operations/{intents,results,staging}/`、`staging/patent-case/`、`locks/cases/`、`bindings/bootstraps/`、`bindings/materials/` 与 `bindings/workspaces/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。
 
 `cleanupCaseStaging` 只扫描设备根 `staging/patent-case` 与 `operations/staging` 中使用租约命名的临时文件，以非阻塞内核文件锁判断写入者是否仍活动；可取得锁的文件才删除，仍被持有的文件报告为活动。其他名称和条目类型、操作意图、案件包对象、索引、备份与清除记录不参与清理；平台不支持该内核租约时以 `SERVICE_UNAVAILABLE` 失败关闭。
 
@@ -124,7 +124,11 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 同一设备首次授权写入会在 `bindings/workspaces/<matterId>.json` 锚定该 Matter 的唯一案件包工作目录；其他获授权工作目录不能再为同一 Matter 打开写入或读取锚点，返回 `WORKSPACE_CONFLICT`。锚点属于设备状态，不随案件包传输。写入记录时宿主声明能够理解的能力；含其他必需能力的记录以 `FORMAT_UNSUPPORTED` 拒绝。候选记录必须匹配当前 `OperationContext` 的操作编号、请求摘要、限制代次和声明的基准版本。
 
-`exportCasePackage` 将完整案件包复制到尚不存在且不位于任何已配置案件包目录树内的新目录，在 `package/` 下保留精确文件树，最后写 `manifest.json`。导出与 `verifyCaseBackup` 都核对清单中的路径、摘要和长度，拒绝非预期条目、路径类型或规范摘要不符的记录、与案件 Matter 不一致的 bootstrap、未闭合的协议记录引用、摘要不符的非清除对象、缺失或损坏的必需内容以及未就绪提交；有效的清除记录不把已清除对象视为缺件。`restoreCasePackageBackup` 先完整核验备份，再拒绝符号链接或非目录的 `_patent-case/restores` 路径段，并写入获授权工作目录下 `_patent-case/restores/<matterId>-<随机标识>/`，不创建或修改活动案件包、工作目录锚点和索引。把隔离恢复转换为活动案件仍属于接管阶段。
+同一案件包可以保留多份 `case.bootstrap` 初始化记录；`listCaseBootstraps` 返回全部有效初始化记录及其来源，`selectPrimaryBootstrap` 只在本机 `bindings/bootstraps/<matterId>.json` 写入首次明确选择，不修改、删除或合并案件包内的任何 bootstrap。存在多份有效 bootstrap 且本机没有匹配的主记录选择时，包写入、物化与外部修改候选登记以 `WORKSPACE_CONFLICT` 失败关闭，读取和 bootstrap 列表仍可用于人工核对；选择绑定只能写入一次，重复相同选择幂等，改选另一记录会被拒绝。旧案接管只在所选主记录匹配本次接管操作和证据指纹时继续，未选初始化的内容不会自动并入；另建独立案件需要使用新的 `MatterId`。
+
+`exportCasePackage` 将完整案件包复制到尚不存在且不位于任何已配置案件包目录树内的新目录，在 `package/` 下保留精确文件树，最后写 `manifest.json`。导出与 `verifyCaseBackup` 都核对清单中的路径、摘要和长度，拒绝非预期条目、路径类型或规范摘要不符的记录、与案件 Matter 不一致的 bootstrap、未闭合的协议记录引用、摘要不符的非清除对象、缺失或损坏的必需内容以及未就绪提交；有效的清除记录不把已清除对象视为缺件。`restoreCasePackageBackup` 先完整核验备份，再拒绝符号链接或非目录的 `_patent-case/restores` 路径段，并写入获授权工作目录下 `_patent-case/restores/<matterId>-<随机标识>/`，不创建或修改活动案件包、工作目录锚点和索引。
+
+`activateCasePackageBackup` 接受原始备份目录或上述隔离恢复目录，在按 Matter 的初始化锁内再次核对，并把备份接管为活动案件：它先检查本机锚点与目标位置，拒绝覆盖已锚定到另一工作目录的案件或内容不同的既有案件包；然后把重新校验过的副本暂存到 `_patent-case/restores/`，再次校验后整体移入 `_patent-case/packages/<matterId>/`，最后写入工作目录锚点。内容相同的未锚定案件包可被重新锚定以完成中断的接管；内容相同的已活动案件返回 `existing` 且不改写文件。激活保留备份自带的不可变清除记录，不把它们套用到既有活动案件；任何失败都不会留下已锚定的半接管活动案件。
 
 operation 开始时先以独占创建保存不可变 intent，至少包含：
 
@@ -159,7 +163,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 物化：为准确版本创建新可读文件并建立本机绑定；查询外部变化候选。
 - 备份与交换：导出完整包、校验和隔离导入、选择主初始化记录、恢复本机授权。
 
-当前 `patent-case` 已在 `ctx.patentCase` 上落地的公共方法包括：`beginOperation`、`readOperationResult`、`registerAccessAuthorizer`、`listAuthorizedCases`、`readCaseProjection`、`readCaseStorageStats`、`cleanupCaseStaging`、`listCaseRevisions`、`readCaseRevision`、`rebuildCaseIndex`、`readCaseIndex`、`exportCasePackage`、`verifyCaseBackup`、`restoreCasePackageBackup`、`materializeCaseRevision`、`captureCaseExternalChange` 和 `readCaseMaterializations`。`readCaseStorageStats` 从同一不可变快照与能力投影报告文件、字节、记录状态和内容引用统计，不更改案件包，也不把共享包中未引用对象视为可自动删除。`cleanupCaseStaging` 只清理设备本地可证明无活动租约的暂存临时文件。`listAuthorizedCases` 只枚举配置工作目录中真实存在、工作目录锚点不冲突且调用者可读的案件包；`listCaseRevisions` 和 `readCaseRevision` 按稳定 Matter/Resource/Revision 标识读取，不猜当前文件，并在未提交、内容等待、损坏、清除或不支持能力时返回稳定错误。
+当前 `patent-case` 已在 `ctx.patentCase` 上落地的公共方法包括：`beginOperation`、`readOperationResult`、`registerAccessAuthorizer`、`listAuthorizedCases`、`readCaseProjection`、`readCaseStorageStats`、`listCaseBootstraps`、`selectPrimaryBootstrap`、`cleanupCaseStaging`、`listCaseRevisions`、`readCaseRevision`、`rebuildCaseIndex`、`readCaseIndex`、`exportCasePackage`、`verifyCaseBackup`、`restoreCasePackageBackup`、`activateCasePackageBackup`、`materializeCaseRevision`、`captureCaseExternalChange` 和 `readCaseMaterializations`。`readCaseStorageStats` 从同一不可变快照与能力投影报告文件、字节、记录状态和内容引用统计，不更改案件包，也不把共享包中未引用对象视为可自动删除。`cleanupCaseStaging` 只清理设备本地可证明无活动租约的暂存临时文件。`listAuthorizedCases` 只枚举配置工作目录中真实存在、工作目录锚点不冲突且调用者可读的案件包；`listCaseRevisions` 和 `readCaseRevision` 按稳定 Matter/Resource/Revision 标识读取，不猜当前文件，并在未提交、内容等待、损坏、清除或不支持能力时返回稳定错误。
 
 完整记录写入、对象发布、提交发布和底层结果登记只在 `CaseHostWriter` 上：`createCaseHostWriter(ctx.patentCase)` 返回绑定当前宿主调用者身份的写入能力，提供 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit`、`recordOperationResult` 和 `recordCaseOperationResult`。专业服务使用宿主签发的不可识别 OperationContext；模型和远端客户端不能通过参数构造或伪造该对象。`ctx.patentCase` 不提供任意写记录入口，公开 Remote 接口也不暴露写入器。
 
@@ -194,6 +198,6 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 公共 TypeScript 纯协议签名已经建立；OperationContext 已由宿主实例签发并用私有 WeakMap 校验，取消、提交和完整工作流重试边界仍待实现。
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
 - 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
-- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选、可重建 SQLite 派生索引、引用与容量统计、崩溃遗留暂存清理、完整备份导出/校验和隔离恢复已接入设备本地状态。基于引用的清理与隔离、外部重命名/移动/复制协调、备份接管为活动案件、交换、Windows 写入锁和 iCloud 适配仍待实现。
+- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选、可重建 SQLite 派生索引、引用与容量统计、崩溃遗留暂存清理、完整备份导出/校验、隔离恢复与备份激活、重复初始化主记录选择已接入设备本地状态。基于引用的清理与隔离、外部重命名/移动/复制协调、交换、Windows 写入锁和 iCloud 适配仍待实现。
 - T1B-5 服务接口与错误分类已冻结：公共查询和精确修订读取、非所有者逐案授权、宿主专用写入能力与 `CASE_NOT_ADOPTED` 接管门槛已实现；总定向测试 143 项、包内源码覆盖率 100%。
 - T1C-1/T1C-2 基础、T1D-1 与 T1F-1 已实现：`patent-case` 增加 `readCaseObject` 并拆出 `/protocol` 与 `/host` 子路径；`patent-workflow/artifacts` 提供无路径 `ScopedArtifactStore`；`patent-case-tools` 提供逐调用作用域、受管制品与候选登记；`patent-workbench` 可按 `patent.figure.workbench` 资源修订唯一头部受管只读；`patent-case-adoption` 提供只读发现与匿名接管预览。具体工具写入路径、模型/工具执行守卫与客户端稳定身份契约仍待后续任务接入。

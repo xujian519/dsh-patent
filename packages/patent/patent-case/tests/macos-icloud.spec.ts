@@ -40,7 +40,10 @@ class FakeCoordinator implements DarwinFileCoordinator {
   createPath: ((path: string) => string) | undefined
   readError: unknown
   resourceFacts: DarwinResourceFacts = LOCAL_FACTS
+  readonly conflictVersions = new Map<string, readonly string[] | null>()
+  readonly resourceFactsByPath = new Map<string, DarwinResourceFacts>()
   readonly inspected: string[] = []
+  readonly conflictListings: string[] = []
   readonly requested: string[] = []
 
   coordinateRead<T>(path: string, action: (coordinatedPath: string) => T): T {
@@ -54,7 +57,12 @@ class FakeCoordinator implements DarwinFileCoordinator {
 
   inspectResource(path: string): DarwinResourceFacts {
     this.inspected.push(path)
-    return this.resourceFacts
+    return this.resourceFactsByPath.get(path) ?? this.resourceFacts
+  }
+
+  listConflictVersions(path: string): readonly string[] | null {
+    this.conflictListings.push(path)
+    return this.conflictVersions.has(path) ? this.conflictVersions.get(path) ?? null : []
   }
 
   requestDownload(path: string): void {
@@ -201,6 +209,117 @@ describe('macOS iCloud file system', () => {
     await expect(files.readFile(path)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     coordinator.resourceFacts = { ...coordinator.resourceFacts, hasUnresolvedConflicts: false }
     expect(new TextDecoder().decode(await files.readFile(path))).toBe('current copy')
+  })
+
+  it('refuses ubiquitous items whose conflict state is unknown', async () => {
+    const directory = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'current copy')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      hasUnresolvedConflicts: null,
+    }
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+
+  it('enumerates provider-reported copies and system versions, then reads only live conflict sources', async () => {
+    const directory = await root()
+    const system = await root()
+    const canonicalDirectory = await realpath(directory)
+    const original = join(canonicalDirectory, 'draft.md')
+    const workspaceCopy = join(canonicalDirectory, 'draft conflict.md')
+    const versionPath = join(system, 'version-a')
+    await writeFile(original, 'current')
+    await writeFile(workspaceCopy, 'workspace copy')
+    await writeFile(versionPath, 'system version')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = { ...LOCAL_FACTS, isUbiquitous: true, hasUnresolvedConflicts: true }
+    coordinator.resourceFactsByPath.set(workspaceCopy, {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      hasUnresolvedConflicts: false,
+    })
+    await expect(files.readFileConflict({ kind: 'workspace-relative', relativePath: 'draft conflict.md' }))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, [workspaceCopy, versionPath, versionPath])
+
+    const observations = await files.listFileConflicts(['draft.md', '_matter-log.md', 'missing.md'])
+    expect(observations).toHaveLength(3)
+    expect(observations[0]).toEqual({
+      originalRelativePath: 'draft.md',
+      observed: { kind: 'workspace-relative', relativePath: 'draft conflict.md' },
+    })
+    expect(observations[1]?.observed).toEqual(observations[2]?.observed)
+    const providerSource = observations[1]?.observed
+    expect(providerSource?.kind).toBe('provider-version')
+    if (providerSource?.kind !== 'provider-version') throw new Error('expected provider version')
+    expect(providerSource.versionId).toMatch(/^[0-9a-f]{64}$/)
+    expect(new TextDecoder().decode(await files.readFileConflict(observations[0]!.observed)))
+      .toBe('workspace copy')
+    const versionSource = observations[1]!.observed
+    expect(new TextDecoder().decode(await files.readFileConflict(versionSource))).toBe('system version')
+
+    coordinator.conflictVersions.set(original, [versionPath])
+    await expect(files.readFileConflict(observations[0]!.observed)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await files.listFileConflicts(['draft.md'])
+    await expect(files.readFileConflict(observations[0]!.observed)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, [])
+    await expect(files.readFileConflict(versionSource)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, null)
+    await expect(files.readFileConflict(versionSource)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, [versionPath])
+    await rm(versionPath)
+    await expect(files.readFileConflict(versionSource)).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('rejects incomplete conflict listings, symlinked versions, and stale handles', async () => {
+    const directory = await root()
+    const system = await root()
+    const original = join(await realpath(directory), 'draft.md')
+    const versionPath = join(system, 'version-a')
+    await writeFile(original, 'current')
+    await writeFile(versionPath, 'system version')
+    await symlink(versionPath, join(system, 'version-link'))
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = { ...LOCAL_FACTS, isUbiquitous: true, hasUnresolvedConflicts: true }
+
+    coordinator.conflictVersions.set(original, [])
+    await expect(files.listFileConflicts(['draft.md'])).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, null)
+    await expect(files.listFileConflicts(['draft.md'])).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, [original])
+    await expect(files.listFileConflicts(['draft.md'])).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.conflictVersions.set(original, ['relative-version'])
+    await expect(files.listFileConflicts(['draft.md'])).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+
+    coordinator.conflictVersions.set(original, [join(system, 'version-link')])
+    const [linked] = await files.listFileConflicts(['draft.md'])
+    await expect(files.readFileConflict(linked!.observed)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+
+    coordinator.conflictVersions.set(original, [versionPath])
+    const [fresh] = await files.listFileConflicts(['draft.md'])
+    const replaced = new MacOsIcloudFileSystem(directory, 'darwin')
+    await expect(replaced.readFileConflict(fresh!.observed)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+
+  it('validates requested conflict paths and reports unsupported local facts without conflicts', async () => {
+    const directory = await root()
+    const file = join(directory, 'draft.md')
+    await writeFile(file, 'current')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    expect(await files.listFileConflicts(['draft.md', 'missing.md'])).toEqual([])
+    await mkdir(join(directory, 'folder'))
+    expect(await files.listFileConflicts(['folder'])).toEqual([])
+    coordinator.resourceFacts = { ...LOCAL_FACTS, isUbiquitous: true, hasUnresolvedConflicts: null }
+    await expect(files.listFileConflicts(['draft.md'])).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    coordinator.resourceFacts = LOCAL_FACTS
+    await expect(files.listFileConflicts(['draft.md', 'draft.md'])).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(files.listFileConflicts(['../outside.md'])).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(files.listFileConflicts(['draft.md/child'])).rejects.toMatchObject({ code: 'ENOTDIR' })
+    await symlink(file, join(directory, 'draft-link.md'))
+    await expect(files.listFileConflicts(['draft-link.md'])).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
   })
 
   it('keeps the existing immutable package model when backed by coordinated files', async () => {

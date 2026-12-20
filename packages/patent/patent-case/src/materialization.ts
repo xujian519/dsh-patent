@@ -640,6 +640,20 @@ export class LocalMaterializationStore {
   }
 
   /**
+   * List immutable bindings established for one workspace and matter without reading readable files.
+   * @param workspaceRoot - Authorized workspace root owning the bindings.
+   * @param matterId - Matter whose bindings are requested.
+   * @returns Device-local bindings sorted by stable binding identity.
+   */
+  async listWorkspaceBindings(
+    workspaceRoot: string,
+    matterId: MatterId,
+  ): Promise<readonly MaterializationBinding[]> {
+    const root = resolve(workspaceRoot)
+    return (await this.listBindings(matterId)).filter(binding => binding.workspaceRoot === root)
+  }
+
+  /**
    * Read one bound file and compare its exact bytes with the materialized snapshot.
    * @param binding - Binding previously loaded from the device-local store.
    * @returns Unchanged, modified bytes and digest, or a missing/unreadable state.

@@ -8,11 +8,15 @@ import { LocalCaseQuarantineStore } from '../src/case-maintenance.ts'
 import {
   classifyCaseFileConflicts,
   listCasePackageAnomalies,
+  normalizeCaseFileConflictPath,
   quarantineCasePackageAnomalies,
+  sameCaseFileConflictSource,
+  validateCaptureCaseFileConflictRequest,
+  validateCaseFileConflictObservation,
 } from '../src/case-conflicts.ts'
 import type { CasePackageSnapshot } from '../src/local-case-store.ts'
 import type { MaterializationBinding } from '../src/materialization.ts'
-import type { MatterId, OperationId, ResourceId, RevisionId } from '../src/types.ts'
+import type { CandidateId, MatterId, OperationId, ResourceId, RevisionId } from '../src/types.ts'
 
 const roots: string[] = []
 
@@ -52,6 +56,10 @@ function snapshot(relativePath: string, bytes: Uint8Array, unexpectedEntries: st
   }
 }
 
+function workspaceCopy(relativePath: string) {
+  return { kind: 'workspace-relative' as const, relativePath }
+}
+
 describe('provider-reported file conflicts', () => {
   it('links an explicitly reported copy to one exact binding without using its filename', () => {
     const bound = binding('04-撰写/claims.md')
@@ -60,13 +68,13 @@ describe('provider-reported file conflicts', () => {
       bindings: [bound],
       conflicts: [{
         originalRelativePath: '04-撰写/claims.md',
-        observedRelativePath: '04-撰写/claims 2.md',
+        observed: workspaceCopy('04-撰写/claims 2.md'),
       }],
     })
     expect(result).toEqual([{
       kind: 'external-candidate',
       originalRelativePath: '04-撰写/claims.md',
-      observedRelativePath: '04-撰写/claims 2.md',
+      observed: workspaceCopy('04-撰写/claims 2.md'),
       resourceId,
       revisionId,
       snapshotDigest: bound.snapshotDigest,
@@ -79,12 +87,12 @@ describe('provider-reported file conflicts', () => {
       bindings: [binding('04-撰写/claims.md')],
       conflicts: [{
         originalRelativePath: '04-撰写/other.md',
-        observedRelativePath: '04-撰写/other 2.md',
+        observed: workspaceCopy('04-撰写/other 2.md'),
       }],
     })).toEqual([{
       kind: 'unconfirmed',
       originalRelativePath: '04-撰写/other.md',
-      observedRelativePath: '04-撰写/other 2.md',
+      observed: workspaceCopy('04-撰写/other 2.md'),
       reason: 'unbound',
     }])
     const otherMatter = brandString<MatterId>('matter_22222222222222222222222222222222')
@@ -93,7 +101,7 @@ describe('provider-reported file conflicts', () => {
       bindings: [{ ...binding('04-撰写/claims.md'), matterId: otherMatter }],
       conflicts: [{
         originalRelativePath: '04-撰写/claims.md',
-        observedRelativePath: '04-撰写/claims 2.md',
+        observed: workspaceCopy('04-撰写/claims 2.md'),
       }],
     })[0]).toMatchObject({ kind: 'unconfirmed', reason: 'unbound' })
   })
@@ -103,11 +111,11 @@ describe('provider-reported file conflicts', () => {
     expect(classifyCaseFileConflicts({
       matterId,
       bindings: [binding('draft.md'), binding('draft.md', resourceId, otherRevision)],
-      conflicts: [{ originalRelativePath: 'draft.md', observedRelativePath: 'draft 2.md' }],
+      conflicts: [{ originalRelativePath: 'draft.md', observed: workspaceCopy('draft 2.md') }],
     })).toEqual([{
       kind: 'unconfirmed',
       originalRelativePath: 'draft.md',
-      observedRelativePath: 'draft 2.md',
+      observed: workspaceCopy('draft 2.md'),
       reason: 'ambiguous-binding',
     }])
   })
@@ -116,18 +124,18 @@ describe('provider-reported file conflicts', () => {
     expect(classifyCaseFileConflicts({
       matterId,
       bindings: [binding('_matter-log.md')],
-      conflicts: [{ originalRelativePath: '_matter-log.md', observedRelativePath: '_matter-log 2.md' }],
+      conflicts: [{ originalRelativePath: '_matter-log.md', observed: workspaceCopy('_matter-log 2.md') }],
     })).toEqual([{
       kind: 'derived-view',
       originalRelativePath: '_matter-log.md',
-      observedRelativePath: '_matter-log 2.md',
+      observed: workspaceCopy('_matter-log 2.md'),
       action: 'ignore-and-rebuild',
     }])
     expect(classifyCaseFileConflicts({
       matterId,
       bindings: [],
       derivedViewPaths: ['generated/index.html'],
-      conflicts: [{ originalRelativePath: 'generated/index.html', observedRelativePath: 'generated/index 2.html' }],
+      conflicts: [{ originalRelativePath: 'generated/index.html', observed: workspaceCopy('generated/index 2.html') }],
     })[0]).toMatchObject({ kind: 'derived-view' })
   })
 
@@ -136,17 +144,17 @@ describe('provider-reported file conflicts', () => {
     expect(classifyCaseFileConflicts({
       matterId,
       bindings: [binding('draft.md')],
-      conflicts: [{ originalRelativePath: 'draft.md', observedRelativePath: packagePath }],
+      conflicts: [{ originalRelativePath: 'draft.md', observed: workspaceCopy(packagePath) }],
     })).toEqual([{
       kind: 'package-anomaly',
       originalRelativePath: 'draft.md',
-      observedRelativePath: packagePath,
+      observed: workspaceCopy(packagePath),
       action: 'quarantine',
     }])
     expect(classifyCaseFileConflicts({
       matterId,
       bindings: [],
-      conflicts: [{ originalRelativePath: '_patent-case', observedRelativePath: 'copy' }],
+      conflicts: [{ originalRelativePath: '_patent-case', observed: workspaceCopy('copy') }],
     })[0]).toMatchObject({ kind: 'package-anomaly' })
   })
 
@@ -154,7 +162,7 @@ describe('provider-reported file conflicts', () => {
     expect(classifyCaseFileConflicts({
       matterId,
       bindings: [binding('folder/draft.md')],
-      conflicts: [{ originalRelativePath: 'folder\\draft.md', observedRelativePath: 'folder/draft 2.md' }],
+      conflicts: [{ originalRelativePath: 'folder\\draft.md', observed: workspaceCopy('folder/draft 2.md') }],
     })[0]).toMatchObject({ kind: 'external-candidate', originalRelativePath: 'folder/draft.md' })
   })
 
@@ -164,9 +172,89 @@ describe('provider-reported file conflicts', () => {
       expect(() => classifyCaseFileConflicts({
         matterId,
         bindings: [],
-        conflicts: [{ originalRelativePath: path, observedRelativePath: 'draft 2.md' }],
+        conflicts: [{ originalRelativePath: path, observed: workspaceCopy('draft 2.md') }],
       })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
     }
+  })
+
+  it('classifies system-managed provider versions using only the original binding', () => {
+    const observed = { kind: 'provider-version' as const, versionId: 'a'.repeat(64) }
+    expect(classifyCaseFileConflicts({
+      matterId,
+      bindings: [binding('04-撰写/claims.md')],
+      conflicts: [{ originalRelativePath: '04-撰写/claims.md', observed }],
+    })).toEqual([{
+      kind: 'external-candidate',
+      originalRelativePath: '04-撰写/claims.md',
+      observed,
+      resourceId,
+      revisionId,
+      snapshotDigest: contentDigest(encoder.encode('committed')),
+    }])
+    expect(classifyCaseFileConflicts({
+      matterId,
+      bindings: [],
+      conflicts: [{ originalRelativePath: `_patent-case/packages/${matterId}/records/x`, observed }],
+    })[0]).toMatchObject({ kind: 'package-anomaly', action: 'quarantine' })
+  })
+
+  it('rejects malformed or conflicting provider sources', () => {
+    for (const observed of [
+      null,
+      {},
+      { kind: 'workspace-relative', relativePath: '../outside' },
+      { kind: 'provider-version', versionId: '' },
+      { kind: 'provider-version', versionId: 'contains space' },
+    ]) {
+      expect(() => classifyCaseFileConflicts({
+        matterId,
+        bindings: [],
+        conflicts: [{ originalRelativePath: 'draft.md', observed: observed as never }],
+      })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    }
+  })
+
+  it('validates observations, capture requests, and path inputs at the host boundary', () => {
+    const validObserved = workspaceCopy('draft 2.md')
+    const validObservation = { originalRelativePath: 'draft.md', observed: validObserved }
+    expect(validateCaseFileConflictObservation(validObservation)).toEqual(validObservation)
+    for (const input of [
+      null,
+      {},
+      { originalRelativePath: 1, observed: validObserved },
+      { originalRelativePath: 'draft.md' },
+    ]) {
+      expect(() => validateCaseFileConflictObservation(input))
+        .toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    }
+    const candidate = brandString<CandidateId>('candidate_11111111111111111111111111111111')
+    expect(validateCaptureCaseFileConflictRequest({ candidateId: candidate, observation: validObservation }))
+      .toEqual({ candidateId: candidate, observation: validObservation })
+    for (const input of [
+      null,
+      {},
+      { candidateId: 'bad', observation: validObservation },
+      { candidateId: candidate },
+      { candidateId: candidate, observation: validObservation, extra: true },
+    ]) {
+      expect(() => validateCaptureCaseFileConflictRequest(input))
+        .toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    }
+    expect(() => normalizeCaseFileConflictPath(7))
+      .toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+  })
+
+  it('compares conflict sources without conflating paths and provider versions', () => {
+    const firstPath = workspaceCopy('draft.md')
+    const secondPath = workspaceCopy('draft 2.md')
+    const firstVersion = { kind: 'provider-version' as const, versionId: 'a'.repeat(64) }
+    const secondVersion = { kind: 'provider-version' as const, versionId: 'b'.repeat(64) }
+    expect(sameCaseFileConflictSource(firstPath, firstPath)).toBe(true)
+    expect(sameCaseFileConflictSource(firstPath, secondPath)).toBe(false)
+    expect(sameCaseFileConflictSource(firstVersion, firstVersion)).toBe(true)
+    expect(sameCaseFileConflictSource(firstVersion, secondVersion)).toBe(false)
+    expect(sameCaseFileConflictSource(firstPath, firstVersion)).toBe(false)
+    expect(sameCaseFileConflictSource(firstVersion, firstPath)).toBe(false)
   })
 })
 

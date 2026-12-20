@@ -3,6 +3,7 @@ import {
   canonicalDigest,
   canonicalizeJson,
   contentDigest,
+  evaluateRestrictions,
   projectPatentCase,
   type PatentCaseProjectionInput,
 } from '../src/protocol.ts'
@@ -309,6 +310,61 @@ describe('branches, decisions and capabilities', () => {
       `decision_${'2'.repeat(32)}`,
     ].sort())
     expect(forward).toEqual(backward)
+  })
+
+  it('keeps offline branches, strict restriction union, and clearing final across arrival order', () => {
+    const bytesB = encoder.encode('branch')
+    const bytesC = encoder.encode('other!')
+    const digestB = contentDigest(bytesB)
+    const digestC = contentDigest(bytesC)
+    const res = resource()
+    const revA = revision(revisionA, [], digestA)
+    const base = commit([{ resourceId, revisionId: revisionA }])
+    const revB = revision(revisionB, [revisionA], digestB)
+    const revC = revision(revisionC, [revisionA], digestC)
+    const branchB = commit([{ resourceId, revisionId: revisionB }], [canonicalDigest(base)])
+    const branchC = commit([{ resourceId, revisionId: revisionC }], [canonicalDigest(base)])
+    const restrictions = [
+      record('case.restriction', {
+        restrictionId: `restriction_${'1'.repeat(32)}`,
+        generation: 1,
+        parentRestrictionIds: [],
+        mode: 'restrict',
+        rules: [{ ruleId: 'deny-model', effect: 'deny', action: 'model.call' }],
+        operationId,
+      }),
+      record('case.restriction', {
+        restrictionId: `restriction_${'2'.repeat(32)}`,
+        generation: 1,
+        parentRestrictionIds: [],
+        mode: 'restrict',
+        rules: [{ ruleId: 'deny-network', effect: 'deny', action: 'network.fetch' }],
+        operationId,
+      }),
+    ]
+    const clearing = record('case.clearing', {
+      clearingId: `clearing_${'1'.repeat(32)}`,
+      operationId,
+      objectDigests: [digestB],
+      reason: '用户撤回',
+      effectiveAt: '2026-12-20T00:00:01.000Z',
+      authorizedBy: '案件所有者',
+    })
+    const records = [res, revA, revB, revC, base, branchB, branchC, ...restrictions, clearing]
+    const contents: [string, Uint8Array][] = [
+      [digestA, bytesA], [digestB, bytesB], [digestC, bytesC],
+    ]
+    const forward = projectPatentCase(input(records, contents))
+    const reverse = projectPatentCase(input([...records].reverse(), [...contents].reverse()))
+    expect(forward).toEqual(reverse)
+    expect(forward.resources[0]?.heads.map(head => head.revisionId).sort()).toEqual([revisionB, revisionC].sort())
+    expect(forward.resources[0]?.requiresResolution).toBe(true)
+    expect(forward.restrictionGeneration).toBe(1)
+    expect(forward.restrictions.filter(item => item.active)).toHaveLength(2)
+    expect(evaluateRestrictions(forward, { action: 'model.call' }).status).toBe('denied')
+    expect(evaluateRestrictions(forward, { action: 'network.fetch' }).status).toBe('denied')
+    expect(forward.contents.find(item => item.digest === digestB)?.status).toBe('cleared')
+    expect(forward.contents.find(item => item.digest === digestC)?.status).toBe('available')
   })
 
   it('marks unknown required capabilities unsupported while keeping ordinary domain data', () => {

@@ -1,4 +1,5 @@
 /** macOS iCloud Drive storage that coordinates ordinary case files without making a sync claim. */
+import { createHash } from 'node:crypto'
 import {
   lstatSync,
   mkdirSync,
@@ -11,6 +12,12 @@ import {
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { isENOENT } from '@deepseek-ai/dsh-value'
+import {
+  normalizeCaseFileConflictPath,
+  type CaseFileConflictFileSystem,
+  type CaseFileConflictObservation,
+  type CaseFileConflictSource,
+} from './case-conflicts.ts'
 import {
   observeCaseTransfer,
   type CaseDownloadRequestResult,
@@ -69,13 +76,20 @@ function isInside(root: string, candidate: string): boolean {
   return rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))
 }
 
+interface TrackedConflictVersion {
+  readonly originalPath: string
+  readonly versionPath: string
+}
+
 /**
  * Case-package and workspace file operations for one macOS iCloud Drive case root.
  * The adapter coordinates immutable package access, rejects device-local state paths, and reports only
  * locally observable provider facts. It never reports that another device has received a file.
  */
-export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackageFileSystem {
+export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackageFileSystem, CaseFileConflictFileSystem {
   private readonly root: string
+  private readonly conflictVersions = new Map<string, TrackedConflictVersion>()
+  private readonly workspaceConflictCopies = new Map<string, Set<string>>()
   private coordinator: Promise<DarwinFileCoordinator> | undefined
 
   /**
@@ -103,11 +117,10 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
   async readFile(path: string): Promise<Uint8Array> {
     const target = this.sharedPath(path)
     const native = await this.native()
-    if (native.inspectResource(target).hasUnresolvedConflicts === true) {
-      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `同步提供程序报告文件仍有未解决冲突：${target}`)
-    }
+    this.assertNoUnresolvedConflict(native, target)
     return native.coordinateRead(target, (coordinatedPath) => {
       const actual = this.sharedPath(coordinatedPath)
+      this.assertNoUnresolvedConflict(native, actual)
       try {
         this.rejectLink(actual)
         return Uint8Array.from(readFileSync(actual))
@@ -219,6 +232,101 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
     return { outcome: 'requested', observation: await this.inspectTransfer(path) }
   }
 
+  /**
+   * Enumerate provider-reported unresolved conflicts for exact original workspace files.
+   * @param originalRelativePaths - Unique canonical workspace-relative paths to inspect.
+   * @returns Original paths paired only with conflicts explicitly reported by Foundation.
+   */
+  async listFileConflicts(
+    originalRelativePaths: readonly string[],
+  ): Promise<readonly CaseFileConflictObservation[]> {
+    const requested = originalRelativePaths.map(normalizeCaseFileConflictPath)
+    if (new Set(requested).size !== requested.length) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '冲突检查路径不能重复')
+    }
+    const native = await this.native()
+    const observations: CaseFileConflictObservation[] = []
+    for (const relativePath of requested) {
+      const originalPath = this.relativeSharedPath(relativePath)
+      this.forgetConflictVersions(originalPath)
+      let stat
+      try {
+        stat = lstatSync(originalPath)
+      } catch (error) {
+        if (isENOENT(error)) continue
+        throw error
+      }
+      if (stat.isSymbolicLink()) this.deny(originalPath, '不跟随符号链接')
+      if (!stat.isFile()) continue
+      const facts = native.inspectResource(originalPath)
+      if (facts.isUbiquitous === false || facts.hasUnresolvedConflicts === false) continue
+      const versions = native.listConflictVersions(originalPath)
+      if (versions === null || versions.length === 0) {
+        throw new PatentCaseProtocolError(
+          'WORKSPACE_CONFLICT',
+          `提供程序未给出可确认的冲突版本：${originalPath}`,
+        )
+      }
+      for (const versionPath of versions) {
+        observations.push({
+          originalRelativePath: relativePath,
+          observed: this.observeConflictVersion(originalPath, versionPath),
+        })
+      }
+    }
+    return observations
+  }
+
+  /**
+   * Read exact bytes from a copy or system-managed version explicitly reported by this adapter.
+   * @param observed - Workspace copy or opaque provider-version source from a fresh listing.
+   * @returns Complete ordinary-file bytes; stale, redirected, or non-file sources fail closed.
+   */
+  async readFileConflict(observed: CaseFileConflictSource): Promise<Uint8Array> {
+    if (observed.kind === 'workspace-relative') {
+      const relativePath = normalizeCaseFileConflictPath(observed.relativePath)
+      const origins = this.workspaceConflictCopies.get(relativePath)
+      if (origins === undefined) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '该副本不是当前适配器枚举的未解决冲突来源')
+      }
+      const target = this.relativeSharedPath(relativePath)
+      const native = await this.native()
+      const stillReported = [...origins].some((originalPath) => {
+        const current = native.listConflictVersions(originalPath)
+        return current !== null && current.some(path => resolve(path) === target)
+      })
+      if (!stillReported) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '系统已不再报告该未解决冲突副本')
+      }
+      return this.readFile(target)
+    }
+    const tracked = this.conflictVersions.get(observed.versionId)
+    if (tracked === undefined) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '该冲突版本不是当前适配器枚举的未解决冲突')
+    }
+    const native = await this.native()
+    const current = native.listConflictVersions(tracked.originalPath)
+    if (current === null
+      || !current.some(path => resolve(path) === tracked.versionPath)) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '系统已不再报告该未解决冲突版本')
+    }
+    return native.coordinateRead(tracked.versionPath, (coordinatedPath) => {
+      const actual = resolve(coordinatedPath)
+      try {
+        const stat = lstatSync(actual)
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          this.deny(actual, '冲突版本必须是普通文件且不能是符号链接')
+        }
+        return Uint8Array.from(readFileSync(actual))
+      } catch (error) {
+        if (isENOENT(error)) {
+          throw new PatentCaseProtocolError('REFERENCE_MISSING', `冲突版本不存在：${actual}`, { cause: error })
+        }
+        throw error
+      }
+    })
+  }
+
   private async native(): Promise<DarwinFileCoordinator> {
     this.coordinator ??= createMacOsFoundationCoordinator()
     return this.coordinator
@@ -238,6 +346,50 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
     return candidate
   }
 
+  private relativeSharedPath(relativePath: string): string {
+    return this.sharedPath(join(this.root, ...relativePath.split('/')))
+  }
+
+  private observeConflictVersion(originalPath: string, versionPath: string): CaseFileConflictSource {
+    if (!isAbsolute(versionPath)) {
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `macOS 返回了非绝对冲突版本路径：${versionPath}`)
+    }
+    const absoluteVersion = resolve(versionPath)
+    if (absoluteVersion === originalPath) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '冲突版本不能与原路径指向同一位置')
+    }
+    const candidate = canonicalTarget(absoluteVersion)
+    if (isInside(this.root, candidate) && candidate !== this.root) {
+      const checked = this.sharedPath(candidate)
+      const relativePath = relative(this.root, checked).split(sep).join('/')
+      const origins = this.workspaceConflictCopies.get(relativePath) ?? new Set<string>()
+      origins.add(originalPath)
+      this.workspaceConflictCopies.set(relativePath, origins)
+      return {
+        kind: 'workspace-relative',
+        relativePath,
+      }
+    }
+    const digest = createHash('sha256')
+      .update('macos-icloud-conflict/v1\0')
+      .update(originalPath)
+      .update('\0')
+      .update(absoluteVersion)
+      .digest('hex')
+    this.conflictVersions.set(digest, { originalPath, versionPath: absoluteVersion })
+    return { kind: 'provider-version', versionId: digest }
+  }
+
+  private forgetConflictVersions(originalPath: string): void {
+    for (const [id, tracked] of this.conflictVersions) {
+      if (tracked.originalPath === originalPath) this.conflictVersions.delete(id)
+    }
+    for (const [relativePath, origins] of this.workspaceConflictCopies) {
+      origins.delete(originalPath)
+      if (origins.size === 0) this.workspaceConflictCopies.delete(relativePath)
+    }
+  }
+
   private packagePath(path: string): string {
     const candidate = this.sharedPath(path)
     const segments = relative(this.root, candidate).split(sep)
@@ -253,6 +405,14 @@ export class MacOsIcloudFileSystem implements CaseTransferFileSystem, CasePackag
   private requireOutsideSyncRoot(stagingDir: string): void {
     if (isInside(this.root, canonicalTarget(stagingDir))) {
       this.deny(stagingDir, '暂存目录不能位于 iCloud 案件根内')
+    }
+  }
+
+  private assertNoUnresolvedConflict(native: DarwinFileCoordinator, target: string): void {
+    const facts = native.inspectResource(target)
+    if (facts.hasUnresolvedConflicts === true
+      || (facts.isUbiquitous !== false && facts.hasUnresolvedConflicts === null)) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `同步提供程序报告文件仍有未解决冲突：${target}`)
     }
   }
 

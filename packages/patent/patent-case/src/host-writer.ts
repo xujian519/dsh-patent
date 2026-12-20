@@ -1,10 +1,16 @@
 import { Context, symbols } from '@deepseek-ai/cordis'
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+import type {
+  CaseFileConflictFileSystem,
+  CaseFileConflictReconciliation,
+  QuarantineCaseFileConflictAnomaliesResult,
+} from './case-conflicts.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import type PatentCase from './index.ts'
 import type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
+import type { CaptureCaseExternalChangeResult } from './materialization.ts'
 import { caseRuntimeOf, type PatentCaseRuntime } from './runtime.ts'
-import type { RecordedOperationResult } from './types.ts'
+import type { MatterId, RecordedOperationResult } from './types.ts'
 
 /**
  * Host-only package mutation capability for trusted professional adapters.
@@ -38,6 +44,25 @@ export interface CaseHostWriter {
     result: unknown,
     options?: CasePackageReadOptions,
   ): Promise<RecordedOperationResult>
+  readCaseFileConflicts(
+    workspaceRoot: string,
+    matterId: MatterId,
+    fileSystem: CaseFileConflictFileSystem,
+    extraOriginalRelativePaths?: readonly string[],
+  ): Promise<CaseFileConflictReconciliation>
+  captureCaseFileConflict(
+    context: unknown,
+    workspaceRoot: string,
+    fileSystem: CaseFileConflictFileSystem,
+    input: unknown,
+    options?: CasePackageReadOptions,
+  ): Promise<CaptureCaseExternalChangeResult>
+  quarantineCaseFileConflictAnomalies(
+    workspaceRoot: string,
+    matterId: MatterId,
+    fileSystem: CaseFileConflictFileSystem,
+    input: unknown,
+  ): Promise<QuarantineCaseFileConflictAnomaliesResult>
 }
 
 class CaseHostWriterImpl implements CaseHostWriter {
@@ -88,6 +113,53 @@ class CaseHostWriterImpl implements CaseHostWriter {
     options: CasePackageReadOptions = {},
   ): Promise<RecordedOperationResult> {
     return this.runtime.recordCaseOperationResult(this.invocation, context, workspaceRoot, result, options)
+  }
+
+  readCaseFileConflicts(
+    workspaceRoot: string,
+    matterId: MatterId,
+    fileSystem: CaseFileConflictFileSystem,
+    extraOriginalRelativePaths: readonly string[] = [],
+  ): Promise<CaseFileConflictReconciliation> {
+    return this.runtime.readCaseFileConflicts(
+      this.invocation,
+      workspaceRoot,
+      matterId,
+      fileSystem,
+      extraOriginalRelativePaths,
+    )
+  }
+
+  captureCaseFileConflict(
+    context: unknown,
+    workspaceRoot: string,
+    fileSystem: CaseFileConflictFileSystem,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaptureCaseExternalChangeResult> {
+    return this.runtime.captureCaseFileConflict(
+      this.invocation,
+      context,
+      workspaceRoot,
+      fileSystem,
+      input,
+      options,
+    )
+  }
+
+  quarantineCaseFileConflictAnomalies(
+    workspaceRoot: string,
+    matterId: MatterId,
+    fileSystem: CaseFileConflictFileSystem,
+    input: unknown,
+  ): Promise<QuarantineCaseFileConflictAnomaliesResult> {
+    return this.runtime.quarantineCaseFileConflictAnomalies(
+      this.invocation,
+      workspaceRoot,
+      matterId,
+      fileSystem,
+      input,
+    )
   }
 }
 

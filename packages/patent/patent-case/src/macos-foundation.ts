@@ -19,6 +19,8 @@ export interface DarwinFileCoordinator {
   coordinateCreate<T>(path: string, action: (coordinatedPath: string) => T): T
   /** Read local provider facts for one path. */
   inspectResource(path: string): DarwinResourceFacts
+  /** List system-managed unresolved conflict version URLs for one existing file. */
+  listConflictVersions(path: string): readonly string[] | null
   /** Ask macOS to start downloading the current version of one iCloud item. */
   requestDownload(path: string): void
 }
@@ -74,6 +76,11 @@ async function loadNativeBindings() {
     selector: unknown,
     value: unknown,
   ) => unknown
+  const msgObjectIndex = objc.func('objc_msgSend', 'void *', ['void *', 'void *', 'uintptr_t']) as (
+    self: unknown,
+    selector: unknown,
+    index: number,
+  ) => unknown
   const msgBoolean = objc.func('objc_msgSend', 'bool', ['void *', 'void *']) as (
     self: unknown,
     selector: unknown,
@@ -124,6 +131,7 @@ async function loadNativeBindings() {
   const nsUrl = getClass('NSURL')
   const nsFileCoordinator = getClass('NSFileCoordinator')
   const nsFileManager = getClass('NSFileManager')
+  const nsFileVersion = getClass('NSFileVersion')
   const callbackType = koffi.proto('void', ['void *', 'void *'])
   const blockType = koffi.struct('DshDarwinFileBlock', {
     isa: 'void *',
@@ -155,15 +163,19 @@ async function loadNativeBindings() {
   const selDefaultManager = selector('defaultManager')
   const selStartDownload = selector('startDownloadingUbiquitousItemAtURL:error:')
   const selIsUbiquitous = selector('isUbiquitousItemAtURL:')
+  const selUnresolvedConflicts = selector('unresolvedConflictVersionsOfItemAtURL:')
+  const selCount = selector('count')
+  const selObjectAtIndex = selector('objectAtIndex:')
+  const selUrl = selector('URL')
 
   return {
     koffi, allocate, encode, decode, poolPush, poolPop, msgObject, msgString, msgObjectArgument, msgBoolean,
-    msgInteger, msgCString, msgRelease, coordinate, getResourceValue, startDownload,
-    isUbiquitousItem, nsString, nsUrl, nsFileCoordinator, nsFileManager, callbackType,
+    msgObjectIndex, msgInteger, msgCString, msgRelease, coordinate, getResourceValue, startDownload,
+    isUbiquitousItem, nsString, nsUrl, nsFileCoordinator, nsFileManager, nsFileVersion, callbackType,
     blockType, descriptorType, globalBlock, selAlloc, selInit, selRelease, selStringWithUtf8,
     selFileUrlWithPath, selBoolValue, selCode, selDomain, selLocalizedDescription, selPath,
     selUtf8String, selCoordinateRead, selCoordinateWrite, selGetResource, selDefaultManager,
-    selStartDownload, selIsUbiquitous,
+    selStartDownload, selIsUbiquitous, selUnresolvedConflicts, selCount, selObjectAtIndex, selUrl,
   }
 }
 
@@ -262,9 +274,11 @@ function createFoundationCoordinator(
 ): DarwinFileCoordinator {
   const {
     koffi, allocate, encode, decode, msgObject, msgRelease, coordinate, startDownload,
-    isUbiquitousItem, nsFileCoordinator, nsFileManager, callbackType, blockType,
+    isUbiquitousItem, nsFileCoordinator, nsFileManager, nsFileVersion, msgObjectArgument, msgObjectIndex,
+    msgInteger, callbackType, blockType,
     descriptorType, globalBlock, selAlloc, selInit, selRelease, selCoordinateRead,
-    selCoordinateWrite, selDefaultManager, selStartDownload, selIsUbiquitous,
+    selCoordinateWrite, selDefaultManager, selStartDownload, selIsUbiquitous, selUnresolvedConflicts,
+    selCount, selObjectAtIndex, selUrl,
   } = bindings
   const { withUrl, throwFoundationError, optionalBoolean, optionalString, readString } = helpers
 
@@ -349,6 +363,29 @@ function createFoundationCoordinator(
           isUploading: optionalBoolean(url, RESOURCE_KEYS.uploading),
           hasUnresolvedConflicts: optionalBoolean(url, RESOURCE_KEYS.conflicts),
         }
+      })
+    },
+    listConflictVersions(path: string): readonly string[] | null {
+      return withUrl(path, (url) => {
+        const versions = msgObjectArgument(nsFileVersion, selUnresolvedConflicts, url)
+        if (versions === null) return null
+        const count = Number(msgInteger(versions, selCount))
+        if (!Number.isSafeInteger(count) || count < 0) {
+          throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `macOS 未返回有效的冲突版本数量：${path}`)
+        }
+        const paths: string[] = []
+        for (let index = 0; index < count; index += 1) {
+          const version = msgObjectIndex(versions, selObjectAtIndex, index)
+          if (version === null) {
+            throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `macOS 未返回冲突版本 ${index}：${path}`)
+          }
+          const versionPath = readString(msgObject(version, selUrl))
+          if (versionPath === null) {
+            throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `macOS 冲突版本 ${index} 没有可读取的 URL：${path}`)
+          }
+          paths.push(versionPath)
+        }
+        return paths
       })
     },
     requestDownload(path: string): void {

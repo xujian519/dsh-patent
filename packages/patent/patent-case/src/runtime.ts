@@ -28,6 +28,18 @@ import {
   type CreateIndependentCaseFromExchangeResult,
 } from './case-exchange.ts'
 import {
+  classifyCaseFileConflicts,
+  DEFAULT_REBUILDABLE_CASE_VIEWS,
+  normalizeCaseFileConflictPath,
+  sameCaseFileConflictSource,
+  validateCaptureCaseFileConflictRequest,
+  validateCaseFileConflictObservation,
+  type CaseFileConflictFileSystem,
+  type CaseFileConflictObservation,
+  type CaseFileConflictReconciliation,
+  type QuarantineCaseFileConflictAnomaliesResult,
+} from './case-conflicts.ts'
+import {
   LocalPrimaryBootstrapStore,
   listValidBootstraps,
   type CaseBootstrapListing,
@@ -65,6 +77,7 @@ import {
   type CasePackageReadOptions,
   type CasePackageWriteResult,
 } from './local-case-store.ts'
+import type { CasePackageFileSystem } from './case-transfer.ts'
 import { LocalOperationJournal } from './local-operations.ts'
 import {
   LocalMaterializationStore,
@@ -75,6 +88,7 @@ import {
   type CaptureCaseExternalChangeResult,
   type CaseMaterializationReconciliation,
   type CaseMaterializationView,
+  type MaterializationBinding,
   type MaterializeCaseRevisionRequest,
   type MaterializeCaseRevisionResult,
 } from './materialization.ts'
@@ -89,6 +103,7 @@ import {
   operationIdOfRecord,
 } from './record-authorization.ts'
 import type {
+  CandidateId,
   CommitProjection,
   Digest,
   MatterId,
@@ -143,6 +158,17 @@ async function packageHasExistingContent(pkg: LocalCasePackage): Promise<boolean
     throw error
   }
 }
+
+function conflictObservationKey(observation: CaseFileConflictObservation): string {
+  const source = observation.observed.kind === 'workspace-relative'
+    ? `workspace-relative\0${observation.observed.relativePath}`
+    : `provider-version\0${observation.observed.versionId}`
+  return `${observation.originalRelativePath}\0${source}`
+}
+
+type CaptureObservation =
+  | { readonly state: 'unchanged' }
+  | { readonly state: 'modified'; readonly bytes: Uint8Array; readonly digest: Digest }
 
 /**
  * Device-local case runtime shared by the public service and host-only writer.
@@ -989,6 +1015,174 @@ export class PatentCaseRuntime {
   }
 
   /**
+   * Enumerate provider-reported unresolved conflicts and classify them against current local bindings.
+   * @param invocation - Trusted invocation of the access site.
+   * @param workspaceRoot - Authorized workspace whose readable files and package are inspected.
+   * @param matterId - Matter whose local bindings and derived views are checked.
+   * @param fileSystem - Host-only transfer adapter that owns conflict enumeration.
+   * @param extraOriginalRelativePaths - Additional exact paths, such as package entries, to inspect.
+   * @returns Provider-confirmed observations and deterministic dispositions; no package or binding is changed.
+   */
+  async readCaseFileConflicts(
+    invocation: RemoteInvocation | undefined,
+    workspaceRoot: string,
+    matterId: MatterId,
+    fileSystem: CaseFileConflictFileSystem,
+    extraOriginalRelativePaths: readonly string[] = [],
+  ): Promise<CaseFileConflictReconciliation> {
+    await this.authorize(invocation, 'read', normalizeWorkspacePath(workspaceRoot), matterId)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    await this.anchoredPackage(authorized, matterId, 'write', fileSystem)
+    if (!Array.isArray(extraOriginalRelativePaths)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '额外冲突检查路径必须是数组')
+    }
+    const extras = extraOriginalRelativePaths.map(normalizeCaseFileConflictPath)
+    return this.withCaseWriteLock(matterId, async () => {
+      const bindings = await this.materializations.listWorkspaceBindings(authorized, matterId)
+      const paths = [...new Set([
+        ...DEFAULT_REBUILDABLE_CASE_VIEWS,
+        ...bindings.map(binding => binding.relativePath),
+        ...extras,
+      ])].sort((left, right) => left.localeCompare(right))
+      const conflicts = await fileSystem.listFileConflicts(paths)
+      return {
+        matterId,
+        workspaceRoot: authorized,
+        dispositions: classifyCaseFileConflicts({ matterId, bindings, conflicts }),
+      }
+    })
+  }
+
+  /**
+   * Capture one provider-confirmed conflict source as an external candidate without changing its binding.
+   * @param invocation - Trusted invocation of the access site.
+   * @param context - Host-minted operation context declaring the bound revision as a base.
+   * @param workspaceRoot - Authorized workspace containing the conflicting readable file.
+   * @param fileSystem - Host-only transfer adapter that enumerated and can read the conflict source.
+   * @param input - Candidate identity and one fresh provider-confirmed conflict observation.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Unchanged, recorded, or replayed external candidate evidence.
+   */
+  async captureCaseFileConflict(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    workspaceRoot: string,
+    fileSystem: CaseFileConflictFileSystem,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaptureCaseExternalChangeResult> {
+    const intent = this.intentFor(context)
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const request = validateCaptureCaseFileConflictRequest(input)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write', fileSystem)
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      const replayed = await this.readReplayedExternalCapture(intent, pkg, request.candidateId, options)
+      if (replayed !== undefined) return replayed
+      await this.assertPrimaryResolved(pkg)
+      const bindings = await this.materializations.listWorkspaceBindings(authorized, intent.matterId)
+      const reported = await fileSystem.listFileConflicts([request.observation.originalRelativePath])
+      const matched = reported.find(item => item.originalRelativePath === request.observation.originalRelativePath
+        && sameCaseFileConflictSource(item.observed, request.observation.observed))
+      if (matched === undefined) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '该副本不是提供程序当前报告的未解决冲突')
+      }
+      const disposition = classifyCaseFileConflicts({
+        matterId: intent.matterId,
+        bindings,
+        conflicts: [matched],
+      })[0]
+      if (disposition?.kind !== 'external-candidate') {
+        if (disposition?.kind === 'unconfirmed') {
+          throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '冲突副本的原路径没有唯一物化绑定')
+        }
+        throw new PatentCaseProtocolError('RECORD_INVALID', '可重建视图或案件包内部条目不能登记为外部候选')
+      }
+      if (!intent.baseRevisions.some(ref => ref.resourceId === disposition.resourceId
+        && ref.revisionId === disposition.revisionId)) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '外部修改候选的操作意图必须声明绑定的资源和版本')
+      }
+      const binding = await this.materializations.findBinding(
+        authorized,
+        intent.matterId,
+        disposition.resourceId,
+        disposition.revisionId,
+        disposition.originalRelativePath,
+      )
+      /* v8 ignore next 3 -- Classification and binding lookup use the same immutable bindings under the Matter lock. */
+      if (binding === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', '尚未建立该资源版本的物化绑定')
+      }
+      const bytes = await fileSystem.readFileConflict(disposition.observed)
+      const digest = contentDigest(bytes)
+      return this.recordExternalCapture(
+        intent,
+        pkg,
+        binding,
+        request.candidateId,
+        digest === binding.snapshotDigest ? { state: 'unchanged' } : { state: 'modified', bytes, digest },
+        'provider-conflict-copy',
+        '同步冲突副本',
+      )
+    })
+  }
+
+  /**
+   * Copy explicitly selected conflict-origin package anomalies into device-local quarantine.
+   * @param invocation - Trusted invocation of the access site.
+   * @param workspaceRoot - Authorized workspace containing the shared case package.
+   * @param matterId - Matter owning the anomaly bytes.
+   * @param fileSystem - Host-only transfer adapter that owns the selected conflict sources.
+   * @param input - Nonempty unique conflict observations reported for this package tree.
+   * @returns Immutable local recovery copies; the shared package is never changed.
+   */
+  async quarantineCaseFileConflictAnomalies(
+    invocation: RemoteInvocation | undefined,
+    workspaceRoot: string,
+    matterId: MatterId,
+    fileSystem: CaseFileConflictFileSystem,
+    input: unknown,
+  ): Promise<QuarantineCaseFileConflictAnomaliesResult> {
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), matterId)
+    if (!Array.isArray(input) || input.length === 0) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '隔离异常条目必须提供非空的选择列表')
+    }
+    const selected = input.map(validateCaseFileConflictObservation)
+    const keys = selected.map(conflictObservationKey)
+    if (new Set(keys).size !== keys.length) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '隔离异常条目不能重复选择同一冲突来源')
+    }
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    await this.anchoredPackage(authorized, matterId, 'write', fileSystem)
+    return this.withCaseWriteLock(matterId, async () => {
+      const bindings = await this.materializations.listWorkspaceBindings(authorized, matterId)
+      const originals = [...new Set(selected.map(item => item.originalRelativePath))]
+      const reported = await fileSystem.listFileConflicts(originals)
+      const reportedKeys = new Set(reported.map(conflictObservationKey))
+      if (keys.some(key => !reportedKeys.has(key))) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '隔离选择包含提供程序当前未报告的冲突来源')
+      }
+      const dispositions = classifyCaseFileConflicts({ matterId, bindings, conflicts: selected })
+      const quarantined = []
+      for (const disposition of dispositions) {
+        if (disposition.kind !== 'package-anomaly') {
+          throw new PatentCaseProtocolError('RECORD_INVALID', '只有案件包内部的冲突异常条目可以进入隔离区')
+        }
+        const bytes = await fileSystem.readFileConflict(disposition.observed)
+        const digest = contentDigest(bytes)
+        const stored = await this.quarantine.put(matterId, digest, bytes)
+        quarantined.push({
+          originalRelativePath: disposition.originalRelativePath,
+          observed: disposition.observed,
+          digest,
+          status: stored.status,
+        })
+      }
+      return { matterId, quarantined }
+    })
+  }
+
+  /**
    * Capture a modified readable file as a candidate based on its bound revision.
    * @param invocation - Trusted invocation of the access site.
    * @param context - Host-minted operation context declaring the bound revision as a base.
@@ -1013,22 +1207,8 @@ export class PatentCaseRuntime {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write')
     return this.withCaseWriteLock(intent.matterId, async () => {
-      const existingResult = await this.journal.readResult(intent)
-      if (existingResult !== undefined) {
-        if (existingResult.kind !== 'candidate') {
-          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定非候选项的外部结果')
-        }
-        const projection = await pkg.readProjection(options)
-        const state = projection.records.find(item => item.id === existingResult.recordId)
-        if (state?.status !== 'valid' || state.record.kind !== 'case.candidate'
-          || state.record.body.operationId !== intent.operationId) {
-          throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '操作结果的候选记录无法从案件包核验')
-        }
-        if (state.record.body.candidateId !== request.candidateId) {
-          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一外部修改候选')
-        }
-        return { status: 'replayed', candidateId: request.candidateId, recordId: existingResult.recordId }
-      }
+      const replayed = await this.readReplayedExternalCapture(intent, pkg, request.candidateId, options)
+      if (replayed !== undefined) return replayed
       await this.assertPrimaryResolved(pkg)
       const binding = await this.materializations.findBinding(
         authorized,
@@ -1047,38 +1227,15 @@ export class PatentCaseRuntime {
       if (observed.state === 'unreadable') {
         throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', request.observedRelativePath === undefined ? '已绑定文件当前不可读取' : '登记的同步冲突副本当前不可读取')
       }
-      if (observed.state === 'unchanged') return { status: 'unchanged', candidateId: request.candidateId }
-      const object = await pkg.putObject(observed.bytes)
-      const candidate = {
-        schemaVersion: 1,
-        kind: 'case.candidate',
-        createdAt: binding.materializedAt,
-        producer: {
-          kind: 'external',
-          id: request.observedRelativePath === undefined ? 'materialized-file' : 'provider-conflict-copy',
-          actorName: request.observedRelativePath === undefined ? '本机外部修改' : '同步冲突副本',
-          actorId: intent.principal.actorId,
-          deviceId: intent.principal.deviceId,
-        },
-        body: {
-          candidateId: request.candidateId,
-          operationId: intent.operationId,
-          targets: [{ resourceId: request.resourceId, baseRevisionId: request.revisionId }],
-          artifactDigests: [object.digest],
-          domainRecordIds: [],
-          inputRefs: [],
-          restrictionGeneration: intent.restrictionGeneration,
-          requestDigest: intent.requestDigest,
-        },
-      }
-      const written = await pkg.putRecord(candidate)
-      const recorded = await this.journal.recordResult(intent, { kind: 'candidate', recordId: written.digest })
-      return {
-        status: recorded.status,
-        candidateId: request.candidateId,
-        recordId: written.digest,
-        observedDigest: observed.digest,
-      }
+      return this.recordExternalCapture(
+        intent,
+        pkg,
+        binding,
+        request.candidateId,
+        observed,
+        request.observedRelativePath === undefined ? 'materialized-file' : 'provider-conflict-copy',
+        request.observedRelativePath === undefined ? '本机外部修改' : '同步冲突副本',
+      )
     })
   }
 
@@ -1155,6 +1312,72 @@ export class PatentCaseRuntime {
     })
   }
 
+  private async readReplayedExternalCapture(
+    intent: OperationIntent,
+    pkg: LocalCasePackage,
+    candidateId: CandidateId,
+    options: CasePackageReadOptions,
+  ): Promise<CaptureCaseExternalChangeResult | undefined> {
+    const existingResult = await this.journal.readResult(intent)
+    if (existingResult === undefined) return undefined
+    if (existingResult.kind !== 'candidate') {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定非候选项的外部结果')
+    }
+    const projection = await pkg.readProjection(options)
+    const state = projection.records.find(item => item.id === existingResult.recordId)
+    if (state?.status !== 'valid' || state.record.kind !== 'case.candidate'
+      || state.record.body.operationId !== intent.operationId) {
+      throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '操作结果的候选记录无法从案件包核验')
+    }
+    if (state.record.body.candidateId !== candidateId) {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一外部修改候选')
+    }
+    return { status: 'replayed', candidateId, recordId: existingResult.recordId }
+  }
+
+  private async recordExternalCapture(
+    intent: OperationIntent,
+    pkg: LocalCasePackage,
+    binding: MaterializationBinding,
+    candidateId: CandidateId,
+    observed: CaptureObservation,
+    producerId: string,
+    actorName: string,
+  ): Promise<CaptureCaseExternalChangeResult> {
+    if (observed.state === 'unchanged') return { status: 'unchanged', candidateId }
+    const object = await pkg.putObject(observed.bytes)
+    const candidate = {
+      schemaVersion: 1,
+      kind: 'case.candidate',
+      createdAt: binding.materializedAt,
+      producer: {
+        kind: 'external',
+        id: producerId,
+        actorName,
+        actorId: intent.principal.actorId,
+        deviceId: intent.principal.deviceId,
+      },
+      body: {
+        candidateId,
+        operationId: intent.operationId,
+        targets: [{ resourceId: binding.resourceId, baseRevisionId: binding.revisionId }],
+        artifactDigests: [object.digest],
+        domainRecordIds: [],
+        inputRefs: [],
+        restrictionGeneration: intent.restrictionGeneration,
+        requestDigest: intent.requestDigest,
+      },
+    }
+    const written = await pkg.putRecord(candidate)
+    const recorded = await this.journal.recordResult(intent, { kind: 'candidate', recordId: written.digest })
+    return {
+      status: recorded.status,
+      candidateId,
+      recordId: written.digest,
+      observedDigest: observed.digest,
+    }
+  }
+
   private authorizedWorkspace(workspaceRoot: string): string {
     return authorizeWorkspace(this.config, workspaceRoot)
   }
@@ -1163,10 +1386,11 @@ export class PatentCaseRuntime {
     workspaceRoot: string,
     matterId: MatterId,
     mode: 'read' | 'write',
+    fileSystem?: CasePackageFileSystem,
   ): Promise<LocalCasePackage> {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, mode === 'read' ? 'read' : 'require')
-    return new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
+    return new LocalCasePackageStore(anchored, this.config.deviceRoot, fileSystem).open(matterId)
   }
 
   private async assertPrimaryResolved(pkg: LocalCasePackage): Promise<void> {

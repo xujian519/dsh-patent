@@ -13,14 +13,24 @@ export {
   classifyCaseFileConflicts,
   DEFAULT_REBUILDABLE_CASE_VIEWS,
   listCasePackageAnomalies,
+  normalizeCaseFileConflictPath,
   quarantineCasePackageAnomalies,
+  sameCaseFileConflictSource,
+  validateCaptureCaseFileConflictRequest,
+  validateCaseFileConflictObservation,
 } from './case-conflicts.ts'
 export type {
+  CaptureCaseFileConflictRequest,
+  CaseFileConflictFileSystem,
   CaseFileConflictDisposition,
   CaseFileConflictObservation,
+  CaseFileConflictQuarantineResult,
+  CaseFileConflictReconciliation,
+  CaseFileConflictSource,
   CasePackageAnomaly,
   CasePackageAnomalyQuarantineResult,
   ClassifyCaseFileConflictsInput,
+  QuarantineCaseFileConflictAnomaliesResult,
   QuarantineCasePackageAnomaliesResult,
 } from './case-conflicts.ts'
 export type {

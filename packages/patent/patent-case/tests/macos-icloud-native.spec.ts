@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MacOsIcloudFileSystem } from '../src/macos-icloud.ts'
+import { createMacOsFoundationCoordinator } from '../src/macos-foundation.ts'
 
 const roots: string[] = []
 const matter = 'matter_11111111111111111111111111111111'
@@ -37,6 +38,9 @@ describe.skipIf(process.platform !== 'darwin')('native macOS Foundation adapter'
       remoteAvailability: 'unconfirmed',
     })
     expect((await files.requestDownload(file)).outcome).toBe('local-only')
+    const native = await createMacOsFoundationCoordinator()
+    const versions = native.listConflictVersions(file)
+    expect(versions === null || Array.isArray(versions)).toBe(true)
 
     const object = join(root, '_patent-case', 'packages', matter, 'objects', 'sample')
     expect(await files.publishImmutableFile(object, 'immutable', staging)).toBe(true)

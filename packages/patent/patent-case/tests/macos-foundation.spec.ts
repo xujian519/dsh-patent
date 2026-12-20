@@ -13,6 +13,8 @@ interface FakeObject {
   readonly ptr?: number | undefined
   readonly class?: string | undefined
   readonly invoke?: bigint | undefined
+  readonly items?: readonly FakeObject[] | undefined
+  readonly urlNull?: boolean | undefined
 }
 
 interface FakeMemory {
@@ -32,6 +34,8 @@ const fake = vi.hoisted(() => {
     isUploaded: true as boolean | null,
     isUploading: false as boolean | null,
     conflicts: false as boolean | null,
+    conflictVersions: null as (string | null | undefined)[] | null,
+    conflictCount: null as number | null,
     resourceFailures: new Set<string>(),
     utf8Null: false,
     loadThrows: false,
@@ -50,6 +54,8 @@ const fake = vi.hoisted(() => {
       this.isUploaded = true
       this.isUploading = false
       this.conflicts = false
+      this.conflictVersions = null
+      this.conflictCount = null
       this.resourceFailures = new Set<string>()
       this.utf8Null = false
       this.loadThrows = false
@@ -126,6 +132,27 @@ const fake = vi.hoisted(() => {
     if (selector === 'path') return { kind: 'string', name: object(self).path ?? '' }
     if (selector === 'UTF8String') return state.utf8Null ? null : stringValue(self)
     if (selector === 'isUbiquitousItemAtURL:') return state.ubiquitous
+    if (selector === 'unresolvedConflictVersionsOfItemAtURL:') {
+      if (state.conflictVersions === null) return null
+      return {
+        kind: 'array',
+        items: state.conflictVersions.map(path => path === null
+          ? { kind: 'nil' }
+          : { kind: 'version', path: path ?? '', urlNull: path === undefined }),
+      }
+    }
+    if (selector === 'count') {
+      if (state.conflictCount !== null) return state.conflictCount
+      return object(self).items?.length ?? 0
+    }
+    if (selector === 'objectAtIndex:') {
+      const item = object(self).items?.[Number(args[2])]
+      return item?.kind === 'nil' || item === undefined ? null : item
+    }
+    if (selector === 'URL') {
+      const version = object(self)
+      return version.urlNull === true ? null : { kind: 'url', path: version.path ?? '' }
+    }
     if (selector === 'coordinateReadingItemAtURL:options:error:byAccessor:'
       || selector === 'coordinateWritingItemAtURL:options:error:byAccessor:') {
       state.coordinateOptions = args[3] as bigint
@@ -330,5 +357,24 @@ describe('native macOS Foundation bindings', () => {
     try { native.requestDownload('/resource') } catch (error) {
       expect(error).toMatchObject({ code: 'REFERENCE_MISSING' })
     }
+  })
+
+  it('enumerates system-managed conflict versions and rejects incomplete native results', async () => {
+    const native = await coordinator()
+    fake.state.conflictVersions = ['/system/versions/a', '/system/versions/b']
+    expect(native.listConflictVersions('/resource')).toEqual(['/system/versions/a', '/system/versions/b'])
+    fake.state.conflictVersions = []
+    expect(native.listConflictVersions('/resource')).toEqual([])
+    fake.state.conflictVersions = null
+    expect(native.listConflictVersions('/resource')).toBeNull()
+
+    fake.state.conflictVersions = ['/system/versions/a']
+    fake.state.conflictCount = -1
+    expect(() => native.listConflictVersions('/resource')).toThrow(/冲突版本数量/)
+    fake.state.conflictCount = 2
+    expect(() => native.listConflictVersions('/resource')).toThrow(/冲突版本 1/)
+    fake.state.conflictCount = null
+    fake.state.conflictVersions = [undefined]
+    expect(() => native.listConflictVersions('/resource')).toThrow(/没有可读取的 URL/)
   })
 })

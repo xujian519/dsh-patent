@@ -59,6 +59,12 @@ export async function createCaseToolScope(
   const readOptions: CasePackageReadOptions = options.capabilities === undefined
     ? {}
     : { capabilities: [...options.capabilities] }
+  const assertCurrent = async (): Promise<void> => {
+    const projection = await service.readCaseProjection(options.workspaceRoot, context.matterId, readOptions)
+    if (projection.restrictionGeneration !== context.restrictionGeneration) {
+      throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，当前受管调用不能继续写入或读取旧代次内容')
+    }
+  }
   const store = new ManagedScopedArtifactStore(
     service,
     writer,
@@ -79,13 +85,17 @@ export async function createCaseToolScope(
     get artifactRefs() {
       return store.artifactRefs
     },
-    readObject: digest => service.readCaseObject(
-      options.workspaceRoot,
-      context.matterId,
-      digest,
-      readOptions,
-    ),
+    readObject: async (digest) => {
+      await assertCurrent()
+      return service.readCaseObject(
+        options.workspaceRoot,
+        context.matterId,
+        digest,
+        readOptions,
+      )
+    },
     putObject: async (content) => {
+      await assertCurrent()
       const bytes = typeof content === 'string' ? encoder.encode(content) : content
       const written = await writer.putCaseObject(context, options.workspaceRoot, bytes)
       return { digest: written.digest, byteLength: bytes.byteLength }

@@ -100,7 +100,7 @@ export type VerifyPatentFigureDeps = {
    */
   approvals?: () => ApprovalReceiptVerifier | undefined
   /** Resolve one fresh call-scoped managed operation; omitted or undefined keeps legacy behavior. */
-  resolveManagedScope?: (exec: ToolRunContext) => Promise<CaseToolScope | undefined>
+  resolveManagedScope?: (exec: ToolRunContext, args: VerifyPatentFigureInput) => Promise<CaseToolScope | undefined>
   /** Approval verifier bound to the managed artifact port; legacy approvals are not reused. */
   approvalsForScope?: (scope: CaseToolScope) => ApprovalReceiptVerifier | undefined
 }
@@ -401,7 +401,7 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
       const cwd = await callCwd(deps, exec)
       const managedScope = args.case_id === undefined || deps.resolveManagedScope === undefined
         ? undefined
-        : await deps.resolveManagedScope(exec)
+        : await deps.resolveManagedScope(exec, args)
       return verifyFigure(args, { ...deps, cwd }, managedScope)
     },
   })

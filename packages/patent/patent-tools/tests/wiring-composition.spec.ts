@@ -53,6 +53,7 @@ import type { PatentSearchDeps } from '../src/tool/patent-search.ts'
 import type { PatentCaseSearchDeps } from '../src/tool/patent-case-search.ts'
 import type { WorkbenchLinkPatentCaseDeps } from '../src/tool/workbench-link-patent-case.ts'
 import type { FigureIndexEntry } from '../src/figure/index-store.ts'
+import { createMemoryFigurePort } from './managed-scope-fixture.ts'
 
 /**
  * 组合点（wiring）的配置矩阵：每条部署开关都要么接到工具依赖、要么缺省保持
@@ -1247,6 +1248,9 @@ describe('figure capability wiring', () => {
     ctx.provide(approvalKey, approval)
 
     expect(mock.verifyFigure.at(-1)?.approvals?.()).toBe(verifier)
+    expect(mock.verifyFigure.at(-1)?.approvalsForScope?.(
+      createMemoryFigurePort().scopeFor({ action: 'figure.verify' }),
+    )).toBeDefined()
     expect(mock.buildArtifact.at(-1)?.approvals?.()).toBe(verifier)
     expect(mock.assembly.at(-1)?.figureCapabilities?.()?.approvals).toBe(verifier)
     expect(mock.recordReview.at(-1)?.approval?.()).toBe(approval)

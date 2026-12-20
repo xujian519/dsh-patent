@@ -143,6 +143,24 @@ async function createCase(
   return { host, resourceId: resource }
 }
 
+async function addRestriction(
+  context: Context,
+  workspace: string,
+  matter: MatterId,
+  generation: number,
+): Promise<void> {
+  const host = createCaseHostWriter(context.patentCase)
+  const opened = await context.patentCase.beginOperation(operation(matter, 'case.restriction'))
+  await host.putCaseRecord(opened.context, workspace, record('case.restriction', {
+    restrictionId: `restriction_${String(generation).repeat(32)}`,
+    generation,
+    parentRestrictionIds: [],
+    mode: 'restrict',
+    rules: [{ ruleId: 'test-later', effect: 'deny', action: 'test.later' }],
+    operationId: opened.context.operationId,
+  }))
+}
+
 function artifactWrite(name: ArtifactName, text: string, createdAt = '2026-12-20T00:00:00.000Z') {
   return {
     name,
@@ -202,6 +220,8 @@ describe('managed patent-case tool scope', () => {
       byteLength: encoder.encode('scope-object').byteLength,
     })
     expect(Uint8Array.from((await scope.readObject(rawWrite.digest)).bytes)).toEqual(encoder.encode('scope-object'))
+    const binaryWrite = await scope.putObject(encoder.encode('binary-object'))
+    expect(Uint8Array.from((await scope.readObject(binaryWrite.digest)).bytes)).toEqual(encoder.encode('binary-object'))
 
     const artifactDigest = contentDigest(encoder.encode('权利要求 1'))
     const ownObject = await scope.readObject(artifactDigest)
@@ -406,6 +426,25 @@ describe('managed patent-case tool scope', () => {
     }
     expect(candidate.record.body.artifactDigests).toHaveLength(1)
     expect(candidate.record.body.inputRefs).toEqual(['a'])
+  })
+
+  it('fails closed on every managed read or write when the restriction generation changes', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, workspace)
+    await createCase(context, workspace, matterA, resourceA)
+    const scope = await makeScope(context, workspace, matterA, resourceA)
+    const stored = await scope.artifacts.putArtifact(artifactWrite('claims_draft', '旧限制代次下写入'))
+    await addRestriction(context, workspace, matterA, 1)
+
+    await expect(scope.artifacts.putArtifact(artifactWrite('spec_draft', '晚到写入')))
+      .rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.artifacts.putContentAddressed('figure_review', '晚到凭证'))
+      .rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.artifacts.getArtifact(stored.ref)).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.artifacts.listArtifacts()).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.putObject('晚到对象')).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.readObject(stored.digest as Digest)).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.registerCandidate()).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
   })
 
   it('replays an existing candidate and rejects conflicting candidate reuse', async () => {

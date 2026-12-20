@@ -58,7 +58,7 @@ export type RecordFigureReviewDeps = {
   /** 可注入的审批时间，测试用；缺省取当前时间。 */
   now?: () => Date
   /** Resolve one fresh call-scoped managed operation; omitted or undefined keeps legacy behavior. */
-  resolveManagedScope?: (exec: ToolRunContext) => Promise<CaseToolScope | undefined>
+  resolveManagedScope?: (exec: ToolRunContext, args: RecordFigureReviewInput) => Promise<CaseToolScope | undefined>
 }
 
 /** 输入：审批范围、绑定摘要与可选验收文件回填。 */
@@ -385,7 +385,7 @@ async function recordFigureReview(
   }
   const managedScope = deps.resolveManagedScope === undefined
     ? undefined
-    : await deps.resolveManagedScope(exec)
+    : await deps.resolveManagedScope(exec, args)
   if (managedScope !== undefined) {
     if (args.case_id !== String(managedScope.matterId)) {
       throw new PatentToolError(

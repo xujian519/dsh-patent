@@ -11,6 +11,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
+import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 // Declaration merge only: makes ctx.get('approval') resolve to the approval service.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
@@ -30,6 +32,11 @@ import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS, exportWithInkscape, findInkscape, o
 import type { ExportFigurePort, InkscapeOutlineOutcome, OutlineTextPort } from './figure/inkscape-renderer.ts'
 import { pickRenderer } from './figure/render-selector.ts'
 import { PatentToolError } from './error.ts'
+import {
+  createManagedApprovalVerifier,
+  MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+  resolveManagedToolScope,
+} from './managed-scope.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
 import { toolCwdResolver } from './tool/internal/cwd.ts'
@@ -142,6 +149,24 @@ const FILING_PROVIDER_KEYS = [
   'filingPreflight',
   'filingReview',
 ] as const satisfies readonly (keyof FigureCapabilityProviders)[]
+
+const FIGURE_TOOL_PRODUCER: CaseToolProducer = {
+  id: 'patent-tools',
+  version: '0.3.0',
+  actorName: 'patent-tools',
+}
+
+/** Declare the tools whose managed implementations call the case policy before side effects. */
+function registerManagedToolDeclarations(ctx: Context, names: readonly string[]): void {
+  ctx.inject(['patentCasePolicy'], (scope) => {
+    scope.effect(() => {
+      const disposers = names.map(name => scope.patentCasePolicy.registerManagedTool(name))
+      return () => {
+        for (const dispose of disposers.reverse()) dispose()
+      }
+    }, 'patent-tools: managed tools')
+  })
+}
 
 /**
  * 判断部署是否完整发布正式成文所需的能力提供方。
@@ -872,6 +897,17 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+    resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
+      action: 'figure.verify',
+      caseId: args.case_id,
+      targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+      request: args,
+      producer: FIGURE_TOOL_PRODUCER,
+    }),
+    approvalsForScope: scope => createManagedApprovalVerifier(scope, {
+      issuer: wiring.config.figureApprovalIssuer,
+      signingKey: wiring.config.figureApprovalKey,
+    }),
   }))
   // 预览闭环：把已生成/已交付的 SVG 经既有 Inkscape 导出端口栅格化为预览 PNG；
   // 当前会话模型声明图片输入时附带图片内容块，否则降级为路径与查看指引。
@@ -926,7 +962,15 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
     approval: () => wiring.ctx.get('approval'),
+    resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
+      action: 'figure.review',
+      caseId: args.case_id,
+      targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+      request: args,
+      producer: FIGURE_TOOL_PRODUCER,
+    }),
   }))
+  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review'])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({

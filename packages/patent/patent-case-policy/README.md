@@ -28,6 +28,8 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) binds an Ag
 
 An unbound Session that distinguishes one materialized case file, or that operates in a workspace with exactly one anchored matter, is bound automatically before the file tool proceeds. Ambiguous multi-matter targets return CASE_NOT_ADOPTED and require an explicit case selection.
 
+`ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` builds one deterministic operation for an adapted tool call from the Session's durable binding, stable matter id, call id, action, current restriction generation, and the single current resource head of the requested domain type. A Matter-shaped case id in an unbound Session binds that Session when the case is uniquely adopted in a configured workspace; a legacy case id keeps the old path. Missing, duplicate, or branched target resources and conflicting case ids fail closed.
+
 <a id="model-and-network-admission"></a>
 ## Model and network admission
 
@@ -36,6 +38,8 @@ The service listens to the terminal llm/request-admission event after routing an
 A denial returns non-retryable REQUEST_BLOCKED before adapter dispatch. Missing case services, invalid bindings, restriction security issues, and changed or unreadable case state fail closed. The DeepSeek adapter invokes the same admission callback before request-level file-upload retries and stale-file retries; adapters without internal retries need no additional check.
 
 Adapted patent tools call assertOperationAllowed({ context, workspaceRoot, request }) before their own model or network action. The method verifies the host-minted OperationContext through ctx.patentCase.readOperationResult, requires the current restriction generation to equal the context generation, and evaluates the exact supplied dimensions or whole-case defaults. registerManagedTool(name) declares one trusted adapted tool; its disposer removes the declaration.
+
+For a managed artifact tool, `resolveManagedToolOperation` supplies the `OperationStartRequest` and exact restriction dimensions consumed by `patent-case-tools`. The tool adapter rechecks the live policy and Session binding before each delegated read or write and fails with `POLICY_DENIED`, `RESTRICTION_CHANGED`, or `SERVICE_UNAVAILABLE` when authorization, state, or composition becomes unusable.
 
 <a id="tool-execution-policy"></a>
 ## Tool execution policy

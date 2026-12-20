@@ -16,6 +16,7 @@ import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   MatterId,
+  OperationId,
   PatentCaseProjection,
   RestrictionEvaluation,
   RestrictionRequest,
@@ -29,6 +30,9 @@ import type {
   Config,
   OperationAdmissionInput,
   OperationAdmissionRequest,
+  ManagedToolOperationRequest,
+  ManagedToolExecution,
+  ResolvedManagedToolOperation,
   SessionCaseBinding,
   SessionCaseBindingState,
 } from './types.ts'
@@ -38,6 +42,9 @@ export type {
   Config,
   OperationAdmissionInput,
   OperationAdmissionRequest,
+  ManagedToolOperationRequest,
+  ManagedToolExecution,
+  ResolvedManagedToolOperation,
   SessionCaseBinding,
   SessionCaseBindingState,
   SessionExternalChange,
@@ -47,6 +54,7 @@ const FILE_TOOLS = new Set(['read', 'read_image', 'write', 'edit', 'apply_patch'
 const NETWORK_TOOLS = new Set(['web_fetch', 'web_search'])
 const INTERACTIVE_TOOLS = new Set(['ask_user_question'])
 const MATTER_ID = /^matter_[0-9a-f]{32}$/u
+const encoder = new TextEncoder()
 
 interface ResolvedConfig {
   readonly workspaces: readonly string[]
@@ -180,7 +188,7 @@ export class PatentCasePolicyService extends Service {
   }
 
   /**
-   * Authorize one model or network action requested by an adapted patent tool.
+   * Authorize one governed action requested by an adapted patent tool.
    * The OperationContext must have been minted by the mounted `ctx.patentCase`
    * service and match the matter's current restriction generation.
    * @param input - Minted operation, configured workspace, and exact action attributes.
@@ -199,6 +207,77 @@ export class PatentCasePolicyService extends Service {
       throw new PatentCaseProtocolError('POLICY_DENIED', evaluationMessage(evaluation))
     }
     return evaluation
+  }
+
+  /**
+   * Resolve a bound Session and build the deterministic managed operation for
+   * one adapted tool call. An unbound Session whose workspace tool names an
+   * adopted Matter is bound to that uniquely located Matter; a legacy case id
+   * or an unbound caller without a managed target returns `undefined`.
+   * @param exec - Current tool execution carrying trusted Agent and cancellation.
+   * @param request - Trusted tool action, replay request, optional case id, and target domain type.
+   * @returns The operation request and exact restriction dimensions, or undefined for legacy execution.
+   */
+  async resolveManagedToolOperation(
+    exec: ManagedToolExecution,
+    request: ManagedToolOperationRequest,
+  ): Promise<ResolvedManagedToolOperation | undefined> {
+    exec.signal.throwIfAborted()
+    if (exec.agent === undefined) return undefined
+    const binding = await this.managedToolBinding(exec.agent, request.caseId)
+    if (binding === undefined) return undefined
+    if (request.caseId !== undefined && request.caseId !== String(binding.matterId)) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '工具指定的案件与会话已绑定的受管案件不一致')
+    }
+    const patentCase = this.requirePatentCase()
+    const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
+    exec.signal.throwIfAborted()
+    const targets = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
+    if (targets.length === 0) {
+      throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前图面资源，请先完成受管提交')
+    }
+    if (targets.length !== 1) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')
+    }
+    const target = targets[0] as (typeof targets)[number]
+    const [head] = target.heads
+    if (head === undefined || target.heads.length !== 1) {
+      throw new PatentCaseProtocolError('REVISION_STALE', '受管案件的当前资源存在多个生效版本，需先确认基准版本')
+    }
+    const baseRevisions = [{ resourceId: target.resourceId, revisionId: head.revisionId }]
+    const seed = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
+      kind: 'patent-case.managed-tool',
+      sessionId: exec.agent.session.id,
+      tool: exec.name,
+      callId: exec.callId,
+      matterId: binding.matterId,
+    })))
+    const operationId = brandString<OperationId>(`operation_${seed.slice('sha256:'.length, 'sha256:'.length + 32)}`)
+    const requestDigest = patentCase.digestRecord({
+      schemaVersion: 1,
+      kind: 'patent-case.managed-tool',
+      action: request.action,
+      request: request.request,
+      baseRevisions,
+      restrictionGeneration: projection.restrictionGeneration,
+    })
+    const admission: OperationAdmissionRequest = {
+      action: request.action,
+      resourceIds: [target.resourceId],
+    }
+    return {
+      workspaceRoot: binding.workspaceRoot,
+      operation: {
+        operationId,
+        requestDigest,
+        matterId: binding.matterId,
+        projectId: null,
+        baseRevisions,
+        restrictionGeneration: projection.restrictionGeneration,
+        action: request.action,
+      },
+      admission,
+    }
   }
 
   /**
@@ -438,6 +517,27 @@ export class PatentCasePolicyService extends Service {
       resourceIds: projection.resources.map(resource => resource.resourceId),
       mediaTypes: projectionMediaTypes(projection),
     })
+  }
+
+  private async managedToolBinding(agent: Agent, caseId: string | undefined): Promise<SessionCaseBinding | undefined> {
+    const state = await this.readSessionBinding(agent.session)
+    if (state.kind === 'invalid') {
+      throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
+    }
+    if (state.kind === 'bound') return state.binding
+    if (caseId === undefined || !MATTER_ID.test(caseId)) return undefined
+    const patentCase = this.ctx.get('patentCase')
+    if (patentCase === undefined) {
+      if (this.managedWorkspaces().length === 0) return undefined
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法绑定工具指定的受管案件')
+    }
+    const matterId = brandString<MatterId>(caseId)
+    for (const workspace of this.managedWorkspaces()) {
+      if ((await patentCase.listAuthorizedCases(workspace)).includes(matterId)) {
+        return this.bindSession(agent, { workspaceRoot: workspace, matterId })
+      }
+    }
+    throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '工具指定的案件尚未在本机工作目录中接管')
   }
 
   private async matchingMatters(

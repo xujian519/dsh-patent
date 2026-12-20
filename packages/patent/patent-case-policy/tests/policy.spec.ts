@@ -31,7 +31,12 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import PatentCasePolicy, { type Config as PolicyConfig } from '../src/index.ts'
+import PatentCasePolicy, {
+  type Config as PolicyConfig,
+  type ManagedToolExecution,
+  type ManagedToolOperationRequest,
+  type ResolvedManagedToolOperation,
+} from '../src/index.ts'
 
 const roots: string[] = []
 const contexts: Context[] = []
@@ -129,7 +134,8 @@ async function fixture(options: {
   if (options.withWorkingDirectory ?? true) {
     await ctx.plugin(WorkingDirectory, { defaultDirectory: workspace })
   }
-  const workspaces = [workspace, ...options.additionalWorkspaces ?? []]
+  const additionalWorkspaces = options.additionalWorkspaces ?? []
+  const workspaces = [workspace, ...additionalWorkspaces]
   if (options.mountPatentCase ?? true) {
     await ctx.plugin(PatentCase, { deviceRoot, workspaces })
   }
@@ -215,6 +221,115 @@ async function addRevision(ctx: Context, workspace: string, matter: MatterId = m
     byteLength: 1,
     domainRecordIds: [],
   }))
+}
+
+const figureResourceId = brandString<ResourceId>('resource_44444444444444444444444444444444')
+const figureRevisionId = brandString<RevisionId>('revision_44444444444444444444444444444444')
+
+async function addFigureProjection(
+  ctx: Context,
+  workspace: string,
+  matter: MatterId = matterId,
+  options: {
+    readonly domainType?: string
+    readonly commit?: boolean
+  } = {},
+) {
+  const host = createCaseHostWriter(ctx.patentCase)
+  const resource = await ctx.patentCase.beginOperation(operation(matter))
+  await host.putCaseRecord(resource.context, workspace, record('case.resource', {
+    resourceId: figureResourceId,
+    scope: 'shared',
+    domainType: options.domainType ?? 'patent.figure.workbench',
+    operationId: resource.context.operationId,
+  }))
+  if (options.commit === false) return
+  const revision = await ctx.patentCase.beginOperation(operation(matter))
+  const bytes = new TextEncoder().encode('{}')
+  const object = await host.putCaseObject(revision.context, workspace, bytes)
+  await host.putCaseRecord(revision.context, workspace, record('case.revision', {
+    revisionId: figureRevisionId,
+    resourceId: figureResourceId,
+    parentRevisionIds: [],
+    snapshotDigest: object.digest,
+    mediaType: 'application/json',
+    byteLength: bytes.byteLength,
+    domainRecordIds: [],
+  }))
+  const commit = await ctx.patentCase.beginOperation(operation(matter))
+  await host.publishCaseCommit(commit.context, workspace, record('case.commit', {
+    operationId: commit.context.operationId,
+    parentCommitIds: [],
+    revisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
+    recordRefs: [],
+    restrictionGeneration: 0,
+  }))
+}
+
+async function addSecondFigureHead(
+  ctx: Context,
+  workspace: string,
+  revision = brandString<RevisionId>('revision_55555555555555555555555555555555'),
+): Promise<void> {
+  const host = createCaseHostWriter(ctx.patentCase)
+  const write = await ctx.patentCase.beginOperation(operation())
+  const bytes = new TextEncoder().encode('{"second":true}')
+  const object = await host.putCaseObject(write.context, workspace, bytes)
+  await host.putCaseRecord(write.context, workspace, record('case.revision', {
+    revisionId: revision,
+    resourceId: figureResourceId,
+    parentRevisionIds: [],
+    snapshotDigest: object.digest,
+    mediaType: 'application/json',
+    byteLength: bytes.byteLength,
+    domainRecordIds: [],
+  }))
+  await host.publishCaseCommit(write.context, workspace, record('case.commit', {
+    operationId: write.context.operationId,
+    parentCommitIds: [],
+    revisions: [{ resourceId: figureResourceId, revisionId: revision }],
+    recordRefs: [],
+    restrictionGeneration: 0,
+  }))
+}
+
+function managedExecution(agent: Agent, id = 'direct-scope-call'): ManagedToolExecution {
+  return {
+    agent,
+    name: 'managed_tool_operation_probe',
+    callId: brandString<ToolCallId>(id),
+    signal: new AbortController().signal,
+  }
+}
+
+function managedToolOperationProbe(ctx: Context): (
+  agent: Agent | undefined,
+  request: ManagedToolOperationRequest,
+  callId?: string,
+) => Promise<{ readonly result: ToolExecutionResult; readonly resolved: ResolvedManagedToolOperation | undefined }> {
+  let next: ManagedToolOperationRequest | undefined
+  let resolved: ResolvedManagedToolOperation | undefined
+  ctx.tools.register(defineTool({
+    name: 'managed_tool_operation_probe',
+    description: 'resolve a managed tool operation',
+    parameters: {},
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+      render: () => [{ type: 'text', text: 'ok' }],
+    },
+    execute: async (_args, exec) => {
+      if (next === undefined) throw new Error('missing probe input')
+      resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(exec, next)
+      return { ok: true }
+    },
+  }))
+  ctx.patentCasePolicy.registerManagedTool('managed_tool_operation_probe')
+  return async (agent, request, callId = 'scope-call') => {
+    next = request
+    resolved = undefined
+    const result = await call(ctx, agent, 'managed_tool_operation_probe', {}, callId)
+    return { result, resolved }
+  }
 }
 
 async function tempDirectory(prefix: string): Promise<string> {
@@ -962,5 +1077,191 @@ describe('managed patent-case tool policy', () => {
     listCases.mockRejectedValueOnce('damaged session record')
     expect(await call(ctx, agent, 'read', { file_path: 'c.md' }))
       .toMatchObject({ isError: true, error: { info: { code: 'SERVICE_UNAVAILABLE' } } })
+  })
+})
+
+describe('managed tool operation resolution', () => {
+  const targetDomainType = 'patent.figure.workbench'
+
+  it('builds a deterministic operation from the bound Session and current target head', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-bound')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const run = managedToolOperationProbe(ctx)
+    const request: ManagedToolOperationRequest = {
+      action: 'figure.verify',
+      request: { artifact_ref: 'drawing_artifact@example', svg_path: 'fig.svg' },
+      caseId: String(matterId),
+      targetDomainType,
+    }
+
+    const first = await run(agent, request, 'scope-operation')
+    expect(first.result.isError).toBe(false)
+    expect(first.resolved).toMatchObject({
+      workspaceRoot: workspace,
+      operation: {
+        matterId,
+        projectId: null,
+        baseRevisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
+        restrictionGeneration: 0,
+        action: 'figure.verify',
+      },
+      admission: { action: 'figure.verify', resourceIds: [figureResourceId] },
+    })
+    expect(first.resolved?.operation.operationId).toMatch(/^operation_[0-9a-f]{32}$/)
+    expect(first.resolved?.operation.requestDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+
+    const repeated = await run(agent, request, 'scope-operation')
+    expect(repeated.resolved).toEqual(first.resolved)
+    const differentCall = await run(agent, request, 'scope-operation-two')
+    expect(differentCall.resolved?.operation.operationId).not.toBe(first.resolved?.operation.operationId)
+
+    await addRestriction(ctx, workspace, [{ ruleId: 'figure-guard', effect: 'deny', action: 'figure.verify' }])
+    const current = await run(agent, request, 'scope-after-restriction')
+    expect(current.resolved?.operation.restrictionGeneration).toBe(1)
+    expect(current.resolved?.operation.baseRevisions).toEqual(first.resolved?.operation.baseRevisions)
+  })
+
+  it('binds an unbound Session from the uniquely located adopted Matter and rejects a conflicting case', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-bind')
+    const run = managedToolOperationProbe(ctx)
+    const request: ManagedToolOperationRequest = {
+      action: 'figure.review',
+      request: { case_id: String(matterId) },
+      caseId: String(matterId),
+      targetDomainType,
+    }
+
+    const bound = await run(agent, request, 'scope-bind')
+    expect(bound.result.isError).toBe(false)
+    expect(bound.resolved?.operation.matterId).toBe(matterId)
+    await expect(ctx.patentCasePolicy.readSessionBinding(agent.session)).resolves.toMatchObject({
+      kind: 'bound',
+      binding: { workspaceRoot: workspace, matterId },
+    })
+
+    const conflict = await run(agent, { ...request, caseId: String(secondMatterId) }, 'scope-conflict')
+    expect(conflict.result).toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+  })
+
+  it('keeps legacy case ids on the old path and rejects unadopted Matter ids and missing target resources', async () => {
+    const { ctx, workspace } = await fixture()
+    const legacy = await makeAgent(ctx, workspace, 'managed-operation-legacy')
+    const unadopted = await makeAgent(ctx, workspace, 'managed-operation-unadopted')
+    const missingTarget = await makeAgent(ctx, workspace, 'managed-operation-missing-target')
+    await ctx.patentCasePolicy.bindSession(missingTarget, { workspaceRoot: workspace, matterId })
+    const run = managedToolOperationProbe(ctx)
+
+    const old = await run(legacy, { action: 'figure.verify', request: {}, caseId: 'legacy-case', targetDomainType })
+    expect(old.result.isError).toBe(false)
+    expect(old.resolved).toBeUndefined()
+
+    const absent = await run(unadopted, {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(secondMatterId),
+      targetDomainType,
+    })
+    expect(absent.result).toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+
+    const missing = await run(missingTarget, {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    })
+    expect(missing.result).toMatchObject({ isError: true, error: { info: { code: 'REFERENCE_MISSING' } } })
+  })
+
+  it('refuses a managed-looking case when the case service is unavailable', async () => {
+    const { ctx, workspace } = await fixture({ mountPatentCase: false })
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-no-service')
+    const run = managedToolOperationProbe(ctx)
+    const result = await run(agent, {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    })
+    expect(result.result).toMatchObject({ isError: true, error: { info: { code: 'SERVICE_UNAVAILABLE' } } })
+  })
+
+  it('refuses ambiguous target resources, branches, duplicate cases, and invalid bindings', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-guards')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const request: ManagedToolOperationRequest = {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    }
+
+    await addFigureProjection(ctx, workspace)
+    const host = createCaseHostWriter(ctx.patentCase)
+    const second = await ctx.patentCase.beginOperation(operation())
+    await host.putCaseRecord(second.context, workspace, record('case.resource', {
+      resourceId: brandString<ResourceId>('resource_66666666666666666666666666666666'),
+      scope: 'shared',
+      domainType: targetDomainType,
+      operationId: second.context.operationId,
+    }))
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), request))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const branched = await fixture()
+    await initializeCase(branched.ctx, branched.workspace)
+    await addFigureProjection(branched.ctx, branched.workspace)
+    await addSecondFigureHead(branched.ctx, branched.workspace)
+    const branchAgent = await makeAgent(branched.ctx, branched.workspace, 'managed-operation-branch')
+    await branched.ctx.patentCasePolicy.bindSession(branchAgent, { workspaceRoot: branched.workspace, matterId })
+    await expect(branched.ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(branchAgent), request))
+      .rejects.toMatchObject({ code: 'REVISION_STALE' })
+
+    const empty = await fixture()
+    await initializeCase(empty.ctx, empty.workspace)
+    await addFigureProjection(empty.ctx, empty.workspace, matterId, { commit: false })
+    const emptyAgent = await makeAgent(empty.ctx, empty.workspace, 'managed-operation-empty-target')
+    await empty.ctx.patentCasePolicy.bindSession(emptyAgent, { workspaceRoot: empty.workspace, matterId })
+    await expect(empty.ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(emptyAgent), request))
+      .rejects.toMatchObject({ code: 'REVISION_STALE' })
+
+    const duplicateAgent = await makeAgent(ctx, workspace, 'managed-operation-invalid-binding')
+    duplicateAgent.session.append('patent-case/session-binding', {
+      schemaVersion: 1,
+      workspaceRoot: workspace,
+      matterId,
+    })
+    duplicateAgent.session.append('patent-case/session-binding', {
+      schemaVersion: 1,
+      workspaceRoot: workspace,
+      matterId: secondMatterId,
+    })
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(duplicateAgent), request))
+      .rejects.toMatchObject({ code: 'POLICY_DENIED' })
+  })
+
+  it('keeps a Matter-shaped id on the legacy path when no managed workspace is configured', async () => {
+    const ctx = await policyConfigContext({})
+    const agent = await makeAgent(ctx, undefined, 'managed-operation-no-workspaces')
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation({
+      name: 'managed_tool_operation_probe',
+      callId: brandString<ToolCallId>('no-agent-scope-call'),
+      signal: new AbortController().signal,
+    }, {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    })).resolves.toBeUndefined()
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    })).resolves.toBeUndefined()
   })
 })

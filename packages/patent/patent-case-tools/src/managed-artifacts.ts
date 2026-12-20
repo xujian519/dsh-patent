@@ -6,6 +6,7 @@ import {
   type Digest,
   type OperationContext,
   type OperationResultRef,
+  type PatentCaseProjection,
 } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
@@ -141,6 +142,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
         return toArtifactMeta(registered.body)
       }
       this.assertContentMatches(existing, prepared)
+      await this.assertCurrentRestriction()
       await this.writer.putCaseObject(this.context, this.workspaceRoot, prepared.bytes)
       const createdAt = write.createdAt ?? new Date().toISOString()
       const body: StoredArtifactBody = {
@@ -186,6 +188,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
       const existing = await this.findRegistrations(prepared.ref)
       this.assertContentMatches(existing, prepared)
       if (existing.length === 0) {
+        await this.assertCurrentRestriction()
         await this.writer.putCaseObject(this.context, this.workspaceRoot, prepared.bytes)
         await this.publishMetadata({
           registration: 'evidence',
@@ -248,6 +251,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
    */
   registerCandidate(options: RegisterCandidateOptions = {}): Promise<CandidateRegistration> {
     return this.enqueue(async () => {
+      await this.assertCurrentRestriction()
       const existing = await this.service.readOperationResult(this.context)
       if (existing !== undefined) return this.replayExisting(existing, options, [...this.pending.values()])
       const targets = options.targets
@@ -273,6 +277,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
           requestDigest: this.context.requestDigest,
         },
       }
+      await this.assertCurrentRestriction()
       const written = await this.writer.putCaseRecord(this.context, this.workspaceRoot, candidate, this.readOptions)
       const recorded = await this.writer.recordCaseOperationResult(
         this.context,
@@ -298,11 +303,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
     if (existing.kind !== 'candidate') {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定非候选结果')
     }
-    const projection = await this.service.readCaseProjection(
-      this.workspaceRoot,
-      this.context.matterId,
-      this.readOptions,
-    )
+    const projection = await this.readCurrentProjection()
     const state = projection.records.find(item => item.id === existing.recordId)
     if (state?.status !== 'valid' || state.record.kind !== 'case.candidate'
       || state.record.body.operationId !== this.context.operationId
@@ -376,11 +377,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
   }
 
   private async loadRegistrations(): Promise<StoredRegistration[]> {
-    const projection = await this.service.readCaseProjection(
-      this.workspaceRoot,
-      this.context.matterId,
-      this.readOptions,
-    )
+    const projection = await this.readCurrentProjection()
     const entries = new Map<string, StoredRegistration>()
     for (const item of projection.records) {
       if (item.status === 'invalid') {
@@ -436,6 +433,22 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
     } catch (error) {
       mapObjectReadError(error, digest)
     }
+  }
+
+  private async assertCurrentRestriction(): Promise<void> {
+    await this.readCurrentProjection()
+  }
+
+  private async readCurrentProjection(): Promise<PatentCaseProjection> {
+    const projection = await this.service.readCaseProjection(
+      this.workspaceRoot,
+      this.context.matterId,
+      this.readOptions,
+    )
+    if (projection.restrictionGeneration !== this.context.restrictionGeneration) {
+      throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，当前受管调用不能继续写入或读取旧代次内容')
+    }
+    return projection
   }
 
   private assertOpen(): void {

@@ -26,6 +26,8 @@ kind: "package-reference"
 
 workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操作上下文或其他服务实例签发的上下文以 `AUTHORIZATION_DENIED` 拒绝；每次读写都继承案件服务的可信 `ctx.invocation` 授权。`capabilities` 会继续传给投影与记录读取。
 
+每次作用域读取、原始对象写入、制品写入和候选登记都会比较当前案件限制代次与操作上下文。代次变化时，操作在可见之前以 `RESTRICTION_CHANGED` 失败；调用方应从当前状态创建新作用域，不复用旧作用域。
+
 <a id="managed-artifact-storage"></a>
 ## 受管制品存储
 

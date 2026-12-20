@@ -4052,9 +4052,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation>',
-        description: 'Authorize one model or network action requested by an adapted patent tool. The OperationContext must have been minted by the mounted `ctx.patentCase` service and match the matter\'s current restriction generation.',
+        description: 'Authorize one governed action requested by an adapted patent tool. The OperationContext must have been minted by the mounted `ctx.patentCase` service and match the matter\'s current restriction generation.',
         parameters: [{ name: 'input', description: 'Minted operation, configured workspace, and exact action attributes.' }],
         returns: 'the allowed restriction evaluation.',
+      },
+      {
+        signature: 'async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedToolOperationRequest, ): Promise<ResolvedManagedToolOperation | undefined>',
+        description: 'Resolve a bound Session and build the deterministic managed operation for one adapted tool call. An unbound Session whose workspace tool names an adopted Matter is bound to that uniquely located Matter; a legacy case id or an unbound caller without a managed target returns `undefined`.',
+        parameters: [{ name: 'exec', description: 'Current tool execution carrying trusted Agent and cancellation.' }, { name: 'request', description: 'Trusted tool action, replay request, optional case id, and target domain type.' }],
+        returns: 'The operation request and exact restriction dimensions, or undefined for legacy execution.',
       },
       {
         signature: 'registerManagedTool(name: string): () => void',
@@ -11901,6 +11907,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
   },
   {
+    name: 'ManagedToolExecution',
+    declaration: 'export interface ManagedToolExecution {\n    readonly agent?: Agent | undefined;\n    readonly name: string;\n    readonly callId: ToolCallId;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'ManagedToolOperationRequest',
+    declaration: 'export interface ManagedToolOperationRequest {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n    readonly targetDomainType: string;\n}',
+  },
+  {
     name: 'ManagementError',
     declaration: 'export interface ManagementError {\n    code: ReadOnlyReason | \'unknown-plugin\' | \'invalid-spec\' | \'already-installed\' | \'ambiguous-install\' | \'not-bundle\' | \'not-removable\' | \'stop-profile\' | \'bundle-in-use\' | \'stale-approval\' | \'incompatible-version\' | \'unsupported-platform\' | \'unexpected-package\' | \'operation-error\';\n    diagnostic?: string;\n    incompatible?: IncompatiblePlugin[];\n    platforms?: string[];\n}',
   },
@@ -12470,7 +12484,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'OperationAdmissionRequest',
-    declaration: 'export interface OperationAdmissionRequest {\n    readonly action: \'model.call\' | \'network.fetch\';\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n    readonly resourceIds?: RestrictionRequest[\'resourceIds\'];\n    readonly mediaTypes?: readonly string[];\n}',
+    declaration: 'export interface OperationAdmissionRequest {\n    readonly action: string;\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n    readonly resourceIds?: RestrictionRequest[\'resourceIds\'];\n    readonly mediaTypes?: readonly string[];\n}',
   },
   {
     name: 'OperationContext',
@@ -12495,6 +12509,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OperationStarted',
     declaration: 'export interface OperationStarted {\n    readonly context: OperationContext;\n    readonly status: \'started\' | \'replayed\';\n}',
+  },
+  {
+    name: 'OperationStartRequest',
+    declaration: 'export interface OperationStartRequest {\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
   },
   {
     name: 'OptimizeLoopOptions',
@@ -13491,6 +13509,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ResolvedCredential',
     declaration: 'export interface ResolvedCredential {\n    value: string;\n    source: string;\n}',
+  },
+  {
+    name: 'ResolvedManagedToolOperation',
+    declaration: 'export interface ResolvedManagedToolOperation {\n    readonly workspaceRoot: string;\n    readonly operation: OperationStartRequest;\n    readonly admission: OperationAdmissionRequest;\n}',
   },
   {
     name: 'ResolvedNormalRetryPolicy',

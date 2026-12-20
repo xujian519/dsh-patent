@@ -268,13 +268,24 @@ async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCas
 async readSessionBinding(session: Session): Promise<SessionCaseBindingState>
 
 /**
- * Authorize one model or network action requested by an adapted patent tool.
+ * Authorize one governed action requested by an adapted patent tool.
  * The OperationContext must have been minted by the mounted `ctx.patentCase`
  * service and match the matter's current restriction generation.
  * @param input - Minted operation, configured workspace, and exact action attributes.
  * @returns the allowed restriction evaluation.
  */
 async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation>
+
+/**
+ * Resolve a bound Session and build the deterministic managed operation for
+ * one adapted tool call. An unbound Session whose workspace tool names an
+ * adopted Matter is bound to that uniquely located Matter; a legacy case id
+ * or an unbound caller without a managed target returns `undefined`.
+ * @param exec - Current tool execution carrying trusted Agent and cancellation.
+ * @param request - Trusted tool action, replay request, optional case id, and target domain type.
+ * @returns The operation request and exact restriction dimensions, or undefined for legacy execution.
+ */
+async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedToolOperationRequest, ): Promise<ResolvedManagedToolOperation | undefined>
 
 /**
  * Declare a tool as adapted to managed-case operations. Adapted tools are
@@ -286,7 +297,7 @@ async assertOperationAllowed(input: OperationAdmissionInput): Promise<Restrictio
 registerManagedTool(name: string): () => void
 ```
 
-Types: [Agent](core.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [Session](session.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding)
+Types: [Agent](core.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [Session](session.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding)
 
 Source: [`packages/patent/patent-case-policy/src/index.ts`](../../packages/patent/patent-case-policy/src/index.ts)
 

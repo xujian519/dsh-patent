@@ -1,0 +1,156 @@
+/** Host wiring between managed patent tools, Session policy, and call-scoped artifacts. */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type { Digest } from '@deepseek-ai/dsh-patent-case'
+import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import type { ManagedToolExecution } from '@deepseek-ai/dsh-patent-case-policy'
+import {
+  createCaseToolScope,
+  type CaseToolProducer,
+  type CaseToolScope,
+} from '@deepseek-ai/dsh-patent-case-tools'
+import {
+  createScopedApprovalReceiptVerifier,
+  type ScopedArtifactStore,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
+
+/** Domain type of the current workbench projection used as the candidate base. */
+export const MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE = 'patent.figure.workbench'
+
+/** Trusted host inputs for resolving one adapted tool call. */
+export interface ResolveManagedToolScopeInput {
+  /** Governed action and operation action. */
+  readonly action: string
+  /** Case identity supplied to the tool, used only for binding or matching after runtime checks. */
+  readonly caseId?: string | undefined
+  /** Domain type of the current projection resource that anchors the candidate. */
+  readonly targetDomainType: string
+  /** Exact parsed tool arguments bound to operation replay. */
+  readonly request: unknown
+  /** Host producer identity recorded on managed artifacts. */
+  readonly producer: CaseToolProducer
+}
+
+/** Deployment authority used to verify receipts stored through a managed scope. */
+export interface ManagedApprovalVerifierConfig {
+  /** Configured receipt issuer. */
+  readonly issuer?: string | undefined
+  /** Configured deployment signing key. */
+  readonly signingKey?: string | undefined
+}
+
+/**
+ * Resolve a call-scoped managed handle from the current Session and case service.
+ * Each artifact, object, and candidate operation rechecks the Session binding,
+ * service identity, cancellation, operation generation, and case restrictions.
+ * @param ctx - Current tool plugin context carrying live policy and case services.
+ * @param exec - Tool execution supplying the trusted Agent, call identity, and signal.
+ * @param input - Action, parsed request, target domain type, and host producer.
+ * @returns A guarded per-call scope, or `undefined` when the call remains legacy.
+ */
+export async function resolveManagedToolScope(
+  ctx: Context,
+  exec: ManagedToolExecution,
+  input: ResolveManagedToolScopeInput,
+): Promise<CaseToolScope | undefined> {
+  const agent = exec.agent
+  if (agent === undefined) return undefined
+  const policy = ctx.get('patentCasePolicy')
+  if (policy === undefined) return undefined
+  const prepared = await policy.resolveManagedToolOperation(exec, {
+    action: input.action,
+    request: input.request,
+    targetDomainType: input.targetDomainType,
+    ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+  })
+  if (prepared === undefined) return undefined
+  const patentCase = ctx.get('patentCase')
+  if (patentCase === undefined) {
+    throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法执行受管工具调用')
+  }
+  const scope = await createCaseToolScope(patentCase, {
+    operation: prepared.operation,
+    workspaceRoot: prepared.workspaceRoot,
+    producer: input.producer,
+  })
+  const ensureCurrent = async (): Promise<void> => {
+    exec.signal.throwIfAborted()
+    const currentPolicy = ctx.get('patentCasePolicy')
+    if (currentPolicy === undefined) {
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '受管案件策略服务已卸载，请重新发起工具调用')
+    }
+    const state = await currentPolicy.readSessionBinding(agent.session)
+    if (state.kind !== 'bound') {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '会话的受管案件绑定已失效，请重新绑定后再继续')
+    }
+    await currentPolicy.assertOperationAllowed({
+      context: scope.context,
+      workspaceRoot: prepared.workspaceRoot,
+      request: prepared.admission,
+    })
+  }
+  await ensureCurrent()
+  const artifacts: ScopedArtifactStore = {
+    async putArtifact(write) {
+      await ensureCurrent()
+      return scope.artifacts.putArtifact(write)
+    },
+    async putContentAddressed(name, text) {
+      await ensureCurrent()
+      return scope.artifacts.putContentAddressed(name, text)
+    },
+    async getArtifact(ref) {
+      await ensureCurrent()
+      return scope.artifacts.getArtifact(ref)
+    },
+    async listArtifacts() {
+      await ensureCurrent()
+      return scope.artifacts.listArtifacts()
+    },
+  }
+  const guarded: CaseToolScope = {
+    context: scope.context,
+    matterId: scope.matterId,
+    projectId: scope.projectId,
+    workspaceRoot: scope.workspaceRoot,
+    baseRevisions: scope.baseRevisions,
+    restrictionGeneration: scope.restrictionGeneration,
+    action: scope.action,
+    artifacts,
+    get artifactRefs() { return scope.artifactRefs },
+    async readObject(digest: Digest) {
+      await ensureCurrent()
+      return scope.readObject(digest)
+    },
+    async putObject(content) {
+      await ensureCurrent()
+      return scope.putObject(content)
+    },
+    async registerCandidate(options) {
+      await ensureCurrent()
+      return scope.registerCandidate(options)
+    },
+  }
+  return guarded
+}
+
+/**
+ * Build a receipt verifier bound to one managed scope. Only a configured issuer
+ * together with its signing key is trusted; an unsigned deployment trusts none.
+ * @param scope - Guarded call scope whose artifact reads remeasure authorization.
+ * @param config - Deployment issuer and optional signing key.
+ * @returns A verifier that reads receipts exclusively through the managed port.
+ */
+export function createManagedApprovalVerifier(
+  scope: Pick<CaseToolScope, 'artifacts'>,
+  config: ManagedApprovalVerifierConfig,
+): ApprovalReceiptVerifier {
+  const issuer = config.issuer?.trim() ?? ''
+  const signingKey = config.signingKey
+  const trustedIssuers = issuer !== '' && signingKey !== undefined && signingKey !== '' ? [issuer] : []
+  return createScopedApprovalReceiptVerifier(scope.artifacts, {
+    trustedIssuers,
+    ...(signingKey === undefined || signingKey === '' ? {} : { signatureKey: signingKey }),
+  })
+}

@@ -1,7 +1,13 @@
 /** Durable policy records and public host inputs for managed patent cases. */
 
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { MatterId, OperationContext, RestrictionRequest } from '@deepseek-ai/dsh-patent-case'
+import type {
+  MatterId,
+  OperationContext,
+  OperationStartRequest,
+  RestrictionRequest,
+} from '@deepseek-ai/dsh-patent-case'
 
 /** Deployment configuration for managed patent-case request and tool enforcement. */
 export interface Config {
@@ -49,8 +55,8 @@ export interface SessionExternalChange {
 
 /** Exact governed action an adapted patent tool asks the policy service to authorize. */
 export interface OperationAdmissionRequest {
-  /** Model or network action evaluated against active case restrictions. */
-  readonly action: 'model.call' | 'network.fetch'
+  /** Governed action evaluated against active case restrictions. */
+  readonly action: string
   /** Purpose labels used by restriction selectors; omitted means the request lacks that attribute. */
   readonly purposes?: readonly string[]
   /** Recipient labels used by restriction selectors; omitted means the request lacks that attribute. */
@@ -69,6 +75,40 @@ export interface OperationAdmissionInput {
   readonly workspaceRoot: string
   /** Exact governed action to evaluate. */
   readonly request: OperationAdmissionRequest
+}
+
+/** One adapted tool call awaiting a trusted bound-session operation. */
+export interface ManagedToolOperationRequest {
+  /** Exact action recorded on the operation intent and restriction evaluation. */
+  readonly action: string
+  /** Lossless JSON request bound to replay; never used to select the case or workspace. */
+  readonly request: unknown
+  /** Optional case identity supplied by the tool; only used to bind or match the Session. */
+  readonly caseId?: string
+  /** Domain type of the single current resource whose committed head is the candidate base. */
+  readonly targetDomainType: string
+}
+
+/** Host-built operation start input and exact restriction dimensions for one adapted tool call. */
+export interface ResolvedManagedToolOperation {
+  /** Configured workspace containing the bound matter. */
+  readonly workspaceRoot: string
+  /** Deterministic operation request suitable for `createCaseToolScope`. */
+  readonly operation: OperationStartRequest
+  /** Exact governed action to recheck before reads and writes. */
+  readonly admission: OperationAdmissionRequest
+}
+
+/** Trusted execution subset needed to resolve one managed tool operation. */
+export interface ManagedToolExecution {
+  /** Agent whose durable Session owns the case binding. */
+  readonly agent?: Agent | undefined
+  /** Registered tool name bound into the operation identity. */
+  readonly name: string
+  /** Unique tool call identity bound into the operation identity. */
+  readonly callId: ToolCallId
+  /** Caller cancellation checked before and after state reads. */
+  readonly signal: AbortSignal
 }
 
 declare module '@deepseek-ai/dsh-session/types' {

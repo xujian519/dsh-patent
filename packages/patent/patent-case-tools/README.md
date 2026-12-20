@@ -26,6 +26,8 @@ This package connects professional patent workflow code to the managed patent-ca
 
 Scope creation rejects empty workspace or producer fields with `RECORD_INVALID`, rejects non-operation context values or contexts minted by another service instance with `AUTHORIZATION_DENIED`, and inherits the case service's trusted `ctx.invocation` authorization for every read and write. `capabilities` are passed through to projection and record reads.
 
+Every scope read, raw object write, artifact write, and candidate registration compares the current case restriction generation with the operation context. A changed generation fails with `RESTRICTION_CHANGED` before the operation becomes visible; callers create a new scope from current state instead of reusing an old one.
+
 <a id="managed-artifact-storage"></a>
 ## Managed artifact storage
 

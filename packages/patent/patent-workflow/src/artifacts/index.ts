@@ -39,7 +39,13 @@ export {
   collectStageArtifacts,
   createArtifactCollector,
 } from './collect.ts'
-export { createAcceptanceArtifactReader, readFigureAcceptanceFile } from './acceptance-reader.ts'
+export {
+  createAcceptanceArtifactReader,
+  createScopedAcceptanceArtifactReader,
+  readFigureAcceptanceFile,
+  readFigureAcceptanceFileFromStore,
+} from './acceptance-reader.ts'
+export type { AcceptanceSourceReader } from './acceptance-reader.ts'
 export {
   appendFilingReviewEvent,
   createFilingReviewReceiptVerifier,

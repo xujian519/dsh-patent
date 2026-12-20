@@ -11,6 +11,7 @@ import type {
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError, parseCaseJson } from '@deepseek-ai/dsh-patent-case/protocol'
 import type {
+  Digest,
   MatterId,
   ResourceId,
   RevisionId,
@@ -19,7 +20,7 @@ import type {
   FigureSourceCurrentPointer,
   FigureSourcePointerRef,
 } from '@deepseek-ai/dsh-patent-tools/figure/engine'
-import type { CaseManifest, VerifiedSource } from './case-reader.ts'
+import type { CaseManifest, VerifiedSource, WorkbenchRevisionContext } from './case-reader.ts'
 import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
 import { WorkbenchReadError } from './errors.ts'
 import {
@@ -148,6 +149,11 @@ type ParsedProjectionBody = z.infer<typeof projectionBodySchema>
 type ResolvedSourceEntry = ManagedWorkbenchFileRef & { readonly sha256: string }
 
 interface ResolvedProjection {
+  readonly raw: ManagedWorkbenchProjection
+  readonly projectionResourceId: ResourceId
+  readonly projectionRevisionId: RevisionId
+  readonly commitHeads: readonly Digest[]
+  readonly restrictionGeneration: number
   readonly legacyCaseId: string
   readonly title?: string
   readonly applicationType: ApplicationType
@@ -155,6 +161,16 @@ interface ResolvedProjection {
   readonly figures: readonly ManagedWorkbenchFigure[]
   readonly artifacts: ReadonlyMap<string, ManagedWorkbenchFileRef>
   readonly sources: ReadonlyMap<string, ResolvedSourceEntry>
+}
+
+/** Committed managed state plus exact current figure sources used by a revision writer. */
+export interface ManagedWorkbenchRevisionState {
+  readonly current: WorkbenchRevisionContext
+  readonly projection: ManagedWorkbenchProjection
+  readonly projectionResourceId: ResourceId
+  readonly projectionRevisionId: RevisionId
+  readonly commitHeads: readonly Digest[]
+  readonly restrictionGeneration: number
 }
 
 function protocolError(
@@ -194,6 +210,12 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     this.workspaceRoot = options.workspaceRoot
   }
 
+  /** Drop cached projections and revision bytes before another write or a post-commit refresh. */
+  invalidate(): void {
+    this.projections.clear()
+    this.revisionTexts.clear()
+  }
+
   /** @inheritdoc */
   override async listCaseSummaries(signal?: AbortSignal): Promise<readonly CaseSummary[]> {
     const matterIds = await this.caseCall(() => this.patentCase.listAuthorizedCases(this.workspaceRoot), 'CASE_NOT_FOUND')
@@ -210,17 +232,28 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     return summaries
   }
 
-  /** @inheritdoc */
-  override readCurrentRevisionContext(
-    _caseId: string,
-    _figureId: string,
-    _signal?: AbortSignal,
-  ): Promise<never> {
-    return Promise.reject(new WorkbenchReadError(
-      'OPERATION_NOT_ALLOWED',
-      '受管案件的制图写入尚未适配（TOOL_NOT_ADAPTED）',
-      { patentCaseCode: 'TOOL_NOT_ADAPTED' },
-    ))
+  /**
+   * Read current verified sources and the committed projection identity needed to stage a revision.
+   * @param caseId - Stable MatterId.
+   * @param figureId - Current figure id.
+   * @param signal - Optional cancellation signal.
+   * @returns current artifact/source bytes plus projection, commit-head, and restriction state.
+   */
+  async readManagedRevisionState(
+    caseId: string,
+    figureId: string,
+    signal?: AbortSignal,
+  ): Promise<ManagedWorkbenchRevisionState> {
+    const current = await super.readCurrentRevisionContext(caseId, figureId, signal)
+    const projection = await this.projectionFor(current.caseDir)
+    return {
+      current,
+      projection: projection.raw,
+      projectionResourceId: projection.projectionResourceId,
+      projectionRevisionId: projection.projectionRevisionId,
+      commitHeads: projection.commitHeads,
+      restrictionGeneration: projection.restrictionGeneration,
+    }
   }
 
   /** Resolve a stable MatterId into the synthetic case key used by inherited readers. */
@@ -406,7 +439,16 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     } catch (error) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影正文不是有效 JSON：${errorMessage(error)}`)
     }
-    return resolveProjectionBody(body)
+    const commits = projection.records.flatMap(state => state.status === 'valid' && state.record.kind === 'case.commit'
+      ? [{ id: state.id as Digest, parents: state.record.body.parentCommitIds }]
+      : [])
+    const parents = new Set(commits.flatMap(commit => [...commit.parents]))
+    return resolveProjectionBody(body, {
+      projectionResourceId: resource.resourceId,
+      projectionRevisionId: head.revisionId,
+      commitHeads: commits.filter(commit => !parents.has(commit.id)).map(commit => commit.id),
+      restrictionGeneration: projection.restrictionGeneration,
+    })
   }
 
   private async revisionText(
@@ -443,15 +485,31 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   }
 }
 
-function resolveProjectionBody(body: unknown): ResolvedProjection {
+function resolveProjectionBody(
+  body: unknown,
+  identity: {
+    readonly projectionResourceId: ResourceId
+    readonly projectionRevisionId: RevisionId
+    readonly commitHeads: readonly Digest[]
+    readonly restrictionGeneration: number
+  },
+): ResolvedProjection {
   const parsed = projectionBodySchema.safeParse(body)
   if (!parsed.success) {
     throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影记录不合法：${parsed.error.message}`)
   }
-  return resolveParsedProjection(parsed.data)
+  return resolveParsedProjection(parsed.data, identity)
 }
 
-function resolveParsedProjection(data: ParsedProjectionBody): ResolvedProjection {
+function resolveParsedProjection(
+  data: ParsedProjectionBody,
+  identity: {
+    readonly projectionResourceId: ResourceId
+    readonly projectionRevisionId: RevisionId
+    readonly commitHeads: readonly Digest[]
+    readonly restrictionGeneration: number
+  },
+): ResolvedProjection {
   const artifacts = new Map<string, ManagedWorkbenchFileRef>()
   for (const artifact of data.artifacts) {
     if (artifacts.has(artifact.ref)) {
@@ -522,7 +580,27 @@ function resolveParsedProjection(data: ParsedProjectionBody): ResolvedProjection
     if (left.figureNumber !== right.figureNumber) return left.figureNumber - right.figureNumber
     return String(left.figureId).localeCompare(String(right.figureId))
   })
+  const raw: ManagedWorkbenchProjection = {
+    schemaVersion: 1,
+    legacyCaseId: data.legacyCaseId,
+    ...(data.title === undefined ? {} : { title: data.title }),
+    applicationType: data.applicationType,
+    ...(data.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: data.abstractFigureNumber }),
+    figures,
+    artifacts: data.artifacts.map(artifact => ({
+      ...artifact,
+      resourceId: brandString<ResourceId>(artifact.resourceId),
+      revisionId: brandString<RevisionId>(artifact.revisionId),
+    })),
+    sources: data.sources.map(source => ({
+      ...source,
+      resourceId: brandString<ResourceId>(source.resourceId),
+      revisionId: brandString<RevisionId>(source.revisionId),
+    })),
+  }
   return {
+    raw,
+    ...identity,
     legacyCaseId: data.legacyCaseId,
     applicationType: data.applicationType,
     ...(data.title === undefined ? {} : { title: data.title }),

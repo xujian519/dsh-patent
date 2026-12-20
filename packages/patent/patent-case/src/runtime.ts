@@ -72,6 +72,7 @@ import { validateRecord } from './validate.ts'
 import { LocalWorkspaceAnchorStore } from './workspace-anchor.ts'
 
 const runtimes = new WeakMap<object, PatentCaseRuntime>()
+const runtimeSymbol = Symbol.for('@deepseek-ai/dsh-patent-case.runtime')
 
 /**
  * Bind one mounted service instance to the runtime used by host-only write adapters.
@@ -80,6 +81,12 @@ const runtimes = new WeakMap<object, PatentCaseRuntime>()
  */
 export function attachCaseRuntime(service: object, runtime: PatentCaseRuntime): void {
   runtimes.set(service, runtime)
+  Object.defineProperty(service, runtimeSymbol, {
+    value: runtime,
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  })
 }
 
 /**
@@ -88,7 +95,10 @@ export function attachCaseRuntime(service: object, runtime: PatentCaseRuntime): 
  * @returns The bound runtime, or `undefined` when the object is not a mounted service.
  */
 export function caseRuntimeOf(service: object): PatentCaseRuntime | undefined {
-  return runtimes.get(service)
+  const stored = runtimes.get(service)
+  if (stored !== undefined) return stored
+  const shared: unknown = Reflect.get(service, runtimeSymbol)
+  return typeof shared === 'object' && shared !== null ? shared as PatentCaseRuntime : undefined
 }
 
 async function packageHasExistingContent(pkg: LocalCasePackage): Promise<boolean> {

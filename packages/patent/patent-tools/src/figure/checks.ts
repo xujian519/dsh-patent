@@ -131,6 +131,7 @@ export {
   parsePdirGeometryJson,
   PdirGeometryError,
 } from './pdir/geometry.ts'
+export { readManagedFigureSource } from './scope-source.ts'
 export { buildPdirFigureChecks } from './pdir-checks.ts'
 export type { PdirFigureChecksInput } from './pdir-checks.ts'
 export { createFigureVerification } from './verification.ts'

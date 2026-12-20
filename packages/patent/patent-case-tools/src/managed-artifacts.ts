@@ -127,7 +127,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
 
   /**
    * Write one workflow artifact as an immutable object and metadata record.
-   * @param write - Artifact name, body, and provenance metadata.
+   * @param write - Artifact name, body, and stage, manifest, run, or recovery metadata.
    * @returns First metadata registered for that exact ref.
    */
   putArtifact(write: ArtifactWrite): Promise<ArtifactMeta> {

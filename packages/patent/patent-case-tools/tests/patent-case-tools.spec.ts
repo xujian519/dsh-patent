@@ -196,6 +196,13 @@ describe('managed patent-case tool scope', () => {
     await expect(scope.artifacts.getArtifact(evidence.ref)).resolves.toEqual({ text: '{"version":1}' })
     expect((await scope.artifacts.listArtifacts()).map(item => item.ref)).toEqual([meta.ref])
 
+    const rawWrite = await scope.putObject('scope-object')
+    expect(rawWrite).toEqual({
+      digest: contentDigest(encoder.encode('scope-object')),
+      byteLength: encoder.encode('scope-object').byteLength,
+    })
+    expect(Uint8Array.from((await scope.readObject(rawWrite.digest)).bytes)).toEqual(encoder.encode('scope-object'))
+
     const artifactDigest = contentDigest(encoder.encode('权利要求 1'))
     const ownObject = await scope.readObject(artifactDigest)
     expect(ownObject).toMatchObject({ matterId: matterA, digest: artifactDigest, byteLength: encoder.encode('权利要求 1').byteLength })

@@ -27,7 +27,7 @@ kind: "package-reference"
 
 配置 `caseRoot` 指向包含 `<caseId>/` 案件目录的目录。案件目录包含 `workbench-case.json`（schemaVersion 1、`caseId`、`applicationType`、可选 `title` 与 `abstractFigureNumber`）、`figure-sources/` 下的不可变来源，以及 `artifacts/` 下的内容寻址 artifact。`workbench-case.json` 可携带 draft 与其他案件元数据；读取器只使用清单字段与不可变来源。
 
-配置 `mode: 'managed'` 与获授权的 `workspaceRoot` 后，服务通过 `ctx.patentCase` 读取受管案件包；该模式不会回退到 `caseRoot`。每个受管案件以稳定的 `MatterId` 作为 `caseId`，读取 `patent.figure.workbench` 资源唯一已提交头部的修订；该兼容投影中的图指针、artifact 与来源都绑定到准确的受管修订。连续的已提交后继会沿资源头部前进，真正分叉的多个头部在解决前以 `ARTIFACT_UNREADABLE` 拒绝。artifact 与来源正文从这些修订读取并按声明摘要校验；远端调用通过 `ctx.patentCase` 的可信调用上下文与已注册授权器逐案检查。没有已提交图面投影的案件会在 `listCases` 中跳过，歧义或畸形投影返回 `ARTIFACT_UNREADABLE`。受管写入命令尚未适配：`applyAnnotationPatch` 与 `approveRevision` 返回 `rejected`，错误码为 `OPERATION_NOT_ALLOWED`，消息注明 `TOOL_NOT_ADAPTED`。
+配置 `mode: 'managed'` 与获授权的 `workspaceRoot` 后，服务通过 `ctx.patentCase` 读取受管案件包；该模式不会回退到 `caseRoot`。每个受管案件以稳定的 `MatterId` 作为 `caseId`，读取 `patent.figure.workbench` 资源唯一已提交头部的修订；该兼容投影中的图指针、artifact 与来源都绑定到准确的受管修订。连续的已提交后继会沿资源头部前进，真正分叉的多个头部在解决前以 `ARTIFACT_UNREADABLE` 拒绝。artifact 与来源正文从这些修订读取并按声明摘要校验；远端调用通过 `ctx.patentCase` 的可信调用上下文与已注册授权器逐案检查。没有已提交图面投影的案件会在 `listCases` 中跳过，歧义或畸形投影返回 `ARTIFACT_UNREADABLE`。启用受限编辑后，`applyAnnotationPatch` 通过逐调用 `CaseToolScope` 暂存几何、SVG 与影子 artifact，登记一个候选，提交不可变资源修订，并在 `04-撰写/figure-sources/<figureId>/` 下物化新文件；`approveRevision` 通过同一 scope 签发并保存 `figure-semantic` receipt，提交已审批 artifact 并物化。受管写入不创建 `artifacts/` 或 `figure-sources/current/`；相同请求重放返回已有结果，过期候选或冲突请求失败关闭。
 
 Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`、`readFigureSnapshot`、`readFigureVersionSnapshot`、`readFigureMedia`、`readFigureVersionMedia`、`readSpecificationParagraph`、`readCoverageMatrix` 与 `compareFigureVersions`。每份快照绑定一个 `artifactRef` 与 `artifactDigest`；只有媒体载荷的 artifact 引用、artifact 摘要与 SVG 摘要都与快照一致时浏览器才接受它。新构建推进当前指针后，旧版本仍按不可变 artifact 引用读取。`readCoverageMatrix` 从当前 artifact、可重读说明书与调用方特征构造 D4 技术特征覆盖矩阵，缺少规划、说明书、客户区域或确认时记入降级并返回 `complete: false`；`compareFigureVersions` 只读对照两个不可变版本，区分排版与技术变化，定位原始披露引文，核验宣称的原始依据，并在旧回执绑定摘要与当前版本不一致时标记失效。
 
@@ -62,6 +62,9 @@ Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`
 | [`src/case-reader.ts`](src/case-reader.ts) | 受限案件、指针、artifact、媒体、版本与段落读取 |
 | [`src/case-source.ts`](src/case-source.ts) | legacy 与受管读取器共享的只读案件来源接口 |
 | [`src/managed-case-source.ts`](src/managed-case-source.ts) | 受管兼容投影、准确修订加载与逐案访问检查 |
+| [`src/managed-revision-writer.ts`](src/managed-revision-writer.ts) | 受管案件的逐调用补丁、语义审批、提交、物化与重放 |
+| [`src/managed-revision-support.ts`](src/managed-revision-support.ts) | 确定性操作编号、投影查找、记录校验与错误映射 |
+| [`src/revision-plan.ts`](src/revision-plan.ts) | 纯标注规划、制品构造与兼容旧写入器的错误映射 |
 | [`src/revision-writer.ts`](src/revision-writer.ts) | 受限补丁应用、不可变影子发布与语义重新审批 |
 | [`src/validation.ts`](src/validation.ts) | 共享案号、图、制品、摘要与路径校验 |
 | [`src/figure-issues.ts`](src/figure-issues.ts) | 问题构造、实测值提取与问题定位 |
@@ -100,7 +103,7 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 - **不含交付审批或 CAD 编辑** —— 工作台只签发 `figure-semantic` 重新审批；不写交付 receipt、不直接改 SVG 路径，也不提供 CAD 几何编辑。
 - **窄模式修订无交付资格** —— 窄模式编辑生成影子版本，但不能取得交付资格。
 - **必需清单** —— 没有 `workbench-case.json` 的目录会被忽略，读取器不会猜测旧案卷布局。
-- **受管写入尚未适配** —— 受管模式只读取已提交案件包；在受管 artifact 与审批路径实现前，`applyAnnotationPatch` 与 `approveRevision` 以 `rejected` / `OPERATION_NOT_ALLOWED` 失败关闭。
+- **制图工作台范围** —— 本服务适配受管图面修订与语义重新审批；图面验收、复核 receipt 与交付记录通过 `patent-tools` 使用同一 `CaseToolScope`，非图面写入面仍位于本服务之外。
 - **仅预览能力** —— B3 缩印复核、B4 成品文档复核、电子交付与原生 XML 输出报告不可用并说明原因；缩印预览仅作视觉辅助。
 - **D4 与机械能力按需启用** —— 只有配置 `coverageMatrix`、`mechanicalStructure` 或 `mechanicalAssembly` 时，对应覆盖矩阵与机械结构/装配能力行才可用；缺少规划、说明书、客户区域或确认时覆盖矩阵保持降级。
 - **版本复核只读** —— `compareFigureVersions` 不写入案件；宣称的原始引文必须在原始披露中逐字定位，绑定摘要与当前版本不符的旧回执不能批准新图。

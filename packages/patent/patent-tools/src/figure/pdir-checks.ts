@@ -58,10 +58,11 @@ export type PdirFigureChecksInput = {
    */
   readonly approvals?: ApprovalReceiptVerifier
   /**
-   * 可选来源正文读取器；受管读取器用已核验的案件包修订提供内存来源，
-   * 缺省时从 `caseDir` 的旧目录布局读取。返回 `undefined` 表示来源不可读。
+   * 可选来源正文读取器；同时收到逻辑 ref 与包含声明摘要的完整来源引用。
+   * 受管读取器用已核验的案件包修订提供内存来源，缺省时从 `caseDir` 的旧目录布局读取；
+   * 返回 `undefined` 表示来源不可读。
    */
-  readonly readSource?: (ref: string) => Promise<string | undefined>
+  readonly readSource?: (ref: string, source: SourceContentRef) => Promise<string | undefined>
 }
 
 /**
@@ -182,7 +183,7 @@ function requirePdirArtifact(artifact: VersionedDrawingArtifact): DrawingArtifac
 async function readPdirSources(
   caseDir: string,
   artifact: DrawingArtifact,
-  readSource?: (ref: string) => Promise<string | undefined>,
+  readSource?: (ref: string, source: SourceContentRef) => Promise<string | undefined>,
 ): Promise<ReadonlyMap<string, string>> {
   const refs = new Map<string, SourceContentRef>()
   const add = (source: SourceContentRef): void => {
@@ -194,7 +195,7 @@ async function readPdirSources(
     entry.evidence.forEach((evidence) => { add(evidence.sourceContent) })
   }
   const entries = await Promise.all([...refs.values()].map(async (source) => {
-    const text = readSource === undefined ? await tryReadSource(caseDir, source.ref) : await readSource(source.ref)
+    const text = readSource === undefined ? await tryReadSource(caseDir, source.ref) : await readSource(source.ref, source)
     return [source.ref, text] as const
   }))
   return new Map(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined))

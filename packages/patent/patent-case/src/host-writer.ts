@@ -97,9 +97,11 @@ class CaseHostWriterImpl implements CaseHostWriter {
  * @returns Controlled writer bound to that service runtime and caller identity.
  */
 export function createCaseHostWriter(service: PatentCase): CaseHostWriter {
-  const original: unknown = Reflect.get(service, symbols.original) ?? service
-  if (typeof original !== 'object' || original === null) {
-    throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', '受控写入能力必须由已挂载的 patentCase 服务创建')
+  let original: object = service
+  for (let depth = 0; depth < 8; depth++) {
+    const next: unknown = Reflect.get(original, symbols.original)
+    if (typeof next !== 'object' || next === null || next === original) break
+    original = next
   }
   const runtime = caseRuntimeOf(original)
   if (runtime === undefined) {

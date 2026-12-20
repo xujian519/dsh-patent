@@ -8,7 +8,10 @@
  */
 
 import { artifactRef, canonicalJson, FigureCapabilityError, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import type {
+  AcceptanceArtifactReader,
+  FigureAcceptanceFile,
   FigureCapabilityProviders,
   FigureDeliveryRecord,
   FigureDeliveryRecordRequest,
@@ -75,6 +78,20 @@ function deliveredArtifact(request: FigureDeliveryRecordRequest): {
   }
 }
 
+async function collectCaseReviewFiguresForChecks(
+  caseDir: string,
+  acceptanceRef: string,
+  acceptance: FigureAcceptanceFile,
+  artifacts: AcceptanceArtifactReader,
+) {
+  return collectCaseReviewFiguresFromAcceptance({
+    caseDir,
+    acceptanceRef,
+    acceptance,
+    read: readRequest => artifacts.read(readRequest),
+  })
+}
+
 /**
  * 交付记录器：把 DOCX、交付记录与可选 PDF 摘要追加到 artifact 交付链。
  *
@@ -97,6 +114,43 @@ export function createFigureDeliveryRecorder(): FigureDeliveryRecorder {
           'artifact-unreadable',
           /* v8 ignore next -- 制品存储只以 Error 拒绝。 */
           `交付引用写入失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+      return record
+    },
+  }
+}
+
+/**
+ * Create a delivery recorder bound to one managed case operation. The recorder
+ * writes the updated drawing artifact through the scoped port and registers one
+ * candidate; no legacy artifact directory or index is touched.
+ * @param scope - Operation-scoped artifact and candidate port.
+ * @returns Recorder using the same delivery-chain rules as the legacy recorder.
+ */
+export function createScopedFigureDeliveryRecorder(
+  scope: Pick<CaseToolScope, 'artifacts' | 'registerCandidate'>,
+): FigureDeliveryRecorder {
+  return {
+    preview(request: FigureDeliveryRecordRequest): FigureDeliveryRecord {
+      return deliveredArtifact(request).record
+    },
+    async record(request: FigureDeliveryRecordRequest): Promise<FigureDeliveryRecord> {
+      const { artifact, record } = deliveredArtifact(request)
+      try {
+        await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(artifact))
+        await scope.registerCandidate({
+          inputRefs: [
+            artifactRef(request.artifact),
+            request.docxSha256,
+            sha256Hex(request.manifestText),
+            ...(request.pdfSha256 === undefined ? [] : [request.pdfSha256]),
+          ],
+        })
+      } catch (error) {
+        throw new FigureCapabilityError(
+          'artifact-unreadable',
+          `受管交付引用写入失败：${error instanceof Error ? error.message : String(error)}`,
         )
       }
       return record
@@ -129,12 +183,12 @@ export function createFigureCapabilityProviders(
       async verify(request) {
         const acceptance = request.acceptance
           ?? await readFigureAcceptanceFile(request.caseDir, request.acceptanceRef)
-        const collected = await collectCaseReviewFiguresFromAcceptance({
-          caseDir: request.caseDir,
-          acceptanceRef: request.acceptanceRef,
+        const collected = await collectCaseReviewFiguresForChecks(
+          request.caseDir,
+          request.acceptanceRef,
           acceptance,
-          read: readRequest => artifacts.read(readRequest),
-        })
+          artifacts,
+        )
         const result = verifyCaseChecksForAcceptance({
           acceptance,
           artifacts: [],

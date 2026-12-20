@@ -83,6 +83,8 @@ kind: "package-reference"
 
 每个读取方都从存储内容重算摘要，验收记录本身不构成权威。strict 交付拒绝 `failed` 或 `not_assessed` 的渲染复核；跨图借用的证据记为提示级 PDIR 事项，而不是本图命中；配置了 `Config.figureApprovalKey` 的部署拒绝未签名或不匹配的 receipt，空密钥在签发阶段即被拒绝。
 
+受管图面调用由宿主提供的 `resolveManagedScope` 钩子取得逐调用 `CaseToolScope`。`verify_patent_figure` 通过该端口读取准确 artifact，从案件对象来源重算 PDIR 检查，只经 `scope.artifacts` 写入 `figure_acceptance` 并登记候选，拒绝 `acceptance_out` 与 legacy v1 artifact。`record_figure_review` 通过同一端口签发并保存所有审批范围，在 `figure-delivery` 下更新 `acceptance_ref` 而不写可读文件；两个工具在 `case_id` 与 scope 的稳定 `MatterId` 不一致时失败关闭。`createScopedFigureDeliveryRecorder` 将交付摘要追加到受管 `drawing_artifact` 并登记一个候选，`createScopedAcceptanceArtifactReader` 与 `readManagedFigureSource` 则不依赖旧路径校验受管验收、artifact 与案件对象来源。
+
 `verify_patent_figure` 写验收时总是计算案级检查：`case.checks` 记录 `setConsistency`、`claimReferenceCheck` 与 `claimRelationCheck`，给出 `claims` 时 `case.claimBindings` 持久化推导出的权项绑定供后续重算。按图收集与按规则判断服务由成文门禁与交付回读共用；缺少结构化 PDIR 图面事实的图按图号与原因记为未评估，PDIR 图之间确定可判的冲突仍报失败。`createFigureCapabilityProviders` 同时发布对应的 `caseChecks` 复核方。
 
 同一能力对象还发布 `filingPreflight`：`resolveFigureInputs` 读取完整引用与 `artifactDigest` 均匹配验收绑定、且图号恰为 `1..N` 的同案制品，从 v2 PDIR 快照推导图面标号与标号表，从 legacy v1 `inputContent` 只推导标号表并把缺失的图面分析报为缺失；`auditDraft` 委托给纯函数同步的 `auditFilingDraft()`。`validate_specification` 为每条违规与未评估项标注规则级 `blocking`，独立于 `passed` 报告 `formalBlockingPassed`，并在 `evaluated` 追加规范 `draft` 摘要条目；阻断规则清单只在 `spec-blocking.ts` 维护。

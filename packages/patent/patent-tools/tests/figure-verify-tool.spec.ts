@@ -3,8 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { recordDigest, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ApprovalReceiptVerifier, ApprovalVerificationRequest, CaseId, ComponentId, FigureId, PdirSemantic, RelationId, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
-import { getArtifact, putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import {
+  createScopedAcceptanceArtifactReader,
+  getArtifact,
+  putArtifact,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -12,7 +17,8 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createGeneratePatentFigureTool } from '../src/tool/generate-patent-figure.ts'
-import { createVerifyPatentFigureTool } from '../src/tool/verify-patent-figure.ts'
+import { createVerifyPatentFigureTool, type VerifyPatentFigureDeps } from '../src/tool/verify-patent-figure.ts'
+import { readManagedFigureSource } from '../src/figure/scope-source.ts'
 import {
   buildDrawingArtifactV2,
   buildLegacyDrawingArtifact,
@@ -24,6 +30,7 @@ import { caseSemanticDigest } from '../src/figure/pdir/expectation.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+import { createMemoryFigurePort, seedManagedPdirArtifact } from './managed-scope-fixture.ts'
 
 afterEach(disposeTrackedContexts)
 
@@ -40,6 +47,7 @@ async function ctxWith(
   workRoot: string | null = cwd,
   approvals?: () => ApprovalReceiptVerifier | undefined,
   allowCasePath = true,
+  overrides: Partial<VerifyPatentFigureDeps> = {},
 ): Promise<Context> {
   const ctx = trackContext(new Context())
   await ctx.plugin(MemorySessionDataService)
@@ -52,6 +60,7 @@ async function ctxWith(
     ...(workRoot === null ? {} : { workRoot }),
     ...(allowCasePath ? { allowCasePath: true } : {}),
     ...(approvals === undefined ? {} : { approvals }),
+    ...overrides,
   }))
   return ctx
 }
@@ -1959,4 +1968,166 @@ describe('verify_patent_figure acceptance_out', () => {
     }
   })
 
+})
+
+describe('verify_patent_figure managed scope', () => {
+  it('writes acceptance and its candidate only through the managed port', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-managed-'))
+    const port = createMemoryFigurePort()
+    const seedScope = port.scopeFor({ action: 'figure.seed' })
+    const svgText = svg('<line x1="1" y1="1" x2="5" y2="5"/>')
+    const seeded = await seedManagedPdirArtifact(port, seedScope, svgText)
+    writeFileSync(join(root, 'fig1.svg'), svgText)
+    const writeScope = port.scopeFor({ action: 'figure.verify', restrictionGeneration: 2 })
+    const ctx = await ctxWith(root, root, undefined, true, {
+      resolveManagedScope: async () => writeScope,
+      approvalsForScope: () => undefined,
+    })
+    try {
+      const sourceReader = readManagedFigureSource(writeScope)
+      const artifactText = (await port.artifacts.getArtifact(seeded.artifactRef)).text
+      await expect(sourceReader({
+        ref: seeded.artifactRef,
+        sha256: sha256Hex(artifactText),
+        mediaType: 'application/json',
+      })).resolves.toBe(artifactText)
+      await expect(sourceReader({
+        ref: `figure-sources/${seeded.svgSha256}.svg`,
+        sha256: seeded.svgSha256,
+        mediaType: 'image/svg+xml',
+      })).resolves.toBe(svgText)
+      await expect(sourceReader({
+        ref: 'figure-sources/missing.svg',
+        sha256: 'f'.repeat(64),
+        mediaType: 'image/svg+xml',
+      })).resolves.toBeUndefined()
+
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-managed-write'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: seeded.artifactRef,
+          case_id: String(writeScope.matterId),
+        },
+      })
+      expect(result.isError).toBe(false)
+      const acceptance = (result as {
+        value: { acceptance: { ref: string; path?: string; artifactRef: string } }
+      }).value.acceptance
+      expect(acceptance.path).toBeUndefined()
+      expect(acceptance.artifactRef).toBe(seeded.artifactRef)
+      expect(existsSync(join(root, 'artifacts'))).toBe(false)
+      expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([seeded.artifactRef, 'figure:acceptance'])
+
+      const stored = await port.artifacts.getArtifact(acceptance.ref)
+      expect(parseFigureAcceptanceJson(stored.text).case.caseId).toBe(String(writeScope.matterId))
+      const scopedRead = await createScopedAcceptanceArtifactReader(
+        port.artifacts,
+        readManagedFigureSource(writeScope),
+      ).read({ caseDir: root, acceptanceRef: acceptance.ref })
+      expect(scopedRead.record.artifactRef).toBe(seeded.artifactRef)
+
+      const mergedScope = port.scopeFor({ action: 'figure.verify.merge' })
+      const merged = await executeToolFixture(await ctxWith(root, root, undefined, true, {
+        resolveManagedScope: async () => mergedScope,
+      }), {
+        signal,
+        callId: ToolCallId('vf-managed-merge'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: seeded.artifactRef,
+          case_id: String(mergedScope.matterId),
+          parent_acceptance_ref: acceptance.ref,
+        },
+      })
+      expect(merged.isError).toBe(false)
+      expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([
+        seeded.artifactRef,
+        acceptance.ref,
+        'figure:acceptance',
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a mismatched matter, readable copy path, and legacy v1 artifact', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-managed-reject-'))
+    const port = createMemoryFigurePort()
+    const seedScope = port.scopeFor({ action: 'figure.seed' })
+    const svgText = svg('')
+    const seeded = await seedManagedPdirArtifact(port, seedScope, svgText)
+    writeFileSync(join(root, 'fig1.svg'), svgText)
+    const writeScope = port.scopeFor({ action: 'figure.verify' })
+
+    const digest = seeded.svgSha256
+    const legacy = buildLegacyDrawingArtifact({
+      caseId: brandString<CaseId>(String(writeScope.matterId)),
+      figureId: 'fig-1' as FigureId,
+      figureNumber: 1,
+      inputContent: { ref: 'figure-sources/legacy-input.json', sha256: digest, mediaType: 'application/json' },
+      typeRef: { id: 'mechanical.section', version: 1, registryVersion: 1, digest: 'b'.repeat(64) },
+      styleRef: { id: 'cnipa', version: 1, digest: 'c'.repeat(64), chain: [], overrides: [] },
+      engine: { renderer: 'svg-emitter', version: '1', environment: { fontFiles: [], platform: 'darwin' } },
+      figureSourceDigest: digest,
+      configDigest: 'e'.repeat(64),
+      ruleVersion: '1',
+      checkedSvgSha256: digest,
+      deliveredSvgSha256: digest,
+    })
+    const legacyRef = (await port.artifacts.putContentAddressed(
+      'drawing_artifact',
+      serializeLegacyArtifact(legacy).text,
+    )).ref
+
+    const ctx = await ctxWith(root, root, undefined, true, {
+      resolveManagedScope: async () => writeScope,
+    })
+    try {
+      const mismatch = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-managed-mismatch'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: seeded.artifactRef,
+          case_id: 'matter_ffffffffffffffffffffffffffffffff',
+        },
+      })
+      expect(mismatch.isError).toBe(true)
+      expect(text(mismatch)).toContain('不一致')
+
+      const copy = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-managed-copy'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: seeded.artifactRef,
+          case_id: String(writeScope.matterId),
+          acceptance_out: 'figure-acceptance.json',
+        },
+      })
+      expect(copy.isError).toBe(true)
+      expect(text(copy)).toContain('acceptance_out')
+
+      const v1 = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-managed-v1'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: legacyRef,
+          case_id: String(writeScope.matterId),
+        },
+      })
+      expect(v1.isError).toBe(true)
+      expect(text(v1)).toContain('PDIR v2')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

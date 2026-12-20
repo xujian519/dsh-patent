@@ -8,20 +8,26 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/record-figure-review
  */
 
-import { readFile } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
-import { approvalCaseId, canonicalJson, figureAcceptanceRef, parseFigureAcceptanceJson } from '@deepseek-ai/dsh-patent-core'
+import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
+import { approvalCaseId } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceipt, ApprovalScope } from '@deepseek-ai/dsh-patent-core'
-import { putApprovalReceipt, type ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import {
+  bindArtifactStore,
+  putApprovalReceiptInStore,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
-import { applyApprovalReceipt, writeFigureAcceptanceFile } from '../figure/acceptance.ts'
 import { figurePlanDigest, readFigurePlanDraft } from '../figure/plan.ts'
 import type { FigurePlanDraft } from '../figure/plan.ts'
 import type { ApprovalFace } from './internal/approval-gate.ts'
-import { resolveAcceptancePath } from './internal/acceptance-path.ts'
+import {
+  updateAcceptanceRef,
+  updateLegacyAcceptance,
+  type AcceptanceUpdateResult,
+} from './internal/acceptance-update.ts'
 import { artifactStore, resolveCaseDir } from './internal/workflow-helpers.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
@@ -51,6 +57,8 @@ export type RecordFigureReviewDeps = {
   approval?: () => ApprovalFace | undefined
   /** 可注入的审批时间，测试用；缺省取当前时间。 */
   now?: () => Date
+  /** Resolve one fresh call-scoped managed operation; omitted or undefined keeps legacy behavior. */
+  resolveManagedScope?: (exec: ToolRunContext) => Promise<CaseToolScope | undefined>
 }
 
 /** 输入：审批范围、绑定摘要与可选验收文件回填。 */
@@ -375,6 +383,25 @@ async function recordFigureReview(
       { tool: 'record_figure_review' },
     )
   }
+  const managedScope = deps.resolveManagedScope === undefined
+    ? undefined
+    : await deps.resolveManagedScope(exec)
+  if (managedScope !== undefined) {
+    if (args.case_id !== String(managedScope.matterId)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `case_id ${args.case_id} 与当前受管案件 ${String(managedScope.matterId)} 不一致`,
+        { tool: 'record_figure_review' },
+      )
+    }
+    if (args.acceptance_out !== undefined) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        '受管案件不能通过 acceptance_out 写可读文件；请使用 acceptance_ref，由公共提交后物化。',
+        { tool: 'record_figure_review' },
+      )
+    }
+  }
   const policy = approval.policyOf(agent)
   let outcome: ApprovalOutcome
   try {
@@ -393,17 +420,35 @@ async function recordFigureReview(
     )
   }
   if (outcome !== 'allowed-once') throw refusal(outcome, policy)
-  const cwd = await callCwd(deps, exec)
-  const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot, deps.allowCasePath === true)
-  const store = artifactStore(cwd, deps.workRoot, deps.allowCasePath === true)
   const reviewedAt = (deps.now?.() ?? new Date()).toISOString()
   const reviewer = args.reviewer === undefined || args.reviewer.length === 0 ? 'user' : args.reviewer
   const receipt = buildReceipt(args, prepared, issuer, reviewer, reviewedAt)
-  const envelope = await putApprovalReceipt(caseDir, receipt, deps.approvalKey, store)
-  const acceptance = prepared.scope === 'figure-delivery'
-    && (prepared.acceptanceOut !== undefined || prepared.acceptanceRef !== undefined)
-    ? await updateAcceptance(args, prepared, cwd, caseDir, store, envelope.receiptRef, prepared.artifactDigest)
-    : undefined
+  let envelope: Awaited<ReturnType<typeof putApprovalReceiptInStore>>
+  let acceptance: AcceptanceUpdateResult | undefined
+  if (managedScope !== undefined) {
+    envelope = await putApprovalReceiptInStore(managedScope.artifacts, receipt, deps.approvalKey)
+    if (prepared.scope === 'figure-delivery' && prepared.acceptanceRef !== undefined) {
+      acceptance = await updateAcceptanceRef(
+        args,
+        managedScope.artifacts,
+        prepared.acceptanceRef,
+        envelope.receiptRef,
+        prepared.artifactDigest,
+      )
+    }
+    await managedScope.registerCandidate({
+      inputRefs: reviewInputRefs(prepared, envelope.receiptRef, acceptance?.ref),
+    })
+  } else {
+    const cwd = await callCwd(deps, exec)
+    const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot, deps.allowCasePath === true)
+    const store = bindArtifactStore(artifactStore(cwd, deps.workRoot, deps.allowCasePath === true), caseDir)
+    envelope = await putApprovalReceiptInStore(store, receipt, deps.approvalKey)
+    acceptance = prepared.scope === 'figure-delivery'
+      && (prepared.acceptanceOut !== undefined || prepared.acceptanceRef !== undefined)
+      ? await updateLegacyAcceptance(args, prepared, cwd, caseDir, store, envelope.receiptRef, prepared.artifactDigest)
+      : undefined
+  }
   return {
     case_id: args.case_id,
     scope: args.scope,
@@ -601,6 +646,35 @@ function buildReceipt(
   }
 }
 
+/** Collect the exact approval inputs and issued references recorded on a managed candidate. */
+function reviewInputRefs(
+  prepared: PreparedReview,
+  receiptRef: string,
+  updatedAcceptanceRef?: string,
+): string[] {
+  const refs = [receiptRef]
+  switch (prepared.scope) {
+    case 'figure-plan':
+      refs.push(prepared.planDigest)
+      break
+    case 'figure-semantic':
+      refs.push(prepared.semanticDigest)
+      break
+    case 'figure-delivery':
+      refs.push(prepared.artifactDigest, prepared.semanticDigest, prepared.deliveredSvgSha256)
+      if (prepared.acceptanceRef !== undefined) refs.push(prepared.acceptanceRef)
+      if (updatedAcceptanceRef !== undefined) refs.push(updatedAcceptanceRef)
+      break
+    case 'evidence-confirmation':
+      refs.push(prepared.evidenceDigest)
+      break
+    case 'filing-formal':
+      refs.push(prepared.draftDigest)
+      break
+  }
+  return refs
+}
+
 /**
  * 读取本 scope 的必填摘要；格式已由 {@link validateScopeDigests} 校验。
  * @param args - 工具入参。
@@ -676,100 +750,4 @@ function refusal(outcome: ApprovalOutcome, policy: 'ask' | 'never'): PatentToolE
     : `审批结果为 ${outcome}`
   const code = outcome === 'unavailable' ? 'setup_required' : 'permission_denied'
   return new PatentToolError(code, `附图审批未放行：${detail}；未签发 receipt。`, { tool: 'record_figure_review' })
-}
-
-/**
- * 把 receiptRef 写回验收文件，重算记录与文件摘要，并写入内容寻址存储。
- * @param args - 工具入参。
- * @param prepared - 已确认的交付审批请求，提供 acceptanceOut 或 acceptanceRef。
- * @param cwd - 路径基准。
- * @param caseDir - 案卷目录；内容寻址存储的根。
- * @param store - 受限制品存储。
- * @param receiptRef - 已写入存储的引用。
- * @param expectedArtifactDigest - 交付 receipt 绑定的 artifact 摘要。
- * @returns 新验收文件引用与可选副本路径。
- * @throws PatentToolError 验收文件不可读、目标记录不符，或写盘失败。
- */
-async function updateAcceptance(
-  args: RecordFigureReviewInput,
-  prepared: Extract<PreparedReview, { scope: 'figure-delivery' }>,
-  cwd: string,
-  caseDir: string,
-  store: ArtifactStore,
-  receiptRef: string,
-  expectedArtifactDigest: string,
-): Promise<NonNullable<RecordFigureReviewOutput['acceptance']>> {
-  let text: string
-  let path: string | undefined
-  if (prepared.acceptanceRef !== undefined) {
-    try {
-      text = (await store.getArtifact(caseDir, prepared.acceptanceRef)).text
-    } catch (error) {
-      throw new PatentToolError(
-        'invalid_tool_input',
-        `读取验收文件 ${prepared.acceptanceRef} 失败：${errorMessage(error)}`,
-        { tool: 'record_figure_review' },
-      )
-    }
-  } else {
-    /* v8 ignore next -- prepareReview 要求 delivery 请求至少给出 acceptanceOut 或 acceptanceRef。 */
-    if (prepared.acceptanceOut === undefined) throw new Error('unreachable')
-    path = resolveAcceptancePath(prepared.acceptanceOut, cwd, caseDir, 'record_figure_review')
-    try {
-      text = await readFile(path, 'utf8')
-    } catch (error) {
-      throw new PatentToolError(
-        'file_not_found',
-        `读取验收文件 ${path} 失败：${errorMessage(error)}`,
-        { tool: 'record_figure_review' },
-      )
-    }
-  }
-  let updated
-  try {
-    const file = parseFigureAcceptanceJson(text)
-    updated = applyApprovalReceipt({
-      file,
-      approvalReceiptRef: receiptRef,
-      ...(args.figure_number === undefined ? {} : { figureNumber: args.figure_number }),
-      ...(args.note === undefined ? {} : { note: args.note }),
-      expectedArtifactDigest,
-    })
-  } catch (error) {
-    /* v8 ignore next -- prepareReview 保证 path 与 acceptanceRef 至少一项 */
-    const where = path ?? prepared.acceptanceRef ?? ''
-    throw new PatentToolError(
-      'invalid_tool_input',
-      `验收文件 ${where} 无法写入审批引用：${errorMessage(error)}`,
-      { tool: 'record_figure_review' },
-    )
-  }
-  const ref = figureAcceptanceRef(updated)
-  let stored
-  try {
-    stored = await store.putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(updated))
-  } catch (error) {
-    /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
-    throw new PatentToolError(
-      'tool_execution_failed',
-      /* v8 ignore next -- 制品存储只以 Error 拒绝。 */
-      `验收文件写入内容寻址存储失败：${error instanceof Error ? error.message : String(error)}`,
-      { tool: 'record_figure_review' },
-    )
-  }
-  /* v8 ignore next -- figureAcceptanceRef 与内容寻址存储使用同一 canonical JSON 摘要。 */
-  if (stored.ref !== ref) {
-    throw new PatentToolError(
-      'tool_execution_failed',
-      `验收文件引用不一致：${ref} / ${stored.ref}`,
-      { tool: 'record_figure_review' },
-    )
-  }
-  if (path !== undefined) await writeFigureAcceptanceFile(path, updated)
-  return {
-    ref,
-    ...(path === undefined ? {} : { path }),
-    recordDigest: updated.recordDigest,
-    approvalReceiptRef: receiptRef,
-  }
 }

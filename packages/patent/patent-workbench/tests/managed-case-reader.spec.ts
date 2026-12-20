@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
@@ -15,12 +15,17 @@ import PatentCase, {
   type RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import { createCaseToolScope, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   WORKBENCH_DTO_V1,
   sha256Hex,
+  type AnnotationId,
+  type AnnotationPatchOp,
   type AnnotationPatchRequest,
   type CaseId,
+  type ComponentId,
   type FigureId,
+  type ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import { readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import { remoteErrorOf, type PeerScope, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
@@ -31,10 +36,16 @@ import {
   type ManagedWorkbenchFigure,
   type ManagedWorkbenchProjection,
 } from '../src/managed-case-source.ts'
+import { ManagedWorkbenchRevisionWriter } from '../src/managed-revision-writer.ts'
+import { operationDigest, operationIdFor } from '../src/managed-revision-support.ts'
 import { WorkbenchCaseReader, type VerifiedSource } from '../src/case-reader.ts'
 import { WorkbenchReadError } from '../src/errors.ts'
 import type { RevisionApprovalRequest } from '../src/types.ts'
-import { prepareWorkbenchCaseRoot } from '../../patent-tools/tests/workbench-fixture-cases.ts'
+import {
+  FIXTURE_APPROVAL_ISSUER,
+  FIXTURE_APPROVAL_KEY,
+  prepareWorkbenchCaseRoot,
+} from '../../patent-tools/tests/workbench-fixture-cases.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {
@@ -91,6 +102,22 @@ function operation(matterId: MatterId) {
   }
 }
 
+function operationWithId(
+  operationId: OperationId,
+  matterId: MatterId,
+  requestDigest: Digest = brandString<Digest>(`sha256:${'9'.repeat(64)}`),
+) {
+  return {
+    operationId,
+    requestDigest,
+    matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: 0,
+    action: 'case.write',
+  }
+}
+
 const producer = {
   kind: 'service',
   id: 'patent-workbench-test',
@@ -99,6 +126,12 @@ const producer = {
   actorId: 'actor_11111111111111111111111111111111',
   deviceId: 'device_22222222222222222222222222222222',
 } as const
+
+const writerProducer: CaseToolProducer = {
+  id: 'patent-workbench-test',
+  version: '0.3.0',
+  actorName: '测试用户',
+}
 
 function record(kind: string, body: unknown, createdAt = UTC) {
   return { schemaVersion: 1, kind, createdAt, producer, body }
@@ -305,19 +338,58 @@ async function ingestLegacyCase(
 async function serviceFor(
   context: Context,
   workspace: string,
-  options: { readonly mode?: 'legacy' | 'managed'; readonly coverageMatrix?: boolean } = {},
+  options: {
+    readonly mode?: 'legacy' | 'managed'
+    readonly coverageMatrix?: boolean
+    readonly restrictedEdit?: boolean
+    readonly approvalIssuer?: string
+    readonly approvalKey?: string
+  } = {},
 ): Promise<PatentWorkbenchService> {
   await context.plugin(PatentWorkbenchService, {
     ...(options.mode === undefined ? {} : { mode: options.mode }),
     workspaceRoot: workspace,
     ...(options.coverageMatrix === true ? { coverageMatrix: true } : {}),
+    ...(options.restrictedEdit === true ? { restrictedEdit: true } : {}),
+    ...(options.approvalIssuer === undefined ? {} : { approvalIssuer: options.approvalIssuer }),
+    ...(options.approvalKey === undefined ? {} : { approvalKey: options.approvalKey }),
   })
   return context.get('patentWorkbench') as PatentWorkbenchService
+}
+
+function managedWriterFor(
+  context: Context,
+  workspace: string,
+  reader: ManagedWorkbenchCaseReader,
+  options: {
+    readonly restrictedEdit?: boolean
+    readonly approvalIssuer?: string
+    readonly approvalKey?: string
+  } = {},
+): ManagedWorkbenchRevisionWriter {
+  return new ManagedWorkbenchRevisionWriter({
+    patentCase: context.patentCase,
+    workspaceRoot: workspace,
+    reader,
+    producer: { id: 'patent-workbench-test', version: '0.3.0', actorName: '测试用户' },
+    restrictedEdit: options.restrictedEdit ?? true,
+    approvalIssuer: options.approvalIssuer ?? FIXTURE_APPROVAL_ISSUER,
+    approvalKey: options.approvalKey ?? FIXTURE_APPROVAL_KEY,
+    now: () => new Date('2026-12-20T08:00:00.000Z'),
+  })
 }
 
 function withoutCaseId<T extends { readonly caseId: unknown }>(value: T): Omit<T, 'caseId'> {
   const { caseId: _caseId, ...rest } = value
   return rest
+}
+
+function expectRejection(
+  result: { readonly status: string; readonly error?: { readonly code: string; readonly message: string } },
+  expected: { readonly status: string; readonly code: string; readonly message: string },
+): void {
+  expect(result).toMatchObject({ status: expected.status, error: { code: expected.code } })
+  expect(result.error?.message).toContain(expected.message)
 }
 
 const ARTIFACT_REF = `drawing_artifact@${'a'.repeat(64)}`
@@ -537,7 +609,7 @@ describe('managed workbench reader', () => {
     })
   })
 
-  it('fails closed without patentCase, workspace config, or authorization and rejects managed writes', async () => {
+  it('fails closed without patentCase, workspace config, or authorization and gates managed writes', async () => {
     const workspace = await tempRoot('dsh-managed-fail-workspace-')
     const otherWorkspace = await tempRoot('dsh-managed-fail-other-')
     const deviceRoot = await tempRoot('dsh-managed-fail-device-')
@@ -607,18 +679,910 @@ describe('managed workbench reader', () => {
     }
     const patchResult = await service.applyAnnotationPatch(patchRequest, signal)
     expect(patchResult).toMatchObject({ status: 'rejected', error: { code: 'OPERATION_NOT_ALLOWED' } })
-    expect(patchResult.error?.message).toContain('TOOL_NOT_ADAPTED')
+    expect(patchResult.error?.message).toContain('未启用')
     const approvalResult = await service.approveRevision(approvalRequest, signal)
     expect(approvalResult).toMatchObject({ status: 'rejected', error: { code: 'OPERATION_NOT_ALLOWED' } })
-    expect(approvalResult.error?.message).toContain('TOOL_NOT_ADAPTED')
+    expect(approvalResult.error?.message).toContain('未启用')
     const reader = new ManagedWorkbenchCaseReader({
       patentCase: context.patentCase,
       workspaceRoot: workspace,
     })
-    await expect(reader.readCurrentRevisionContext(UTILITY_CASE, 'fig-1')).rejects.toMatchObject({
-      workbenchError: { code: 'OPERATION_NOT_ALLOWED', details: { patentCaseCode: 'TOOL_NOT_ADAPTED' } },
-    })
+    const current = await reader.readCurrentRevisionContext(matterId, 'fig-1')
+    expect(current.artifact.figureId).toBe('fig-1')
   })
+
+  it('stages a managed figure revision, approves it, commits new files, and replays after restart', async () => {
+    const workspace = await tempRoot('dsh-managed-write-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-write-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_ffffffffffffffffffffffffffffffff')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const service = await serviceFor(context, workspace, {
+      mode: 'managed',
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const signal = new AbortController().signal
+    const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    const move: AnnotationPatchOp = {
+      op: 'move-annotation',
+      annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+      to: {
+        viewId: brandString<ViewId>('view:fig-1'),
+        positionHintMm: { xMm: 20, yMm: 62 },
+      },
+    }
+    const patchRequest: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'managed-revision-patch-1',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [move],
+        unresolved: [],
+      },
+    }
+
+    const applied = await service.applyAnnotationPatch(patchRequest, signal)
+    expect(applied.error).toBeUndefined()
+    expect(applied).toMatchObject({ status: 'awaiting-approval', approvalRequired: true })
+    expect(applied.artifactRef).toBeDefined()
+    expect(applied.artifactDigest).toBeDefined()
+    const shadow = applied.snapshot
+    expect(shadow?.artifactRef).toBe(applied.artifactRef)
+    expect(shadow?.pdir.semantic.document.semanticConfirmation).toBeUndefined()
+    expect(existsSync(join(workspace, 'artifacts'))).toBe(false)
+    expect(existsSync(join(workspace, 'figure-sources', 'current'))).toBe(false)
+    const beforeApproval = await context.patentCase.readCaseMaterializations(workspace, matterId)
+    const shadowFiles = beforeApproval.bindings.filter(binding =>
+      binding.binding.relativePath.startsWith('04-撰写/figure-sources/fig-1/'))
+    expect(shadowFiles.length).toBeGreaterThanOrEqual(2)
+    for (const file of shadowFiles) expect(existsSync(join(workspace, file.binding.relativePath))).toBe(true)
+
+    const approvalRequest: RevisionApprovalRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'managed-revision-approve-1',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: applied.artifactRef ?? '',
+      artifactDigest: applied.artifactDigest ?? '',
+      semanticDigest: shadow?.pdir.semanticDigest ?? '',
+      reviewer: 'managed-reviewer',
+    }
+    const approved = await service.approveRevision(approvalRequest, signal)
+    expect(approved.error).toBeUndefined()
+    expect(approved).toMatchObject({ status: 'applied', approvalRequired: false })
+    expect(approved.artifactRef).not.toBe(applied.artifactRef)
+    expect(approved.snapshot?.pdir.semantic.document.semanticConfirmation).toBeDefined()
+    const historical = await service.readFigureVersionSnapshot(matterId, 'fig-1', applied.artifactRef ?? '', signal)
+    expect(historical.pdir.semantic.document.semanticConfirmation).toBeUndefined()
+    const afterApproval = await context.patentCase.readCaseMaterializations(workspace, matterId)
+    const approvedFiles = afterApproval.bindings.filter(binding =>
+      binding.binding.relativePath.startsWith('04-撰写/figure-sources/fig-1/'))
+    expect(approvedFiles.length).toBeGreaterThan(shadowFiles.length)
+    for (const file of approvedFiles) expect(existsSync(join(workspace, file.binding.relativePath))).toBe(true)
+    expect(existsSync(join(workspace, 'artifacts'))).toBe(false)
+    expect(existsSync(join(workspace, 'figure-sources', 'current'))).toBe(false)
+
+    const restarted = await caseContext(deviceRoot, [workspace])
+    const restartedService = await serviceFor(restarted, workspace, {
+      mode: 'managed',
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const replayedPatch = await restartedService.applyAnnotationPatch(patchRequest, signal)
+    expect(replayedPatch).toMatchObject({
+      status: 'awaiting-approval',
+      artifactRef: applied.artifactRef,
+      artifactDigest: applied.artifactDigest,
+    })
+    expect(replayedPatch.snapshot?.artifactRef).toBe(applied.artifactRef)
+    const replayedApproval = await restartedService.approveRevision(approvalRequest, signal)
+    expect(replayedApproval.error).toBeUndefined()
+    expect(replayedApproval).toMatchObject({
+      status: 'applied',
+      artifactRef: approved.artifactRef,
+      artifactDigest: approved.artifactDigest,
+    })
+    expect(replayedApproval.snapshot?.artifactRef).toBe(approved.artifactRef)
+  }, 60_000)
+
+  it('rejects conflicting requests, stale bindings, missing signer config, invalid input, and cancellation', async () => {
+    const workspace = await tempRoot('dsh-managed-negative-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-negative-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const service = await serviceFor(context, workspace, {
+      mode: 'managed',
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const signal = new AbortController().signal
+    const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    const caseId = brandString<CaseId>(matterId)
+    const figureId = brandString<FigureId>('fig-1')
+    const op = (xMm: number): AnnotationPatchOp => ({
+      op: 'move-annotation',
+      annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+      to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm, yMm: 62 } },
+    })
+    const request = (requestId: string, snapshot: typeof base, xMm: number): AnnotationPatchRequest => ({
+      version: WORKBENCH_DTO_V1,
+      requestId,
+      caseId,
+      figureId,
+      artifactRef: snapshot.artifactRef,
+      artifactDigest: snapshot.artifactDigest,
+      svgSha256: snapshot.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: snapshot.artifactRef,
+        artifactDigest: snapshot.artifactDigest,
+        ops: [op(xMm)],
+        unresolved: [],
+      },
+    })
+    const applied = await service.applyAnnotationPatch(request('negative-patch-1', base, 20), signal)
+    expect(applied.status).toBe('awaiting-approval')
+    expect(applied.error).toBeUndefined()
+    const current = applied.snapshot
+    if (current === undefined || applied.artifactDigest === undefined) throw new Error('missing shadow snapshot')
+
+    expect(await service.applyAnnotationPatch(request('negative-patch-1', base, 24), signal))
+      .toMatchObject({ status: 'conflict' })
+    expect(await service.applyAnnotationPatch(request('stale-patch-1', base, 24), signal))
+      .toMatchObject({ status: 'stale' })
+    expect(await service.applyAnnotationPatch({ ...request('bad-svg-1', current, 22), svgSha256: '0'.repeat(64) }, signal))
+      .toMatchObject({ status: 'stale' })
+    const semanticMismatch: RevisionApprovalRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'bad-semantic-1',
+      caseId,
+      figureId,
+      artifactRef: current.artifactRef,
+      artifactDigest: current.artifactDigest,
+      semanticDigest: '0'.repeat(64),
+    }
+    expect(await service.approveRevision(semanticMismatch, signal)).toMatchObject({
+      status: 'stale',
+      error: { code: 'STALE_VERSION' },
+    })
+
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const writer = managedWriterFor(context, workspace, reader)
+    const controller = new AbortController()
+    controller.abort()
+    await expect(writer.applyAnnotationPatch(request('aborted-patch-1', current, 22), controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    await expect(writer.approveRevision({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'aborted-approve-1',
+      caseId,
+      figureId,
+      artifactRef: current.artifactRef,
+      artifactDigest: current.artifactDigest,
+      semanticDigest: current.pdir.semanticDigest,
+    }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(await writer.applyAnnotationPatch({ ...request('invalid-id', current, 22), requestId: 'invalid id' }, signal))
+      .toMatchObject({ status: 'rejected', error: { code: 'INVALID_INPUT' } })
+
+    const noSigner = managedWriterFor(context, workspace, reader, { approvalIssuer: '', approvalKey: '' })
+    expect(await noSigner.approveRevision({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'no-signer-1',
+      caseId,
+      figureId,
+      artifactRef: current.artifactRef,
+      artifactDigest: current.artifactDigest,
+      semanticDigest: current.pdir.semanticDigest,
+    }, signal)).toMatchObject({ status: 'rejected', error: { code: 'APPROVAL_REQUIRED' } })
+
+    const approvalRequest: RevisionApprovalRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'negative-approve-1',
+      caseId,
+      figureId,
+      artifactRef: current.artifactRef,
+      artifactDigest: current.artifactDigest,
+      semanticDigest: current.pdir.semanticDigest,
+      reviewer: 'reviewer-one',
+    }
+    expect((await service.approveRevision(approvalRequest, signal)).status).toBe('applied')
+    expect(await service.approveRevision({ ...approvalRequest, reviewer: 'reviewer-two' }, signal))
+      .toMatchObject({ status: 'conflict' })
+  }, 60_000)
+
+  it('rejects committed operations whose candidate or drawing artifact is missing', async () => {
+    const workspace = await tempRoot('dsh-managed-corrupt-commit-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-corrupt-commit-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const firstMatter = brandString<MatterId>('matter_11111111111111111111111111111111')
+    const secondMatter = brandString<MatterId>('matter_22222222222222222222222222222222')
+    const first = await ingestLegacyCase(context, workspace, UTILITY_CASE, firstMatter)
+    const second = await ingestLegacyCase(context, workspace, UTILITY_CASE, secondMatter)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const firstBase = await reader.readFigureSnapshot(firstMatter, 'fig-1')
+    const secondBase = await reader.readFigureSnapshot(secondMatter, 'fig-1')
+    const makeRequest = (caseId: CaseId, base: typeof firstBase, requestId: string): AnnotationPatchRequest => ({
+      version: WORKBENCH_DTO_V1,
+      requestId,
+      caseId,
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1 as const,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [{
+          op: 'move-annotation' as const,
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    })
+    const firstCaseId = brandString<CaseId>(firstMatter)
+    const secondCaseId = brandString<CaseId>(secondMatter)
+
+    const missingCandidateRequest = makeRequest(firstCaseId, firstBase, 'corrupt-missing-candidate')
+    const missingCandidateCommit = operationIdFor('figure.patch.commit', missingCandidateRequest.requestId)
+    const missingCandidateStart = await context.patentCase.beginOperation(
+      operationWithId(missingCandidateCommit, firstMatter),
+    )
+    await first.host.publishCaseCommit(missingCandidateStart.context, workspace, record('case.commit', {
+      operationId: missingCandidateStart.context.operationId,
+      parentCommitIds: [first.commitDigest],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    }))
+    const missingCandidate = await managedWriterFor(context, workspace, reader)
+      .applyAnnotationPatch(missingCandidateRequest)
+    expectRejection(missingCandidate, {
+      status: 'rejected',
+      code: 'ARTIFACT_UNREADABLE',
+      message: '缺少对应候选',
+    })
+
+    const missingArtifactRequest = makeRequest(secondCaseId, secondBase, 'corrupt-missing-artifact')
+    const patchOperationId = operationIdFor('figure.patch', missingArtifactRequest.requestId)
+    const commitOperationId = operationIdFor('figure.patch.commit', missingArtifactRequest.requestId)
+    const baseRevisions = [{
+      resourceId: second.projectionResourceId,
+      revisionId: second.projectionRevisionId,
+    }]
+    const requestDigest = operationDigest({
+      kind: 'figure.patch',
+      request: missingArtifactRequest,
+      baseRevisions,
+    })
+    const scope = await createCaseToolScope(context.patentCase, {
+      operation: {
+        operationId: patchOperationId,
+        requestDigest,
+        matterId: secondMatter,
+        projectId: null,
+        baseRevisions,
+        restrictionGeneration: 0,
+        action: 'figure.patch',
+      },
+      workspaceRoot: workspace,
+      producer: writerProducer,
+    })
+    await scope.registerCandidate()
+    const missingArtifactStart = await context.patentCase.beginOperation(
+      operationWithId(commitOperationId, secondMatter),
+    )
+    await second.host.publishCaseCommit(missingArtifactStart.context, workspace, record('case.commit', {
+      operationId: missingArtifactStart.context.operationId,
+      parentCommitIds: [second.commitDigest],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    }))
+    const missingArtifact = await managedWriterFor(context, workspace, reader)
+      .applyAnnotationPatch(missingArtifactRequest)
+    expectRejection(missingArtifact, {
+      status: 'rejected',
+      code: 'ARTIFACT_UNREADABLE',
+      message: '缺少图面制品',
+    })
+  }, 60_000)
+
+  it('rejects a candidate that has no artifact before commit for patch and approval', async () => {
+    const workspace = await tempRoot('dsh-managed-candidate-only-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-candidate-only-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const patchMatter = brandString<MatterId>('matter_33333333333333333333333333333333')
+    const approveMatter = brandString<MatterId>('matter_44444444444444444444444444444444')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, patchMatter)
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, approveMatter)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const patchBase = await reader.readFigureSnapshot(patchMatter, 'fig-1')
+    const patchRequest: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'candidate-only-patch',
+      caseId: brandString<CaseId>(patchMatter),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: patchBase.artifactRef,
+      artifactDigest: patchBase.artifactDigest,
+      svgSha256: patchBase.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: patchBase.artifactRef,
+        artifactDigest: patchBase.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    }
+    const patchState = await reader.readManagedRevisionState(patchMatter, 'fig-1')
+    const patchRevisions = [{
+      resourceId: patchState.projectionResourceId,
+      revisionId: patchState.projectionRevisionId,
+    }]
+    const patchScope = await createCaseToolScope(context.patentCase, {
+      operation: {
+        operationId: operationIdFor('figure.patch', patchRequest.requestId),
+        requestDigest: operationDigest({ kind: 'figure.patch', request: patchRequest, baseRevisions: patchRevisions }),
+        matterId: patchMatter,
+        projectId: null,
+        baseRevisions: patchRevisions,
+        restrictionGeneration: patchState.restrictionGeneration,
+        action: 'figure.patch',
+      },
+      workspaceRoot: workspace,
+      producer: writerProducer,
+    })
+    await patchScope.registerCandidate()
+    expectRejection(await managedWriterFor(context, workspace, reader).applyAnnotationPatch(patchRequest), {
+      status: 'rejected',
+      code: 'ARTIFACT_UNREADABLE',
+      message: '修订候选缺少图面制品',
+    })
+
+    const approveBase = await reader.readFigureSnapshot(approveMatter, 'fig-1')
+    const approveRequest: RevisionApprovalRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'candidate-only-approve',
+      caseId: brandString<CaseId>(approveMatter),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: approveBase.artifactRef,
+      artifactDigest: approveBase.artifactDigest,
+      semanticDigest: approveBase.pdir.semanticDigest,
+    }
+    const approveState = await reader.readManagedRevisionState(approveMatter, 'fig-1')
+    const approveRevisions = [{
+      resourceId: approveState.projectionResourceId,
+      revisionId: approveState.projectionRevisionId,
+    }]
+    const approveScope = await createCaseToolScope(context.patentCase, {
+      operation: {
+        operationId: operationIdFor('figure.approve', approveRequest.requestId),
+        requestDigest: operationDigest({ kind: 'figure.approve', request: approveRequest, baseRevisions: approveRevisions }),
+        matterId: approveMatter,
+        projectId: null,
+        baseRevisions: approveRevisions,
+        restrictionGeneration: approveState.restrictionGeneration,
+        action: 'figure.approve',
+      },
+      workspaceRoot: workspace,
+      producer: writerProducer,
+    })
+    await approveScope.registerCandidate()
+    expectRejection(await managedWriterFor(context, workspace, reader).approveRevision(approveRequest), {
+      status: 'rejected',
+      code: 'ARTIFACT_UNREADABLE',
+      message: '审批候选缺少已审批制品',
+    })
+  }, 60_000)
+
+  it('rejects committed approvals whose candidate or approved artifact is missing', async () => {
+    const workspace = await tempRoot('dsh-managed-corrupt-approve-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-corrupt-approve-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const firstMatter = brandString<MatterId>('matter_12121212121212121212121212121212')
+    const secondMatter = brandString<MatterId>('matter_34343434343434343434343434343434')
+    const first = await ingestLegacyCase(context, workspace, UTILITY_CASE, firstMatter)
+    const second = await ingestLegacyCase(context, workspace, UTILITY_CASE, secondMatter)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const requestFor = (matterId: MatterId, base: Awaited<ReturnType<ManagedWorkbenchCaseReader['readFigureSnapshot']>>, requestId: string): RevisionApprovalRequest => ({
+      version: WORKBENCH_DTO_V1,
+      requestId,
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      semanticDigest: base.pdir.semanticDigest,
+      reviewer: 'corrupt-approval-reviewer',
+    })
+    const firstRequest = requestFor(firstMatter, await reader.readFigureSnapshot(firstMatter, 'fig-1'), 'corrupt-approve-candidate')
+    const firstCommit = await context.patentCase.beginOperation(operationWithId(
+      operationIdFor('figure.approve.commit', firstRequest.requestId),
+      firstMatter,
+    ))
+    await first.host.publishCaseCommit(firstCommit.context, workspace, record('case.commit', {
+      operationId: firstCommit.context.operationId,
+      parentCommitIds: [first.commitDigest],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    }))
+    expectRejection(await managedWriterFor(context, workspace, reader).approveRevision(firstRequest), {
+      status: 'rejected',
+      code: 'ARTIFACT_UNREADABLE',
+      message: '已提交审批缺少',
+    })
+
+    const secondRequest = requestFor(secondMatter, await reader.readFigureSnapshot(secondMatter, 'fig-1'), 'corrupt-approve-artifact')
+    const secondState = await reader.readManagedRevisionState(secondMatter, 'fig-1')
+    const secondRevisions = [{
+      resourceId: secondState.projectionResourceId,
+      revisionId: secondState.projectionRevisionId,
+    }]
+    const secondScope = await createCaseToolScope(context.patentCase, {
+      operation: {
+        operationId: operationIdFor('figure.approve', secondRequest.requestId),
+        requestDigest: operationDigest({ kind: 'figure.approve', request: secondRequest, baseRevisions: secondRevisions }),
+        matterId: secondMatter,
+        projectId: null,
+        baseRevisions: secondRevisions,
+        restrictionGeneration: secondState.restrictionGeneration,
+        action: 'figure.approve',
+      },
+      workspaceRoot: workspace,
+      producer: writerProducer,
+    })
+    await secondScope.registerCandidate()
+    const secondCommit = await context.patentCase.beginOperation(operationWithId(
+      operationIdFor('figure.approve.commit', secondRequest.requestId),
+      secondMatter,
+    ))
+    await second.host.publishCaseCommit(secondCommit.context, workspace, record('case.commit', {
+      operationId: secondCommit.context.operationId,
+      parentCommitIds: [second.commitDigest],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    }))
+    expectRejection(await managedWriterFor(context, workspace, reader).approveRevision(secondRequest), {
+      status: 'rejected',
+      code: 'ARTIFACT_UNREADABLE',
+      message: '已提交审批缺少',
+    })
+  }, 60_000)
+
+  it('rejects stale review candidates even when their artifact still reads and binds cleanly', async () => {
+    const workspace = await tempRoot('dsh-managed-stale-candidate-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-stale-candidate-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const patchMatter = brandString<MatterId>('matter_56565656565656565656565656565656')
+    const approveMatter = brandString<MatterId>('matter_78787878787878787878787878787878')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, patchMatter)
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, approveMatter)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const advance = async (matterId: MatterId, state: Awaited<ReturnType<ManagedWorkbenchCaseReader['readManagedRevisionState']>>) => {
+      const advanced = await putProjectionResource(context, workspace, matterId, {
+        ...state.projection,
+        title: '后续投影',
+      }, {
+        resourceId: state.projectionResourceId,
+        parentRevisionIds: [state.projectionRevisionId],
+      })
+      const parent = state.commitHeads[0]
+      if (parent === undefined) throw new Error('missing commit head')
+      const commit = await context.patentCase.beginOperation(operationWithId(
+        operationIdFor('test.advance', String(advanced.revisionId)),
+        matterId,
+      ))
+      await createCaseHostWriter(context.patentCase).publishCaseCommit(commit.context, workspace, record('case.commit', {
+        operationId: commit.context.operationId,
+        parentCommitIds: [parent],
+        revisions: [advanced],
+        recordRefs: [],
+        restrictionGeneration: 0,
+      }))
+    }
+
+    const patchBase = await reader.readFigureSnapshot(patchMatter, 'fig-1')
+    const patchRequest: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'stale-reviewed-patch',
+      caseId: brandString<CaseId>(patchMatter),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: patchBase.artifactRef,
+      artifactDigest: patchBase.artifactDigest,
+      svgSha256: patchBase.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: patchBase.artifactRef,
+        artifactDigest: patchBase.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    }
+    const patchState = await reader.readManagedRevisionState(patchMatter, 'fig-1')
+    const patchRevisions = [{ resourceId: patchState.projectionResourceId, revisionId: patchState.projectionRevisionId }]
+    const patchScope = await createCaseToolScope(context.patentCase, {
+      operation: {
+        operationId: operationIdFor('figure.patch', patchRequest.requestId),
+        requestDigest: operationDigest({ kind: 'figure.patch', request: patchRequest, baseRevisions: patchRevisions }),
+        matterId: patchMatter,
+        projectId: null,
+        baseRevisions: patchRevisions,
+        restrictionGeneration: patchState.restrictionGeneration,
+        action: 'figure.patch',
+      },
+      workspaceRoot: workspace,
+      producer: writerProducer,
+    })
+    await patchScope.artifacts.putContentAddressed('drawing_artifact', JSON.stringify(patchState.current.artifact))
+    await patchScope.registerCandidate()
+    await advance(patchMatter, patchState)
+    expectRejection(await managedWriterFor(context, workspace, reader).applyAnnotationPatch(patchRequest), {
+      status: 'stale',
+      code: 'STALE_VERSION',
+      message: '候选已落后',
+    })
+
+    const approveBase = await reader.readFigureSnapshot(approveMatter, 'fig-1')
+    const approveRequest: RevisionApprovalRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'stale-reviewed-approve',
+      caseId: brandString<CaseId>(approveMatter),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: approveBase.artifactRef,
+      artifactDigest: approveBase.artifactDigest,
+      semanticDigest: approveBase.pdir.semanticDigest,
+    }
+    const approveState = await reader.readManagedRevisionState(approveMatter, 'fig-1')
+    const approveRevisions = [{ resourceId: approveState.projectionResourceId, revisionId: approveState.projectionRevisionId }]
+    const approveScope = await createCaseToolScope(context.patentCase, {
+      operation: {
+        operationId: operationIdFor('figure.approve', approveRequest.requestId),
+        requestDigest: operationDigest({ kind: 'figure.approve', request: approveRequest, baseRevisions: approveRevisions }),
+        matterId: approveMatter,
+        projectId: null,
+        baseRevisions: approveRevisions,
+        restrictionGeneration: approveState.restrictionGeneration,
+        action: 'figure.approve',
+      },
+      workspaceRoot: workspace,
+      producer: writerProducer,
+    })
+    await approveScope.artifacts.putContentAddressed('drawing_artifact', JSON.stringify(approveState.current.artifact))
+    await approveScope.registerCandidate()
+    await advance(approveMatter, approveState)
+    expectRejection(await managedWriterFor(context, workspace, reader).approveRevision(approveRequest), {
+      status: 'stale',
+      code: 'STALE_VERSION',
+      message: '审批候选已落后',
+    })
+  }, 60_000)
+
+  it('rejects re-signing an already confirmed artifact through the guarded builder', async () => {
+    const workspace = await tempRoot('dsh-managed-resign-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-resign-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_90909090909090909090909090909090')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const base = await reader.readFigureSnapshot(matterId, 'fig-1')
+    const result = await managedWriterFor(context, workspace, reader).approveRevision({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'resign-confirmed',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      semanticDigest: base.pdir.semanticDigest,
+    })
+    expectRejection(result, {
+      status: 'rejected',
+      code: 'APPROVAL_REQUIRED',
+      message: '重新审批失败',
+    })
+  }, 60_000)
+
+  it('stops before commit and before the second materialization when cancellation arrives', async () => {
+    const workspace = await tempRoot('dsh-managed-cancel-boundaries-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-cancel-boundaries-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const beforeCommitMatter = brandString<MatterId>('matter_abababababababababababababababab')
+    const beforeSecondWriteMatter = brandString<MatterId>('matter_cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, beforeCommitMatter)
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, beforeSecondWriteMatter)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const signalAbortingAtRead = (targetRead: number): AbortSignal => {
+      const controller = new AbortController()
+      let reads = 0
+      return new Proxy(controller.signal, {
+        get(target, property) {
+          if (property === 'aborted') {
+            reads += 1
+            if (reads === targetRead) controller.abort()
+            return target.aborted
+          }
+          if (property === 'throwIfAborted') return () => { target.throwIfAborted() }
+          return undefined
+        },
+      })
+    }
+    const requestFor = (matterId: MatterId, base: Awaited<ReturnType<ManagedWorkbenchCaseReader['readFigureSnapshot']>>, requestId: string): AnnotationPatchRequest => ({
+      version: WORKBENCH_DTO_V1,
+      requestId,
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    })
+    const beforeCommit = requestFor(
+      beforeCommitMatter,
+      await reader.readFigureSnapshot(beforeCommitMatter, 'fig-1'),
+      'cancel-before-commit',
+    )
+    await expect(managedWriterFor(context, workspace, reader).applyAnnotationPatch(beforeCommit, signalAbortingAtRead(3)))
+      .rejects.toMatchObject({ name: 'AbortError' })
+
+    const beforeSecondWrite = requestFor(
+      beforeSecondWriteMatter,
+      await reader.readFigureSnapshot(beforeSecondWriteMatter, 'fig-1'),
+      'cancel-before-second-materialize',
+    )
+    await expect(managedWriterFor(context, workspace, reader).applyAnnotationPatch(beforeSecondWrite, signalAbortingAtRead(4)))
+      .rejects.toMatchObject({ name: 'AbortError' })
+  }, 60_000)
+
+  it('approves a current shadow whose legacy projection omits delivery eligibility and rejects narrow approvals', async () => {
+    const workspace = await tempRoot('dsh-managed-direct-approve-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-direct-approve-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const directMatter = brandString<MatterId>('matter_55555555555555555555555555555555')
+    const narrowMatter = brandString<MatterId>('matter_66666666666666666666666666666666')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, directMatter)
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, narrowMatter)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const directBase = await reader.readFigureSnapshot(directMatter, 'fig-1')
+    const shadow = await managedWriterFor(context, workspace, reader).applyAnnotationPatch({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'legacy-shadow-for-approval',
+      caseId: brandString<CaseId>(directMatter),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: directBase.artifactRef,
+      artifactDigest: directBase.artifactDigest,
+      svgSha256: directBase.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: directBase.artifactRef,
+        artifactDigest: directBase.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    })
+    expect(shadow).toMatchObject({ status: 'awaiting-approval' })
+    const shadowState = await reader.readManagedRevisionState(directMatter, 'fig-1')
+    const legacyProjection: ManagedWorkbenchProjection = {
+      ...shadowState.projection,
+      figures: shadowState.projection.figures.map((figure) => {
+        const { deliveryEligible: _deliveryEligible, ...rest } = figure
+        return rest
+      }),
+    }
+    const legacyRevision = await putProjectionResource(context, workspace, directMatter, legacyProjection, {
+      resourceId: shadowState.projectionResourceId,
+      parentRevisionIds: [shadowState.projectionRevisionId],
+    })
+    const legacyCommit = await context.patentCase.beginOperation(operationWithId(
+      operationIdFor('legacy.projection', 'strip-delivery-eligibility'),
+      directMatter,
+    ))
+    const shadowHead = shadowState.commitHeads[0]
+    if (shadowHead === undefined) throw new Error('missing shadow commit head')
+    await createCaseHostWriter(context.patentCase).publishCaseCommit(legacyCommit.context, workspace, record('case.commit', {
+      operationId: legacyCommit.context.operationId,
+      parentCommitIds: [shadowHead],
+      revisions: [legacyRevision],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    }))
+    const direct = await managedWriterFor(context, workspace, new ManagedWorkbenchCaseReader({
+      patentCase: context.patentCase,
+      workspaceRoot: workspace,
+    })).approveRevision({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'direct-approve',
+      caseId: brandString<CaseId>(directMatter),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: shadow.snapshot?.artifactRef ?? '',
+      artifactDigest: shadow.snapshot?.artifactDigest ?? '',
+      semanticDigest: shadow.snapshot?.pdir.semanticDigest ?? '',
+      reviewer: 'direct-reviewer',
+    })
+    expect(direct).toMatchObject({ status: 'applied', approvalRequired: false })
+    expect(direct.snapshot?.pdir.semantic.document.semanticConfirmation).toBeDefined()
+
+    const narrowBase = await reader.readFigureSnapshot(narrowMatter, 'fig-1')
+    const narrowCaseId = brandString<CaseId>(narrowMatter)
+    const narrow = await managedWriterFor(context, workspace, reader).applyAnnotationPatch({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'narrow-relabel',
+      caseId: narrowCaseId,
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: narrowBase.artifactRef,
+      artifactDigest: narrowBase.artifactDigest,
+      svgSha256: narrowBase.svgSha256,
+      mode: 'narrow',
+      patch: {
+        version: 1,
+        artifactRef: narrowBase.artifactRef,
+        artifactDigest: narrowBase.artifactDigest,
+        ops: [{
+          op: 'relabel',
+          componentId: brandString<ComponentId>('section_part_fig-1_0'),
+          name: '外壳',
+        }],
+        unresolved: [],
+      },
+    })
+    expect(narrow).toMatchObject({ status: 'awaiting-approval' })
+    expect(narrow.snapshot?.artifactRef).toBeDefined()
+    const rejected = await managedWriterFor(context, workspace, reader).approveRevision({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'narrow-approve',
+      caseId: narrowCaseId,
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: narrow.snapshot?.artifactRef ?? '',
+      artifactDigest: narrow.snapshot?.artifactDigest ?? '',
+      semanticDigest: narrow.snapshot?.pdir.semanticDigest ?? '',
+    })
+    expectRejection(rejected, {
+      status: 'rejected',
+      code: 'OPERATION_NOT_ALLOWED',
+      message: '交付资格',
+    })
+  }, 60_000)
+
+  it('refuses to commit while the package has multiple global commit heads', async () => {
+    const workspace = await tempRoot('dsh-managed-heads-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-heads-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_77777777777777777777777777777777')
+    const ingested = await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    for (const suffix of ['a', 'b']) {
+      const start = await context.patentCase.beginOperation(operationWithId(
+        operationIdFor(`side.${suffix}`, suffix),
+        matterId,
+      ))
+      await ingested.host.publishCaseCommit(start.context, workspace, record('case.commit', {
+        operationId: start.context.operationId,
+        parentCommitIds: [ingested.commitDigest],
+        revisions: [],
+        recordRefs: [],
+        restrictionGeneration: 0,
+      }))
+    }
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const base = await reader.readFigureSnapshot(matterId, 'fig-1')
+    const applied = await managedWriterFor(context, workspace, reader).applyAnnotationPatch({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'multi-head-patch',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    })
+    expectRejection(applied, {
+      status: 'conflict',
+      code: 'CONFLICT',
+      message: '多个提交头部',
+    })
+  }, 60_000)
+
+  it('honors cancellation after reading state and defaults omitted signer options to disabled', async () => {
+    const workspace = await tempRoot('dsh-managed-cancel-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-cancel-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_88888888888888888888888888888888')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const base = await reader.readFigureSnapshot(matterId, 'fig-1')
+    const request: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'abort-after-state',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    }
+    const originalRead = reader.readManagedRevisionState.bind(reader)
+    const controller = new AbortController()
+    reader.readManagedRevisionState = async (...args) => {
+      const state = await originalRead(...args)
+      controller.abort()
+      return state
+    }
+    await expect(managedWriterFor(context, workspace, reader).applyAnnotationPatch(request, controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+
+    const disabled = new ManagedWorkbenchRevisionWriter({
+      patentCase: context.patentCase,
+      workspaceRoot: workspace,
+      reader: new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace }),
+      producer: writerProducer,
+    })
+    expect(await disabled.applyAnnotationPatch({ ...request, requestId: 'disabled-default' })).toMatchObject({
+      status: 'rejected',
+      error: { code: 'OPERATION_NOT_ALLOWED' },
+    })
+    expect(await disabled.approveRevision({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'disabled-approve-default',
+      caseId: request.caseId,
+      figureId: request.figureId,
+      artifactRef: request.artifactRef,
+      artifactDigest: request.artifactDigest,
+      semanticDigest: base.pdir.semanticDigest,
+    })).toMatchObject({ status: 'rejected', error: { code: 'OPERATION_NOT_ALLOWED' } })
+  }, 60_000)
 
   it('follows a linear successor projection without treating history as a branch', async () => {
     const workspace = await tempRoot('dsh-managed-ambiguous-workspace-')

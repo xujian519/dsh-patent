@@ -276,7 +276,11 @@ export type {
   LegacyArtifactBuildInput,
   LegacyArtifactNumeral,
 } from './artifact.ts'
-export { createFigureCapabilityProviders, createFigureDeliveryRecorder } from './capabilities.ts'
+export {
+  createFigureCapabilityProviders,
+  createFigureDeliveryRecorder,
+  createScopedFigureDeliveryRecorder,
+} from './capabilities.ts'
 export type { FigureCapabilityProviderOptions } from './capabilities.ts'
 export type {
   AnnotationMoveTarget,

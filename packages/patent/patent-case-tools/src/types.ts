@@ -39,6 +39,12 @@ export interface CandidateRegistration {
   readonly artifactRefs: readonly string[]
 }
 
+/** Content-addressed immutable bytes written through one managed scope. */
+export interface CaseObjectWrite {
+  readonly digest: Digest
+  readonly byteLength: number
+}
+
 /** Operation source used to create one per-call managed scope. */
 export type CaseToolOperationSource =
   | { readonly operation: OperationStartRequest }
@@ -69,6 +75,8 @@ export interface CaseToolScope {
   readonly artifactRefs: readonly string[]
   /** Read exact immutable case content by digest. */
   readObject(digest: Digest): Promise<CaseObjectContent>
+  /** Store exact immutable bytes; the object becomes visible only when a commit references it. */
+  putObject(content: string | Uint8Array): Promise<CaseObjectWrite>
   /** Register all artifacts written in this scope as one immutable candidate. */
   registerCandidate(options?: RegisterCandidateOptions): Promise<CandidateRegistration>
 }

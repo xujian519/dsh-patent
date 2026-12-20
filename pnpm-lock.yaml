@@ -21552,6 +21552,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-tools':
+        specifier: workspace:*
+        version: link:../patent-case-tools
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
@@ -21622,6 +21625,9 @@ importers:
       '@deepseek-ai/dsh-patent-case':
         specifier: workspace:*
         version: link:../patent-case
+      '@deepseek-ai/dsh-patent-case-tools':
+        specifier: workspace:*
+        version: link:../patent-case-tools
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core

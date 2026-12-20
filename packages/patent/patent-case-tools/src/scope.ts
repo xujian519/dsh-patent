@@ -8,6 +8,8 @@ import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { ManagedScopedArtifactStore } from './managed-artifacts.ts'
 import type { CaseToolScope, CaseToolScopeOptions } from './types.ts'
 
+const encoder = new TextEncoder()
+
 function validateScopeOptions(options: CaseToolScopeOptions): void {
   if (options.workspaceRoot.trim().length === 0) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '受管调用需要非空的已授权工作目录')
@@ -83,6 +85,11 @@ export async function createCaseToolScope(
       digest,
       readOptions,
     ),
+    putObject: async (content) => {
+      const bytes = typeof content === 'string' ? encoder.encode(content) : content
+      const written = await writer.putCaseObject(context, options.workspaceRoot, bytes)
+      return { digest: written.digest, byteLength: bytes.byteLength }
+    },
     registerCandidate: candidateOptions => store.registerCandidate(candidateOptions),
   }
 }

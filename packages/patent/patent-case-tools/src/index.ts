@@ -5,6 +5,7 @@
  */
 
 export { ARTIFACT_RECORD_KIND } from './artifact-records.ts'
+export { parseArtifactBody } from './artifact-records.ts'
 export type {
   ArtifactRegistration,
   EvidenceArtifactBody,
@@ -15,6 +16,7 @@ export { ManagedScopedArtifactStore } from './managed-artifacts.ts'
 export { createCaseToolScope } from './scope.ts'
 export type {
   CandidateRegistration,
+  CaseObjectWrite,
   CaseToolOperationSource,
   CaseToolProducer,
   CaseToolScope,

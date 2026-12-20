@@ -32,9 +32,15 @@ import type {
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from './store.ts'
+import type { ScopedArtifactStore } from './store.ts'
 
 /** 内容寻址的验收与 artifact 引用。 */
 const STORE_REF_PATTERN = /^(drawing_artifact|figure_acceptance)@[0-9a-f]{64}$/
+
+/** Read one source referenced by a managed acceptance record. */
+export type AcceptanceSourceReader = (
+  source: SourceContentRef,
+) => Promise<string | Uint8Array | undefined>
 
 /**
  * 按内容寻址引用读取并校验验收文件，不预先选定任何图记录。
@@ -52,49 +58,102 @@ export async function readFigureAcceptanceFile(
 }
 
 /**
+ * Read and verify one acceptance file through a bound managed artifact port.
+ * @param artifacts - Artifact port bound to one case operation.
+ * @param acceptanceRef - Content-addressed `figure_acceptance@` reference.
+ * @returns The verified acceptance file.
+ */
+export async function readFigureAcceptanceFileFromStore(
+  artifacts: ScopedArtifactStore,
+  acceptanceRef: string,
+): Promise<FigureAcceptanceFile> {
+  const acceptanceText = await readStoreTextFrom(artifacts, acceptanceRef, 'acceptance')
+  return parseAcceptance(acceptanceText, acceptanceRef)
+}
+
+/**
  * 创建只读两级引用读取器；不持有可变状态。
  * @returns 可供 `patent-filing` 注入的 `AcceptanceArtifactReader`。
  */
 export function createAcceptanceArtifactReader(): AcceptanceArtifactReader {
   return {
     async read(request: AcceptanceArtifactRequest): Promise<AcceptanceArtifactResult> {
-      const acceptance = await readFigureAcceptanceFile(request.caseDir, request.acceptanceRef)
-      const selected = selectRecord(acceptance, request.figureNumber)
-      const artifactText = await readStoreText(request.caseDir, selected.record.artifactRef, 'artifact')
-      const artifact = parseArtifact(artifactText, selected.record.artifactRef)
-      if (artifactRef(artifact) !== selected.record.artifactRef) {
-        throw new FigureCapabilityError(
-          'reference-mismatch',
-          `artifact 的完整摘要与记录 ${selected.record.artifactRef} 不符`,
-        )
-      }
-      if (artifact.caseId !== acceptance.case.caseId) {
-        throw new FigureCapabilityError(
-          'case-mismatch',
-          `artifact 的 caseId ${artifact.caseId} 与验收文件 ${acceptance.case.caseId} 不一致`,
-        )
-      }
-      if (artifact.figureNumber !== selected.figureNumber) {
-        throw new FigureCapabilityError(
-          'reference-mismatch',
-          `artifact 的图号 ${String(artifact.figureNumber)} 与验收记录 ${String(selected.figureNumber)} 不一致`,
-        )
-      }
-      if (artifact.digests.artifactDigest !== selected.record.artifactDigest) {
-        throw new FigureCapabilityError(
-          'digest-mismatch',
-          'artifact 的 artifactDigest 与验收记录不符',
-        )
-      }
-      await verifyArtifactSources(request.caseDir, artifact)
-      return {
+      return readAcceptanceResult({
         acceptanceRef: request.acceptanceRef,
-        acceptance,
-        record: selected.record,
-        artifactRef: selected.record.artifactRef,
-        artifact,
-      }
+        figureNumber: request.figureNumber,
+        readAcceptance: ref => readFigureAcceptanceFile(request.caseDir, ref),
+        readArtifact: ref => readStoreText(request.caseDir, ref, 'artifact'),
+        verifySources: artifact => verifyArtifactSources(request.caseDir, artifact),
+      })
     },
+  }
+}
+
+/**
+ * Create a two-level acceptance reader bound to one managed artifact port.
+ * @param artifacts - Artifact port bound to one case operation.
+ * @param readSource - Optional reader for non-artifact sources stored outside the artifact port.
+ * @returns A reader that verifies exact acceptance, artifact, and source bytes.
+ */
+export function createScopedAcceptanceArtifactReader(
+  artifacts: ScopedArtifactStore,
+  readSource?: AcceptanceSourceReader,
+): AcceptanceArtifactReader {
+  return {
+    read(request: AcceptanceArtifactRequest): Promise<AcceptanceArtifactResult> {
+      return readAcceptanceResult({
+        acceptanceRef: request.acceptanceRef,
+        figureNumber: request.figureNumber,
+        readAcceptance: ref => readFigureAcceptanceFileFromStore(artifacts, ref),
+        readArtifact: ref => readStoreTextFrom(artifacts, ref, 'artifact'),
+        verifySources: artifact => verifyArtifactSourcesFrom(artifacts, artifact, readSource),
+      })
+    },
+  }
+}
+
+async function readAcceptanceResult(input: {
+  readonly acceptanceRef: string
+  readonly figureNumber: number | undefined
+  readonly readAcceptance: (ref: string) => Promise<FigureAcceptanceFile>
+  readonly readArtifact: (ref: string) => Promise<string>
+  readonly verifySources: (artifact: VersionedDrawingArtifact) => Promise<void>
+}): Promise<AcceptanceArtifactResult> {
+  const acceptance = await input.readAcceptance(input.acceptanceRef)
+  const selected = selectRecord(acceptance, input.figureNumber)
+  const artifactText = await input.readArtifact(selected.record.artifactRef)
+  const artifact = parseArtifact(artifactText, selected.record.artifactRef)
+  if (artifactRef(artifact) !== selected.record.artifactRef) {
+    throw new FigureCapabilityError(
+      'reference-mismatch',
+      `artifact 的完整摘要与记录 ${selected.record.artifactRef} 不符`,
+    )
+  }
+  if (artifact.caseId !== acceptance.case.caseId) {
+    throw new FigureCapabilityError(
+      'case-mismatch',
+      `artifact 的 caseId ${artifact.caseId} 与验收文件 ${acceptance.case.caseId} 不一致`,
+    )
+  }
+  if (artifact.figureNumber !== selected.figureNumber) {
+    throw new FigureCapabilityError(
+      'reference-mismatch',
+      `artifact 的图号 ${String(artifact.figureNumber)} 与验收记录 ${String(selected.figureNumber)} 不一致`,
+    )
+  }
+  if (artifact.digests.artifactDigest !== selected.record.artifactDigest) {
+    throw new FigureCapabilityError(
+      'digest-mismatch',
+      'artifact 的 artifactDigest 与验收记录不符',
+    )
+  }
+  await input.verifySources(artifact)
+  return {
+    acceptanceRef: input.acceptanceRef,
+    acceptance,
+    record: selected.record,
+    artifactRef: selected.record.artifactRef,
+    artifact,
   }
 }
 
@@ -109,20 +168,34 @@ async function readStoreText(caseDir: string, ref: string, kind: 'acceptance' | 
   try {
     return (await getArtifact(caseDir, ref)).text
   } catch (error) {
-    if (error instanceof ArtifactError) {
-      if (error.code === 'missing-artifact') {
-        throw new FigureCapabilityError(
-          kind === 'acceptance' ? 'acceptance-unreadable' : 'artifact-unreadable',
-          `${kind} ${ref} 不存在：${error.message}`,
-        )
-      }
-      if (error.code === 'digest-mismatch') {
-        throw new FigureCapabilityError('content-mismatch', `${kind} ${ref} 的内容摘要与引用不符：${error.message}`)
-      }
-      throw new FigureCapabilityError('reference-mismatch', `${kind} ${ref} 的引用无效：${error.message}`)
-    }
-    throw error
+    throw storeReadFailure(error, ref, kind)
   }
+}
+
+async function readStoreTextFrom(
+  artifacts: ScopedArtifactStore,
+  ref: string,
+  kind: 'acceptance' | 'artifact',
+): Promise<string> {
+  try {
+    return (await artifacts.getArtifact(ref)).text
+  } catch (error) {
+    throw storeReadFailure(error, ref, kind)
+  }
+}
+
+function storeReadFailure(error: unknown, ref: string, kind: 'acceptance' | 'artifact'): unknown {
+  if (!(error instanceof ArtifactError)) return error
+  if (error.code === 'missing-artifact') {
+    return new FigureCapabilityError(
+      kind === 'acceptance' ? 'acceptance-unreadable' : 'artifact-unreadable',
+      `${kind} ${ref} 不存在：${error.message}`,
+    )
+  }
+  if (error.code === 'digest-mismatch') {
+    return new FigureCapabilityError('content-mismatch', `${kind} ${ref} 的内容摘要与引用不符：${error.message}`)
+  }
+  return new FigureCapabilityError('reference-mismatch', `${kind} ${ref} 的引用无效：${error.message}`)
 }
 
 /**
@@ -231,6 +304,34 @@ function selectRecord(
  * @throws FigureCapabilityError 任一来源不可读或摘要不符。
  */
 async function verifyArtifactSources(caseDir: string, artifact: VersionedDrawingArtifact): Promise<void> {
+  for (const source of artifactSources(artifact)) {
+    await verifySource(caseDir, source.ref, source.label)
+  }
+}
+
+async function verifyArtifactSourcesFrom(
+  artifacts: ScopedArtifactStore,
+  artifact: VersionedDrawingArtifact,
+  readSource?: AcceptanceSourceReader,
+): Promise<void> {
+  for (const source of artifactSources(artifact)) {
+    const bytes = STORE_REF_PATTERN.test(source.ref.ref)
+      ? Buffer.from(await readStoreTextFrom(artifacts, source.ref.ref, 'artifact'), 'utf8')
+      : await readManagedSource(readSource, source.ref, source.label)
+    const actual = createHash('sha256').update(bytes).digest('hex')
+    if (actual !== source.ref.sha256) {
+      throw new FigureCapabilityError(
+        'content-mismatch',
+        `${source.label} 的内容摘要 ${actual} 与声明 ${source.ref.sha256} 不符`,
+      )
+    }
+  }
+}
+
+function artifactSources(artifact: VersionedDrawingArtifact): readonly {
+  readonly label: string
+  readonly ref: SourceContentRef
+}[] {
   const sources: { readonly label: string; readonly ref: SourceContentRef }[] = []
   if (artifact.version === 1) {
     sources.push({ label: 'inputContent', ref: artifact.inputContent })
@@ -240,9 +341,22 @@ async function verifyArtifactSources(caseDir: string, artifact: VersionedDrawing
   artifact.supportingEvidence.forEach((ref, index) => {
     sources.push({ label: `supportingEvidence[${String(index)}]`, ref })
   })
-  for (const source of sources) {
-    await verifySource(caseDir, source.ref, source.label)
+  return sources
+}
+
+async function readManagedSource(
+  readSource: AcceptanceSourceReader | undefined,
+  source: SourceContentRef,
+  label: string,
+): Promise<Buffer> {
+  const content = readSource === undefined ? undefined : await readSource(source)
+  if (content === undefined) {
+    throw new FigureCapabilityError(
+      'artifact-unreadable',
+      `${label} 的来源 ${source.ref} 在受管案件中不可读`,
+    )
   }
+  return typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content)
 }
 
 /**

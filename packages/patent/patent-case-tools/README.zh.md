@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包把专业专利工作流代码接入受管公共案件层。它提供逐调用 `CaseToolScope`、以不可变案件对象和领域元数据记录为后端的无路径 `ScopedArtifactStore`、绑定不可伪造 `OperationContext` 的候选登记，以及通过 `ctx.patentCase` 完成的精确对象读取。本包是纯库，不注册 Cordis 服务、工具或模型可见文本。
+本包把专业专利工作流代码接入受管公共案件层。它提供逐调用 `CaseToolScope`、以不可变案件对象和领域元数据记录为后端的无路径 `ScopedArtifactStore`、由宿主控制的原始对象写入、绑定不可伪造 `OperationContext` 的候选登记，以及通过 `ctx.patentCase` 完成的精确对象读取。本包是纯库，不注册 Cordis 服务、工具或模型可见文本。
 
 ## 目录
 
@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="package-surface"></a>
 ## 包接口
 
-`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)` 与 `registerCandidate(options?)`。不保存进程级“当前案件”；并发案件使用各自的 scope。
+`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)`、`putObject(content)` 与 `registerCandidate(options?)`。`putObject` 保存准确不可变字节并返回其 `sha256:` 摘要与字节长度，不暴露记录写入方法。不保存进程级“当前案件”；并发案件使用各自的 scope。
 
 workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操作上下文或其他服务实例签发的上下文以 `AUTHORIZATION_DENIED` 拒绝；每次读写都继承案件服务的可信 `ctx.invocation` 授权。`capabilities` 会继续传给投影与记录读取。
 
@@ -31,7 +31,7 @@ workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操
 
 `ManagedScopedArtifactStore` 实现 `@deepseek-ai/dsh-patent-workflow/artifacts` 的 `ScopedArtifactStore` 端口。`putArtifact` 通过宿主写入器把 UTF-8 字节写成不可变案件对象，并把校验后的元数据登记为领域记录 `patent.tools.artifact`；它绝不写入 `<caseDir>/artifacts/` 或 `index.json`。`putContentAddressed` 写入不含工作流来源字段的纯证据内容。读取在案件投影中按准确 ref 查找，通过 `readCaseObject` 读取对象并同时校验内容摘要与制品摘要，不回退到最新指针。缺失、等待、清除、损坏或冲突元数据映射为稳定的 `ArtifactError` 错误码。
 
-工作流制品元数据保留 `name`、`<name>@<digest>` ref、制品摘要、完整对象摘要、字节长度、媒体类型、stage id、manifest id、run id、可选恢复来源、操作编号和创建时间。纯证据记录在 `getArtifact` 中不返回 `ArtifactMeta`，也不出现在 `listArtifacts`；同一内容之后调用 `putArtifact` 会补充工作流元数据。重复 ref 保留最早元数据；损坏或不支持的制品记录以 `index-unreadable` 失败关闭。
+原始 `putObject(content)` 写入用于几何、SVG 与其他由制品内容摘要引用的修订来源。工作流制品元数据保留 `name`、`<name>@<digest>` ref、制品摘要、完整对象摘要、字节长度、媒体类型、stage id、manifest id、run id、可选恢复来源、操作编号和创建时间。纯证据记录在 `getArtifact` 中不返回 `ArtifactMeta`，也不出现在 `listArtifacts`；同一内容之后调用 `putArtifact` 会补充工作流元数据。重复 ref 保留最早元数据；损坏或不支持的制品记录以 `index-unreadable` 失败关闭。
 
 <a id="candidate-registration"></a>
 ## 候选登记
@@ -48,7 +48,7 @@ workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操
 
 ## Known Limitations and Deferred Work
 
-- **逐调用适配器，不是完整工具层**：本包提供受管制品存储与候选登记；把全部图面、撰写、成文与收据调用点迁移到无路径端口属于后续图面与成文适配任务。
+- **逐调用适配器，不是完整工具层**：本包提供受管制品存储、对象写入与候选登记；其余撰写、成文、工作流运行与非图面收据调用点仍需各自的受管适配或失败关闭路径。
 - **无进程级上下文**：调用方必须为每次调用创建新 scope，不得跨案件或并发调用缓存同一个 scope。
 - **候选登记是提交边界**：本包登记候选；用户决定、专业验收与提交发布仍由案件服务和宿主工作流负责。
 - **精确读取每次扫描案件投影**：`getArtifact` 与 `listArtifacts` 每次从案件包记录派生元数据；使用可重建 SQLite 索引是后续优化。

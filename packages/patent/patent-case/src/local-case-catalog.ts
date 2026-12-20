@@ -315,6 +315,7 @@ export class LocalCaseCatalog {
    * @param matterId - Matter represented by the projection.
    * @param sourceDigest - Digest of the exact files that produced the projection.
    * @param refreshedAt - UTC time when this scan completed.
+   * @param capabilities - Capability names supported by the host that derived the projection.
    * @param projection - Authoritative projection derived from the package.
    * @returns The cached snapshot written to SQLite.
    */
@@ -458,6 +459,7 @@ export class LocalCaseCatalog {
    * Read the derived snapshot for one workspace and matter.
    * @param workspaceRoot - Anchored workspace used for the last rebuild.
    * @param matterId - Matter whose derived rows are requested.
+   * @param capabilities - Capability names requested by the reader.
    * @returns Cached snapshot, or `undefined` when the catalog has no row for that package.
    */
   async read(

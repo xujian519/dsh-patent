@@ -148,6 +148,28 @@ describe('immutable local case package', () => {
     await expect(pkg.putRecord(resourceRecord)).rejects.toMatchObject({ code: 'DIGEST_MISMATCH' })
   })
 
+  it('lists real matter package directories in stable order and ignores non-directories', async () => {
+    const { workspace, deviceRoot, store } = await rootsForTest()
+    expect(await store.listMatterIds()).toEqual([])
+    await initializePackage(store, bootstrap())
+    const earlier = brandString<MatterId>('matter_00000000000000000000000000000001')
+    await initializePackage(store, bootstrap(earlier))
+    const packagesRoot = join(workspace, '_patent-case', 'packages')
+    await writeFile(join(packagesRoot, 'matter_33333333333333333333333333333333'), 'file')
+    await mkdir(join(packagesRoot, 'not-a-matter'))
+    await symlink(
+      join(packagesRoot, 'matter_11111111111111111111111111111111'),
+      join(packagesRoot, 'matter_44444444444444444444444444444444'),
+    )
+    expect(await store.listMatterIds()).toEqual([earlier, brandString<MatterId>('matter_11111111111111111111111111111111')])
+
+    const brokenWorkspace = await mkdtemp(join(tmpdir(), 'dsh-patent-case-broken-store-'))
+    roots.push(brokenWorkspace)
+    await mkdir(join(brokenWorkspace, '_patent-case'))
+    await writeFile(join(brokenWorkspace, '_patent-case', 'packages'), 'not a directory')
+    await expect(new LocalCasePackageStore(brokenWorkspace, deviceRoot).listMatterIds()).rejects.toThrow()
+  })
+
   it('publishes a commit last, blocks incomplete commits and rebuilds projection from package files', async () => {
     const { store } = await rootsForTest()
     const pkg = await initializePackage(store, bootstrap())

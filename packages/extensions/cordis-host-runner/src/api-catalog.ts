@@ -3867,8 +3867,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'patentCase',
-    summary: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package operations at `ctx.patentCase`.',
-    description: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package operations at `ctx.patentCase`. Context keys live on this service instance; immutable operation state lives under the shared device root.',
+    summary: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`.',
+    description: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`. Immutable package writes stay behind the host-only CaseHostWriter capability.',
     methods: [
       {
         signature: 'readonly config: ResolvedConfig',
@@ -3936,6 +3936,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Allow, definite deny, or fail-closed block.',
       },
       {
+        signature: 'registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void',
+        description: 'Register one per-case authorizer used for non-owner remote callers.',
+        parameters: [{ name: 'authorizer', description: 'Callback returning whether one principal may use a case.' }],
+        returns: 'Disposer removing the authorizer.',
+      },
+      {
         signature: 'async beginOperation(request: unknown): Promise<OperationStarted>',
         description: 'Persist or replay one immutable operation intent and mint its host context.',
         parameters: [{ name: 'request', description: 'Untrusted operation fields without a caller-supplied principal.' }],
@@ -3948,34 +3954,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The stored result reference, or `undefined` while computation has not produced one.',
       },
       {
-        signature: 'async recordOperationResult(context: unknown, result: unknown): Promise<RecordedOperationResult>',
-        description: 'Persist one operation result, or replay its identical immutable record reference. This journal primitive does not verify that the referenced record exists in a case package; official package workflows use `recordCaseOperationResult`.',
-        parameters: [{ name: 'context', description: 'Context minted by this service instance.' }, { name: 'result', description: 'Candidate or commit record reference.' }],
-        returns: 'Recorded or replayed status.',
-      },
-      {
-        signature: 'async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>',
-        description: 'Initialize an authorized case package and publish its immutable bootstrap record.',
-        parameters: [{ name: 'context', description: 'Host context whose matter and operation id must match the bootstrap.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing `_patent-case`.' }, { name: 'input', description: 'Untrusted `case.bootstrap` record.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
-        returns: 'Bootstrap digest and whether this call created the file.',
-      },
-      {
-        signature: 'async putCaseObject(context: unknown, workspaceRoot: string, bytes: unknown): Promise<CasePackageWriteResult>',
-        description: 'Publish exact object bytes into an authorized operation\'s matter package.',
-        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'bytes', description: 'Complete object bytes.' }],
-        returns: 'Content digest and whether this call created the object file.',
-      },
-      {
-        signature: 'async putCaseRecord( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>',
-        description: 'Publish one immutable non-commit case record under a host-minted context.',
-        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'input', description: 'Untrusted record candidate.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
-        returns: 'Record digest and whether this call created the file.',
-      },
-      {
-        signature: 'async publishCaseCommit( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>',
-        description: 'Publish an authorized commit as the final immutable file while holding the short matter lock.',
-        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'input', description: 'Untrusted `case.commit` record.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
-        returns: 'Commit digest and whether this call created the file.',
+        signature: 'async listAuthorizedCases(workspaceRoot: string): Promise<readonly MatterId[]>',
+        description: 'List case packages visible to the caller in one authorized workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing `_patent-case/packages`.' }],
+        returns: 'Stable matter identities visible in this workspace.',
       },
       {
         signature: 'async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>',
@@ -3984,21 +3966,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Case state derived directly from immutable package files.',
       },
       {
+        signature: 'async listCaseRevisions( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, options: CasePackageReadOptions = {}, ): Promise<readonly CaseRevisionSummary[]>',
+        description: 'List valid revisions of one resource with their commit and content status.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'resourceId', description: 'Resource whose revisions are requested.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Valid revisions sorted by stable revision identity.',
+      },
+      {
+        signature: 'async readCaseRevision( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId, options: CasePackageReadOptions = {}, ): Promise<CaseRevisionContent>',
+        description: 'Read exact bytes and metadata for one revision included in a ready commit.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'resourceId', description: 'Resource that owns the revision.' }, { name: 'revisionId', description: 'Exact revision to read.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Verified revision bytes and metadata.',
+      },
+      {
         signature: 'async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>',
-        description: 'Rebuild the device-local SQLite index from one anchored case package.',
-        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the anchored package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        description: 'Rebuild the device-local SQLite index from one case package.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
         returns: 'Freshly derived index snapshot, source digest, and indexed capability set.',
       },
       {
         signature: 'async readCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot | undefined>',
         description: 'Read a cached SQLite index snapshot without consulting it for authoritative writes.',
-        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the anchored package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required capabilities whose cached projection is requested.' }],
-        returns: 'Cached derived snapshot for the same capability set, or `undefined` when absent or stale for those capabilities.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required capabilities whose cached projection is requested.' }],
+        returns: 'Cached derived snapshot for the same capability set, or `undefined` when absent or stale.',
       },
       {
         signature: 'async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
-        description: 'Export one anchored case package as a complete, independently verifiable backup.',
-        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the anchored package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
+        description: 'Export one case package as a complete, independently verifiable backup.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
         returns: 'Backup root and manifest written last.',
       },
       {
@@ -4030,12 +4024,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read committed resource heads and their readable-file materialization state.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
         returns: 'Pending, materialized, modified, missing, or unreadable views.',
-      },
-      {
-        signature: 'async recordCaseOperationResult( context: unknown, workspaceRoot: string, result: unknown, options: CasePackageReadOptions = {}, ): Promise<RecordedOperationResult>',
-        description: 'Verify a candidate or ready commit exists in its case package before recording the operation result.',
-        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'result', description: 'Candidate or commit record reference.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
-        returns: 'Recorded or replayed result status.',
       },
     ],
   },
@@ -8900,6 +8888,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaptureCaseExternalChangeResult {\n    readonly status: \'recorded\' | \'replayed\' | \'unchanged\';\n    readonly candidateId: CandidateId;\n    readonly recordId?: Digest;\n    readonly observedDigest?: Digest;\n}',
   },
   {
+    name: 'CaseAccessAuthorizer',
+    declaration: 'export type CaseAccessAuthorizer = (request: CaseAccessRequest) => boolean | Promise<boolean>;',
+  },
+  {
+    name: 'CaseAccessCapability',
+    declaration: 'export type CaseAccessCapability = \'read\' | \'write\';',
+  },
+  {
+    name: 'CaseAccessRequest',
+    declaration: 'export interface CaseAccessRequest {\n    readonly principal: Principal;\n    readonly capability: CaseAccessCapability;\n    readonly workspaceRoot: string | null;\n    readonly matterId: MatterId | null;\n}',
+  },
+  {
     name: 'CaseAggregate',
     declaration: 'export interface CaseAggregate {\n    caseId: CaseId;\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    runs: CaseRunRecord[];\n}',
   },
@@ -8948,12 +8948,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CasePackageReadOptions {\n    readonly capabilities?: readonly string[];\n}',
   },
   {
-    name: 'CasePackageWriteResult',
-    declaration: 'export interface CasePackageWriteResult {\n    readonly status: \'written\' | \'existing\';\n    readonly digest: Digest;\n}',
-  },
-  {
     name: 'CaseRecord',
     declaration: 'export type CaseRecord = CoreCaseRecord | DomainCaseRecord;',
+  },
+  {
+    name: 'CaseRevisionContent',
+    declaration: 'export interface CaseRevisionContent {\n    readonly matterId: MatterId;\n    readonly recordId: Digest;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly parentRevisionIds: readonly RevisionId[];\n    readonly domainRecordIds: readonly Digest[];\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly bytes: Uint8Array;\n}',
+  },
+  {
+    name: 'CaseRevisionSummary',
+    declaration: 'export interface CaseRevisionSummary {\n    readonly recordId: Digest;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly parentRevisionIds: readonly RevisionId[];\n    readonly domainRecordIds: readonly Digest[];\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly createdAt: string;\n    readonly committed: boolean;\n    readonly contentStatus: ContentProjection[\'status\'];\n}',
   },
   {
     name: 'CaseRunRecord',
@@ -12541,7 +12545,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentCaseProtocolErrorCode',
-    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'WORKSPACE_CONFLICT\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'BACKUP_INCOMPLETE\' | \'RESTORE_CONFLICT\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
+    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHENTICATION_REQUIRED\' | \'AUTHORIZATION_DENIED\' | \'CASE_NOT_ADOPTED\' | \'CASE_READ_ONLY\' | \'WORKSPACE_CONFLICT\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'TOOL_NOT_ADAPTED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'BACKUP_INCOMPLETE\' | \'RESTORE_CONFLICT\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
   },
   {
     name: 'PatentKgSearchOptions',
@@ -13210,10 +13214,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReconnectShareRequest',
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
-  },
-  {
-    name: 'RecordedOperationResult',
-    declaration: 'export interface RecordedOperationResult {\n    readonly status: \'recorded\' | \'replayed\';\n    readonly result: OperationResultRef;\n}',
   },
   {
     name: 'RecordEnvelope',

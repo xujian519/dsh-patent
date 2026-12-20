@@ -57,14 +57,22 @@ export class LocalWorkspaceAnchorStore {
    * Verify or establish the one package workspace anchored for a matter.
    * @param matterId - Validated matter identity.
    * @param workspaceRoot - Authorized workspace requested by the caller.
-   * @param mode - `read` verifies an existing anchor without creating one; `write` claims an unanchored matter.
+   * @param mode - `read` verifies an existing anchor without creating one, `require` refuses an
+   *   unanchored matter, and `write` claims an unanchored matter.
    * @returns The anchored absolute workspace root.
    */
-  async bind(matterId: MatterId, workspaceRoot: string, mode: 'read' | 'write'): Promise<string> {
+  async bind(matterId: MatterId, workspaceRoot: string, mode: 'read' | 'require' | 'write'): Promise<string> {
     if (!MATTER_ID.test(matterId)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件目录名不是有效的 MatterId')
     }
     const normalized = resolve(workspaceRoot)
+    if (mode === 'require') {
+      const existing = await this.readOptionalAnchor(matterId)
+      if (existing === undefined) {
+        throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', `案件 ${matterId} 尚未在本机接管`)
+      }
+      return this.claim(existing, normalized)
+    }
     if (mode === 'read') {
       const existing = await this.readOptionalAnchor(matterId)
       if (existing === undefined) return normalized

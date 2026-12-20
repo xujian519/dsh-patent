@@ -2,7 +2,10 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Stable failure categories exposed by the patent-case protocol. */
 export type PatentCaseProtocolErrorCode =
+  | 'AUTHENTICATION_REQUIRED'
   | 'AUTHORIZATION_DENIED'
+  | 'CASE_NOT_ADOPTED'
+  | 'CASE_READ_ONLY'
   | 'WORKSPACE_CONFLICT'
   | 'FORMAT_UNSUPPORTED'
   | 'RECORD_INVALID'
@@ -15,6 +18,7 @@ export type PatentCaseProtocolErrorCode =
   | 'DEPENDENCY_STALE'
   | 'RESTRICTION_CHANGED'
   | 'POLICY_DENIED'
+  | 'TOOL_NOT_ADAPTED'
   | 'CONCURRENT_WRITE'
   | 'SERVICE_UNAVAILABLE'
   | 'BACKUP_INCOMPLETE'

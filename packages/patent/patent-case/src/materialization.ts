@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
+import type { CaseRevisionContent } from './case-query.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
@@ -106,17 +107,6 @@ export interface CaseMaterializationView {
   readonly matterId: MatterId
   readonly heads: readonly MaterializationHeadView[]
   readonly bindings: readonly MaterializationBindingView[]
-}
-
-/** Verified committed revision bytes ready for local materialization. */
-export interface MaterializableRevisionSource {
-  readonly matterId: MatterId
-  readonly resourceId: ResourceId
-  readonly revisionId: RevisionId
-  readonly snapshotDigest: Digest
-  readonly mediaType: string
-  readonly byteLength: number
-  readonly bytes: Uint8Array
 }
 
 /** State of one bound file when bytes are needed for external candidate capture. */
@@ -293,15 +283,16 @@ export function resolveMaterializableRevision(
   projection: PatentCaseProjection,
   resourceId: ResourceId,
   revisionId: RevisionId,
-): MaterializableRevisionSource {
+): CaseRevisionContent {
   const revisionStates: Array<{
+    readonly id: string
     readonly status: 'valid' | 'unsupported'
     readonly record: Extract<CaseRecord, { kind: 'case.revision' }>
   }> = []
   for (const item of projection.records) {
     if (item.status === 'invalid') continue
     if (item.record.kind === 'case.revision' && item.record.body.revisionId === revisionId) {
-      revisionStates.push({ status: item.status, record: item.record })
+      revisionStates.push({ id: item.id, status: item.status, record: item.record })
     }
   }
   if (revisionStates.length === 0) {
@@ -344,8 +335,11 @@ export function resolveMaterializableRevision(
   }
   return {
     matterId: snapshot.matterId,
+    recordId: revisionState.id as Digest,
     resourceId,
     revisionId,
+    parentRevisionIds: body.parentRevisionIds,
+    domainRecordIds: body.domainRecordIds,
     snapshotDigest: body.snapshotDigest,
     mediaType: body.mediaType,
     byteLength: body.byteLength,
@@ -378,7 +372,7 @@ export class LocalMaterializationStore {
    */
   async materialize(
     workspaceRoot: string,
-    source: MaterializableRevisionSource,
+    source: CaseRevisionContent,
     request: MaterializeCaseRevisionRequest,
     operationId: OperationId,
   ): Promise<MaterializeCaseRevisionResult> {

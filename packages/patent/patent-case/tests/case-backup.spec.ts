@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import PatentCase, {
+  createCaseHostWriter,
   canonicalDigest,
   canonicalizeJson,
   contentDigest,
@@ -96,11 +97,11 @@ async function buildCase(
   options: { object?: boolean; commit?: boolean; requires?: readonly string[] } = {},
 ) {
   const create = await patentCase.beginOperation(operation('case.create'))
-  await patentCase.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
+  await createCaseHostWriter(patentCase).initializeCasePackage(create.context, workspace, record('case.bootstrap', {
     matterId, source: { kind: 'new' }, operationId: create.context.operationId,
   }))
   const write = await patentCase.beginOperation(operation('case.write'))
-  await patentCase.putCaseRecord(write.context, workspace, record('case.resource', {
+  await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.resource', {
     resourceId, scope: 'shared', domainType: 'patent-writing', operationId: write.context.operationId,
   }))
   const bytes = encoder.encode('complete case bytes')
@@ -110,10 +111,15 @@ async function buildCase(
     revisionId, resourceId, parentRevisionIds: [], snapshotDigest: digest,
     mediaType: 'text/plain', byteLength: bytes.byteLength, domainRecordIds: [],
   }, requires === undefined ? {} : { requires })
-  await patentCase.putCaseRecord(write.context, workspace, revision, requires === undefined ? {} : { capabilities: requires })
-  if (options.object !== false) await patentCase.putCaseObject(write.context, workspace, bytes)
+  await createCaseHostWriter(patentCase).putCaseRecord(
+    write.context,
+    workspace,
+    revision,
+    requires === undefined ? {} : { capabilities: requires },
+  )
+  if (options.object !== false) await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes)
   if (options.commit !== false) {
-    await patentCase.publishCaseCommit(write.context, workspace, record('case.commit', {
+    await createCaseHostWriter(patentCase).publishCaseCommit(write.context, workspace, record('case.commit', {
       operationId: write.context.operationId,
       parentCommitIds: [],
       revisions: [{ resourceId, revisionId }],
@@ -128,14 +134,14 @@ async function buildCase(
 async function buildReferencedCase(patentCase: Context['patentCase'], workspace: string) {
   const built = await buildCase(patentCase, workspace)
   const writer = built.writeContext
-  await patentCase.putCaseRecord(writer, workspace, record('case.resource', {
+  await createCaseHostWriter(patentCase).putCaseRecord(writer, workspace, record('case.resource', {
     resourceId: secondResourceId,
     scope: 'shared',
     domainType: 'patent-writing',
     operationId: writer.operationId,
   }))
   const domain = record('patent.writing.analysis', { ok: true })
-  await patentCase.putCaseRecord(writer, workspace, domain)
+  await createCaseHostWriter(patentCase).putCaseRecord(writer, workspace, domain)
   const plainValidation = record('case.validation', {
     validationId: 'validation_11111111111111111111111111111111',
     capability: 'patent-writing-check',
@@ -162,14 +168,14 @@ async function buildReferencedCase(patentCase: Context['patentCase'], workspace:
       revisionRefs: [{ resourceId, revisionId, snapshotDigest: built.digest }],
     },
   })
-  await patentCase.putCaseRecord(writer, workspace, plainValidation)
-  await patentCase.putCaseRecord(writer, workspace, integratedValidation)
+  await createCaseHostWriter(patentCase).putCaseRecord(writer, workspace, plainValidation)
+  await createCaseHostWriter(patentCase).putCaseRecord(writer, workspace, integratedValidation)
 
   const candidateOperation = await patentCase.beginOperation(operation('case.candidate', [
     { resourceId, revisionId },
     { resourceId: secondResourceId, revisionId: null },
   ]))
-  await patentCase.putCaseRecord(candidateOperation.context, workspace, record('case.candidate', {
+  await createCaseHostWriter(patentCase).putCaseRecord(candidateOperation.context, workspace, record('case.candidate', {
     candidateId,
     operationId: candidateOperation.context.operationId,
     targets: [
@@ -184,7 +190,7 @@ async function buildReferencedCase(patentCase: Context['patentCase'], workspace:
   }))
 
   const rootDecisionOperation = await patentCase.beginOperation(operation('case.decision'))
-  await patentCase.putCaseRecord(rootDecisionOperation.context, workspace, record('case.decision', {
+  await createCaseHostWriter(patentCase).putCaseRecord(rootDecisionOperation.context, workspace, record('case.decision', {
     decisionId,
     operationId: rootDecisionOperation.context.operationId,
     decision: 'accept',
@@ -194,7 +200,7 @@ async function buildReferencedCase(patentCase: Context['patentCase'], workspace:
     rejectedRevisionIds: [],
   }))
   const childDecisionOperation = await patentCase.beginOperation(operation('case.decision'))
-  await patentCase.putCaseRecord(childDecisionOperation.context, workspace, record('case.decision', {
+  await createCaseHostWriter(patentCase).putCaseRecord(childDecisionOperation.context, workspace, record('case.decision', {
     decisionId: childDecisionId,
     operationId: childDecisionOperation.context.operationId,
     decision: 'accept',
@@ -212,9 +218,9 @@ async function buildReferencedCase(patentCase: Context['patentCase'], workspace:
     rules: [{ ruleId: 'r1', effect: 'deny', action: 'model.call' }],
     operationId: restrictionOperation.context.operationId,
   })
-  await patentCase.putCaseRecord(restrictionOperation.context, workspace, rootRestriction)
+  await createCaseHostWriter(patentCase).putCaseRecord(restrictionOperation.context, workspace, rootRestriction)
   const relaxOperation = await patentCase.beginOperation(operation('case.restriction'))
-  await patentCase.putCaseRecord(relaxOperation.context, workspace, record('case.restriction', {
+  await createCaseHostWriter(patentCase).putCaseRecord(relaxOperation.context, workspace, record('case.restriction', {
     restrictionId: 'restriction_22222222222222222222222222222222',
     generation: 2,
     parentRestrictionIds: [canonicalDigest(rootRestriction)],
@@ -226,7 +232,7 @@ async function buildReferencedCase(patentCase: Context['patentCase'], workspace:
   }))
 
   const requirementOperation = await patentCase.beginOperation(operation('case.requirement'))
-  await patentCase.putCaseRecord(requirementOperation.context, workspace, record('case.requirement', {
+  await createCaseHostWriter(patentCase).putCaseRecord(requirementOperation.context, workspace, record('case.requirement', {
     requirementId,
     purpose: 'integration',
     capability: 'patent-writing-check',
@@ -280,7 +286,7 @@ describe('complete case backup and isolated restore', () => {
         await writeFile(built.objectPath, 'corrupt cleared object')
       }
       const clear = await patentCase.beginOperation(operation('case.clear'))
-      await patentCase.putCaseRecord(clear.context, workspace, record('case.clearing', {
+      await createCaseHostWriter(patentCase).putCaseRecord(clear.context, workspace, record('case.clearing', {
         clearingId: 'clearing_11111111111111111111111111111111',
         operationId: clear.context.operationId,
         objectDigests: [built.digest],

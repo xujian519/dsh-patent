@@ -28,14 +28,17 @@ describe('workspace anchors', () => {
     const { deviceRoot, workspace, otherWorkspace, store } = await rootsForTest()
     expect(await store.bind(matterId, workspace, 'read')).toBe(resolve(workspace))
     await expect(store.bind(matterId, workspace, 'read')).resolves.toBe(resolve(workspace))
+    await expect(store.bind(matterId, workspace, 'require')).rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
 
     expect(await store.bind(matterId, workspace, 'write')).toBe(resolve(workspace))
     expect(await store.bind(matterId, workspace, 'write')).toBe(resolve(workspace))
+    expect(await store.bind(matterId, workspace, 'require')).toBe(resolve(workspace))
     const anchored = parseCaseJson(await readFile(anchorFilePath(deviceRoot, matterId), 'utf8'))
     expect(anchored).toEqual({ schemaVersion: 1, matterId, workspaceRoot: resolve(workspace) })
 
     await expect(store.bind(matterId, otherWorkspace, 'write')).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     await expect(store.bind(matterId, otherWorkspace, 'read')).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(store.bind(matterId, otherWorkspace, 'require')).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     expect((await store.bind(matterId, workspace, 'read'))).toBe(resolve(workspace))
   })
 

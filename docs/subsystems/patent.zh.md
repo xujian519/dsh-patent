@@ -24,7 +24,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.patentCase` — `PatentCase`
 
-Host service exposing the case protocol, device-local operation journal, and authorized case-package operations at `ctx.patentCase`. Context keys live on this service instance; immutable operation state lives under the shared device root.
+Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`. Immutable package writes stay behind the host-only CaseHostWriter capability.
 
 ```ts cordis-catalog
 /**
@@ -100,6 +100,13 @@ resolveOperationIntent(incoming: unknown, existing?: unknown): OperationResoluti
 evaluateRestrictions( projection: Pick<PatentCaseProjection, 'restrictions' | 'securityIssues'>, request: RestrictionRequest, ): RestrictionEvaluation
 
 /**
+ * Register one per-case authorizer used for non-owner remote callers.
+ * @param authorizer - Callback returning whether one principal may use a case.
+ * @returns Disposer removing the authorizer.
+ */
+registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void
+
+/**
  * Persist or replay one immutable operation intent and mint its host context.
  * @param request - Untrusted operation fields without a caller-supplied principal.
  * @returns Unforgeable context plus whether this call started or replayed the intent.
@@ -114,54 +121,11 @@ async beginOperation(request: unknown): Promise<OperationStarted>
 async readOperationResult(context: unknown): Promise<OperationResultRef | undefined>
 
 /**
- * Persist one operation result, or replay its identical immutable record reference.
- * This journal primitive does not verify that the referenced record exists in a case package;
- * official package workflows use `recordCaseOperationResult`.
- * @param context - Context minted by this service instance.
- * @param result - Candidate or commit record reference.
- * @returns Recorded or replayed status.
+ * List case packages visible to the caller in one authorized workspace.
+ * @param workspaceRoot - Configured local workspace root containing `_patent-case/packages`.
+ * @returns Stable matter identities visible in this workspace.
  */
-async recordOperationResult(context: unknown, result: unknown): Promise<RecordedOperationResult>
-
-/**
- * Initialize an authorized case package and publish its immutable bootstrap record.
- * @param context - Host context whose matter and operation id must match the bootstrap.
- * @param workspaceRoot - Configured local workspace root containing `_patent-case`.
- * @param input - Untrusted `case.bootstrap` record.
- * @param options - Required record capabilities understood by this host.
- * @returns Bootstrap digest and whether this call created the file.
- */
-async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>
-
-/**
- * Publish exact object bytes into an authorized operation's matter package.
- * @param context - Host-minted operation context.
- * @param workspaceRoot - Configured local workspace root.
- * @param bytes - Complete object bytes.
- * @returns Content digest and whether this call created the object file.
- */
-async putCaseObject(context: unknown, workspaceRoot: string, bytes: unknown): Promise<CasePackageWriteResult>
-
-/**
- * Publish one immutable non-commit case record under a host-minted context.
- * @param context - Host-minted operation context.
- * @param workspaceRoot - Configured local workspace root.
- * @param input - Untrusted record candidate.
- * @param options - Required record capabilities understood by this host.
- * @returns Record digest and whether this call created the file.
- */
-async putCaseRecord( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>
-
-/**
- * Publish an authorized commit as the final immutable file while holding the short matter lock.
- * @param context - Host-minted operation context.
- * @param workspaceRoot - Configured local workspace root.
- * @param input - Untrusted `case.commit` record.
- * @param options - Required record capabilities understood by this host.
- * @returns Commit digest and whether this call created the file.
- * @remarks Contention raises `CONCURRENT_WRITE`; Windows raises `SERVICE_UNAVAILABLE` until its native lock is connected.
- */
-async publishCaseCommit( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>
+async listAuthorizedCases(workspaceRoot: string): Promise<readonly MatterId[]>
 
 /**
  * Rebuild one package projection from an authorized workspace without an index.
@@ -173,8 +137,29 @@ async publishCaseCommit( context: unknown, workspaceRoot: string, input: unknown
 async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>
 
 /**
- * Rebuild the device-local SQLite index from one anchored case package.
- * @param workspaceRoot - Configured local workspace root containing the anchored package.
+ * List valid revisions of one resource with their commit and content status.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param resourceId - Resource whose revisions are requested.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Valid revisions sorted by stable revision identity.
+ */
+async listCaseRevisions( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, options: CasePackageReadOptions = {}, ): Promise<readonly CaseRevisionSummary[]>
+
+/**
+ * Read exact bytes and metadata for one revision included in a ready commit.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param resourceId - Resource that owns the revision.
+ * @param revisionId - Exact revision to read.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Verified revision bytes and metadata.
+ */
+async readCaseRevision( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId, options: CasePackageReadOptions = {}, ): Promise<CaseRevisionContent>
+
+/**
+ * Rebuild the device-local SQLite index from one case package.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
  * @param matterId - Stable matter identity.
  * @param options - Required record capabilities understood by this host.
  * @returns Freshly derived index snapshot, source digest, and indexed capability set.
@@ -183,16 +168,16 @@ async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: Case
 
 /**
  * Read a cached SQLite index snapshot without consulting it for authoritative writes.
- * @param workspaceRoot - Configured local workspace root containing the anchored package.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
  * @param matterId - Stable matter identity.
  * @param options - Required capabilities whose cached projection is requested.
- * @returns Cached derived snapshot for the same capability set, or `undefined` when absent or stale for those capabilities.
+ * @returns Cached derived snapshot for the same capability set, or `undefined` when absent or stale.
  */
 async readCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot | undefined>
 
 /**
- * Export one anchored case package as a complete, independently verifiable backup.
- * @param workspaceRoot - Configured local workspace root containing the anchored package.
+ * Export one case package as a complete, independently verifiable backup.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
  * @param matterId - Stable matter identity.
  * @param destinationDirectory - New backup directory; existing paths are never overwritten.
  * @returns Backup root and manifest written last.
@@ -242,20 +227,9 @@ async captureCaseExternalChange( context: unknown, workspaceRoot: string, input:
  * @returns Pending, materialized, modified, missing, or unreadable views.
  */
 async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>
-
-/**
- * Verify a candidate or ready commit exists in its case package before recording the operation result.
- * @param context - Host-minted operation context.
- * @param workspaceRoot - Configured local workspace root.
- * @param result - Candidate or commit record reference.
- * @param options - Required record capabilities understood by this host.
- * @returns Recorded or replayed result status.
- * @remarks Serializes against `publishCaseCommit` with the device-local matter lock.
- */
-async recordCaseOperationResult( context: unknown, workspaceRoot: string, result: unknown, options: CasePackageReadOptions = {}, ): Promise<RecordedOperationResult>
 ```
 
-Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupExportResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CasePackageReadOptions](../../packages/patent/patent-case/README.zh.md#service-surface) · [CasePackageWriteResult](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.zh.md#service-surface) · [RecordedOperationResult](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.zh.md#protocol-behavior)
+Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseAccessAuthorizer](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseBackupExportResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CasePackageReadOptions](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseRevisionContent](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRevisionSummary](../../packages/patent/patent-case/README.zh.md#service-surface) · [Digest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.zh.md#service-surface) · [ResourceId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.zh.md#protocol-behavior)
 
 Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
 

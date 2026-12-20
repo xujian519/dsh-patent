@@ -150,7 +150,10 @@ function statusPriority(status: CommitProjection['status']): number {
 }
 
 const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProjection['status']>> = {
+  AUTHENTICATION_REQUIRED: 'invalid',
   AUTHORIZATION_DENIED: 'invalid',
+  CASE_NOT_ADOPTED: 'waiting',
+  CASE_READ_ONLY: 'invalid',
   WORKSPACE_CONFLICT: 'invalid',
   FORMAT_UNSUPPORTED: 'unsupported',
   RECORD_INVALID: 'invalid',
@@ -167,6 +170,7 @@ const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProj
   REVISION_STALE: 'waiting',
   DEPENDENCY_STALE: 'waiting',
   RESTRICTION_CHANGED: 'waiting',
+  TOOL_NOT_ADAPTED: 'unsupported',
   CONTENT_WAITING: 'waiting',
   REFERENCE_MISSING: 'waiting',
 }

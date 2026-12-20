@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入、设备本机短锁、可读文件物化与可重建 SQLite 派生索引已由 `patent-case` 实现；传输和受管工具接入尚未实现。
+状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入、设备本机短锁、可读文件物化、可重建 SQLite 派生索引、完整备份以及按稳定标识的公共查询与逐案授权接口已由 `patent-case` 实现；传输和受管工具接入尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码
@@ -142,7 +142,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 同 operationId 的完整意图一致时作为重放处理，读取既有结果；任一绑定字段变化都必须以 OPERATION_ID_CONFLICT 拒绝。意图先写入同步后的临时文件，再通过不替换的硬链接发布为不可变文件；操作结果和候选仍是独立记录，不通过改写 intent 来表达完成。
 
-宿主从 device.json 生成不可由调用方提供的主体，并签发冻结的 OperationContext；当前服务实例通过私有 WeakMap 验证上下文，克隆、序列化或由其他实例签发的上下文一律拒绝。操作结果只保存 `{ kind: candidate | commit, recordId }` 引用，同一操作首次记录或相同重放；不同结果拒绝，损坏或无法回读的持久文件以 OPERATION_OUTCOME_UNKNOWN 失败关闭，不能覆盖。`recordOperationResult` 是底层日志写入；`recordCaseOperationResult` 先在案件包中核对有效候选或已就绪提交，再登记结果。
+宿主从 device.json 生成不可由调用方提供的主体，并签发冻结的 OperationContext；当前服务实例通过私有 WeakMap 验证上下文，克隆、序列化或由其他实例签发的上下文一律拒绝。操作结果只保存 `{ kind: candidate | commit, recordId }` 引用，同一操作首次记录或相同重放；不同结果拒绝，损坏或无法回读的持久文件以 OPERATION_OUTCOME_UNKNOWN 失败关闭，不能覆盖。`recordOperationResult` 与 `recordCaseOperationResult` 位于仅宿主可用的 `CaseHostWriter`：前者是底层日志写入，后者先在案件包中核对有效候选或已就绪提交，再登记结果。
 
 ## 8. 公共接口草案
 
@@ -157,7 +157,11 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 物化：为准确版本创建新可读文件并建立本机绑定；查询外部变化候选。
 - 备份与交换：导出完整包、校验和隔离导入、选择主初始化记录、恢复本机授权。
 
-专业服务使用宿主签发的不可识别 OperationContext；模型和远端客户端不能通过参数构造或伪造该对象。公开 Remote 接口不提供任意写记录方法。
+当前 `patent-case` 已在 `ctx.patentCase` 上落地的公共方法包括：`beginOperation`、`readOperationResult`、`registerAccessAuthorizer`、`listAuthorizedCases`、`readCaseProjection`、`listCaseRevisions`、`readCaseRevision`、`rebuildCaseIndex`、`readCaseIndex`、`exportCasePackage`、`verifyCaseBackup`、`restoreCasePackageBackup`、`materializeCaseRevision`、`captureCaseExternalChange` 和 `readCaseMaterializations`。`listAuthorizedCases` 只枚举配置工作目录中真实存在、工作目录锚点不冲突且调用者可读的案件包；`listCaseRevisions` 和 `readCaseRevision` 按稳定 Matter/Resource/Revision 标识读取，不猜当前文件，并在未提交、内容等待、损坏、清除或不支持能力时返回稳定错误。
+
+完整记录写入、对象发布、提交发布和底层结果登记只在 `CaseHostWriter` 上：`createCaseHostWriter(ctx.patentCase)` 返回绑定当前宿主调用者身份的写入能力，提供 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit`、`recordOperationResult` 和 `recordCaseOperationResult`。专业服务使用宿主签发的不可识别 OperationContext；模型和远端客户端不能通过参数构造或伪造该对象。`ctx.patentCase` 不提供任意写记录入口，公开 Remote 接口也不暴露写入器。
+
+远端调用通过 Cordis `ctx.invocation` 取得可信主体；本机调用与所有者使用 `Config.workspaces` 授权，非所有者主体必须在 `registerAccessAuthorizer` 注册的授权器中对准确能力、工作目录和 Matter 获准，否则返回 `AUTHORIZATION_DENIED`。初始化不存在或空的案件包会申请工作目录锚点；指向已有文件但未在本机锚定的案件包、以及对未锚定案件的后续写入，均以 `CASE_NOT_ADOPTED` 拒绝。
 
 ## 9. 错误类别
 
@@ -189,3 +193,4 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
 - 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
 - 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选、可重建 SQLite 派生索引、完整备份导出/校验和隔离恢复已接入设备本地状态。引用与容量维护、崩溃遗留清理、外部重命名/移动/复制协调、备份接管为活动案件、交换、Windows 写入锁和 iCloud 适配仍待实现。
+- T1B-5 服务接口与错误分类已冻结：公共查询和精确修订读取、非所有者逐案授权、宿主专用写入能力与 `CASE_NOT_ADOPTED` 接管门槛已实现；总定向测试 143 项、包内源码覆盖率 100%。

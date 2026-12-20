@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import PatentCase, {
+  createCaseHostWriter,
   canonicalDigest,
   contentDigest,
   type CandidateId,
@@ -82,19 +83,19 @@ async function buildIndexedCase(
   capabilities: readonly string[] = [],
 ) {
   const create = await patentCase.beginOperation(operation('case.create'))
-  await patentCase.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
+  await createCaseHostWriter(patentCase).initializeCasePackage(create.context, workspace, record('case.bootstrap', {
     matterId,
     source: { kind: 'new' },
     operationId: create.context.operationId,
   }))
   const write = await patentCase.beginOperation(operation('case.write'))
-  await patentCase.putCaseRecord(write.context, workspace, record('case.resource', {
+  await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.resource', {
     resourceId: resourceId1,
     scope: 'shared',
     domainType: 'patent-writing',
     operationId: write.context.operationId,
   }))
-  await patentCase.putCaseRecord(write.context, workspace, record('case.resource', {
+  await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.resource', {
     resourceId: resourceId2,
     scope: 'project',
     projectId,
@@ -105,8 +106,8 @@ async function buildIndexedCase(
   const bytes2 = encoder.encode('figure')
   const digest1 = contentDigest(bytes1)
   const digest2 = contentDigest(bytes2)
-  await patentCase.putCaseObject(write.context, workspace, bytes1)
-  await patentCase.putCaseObject(write.context, workspace, bytes2)
+  await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes1)
+  await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes2)
   const revision1 = record('case.revision', {
     revisionId: revisionId1,
     resourceId: resourceId1,
@@ -125,13 +126,13 @@ async function buildIndexedCase(
     byteLength: bytes2.byteLength,
     domainRecordIds: [],
   })
-  await patentCase.putCaseRecord(
+  await createCaseHostWriter(patentCase).putCaseRecord(
     write.context,
     workspace,
     revision1,
     capabilities.length === 0 ? {} : { capabilities },
   )
-  await patentCase.putCaseRecord(write.context, workspace, revision2)
+  await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, revision2)
 
   const candidateOperation = await patentCase.beginOperation(operation('draft.create', [
     { resourceId: resourceId1, revisionId: revisionId1 },
@@ -146,10 +147,10 @@ async function buildIndexedCase(
     restrictionGeneration: 0,
     requestDigest: candidateOperation.context.requestDigest,
   })
-  await patentCase.putCaseRecord(candidateOperation.context, workspace, candidate)
+  await createCaseHostWriter(patentCase).putCaseRecord(candidateOperation.context, workspace, candidate)
 
   const commitOperation = await patentCase.beginOperation(operation('case.commit'))
-  await patentCase.publishCaseCommit(commitOperation.context, workspace, record('case.commit', {
+  await createCaseHostWriter(patentCase).publishCaseCommit(commitOperation.context, workspace, record('case.commit', {
     operationId: commitOperation.context.operationId,
     parentCommitIds: [],
     revisions: [

@@ -1,6 +1,8 @@
 import type { Dirent } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
@@ -346,5 +348,23 @@ export class LocalCasePackageStore {
   open(matterId: MatterId): LocalCasePackage {
     assertMatterId(matterId)
     return new LocalCasePackage(matterId, join(this.packagesRoot, matterId), this.stagingDir)
+  }
+
+  /**
+   * Discover real matter package directories without following symlinks.
+   * @returns Stable matter identities sorted by id.
+   */
+  async listMatterIds(): Promise<readonly MatterId[]> {
+    let entries: Dirent[]
+    try {
+      entries = await directoryEntries(this.packagesRoot)
+    } catch (error) {
+      if (isENOENT(error)) return []
+      throw error
+    }
+    return entries
+      .filter(entry => entry.isDirectory() && MATTER_ID.test(entry.name))
+      .map(entry => brandString<MatterId>(entry.name))
+      .sort((left, right) => left.localeCompare(right))
   }
 }

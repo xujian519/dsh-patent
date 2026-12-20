@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import PatentCase, {
+  createCaseHostWriter,
   canonicalDigest,
   contentDigest,
   type CandidateId,
@@ -95,13 +96,13 @@ async function createReadyCase(
   } = {},
 ) {
   const create = await patentCase.beginOperation(operation('case.create'))
-  await patentCase.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
+  await createCaseHostWriter(patentCase).initializeCasePackage(create.context, workspace, record('case.bootstrap', {
     matterId,
     source: { kind: 'new' },
     operationId: create.context.operationId,
   }))
   const write = await patentCase.beginOperation(operation('case.write'))
-  await patentCase.putCaseRecord(write.context, workspace, record('case.resource', {
+  await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.resource', {
     resourceId,
     ...(options.project === undefined ? { scope: 'shared' } : { scope: 'project', projectId: options.project }),
     domainType: 'patent-writing',
@@ -122,17 +123,17 @@ async function createReadyCase(
     }, '2026-12-20T00:00:00.000Z'),
     ...(options.requires === undefined ? {} : { requires: options.requires }),
   }
-  await patentCase.putCaseRecord(
+  await createCaseHostWriter(patentCase).putCaseRecord(
     write.context,
     workspace,
     revisionRecord,
     options.requires === undefined ? {} : { capabilities: options.requires },
   )
   if (options.requires !== undefined) {
-    await patentCase.putCaseObject(write.context, workspace, bytes)
+    await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes)
     return { resourceId, revisionId: revision, bytes, digest, commitDigest: undefined }
   }
-  await patentCase.putCaseObject(write.context, workspace, bytes)
+  await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes)
   const commit = record('case.commit', {
     operationId: write.context.operationId,
     parentCommitIds: [],
@@ -140,7 +141,7 @@ async function createReadyCase(
     recordRefs: [canonicalDigest(revisionRecord)],
     restrictionGeneration: 0,
   })
-  await patentCase.publishCaseCommit(write.context, workspace, commit)
+  await createCaseHostWriter(patentCase).publishCaseCommit(write.context, workspace, commit)
   return { resourceId, revisionId: revision, bytes, digest, commitDigest: canonicalDigest(commit) }
 }
 
@@ -161,8 +162,8 @@ async function addReadyRevision(
     byteLength: bytes.byteLength,
     domainRecordIds: [],
   }, '2026-12-20T00:01:00.000Z')
-  await patentCase.putCaseObject(write.context, workspace, bytes)
-  await patentCase.putCaseRecord(write.context, workspace, revision)
+  await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes)
+  await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, revision)
   const commit = record('case.commit', {
     operationId: write.context.operationId,
     parentCommitIds: [previous.commitDigest],
@@ -170,7 +171,7 @@ async function addReadyRevision(
     recordRefs: [canonicalDigest(revision)],
     restrictionGeneration: 0,
   })
-  await patentCase.publishCaseCommit(write.context, workspace, commit)
+  await createCaseHostWriter(patentCase).publishCaseCommit(write.context, workspace, commit)
   return {
     resourceId: previous.resourceId,
     revisionId: secondRevisionId,
@@ -401,14 +402,14 @@ describe('readable-file materialization', () => {
     const waitingRoot = await rootsForTest()
     const waitingCase = await service(waitingRoot.deviceRoot, [waitingRoot.workspace])
     const waitingCreate = await waitingCase.beginOperation(operation('case.create'))
-    await waitingCase.initializeCasePackage(waitingCreate.context, waitingRoot.workspace, record('case.bootstrap', {
+    await createCaseHostWriter(waitingCase).initializeCasePackage(waitingCreate.context, waitingRoot.workspace, record('case.bootstrap', {
       matterId, source: { kind: 'new' }, operationId: waitingCreate.context.operationId,
     }))
     const waitingWrite = await waitingCase.beginOperation(operation('case.write'))
-    await waitingCase.putCaseRecord(waitingWrite.context, waitingRoot.workspace, record('case.resource', {
+    await createCaseHostWriter(waitingCase).putCaseRecord(waitingWrite.context, waitingRoot.workspace, record('case.resource', {
       resourceId, scope: 'shared', domainType: 'patent-writing', operationId: waitingWrite.context.operationId,
     }))
-    await waitingCase.putCaseRecord(waitingWrite.context, waitingRoot.workspace, record('case.revision', {
+    await createCaseHostWriter(waitingCase).putCaseRecord(waitingWrite.context, waitingRoot.workspace, record('case.revision', {
       revisionId, resourceId, parentRevisionIds: [], snapshotDigest: contentDigest(encoder.encode('waiting')),
       mediaType: 'text/plain', byteLength: 7, domainRecordIds: [],
     }))
@@ -429,7 +430,7 @@ describe('readable-file materialization', () => {
     const duplicateCase = await service(duplicateRoot.deviceRoot, [duplicateRoot.workspace])
     const duplicateReady = await createReadyCase(duplicateCase, duplicateRoot.workspace)
     const duplicateWrite = await duplicateCase.beginOperation(operation('case.write'))
-    await duplicateCase.putCaseRecord(duplicateWrite.context, duplicateRoot.workspace, record('case.revision', {
+    await createCaseHostWriter(duplicateCase).putCaseRecord(duplicateWrite.context, duplicateRoot.workspace, record('case.revision', {
       revisionId, resourceId, parentRevisionIds: [], snapshotDigest: duplicateReady.digest,
       mediaType: 'text/markdown', byteLength: duplicateReady.bytes.byteLength, domainRecordIds: [],
     }, '2026-12-20T00:02:00.000Z'))
@@ -451,7 +452,7 @@ describe('readable-file materialization', () => {
     const clearedCase = await service(clearedRoot.deviceRoot, [clearedRoot.workspace])
     const clearedReady = await createReadyCase(clearedCase, clearedRoot.workspace)
     const clear = await clearedCase.beginOperation(operation('case.clear'))
-    await clearedCase.putCaseRecord(clear.context, clearedRoot.workspace, record('case.clearing', {
+    await createCaseHostWriter(clearedCase).putCaseRecord(clear.context, clearedRoot.workspace, record('case.clearing', {
       clearingId: 'clearing_11111111111111111111111111111111',
       operationId: clear.context.operationId,
       objectDigests: [clearedReady.digest],
@@ -475,19 +476,19 @@ describe('readable-file materialization', () => {
     const staleRoot = await rootsForTest()
     const staleCase = await service(staleRoot.deviceRoot, [staleRoot.workspace])
     const staleCreate = await staleCase.beginOperation(operation('case.create'))
-    await staleCase.initializeCasePackage(staleCreate.context, staleRoot.workspace, record('case.bootstrap', {
+    await createCaseHostWriter(staleCase).initializeCasePackage(staleCreate.context, staleRoot.workspace, record('case.bootstrap', {
       matterId, source: { kind: 'new' }, operationId: staleCreate.context.operationId,
     }))
     const staleWrite = await staleCase.beginOperation(operation('case.write'))
     const staleBytes = encoder.encode('stale')
-    await staleCase.putCaseRecord(staleWrite.context, staleRoot.workspace, record('case.resource', {
+    await createCaseHostWriter(staleCase).putCaseRecord(staleWrite.context, staleRoot.workspace, record('case.resource', {
       resourceId, scope: 'shared', domainType: 'patent-writing', operationId: staleWrite.context.operationId,
     }))
-    await staleCase.putCaseRecord(staleWrite.context, staleRoot.workspace, record('case.revision', {
+    await createCaseHostWriter(staleCase).putCaseRecord(staleWrite.context, staleRoot.workspace, record('case.revision', {
       revisionId, resourceId, parentRevisionIds: [], snapshotDigest: contentDigest(staleBytes),
       mediaType: 'text/plain', byteLength: staleBytes.byteLength, domainRecordIds: [],
     }))
-    await staleCase.putCaseObject(staleWrite.context, staleRoot.workspace, staleBytes)
+    await createCaseHostWriter(staleCase).putCaseObject(staleWrite.context, staleRoot.workspace, staleBytes)
     const staleOp = await materializationContext(staleCase)
     await expect(staleCase.materializeCaseRevision(staleOp.context, staleRoot.workspace, {
       resourceId, revisionId, relativePath: 'stale.md',
@@ -577,8 +578,11 @@ describe('readable-file materialization', () => {
     const operationId = brandString<OperationId>('operation_99999999999999999999999999999999')
     const source = {
       matterId,
+      recordId: ready.digest,
       resourceId,
       revisionId,
+      parentRevisionIds: [],
+      domainRecordIds: [],
       snapshotDigest: ready.digest,
       mediaType: 'text/markdown',
       byteLength: ready.bytes.byteLength,
@@ -656,28 +660,28 @@ describe('readable-file materialization', () => {
     })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
 
     const nonCandidate = await patentCase.beginOperation(operation('case.capture', baseRevisions))
-    await patentCase.recordOperationResult(nonCandidate.context, {
+    await createCaseHostWriter(patentCase).recordOperationResult(nonCandidate.context, {
       kind: 'commit', recordId: `sha256:${'a'.repeat(64)}`,
     })
     await expect(patentCase.captureCaseExternalChange(nonCandidate.context, workspace, request))
       .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
 
     const wrongRecordKind = await patentCase.beginOperation(operation('case.capture', baseRevisions))
-    await patentCase.recordOperationResult(wrongRecordKind.context, {
+    await createCaseHostWriter(patentCase).recordOperationResult(wrongRecordKind.context, {
       kind: 'candidate', recordId: ready.commitDigest as Digest,
     })
     await expect(patentCase.captureCaseExternalChange(wrongRecordKind.context, workspace, request))
       .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
 
     const wrongOperation = await patentCase.beginOperation(operation('case.capture', baseRevisions))
-    await patentCase.recordOperationResult(wrongOperation.context, {
+    await createCaseHostWriter(patentCase).recordOperationResult(wrongOperation.context, {
       kind: 'candidate', recordId: captured.recordId as Digest,
     })
     await expect(patentCase.captureCaseExternalChange(wrongOperation.context, workspace, request))
       .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
 
     const absentRecord = await patentCase.beginOperation(operation('case.capture', baseRevisions))
-    await patentCase.recordOperationResult(absentRecord.context, {
+    await createCaseHostWriter(patentCase).recordOperationResult(absentRecord.context, {
       kind: 'candidate', recordId: `sha256:${'f'.repeat(64)}`,
     })
     await expect(patentCase.captureCaseExternalChange(absentRecord.context, workspace, request))

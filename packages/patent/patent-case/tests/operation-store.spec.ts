@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import PatentCase, {
+  createCaseHostWriter,
   canonicalizeJson,
   parseCaseJson,
   resolvePatentCaseConfig,
@@ -95,12 +96,12 @@ describe('device-local operation journal', () => {
     expect(await first.readOperationResult(started.context)).toBeUndefined()
 
     const result = { kind: 'candidate' as const, recordId: `sha256:${'b'.repeat(64)}` as const }
-    expect(await first.recordOperationResult(started.context, result)).toEqual({ status: 'recorded', result })
-    expect(await first.recordOperationResult(started.context, result)).toEqual({ status: 'replayed', result })
-    await expect(first.recordOperationResult(started.context, {
+    expect(await createCaseHostWriter(first).recordOperationResult(started.context, result)).toEqual({ status: 'recorded', result })
+    expect(await createCaseHostWriter(first).recordOperationResult(started.context, result)).toEqual({ status: 'replayed', result })
+    await expect(createCaseHostWriter(first).recordOperationResult(started.context, {
       kind: 'commit', recordId: `sha256:${'c'.repeat(64)}`,
     })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
-    await expect(first.recordOperationResult(started.context, { kind: 'candidate', recordId: 'bad' }))
+    await expect(createCaseHostWriter(first).recordOperationResult(started.context, { kind: 'candidate', recordId: 'bad' }))
       .rejects.toMatchObject({ code: 'RECORD_INVALID' })
 
     const second = await service(deviceRoot)
@@ -154,7 +155,7 @@ describe('device-local operation journal', () => {
     const third = await patentCase.beginOperation(request(thirdId))
     const resultPath = join(deviceRoot, 'operations', 'results', `${thirdId}.json`)
     await mkdir(resultPath, { recursive: true })
-    await expect(patentCase.recordOperationResult(third.context, {
+    await expect(createCaseHostWriter(patentCase).recordOperationResult(third.context, {
       kind: 'candidate', recordId: `sha256:${'d'.repeat(64)}`,
     })).rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
 
@@ -174,7 +175,7 @@ describe('device-local operation journal', () => {
       recordId: `sha256:${'f'.repeat(64)}`,
     }))
     await expect(patentCase.readOperationResult(fifth.context)).rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
-    await expect(patentCase.recordOperationResult(fifth.context, {
+    await expect(createCaseHostWriter(patentCase).recordOperationResult(fifth.context, {
       kind: 'commit', recordId: `sha256:${'f'.repeat(64)}`,
     })).rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
 

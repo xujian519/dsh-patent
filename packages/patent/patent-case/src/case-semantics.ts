@@ -113,7 +113,10 @@ const AVAILABILITY_PRIORITY: Readonly<Record<CandidateAvailability, number>> = {
 const DECISION_PRIORITY: Readonly<Record<DecisionStatus, number>> = AVAILABILITY_PRIORITY
 
 const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailability>> = {
+  AUTHENTICATION_REQUIRED: 'invalid',
   AUTHORIZATION_DENIED: 'invalid',
+  CASE_NOT_ADOPTED: 'waiting',
+  CASE_READ_ONLY: 'invalid',
   WORKSPACE_CONFLICT: 'invalid',
   FORMAT_UNSUPPORTED: 'unsupported',
   RECORD_INVALID: 'invalid',
@@ -130,6 +133,7 @@ const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailabi
   REVISION_STALE: 'stale',
   DEPENDENCY_STALE: 'stale',
   RESTRICTION_CHANGED: 'stale',
+  TOOL_NOT_ADAPTED: 'unsupported',
   CONTENT_WAITING: 'waiting',
   REFERENCE_MISSING: 'waiting',
 }

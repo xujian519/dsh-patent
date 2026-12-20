@@ -41,7 +41,8 @@ Policy plugins identify governed material by explicit case references and genera
 - A denial produces a typed caller failure and a durable session outcome without fabricating an assistant message.
 - Clean sessions and explicitly permitted local routes continue to work.
 - Listener disposal and ordering follow serial dispatch; every allowing listener returns undefined, the first denial stops admission, and a thrown listener error fails closed.
+- A direct caller mutation after admission starts does not change the frozen snapshot sent to the adapter.
 
 ## Risks
 
-Policy checks need explicit material references for governed content; arbitrary text cannot acquire reliable case identity from surface matching alone. The first integration must retain explicit material references and generated inputs. The check adds latency proportional to message metadata and must not resend or decode external attachments. The extension governs trusted installed policy plugins; it is not a sandbox against a user who disables the plugin or calls a provider outside DSH Patent.
+Policy checks need explicit material references for governed content; arbitrary text cannot acquire reliable case identity from surface matching alone. The first integration must retain explicit material references and generated inputs. For direct requests, the detached immutable copy scales with message and tool content size; Agent-loop requests reuse their deep-frozen object. The check must not resend or decode external attachments. The extension governs trusted installed policy plugins; it is not a sandbox against a user who disables the plugin or calls a provider outside DSH Patent.

@@ -1083,6 +1083,12 @@ export class LlmRuntime extends TypertRemoteService {
     return fs?.processPathFromHostPath(hostPath)
   }
 
+  /** Whether any policy listener is currently registered for request admission. */
+  private hasRequestAdmissionListeners(): boolean {
+    const hooks = this.ctx.events._hooks['llm/request-admission']
+    return hooks !== undefined && hooks.some(hook => !hook.removed)
+  }
+
   /**
    * Final adapter boundary. Adapter selection, dispatch, iterator construction,
    * and iteration failures become one terminal failure chunk. Middleware and
@@ -1127,24 +1133,28 @@ export class LlmRuntime extends TypertRemoteService {
       return
     }
 
-    const admissionRequest = immutableAdmissionRequest(resolvedOptions)
+    const admissionActive = this.hasRequestAdmissionListeners()
+    const admissionRequest = admissionActive ? immutableAdmissionRequest(resolvedOptions) : resolvedOptions
     try {
       admissionRequest.signal?.throwIfAborted()
     } catch (error: unknown) {
       yield adapterFailureChunk(error, admissionRequest.signal)
       return
     }
-    const denial = await this.ctx.serial(
-      this,
-      'llm/request-admission',
-      admissionRequest,
-    )
-    if (denial !== undefined) throw LlmError.fromFailure(denial.failure)
-    try {
-      admissionRequest.signal?.throwIfAborted()
-    } catch (error: unknown) {
-      yield adapterFailureChunk(error, admissionRequest.signal)
-      return
+    if (admissionActive) {
+      const denial = await this.ctx.serial(
+        this,
+        'llm/request-admission',
+        admissionRequest,
+      )
+      if (denial !== undefined) throw LlmError.fromFailure(denial.failure)
+      try {
+        admissionRequest.signal?.throwIfAborted()
+      } catch (error: unknown) {
+        yield adapterFailureChunk(error, admissionRequest.signal)
+        return
+      }
+      resolvedOptions = admissionRequest
     }
 
     try {
@@ -1235,8 +1245,8 @@ export class LlmRuntime extends TypertRemoteService {
   }
 }
 
-/** Detach and deeply freeze the final request before policy listeners inspect it. */
-function immutableAdmissionRequest(options: GenerateOptions): Readonly<GenerateOptions> {
+/** Detach and deeply freeze the final request before policy listeners inspect or dispatch it. */
+function immutableAdmissionRequest(options: GenerateOptions): GenerateOptions {
   if (isAgentLoopRequest(options) && Object.isFrozen(options)) return options
   const { signal, ...data } = options
   const detached = deepFreeze(structuredClone(data))

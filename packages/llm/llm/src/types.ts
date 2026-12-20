@@ -547,7 +547,7 @@ export type RequestMessage = Message | RequestUserInput
 
 /** Denial returned by one listener at the final provider-bound model request boundary. */
 export interface LlmRequestDenial {
-  /** Non-retryable denial returned to the caller without invoking the adapter. */
+  /** Non-retryable denial returned to the caller without dispatching an adapter stream. */
   readonly failure: LlmFailure & { readonly code: 'REQUEST_BLOCKED' }
 }
 

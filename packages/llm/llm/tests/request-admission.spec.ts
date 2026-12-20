@@ -46,14 +46,16 @@ async function setup(providers: readonly string[] = ['route']): Promise<{
 }
 
 describe('LLM request admission', () => {
-  it('preserves the direct provider path when no admission listener is installed', async () => {
+  it('preserves the original direct request when no admission listener is installed', async () => {
     const { ctx, adapters } = await setup()
-    const chunks = await collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] }))
+    const request: GenerateOptions = { provider: 'route', model: 'm', messages: [] }
+    const chunks = await collect(ctx.llm.stream(request))
     expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
-    expect(adapters.get('route')?.requests).toHaveLength(1)
+    expect(adapters.get('route')?.requests[0]).toBe(request)
+    expect(Object.isFrozen(request)).toBe(false)
   })
 
-  it('denies before the adapter starts provider I/O', async () => {
+  it('denies before the adapter stream receives the request', async () => {
     const { ctx, adapters } = await setup()
     let observed: GenerateOptions | undefined
     ctx.on('llm/request-admission', async (request) => {
@@ -223,7 +225,40 @@ describe('LLM request admission', () => {
     expect(observed).toBe(true)
     expect(original.provider).toBe('route')
     expect(original.messages).toHaveLength(1)
-    expect(adapters.get('route')?.requests[0]).toMatchObject({ provider: 'route', model: 'm' })
-    expect(adapters.get('route')?.requests[0]?.messages).toEqual(original.messages)
+    const dispatched = adapters.get('route')?.requests[0]
+    expect(dispatched).toMatchObject({ provider: 'route', model: 'm' })
+    expect(dispatched?.messages).toEqual(original.messages)
+    expect(dispatched).not.toBe(original)
+    expect(Object.isFrozen(dispatched)).toBe(true)
+    expect(Object.isFrozen(dispatched?.messages)).toBe(true)
+  })
+
+  it('dispatches the admitted snapshot when a direct caller mutates while admission waits', async () => {
+    const { ctx, adapters } = await setup()
+    const original: GenerateOptions = {
+      provider: 'route',
+      model: 'm',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'approved' }], source: { kind: 'user' } })],
+    }
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    ctx.on('llm/request-admission', async (request) => {
+      expect(request.messages).toHaveLength(1)
+      entered.resolve(undefined)
+      await release.promise
+    })
+
+    const collecting = collect(ctx.llm.stream(original))
+    await entered.promise
+    original.messages.push(
+      createUserMessage({ content: [{ type: 'text', text: 'injected' }], source: { kind: 'user' } }),
+    )
+    release.resolve(undefined)
+    await collecting
+
+    const dispatched = adapters.get('route')?.requests[0]
+    expect(dispatched?.messages).toHaveLength(1)
+    expect(dispatched?.messages[0]?.content).toEqual(original.messages[0]?.content)
+    expect(dispatched).not.toBe(original)
   })
 })

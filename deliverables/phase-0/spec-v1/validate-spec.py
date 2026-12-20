@@ -38,11 +38,31 @@ def check_refs(document) -> list[str]:
     return failures
 
 
+def check_unevaluated_placement(value, path='#') -> list[str]:
+    """Reject unevaluatedProperties inside allOf branches that cannot see sibling $ref properties."""
+    failures = []
+    if isinstance(value, dict):
+        branches = value.get('allOf')
+        if isinstance(branches, list) and any(isinstance(branch, dict) and '$ref' in branch for branch in branches):
+            for index, branch in enumerate(branches):
+                if isinstance(branch, dict) and 'unevaluatedProperties' in branch:
+                    failures.append(
+                        f'{path}/allOf/{index}: unevaluatedProperties cannot see sibling $ref properties'
+                    )
+        for key, item in value.items():
+            failures.extend(check_unevaluated_placement(item, f'{path}/{key}'))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            failures.extend(check_unevaluated_placement(item, f'{path}/{index}'))
+    return failures
+
+
 def main() -> int:
     failures = []
     for name in ['case-format-v1.schema.json', 'operation-intent.schema.json']:
         document = json.loads((ROOT / name).read_text())
         failures.extend(f'{name}: {item}' for item in check_refs(document))
+        failures.extend(f'{name}: {item}' for item in check_unevaluated_placement(document))
     codes = json.loads((ROOT / 'error-codes.json').read_text())['groups']
     flat = [code for group in codes.values() for code in group]
     if len(flat) != len(set(flat)):

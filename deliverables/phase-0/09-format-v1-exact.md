@@ -75,13 +75,13 @@ version 对 human 和 external 可省略；service 必填。actorName 是保留�
 | case.candidate | candidateId、operationId、targets、artifactDigests、domainRecordIds、inputRefs、restrictionGeneration、requestDigest |
 | case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds |
 | case.validation | validationId、capability、implementationVersion、ruleVersion、inputRefs、outputDigests、outcome、conditions、restrictionGeneration |
-| case.restriction | restrictionId、generation、parentRestrictionIds、rules、grantOperationId |
+| case.restriction | restrictionId、generation、parentRestrictionIds、mode、rules、operationId |
 | case.clearing | clearingId、operationId、objectDigests、reason、effectiveAt、authorizedBy |
-| case.commit | operationId、parentCommitIds、revisions、recordRefs、restrictionGeneration、producer |
+| case.commit | operationId、parentCommitIds、revisions、recordRefs、restrictionGeneration |
 
 targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId 与 revisionId 的列表。recordRefs 引用规范记录摘要。输入、规则、实现、限制代次和条件必须按准确摘要或版本保存，不能保存可变的“latest”。
 
-跨设备必须解析的引用包括 parentRevisionIds、parentCommitIds、recordRefs、domainRecordIds、inputRefs、candidateIds 和 parentRestrictionIds。operationId、grantOperationId、actorId 和 deviceId 是关联或来源观察值，可以在案件包中阅读和展示，但接收设备不需要本地操作意图、用户档案或设备登记记录存在；缺少这些本机登记不构成案件缺件。actorName 是随记录保存的展示名称。
+跨设备必须解析的引用包括 parentRevisionIds、parentCommitIds、recordRefs、domainRecordIds、inputRefs、candidateIds 和 parentRestrictionIds。operationId、actorId 和 deviceId 是关联或来源观察值，可以在案件包中阅读和展示，但接收设备不需要本地操作意图、用户档案或设备登记记录存在；缺少这些本机登记不构成案件缺件。actorName 是随记录保存的展示名称。producer 位于通用记录外层。
 
 ## 6. 提交与到达
 
@@ -153,7 +153,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - deliverables/phase-0/spec-v1/case-format-v1.schema.json：公共记录外层和九类公共记录草案。
 - deliverables/phase-0/spec-v1/operation-intent.schema.json：设备级操作意图草案。
 - deliverables/phase-0/spec-v1/error-codes.json：稳定公共错误类别。
-- deliverables/phase-0/spec-v1/validate-spec.py：内部引用、错误码唯一性和黄金向量摘要自检。
+- deliverables/phase-0/spec-v1/validate-spec.py：内部引用、allOf 分支的 unevaluatedProperties 放置、错误码唯一性和黄金向量摘要自检。
 
 ## 11. 仍需在实现前确认的内容
 

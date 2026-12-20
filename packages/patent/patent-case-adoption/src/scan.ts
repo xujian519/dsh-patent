@@ -12,7 +12,6 @@ import {
   classifyAdoptionContentRole,
   classifyCandidateAreaKind,
   exclusionReasonForDirectory,
-  projectKindForDirectory,
 } from './classification.ts'
 import {
   ADOPTION_EXCLUSION_REASONS,
@@ -21,6 +20,7 @@ import {
 } from './constants.ts'
 import { AdoptionScanError } from './errors.ts'
 import { parseMatterLog } from './log.ts'
+import { projectGroupsOf, type AdoptionProjectGroup } from './project-groups.ts'
 import { compareText, dedupStats, roleCountsOf, sumBytes } from './stats.ts'
 import type {
   AdoptionCandidatePreview,
@@ -31,7 +31,6 @@ import type {
   AdoptionMatterLogSummary,
   AdoptionPreviewId,
   AdoptionProjectHint,
-  AdoptionProjectKind,
   AdoptionScanOptions,
   AdoptionScanResult,
   AdoptionSpaceSummary,
@@ -59,18 +58,37 @@ interface IncludedFile {
   readonly text: string | undefined
 }
 
-interface AdoptedFile extends IncludedFile {
+/** One included legacy file with its candidate-relative path and inferred content role. */
+export interface AdoptedFile extends IncludedFile {
   readonly candidateRelativePath: string
   readonly role: AdoptionContentRole
+}
+
+/** One scanned candidate with the exact files and project groups behind its anonymous preview. */
+export interface AdoptionCandidateSnapshot {
+  readonly preview: AdoptionCandidatePreview
+  readonly rootAbsolute: string
+  readonly candidateRel: string
+  readonly files: readonly AdoptedFile[]
+  readonly projectGroups: readonly AdoptionProjectGroup<AdoptedFile>[]
+}
+
+/** Anonymous adoption preview together with in-package file details for confirmed commits. */
+export interface DetailedAdoptionScan {
+  readonly result: AdoptionScanResult
+  readonly candidates: readonly AdoptionCandidateSnapshot[]
 }
 
 interface CandidateDraft {
   readonly path: string
   readonly core: Omit<AdoptionCandidatePreview, 'childCandidateIds'>
+  readonly files: readonly AdoptedFile[]
+  readonly projectGroups: readonly AdoptionProjectGroup<AdoptedFile>[]
 }
 
 interface RootScanResult {
   readonly candidates: readonly AdoptionCandidatePreview[]
+  readonly candidateSnapshots: readonly AdoptionCandidateSnapshot[]
   readonly includedFiles: readonly IncludedFile[]
   readonly unassignedFiles: readonly AdoptedFile[]
   readonly exclusions: AdoptionExclusionSummary
@@ -275,85 +293,21 @@ function candidatePreviewId(rootAbsolute: string, candidateRel: string, fingerpr
   return brandString<AdoptionPreviewId>(`preview_${hash.digest('hex').slice(0, 16)}`)
 }
 
-function projectPreviewId(
-  candidateId: AdoptionPreviewId,
-  kind: AdoptionProjectKind,
-  projectPath: string,
-): AdoptionPreviewId {
-  const hash = createHash('sha256')
-  hash.update('patent-case-adoption/project/v1\0')
-  hash.update(candidateId)
-  hash.update('\0')
-  hash.update(kind)
-  hash.update('\0')
-  hash.update(projectPath)
-  return brandString<AdoptionPreviewId>(`preview_${hash.digest('hex').slice(0, 16)}`)
-}
-
-function firstProjectPart(parts: readonly string[]): { readonly kind: AdoptionProjectKind; readonly projectPath: string } | undefined {
-  for (let index = 0; index < parts.length; index += 1) {
-    const kind = projectKindForDirectory(parts[index] as string)
-    if (kind !== undefined) {
-      return { kind, projectPath: parts.slice(0, index + 1).join('/') }
-    }
-  }
-  return undefined
-}
-
-function candidatePathParts(candidateRel: string): readonly string[] {
-  return candidateRel === '' ? [] : candidateRel.split('/')
-}
-
-function projectMatchForFile(
-  candidateRelativePath: string,
-): { readonly kind: AdoptionProjectKind; readonly projectPath: string } | undefined {
-  const slash = candidateRelativePath.lastIndexOf('/')
-  if (slash === -1) return undefined
-  return firstProjectPart(candidateRelativePath.slice(0, slash).split('/'))
-}
-
 function makeProjectHint(
-  candidateId: AdoptionPreviewId,
-  kind: AdoptionProjectKind,
-  projectPath: string,
-  files: readonly AdoptedFile[],
+  group: AdoptionProjectGroup<AdoptedFile>,
 ): AdoptionProjectHint {
   return {
-    previewId: projectPreviewId(candidateId, kind, projectPath),
-    kind,
-    files: files.length,
-    bytes: sumBytes(files),
-    contentRoles: roleCountsOf(files),
+    previewId: group.previewId,
+    kind: group.kind,
+    files: group.files.length,
+    bytes: sumBytes(group.files),
+    contentRoles: roleCountsOf(group.files),
     requiresUserConfirmation: true,
   }
 }
 
-function buildProjectHints(
-  ownedFiles: readonly AdoptedFile[],
-  candidateRel: string,
-  candidateId: AdoptionPreviewId,
-  hasManifest: boolean,
-): readonly AdoptionProjectHint[] {
-  const candidateMatch = firstProjectPart(candidatePathParts(candidateRel))
-  if (candidateMatch !== undefined) {
-    return [makeProjectHint(candidateId, candidateMatch.kind, candidateMatch.projectPath, ownedFiles)]
-  }
-  if (ownedFiles.length === 0) return []
-  const groups = new Map<string, { readonly kind: AdoptionProjectKind; readonly projectPath: string; readonly files: AdoptedFile[] }>()
-  for (const file of ownedFiles) {
-    const match = projectMatchForFile(file.candidateRelativePath)
-    const kind: AdoptionProjectKind = match === undefined
-      ? (hasManifest ? 'figure-workbench' : 'shared')
-      : match.kind
-    const projectPath = match === undefined ? '' : match.projectPath
-    const key = `${kind}\0${projectPath}`
-    const group = groups.get(key)
-    if (group === undefined) groups.set(key, { kind, projectPath, files: [file] })
-    else group.files.push(file)
-  }
-  return [...groups.values()]
-    .sort((left, right) => compareText(`${left.kind}\0${left.projectPath}`, `${right.kind}\0${right.projectPath}`))
-    .map(group => makeProjectHint(candidateId, group.kind, group.projectPath, group.files))
+function buildProjectHints(groups: readonly AdoptionProjectGroup<AdoptedFile>[]): readonly AdoptionProjectHint[] {
+  return groups.map(group => makeProjectHint(group))
 }
 
 function topLevelDirectoriesOf(ownedFiles: readonly AdoptedFile[]): ReadonlySet<string> {
@@ -531,11 +485,16 @@ function buildCandidateCore(
   state: TraversalState,
   candidateSet: ReadonlySet<string>,
   includedByRelPath: ReadonlyMap<string, IncludedFile>,
-): Omit<AdoptionCandidatePreview, 'childCandidateIds'> {
+): {
+  readonly core: Omit<AdoptionCandidatePreview, 'childCandidateIds'>
+  readonly files: readonly AdoptedFile[]
+  readonly projectGroups: readonly AdoptionProjectGroup<AdoptedFile>[]
+} {
   const sortedOwned = [...ownedFiles].sort((left, right) => compareText(left.candidateRelativePath, right.candidateRelativePath))
   const fingerprint = fingerprintOf(sortedOwned)
   const previewId = candidatePreviewId(rootAbsolute, candidateRel, fingerprint)
   const hasManifest = state.manifestRoots.has(candidateRel)
+  const projectGroups = projectGroupsOf(sortedOwned, candidateRel, previewId, hasManifest)
   const dedup = dedupStats(ownedFiles)
   const readableLogs = ownedFiles.filter(file => file.candidateRelativePath === '_matter-log.md')
   let structuredEntries = 0
@@ -580,29 +539,33 @@ function buildCandidateCore(
     if (parsed.malformed) malformedIndexes += 1
   }
   return {
-    previewId,
-    fingerprint,
-    matterId: null,
-    areaKind: classifyCandidateAreaKind(candidateRel, topLevelDirectoriesOf(ownedFiles), hasManifest),
-    files: ownedFiles.length,
-    bytes: sumBytes(ownedFiles),
-    uniqueFiles: dedup.uniqueFiles,
-    uniqueBytes: dedup.uniqueBytes,
-    duplicateFiles: dedup.duplicateFiles,
-    duplicateBytes: dedup.duplicateBytes,
-    contentRoles: roleCountsOf(ownedFiles),
-    projectHints: buildProjectHints(ownedFiles, candidateRel, previewId, hasManifest),
-    matterLog,
-    artifactRefs: { total: artifactTotal, found: artifactFound, missing: artifactTotal - artifactFound },
-    supersedeRefs: { total: supersedeTotal, found: supersedeFound, missing: supersedeTotal - supersedeFound },
-    hasWorkbenchManifest: hasManifest,
-    workflowRunFiles: ownedFiles.filter(file => hasWorkflowRunsSegment(file.candidateRelativePath)).length,
-    legacyArtifactIndex: {
-      files: readableIndexes.length + unreadableIndexCount,
-      entries: legacyIndexEntries,
-      malformed: malformedIndexes,
+    core: {
+      previewId,
+      fingerprint,
+      matterId: null,
+      areaKind: classifyCandidateAreaKind(candidateRel, topLevelDirectoriesOf(ownedFiles), hasManifest),
+      files: ownedFiles.length,
+      bytes: sumBytes(ownedFiles),
+      uniqueFiles: dedup.uniqueFiles,
+      uniqueBytes: dedup.uniqueBytes,
+      duplicateFiles: dedup.duplicateFiles,
+      duplicateBytes: dedup.duplicateBytes,
+      contentRoles: roleCountsOf(ownedFiles),
+      projectHints: buildProjectHints(projectGroups),
+      matterLog,
+      artifactRefs: { total: artifactTotal, found: artifactFound, missing: artifactTotal - artifactFound },
+      supersedeRefs: { total: supersedeTotal, found: supersedeFound, missing: supersedeTotal - supersedeFound },
+      hasWorkbenchManifest: hasManifest,
+      workflowRunFiles: ownedFiles.filter(file => hasWorkflowRunsSegment(file.candidateRelativePath)).length,
+      legacyArtifactIndex: {
+        files: readableIndexes.length + unreadableIndexCount,
+        entries: legacyIndexEntries,
+        malformed: malformedIndexes,
+      },
+      requiresUserConfirmation: true,
     },
-    requiresUserConfirmation: true,
+    files: sortedOwned,
+    projectGroups,
   }
 }
 
@@ -628,37 +591,58 @@ function attachChildCandidateIds(
 function buildCandidateDrafts(
   rootAbsolute: string,
   state: TraversalState,
-): { readonly candidates: AdoptionCandidatePreview[]; readonly unassignedFiles: AdoptedFile[] } {
+): {
+  readonly candidates: readonly AdoptionCandidatePreview[]
+  readonly candidateSnapshots: readonly AdoptionCandidateSnapshot[]
+  readonly unassignedFiles: readonly AdoptedFile[]
+} {
   const candidatePaths = [...state.candidateRoots].sort(compareText)
   const candidateSet: ReadonlySet<string> = new Set(candidatePaths)
   const { filesByCandidate, unassignedFiles } = assignAdoptedFiles(state.files, candidateSet)
   const includedByRelPath = new Map(state.files.map(file => [file.relPath, file]))
-  const drafts = candidatePaths.map((candidateRel): CandidateDraft => ({
-    path: candidateRel,
-    core: buildCandidateCore(
+  const drafts = candidatePaths.map((candidateRel): CandidateDraft => {
+    const built = buildCandidateCore(
       rootAbsolute,
       candidateRel,
       filesByCandidate.get(candidateRel) ?? [],
       state,
       candidateSet,
       includedByRelPath,
-    ),
-  }))
-  return { candidates: attachChildCandidateIds(drafts, candidateSet), unassignedFiles }
+    )
+    return {
+      path: candidateRel,
+      core: built.core,
+      files: built.files,
+      projectGroups: built.projectGroups,
+    }
+  })
+  const candidates = attachChildCandidateIds(drafts, candidateSet)
+  const candidateSnapshots = candidates.map((preview, index): AdoptionCandidateSnapshot => {
+    const draft = drafts[index] as CandidateDraft
+    return {
+      preview,
+      rootAbsolute,
+      candidateRel: draft.path,
+      files: draft.files,
+      projectGroups: draft.projectGroups,
+    }
+  })
+  return { candidates, candidateSnapshots, unassignedFiles }
 }
 
 async function scanSingleRoot(rootAbsolute: string, signal?: AbortSignal): Promise<RootScanResult> {
   const state = await traverseRoot(rootAbsolute, signal)
-  const { candidates, unassignedFiles } = buildCandidateDrafts(rootAbsolute, state)
+  const { candidates, candidateSnapshots, unassignedFiles } = buildCandidateDrafts(rootAbsolute, state)
   return {
     candidates,
+    candidateSnapshots,
     includedFiles: state.files,
     unassignedFiles,
     exclusions: summarizeExclusions(state.exclusions),
   }
 }
 
-function aggregateRootScans(rootScans: readonly RootScanResult[], scannedRoots: number): AdoptionScanResult {
+function aggregateRootScans(rootScans: readonly RootScanResult[], scannedRoots: number): DetailedAdoptionScan {
   const preview = rootScans.flatMap(scan => scan.candidates)
   const includedFiles = rootScans.flatMap(scan => scan.includedFiles)
   const unassignedFiles = rootScans.flatMap(scan => scan.unassignedFiles)
@@ -709,7 +693,10 @@ function aggregateRootScans(rootScans: readonly RootScanResult[], scannedRoots: 
     exclusions: mergeExclusions(rootScans.map(scan => scan.exclusions)),
   } satisfies Omit<AdoptionScanResult, 'validation'>
   const validation = validateAdoptionScanResult({ ...data, validation: { passed: true, failures: [] } })
-  return { ...data, validation }
+  return {
+    result: { ...data, validation },
+    candidates: rootScans.flatMap(scan => scan.candidateSnapshots),
+  }
 }
 
 /**
@@ -732,6 +719,19 @@ export async function scanLegacyWorkspaces(
   roots: readonly string[],
   options: AdoptionScanOptions = {},
 ): Promise<AdoptionScanResult> {
+  return (await scanLegacyWorkspacesDetailed(roots, options)).result
+}
+
+/**
+ * Scan legacy work roots and retain in-package file details for one confirmed candidate.
+ * @param roots - Work roots whose candidate cases and unassigned files are inspected.
+ * @param options - Optional cancellation signal checked between filesystem reads.
+ * @returns The public preview plus exact candidate files and project groups for adoption.
+ */
+export async function scanLegacyWorkspacesDetailed(
+  roots: readonly string[],
+  options: AdoptionScanOptions = {},
+): Promise<DetailedAdoptionScan> {
   checkAborted(options.signal)
   const preparedRoots = await prepareRoots(roots)
   const rootScans: RootScanResult[] = []

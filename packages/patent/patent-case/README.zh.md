@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="service-surface"></a>
 ## 服务接口
 
-默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务，包根入口只加载该服务。纯协议辅助函数从 `@deepseek-ai/dsh-patent-case/protocol` 导出（`canonicalizeJson`、`parseCaseJson`、`newEntityId`、`contentDigest`、`canonicalDigest`、`recordDigest`、`validateRecord`、`projectPatentCase`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions`，另有 `PatentCaseProtocolError` 与协议类型）；仅宿主可用的写入工厂 `createCaseHostWriter` 从 `@deepseek-ai/dsh-patent-case/host` 导出。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
+默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务，包根入口只加载该服务。纯协议辅助函数从 `@deepseek-ai/dsh-patent-case/protocol` 导出（`canonicalizeJson`、`parseCaseJson`、`newEntityId`、`contentDigest`、`canonicalDigest`、`recordDigest`、`validateRecord`、`projectPatentCase`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions`，另有 `PatentCaseProtocolError` 与协议类型）；仅宿主可用的子路径 `@deepseek-ai/dsh-patent-case/host` 导出写入工厂 `createCaseHostWriter` 和供受信任确认初始化流程使用的 `CaseInitializationLock`。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
 
 `Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录。`listAuthorizedCases(workspaceRoot)` 在核对工作目录锚点后列出调用者可见的真实案件包目录。`readCaseProjection`、`listCaseRevisions` 和 `readCaseRevision` 直接从案件包文件读取权威状态；`readCaseRevision` 返回准确的已提交字节和元数据，或稳定失败类别（`CONTENT_WAITING`、`CONTENT_CORRUPT`、`CONTENT_CLEARED`、`DEPENDENCY_STALE`、`FORMAT_UNSUPPORTED`、`RECORD_INVALID` 或 `REFERENCE_MISSING`）。`readCaseObject(workspaceRoot, matterId, digest, options?)` 按内容摘要校验并返回准确的不可变对象字节，包括仅被未提交候选或证据记录引用的对象。`beginOperation` 签发实例私有的 `OperationContext`，`readOperationResult` 读取已保存的结果引用。远端调用从 `ctx.invocation` 取得调用者身份；本机调用者和所有者使用已配置工作目录，非所有者主体必须由通过 `registerAccessAuthorizer` 注册的授权器逐案放行，否则案件操作返回 `AUTHORIZATION_DENIED`。
 
@@ -35,7 +35,7 @@ kind: "package-reference"
 - 内容以准确字节的 SHA-256 寻址。投影区分 `available`、`waiting`、`corrupt` 和 `cleared`；清除记录优先于之后重新出现的字节。
 - 只有提交记录、声明的父提交、引用记录、资源定义、版本谱系和未清除的必需内容都齐全且有效时，提交才变为 `ready`。缺失数据保持 `waiting`，损坏内容变为 `blocked`，不支持的必需能力变为 `unsupported`。
 - 授权案件包写入把准确对象和记录不替换地写入 `_patent-case/packages/<matter-id>`，只有全量投影为 `ready` 后才最后发布提交记录，并通过扫描不可变文件重建状态，不依赖共享索引或 SQLite 目录。设备私有暂存位于设备根 `staging/patent-case`，不会进入案件包；由于发布使用不替换硬链接，暂存目录与工作目录必须位于同一文件系统，跨文件系统发布会以 `SERVICE_UNAVAILABLE` 失败关闭。读取案件包时只检查真实目录，不跟随符号链接；`publishCaseCommit` 会以 `RECORD_INVALID` 拒绝包含非预期条目或非常规路径的案件包。
-- 提交发布和 `recordCaseOperationResult` 在同一 Matter 的设备本机短锁下串行执行。POSIX 系统使用内核文件锁；竞争返回 `CONCURRENT_WRITE`，宿主进程退出时内核释放锁。Windows 的本机写入锁尚未接入，提交发布和案件结果登记以 `SERVICE_UNAVAILABLE` 失败关闭。不同设备不共享本机锁，并发提交通过不可变父版本形成可发现分支。
+- 提交发布和 `recordCaseOperationResult` 在同一 Matter 的设备本机短锁下串行执行。确认的包初始化还可以在整个写入与发布序列期间持有位于 `locks/cases/<matterId>.init.lock` 的 `CaseInitializationLock`；这把独立锁在 Windows 上失败关闭，不替代短提交锁。POSIX 系统使用内核文件锁；竞争返回 `CONCURRENT_WRITE`，宿主进程退出时内核释放锁。Windows 的本机写入锁尚未接入，提交发布和案件结果登记以 `SERVICE_UNAVAILABLE` 失败关闭。不同设备不共享这些锁，并发提交通过不可变父版本形成可发现分支。
 - 初始化不存在或空的案件包会把 Matter 锚定到一个工作目录，锚点位于 `bindings/workspaces/<matterId>.json`。此后写入必须具有本机锚点（否则返回 `CASE_NOT_ADOPTED`），通过另一获授权工作目录读取或写入会以 `WORKSPACE_CONFLICT` 拒绝。锚点只留在本设备，不复制进可移植案件包。
 - 宿主写入器上的 `initializeCasePackage` 和 `putCaseRecord` 接受调用宿主声明能够理解的记录能力，并拒绝声明其他必需能力的记录。候选还必须匹配当前操作的操作编号、请求摘要、限制代次和声明的基准版本。
 - 协议失败使用稳定代码，区分认证与授权（`AUTHENTICATION_REQUIRED`、`AUTHORIZATION_DENIED`）、未接管与只读状态（`CASE_NOT_ADOPTED`、`CASE_READ_ONLY`）、未适配工具（`TOOL_NOT_ADAPTED`）、版本过期（`REVISION_STALE`、`DEPENDENCY_STALE`）、内容等待、损坏或清除，以及策略拒绝（`POLICY_DENIED`）。

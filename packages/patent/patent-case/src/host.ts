@@ -6,3 +6,4 @@
 
 export { createCaseHostWriter } from './host-writer.ts'
 export type { CaseHostWriter } from './host-writer.ts'
+export { CaseInitializationLock } from './case-lock.ts'

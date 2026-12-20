@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { CaseIndexRebuildLock, CasePackageWriteLock } from '../src/case-lock.ts'
+import { CaseIndexRebuildLock, CaseInitializationLock, CasePackageWriteLock } from '../src/case-lock.ts'
 import type { MatterId } from '../src/protocol.ts'
 
 const roots: string[] = []
@@ -87,5 +87,24 @@ describe('kernel case package write lock', () => {
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
     await expect(CaseIndexRebuildLock.acquire(deviceRoot, matterId))
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('fails closed when initialization locking is unavailable', async () => {
+    const deviceRoot = await root()
+    await expect(CaseInitializationLock.acquire(deviceRoot, matterId, 'win32'))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it.skipIf(process.platform === 'win32')('serializes confirmed initialization separately from package commits', async () => {
+    const deviceRoot = await root()
+    const initialization = await CaseInitializationLock.acquire(deviceRoot, matterId)
+    const commit = await CasePackageWriteLock.acquire(deviceRoot, matterId)
+    await expect(CaseInitializationLock.acquire(deviceRoot, matterId))
+      .rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    await commit.release()
+    await initialization.release()
+    await initialization.release()
+    const successor = await CaseInitializationLock.acquire(deviceRoot, matterId)
+    await successor.release()
   })
 })

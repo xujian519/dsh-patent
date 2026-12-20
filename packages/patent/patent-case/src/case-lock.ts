@@ -85,6 +85,34 @@ export class CasePackageWriteLock extends KernelCaseLock {
 }
 
 /**
+ * Exclusive lock for confirmed initialization of one matter package. It does not replace the
+ * short commit lock: initialization holds it while writing and publishing the first commit.
+ */
+export class CaseInitializationLock extends KernelCaseLock {
+  private constructor(handle: FileHandle) {
+    super(handle)
+  }
+
+  /**
+   * Acquire a non-blocking exclusive lock from the device-local root.
+   * @param deviceRoot - Shared application-private device root, never the case package.
+   * @param matterId - Matter whose confirmed initialization is serialized.
+   * @param platform - Current OS; Windows fails closed until a native semaphore is wired.
+   * @returns Held kernel lock; callers release it after the initialization commit succeeds or fails.
+   */
+  static async acquire(deviceRoot: string, matterId: MatterId, platform = process.platform): Promise<CaseInitializationLock> {
+    return KernelCaseLock.acquireFile(
+      deviceRoot,
+      matterId,
+      `${matterId}.init.lock`,
+      '初始化锁',
+      platform,
+      handle => new CaseInitializationLock(handle),
+    )
+  }
+}
+
+/**
  * Kernel lock that serializes rebuilds of one matter's derived SQLite index without blocking
  * authoritative package commits. Closing the descriptor or ending the process releases it.
  */

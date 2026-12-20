@@ -1,12 +1,13 @@
 /**
- * Read-only discovery, classification, and adoption preview for legacy patent
- * case directories. The package never creates, renames, or deletes source entries,
- * never follows symlinks inside a scanned root, and returns path-free candidate
- * identifiers and counts for user confirmation before any adoption record exists.
+ * Read-only discovery, classification, and confirmed adoption commit for legacy patent
+ * case directories. Scans never create, rename, or delete source entries. A confirmed
+ * adoption reads the exact matched files into a new immutable case package and never
+ * follows symlinks inside a scanned root.
  * @module @deepseek-ai/dsh-patent-case-adoption
  */
 
 export { parseLegacyArtifactIndex } from './artifact-index.ts'
+export { adoptLegacyCandidate } from './adopt.ts'
 export {
   ADOPTION_EXCLUSION_REASONS,
   ADOPTION_SCANNER_VERSION,
@@ -18,6 +19,8 @@ export { AdoptionScanError, type AdoptionScanErrorCode } from './errors.ts'
 export { parseMatterLog } from './log.ts'
 export { scanLegacyWorkspace, scanLegacyWorkspaces } from './scan.ts'
 export type {
+  AdoptLegacyCandidateRequest,
+  AdoptLegacyCandidateResult,
   AdoptionAreaKind,
   AdoptionCandidatePreview,
   AdoptionContentRole,
@@ -30,6 +33,8 @@ export type {
   AdoptionLegacyIndexSummary,
   AdoptionMatterLogSummary,
   AdoptionPreviewId,
+  AdoptionProducer,
+  AdoptionProjectConfirmation,
   AdoptionProjectHint,
   AdoptionProjectKind,
   AdoptionReferenceStats,
@@ -38,6 +43,7 @@ export type {
   AdoptionScanValidation,
   AdoptionSpaceSummary,
   AdoptionUnassignedPreview,
+  ConfirmedAdoptionProjectKind,
   LegacyArtifactIndexEntry,
   LegacyArtifactIndexParse,
   MatterLogAnalysis,

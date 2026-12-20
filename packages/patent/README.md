@@ -21,7 +21,7 @@ Native port of the Sati patent domain into harness plugins per the [historical m
 | [`patent-knowledge/`](patent-knowledge/README.md) | knowledge.db queries: case-law FTS, legal, wiki cards, knowledge graph + install command. | `patentKnowledge` |
 | [`patent-core/`](patent-core/README.md) | Pure patent-domain library: ModelPort, atoms, checker, claim-chart, problem, evidence, reasoning, graph. | — |
 | [`patent-case/`](patent-case/README.md) | Portable patent-case protocol, deterministic projection, operation journal, immutable case-package storage, readable-file materialization, rebuildable local index and complete local backups. | `patentCase` |
-| [`patent-case-adoption/`](patent-case-adoption/README.md) | Read-only discovery, classification, and adoption preview for legacy patent case directories. | — |
+| [`patent-case-adoption/`](patent-case-adoption/README.md) | Read-only discovery, classification, adoption preview, and confirmed immutable adoption commits for legacy patent case directories. | — |
 | [`patent-case-policy/`](patent-case-policy/README.md) | Managed case Session binding, model and network admission, ordinary file-tool guards, and external-change records. | `patentCasePolicy` |
 | [`patent-case-tools/`](patent-case-tools/README.md) | Per-call managed case adapters: scoped workflow artifacts, candidate registration, and host-only writes. | — |
 | [`patent-workflow/`](patent-workflow/README.md) | Execution pipeline: workflow/flexible-plan/plantask state machines + HITL approval. | `patentWorkflow` |

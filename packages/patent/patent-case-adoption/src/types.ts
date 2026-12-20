@@ -1,5 +1,5 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { Digest, MatterId } from '@deepseek-ai/dsh-patent-case'
+import type { Digest, MatterId, OperationId } from '@deepseek-ai/dsh-patent-case'
 
 /** Anonymous candidate identifier stable for the same scanned location and content. */
 export type AdoptionPreviewId = Branded<'PatentCaseAdoptionPreviewId'>
@@ -64,6 +64,44 @@ export type AdoptionExclusionBreakdown = Readonly<Record<AdoptionExclusionReason
 export interface AdoptionScanOptions {
   /** Cancels the scan between filesystem reads. */
   readonly signal?: AbortSignal | undefined
+}
+
+/** Host service identity recorded on records created by one confirmed adoption. */
+export interface AdoptionProducer {
+  readonly id: string
+  readonly version: string
+  readonly actorName: string
+}
+
+/** Project kinds that can be assigned to files after user confirmation; `shared` is not a project. */
+export type ConfirmedAdoptionProjectKind = Exclude<AdoptionProjectKind, 'shared'>
+
+/** One user-confirmed project assignment for a project hint in the adopted candidate. */
+export interface AdoptionProjectConfirmation {
+  readonly previewId: AdoptionPreviewId
+  readonly kind: ConfirmedAdoptionProjectKind
+  readonly title?: string | undefined
+}
+
+/** Inputs for committing one confirmed legacy candidate into a new case package. */
+export interface AdoptLegacyCandidateRequest {
+  readonly matterId: MatterId
+  readonly operationId: OperationId
+  readonly roots: readonly string[]
+  readonly previewId: AdoptionPreviewId
+  readonly fingerprint: Digest
+  readonly workspaceRoot: string
+  readonly producer: AdoptionProducer
+  /** Confirmed project hints; omitted or unconfirmed hints remain shared case resources. */
+  readonly projects?: readonly AdoptionProjectConfirmation[] | undefined
+}
+
+/** Result of creating or replaying one confirmed legacy candidate commit. */
+export interface AdoptLegacyCandidateResult {
+  readonly status: 'adopted' | 'replayed'
+  readonly matterId: MatterId
+  readonly operationId: OperationId
+  readonly commitId: Digest
 }
 
 /** One proposed project grouping inside a candidate root. */

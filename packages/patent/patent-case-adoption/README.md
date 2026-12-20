@@ -1,5 +1,5 @@
 ---
-description: "Read-only discovery, classification, and adoption preview for legacy patent case directories, with deduplicated space estimates and path-free candidate identifiers."
+description: "Read-only discovery, classification, adoption preview, and confirmed immutable adoption commits for legacy patent case directories."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package turns legacy patent case directories into a read-only adoption preview. It discovers candidate case roots from matter logs, workbench manifests, run records, and artifact stores; classifies files and project hints; parses current and legacy matter-log entries; resolves reference clues against included files; and reports per-case deduplicated space, exclusions, missing references, and confirmation-required ambiguities without exposing raw paths. It never changes source files and never writes a case package; confirmed adoption is a separate, explicit step.
+This package turns legacy patent case directories into a read-only adoption preview and commits one user-confirmed candidate into a new immutable case package. It discovers candidate case roots from matter logs, workbench manifests, run records, and artifact stores; classifies files and project hints; parses current and legacy matter-log entries; resolves reference clues against included files; and reports per-case deduplicated space, exclusions, missing references, and confirmation-required ambiguities without exposing raw paths. Scans never change source files or write a case package; only the separate explicit `adoptLegacyCandidate` call reads the matched files into a new package.
 
 ## Table of Contents
 
@@ -26,7 +26,11 @@ This package turns legacy patent case directories into a read-only adoption prev
 
 `AdoptionScanError` carries stable codes for invalid options, an empty or invalid root, a missing or non-directory root, an unreadable root, and cancellation. Pass an `AbortSignal` through `options.signal` to stop a large scan between filesystem reads.
 
-Old `artifacts/index.json` files are only discovery clues. They never establish a current version, prove that a log reference exists, or become case records; confirmed adoption assigns new random identities and creates records in a separate flow.
+`adoptLegacyCandidate(service, request, scanOptions?)` performs the explicit confirmed step. The caller supplies a new `MatterId`, a new `OperationId` used as the idempotency key, the confirmed `previewId` and `fingerprint`, an authorized workspace, and a host producer identity. The function re-scans the roots, rejects a missing or changed preview with `REVISION_STALE`, reads every confirmed file again through a no-follow descriptor, and verifies its exact digest and byte length before writing. It creates one bootstrap, one adoption summary, one `patent.adoption.project` record for each confirmed non-shared project hint, one `patent.adoption.file` snapshot plus one resource and initial revision per file, non-authoritative `patent.adoption.legacy-clue` records for `_matter-log.md` and old `artifacts/index.json`, and one initial commit. Identical bytes share one content-addressed object while every file keeps its own resource and revision. Unconfirmed project hints keep their files as shared resources; unassigned files outside every candidate are never included. Legacy files are only read, never renamed, moved, or modified.
+
+Retrying the same complete request with the same `operationId` returns the existing commit with `status: 'replayed'`. Another operation against an already initialized matter fails with `WORKSPACE_CONFLICT` without adding records. Confirmed initializations on one device are serialized by `CaseInitializationLock`, while the first commit still publishes through the normal case write lock.
+
+Old `artifacts/index.json` files are only discovery clues. They never establish a current version, prove that a log reference exists, or create candidate or decision state. When adopted, their parsed entries and matter-log entries are preserved in `patent.adoption.legacy-clue` records marked `authoritative: false`.
 
 <a id="discovery-rules"></a>
 ## Discovery rules
@@ -39,7 +43,7 @@ Old `artifacts/index.json` files are only discovery clues. They never establish 
 <a id="preview-and-privacy"></a>
 ## Preview and privacy
 
-- Every candidate has an anonymous `previewId` derived from the resolved root, candidate-relative location, and a SHA-256 fingerprint over the candidate's included files. The result exposes no raw paths, file names, or case numbers. `matterId` is `null` during discovery; adoption assigns a new random `MatterId` after user confirmation.
+- Every candidate has an anonymous `previewId` derived from the resolved root, candidate-relative location, and a SHA-256 fingerprint over the candidate's included files. The result exposes no raw paths, file names, or case numbers. `matterId` is `null` during discovery; the caller supplies a fresh random `MatterId` when confirming adoption.
 - Content roles (`received-original`, `draft`, `analysis`, `figure`, `workflow-record`, `unknown`), project hints (`application-drafting`, `office-action-response`, `reexamination-or-invalidation`, `figure-workbench`, `shared`), and area kinds are directory and filename hypotheses only. Every hint carries `requiresUserConfirmation: true`.
 - `space.estimatedObjectBytes` sums per-candidate deduplicated bytes and unassigned deduplicated bytes: the object floor when each candidate is adopted as its own case without cross-case object sharing. `workspaceUniqueBytes` and `crossCaseDuplicateBytes` are informational, and records, backups, and synchronization overhead are outside the estimate.
 - `exclusions` counts pruned directories, files, and bytes by reason. Matter-log artifact and supersede references count as found only when they resolve to an included regular file inside the scanned root; excluded, symlinked, missing, or outside-root targets remain unresolved.
@@ -47,11 +51,11 @@ Old `artifacts/index.json` files are only discovery clues. They never establish 
 <a id="model-experience"></a>
 ## Model Experience
 
-### Adoption scanner library
+### Adoption library
 
 #### What the model sees
 
-This package registers no tools, prompt sections, or Session events and adds no model-visible text; `scanLegacyWorkspace` is a direct library call. A later adoption tool or UI owns any model-facing explanation of the preview.
+This package registers no tools, prompt sections, or Session events and adds no model-visible text; `scanLegacyWorkspace` and `adoptLegacyCandidate` are direct library calls. A later adoption tool or UI owns any model-facing explanation of preview or confirmation results.
 
 #### Token effect
 
@@ -64,9 +68,9 @@ None; it does not alter model requests or reusable prefixes.
 ## Known Limitations and Deferred Work
 
 - **Classification is heuristic** — content roles, project hints, and candidate area kinds come from directory and file names; the scanner does not inspect document content, PDFs, OCR, or semantic relations, and every hint requires user confirmation.
-- **No adoption commit** — this package only previews. Creating bootstrap records, project ownership, snapshots, anchors, and adoption commits belongs to the separate adoption flow, and no file in the scanned root is changed here.
+- **Adoption commit requires an explicit caller decision** — `adoptLegacyCandidate` commits only one confirmed candidate with its exact preview fingerprint. Choosing a primary bootstrap among repeated initializations, activating a restored backup, adopting unassigned files, and turning legacy clues into formal versions or decisions remain separate flows; no scanned source file is changed here.
 - **References resolve only within one scanned root** — a log reference is found only when it resolves to an included regular file in the same scan; absolute paths outside the root, excluded backups or temporary content, symlinks, and missing targets stay unresolved.
-- **No synchronization state** — discovery runs on one local filesystem; iCloud download or upload state, multi-device concurrent adoption, and conflict reconciliation are outside this package.
+- **No synchronization state** — discovery and adoption run on one local filesystem; iCloud download or upload state, multi-device concurrent adoption, primary-bootstrap selection, and conflict reconciliation are outside this package.
 
 ### Dev Note
 

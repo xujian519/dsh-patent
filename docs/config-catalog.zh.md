@@ -4964,6 +4964,12 @@ export interface Config {
    */
   figureHiddenLineStyle?: StructureHiddenLineStyle
   /**
+   * 结构线稿自动中心线默认（generate_structure_figure 与 PDIR 结构/装配正式构建）：
+   * 默认 `true`，为视图中实际可见的圆柱特征自动画细点划线；单次调用的
+   * `auto_centerlines` 优先，设为 `false` 全局关闭。
+   */
+  structureFigureAutoCenterlines?: boolean
+  /**
    * 引线标号与已放标号、图元之间的净距（毫米）；默认 0.5，与渲染复核对引线
    * 标号图型使用的下限一致。设 0 关闭净距外扩（只判零重叠）。
    */

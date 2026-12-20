@@ -54,6 +54,19 @@ CANVAS_PADDING = float(PARAMS["canvasPadding"])
 STROKE_WIDTH = float(PARAMS["strokeWidth"])
 THIN_STROKE_WIDTH = float(PARAMS.get("thinStrokeWidth", PARAMS["strokeWidth"]))
 EDGE_SAMPLES = int(PARAMS["edgeSamples"])
+DETECT_CYLINDERS = bool(PARAMS.get("detectCylinders", False))
+CYLINDER_DETECTION_VERSION = 2
+CYLINDER_FULL_AREA_TOLERANCE = 1e-3
+CYLINDER_AXIS_VIEW_PARALLEL = 0.999
+CYLINDER_AXIS_VIEW_PLANE = 0.05
+CYLINDER_AXIS_PARALLEL_MIN = 0.999999
+CYLINDER_AXIS_DISTANCE_TOLERANCE = 0.01
+CYLINDER_RADIUS_TOLERANCE = 0.01
+CYLINDER_AXIAL_GAP_TOLERANCE = 0.01
+CYLINDER_VISIBILITY_TOLERANCE = 0.5
+CYLINDER_VISIBILITY_HIT_RATIO = 0.8
+CYLINDER_VISIBILITY_SAMPLES = 24
+CYLINDER_AXIAL_SAMPLES = 21
 
 # 数字占位框的比例：与绘图层 glyph-box.ts 的 textWidthMm/glyphBox 同口径
 # （数字宽度 0.62 字号、ascent 0.75、descent 0.12），复核侧按同一组比例判定，
@@ -986,6 +999,394 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
     }
 
 
+def _vector_copy(vector):
+    return App.Vector(vector.x, vector.y, vector.z)
+
+
+def _unit_vector(vector):
+    copy = _vector_copy(vector)
+    length = copy.Length
+    if length <= 1e-12:
+        return None
+    return copy * (1.0 / length)
+
+
+def _fragment_geometry(fragment):
+    """提取 HLR 片段里的线段与圆，供可见性门控比对（不依赖第三方解析）。"""
+    segments = []
+    for data in PATH_TAGS.findall(fragment):
+        points = path_points(data)
+        for index in range(len(points) - 1):
+            first = points[index]
+            second = points[index + 1]
+            segments.append((first[0], first[1], second[0], second[1]))
+    circles = []
+    for match in re.finditer(r"<circle\b[^>]*>", fragment):
+        tag = match.group(0)
+        cx = _fragment_attr(tag, "cx")
+        cy = _fragment_attr(tag, "cy")
+        radius = _fragment_attr(tag, "r")
+        if cx is not None and cy is not None and radius is not None and radius > 0:
+            circles.append((cx, cy, radius))
+    return segments, circles
+
+
+def _fragment_attr(tag, name):
+    match = re.search(r'\b%s\s*=\s*"([^"]*)"' % name, tag)
+    if match is None:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
+
+
+def _fragment_has_point(geometry, x, y, tolerance):
+    segments, circles = geometry
+    for segment in segments:
+        if point_segment_distance(x, y, segment) <= tolerance:
+            return True
+    for circle in circles:
+        if abs(math.hypot(x - circle[0], y - circle[1]) - circle[2]) <= tolerance:
+            return True
+    return False
+
+
+def _fragment_has_points(points, geometry, tolerance):
+    if not points:
+        return False
+    hits = 0
+    for x, y in points:
+        if _fragment_has_point(geometry, x, y, tolerance):
+            hits += 1
+    needed = max(1, int(math.ceil(len(points) * CYLINDER_VISIBILITY_HIT_RATIO)))
+    return hits >= needed
+
+
+def _face_axial_extent(face, axis, origin):
+    points = [vertex.Point for vertex in face.Vertexes]
+    try:
+        for edge in face.OuterWire.Edges:
+            try:
+                points.extend(edge.discretize(Number=17))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    if not points:
+        return None
+    projected = [
+        (point.x - origin.x) * axis.x
+        + (point.y - origin.y) * axis.y
+        + (point.z - origin.z) * axis.z
+        for point in points
+    ]
+    return min(projected), max(projected)
+
+
+def _axis_side_has_material(shape, center3d, axis, start, end):
+    """在轴向区间外的一侧采样：任一点严格位于实体内即认为该侧有材料。"""
+    if end - start <= 1e-9:
+        samples = [end]
+    else:
+        samples = [
+            start + (end - start) * index / float(CYLINDER_AXIAL_SAMPLES - 1)
+            for index in range(CYLINDER_AXIAL_SAMPLES)
+        ]
+    for t in samples:
+        point = center3d + axis * t
+        if point_strictly_inside(shape, point):
+            return True
+    return False
+
+
+def _shape_axis_bounds(shape, center3d, axis):
+    box = shape.BoundBox
+    values = []
+    for x in (box.XMin, box.XMax):
+        for y in (box.YMin, box.YMax):
+            for z in (box.ZMin, box.ZMax):
+                values.append(
+                    (x - center3d.x) * axis.x
+                    + (y - center3d.y) * axis.y
+                    + (z - center3d.z) * axis.z
+                )
+    return min(values), max(values)
+
+
+def _detect_faces(shape, model_index, warnings):
+    """识别单个模型上的完整圆柱面并分类；逐面隔离异常。"""
+    raw = []
+    failed = 0
+    for face in shape.Faces:
+        try:
+            surface = getattr(face, "Surface", None)
+            if surface is None or surface.__class__.__name__ != "Cylinder":
+                continue
+            radius = float(surface.Radius)
+            if radius <= 1e-6:
+                continue
+            axis = _unit_vector(surface.Axis)
+            if axis is None:
+                continue
+            origin = _vector_copy(surface.Center)
+            extent = _face_axial_extent(face, axis, origin)
+            if extent is None:
+                continue
+            t_min, t_max = extent
+            length = t_max - t_min
+            if length <= 1e-9:
+                continue
+            expected_area = 2.0 * math.pi * radius * length
+            area = float(face.Area)
+            if abs(area - expected_area) > CYLINDER_FULL_AREA_TOLERANCE * expected_area:
+                continue
+            parameter = face.ParameterRange
+            p_face = face.valueAt(
+                (parameter[0] + parameter[1]) / 2.0,
+                (parameter[2] + parameter[3]) / 2.0,
+            )
+            axial_offset = (p_face - origin).dot(axis)
+            axis_point = origin + axis * axial_offset
+            radial = p_face - axis_point
+            radial_length = radial.Length
+            if radial_length <= 1e-9:
+                continue
+            radial_unit = radial * (1.0 / radial_length)
+            distance = max(0.001, min(0.05, radius * 0.001))
+            outer_inside = point_strictly_inside(shape, p_face + radial_unit * distance)
+            inner_inside = point_strictly_inside(shape, p_face - radial_unit * distance)
+            if inner_inside and not outer_inside:
+                role = "shaft"
+            elif outer_inside and not inner_inside:
+                center3d = origin + axis * ((t_min + t_max) / 2.0)
+                half = length / 2.0
+                box_min, box_max = _shape_axis_bounds(shape, center3d, axis)
+                low = _axis_side_has_material(shape, center3d, axis, box_min - 0.5, -half)
+                high = _axis_side_has_material(shape, center3d, axis, half, box_max + 0.5)
+                if not low and not high:
+                    role = "through_hole"
+                elif low != high:
+                    role = "blind_hole"
+                else:
+                    warnings.append(
+                        "圆柱识别：model[%d] 半径 %s 的圆柱面两侧均%s材料，无法判定通孔/盲孔，已跳过"
+                        % (model_index, fmt(radius), "有" if low else "无")
+                    )
+                    continue
+            else:
+                warnings.append(
+                    "圆柱识别：model[%d] 半径 %s 的圆柱面无法判定内外圆柱，已跳过"
+                    % (model_index, fmt(radius))
+                )
+                continue
+            center3d = origin + axis * ((t_min + t_max) / 2.0)
+            half = length / 2.0
+            raw.append(
+                {
+                    "model": model_index,
+                    "role": role,
+                    "axis": axis,
+                    "center3d": center3d,
+                    "radius": radius,
+                    "axial_range": [-half, half],
+                    "axial_length": length,
+                }
+            )
+        except Exception:
+            failed += 1
+    if failed > 0:
+        warnings.append("圆柱识别：model[%d] 有 %d 个面处理异常，已跳过" % (model_index, failed))
+    return raw
+
+
+def _merge_model_features(features):
+    """同一模型内合并同轴同径且轴向区间相接/重叠的拆面特征。"""
+    merged = []
+    for feature in features:
+        target = None
+        for existing in merged:
+            if existing["role"] != feature["role"]:
+                continue
+            existing_axis = existing["axis"]
+            dot_value = existing_axis.dot(feature["axis"])
+            if abs(dot_value) < CYLINDER_AXIS_PARALLEL_MIN:
+                continue
+            delta = feature["center3d"] - existing["center3d"]
+            perpendicular = delta - existing_axis * delta.dot(existing_axis)
+            if perpendicular.Length > CYLINDER_AXIS_DISTANCE_TOLERANCE:
+                continue
+            if abs(existing["radius"] - feature["radius"]) > CYLINDER_RADIUS_TOLERANCE:
+                continue
+            offset = delta.dot(existing_axis)
+            low, high = existing["axial_range"]
+            if dot_value >= 0:
+                feature_low = offset + feature["axial_range"][0]
+                feature_high = offset + feature["axial_range"][1]
+            else:
+                feature_low = offset - feature["axial_range"][1]
+                feature_high = offset - feature["axial_range"][0]
+            if feature_low > high + CYLINDER_AXIAL_GAP_TOLERANCE:
+                continue
+            if feature_high < low - CYLINDER_AXIAL_GAP_TOLERANCE:
+                continue
+            new_low = min(low, feature_low)
+            new_high = max(high, feature_high)
+            midpoint = (new_low + new_high) / 2.0
+            existing["center3d"] = existing["center3d"] + existing_axis * midpoint
+            existing["axial_range"] = [new_low - midpoint, new_high - midpoint]
+            existing["axial_length"] = new_high - new_low
+            target = existing
+            break
+        if target is None:
+            merged.append(feature)
+    return merged
+
+
+def _project_canvas(view, center, point):
+    projected = view.projectPoint(point)
+    return projected.x - center[0], -(projected.y - center[1])
+
+
+def _circle_end_matches(view, center, geometry, center3d, axis, radius, half):
+    reference = App.Vector(0.0, 0.0, 1.0)
+    if abs(axis.z) > 0.9:
+        reference = App.Vector(1.0, 0.0, 0.0)
+    first = _unit_vector(axis.cross(reference))
+    if first is None:
+        reference = App.Vector(0.0, 1.0, 0.0)
+        first = _unit_vector(axis.cross(reference))
+    if first is None:
+        return False
+    second = _unit_vector(axis.cross(first))
+    if second is None:
+        return False
+    for sign in (-1.0, 1.0):
+        circle_center = center3d + axis * (half * sign)
+        points = []
+        for index in range(CYLINDER_VISIBILITY_SAMPLES):
+            angle = 2.0 * math.pi * index / float(CYLINDER_VISIBILITY_SAMPLES)
+            point = circle_center + first * (radius * math.cos(angle)) + second * (radius * math.sin(angle))
+            points.append(_project_canvas(view, center, point))
+        if _fragment_has_points(points, geometry, CYLINDER_VISIBILITY_TOLERANCE):
+            return True
+    return False
+
+
+def _axis_silhouette_matches(view, center, geometry, center3d, axis, radius, half, view_direction):
+    perpendicular = _unit_vector(axis.cross(view_direction))
+    if perpendicular is None:
+        return False
+    for side in (-1.0, 1.0):
+        line_center = center3d + perpendicular * (radius * side)
+        points = []
+        for index in range(CYLINDER_VISIBILITY_SAMPLES):
+            t = -half + 2.0 * half * index / float(CYLINDER_VISIBILITY_SAMPLES - 1)
+            points.append(_project_canvas(view, center, line_center + axis * t))
+        if not _fragment_has_points(points, geometry, CYLINDER_VISIBILITY_TOLERANCE):
+            return False
+    return True
+
+
+def _centerline_cross(center_x, center_y, half):
+    return [
+        {
+            "from": [round(center_x - half, 4), round(center_y, 4)],
+            "to": [round(center_x + half, 4), round(center_y, 4)],
+        },
+        {
+            "from": [round(center_x, 4), round(center_y - half, 4)],
+            "to": [round(center_x, 4), round(center_y + half, 4)],
+        },
+    ]
+
+
+def _centerline_axis(view, center, center3d, axis, half, extension):
+    start = _project_canvas(view, center, center3d - axis * half)
+    end = _project_canvas(view, center, center3d + axis * half)
+    delta_x = end[0] - start[0]
+    delta_y = end[1] - start[1]
+    length = math.hypot(delta_x, delta_y)
+    if length <= 1e-6:
+        return []
+    unit_x = delta_x / length
+    unit_y = delta_y / length
+    return [
+        {
+            "from": [round(start[0] - unit_x * extension, 4), round(start[1] - unit_y * extension, 4)],
+            "to": [round(end[0] + unit_x * extension, 4), round(end[1] + unit_y * extension, 4)],
+        }
+    ]
+
+
+def detect_cylinders(shapes, view, view_name, center, fragment):
+    """识别全部模型的圆柱特征并按当前视图计算中心线候选与可见性。"""
+    warnings = []
+    geometry = _fragment_geometry(fragment)
+    view_direction = _unit_vector(App.Vector(*DIRECTIONS[view_name][0]))
+    results = []
+    for model_index, shape in enumerate(shapes):
+        raw = _detect_faces(shape, model_index, warnings)
+        features = _merge_model_features(raw)
+        feature_index = 0
+        for feature in features:
+            feature_index += 1
+            axis = feature["axis"]
+            center3d = feature["center3d"]
+            half = feature["axial_length"] / 2.0
+            radius = feature["radius"]
+            center_2d = _project_canvas(view, center, center3d)
+            projected_axis = _project_canvas(view, center, center3d + axis)
+            axis_dx = projected_axis[0] - center_2d[0]
+            axis_dy = projected_axis[1] - center_2d[1]
+            axis_projected_length = math.hypot(axis_dx, axis_dy)
+            axis_2d = (
+                [round(axis_dx / axis_projected_length, 4), round(axis_dy / axis_projected_length, 4)]
+                if axis_projected_length > 1e-6
+                else None
+            )
+            dot_product = abs(axis.dot(view_direction)) if view_direction is not None else 0.0
+            visible = False
+            mode = "oblique"
+            if view_name != "iso":
+                if dot_product >= CYLINDER_AXIS_VIEW_PARALLEL:
+                    mode = "circle"
+                    visible = _circle_end_matches(
+                        view, center, geometry, center3d, axis, radius, half
+                    )
+                elif dot_product <= CYLINDER_AXIS_VIEW_PLANE:
+                    mode = "axis"
+                    visible = _axis_silhouette_matches(
+                        view, center, geometry, center3d, axis, radius, half, view_direction
+                    )
+            centerlines = []
+            retry_centerlines = []
+            if visible and mode == "circle":
+                centerlines = _centerline_cross(center_2d[0], center_2d[1], max(radius + 4.0, 4.0))
+                retry_centerlines = _centerline_cross(center_2d[0], center_2d[1], radius + 2.0)
+            elif visible and mode == "axis":
+                centerlines = _centerline_axis(view, center, center3d, axis, half, 3.0)
+                retry_centerlines = _centerline_axis(view, center, center3d, axis, half, 1.0)
+            results.append(
+                {
+                    "featureId": "m%d-c%d" % (model_index, feature_index),
+                    "model": model_index,
+                    "role": feature["role"],
+                    "axis": [round(axis.x, 6), round(axis.y, 6), round(axis.z, 6)],
+                    "center3d": [round(center3d.x, 4), round(center3d.y, 4), round(center3d.z, 4)],
+                    "diameter": round(2.0 * radius, 4),
+                    "axialLength": round(feature["axial_length"], 4),
+                    "axialRange": [round(feature["axial_range"][0], 4), round(feature["axial_range"][1], 4)],
+                    "center2d": [round(center_2d[0], 4), round(center_2d[1], 4)],
+                    "axis2d": axis_2d,
+                    "centerlines": centerlines,
+                    "retryCenterlines": retry_centerlines,
+                    "visibleInView": visible,
+                }
+            )
+    return results, warnings
+
+
 def build_view_svg(view, shapes, view_name):
     """生成单个视图的独立黑白 SVG 文本与其 manifest 元数据。"""
     bbox, part_bounds = projected_bounds(view, shapes)
@@ -1001,6 +1402,15 @@ def build_view_svg(view, shapes, view_name):
         projected = view.projectPoint(point)
         return projected.x - c_x, -(projected.y - c_y)
 
+    cylinders = []
+    cylinder_warnings = []
+    if DETECT_CYLINDERS:
+        try:
+            cylinders, cylinder_warnings = detect_cylinders(
+                shapes, view, view_name, center, fragment
+            )
+        except Exception as exc:
+            cylinder_warnings.append("圆柱识别失败：%s" % exc)
     canvas_extent = (bbox[0] - c_x, bbox[1] - c_x, -(bbox[3] - c_y), -(bbox[2] - c_y))
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
         project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name
@@ -1037,8 +1447,9 @@ def build_view_svg(view, shapes, view_name):
         "bbox": [round(min_x, 4), round(min_y, 4), round(width, 4), round(height, 4)],
         "anchors": anchors,
         "parts": part_metadata(shapes, part_bounds, center),
-        "warnings": callout_warnings,
+        "warnings": list(callout_warnings) + list(cylinder_warnings),
         "pathOwners": path_owners,
+        "cylinders": cylinders,
     }
 
 
@@ -1115,6 +1526,7 @@ def main():
                 "warnings": meta["warnings"],
                 "pathOwners": meta.get("pathOwners", []),
                 "exploded": meta.get("exploded", False),
+                "cylinders": meta.get("cylinders", []),
             }
         )
 

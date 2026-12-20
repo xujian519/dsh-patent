@@ -68,6 +68,14 @@ const PIN_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-pin.step')
 /** 剖切几何的 fixture：60×30×8 的板，两个 r5 通孔位于 x = ±15（见 generate-section-fixture.py）。 */
 const SECTION_FIXTURE = join(import.meta.dirname, 'fixtures', 'section-holes-plate.step')
 
+/** P1 圆柱识别夹具（见 generate-structure-cylinder-fixtures.py）。 */
+const SLEEVE_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-sleeve.step')
+const COUNTERBORE_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-counterbore.step')
+const STEPPED_SHAFT_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-stepped-shaft.step')
+const BLIND_CUP_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-blind-cup.step')
+const CLOSED_CAVITY_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-closed-cavity.step')
+const TILTED_CYLINDER_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-tilted-cylinder.step')
+
 /**
  * 抽出 SVG 里所有 `<path>` 的绘制点（`M`/`L`/`C`/`Q` 取坐标对，`A` 取终点）。
  * 只用于量投影方向：TechDraw 片段是纯折线/曲线路径，不含 transform。
@@ -661,6 +669,148 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
       rmSync(dir, { recursive: true, force: true })
     }
   }, 180_000)
+
+  it('圆柱识别：通孔/轴角色、可见性门控与斜圆柱精确轴长', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadcylinders-'))
+    try {
+      const renderOnce = async (modelPath: string, views: readonly ('top' | 'front' | 'right' | 'iso')[], showHidden = false) => {
+        const outputDir = join(dir, `${modelPath.split('/').pop() ?? 'm'}-${showHidden ? 'hidden' : 'visible'}`)
+        const result = await renderStructureViews(runtime, {
+          modelPaths: [modelPath],
+          views: [...views],
+          scale: 1,
+          showHidden,
+          callouts: [],
+          figureNumber: 1,
+          outputDir,
+          detectCylinders: true,
+          autoCenterlines: true,
+        }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+        expect(result.ok).toBe(true)
+        if (!result.ok) throw new Error(result.error)
+        return JSON.parse(readFileSync(result.manifestPath, 'utf8')) as {
+          views: {
+            name: string
+            warnings?: string[]
+            cylinders?: {
+              featureId: string
+              role: string
+              center2d: number[] | null
+              axis: number[]
+              diameter: number
+              axialLength: number
+              centerlines: unknown[]
+              visibleInView?: boolean
+            }[]
+          }[]
+        }
+      }
+      const plate = await renderOnce(SECTION_FIXTURE, ['top', 'front', 'right'])
+      const plateTop = plate.views.find(view => view.name === 'top')
+      expect(plateTop?.cylinders?.map(cylinder => cylinder.role)).toEqual(['through_hole', 'through_hole'])
+      expect(plateTop?.cylinders?.map(cylinder => cylinder.diameter)).toEqual([10, 10])
+      expect(plateTop?.cylinders?.map(cylinder => cylinder.center2d?.[0]).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([-15, 15])
+      expect(plateTop?.cylinders?.every(cylinder => cylinder.visibleInView === true && cylinder.centerlines.length === 2)).toBe(true)
+      for (const view of plate.views.filter(view => view.name === 'front' || view.name === 'right')) {
+        expect(view.cylinders).toHaveLength(2)
+        expect(view.cylinders?.every(cylinder => cylinder.visibleInView === false && cylinder.centerlines.length === 0)).toBe(true)
+      }
+      const plateHidden = await renderOnce(SECTION_FIXTURE, ['front'], true)
+      const hiddenCylinders = plateHidden.views[0]?.cylinders ?? []
+      expect(hiddenCylinders.every(cylinder => cylinder.visibleInView === true && cylinder.centerlines.length === 1)).toBe(true)
+
+      const sleeve = await renderOnce(SLEEVE_FIXTURE, ['top'])
+      expect(sleeve.views[0]?.cylinders?.map(cylinder => cylinder.role).sort()).toEqual(['shaft', 'through_hole'])
+      expect(sleeve.views[0]?.cylinders?.map(cylinder => cylinder.diameter).sort((a, b) => a - b)).toEqual([8, 16])
+
+      const counterbore = await renderOnce(COUNTERBORE_FIXTURE, ['top'])
+      const counterboreCylinders = counterbore.views[0]?.cylinders ?? []
+      expect(counterboreCylinders.map(cylinder => cylinder.diameter).sort((a, b) => a - b)).toEqual([6, 12])
+      expect(counterboreCylinders.every(cylinder => cylinder.role === 'through_hole' && cylinder.visibleInView === true)).toBe(true)
+
+      const cup = await renderOnce(BLIND_CUP_FIXTURE, ['front', 'top'])
+      const cupRoles = cup.views.find(view => view.name === 'top')?.cylinders?.map(cylinder => cylinder.role).sort()
+      expect(cupRoles).toEqual(['blind_hole', 'shaft'])
+      expect(cup.views.find(view => view.name === 'top')?.cylinders?.some(cylinder => cylinder.role === 'through_hole')).toBe(false)
+
+      const cavity = await renderOnce(CLOSED_CAVITY_FIXTURE, ['front'])
+      expect(cavity.views[0]?.cylinders).toEqual([])
+      expect(cavity.views[0]?.warnings?.join('\n')).toContain('两侧均有材料')
+
+      const tilted = await renderOnce(TILTED_CYLINDER_FIXTURE, ['front', 'top'])
+      const tiltedFront = tilted.views.find(view => view.name === 'front')?.cylinders?.[0]
+      expect(tiltedFront?.role).toBe('shaft')
+      expect(tiltedFront?.diameter).toBe(8)
+      expect(tiltedFront?.axialLength).toBeCloseTo(20, 4)
+      expect(tiltedFront?.visibleInView).toBe(true)
+      expect(tiltedFront?.centerlines).toHaveLength(1)
+      expect(tilted.views.find(view => view.name === 'top')?.cylinders?.[0]?.visibleInView).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 240_000)
+
+  it('工具端到端：默认自动中心线只画在可见视图，关闭开关不出线但保留识别摘要', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadauto-'))
+    try {
+      const render = (spec: Parameters<typeof renderStructureViews>[1]) =>
+        renderStructureViews(runtime, spec, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      const tool = createGenerateStructureFigureTool({
+        render,
+        enabled: true,
+        outputDir: dir,
+        cwd: dir,
+      })
+      const exec = { signal: new AbortController().signal } as never
+      const on = await tool.execute({
+        model_path: SECTION_FIXTURE,
+        views: ['top', 'front'],
+        persist_index: false,
+        reuse: false,
+      }, exec) as {
+        figures: { paths: string[] }[]
+        cylinderSummary?: { autoCenterlines: boolean; throughHoles: number; diameters: number[]; drawn: number }
+        warnings: string[]
+      }
+      expect(on.cylinderSummary).toMatchObject({
+        autoCenterlines: true,
+        throughHoles: 2,
+        diameters: [10],
+        drawn: 2,
+      })
+      const topSvg = readFileSync(join(dir, 'fig1', 'fig1_top.svg'), 'utf8')
+      const frontSvg = readFileSync(join(dir, 'fig1', 'fig1_front.svg'), 'utf8')
+      expect(topSvg).toContain('data-dsh-role="centerline"')
+      expect(frontSvg).not.toContain('data-dsh-role="centerline"')
+
+      const off = await tool.execute({
+        model_path: SECTION_FIXTURE,
+        views: ['top', 'front'],
+        persist_index: false,
+        reuse: false,
+        auto_centerlines: false,
+      }, exec) as {
+        figures: { manifest: { views: { cylinders?: unknown[] }[] } }[]
+        cylinderSummary?: { autoCenterlines: boolean; throughHoles: number; drawn: number }
+        warnings: string[]
+      }
+      expect(off.cylinderSummary).toMatchObject({ autoCenterlines: false, throughHoles: 2, drawn: 0 })
+      expect(off.figures[0]?.manifest.views[0]?.cylinders).toHaveLength(2)
+      expect(readFileSync(join(dir, 'fig1', 'fig1_top.svg'), 'utf8')).not.toContain('data-dsh-role="centerline"')
+
+      const stepped = await tool.execute({
+        model_path: STEPPED_SHAFT_FIXTURE,
+        views: ['front'],
+        persist_index: false,
+        reuse: false,
+      }, exec) as { figures: { paths: string[] }[]; cylinderSummary?: { shafts: number; drawn: number } }
+      expect(stepped.cylinderSummary).toMatchObject({ shafts: 2, drawn: 1 })
+      const steppedSvg = readFileSync(join(dir, 'fig1', 'fig1_front.svg'), 'utf8')
+      expect(steppedSvg.match(/<g data-dsh-role="centerline"/g)).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 240_000)
 
   afterAll(() => {
     if (outDir !== '') rmSync(outDir, { recursive: true, force: true })

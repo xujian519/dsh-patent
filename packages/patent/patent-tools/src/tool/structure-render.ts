@@ -12,7 +12,9 @@ import { DEFAULT_STRUCTURE_VIEWS, STRUCTURE_NUMERAL_FONT_SIZE } from '../figure/
 import { officeProfile, resolveOffice } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { resolveDrawingStyle } from '../figure/style.ts'
-import { applyStructureCenterlines, applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
+import { applyStructureLineStyle } from '../figure/structure-svg-postprocess.ts'
+import { resolveAutoViewCenterlines, DEFAULT_AUTO_CENTERLINE_TEXT_CLEARANCE_MM } from '../figure/structure-auto-centerlines.ts'
+import type { AutoCenterlineStats } from '../figure/structure-auto-centerlines.ts'
 import { charHeightWarning, measureMinStrokeWidthMm, strokeWidthWarning } from '../figure/compliance.ts'
 import { buildSubmissionPage, submissionRotationWarnings } from '../figure/submission-page.ts'
 import type { SubmissionRotation } from '../figure/submission-page.ts'
@@ -51,6 +53,8 @@ type StructureRun = {
   strokeWidth: number
   /** 隐藏线线型。 */
   hiddenLineStyle: StructureHiddenLineStyle
+  /** 解析后的自动中心线开关（Config default + 单次 input 覆盖）。 */
+  autoCenterlines: boolean
   baseFigure: number
   callouts: StructureCalloutInput[]
   /** 局部放大视图（已归一：base 落在 views 内、半径/倍数为正有限）。 */
@@ -97,6 +101,10 @@ export async function resolveStructureRun(
   const showHidden = input.show_hidden ?? false
   const lineWidthMm = input.line_width_mm
   const hiddenLineStyle = input.hidden_line_style ?? deps.defaultHiddenLineStyle ?? 'solid'
+  const autoCenterlines = input.auto_centerlines ?? deps.defaultAutoCenterlines ?? true
+  if (typeof autoCenterlines !== 'boolean') {
+    throw new PatentToolError('invalid_tool_input', `auto_centerlines 必须是布尔值，收到 ${String(autoCenterlines)}`, { tool: 'generate_structure_figure' })
+  }
   const baseFigure = input.figure_number ?? 1
   if (!Number.isInteger(baseFigure) || baseFigure < 1) {
     throw new PatentToolError('invalid_tool_input', `figure_number 必须是正整数，收到 ${String(input.figure_number)}`, { tool: 'generate_structure_figure' })
@@ -161,6 +169,7 @@ export async function resolveStructureRun(
     strokeWidth: style.style.lineWidthsMm.outline,
     ...(lineWidthMm === undefined ? {} : { lineWidthMm }),
     hiddenLineStyle,
+    autoCenterlines,
     baseFigure,
     callouts,
     details,
@@ -200,6 +209,8 @@ export async function renderStructureFigures(run: StructureRun, signal: AbortSig
       figureNumber,
       outputDir: renderDir,
       strokeWidth: run.strokeWidth,
+      autoCenterlines: run.autoCenterlines,
+      detectCylinders: true,
       signal,
     })
     assertRendered(outcome, 'generate_structure_figure')
@@ -240,28 +251,72 @@ export async function applyViewLineStyles(args: {
 }
 
 /**
- * 中心线后处理：按视图把调用方声明的中心线画成细点划线。
+ * 视图落版缩放（未落版时为 1）：自动中心线的冲突净距在落版后会按该比例缩小，
+ * 预落版检查需要按 `1 / min(1, pageScale)` 放大有效净距。
+ */
+function viewPageScale(run: StructureRun, drawingSvg: string): number {
+  if (run.targetOffice === undefined) return 1
+  const profile = officeProfile(run.targetOffice)
+  const caption = resolveFigureCaption(run.input, { profile, tool: 'generate_structure_figure' })
+  const page = buildSubmissionPage({
+    drawingSvg,
+    profile,
+    ...(caption === undefined ? {} : { caption }),
+    bodyFontSize: STRUCTURE_NUMERAL_FONT_SIZE,
+    rotateDeg: run.rotateDeg,
+  })
+  return page.metrics.pageScale
+}
+
+/**
+ * 中心线后处理：按视图写入手工中心线，并按解析后的开关为可见圆柱特征追加自动中心线。
  *
  * 放在线宽/线型改写之后：中心线不属于 TechDraw 的可见线/隐藏线分组，若先画会被
  * `hidden_line_style=dashed` 一并加上虚线属性，掩盖点划线的长短节奏。
- * 同一条中心线落在同一视图的交付 SVG 里，落版与复核随后照常量测。
- * @param args - the run parameters and the rendered figures.
+ * 去重与冲突降级由共享的 `resolveAutoViewCenterlines` 完成，工具与 PDIR 路径同源。
+ * @param args - the run parameters, rendered figures, and warning sink.
+ * @returns 自动中心线的绘制/缩短/跳过组数统计。
  */
 export async function applyViewCenterlines(args: {
   run: StructureRun
   figures: readonly StructureFigureView[]
-}): Promise<void> {
-  const { centerlines, cwd } = args.run
-  if (centerlines.length === 0) return
-  for (const figure of args.figures) {
+  warnings: string[]
+}): Promise<AutoCenterlineStats> {
+  const { run, figures, warnings } = args
+  const totals: AutoCenterlineStats = { drawn: 0, retried: 0, skipped: 0 }
+  for (const figure of figures) {
     for (const view of figure.manifest.views) {
-      const lines = centerlines.filter(line => line.view === view.name)
-      if (lines.length === 0) continue
-      const path = resolve(cwd, view.path)
-      const applied = applyStructureCenterlines(await readFile(path, 'utf8'), lines)
-      await writeFile(path, applied.svg, 'utf8')
+      const manual = run.centerlines.filter(line => line.view === view.name)
+      const cylinders = view.cylinders ?? []
+      const autoForView = run.autoCenterlines
+        && view.kind === 'view'
+        && view.exploded !== true
+        && view.name !== 'iso'
+        && cylinders.length > 0
+      if (manual.length === 0 && !autoForView) continue
+      const path = resolve(run.cwd, view.path)
+      const original = await readFile(path, 'utf8')
+      const result = resolveAutoViewCenterlines({
+        svg: original,
+        figureNumber: figure.figureNumber,
+        viewName: view.name,
+        viewKind: view.kind,
+        exploded: view.exploded === true,
+        cylinders,
+        manualCenterlines: manual,
+        autoCenterlines: run.autoCenterlines,
+        ...(autoForView
+          ? { textClearanceMm: DEFAULT_AUTO_CENTERLINE_TEXT_CLEARANCE_MM / Math.min(1, viewPageScale(run, original)) }
+          : {}),
+      })
+      warnings.push(...result.warnings)
+      totals.drawn += result.drawn
+      totals.retried += result.retried
+      totals.skipped += result.skipped
+      if (result.svg !== original) await writeFile(path, result.svg, 'utf8')
     }
   }
+  return totals
 }
 
 /**

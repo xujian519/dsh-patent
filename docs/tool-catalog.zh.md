@@ -6762,6 +6762,8 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 
 中心线：centerlines 传 [{view, from:[x,y], to:[x,y]}]，按视图 SVG 自身坐标（毫米，与结果里 manifest 的 bbox 同帧）画细点划线，如轴类件的轴线；坐标可用首次生成返回的 assembly.viewBounds 与 manifest.bbox 定位。中心线在轮廓之上绘制，并随落版一起缩放。
 
+自动中心线：默认开启（取部署配置 structureFigureAutoCenterlines，缺省 true；单次传 auto_centerlines:false 可关闭）。对每个普通视图中实际可见的圆柱特征（通孔、盲孔、轴）自动生成细点划线中心线，不输出任何文字标注；iso、分解图与局部放大视图不画自动线。识别到的圆柱数据始终写入 manifest 并在结果摘要中按物理特征去重报告；关闭画线后仍返回识别数据与摘要。
+
 件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。
 
 装配体：model_paths 传至少两个模型文件时，所有零件投影到同一张图（TechDraw 一次投影处理零件之间的遮挡），callouts[].model 指明该件号属于第几个零件（0 起，对应 model_paths 的顺序），脚本按该零件的真实几何核对锚点确实落在它上面，偏离超过 0.5 毫米即报错；装配体下每个件号都必须写明归属，以免标号指错零件。传入 model_paths 的调用按装配图（mechanical.assembly）取体例，单模型或目录批量按结构线稿（mechanical.structure）取体例。
@@ -6841,6 +6843,10 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
         "solid",
         "dashed"
       ]
+    },
+    "auto_centerlines": {
+      "type": "boolean",
+      "description": "是否自动为视图中可见的圆柱特征画细点划线中心线；缺省取部署配置 structureFigureAutoCenterlines（默认 true），传 false 关闭；识别数据仍会返回"
     },
     "centerlines": {
       "type": "array",

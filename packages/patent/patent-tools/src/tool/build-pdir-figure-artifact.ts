@@ -555,11 +555,19 @@ export function createBuildPdirFigureArtifactTool(
       }
       const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
+      // 投影图型在编译前解析部署默认并写进规范化输入：结果写入 PDIR 载荷随审批绑定，
+      // 旧载荷缺 autoCenterlines 时求解器按 false 保持历史行为。
+      const resolvedFigureInput = isProjectionDrawingType(typeId) && figureInput['auto_centerlines'] === undefined
+        ? {
+          ...figureInput,
+          auto_centerlines: deps.config?.structureFigureAutoCenterlines ?? true,
+        }
+        : figureInput
       const figureNumber = figureNumberFromInput(figureInput)
       const panelSuffix = panelSuffixFromInput(figureInput)
       const capabilities = capabilitiesFor(typeId, deps)
       const projectionSources = isProjectionDrawingType(typeId)
-        ? await resolveProjectionModelSources(figureInput, cwd, 'build_pdir_figure_artifact')
+        ? await resolveProjectionModelSources(resolvedFigureInput, cwd, 'build_pdir_figure_artifact')
         : { resolvedPaths: [], sources: [] }
       const specification = await readSpecification(args.specification, cwd)
       const caseStyleFile = args.case_style_file === undefined
@@ -573,7 +581,7 @@ export function createBuildPdirFigureArtifactTool(
         caseId: args.case_id as CaseId,
         figureNumber,
         ...(panelSuffix === undefined ? {} : { panelSuffix }),
-        figureInput,
+        figureInput: resolvedFigureInput,
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         ...(specification === undefined ? {} : { specification }),
@@ -629,7 +637,7 @@ export function createBuildPdirFigureArtifactTool(
         caseId: args.case_id as CaseId,
         figureNumber,
         ...(panelSuffix === undefined ? {} : { panelSuffix }),
-        figureInput,
+        figureInput: resolvedFigureInput,
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         caseDir,

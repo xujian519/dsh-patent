@@ -208,6 +208,7 @@ export type ProjectionPayloadSemantics = {
   readonly lineWidthMm?: number
   readonly hiddenLineStyle?: StructureHiddenLineStyle
   readonly exploded?: boolean
+  readonly autoCenterlines?: boolean
   readonly callouts: readonly StructureCalloutPayload[]
   readonly details: readonly StructureDetailPayload[]
   readonly centerlines: readonly StructureCenterlinePayload[]
@@ -481,6 +482,7 @@ function projectionPayloadSchema(
           lineWidthMm: { enum: [...STRUCTURE_LINE_WIDTH_SERIES] },
           hiddenLineStyle: { enum: [...STRUCTURE_HIDDEN_LINE_STYLES] },
           exploded: { type: 'boolean' },
+          autoCenterlines: { type: 'boolean' },
           callouts: {
             type: 'array',
             items: {

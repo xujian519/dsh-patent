@@ -71,6 +71,21 @@ describe('buildStructureScript', () => {
     expect(payload.strokeWidth).toBe(0.6)
   })
 
+  it('圆柱识别与自动中心线开关写入 payload；缺省不开启识别', () => {
+    const defaults = extractPayload(buildStructureScript(params()))
+    expect(defaults.detectCylinders).toBe(false)
+    expect(defaults.autoCenterlines).toBe(false)
+    const enabled = extractPayload(buildStructureScript(params({
+      autoCenterlines: true,
+      detectCylinders: true,
+    })))
+    expect(enabled.detectCylinders).toBe(true)
+    expect(enabled.autoCenterlines).toBe(true)
+    const script = buildStructureScript(params({ detectCylinders: true, autoCenterlines: true }))
+    expect(script).toContain('DETECT_CYLINDERS = bool(PARAMS.get("detectCylinders", False))')
+    expect(script).toContain('def detect_cylinders(shapes, view, view_name, center, fragment):')
+  })
+
   it('使用实测存在的 TechDraw API，不使用已知的 1.1.3 破坏 API', () => {
     const script = buildStructureScript(params())
     expect(script).toContain('TechDraw.viewPartAsSvg')

@@ -954,6 +954,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
     ...defined('defaultViews', structureViews),
     ...defined('defaultHiddenLineStyle', wiring.config.figureHiddenLineStyle),
+    ...defined('defaultAutoCenterlines', wiring.config.structureFigureAutoCenterlines),
     targetOffice: wiring.config.figureTargetOffice ?? 'cnipa',
   }))
 }

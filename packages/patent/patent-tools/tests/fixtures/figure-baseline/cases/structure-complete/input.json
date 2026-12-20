@@ -45,5 +45,6 @@
     }
   ],
   "persist_index": false,
-  "reuse": false
+  "reuse": false,
+  "auto_centerlines": false
 }

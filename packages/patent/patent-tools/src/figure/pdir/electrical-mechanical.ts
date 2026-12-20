@@ -856,6 +856,7 @@ type ProjectionInput = {
   readonly lineWidthMm?: number
   readonly hiddenLineStyle?: StructureHiddenLineStyle
   readonly exploded?: boolean
+  readonly autoCenterlines?: boolean
   readonly callouts: readonly StructureCalloutInput[]
   readonly details: ProjectionPayloadSemantics['details']
   readonly centerlines: ProjectionPayloadSemantics['centerlines']
@@ -976,6 +977,7 @@ function readProjection(
   if (assembly && exploded === true && details.length > 0) {
     throw new PdirCompileError('invalid-input', `${typeId} 的 exploded 与 details 不能同时使用`)
   }
+  const autoCenterlines = optionalBoolean(record, 'auto_centerlines', typeId)
   return {
     modelPaths,
     ...(views === undefined ? {} : { views }),
@@ -984,6 +986,7 @@ function readProjection(
     ...(lineWidthMm === undefined ? {} : { lineWidthMm }),
     ...(hiddenLineStyle === undefined ? {} : { hiddenLineStyle }),
     ...(exploded === undefined ? {} : { exploded }),
+    ...(autoCenterlines === undefined ? {} : { autoCenterlines }),
     callouts,
     details,
     centerlines,
@@ -1072,6 +1075,7 @@ function compileProjection(
     ...(structure.lineWidthMm === undefined ? {} : { lineWidthMm: structure.lineWidthMm }),
     ...(structure.hiddenLineStyle === undefined ? {} : { hiddenLineStyle: structure.hiddenLineStyle }),
     ...(structure.exploded === undefined ? {} : { exploded: structure.exploded }),
+    ...(structure.autoCenterlines === undefined ? {} : { autoCenterlines: structure.autoCenterlines }),
     callouts: structure.callouts.map((callout, index): StructureCalloutPayload => ({
       componentId: ids[index] as ComponentId,
       ...(callout.point3d === undefined ? {} : { point3d: callout.point3d }),
@@ -1158,6 +1162,7 @@ function projectProjection(
     ...(projection.lineWidthMm === undefined ? {} : { line_width_mm: projection.lineWidthMm }),
     ...(projection.hiddenLineStyle === undefined ? {} : { hidden_line_style: projection.hiddenLineStyle }),
     ...(projection.exploded === undefined ? {} : { exploded: projection.exploded }),
+    ...(projection.autoCenterlines === undefined ? {} : { auto_centerlines: projection.autoCenterlines }),
     callouts,
     details: projection.details.map(detail => ({
       base: detail.base,

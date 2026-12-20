@@ -61,6 +61,36 @@ export type StructureManifestPart = {
   bounds: number[] | null
 }
 
+/** 结构线稿中识别到的一个圆柱特征（按视图投影后的记录）。 */
+export type StructureManifestCylinder = {
+  /** 视图内特征标识（合并后的特征级唯一标识）；只用于分组、告警与摘要，不代替跨视图几何去重。 */
+  featureId: string
+  /** 所属模型在 `modelPaths` 中的下标；未知时为 null。 */
+  model: number | null
+  /** 特征角色：通孔、盲孔或轴类外圆柱。 */
+  role: 'through_hole' | 'blind_hole' | 'shaft'
+  /** 轴线单位向量（模型坐标）。 */
+  axis: number[]
+  /** 轴线中点（模型坐标，毫米）。 */
+  center3d: number[]
+  /** 圆柱直径（毫米）。 */
+  diameter: number
+  /** 轴向长度（毫米）。 */
+  axialLength: number
+  /** 相对 `center3d`、沿 `axis` 的相对轴向区间。 */
+  axialRange: number[]
+  /** 投影中心（画布帧，y 向下，与 `bbox`/`anchors.point2d` 同帧）。 */
+  center2d: number[] | null
+  /** 轴线在画布帧的投影方向（单位向量；轴近似垂直视图或退化时为 null）。 */
+  axis2d: number[] | null
+  /** 初始中心线候选（画布帧线段）。 */
+  centerlines: { from: number[]; to: number[] }[]
+  /** 冲突重试中心线候选（画布帧线段）。 */
+  retryCenterlines: { from: number[]; to: number[] }[]
+  /** 该特征在本视图是否具备可见投影几何（不可见时即使有识别数据也不画自动中心线）。 */
+  visibleInView?: boolean
+}
+
 /** manifest 中单个视图条目（`kind` 区分普通投影视图与局部放大视图）。 */
 export type StructureManifestView = {
   name: string
@@ -76,6 +106,8 @@ export type StructureManifestView = {
   warnings?: string[]
   /** 该视图是否为分解图（逐件 HLR + 沿装配轴排布）；旧版 manifest 无此字段。 */
   exploded?: boolean
+  /** 识别到的圆柱特征；旧版 manifest 无此字段（新渲染普通视图恒为数组，可能为空）。 */
+  cylinders?: StructureManifestCylinder[]
   /** 放大视图的基视图名（仅 `kind='detail'`）。 */
   base?: string
   /** 放大视图的窗口圆心（模型 3D 坐标，仅 `kind='detail'`）。 */
@@ -149,6 +181,37 @@ const STRUCTURE_MANIFEST_PART_SCHEMA = {
   },
 } as const
 
+/** One manifest centerline segment schema. */
+const STRUCTURE_MANIFEST_CENTERLINE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    from: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    to: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+  },
+} as const
+
+/** One manifest cylinder feature schema. */
+const STRUCTURE_MANIFEST_CYLINDER_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    featureId: { type: 'string', required: true },
+    model: { oneOf: [{ type: 'integer' }, { type: 'null' }], required: true },
+    role: { type: 'string', required: true, enum: ['through_hole', 'blind_hole', 'shaft'] },
+    axis: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    center3d: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    diameter: { type: 'number', required: true },
+    axialLength: { type: 'number', required: true },
+    axialRange: { ...MANIFEST_NUMBER_ARRAY_SCHEMA, required: true },
+    center2d: { oneOf: [{ ...MANIFEST_NUMBER_ARRAY_SCHEMA }, { type: 'null' }], required: true },
+    axis2d: { oneOf: [{ ...MANIFEST_NUMBER_ARRAY_SCHEMA }, { type: 'null' }], required: true },
+    centerlines: { type: 'array', required: true, items: STRUCTURE_MANIFEST_CENTERLINE_SCHEMA },
+    retryCenterlines: { type: 'array', required: true, items: STRUCTURE_MANIFEST_CENTERLINE_SCHEMA },
+    visibleInView: { type: 'boolean' },
+  },
+} as const
+
 /** One manifest view schema. */
 const STRUCTURE_MANIFEST_VIEW_SCHEMA = {
   type: 'object',
@@ -163,6 +226,7 @@ const STRUCTURE_MANIFEST_VIEW_SCHEMA = {
     parts: { type: 'array', items: STRUCTURE_MANIFEST_PART_SCHEMA },
     warnings: MANIFEST_STRING_ARRAY_SCHEMA,
     exploded: { type: 'boolean' },
+    cylinders: { type: 'array', items: STRUCTURE_MANIFEST_CYLINDER_SCHEMA },
     base: { type: 'string' },
     center3d: MANIFEST_NUMBER_ARRAY_SCHEMA,
     radiusMm: { type: 'number' },
@@ -258,6 +322,12 @@ export type GenerateStructureFigureInput = {
   line_width_mm?: number
   /** 隐藏线线型：`solid`（缺省，FreeCAD 原始实线）或 `dashed`。 */
   hidden_line_style?: StructureHiddenLineStyle
+  /**
+   * 是否自动为可见的圆柱特征画细点划线中心线。缺省取部署配置
+   * `structureFigureAutoCenterlines`（默认 true）；传 false 关闭，图面与未启用时一致；
+   * 识别到的 `cylinders[]` 数据仍始终写入 manifest。
+   */
+  auto_centerlines?: boolean
   /**
    * 分解图：沿装配轴把零件拉开成一维串后逐件投影（零件之间互不遮挡）。
    * 需要 `model_paths` 传至少两个零件；视图视线不得与装配轴近乎平行。
@@ -358,6 +428,23 @@ const ASSEMBLY_SCHEMA = {
   },
 } as const
 
+/** 圆柱特征识别摘要 schema（仅本次渲染 manifest 带 `cylinders` 字段时输出）。 */
+const CYLINDER_SUMMARY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  description: '跨视图按物理特征几何去重后的圆柱识别摘要；旧版录制 manifest 无 cylinders 时省略',
+  properties: {
+    autoCenterlines: { type: 'boolean', required: true },
+    throughHoles: { type: 'integer', required: true },
+    blindHoles: { type: 'integer', required: true },
+    shafts: { type: 'integer', required: true },
+    diameters: { type: 'array', required: true, items: { type: 'number' } },
+    drawn: { type: 'integer', required: true },
+    skipped: { type: 'integer', required: true },
+    retried: { type: 'integer', required: true },
+  },
+} as const
+
 /** Output schema of `generate_structure_figure`; the exported output type is inferred from it. */
 export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
   type: 'object',
@@ -380,6 +467,8 @@ export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
         },
       },
     },
+    /** 圆柱特征识别摘要（仅当新渲染 manifest 含 cylinders 字段时给出）。 */
+    cylinderSummary: CYLINDER_SUMMARY_SCHEMA,
     /** 附图说明文字（「图N是…的结构示意图」，可直接落说明书）。 */
     figureDescription: { type: 'string', required: true },
     /** 逐视图的落版与尺寸核算结果（给定 target_office 时）。 */
@@ -453,6 +542,11 @@ export type GenerateStructureFigureDeps = {
   defaultViews?: readonly StructureViewName[]
   /** 隐藏线线型默认（Config.figureHiddenLineStyle）；单次调用的 `hidden_line_style` 优先。 */
   defaultHiddenLineStyle?: StructureHiddenLineStyle
+  /**
+   * 自动中心线默认（Config.structureFigureAutoCenterlines，默认 true）；单次调用的
+   * `auto_centerlines` 优先。
+   */
+  defaultAutoCenterlines?: boolean
   /**
    * 渲染复核门禁（Config.figureFailOnRenderFindings）：为 true 时任一视图的复核
    * 发现除 `not-measured` 外的问题即判本次生成失败，已写入的视图保留供修正；

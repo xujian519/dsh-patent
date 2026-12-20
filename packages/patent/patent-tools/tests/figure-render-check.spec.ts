@@ -367,6 +367,17 @@ describe('checkFigureRendering 点划线被实线覆盖', () => {
     expect(report.findings).toEqual([])
   })
 
+  it('连续折线被离散成首尾相接的短段与长段时不误判为被覆盖的点划线', () => {
+    const points = ['20,4']
+    for (let index = 0; index < 12; index += 1) {
+      const start = 4 + index * 3
+      points.push(`20,${String(start + 0.5)}`)
+      points.push(`20,${String(start + 3)}`)
+    }
+    const report = checkFigureRendering(svg(`<path d="M${points.join(' L')}" stroke-width="0.5"/>`))
+    expect(report.findings).toEqual([])
+  })
+
   it('零件轮廓的零碎短边不被误判为点划线', () => {
     // 一行里只有轮廓边：两条长边 + 四条短边，跨度足够但没有 3 个「点」。
     const report = checkFigureRendering(svg([
@@ -2101,5 +2112,40 @@ describe('缩印样张：人工确认绑定与四态聚合', () => {
     expect(emptyReport.findings).toEqual([])
     expect(emptyReport.assessmentIssues).toEqual([])
     expect(emptyReport.summary).toContain('逐项量测通过')
+  })
+})
+
+describe('中心线冲突判据：centerline-crosses-leader 与 centerline-overlap', () => {
+  it('中心线穿过引线时报 centerline-crosses-leader', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline"><line x1="20" y1="20" x2="80" y2="20" stroke-width="0.13"/></g>',
+      '<line x1="50" y1="10" x2="50" y2="30" stroke="#000000" stroke-width="0.3" data-dsh-role="leader" data-annotation-id="a"/>',
+    ].join('\n')))
+    expect(report.findings.map(finding => finding.check)).toContain('centerline-crosses-leader')
+  })
+
+  it('中心线压入端子符号时报 centerline-crosses-leader', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline"><line x1="20" y1="20" x2="80" y2="20" stroke-width="0.13"/></g>',
+      '<circle cx="50" cy="20" r="1.5" fill="#000000" stroke="none" data-dsh-role="terminal"/>',
+    ].join('\n')))
+    expect(report.findings.map(finding => finding.check)).toContain('centerline-crosses-leader')
+  })
+
+  it('中心线与已有实线共线重叠时报 centerline-overlap（不依赖点划签名阈值）', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline"><line x1="20" y1="20" x2="60" y2="20" stroke-width="0.13"/></g>',
+      '<line x1="30" y1="20" x2="50" y2="20" stroke="#000000" stroke-width="0.35"/>',
+    ].join('\n')))
+    expect(report.findings.map(finding => finding.check)).toContain('centerline-overlap')
+  })
+
+  it('普通圆孔中心线穿过圆轮廓不误报中心线冲突', () => {
+    const report = checkFigureRendering(svg([
+      '<g data-dsh-role="centerline"><line x1="20" y1="20" x2="80" y2="20" stroke-width="0.13"/></g>',
+      '<g data-dsh-role="centerline"><line x1="50" y1="-10" x2="50" y2="50" stroke-width="0.13"/></g>',
+      '<circle cx="50" cy="20" r="6" stroke="#000000" stroke-width="0.35"/>',
+    ].join('\n')))
+    expect(report.findings.filter(finding => finding.check.startsWith('centerline-'))).toEqual([])
   })
 })

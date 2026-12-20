@@ -271,6 +271,7 @@ export async function readManifest(manifestPath: string): Promise<StructureManif
   }
   for (const view of parsed.views) assertManifestParts(view, parsed.modelPaths)
   for (const view of parsed.views) assertManifestAnchorVisibility(view)
+  for (const view of parsed.views) assertManifestCylinders(view, parsed.modelPaths)
   for (const view of parsed.views) {
     if (view.warnings === undefined) continue
     if (!Array.isArray(view.warnings) || !view.warnings.every(note => typeof note === 'string')) {
@@ -283,6 +284,11 @@ export async function readManifest(manifestPath: string): Promise<StructureManif
 /** 有限数判断（manifest 是脚本产物，数值合法性只在读回时核对一次）。 */
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
+}
+
+/** 有限数值数组判断。 */
+function isFiniteNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isFiniteNumber)
 }
 
 /** JSON 对象判断：视图条目在解析后仍是未知值，先确认形状再读字段。 */
@@ -324,6 +330,9 @@ function assertManifestParts(view: StructureManifestView, modelPaths: readonly s
 /** manifest 锚点允许的逐视图可见性取值。 */
 const ANCHOR_VISIBILITIES: readonly StructureAnchorVisibility[] = ['visible', 'occluded', 'not_assessed']
 
+/** manifest 圆柱角色允许取值。 */
+const CYLINDER_ROLES: readonly string[] = ['through_hole', 'blind_hole', 'shaft']
+
 /**
  * 核对 manifest 锚点的可见性取值。
  *
@@ -336,6 +345,71 @@ function assertManifestAnchorVisibility(view: StructureManifestView): void {
     const visibility = anchor.visibility
     if (visibility === undefined || ANCHOR_VISIBILITIES.includes(visibility)) continue
     throw new PatentToolError('tool_execution_failed', `manifest 视图 ${view.name} 的锚点 ${anchor.numeral} visibility 非法：${visibility}`, { tool: 'generate_structure_figure' })
+  }
+}
+
+/**
+ * 核对一个视图的圆柱识别数据；旧版 manifest 没有 `cylinders` 字段时跳过。
+ *
+ * 这些字段由渲染脚本写出并直接驱动自动中心线与摘要，非法值会让分组/去重算错，
+ * 故在读回这一处 fail-loud。
+ * @param view - 待核对视图。
+ * @param modelPaths - 本次渲染的模型文件列表（`model` 的合法上界）。
+ */
+function assertManifestCylinders(view: StructureManifestView, modelPaths: readonly string[]): void {
+  if (view.cylinders === undefined) return
+  const where = `manifest 视图 ${view.name} 的 cylinders`
+  if (!Array.isArray(view.cylinders)) {
+    throw new PatentToolError('tool_execution_failed', `${where} 不是数组`, { tool: 'generate_structure_figure' })
+  }
+  for (const [index, cylinder] of view.cylinders.entries()) {
+    const item = `${where}[${String(index)}]`
+    if (typeof cylinder.featureId !== 'string' || cylinder.featureId.trim() === '') {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 featureId 必须是非空字符串`, { tool: 'generate_structure_figure' })
+    }
+    if (cylinder.model !== null
+      && (!Number.isInteger(cylinder.model) || cylinder.model < 0 || cylinder.model >= modelPaths.length)) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 model 下标非法：${String(cylinder.model)}`, { tool: 'generate_structure_figure' })
+    }
+    if (!CYLINDER_ROLES.includes(cylinder.role)) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 role 非法：${cylinder.role}`, { tool: 'generate_structure_figure' })
+    }
+    if (!isFiniteNumberArray(cylinder.axis) || cylinder.axis.length !== 3) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 axis 必须是三个有限数`, { tool: 'generate_structure_figure' })
+    }
+    if (!isFiniteNumberArray(cylinder.center3d) || cylinder.center3d.length !== 3) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 center3d 必须是三个有限数`, { tool: 'generate_structure_figure' })
+    }
+    if (!isFiniteNumber(cylinder.diameter) || cylinder.diameter <= 0) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 diameter 必须是正有限数`, { tool: 'generate_structure_figure' })
+    }
+    if (!isFiniteNumber(cylinder.axialLength) || cylinder.axialLength <= 0) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 axialLength 必须是正有限数`, { tool: 'generate_structure_figure' })
+    }
+    if (!isFiniteNumberArray(cylinder.axialRange) || cylinder.axialRange.length !== 2) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 axialRange 必须是两个有限数`, { tool: 'generate_structure_figure' })
+    }
+    if (cylinder.center2d !== null && (!isFiniteNumberArray(cylinder.center2d) || cylinder.center2d.length !== 2)) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 center2d 必须是 null 或两个有限数`, { tool: 'generate_structure_figure' })
+    }
+    if (cylinder.axis2d !== null && (!isFiniteNumberArray(cylinder.axis2d) || cylinder.axis2d.length !== 2)) {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 axis2d 必须是 null 或两个有限数`, { tool: 'generate_structure_figure' })
+    }
+    for (const field of ['centerlines', 'retryCenterlines'] as const) {
+      const lines = cylinder[field]
+      if (!Array.isArray(lines)) {
+        throw new PatentToolError('tool_execution_failed', `${item} 的 ${field} 必须是数组`, { tool: 'generate_structure_figure' })
+      }
+      for (const [lineIndex, line] of lines.entries()) {
+        const lineWhere = `${item}.${field}[${String(lineIndex)}]`
+        if (!isFiniteNumberArray(line.from) || line.from.length !== 2 || !isFiniteNumberArray(line.to) || line.to.length !== 2) {
+          throw new PatentToolError('tool_execution_failed', `${lineWhere} 的 from/to 必须是两个有限数`, { tool: 'generate_structure_figure' })
+        }
+      }
+    }
+    if (cylinder.visibleInView !== undefined && typeof cylinder.visibleInView !== 'boolean') {
+      throw new PatentToolError('tool_execution_failed', `${item} 的 visibleInView 必须是布尔值`, { tool: 'generate_structure_figure' })
+    }
   }
 }
 

@@ -1,0 +1,21 @@
+{
+  "model_path": "<fixtures>/structure-sleeve.step",
+  "views": [
+    "top",
+    "front"
+  ],
+  "callouts": [
+    {
+      "numeral": "100",
+      "point3d": [
+        4,
+        0,
+        20
+      ],
+      "label": "内孔",
+      "model": 0
+    }
+  ],
+  "persist_index": false,
+  "reuse": false
+}

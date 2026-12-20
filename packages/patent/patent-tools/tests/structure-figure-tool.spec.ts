@@ -74,6 +74,8 @@ type RenderOpts = {
   viewWarnings?: unknown
   /** 锚点逐视图可见性的覆盖值：合法的三态，或读回时应拒绝的非法值。 */
   anchorVisibility?: unknown
+  /** 视图级圆柱识别数据；undefined 时 manifest 不带 cylinders 字段（模拟旧录制产物）。 */
+  cylinders?: unknown
 }
 
 type MockRenderer = { render: (spec: StructureRenderSpec) => Promise<StructureRenderOutcome>; calls: StructureRenderSpec[] }
@@ -120,6 +122,7 @@ function okRenderer(opts: RenderOpts = {}): MockRenderer {
           })),
           // undefined 在 JSON.stringify 时被丢弃，正好模拟没有该字段的旧版 manifest。
           parts,
+          ...(opts.cylinders === undefined ? {} : { cylinders: opts.cylinders }),
           warnings: opts.viewWarnings,
         }
       })
@@ -1625,6 +1628,210 @@ describe('generate_structure_figure 中心线与部署线型', () => {
         hidden_line_style: 'solid',
       }, { defaultHiddenLineStyle: 'dashed' })
       expect(readFileSync(join(solid.outDir, 'fig1', 'fig1_iso.svg'), 'utf8')).not.toContain('stroke-dasharray')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('generate_structure_figure 自动中心线', () => {
+  const SHAPED_SVG = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 60 60" width="60mm" height="60mm">',
+    '<g fill="none" stroke="#000000" stroke-width="0.7"><path d=" M -20 12 L 20 12 " /></g>',
+    '</svg>',
+  ].join('')
+  const CYLINDER = {
+    featureId: 'm0-c1',
+    model: 0,
+    role: 'through_hole',
+    axis: [0, 0, 1],
+    center3d: [0, 0, 4],
+    diameter: 10,
+    axialLength: 8,
+    axialRange: [-4, 4],
+    center2d: [0, 0],
+    axis2d: null,
+    centerlines: [
+      { from: [-9, 0], to: [9, 0] },
+      { from: [0, -9], to: [0, 9] },
+    ],
+    retryCenterlines: [
+      { from: [-7, 0], to: [7, 0] },
+      { from: [0, -7], to: [0, 7] },
+    ],
+    visibleInView: true,
+  }
+  type AutoDeps = { defaultAutoCenterlines?: boolean }
+
+  async function run(
+    dir: string,
+    args: Record<string, unknown>,
+    options: { deps?: AutoDeps; cylinders?: unknown; svg?: string } = {},
+  ) {
+    const outDir = join(dir, 'figs')
+    const renderer = okRenderer({
+      svg: options.svg ?? SHAPED_SVG,
+      ...(options.cylinders === undefined ? {} : { cylinders: options.cylinders }),
+    })
+    const tool = createGenerateStructureFigureTool({
+      render: renderer.render,
+      enabled: true,
+      outputDir: outDir,
+      cwd: dir,
+      ...(options.deps ?? {}),
+    })
+    const ctx = await ctxWith(tool)
+    const result = await execute(ctx, 'generate_structure_figure', args, 's-auto') as {
+      isError: boolean
+      content: { type: string; text?: string }[]
+      value: {
+        warnings: string[]
+        cylinderSummary?: {
+          autoCenterlines: boolean
+          throughHoles: number
+          blindHoles: number
+          shafts: number
+          diameters: number[]
+          drawn: number
+          skipped: number
+          retried: number
+        }
+        paths: string[]
+      }
+    }
+    return { result, outDir, calls: renderer.calls }
+  }
+
+  it('默认开启：传参透传、画自动中心线、摘要与渲染文本齐全', async () => {
+    const dir = tempDir()
+    try {
+      const { result, outDir, calls } = await run(dir, {
+        model_path: writeModel(dir, 'plate.step'),
+        views: ['top'],
+        persist_index: false,
+      }, { cylinders: [CYLINDER] })
+      expect(result.isError).toBe(false)
+      expect(calls[0]?.autoCenterlines).toBe(true)
+      expect(calls[0]?.detectCylinders).toBe(true)
+      expect(readFileSync(join(outDir, 'fig1', 'fig1_top.svg'), 'utf8')).toContain('data-dsh-role="centerline"')
+      expect(result.value.cylinderSummary).toEqual({
+        autoCenterlines: true,
+        throughHoles: 1,
+        blindHoles: 0,
+        shafts: 0,
+        diameters: [10],
+        drawn: 1,
+        retried: 0,
+        skipped: 0,
+      })
+      const rendered = result.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+      expect(rendered).toContain('通孔 1')
+      expect(rendered).toContain('直径 Ø10')
+      expect(rendered).toContain('自动中心线：绘制 1 组')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('部署默认关闭与单次覆盖：关闭时不出自动线但仍返回识别摘要并提示未开启', async () => {
+    const dir = tempDir()
+    try {
+      const model = writeModel(dir, 'plate.step')
+      const disabled = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        reuse: false,
+      }, { deps: { defaultAutoCenterlines: false }, cylinders: [CYLINDER] })
+      expect(disabled.calls[0]?.autoCenterlines).toBe(false)
+      const disabledSvg = readFileSync(join(disabled.outDir, 'fig1', 'fig1_top.svg'), 'utf8')
+      expect(disabledSvg).not.toContain('data-dsh-role="centerline"')
+      expect(disabled.result.value.cylinderSummary).toMatchObject({ autoCenterlines: false, throughHoles: 1, drawn: 0 })
+      const disabledText = disabled.result.content.map(block => block.text ?? '').join('')
+      expect(disabledText).toContain('检测到 1 个圆柱特征，未开启自动中心线')
+
+      const override = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        auto_centerlines: true,
+      }, { deps: { defaultAutoCenterlines: false }, cylinders: [CYLINDER], svg: SHAPED_SVG })
+      expect(override.calls[0]?.autoCenterlines).toBe(true)
+      expect(readFileSync(join(override.outDir, 'fig1', 'fig1_top.svg'), 'utf8')).toContain('data-dsh-role="centerline"')
+
+      const explicitOff = await run(dir, {
+        model_path: model,
+        views: ['top'],
+        persist_index: false,
+        auto_centerlines: false,
+      }, { deps: { defaultAutoCenterlines: true }, cylinders: [CYLINDER], svg: SHAPED_SVG })
+      expect(explicitOff.calls[0]?.autoCenterlines).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('旧 manifest 无 cylinders：不产出摘要、不写自动线、不加新告警', async () => {
+    const dir = tempDir()
+    try {
+      const { result, outDir } = await run(dir, {
+        model_path: writeModel(dir, 'old.step'),
+        views: ['top'],
+        persist_index: false,
+      })
+      expect(result.value.cylinderSummary).toBeUndefined()
+      const svg = readFileSync(join(outDir, 'fig1', 'fig1_top.svg'), 'utf8')
+      expect(svg).not.toContain('data-dsh-role="centerline"')
+      expect(result.content.map(block => block.text ?? '').join('')).not.toContain('自动中心线')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('跨视图同一物理特征只计一次', async () => {
+    const dir = tempDir()
+    try {
+      const { result } = await run(dir, {
+        model_path: writeModel(dir, 'plate.step'),
+        views: ['front', 'top'],
+        persist_index: false,
+      }, { cylinders: [CYLINDER] })
+      expect(result.value.cylinderSummary).toMatchObject({ throughHoles: 1, diameters: [10] })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('manifest cylinders 非法字段 fail loud', async () => {
+    const dir = tempDir()
+    try {
+      const bad = { ...CYLINDER, axialRange: [0] }
+      const { result } = await run(dir, {
+        model_path: writeModel(dir, 'bad.step'),
+        views: ['top'],
+        persist_index: false,
+      }, { cylinders: [bad] })
+      expect(result.isError).toBe(true)
+      expect(result.content.map(block => block.text ?? '').join('')).toContain('axialRange 必须是两个有限数')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('复用键区分解析后的 autoCenterlines，切换开关不会命中旧收据', async () => {
+    const dir = tempDir()
+    try {
+      const model = writeModel(dir, 'reuse.step')
+      const renderer = okRenderer({ svg: SHAPED_SVG, cylinders: [CYLINDER] })
+      const tool = createGenerateStructureFigureTool({
+        render: renderer.render,
+        enabled: true,
+        outputDir: join(dir, 'figs'),
+        cwd: dir,
+      })
+      await tool.execute({ model_path: model, views: ['top'], persist_index: false, auto_centerlines: true }, exec)
+      await tool.execute({ model_path: model, views: ['top'], persist_index: false, auto_centerlines: false }, exec)
+      expect(renderer.calls).toHaveLength(2)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

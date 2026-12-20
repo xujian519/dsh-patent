@@ -2,17 +2,20 @@
   "artifactRefs": 6107,
   "artifactRefsFound": 5132,
   "artifactRefsNotFound": 975,
-  "contentAddressedUniqueBytes": 5155157963,
+  "contentAddressedUniqueBytes": 5155181104,
+  "directlyExcludedFiles": 251,
   "duplicateBytes": 639187686,
   "duplicateFiles": 8113,
-  "excludedDirectories": 214,
-  "excludedFiles": 244,
-  "includedBytes": 5794345649,
-  "includedFiles": 31146,
+  "excludedBytes": 6136101059,
+  "excludedDirectories": 3604,
+  "excludedFiles": 22653,
+  "includedBytes": 5794368790,
+  "includedFiles": 31151,
   "logsWithStructuredEntries": 147,
   "logsWithoutStructuredEntries": 28,
   "matterLogBytes": 7284433,
   "matterLogs": 175,
+  "prunedDirectoryFiles": 22402,
   "scannerVersion": 1,
   "structuredEntries": 1629,
   "supersedeRefs": 1055,
@@ -21,7 +24,7 @@
   "topExtensions": [
     [
       "md",
-      7584
+      7589
     ],
     [
       "png",
@@ -68,5 +71,11 @@
       289
     ]
   ],
+  "unreadableFiles": 0,
+  "unreadableMatterLogs": 0,
+  "validation": {
+    "failures": [],
+    "passed": true
+  },
   "workbenchManifests": 6
 }

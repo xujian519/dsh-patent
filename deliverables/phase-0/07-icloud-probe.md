@@ -31,12 +31,14 @@ swift deliverables/phase-0/icloud-probe/probe.swift "$HOME/Library/Mobile Docume
 | 协调重命名 | 成功 |
 | 重命名后仍是 iCloud 项目 | 是 |
 | 清理合成目录 | 成功 |
+| 探针自检 | 通过，关键能力失败时退出码非零 |
 
 ## 结论
 
 - 普通用户选择的 iCloud Drive 路径可以被原生文件协调接口识别，基本写入、回读和重命名在当前机器可用。
 - 等待 30 秒后文件仍未报告 uploaded，同时也不报告 uploading。界面不能把“uploading=false”或“本机文件存在”解释为其他设备已经同步，也不能把“尚未上传”当作写入失败。
 - uploaded=false 的具体原因可能包括系统排队、同步延迟、账号或服务状态；本次只记录观察，不归因。
+- 探针只把目录创建、协调写入、回读一致、iCloud 识别、协调重命名和清理作为关键断言；uploaded=false 是允许保留的观察值，不使探针失败。
 
 ## 尚未实测
 

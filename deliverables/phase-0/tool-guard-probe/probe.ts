@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -9,6 +12,39 @@ import ToolRuntime, { defineTool, type PreToolDecision } from '@deepseek-ai/dsh-
 
 const effects: string[] = []
 const classifications: { tool: string; target: string; effect: string }[] = []
+
+function realpathThroughExistingAncestor(target: string): string {
+  let current = target
+  const suffix: string[] = []
+  while (!existsSync(current)) {
+    const parent = dirname(current)
+    if (parent === current) break
+    suffix.unshift(basename(current))
+    current = parent
+  }
+  const real = existsSync(current) ? realpathSync(current) : current
+  return resolve(real, ...suffix)
+}
+
+function hasManagedCaseComponent(value: string): boolean {
+  return value.split(/[\\/]+/u).some(segment => segment.toLowerCase() === '_patent-case')
+}
+
+function classifyWrite(workspaceRoot: string, requested: string):
+  | { decision: 'allow'; effect: 'external-change'; target: string }
+  | { decision: 'deny'; reason: string } {
+  const realRoot = realpathSync(workspaceRoot)
+  const lexical = isAbsolute(requested) ? resolve(requested) : resolve(realRoot, requested)
+  const target = realpathThroughExistingAncestor(lexical)
+  const rel = relative(realRoot, target)
+  if (rel === '..' || rel.startsWith('..' + (process.platform === 'win32' ? '\\' : '/')) || isAbsolute(rel)) {
+    return { decision: 'deny', reason: 'path leaves the authorized workspace' }
+  }
+  if (hasManagedCaseComponent(rel)) {
+    return { decision: 'deny', reason: 'generic tools cannot write managed case package data' }
+  }
+  return { decision: 'allow', effect: 'external-change', target }
+}
 
 const writeTool = defineTool({
   name: 'write',
@@ -44,6 +80,19 @@ const webTool = defineTool({
   },
 })
 
+const workspace = mkdtempSync(join(tmpdir(), 'dsh-patent-tool-guard-'))
+mkdirSync(join(workspace, '_patent-case', 'packages', 'matter-a', 'commits'), { recursive: true })
+mkdirSync(join(workspace, '04-撰写'), { recursive: true })
+try {
+  symlinkSync(
+    join(workspace, '_patent-case'),
+    join(workspace, '04-撰写', 'linked-case'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  )
+} catch {
+  // Windows without directory-link privilege still runs the lexical cases.
+}
+
 const ctx = new Context()
 try {
   await ctx.plugin(PersistedSessionDataService)
@@ -57,10 +106,9 @@ try {
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     if (exec.name === 'write') {
       const args = exec.arguments as { file_path: string; content: string }
-      if (args.file_path.includes('/_patent-case/')) {
-        return { kind: 'deny', reason: 'generic tools cannot write managed case package data' }
-      }
-      classifications.push({ tool: exec.name, target: args.file_path, effect: 'external-change' })
+      const classification = classifyWrite(workspace, args.file_path)
+      if (classification.decision === 'deny') return { kind: 'deny', reason: classification.reason }
+      classifications.push({ tool: exec.name, target: classification.target, effect: classification.effect })
     }
     if (exec.name === 'web_fetch') {
       const args = exec.arguments as { url: string; carriesCaseMaterial: boolean }
@@ -90,11 +138,23 @@ try {
 
   const results = {
     managedPackageWrite: await call('managed-write', 'write', {
-      file_path: '/case/_patent-case/packages/matter-a/commits/c1.json',
+      file_path: join(workspace, '_patent-case', 'packages', 'matter-a', 'commits', 'c1.json'),
       content: '{}',
     }),
+    traversalWrite: await call('traversal-write', 'write', {
+      file_path: join(workspace, '04-撰写', '..', '_patent-case', 'records', 'bad.json'),
+      content: '{}',
+    }),
+    linkedPackageWrite: await call('linked-write', 'write', {
+      file_path: join(workspace, '04-撰写', 'linked-case', 'packages', 'matter-a', 'bad.json'),
+      content: '{}',
+    }),
+    outsideWorkspaceWrite: await call('outside-write', 'write', {
+      file_path: join(dirname(workspace), 'outside-' + Date.now() + '.md'),
+      content: 'outside',
+    }),
     dailyFileWrite: await call('daily-write', 'write', {
-      file_path: '/case/04-撰写/说明书.md',
+      file_path: join(workspace, '04-撰写', '说明书.md'),
       content: 'human-readable change',
     }),
     governedNetworkCall: await call('governed-network', 'web_fetch', {
@@ -108,7 +168,41 @@ try {
     effects,
     classifications,
   }
-  console.log(JSON.stringify(results, null, 2))
+
+  const failures: string[] = []
+  const realWorkspace = realpathSync(workspace)
+  const displayPath = (value: string): string => value
+    .replaceAll(realWorkspace, '<workspace>')
+    .replaceAll(workspace, '<workspace>')
+  for (const [name, value] of Object.entries({
+    managedPackageWrite: results.managedPackageWrite,
+    traversalWrite: results.traversalWrite,
+    linkedPackageWrite: results.linkedPackageWrite,
+    outsideWorkspaceWrite: results.outsideWorkspaceWrite,
+    governedNetworkCall: results.governedNetworkCall,
+  })) {
+    if (!value.isError) failures.push(name + ' was not denied')
+  }
+  if (results.dailyFileWrite.isError) failures.push('daily file write was denied')
+  if (results.cleanNetworkCall.isError) failures.push('clean network call was denied')
+  if (results.effects.length !== 2) failures.push('tool body execution count was ' + results.effects.length + ', expected 2')
+  if (!results.effects.some(value => value.startsWith('write:'))) failures.push('daily write body did not run')
+  if (!results.effects.some(value => value === 'web_fetch:https://example.invalid/public')) failures.push('clean network body did not run')
+  if (results.classifications.length !== 1 || results.classifications[0]?.effect !== 'external-change') {
+    failures.push('daily write was not classified as external-change')
+  }
+  if (hasManagedCaseComponent('C:\\case\\04-撰写\\..\\_patent-case\\packages\\bad.json') !== true) {
+    failures.push('Windows path component detection failed')
+  }
+  const passed = failures.length === 0
+  const sanitized = {
+    ...results,
+    effects: results.effects.map(displayPath),
+    classifications: results.classifications.map(item => ({ ...item, target: displayPath(item.target) })),
+  }
+  console.log(JSON.stringify({ passed, failures, results: sanitized }, null, 2))
+  if (!passed) process.exitCode = 1
 } finally {
   await ctx.fiber.dispose()
+  rmSync(workspace, { recursive: true, force: true })
 }

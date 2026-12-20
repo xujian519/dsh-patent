@@ -1,29 +1,45 @@
 {
-  "managedPackageWrite": {
-    "isError": true,
-    "text": "Error: generic tools cannot write managed case package data"
-  },
-  "dailyFileWrite": {
-    "isError": false,
-    "text": "written"
-  },
-  "governedNetworkCall": {
-    "isError": true,
-    "text": "Error: external network access is not allowed for this governed case material"
-  },
-  "cleanNetworkCall": {
-    "isError": false,
-    "text": "fetched"
-  },
-  "effects": [
-    "write:/case/04-撰写/说明书.md",
-    "web_fetch:https://example.invalid/public"
-  ],
-  "classifications": [
-    {
-      "tool": "write",
-      "target": "/case/04-撰写/说明书.md",
-      "effect": "external-change"
-    }
-  ]
+  "passed": true,
+  "failures": [],
+  "results": {
+    "managedPackageWrite": {
+      "isError": true,
+      "text": "Error: generic tools cannot write managed case package data"
+    },
+    "traversalWrite": {
+      "isError": true,
+      "text": "Error: generic tools cannot write managed case package data"
+    },
+    "linkedPackageWrite": {
+      "isError": true,
+      "text": "Error: generic tools cannot write managed case package data"
+    },
+    "outsideWorkspaceWrite": {
+      "isError": true,
+      "text": "Error: path leaves the authorized workspace"
+    },
+    "dailyFileWrite": {
+      "isError": false,
+      "text": "written"
+    },
+    "governedNetworkCall": {
+      "isError": true,
+      "text": "Error: external network access is not allowed for this governed case material"
+    },
+    "cleanNetworkCall": {
+      "isError": false,
+      "text": "fetched"
+    },
+    "effects": [
+      "write:<workspace>/04-撰写/说明书.md",
+      "web_fetch:https://example.invalid/public"
+    ],
+    "classifications": [
+      {
+        "tool": "write",
+        "target": "<workspace>/04-撰写/说明书.md",
+        "effect": "external-change"
+      }
+    ]
+  }
 }

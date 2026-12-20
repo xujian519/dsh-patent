@@ -54,6 +54,7 @@
     "kind": "service" | "human" | "external",
     "id": "...",
     "version": "...",
+    "actorName": "...",
     "actorId": "actor_<32hex>",
     "deviceId": "device_<32hex>"
   },
@@ -62,23 +63,25 @@
 }
 ~~~
 
-version 对 human 和 external 可省略；service 必填。actorId 只区分本机用户档案，deviceId 只用于来源记录，两者都不是授权凭证。requires 声明理解该记录所需的能力；不认识必需能力的读取器不可写入，未知普通字段和未知领域正文不得被改写。
+version 对 human 和 external 可省略；service 必填。actorName 是保留并可向其他设备展示的操作者名称。actorId 只区分原设备用户档案，deviceId 只用于来源记录，两者都不是授权凭证；actorName、actorId 与 deviceId 不要求接收设备存在对应本机登记。requires 声明理解该记录所需的能力；不认识必需能力的读取器不可写入，未知普通字段和未知领域正文不得被改写。
 
 ## 5. 最小记录正文
 
 | kind | body 必填字段 |
 |---|---|
-| case.bootstrap | matterId、source.kind、createdByOperation |
-| case.resource | resourceId、scope（shared 或 project）、projectId（scope 为 project 时）、domainType、createdByOperation |
+| case.bootstrap | matterId、source.kind、operationId |
+| case.resource | resourceId、scope（shared 或 project）、projectId（scope 为 project 时）、domainType、operationId |
 | case.revision | revisionId、resourceId、parentRevisionIds、snapshotDigest、mediaType、byteLength、domainRecordIds |
 | case.candidate | candidateId、operationId、targets、artifactDigests、domainRecordIds、inputRefs、restrictionGeneration、requestDigest |
-| case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds、createdBy |
+| case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds |
 | case.validation | validationId、capability、implementationVersion、ruleVersion、inputRefs、outputDigests、outcome、conditions、restrictionGeneration |
 | case.restriction | restrictionId、generation、parentRestrictionIds、rules、grantOperationId |
 | case.clearing | clearingId、operationId、objectDigests、reason、effectiveAt、authorizedBy |
 | case.commit | operationId、parentCommitIds、revisions、recordRefs、restrictionGeneration、producer |
 
 targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId 与 revisionId 的列表。recordRefs 引用规范记录摘要。输入、规则、实现、限制代次和条件必须按准确摘要或版本保存，不能保存可变的“latest”。
+
+跨设备必须解析的引用包括 parentRevisionIds、parentCommitIds、recordRefs、domainRecordIds、inputRefs、candidateIds 和 parentRestrictionIds。operationId、grantOperationId、actorId 和 deviceId 是关联或来源观察值，可以在案件包中阅读和展示，但接收设备不需要本地操作意图、用户档案或设备登记记录存在；缺少这些本机登记不构成案件缺件。actorName 是随记录保存的展示名称。
 
 ## 6. 提交与到达
 

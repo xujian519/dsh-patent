@@ -45,7 +45,8 @@ Every record has the same envelope and an immutable kind-specific body:
     "kind": "service",
     "id": "patent-case",
     "version": "0.3.0",
-    "actor": "...",
+    "actorName": "...",
+    "actorId": "actor_<32hex>",
     "deviceId": "..."
   },
   "body": {}
@@ -54,11 +55,13 @@ Every record has the same envelope and an immutable kind-specific body:
 
 Format version 1 defines bootstrap, resource, revision, candidate, decision, validation, restriction, clearing, commit, and domain-record kinds. A domain record names its owning domain and schema version in its kind, such as patent-writing.document-analysis. The common projector reads only common kinds and references; it treats domain bodies as opaque data.
 
+References that other devices must resolve include parent revisions, parent commits, record references, and input revisions. Operation identifiers, actor identifiers, and device identifiers are correlation and source observations stored for portability, but the receiving device does not require local operation intent, user profile, or device registration records to exist. actorName is a required display label in the immutable producer record.
+
 A resource declares shared or project ownership and a domain type. A revision names one resource, one or more parent revisions, one exact snapshot digest, and any supporting record identifiers. Candidates list all target revisions and supporting records in one atomic group. Decisions reference the candidate or branch they resolve and their causal base. Validation records name the service, implementation, rules, exact inputs, outputs, and conclusion. Restrictions are versioned records; clearing records name the affected objects and authorization.
 
 ### Commits and arrival
 
-A commit references parent commit identifiers, an operation identifier, resource revisions created or selected by the operation, supporting records, producer identity, and applicable restriction generation. The commit file is the last immutable file written by the creating device. Writers do not replace it.
+A commit references parent commit identifiers, a correlation operation identifier, resource revisions created or selected by the operation, supporting records, producer identity, and applicable restriction generation. The commit file is the last immutable file written by the creating device. Writers do not replace it.
 
 A receiving device projects a commit only after the commit record, required records, and every non-cleared snapshot are present and valid. A missing record leaves that commit pending; invalid JSON, a digest mismatch, or an invalid reference rejects it. Content states are recorded separately from commit validity, so an authorized clearing never erases the historical fact that a commit existed.
 

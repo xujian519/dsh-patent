@@ -12,6 +12,8 @@ struct ProbeResult: Encodable {
     let coordinatedRename: Bool
     let renamedStillUbiquitous: Bool?
     let cleanedUp: Bool
+    let passed: Bool
+    let failures: [String]
     let note: String
 }
 
@@ -59,9 +61,7 @@ let renamedURL = root.appendingPathComponent("probe-renamed.txt")
 do {
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
     created = true
-    let writeError = UnsafeMutablePointer<NSError?>?.none
     var writeCoordinationError: NSError?
-    _ = writeError
     coordinator.coordinate(writingItemAt: original, options: .forReplacing, error: &writeCoordinationError) { coordinatedURL in
         do {
             try Data(payload.utf8).write(to: coordinatedURL, options: .atomic)
@@ -98,6 +98,15 @@ do {
     fputs("probe failed: \(error)\n", stderr)
 }
 
+var failures: [String] = []
+if !created { failures.append("probe directory was not created") }
+if !wrote { failures.append("coordinated write failed") }
+if !readBack { failures.append("read-back content did not match") }
+if facts.0 != true { failures.append("file was not recognized as an iCloud item") }
+if !renamed { failures.append("coordinated rename failed") }
+if renamedFacts.0 != true { failures.append("renamed file was no longer an iCloud item") }
+if !cleaned { failures.append("synthetic probe directory was not cleaned") }
+
 let result = ProbeResult(
     rootCreated: created,
     coordinatedWrite: wrote,
@@ -110,9 +119,15 @@ let result = ProbeResult(
     coordinatedRename: renamed,
     renamedStillUbiquitous: renamedFacts.0,
     cleanedUp: cleaned,
+    passed: failures.isEmpty,
+    failures: failures,
     note: "Synthetic content only. No account changes or cross-device conflict was induced."
 )
 let encoder = JSONEncoder()
 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 let data = try encoder.encode(result)
 print(String(decoding: data, as: UTF8.self))
+if !failures.isEmpty {
+    fputs("iCloud probe failed: \(failures.joined(separator: "; "))\n", stderr)
+    exit(1)
+}

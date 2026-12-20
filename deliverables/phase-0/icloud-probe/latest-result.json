@@ -3,9 +3,13 @@
   "coordinatedRename" : true,
   "coordinatedWrite" : true,
   "downloadingStatus" : "NSURLUbiquitousItemDownloadingStatusCurrent",
+  "failures" : [
+
+  ],
   "hasUnresolvedConflicts" : false,
   "isUbiquitous" : true,
   "note" : "Synthetic content only. No account changes or cross-device conflict was induced.",
+  "passed" : true,
   "readBackMatches" : true,
   "renamedStillUbiquitous" : true,
   "rootCreated" : true,

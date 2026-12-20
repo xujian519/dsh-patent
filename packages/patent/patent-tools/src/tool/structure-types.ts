@@ -129,6 +129,8 @@ export type StructureManifest = {
   showHidden: boolean
   generator: string
   views: StructureManifestView[]
+  /** 模型预检说明（无效几何或未闭合壳时由脚本写入；有效模型省略该字段）。 */
+  modelWarnings?: string[]
 }
 
 /** Manifest 中复用的数值数组。 */
@@ -246,6 +248,7 @@ export const STRUCTURE_MANIFEST_SCHEMA = {
     showHidden: { type: 'boolean', required: true },
     generator: { type: 'string', required: true },
     views: { type: 'array', required: true, items: STRUCTURE_MANIFEST_VIEW_SCHEMA },
+    modelWarnings: MANIFEST_STRING_ARRAY_SCHEMA,
   },
 } as const
 

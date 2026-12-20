@@ -76,6 +76,8 @@ type RenderOpts = {
   anchorVisibility?: unknown
   /** 视图级圆柱识别数据；undefined 时 manifest 不带 cylinders 字段（模拟旧录制产物）。 */
   cylinders?: unknown
+  /** 顶层模型预检说明；undefined 时 manifest 不带该字段（有效模型/旧录制产物）。 */
+  modelWarnings?: unknown
 }
 
 type MockRenderer = { render: (spec: StructureRenderSpec) => Promise<StructureRenderOutcome>; calls: StructureRenderSpec[] }
@@ -152,6 +154,7 @@ function okRenderer(opts: RenderOpts = {}): MockRenderer {
         scale: spec.scale,
         showHidden: spec.showHidden,
         generator: 'freecad-structure',
+        ...(opts.modelWarnings === undefined ? {} : { modelWarnings: opts.modelWarnings }),
         views: opts.emptyViews ? [] : [...views, ...details],
       }
       const manifestPath = join(spec.outputDir, STRUCTURE_MANIFEST_FILENAME)
@@ -1234,6 +1237,36 @@ describe('generate_structure_figure render outcome mapping', () => {
       const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
       await expect(tool.execute({ model_path: model, views: ['iso'] }, exec))
         .rejects.toMatchObject({ code: 'tool_execution_failed' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('manifest 顶层 modelWarnings 不是字符串数组时报 tool_execution_failed', async () => {
+    const dir = tempDir()
+    const model = writeModel(dir, 'a.step')
+    try {
+      for (const modelWarnings of ['not-an-array', [1], ['ok', null]]) {
+        const { render } = okRenderer({ modelWarnings })
+        const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
+        await expect(tool.execute({ model_path: model, views: ['iso'] }, exec), JSON.stringify(modelWarnings))
+          .rejects.toMatchObject({ code: 'tool_execution_failed' })
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('顶层模型预检说明并入工具警告，注明图号与模型来源', async () => {
+    const dir = tempDir()
+    const model = writeModel(dir, 'a.step')
+    try {
+      const { render } = okRenderer({
+        modelWarnings: ['模型 a.step 含 1 个未闭合壳，投影结果可能不完整'],
+      })
+      const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
+      const result = await tool.execute({ model_path: model, views: ['iso'] }, exec) as { warnings: string[] }
+      expect(result.warnings).toContain('图1 模型：模型 a.step 含 1 个未闭合壳，投影结果可能不完整')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

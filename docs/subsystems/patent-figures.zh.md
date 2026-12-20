@@ -155,6 +155,8 @@ E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要�
 
 新渲染的结构 manifest 在逐视图条目上带 `cylinders` 数组（旧录制 manifest 省略该字段）：每项含 `featureId`、`role`（`through_hole`、`blind_hole` 或 `shaft`）、模型坐标轴线、中心、直径、轴向区间、初始与重试投影中心线候选，以及以投影消隐几何为凭的 `visibleInView`。仅当至少一个视图带 `cylinders` 时，`generate_structure_figure` 才返回 `cylinderSummary`，按图号、模型路径、规范轴、中心、轴向区间与直径跨视图去重物理特征，并报告计数、直径与绘制/缩短/跳过的中心线组数。自动中心线只在普通投影视图尝试：手工 `centerlines` 保持原样，每个按显示去重的组依次尝试初始线段、缩短重试，仍有冲突则跳过，每次缩短或跳过都写成带图号、视图、特征、角色、直径与动作的 warning；`figure/structure-auto-centerlines` 这一共享实现同时服务工具链路与 `solveFreeCadProjection`。
 
+结构 manifest 在已载入模型 `isValid()` 为假或存在未闭合壳时，顶层还会带不阻断的 `modelWarnings`；零面或零边模型在投影前走现有渲染失败路径；`generate_structure_figure` 与 `solveFreeCadProjection` 把这些说明并入各自的 warnings，没有 `modelWarnings` 的旧 manifest 仍可读。
+
 `figure/solver/anchors` 持有锚点身份与选择规则。id 由视图、部件与候选序号组成，同一部件在两个视图得到不同 id，各自保存自己的可见性。`buildViewAnchors` 保留全部候选，并把缺失的观测记成 `not_assessed`。`selectVisibleAnchor` 只在该视图与部件的候选里取第一个可见锚点，没有可见候选就返回 `not_assessed`，不复用遮挡点。`figure/solver/providers/freecad` 把 manifest 的视图名与零件下标映射为 PDIR 标识，缺少所需映射即 fail loud，且不会从另一个视图读取可见性。
 
 ## 引线端子

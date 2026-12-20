@@ -80,6 +80,7 @@ export type FreeCadStructureManifest = {
   readonly modelPaths: readonly string[]
   readonly generator?: string
   readonly views: readonly FreeCadManifestView[]
+  readonly modelWarnings?: readonly string[]
 }
 
 /** 正式求解请求。 */
@@ -204,6 +205,7 @@ function parseManifest(text: string): FreeCadStructureManifest {
     }
     return entry
   })
+  const modelWarnings = parseManifestModelWarnings(parsed['modelWarnings'])
   const views = parsed['views'].map((entry, index): FreeCadManifestView => {
     const where = `FreeCAD manifest views[${String(index)}]`
     if (!isRecord(entry)) throw new FigureSolverError('render-failed', `${where} 必须是对象`)
@@ -283,7 +285,22 @@ function parseManifest(text: string): FreeCadStructureManifest {
       ...(finite(entry['radiusMm']) === undefined ? {} : { radiusMm: finite(entry['radiusMm']) as number }),
     }
   })
-  return { figureNumber, modelPaths, views }
+  return {
+    figureNumber,
+    modelPaths,
+    ...(modelWarnings === undefined ? {} : { modelWarnings }),
+    views,
+  }
+}
+
+/** 读取并校验 manifest 中可选的模型预检说明（旧 manifest 缺省返回 undefined）。 */
+function parseManifestModelWarnings(raw: unknown): readonly string[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) throw new FigureSolverError('render-failed', 'FreeCAD manifest 的 modelWarnings 必须是数组')
+  return raw.map((warning) => {
+    if (typeof warning !== 'string') throw new FigureSolverError('render-failed', 'FreeCAD manifest 的 modelWarnings 必须是字符串数组')
+    return warning
+  })
 }
 
 /** 读取并校验 manifest 中可选的圆柱识别数据（旧 manifest 缺省返回 undefined）。 */
@@ -805,6 +822,9 @@ export async function solveFreeCadProjection(
   const layout = layoutViews(manifest.views)
   const elements: Geometry[] = []
   const warnings: string[] = []
+  for (const warning of manifest.modelWarnings ?? []) {
+    warnings.push(`图${String(figure.number)} 模型：${warning}`)
+  }
   const anchors: GeometryAnchor[] = []
   let detailIndex = 0
   for (const [viewIndex, manifestView] of manifest.views.entries()) {

@@ -530,6 +530,8 @@ describe('FreeCAD PDIR solve units', () => {
       [mutate((_m, v) => { v['pathOwners'] = [-1] }), /pathOwners 条目非法/u],
       [mutate((_m, v) => { v['warnings'] = 'x' }), /warnings 必须是数组/u],
       [mutate((_m, v) => { v['warnings'] = [1] }), /warnings 必须是字符串数组/u],
+      [mutate((m) => { m['modelWarnings'] = 'x' }), /modelWarnings 必须是数组/u],
+      [mutate((m) => { m['modelWarnings'] = ['ok', 1] }), /modelWarnings 必须是字符串数组/u],
     ]
     for (const [raw, pattern] of cases) {
       await expect(solveManifest(raw)).rejects.toThrow(pattern)
@@ -541,6 +543,20 @@ describe('FreeCAD PDIR solve units', () => {
       anchor['visibility'] = 'unknown'
     })
     await expect(solveManifest(ignoredFields)).resolves.toBeDefined()
+  })
+
+  it('merges manifest modelWarnings into solve warnings', async () => {
+    const manifest = baseManifest()
+    manifest['modelWarnings'] = ['模型 /m/a.step 含 1 个未闭合壳，投影结果可能不完整']
+    const result = await solveManifest(manifest)
+    expect(result.warnings).toContain('图1 模型：模型 /m/a.step 含 1 个未闭合壳，投影结果可能不完整')
+    expect(result.manifest.modelWarnings).toEqual(['模型 /m/a.step 含 1 个未闭合壳，投影结果可能不完整'])
+  })
+
+  it('accepts manifests without modelWarnings (older script output)', async () => {
+    const result = await solveManifest(baseManifest())
+    expect(result.manifest.modelWarnings).toBeUndefined()
+    expect(result.warnings.some(warning => warning.startsWith('图1 模型：'))).toBe(false)
   })
 
   it('rejects malformed SVG content and path owner count mismatches', async () => {

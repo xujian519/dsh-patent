@@ -26,6 +26,7 @@ import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
 import type { SectionFigureJson } from '../src/figure/vector-figure-build.ts'
 import { vectorFigureSvg } from '../src/figure/vector-figure.ts'
 import { blockingFindings, checkFigureRendering } from '../src/figure/render-check.ts'
+import { resolveSvgViewport } from '../src/figure/svg-viewport.ts'
 
 /**
  * 真实 FreeCAD 端到端 smoke：仅在本机装有 freecadcmd 时运行（无 FreeCAD 环境
@@ -161,6 +162,27 @@ describe('STEP fixture 头部签名（与 generate-structure-fixture.py 生成�
   })
 })
 
+/**
+ * 用本机 freecadcmd 运行一段构造脚本并导出 BREP 模型文件，只用于生成坏几何真实输入
+ * （开放壳、空 compound）。`body` 必须给 `__shape__` 赋一个 FreeCAD Shape。
+ */
+function freecadBrepModel(dir: string, name: string, body: string): string {
+  const scriptPath = join(dir, `${name}.py`)
+  const outPath = join(dir, `${name}.brep`)
+  writeFileSync(scriptPath, [
+    'import Part',
+    body,
+    `__shape__.exportBrep(${JSON.stringify(outPath)})`,
+  ].join('\n'), 'utf8')
+  const run = spawnSync(findFreeCadCmd() as string, [scriptPath], {
+    encoding: 'utf8',
+    timeout: FREECAD_TRAP_TIMEOUT_MS,
+  })
+  expect(run.status, run.stderr).toBe(0)
+  expect(existsSync(outPath)).toBe(true)
+  return outPath
+}
+
 describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcmd` installed)', () => {
   const runtime = realSubprocess()
   let outDir = ''
@@ -197,6 +219,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
       figureNumber: number
       modelPaths: string[]
       generator: string
+      modelWarnings?: string[]
       views: {
         name: string
         order: number
@@ -208,6 +231,8 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
     expect(manifest.figureNumber).toBe(1)
     expect(manifest.modelPaths).toEqual([FIXTURE])
     expect(manifest.generator).toBe('freecad-structure')
+    // 有效模型不写 modelWarnings，旧 manifest 字节保持不变。
+    expect(manifest.modelWarnings).toBeUndefined()
     expect(manifest.views.map(v => v.name)).toEqual(['iso', 'front'])
     expect(manifest.views.map(v => v.order)).toEqual([0, 1])
 
@@ -811,6 +836,121 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
       rmSync(dir, { recursive: true, force: true })
     }
   }, 240_000)
+
+  it('模型预检：开放壳写入 modelWarnings 并透传到工具警告，空几何 fail-loud', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadpreflight-'))
+    try {
+      const openShell = freecadBrepModel(dir, 'open-shell', [
+        'edges = [',
+        '  Part.makeLine((0, 0, 0), (20, 0, 0)),',
+        '  Part.makeLine((20, 0, 0), (20, 10, 0)),',
+        '  Part.makeLine((20, 10, 0), (0, 10, 0)),',
+        '  Part.makeLine((0, 10, 0), (0, 0, 0)),',
+        ']',
+        '__shape__ = Part.makeShell([Part.Face(Part.Wire(edges))])',
+      ].join('\n'))
+      const rendered = await renderStructureViews(runtime, {
+        modelPaths: [openShell],
+        views: ['front'],
+        scale: 1,
+        showHidden: false,
+        callouts: [],
+        figureNumber: 1,
+        outputDir: join(dir, 'render'),
+      }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      expect(rendered.ok).toBe(true)
+      if (!rendered.ok) return
+      const manifest = JSON.parse(readFileSync(rendered.manifestPath, 'utf8')) as { modelWarnings?: string[] }
+      expect(manifest.modelWarnings).toHaveLength(1)
+      expect(manifest.modelWarnings?.[0]).toContain(openShell)
+      expect(manifest.modelWarnings?.[0]).toContain('未闭合壳')
+
+      const tool = createGenerateStructureFigureTool({
+        render: spec => renderStructureViews(runtime, spec, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }),
+        enabled: true,
+        outputDir: join(dir, 'tool'),
+        cwd: dir,
+      })
+      const result = await tool.execute({
+        model_path: openShell,
+        views: ['front'],
+        persist_index: false,
+        reuse: false,
+      }, { signal: new AbortController().signal } as never) as { warnings: string[] }
+      expect(result.warnings).toContain(`图1 模型：模型 ${openShell} 含 1 个未闭合壳，投影结果可能不完整`)
+
+      const emptyModel = freecadBrepModel(dir, 'empty', '__shape__ = Part.makeCompound([])')
+      const failed = await renderStructureViews(runtime, {
+        modelPaths: [emptyModel],
+        views: ['front'],
+        scale: 1,
+        showHidden: false,
+        callouts: [],
+        figureNumber: 1,
+        outputDir: join(dir, 'empty-render'),
+      }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      expect(failed.ok).toBe(false)
+      if (failed.ok) return
+      expect(failed.code).toBe('render_failed')
+      expect(failed.error).toContain('模型不含可投影的面或边')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180_000)
+
+  it('SVG 不变量：真实视图无越界，path 与中心线 line 的越界变异均被复核抓住', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadsvginvariants-'))
+    try {
+      const tool = createGenerateStructureFigureTool({
+        render: spec => renderStructureViews(runtime, spec, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }),
+        enabled: true,
+        outputDir: dir,
+        cwd: dir,
+      })
+      await tool.execute({
+        model_path: SECTION_FIXTURE,
+        views: ['top'],
+        persist_index: false,
+        reuse: false,
+      }, { signal: new AbortController().signal } as never)
+      const svg = readFileSync(join(dir, 'fig1', 'fig1_top.svg'), 'utf8')
+      expect(svg).toContain('<path')
+      expect(svg).toContain('data-dsh-role="centerline"')
+
+      const report = checkFigureRendering(svg, { textClearanceMm: 1.5 })
+      expect(report.findings.filter(finding => finding.check === 'ink-outside-canvas')).toEqual([])
+
+      const viewport = resolveSvgViewport(/<svg\b[^>]*>/i.exec(svg)?.[0] ?? '')
+      expect(viewport.widthMm).toBeDefined()
+      const widthMm = viewport.widthMm as number
+      const ink = measureInkBounds(svg)
+      expect(ink).toBeDefined()
+      if (ink === undefined) return
+      // 平移量按「越过右边界 1 毫米」现算（视图画布含 6 毫米内边距，故约 7 毫米），
+      // 保证变异后的图元确实越出画布而不是仍落在边距里。
+      const pathShiftUser = (widthMm + 1 - ink.maxX) / viewport.scaleX
+      const pathMutated = svg.replace(/<path\b/g, `<path transform="translate(${String(pathShiftUser)} 0)"`)
+      expect(pathMutated).not.toBe(svg)
+      const pathReport = checkFigureRendering(pathMutated, { textClearanceMm: 1.5 })
+      expect(pathReport.findings.some(finding => finding.check === 'ink-outside-canvas')).toBe(true)
+
+      const centerline = /<g data-dsh-role="centerline"[^>]*>[\s\S]*?<\/g>/.exec(svg)?.[0] ?? ''
+      expect(centerline).toContain('<line')
+      const lineXs = [...centerline.matchAll(/\bx[12]="(-?\d+(?:\.\d+)?)"/g)].map(match => Number(match[1]))
+      expect(lineXs.length).toBeGreaterThan(0)
+      const maxLineXmm = viewport.scaleX * (Math.max(...lineXs) - viewport.originX)
+      const lineShiftUser = (widthMm + 1 - maxLineXmm) / viewport.scaleX
+      const lineMutated = svg.replace(
+        '<g data-dsh-role="centerline"',
+        `<g data-dsh-role="centerline" transform="translate(${String(lineShiftUser)} 0)"`,
+      )
+      expect(lineMutated).not.toBe(svg)
+      const lineReport = checkFigureRendering(lineMutated, { textClearanceMm: 1.5 })
+      expect(lineReport.findings.some(finding => finding.check === 'ink-outside-canvas')).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180_000)
 
   afterAll(() => {
     if (outDir !== '') rmSync(outDir, { recursive: true, force: true })

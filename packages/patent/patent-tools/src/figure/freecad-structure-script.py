@@ -205,6 +205,25 @@ def verify_callout_owners(shapes):
             )
 
 
+def model_preflight_warnings(shape, model_path):
+    """
+    投影前模型合法性预检：只产出不阻断的说明，由 manifest 顶层 modelWarnings 带回。
+
+    空 shape 与零面/零边模型在 main 里 fail-loud；这里只记录 isValid 为假或存在
+    未闭合壳的模型，让调用方在图仍可生成时知道投影可能不完整。
+    """
+    warnings = []
+    if not shape.isValid():
+        warnings.append("模型 %s 几何无效（isValid 为假），投影结果可能不准确" % model_path)
+    open_shells = 0
+    for shell in shape.Shells:
+        if not shell.isClosed():
+            open_shells += 1
+    if open_shells > 0:
+        warnings.append("模型 %s 含 %d 个未闭合壳，投影结果可能不完整" % (model_path, open_shells))
+    return warnings
+
+
 def resolve_auto_anchors(shapes, view):
     """
     给未给 point3d 的件号自动选锚点。
@@ -1496,10 +1515,14 @@ def main():
 
     shape_objs = []
     shapes = []
+    model_warnings = []
     for index, model_path in enumerate(MODEL_PATHS):
         shape = Part.read(model_path)
         if shape is None or shape.isNull():
             raise RuntimeError("无法载入模型或模型为空：%s" % model_path)
+        if len(shape.Faces) == 0 or len(shape.Edges) == 0:
+            raise RuntimeError("模型不含可投影的面或边：%s" % model_path)
+        model_warnings.extend(model_preflight_warnings(shape, model_path))
         shape_obj = doc.addObject("Part::Feature", "Model_%d" % index)
         shape_obj.Shape = shape
         shape_objs.append(shape_obj)
@@ -1591,6 +1614,9 @@ def main():
         "generator": "freecad-structure",
         "views": manifest_views,
     }
+    # 仅在非空时写出，有效模型的 manifest 与旧版逐字节一致。
+    if model_warnings:
+        manifest["modelWarnings"] = model_warnings
     manifest_path = os.path.join(OUTPUT_DIR, MANIFEST_FILENAME)
     with open(manifest_path, "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)

@@ -228,6 +228,9 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
             warnings.push(`图${figure.figureNumber} ${view.name}：${note}`)
           }
         }
+        for (const note of figure.manifest.modelWarnings ?? []) {
+          warnings.push(`图${figure.figureNumber} 模型：${note}`)
+        }
       }
       // 组件列表只派生一次，不随图数累加，否则每个索引条目会被其他图的组件重复污染。
       const components = structureComponents(run.callouts)

@@ -278,6 +278,10 @@ export async function readManifest(manifestPath: string): Promise<StructureManif
       throw new PatentToolError('tool_execution_failed', `manifest 视图 ${view.name} 的 warnings 必须是字符串数组`, { tool: 'generate_structure_figure' })
     }
   }
+  if (parsed.modelWarnings !== undefined
+    && (!Array.isArray(parsed.modelWarnings) || !parsed.modelWarnings.every(note => typeof note === 'string'))) {
+    throw new PatentToolError('tool_execution_failed', 'manifest.modelWarnings 必须是字符串数组', { tool: 'generate_structure_figure' })
+  }
   return parsed
 }
 

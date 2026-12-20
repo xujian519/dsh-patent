@@ -73,6 +73,7 @@ function commit(resourceId: string, revisionId: string) {
 }
 
 function requirement(overrides: {
+  requirementId?: string
   domainTypes?: string[]
   capability?: string
   implementationVersion?: string
@@ -80,7 +81,7 @@ function requirement(overrides: {
   extra?: Record<string, unknown>
 } = {}) {
   return record('case.requirement', {
-    requirementId: `requirement_${'1'.repeat(32)}`,
+    requirementId: overrides.requirementId ?? `requirement_${'1'.repeat(32)}`,
     purpose: 'integration',
     capability: overrides.capability ?? 'patent.integration',
     implementationVersion: overrides.implementationVersion ?? '2.0.0',
@@ -157,6 +158,7 @@ function project(options: {
   dec?: unknown
   includeRequirement?: boolean
   includeValidation?: boolean
+  extra?: unknown[]
 } = {}) {
   const requirementRecord = options.req ?? requirement()
   const validationRecord = options.val ?? validation()
@@ -178,6 +180,7 @@ function project(options: {
       validationRecord,
       candidateRecord,
       decisionRecord,
+      ...(options.extra ?? []),
     ].map(stored),
     contents: [
       { digest: writingDigest, bytes: writingBytes },
@@ -201,6 +204,68 @@ describe('professional integration evidence', () => {
     const candidateWithoutRequirementRef = candidate([canonicalDigest(validationRecord)])
     expect(project({ val: validationRecord, cand: candidateWithoutRequirementRef }).decisions[0]?.status)
       .toBe('ready')
+  })
+
+  it('propagates a failed integration assessment to dependent decisions', () => {
+    const requirementRecord = requirement()
+    const candidateRecord = candidate([canonicalDigest(requirementRecord)])
+    const childId = `decision_${'2'.repeat(32)}`
+    const child = record('case.decision', {
+      decisionId: childId,
+      operationId: nextId('operation'),
+      decision: 'select',
+      candidateIds: [candidateRecord.body.candidateId],
+      baseDecisionIds: [`decision_${'1'.repeat(32)}`],
+      selectedRevisionIds: [writingRevision],
+      rejectedRevisionIds: [],
+    })
+    const result = project({ req: requirementRecord, cand: candidateRecord, extra: [child] })
+    expect(result.decisions.find(item => item.decisionId === `decision_${'1'.repeat(32)}`)?.status).toBe('waiting')
+    const childProjection = result.decisions.find(item => item.decisionId === childId)
+    expect(childProjection?.status).toBe('waiting')
+    expect(childProjection?.issues.some(issue => issue.code === 'REFERENCE_MISSING')).toBe(true)
+    expect(result.decisionHeads).not.toContain(childId)
+    expect(result.candidates[0]?.acceptance).toBe('undecided')
+  })
+
+  it('fails closed when a matching case requirement needs an unsupported capability', () => {
+    const validRequirement = requirement()
+    const validationRecord = validation()
+    const candidateRecord = candidate([
+      canonicalDigest(validRequirement),
+      canonicalDigest(validationRecord),
+    ])
+    const unsupportedRequirement = requirement({
+      requirementId: `requirement_${'2'.repeat(32)}`,
+      extra: { requires: ['future.integration.v2'] },
+    })
+    const result = project({
+      req: validRequirement,
+      val: validationRecord,
+      cand: candidateRecord,
+      extra: [unsupportedRequirement],
+    })
+    expect(result.records.find(item => item.id === canonicalDigest(unsupportedRequirement))?.status).toBe('unsupported')
+    expect(result.decisions[0]).toMatchObject({ status: 'unsupported' })
+    expect(result.decisions[0]?.issues.some(issue => issue.code === 'FORMAT_UNSUPPORTED')).toBe(true)
+  })
+
+  it('fails closed when a case requirement record is invalid', () => {
+    const validRequirement = requirement()
+    const validationRecord = validation()
+    const candidateRecord = candidate([
+      canonicalDigest(validRequirement),
+      canonicalDigest(validationRecord),
+    ])
+    const invalidRequirement = record('case.requirement', {})
+    const result = project({
+      req: validRequirement,
+      val: validationRecord,
+      cand: candidateRecord,
+      extra: [invalidRequirement],
+    })
+    expect(result.decisions[0]?.status).toBe('invalid')
+    expect(result.decisions[0]?.issues.some(issue => issue.code === 'RECORD_INVALID')).toBe(true)
   })
 
   it('keeps integration waiting until both a matching case requirement and referenced validation exist', () => {

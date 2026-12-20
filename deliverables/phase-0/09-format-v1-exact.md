@@ -162,7 +162,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 ## 10. 已形成的机器可读草案
 
-- deliverables/phase-0/spec-v1/case-format-v1.schema.json：公共记录外层和九类公共记录草案。
+- deliverables/phase-0/spec-v1/case-format-v1.schema.json：公共记录外层和十类公共记录草案。
 - deliverables/phase-0/spec-v1/operation-intent.schema.json：设备级操作意图草案。
 - deliverables/phase-0/spec-v1/error-codes.json：稳定公共错误类别。
 - deliverables/phase-0/spec-v1/validate-spec.py：内部引用、allOf 分支的 unevaluatedProperties 放置、错误码唯一性和黄金向量摘要自检。

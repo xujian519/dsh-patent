@@ -174,6 +174,9 @@ describe('device-local operation journal', () => {
       recordId: `sha256:${'f'.repeat(64)}`,
     }))
     await expect(patentCase.readOperationResult(fifth.context)).rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
+    await expect(patentCase.recordOperationResult(fifth.context, {
+      kind: 'commit', recordId: `sha256:${'f'.repeat(64)}`,
+    })).rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
 
     const damagedRoot = await root()
     await writeFile(join(damagedRoot, 'device.json'), '[]')

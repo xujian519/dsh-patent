@@ -64,6 +64,12 @@ function unknownState(message: string, options?: ErrorOptions): PatentCaseProtoc
   return new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', message, options)
 }
 
+function assertResultMatchesIntent(record: OperationResultRecord, intent: OperationIntent): void {
+  if (record.operationId !== intent.operationId || record.requestDigest !== intent.requestDigest) {
+    throw unknownState('操作结果与持久意图不匹配')
+  }
+}
+
 function randomTextId(prefix: string): string {
   return `${prefix}_${randomBytes(16).toString('hex')}`
 }
@@ -160,9 +166,7 @@ export class LocalOperationJournal {
   async readResult(intent: OperationIntent): Promise<OperationResultRef | undefined> {
     const record = await this.readResultRecord(intent.operationId)
     if (record === undefined) return undefined
-    if (record.operationId !== intent.operationId || record.requestDigest !== intent.requestDigest) {
-      throw unknownState('操作结果与持久意图不匹配')
-    }
+    assertResultMatchesIntent(record, intent)
     return { kind: record.kind, recordId: record.recordId }
   }
 
@@ -189,6 +193,7 @@ export class LocalOperationJournal {
       return { status: 'recorded', result: parsed.data }
     }
     const existing = await this.readRequiredResultRecord(intent.operationId)
+    assertResultMatchesIntent(existing, intent)
     if (existing.kind !== parsed.data.kind || existing.recordId !== parsed.data.recordId) {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${intent.operationId} 已绑定另一结果，拒绝改写`)
     }

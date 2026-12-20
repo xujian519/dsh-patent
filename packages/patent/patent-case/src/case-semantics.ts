@@ -303,11 +303,21 @@ function indexSemantics(entries: readonly SemanticsRecordSource[]): SemanticsInd
 function requirementEntries(entries: readonly SemanticsRecordSource[]): RequirementSemanticsSource[] {
   const requirements: RequirementSemanticsSource[] = []
   for (const entry of entries) {
-    if (entry.status === 'valid' && entry.record.kind === 'case.requirement') {
+    if (entry.record.kind === 'case.requirement') {
       requirements.push({ ...entry, record: entry.record })
     }
   }
   return requirements
+}
+
+function invalidRequirementIssues(states: readonly RecordProjection[]): ProjectionIssue[] {
+  const issues: ProjectionIssue[] = []
+  for (const state of states) {
+    if (state.kind === 'case.requirement' && state.status === 'invalid') {
+      issues.push(issue(state.code, state.message, state.id))
+    }
+  }
+  return issues
 }
 
 function markCandidateConflicts(candidates: MutableCandidate[]): void {
@@ -379,6 +389,7 @@ interface IntegrationContext {
   readonly revisionsBySemantic: ReadonlyMap<string, RevisionSemanticsSource[]>
   readonly resourcesBySemantic: ReadonlyMap<string, ResourceSemanticsSource[]>
   readonly requirements: readonly RequirementSemanticsSource[]
+  readonly invalidRequirementIssues: readonly ProjectionIssue[]
   readonly restrictionGeneration: number
 }
 
@@ -461,7 +472,8 @@ function assessProfessionalIntegrations(decisions: readonly MutableDecision[], c
     const revisionKey = validationRevisionKey(selected.map(item => item.ref))
     const domainTypes = normalizedSet(selected.map(item => item.domainType))
     const applicable = context.requirements.filter(record => normalizedSet(record.record.body.domainTypes) === domainTypes)
-    if (applicable.length === 0) {
+    const issues: ProjectionIssue[] = [...context.invalidRequirementIssues]
+    if (applicable.length === 0 && issues.length === 0) {
       decision.status = 'waiting'
       decision.issues.push(issue('REFERENCE_MISSING', '没有匹配当前领域组合的案件整合要求', decision.decisionId))
       continue
@@ -469,8 +481,11 @@ function assessProfessionalIntegrations(decisions: readonly MutableDecision[], c
     const outputsOwned = (validationRecordId: Digest, outputDigests: readonly Digest[]): boolean => candidates.some(candidate =>
       candidate.record.body.domainRecordIds.includes(validationRecordId)
       && outputDigests.every(digest => candidate.record.body.artifactDigests.includes(digest)))
-    const issues: ProjectionIssue[] = []
     for (const requirementRecord of applicable) {
+      if (requirementRecord.status === 'unsupported') {
+        issues.push(issue('FORMAT_UNSUPPORTED', '案件要求需要未支持的能力', requirementRecord.record.body.requirementId))
+        continue
+      }
       const requirement = requirementRecord.record.body
       let matched = false
       const failures: ProjectionIssue[] = []
@@ -491,6 +506,31 @@ function assessProfessionalIntegrations(decisions: readonly MutableDecision[], c
     if (issues.length > 0) {
       decision.status = strongestDecision(issues)
       decision.issues.push(...issues)
+    }
+  }
+}
+
+function propagateDecisionDependencies(decisions: readonly MutableDecision[]): void {
+  const byId = new Map<DecisionBody['decisionId'], MutableDecision>()
+  for (const decision of decisions) {
+    if (!byId.has(decision.decisionId)) byId.set(decision.decisionId, decision)
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const decision of decisions) {
+      for (const baseId of decision.baseDecisionIds) {
+        const parent = byId.get(baseId)
+        if (parent === undefined || parent.status === 'ready') continue
+        const problem = issueForDecisionStatus(parent.status, baseId)
+        if (decision.issues.some(item => item.code === problem.code && item.ref === baseId)) continue
+        decision.issues.push(problem)
+        const next = strongestDecision(decision.issues)
+        if (next !== decision.status) {
+          decision.status = next
+          changed = true
+        }
+      }
     }
   }
 }
@@ -522,6 +562,7 @@ export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsRe
   } = indexSemantics(input.entries)
   const entryById = new Map(input.entries.map(entry => [entry.id, entry]))
   const requirements = requirementEntries(input.entries)
+  const invalidRequirements = invalidRequirementIssues(input.states)
   const resourceProjections = new Map(input.resources.map(resource => [resource.resourceId, resource]))
   const candidates = candidateEntries.map(entry => candidateProjectionFromEntry(
     entry,
@@ -646,8 +687,10 @@ export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsRe
     revisionsBySemantic,
     resourcesBySemantic,
     requirements,
+    invalidRequirementIssues: invalidRequirements,
     restrictionGeneration: input.restrictionGeneration,
   })
+  propagateDecisionDependencies(decisions)
   const finalHeads = decisionsHeadIds(decisions)
   applyCandidateAcceptance(candidates, decisions.filter(item => finalHeads.includes(item.decisionId)))
 

@@ -175,8 +175,19 @@ function freecadBrepModel(dir: string, name: string, body: string): string {
     `__shape__.exportBrep(${JSON.stringify(outPath)})`,
   ].join('\n'), 'utf8')
   const run = spawnSync(findFreeCadCmd() as string, [scriptPath], {
+    cwd: dir,
     encoding: 'utf8',
     timeout: FREECAD_TRAP_TIMEOUT_MS,
+    env: {
+      ...process.env,
+      HOME: dir,
+      XDG_CONFIG_HOME: join(dir, '.config'),
+      XDG_CACHE_HOME: join(dir, '.cache'),
+      XDG_DATA_HOME: join(dir, '.local'),
+      TMPDIR: dir,
+      TEMP: dir,
+      TMP: dir,
+    },
   })
   expect(run.status, run.stderr).toBe(0)
   expect(existsSync(outPath)).toBe(true)
@@ -877,7 +888,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
         persist_index: false,
         reuse: false,
       }, { signal: new AbortController().signal } as never) as { warnings: string[] }
-      expect(result.warnings).toContain(`图1 模型：模型 ${openShell} 含 1 个未闭合壳，投影结果可能不完整`)
+      expect(result.warnings).toContain(`图1 模型：${openShell} 含 1 个未闭合壳，投影结果可能不完整`)
 
       const emptyModel = freecadBrepModel(dir, 'empty', '__shape__ = Part.makeCompound([])')
       const failed = await renderStructureViews(runtime, {

@@ -1262,11 +1262,11 @@ describe('generate_structure_figure render outcome mapping', () => {
     const model = writeModel(dir, 'a.step')
     try {
       const { render } = okRenderer({
-        modelWarnings: ['模型 a.step 含 1 个未闭合壳，投影结果可能不完整'],
+        modelWarnings: ['a.step 含 1 个未闭合壳，投影结果可能不完整'],
       })
       const tool = createGenerateStructureFigureTool({ render, enabled: true, outputDir: dir, cwd: dir })
       const result = await tool.execute({ model_path: model, views: ['iso'] }, exec) as { warnings: string[] }
-      expect(result.warnings).toContain('图1 模型：模型 a.step 含 1 个未闭合壳，投影结果可能不完整')
+      expect(result.warnings).toContain('图1 模型：a.step 含 1 个未闭合壳，投影结果可能不完整')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -547,10 +547,10 @@ describe('FreeCAD PDIR solve units', () => {
 
   it('merges manifest modelWarnings into solve warnings', async () => {
     const manifest = baseManifest()
-    manifest['modelWarnings'] = ['模型 /m/a.step 含 1 个未闭合壳，投影结果可能不完整']
+    manifest['modelWarnings'] = ['/m/a.step 含 1 个未闭合壳，投影结果可能不完整']
     const result = await solveManifest(manifest)
-    expect(result.warnings).toContain('图1 模型：模型 /m/a.step 含 1 个未闭合壳，投影结果可能不完整')
-    expect(result.manifest.modelWarnings).toEqual(['模型 /m/a.step 含 1 个未闭合壳，投影结果可能不完整'])
+    expect(result.warnings).toContain('图1 模型：/m/a.step 含 1 个未闭合壳，投影结果可能不完整')
+    expect(result.manifest.modelWarnings).toEqual(['/m/a.step 含 1 个未闭合壳，投影结果可能不完整'])
   })
 
   it('accepts manifests without modelWarnings (older script output)', async () => {

@@ -214,13 +214,13 @@ def model_preflight_warnings(shape, model_path):
     """
     warnings = []
     if not shape.isValid():
-        warnings.append("模型 %s 几何无效（isValid 为假），投影结果可能不准确" % model_path)
+        warnings.append("%s 几何无效（isValid 为假），投影结果可能不准确" % model_path)
     open_shells = 0
     for shell in shape.Shells:
         if not shell.isClosed():
             open_shells += 1
     if open_shells > 0:
-        warnings.append("模型 %s 含 %d 个未闭合壳，投影结果可能不完整" % (model_path, open_shells))
+        warnings.append("%s 含 %d 个未闭合壳，投影结果可能不完整" % (model_path, open_shells))
     return warnings
 
 

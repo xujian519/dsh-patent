@@ -365,7 +365,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `lint.patent-v8-ignore` | 510 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 263 |
-| `packages.patent-directories` | 17 |
+| `packages.patent-directories` | 18 |
 <!-- tech-debt-counters:end -->
 
 ### 专利域 >800 行文件裁定（2026-11-01 复测）
@@ -426,6 +426,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-patent-workbench/src/client/locales.ts` | 1063 | 接受 | 1063 | 八种随包语言的 `patentWorkbench` 字典共用同一份 zh 键集真源，全部是文案数据而非逻辑；2026-12-18 W2 增加受限编辑、审批、对比与错误文案后越过 800 行。拆分会把键集真源与各语言字典分离，削弱 `Record<keyof typeof zh, string>` 的编译期完整性检查 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-20 专利统一案件纯协议包计入结构债**:新增 `packages/patent/patent-case`（协议、校验、投影与测试均无 >800 行文件，所有函数 <150 行，四份测试的包内源码覆盖率 100%，未增加 `v8 ignore`）；`packages.patent-directories` 17 → **18**，其余结构与抑制计数不变。
 - **2026-12-19 C 批电子交付核对计入结构债**:新增 `patent-filing/src/filing/electronic/` 下标准档案、受限 XML 解析、案卷包回读、草案对照、电子交付报告与图片比较器（最大文件 `parse-books.ts` 754 行、函数均不足 150 行），以及 `tool/verify-patent-electronic-delivery.ts`（337 行）；`patent-filing/src/types.ts` 696 → **817** 行，按上表新增接受行并重定上限；`structure.long-functions` 保持 **249**、`structure.large-files` 132 → **133**、`structure.patent-large-files` 22 → **23**；新增电子交付源码覆盖率四项 100%，新增 21 条带理由的 `v8 ignore`（不可达收窄与资源保护）使 `lint.v8-ignore`/`lint.patent-v8-ignore` 1519/483 → **1540/504**。同日 C 批官方材料核对补强 `List.xml` 校验、跨文件夹同名图片拒绝与人工摘要附图图号，`tool/verify-patent-electronic-delivery.ts` 到 344 行，`types.ts` 817 → **819** 行（按上表重定上限），其余结构计数与抑制计数不变。
 - **2026-12-19 B5 附图引擎技术选型基准计入结构债**:新增 `scripts/patent-figure-bench/` 基准脚本、合成夹具、报告组装与单元测试（最大文件 593 行、函数均不足 150 行，不在包源码覆盖率域）；`patent-filing/src/filing/engine.ts` 1924 → **1925** 行，按上表重定接受上限；未新增依赖与 `v8 ignore`，其余结构计数不变。
 - **2026-12-19 B4 回读成品计入结构债**:新增 `patent-filing/src/filing/docx-figures.ts`（关系表/正文绘图解析与图序、尺寸、裁切核对，511 行）、`image-digest.ts`（PNG/JPEG 内容身份与规范化像素摘要，417 行）、`document-expectations.ts`（落版期望与交付记录派生，293 行）均未越阈值；`docx-media.ts` 445 行、`delivery-manifest.ts` 711 行与 `delivery-verification.ts` 547 行未越阈值，`verifyFigureDelivery` 抽出关闭门禁结论后保持 150 行以下；`patent-filing/src/filing/engine.ts` 1793 → **1924** 行并按上表重定接受上限；`structure.long-functions` 保持 **249**；新增与修改文件未新增 `v8 ignore`，抑制计数不变。

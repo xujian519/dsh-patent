@@ -180,6 +180,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   web: 'web.md',
   webhookRuntime: 'webhook.md',
   patentData: 'patent.md',
+  patentCase: 'patent.md',
   patentKnowledge: 'patent.md',
   patentTeams: 'patent.md',
   patentWorkflow: 'patent.md',
@@ -373,6 +374,16 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  * appear on more than one page.
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
+  EntityIdByKind: '../../packages/patent/patent-case/README.md#service-surface',
+  PatentCaseEntityKind: '../../packages/patent/patent-case/README.md#service-surface',
+  PatentCaseProjectionInput: '../../packages/patent/patent-case/README.md#service-surface',
+  OperationIntent: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  OperationResolution: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  RestrictionRequest: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  RestrictionEvaluation: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  Digest: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  CaseRecord: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  PatentCaseProjection: '../../packages/patent/patent-case/README.md#protocol-behavior',
   DeviceAttributeKey: '../../packages/host/device-hub/README.md#add-device-attributes',
   DeviceAttributeMap: '../../packages/host/device-hub/README.md#add-device-attributes',
   DeviceAttributeOptions: '../../packages/host/device-hub/README.md#add-device-attributes',

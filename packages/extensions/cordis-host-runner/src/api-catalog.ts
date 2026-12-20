@@ -3866,6 +3866,73 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'patentCase',
+    summary: 'Host service exposing the pure case protocol at `ctx.patentCase`.',
+    description: 'Host service exposing the pure case protocol at `ctx.patentCase`. Every method derives its answer from explicit input and retains no mutable global state.',
+    methods: [
+      {
+        signature: 'canonicalize(value: unknown): string',
+        description: 'Serialize one I-JSON value with RFC 8785 canonical encoding.',
+        parameters: [{ name: 'value', description: 'Value to encode.' }],
+        returns: 'Canonical JSON text.',
+      },
+      {
+        signature: 'parse(text: string): JsonValue',
+        description: 'Parse one strict I-JSON record or intent text.',
+        parameters: [{ name: 'text', description: 'UTF-16 JSON text.' }],
+        returns: 'Parsed JSON value with duplicate keys rejected.',
+      },
+      {
+        signature: 'createId<K extends PatentCaseEntityKind>(kind: K): EntityIdByKind[K]',
+        description: 'Generate a fresh 128-bit entity identity.',
+        parameters: [{ name: 'kind', description: 'Entity kind.' }],
+        returns: 'Branded identifier for that kind.',
+      },
+      {
+        signature: 'digestContent(bytes: Uint8Array): Digest',
+        description: 'Hash exact bytes without canonicalizing them.',
+        parameters: [{ name: 'bytes', description: 'Stored object bytes.' }],
+        returns: 'Exact content digest.',
+      },
+      {
+        signature: 'digestRecord(record: unknown): Digest',
+        description: 'Hash one record\'s canonical JSON.',
+        parameters: [{ name: 'record', description: 'Parsed JSON record value.' }],
+        returns: 'Canonical record digest.',
+      },
+      {
+        signature: 'validateRecord(input: unknown): CaseRecord',
+        description: 'Validate a parsed record against format version 1.',
+        parameters: [{ name: 'input', description: 'Untrusted record candidate.' }],
+        returns: 'Validated immutable record.',
+      },
+      {
+        signature: 'project(input: PatentCaseProjectionInput): PatentCaseProjection',
+        description: 'Derive deterministic state from immutable observations.',
+        parameters: [{ name: 'input', description: 'Record files, content bytes, and supported capabilities.' }],
+        returns: 'Records, content, commits, resources, candidates, decisions, and restriction state.',
+      },
+      {
+        signature: 'validateOperationIntent(input: unknown): OperationIntent',
+        description: 'Validate a device-local operation intent.',
+        parameters: [{ name: 'input', description: 'Untrusted intent candidate.' }],
+        returns: 'Validated intent.',
+      },
+      {
+        signature: 'resolveOperationIntent(incoming: unknown, existing?: unknown): OperationResolution',
+        description: 'Compare an operation retry with its previously persisted intent.',
+        parameters: [{ name: 'incoming', description: 'Current request.' }, { name: 'existing', description: 'Previous durable intent, when one exists.' }],
+        returns: '`start` or `replay`, or throws for operation id reuse with another request.',
+      },
+      {
+        signature: 'evaluateRestrictions( projection: Pick<PatentCaseProjection, \'restrictions\' | \'securityIssues\'>, request: RestrictionRequest, ): RestrictionEvaluation',
+        description: 'Evaluate one governed action against resolved restriction heads.',
+        parameters: [{ name: 'projection', description: 'Projection whose restrictions and security issues were derived from immutable records.' }, { name: 'request', description: 'Exact governed action attributes.' }],
+        returns: 'Allow, definite deny, or fail-closed block.',
+      },
+    ],
+  },
+  {
     key: 'patentData',
     summary: 'PatentData service: the patent data seam (ctx.patentData).',
     description: 'PatentData service: the patent data seam (ctx.patentData). It exposes the nuo search provider factory and the ego-browser session runner over the injected subprocess service.',
@@ -8250,6 +8317,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ActionCardView {\n    readonly proposals: Readonly<Record<string, ActionCardProposal>>;\n    readonly decisions: Readonly<Record<string, ActionCardDecision>>;\n}',
   },
   {
+    name: 'ActorId',
+    declaration: 'export type ActorId = Branded<\'PatentCaseActorId\'>;',
+  },
+  {
     name: 'AdapterRegistrationHandle',
     declaration: 'export interface AdapterRegistrationHandle {\n    (): void;\n    replace(providers: string[]): void;\n}',
   },
@@ -8634,6 +8705,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
   },
   {
+    name: 'BootstrapBody',
+    declaration: 'export interface BootstrapBody {\n    readonly matterId: MatterId;\n    readonly source: {\n        readonly kind: \'new\' | \'adopted\' | \'imported\';\n        readonly sourceMatterId?: MatterId | undefined;\n        readonly evidenceDigests?: readonly Digest[] | undefined;\n    };\n    readonly operationId: OperationId;\n}',
+  },
+  {
     name: 'BoxProps',
     declaration: 'export interface BoxProps {\n    readonly flexDirection?: \'row\' | \'column\' | undefined;\n    readonly paddingX?: number | undefined;\n    readonly paddingY?: number | undefined;\n    readonly padding?: number | undefined;\n    readonly gap?: number | undefined;\n    readonly border?: boolean | string | undefined;\n    readonly borderColor?: string | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
@@ -8694,8 +8769,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CandidateAttempt {\n    round: number;\n    candidateIndex: number;\n    name: string;\n    description: string;\n    prediction: string;\n    score: number;\n    referenceScore: number;\n    cases: CaseAggregate[];\n}',
   },
   {
+    name: 'CandidateBody',
+    declaration: 'export interface CandidateBody {\n    readonly candidateId: CandidateId;\n    readonly operationId: OperationId;\n    readonly targets: readonly CandidateTarget[];\n    readonly artifactDigests: readonly Digest[];\n    readonly domainRecordIds: readonly Digest[];\n    readonly inputRefs: readonly string[];\n    readonly restrictionGeneration: number;\n    readonly requestDigest: Digest;\n}',
+  },
+  {
+    name: 'CandidateId',
+    declaration: 'export type CandidateId = Branded<\'PatentCaseCandidateId\'>;',
+  },
+  {
+    name: 'CandidateProjection',
+    declaration: 'export interface CandidateProjection {\n    readonly recordId: Digest;\n    readonly candidateId: CandidateId;\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly availability: \'ready\' | \'stale\' | \'waiting\' | \'blocked\' | \'invalid\' | \'unsupported\';\n    readonly acceptance: \'undecided\' | \'accepted\' | \'rejected\' | \'conflict\';\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
     name: 'CandidateProposal',
     declaration: 'export interface CandidateProposal {\n    name: string;\n    description: string;\n    prediction: string;\n}',
+  },
+  {
+    name: 'CandidateTarget',
+    declaration: 'export interface CandidateTarget {\n    readonly resourceId: ResourceId;\n    readonly baseRevisionId: RevisionId | null;\n}',
   },
   {
     name: 'CaseAggregate',
@@ -8712,6 +8803,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseId',
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
+  },
+  {
+    name: 'CaseRecord',
+    declaration: 'export type CaseRecord = CoreCaseRecord | DomainCaseRecord;',
   },
   {
     name: 'CaseRunRecord',
@@ -8848,6 +8943,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ClaimTaskResult',
     declaration: 'export interface ClaimTaskResult {\n    task_id: string;\n    status: string;\n    assignee: string;\n    attempt: number;\n    attempt_id?: string;\n}',
+  },
+  {
+    name: 'ClearingBody',
+    declaration: 'export interface ClearingBody {\n    readonly clearingId: string;\n    readonly operationId: OperationId;\n    readonly objectDigests: readonly Digest[];\n    readonly reason: string;\n    readonly effectiveAt: string;\n    readonly authorizedBy: string;\n}',
   },
   {
     name: 'CliAccountDictionaries',
@@ -9016,6 +9115,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CommandSubmitAttachment',
     declaration: 'export type CommandSubmitAttachment = ({\n    readonly type: \'image\';\n} & EncodedImageAttachment) | {\n    readonly type: \'file\';\n    readonly receiptId: string;\n};',
+  },
+  {
+    name: 'CommitBody',
+    declaration: 'export interface CommitBody {\n    readonly operationId: OperationId;\n    readonly parentCommitIds: readonly Digest[];\n    readonly revisions: readonly ResourceRevisionRef[];\n    readonly recordRefs: readonly Digest[];\n    readonly restrictionGeneration: number;\n}',
+  },
+  {
+    name: 'CommitProjection',
+    declaration: 'export interface CommitProjection {\n    readonly recordId: Digest;\n    readonly status: \'ready\' | \'waiting\' | \'blocked\' | \'invalid\' | \'unsupported\';\n    readonly issues: readonly ProjectionIssue[];\n}',
   },
   {
     name: 'CompactionAgentContext',
@@ -9194,6 +9301,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ContentBlockType = keyof ContentBlockMap;',
   },
   {
+    name: 'ContentProjection',
+    declaration: 'export interface ContentProjection {\n    readonly digest: Digest;\n    readonly status: \'available\' | \'waiting\' | \'corrupt\' | \'cleared\';\n}',
+  },
+  {
     name: 'ContextPressureProjection',
     declaration: 'export interface ContextPressureProjection {\n    pressureTokens?: number;\n    projectedTokens?: number;\n    contextWindow?: number;\n}',
   },
@@ -9264,6 +9375,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CordisRuntimeTreeReader',
     declaration: 'export interface CordisRuntimeTreeReader {\n    getTree(): Promise<CordisRuntimeTree>;\n}',
+  },
+  {
+    name: 'CoreCaseRecord',
+    declaration: 'export type CoreCaseRecord = RecordEnvelope<\'case.bootstrap\', BootstrapBody> | RecordEnvelope<\'case.resource\', ResourceBody> | RecordEnvelope<\'case.revision\', RevisionBody> | RecordEnvelope<\'case.candidate\', CandidateBody> | RecordEnvelope<\'case.decision\', DecisionBody> | RecordEnvelope<\'case.validation\', ValidationBody> | RecordEnvelope<\'case.restriction\', RestrictionBody> | RecordEnvelope<\'case.clearing\', ClearingBody> | RecordEnvelope<\'case.commit\', CommitBody>;',
   },
   {
     name: 'CorpusInfo',
@@ -9430,6 +9545,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DailyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'daily\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'DecisionBody',
+    declaration: 'export interface DecisionBody {\n    readonly decisionId: DecisionId;\n    readonly operationId: OperationId;\n    readonly decision: \'accept\' | \'reject\' | \'select\' | \'merge\' | \'integrate\' | \'clear\';\n    readonly candidateIds: readonly CandidateId[];\n    readonly baseDecisionIds: readonly DecisionId[];\n    readonly selectedRevisionIds: readonly RevisionId[];\n    readonly rejectedRevisionIds?: readonly RevisionId[] | undefined;\n}',
+  },
+  {
+    name: 'DecisionId',
+    declaration: 'export type DecisionId = Branded<\'PatentCaseDecisionId\'>;',
+  },
+  {
+    name: 'DecisionProjection',
+    declaration: 'export interface DecisionProjection {\n    readonly recordId: Digest;\n    readonly decisionId: DecisionId;\n    readonly decision: DecisionBody[\'decision\'];\n    readonly status: \'ready\' | \'stale\' | \'waiting\' | \'blocked\' | \'invalid\' | \'unsupported\';\n    readonly candidateIds: readonly CandidateId[];\n    readonly baseDecisionIds: readonly DecisionId[];\n    readonly selectedRevisionIds: readonly RevisionId[];\n    readonly rejectedRevisionIds: readonly RevisionId[];\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
     name: 'DeepSeekApiKeyHeader',
     declaration: 'export type DeepSeekApiKeyHeader = \'authorization\' | \'x-api-key\';',
   },
@@ -9550,10 +9677,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type DeviceDirectoryObservation = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n} | DeviceContentChange;',
   },
   {
-    name: 'DeviceId',
-    declaration: 'export type DeviceId = Branded<\'device-id\'>;',
-  },
-  {
     name: 'DeviceIdentity',
     declaration: 'export interface DeviceIdentity {\n    readonly id: DeviceId;\n    readonly kind: DeviceKind;\n    readonly model?: string;\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly secure: boolean;\n}',
   },
@@ -9634,6 +9757,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DiffResultView {\n    card: \'diff\';\n    title?: string;\n    diffs: FileDiff[];\n}',
   },
   {
+    name: 'Digest',
+    declaration: 'export type Digest = Branded<\'PatentCaseDigest\'>;',
+  },
+  {
     name: 'DirectoryEntry',
     declaration: 'export interface DirectoryEntry {\n    name: string;\n    path: string;\n    hidden: boolean;\n}',
   },
@@ -9670,6 +9797,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface Domain<S extends DomainSpec> {\n    readonly name: string;\n    readonly global: DomainGlobalHandleOf<S>;\n    table<N extends keyof S[\'tables\'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>;\n    close(): Promise<void>;\n}',
   },
   {
+    name: 'DomainCaseRecord',
+    declaration: 'export interface DomainCaseRecord extends RecordEnvelope<DomainRecordKind, JsonObject> {\n}',
+  },
+  {
     name: 'DomainChanged',
     declaration: 'export type DomainChanged = DomainChangedPut | DomainChangedDeleted;',
   },
@@ -9700,6 +9831,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DomainImpl',
     declaration: 'export class DomainImpl {\n    readonly name: string;\n    constructor(private readonly ctx: Context, spec: DomainSpec, private readonly unit: KvUnit, records: Map<string, Map<string, unknown>>, globalValue: unknown, private readonly onClosed: () => void);\n    get global(): DomainGlobal<unknown>;\n    table(name: string): KvTable<string, unknown>;\n    close(): Promise<void>;\n}',
+  },
+  {
+    name: 'DomainRecordKind',
+    declaration: 'export type DomainRecordKind = `${string}.${string}.${string}`;',
   },
   {
     name: 'DomainSpec',
@@ -9800,6 +9935,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EnterWorktreeRequest',
     declaration: 'export interface EnterWorktreeRequest {\n    name: string;\n}',
+  },
+  {
+    name: 'EntityIdByKind',
+    declaration: 'export interface EntityIdByKind {\n    matter: MatterId;\n    project: ProjectId;\n    resource: ResourceId;\n    revision: RevisionId;\n    candidate: CandidateId;\n    decision: DecisionId;\n    operation: OperationId;\n    device: DeviceId;\n    actor: ActorId;\n}',
   },
   {
     name: 'EpochHeader',
@@ -10012,6 +10151,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ExecutionEnvironmentSnapshot',
     declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
+    name: 'ExternalProducer',
+    declaration: 'export interface ExternalProducer extends RecordProducerBase {\n    readonly kind: \'external\';\n}',
   },
   {
     name: 'FailurePattern',
@@ -10658,6 +10801,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'HumanProducer',
+    declaration: 'export interface HumanProducer extends RecordProducerBase {\n    readonly kind: \'human\';\n}',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    disposed?: boolean;\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -11286,6 +11433,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface JobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly owner?: SessionId;\n    readonly outputLimitBytes?: number;\n    readonly status: JobStatus;\n    readonly progress?: string;\n    readonly detail?: string;\n    readonly exitCode?: number;\n    readonly startedAt: number;\n    readonly finishedAt?: number;\n    readonly output: {\n        readonly total: number;\n        readonly earliest: number;\n        readonly spillPaths?: readonly string[];\n    };\n}',
   },
   {
+    name: 'JsonObject',
+    declaration: 'export type JsonObject = {\n    readonly [key: string]: JsonValue;\n};',
+  },
+  {
     name: 'JsonSchemaNode',
     declaration: 'export interface JsonSchemaNode {\n    type?: JsonSchemaType;\n    oneOf?: JsonSchemaNode[];\n    properties?: Record<string, JsonSchemaNode>;\n    required?: string[];\n    additionalProperties?: boolean;\n    items?: JsonSchemaNode;\n    enum?: JsonSchemaScalar[];\n    const?: JsonSchemaScalar;\n    minimum?: number;\n    maximum?: number;\n    description?: string;\n    title?: string;\n    default?: JsonValue;\n    examples?: JsonValue;\n}',
   },
@@ -11632,6 +11783,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'MatcherValue',
     declaration: 'export type MatcherValue = string | number | boolean | null | RegExp | readonly (string | number | boolean | null)[];',
+  },
+  {
+    name: 'MatterId',
+    declaration: 'export type MatterId = Branded<\'PatentCaseMatterId\'>;',
   },
   {
     name: 'McpAccountCopy',
@@ -12082,6 +12237,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface OpenDialogOptions {\n    title?: string;\n    defaultPath?: string;\n    properties?: (\'openFile\' | \'openDirectory\' | \'multiSelections\')[];\n}',
   },
   {
+    name: 'OperationId',
+    declaration: 'export type OperationId = Branded<\'PatentCaseOperationId\'>;',
+  },
+  {
+    name: 'OperationIntent',
+    declaration: 'export interface OperationIntent {\n    readonly schemaVersion: 1;\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
+  },
+  {
+    name: 'OperationResolution',
+    declaration: 'export type OperationResolution = {\n    readonly status: \'start\';\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n} | {\n    readonly status: \'replay\';\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly intent: OperationIntent;\n};',
+  },
+  {
     name: 'OptimizeLoopOptions',
     declaration: 'export interface OptimizeLoopOptions {\n    reference?: ScoreboardEntry;\n    targetScore?: number;\n    maxRounds?: number;\n    runsPerCase?: number;\n    minImprovement?: number;\n    candidatesPerRound?: number;\n    provider?: string;\n    modelId?: string;\n    thinkingLevel?: string;\n    sessionId?: string;\n    signal: AbortSignal;\n}',
   },
@@ -12172,6 +12339,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PatentApprovalOutcome',
     declaration: 'export type PatentApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
+  },
+  {
+    name: 'PatentCaseEntityKind',
+    declaration: 'export type PatentCaseEntityKind = \'matter\' | \'project\' | \'resource\' | \'revision\' | \'candidate\' | \'decision\' | \'operation\' | \'device\' | \'actor\';',
+  },
+  {
+    name: 'PatentCaseProjection',
+    declaration: 'export interface PatentCaseProjection {\n    readonly records: readonly RecordProjection[];\n    readonly contents: readonly ContentProjection[];\n    readonly commits: readonly CommitProjection[];\n    readonly resources: readonly ResourceProjection[];\n    readonly candidates: readonly CandidateProjection[];\n    readonly decisions: readonly DecisionProjection[];\n    readonly decisionHeads: readonly DecisionId[];\n    readonly restrictions: readonly RestrictionProjection[];\n    readonly restrictionGeneration: number;\n    readonly securityIssues: readonly ProjectionIssue[];\n}',
+  },
+  {
+    name: 'PatentCaseProjectionInput',
+    declaration: 'export interface PatentCaseProjectionInput {\n    readonly records: readonly ProjectionRecordInput[];\n    readonly contents?: readonly ProjectionContentInput[];\n    readonly capabilities?: readonly string[];\n}',
+  },
+  {
+    name: 'PatentCaseProtocolErrorCode',
+    declaration: 'export type PatentCaseProtocolErrorCode = \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'POLICY_DENIED\' | \'OPERATION_ID_CONFLICT\';',
   },
   {
     name: 'PatentKgSearchOptions',
@@ -12598,8 +12781,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProfileReconciliation {\n    warnings: string[];\n    pending: PendingModule[];\n    restartReason?: \'module-comparison\' | \'package-moved\';\n}',
   },
   {
+    name: 'ProjectId',
+    declaration: 'export type ProjectId = Branded<\'PatentCaseProjectId\'>;',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
+  },
+  {
+    name: 'ProjectionContentInput',
+    declaration: 'export interface ProjectionContentInput {\n    readonly digest: string;\n    readonly bytes: Uint8Array;\n}',
   },
   {
     name: 'ProjectionDefinition',
@@ -12614,8 +12805,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProjectionHandle<S> {\n    stateOf(session: Session): S;\n    readerFor(session: Session): () => S;\n    dispose(): Promise<void>;\n}',
   },
   {
+    name: 'ProjectionIssue',
+    declaration: 'export interface ProjectionIssue {\n    readonly code: PatentCaseProtocolErrorCode;\n    readonly message: string;\n    readonly ref: string;\n}',
+  },
+  {
     name: 'ProjectionKeySelection',
     declaration: 'export type ProjectionKeySelection = readonly Extract<keyof SessionProjectionMap, string>[] | ReadonlySet<Extract<keyof SessionProjectionMap, string>>;',
+  },
+  {
+    name: 'ProjectionRecordInput',
+    declaration: 'export interface ProjectionRecordInput {\n    readonly id: string;\n    readonly text: string;\n}',
   },
   {
     name: 'ProjectionSnapshot',
@@ -12824,6 +13023,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReconnectShareRequest',
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
+  },
+  {
+    name: 'RecordEnvelope',
+    declaration: 'export interface RecordEnvelope<K extends string, B> {\n    readonly schemaVersion: 1;\n    readonly kind: K;\n    readonly createdAt: string;\n    readonly producer: RecordProducer;\n    readonly requires?: readonly string[] | undefined;\n    readonly body: B;\n}',
+  },
+  {
+    name: 'RecordProducer',
+    declaration: 'export type RecordProducer = ServiceProducer | HumanProducer | ExternalProducer;',
+  },
+  {
+    name: 'RecordProducerBase',
+    declaration: 'export interface RecordProducerBase {\n    readonly id: string;\n    readonly version?: string | undefined;\n    readonly actorName: string;\n    readonly actorId: ActorId;\n    readonly deviceId: DeviceId;\n}',
+  },
+  {
+    name: 'RecordProjection',
+    declaration: 'export type RecordProjection = {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'valid\';\n    readonly record: CaseRecord;\n} | {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'unsupported\';\n    readonly record: CaseRecord;\n    readonly code: \'FORMAT_UNSUPPORTED\';\n    readonly message: string;\n    readonly missingCapabilities: readonly string[];\n} | {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'invalid\';\n    readonly code: PatentCaseProtocolErrorCode;\n    readonly message: string;\n};',
   },
   {
     name: 'RecurringScheduleRecord',
@@ -13038,6 +13253,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n}',
   },
   {
+    name: 'ResourceBody',
+    declaration: 'export type ResourceBody = {\n    readonly resourceId: ResourceId;\n    readonly scope: \'shared\';\n    readonly domainType: string;\n    readonly operationId: OperationId;\n} | {\n    readonly resourceId: ResourceId;\n    readonly scope: \'project\';\n    readonly projectId: ProjectId;\n    readonly domainType: string;\n    readonly operationId: OperationId;\n};',
+  },
+  {
+    name: 'ResourceHead',
+    declaration: 'export interface ResourceHead {\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly status: ContentProjection[\'status\'];\n}',
+  },
+  {
+    name: 'ResourceId',
+    declaration: 'export type ResourceId = Branded<\'PatentCaseResourceId\'>;',
+  },
+  {
+    name: 'ResourceProjection',
+    declaration: 'export interface ResourceProjection {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId?: ProjectId;\n    readonly heads: readonly ResourceHead[];\n    readonly requiresResolution: boolean;\n}',
+  },
+  {
+    name: 'ResourceRevisionRef',
+    declaration: 'export interface ResourceRevisionRef {\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n}',
+  },
+  {
     name: 'RestartReason',
     declaration: 'export type RestartReason = \'no-hmr\' | \'package-moved\' | \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';',
   },
@@ -13054,6 +13289,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RestoreWorktreeRequest {\n    path: string;\n    branch: string;\n    baseCommit: string;\n    repositoryRoot: string;\n}',
   },
   {
+    name: 'RestrictionBody',
+    declaration: 'export interface RestrictionBody {\n    readonly restrictionId: string;\n    readonly generation: number;\n    readonly parentRestrictionIds: readonly Digest[];\n    readonly mode: \'restrict\' | \'relax\';\n    readonly rules: readonly RestrictionRule[];\n    readonly replacedRuleIds?: readonly string[] | undefined;\n    readonly authorizationRef?: string | undefined;\n    readonly operationId: OperationId;\n}',
+  },
+  {
+    name: 'RestrictionEvaluation',
+    declaration: 'export interface RestrictionEvaluation {\n    readonly status: \'allowed\' | \'denied\' | \'blocked\';\n    readonly matchedRuleIds: readonly string[];\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
+    name: 'RestrictionProjection',
+    declaration: 'export interface RestrictionProjection {\n    readonly recordId: Digest;\n    readonly restrictionId: string;\n    readonly generation: number;\n    readonly mode: \'restrict\' | \'relax\';\n    readonly status: \'valid\' | \'waiting\' | \'invalid\' | \'unsupported\';\n    readonly active: boolean;\n    readonly effectiveRules: readonly RestrictionRule[];\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
+    name: 'RestrictionRequest',
+    declaration: 'export interface RestrictionRequest {\n    readonly action: string;\n    readonly resourceIds?: readonly ResourceId[] | undefined;\n    readonly mediaTypes?: readonly string[] | undefined;\n    readonly purposes?: readonly string[] | undefined;\n    readonly recipients?: readonly string[] | undefined;\n}',
+  },
+  {
+    name: 'RestrictionRule',
+    declaration: 'export interface RestrictionRule {\n    readonly ruleId: string;\n    readonly effect: \'deny\';\n    readonly action: string;\n    readonly selectors?: RestrictionSelectors | undefined;\n}',
+  },
+  {
+    name: 'RestrictionSelectors',
+    declaration: 'export interface RestrictionSelectors {\n    readonly resourceIds?: readonly ResourceId[] | undefined;\n    readonly mediaTypes?: readonly string[] | undefined;\n    readonly purposes?: readonly string[] | undefined;\n    readonly recipients?: readonly string[] | undefined;\n}',
+  },
+  {
     name: 'ResumeAgentOptions',
     declaration: 'export interface ResumeAgentOptions {\n    readonly resumeSessionId: SessionId;\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
   },
@@ -13068,6 +13327,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReviewVerdict',
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
+  },
+  {
+    name: 'RevisionBody',
+    declaration: 'export interface RevisionBody {\n    readonly revisionId: RevisionId;\n    readonly resourceId: ResourceId;\n    readonly parentRevisionIds: readonly RevisionId[];\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly domainRecordIds: readonly Digest[];\n}',
+  },
+  {
+    name: 'RevisionId',
+    declaration: 'export type RevisionId = Branded<\'PatentCaseRevisionId\'>;',
   },
   {
     name: 'RevisionRecord',
@@ -13324,6 +13591,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ServerResponse',
     declaration: 'export interface ServerResponse {\n    readonly type: \'server-response\';\n    readonly rpcId: RpcId;\n    readonly result: ConnectionRpcResult<unknown>;\n}',
+  },
+  {
+    name: 'ServiceProducer',
+    declaration: 'export interface ServiceProducer extends RecordProducerBase {\n    readonly kind: \'service\';\n    readonly version: string;\n}',
   },
   {
     name: 'Session',
@@ -15396,6 +15667,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UserMessage',
     declaration: 'export interface UserMessage extends MessageBase {\n    readonly role: \'user\';\n}',
+  },
+  {
+    name: 'ValidationBody',
+    declaration: 'export interface ValidationBody {\n    readonly validationId: string;\n    readonly capability: string;\n    readonly implementationVersion: string;\n    readonly ruleVersion: string;\n    readonly inputRefs: readonly string[];\n    readonly outputDigests: readonly Digest[];\n    readonly outcome: \'passed\' | \'failed\' | \'not_assessed\';\n    readonly conditions: readonly string[];\n    readonly restrictionGeneration: number;\n}',
   },
   {
     name: 'ValidationScores',

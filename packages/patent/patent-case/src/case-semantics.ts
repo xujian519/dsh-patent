@@ -1,0 +1,488 @@
+import type {
+  CandidateBody,
+  CandidateProjection,
+  CaseRecord,
+  ContentProjection,
+  DecisionBody,
+  DecisionProjection,
+  Digest,
+  ProjectionIssue,
+  RecordEnvelope,
+  RecordProjection,
+  ResourceBody,
+  ResourceProjection,
+  RevisionBody,
+} from './types.ts'
+
+/** One usable parsed record supplied to candidate and decision resolution. */
+export interface SemanticsRecordSource {
+  readonly id: Digest
+  readonly record: CaseRecord
+  readonly status: 'valid' | 'unsupported'
+}
+
+/** Immutable observations needed to resolve candidates and decisions. */
+export interface CaseSemanticsInput {
+  readonly entries: readonly SemanticsRecordSource[]
+  readonly states: readonly RecordProjection[]
+  readonly contents: readonly ContentProjection[]
+  readonly resources: readonly ResourceProjection[]
+  readonly restrictionGeneration: number
+  readonly activeRestrictionHeads: number
+  readonly securityIssues: readonly ProjectionIssue[]
+}
+
+/** Candidate and decision projections resolved from immutable records. */
+export interface CaseSemanticsResult {
+  readonly candidates: readonly CandidateProjection[]
+  readonly decisions: readonly DecisionProjection[]
+  readonly decisionHeads: readonly DecisionBody['decisionId'][]
+}
+
+type CandidateAvailability = CandidateProjection['availability']
+type DecisionStatus = DecisionProjection['status']
+
+interface MutableCandidate extends Omit<CandidateProjection, 'availability' | 'acceptance' | 'issues'> {
+  availability: CandidateAvailability
+  acceptance: CandidateProjection['acceptance']
+  issues: ProjectionIssue[]
+}
+
+interface MutableDecision extends Omit<DecisionProjection, 'status' | 'issues'> {
+  status: DecisionStatus
+  issues: ProjectionIssue[]
+}
+
+type ResourceSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.resource', ResourceBody> }
+type RevisionSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.revision', RevisionBody> }
+type CandidateSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.candidate', CandidateBody> }
+type DecisionSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.decision', DecisionBody> }
+
+type Lookup<T> = {
+  readonly kind: 'missing'
+} | {
+  readonly kind: 'ambiguous'
+} | {
+  readonly kind: 'found'
+  readonly value: T
+}
+
+function lookup<T>(index: ReadonlyMap<string, T[]>, id: string): Lookup<T> {
+  const values = index.get(id)
+  if (values === undefined) return { kind: 'missing' }
+  if (values.length !== 1) return { kind: 'ambiguous' }
+  return { kind: 'found', value: values[0] as T }
+}
+
+function appendIndex<T>(index: Map<string, T[]>, id: string, value: T): void {
+  const values = index.get(id)
+  if (values === undefined) index.set(id, [value])
+  else values.push(value)
+}
+
+function issue(code: ProjectionIssue['code'], message: string, ref: string): ProjectionIssue {
+  return { code, message, ref }
+}
+
+const AVAILABILITY_PRIORITY: Readonly<Record<CandidateAvailability, number>> = {
+  ready: 0,
+  waiting: 1,
+  stale: 2,
+  blocked: 3,
+  invalid: 4,
+  unsupported: 5,
+}
+
+const DECISION_PRIORITY: Readonly<Record<DecisionStatus, number>> = AVAILABILITY_PRIORITY
+
+const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailability>> = {
+  FORMAT_UNSUPPORTED: 'unsupported',
+  RECORD_INVALID: 'invalid',
+  DIGEST_MISMATCH: 'invalid',
+  POLICY_DENIED: 'invalid',
+  OPERATION_ID_CONFLICT: 'invalid',
+  CONTENT_CORRUPT: 'blocked',
+  CONTENT_CLEARED: 'blocked',
+  REVISION_STALE: 'stale',
+  CONTENT_WAITING: 'waiting',
+  REFERENCE_MISSING: 'waiting',
+}
+
+function candidateAvailability(issues: readonly ProjectionIssue[]): CandidateAvailability {
+  let status: CandidateAvailability = 'ready'
+  for (const item of issues) {
+    const current = STATUS_BY_CODE[item.code]
+    if (AVAILABILITY_PRIORITY[current] > AVAILABILITY_PRIORITY[status]) status = current
+  }
+  return status
+}
+
+function issueForCandidateStatus(status: Exclude<CandidateAvailability, 'ready'>, id: string, candidate: CandidateProjection): ProjectionIssue {
+  if (status === 'blocked' || status === 'invalid') {
+    const cause = candidate.issues.find(item => STATUS_BY_CODE[item.code] === status) as ProjectionIssue
+    return issue(cause.code, status === 'blocked' ? '候选引用内容不可用' : '候选记录无效', id)
+  }
+  const fixed: Readonly<Record<'stale' | 'waiting' | 'unsupported', readonly [ProjectionIssue['code'], string]>> = {
+    stale: ['REVISION_STALE', '候选基准已经变化'],
+    waiting: ['REFERENCE_MISSING', '候选依赖尚未到齐'],
+    unsupported: ['FORMAT_UNSUPPORTED', '候选需要未支持的能力'],
+  }
+  const [code, message] = fixed[status]
+  return issue(code, message, id)
+}
+
+const DECISION_ISSUES: Readonly<Record<Exclude<DecisionStatus, 'ready'>, readonly [ProjectionIssue['code'], string]>> = {
+  stale: ['REVISION_STALE', '基准决定已经过期'],
+  waiting: ['REFERENCE_MISSING', '父决定尚未到齐'],
+  blocked: ['CONTENT_CORRUPT', '父决定引用内容不可用'],
+  invalid: ['RECORD_INVALID', '父决定记录无效'],
+  unsupported: ['FORMAT_UNSUPPORTED', '父决定需要未支持的能力'],
+}
+
+function issueForDecisionStatus(status: Exclude<DecisionStatus, 'ready'>, id: string): ProjectionIssue {
+  const [code, message] = DECISION_ISSUES[status]
+  return issue(code, message, id)
+}
+
+function strongestDecision(issues: readonly ProjectionIssue[]): DecisionStatus {
+  let status: DecisionStatus = 'ready'
+  for (const item of issues) {
+    const mapped = STATUS_BY_CODE[item.code]
+    if (DECISION_PRIORITY[mapped] > DECISION_PRIORITY[status]) status = mapped
+  }
+  return status
+}
+
+function candidateProjectionFromEntry(
+  entry: CandidateSemanticsSource,
+  body: CandidateBody,
+  input: CaseSemanticsInput,
+  statesById: ReadonlyMap<string, RecordProjection>,
+  resourceProjections: ReadonlyMap<string, ResourceProjection>,
+  resourcesBySemantic: ReadonlyMap<string, ResourceSemanticsSource[]>,
+  revisionsBySemantic: ReadonlyMap<string, RevisionSemanticsSource[]>,
+  contents: ReadonlyMap<string, ContentProjection['status']>,
+): MutableCandidate {
+  const issues: ProjectionIssue[] = []
+  if (entry.status === 'unsupported') {
+    issues.push(issue('FORMAT_UNSUPPORTED', '候选记录需要未支持的能力', entry.id))
+  } else {
+    for (const target of body.targets) {
+      const resource = lookup(resourcesBySemantic, target.resourceId)
+      if (resource.kind === 'missing') {
+        issues.push(issue('REFERENCE_MISSING', '候选目标资源尚未定义', target.resourceId))
+        continue
+      }
+      if (resource.kind === 'ambiguous') {
+        issues.push(issue('RECORD_INVALID', '候选目标资源定义不唯一', target.resourceId))
+        continue
+      }
+      if (resource.value.status === 'unsupported') {
+        issues.push(issue('FORMAT_UNSUPPORTED', '候选目标资源需要未支持的能力', target.resourceId))
+        continue
+      }
+      const current = resourceProjections.get(target.resourceId) as ResourceProjection
+      if (target.baseRevisionId === null) {
+        if (current.heads.length > 0) {
+          issues.push(issue('REVISION_STALE', '新资源基准上已经存在后续版本', target.resourceId))
+        }
+        continue
+      }
+      const base = lookup(revisionsBySemantic, target.baseRevisionId)
+      if (base.kind === 'missing') {
+        issues.push(issue('REFERENCE_MISSING', '候选基准版本尚未到齐', target.baseRevisionId))
+        continue
+      }
+      if (base.kind === 'ambiguous') {
+        issues.push(issue('RECORD_INVALID', '候选基准版本编号不唯一', target.baseRevisionId))
+        continue
+      }
+      if (base.value.status === 'unsupported') {
+        issues.push(issue('FORMAT_UNSUPPORTED', '候选基准版本需要未支持的能力', target.baseRevisionId))
+        continue
+      }
+      if (base.value.record.body.resourceId !== target.resourceId) {
+        issues.push(issue('RECORD_INVALID', '候选基准版本不属于目标资源', target.baseRevisionId))
+        continue
+      }
+      const baseContent = contents.get(base.value.record.body.snapshotDigest) as ContentProjection['status']
+      const currentHead = current.heads.find(head => head.revisionId === target.baseRevisionId)
+      if (baseContent === 'cleared') issues.push(issue('CONTENT_CLEARED', '候选基准内容已清除', base.value.record.body.snapshotDigest))
+      else if (baseContent === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '候选基准内容损坏', base.value.record.body.snapshotDigest))
+      else if (baseContent === 'waiting') issues.push(issue('CONTENT_WAITING', '候选基准内容尚未到齐', base.value.record.body.snapshotDigest))
+      else if (currentHead === undefined) issues.push(issue('REVISION_STALE', '候选基准已不是当前工作头部', target.baseRevisionId))
+    }
+    for (const digest of body.artifactDigests) {
+      const status = contents.get(digest) as ContentProjection['status']
+      if (status === 'cleared') issues.push(issue('CONTENT_CLEARED', '候选产物已清除', digest))
+      else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '候选产物内容损坏', digest))
+      else if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '候选产物内容尚未到齐', digest))
+    }
+    for (const digest of body.domainRecordIds) {
+      const state = statesById.get(digest)
+      if (state === undefined) issues.push(issue('REFERENCE_MISSING', '候选配套记录尚未到齐', digest))
+      else if (state.status === 'invalid') issues.push(issue(state.code, state.message, digest))
+      else if (state.status === 'unsupported') issues.push(issue('FORMAT_UNSUPPORTED', state.message, digest))
+    }
+    for (const securityIssue of input.securityIssues) issues.push(securityIssue)
+    if (input.activeRestrictionHeads > 1) {
+      issues.push(issue('REFERENCE_MISSING', '并发内容限制尚未合并为单一有效头部', entry.id))
+    }
+    if (body.restrictionGeneration < input.restrictionGeneration) {
+      issues.push(issue('REVISION_STALE', '候选基于旧的内容限制代次', entry.id))
+    } else if (body.restrictionGeneration > input.restrictionGeneration) {
+      issues.push(issue('REFERENCE_MISSING', '候选所需的限制代次尚未到齐', entry.id))
+    }
+  }
+  return {
+    recordId: entry.id,
+    candidateId: body.candidateId,
+    operationId: body.operationId,
+    requestDigest: body.requestDigest,
+    availability: candidateAvailability(issues),
+    acceptance: 'undecided',
+    issues,
+  }
+}
+
+function decisionsHeadIds(decisions: readonly DecisionProjection[]): DecisionBody['decisionId'][] {
+  const ready = decisions.filter(item => item.status === 'ready')
+  const inherited = new Set(ready.flatMap(item => item.baseDecisionIds))
+  return ready.filter(item => !inherited.has(item.decisionId)).map(item => item.decisionId).sort()
+}
+
+interface SemanticsIndexes {
+  readonly resourcesBySemantic: Map<string, ResourceSemanticsSource[]>
+  readonly revisionsBySemantic: Map<string, RevisionSemanticsSource[]>
+  readonly decisionsBySemantic: Map<string, DecisionSemanticsSource[]>
+  readonly candidateEntries: CandidateSemanticsSource[]
+  readonly decisionEntries: DecisionSemanticsSource[]
+}
+
+function indexSemantics(entries: readonly SemanticsRecordSource[]): SemanticsIndexes {
+  const resourcesBySemantic = new Map<string, ResourceSemanticsSource[]>()
+  const revisionsBySemantic = new Map<string, RevisionSemanticsSource[]>()
+  const decisionsBySemantic = new Map<string, DecisionSemanticsSource[]>()
+  const candidateEntries: CandidateSemanticsSource[] = []
+  const decisionEntries: DecisionSemanticsSource[] = []
+  for (const entry of entries) {
+    if (entry.record.kind === 'case.resource') {
+      appendIndex(resourcesBySemantic, entry.record.body.resourceId, { ...entry, record: entry.record })
+    } else if (entry.record.kind === 'case.revision') {
+      appendIndex(revisionsBySemantic, entry.record.body.revisionId, { ...entry, record: entry.record })
+    } else if (entry.record.kind === 'case.candidate') {
+      candidateEntries.push({ ...entry, record: entry.record })
+    } else if (entry.record.kind === 'case.decision') {
+      appendIndex(decisionsBySemantic, entry.record.body.decisionId, { ...entry, record: entry.record })
+      decisionEntries.push({ ...entry, record: entry.record })
+    }
+  }
+  return { resourcesBySemantic, revisionsBySemantic, decisionsBySemantic, candidateEntries, decisionEntries }
+}
+
+function markCandidateConflicts(candidates: MutableCandidate[]): void {
+  const candidateIdGroups = new Map<string, MutableCandidate[]>()
+  for (const candidate of candidates) appendIndex(candidateIdGroups, candidate.candidateId, candidate)
+  for (const group of candidateIdGroups.values()) {
+    if (group.length < 2) continue
+    for (const candidate of group) {
+      candidate.issues.push(issue('RECORD_INVALID', '同一候选编号对应了多份不可变记录', candidate.candidateId))
+      candidate.availability = 'invalid'
+    }
+  }
+  const operationGroups = new Map<string, MutableCandidate[]>()
+  for (const candidate of candidates) appendIndex(operationGroups, candidate.operationId, candidate)
+  for (const group of operationGroups.values()) {
+    if (group.length < 2) continue
+    for (const candidate of group) {
+      candidate.issues.push(issue('OPERATION_ID_CONFLICT', '同一操作编号产生了多个候选', candidate.operationId))
+      candidate.availability = 'invalid'
+    }
+  }
+}
+
+function selectedRevisionIssue(
+  revisionId: string,
+  revisionsBySemantic: ReadonlyMap<string, RevisionSemanticsSource[]>,
+  resourcesBySemantic: ReadonlyMap<string, ResourceSemanticsSource[]>,
+  contents: ReadonlyMap<string, ContentProjection['status']>,
+): ProjectionIssue | undefined {
+  const found = lookup(revisionsBySemantic, revisionId)
+  if (found.kind === 'missing') return issue('REFERENCE_MISSING', '决定引用的资源版本尚未到齐', revisionId)
+  if (found.kind === 'ambiguous') return issue('RECORD_INVALID', '决定引用的资源版本编号不唯一', revisionId)
+  if (found.value.status === 'unsupported') return issue('FORMAT_UNSUPPORTED', '决定引用的资源版本需要未支持的能力', revisionId)
+  const revision = found.value.record.body
+  const resource = lookup(resourcesBySemantic, revision.resourceId)
+  if (resource.kind === 'missing') return issue('REFERENCE_MISSING', '决定引用版本的资源尚未定义', revision.resourceId)
+  if (resource.kind === 'ambiguous') return issue('RECORD_INVALID', '决定引用版本的资源定义不唯一', revision.resourceId)
+  if (resource.value.status === 'unsupported') return issue('FORMAT_UNSUPPORTED', '决定引用版本的资源需要未支持的能力', revision.resourceId)
+  const status = contents.get(revision.snapshotDigest) as ContentProjection['status']
+  if (status === 'cleared') return issue('CONTENT_CLEARED', '决定选择的版本已清除', revision.snapshotDigest)
+  if (status === 'corrupt') return issue('CONTENT_CORRUPT', '决定选择的版本内容损坏', revision.snapshotDigest)
+  if (status === 'waiting') return issue('CONTENT_WAITING', '决定选择的版本内容尚未到齐', revision.snapshotDigest)
+  return undefined
+}
+
+function applyRejectionPolicy(decisions: readonly MutableDecision[]): void {
+  const heads = decisionsHeadIds(decisions)
+  const rejectionHeads = decisions.filter(item => item.decision === 'reject' && heads.includes(item.decisionId))
+  for (const decision of decisions) {
+    if (!heads.includes(decision.decisionId)) continue
+    if (decision.decision !== 'merge' && decision.decision !== 'integrate') continue
+    const rejection = rejectionHeads.find(reject =>
+      reject.decisionId !== decision.decisionId
+      && (decision.candidateIds.some(id => reject.candidateIds.includes(id))
+        || decision.selectedRevisionIds.some(id => reject.rejectedRevisionIds.includes(id))))
+    if (rejection !== undefined) {
+      decision.status = 'invalid'
+      decision.issues.push(issue('POLICY_DENIED', '自动或并发决定不能重新采用已拒绝的候选或分支', rejection.decisionId))
+    }
+  }
+}
+
+function holdProfessionalIntegrations(decisions: readonly MutableDecision[]): void {
+  for (const decision of decisions) {
+    if (decision.status !== 'ready' || (decision.decision !== 'merge' && decision.decision !== 'integrate')) continue
+    decision.status = 'waiting'
+    decision.issues.push(issue('REFERENCE_MISSING', '专业整合校验尚未接入，结果保持等待', decision.decisionId))
+  }
+}
+
+function applyCandidateAcceptance(candidates: readonly MutableCandidate[], heads: readonly DecisionProjection[]): void {
+  for (const candidate of candidates) {
+    const relevant = heads.filter(item => item.decision !== 'clear' && item.candidateIds.includes(candidate.candidateId))
+    const accepts = relevant.some(item => item.decision !== 'reject')
+    const rejects = relevant.some(item => item.decision === 'reject')
+    candidate.acceptance = accepts && rejects ? 'conflict' : accepts ? 'accepted' : rejects ? 'rejected' : 'undecided'
+  }
+}
+
+/**
+ * Resolve immutable candidates, decision dependencies, concurrent decision heads, and rejected branches.
+ * @param input - Parsed records, resource heads, content states, and effective restriction generation.
+ * @returns Candidate availability, accepted/rejected state, decision statuses, and current decision heads.
+ */
+export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsResult {
+  const statesById = new Map(input.states.map(state => [state.id, state]))
+  const contents = new Map(input.contents.map(content => [content.digest, content.status]))
+  const { resourcesBySemantic, revisionsBySemantic, decisionsBySemantic, candidateEntries, decisionEntries } = indexSemantics(input.entries)
+  const resourceProjections = new Map(input.resources.map(resource => [resource.resourceId, resource]))
+  const candidates = candidateEntries.map(entry => candidateProjectionFromEntry(
+    entry,
+    entry.record.body,
+    input,
+    statesById,
+    resourceProjections,
+    resourcesBySemantic,
+    revisionsBySemantic,
+    contents,
+  ))
+  markCandidateConflicts(candidates)
+
+  const candidateTechnical = new Map<string, MutableCandidate[]>()
+  for (const candidate of candidates) appendIndex(candidateTechnical, candidate.candidateId, candidate)
+  const cache = new Map<DecisionBody['decisionId'], MutableDecision>()
+
+  const evaluateDecision = (
+    entry: DecisionSemanticsSource,
+    visiting: Set<DecisionBody['decisionId']>,
+  ): MutableDecision => {
+    const body = entry.record.body
+    const make = (status: DecisionStatus, issues: ProjectionIssue[]): MutableDecision => ({
+      recordId: entry.id,
+      decisionId: body.decisionId,
+      decision: body.decision,
+      status,
+      candidateIds: body.candidateIds,
+      baseDecisionIds: body.baseDecisionIds,
+      selectedRevisionIds: body.selectedRevisionIds,
+      rejectedRevisionIds: body.rejectedRevisionIds ?? [],
+      issues,
+    })
+    if ((decisionsBySemantic.get(body.decisionId) as DecisionSemanticsSource[]).length > 1) {
+      return make('invalid', [issue('RECORD_INVALID', '同一决定编号对应了多份不可变记录', body.decisionId)])
+    }
+    const cached = cache.get(body.decisionId)
+    if (cached !== undefined) return cached
+    if (entry.status === 'unsupported') return make('unsupported', [issue('FORMAT_UNSUPPORTED', '决定记录需要未支持的能力', entry.id)])
+    if (visiting.has(body.decisionId)) return make('invalid', [issue('RECORD_INVALID', '基准决定关系包含循环', body.decisionId)])
+    visiting.add(body.decisionId)
+    try {
+      const issues: ProjectionIssue[] = []
+      for (const baseId of body.baseDecisionIds) {
+        const found = lookup(decisionsBySemantic, baseId)
+        if (found.kind === 'missing') {
+          issues.push(issue('REFERENCE_MISSING', '基准决定尚未到齐', baseId))
+        } else if (found.kind === 'ambiguous') {
+          issues.push(issue('RECORD_INVALID', '基准决定编号不唯一', baseId))
+        } else if (found.value.status === 'unsupported') {
+          issues.push(issue('FORMAT_UNSUPPORTED', '基准决定需要未支持的能力', baseId))
+        } else {
+          const parent = evaluateDecision(found.value, visiting)
+          if (parent.status !== 'ready') issues.push(issueForDecisionStatus(parent.status, baseId))
+        }
+      }
+      for (const candidateId of body.candidateIds) {
+        const found = lookup(candidateTechnical, candidateId)
+        if (found.kind === 'missing') {
+          issues.push(issue('REFERENCE_MISSING', '决定引用的候选尚未到齐', candidateId))
+        } else if (found.kind === 'ambiguous') {
+          issues.push(issue('RECORD_INVALID', '决定的候选编号不唯一', candidateId))
+        } else {
+          const candidate = found.value
+          if (candidate.availability === 'unsupported') {
+            issues.push(issue('FORMAT_UNSUPPORTED', '决定引用的候选需要未支持的能力', candidateId))
+          } else if (body.decision !== 'reject' && candidate.availability !== 'ready') {
+            issues.push(issueForCandidateStatus(candidate.availability, candidateId, candidate))
+          }
+        }
+      }
+      for (const revisionId of body.selectedRevisionIds) {
+        const problem = selectedRevisionIssue(revisionId, revisionsBySemantic, resourcesBySemantic, contents)
+        if (problem !== undefined) issues.push(problem)
+      }
+      for (const revisionId of body.rejectedRevisionIds ?? []) {
+        const found = lookup(revisionsBySemantic, revisionId)
+        if (found.kind === 'missing') issues.push(issue('REFERENCE_MISSING', '决定拒绝的资源版本尚未到齐', revisionId))
+        else if (found.kind === 'ambiguous') issues.push(issue('RECORD_INVALID', '决定拒绝的资源版本编号不唯一', revisionId))
+        else if (found.value.status === 'unsupported') issues.push(issue('FORMAT_UNSUPPORTED', '决定拒绝的资源版本需要未支持的能力', revisionId))
+      }
+      if (body.decision === 'accept' && body.candidateIds.length === 0) {
+        issues.push(issue('RECORD_INVALID', 'accept 决定必须引用候选', body.decisionId))
+      }
+      if (body.decision === 'reject' && body.selectedRevisionIds.length > 0) {
+        issues.push(issue('RECORD_INVALID', 'reject 决定不能同时选择版本', body.decisionId))
+      }
+      if (body.decision === 'reject' && body.candidateIds.length === 0 && (body.rejectedRevisionIds ?? []).length === 0) {
+        issues.push(issue('RECORD_INVALID', 'reject 决定必须拒绝候选或版本', body.decisionId))
+      }
+      if (body.decision === 'select' && body.selectedRevisionIds.length === 0 && (body.rejectedRevisionIds ?? []).length === 0) {
+        issues.push(issue('RECORD_INVALID', 'select 决定必须选择或拒绝至少一个版本', body.decisionId))
+      }
+      if ((body.decision === 'merge' || body.decision === 'integrate') && body.selectedRevisionIds.length === 0) {
+        issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须包含结果版本`, body.decisionId))
+      }
+      const rejected = new Set(body.rejectedRevisionIds ?? [])
+      if (body.selectedRevisionIds.some(revisionId => rejected.has(revisionId))) {
+        issues.push(issue('RECORD_INVALID', '同一次决定不能同时选择和拒绝同一版本', body.decisionId))
+      }
+      const result = make(strongestDecision(issues), issues)
+      cache.set(body.decisionId, result)
+      return result
+    } finally {
+      visiting.delete(body.decisionId)
+    }
+  }
+
+  const decisions = decisionEntries.map(entry => evaluateDecision(entry, new Set()))
+  applyRejectionPolicy(decisions)
+  holdProfessionalIntegrations(decisions)
+  const finalHeads = decisionsHeadIds(decisions)
+  applyCandidateAcceptance(candidates, decisions.filter(item => finalHeads.includes(item.decisionId)))
+
+  return {
+    candidates: candidates.sort((left, right) => left.recordId.localeCompare(right.recordId)),
+    decisions: decisions.sort((left, right) => left.recordId.localeCompare(right.recordId)),
+    decisionHeads: finalHeads,
+  }
+}

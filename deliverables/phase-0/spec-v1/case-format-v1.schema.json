@@ -264,7 +264,8 @@
         "decision": { "enum": ["accept", "reject", "select", "merge", "integrate", "clear"] },
         "candidateIds": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/CandidateId" } },
         "baseDecisionIds": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/DecisionId" } },
-        "selectedRevisionIds": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/RevisionId" } }
+        "selectedRevisionIds": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/RevisionId" } },
+        "rejectedRevisionIds": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/RevisionId" } }
       }
     },
     "ValidationBody": {
@@ -294,20 +295,54 @@
         "mode": { "enum": ["restrict", "relax"] },
         "rules": {
           "type": "array",
-          "minItems": 1,
           "items": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["ruleId", "effect", "action"],
             "properties": {
               "ruleId": { "type": "string", "minLength": 1 },
               "effect": { "const": "deny" },
               "action": { "type": "string", "minLength": 1 },
-              "selectors": { "type": "object" }
+              "selectors": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "resourceIds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/ResourceId" } },
+                  "mediaTypes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+                  "purposes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+                  "recipients": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+                }
+              }
             }
           }
         },
+        "replacedRuleIds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "authorizationRef": { "type": "string", "minLength": 1 },
         "operationId": { "$ref": "#/$defs/OperationId" }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "restrict" } }, "required": ["mode"] },
+          "then": {
+            "properties": {
+              "rules": { "minItems": 1 },
+              "replacedRuleIds": false,
+              "authorizationRef": false
+            }
+          }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "relax" } }, "required": ["mode"] },
+          "then": {
+            "required": ["replacedRuleIds", "authorizationRef"],
+            "properties": {
+              "parentRestrictionIds": { "minItems": 1 },
+              "replacedRuleIds": { "minItems": 1 },
+              "authorizationRef": { "minLength": 1 }
+            }
+          }
+        }
+      ]
     },
     "ClearingBody": {
       "type": "object",

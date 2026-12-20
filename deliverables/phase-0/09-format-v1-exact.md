@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案，不是已实现包接口。
+状态：阶段 0 协议草案。规范 JSON、基础记录校验和部分状态投影已由 `patent-case` 的纯协议实现；存储、候选整合、限制、清除授权和操作幂等尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码
@@ -73,9 +73,9 @@ version 对 human 和 external 可省略；service 必填。actorName 是保留�
 | case.resource | resourceId、scope（shared 或 project）、projectId（scope 为 project 时）、domainType、operationId |
 | case.revision | revisionId、resourceId、parentRevisionIds、snapshotDigest、mediaType、byteLength、domainRecordIds |
 | case.candidate | candidateId、operationId、targets、artifactDigests、domainRecordIds、inputRefs、restrictionGeneration、requestDigest |
-| case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds |
+| case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds、可选 rejectedRevisionIds |
 | case.validation | validationId、capability、implementationVersion、ruleVersion、inputRefs、outputDigests、outcome、conditions、restrictionGeneration |
-| case.restriction | restrictionId、generation、parentRestrictionIds、mode、rules、operationId |
+| case.restriction | restrictionId、generation、parentRestrictionIds、mode、rules、operationId；放宽记录另需 replacedRuleIds、authorizationRef |
 | case.clearing | clearingId、operationId、objectDigests、reason、effectiveAt、authorizedBy |
 | case.commit | operationId、parentCommitIds、revisions、recordRefs、restrictionGeneration |
 
@@ -95,6 +95,10 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 - 内容等待、损坏、可用或已清除：按对象摘要判断。
 
 只有记录有效且所有未清除内容可用时，提交才进入工作状态。清理器不得把正在创建提交的对象当成孤儿。
+
+候选同时报告技术可用性和当前接受状态。基准不是当前工作头部、限制代次落后或新资源已经存在头部时为过期；依赖缺失为等待；内容损坏或清除为阻断。同一操作编号产生多个候选或提交时，相关结果无效。决定只从其仍然有效且未被后继决定继承的头部计算当前接受或拒绝状态，因此并发接受与拒绝显示为冲突，不能由到达顺序覆盖。
+
+限制规则只允许明确的 `resourceIds`、`mediaTypes`、`purposes` 和 `recipients` 选择器。动作完全一致或为 `*` 时参与匹配；规则声明的每个选择器都必须与请求值有交集，请求缺少该维度时失败关闭。并发限制头部按并集生效；规则编号相同而定义不同、继承链冲突或未知安全能力均阻断动作。放宽记录只能继承当前头部，替换继承链中已经存在的规则，并携带授权引用；没有单一有效限制头部时，新候选保持等待。
 
 ## 7. 设备状态和操作
 
@@ -116,7 +120,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 }
 ~~~
 
-同 operationId 同 requestDigest 的重试读取既有结果；不同 requestDigest 必须拒绝。操作结果和候选是独立记录，不通过改写 intent 来表达完成。
+同 operationId 的完整意图一致时作为重放处理，读取既有结果；任一绑定字段变化都必须以 OPERATION_ID_CONFLICT 拒绝。操作结果和候选是独立记录，不通过改写 intent 来表达完成。
 
 ## 8. 公共接口草案
 
@@ -155,10 +159,11 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - deliverables/phase-0/spec-v1/error-codes.json：稳定公共错误类别。
 - deliverables/phase-0/spec-v1/validate-spec.py：内部引用、allOf 分支的 unevaluatedProperties 放置、错误码唯一性和黄金向量摘要自检。
 
-## 11. 仍需在实现前确认的内容
+## 11. 实现后的剩余边界
 
-- Schema 草案仍需正式校验器验证；JSON Schema 不能表达所有引用唯一性、跨记录因果和当前状态约束，这些仍由协议投影器检查。
-- 规范 JSON 实现仍须逐字节匹配四个黄金向量，并补充正式实现中发现的其他值边界。
-- 限制规则的完整可执行语法与合并算法。
-- 公共 TypeScript 签名、OperationContext 的宿主封装方式、取消与重试边界。
-- 数据库索引模式、锁键算法和迁移/版本探测。
+- `patent-case` 已用正式记录校验器替代 JSON Schema 草案作为运行时读取入口，并实现候选基准、决定谱系、并发拒绝、限制继承、并发头部合并和操作意图重放判断。
+- 规范 JSON 已与四个黄金向量逐字节一致，并覆盖重复键、非法标量字符串、稀疏数组、访问器和循环引用。
+- 公共 TypeScript 纯协议签名已经建立；OperationContext 的宿主封装、取消、提交和重试执行边界仍待实现。
+- 专业整合仍只完成结构和分支语义；`merge`/`integrate` 决定在实现独立领域声明或准确联合校验前保持等待且不可采用，所需实现/规则版本要求及采用规则仍待定义和实现。
+- 操作意图比较已经实现；把意图、候选和提交持久化并在重启后返回同一结果属于设备本地存储。
+- 数据库索引模式、锁键算法、迁移/版本探测、文件存储和 iCloud 适配均尚未实现。

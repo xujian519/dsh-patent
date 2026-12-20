@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-case/README.md
+/:
+  en: b40339864456e5a5
+  zh: 276cc1ba9a1d5a39
+/deepseek-ai-dsh-patent-case:
+  en: 27cf0317b3f4f9b5
+  zh: ac65c0273adc04c9
+/deepseek-ai-dsh-patent-case/summary:
+  en: 9ec415f064bddaa0
+  zh: fdf980adf7cf5040
+/deepseek-ai-dsh-patent-case/table-of-contents:
+  en: f4404fcbfabd0ecd
+  zh: 0f293113c47e1376
+/deepseek-ai-dsh-patent-case/service-surface:
+  en: ce60b2f972fa5811
+  zh: 8fb190aaa4929380
+/deepseek-ai-dsh-patent-case/protocol-behavior:
+  en: a2e255dbbf93f9fc
+  zh: 6235c804e5ee2a85
+/deepseek-ai-dsh-patent-case/model-experience:
+  en: 215e7ba838619b7b
+  zh: 215e7ba838619b7b
+/deepseek-ai-dsh-patent-case/model-experience/protocol-service:
+  en: 171eb3c57f86d774
+  zh: 7992d718009e3ff6
+/deepseek-ai-dsh-patent-case/model-experience/protocol-service/what-the-model-sees:
+  en: 3faa6173109ddef7
+  zh: 95064111ccd21c2a
+/deepseek-ai-dsh-patent-case/model-experience/protocol-service/token-effect:
+  en: 911d1e3a239ee48c
+  zh: 972195fe7d05bacc
+/deepseek-ai-dsh-patent-case/model-experience/protocol-service/kv-cache-effect:
+  en: 4e18d8e4ab1ff0b1
+  zh: efb9fc413f31caf4
+/deepseek-ai-dsh-patent-case/known-limitations-and-deferred-work:
+  en: 293087ede02b1e57
+  zh: 025d47463d4ceeba
+/deepseek-ai-dsh-patent-case/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

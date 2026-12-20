@@ -1,0 +1,377 @@
+{
+  "entries": [
+    {
+      "action": "retain-rewrite",
+      "note": "保留逐次授权、撤销和迟到结果原则；案件目录和主体登记移入 patent-case access",
+      "path": "docs/adr/ADR-010-patent-writing-authorization.zh.md",
+      "stage": "T1A/T1C/T4-3"
+    },
+    {
+      "action": "supersede",
+      "note": "由 V0.3 D05/D07/D08/D43 和本格式替代；目录名与旧 caseId 只作兼容别名",
+      "path": "docs/adr/ADR-011-patent-case-identification.zh.md",
+      "stage": "T0/T1D"
+    },
+    {
+      "action": "retain-adjust",
+      "note": "专业服务仍拥有专业能力，但必须注入 patent-case；不得再自行拥有案件根和发布存储",
+      "path": "docs/adr/ADR-012-patent-host-service-ownership.zh.md",
+      "stage": "T4"
+    },
+    {
+      "action": "split-supersede",
+      "note": "应用私有恢复稿原则保留；workspace.sqlite 权威、当前指针和版本表由 V0.3 替代",
+      "path": "docs/adr/ADR-013-patent-data-authority.zh.md",
+      "stage": "T0/T4"
+    },
+    {
+      "action": "supersede-retain",
+      "note": "不覆盖发布和操作幂等保留；长期单写者由公共提交、资源版本和暂存发布替代",
+      "path": "docs/adr/ADR-014-patent-version-publication.zh.md",
+      "stage": "T1B/T4"
+    },
+    {
+      "action": "supersede",
+      "note": "由 patent-case 存储准入、共享设备根和真实操作上下文替代；文件系统拒绝测试迁移",
+      "path": "docs/adr/ADR-015-patent-filesystem-access.zh.md",
+      "stage": "T1B/T1C"
+    },
+    {
+      "action": "split",
+      "note": "限制规则和代次迁入公共层；任务清单、清洁会话和模型请求执行守卫保留在模型运行服务",
+      "path": "docs/adr/ADR-016-patent-model-inputs.zh.md",
+      "stage": "T1C/T4-3"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留表单交互，创建动作改由撰写服务和公共操作提交",
+      "path": "packages/client/ui-patent-writing/src/client/CreateDocumentForm.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "保留比较界面，分支语义改为公共资源版本和提交决定",
+      "path": "packages/client/ui-patent-writing/src/client/DocumentConflictPanel.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留查找界面",
+      "path": "packages/client/ui-patent-writing/src/client/DocumentFindBar.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留恢复提示，数据改接本机恢复服务",
+      "path": "packages/client/ui-patent-writing/src/client/DocumentRecoveryBanner.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留安全提示，映射公共稳定错误",
+      "path": "packages/client/ui-patent-writing/src/client/DocumentSafetyNotices.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留文稿工具面板，远程接口改接新契约",
+      "path": "packages/client/ui-patent-writing/src/client/DocumentToolsPanel.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留材料阅读界面，材料来自公共版本快照",
+      "path": "packages/client/ui-patent-writing/src/client/MaterialReaderPanel.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留样式",
+      "path": "packages/client/ui-patent-writing/src/client/MaterialsDock.module.css",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留材料侧栏与布局",
+      "path": "packages/client/ui-patent-writing/src/client/MaterialsDock.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留窗格分隔交互",
+      "path": "packages/client/ui-patent-writing/src/client/PaneDivider.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留界面图标",
+      "path": "packages/client/ui-patent-writing/src/client/PanelIcon.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留样式",
+      "path": "packages/client/ui-patent-writing/src/client/WritingWorkbench.module.css",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留整体工作台界面，状态来源改为公共案件投影",
+      "path": "packages/client/ui-patent-writing/src/client/WritingWorkbench.tsx",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "用公共分支、基准和决定替换旧版当前稿/数据库比较",
+      "path": "packages/client/ui-patent-writing/src/client/conflict-coordinator.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "保留辅助逻辑，客户端调用改接公共案件契约",
+      "path": "packages/client/ui-patent-writing/src/client/controller-helpers.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "远程调用、保存、恢复和冲突协调改由撰写服务与 patent-case 新接口驱动",
+      "path": "packages/client/ui-patent-writing/src/client/controller.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留纯查找逻辑",
+      "path": "packages/client/ui-patent-writing/src/client/document-find.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留错误展示映射并补充稳定公共错误",
+      "path": "packages/client/ui-patent-writing/src/client/failure-text.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留客户端插件入口，更新注入的新 Remote 和服务标识",
+      "path": "packages/client/ui-patent-writing/src/client/index.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留本地化字典并更新新错误和状态",
+      "path": "packages/client/ui-patent-writing/src/client/locales.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "保留搜索交互，材料身份和位置绑定公共版本",
+      "path": "packages/client/ui-patent-writing/src/client/material-search.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "材料来源从案卷目录读取改为案件资源版本和暂存读取",
+      "path": "packages/client/ui-patent-writing/src/client/materials-controller.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留材料本地化字典",
+      "path": "packages/client/ui-patent-writing/src/client/materials-locales.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "材料状态改以公共 Matter、Resource、Revision 标识为键",
+      "path": "packages/client/ui-patent-writing/src/client/materials-store.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "恢复协调保留，基准版本和提交结果采用公共标识",
+      "path": "packages/client/ui-patent-writing/src/client/recovery-coordinator.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "移除旧 caseRoot/Document/Database 状态，改用公共案件投影",
+      "path": "packages/client/ui-patent-writing/src/client/store-state.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "状态存储改为公共客户端模型和明确操作结果",
+      "path": "packages/client/ui-patent-writing/src/client/store.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "保留工具界面控制，远程操作改接新契约",
+      "path": "packages/client/ui-patent-writing/src/client/tools-controller.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留文稿工具本地化字典",
+      "path": "packages/client/ui-patent-writing/src/client/tools-locales.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留查找 hook",
+      "path": "packages/client/ui-patent-writing/src/client/useDocumentFind.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留样式模块类型声明",
+      "path": "packages/client/ui-patent-writing/src/css-modules.d.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "keep-ui",
+      "note": "保留客户端包入口",
+      "path": "packages/client/ui-patent-writing/src/index.ts",
+      "stage": "T4-4"
+    },
+    {
+      "action": "extract-to-patent-case",
+      "note": "保留逐次授权、撤销和拒绝测试；路径、设备和主体登记改由 patent-case 管理",
+      "path": "packages/patent/patent-writing/src/authorization/index.ts",
+      "stage": "T1A/T1B"
+    },
+    {
+      "action": "replace-with-patent-case",
+      "note": "不迁入 case-index.json 实现；Matter 身份、接管和目录关联由 patent-case 负责",
+      "path": "packages/patent/patent-writing/src/case-identification/index.ts",
+      "stage": "T1D"
+    },
+    {
+      "action": "replace-with-patent-case",
+      "note": "仅可复用原生锁测试思路，设备级短锁由 patent-case 持有",
+      "path": "packages/patent/patent-writing/src/coordination/win32-lock.ts",
+      "stage": "T1B-2"
+    },
+    {
+      "action": "replace-with-patent-case",
+      "note": "长期整案写者锁废止，改为设备级短操作锁和跨设备分支",
+      "path": "packages/patent/patent-writing/src/coordination/writer-lock.ts",
+      "stage": "T1B-2"
+    },
+    {
+      "action": "do-not-migrate",
+      "note": "旧 workspace.sqlite、当前指针和现场文件版本表不是正式格式；索引模式在 patent-case 重做",
+      "path": "packages/patent/patent-writing/src/database/index.ts",
+      "stage": "none"
+    },
+    {
+      "action": "keep-domain",
+      "note": "确定性的文本分析和定位保留，输入改为公共版本的暂存副本",
+      "path": "packages/patent/patent-writing/src/document-tools/analysis.ts",
+      "stage": "T4-2"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "文稿工具和界面注册保留，接口改接公共版本与候选",
+      "path": "packages/patent/patent-writing/src/document-tools/index.ts",
+      "stage": "T4-2/T4-4"
+    },
+    {
+      "action": "rewrite",
+      "note": "保留文稿语义、恢复和重命名经验；拆分数据库、写锁、目标文件发布和版本事务到 patent-case",
+      "path": "packages/patent/patent-writing/src/document/index.ts",
+      "stage": "T4-2"
+    },
+    {
+      "action": "replace-with-patent-case",
+      "note": "改为 patent-case 存储准入、设备共享根和路径核验；保留拒绝场景测试",
+      "path": "packages/patent/patent-writing/src/filesystem/admission.ts",
+      "stage": "T1B"
+    },
+    {
+      "action": "rewrite",
+      "note": "保留 owner-only Remote 外壳与专业入口；服务改为注入 ctx.patentCase，不再拥有案件存储",
+      "path": "packages/patent/patent-writing/src/index.ts",
+      "stage": "T4-1/T4-2"
+    },
+    {
+      "action": "rewrite",
+      "note": "保留有界材料读取和定位语义，改从公共版本快照读取，不直接扫描案卷根",
+      "path": "packages/patent/patent-writing/src/materials/index.ts",
+      "stage": "T4-2"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "请求装配和来源绑定保留，限制查询改为公共记录并通过 llm/request-admission 执行",
+      "path": "packages/patent/patent-writing/src/model-inputs/assembly.ts",
+      "stage": "T4-3"
+    },
+    {
+      "action": "split",
+      "note": "案件限制与代次迁入 patent-case；任务清单、会话和执行守卫保留在模型运行服务",
+      "path": "packages/patent/patent-writing/src/model-inputs/index.ts",
+      "stage": "T1C/T4-3"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "清洁会话与追加日志保留在本机模型运行层，引用公共限制代次和材料摘要",
+      "path": "packages/patent/patent-writing/src/model-inputs/sessions.ts",
+      "stage": "T4-3"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "纯校验、克隆和摘要辅助保留；类型改接公共策略和记录标识",
+      "path": "packages/patent/patent-writing/src/model-inputs/support.ts",
+      "stage": "T4-3"
+    },
+    {
+      "action": "do-not-migrate",
+      "note": "路径解析由 patent-case 和宿主集成层统一负责",
+      "path": "packages/patent/patent-writing/src/path.ts",
+      "stage": "none"
+    },
+    {
+      "action": "keep-adapt-contract",
+      "note": "应用私有恢复稿隔离和编辑序号保留，身份、路径和基准改接公共案件与版本",
+      "path": "packages/patent/patent-writing/src/recovery/index.ts",
+      "stage": "T4-2"
+    },
+    {
+      "action": "rewrite",
+      "note": "移除独立授权、写锁和文件发布辅助，改用公共操作上下文与受控服务接口",
+      "path": "packages/patent/patent-writing/src/service-helpers.ts",
+      "stage": "T4-1/T4-3"
+    },
+    {
+      "action": "split",
+      "note": "公共标识、状态和策略类型迁入 patent-case；文稿、恢复和模型专业类型留在撰写服务",
+      "path": "packages/patent/patent-writing/src/types/index.ts",
+      "stage": "T0/T4"
+    }
+  ],
+  "failures": [],
+  "passed": true,
+  "schemaVersion": 1,
+  "sourceRef": "codex/patent-writing-studio",
+  "summary": {
+    "adrs": 7,
+    "byAction": {
+      "do-not-migrate": 2,
+      "extract-to-patent-case": 1,
+      "keep-adapt-contract": 9,
+      "keep-domain": 1,
+      "keep-ui": 21,
+      "replace-with-patent-case": 4,
+      "retain-adjust": 1,
+      "retain-rewrite": 1,
+      "rewrite": 11,
+      "split": 3,
+      "split-supersede": 1,
+      "supersede": 2,
+      "supersede-retain": 1
+    },
+    "files": 58,
+    "hostFiles": 19,
+    "uiFiles": 32
+  }
+}

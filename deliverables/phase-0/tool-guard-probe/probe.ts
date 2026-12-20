@@ -89,8 +89,8 @@ try {
     join(workspace, '04-撰写', 'linked-case'),
     process.platform === 'win32' ? 'junction' : 'dir',
   )
-} catch {
-  // Windows without directory-link privilege still runs the lexical cases.
+} catch (linkError) {
+  void linkError // Windows without directory-link privilege still runs the lexical cases.
 }
 
 const ctx = new Context()

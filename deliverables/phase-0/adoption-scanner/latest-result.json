@@ -3,15 +3,15 @@
   "artifactRefsFound": 5132,
   "artifactRefsNotFound": 975,
   "candidateRoots": 175,
-  "contentAddressedUniqueBytes": 5155175435,
+  "contentAddressedUniqueBytes": 5155420991,
   "directlyExcludedFiles": 251,
-  "duplicateBytes": 639207255,
-  "duplicateFiles": 8119,
+  "duplicateBytes": 639187686,
+  "duplicateFiles": 8113,
   "excludedBytes": 6136101059,
   "excludedDirectories": 3604,
   "excludedFiles": 22653,
-  "includedBytes": 5794382690,
-  "includedFiles": 31185,
+  "includedBytes": 5794608677,
+  "includedFiles": 31181,
   "logsWithStructuredEntries": 147,
   "logsWithoutStructuredEntries": 28,
   "matterLogBytes": 7284433,
@@ -1742,9 +1742,9 @@
     {
       "areaKind": "authored-work",
       "artifactRefsMissing": 0,
-      "bytes": 5573152,
+      "bytes": 5815180,
       "childWorkspaces": 5,
-      "files": 76,
+      "files": 80,
       "hasWorkbenchManifest": false,
       "matterLogBytes": 1923,
       "previewId": "preview_124",
@@ -2477,7 +2477,7 @@
   "topExtensions": [
     [
       "md",
-      7593
+      7618
     ],
     [
       "png",
@@ -2501,7 +2501,7 @@
     ],
     [
       "txt",
-      2039
+      2010
     ],
     [
       "py",
@@ -2524,8 +2524,8 @@
       289
     ]
   ],
-  "unassignedBytes": 1785496785,
-  "unassignedFiles": 3459,
+  "unassignedBytes": 1785480744,
+  "unassignedFiles": 3451,
   "unreadableFiles": 0,
   "unreadableMatterLogs": 0,
   "validation": {

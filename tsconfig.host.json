@@ -480,6 +480,7 @@
     { "path": "./packages/document/doc-template" },
     { "path": "./packages/document/document-deliver" },
     { "path": "./packages/document/docx-kit" },
+    { "path": "./packages/patent/patent-case" },
     { "path": "./packages/patent/patent-core" },
     { "path": "./packages/patent/patent-data" },
     { "path": "./packages/patent/patent-knowledge" },

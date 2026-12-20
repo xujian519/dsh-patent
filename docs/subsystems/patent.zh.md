@@ -20,6 +20,90 @@
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxpatentcase--patentcase"></a>
+
+### `ctx.patentCase` — `PatentCase`
+
+Host service exposing the pure case protocol at `ctx.patentCase`. Every method derives its answer from explicit input and retains no mutable global state.
+
+```ts cordis-catalog
+/**
+ * Serialize one I-JSON value with RFC 8785 canonical encoding.
+ * @param value - Value to encode.
+ * @returns Canonical JSON text.
+ */
+canonicalize(value: unknown): string
+
+/**
+ * Parse one strict I-JSON record or intent text.
+ * @param text - UTF-16 JSON text.
+ * @returns Parsed JSON value with duplicate keys rejected.
+ */
+parse(text: string): JsonValue
+
+/**
+ * Generate a fresh 128-bit entity identity.
+ * @param kind - Entity kind.
+ * @returns Branded identifier for that kind.
+ */
+createId<K extends PatentCaseEntityKind>(kind: K): EntityIdByKind[K]
+
+/**
+ * Hash exact bytes without canonicalizing them.
+ * @param bytes - Stored object bytes.
+ * @returns Exact content digest.
+ */
+digestContent(bytes: Uint8Array): Digest
+
+/**
+ * Hash one record's canonical JSON.
+ * @param record - Parsed JSON record value.
+ * @returns Canonical record digest.
+ */
+digestRecord(record: unknown): Digest
+
+/**
+ * Validate a parsed record against format version 1.
+ * @param input - Untrusted record candidate.
+ * @returns Validated immutable record.
+ */
+validateRecord(input: unknown): CaseRecord
+
+/**
+ * Derive deterministic state from immutable observations.
+ * @param input - Record files, content bytes, and supported capabilities.
+ * @returns Records, content, commits, resources, candidates, decisions, and restriction state.
+ */
+project(input: PatentCaseProjectionInput): PatentCaseProjection
+
+/**
+ * Validate a device-local operation intent.
+ * @param input - Untrusted intent candidate.
+ * @returns Validated intent.
+ */
+validateOperationIntent(input: unknown): OperationIntent
+
+/**
+ * Compare an operation retry with its previously persisted intent.
+ * @param incoming - Current request.
+ * @param existing - Previous durable intent, when one exists.
+ * @returns `start` or `replay`, or throws for operation id reuse with another request.
+ */
+resolveOperationIntent(incoming: unknown, existing?: unknown): OperationResolution
+
+/**
+ * Evaluate one governed action against resolved restriction heads.
+ * @param projection - Projection whose restrictions and security issues were derived from immutable records.
+ * @param request - Exact governed action attributes.
+ * @returns Allow, definite deny, or fail-closed block.
+ */
+evaluateRestrictions( projection: Pick<PatentCaseProjection, 'restrictions' | 'securityIssues'>, request: RestrictionRequest, ): RestrictionEvaluation
+```
+
+Types: [CaseRecord](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [OperationIntent](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.zh.md#service-surface) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.zh.md#protocol-behavior)
+
+Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
+
 <a id="ctxpatentdata--patentdata"></a>
 
 ### `ctx.patentData` — `PatentData`

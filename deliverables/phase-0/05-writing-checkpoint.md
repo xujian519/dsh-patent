@@ -3,7 +3,7 @@
 日期：2026-12-20
 
 来源分支：codex/patent-writing-studio
-来源 HEAD：2026-12-20 撰写分支检查点（完整标识见外部归档 revisions.txt）
+来源 HEAD：阶段 0 开始时的撰写分支检查点（当时仍有未提交修改；完整标识见外部归档 revisions.txt）
 来源工作树：另建的 codex/patent-writing-studio 工作树
 
 ## 保存范围
@@ -15,9 +15,13 @@
 
 保存位置：仓库外本机归档 archive/patent-writing-studio-20261220/
 
+## 当前状态
+
+这些原始未提交修改后来已经提交到 codex/patent-writing-studio 的更新 Tip，该分支工作树现在干净。归档不再代表当前未提交状态，只保留当时可恢复的字节证据。当前每个源码文件和 ADR 的迁移决定见 deliverables/phase-0/writing-branch-signoff.json。
+
 ## 后续处理
 
-这份检查点是恢复来源，不是可合入实现。T4-1 前必须逐项归类：
+这份检查点是恢复来源，不是可合入实现。当前归类结果仍按以下方向执行：
 
 - 文稿、材料阅读、恢复和用户界面能力。
 - 授权、模型输入和会话安全规则。

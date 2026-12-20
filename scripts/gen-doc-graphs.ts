@@ -1256,6 +1256,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Service Definition and provider for nuo-patent number mapping and search plus the ego-browser and CNIPR channels; patent-tools resolves the search provider and the CNIPR channel through it.',
   },
   {
+    key: 'patentCase',
+    pkg: 'patent-case',
+    title: 'Portable patent-case protocol',
+    mode: 'core',
+    note: 'Owns canonical record encoding, exact integrity checks, and deterministic projection of immutable case records, content, commits, resource branches, and decisions; it provides no filesystem or synchronization store.',
+  },
+  {
     key: 'patentKnowledge',
     pkg: 'patent-knowledge',
     title: 'knowledge.db query seam',

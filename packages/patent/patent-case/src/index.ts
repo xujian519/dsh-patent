@@ -14,6 +14,7 @@ import type {
   CaseBackupManifest,
   CaseBackupRestoreResult,
 } from './case-backup.ts'
+import type { CaseStorageStats } from './case-storage.ts'
 import type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { Config, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
@@ -66,6 +67,13 @@ export type {
   CaseBackupManifest,
   CaseBackupRestoreResult,
 } from './case-backup.ts'
+export type {
+  CaseStorageByteCounts,
+  CaseStorageFileCounts,
+  CaseStorageObjectCounts,
+  CaseStorageRecordCounts,
+  CaseStorageStats,
+} from './case-storage.ts'
 export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
@@ -333,6 +341,21 @@ export default class PatentCase extends Service {
     options: CasePackageReadOptions = {},
   ): Promise<CaseIndexSnapshot | undefined> {
     return this.runtime.readCaseIndex(workspaceRoot, matterId, options, this.ctx.invocation)
+  }
+
+  /**
+   * Read immutable package occupancy and protocol-visible content-reference totals.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities whose projection determines content references.
+   * @returns File, byte, record-state, and content-reference counts; package files are never changed.
+   */
+  async readCaseStorageStats(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseStorageStats> {
+    return this.runtime.readCaseStorageStats(workspaceRoot, matterId, options, this.ctx.invocation)
   }
 
   /**

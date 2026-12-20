@@ -3996,6 +3996,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Cached derived snapshot for the same capability set, or `undefined` when absent or stale.',
       },
       {
+        signature: 'async readCaseStorageStats( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseStorageStats>',
+        description: 'Read immutable package occupancy and protocol-visible content-reference totals.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities whose projection determines content references.' }],
+        returns: 'File, byte, record-state, and content-reference counts; package files are never changed.',
+      },
+      {
         signature: 'async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
         description: 'Export one case package as a complete, independently verifiable backup.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
@@ -9013,6 +9019,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseRunRecord',
     declaration: 'export interface CaseRunRecord {\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    sessionId?: string;\n    note?: string;\n}',
+  },
+  {
+    name: 'CaseStorageByteCounts',
+    declaration: 'export interface CaseStorageByteCounts {\n    readonly total: number;\n    readonly bootstraps: number;\n    readonly records: number;\n    readonly commits: number;\n    readonly objects: number;\n}',
+  },
+  {
+    name: 'CaseStorageFileCounts',
+    declaration: 'export interface CaseStorageFileCounts {\n    readonly total: number;\n    readonly bootstraps: number;\n    readonly records: number;\n    readonly commits: number;\n    readonly objects: number;\n    readonly unexpected: number;\n}',
+  },
+  {
+    name: 'CaseStorageObjectCounts',
+    declaration: 'export interface CaseStorageObjectCounts {\n    readonly referenced: number;\n    readonly available: number;\n    readonly waiting: number;\n    readonly corrupt: number;\n    readonly cleared: number;\n    readonly storedReferenced: number;\n    readonly storedUnreferenced: number;\n    readonly storedUnreferencedBytes: number;\n    readonly storedCorruptBytes: number;\n    readonly storedClearedBytes: number;\n    readonly unreferencedDigests: readonly Digest[];\n}',
+  },
+  {
+    name: 'CaseStorageRecordCounts',
+    declaration: 'export interface CaseStorageRecordCounts {\n    readonly valid: number;\n    readonly unsupported: number;\n    readonly invalid: number;\n}',
+  },
+  {
+    name: 'CaseStorageStats',
+    declaration: 'export interface CaseStorageStats {\n    readonly matterId: MatterId;\n    readonly files: CaseStorageFileCounts;\n    readonly bytes: CaseStorageByteCounts;\n    readonly records: CaseStorageRecordCounts;\n    readonly objects: CaseStorageObjectCounts;\n}',
   },
   {
     name: 'ChangeRequestActivity',

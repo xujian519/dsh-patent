@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-patent-case",
-  "description": "Portable patent-case records, deterministic projection, operation journal, immutable case-package storage, readable-file materialization, rebuildable local indexing and complete local backups",
+  "description": "Portable patent-case records, deterministic projection, operation journal, immutable case-package storage, readable-file materialization, rebuildable local indexing, read-only storage statistics and complete local backups",
   "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"

@@ -11,7 +11,6 @@ import type {
   Digest,
   MatterId,
   PatentCaseProjection,
-  ProjectionContentInput,
   ProjectionRecordInput,
 } from './types.ts'
 import { validateRecord } from './validate.ts'
@@ -27,11 +26,17 @@ export interface CasePackageWriteResult {
   readonly digest: Digest
 }
 
+/** One digest-shaped object file read from a case package. */
+export interface CasePackageContent {
+  readonly digest: Digest
+  readonly bytes: Uint8Array
+}
+
 /** Complete immutable files observed in one case package. */
 export interface CasePackageSnapshot {
   readonly matterId: MatterId
   readonly records: readonly ProjectionRecordInput[]
-  readonly contents: readonly ProjectionContentInput[]
+  readonly contents: readonly CasePackageContent[]
   readonly files: readonly CasePackageFile[]
   readonly unexpectedEntries: readonly string[]
 }
@@ -203,7 +208,7 @@ export class LocalCasePackage {
     }
     const unexpectedEntries: string[] = []
     const records: ProjectionRecordInput[] = []
-    const contents: ProjectionContentInput[] = []
+    const contents: CasePackageContent[] = []
     const files: CasePackageFile[] = []
     const expectedRoot = new Set(['bootstrap', 'records', 'commits', 'objects'])
     const directories = new Set<string>()
@@ -290,7 +295,7 @@ export class LocalCasePackage {
   }
 
   private async collectObjects(
-    contents: ProjectionContentInput[],
+    contents: CasePackageContent[],
     files: CasePackageFile[],
     unexpectedEntries: string[],
   ): Promise<void> {
@@ -311,7 +316,7 @@ export class LocalCasePackage {
           }
           const relativePath = `objects/sha256/${shard.name}/${object.name}`
           const bytes = await readFile(join(this.root, 'objects', 'sha256', shard.name, object.name))
-          const digest = `sha256:${shard.name}${object.name}`
+          const digest = brandString<Digest>(`sha256:${shard.name}${object.name}`)
           contents.push({
             digest,
             bytes,

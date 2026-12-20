@@ -16,6 +16,7 @@ import {
   type CaseBackupRestoreResult,
 } from './case-backup.ts'
 import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
+import { summarizeCaseStorage, type CaseStorageStats } from './case-storage.ts'
 import { contentDigest } from './canonical-json.ts'
 import {
   listRevisionSummaries,
@@ -514,6 +515,27 @@ export class PatentCaseRuntime {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
     return this.catalog.read(anchored, matterId, options.capabilities ?? [])
+  }
+
+  /**
+   * Read package file, byte, and protocol-visible content-reference totals without changing files.
+   * @param workspaceRoot - Configured local workspace root containing the anchored package.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities whose projection determines content references.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Storage totals derived from one exact package snapshot and projection.
+   */
+  async readCaseStorageStats(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseStorageStats> {
+    await this.authorize(invocation, 'read', normalizeWorkspacePath(workspaceRoot), matterId)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'read')
+    const observed = await pkg.readObservation(options)
+    return summarizeCaseStorage(observed.snapshot, observed.projection)
   }
 
   /**

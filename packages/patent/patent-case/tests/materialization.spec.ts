@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -514,8 +514,20 @@ describe('readable-file materialization', () => {
     await writeFile(bindingPath, '{')
     await expect(patentCase.readCaseMaterializations(workspace, matterId))
       .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
-    const parsed = JSON.parse(original) as { relativePath: string }
+    const parsed = JSON.parse(original) as Record<string, unknown>
     await writeFile(bindingPath, JSON.stringify({ ...parsed, relativePath: 'nested\\binding.md' }))
+    await expect(patentCase.readCaseMaterializations(workspace, matterId))
+      .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
+    await writeFile(bindingPath, JSON.stringify({
+      ...parsed,
+      continuedFrom: { bindingKey: '0'.repeat(64), relativePath: 'nested\\source.md' },
+    }))
+    await expect(patentCase.readCaseMaterializations(workspace, matterId))
+      .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
+    await writeFile(bindingPath, JSON.stringify({
+      ...parsed,
+      continuedFrom: { bindingKey: '0'.repeat(64), relativePath: 'source.md' },
+    }))
     await expect(patentCase.readCaseMaterializations(workspace, matterId))
       .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
     await writeFile(bindingPath, '{}')
@@ -689,5 +701,397 @@ describe('readable-file materialization', () => {
     await expect(patentCase.captureCaseExternalChange(unreadable.context, workspace, {
       ...request, candidateId: otherCandidate,
     })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('continues a binding only through unique file identity across renames and moves', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const ready = await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = '01-撰写/a.md'
+    const first = await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+    expect(first.binding.fileIdentity?.device).toMatch(/^\d+$/)
+    expect(first.binding.fileIdentity?.inode).toMatch(/^\d+$/)
+    expect(first.binding.fileIdentity?.birthtimeNs).toMatch(/^\d+$/)
+    const bindingDir = join(deviceRoot, 'bindings', 'materials', matterId)
+    const originalBindingFile = (await readdir(bindingDir))[0]
+    if (originalBindingFile === undefined) throw new Error('materialization binding was not written')
+    const originalBindingText = await readFile(join(bindingDir, originalBindingFile), 'utf8')
+    const packageRoot = join(workspace, '_patent-case', 'packages', matterId)
+    const recordsBefore = (await patentCase.readCaseProjection(workspace, matterId)).records.length
+
+    const movedPath = 'archive/a-renamed.md'
+    await mkdir(join(workspace, 'archive'))
+    await rename(join(workspace, originalPath), join(workspace, movedPath))
+    expect((await patentCase.readCaseMaterializations(workspace, matterId)).heads[0]).toMatchObject({
+      state: 'missing',
+      relativePath: originalPath,
+    })
+
+    const reconciled = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(reconciled.continued).toHaveLength(1)
+    expect(reconciled.continued[0]?.from).toEqual(first.binding)
+    expect(reconciled.continued[0]?.to).toMatchObject({
+      matterId,
+      resourceId,
+      revisionId,
+      snapshotDigest: ready.digest,
+      workspaceRoot: workspace,
+      relativePath: movedPath,
+      operationId: first.binding.operationId,
+      fileIdentity: first.binding.fileIdentity,
+    })
+    expect(reconciled.deleted).toEqual([])
+    expect(reconciled.pending).toEqual([])
+    expect(reconciled.view.heads[0]).toMatchObject({
+      state: 'materialized',
+      relativePath: movedPath,
+    })
+    expect(reconciled.view.bindings).toHaveLength(2)
+    expect(reconciled.view.bindings.find(item => item.binding.relativePath === originalPath)?.state).toBe('missing')
+    expect(reconciled.view.bindings.find(item => item.binding.relativePath === movedPath)?.state).toBe('materialized')
+    expect(await readFile(join(workspace, movedPath))).toEqual(Buffer.from(ready.bytes))
+    expect(await readFile(join(workspace, '_patent-case', 'packages', matterId, 'objects', 'sha256',
+      ready.digest.slice('sha256:'.length, 'sha256:'.length + 2),
+      ready.digest.slice('sha256:'.length + 2)))).toEqual(Buffer.from(ready.bytes))
+    expect(await readFile(join(bindingDir, originalBindingFile), 'utf8')).toBe(originalBindingText)
+    expect(await readdir(bindingDir)).toHaveLength(2)
+    expect((await patentCase.readCaseProjection(workspace, matterId)).records).toHaveLength(recordsBefore)
+
+    expect(await patentCase.reconcileCaseMaterializations(workspace, matterId)).toMatchObject({
+      continued: [],
+      deleted: [],
+      pending: [],
+    })
+
+    const finalPath = 'final/a.md'
+    await mkdir(join(workspace, 'final'))
+    await rename(join(workspace, movedPath), join(workspace, finalPath))
+    const second = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(second.continued).toHaveLength(1)
+    expect(second.continued[0]?.to.relativePath).toBe(finalPath)
+    expect(second.view.heads[0]).toMatchObject({ state: 'materialized', relativePath: finalPath })
+    expect(await readdir(packageRoot)).toEqual(expect.arrayContaining(['bootstrap', 'records', 'commits', 'objects']))
+  })
+
+  it('keeps a copy unassociated and reports a missing original with an identical copy as pending', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const ready = await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = 'original.md'
+    const copyPath = 'copies/copy.md'
+    const first = await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+    await mkdir(join(workspace, 'copies'))
+    await copyFile(join(workspace, originalPath), join(workspace, copyPath))
+
+    const intact = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(intact.continued).toEqual([])
+    expect(intact.view.bindings.map(item => item.binding.relativePath)).toEqual([originalPath])
+
+    await rm(join(workspace, originalPath))
+    const reconciled = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(reconciled.continued).toEqual([])
+    expect(reconciled.deleted).toEqual([])
+    expect(reconciled.pending).toEqual([{
+      binding: first.binding,
+      reason: 'possible-copy',
+      candidateRelativePaths: [copyPath],
+    }])
+    expect(reconciled.view.heads[0]).toMatchObject({ state: 'missing', relativePath: originalPath })
+    expect(reconciled.view.bindings.map(item => item.binding.relativePath)).toEqual([originalPath])
+    expect(await readFile(join(workspace, copyPath))).toEqual(Buffer.from(ready.bytes))
+  })
+
+  it('reports ambiguous identity matches and deletive absence without changing bindings or snapshots', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const ready = await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = 'hardlinks/original.md'
+    const first = await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+    const firstCopy = 'hardlinks/first.md'
+    const secondCopy = 'hardlinks/second.md'
+    await link(join(workspace, originalPath), join(workspace, firstCopy))
+    await link(join(workspace, originalPath), join(workspace, secondCopy))
+    await rm(join(workspace, originalPath))
+
+    const ambiguous = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(ambiguous.continued).toEqual([])
+    expect(ambiguous.deleted).toEqual([])
+    expect(ambiguous.pending).toEqual([{
+      binding: first.binding,
+      reason: 'ambiguous-identity',
+      candidateRelativePaths: [firstCopy, secondCopy],
+    }])
+    expect(ambiguous.view.bindings).toEqual([expect.objectContaining({
+      binding: first.binding,
+      state: 'missing',
+    })])
+
+    await rm(join(workspace, firstCopy))
+    await rm(join(workspace, secondCopy))
+    const deleted = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(deleted.continued).toEqual([])
+    expect(deleted.pending).toEqual([])
+    expect(deleted.deleted).toEqual([first.binding])
+    expect(deleted.view.heads[0]).toMatchObject({
+      state: 'missing',
+      relativePath: originalPath,
+      snapshotDigest: ready.digest,
+    })
+    expect(await readFile(join(workspace, '_patent-case', 'packages', matterId, 'objects', 'sha256',
+      ready.digest.slice('sha256:'.length, 'sha256:'.length + 2),
+      ready.digest.slice('sha256:'.length + 2)))).toEqual(Buffer.from(ready.bytes))
+
+    const capture = await patentCase.beginOperation(operation('case.capture', [{ resourceId, revisionId }]))
+    await expect(patentCase.captureCaseExternalChange(capture.context, workspace, {
+      candidateId, resourceId, revisionId, relativePath: originalPath,
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('does not continue a moved file into a path already bound to another version', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const first = await createReadyCase(patentCase, workspace)
+    const firstOp = await materializationContext(patentCase)
+    const firstPath = 'first.md'
+    const firstResult = await patentCase.materializeCaseRevision(firstOp.context, workspace, {
+      resourceId, revisionId, relativePath: firstPath,
+    })
+    await addReadyRevision(patentCase, workspace, {
+      resourceId: first.resourceId,
+      revisionId: first.revisionId,
+      commitDigest: first.commitDigest as Digest,
+    }, encoder.encode('claims-v2'))
+    const secondOp = await materializationContext(patentCase, secondRevisionId)
+    const secondPath = 'second.md'
+    const secondResult = await patentCase.materializeCaseRevision(secondOp.context, workspace, {
+      resourceId, revisionId: secondRevisionId, relativePath: secondPath,
+    })
+    await rm(join(workspace, secondPath))
+    await rename(join(workspace, firstPath), join(workspace, secondPath))
+
+    const result = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(result.continued).toEqual([])
+    expect(result.pending).toEqual([{
+      binding: firstResult.binding,
+      reason: 'path-conflict',
+      candidateRelativePaths: [secondPath],
+    }])
+    expect(result.view.bindings.find(item => item.binding.relativePath === secondPath)).toMatchObject({
+      binding: secondResult.binding,
+      state: 'modified',
+    })
+    expect(await readFile(join(workspace, secondPath))).toEqual(Buffer.from(first.bytes))
+  })
+
+  it('reports old bindings without recorded file identity for manual confirmation', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = 'legacy.md'
+    const first = await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+    const bindingDir = join(deviceRoot, 'bindings', 'materials', matterId)
+    const [bindingFile] = await readdir(bindingDir)
+    if (bindingFile === undefined) throw new Error('materialization binding was not written')
+    const bindingPath = join(bindingDir, bindingFile)
+    const stored = JSON.parse(await readFile(bindingPath, 'utf8')) as Record<string, unknown>
+    delete stored.fileIdentity
+    await writeFile(bindingPath, JSON.stringify(stored))
+    const movedPath = 'legacy-moved.md'
+    await rename(join(workspace, originalPath), join(workspace, movedPath))
+
+    const result = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(result.continued).toEqual([])
+    expect(result.deleted).toEqual([])
+    expect(result.pending).toMatchObject([{
+      binding: {
+        matterId,
+        resourceId,
+        revisionId,
+        relativePath: originalPath,
+        operationId: first.binding.operationId,
+      },
+      reason: 'identity-unavailable',
+      candidateRelativePaths: [],
+    }])
+    expect(result.pending[0]?.binding.fileIdentity).toBeUndefined()
+    expect(result.view.bindings.map(item => item.binding.relativePath)).toEqual([originalPath])
+
+    const originalBinding = JSON.parse(await readFile(bindingPath, 'utf8')) as Record<string, unknown>
+    await writeFile(bindingPath, JSON.stringify({
+      ...originalBinding,
+      fileIdentity: { device: '1', inode: '0', birthtimeNs: '0' },
+    }))
+    const unusable = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(unusable.pending).toMatchObject([{
+      reason: 'identity-unavailable',
+      candidateRelativePaths: [],
+    }])
+  })
+
+  it('keeps a moved and edited file pending without touching either version', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const ready = await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = 'edited.md'
+    const movedPath = 'edited-moved.md'
+    const first = await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+    await rename(join(workspace, originalPath), join(workspace, movedPath))
+    const editedBytes = encoder.encode('claims edited after rename')
+    await writeFile(join(workspace, movedPath), editedBytes)
+
+    const result = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(result.continued).toEqual([])
+    expect(result.deleted).toEqual([])
+    expect(result.pending).toEqual([{
+      binding: first.binding,
+      reason: 'content-mismatch',
+      candidateRelativePaths: [movedPath],
+    }])
+    expect(result.view.heads[0]).toMatchObject({ state: 'missing', relativePath: originalPath })
+    expect(await readFile(join(workspace, movedPath))).toEqual(Buffer.from(editedBytes))
+    expect(await readFile(join(workspace, '_patent-case', 'packages', matterId, 'objects', 'sha256',
+      ready.digest.slice('sha256:'.length, 'sha256:'.length + 2),
+      ready.digest.slice('sha256:'.length + 2)))).toEqual(Buffer.from(ready.bytes))
+  })
+
+  it('reports multiple bindings competing for one moved file as ambiguous', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const ready = await createReadyCase(patentCase, workspace)
+    const firstOp = await materializationContext(patentCase)
+    const firstPath = 'links/first.md'
+    const secondPath = 'links/second.md'
+    const targetPath = 'links/target.md'
+    const first = await patentCase.materializeCaseRevision(firstOp.context, workspace, {
+      resourceId, revisionId, relativePath: firstPath,
+    })
+    await link(join(workspace, firstPath), join(workspace, secondPath))
+    const second = await patentCase.materializeCaseRevision(firstOp.context, workspace, {
+      resourceId, revisionId, relativePath: secondPath,
+    })
+    await link(join(workspace, firstPath), join(workspace, targetPath))
+    await rm(join(workspace, firstPath))
+    await rm(join(workspace, secondPath))
+
+    const result = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(result.continued).toEqual([])
+    expect(result.deleted).toEqual([])
+    expect(result.pending).toEqual([
+      { binding: first.binding, reason: 'ambiguous-identity', candidateRelativePaths: [targetPath] },
+      { binding: second.binding, reason: 'ambiguous-identity', candidateRelativePaths: [targetPath] },
+    ])
+    expect(result.view.bindings.some(item => item.binding.relativePath === targetPath)).toBe(false)
+    expect(await readFile(join(workspace, targetPath))).toEqual(Buffer.from(ready.bytes))
+  })
+
+  it('accepts an explicit same-revision materialization after a rename without a second continuation', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = 'explicit.md'
+    const destination = 'explicit-moved.md'
+    await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+    await rename(join(workspace, originalPath), join(workspace, destination))
+    const explicitContext = await materializationContext(patentCase)
+    const explicit = await patentCase.materializeCaseRevision(explicitContext.context, workspace, {
+      resourceId, revisionId, relativePath: destination,
+    })
+    expect(explicit.status).toBe('existing')
+
+    const result = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(result.continued).toEqual([])
+    expect(result.deleted).toEqual([])
+    expect(result.pending).toEqual([])
+    expect(result.view.heads[0]).toMatchObject({ state: 'materialized', relativePath: destination })
+  })
+
+  it('skips symlinks and invalid relative paths while checking copies with one digest per file', async () => {
+    const { workspace, deviceRoot, outside } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    const first = await createReadyCase(patentCase, workspace)
+    const firstOp = await materializationContext(patentCase)
+    const missingFirst = 'draft.md'
+    const retained = 'retained.md'
+    const firstBinding = await patentCase.materializeCaseRevision(firstOp.context, workspace, {
+      resourceId, revisionId, relativePath: missingFirst,
+    })
+    await patentCase.materializeCaseRevision(firstOp.context, workspace, {
+      resourceId, revisionId, relativePath: retained,
+    })
+    const second = await addReadyRevision(patentCase, workspace, {
+      resourceId: first.resourceId,
+      revisionId: first.revisionId,
+      commitDigest: first.commitDigest as Digest,
+    }, encoder.encode('claims-v2'))
+    const secondOp = await materializationContext(patentCase, second.revisionId)
+    const missingSecond = 'second.md'
+    const secondBinding = await patentCase.materializeCaseRevision(secondOp.context, workspace, {
+      resourceId, revisionId: second.revisionId, relativePath: missingSecond,
+    })
+    await rm(join(workspace, missingFirst))
+    await rm(join(workspace, missingSecond))
+    await copyFile(join(workspace, retained), join(workspace, 'copy.md'))
+    await writeFile(join(workspace, 'same-size-other.md'), 'xxxxxxxxx')
+    await writeFile(join(workspace, 'longer-unrelated.md'), 'xxxxxxxxxxxxxxxxxxxx')
+    if (process.platform !== 'win32') {
+      await symlink(join(workspace, 'copy.md'), join(workspace, 'linked.md'))
+      await writeFile(join(workspace, 'ignored:name.md'), first.bytes)
+      await writeFile(join(workspace, 'ignored\\name.md'), first.bytes)
+      await symlink(outside, join(workspace, 'outside-link'), 'dir')
+    }
+
+    const result = await patentCase.reconcileCaseMaterializations(workspace, matterId)
+    expect(result.continued).toEqual([])
+    expect(result.deleted).toEqual([secondBinding.binding])
+    expect(result.pending).toEqual([{
+      binding: firstBinding.binding,
+      reason: 'possible-copy',
+      candidateRelativePaths: ['copy.md'],
+    }])
+  })
+
+  it('fails closed when workspace scanning or candidate digest reading is unavailable', async () => {
+    if (process.platform === 'win32') return
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, [workspace])
+    await createReadyCase(patentCase, workspace)
+    const materialize = await materializationContext(patentCase)
+    const originalPath = 'unreadable-source.md'
+    await patentCase.materializeCaseRevision(materialize.context, workspace, {
+      resourceId, revisionId, relativePath: originalPath,
+    })
+
+    const blocked = join(workspace, 'blocked-dir')
+    await mkdir(blocked)
+    await chmod(blocked, 0o000)
+    await expect(patentCase.reconcileCaseMaterializations(workspace, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    await chmod(blocked, 0o700)
+
+    await rm(join(workspace, originalPath))
+    const copyPath = 'unreadable-copy.md'
+    await writeFile(join(workspace, copyPath), 'claims-v1')
+    await chmod(join(workspace, copyPath), 0o000)
+    await expect(patentCase.reconcileCaseMaterializations(workspace, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    await chmod(join(workspace, copyPath), 0o600)
   })
 })

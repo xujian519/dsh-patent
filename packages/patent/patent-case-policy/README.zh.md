@@ -26,7 +26,7 @@ Config.workspaces 是可选的受管工作目录绝对路径列表。为空时�
 
 ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 Agent 会话绑定到一个已锚定案件。同一案件的重复绑定保持幂等，冲突重绑会被拒绝。绑定是持久化的 patent-case/session-binding 事件；分叉会话继承该绑定，格式无效、互相冲突或工作目录不再受配置管理的绑定会失败关闭。
 
-尚未绑定的会话如果读取的文件只对应一个物化案件，或所在工作目录只锚定了一个案件，会在文件工具执行前自动绑定。多案件的模糊目标返回 CASE_NOT_ADOPTED，要求明确选择案件。
+尚未绑定的会话如果读取的文件只对应一个当前存在的物化案件，或所在工作目录只锚定了一个案件，会在文件工具执行前自动绑定。缺失或不可读的历史绑定不参与该匹配。多案件的模糊目标返回 CASE_NOT_ADOPTED，要求明确选择案件。
 
 `ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` 根据会话的持久绑定、稳定案件 ID、调用 ID、动作、当前限制代次和指定领域类型的唯一当前资源版本，为已适配工具调用构造确定性操作。尚未绑定的会话调用 Matter 形式的案件 ID 时，如果该案件只在一个已配置工作目录中接管，会先绑定会话；旧案号仍走旧路径。缺少、重复或有待解决分支的目标资源，以及冲突的案件 ID，都会失败关闭。
 

@@ -118,9 +118,11 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 `catalog.sqlite` 由案件模块自己定义 STRICT 表，按工作目录和 Matter 保存源文件观察摘要、投影能力集合、资源和头部、提交、候选与内容状态。`rebuildCaseIndex` 在独立 Matter 索引锁内扫描不可变案件包，并在 `BEGIN IMMEDIATE` 事务中替换该案件的全部派生行；该锁不阻塞案件包提交锁。`readCaseIndex` 只读取与请求能力集合一致的缓存样本，在单个只读事务中取回全部行，数据库缺失、旧模式或能力集合不同时返回未建立；未知新模式在修改数据库前以 `FORMAT_UNSUPPORTED` 拒绝。权威读取和提交校验始终扫描案件包，不读取这份索引，因此删除或修改索引行不会使不存在状态可用，重建可恢复全部派生行。当前索引由调用方显式重建，不声称自动跟随后台变化。
 
-可读文件物化只为已就绪提交包含、内容可用且摘要和字节长度匹配的资源版本创建新文件。目标必须是获授权工作目录内、不进入 `_patent-case` 的工作目录相对路径；服务拒绝路径越界和符号链接逃逸，通过同目录暂存与不替换链接发布，绝不覆盖已有文件。设备根 `bindings/materials/<matterId>/` 保存不可变绑定，记录准确案件、资源、版本、路径、摘要、媒体类型、字节长度和物化操作。
+可读文件物化只为已就绪提交包含、内容可用且摘要和字节长度匹配的资源版本创建新文件。目标必须是获授权工作目录内、不进入 `_patent-case` 的工作目录相对路径；服务拒绝路径越界和符号链接逃逸，通过同目录暂存与不替换链接发布，绝不覆盖已有文件。设备根 `bindings/materials/<matterId>/` 保存不可变绑定，记录准确案件、资源、版本、路径、摘要、媒体类型、字节长度、物化操作，以及仅用于本机关联的设备、inode、创建时间戳身份和可选的 `continuedFrom` 来源。
 
-读取视图按已提交资源头部返回 `pending`、`materialized`、`modified`、`missing` 或 `unreadable`。外部编辑器改变绑定文件时，案件包中的旧快照不变，视图报告观察到的字节摘要和长度；`captureCaseExternalChange` 在受控操作上下文下保存外部字节并登记基于所绑定版本的 `case.candidate`，同一操作重试返回同一候选。外部重命名、移动、复制和删除的自动绑定协调尚未实现。
+读取视图按已提交资源头部返回 `pending`、`materialized`、`modified`、`missing` 或 `unreadable`。外部编辑器改变绑定文件时，案件包中的旧快照不变，视图报告观察到的字节摘要和长度；`captureCaseExternalChange` 在受控操作上下文下保存外部字节并登记基于所绑定版本的 `case.candidate`，同一操作重试返回同一候选。
+
+`reconcileCaseMaterializations` 仅在恰好一个未绑定普通文件同时匹配缺失绑定记录的设备、inode、创建时间戳和准确已提交摘要时延续绑定。它追加新的不可变绑定，记录 `continuedFrom` 来源，不修改旧绑定、可读文件或案件包。缺少同一身份的复制件保持未关联；原文件缺失时，摘要相同但身份不同的未绑定文件报告为 `possible-copy`。多个身份匹配报告为 `ambiguous-identity`，目标已绑定另一版本报告为 `path-conflict`，匹配身份的内容已改变报告为 `content-mismatch`，旧绑定没有可用身份报告为 `identity-unavailable`，这些情况均待确认。没有候选的缺失文件报告为 `deleted`。协调不按名称、时间或内容相似度替换资源，不自动创建候选，也不修改快照。
 
 同一设备首次授权写入会在 `bindings/workspaces/<matterId>.json` 锚定该 Matter 的唯一案件包工作目录；其他获授权工作目录不能再为同一 Matter 打开写入或读取锚点，返回 `WORKSPACE_CONFLICT`。锚点属于设备状态，不随案件包传输。写入记录时宿主声明能够理解的能力；含其他必需能力的记录以 `FORMAT_UNSUPPORTED` 拒绝。候选记录必须匹配当前 `OperationContext` 的操作编号、请求摘要、限制代次和声明的基准版本。
 
@@ -198,6 +200,6 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 公共 TypeScript 纯协议签名已经建立；OperationContext 已由宿主实例签发并用私有 WeakMap 校验，取消、提交和完整工作流重试边界仍待实现。
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
 - 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
-- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选、可重建 SQLite 派生索引、引用与容量统计、崩溃遗留暂存清理、完整备份导出/校验、隔离恢复与备份激活、重复初始化主记录选择已接入设备本地状态。基于引用的清理与隔离、外部重命名/移动/复制协调、交换、Windows 写入锁和 iCloud 适配仍待实现。
+- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选、外部重命名/移动/复制/删除的绑定协调、可重建 SQLite 派生索引、引用与容量统计、崩溃遗留暂存清理、完整备份导出/校验、隔离恢复与备份激活、重复初始化主记录选择已接入设备本地状态。基于引用的清理与隔离、交换、Windows 写入锁和 iCloud 适配仍待实现。
 - T1B-5 服务接口与错误分类已冻结：公共查询和精确修订读取、非所有者逐案授权、宿主专用写入能力与 `CASE_NOT_ADOPTED` 接管门槛已实现；总定向测试 143 项、包内源码覆盖率 100%。
 - T1C-1/T1C-2 基础、T1D-1 与 T1F-1 已实现：`patent-case` 增加 `readCaseObject` 并拆出 `/protocol` 与 `/host` 子路径；`patent-workflow/artifacts` 提供无路径 `ScopedArtifactStore`；`patent-case-tools` 提供逐调用作用域、受管制品与候选登记；`patent-workbench` 可按 `patent.figure.workbench` 资源修订唯一头部受管只读；`patent-case-adoption` 提供只读发现与匿名接管预览。具体工具写入路径、模型/工具执行守卫与客户端稳定身份契约仍待后续任务接入。

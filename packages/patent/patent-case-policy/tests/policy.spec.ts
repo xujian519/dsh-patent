@@ -990,12 +990,10 @@ describe('managed patent-case tool policy', () => {
     await initializeCase(ctx, workspace, secondMatterId)
     const resourceId = brandString<ResourceId>('resource_33333333333333333333333333333333')
     const revisionId = brandString<RevisionId>('revision_33333333333333333333333333333333')
-    vi.spyOn(ctx.patentCase, 'readCaseMaterializations').mockImplementation(async (ws, matter) => ({
-      matterId: matter,
-      heads: [],
-      bindings: [{
+    vi.spyOn(ctx.patentCase, 'readCaseMaterializations').mockImplementation(async (ws, matter) => {
+      const view = (relativePath: string, state: 'materialized' | 'missing' | 'unreadable') => ({
         binding: {
-          schemaVersion: 1,
+          schemaVersion: 1 as const,
           matterId: matter,
           resourceId,
           revisionId,
@@ -1003,13 +1001,20 @@ describe('managed patent-case tool policy', () => {
           mediaType: 'text/markdown',
           byteLength: 1,
           workspaceRoot: ws,
-          relativePath: matter === matterId ? 'case-a/a.md' : 'b.md',
+          relativePath,
           operationId: operation(matter).operationId,
           materializedAt: '2026-12-20T00:00:00.000Z',
         },
-        state: 'materialized',
-      }],
-    }))
+        state,
+      })
+      return {
+        matterId: matter,
+        heads: [],
+        bindings: matter === matterId
+          ? [view('case-a/a.md', 'materialized'), view('case-a/old.md', 'missing'), view('case-a/unreadable.md', 'unreadable')]
+          : [view('b.md', 'materialized')],
+      }
+    })
     const a = await makeAgent(ctx, workspace, 'auto-bind-a')
     expect((await call(ctx, a, 'read', { file_path: 'case-a/a.md' })).isError).toBe(false)
     await expect(ctx.patentCasePolicy.readSessionBinding(a.session)).resolves.toMatchObject({

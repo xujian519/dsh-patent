@@ -51,6 +51,7 @@ import {
   validateMaterializeCaseRevisionRequest,
   type CaptureCaseExternalChangeRequest,
   type CaptureCaseExternalChangeResult,
+  type CaseMaterializationReconciliation,
   type CaseMaterializationView,
   type MaterializeCaseRevisionRequest,
   type MaterializeCaseRevisionResult,
@@ -732,6 +733,30 @@ export class PatentCaseRuntime {
       request,
       intent.operationId,
     ))
+  }
+
+  /**
+   * Coordinate missing local readable-file bindings with the current workspace.
+   * @param invocation - Trusted invocation of the access site.
+   * @param workspaceRoot - Configured local workspace root containing the readable files.
+   * @param matterId - Matter whose local bindings are coordinated.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Established continuations, observed deletions, pending decisions, and the current view.
+   */
+  async reconcileCaseMaterializations(
+    invocation: RemoteInvocation | undefined,
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseMaterializationReconciliation> {
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), matterId)
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const pkg = await this.anchoredPackage(authorized, matterId, 'write')
+    await this.assertPrimaryResolved(pkg)
+    return this.withCaseWriteLock(matterId, async () => {
+      const projection = await pkg.readProjection(options)
+      return this.materializations.reconcile(authorized, matterId, projection)
+    })
   }
 
   /**

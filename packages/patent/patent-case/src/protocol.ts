@@ -28,12 +28,18 @@ export type {
 export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
+  CaseMaterializationReconciliation,
   CaseMaterializationView,
+  MaterializationContinuation,
+  MaterializationContinuationSource,
+  MaterializationFileIdentity,
   MaterializationBinding,
   MaterializationBindingState,
   MaterializationBindingView,
   MaterializationExternalChange,
   MaterializationHeadView,
+  MaterializationPendingConfirmation,
+  MaterializationPendingReason,
   MaterializeCaseRevisionRequest,
   MaterializeCaseRevisionResult,
 } from './materialization.ts'

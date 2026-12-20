@@ -253,6 +253,8 @@ describe('primary initialization selection', () => {
       revisionId,
       relativePath: 'draft.md',
     })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(patentCase.reconcileCaseMaterializations(workspace, matterId))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     const captureContext = await patentCase.beginOperation(operation('case.capture', matterId, [
       { resourceId, revisionId },
     ]))

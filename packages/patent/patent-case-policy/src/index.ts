@@ -554,6 +554,7 @@ export class PatentCasePolicyService extends Service {
       const files: FsTarget[] = []
       const directories: FsTarget[] = []
       for (const binding of view.bindings) {
+        if (binding.state === 'missing' || binding.state === 'unreadable') continue
         files.push(await this.ctx.fs.resolve(binding.binding.relativePath, { cwd: workspace, signal }))
         const directory = dirname(binding.binding.relativePath)
         if (directory !== '.') {

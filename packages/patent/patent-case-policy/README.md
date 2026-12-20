@@ -26,7 +26,7 @@ Config.workspaces is an optional list of absolute managed workspace roots. When 
 
 ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) binds an Agent Session to one anchored matter. Binding is idempotent for the same matter and refuses conflicting rebinding. The binding is a durable patent-case/session-binding event; forked Sessions inherit it, and malformed, conflicting, or no-longer-configured bindings fail closed.
 
-An unbound Session that distinguishes one materialized case file, or that operates in a workspace with exactly one anchored matter, is bound automatically before the file tool proceeds. Ambiguous multi-matter targets return CASE_NOT_ADOPTED and require an explicit case selection.
+An unbound Session that distinguishes one currently present materialized case file, or that operates in a workspace with exactly one anchored matter, is bound automatically before the file tool proceeds. Missing or unreadable historical bindings do not participate in that match. Ambiguous multi-matter targets return CASE_NOT_ADOPTED and require an explicit case selection.
 
 `ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` builds one deterministic operation for an adapted tool call from the Session's durable binding, stable matter id, call id, action, current restriction generation, and the single current resource head of the requested domain type. A Matter-shaped case id in an unbound Session binds that Session when the case is uniquely adopted in a configured workspace; a legacy case id keeps the old path. Missing, duplicate, or branched target resources and conflicting case ids fail closed.
 

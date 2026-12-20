@@ -38,10 +38,11 @@
 - 完成 T1D-2 的只读引用与容量统计：`patent-case` 新增 `readCaseStorageStats`，从同一次案件包快照与能力投影报告 bootstrap、记录、提交和对象文件数及字节数，非预期条目，记录有效、不支持与无效数量，内容可用、等待、损坏与清除状态，已存储的已引用与未引用对象及未引用摘要。统计不改写文件，不把未引用对象标为可自动删除；无效和需其他能力的记录仍按状态计数。`patent-case` 18 个测试文件 148 项通过，`case-storage.ts` 与新增公共入口四项覆盖率 100%，中英文 README 与格式说明已同步。
 - 完成 T1D-2 的崩溃遗留暂存清理：`patent-case` 新增 `cleanupCaseStaging`，设备本地发布临时文件在平台支持内核文件锁时持有排他租约，清理器只删除可取得该锁的租约命名临时文件，仍被活动写入持有的文件报告为活动并保留；旧格式 `.tmp`、非文件条目、其他名称、操作意图、共享案件包未提交对象、索引、备份与清除记录不参与清理，平台缺少内核租约时以 `SERVICE_UNAVAILABLE` 失败关闭。真实子进程持锁与强制终止用例验证了活动文件保留及崩溃释放后可清理。`patent-case` 与 `patent-case-adoption` 27 个测试文件 191 项通过；`case-staging.ts`、`staging-lease.ts`、`immutable-file.ts` 与公共入口四项覆盖率 100%，中英文 README 与格式说明已同步。
 - 完成 T1D-2 的重复初始化主记录选择与备份激活：`patent-case` 新增 `listCaseBootstraps`、`selectPrimaryBootstrap` 与 `activateCasePackageBackup`。多份 bootstrap 全部保留，首次明确选择只写入设备本地 `bindings/bootstraps/<matterId>.json`；存在多份有效 bootstrap 而本机尚未选择匹配主记录时，包写入、物化与外部修改登记以 `WORKSPACE_CONFLICT` 失败关闭，读取仍可用于核对；`adoptLegacyCandidate` 只在所选主记录匹配本次接管操作与证据指纹时继续。备份激活在按 Matter 的初始化锁内复核备份，拒绝覆盖锚定到其他工作目录或内容不同的既有案件包，先暂存并重新校验副本，再移入活动包目录并最后写入锚点；相同内容的未锚定包可恢复中断接管，相同内容的已活动包幂等返回，备份自带的不可变清除记录不会套用到既有活动案件。`patent-case`、`patent-case-adoption` 与 `patent-case-policy` 相关 41 个测试文件 338 项通过（含新增主记录选择和备份激活测试）；`bootstrap-selection.ts`、`case-activation.ts`、`case-backup.ts`、`local-case-store.ts`、`adopt.ts` 与公共入口四项覆盖率 100%，中英文 README 与格式说明已同步。
+- 完成 T1B-3 的外部重命名、移动、复制和删除绑定协调：`materializeCaseRevision` 在设备本地绑定中记录仅用于本机关联的设备、inode 与创建时间戳身份；`reconcileCaseMaterializations` 在按 Matter 的本机短锁内读取获授权工作目录，不跟随符号链接、不进入 `_patent-case`。只有恰好一个未绑定普通文件同时匹配缺失绑定的文件身份和准确已提交摘要时，才在移动后的路径追加新的不可变绑定并记录 `continuedFrom`，旧绑定、可读文件字节和案件包快照均不改变。复制件保持未关联；原文件缺失时，摘要相同但身份不同的未绑定文件报告为 `possible-copy`。多个身份匹配、目标路径已绑定另一版本、匹配身份内容已改变，以及缺少可用身份的旧绑定报告为待确认；没有任何候选的缺失文件报告为 `deleted`。协调不按名称、时间或内容相似度替换资源，不自动创建候选，也不覆盖已有文件。`patent-case-policy` 的文件自动绑定只使用当前存在的物化绑定，不匹配缺失或不可读的历史绑定。`patent-case`、`patent-case-adoption`、`patent-case-policy`、`patent-case-tools` 与 `patent-workbench` 相关 41 个测试文件 348 项通过；变动的 `materialization.ts`、`materialization-coordination.ts`、`runtime.ts`、公共入口与策略源码四项覆盖率 100%，中英文 README 与格式说明已同步。
 
 ## 下一步
 
-- T1D-2 的接管提交、备份恢复、备份激活与重复初始化主记录选择已完成；下一步继续 T1B-3 的外部重命名／移动／复制协调。
+- T1D-2 的接管提交、备份恢复、备份激活与重复初始化主记录选择，以及 T1B-3 的外部重命名／移动／复制／删除绑定协调已完成；下一步继续 T1B-4 的基于引用的隔离、明确清除与受保护清理。
 - 将真实双 Mac 的顺序传播、同版本离线分叉和决定回传移到阶段 3 的 managed-synced 启用门槛；本机协议测试不等待这些平台场景。
 
 ## iCloud 范围的简化

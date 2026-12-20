@@ -36,6 +36,7 @@ import type { CaseIndexSnapshot } from './local-case-catalog.ts'
 import type { CasePackageReadOptions } from './local-case-store.ts'
 import type {
   CaptureCaseExternalChangeResult,
+  CaseMaterializationReconciliation,
   CaseMaterializationView,
   MaterializeCaseRevisionResult,
 } from './materialization.ts'
@@ -90,12 +91,18 @@ export type { CaseStagingCleanupResult } from './case-staging.ts'
 export type {
   CaptureCaseExternalChangeRequest,
   CaptureCaseExternalChangeResult,
+  CaseMaterializationReconciliation,
   CaseMaterializationView,
+  MaterializationContinuation,
+  MaterializationContinuationSource,
+  MaterializationFileIdentity,
   MaterializationBinding,
   MaterializationBindingState,
   MaterializationBindingView,
   MaterializationExternalChange,
   MaterializationHeadView,
+  MaterializationPendingConfirmation,
+  MaterializationPendingReason,
   MaterializeCaseRevisionRequest,
   MaterializeCaseRevisionResult,
 } from './materialization.ts'
@@ -493,6 +500,21 @@ export default class PatentCase extends Service {
     options: CasePackageReadOptions = {},
   ): Promise<CaptureCaseExternalChangeResult> {
     return this.runtime.captureCaseExternalChange(this.ctx.invocation, context, workspaceRoot, input, options)
+  }
+
+  /**
+   * Coordinate missing local readable-file bindings with the current workspace using exact evidence.
+   * @param workspaceRoot - Configured local workspace root containing the readable files.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Established continuations, observed deletions, pending decisions, and the current view.
+   */
+  async reconcileCaseMaterializations(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseMaterializationReconciliation> {
+    return this.runtime.reconcileCaseMaterializations(this.ctx.invocation, workspaceRoot, matterId, options)
   }
 
   /**

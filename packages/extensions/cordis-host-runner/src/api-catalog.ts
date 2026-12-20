@@ -4056,6 +4056,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Unchanged, recorded, or replayed external candidate evidence.',
       },
       {
+        signature: 'async reconcileCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationReconciliation>',
+        description: 'Coordinate missing local readable-file bindings with the current workspace using exact evidence.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Established continuations, observed deletions, pending decisions, and the current view.',
+      },
+      {
         signature: 'async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>',
         description: 'Read committed resource heads and their readable-file materialization state.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
@@ -9029,6 +9035,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaseIndexSnapshot {\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly refreshedAt: string;\n    readonly capabilities: readonly string[];\n    readonly counts: {\n        readonly records: number;\n        readonly contents: number;\n        readonly commits: number;\n        readonly resources: number;\n        readonly candidates: number;\n        readonly decisions: number;\n    };\n    readonly resources: readonly CaseIndexResource[];\n    readonly commits: readonly Pick<CommitProjection, \'recordId\' | \'status\'>[];\n    readonly candidates: readonly Pick<CandidateProjection, \'recordId\' | \'candidateId\' | \'operationId\' | \'availability\' | \'acceptance\'>[];\n    readonly contents: readonly ContentProjection[];\n}',
   },
   {
+    name: 'CaseMaterializationReconciliation',
+    declaration: 'export interface CaseMaterializationReconciliation {\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly continued: readonly MaterializationContinuation[];\n    readonly deleted: readonly MaterializationBinding[];\n    readonly pending: readonly MaterializationPendingConfirmation[];\n    readonly view: CaseMaterializationView;\n}',
+  },
+  {
     name: 'CaseMaterializationView',
     declaration: 'export interface CaseMaterializationView {\n    readonly matterId: MatterId;\n    readonly heads: readonly MaterializationHeadView[];\n    readonly bindings: readonly MaterializationBindingView[];\n}',
   },
@@ -12070,7 +12080,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MaterializationBinding',
-    declaration: 'export interface MaterializationBinding {\n    readonly schemaVersion: 1;\n    readonly matterId: MatterId;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly workspaceRoot: string;\n    readonly relativePath: string;\n    readonly operationId: OperationId;\n    readonly materializedAt: string;\n}',
+    declaration: 'export interface MaterializationBinding {\n    readonly schemaVersion: 1;\n    readonly matterId: MatterId;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly workspaceRoot: string;\n    readonly relativePath: string;\n    readonly operationId: OperationId;\n    readonly materializedAt: string;\n    readonly fileIdentity?: MaterializationFileIdentity | undefined;\n    readonly continuedFrom?: MaterializationContinuationSource | undefined;\n}',
   },
   {
     name: 'MaterializationBindingState',
@@ -12081,12 +12091,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface MaterializationBindingView {\n    readonly binding: MaterializationBinding;\n    readonly state: MaterializationBindingState;\n    readonly externalChange?: MaterializationExternalChange;\n}',
   },
   {
+    name: 'MaterializationContinuation',
+    declaration: 'export interface MaterializationContinuation {\n    readonly from: MaterializationBinding;\n    readonly to: MaterializationBinding;\n}',
+  },
+  {
+    name: 'MaterializationContinuationSource',
+    declaration: 'export interface MaterializationContinuationSource {\n    readonly bindingKey: string;\n    readonly relativePath: string;\n}',
+  },
+  {
     name: 'MaterializationExternalChange',
     declaration: 'export interface MaterializationExternalChange {\n    readonly digest: Digest;\n    readonly byteLength: number;\n}',
   },
   {
+    name: 'MaterializationFileIdentity',
+    declaration: 'export interface MaterializationFileIdentity {\n    readonly device: string;\n    readonly inode: string;\n    readonly birthtimeNs: string;\n}',
+  },
+  {
     name: 'MaterializationHeadView',
     declaration: 'export interface MaterializationHeadView {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId?: ProjectId;\n    readonly requiresResolution: boolean;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly contentStatus: PatentCaseProjection[\'contents\'][number][\'status\'];\n    readonly state: \'pending\' | MaterializationBindingState;\n    readonly relativePath?: string;\n    readonly externalChange?: MaterializationExternalChange;\n}',
+  },
+  {
+    name: 'MaterializationPendingConfirmation',
+    declaration: 'export interface MaterializationPendingConfirmation {\n    readonly binding: MaterializationBinding;\n    readonly reason: MaterializationPendingReason;\n    readonly candidateRelativePaths: readonly string[];\n}',
+  },
+  {
+    name: 'MaterializationPendingReason',
+    declaration: 'export type MaterializationPendingReason = \'identity-unavailable\' | \'ambiguous-identity\' | \'content-mismatch\' | \'possible-copy\' | \'path-conflict\';',
   },
   {
     name: 'MaterializeCaseRevisionResult',

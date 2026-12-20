@@ -3,11 +3,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
-import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
+import { canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import type { CaseRevisionContent } from './case-query.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
+import {
+  materializationBindingKey as bindingKey,
+  observeFileIdentity,
+  reconcileMaterializationBindings,
+} from './materialization-coordination.ts'
 import type {
   CandidateId,
   CaseRecord,
@@ -27,6 +32,19 @@ export interface MaterializeCaseRevisionRequest {
   readonly relativePath: string
 }
 
+/** OS-local file identity used only to correlate a local rename or move. */
+export interface MaterializationFileIdentity {
+  readonly device: string
+  readonly inode: string
+  readonly birthtimeNs: string
+}
+
+/** Previous local binding from which a unique rename or move was continued. */
+export interface MaterializationContinuationSource {
+  readonly bindingKey: string
+  readonly relativePath: string
+}
+
 /** Device-local link between exact committed bytes and one readable file. */
 export interface MaterializationBinding {
   readonly schemaVersion: 1
@@ -40,6 +58,8 @@ export interface MaterializationBinding {
   readonly relativePath: string
   readonly operationId: OperationId
   readonly materializedAt: string
+  readonly fileIdentity?: MaterializationFileIdentity | undefined
+  readonly continuedFrom?: MaterializationContinuationSource | undefined
 }
 
 /** Result of creating or reusing one readable-file binding. */
@@ -109,6 +129,37 @@ export interface CaseMaterializationView {
   readonly bindings: readonly MaterializationBindingView[]
 }
 
+/** Why an observed external change still needs an explicit user decision. */
+export type MaterializationPendingReason =
+  | 'identity-unavailable'
+  | 'ambiguous-identity'
+  | 'content-mismatch'
+  | 'possible-copy'
+  | 'path-conflict'
+
+/** One observed external change that has not changed any binding. */
+export interface MaterializationPendingConfirmation {
+  readonly binding: MaterializationBinding
+  readonly reason: MaterializationPendingReason
+  readonly candidateRelativePaths: readonly string[]
+}
+
+/** One binding continuation established from a unique renamed or moved file. */
+export interface MaterializationContinuation {
+  readonly from: MaterializationBinding
+  readonly to: MaterializationBinding
+}
+
+/** Result of coordinating local readable-file bindings with the current workspace. */
+export interface CaseMaterializationReconciliation {
+  readonly matterId: MatterId
+  readonly workspaceRoot: string
+  readonly continued: readonly MaterializationContinuation[]
+  readonly deleted: readonly MaterializationBinding[]
+  readonly pending: readonly MaterializationPendingConfirmation[]
+  readonly view: CaseMaterializationView
+}
+
 /** State of one bound file when bytes are needed for external candidate capture. */
 export type MaterializationChangeObservation =
   | { readonly state: 'unchanged' }
@@ -149,6 +200,15 @@ const bindingSchema: z.ZodType<MaterializationBinding> = z.object({
   relativePath: z.string().min(1),
   operationId: brandedId<OperationId>('operation'),
   materializedAt: z.iso.datetime({ precision: 3 }),
+  fileIdentity: z.object({
+    device: z.string().regex(/^\d+$/),
+    inode: z.string().regex(/^\d+$/),
+    birthtimeNs: z.string().regex(/^\d+$/),
+  }).strict().optional(),
+  continuedFrom: z.object({
+    bindingKey: z.string().regex(/^[0-9a-f]{64}$/),
+    relativePath: z.string().min(1),
+  }).strict().optional(),
 }).strict()
 
 /**
@@ -238,16 +298,6 @@ async function assertRealTargetWithinWorkspace(workspaceRoot: string, target: st
   }
 }
 
-function bindingKey(binding: Pick<MaterializationBinding,
-  'workspaceRoot' | 'resourceId' | 'revisionId' | 'relativePath'>): string {
-  return canonicalDigest({
-    workspaceRoot: binding.workspaceRoot,
-    resourceId: binding.resourceId,
-    revisionId: binding.revisionId,
-    relativePath: binding.relativePath,
-  }).slice('sha256:'.length)
-}
-
 function bindingSortKey(binding: MaterializationBinding): string {
   return `${binding.resourceId}\u0000${binding.revisionId}\u0000${binding.relativePath}`
 }
@@ -266,6 +316,20 @@ function parseBinding(text: string): MaterializationBinding {
   const normalized = normalizeRelativePath(parsed.data.relativePath)
   if (normalized.relativePath !== parsed.data.relativePath) {
     throw unknownBinding('物化绑定文件包含非规范路径')
+  }
+  if (parsed.data.continuedFrom !== undefined
+    && normalizeRelativePath(parsed.data.continuedFrom.relativePath).relativePath
+      !== parsed.data.continuedFrom.relativePath) {
+    throw unknownBinding('物化绑定文件的延续来源包含非规范路径')
+  }
+  if (parsed.data.continuedFrom !== undefined
+    && bindingKey({
+      workspaceRoot: parsed.data.workspaceRoot,
+      resourceId: parsed.data.resourceId,
+      revisionId: parsed.data.revisionId,
+      relativePath: parsed.data.continuedFrom.relativePath,
+    }) !== parsed.data.continuedFrom.bindingKey) {
+    throw unknownBinding('物化绑定文件的延续来源编号与路径不一致')
   }
   return parsed.data
 }
@@ -408,6 +472,7 @@ export class LocalMaterializationStore {
       if (error instanceof PatentCaseProtocolError) throw error
       throw unavailable('无法发布物化文件', error)
     }
+    const fileIdentity = await observeFileIdentity(target)
     const binding: MaterializationBinding = {
       schemaVersion: 1,
       matterId: source.matterId,
@@ -420,6 +485,7 @@ export class LocalMaterializationStore {
       relativePath: normalized.relativePath,
       operationId,
       materializedAt: new Date().toISOString(),
+      fileIdentity,
     }
     const path = this.bindingPath(binding)
     const published = await publishImmutableFile(path, canonicalizeJson(binding), this.stagingDir)
@@ -440,11 +506,15 @@ export class LocalMaterializationStore {
     matterId: MatterId,
     projection: PatentCaseProjection,
   ): Promise<CaseMaterializationView> {
-    const root = resolve(workspaceRoot)
-    const bindings = (await this.listBindings(matterId))
-      .filter(binding => binding.workspaceRoot === root)
-    const states = await Promise.all(bindings.map(binding => this.inspectBinding(binding)))
-    states.sort((left, right) => bindingSortKey(left.binding).localeCompare(bindingSortKey(right.binding)))
+    return this.buildView(workspaceRoot, matterId, projection)
+  }
+
+  private async buildView(
+    workspaceRoot: string,
+    matterId: MatterId,
+    projection: PatentCaseProjection,
+  ): Promise<CaseMaterializationView> {
+    const { states } = await this.loadCurrentBindings(workspaceRoot, matterId)
     const bestByRevision = new Map<string, MaterializationBindingView>()
     for (const state of states) {
       const key = `${state.binding.resourceId}\u0000${state.binding.revisionId}`
@@ -485,6 +555,49 @@ export class LocalMaterializationStore {
         }
       }))
     return { matterId, heads, bindings: states }
+  }
+
+  /**
+   * Coordinate missing readable-file bindings with the current workspace using exact local evidence.
+   * @param workspaceRoot - Authorized workspace root containing the readable files.
+   * @param matterId - Matter whose local bindings are coordinated.
+   * @param projection - Authoritative projection used to build the returned view.
+   * @returns Established continuations, observed deletions, pending decisions, and the current view.
+   */
+  async reconcile(
+    workspaceRoot: string,
+    matterId: MatterId,
+    projection: PatentCaseProjection,
+  ): Promise<CaseMaterializationReconciliation> {
+    const { root, bindings, states } = await this.loadCurrentBindings(workspaceRoot, matterId)
+    const changes = await reconcileMaterializationBindings({
+      workspaceRoot: root,
+      bindings,
+      states,
+      readChange: binding => this.readChange(binding),
+      publishBinding: binding => publishImmutableFile(
+        this.bindingPath(binding),
+        canonicalizeJson(binding),
+        this.stagingDir,
+      ),
+    })
+    const view = await this.buildView(root, matterId, projection)
+    return { matterId, workspaceRoot: root, ...changes, view }
+  }
+
+  private async loadCurrentBindings(
+    workspaceRoot: string,
+    matterId: MatterId,
+  ): Promise<{
+    readonly root: string
+    readonly bindings: MaterializationBinding[]
+    readonly states: MaterializationBindingView[]
+  }> {
+    const root = resolve(workspaceRoot)
+    const bindings = (await this.listBindings(matterId)).filter(binding => binding.workspaceRoot === root)
+    const states = await Promise.all(bindings.map(binding => this.inspectBinding(binding)))
+    states.sort((left, right) => bindingSortKey(left.binding).localeCompare(bindingSortKey(right.binding)))
+    return { root, bindings, states }
   }
 
   /**

@@ -15,6 +15,7 @@ import type {
   OperationId,
   ProjectId,
   ResourceId,
+  RequirementId,
   RestrictionBody,
   RevisionId,
 } from './types.ts'
@@ -36,6 +37,7 @@ const resourceIdSchema = brandedId<ResourceId>('resource', 'resourceId 必须为
 const revisionIdSchema = brandedId<RevisionId>('revision', 'revisionId 必须为 revision_<32 位小写十六进制>')
 const candidateIdSchema = brandedId<CandidateId>('candidate', 'candidateId 必须为 candidate_<32 位小写十六进制>')
 const decisionIdSchema = brandedId<DecisionId>('decision', 'decisionId 必须为 decision_<32 位小写十六进制>')
+const requirementIdSchema = brandedId<RequirementId>('requirement', 'requirementId 必须为 requirement_<32 位小写十六进制>')
 const operationIdSchema = brandedId<OperationId>('operation', 'operationId 必须为 operation_<32 位小写十六进制>')
 const deviceIdSchema = brandedId<DeviceId>('device', 'deviceId 必须为 device_<32 位小写十六进制>')
 const actorIdSchema = brandedId<ActorId>('actor', 'actorId 必须为 actor_<32 位小写十六进制>')
@@ -177,6 +179,24 @@ const validationBodySchema = z.object({
   outcome: z.enum(['passed', 'failed', 'not_assessed']),
   conditions: z.array(z.string()),
   restrictionGeneration: z.number().int().min(0),
+  integration: z.object({
+    mode: z.enum(['independent', 'joint']),
+    revisionRefs: uniqueJsonArray(z.object({
+      resourceId: resourceIdSchema,
+      revisionId: revisionIdSchema,
+      snapshotDigest: digestSchema,
+    }).strict(), 'revisionRefs').min(1),
+  }).strict().optional(),
+}).strict()
+
+const requirementBodySchema = z.object({
+  requirementId: requirementIdSchema,
+  purpose: z.literal('integration'),
+  capability: z.string().min(1),
+  implementationVersion: z.string().min(1),
+  ruleVersion: z.string().min(1),
+  domainTypes: uniqueJsonArray(z.string().min(1), 'domainTypes').min(1),
+  operationId: operationIdSchema,
 }).strict()
 
 const restrictionSelectorsSchema = z.object({
@@ -258,6 +278,7 @@ const coreRecordSchemas: Readonly<Record<string, z.ZodType<CaseRecord>>> = {
   'case.candidate': envelope('case.candidate', candidateBodySchema),
   'case.decision': envelope('case.decision', decisionBodySchema),
   'case.validation': envelope('case.validation', validationBodySchema),
+  'case.requirement': envelope('case.requirement', requirementBodySchema),
   'case.restriction': envelope('case.restriction', restrictionBodySchema),
   'case.clearing': envelope('case.clearing', clearingBodySchema),
   'case.commit': envelope('case.commit', commitBodySchema),

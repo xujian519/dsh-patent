@@ -384,19 +384,43 @@ describe('decision resolution', () => {
     const reject = decision('1', 'reject', {
       candidateIds: [cand.body.candidateId], rejectedRevisionIds: [revisionA],
     })
-    const automatic = decision('2', 'integrate', { selectedRevisionIds: [revisionA] })
+    const automatic = decision('2', 'integrate', {
+      candidateIds: [cand.body.candidateId], selectedRevisionIds: [revisionA],
+    })
     const blocked = project(base(cand, [reject, automatic]))
     expect(findDecision(blocked.decisions, automatic.body.decisionId)).toMatchObject({
       status: 'invalid', issues: [expect.objectContaining({ code: 'POLICY_DENIED', ref: reject.body.decisionId })],
     })
 
     const explicit = decision('3', 'integrate', {
-      selectedRevisionIds: [revisionA], baseDecisionIds: [reject.body.decisionId],
+      candidateIds: [cand.body.candidateId],
+      selectedRevisionIds: [revisionA],
+      baseDecisionIds: [reject.body.decisionId],
     })
     const allowed = project(base(cand, [reject, explicit]))
     const explicitProjection = findDecision(allowed.decisions, explicit.body.decisionId)
     expect(explicitProjection?.status).toBe('waiting')
     expect(explicitProjection?.issues.some(item => item.code === 'REFERENCE_MISSING')).toBe(true)
+
+    const unrelatedCandidate = candidate({ artifactDigests: [] })
+    const byRevision = decision('4', 'integrate', {
+      candidateIds: [unrelatedCandidate.body.candidateId], selectedRevisionIds: [revisionA],
+    })
+    const rejectedByRevision = project(base(cand, [unrelatedCandidate, reject, byRevision]))
+    expect(findDecision(rejectedByRevision.decisions, byRevision.body.decisionId))
+      .toMatchObject({ status: 'invalid', issues: [expect.objectContaining({ code: 'POLICY_DENIED' })] })
+
+    const otherRevision = revision(revisionB, nextDigest)
+    const unrelated = decision('4', 'integrate', {
+      candidateIds: [unrelatedCandidate.body.candidateId], selectedRevisionIds: [revisionB],
+    })
+    const nonIntersecting = project(
+      [...base(cand, [unrelatedCandidate, reject, unrelated]), otherRevision],
+      [[baseDigest, baseBytes], [artifactDigest, artifactBytes], [nextDigest, nextBytes]],
+    )
+    const unrelatedProjection = findDecision(nonIntersecting.decisions, unrelated.body.decisionId)
+    expect(unrelatedProjection?.status).toBe('waiting')
+    expect(unrelatedProjection?.issues.some(item => item.code === 'POLICY_DENIED')).toBe(false)
   })
 
   it('keeps stale acceptance visible but prevents a decision from adopting stale or missing candidate evidence', () => {

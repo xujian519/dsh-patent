@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图的内存投影已由 `patent-case` 的纯协议实现；持久化存储、传输、专业整合校验和受管写入尚未实现。
+状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影已由 `patent-case` 的纯协议实现；持久化存储、传输和受管写入尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码
@@ -24,6 +24,7 @@
 | RevisionId | revision_<32 位十六进制> | 创建资源版本时随机生成 |
 | CandidateId | candidate_<32 位十六进制> | 登记候选时随机生成 |
 | DecisionId | decision_<32 位十六进制> | 形成决定时随机生成 |
+| RequirementId | requirement_<32 位十六进制> | 新增强制性案件能力或规则要求时随机生成 |
 | OperationId | operation_<32 位十六进制> | 开始操作前随机生成，永不复用 |
 | DeviceId | device_<32 位十六进制> | 首次建立设备数据根时随机生成 |
 | RecordId / CommitId | sha256:<64 位十六进制> | 对规范 JSON 字节计算 |
@@ -74,7 +75,8 @@ version 对 human 和 external 可省略；service 必填。actorName 是保留�
 | case.revision | revisionId、resourceId、parentRevisionIds、snapshotDigest、mediaType、byteLength、domainRecordIds |
 | case.candidate | candidateId、operationId、targets、artifactDigests、domainRecordIds、inputRefs、restrictionGeneration、requestDigest |
 | case.decision | decisionId、operationId、decision（accept、reject、select、merge、integrate 或 clear 引用）、candidateIds、baseDecisionIds、selectedRevisionIds、可选 rejectedRevisionIds |
-| case.validation | validationId、capability、implementationVersion、ruleVersion、inputRefs、outputDigests、outcome、conditions、restrictionGeneration |
+| case.validation | validationId、capability、implementationVersion、ruleVersion、inputRefs、outputDigests、outcome、conditions、restrictionGeneration；专业整合校验另需 integration.mode、integration.revisionRefs |
+| case.requirement | requirementId、purpose（integration）、capability、implementationVersion、ruleVersion、domainTypes、operationId |
 | case.restriction | restrictionId、generation、parentRestrictionIds、mode、rules、operationId；放宽记录另需 replacedRuleIds、authorizationRef |
 | case.clearing | clearingId、operationId、objectDigests、reason、effectiveAt、authorizedBy |
 | case.commit | operationId、parentCommitIds、revisions、recordRefs、restrictionGeneration |
@@ -99,6 +101,8 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 候选同时报告技术可用性和当前接受状态。基准不是当前工作头部、限制代次落后或新资源已经存在头部时为过期；依赖缺失为等待；内容损坏或清除为阻断。同一操作编号产生多个候选或提交时，相关结果无效。决定只从其仍然有效且未被后继决定继承的头部计算当前接受或拒绝状态，因此并发接受与拒绝显示为冲突，不能由到达顺序覆盖。
 
 限制规则只允许明确的 `resourceIds`、`mediaTypes`、`purposes` 和 `recipients` 选择器。动作完全一致或为 `*` 时参与匹配；规则声明的每个选择器都必须与请求值有交集，请求缺少该维度时失败关闭。并发限制头部按并集生效；规则编号相同而定义不同、继承链冲突或未知安全能力均阻断动作。放宽记录只能继承当前头部，替换继承链中已经存在的规则，并携带授权引用；没有单一有效限制头部时，新候选保持等待。
+
+专业整合决定必须引用候选，并从候选的 domainRecordIds 中取得 `case.validation`；所有 `case.requirement` 都是案件级约束，其中 domainTypes 与实际所选版本所属资源的领域类型集合完全一致的每一项都必须满足，不能由候选自行省略。每条匹配要求都需要一份由候选引用、结论通过的独立声明或联合校验，能力、实现版本、规则版本、限制代次和资源版本/快照摘要准确匹配。校验条件必须为空，输出摘要必须属于引用该校验的候选，否则决定按原因保持等待、过期或无效。协议只核对这些不可变证据，不执行专业验证或证明法律结论。
 
 ## 7. 设备状态和操作
 
@@ -164,6 +168,6 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - `patent-case` 已用正式记录校验器替代 JSON Schema 草案作为运行时读取入口，并实现候选基准、决定谱系、并发拒绝、限制继承、并发头部合并和操作意图重放判断。
 - 规范 JSON 已与四个黄金向量逐字节一致，并覆盖重复键、非法标量字符串、稀疏数组、访问器和循环引用。
 - 公共 TypeScript 纯协议签名已经建立；OperationContext 的宿主封装、取消、提交和重试执行边界仍待实现。
-- 专业整合仍只完成结构和分支语义；`merge`/`integrate` 决定在实现独立领域声明或准确联合校验前保持等待且不可采用，所需实现/规则版本要求及采用规则仍待定义和实现。
+- 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
 - 操作意图比较已经实现；把意图、候选和提交持久化并在重启后返回同一结果属于设备本地存储。
 - 数据库索引模式、锁键算法、迁移/版本探测、文件存储和 iCloud 适配均尚未实现。

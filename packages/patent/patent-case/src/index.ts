@@ -42,6 +42,7 @@ const ID_PREFIXES: { readonly [K in PatentCaseEntityKind]: string } = {
   revision: 'revision',
   candidate: 'candidate',
   decision: 'decision',
+  requirement: 'requirement',
   operation: 'operation',
   device: 'device',
   actor: 'actor',

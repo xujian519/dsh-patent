@@ -18,6 +18,8 @@ export type RevisionId = Branded<'PatentCaseRevisionId'>
 export type CandidateId = Branded<'PatentCaseCandidateId'>
 /** Stable random identity of one user or policy decision. */
 export type DecisionId = Branded<'PatentCaseDecisionId'>
+/** Stable random identity of one immutable case requirement. */
+export type RequirementId = Branded<'PatentCaseRequirementId'>
 /** Stable random identity of one operation intent. */
 export type OperationId = Branded<'PatentCaseOperationId'>
 /** Stable random identity of one device data root. */
@@ -33,6 +35,7 @@ export type PatentCaseEntityKind =
   | 'revision'
   | 'candidate'
   | 'decision'
+  | 'requirement'
   | 'operation'
   | 'device'
   | 'actor'
@@ -45,6 +48,7 @@ export interface EntityIdByKind {
   revision: RevisionId
   candidate: CandidateId
   decision: DecisionId
+  requirement: RequirementId
   operation: OperationId
   device: DeviceId
   actor: ActorId
@@ -153,6 +157,19 @@ export interface DecisionBody {
   readonly rejectedRevisionIds?: readonly RevisionId[] | undefined
 }
 
+/** Exact resource revision and snapshot digest validated by a professional service. */
+export interface ValidationRevisionRef {
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+  readonly snapshotDigest: Digest
+}
+
+/** Professional evidence for a cross-resource combination. */
+export interface IntegrationValidation {
+  readonly mode: 'independent' | 'joint'
+  readonly revisionRefs: readonly ValidationRevisionRef[]
+}
+
 /** Professional validation result bound to exact inputs and rules. */
 export interface ValidationBody {
   readonly validationId: string
@@ -164,6 +181,18 @@ export interface ValidationBody {
   readonly outcome: 'passed' | 'failed' | 'not_assessed'
   readonly conditions: readonly string[]
   readonly restrictionGeneration: number
+  readonly integration?: IntegrationValidation | undefined
+}
+
+/** Case-level professional capability requirement for integration. */
+export interface RequirementBody {
+  readonly requirementId: RequirementId
+  readonly purpose: 'integration'
+  readonly capability: string
+  readonly implementationVersion: string
+  readonly ruleVersion: string
+  readonly domainTypes: readonly string[]
+  readonly operationId: OperationId
 }
 
 /** Exact machine-checked request dimensions used by a deny rule. */
@@ -245,6 +274,7 @@ export type CoreCaseRecord =
   | RecordEnvelope<'case.candidate', CandidateBody>
   | RecordEnvelope<'case.decision', DecisionBody>
   | RecordEnvelope<'case.validation', ValidationBody>
+  | RecordEnvelope<'case.requirement', RequirementBody>
   | RecordEnvelope<'case.restriction', RestrictionBody>
   | RecordEnvelope<'case.clearing', ClearingBody>
   | RecordEnvelope<'case.commit', CommitBody>

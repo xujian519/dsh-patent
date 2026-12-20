@@ -9,9 +9,11 @@ import type {
   ProjectionIssue,
   RecordEnvelope,
   RecordProjection,
+  RequirementBody,
   ResourceBody,
   ResourceProjection,
   RevisionBody,
+  ValidationBody,
 } from './types.ts'
 
 /** One usable parsed record supplied to candidate and decision resolution. */
@@ -57,6 +59,7 @@ type ResourceSemanticsSource = SemanticsRecordSource & { readonly record: Record
 type RevisionSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.revision', RevisionBody> }
 type CandidateSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.candidate', CandidateBody> }
 type DecisionSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.decision', DecisionBody> }
+type RequirementSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.requirement', RequirementBody> }
 
 type Lookup<T> = {
   readonly kind: 'missing'
@@ -118,6 +121,8 @@ const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailabi
   CONTENT_CORRUPT: 'blocked',
   CONTENT_CLEARED: 'blocked',
   REVISION_STALE: 'stale',
+  DEPENDENCY_STALE: 'stale',
+  RESTRICTION_CHANGED: 'stale',
   CONTENT_WAITING: 'waiting',
   REFERENCE_MISSING: 'waiting',
 }
@@ -264,6 +269,7 @@ function decisionsHeadIds(decisions: readonly DecisionProjection[]): DecisionBod
 interface SemanticsIndexes {
   readonly resourcesBySemantic: Map<string, ResourceSemanticsSource[]>
   readonly revisionsBySemantic: Map<string, RevisionSemanticsSource[]>
+  readonly candidatesBySemantic: Map<string, CandidateSemanticsSource[]>
   readonly decisionsBySemantic: Map<string, DecisionSemanticsSource[]>
   readonly candidateEntries: CandidateSemanticsSource[]
   readonly decisionEntries: DecisionSemanticsSource[]
@@ -272,6 +278,7 @@ interface SemanticsIndexes {
 function indexSemantics(entries: readonly SemanticsRecordSource[]): SemanticsIndexes {
   const resourcesBySemantic = new Map<string, ResourceSemanticsSource[]>()
   const revisionsBySemantic = new Map<string, RevisionSemanticsSource[]>()
+  const candidatesBySemantic = new Map<string, CandidateSemanticsSource[]>()
   const decisionsBySemantic = new Map<string, DecisionSemanticsSource[]>()
   const candidateEntries: CandidateSemanticsSource[] = []
   const decisionEntries: DecisionSemanticsSource[] = []
@@ -282,12 +289,23 @@ function indexSemantics(entries: readonly SemanticsRecordSource[]): SemanticsInd
       appendIndex(revisionsBySemantic, entry.record.body.revisionId, { ...entry, record: entry.record })
     } else if (entry.record.kind === 'case.candidate') {
       candidateEntries.push({ ...entry, record: entry.record })
+      appendIndex(candidatesBySemantic, entry.record.body.candidateId, { ...entry, record: entry.record })
     } else if (entry.record.kind === 'case.decision') {
       appendIndex(decisionsBySemantic, entry.record.body.decisionId, { ...entry, record: entry.record })
       decisionEntries.push({ ...entry, record: entry.record })
     }
   }
-  return { resourcesBySemantic, revisionsBySemantic, decisionsBySemantic, candidateEntries, decisionEntries }
+  return { resourcesBySemantic, revisionsBySemantic, candidatesBySemantic, decisionsBySemantic, candidateEntries, decisionEntries }
+}
+
+function requirementEntries(entries: readonly SemanticsRecordSource[]): RequirementSemanticsSource[] {
+  const requirements: RequirementSemanticsSource[] = []
+  for (const entry of entries) {
+    if (entry.status === 'valid' && entry.record.kind === 'case.requirement') {
+      requirements.push({ ...entry, record: entry.record })
+    }
+  }
+  return requirements
 }
 
 function markCandidateConflicts(candidates: MutableCandidate[]): void {
@@ -353,11 +371,125 @@ function applyRejectionPolicy(decisions: readonly MutableDecision[]): void {
   }
 }
 
-function holdProfessionalIntegrations(decisions: readonly MutableDecision[]): void {
+interface IntegrationContext {
+  readonly candidatesBySemantic: ReadonlyMap<string, CandidateSemanticsSource[]>
+  readonly entryById: ReadonlyMap<string, SemanticsRecordSource>
+  readonly revisionsBySemantic: ReadonlyMap<string, RevisionSemanticsSource[]>
+  readonly resourcesBySemantic: ReadonlyMap<string, ResourceSemanticsSource[]>
+  readonly requirements: readonly RequirementSemanticsSource[]
+  readonly restrictionGeneration: number
+}
+
+function normalizedSet(values: readonly string[]): string {
+  return [...new Set(values)].sort().join('\u0000')
+}
+
+function validationRevisionKey(refs: readonly {
+  readonly resourceId: string
+  readonly revisionId: string
+  readonly snapshotDigest: string
+}[]): string {
+  return refs
+    .map(ref => `${ref.resourceId}\u0000${ref.revisionId}\u0000${ref.snapshotDigest}`)
+    .sort()
+    .join('\u0001')
+}
+
+function strongestIssue(issues: readonly ProjectionIssue[]): ProjectionIssue {
+  let strongest = issues[0] as ProjectionIssue
+  for (const item of issues) {
+    const status = STATUS_BY_CODE[item.code]
+    if (DECISION_PRIORITY[status] > DECISION_PRIORITY[STATUS_BY_CODE[strongest.code]]) strongest = item
+  }
+  return strongest
+}
+
+type IntegrationValidationMatch =
+  | { readonly kind: 'match' }
+  | { readonly kind: 'unrelated' }
+  | { readonly kind: 'relevant'; readonly failure: ProjectionIssue }
+
+function checkIntegrationValidation(
+  validation: SemanticsRecordSource,
+  requirement: RequirementBody,
+  revisionKey: string,
+  restrictionGeneration: number,
+  outputsOwned: (validationRecordId: Digest, outputDigests: readonly Digest[]) => boolean,
+): IntegrationValidationMatch {
+  const body = validation.record.body as ValidationBody
+  if (body.capability !== requirement.capability || body.integration === undefined
+    || validationRevisionKey(body.integration.revisionRefs) !== revisionKey) return { kind: 'unrelated' }
+  const issues: ProjectionIssue[] = []
+  if (body.restrictionGeneration !== restrictionGeneration) {
+    issues.push(issue('RESTRICTION_CHANGED', '整合校验基于旧的内容限制代次', validation.id))
+  }
+  if (body.implementationVersion !== requirement.implementationVersion || body.ruleVersion !== requirement.ruleVersion) {
+    issues.push(issue('DEPENDENCY_STALE', '整合校验的专业实现或规则版本不匹配案件要求', validation.id))
+  }
+  if (body.outcome === 'failed') issues.push(issue('POLICY_DENIED', '专业整合校验未通过', validation.id))
+  if (body.outcome === 'not_assessed') issues.push(issue('REFERENCE_MISSING', '专业整合组合尚未评估', validation.id))
+  if (body.conditions.length > 0) issues.push(issue('REFERENCE_MISSING', '整合校验仍依赖未满足的条件', validation.id))
+  if (!outputsOwned(validation.id, body.outputDigests)) {
+    issues.push(issue('RECORD_INVALID', '整合校验的输出摘要不属于引用它的候选', validation.id))
+  }
+  return issues.length === 0 ? { kind: 'match' } : { kind: 'relevant', failure: strongestIssue(issues) }
+}
+
+function assessProfessionalIntegrations(decisions: readonly MutableDecision[], context: IntegrationContext): void {
   for (const decision of decisions) {
     if (decision.status !== 'ready' || (decision.decision !== 'merge' && decision.decision !== 'integrate')) continue
-    decision.status = 'waiting'
-    decision.issues.push(issue('REFERENCE_MISSING', '专业整合校验尚未接入，结果保持等待', decision.decisionId))
+    const candidates = decision.candidateIds.map(candidateId =>
+      (context.candidatesBySemantic.get(candidateId) as CandidateSemanticsSource[])[0] as CandidateSemanticsSource)
+    const recordIds = new Set(candidates.flatMap(candidate => candidate.record.body.domainRecordIds))
+    const records = [...recordIds].map(recordId => context.entryById.get(recordId) as SemanticsRecordSource)
+    const validations = records.filter(record => record.record.kind === 'case.validation')
+    const selected = decision.selectedRevisionIds.map((revisionId) => {
+      const revision = (lookup(context.revisionsBySemantic, revisionId) as { readonly value: RevisionSemanticsSource }).value.record.body
+      const resourceLookup = lookup(context.resourcesBySemantic, revision.resourceId)
+      const resource = (resourceLookup as { readonly value: ResourceSemanticsSource }).value.record.body
+      return {
+        ref: {
+          resourceId: revision.resourceId,
+          revisionId: revision.revisionId,
+          snapshotDigest: revision.snapshotDigest,
+        },
+        domainType: resource.domainType,
+      }
+    })
+    const revisionKey = validationRevisionKey(selected.map(item => item.ref))
+    const domainTypes = normalizedSet(selected.map(item => item.domainType))
+    const applicable = context.requirements.filter(record => normalizedSet(record.record.body.domainTypes) === domainTypes)
+    if (applicable.length === 0) {
+      decision.status = 'waiting'
+      decision.issues.push(issue('REFERENCE_MISSING', '没有匹配当前领域组合的案件整合要求', decision.decisionId))
+      continue
+    }
+    const outputsOwned = (validationRecordId: Digest, outputDigests: readonly Digest[]): boolean => candidates.some(candidate =>
+      candidate.record.body.domainRecordIds.includes(validationRecordId)
+      && outputDigests.every(digest => candidate.record.body.artifactDigests.includes(digest)))
+    const issues: ProjectionIssue[] = []
+    for (const requirementRecord of applicable) {
+      const requirement = requirementRecord.record.body
+      let matched = false
+      const failures: ProjectionIssue[] = []
+      for (const validation of validations) {
+        const match = checkIntegrationValidation(validation, requirement, revisionKey, context.restrictionGeneration, outputsOwned)
+        if (match.kind === 'match') {
+          matched = true
+          break
+        }
+        if (match.kind === 'relevant') failures.push(match.failure)
+      }
+      if (!matched) {
+        issues.push(failures.length > 0
+          ? strongestIssue(failures)
+          : issue('REFERENCE_MISSING', `案件要求 ${requirement.requirementId} 尚无匹配的专业整合校验`, requirement.requirementId))
+      }
+    }
+    if (issues.length > 0) {
+      decision.status = strongestDecision(issues)
+      decision.issues.push(...issues)
+    }
   }
 }
 
@@ -378,7 +510,16 @@ function applyCandidateAcceptance(candidates: readonly MutableCandidate[], heads
 export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsResult {
   const statesById = new Map(input.states.map(state => [state.id, state]))
   const contents = new Map(input.contents.map(content => [content.digest, content.status]))
-  const { resourcesBySemantic, revisionsBySemantic, decisionsBySemantic, candidateEntries, decisionEntries } = indexSemantics(input.entries)
+  const {
+    resourcesBySemantic,
+    revisionsBySemantic,
+    candidatesBySemantic,
+    decisionsBySemantic,
+    candidateEntries,
+    decisionEntries,
+  } = indexSemantics(input.entries)
+  const entryById = new Map(input.entries.map(entry => [entry.id, entry]))
+  const requirements = requirementEntries(input.entries)
   const resourceProjections = new Map(input.resources.map(resource => [resource.resourceId, resource]))
   const candidates = candidateEntries.map(entry => candidateProjectionFromEntry(
     entry,
@@ -480,6 +621,9 @@ export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsRe
       if ((body.decision === 'merge' || body.decision === 'integrate') && body.selectedRevisionIds.length === 0) {
         issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须包含结果版本`, body.decisionId))
       }
+      if ((body.decision === 'merge' || body.decision === 'integrate') && body.candidateIds.length === 0) {
+        issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须引用专业候选`, body.decisionId))
+      }
       const rejected = new Set(body.rejectedRevisionIds ?? [])
       if (body.selectedRevisionIds.some(revisionId => rejected.has(revisionId))) {
         issues.push(issue('RECORD_INVALID', '同一次决定不能同时选择和拒绝同一版本', body.decisionId))
@@ -494,7 +638,14 @@ export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsRe
 
   const decisions = decisionEntries.map(entry => evaluateDecision(entry, new Set()))
   applyRejectionPolicy(decisions)
-  holdProfessionalIntegrations(decisions)
+  assessProfessionalIntegrations(decisions, {
+    candidatesBySemantic,
+    entryById,
+    revisionsBySemantic,
+    resourcesBySemantic,
+    requirements,
+    restrictionGeneration: input.restrictionGeneration,
+  })
   const finalHeads = decisionsHeadIds(decisions)
   applyCandidateAcceptance(candidates, decisions.filter(item => finalHeads.includes(item.decisionId)))
 

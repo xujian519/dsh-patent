@@ -13,6 +13,7 @@
     "RevisionId": { "type": "string", "pattern": "^revision_[0-9a-f]{32}$" },
     "CandidateId": { "type": "string", "pattern": "^candidate_[0-9a-f]{32}$" },
     "DecisionId": { "type": "string", "pattern": "^decision_[0-9a-f]{32}$" },
+    "RequirementId": { "type": "string", "pattern": "^requirement_[0-9a-f]{32}$" },
     "OperationId": { "type": "string", "pattern": "^operation_[0-9a-f]{32}$" },
     "DeviceId": { "type": "string", "pattern": "^device_[0-9a-f]{32}$" },
     "ActorId": { "type": "string", "pattern": "^actor_[0-9a-f]{32}$" },
@@ -92,6 +93,7 @@
             { "$ref": "#/$defs/CandidateRecord" },
             { "$ref": "#/$defs/DecisionRecord" },
             { "$ref": "#/$defs/ValidationRecord" },
+            { "$ref": "#/$defs/RequirementRecord" },
             { "$ref": "#/$defs/RestrictionRecord" },
             { "$ref": "#/$defs/ClearingRecord" },
             { "$ref": "#/$defs/CommitRecord" }
@@ -146,6 +148,12 @@
       "properties": {
         "kind": { "const": "case.validation" },
         "body": { "$ref": "#/$defs/ValidationBody" }
+      }
+    },
+    "RequirementRecord": {
+      "properties": {
+        "kind": { "const": "case.requirement" },
+        "body": { "$ref": "#/$defs/RequirementBody" }
       }
     },
     "RestrictionRecord": {
@@ -281,7 +289,46 @@
         "outputDigests": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/Digest" } },
         "outcome": { "enum": ["passed", "failed", "not_assessed"] },
         "conditions": { "type": "array", "items": { "type": "string" } },
-        "restrictionGeneration": { "type": "integer", "minimum": 0 }
+        "restrictionGeneration": { "type": "integer", "minimum": 0 },
+        "integration": { "$ref": "#/$defs/IntegrationValidation" }
+      }
+    },
+    "ValidationRevisionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resourceId", "revisionId", "snapshotDigest"],
+      "properties": {
+        "resourceId": { "$ref": "#/$defs/ResourceId" },
+        "revisionId": { "$ref": "#/$defs/RevisionId" },
+        "snapshotDigest": { "$ref": "#/$defs/Digest" }
+      }
+    },
+    "IntegrationValidation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "revisionRefs"],
+      "properties": {
+        "mode": { "enum": ["independent", "joint"] },
+        "revisionRefs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/ValidationRevisionRef" }
+        }
+      }
+    },
+    "RequirementBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirementId", "purpose", "capability", "implementationVersion", "ruleVersion", "domainTypes", "operationId"],
+      "properties": {
+        "requirementId": { "$ref": "#/$defs/RequirementId" },
+        "purpose": { "const": "integration" },
+        "capability": { "type": "string", "minLength": 1 },
+        "implementationVersion": { "type": "string", "minLength": 1 },
+        "ruleVersion": { "type": "string", "minLength": 1 },
+        "domainTypes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "operationId": { "$ref": "#/$defs/OperationId" }
       }
     },
     "RestrictionBody": {

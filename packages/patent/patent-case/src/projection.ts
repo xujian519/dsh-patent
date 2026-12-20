@@ -158,6 +158,8 @@ const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProj
   CONTENT_CORRUPT: 'blocked',
   CONTENT_CLEARED: 'blocked',
   REVISION_STALE: 'waiting',
+  DEPENDENCY_STALE: 'waiting',
+  RESTRICTION_CHANGED: 'waiting',
   CONTENT_WAITING: 'waiting',
   REFERENCE_MISSING: 'waiting',
 }
@@ -220,8 +222,6 @@ class CommitResolver {
     const state = this.stateById.get(id)
     if (state?.status === 'invalid') {
       issues.push(issue(state.code, state.message, id))
-    } else if (state?.status === 'unsupported') {
-      issues.push(issue('FORMAT_UNSUPPORTED', state.message, id))
     } else {
       issues.push(issue('REFERENCE_MISSING', missingMessage, id))
     }

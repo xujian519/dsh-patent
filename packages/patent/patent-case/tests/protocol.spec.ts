@@ -76,6 +76,23 @@ describe('portable case records', () => {
         outcome: 'passed',
         conditions: [],
         restrictionGeneration: 0,
+        integration: {
+          mode: 'joint',
+          revisionRefs: [{
+            resourceId: 'resource_11111111111111111111111111111111',
+            revisionId: 'revision_11111111111111111111111111111111',
+            snapshotDigest: `sha256:${'a'.repeat(64)}`,
+          }],
+        },
+      }),
+      envelope('case.requirement', {
+        requirementId: 'requirement_11111111111111111111111111111111',
+        purpose: 'integration',
+        capability: 'patent.integration',
+        implementationVersion: '2.0.0',
+        ruleVersion: '2026.12',
+        domainTypes: ['patent-drawing', 'patent-writing'],
+        operationId,
       }),
       envelope('case.restriction', {
         restrictionId: 'restriction_11111111111111111111111111111111',
@@ -149,6 +166,7 @@ describe('portable case records', () => {
       revision: 'revision_',
       candidate: 'candidate_',
       decision: 'decision_',
+      requirement: 'requirement_',
       operation: 'operation_',
       device: 'device_',
       actor: 'actor_',

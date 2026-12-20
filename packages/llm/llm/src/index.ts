@@ -26,6 +26,7 @@ import type {
   SystemPromptUpdate,
   ToolSchema,
   ToolUpdate,
+  LlmRequestDenial,
 } from './types.ts'
 import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
@@ -77,6 +78,22 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
+
+    /**
+     * Final serial veto before one adapter receives a routed model request.
+     * Runs after llm/stream routing and model defaults are fixed, before file
+     * and image projection or adapter I/O. Each listener reads the request and
+     * returns undefined to allow later listeners to run, or a denial to stop
+     * admission. Listeners cannot rewrite the request. Throwing also prevents
+     * adapter dispatch.
+     * @param request - final routed request; loop-built requests are deep-frozen.
+     * @returns a denial that reaches the caller, or undefined when every listener allows.
+     * @mode serial
+     */
+    'llm/request-admission'(
+      this: LlmRuntime,
+      request: Readonly<GenerateOptions>,
+    ): LlmRequestDenial | undefined | Promise<LlmRequestDenial | undefined>
 
   }
 }
@@ -1103,6 +1120,12 @@ export class LlmRuntime extends TypertRemoteService {
         : Object.isFrozen(options)
           ? deepFreeze({ ...options, ...resolvedConfig })
           : { ...options, ...resolvedConfig }
+      const denial = await this.ctx.serial(
+        this,
+        'llm/request-admission',
+        resolvedOptions,
+      )
+      if (denial !== undefined) throw LlmError.fromFailure(denial.failure)
       // Files are never dispatched natively: every route receives handle text.
       let projectedMessages: readonly RequestMessage[] = resolvedOptions.messages
       if (projectedMessages.some(message => contentHasFile(message.content))) {

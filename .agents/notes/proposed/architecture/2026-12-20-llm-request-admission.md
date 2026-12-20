@@ -1,0 +1,46 @@
+# Agent Note: Admission checks before every model attempt
+
+Status: proposed
+
+English | [中文](2026-12-20-llm-request-admission.zh.md)
+
+## Problem
+
+Patent case restrictions apply to model requests produced by the Agent and by tools. The LLM runtime already has an llm/stream waterfall around each call. That waterfall intentionally lets listeners change routing, wrap streams or supply their own stream, so a policy check located there is not final: a later listener can change the provider, or an earlier listener can avoid the default adapter without passing through the policy listener.
+
+The Agent retry policy also creates later attempts. Checking only the first Agent attempt or each provider implementation would leave different ways to send excluded material. The admission point therefore belongs to the terminal runtime path that starts a real provider attempt, not to routing middleware.
+
+## Proposal
+
+Keep llm/stream for routing and stream wrapping. Add a separate provider-neutral admission step inside the LLM runtime after stream routing is fixed and before an adapter starts provider I/O. Run it for every call that reaches an adapter and for every runtime-created physical attempt, including retries.
+
+The admission step is a serial veto, not a waterfall. Each listener receives the final provider and model, session identity when present, message and tool content, and cancellation signal. It returns undefined to let later listeners run, or a denial with a stable code and a user-facing reason. Every listener must allow for the request to proceed; an allow value cannot short-circuit other policy listeners. The check cannot change the provider, model, messages, tools or request configuration. An adapter that owns internal retries must invoke the same admission for each physical attempt or leave retries to the runtime.
+
+The Agent loop, patent tools and direct LLM callers continue to use the normal LLM API. A denial happens before provider I/O and produces a typed caller failure without an assistant response. The owning session records the denied outcome when one exists. A later retry evaluates current case restrictions instead of reusing an earlier allow result.
+
+Policy plugins identify governed material by explicit case references and generated request inputs, then decide whether the destination, purpose and restriction generation permit the request. A clean session without excluded or unknown case material can continue. A local route is allowed only by explicit policy, not because its model name is unfamiliar.
+
+## Alternatives considered
+
+**Use the existing llm/stream waterfall as the admission point.** Routing listeners can change the destination after an earlier check, and stream wrappers can avoid the default adapter. The existing extension remains correct for routing, not final policy admission.
+
+**Use agent/request.** That waterfall runs before final messages and tools are derived and cannot inspect the content being sent.
+
+**Check each provider adapter.** Provider-owned retries and independent model ports would duplicate or omit the check, and a new provider could bypass it.
+
+**Filter or rewrite messages.** Silent removal changes what the model sees relative to the recorded session and weakens reconstructability. The first implementation refuses an unsafe request and directs callers to a clean session.
+
+## Acceptance criteria
+
+- With no admission listener, existing LLM behavior, routing and request bytes remain unchanged.
+- A routing listener can change the provider, and the admission listener observes the final provider before adapter I/O.
+- Agent-originated requests, tool requests and direct LLM callers use the same terminal admission point.
+- A short-circuiting stream wrapper performs no provider I/O; every request that reaches an adapter passes admission first.
+- Denial happens before provider network I/O and is re-evaluated for every Agent retry.
+- A denial produces a typed caller failure and a durable session outcome without fabricating an assistant message.
+- Clean sessions and explicitly permitted local routes continue to work.
+- Listener disposal and ordering follow serial dispatch; every allowing listener returns undefined, the first denial stops admission, and a thrown listener error fails closed.
+
+## Risks
+
+Policy checks need provenance for governed material; arbitrary text cannot acquire reliable provenance from surface matching alone. The first integration must retain explicit material references and generated inputs. The check adds latency proportional to message metadata and must not resend or decode external attachments. The extension governs trusted installed policy plugins; it is not a sandbox against a user who disables the plugin or calls a provider outside DSH Patent.

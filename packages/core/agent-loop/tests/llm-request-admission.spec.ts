@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { createUserMessage, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { MockAdapter, textResponse } from './mock-adapter.ts'
+
+async function harness(adapter: MockAdapter): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(AgentLoop, {})
+  ctx.llm.registerAdapter(['mock'], adapter)
+  return ctx
+}
+
+function send(agent: Agent, text: string): Promise<void> {
+  agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+  return agent.whenIdle()
+}
+
+describe('Agent LLM request admission', () => {
+  it('blocks an Agent request before the provider adapter receives it', async () => {
+    const adapter = new MockAdapter([textResponse('unused')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('admission-agent'), {
+      provider: 'mock',
+      model: 'mock',
+    })
+    let observedSession: string | undefined
+    ctx.on('llm/request-admission', async (request) => {
+      observedSession = request.sessionId
+      return {
+        failure: { code: 'REQUEST_BLOCKED', message: 'blocked by admission test' },
+      }
+    })
+
+    await send(agent, 'do not leave this process')
+
+    expect(observedSession).toBe(agent.session.id)
+    expect(adapter.requests).toHaveLength(0)
+  })
+
+  it('rechecks every Agent retry before each provider attempt', async () => {
+    const serverFailure: StreamChunk[] = [{
+      type: 'finish',
+      reason: { kind: 'error', failure: { code: 'SERVER', message: 'retry me' } },
+    }]
+    const adapter = new MockAdapter([serverFailure, textResponse('unused')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('admission-retry'), {
+      provider: 'mock',
+      model: 'mock',
+    })
+    let admissionCalls = 0
+    ctx.on('llm/request-admission', async () => {
+      admissionCalls += 1
+      return admissionCalls === 1
+        ? undefined
+        : {
+          failure: { code: 'REQUEST_BLOCKED', message: 'policy changed before retry' },
+        }
+    })
+    ctx.on('agent/request-error', async ({ failure }, next) => {
+      return failure.code === 'SERVER' ? { kind: 'retry' } : next()
+    })
+
+    await send(agent, 'retry after policy change')
+
+    expect(admissionCalls).toBe(2)
+    expect(adapter.requests).toHaveLength(1)
+  })
+})

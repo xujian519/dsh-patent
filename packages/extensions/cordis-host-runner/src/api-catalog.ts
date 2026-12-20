@@ -7762,6 +7762,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'provider', description: 'route whose model catalog changed.' }],
   },
   {
+    name: 'llm/request-admission',
+    mode: 'serial',
+    signature: '\'llm/request-admission\'( this: LlmRuntime, request: Readonly<GenerateOptions>, ): LlmRequestDenial | undefined | Promise<LlmRequestDenial | undefined>',
+    summary: 'Final serial veto before one adapter receives a routed model request.',
+    description: 'Final serial veto before one adapter receives a routed model request. Runs after llm/stream routing and model defaults are fixed, before file and image projection or adapter I/O. Each listener reads the request and returns undefined to allow later listeners to run, or a denial to stop admission. Listeners cannot rewrite the request. Throwing also prevents adapter dispatch.',
+    parameters: [{ name: 'request', description: 'final routed request; loop-built requests are deep-frozen.' }],
+  },
+  {
     name: 'llm/stream',
     mode: 'waterfall',
     signature: '\'llm/stream\'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>',
@@ -11456,6 +11464,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LlmReasoningEffortInfo',
     declaration: 'export interface LlmReasoningEffortInfo {\n    id: ReasoningEffortId;\n    name: string;\n    description?: string;\n}',
+  },
+  {
+    name: 'LlmRequestDenial',
+    declaration: 'export interface LlmRequestDenial {\n    readonly failure: LlmFailure;\n}',
   },
   {
     name: 'LlmRequestPurpose',

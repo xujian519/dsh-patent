@@ -6,7 +6,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -519,7 +519,12 @@ export default class PatentCase extends Service {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
     const pkg = new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
-    return exportCaseBackup(await pkg.read(), pkg.root, destinationDirectory)
+    return exportCaseBackup(
+      await pkg.read(),
+      pkg.root,
+      destinationDirectory,
+      this.config.workspaces.map(workspace => join(workspace, '_patent-case', 'packages')),
+    )
   }
 
   /**

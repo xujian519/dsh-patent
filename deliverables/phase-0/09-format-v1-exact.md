@@ -122,7 +122,7 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 同一设备首次授权写入会在 `bindings/workspaces/<matterId>.json` 锚定该 Matter 的唯一案件包工作目录；其他获授权工作目录不能再为同一 Matter 打开写入或读取锚点，返回 `WORKSPACE_CONFLICT`。锚点属于设备状态，不随案件包传输。写入记录时宿主声明能够理解的能力；含其他必需能力的记录以 `FORMAT_UNSUPPORTED` 拒绝。候选记录必须匹配当前 `OperationContext` 的操作编号、请求摘要、限制代次和声明的基准版本。
 
-`exportCasePackage` 将完整案件包复制到尚不存在的新目录，在 `package/` 下保留精确文件树，最后写 `manifest.json`。导出与 `verifyCaseBackup` 都核对清单中的路径、摘要和长度，拒绝非预期条目、路径类型或规范摘要不符的记录、摘要不符的非清除对象、缺失或损坏的必需内容以及未就绪提交；有效的清除记录不把已清除对象视为缺件。`restoreCasePackageBackup` 先完整核验备份，再写入获授权工作目录下 `_patent-case/restores/<matterId>-<随机标识>/`，不创建或修改活动案件包、工作目录锚点和索引。把隔离恢复转换为活动案件仍属于接管阶段。
+`exportCasePackage` 将完整案件包复制到尚不存在且不位于任何已配置案件包目录树内的新目录，在 `package/` 下保留精确文件树，最后写 `manifest.json`。导出与 `verifyCaseBackup` 都核对清单中的路径、摘要和长度，拒绝非预期条目、路径类型或规范摘要不符的记录、与案件 Matter 不一致的 bootstrap、未闭合的协议记录引用、摘要不符的非清除对象、缺失或损坏的必需内容以及未就绪提交；有效的清除记录不把已清除对象视为缺件。`restoreCasePackageBackup` 先完整核验备份，再拒绝符号链接或非目录的 `_patent-case/restores` 路径段，并写入获授权工作目录下 `_patent-case/restores/<matterId>-<随机标识>/`，不创建或修改活动案件包、工作目录锚点和索引。把隔离恢复转换为活动案件仍属于接管阶段。
 
 operation 开始时先以独占创建保存不可变 intent，至少包含：
 

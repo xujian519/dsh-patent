@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import { isEEXIST } from '@deepseek-ai/dsh-value'
+import { isEEXIST, isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { casePackageSourceDigest } from './local-case-catalog.ts'
@@ -93,10 +93,6 @@ async function createFreshDirectory(
 ): Promise<void> {
   try {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-  } catch (error) {
-    throw unavailable('无法准备备份或恢复父目录', error)
-  }
-  try {
     await mkdir(path, { mode: 0o700 })
   } catch (error) {
     if (isEEXIST(error)) throw new PatentCaseProtocolError(conflictCode, conflictMessage, { cause: error })
@@ -107,6 +103,59 @@ async function createFreshDirectory(
 function isWithin(root: string, candidate: string): boolean {
   const value = relative(root, candidate)
   return value === '' || (value !== '..' && !value.startsWith(`..${sep}`) && !isAbsolute(value))
+}
+
+async function nearestExistingRealPath(path: string): Promise<string> {
+  let probe = resolve(path)
+  while (true) {
+    try {
+      return await realpath(probe)
+    } catch (error) {
+      if (!isENOENT(error)) throw unavailable('无法核对备份或恢复目录的真实路径', error)
+      probe = dirname(probe)
+    }
+  }
+}
+
+async function assertOutsidePackageTrees(destination: string, protectedRoots: readonly string[]): Promise<void> {
+  const target = resolve(destination)
+  const realTarget = await nearestExistingRealPath(target)
+  for (const root of new Set(protectedRoots.map(path => resolve(path)))) {
+    if (isWithin(root, target)) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `备份目标不能位于案件包目录内：${root}`)
+    }
+    let realRoot: string
+    try {
+      realRoot = await realpath(root)
+    } catch (error) {
+      if (isENOENT(error)) continue
+      throw unavailable('无法核对受保护案件包目录', error)
+    }
+    if (isWithin(realRoot, realTarget)) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `备份目标经符号链接指向案件包目录内：${root}`)
+    }
+  }
+}
+
+async function assertRestoreTreeWithinWorkspace(workspaceRoot: string): Promise<void> {
+  const root = resolve(workspaceRoot)
+  let current = root
+  for (const segment of ['_patent-case', 'restores']) {
+    current = join(current, segment)
+    try {
+      const stat = await lstat(current)
+      if (stat.isSymbolicLink()) {
+        throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', `恢复路径不能经过符号链接：${current}`)
+      }
+      if (!stat.isDirectory()) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `恢复父路径不是目录：${current}`)
+      }
+    } catch (error) {
+      if (error instanceof PatentCaseProtocolError) throw error
+      if (isENOENT(error)) break
+      throw unavailable('无法核对隔离恢复目录', error)
+    }
+  }
 }
 
 function decodeRecord(bytes: Uint8Array): string {
@@ -135,6 +184,94 @@ function objectFile(relativePath: string): Digest | undefined {
   return match === null ? undefined : `sha256:${match[1]}${match[2]}` as Digest
 }
 
+interface ParsedBackupRecord {
+  readonly id: Digest
+  readonly record: CaseRecord
+}
+
+interface ReferenceCheck {
+  readonly source: Digest
+  readonly label: string
+  readonly id: string
+  readonly known: ReadonlySet<string>
+}
+
+function assertCompleteReferences(matterId: MatterId, entries: readonly ParsedBackupRecord[]): void {
+  const recordIds = new Set<string>(entries.map(entry => entry.id))
+  const resourceIds = new Set<string>()
+  const revisionIds = new Set<string>()
+  const candidateIds = new Set<string>()
+  const decisionIds = new Set<string>()
+  const restrictionIds = new Set<string>()
+  const commitIds = new Set<string>()
+  for (const { id, record } of entries) {
+    switch (record.kind) {
+      case 'case.bootstrap':
+        if (record.body.matterId !== matterId) {
+          throw incomplete(`备份记录 ${id} 属于另一 Matter ${record.body.matterId}`)
+        }
+        break
+      case 'case.resource': resourceIds.add(record.body.resourceId); break
+      case 'case.revision': revisionIds.add(record.body.revisionId); break
+      case 'case.candidate': candidateIds.add(record.body.candidateId); break
+      case 'case.decision': decisionIds.add(record.body.decisionId); break
+      case 'case.restriction': restrictionIds.add(id); break
+      case 'case.commit': commitIds.add(id); break
+      default: break
+    }
+  }
+  const checks: ReferenceCheck[] = []
+  const require = (source: Digest, label: string, ids: readonly string[], known: ReadonlySet<string>): void => {
+    for (const id of ids) checks.push({ source, label, id, known })
+  }
+  for (const { id, record } of entries) {
+    switch (record.kind) {
+      case 'case.revision':
+        require(id, '父版本', record.body.parentRevisionIds, revisionIds)
+        require(id, '配套记录', record.body.domainRecordIds, recordIds)
+        break
+      case 'case.candidate':
+        for (const target of record.body.targets) {
+          checks.push({ source: id, label: '目标资源', id: target.resourceId, known: resourceIds })
+          if (target.baseRevisionId !== null) {
+            checks.push({ source: id, label: '目标基准版本', id: target.baseRevisionId, known: revisionIds })
+          }
+        }
+        require(id, '配套记录', record.body.domainRecordIds, recordIds)
+        break
+      case 'case.decision':
+        require(id, '候选', record.body.candidateIds, candidateIds)
+        require(id, '基准决定', record.body.baseDecisionIds, decisionIds)
+        require(id, '选择版本', record.body.selectedRevisionIds, revisionIds)
+        require(id, '拒绝版本', record.body.rejectedRevisionIds ?? [], revisionIds)
+        break
+      case 'case.validation':
+        for (const ref of record.body.integration?.revisionRefs ?? []) {
+          checks.push({ source: id, label: '整合资源', id: ref.resourceId, known: resourceIds })
+          checks.push({ source: id, label: '整合版本', id: ref.revisionId, known: revisionIds })
+        }
+        break
+      case 'case.restriction':
+        require(id, '父限制', record.body.parentRestrictionIds, restrictionIds)
+        break
+      case 'case.commit':
+        require(id, '父提交', record.body.parentCommitIds, commitIds)
+        for (const ref of record.body.revisions) {
+          checks.push({ source: id, label: '提交资源', id: ref.resourceId, known: resourceIds })
+          checks.push({ source: id, label: '提交版本', id: ref.revisionId, known: revisionIds })
+        }
+        require(id, '引用记录', record.body.recordRefs, recordIds)
+        break
+      default: break
+    }
+  }
+  for (const check of checks) {
+    if (!check.known.has(check.id)) {
+      throw incomplete(`备份记录 ${check.source} 引用的${check.label} ${check.id} 不存在`)
+    }
+  }
+}
+
 function validateBackupSnapshot(snapshot: CasePackageSnapshot): {
   readonly sourceDigest: Digest
   readonly files: readonly CaseBackupFile[]
@@ -143,6 +280,7 @@ function validateBackupSnapshot(snapshot: CasePackageSnapshot): {
     throw incomplete('案件包包含非预期条目，不能形成完整备份')
   }
   const records = []
+  const parsedRecords: ParsedBackupRecord[] = []
   const capabilities = new Set<string>()
   const clearedContents = new Set<Digest>()
   const storedObjects = new Map<Digest, Digest>()
@@ -159,6 +297,7 @@ function validateBackupSnapshot(snapshot: CasePackageSnapshot): {
       if (record.kind !== recordPath.expectedKind || canonicalDigest(record) !== recordPath.digest) {
         throw incomplete(`备份记录 ${file.relativePath} 的路径、类型或摘要不匹配`)
       }
+      parsedRecords.push({ id: recordPath.digest, record })
       for (const capability of record.requires ?? []) capabilities.add(capability)
       if (record.kind === 'case.clearing') {
         for (const digest of record.body.objectDigests) clearedContents.add(digest)
@@ -170,6 +309,7 @@ function validateBackupSnapshot(snapshot: CasePackageSnapshot): {
     if (objectDigest === undefined) throw incomplete(`备份包含无法识别的文件：${file.relativePath}`)
     storedObjects.set(objectDigest, contentDigest(file.bytes))
   }
+  assertCompleteReferences(snapshot.matterId, parsedRecords)
   const contents = snapshot.files.flatMap((file) => {
     const digest = objectFile(file.relativePath)
     return digest === undefined ? [] : [{ digest, bytes: file.bytes }]
@@ -261,20 +401,20 @@ async function writeBackupFile(path: string, bytes: string | Uint8Array, staging
  * @param snapshot - Exact package snapshot read from the immutable source package.
  * @param sourcePackageRoot - Source package root, which the destination must not overlap.
  * @param destinationDirectory - New directory that receives the backup; it must not exist.
+ * @param protectedPackageRoots - Additional package trees the destination must not enter.
  * @returns Backup location and complete manifest.
  */
 export async function exportCaseBackup(
   snapshot: CasePackageSnapshot,
   sourcePackageRoot: string,
   destinationDirectory: string,
+  protectedPackageRoots: readonly string[] = [],
 ): Promise<CaseBackupExportResult> {
   if (destinationDirectory.trim().length === 0) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '备份目标目录不能为空')
   }
   const destination = resolve(destinationDirectory)
-  if (isWithin(resolve(sourcePackageRoot), destination)) {
-    throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '备份目标目录不能位于源案件包内部')
-  }
+  await assertOutsidePackageTrees(destination, [sourcePackageRoot, ...protectedPackageRoots])
   const verified = validateBackupSnapshot(snapshot)
   const manifest: CaseBackupManifest = {
     schemaVersion: 1,
@@ -336,6 +476,7 @@ export async function restoreCaseBackup(
   }
   const verified: VerifiedCaseBackup = await verifyCaseBackup(backupRoot)
   const restoresRoot = join(resolve(workspaceRoot), '_patent-case', 'restores')
+  await assertRestoreTreeWithinWorkspace(workspaceRoot)
   const restoreRoot = join(restoresRoot, `${verified.manifest.matterId}-${restoreToken}`)
   await createFreshDirectory(restoreRoot, 'RESTORE_CONFLICT', `恢复目录已存在：${restoreRoot}`)
   await writeCaseBackupTree(restoreRoot, verified.snapshot.files, verified.manifest)

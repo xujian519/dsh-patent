@@ -1,0 +1,534 @@
+import { z } from 'zod'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { artifactRef, parseDrawingArtifactJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type {
+  ApplicationType,
+  CaseId,
+  CaseSummary,
+  DrawingArtifact,
+  FigureId,
+} from '@deepseek-ai/dsh-patent-core'
+import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import { PatentCaseProtocolError, parseCaseJson } from '@deepseek-ai/dsh-patent-case/protocol'
+import type {
+  MatterId,
+  ResourceId,
+  RevisionId,
+} from '@deepseek-ai/dsh-patent-case'
+import type {
+  FigureSourceCurrentPointer,
+  FigureSourcePointerRef,
+} from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import type { CaseManifest, VerifiedSource } from './case-reader.ts'
+import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
+import { WorkbenchReadError } from './errors.ts'
+import {
+  assertArtifactRef,
+  assertFigureId,
+  assertSha256,
+  errorMessage,
+  type WorkbenchCapabilityOptions,
+} from './validation.ts'
+
+/** Resource domain type whose revision snapshot carries one managed workbench compatibility projection. */
+export const WORKBENCH_PROJECTION_DOMAIN_TYPE = 'patent.figure.workbench' as const
+
+const MATTER_ID_PATTERN = /^matter_[0-9a-f]{32}$/
+const RESOURCE_ID_PATTERN = /^resource_[0-9a-f]{32}$/
+const REVISION_ID_PATTERN = /^revision_[0-9a-f]{32}$/
+const DIGEST_HEX_PATTERN = /^[0-9a-f]{64}$/
+const ARTIFACT_REF_PATTERN = /^drawing_artifact@[0-9a-f]{64}$/
+const PANEL_SUFFIX_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/
+
+/** One immutable source or artifact file stored as a managed case revision. */
+export interface ManagedWorkbenchFileRef {
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+}
+
+/** One source file reference bound by a managed workbench figure pointer. */
+export interface ManagedWorkbenchSourceFileRef extends ManagedWorkbenchFileRef {
+  readonly ref: string
+  readonly sha256: string
+}
+
+/** One drawing artifact reference bound to a managed case revision. */
+export interface ManagedWorkbenchArtifactFileRef extends ManagedWorkbenchFileRef {
+  readonly ref: string
+}
+
+/** One figure pointer in the managed workbench compatibility projection. */
+export interface ManagedWorkbenchFigure {
+  readonly figureId: FigureId
+  readonly figureNumber: number
+  readonly panelSuffix?: string
+  readonly artifactRef: string
+  readonly artifactDigest: string
+  readonly deliveryEligible?: boolean
+  readonly sources: {
+    readonly input: FigureSourcePointerRef
+    readonly geometry: FigureSourcePointerRef
+    readonly svg: FigureSourcePointerRef
+    readonly specification?: FigureSourcePointerRef
+  }
+}
+
+/**
+ * Compatibility projection stored as a committed resource revision inside a managed case package.
+ * The case package identity remains the external `MatterId`; `legacyCaseId` is retained only
+ * to validate workbench artifacts and pointers created by the old case layout.
+ */
+export interface ManagedWorkbenchProjection {
+  readonly schemaVersion: 1
+  readonly legacyCaseId: string
+  readonly title?: string
+  readonly applicationType: ApplicationType
+  readonly abstractFigureNumber?: number
+  readonly figures: readonly ManagedWorkbenchFigure[]
+  readonly artifacts: readonly ManagedWorkbenchArtifactFileRef[]
+  readonly sources: readonly ManagedWorkbenchSourceFileRef[]
+}
+
+/** Options for constructing one managed read source bound to the current host call. */
+export type ManagedWorkbenchCaseReaderOptions = {
+  /** Public case service proxy for the current call, carrying its trusted invocation context. */
+  readonly patentCase: PatentCase
+  /** Configured workspace containing the managed case packages. */
+  readonly workspaceRoot: string
+  /** D4/formal mechanical capability flags for read-only projections. */
+  readonly capabilities?: WorkbenchCapabilityOptions
+}
+
+const sourceRefSchema = z.object({
+  ref: z.string().min(1).max(500).refine(value => !/[\0\r\n]/.test(value), '来源引用不能包含控制字符'),
+  sha256: z.string().regex(DIGEST_HEX_PATTERN),
+}).strict()
+
+const artifactFileSchema = z.object({
+  ref: z.string().regex(ARTIFACT_REF_PATTERN),
+  resourceId: z.string().regex(RESOURCE_ID_PATTERN),
+  revisionId: z.string().regex(REVISION_ID_PATTERN),
+}).strict()
+
+const sourceFileSchema = z.object({
+  ref: z.string().min(1).max(500).refine(value => !/[\0\r\n]/.test(value), '来源引用不能包含控制字符'),
+  sha256: z.string().regex(DIGEST_HEX_PATTERN),
+  resourceId: z.string().regex(RESOURCE_ID_PATTERN),
+  revisionId: z.string().regex(REVISION_ID_PATTERN),
+}).strict()
+
+const figureSchema = z.object({
+  figureId: z.string().min(1).max(200),
+  figureNumber: z.number().int().positive(),
+  panelSuffix: z.string().regex(PANEL_SUFFIX_PATTERN).optional(),
+  artifactRef: z.string().regex(ARTIFACT_REF_PATTERN),
+  artifactDigest: z.string().regex(DIGEST_HEX_PATTERN),
+  deliveryEligible: z.boolean().optional(),
+  sources: z.object({
+    input: sourceRefSchema,
+    geometry: sourceRefSchema,
+    svg: sourceRefSchema,
+    specification: sourceRefSchema.optional(),
+  }).strict(),
+}).strict()
+
+const projectionBodySchema = z.object({
+  schemaVersion: z.literal(1),
+  legacyCaseId: z.string().min(1).max(200).refine(value => value.trim() === value && !/[\0\r\n]/.test(value), 'legacyCaseId 不合法'),
+  title: z.string().min(1).refine(value => value.trim().length > 0, 'title 不能为空白').optional(),
+  applicationType: z.enum(['invention', 'utility_model']),
+  abstractFigureNumber: z.number().int().positive().optional(),
+  figures: z.array(figureSchema),
+  artifacts: z.array(artifactFileSchema),
+  sources: z.array(sourceFileSchema),
+}).strict()
+
+type ParsedProjectionBody = z.infer<typeof projectionBodySchema>
+
+type ResolvedSourceEntry = ManagedWorkbenchFileRef & { readonly sha256: string }
+
+interface ResolvedProjection {
+  readonly legacyCaseId: string
+  readonly title?: string
+  readonly applicationType: ApplicationType
+  readonly abstractFigureNumber?: number
+  readonly figures: readonly ManagedWorkbenchFigure[]
+  readonly artifacts: ReadonlyMap<string, ManagedWorkbenchFileRef>
+  readonly sources: ReadonlyMap<string, ResolvedSourceEntry>
+}
+
+function protocolError(
+  error: PatentCaseProtocolError,
+  missingCode: 'CASE_NOT_FOUND' | 'ARTIFACT_UNREADABLE',
+): WorkbenchReadError {
+  if (error.code === 'AUTHORIZATION_DENIED' || error.code === 'AUTHENTICATION_REQUIRED' || error.code === 'CASE_NOT_ADOPTED') {
+    return new WorkbenchReadError('OPERATION_NOT_ALLOWED', `${error.code}: ${error.message}`, { patentCaseCode: error.code })
+  }
+  if (error.code === 'REFERENCE_MISSING') {
+    return new WorkbenchReadError(missingCode, `${error.code}: ${error.message}`, { patentCaseCode: error.code })
+  }
+  return new WorkbenchReadError('ARTIFACT_UNREADABLE', `${error.code}: ${error.message}`, { patentCaseCode: error.code })
+}
+
+/**
+ * Read-only managed workbench source backed by the public patent-case service.
+ * The reader verifies a committed compatibility projection, reads only exact
+ * revision bytes from ready commits, and reuses the same PDIR, SVG, evidence,
+ * coverage, and version-review logic as the legacy reader.
+ */
+export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
+  private readonly patentCase: PatentCase
+  private readonly workspaceRoot: string
+  private readonly projections = new Map<string, Promise<ResolvedProjection>>()
+  private readonly revisionTexts = new Map<string, Promise<string>>()
+
+  /**
+   * @param options - Call-scoped case service proxy, workspace root, and read-only capabilities.
+   */
+  constructor(options: ManagedWorkbenchCaseReaderOptions) {
+    super(undefined, {
+      restrictedEdit: false,
+      capabilities: options.capabilities ?? {},
+    })
+    this.patentCase = options.patentCase
+    this.workspaceRoot = options.workspaceRoot
+  }
+
+  /** @inheritdoc */
+  override async listCaseSummaries(signal?: AbortSignal): Promise<readonly CaseSummary[]> {
+    const matterIds = await this.caseCall(() => this.patentCase.listAuthorizedCases(this.workspaceRoot), 'CASE_NOT_FOUND')
+    const summaries: CaseSummary[] = []
+    for (const matterId of [...matterIds].sort()) {
+      signal?.throwIfAborted()
+      try {
+        summaries.push(await this.readCaseSummary(matterId, signal))
+      } catch (error) {
+        if (error instanceof WorkbenchReadError && error.workbenchError.code === 'CASE_NOT_FOUND') continue
+        throw error
+      }
+    }
+    return summaries
+  }
+
+  /** @inheritdoc */
+  override readCurrentRevisionContext(
+    _caseId: string,
+    _figureId: string,
+    _signal?: AbortSignal,
+  ): Promise<never> {
+    return Promise.reject(new WorkbenchReadError(
+      'OPERATION_NOT_ALLOWED',
+      '受管案件的制图写入尚未适配（TOOL_NOT_ADAPTED）',
+      { patentCaseCode: 'TOOL_NOT_ADAPTED' },
+    ))
+  }
+
+  /** Resolve a stable MatterId into the synthetic case key used by inherited readers. */
+  protected override resolveCaseDir(caseId: string): Promise<string> {
+    if (!MATTER_ID_PATTERN.test(caseId)) {
+      return Promise.reject(new WorkbenchReadError('CASE_NOT_FOUND', `受管模式只接受稳定的 MatterId，收到 ${caseId}`))
+    }
+    return Promise.resolve(caseId)
+  }
+
+  /** Build the case manifest from the committed managed compatibility projection. */
+  protected override async readManifest(caseDir: string, _caseId: string): Promise<CaseManifest> {
+    const projection = await this.projectionFor(caseDir)
+    return {
+      caseId: projection.legacyCaseId,
+      applicationType: projection.applicationType,
+      ...(projection.title === undefined ? {} : { title: projection.title }),
+      ...(projection.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: projection.abstractFigureNumber }),
+    }
+  }
+
+  /** Rebuild current figure pointers from the committed compatibility projection. */
+  protected override async readPointers(caseDir: string, _caseId: string): Promise<readonly FigureSourceCurrentPointer[]> {
+    const projection = await this.projectionFor(caseDir)
+    const legacyCaseId = brandString<CaseId>(projection.legacyCaseId)
+    return projection.figures.map(figure => ({
+      version: 1,
+      caseId: legacyCaseId,
+      figureId: figure.figureId,
+      figureNumber: figure.figureNumber,
+      ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
+      artifactRef: figure.artifactRef,
+      artifactDigest: figure.artifactDigest,
+      ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
+      sources: {
+        input: figure.sources.input,
+        geometry: figure.sources.geometry,
+        svg: figure.sources.svg,
+        ...(figure.sources.specification === undefined ? {} : { specification: figure.sources.specification }),
+      },
+    }))
+  }
+
+  /** List immutable artifact refs present in the managed projection. */
+  protected override async listFigureArtifactRefs(caseDir: string): Promise<readonly string[] | undefined> {
+    const projection = await this.projectionFor(caseDir)
+    return [...projection.artifacts.keys()].sort()
+  }
+
+  /** Read and verify one immutable artifact from its managed revision bytes. */
+  protected override async readArtifact(caseDir: string, _caseId: string, figureId: string, ref: string): Promise<DrawingArtifact> {
+    assertArtifactRef(ref)
+    const projection = await this.projectionFor(caseDir)
+    const entry = projection.artifacts.get(ref)
+    if (entry === undefined) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件缺少制品 ${ref}`)
+    }
+    const text = await this.revisionText(caseDir, entry, 'ARTIFACT_UNREADABLE')
+    const expectedDigest = ref.slice('drawing_artifact@'.length)
+    if (sha256Hex(text) !== expectedDigest) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 的正文摘要与引用不符`)
+    }
+    let artifact: DrawingArtifact
+    try {
+      artifact = parseDrawingArtifactJson(text)
+    } catch (error) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 校验失败：${errorMessage(error)}`)
+    }
+    if (artifact.caseId !== projection.legacyCaseId) {
+      throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于旧案件 ${artifact.caseId}，与案件 ${projection.legacyCaseId} 不符`)
+    }
+    if (artifact.figureId !== figureId) {
+      throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于图 ${String(artifact.figureId)}，与请求图 ${figureId} 不符`)
+    }
+    if (artifactRef(artifact) !== ref) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品内容摘要与引用 ${ref} 不一致`)
+    }
+    return artifact
+  }
+
+  /** Read one source map entry and verify its declared digest. */
+  protected override async readVerified(
+    caseDir: string,
+    ref: string,
+    expectedSha: string,
+    label: string,
+    mismatch: 'missing' | 'svg' | 'error',
+  ): Promise<VerifiedSource> {
+    const projection = await this.projectionFor(caseDir)
+    const entry = projection.sources.get(ref)
+    if (entry === undefined) return { present: false }
+    const text = await this.revisionText(caseDir, entry, 'ARTIFACT_UNREADABLE')
+    if (sha256Hex(text) !== expectedSha) {
+      if (mismatch === 'svg') throw new WorkbenchReadError('SVG_HASH_MISMATCH', `${label}摘要与声明不符：${ref}`)
+      if (mismatch === 'error') throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}摘要与声明不符：${ref}`)
+      return { present: false }
+    }
+    return { present: true, text, bytes: new TextEncoder().encode(text).length }
+  }
+
+  /** Supply verified in-memory sources to the shared PDIR check recomputation. */
+  protected override checkSourceReader(caseDir: string): (ref: string) => Promise<string | undefined> {
+    return async (ref) => {
+      try {
+        const projection = await this.projectionFor(caseDir)
+        const source = projection.sources.get(ref)
+        if (source !== undefined) {
+          const text = await this.revisionText(caseDir, source, 'ARTIFACT_UNREADABLE')
+          return sha256Hex(text) === source.sha256 ? text : undefined
+        }
+        const artifact = projection.artifacts.get(ref)
+        if (artifact !== undefined) {
+          const text = await this.revisionText(caseDir, artifact, 'ARTIFACT_UNREADABLE')
+          if (sha256Hex(text) !== ref.slice('drawing_artifact@'.length)) return undefined
+          parseDrawingArtifactJson(text)
+          return text
+        }
+        return undefined
+      } catch {
+        return undefined
+      }
+    }
+  }
+
+  private async projectionFor(caseDir: string): Promise<ResolvedProjection> {
+    let pending = this.projections.get(caseDir)
+    if (pending === undefined) {
+      pending = this.loadProjection(caseDir)
+      this.projections.set(caseDir, pending)
+    }
+    return pending
+  }
+
+  private async loadProjection(caseDir: string): Promise<ResolvedProjection> {
+    const matterId = brandString<MatterId>(caseDir)
+    const projection = await this.caseCall(
+      () => this.patentCase.readCaseProjection(this.workspaceRoot, matterId),
+      'CASE_NOT_FOUND',
+    )
+    const projectionResources = projection.resources
+      .filter(item => item.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)
+    if (projectionResources.length === 0) {
+      if (projection.records.some(state => state.status === 'unsupported'
+        && state.record.kind === 'case.resource'
+        && state.record.body.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '受管图面投影需要当前宿主不支持的能力', {
+          patentCaseCode: 'FORMAT_UNSUPPORTED',
+        })
+      }
+      if (projection.records.some(state => state.status === 'valid'
+        && state.record.kind === 'case.resource'
+        && state.record.body.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件 ${caseDir} 的图面投影资源定义不唯一`)
+      }
+      throw new WorkbenchReadError('CASE_NOT_FOUND', `受管案件 ${caseDir} 尚无已提交的图面投影`)
+    }
+    if (projectionResources.length !== 1) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件 ${caseDir} 存在多个图面投影资源，需先解决分支`)
+    }
+    const resource = projectionResources[0] as (typeof projection.resources)[number]
+    if (resource.heads.length === 0) {
+      const unsupportedRevision = projection.records.some(state => state.status === 'unsupported'
+        && state.record.kind === 'case.revision'
+        && state.record.body.resourceId === resource.resourceId)
+      if (unsupportedRevision) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '受管图面投影需要当前宿主不支持的能力', {
+          patentCaseCode: 'FORMAT_UNSUPPORTED',
+        })
+      }
+      throw new WorkbenchReadError('CASE_NOT_FOUND', `受管案件 ${caseDir} 尚无已提交的图面投影`)
+    }
+    if (resource.requiresResolution) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件 ${caseDir} 存在多个生效图面投影，需先解决分支`)
+    }
+    const head = resource.heads[0] as (typeof resource.heads)[number]
+    const revision = await this.caseCall(
+      () => this.patentCase.readCaseRevision(this.workspaceRoot, matterId, resource.resourceId, head.revisionId),
+      'ARTIFACT_UNREADABLE',
+    )
+    let body: unknown
+    try {
+      body = parseCaseJson(new TextDecoder().decode(revision.bytes))
+    } catch (error) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影正文不是有效 JSON：${errorMessage(error)}`)
+    }
+    return resolveProjectionBody(body)
+  }
+
+  private async revisionText(
+    caseDir: string,
+    entry: ManagedWorkbenchFileRef,
+    missingCode: 'CASE_NOT_FOUND' | 'ARTIFACT_UNREADABLE',
+  ): Promise<string> {
+    const key = `${caseDir}\u0000${entry.resourceId}\u0000${entry.revisionId}`
+    let pending = this.revisionTexts.get(key)
+    if (pending === undefined) {
+      pending = (async () => {
+        const matterId = brandString<MatterId>(caseDir)
+        const revision = await this.caseCall(
+          () => this.patentCase.readCaseRevision(this.workspaceRoot, matterId, entry.resourceId, entry.revisionId),
+          missingCode,
+        )
+        return new TextDecoder().decode(revision.bytes)
+      })()
+      this.revisionTexts.set(key, pending)
+    }
+    return pending
+  }
+
+  private async caseCall<T>(
+    operation: () => Promise<T>,
+    missingCode: 'CASE_NOT_FOUND' | 'ARTIFACT_UNREADABLE',
+  ): Promise<T> {
+    try {
+      return await operation()
+    } catch (error) {
+      if (error instanceof PatentCaseProtocolError) throw protocolError(error, missingCode)
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', errorMessage(error))
+    }
+  }
+}
+
+function resolveProjectionBody(body: unknown): ResolvedProjection {
+  const parsed = projectionBodySchema.safeParse(body)
+  if (!parsed.success) {
+    throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影记录不合法：${parsed.error.message}`)
+  }
+  return resolveParsedProjection(parsed.data)
+}
+
+function resolveParsedProjection(data: ParsedProjectionBody): ResolvedProjection {
+  const artifacts = new Map<string, ManagedWorkbenchFileRef>()
+  for (const artifact of data.artifacts) {
+    if (artifacts.has(artifact.ref)) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影重复声明制品 ${artifact.ref}`)
+    }
+    artifacts.set(artifact.ref, {
+      resourceId: brandString<ResourceId>(artifact.resourceId),
+      revisionId: brandString<RevisionId>(artifact.revisionId),
+    })
+  }
+  const sources = new Map<string, ResolvedSourceEntry>()
+  for (const source of data.sources) {
+    if (sources.has(source.ref)) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影重复声明来源 ${source.ref}`)
+    }
+    sources.set(source.ref, {
+      sha256: source.sha256,
+      resourceId: brandString<ResourceId>(source.resourceId),
+      revisionId: brandString<RevisionId>(source.revisionId),
+    })
+  }
+  const figureIds = new Set<string>()
+  const figureNumberKeys = new Set<string>()
+  const figures = data.figures.map((figure): ManagedWorkbenchFigure => {
+    assertFigureId(figure.figureId)
+    assertArtifactRef(figure.artifactRef)
+    assertSha256(figure.artifactDigest, 'artifactDigest')
+    if (figureIds.has(figure.figureId)) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影重复声明图 id ${figure.figureId}`)
+    }
+    figureIds.add(figure.figureId)
+    const numberKey = `${String(figure.figureNumber)}:${figure.panelSuffix ?? ''}`
+    if (figureNumberKeys.has(numberKey)) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影重复声明图号 ${numberKey}`)
+    }
+    figureNumberKeys.add(numberKey)
+    if (!artifacts.has(figure.artifactRef)) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影缺少当前制品 ${figure.artifactRef}`)
+    }
+    const requireSource = (ref: FigureSourcePointerRef): FigureSourcePointerRef => {
+      const source = sources.get(ref.ref)
+      if (source === undefined || source.sha256 !== ref.sha256) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影缺少匹配的来源 ${ref.ref}`)
+      }
+      return ref
+    }
+    const input = requireSource(figure.sources.input)
+    const geometry = requireSource(figure.sources.geometry)
+    const svg = requireSource(figure.sources.svg)
+    const specification = figure.sources.specification === undefined
+      ? undefined
+      : requireSource(figure.sources.specification)
+    return {
+      figureId: brandString<FigureId>(figure.figureId),
+      figureNumber: figure.figureNumber,
+      ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
+      artifactRef: figure.artifactRef,
+      artifactDigest: figure.artifactDigest,
+      ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
+      sources: {
+        input,
+        geometry,
+        svg,
+        ...(specification === undefined ? {} : { specification }),
+      },
+    }
+  }).sort((left, right) => {
+    if (left.figureNumber !== right.figureNumber) return left.figureNumber - right.figureNumber
+    return String(left.figureId).localeCompare(String(right.figureId))
+  })
+  return {
+    legacyCaseId: data.legacyCaseId,
+    applicationType: data.applicationType,
+    ...(data.title === undefined ? {} : { title: data.title }),
+    ...(data.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: data.abstractFigureNumber }),
+    figures,
+    artifacts,
+    sources,
+  }
+}

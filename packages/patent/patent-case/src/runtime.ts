@@ -16,7 +16,13 @@ import {
   type CaseBackupRestoreResult,
 } from './case-backup.ts'
 import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
-import { listRevisionSummaries, type CaseRevisionContent, type CaseRevisionSummary } from './case-query.ts'
+import { contentDigest } from './canonical-json.ts'
+import {
+  listRevisionSummaries,
+  type CaseObjectContent,
+  type CaseRevisionContent,
+  type CaseRevisionSummary,
+} from './case-query.ts'
 import { normalizeWorkspacePath, authorizeWorkspace, type ResolvedConfig } from './config.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { recordDigest } from './identifiers.ts'
@@ -51,6 +57,7 @@ import {
 } from './record-authorization.ts'
 import type {
   CommitProjection,
+  Digest,
   MatterId,
   OperationContext,
   OperationIntent,
@@ -406,6 +413,42 @@ export class PatentCaseRuntime {
     const pkg = await this.anchoredPackage(workspaceRoot, matterId, 'read')
     const observed = await pkg.readObservation(options)
     return resolveMaterializableRevision(observed.snapshot, observed.projection, resourceId, revisionId)
+  }
+
+  /**
+   * Read exact immutable object bytes by content digest, whether committed or referenced by a candidate.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param matterId - Stable matter identity.
+   * @param digest - Exact `sha256:<64 hex>` object digest.
+   * @param options - Required record capabilities understood by this host.
+   * @param invocation - Trusted invocation of the access site.
+   * @returns Verified object bytes and byte length.
+   */
+  async readCaseObject(
+    workspaceRoot: string,
+    matterId: MatterId,
+    digest: Digest,
+    options: CasePackageReadOptions,
+    invocation: RemoteInvocation | undefined,
+  ): Promise<CaseObjectContent> {
+    await this.authorize(invocation, 'read', normalizeWorkspacePath(workspaceRoot), matterId)
+    const pkg = await this.anchoredPackage(workspaceRoot, matterId, 'read')
+    const observed = await pkg.readObservation(options)
+    const content = observed.projection.contents.find(item => item.digest === digest)
+    if (content?.status === 'cleared') {
+      throw new PatentCaseProtocolError('CONTENT_CLEARED', `案件对象 ${digest} 已被清除`)
+    }
+    const bytes = observed.snapshot.contents.find(item => item.digest === digest)?.bytes
+    if (bytes === undefined) {
+      if (content === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', `案件包中不存在对象 ${digest}`)
+      }
+      throw new PatentCaseProtocolError('CONTENT_WAITING', `案件对象 ${digest} 尚未到齐`)
+    }
+    if (contentDigest(bytes) !== digest) {
+      throw new PatentCaseProtocolError('CONTENT_CORRUPT', `案件对象 ${digest} 的字节摘要不匹配`)
+    }
+    return { matterId, digest, byteLength: bytes.byteLength, bytes }
   }
 
   /**

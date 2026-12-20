@@ -11,10 +11,15 @@ import type { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchCaseReader } from './case-reader.ts'
-import { workbenchErrorOf } from './errors.ts'
+import type { WorkbenchCaseSource } from './case-source.ts'
+import { WorkbenchReadError, workbenchErrorOf } from './errors.ts'
+import { ManagedWorkbenchCaseReader } from './managed-case-source.ts'
 import { WorkbenchRevisionWriter } from './revision-writer.ts'
+import type { WorkbenchCapabilityOptions } from './validation.ts'
 import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
@@ -33,10 +38,18 @@ import type {
 /** Deployment configuration for the patent figure workbench. */
 export interface Config {
   /**
+   * Case storage mode. `legacy` reads `caseRoot`; `managed` reads committed
+   * packages through `ctx.patentCase`. Defaults to `legacy`.
+   */
+  readonly mode?: 'legacy' | 'managed'
+  /**
    * Directory containing `<caseId>/` case directories; blank or absent exposes
    * an empty workbench. Relative paths resolve against the Host process cwd.
+   * Ignored in `managed` mode, which never falls back to directory scanning.
    */
   readonly caseRoot?: string
+  /** Authorized workspace root containing managed case packages; required in `managed` mode. */
+  readonly workspaceRoot?: string
   /**
    * Enables restricted annotation editing and revision approval; defaults to false.
    * Enabling requires `approvalIssuer` and `approvalKey`.
@@ -61,7 +74,9 @@ export interface Config {
 export class PatentWorkbenchService extends TypertRemoteService {
   /** Loader schema for the workbench configuration. */
   static Config: z<Config> = z.object({
+    mode: z.union(['legacy', 'managed']).default('legacy'),
     caseRoot: z.string(),
+    workspaceRoot: z.string(),
     restrictedEdit: z.boolean().default(false),
     approvalIssuer: z.string().default(''),
     approvalKey: z.string().default(''),
@@ -70,8 +85,12 @@ export class PatentWorkbenchService extends TypertRemoteService {
     mechanicalAssembly: z.boolean().default(false),
   })
 
-  private readonly reader: WorkbenchCaseReader
+  private readonly modeConfig:
+    | { readonly mode: 'legacy' }
+    | { readonly mode: 'managed'; readonly workspaceRoot: string }
+  private readonly legacyReader: WorkbenchCaseReader
   private readonly writer: WorkbenchRevisionWriter
+  private readonly capabilityOptions: WorkbenchCapabilityOptions
 
   /**
    * @param ctx - Host context owning the service lifetime.
@@ -79,6 +98,16 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'patentWorkbench')
+    const mode = config.mode ?? 'legacy'
+    const workspaceRoot = config.workspaceRoot?.trim()
+    if (mode === 'managed') {
+      if (workspaceRoot === undefined || workspaceRoot === '') {
+        throw new HarnessError('patent-workbench 在 managed 模式下必须配置 workspaceRoot', 'INVALID_CONFIG')
+      }
+      this.modeConfig = { mode: 'managed', workspaceRoot }
+    } else {
+      this.modeConfig = { mode: 'legacy' }
+    }
     const restrictedEdit = config.restrictedEdit === true
     const approvalIssuer = config.approvalIssuer?.trim() ?? ''
     const approvalKey = config.approvalKey ?? ''
@@ -91,16 +120,17 @@ export class PatentWorkbenchService extends TypertRemoteService {
     const approvals = approvalIssuer === '' || approvalKey === ''
       ? undefined
       : createApprovalReceiptVerifier({ trustedIssuers: [approvalIssuer], signatureKey: approvalKey })
-    this.reader = new WorkbenchCaseReader(config.caseRoot, {
+    this.capabilityOptions = {
+      coverageMatrix: config.coverageMatrix === true,
+      mechanicalStructure: config.mechanicalStructure === true,
+      mechanicalAssembly: config.mechanicalAssembly === true,
+    }
+    this.legacyReader = new WorkbenchCaseReader(config.caseRoot, {
       restrictedEdit,
       ...(approvals === undefined ? {} : { approvals }),
-      capabilities: {
-        coverageMatrix: config.coverageMatrix === true,
-        mechanicalStructure: config.mechanicalStructure === true,
-        mechanicalAssembly: config.mechanicalAssembly === true,
-      },
+      capabilities: this.capabilityOptions,
     })
-    this.writer = new WorkbenchRevisionWriter(config.caseRoot, this.reader, {
+    this.writer = new WorkbenchRevisionWriter(config.caseRoot, this.legacyReader, {
       restrictedEdit,
       approvalIssuer,
       approvalKey,
@@ -114,7 +144,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('listCases')
   listCases(signal: AbortSignal): Promise<readonly CaseSummary[]> {
-    return this.execute(signal, () => this.reader.listCaseSummaries(signal))
+    return this.execute(signal, () => this.readerForCall().listCaseSummaries(signal))
   }
 
   /**
@@ -125,7 +155,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('readCaseSummary')
   readCaseSummary(caseId: string, signal: AbortSignal): Promise<CaseSummary> {
-    return this.execute(signal, () => this.reader.readCaseSummary(caseId, signal))
+    return this.execute(signal, () => this.readerForCall().readCaseSummary(caseId, signal))
   }
 
   /**
@@ -137,7 +167,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('listFigureVersions')
   listFigureVersions(caseId: string, figureId: string, signal: AbortSignal): Promise<readonly WorkbenchFigureVersion[]> {
-    return this.execute(signal, () => this.reader.listFigureVersions(caseId, figureId))
+    return this.execute(signal, () => this.readerForCall().listFigureVersions(caseId, figureId))
   }
 
   /**
@@ -149,7 +179,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('readFigureSnapshot')
   readFigureSnapshot(caseId: string, figureId: string, signal: AbortSignal): Promise<FigureCaseSnapshot> {
-    return this.execute(signal, () => this.reader.readFigureSnapshot(caseId, figureId, signal))
+    return this.execute(signal, () => this.readerForCall().readFigureSnapshot(caseId, figureId, signal))
   }
 
   /**
@@ -167,7 +197,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
     artifactRef: string,
     signal: AbortSignal,
   ): Promise<FigureCaseSnapshot> {
-    return this.execute(signal, () => this.reader.readFigureVersionSnapshot(caseId, figureId, artifactRef, signal))
+    return this.execute(signal, () => this.readerForCall().readFigureVersionSnapshot(caseId, figureId, artifactRef, signal))
   }
 
   /**
@@ -179,7 +209,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('readFigureMedia')
   readFigureMedia(caseId: string, figureId: string, signal: AbortSignal): Promise<WorkbenchFigureMediaPayload> {
-    return this.execute(signal, () => this.reader.readFigureMedia(caseId, figureId, signal))
+    return this.execute(signal, () => this.readerForCall().readFigureMedia(caseId, figureId, signal))
   }
 
   /**
@@ -197,7 +227,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
     artifactRef: string,
     signal: AbortSignal,
   ): Promise<WorkbenchFigureMediaPayload> {
-    return this.execute(signal, () => this.reader.readFigureVersionMedia(caseId, figureId, artifactRef, signal))
+    return this.execute(signal, () => this.readerForCall().readFigureVersionMedia(caseId, figureId, artifactRef, signal))
   }
 
   /**
@@ -211,7 +241,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
     request: FigureCoverageMatrixRequest,
     signal: AbortSignal,
   ): Promise<FigureCoverageMatrixResult> {
-    return this.execute(signal, () => this.reader.readCoverageMatrix(request, signal))
+    return this.execute(signal, () => this.readerForCall().readCoverageMatrix(request, signal))
   }
 
   /**
@@ -222,7 +252,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('compareFigureVersions')
   compareFigureVersions(request: FigureVersionReviewRequest, signal: AbortSignal): Promise<FigureVersionReviewResult> {
-    return this.execute(signal, () => this.reader.compareFigureVersions(
+    return this.execute(signal, () => this.readerForCall().compareFigureVersions(
       request.caseId,
       request.figureId,
       request.originalRef,
@@ -248,7 +278,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
     paragraphRef: string,
     signal: AbortSignal,
   ): Promise<WorkbenchSpecificationParagraph> {
-    return this.execute(signal, () => this.reader.readSpecificationParagraph(caseId, paragraphRef))
+    return this.execute(signal, () => this.readerForCall().readSpecificationParagraph(caseId, paragraphRef))
   }
 
   /**
@@ -259,6 +289,9 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('applyAnnotationPatch')
   applyAnnotationPatch(request: AnnotationPatchRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
+    if (this.modeConfig.mode === 'managed') {
+      return this.execute(signal, () => Promise.resolve(this.managedWriteRejected(request.requestId)))
+    }
     return this.execute(signal, () => this.writer.applyAnnotationPatch(request, signal))
   }
 
@@ -270,7 +303,40 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('approveRevision')
   approveRevision(request: RevisionApprovalRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
+    if (this.modeConfig.mode === 'managed') {
+      return this.execute(signal, () => Promise.resolve(this.managedWriteRejected(request.requestId)))
+    }
     return this.execute(signal, () => this.writer.approveRevision(request, signal))
+  }
+
+  /** Select the call-scoped read source; managed mode never falls back to caseRoot. */
+  private readerForCall(): WorkbenchCaseSource {
+    const modeConfig = this.modeConfig
+    if (modeConfig.mode === 'legacy') return this.legacyReader
+    const candidate: unknown = this.ctx.get('patentCase')
+    if (candidate === undefined) {
+      throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受管模式需要挂载 ctx.patentCase', {
+        patentCaseCode: 'SERVICE_UNAVAILABLE',
+      })
+    }
+    return new ManagedWorkbenchCaseReader({
+      patentCase: candidate as PatentCase,
+      workspaceRoot: modeConfig.workspaceRoot,
+      capabilities: this.capabilityOptions,
+    })
+  }
+
+  /** Return a stable fail-closed result for writes not yet adapted to managed cases. */
+  private managedWriteRejected(requestId: string): AnnotationPatchResult {
+    return {
+      version: WORKBENCH_DTO_V1,
+      requestId,
+      status: 'rejected',
+      error: {
+        code: 'OPERATION_NOT_ALLOWED',
+        message: '受管案件的制图写入尚未适配（TOOL_NOT_ADAPTED）',
+      },
+    }
   }
 
   /** Run one reader or writer operation and map failures onto the typed Remote failure branch. */

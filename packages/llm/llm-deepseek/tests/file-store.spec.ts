@@ -273,6 +273,28 @@ describe('DeepSeekFileStore', () => {
     expect(fetchImpl.mock.calls.map(([, init]) => init?.method)).toEqual(Array<string>(uploads).fill('POST'))
   })
 
+  it('rechecks admission before retrying a rate-limited upload', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-file-retry-admission-'))
+    roots.push(dir)
+    const remote = uploadFetch()
+    const fetchImpl = vi.fn<typeof fetch>(remote.fetchImpl)
+    fetchImpl.mockResolvedValueOnce(new Response('busy', { status: 429 }))
+    const store = new DeepSeekFileStore({ index: new DeepSeekUploadIndex(join(dir, 'index.json')), fetch: fetchImpl, now: () => NOW })
+    const beforeRetry = vi.fn(async () => {})
+
+    await expect(store.ensureUploaded(
+      VERSION,
+      CONNECTION,
+      { ...POLICY, uploadMaxRetries: 1, uploadRetryDelayMs: 1 },
+      undefined,
+      undefined,
+      beforeRetry,
+    )).resolves.toMatchObject({ uploaded: true })
+
+    expect(beforeRetry).toHaveBeenCalledTimes(1)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
   it.each([
     { errors: ['quota'], retries: 0, attempts: 1, cleanups: 0 },
     { errors: ['quota', 'quota'], retries: 2, attempts: 2, cleanups: 1 },

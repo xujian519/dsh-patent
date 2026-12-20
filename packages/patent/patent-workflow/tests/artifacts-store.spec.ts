@@ -8,6 +8,7 @@ import {
   artifactDigest,
   artifactDigestFull,
   artifactRef,
+  bindArtifactStore,
   createArtifactStore,
   createUnconfinedArtifactStore,
   getArtifact,
@@ -53,7 +54,7 @@ async function writeIndex(dir: string, value: unknown): Promise<void> {
 
 describe('artifact subpath barrel', () => {
   it('re-exports the store and collector API', () => {
-    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(7)
+    expect(artifactBarrel.ARTIFACT_API_VERSION).toBe(8)
     expect(artifactBarrel.putArtifact).toBeTypeOf('function')
     expect(artifactBarrel.putContentAddressed).toBeTypeOf('function')
     expect(artifactBarrel.getArtifact).toBeTypeOf('function')
@@ -63,6 +64,12 @@ describe('artifact subpath barrel', () => {
     expect(artifactBarrel.backfillArtifacts).toBeTypeOf('function')
     expect(artifactBarrel.createAcceptanceArtifactReader).toBeTypeOf('function')
     expect(artifactBarrel.createApprovalReceiptVerifier).toBeTypeOf('function')
+    expect(artifactBarrel.bindArtifactStore).toBeTypeOf('function')
+    expect(artifactBarrel.putApprovalReceiptInStore).toBeTypeOf('function')
+    expect(artifactBarrel.readApprovalReceiptFromStore).toBeTypeOf('function')
+    expect(artifactBarrel.createScopedApprovalReceiptVerifier).toBeTypeOf('function')
+    expect(artifactBarrel.verifyFilingReviewReceiptFromStore).toBeTypeOf('function')
+    expect(artifactBarrel.createScopedFilingReviewReceiptVerifier).toBeTypeOf('function')
   })
 })
 
@@ -135,6 +142,16 @@ describe('figure evidence artifacts', () => {
 })
 
 describe('artifact store', () => {
+  it('binds a legacy store to one case without exposing the path in calls', async () => {
+    const dir = await makeCase()
+    const scoped = bindArtifactStore(createArtifactStore(dir), dir)
+    const meta = await scoped.putArtifact(write())
+    expect(await scoped.getArtifact(meta.ref)).toEqual({ text: '权利要求 1', meta })
+    expect(await scoped.listArtifacts()).toEqual([meta])
+    const evidence = await scoped.putContentAddressed('claims_draft', '证据')
+    expect(evidence.digest).toMatch(/^[0-9a-f]{12}$/)
+  })
+
   it('writes content and index, then reads it back by ref', async () => {
     const dir = await makeCase()
     const meta = await putArtifact(dir, write())

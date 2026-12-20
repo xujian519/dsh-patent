@@ -3,7 +3,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { timeoutOf, type TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { LlmError, type LlmRequestAdmission } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { DeepSeekFilesClient, DeepSeekFilesError, isFilesQuotaError } from './files-api.ts'
 import type { DeepSeekFileId } from './file-id.ts'
@@ -182,6 +182,7 @@ export class DeepSeekFileStore {
    * @param policy - expiry and quota-recovery policy.
    * @param signal - cancellation of this wait; shared transport stops when no waiter remains.
    * @param request - timeout backoff decision shared by images in the same request; standalone calls count independently.
+   * @param beforeRetry - optional terminal admission check awaited before every upload retry after the first.
    * @returns a reusable file id and whether this call published a new upload.
    * @throws During backoff the first cache miss consumes one skip for the request. Skipped uploads reject with FILES_API_SKIPPED.
    */
@@ -191,6 +192,7 @@ export class DeepSeekFileStore {
     policy: DeepSeekFilePolicy,
     signal?: AbortSignal,
     request: FileRequestBackoff = {},
+    beforeRetry?: LlmRequestAdmission,
   ): Promise<DeepSeekFileReference> {
     signal?.throwIfAborted()
     if (version.bytes > MAX_IMAGE_BYTES) {
@@ -231,7 +233,15 @@ export class DeepSeekFileStore {
       waiters: 0,
       promise: undefined as never,
     }
-    shared.promise = this.uploadOnce(version, connection, policy, scope, shared, startedAt + policy.uploadTimeoutMs).then((value) => {
+    shared.promise = this.uploadOnce(
+      version,
+      connection,
+      policy,
+      scope,
+      shared,
+      startedAt + policy.uploadTimeoutMs,
+      beforeRetry,
+    ).then((value) => {
       shared.settled = true
       return value
     }, (error: unknown) => {
@@ -254,6 +264,7 @@ export class DeepSeekFileStore {
     scope: DeepSeekUploadRecord['scope'],
     shared: SharedUpload,
     retryUntil: number,
+    beforeRetry?: LlmRequestAdmission,
   ): Promise<DeepSeekFileReference> {
     const signal = shared.controller.signal
     const marginMs = policy.refreshMarginSeconds * 1_000
@@ -295,6 +306,7 @@ export class DeepSeekFileStore {
     let reclaimed = false
     for (let attempt = 0; ; attempt++) {
       try {
+        if (attempt > 0) await beforeRetry?.()
         candidate = await upload()
         break
       } catch (error) {

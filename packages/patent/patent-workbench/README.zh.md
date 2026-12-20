@@ -27,6 +27,8 @@ kind: "package-reference"
 
 配置 `caseRoot` 指向包含 `<caseId>/` 案件目录的目录。案件目录包含 `workbench-case.json`（schemaVersion 1、`caseId`、`applicationType`、可选 `title` 与 `abstractFigureNumber`）、`figure-sources/` 下的不可变来源，以及 `artifacts/` 下的内容寻址 artifact。`workbench-case.json` 可携带 draft 与其他案件元数据；读取器只使用清单字段与不可变来源。
 
+配置 `mode: 'managed'` 与获授权的 `workspaceRoot` 后，服务通过 `ctx.patentCase` 读取受管案件包；该模式不会回退到 `caseRoot`。每个受管案件以稳定的 `MatterId` 作为 `caseId`，读取 `patent.figure.workbench` 资源唯一已提交头部的修订；该兼容投影中的图指针、artifact 与来源都绑定到准确的受管修订。连续的已提交后继会沿资源头部前进，真正分叉的多个头部在解决前以 `ARTIFACT_UNREADABLE` 拒绝。artifact 与来源正文从这些修订读取并按声明摘要校验；远端调用通过 `ctx.patentCase` 的可信调用上下文与已注册授权器逐案检查。没有已提交图面投影的案件会在 `listCases` 中跳过，歧义或畸形投影返回 `ARTIFACT_UNREADABLE`。受管写入命令尚未适配：`applyAnnotationPatch` 与 `approveRevision` 返回 `rejected`，错误码为 `OPERATION_NOT_ALLOWED`，消息注明 `TOOL_NOT_ADAPTED`。
+
 Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`、`readFigureSnapshot`、`readFigureVersionSnapshot`、`readFigureMedia`、`readFigureVersionMedia`、`readSpecificationParagraph`、`readCoverageMatrix` 与 `compareFigureVersions`。每份快照绑定一个 `artifactRef` 与 `artifactDigest`；只有媒体载荷的 artifact 引用、artifact 摘要与 SVG 摘要都与快照一致时浏览器才接受它。新构建推进当前指针后，旧版本仍按不可变 artifact 引用读取。`readCoverageMatrix` 从当前 artifact、可重读说明书与调用方特征构造 D4 技术特征覆盖矩阵，缺少规划、说明书、客户区域或确认时记入降级并返回 `complete: false`；`compareFigureVersions` 只读对照两个不可变版本，区分排版与技术变化，定位原始披露引文，核验宣称的原始依据，并在旧回执绑定摘要与当前版本不一致时标记失效。
 
 受限编辑默认关闭，部署开关 `coverageMatrix`、`mechanicalStructure` 与 `mechanicalAssembly` 也默认关闭。能力行默认只把 `read-only` 标为可用，`restricted-edit`、B3/B4、D4、机械结构/装配、电子交付与原生 XML 在对应部署开关启用前均不可用并附原因，因此只读可用不会被误报为可编辑或可正式交付；同时设置 `restrictedEdit: true`、`approvalIssuer` 与 `approvalKey` 才会暴露 `applyAnnotationPatch` 与 `approveRevision`，缺少任一签发配置时启用会在加载期失败。能力契约测试同时对照 Web 与 SDK 两个 `patent` preset 的能力提供方与签发配置，并覆盖三件基准案的只读终点。补丁请求绑定当前 `artifactRef`、`artifactDigest`、SVG SHA-256 与操作列表；Host 校验绑定后，只经共享标注桥与 Solver 应用 move-annotation、relabel、remove-numeral 或 set-view-name，按 PDIR-G 重新序列化 SVG、写入新的不可变来源与影子 artifact，并在全部检查通过后才推进当前指针。结果返回 `awaiting-approval` 与新快照，旧语义与交付审批继续绑定旧摘要。`approveRevision` 校验待审批 artifact、语义摘要与交付资格，用部署配置密钥签发新的 `figure-semantic` receipt、保存已审批 artifact 并发布；未配置签发方时返回 `APPROVAL_REQUIRED`，窄模式修订不能取得交付资格。
@@ -43,7 +45,7 @@ Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`
 
 ### 案件读取器
 
-`WorkbenchCaseReader` 把每条文件系统路径限制在配置的根目录内，按图身份校验指针文件名，通过案件制品存储读取 artifact，并核对 artifact、几何、SVG 与说明书摘要。它通过共享的 `buildPdirFigureChecks` 实现重算检查，并传入已配置的审批校验器以实际核对当前语义确认，而不是假定通过；未配置签发方时，语义证据支持保持 `not_assessed`。它还从当前不可变 artifact 与已校验来源构造 D4 覆盖矩阵，并在不写入案件的前提下对照两个不可变 artifact 完成 E2 版本复核。`readCurrentRevisionContext` 只向同包写入器返回已校验的当前 artifact、PDIR-G 与 SVG 正文。
+`WorkbenchCaseReader` 把每条文件系统路径限制在配置的根目录内，按图身份校验指针文件名，通过案件制品存储读取 artifact，并核对 artifact、几何、SVG 与说明书摘要。它通过共享的 `buildPdirFigureChecks` 实现重算检查，并传入已配置的审批校验器以实际核对当前语义确认，而不是假定通过；未配置签发方时，语义证据支持保持 `not_assessed`。它还从当前不可变 artifact 与已校验来源构造 D4 覆盖矩阵，并在不写入案件的前提下对照两个不可变 artifact 完成 E2 版本复核。`readCurrentRevisionContext` 只向同包写入器返回已校验的当前 artifact、PDIR-G 与 SVG 正文。`ManagedWorkbenchCaseReader` 通过受管存储钩子扩展同一读取器：它经 `ctx.patentCase` 读取已提交投影与准确修订，把已校验的内存来源提供给 `buildPdirFigureChecks`，并复用相同的 PDIR、SVG、问题、覆盖矩阵与版本复核逻辑。`WorkbenchCaseSource` 是两种实现共享的只读契约。
 
 ### 受限修订
 
@@ -58,6 +60,8 @@ Remote 命名空间暴露 `listCases`、`readCaseSummary`、`listFigureVersions`
 | 文件 | 职责 |
 |---|---|
 | [`src/case-reader.ts`](src/case-reader.ts) | 受限案件、指针、artifact、媒体、版本与段落读取 |
+| [`src/case-source.ts`](src/case-source.ts) | legacy 与受管读取器共享的只读案件来源接口 |
+| [`src/managed-case-source.ts`](src/managed-case-source.ts) | 受管兼容投影、准确修订加载与逐案访问检查 |
 | [`src/revision-writer.ts`](src/revision-writer.ts) | 受限补丁应用、不可变影子发布与语义重新审批 |
 | [`src/validation.ts`](src/validation.ts) | 共享案号、图、制品、摘要与路径校验 |
 | [`src/figure-issues.ts`](src/figure-issues.ts) | 问题构造、实测值提取与问题定位 |
@@ -96,6 +100,7 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 - **不含交付审批或 CAD 编辑** —— 工作台只签发 `figure-semantic` 重新审批；不写交付 receipt、不直接改 SVG 路径，也不提供 CAD 几何编辑。
 - **窄模式修订无交付资格** —— 窄模式编辑生成影子版本，但不能取得交付资格。
 - **必需清单** —— 没有 `workbench-case.json` 的目录会被忽略，读取器不会猜测旧案卷布局。
+- **受管写入尚未适配** —— 受管模式只读取已提交案件包；在受管 artifact 与审批路径实现前，`applyAnnotationPatch` 与 `approveRevision` 以 `rejected` / `OPERATION_NOT_ALLOWED` 失败关闭。
 - **仅预览能力** —— B3 缩印复核、B4 成品文档复核、电子交付与原生 XML 输出报告不可用并说明原因；缩印预览仅作视觉辅助。
 - **D4 与机械能力按需启用** —— 只有配置 `coverageMatrix`、`mechanicalStructure` 或 `mechanicalAssembly` 时，对应覆盖矩阵与机械结构/装配能力行才可用；缺少规划、说明书、客户区域或确认时覆盖矩阵保持降级。
 - **版本复核只读** —— `compareFigureVersions` 不写入案件；宣称的原始引文必须在原始披露中逐字定位，绑定摘要与当前版本不符的旧回执不能批准新图。

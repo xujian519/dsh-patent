@@ -17,6 +17,7 @@ export const PROBED_SERVICES = [
   'patentWorkflow',
   'patentTeams',
   'patentRuleGate',
+  'patentCasePolicy',
   'writingPatterns',
   'patentFigureCapabilities',
 ] as const

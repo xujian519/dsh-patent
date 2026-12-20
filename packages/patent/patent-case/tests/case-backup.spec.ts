@@ -4,20 +4,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import PatentCase, {
-  createCaseHostWriter,
-  canonicalDigest,
-  canonicalizeJson,
-  contentDigest,
-  type CandidateId,
-  type DecisionId,
-  type Digest,
-  type MatterId,
-  type OperationId,
-  type RequirementId,
-  type ResourceId,
-  type RevisionId,
-} from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import { createCaseHostWriter } from '../src/host.ts'
+import {
+  canonicalDigest, canonicalizeJson, contentDigest, type CandidateId, type DecisionId, type Digest, type MatterId, type OperationId, type RequirementId, type ResourceId, type RevisionId } from '../src/protocol.ts'
 import {
   restoreCaseBackup,
   verifyCaseBackup as verifyBackupDirectory,

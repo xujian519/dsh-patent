@@ -355,6 +355,37 @@ export type ArtifactStore = {
   listArtifacts(caseDir: string): Promise<ArtifactMeta[]>
 }
 
+/** 已绑定案件位置的制品端口；专业代码无需感知 storage 路径或 legacy 目录布局。 */
+export type ScopedArtifactStore = {
+  /**
+   * 写入一份制品。
+   * @param write - 制品名、正文与来源元数据。
+   * @returns 写入后的元数据。
+   * @throws ArtifactError 名字不在白名单、正文为空，或同 digest 文件内容不一致。
+   */
+  putArtifact(write: ArtifactWrite): Promise<ArtifactMeta>
+  /**
+   * 按内容寻址写入一份证据制品。
+   * @param name - 白名单内的制品名。
+   * @param text - 制品正文。
+   * @returns 内容引用与完整摘要。
+   * @throws ArtifactError 名字不在白名单、正文为空，或同 digest 文件内容不一致。
+   */
+  putContentAddressed(name: ArtifactName, text: string): Promise<{ ref: string; digest: string }>
+  /**
+   * 按 ref 读取制品正文。
+   * @param ref - `<name>@<12 或 64 位十六进制>`。
+   * @returns 正文与索引中的元数据。
+   * @throws ArtifactError ref 无效、文件不存在，或内容与 ref 的 digest 不符。
+   */
+  getArtifact(ref: string): Promise<LoadedArtifact>
+  /**
+   * 列出当前案件的制品。
+   * @returns 元数据列表。
+   */
+  listArtifacts(): Promise<ArtifactMeta[]>
+}
+
 /**
  * 构造绑定案卷根的制品存储。
  *
@@ -384,6 +415,21 @@ export function createArtifactStore(rootDir: string): ArtifactStore {
  */
 export function createUnconfinedArtifactStore(): ArtifactStore {
   return makeStore(caseDir => caseDir)
+}
+
+/**
+ * 把按 `caseDir` 寻址的旧制品存储绑定到一个案件目录。
+ * @param store - 旧制品存储。
+ * @param caseDir - legacy 宿主已经选定的案件目录。
+ * @returns 调用中不再携带路径的受限制品端口。
+ */
+export function bindArtifactStore(store: ArtifactStore, caseDir: string): ScopedArtifactStore {
+  return {
+    putArtifact: async write => store.putArtifact(caseDir, write),
+    putContentAddressed: async (name, text) => store.putContentAddressed(caseDir, name, text),
+    getArtifact: async ref => store.getArtifact(caseDir, ref),
+    listArtifacts: async () => store.listArtifacts(caseDir),
+  }
 }
 
 /** 用给定的案卷目录归一化函数装配四个读写操作。 */

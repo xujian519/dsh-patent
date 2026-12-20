@@ -11,7 +11,7 @@ import {
   type MatterId,
   type PatentCaseProtocolErrorCode,
   type ProjectionIssue,
-} from '../src/index.ts'
+} from '../src/protocol.ts'
 import { checkImmutableLinkFailure } from '../src/immutable-file.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
 import { strongestCommitIssue } from '../src/projection.ts'

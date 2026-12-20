@@ -194,3 +194,4 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
 - 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁，可读文件物化、外部修改候选、可重建 SQLite 派生索引、完整备份导出/校验和隔离恢复已接入设备本地状态。引用与容量维护、崩溃遗留清理、外部重命名/移动/复制协调、备份接管为活动案件、交换、Windows 写入锁和 iCloud 适配仍待实现。
 - T1B-5 服务接口与错误分类已冻结：公共查询和精确修订读取、非所有者逐案授权、宿主专用写入能力与 `CASE_NOT_ADOPTED` 接管门槛已实现；总定向测试 143 项、包内源码覆盖率 100%。
+- T1C-1/T1C-2 基础、T1D-1 与 T1F-1 已实现：`patent-case` 增加 `readCaseObject` 并拆出 `/protocol` 与 `/host` 子路径；`patent-workflow/artifacts` 提供无路径 `ScopedArtifactStore`；`patent-case-tools` 提供逐调用作用域、受管制品与候选登记；`patent-workbench` 可按 `patent.figure.workbench` 资源修订唯一头部受管只读；`patent-case-adoption` 提供只读发现与匿名接管预览。具体工具写入路径、模型/工具执行守卫与客户端稳定身份契约仍待后续任务接入。

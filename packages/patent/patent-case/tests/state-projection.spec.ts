@@ -5,7 +5,7 @@ import {
   contentDigest,
   projectPatentCase,
   type PatentCaseProjectionInput,
-} from '../src/index.ts'
+} from '../src/protocol.ts'
 
 const encoder = new TextEncoder()
 const producer = {

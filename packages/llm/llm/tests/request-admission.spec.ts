@@ -24,6 +24,17 @@ class RecordingAdapter extends LlmAdapter {
   }
 }
 
+class RetryingAdapter extends LlmAdapter {
+  readonly requests: GenerateOptions[] = []
+
+  async * stream(options: GenerateOptions, admission?: () => Promise<void>): AsyncIterable<StreamChunk> {
+    this.requests.push(options)
+    if (admission === undefined) throw new Error('missing physical admission callback')
+    await admission()
+    yield * SCRIPT
+  }
+}
+
 async function collect(stream: AsyncIterable<StreamChunk>): Promise<StreamChunk[]> {
   const chunks: StreamChunk[] = []
   for await (const chunk of stream) chunks.push(chunk)
@@ -122,6 +133,44 @@ describe('LLM request admission', () => {
 
     expect(admissionCalls).toBe(1)
     expect(adapters.get('route')?.requests).toHaveLength(1)
+  })
+
+  it('lets an adapter recheck admission before an internal physical retry', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RetryingAdapter()
+    ctx.llm.registerAdapter(['route'], adapter)
+    let admissionCalls = 0
+    ctx.on('llm/request-admission', async () => {
+      admissionCalls += 1
+      return admissionCalls === 2
+        ? { failure: { code: 'REQUEST_BLOCKED', message: 'policy changed before internal retry' } }
+        : undefined
+    })
+
+    await expect(collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] })))
+      .rejects.toMatchObject({ code: 'REQUEST_BLOCKED', message: 'policy changed before internal retry' })
+
+    expect(admissionCalls).toBe(2)
+    expect(adapter.requests).toHaveLength(1)
+  })
+
+  it('fails closed as REQUEST_BLOCKED when an internal retry listener throws', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RetryingAdapter()
+    ctx.llm.registerAdapter(['route'], adapter)
+    let admissionCalls = 0
+    ctx.on('llm/request-admission', async () => {
+      admissionCalls += 1
+      if (admissionCalls === 2) throw new Error('policy unavailable')
+    })
+
+    await expect(collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] })))
+      .rejects.toMatchObject({ code: 'REQUEST_BLOCKED', message: 'policy unavailable' })
+
+    expect(admissionCalls).toBe(2)
+    expect(adapter.requests).toHaveLength(1)
   })
 
   it('restores allow behavior when an admission listener is disposed', async () => {

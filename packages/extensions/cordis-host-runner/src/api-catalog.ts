@@ -3978,6 +3978,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Verified revision bytes and metadata.',
       },
       {
+        signature: 'async readCaseObject( workspaceRoot: string, matterId: MatterId, digest: Digest, options: CasePackageReadOptions = {}, ): Promise<CaseObjectContent>',
+        description: 'Read exact immutable object bytes by content digest.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'digest', description: 'Exact `sha256:<64 hex>` object digest.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Verified object bytes and byte length.',
+      },
+      {
         signature: 'async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>',
         description: 'Rebuild the device-local SQLite index from one case package.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
@@ -4024,6 +4030,37 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read committed resource heads and their readable-file materialization state.',
         parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
         returns: 'Pending, materialized, modified, missing, or unreadable views.',
+      },
+    ],
+  },
+  {
+    key: 'patentCasePolicy',
+    summary: 'Host policy for managed patent cases.',
+    description: 'Host policy for managed patent cases. Binding is explicit or derived from a uniquely identified materialized case file; unbound Sessions keep legacy behavior. A bound Session is treated conservatively as carrying the whole matter because ordinary conversation can quote any case resource.',
+    methods: [
+      {
+        signature: 'async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding>',
+        description: 'Bind one Session to an anchored managed matter. A Session accepts at most one binding; repeating the same binding is idempotent and conflicting rebinding is refused.',
+        parameters: [{ name: 'agent', description: 'Agent whose Session receives the binding.' }, { name: 'request', description: 'Configured workspace and anchored matter identity.' }],
+        returns: 'the durable binding now governing the Session.',
+      },
+      {
+        signature: 'async readSessionBinding(session: Session): Promise<SessionCaseBindingState>',
+        description: 'Read the durable binding state of one Session without creating a binding.',
+        parameters: [{ name: 'session', description: 'Session whose log is inspected.' }],
+        returns: 'unbound, one valid binding, or a fail-closed invalid state.',
+      },
+      {
+        signature: 'async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation>',
+        description: 'Authorize one model or network action requested by an adapted patent tool. The OperationContext must have been minted by the mounted `ctx.patentCase` service and match the matter\'s current restriction generation.',
+        parameters: [{ name: 'input', description: 'Minted operation, configured workspace, and exact action attributes.' }],
+        returns: 'the allowed restriction evaluation.',
+      },
+      {
+        signature: 'registerManagedTool(name: string): () => void',
+        description: 'Declare a tool as adapted to managed-case operations. Adapted tools are trusted host plugins and must call assertOperationAllowed before their own model, network, or delivery action.',
+        parameters: [{ name: 'name', description: 'Registered tool name.' }],
+        returns: 'disposer removing the adapted declaration.',
       },
     ],
   },
@@ -8800,6 +8837,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
   },
   {
+    name: 'BindSessionRequest',
+    declaration: 'export interface BindSessionRequest {\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n}',
+  },
+  {
     name: 'BootstrapBody',
     declaration: 'export interface BootstrapBody {\n    readonly matterId: MatterId;\n    readonly source: {\n        readonly kind: \'new\' | \'adopted\' | \'imported\';\n        readonly sourceMatterId?: MatterId | undefined;\n        readonly evidenceDigests?: readonly Digest[] | undefined;\n    };\n    readonly operationId: OperationId;\n}',
   },
@@ -8942,6 +8983,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseMaterializationView',
     declaration: 'export interface CaseMaterializationView {\n    readonly matterId: MatterId;\n    readonly heads: readonly MaterializationHeadView[];\n    readonly bindings: readonly MaterializationBindingView[];\n}',
+  },
+  {
+    name: 'CaseObjectContent',
+    declaration: 'export interface CaseObjectContent {\n    readonly matterId: MatterId;\n    readonly digest: Digest;\n    readonly byteLength: number;\n    readonly bytes: Uint8Array;\n}',
   },
   {
     name: 'CasePackageReadOptions',
@@ -11697,7 +11742,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmAdapter',
-    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LlmAttemptId',
@@ -11770,6 +11815,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LlmReasoningEffortInfo',
     declaration: 'export interface LlmReasoningEffortInfo {\n    id: ReasoningEffortId;\n    name: string;\n    description?: string;\n}',
+  },
+  {
+    name: 'LlmRequestAdmission',
+    declaration: 'export type LlmRequestAdmission = () => Promise<void>;',
   },
   {
     name: 'LlmRequestDenial',
@@ -12416,6 +12465,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface OpenDialogOptions {\n    title?: string;\n    defaultPath?: string;\n    properties?: (\'openFile\' | \'openDirectory\' | \'multiSelections\')[];\n}',
   },
   {
+    name: 'OperationAdmissionInput',
+    declaration: 'export interface OperationAdmissionInput {\n    readonly context: OperationContext;\n    readonly workspaceRoot: string;\n    readonly request: OperationAdmissionRequest;\n}',
+  },
+  {
+    name: 'OperationAdmissionRequest',
+    declaration: 'export interface OperationAdmissionRequest {\n    readonly action: \'model.call\' | \'network.fetch\';\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n    readonly resourceIds?: RestrictionRequest[\'resourceIds\'];\n    readonly mediaTypes?: readonly string[];\n}',
+  },
+  {
     name: 'OperationContext',
     declaration: 'export interface OperationContext {\n    readonly kind: \'patent-case.operation\';\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
   },
@@ -12905,7 +12962,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PreparedAdapterCall',
-    declaration: 'export interface PreparedAdapterCall {\n    readonly model: LlmResolvedModelInfo;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export interface PreparedAdapterCall {\n    readonly model: LlmResolvedModelInfo;\n    stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'PreparedDeepSeekLlmApiExtension',
@@ -13890,6 +13947,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionCancelValue',
     declaration: 'export interface SessionCancelValue {\n    readonly accepted: true;\n}',
+  },
+  {
+    name: 'SessionCaseBinding',
+    declaration: 'export interface SessionCaseBinding {\n    readonly schemaVersion: 1;\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n}',
+  },
+  {
+    name: 'SessionCaseBindingState',
+    declaration: 'export type SessionCaseBindingState = {\n    readonly kind: \'unbound\';\n} | {\n    readonly kind: \'bound\';\n    readonly binding: SessionCaseBinding;\n} | {\n    readonly kind: \'invalid\';\n    readonly reason: string;\n};',
   },
   {
     name: 'SessionChangeRequest',

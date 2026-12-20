@@ -8,7 +8,7 @@ import {
   validateRecord,
   type RestrictionRequest,
   type ResourceId,
-} from '../src/index.ts'
+} from '../src/protocol.ts'
 
 const producer = {
   kind: 'service',

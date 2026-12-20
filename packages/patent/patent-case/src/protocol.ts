@@ -1,0 +1,39 @@
+/**
+ * Pure patent-case protocol, canonical encoding, validation, projection,
+ * restriction evaluation, and configuration helpers. This library subpath
+ * does not mount the Cordis service; import the package root for `ctx.patentCase`.
+ * @module @deepseek-ai/dsh-patent-case/protocol
+ */
+
+export * from './error.ts'
+export { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
+export { Config, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
+export { newEntityId, recordDigest } from './identifiers.ts'
+export { resolveOperationIntent, validateOperationIntent } from './operation-intent.ts'
+export { projectPatentCase } from './projection.ts'
+export { evaluateRestrictions } from './restrictions.ts'
+export type * from './types.ts'
+export { validateRecord } from './validate.ts'
+export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
+export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
+export type { CaseHostWriter } from './host-writer.ts'
+export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
+export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
+export type {
+  CaseBackupExportResult,
+  CaseBackupFile,
+  CaseBackupManifest,
+  CaseBackupRestoreResult,
+} from './case-backup.ts'
+export type {
+  CaptureCaseExternalChangeRequest,
+  CaptureCaseExternalChangeResult,
+  CaseMaterializationView,
+  MaterializationBinding,
+  MaterializationBindingState,
+  MaterializationBindingView,
+  MaterializationExternalChange,
+  MaterializationHeadView,
+  MaterializeCaseRevisionRequest,
+  MaterializeCaseRevisionResult,
+} from './materialization.ts'

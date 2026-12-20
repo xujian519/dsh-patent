@@ -21,7 +21,13 @@ import type {
   FilingReviewVerificationRequest,
 } from '@deepseek-ai/dsh-patent-core'
 import type { PatentAgent } from '../types.ts'
-import { ArtifactError, getArtifact, parseArtifactRef } from './store.ts'
+import {
+  ArtifactError,
+  bindArtifactStore,
+  createUnconfinedArtifactStore,
+  parseArtifactRef,
+  type ScopedArtifactStore,
+} from './store.ts'
 
 /** 把 receipt 解析/核对错误映射为稳定的能力错误码。 */
 function receiptFailure(error: unknown): FigureCapabilityError {
@@ -66,6 +72,23 @@ function artifactFailure(ref: string, error: unknown): FigureCapabilityError {
 export async function verifyFilingReviewReceipt(
   request: FilingReviewVerificationRequest,
 ): Promise<FilingReviewReport> {
+  return verifyFilingReviewReceiptFromStore(
+    bindArtifactStore(createUnconfinedArtifactStore(), request.caseDir),
+    request,
+  )
+}
+
+/**
+ * 从受限制品端口按内容寻址引用读取并校验提交前审核 receipt。
+ * @param artifacts - 已绑定案件的受限制品端口。
+ * @param request - receipt 引用、案件身份与当前草案摘要。
+ * @returns 通过校验的 receipt 报告。
+ * @throws FigureCapabilityError 引用、内容摘要、结构、案件或草案摘要不匹配。
+ */
+export async function verifyFilingReviewReceiptFromStore(
+  artifacts: ScopedArtifactStore,
+  request: FilingReviewVerificationRequest,
+): Promise<FilingReviewReport> {
   let parsed: { name: string; digest: string }
   try {
     parsed = parseArtifactRef(request.receiptRef)
@@ -80,7 +103,7 @@ export async function verifyFilingReviewReceipt(
   }
   let text: string
   try {
-    text = (await getArtifact(request.caseDir, request.receiptRef)).text
+    text = (await artifacts.getArtifact(request.receiptRef)).text
   } catch (error) {
     throw artifactFailure(request.receiptRef, error)
   }
@@ -111,6 +134,17 @@ export async function verifyFilingReviewReceipt(
  */
 export function createFilingReviewReceiptVerifier(): FilingReviewReceiptVerifier {
   return { verify: verifyFilingReviewReceipt }
+}
+
+/**
+ * 创建绑定受限制品端口的提交前审核 receipt 校验器。
+ * @param artifacts - 已绑定案件的受限制品端口。
+ * @returns 可经 `patentFigureCapabilities.filingReview` 发布的校验器。
+ */
+export function createScopedFilingReviewReceiptVerifier(
+  artifacts: ScopedArtifactStore,
+): FilingReviewReceiptVerifier {
+  return { verify: request => verifyFilingReviewReceiptFromStore(artifacts, request) }
 }
 
 /**

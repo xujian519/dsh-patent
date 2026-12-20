@@ -6,7 +6,7 @@ import {
   projectPatentCase,
   type CandidateProjection,
   type DecisionProjection,
-} from '../src/index.ts'
+} from '../src/protocol.ts'
 
 const encoder = new TextEncoder()
 const producer = {

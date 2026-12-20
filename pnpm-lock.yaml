@@ -560,6 +560,12 @@ importers:
       '@deepseek-ai/dsh-output-retention':
         specifier: workspace:*
         version: link:../../packages/util/output-retention
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../../packages/patent/patent-case
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../../packages/patent/patent-case-policy
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../../packages/patent/patent-core
@@ -4160,6 +4166,9 @@ importers:
       '@deepseek-ai/dsh-openviking':
         specifier: workspace:*
         version: link:../../memory/openviking
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../../patent/patent-case-policy
       '@deepseek-ai/dsh-patent-data':
         specifier: workspace:*
         version: link:../../patent/patent-data
@@ -4717,6 +4726,12 @@ importers:
       '@deepseek-ai/dsh-office-kit':
         specifier: workspace:*
         version: link:../../document/office-kit
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../../patent/patent-case
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../../patent/patent-case-policy
       '@deepseek-ai/dsh-patent-workbench':
         specifier: workspace:*
         version: link:../../patent/patent-workbench
@@ -20912,6 +20927,101 @@ importers:
         specifier: workspace:*
         version: link:../../typert/protocol
 
+  packages/patent/patent-case-adoption:
+    dependencies:
+      '@deepseek-ai/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@deepseek-ai/dsh-value':
+        specifier: workspace:*
+        version: link:../../util/value
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../patent-case
+
+  packages/patent/patent-case-policy:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@deepseek-ai/dsh-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@deepseek-ai/dsh-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@deepseek-ai/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@deepseek-ai/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@deepseek-ai/dsh-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@deepseek-ai/dsh-fs-patch':
+        specifier: workspace:*
+        version: link:../../fs/fs-patch
+      '@deepseek-ai/dsh-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../patent-case
+      '@deepseek-ai/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../../session/session-data-persisted
+      '@deepseek-ai/dsh-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@deepseek-ai/dsh-session-store':
+        specifier: workspace:*
+        version: link:../../core/session-store
+      '@deepseek-ai/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@deepseek-ai/dsh-tool-registry-native':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-native
+      '@deepseek-ai/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@deepseek-ai/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+
+  packages/patent/patent-case-tools:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../patent-case
+      '@deepseek-ai/dsh-patent-workflow':
+        specifier: workspace:*
+        version: link:../patent-workflow
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+
   packages/patent/patent-core:
     dependencies:
       '@deepseek-ai/dsh-atomic-write':
@@ -21503,9 +21613,15 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../patent-case
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core

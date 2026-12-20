@@ -1,7 +1,7 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
 import { attributionHeaders, causeDiagnostic, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, ImageAttachmentAccessResolver, LlmRequestAdmission, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { modelInfo } from './model-info.ts'
@@ -50,12 +50,12 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const connection = await this.connection(signal)
     this.dependencies.admit?.(connection, model)
-    return { model: modelInfo(connection, provider, model), stream: options => this.generate(options, connection) }
+    return { model: modelInfo(connection, provider, model), stream: (options, admission) => this.generate(options, connection, admission) }
   }
-  stream(options: GenerateOptions<string>): AsyncIterable<StreamChunk> {
+  stream(options: GenerateOptions<string>, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk> {
     const connection = this.dependencies.options()
     this.dependencies.admit?.(connection, options.model)
-    return this.generate(options, connection)
+    return this.generate(options, connection, admission)
   }
 
   private connection(signal: AbortSignal | undefined): Promise<C> {
@@ -67,11 +67,15 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
       ?? new LlmError(`llm-deepseek: no credential for provider route "${provider}"`, 'MISSING_CREDENTIAL')
   }
 
-  private async * generate(options: GenerateOptions<string>, connection: C): AsyncGenerator<StreamChunk> {
+  private async * generate(
+    options: GenerateOptions<string>,
+    connection: C,
+    admission?: LlmRequestAdmission,
+  ): AsyncGenerator<StreamChunk> {
     const consumer = new AbortController()
     const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
     using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, 'MESSAGES_IDLE')
-    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
+    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() }, admission)
     try {
       while (true) {
         const next = await watchdog.next(iterator)
@@ -100,7 +104,11 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
   }
 
   private async * request(
-    options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void,
+    options: GenerateOptions<string>,
+    connection: C,
+    signal: AbortSignal,
+    activity: () => void,
+    admission?: LlmRequestAdmission,
   ): AsyncGenerator<StreamChunk> {
     signal.throwIfAborted()
     const { messages, versions } = await prepareImages(
@@ -114,10 +122,12 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
       const files = new RequestFiles(this.files, {
         baseURL: connection.baseURL, headers: auth.headers, credentialHeaders: auth.credentialHeaders,
       },
-      connection.filePolicy, live, activity)
+      connection.filePolicy, live, activity, admission)
       let inline = false
+      let physicalAttempts = 0
       while (true) {
         live.throwIfAborted()
+        if (physicalAttempts++ > 0) await admission?.()
         files.beginAttempt()
         let fileIds: Awaited<ReturnType<typeof prepareFileIds>> | undefined
         if (!inline) {

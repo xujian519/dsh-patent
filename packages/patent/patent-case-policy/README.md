@@ -1,0 +1,67 @@
+---
+description: "Managed patent-case Session binding, model and network admission, and tool execution guards."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-patent-case-policy
+
+English | [中文](README.zh.md)
+
+## Summary
+
+This package enforces managed patent-case restrictions for Session-bound model requests, tool-issued model and network actions, and ordinary file tools. It records one durable case binding per Session, evaluates current restriction records on every request, rejects unadapted tools in managed Sessions, and records ordinary workspace-file writes as external changes without creating public case commits.
+
+## Table of Contents
+
+- [Configuration and Session binding](#configuration-and-session-binding)
+- [Model and network admission](#model-and-network-admission)
+- [Tool execution policy](#tool-execution-policy)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+
+<a id="configuration-and-session-binding"></a>
+## Configuration and Session binding
+
+Config.workspaces is an optional list of absolute managed workspace roots. When it is empty, the service uses the mounted ctx.patentCase workspaces, so one workspace configuration serves both services. Configured workspaces must not overlap. Config.localProviders names model provider routes whose recipients are local; every other provider is classified as remote.
+
+ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) binds an Agent Session to one anchored matter. Binding is idempotent for the same matter and refuses conflicting rebinding. The binding is a durable patent-case/session-binding event; forked Sessions inherit it, and malformed, conflicting, or no-longer-configured bindings fail closed.
+
+An unbound Session that distinguishes one materialized case file, or that operates in a workspace with exactly one anchored matter, is bound automatically before the file tool proceeds. Ambiguous multi-matter targets return CASE_NOT_ADOPTED and require an explicit case selection.
+
+<a id="model-and-network-admission"></a>
+## Model and network admission
+
+The service listens to the terminal llm/request-admission event after routing and provider selection are final. Agent requests, compaction, session-title generation, direct callers with a live bound Session, and provider retries evaluate the current case projection. A bound Session is conservatively treated as carrying the whole matter: evaluation supplies all current resource ids and revision media types. model.call matches the conversation or declared auxiliary purpose against conversation, the exact purpose string, local or remote classification, provider id, and provider/model route.
+
+A denial returns non-retryable REQUEST_BLOCKED before adapter dispatch. Missing case services, invalid bindings, restriction security issues, and changed or unreadable case state fail closed. The DeepSeek adapter invokes the same admission callback before request-level file-upload retries and stale-file retries; adapters without internal retries need no additional check.
+
+Adapted patent tools call assertOperationAllowed({ context, workspaceRoot, request }) before their own model or network action. The method verifies the host-minted OperationContext through ctx.patentCase.readOperationResult, requires the current restriction generation to equal the context generation, and evaluates the exact supplied dimensions or whole-case defaults. registerManagedTool(name) declares one trusted adapted tool; its disposer removes the declaration.
+
+<a id="tool-execution-policy"></a>
+## Tool execution policy
+
+tools/pre-execute, a monotonic ctx.tools.guard(), and tools/execute form one execution chain. Ordinary read, read_image, write, edit, and apply_patch targets are resolved through ctx.fs; symlinks are followed before containment is checked. Reading or writing _patent-case inside a managed workspace is refused with TOOL_NOT_ADAPTED. apply_patch parses and checks every add, update, delete, and move target before the tool body runs.
+
+Writes to readable files in the bound workspace are admitted only as external changes. After successful dispatch the Session records patent-case/external-change with call id, tool, and backend display paths. This marker is an audit record and never a public candidate or commit. A write to another configured workspace returns WORKSPACE_CONFLICT. Unadapted tools in a bound Session, or in a Session whose working directory lies in a workspace with an anchored case, return TOOL_NOT_ADAPTED; ask_user_question remains available.
+
+web_fetch and web_search evaluate network.fetch restrictions in bound Sessions, using the target hostname and purpose labels where available. Missing URLs, invalid targets, or unreadable case state fail closed. Unbound legacy directories retain their existing tool behavior.
+
+## Model Experience
+
+None, as this package registers no tools, prompt sections, or model-visible text; it changes admission outcomes and returns stable error categories with actionable next steps.
+
+#### KV Cache effect
+
+None; the package changes admission outcomes and durable log-only records without changing tool declarations or prompts.
+
+## Known Limitations and Deferred Work
+
+- **Session-level attribution** — a bound Session is treated as carrying the whole matter because ordinary conversation can quote any case resource; resource-specific restrictions can therefore over-block until adapted tools record exact material references.
+- **Manual paste is not detectable** — arbitrary text pasted into an unbound Session cannot be identified as case material from its bytes alone. Use a bound Session for managed work and a clean Session for external work.
+- **Unadapted tools fail closed** — shell, search, team, and other tools remain unavailable in governed Sessions until their adapters register and enforce OperationContext checks; generic file tools are handled directly.
+- **Inherited bindings are conservative** — a forked Session inherits the binding and cannot clear it; after a workspace moves beyond the configured roots, use a new clean Session.
+- **Local provider classification is configured** — an unfamiliar provider is remote unless deployment configuration names it in localProviders.
+
+### Dev Note
+
+None.

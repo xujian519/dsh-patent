@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { CaseIndexRebuildLock, CasePackageWriteLock } from '../src/case-lock.ts'
-import type { MatterId } from '../src/index.ts'
+import type { MatterId } from '../src/protocol.ts'
 
 const roots: string[] = []
 const matterId = 'matter_11111111111111111111111111111111' as MatterId

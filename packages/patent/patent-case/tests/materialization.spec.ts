@@ -4,18 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import PatentCase, {
-  createCaseHostWriter,
-  canonicalDigest,
-  contentDigest,
-  type CandidateId,
-  type Digest,
-  type MatterId,
-  type OperationId,
-  type ProjectId,
-  type ResourceId,
-  type RevisionId,
-} from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import { createCaseHostWriter } from '../src/host.ts'
+import {
+  canonicalDigest, contentDigest, type CandidateId, type Digest, type MatterId, type OperationId, type ProjectId, type ResourceId, type RevisionId } from '../src/protocol.ts'
 import { LocalMaterializationStore } from '../src/materialization.ts'
 
 const encoder = new TextEncoder()

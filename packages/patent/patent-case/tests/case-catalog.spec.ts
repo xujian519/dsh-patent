@@ -5,17 +5,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import PatentCase, {
-  createCaseHostWriter,
-  canonicalDigest,
-  contentDigest,
-  type CandidateId,
-  type MatterId,
-  type OperationId,
-  type ProjectId,
-  type ResourceId,
-  type RevisionId,
-} from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import { createCaseHostWriter } from '../src/host.ts'
+import {
+  canonicalDigest, contentDigest, type CandidateId, type MatterId, type OperationId, type ProjectId, type ResourceId, type RevisionId } from '../src/protocol.ts'
 import { casePackageSourceDigest } from '../src/local-case-catalog.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
 import { CaseIndexRebuildLock } from '../src/case-lock.ts'

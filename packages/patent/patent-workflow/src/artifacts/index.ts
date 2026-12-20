@@ -8,7 +8,7 @@
  */
 
 /** Version of the artifact subpath API; bump when its exported names or semantics change. */
-export const ARTIFACT_API_VERSION = 7
+export const ARTIFACT_API_VERSION = 8
 
 export {
   ARTIFACT_NAMES,
@@ -16,6 +16,7 @@ export {
   artifactDigest,
   artifactDigestFull,
   artifactRef,
+  bindArtifactStore,
   createArtifactStore,
   createUnconfinedArtifactStore,
   getArtifact,
@@ -31,6 +32,7 @@ export type {
   ArtifactStore,
   ArtifactWrite,
   LoadedArtifact,
+  ScopedArtifactStore,
 } from './store.ts'
 export {
   backfillArtifacts,
@@ -38,11 +40,20 @@ export {
   createArtifactCollector,
 } from './collect.ts'
 export { createAcceptanceArtifactReader, readFigureAcceptanceFile } from './acceptance-reader.ts'
-export { appendFilingReviewEvent, createFilingReviewReceiptVerifier, verifyFilingReviewReceipt } from './filing-review.ts'
+export {
+  appendFilingReviewEvent,
+  createFilingReviewReceiptVerifier,
+  createScopedFilingReviewReceiptVerifier,
+  verifyFilingReviewReceipt,
+  verifyFilingReviewReceiptFromStore,
+} from './filing-review.ts'
 export {
   createApprovalReceiptVerifier,
+  createScopedApprovalReceiptVerifier,
   putApprovalReceipt,
+  putApprovalReceiptInStore,
   readApprovalReceipt,
+  readApprovalReceiptFromStore,
   verifyApprovalReceipt,
 } from './review.ts'
 export type { ApprovalReceiptVerifierOptions, StoredApprovalVerification } from './review.ts'

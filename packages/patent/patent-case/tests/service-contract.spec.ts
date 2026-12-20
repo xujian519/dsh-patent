@@ -5,23 +5,12 @@ import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
-  principalOf,
-  type PeerScope,
-  type Principal,
-  type RemoteInvocation,
+  principalOf, type PeerScope, type Principal, type RemoteInvocation,
 } from '@deepseek-ai/dsh-typert-protocol'
-import PatentCase, {
-  canonicalDigest,
-  contentDigest,
-  createCaseHostWriter,
-  type CaseAccessRequest,
-  type CandidateId,
-  type Digest,
-  type MatterId,
-  type OperationId,
-  type ResourceId,
-  type RevisionId,
-} from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import { createCaseHostWriter } from '../src/host.ts'
+import {
+  canonicalDigest, contentDigest, type CaseAccessRequest, type CandidateId, type Digest, type MatterId, type OperationId, type ResourceId, type RevisionId } from '../src/protocol.ts'
 import { ensureInvocationAccessor } from '../src/access.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
 import { attachCaseRuntime, PatentCaseRuntime } from '../src/runtime.ts'
@@ -639,5 +628,62 @@ describe('patentCase public contract', () => {
       restrictionGeneration: 0,
     }, { requires: ['future.cap'] }), { capabilities: ['future.cap'] })
     expect(await fourthContext.patentCase.listCaseRevisions(workspace, fourthMatterId, resourceId)).toEqual([])
+  })
+
+  it('reads exact immutable objects and classifies missing, waiting, corrupt, and cleared content', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, [workspace])
+    const patentCase = context.patentCase
+    const ready = await seedReadyCase(context, workspace)
+    const committed = await patentCase.readCaseObject(workspace, matterId, ready.digest)
+    expect(committed.matterId).toBe(matterId)
+    expect(committed.digest).toBe(ready.digest)
+    expect(committed.byteLength).toBe(ready.bytes.byteLength)
+    expect(Uint8Array.from(committed.bytes)).toEqual(ready.bytes)
+
+    const write = await patentCase.beginOperation(operation())
+    const host = createCaseHostWriter(patentCase)
+    const looseBytes = encoder.encode('loose object')
+    const looseDigest = contentDigest(looseBytes)
+    await host.putCaseObject(write.context, workspace, looseBytes)
+    expect(Uint8Array.from((await patentCase.readCaseObject(workspace, matterId, looseDigest)).bytes))
+      .toEqual(looseBytes)
+
+    await expect(patentCase.readCaseObject(workspace, matterId, contentDigest(encoder.encode('absent'))))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+
+    const waitingBytes = encoder.encode('waiting-bytes')
+    await createReadyRevision(context, workspace, matterId, resourceId, thirdRevisionId, {
+      bytes: waitingBytes,
+      putObject: false,
+      commit: false,
+    })
+    await expect(patentCase.readCaseObject(workspace, matterId, contentDigest(waitingBytes)))
+      .rejects.toMatchObject({ code: 'CONTENT_WAITING' })
+
+    const corruptBytes = encoder.encode('corrupt-me')
+    const corruptDigest = contentDigest(corruptBytes)
+    await host.putCaseObject(write.context, workspace, corruptBytes)
+    const hex = corruptDigest.slice('sha256:'.length)
+    await writeFile(
+      join(workspace, '_patent-case', 'packages', matterId, 'objects', 'sha256', hex.slice(0, 2), hex.slice(2)),
+      'tampered',
+    )
+    await expect(patentCase.readCaseObject(workspace, matterId, corruptDigest))
+      .rejects.toMatchObject({ code: 'CONTENT_CORRUPT' })
+
+    const clearedBytes = encoder.encode('cleared')
+    const clearedDigest = contentDigest(clearedBytes)
+    const clearOp = await patentCase.beginOperation(operation())
+    await host.putCaseRecord(clearOp.context, workspace, record('case.clearing', {
+      clearingId: 'clearing_22222222222222222222222222222222',
+      operationId: clearOp.context.operationId,
+      objectDigests: [clearedDigest],
+      reason: 'test',
+      effectiveAt: '2026-12-20T00:10:00.000Z',
+      authorizedBy: 'test-user',
+    }))
+    await expect(patentCase.readCaseObject(workspace, matterId, clearedDigest))
+      .rejects.toMatchObject({ code: 'CONTENT_CLEARED' })
   })
 })

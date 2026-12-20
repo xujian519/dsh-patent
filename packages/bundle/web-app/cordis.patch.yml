@@ -128,6 +128,11 @@
 
     # Patent figure workbench: immutable case snapshots, version media, located
     # checks, and opt-in restricted annotation revisions over Typert Remote.
+    - id: patent-case
+      name: '@deepseek-ai/dsh-patent-case'
+      config:
+        workspaces: []
+
     - id: patent-workbench
       name: '@deepseek-ai/dsh-patent-workbench'
       config:

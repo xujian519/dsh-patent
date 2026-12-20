@@ -37,6 +37,14 @@ export interface CaseRevisionSummary {
   readonly contentStatus: ContentProjection['status']
 }
 
+/** Exact immutable object bytes verified against their content digest. */
+export interface CaseObjectContent {
+  readonly matterId: MatterId
+  readonly digest: Digest
+  readonly byteLength: number
+  readonly bytes: Uint8Array
+}
+
 /**
  * Summarize valid revisions of one resource without choosing a current version.
  * @param projection - Deterministic case projection derived from immutable files.

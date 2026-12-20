@@ -77,6 +77,7 @@
     "@deepseek-ai/dsh-patent-document": "workspace:*",
     "@deepseek-ai/dsh-patent-fees": "workspace:*",
     "@deepseek-ai/dsh-patent-filing": "workspace:*",
+    "@deepseek-ai/dsh-patent-case-policy": "workspace:*",
     "@deepseek-ai/dsh-patent-knowledge": "workspace:*",
     "@deepseek-ai/dsh-patent-law": "workspace:*",
     "@deepseek-ai/dsh-patent-rule": "workspace:*",

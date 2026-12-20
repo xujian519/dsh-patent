@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-case-adoption/README.md
+/:
+  en: 95218a5ad288dd33
+  zh: c1ab628d5c981e41
+/deepseek-ai-dsh-patent-case-adoption:
+  en: 9664cf0daa22598b
+  zh: 468cbb7b1fa08811
+/deepseek-ai-dsh-patent-case-adoption/summary:
+  en: 4d4567994b80dde8
+  zh: 08636e51669ee7b6
+/deepseek-ai-dsh-patent-case-adoption/table-of-contents:
+  en: c33b782026b3a422
+  zh: 6af7f02c6310e13a
+/deepseek-ai-dsh-patent-case-adoption/public-api:
+  en: 052a22568acb0f93
+  zh: 136fd76bd34a95f3
+/deepseek-ai-dsh-patent-case-adoption/discovery-rules:
+  en: 3d06f9bd29d04f78
+  zh: 528b7dfd8d04635f
+/deepseek-ai-dsh-patent-case-adoption/preview-and-privacy:
+  en: a1b5bea279d3c5a4
+  zh: 780fe77c4bfc94e5
+/deepseek-ai-dsh-patent-case-adoption/model-experience:
+  en: 215e7ba838619b7b
+  zh: 215e7ba838619b7b
+/deepseek-ai-dsh-patent-case-adoption/model-experience/adoption-scanner-library:
+  en: 50465775379e0861
+  zh: a9903384cd462a2d
+/deepseek-ai-dsh-patent-case-adoption/model-experience/adoption-scanner-library/what-the-model-sees:
+  en: 27ab25df3fa1c962
+  zh: 12ff365b35345968
+/deepseek-ai-dsh-patent-case-adoption/model-experience/adoption-scanner-library/token-effect:
+  en: c90197b4214fb27c
+  zh: 33145f8e55e46ecd
+/deepseek-ai-dsh-patent-case-adoption/model-experience/adoption-scanner-library/kv-cache-effect:
+  en: 4e18d8e4ab1ff0b1
+  zh: efb9fc413f31caf4
+/deepseek-ai-dsh-patent-case-adoption/known-limitations-and-deferred-work:
+  en: 00a55ed76bcae740
+  zh: 98ea79122a77770c
+/deepseek-ai-dsh-patent-case-adoption/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

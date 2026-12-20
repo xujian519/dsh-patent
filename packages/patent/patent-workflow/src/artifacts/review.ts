@@ -28,10 +28,11 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import {
   ArtifactError,
+  bindArtifactStore,
   createUnconfinedArtifactStore,
-  getArtifact,
   parseArtifactRef,
   type ArtifactStore,
+  type ScopedArtifactStore,
 } from './store.ts'
 
 /** 审批校验提供方的部署配置。 */
@@ -63,11 +64,26 @@ export async function putApprovalReceipt(
   signatureKey?: string,
   store: ArtifactStore = createUnconfinedArtifactStore(),
 ): Promise<ApprovalReceiptEnvelope> {
+  return putApprovalReceiptInStore(bindArtifactStore(store, caseDir), receipt, signatureKey)
+}
+
+/**
+ * 写入一份审批 receipt 到受限制品端口；专业代码不接触案件路径。
+ * @param artifacts - 已绑定案件的受限制品端口。
+ * @param receipt - 宿主审批服务放行后构造的 canonical receipt。
+ * @param signatureKey - 部署签名密钥；给出时把签名一并写入存储。
+ * @returns 可按 `figure_review@<64 位摘要>` 读取的信封。
+ */
+export async function putApprovalReceiptInStore(
+  artifacts: ScopedArtifactStore,
+  receipt: ApprovalReceipt,
+  signatureKey?: string,
+): Promise<ApprovalReceiptEnvelope> {
   const storedReceipt: SignedApprovalReceipt = signatureKey === undefined
     ? receipt
     : signApprovalReceipt(receipt, signatureKey)
   assertApprovalReceipt(storedReceipt)
-  const stored = await store.putContentAddressed(caseDir, 'figure_review', canonicalJson(storedReceipt))
+  const stored = await artifacts.putContentAddressed('figure_review', canonicalJson(storedReceipt))
   const expected = receiptRef(storedReceipt)
   /* v8 ignore if -- canonicalJson and receiptRef hash the same payload; the branch guards a storage regression */
   if (stored.ref !== expected) {
@@ -93,11 +109,30 @@ export async function readApprovalReceipt(
   ref: string,
   signatureKey?: string,
 ): Promise<ApprovalReceiptEnvelope> {
+  return readApprovalReceiptFromStore(
+    bindArtifactStore(createUnconfinedArtifactStore(), caseDir),
+    ref,
+    signatureKey,
+  )
+}
+
+/**
+ * 从受限制品端口读取并校验一份审批信封。
+ * @param artifacts - 已绑定案件的受限制品端口。
+ * @param ref - `figure_review@<64 位摘要>`。
+ * @param signatureKey - 部署签名密钥；给出时 receipt 必须带有效签名。
+ * @returns 已校验的信封。
+ */
+export async function readApprovalReceiptFromStore(
+  artifacts: ScopedArtifactStore,
+  ref: string,
+  signatureKey?: string,
+): Promise<ApprovalReceiptEnvelope> {
   const parsed = parseArtifactRef(ref)
   if (parsed.name !== 'figure_review') {
     throw new ArtifactError('invalid-name', `审批信封引用必须以 figure_review 开头：${ref}`)
   }
-  const loaded = await getArtifact(caseDir, ref)
+  const loaded = await artifacts.getArtifact(ref)
   let receipt: unknown
   try {
     receipt = JSON.parse(loaded.text)
@@ -127,11 +162,37 @@ export async function readApprovalReceipt(
 export function createApprovalReceiptVerifier(
   options: ApprovalReceiptVerifierOptions,
 ): ApprovalReceiptVerifier {
+  return createApprovalReceiptVerifierWithReader(
+    request => readApprovalReceipt(request.caseDir, request.receiptRef, options.signatureKey),
+    options,
+  )
+}
+
+/**
+ * 构造绑定受限制品端口的审批校验提供方；请求中的 `caseDir` 不参与读取。
+ * @param artifacts - 已绑定案件的受限制品端口。
+ * @param options - 部署配置的可信签发方与可选签名密钥。
+ * @returns 只读校验提供方。
+ */
+export function createScopedApprovalReceiptVerifier(
+  artifacts: ScopedArtifactStore,
+  options: ApprovalReceiptVerifierOptions,
+): ApprovalReceiptVerifier {
+  return createApprovalReceiptVerifierWithReader(
+    request => readApprovalReceiptFromStore(artifacts, request.receiptRef, options.signatureKey),
+    options,
+  )
+}
+
+function createApprovalReceiptVerifierWithReader(
+  readEnvelope: (request: ApprovalVerificationRequest) => Promise<ApprovalReceiptEnvelope>,
+  options: ApprovalReceiptVerifierOptions,
+): ApprovalReceiptVerifier {
   return {
     async verify(request: ApprovalVerificationRequest): Promise<ApprovalVerificationResult> {
       let envelope: ApprovalReceiptEnvelope
       try {
-        envelope = await readApprovalReceipt(request.caseDir, request.receiptRef, options.signatureKey)
+        envelope = await readEnvelope(request)
       } catch (error) {
         throw receiptReadFailure(request.receiptRef, error)
       }

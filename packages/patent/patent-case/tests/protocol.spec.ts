@@ -6,7 +6,7 @@ import {
   recordDigest,
   validateRecord,
   type PatentCaseEntityKind,
-} from '../src/index.ts'
+} from '../src/protocol.ts'
 
 const actorId = 'actor_11111111111111111111111111111111'
 const deviceId = 'device_22222222222222222222222222222222'

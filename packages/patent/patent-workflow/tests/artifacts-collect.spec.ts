@@ -4,11 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PipelineState, WorkflowRunResult, WorkflowStageResult } from '@deepseek-ai/dsh-patent-core'
 import {
+  artifactRef,
   backfillArtifacts,
   collectStageArtifacts,
   createArtifactCollector,
   getArtifact,
   listArtifacts,
+  type ArtifactMeta,
+  type ArtifactWrite,
+  type ScopedArtifactStore,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 
 let temp: string | undefined
@@ -85,6 +89,49 @@ describe('collectStageArtifacts', () => {
 })
 
 describe('createArtifactCollector', () => {
+  it('collects through a scoped artifact port without a case directory', async () => {
+    const writes: string[] = []
+    const scoped: ScopedArtifactStore = {
+      async putArtifact(write: ArtifactWrite): Promise<ArtifactMeta> {
+        writes.push(write.name)
+        return {
+          name: write.name,
+          ref: artifactRef(write.name, write.text),
+          digest: artifactRef(write.name, write.text).split('@')[1] ?? '',
+          bytes: new TextEncoder().encode(write.text).length,
+          stageId: write.stageId,
+          manifestId: write.manifestId,
+          runId: write.runId,
+          createdAt: write.createdAt ?? '2026-01-01T00:00:00.000Z',
+          ...(write.recoveredFromRun === undefined ? {} : { recoveredFromRun: write.recoveredFromRun }),
+        }
+      },
+      async putContentAddressed() { throw new Error('unused') },
+      async getArtifact() { throw new Error('unused') },
+      async listArtifacts() { return [] },
+    }
+    const collector = createArtifactCollector({
+      artifacts: scoped,
+      manifestId: 'patent_oa_response_v1',
+      runId: 'run-1',
+      caseType: 'oa_response',
+    })
+    collector.onStageOutput('approval', { claims_draft: '权利要求 1', claim_strategy_report: '策略' })
+    expect(await collector.flush()).toEqual([])
+    expect(writes).toEqual(['oa_previous_claims', 'oa_previous_claim_strategy'])
+
+    const warnings = await backfillArtifacts({
+      artifacts: scoped,
+      manifestId: 'patent_disclosure_v1',
+      sourceRunId: 'source-run',
+      resumeFrom: resumeFrom([
+        { stageId: 'draft_claims', strategy: 'chain', output: '权利要求 1', degraded: false, retries: 0 },
+      ]),
+    })
+    expect(warnings).toEqual([])
+    expect(writes).toEqual(['oa_previous_claims', 'oa_previous_claim_strategy', 'claims_draft'])
+  })
+
   it('queues writes and flushes them before returning warnings', async () => {
     const caseDir = await makeCase()
     const collector = createArtifactCollector({ caseDir, manifestId: 'patent_disclosure_v1', runId: 'run-1' })

@@ -1004,11 +1004,12 @@ declare abstract class LlmAdapter {
    */
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;
   /**
-   * Stream one model call as raw chunks. The only required method.
-   * @param options - the fully-assembled request; implementations must honor `options.signal`.
-   * @returns the chunk stream, obeying the adapter contract documented on `StreamChunk`.
+   * Stream one model attempt.
+   * @param options - fully assembled request.
+   * @param admission - optional callback to await before a provider attempt the adapter retries internally.
+   * @returns provider stream chunks.
    */
-  abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
+  abstract stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>;
 }
 ```
 

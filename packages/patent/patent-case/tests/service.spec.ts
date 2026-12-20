@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
-import PatentCase, { canonicalizeJson, parseCaseJson } from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import { canonicalizeJson, parseCaseJson } from '../src/protocol.ts'
 
 describe('patentCase service', () => {
   it('mounts the pure protocol behind one host service without shared state', async () => {

@@ -1,0 +1,684 @@
+/**
+ * Managed patent-case request and tool policy. The service binds Agent Sessions
+ * to managed matters, evaluates current immutable case restrictions before
+ * model and network actions, and rejects tools that can bypass case storage.
+ * @module @deepseek-ai/dsh-patent-case-policy
+ */
+
+import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { Service, type Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { FsTarget } from '@deepseek-ai/dsh-fs'
+import { parsePatch, PatchParseError } from '@deepseek-ai/dsh-fs-patch'
+import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import type {
+  MatterId,
+  PatentCaseProjection,
+  RestrictionEvaluation,
+  RestrictionRequest,
+} from '@deepseek-ai/dsh-patent-case'
+import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import type {
+  BindSessionRequest,
+  Config,
+  OperationAdmissionInput,
+  OperationAdmissionRequest,
+  SessionCaseBinding,
+  SessionCaseBindingState,
+} from './types.ts'
+
+export type {
+  BindSessionRequest,
+  Config,
+  OperationAdmissionInput,
+  OperationAdmissionRequest,
+  SessionCaseBinding,
+  SessionCaseBindingState,
+  SessionExternalChange,
+} from './types.ts'
+
+const FILE_TOOLS = new Set(['read', 'read_image', 'write', 'edit', 'apply_patch'])
+const NETWORK_TOOLS = new Set(['web_fetch', 'web_search'])
+const INTERACTIVE_TOOLS = new Set(['ask_user_question'])
+const MATTER_ID = /^matter_[0-9a-f]{32}$/u
+
+interface ResolvedConfig {
+  readonly workspaces: readonly string[]
+  readonly localProviders: readonly string[]
+}
+
+interface PendingTool {
+  readonly externalChange?: {
+    readonly callId: ToolCallId
+    readonly tool: string
+    readonly paths: readonly string[]
+  }
+}
+
+interface ExtractedFileTargets {
+  readonly mode: 'read' | 'write'
+  readonly paths: readonly string[]
+}
+
+interface ParsedBinding {
+  readonly workspaceRoot: string
+  readonly matterId: MatterId
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Managed patent-case Session, model-request, and tool-execution policy. */
+    patentCasePolicy: PatentCasePolicyService
+  }
+}
+
+/**
+ * Host policy for managed patent cases. Binding is explicit or derived from a
+ * uniquely identified materialized case file; unbound Sessions keep legacy
+ * behavior. A bound Session is treated conservatively as carrying the whole
+ * matter because ordinary conversation can quote any case resource.
+ */
+export class PatentCasePolicyService extends Service {
+  /** Loader schema for configured managed workspaces and local model routes. */
+  static Config: z<Config> = z.object({
+    workspaces: z.array(z.string()).default([]),
+    localProviders: z.array(z.string()).default([]),
+  })
+
+  static inject = ['tools', 'fs', 'llm']
+
+  private readonly config: ResolvedConfig
+  private readonly pending = new WeakMap<object, PendingTool>()
+  private readonly adaptedTools = new Set<string>()
+  private readonly sessionLocks = new Map<string, Promise<void>>()
+
+  constructor(ctx: Context, config: Config) {
+    super(ctx, 'patentCasePolicy')
+    this.config = resolveConfig(config)
+    ctx.on('llm/request-admission', request => this.admitModelRequest(request))
+    ctx.on('tools/pre-execute', (exec, next) => this.preExecute(exec, next), { prepend: true })
+    ctx.tools.guard(exec => this.guardTool(exec))
+    ctx.on('tools/execute', async (exec, next) => {
+      /* v8 ignore next 3 -- the monotonic guard above rejects an uninspected call before this wrapper. */
+      if (!this.pending.has(exec)) {
+        throw new PatentCaseProtocolError('POLICY_DENIED', '工具调用未通过受管案件执行检查')
+      }
+      return next()
+    })
+    ctx.on('tools/post-execute', (exec, _result, next) => this.postExecute(exec, next))
+  }
+
+  /**
+   * Bind one Session to an anchored managed matter. A Session accepts at most
+   * one binding; repeating the same binding is idempotent and conflicting
+   * rebinding is refused.
+   * @param agent - Agent whose Session receives the binding.
+   * @param request - Configured workspace and anchored matter identity.
+   * @returns the durable binding now governing the Session.
+   */
+  async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding> {
+    const workspaceRoot = this.configuredWorkspace(request.workspaceRoot)
+    if (!MATTER_ID.test(request.matterId)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '受管案件绑定缺少有效的案件 ID')
+    }
+    const patentCase = this.requirePatentCase()
+    const matters = await patentCase.listAuthorizedCases(workspaceRoot)
+    if (!matters.includes(request.matterId)) {
+      throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '该案件尚未在本机工作目录中接管，不能绑定会话')
+    }
+    await patentCase.readCaseProjection(workspaceRoot, request.matterId)
+    return this.withSessionLock(agent.session.id, async () => {
+      const state = await this.readSessionBinding(agent.session)
+      if (state.kind === 'invalid') {
+        throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
+      }
+      if (state.kind === 'bound') {
+        if (state.binding.workspaceRoot === workspaceRoot && state.binding.matterId === request.matterId) {
+          return state.binding
+        }
+        throw new PatentCaseProtocolError('POLICY_DENIED', '会话已绑定其他受管案件；请使用新的清洁会话')
+      }
+      return this.appendBinding(agent.session, workspaceRoot, request.matterId)
+    })
+  }
+
+  /**
+   * Read the durable binding state of one Session without creating a binding.
+   * @param session - Session whose log is inspected.
+   * @returns unbound, one valid binding, or a fail-closed invalid state.
+   */
+  async readSessionBinding(session: Session): Promise<SessionCaseBindingState> {
+    let found: ParsedBinding | undefined
+    for (const event of await session.readEvents()) {
+      if (event.type !== 'patent-case/session-binding') continue
+      const parsed = parseBinding(event.data)
+      if (parsed === undefined) return { kind: 'invalid', reason: '会话中的受管案件绑定记录无效' }
+      if (!this.managedWorkspaces().includes(resolve(parsed.workspaceRoot))) {
+        return { kind: 'invalid', reason: '会话绑定的工作目录已不在受管配置中' }
+      }
+      if (found !== undefined
+        && (found.workspaceRoot !== parsed.workspaceRoot || found.matterId !== parsed.matterId)) {
+        return { kind: 'invalid', reason: '同一会话包含多个不同的受管案件绑定' }
+      }
+      found = parsed
+    }
+    if (found === undefined) return { kind: 'unbound' }
+    return {
+      kind: 'bound',
+      binding: Object.freeze({
+        schemaVersion: 1,
+        workspaceRoot: found.workspaceRoot,
+        matterId: found.matterId,
+      }),
+    }
+  }
+
+  /**
+   * Authorize one model or network action requested by an adapted patent tool.
+   * The OperationContext must have been minted by the mounted `ctx.patentCase`
+   * service and match the matter's current restriction generation.
+   * @param input - Minted operation, configured workspace, and exact action attributes.
+   * @returns the allowed restriction evaluation.
+   */
+  async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation> {
+    const workspaceRoot = this.configuredWorkspace(input.workspaceRoot)
+    const patentCase = this.requirePatentCase()
+    await patentCase.readOperationResult(input.context)
+    const projection = await patentCase.readCaseProjection(workspaceRoot, input.context.matterId)
+    if (projection.restrictionGeneration !== input.context.restrictionGeneration) {
+      throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，请基于当前版本重新开始操作')
+    }
+    const evaluation = evaluateRestrictions(projection, restrictionRequest(input.request, projection))
+    if (evaluation.status !== 'allowed') {
+      throw new PatentCaseProtocolError('POLICY_DENIED', evaluationMessage(evaluation))
+    }
+    return evaluation
+  }
+
+  /**
+   * Declare a tool as adapted to managed-case operations. Adapted tools are
+   * trusted host plugins and must call {@link assertOperationAllowed} before
+   * their own model, network, or delivery action.
+   * @param name - Registered tool name.
+   * @returns disposer removing the adapted declaration.
+   */
+  registerManagedTool(name: string): () => void {
+    if (name.trim().length === 0) throw new TypeError('managed tool name must not be empty')
+    this.adaptedTools.add(name)
+    return () => {
+      this.adaptedTools.delete(name)
+    }
+  }
+
+  private async preExecute(exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> {
+    const decision = await this.classifyTool(exec)
+    if (decision !== undefined) return decision
+    const externalChange = await this.externalChangeOf(exec)
+    this.pending.set(exec, externalChange === undefined ? {} : { externalChange })
+    return next()
+  }
+
+  private guardTool(exec: Readonly<ToolExecution>): ToolGuardDenial | undefined {
+    /* v8 ignore next 7 -- prepended pre-execute always establishes this entry before the guard runs. */
+    return this.pending.has(exec)
+      ? undefined
+      : {
+        reason: '工具调用未经受管案件执行检查，已拒绝执行',
+        info: { name: 'PatentCaseProtocolError', code: 'POLICY_DENIED' },
+      }
+  }
+
+  private async postExecute(
+    exec: ToolExecution,
+    next: () => Promise<PostToolDecision>,
+  ): Promise<PostToolDecision> {
+    const decision = await next()
+    const change = this.pending.get(exec)?.externalChange
+    if (change === undefined || exec.agent === undefined) return decision
+    try {
+      exec.agent.session.append('patent-case/external-change', {
+        schemaVersion: 1,
+        callId: change.callId,
+        tool: change.tool,
+        paths: [...change.paths],
+      })
+      return decision
+    } catch (error: unknown) {
+      /* v8 ignore start -- disposed Session logs are the only expected append failure after dispatch. */
+      const detail = error instanceof Error ? error.message : '会话无法写入登记记录'
+      return {
+        kind: 'block',
+        feedback: [{
+          type: 'text',
+          text: `文件已可能被修改，但无法登记为案件外部变更：${detail}。请停止后续正式提交并检查该文件。`,
+        }],
+        info: { name: 'PatentCaseProtocolError', code: 'POLICY_DENIED' },
+      }
+      /* v8 ignore stop */
+    }
+  }
+
+  private async classifyTool(exec: ToolExecution): Promise<PreToolDecision | undefined> {
+    try {
+      const state = exec.agent === undefined
+        ? ({ kind: 'unbound' } as const)
+        : await this.readSessionBinding(exec.agent.session)
+      if (state.kind === 'invalid') return deny('POLICY_DENIED', state.reason)
+      if (INTERACTIVE_TOOLS.has(exec.name)) return undefined
+      if (FILE_TOOLS.has(exec.name)) return await this.classifyFileTool(exec, state)
+      if (NETWORK_TOOLS.has(exec.name)) return await this.classifyNetworkTool(exec, state)
+      if (this.adaptedTools.has(exec.name)) return undefined
+      if (state.kind === 'bound') {
+        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 尚未适配受管案件，已拒绝执行；请改用受管专利工具或新的清洁会话`)
+      }
+      if (exec.agent !== undefined && await this.sessionTouchesManagedWorkspace(exec.agent.session)) {
+        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 未适配受管案件，当前会话所在工作目录包含受管案件，已拒绝执行`)
+      }
+      return undefined
+    } catch (error: unknown) {
+      return deny(errorCode(error), error instanceof Error ? error.message : '无法核验受管案件执行条件')
+    }
+  }
+
+  private async classifyFileTool(
+    exec: ToolExecution,
+    state: SessionCaseBindingState,
+  ): Promise<PreToolDecision | undefined> {
+    const extracted = extractFileTargets(exec.name, exec.arguments)
+    if (extracted === undefined) {
+      if (state.kind === 'bound'
+        || (exec.agent !== undefined && await this.sessionTouchesManagedWorkspace(exec.agent.session))) {
+        return deny('POLICY_DENIED', `工具 ${exec.name} 的目标无法核验，已拒绝执行`)
+      }
+      return undefined
+    }
+    const files = this.ctx.fs
+    const cwd = this.workingDirectory(exec)
+    const targets: FsTarget[] = []
+    for (const path of extracted.paths) {
+      targets.push(await files.resolve(path, {
+        ...cwd === undefined ? {} : { cwd },
+        signal: exec.signal,
+      }))
+    }
+
+    const workspaceTargets = new Map<string, FsTarget[]>()
+    for (const target of targets) {
+      const containing: string[] = []
+      for (const workspace of this.managedWorkspaces()) {
+        const root = await files.resolve(workspace)
+        if (!files.contains(root, target)) continue
+        containing.push(workspace)
+      }
+      if (containing.length > 1) {
+        return deny('WORKSPACE_CONFLICT', '目标同时落在多个受管工作目录中，请调整配置后重试')
+      }
+      const workspace = containing[0]
+      if (workspace === undefined) continue
+      const packageRoot = await files.resolve('_patent-case', { cwd: workspace })
+      if (files.contains(packageRoot, target)) {
+        return deny('TOOL_NOT_ADAPTED', '普通文件工具不得读写案件包内部数据；请使用受管案件工具')
+      }
+      const group = workspaceTargets.get(workspace) ?? []
+      group.push(target)
+      workspaceTargets.set(workspace, group)
+    }
+    if (workspaceTargets.size === 0) return undefined
+    if (workspaceTargets.size > 1) {
+      return deny('WORKSPACE_CONFLICT', '一次工具调用不能同时修改多个受管工作目录')
+    }
+    const [entry] = workspaceTargets.entries()
+    /* v8 ignore next -- a populated Map always yields its first entry. */
+    if (entry === undefined) return undefined
+    const [workspace, group] = entry
+    if (state.kind === 'bound' && state.binding.workspaceRoot !== workspace) {
+      return deny('WORKSPACE_CONFLICT', '当前会话绑定另一受管案件，不能访问此工作目录内的案件文件')
+    }
+
+    const patentCase = this.ctx.get('patentCase')
+    if (patentCase === undefined) {
+      return deny('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，拒绝访问已配置的受管工作目录')
+    }
+    const matters = await patentCase.listAuthorizedCases(workspace)
+    if (matters.length === 0) return undefined
+    if (state.kind === 'unbound' && exec.agent !== undefined) {
+      const agent = exec.agent
+      const matching = await this.matchingMatters(patentCase, workspace, matters, group, exec.signal)
+      if (matching.length !== 1) {
+        return deny('CASE_NOT_ADOPTED', '无法唯一确定目标所属的受管案件；请先选择案件，或使用新的清洁会话')
+      }
+      const matterId = matching[0]
+      /* v8 ignore next -- the preceding length check guarantees one unique matter. */
+      if (matterId === undefined) {
+        return deny('CASE_NOT_ADOPTED', '无法唯一确定目标所属的受管案件；请先选择案件')
+      }
+      await this.withSessionLock(agent.session.id, async () => {
+        const current = await this.readSessionBinding(agent.session)
+        if (current.kind === 'unbound') this.appendBinding(agent.session, workspace, matterId)
+      })
+    }
+    return undefined
+  }
+
+  private async classifyNetworkTool(
+    exec: ToolExecution,
+    state: SessionCaseBindingState,
+  ): Promise<PreToolDecision | undefined> {
+    if (state.kind !== 'bound') return undefined
+    const request = networkRestrictionRequest(exec.name, exec.arguments)
+    if (request === undefined) {
+      return deny('POLICY_DENIED', `工具 ${exec.name} 的网络目标无法核验，已拒绝执行`)
+    }
+    const evaluation = await this.evaluateSessionRequest(state.binding, request)
+    if (evaluation.status !== 'allowed') {
+      return deny('POLICY_DENIED', evaluationMessage(evaluation))
+    }
+    return undefined
+  }
+
+  private async externalChangeOf(exec: ToolExecution): Promise<PendingTool['externalChange']> {
+    if (!['write', 'edit', 'apply_patch'].includes(exec.name) || exec.agent === undefined) return undefined
+    if ((await this.readSessionBinding(exec.agent.session)).kind !== 'bound') return undefined
+    const extracted = extractFileTargets(exec.name, exec.arguments)
+    /* v8 ignore next -- pre-execute admits only file write targets it already extracted successfully. */
+    if (extracted === undefined) return undefined
+    const cwd = this.workingDirectory(exec)
+    const paths: string[] = []
+    for (const path of extracted.paths) {
+      const target = await this.ctx.fs.resolve(path, {
+        ...cwd === undefined ? {} : { cwd },
+        signal: exec.signal,
+      })
+      for (const workspace of this.managedWorkspaces()) {
+        const root = await this.ctx.fs.resolve(workspace)
+        if (this.ctx.fs.contains(root, target)) {
+          paths.push(target.displayPath)
+          break
+        }
+      }
+    }
+    return paths.length === 0
+      ? undefined
+      : { callId: exec.callId, tool: exec.name, paths }
+  }
+
+  private async admitModelRequest(request: Readonly<GenerateOptions>): Promise<LlmRequestDenial | undefined> {
+    if (request.sessionId === undefined) return undefined
+    const agent = this.ctx.get('agents')?.get(request.sessionId)
+    if (agent === undefined) return undefined
+    try {
+      const state = await this.readSessionBinding(agent.session)
+      if (state.kind === 'unbound') return undefined
+      if (state.kind === 'invalid') return requestBlocked(state.reason)
+      const restriction = modelRestrictionRequest(request, this.config.localProviders)
+      const evaluation = await this.evaluateSessionRequest(state.binding, restriction)
+      return evaluation.status === 'allowed'
+        ? undefined
+        : requestBlocked(evaluationMessage(evaluation))
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : '无法读取案件限制'
+      return requestBlocked(`无法核验受管案件的当前限制，已拒绝本次模型请求：${detail}`)
+    }
+  }
+
+  private async evaluateSessionRequest(
+    binding: SessionCaseBinding,
+    request: Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'>,
+  ): Promise<RestrictionEvaluation> {
+    const patentCase = this.requirePatentCase()
+    const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
+    return evaluateRestrictions(projection, {
+      ...request,
+      resourceIds: projection.resources.map(resource => resource.resourceId),
+      mediaTypes: projectionMediaTypes(projection),
+    })
+  }
+
+  private async matchingMatters(
+    patentCase: PatentCase,
+    workspace: string,
+    matters: readonly MatterId[],
+    targets: readonly FsTarget[],
+    signal: AbortSignal,
+  ): Promise<MatterId[]> {
+    if (matters.length === 1) return [...matters]
+    const matched: MatterId[] = []
+    for (const matter of matters) {
+      const view = await patentCase.readCaseMaterializations(workspace, matter)
+      const files: FsTarget[] = []
+      const directories: FsTarget[] = []
+      for (const binding of view.bindings) {
+        files.push(await this.ctx.fs.resolve(binding.binding.relativePath, { cwd: workspace, signal }))
+        const directory = dirname(binding.binding.relativePath)
+        if (directory !== '.') {
+          directories.push(await this.ctx.fs.resolve(directory, { cwd: workspace, signal }))
+        }
+      }
+      if (targets.every(target => files.some(file => file.targetKey === target.targetKey)
+        || directories.some(directory => this.ctx.fs.contains(directory, target)))) {
+        matched.push(matter)
+      }
+    }
+    return matched
+  }
+
+  private async sessionTouchesManagedWorkspace(session: Session): Promise<boolean> {
+    if (this.managedWorkspaces().length === 0) return false
+    const cwd = this.workingDirectoryOfSession(session)
+    if (cwd === undefined) return false
+    const cwdTarget = await this.ctx.fs.resolve(cwd)
+    for (const workspace of this.managedWorkspaces()) {
+      const root = await this.ctx.fs.resolve(workspace)
+      if (!this.ctx.fs.contains(root, cwdTarget)) continue
+      const patentCase = this.ctx.get('patentCase')
+      if (patentCase === undefined) return true
+      if ((await patentCase.listAuthorizedCases(workspace)).length > 0) return true
+    }
+    return false
+  }
+
+  private workingDirectory(exec: ToolExecution): string | undefined {
+    return exec.agent === undefined ? undefined : this.workingDirectoryOfSession(exec.agent.session)
+  }
+
+  private workingDirectoryOfSession(session: Session): string | undefined {
+    return this.ctx.get('workingDirectory')?.get(session) ?? session.header.cwd
+  }
+
+  private configuredWorkspace(path: string): string {
+    if (!isAbsolute(path)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '受管案件工作目录必须为绝对路径')
+    }
+    const resolved = resolve(path)
+    if (!this.managedWorkspaces().includes(resolved)) {
+      throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', '该工作目录未出现在受管案件配置中')
+    }
+    return resolved
+  }
+
+  private requirePatentCase(): PatentCase {
+    const service = this.ctx.get('patentCase')
+    if (service === undefined) {
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法核验受管案件')
+    }
+    return service
+  }
+
+  private managedWorkspaces(): readonly string[] {
+    if (this.config.workspaces.length > 0) return this.config.workspaces
+    return this.ctx.get('patentCase')?.config.workspaces ?? []
+  }
+
+  private appendBinding(session: Session, workspaceRoot: string, matterId: MatterId): SessionCaseBinding {
+    session.append('patent-case/session-binding', {
+      schemaVersion: 1,
+      workspaceRoot,
+      matterId,
+    })
+    return Object.freeze({ schemaVersion: 1, workspaceRoot, matterId })
+  }
+
+  private async withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.sessionLocks.get(sessionId) ?? Promise.resolve()
+    const running = previous.then(task)
+    const settled = running.then(() => undefined, () => undefined)
+    this.sessionLocks.set(sessionId, settled)
+    try {
+      return await running
+    } finally {
+      /* v8 ignore next -- a newer queued operation replaces the settled marker before an earlier waiter cleans up. */
+      if (this.sessionLocks.get(sessionId) === settled) this.sessionLocks.delete(sessionId)
+    }
+  }
+}
+
+function resolveConfig(config: Config): ResolvedConfig {
+  const workspaces: string[] = []
+  /* v8 ignore next -- Cordis schema materializes both arrays before construction. */
+  for (const entry of config.workspaces ?? []) {
+    if (!isAbsolute(entry)) throw new Error('patent-case-policy: every workspace must be an absolute path')
+    const normalized = resolve(entry)
+    if (workspaces.includes(normalized)) continue
+    for (const existing of workspaces) {
+      const oneToTwo = relative(existing, normalized)
+      const twoToOne = relative(normalized, existing)
+      if ((!oneToTwo.startsWith('..') && !isAbsolute(oneToTwo))
+        || (!twoToOne.startsWith('..') && !isAbsolute(twoToOne))) {
+        throw new Error('patent-case-policy: configured workspaces must not overlap')
+      }
+    }
+    workspaces.push(normalized)
+  }
+  return {
+    workspaces: Object.freeze(workspaces),
+    /* v8 ignore next -- the schema materializes localProviders before construction. */
+    localProviders: Object.freeze([...new Set(config.localProviders ?? [])]),
+  }
+}
+
+function parseBinding(value: unknown): ParsedBinding | undefined {
+  if (!isRecord(value) || value.schemaVersion !== 1) return undefined
+  if (typeof value.workspaceRoot !== 'string' || !isAbsolute(value.workspaceRoot)) return undefined
+  if (typeof value.matterId !== 'string' || !MATTER_ID.test(value.matterId)) return undefined
+  return {
+    workspaceRoot: resolve(value.workspaceRoot),
+    matterId: brandString<MatterId>(value.matterId),
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function extractFileTargets(name: string, args: unknown): ExtractedFileTargets | undefined {
+  if (!isRecord(args)) return undefined
+  if (name === 'read' || name === 'read_image') {
+    return typeof args.file_path === 'string' && args.file_path.trim().length > 0
+      ? { mode: 'read', paths: [args.file_path] }
+      : undefined
+  }
+  if (name === 'write' || name === 'edit') {
+    return typeof args.file_path === 'string' && args.file_path.trim().length > 0
+      ? { mode: 'write', paths: [args.file_path] }
+      : undefined
+  }
+  if (name !== 'apply_patch' || typeof args.input !== 'string') return undefined
+  try {
+    const paths = parsePatch(args.input).flatMap(operation =>
+      operation.kind === 'update' && operation.moveTo !== undefined
+        ? [operation.path, operation.moveTo]
+        : [operation.path])
+    return { mode: 'write', paths }
+  } catch (error: unknown) {
+    /* v8 ignore next -- parsePatch throws only PatchParseError for malformed model input. */
+    if (error instanceof PatchParseError) return undefined
+    /* v8 ignore next -- parsePatch throws only PatchParseError for malformed model input. */
+    throw error
+  }
+}
+
+function networkRestrictionRequest(name: string, args: unknown): Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'> | undefined {
+  if (!isRecord(args)) return undefined
+  if (name === 'web_search') {
+    return { action: 'network.fetch', purposes: ['search', 'web_search'], recipients: ['remote', 'web_search'] }
+  }
+  if (name !== 'web_fetch' || typeof args.url !== 'string') return undefined
+  let hostname: string
+  try {
+    hostname = new URL(args.url).hostname
+  } catch (_invalidUrl) {
+    return undefined
+  }
+  return {
+    action: 'network.fetch',
+    purposes: ['fetch', 'web_fetch'],
+    recipients: ['remote', hostname, 'web_fetch'],
+  }
+}
+
+function modelRestrictionRequest(
+  request: Readonly<GenerateOptions<string>>,
+  localProviders: readonly string[],
+): Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'> {
+  const local = localProviders.includes(request.provider)
+  return {
+    action: 'model.call',
+    purposes: [request.purpose ?? 'conversation'],
+    recipients: [local ? 'local' : 'remote', request.provider, `${request.provider}/${request.model}`],
+  }
+}
+
+function restrictionRequest(
+  request: OperationAdmissionRequest,
+  projection: PatentCaseProjection,
+): RestrictionRequest {
+  return {
+    action: request.action,
+    resourceIds: request.resourceIds ?? projection.resources.map(resource => resource.resourceId),
+    mediaTypes: request.mediaTypes ?? projectionMediaTypes(projection),
+    ...request.purposes === undefined ? {} : { purposes: request.purposes },
+    ...request.recipients === undefined ? {} : { recipients: request.recipients },
+  }
+}
+
+function projectionMediaTypes(projection: PatentCaseProjection): string[] {
+  const types = new Set<string>()
+  for (const record of projection.records) {
+    if (record.status !== 'valid' || record.record.kind !== 'case.revision') continue
+    types.add(record.record.body.mediaType)
+  }
+  return [...types].sort()
+}
+
+function evaluationMessage(
+  evaluation: Exclude<RestrictionEvaluation, { readonly status: 'allowed' }>,
+): string {
+  if (evaluation.status === 'blocked') {
+    return '无法核验受管案件的当前限制，已拒绝本次请求。请先修复案件包或限制记录，再使用新的清洁会话。'
+  }
+  return `受管案件限制拒绝本次请求。命中规则：${evaluation.matchedRuleIds.join(', ')}。请使用新的清洁会话，或调整案件限制后重试。`
+}
+
+function requestBlocked(message: string): LlmRequestDenial {
+  return { failure: { code: 'REQUEST_BLOCKED', message } }
+}
+
+function deny(code: string, reason: string): PreToolDecision {
+  return {
+    kind: 'deny',
+    reason,
+    info: { name: 'PatentCaseProtocolError', code },
+  }
+}
+
+function errorCode(error: unknown): string {
+  return error instanceof PatentCaseProtocolError ? error.code : 'SERVICE_UNAVAILABLE'
+}
+
+export { PatentCasePolicyService as default }

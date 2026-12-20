@@ -39,6 +39,7 @@ import {
 } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import { WorkbenchReadError } from './errors.ts'
 import { buildFigureIssues } from './figure-issues.ts'
+import type { WorkbenchCaseSource } from './case-source.ts'
 import {
   assertArtifactRef,
   assertCaseId,
@@ -68,7 +69,7 @@ function pointerStem(figureNumber: number, panelSuffix?: string): string {
 }
 
 /** Minimal validated case manifest persisted beside its immutable figure sources. */
-type CaseManifest = {
+export type CaseManifest = {
   readonly caseId: string
   readonly title?: string
   readonly applicationType: ApplicationType
@@ -76,7 +77,7 @@ type CaseManifest = {
 }
 
 /** Verified optional source text. */
-type VerifiedSource =
+export type VerifiedSource =
   | { readonly present: false }
   | { readonly present: true; readonly text: string; readonly bytes: number }
 
@@ -123,7 +124,7 @@ export type WorkbenchRevisionContext = {
 /**
  * Reader over one configured case root.
  */
-export class WorkbenchCaseReader {
+export class WorkbenchCaseReader implements WorkbenchCaseSource {
   private readonly root: string | undefined
   private readonly restrictedEdit: boolean
   private readonly approvals: ApprovalReceiptVerifier | undefined
@@ -273,21 +274,12 @@ export class WorkbenchCaseReader {
     if (current === undefined) {
       throw new WorkbenchReadError('FIGURE_NOT_FOUND', `案件 ${caseId} 找不到当前图 ${figureId}`)
     }
-    const dir = confinedPath('artifacts', caseDir, '制品目录')
-    let names: string[]
-    try {
-      names = await readdir(dir)
-    } catch (error) {
-      if (isMissing(error)) {
-        return [{ artifactRef: current.artifactRef, artifactDigest: current.artifactDigest, evidenceGrade: 'pdir', current: true }]
-      }
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品目录不可读：${errorMessage(error)}`)
+    const refs = await this.listFigureArtifactRefs(caseDir)
+    if (refs === undefined) {
+      return [{ artifactRef: current.artifactRef, artifactDigest: current.artifactDigest, evidenceGrade: 'pdir', current: true }]
     }
     const versions: WorkbenchFigureVersion[] = []
-    for (const name of names.sort()) {
-      const match = /^(drawing_artifact@[0-9a-f]{64})\.json$/.exec(name)
-      if (match === null) continue
-      const ref = match[1] as string
+    for (const ref of refs) {
       try {
         const artifact = await this.readArtifact(caseDir, caseId, figureId, ref)
         versions.push({
@@ -317,6 +309,28 @@ export class WorkbenchCaseReader {
       })
     }
     return versions
+  }
+
+  /**
+   * List immutable drawing artifact refs available to one case.
+   * @param caseDir - Confined case directory.
+   * @returns Matching refs sorted by name, or `undefined` when no artifact directory exists.
+   */
+  protected async listFigureArtifactRefs(caseDir: string): Promise<readonly string[] | undefined> {
+    const dir = confinedPath('artifacts', caseDir, '制品目录')
+    let names: string[]
+    try {
+      names = await readdir(dir)
+    } catch (error) {
+      if (isMissing(error)) return undefined
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品目录不可读：${errorMessage(error)}`)
+    }
+    const refs: string[] = []
+    for (const name of names.sort()) {
+      const match = /^(drawing_artifact@[0-9a-f]{64})\.json$/.exec(name)
+      if (match !== null) refs.push(match[1] as string)
+    }
+    return refs
   }
 
   /**
@@ -466,7 +480,7 @@ export class WorkbenchCaseReader {
   }
 
   /** Resolve the current pointer and immutable artifact for one figure. */
-  private async readCurrentFigure(caseId: string, figureId: string, signal?: AbortSignal): Promise<{
+  protected async readCurrentFigure(caseId: string, figureId: string, signal?: AbortSignal): Promise<{
     readonly caseDir: string
     readonly manifest: CaseManifest
     readonly pointers: readonly FigureSourceCurrentPointer[]
@@ -585,7 +599,7 @@ export class WorkbenchCaseReader {
   }
 
   /** Resolve the case directory inside the confined root. */
-  private async resolveCaseDir(caseId: string): Promise<string> {
+  protected async resolveCaseDir(caseId: string): Promise<string> {
     if (this.root === undefined) {
       throw new WorkbenchReadError('CASE_NOT_FOUND', `未配置案件根目录，找不到案件 ${caseId}`)
     }
@@ -602,7 +616,7 @@ export class WorkbenchCaseReader {
   }
 
   /** Read and validate the case manifest. */
-  private async readManifest(caseDir: string, caseId: string): Promise<CaseManifest> {
+  protected async readManifest(caseDir: string, caseId: string): Promise<CaseManifest> {
     const path = confinedPath('workbench-case.json', caseDir, '案件清单')
     let text: string
     try {
@@ -649,7 +663,7 @@ export class WorkbenchCaseReader {
   }
 
   /** Discover and validate every current figure pointer in the case. */
-  private async readPointers(caseDir: string, caseId: string): Promise<readonly FigureSourceCurrentPointer[]> {
+  protected async readPointers(caseDir: string, caseId: string): Promise<readonly FigureSourceCurrentPointer[]> {
     const dir = confinedPath('figure-sources/current', caseDir, '当前版本目录')
     let names: string[]
     try {
@@ -692,7 +706,7 @@ export class WorkbenchCaseReader {
   }
 
   /** Read, parse, and verify one immutable artifact from the case store. */
-  private async readArtifact(caseDir: string, caseId: string, figureId: string, ref: string): Promise<DrawingArtifact> {
+  protected async readArtifact(caseDir: string, caseId: string, figureId: string, ref: string): Promise<DrawingArtifact> {
     assertArtifactRef(ref)
     confinedPath(`artifacts/${ref}.json`, caseDir, '制品')
     let text: string
@@ -720,7 +734,7 @@ export class WorkbenchCaseReader {
   }
 
   /** Read optional source text and verify its digest. */
-  private async readVerified(
+  protected async readVerified(
     caseDir: string,
     ref: string,
     expectedSha: string,
@@ -791,6 +805,16 @@ export class WorkbenchCaseReader {
     }
   }
 
+  /**
+   * Optional in-memory source reader for check recomputation.
+   * @param caseDir - Confined case directory.
+   * @returns A source reader, or `undefined` to read the legacy directory layout.
+   */
+  protected checkSourceReader(caseDir: string): ((ref: string) => Promise<string | undefined>) | undefined {
+    void caseDir
+    return undefined
+  }
+
   /** Read all snapshot sources and recomputed checks with no approval shortcut. */
   private async readSnapshotSources(
     caseDir: string,
@@ -816,9 +840,11 @@ export class WorkbenchCaseReader {
       : undefined
     let checks: WorkbenchFigureChecks
     try {
+      const readSource = this.checkSourceReader(caseDir)
       const computed = await buildPdirFigureChecks({
         caseDir,
         artifact,
+        ...(readSource === undefined ? {} : { readSource }),
         ...(svg.present ? { svgText: svg.text } : {}),
         ...(this.approvals === undefined ? {} : { approvals: this.approvals }),
       })

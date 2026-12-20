@@ -68,4 +68,6 @@ export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolic
   'packages/client/ui-dockkit': { category: 'web-distribution', reason: 'Dock layout package composed into the Web distribution.' },
   'packages/util/package-manifest': { category: 'declarations', reason: 'Shared package metadata declarations have no runtime mount.' },
   'packages/client/config': { category: 'declarations', reason: 'Types of browser-synced plugin configuration; Client Modules implements them and plugins import them type-only.' },
+  'packages/patent/patent-case-adoption': { category: 'optional', reason: 'Read-only legacy case discovery library used by explicit adoption flows; no default product profile mounts a scanner yet.' },
+  'packages/patent/patent-case-tools': { category: 'optional', reason: 'Per-call managed case adapter library used when managed-local patent tools are enabled; no default product profile mounts it yet.' },
 }

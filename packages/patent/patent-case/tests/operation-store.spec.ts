@@ -3,13 +3,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import PatentCase, {
-  createCaseHostWriter,
-  canonicalizeJson,
-  parseCaseJson,
-  resolvePatentCaseConfig,
-  validateOperationIntent,
-} from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import { createCaseHostWriter } from '../src/host.ts'
+import {
+  canonicalizeJson, parseCaseJson, resolvePatentCaseConfig, validateOperationIntent } from '../src/protocol.ts'
 
 const roots: string[] = []
 const contexts: Context[] = []

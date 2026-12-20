@@ -158,6 +158,16 @@ async listCaseRevisions( workspaceRoot: string, matterId: MatterId, resourceId: 
 async readCaseRevision( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId, options: CasePackageReadOptions = {}, ): Promise<CaseRevisionContent>
 
 /**
+ * Read exact immutable object bytes by content digest.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param digest - Exact `sha256:<64 hex>` object digest.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Verified object bytes and byte length.
+ */
+async readCaseObject( workspaceRoot: string, matterId: MatterId, digest: Digest, options: CasePackageReadOptions = {}, ): Promise<CaseObjectContent>
+
+/**
  * Rebuild the device-local SQLite index from one case package.
  * @param workspaceRoot - Configured local workspace root containing the case package.
  * @param matterId - Stable matter identity.
@@ -229,9 +239,56 @@ async captureCaseExternalChange( context: unknown, workspaceRoot: string, input:
 async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>
 ```
 
-Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseAccessAuthorizer](../../packages/patent/patent-case/README.md#service-surface) · [CaseBackupExportResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.md#protocol-behavior) · [CasePackageReadOptions](../../packages/patent/patent-case/README.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseRevisionContent](../../packages/patent/patent-case/README.md#service-surface) · [CaseRevisionSummary](../../packages/patent/patent-case/README.md#service-surface) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [ResourceId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.md#protocol-behavior)
+Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseAccessAuthorizer](../../packages/patent/patent-case/README.md#service-surface) · [CaseBackupExportResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseObjectContent](../../packages/patent/patent-case/README.md#service-surface) · [CasePackageReadOptions](../../packages/patent/patent-case/README.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseRevisionContent](../../packages/patent/patent-case/README.md#service-surface) · [CaseRevisionSummary](../../packages/patent/patent-case/README.md#service-surface) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [ResourceId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.md#protocol-behavior)
 
 Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
+
+<a id="ctxpatentcasepolicy--patentcasepolicyservice"></a>
+
+### `ctx.patentCasePolicy` — `PatentCasePolicyService`
+
+Host policy for managed patent cases. Binding is explicit or derived from a uniquely identified materialized case file; unbound Sessions keep legacy behavior. A bound Session is treated conservatively as carrying the whole matter because ordinary conversation can quote any case resource.
+
+```ts cordis-catalog
+/**
+ * Bind one Session to an anchored managed matter. A Session accepts at most
+ * one binding; repeating the same binding is idempotent and conflicting
+ * rebinding is refused.
+ * @param agent - Agent whose Session receives the binding.
+ * @param request - Configured workspace and anchored matter identity.
+ * @returns the durable binding now governing the Session.
+ */
+async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding>
+
+/**
+ * Read the durable binding state of one Session without creating a binding.
+ * @param session - Session whose log is inspected.
+ * @returns unbound, one valid binding, or a fail-closed invalid state.
+ */
+async readSessionBinding(session: Session): Promise<SessionCaseBindingState>
+
+/**
+ * Authorize one model or network action requested by an adapted patent tool.
+ * The OperationContext must have been minted by the mounted `ctx.patentCase`
+ * service and match the matter's current restriction generation.
+ * @param input - Minted operation, configured workspace, and exact action attributes.
+ * @returns the allowed restriction evaluation.
+ */
+async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation>
+
+/**
+ * Declare a tool as adapted to managed-case operations. Adapted tools are
+ * trusted host plugins and must call {@link assertOperationAllowed} before
+ * their own model, network, or delivery action.
+ * @param name - Registered tool name.
+ * @returns disposer removing the adapted declaration.
+ */
+registerManagedTool(name: string): () => void
+```
+
+Types: [Agent](core.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [Session](session.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding)
+
+Source: [`packages/patent/patent-case-policy/src/index.ts`](../../packages/patent/patent-case-policy/src/index.ts)
 
 <a id="ctxpatentdata--patentdata"></a>
 

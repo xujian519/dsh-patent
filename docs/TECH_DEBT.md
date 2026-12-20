@@ -359,13 +359,13 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | 计数 | 值 |
 | --- | --- |
 | `structure.long-functions` | 255 |
-| `structure.large-files` | 137 |
-| `structure.patent-large-files` | 27 |
-| `lint.v8-ignore` | 1548 |
-| `lint.patent-v8-ignore` | 512 |
+| `structure.large-files` | 138 |
+| `structure.patent-large-files` | 28 |
+| `lint.v8-ignore` | 1561 |
+| `lint.patent-v8-ignore` | 525 |
 | `lint.patent-require-await` | 58 |
-| `lint.ts-expect-error` | 263 |
-| `packages.patent-directories` | 18 |
+| `lint.ts-expect-error` | 264 |
+| `packages.patent-directories` | 21 |
 <!-- tech-debt-counters:end -->
 
 ### 专利域 >800 行文件裁定（2026-11-01 复测）
@@ -410,7 +410,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-filing/src/types.ts` | 接受 | 821 | 本包公共类型定义：内容模型、报告、交付核验与电子交付类型的唯一对外声明集中于此，供 index/types 入口与测试导入，无运行时逻辑；2026-12-19 C 批增加电子交付回读/报告类型后越过 800 行，补充人工摘要附图图号字段后到 819 行；拆分会新增公共子路径或把同一组结果类型分到两个公开模块，且没有第二消费方 |
 | `packages/patent/patent-tools/src/figure/freecad-pdir.ts` | 接受 | 1091 | FreeCAD 正式投影求解：manifest 与视图 SVG 到 PDIR-G 版本 2 的归属、锚点、分解、局部放大、中心线与模型来源映射同处一个适配器，2026-12-21 P1 自动中心线接入（共享去重/冲突降级与 `centerline` 图元）与审阅修复加了 96 行；同日 P3 解析可选 `modelWarnings` 并并入求解警告，文件到 **1091** 行；错误码与体例读取共用同一份 manifest 结构；无 I/O、无第二消费方。2026-12-19 D1/D2 新增正式结构/装配求解后越过阈值 |
 | `packages/patent/patent-tools/src/figure/pdir/artifact-build.ts` | 接受 | 961 | 正式制品的单一构建入口：准备、证据挂回、语义审批、求解器分派、体例覆盖、来源持久化与指针发布共享同一份构建状态；拆分会把审批与求解器接线跨模块传递。2026-12-19 D/E 批接入 FreeCAD 求解端口、模型来源合并与投影体例后越过阈值 |
-| `packages/patent/patent-workbench/src/case-reader.ts` | 接受 | 950 | 受限案件读取器：指针、artifact、几何、SVG、说明书来源与检查重算共用一个路径约束与失败分类；2026-12-19 D4/E2 增加覆盖矩阵与版本复核读取后越过阈值，拆分会把同一份来源读取与错误码映射复制两份 |
+| `packages/patent/patent-case/src/runtime.ts` | 接受 | 814 | 设备本机案件服务运行实现：操作上下文 WeakMap、工作目录锚点、案件写锁、物化与索引/备份共用同一实例状态；2026-12-20 T1B-5 拆分服务接口后为 771 行，增加精确对象读取 `readCaseObject` 后到 814 行，拆分会把私有上下文校验与写入锁拆成跨模块传递，保持单文件直至单独重构 |
+| `packages/patent/patent-workbench/src/case-reader.ts` | 接受 | 976 | 受限案件读取器：指针、artifact、几何、SVG、说明书来源与检查重算共用一个路径约束与失败分类；2026-12-20 T1F-1 增加 legacy/managed 共用存储钩子与内存来源检查后为 976 行，拆分会把同一份来源读取与错误码映射复制两份 |
 | `packages/patent/patent-tools/src/figure/diagram-specialist-checks.ts` | 接受 | 828 | 软件、电路与曲线专项检查：六类图型的确定性规则共享部件/关系遍历、循环发现与逐项问题格式，同一份图型档案同时服务检查与公开能力；2026-12-19 D3 新增后越过阈值 |
 <!-- structure-baseline:end -->
 
@@ -426,6 +427,9 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-patent-workbench/src/client/locales.ts` | 1063 | 接受 | 1063 | 八种随包语言的 `patentWorkbench` 字典共用同一份 zh 键集真源，全部是文案数据而非逻辑；2026-12-18 W2 增加受限编辑、审批、对比与错误文案后越过 800 行。拆分会把键集真源与各语言字典分离，削弱 `Record<keyof typeof zh, string>` 的编译期完整性检查 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-20 受管案件模型与通用工具执行保护计入结构债**:新增 `packages/patent/patent-case-policy`（会话绑定、最终模型准入、适配器物理重试复核、普通文件工具路径保护、未适配工具失败关闭和网络限制，主源文件 684 行且所有源文件不足 800 行、函数均不足 150 行，定向测试 31 项、包内源码覆盖率 100%）；新包内 12 条带理由 `v8 ignore` 与 1 条 `@ts-expect-error` 计入后，`lint.v8-ignore`/`lint.patent-v8-ignore` 1549/513 → **1561/525**、`lint.ts-expect-error` 263 → **264**、`packages.patent-directories` 20 → **21**；其余结构与抑制计数不变。
+- **2026-12-20 受管案件制品适配计入结构债**:新增 `packages/patent/patent-case-tools`（逐调用受管案件适配、无路径制品存储与候选登记，全部文件 <800 行、函数 <150 行，15 项测试、包内源码覆盖率 100%，未新增 `v8 ignore`）；补记 T1B-5 在 `case-query.ts` 引入的 1 条带理由 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1548/512 → **1549/513**；`patent-case` 增加 `readCaseObject` 后 `runtime.ts` 771 → **814** 行并按上表新增接受行，`structure.large-files` 137 → **138**、`structure.patent-large-files` 27 → **28**、`packages.patent-directories` 18 → **19**；`structure.long-functions` 保持 **254**。
+- **2026-12-20 旧案接管预览与制图受管读取计入结构债**:新增 `packages/patent/patent-case-adoption`（只读扫描、日志与旧索引线索解析、按案去重空间估算和匿名接管预览，全部文件 <800 行、函数 <150 行，22 项测试、包内源码覆盖率 100%，未新增 `v8 ignore`）；`patent-workbench/src/case-reader.ts` 增加 legacy/managed 共用存储钩子后 950 → **976** 行，按上表重定接受上限；`packages.patent-directories` 19 → **20**；其余结构与抑制计数不变。
 - **2026-12-20 设备本地日志和案件包存储计入抑制计数**:`patent-case` 新增不可变发布、设备操作日志、本机案件包存储和设备本机锁，无 >800 行文件、无 >150 行函数，定向源码覆盖率 100%；三处带理由的 `v8 ignore` 分别覆盖本机锁平台或内核拒绝、Windows 无法同步目录句柄和预检后被外部篡改的提交文件，`lint.v8-ignore`/`lint.patent-v8-ignore` 1547/511 → **1548/512**，其余结构与计数不变。
 - **2026-12-20 专利统一案件纯协议包计入结构债**:新增 `packages/patent/patent-case`（协议、校验、投影与测试均无 >800 行文件，所有函数 <150 行，四份测试的包内源码覆盖率 100%，未增加 `v8 ignore`）；`packages.patent-directories` 17 → **18**，其余结构与抑制计数不变。
 - **2026-12-19 C 批电子交付核对计入结构债**:新增 `patent-filing/src/filing/electronic/` 下标准档案、受限 XML 解析、案卷包回读、草案对照、电子交付报告与图片比较器（最大文件 `parse-books.ts` 754 行、函数均不足 150 行），以及 `tool/verify-patent-electronic-delivery.ts`（337 行）；`patent-filing/src/types.ts` 696 → **817** 行，按上表新增接受行并重定上限；`structure.long-functions` 保持 **249**、`structure.large-files` 132 → **133**、`structure.patent-large-files` 22 → **23**；新增电子交付源码覆盖率四项 100%，新增 21 条带理由的 `v8 ignore`（不可达收窄与资源保护）使 `lint.v8-ignore`/`lint.patent-v8-ignore` 1519/483 → **1540/504**。同日 C 批官方材料核对补强 `List.xml` 校验、跨文件夹同名图片拒绝与人工摘要附图图号，`tool/verify-patent-electronic-delivery.ts` 到 344 行，`types.ts` 817 → **819** 行（按上表重定上限），其余结构计数与抑制计数不变。

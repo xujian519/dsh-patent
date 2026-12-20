@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { parseCaseJson, type MatterId } from '../src/index.ts'
+import { parseCaseJson, type MatterId } from '../src/protocol.ts'
 import { LocalWorkspaceAnchorStore } from '../src/workspace-anchor.ts'
 
 const roots: string[] = []

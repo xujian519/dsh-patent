@@ -5,7 +5,7 @@ import {
   canonicalizeJson,
   contentDigest,
   parseCaseJson,
-} from '../src/index.ts'
+} from '../src/protocol.ts'
 
 const vectors = [
   {

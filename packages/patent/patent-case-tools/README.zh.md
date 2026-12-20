@@ -1,0 +1,58 @@
+---
+description: "逐调用受管专利案件适配器：无路径制品存储、候选登记、精确对象读取与逐案授权集成。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-patent-case-tools
+
+[English](README.md) | 中文
+
+## 概述
+
+本包把专业专利工作流代码接入受管公共案件层。它提供逐调用 `CaseToolScope`、以不可变案件对象和领域元数据记录为后端的无路径 `ScopedArtifactStore`、绑定不可伪造 `OperationContext` 的候选登记，以及通过 `ctx.patentCase` 完成的精确对象读取。本包是纯库，不注册 Cordis 服务、工具或模型可见文本。
+
+## 目录
+
+- [包接口](#package-surface)
+- [受管制品存储](#managed-artifact-storage)
+- [候选登记](#candidate-registration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+
+<a id="package-surface"></a>
+## 包接口
+
+`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)` 与 `registerCandidate(options?)`。不保存进程级“当前案件”；并发案件使用各自的 scope。
+
+workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操作上下文或其他服务实例签发的上下文以 `AUTHORIZATION_DENIED` 拒绝；每次读写都继承案件服务的可信 `ctx.invocation` 授权。`capabilities` 会继续传给投影与记录读取。
+
+<a id="managed-artifact-storage"></a>
+## 受管制品存储
+
+`ManagedScopedArtifactStore` 实现 `@deepseek-ai/dsh-patent-workflow/artifacts` 的 `ScopedArtifactStore` 端口。`putArtifact` 通过宿主写入器把 UTF-8 字节写成不可变案件对象，并把校验后的元数据登记为领域记录 `patent.tools.artifact`；它绝不写入 `<caseDir>/artifacts/` 或 `index.json`。`putContentAddressed` 写入不含工作流来源字段的纯证据内容。读取在案件投影中按准确 ref 查找，通过 `readCaseObject` 读取对象并同时校验内容摘要与制品摘要，不回退到最新指针。缺失、等待、清除、损坏或冲突元数据映射为稳定的 `ArtifactError` 错误码。
+
+工作流制品元数据保留 `name`、`<name>@<digest>` ref、制品摘要、完整对象摘要、字节长度、媒体类型、stage id、manifest id、run id、可选恢复来源、操作编号和创建时间。纯证据记录在 `getArtifact` 中不返回 `ArtifactMeta`，也不出现在 `listArtifacts`；同一内容之后调用 `putArtifact` 会补充工作流元数据。重复 ref 保留最早元数据；损坏或不支持的制品记录以 `index-unreadable` 失败关闭。
+
+<a id="candidate-registration"></a>
+## 候选登记
+
+`registerCandidate(options?)` 为当前 scope 的操作写入一条不可变 `case.candidate` 记录，并通过宿主写入器登记结果引用。目标默认取操作上下文声明的基准版本；显式目标也必须在上下文中声明。候选引用本 scope 写入的全部制品内容摘要和元数据记录编号（去重），并可追加调用方给出的制品摘要、领域记录编号与输入引用。同一操作重放会核对本次写入的制品与选项均已被已有候选覆盖，再返回已有候选；候选编号冲突、新增未登记制品、目标或选项变化、已有提交、记录缺失或候选属于其他操作时拒绝。
+
+## Model Experience
+
+无；本包是宿主适配库，不注册工具、提示词章节或模型可见文本。后续工具适配器负责模型可见内容。
+
+#### KV Cache effect
+
+无关；本包不改变模型请求或可复用前缀。
+
+## Known Limitations and Deferred Work
+
+- **逐调用适配器，不是完整工具层**：本包提供受管制品存储与候选登记；把全部图面、撰写、成文与收据调用点迁移到无路径端口属于后续图面与成文适配任务。
+- **无进程级上下文**：调用方必须为每次调用创建新 scope，不得跨案件或并发调用缓存同一个 scope。
+- **候选登记是提交边界**：本包登记候选；用户决定、专业验收与提交发布仍由案件服务和宿主工作流负责。
+- **精确读取每次扫描案件投影**：`getArtifact` 与 `listArtifacts` 每次从案件包记录派生元数据；使用可重建 SQLite 索引是后续优化。
+
+### 开发备注
+
+无。

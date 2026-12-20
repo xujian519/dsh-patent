@@ -14,7 +14,7 @@ import type {
   CaseBackupManifest,
   CaseBackupRestoreResult,
 } from './case-backup.ts'
-import type { CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
+import type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { Config, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
 import { newEntityId } from './identifiers.ts'
@@ -51,19 +51,13 @@ import type {
 } from './types.ts'
 import { validateRecord } from './validate.ts'
 
-export * from './error.ts'
-export { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
-export { Config, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
-export { newEntityId, recordDigest } from './identifiers.ts'
-export { resolveOperationIntent, validateOperationIntent } from './operation-intent.ts'
-export { projectPatentCase } from './projection.ts'
-export { evaluateRestrictions } from './restrictions.ts'
+export { PatentCaseProtocolError } from './error.ts'
+export type { PatentCaseProtocolErrorCode } from './error.ts'
+export type { Config, ResolvedConfig } from './config.ts'
 export type * from './types.ts'
-export { validateRecord } from './validate.ts'
 export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
-export type { CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
+export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 export type { CaseHostWriter } from './host-writer.ts'
-export { createCaseHostWriter } from './host-writer.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
 export type {
@@ -292,6 +286,23 @@ export default class PatentCase extends Service {
     options: CasePackageReadOptions = {},
   ): Promise<CaseRevisionContent> {
     return this.runtime.readCaseRevision(workspaceRoot, matterId, resourceId, revisionId, options, this.ctx.invocation)
+  }
+
+  /**
+   * Read exact immutable object bytes by content digest.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param matterId - Stable matter identity.
+   * @param digest - Exact `sha256:<64 hex>` object digest.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Verified object bytes and byte length.
+   */
+  async readCaseObject(
+    workspaceRoot: string,
+    matterId: MatterId,
+    digest: Digest,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseObjectContent> {
+    return this.runtime.readCaseObject(workspaceRoot, matterId, digest, options, this.ctx.invocation)
   }
 
   /**

@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import PatentCase, {
-  createCaseHostWriter, canonicalDigest, canonicalizeJson, contentDigest, type MatterId } from '../src/index.ts'
+import PatentCase from '../src/index.ts'
+import {
+  canonicalDigest, canonicalizeJson, contentDigest, type MatterId } from '../src/protocol.ts'
+import { createCaseHostWriter } from '../src/host.ts'
 import { CasePackageWriteLock } from '../src/case-lock.ts'
 
 const roots: string[] = []

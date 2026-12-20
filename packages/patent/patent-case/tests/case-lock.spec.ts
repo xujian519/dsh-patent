@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { CasePackageWriteLock } from '../src/case-lock.ts'
+import { CaseIndexRebuildLock, CasePackageWriteLock } from '../src/case-lock.ts'
 import type { MatterId } from '../src/index.ts'
 
 const roots: string[] = []
@@ -78,4 +78,14 @@ describe('kernel case package write lock', () => {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
     }
   }, 15_000)
+
+  it.skipIf(process.platform === 'win32')('maps lock path preparation failures to a service error', async () => {
+    const deviceRoot = await root()
+    await mkdir(join(deviceRoot, 'locks'))
+    await writeFile(join(deviceRoot, 'locks', 'cases'), 'not a directory')
+    await expect(CasePackageWriteLock.acquire(deviceRoot, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    await expect(CaseIndexRebuildLock.acquire(deviceRoot, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
 })

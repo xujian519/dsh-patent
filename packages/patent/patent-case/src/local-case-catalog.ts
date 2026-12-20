@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
@@ -21,7 +22,7 @@ import type {
   RevisionId,
 } from './types.ts'
 
-const CATALOG_SCHEMA_VERSION = 1
+const CATALOG_SCHEMA_VERSION = 2
 
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS case_snapshots (
@@ -32,6 +33,12 @@ const SCHEMA_SQL = `
     record_count   INTEGER NOT NULL CHECK (record_count >= 0),
     decision_count INTEGER NOT NULL CHECK (decision_count >= 0),
     PRIMARY KEY (workspace_root, matter_id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS case_capabilities (
+    workspace_root TEXT NOT NULL,
+    matter_id      TEXT NOT NULL,
+    capability     TEXT NOT NULL,
+    PRIMARY KEY (workspace_root, matter_id, capability)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS case_resources (
     workspace_root    TEXT NOT NULL,
@@ -78,12 +85,23 @@ const SCHEMA_SQL = `
   ) STRICT;
 `
 
+const DROP_SCHEMA_SQL = `
+  DROP TABLE IF EXISTS case_resource_heads;
+  DROP TABLE IF EXISTS case_resources;
+  DROP TABLE IF EXISTS case_commits;
+  DROP TABLE IF EXISTS case_candidates;
+  DROP TABLE IF EXISTS case_contents;
+  DROP TABLE IF EXISTS case_capabilities;
+  DROP TABLE IF EXISTS case_snapshots;
+`
+
 const INDEXED_TABLES = [
   'case_resource_heads',
   'case_resources',
   'case_commits',
   'case_candidates',
   'case_contents',
+  'case_capabilities',
   'case_snapshots',
 ] as const
 
@@ -103,6 +121,7 @@ export interface CaseIndexSnapshot {
   readonly matterId: MatterId
   readonly sourceDigest: Digest
   readonly refreshedAt: string
+  readonly capabilities: readonly string[]
   readonly counts: {
     readonly records: number
     readonly contents: number
@@ -158,6 +177,10 @@ interface CandidateRow {
 interface ContentRow {
   readonly digest: Digest
   readonly status: ContentProjection['status']
+}
+
+interface CapabilityRow {
+  readonly capability: string
 }
 
 function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
@@ -219,6 +242,27 @@ const contentRowSchema: z.ZodType<ContentRow> = z.object({
   status: contentStatusSchema,
 }).strict()
 
+const capabilityRowSchema: z.ZodType<CapabilityRow> = z.object({
+  capability: z.string().min(1),
+}).strict()
+
+/**
+ * Canonicalize a capability set for shared index storage and matching.
+ * @param capabilities - Capability names understood by one host.
+ * @returns Sorted duplicate-free capability names.
+ */
+export function normalizeCaseCapabilities(capabilities: readonly string[] = []): readonly string[] {
+  return [...new Set(capabilities)].sort()
+}
+
+function sameCapabilities(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+function readDatabaseVersion(db: DatabaseSync): number {
+  return z.object({ user_version: z.number().int() }).parse(db.prepare('PRAGMA user_version').get()).user_version
+}
+
 function parseRows<T>(schema: z.ZodType<readonly T[]>, values: unknown): readonly T[] {
   const parsed = schema.safeParse(values)
   if (!parsed.success) {
@@ -279,8 +323,10 @@ export class LocalCaseCatalog {
     matterId: MatterId,
     sourceDigest: Digest,
     refreshedAt: string,
+    capabilities: readonly string[],
     projection: PatentCaseProjection,
   ): Promise<CaseIndexSnapshot> {
+    const normalizedCapabilities = normalizeCaseCapabilities(capabilities)
     const resourceRows: ResourceRow[] = projection.resources.map(resource => ({
       resource_id: resource.resourceId,
       domain_type: resource.domainType,
@@ -294,7 +340,7 @@ export class LocalCaseCatalog {
       snapshot_digest: head.snapshotDigest,
       content_status: head.status,
     })))
-    return this.withDatabase((db) => {
+    return this.withWriteDatabase((db) => {
       db.exec('BEGIN IMMEDIATE')
       for (const table of INDEXED_TABLES) {
         db.prepare(`DELETE FROM ${table} WHERE workspace_root = ? AND matter_id = ?`).run(workspaceRoot, matterId)
@@ -304,6 +350,13 @@ export class LocalCaseCatalog {
           (workspace_root, matter_id, source_digest, refreshed_at, record_count, decision_count)
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(workspaceRoot, matterId, sourceDigest, refreshedAt, projection.records.length, projection.decisions.length)
+      const insertCapability = db.prepare(`
+        INSERT INTO case_capabilities (workspace_root, matter_id, capability)
+        VALUES (?, ?, ?)
+      `)
+      for (const capability of normalizedCapabilities) {
+        insertCapability.run(workspaceRoot, matterId, capability)
+      }
       const insertResource = db.prepare(`
         INSERT INTO case_resources
           (workspace_root, matter_id, resource_id, domain_type, scope, project_id, requires_resolution)
@@ -371,6 +424,7 @@ export class LocalCaseCatalog {
         matterId,
         sourceDigest,
         refreshedAt,
+        capabilities: normalizedCapabilities,
         counts: {
           records: projection.records.length,
           contents: projection.contents.length,
@@ -406,15 +460,33 @@ export class LocalCaseCatalog {
    * @param matterId - Matter whose derived rows are requested.
    * @returns Cached snapshot, or `undefined` when the catalog has no row for that package.
    */
-  async read(workspaceRoot: string, matterId: MatterId): Promise<CaseIndexSnapshot | undefined> {
-    return this.withDatabase((db) => {
+  async read(
+    workspaceRoot: string,
+    matterId: MatterId,
+    capabilities: readonly string[] = [],
+  ): Promise<CaseIndexSnapshot | undefined> {
+    const requestedCapabilities = normalizeCaseCapabilities(capabilities)
+    return this.withReadDatabase((db) => {
+      db.exec('BEGIN')
       const snapshotValue = db.prepare(`
         SELECT workspace_root, matter_id, source_digest, refreshed_at, record_count, decision_count
         FROM case_snapshots WHERE workspace_root = ? AND matter_id = ?
       `).get(workspaceRoot, matterId)
-      if (snapshotValue === undefined) return undefined
+      if (snapshotValue === undefined) {
+        db.exec('COMMIT')
+        return undefined
+      }
       const snapshotRows = parseRows(z.array(snapshotRowSchema), [snapshotValue])
       const snapshot = snapshotRows[0] as SnapshotRow
+      const capabilityRows = parseRows(z.array(capabilityRowSchema), db.prepare(`
+        SELECT capability FROM case_capabilities
+        WHERE workspace_root = ? AND matter_id = ? ORDER BY capability
+      `).all(workspaceRoot, matterId))
+      const storedCapabilities = capabilityRows.map(row => row.capability)
+      if (!sameCapabilities(storedCapabilities, requestedCapabilities)) {
+        db.exec('COMMIT')
+        return undefined
+      }
       const resourceRows = parseRows(z.array(resourceRowSchema), db.prepare(`
         SELECT resource_id, domain_type, scope, project_id, requires_resolution
         FROM case_resources WHERE workspace_root = ? AND matter_id = ? ORDER BY resource_id
@@ -446,11 +518,12 @@ export class LocalCaseCatalog {
           status: row.content_status,
         })
       }
-      return {
+      const result: CaseIndexSnapshot = {
         workspaceRoot: snapshot.workspace_root,
         matterId: snapshot.matter_id,
         sourceDigest: snapshot.source_digest,
         refreshedAt: snapshot.refreshed_at,
+        capabilities: storedCapabilities,
         counts: {
           records: snapshot.record_count,
           contents: contentRows.length,
@@ -477,28 +550,31 @@ export class LocalCaseCatalog {
         })),
         contents: contentRows,
       }
+      db.exec('COMMIT')
+      return result
     })
   }
 
-  private async withDatabase<T>(operation: (db: DatabaseSync) => T): Promise<T> {
-    await mkdir(dirname(this.databasePath), { recursive: true, mode: 0o700 })
-    const handle = await open(this.databasePath, 'a', 0o600)
-    await handle.close()
+  private async withReadDatabase<T>(operation: (db: DatabaseSync) => T): Promise<T | undefined> {
     let db: DatabaseSync | undefined
     try {
-      db = new DatabaseSync(this.databasePath, { timeout: 5_000 })
-      db.exec('PRAGMA foreign_keys = ON')
-      db.exec('PRAGMA journal_mode = DELETE')
-      db.exec('PRAGMA synchronous = FULL')
-      const versionRow = z.object({ user_version: z.number().int() }).parse(db.prepare('PRAGMA user_version').get())
-      if (versionRow.user_version !== 0 && versionRow.user_version !== CATALOG_SCHEMA_VERSION) {
+      try {
+        const handle = await open(this.databasePath, 'r')
+        await handle.close()
+      } catch (error) {
+        if (isENOENT(error)) return undefined
+        throw error
+      }
+      db = new DatabaseSync(this.databasePath, { readOnly: true, timeout: 5_000 })
+      const version = readDatabaseVersion(db)
+      if (version < CATALOG_SCHEMA_VERSION) return undefined
+      if (version !== CATALOG_SCHEMA_VERSION) {
         throw new PatentCaseProtocolError(
           'FORMAT_UNSUPPORTED',
-          `catalog.sqlite 的模式版本 ${versionRow.user_version} 与当前版本 ${CATALOG_SCHEMA_VERSION} 不兼容`,
+          `catalog.sqlite 的模式版本 ${version} 与当前版本 ${CATALOG_SCHEMA_VERSION} 不兼容`,
         )
       }
-      db.exec(SCHEMA_SQL)
-      if (versionRow.user_version === 0) db.exec(`PRAGMA user_version = ${CATALOG_SCHEMA_VERSION}`)
+      db.exec('PRAGMA foreign_keys = ON')
       return operation(db)
     } catch (error) {
       if (error instanceof PatentCaseProtocolError) throw error
@@ -506,5 +582,40 @@ export class LocalCaseCatalog {
     } finally {
       db?.close()
     }
+  }
+
+  private async withWriteDatabase<T>(operation: (db: DatabaseSync) => T): Promise<T> {
+    let db: DatabaseSync | undefined
+    try {
+      await mkdir(dirname(this.databasePath), { recursive: true, mode: 0o700 })
+      const handle = await open(this.databasePath, 'a', 0o600)
+      await handle.close()
+      db = new DatabaseSync(this.databasePath, { timeout: 5_000 })
+      const version = readDatabaseVersion(db)
+      if (version !== CATALOG_SCHEMA_VERSION && version !== 0 && version !== 1) {
+        throw new PatentCaseProtocolError(
+          'FORMAT_UNSUPPORTED',
+          `catalog.sqlite 的模式版本 ${version} 与当前版本 ${CATALOG_SCHEMA_VERSION} 不兼容`,
+        )
+      }
+      db.exec('PRAGMA foreign_keys = ON')
+      db.exec('PRAGMA synchronous = FULL')
+      if (version !== CATALOG_SCHEMA_VERSION) this.initializeSchema(db, version)
+      return operation(db)
+    } catch (error) {
+      if (error instanceof PatentCaseProtocolError) throw error
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '无法读写本机案件派生索引 catalog.sqlite', { cause: error })
+    } finally {
+      db?.close()
+    }
+  }
+
+  private initializeSchema(db: DatabaseSync, version: 0 | 1): void {
+    db.exec('PRAGMA journal_mode = DELETE')
+    db.exec('BEGIN IMMEDIATE')
+    if (version === 1) db.exec(DROP_SCHEMA_SQL)
+    db.exec(SCHEMA_SQL)
+    db.exec(`PRAGMA user_version = ${CATALOG_SCHEMA_VERSION}`)
+    db.exec('COMMIT')
   }
 }

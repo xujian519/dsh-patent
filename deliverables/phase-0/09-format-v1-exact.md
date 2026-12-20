@@ -114,7 +114,7 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 当前 `patent-case` 实现 device.json、`catalog.sqlite`、`operations/{intents,results,staging}/`、`locks/cases/`、`bindings/materials/` 与 `bindings/workspaces/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。
 
-`catalog.sqlite` 由案件模块自己定义 STRICT 表，按工作目录和 Matter 保存源文件观察摘要、资源和头部、提交、候选与内容状态。`rebuildCaseIndex` 扫描不可变案件包后在 `BEGIN IMMEDIATE` 事务中替换该案件的全部派生行；`readCaseIndex` 只读取缓存样本，数据库缺失时返回未建立。权威读取和提交校验始终扫描案件包，不读取这份索引，因此删除或修改索引行不会使不存在状态可用，重建可恢复全部派生行。当前索引由调用方显式重建，不声称自动跟随后台变化。
+`catalog.sqlite` 由案件模块自己定义 STRICT 表，按工作目录和 Matter 保存源文件观察摘要、投影能力集合、资源和头部、提交、候选与内容状态。`rebuildCaseIndex` 在独立 Matter 索引锁内扫描不可变案件包，并在 `BEGIN IMMEDIATE` 事务中替换该案件的全部派生行；该锁不阻塞案件包提交锁。`readCaseIndex` 只读取与请求能力集合一致的缓存样本，在单个只读事务中取回全部行，数据库缺失、旧模式或能力集合不同时返回未建立；未知新模式在修改数据库前以 `FORMAT_UNSUPPORTED` 拒绝。权威读取和提交校验始终扫描案件包，不读取这份索引，因此删除或修改索引行不会使不存在状态可用，重建可恢复全部派生行。当前索引由调用方显式重建，不声称自动跟随后台变化。
 
 可读文件物化只为已就绪提交包含、内容可用且摘要和字节长度匹配的资源版本创建新文件。目标必须是获授权工作目录内、不进入 `_patent-case` 的工作目录相对路径；服务拒绝路径越界和符号链接逃逸，通过同目录暂存与不替换链接发布，绝不覆盖已有文件。设备根 `bindings/materials/<matterId>/` 保存不可变绑定，记录准确案件、资源、版本、路径、摘要、媒体类型、字节长度和物化操作。
 

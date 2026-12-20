@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -17,6 +17,7 @@ import PatentCase, {
 } from '../src/index.ts'
 import { casePackageSourceDigest } from '../src/local-case-catalog.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
+import { CaseIndexRebuildLock } from '../src/case-lock.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -71,11 +72,15 @@ function operation(action: string, baseRevisions: Array<{ resourceId: ResourceId
   }
 }
 
-function record<B extends Record<string, unknown>>(kind: string, body: B) {
-  return { schemaVersion: 1, kind, createdAt: '2026-12-20T00:00:00.000Z', producer, body }
+function record<B extends Record<string, unknown>>(kind: string, body: B, extra: Record<string, unknown> = {}) {
+  return { schemaVersion: 1, kind, createdAt: '2026-12-20T00:00:00.000Z', producer, body, ...extra }
 }
 
-async function buildIndexedCase(patentCase: Context['patentCase'], workspace: string) {
+async function buildIndexedCase(
+  patentCase: Context['patentCase'],
+  workspace: string,
+  capabilities: readonly string[] = [],
+) {
   const create = await patentCase.beginOperation(operation('case.create'))
   await patentCase.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
     matterId,
@@ -110,7 +115,7 @@ async function buildIndexedCase(patentCase: Context['patentCase'], workspace: st
     mediaType: 'text/markdown',
     byteLength: bytes1.byteLength,
     domainRecordIds: [],
-  })
+  }, capabilities.length === 0 ? {} : { requires: capabilities })
   const revision2 = record('case.revision', {
     revisionId: revisionId2,
     resourceId: resourceId2,
@@ -120,7 +125,12 @@ async function buildIndexedCase(patentCase: Context['patentCase'], workspace: st
     byteLength: bytes2.byteLength,
     domainRecordIds: [],
   })
-  await patentCase.putCaseRecord(write.context, workspace, revision1)
+  await patentCase.putCaseRecord(
+    write.context,
+    workspace,
+    revision1,
+    capabilities.length === 0 ? {} : { capabilities },
+  )
   await patentCase.putCaseRecord(write.context, workspace, revision2)
 
   const candidateOperation = await patentCase.beginOperation(operation('draft.create', [
@@ -148,7 +158,7 @@ async function buildIndexedCase(patentCase: Context['patentCase'], workspace: st
     ],
     recordRefs: [canonicalDigest(revision1), canonicalDigest(revision2)],
     restrictionGeneration: 0,
-  }))
+  }), capabilities.length === 0 ? {} : { capabilities })
 }
 
 describe('derived SQLite case catalog', () => {
@@ -161,6 +171,7 @@ describe('derived SQLite case catalog', () => {
     const rebuilt = await patentCase.rebuildCaseIndex(workspace, matterId)
     const snapshot = await new LocalCasePackageStore(workspace, deviceRoot).open(matterId).read()
     expect(rebuilt.sourceDigest).toBe(casePackageSourceDigest(snapshot))
+    expect(rebuilt.capabilities).toEqual([])
     expect(rebuilt.counts).toEqual({
       records: 7,
       contents: 2,
@@ -231,21 +242,95 @@ describe('derived SQLite case catalog', () => {
     await expect(patentCase.readCaseIndex(workspace, matterId))
       .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
     expect((await patentCase.rebuildCaseIndex(workspace, matterId)).commits[0]?.status).toBe('ready')
+
+    const emptied = new DatabaseSync(catalogPath)
+    emptied.exec('DELETE FROM case_snapshots')
+    emptied.close()
+    expect(await patentCase.readCaseIndex(workspace, matterId)).toBeUndefined()
+    await patentCase.rebuildCaseIndex(workspace, matterId)
+  })
+
+  it('keys cached projections by capabilities and treats mismatches as absent', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, workspace)
+    const capabilities = ['future.cap.v1']
+    await buildIndexedCase(patentCase, workspace, capabilities)
+    const indexed = await patentCase.rebuildCaseIndex(workspace, matterId, { capabilities: [...capabilities, ...capabilities] })
+    expect(indexed.capabilities).toEqual(capabilities)
+    expect(indexed.commits[0]?.status).toBe('ready')
+    expect(await patentCase.readCaseIndex(workspace, matterId)).toBeUndefined()
+    expect(await patentCase.readCaseIndex(workspace, matterId, { capabilities: ['future.cap.v2'] })).toBeUndefined()
+    expect(await patentCase.readCaseIndex(workspace, matterId, { capabilities })).toEqual(indexed)
+
+    const withoutCapability = await patentCase.rebuildCaseIndex(workspace, matterId)
+    expect(withoutCapability.capabilities).toEqual([])
+    expect(withoutCapability.commits[0]?.status).toBe('unsupported')
+    expect(await patentCase.readCaseIndex(workspace, matterId, { capabilities })).toBeUndefined()
+    expect(await patentCase.readCaseIndex(workspace, matterId)).toEqual(withoutCapability)
+  })
+
+  it('serializes index rebuilds per matter without taking the package write lock', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, workspace)
+    await buildIndexedCase(patentCase, workspace)
+    const held = await CaseIndexRebuildLock.acquire(deviceRoot, matterId)
+    await expect(patentCase.rebuildCaseIndex(workspace, matterId)).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    await held.release()
+    expect((await patentCase.rebuildCaseIndex(workspace, matterId)).counts.resources).toBe(2)
   })
 
   it('fails closed on incompatible schema versions and unreadable database files', async () => {
     const versionRoot = await rootsForTest()
     const versionService = await service(versionRoot.deviceRoot, versionRoot.workspace)
+    await buildIndexedCase(versionService, versionRoot.workspace)
     const versionDb = new DatabaseSync(join(versionRoot.deviceRoot, 'catalog.sqlite'))
+    versionDb.exec('PRAGMA journal_mode = WAL')
     versionDb.exec('PRAGMA user_version = 99')
     versionDb.close()
     await expect(versionService.readCaseIndex(versionRoot.workspace, matterId))
       .rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+    await expect(versionService.rebuildCaseIndex(versionRoot.workspace, matterId))
+      .rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+    const untouched = new DatabaseSync(join(versionRoot.deviceRoot, 'catalog.sqlite'), { readOnly: true })
+    expect(untouched.prepare('PRAGMA user_version').get()).toEqual({ user_version: 99 })
+    expect(untouched.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' })
+    expect(untouched.prepare("SELECT name FROM sqlite_master WHERE name = 'case_snapshots'").get()).toBeUndefined()
+    untouched.close()
 
     const corruptRoot = await rootsForTest()
     await writeFile(join(corruptRoot.deviceRoot, 'catalog.sqlite'), 'not a sqlite database')
     const corruptService = await service(corruptRoot.deviceRoot, corruptRoot.workspace)
     await expect(corruptService.readCaseIndex(corruptRoot.workspace, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+
+    const legacyRoot = await rootsForTest()
+    const legacyService = await service(legacyRoot.deviceRoot, legacyRoot.workspace)
+    await buildIndexedCase(legacyService, legacyRoot.workspace)
+    const legacyDb = new DatabaseSync(join(legacyRoot.deviceRoot, 'catalog.sqlite'))
+    legacyDb.exec('PRAGMA user_version = 1')
+    legacyDb.close()
+    expect(await legacyService.readCaseIndex(legacyRoot.workspace, matterId)).toBeUndefined()
+    expect((await legacyService.rebuildCaseIndex(legacyRoot.workspace, matterId)).capabilities).toEqual([])
+    const migrated = new DatabaseSync(join(legacyRoot.deviceRoot, 'catalog.sqlite'), { readOnly: true })
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
+    migrated.close()
+  })
+
+  it.skipIf(process.platform === 'win32')('wraps catalog path filesystem failures as service errors', async () => {
+    const loopRoot = await rootsForTest()
+    const loopService = await service(loopRoot.deviceRoot, loopRoot.workspace)
+    await buildIndexedCase(loopService, loopRoot.workspace)
+    await symlink('catalog.sqlite', join(loopRoot.deviceRoot, 'catalog.sqlite'))
+    await expect(loopService.readCaseIndex(loopRoot.workspace, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+
+    const directoryRoot = await rootsForTest()
+    await mkdir(join(directoryRoot.deviceRoot, 'catalog.sqlite'))
+    const directoryService = await service(directoryRoot.deviceRoot, directoryRoot.workspace)
+    await expect(directoryService.readCaseIndex(directoryRoot.workspace, matterId))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    await buildIndexedCase(directoryService, directoryRoot.workspace)
+    await expect(directoryService.rebuildCaseIndex(directoryRoot.workspace, matterId))
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
   })
 })

@@ -15,7 +15,7 @@ import { deepFreeze } from '@deepseek-ai/dsh-value'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import z from '@deepseek-ai/schemastery'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
-import { CasePackageWriteLock } from './case-lock.ts'
+import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { LocalOperationJournal } from './local-operations.ts'
 import {
@@ -477,7 +477,7 @@ export default class PatentCase extends Service {
    * @param workspaceRoot - Configured local workspace root containing the anchored package.
    * @param matterId - Stable matter identity.
    * @param options - Required record capabilities understood by this host.
-   * @returns Freshly derived index snapshot and source digest.
+   * @returns Freshly derived index snapshot, source digest, and indexed capability set.
    */
   async rebuildCaseIndex(
     workspaceRoot: string,
@@ -486,31 +486,39 @@ export default class PatentCase extends Service {
   ): Promise<CaseIndexSnapshot> {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
-    const observed = await new LocalCasePackageStore(anchored, this.config.deviceRoot)
-      .open(matterId)
-      .readObservation(options)
-    return this.catalog.replace(
-      anchored,
-      matterId,
-      casePackageSourceDigest(observed.snapshot),
-      new Date().toISOString(),
-      observed.projection,
-    )
+    const lock = await CaseIndexRebuildLock.acquire(this.config.deviceRoot, matterId)
+    try {
+      const observed = await new LocalCasePackageStore(anchored, this.config.deviceRoot)
+        .open(matterId)
+        .readObservation(options)
+      return await this.catalog.replace(
+        anchored,
+        matterId,
+        casePackageSourceDigest(observed.snapshot),
+        new Date().toISOString(),
+        options.capabilities ?? [],
+        observed.projection,
+      )
+    } finally {
+      await lock.release()
+    }
   }
 
   /**
    * Read a cached SQLite index snapshot without consulting it for authoritative writes.
    * @param workspaceRoot - Configured local workspace root containing the anchored package.
    * @param matterId - Stable matter identity.
-   * @returns Cached derived snapshot, or `undefined` until the case is indexed.
+   * @param options - Required capabilities whose cached projection is requested.
+   * @returns Cached derived snapshot for the same capability set, or `undefined` when absent or stale for those capabilities.
    */
   async readCaseIndex(
     workspaceRoot: string,
     matterId: MatterId,
+    options: CasePackageReadOptions = {},
   ): Promise<CaseIndexSnapshot | undefined> {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
-    return this.catalog.read(anchored, matterId)
+    return this.catalog.read(anchored, matterId, options.capabilities ?? [])
   }
 
   /**

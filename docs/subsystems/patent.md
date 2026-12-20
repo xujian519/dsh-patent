@@ -177,7 +177,7 @@ async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: Ca
  * @param workspaceRoot - Configured local workspace root containing the anchored package.
  * @param matterId - Stable matter identity.
  * @param options - Required record capabilities understood by this host.
- * @returns Freshly derived index snapshot and source digest.
+ * @returns Freshly derived index snapshot, source digest, and indexed capability set.
  */
 async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>
 
@@ -185,9 +185,10 @@ async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: Case
  * Read a cached SQLite index snapshot without consulting it for authoritative writes.
  * @param workspaceRoot - Configured local workspace root containing the anchored package.
  * @param matterId - Stable matter identity.
- * @returns Cached derived snapshot, or `undefined` until the case is indexed.
+ * @param options - Required capabilities whose cached projection is requested.
+ * @returns Cached derived snapshot for the same capability set, or `undefined` when absent or stale for those capabilities.
  */
-async readCaseIndex( workspaceRoot: string, matterId: MatterId, ): Promise<CaseIndexSnapshot | undefined>
+async readCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot | undefined>
 
 /**
  * Materialize one committed revision into a new readable file and record its local binding.

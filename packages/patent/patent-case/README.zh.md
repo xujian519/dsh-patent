@@ -24,7 +24,7 @@ kind: "package-reference"
 
 默认导出是挂载在 `ctx.patentCase` 的 Cordis Host 服务。它不保留可变全局状态，并提供与包命名导出行为一致的纯操作：`canonicalizeJson`、`parseCaseJson`、`newEntityId`、`contentDigest`、`canonicalDigest`、`recordDigest`、`validateRecord`、`projectPatentCase`、`validateOperationIntent`、`resolveOperationIntent` 和 `evaluateRestrictions`（另有 `PatentCaseProtocolError` 与协议类型）。`projectPatentCase` 接收带 JSON 文本的记录文件、已观察内容字节和支持的能力名，再按稳定顺序返回记录、内容、提交、资源、候选、决定和限制状态。
 
-`Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录，首次案件包写入会把该 Matter 锚定到唯一工作目录并记录在 `bindings/workspaces/<matterId>.json`，在另一已授权工作目录操作会抛出 `WORKSPACE_CONFLICT`。`beginOperation`、`readOperationResult` 和 `recordOperationResult` 只接受由同一服务实例签发的上下文；案件包写入方法 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit` 和 `recordCaseOperationResult` 同时要求已授权工作目录和匹配案件与操作的上下文；`initializeCasePackage` 和 `putCaseRecord` 拒绝 `requires` 能力未包含在 `options.capabilities` 中的记录，候选记录还必须匹配上下文的请求摘要、限制代次和声明的基准版本。`readCaseProjection` 在核对工作目录后只读扫描案件包并重建投影。`rebuildCaseIndex` 从锚定案件包重建设备级 SQLite 索引，`readCaseIndex` 返回已缓存派生结果或 `undefined`。`materializeCaseRevision` 和 `captureCaseExternalChange` 建立本机可读文件绑定；`readCaseMaterializations` 报告已提交头部、待物化版本和观察到的外部文件状态。
+`Config.workspaces` 显式列出允许包含 `_patent-case/packages` 的本地工作目录；服务不自动发现目录，首次案件包写入会把该 Matter 锚定到唯一工作目录并记录在 `bindings/workspaces/<matterId>.json`，在另一已授权工作目录操作会抛出 `WORKSPACE_CONFLICT`。`beginOperation`、`readOperationResult` 和 `recordOperationResult` 只接受由同一服务实例签发的上下文；案件包写入方法 `initializeCasePackage`、`putCaseObject`、`putCaseRecord`、`publishCaseCommit` 和 `recordCaseOperationResult` 同时要求已授权工作目录和匹配案件与操作的上下文；`initializeCasePackage` 和 `putCaseRecord` 拒绝 `requires` 能力未包含在 `options.capabilities` 中的记录，候选记录还必须匹配上下文的请求摘要、限制代次和声明的基准版本。`readCaseProjection` 在核对工作目录后只读扫描案件包并重建投影。`rebuildCaseIndex` 从锚定案件包重建设备级 SQLite 索引，`readCaseIndex` 只返回与当前 `options.capabilities` 相同的缓存，缺失或能力集合不同时返回 `undefined`。`materializeCaseRevision` 和 `captureCaseExternalChange` 建立本机可读文件绑定；`readCaseMaterializations` 报告已提交头部、待物化版本和观察到的外部文件状态。
 
 <a id="protocol-behavior"></a>
 ## 协议行为
@@ -38,7 +38,7 @@ kind: "package-reference"
 - `initializeCasePackage` 和 `putCaseRecord` 接受调用宿主声明能够理解的记录能力，并拒绝声明其他必需能力的记录。候选还必须匹配当前操作的操作编号、请求摘要、限制代次和声明的基准版本。
 - 物化只接受已就绪提交包含且内容可用、摘要匹配的资源版本。它在新的工作目录相对路径创建完整文件而不替换已有文件，拒绝 `_patent-case`、路径越界和符号链接逃逸，并登记准确案件、资源、版本、路径和摘要的设备本地绑定。新版本必须使用新路径，旧可读文件继续绑定旧版本。
 - `readCaseMaterializations` 把每个已提交头部报告为 `pending`、`materialized`、`modified`、`missing` 或 `unreadable`。外部修改不会改变案件包快照，并会报告观察到的字节摘要与长度；`captureCaseExternalChange` 把这些字节写入案件包并登记一份基于所绑定版本的不可变候选，同一操作重试返回已保存候选。
-- 设备根 `catalog.sqlite` 只保存从不可变案件包派生、可完整重建的查询索引：案件快照摘要、资源与头部、提交、候选和内容状态。`sourceDigest` 绑定产生投影的准确包文件观察结果；事件写入不依赖该缓存，删除或篡改索引不会改变 `readCaseProjection` 或提交校验。`rebuildCaseIndex` 以事务替换一个案件的缓存行，`readCaseIndex` 只报告缓存中已有结果，未显式重建时可能落后于案件包。
+- 设备根 `catalog.sqlite` 只保存从不可变案件包派生、可完整重建的查询索引：案件快照摘要、所用能力集合、资源与头部、提交、候选和内容状态。`sourceDigest` 绑定产生投影的准确包文件观察结果；不同宿主只有在能力集合一致时才复用同一行结果。事件写入不依赖该缓存，删除或篡改索引不会改变 `readCaseProjection` 或提交校验。`rebuildCaseIndex` 在独立的按 Matter 索引锁内扫描并在事务中替换缓存行，不与包提交锁互相阻塞；`readCaseIndex` 在单个只读事务中返回内部一致的缓存，未显式重建或能力集合不同时返回 `undefined`。
 - 资源头部只来自已就绪提交。后继会取代其父版本成为头部；同一资源的两个头部仍可见，并带 `requiresResolution: true`；无关资源一起到达本身不构成冲突。
 - 限制形成不可变代次关系。并发头部按并集生效，匹配的受控动作会被拒绝，缺少选择器属性时失败关闭；放宽记录必须继承当前头部、替代已命名的继承规则并携带授权引用。并发限制头部尚未解决时，新候选保持等待。
 - 只有当目标基准仍然当前、产物和配套内容可用、准确限制代次与当前一致，且同一操作没有产生两个候选时，候选才可用。接受状态与技术可用性分开报告，因此过期候选可以保留早先接受的历史，同时不能继续被采用。

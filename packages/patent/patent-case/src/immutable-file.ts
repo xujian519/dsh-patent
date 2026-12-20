@@ -24,10 +24,10 @@ async function bestEffortDirectorySync(path: string): Promise<void> {
  * @param error - Error thrown by `link`.
  * @param stagingDir - Staging directory holding the complete temporary file.
  * @param path - Destination path in the published tree.
- * @returns Nothing when the destination already existed.
+ * @returns `false` when the destination already existed; other failures throw.
  */
-export function checkImmutableLinkFailure(error: unknown, stagingDir: string, path: string): void {
-  if (isEEXIST(error)) return
+export function checkImmutableLinkFailure(error: unknown, stagingDir: string, path: string): boolean {
+  if (isEEXIST(error)) return false
   if ((error as NodeJS.ErrnoException | null)?.code === 'EXDEV') {
     throw new PatentCaseProtocolError(
       'SERVICE_UNAVAILABLE',
@@ -38,36 +38,47 @@ export function checkImmutableLinkFailure(error: unknown, stagingDir: string, pa
   throw error
 }
 
+/** Publishes one complete temporary file without replacing the destination. */
+export type ImmutableFilePublisher = (temporaryPath: string, destinationPath: string) => boolean | Promise<boolean>
+
 /**
  * Publish complete bytes at a new immutable path without replacing an existing file.
  * @param path - Final path that must not already exist.
  * @param content - Complete file bytes or UTF-8 text.
  * @param stagingDir - Application-private staging directory outside the published tree, on the same filesystem as `path`.
+ * @param publisher - Optional destination publisher used by a coordinated storage backend.
  * @returns `true` when this call linked the path, or `false` when the destination already existed.
  */
 export async function publishImmutableFile(
   path: string,
   content: string | Uint8Array,
   stagingDir: string,
+  publisher?: ImmutableFilePublisher,
 ): Promise<boolean> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const temporary = await openLeasedTemporary(stagingDir)
   try {
     await temporary.handle.writeFile(content)
     await temporary.handle.sync()
-    try {
-      await link(temporary.path, path)
-    } catch (error) {
-      checkImmutableLinkFailure(error, stagingDir, path)
-      return false
-    }
+    const published = publisher === undefined
+      ? await publishLocalLink(temporary.path, path, stagingDir)
+      : await publisher(temporary.path, path)
     await bestEffortDirectorySync(dirname(path))
-    return true
+    return published
   } finally {
     try {
       await temporary.handle.close()
     } finally {
       await rm(temporary.path, { force: true })
     }
+  }
+}
+
+async function publishLocalLink(temporaryPath: string, path: string, stagingDir: string): Promise<boolean> {
+  try {
+    await link(temporaryPath, path)
+    return true
+  } catch (error) {
+    return checkImmutableLinkFailure(error, stagingDir, path)
   }
 }

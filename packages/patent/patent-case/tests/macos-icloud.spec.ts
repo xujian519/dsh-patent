@@ -1,0 +1,275 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { PatentCaseProtocolError } from '../src/error.ts'
+import { LocalCasePackageStore } from '../src/local-case-store.ts'
+import type {
+  DarwinFileCoordinator,
+  DarwinResourceFacts,
+} from '../src/macos-foundation.ts'
+import type { MatterId } from '../src/types.ts'
+
+const fake = vi.hoisted(() => ({
+  coordinator: undefined as DarwinFileCoordinator | undefined,
+  createCalls: 0,
+}))
+
+vi.mock('../src/macos-foundation.ts', () => ({
+  createMacOsFoundationCoordinator: async () => {
+    fake.createCalls += 1
+    if (fake.coordinator === undefined) throw new Error('missing fake coordinator')
+    return fake.coordinator
+  },
+}))
+
+import { MacOsIcloudFileSystem } from '../src/macos-icloud.ts'
+
+const LOCAL_FACTS: DarwinResourceFacts = {
+  isUbiquitous: false,
+  downloadStatus: null,
+  isDownloading: null,
+  isUploaded: null,
+  isUploading: null,
+  hasUnresolvedConflicts: null,
+}
+
+class FakeCoordinator implements DarwinFileCoordinator {
+  readPath: ((path: string) => string) | undefined
+  createPath: ((path: string) => string) | undefined
+  readError: unknown
+  resourceFacts: DarwinResourceFacts = LOCAL_FACTS
+  readonly inspected: string[] = []
+  readonly requested: string[] = []
+
+  coordinateRead<T>(path: string, action: (coordinatedPath: string) => T): T {
+    if (this.readError !== undefined) throw this.readError
+    return action(this.readPath?.(path) ?? path)
+  }
+
+  coordinateCreate<T>(path: string, action: (coordinatedPath: string) => T): T {
+    return action(this.createPath?.(path) ?? path)
+  }
+
+  inspectResource(path: string): DarwinResourceFacts {
+    this.inspected.push(path)
+    return this.resourceFacts
+  }
+
+  requestDownload(path: string): void {
+    this.requested.push(path)
+  }
+}
+
+const roots: string[] = []
+let coordinator: FakeCoordinator
+
+beforeEach(async () => {
+  coordinator = new FakeCoordinator()
+  fake.coordinator = coordinator
+  fake.createCalls = 0
+  roots.splice(0)
+})
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+async function root(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-macos-icloud-'))
+  roots.push(directory)
+  return directory
+}
+
+const matter = 'matter_11111111111111111111111111111111'
+
+describe('macOS iCloud file system', () => {
+  it('rejects other platforms and unusable roots before granting access', async () => {
+    expect(() => new MacOsIcloudFileSystem('/tmp', 'linux')).toThrow(PatentCaseProtocolError)
+    expect(() => new MacOsIcloudFileSystem('/tmp', 'linux')).toThrow(/macOS/)
+
+    const missing = join(tmpdir(), `dsh-macos-missing-${Date.now()}`, 'root')
+    expect(() => new MacOsIcloudFileSystem(missing, 'darwin')).toThrow(/不存在/)
+
+    const directory = await root()
+    const file = join(directory, 'file')
+    await writeFile(file, 'x')
+    expect(() => new MacOsIcloudFileSystem(file, 'darwin')).toThrow(/必须是目录/)
+    expect(() => new MacOsIcloudFileSystem(join(file, 'child'), 'darwin')).toThrow(/无法访问/)
+  })
+
+  it('coordinates reads and preserves entry kinds and missing-path semantics', async () => {
+    const directory = await root()
+    const nested = join(directory, 'nested')
+    const file = join(directory, 'file.txt')
+    const link = join(directory, 'link')
+    await mkdir(nested)
+    await writeFile(file, 'synthetic')
+    await symlink(file, link)
+    await symlink(join(directory, 'loop-b'), join(directory, 'loop-a'))
+    await symlink(join(directory, 'loop-a'), join(directory, 'loop-b'))
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+
+    expect(new TextDecoder().decode(await files.readFile(file))).toBe('synthetic')
+    expect([...await files.readDirectory(directory)].sort((left, right) => left.name.localeCompare(right.name))).toEqual([
+      { name: 'file.txt', kind: 'file' },
+      { name: 'link', kind: 'other' },
+      { name: 'loop-a', kind: 'other' },
+      { name: 'loop-b', kind: 'other' },
+      { name: 'nested', kind: 'directory' },
+    ])
+    expect(await files.inspectPath(file)).toBe('file')
+    expect(await files.inspectPath(nested)).toBe('directory')
+    expect(await files.inspectPath(link)).toBe('other')
+    expect(await files.inspectPath(join(directory, 'absent'))).toBe('missing')
+    await expect(files.readFile(join(directory, 'absent'))).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(files.readDirectory(join(directory, 'absent'))).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(files.readFile(join(file, 'child'))).rejects.toMatchObject({ code: 'ENOTDIR' })
+    await expect(files.readFile(join(directory, 'loop-a', 'child'))).rejects.toMatchObject({ code: 'ELOOP' })
+    await expect(files.readFile(nested)).rejects.toMatchObject({ code: 'EISDIR' })
+    await expect(files.readFile(link)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(files.readDirectory(link)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(files.inspectTransfer(link)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(files.inspectTransfer(join(directory, 'absent'))).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(files.inspectPath(join(file, 'child'))).rejects.toMatchObject({ code: 'ENOTDIR' })
+
+    coordinator.readError = new PatentCaseProtocolError('REFERENCE_MISSING', 'missing')
+    expect(await files.inspectPath(join(directory, 'not-present-in-provider'))).toBe('missing')
+    coordinator.readError = new Error('provider failure')
+    await expect(files.inspectPath(file)).rejects.toThrow('provider failure')
+  })
+
+  it('revalidates paths returned by the native coordinator', async () => {
+    const directory = await root()
+    const outside = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'synthetic')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.readPath = () => join(outside, 'escaped.txt')
+    await expect(files.readFile(file)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    coordinator.readPath = undefined
+    const packageDirectory = join(directory, '_patent-case', 'packages', matter)
+    coordinator.createPath = () => join(outside, '_patent-case', 'packages', matter, 'object')
+    await expect(files.publishImmutableFile(join(packageDirectory, 'object'), 'x', await root()))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+  })
+
+  it('rejects device-local and escaped paths while allowing workspace and package files', async () => {
+    const directory = await root()
+    const outside = await root()
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    await expect(files.readDirectory(outside)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    for (const denied of ['_patent-case', '_patent-case/restores/x', '_patent-case/exchanges/x', '_PATENT-CASE/packages/x']) {
+      await expect(files.readDirectory(join(directory, denied))).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    }
+    await mkdir(join(directory, '_patent-case', 'packages'), { recursive: true })
+    expect(await files.readDirectory(join(directory, '_patent-case', 'packages'))).toEqual([])
+    expect(await files.readDirectory(directory)).toEqual([{ name: '_patent-case', kind: 'directory' }])
+  })
+
+  it('publishes immutable package files through coordination and rejects unsafe staging or destinations', async () => {
+    const directory = await root()
+    const staging = await root()
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    const object = join(directory, '_patent-case', 'packages', matter, 'objects', 'object')
+
+    await expect(files.publishImmutableFile(object, 'bytes', directory)).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(files.publishImmutableFile(join(directory, 'ordinary.txt'), 'bytes', staging))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(files.publishImmutableFile(join(directory, '_patent-case', 'packages'), 'bytes', staging))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(files.publishImmutableFile(join(directory, '_patent-case', 'packages', 'bad', 'object'), 'bytes', staging))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    expect(await files.publishImmutableFile(object, 'bytes', staging)).toBe(true)
+    expect(await files.publishImmutableFile(object, 'bytes', staging)).toBe(false)
+    expect(await readFile(object, 'utf8')).toBe('bytes')
+  })
+
+  it('keeps the existing immutable package model when backed by coordinated files', async () => {
+    const directory = await root()
+    const staging = await root()
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    const store = new LocalCasePackageStore(directory, staging, files)
+    const matterId = brandString<MatterId>(matter)
+    expect(await store.listMatterIds()).toEqual([])
+    const bootstrap = {
+      schemaVersion: 1,
+      kind: 'case.bootstrap',
+      createdAt: '2026-12-21T00:00:00.000Z',
+      producer: {
+        kind: 'service',
+        id: 'patent-case',
+        version: '0.3.0',
+        actorName: '测试用户',
+        actorId: 'actor_11111111111111111111111111111111',
+        deviceId: 'device_22222222222222222222222222222222',
+      },
+      body: {
+        matterId,
+        source: { kind: 'new' },
+        operationId: 'operation_11111111111111111111111111111111',
+      },
+    }
+    const pkg = store.open(matterId)
+    expect(await pkg.putRecord(bootstrap)).toMatchObject({ status: 'written' })
+    expect((await pkg.read()).records).toHaveLength(1)
+    expect(await store.listMatterIds()).toEqual([matterId])
+  })
+
+  it('maps every provider download status and keeps remote availability unconfirmed', async () => {
+    const directory = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'synthetic')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = {
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+      isDownloading: false,
+      isUploaded: false,
+      isUploading: false,
+      hasUnresolvedConflicts: false,
+    }
+    expect(await files.inspectTransfer(file)).toMatchObject({
+      state: 'ready-locally',
+      remoteAvailability: 'unconfirmed',
+      facts: { downloadStatus: 'current' },
+    })
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, downloadStatus: 'NSURLUbiquitousItemDownloadingStatusDownloaded' }
+    expect((await files.inspectTransfer(file)).facts.downloadStatus).toBe('downloaded')
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, downloadStatus: 'NSURLUbiquitousItemDownloadingStatusNotDownloaded' }
+    expect((await files.inspectTransfer(file)).facts.downloadStatus).toBe('not-downloaded')
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, downloadStatus: 'future-status' }
+    expect((await files.inspectTransfer(file)).facts.downloadStatus).toBe('unknown')
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, downloadStatus: null }
+    expect((await files.inspectTransfer(file)).facts.downloadStatus).toBe('unknown')
+    expect(fake.createCalls).toBe(1)
+  })
+
+  it('distinguishes already available items from accepted download requests', async () => {
+    const directory = await root()
+    const file = join(directory, 'file.txt')
+    await writeFile(file, 'synthetic')
+    const files = new MacOsIcloudFileSystem(directory, 'darwin')
+    coordinator.resourceFacts = LOCAL_FACTS
+    expect((await files.requestDownload(file)).outcome).toBe('local-only')
+    coordinator.resourceFacts = { ...LOCAL_FACTS, isUbiquitous: null }
+    expect((await files.requestDownload(file)).outcome).toBe('unknown')
+    coordinator.resourceFacts = {
+      ...LOCAL_FACTS,
+      isUbiquitous: true,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusCurrent',
+      isDownloading: false,
+    }
+    expect((await files.requestDownload(file)).outcome).toBe('already-current')
+    coordinator.resourceFacts = { ...coordinator.resourceFacts, isDownloading: true }
+    expect((await files.requestDownload(file)).outcome).toBe('already-downloading')
+    coordinator.resourceFacts = {
+      ...coordinator.resourceFacts,
+      isDownloading: false,
+      downloadStatus: 'NSURLUbiquitousItemDownloadingStatusNotDownloaded',
+    }
+    expect((await files.requestDownload(file)).outcome).toBe('requested')
+    expect(relative(await realpath(directory), coordinator.requested[0] ?? '')).toBe('file.txt')
+  })
+})

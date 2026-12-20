@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -452,5 +452,16 @@ describe('primary initialization selection', () => {
     await mkdir(dirname(broken.root), { recursive: true })
     await writeFile(broken.root, 'not a directory')
     await expect(broken.readValidBootstrapIds()).rejects.toThrow(/ENOTDIR|not a directory/u)
+  })
+
+  it.skipIf(process.platform === 'win32')('treats a linked bootstrap path as an unreadable kind rather than a directory', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const store = new LocalCasePackageStore(workspace, deviceRoot)
+    const linked = store.open(brandString<MatterId>('matter_44444444444444444444444444444444'))
+    await mkdir(linked.root, { recursive: true })
+    const target = join(linked.root, 'bootstrap-target')
+    await mkdir(target)
+    await symlink(target, join(linked.root, 'bootstrap'), 'dir')
+    expect(await linked.readValidBootstrapIds()).toEqual([])
   })
 })

@@ -1,0 +1,358 @@
+{
+  "figureNumber": 1,
+  "modelPaths": [
+    "<fixtures>/structure-sleeve.step"
+  ],
+  "scale": 1,
+  "showHidden": false,
+  "generator": "freecad-structure",
+  "views": [
+    {
+      "name": "top",
+      "kind": "view",
+      "order": 0,
+      "path": "<tmp>/out/fig1/fig1_top.svg",
+      "bbox": [
+        -13.9795,
+        -13.9897,
+        39.539,
+        27.9795
+      ],
+      "anchors": [
+        {
+          "numeral": "100",
+          "label": "内孔",
+          "callout": 0,
+          "model": 0,
+          "modelPath": "<fixtures>/structure-sleeve.step",
+          "point3d": [
+            4,
+            0,
+            20
+          ],
+          "point2d": [
+            3.9795,
+            0
+          ],
+          "view": "top",
+          "visibility": "visible"
+        }
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "bbox3d": [
+            -8,
+            -8,
+            0,
+            16,
+            16,
+            20
+          ],
+          "volume": 3015.9289,
+          "bounds": [
+            -7.9795,
+            -7.9897,
+            15.959,
+            15.9795
+          ]
+        }
+      ],
+      "warnings": [],
+      "pathOwners": [],
+      "exploded": false,
+      "cylinders": [
+        {
+          "featureId": "m0-c1",
+          "model": 0,
+          "role": "shaft",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "center3d": [
+            0,
+            0,
+            10
+          ],
+          "diameter": 16,
+          "axialLength": 20,
+          "axialRange": [
+            -10,
+            10
+          ],
+          "center2d": [
+            -0.0205,
+            0
+          ],
+          "axis2d": null,
+          "centerlines": [
+            {
+              "from": [
+                -12.0205,
+                0
+              ],
+              "to": [
+                11.9795,
+                0
+              ]
+            },
+            {
+              "from": [
+                -0.0205,
+                -12
+              ],
+              "to": [
+                -0.0205,
+                12
+              ]
+            }
+          ],
+          "retryCenterlines": [
+            {
+              "from": [
+                -10.0205,
+                0
+              ],
+              "to": [
+                9.9795,
+                0
+              ]
+            },
+            {
+              "from": [
+                -0.0205,
+                -10
+              ],
+              "to": [
+                -0.0205,
+                10
+              ]
+            }
+          ],
+          "visibleInView": true
+        },
+        {
+          "featureId": "m0-c2",
+          "model": 0,
+          "role": "through_hole",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "center3d": [
+            0,
+            0,
+            10
+          ],
+          "diameter": 8,
+          "axialLength": 20,
+          "axialRange": [
+            -10,
+            10
+          ],
+          "center2d": [
+            -0.0205,
+            0
+          ],
+          "axis2d": null,
+          "centerlines": [
+            {
+              "from": [
+                -8.0205,
+                0
+              ],
+              "to": [
+                7.9795,
+                0
+              ]
+            },
+            {
+              "from": [
+                -0.0205,
+                -8
+              ],
+              "to": [
+                -0.0205,
+                8
+              ]
+            }
+          ],
+          "retryCenterlines": [
+            {
+              "from": [
+                -6.0205,
+                0
+              ],
+              "to": [
+                5.9795,
+                0
+              ]
+            },
+            {
+              "from": [
+                -0.0205,
+                -6
+              ],
+              "to": [
+                -0.0205,
+                6
+              ]
+            }
+          ],
+          "visibleInView": true
+        }
+      ]
+    },
+    {
+      "name": "front",
+      "kind": "view",
+      "order": 1,
+      "path": "<tmp>/out/fig1/fig1_front.svg",
+      "bbox": [
+        -13.9795,
+        -27.6913,
+        33.2364,
+        43.6913
+      ],
+      "anchors": [
+        {
+          "numeral": "100",
+          "label": "内孔",
+          "callout": 0,
+          "model": 0,
+          "modelPath": "<fixtures>/structure-sleeve.step",
+          "point3d": [
+            4,
+            0,
+            20
+          ],
+          "point2d": [
+            3.9795,
+            -10
+          ],
+          "view": "front",
+          "visibility": "visible"
+        }
+      ],
+      "parts": [
+        {
+          "index": 0,
+          "bbox3d": [
+            -8,
+            -8,
+            0,
+            16,
+            16,
+            20
+          ],
+          "volume": 3015.9289,
+          "bounds": [
+            -7.9795,
+            -10,
+            15.959,
+            20
+          ]
+        }
+      ],
+      "warnings": [],
+      "pathOwners": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "exploded": false,
+      "cylinders": [
+        {
+          "featureId": "m0-c1",
+          "model": 0,
+          "role": "shaft",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "center3d": [
+            0,
+            0,
+            10
+          ],
+          "diameter": 16,
+          "axialLength": 20,
+          "axialRange": [
+            -10,
+            10
+          ],
+          "center2d": [
+            -0.0205,
+            0
+          ],
+          "axis2d": [
+            0,
+            -1
+          ],
+          "centerlines": [
+            {
+              "from": [
+                -0.0205,
+                13
+              ],
+              "to": [
+                -0.0205,
+                -13
+              ]
+            }
+          ],
+          "retryCenterlines": [
+            {
+              "from": [
+                -0.0205,
+                11
+              ],
+              "to": [
+                -0.0205,
+                -11
+              ]
+            }
+          ],
+          "visibleInView": true
+        },
+        {
+          "featureId": "m0-c2",
+          "model": 0,
+          "role": "through_hole",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "center3d": [
+            0,
+            0,
+            10
+          ],
+          "diameter": 8,
+          "axialLength": 20,
+          "axialRange": [
+            -10,
+            10
+          ],
+          "center2d": [
+            -0.0205,
+            0
+          ],
+          "axis2d": [
+            0,
+            -1
+          ],
+          "centerlines": [],
+          "retryCenterlines": [],
+          "visibleInView": false
+        }
+      ]
+    }
+  ]
+}

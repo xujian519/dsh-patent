@@ -1,0 +1,16 @@
+{
+  "files": [
+    {
+      "path": "fig1/fig1_front.svg",
+      "sha256": "82424c5f806f2fdd9affef6d515adfb5d35d5618bc3068cd195c02eeb3a0863f"
+    },
+    {
+      "path": "fig1/fig1_top.svg",
+      "sha256": "961ac3fdfe1d214af557c2131cf7331cf209a805a61dc9a03c14877a44e76e1b"
+    },
+    {
+      "path": "fig1/manifest.json",
+      "sha256": "f6f1da8bac03f4fdbc0b5c5ab56f689cbabe3c0093648d7ee7805727dfb3b5ad"
+    }
+  ]
+}

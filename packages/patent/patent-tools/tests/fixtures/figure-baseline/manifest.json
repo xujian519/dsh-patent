@@ -147,6 +147,13 @@
       "recorded": "recorded/structure-invalid"
     },
     {
+      "id": "structure-auto-centerlines",
+      "entry": "structure",
+      "coverage": "complete",
+      "tool": "generate_structure_figure",
+      "recorded": "recorded/structure-auto-centerlines"
+    },
+    {
       "id": "section-minimal",
       "entry": "section-source",
       "coverage": "minimal",

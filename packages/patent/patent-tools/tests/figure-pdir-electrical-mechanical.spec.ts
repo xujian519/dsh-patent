@@ -567,6 +567,18 @@ describe('figure PDIR electrical and mechanical payloads', () => {
     expect(projectedRecord.centerlines).toEqual([{ view: 'top', from: [0, 0], to: [10, 0] }])
   })
 
+  it('preserves auto_centerlines in the structure payload and round-trips the explicit flag', () => {
+    const off = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, { ...STRUCTURE_INPUT, auto_centerlines: false })
+    expect((off.result.figure.payload as StructurePayload).structure.autoCenterlines).toBe(false)
+    expect(recordOf(off.projected).auto_centerlines).toBe(false)
+    const on = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, { ...STRUCTURE_INPUT, auto_centerlines: true })
+    expect((on.result.figure.payload as StructurePayload).structure.autoCenterlines).toBe(true)
+    expect(recordOf(on.projected).auto_centerlines).toBe(true)
+    const absent = roundTrip(MECHANICAL_STRUCTURE_PLUGIN, STRUCTURE_INPUT)
+    expect((absent.result.figure.payload as StructurePayload).structure.autoCenterlines).toBeUndefined()
+    expect(recordOf(absent.projected).auto_centerlines).toBeUndefined()
+  })
+
   it('compiles assemblies with multi-part model paths and required part ownership', () => {
     const { result, projected } = roundTrip(MECHANICAL_ASSEMBLY_PLUGIN, {
       model_paths: ['/tmp/a.step', '/tmp/b.step'],

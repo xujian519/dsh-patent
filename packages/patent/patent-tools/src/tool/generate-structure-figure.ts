@@ -61,7 +61,7 @@ export type {
   StructureManifestAnchor,
   StructureManifestView,
 } from './structure-types.ts'
-import type { GenerateStructureFigureDeps, GenerateStructureFigureOutput, StructureFigureView, StructureManifest } from './structure-types.ts'
+import type { GenerateStructureFigureDeps, GenerateStructureFigureOutput, StructureFigureView, StructureManifest, StructureManifestCylinder } from './structure-types.ts'
 import {
   applyStructureLayout,
   applyViewCenterlines,
@@ -143,6 +143,8 @@ const DESCRIPTION = [
   '',
   '中心线：centerlines 传 [{view, from:[x,y], to:[x,y]}]，按视图 SVG 自身坐标（毫米，原点在该视图画面左下角，与结果里 assembly.viewBounds 的投影占位同帧；不是 manifest 的模型 bbox）画细点划线，如轴类件的轴线；坐标可用首次生成返回的 assembly.viewBounds 定位。中心线在轮廓之上绘制，并随落版一起缩放。',
   '',
+  '自动中心线：默认开启（取部署配置 structureFigureAutoCenterlines，缺省 true；单次传 auto_centerlines:false 可关闭）。对每个普通视图中实际可见的圆柱特征（通孔、盲孔、轴）自动生成细点划线中心线，不输出任何文字标注；iso、分解图与局部放大视图不画自动线。识别到的圆柱数据始终写入 manifest 并在结果摘要中按物理特征去重报告；关闭画线后仍返回识别数据与摘要。',
+  '',
   '件号锚定：callouts 传 [{numeral, point3d:[x,y,z], label?, model?}]，把参考标号绑定到模型 3D 坐标，脚本投影到每个视图的真实 2D 位置并以引线标注；标号应为阿拉伯数字，非数字标号与部件名会触发图面用语告警。省略 point3d 时由脚本自动选点——在该零件的真实顶点里取投影后离零件轮廓中心最远的一个，标号因此落在实体外侧；此时须给出 model（单模型可省，默认零件 0），同一零件上的多个自动件号会轮流选不同顶点。',
   '',
   '装配体：model_paths 传至少两个模型文件时，所有零件投影到同一张图（TechDraw 一次投影处理零件之间的遮挡），callouts[].model 指明该件号属于第几个零件（0 起，对应 model_paths 的顺序），脚本按该零件的真实几何核对锚点确实落在它上面，偏离超过 0.5 毫米即报错；装配体下每个件号都必须写明归属，以免标号指错零件。传入 model_paths 的调用按装配图（mechanical.assembly）取体例，单模型或目录批量按结构线稿（mechanical.structure）取体例。',
@@ -176,6 +178,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       show_hidden: { type: 'boolean', description: '绘制隐藏线（细实线，实测 0.35 毫米；不是虚线），默认 false' },
       line_width_mm: { type: 'number', enum: STRUCTURE_LINE_WIDTH_SERIES, description: '可见线线宽（毫米），须取 GB/T 4457.4 线宽系列之一；缺省保持 FreeCAD 输出的 0.7 毫米档' },
       hidden_line_style: { type: 'string', enum: ['solid', 'dashed'], description: '隐藏线线型，默认取部署配置 figureHiddenLineStyle，未配置时 solid（FreeCAD 原始细实线）；dashed 时按线宽加 stroke-dasharray 画成虚线' },
+      auto_centerlines: { type: 'boolean', description: '是否自动为视图中可见的圆柱特征画细点划线中心线；缺省取部署配置 structureFigureAutoCenterlines（默认 true），传 false 关闭；识别数据仍会返回' },
       centerlines: { type: 'array', items: CENTERLINE_SCHEMA, description: '视图中心线 [{view, from:[x,y], to:[x,y]}]：按视图 SVG 自身坐标（毫米）画细点划线；view 必须是本次 views 之一，from/to 不得重合；目录批量不支持' },
       callouts: { type: 'array', items: CALLOUT_SCHEMA, description: '件号锚定 [{numeral, point3d:[x,y,z], label?, model?}]；model 为所属零件下标，装配体下必填；目录批量不支持' },
       details: { type: 'array', items: DETAIL_SCHEMA, description: '局部放大视图 [{base, center:[x,y,z], radius_mm, scale?, reference?}]：把 base 视图上以模型坐标 center 为圆心、radius_mm 为半径的区域放大成独立视图；目录批量不支持' },
@@ -216,7 +219,7 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       const warnings: string[] = ['由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿']
       const figures = await renderStructureFigures(run, exec.signal)
       await applyViewLineStyles({ run, figures, warnings })
-      await applyViewCenterlines({ run, figures })
+      const centerlineStats = await applyViewCenterlines({ run, figures, warnings })
       // 标号放置的降级说明随 manifest 回来：脚本退回首选方向时那句话必须到调用方手上，
       // 否则「图面有标号」与「标号位置合规」会被混为一谈。
       for (const figure of figures) {
@@ -224,6 +227,9 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
           for (const note of view.warnings ?? []) {
             warnings.push(`图${figure.figureNumber} ${view.name}：${note}`)
           }
+        }
+        for (const note of figure.manifest.modelWarnings ?? []) {
+          warnings.push(`图${figure.figureNumber} 模型：${note}`)
         }
       }
       // 组件列表只派生一次，不随图数累加，否则每个索引条目会被其他图的组件重复污染。
@@ -284,10 +290,12 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         }
       }
       const assembly = structureAssembly(figures)
+      const cylinderSummary = summarizeCylinders(figures, centerlineStats, run.autoCenterlines)
       const result: GenerateStructureFigureOutput = {
         paths: figures.flatMap(figure => figure.paths),
         figures,
         ...(assembly === undefined ? {} : { assembly }),
+        ...(cylinderSummary === undefined ? {} : { cylinderSummary }),
         figureDescription,
         ...(layouts === undefined ? {} : { layouts }),
         numeralMap,
@@ -330,6 +338,8 @@ async function structureReuseKey(run: StructureReuseRun): Promise<string> {
       // 解析后的体例描边改变投影字节；进入复用键，体例变化时旧收据落空。
       strokeWidth: run.strokeWidth,
       hiddenLineStyle: run.hiddenLineStyle,
+      autoCenterlines: run.autoCenterlines,
+      cylinderDetection: 2,
       exploded: run.exploded,
       callouts: run.callouts,
       details: run.details,
@@ -488,22 +498,105 @@ function manifestViewNames(manifest: StructureManifest): string {
   return manifest.views.map(view => view.name).join('/')
 }
 
-function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layouts' | 'numeralMap' | 'warnings'>): { type: 'text'; text: string }[] {
+function roundMetric(value: number, digits: number): number {
+  const factor = 10 ** digits
+  return Math.round(value * factor) / factor
+}
+
+/** 无向规范化轴向量：保证相反方向的同一物理轴得到相同键。 */
+function canonicalAxis(axis: readonly number[]): number[] {
+  const rounded = axis.map(value => roundMetric(value, 6))
+  const first = rounded.find(value => Math.abs(value) > 1e-9)
+  return first !== undefined && first < 0 ? rounded.map(value => -value) : rounded
+}
+
+/**
+ * 跨视图按物理特征几何去重并生成可选摘要：仅当本次渲染的 manifest 至少一个视图带
+ * `cylinders` 字段时给出；旧录制 manifest 无该字段时返回 undefined，保持旧基线结果不变。
+ */
+function summarizeCylinders(
+  figures: readonly StructureFigureView[],
+  stats: { drawn: number; retried: number; skipped: number },
+  autoCenterlines: boolean,
+): GenerateStructureFigureOutput['cylinderSummary'] | undefined {
+  let hasDetectionData = false
+  const physical = new Map<string, StructureManifestCylinder>()
+  for (const figure of figures) {
+    for (const view of figure.manifest.views) {
+      if (view.cylinders === undefined) continue
+      hasDetectionData = true
+      for (const cylinder of view.cylinders) {
+        const modelPath = cylinder.model === null
+          ? null
+          : figure.manifest.modelPaths[cylinder.model]
+        const key = JSON.stringify([
+          figure.figureNumber,
+          cylinder.model,
+          modelPath,
+          canonicalAxis(cylinder.axis),
+          cylinder.center3d.map(value => roundMetric(value, 3)),
+          cylinder.axialRange.map(value => roundMetric(value, 3)),
+          roundMetric(cylinder.diameter, 3),
+        ])
+        if (!physical.has(key)) physical.set(key, cylinder)
+      }
+    }
+  }
+  if (!hasDetectionData) return undefined
+  const list = [...physical.values()]
+  const diameters = [...new Set(list.map(cylinder => roundMetric(cylinder.diameter, 3)))]
+    .sort((left, right) => left - right)
+  return {
+    autoCenterlines,
+    throughHoles: list.filter(cylinder => cylinder.role === 'through_hole').length,
+    blindHoles: list.filter(cylinder => cylinder.role === 'blind_hole').length,
+    shafts: list.filter(cylinder => cylinder.role === 'shaft').length,
+    diameters,
+    drawn: stats.drawn,
+    skipped: stats.skipped,
+    retried: stats.retried,
+  }
+}
+
+function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layouts' | 'numeralMap' | 'warnings' | 'cylinderSummary'>): { type: 'text'; text: string }[] {
+  const summary = value.cylinderSummary
   const lines = [
     `已生成结构线稿附图（${value.figures.length} 张图，${value.paths.length} 个视图）：`,
     ...value.figures.map(figure => `- 图${figure.figureNumber}（${manifestViewNames(figure.manifest)}）：${figure.paths.join('、')}`),
     '',
     value.figureDescription,
-    ...(value.layouts === undefined
-      ? []
-      : [
-        '',
-        '## 落版',
-        ...value.layouts.map(item =>
-          `- ${item.path}（${item.office}）：缩放 ${String(item.pageScale)}，图形 ${String(item.placedWidthMm)}×${String(item.placedHeightMm)} 毫米`),
-      ]),
-    ...(value.numeralMap.length > 0 ? ['', '## 参考标号', ...value.numeralMap.map(m => `- ${m.numeral} ${m.label}`.trimEnd())] : []),
-    ...warningSection(value.warnings),
   ]
+  if (summary !== undefined) {
+    const totalCylinders = summary.throughHoles + summary.blindHoles + summary.shafts
+    lines.push('', '## 圆柱特征')
+    if (totalCylinders === 0) {
+      lines.push('未识别到圆柱特征。')
+    } else {
+      const diameters = summary.diameters.map(value => `Ø${String(value)}`).join('、')
+      lines.push(
+        `共 ${String(totalCylinders)} 个：通孔 ${String(summary.throughHoles)}、`
+        + `盲孔 ${String(summary.blindHoles)}、轴 ${String(summary.shafts)}；直径 ${diameters}。`,
+      )
+    }
+    if (summary.autoCenterlines) {
+      lines.push(`自动中心线：绘制 ${String(summary.drawn)} 组，缩短 ${String(summary.retried)} 组，跳过 ${String(summary.skipped)} 组。`)
+    } else if (totalCylinders > 0) {
+      lines.push(`检测到 ${String(totalCylinders)} 个圆柱特征，未开启自动中心线。`)
+    }
+  }
+  if (value.layouts !== undefined) {
+    lines.push('', '## 落版')
+    for (const item of value.layouts) {
+      lines.push(
+        `- ${item.path}（${item.office}）：缩放 ${String(item.pageScale)}，`
+        + `图形 ${String(item.placedWidthMm)}×${String(item.placedHeightMm)} 毫米`,
+      )
+    }
+  }
+  if (value.numeralMap.length > 0) {
+    lines.push('', '## 参考标号')
+    for (const entry of value.numeralMap) lines.push(`- ${entry.numeral} ${entry.label}`.trimEnd())
+  }
+  lines.push(...warningSection(value.warnings))
   return [{ type: 'text', text: lines.join('\n') }]
 }

@@ -38,6 +38,9 @@ import type {
   StructureRenderPort,
   StructureRenderSpec,
 } from './freecad-renderer.ts'
+import { resolveAutoViewCenterlines } from './structure-auto-centerlines.ts'
+import type { AutoCenterlineCylinder } from './structure-auto-centerlines.ts'
+import type { StructureCenterline } from './structure-svg-postprocess.ts'
 import type { ResolvedStyle } from './primitives/drawing-style.ts'
 import type {
   AssemblyPayload,
@@ -53,6 +56,7 @@ export type FreeCadManifestView = {
   readonly anchors: readonly FreeCadManifestAnchor[]
   readonly warnings?: readonly string[]
   readonly pathOwners?: readonly (number | null)[]
+  readonly cylinders?: readonly AutoCenterlineCylinder[]
   readonly base?: string
   readonly center3d?: readonly number[]
   readonly radiusMm?: number
@@ -76,6 +80,7 @@ export type FreeCadStructureManifest = {
   readonly modelPaths: readonly string[]
   readonly generator?: string
   readonly views: readonly FreeCadManifestView[]
+  readonly modelWarnings?: readonly string[]
 }
 
 /** 正式求解请求。 */
@@ -200,6 +205,7 @@ function parseManifest(text: string): FreeCadStructureManifest {
     }
     return entry
   })
+  const modelWarnings = parseManifestModelWarnings(parsed['modelWarnings'])
   const views = parsed['views'].map((entry, index): FreeCadManifestView => {
     const where = `FreeCAD manifest views[${String(index)}]`
     if (!isRecord(entry)) throw new FigureSolverError('render-failed', `${where} 必须是对象`)
@@ -264,6 +270,7 @@ function parseManifest(text: string): FreeCadStructureManifest {
         if (typeof warning !== 'string') throw new FigureSolverError('render-failed', `${where} 的 warnings 必须是字符串数组`)
         return warning
       })
+    const cylinders = parseManifestCylinders(entry['cylinders'], where)
     return {
       name,
       kind,
@@ -271,13 +278,89 @@ function parseManifest(text: string): FreeCadStructureManifest {
       anchors,
       ...(warnings === undefined ? {} : { warnings }),
       ...(pathOwners === undefined ? {} : { pathOwners }),
+      ...(cylinders === undefined ? {} : { cylinders }),
       ...(typeof entry['base'] === 'string' ? { base: entry['base'] } : {}),
       ...(typeof entry['reference'] === 'string' ? { reference: entry['reference'] } : {}),
       ...(finite(entry['scale']) === undefined ? {} : { scale: finite(entry['scale']) as number }),
       ...(finite(entry['radiusMm']) === undefined ? {} : { radiusMm: finite(entry['radiusMm']) as number }),
     }
   })
-  return { figureNumber, modelPaths, views }
+  return {
+    figureNumber,
+    modelPaths,
+    ...(modelWarnings === undefined ? {} : { modelWarnings }),
+    views,
+  }
+}
+
+/** 读取并校验 manifest 中可选的模型预检说明（旧 manifest 缺省返回 undefined）。 */
+function parseManifestModelWarnings(raw: unknown): readonly string[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) throw new FigureSolverError('render-failed', 'FreeCAD manifest 的 modelWarnings 必须是数组')
+  return raw.map((warning) => {
+    if (typeof warning !== 'string') throw new FigureSolverError('render-failed', 'FreeCAD manifest 的 modelWarnings 必须是字符串数组')
+    return warning
+  })
+}
+
+/** 读取并校验 manifest 中可选的圆柱识别数据（旧 manifest 缺省返回 undefined）。 */
+function parseManifestCylinders(raw: unknown, where: string): readonly AutoCenterlineCylinder[] | undefined {
+  if (raw === undefined) return undefined
+  const base = `${where}.cylinders`
+  if (!Array.isArray(raw)) throw new FigureSolverError('render-failed', `${base} 必须是数组`)
+  return raw.map((entry, index): AutoCenterlineCylinder => {
+    const item = `${base}[${String(index)}]`
+    if (!isRecord(entry)) throw new FigureSolverError('render-failed', `${item} 必须是对象`)
+    const featureId = entry['featureId']
+    const role = entry['role']
+    const diameter = finite(entry['diameter'])
+    if (typeof featureId !== 'string' || featureId === '') {
+      throw new FigureSolverError('render-failed', `${item} 缺少 featureId`)
+    }
+    if (role !== 'through_hole' && role !== 'blind_hole' && role !== 'shaft') {
+      throw new FigureSolverError('render-failed', `${item} 的 role 非法`)
+    }
+    if (diameter === undefined || diameter <= 0) {
+      throw new FigureSolverError('render-failed', `${item} 的 diameter 非法`)
+    }
+    const readPoint = (value: unknown, label: string): readonly [number, number] | null => {
+      if (value === null) return null
+      const pair = readPair(value)
+      if (pair === undefined) throw new FigureSolverError('render-failed', `${item} 的 ${label} 必须是 null 或两个有限数`)
+      return pair
+    }
+    const center2d = readPoint(entry['center2d'], 'center2d')
+    const axis2d = readPoint(entry['axis2d'], 'axis2d')
+    const readLines = (
+      value: unknown,
+      label: string,
+    ): readonly { readonly from: readonly [number, number]; readonly to: readonly [number, number] }[] => {
+      if (!Array.isArray(value)) throw new FigureSolverError('render-failed', `${item} 的 ${label} 必须是数组`)
+      return value.map((line, lineIndex) => {
+        if (!isRecord(line)) throw new FigureSolverError('render-failed', `${item}.${label}[${String(lineIndex)}] 必须是对象`)
+        const from = readPair(line['from'])
+        const to = readPair(line['to'])
+        if (from === undefined || to === undefined) {
+          throw new FigureSolverError('render-failed', `${item}.${label}[${String(lineIndex)}] 的 from/to 必须是两个有限数`)
+        }
+        return { from, to }
+      })
+    }
+    const visible = entry['visibleInView']
+    if (visible !== undefined && typeof visible !== 'boolean') {
+      throw new FigureSolverError('render-failed', `${item} 的 visibleInView 必须是布尔值`)
+    }
+    return {
+      featureId,
+      role,
+      center2d,
+      axis2d,
+      diameter,
+      centerlines: readLines(entry['centerlines'], 'centerlines'),
+      retryCenterlines: readLines(entry['retryCenterlines'], 'retryCenterlines'),
+      ...(visible === undefined ? {} : { visibleInView: visible }),
+    }
+  })
 }
 
 /** 计算视图在共享画布上的网格位置。 */
@@ -671,6 +754,8 @@ export async function solveFreeCadProjection(
     strokeWidth: input.style.style.lineWidthsMm.outline,
     thinStrokeWidth: input.style.style.lineWidthsMm.thin,
     ...(payload.exploded === undefined ? {} : { exploded: payload.exploded }),
+    autoCenterlines: payload.autoCenterlines === true,
+    detectCylinders: true,
     details: payload.details.map(detail => ({
       base: detail.base,
       center: [detail.center[0] as number, detail.center[1] as number, detail.center[2] as number],
@@ -737,6 +822,9 @@ export async function solveFreeCadProjection(
   const layout = layoutViews(manifest.views)
   const elements: Geometry[] = []
   const warnings: string[] = []
+  for (const warning of manifest.modelWarnings ?? []) {
+    warnings.push(`图${String(figure.number)} 模型：${warning}`)
+  }
   const anchors: GeometryAnchor[] = []
   let detailIndex = 0
   for (const [viewIndex, manifestView] of manifest.views.entries()) {
@@ -769,6 +857,32 @@ export async function solveFreeCadProjection(
     const svgText = await readFile(svgPath, 'utf8').catch((error: unknown) => {
       throw new FigureSolverError('render-failed', `FreeCAD 视图 SVG 不可读（${svgPath}）：${errorMessage(error)}`)
     })
+    const manualCenterlines: StructureCenterline[] = manifestView.kind !== 'view'
+      ? []
+      : payload.centerlines
+        .filter(line => line.view === manifestView.name)
+        .map(line => ({
+          from: [line.from[0], line.from[1]] as [number, number],
+          to: [line.to[0], line.to[1]] as [number, number],
+        }))
+    const cylinders = manifestView.cylinders ?? []
+    let acceptedAutoLines: StructureCenterline[] = []
+    if (manifestView.kind === 'view'
+      && payload.exploded !== true
+      && cylinders.length > 0) {
+      const autoCenterlines = resolveAutoViewCenterlines({
+        svg: svgText,
+        figureNumber: figure.number,
+        viewName: manifestView.name,
+        viewKind: manifestView.kind,
+        exploded: false,
+        cylinders,
+        manualCenterlines,
+        autoCenterlines: payload.autoCenterlines === true,
+      })
+      warnings.push(...autoCenterlines.warnings)
+      acceptedAutoLines = autoCenterlines.accepted
+    }
     const offsetX = -manifestView.bbox[0] + placement.x
     const offsetY = -manifestView.bbox[1] + placement.y
     const primitives = parseViewSvg(svgText, offsetX, offsetY)
@@ -797,30 +911,32 @@ export async function solveFreeCadProjection(
       })
       elements.push(element)
     }
+    const centerlineElement = (line: { readonly from: readonly [number, number]; readonly to: readonly [number, number] }): Geometry => ({
+      id: `geom:${String(figure.id)}:${String(elements.length)}`,
+      owner: { kind: 'view', id: viewId },
+      viewId,
+      role: 'centerline',
+      shape: {
+        kind: 'line',
+        from: {
+          xMm: line.from[0] + offsetX,
+          yMm: line.from[1] + offsetY,
+        },
+        to: {
+          xMm: line.to[0] + offsetX,
+          yMm: line.to[1] + offsetY,
+        },
+      },
+      appearance: { stylePointer: '/lineWidthsMm/thin' },
+      fill: 'none',
+      lineStyle: 'dash-dot',
+      visibility: 'visible',
+    })
     for (const line of payload.centerlines) {
       if (line.view !== manifestView.name || manifestView.kind !== 'view') continue
-      elements.push({
-        id: `geom:${String(figure.id)}:${String(elements.length)}`,
-        owner: { kind: 'view', id: viewId },
-        viewId,
-        role: 'centerline',
-        shape: {
-          kind: 'line',
-          from: {
-            xMm: line.from[0] + offsetX,
-            yMm: line.from[1] + offsetY,
-          },
-          to: {
-            xMm: line.to[0] + offsetX,
-            yMm: line.to[1] + offsetY,
-          },
-        },
-        appearance: { stylePointer: '/lineWidthsMm/thin' },
-        fill: 'none',
-        lineStyle: 'dash-dot',
-        visibility: 'visible',
-      })
+      elements.push(centerlineElement(line))
     }
+    for (const line of acceptedAutoLines) elements.push(centerlineElement(line))
     if (manifestView.anchors.length > 0) {
       const facts = manifestView.anchors.map((anchor) => {
         const calloutIndex = anchor.callout

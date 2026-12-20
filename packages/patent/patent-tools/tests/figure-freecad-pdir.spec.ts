@@ -229,6 +229,144 @@ describe('FreeCAD PDIR solve units', () => {
     expect(detailLabel).toMatchObject({ textAnchor: 'start', shape: { kind: 'text', text: '&' } })
   })
 
+  it('emits automatic centerline geometry from manifest cylinders when the payload enables it', async () => {
+    const cylinder = {
+      featureId: 'm0-c1',
+      model: 0,
+      role: 'through_hole',
+      axis: [0, 0, 1],
+      center3d: [0, 0, 4],
+      diameter: 10,
+      axialLength: 8,
+      axialRange: [-4, 4],
+      center2d: [25, 20],
+      axis2d: null,
+      centerlines: [
+        { from: [16, 20], to: [34, 20] },
+        { from: [25, 11], to: [25, 29] },
+      ],
+      retryCenterlines: [
+        { from: [18, 20], to: [32, 20] },
+        { from: [25, 13], to: [25, 27] },
+      ],
+      visibleInView: true,
+    }
+    const manifest = {
+      figureNumber: 1,
+      modelPaths: ['/m/a.step'],
+      views: [{
+        name: 'front',
+        kind: 'view',
+        bbox: [0, 0, 50, 40],
+        anchors: [],
+        cylinders: [cylinder],
+      }],
+    }
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 40" width="50mm" height="40mm">',
+      '<g fill="none" stroke="#000000" stroke-width="0.7"><path d="M 5 5 L 45 5"/></g>',
+      '</svg>',
+    ].join('')
+    let captured: StructureRenderSpec | undefined
+    const enabledPdir = structurePdir({ views: ['front'], callouts: [], auto_centerlines: true })
+    const enabled = await solveFreeCadProjection(solveInput(
+      enabledPdir,
+      portOf({ manifest, files: { 'fig1_front.svg': svg }, onRender: (spec) => { captured = spec } }),
+    ))
+    expect(captured?.autoCenterlines).toBe(true)
+    expect(captured?.detectCylinders).toBe(true)
+    const autoCenterlines = enabled.geometry.elements.filter(element => element.role === 'centerline')
+    expect(autoCenterlines).toHaveLength(2)
+    expect(autoCenterlines.every(element => element.lineStyle === 'dash-dot')).toBe(true)
+
+    let legacyCaptured: StructureRenderSpec | undefined
+    const legacyPdir = structurePdir({ views: ['front'], callouts: [] })
+    const legacy = await solveFreeCadProjection(solveInput(
+      legacyPdir,
+      portOf({ manifest, files: { 'fig1_front.svg': svg }, onRender: (spec) => { legacyCaptured = spec } }),
+    ))
+    expect(legacyCaptured?.autoCenterlines).toBe(false)
+    expect(legacy.geometry.elements.some(element => element.role === 'centerline')).toBe(false)
+  })
+
+  const VALID_CYLINDER = {
+    featureId: 'm0-c1',
+    model: 0,
+    role: 'through_hole',
+    axis: [0, 0, 1],
+    center3d: [0, 0, 4],
+    diameter: 10,
+    axialLength: 8,
+    axialRange: [-4, 4],
+    center2d: [16, 20],
+    axis2d: null,
+    centerlines: [{ from: [7, 20], to: [25, 20] }],
+    retryCenterlines: [{ from: [9, 20], to: [23, 20] }],
+    visibleInView: true,
+  }
+
+  const CYLINDER_SVG = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 40" width="50mm" height="40mm">',
+    '<g fill="none" stroke="#000000" stroke-width="0.7"><path d="M 5 5 L 45 5"/></g>',
+    '</svg>',
+  ].join('')
+
+  function manifestWithCylinders(cylinders: unknown): Record<string, unknown> {
+    return {
+      figureNumber: 1,
+      modelPaths: ['/m/a.step'],
+      views: [{
+        name: 'front',
+        kind: 'view',
+        bbox: [0, 0, 50, 40],
+        anchors: [],
+        cylinders,
+      }],
+    }
+  }
+
+  it('accepts blind_hole/shaft roles and omitted visibleInView in manifest cylinders', async () => {
+    const pdir = structurePdir({ views: ['front'], callouts: [], auto_centerlines: true })
+    const blind = { ...VALID_CYLINDER, featureId: 'm0-c1', role: 'blind_hole' }
+    const shaft = { ...VALID_CYLINDER, featureId: 'm0-c2', role: 'shaft', center2d: [34, 20] }
+    const withoutVisible = Object.fromEntries(Object.entries(shaft).filter(([key]) => key !== 'visibleInView'))
+    const result = await solveFreeCadProjection(solveInput(
+      pdir,
+      portOf({
+        manifest: manifestWithCylinders([blind, withoutVisible]),
+        files: { 'fig1_front.svg': CYLINDER_SVG },
+      }),
+    ))
+    expect(result.geometry.elements.filter(element => element.role === 'centerline')).toHaveLength(2)
+  })
+
+  it.each([
+    ['cylinders 非数组', {}, 'cylinders 必须是数组'],
+    ['条目非对象', [null], '必须是对象'],
+    ['featureId 非字符串', [{ ...VALID_CYLINDER, featureId: 1 }], '缺少 featureId'],
+    ['featureId 为空', [{ ...VALID_CYLINDER, featureId: '' }], '缺少 featureId'],
+    ['role 非法', [{ ...VALID_CYLINDER, role: 'cone' }], 'role 非法'],
+    ['diameter 非数', [{ ...VALID_CYLINDER, diameter: 'x' }], 'diameter 非法'],
+    ['diameter 非正', [{ ...VALID_CYLINDER, diameter: 0 }], 'diameter 非法'],
+    ['center2d 非法', [{ ...VALID_CYLINDER, center2d: [1] }], 'center2d 必须是 null 或两个有限数'],
+    ['axis2d 非法', [{ ...VALID_CYLINDER, axis2d: 'x' }], 'axis2d 必须是 null 或两个有限数'],
+    ['centerlines 非数组', [{ ...VALID_CYLINDER, centerlines: 'x' }], 'centerlines 必须是数组'],
+    ['retryCenterlines 非数组', [{ ...VALID_CYLINDER, retryCenterlines: 'x' }], 'retryCenterlines 必须是数组'],
+    ['centerline 条目非对象', [{ ...VALID_CYLINDER, centerlines: [null] }], 'centerlines[0] 必须是对象'],
+    ['centerline from 非法', [{ ...VALID_CYLINDER, centerlines: [{ from: [1], to: [2, 2] }] }], 'from/to 必须是两个有限数'],
+    ['centerline to 非法', [{ ...VALID_CYLINDER, centerlines: [{ from: [1, 1], to: [2] }] }], 'from/to 必须是两个有限数'],
+    ['visibleInView 非法', [{ ...VALID_CYLINDER, visibleInView: 'yes' }], 'visibleInView 必须是布尔值'],
+  ])('manifest cylinders 校验失败：%s', async (_label, cylinders, needle) => {
+    const pdir = structurePdir({ views: ['front'], callouts: [] })
+    await expect(solveFreeCadProjection(solveInput(
+      pdir,
+      portOf({
+        manifest: manifestWithCylinders(cylinders),
+        files: { 'fig1_front.svg': CYLINDER_SVG },
+      }),
+    ))).rejects.toThrow(needle)
+  })
+
   it('handles 3-view grid layout, default views, omitted path owners and unclosed text nodes', async () => {
     const threeViews = structurePdir({ views: ['front', 'top', 'right'] })
     const views = ['front', 'top', 'right'].map(name => ({
@@ -392,6 +530,8 @@ describe('FreeCAD PDIR solve units', () => {
       [mutate((_m, v) => { v['pathOwners'] = [-1] }), /pathOwners 条目非法/u],
       [mutate((_m, v) => { v['warnings'] = 'x' }), /warnings 必须是数组/u],
       [mutate((_m, v) => { v['warnings'] = [1] }), /warnings 必须是字符串数组/u],
+      [mutate((m) => { m['modelWarnings'] = 'x' }), /modelWarnings 必须是数组/u],
+      [mutate((m) => { m['modelWarnings'] = ['ok', 1] }), /modelWarnings 必须是字符串数组/u],
     ]
     for (const [raw, pattern] of cases) {
       await expect(solveManifest(raw)).rejects.toThrow(pattern)
@@ -403,6 +543,20 @@ describe('FreeCAD PDIR solve units', () => {
       anchor['visibility'] = 'unknown'
     })
     await expect(solveManifest(ignoredFields)).resolves.toBeDefined()
+  })
+
+  it('merges manifest modelWarnings into solve warnings', async () => {
+    const manifest = baseManifest()
+    manifest['modelWarnings'] = ['/m/a.step 含 1 个未闭合壳，投影结果可能不完整']
+    const result = await solveManifest(manifest)
+    expect(result.warnings).toContain('图1 模型：/m/a.step 含 1 个未闭合壳，投影结果可能不完整')
+    expect(result.manifest.modelWarnings).toEqual(['/m/a.step 含 1 个未闭合壳，投影结果可能不完整'])
+  })
+
+  it('accepts manifests without modelWarnings (older script output)', async () => {
+    const result = await solveManifest(baseManifest())
+    expect(result.manifest.modelWarnings).toBeUndefined()
+    expect(result.warnings.some(warning => warning.startsWith('图1 模型：'))).toBe(false)
   })
 
   it('rejects malformed SVG content and path owner count mismatches', async () => {
@@ -1001,5 +1155,94 @@ describe('FreeCAD PDIR solve units', () => {
       figure_input: circuitPath,
     }, { signal: new AbortController().signal } as never) as { capabilities: { solvable: { available: boolean } } }
     expect(circuitCap.capabilities.solvable.available).toBe(true)
+  })
+
+  it('resolves auto_centerlines from Config into the PDIR payload and passes it to the FreeCAD render spec', async () => {
+    const root = tempDir()
+    const model = join(root, 'a.step')
+    writeFileSync(model, 'step-a')
+    const caseDir = join(root, 'auto-case')
+    mkdirSync(caseDir, { recursive: true })
+    const baseInput = {
+      figure_type: 'mechanical.structure',
+      figure_number: 1,
+      model_path: model,
+      views: ['front'],
+      callouts: [{ numeral: '1', label: '壳体', model: 0 }],
+    }
+    const inputPath = join(root, 'structure.json')
+    writeFileSync(inputPath, JSON.stringify(baseInput), 'utf8')
+    const inputFalsePath = join(root, 'structure-false.json')
+    writeFileSync(inputFalsePath, JSON.stringify({ ...baseInput, auto_centerlines: false }), 'utf8')
+    const specificationText = '## 具体实施方式\n\n壳体1与弹簧2连接。'
+    const specPath = join(root, 'spec.md')
+    writeFileSync(specPath, specificationText, 'utf8')
+    const approvals = {
+      verify: async (request: { receiptRef: string }) => ({
+        receiptRef: request.receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      }),
+    }
+    const receiptRef = `figure_review@${'d'.repeat(64)}`
+    const captured: StructureRenderSpec[] = []
+    const port: StructureRenderPort = async (spec) => {
+      captured.push(spec)
+      mkdirSync(spec.outputDir, { recursive: true })
+      const manifestPath = join(spec.outputDir, 'manifest.json')
+      const views = spec.views.map(name => ({ name, kind: 'view', bbox: [0, 0, 20, 20], anchors: [], pathOwners: [0] }))
+      writeFileSync(manifestPath, JSON.stringify({
+        figureNumber: spec.figureNumber,
+        modelPaths: [...spec.modelPaths],
+        generator: 'freecad-structure',
+        views,
+      }), 'utf8')
+      for (const view of views) {
+        writeFileSync(join(spec.outputDir, `fig${String(spec.figureNumber)}_${view.name}.svg`), '<svg><path d="M 0 0 L 1 1"/></svg>', 'utf8')
+      }
+      return { ok: true, manifestPath }
+    }
+    const toolWith = (autoCenterlines: boolean) => createBuildPdirFigureArtifactTool({
+      cwd: root,
+      workRoot: root,
+      outputDir: join(root, `out-${String(autoCenterlines)}`),
+      config: { structureFigureAutoCenterlines: autoCenterlines },
+      approvals: () => approvals,
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      mechanicalStructureEnabled: true,
+      mechanicalReady: () => true,
+      renderStructure: port,
+    })
+    const exec = { signal: new AbortController().signal } as never
+    const preparedDefault = await toolWith(true).execute({
+      action: 'prepare', case_id: 'auto-case', figure_input: inputPath, specification: specPath,
+    }, exec) as { semanticDigest: string }
+    const preparedFalse = await toolWith(false).execute({
+      action: 'prepare', case_id: 'auto-case', figure_input: inputPath, specification: specPath,
+    }, exec) as { semanticDigest: string }
+    const preparedExplicitFalse = await toolWith(true).execute({
+      action: 'prepare', case_id: 'auto-case', figure_input: inputFalsePath, specification: specPath,
+    }, exec) as { semanticDigest: string }
+    expect(preparedDefault.semanticDigest).not.toBe(preparedFalse.semanticDigest)
+    expect(preparedFalse.semanticDigest).toBe(preparedExplicitFalse.semanticDigest)
+
+    await toolWith(true).execute({
+      action: 'build',
+      case_id: 'auto-case',
+      figure_input: inputPath,
+      specification: specPath,
+      semantic_receipt_ref: receiptRef,
+    }, exec)
+    expect(captured.at(-1)?.autoCenterlines).toBe(true)
+    expect(captured.at(-1)?.detectCylinders).toBe(true)
+    await toolWith(false).execute({
+      action: 'build',
+      case_id: 'auto-case',
+      figure_input: inputPath,
+      specification: specPath,
+      semantic_receipt_ref: receiptRef,
+    }, exec)
+    expect(captured.at(-1)?.autoCenterlines).toBe(false)
+    expect(captured.at(-1)?.detectCylinders).toBe(true)
   })
 })

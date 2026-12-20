@@ -376,7 +376,7 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
         figure_type: 'cross_section',
         sections: {
           parts: [{ outline: [[0, 0], [40, 0], [40, 20], [0, 20]], hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' } }],
-          labels: [{ text: '1', at: [44, 10], from: [40, 10] }],
+          labels: [{ text: '1', at: [44, 15], from: [40, 15] }],
           centerlines: [{ from: [-4, 10], to: [40, 10] }],
           label_font_size_mm: 5,
         },
@@ -603,7 +603,7 @@ describe('generate_patent_figure：剖视图的引线标号、中心线、字号
         target_office: 'cnipa',
         sections: {
           parts: [{ outline: [[0, 0], [60, 0], [60, 24], [0, 24]], label: '1', hatch: { angle_deg: 45, spacing_mm: 3, direction: 'forward' } }],
-          labels: [{ text: '2', at: [72, 32], from: [60, 12] }],
+          labels: [{ text: '2', at: [72, 32], from: [60, 16] }],
           centerlines: [{ from: [-6, 12], to: [66, 12] }],
         },
       }, 's12')

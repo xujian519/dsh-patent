@@ -123,6 +123,10 @@ export type StructureScriptParams = {
   strokeWidth?: number
   /** 引线与细线宽度（毫米）；缺省沿用 strokeWidth。 */
   thinStrokeWidth?: number
+  /** 是否识别圆柱特征并写入 manifest（缺省 false；工具与 PDIR 链路显式传 true）。 */
+  detectCylinders?: boolean | undefined
+  /** 解析后的自动中心线开关；首版由 TS 后处理决定画线，脚本只接收留作后续扩展。 */
+  autoCenterlines?: boolean | undefined
 }
 
 /** 单个视图的 [Direction(x,y,z), XDirection(x,y,z)] 朝向对。 */
@@ -234,6 +238,8 @@ type ScriptPayload = {
   strokeWidth: number
   thinStrokeWidth: number
   edgeSamples: number
+  detectCylinders: boolean
+  autoCenterlines: boolean
   terminal: {
     style: 'none' | 'dot' | 'arrow'
     dotDiameterMm: number
@@ -324,6 +330,8 @@ export function buildStructureScript(params: StructureScriptParams): string {
     strokeWidth: params.strokeWidth ?? STRUCTURE_STROKE_WIDTH,
     thinStrokeWidth: params.thinStrokeWidth ?? params.strokeWidth ?? STRUCTURE_STROKE_WIDTH,
     edgeSamples: STRUCTURE_EDGE_SAMPLES,
+    detectCylinders: params.detectCylinders === true,
+    autoCenterlines: params.autoCenterlines === true,
     terminal: {
       // 结构线稿是三维投影，没有材料区域；只有图型的 default 规则适用。
       style: MECHANICAL_TERMINAL_RULE.default,

@@ -85,3 +85,11 @@ describe('Config 引线标号净距', () => {
     expect(() => Config({ figureLeaderLabelGapToleranceMm: -0.1 })).toThrow()
   })
 })
+
+describe('Config 结构线稿自动中心线', () => {
+  it('默认开启，显式 false 可全局关闭', () => {
+    expect(Config({}).structureFigureAutoCenterlines).toBe(true)
+    expect(Config({ structureFigureAutoCenterlines: false }).structureFigureAutoCenterlines).toBe(false)
+    expect(Config({ structureFigureAutoCenterlines: true }).structureFigureAutoCenterlines).toBe(true)
+  })
+})

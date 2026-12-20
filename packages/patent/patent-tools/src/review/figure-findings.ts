@@ -81,6 +81,8 @@ const RENDER_CHECK_RULES = {
   'text-crossed-by-line': { severity: 'warning', rule: 'figure-render-text-crossed' },
   'text-clearance': { severity: 'warning', rule: 'figure-render-text-clearance' },
   'centerline-covered': { severity: 'warning', rule: 'figure-render-centerline-covered' },
+  'centerline-crosses-leader': { severity: 'warning', rule: 'figure-render-centerline-crosses-leader' },
+  'centerline-overlap': { severity: 'warning', rule: 'figure-render-centerline-overlap' },
   'hatch-orientation-collision': { severity: 'warning', rule: 'figure-render-hatch-collision' },
   'element-overlap': { severity: 'warning', rule: 'figure-render-element-overlap' },
   'figure-hierarchy': { severity: 'warning', rule: 'figure-render-hierarchy' },

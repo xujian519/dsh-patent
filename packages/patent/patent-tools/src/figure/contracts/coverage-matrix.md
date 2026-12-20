@@ -212,6 +212,7 @@
 | `line_width_mm` | `PDIR-S payload.structure.lineWidthMm` | `preserve` | `n/a` | 可见线线宽档位 |
 | `hidden_line_style` | `PDIR-S payload.structure.hiddenLineStyle` | `preserve` | `n/a` | solid 或 dashed |
 | `exploded` | `PDIR-S payload.structure.exploded` | `preserve` | `n/a` | 分解图 |
+| `auto_centerlines` | `PDIR-S payload.structure.autoCenterlines` | `expand` | `n/a` | 缺省取部署 `structureFigureAutoCenterlines`（默认 true），编译时写入显式布尔值 |
 | `callouts` | `PDIR-S payload.structure.callouts` | `preserve` | `preserve` | 件号顺序即组件顺序 |
 | `callouts[].numeral` | `PDIR-S component.numeral` | `input` | `n/a` | 阿拉伯数字 |
 | `callouts[].label` | `PDIR-S component.name` | `preserve` | `n/a` | 只进标号表，不进图面 |
@@ -239,6 +240,7 @@
 | `line_width_mm` | `PDIR-S payload.assembly.lineWidthMm` | `preserve` | `n/a` | 可见线线宽档位 |
 | `hidden_line_style` | `PDIR-S payload.assembly.hiddenLineStyle` | `preserve` | `n/a` | solid 或 dashed |
 | `exploded` | `PDIR-S payload.assembly.exploded` | `preserve` | `n/a` | 分解图 |
+| `auto_centerlines` | `PDIR-S payload.assembly.autoCenterlines` | `expand` | `n/a` | 缺省取部署 `structureFigureAutoCenterlines`（默认 true），编译时写入显式布尔值 |
 | `callouts` | `PDIR-S payload.assembly.callouts` | `preserve` | `preserve` | 件号顺序即组件顺序 |
 | `callouts[].numeral` | `PDIR-S component.numeral` | `input` | `n/a` | 阿拉伯数字 |
 | `callouts[].label` | `PDIR-S component.name` | `preserve` | `n/a` | 只进标号表，不进图面 |

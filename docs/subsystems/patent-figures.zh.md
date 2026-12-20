@@ -22,10 +22,14 @@
 1. **输入** —— 结构化块、矢量几何或原始 DOT；`panels` 生成共享标号系列的多张面板。
 2. **渲染** —— Graphviz 走内置 WASM 引擎或 `dot` 子进程；矢量图型直接构建 SVG 片段。
 3. **落版** —— `buildSubmissionPage`、`buildFigureSheet` 与 `buildAbstractFigure` 共用 `figure/figure-layout`，区分图形本体、主图页和摘要视图。每个结果记录角色、页面策略（`single-page`、`packed-sheet`、`document-one-per-page` 或 `abstract-box`）、旋转、图号角色（`page`、`in-image` 或 `none`）、纸张与可用区尺寸、偏移、实际嵌入尺寸、原图引用 `sourceRef` 与 `layoutDigest`；同一图形本体用于主图页和摘要视图时 `sourceRef` 相同，各版式的布局摘要不同。已落版的主图页或摘要视图再作为图形本体传入会被拒绝，避免双重缩放、重复图号与裁边；横长图与超高图按旋转后的占位等比适配，`assemble_patent_figures` 的 `rotate_deg` 沿用同一套旋转规则。
-4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉与可选的线宽代理。剖面线碰撞按 `data-dsh-hatch-group` 只归并同一零件的轮廓、孔环与共用 `part_group` 的轮廓，没有共享 `part_group` 的不同零件即使剖面线参数相同也各自成组；标了 `data-dsh-role="centerline"` 的线段不参与剖面线识别。两个生成工具把每张复核过的落版 SVG 以 `{ path, checkedSvgSha256 }` 记进 `checkedSvgs`，哈希取落版之后、文字转路径之前；复核被跳过或未执行时不写条目，`checkedSvgs` 缺失或为空都不等于通过。
+4. **渲染复核** —— `checkFigureRendering` 量测穿字、净距、叠压、剖面线冲突、越界、字高、引线交叉、中心线与引线/端子相交与共线重叠，以及可选的线宽代理。剖面线碰撞按 `data-dsh-hatch-group` 只归并同一零件的轮廓、孔环与共用 `part_group` 的轮廓，没有共享 `part_group` 的不同零件即使剖面线参数相同也各自成组；标了 `data-dsh-role="centerline"` 的线段不参与剖面线识别。两个生成工具把每张复核过的落版 SVG 以 `{ path, checkedSvgSha256 }` 记进 `checkedSvgs`，哈希取落版之后、文字转路径之前；复核被跳过或未执行时不写条目，`checkedSvgs` 缺失或为空都不等于通过。
 5. **文字转路径** —— 开启 `figureTextToPath` 时由 Inkscape 把 `<text>` 换成轮廓，图号 metadata 随图保留。
 6. **导出** —— 宿主提供导出端口时，由 Inkscape 从落版 SVG 导出 png/pdf。
 7. **文档** —— 成文通道把 SVG 栅格化后嵌入 DOCX 的模板实际版心（纸张尺寸减页边距），不再用固定宽度：超高图按可用高度收缩，横长图不越出可用宽度。每条落版记录带 `role`、`page_policy: document-one-per-page`（拼版路径保持 `packed-sheet`）、`caption_role`、旋转、纸张/可用区/占位毫米、`source_ref` 与 `layout_digest`；同一幅图同时进主图与摘要时共用 `source_ref` 且布局摘要不同，旧引擎缺少落版记录的报告保持可读。页码由文档层提供。
+
+## 预览闭环
+
+`preview_patent_figure` 在不引入浏览器依赖的前提下闭合 SVG 预览闭环：读取已生成或已交付的 SVG，按其它 SVG 输入同一安全校验检查后，解析根元素画布宽高并折算为毫米后换算 `dpi = width × 25.4 / widthMm`（`width` 默认 1200 像素；派生栅格高于 8192 px 或总像素超过 3200 万时拒绝，导出的 PNG 超过 32 MiB 时按超限失败），经宿主 Inkscape 导出端口（`--export-area-page`）写到目标同目录的临时 PNG，再原子 rename 为 `<stem>.preview.png` 或工作区内的显式 `png_path`，源 SVG 始终不被写入。顶层像素尺寸与字节数描述实际导出的 PNG 文件；当前会话模型声明 `image` 输入模态时，PNG 经附件服务入库并与文本一起作为图片内容块返回，其附件原样使用服务返回的规范化引用。文本模型、缺少模型路由或附件服务不可用时保留 PNG，在结果中写明原因与 `analyze_patent_figure`/有图像模态模型的查看指引而不失败；缺少 Inkscape 或 subprocess 报 `setup_required` 并给出预览专用安装引导，取消映射为 `tool_aborted`，失败或取消只删除尚未 rename 的临时 PNG，已有目标保持原样。
 
 ## 库入口
 
@@ -81,7 +85,7 @@
 
 渲染门禁走同一套投影：`blocking` 发现判渲染检查 `failed`，`advisory` 发现不改变状态，任一 `not-measured` 记为评估缺口并把检查判为 `not_assessed`；`manual` 发现同样不计通过。调用方只读门禁的 `status`，原始发现与评估缺口用于解释结论。
 
-`verify_patent_figure` 是唯一的报告源。`generate_patent_figure` 与 `generate_structure_figure` 只保留同一份发现上的 strict fail-fast 开关，不返回渲染报告。共用码表在 `figure/render-finding.ts`，`figure-render-findings.spec.ts` 守卫其完整性。阻断级渲染发现与 `not-measured` 在 strict 下使生成失败；提示级渲染发现（`leader-angle`、`leader-over-hatch`、`sheet-underfill`）在生成侧只报告，因为它们是提示级；`figure-hierarchy` 需要 `claims` 与层级一起判断；`font-below-minimum` 只在 verify 请求字高下限时产生；四条交付复核发现在生成侧也只报告，因为 `delivery_review` 只在 verify 中运行。verify 的 `text_clearance_mm` 缺省为 1.5 毫米，生成按图型取净距，因此方框图可能在 0.5 毫米下通过生成、却在 1.5 毫米的 verify 中被报出；需要同口径比较时传入相同值。
+`verify_patent_figure` 是唯一的报告源。`generate_patent_figure` 与 `generate_structure_figure` 只保留同一份发现上的 strict fail-fast 开关，不返回渲染报告。共用码表在 `figure/render-finding.ts`，`figure-render-findings.spec.ts` 守卫其完整性。阻断级渲染发现与 `not-measured` 在 strict 下使生成失败；`centerline-crosses-leader` 报告带中心线角色的线段穿过引线或端子，`centerline-overlap` 报告中心线与非常规中心线的描边线段共线重叠超过 0.2 毫米；提示级渲染发现（`leader-angle`、`leader-over-hatch`、`sheet-underfill`）在生成侧只报告，因为它们是提示级；`figure-hierarchy` 需要 `claims` 与层级一起判断；`font-below-minimum` 只在 verify 请求字高下限时产生；四条交付复核发现在生成侧也只报告，因为 `delivery_review` 只在 verify 中运行。verify 的 `text_clearance_mm` 缺省为 1.5 毫米，生成按图型取净距，因此方框图可能在 0.5 毫米下通过生成、却在 1.5 毫米的 verify 中被报出；需要同口径比较时传入相同值。
 
 ## 附图证据
 
@@ -123,7 +127,7 @@ LeaderSolver 是标号落点的唯一实现。`figure/solver/leader` 负责轮�
 
 ## 投影求解、专项检查与版本复核
 
-`mechanical.structure` 与 `mechanical.assembly` 的正式构建经 `solveFreeCadProjection` 和注入的 FreeCAD 投影端口执行。求解器把每个投影视图的 SVG 与 manifest 映射为 PDIR-G 版本 2：按模型给出路径归属，逐视图锚点保留脚本射线消隐的 `visible`/`occluded` 或兜底 `not_assessed` 可见性，分解图的零件归属、局部放大视图的来源视图/窗口/比例、中心线与隐藏线线型一并进入几何；模型文件摘要进入 `PdirDocument.sources` 与 `figureSourceDigest`，渲染失败映射为类型化的 `FigureSolverError` 码。`Config.mechanicalStructureEnabled` 与 `Config.mechanicalAssemblyEnabled` 默认 `false`；开关未开、缺少 `subprocess` 服务或缺少 `freecadcmd` 时显式报 `setup_required` 与安装指引，`capabilities`/`prepare` 另外报告 `freecadRenderAvailable`，与求解器就绪分开。FreeCAD 脚本为引线、端子、局部放大标记与标号写入 `data-dsh-role` 属性供 PDIR 映射；没有消隐证据的锚点保持 `not_assessed` 并在该视图告警。
+`mechanical.structure` 与 `mechanical.assembly` 的正式构建经 `solveFreeCadProjection` 和注入的 FreeCAD 投影端口执行。求解器把每个投影视图的 SVG 与 manifest 映射为 PDIR-G 版本 2：按模型给出路径归属，逐视图锚点保留脚本射线消隐的 `visible`/`occluded` 或兜底 `not_assessed` 可见性，分解图的零件归属、局部放大视图的来源视图/窗口/比例、中心线、可见圆柱特征的自动中心线（`auto_centerlines`，缺省取 `Config.structureFigureAutoCenterlines`，以 `centerline` 图元写入，重试/跳过告警与工具链路一致）与隐藏线线型一并进入几何；模型文件摘要进入 `PdirDocument.sources` 与 `figureSourceDigest`，渲染失败映射为类型化的 `FigureSolverError` 码。`Config.mechanicalStructureEnabled` 与 `Config.mechanicalAssemblyEnabled` 默认 `false`；开关未开、缺少 `subprocess` 服务或缺少 `freecadcmd` 时显式报 `setup_required` 与安装指引，`capabilities`/`prepare` 另外报告 `freecadRenderAvailable`，与求解器就绪分开。FreeCAD 脚本为引线、端子、局部放大标记与标号写入 `data-dsh-role` 属性供 PDIR 映射；没有消隐证据的锚点保持 `not_assessed` 并在该视图告警。
 
 D3 专项检查位于 `checkDiagramSpecialty` 与 `DIAGRAM_SPECIALTY_PROFILES`，覆盖 `software.flow`、`software.state`、`system.block`、`software.sequence`、`electrical.circuit` 与 `mechanical.plot`。流程图检查分支、不可达步骤、已标注或未标注循环及期望步骤对应；状态图、框图与时序图检查连接方向、可达性、初始/终止状态、返回先于调用与自环消息；电路检查未接元件、极性证据以及导线几何交叉与连接的区别；曲线检查量纲、坐标范围、越界数据点、多序列图例与数据来源。发现区分提示性工程疑点与确定性矛盾；调用方明确确认的例外（不可达步骤、有意悬空、循环、反向时序）记录后不阻断；各图型档案列出限制，一种图型通过不推定另一种受支持。
 
@@ -152,6 +156,12 @@ E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要�
 ## 逐视图锚点可见性
 
 结构线稿的 manifest 锚点带 `view`、三维来源点、投影二维点与 `visibility`。FreeCAD 渲染器可注入 HLR 证据端口；未注入时每个锚点保持 `not_assessed`，该视图另记一条警告。证据端口判为 `occluded` 的锚点保留引线，并在该视图的警告里点名，因此第二视图里被挡住的点不会被报告为可见。同一个 3D 点可以在一个视图可见、在另一个视图被挡住。
+
+新渲染的结构 manifest 在逐视图条目上带 `cylinders` 数组（旧录制 manifest 省略该字段）：每项含 `featureId`、`role`（`through_hole`、`blind_hole` 或 `shaft`）、模型坐标轴线、中心、直径、轴向区间、初始与重试投影中心线候选，以及以投影消隐几何为凭的 `visibleInView`。仅当至少一个视图带 `cylinders` 时，`generate_structure_figure` 才返回 `cylinderSummary`，按图号、模型路径、规范轴、中心、轴向区间与直径跨视图去重物理特征，并报告计数、直径与绘制/缩短/跳过的中心线组数。自动中心线只在普通投影视图尝试：手工 `centerlines` 保持原样，每个按显示去重的组依次尝试初始线段、缩短重试，仍有冲突则跳过，每次缩短或跳过都写成带图号、视图、特征、角色、直径与动作的 warning；`figure/structure-auto-centerlines` 这一共享实现同时服务工具链路与 `solveFreeCadProjection`。
+
+结构 manifest 在已载入模型 `isValid()` 为假或存在未闭合壳时，顶层还会带不阻断的 `modelWarnings`；零面或零边模型在投影前走现有渲染失败路径；`generate_structure_figure` 与 `solveFreeCadProjection` 把这些说明并入各自的 warnings，没有 `modelWarnings` 的旧 manifest 仍可读。
+
+结构线稿的三维建模交给外部 dsh-cad-studio 插件：在其中完成建模，用 `cad_studio_measure` 与 `cad_studio_check` 校核尺寸和几何，再用 `cad_studio_export` 把 STEP/BREP 导出到案卷目录（建议同时保留 `04-撰写/cad-models/*.json` 建模源副本或记录插件版本作为建模源留档）。随后由本仓 `generate_structure_figure` 与正式的 `mechanical.structure`/`mechanical.assembly` PDIR 构建消费该模型文件，完成投影、件号、局部放大、中心线、落版与复核；现有求解器把模型文件摘要绑定进 `PdirDocument.sources` 与 `figureSourceDigest`，`auto_centerlines` 作为 PDIR 载荷字段随审批与制品摘要绑定。`cad_studio_sheet` 只用于内部工程图校核，不得作为说明书附图提交：其图框、标题栏、尺寸、BOM、球标与文字标注不符合《专利审查指南》第一部分第一章 4.3 的要求。
 
 `figure/solver/anchors` 持有锚点身份与选择规则。id 由视图、部件与候选序号组成，同一部件在两个视图得到不同 id，各自保存自己的可见性。`buildViewAnchors` 保留全部候选，并把缺失的观测记成 `not_assessed`。`selectVisibleAnchor` 只在该视图与部件的候选里取第一个可见锚点，没有可见候选就返回 `not_assessed`，不复用遮挡点。`figure/solver/providers/freecad` 把 manifest 的视图名与零件下标映射为 PDIR 标识，缺少所需映射即 fail loud，且不会从另一个视图读取可见性。
 

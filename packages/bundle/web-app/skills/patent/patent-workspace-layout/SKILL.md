@@ -16,6 +16,7 @@ description: 专利案卷目录内的文档组织：可配置工作根目录下�
 - `02-对比文件/`：精选对比文件 D1/D2/…，命名规范 `D1_<公开号>.pdf`。
 - `03-分析/`：交底书理解、新颖性/创造性/侵权/无效分析报告。
 - `04-撰写/`：权利要求书、说明书、摘要（.md 起草 → render_patent_document 出 html/pdf）。
+- `04-撰写/cad-models/`：三维建模源与导出模型：外部 dsh-cad-studio 的建模源副本（`*.json`）与经 `cad_studio_export` 导出的 STEP/BREP；`generate_structure_figure` 的 `model_path` / `model_paths` 与正式结构线稿从这个目录取模型。
 - `05-答复/`：审查意见通知书、答复意见。
 - `99-知识库/`：项目级沉淀：判例摘录、法条速查、检索技巧（随作业积累）。
 - `_case-registry.md`：案子清单：案号、状态、阶段产物索引。
@@ -40,6 +41,7 @@ description: 专利案卷目录内的文档组织：可配置工作根目录下�
 | 用户级检索技能（`~/.agents/skills/` 下的 cnipr-search-download / cnipa-query / google-patents-search） | CN 全文与法律状态、官方法律状态、外国/全球检索通道 | 在 `~/.agents/skills/` 下可见即就绪；缺失时按 patent-prior-art-search 的随包通道退档（`patent_search` / `patent_metadata` / `web_search`）并在检索报告写明 |
 | ego-browser（ego lite，PATH 上） | CNIPR/CNIPA/Google Patents 检索与登录态复用 | `pnpm` 之外的 CLI 探测；缺失时 `patent_pdf_download` 自动改走页面解析 + HTTP 下载 |
 | FreeCAD 1.1+（本机 `/Applications/FreeCAD.app`，工具按绝对路径探测，无需进 PATH） | 三维模型结构线稿 `generate_structure_figure` | 仅三维模型的案子需要；无三维模型时可忽略 |
+| dsh-cad-studio（外部插件，可选） | 三维建模与 STEP/BREP 导出（`cad_studio_measure` / `cad_studio_check` 校核后用 `cad_studio_export` 写到 `04-撰写/cad-models/`） | 本会话工具清单出现 `cad_studio_*` 即就绪；缺失时由用户提供现成 STEP/BREP 或其他 CAD 导出，不要声称已完成建模 |
 | RDKit 与化学识别引擎 | 化学结构/名称 → SMILES | **本构建未接入该引擎**（RDKit 只是缺失件之一），化学结构的案子一律人工复核，不要依赖 `recognize_chemical_structure` 出 SMILES |
 | knowledge.db | `patent_case_search` / `patent_wiki_search` / `patent_kg_query` | 缺库时知识工具执行期 fail-loud，按 `packages/patent/patent-knowledge/README.md` 安装 |
 

@@ -26,6 +26,7 @@ import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
 import type { SectionFigureJson } from '../src/figure/vector-figure-build.ts'
 import { vectorFigureSvg } from '../src/figure/vector-figure.ts'
 import { blockingFindings, checkFigureRendering } from '../src/figure/render-check.ts'
+import { resolveSvgViewport } from '../src/figure/svg-viewport.ts'
 
 /**
  * 真实 FreeCAD 端到端 smoke：仅在本机装有 freecadcmd 时运行（无 FreeCAD 环境
@@ -67,6 +68,14 @@ const PIN_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-pin.step')
 
 /** 剖切几何的 fixture：60×30×8 的板，两个 r5 通孔位于 x = ±15（见 generate-section-fixture.py）。 */
 const SECTION_FIXTURE = join(import.meta.dirname, 'fixtures', 'section-holes-plate.step')
+
+/** P1 圆柱识别夹具（见 generate-structure-cylinder-fixtures.py）。 */
+const SLEEVE_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-sleeve.step')
+const COUNTERBORE_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-counterbore.step')
+const STEPPED_SHAFT_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-stepped-shaft.step')
+const BLIND_CUP_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-blind-cup.step')
+const CLOSED_CAVITY_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-closed-cavity.step')
+const TILTED_CYLINDER_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-tilted-cylinder.step')
 
 /**
  * 抽出 SVG 里所有 `<path>` 的绘制点（`M`/`L`/`C`/`Q` 取坐标对，`A` 取终点）。
@@ -153,6 +162,38 @@ describe('STEP fixture 头部签名（与 generate-structure-fixture.py 生成�
   })
 })
 
+/**
+ * 用本机 freecadcmd 运行一段构造脚本并导出 BREP 模型文件，只用于生成坏几何真实输入
+ * （开放壳、空 compound）。`body` 必须给 `__shape__` 赋一个 FreeCAD Shape。
+ */
+function freecadBrepModel(dir: string, name: string, body: string): string {
+  const scriptPath = join(dir, `${name}.py`)
+  const outPath = join(dir, `${name}.brep`)
+  writeFileSync(scriptPath, [
+    'import Part',
+    body,
+    `__shape__.exportBrep(${JSON.stringify(outPath)})`,
+  ].join('\n'), 'utf8')
+  const run = spawnSync(findFreeCadCmd() as string, [scriptPath], {
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: FREECAD_TRAP_TIMEOUT_MS,
+    env: {
+      ...process.env,
+      HOME: dir,
+      XDG_CONFIG_HOME: join(dir, '.config'),
+      XDG_CACHE_HOME: join(dir, '.cache'),
+      XDG_DATA_HOME: join(dir, '.local'),
+      TMPDIR: dir,
+      TEMP: dir,
+      TMP: dir,
+    },
+  })
+  expect(run.status, run.stderr).toBe(0)
+  expect(existsSync(outPath)).toBe(true)
+  return outPath
+}
+
 describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcmd` installed)', () => {
   const runtime = realSubprocess()
   let outDir = ''
@@ -189,6 +230,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
       figureNumber: number
       modelPaths: string[]
       generator: string
+      modelWarnings?: string[]
       views: {
         name: string
         order: number
@@ -200,6 +242,8 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
     expect(manifest.figureNumber).toBe(1)
     expect(manifest.modelPaths).toEqual([FIXTURE])
     expect(manifest.generator).toBe('freecad-structure')
+    // 有效模型不写 modelWarnings，旧 manifest 字节保持不变。
+    expect(manifest.modelWarnings).toBeUndefined()
     expect(manifest.views.map(v => v.name)).toEqual(['iso', 'front'])
     expect(manifest.views.map(v => v.order)).toEqual([0, 1])
 
@@ -657,6 +701,263 @@ describe.skipIf(!hasFreeCad)('real FreeCAD structure rendering (needs `freecadcm
       expect(tags.some(tag => tag.includes('stroke-width="0.5"') && !tag.includes('stroke-dasharray'))).toBe(true)
       expect(tags.some(tag => tag.includes('stroke-width="0.35"') && tag.includes('stroke-dasharray="4.2 1.05"'))).toBe(true)
       expect(measureInkBounds(styled.svg)).toEqual(measureInkBounds(original))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180_000)
+
+  it('圆柱识别：通孔/轴角色、可见性门控与斜圆柱精确轴长', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadcylinders-'))
+    try {
+      const renderOnce = async (modelPath: string, views: readonly ('top' | 'front' | 'right' | 'iso')[], showHidden = false) => {
+        const outputDir = join(dir, `${modelPath.split('/').pop() ?? 'm'}-${showHidden ? 'hidden' : 'visible'}`)
+        const result = await renderStructureViews(runtime, {
+          modelPaths: [modelPath],
+          views: [...views],
+          scale: 1,
+          showHidden,
+          callouts: [],
+          figureNumber: 1,
+          outputDir,
+          detectCylinders: true,
+          autoCenterlines: true,
+        }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+        expect(result.ok).toBe(true)
+        if (!result.ok) throw new Error(result.error)
+        return JSON.parse(readFileSync(result.manifestPath, 'utf8')) as {
+          views: {
+            name: string
+            warnings?: string[]
+            cylinders?: {
+              featureId: string
+              role: string
+              center2d: number[] | null
+              axis: number[]
+              diameter: number
+              axialLength: number
+              centerlines: unknown[]
+              visibleInView?: boolean
+            }[]
+          }[]
+        }
+      }
+      const plate = await renderOnce(SECTION_FIXTURE, ['top', 'front', 'right'])
+      const plateTop = plate.views.find(view => view.name === 'top')
+      expect(plateTop?.cylinders?.map(cylinder => cylinder.role)).toEqual(['through_hole', 'through_hole'])
+      expect(plateTop?.cylinders?.map(cylinder => cylinder.diameter)).toEqual([10, 10])
+      expect(plateTop?.cylinders?.map(cylinder => cylinder.center2d?.[0]).sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([-15, 15])
+      expect(plateTop?.cylinders?.every(cylinder => cylinder.visibleInView === true && cylinder.centerlines.length === 2)).toBe(true)
+      for (const view of plate.views.filter(view => view.name === 'front' || view.name === 'right')) {
+        expect(view.cylinders).toHaveLength(2)
+        expect(view.cylinders?.every(cylinder => cylinder.visibleInView === false && cylinder.centerlines.length === 0)).toBe(true)
+      }
+      const plateHidden = await renderOnce(SECTION_FIXTURE, ['front'], true)
+      const hiddenCylinders = plateHidden.views[0]?.cylinders ?? []
+      expect(hiddenCylinders.every(cylinder => cylinder.visibleInView === true && cylinder.centerlines.length === 1)).toBe(true)
+
+      const sleeve = await renderOnce(SLEEVE_FIXTURE, ['top'])
+      expect(sleeve.views[0]?.cylinders?.map(cylinder => cylinder.role).sort()).toEqual(['shaft', 'through_hole'])
+      expect(sleeve.views[0]?.cylinders?.map(cylinder => cylinder.diameter).sort((a, b) => a - b)).toEqual([8, 16])
+
+      const counterbore = await renderOnce(COUNTERBORE_FIXTURE, ['top'])
+      const counterboreCylinders = counterbore.views[0]?.cylinders ?? []
+      expect(counterboreCylinders.map(cylinder => cylinder.diameter).sort((a, b) => a - b)).toEqual([6, 12])
+      expect(counterboreCylinders.every(cylinder => cylinder.role === 'through_hole' && cylinder.visibleInView === true)).toBe(true)
+
+      const cup = await renderOnce(BLIND_CUP_FIXTURE, ['front', 'top'])
+      const cupRoles = cup.views.find(view => view.name === 'top')?.cylinders?.map(cylinder => cylinder.role).sort()
+      expect(cupRoles).toEqual(['blind_hole', 'shaft'])
+      expect(cup.views.find(view => view.name === 'top')?.cylinders?.some(cylinder => cylinder.role === 'through_hole')).toBe(false)
+
+      const cavity = await renderOnce(CLOSED_CAVITY_FIXTURE, ['front'])
+      expect(cavity.views[0]?.cylinders).toEqual([])
+      expect(cavity.views[0]?.warnings?.join('\n')).toContain('两侧均有材料')
+
+      const tilted = await renderOnce(TILTED_CYLINDER_FIXTURE, ['front', 'top'])
+      const tiltedFront = tilted.views.find(view => view.name === 'front')?.cylinders?.[0]
+      expect(tiltedFront?.role).toBe('shaft')
+      expect(tiltedFront?.diameter).toBe(8)
+      expect(tiltedFront?.axialLength).toBeCloseTo(20, 4)
+      expect(tiltedFront?.visibleInView).toBe(true)
+      expect(tiltedFront?.centerlines).toHaveLength(1)
+      expect(tilted.views.find(view => view.name === 'top')?.cylinders?.[0]?.visibleInView).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 240_000)
+
+  it('工具端到端：默认自动中心线只画在可见视图，关闭开关不出线但保留识别摘要', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadauto-'))
+    try {
+      const render = (spec: Parameters<typeof renderStructureViews>[1]) =>
+        renderStructureViews(runtime, spec, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      const tool = createGenerateStructureFigureTool({
+        render,
+        enabled: true,
+        outputDir: dir,
+        cwd: dir,
+      })
+      const exec = { signal: new AbortController().signal } as never
+      const on = await tool.execute({
+        model_path: SECTION_FIXTURE,
+        views: ['top', 'front'],
+        persist_index: false,
+        reuse: false,
+      }, exec) as {
+        figures: { paths: string[] }[]
+        cylinderSummary?: { autoCenterlines: boolean; throughHoles: number; diameters: number[]; drawn: number }
+        warnings: string[]
+      }
+      expect(on.cylinderSummary).toMatchObject({
+        autoCenterlines: true,
+        throughHoles: 2,
+        diameters: [10],
+        drawn: 2,
+      })
+      const topSvg = readFileSync(join(dir, 'fig1', 'fig1_top.svg'), 'utf8')
+      const frontSvg = readFileSync(join(dir, 'fig1', 'fig1_front.svg'), 'utf8')
+      expect(topSvg).toContain('data-dsh-role="centerline"')
+      expect(frontSvg).not.toContain('data-dsh-role="centerline"')
+
+      const off = await tool.execute({
+        model_path: SECTION_FIXTURE,
+        views: ['top', 'front'],
+        persist_index: false,
+        reuse: false,
+        auto_centerlines: false,
+      }, exec) as {
+        figures: { manifest: { views: { cylinders?: unknown[] }[] } }[]
+        cylinderSummary?: { autoCenterlines: boolean; throughHoles: number; drawn: number }
+        warnings: string[]
+      }
+      expect(off.cylinderSummary).toMatchObject({ autoCenterlines: false, throughHoles: 2, drawn: 0 })
+      expect(off.figures[0]?.manifest.views[0]?.cylinders).toHaveLength(2)
+      expect(readFileSync(join(dir, 'fig1', 'fig1_top.svg'), 'utf8')).not.toContain('data-dsh-role="centerline"')
+
+      const stepped = await tool.execute({
+        model_path: STEPPED_SHAFT_FIXTURE,
+        views: ['front'],
+        persist_index: false,
+        reuse: false,
+      }, exec) as { figures: { paths: string[] }[]; cylinderSummary?: { shafts: number; drawn: number } }
+      expect(stepped.cylinderSummary).toMatchObject({ shafts: 2, drawn: 1 })
+      const steppedSvg = readFileSync(join(dir, 'fig1', 'fig1_front.svg'), 'utf8')
+      expect(steppedSvg.match(/<g data-dsh-role="centerline"/g)).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 240_000)
+
+  it('模型预检：开放壳写入 modelWarnings 并透传到工具警告，空几何 fail-loud', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadpreflight-'))
+    try {
+      const openShell = freecadBrepModel(dir, 'open-shell', [
+        'edges = [',
+        '  Part.makeLine((0, 0, 0), (20, 0, 0)),',
+        '  Part.makeLine((20, 0, 0), (20, 10, 0)),',
+        '  Part.makeLine((20, 10, 0), (0, 10, 0)),',
+        '  Part.makeLine((0, 10, 0), (0, 0, 0)),',
+        ']',
+        '__shape__ = Part.makeShell([Part.Face(Part.Wire(edges))])',
+      ].join('\n'))
+      const rendered = await renderStructureViews(runtime, {
+        modelPaths: [openShell],
+        views: ['front'],
+        scale: 1,
+        showHidden: false,
+        callouts: [],
+        figureNumber: 1,
+        outputDir: join(dir, 'render'),
+      }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      expect(rendered.ok).toBe(true)
+      if (!rendered.ok) return
+      const manifest = JSON.parse(readFileSync(rendered.manifestPath, 'utf8')) as { modelWarnings?: string[] }
+      expect(manifest.modelWarnings).toHaveLength(1)
+      expect(manifest.modelWarnings?.[0]).toContain(openShell)
+      expect(manifest.modelWarnings?.[0]).toContain('未闭合壳')
+
+      const tool = createGenerateStructureFigureTool({
+        render: spec => renderStructureViews(runtime, spec, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }),
+        enabled: true,
+        outputDir: join(dir, 'tool'),
+        cwd: dir,
+      })
+      const result = await tool.execute({
+        model_path: openShell,
+        views: ['front'],
+        persist_index: false,
+        reuse: false,
+      }, { signal: new AbortController().signal } as never) as { warnings: string[] }
+      expect(result.warnings).toContain(`图1 模型：${openShell} 含 1 个未闭合壳，投影结果可能不完整`)
+
+      const emptyModel = freecadBrepModel(dir, 'empty', '__shape__ = Part.makeCompound([])')
+      const failed = await renderStructureViews(runtime, {
+        modelPaths: [emptyModel],
+        views: ['front'],
+        scale: 1,
+        showHidden: false,
+        callouts: [],
+        figureNumber: 1,
+        outputDir: join(dir, 'empty-render'),
+      }, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS })
+      expect(failed.ok).toBe(false)
+      if (failed.ok) return
+      expect(failed.code).toBe('render_failed')
+      expect(failed.error).toContain('模型不含可投影的面或边')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180_000)
+
+  it('SVG 不变量：真实视图无越界，path 与中心线 line 的越界变异均被复核抓住', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-freecadsvginvariants-'))
+    try {
+      const tool = createGenerateStructureFigureTool({
+        render: spec => renderStructureViews(runtime, spec, { renderTimeoutMs: TEST_RENDER_TIMEOUT_MS }),
+        enabled: true,
+        outputDir: dir,
+        cwd: dir,
+      })
+      await tool.execute({
+        model_path: SECTION_FIXTURE,
+        views: ['top'],
+        persist_index: false,
+        reuse: false,
+      }, { signal: new AbortController().signal } as never)
+      const svg = readFileSync(join(dir, 'fig1', 'fig1_top.svg'), 'utf8')
+      expect(svg).toContain('<path')
+      expect(svg).toContain('data-dsh-role="centerline"')
+
+      const report = checkFigureRendering(svg, { textClearanceMm: 1.5 })
+      expect(report.findings.filter(finding => finding.check === 'ink-outside-canvas')).toEqual([])
+
+      const viewport = resolveSvgViewport(/<svg\b[^>]*>/i.exec(svg)?.[0] ?? '')
+      expect(viewport.widthMm).toBeDefined()
+      const widthMm = viewport.widthMm as number
+      const ink = measureInkBounds(svg)
+      expect(ink).toBeDefined()
+      if (ink === undefined) return
+      // 平移量按「越过右边界 1 毫米」现算（视图画布含 6 毫米内边距，故约 7 毫米），
+      // 保证变异后的图元确实越出画布而不是仍落在边距里。
+      const pathShiftUser = (widthMm + 1 - ink.maxX) / viewport.scaleX
+      const pathMutated = svg.replace(/<path\b/g, `<path transform="translate(${String(pathShiftUser)} 0)"`)
+      expect(pathMutated).not.toBe(svg)
+      const pathReport = checkFigureRendering(pathMutated, { textClearanceMm: 1.5 })
+      expect(pathReport.findings.some(finding => finding.check === 'ink-outside-canvas')).toBe(true)
+
+      const centerline = /<g data-dsh-role="centerline"[^>]*>[\s\S]*?<\/g>/.exec(svg)?.[0] ?? ''
+      expect(centerline).toContain('<line')
+      const lineXs = [...centerline.matchAll(/\bx[12]="(-?\d+(?:\.\d+)?)"/g)].map(match => Number(match[1]))
+      expect(lineXs.length).toBeGreaterThan(0)
+      const maxLineXmm = viewport.scaleX * (Math.max(...lineXs) - viewport.originX)
+      const lineShiftUser = (widthMm + 1 - maxLineXmm) / viewport.scaleX
+      const lineMutated = svg.replace(
+        '<g data-dsh-role="centerline"',
+        `<g data-dsh-role="centerline" transform="translate(${String(lineShiftUser)} 0)"`,
+      )
+      expect(lineMutated).not.toBe(svg)
+      const lineReport = checkFigureRendering(lineMutated, { textClearanceMm: 1.5 })
+      expect(lineReport.findings.some(finding => finding.check === 'ink-outside-canvas')).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

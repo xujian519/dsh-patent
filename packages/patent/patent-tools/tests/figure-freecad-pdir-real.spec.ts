@@ -445,6 +445,45 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
     expect(geometryElements.every(element => element.owner.kind === 'view')).toBe(true)
   }, TIMEOUT)
 
+  it('wires automatic centerlines into PDIR-G only when the payload enables them', async () => {
+    const dir = tempDir()
+    const model = join(dir, 'bracket.step')
+    writeFileSync(model, readFileSync(FIXTURE))
+    const figureInput = (autoCenterlines: boolean | undefined): Record<string, JsonValue> => ({
+      figure_type: 'mechanical.structure',
+      figure_number: 1,
+      model_path: model,
+      views: ['front', 'top'],
+      callouts: [{ numeral: '100', label: '底板', point3d: [15, 12, 8], model: 0 }],
+      ...(autoCenterlines === undefined ? {} : { auto_centerlines: autoCenterlines }),
+    })
+    const specification = ['## 具体实施方式', '', '底板100上树立圆柱。'].join('\n')
+    const enabledDir = tempDir()
+    const enabled = await buildProjection({
+      dir: enabledDir,
+      figureNumber: 1,
+      figureInput: figureInput(true),
+      typeId: 'mechanical.structure',
+      specification,
+    })
+    expect((enabled.artifact.pdir.figures[0]?.payload as { structure: { autoCenterlines?: boolean } }).structure.autoCenterlines).toBe(true)
+    const enabledCenterlines = enabled.geometry.elements.filter(element => element.role === 'centerline')
+    expect(enabledCenterlines).toHaveLength(3)
+    expect(enabledCenterlines.every(element => element.lineStyle === 'dash-dot')).toBe(true)
+
+    const legacyDir = tempDir()
+    const legacy = await buildProjection({
+      dir: legacyDir,
+      figureNumber: 1,
+      figureInput: figureInput(undefined),
+      typeId: 'mechanical.structure',
+      specification,
+    })
+    const legacyPayload = legacy.artifact.pdir.figures[0]?.payload as { structure: { autoCenterlines?: boolean } }
+    expect(legacyPayload.structure.autoCenterlines).toBeUndefined()
+    expect(legacy.geometry.elements.filter(element => element.role === 'centerline')).toHaveLength(0)
+  }, TIMEOUT)
+
   it('cleans its intermediate directory when FreeCAD is cancelled', async () => {
     const dir = tempDir()
     const model = join(dir, 'bracket.step')

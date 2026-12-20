@@ -699,6 +699,33 @@ function dashSegments(segment: Segment, patternMm: readonly number[]): Segment[]
 }
 
 /**
+ * 把同一子路径里首尾相接且共线的线段并成一段；TechDraw 会把一条圆柱轮廓线
+ * 离散成许多首尾相接的短段，不合并就会把连续实线误读成被覆盖的点划线。
+ * @param segments - 同一子路径按绘制顺序切出的线段。
+ * @returns 合并后的线段。
+ */
+function mergeContinuousCollinear(segments: readonly Segment[]): Segment[] {
+  const out: Segment[] = []
+  for (const segment of segments) {
+    const previous = out[out.length - 1]
+    if (previous === undefined) { out.push(segment); continue }
+    const previousX = previous.x2 - previous.x1
+    const previousY = previous.y2 - previous.y1
+    const nextX = segment.x2 - segment.x1
+    const nextY = segment.y2 - segment.y1
+    const previousLength = Math.hypot(previousX, previousY)
+    const nextLength = Math.hypot(nextX, nextY)
+    if (previousLength <= SPLIT_TOLERANCE || nextLength <= SPLIT_TOLERANCE) { out.push(segment); continue }
+    const connected = Math.hypot(segment.x1 - previous.x2, segment.y1 - previous.y2) <= SPLIT_TOLERANCE
+    const cross = Math.abs((previousX * nextY - previousY * nextX) / (previousLength * nextLength))
+    const dot = (previousX * nextX + previousY * nextY) / (previousLength * nextLength)
+    if (!connected || cross > 1e-9 || dot <= 0) { out.push(segment); continue }
+    out[out.length - 1] = { x1: previous.x1, y1: previous.y1, x2: segment.x2, y2: segment.y2 }
+  }
+  return out
+}
+
+/**
  * 点划线被实线覆盖：同一行（或列）既有点划签名（≥{@link DASH_DOT_MIN_DOTS} 个「点」与
  * ≥{@link DASH_DOT_MIN_DASHES} 个「长划」，整行跨度 ≥{@link DASH_DOT_MIN_SPAN_MM}），
  * 合并后没有 {@link VISIBLE_GAP_MM} 宽的可见空隙，且其中有一段长于
@@ -738,6 +765,102 @@ function coveredCenterlines(pieces: readonly Segment[]): RenderCheckFinding[] {
     })
   }
   return findings
+}
+
+/**
+ * 中心线与引线/端子相交：只检查带 `data-dsh-role="centerline"` 的线段（含虚线展开后的
+ * 片段）是否与引线或端子实心符号相交。中心线穿过圆轮廓是正常形态，不在此判据内。
+ * @param centerlines - 中心线线段（已展开虚线段）。
+ * @param leaders - 引线线段。
+ * @param terminalSegments - 端子轮廓线段。
+ * @param terminalPolys - 端子闭合轮廓（用于端点落入端子的检查）。
+ * @returns 一条汇总发现；无相交时 undefined。
+ */
+function centerlineCrossesLeaderFinding(
+  centerlines: readonly Segment[],
+  leaders: readonly Segment[],
+  terminalSegments: readonly Segment[],
+  terminalPolys: readonly Poly[],
+): RenderCheckFinding | undefined {
+  let count = 0
+  let sample: Segment | undefined
+  for (const line of centerlines) {
+    const hitLeader = leaders.some(leader => segmentsCrossProperly(line, leader))
+    const hitTerminal = terminalSegments.some(segment => segmentsCrossProperly(line, segment))
+      || terminalPolys.some(poly => [0, 0.25, 0.5, 0.75, 1].some((ratio) => {
+        const x = line.x1 + (line.x2 - line.x1) * ratio
+        const y = line.y1 + (line.y2 - line.y1) * ratio
+        return insidePolygon([x, y], poly)
+      }))
+    if (!hitLeader && !hitTerminal) continue
+    count += 1
+    sample ??= line
+  }
+  if (sample === undefined) return undefined
+  return {
+    check: 'centerline-crosses-leader',
+    message: `中心线与引线或端子相交：${String(count)} 处（如 ${segmentText(sample)}）；`
+      + '中心线应避让标号引线与端子，自动中心线会缩短重试或跳过该组',
+  }
+}
+
+/** 两条线段共线重叠的长度（毫米）；不平行或间距超过容差时为 0。 */
+function collinearOverlapLength(first: Segment, second: Segment, axisToleranceMm: number): number {
+  const firstX = first.x2 - first.x1
+  const firstY = first.y2 - first.y1
+  const firstLength = Math.hypot(firstX, firstY)
+  const secondX = second.x2 - second.x1
+  const secondY = second.y2 - second.y1
+  const secondLength = Math.hypot(secondX, secondY)
+  if (firstLength <= SPLIT_TOLERANCE || secondLength <= SPLIT_TOLERANCE) return 0
+  const unitX = firstX / firstLength
+  const unitY = firstY / firstLength
+  const otherX = secondX / secondLength
+  const otherY = secondY / secondLength
+  if (Math.abs(unitX * otherY - unitY * otherX) > 1e-3) return 0
+  const perpendicular = (x: number, y: number): number => Math.abs((x - first.x1) * unitY - (y - first.y1) * unitX)
+  if (perpendicular(second.x1, second.y1) > axisToleranceMm
+    || perpendicular(second.x2, second.y2) > axisToleranceMm) return 0
+  const along = (x: number, y: number): number => (x - first.x1) * unitX + (y - first.y1) * unitY
+  const secondStart = along(second.x1, second.y1)
+  const secondEnd = along(second.x2, second.y2)
+  const overlap = Math.min(firstLength, Math.max(secondStart, secondEnd))
+    - Math.max(0, Math.min(secondStart, secondEnd))
+  return Math.max(0, overlap)
+}
+
+/**
+ * 中心线与已有描边线段共线重叠：按角色识别 `data-dsh-role="centerline"` 的线段，
+ * 不依赖点划签名阈值，能覆盖短中心线被实线覆盖的情况。中心线与轮廓的垂直/斜向
+ * 相交不算重叠。
+ * @param centerlines - 中心线线段（已展开虚线段）。
+ * @param solids - 非中心线、非端子的描边线段。
+ * @param overlapScale - 后续缩放倍数（如落版 pageScale）：重叠长度与共线间距阈值按 1/该值折算。
+ * @returns 一条汇总发现；无重叠时 undefined。
+ */
+function centerlineOverlapFinding(
+  centerlines: readonly Segment[],
+  solids: readonly Segment[],
+  overlapScale: number,
+): RenderCheckFinding | undefined {
+  const minOverlapMm = OVERLAP_MIN_MM / overlapScale
+  const axisToleranceMm = AXIS_TOLERANCE_MM / overlapScale
+  let count = 0
+  let sample: readonly [Segment, Segment] | undefined
+  for (const line of centerlines) {
+    for (const solid of solids) {
+      if (collinearOverlapLength(line, solid, axisToleranceMm) <= minOverlapMm) continue
+      count += 1
+      sample ??= [line, solid]
+      break
+    }
+  }
+  if (sample === undefined) return undefined
+  return {
+    check: 'centerline-overlap',
+    message: `中心线与已有图线共线重叠：${String(count)} 处（如 ${segmentText(sample[0])} 与 ${segmentText(sample[1])}）；`
+      + '中心线应与实线分离，自动中心线会缩短重试或跳过该组',
+  }
 }
 
 /**
@@ -1190,7 +1313,9 @@ function leaderCrossingFindings(drawn: readonly DrawnSegment[]): RenderCheckFind
  * {@link DEFAULT_TEXT_CLEARANCE_MM}，`0` 关闭该判据）；`minSheetFillRatio` 为版面
  * 利用率下限（0–1，省略或 `0` 关闭该判据，命中只报提示级发现）；`labelGapMm` 为
  * 引线端到标号文字框边的源图净距（毫米），给出后按 `labelGapToleranceMm`
- * （缺省 {@link DEFAULT_LABEL_GAP_TOLERANCE_MM}）判定并报告 `label-gap`。
+ * （缺省 {@link DEFAULT_LABEL_GAP_TOLERANCE_MM}）判定并报告 `label-gap`；
+ * `centerlineOverlapScale` 为预落版检查模拟的后续缩放倍数（缺省 1），中心线共线
+ * 重叠与共线间距阈值按 1/该值折算。
  * @returns 量测值与发现的问题。
  * @throws SvgAnnotateError 输入未通过 {@link assertSafeSvg} 时。
  */
@@ -1203,6 +1328,7 @@ export function checkFigureRendering(
     minSheetFillRatio?: number
     labelGapMm?: number
     labelGapToleranceMm?: number
+    centerlineOverlapScale?: number
   } = {},
 ): RenderCheckReport {
   assertSafeSvg(svg, options.maxBytes ?? DEFAULT_SVG_MAX_BYTES)
@@ -1219,10 +1345,25 @@ export function checkFigureRendering(
   // 点划线判定用的片段：虚线元素按虚线段展开，其余按整段——`stroke-dasharray` 画出的
   // 中心线不展开就只是一条长线段，点划签名与「被实线覆盖」都看不出来。
   const pieces: Segment[] = []
+  const centerlinePieces: Segment[] = []
+  const leaderSegments: Segment[] = []
+  const terminalSegments: Segment[] = []
+  const terminalPolys: Poly[] = []
+  const solidSegments: Segment[] = []
   for (const shape of scan.shapes) {
     const terminal = shape.role === TERMINAL_ROLE
     for (const subpath of shape.subpaths) {
       const segments = subpathSegments(subpath)
+      if (shape.role === CENTERLINE_ROLE) {
+        if (shape.dashPatternMm === undefined) centerlinePieces.push(...segments)
+        else for (const segment of segments) centerlinePieces.push(...dashSegments(segment, shape.dashPatternMm))
+      } else if (terminal) {
+        terminalSegments.push(...segments)
+        if (subpath.closed) terminalPolys.push(subpath.points)
+      } else {
+        if (shape.role === LEADER_ROLE) leaderSegments.push(...segments)
+        if (shape.stroked) solidSegments.push(...segments)
+      }
       drawn.push(...segments.map(segment => ({
         segment,
         order: shape.order,
@@ -1245,9 +1386,10 @@ export function checkFigureRendering(
         openSegments.push(...segments)
         if (shape.role !== LEADER_ROLE && shape.role !== CENTERLINE_ROLE) openNonLeader.push(...segments)
       }
-      for (const segment of segments) {
-        if (shape.dashPatternMm === undefined) pieces.push(segment)
-        else pieces.push(...dashSegments(segment, shape.dashPatternMm))
+      if (shape.dashPatternMm === undefined) {
+        pieces.push(...mergeContinuousCollinear(segments))
+      } else {
+        for (const segment of segments) pieces.push(...dashSegments(segment, shape.dashPatternMm))
       }
     }
   }
@@ -1297,6 +1439,19 @@ export function checkFigureRendering(
     crossed,
   ))
   findings.push(...coveredCenterlines(pieces))
+  const centerlineCrossing = centerlineCrossesLeaderFinding(
+    centerlinePieces,
+    leaderSegments,
+    terminalSegments,
+    terminalPolys,
+  )
+  if (centerlineCrossing !== undefined) findings.push(centerlineCrossing)
+  const centerlineOverlap = centerlineOverlapFinding(
+    centerlinePieces,
+    solidSegments,
+    options.centerlineOverlapScale ?? 1,
+  )
+  if (centerlineOverlap !== undefined) findings.push(centerlineOverlap)
   const ink = inkOutsideCanvas(scan)
   if (ink !== undefined) findings.push(ink)
   // 两两比较是 O(n²)：超过上限时整组跳过并报未量测，避免大图把复核拖住。

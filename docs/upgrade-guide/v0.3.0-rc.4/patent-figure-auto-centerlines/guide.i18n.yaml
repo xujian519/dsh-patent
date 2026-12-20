@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/patent-figure-auto-centerlines/guide.md
+/:
+  en: 6fb7527a66a1dd36
+  zh: 7ec720fbeef26f6a
+/structure-figures-gain-automatic-center-lines:
+  en: cbe3d1175d131ff7
+  zh: 52ff895616e101dc
+/structure-figures-gain-automatic-center-lines/change:
+  en: 269efa2581ff6bbf
+  zh: 73795e8e56718055
+/structure-figures-gain-automatic-center-lines/migration:
+  en: 149da4a1258afaaa
+  zh: a30dcbeac8ca93b4

@@ -14,23 +14,19 @@ LOG_RE = re.compile(
     r" \| (?P<approver>[^|]*?) \| (?P<changes>.+)$"
 )
 EXCLUDED_DIR_NAMES = {
-    ".git", ".venv", "venv", "node_modules", "__pycache__", "site-packages",
-    ".cache", ".mplcache", ".svelte-kit", "dist", "build", "_build",
+    "venv", "node_modules", "__pycache__", "site-packages",
+    "dist", "build", "_build",
 }
 BACKUP_RE = re.compile(r"备份|backup|旧版", re.IGNORECASE)
 IGNORED_FILE_NAMES = {".DS_Store"}
 
 
-def under_backup(relative: Path) -> bool:
-    return any(BACKUP_RE.search(part) for part in relative.parts)
-
-
-def is_excluded_dir(name: str, relative: Path) -> bool:
-    if name.startswith(".") or name in EXCLUDED_DIR_NAMES:
+def is_excluded_dir(relative: Path) -> bool:
+    if relative.name.startswith(".") or relative.name in EXCLUDED_DIR_NAMES:
         return True
     if relative.parts and relative.parts[0] in {"_索引", "data", "99-临时文件夹", "_box_xfer"}:
         return True
-    return under_backup(relative)
+    return any(BACKUP_RE.search(part) for part in relative.parts)
 
 
 def excluded_tree_stats(path: Path) -> tuple[int, int, int]:
@@ -129,7 +125,7 @@ def main() -> int:
             if path.is_symlink():
                 direct_excluded_files += 1
                 continue
-            if is_excluded_dir(name, relative):
+            if is_excluded_dir(relative):
                 directory_count, file_count, byte_count = excluded_tree_stats(path)
                 excluded_directories += directory_count
                 excluded_tree_files += file_count
@@ -217,14 +213,15 @@ def main() -> int:
                         local_supersede_found += int(exists)
         if entries:
             logs_with_entries += 1
-        log_stats["bytes"] += log.stat().st_size
+        log_bytes = log.stat().st_size
+        log_stats["bytes"] += log_bytes
         log_stats["entries"] += entries
         artifact_refs += local_artifact_refs
         artifact_found += local_artifact_found
         supersede_refs += local_supersede_refs
         supersede_found += local_supersede_found
         log_details[log.parent] = {
-            "bytes": log.stat().st_size,
+            "bytes": log_bytes,
             "entries": entries,
             "artifactRefsMissing": local_artifact_refs - local_artifact_found,
             "supersedeRefsMissing": local_supersede_refs - local_supersede_found,

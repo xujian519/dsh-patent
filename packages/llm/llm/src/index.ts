@@ -19,6 +19,7 @@ import type {
   LlmModelContext,
   LlmModelDiscoveryRequest,
   LlmModelInfo,
+  LlmRequestDenial,
   LlmResolvedModelInfo,
   LlmProviderInfo,
   ModelModality,
@@ -26,7 +27,6 @@ import type {
   SystemPromptUpdate,
   ToolSchema,
   ToolUpdate,
-  LlmRequestDenial,
 } from './types.ts'
 import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
@@ -1117,13 +1117,14 @@ export class LlmRuntime extends TypertRemoteService {
         resolvedConfig = prepared.config
         dispatch = prepared.dispatch
       }
-      if (prepared !== undefined && !callConfigEquals(options, resolvedConfig)) {
+      const configMatches = callConfigEquals(options, resolvedConfig)
+      if (prepared !== undefined && !configMatches) {
         throw new LlmError(
           'prepared LLM call config changed before adapter dispatch',
           'INVALID_PREPARED_CALL',
         )
       }
-      resolvedOptions = callConfigEquals(options, resolvedConfig)
+      resolvedOptions = configMatches
         ? options
         : Object.isFrozen(options)
           ? deepFreeze({ ...options, ...resolvedConfig })
@@ -1135,10 +1136,9 @@ export class LlmRuntime extends TypertRemoteService {
 
     const admissionActive = this.hasRequestAdmissionListeners()
     const admissionRequest = admissionActive ? immutableAdmissionRequest(resolvedOptions) : resolvedOptions
-    try {
-      admissionRequest.signal?.throwIfAborted()
-    } catch (error: unknown) {
-      yield adapterFailureChunk(error, admissionRequest.signal)
+    const abortedBeforeAdmission = abortedFinishChunk(admissionRequest.signal)
+    if (abortedBeforeAdmission !== undefined) {
+      yield abortedBeforeAdmission
       return
     }
     if (admissionActive) {
@@ -1148,10 +1148,9 @@ export class LlmRuntime extends TypertRemoteService {
         admissionRequest,
       )
       if (denial !== undefined) throw LlmError.fromFailure(denial.failure)
-      try {
-        admissionRequest.signal?.throwIfAborted()
-      } catch (error: unknown) {
-        yield adapterFailureChunk(error, admissionRequest.signal)
+      const abortedDuringAdmission = abortedFinishChunk(admissionRequest.signal)
+      if (abortedDuringAdmission !== undefined) {
+        yield abortedDuringAdmission
         return
       }
       resolvedOptions = admissionRequest
@@ -1250,10 +1249,17 @@ function immutableAdmissionRequest(options: GenerateOptions): GenerateOptions {
   if (isAgentLoopRequest(options) && Object.isFrozen(options)) return options
   const { signal, ...data } = options
   const detached = deepFreeze(structuredClone(data))
-  return Object.freeze({
-    ...detached,
-    ...signal === undefined ? {} : { signal },
-  })
+  return Object.freeze(signal === undefined ? detached : { ...detached, signal })
+}
+
+/** Return the terminal abort chunk when `signal` has already been aborted. */
+function abortedFinishChunk(signal: AbortSignal | undefined): StreamChunk | undefined {
+  try {
+    signal?.throwIfAborted()
+  } catch (error: unknown) {
+    return adapterFailureChunk(error, signal)
+  }
+  return undefined
 }
 
 /** Convert one adapter throw into the stream protocol's terminal outcome. */

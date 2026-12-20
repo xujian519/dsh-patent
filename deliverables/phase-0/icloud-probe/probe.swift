@@ -17,7 +17,15 @@ struct ProbeResult: Encodable {
     let note: String
 }
 
-func resourceFacts(_ url: URL) -> (Bool?, Bool?, Bool?, Bool?, String?) {
+struct ResourceFacts {
+    var isUbiquitous: Bool? = nil
+    var uploaded: Bool? = nil
+    var uploading: Bool? = nil
+    var hasUnresolvedConflicts: Bool? = nil
+    var downloadingStatus: String? = nil
+}
+
+func resourceFacts(_ url: URL) -> ResourceFacts {
     do {
         let values = try url.resourceValues(forKeys: [
             .isUbiquitousItemKey,
@@ -26,15 +34,15 @@ func resourceFacts(_ url: URL) -> (Bool?, Bool?, Bool?, Bool?, String?) {
             .ubiquitousItemHasUnresolvedConflictsKey,
             .ubiquitousItemDownloadingStatusKey,
         ])
-        return (
-            values.isUbiquitousItem,
-            values.ubiquitousItemIsUploaded,
-            values.ubiquitousItemIsUploading,
-            values.ubiquitousItemHasUnresolvedConflicts,
-            values.ubiquitousItemDownloadingStatus?.rawValue
+        return ResourceFacts(
+            isUbiquitous: values.isUbiquitousItem,
+            uploaded: values.ubiquitousItemIsUploaded,
+            uploading: values.ubiquitousItemIsUploading,
+            hasUnresolvedConflicts: values.ubiquitousItemHasUnresolvedConflicts,
+            downloadingStatus: values.ubiquitousItemDownloadingStatus?.rawValue
         )
     } catch {
-        return (nil, nil, nil, nil, nil)
+        return ResourceFacts()
     }
 }
 
@@ -51,8 +59,8 @@ var wrote = false
 var readBack = false
 var renamed = false
 var cleaned = false
-var facts: (Bool?, Bool?, Bool?, Bool?, String?) = (nil, nil, nil, nil, nil)
-var renamedFacts: (Bool?, Bool?, Bool?, Bool?, String?) = (nil, nil, nil, nil, nil)
+var facts = ResourceFacts()
+var renamedFacts = ResourceFacts()
 let coordinator = NSFileCoordinator()
 let payload = "DSH Patent synthetic iCloud probe \(UUID().uuidString)\n"
 let original = root.appendingPathComponent("probe.txt")
@@ -74,10 +82,9 @@ do {
     if let text = try? String(contentsOf: original, encoding: .utf8) {
         readBack = text == payload
     }
-    facts = resourceFacts(original)
     for _ in 0..<30 {
         facts = resourceFacts(original)
-        if facts.1 == true || (facts.0 == false && facts.2 == false) { break }
+        if facts.uploaded == true || (facts.isUbiquitous == false && facts.uploading == false) { break }
         Thread.sleep(forTimeInterval: 1)
     }
     var renameError: NSError?
@@ -102,22 +109,22 @@ var failures: [String] = []
 if !created { failures.append("probe directory was not created") }
 if !wrote { failures.append("coordinated write failed") }
 if !readBack { failures.append("read-back content did not match") }
-if facts.0 != true { failures.append("file was not recognized as an iCloud item") }
+if facts.isUbiquitous != true { failures.append("file was not recognized as an iCloud item") }
 if !renamed { failures.append("coordinated rename failed") }
-if renamedFacts.0 != true { failures.append("renamed file was no longer an iCloud item") }
+if renamedFacts.isUbiquitous != true { failures.append("renamed file was no longer an iCloud item") }
 if !cleaned { failures.append("synthetic probe directory was not cleaned") }
 
 let result = ProbeResult(
     rootCreated: created,
     coordinatedWrite: wrote,
     readBackMatches: readBack,
-    isUbiquitous: facts.0,
-    uploaded: facts.1,
-    uploading: facts.2,
-    hasUnresolvedConflicts: facts.3,
-    downloadingStatus: facts.4,
+    isUbiquitous: facts.isUbiquitous,
+    uploaded: facts.uploaded,
+    uploading: facts.uploading,
+    hasUnresolvedConflicts: facts.hasUnresolvedConflicts,
+    downloadingStatus: facts.downloadingStatus,
     coordinatedRename: renamed,
-    renamedStillUbiquitous: renamedFacts.0,
+    renamedStillUbiquitous: renamedFacts.isUbiquitous,
     cleanedUp: cleaned,
     passed: failures.isEmpty,
     failures: failures,

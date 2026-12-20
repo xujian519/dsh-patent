@@ -58,14 +58,17 @@ def check_unevaluated_placement(value, path='#') -> list[str]:
 
 
 def main() -> int:
-    failures = []
+    ref_failures = []
+    placement_failures = []
     for name in ['case-format-v1.schema.json', 'operation-intent.schema.json']:
         document = json.loads((ROOT / name).read_text())
-        failures.extend(f'{name}: {item}' for item in check_refs(document))
-        failures.extend(f'{name}: {item}' for item in check_unevaluated_placement(document))
+        ref_failures.extend(f'{name}: {item}' for item in check_refs(document))
+        placement_failures.extend(f'{name}: {item}' for item in check_unevaluated_placement(document))
+    failures = ref_failures + placement_failures
     codes = json.loads((ROOT / 'error-codes.json').read_text())['groups']
     flat = [code for group in codes.values() for code in group]
-    if len(flat) != len(set(flat)):
+    codes_unique = len(flat) == len(set(flat))
+    if not codes_unique:
         failures.append('error-codes.json: duplicate error code')
     vectors = json.loads((ROOT / 'canonical-json-vectors.json').read_text())
     for vector in vectors:
@@ -74,8 +77,8 @@ def main() -> int:
         if actual != vector['canonicalSha256']:
             failures.append(f"vector {vector['name']}: digest does not match canonical UTF-8 bytes")
     result = {
-        'schemaRefsValid': not any('unresolved ref' in item for item in failures),
-        'errorCodesUnique': len(flat) == len(set(flat)),
+        'schemaRefsValid': not ref_failures,
+        'errorCodesUnique': codes_unique,
         'goldenVectors': len(vectors),
         'passed': not failures,
         'failures': failures,

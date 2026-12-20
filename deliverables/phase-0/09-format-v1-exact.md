@@ -2,7 +2,7 @@
 
 日期：2026-12-20
 分支：codex/patent-case-protocol
-状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影已由 `patent-case` 的纯协议实现；持久化存储、传输和受管写入尚未实现。
+状态：阶段 0 协议草案。规范 JSON、记录校验、提交与内容完整性、候选/决定/限制/操作意图及专业整合证据的内存投影、不可变案件包存储、授权工作目录写入和设备本机短锁已由 `patent-case` 实现；派生索引、物化、传输和受管工具接入尚未实现。
 依据：[可移植案件包提案](../../.agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md)。
 
 ## 1. 基本编码
@@ -43,6 +43,8 @@
 ~~~
 
 案件包内所有 JSON 都是不可变记录。临时文件、SQLite、锁和未提交内容不得出现在这些目录。写入使用同设备暂存和独占创建，不以替换方式发布已有文件。
+
+`LocalCasePackageStore` 实现上述目录结构，并由 `PatentCase` 的授权方法接受配置白名单内的工作目录和宿主签发的 OperationContext：临时文件位于设备根 staging，不在案件包内；对象和记录先同步到临时文件，再通过不替换硬链接发布。读取直接扫描 bootstrap、records、commits 与 objects；没有可变的 current 指针或共享索引。
 
 ## 4. 通用记录外层
 
@@ -98,6 +100,8 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 只有记录有效且所有未清除内容可用时，提交才进入工作状态。清理器不得把正在创建提交的对象当成孤儿。
 
+创建方调用 `publishCommit` 时，存储层先把待写提交加入内存投影并核对它为 `ready`；缺失内容、无效记录或冲突操作都使发布失败且不产生提交文件。通过后才以最后一个不可变文件发布提交。正式宿主通过 `publishCaseCommit` 在设备根 `locks/cases/<matterId>.lock` 上取得非阻塞内核锁，并在锁内复核操作结果、发布提交和登记结果；同机另一正式宿主竞争时返回 `CONCURRENT_WRITE`，持有进程退出后内核释放锁，Windows 在接入本机锁前失败关闭。不同设备不共享锁，并发提交保留为具有不可变父版本的分支。
+
 候选同时报告技术可用性和当前接受状态。基准不是当前工作头部、限制代次落后或新资源已经存在头部时为过期；依赖缺失为等待；内容损坏或清除为阻断。同一操作编号产生多个候选或提交时，相关结果无效。决定只从其仍然有效且未被后继决定继承的头部计算当前接受或拒绝状态，因此并发接受与拒绝显示为冲突，不能由到达顺序覆盖。
 
 限制规则只允许明确的 `resourceIds`、`mediaTypes`、`purposes` 和 `recipients` 选择器。动作完全一致或为 `*` 时参与匹配；规则声明的每个选择器都必须与请求值有交集，请求缺少该维度时失败关闭。并发限制头部按并集生效；规则编号相同而定义不同、继承链冲突或未知安全能力均阻断动作。放宽记录只能继承当前头部，替换继承链中已经存在的规则，并携带授权引用；没有单一有效限制头部时，新候选保持等待。
@@ -108,7 +112,7 @@ targets 是 resourceId 与 baseRevisionId 的列表。revisions 是 resourceId �
 
 设备级数据根保存 device.json、catalog.sqlite、operations/、staging/、bindings/ 和 locks/。catalog.sqlite 是派生索引；权威状态只来自案件包。
 
-当前 `patent-case` 只实现其中不可变操作日志所需的子集：device.json 与 `operations/{intents,results,staging}/`。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`；同一操作系统用户的正式宿主必须解析到同一根目录。案件包、索引、物化绑定和锁仍未实现。
+当前 `patent-case` 实现 device.json、`operations/{intents,results,staging}/` 与 `locks/cases/`，以及工作目录内的不可变案件包。`Config.deviceRoot` 默认指向 `~/.dsh/patent-case/device`，`Config.workspaces` 显式列出获授权工作目录；同一操作系统用户的正式宿主必须解析到同一设备根。SQLite 派生索引和物化绑定仍未实现。
 
 operation 开始时先以独占创建保存不可变 intent，至少包含：
 
@@ -128,7 +132,7 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 
 同 operationId 的完整意图一致时作为重放处理，读取既有结果；任一绑定字段变化都必须以 OPERATION_ID_CONFLICT 拒绝。意图先写入同步后的临时文件，再通过不替换的硬链接发布为不可变文件；操作结果和候选仍是独立记录，不通过改写 intent 来表达完成。
 
-宿主从 device.json 生成不可由调用方提供的主体，并签发冻结的 OperationContext；当前服务实例通过私有 WeakMap 验证上下文，克隆、序列化或由其他实例签发的上下文一律拒绝。操作结果只保存 `{ kind: candidate | commit, recordId }` 引用，同一操作首次记录或相同重放；不同结果拒绝，损坏或无法回读的持久文件以 OPERATION_OUTCOME_UNKNOWN 失败关闭，不能覆盖。当前日志尚不能证明被引用记录已经存在于案件包。
+宿主从 device.json 生成不可由调用方提供的主体，并签发冻结的 OperationContext；当前服务实例通过私有 WeakMap 验证上下文，克隆、序列化或由其他实例签发的上下文一律拒绝。操作结果只保存 `{ kind: candidate | commit, recordId }` 引用，同一操作首次记录或相同重放；不同结果拒绝，损坏或无法回读的持久文件以 OPERATION_OUTCOME_UNKNOWN 失败关闭，不能覆盖。`recordOperationResult` 是底层日志写入；`recordCaseOperationResult` 先在案件包中核对有效候选或已就绪提交，再登记结果。
 
 ## 8. 公共接口草案
 
@@ -173,5 +177,5 @@ operation 开始时先以独占创建保存不可变 intent，至少包含：
 - 规范 JSON 已与四个黄金向量逐字节一致，并覆盖重复键、非法标量字符串、稀疏数组、访问器和循环引用。
 - 公共 TypeScript 纯协议签名已经建立；OperationContext 已由宿主实例签发并用私有 WeakMap 校验，取消、提交和完整工作流重试边界仍待实现。
 - 专业整合的证据投影已经实现；`patent-case` 只核对案件要求、准确版本、实现/规则版本、限制代次和输出归属，不执行专利业务规则。
-- 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；它尚未验证案件包中是否存在该记录，也没有清理器、SQLite 索引或案件写入锁。
-- 数据库索引模式、锁键算法、迁移/版本探测、文件存储和 iCloud 适配均尚未实现。
+- 设备本地日志已持久化操作意图与候选/提交结果引用，可在重启后读取同一结果；案件结果写入会对照案件包核验，底层 `recordOperationResult` 不代替这项核验。
+- 不可变对象、记录、提交和直接扫描读取已经通过授权工作目录与 OperationContext 开放；提交发布与结果登记使用本机 POSIX 短锁。SQLite 索引、物化绑定、崩溃遗留清理、备份恢复、交换、Windows 写入锁和 iCloud 适配仍待实现。

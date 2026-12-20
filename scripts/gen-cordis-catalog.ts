@@ -375,8 +375,11 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
   EntityIdByKind: '../../packages/patent/patent-case/README.md#service-surface',
+  MatterId: '../../packages/patent/patent-case/README.md#protocol-behavior',
   PatentCaseEntityKind: '../../packages/patent/patent-case/README.md#service-surface',
   PatentCaseProjectionInput: '../../packages/patent/patent-case/README.md#service-surface',
+  CasePackageReadOptions: '../../packages/patent/patent-case/README.md#service-surface',
+  CasePackageWriteResult: '../../packages/patent/patent-case/README.md#service-surface',
   OperationIntent: '../../packages/patent/patent-case/README.md#protocol-behavior',
   OperationContext: '../../packages/patent/patent-case/README.md#device-local-operation-journal',
   OperationStarted: '../../packages/patent/patent-case/README.md#device-local-operation-journal',

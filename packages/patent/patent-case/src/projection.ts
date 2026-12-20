@@ -155,6 +155,8 @@ const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProj
   RECORD_INVALID: 'invalid',
   DIGEST_MISMATCH: 'invalid',
   POLICY_DENIED: 'invalid',
+  CONCURRENT_WRITE: 'waiting',
+  SERVICE_UNAVAILABLE: 'unsupported',
   OPERATION_ID_CONFLICT: 'invalid',
   OPERATION_OUTCOME_UNKNOWN: 'invalid',
   CONTENT_CORRUPT: 'blocked',

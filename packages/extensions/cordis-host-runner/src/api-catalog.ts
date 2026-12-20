@@ -3867,8 +3867,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'patentCase',
-    summary: 'Host service exposing the case protocol and device-local operation journal at `ctx.patentCase`.',
-    description: 'Host service exposing the case protocol and device-local operation journal at `ctx.patentCase`. Context keys live on this service instance; immutable intent files live under the shared device root.',
+    summary: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package operations at `ctx.patentCase`.',
+    description: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package operations at `ctx.patentCase`. Context keys live on this service instance; immutable operation state lives under the shared device root.',
     methods: [
       {
         signature: 'readonly config: ResolvedConfig',
@@ -3949,9 +3949,45 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async recordOperationResult(context: unknown, result: unknown): Promise<RecordedOperationResult>',
-        description: 'Persist one operation result, or replay its identical immutable record reference.',
+        description: 'Persist one operation result, or replay its identical immutable record reference. This journal primitive does not verify that the referenced record exists in a case package; official package workflows use `recordCaseOperationResult`.',
         parameters: [{ name: 'context', description: 'Context minted by this service instance.' }, { name: 'result', description: 'Candidate or commit record reference.' }],
         returns: 'Recorded or replayed status.',
+      },
+      {
+        signature: 'async initializeCasePackage( context: unknown, workspaceRoot: string, input: unknown, ): Promise<CasePackageWriteResult>',
+        description: 'Initialize an authorized case package and publish its immutable bootstrap record.',
+        parameters: [{ name: 'context', description: 'Host context whose matter and operation id must match the bootstrap.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing `_patent-case`.' }, { name: 'input', description: 'Untrusted `case.bootstrap` record.' }],
+        returns: 'Bootstrap digest and whether this call created the file.',
+      },
+      {
+        signature: 'async putCaseObject(context: unknown, workspaceRoot: string, bytes: unknown): Promise<CasePackageWriteResult>',
+        description: 'Publish exact object bytes into an authorized operation\'s matter package.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'bytes', description: 'Complete object bytes.' }],
+        returns: 'Content digest and whether this call created the object file.',
+      },
+      {
+        signature: 'async putCaseRecord(context: unknown, workspaceRoot: string, input: unknown): Promise<CasePackageWriteResult>',
+        description: 'Publish one immutable non-commit case record under a host-minted context.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'input', description: 'Untrusted record candidate.' }],
+        returns: 'Record digest and whether this call created the file.',
+      },
+      {
+        signature: 'async publishCaseCommit( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CasePackageWriteResult>',
+        description: 'Publish an authorized commit as the final immutable file while holding the short matter lock.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'input', description: 'Untrusted `case.commit` record.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Commit digest and whether this call created the file.',
+      },
+      {
+        signature: 'async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>',
+        description: 'Rebuild one package projection from an authorized workspace without an index.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Case state derived directly from immutable package files.',
+      },
+      {
+        signature: 'async recordCaseOperationResult( context: unknown, workspaceRoot: string, result: unknown, options: CasePackageReadOptions = {}, ): Promise<RecordedOperationResult>',
+        description: 'Verify a candidate or ready commit exists in its case package before recording the operation result.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context.' }, { name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'result', description: 'Candidate or commit record reference.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Recorded or replayed result status.',
       },
     ],
   },
@@ -8828,6 +8864,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
   },
   {
+    name: 'CasePackageReadOptions',
+    declaration: 'export interface CasePackageReadOptions {\n    readonly capabilities?: readonly string[];\n}',
+  },
+  {
+    name: 'CasePackageWriteResult',
+    declaration: 'export interface CasePackageWriteResult {\n    readonly status: \'written\' | \'existing\';\n    readonly digest: Digest;\n}',
+  },
+  {
     name: 'CaseRecord',
     declaration: 'export type CaseRecord = CoreCaseRecord | DomainCaseRecord;',
   },
@@ -12393,7 +12437,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentCaseProtocolErrorCode',
-    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
+    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHORIZATION_DENIED\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
   },
   {
     name: 'PatentKgSearchOptions',

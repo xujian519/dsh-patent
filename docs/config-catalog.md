@@ -4140,10 +4140,12 @@ export interface Config {
 - `source`: [`packages/patent/patent-case/src/index.ts`](../packages/patent/patent-case/src/index.ts)
 
 ```ts config-catalog
-/** Deployment configuration for the device-local operation journal. */
+/** Deployment configuration for case-package storage and device-local operation state. */
 export interface Config {
   /** Absolute or tilde-expanded application-private root shared by official hosts. */
   readonly deviceRoot?: string
+  /** Authorized local workspace roots that may contain immutable case packages. */
+  readonly workspaces: string[]
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->

@@ -20,7 +20,7 @@ Native port of the Sati patent domain into harness plugins per the [historical m
 | [`patent-data/`](patent-data/README.md) | Patent data access: nuo-patent mapping/search provider + ego-browser subprocess provider. | `patentData` |
 | [`patent-knowledge/`](patent-knowledge/README.md) | knowledge.db queries: case-law FTS, legal, wiki cards, knowledge graph + install command. | `patentKnowledge` |
 | [`patent-core/`](patent-core/README.md) | Pure patent-domain library: ModelPort, atoms, checker, claim-chart, problem, evidence, reasoning, graph. | — |
-| [`patent-case/`](patent-case/README.md) | Portable patent-case protocol, deterministic projection and device-local operation journal. | `patentCase` |
+| [`patent-case/`](patent-case/README.md) | Portable patent-case protocol, deterministic projection, operation journal and immutable case-package storage. | `patentCase` |
 | [`patent-workflow/`](patent-workflow/README.md) | Execution pipeline: workflow/flexible-plan/plantask state machines + HITL approval. | `patentWorkflow` |
 | [`patent-tools/`](patent-tools/README.md) | Model-facing patent tool set (search/metadata/legal-status/case-search/draft/render/rule-check/triz-analysis). | (registers on `ctx.tools`) |
 | [`patent-teams/`](patent-teams/README.md) | Durable multi-agent teams: captain-led members, dependency-aware tasks, mailbox messaging, shared-task scheduler. | `patentTeams` |

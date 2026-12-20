@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import PatentCase, {
   canonicalizeJson,
@@ -183,12 +183,24 @@ describe('device-local operation journal', () => {
     await expect((await service(damagedRoot)).beginOperation(request())).rejects.toMatchObject({
       code: 'OPERATION_OUTCOME_UNKNOWN',
     })
+    const nestedDamageRoot = await root()
+    await writeFile(join(nestedDamageRoot, 'device.json'), canonicalizeJson({
+      schemaVersion: 1,
+      deviceId: 'damaged',
+      actorId: 'actor_11111111111111111111111111111111',
+      actorName: '测试用户',
+    }))
+    await expect((await service(nestedDamageRoot)).beginOperation(request())).rejects.toMatchObject({
+      code: 'OPERATION_OUTCOME_UNKNOWN',
+    })
   })
 
   it('resolves one absolute shared device root from deployment config', async () => {
     const deviceRoot = await root()
     expect(resolvePatentCaseConfig({ deviceRoot }).deviceRoot).toBe(deviceRoot)
     expect(resolvePatentCaseConfig().deviceRoot).toMatch(/[\\/]patent-case[\\/]device$/u)
+    expect(resolvePatentCaseConfig({ workspaces: ['.', './'] }).workspaces).toEqual([resolve('.')])
     expect(() => resolvePatentCaseConfig({ deviceRoot: '   ' })).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }))
+    expect(() => resolvePatentCaseConfig({ workspaces: ['   '] })).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }))
   })
 })

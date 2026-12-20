@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { CasePackageWriteLock } from '../src/case-lock.ts'
+import type { MatterId } from '../src/index.ts'
+
+const roots: string[] = []
+const matterId = 'matter_11111111111111111111111111111111' as MatterId
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+async function root() {
+  const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-patent-case-lock-'))
+  roots.push(deviceRoot)
+  return deviceRoot
+}
+
+describe('kernel case package write lock', () => {
+  it('excludes another holder, releases by close and fails closed on Windows', async () => {
+    const deviceRoot = await root()
+    await expect(CasePackageWriteLock.acquire(deviceRoot, matterId, 'win32'))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    if (process.platform === 'win32') return
+
+    const held = await CasePackageWriteLock.acquire(deviceRoot, matterId)
+    await expect(CasePackageWriteLock.acquire(deviceRoot, matterId)).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    await held.release()
+    await held.release()
+
+    const next = await CasePackageWriteLock.acquire(deviceRoot, matterId)
+    await next.release()
+  })
+
+  it.skipIf(process.platform === 'win32')('is released by the kernel when the holder process is killed', async () => {
+    const deviceRoot = await root()
+    const fixture = join(process.cwd(), 'packages/patent/patent-case/tests/fixtures/hold-case-lock.ts')
+    const child = spawn(process.execPath, ['--import', 'tsx/esm', fixture, deviceRoot, matterId], {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stderr = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => { stderr += chunk })
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.stdout.setEncoding('utf8')
+        child.stdout.on('data', (chunk: string) => {
+          if (chunk.includes('locked')) resolve()
+        })
+        child.once('exit', (code) => {
+          reject(new Error(`lock holder exited before ready (${String(code)}): ${stderr}`))
+        })
+      })
+      await expect(CasePackageWriteLock.acquire(deviceRoot, matterId)).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+      child.kill('SIGKILL')
+      await once(child, 'exit')
+      const successor = await CasePackageWriteLock.acquire(deviceRoot, matterId)
+      await successor.release()
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    }
+  })
+})

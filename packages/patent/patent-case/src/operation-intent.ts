@@ -10,6 +10,7 @@ import type {
   OperationId,
   OperationIntent,
   OperationResolution,
+  OperationResultRef,
   OperationStartRequest,
   ProjectId,
   ResourceId,
@@ -59,6 +60,11 @@ const operationStartRequestSchema: z.ZodType<OperationStartRequest> = z.object({
   action: z.string().min(1),
 }).strict()
 
+const operationResultRefSchema: z.ZodType<OperationResultRef> = z.object({
+  kind: z.enum(['candidate', 'commit']),
+  recordId: digestSchema,
+}).strict()
+
 function issuesOf(error: z.ZodError): string {
   return error.issues.map(issue => `${issue.path.length === 0 ? '<root>' : issue.path.join('.')}: ${issue.message}`).join('; ')
 }
@@ -94,6 +100,19 @@ export function validateOperationStartRequest(input: unknown): OperationStartReq
     throw new PatentCaseProtocolError('RECORD_INVALID', issuesOf(parsed.error), { cause: parsed.error })
   }
   canonicalizeJson(parsed.data)
+  return parsed.data
+}
+
+/**
+ * Validate one candidate or commit reference before publishing it as an operation result.
+ * @param input - Untrusted result reference.
+ * @returns Validated immutable result reference.
+ */
+export function validateOperationResultRef(input: unknown): OperationResultRef {
+  const parsed = operationResultRefSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', issuesOf(parsed.error), { cause: parsed.error })
+  }
   return parsed.data
 }
 

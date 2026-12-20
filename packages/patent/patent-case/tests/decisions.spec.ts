@@ -560,6 +560,17 @@ describe('decision resolution', () => {
     })
     const unsupported = project(base(cand, [unsupportedParent, childOfUnsupported]))
     expect(unsupported.decisions.find(item => item.decisionId === childOfUnsupported.body.decisionId)?.status).toBe('unsupported')
+
+    const waitingParent = decision('6', 'integrate', {
+      candidateIds: [cand.body.candidateId],
+      selectedRevisionIds: [revisionA],
+    })
+    const alreadyInvalid = decision('7', 'reject', {
+      baseDecisionIds: [waitingParent.body.decisionId],
+    })
+    const stronger = project(base(cand, [waitingParent, alreadyInvalid]))
+    expect(stronger.decisions.find(item => item.decisionId === waitingParent.body.decisionId)?.status).toBe('waiting')
+    expect(stronger.decisions.find(item => item.decisionId === alreadyInvalid.body.decisionId)?.status).toBe('invalid')
   })
 
   it('checks rejected revisions independently from their content state', () => {

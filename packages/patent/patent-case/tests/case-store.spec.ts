@@ -1,0 +1,221 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { canonicalDigest, contentDigest, parseCaseJson, type MatterId } from '../src/index.ts'
+import { LocalCasePackageStore } from '../src/local-case-store.ts'
+
+const encoder = new TextEncoder()
+const roots: string[] = []
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+async function rootsForTest() {
+  const workspace = await mkdtemp(join(tmpdir(), 'dsh-patent-case-store-workspace-'))
+  const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-patent-case-store-device-'))
+  roots.push(workspace, deviceRoot)
+  return { workspace, deviceRoot, store: new LocalCasePackageStore(workspace, deviceRoot) }
+}
+
+const producer = {
+  kind: 'service',
+  id: 'patent-case',
+  version: '0.3.0',
+  actorName: '测试用户',
+  actorId: 'actor_11111111111111111111111111111111',
+  deviceId: 'device_22222222222222222222222222222222',
+} as const
+
+function record<B extends Record<string, unknown>>(kind: string, body: B) {
+  return { schemaVersion: 1, kind, createdAt: '2026-12-20T00:00:00.000Z', producer, body }
+}
+
+let operationSequence = 0
+function operationId() {
+  operationSequence += 1
+  return `operation_${operationSequence.toString(16).padStart(32, '0')}`
+}
+
+function bootstrap(matterId = 'matter_11111111111111111111111111111111') {
+  return record('case.bootstrap', {
+    matterId,
+    source: { kind: 'new' },
+    operationId: operationId(),
+  })
+}
+
+function resource() {
+  return record('case.resource', {
+    resourceId: 'resource_11111111111111111111111111111111',
+    scope: 'shared',
+    domainType: 'patent-writing',
+    operationId: operationId(),
+  })
+}
+
+function revision(snapshotDigest: string) {
+  return record('case.revision', {
+    revisionId: 'revision_11111111111111111111111111111111',
+    resourceId: 'resource_11111111111111111111111111111111',
+    parentRevisionIds: [],
+    snapshotDigest,
+    mediaType: 'text/plain',
+    byteLength: 6,
+    domainRecordIds: [],
+  })
+}
+
+function commit(snapshotDigest: string) {
+  return record('case.commit', {
+    operationId: operationId(),
+    parentCommitIds: [],
+    revisions: [{ resourceId: 'resource_11111111111111111111111111111111', revisionId: 'revision_11111111111111111111111111111111' }],
+    recordRefs: [canonicalDigest(revision(snapshotDigest))],
+    restrictionGeneration: 0,
+  })
+}
+
+async function listFiles(directory: string): Promise<string[]> {
+  const result: string[] = []
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name)
+    if (entry.isDirectory()) result.push(...await listFiles(path))
+    else result.push(path)
+  }
+  return result
+}
+
+const otherMatterId = brandString<MatterId>('matter_22222222222222222222222222222222')
+
+describe('immutable local case package', () => {
+  it('publishes content and records without replacement and keeps objects per matter', async () => {
+    const { store, deviceRoot } = await rootsForTest()
+    const pkg = await store.initialize(bootstrap())
+    const bytes = encoder.encode('claims')
+    const digest = contentDigest(bytes)
+    expect(await pkg.putObject(bytes)).toEqual({ status: 'written', digest })
+    expect(await pkg.putObject(bytes)).toEqual({ status: 'existing', digest })
+    const objectPath = join(pkg.root, 'objects', 'sha256', digest.slice(7, 9), digest.slice(9))
+    expect(await readFile(objectPath)).toEqual(Buffer.from(bytes))
+
+    const resourceRecord = resource()
+    expect(await pkg.putRecord(resourceRecord)).toEqual({
+      status: 'written', digest: canonicalDigest(resourceRecord),
+    })
+    expect(await pkg.putRecord(resourceRecord)).toEqual({
+      status: 'existing', digest: canonicalDigest(resourceRecord),
+    })
+    await expect(pkg.putRecord(commit(digest))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(pkg.putRecord(bootstrap(otherMatterId))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(store.initialize(resource())).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const second = await store.initialize(bootstrap(otherMatterId))
+    expect(await second.putObject(bytes)).toEqual({ status: 'written', digest })
+    const files = await listFiles(pkg.root)
+    expect(files.every(file => !file.endsWith('.tmp'))).toBe(true)
+    expect(await readdir(join(deviceRoot, 'staging', 'patent-case'))).toEqual([])
+
+    await writeFile(objectPath, 'claimz')
+    await expect(pkg.putObject(bytes)).rejects.toMatchObject({ code: 'CONTENT_CORRUPT' })
+    expect(await readFile(objectPath, 'utf8')).toBe('claimz')
+    await writeFile(objectPath, 'short')
+    await expect(pkg.putObject(bytes)).rejects.toMatchObject({ code: 'CONTENT_CORRUPT' })
+
+    const resourcePath = join(pkg.root, 'records', 'case.resource', `${canonicalDigest(resourceRecord).slice(7)}.json`)
+    await writeFile(resourcePath, '{}')
+    await expect(pkg.putRecord(resourceRecord)).rejects.toMatchObject({ code: 'DIGEST_MISMATCH' })
+  })
+
+  it('publishes a commit last, blocks incomplete commits and rebuilds projection from package files', async () => {
+    const { store } = await rootsForTest()
+    const pkg = await store.initialize(bootstrap())
+    const bytes = encoder.encode('claims')
+    const digest = contentDigest(bytes)
+    await expect(pkg.publishCommit(resource())).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(pkg.publishCommit(commit(digest))).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await pkg.putRecord(resource())
+    await pkg.putRecord(revision(digest))
+    await writeFile(join(pkg.root, 'records', 'case.resource', 'not-a-digest.json'), '{}')
+    const commitRecord = commit(digest)
+    const commitDigest = canonicalDigest(commitRecord)
+    const commitPath = join(pkg.root, 'commits', `${commitDigest.slice(7)}.json`)
+    await expect(pkg.publishCommit(commitRecord)).rejects.toMatchObject({ code: 'CONTENT_WAITING' })
+    const commitsRoot = join(pkg.root, 'commits')
+    expect((await listFiles(pkg.root)).some(file => file.startsWith(commitsRoot))).toBe(false)
+
+    await pkg.putObject(bytes)
+    expect(await pkg.publishCommit(commitRecord)).toEqual({ status: 'written', digest: commitDigest })
+    expect(parseCaseJson(await readFile(commitPath, 'utf8'))).toMatchObject({ kind: 'case.commit' })
+    expect(await pkg.publishCommit(commitRecord)).toEqual({ status: 'existing', digest: commitDigest })
+    const projection = await pkg.readProjection()
+    expect(projection.commits).toEqual([{ recordId: commitDigest, status: 'ready', issues: [] }])
+    expect(projection.resources[0]?.heads).toHaveLength(1)
+
+    const snapshot = await pkg.read()
+    expect(snapshot.contents).toEqual([{ digest, bytes: Buffer.from(bytes) }])
+    await writeFile(commitPath, '{"kind":"case.commit"}')
+    await expect(pkg.publishCommit(commitRecord)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const damaged = await pkg.readProjection()
+    expect(damaged.commits).toEqual([])
+    expect(damaged.records.some(record => record.status === 'invalid' && record.code === 'DIGEST_MISMATCH')).toBe(true)
+  })
+
+  it('requires a valid package bootstrap before commit publication and reports missing packages', async () => {
+    const { store } = await rootsForTest()
+    const uninitialized = store.open(otherMatterId)
+    await uninitialized.putRecord(resource())
+    await expect(uninitialized.publishCommit(commit(contentDigest(encoder.encode('claims')))))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    const missing = store.open(brandString<MatterId>('matter_33333333333333333333333333333333'))
+    await expect(missing.read()).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    const damagedBootstrap = store.open(brandString<MatterId>('matter_55555555555555555555555555555555'))
+    await mkdir(join(damagedBootstrap.root, 'bootstrap'), { recursive: true })
+    await writeFile(join(damagedBootstrap.root, 'bootstrap', 'not-json.json'), '{}')
+    await expect(damagedBootstrap.publishCommit(commit(contentDigest(encoder.encode('claims')))))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    expect(() => store.open('not-a-matter' as MatterId)).toThrow(/MatterId/)
+
+    const { store: brokenStore, workspace } = await rootsForTest()
+    const brokenPath = join(workspace, '_patent-case', 'packages', otherMatterId)
+    await mkdir(join(workspace, '_patent-case', 'packages'), { recursive: true })
+    await writeFile(brokenPath, 'not a directory')
+    await expect(brokenStore.open(otherMatterId).read()).rejects.toThrow(/ENOTDIR|not a directory/u)
+
+    const unreadableStore = await rootsForTest()
+    const broken = await unreadableStore.store.initialize(bootstrap('matter_44444444444444444444444444444444'))
+    await writeFile(join(broken.root, 'commits'), 'not a directory')
+    await expect(broken.read()).rejects.toThrow(/ENOTDIR|not a directory/u)
+  })
+
+  it('serializes concurrent identical publications and reports unexpected package entries', async () => {
+    const { store } = await rootsForTest()
+    const pkg = await store.initialize(bootstrap())
+    const bytes = encoder.encode('concurrent')
+    const results = await Promise.all([pkg.putObject(bytes), pkg.putObject(bytes)])
+    expect(results.map(item => item.status).sort()).toEqual(['existing', 'written'])
+    await pkg.putObject(encoder.encode('second-object'))
+
+    await writeFile(join(pkg.root, 'unexpected.txt'), 'not a package file')
+    await mkdir(join(pkg.root, 'objects', 'unknown'), { recursive: true })
+    await mkdir(join(pkg.root, 'objects', 'sha256', 'zz'), { recursive: true })
+    await mkdir(join(pkg.root, 'objects', 'sha256', 'aa'), { recursive: true })
+    await writeFile(join(pkg.root, 'objects', 'sha256', 'aa', 'not-an-object'), 'bad')
+    await mkdir(join(pkg.root, 'records', 'case.resource'), { recursive: true })
+    await writeFile(join(pkg.root, 'records', 'case.resource', 'not-a-digest.json'), '{}')
+    await writeFile(join(pkg.root, 'records', 'case.resource', 'extra.txt'), 'bad')
+    await writeFile(join(pkg.root, 'records', 'stray.txt'), 'bad')
+    const snapshot = await pkg.read()
+    expect(snapshot.unexpectedEntries).toEqual(expect.arrayContaining([
+      'unexpected.txt',
+      'objects/unknown',
+      'objects/sha256/zz',
+      'objects/sha256/aa/not-an-object',
+      'records/stray.txt',
+      'records/case.resource/extra.txt',
+    ]))
+    expect(snapshot.records.some(item => item.id === 'not-a-digest')).toBe(true)
+  })
+})

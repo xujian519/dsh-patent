@@ -118,6 +118,8 @@ const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailabi
   RECORD_INVALID: 'invalid',
   DIGEST_MISMATCH: 'invalid',
   POLICY_DENIED: 'invalid',
+  CONCURRENT_WRITE: 'waiting',
+  SERVICE_UNAVAILABLE: 'unsupported',
   OPERATION_ID_CONFLICT: 'invalid',
   OPERATION_OUTCOME_UNKNOWN: 'invalid',
   CONTENT_CORRUPT: 'blocked',
@@ -544,6 +546,31 @@ function applyCandidateAcceptance(candidates: readonly MutableCandidate[], heads
   }
 }
 
+function appendDecisionConstraintIssues(body: DecisionBody, issues: ProjectionIssue[]): void {
+  if (body.decision === 'accept' && body.candidateIds.length === 0) {
+    issues.push(issue('RECORD_INVALID', 'accept 决定必须引用候选', body.decisionId))
+  }
+  if (body.decision === 'reject' && body.selectedRevisionIds.length > 0) {
+    issues.push(issue('RECORD_INVALID', 'reject 决定不能同时选择版本', body.decisionId))
+  }
+  if (body.decision === 'reject' && body.candidateIds.length === 0 && (body.rejectedRevisionIds ?? []).length === 0) {
+    issues.push(issue('RECORD_INVALID', 'reject 决定必须拒绝候选或版本', body.decisionId))
+  }
+  if (body.decision === 'select' && body.selectedRevisionIds.length === 0 && (body.rejectedRevisionIds ?? []).length === 0) {
+    issues.push(issue('RECORD_INVALID', 'select 决定必须选择或拒绝至少一个版本', body.decisionId))
+  }
+  if ((body.decision === 'merge' || body.decision === 'integrate') && body.selectedRevisionIds.length === 0) {
+    issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须包含结果版本`, body.decisionId))
+  }
+  if ((body.decision === 'merge' || body.decision === 'integrate') && body.candidateIds.length === 0) {
+    issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须引用专业候选`, body.decisionId))
+  }
+  const rejected = new Set(body.rejectedRevisionIds ?? [])
+  if (body.selectedRevisionIds.some(revisionId => rejected.has(revisionId))) {
+    issues.push(issue('RECORD_INVALID', '同一次决定不能同时选择和拒绝同一版本', body.decisionId))
+  }
+}
+
 /**
  * Resolve immutable candidates, decision dependencies, concurrent decision heads, and rejected branches.
  * @param input - Parsed records, resource heads, content states, and effective restriction generation.
@@ -649,28 +676,7 @@ export function resolveCaseSemantics(input: CaseSemanticsInput): CaseSemanticsRe
         else if (found.kind === 'ambiguous') issues.push(issue('RECORD_INVALID', '决定拒绝的资源版本编号不唯一', revisionId))
         else if (found.value.status === 'unsupported') issues.push(issue('FORMAT_UNSUPPORTED', '决定拒绝的资源版本需要未支持的能力', revisionId))
       }
-      if (body.decision === 'accept' && body.candidateIds.length === 0) {
-        issues.push(issue('RECORD_INVALID', 'accept 决定必须引用候选', body.decisionId))
-      }
-      if (body.decision === 'reject' && body.selectedRevisionIds.length > 0) {
-        issues.push(issue('RECORD_INVALID', 'reject 决定不能同时选择版本', body.decisionId))
-      }
-      if (body.decision === 'reject' && body.candidateIds.length === 0 && (body.rejectedRevisionIds ?? []).length === 0) {
-        issues.push(issue('RECORD_INVALID', 'reject 决定必须拒绝候选或版本', body.decisionId))
-      }
-      if (body.decision === 'select' && body.selectedRevisionIds.length === 0 && (body.rejectedRevisionIds ?? []).length === 0) {
-        issues.push(issue('RECORD_INVALID', 'select 决定必须选择或拒绝至少一个版本', body.decisionId))
-      }
-      if ((body.decision === 'merge' || body.decision === 'integrate') && body.selectedRevisionIds.length === 0) {
-        issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须包含结果版本`, body.decisionId))
-      }
-      if ((body.decision === 'merge' || body.decision === 'integrate') && body.candidateIds.length === 0) {
-        issues.push(issue('RECORD_INVALID', `${body.decision} 决定必须引用专业候选`, body.decisionId))
-      }
-      const rejected = new Set(body.rejectedRevisionIds ?? [])
-      if (body.selectedRevisionIds.some(revisionId => rejected.has(revisionId))) {
-        issues.push(issue('RECORD_INVALID', '同一次决定不能同时选择和拒绝同一版本', body.decisionId))
-      }
+      appendDecisionConstraintIssues(body, issues)
       const result = make(strongestDecision(issues), issues)
       cache.set(body.decisionId, result)
       return result

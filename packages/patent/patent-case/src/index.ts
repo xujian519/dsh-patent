@@ -1,7 +1,7 @@
 /**
- * Patent-case protocol and device-local operation journal: canonical records,
- * exact digests, deterministic projection, and unforgeable host operation contexts.
- * Case packages, cloud transport, and process-level current cases remain separate.
+ * Patent-case protocol, device-local operation journal, and authorized immutable
+ * case-package storage for official hosts: canonical records, exact digests,
+ * deterministic projection, and unforgeable host operation contexts.
  * @module @deepseek-ai/dsh-patent-case
  */
 
@@ -15,20 +15,34 @@ import { deepFreeze } from '@deepseek-ai/dsh-value'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import z from '@deepseek-ai/schemastery'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
+import { CasePackageWriteLock } from './case-lock.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { LocalOperationJournal } from './local-operations.ts'
-import { resolveOperationIntent, validateOperationIntent } from './operation-intent.ts'
+import {
+  LocalCasePackageStore,
+  type LocalCasePackage,
+  type CasePackageReadOptions,
+  type CasePackageWriteResult,
+} from './local-case-store.ts'
+import {
+  resolveOperationIntent,
+  validateOperationIntent,
+  validateOperationResultRef,
+} from './operation-intent.ts'
 import { projectPatentCase } from './projection.ts'
 import { evaluateRestrictions } from './restrictions.ts'
 import type {
   CaseRecord,
+  CoreCaseRecord,
   Digest,
   EntityIdByKind,
+  MatterId,
   PatentCaseEntityKind,
   PatentCaseProjection,
   PatentCaseProjectionInput,
   OperationIntent,
   OperationContext,
+  OperationId,
   OperationResolution,
   OperationResultRef,
   OperationStarted,
@@ -45,36 +59,46 @@ export { projectPatentCase } from './projection.ts'
 export { evaluateRestrictions } from './restrictions.ts'
 export type * from './types.ts'
 export { validateRecord } from './validate.ts'
+export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 
-/** Deployment configuration for the device-local operation journal. */
+/** Deployment configuration for case-package storage and device-local operation state. */
 export interface Config {
   /** Absolute or tilde-expanded application-private root shared by official hosts. */
   readonly deviceRoot?: string
+  /** Authorized local workspace roots that may contain immutable case packages. */
+  readonly workspaces: string[]
 }
 
 /** Configuration with every deployment choice resolved. */
 export interface ResolvedConfig {
   readonly deviceRoot: string
+  readonly workspaces: readonly string[]
 }
 
 /** Validated plugin configuration. */
-export const Config: z<Config> = z.object({
+export const Config: z<Partial<Config>, Config> = z.object({
   deviceRoot: z.string().min(1),
+  workspaces: z.array(z.string().min(1)).default([]),
 })
 
 /**
  * Resolve the shared device root once before constructing the service.
  * @param config - Validated plugin configuration.
- * @returns Absolute device root used for immutable operation files.
+ * @returns Absolute device root and deduplicated absolute workspace roots.
  */
-export function resolvePatentCaseConfig(config: Config = {}): ResolvedConfig {
+export function resolvePatentCaseConfig(config: Partial<Config> = {}): ResolvedConfig {
   if (config.deviceRoot !== undefined && config.deviceRoot.trim().length === 0) {
     throw new HarnessError('deviceRoot 不能为空或仅包含空白字符', 'INVALID_CONFIG')
+  }
+  const configuredWorkspaces = config.workspaces ?? []
+  if (configuredWorkspaces.some(path => path.trim().length === 0)) {
+    throw new HarnessError('workspaces 不能包含空白目录', 'INVALID_CONFIG')
   }
   return {
     deviceRoot: config.deviceRoot === undefined
       ? dshHomePath('patent-case', 'device')
       : resolve(expandHomePath(config.deviceRoot)),
+    workspaces: [...new Set(configuredWorkspaces.map(path => resolve(expandHomePath(path))))],
   }
 }
 
@@ -110,6 +134,16 @@ export function recordDigest(record: CaseRecord): Digest {
   return canonicalDigest(record)
 }
 
+function isCoreCaseRecord(record: CaseRecord): record is CoreCaseRecord {
+  return record.kind.startsWith('case.')
+}
+
+function operationIdOfRecord(record: CaseRecord): OperationId | undefined {
+  if (!isCoreCaseRecord(record)) return undefined
+  if (record.kind === 'case.revision' || record.kind === 'case.validation') return undefined
+  return record.body.operationId
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     patentCase: PatentCase
@@ -117,12 +151,12 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Host service exposing the case protocol and device-local operation journal at
- * `ctx.patentCase`. Context keys live on this service instance; immutable intent
- * files live under the shared device root.
+ * Host service exposing the case protocol, device-local operation journal, and
+ * authorized case-package operations at `ctx.patentCase`. Context keys live on
+ * this service instance; immutable operation state lives under the shared device root.
  */
 export default class PatentCase extends Service {
-  static Config: z<Config> = Config
+  static Config: z<Partial<Config>, Config> = Config
 
   /** Resolved device-local configuration. */
   readonly config: ResolvedConfig
@@ -130,7 +164,7 @@ export default class PatentCase extends Service {
   private readonly journal: LocalOperationJournal
   private readonly contexts = new WeakMap<object, OperationIntent>()
 
-  constructor(ctx: Context, config: Config = {}) {
+  constructor(ctx: Context, config: Config = { workspaces: [] }) {
     super(ctx, 'patentCase')
     this.config = resolvePatentCaseConfig(config)
     this.journal = new LocalOperationJournal(this.config.deviceRoot)
@@ -252,12 +286,178 @@ export default class PatentCase extends Service {
 
   /**
    * Persist one operation result, or replay its identical immutable record reference.
+   * This journal primitive does not verify that the referenced record exists in a case package;
+   * official package workflows use `recordCaseOperationResult`.
    * @param context - Context minted by this service instance.
    * @param result - Candidate or commit record reference.
    * @returns Recorded or replayed status.
    */
   async recordOperationResult(context: unknown, result: unknown): Promise<RecordedOperationResult> {
     return this.journal.recordResult(this.intentFor(context), result)
+  }
+
+  /**
+   * Initialize an authorized case package and publish its immutable bootstrap record.
+   * @param context - Host context whose matter and operation id must match the bootstrap.
+   * @param workspaceRoot - Configured local workspace root containing `_patent-case`.
+   * @param input - Untrusted `case.bootstrap` record.
+   * @returns Bootstrap digest and whether this call created the file.
+   */
+  async initializeCasePackage(
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+  ): Promise<CasePackageWriteResult> {
+    const intent = this.intentFor(context)
+    const record = validateRecord(input)
+    if (record.kind !== 'case.bootstrap' || record.body.matterId !== intent.matterId
+      || record.body.operationId !== intent.operationId) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', 'bootstrap 必须匹配当前 OperationContext 的案件和操作')
+    }
+    return this.casePackage(workspaceRoot, intent.matterId).putRecord(record)
+  }
+
+  /**
+   * Publish exact object bytes into an authorized operation's matter package.
+   * @param context - Host-minted operation context.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param bytes - Complete object bytes.
+   * @returns Content digest and whether this call created the object file.
+   */
+  async putCaseObject(context: unknown, workspaceRoot: string, bytes: unknown): Promise<CasePackageWriteResult> {
+    const intent = this.intentFor(context)
+    if (!(bytes instanceof Uint8Array)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '案件对象必须是 Uint8Array 字节')
+    }
+    return this.casePackage(workspaceRoot, intent.matterId).putObject(bytes)
+  }
+
+  /**
+   * Publish one immutable non-commit case record under a host-minted context.
+   * @param context - Host-minted operation context.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param input - Untrusted record candidate.
+   * @returns Record digest and whether this call created the file.
+   */
+  async putCaseRecord(context: unknown, workspaceRoot: string, input: unknown): Promise<CasePackageWriteResult> {
+    const intent = this.intentFor(context)
+    const record = validateRecord(input)
+    const recordOperationId = operationIdOfRecord(record)
+    if (recordOperationId !== undefined && recordOperationId !== intent.operationId) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '案件记录的操作编号与 OperationContext 不一致')
+    }
+    return this.casePackage(workspaceRoot, intent.matterId).putRecord(record)
+  }
+
+  /**
+   * Publish an authorized commit as the final immutable file while holding the short matter lock.
+   * @param context - Host-minted operation context.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param input - Untrusted `case.commit` record.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Commit digest and whether this call created the file.
+   * @remarks Contention raises `CONCURRENT_WRITE`; Windows raises `SERVICE_UNAVAILABLE` until its native lock is connected.
+   */
+  async publishCaseCommit(
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<CasePackageWriteResult> {
+    const intent = this.intentFor(context)
+    const record = validateRecord(input)
+    if (record.kind !== 'case.commit' || record.body.operationId !== intent.operationId
+      || record.body.restrictionGeneration !== intent.restrictionGeneration) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '提交必须匹配当前 OperationContext 的操作和限制代次')
+    }
+    const digest = recordDigest(record)
+    const pkg = this.casePackage(workspaceRoot, intent.matterId)
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      const existingResult = await this.journal.readResult(intent)
+      if (existingResult !== undefined
+        && (existingResult.kind !== 'commit' || existingResult.recordId !== digest)) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记另一候选或提交结果')
+      }
+      const result = await pkg.publishCommit(record, options)
+      await this.journal.recordResult(intent, { kind: 'commit', recordId: digest })
+      return result
+    })
+  }
+
+  /**
+   * Rebuild one package projection from an authorized workspace without an index.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param matterId - Stable matter identity.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Case state derived directly from immutable package files.
+   */
+  async readCaseProjection(
+    workspaceRoot: string,
+    matterId: MatterId,
+    options: CasePackageReadOptions = {},
+  ): Promise<PatentCaseProjection> {
+    return this.casePackage(workspaceRoot, matterId).readProjection(options)
+  }
+
+  /**
+   * Verify a candidate or ready commit exists in its case package before recording the operation result.
+   * @param context - Host-minted operation context.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param result - Candidate or commit record reference.
+   * @param options - Required record capabilities understood by this host.
+   * @returns Recorded or replayed result status.
+   * @remarks Serializes against `publishCaseCommit` with the device-local matter lock.
+   */
+  async recordCaseOperationResult(
+    context: unknown,
+    workspaceRoot: string,
+    result: unknown,
+    options: CasePackageReadOptions = {},
+  ): Promise<RecordedOperationResult> {
+    const intent = this.intentFor(context)
+    const reference = validateOperationResultRef(result)
+    const pkg = this.casePackage(workspaceRoot, intent.matterId)
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      const projection = await pkg.readProjection(options)
+      const state = projection.records.find(record => record.id === reference.recordId)
+      if (state?.status !== 'valid') {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', '操作结果记录尚不存在或无效')
+      }
+      if (reference.kind === 'candidate') {
+        if (state.record.kind !== 'case.candidate' || state.record.body.operationId !== intent.operationId) {
+          throw new PatentCaseProtocolError('RECORD_INVALID', '候选结果与 OperationContext 不匹配')
+        }
+      } else {
+        if (state.record.kind !== 'case.commit' || state.record.body.operationId !== intent.operationId) {
+          throw new PatentCaseProtocolError('RECORD_INVALID', '提交结果与 OperationContext 不匹配')
+        }
+        if (!projection.commits.some(commit => commit.recordId === reference.recordId && commit.status === 'ready')) {
+          throw new PatentCaseProtocolError('REFERENCE_MISSING', '提交结果尚未通过案件包完整性核验')
+        }
+      }
+      return this.journal.recordResult(intent, reference)
+    })
+  }
+
+  private authorizedWorkspace(workspaceRoot: string): string {
+    const normalized = resolve(expandHomePath(workspaceRoot))
+    if (!this.config.workspaces.includes(normalized)) {
+      throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', `工作目录 ${normalized} 未获授权`)
+    }
+    return normalized
+  }
+
+  private casePackage(workspaceRoot: string, matterId: MatterId): LocalCasePackage {
+    return new LocalCasePackageStore(this.authorizedWorkspace(workspaceRoot), this.config.deviceRoot).open(matterId)
+  }
+
+  private async withCaseWriteLock<T>(matterId: MatterId, operation: () => Promise<T>): Promise<T> {
+    const lock = await CasePackageWriteLock.acquire(this.config.deviceRoot, matterId)
+    try {
+      return await operation()
+    } finally {
+      await lock.release()
+    }
   }
 
   private intentFor(context: unknown): OperationIntent {

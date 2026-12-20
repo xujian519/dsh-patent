@@ -1,13 +1,19 @@
 import { randomBytes } from 'node:crypto'
-import { link, mkdir, open, readFile, rm, type FileHandle } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { z } from 'zod'
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import { isEEXIST, isENOENT } from '@deepseek-ai/dsh-value'
+import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalizeJson, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
-import { resolveOperationIntent, validateOperationIntent, validateOperationStartRequest } from './operation-intent.ts'
+import { publishImmutableFile } from './immutable-file.ts'
+import {
+  resolveOperationIntent,
+  validateOperationIntent,
+  validateOperationResultRef,
+  validateOperationStartRequest,
+} from './operation-intent.ts'
 import type {
   ActorId,
   DeviceId,
@@ -47,11 +53,6 @@ const deviceRecordSchema: z.ZodType<DeviceRecord> = z.object({
   actorName: z.string().min(1),
 }).strict()
 
-const resultRefSchema: z.ZodType<OperationResultRef> = z.object({
-  kind: z.enum(['candidate', 'commit']),
-  recordId: digestSchema,
-}).strict()
-
 const resultRecordSchema: z.ZodType<OperationResultRecord> = z.object({
   schemaVersion: z.literal(1),
   operationId: brandedId<OperationIntent['operationId']>('operation'),
@@ -88,20 +89,6 @@ function parseResultRecordText(text: string): OperationResultRecord {
   const parsed = resultRecordSchema.safeParse(parseCaseJson(text))
   if (!parsed.success) throw new Error(schemaText(parsed.error))
   return parsed.data
-}
-
-async function bestEffortDirectorySync(path: string): Promise<void> {
-  try {
-    const handle = await open(path, 'r')
-    try {
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-  } catch (directorySyncError) {
-    /* v8 ignore next -- Windows cannot open directory handles; the linked immutable file is already complete. */
-    void directorySyncError // The immutable file is linked; Windows may refuse directory fsync.
-  }
 }
 
 /**
@@ -150,7 +137,7 @@ export class LocalOperationJournal {
       const resolution = resolveOperationIntent(incoming, existing)
       return { intent: (resolution as Extract<typeof resolution, { status: 'replay' }>).intent, status: 'replayed' }
     }
-    if (await this.publishExclusive(path, canonicalizeJson(incoming))) {
+    if (await publishImmutableFile(path, canonicalizeJson(incoming), this.stagingDir)) {
       return { intent: incoming, status: 'started' }
     }
     const raced = await this.readRequiredIntent(path)
@@ -177,27 +164,24 @@ export class LocalOperationJournal {
    * @returns Recorded or replayed status with the stored reference.
    */
   async recordResult(intent: OperationIntent, result: unknown): Promise<RecordedOperationResult> {
-    const parsed = resultRefSchema.safeParse(result)
-    if (!parsed.success) {
-      throw new PatentCaseProtocolError('RECORD_INVALID', schemaText(parsed.error), { cause: parsed.error })
-    }
+    const parsed = validateOperationResultRef(result)
     const record: OperationResultRecord = {
       schemaVersion: 1,
       operationId: intent.operationId,
       requestDigest: intent.requestDigest,
-      kind: parsed.data.kind,
-      recordId: parsed.data.recordId,
+      kind: parsed.kind,
+      recordId: parsed.recordId,
     }
     const path = this.resultPath(intent.operationId)
-    if (await this.publishExclusive(path, canonicalizeJson(record))) {
-      return { status: 'recorded', result: parsed.data }
+    if (await publishImmutableFile(path, canonicalizeJson(record), this.stagingDir)) {
+      return { status: 'recorded', result: parsed }
     }
     const existing = await this.readRequiredResultRecord(intent.operationId)
     assertResultMatchesIntent(existing, intent)
-    if (existing.kind !== parsed.data.kind || existing.recordId !== parsed.data.recordId) {
+    if (existing.kind !== parsed.kind || existing.recordId !== parsed.recordId) {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${intent.operationId} 已绑定另一结果，拒绝改写`)
     }
-    return { status: 'replayed', result: parsed.data }
+    return { status: 'replayed', result: parsed }
   }
 
   private intentPath(operationId: OperationIntent['operationId']): string {
@@ -226,7 +210,7 @@ export class LocalOperationJournal {
       actorId: randomTextId('actor') as ActorId,
       actorName: userInfo().username,
     }
-    if (await this.publishExclusive(this.devicePath, canonicalizeJson(candidate))) return candidate
+    if (await publishImmutableFile(this.devicePath, canonicalizeJson(candidate), this.stagingDir)) return candidate
     return this.readRequired(this.devicePath, parseDeviceText, '设备标识发布后无法回读')
   }
 
@@ -281,32 +265,6 @@ export class LocalOperationJournal {
       return parse(await readFile(path, 'utf8'))
     } catch (error) {
       throw unknownState(message, { cause: error })
-    }
-  }
-
-  private async publishExclusive(path: string, content: string): Promise<boolean> {
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await mkdir(this.stagingDir, { recursive: true, mode: 0o700 })
-    const temporary = join(this.stagingDir, `${process.pid}-${randomBytes(16).toString('hex')}.tmp`)
-    try {
-      const handle: FileHandle = await open(temporary, 'wx', 0o600)
-      try {
-        await handle.writeFile(content, 'utf8')
-        await handle.sync()
-      } finally {
-        await handle.close()
-      }
-      try {
-        await link(temporary, path)
-      } catch (error) {
-        /* v8 ignore next 2 -- non-EEXIST is an external filesystem failure that must propagate unchanged. */
-        if (!isEEXIST(error)) throw error
-        return false
-      }
-      await bestEffortDirectorySync(dirname(path))
-      return true
-    } finally {
-      await rm(temporary, { force: true })
     }
   }
 }

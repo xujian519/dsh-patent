@@ -1,5 +1,5 @@
 ---
-description: "Portable patent-case protocol for official DSH Patent entries: immutable records, deterministic state projection and a device-local operation journal."
+description: "Portable patent-case protocol for official DSH Patent entries: immutable records, deterministic projection, a device-local operation journal and case-package storage."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package defines what an official DSH Patent entry can safely treat as a committed case version. It parses and validates format-version-1 records, hashes exact content bytes, projects immutable observations without filesystem access, and owns a device-local journal for operation intents and result references. A case package contains immutable files transferred by an ordinary folder, such as iCloud Drive; this package does not provide that case storage or claim that a local file is already present on another device.
+This package defines what an official DSH Patent entry can safely treat as a committed case version. It parses and validates format-version-1 records, hashes exact content bytes, projects immutable observations without filesystem access, owns a device-local journal for operation intents and result references, and provides immutable case-package storage through host-authorized configured workspaces and OperationContext values. A case package contains immutable files transferred by an ordinary folder, such as iCloud Drive; this package does not claim that a local file is already present on another device.
 
 ## Table of Contents
 
@@ -22,7 +22,9 @@ This package defines what an official DSH Patent entry can safely treat as a com
 <a id="service-surface"></a>
 ## Service surface
 
-The default export is a Cordis Host service mounted at `ctx.patentCase`. It keeps no mutable global state and exposes pure operations with the same behavior as the package's named exports: `canonicalizeJson`, `parseCaseJson`, `newEntityId`, `contentDigest`, `canonicalDigest`, `recordDigest`, `validateRecord`, `projectPatentCase`, `validateOperationIntent`, `resolveOperationIntent`, and `evaluateRestrictions` (with `PatentCaseProtocolError` and the protocol types). `projectPatentCase` accepts record filenames with JSON text, observed content bytes, and supported capability names, then returns records, content, commits, resources, candidates, decisions, and restriction state in stable order. Host-local methods `beginOperation`, `readOperationResult`, and `recordOperationResult` require contexts minted by the same service instance.
+The default export is a Cordis Host service mounted at `ctx.patentCase`. It keeps no mutable global state and exposes pure operations with the same behavior as the package's named exports: `canonicalizeJson`, `parseCaseJson`, `newEntityId`, `contentDigest`, `canonicalDigest`, `recordDigest`, `validateRecord`, `projectPatentCase`, `validateOperationIntent`, `resolveOperationIntent`, and `evaluateRestrictions` (with `PatentCaseProtocolError` and the protocol types). `projectPatentCase` accepts record filenames with JSON text, observed content bytes, and supported capability names, then returns records, content, commits, resources, candidates, decisions, and restriction state in stable order.
+
+`Config.workspaces` explicitly lists local workspace roots allowed to contain `_patent-case/packages`; the service does not discover directories implicitly. `beginOperation`, `readOperationResult`, and `recordOperationResult` require contexts minted by the same service instance. Case-package writes `initializeCasePackage`, `putCaseObject`, `putCaseRecord`, `publishCaseCommit`, and `recordCaseOperationResult` also require an authorized workspace and a context matching the matter and operation. `readCaseProjection` verifies the workspace and scans the package without an index.
 
 <a id="protocol-behavior"></a>
 ## Protocol behavior
@@ -30,6 +32,8 @@ The default export is a Cordis Host service mounted at `ctx.patentCase`. It keep
 - Records use `schemaVersion: 1`, random 128-bit entity identifiers, and SHA-256 record names derived from RFC 8785 canonical JSON. Strict parsing rejects duplicate decoded keys, duplicate content identities, invalid UTF-16 scalar strings, non-finite numbers, accessors, holes, and cycles.
 - Content is addressed by the SHA-256 of its exact bytes. The projection distinguishes `available`, `waiting`, `corrupt`, and `cleared`; a clearing record wins over bytes that later reappear.
 - A commit becomes `ready` only when its record, declared parent commits, referenced records, resource definitions, revision lineage, and non-cleared required content are present and valid. Missing data stays `waiting`; corrupt content becomes `blocked`; unsupported required capabilities become `unsupported`.
+- Authorized case-package writes store exact objects and records under `_patent-case/packages/<matter-id>` without replacement, write commit records last only after full projection reports `ready`, and rebuild state by scanning those immutable files without a shared index or SQLite catalog. Device-private staging lives under `<deviceRoot>/staging/patent-case` and never enters a package.
+- Commit publication and `recordCaseOperationResult` serialize under the same short device-local lock for one matter. POSIX systems use a kernel file lock; contention raises `CONCURRENT_WRITE`, and the kernel releases the lock when the holding process exits. Windows write locking is not connected, so commit publication and case-result recording fail closed with `SERVICE_UNAVAILABLE`. Different devices do not share this lock; concurrent commits remain discoverable branches through their immutable parents.
 - Resource heads come only from ready commits. A successor replaces its parent as the head, two heads of the same resource remain visible with `requiresResolution: true`, and unrelated resources do not conflict merely because they arrive together.
 - Restrictions form immutable generation graphs. Concurrent heads are unioned, matching governed actions are denied, missing selector attributes fail closed, and a relax record must inherit current heads, replace named inherited rules, and carry an authorization reference. New candidates wait while concurrent restriction heads remain unresolved.
 - Candidates are available only when target bases are current, artifact and supporting content is usable, the exact restriction generation is current, and one operation does not create two candidates. Acceptance is reported separately from technical availability, so a stale candidate can retain the history of an earlier acceptance without remaining adoptable.
@@ -40,9 +44,9 @@ The default export is a Cordis Host service mounted at `ctx.patentCase`. It keep
 <a id="device-local-operation-journal"></a>
 ## Device-local operation journal
 
-`Config.deviceRoot` selects the application-private root shared by official hosts for one operating-system user; its default is `~/.dsh/patent-case/device`. The first operation exclusively creates `device.json` with a random device id, local actor id, and display name. Intents live at `operations/intents/<operationId>.json` and result references at `operations/results/<operationId>.json`; complete temporary files are fsynced, published through a non-replacing link, and removed afterward.
+`Config.deviceRoot` selects the application-private root shared by official hosts for one operating-system user; its default is `~/.dsh/patent-case/device`. The first operation exclusively creates `device.json` with a random device id, local actor id, and display name. Intents live at `operations/intents/<operationId>.json`, result references at `operations/results/<operationId>.json`, and case locks at `locks/cases/<matterId>.lock`; complete temporary files are fsynced, published through a non-replacing link, and removed afterward.
 
-`beginOperation(request)` rejects a caller-supplied principal, builds the principal from `device.json`, and returns `started` or `replayed`. `readOperationResult(context)` returns the stored `{ kind, recordId }` or `undefined`; `recordOperationResult(context, result)` returns `recorded` or `replayed` and refuses a different result for the same operation. `OperationContext` is frozen and registered in a private per-service `WeakMap`; cloned, serialized, fabricated, or other-instance contexts fail with `AUTHORIZATION_DENIED`.
+`beginOperation(request)` rejects a caller-supplied principal, builds the principal from `device.json`, and returns `started` or `replayed`. `readOperationResult(context)` returns the stored `{ kind, recordId }` or `undefined`. `recordOperationResult(context, result)` is the raw journal method: it returns `recorded` or `replayed` and refuses a different result for the same operation. `recordCaseOperationResult` first verifies that the package contains a matching valid candidate or a commit that passed integrity projection before storing the reference. `publishCaseCommit` records the same reference after publishing, so replaying an operation cannot replace an existing candidate with a commit. `OperationContext` is frozen and registered in a private per-service `WeakMap`; cloned, serialized, fabricated, or other-instance contexts fail with `AUTHORIZATION_DENIED`.
 
 ## Model Experience
 
@@ -62,9 +66,9 @@ None; it does not alter model requests or reusable prefixes.
 
 ## Known Limitations and Deferred Work
 
-- **No case-package storage yet** — the journal stores only device-local operation intents and result references. Case objects, immutable records, commits, SQLite indexes, materialization, export, import, crash-orphan stage cleanup, and macOS iCloud coordination belong to later stages.
+- **Case-package functions cover local immutable reads and writes only** — no rebuildable SQLite derived index, readable-file materialization, crash-orphan staging cleanup, backup/import/export, or macOS iCloud adapter exists. Reads scan the entire package, and Windows commit publication and result recording remain unavailable.
 - **Integration evidence is protocol-level only** — the package verifies that an official service recorded matching requirements and evidence, but it does not execute the professional validation or prove legal correctness; the domain service owns that decision and any non-empty conditions keep integration waiting.
-- **Operation results are references, not content storage** — `recordOperationResult` requires a host context and a structurally valid candidate or commit digest, but until the case store exists it cannot prove that the referenced record is present, complete, or committed in a case package.
+- **The local result journal does not prove another device has the data** — it binds a local operation to a result reference; ordinary file transfer and case-package projection determine cross-device visibility.
 - **No platform synchronization guarantee** — observing a file locally does not prove upload or arrival on another device. The iCloud adapter must keep system transfer status separate from case validity.
 - **No application-layer encryption** — version 1 records and content rely on operating-system and storage protection; digests detect corruption but do not prove authorship.
 

@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { artifactRef, parseDrawingArtifactJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import {
+  artifactRef,
+  parseDrawingArtifactJson,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
   ApprovalReceiptVerifier,
@@ -12,6 +16,7 @@ import type {
   FigureId,
   SignedApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
+import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { ARTIFACT_RECORD_KIND, parseArtifactBody } from '@deepseek-ai/dsh-patent-case-tools'
 import { PatentCaseProtocolError, parseCaseJson } from '@deepseek-ai/dsh-patent-case/protocol'
@@ -37,6 +42,7 @@ import type { CaseManifest, VerifiedSource, WorkbenchRevisionContext } from './c
 import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
 import { WorkbenchReadError } from './errors.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
+import { selectManagedProjectionResource } from './managed-projection.ts'
 import {
   assertArtifactRef,
   assertFigureId,
@@ -118,6 +124,8 @@ export type ManagedWorkbenchCaseReaderOptions = {
   readonly approvalIssuer?: string
   /** Deployment signing key used to verify semantic receipts. */
   readonly approvalKey?: string
+  /** Explicit project selected for reads; omitted selects only the shared compatibility projection. */
+  readonly projectId?: ProjectId
 }
 
 const sourceRefSchema = z.object({
@@ -194,6 +202,7 @@ interface ResolvedProjection {
   readonly projectionRevisionId: RevisionId
   readonly commitHeads: readonly Digest[]
   readonly restrictionGeneration: number
+  readonly projectId?: ProjectId
   readonly legacyCaseId: string
   readonly title?: string
   readonly applicationType: ApplicationType
@@ -236,6 +245,7 @@ function protocolError(
 export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   private readonly patentCase: PatentCase
   private readonly workspaceRoot: string
+  private readonly projectId: ProjectId | undefined
   private readonly approvalOptions: { readonly trustedIssuers: readonly string[]; readonly signatureKey?: string } | undefined
   private readonly projections = new Map<string, Promise<ResolvedProjection>>()
   private readonly revisionTexts = new Map<string, Promise<string>>()
@@ -256,6 +266,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     })
     this.patentCase = options.patentCase
     this.workspaceRoot = options.workspaceRoot
+    this.projectId = options.projectId
     this.approvalOptions = approvalOptions
   }
 
@@ -274,7 +285,8 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       try {
         summaries.push(await this.readCaseSummary(matterId, signal))
       } catch (error) {
-        if (error instanceof WorkbenchReadError && error.workbenchError.code === 'CASE_NOT_FOUND') continue
+        if (error instanceof WorkbenchReadError
+          && (error.workbenchError.code === 'CASE_NOT_FOUND' || error.workbenchError.code === 'PROJECT_REQUIRED')) continue
         throw error
       }
     }
@@ -434,42 +446,8 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       () => this.patentCase.readCaseProjection(this.workspaceRoot, matterId, MANAGED_CASE_READ_OPTIONS),
       'CASE_NOT_FOUND',
     )
+    const resource = selectManagedProjectionResource(projection, this.projectId, caseDir)
     const approvalReceipts = this.approvalReceiptsOf(projection)
-    const projectionResources = projection.resources
-      .filter(item => item.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)
-    if (projectionResources.length === 0) {
-      if (projection.records.some(state => state.status === 'unsupported'
-        && state.record.kind === 'case.resource'
-        && state.record.body.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)) {
-        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '受管图面投影需要当前宿主不支持的能力', {
-          patentCaseCode: 'FORMAT_UNSUPPORTED',
-        })
-      }
-      if (projection.records.some(state => state.status === 'valid'
-        && state.record.kind === 'case.resource'
-        && state.record.body.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)) {
-        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件 ${caseDir} 的图面投影资源定义不唯一`)
-      }
-      throw new WorkbenchReadError('CASE_NOT_FOUND', `受管案件 ${caseDir} 尚无已提交的图面投影`)
-    }
-    if (projectionResources.length !== 1) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件 ${caseDir} 存在多个图面投影资源，需先解决分支`)
-    }
-    const resource = projectionResources[0] as (typeof projection.resources)[number]
-    if (resource.heads.length === 0) {
-      const unsupportedRevision = projection.records.some(state => state.status === 'unsupported'
-        && state.record.kind === 'case.revision'
-        && state.record.body.resourceId === resource.resourceId)
-      if (unsupportedRevision) {
-        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '受管图面投影需要当前宿主不支持的能力', {
-          patentCaseCode: 'FORMAT_UNSUPPORTED',
-        })
-      }
-      throw new WorkbenchReadError('CASE_NOT_FOUND', `受管案件 ${caseDir} 尚无已提交的图面投影`)
-    }
-    if (resource.requiresResolution) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件 ${caseDir} 存在多个生效图面投影，需先解决分支`)
-    }
     const head = resource.heads[0] as (typeof resource.heads)[number]
     const revision = await this.caseCall(
       () => this.patentCase.readCaseRevision(
@@ -497,6 +475,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
         projectionRevisionId: head.revisionId,
         commitHeads: commits.filter(commit => !parents.has(commit.id)).map(commit => commit.id),
         restrictionGeneration: projection.restrictionGeneration,
+        ...(this.projectId === undefined ? {} : { projectId: this.projectId }),
       }),
       approvalReceipts,
     }
@@ -624,6 +603,7 @@ function resolveProjectionBody(
     readonly projectionRevisionId: RevisionId
     readonly commitHeads: readonly Digest[]
     readonly restrictionGeneration: number
+    readonly projectId?: ProjectId
   },
 ): ResolvedProjection {
   const parsed = projectionBodySchema.safeParse(body)
@@ -640,6 +620,7 @@ function resolveParsedProjection(
     readonly projectionRevisionId: RevisionId
     readonly commitHeads: readonly Digest[]
     readonly restrictionGeneration: number
+    readonly projectId?: ProjectId
   },
 ): ResolvedProjection {
   const artifacts = new Map<string, ManagedWorkbenchFileRef>()

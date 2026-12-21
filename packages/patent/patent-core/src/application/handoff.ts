@@ -16,6 +16,11 @@ import { isJsonRecord, isNonNegativeInteger } from '../llm-json.ts'
 export type MatterId = Branded<'PatentCaseMatterId'>
 /** Branded project identity matching `patent-case`'s public brand. */
 export type ProjectId = Branded<'PatentCaseProjectId'>
+/** Explicit matter and project identity for project-scoped workbench operations. */
+export interface ProjectRef {
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+}
 /** Branded resource identity matching `patent-case`'s public brand. */
 export type ResourceId = Branded<'PatentCaseResourceId'>
 /** Branded revision identity matching `patent-case`'s public brand. */
@@ -39,17 +44,18 @@ export const APPLICATION_PROJECT_CAPABILITY = 'patent.application.project.v1' as
 export const FIGURE_COMPATIBILITY_RECORD_TYPE = 'patent.figure.compatibility' as const
 /** Capability required to read and write compatibility records. */
 export const FIGURE_COMPATIBILITY_CAPABILITY = 'patent.figure.compatibility.v1' as const
-/** Case-record capabilities understood together by managed application hosts. */
-export const APPLICATION_CASE_CAPABILITIES = [
-  APPLICATION_PROJECT_CAPABILITY,
-  FIGURE_COMPATIBILITY_CAPABILITY,
-] as const
 /** Domain type of the workbench compatibility projection resource. */
 export const FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE = 'patent.figure.workbench' as const
 /** Domain record type for a figure-workbench handoff. */
 export const FIGURE_HANDOFF_RECORD_TYPE = 'patent.figure.handoff' as const
 /** Capability required to read and write handoff records. */
 export const FIGURE_HANDOFF_CAPABILITY = 'patent.figure.handoff.v1' as const
+/** Case-record capabilities understood together by managed application hosts. */
+export const APPLICATION_CASE_CAPABILITIES = [
+  APPLICATION_PROJECT_CAPABILITY,
+  FIGURE_COMPATIBILITY_CAPABILITY,
+  FIGURE_HANDOFF_CAPABILITY,
+] as const
 /** Domain record type for a figure-workbench return. */
 export const FIGURE_RETURN_RECORD_TYPE = 'patent.figure.return' as const
 /** Capability required to read and write return records. */

@@ -925,12 +925,15 @@ export {
   APPLICATION_PROJECT_RECORD_TYPE,
   FIGURE_COMPATIBILITY_CAPABILITY,
   FIGURE_COMPATIBILITY_RECORD_TYPE,
+  FIGURE_HANDOFF_CAPABILITY,
+  FIGURE_HANDOFF_RECORD_TYPE,
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   FigureHandoffError,
   FigureHandoffContractError,
   validateApplicationProject,
   validateCaseResourceRevisionRef,
   validateFigureCompatibility,
+  validateFigureWorkbenchHandoff,
   validateFigureWorkbenchReturn,
 } from './application/handoff.ts'
 export type {
@@ -942,6 +945,7 @@ export type {
   FigureHandoffArtifact,
   FigureHandoffSources,
   FigureWorkbenchReturn,
+  ProjectRef,
 } from './application/handoff.ts'
 
 // 附图检查的四态、三档与聚合函数；工作流、成文与评审共用同一状态口径。

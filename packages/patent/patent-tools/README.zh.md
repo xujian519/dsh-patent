@@ -87,6 +87,10 @@ kind: "package-reference"
 
 受管申请服务是包内逐调用构造的宿主 API：`ApplicationProjectService` 创建、列出、读取并补建项目元数据；`ApplicationDraftSnapshotService` 把工作区相对路径或宿主授权的 UTF-8 Markdown/TXT 文件转换为项目级不可变文稿修订；`FigureCompatibilityService` 登记一个案件级 PDIR 兼容案号。`ApplicationProjectService.newProjectId` 使用 `ctx.patentCase.createId('project')`，项目记录绑定操作编号与规范化请求摘要，文稿资源与修订编号由项目角色和操作编号确定性派生，各服务在操作上下文内提交不可变记录与精确对象，不保存绝对路径或进程级当前项目，并重放相同请求。项目、兼容身份与申请稿重放只接受唯一且已就绪、发布引用与操作一致的提交；重复、未就绪或绑定不同请求的提交失败关闭。兼容服务为新案件使用 `String(matterId)`，仅在已有共享投影时继承旧案号，读取但不改写该投影，也不把它归入某个项目。文稿文件读取会解析规范路径、拒绝符号链接环与非目录竞态、将缺失路径映射为结构化错误，并在接收字节前比较已打开描述符与当前路径身份。
 
+`FigureArtifactImportService.importFigureArtifacts` 接受显式工作区相对的当前指针路径，校验 PDIR v2 `drawing_artifact` 以及精确的输入、几何、SVG 与可选说明书来源；拒绝原始 SVG、旧版 v1、摘要不符、重复图身份和异案 caseId，并暂存项目级资源修订与一个候选，不暴露投影。相同操作重放原候选；相同操作编号携带不同请求时返回 `OPERATION_ID_CONFLICT`。
+
+`FigureHandoffService.prepareFigureHandoff` 核验传入的文稿修订是项目当前资源，且导入的图面资源与该项目的 PDIR v2 内容、兼容身份完全一致。首次交接的预期投影版本必须为 `null`；已有投影时必须等于唯一当前头部，否则返回 `REVISION_STALE`。它在一个 `case.commit` 中发布文稿与图面修订、必要时新建的兼容身份记录、一个项目级 `patent.figure.workbench` 投影、一个 `patent.figure.handoff` 记录和暂存候选，因此失败或取消的调用不会暴露投影，重试恢复同一操作。已有共享投影保持不变。
+
 受管准入由工具所有者声明：`patent-tools` 将 `draft_claims`、`draft_specification` 登记为纯计算工具，`patent-teams` 将其 `patent_teams_*` 登记为编排工具。这些声明允许已审计工具在已绑定会话中无需案件作用域运行；模型请求准入、文件与联网规则、重复登记检查和其余未适配工具的 `TOOL_NOT_ADAPTED` 仍然生效。
 
 受管成文保持 `patent-filing` 不依赖案件存储。`FilingJointValidationInput`、`createFilingJointValidationBody` 和 `assertFilingJointValidationCurrent` 把当前三份文稿、准确投影、全部交付图与来源、当前验收与签署引用、最新返回记录、规则与实现版本及限制代次绑定进联合 `case.validation`。受管适配层负责案件读取、校验记录提交和产物提交，并通过 `PatentFilingEnginePort` 传递已物化输入。普通 `case.commit` 不执行该校验；输入变化或正式档缺少引用时，会在成文被接受前以 `DEPENDENCY_STALE` 或 `APPROVAL_REQUIRED` 失败。

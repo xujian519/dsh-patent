@@ -207,6 +207,70 @@ export function assertCompatibleCaseId(compatibility: FigureCaseCompatibility, c
   }
 }
 
+function determineCompatibility(
+  existingRecord: CompatibilityRecord | undefined,
+  sharedLegacy: string | undefined,
+  requestedLegacyCaseId: string | undefined,
+  matterId: MatterId,
+): FigureCaseCompatibility {
+  const requested = requestedLegacyCaseId === undefined
+    ? undefined
+    : validateCandidate(requestedLegacyCaseId, 'legacy-artifact').legacyCaseId
+  if (existingRecord !== undefined) {
+    if (requested !== undefined && requested !== existingRecord.compatibility.legacyCaseId) {
+      throw new FigureHandoffError('LEGACY_CASE_ID_CONFLICT', '请求的旧案号与已有兼容身份不一致')
+    }
+    if (sharedLegacy !== undefined && sharedLegacy !== existingRecord.compatibility.legacyCaseId) {
+      throw new FigureHandoffError('LEGACY_CASE_ID_CONFLICT', '共享图面投影与已有兼容身份不一致')
+    }
+  }
+  if (sharedLegacy !== undefined && requested !== undefined && sharedLegacy !== requested) {
+    throw new FigureHandoffError('LEGACY_CASE_ID_CONFLICT', '共享图面投影与请求的旧案号不一致')
+  }
+  if (existingRecord !== undefined) return existingRecord.compatibility
+  if (sharedLegacy !== undefined) return validateCandidate(sharedLegacy, 'legacy-projection')
+  if (requested !== undefined) return validateCandidate(requested, 'legacy-artifact')
+  return validateCandidate(String(matterId), 'matter-identity')
+}
+
+/** Inputs for reading or deriving the matter-wide figure compatibility identity. */
+export interface ResolveFigureCompatibilityRequest {
+  readonly patentCase: PatentCase
+  readonly workspaceRoot: string
+  readonly matterId: MatterId
+  readonly legacyCaseId?: string
+}
+
+/** Read-only compatibility resolution result used by transactional adapters. */
+export type ResolvedFigureCompatibility =
+  | { readonly status: 'existing'; readonly compatibility: FigureCaseCompatibility; readonly recordId: Digest }
+  | { readonly status: 'new'; readonly compatibility: FigureCaseCompatibility }
+
+/**
+ * Resolve the only valid matter-wide figure compatibility identity without writing it.
+ * @param request - Case service, workspace, matter, and optional explicit legacy case id.
+ * @returns Existing or newly derived compatibility identity and its existing record id.
+ */
+export async function resolveFigureCompatibility(
+  request: ResolveFigureCompatibilityRequest,
+): Promise<ResolvedFigureCompatibility> {
+  const projection = await request.patentCase.readCaseProjection(
+    request.workspaceRoot,
+    request.matterId,
+    APPLICATION_CASE_READ_OPTIONS,
+  )
+  const existingRecord = readCompatibilityRecord(projection)
+  const sharedLegacy = await sharedProjectionLegacyId(
+    request.patentCase,
+    request.workspaceRoot,
+    request.matterId,
+    projection,
+  )
+  const compatibility = determineCompatibility(existingRecord, sharedLegacy, request.legacyCaseId, request.matterId)
+  if (existingRecord === undefined) return { status: 'new', compatibility }
+  return { status: 'existing', compatibility, recordId: existingRecord.id }
+}
+
 /**
  * Per-call compatibility service for one managed matter.
  */
@@ -239,25 +303,7 @@ export class FigureCompatibilityService {
     )
     const existingRecord = readCompatibilityRecord(projection)
     const sharedLegacy = await sharedProjectionLegacyId(this.patentCase, this.workspaceRoot, request.matterId, projection)
-    const requested = request.legacyCaseId === undefined
-      ? undefined
-      : validateCandidate(request.legacyCaseId, 'legacy-artifact').legacyCaseId
-    if (existingRecord !== undefined) {
-      if (requested !== undefined && requested !== existingRecord.compatibility.legacyCaseId) {
-        throw new FigureHandoffError('LEGACY_CASE_ID_CONFLICT', '请求的旧案号与已有兼容身份不一致')
-      }
-      if (sharedLegacy !== undefined && sharedLegacy !== existingRecord.compatibility.legacyCaseId) {
-        throw new FigureHandoffError('LEGACY_CASE_ID_CONFLICT', '共享图面投影与已有兼容身份不一致')
-      }
-    }
-    if (sharedLegacy !== undefined && requested !== undefined && sharedLegacy !== requested) {
-      throw new FigureHandoffError('LEGACY_CASE_ID_CONFLICT', '共享图面投影与请求的旧案号不一致')
-    }
-    let compatibility: FigureCaseCompatibility
-    if (existingRecord !== undefined) compatibility = existingRecord.compatibility
-    else if (sharedLegacy !== undefined) compatibility = validateCandidate(sharedLegacy, 'legacy-projection')
-    else if (requested !== undefined) compatibility = validateCandidate(requested, 'legacy-artifact')
-    else compatibility = validateCandidate(String(request.matterId), 'matter-identity')
+    const compatibility = determineCompatibility(existingRecord, sharedLegacy, request.legacyCaseId, request.matterId)
     const requestDigest = canonicalDigest({
       schemaVersion: 1,
       kind: 'patent.figure.compatibility.ensure',

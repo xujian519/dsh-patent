@@ -4397,6 +4397,67 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'patentWriting',
+    summary: 'Host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`.',
+    description: 'Host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`. Every read and write reaches case data through that public service and its host-only writer capability.',
+    methods: [
+      {
+        signature: 'async listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>',
+        description: 'List managed cases visible to the current caller in the configured workspace.',
+        parameters: [{ name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Sorted stable case identities.',
+      },
+      {
+        signature: 'async openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail>',
+        description: 'Read committed project and document metadata for one managed case.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Projects and their committed documents.',
+      },
+      {
+        signature: 'async listDocuments( matterId: MatterId, projectId: ProjectId, signal: AbortSignal, ): Promise<readonly WritingDocumentInfo[]>',
+        description: 'List committed documents in one project of a managed case.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'projectId', description: 'Project identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Documents sorted by relative path and resource identity.',
+      },
+      {
+        signature: 'async readDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocumentContent>',
+        description: 'Read one exact committed document revision, or the unique committed head.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Document metadata and decoded UTF-8 content.',
+      },
+      {
+        signature: 'async analyzeDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<DocumentAnalysisResult>',
+        description: 'Analyze one exact committed document revision with deterministic source offsets.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Sections, claims, and numbering issues bound to the exact revision.',
+      },
+      {
+        signature: 'async listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult>',
+        description: 'List bounded committed PDF materials in one managed case.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Materials up to the configured limit with an explicit truncation flag.',
+      },
+      {
+        signature: 'async openMaterial( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingMaterialContent>',
+        description: 'Read bounded PDF bytes for one exact committed material revision or unique head.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Material resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Material metadata and base64-encoded PDF bytes.',
+      },
+      {
+        signature: 'async createDocumentCandidate( matterId: MatterId, request: CreateDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        description: 'Stage a new document resource candidate without publishing a commit.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Idempotent create request.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Candidate identity and staged content digest.',
+      },
+      {
+        signature: 'async saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        description: 'Stage a new revision candidate for an existing document without publishing a commit.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Idempotent save request bound to the current head revision.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Candidate identity and staged content digest.',
+      },
+    ],
+  },
+  {
     key: 'permissionPresets',
     summary: 'Owns the deployment\'s configured permission presets, the fixed Auto integration hook, and their write path.',
     description: 'Owns the deployment\'s configured permission presets, the fixed Auto integration hook, and their write path. Requires a confining `ctx.shell` executor and `ctx.approval`; unmatched knob values are reported as CUSTOM_PRESET, not an error.',
@@ -9773,6 +9834,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CreateAgentOptions {\n    readonly sessionId: SessionId;\n    readonly meta?: {\n        readonly cwd?: string;\n        readonly parentSession?: SessionId;\n        readonly isSeeded?: boolean;\n        readonly origin?: SessionOrigin;\n        readonly delegationDepth?: number;\n        readonly agentPreset?: string;\n    };\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly seed?: readonly SessionEvent[];\n    readonly parentSource?: {\n        readonly sessionId: SessionId;\n        readonly endSeq: SessionLogOffset;\n    };\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
   },
   {
+    name: 'CreateDocumentCandidateRequest',
+    declaration: 'export interface CreateDocumentCandidateRequest {\n    operationId: OperationId;\n    projectId: ProjectId;\n    relativePath: string;\n    documentType: DocumentType;\n    content: string;\n}',
+  },
+  {
     name: 'CreatedShare',
     declaration: 'export interface CreatedShare {\n    readonly link: string;\n    readonly shareId: string;\n    readonly sessionId: string;\n    readonly sessionIds: readonly string[];\n    readonly sessionMode: \'view\' | \'write\';\n    readonly access: ShareAccess;\n}',
   },
@@ -10165,8 +10230,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DirectoryRegistrationHandle {\n    (): void;\n    replace(entries: readonly LlmConfigurableProvider[]): void;\n}',
   },
   {
+    name: 'DocumentAnalysis',
+    declaration: 'export interface DocumentAnalysis {\n    sections: DocumentSection[];\n    claims: DocumentClaim[];\n    numberingIssues: DocumentNumberIssue[];\n}',
+  },
+  {
+    name: 'DocumentAnalysisResult',
+    declaration: 'export interface DocumentAnalysisResult extends DocumentAnalysis {\n    matterId: MatterId;\n    projectId: ProjectId;\n    resourceId: ResourceId;\n    revisionId: RevisionId;\n    contentDigest: Digest;\n    relativePath: string;\n    documentType: DocumentType;\n}',
+  },
+  {
+    name: 'DocumentCandidateResult',
+    declaration: 'export interface DocumentCandidateResult {\n    status: \'recorded\' | \'replayed\';\n    candidateId: CandidateId;\n    candidateRecordId: Digest;\n    operationId: OperationId;\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId | null;\n    contentDigest: Digest;\n    metadataRecordId: Digest;\n}',
+  },
+  {
+    name: 'DocumentClaim',
+    declaration: 'export interface DocumentClaim {\n    number: number;\n    start: number;\n    end: number;\n    text: string;\n    type: \'independent\' | \'dependent\';\n    references: number[];\n}',
+  },
+  {
+    name: 'DocumentNumberIssue',
+    declaration: 'export interface DocumentNumberIssue {\n    kind: \'duplicate\' | \'out-of-order\' | \'gap\' | \'malformed\';\n    target: \'claim\' | \'paragraph\';\n    value: string;\n    offset: number;\n    message: string;\n}',
+  },
+  {
     name: 'DocumentRenderer',
     declaration: 'export type DocumentRenderer = \'libreoffice\' | \'poppler\';',
+  },
+  {
+    name: 'DocumentSection',
+    declaration: 'export interface DocumentSection {\n    kind: DocumentSectionKind;\n    heading?: string;\n    level?: number;\n    start: number;\n    end: number;\n    text: string;\n}',
+  },
+  {
+    name: 'DocumentSectionKind',
+    declaration: 'export type DocumentSectionKind = \'claims\' | \'description\' | \'abstract\' | \'drawings\' | \'other\';',
+  },
+  {
+    name: 'DocumentType',
+    declaration: 'export type DocumentType = \'claims\' | \'spec\' | \'response\' | \'other\';',
   },
   {
     name: 'Domain',
@@ -13877,6 +13974,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SaveDialogOptions {\n    title?: string;\n    defaultPath?: string;\n}',
   },
   {
+    name: 'SaveDocumentCandidateRequest',
+    declaration: 'export interface SaveDocumentCandidateRequest {\n    operationId: OperationId;\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId;\n    content: string;\n}',
+  },
+  {
     name: 'SaveFileAttachment',
     declaration: 'export interface SaveFileAttachment {\n    data: Uint8Array;\n    name?: string;\n}',
   },
@@ -16593,8 +16694,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorktreeCleanup {\n    readonly revision: number;\n    readonly status: \'scheduled\' | \'retained\' | \'removed\' | \'failed\';\n}',
   },
   {
+    name: 'WritingCaseDetail',
+    declaration: 'export interface WritingCaseDetail {\n    matterId: MatterId;\n    projects: WritingProjectInfo[];\n}',
+  },
+  {
+    name: 'WritingDocumentContent',
+    declaration: 'export interface WritingDocumentContent {\n    matterId: MatterId;\n    projectId: ProjectId;\n    resourceId: ResourceId;\n    relativePath: string;\n    documentType: DocumentType;\n    revisionId: RevisionId;\n    parentRevisionIds: RevisionId[];\n    contentDigest: Digest;\n    content: string;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'WritingDocumentInfo',
+    declaration: 'export interface WritingDocumentInfo {\n    matterId: MatterId;\n    projectId: ProjectId;\n    resourceId: ResourceId;\n    relativePath: string;\n    documentType: DocumentType;\n    currentRevision: RevisionId;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'WritingMaterialContent',
+    declaration: 'export interface WritingMaterialContent extends WritingMaterialInfo {\n    dataBase64: string;\n}',
+  },
+  {
+    name: 'WritingMaterialInfo',
+    declaration: 'export interface WritingMaterialInfo {\n    matterId: MatterId;\n    resourceId: ResourceId;\n    revisionId: RevisionId;\n    relativePath: string;\n    fileName: string;\n    mediaType: string;\n    byteLength: number;\n    contentDigest: Digest;\n}',
+  },
+  {
+    name: 'WritingMaterialListResult',
+    declaration: 'export interface WritingMaterialListResult {\n    materials: WritingMaterialInfo[];\n    total: number;\n    truncated: boolean;\n}',
+  },
+  {
     name: 'WritingPattern',
     declaration: 'export type WritingPattern = {\n    id: string;\n    name: string;\n    category: PatternCategory;\n    subCategory?: string;\n    summary: string;\n    context?: string;\n    keywords?: readonly string[];\n    steps: readonly PatternStep[];\n    examples: readonly PatternExample[];\n    dos: readonly PatternPrinciple[];\n    donts: readonly PatternPrinciple[];\n    sourceRef?: string;\n    quality: number;\n    version?: number;\n};',
+  },
+  {
+    name: 'WritingProjectInfo',
+    declaration: 'export interface WritingProjectInfo {\n    projectId: ProjectId;\n    title?: string;\n    documents: WritingDocumentInfo[];\n}',
   },
 ]
 

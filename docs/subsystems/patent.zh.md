@@ -4,7 +4,7 @@
 
 专利子系统是 Sati 专利域的原生移植（[计划](../../docs/sati-as-dsh-plugins-plan.md)）：专利数据访问、knowledge.db 查询、执行管线、纯域引擎、模型可见工具集、合规规则门禁与文书渲染。该能力族位于 [packages/patent](../../packages/patent/README.zh.md)，以 `@deepseek-ai/dsh-patent-*` 包运行，自身不带 Sati 进程与 MCP 桥；部署可在其旁挂载可选的 cnlaw MCP 客户端（[patent preset 声明](../../packages/bundle/web-app/presets/patent.patch.yml)）。
 
-本页记录六个服务接缝（`ctx.patentCase`、`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkflow`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——17 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
+本页记录七个服务接缝（`ctx.patentCase`、`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkflow`、`ctx.patentWriting`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。`@deepseek-ai/dsh-patent-writing` 通过 `ctx.patentWriting` 提供受管文稿与 PDF 材料读取、确定性文本分析以及文稿候选暂存。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——17 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
 
 无效宣告与复审运行同一套对抗骨架——`dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval`——两条链都以一份请求书正文结束，且正文之前已核对受理条件（请求期限、理由援引、一事不再理、主体资格）。两条骨架在运行前编译确定性计划：`novelty` 与 `inventiveness` 是按主张理由选择的分析阶段，`citation-check` 依赖它们，`Config.planCompilation`（缺省 `off`）选择 off/shadow/enforce。选择以可忽略的 `patent/plan-compiled` 事件记录，并写到 `data/cases/<caseId>/outputs/plan-selection.json`；随包专利 preset 运行 `enforce`，`patent-plan-shadow-report` 保留为回看选择记录与覆盖缺口的诊断工具。`legal_gaps` 把被跳过的理由标为 `not-selected`。
 
@@ -801,6 +801,98 @@ reject(caseId: string, feedback?: string): PlantaskRunResult
 ```
 
 Source: [`packages/patent/patent-workflow/src/index.ts`](../../packages/patent/patent-workflow/src/index.ts)
+
+<a id="ctxpatentwriting--patentwritingservice"></a>
+
+### `ctx.patentWriting` — `PatentWritingService`
+
+Host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`. Every read and write reaches case data through that public service and its host-only writer capability.
+
+```ts cordis-catalog
+/**
+ * List managed cases visible to the current caller in the configured workspace.
+ * @param signal - Call cancellation signal.
+ * @returns Sorted stable case identities.
+ */
+async listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>
+
+/**
+ * Read committed project and document metadata for one managed case.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Projects and their committed documents.
+ */
+async openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail>
+
+/**
+ * List committed documents in one project of a managed case.
+ * @param matterId - Managed case identity.
+ * @param projectId - Project identity.
+ * @param signal - Call cancellation signal.
+ * @returns Documents sorted by relative path and resource identity.
+ */
+async listDocuments( matterId: MatterId, projectId: ProjectId, signal: AbortSignal, ): Promise<readonly WritingDocumentInfo[]>
+
+/**
+ * Read one exact committed document revision, or the unique committed head.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Document metadata and decoded UTF-8 content.
+ */
+async readDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocumentContent>
+
+/**
+ * Analyze one exact committed document revision with deterministic source offsets.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Sections, claims, and numbering issues bound to the exact revision.
+ */
+async analyzeDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<DocumentAnalysisResult>
+
+/**
+ * List bounded committed PDF materials in one managed case.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Materials up to the configured limit with an explicit truncation flag.
+ */
+async listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult>
+
+/**
+ * Read bounded PDF bytes for one exact committed material revision or unique head.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Material resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Material metadata and base64-encoded PDF bytes.
+ */
+async openMaterial( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingMaterialContent>
+
+/**
+ * Stage a new document resource candidate without publishing a commit.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent create request.
+ * @param signal - Call cancellation signal.
+ * @returns Candidate identity and staged content digest.
+ */
+async createDocumentCandidate( matterId: MatterId, request: CreateDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * Stage a new revision candidate for an existing document without publishing a commit.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent save request bound to the current head revision.
+ * @param signal - Call cancellation signal.
+ * @returns Candidate identity and staged content digest.
+ */
+async saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+```
+
+Types: [CreateDocumentCandidateRequest](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [DocumentAnalysisResult](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [DocumentCandidateResult](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [MatterId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [ResourceId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [SaveDocumentCandidateRequest](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [WritingCaseDetail](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [WritingDocumentContent](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [WritingDocumentInfo](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [WritingMaterialContent](../../packages/patent/patent-writing/README.zh.md#use-this-package) · [WritingMaterialListResult](../../packages/patent/patent-writing/README.zh.md#use-this-package)
+
+Source: [`packages/patent/patent-writing/src/service.ts`](../../packages/patent/patent-writing/src/service.ts)
 
 <a id="ctxwritingpatterns--writingpatternsservice"></a>
 

@@ -4,7 +4,7 @@ English | [中文](patent.zh.md)
 
 The patent subsystem is the native port of the Sati patent domain ([plan](../../docs/sati-as-dsh-plugins-plan.md)): patent data access, knowledge.db queries, the execution pipeline, the pure domain engines, the model-facing tool set, the compliance rule gates, and document rendering. The family lives in [packages/patent](../../packages/patent/README.md) as `@deepseek-ai/dsh-patent-*` packages and runs with no Sati process and no MCP bridge of its own; a deployment may mount the optional cnlaw MCP client beside it ([patent preset declaration](../../packages/bundle/web-app/presets/patent.patch.yml)).
 
-This page documents the six service seams (`ctx.patentCase`, `ctx.patentData`, `ctx.patentKnowledge`, `ctx.patentTeams`, `ctx.patentWorkflow`, `ctx.writingPatterns`) and the pure-library ModelPort contract (`@deepseek-ai/dsh-patent-core`). The model-facing tools, rule gates, and document renderer live in the consumer packages (`dsh-patent-tools`, `dsh-patent-rule`, `dsh-patent-document`, `dsh-patent-filing`, `dsh-patent-deadline`, `dsh-patent-fees`, `dsh-patent-law`, `dsh-tool-literature`, `dsh-methodology`). Patent deliverables have one production channel: `dsh-patent-document` renders them from a controlled draft, and the patent preset mounts no variable-substitution template package beside it. The office-action response runs as the `patent_oa_response_v1` workflow manifest — 17 stages, five of them model-backed: `dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval` — and the delivery gate requires that run's record before an OA-response render is accepted. The authority index is the fixed side for citations. Coverage, currency, rule citations, procedure alignment, and the thirty evaluation tasks are re-run by `scripts/verify-patent-law-coverage.ts`, `scripts/verify-patent-law-freshness.ts`, `scripts/verify-patent-rule-citations.ts`, `scripts/verify-patent-rule-alignment.ts`, and `scripts/verify-patent-authority-eval.ts`. One statutory change follows the [amendment runbook](../cookbook/patent-authority-amendment.md). The Phase 0 comparison is `reports/patent-authority-closeout.md`.
+This page documents the seven service seams (`ctx.patentCase`, `ctx.patentData`, `ctx.patentKnowledge`, `ctx.patentTeams`, `ctx.patentWorkflow`, `ctx.patentWriting`, `ctx.writingPatterns`) and the pure-library ModelPort contract (`@deepseek-ai/dsh-patent-core`). `@deepseek-ai/dsh-patent-writing` exposes managed document and PDF material reads, deterministic text analysis, and staged document candidates through `ctx.patentWriting`. The model-facing tools, rule gates, and document renderer live in the consumer packages (`dsh-patent-tools`, `dsh-patent-rule`, `dsh-patent-document`, `dsh-patent-filing`, `dsh-patent-deadline`, `dsh-patent-fees`, `dsh-patent-law`, `dsh-tool-literature`, `dsh-methodology`). Patent deliverables have one production channel: `dsh-patent-document` renders them from a controlled draft, and the patent preset mounts no variable-substitution template package beside it. The office-action response runs as the `patent_oa_response_v1` workflow manifest — 17 stages, five of them model-backed: `dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval` — and the delivery gate requires that run's record before an OA-response render is accepted. The authority index is the fixed side for citations. Coverage, currency, rule citations, procedure alignment, and the thirty evaluation tasks are re-run by `scripts/verify-patent-law-coverage.ts`, `scripts/verify-patent-law-freshness.ts`, `scripts/verify-patent-rule-citations.ts`, `scripts/verify-patent-rule-alignment.ts`, and `scripts/verify-patent-authority-eval.ts`. One statutory change follows the [amendment runbook](../cookbook/patent-authority-amendment.md). The Phase 0 comparison is `reports/patent-authority-closeout.md`.
 
 The invalidation and reexamination manifests run one contested skeleton — `dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval` — so each ends in a drafted request text whose admissibility conditions (period, ground citation, res judicata, party standing) were checked before drafting. Both skeletons compile a deterministic plan before the run: `novelty` and `inventiveness` are analysis stages selected by the asserted grounds, `citation-check` depends on them, and `Config.planCompilation` (`off` by default) selects off/shadow/enforce. The selection is recorded as an ignorable `patent/plan-compiled` event and written to `data/cases/<caseId>/outputs/plan-selection.json`; the shipped patent preset runs `enforce`, and `patent-plan-shadow-report` audits the recorded selections and coverage gaps. `legal_gaps` marks a skipped ground `not-selected`.
 
@@ -801,6 +801,98 @@ reject(caseId: string, feedback?: string): PlantaskRunResult
 ```
 
 Source: [`packages/patent/patent-workflow/src/index.ts`](../../packages/patent/patent-workflow/src/index.ts)
+
+<a id="ctxpatentwriting--patentwritingservice"></a>
+
+### `ctx.patentWriting` — `PatentWritingService`
+
+Host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`. Every read and write reaches case data through that public service and its host-only writer capability.
+
+```ts cordis-catalog
+/**
+ * List managed cases visible to the current caller in the configured workspace.
+ * @param signal - Call cancellation signal.
+ * @returns Sorted stable case identities.
+ */
+async listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>
+
+/**
+ * Read committed project and document metadata for one managed case.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Projects and their committed documents.
+ */
+async openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail>
+
+/**
+ * List committed documents in one project of a managed case.
+ * @param matterId - Managed case identity.
+ * @param projectId - Project identity.
+ * @param signal - Call cancellation signal.
+ * @returns Documents sorted by relative path and resource identity.
+ */
+async listDocuments( matterId: MatterId, projectId: ProjectId, signal: AbortSignal, ): Promise<readonly WritingDocumentInfo[]>
+
+/**
+ * Read one exact committed document revision, or the unique committed head.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Document metadata and decoded UTF-8 content.
+ */
+async readDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocumentContent>
+
+/**
+ * Analyze one exact committed document revision with deterministic source offsets.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Sections, claims, and numbering issues bound to the exact revision.
+ */
+async analyzeDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<DocumentAnalysisResult>
+
+/**
+ * List bounded committed PDF materials in one managed case.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Materials up to the configured limit with an explicit truncation flag.
+ */
+async listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult>
+
+/**
+ * Read bounded PDF bytes for one exact committed material revision or unique head.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Material resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Material metadata and base64-encoded PDF bytes.
+ */
+async openMaterial( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingMaterialContent>
+
+/**
+ * Stage a new document resource candidate without publishing a commit.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent create request.
+ * @param signal - Call cancellation signal.
+ * @returns Candidate identity and staged content digest.
+ */
+async createDocumentCandidate( matterId: MatterId, request: CreateDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * Stage a new revision candidate for an existing document without publishing a commit.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent save request bound to the current head revision.
+ * @param signal - Call cancellation signal.
+ * @returns Candidate identity and staged content digest.
+ */
+async saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+```
+
+Types: [CreateDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [DocumentAnalysisResult](../../packages/patent/patent-writing/README.md#use-this-package) · [DocumentCandidateResult](../../packages/patent/patent-writing/README.md#use-this-package) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [ResourceId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.md#protocol-behavior) · [SaveDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingCaseDetail](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocumentContent](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocumentInfo](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingMaterialContent](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingMaterialListResult](../../packages/patent/patent-writing/README.md#use-this-package)
+
+Source: [`packages/patent/patent-writing/src/service.ts`](../../packages/patent/patent-writing/src/service.ts)
 
 <a id="ctxwritingpatterns--writingpatternsservice"></a>
 

@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-writing/README.md
+/:
+  en: c495567e46c88672
+  zh: 71258733a16e0355
+/deepseek-ai-dsh-patent-writing:
+  en: ed657cb4bd75edce
+  zh: 2223018d3df69398
+/deepseek-ai-dsh-patent-writing/summary:
+  en: 3d8bafe267c2f39c
+  zh: 37c8825676eb63d0
+/deepseek-ai-dsh-patent-writing/table-of-contents:
+  en: b563e4ec4727d0de
+  zh: 09de2bf2ec2237e9
+/deepseek-ai-dsh-patent-writing/use-this-package:
+  en: b61ae320679a36ca
+  zh: e007824b9340e61d
+/deepseek-ai-dsh-patent-writing/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: c8011788e17a2cd6
+/deepseek-ai-dsh-patent-writing/understand-the-implementation/committed-state-indexing:
+  en: fd22b7639f224f4d
+  zh: 566a315ff08863a4
+/deepseek-ai-dsh-patent-writing/understand-the-implementation/deterministic-text-analysis:
+  en: d68420d7c2db8e89
+  zh: b4ca32e961041cbe
+/deepseek-ai-dsh-patent-writing/understand-the-implementation/candidate-staging:
+  en: 8ec510281646b049
+  zh: 7b2f46779a9aa65b
+/deepseek-ai-dsh-patent-writing/understand-the-implementation/source-map:
+  en: a41c44e9ca213e38
+  zh: 00ddf03d7463bd1f
+/deepseek-ai-dsh-patent-writing/further-exploration:
+  en: 74776a240f82df65
+  zh: b8263a7b07d132f3
+/deepseek-ai-dsh-patent-writing/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-patent-writing/model-experience/managed-writing-host-service:
+  en: 5a5109a413b3fe6a
+  zh: 8f339bd013984ae7
+/deepseek-ai-dsh-patent-writing/model-experience/managed-writing-host-service/what-the-model-sees:
+  en: 79b743c05ad0d6d0
+  zh: 5b9f65f4211d5bee
+/deepseek-ai-dsh-patent-writing/model-experience/managed-writing-host-service/token-effect:
+  en: 2a921a36d86db536
+  zh: d43dbe5d296fee6a
+/deepseek-ai-dsh-patent-writing/model-experience/managed-writing-host-service/kv-cache-effect:
+  en: 111a87ee491a6cc7
+  zh: 5ee5b9b2995b5df7
+/deepseek-ai-dsh-patent-writing/known-limitations-and-deferred-work:
+  en: c3152915636a5637
+  zh: e1a9817bb6980c27
+/deepseek-ai-dsh-patent-writing/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

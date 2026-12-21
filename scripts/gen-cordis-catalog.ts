@@ -182,6 +182,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   patentData: 'patent.md',
   patentCase: 'patent.md',
   patentCasePolicy: 'patent.md',
+  patentWriting: 'patent.md',
   patentKnowledge: 'patent.md',
   patentTeams: 'patent.md',
   patentWorkflow: 'patent.md',
@@ -423,6 +424,15 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   MaterializeCaseRevisionRequest: '../../packages/patent/patent-case/README.md#protocol-behavior',
   MaterializeCaseRevisionResult: '../../packages/patent/patent-case/README.md#protocol-behavior',
   OperationIntent: '../../packages/patent/patent-case/README.md#protocol-behavior',
+  WritingCaseDetail: '../../packages/patent/patent-writing/README.md#use-this-package',
+  WritingDocumentInfo: '../../packages/patent/patent-writing/README.md#use-this-package',
+  WritingDocumentContent: '../../packages/patent/patent-writing/README.md#use-this-package',
+  DocumentAnalysisResult: '../../packages/patent/patent-writing/README.md#use-this-package',
+  WritingMaterialListResult: '../../packages/patent/patent-writing/README.md#use-this-package',
+  WritingMaterialContent: '../../packages/patent/patent-writing/README.md#use-this-package',
+  CreateDocumentCandidateRequest: '../../packages/patent/patent-writing/README.md#use-this-package',
+  SaveDocumentCandidateRequest: '../../packages/patent/patent-writing/README.md#use-this-package',
+  DocumentCandidateResult: '../../packages/patent/patent-writing/README.md#use-this-package',
   OperationContext: '../../packages/patent/patent-case/README.md#device-local-operation-journal',
   OperationStarted: '../../packages/patent/patent-case/README.md#device-local-operation-journal',
   OperationResultRef: '../../packages/patent/patent-case/README.md#device-local-operation-journal',
@@ -1407,6 +1417,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
+  ProjectId: 'project scope identifier is owned by packages/patent/patent-case/src/types.ts',
   RemoteConfigSnapshot: 'packages/boot/remote-config/README.md',
   AnyConnectorAccountView: 'generic connector account view is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountRegistration: 'Plugins page account registration is owned by packages/client/ui-connector-account/README.md',

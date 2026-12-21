@@ -27,7 +27,7 @@ description: 可复用现有技术检索例程：构建检索式、按通道策�
 
 | 通道 | 覆盖 | 用法 / 技能 | 备注 |
 |---|---|---|---|
-| **CNIPR** | 中国发明公开/授权、实用新型、外观设计、港台、美/日/EPO/WIPO 等 | `cnipr-search-download`（`search.cnipr.com`，ego_browser 登录态；技能由部署提供在 `~/.agents/skills/cnipr-search-download`） | **CN 专利检索 + 单篇全文 PDF（直链必须 `http://` 前缀，`https` 超时）+ 单篇著录项 .xls（L1 免费）**；概览页 PDF下载/批量著录/XML全文 为 VIP 专属 |
+| **CNIPR** | 中国发明公开/授权、实用新型、外观设计、港台、美/日/EPO/WIPO 等 | `cnipr-search-download`（`search.cnipr.com`，ego_browser 登录态；技能由部署提供在 `~/.agents/skills/cnipr-search-download`） | **CN 专利检索 + 单篇著录项 .xls（L1 免费）**；CNIPR 不承担全文 PDF 下载（概览页 PDF下载/批量著录/XML全文 为 VIP 专属），原文 PDF 走 `patent_pdf_download` |
 | **CNIPA** | 中国官方审查信息 / 法律状态 | `cnipa-query` / CNIPA PSS（`pss-system.cponline.cnipa.gov.cn`） | 官方；用于**法律状态 / 著录项权威核验**，作为双源交叉的一源 |
 | **Google Patents** | 外国 / 全球专利 | `google-patents-search`（ego_browser，免代理） | **外国/全球**；结果落盘 md；补充 CNIPR 未覆盖的外国专利 |
 | **web_search** | 期刊 / 论文 / 非专利文献（NPL） | `web_search` | 辅助现有技术 |
@@ -35,13 +35,13 @@ description: 可复用现有技术检索例程：构建检索式、按通道策�
 
 **主路径**：CN 发明/实用新型 → **CNIPR**；官方核验 → **CNIPA**；外国/全球 → **Google Patents**；文献 → web_search；nuo 引擎通道 → patent_search。
 任一通道报错（如 `patent_search` 的 `检索失败: HTTP 503`）→ 先退避重试一次，再切到下一通道，并在检索报告中记录失败通道与重试；任一通道空或不可达 → **明示该通道未覆盖**；不得据其空结果下新颖性/创造性结论。
-**专利原文 PDF（有顺序的降级链，逐级切换、逐级留证，不跳级）**：① 一律先用 `patent_pdf_download`——所有号先走 Google Patents（浏览器内取回 PDF 响应体 → 页面解析 → HTTP 兜底），仍交不出有效 PDF 的号按公开号由 PatSnap 兜底（同族替代时结果带 `resolvedNumber`）；中国号不再经 CNIPR 下载，CNIPR 只服务检索、法律状态与著录项；断点续传，逐篇报告失败，每篇返回 `method`（browser/http/skip）与 `channel`（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），MANIFEST 可复查可续传。② 整批失败或该工具不可用时先退避重试一次，仍失败则按 `cnipr-search-download`（中国全文）→ `cnipa-query`（法律状态）→ `google-patents-search`（外国/全球）的顺序换用部署通道技能，并照抄返回值里的 `channel` 与 `warnings`——它们已写明工具用了哪条通道、哪条被咨询过但没能服务，不要另立通道。③ 上述通道都取不到时才用 `curl` 直链 + `pdftotext` 手工下载：手工路径不进 MANIFEST、无法续传与复查，因此必须在检索/下载报告里写明所用通道与工具返回的错误原文。不要跳过 ① 直接走 ③。
+**专利原文 PDF（有顺序的降级链，逐级切换、逐级留证，不跳级）**：① 一律先用 `patent_pdf_download`——所有号先走 Google Patents（浏览器内取回 PDF 响应体 → 页面解析 → HTTP 兜底），仍交不出有效 PDF 的号按公开号由 PatSnap 兜底（同族替代时结果带 `resolvedNumber`）；中国号不再经 CNIPR 下载，CNIPR 只服务检索、法律状态与著录项；断点续传，逐篇报告失败，每篇返回 `method`（browser/http/skip）与 `channel`（`Google Patents（nuo 引擎）` 或 `PatSnap（智慧芽）`），MANIFEST 可复查可续传。② 整批失败或该工具不可用时先退避重试一次，仍失败则按 `google-patents-search`（外国/全球）→ `cnipa-query`（法律状态）的顺序换用部署通道技能（中国号不经 CNIPR 取全文），并照抄返回值里的 `channel` 与 `warnings`——它们已写明工具用了哪条通道、哪条被咨询过但没能服务，不要另立通道。③ 上述通道都取不到时才用 `curl` 直链 + `pdftotext` 手工下载：手工路径不进 MANIFEST、无法续传与复查，因此必须在检索/下载报告里写明所用通道与工具返回的错误原文。不要跳过 ① 直接走 ③。
 
 ## 3. 硬规则
 - **覆盖即证据，未覆盖即声明**：未覆盖领域（分类号 / 日期 / 数据库）必须显式列出；"未检索到"≠"不存在"，未覆盖不得下新颖性/创造性结论。
 - **双源交叉**：关键事实（公开日 / 法律状态 / 申请人）在两个独立源（CNIPA + Google Patents，或 CNIPR + 其一）互证；本部署已挂载 `web_fetch`，核验时用 `web_fetch` 打开 `source_path` 对应的原文，不信摘要。
 - **对比文件边界**：每条公开日须严格早于目标申请日 / 优先权日；只引用确证存在的对比文件，不编造公开号/日期。
-- **CNIPR 取全文**：PDF 直链只能从**详情页**抽，不可按公开号猜测 `PDF_PID`；一律 `http://` 前缀打开（`https` 会超时）。
+- **CNIPR 不取全文**：CNIPR 只服务检索、法律状态与著录项；原文 PDF 一律经 `patent_pdf_download`（Google Patents → PatSnap 兜底），不得用 CNIPR 直链下载 PDF。
 
 ## 4. 复用要点（跨场景）
 - **交底书理解**：检索用于判断"技术问题是否已被现有技术解决 / 是否为现有技术"。

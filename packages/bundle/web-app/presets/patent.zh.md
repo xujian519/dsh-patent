@@ -68,7 +68,7 @@
 
 cnlaw 法律底座是可选的部署声明，不由随包 preset 决定：部署跑起 semantica-cnlaw 服务并设置 `patent-law` 的 Config——`cnlawEnabled`（默认 `true`）、`cnlawSearchUrl`（默认 `http://127.0.0.1:8100`）、`cnlawGraphUrl`（默认 `http://127.0.0.1:8001`）。插件把这三个值渲染成一段系统提示，人设与技能因此引用「声明段给出的端点」而不是端口字面量；Neo4j（默认 7687）是该底座自己的存储，模型不会直接访问。声明有底座时，法条/审查指南/判例核验走 cnlaw 并保留 source_path 溯源；`cnlawEnabled=false` 时声明段写明本部署没有底座，纪律退回 patent_case_search / patent_kg_query 加 web_fetch。部署另外挂载 cnlaw 的 MCP 桥（`@deepseek-ai/dsh-mcp-client` 起 `cnlaw_mcp_launcher.py`）时，图谱/案件/创造性三步法端点以 `mcp__cnlaw__*` 工具形态可用，persona 优先指名它们；语义检索端点与 IPC 路由没有对应工具，仍按声明段给出的端点走 REST（curl）。
 
-三个检索技能属用户级资产，由部署放在 `~/.agents/skills/` 下，不随本包发货：`cnipr-search-download`（CNIPR 全文与法律状态）、`cnipa-query`（官方法律状态事务）、`google-patents-search`（外国/全球检索）。preset 的检索例程把它们列为 CN、官方状态与外国通道的首选；其中任一项缺席时退回随包通道——本地 nuo 引擎的 `patent_search` / `patent_metadata` / `patent_legal_status`、`web_search` / `web_fetch`、原文 PDF 用 `patent_pdf_download`——并在检索报告里写明实际用到的通道。
+三个检索技能属用户级资产，由部署放在 `~/.agents/skills/` 下，不随本包发货：`cnipr-search-download`（CNIPR 检索与法律状态）、`cnipa-query`（官方法律状态事务）、`google-patents-search`（外国/全球检索）。preset 的检索例程把它们列为 CN、官方状态与外国通道的首选；其中任一项缺席时退回随包通道——本地 nuo 引擎的 `patent_search` / `patent_metadata` / `patent_legal_status`、`web_search` / `web_fetch`、原文 PDF 用 `patent_pdf_download`——并在检索报告里写明实际用到的通道。
 
 OpenViking 长期记忆为另一个可选挂载：本 preset 随附一行 `openviking`，默认 `disabled: true`。运行 OpenViking 服务的部署（参见 [`@deepseek-ai/dsh-openviking`](../../../memory/openviking/README.zh.md)）复制本 preset、去掉 `disabled`，再通过 `dsh plugin --profile <name> config openviking.endpoint=…` 以及 `.account` / `.user` / `.agentId` / `.apiKey` 写入端点与身份 header；发货 preset 不携带凭据。召回文本以不可信背景数据的形式进入提示，persona 的先验证后引用纪律仍要求每个法条断言带 cnlaw 或 patent_case_search 的 source_path——OpenViking 不替代法律底座。
 

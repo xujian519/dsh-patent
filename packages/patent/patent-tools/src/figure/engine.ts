@@ -279,6 +279,7 @@ export type {
 export {
   createFigureCapabilityProviders,
   createFigureDeliveryRecorder,
+  createScopedFigureCapabilityProviders,
   createScopedFigureDeliveryRecorder,
 } from './capabilities.ts'
 export type { FigureCapabilityProviderOptions } from './capabilities.ts'

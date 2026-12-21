@@ -17,11 +17,23 @@ import type {
   FigureDeliveryRecordRequest,
   FigureDeliveryRecorder,
 } from '@deepseek-ai/dsh-patent-core'
-import { createAcceptanceArtifactReader, createApprovalReceiptVerifier, createFilingReviewReceiptVerifier, putContentAddressed, readFigureAcceptanceFile } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import {
+  createAcceptanceArtifactReader,
+  createApprovalReceiptVerifier,
+  createFilingReviewReceiptVerifier,
+  createScopedAcceptanceArtifactReader,
+  createScopedApprovalReceiptVerifier,
+  createScopedFilingReviewReceiptVerifier,
+  putContentAddressed,
+  readFigureAcceptanceFile,
+  readFigureAcceptanceFileFromStore,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendArtifactChain } from './artifact.ts'
-import { collectCaseReviewFiguresFromAcceptance } from './case-facts.ts'
+import { collectCaseReviewFiguresFromAcceptance, readFigureCaseFacts } from './case-facts.ts'
 import { verifyCaseChecksForAcceptance } from './case-checks.ts'
 import { createFilingPreflightProvider } from './filing-preflight.ts'
+import type { FigureSourceReader } from './pdir-checks.ts'
+import { readManagedFigureSource } from './scope-source.ts'
 import { createFigureVerification } from './verification.ts'
 
 /** 组合三项能力的部署配置。 */
@@ -83,12 +95,14 @@ async function collectCaseReviewFiguresForChecks(
   acceptanceRef: string,
   acceptance: FigureAcceptanceFile,
   artifacts: AcceptanceArtifactReader,
+  readSource?: FigureSourceReader,
 ) {
   return collectCaseReviewFiguresFromAcceptance({
     caseDir,
     acceptanceRef,
     acceptance,
     read: readRequest => artifacts.read(readRequest),
+    ...(readSource === undefined ? {} : { readSource }),
   })
 }
 
@@ -155,6 +169,64 @@ export function createScopedFigureDeliveryRecorder(
       }
       return record
     },
+  }
+}
+
+/**
+ * 创建绑定单个受管操作的能力提供方；全部凭证、制品与案件对象读取都经 scope，不解析案卷目录。
+ * @param scope - Operation-scoped artifact and case-object port.
+ * @param options - 可信审批签发方与部署内控判据。
+ * @returns 供受管成文流程使用的能力提供方集合。
+ */
+export function createScopedFigureCapabilityProviders(
+  scope: CaseToolScope,
+  options: FigureCapabilityProviderOptions,
+): FigureCapabilityProviders {
+  const readManaged = readManagedFigureSource(scope)
+  const readSource: FigureSourceReader = (_ref, source) => readManaged(source)
+  const approvals = createScopedApprovalReceiptVerifier(scope.artifacts, {
+    trustedIssuers: options.trustedIssuers,
+    ...(options.signatureKey === undefined ? {} : { signatureKey: options.signatureKey }),
+  })
+  const artifacts = createScopedAcceptanceArtifactReader(scope.artifacts, source => readManaged(source))
+  return {
+    verification: createFigureVerification({
+      approvals,
+      readSource,
+      ...(options.minFontMm === undefined ? {} : { minFontMm: options.minFontMm }),
+    }),
+    artifacts,
+    approvals,
+    deliveries: createScopedFigureDeliveryRecorder(scope),
+    caseChecks: {
+      async verify(request) {
+        const acceptance = request.acceptance
+          ?? await readFigureAcceptanceFileFromStore(scope.artifacts, request.acceptanceRef)
+        const collected = await collectCaseReviewFiguresForChecks(
+          '',
+          request.acceptanceRef,
+          acceptance,
+          artifacts,
+          readSource,
+        )
+        const result = verifyCaseChecksForAcceptance({
+          acceptance,
+          artifacts: [],
+          figures: collected.figures,
+          ...(request.claims === undefined ? {} : { claims: request.claims }),
+        })
+        return {
+          checks: result.checks,
+          consistent: result.consistent,
+          issues: [...collected.issues, ...result.issues],
+        }
+      },
+    },
+    filingPreflight: createFilingPreflightProvider({
+      readArtifact: ref => scope.artifacts.getArtifact(ref),
+      readFacts: artifact => readFigureCaseFacts('', artifact, readSource),
+    }),
+    filingReview: createScopedFilingReviewReceiptVerifier(scope.artifacts),
   }
 }
 

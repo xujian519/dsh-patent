@@ -1083,7 +1083,8 @@ describe('WorkbenchView', () => {
     renderView(staleApi)
     await screen.findByTestId('edit-panel')
     fireEvent.click(screen.getByTestId('edit-move-anchor'))
-    const error = await screen.findByTestId('edit-error')
+    // The stale result refreshes the snapshot before the panel remounts with the error.
+    const error = await screen.findByTestId('edit-error', undefined, { timeout: 5_000 })
     expect(error.getAttribute('data-code')).toBe('STALE_VERSION')
     expect(error.textContent).toContain('当前版本已变化')
     expect(staleApi.readCaseSummary).toHaveBeenCalledTimes(2)

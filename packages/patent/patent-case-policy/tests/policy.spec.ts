@@ -22,7 +22,7 @@ import PatentCase, {
   type RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
-import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import { PatentCaseProtocolError, canonicalDigest } from '@deepseek-ai/dsh-patent-case/protocol'
 import { APPLICATION_PROJECT_CAPABILITY } from '@deepseek-ai/dsh-patent-core'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -1241,6 +1241,15 @@ describe('managed tool operation resolution', () => {
         projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         title: '政策兼容项目',
         applicationType: 'invention',
+        operationId: projectOperation.context.operationId,
+        requestDigest: canonicalDigest({
+          schemaVersion: 1,
+          kind: 'patent.application.project.create',
+          matterId: projectOperation.context.matterId,
+          projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          title: '政策兼容项目',
+          applicationType: 'invention',
+        }),
       }),
       requires: [APPLICATION_PROJECT_CAPABILITY],
     }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })

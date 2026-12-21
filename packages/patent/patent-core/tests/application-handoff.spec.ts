@@ -156,8 +156,16 @@ describe('application project and handoff contracts', () => {
       projectId,
       title: '弹簧限位装置申请',
       applicationType: 'utility_model',
+      operationId,
+      requestDigest: digest,
     })
-    expect(project).toMatchObject({ projectId, title: '弹簧限位装置申请', applicationType: 'utility_model' })
+    expect(project).toMatchObject({
+      projectId,
+      title: '弹簧限位装置申请',
+      applicationType: 'utility_model',
+      operationId,
+      requestDigest: digest,
+    })
   })
 
   it('validates compatibility identity and rejects unsafe legacy case ids', () => {
@@ -211,6 +219,43 @@ describe('application project and handoff contracts', () => {
     const sharedReturnDraft = returnFixture()
     sharedReturnDraft.baseDrafts.specificationDraft = { ...sharedReturnDraft.baseDrafts.claimsDraft }
     expect(() => validateFigureWorkbenchReturn(sharedReturnDraft)).toThrow(/baseDrafts\.specificationDraft\.resourceId/)
+
+    const swappedReturnDraft = returnFixture()
+    swappedReturnDraft.returnedDrafts.claimsDraft = revisionRef('2')
+    swappedReturnDraft.returnedDrafts.specificationDraft = revisionRef('1')
+    expect(() => validateFigureWorkbenchReturn(swappedReturnDraft))
+      .toThrow(/returnedDrafts\.claimsDraft\.resourceId/)
+
+    const sharedProjectionDraft = returnFixture()
+    sharedProjectionDraft.baseDrafts.claimsDraft = revisionRef('3')
+    expect(() => validateFigureWorkbenchReturn(sharedProjectionDraft))
+      .toThrow(/baseDrafts\.claimsDraft\.resourceId/)
+
+    const switchedProjection = returnFixture()
+    switchedProjection.returnProjection = revisionRef('4')
+    expect(() => validateFigureWorkbenchReturn(switchedProjection))
+      .toThrow(/returnProjection\.resourceId/)
+
+    const switchedDraft = returnFixture()
+    switchedDraft.returnedDrafts.claimsDraft = revisionRef('4')
+    expect(() => validateFigureWorkbenchReturn(switchedDraft))
+      .toThrow(/returnedDrafts\.claimsDraft\.resourceId/)
+
+    const nextRevision = returnFixture()
+    nextRevision.returnedDrafts.claimsDraft.revisionId = revisionRef('d').revisionId
+    expect(validateFigureWorkbenchReturn(nextRevision).returnedDrafts.claimsDraft).toMatchObject({
+      resourceId: nextRevision.baseDrafts.claimsDraft.resourceId,
+      revisionId: revisionRef('d').revisionId,
+    })
+
+    const withAbstract = {
+      ...returnFixture(),
+      baseDrafts: { ...returnFixture().baseDrafts, abstractDraft: revisionRef('5') },
+      returnedDrafts: { ...returnFixture().returnedDrafts, abstractDraft: revisionRef('5') },
+    }
+    expect(validateFigureWorkbenchReturn(withAbstract).returnedDrafts.abstractDraft).toMatchObject({
+      resourceId: revisionRef('5').resourceId,
+    })
   })
 
   it('rejects malformed ids, digests, refs, and unknown fields', () => {
@@ -254,30 +299,20 @@ describe('application project and handoff contracts', () => {
 
   it('rejects every scalar contract violation with the failing path', () => {
     expect(() => validateApplicationProject(null)).toThrow(/project: 必须是 JSON 对象/)
-    expect(() => validateApplicationProject({
-      schemaVersion: 2,
+    const project = {
+      schemaVersion: 1,
       projectId,
       title: '项目',
       applicationType: 'invention',
-    })).toThrow(/project.schemaVersion/)
-    expect(() => validateApplicationProject({
-      schemaVersion: 1,
-      projectId,
-      title: '项目',
-      applicationType: 1,
-    })).toThrow(/project.applicationType/)
-    expect(() => validateApplicationProject({
-      schemaVersion: 1,
-      projectId,
-      title: '项目',
-      applicationType: 'design',
-    })).toThrow(/project.applicationType/)
-    expect(() => validateApplicationProject({
-      schemaVersion: 1,
-      projectId,
-      title: ' ',
-      applicationType: 'invention',
-    })).toThrow(/project.title/)
+      operationId,
+      requestDigest: digest,
+    }
+    expect(() => validateApplicationProject({ ...project, schemaVersion: 2 })).toThrow(/project.schemaVersion/)
+    expect(() => validateApplicationProject({ ...project, applicationType: 1 })).toThrow(/project.applicationType/)
+    expect(() => validateApplicationProject({ ...project, applicationType: 'design' })).toThrow(/project.applicationType/)
+    expect(() => validateApplicationProject({ ...project, title: ' ' })).toThrow(/project.title/)
+    expect(() => validateApplicationProject({ ...project, operationId: 'bad' })).toThrow(/project.operationId/)
+    expect(() => validateApplicationProject({ ...project, requestDigest: 'sha256:bad' })).toThrow(/project.requestDigest/)
 
     const decimalFigureNumber = handoffFixture()
     firstHandoffFigure(decimalFigureNumber).figureNumber = 1.5

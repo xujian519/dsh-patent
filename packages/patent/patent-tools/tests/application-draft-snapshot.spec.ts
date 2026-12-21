@@ -8,9 +8,14 @@ import PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import {
   canonicalDigest,
+  canonicalizeJson,
   contentDigest,
+  type ActorId,
+  type DeviceId,
   type Digest,
   type MatterId,
+  type OperationId,
+  type RecordProducer,
   type ResourceId,
   type RevisionId,
 } from '@deepseek-ai/dsh-patent-case/protocol'
@@ -130,7 +135,9 @@ async function beginDraftOperation(
   })
 }
 
-function recordProducer(context: { readonly principal: { readonly actorId: string; readonly deviceId: string } }) {
+function recordProducer(context: {
+  readonly principal: { readonly actorId: ActorId; readonly deviceId: DeviceId }
+}): RecordProducer {
   return {
     kind: 'service' as const,
     id: producer.id,
@@ -139,6 +146,36 @@ function recordProducer(context: { readonly principal: { readonly actorId: strin
     actorId: context.principal.actorId,
     deviceId: context.principal.deviceId,
   }
+}
+
+async function writeRawCommit(
+  workspace: string,
+  matterId: MatterId,
+  operationId: OperationId,
+  parentCommitIds: readonly Digest[],
+  revisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId }[],
+  recordRefs: readonly Digest[],
+  producerRecord: RecordProducer,
+  commitCreatedAt = '2026-12-21T09:00:00.000Z',
+): Promise<Digest> {
+  const record = {
+    schemaVersion: 1,
+    kind: 'case.commit',
+    createdAt: commitCreatedAt,
+    producer: producerRecord,
+    body: {
+      operationId,
+      parentCommitIds,
+      revisions,
+      recordRefs,
+      restrictionGeneration: 0,
+    },
+  }
+  const digest = canonicalDigest(record)
+  const directory = join(workspace, '_patent-case', 'packages', String(matterId), 'commits')
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, `${digest.slice('sha256:'.length)}.json`), canonicalizeJson(record))
+  return digest
 }
 
 function draftFileStats(options: {
@@ -176,6 +213,7 @@ const draftReadFailureScenarios: readonly DraftReadFailureScenario[] = [
   { name: 'a non-regular opened descriptor', handleStats: draftFileStats({ file: false }), expected: { code: 'RECORD_INVALID' } },
   { name: 'a failed post-open lookup', afterError: true, expected: { code: 'POLICY_DENIED' } },
   { name: 'a symlink swap before open', openCode: 'ELOOP', expected: { code: 'POLICY_DENIED' } },
+  { name: 'a non-directory component before open', openCode: 'ENOTDIR', expected: { code: 'POLICY_DENIED' } },
   { name: 'a file removed before open', openCode: 'ENOENT', expected: { code: 'REFERENCE_MISSING' } },
   { name: 'an unexpected open failure', openMessage: 'io failure', expected: { message: 'io failure' } },
 ]
@@ -438,7 +476,7 @@ describe('ApplicationDraftSnapshotService', () => {
     expect(await rejectImport({ expectedDigest: 'sha256:bad' })).toMatchObject({ code: 'RECORD_INVALID' })
     expect(await rejectImport({ path: join(outside, 'missing.txt') })).toMatchObject({ code: 'REFERENCE_MISSING' })
     expect(await rejectImport({ path: outside })).toMatchObject({ code: 'RECORD_INVALID' })
-    expect(await rejectImport({ path: join(path, 'child.txt') })).toMatchObject({ code: 'ENOTDIR' })
+    expect(await rejectImport({ path: join(path, 'child.txt') })).toMatchObject({ code: 'POLICY_DENIED' })
   })
 
   it('rejects two project-scoped draft resources for the same role', async () => {
@@ -629,7 +667,132 @@ describe('ApplicationDraftSnapshotService', () => {
       `${revisionRecord.id.slice('sha256:'.length)}.json`,
     ))
     expect(await missingDrafts.snapshotFromWorkspace(missingRequest).catch((error: unknown) => error))
-      .toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+      .toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('rejects duplicate commits for one snapshot operation', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    await put(workspace, '04-撰写/claims.md', '权利要求正文')
+    const operationId = service.createId('operation')
+    await drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const original = projection.records.find(state => state.status === 'valid'
+      && state.record.kind === 'case.commit'
+      && state.record.body.operationId === operationId)
+    if (original === undefined || original.status !== 'valid' || original.record.kind !== 'case.commit') {
+      throw new Error('draft fixture must contain its commit')
+    }
+    await writeRawCommit(
+      workspace,
+      matterId,
+      operationId,
+      original.record.body.parentCommitIds,
+      original.record.body.revisions,
+      original.record.body.recordRefs,
+      original.record.producer,
+      '2026-12-21T09:00:01.000Z',
+    )
+
+    await expect(drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  })
+
+  it('fails closed when a snapshot operation is claimed by a non-ready commit', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    await put(workspace, '04-撰写/claims.md', '权利要求正文')
+    const operationId = service.createId('operation')
+    const ids = draftIds(String(projectId), String(operationId), 'claims')
+    const fixture = await beginDraftOperation(service, matterId)
+    await writeRawCommit(
+      workspace,
+      matterId,
+      operationId,
+      [],
+      [{ resourceId: ids.resourceId, revisionId: ids.revisionId }],
+      [canonicalDigest({ missing: true })],
+      recordProducer(fixture.context),
+    )
+
+    await expect(drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('rejects a ready snapshot commit that omits its resource or revision records', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const bytes = new Uint8Array(Buffer.from('权利要求正文'))
+    await put(workspace, '04-撰写/claims.md', bytes)
+    const operationId = service.createId('operation')
+    const ids = draftIds(String(projectId), String(operationId), 'claims')
+    const started = await service.beginOperation({
+      operationId,
+      requestDigest: canonicalDigest({ operationId, fixture: 'draft-ready-commit' }),
+      matterId,
+      projectId: null,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'draft.fixture',
+    })
+    await writer.putCaseObject(started.context, workspace, bytes)
+    await writer.putCaseRecord(started.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.resource',
+      createdAt,
+      producer: recordProducer(started.context),
+      body: {
+        resourceId: ids.resourceId,
+        scope: 'project',
+        projectId,
+        domainType: APPLICATION_DRAFT_DOMAIN_TYPES.claims,
+        operationId,
+      },
+    })
+    await writer.putCaseRecord(started.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+      createdAt,
+      producer: recordProducer(started.context),
+      body: {
+        revisionId: ids.revisionId,
+        resourceId: ids.resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: contentDigest(bytes),
+        mediaType: 'text/markdown',
+        byteLength: bytes.byteLength,
+        domainRecordIds: [],
+      },
+    })
+    await writeRawCommit(
+      workspace,
+      matterId,
+      operationId,
+      [],
+      [{ resourceId: ids.resourceId, revisionId: ids.revisionId }],
+      [],
+      recordProducer(started.context),
+    )
+
+    await expect(drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
   })
 
   it('rejects a same-sized committed role set that lacks the planned revision', async () => {
@@ -751,6 +914,63 @@ describe('ApplicationDraftSnapshotService', () => {
       projectId,
       files: [{ role: 'claims', relativePath: 'drafts/claims.md' }],
     })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+  })
+
+  it.each([
+    { name: 'a missing workspace root', failAt: 'root', code: 'ENOENT', expected: { code: 'REFERENCE_MISSING' } },
+    { name: 'a symlink-loop workspace root', failAt: 'root', code: 'ELOOP', expected: { code: 'POLICY_DENIED' } },
+    { name: 'a file removed during canonical resolution', failAt: 'file', code: 'ENOENT', expected: { code: 'REFERENCE_MISSING' } },
+    { name: 'a symlink loop during canonical resolution', failAt: 'file', code: 'ELOOP', expected: { code: 'POLICY_DENIED' } },
+    { name: 'a non-directory component during canonical resolution', failAt: 'file', code: 'ENOTDIR', expected: { code: 'POLICY_DENIED' } },
+    { name: 'an unexpected canonicalization I/O failure', failAt: 'file', code: 'EIO', expected: { message: 'io failure' } },
+  ])('maps $name', async ({ failAt, code, expected }) => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    let realpathCalls = 0
+    const fileOperations: DraftFileOperations = {
+      lstat: async () => draftFileStats(),
+      realpath: async () => {
+        realpathCalls += 1
+        if (failAt === 'file' && realpathCalls === 1) return '/canonical-root'
+        throw Object.assign(new Error('io failure'), { code })
+      },
+      open: async () => { throw new Error('open must not run after path resolution fails') },
+    }
+    const drafts = new ApplicationDraftSnapshotService(
+      { patentCase: service, workspaceRoot: workspace, producer },
+      fileOperations,
+    )
+    await expect(drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: 'claims.md' }],
+    })).rejects.toMatchObject(expected)
+  })
+
+  it('maps a canonical resolution failure for an authorized import', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const fileOperations: DraftFileOperations = {
+      lstat: async () => draftFileStats(),
+      realpath: async () => {
+        throw Object.assign(new Error('import disappeared'), { code: 'ENOENT' })
+      },
+      open: async () => { throw new Error('open must not run after path resolution fails') },
+    }
+    const drafts = new ApplicationDraftSnapshotService(
+      { patentCase: service, workspaceRoot: workspace, producer },
+      fileOperations,
+    )
+    await expect(drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [{
+        role: 'claims',
+        path: '/authorized/claims.md',
+        expectedDigest: contentDigest(Buffer.from('claims')),
+        mediaType: 'text/markdown',
+      }],
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
   })
 
   it.each(draftReadFailureScenarios)('rejects $name detected during verified file reading', async (scenario) => {

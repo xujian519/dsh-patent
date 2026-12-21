@@ -28,10 +28,11 @@ import {
 import {
   APPLICATION_CASE_READ_OPTIONS,
   asRecordInvalidError,
+  assertCommitReady,
   assertCaseToolProducer,
+  commitRecordRefs,
+  findOperationCommit,
   linearCaseCommitHeads,
-  publishedCommitForOperation,
-  publishedCommitRecordRefs,
   serviceProducer,
 } from './managed-records.ts'
 import type { ApplicationProjectServiceOptions } from './project-service.ts'
@@ -63,21 +64,21 @@ const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
 
 function compatibilityRecordsOf(projection: PatentCaseProjection): readonly CompatibilityRecord[] {
   const records: CompatibilityRecord[] = []
-  const committed = publishedCommitRecordRefs(projection)
+  const { claimed, ready } = commitRecordRefs(projection)
   for (const state of projection.records) {
     if (state.status === 'invalid') {
-      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE && committed.has(state.id)) {
+      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE && claimed.has(state.id)) {
         throw new PatentCaseProtocolError('RECORD_INVALID', `兼容身份记录无效：${state.message}`)
       }
       continue
     }
     if (state.status === 'unsupported') {
-      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE && committed.has(state.id)) {
+      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE && claimed.has(state.id)) {
         throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', `兼容身份记录需要未支持的能力：${state.message}`)
       }
       continue
     }
-    if (state.record.kind !== FIGURE_COMPATIBILITY_RECORD_TYPE || !committed.has(state.id)) continue
+    if (state.record.kind !== FIGURE_COMPATIBILITY_RECORD_TYPE || !ready.has(state.id)) continue
     let compatibility: FigureCaseCompatibility
     try {
       compatibility = validateFigureCompatibility(state.record.body)
@@ -274,7 +275,7 @@ export class FigureCompatibilityService {
       restrictionGeneration: projection.restrictionGeneration,
       action: 'figure.compatibility.ensure',
     })
-    const existingCommit = publishedCommitForOperation(projection, request.operationId)
+    const existingCommit = findOperationCommit(projection, request.operationId)
     if (existingRecord !== undefined) {
       if (existingCommit !== undefined) {
         if (existingCommit.revisions.length !== 0
@@ -282,11 +283,13 @@ export class FigureCompatibilityService {
           || String(existingCommit.recordRefs[0]) !== String(existingRecord.id)) {
           throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
         }
+        assertCommitReady(existingCommit, request.operationId)
         return { status: 'existing', compatibility, commitId: existingCommit.id }
       }
       return { status: 'existing', compatibility }
     }
     if (existingCommit !== undefined) {
+      assertCommitReady(existingCommit, request.operationId)
       throw new PatentCaseProtocolError('RECORD_INVALID', '重放的兼容身份操作已提交，但案件缺少兼容身份记录')
     }
     const heads = linearCaseCommitHeads(projection)

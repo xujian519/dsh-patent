@@ -71,6 +71,8 @@ export interface ApplicationProject {
   readonly projectId: ProjectId
   readonly title: string
   readonly applicationType: ApplicationType
+  readonly operationId: OperationId
+  readonly requestDigest: CaseDigest
 }
 
 /** Matter-wide PDIR compatibility identity used to validate drawing artifacts. */
@@ -432,6 +434,36 @@ function validateDraftSnapshot(
   return snapshot
 }
 
+function assertReturnResourceRoles(result: FigureWorkbenchReturn, code: ContractCode): void {
+  const owners = new Map<string, string>()
+  const claim = (role: string, resourceId: string, path: string): void => {
+    const owner = owners.get(resourceId)
+    if (owner !== undefined && owner !== role) reject(code, path, '不得与其他角色复用同一资源')
+    owners.set(resourceId, role)
+  }
+  const baseProjection = String(result.baseProjection.resourceId)
+  const returnProjection = String(result.returnProjection.resourceId)
+  claim('projection', baseProjection, 'return.baseProjection.resourceId')
+  claim('projection', returnProjection, 'return.returnProjection.resourceId')
+  if (baseProjection !== returnProjection) {
+    reject(code, 'return.returnProjection.resourceId', '必须与基准投影使用同一资源')
+  }
+  for (const [name, snapshot] of [['baseDrafts', result.baseDrafts], ['returnedDrafts', result.returnedDrafts]] as const) {
+    claim('claims', String(snapshot.claimsDraft.resourceId), `return.${name}.claimsDraft.resourceId`)
+    claim('specification', String(snapshot.specificationDraft.resourceId), `return.${name}.specificationDraft.resourceId`)
+    if (snapshot.abstractDraft !== undefined) {
+      claim('abstract', String(snapshot.abstractDraft.resourceId), `return.${name}.abstractDraft.resourceId`)
+    }
+  }
+  for (const role of ['claimsDraft', 'specificationDraft', 'abstractDraft'] as const) {
+    const base = result.baseDrafts[role]
+    const returned = result.returnedDrafts[role]
+    if (base !== undefined && returned !== undefined && String(base.resourceId) !== String(returned.resourceId)) {
+      reject(code, `return.returnedDrafts.${role}.resourceId`, '必须与基准文稿使用同一资源')
+    }
+  }
+}
+
 function validateFigureArtifactVersionRef(
   value: unknown,
   path: string,
@@ -540,7 +572,7 @@ export function validateCaseResourceRevisionRef(
 export function validateApplicationProject(value: unknown): ApplicationProject {
   const code: ContractCode = 'invalid-project'
   const record = expectRecord(value, 'project', code)
-  expectOnlyKeys(record, ['schemaVersion', 'projectId', 'title', 'applicationType'], 'project', code)
+  expectOnlyKeys(record, ['schemaVersion', 'projectId', 'title', 'applicationType', 'operationId', 'requestDigest'], 'project', code)
   expectLiteral(record['schemaVersion'], 1, 'project.schemaVersion', code)
   const applicationType = expectEnum(record['applicationType'], ['invention', 'utility_model'] as const, 'project.applicationType', code)
   return {
@@ -548,6 +580,8 @@ export function validateApplicationProject(value: unknown): ApplicationProject {
     projectId: brandString<ProjectId>(expectPattern(record['projectId'], PROJECT_ID_PATTERN, 'project.projectId', code, ' project_<32 位摘要>')),
     title: expectText(record['title'], 'project.title', code),
     applicationType,
+    operationId: brandString<OperationId>(expectPattern(record['operationId'], OPERATION_ID_PATTERN, 'project.operationId', code, ' operation_<32 位摘要>')),
+    requestDigest: brandString<CaseDigest>(expectPattern(record['requestDigest'], DIGEST_PATTERN, 'project.requestDigest', code, ' sha256:<64 位摘要>')),
   }
 }
 
@@ -736,7 +770,7 @@ export function validateFigureWorkbenchReturn(value: unknown): FigureWorkbenchRe
     if (figureIds.has(String(change.figureId))) reject(code, `return.changes[${String(index)}].figureId`, '不得重复')
     figureIds.add(String(change.figureId))
   }
-  return {
+  const result: FigureWorkbenchReturn = {
     schemaVersion: 1,
     returnId: brandString<FigureReturnId>(expectPattern(record['returnId'], RETURN_ID_PATTERN, 'return.returnId', code, ' return_<32 位摘要>')),
     handoffId: brandString<FigureHandoffId>(expectPattern(record['handoffId'], HANDOFF_ID_PATTERN, 'return.handoffId', code, ' handoff_<32 位摘要>')),
@@ -754,4 +788,6 @@ export function validateFigureWorkbenchReturn(value: unknown): FigureWorkbenchRe
     returnedBy: brandString<ActorId>(expectPattern(record['returnedBy'], ACTOR_ID_PATTERN, 'return.returnedBy', code, ' actor_<32 位摘要>')),
     requestDigest: brandString<CaseDigest>(expectPattern(record['requestDigest'], DIGEST_PATTERN, 'return.requestDigest', code, ' sha256:<64 位摘要>')),
   }
+  assertReturnResourceRoles(result, code)
+  return result
 }

@@ -2,6 +2,7 @@
 
 import type {
   CasePackageReadOptions,
+  CommitProjection,
   Digest,
   OperationContext,
   OperationId,
@@ -21,43 +22,60 @@ export const APPLICATION_CASE_READ_OPTIONS: CasePackageReadOptions = {
   capabilities: [...APPLICATION_CASE_CAPABILITIES],
 }
 
-/** One committed case header with its published record and revision references. */
-export interface PublishedCaseCommit {
+/** One structurally valid case commit claiming an operation id. */
+export interface OperationCommitClaim {
   readonly id: Digest
+  readonly status: CommitProjection['status']
+  readonly issues: CommitProjection['issues']
   readonly recordRefs: readonly Digest[]
   readonly revisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId }[]
 }
 
 /**
- * Collect every domain record referenced by a structurally valid commit record.
+ * Partition commit record references by whether their commit is ready.
  * @param projection - Case projection read with all capabilities the caller understands.
- * @returns Record ids referenced by at least one published commit header.
+ * @returns Record ids claimed by commit records and record ids published by ready commits.
  */
-export function publishedCommitRecordRefs(projection: PatentCaseProjection): ReadonlySet<string> {
-  const refs = new Set<string>()
+export function commitRecordRefs(projection: PatentCaseProjection): {
+  readonly claimed: ReadonlySet<string>
+  readonly ready: ReadonlySet<string>
+} {
+  const readyCommits = new Set<string>(projection.commits
+    .filter(commit => commit.status === 'ready')
+    .map(commit => String(commit.recordId)))
+  const claimed = new Set<string>()
+  const ready = new Set<string>()
   for (const state of projection.records) {
-    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
-    for (const ref of state.record.body.recordRefs) refs.add(String(ref))
+    if ((state.status !== 'valid' && state.status !== 'unsupported') || state.record.kind !== 'case.commit') continue
+    for (const ref of state.record.body.recordRefs) {
+      const id = String(ref)
+      claimed.add(id)
+      if (state.status === 'valid' && readyCommits.has(state.id)) ready.add(id)
+    }
   }
-  return refs
+  return { claimed, ready }
 }
 
 /**
- * Find the sole structurally valid commit published for one operation id.
+ * Find the sole structurally valid commit claiming one operation id.
  * @param projection - Case projection read with all capabilities the caller understands.
  * @param operationId - Stable operation identity supplied by the caller.
- * @returns Published commit references, or undefined when the id has no commit.
+ * @returns Commit references and readiness, or undefined when the id has no commit.
  */
-export function publishedCommitForOperation(
+export function findOperationCommit(
   projection: PatentCaseProjection,
   operationId: OperationId,
-): PublishedCaseCommit | undefined {
-  const matches: PublishedCaseCommit[] = []
+): OperationCommitClaim | undefined {
+  const commitsById = new Map(projection.commits.map(commit => [commit.recordId, commit]))
+  const matches: OperationCommitClaim[] = []
   for (const state of projection.records) {
     if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
     if (state.record.body.operationId !== operationId) continue
+    const commit = commitsById.get(state.id as Digest) as CommitProjection
     matches.push({
       id: state.id as Digest,
+      status: commit.status,
+      issues: commit.issues,
       recordRefs: state.record.body.recordRefs,
       revisions: state.record.body.revisions,
     })
@@ -66,6 +84,20 @@ export function publishedCommitForOperation(
     throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 存在多个已发布提交`)
   }
   return matches[0]
+}
+
+/**
+ * Reject reuse of an operation commit that cannot yet be read as complete case state.
+ * @param commit - Sole commit claiming the operation id.
+ * @param operationId - Operation identity supplied by the caller.
+ */
+export function assertCommitReady(commit: OperationCommitClaim, operationId: OperationId): void {
+  if (commit.status === 'ready') return
+  const failure = commit.issues[0] as CommitProjection['issues'][number]
+  throw new PatentCaseProtocolError(
+    failure.code,
+    `操作 ${String(operationId)} 的提交尚未可用：${failure.message}`,
+  )
 }
 
 /**

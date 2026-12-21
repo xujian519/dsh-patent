@@ -11,6 +11,7 @@ import {
   type Digest,
   type MatterId,
   type OperationId,
+  type ProjectId,
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
@@ -102,6 +103,36 @@ function projectInput(
     title: overrides.title ?? '弹簧限位装置申请',
     applicationType: overrides.applicationType ?? 'invention' as const,
   }
+}
+
+function projectRequestDigest(
+  request: {
+    readonly operationId: OperationId
+    readonly matterId: MatterId
+    readonly projectId: ProjectId
+    readonly title: string
+    readonly applicationType: 'invention' | 'utility_model'
+  },
+  mode: 'create' | 'adopted' = 'create',
+): Digest {
+  return canonicalDigest({
+    schemaVersion: 1,
+    kind: mode === 'create' ? 'patent.application.project.create' : 'patent.application.project.adopt',
+    matterId: request.matterId,
+    projectId: request.projectId,
+    title: request.title,
+    applicationType: request.applicationType,
+  })
+}
+
+function storedProjectBody(
+  operationId: OperationId,
+  projectId: ProjectId,
+  title: string,
+  applicationType: 'invention' | 'utility_model',
+  requestDigest = canonicalDigest({ operationId, projectId, title, applicationType }),
+) {
+  return { schemaVersion: 1, projectId, title, applicationType, operationId, requestDigest }
 }
 
 async function beginOperation(
@@ -379,13 +410,113 @@ describe('ApplicationProjectService', () => {
       createdAt: fixedCreatedAt,
       producer: producerFor(operation.context),
       requires: [APPLICATION_PROJECT_CAPABILITY],
-      body: { schemaVersion: 1, projectId, title: '未提交项目', applicationType: 'invention' },
+      body: storedProjectBody(
+        operation.context.operationId,
+        projectId,
+        '未提交项目',
+        'invention',
+      ),
     }, APPLICATION_CASE_READ_OPTIONS)
 
     expect(await projects.readProject(matterId, projectId)).toBeUndefined()
     expect(await projects.listProjects(matterId)).toEqual([])
     await publishRecordCommit(service, writer, workspace, matterId, operation.context, [written.digest])
     expect(await projects.readProject(matterId, projectId)).toMatchObject({ projectId, title: '未提交项目' })
+  })
+
+  it('does not expose project metadata from a non-ready commit or replay that commit', async () => {
+    const { service, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const request = projectInput(service, matterId)
+    const recordDigest = await writeRawRecord(workspace, matterId, {
+      schemaVersion: 1,
+      kind: APPLICATION_PROJECT_RECORD_TYPE,
+      createdAt: fixedCreatedAt,
+      producer: producerRecord,
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+      body: storedProjectBody(
+        request.operationId,
+        request.projectId,
+        request.title,
+        request.applicationType,
+        projectRequestDigest(request),
+      ),
+    })
+    await writeRawCommit(
+      workspace,
+      matterId,
+      request.operationId,
+      [recordDigest, digestFor({ missing: true })],
+      producerRecord,
+    )
+
+    expect(await projects.readProject(matterId, request.projectId)).toBeUndefined()
+    expect(await projects.listProjects(matterId)).toEqual([])
+    await expect(projects.createProject(request)).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('rejects a replayed project request whose durable operation binding differs', async () => {
+    const { service, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const request = projectInput(service, matterId)
+    const recordDigest = await writeRawRecord(workspace, matterId, {
+      schemaVersion: 1,
+      kind: APPLICATION_PROJECT_RECORD_TYPE,
+      createdAt: fixedCreatedAt,
+      producer: producerRecord,
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+      body: storedProjectBody(
+        request.operationId,
+        request.projectId,
+        request.title,
+        request.applicationType,
+        projectRequestDigest(request),
+      ),
+    })
+    await writeRawCommit(workspace, matterId, request.operationId, [recordDigest], producerRecord)
+
+    await expect(projects.createProject({ ...request, title: '不同的项目标题' }))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+
+    const exact = await createCase()
+    const exactProjects = new ApplicationProjectService({ patentCase: exact.service, workspaceRoot: exact.workspace, producer })
+    const exactRequest = projectInput(exact.service, exact.matterId)
+    const exactDigest = await writeRawRecord(exact.workspace, exact.matterId, {
+      schemaVersion: 1,
+      kind: APPLICATION_PROJECT_RECORD_TYPE,
+      createdAt: fixedCreatedAt,
+      producer: exact.producerRecord,
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+      body: storedProjectBody(
+        exactRequest.operationId,
+        exactRequest.projectId,
+        exactRequest.title,
+        exactRequest.applicationType,
+        projectRequestDigest(exactRequest),
+      ),
+    })
+    await writeRawCommit(exact.workspace, exact.matterId, exactRequest.operationId, [exactDigest], exact.producerRecord)
+    await expect(exactProjects.createProject(exactRequest)).resolves.toMatchObject({
+      status: 'replayed',
+      project: {
+        projectId: exactRequest.projectId,
+        title: exactRequest.title,
+        applicationType: exactRequest.applicationType,
+        operationId: exactRequest.operationId,
+      },
+    })
+  })
+
+  it('fails closed when a ready operation commit omits the requested project record', async () => {
+    const { service, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const request = projectInput(service, matterId)
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const bootstrap = projection.records.find(state => state.status === 'valid' && state.record.kind === 'case.bootstrap')
+    if (bootstrap === undefined) throw new Error('project fixture must contain its bootstrap')
+    await writeRawCommit(workspace, matterId, request.operationId, [bootstrap.id as Digest], producerRecord)
+
+    await expect(projects.createProject(request)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
   })
 
   it('rejects an operation id already bound to a different published commit', async () => {
@@ -593,7 +724,7 @@ describe('ApplicationProjectService', () => {
       APPLICATION_PROJECT_RECORD_TYPE,
       `${committedRecord.id.slice('sha256:'.length)}.json`,
     ))
-    await expect(missingProjects.createProject(request)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(missingProjects.createProject(request)).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
   })
 
   it('sorts project metadata and rejects two valid records for the same project', async () => {
@@ -608,7 +739,7 @@ describe('ApplicationProjectService', () => {
         createdAt: index === 2 ? '2026-12-21T09:00:00.000Z' : fixedCreatedAt,
         producer: { ...producerRecord, actorId: operation.context.principal.actorId, deviceId: operation.context.principal.deviceId },
         requires: [APPLICATION_PROJECT_CAPABILITY],
-        body: { schemaVersion: 1, projectId, title, applicationType: 'invention' },
+        body: storedProjectBody(operation.context.operationId, projectId, title, 'invention'),
       }, APPLICATION_CASE_READ_OPTIONS)
       await publishRecordCommit(service, writer, workspace, matterId, operation.context, [written.digest])
     }

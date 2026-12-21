@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 255 |
 | `structure.large-files` | 139 |
 | `structure.patent-large-files` | 29 |
-| `lint.v8-ignore` | 1613 |
-| `lint.patent-v8-ignore` | 577 |
+| `lint.v8-ignore` | 1611 |
+| `lint.patent-v8-ignore` | 575 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 264 |
 | `packages.patent-directories` | 21 |
@@ -432,6 +432,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 - **2026-12-20 受管制图修订与记录适配计入结构债**:新增受管制图写入器、修订支持与纯规划文件，`runApprove` 与 `publishFigureRevision` 分别拆出审批暂存和提交负载读取以保持单函数 <150 行，`structure.long-functions` 保持 **254**；`record-figure-review.ts` 把验收回填写入抽到 `tool/internal/acceptance-update.ts` 后由 862 回到 **755** 行，不新增 >800 行文件，`structure.large-files` 与 `structure.patent-large-files` 保持 **138/28**；`verify-patent-figure.ts` 增至 **1098** 行、`patent-case/src/runtime.ts` 增至 **824** 行，按上表重定接受上限；受管制图写入器的不可达摘要/登记不变量与验收副本的构造上不可达分支新增 11 条带理由的 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1561/525 → **1572/536**，其余计数不变。
 - **2026-12-21 专利团队到制图工作台交接 H0 契约计入结构债**:新增申请项目、申请稿快照、兼容身份与成文联合校验模块，均不足 800 行且每个函数不足 150 行（`recordDrafts` 抽出共享结果映射后保持阈值内）；`patent-tools/src/wiring.ts` 1158 → **1171** 行、`patent-core/src/index.ts` 987 → **993** 行、`patent-case-policy/src/index.ts` 874 → **917** 行，按上表重定接受上限。新增 9 条带理由的 `v8 ignore` 覆盖持久化校验器不可达异常类型、投影类型保证与文件系统 I/O 错误传播，其余分支由测试覆盖；`lint.v8-ignore`/`lint.patent-v8-ignore` 1605/569 → **1614/578**，其余结构与抑制计数不变。
 - **2026-12-21 H0 代码审阅修复**:项目与兼容身份服务只把有效提交引用的记录视为权威，并按 `recordRefs` 核验操作重放归属；受管制图、策略、接管、工具作用域与材料化统一声明应用案件能力集；`APPLICATION_CASE_CAPABILITIES` 让项目/兼容提交可被既有受管读写继续遍历；申请稿读取改用不跟随最终符号链接并核对规范路径与文件身份的描述符；交接与返回校验拒绝跨角色资源复用。`managed-revision-writer.ts` 通过共享读取辅助保持在 **794** 行，不新增 >800 行文件，`structure.long-functions`/`structure.large-files`/`structure.patent-large-files` 保持 **255/139/29**；移除 1 条不再需要的项目资源配置 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1614/578 → **1613/577**；`patent-core/src/index.ts` 993 → **994** 行、`patent-case-policy/src/index.ts` 917 → **931** 行，按上表重定接受上限。
+- **2026-12-21 H0 二轮审阅修复**:项目与兼容身份只读取就绪提交引用的记录，申请稿快照拒绝重复或未就绪提交重放，项目记录保存操作请求摘要并核对跨设备重放，返回校验按角色约束基准与返回文稿、投影资源，申请稿路径解析将缺失、符号链接环与非目录竞态映射为结构化错误。新增代码未增加 >800 行文件或 >150 行函数；`draft-service.ts` 移除 2 条由竞态测试直接覆盖的 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1613/577 → **1611/575**；其余结构与抑制计数不变。
 - **2026-12-20 T1F-3 客户端稳定身份与恢复提示计入结构债**:`ui-patent-workbench` 的 `workbench-model.ts`、`useWorkbenchData.ts`、`useRevisionCommands.ts` 与 `remote-api.ts` 均未越过函数或文件阈值，客户端缓存键绑定稳定案件、`figureId`、`artifactRef`、`artifactDigest` 与语义摘要，版本变化会取消旧修订命令并保留迟到响应隔离；`src/client/locales.ts` 增加六种受管案件恢复提示后由 1079 增至 **1127** 行，按上表重定客户端字典接受上限；新增代码未增加 `v8 ignore`，两类结构与抑制计数不变。
 - **2026-12-20 受管案件模型与通用工具执行保护计入结构债**:新增 `packages/patent/patent-case-policy`（会话绑定、最终模型准入、适配器物理重试复核、普通文件工具路径保护、未适配工具失败关闭和网络限制，主源文件 684 行且所有源文件不足 800 行、函数均不足 150 行，定向测试 31 项、包内源码覆盖率 100%）；新包内 12 条带理由 `v8 ignore` 与 1 条 `@ts-expect-error` 计入后，`lint.v8-ignore`/`lint.patent-v8-ignore` 1549/513 → **1561/525**、`lint.ts-expect-error` 263 → **264**、`packages.patent-directories` 20 → **21**；其余结构与抑制计数不变。
 - **2026-12-20 受管案件制品适配计入结构债**:新增 `packages/patent/patent-case-tools`（逐调用受管案件适配、无路径制品存储与候选登记，全部文件 <800 行、函数 <150 行，15 项测试、包内源码覆盖率 100%，未新增 `v8 ignore`）；补记 T1B-5 在 `case-query.ts` 引入的 1 条带理由 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1548/512 → **1549/513**；`patent-case` 增加 `readCaseObject` 后 `runtime.ts` 771 → **814** 行并按上表新增接受行，`structure.large-files` 137 → **138**、`structure.patent-large-files` 27 → **28**、`packages.patent-directories` 18 → **19**；`structure.long-functions` 保持 **254**。

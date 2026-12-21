@@ -396,7 +396,7 @@ describe('confirmed legacy adoption commit', () => {
     expect(await snapshotTree(packageRoot)).toEqual(beforeThird)
   })
 
-  it('replays adoption inspection after a capability-bearing application commit', async () => {
+  it('resumes adoption inspection after a capability-bearing application commit', async () => {
     const { legacyRoot, workspace, deviceRoot } = await createFixture()
     const context = await mount(deviceRoot, [workspace])
     const service = context.patentCase
@@ -433,6 +433,15 @@ describe('confirmed legacy adoption commit', () => {
         projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         title: '接管后的项目',
         applicationType: 'invention',
+        operationId: started.context.operationId,
+        requestDigest: canonicalDigest({
+          schemaVersion: 1,
+          kind: 'patent.application.project.create',
+          matterId: request.matterId,
+          projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          title: '接管后的项目',
+          applicationType: 'invention',
+        }),
       },
     }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
     await writer.publishCaseCommit(started.context, workspace, {
@@ -448,6 +457,8 @@ describe('confirmed legacy adoption commit', () => {
         restrictionGeneration: 0,
       },
     }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+
+    await rm(join(deviceRoot, 'operations', 'results', `${request.operationId}.json`))
 
     await expect(adoptLegacyCandidate(service, request)).resolves.toEqual({
       status: 'replayed',

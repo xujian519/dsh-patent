@@ -34,7 +34,9 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import {
   APPLICATION_CASE_READ_OPTIONS,
+  assertCommitReady,
   assertCaseToolProducer,
+  findOperationCommit,
   linearCaseCommitHeads,
   serviceProducer,
 } from './managed-records.ts'
@@ -182,6 +184,20 @@ function isSymlinkLoopError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ELOOP'
 }
 
+function isNotDirectoryError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOTDIR'
+}
+
+function throwDraftPathError(error: unknown, missingMessage: string, changedMessage: string): never {
+  if (isMissingPathError(error)) {
+    throw new PatentCaseProtocolError('REFERENCE_MISSING', missingMessage, { cause: error })
+  }
+  if (isSymlinkLoopError(error) || isNotDirectoryError(error)) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', changedMessage, { cause: error })
+  }
+  throw error
+}
+
 function derivedId(kind: 'resource' | 'revision', seed: string): string {
   return `${kind}_${createHash('sha256').update(seed).digest('hex').slice(0, 32)}`
 }
@@ -236,7 +252,12 @@ async function resolveWorkspaceDraftPath(
   fileOperations: DraftFileOperations,
 ): Promise<ResolvedDraftFile> {
   const segments = pathSegments(relativePath, '申请稿路径')
-  const canonicalRoot = await fileOperations.realpath(resolve(workspaceRoot))
+  let canonicalRoot: string
+  try {
+    canonicalRoot = await fileOperations.realpath(resolve(workspaceRoot))
+  } catch (error: unknown) {
+    throwDraftPathError(error, '申请稿工作目录不存在', '申请稿工作目录无法解析')
+  }
   let cursor = canonicalRoot
   for (const [index, segment] of segments.entries()) {
     cursor = join(cursor, segment)
@@ -244,10 +265,11 @@ async function resolveWorkspaceDraftPath(
     try {
       stats = await fileOperations.lstat(cursor)
     } catch (error: unknown) {
-      /* v8 ignore else -- permission and I/O failures propagate with their original filesystem error. */
-      if (isMissingPathError(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', `申请稿 ${relativePath} 不存在`)
-      /* v8 ignore next -- permission and I/O failures propagate with their original filesystem error. */
-      throw error
+      throwDraftPathError(
+        error,
+        `申请稿 ${relativePath} 不存在`,
+        `申请稿路径 ${relativePath} 在解析时发生变化`,
+      )
     }
     if (stats.isSymbolicLink()) throw new PatentCaseProtocolError('POLICY_DENIED', `申请稿路径 ${relativePath} 不得包含符号链接`)
     if (index < segments.length - 1 && !stats.isDirectory()) {
@@ -258,7 +280,16 @@ async function resolveWorkspaceDraftPath(
     }
   }
   const canonicalPath = join(canonicalRoot, ...segments)
-  const observed = await fileOperations.realpath(cursor)
+  let observed: string
+  try {
+    observed = await fileOperations.realpath(cursor)
+  } catch (error: unknown) {
+    throwDraftPathError(
+      error,
+      `申请稿 ${relativePath} 不存在`,
+      `申请稿路径 ${relativePath} 在解析时发生变化`,
+    )
+  }
   if (observed !== canonicalPath) {
     throw new PatentCaseProtocolError('POLICY_DENIED', `申请稿路径 ${relativePath} 在解析时发生变化`)
   }
@@ -270,12 +301,16 @@ async function resolveImportedFile(path: string, fileOperations: DraftFileOperat
   try {
     stats = await fileOperations.lstat(path)
   } catch (error: unknown) {
-    if (isMissingPathError(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', '授权导入文件不存在')
-    throw error
+    throwDraftPathError(error, '授权导入文件不存在', '授权导入路径在解析时发生变化')
   }
   if (stats.isSymbolicLink()) throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入文件不得是符号链接')
   if (!stats.isFile()) throw new PatentCaseProtocolError('RECORD_INVALID', '授权导入位置必须是普通文件')
-  const canonicalPath = await fileOperations.realpath(path)
+  let canonicalPath: string
+  try {
+    canonicalPath = await fileOperations.realpath(path)
+  } catch (error: unknown) {
+    throwDraftPathError(error, '授权导入文件不存在', '授权导入路径在解析时发生变化')
+  }
   return { path, canonicalPath }
 }
 
@@ -287,13 +322,7 @@ async function readVerifiedDraftFile(
   try {
     handle = await fileOperations.open(file.path, DRAFT_OPEN_FLAGS)
   } catch (error: unknown) {
-    if (isSymlinkLoopError(error)) {
-      throw new PatentCaseProtocolError('POLICY_DENIED', '申请稿路径在读取时变成了符号链接', { cause: error })
-    }
-    if (isMissingPathError(error)) {
-      throw new PatentCaseProtocolError('REFERENCE_MISSING', '申请稿在读取前已被移除', { cause: error })
-    }
-    throw error
+    throwDraftPathError(error, '申请稿在读取前已被移除', '申请稿路径在读取时发生了变化')
   }
   try {
     let stats: DraftFileStats
@@ -353,11 +382,6 @@ interface FoundRevision {
   readonly byteLength: number
 }
 
-interface FoundCommit {
-  readonly id: Digest
-  readonly revisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId }[]
-}
-
 function findResourceRecord(projection: PatentCaseProjection, resourceId: ResourceId): Digest | undefined {
   for (const state of projection.records) {
     if (state.status !== 'valid' || state.record.kind !== 'case.resource') continue
@@ -378,16 +402,6 @@ function findRevisionRecord(projection: PatentCaseProjection, revisionId: Revisi
         mediaType: state.record.body.mediaType,
         byteLength: state.record.body.byteLength,
       }
-    }
-  }
-  return undefined
-}
-
-function findCommit(projection: PatentCaseProjection, operationId: OperationId): FoundCommit | undefined {
-  for (const state of projection.records) {
-    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
-    if (state.record.body.operationId === operationId) {
-      return { id: state.id as Digest, revisions: state.record.body.revisions }
     }
   }
   return undefined
@@ -524,12 +538,22 @@ export class ApplicationDraftSnapshotService {
       APPLICATION_CASE_READ_OPTIONS,
     )
     const plans = plannedRevisions(projection, { projectId, operationId }, inputs)
-    const existingCommit = findCommit(projection, operationId)
+    const existingCommit = findOperationCommit(projection, operationId)
     if (existingCommit !== undefined) {
-      for (const plan of plans) validateReplayedRevision(projection, plan)
-      const committedIds = new Set(existingCommit.revisions.map(pair => String(pair.revisionId)))
-      if (plans.length !== committedIds.size || plans.some(plan => !committedIds.has(String(plan.revisionId)))) {
+      const committedRevisions = new Set(existingCommit.revisions.map(pair => `${String(pair.resourceId)}\0${String(pair.revisionId)}`))
+      if (plans.length !== committedRevisions.size
+        || plans.some(plan => !committedRevisions.has(`${String(plan.resourceId)}\0${String(plan.revisionId)}`))) {
         throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 已提交另一组申请稿角色`)
+      }
+      assertCommitReady(existingCommit, operationId)
+      for (const plan of plans) validateReplayedRevision(projection, plan)
+      const expectedRefs = [...new Set(plans.flatMap(plan => [
+        String(plan.existingResourceRecordId),
+        String(plan.existingRevisionRecordId),
+      ]))].sort()
+      const actualRefs = existingCommit.recordRefs.map(String).sort()
+      if (expectedRefs.length !== actualRefs.length || expectedRefs.some((ref, index) => ref !== actualRefs[index])) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 的提交引用了另一组申请稿记录`)
       }
       return {
         status: 'replayed',

@@ -586,6 +586,33 @@ describe('FigureCompatibilityService', () => {
     expect(await compatibility.readFigureCompatibility(matterId)).toEqual(recorded.compatibility)
   })
 
+  it('does not expose or replay a compatibility identity from a non-ready commit', async () => {
+    const { service, workspace, matterId } = await createCase('adopted')
+    const operation = await beginWrite(service, matterId, 'figure.compatibility.nonready')
+    const operationId = service.createId('operation')
+    const written = await writeRawRecord(workspace, matterId, {
+      schemaVersion: 1,
+      kind: FIGURE_COMPATIBILITY_RECORD_TYPE,
+      createdAt,
+      producer: recordProducer(operation.context),
+      requires: [FIGURE_COMPATIBILITY_CAPABILITY],
+      body: { schemaVersion: 1, legacyCaseId: 'waiting-case', origin: 'legacy-artifact' },
+    })
+    await writeRawCommit(
+      workspace,
+      matterId,
+      operation.context,
+      [written, canonicalDigest({ missing: true })],
+      [],
+      operationId,
+    )
+    const compatibility = compatibilityService(service, workspace)
+
+    expect(await compatibility.readFigureCompatibility(matterId)).toBeUndefined()
+    await expect(compatibility.ensureFigureCompatibility({ operationId, matterId }))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
   it('rejects an operation id already bound to a different published commit', async () => {
     const { service, workspace, matterId } = await createCase()
     const compatibility = compatibilityService(service, workspace)
@@ -686,7 +713,7 @@ describe('FigureCompatibilityService', () => {
       `${record.id.slice('sha256:'.length)}.json`,
     ))
     await expect(missingService.ensureFigureCompatibility({ operationId, matterId: missing.matterId }))
-      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
   })
 
   it('checks artifact case ids against the recorded compatibility identity', () => {

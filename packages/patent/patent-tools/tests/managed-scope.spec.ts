@@ -238,6 +238,7 @@ describe('managed tool scope host wiring', () => {
     const probe = installScopeProbe(ctx)
     const seen: Record<string, unknown> = {}
     let writtenObject: { readonly digest: string; readonly byteLength: number } | undefined
+    let readRevisionResult: Awaited<ReturnType<CaseToolScope['readRevision']>> | undefined
 
     const result = await probe.run(agent, async (scope) => {
       if (scope === undefined) throw new Error('managed scope missing')
@@ -256,7 +257,7 @@ describe('managed tool scope host wiring', () => {
       const object = await scope.putObject('managed-object')
       writtenObject = object
       seen.read = await scope.readObject(object.digest)
-      seen.revision = await scope.readRevision(resourceId, revisionId)
+      readRevisionResult = await scope.readRevision(resourceId, revisionId)
       seen.validation = await scope.putValidation({
         capability: 'figure.check',
         implementationVersion: '1.0.0',
@@ -276,6 +277,11 @@ describe('managed tool scope host wiring', () => {
     expect(seen.restrictionGeneration).toBe(0)
     expect(writtenObject?.digest).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(writtenObject?.byteLength).toBe(14)
+    expect(readRevisionResult).toMatchObject({ matterId, resourceId, revisionId })
+    expect(readRevisionResult?.snapshotDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(readRevisionResult?.mediaType).toBe('application/json')
+    expect(readRevisionResult?.byteLength).toBe(2)
+    expect(new TextDecoder().decode(readRevisionResult?.bytes)).toBe('{}')
     expect(seen.candidate).toMatchObject({ status: 'recorded' })
     expect(seen.artifactRefs).toHaveLength(2)
     const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)

@@ -1,11 +1,14 @@
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import {
   type CandidateBody,
+  type CandidateTarget,
   type CaseHostWriter,
   type CasePackageReadOptions,
   type Digest,
   type OperationContext,
   type PatentCaseProjection,
+  type ResourceId,
+  type RevisionId,
   type ValidationBody,
 } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
@@ -37,6 +40,7 @@ import type {
   CaseValidationWrite,
   RegisterCandidateOptions,
 } from './types.ts'
+import { readBoundCaseRevision } from './revision-binding.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -78,12 +82,51 @@ function uniqueDigests(primary: readonly Digest[], extra: readonly Digest[] = []
   return [...new Set([...primary, ...extra])]
 }
 
+type TargetRevisionSnapshots = ReadonlyMap<string, Digest>
+
+interface RequiredValidationBinding {
+  readonly restrictionGeneration: number
+  readonly artifactDigests: readonly Digest[]
+  readonly targetRevisions: TargetRevisionSnapshots
+}
+
+function revisionKey(resourceId: ResourceId, revisionId: RevisionId): string {
+  return `${resourceId}\u0000${revisionId}`
+}
+
+function validationRevisionsMatch(
+  validation: ValidationBody,
+  targetRevisions: TargetRevisionSnapshots,
+): boolean {
+  if (validation.integration === undefined) return targetRevisions.size <= 1
+  if (targetRevisions.size === 0) return false
+  const refs = validation.integration.revisionRefs
+  if (refs.length !== targetRevisions.size) return false
+  for (const ref of refs) {
+    if (targetRevisions.get(revisionKey(ref.resourceId, ref.revisionId)) !== ref.snapshotDigest) {
+      return false
+    }
+  }
+  return true
+}
+
+function isBoundValidation(
+  validation: ValidationBody,
+  binding: RequiredValidationBinding,
+): boolean {
+  return validation.restrictionGeneration === binding.restrictionGeneration
+    && validation.outputDigests.every(digest => binding.artifactDigests.includes(digest))
+    && validationRevisionsMatch(validation, binding.targetRevisions)
+}
+
 function assertRequiredValidations(
   requirements: readonly CandidateValidationRequirement[],
   validations: readonly ValidationBody[],
+  binding: RequiredValidationBinding,
 ): void {
+  const bound = validations.filter(validation => isBoundValidation(validation, binding))
   for (const requirement of requirements) {
-    const matched = validations.some(validation =>
+    const matched = bound.some(validation =>
       validation.capability === requirement.capability
       && validation.implementationVersion === requirement.implementationVersion
       && validation.ruleVersion === requirement.ruleVersion
@@ -286,7 +329,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
       if (write.integration !== undefined) {
         await this.assertValidationRevisions(write.integration)
       }
-      const projection = await this.readCurrentProjection()
+      await this.assertCurrentRestriction()
       const body: ValidationBody = {
         validationId,
         capability: write.capability,
@@ -303,21 +346,6 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
             revisionRefs: write.integration.revisionRefs.map(ref => ({ ...ref })),
           },
         }),
-      }
-      const existing = this.findRecordedValidation(projection, validationId)
-      if (existing !== undefined) {
-        if (this.service.canonicalize(existing.body) !== this.service.canonicalize(body)) {
-          throw new PatentCaseProtocolError(
-            'RECORD_INVALID',
-            `案件已存在同一校验编号的不同记录：${validationId}`,
-          )
-        }
-        this.pendingValidations.set(existing.recordId, existing)
-        return {
-          recordId: existing.recordId,
-          validationId,
-          restrictionGeneration: existing.body.restrictionGeneration,
-        }
       }
       const written = await this.writer.putCaseRecord(this.context, this.workspaceRoot, {
         schemaVersion: 1,
@@ -362,9 +390,21 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
         }
       }
       if (requirements.length > 0) {
+        const targets = existing === undefined
+          ? options.targets ?? this.context.baseRevisions.map(ref => ({
+            resourceId: ref.resourceId,
+            baseRevisionId: ref.revisionId,
+          }))
+          : existing.body.targets
+        const targetRevisions = await this.readTargetRevisionSnapshots(targets)
         assertRequiredValidations(
           requirements,
           existing === undefined ? validations.map(item => item.body) : existing.validations,
+          {
+            restrictionGeneration: this.context.restrictionGeneration,
+            artifactDigests: existing === undefined ? artifactDigests : existing.body.artifactDigests,
+            targetRevisions,
+          },
         )
       }
       const registered = await this.writer.registerCaseCandidate(this.context, this.workspaceRoot, {
@@ -407,38 +447,33 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
 
   private async assertValidationRevisions(integration: NonNullable<CaseValidationWrite['integration']>): Promise<void> {
     for (const ref of integration.revisionRefs) {
-      const declared = this.context.baseRevisions.some(base =>
-        base.resourceId === ref.resourceId && base.revisionId === ref.revisionId)
-      if (!declared) {
-        throw new PatentCaseProtocolError(
-          'RECORD_INVALID',
-          `专业校验引用的版本 ${ref.resourceId}/${ref.revisionId} 不在本次操作基准中`,
-        )
-      }
-      const revision = await this.service.readCaseRevision(
+      await readBoundCaseRevision(
+        this.service,
         this.workspaceRoot,
-        this.context.matterId,
+        this.context,
         ref.resourceId,
         ref.revisionId,
         this.readOptions,
+        ref.snapshotDigest,
       )
-      if (revision.snapshotDigest !== ref.snapshotDigest) {
-        throw new PatentCaseProtocolError(
-          'RECORD_INVALID',
-          `专业校验引用的版本摘要与案件记录不一致：${ref.resourceId}/${ref.revisionId}`,
-        )
-      }
     }
   }
 
-  private findRecordedValidation(projection: PatentCaseProjection, validationId: string): StoredValidation | undefined {
-    for (const item of projection.records) {
-      if (item.status !== 'valid' || item.record.kind !== 'case.validation') continue
-      if (item.record.body.validationId === validationId) {
-        return { recordId: item.id as Digest, body: item.record.body }
-      }
+  private async readTargetRevisionSnapshots(targets: readonly CandidateTarget[]): Promise<TargetRevisionSnapshots> {
+    const snapshots = new Map<string, Digest>()
+    for (const target of targets) {
+      if (target.baseRevisionId === null) continue
+      const revision = await readBoundCaseRevision(
+        this.service,
+        this.workspaceRoot,
+        this.context,
+        target.resourceId,
+        target.baseRevisionId,
+        this.readOptions,
+      )
+      snapshots.set(revisionKey(target.resourceId, target.baseRevisionId), revision.snapshotDigest)
     }
-    return undefined
+    return snapshots
   }
 
   private async existingCandidateForOperation(): Promise<{

@@ -6,6 +6,7 @@ import {
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { ManagedScopedArtifactStore } from './managed-artifacts.ts'
+import { readBoundCaseRevision } from './revision-binding.ts'
 import type { CaseToolScope, CaseToolScopeOptions } from './types.ts'
 
 const encoder = new TextEncoder()
@@ -96,17 +97,10 @@ export async function createCaseToolScope(
     },
     readRevision: async (resourceId, revisionId) => {
       await assertCurrent()
-      const declared = context.baseRevisions.some(base =>
-        base.resourceId === resourceId && base.revisionId === revisionId)
-      if (!declared) {
-        throw new PatentCaseProtocolError(
-          'RECORD_INVALID',
-          `资源版本 ${resourceId}/${revisionId} 不在本次操作声明的基准版本中`,
-        )
-      }
-      return service.readCaseRevision(
+      return readBoundCaseRevision(
+        service,
         options.workspaceRoot,
-        context.matterId,
+        context,
         resourceId,
         revisionId,
         readOptions,

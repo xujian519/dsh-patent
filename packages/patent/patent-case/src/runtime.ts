@@ -422,8 +422,34 @@ export class PatentCaseRuntime {
     const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
     return this.withCaseWriteLock(intent.matterId, async () => {
       await this.assertPrimaryResolved(pkg)
+      if (record.kind === 'case.validation') {
+        const existing = await this.findMatchingValidation(pkg, record, options)
+        if (existing !== undefined) return { status: 'existing', digest: existing }
+      }
       return pkg.putRecord(record)
     })
+  }
+
+  private async findMatchingValidation(
+    pkg: LocalCasePackage,
+    record: Extract<CaseRecord, { readonly kind: 'case.validation' }>,
+    options: CasePackageReadOptions,
+  ): Promise<Digest | undefined> {
+    const projection = await pkg.readProjection(options)
+    const expected = canonicalizeJson(record.body)
+    let existing: Digest | undefined
+    for (const state of projection.records) {
+      if (state.status !== 'valid' || state.record.kind !== 'case.validation') continue
+      if (state.record.body.validationId !== record.body.validationId) continue
+      if (canonicalizeJson(state.record.body) !== expected) {
+        throw new PatentCaseProtocolError(
+          'RECORD_INVALID',
+          `案件已存在同一校验编号的不同记录：${record.body.validationId}`,
+        )
+      }
+      existing ??= state.id as Digest
+    }
+    return existing
   }
 
   /**

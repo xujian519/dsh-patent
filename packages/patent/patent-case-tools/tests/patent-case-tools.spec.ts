@@ -97,7 +97,12 @@ const resourceA = 'resource_11111111111111111111111111111111' as ResourceId
 const resourceB = 'resource_22222222222222222222222222222222' as ResourceId
 
 let operationSequence = 0
-function operation(matter: MatterId, action = 'case.write', baseRevisions: OperationContext['baseRevisions'] = []) {
+function operation(
+  matter: MatterId,
+  action = 'case.write',
+  baseRevisions: OperationContext['baseRevisions'] = [],
+  restrictionGeneration = 0,
+) {
   operationSequence += 1
   return {
     operationId: `operation_${operationSequence.toString(16).padStart(32, '0')}` as OperationId,
@@ -105,9 +110,14 @@ function operation(matter: MatterId, action = 'case.write', baseRevisions: Opera
     matterId: matter,
     projectId: null,
     baseRevisions,
-    restrictionGeneration: 0,
+    restrictionGeneration,
     action,
   }
+}
+
+function protocolErrorCode(reason: unknown): string | undefined {
+  if (typeof reason !== 'object' || reason === null || !('code' in reason)) return undefined
+  return typeof reason.code === 'string' ? reason.code : undefined
 }
 
 function record(kind: string, body: Record<string, unknown>, extra: Record<string, unknown> = {}) {
@@ -206,6 +216,44 @@ async function addCommittedRevision(
     restrictionGeneration: 0,
   }))
   return { revisionId, snapshotDigest, bytes }
+}
+
+async function addResource(
+  context: Context,
+  workspace: string,
+  matter: MatterId,
+  resource: ResourceId,
+): Promise<void> {
+  const host = createCaseHostWriter(context.patentCase)
+  const opened = await context.patentCase.beginOperation(operation(matter, 'case.resource'))
+  await host.putCaseRecord(opened.context, workspace, record('case.resource', {
+    resourceId: resource,
+    scope: 'shared',
+    domainType: 'patent-writing',
+    operationId: opened.context.operationId,
+  }))
+}
+
+async function putValidationRecord(
+  context: Context,
+  workspace: string,
+  matter: MatterId,
+  body: Record<string, unknown>,
+): Promise<Digest> {
+  const host = createCaseHostWriter(context.patentCase)
+  const opened = await context.patentCase.beginOperation(operation(matter, 'case.validation'))
+  const written = await host.putCaseRecord(opened.context, workspace, record('case.validation', {
+    capability: 'patent.filing.review',
+    implementationVersion: '1.0.0',
+    ruleVersion: 'rules-1',
+    inputRefs: [],
+    outputDigests: [],
+    outcome: 'passed',
+    conditions: [],
+    restrictionGeneration: 0,
+    ...body,
+  }))
+  return written.digest
 }
 
 async function makeScope(
@@ -544,6 +592,251 @@ describe('managed patent-case tool scope', () => {
     })
     await expect(replayRequirement.registerCandidate({ requiredValidations: [requirement] }))
       .rejects.toMatchObject({ code: 'POLICY_DENIED' })
+  })
+
+  it('rejects candidate validations not bound to the current generation, outputs, or revisions', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, workspace)
+    await createCase(context, workspace, matterA, resourceA)
+    const { revisionId, snapshotDigest } = await addCommittedRevision(context, workspace, matterA, resourceA)
+    const requirement = {
+      capability: 'patent.filing.review',
+      implementationVersion: '1.0.0',
+      ruleVersion: 'rules-1',
+    }
+    const oldGenerationId = await putValidationRecord(context, workspace, matterA, {
+      validationId: 'validation_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      restrictionGeneration: 0,
+    })
+    await addRestriction(context, workspace, matterA, 1)
+    const oldGenerationScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', [{ resourceId: resourceA, revisionId }], 1),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await oldGenerationScope.registerCandidate({ domainRecordIds: [oldGenerationId] })
+    await expect(oldGenerationScope.registerCandidate({
+      domainRecordIds: [oldGenerationId],
+      requiredValidations: [requirement],
+    })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+
+    const unownedOutputId = await putValidationRecord(context, workspace, matterA, {
+      validationId: 'validation_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      outputDigests: [contentDigest(encoder.encode('not-candidate-output'))],
+      restrictionGeneration: 1,
+    })
+    const unownedOutputScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', [{ resourceId: resourceA, revisionId }], 1),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await unownedOutputScope.registerCandidate({ domainRecordIds: [unownedOutputId] })
+    await expect(unownedOutputScope.registerCandidate({
+      domainRecordIds: [unownedOutputId],
+      requiredValidations: [requirement],
+    })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+
+    const wrongSnapshotId = await putValidationRecord(context, workspace, matterA, {
+      validationId: 'validation_cccccccccccccccccccccccccccccccc',
+      restrictionGeneration: 1,
+      integration: {
+        mode: 'independent',
+        revisionRefs: [{
+          resourceId: resourceA,
+          revisionId,
+          snapshotDigest: `sha256:${'f'.repeat(64)}` as Digest,
+        }],
+      },
+    })
+    const wrongSnapshotScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', [{ resourceId: resourceA, revisionId }], 1),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await wrongSnapshotScope.registerCandidate({ domainRecordIds: [wrongSnapshotId] })
+    await expect(wrongSnapshotScope.registerCandidate({
+      domainRecordIds: [wrongSnapshotId],
+      requiredValidations: [requirement],
+    })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+
+    const correctId = await putValidationRecord(context, workspace, matterA, {
+      validationId: 'validation_dddddddddddddddddddddddddddddddd',
+      restrictionGeneration: 1,
+      integration: {
+        mode: 'independent',
+        revisionRefs: [{ resourceId: resourceA, revisionId, snapshotDigest }],
+      },
+    })
+    const correctScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', [{ resourceId: resourceA, revisionId }], 1),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await correctScope.registerCandidate({ domainRecordIds: [correctId] })
+    await expect(correctScope.registerCandidate({
+      domainRecordIds: [correctId],
+      requiredValidations: [requirement],
+    })).resolves.toMatchObject({ status: 'replayed' })
+  })
+
+  it('binds required validations to every existing target revision and candidate outputs', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, workspace)
+    await createCase(context, workspace, matterA, resourceA)
+    const resourceC = 'resource_33333333333333333333333333333333' as ResourceId
+    await addResource(context, workspace, matterA, resourceB)
+    await addResource(context, workspace, matterA, resourceC)
+    const first = await addCommittedRevision(context, workspace, matterA, resourceA)
+    const second = await addCommittedRevision(context, workspace, matterA, resourceB)
+    const baseRevisions = [
+      { resourceId: resourceA, revisionId: first.revisionId },
+      { resourceId: resourceB, revisionId: second.revisionId },
+    ]
+    const requirement = {
+      capability: 'patent.filing.review',
+      implementationVersion: '1.0.0',
+      ruleVersion: 'rules-1',
+    }
+    const validationBase = {
+      capability: requirement.capability,
+      implementationVersion: requirement.implementationVersion,
+      ruleVersion: requirement.ruleVersion,
+      inputRefs: [],
+      outputDigests: [] as Digest[],
+      outcome: 'passed' as const,
+      conditions: [] as string[],
+    }
+    const scope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', baseRevisions),
+      workspaceRoot: workspace,
+      producer,
+    })
+    const artifact = await scope.artifacts.putArtifact(artifactWrite('claims_draft', '权项'))
+    const artifactDigest = contentDigest(encoder.encode('权项'))
+    expect(artifact.ref).toContain('claims_draft@')
+    await scope.putValidation({ ...validationBase, outputDigests: [artifactDigest] })
+    await expect(scope.registerCandidate({ requiredValidations: [requirement] }))
+      .rejects.toMatchObject({ code: 'POLICY_DENIED' })
+    await scope.putValidation({
+      ...validationBase,
+      outputDigests: [artifactDigest],
+      integration: {
+        mode: 'independent',
+        revisionRefs: [{
+          resourceId: resourceA,
+          revisionId: first.revisionId,
+          snapshotDigest: first.snapshotDigest,
+        }],
+      },
+    })
+    await expect(scope.registerCandidate({ requiredValidations: [requirement] }))
+      .rejects.toMatchObject({ code: 'POLICY_DENIED' })
+    await scope.putValidation({
+      ...validationBase,
+      outputDigests: [artifactDigest],
+      integration: {
+        mode: 'joint',
+        revisionRefs: [
+          { resourceId: resourceA, revisionId: first.revisionId, snapshotDigest: first.snapshotDigest },
+          { resourceId: resourceB, revisionId: second.revisionId, snapshotDigest: second.snapshotDigest },
+        ],
+      },
+    })
+    await expect(scope.registerCandidate({ requiredValidations: [requirement] }))
+      .resolves.toMatchObject({ status: 'recorded' })
+
+    const subsetScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', baseRevisions),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await subsetScope.artifacts.putArtifact(artifactWrite('claims_draft', '权项'))
+    await subsetScope.putValidation({
+      ...validationBase,
+      outputDigests: [artifactDigest],
+      integration: {
+        mode: 'joint',
+        revisionRefs: [
+          { resourceId: resourceA, revisionId: first.revisionId, snapshotDigest: first.snapshotDigest },
+          { resourceId: resourceB, revisionId: second.revisionId, snapshotDigest: second.snapshotDigest },
+        ],
+      },
+    })
+    await expect(subsetScope.registerCandidate({
+      targets: [{ resourceId: resourceA, baseRevisionId: first.revisionId }],
+      requiredValidations: [requirement],
+    })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+
+    const injectedNewResourceId = await putValidationRecord(context, workspace, matterA, {
+      validationId: 'validation_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+      integration: {
+        mode: 'independent',
+        revisionRefs: [{
+          resourceId: resourceA,
+          revisionId: first.revisionId,
+          snapshotDigest: first.snapshotDigest,
+        }],
+      },
+    })
+    const newResourceScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', [{ resourceId: resourceC, revisionId: null }]),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await newResourceScope.registerCandidate({ domainRecordIds: [injectedNewResourceId] })
+    await expect(newResourceScope.registerCandidate({
+      domainRecordIds: [injectedNewResourceId],
+      requiredValidations: [requirement],
+    })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+
+    const plainNewResourceScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', [{ resourceId: resourceC, revisionId: null }]),
+      workspaceRoot: workspace,
+      producer,
+    })
+    await plainNewResourceScope.putValidation(validationBase)
+    await expect(plainNewResourceScope.registerCandidate({ requiredValidations: [requirement] }))
+      .resolves.toMatchObject({ status: 'recorded' })
+  })
+
+  it('serializes conflicting validation ids across concurrent scopes', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, workspace)
+    await createCase(context, workspace, matterA, resourceA)
+    const { revisionId } = await addCommittedRevision(context, workspace, matterA, resourceA)
+    const baseRevisions = [{ resourceId: resourceA, revisionId }]
+    const firstScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', baseRevisions),
+      workspaceRoot: workspace,
+      producer,
+    })
+    const secondScope = await createCaseToolScope(context.patentCase, {
+      operation: operation(matterA, 'filing.review', baseRevisions),
+      workspaceRoot: workspace,
+      producer,
+    })
+    const validation = {
+      validationId: 'validation_99999999999999999999999999999999',
+      capability: 'patent.filing.review',
+      implementationVersion: '1.0.0',
+      ruleVersion: 'rules-1',
+      inputRefs: [],
+      outputDigests: [],
+      conditions: [],
+    } as const
+    const results = await Promise.allSettled([
+      firstScope.putValidation({ ...validation, outcome: 'passed' }),
+      secondScope.putValidation({ ...validation, outcome: 'failed' }),
+    ])
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.filter(result => result.status === 'rejected')
+    expect(rejected).toHaveLength(1)
+    expect(['RECORD_INVALID', 'CONCURRENT_WRITE']).toContain(protocolErrorCode(rejected[0]?.reason))
+    const projection = await context.patentCase.readCaseProjection(workspace, matterA)
+    const recorded = projection.records.filter(item => item.status === 'valid'
+      && item.record.kind === 'case.validation'
+      && item.record.body.validationId === validation.validationId)
+    expect(recorded).toHaveLength(1)
   })
 
   it('fails validation writes when the restriction generation changes', async () => {

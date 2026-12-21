@@ -16,10 +16,13 @@ export { ManagedScopedArtifactStore } from './managed-artifacts.ts'
 export { createCaseToolScope } from './scope.ts'
 export type {
   CandidateRegistration,
+  CandidateValidationRequirement,
   CaseObjectWrite,
   CaseToolOperationSource,
   CaseToolProducer,
   CaseToolScope,
   CaseToolScopeOptions,
+  CaseValidationRecord,
+  CaseValidationWrite,
   RegisterCandidateOptions,
 } from './types.ts'

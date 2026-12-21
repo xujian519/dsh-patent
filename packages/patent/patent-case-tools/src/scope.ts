@@ -94,12 +94,31 @@ export async function createCaseToolScope(
         readOptions,
       )
     },
+    readRevision: async (resourceId, revisionId) => {
+      await assertCurrent()
+      const declared = context.baseRevisions.some(base =>
+        base.resourceId === resourceId && base.revisionId === revisionId)
+      if (!declared) {
+        throw new PatentCaseProtocolError(
+          'RECORD_INVALID',
+          `资源版本 ${resourceId}/${revisionId} 不在本次操作声明的基准版本中`,
+        )
+      }
+      return service.readCaseRevision(
+        options.workspaceRoot,
+        context.matterId,
+        resourceId,
+        revisionId,
+        readOptions,
+      )
+    },
     putObject: async (content) => {
       await assertCurrent()
       const bytes = typeof content === 'string' ? encoder.encode(content) : content
       const written = await writer.putCaseObject(context, options.workspaceRoot, bytes)
       return { digest: written.digest, byteLength: bytes.byteLength }
     },
+    putValidation: write => store.putValidation(write),
     registerCandidate: candidateOptions => store.registerCandidate(candidateOptions),
   }
 }

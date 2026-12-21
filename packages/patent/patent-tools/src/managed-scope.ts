@@ -123,9 +123,17 @@ export async function resolveManagedToolScope(
       await ensureCurrent()
       return scope.readObject(digest)
     },
+    async readRevision(resourceId, revisionId) {
+      await ensureCurrent()
+      return scope.readRevision(resourceId, revisionId)
+    },
     async putObject(content) {
       await ensureCurrent()
       return scope.putObject(content)
+    },
+    async putValidation(write) {
+      await ensureCurrent()
+      return scope.putValidation(write)
     },
     async registerCandidate(options) {
       await ensureCurrent()

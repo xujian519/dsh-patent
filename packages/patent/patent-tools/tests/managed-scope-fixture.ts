@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { CaseToolScope, RegisterCandidateOptions } from '@deepseek-ai/dsh-patent-case-tools'
+import type { CaseToolScope, CaseValidationWrite, RegisterCandidateOptions } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   sha256Hex,
   type CaseId,
@@ -27,6 +27,8 @@ export interface MemoryFigurePort {
   readonly artifacts: ScopedArtifactStore
   readonly objectBytes: Map<string, Uint8Array>
   readonly candidateCalls: RegisterCandidateOptions[]
+  readonly validationCalls: CaseValidationWrite[]
+  readonly revisionCalls: { readonly resourceId: CaseToolScope['context']['baseRevisions'][number]['resourceId']; readonly revisionId: NonNullable<CaseToolScope['context']['baseRevisions'][number]['revisionId']> }[]
   scopeFor(overrides?: {
     readonly matterId?: string
     readonly action?: string
@@ -95,10 +97,14 @@ export function createMemoryFigurePort(
   const store = memoryArtifacts()
   const objectBytes = new Map<string, Uint8Array>()
   const candidateCalls: RegisterCandidateOptions[] = []
+  const validationCalls: CaseValidationWrite[] = []
+  const revisionCalls: { readonly resourceId: CaseToolScope['context']['baseRevisions'][number]['resourceId']; readonly revisionId: NonNullable<CaseToolScope['context']['baseRevisions'][number]['revisionId']> }[] = []
   return {
     artifacts: store,
     objectBytes,
     candidateCalls,
+    validationCalls,
+    revisionCalls,
     scopeFor(overrides = {}): CaseToolScope {
       const matterId = brandString<CaseToolScope['matterId']>(overrides.matterId ?? defaultMatter)
       const context: CaseToolScope['context'] = {
@@ -135,6 +141,26 @@ export function createMemoryFigurePort(
             bytes,
           }
         },
+        async readRevision(resourceId, revisionId) {
+          revisionCalls.push({ resourceId, revisionId })
+          const bytes = objectBytes.get(String(revisionId)) ?? encoder.encode('revision')
+          return {
+            matterId,
+            recordId: brandString<Awaited<ReturnType<CaseToolScope['readRevision']>>['recordId']>(
+              `sha256:${'4'.repeat(64)}`,
+            ),
+            resourceId,
+            revisionId,
+            parentRevisionIds: [],
+            domainRecordIds: [],
+            snapshotDigest: brandString<Awaited<ReturnType<CaseToolScope['readRevision']>>['snapshotDigest']>(
+              `sha256:${'5'.repeat(64)}`,
+            ),
+            mediaType: 'text/plain',
+            byteLength: bytes.byteLength,
+            bytes,
+          }
+        },
         async putObject(content) {
           const bytes = typeof content === 'string' ? encoder.encode(content) : content
           const digest = brandString<Awaited<ReturnType<CaseToolScope['putObject']>>['digest']>(
@@ -144,6 +170,16 @@ export function createMemoryFigurePort(
           return {
             digest,
             byteLength: bytes.byteLength,
+          }
+        },
+        async putValidation(write) {
+          validationCalls.push(write)
+          return {
+            recordId: brandString<Awaited<ReturnType<CaseToolScope['putValidation']>>['recordId']>(
+              `sha256:${'3'.repeat(64)}`,
+            ),
+            validationId: write.validationId ?? 'validation_11111111111111111111111111111111',
+            restrictionGeneration: context.restrictionGeneration,
           }
         },
         async registerCandidate(options = {}) {

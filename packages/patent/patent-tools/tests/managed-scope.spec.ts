@@ -256,6 +256,16 @@ describe('managed tool scope host wiring', () => {
       const object = await scope.putObject('managed-object')
       writtenObject = object
       seen.read = await scope.readObject(object.digest)
+      seen.revision = await scope.readRevision(resourceId, revisionId)
+      seen.validation = await scope.putValidation({
+        capability: 'figure.check',
+        implementationVersion: '1.0.0',
+        ruleVersion: '1',
+        inputRefs: [stored.ref],
+        outputDigests: [`sha256:${receipt.digest}` as Digest],
+        outcome: 'passed',
+        conditions: [],
+      })
       seen.candidate = await scope.registerCandidate({ inputRefs: ['fig-1'] })
       seen.receipt = receipt
       seen.artifactRefs = scope.artifactRefs

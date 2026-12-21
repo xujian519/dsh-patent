@@ -21,6 +21,7 @@ import z from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 // Declaration merge only: makes ctx.llm, ctx.subagents and ctx.systemPrompt visible.
 import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { PatentTeamsService, type PatentTeamsConfig } from './service.ts'
@@ -164,4 +165,13 @@ export function apply(ctx: Context, config: Config): void {
   })
 
   registerPatentTeamsTools(ctx)
+  ctx.inject(['patentCasePolicy'], (scope) => {
+    scope.effect(() => {
+      const disposers = PATENT_TEAMS_TOOL_NAMES.map(name =>
+        scope.patentCasePolicy.registerManagedCoordinationTool(name))
+      return () => {
+        for (const dispose of disposers.reverse()) dispose()
+      }
+    }, 'patent-teams: managed coordination tools')
+  })
 }

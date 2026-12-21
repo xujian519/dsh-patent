@@ -43,6 +43,8 @@ Adapted patent tools call assertOperationAllowed({ context, workspaceRoot, reque
 
 For a managed artifact tool, `resolveManagedToolOperation` supplies the `OperationStartRequest` and exact restriction dimensions consumed by `patent-case-tools`. The tool adapter rechecks the live policy and Session binding before each delegated read or write and fails with `POLICY_DENIED`, `RESTRICTION_CHANGED`, or `SERVICE_UNAVAILABLE` when authorization, state, or composition becomes unusable.
 
+`registerManagedCoordinationTool(name)` and `registerManagedPureComputeTool(name)` declare audited tools that may run in a bound or managed Session without a `CaseToolScope`. Coordination declarations cover tools that touch only device-local orchestration state; pure-compute declarations cover deterministic tools with no case or model I/O. Both reject built-in file, network, and interactive tools and duplicate names across all three managed categories, return disposers, and still pass the same request admission and tool execution chain. `registerManagedTool(name)` remains the declaration for tools that read or write case content through a case scope.
+
 <a id="tool-execution-policy"></a>
 ## Tool execution policy
 
@@ -64,7 +66,7 @@ None; the package changes admission outcomes and durable log-only records withou
 
 - **Session-level attribution** — a bound Session is treated as carrying the whole matter because ordinary conversation can quote any case resource; resource-specific restrictions can therefore over-block until adapted tools record exact material references.
 - **Manual paste is not detectable** — arbitrary text pasted into an unbound Session cannot be identified as case material from its bytes alone. Use a bound Session for managed work and a clean Session for external work.
-- **Unadapted tools fail closed** — shell, search, team, and other tools remain unavailable in governed Sessions until their adapters register and enforce OperationContext checks; generic file tools are handled directly.
+- **Unadapted tools fail closed** — shell, search, and other case-touching tools remain unavailable in governed Sessions until their adapters register and enforce OperationContext checks; generic file tools are handled directly.
 - **Inherited bindings are conservative** — a forked Session inherits the binding and cannot clear it; after a workspace moves beyond the configured roots, use a new clean Session.
 - **Local provider classification is configured** — an unfamiliar provider is remote unless deployment configuration names it in localProviders.
 

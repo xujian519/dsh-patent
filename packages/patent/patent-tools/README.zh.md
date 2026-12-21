@@ -85,6 +85,12 @@ kind: "package-reference"
 
 受管的 `verify_patent_figure` 与 `record_figure_review` 调用从当前 `patentCasePolicy` 和会话绑定取得新的 `CaseToolScope`。插件只在策略服务挂载期间声明这两个已适配工具，把候选锚定到当前 `patent.figure.workbench` 投影版本，并在每次委托制品或对象操作前重新核对会话绑定、限制代次、取消状态与限制准入。尚未绑定的会话使用已接管的 `case_id` 时绑定到该案件；旧案号保持旧路径。`verify_patent_figure` 通过作用域读取准确 artifact，从案件对象来源重算 PDIR 检查，只经 `scope.artifacts` 写入 `figure_acceptance` 并登记候选，拒绝 `acceptance_out`，并用绑定作用域的部署校验器检查 receipt。`record_figure_review` 通过同一端口签发并保存所有审批范围，在 `figure-delivery` 下更新 `acceptance_ref` 而不写可读文件；两个工具在 `case_id` 与 scope 的稳定 `MatterId` 不一致时失败关闭。`createScopedFigureDeliveryRecorder` 将交付摘要追加到受管 `drawing_artifact` 并登记一个候选，`createScopedAcceptanceArtifactReader` 与 `readManagedFigureSource` 则不依赖旧路径校验受管验收、artifact 与案件对象来源。
 
+受管申请服务是包内逐调用构造的宿主 API：`ApplicationProjectService` 创建、列出、读取并补建项目元数据；`ApplicationDraftSnapshotService` 把工作区相对路径或宿主授权的 UTF-8 Markdown/TXT 文件转换为项目级不可变文稿修订；`FigureCompatibilityService` 登记一个案件级 PDIR 兼容案号。`ApplicationProjectService.newProjectId` 使用 `ctx.patentCase.createId('project')`，文稿资源与修订编号由项目角色和操作编号确定性派生，各服务在操作上下文内提交不可变记录与精确对象，不保存绝对路径或进程级当前项目，并重放相同请求。兼容服务为新案件使用 `String(matterId)`，仅在已有共享投影时继承旧案号，读取但不改写该投影，也不把它归入某个项目。
+
+受管准入由工具所有者声明：`patent-tools` 将 `draft_claims`、`draft_specification` 登记为纯计算工具，`patent-teams` 将其 `patent_teams_*` 登记为编排工具。这些声明允许已审计工具在已绑定会话中无需案件作用域运行；模型请求准入、文件与联网规则、重复登记检查和其余未适配工具的 `TOOL_NOT_ADAPTED` 仍然生效。
+
+受管成文保持 `patent-filing` 不依赖案件存储。`FilingJointValidationInput`、`createFilingJointValidationBody` 和 `assertFilingJointValidationCurrent` 把当前三份文稿、准确投影、全部交付图与来源、当前验收与签署引用、最新返回记录、规则与实现版本及限制代次绑定进联合 `case.validation`。受管适配层负责案件读取、校验记录提交和产物提交，并通过 `PatentFilingEnginePort` 传递已物化输入。普通 `case.commit` 不执行该校验；输入变化或正式档缺少引用时，会在成文被接受前以 `DEPENDENCY_STALE` 或 `APPROVAL_REQUIRED` 失败。
+
 `verify_patent_figure` 写验收时总是计算案级检查：`case.checks` 记录 `setConsistency`、`claimReferenceCheck` 与 `claimRelationCheck`，给出 `claims` 时 `case.claimBindings` 持久化推导出的权项绑定供后续重算。按图收集与按规则判断服务由成文门禁与交付回读共用；缺少结构化 PDIR 图面事实的图按图号与原因记为未评估，PDIR 图之间确定可判的冲突仍报失败。`createFigureCapabilityProviders` 同时发布对应的 `caseChecks` 复核方。
 
 同一能力对象还发布 `filingPreflight`：`resolveFigureInputs` 读取完整引用与 `artifactDigest` 均匹配验收绑定、且图号恰为 `1..N` 的同案制品，从 v2 PDIR 快照推导图面标号与标号表，从 legacy v1 `inputContent` 只推导标号表并把缺失的图面分析报为缺失；`auditDraft` 委托给纯函数同步的 `auditFilingDraft()`。`validate_specification` 为每条违规与未评估项标注规则级 `blocking`，独立于 `passed` 报告 `formalBlockingPassed`，并在 `evaluated` 追加规范 `draft` 摘要条目；阻断规则清单只在 `spec-blocking.ts` 维护。

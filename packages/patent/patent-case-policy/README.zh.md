@@ -43,6 +43,8 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 
 对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。
 
+`registerManagedCoordinationTool(name)` 与 `registerManagedPureComputeTool(name)` 声明已审计、无需 `CaseToolScope` 即可在已绑定或受管会话中运行的工具。编排类声明用于只接触设备侧编排状态的工具；纯计算类声明用于不读写案件、不发起模型请求的确定性工具。两者都拒绝内置文件、联网和交互工具以及三类受管目录中的重复名称，返回释放函数，并继续经过同一模型请求准入与工具执行链。`registerManagedTool(name)` 仍用于通过案件作用域读写案件内容的工具。
+
 <a id="tool-execution-policy"></a>
 ## 工具执行策略
 
@@ -66,7 +68,7 @@ web_fetch 和 web_search 在绑定会话中评估 network.fetch 限制，可用�
 
 - **会话级来源**——绑定会话按携带整个案件处理，因为普通对话可能引用任何案件资源；在已适配工具记录精确材料引用之前，按资源限定的规则可能过度阻断。
 - **无法检测手工粘贴**——任意文本粘贴进未绑定会话后，仅凭字节无法判定其为案件材料。受管工作应使用绑定会话，外部工作应使用清洁会话。
-- **未适配工具失败关闭**——在适配器注册并执行 OperationContext 检查前，shell、检索、团队等工具在受治理会话中保持不可用；普通文件工具已直接处理。
+- **未适配工具失败关闭**——在适配器注册并执行 OperationContext 检查前，shell、检索及其他会接触案件的工具在受治理会话中保持不可用；普通文件工具已直接处理。
 - **继承绑定较保守**——分叉会话继承绑定且不能清除；工作目录移出配置根目录后，应使用新的清洁会话。
 - **本地提供方需显式分类**——除非部署配置在 localProviders 中列出，未知提供方均按远端处理。
 

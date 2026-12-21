@@ -27,6 +27,8 @@ kind: "package-reference"
 - 十二个 `patent_teams_*` 工具：`create`、`add_member`、`remove_member`、`create_task`、`reassign_task`、`claim_task`、`update_task`、`send_message`、`wait`、`status`、`archive`、`delete`。
 - 一段系统提示用法段落（`patent-teams:usage`，默认 order 117），教授队长协议。
 
+挂载 `patentCasePolicy` 时，`apply()` 把全部十二个 `patent_teams_*` 工具声明为受管编排工具，并在插件卸载时撤销这些声明。工具只接触设备侧团队目录与邮箱，不读写 `_patent-case`，模型请求仍经过案件请求准入钩子。本包不拥有案件记录或图面投影。
+
 <a id="configuration"></a>
 ## 配置
 

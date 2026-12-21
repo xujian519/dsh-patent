@@ -107,6 +107,7 @@ export class PatentCasePolicyService extends Service {
   private readonly config: ResolvedConfig
   private readonly pending = new WeakMap<object, PendingTool>()
   private readonly adaptedTools = new Set<string>()
+  private readonly passiveTools = new Map<string, 'coordination' | 'pure-compute'>()
   private readonly sessionLocks = new Map<string, Promise<void>>()
 
   constructor(ctx: Context, config: Config) {
@@ -295,9 +296,50 @@ export class PatentCasePolicyService extends Service {
    */
   registerManagedTool(name: string): () => void {
     if (name.trim().length === 0) throw new HarnessError('managed tool name must not be empty', 'INVALID_ARGS')
+    if (this.passiveTools.has(name)) {
+      throw new HarnessError(`tool ${name} is already registered as a managed passive tool`, 'INVALID_ARGS')
+    }
     this.adaptedTools.add(name)
     return () => {
       this.adaptedTools.delete(name)
+    }
+  }
+
+  /**
+   * Declare a coordination-only tool that may run without a case scope.
+   * The owner must have verified that the tool does not read or write `_patent-case`
+   * and that model requests still pass through the case request admission hook.
+   * @param name - Registered tool name.
+   * @returns disposer removing the coordination declaration.
+   */
+  registerManagedCoordinationTool(name: string): () => void {
+    return this.registerPassiveTool(name, 'coordination')
+  }
+
+  /**
+   * Declare a pure deterministic compute tool that may run without a case scope.
+   * The owner must have verified that it performs no case or model I/O.
+   * @param name - Registered tool name.
+   * @returns disposer removing the pure-compute declaration.
+   */
+  registerManagedPureComputeTool(name: string): () => void {
+    return this.registerPassiveTool(name, 'pure-compute')
+  }
+
+  private registerPassiveTool(name: string, category: 'coordination' | 'pure-compute'): () => void {
+    if (name.trim().length === 0) throw new HarnessError('managed passive tool name must not be empty', 'INVALID_ARGS')
+    if (FILE_TOOLS.has(name) || NETWORK_TOOLS.has(name) || INTERACTIVE_TOOLS.has(name)) {
+      throw new HarnessError(`built-in tool ${name} cannot be registered as a passive tool`, 'INVALID_ARGS')
+    }
+    if (this.adaptedTools.has(name) || this.passiveTools.has(name)) {
+      throw new HarnessError(`tool ${name} is already registered in a managed tool category`, 'INVALID_ARGS')
+    }
+    this.passiveTools.set(name, category)
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      this.passiveTools.delete(name)
     }
   }
 
@@ -363,6 +405,7 @@ export class PatentCasePolicyService extends Service {
       if (FILE_TOOLS.has(exec.name)) return await this.classifyFileTool(exec, state)
       if (NETWORK_TOOLS.has(exec.name)) return await this.classifyNetworkTool(exec, state)
       if (this.adaptedTools.has(exec.name)) return await this.classifyAdaptedTool(exec, state)
+      if (this.passiveTools.has(exec.name)) return undefined
       if (state.kind === 'bound') {
         return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 尚未适配受管案件，已拒绝执行；请改用受管专利工具或新的清洁会话`)
       }

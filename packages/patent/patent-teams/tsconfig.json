@@ -51,6 +51,9 @@
       "path": "../patent-core"
     },
     {
+      "path": "../patent-case-policy"
+    },
+    {
       "path": "../patent-rule"
     },
     {

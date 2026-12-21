@@ -469,7 +469,13 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
       },
     }))
   }
-  for (const name of ['generate_patent_figure', 'ask_user_question']) {
+  for (const name of [
+    'generate_patent_figure',
+    'ask_user_question',
+    'draft_claims',
+    'draft_specification',
+    'patent_teams_create',
+  ]) {
     ctx.tools.register(defineTool({
       name,
       description: name,
@@ -844,6 +850,44 @@ describe('managed patent-case tool policy', () => {
     const unbound = await makeAgent(ctx, workspace, 'unbound-managed-cwd')
     expect(await call(ctx, unbound, 'generate_patent_figure', {}))
       .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+  })
+
+  it('admits explicitly registered pure-compute and coordination tools without a case scope', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'passive-tools-bound')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    expect(await call(ctx, agent, 'draft_claims', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    const disposePure = ctx.patentCasePolicy.registerManagedPureComputeTool('draft_claims')
+    const disposeCoordination = ctx.patentCasePolicy.registerManagedCoordinationTool('patent_teams_create')
+
+    expect(await call(ctx, agent, 'draft_claims', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, agent, 'patent_teams_create', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, agent, 'draft_specification', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    expect(bodies.get('draft_claims')).toBe(1)
+    expect(bodies.get('patent_teams_create')).toBe(1)
+
+    const unbound = await makeAgent(ctx, workspace, 'passive-tools-unbound')
+    expect(await call(ctx, unbound, 'draft_claims', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, unbound, 'generate_patent_figure', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+
+    disposePure()
+    disposePure()
+    expect(await call(ctx, agent, 'draft_claims', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    disposeCoordination()
+    expect(await call(ctx, agent, 'patent_teams_create', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+
+    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool(' ')).toThrow(/must not be empty/)
+    const disposeAgain = ctx.patentCasePolicy.registerManagedPureComputeTool('draft_claims')
+    expect(() => ctx.patentCasePolicy.registerManagedCoordinationTool('draft_claims')).toThrow(/already registered/)
+    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool('write')).toThrow(/built-in tool/)
+    expect(() => ctx.patentCasePolicy.registerManagedTool('draft_claims')).toThrow(/already registered/)
+    disposeAgain()
   })
 
   it('evaluates network restrictions in bound Sessions', async () => {

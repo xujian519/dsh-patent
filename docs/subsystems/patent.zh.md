@@ -424,6 +424,23 @@ async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedT
  * @returns disposer removing the adapted declaration.
  */
 registerManagedTool(name: string): () => void
+
+/**
+ * Declare a coordination-only tool that may run without a case scope.
+ * The owner must have verified that the tool does not read or write `_patent-case`
+ * and that model requests still pass through the case request admission hook.
+ * @param name - Registered tool name.
+ * @returns disposer removing the coordination declaration.
+ */
+registerManagedCoordinationTool(name: string): () => void
+
+/**
+ * Declare a pure deterministic compute tool that may run without a case scope.
+ * The owner must have verified that it performs no case or model I/O.
+ * @param name - Registered tool name.
+ * @returns disposer removing the pure-compute declaration.
+ */
+registerManagedPureComputeTool(name: string): () => void
 ```
 
 Types: [Agent](core.zh.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Session](session.zh.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding)

@@ -4158,6 +4158,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'name', description: 'Registered tool name.' }],
         returns: 'disposer removing the adapted declaration.',
       },
+      {
+        signature: 'registerManagedCoordinationTool(name: string): () => void',
+        description: 'Declare a coordination-only tool that may run without a case scope. The owner must have verified that the tool does not read or write `_patent-case` and that model requests still pass through the case request admission hook.',
+        parameters: [{ name: 'name', description: 'Registered tool name.' }],
+        returns: 'disposer removing the coordination declaration.',
+      },
+      {
+        signature: 'registerManagedPureComputeTool(name: string): () => void',
+        description: 'Declare a pure deterministic compute tool that may run without a case scope. The owner must have verified that it performs no case or model I/O.',
+        parameters: [{ name: 'name', description: 'Registered tool name.' }],
+        returns: 'disposer removing the pure-compute declaration.',
+      },
     ],
   },
   {

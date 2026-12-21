@@ -1,0 +1,543 @@
+/**
+ * Managed snapshots of controlled application draft files.
+ *
+ * Workspace-relative model input and host-selected external files are two transient
+ * import routes into the same immutable project-scoped draft resources. No source path
+ * is stored in the shared case records.
+ * @module @deepseek-ai/dsh-patent-tools/application/draft-service
+ */
+
+import { createHash } from 'node:crypto'
+import { lstat, readFile } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
+import { extname, isAbsolute, join, resolve } from 'node:path'
+import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import type {
+  Digest,
+  MatterId,
+  OperationId,
+  ProjectId,
+  ResourceId,
+  RevisionId,
+} from '@deepseek-ai/dsh-patent-case'
+import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import {
+  PatentCaseProtocolError,
+  canonicalDigest,
+  contentDigest,
+  type PatentCaseProjection,
+} from '@deepseek-ai/dsh-patent-case/protocol'
+import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import {
+  APPLICATION_DRAFT_DOMAIN_TYPES,
+  type ApplicationDraftRole,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  APPLICATION_CASE_READ_OPTIONS,
+  assertCaseToolProducer,
+  linearCaseCommitHeads,
+  serviceProducer,
+} from './managed-records.ts'
+import { ApplicationProjectService, type ApplicationProjectServiceOptions } from './project-service.ts'
+
+/** Supported transient media types for controlled application draft text. */
+export type ApplicationDraftMediaType = 'text/markdown' | 'text/plain'
+
+/** Runtime inputs for one per-call draft snapshot service. */
+export type ApplicationDraftSnapshotServiceOptions = ApplicationProjectServiceOptions
+
+/** One project-scoped draft role and a path relative to the authorized workspace. */
+export interface WorkspaceDraftFile {
+  readonly role: ApplicationDraftRole
+  readonly relativePath: string
+}
+
+/** Model-facing snapshot request using only workspace-relative paths. */
+export interface SnapshotWorkspaceDraftRequest {
+  readonly operationId: OperationId
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+  readonly files: readonly WorkspaceDraftFile[]
+}
+
+/** Host-selected external import; this path-bearing value is never persisted. */
+export interface AuthorizedImportRef {
+  readonly role: ApplicationDraftRole
+  readonly path: string
+  readonly expectedDigest: Digest
+  readonly mediaType: ApplicationDraftMediaType
+}
+
+/** Host-selected snapshot request for files outside the workspace. */
+export interface SnapshotImportedDraftRequest {
+  readonly operationId: OperationId
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+  readonly imports: readonly AuthorizedImportRef[]
+}
+
+/** One recorded draft resource revision. */
+export interface SnapshotDraftRevision {
+  readonly role: ApplicationDraftRole
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+  readonly snapshotDigest: Digest
+  readonly mediaType: ApplicationDraftMediaType
+  readonly bytes: number
+}
+
+/** Result of one managed application draft snapshot.
+ */
+export interface SnapshotApplicationDraftResult {
+  readonly status: 'recorded' | 'replayed'
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+  readonly drafts: readonly SnapshotDraftRevision[]
+  readonly commitId: Digest
+}
+
+interface DraftInput {
+  readonly role: ApplicationDraftRole
+  readonly bytes: Uint8Array
+  readonly mediaType: ApplicationDraftMediaType
+}
+
+interface PlannedRevision {
+  readonly input: DraftInput
+  readonly domainType: string
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+  readonly snapshotDigest: Digest
+  readonly existingResource: PatentCaseProjection['resources'][number] | undefined
+  readonly existingRevisionRecordId: Digest | undefined
+  readonly existingResourceRecordId: Digest | undefined
+}
+
+function snapshotRevisions(plans: readonly PlannedRevision[]): readonly SnapshotDraftRevision[] {
+  return plans.map(plan => ({
+    role: plan.input.role,
+    resourceId: plan.resourceId,
+    revisionId: plan.revisionId,
+    snapshotDigest: plan.snapshotDigest,
+    mediaType: plan.input.mediaType,
+    bytes: plan.input.bytes.byteLength,
+  }))
+}
+
+const ROLE_ORDER: Readonly<Record<ApplicationDraftRole, number>> = {
+  claims: 0,
+  specification: 1,
+  abstract: 2,
+}
+const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
+
+function isDraftRole(value: unknown): value is ApplicationDraftRole {
+  return typeof value === 'string' && Object.hasOwn(APPLICATION_DRAFT_DOMAIN_TYPES, value)
+}
+
+function isDraftMediaType(value: unknown): value is ApplicationDraftMediaType {
+  return value === 'text/markdown' || value === 'text/plain'
+}
+
+function isMissingPathError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
+
+function derivedId(kind: 'resource' | 'revision', seed: string): string {
+  return `${kind}_${createHash('sha256').update(seed).digest('hex').slice(0, 32)}`
+}
+
+function mediaTypeForPath(relativePath: string): ApplicationDraftMediaType {
+  const extension = extname(relativePath).toLowerCase()
+  if (extension === '.md' || extension === '.markdown') return 'text/markdown'
+  if (extension === '.txt') return 'text/plain'
+  throw new PatentCaseProtocolError('RECORD_INVALID', `申请稿 ${relativePath} 必须是 Markdown 或 TXT 文件`)
+}
+
+function assertUsableDraftBytes(bytes: Uint8Array, subject: string): void {
+  let text: string
+  try {
+    text = UTF8_DECODER.decode(bytes)
+  } catch (error: unknown) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `${subject} 不是有效的 UTF-8 文本`, { cause: error })
+  }
+  if (text.trim().length === 0) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `${subject} 不能为空`)
+  }
+}
+
+function pathSegments(path: string, label: string): readonly string[] {
+  if (path.includes('\0') || path.trim() !== path) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 不能为空或包含空白控制`)
+  }
+  if (isAbsolute(path)) throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 必须是工作区相对路径`)
+  const segments = path.split(/[\\/]/u)
+  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 不得包含空段、. 或 ..`)
+  }
+  if (segments.some(segment => segment.toLowerCase() === '_patent-case')) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 不得访问案件包内部目录`)
+  }
+  return segments
+}
+
+function assertAbsoluteImportPath(path: string): void {
+  if (!isAbsolute(path) || path.includes('\0') || path.trim() !== path) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入位置必须是规范绝对路径')
+  }
+  const segments = path.split(/[\\/]+/u).filter(segment => segment.length > 0)
+  if (segments.some(segment => segment === '.' || segment === '..' || segment.toLowerCase() === '_patent-case')) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入位置不得访问案件包内部目录或包含路径跳转')
+  }
+}
+
+async function resolveWorkspaceDraftPath(workspaceRoot: string, relativePath: string): Promise<string> {
+  const segments = pathSegments(relativePath, '申请稿路径')
+  let cursor = resolve(workspaceRoot)
+  for (const [index, segment] of segments.entries()) {
+    cursor = join(cursor, segment)
+    let stats: Stats
+    try {
+      stats = await lstat(cursor)
+    } catch (error: unknown) {
+      /* v8 ignore else -- permission and I/O failures propagate with their original filesystem error. */
+      if (isMissingPathError(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', `申请稿 ${relativePath} 不存在`)
+      /* v8 ignore next -- permission and I/O failures propagate with their original filesystem error. */
+      throw error
+    }
+    if (stats.isSymbolicLink()) throw new PatentCaseProtocolError('POLICY_DENIED', `申请稿路径 ${relativePath} 不得包含符号链接`)
+    if (index < segments.length - 1 && !stats.isDirectory()) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', `申请稿路径 ${relativePath} 的父级必须是目录`)
+    }
+    if (index === segments.length - 1 && !stats.isFile()) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', `申请稿路径 ${relativePath} 必须是普通文件`)
+    }
+  }
+  return cursor
+}
+
+async function assertImportedFile(path: string): Promise<void> {
+  let stats: Stats
+  try {
+    stats = await lstat(path)
+  } catch (error: unknown) {
+    if (isMissingPathError(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', '授权导入文件不存在')
+    throw error
+  }
+  if (stats.isSymbolicLink()) throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入文件不得是符号链接')
+  if (!stats.isFile()) throw new PatentCaseProtocolError('RECORD_INVALID', '授权导入位置必须是普通文件')
+}
+
+function normalizeDraftInputs(inputs: readonly DraftInput[]): readonly DraftInput[] {
+  if (inputs.length === 0) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿快照至少需要一个文稿角色')
+  const roles = new Set<ApplicationDraftRole>()
+  for (const input of inputs) {
+    if (roles.has(input.role)) throw new PatentCaseProtocolError('RECORD_INVALID', `申请稿角色 ${input.role} 不得重复`)
+    roles.add(input.role)
+  }
+  return [...inputs].sort((left, right) => ROLE_ORDER[left.role] - ROLE_ORDER[right.role])
+}
+
+function findDraftResource(
+  projection: PatentCaseProjection,
+  projectId: ProjectId,
+  domainType: string,
+): PatentCaseProjection['resources'][number] | undefined {
+  const matches = projection.resources.filter(resource => resource.scope === 'project'
+    && resource.projectId === projectId
+    && resource.domainType === domainType)
+  if (matches.length > 1) {
+    throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `项目 ${String(projectId)} 存在多个 ${domainType} 当前资源`)
+  }
+  return matches[0]
+}
+
+interface FoundRevision {
+  readonly id: Digest
+  readonly resourceId: ResourceId
+  readonly snapshotDigest: Digest
+  readonly mediaType: string
+  readonly byteLength: number
+}
+
+interface FoundCommit {
+  readonly id: Digest
+  readonly revisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId }[]
+}
+
+function findResourceRecord(projection: PatentCaseProjection, resourceId: ResourceId): Digest | undefined {
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.resource') continue
+    if (state.record.body.resourceId === resourceId) return state.id as Digest
+  }
+  /* v8 ignore next -- projection resources are derived from their valid resource records. */
+  return undefined
+}
+
+function findRevisionRecord(projection: PatentCaseProjection, revisionId: RevisionId): FoundRevision | undefined {
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.revision') continue
+    if (state.record.body.revisionId === revisionId) {
+      return {
+        id: state.id as Digest,
+        resourceId: state.record.body.resourceId,
+        snapshotDigest: state.record.body.snapshotDigest,
+        mediaType: state.record.body.mediaType,
+        byteLength: state.record.body.byteLength,
+      }
+    }
+  }
+  return undefined
+}
+
+function findCommit(projection: PatentCaseProjection, operationId: OperationId): FoundCommit | undefined {
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    if (state.record.body.operationId === operationId) {
+      return { id: state.id as Digest, revisions: state.record.body.revisions }
+    }
+  }
+  return undefined
+}
+
+function plannedRevisions(
+  projection: PatentCaseProjection,
+  request: { readonly projectId: ProjectId; readonly operationId: OperationId },
+  inputs: readonly DraftInput[],
+): readonly PlannedRevision[] {
+  return inputs.map((input) => {
+    const domainType = APPLICATION_DRAFT_DOMAIN_TYPES[input.role]
+    const existingResource = findDraftResource(projection, request.projectId, domainType)
+    const resourceId = existingResource?.resourceId
+      ?? (derivedId('resource', `patent.application.draft.resource\0${String(request.projectId)}\0${input.role}`) as ResourceId)
+    const revisionId = derivedId('revision', `patent.application.draft.revision\0${String(request.operationId)}\0${input.role}`) as RevisionId
+    const existingRevision = findRevisionRecord(projection, revisionId)
+    return {
+      input,
+      domainType,
+      resourceId,
+      revisionId,
+      snapshotDigest: contentDigest(input.bytes),
+      existingResource,
+      existingRevisionRecordId: existingRevision?.id,
+      existingResourceRecordId: existingResource === undefined
+        ? undefined
+        : findResourceRecord(projection, existingResource.resourceId),
+    }
+  })
+}
+
+function validateReplayedRevision(projection: PatentCaseProjection, plan: PlannedRevision): void {
+  const existing = findRevisionRecord(projection, plan.revisionId)
+  if (existing === undefined || existing.resourceId !== plan.resourceId
+    || existing.snapshotDigest !== plan.snapshotDigest
+    || existing.mediaType !== plan.input.mediaType
+    || existing.byteLength !== plan.input.bytes.byteLength) {
+    throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(plan.revisionId)} 已绑定另一份申请稿内容`)
+  }
+}
+
+/**
+ * Per-call managed snapshot service for controlled application drafts.
+ */
+export class ApplicationDraftSnapshotService {
+  private readonly patentCase: PatentCase
+  private readonly workspaceRoot: string
+  private readonly producer: CaseToolProducer
+
+  /** Create a snapshot service bound to one authorized workspace and producer. */
+  constructor(options: ApplicationDraftSnapshotServiceOptions) {
+    if (!isAbsolute(options.workspaceRoot)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿快照需要绝对授权工作目录')
+    }
+    assertCaseToolProducer(options.producer, '文稿快照')
+    this.patentCase = options.patentCase
+    this.workspaceRoot = options.workspaceRoot
+    this.producer = options.producer
+  }
+
+  /**
+   * Snapshot controlled draft files from workspace-relative paths.
+   * @param request - Operation, project, roles, and workspace-relative source paths.
+   * @returns Recorded or replayed draft revisions and the publish commit.
+   */
+  async snapshotFromWorkspace(request: SnapshotWorkspaceDraftRequest): Promise<SnapshotApplicationDraftResult> {
+    const inputs: DraftInput[] = []
+    for (const file of request.files) {
+      if (!isDraftRole(file.role)) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿角色不受支持')
+      const mediaType = mediaTypeForPath(file.relativePath)
+      const absolutePath = await resolveWorkspaceDraftPath(this.workspaceRoot, file.relativePath)
+      const bytes = await readFile(absolutePath)
+      assertUsableDraftBytes(bytes, `申请稿 ${file.role}`)
+      inputs.push({ role: file.role, bytes, mediaType })
+    }
+    return this.recordDrafts(request.matterId, request.projectId, request.operationId, normalizeDraftInputs(inputs))
+  }
+
+  /**
+   * Snapshot host-selected external files after verifying their exact digests.
+   * @param request - Operation, project, roles, and transient authorized import references.
+   * @returns Recorded or replayed draft revisions and the publish commit.
+   */
+  async snapshotFromImportRefs(request: SnapshotImportedDraftRequest): Promise<SnapshotApplicationDraftResult> {
+    const inputs: DraftInput[] = []
+    for (const ref of request.imports) {
+      if (!isDraftRole(ref.role)) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿角色不受支持')
+      assertAbsoluteImportPath(ref.path)
+      if (!isDraftMediaType(ref.mediaType)) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '授权导入文件的媒体类型不受支持')
+      }
+      if (typeof ref.expectedDigest !== 'string' || !DIGEST_PATTERN.test(ref.expectedDigest)) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '授权导入文件摘要格式不合法')
+      }
+      await assertImportedFile(ref.path)
+      const bytes = await readFile(ref.path)
+      if (contentDigest(bytes) !== ref.expectedDigest) {
+        throw new PatentCaseProtocolError('DIGEST_MISMATCH', '授权导入文件内容与预期摘要不符')
+      }
+      assertUsableDraftBytes(bytes, `申请稿 ${ref.role}`)
+      inputs.push({ role: ref.role, bytes, mediaType: ref.mediaType })
+    }
+    return this.recordDrafts(request.matterId, request.projectId, request.operationId, normalizeDraftInputs(inputs))
+  }
+
+  private async recordDrafts(
+    matterId: MatterId,
+    projectId: ProjectId,
+    operationId: OperationId,
+    inputs: readonly DraftInput[],
+  ): Promise<SnapshotApplicationDraftResult> {
+    const projects = new ApplicationProjectService({
+      patentCase: this.patentCase,
+      workspaceRoot: this.workspaceRoot,
+      producer: this.producer,
+    })
+    const project = await projects.readProject(matterId, projectId)
+    if (project === undefined) {
+      throw new PatentCaseProtocolError('REFERENCE_MISSING', `项目 ${String(projectId)} 尚未登记`)
+    }
+    const projection = await this.patentCase.readCaseProjection(
+      this.workspaceRoot,
+      matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const plans = plannedRevisions(projection, { projectId, operationId }, inputs)
+    const existingCommit = findCommit(projection, operationId)
+    if (existingCommit !== undefined) {
+      for (const plan of plans) validateReplayedRevision(projection, plan)
+      const committedIds = new Set(existingCommit.revisions.map(pair => String(pair.revisionId)))
+      if (plans.length !== committedIds.size || plans.some(plan => !committedIds.has(String(plan.revisionId)))) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 已提交另一组申请稿角色`)
+      }
+      return {
+        status: 'replayed',
+        matterId,
+        projectId,
+        drafts: snapshotRevisions(plans),
+        commitId: existingCommit.id,
+      }
+    }
+
+    for (const plan of plans) {
+      if (plan.existingRevisionRecordId !== undefined) validateReplayedRevision(projection, plan)
+      if (plan.existingResource !== undefined && plan.existingResource.heads.length > 1) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `资源 ${String(plan.resourceId)} 存在多个当前版本`)
+      }
+    }
+    const heads = linearCaseCommitHeads(projection)
+    const requestDigest = canonicalDigest({
+      schemaVersion: 1,
+      kind: 'patent.application.draft.snapshot',
+      matterId,
+      projectId,
+      files: plans.map(plan => ({
+        role: plan.input.role,
+        snapshotDigest: plan.snapshotDigest,
+        mediaType: plan.input.mediaType,
+        bytes: plan.input.bytes.byteLength,
+      })),
+    })
+    const baseRevisions = plans.map(plan => ({
+      resourceId: plan.resourceId,
+      revisionId: plan.existingResource?.heads[0]?.revisionId ?? null,
+    }))
+    const started = await this.patentCase.beginOperation({
+      operationId,
+      requestDigest,
+      matterId,
+      projectId,
+      baseRevisions,
+      restrictionGeneration: projection.restrictionGeneration,
+      action: 'application.draft.snapshot',
+    })
+    const producer = serviceProducer(started.context, this.producer)
+    const writer = createCaseHostWriter(this.patentCase)
+    const now = new Date().toISOString()
+    const revisions: { resourceId: ResourceId; revisionId: RevisionId }[] = []
+    const recordRefs: Digest[] = []
+    for (const plan of plans) {
+      let resourceRecordId = plan.existingResourceRecordId
+      if (resourceRecordId === undefined) {
+        const writtenResource = await writer.putCaseRecord(started.context, this.workspaceRoot, {
+          schemaVersion: 1,
+          kind: 'case.resource',
+          createdAt: now,
+          producer,
+          body: {
+            resourceId: plan.resourceId,
+            scope: 'project',
+            projectId,
+            domainType: plan.domainType,
+            operationId,
+          },
+        }, APPLICATION_CASE_READ_OPTIONS)
+        resourceRecordId = writtenResource.digest
+      }
+      await writer.putCaseObject(started.context, this.workspaceRoot, plan.input.bytes)
+      let revisionRecordId = plan.existingRevisionRecordId
+      if (revisionRecordId === undefined) {
+        const writtenRevision = await writer.putCaseRecord(started.context, this.workspaceRoot, {
+          schemaVersion: 1,
+          kind: 'case.revision',
+          createdAt: now,
+          producer,
+          body: {
+            revisionId: plan.revisionId,
+            resourceId: plan.resourceId,
+            parentRevisionIds: plan.existingResource?.heads[0]?.revisionId === undefined
+              ? []
+              : [plan.existingResource.heads[0].revisionId],
+            snapshotDigest: plan.snapshotDigest,
+            mediaType: plan.input.mediaType,
+            byteLength: plan.input.bytes.byteLength,
+            domainRecordIds: [],
+          },
+        }, APPLICATION_CASE_READ_OPTIONS)
+        revisionRecordId = writtenRevision.digest
+      }
+      revisions.push({ resourceId: plan.resourceId, revisionId: plan.revisionId })
+      recordRefs.push(resourceRecordId, revisionRecordId)
+    }
+    const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
+      schemaVersion: 1,
+      kind: 'case.commit',
+      createdAt: now,
+      producer,
+      body: {
+        operationId,
+        parentCommitIds: [...heads],
+        revisions,
+        recordRefs: [...new Set(recordRefs)].sort(),
+        restrictionGeneration: projection.restrictionGeneration,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    return {
+      status: 'recorded',
+      matterId,
+      projectId,
+      drafts: snapshotRevisions(plans),
+      commitId: commit.digest,
+    }
+  }
+}

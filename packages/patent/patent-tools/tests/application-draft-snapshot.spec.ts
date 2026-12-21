@@ -1,0 +1,687 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import PatentCase from '@deepseek-ai/dsh-patent-case'
+import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import {
+  canonicalDigest,
+  contentDigest,
+  type Digest,
+  type MatterId,
+  type ResourceId,
+  type RevisionId,
+} from '@deepseek-ai/dsh-patent-case/protocol'
+import {
+  APPLICATION_DRAFT_DOMAIN_TYPES,
+  APPLICATION_PROJECT_CAPABILITY,
+} from '@deepseek-ai/dsh-patent-core'
+import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import { APPLICATION_CASE_READ_OPTIONS, linearCaseCommitHeads } from '../src/application/managed-records.ts'
+import { ApplicationDraftSnapshotService } from '../src/application/draft-service.ts'
+import { ApplicationProjectService } from '../src/application/project-service.ts'
+
+const roots: string[] = []
+const contexts: Context[] = []
+const producer: CaseToolProducer = {
+  id: 'patent-tools-test',
+  version: '0.3.0',
+  actorName: '测试用户',
+}
+const createdAt = '2026-12-21T08:00:00.000Z'
+
+afterEach(async () => {
+  for (const context of contexts.splice(0)) await context.fiber.dispose()
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+async function temporary(prefix: string): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  roots.push(root)
+  return root
+}
+
+async function put(root: string, relativePath: string, content: string | Uint8Array): Promise<string> {
+  const path = join(root, relativePath)
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, content)
+  return path
+}
+
+async function createCase() {
+  const workspace = await temporary('dsh-draft-workspace-')
+  const deviceRoot = await temporary('dsh-draft-device-')
+  const context = new Context()
+  contexts.push(context)
+  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  const service = context.patentCase
+  const writer = createCaseHostWriter(service)
+  const matterId = service.createId('matter')
+  const operationId = service.createId('operation')
+  const started = await service.beginOperation({
+    operationId,
+    requestDigest: canonicalDigest({ operationId }),
+    matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: 0,
+    action: 'case.create',
+  })
+  const producerRecord = {
+    kind: 'service' as const,
+    id: producer.id,
+    version: producer.version,
+    actorName: producer.actorName,
+    actorId: started.context.principal.actorId,
+    deviceId: started.context.principal.deviceId,
+  }
+  await writer.initializeCasePackage(started.context, workspace, {
+    schemaVersion: 1,
+    kind: 'case.bootstrap',
+    createdAt,
+    producer: producerRecord,
+    body: { matterId, source: { kind: 'new' }, operationId },
+  })
+  const projectService = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+  const project = await projectService.createProject({
+    operationId: service.createId('operation'),
+    matterId,
+    projectId: service.createId('project'),
+    title: '弹簧限位装置申请',
+    applicationType: 'invention',
+  })
+  return { context, service, writer, workspace, matterId, projectId: project.project.projectId, projectService }
+}
+
+async function snapshotService(service: Context['patentCase'], workspace: string) {
+  return new ApplicationDraftSnapshotService({ patentCase: service, workspaceRoot: workspace, producer })
+}
+
+function derivedId(kind: 'resource' | 'revision', seed: string): string {
+  return `${kind}_${createHash('sha256').update(seed).digest('hex').slice(0, 32)}`
+}
+
+function draftIds(projectId: string, operationId: string, role: 'claims' | 'specification' | 'abstract') {
+  return {
+    resourceId: derivedId('resource', `patent.application.draft.resource\0${projectId}\0${role}`) as ResourceId,
+    revisionId: derivedId('revision', `patent.application.draft.revision\0${operationId}\0${role}`) as RevisionId,
+  }
+}
+
+async function beginDraftOperation(
+  service: Context['patentCase'],
+  matterId: MatterId,
+) {
+  const operationId = service.createId('operation')
+  return service.beginOperation({
+    operationId,
+    requestDigest: canonicalDigest({ operationId, purpose: 'draft-fixture' }),
+    matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: 0,
+    action: 'draft.fixture',
+  })
+}
+
+function recordProducer(context: { readonly principal: { readonly actorId: string; readonly deviceId: string } }) {
+  return {
+    kind: 'service' as const,
+    id: producer.id,
+    version: producer.version,
+    actorName: producer.actorName,
+    actorId: context.principal.actorId,
+    deviceId: context.principal.deviceId,
+  }
+}
+
+describe('ApplicationDraftSnapshotService', () => {
+  it('snapshots workspace drafts into project resources and replays the same operation', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const claims = '# 权利要求书\n\n1. 一种限位装置。\n'
+    const specification = '说明书正文\n'
+    await put(workspace, '04-撰写/权利要求书.md', claims)
+    await put(workspace, '04-撰写/说明书.txt', specification)
+    const drafts = await snapshotService(service, workspace)
+    const operationId = service.createId('operation')
+    const request = {
+      operationId,
+      matterId,
+      projectId,
+      files: [
+        { role: 'claims' as const, relativePath: '04-撰写/权利要求书.md' },
+        { role: 'specification' as const, relativePath: '04-撰写/说明书.txt' },
+      ],
+    }
+
+    const recorded = await drafts.snapshotFromWorkspace(request)
+    expect(recorded.status).toBe('recorded')
+    expect(recorded.drafts.map(draft => draft.role)).toEqual(['claims', 'specification'])
+    expect(recorded.drafts[0]?.snapshotDigest).toBe(contentDigest(Buffer.from(claims)))
+    expect(recorded.drafts[1]?.snapshotDigest).toBe(contentDigest(Buffer.from(specification)))
+
+    const projection = await service.readCaseProjection(workspace, matterId, {
+      capabilities: [APPLICATION_PROJECT_CAPABILITY],
+    })
+    expect(projection.resources.filter(resource => resource.projectId === projectId)).toHaveLength(2)
+    const claimsDraft = recorded.drafts[0]!
+    const read = await service.readCaseRevision(
+      workspace,
+      matterId,
+      claimsDraft.resourceId,
+      claimsDraft.revisionId,
+      { capabilities: [APPLICATION_PROJECT_CAPABILITY] },
+    )
+    expect(Buffer.from(read.bytes).toString('utf8')).toBe(claims)
+
+    const replayed = await drafts.snapshotFromWorkspace(request)
+    expect(replayed).toMatchObject({ status: 'replayed', commitId: recorded.commitId, drafts: recorded.drafts })
+
+    await put(workspace, '04-撰写/权利要求书.md', '# 权利要求书\n\n1. 修改后的装置。\n')
+    const conflict = await drafts.snapshotFromWorkspace(request).catch((error: unknown) => error)
+    expect(conflict).toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+
+    const next = await drafts.snapshotFromWorkspace({ ...request, operationId: service.createId('operation') })
+    expect(next.status).toBe('recorded')
+    expect(next.drafts[0]?.revisionId).not.toBe(claimsDraft.revisionId)
+    const nextProjection = await service.readCaseProjection(workspace, matterId, {
+      capabilities: [APPLICATION_PROJECT_CAPABILITY],
+    })
+    const nextRevision = nextProjection.records.find(state => state.status === 'valid'
+      && state.record.kind === 'case.revision'
+      && state.record.body.revisionId === next.drafts[0]?.revisionId)
+    const parentRevisionIds = nextRevision?.status === 'valid' && nextRevision.record.kind === 'case.revision'
+      ? nextRevision.record.body.parentRevisionIds
+      : undefined
+    expect(parentRevisionIds).toEqual([claimsDraft.revisionId])
+  })
+
+  it('imports host-selected files only after exact digest verification', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const outside = await temporary('dsh-draft-import-')
+    const abstractText = '摘要正文\n'
+    const path = await put(outside, '摘要.txt', abstractText)
+    const drafts = await snapshotService(service, workspace)
+    const operationId = service.createId('operation')
+    const importRef = {
+      role: 'abstract' as const,
+      path,
+      expectedDigest: contentDigest(Buffer.from(abstractText)),
+      mediaType: 'text/plain' as const,
+    }
+    const result = await drafts.snapshotFromImportRefs({ operationId, matterId, projectId, imports: [importRef] })
+    expect(result).toMatchObject({ status: 'recorded', drafts: [{ role: 'abstract', bytes: Buffer.byteLength(abstractText) }] })
+
+    const badDigest = await drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [{ ...importRef, expectedDigest: `sha256:${'f'.repeat(64)}` as Digest }],
+    }).catch((error: unknown) => error)
+    expect(badDigest).toMatchObject({ code: 'DIGEST_MISMATCH' })
+
+    const relative = await drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [{ ...importRef, path: '摘要.txt' }],
+    }).catch((error: unknown) => error)
+    expect(relative).toMatchObject({ code: 'POLICY_DENIED' })
+
+    const internal = await drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [{ ...importRef, path: join(workspace, '_patent-case', '摘要.txt') }],
+    }).catch((error: unknown) => error)
+    expect(internal).toMatchObject({ code: 'POLICY_DENIED' })
+
+    if (process.platform !== 'win32') {
+      const link = join(outside, '摘要-link.txt')
+      await symlink(path, link)
+      const linked = await drafts.snapshotFromImportRefs({
+        operationId: service.createId('operation'),
+        matterId,
+        projectId,
+        imports: [{ ...importRef, path: link }],
+      }).catch((error: unknown) => error)
+      expect(linked).toMatchObject({ code: 'POLICY_DENIED' })
+    }
+  })
+
+  it('rejects unsafe, unsupported, empty, and unregistered inputs', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const base = { matterId, projectId }
+    const invalidPath = async (relativePath: string, role: 'claims' | 'specification' | 'abstract' = 'claims') =>
+      drafts.snapshotFromWorkspace({
+        ...base,
+        operationId: service.createId('operation'),
+        files: [{ role, relativePath }],
+      }).catch((error: unknown) => error)
+
+    await put(workspace, '04-撰写/valid.md', '有效文稿')
+    expect(await invalidPath(join(workspace, '04-撰写/valid.md'))).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await invalidPath('../outside.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await invalidPath('_patent-case/packages/x.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await invalidPath('04-撰写/valid.docx')).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await invalidPath('04-撰写/missing.md')).toMatchObject({ code: 'REFERENCE_MISSING' })
+    await put(workspace, '04-撰写/empty.txt', '')
+    expect(await invalidPath('04-撰写/empty.txt')).toMatchObject({ code: 'RECORD_INVALID' })
+    await put(workspace, '04-撰写/bad.txt', new Uint8Array([0xff, 0xfe]))
+    expect(await invalidPath('04-撰写/bad.txt')).toMatchObject({ code: 'RECORD_INVALID' })
+    if (process.platform !== 'win32') {
+      await symlink(join(workspace, '04-撰写/valid.md'), join(workspace, '04-撰写/link.md'))
+      expect(await invalidPath('04-撰写/link.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    }
+
+    const duplicate = await drafts.snapshotFromWorkspace({
+      ...base,
+      operationId: service.createId('operation'),
+      files: [
+        { role: 'claims', relativePath: '04-撰写/valid.md' },
+        { role: 'claims', relativePath: '04-撰写/valid.md' },
+      ],
+    }).catch((error: unknown) => error)
+    expect(duplicate).toMatchObject({ code: 'RECORD_INVALID' })
+
+    const unknownProject = await drafts.snapshotFromWorkspace({
+      ...base,
+      projectId: service.createId('project'),
+      operationId: service.createId('operation'),
+      files: [{ role: 'claims', relativePath: '04-撰写/valid.md' }],
+    }).catch((error: unknown) => error)
+    expect(unknownProject).toMatchObject({ code: 'REFERENCE_MISSING' })
+    expect(await readFile(join(workspace, '04-撰写/valid.md'), 'utf8')).toBe('有效文稿')
+  })
+
+  it('validates constructor options, producers, and empty snapshot requests', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    expect(() => new ApplicationDraftSnapshotService({
+      patentCase: service,
+      workspaceRoot: 'relative-workspace',
+      producer,
+    })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    for (const invalidProducer of [
+      { ...producer, id: ' ' },
+      { ...producer, version: ' ' },
+      { ...producer, actorName: ' ' },
+    ]) {
+      expect(() => new ApplicationDraftSnapshotService({
+        patentCase: service,
+        workspaceRoot: workspace,
+        producer: invalidProducer,
+      })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    }
+
+    const drafts = await snapshotService(service, workspace)
+    await expect(drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [],
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [],
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('rejects malformed workspace paths, unsupported roles, and non-file targets', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const rejectPath = (relativePath: string, role: 'claims' | 'specification' | 'abstract' = 'claims') =>
+      drafts.snapshotFromWorkspace({
+        operationId: service.createId('operation'),
+        matterId,
+        projectId,
+        files: [{ role, relativePath }],
+      }).catch((error: unknown) => error)
+
+    await put(workspace, '04-撰写/valid.md', '有效文稿')
+    await put(workspace, '04-撰写/摘要.markdown', '摘要文稿')
+    await mkdir(join(workspace, '04-撰写/nested.md'), { recursive: true })
+    expect(await rejectPath('')).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectPath(' 04-撰写/valid.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectPath('04-撰写/valid\0.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectPath('./04-撰写/valid.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectPath('04-撰写//valid.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectPath('04-撰写/valid.md/child.md')).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectPath('04-撰写/nested.md')).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectPath('04-撰写/摘要.markdown', 'unknown' as 'claims')).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectPath('04-撰写/摘要.markdown', 1 as never)).toMatchObject({ code: 'RECORD_INVALID' })
+
+    const recorded = await drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [{ role: 'abstract', relativePath: '04-撰写/摘要.markdown' }],
+    })
+    expect(recorded.drafts[0]?.mediaType).toBe('text/markdown')
+  })
+
+  it('rejects malformed authorized import references before reading files', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const outside = await temporary('dsh-draft-import-invalid-')
+    const path = await put(outside, '摘要.txt', '摘要')
+    const drafts = await snapshotService(service, workspace)
+    const valid = {
+      role: 'abstract' as const,
+      path,
+      expectedDigest: contentDigest(Buffer.from('摘要')),
+      mediaType: 'text/plain' as const,
+    }
+    const rejectImport = (override: Record<string, unknown>) => drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [{ ...valid, ...override }],
+    }).catch((error: unknown) => error)
+
+    expect(await rejectImport({ role: 'unknown' })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ role: 1 })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ path: 'relative.txt' })).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectImport({ path: `${path}\0` })).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectImport({ path: `${path} ` })).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectImport({ path: `${outside}/./摘要.txt` })).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectImport({ path: `${outside}/../摘要.txt` })).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await rejectImport({ mediaType: 'text/html' })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ mediaType: 1 })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ expectedDigest: 1 })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ expectedDigest: 'sha256:bad' })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ path: join(outside, 'missing.txt') })).toMatchObject({ code: 'REFERENCE_MISSING' })
+    expect(await rejectImport({ path: outside })).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(await rejectImport({ path: join(path, 'child.txt') })).toMatchObject({ code: 'ENOTDIR' })
+  })
+
+  it('rejects two project-scoped draft resources for the same role', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    await put(workspace, '04-撰写/claims.md', '权利要求正文')
+    for (let index = 0; index < 2; index += 1) {
+      const operation = await beginDraftOperation(service, matterId)
+      await writer.putCaseRecord(operation.context, workspace, {
+        schemaVersion: 1,
+        kind: 'case.resource',
+        createdAt,
+        producer: recordProducer(operation.context),
+        body: {
+          resourceId: service.createId('resource'),
+          scope: 'project',
+          projectId,
+          domainType: APPLICATION_DRAFT_DOMAIN_TYPES.claims,
+          operationId: operation.context.operationId,
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+    }
+    await expect(drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+
+  it('reuses an interrupted resource and revision write before publishing its commit', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const content = '权利要求正文\n'
+    const bytes = new Uint8Array(Buffer.from(content))
+    await put(workspace, '04-撰写/claims.md', bytes)
+    const operationId = service.createId('operation')
+    const ids = draftIds(String(projectId), String(operationId), 'claims')
+    const operation = await beginDraftOperation(service, matterId)
+    const stored = await writer.putCaseObject(operation.context, workspace, bytes)
+    await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.resource',
+      createdAt,
+      producer: recordProducer(operation.context),
+      body: {
+        resourceId: ids.resourceId,
+        scope: 'project',
+        projectId,
+        domainType: APPLICATION_DRAFT_DOMAIN_TYPES.claims,
+        operationId: operation.context.operationId,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+      createdAt,
+      producer: recordProducer(operation.context),
+      body: {
+        revisionId: ids.revisionId,
+        resourceId: ids.resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: stored.digest,
+        mediaType: 'text/markdown',
+        byteLength: bytes.byteLength,
+        domainRecordIds: [],
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+
+    const recorded = await drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })
+    expect(recorded.status).toBe('recorded')
+    const projection = await service.readCaseProjection(
+      workspace,
+      matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    expect(projection.resources.filter(resource =>
+      resource.projectId === projectId && resource.domainType === APPLICATION_DRAFT_DOMAIN_TYPES.claims)).toHaveLength(1)
+    expect(projection.records.filter(state =>
+      state.status === 'valid'
+      && state.record.kind === 'case.revision'
+      && state.record.body.revisionId === ids.revisionId)).toHaveLength(1)
+  })
+
+  it('rejects a corrupted pre-existing revision byte length for the same operation', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const bytes = new Uint8Array(Buffer.from('权利要求正文'))
+    await put(workspace, '04-撰写/claims.md', bytes)
+    const operationId = service.createId('operation')
+    const ids = draftIds(String(projectId), String(operationId), 'claims')
+    const operation = await beginDraftOperation(service, matterId)
+    await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+      createdAt,
+      producer: recordProducer(operation.context),
+      body: {
+        revisionId: ids.revisionId,
+        resourceId: ids.resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: contentDigest(bytes),
+        mediaType: 'text/markdown',
+        byteLength: bytes.byteLength + 1,
+        domainRecordIds: [],
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  })
+
+  it('rejects replay mismatches across resources, media types, roles, and missing revisions', async () => {
+    const { service, workspace, matterId, projectId, projectService } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const claims = '权利要求正文'
+    const specification = '说明书正文'
+    await put(workspace, '04-撰写/claims.md', claims)
+    await put(workspace, '04-撰写/claims.txt', claims)
+    await put(workspace, '04-撰写/spec.txt', specification)
+    const operationId = service.createId('operation')
+    const request = {
+      operationId,
+      matterId,
+      projectId,
+      files: [
+        { role: 'claims' as const, relativePath: '04-撰写/claims.md' },
+        { role: 'specification' as const, relativePath: '04-撰写/spec.txt' },
+      ],
+    }
+    await drafts.snapshotFromWorkspace(request)
+
+    expect(await drafts.snapshotFromWorkspace({
+      ...request,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.txt' }],
+    }).catch((error: unknown) => error)).toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+    expect(await drafts.snapshotFromWorkspace({
+      ...request,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    }).catch((error: unknown) => error)).toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+
+    const secondProject = await projectService.createProject({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId: service.createId('project'),
+      title: '第二项目',
+      applicationType: 'utility_model',
+    })
+    expect(await drafts.snapshotFromWorkspace({
+      ...request,
+      projectId: secondProject.project.projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    }).catch((error: unknown) => error)).toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+
+    const missingRevision = await createCase()
+    const missingDrafts = await snapshotService(missingRevision.service, missingRevision.workspace)
+    await put(missingRevision.workspace, '04-撰写/claims.md', claims)
+    const missingRequest = {
+      operationId: missingRevision.service.createId('operation'),
+      matterId: missingRevision.matterId,
+      projectId: missingRevision.projectId,
+      files: [{ role: 'claims' as const, relativePath: '04-撰写/claims.md' }],
+    }
+    await missingDrafts.snapshotFromWorkspace(missingRequest)
+    const projection = await missingRevision.service.readCaseProjection(
+      missingRevision.workspace,
+      missingRevision.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const revisionRecord = projection.records.find(state =>
+      state.status === 'valid' && state.record.kind === 'case.revision')
+    if (revisionRecord === undefined) throw new Error('draft fixture must contain a revision record')
+    await rm(join(
+      missingRevision.workspace,
+      '_patent-case',
+      'packages',
+      String(missingRevision.matterId),
+      'records',
+      'case.revision',
+      `${revisionRecord.id.slice('sha256:'.length)}.json`,
+    ))
+    expect(await missingDrafts.snapshotFromWorkspace(missingRequest).catch((error: unknown) => error))
+      .toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  })
+
+  it('rejects a same-sized committed role set that lacks the planned revision', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    await put(workspace, '04-撰写/claims.md', '权利要求正文')
+    await put(workspace, '04-撰写/spec.txt', '说明书正文')
+    const operationId = service.createId('operation')
+    await drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })
+    const specBytes = new Uint8Array(Buffer.from('说明书正文'))
+    const ids = draftIds(String(projectId), String(operationId), 'specification')
+    const operation = await beginDraftOperation(service, matterId)
+    await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+      createdAt,
+      producer: recordProducer(operation.context),
+      body: {
+        revisionId: ids.revisionId,
+        resourceId: ids.resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: contentDigest(specBytes),
+        mediaType: 'text/plain',
+        byteLength: specBytes.byteLength,
+        domainRecordIds: [],
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(drafts.snapshotFromWorkspace({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'specification', relativePath: '04-撰写/spec.txt' }],
+    })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  })
+
+  it('fails closed when a draft resource has divergent current heads', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    await put(workspace, '04-撰写/claims.md', '第一版权利要求')
+    const recorded = await drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })
+    const resourceId = recorded.drafts[0]?.resourceId
+    if (resourceId === undefined) throw new Error('draft fixture must contain its claims resource')
+    const projection = await service.readCaseProjection(
+      workspace,
+      matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const operation = await beginDraftOperation(service, matterId)
+    const bytes = new Uint8Array(Buffer.from('并行权利要求'))
+    const stored = await writer.putCaseObject(operation.context, workspace, bytes)
+    const revisionId = service.createId('revision')
+    const revision = await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+      createdAt,
+      producer: recordProducer(operation.context),
+      body: {
+        revisionId,
+        resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: stored.digest,
+        mediaType: 'text/markdown',
+        byteLength: bytes.byteLength,
+        domainRecordIds: [],
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await writer.publishCaseCommit(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.commit',
+      createdAt,
+      producer: recordProducer(operation.context),
+      body: {
+        operationId: operation.context.operationId,
+        parentCommitIds: [...linearCaseCommitHeads(projection)],
+        revisions: [{ resourceId, revisionId }],
+        recordRefs: [revision.digest],
+        restrictionGeneration: projection.restrictionGeneration,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+
+    await expect(drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+})

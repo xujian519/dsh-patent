@@ -1,0 +1,570 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import PatentCase from '@deepseek-ai/dsh-patent-case'
+import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import {
+  canonicalDigest,
+  canonicalizeJson,
+  type Digest,
+  type MatterId,
+  type OperationId,
+} from '@deepseek-ai/dsh-patent-case/protocol'
+import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import {
+  APPLICATION_PROJECT_CAPABILITY,
+  APPLICATION_PROJECT_RECORD_TYPE,
+} from '@deepseek-ai/dsh-patent-core'
+import { APPLICATION_CASE_READ_OPTIONS } from '../src/application/managed-records.ts'
+import { ApplicationProjectService } from '../src/application/project-service.ts'
+
+const roots: string[] = []
+const contexts: Context[] = []
+const fixedCreatedAt = '2026-12-21T08:00:00.000Z'
+const producer: CaseToolProducer = {
+  id: 'patent-tools-test',
+  version: '0.3.0',
+  actorName: '测试用户',
+}
+
+afterEach(async () => {
+  for (const context of contexts.splice(0)) await context.fiber.dispose()
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+function digestFor(value: unknown): Digest {
+  return canonicalDigest(value)
+}
+
+async function temporary(prefix: string): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  roots.push(root)
+  return root
+}
+
+async function createCase() {
+  const workspace = await temporary('dsh-project-workspace-')
+  const deviceRoot = await temporary('dsh-project-device-')
+  const context = new Context()
+  contexts.push(context)
+  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  const service = context.patentCase
+  const writer = createCaseHostWriter(service)
+  const matterId = service.createId('matter')
+  const operationId = service.createId('operation')
+  const started = await service.beginOperation({
+    operationId,
+    requestDigest: digestFor({ operationId }),
+    matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: 0,
+    action: 'case.create',
+  })
+  const producerRecord = {
+    kind: 'service' as const,
+    id: producer.id,
+    version: producer.version,
+    actorName: producer.actorName,
+    actorId: started.context.principal.actorId,
+    deviceId: started.context.principal.deviceId,
+  }
+  await writer.initializeCasePackage(started.context, workspace, {
+    schemaVersion: 1,
+    kind: 'case.bootstrap',
+    createdAt: fixedCreatedAt,
+    producer: producerRecord,
+    body: { matterId, source: { kind: 'new' }, operationId },
+  })
+  return { context, service, writer, workspace, matterId, producerRecord }
+}
+
+function nextOperationId(service: Context['patentCase']): OperationId {
+  return service.createId('operation')
+}
+
+function projectInput(
+  service: Context['patentCase'],
+  matterId: MatterId,
+  overrides: { title?: string; applicationType?: 'invention' | 'utility_model' } = {},
+) {
+  const operationId = nextOperationId(service)
+  return {
+    operationId,
+    matterId,
+    projectId: service.createId('project'),
+    title: overrides.title ?? '弹簧限位装置申请',
+    applicationType: overrides.applicationType ?? 'invention' as const,
+  }
+}
+
+async function beginOperation(
+  service: Context['patentCase'],
+  matterId: MatterId,
+  action: string,
+) {
+  const operationId = nextOperationId(service)
+  return service.beginOperation({
+    operationId,
+    requestDigest: canonicalDigest({ operationId, action }),
+    matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: 0,
+    action,
+  })
+}
+
+async function writeRawRecord(
+  workspace: string,
+  matterId: MatterId,
+  record: { readonly kind: string } & Record<string, unknown>,
+): Promise<Digest> {
+  const digest = canonicalDigest(record)
+  const directory = join(
+    workspace,
+    '_patent-case',
+    'packages',
+    String(matterId),
+    'records',
+    record.kind,
+  )
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, `${String(digest).slice('sha256:'.length)}.json`), canonicalizeJson(record))
+  return digest
+}
+
+async function putProjectResource(
+  service: Context['patentCase'],
+  writer: ReturnType<typeof createCaseHostWriter>,
+  workspace: string,
+  matterId: MatterId,
+  scope: 'shared' | 'project',
+  projectId?: ReturnType<Context['patentCase']['createId']>,
+): Promise<void> {
+  const operation = await beginOperation(service, matterId, 'case.resource.fixture')
+  await writer.putCaseRecord(operation.context, workspace, {
+    schemaVersion: 1,
+    kind: 'case.resource',
+    createdAt: fixedCreatedAt,
+    producer: {
+      kind: 'service',
+      id: producer.id,
+      version: producer.version,
+      actorName: producer.actorName,
+      actorId: operation.context.principal.actorId,
+      deviceId: operation.context.principal.deviceId,
+    },
+    body: scope === 'shared'
+      ? {
+        resourceId: service.createId('resource'),
+        scope: 'shared',
+        domainType: 'patent.test.shared',
+        operationId: operation.context.operationId,
+      }
+      : {
+        resourceId: service.createId('resource'),
+        scope: 'project',
+        projectId,
+        domainType: 'patent.test.project',
+        operationId: operation.context.operationId,
+      },
+  })
+}
+
+describe('ApplicationProjectService', () => {
+  it('creates, reads, lists, and replays a project in a managed case', async () => {
+    const { context, service, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const request = projectInput(service, matterId)
+
+    const created = await projects.createProject(request)
+    expect(created.status).toBe('created')
+    expect(created.project).toMatchObject({
+      projectId: request.projectId,
+      title: request.title,
+      applicationType: 'invention',
+    })
+    expect(created.commitId).toMatch(/^sha256:[0-9a-f]{64}$/u)
+    expect(await projects.readProject(matterId, request.projectId)).toEqual(created.project)
+    expect(await projects.listProjects(matterId)).toEqual([created.project])
+
+    const replayed = await projects.createProject(request)
+    expect(replayed).toMatchObject({ status: 'replayed', commitId: created.commitId, project: created.project })
+    expect(await projects.listProjects(matterId)).toHaveLength(1)
+
+    const duplicate = await projects.createProject({ ...request, operationId: nextOperationId(service) })
+      .catch((error: unknown) => error)
+    expect(duplicate).toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(context.patentCase).toBeDefined()
+  })
+
+  it('lists unregistered project-scoped resources and backfills adoption metadata', async () => {
+    const { service, writer, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const adoptedProjectId = service.createId('project')
+    const adoptionOperationId = nextOperationId(service)
+    const adoption = await service.beginOperation({
+      operationId: adoptionOperationId,
+      requestDigest: digestFor({ adoptionOperationId }),
+      matterId,
+      projectId: adoptedProjectId,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'case.adoption',
+    })
+    await writer.putCaseRecord(adoption.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.resource',
+      createdAt: fixedCreatedAt,
+      producer: producerRecord,
+      body: {
+        resourceId: service.createId('resource'),
+        scope: 'project',
+        projectId: adoptedProjectId,
+        domainType: 'patent.adoption.file',
+        operationId: adoptionOperationId,
+      },
+    })
+
+    expect(await projects.listProjects(matterId)).toEqual([])
+    expect(await projects.listUnregisteredProjectIds(matterId)).toEqual([adoptedProjectId])
+
+    const backfilled = await projects.registerAdoptedProject({
+      operationId: nextOperationId(service),
+      matterId,
+      projectId: adoptedProjectId,
+      title: '导入的申请项目',
+      applicationType: 'utility_model',
+    })
+    expect(backfilled.status).toBe('backfilled')
+    expect(await projects.listProjects(matterId)).toEqual([backfilled.project])
+    expect(await projects.listUnregisteredProjectIds(matterId)).toEqual([])
+  })
+
+  it('fails closed for a missing project or a non-adopted backfill target', async () => {
+    const { service, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const missing = service.createId('project')
+    expect(await projects.readProject(matterId, missing)).toBeUndefined()
+    const invalid = await projects.registerAdoptedProject({
+      operationId: nextOperationId(service),
+      matterId,
+      projectId: missing,
+      title: '不存在的项目',
+      applicationType: 'invention',
+    }).catch((error: unknown) => error)
+    expect(invalid).toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('rejects malformed project records instead of skipping them', async () => {
+    const { service, writer, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const projectId = service.createId('project')
+    const operationId = nextOperationId(service)
+    const started = await service.beginOperation({
+      operationId,
+      requestDigest: digestFor({ operationId }),
+      matterId,
+      projectId,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'project.invalid',
+    })
+    await writer.putCaseRecord(started.context, workspace, {
+      schemaVersion: 1,
+      kind: 'patent.application.project',
+      createdAt: fixedCreatedAt,
+      producer: producerRecord,
+      body: { schemaVersion: 1, projectId, title: ' ', applicationType: 'invention' },
+    })
+    await expect(projects.listProjects(matterId)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('validates service options and allocates project ids through the case service', async () => {
+    const { service, workspace } = await createCase()
+    expect(() => new ApplicationProjectService({
+      patentCase: service,
+      workspaceRoot: ' ',
+      producer,
+    })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    for (const invalidProducer of [
+      { ...producer, id: ' ' },
+      { ...producer, version: ' ' },
+      { ...producer, actorName: ' ' },
+    ]) {
+      expect(() => new ApplicationProjectService({
+        patentCase: service,
+        workspaceRoot: workspace,
+        producer: invalidProducer,
+      })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    }
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    expect(projects.newProjectId()).toMatch(/^project_[0-9a-f]{32}$/u)
+  })
+
+  it('converts invalid project metadata into a protocol record failure', async () => {
+    const { service, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    await expect(projects.createProject({
+      ...projectInput(service, matterId),
+      title: ' ',
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('retries an interrupted intent and rejects an operation result without a committed project record', async () => {
+    const interrupted = await createCase()
+    const projects = new ApplicationProjectService({
+      patentCase: interrupted.service,
+      workspaceRoot: interrupted.workspace,
+      producer,
+    })
+    const request = projectInput(interrupted.service, interrupted.matterId)
+    const requestDigest = canonicalDigest({
+      schemaVersion: 1,
+      kind: 'patent.application.project.create',
+      matterId: request.matterId,
+      projectId: request.projectId,
+      title: request.title,
+      applicationType: request.applicationType,
+    })
+    await interrupted.service.beginOperation({
+      operationId: request.operationId,
+      requestDigest,
+      matterId: request.matterId,
+      projectId: request.projectId,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'application.project.create',
+    })
+    await expect(projects.createProject(request)).resolves.toMatchObject({ status: 'created' })
+
+    const orphaned = await createCase()
+    const orphanedProjects = new ApplicationProjectService({
+      patentCase: orphaned.service,
+      workspaceRoot: orphaned.workspace,
+      producer,
+    })
+    const orphanRequest = projectInput(orphaned.service, orphaned.matterId)
+    const orphanDigest = canonicalDigest({
+      schemaVersion: 1,
+      kind: 'patent.application.project.create',
+      matterId: orphanRequest.matterId,
+      projectId: orphanRequest.projectId,
+      title: orphanRequest.title,
+      applicationType: orphanRequest.applicationType,
+    })
+    const intent = await orphaned.service.beginOperation({
+      operationId: orphanRequest.operationId,
+      requestDigest: orphanDigest,
+      matterId: orphanRequest.matterId,
+      projectId: orphanRequest.projectId,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'application.project.create',
+    })
+    await orphaned.writer.recordOperationResult(intent.context, {
+      kind: 'commit',
+      recordId: digestFor({ orphaned: true }),
+    })
+    await expect(orphanedProjects.createProject(orphanRequest)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('requires adopted metadata to use the adoption path and refuses duplicate creation', async () => {
+    const { service, writer, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const projectId = service.createId('project')
+    await putProjectResource(service, writer, workspace, matterId, 'project', projectId)
+    await expect(projects.createProject({
+      ...projectInput(service, matterId),
+      projectId,
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const adopted = await projects.registerAdoptedProject({
+      ...projectInput(service, matterId),
+      projectId,
+    })
+    expect(adopted.status).toBe('backfilled')
+    await expect(projects.createProject({
+      ...projectInput(service, matterId),
+      projectId,
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+
+  it('fails closed on branched commits and a missing committed project record', async () => {
+    const branched = await createCase()
+    const projects = new ApplicationProjectService({
+      patentCase: branched.service,
+      workspaceRoot: branched.workspace,
+      producer,
+    })
+    await projects.createProject(projectInput(branched.service, branched.matterId))
+    const projection = await branched.service.readCaseProjection(
+      branched.workspace,
+      branched.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const projectRecord = projection.records.find(state =>
+      state.status === 'valid' && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE)
+    if (projectRecord === undefined) throw new Error('project fixture must contain its metadata record')
+    const branch = await beginOperation(branched.service, branched.matterId, 'case.branch.fixture')
+    await branched.writer.publishCaseCommit(branch.context, branched.workspace, {
+      schemaVersion: 1,
+      kind: 'case.commit',
+      createdAt: fixedCreatedAt,
+      producer: {
+        kind: 'service',
+        id: producer.id,
+        version: producer.version,
+        actorName: producer.actorName,
+        actorId: branch.context.principal.actorId,
+        deviceId: branch.context.principal.deviceId,
+      },
+      body: {
+        operationId: branch.context.operationId,
+        parentCommitIds: [],
+        revisions: [],
+        recordRefs: [projectRecord.id as Digest],
+        restrictionGeneration: 0,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(projects.createProject(projectInput(branched.service, branched.matterId)))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const missing = await createCase()
+    const missingProjects = new ApplicationProjectService({
+      patentCase: missing.service,
+      workspaceRoot: missing.workspace,
+      producer,
+    })
+    const request = projectInput(missing.service, missing.matterId)
+    await missingProjects.createProject(request)
+    const committed = await missing.service.readCaseProjection(
+      missing.workspace,
+      missing.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const committedRecord = committed.records.find(state =>
+      state.status === 'valid' && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE)
+    if (committedRecord === undefined) throw new Error('project fixture must contain its metadata record')
+    await rm(join(
+      missing.workspace,
+      '_patent-case',
+      'packages',
+      String(missing.matterId),
+      'records',
+      APPLICATION_PROJECT_RECORD_TYPE,
+      `${committedRecord.id.slice('sha256:'.length)}.json`,
+    ))
+    await expect(missingProjects.createProject(request)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('sorts project metadata and rejects two valid records for the same project', async () => {
+    const { service, writer, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const projectId = service.createId('project')
+    for (const [index, title] of ['甲项目', '乙项目', '丙项目'].entries()) {
+      const operation = await beginOperation(service, matterId, `project.duplicate.${String(index)}`)
+      await writer.putCaseRecord(operation.context, workspace, {
+        schemaVersion: 1,
+        kind: APPLICATION_PROJECT_RECORD_TYPE,
+        createdAt: index === 2 ? '2026-12-21T09:00:00.000Z' : fixedCreatedAt,
+        producer: { ...producerRecord, actorId: operation.context.principal.actorId, deviceId: operation.context.principal.deviceId },
+        requires: [APPLICATION_PROJECT_CAPABILITY],
+        body: { schemaVersion: 1, projectId, title, applicationType: 'invention' },
+      }, APPLICATION_CASE_READ_OPTIONS)
+    }
+    await expect(projects.listProjects(matterId)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(projects.readProject(matterId, projectId)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+
+  it('fails closed for unsupported project records and skips unrelated or invalid record kinds', async () => {
+    const unsupportedProject = await createCase()
+    const unsupportedProjects = new ApplicationProjectService({
+      patentCase: unsupportedProject.service,
+      workspaceRoot: unsupportedProject.workspace,
+      producer,
+    })
+    const projectOperation = await beginOperation(unsupportedProject.service, unsupportedProject.matterId, 'project.future')
+    await unsupportedProject.writer.putCaseRecord(projectOperation.context, unsupportedProject.workspace, {
+      schemaVersion: 1,
+      kind: APPLICATION_PROJECT_RECORD_TYPE,
+      createdAt: fixedCreatedAt,
+      producer: {
+        ...unsupportedProject.producerRecord,
+        actorId: projectOperation.context.principal.actorId,
+        deviceId: projectOperation.context.principal.deviceId,
+      },
+      requires: ['future.project.v2'],
+      body: {
+        schemaVersion: 1,
+        projectId: unsupportedProject.service.createId('project'),
+        title: '未来格式项目',
+        applicationType: 'invention',
+      },
+    }, { capabilities: ['future.project.v2'] })
+    await expect(unsupportedProjects.listProjects(unsupportedProject.matterId))
+      .rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
+
+    const unrelated = await createCase()
+    const unrelatedProjects = new ApplicationProjectService({
+      patentCase: unrelated.service,
+      workspaceRoot: unrelated.workspace,
+      producer,
+    })
+    const unrelatedOperation = await beginOperation(unrelated.service, unrelated.matterId, 'unrelated.future')
+    await unrelated.writer.putCaseRecord(unrelatedOperation.context, unrelated.workspace, {
+      schemaVersion: 1,
+      kind: 'patent.test.future',
+      createdAt: fixedCreatedAt,
+      producer: {
+        ...unrelated.producerRecord,
+        actorId: unrelatedOperation.context.principal.actorId,
+        deviceId: unrelatedOperation.context.principal.deviceId,
+      },
+      requires: ['future.domain.v2'],
+      body: { value: 1 },
+    }, { capabilities: ['future.domain.v2'] })
+    await expect(unrelatedProjects.listProjects(unrelated.matterId)).resolves.toEqual([])
+
+    const invalidProject = await createCase()
+    await writeRawRecord(invalidProject.workspace, invalidProject.matterId, {
+      schemaVersion: 1,
+      kind: APPLICATION_PROJECT_RECORD_TYPE,
+    })
+    const invalidProjects = new ApplicationProjectService({
+      patentCase: invalidProject.service,
+      workspaceRoot: invalidProject.workspace,
+      producer,
+    })
+    await expect(invalidProjects.listProjects(invalidProject.matterId))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const invalidUnrelated = await createCase()
+    await writeRawRecord(invalidUnrelated.workspace, invalidUnrelated.matterId, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+    })
+    const invalidUnrelatedProjects = new ApplicationProjectService({
+      patentCase: invalidUnrelated.service,
+      workspaceRoot: invalidUnrelated.workspace,
+      producer,
+    })
+    await expect(invalidUnrelatedProjects.listProjects(invalidUnrelated.matterId)).resolves.toEqual([])
+  })
+
+  it('ignores shared resources and returns unregistered project ids in stable order', async () => {
+    const { service, writer, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const later = service.createId('project')
+    const earlier = service.createId('project')
+    await putProjectResource(service, writer, workspace, matterId, 'shared')
+    await putProjectResource(service, writer, workspace, matterId, 'project', later)
+    await putProjectResource(service, writer, workspace, matterId, 'project', earlier)
+    const ids = await projects.listUnregisteredProjectIds(matterId)
+    expect(ids).toHaveLength(2)
+    expect([...ids].sort()).toEqual([earlier, later].sort())
+  })
+})

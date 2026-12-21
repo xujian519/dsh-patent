@@ -36,6 +36,7 @@ import {
 import type { CaseManifest, VerifiedSource, WorkbenchRevisionContext } from './case-reader.ts'
 import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
 import { WorkbenchReadError } from './errors.ts'
+import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import {
   assertArtifactRef,
   assertFigureId,
@@ -430,7 +431,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   private async loadProjection(caseDir: string): Promise<ResolvedProjection> {
     const matterId = brandString<MatterId>(caseDir)
     const projection = await this.caseCall(
-      () => this.patentCase.readCaseProjection(this.workspaceRoot, matterId),
+      () => this.patentCase.readCaseProjection(this.workspaceRoot, matterId, MANAGED_CASE_READ_OPTIONS),
       'CASE_NOT_FOUND',
     )
     const approvalReceipts = this.approvalReceiptsOf(projection)
@@ -471,7 +472,13 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     }
     const head = resource.heads[0] as (typeof resource.heads)[number]
     const revision = await this.caseCall(
-      () => this.patentCase.readCaseRevision(this.workspaceRoot, matterId, resource.resourceId, head.revisionId),
+      () => this.patentCase.readCaseRevision(
+        this.workspaceRoot,
+        matterId,
+        resource.resourceId,
+        head.revisionId,
+        MANAGED_CASE_READ_OPTIONS,
+      ),
       'ARTIFACT_UNREADABLE',
     )
     let body: unknown
@@ -542,6 +549,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
         this.workspaceRoot,
         brandString<MatterId>(request.caseDir),
         contentDigest,
+        MANAGED_CASE_READ_OPTIONS,
       ),
       'ARTIFACT_UNREADABLE',
     )
@@ -580,7 +588,13 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       pending = (async () => {
         const matterId = brandString<MatterId>(caseDir)
         const revision = await this.caseCall(
-          () => this.patentCase.readCaseRevision(this.workspaceRoot, matterId, entry.resourceId, entry.revisionId),
+          () => this.patentCase.readCaseRevision(
+            this.workspaceRoot,
+            matterId,
+            entry.resourceId,
+            entry.revisionId,
+            MANAGED_CASE_READ_OPTIONS,
+          ),
           missingCode,
         )
         return new TextDecoder().decode(revision.bytes)

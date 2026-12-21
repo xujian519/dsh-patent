@@ -2,7 +2,10 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Digest } from '@deepseek-ai/dsh-patent-case'
-import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
+import {
+  APPLICATION_CASE_CAPABILITIES,
+  type ApprovalReceiptVerifier,
+} from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { ManagedToolExecution } from '@deepseek-ai/dsh-patent-case-policy'
 import {
@@ -73,6 +76,7 @@ export async function resolveManagedToolScope(
     operation: prepared.operation,
     workspaceRoot: prepared.workspaceRoot,
     producer: input.producer,
+    capabilities: APPLICATION_CASE_CAPABILITIES,
   })
   const ensureCurrent = async (): Promise<void> => {
     exec.signal.throwIfAborted()

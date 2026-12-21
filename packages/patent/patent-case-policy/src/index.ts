@@ -16,6 +16,7 @@ import { parsePatch, PatchParseError } from '@deepseek-ai/dsh-fs-patch'
 import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
 import type {
   MatterId,
   OperationId,
@@ -57,6 +58,7 @@ const NETWORK_TOOLS = new Set(['web_fetch', 'web_search'])
 const INTERACTIVE_TOOLS = new Set(['ask_user_question'])
 const MATTER_ID = /^matter_[0-9a-f]{32}$/u
 const encoder = new TextEncoder()
+const APPLICATION_CASE_READ_OPTIONS = { capabilities: [...APPLICATION_CASE_CAPABILITIES] }
 
 interface ResolvedConfig {
   readonly workspaces: readonly string[]
@@ -147,7 +149,7 @@ export class PatentCasePolicyService extends Service {
     if (!matters.includes(request.matterId)) {
       throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '该案件尚未在本机工作目录中接管，不能绑定会话')
     }
-    await patentCase.readCaseProjection(workspaceRoot, request.matterId)
+    await patentCase.readCaseProjection(workspaceRoot, request.matterId, APPLICATION_CASE_READ_OPTIONS)
     return this.withSessionLock(agent.session.id, async () => {
       const state = await this.readSessionBinding(agent.session)
       if (state.kind === 'invalid') {
@@ -205,7 +207,11 @@ export class PatentCasePolicyService extends Service {
     const workspaceRoot = this.configuredWorkspace(input.workspaceRoot)
     const patentCase = this.requirePatentCase()
     await patentCase.readOperationResult(input.context)
-    const projection = await patentCase.readCaseProjection(workspaceRoot, input.context.matterId)
+    const projection = await patentCase.readCaseProjection(
+      workspaceRoot,
+      input.context.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
     if (projection.restrictionGeneration !== input.context.restrictionGeneration) {
       throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，请基于当前版本重新开始操作')
     }
@@ -237,7 +243,11 @@ export class PatentCasePolicyService extends Service {
       throw new PatentCaseProtocolError('POLICY_DENIED', '工具指定的案件与会话已绑定的受管案件不一致')
     }
     const patentCase = this.requirePatentCase()
-    const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
+    const projection = await patentCase.readCaseProjection(
+      binding.workspaceRoot,
+      binding.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
     exec.signal.throwIfAborted()
     const targets = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
     if (targets.length === 0) {
@@ -613,7 +623,11 @@ export class PatentCasePolicyService extends Service {
     request: Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'>,
   ): Promise<RestrictionEvaluation> {
     const patentCase = this.requirePatentCase()
-    const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
+    const projection = await patentCase.readCaseProjection(
+      binding.workspaceRoot,
+      binding.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
     return evaluateRestrictions(projection, {
       ...request,
       resourceIds: projection.resources.map(resource => resource.resourceId),

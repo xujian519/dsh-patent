@@ -151,7 +151,7 @@ The `filing-review` module owns the versioned filing-review projection and recei
 
 The `application/handoff.ts` module declares immutable application projects, project-scoped draft references, drawing handoff and return records, net changes, and the matter-wide PDIR compatibility identity. Its validators reject missing, duplicate, cross-role, and cross-record fields at JSON boundaries without reading files or calling a model, while `FigureHandoffContractError` keeps the failing field path.
 
-`FigureHandoffError` carries the stable project and handoff failure codes used by consumers, including `LEGACY_CASE_ID_CONFLICT`, `DRAFT_STALE`, `REVISION_STALE`, `RESTRICTION_CHANGED`, and `DEPENDENCY_STALE`. The module owns only these types and validators: `patent-case` stores their records, `patent-tools` performs authorized case reads and writes, and `patent-filing` remains independent of the case store.
+`FigureHandoffError` carries the stable project and handoff failure codes used by consumers, including `LEGACY_CASE_ID_CONFLICT`, `DRAFT_STALE`, `REVISION_STALE`, `RESTRICTION_CHANGED`, and `DEPENDENCY_STALE`. The module owns only these types and validators: `patent-case` stores their records, `patent-tools` performs authorized case reads and writes, and `patent-filing` remains independent of the case store. `APPLICATION_CASE_CAPABILITIES` names the project and compatibility capabilities that managed hosts declare together when traversing these records.
 
 ## Figure evidence chain
 

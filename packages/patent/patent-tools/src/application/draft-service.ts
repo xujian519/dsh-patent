@@ -8,8 +8,8 @@
  */
 
 import { createHash } from 'node:crypto'
-import { lstat, readFile } from 'node:fs/promises'
-import type { Stats } from 'node:fs'
+import { constants } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
@@ -45,6 +45,34 @@ export type ApplicationDraftMediaType = 'text/markdown' | 'text/plain'
 
 /** Runtime inputs for one per-call draft snapshot service. */
 export type ApplicationDraftSnapshotServiceOptions = ApplicationProjectServiceOptions
+
+/** Minimal regular-file facts used to reject a path replaced during a draft read. */
+export interface DraftFileStats {
+  readonly dev: number | bigint
+  readonly ino: number | bigint
+  isSymbolicLink(): boolean
+  isDirectory(): boolean
+  isFile(): boolean
+}
+
+/** One descriptor opened for draft reading. */
+export interface DraftFileHandle {
+  stat(): Promise<DraftFileStats>
+  readFile(): Promise<Uint8Array>
+  close(): Promise<void>
+}
+
+/** File operations used to resolve and read controlled draft sources. */
+export interface DraftFileOperations {
+  lstat(path: string): Promise<DraftFileStats>
+  realpath(path: string): Promise<string>
+  open(path: string, flags: number): Promise<DraftFileHandle>
+}
+
+interface ResolvedDraftFile {
+  readonly path: string
+  readonly canonicalPath: string
+}
 
 /** One project-scoped draft role and a path relative to the authorized workspace. */
 export interface WorkspaceDraftFile {
@@ -131,6 +159,12 @@ const ROLE_ORDER: Readonly<Record<ApplicationDraftRole, number>> = {
 }
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
+const DRAFT_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW
+const NODE_DRAFT_FILE_OPERATIONS: DraftFileOperations = {
+  lstat: path => lstat(path),
+  realpath: path => realpath(path),
+  open: (path, flags) => open(path, flags),
+}
 
 function isDraftRole(value: unknown): value is ApplicationDraftRole {
   return typeof value === 'string' && Object.hasOwn(APPLICATION_DRAFT_DOMAIN_TYPES, value)
@@ -142,6 +176,10 @@ function isDraftMediaType(value: unknown): value is ApplicationDraftMediaType {
 
 function isMissingPathError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
+
+function isSymlinkLoopError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ELOOP'
 }
 
 function derivedId(kind: 'resource' | 'revision', seed: string): string {
@@ -192,14 +230,19 @@ function assertAbsoluteImportPath(path: string): void {
   }
 }
 
-async function resolveWorkspaceDraftPath(workspaceRoot: string, relativePath: string): Promise<string> {
+async function resolveWorkspaceDraftPath(
+  workspaceRoot: string,
+  relativePath: string,
+  fileOperations: DraftFileOperations,
+): Promise<ResolvedDraftFile> {
   const segments = pathSegments(relativePath, '申请稿路径')
-  let cursor = resolve(workspaceRoot)
+  const canonicalRoot = await fileOperations.realpath(resolve(workspaceRoot))
+  let cursor = canonicalRoot
   for (const [index, segment] of segments.entries()) {
     cursor = join(cursor, segment)
-    let stats: Stats
+    let stats: DraftFileStats
     try {
-      stats = await lstat(cursor)
+      stats = await fileOperations.lstat(cursor)
     } catch (error: unknown) {
       /* v8 ignore else -- permission and I/O failures propagate with their original filesystem error. */
       if (isMissingPathError(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', `申请稿 ${relativePath} 不存在`)
@@ -214,19 +257,68 @@ async function resolveWorkspaceDraftPath(workspaceRoot: string, relativePath: st
       throw new PatentCaseProtocolError('RECORD_INVALID', `申请稿路径 ${relativePath} 必须是普通文件`)
     }
   }
-  return cursor
+  const canonicalPath = join(canonicalRoot, ...segments)
+  const observed = await fileOperations.realpath(cursor)
+  if (observed !== canonicalPath) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', `申请稿路径 ${relativePath} 在解析时发生变化`)
+  }
+  return { path: cursor, canonicalPath }
 }
 
-async function assertImportedFile(path: string): Promise<void> {
-  let stats: Stats
+async function resolveImportedFile(path: string, fileOperations: DraftFileOperations): Promise<ResolvedDraftFile> {
+  let stats: DraftFileStats
   try {
-    stats = await lstat(path)
+    stats = await fileOperations.lstat(path)
   } catch (error: unknown) {
     if (isMissingPathError(error)) throw new PatentCaseProtocolError('REFERENCE_MISSING', '授权导入文件不存在')
     throw error
   }
   if (stats.isSymbolicLink()) throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入文件不得是符号链接')
   if (!stats.isFile()) throw new PatentCaseProtocolError('RECORD_INVALID', '授权导入位置必须是普通文件')
+  const canonicalPath = await fileOperations.realpath(path)
+  return { path, canonicalPath }
+}
+
+async function readVerifiedDraftFile(
+  file: ResolvedDraftFile,
+  fileOperations: DraftFileOperations,
+): Promise<Uint8Array> {
+  let handle: DraftFileHandle
+  try {
+    handle = await fileOperations.open(file.path, DRAFT_OPEN_FLAGS)
+  } catch (error: unknown) {
+    if (isSymlinkLoopError(error)) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '申请稿路径在读取时变成了符号链接', { cause: error })
+    }
+    if (isMissingPathError(error)) {
+      throw new PatentCaseProtocolError('REFERENCE_MISSING', '申请稿在读取前已被移除', { cause: error })
+    }
+    throw error
+  }
+  try {
+    let stats: DraftFileStats
+    let canonicalAfter: string
+    let pathStats: DraftFileStats
+    try {
+      [stats, canonicalAfter, pathStats] = await Promise.all([
+        handle.stat(),
+        fileOperations.realpath(file.path),
+        fileOperations.lstat(file.path),
+      ])
+    } catch (error: unknown) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '申请稿路径在读取前发生变化', { cause: error })
+    }
+    if (!stats.isFile()) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿必须是普通文件')
+    if (canonicalAfter !== file.canonicalPath
+      || pathStats.isSymbolicLink()
+      || pathStats.dev !== stats.dev
+      || pathStats.ino !== stats.ino) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '申请稿路径在读取前发生变化')
+    }
+    return await handle.readFile()
+  } finally {
+    await handle.close()
+  }
 }
 
 function normalizeDraftInputs(inputs: readonly DraftInput[]): readonly DraftInput[] {
@@ -345,9 +437,17 @@ export class ApplicationDraftSnapshotService {
   private readonly patentCase: PatentCase
   private readonly workspaceRoot: string
   private readonly producer: CaseToolProducer
+  private readonly fileOperations: DraftFileOperations
 
-  /** Create a snapshot service bound to one authorized workspace and producer. */
-  constructor(options: ApplicationDraftSnapshotServiceOptions) {
+  /**
+   * Create a snapshot service bound to one authorized workspace and producer.
+   * @param options - Case service, authorized workspace, and host producer.
+   * @param fileOperations - File operations used to resolve and read draft sources.
+   */
+  constructor(
+    options: ApplicationDraftSnapshotServiceOptions,
+    fileOperations: DraftFileOperations = NODE_DRAFT_FILE_OPERATIONS,
+  ) {
     if (!isAbsolute(options.workspaceRoot)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿快照需要绝对授权工作目录')
     }
@@ -355,6 +455,7 @@ export class ApplicationDraftSnapshotService {
     this.patentCase = options.patentCase
     this.workspaceRoot = options.workspaceRoot
     this.producer = options.producer
+    this.fileOperations = fileOperations
   }
 
   /**
@@ -367,8 +468,8 @@ export class ApplicationDraftSnapshotService {
     for (const file of request.files) {
       if (!isDraftRole(file.role)) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿角色不受支持')
       const mediaType = mediaTypeForPath(file.relativePath)
-      const absolutePath = await resolveWorkspaceDraftPath(this.workspaceRoot, file.relativePath)
-      const bytes = await readFile(absolutePath)
+      const resolved = await resolveWorkspaceDraftPath(this.workspaceRoot, file.relativePath, this.fileOperations)
+      const bytes = await readVerifiedDraftFile(resolved, this.fileOperations)
       assertUsableDraftBytes(bytes, `申请稿 ${file.role}`)
       inputs.push({ role: file.role, bytes, mediaType })
     }
@@ -391,8 +492,8 @@ export class ApplicationDraftSnapshotService {
       if (typeof ref.expectedDigest !== 'string' || !DIGEST_PATTERN.test(ref.expectedDigest)) {
         throw new PatentCaseProtocolError('RECORD_INVALID', '授权导入文件摘要格式不合法')
       }
-      await assertImportedFile(ref.path)
-      const bytes = await readFile(ref.path)
+      const resolved = await resolveImportedFile(ref.path, this.fileOperations)
+      const bytes = await readVerifiedDraftFile(resolved, this.fileOperations)
       if (contentDigest(bytes) !== ref.expectedDigest) {
         throw new PatentCaseProtocolError('DIGEST_MISMATCH', '授权导入文件内容与预期摘要不符')
       }

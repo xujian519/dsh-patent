@@ -30,6 +30,8 @@ import {
   type ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import { readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { FigureCompatibilityService } from '@deepseek-ai/dsh-patent-tools/src/application/compatibility-service.ts'
+import { ApplicationProjectService } from '@deepseek-ai/dsh-patent-tools/src/application/project-service.ts'
 import { remoteErrorOf, type PeerScope, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { PatentWorkbenchService } from '../src/index.ts'
 import {
@@ -824,6 +826,63 @@ describe('managed workbench reader', () => {
     controller.abort()
     const failure = await pending.catch((error: unknown) => error)
     expect(remoteErrorOf(failure)).toMatchObject({ code: 'gateway/cancelled' })
+  })
+
+  it('keeps managed workbench writes available after project and compatibility commits', async () => {
+    const workspace = await tempRoot('dsh-managed-capabilities-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-capabilities-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const producer = { id: 'patent-tools-test', version: '0.3.0', actorName: '测试用户' }
+    await new ApplicationProjectService({ patentCase: context.patentCase, workspaceRoot: workspace, producer })
+      .createProject({
+        operationId: context.patentCase.createId('operation'),
+        matterId,
+        projectId: context.patentCase.createId('project'),
+        title: '受管能力兼容项目',
+        applicationType: 'invention',
+      })
+    await new FigureCompatibilityService({ patentCase: context.patentCase, workspaceRoot: workspace, producer })
+      .ensureFigureCompatibility({
+        operationId: context.patentCase.createId('operation'),
+        matterId,
+      })
+
+    const service = await serviceFor(context, workspace, {
+      mode: 'managed',
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const signal = new AbortController().signal
+    const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    const applied = await service.applyAnnotationPatch({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'managed-capabilities-patch-1',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: {
+            viewId: brandString<ViewId>('view:fig-1'),
+            positionHintMm: { xMm: 20, yMm: 62 },
+          },
+        }],
+        unresolved: [],
+      },
+    }, signal)
+
+    expect(applied.error).toBeUndefined()
+    expect(applied).toMatchObject({ status: 'awaiting-approval', approvalRequired: true })
   })
 
   it('stages a managed figure revision, approves it, commits new files, and replays after restart', async () => {

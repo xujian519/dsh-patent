@@ -4,6 +4,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   artifactRef,
+  APPLICATION_CASE_CAPABILITIES,
   canonicalJson,
   parseDrawingArtifactJson,
   receiptRef,
@@ -47,6 +48,7 @@ import {
   caseSemanticDigest,
 } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import { WorkbenchReadError } from './errors.ts'
+import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import type { ManagedWorkbenchCaseReader, ManagedWorkbenchRevisionState } from './managed-case-source.ts'
 import {
   aborted,
@@ -175,7 +177,7 @@ export class ManagedWorkbenchRevisionWriter {
     const matterId = this.matterIdOf(request.caseId)
     const operationId = operationIdFor('figure.patch', request.requestId)
     const commitOperationId = operationIdFor('figure.patch.commit', request.requestId)
-    let projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+    let projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
     if (candidate !== undefined) {
       const requestDigest = operationDigest({
@@ -227,6 +229,7 @@ export class ManagedWorkbenchRevisionWriter {
         },
         workspaceRoot: this.workspaceRoot,
         producer: this.producer,
+        capabilities: APPLICATION_CASE_CAPABILITIES,
       })
       const geometry = await scope.putObject(plan.geometryText)
       const svg = await scope.putObject(plan.svgText)
@@ -250,7 +253,7 @@ export class ManagedWorkbenchRevisionWriter {
           plan.deliveryEligible ? 'delivery-eligible' : 'delivery-blocked',
         ],
       })
-      projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+      projection = await this.projection(matterId)
       candidate = findCandidate(projection, operationId)
       artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
       /* v8 ignore next 3 -- registerCandidate records both entries or throws before returning. */
@@ -294,7 +297,7 @@ export class ManagedWorkbenchRevisionWriter {
     const matterId = this.matterIdOf(request.caseId)
     const operationId = operationIdFor('figure.approve', request.requestId)
     const commitOperationId = operationIdFor('figure.approve.commit', request.requestId)
-    const projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+    const projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
     let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
     const existingCommit = findCommit(projection, commitOperationId)
@@ -401,6 +404,7 @@ export class ManagedWorkbenchRevisionWriter {
       },
       workspaceRoot: this.workspaceRoot,
       producer: this.producer,
+      capabilities: APPLICATION_CASE_CAPABILITIES,
     })
     const geometryText = decoder.decode((await scope.readObject(geometryDigest)).bytes)
     /* v8 ignore next 3 -- readObject verifies the digest supplied by geometryContent. */
@@ -456,7 +460,7 @@ export class ManagedWorkbenchRevisionWriter {
       artifactDigests: [geometryDigest, svgDigest],
       inputRefs: [request.artifactRef, newReceiptRef, 'delivery-eligible'],
     })
-    const projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+    const projection = await this.projection(matterId)
     const candidate = findCandidate(projection, operationId)
     const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
     /* v8 ignore next 3 -- registerCandidate records both entries or throws before returning. */
@@ -584,7 +588,7 @@ export class ManagedWorkbenchRevisionWriter {
         recordRefs: [candidate.recordId],
         restrictionGeneration: state.restrictionGeneration,
       },
-    })
+    }, MANAGED_CASE_READ_OPTIONS)
     return {
       geometry: { resourceId: geometryResource, revisionId: geometryRevision },
       svg: { resourceId: svgResource, revisionId: svgRevision },
@@ -606,11 +610,7 @@ export class ManagedWorkbenchRevisionWriter {
     readonly svgBytes: Uint8Array
   }> {
     const matterId = this.matterIdOf(request.caseId)
-    const artifactBytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
-      matterId,
-      artifact.body.contentDigest,
-    )).bytes
+    const artifactBytes = await this.objectBytes(matterId, artifact.body.contentDigest)
     const artifactValue = parseDrawingArtifactJson(decoder.decode(artifactBytes))
     const geometryContent = artifactValue.geometryContent
     /* v8 ignore next 3 -- every staged candidate was built with PDIR-G content. */
@@ -622,16 +622,11 @@ export class ManagedWorkbenchRevisionWriter {
     if (svgEvidence === undefined) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '待提交图面制品缺少 SVG 来源')
     }
-    const geometryBytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
-      matterId,
-      brandString<Digest>(`sha256:${geometryContent.sha256}`),
-    )).bytes
-    const svgBytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
+    const geometryBytes = await this.objectBytes(matterId, brandString<Digest>(`sha256:${geometryContent.sha256}`))
+    const svgBytes = await this.objectBytes(
       matterId,
       brandString<Digest>(`sha256:${artifactValue.chain.deliveredSvgSha256}`),
-    )).bytes
+    )
     return { artifactBytes, artifactValue, geometryContent, svgEvidence, geometryBytes, svgBytes }
   }
 
@@ -710,13 +705,13 @@ export class ManagedWorkbenchRevisionWriter {
       resourceId: prepared.artifact.resourceId,
       revisionId: prepared.artifact.revisionId,
       relativePath: `${base}/${String(prepared.artifact.revisionId)}.drawing-artifact.json`,
-    })
+    }, MANAGED_CASE_READ_OPTIONS)
     if (signal?.aborted === true) throw aborted()
     await this.patentCase.materializeCaseRevision(started.context, this.workspaceRoot, {
       resourceId: prepared.svg.resourceId,
       revisionId: prepared.svg.revisionId,
       relativePath: `${base}/${String(prepared.svg.revisionId)}.svg`,
-    })
+    }, MANAGED_CASE_READ_OPTIONS)
   }
 
   private async beginCommitOperation(request: OperationStartRequest): Promise<{ readonly context: OperationContext }> {
@@ -749,7 +744,7 @@ export class ManagedWorkbenchRevisionWriter {
           domainType: input.domainType,
           operationId: context.operationId,
         },
-      })
+      }, MANAGED_CASE_READ_OPTIONS)
     }
     const object = await host.putCaseObject(context, this.workspaceRoot, input.bytes)
     await host.putCaseRecord(context, this.workspaceRoot, {
@@ -766,19 +761,23 @@ export class ManagedWorkbenchRevisionWriter {
         byteLength: input.bytes.byteLength,
         domainRecordIds: [],
       },
-    })
+    }, MANAGED_CASE_READ_OPTIONS)
   }
 
   private matterIdOf(caseId: CaseId | string): MatterId {
     return brandString<MatterId>(String(caseId))
   }
 
+  private projection(matterId: MatterId) {
+    return this.patentCase.readCaseProjection(this.workspaceRoot, matterId, MANAGED_CASE_READ_OPTIONS)
+  }
+
+  private async objectBytes(matterId: MatterId, digest: Digest): Promise<Uint8Array> {
+    return (await this.patentCase.readCaseObject(this.workspaceRoot, matterId, digest, MANAGED_CASE_READ_OPTIONS)).bytes
+  }
+
   private async artifactDigestOf(matterId: MatterId, artifact: StoredArtifactBody): Promise<string> {
-    const bytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
-      matterId,
-      artifact.contentDigest,
-    )).bytes
+    const bytes = await this.objectBytes(matterId, artifact.contentDigest)
     return parseDrawingArtifactJson(decoder.decode(bytes)).digests.artifactDigest
   }
 

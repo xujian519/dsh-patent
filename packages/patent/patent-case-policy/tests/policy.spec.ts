@@ -23,6 +23,7 @@ import PatentCase, {
 } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import { APPLICATION_PROJECT_CAPABILITY } from '@deepseek-ai/dsh-patent-core'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -233,6 +234,8 @@ async function addFigureProjection(
   options: {
     readonly domainType?: string
     readonly commit?: boolean
+    readonly capabilities?: readonly string[]
+    readonly parentCommitIds?: readonly Digest[]
   } = {},
 ) {
   const host = createCaseHostWriter(ctx.patentCase)
@@ -259,11 +262,11 @@ async function addFigureProjection(
   const commit = await ctx.patentCase.beginOperation(operation(matter))
   await host.publishCaseCommit(commit.context, workspace, record('case.commit', {
     operationId: commit.context.operationId,
-    parentCommitIds: [],
+    parentCommitIds: [...(options.parentCommitIds ?? [])],
     revisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
     recordRefs: [],
     restrictionGeneration: 0,
-  }))
+  }), options.capabilities === undefined ? {} : { capabilities: [...options.capabilities] })
 }
 
 async function addSecondFigureHead(
@@ -1226,6 +1229,44 @@ describe('managed tool operation resolution', () => {
     const current = await run(agent, request, 'scope-after-restriction')
     expect(current.resolved?.operation.restrictionGeneration).toBe(1)
     expect(current.resolved?.operation.baseRevisions).toEqual(first.resolved?.operation.baseRevisions)
+  })
+
+  it('resolves the current workbench head after a capability-bearing project commit', async () => {
+    const { ctx, workspace } = await fixture()
+    const host = createCaseHostWriter(ctx.patentCase)
+    const projectOperation = await ctx.patentCase.beginOperation(operation())
+    const projectRecord = await host.putCaseRecord(projectOperation.context, workspace, {
+      ...record('patent.application.project', {
+        schemaVersion: 1,
+        projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        title: '政策兼容项目',
+        applicationType: 'invention',
+      }),
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+    }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+    const projectCommit = await host.publishCaseCommit(projectOperation.context, workspace, record('case.commit', {
+      operationId: projectOperation.context.operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [projectRecord.digest],
+      restrictionGeneration: 0,
+    }), { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+    await addFigureProjection(ctx, workspace, matterId, {
+      capabilities: [APPLICATION_PROJECT_CAPABILITY],
+      parentCommitIds: [projectCommit.digest],
+    })
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-capability-parent')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    })
+    expect(resolved?.operation.baseRevisions).toEqual([{
+      resourceId: figureResourceId,
+      revisionId: figureRevisionId,
+    }])
   })
 
   it('binds an unbound Session from the uniquely located adopted Matter and rejects a conflicting case', async () => {

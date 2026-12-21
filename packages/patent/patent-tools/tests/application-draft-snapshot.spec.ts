@@ -20,7 +20,11 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import { APPLICATION_CASE_READ_OPTIONS, linearCaseCommitHeads } from '../src/application/managed-records.ts'
-import { ApplicationDraftSnapshotService } from '../src/application/draft-service.ts'
+import {
+  ApplicationDraftSnapshotService,
+  type DraftFileOperations,
+  type DraftFileStats,
+} from '../src/application/draft-service.ts'
 import { ApplicationProjectService } from '../src/application/project-service.ts'
 
 const roots: string[] = []
@@ -136,6 +140,45 @@ function recordProducer(context: { readonly principal: { readonly actorId: strin
     deviceId: context.principal.deviceId,
   }
 }
+
+function draftFileStats(options: {
+  readonly file?: boolean
+  readonly directory?: boolean
+  readonly symbolicLink?: boolean
+  readonly dev?: number
+  readonly ino?: number
+} = {}): DraftFileStats {
+  return {
+    dev: options.dev ?? 1,
+    ino: options.ino ?? 1,
+    isFile: () => options.file ?? true,
+    isDirectory: () => options.directory ?? false,
+    isSymbolicLink: () => options.symbolicLink ?? false,
+  }
+}
+
+interface DraftReadFailureScenario {
+  readonly name: string
+  readonly openCode?: string
+  readonly openMessage?: string
+  readonly afterCanonical?: string
+  readonly pathStats?: DraftFileStats
+  readonly handleStats?: DraftFileStats
+  readonly afterError?: boolean
+  readonly expected: { readonly code?: string; readonly message?: string }
+}
+
+const draftReadFailureScenarios: readonly DraftReadFailureScenario[] = [
+  { name: 'a canonical path change', afterCanonical: '/outside/file.txt', expected: { code: 'POLICY_DENIED' } },
+  { name: 'a final path becoming a symlink', pathStats: draftFileStats({ symbolicLink: true }), expected: { code: 'POLICY_DENIED' } },
+  { name: 'a changed device identity', pathStats: draftFileStats({ dev: 2 }), expected: { code: 'POLICY_DENIED' } },
+  { name: 'a changed inode', pathStats: draftFileStats({ ino: 2 }), expected: { code: 'POLICY_DENIED' } },
+  { name: 'a non-regular opened descriptor', handleStats: draftFileStats({ file: false }), expected: { code: 'RECORD_INVALID' } },
+  { name: 'a failed post-open lookup', afterError: true, expected: { code: 'POLICY_DENIED' } },
+  { name: 'a symlink swap before open', openCode: 'ELOOP', expected: { code: 'POLICY_DENIED' } },
+  { name: 'a file removed before open', openCode: 'ENOENT', expected: { code: 'REFERENCE_MISSING' } },
+  { name: 'an unexpected open failure', openMessage: 'io failure', expected: { message: 'io failure' } },
+]
 
 describe('ApplicationDraftSnapshotService', () => {
   it('snapshots workspace drafts into project resources and replays the same operation', async () => {
@@ -683,5 +726,77 @@ describe('ApplicationDraftSnapshotService', () => {
       projectId,
       files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
     })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+  })
+
+  it('rejects a workspace directory swapped after component checks', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    let realpathCalls = 0
+    const fileOperations: DraftFileOperations = {
+      lstat: async path => path.endsWith('claims.md')
+        ? draftFileStats()
+        : draftFileStats({ file: false, directory: true }),
+      realpath: async () => {
+        realpathCalls += 1
+        return realpathCalls === 1 ? '/canonical-root' : '/swapped-root/drafts/claims.md'
+      },
+      open: async () => { throw new Error('open must not run after path validation fails') },
+    }
+    const drafts = new ApplicationDraftSnapshotService(
+      { patentCase: service, workspaceRoot: workspace, producer },
+      fileOperations,
+    )
+    await expect(drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: [{ role: 'claims', relativePath: 'drafts/claims.md' }],
+    })).rejects.toMatchObject({ code: 'POLICY_DENIED' })
+  })
+
+  it.each(draftReadFailureScenarios)('rejects $name detected during verified file reading', async (scenario) => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const path = join(workspace, 'authorized-summary.txt')
+    const canonicalPath = '/canonical/authorized-summary.txt'
+    let lstatCalls = 0
+    let realpathCalls = 0
+    const fileOperations: DraftFileOperations = {
+      lstat: async () => {
+        lstatCalls += 1
+        return lstatCalls === 1 ? draftFileStats() : (scenario.pathStats ?? draftFileStats())
+      },
+      realpath: async () => {
+        realpathCalls += 1
+        if (realpathCalls === 1) return canonicalPath
+        if (scenario.afterError === true) throw new Error('path disappeared during verification')
+        return scenario.afterCanonical ?? canonicalPath
+      },
+      open: async () => {
+        if (scenario.openCode !== undefined) {
+          throw Object.assign(new Error(scenario.name), { code: scenario.openCode })
+        }
+        if (scenario.openMessage !== undefined) throw new Error(scenario.openMessage)
+        return {
+          stat: async () => scenario.handleStats ?? draftFileStats(),
+          readFile: async () => new Uint8Array(Buffer.from('content')),
+          close: async () => {},
+        }
+      },
+    }
+    const drafts = new ApplicationDraftSnapshotService(
+      { patentCase: service, workspaceRoot: workspace, producer },
+      fileOperations,
+    )
+    const error = await drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: [{
+        role: 'abstract',
+        path,
+        expectedDigest: contentDigest(Buffer.from('content')),
+        mediaType: 'text/plain',
+      }],
+    }).catch((caught: unknown) => caught)
+    expect(error).toMatchObject(scenario.expected)
   })
 })

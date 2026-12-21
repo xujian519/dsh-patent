@@ -4,19 +4,68 @@ import type {
   CasePackageReadOptions,
   Digest,
   OperationContext,
+  OperationId,
   RecordProducer,
+  ResourceId,
+  RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError, type PatentCaseProjection } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
-  APPLICATION_PROJECT_CAPABILITY,
-  FIGURE_COMPATIBILITY_CAPABILITY,
+  APPLICATION_CASE_CAPABILITIES,
   FigureHandoffContractError,
 } from '@deepseek-ai/dsh-patent-core'
 
 /** Case capabilities understood by the managed application adapters. */
 export const APPLICATION_CASE_READ_OPTIONS: CasePackageReadOptions = {
-  capabilities: [APPLICATION_PROJECT_CAPABILITY, FIGURE_COMPATIBILITY_CAPABILITY],
+  capabilities: [...APPLICATION_CASE_CAPABILITIES],
+}
+
+/** One committed case header with its published record and revision references. */
+export interface PublishedCaseCommit {
+  readonly id: Digest
+  readonly recordRefs: readonly Digest[]
+  readonly revisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId }[]
+}
+
+/**
+ * Collect every domain record referenced by a structurally valid commit record.
+ * @param projection - Case projection read with all capabilities the caller understands.
+ * @returns Record ids referenced by at least one published commit header.
+ */
+export function publishedCommitRecordRefs(projection: PatentCaseProjection): ReadonlySet<string> {
+  const refs = new Set<string>()
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    for (const ref of state.record.body.recordRefs) refs.add(String(ref))
+  }
+  return refs
+}
+
+/**
+ * Find the sole structurally valid commit published for one operation id.
+ * @param projection - Case projection read with all capabilities the caller understands.
+ * @param operationId - Stable operation identity supplied by the caller.
+ * @returns Published commit references, or undefined when the id has no commit.
+ */
+export function publishedCommitForOperation(
+  projection: PatentCaseProjection,
+  operationId: OperationId,
+): PublishedCaseCommit | undefined {
+  const matches: PublishedCaseCommit[] = []
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    if (state.record.body.operationId !== operationId) continue
+    matches.push({
+      id: state.id as Digest,
+      recordRefs: state.record.body.recordRefs,
+      revisions: state.record.body.revisions,
+    })
+  }
+  if (matches.length > 1) {
+    throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 存在多个已发布提交`)
+  }
+  return matches[0]
 }
 
 /**

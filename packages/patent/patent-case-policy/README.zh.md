@@ -41,7 +41,7 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 
 已适配的专利工具在自身模型或联网动作前调用 assertOperationAllowed({ context, workspaceRoot, request })。该方法通过 ctx.patentCase.readOperationResult 验证宿主签发的 OperationContext，要求当前限制代次与上下文代次一致，并评估明确提供的维度或整个案件的默认维度。registerManagedTool(name) 声明一个受信任的已适配工具，其释放函数会撤销声明。
 
-对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。
+对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。绑定核对、受管操作解析与模型准入会按 `APPLICATION_CASE_CAPABILITIES` 读取投影，使项目与兼容身份提交仍可遍历。
 
 `registerManagedCoordinationTool(name)` 与 `registerManagedPureComputeTool(name)` 声明已审计、无需 `CaseToolScope` 即可在已绑定或受管会话中运行的工具。编排类声明用于只接触设备侧编排状态的工具；纯计算类声明用于不读写案件、不发起模型请求的确定性工具。两者都拒绝内置文件、联网和交互工具以及三类受管目录中的重复名称，返回释放函数，并继续经过同一模型请求准入与工具执行链。`registerManagedTool(name)` 仍用于通过案件作用域读写案件内容的工具。
 

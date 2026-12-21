@@ -171,7 +171,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 
 `application/handoff.ts` 模块声明不可变申请项目、项目级文稿引用、附图交接与返回记录、净变更以及案件级 PDIR 兼容身份。其校验器在 JSON 边界拒绝缺失、重复、跨角色与跨记录字段，不读取文件也不调用模型；`FigureHandoffContractError` 同时保留失败字段路径。
 
-`FigureHandoffError` 携带消费方使用的稳定项目与交接错误码，包括 `LEGACY_CASE_ID_CONFLICT`、`DRAFT_STALE`、`REVISION_STALE`、`RESTRICTION_CHANGED` 与 `DEPENDENCY_STALE`。本模块只拥有这些类型与校验器：`patent-case` 保存其记录，`patent-tools` 执行授权的案件读写，`patent-filing` 保持不依赖案件存储。
+`FigureHandoffError` 携带消费方使用的稳定项目与交接错误码，包括 `LEGACY_CASE_ID_CONFLICT`、`DRAFT_STALE`、`REVISION_STALE`、`RESTRICTION_CHANGED` 与 `DEPENDENCY_STALE`。本模块只拥有这些类型与校验器：`patent-case` 保存其记录，`patent-tools` 执行授权的案件读写，`patent-filing` 保持不依赖案件存储。`APPLICATION_CASE_CAPABILITIES` 列出受管宿主遍历这些记录时需共同声明的项目与兼容身份能力。
 
 <a id="figure-evidence-chain"></a>
 ## 附图证据链

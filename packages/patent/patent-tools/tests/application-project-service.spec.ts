@@ -14,10 +14,14 @@ import {
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
+  APPLICATION_CASE_CAPABILITIES,
   APPLICATION_PROJECT_CAPABILITY,
   APPLICATION_PROJECT_RECORD_TYPE,
 } from '@deepseek-ai/dsh-patent-core'
-import { APPLICATION_CASE_READ_OPTIONS } from '../src/application/managed-records.ts'
+import {
+  APPLICATION_CASE_READ_OPTIONS,
+  linearCaseCommitHeads,
+} from '../src/application/managed-records.ts'
 import { ApplicationProjectService } from '../src/application/project-service.ts'
 
 const roots: string[] = []
@@ -136,6 +140,84 @@ async function writeRawRecord(
   return digest
 }
 
+async function writeRawCommit(
+  workspace: string,
+  matterId: MatterId,
+  operationId: OperationId,
+  recordRefs: readonly Digest[],
+  producerRecord: {
+    readonly kind: 'service'
+    readonly id: string
+    readonly version: string
+    readonly actorName: string
+    readonly actorId: string
+    readonly deviceId: string
+  },
+  parentCommitIds: readonly Digest[] = [],
+): Promise<Digest> {
+  const record = {
+    schemaVersion: 1,
+    kind: 'case.commit',
+    createdAt: fixedCreatedAt,
+    producer: producerRecord,
+    body: {
+      operationId,
+      parentCommitIds,
+      revisions: [],
+      recordRefs,
+      restrictionGeneration: 0,
+    },
+  }
+  const digest = canonicalDigest(record)
+  const directory = join(
+    workspace,
+    '_patent-case',
+    'packages',
+    String(matterId),
+    'commits',
+  )
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, `${digest.slice('sha256:'.length)}.json`), canonicalizeJson(record))
+  return digest
+}
+
+function producerFor(context: { readonly principal: { readonly actorId: string; readonly deviceId: string } }) {
+  return {
+    kind: 'service' as const,
+    id: producer.id,
+    version: producer.version,
+    actorName: producer.actorName,
+    actorId: context.principal.actorId,
+    deviceId: context.principal.deviceId,
+  }
+}
+
+async function publishRecordCommit(
+  service: Context['patentCase'],
+  writer: ReturnType<typeof createCaseHostWriter>,
+  workspace: string,
+  matterId: MatterId,
+  context: Parameters<typeof producerFor>[0] & { readonly operationId: OperationId },
+  recordRefs: readonly Digest[],
+  options: { readonly capabilities?: readonly string[] } = APPLICATION_CASE_READ_OPTIONS,
+): Promise<Digest> {
+  const projection = await service.readCaseProjection(workspace, matterId, options)
+  const commit = await writer.publishCaseCommit(context, workspace, {
+    schemaVersion: 1,
+    kind: 'case.commit',
+    createdAt: fixedCreatedAt,
+    producer: producerFor(context),
+    body: {
+      operationId: context.operationId,
+      parentCommitIds: [...linearCaseCommitHeads(projection)],
+      revisions: [],
+      recordRefs,
+      restrictionGeneration: 0,
+    },
+  }, options)
+  return commit.digest
+}
+
 async function putProjectResource(
   service: Context['patentCase'],
   writer: ReturnType<typeof createCaseHostWriter>,
@@ -145,7 +227,7 @@ async function putProjectResource(
   projectId?: ReturnType<Context['patentCase']['createId']>,
 ): Promise<void> {
   const operation = await beginOperation(service, matterId, 'case.resource.fixture')
-  await writer.putCaseRecord(operation.context, workspace, {
+  const written = await writer.putCaseRecord(operation.context, workspace, {
     schemaVersion: 1,
     kind: 'case.resource',
     createdAt: fixedCreatedAt,
@@ -172,6 +254,7 @@ async function putProjectResource(
         operationId: operation.context.operationId,
       },
   })
+  await publishRecordCommit(service, writer, workspace, matterId, operation.context, [written.digest])
 }
 
 describe('ApplicationProjectService', () => {
@@ -215,7 +298,7 @@ describe('ApplicationProjectService', () => {
       restrictionGeneration: 0,
       action: 'case.adoption',
     })
-    await writer.putCaseRecord(adoption.context, workspace, {
+    const written = await writer.putCaseRecord(adoption.context, workspace, {
       schemaVersion: 1,
       kind: 'case.resource',
       createdAt: fixedCreatedAt,
@@ -228,6 +311,7 @@ describe('ApplicationProjectService', () => {
         operationId: adoptionOperationId,
       },
     })
+    await publishRecordCommit(service, writer, workspace, matterId, adoption.context, [written.digest])
 
     expect(await projects.listProjects(matterId)).toEqual([])
     expect(await projects.listUnregisteredProjectIds(matterId)).toEqual([adoptedProjectId])
@@ -273,14 +357,65 @@ describe('ApplicationProjectService', () => {
       restrictionGeneration: 0,
       action: 'project.invalid',
     })
-    await writer.putCaseRecord(started.context, workspace, {
+    const written = await writer.putCaseRecord(started.context, workspace, {
       schemaVersion: 1,
       kind: 'patent.application.project',
       createdAt: fixedCreatedAt,
       producer: producerRecord,
       body: { schemaVersion: 1, projectId, title: ' ', applicationType: 'invention' },
     })
+    await publishRecordCommit(service, writer, workspace, matterId, started.context, [written.digest])
     await expect(projects.listProjects(matterId)).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('ignores uncommitted project metadata until a commit publishes it', async () => {
+    const { service, writer, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const projectId = service.createId('project')
+    const operation = await beginOperation(service, matterId, 'project.uncommitted')
+    const written = await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: APPLICATION_PROJECT_RECORD_TYPE,
+      createdAt: fixedCreatedAt,
+      producer: producerFor(operation.context),
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+      body: { schemaVersion: 1, projectId, title: '未提交项目', applicationType: 'invention' },
+    }, APPLICATION_CASE_READ_OPTIONS)
+
+    expect(await projects.readProject(matterId, projectId)).toBeUndefined()
+    expect(await projects.listProjects(matterId)).toEqual([])
+    await publishRecordCommit(service, writer, workspace, matterId, operation.context, [written.digest])
+    expect(await projects.readProject(matterId, projectId)).toMatchObject({ projectId, title: '未提交项目' })
+  })
+
+  it('rejects an operation id already bound to a different published commit', async () => {
+    const { service, workspace, matterId, producerRecord } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const request = projectInput(service, matterId)
+    const created = await projects.createProject(request)
+    const foreignOperationId = nextOperationId(service)
+    const foreignCommit = await writeRawCommit(
+      workspace,
+      matterId,
+      foreignOperationId,
+      [digestFor({ foreign: true })],
+      producerRecord,
+      [created.commitId],
+    )
+
+    await expect(projects.createProject({ ...request, operationId: foreignOperationId }))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+    await writeRawCommit(
+      workspace,
+      matterId,
+      foreignOperationId,
+      [digestFor({ duplicate: true })],
+      producerRecord,
+      [foreignCommit],
+    )
+    await expect(projects.createProject({ ...request, operationId: foreignOperationId }))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+    expect(await projects.listProjects(matterId)).toEqual([created.project])
   })
 
   it('validates service options and allocates project ids through the case service', async () => {
@@ -467,7 +602,7 @@ describe('ApplicationProjectService', () => {
     const projectId = service.createId('project')
     for (const [index, title] of ['甲项目', '乙项目', '丙项目'].entries()) {
       const operation = await beginOperation(service, matterId, `project.duplicate.${String(index)}`)
-      await writer.putCaseRecord(operation.context, workspace, {
+      const written = await writer.putCaseRecord(operation.context, workspace, {
         schemaVersion: 1,
         kind: APPLICATION_PROJECT_RECORD_TYPE,
         createdAt: index === 2 ? '2026-12-21T09:00:00.000Z' : fixedCreatedAt,
@@ -475,6 +610,7 @@ describe('ApplicationProjectService', () => {
         requires: [APPLICATION_PROJECT_CAPABILITY],
         body: { schemaVersion: 1, projectId, title, applicationType: 'invention' },
       }, APPLICATION_CASE_READ_OPTIONS)
+      await publishRecordCommit(service, writer, workspace, matterId, operation.context, [written.digest])
     }
     await expect(projects.listProjects(matterId)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     await expect(projects.readProject(matterId, projectId)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
@@ -488,7 +624,7 @@ describe('ApplicationProjectService', () => {
       producer,
     })
     const projectOperation = await beginOperation(unsupportedProject.service, unsupportedProject.matterId, 'project.future')
-    await unsupportedProject.writer.putCaseRecord(projectOperation.context, unsupportedProject.workspace, {
+    const unsupportedRecord = await unsupportedProject.writer.putCaseRecord(projectOperation.context, unsupportedProject.workspace, {
       schemaVersion: 1,
       kind: APPLICATION_PROJECT_RECORD_TYPE,
       createdAt: fixedCreatedAt,
@@ -505,6 +641,15 @@ describe('ApplicationProjectService', () => {
         applicationType: 'invention',
       },
     }, { capabilities: ['future.project.v2'] })
+    await publishRecordCommit(
+      unsupportedProject.service,
+      unsupportedProject.writer,
+      unsupportedProject.workspace,
+      unsupportedProject.matterId,
+      projectOperation.context,
+      [unsupportedRecord.digest],
+      { capabilities: [...APPLICATION_CASE_CAPABILITIES, 'future.project.v2'] },
+    )
     await expect(unsupportedProjects.listProjects(unsupportedProject.matterId))
       .rejects.toMatchObject({ code: 'FORMAT_UNSUPPORTED' })
 
@@ -515,7 +660,7 @@ describe('ApplicationProjectService', () => {
       producer,
     })
     const unrelatedOperation = await beginOperation(unrelated.service, unrelated.matterId, 'unrelated.future')
-    await unrelated.writer.putCaseRecord(unrelatedOperation.context, unrelated.workspace, {
+    const unrelatedRecord = await unrelated.writer.putCaseRecord(unrelatedOperation.context, unrelated.workspace, {
       schemaVersion: 1,
       kind: 'patent.test.future',
       createdAt: fixedCreatedAt,
@@ -527,13 +672,29 @@ describe('ApplicationProjectService', () => {
       requires: ['future.domain.v2'],
       body: { value: 1 },
     }, { capabilities: ['future.domain.v2'] })
+    await publishRecordCommit(
+      unrelated.service,
+      unrelated.writer,
+      unrelated.workspace,
+      unrelated.matterId,
+      unrelatedOperation.context,
+      [unrelatedRecord.digest],
+      { capabilities: [...APPLICATION_CASE_CAPABILITIES, 'future.domain.v2'] },
+    )
     await expect(unrelatedProjects.listProjects(unrelated.matterId)).resolves.toEqual([])
 
     const invalidProject = await createCase()
-    await writeRawRecord(invalidProject.workspace, invalidProject.matterId, {
+    const invalidProjectRecord = await writeRawRecord(invalidProject.workspace, invalidProject.matterId, {
       schemaVersion: 1,
       kind: APPLICATION_PROJECT_RECORD_TYPE,
     })
+    await writeRawCommit(
+      invalidProject.workspace,
+      invalidProject.matterId,
+      invalidProject.service.createId('operation'),
+      [invalidProjectRecord],
+      invalidProject.producerRecord,
+    )
     const invalidProjects = new ApplicationProjectService({
       patentCase: invalidProject.service,
       workspaceRoot: invalidProject.workspace,
@@ -543,10 +704,17 @@ describe('ApplicationProjectService', () => {
       .rejects.toMatchObject({ code: 'RECORD_INVALID' })
 
     const invalidUnrelated = await createCase()
-    await writeRawRecord(invalidUnrelated.workspace, invalidUnrelated.matterId, {
+    const invalidUnrelatedRecord = await writeRawRecord(invalidUnrelated.workspace, invalidUnrelated.matterId, {
       schemaVersion: 1,
       kind: 'case.revision',
     })
+    await writeRawCommit(
+      invalidUnrelated.workspace,
+      invalidUnrelated.matterId,
+      invalidUnrelated.service.createId('operation'),
+      [invalidUnrelatedRecord],
+      invalidUnrelated.producerRecord,
+    )
     const invalidUnrelatedProjects = new ApplicationProjectService({
       patentCase: invalidUnrelated.service,
       workspaceRoot: invalidUnrelated.workspace,

@@ -30,6 +30,8 @@ import {
   asRecordInvalidError,
   assertCaseToolProducer,
   linearCaseCommitHeads,
+  publishedCommitForOperation,
+  publishedCommitRecordRefs,
   serviceProducer,
 } from './managed-records.ts'
 import type { ApplicationProjectServiceOptions } from './project-service.ts'
@@ -61,20 +63,21 @@ const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
 
 function compatibilityRecordsOf(projection: PatentCaseProjection): readonly CompatibilityRecord[] {
   const records: CompatibilityRecord[] = []
+  const committed = publishedCommitRecordRefs(projection)
   for (const state of projection.records) {
     if (state.status === 'invalid') {
-      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE) {
+      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE && committed.has(state.id)) {
         throw new PatentCaseProtocolError('RECORD_INVALID', `兼容身份记录无效：${state.message}`)
       }
       continue
     }
     if (state.status === 'unsupported') {
-      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE) {
+      if (state.kind === FIGURE_COMPATIBILITY_RECORD_TYPE && committed.has(state.id)) {
         throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', `兼容身份记录需要未支持的能力：${state.message}`)
       }
       continue
     }
-    if (state.record.kind !== FIGURE_COMPATIBILITY_RECORD_TYPE) continue
+    if (state.record.kind !== FIGURE_COMPATIBILITY_RECORD_TYPE || !committed.has(state.id)) continue
     let compatibility: FigureCaseCompatibility
     try {
       compatibility = validateFigureCompatibility(state.record.body)
@@ -189,14 +192,6 @@ async function sharedProjectionLegacyId(
   return validateCandidate(parsed['legacyCaseId'], 'legacy-projection').legacyCaseId
 }
 
-function findCommit(projection: PatentCaseProjection, operationId: OperationId) {
-  for (const state of projection.records) {
-    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
-    if (state.record.body.operationId === operationId) return state.id as Digest
-  }
-  return undefined
-}
-
 /**
  * Assert that one artifact case id matches the matter's compatibility identity.
  * @param compatibility - Matter-wide compatibility identity.
@@ -279,10 +274,15 @@ export class FigureCompatibilityService {
       restrictionGeneration: projection.restrictionGeneration,
       action: 'figure.compatibility.ensure',
     })
-    const existingCommit = findCommit(projection, request.operationId)
+    const existingCommit = publishedCommitForOperation(projection, request.operationId)
     if (existingRecord !== undefined) {
       if (existingCommit !== undefined) {
-        return { status: 'existing', compatibility, commitId: existingCommit }
+        if (existingCommit.revisions.length !== 0
+          || existingCommit.recordRefs.length !== 1
+          || String(existingCommit.recordRefs[0]) !== String(existingRecord.id)) {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
+        }
+        return { status: 'existing', compatibility, commitId: existingCommit.id }
       }
       return { status: 'existing', compatibility }
     }

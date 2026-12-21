@@ -19,8 +19,6 @@ import {
 
 const matterId = `matter_${'1'.repeat(32)}`
 const projectId = `project_${'2'.repeat(32)}`
-const resourceId = `resource_${'3'.repeat(32)}`
-const revisionId = `revision_${'4'.repeat(32)}`
 const operationId = `operation_${'5'.repeat(32)}`
 const actorId = `actor_${'6'.repeat(32)}`
 const handoffId = `handoff_${'7'.repeat(32)}`
@@ -30,16 +28,16 @@ const artifactDigest = 'b'.repeat(64)
 const artifactRef = `drawing_artifact@${'c'.repeat(64)}`
 const svgSha = 'd'.repeat(64)
 
-function revisionRef(seed = resourceId) {
+function revisionRef(seed = '0') {
   return {
-    resourceId: seed,
-    revisionId,
+    resourceId: `resource_${seed.repeat(32)}`,
+    revisionId: `revision_${seed.repeat(32)}`,
     snapshotDigest: digest,
   }
 }
 
-function sourceRef(ref: string, sha256: string) {
-  return { ref, sha256, resource: revisionRef() }
+function sourceRef(ref: string, sha256: string, seed: string) {
+  return { ref, sha256, resource: revisionRef(seed) }
 }
 
 function handoffFixture() {
@@ -48,31 +46,31 @@ function handoffFixture() {
     handoffId,
     matterId,
     projectId,
-    claimsDraft: revisionRef(),
-    specificationDraft: revisionRef(),
-    baseProjection: revisionRef(),
+    claimsDraft: revisionRef('1'),
+    specificationDraft: revisionRef('2'),
+    baseProjection: revisionRef('3'),
     abstractFigureNumber: 2,
     figures: [
       {
         figureId: 'fig-1',
         figureNumber: 1,
-        artifact: { ref: artifactRef, artifactDigest, resource: revisionRef() },
+        artifact: { ref: artifactRef, artifactDigest, resource: revisionRef('4') },
         sources: {
-          input: sourceRef('figure-sources/input.json', svgSha),
-          geometry: sourceRef('figure-sources/geometry.json', svgSha),
-          svg: sourceRef('figure-sources/figure.svg', svgSha),
+          input: sourceRef('figure-sources/input.json', svgSha, '5'),
+          geometry: sourceRef('figure-sources/geometry.json', svgSha, '6'),
+          svg: sourceRef('figure-sources/figure.svg', svgSha, '7'),
         },
       },
       {
         figureId: 'fig-2',
         figureNumber: 2,
         panelSuffix: 'A',
-        artifact: { ref: artifactRef, artifactDigest, resource: revisionRef() },
+        artifact: { ref: artifactRef, artifactDigest, resource: revisionRef('8') },
         sources: {
-          input: sourceRef('figure-sources/input.json', svgSha),
-          geometry: sourceRef('figure-sources/geometry.json', svgSha),
-          svg: sourceRef('figure-sources/figure.svg', svgSha),
-          specification: sourceRef('figure-sources/spec.md', svgSha),
+          input: sourceRef('figure-sources/input.json', svgSha, '9'),
+          geometry: sourceRef('figure-sources/geometry.json', svgSha, 'a'),
+          svg: sourceRef('figure-sources/figure.svg', svgSha, 'b'),
+          specification: sourceRef('figure-sources/spec.md', svgSha, 'c'),
         },
       },
     ],
@@ -109,15 +107,15 @@ function returnFixture() {
     handoffId,
     matterId,
     projectId,
-    baseProjection: revisionRef(),
-    returnProjection: revisionRef(),
+    baseProjection: revisionRef('3'),
+    returnProjection: revisionRef('3'),
     baseDrafts: {
-      claimsDraft: revisionRef(),
-      specificationDraft: revisionRef(),
+      claimsDraft: revisionRef('1'),
+      specificationDraft: revisionRef('2'),
     },
     returnedDrafts: {
-      claimsDraft: revisionRef(),
-      specificationDraft: revisionRef(),
+      claimsDraft: revisionRef('1'),
+      specificationDraft: revisionRef('2'),
     },
     changes: [changeFixture()],
     requiresDraftReview: true,
@@ -193,6 +191,26 @@ describe('application project and handoff contracts', () => {
     const missingAbstract = handoffFixture()
     missingAbstract.abstractFigureNumber = 9
     expect(() => validateFigureWorkbenchHandoff(missingAbstract)).toThrow(/abstractFigureNumber/)
+  })
+
+  it('rejects one resource revision reused across draft roles or figure inputs', () => {
+    const sharedDraft = handoffFixture()
+    sharedDraft.specificationDraft = { ...sharedDraft.claimsDraft }
+    expect(() => validateFigureWorkbenchHandoff(sharedDraft)).toThrow(/specificationDraft\.resourceId/)
+
+    const sharedFigure = handoffFixture()
+    firstHandoffFigure(sharedFigure).artifact.resource = { ...sharedFigure.claimsDraft }
+    expect(() => validateFigureWorkbenchHandoff(sharedFigure)).toThrow(/artifact\.resource\.resourceId/)
+
+    const sharedSource = handoffFixture()
+    firstHandoffFigure(sharedSource).sources.input.resource = {
+      ...firstHandoffFigure(sharedSource).artifact.resource,
+    }
+    expect(() => validateFigureWorkbenchHandoff(sharedSource)).toThrow(/sources\.input\.resource\.resourceId/)
+
+    const sharedReturnDraft = returnFixture()
+    sharedReturnDraft.baseDrafts.specificationDraft = { ...sharedReturnDraft.baseDrafts.claimsDraft }
+    expect(() => validateFigureWorkbenchReturn(sharedReturnDraft)).toThrow(/baseDrafts\.specificationDraft\.resourceId/)
   })
 
   it('rejects malformed ids, digests, refs, and unknown fields', () => {
@@ -281,7 +299,7 @@ describe('application project and handoff contracts', () => {
   it('accepts optional handoff fields and rejects unsafe compatibility values', () => {
     const optional = {
       ...handoffFixture(),
-      abstractDraft: revisionRef(),
+      abstractDraft: revisionRef('d'),
       supersedesHandoffId: `handoff_${'9'.repeat(32)}`,
     }
     Reflect.deleteProperty(optional, 'abstractFigureNumber')

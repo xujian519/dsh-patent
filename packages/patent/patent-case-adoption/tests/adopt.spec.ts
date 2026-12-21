@@ -8,6 +8,7 @@ import PatentCase from '@deepseek-ai/dsh-patent-case'
 import type { CaseRecord, DomainCaseRecord, JsonObject, PatentCaseProjection, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { canonicalDigest, canonicalizeJson, type Digest } from '@deepseek-ai/dsh-patent-case/protocol'
+import { APPLICATION_PROJECT_CAPABILITY } from '@deepseek-ai/dsh-patent-core'
 import {
   adoptLegacyCandidate,
   scanLegacyWorkspace,
@@ -393,6 +394,67 @@ describe('confirmed legacy adoption commit', () => {
     const beforeThird = await snapshotTree(packageRoot)
     await expect(adoptLegacyCandidate(service, thirdRequest)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     expect(await snapshotTree(packageRoot)).toEqual(beforeThird)
+  })
+
+  it('replays adoption inspection after a capability-bearing application commit', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const writer = createCaseHostWriter(service)
+    const operationId = service.createId('operation')
+    const started = await service.beginOperation({
+      operationId,
+      requestDigest: canonicalDigest({ operationId, action: 'project.fixture' }),
+      matterId: request.matterId,
+      projectId: null,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'project.fixture',
+    })
+    const producerRecord = {
+      kind: 'service' as const,
+      id: producer.id,
+      version: producer.version,
+      actorName: producer.actorName,
+      actorId: started.context.principal.actorId,
+      deviceId: started.context.principal.deviceId,
+    }
+    const written = await writer.putCaseRecord(started.context, workspace, {
+      schemaVersion: 1,
+      kind: 'patent.application.project',
+      createdAt: fixedCreatedAt,
+      producer: producerRecord,
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+      body: {
+        schemaVersion: 1,
+        projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        title: '接管后的项目',
+        applicationType: 'invention',
+      },
+    }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+    await writer.publishCaseCommit(started.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.commit',
+      createdAt: fixedCreatedAt,
+      producer: producerRecord,
+      body: {
+        operationId: started.context.operationId,
+        parentCommitIds: [first.commitId],
+        revisions: [],
+        recordRefs: [written.digest],
+        restrictionGeneration: 0,
+      },
+    }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+
+    await expect(adoptLegacyCandidate(service, request)).resolves.toEqual({
+      status: 'replayed',
+      matterId: request.matterId,
+      operationId: request.operationId,
+      commitId: first.commitId,
+    })
   })
 
   it('resumes an intent that already wrote its bootstrap and keeps its timestamp', async () => {

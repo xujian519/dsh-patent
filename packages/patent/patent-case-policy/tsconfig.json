@@ -40,6 +40,9 @@
     },
     {
       "path": "../patent-case"
+    },
+    {
+      "path": "../patent-core"
     }
   ]
 }

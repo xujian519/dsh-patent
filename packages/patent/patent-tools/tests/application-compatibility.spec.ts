@@ -53,7 +53,7 @@ async function writeRawRecord(
   workspace: string,
   matterId: MatterId,
   record: { readonly kind: string } & Record<string, unknown>,
-): Promise<void> {
+): Promise<Digest> {
   const digest = canonicalDigest(record)
   const directory = join(
     workspace,
@@ -65,6 +65,35 @@ async function writeRawRecord(
   )
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, `${String(digest).slice('sha256:'.length)}.json`), canonicalizeJson(record))
+  return digest
+}
+
+async function writeRawCommit(
+  workspace: string,
+  matterId: MatterId,
+  context: OperationContext,
+  recordRefs: readonly Digest[],
+  parentCommitIds: readonly Digest[] = [],
+  operationId = context.operationId,
+): Promise<Digest> {
+  const record = {
+    schemaVersion: 1,
+    kind: 'case.commit',
+    createdAt,
+    producer: recordProducer(context),
+    body: {
+      operationId,
+      parentCommitIds,
+      revisions: [],
+      recordRefs,
+      restrictionGeneration: 0,
+    },
+  }
+  const digest = canonicalDigest(record)
+  const directory = join(workspace, '_patent-case', 'packages', String(matterId), 'commits')
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, `${digest.slice('sha256:'.length)}.json`), canonicalizeJson(record))
+  return digest
 }
 
 async function createCase(source: 'new' | 'adopted' = 'new') {
@@ -503,20 +532,83 @@ describe('FigureCompatibilityService', () => {
       })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
     }
 
-    await writeRawRecord(workspace, matterId, {
+    const unrelatedOperation = await beginWrite(service, matterId, 'case.revision.invalid')
+    const unrelatedRecord = await writeRawRecord(workspace, matterId, {
       schemaVersion: 1,
       kind: 'case.revision',
     })
+    await writeRawCommit(workspace, matterId, unrelatedOperation.context, [unrelatedRecord])
     expect(await compatibilityService(service, workspace).readFigureCompatibility(matterId)).toBeUndefined()
 
     const invalidCompatibility = await createCase('adopted')
-    await writeRawRecord(invalidCompatibility.workspace, invalidCompatibility.matterId, {
+    const invalidOperation = await beginWrite(
+      invalidCompatibility.service,
+      invalidCompatibility.matterId,
+      'figure.compatibility.invalid',
+    )
+    const invalidRecord = await writeRawRecord(invalidCompatibility.workspace, invalidCompatibility.matterId, {
       schemaVersion: 1,
       kind: FIGURE_COMPATIBILITY_RECORD_TYPE,
     })
+    await writeRawCommit(
+      invalidCompatibility.workspace,
+      invalidCompatibility.matterId,
+      invalidOperation.context,
+      [invalidRecord],
+    )
     await expect(compatibilityService(invalidCompatibility.service, invalidCompatibility.workspace)
       .readFigureCompatibility(invalidCompatibility.matterId))
       .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('ignores an uncommitted compatibility record until a commit publishes the identity', async () => {
+    const { service, writer, workspace, matterId } = await createCase('adopted')
+    const operation = await beginWrite(service, matterId, 'figure.compatibility.uncommitted')
+    await writer.putCaseRecord(operation.context, workspace, {
+      schemaVersion: 1,
+      kind: FIGURE_COMPATIBILITY_RECORD_TYPE,
+      createdAt,
+      producer: recordProducer(operation.context),
+      requires: [FIGURE_COMPATIBILITY_CAPABILITY],
+      body: { schemaVersion: 1, legacyCaseId: 'uncommitted-case', origin: 'legacy-artifact' },
+    }, APPLICATION_CASE_READ_OPTIONS)
+
+    const compatibility = compatibilityService(service, workspace)
+    expect(await compatibility.readFigureCompatibility(matterId)).toBeUndefined()
+    const recorded = await compatibility.ensureFigureCompatibility({
+      operationId: service.createId('operation'),
+      matterId,
+    })
+    expect(recorded).toMatchObject({
+      status: 'recorded',
+      compatibility: { legacyCaseId: String(matterId), origin: 'matter-identity' },
+    })
+    expect(await compatibility.readFigureCompatibility(matterId)).toEqual(recorded.compatibility)
+  })
+
+  it('rejects an operation id already bound to a different published commit', async () => {
+    const { service, workspace, matterId } = await createCase()
+    const compatibility = compatibilityService(service, workspace)
+    const recorded = await compatibility.ensureFigureCompatibility({
+      operationId: service.createId('operation'),
+      matterId,
+    })
+    const foreignOperationId = service.createId('operation')
+    const producerOperation = await beginWrite(service, matterId, 'figure.compatibility.producer')
+    await writeRawCommit(
+      workspace,
+      matterId,
+      producerOperation.context,
+      [canonicalDigest({ foreign: true })],
+      [recorded.commitId as Digest],
+      foreignOperationId,
+    )
+
+    await expect(compatibility.ensureFigureCompatibility({
+      operationId: foreignOperationId,
+      matterId,
+    })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+    expect(await compatibility.readFigureCompatibility(matterId)).toEqual(recorded.compatibility)
   })
 
   it('ignores revisions that belong to other resources while diagnosing a headless shared projection', async () => {

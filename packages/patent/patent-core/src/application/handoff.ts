@@ -39,6 +39,11 @@ export const APPLICATION_PROJECT_CAPABILITY = 'patent.application.project.v1' as
 export const FIGURE_COMPATIBILITY_RECORD_TYPE = 'patent.figure.compatibility' as const
 /** Capability required to read and write compatibility records. */
 export const FIGURE_COMPATIBILITY_CAPABILITY = 'patent.figure.compatibility.v1' as const
+/** Case-record capabilities understood together by managed application hosts. */
+export const APPLICATION_CASE_CAPABILITIES = [
+  APPLICATION_PROJECT_CAPABILITY,
+  FIGURE_COMPATIBILITY_CAPABILITY,
+] as const
 /** Domain type of the workbench compatibility projection resource. */
 export const FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE = 'patent.figure.workbench' as const
 /** Domain record type for a figure-workbench handoff. */
@@ -390,6 +395,18 @@ function expectRoleArray(value: unknown, path: string, code: ContractCode): read
   return roles
 }
 
+function assertDistinctResourceSlots(
+  slots: readonly { readonly path: string; readonly ref: CaseResourceRevisionRef }[],
+  code: ContractCode,
+): void {
+  const seen = new Set<string>()
+  for (const slot of slots) {
+    const resourceId = String(slot.ref.resourceId)
+    if (seen.has(resourceId)) reject(code, slot.path, '不得与其他角色复用同一资源')
+    seen.add(resourceId)
+  }
+}
+
 function validateDraftSnapshot(
   value: unknown,
   path: string,
@@ -402,11 +419,17 @@ function validateDraftSnapshot(
   const abstractDraft = record['abstractDraft'] === undefined
     ? undefined
     : validateCaseResourceRevisionRef(record['abstractDraft'], `${path}.abstractDraft`)
-  return {
+  const snapshot: FigureDraftSnapshot = {
     claimsDraft,
     specificationDraft,
     ...(abstractDraft === undefined ? {} : { abstractDraft }),
   }
+  assertDistinctResourceSlots([
+    { path: `${path}.claimsDraft.resourceId`, ref: claimsDraft },
+    { path: `${path}.specificationDraft.resourceId`, ref: specificationDraft },
+    ...(abstractDraft === undefined ? [] : [{ path: `${path}.abstractDraft.resourceId`, ref: abstractDraft }]),
+  ], code)
+  return snapshot
 }
 
 function validateFigureArtifactVersionRef(
@@ -583,6 +606,26 @@ export function validateFigureWorkbenchHandoff(value: unknown): FigureWorkbenchH
     if (figureKeys.has(key)) reject(code, `handoff.figures[${String(index)}]`, 'figureNumber 与 panelSuffix 不得重复')
     figureKeys.add(key)
   }
+  assertDistinctResourceSlots([
+    { path: 'handoff.drafts.claimsDraft.resourceId', ref: drafts.claimsDraft },
+    { path: 'handoff.drafts.specificationDraft.resourceId', ref: drafts.specificationDraft },
+    ...(drafts.abstractDraft === undefined
+      ? []
+      : [{ path: 'handoff.drafts.abstractDraft.resourceId', ref: drafts.abstractDraft }]),
+    { path: 'handoff.baseProjection.resourceId', ref: baseProjection },
+    ...figures.flatMap((figure, index) => [
+      { path: `handoff.figures[${String(index)}].artifact.resource.resourceId`, ref: figure.artifact.resource },
+      { path: `handoff.figures[${String(index)}].sources.input.resource.resourceId`, ref: figure.sources.input.resource },
+      { path: `handoff.figures[${String(index)}].sources.geometry.resource.resourceId`, ref: figure.sources.geometry.resource },
+      { path: `handoff.figures[${String(index)}].sources.svg.resource.resourceId`, ref: figure.sources.svg.resource },
+      ...(figure.sources.specification === undefined
+        ? []
+        : [{
+          path: `handoff.figures[${String(index)}].sources.specification.resource.resourceId`,
+          ref: figure.sources.specification.resource,
+        }]),
+    ]),
+  ], code)
   const abstractFigureNumber = record['abstractFigureNumber'] === undefined
     ? undefined
     : expectPositiveInteger(record['abstractFigureNumber'], 'handoff.abstractFigureNumber', code)

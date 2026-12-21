@@ -33,6 +33,8 @@ import {
   asRecordInvalidError,
   assertCaseToolProducer,
   linearCaseCommitHeads,
+  publishedCommitForOperation,
+  publishedCommitRecordRefs,
   serviceProducer,
 } from './managed-records.ts'
 
@@ -85,20 +87,21 @@ function validateProjectInput(
 
 function projectRecordsOf(projection: PatentCaseProjection): readonly ProjectRecord[] {
   const records: ProjectRecord[] = []
+  const committed = publishedCommitRecordRefs(projection)
   for (const state of projection.records) {
     if (state.status === 'invalid') {
-      if (state.kind === APPLICATION_PROJECT_RECORD_TYPE) {
+      if (state.kind === APPLICATION_PROJECT_RECORD_TYPE && committed.has(state.id)) {
         throw new PatentCaseProtocolError('RECORD_INVALID', `项目记录无效：${state.message}`)
       }
       continue
     }
     if (state.status === 'unsupported') {
-      if (state.kind === APPLICATION_PROJECT_RECORD_TYPE) {
+      if (state.kind === APPLICATION_PROJECT_RECORD_TYPE && committed.has(state.id)) {
         throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', `项目记录需要未支持的能力：${state.message}`)
       }
       continue
     }
-    if (state.record.kind !== APPLICATION_PROJECT_RECORD_TYPE) continue
+    if (state.record.kind !== APPLICATION_PROJECT_RECORD_TYPE || !committed.has(state.id)) continue
     let project: ApplicationProject
     try {
       project = validateApplicationProject(state.record.body)
@@ -130,12 +133,14 @@ function findProjectRecord(projection: PatentCaseProjection, projectId: ProjectI
 
 function unregisteredProjectIdsOf(projection: PatentCaseProjection): readonly ProjectId[] {
   const registered = new Set(projectRecordsOf(projection).map(record => String(record.project.projectId)))
+  const committed = publishedCommitRecordRefs(projection)
   const unregistered = new Map<string, ProjectId>()
-  for (const resource of projection.resources) {
-    if (resource.scope !== 'project') continue
-    const projectId = resource.projectId
-    /* v8 ignore next -- patent-case validates projectId on every project-scoped resource. */
-    if (projectId === undefined) continue
+  for (const state of projection.records) {
+    if (state.status !== 'valid'
+      || state.record.kind !== 'case.resource'
+      || !committed.has(state.id)
+      || state.record.body.scope !== 'project') continue
+    const projectId = state.record.body.projectId
     const key = String(projectId)
     if (!registered.has(key)) unregistered.set(key, projectId)
   }
@@ -256,14 +261,17 @@ export class ApplicationProjectService {
       restrictionGeneration: projection.restrictionGeneration,
       action: mode === 'create' ? 'application.project.create' : 'application.project.adopt',
     })
-    const existingCommit = projection.records.find(state => state.status === 'valid'
-      && state.record.kind === 'case.commit'
-      && state.record.body.operationId === request.operationId)
+    const existingCommit = publishedCommitForOperation(projection, request.operationId)
     if (existingCommit !== undefined) {
       if (existing === undefined) {
         throw new PatentCaseProtocolError('RECORD_INVALID', '重放的项目操作已提交，但案件缺少项目元数据')
       }
-      return { status: 'replayed', project: existing.project, commitId: existingCommit.id as Digest }
+      if (existingCommit.revisions.length !== 0
+        || existingCommit.recordRefs.length !== 1
+        || String(existingCommit.recordRefs[0]) !== String(existing.id)) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
+      }
+      return { status: 'replayed', project: existing.project, commitId: existingCommit.id }
     }
     if (started.status === 'replayed' && await this.patentCase.readOperationResult(started.context) !== undefined) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '重放的项目操作已有结果，但案件缺少对应提交')

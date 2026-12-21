@@ -5,6 +5,7 @@ import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import { FILES_API_TIMEOUT, type DeepSeekFileStore, type DeepSeekFileConnection, type DeepSeekFilePolicy, type FileRequestBackoff } from './file-store.ts'
 import type { DeepSeekFileId } from './file-id.ts'
+import type { LlmRequestAdmission } from '@deepseek-ai/dsh-llm'
 
 /** Position of an image occurrence in the request's conversation messages. */
 interface ImageWireLocation {
@@ -103,6 +104,7 @@ export class RequestFiles {
     private readonly policy: DeepSeekFilePolicy,
     private readonly signal: AbortSignal,
     private readonly activity: () => void,
+    private readonly beforeRetry?: LlmRequestAdmission,
   ) {}
 
   /** Reset occurrence tracking before serializing the next HTTP attempt. */
@@ -124,7 +126,14 @@ export class RequestFiles {
         if (signal.aborted) return
         using limit = deadline(signal, this.policy.uploadTimeoutMs, FILES_API_TIMEOUT)
         try {
-          const result = await this.files.ensureUploaded(version, this.connection, this.policy, limit.signal, this.backoff)
+          const result = await this.files.ensureUploaded(
+            version,
+            this.connection,
+            this.policy,
+            limit.signal,
+            this.backoff,
+            ...this.beforeRetry === undefined ? [] : [this.beforeRetry],
+          )
           ids.set(id, result.record.fileId)
         } catch (error) {
           batch.abort(new FileResolutionFailure(error))

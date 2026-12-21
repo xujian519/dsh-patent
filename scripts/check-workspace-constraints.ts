@@ -206,6 +206,9 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // engine and review faces are separate bundles over the same modules, and
   // shared modules land in a hashed chunk.
   '@deepseek-ai/dsh-patent-tools': ['lib/figure.js', 'lib/figure/engine.js', 'lib/figure/checks.js', 'lib/shared-*.js'],
+  // The case package exposes the protocol and host-writer entries beside the
+  // service entry; shared canonical and validation modules land in hashed chunks.
+  '@deepseek-ai/dsh-patent-case': ['lib/protocol.js', 'lib/host.js', 'lib/shared-*.js'],
   // The video preset resolves its six skills from this package's own location,
   // and the operator guides ship beside the preset declaration.
   '@deepseek-ai/dsh-video-bundle': ['presets/video.md', 'presets/video.zh.md', 'skills'],

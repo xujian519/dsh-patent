@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -12,9 +13,10 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import type { CaseId, ComponentId, FigureId } from '@deepseek-ai/dsh-patent-core'
+import type { CaseId, ComponentId, DrawingArtifact, FigureId } from '@deepseek-ai/dsh-patent-core'
 import { canonicalJson } from '@deepseek-ai/dsh-patent-core'
 import {
+  createScopedApprovalReceiptVerifier,
   getArtifact,
   putContentAddressed,
   readApprovalReceipt,
@@ -26,6 +28,7 @@ import { figurePlanDigest } from '../src/figure/plan.ts'
 import type { FigurePlanDraft } from '../src/figure/plan.ts'
 import { createRecordFigureReviewTool } from '../src/tool/record-figure-review.ts'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+import { createMemoryFigurePort, seedManagedPdirArtifact } from './managed-scope-fixture.ts'
 
 afterEach(disposeTrackedContexts)
 
@@ -985,6 +988,254 @@ describe('record_figure_review', () => {
       })
       expect(result.isError).toBe(true)
       expect(text(result)).toContain('artifactDigest')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('record_figure_review managed scope', () => {
+  const notAssessed = { status: 'not_assessed' as const, findings: [], assessmentIssues: [], summary: '未评估' }
+  const checks = {
+    renderCheck: notAssessed,
+    annotationCheck: notAssessed,
+    analysisComparison: notAssessed,
+    reproducibilityCheck: notAssessed,
+    evidenceCheck: { ...notAssessed, objects: [] },
+  }
+
+  function acceptanceFor(artifact: DrawingArtifact) {
+    return buildFigureAcceptanceFile({
+      artifact,
+      checks,
+      generatedBy: { tool: 'verify_patent_figure', version: '1' },
+    })
+  }
+
+  it('signs a plan approval into the managed port and records the exact digest candidate', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: 'figure.review', restrictionGeneration: 3 })
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => approvalOf('allowed-once'),
+      resolveManagedScope: async () => scope,
+      now: () => new Date('2026-12-20T08:00:00.000Z'),
+    })
+    const plan: FigurePlanDraft = {
+      version: 1,
+      caseId: brandString<CaseId>(String(scope.matterId)),
+      applicationType: 'invention',
+      items: [{
+        figureNumber: 1,
+        typeId: 'mechanical.section',
+        purpose: '表示壳体装配关系',
+        components: ['housing' as ComponentId],
+        views: [{ kind: 'section', name: 'A-A' }],
+        rationale: '权利要求需要剖面表达',
+      }],
+      excluded: [{ typeId: 'appearance.view', reason: '不保护外观' }],
+    }
+    const result = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('rf-managed-plan'),
+      name: 'record_figure_review',
+      agent,
+      arguments: { case_id: String(scope.matterId), scope: 'figure-plan', plan },
+    })
+    expect(result.isError).toBe(false)
+    const value = (result as { value: { receipt_ref: string; plan_digest?: string } }).value
+    expect(value.plan_digest).toBe(figurePlanDigest(plan))
+    await expect(port.artifacts.getArtifact(value.receipt_ref)).resolves.toBeDefined()
+    expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([value.receipt_ref, value.plan_digest])
+  })
+
+  it('updates a managed acceptance ref and verifies the signed delivery receipt through the scope', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: 'figure.review' })
+    const svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"></svg>'
+    const seeded = await seedManagedPdirArtifact(port, scope, svgText)
+    const acceptance = acceptanceFor(seeded.artifact)
+    const original = await scope.artifacts.putContentAddressed('figure_acceptance', canonicalJson(acceptance))
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => approvalOf('allowed-once'),
+      resolveManagedScope: async () => scope,
+      now: () => new Date('2026-12-20T08:00:00.000Z'),
+    })
+    const result = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('rf-managed-delivery'),
+      name: 'record_figure_review',
+      agent,
+      arguments: {
+        case_id: String(scope.matterId),
+        scope: 'figure-delivery',
+        artifact_digest: seeded.artifactDigest,
+        semantic_digest: hex('a'),
+        delivered_svg_sha256: seeded.svgSha256,
+        acceptance_ref: original.ref,
+        figure_number: 1,
+        note: '交付已确认',
+      },
+    })
+    expect(result.isError).toBe(false)
+    const value = (result as {
+      value: { receipt_ref: string; acceptance: { ref: string; approvalReceiptRef: string } }
+    }).value
+    expect(value.acceptance.approvalReceiptRef).toBe(value.receipt_ref)
+    expect(value.acceptance.ref).not.toBe(original.ref)
+    const updated = parseFigureAcceptanceJson((await port.artifacts.getArtifact(value.acceptance.ref)).text)
+    expect(updated.figures[0]?.manualReview).toMatchObject({
+      status: 'approved',
+      approvalReceiptRef: value.receipt_ref,
+    })
+    expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([
+      value.receipt_ref,
+      seeded.artifactDigest,
+      hex('a'),
+      seeded.svgSha256,
+      original.ref,
+      value.acceptance.ref,
+    ])
+    const verifier = createScopedApprovalReceiptVerifier(port.artifacts, {
+      trustedIssuers: ['dsh-host'],
+      signatureKey: TEST_KEY,
+    })
+    await expect(verifier.verify({
+      caseDir: '/unused',
+      receiptRef: value.receipt_ref,
+      caseId: brandString<CaseId>(String(scope.matterId)),
+      expected: {
+        scope: 'figure-delivery',
+        artifactDigest: seeded.artifactDigest,
+        semanticDigest: hex('a'),
+        deliveredSvgSha256: seeded.svgSha256,
+      },
+    })).resolves.toMatchObject({ decision: 'approved', issuer: 'dsh-host' })
+  })
+
+  it.each([
+    { scope: 'figure-semantic', field: 'semantic_digest', value: hex('b') },
+    { scope: 'evidence-confirmation', field: 'evidence_digest', value: hex('c') },
+    { scope: 'filing-formal', field: 'draft_digest', value: `sha256:${hex('d')}` },
+  ] as const)('records a managed $scope receipt with its bound digest', async ({ scope: reviewScope, field, value: digest }) => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: `figure.${reviewScope}` })
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => approvalOf('allowed-once'),
+      resolveManagedScope: async () => scope,
+    })
+    const result = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId(`rf-managed-${reviewScope}`),
+      name: 'record_figure_review',
+      agent,
+      arguments: { case_id: String(scope.matterId), scope: reviewScope, [field]: digest },
+    })
+    expect(result.isError).toBe(false)
+    const receiptRef = (result as { value: { receipt_ref: string } }).value.receipt_ref
+    expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([receiptRef, digest])
+  })
+
+  it('rejects a mismatched matter or readable copy path before asking for approval', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor()
+    let prompts = 0
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => ({
+        policyOf: () => 'ask' as const,
+        request: async () => {
+          prompts += 1
+          return 'allowed-once'
+        },
+      }),
+      resolveManagedScope: async () => scope,
+    })
+    const mismatch = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('rf-managed-mismatch'),
+      name: 'record_figure_review',
+      agent,
+      arguments: {
+        case_id: 'matter_ffffffffffffffffffffffffffffffff',
+        scope: 'figure-semantic',
+        semantic_digest: hex('b'),
+      },
+    })
+    expect(mismatch.isError).toBe(true)
+    expect(text(mismatch)).toContain('不一致')
+    const copy = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('rf-managed-copy'),
+      name: 'record_figure_review',
+      agent,
+      arguments: {
+        case_id: String(scope.matterId),
+        scope: 'figure-delivery',
+        artifact_digest: hex('1'),
+        semantic_digest: hex('2'),
+        delivered_svg_sha256: hex('3'),
+        acceptance_out: 'copy.json',
+      },
+    })
+    expect(copy.isError).toBe(true)
+    expect(text(copy)).toContain('acceptance_ref')
+    expect(prompts).toBe(0)
+    expect(port.candidateCalls).toEqual([])
+  })
+
+  it('records a managed delivery receipt without updating an acceptance record', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: 'figure.delivery' })
+    const ctx = await ctxWith({
+      issuer: 'dsh-host',
+      approval: () => approvalOf('allowed-once'),
+      resolveManagedScope: async () => scope,
+    })
+    const result = await executeToolFixture(ctx, {
+      signal,
+      callId: ToolCallId('rf-managed-delivery-only'),
+      name: 'record_figure_review',
+      agent,
+      arguments: {
+        case_id: String(scope.matterId),
+        scope: 'figure-delivery',
+        artifact_digest: hex('1'),
+        semantic_digest: hex('2'),
+        delivered_svg_sha256: hex('3'),
+      },
+    })
+    expect(result.isError).toBe(false)
+    const value = (result as { value: { receipt_ref: string; acceptance?: unknown } }).value
+    expect(value.acceptance).toBeUndefined()
+    expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([
+      value.receipt_ref,
+      hex('1'),
+      hex('2'),
+      hex('3'),
+    ])
+  })
+
+  it('uses the legacy path when an installed scope resolver reports no managed binding', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-unbound-'))
+    const ctx = await ctxWith({
+      cwd: caseDir,
+      issuer: 'dsh-host',
+      approval: () => approvalOf('allowed-once'),
+      resolveManagedScope: async () => undefined,
+    })
+    try {
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('rf-unbound-plan'),
+        name: 'record_figure_review',
+        agent,
+        arguments: { case_id: caseDir, scope: 'figure-plan', plan: planFixture(caseDir) },
+      })
+      expect(result.isError).toBe(false)
+      expect(storedReceiptRef(caseDir)).toMatch(/^figure_review@/u)
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

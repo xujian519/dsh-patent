@@ -59,6 +59,7 @@ export const LLM_FAILURE_CODES = {
   QUOTA: { retryChoice: true },
   RATE_LIMIT: { retryChoice: true },
   REGISTRATION_DISPOSED: {},
+  REQUEST_BLOCKED: {},
   REQUEST_EXTENSION: {},
   REQUEST_HEADERS: {},
   SERVER: { retryChoice: true },

@@ -51,6 +51,8 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:llm/retry` | event | `fb0e3ac0685d9c9305f1a83386c6c4b62305df43539602dfbfdf6d0ebfe36450` | [`{ type: "llm/retry" }`](#persistence-type-sha256-fb0e3ac0685d9c9305f1a83386c6c4b62305df43539602dfbfdf6d0ebfe36450) |
 | `event:llm/retry-started` | event | `48e5c9861f16ac07e78cb7b5ae9dabdf7bb85c58baed5a51b4ad275050ea58e3` | [`{ type: "llm/retry-started" }`](#persistence-type-sha256-48e5c9861f16ac07e78cb7b5ae9dabdf7bb85c58baed5a51b4ad275050ea58e3) |
 | `event:model/selection` | event | `35203ba7ad5ef6f97d556b85df20ae98f04f09c65748cecdf8eefdb8b6405ffc` | [`{ type: "model/selection" }`](#persistence-type-sha256-35203ba7ad5ef6f97d556b85df20ae98f04f09c65748cecdf8eefdb8b6405ffc) |
+| `event:patent-case/external-change` | event | `8252bbdebc970752afa453a19c152b1ea307f2b88e2e65f55b51664cd034b6e1` | [`{ type: "patent-case/external-change" }`](#persistence-type-sha256-8252bbdebc970752afa453a19c152b1ea307f2b88e2e65f55b51664cd034b6e1) |
+| `event:patent-case/session-binding` | event | `4435351cd01f27bd23af69527d26e18543c959e4d318c1a9ecccf674b5fa836b` | [`{ type: "patent-case/session-binding" }`](#persistence-type-sha256-4435351cd01f27bd23af69527d26e18543c959e4d318c1a9ecccf674b5fa836b) |
 | `event:patent-teams/member-added` | event | `f12d2b6080a4b7dee55ebea0fdea0070909b7e5976cd6e022e72a28fd97ffe18` | [`{ type: "patent-teams/member-added" }`](#persistence-type-sha256-f12d2b6080a4b7dee55ebea0fdea0070909b7e5976cd6e022e72a28fd97ffe18) |
 | `event:patent-teams/member-removed` | event | `3b2f4b5d180cf4afa508cbc700d078341e4847611ecc60b80f6a9486a20e000a` | [`{ type: "patent-teams/member-removed" }`](#persistence-type-sha256-3b2f4b5d180cf4afa508cbc700d078341e4847611ecc60b80f6a9486a20e000a) |
 | `event:patent-teams/message-sent` | event | `f7952fb11e7169b6558dd1b2dfb976b9ae100d3b202492c99a12f3f6c863d4d3` | [`{ type: "patent-teams/message-sent" }`](#persistence-type-sha256-f7952fb11e7169b6558dd1b2dfb976b9ae100d3b202492c99a12f3f6c863d4d3) |
@@ -887,6 +889,30 @@ Source: [`packages/patent/patent-workflow/src/types.ts`](../packages/patent/pate
 ```
 
 Source: [`packages/patent/patent-workflow/src/types.ts`](../packages/patent/patent-workflow/src/types.ts)
+
+### `patent-case/*`
+
+<a id="patent-caseexternal-change--log-only"></a>
+
+#### `patent-case/external-change` — log-only
+
+```ts persistence-catalog
+/** One successful ordinary file-tool change that awaits explicit case adoption as a candidate. */
+'patent-case/external-change': SessionExternalChange
+```
+
+Source: [`packages/patent/patent-case-policy/src/types.ts`](../packages/patent/patent-case-policy/src/types.ts)
+
+<a id="patent-casesession-binding--log-only"></a>
+
+#### `patent-case/session-binding` — log-only
+
+```ts persistence-catalog
+/** One immutable binding of this Session's model and tool activity to a managed matter. */
+'patent-case/session-binding': SessionCaseBinding
+```
+
+Source: [`packages/patent/patent-case-policy/src/types.ts`](../packages/patent/patent-case-policy/src/types.ts)
 
 ### `patent-teams/*`
 
@@ -3204,6 +3230,22 @@ SHA-256: `e6411b09c1d982f789bf741ca74e2bea69df56029847f86a6148e722039ee732`
 SHA-256: `182c443f17e9b064447d546cdeab903c9dfab871ac4176d30ad5f74a794b5b25`
 
 `"passed"`
+
+<a id="persistence-type-sha256-becd4d003e54271e3165dfce262a894a46994b15e3cc600b5b4b13c98ae94168"></a>
+
+### `"patent-case/external-change"`
+
+SHA-256: `becd4d003e54271e3165dfce262a894a46994b15e3cc600b5b4b13c98ae94168`
+
+`"patent-case/external-change"`
+
+<a id="persistence-type-sha256-d0dadc4a30a0ed2a0edb932c800561f97b2ef284f553865dda1029387dcb80a6"></a>
+
+### `"patent-case/session-binding"`
+
+SHA-256: `d0dadc4a30a0ed2a0edb932c800561f97b2ef284f553865dda1029387dcb80a6`
+
+`"patent-case/session-binding"`
 
 <a id="persistence-type-sha256-00404c260f07cd0755757591312d293f8d25788b1768ff653d3459b11b57e5af"></a>
 
@@ -7097,6 +7139,43 @@ Sources: [`packages/schedule/schedule/src/types.ts`](../packages/schedule/schedu
 | `operation` | required | `"delete"` |
 | `version` | required | `1` |
 
+<a id="persistence-type-sha256-e9b5b5c297b4e7da3480641af2c785572dc8e3d2c7702e6bf020558f1691f3ab"></a>
+
+<a id="persistence-type-packagespatentpatent-case-policysrctypestssessioncasebinding"></a>
+
+<a id="persistence-type-sessioncasebinding"></a>
+
+### `SessionCaseBinding`
+
+SHA-256: `e9b5b5c297b4e7da3480641af2c785572dc8e3d2c7702e6bf020558f1691f3ab`
+
+Sources: [`packages/patent/patent-case-policy/src/types.ts`](../packages/patent/patent-case-policy/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `matterId` | required | `string` |
+| `schemaVersion` | required | `1` |
+| `workspaceRoot` | required | `string` |
+
+<a id="persistence-type-sha256-1e807e6b156aedacee7e1c0d11dbe031e1854c312942996fe544e2d392fae060"></a>
+
+<a id="persistence-type-packagespatentpatent-case-policysrctypestssessionexternalchange"></a>
+
+<a id="persistence-type-sessionexternalchange"></a>
+
+### `SessionExternalChange`
+
+SHA-256: `1e807e6b156aedacee7e1c0d11dbe031e1854c312942996fe544e2d392fae060`
+
+Sources: [`packages/patent/patent-case-policy/src/types.ts`](../packages/patent/patent-case-policy/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `callId` | required | `string` |
+| `paths` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `schemaVersion` | required | `1` |
+| `tool` | required | `string` |
+
 <a id="persistence-type-sha256-41f2693ae216fdad8259fc0752d88d462a2d2de6f445fcf3694f6f8596d9b2c3"></a>
 
 <a id="persistence-type-packagescoresessionsrctypestssessionheader"></a>
@@ -8136,6 +8215,8 @@ Array of `number`.
 
 <a id="persistence-type-jobid"></a>
 
+<a id="persistence-type-matterid"></a>
+
 <a id="persistence-type-messagefeedbackversion"></a>
 
 <a id="persistence-type-messageid"></a>
@@ -8177,6 +8258,8 @@ Array of `number`.
 <a id="persistence-type-packagesllmllmsrcbrandtsreasoningeffortid"></a>
 
 <a id="persistence-type-packagesllmllmsrcbrandtstoolcallid"></a>
+
+<a id="persistence-type-packagespatentpatent-casesrctypestsmatterid"></a>
 
 <a id="persistence-type-packagespatentpatent-coresrcworkflowplan-typestspatentplanid"></a>
 
@@ -8250,7 +8333,7 @@ Array of `number`.
 
 SHA-256: `4cd48f3e5108bd6ebedf7301c3638839b8b2b9db8dbd493974177fbdeb91a01b`
 
-Sources: [`packages/api/session-controller/src/types.ts`](../packages/api/session-controller/src/types.ts) · [`packages/attachment/attachment/src/brand.ts`](../packages/attachment/attachment/src/brand.ts) · [`packages/compaction/compaction/src/brand.ts`](../packages/compaction/compaction/src/brand.ts) · [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts) · [`packages/core/session/src/types.ts`](../packages/core/session/src/types.ts) · [`packages/experimental/webhook/src/brand.ts`](../packages/experimental/webhook/src/brand.ts) · [`packages/feedback/message-feedback/src/types.ts`](../packages/feedback/message-feedback/src/types.ts) · [`packages/goal/goal/src/types.ts`](../packages/goal/goal/src/types.ts) · [`packages/interaction/action-cards/src/types.ts`](../packages/interaction/action-cards/src/types.ts) · [`packages/interaction/commands/src/brand.ts`](../packages/interaction/commands/src/brand.ts) · [`packages/interaction/user-approval/src/types.ts`](../packages/interaction/user-approval/src/types.ts) · [`packages/jobs/jobs/src/brand.ts`](../packages/jobs/jobs/src/brand.ts) · [`packages/llm/llm-retry/src/brand.ts`](../packages/llm/llm-retry/src/brand.ts) · [`packages/llm/llm/src/brand.ts`](../packages/llm/llm/src/brand.ts) · [`packages/patent/patent-core/src/workflow/plan-types.ts`](../packages/patent/patent-core/src/workflow/plan-types.ts) · [`packages/patent/patent-teams/src/ids.ts`](../packages/patent/patent-teams/src/ids.ts) · [`packages/schedule/schedule/src/types.ts`](../packages/schedule/schedule/src/types.ts) · [`packages/self-evolve/self-evolve/src/brand.ts`](../packages/self-evolve/self-evolve/src/brand.ts) · [`packages/session/session-title/src/types.ts`](../packages/session/session-title/src/types.ts) · [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/api/session-controller/src/types.ts`](../packages/api/session-controller/src/types.ts) · [`packages/attachment/attachment/src/brand.ts`](../packages/attachment/attachment/src/brand.ts) · [`packages/compaction/compaction/src/brand.ts`](../packages/compaction/compaction/src/brand.ts) · [`packages/core/session/src/retired-events.ts`](../packages/core/session/src/retired-events.ts) · [`packages/core/session/src/types.ts`](../packages/core/session/src/types.ts) · [`packages/experimental/webhook/src/brand.ts`](../packages/experimental/webhook/src/brand.ts) · [`packages/feedback/message-feedback/src/types.ts`](../packages/feedback/message-feedback/src/types.ts) · [`packages/goal/goal/src/types.ts`](../packages/goal/goal/src/types.ts) · [`packages/interaction/action-cards/src/types.ts`](../packages/interaction/action-cards/src/types.ts) · [`packages/interaction/commands/src/brand.ts`](../packages/interaction/commands/src/brand.ts) · [`packages/interaction/user-approval/src/types.ts`](../packages/interaction/user-approval/src/types.ts) · [`packages/jobs/jobs/src/brand.ts`](../packages/jobs/jobs/src/brand.ts) · [`packages/llm/llm-retry/src/brand.ts`](../packages/llm/llm-retry/src/brand.ts) · [`packages/llm/llm/src/brand.ts`](../packages/llm/llm/src/brand.ts) · [`packages/patent/patent-case/src/types.ts`](../packages/patent/patent-case/src/types.ts) · [`packages/patent/patent-core/src/workflow/plan-types.ts`](../packages/patent/patent-core/src/workflow/plan-types.ts) · [`packages/patent/patent-teams/src/ids.ts`](../packages/patent/patent-teams/src/ids.ts) · [`packages/schedule/schedule/src/types.ts`](../packages/schedule/schedule/src/types.ts) · [`packages/self-evolve/self-evolve/src/brand.ts`](../packages/self-evolve/self-evolve/src/brand.ts) · [`packages/session/session-title/src/types.ts`](../packages/session/session-title/src/types.ts) · [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
 
 `string`
 
@@ -12215,6 +12298,38 @@ SHA-256: `35203ba7ad5ef6f97d556b85df20ae98f04f09c65748cecdf8eefdb8b6405ffc`
 | `seq` | required | `number` |
 | `time` | required | `number` |
 | `type` | required | `"model/selection"` |
+
+<a id="persistence-type-sha256-8252bbdebc970752afa453a19c152b1ea307f2b88e2e65f55b51664cd034b6e1"></a>
+
+<a id="persistence-type-eventpatent-caseexternal-change"></a>
+
+### `{ type: "patent-case/external-change" }`
+
+SHA-256: `8252bbdebc970752afa453a19c152b1ea307f2b88e2e65f55b51664cd034b6e1`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`SessionExternalChange`](#persistence-type-sha256-1e807e6b156aedacee7e1c0d11dbe031e1854c312942996fe544e2d392fae060) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"patent-case/external-change"` |
+
+<a id="persistence-type-sha256-4435351cd01f27bd23af69527d26e18543c959e4d318c1a9ecccf674b5fa836b"></a>
+
+<a id="persistence-type-eventpatent-casesession-binding"></a>
+
+### `{ type: "patent-case/session-binding" }`
+
+SHA-256: `4435351cd01f27bd23af69527d26e18543c959e4d318c1a9ecccf674b5fa836b`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`SessionCaseBinding`](#persistence-type-sha256-e9b5b5c297b4e7da3480641af2c785572dc8e3d2c7702e6bf020558f1691f3ab) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"patent-case/session-binding"` |
 
 <a id="persistence-type-sha256-f12d2b6080a4b7dee55ebea0fdea0070909b7e5976cd6e022e72a28fd97ffe18"></a>
 

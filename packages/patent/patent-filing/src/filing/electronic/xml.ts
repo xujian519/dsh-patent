@@ -319,6 +319,11 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
   }
 }
 
+/**
+ * Parse one XML document into its element tree while rejecting malformed syntax.
+ * @param input - Complete XML text, optionally prefixed by a byte-order mark.
+ * @returns Parsed document with decoded elements and text nodes.
+ */
 export function parseXmlDocument(input: string): XmlDocument {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input
   const cursor: Cursor = { text, index: 0, lineStarts: lineStartsOf(text) }

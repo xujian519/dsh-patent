@@ -545,6 +545,12 @@ export interface RequestUserInput {
 /** A durable conversation message or a user input used only for one request. */
 export type RequestMessage = Message | RequestUserInput
 
+/** Denial returned by one listener at the final provider-bound model request boundary. */
+export interface LlmRequestDenial {
+  /** Non-retryable denial returned to the caller without dispatching an adapter stream. */
+  readonly failure: LlmFailure & { readonly code: 'REQUEST_BLOCKED' }
+}
+
 /** Logged tool declarations and update identities since the last declaration reset. */
 export interface ToolHistory {
   /** Complete active declarations at the start of this history. */

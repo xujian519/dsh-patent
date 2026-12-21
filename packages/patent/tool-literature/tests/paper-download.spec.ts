@@ -824,8 +824,7 @@ describe('paper_download', () => {
       const result = await executeTool(
         { db: 'fake', id: 'W123', timeoutMs: 20, outputDir: dir },
         {
-          registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' }, url: 'https://record.example/x' }),
-          fetchImpl: failingFetch(403),
+          registry: registryWith({ url: 'https://record.example/x' }),
           extractor,
         },
       )

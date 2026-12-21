@@ -1604,7 +1604,7 @@ describe('cancellation and integration teardown', () => {
     { outcome: 'deny', expected: { info: { code: TOOL_ABORTED_BEFORE_DISPATCH } } },
     {
       outcome: 'failure',
-      expected: { message: 'Auto review of tool "probe" failed; its body was not executed: auto-review: reviewer ended with aborted UNKNOWN: provider failed after cancellation' },
+      expected: { message: 'Auto review of tool "probe" failed; its body was not executed: auto-review: reviewer ended with aborted ABORTED: provider failed after cancellation' },
     },
   ] as const)('preserves caller-cancellation priority after a late $outcome', async ({ outcome, expected }) => {
     const entered = Promise.withResolvers<undefined>()

@@ -4,6 +4,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   bindTypertRemote,
+  ensureInvocationAccessor,
   TypertRemoteService,
   Remote,
   RemoteScope,
@@ -301,6 +302,15 @@ describe('typert-protocol Remote declarations', () => {
     expect(Object.hasOwn(root.reflect.props, 'invocation')).toBe(true)
     expect(root.invocation).toBeUndefined()
     expect((root.get('plain') as Plain).typertRemote.namespace).toBe('plain')
+  })
+
+  it('lets a host service install the invocation accessor without a Remote binding', async () => {
+    const root = new Context()
+    expect(Object.hasOwn(root.reflect.props, 'invocation')).toBe(false)
+    ensureInvocationAccessor(root)
+    expect(root.invocation).toBeUndefined()
+    expect(Object.hasOwn(root.reflect.props, 'invocation')).toBe(true)
+    await root.fiber.dispose()
   })
 
   it('rejects malformed decorator calls and targets', () => {

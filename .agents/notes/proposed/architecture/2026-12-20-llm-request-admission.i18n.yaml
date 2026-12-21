@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-20-llm-request-admission.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-12-20-llm-request-admission.md
+/agent-note-admission-checks-before-every-model-attempt:
+  en: f73c933a6832c786
+  zh: d43fc8a96cbba3ba
+/agent-note-admission-checks-before-every-model-attempt/problem:
+  en: d70a0a8a35ba7a5e
+  zh: d8ea1b87e9d2a12d
+/agent-note-admission-checks-before-every-model-attempt/proposal:
+  en: f5fc784dafd6ea0d
+  zh: d5e7ff098d687f7b
+/agent-note-admission-checks-before-every-model-attempt/alternatives-considered:
+  en: ee09fa9b5fdab414
+  zh: 64951768f2ad57a4
+/agent-note-admission-checks-before-every-model-attempt/acceptance-criteria:
+  en: 42f785f22898a3a0
+  zh: b35c947f78dc0e55
+/agent-note-admission-checks-before-every-model-attempt/risks:
+  en: d4986b0d36bcf9e7
+  zh: 93bf5830c4a5a8d2

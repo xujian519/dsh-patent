@@ -49,6 +49,8 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'llm/retry',
   'llm/retry-started',
   'model/selection',
+  'patent-case/external-change',
+  'patent-case/session-binding',
   'patent-teams/member-added',
   'patent-teams/member-removed',
   'patent-teams/message-sent',

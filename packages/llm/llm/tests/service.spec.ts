@@ -564,7 +564,7 @@ describe('LlmRuntime', () => {
     })
   })
 
-  it('maps adapter failure to aborted when the request signal is aborted', async () => {
+  it('returns aborted before adapter dispatch when the request signal is already aborted', async () => {
     const controller = new AbortController()
     controller.abort('cancelled')
     const ctx = new Context()
@@ -580,7 +580,7 @@ describe('LlmRuntime', () => {
 
     expect(chunks.at(-1)).toMatchObject({
       type: 'finish',
-      reason: { kind: 'aborted', failure: { message: 'stopped' } },
+      reason: { kind: 'aborted', failure: { message: 'cancelled' } },
     })
   })
 

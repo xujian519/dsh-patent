@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Almacenamiento de casos de patentes",
+    "description": "Almacena paquetes inmutables de casos de patentes y comparte la selección de espacio de trabajo local administrado entre los hosts oficiales."
+  }
+}

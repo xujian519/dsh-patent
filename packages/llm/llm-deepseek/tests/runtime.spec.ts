@@ -1166,6 +1166,35 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(server.fileRequests.filter(request => request.method === 'POST')).toHaveLength(2)
   })
 
+  it('rechecks admission before retrying a stale-file response', async () => {
+    const stale = JSON.stringify({ error: { message: 'file_id file-api-1 expired' } })
+    const server = await mockServer([
+      { kind: 'http-error', status: 400, body: stale },
+      { kind: 'sse', events: textEvents },
+    ])
+    const attachments = attachmentStoreOf(ref => Promise.resolve(requestImage(ref))).store
+    const adapter = adapterOf({
+      baseURL: server.url,
+      models: [{ id: 'deepseek-v4-flash-vision-exp', inputModalities: ['text', 'image'] }],
+    }, attachments)
+    let admissionCalls = 0
+
+    await expect(drain(adapter.stream({
+      provider: 'deepseek-official',
+      model: 'deepseek-v4-flash-vision-exp',
+      messages: [createUserMessage({
+        content: [{ type: 'image', attachment: imageRef }],
+        source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+      })],
+    }, async () => {
+      admissionCalls += 1
+      throw LlmError.fromFailure({ code: 'REQUEST_BLOCKED', message: 'policy changed before retry' })
+    }))).rejects.toMatchObject({ code: 'REQUEST_BLOCKED', message: 'policy changed before retry' })
+
+    expect(admissionCalls).toBe(1)
+    expect(server.requests).toHaveLength(1)
+  })
+
   it.each(['deepseek-v4-flash', 'unlisted-pass-through'])(
     'rejects image input for text-only model %s before credentials, image reads, or fetch',
     async (model) => {

@@ -127,13 +127,13 @@ const windowsOnlyCoverageExclusions = process.platform !== 'win32'
 const windowsRunnerCoverageExclusions = process.platform === 'win32'
   ? [
       'packages/sandbox/sandbox-windows-acl/src/runner.ts',
-      // The session write lock's POSIX face (fs-ext flock plus inode
-      // verification) executes only off-Windows: the Linux lanes hold its
-      // per-file 100%, while the Windows branch is unit-pinned by
-      // win32.spec's injected bindings and exercised natively by every
-      // Windows suite through the real backend.
+      // The session and patent-case write locks' POSIX faces execute only
+      // off-Windows: the POSIX lanes hold their per-file 100%, while the
+      // Windows branch is unit-pinned by injected bindings and exercised
+      // natively by every Windows suite through the real backend.
       'packages/session/session-persistence-jsonl/src/lease.ts',
       'packages/session/session-persistence-sqlite/src/lease.ts',
+      'packages/patent/patent-case/src/case-lock.ts',
       // The macOS provider transport uses Unix sockets; POSIX lanes cover its real socket lifecycle.
       'packages/computer-use/cua-macos/src/shared-native.ts',
       // The GitHub CLI runner's suite stands in for `gh` with POSIX shell

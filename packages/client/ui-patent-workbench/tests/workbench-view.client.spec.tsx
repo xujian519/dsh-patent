@@ -634,6 +634,40 @@ describe('WorkbenchView', () => {
     expect(screen.getByTestId('figure-media-error').textContent).toContain('版本不一致，请重新生成')
   })
 
+  it('shows actionable managed-case errors from protocol details', async () => {
+    const waiting = makeApi({
+      overrides: {
+        readFigureSnapshot: vi.fn(async () => ({
+          ok: false as const,
+          error: {
+            code: 'ARTIFACT_UNREADABLE' as const,
+            message: 'waiting',
+            details: { patentCaseCode: 'CONTENT_WAITING' },
+          },
+        })),
+      },
+    })
+    renderView(waiting)
+    expect(await screen.findByTestId('figure-error')).toBeTruthy()
+    expect(screen.getByTestId('figure-error').textContent).toContain(zh['error.contentWaiting'])
+    cleanup()
+
+    const denied = makeApi({
+      overrides: {
+        readCaseSummary: vi.fn(async () => ({
+          ok: false as const,
+          error: {
+            code: 'OPERATION_NOT_ALLOWED' as const,
+            message: 'denied',
+            details: { patentCaseCode: 'AUTHORIZATION_DENIED' },
+          },
+        })),
+      },
+    })
+    renderView(denied)
+    expect((await screen.findAllByText(zh['error.accessDenied'])).length).toBeGreaterThan(0)
+  })
+
   it('sends a position move, anchor move, relabel, view rename, and numeral-group removal through the restricted API', async () => {
     const snapshot = makeEditableSnapshot()
     const apply = vi.fn(async (_request: AnnotationPatchRequest) => ({
@@ -1049,7 +1083,8 @@ describe('WorkbenchView', () => {
     renderView(staleApi)
     await screen.findByTestId('edit-panel')
     fireEvent.click(screen.getByTestId('edit-move-anchor'))
-    const error = await screen.findByTestId('edit-error')
+    // The stale result refreshes the snapshot before the panel remounts with the error.
+    const error = await screen.findByTestId('edit-error', undefined, { timeout: 5_000 })
     expect(error.getAttribute('data-code')).toBe('STALE_VERSION')
     expect(error.textContent).toContain('当前版本已变化')
     expect(staleApi.readCaseSummary).toHaveBeenCalledTimes(2)

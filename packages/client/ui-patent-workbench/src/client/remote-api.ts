@@ -43,7 +43,12 @@ export type PatentWorkbenchRemoteFace = {
 function mapFailure(error: RemoteFailure, timedOut: boolean): WorkbenchClientError {
   if (timedOut) return { code: 'TIMEOUT', message: error.message }
   if (error.code === 'workbench/request-failed') {
-    return { code: error.details.workbenchError.code, message: error.details.workbenchError.message }
+    const workbenchError = error.details.workbenchError
+    return {
+      code: workbenchError.code,
+      message: workbenchError.message,
+      ...(workbenchError.details === undefined ? {} : { details: workbenchError.details }),
+    }
   }
   return { code: 'NETWORK', message: error.message }
 }

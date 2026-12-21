@@ -21,6 +21,15 @@
       "path": "../../util/error"
     },
     {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../patent-case"
+    },
+    {
+      "path": "../patent-case-tools"
+    },
+    {
       "path": "../patent-core"
     },
     {

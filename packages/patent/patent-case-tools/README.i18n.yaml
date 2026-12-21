@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-case-tools/README.md
+/:
+  en: 93272928902d9717
+  zh: 04e2f068105a0db1
+/deepseek-ai-dsh-patent-case-tools:
+  en: c46ffdb6db16d166
+  zh: b18a4f4f2a00120b
+/deepseek-ai-dsh-patent-case-tools/summary:
+  en: e7a0dd38c76738c3
+  zh: c46a54a1698e5898
+/deepseek-ai-dsh-patent-case-tools/table-of-contents:
+  en: fa44987da3fa47eb
+  zh: a7716ba7dab7c216
+/deepseek-ai-dsh-patent-case-tools/package-surface:
+  en: 5d0f2b1fc093d379
+  zh: 1caa928c88b46fd0
+/deepseek-ai-dsh-patent-case-tools/managed-artifact-storage:
+  en: 28457eae107f5404
+  zh: 6005b26213319040
+/deepseek-ai-dsh-patent-case-tools/candidate-registration:
+  en: db4ff458f66255e8
+  zh: 506b8718de0b8b6d
+/deepseek-ai-dsh-patent-case-tools/model-experience:
+  en: 880af0eb94b75bf9
+  zh: cff01970c7e8ceb7
+/deepseek-ai-dsh-patent-case-tools/model-experience/kv-cache-effect:
+  en: e6d51e7cc941041b
+  zh: fe2969c6e2424516
+/deepseek-ai-dsh-patent-case-tools/known-limitations-and-deferred-work:
+  en: 929a80ead68b7193
+  zh: 20d7e78bc759f3f4
+/deepseek-ai-dsh-patent-case-tools/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

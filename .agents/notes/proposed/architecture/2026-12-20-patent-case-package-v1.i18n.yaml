@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for 2026-12-20-patent-case-package-v1.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-12-20-patent-case-package-v1.md
+/agent-note-versioned-portable-patent-case-packages:
+  en: c425d7e378e25cf3
+  zh: 161df5d30c4bcf73
+/agent-note-versioned-portable-patent-case-packages/problem:
+  en: 0797d34b6860dec3
+  zh: 0870d1a50fb548d0
+/agent-note-versioned-portable-patent-case-packages/proposal:
+  en: 5f49b7c37c2d1e68
+  zh: cdc55bfa497fc572
+/agent-note-versioned-portable-patent-case-packages/proposal/package-layout:
+  en: dcb61455a09ff2bd
+  zh: 73dbd07f6d1a325c
+/agent-note-versioned-portable-patent-case-packages/proposal/identifiers-and-bytes:
+  en: 99e6ecc4568b3e2f
+  zh: c17a969a227d1cd0
+/agent-note-versioned-portable-patent-case-packages/proposal/records:
+  en: 0feebc86aedb63c5
+  zh: 169251ea3566bba3
+/agent-note-versioned-portable-patent-case-packages/proposal/commits-and-arrival:
+  en: a8f516f10c2823ad
+  zh: 81eec789bf5143fe
+/agent-note-versioned-portable-patent-case-packages/proposal/device-state-and-operations:
+  en: 6fa92fc817f2bdc7
+  zh: cf8b694d0677dbcd
+/agent-note-versioned-portable-patent-case-packages/proposal/operation-context-and-interfaces:
+  en: 71ea87cf7fc94190
+  zh: 3c2cdc1b988cf461
+/agent-note-versioned-portable-patent-case-packages/proposal/backup-and-exchange:
+  en: f8beabc38df90406
+  zh: f57b2ed795196d08
+/agent-note-versioned-portable-patent-case-packages/alternatives-considered:
+  en: fa4d51c39cc9c56b
+  zh: b71931fa0e1cfc1f
+/agent-note-versioned-portable-patent-case-packages/acceptance-criteria:
+  en: af76d19c0249072c
+  zh: 75d4667304b1ac03
+/agent-note-versioned-portable-patent-case-packages/risks:
+  en: 43d6b0a4618c0745
+  zh: 969cb5f455954387

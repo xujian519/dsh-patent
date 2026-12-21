@@ -14,6 +14,7 @@ The browser half of the patent figure workbench. It registers a `patent-workbenc
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+- [Stable identity and recovery](#stable-identity-and-recovery)
 - [Bidirectional location](#bidirectional-location)
 - [Restricted editing and re-approval](#restricted-editing-and-re-approval)
 - [Responsive layout and localization](#responsive-layout-and-localization)
@@ -30,6 +31,13 @@ The browser half of the patent figure workbench. It registers a `patent-workbenc
 Open the **Figure workbench** conversation view tab. The view lists cases from the Host, loads the selected case summary and figure versions, and renders the current or selected historical snapshot. For each figure it shows the delivered SVG from its immutable artifact, checks in four states, capability rows with unavailable reasons, and the issue list. A media payload is rendered only when its artifact ref, artifact digest, and SVG digest match the loaded snapshot; mismatches show the localized version-mismatch error.
 
 The original, abstract, and reduced modes all render the same SVG bytes for the selected immutable version. The reduced mode is labeled as a visual aid, not a B3 formal reduced-copy review, and the abstract mode states when the selected figure is not the designated abstract figure and offers to open it.
+
+<a id="stable-identity-and-recovery"></a>
+## Stable identity and recovery
+
+The view treats `CaseSummary.caseId` as an opaque stable identity. In managed mode the Host supplies the case `MatterId`; in legacy mode the same field carries the legacy case key only for compatibility. Figures are keyed by `figureId`, and immutable versions by `artifactRef`, `artifactDigest`, `svgSha256`, and the semantic digest. Pending loads and revision commands include these identifiers in their cache and reset keys, so changing a case, figure, or version aborts the old request and ignores a late response even when a display title or figure number matches.
+
+Remote failures preserve `WorkbenchError.details`. Managed causes such as `CONTENT_WAITING`, `CASE_NOT_ADOPTED`, denied authorization, an unavailable `patentCase` service, an unsupported format, or an unadapted tool map to separate localized prompts that tell the user what to wait for, check, or update before retrying. Narrow-screen panels, cancellation, and retry keep their existing behavior.
 
 -----
 

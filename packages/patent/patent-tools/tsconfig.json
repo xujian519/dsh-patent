@@ -30,6 +30,15 @@
       "path": "../patent-core"
     },
     {
+      "path": "../patent-case"
+    },
+    {
+      "path": "../patent-case-policy"
+    },
+    {
+      "path": "../patent-case-tools"
+    },
+    {
       "path": "../patent-data"
     },
     {

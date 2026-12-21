@@ -6,4 +6,13 @@
 export { PatentWorkbenchService } from './rpc.ts'
 export type { Config } from './rpc.ts'
 export { PatentWorkbenchService as default } from './rpc.ts'
+export type { WorkbenchCaseSource } from './case-source.ts'
+export type {
+  ManagedWorkbenchArtifactFileRef,
+  ManagedWorkbenchCaseReaderOptions,
+  ManagedWorkbenchFigure,
+  ManagedWorkbenchFileRef,
+  ManagedWorkbenchProjection,
+  ManagedWorkbenchSourceFileRef,
+} from './managed-case-source.ts'
 export type * from './types.ts'

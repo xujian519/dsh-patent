@@ -4,7 +4,7 @@
 
 专利子系统是 Sati 专利域的原生移植（[计划](../../docs/sati-as-dsh-plugins-plan.md)）：专利数据访问、knowledge.db 查询、执行管线、纯域引擎、模型可见工具集、合规规则门禁与文书渲染。该能力族位于 [packages/patent](../../packages/patent/README.zh.md)，以 `@deepseek-ai/dsh-patent-*` 包运行，自身不带 Sati 进程与 MCP 桥；部署可在其旁挂载可选的 cnlaw MCP 客户端（[patent preset 声明](../../packages/bundle/web-app/presets/patent.patch.yml)）。
 
-本页记录五个服务接缝（`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkflow`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——17 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
+本页记录六个服务接缝（`ctx.patentCase`、`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkflow`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——17 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
 
 无效宣告与复审运行同一套对抗骨架——`dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval`——两条链都以一份请求书正文结束，且正文之前已核对受理条件（请求期限、理由援引、一事不再理、主体资格）。两条骨架在运行前编译确定性计划：`novelty` 与 `inventiveness` 是按主张理由选择的分析阶段，`citation-check` 依赖它们，`Config.planCompilation`（缺省 `off`）选择 off/shadow/enforce。选择以可忽略的 `patent/plan-compiled` 事件记录，并写到 `data/cases/<caseId>/outputs/plan-selection.json`；随包专利 preset 运行 `enforce`，`patent-plan-shadow-report` 保留为回看选择记录与覆盖缺口的诊断工具。`legal_gaps` 把被跳过的理由标为 `not-selected`。
 
@@ -19,6 +19,416 @@
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxpatentcase--patentcase"></a>
+
+### `ctx.patentCase` — `PatentCase`
+
+Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`. Immutable package writes stay behind the host-only CaseHostWriter capability.
+
+```ts cordis-catalog
+/**
+ * Serialize one I-JSON value with RFC 8785 canonical encoding.
+ * @param value - Value to encode.
+ * @returns Canonical JSON text.
+ */
+canonicalize(value: unknown): string
+
+/**
+ * Parse one strict I-JSON record or intent text.
+ * @param text - UTF-16 JSON text.
+ * @returns Parsed JSON value with duplicate keys rejected.
+ */
+parse(text: string): JsonValue
+
+/**
+ * Generate a fresh 128-bit entity identity.
+ * @param kind - Entity kind.
+ * @returns Branded identifier for that kind.
+ */
+createId<K extends PatentCaseEntityKind>(kind: K): EntityIdByKind[K]
+
+/**
+ * Read the durable case storage mode selected for one authorized workspace.
+ * @param workspaceRoot - Configured local workspace root.
+ * @returns `legacy` until this device records an explicit managed-mode confirmation.
+ */
+async readWorkspaceMode(workspaceRoot: string): Promise<CaseWorkspaceMode>
+
+/**
+ * Record this device's explicit confirmation to use managed-local storage for one workspace.
+ * @param workspaceRoot - Configured local workspace root.
+ * @returns Durable managed-local binding shared by official hosts using the same device root.
+ */
+async activateManagedLocalWorkspace(workspaceRoot: string): Promise<WorkspaceModeBinding>
+
+/**
+ * Hash exact bytes without canonicalizing them.
+ * @param bytes - Stored object bytes.
+ * @returns Exact content digest.
+ */
+digestContent(bytes: Uint8Array): Digest
+
+/**
+ * Hash one record's canonical JSON.
+ * @param record - Parsed JSON record value.
+ * @returns Canonical record digest.
+ */
+digestRecord(record: unknown): Digest
+
+/**
+ * Validate a parsed record against format version 1.
+ * @param input - Untrusted record candidate.
+ * @returns Validated immutable record.
+ */
+validateRecord(input: unknown): CaseRecord
+
+/**
+ * Derive deterministic state from immutable observations.
+ * @param input - Record files, content bytes, and supported capabilities.
+ * @returns Records, content, commits, resources, candidates, decisions, and restriction state.
+ */
+project(input: PatentCaseProjectionInput): PatentCaseProjection
+
+/**
+ * Validate a device-local operation intent.
+ * @param input - Untrusted intent candidate.
+ * @returns Validated intent.
+ */
+validateOperationIntent(input: unknown): OperationIntent
+
+/**
+ * Compare an operation retry with its previously persisted intent.
+ * @param incoming - Current request.
+ * @param existing - Previous durable intent, when one exists.
+ * @returns `start` or `replay`, or throws for operation id reuse with another request.
+ */
+resolveOperationIntent(incoming: unknown, existing?: unknown): OperationResolution
+
+/**
+ * Evaluate one governed action against resolved restriction heads.
+ * @param projection - Projection whose restrictions and security issues were derived from immutable records.
+ * @param request - Exact governed action attributes.
+ * @returns Allow, definite deny, or fail-closed block.
+ */
+evaluateRestrictions( projection: Pick<PatentCaseProjection, 'restrictions' | 'securityIssues'>, request: RestrictionRequest, ): RestrictionEvaluation
+
+/**
+ * Register one per-case authorizer used for non-owner remote callers.
+ * @param authorizer - Callback returning whether one principal may use a case.
+ * @returns Disposer removing the authorizer.
+ */
+registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void
+
+/**
+ * Persist or replay one immutable operation intent and mint its host context.
+ * @param request - Untrusted operation fields without a caller-supplied principal.
+ * @returns Unforgeable context plus whether this call started or replayed the intent.
+ */
+async beginOperation(request: unknown): Promise<OperationStarted>
+
+/**
+ * Read the persisted candidate or commit result for a host-minted context.
+ * @param context - Context minted by this service instance.
+ * @returns The stored result reference, or `undefined` while computation has not produced one.
+ */
+async readOperationResult(context: unknown): Promise<OperationResultRef | undefined>
+
+/**
+ * List case packages visible to the caller in one authorized workspace.
+ * @param workspaceRoot - Configured local workspace root containing `_patent-case/packages`.
+ * @returns Stable matter identities visible in this workspace.
+ */
+async listAuthorizedCases(workspaceRoot: string): Promise<readonly MatterId[]>
+
+/**
+ * Rebuild one package projection from an authorized workspace without an index.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Case state derived directly from immutable package files.
+ */
+async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>
+
+/**
+ * List valid revisions of one resource with their commit and content status.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param resourceId - Resource whose revisions are requested.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Valid revisions sorted by stable revision identity.
+ */
+async listCaseRevisions( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, options: CasePackageReadOptions = {}, ): Promise<readonly CaseRevisionSummary[]>
+
+/**
+ * Read exact bytes and metadata for one revision included in a ready commit.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param resourceId - Resource that owns the revision.
+ * @param revisionId - Exact revision to read.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Verified revision bytes and metadata.
+ */
+async readCaseRevision( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId, options: CasePackageReadOptions = {}, ): Promise<CaseRevisionContent>
+
+/**
+ * Read exact immutable object bytes by content digest.
+ * @param workspaceRoot - Configured local workspace root.
+ * @param matterId - Stable matter identity.
+ * @param digest - Exact `sha256:<64 hex>` object digest.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Verified object bytes and byte length.
+ */
+async readCaseObject( workspaceRoot: string, matterId: MatterId, digest: Digest, options: CasePackageReadOptions = {}, ): Promise<CaseObjectContent>
+
+/**
+ * Rebuild the device-local SQLite index from one case package.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Freshly derived index snapshot, source digest, and indexed capability set.
+ */
+async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>
+
+/**
+ * Read a cached SQLite index snapshot without consulting it for authoritative writes.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param options - Required capabilities whose cached projection is requested.
+ * @returns Cached derived snapshot for the same capability set, or `undefined` when absent or stale.
+ */
+async readCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot | undefined>
+
+/**
+ * Read immutable package occupancy and protocol-visible content-reference totals.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities whose projection determines content references.
+ * @returns File, byte, record-state, and content-reference counts; package files are never changed.
+ */
+async readCaseStorageStats( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseStorageStats>
+
+/**
+ * Inspect exact object references, local operation protections, and recovery copies without writing.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param options - Required capabilities for protocol-visible history references.
+ * @returns Object classifications, reservation counts, and recovery entries.
+ */
+async readCaseMaintenance( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaintenancePreview>
+
+/**
+ * Copy explicitly selected unreferenced objects to device-local recovery storage.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param objectDigests - Exact unreferenced object digests selected for local quarantine.
+ * @param options - Required capabilities for protocol-visible history references.
+ * @returns New or existing recovery copies; shared package files remain unchanged.
+ */
+async quarantineCaseObjects( workspaceRoot: string, matterId: MatterId, objectDigests: unknown, options: CasePackageReadOptions = {}, ): Promise<QuarantineCaseObjectsResult>
+
+/**
+ * Publish explicit clearing history, retain local recovery copies, and remove exact package objects.
+ * @param context - Host-minted operation and trusted actor identity.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param input - Clearing identity, exact object digests, reason, and effective time.
+ * @param options - Required capabilities for protocol-visible history references.
+ * @returns Clearing record identity, recovery entries, and exact objects removed by this call.
+ */
+async clearCaseObjects( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<ClearCaseObjectsResult>
+
+/**
+ * List every immutable bootstrap record and this device's primary selection.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Valid initialization records with source metadata and the local selection state.
+ */
+async listCaseBootstraps( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseBootstrapListing>
+
+/**
+ * Record the user's primary initialization record on this device without changing the package.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param bootstrapId - Exact digest of one valid bootstrap record in the package.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Selected bootstrap identity and whether the local binding already existed.
+ */
+async selectPrimaryBootstrap( workspaceRoot: string, matterId: MatterId, bootstrapId: Digest, options: CasePackageReadOptions = {}, ): Promise<SelectPrimaryBootstrapResult>
+
+/**
+ * Remove crash-left device-local staging temporaries whose kernel lease proves no writer remains active.
+ * @returns Removed file and byte counts, active leases skipped, and unrecognized entries left untouched.
+ */
+async cleanupCaseStaging(): Promise<CaseStagingCleanupResult>
+
+/**
+ * Export one case package as a complete, independently verifiable backup.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param destinationDirectory - New backup directory; existing paths are never overwritten.
+ * @returns Backup root and manifest written last.
+ */
+async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>
+
+/**
+ * Verify a complete case backup without modifying it or any active case.
+ * @param backupRoot - Backup directory containing `manifest.json` and `package/`.
+ * @returns Verified backup manifest.
+ */
+async verifyCaseBackup(backupRoot: string): Promise<CaseBackupManifest>
+
+/**
+ * Inspect a complete exchange package without changing any active or isolated case.
+ * @param exchangeRoot - Exchange directory containing `manifest.json` and `package/`.
+ * @param options - Record capabilities used to project the observed package.
+ * @returns Verified manifest, source digest, and projection.
+ */
+async inspectCaseExchange( exchangeRoot: string, options: CasePackageReadOptions = {}, ): Promise<CaseExchangeInspection>
+
+/**
+ * Export a complete exchange or isolated review copy to a new directory.
+ * @param exchangeRoot - Exchange or pending-review directory to verify before copying.
+ * @param destinationDirectory - New directory receiving the package; it must not exist.
+ * @returns New export root and manifest.
+ */
+async exportCaseExchange( exchangeRoot: string, destinationDirectory: string, ): Promise<CaseBackupExportResult>
+
+/**
+ * Receive a complete exchange under its original MatterId or isolate a same-Matter conflict.
+ * @param exchangeRoot - Complete exchange directory to verify and receive.
+ * @param workspaceRoot - Authorized workspace receiving the active case or pending review.
+ * @param options - Record capabilities supported by the receiving host.
+ * @returns Activated, identical-existing, or isolated pending-review outcome.
+ */
+async receiveCaseExchange( exchangeRoot: string, workspaceRoot: string, options: CasePackageReadOptions = {}, ): Promise<CaseExchangeReceivedResult | CaseExchangeQuarantinedResult>
+
+/**
+ * Explicitly create a distinct independent case from a complete exchange or review copy.
+ * @param context - Host context for the fresh MatterId and local operation identity.
+ * @param exchangeRoot - Complete exchange or pending-review directory to copy.
+ * @param workspaceRoot - Authorized workspace receiving the new active case.
+ * @param options - Record capabilities supported by the receiving host.
+ * @returns New matter, original source identity and version, workspace, and bootstrap digest.
+ */
+async createIndependentCaseFromExchange( context: unknown, exchangeRoot: string, workspaceRoot: string, options: CasePackageReadOptions = {}, ): Promise<CreateIndependentCaseFromExchangeResult>
+
+/**
+ * Restore a verified backup into a new isolated directory under an authorized workspace.
+ * @param backupRoot - Complete backup directory to verify and copy.
+ * @param workspaceRoot - Configured local workspace receiving `_patent-case/restores/...`.
+ * @returns Matter identity, source digest, and isolated restore directory.
+ */
+async restoreCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupRestoreResult>
+
+/**
+ * Activate a verified backup as this device's immutable case package and workspace anchor.
+ * @param backupRoot - Complete backup or isolated restore directory to verify under lock.
+ * @param workspaceRoot - Authorized workspace receiving the active package and local anchor.
+ * @returns Activated or already-active matter identity, workspace, and verified source digest.
+ */
+async activateCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupActivationResult>
+
+/**
+ * Materialize one committed revision into a new readable file and record its local binding.
+ * @param context - Host-minted operation context for this local materialization request.
+ * @param workspaceRoot - Configured local workspace root receiving the readable file.
+ * @param input - Revision identity and workspace-relative destination path.
+ * @param options - Required record capabilities understood by this host.
+ * @returns New or already existing binding for the exact readable file.
+ */
+async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>
+
+/**
+ * Capture a modified readable file as a candidate based on its bound revision.
+ * @param context - Host-minted operation context declaring the bound revision as a base.
+ * @param workspaceRoot - Configured local workspace root containing the readable file.
+ * @param input - Candidate identity and the bound readable path.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Unchanged, recorded, or replayed external candidate evidence.
+ */
+async captureCaseExternalChange( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CaptureCaseExternalChangeResult>
+
+/**
+ * Coordinate missing local readable-file bindings with the current workspace using exact evidence.
+ * @param workspaceRoot - Configured local workspace root containing the readable files.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Established continuations, observed deletions, pending decisions, and the current view.
+ */
+async reconcileCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationReconciliation>
+
+/**
+ * Read committed resource heads and their readable-file materialization state.
+ * @param workspaceRoot - Configured local workspace root containing the readable files.
+ * @param matterId - Stable matter identity.
+ * @param options - Required record capabilities understood by this host.
+ * @returns Pending, materialized, modified, missing, or unreadable views.
+ */
+async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>
+```
+
+Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseAccessAuthorizer](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseBackupActivationResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupExportResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseBootstrapListing](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseExchangeInspection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseExchangeQuarantinedResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseExchangeReceivedResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseMaintenancePreview](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseMaterializationReconciliation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseObjectContent](../../packages/patent/patent-case/README.zh.md#service-surface) · [CasePackageReadOptions](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseRevisionContent](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseRevisionSummary](../../packages/patent/patent-case/README.zh.md#service-surface) · [CaseStagingCleanupResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CaseStorageStats](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [ClearCaseObjectsResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [CreateIndependentCaseFromExchangeResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.zh.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.zh.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.zh.md#service-surface) · [QuarantineCaseObjectsResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [ResourceId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [SelectPrimaryBootstrapResult](../../packages/patent/patent-case/README.zh.md#protocol-behavior)
+
+Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
+
+<a id="ctxpatentcasepolicy--patentcasepolicyservice"></a>
+
+### `ctx.patentCasePolicy` — `PatentCasePolicyService`
+
+Host policy for managed patent cases. Binding is explicit or derived from a uniquely identified materialized case file; unbound Sessions keep legacy behavior. A bound Session is treated conservatively as carrying the whole matter because ordinary conversation can quote any case resource.
+
+```ts cordis-catalog
+/**
+ * Bind one Session to an anchored managed matter. A Session accepts at most
+ * one binding; repeating the same binding is idempotent and conflicting
+ * rebinding is refused.
+ * @param agent - Agent whose Session receives the binding.
+ * @param request - Configured workspace and anchored matter identity.
+ * @returns the durable binding now governing the Session.
+ */
+async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding>
+
+/**
+ * Read the durable binding state of one Session without creating a binding.
+ * @param session - Session whose log is inspected.
+ * @returns unbound, one valid binding, or a fail-closed invalid state.
+ */
+async readSessionBinding(session: Session): Promise<SessionCaseBindingState>
+
+/**
+ * Authorize one governed action requested by an adapted patent tool.
+ * The OperationContext must have been minted by the mounted `ctx.patentCase`
+ * service and match the matter's current restriction generation.
+ * @param input - Minted operation, configured workspace, and exact action attributes.
+ * @returns the allowed restriction evaluation.
+ */
+async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation>
+
+/**
+ * Resolve a bound Session and build the deterministic managed operation for
+ * one adapted tool call. An unbound Session whose workspace tool names an
+ * adopted Matter is bound to that uniquely located Matter; a legacy case id
+ * or an unbound caller without a managed target returns `undefined`.
+ * @param exec - Current tool execution carrying trusted Agent and cancellation.
+ * @param request - Trusted tool action, replay request, optional case id, and target domain type.
+ * @returns The operation request and exact restriction dimensions, or undefined for legacy execution.
+ */
+async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedToolOperationRequest, ): Promise<ResolvedManagedToolOperation | undefined>
+
+/**
+ * Declare a tool as adapted to managed-case operations. Adapted tools are
+ * trusted host plugins and must call {@link assertOperationAllowed} before
+ * their own model, network, or delivery action.
+ * @param name - Registered tool name.
+ * @returns disposer removing the adapted declaration.
+ */
+registerManagedTool(name: string): () => void
+```
+
+Types: [Agent](core.zh.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Session](session.zh.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding)
+
+Source: [`packages/patent/patent-case-policy/src/index.ts`](../../packages/patent/patent-case-policy/src/index.ts)
 
 <a id="ctxpatentdata--patentdata"></a>
 

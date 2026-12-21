@@ -1,0 +1,828 @@
+{
+  "entries": [
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管工作流状态与检查点不能直接写旧目录，由公共记录适配或拒绝",
+      "path": "packages/patent/patent-core/src/graph/checkpoint.ts",
+      "stage": "T2-3",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "workflow-state"
+    },
+    {
+      "managedDisposition": "no-default-write",
+      "note": "只再导出基础存储接口，写入目标由调用方分类",
+      "path": "packages/patent/patent-core/src/graph/index.ts",
+      "stage": "none",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "support-reexport"
+    },
+    {
+      "managedDisposition": "no-default-write",
+      "note": "只再导出基础存储接口，写入目标由调用方分类",
+      "path": "packages/patent/patent-core/src/index.ts",
+      "stage": "none",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "support-reexport"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型请求必须在终端准入核对案件来源与限制",
+      "path": "packages/patent/patent-core/src/model-port.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-api"
+    },
+    {
+      "managedDisposition": "guard-or-local-state",
+      "note": "外部网络受案件限制；本机工作台桥接只写任务投影",
+      "path": "packages/patent/patent-core/src/network-fetch.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "network-or-loopback"
+    },
+    {
+      "managedDisposition": "no-default-write",
+      "note": "自身不决定目标；每个调用方必须分别纳入清单",
+      "path": "packages/patent/patent-core/src/persist-utils.ts",
+      "stage": "none",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "support-utility"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型请求必须在终端准入核对案件来源与限制",
+      "path": "packages/patent/patent-core/src/types.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-api"
+    },
+    {
+      "managedDisposition": "no-runtime-write",
+      "note": "只声明工作流状态类型，不执行文件写入",
+      "path": "packages/patent/patent-core/src/workflow/types.ts",
+      "stage": "none",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "type-declaration"
+    },
+    {
+      "managedDisposition": "no-default-write",
+      "note": "只再导出基础存储接口，写入目标由调用方分类",
+      "path": "packages/patent/patent-data/src/index.ts",
+      "stage": "none",
+      "surfaces": [
+        "network",
+        "indirectWrite"
+      ],
+      "target": "support-reexport"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "外部检索、下载或子进程调用核对用途与网络限制",
+      "path": "packages/patent/patent-data/src/subprocess-runner.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "retrieval-or-external"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管门禁与输出适配未完成前拒绝直接发布",
+      "path": "packages/patent/patent-document/src/document/pdfPageNumbers.ts",
+      "stage": "T2-4",
+      "surfaces": [
+        "write"
+      ],
+      "target": "document-render-output"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管门禁与输出适配未完成前拒绝直接发布",
+      "path": "packages/patent/patent-document/src/document/pdfRenderer.ts",
+      "stage": "T2-4",
+      "surfaces": [
+        "network"
+      ],
+      "target": "document-render-output"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管门禁与输出适配未完成前拒绝直接发布",
+      "path": "packages/patent/patent-document/src/document/renderPatentDocument.ts",
+      "stage": "T2-4",
+      "surfaces": [
+        "write",
+        "network"
+      ],
+      "target": "document-render-output"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管门禁与输出适配未完成前拒绝直接发布",
+      "path": "packages/patent/patent-document/src/index.ts",
+      "stage": "T2-4",
+      "surfaces": [
+        "network"
+      ],
+      "target": "document-render-output"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管门禁与输出适配未完成前拒绝直接发布",
+      "path": "packages/patent/patent-document/src/tool/render-patent-document.ts",
+      "stage": "T2-4",
+      "surfaces": [
+        "network"
+      ],
+      "target": "document-render-output"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "拆分专业成文与发布，受管模式只写暂存",
+      "path": "packages/patent/patent-filing/src/filing/delivery-manifest.ts",
+      "stage": "T2-1/T2-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "formal-document-output"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "拆分专业成文与发布，受管模式只写暂存",
+      "path": "packages/patent/patent-filing/src/filing/electronic/python-image-compare.ts",
+      "stage": "T2-1/T2-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "formal-document-output"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "拆分专业成文与发布，受管模式只写暂存",
+      "path": "packages/patent/patent-filing/src/filing/engine.ts",
+      "stage": "T2-1/T2-2",
+      "surfaces": [
+        "write",
+        "network"
+      ],
+      "target": "formal-document-output"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "拆分专业成文与发布，受管模式只写暂存",
+      "path": "packages/patent/patent-filing/src/index.ts",
+      "stage": "T2-1/T2-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "formal-document-output"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-rule/src/index.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "guard-and-local-state",
+      "note": "团队运行状态留本机，模型或外部调用经过统一限制",
+      "path": "packages/patent/patent-teams/src/approval.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "model"
+      ],
+      "target": "team-runtime"
+    },
+    {
+      "managedDisposition": "guard-and-local-state",
+      "note": "团队运行状态留本机，模型或外部调用经过统一限制",
+      "path": "packages/patent/patent-teams/src/index.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "model"
+      ],
+      "target": "team-runtime"
+    },
+    {
+      "managedDisposition": "not-case-content",
+      "note": "团队邮箱、租约和锁属于运行状态，不进入案件包",
+      "path": "packages/patent/patent-teams/src/mailbox.ts",
+      "stage": "none",
+      "surfaces": [
+        "write"
+      ],
+      "target": "entry-local-state"
+    },
+    {
+      "managedDisposition": "guard-and-local-state",
+      "note": "团队运行状态留本机，模型或外部调用经过统一限制",
+      "path": "packages/patent/patent-teams/src/members.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "model"
+      ],
+      "target": "team-runtime"
+    },
+    {
+      "managedDisposition": "guard-and-local-state",
+      "note": "团队运行状态留本机，模型或外部调用经过统一限制",
+      "path": "packages/patent/patent-teams/src/service.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "model"
+      ],
+      "target": "team-runtime"
+    },
+    {
+      "managedDisposition": "not-case-content",
+      "note": "团队邮箱、租约和锁属于运行状态，不进入案件包",
+      "path": "packages/patent/patent-teams/src/team-lock.ts",
+      "stage": "none",
+      "surfaces": [
+        "write"
+      ],
+      "target": "entry-local-state"
+    },
+    {
+      "managedDisposition": "guard-and-local-state",
+      "note": "团队运行状态留本机，模型或外部调用经过统一限制",
+      "path": "packages/patent/patent-teams/src/types.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "model"
+      ],
+      "target": "team-runtime"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/figure/acceptance.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/figure/capabilities.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "staging-only",
+      "note": "渲染中间结果只能写操作暂存或宿主缓存",
+      "path": "packages/patent/patent-tools/src/figure/checks.ts",
+      "stage": "T1C-2/T5-2",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "figure-render-temp"
+    },
+    {
+      "managedDisposition": "staging-only",
+      "note": "渲染中间结果只能写操作暂存或宿主缓存",
+      "path": "packages/patent/patent-tools/src/figure/freecad-renderer.ts",
+      "stage": "T1C-2/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "figure-render-temp"
+    },
+    {
+      "managedDisposition": "staging-only",
+      "note": "渲染中间结果只能写操作暂存或宿主缓存",
+      "path": "packages/patent/patent-tools/src/figure/graphviz-renderer.ts",
+      "stage": "T1C-2/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "figure-render-temp"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-tools/src/figure/image-capability.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "staging-only",
+      "note": "渲染中间结果只能写操作暂存或宿主缓存",
+      "path": "packages/patent/patent-tools/src/figure/inkscape-renderer.ts",
+      "stage": "T1C-2/T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-render-temp"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/figure/pdir/artifact-build.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/figure/pdir/index.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/figure/pdir/source-store.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "staging-only",
+      "note": "渲染中间结果只能写操作暂存或宿主缓存",
+      "path": "packages/patent/patent-tools/src/figure/render-reuse.ts",
+      "stage": "T1C-2/T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-render-temp"
+    },
+    {
+      "managedDisposition": "staging-only",
+      "note": "渲染中间结果只能写操作暂存或宿主缓存",
+      "path": "packages/patent/patent-tools/src/figure/viz-wasm-renderer.ts",
+      "stage": "T1C-2/T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-render-temp"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/add-patent-figure-references.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-tools/src/tool/analyze-patent-figure.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/assemble-patent-figures.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-tools/src/tool/claim-chart-build.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/figure-delivery.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/figure-panels.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/figure-render-plan.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/figure-submission.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/generate-patent-figure.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-tools/src/tool/internal/approval-gate.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "移除独立案卷根解析，受管模式由适配器提供路径和制品接口",
+      "path": "packages/patent/patent-tools/src/tool/internal/workflow-helpers.ts",
+      "stage": "T2-3",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "workflow-runtime"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "改为写不可变事件后重建派生日志视图",
+      "path": "packages/patent/patent-tools/src/tool/matter-log-append.ts",
+      "stage": "T2-4",
+      "surfaces": [
+        "write"
+      ],
+      "target": "case-log"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "灵活计划工具通过同一工作流收据和制品适配写入",
+      "path": "packages/patent/patent-tools/src/tool/patent-flexible-plan.ts",
+      "stage": "T2-3",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "workflow-output"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "需操作上下文、网络限制和正式导入后才能写案件",
+      "path": "packages/patent/patent-tools/src/tool/patent-pdf-download-transfer.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "external-input"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "需操作上下文、网络限制和正式导入后才能写案件",
+      "path": "packages/patent/patent-tools/src/tool/patent-pdf-download.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "external-input"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "受管运行结果和审核收据经操作上下文提交",
+      "path": "packages/patent/patent-tools/src/tool/patent-workflow-run.ts",
+      "stage": "T2-3",
+      "surfaces": [
+        "write",
+        "model",
+        "indirectWrite"
+      ],
+      "target": "workflow-output"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/tool/record-figure-review.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "专业生成可复用，但受管输出适配前不得直接写正式目录",
+      "path": "packages/patent/patent-tools/src/tool/structure-render.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write"
+      ],
+      "target": "figure-generation"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-tools/src/tool/triz-contradiction-analysis.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "图面证据经受管端口登记，不写旧索引",
+      "path": "packages/patent/patent-tools/src/tool/verify-patent-figure.ts",
+      "stage": "T1C-2/T1F-2",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "figure-evidence"
+    },
+    {
+      "managedDisposition": "guard-or-local-state",
+      "note": "外部网络受案件限制；本机工作台桥接只写任务投影",
+      "path": "packages/patent/patent-tools/src/tool/workbench-link-patent-case.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "network-or-loopback"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型调用或重试经过 llm/request-admission，工具执行检查调用上下文",
+      "path": "packages/patent/patent-tools/src/wiring.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model",
+        "network"
+      ],
+      "target": "model-tool"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "专业逻辑保留，受管模式只生成候选并由公共层提交",
+      "path": "packages/patent/patent-workbench/src/revision-writer.ts",
+      "stage": "T1F-2",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "figure-publication"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "受管制品适配器接管写入，旧 artifacts 索引仅作兼容读取",
+      "path": "packages/patent/patent-workflow/src/artifacts/collect.ts",
+      "stage": "T1C-2/T2-3",
+      "surfaces": [
+        "write"
+      ],
+      "target": "case-artifact"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "受管制品适配器接管写入，旧 artifacts 索引仅作兼容读取",
+      "path": "packages/patent/patent-workflow/src/artifacts/index.ts",
+      "stage": "T1C-2/T2-3",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "case-artifact"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "受管制品适配器接管写入，旧 artifacts 索引仅作兼容读取",
+      "path": "packages/patent/patent-workflow/src/artifacts/review.ts",
+      "stage": "T1C-2/T2-3",
+      "surfaces": [
+        "write",
+        "indirectWrite"
+      ],
+      "target": "case-artifact"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "受管制品适配器接管写入，旧 artifacts 索引仅作兼容读取",
+      "path": "packages/patent/patent-workflow/src/artifacts/store.ts",
+      "stage": "T1C-2/T2-3",
+      "surfaces": [
+        "write"
+      ],
+      "target": "case-artifact"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管工作流状态与检查点不能直接写旧目录，由公共记录适配或拒绝",
+      "path": "packages/patent/patent-workflow/src/flexible-plan-store.ts",
+      "stage": "T2-3",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "workflow-state"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "模型请求必须在终端准入核对案件来源与限制",
+      "path": "packages/patent/patent-workflow/src/types.ts",
+      "stage": "T1C-3",
+      "surfaces": [
+        "model"
+      ],
+      "target": "model-api"
+    },
+    {
+      "managedDisposition": "adapter-or-deny",
+      "note": "受管工作流状态与检查点不能直接写旧目录，由公共记录适配或拒绝",
+      "path": "packages/patent/patent-workflow/src/workflow-store.ts",
+      "stage": "T2-3",
+      "surfaces": [
+        "indirectWrite"
+      ],
+      "target": "workflow-state"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "外部检索、下载或子进程调用核对用途与网络限制",
+      "path": "packages/patent/tool-literature/src/runtime/connectors/arxiv.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "retrieval-or-external"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "外部检索、下载或子进程调用核对用途与网络限制",
+      "path": "packages/patent/tool-literature/src/runtime/connectors/crossref.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "retrieval-or-external"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "外部检索、下载或子进程调用核对用途与网络限制",
+      "path": "packages/patent/tool-literature/src/runtime/connectors/openalex.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "retrieval-or-external"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "外部检索、下载或子进程调用核对用途与网络限制",
+      "path": "packages/patent/tool-literature/src/runtime/connectors/semantic-scholar.ts",
+      "stage": "T1C-3/T5-2",
+      "surfaces": [
+        "network"
+      ],
+      "target": "retrieval-or-external"
+    },
+    {
+      "managedDisposition": "deny-until-adapter",
+      "note": "需操作上下文、网络限制和正式导入后才能写案件",
+      "path": "packages/patent/tool-literature/src/tool/paper-download.ts",
+      "stage": "T5-2",
+      "surfaces": [
+        "write",
+        "network"
+      ],
+      "target": "external-input"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "案件包内部路径拒绝；日常文件写只形成外部变更",
+      "path": "packages/fs/tool-fs",
+      "stage": "T1C-3",
+      "surfaces": [
+        "write"
+      ],
+      "target": "generic-filesystem-tools"
+    },
+    {
+      "managedDisposition": "guard",
+      "note": "携带受管案件材料时在调用前核对模型与网络限制",
+      "path": "packages/web/web-fetch-http",
+      "stage": "T1C-3",
+      "surfaces": [
+        "network"
+      ],
+      "target": "generic-network-tools"
+    },
+    {
+      "managedDisposition": "adapter",
+      "note": "受管门禁改查操作、输入摘要和持久校验，保留 legacy 分支",
+      "path": "packages/bundle/web-app/presets/patent.patch.yml",
+      "stage": "T2-4",
+      "surfaces": [
+        "delivery-gate"
+      ],
+      "target": "official-mode-gate"
+    }
+  ],
+  "failures": [],
+  "passed": true,
+  "root": "packages/patent and named host integrations",
+  "schemaVersion": 1,
+  "summary": {
+    "byDisposition": {
+      "adapter": 19,
+      "adapter-or-deny": 10,
+      "deny-until-adapter": 11,
+      "guard": 17,
+      "guard-and-local-state": 5,
+      "guard-or-local-state": 2,
+      "no-default-write": 4,
+      "no-runtime-write": 1,
+      "not-case-content": 2,
+      "staging-only": 6
+    },
+    "byStage": {
+      "T1C-2/T1F-2": 7,
+      "T1C-2/T2-3": 4,
+      "T1C-2/T5-2": 6,
+      "T1C-3": 12,
+      "T1C-3/T5-2": 12,
+      "T1F-2": 1,
+      "T2-1/T2-2": 4,
+      "T2-3": 6,
+      "T2-4": 7,
+      "T5-2": 11,
+      "none": 7
+    },
+    "bySurface": {
+      "delivery-gate": 1,
+      "indirectWrite": 18,
+      "model": 16,
+      "network": 19,
+      "write": 38
+    },
+    "files": 77
+  }
+}

@@ -28,22 +28,14 @@ import type {
   ApprovalVerificationRequest,
   ApprovalVerificationResult,
   DrawingArtifact,
-  SourceContentRef,
   WorkbenchError,
   WorkbenchErrorCode,
 } from '@deepseek-ai/dsh-patent-core'
-import { checkFigureRendering } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import {
-  AnnotationBridgeError,
-  AnnotationRenderError,
-  AnnotationSolveError,
   buildApprovedPatchedArtifact,
-  buildPatchedDrawingArtifact,
   caseSemanticDigest,
   currentPointerPath,
   publishCurrentPointer,
-  renderAnnotatedFigure,
-  resolveDrawingStyle,
   writeImmutableSource,
 } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import type { FigureSourceCurrentPointer } from '@deepseek-ai/dsh-patent-tools/figure/engine'
@@ -57,6 +49,7 @@ import {
 import type { WorkbenchCaseReader } from './case-reader.ts'
 import { WorkbenchReadError, workbenchErrorOf } from './errors.ts'
 import type { RevisionApprovalRequest } from './types.ts'
+import { buildShadowFigureArtifact, planFigureAnnotationPatch } from './revision-plan.ts'
 import {
   assertArtifactRef,
   assertCaseId,
@@ -82,8 +75,13 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/
 
 const revisionChains = new Map<string, Promise<void>>()
 
-/** Serialize write commands for one case figure within this Host process. */
-function enqueueRevision<T>(key: string, run: () => Promise<T>): Promise<T> {
+/**
+ * Serialize write commands for one case figure within this Host process.
+ * @param key - Per-case and per-figure queue key.
+ * @param run - Command to execute after earlier commands settle.
+ * @returns The command result without changing its rejection.
+ */
+export function enqueueRevision<T>(key: string, run: () => Promise<T>): Promise<T> {
   const previous = revisionChains.get(key) ?? Promise.resolve()
   const current = previous.then(run, run)
   const settled = current.then(() => undefined, () => undefined)
@@ -94,20 +92,31 @@ function enqueueRevision<T>(key: string, run: () => Promise<T>): Promise<T> {
   return current
 }
 
-/** Create an abort error that the Remote layer maps onto `gateway/cancelled`. */
-function aborted(): Error {
+/**
+ * Create an abort error that the Remote layer maps onto `gateway/cancelled`.
+ * @returns Error whose name is `AbortError`.
+ */
+export function aborted(): Error {
   const error = /* plain-error: cancellation sentinel must mimic DOMException AbortError for the Remote layer */ new Error('工作台修订命令已取消')
   error.name = 'AbortError'
   return error
 }
 
-/** Read the abort flag through a helper so awaits do not freeze flow narrowing. */
-function isAborted(signal: AbortSignal | undefined): boolean {
+/**
+ * Read the abort flag through a helper so awaits do not freeze flow narrowing.
+ * @param signal - Optional cancellation signal.
+ * @returns `true` only when the signal is aborted.
+ */
+export function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
 }
 
-/** Whether an error is the cancellation sentinel. */
-function isAbortFailure(error: unknown): boolean {
+/**
+ * Determine whether a value is the revision cancellation sentinel.
+ * @param error - Caught failure value.
+ * @returns `true` for an `AbortError`.
+ */
+export function isAbortFailure(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError'
 }
 
@@ -118,34 +127,15 @@ function isFileConflict(error: unknown): boolean {
     && (error as { code?: unknown }).code === 'file_conflict'
 }
 
-/** Map a workbench error code to the structured command result status. */
-function statusForError(code: WorkbenchErrorCode): AnnotationPatchResult['status'] {
+/**
+ * Map a workbench error code to the structured command result status.
+ * @param code - Stable workbench error code.
+ * @returns `stale`, `conflict`, or `rejected`.
+ */
+export function statusForError(code: WorkbenchErrorCode): AnnotationPatchResult['status'] {
   if (code === 'STALE_VERSION') return 'stale'
   if (code === 'CONFLICT') return 'conflict'
   return 'rejected'
-}
-
-/** Map one patch/render failure onto a stable workbench error. */
-function mapPatchError(error: unknown): WorkbenchReadError {
-  if (error instanceof WorkbenchReadError) return error
-  const message = errorMessage(error)
-  if (error instanceof AnnotationBridgeError) {
-    if (error.code === 'stale-artifact') return new WorkbenchReadError('STALE_VERSION', message)
-    if (message.includes('不能为空')) return new WorkbenchReadError('EMPTY_NAME', message)
-    if (message.includes('不可见')) return new WorkbenchReadError('ANCHOR_NOT_VISIBLE', message)
-    if (message.includes('锚点')) return new WorkbenchReadError('INVALID_ANCHOR', message)
-    if (error.code === 'invalid-patch') return new WorkbenchReadError('INVALID_INPUT', message)
-    return new WorkbenchReadError('OPERATION_NOT_ALLOWED', message)
-  }
-  if (error instanceof AnnotationSolveError) {
-    if (message.includes('不可见')) return new WorkbenchReadError('ANCHOR_NOT_VISIBLE', message)
-    if (message.includes('锚点')) return new WorkbenchReadError('INVALID_ANCHOR', message)
-    return new WorkbenchReadError('OPERATION_NOT_ALLOWED', message)
-  }
-  if (error instanceof AnnotationRenderError) {
-    return new WorkbenchReadError(error.code === 'stale-style' ? 'STALE_VERSION' : 'INVALID_INPUT', message)
-  }
-  return new WorkbenchReadError('INVALID_INPUT', message)
 }
 
 /** Validate the request id syntax shared by patch and approval commands. */
@@ -155,8 +145,11 @@ function assertRequestId(requestId: string): void {
   }
 }
 
-/** Validate a patch request before reading any case file. */
-function validatePatchRequest(request: AnnotationPatchRequest): void {
+/**
+ * Validate a patch request before reading any case file.
+ * @param request - Caller-supplied annotation patch request.
+ */
+export function validatePatchRequest(request: AnnotationPatchRequest): void {
   assertRequestId(request.requestId)
   assertCaseId(request.caseId)
   assertFigureId(request.figureId)
@@ -180,8 +173,11 @@ function validatePatchRequest(request: AnnotationPatchRequest): void {
   }
 }
 
-/** Validate an approval request before reading any case file. */
-function validateApprovalRequest(request: RevisionApprovalRequest): void {
+/**
+ * Validate an approval request before reading any case file.
+ * @param request - Caller-supplied revision approval request.
+ */
+export function validateApprovalRequest(request: RevisionApprovalRequest): void {
   assertRequestId(request.requestId)
   assertCaseId(request.caseId)
   assertFigureId(request.figureId)
@@ -344,56 +340,19 @@ export class WorkbenchRevisionWriter {
     if (current.svgSha256 !== request.svgSha256) {
       throw new WorkbenchReadError('STALE_VERSION', '请求绑定的 SVG 哈希与当前交付 SVG 不符')
     }
-    const figure = artifact.pdir.figures.find(candidate => candidate.id === artifact.figureId)
-    if (figure === undefined) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `PDIR 中没有图 ${artifact.figureId}`)
-    }
-    const style = resolveDrawingStyle({ office: officeForStyle(artifact.styleRef), typeId: figure.typeId })
-    if (style.digest !== artifact.styleRef.digest) {
-      throw new WorkbenchReadError('INVALID_INPUT', '体例摘要与制品不一致；无法按原体例重算')
-    }
-    let rendered: ReturnType<typeof renderAnnotatedFigure>
-    try {
-      rendered = renderAnnotatedFigure({
-        artifact,
-        base: current.geometry,
-        patch: request.patch,
-        style,
-        ...(request.mode === undefined ? {} : { mode: request.mode }),
-      })
-      checkFigureRendering(rendered.svgText)
-    } catch (error) {
-      throw mapPatchError(error)
-    }
+    const plan = planFigureAnnotationPatch(current, request)
     if (isAborted(signal)) throw aborted()
-    const geometrySha = sha256Hex(rendered.geometryText)
+    const geometrySha = plan.geometrySha256
     const geometryRef = `figure-sources/${geometrySha}.geometry.json`
-    const svgRef = `figure-sources/${rendered.svgSha256}.svg`
-    const supportingEvidence: SourceContentRef[] = [
-      ...artifact.supportingEvidence.filter(source => source.mediaType !== 'image/svg+xml'),
-      { ref: svgRef, sha256: rendered.svgSha256, mediaType: 'image/svg+xml' },
-    ]
-    let shadow: ReturnType<typeof buildPatchedDrawingArtifact>
-    try {
-      shadow = buildPatchedDrawingArtifact({
-        source: artifact,
-        pdir: rendered.pdir,
-        geometryText: rendered.geometryText,
-        geometryContent: { ref: geometryRef, sha256: geometrySha, mediaType: 'application/json' },
-        supportingEvidence,
-        checkedSvgSha256: rendered.svgSha256,
-        deliveredSvgSha256: rendered.svgSha256,
-      })
-    } catch (error) {
-      throw new WorkbenchReadError('INVALID_INPUT', `构造修订制品失败：${errorMessage(error)}`)
-    }
+    const svgRef = `figure-sources/${plan.svgSha256}.svg`
+    const shadow = buildShadowFigureArtifact(artifact, plan, { geometryRef, svgRef })
     const store = this.requireStore()
     const geometryPath = confinedPath(geometryRef, caseDir, '几何来源')
     const svgPath = confinedPath(svgRef, caseDir, 'SVG 来源')
     try {
       await Promise.all([
-        writeImmutableSource(geometryPath, rendered.geometryText, geometrySha, '几何来源'),
-        writeImmutableSource(svgPath, rendered.svgText, rendered.svgSha256, 'SVG 来源'),
+        writeImmutableSource(geometryPath, plan.geometryText, geometrySha, '几何来源'),
+        writeImmutableSource(svgPath, plan.svgText, plan.svgSha256, 'SVG 来源'),
       ])
     } catch (error) {
       throw isFileConflict(error)
@@ -418,11 +377,11 @@ export class WorkbenchRevisionWriter {
       ...(pointer.panelSuffix === undefined ? {} : { panelSuffix: pointer.panelSuffix }),
       artifactRef: shadowRef,
       artifactDigest: shadow.digests.artifactDigest,
-      deliveryEligible: rendered.deliveryReceiptEligible,
+      deliveryEligible: plan.deliveryEligible,
       sources: {
         input: pointer.sources.input,
         geometry: { ref: geometryRef, sha256: geometrySha },
-        svg: { ref: svgRef, sha256: rendered.svgSha256 },
+        svg: { ref: svgRef, sha256: plan.svgSha256 },
         ...(pointer.sources.specification === undefined ? {} : { specification: pointer.sources.specification }),
       },
     }
@@ -623,20 +582,15 @@ export function rememberRevisionCommandResult(
   cache.set(key, { fingerprint, result })
 }
 
-/**
- * Derive the target office from an artifact's style chain, keeping built-in baselines editable.
- * @param styleRef - Artifact style reference.
- * @returns Target office for style resolution.
- */
-export function officeForStyle(styleRef: DrawingArtifact['styleRef']): 'cnipa' | 'pct' | 'uspto' {
-  const baseId = styleRef.chain[0]?.id ?? styleRef.id
-  if (baseId.startsWith('pct')) return 'pct'
-  if (baseId.startsWith('uspto')) return 'uspto'
-  return 'cnipa'
-}
+export { officeForStyle } from './revision-plan.ts'
 
-/** Build one structured rejected/stale/conflict result. */
-function rejectedResult(requestId: string, error: WorkbenchError): AnnotationPatchResult {
+/**
+ * Build one structured rejected/stale/conflict result.
+ * @param requestId - Caller request id returned unchanged.
+ * @param error - Typed workbench error that determines the result status.
+ * @returns Structured non-applied workbench result.
+ */
+export function rejectedResult(requestId: string, error: WorkbenchError): AnnotationPatchResult {
   return {
     version: WORKBENCH_DTO_V1,
     requestId,

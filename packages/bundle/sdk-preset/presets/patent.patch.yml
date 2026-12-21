@@ -258,6 +258,7 @@
               patentWorkflow: true
               patentTeams: true
               patentRuleGate: true
+              patentCasePolicy: true
               writingPatterns: true
               patentFigureCapabilities: true
             config:
@@ -291,6 +292,9 @@
                 config:
                   # 无效/复审运行按主张理由执行编译计划；回滚只需改回 shadow 或 off。
                   planCompilation: enforce
+
+              - id: patent-case-policy
+                name: '@deepseek-ai/dsh-patent-case-policy'
 
               - id: patent-tools
                 name: '@deepseek-ai/dsh-patent-tools'

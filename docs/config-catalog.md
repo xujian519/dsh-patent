@@ -4132,6 +4132,24 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-otel -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->
+<a id="deepseek-aidsh-patent-case"></a>
+
+## `@deepseek-ai/dsh-patent-case`
+
+- `source`: [`packages/patent/patent-case/src/config.ts`](../packages/patent/patent-case/src/config.ts)
+
+```ts config-catalog
+/** Deployment configuration for case-package storage and device-local operation state. */
+export interface Config {
+  /** Absolute or tilde-expanded application-private root shared by official hosts. */
+  readonly deviceRoot?: string
+  /** Authorized local workspace roots that may contain immutable case packages. */
+  readonly workspaces: string[]
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-patent-data -->
 <a id="deepseek-aidsh-patent-data"></a>
 
@@ -8605,6 +8623,9 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-official-bundles` | — | [`packages/util/official-bundles/src/index.ts`](../packages/util/official-bundles/src/index.ts) |
 | `@deepseek-ai/dsh-output-retention` | — | [`packages/util/output-retention/src/index.ts`](../packages/util/output-retention/src/index.ts) |
 | `@deepseek-ai/dsh-package-manifest` | — | [`packages/util/package-manifest/src/index.ts`](../packages/util/package-manifest/src/index.ts) |
+| `@deepseek-ai/dsh-patent-case-adoption` | — | [`packages/patent/patent-case-adoption/src/index.ts`](../packages/patent/patent-case-adoption/src/index.ts) |
+| `@deepseek-ai/dsh-patent-case-policy` | — | [`packages/patent/patent-case-policy/src/index.ts`](../packages/patent/patent-case-policy/src/index.ts) |
+| `@deepseek-ai/dsh-patent-case-tools` | — | [`packages/patent/patent-case-tools/src/index.ts`](../packages/patent/patent-case-tools/src/index.ts) |
 | `@deepseek-ai/dsh-patent-core` | — | [`packages/patent/patent-core/src/index.ts`](../packages/patent/patent-core/src/index.ts) |
 | `@deepseek-ai/dsh-patent-index-asset` | — | [`packages/patent/patent-index-asset/src/index.ts`](../packages/patent/patent-index-asset/src/index.ts) |
 | `@deepseek-ai/dsh-patent-workbench` | — | [`packages/patent/patent-workbench/src/index.ts`](../packages/patent/patent-workbench/src/index.ts) |

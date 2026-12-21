@@ -242,7 +242,7 @@ export function bindTypertRemote<Service extends object>(
   const namespace = options.namespace ?? serviceKey
   validateName('namespace', namespace)
   const ctx: unknown = Reflect.get(service, 'ctx')
-  if (Context.is(ctx)) provideInvocationAccessor(ctx)
+  if (Context.is(ctx)) ensureInvocationAccessor(ctx)
   return Object.freeze({ service, serviceKey, namespace })
 }
 
@@ -266,10 +266,11 @@ export abstract class TypertRemoteService<out T = never> extends Service<T> {
 /**
  * Make `ctx.invocation` read as `undefined` outside a Remote call instead of the
  * reflect service's "cannot get property" error; a call-derived Context shadows
- * the accessor with its own property. The first Remote Service constructed in a
- * tree registers it on the root, where it outlives any one Service.
+ * the accessor with its own property. The first caller in a tree registers it on
+ * the root, where it outlives any one Service.
+ * @param ctx - Context whose tree receives the invocation accessor.
  */
-function provideInvocationAccessor(ctx: Context): void {
+export function ensureInvocationAccessor(ctx: Context): void {
   if (Object.hasOwn(ctx[Context.root].reflect.props, 'invocation')) return
   ctx[Context.root].accessor('invocation', { get: () => undefined })
 }

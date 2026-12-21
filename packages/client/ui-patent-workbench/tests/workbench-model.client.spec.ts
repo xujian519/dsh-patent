@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type {
   AnnotationPatchResult,
+  CaseSummary,
   ComponentId,
   FigureCaseSnapshot,
   ViewId,
@@ -22,6 +23,9 @@ import {
   editableComponents,
   editableViews,
   errorCopyKey,
+  figureResourceKey,
+  figureSnapshotLoadKey,
+  figureVersionKey,
   highlightBox,
   isSnapshotAwaitingApproval,
   mediaMatchesSnapshot,
@@ -157,6 +161,81 @@ describe('workbench model pure helpers', () => {
       },
     })
     expect(isSnapshotAwaitingApproval(confirmed)).toBe(false)
+  })
+
+  it('keys case resources and immutable versions without directory or display identity', () => {
+    const first = makeSnapshot()
+    const nextVersion = makeSnapshot({
+      artifactRef: `drawing_artifact@${'b'.repeat(64)}`,
+      artifactDigest: 'e'.repeat(64),
+      svgSha256: 'f'.repeat(64),
+    })
+    const otherCase = makeSnapshot({ caseId: 'matter_11111111111111111111111111111111' as CaseSummary['caseId'] })
+    expect(figureResourceKey(String(first.caseId), String(first.figureId)))
+      .toBe(figureResourceKey(String(first.caseId), String(first.figureId)))
+    expect(figureResourceKey(String(first.caseId), String(first.figureId)))
+      .not.toBe(figureResourceKey(String(otherCase.caseId), String(first.figureId)))
+    expect(figureVersionKey(first)).toBe(figureVersionKey({ ...first }))
+    expect(figureVersionKey(first)).toBe(figureVersionKey(makeSnapshot({ figureNumber: 2 })))
+    expect(figureVersionKey(first)).not.toBe(figureVersionKey(nextVersion))
+    expect(figureSnapshotLoadKey({
+      caseId: String(first.caseId),
+      figureId: String(first.figureId),
+      refreshKey: 0,
+      retryKey: 0,
+      requireVersionRef: false,
+    })).not.toBe(figureSnapshotLoadKey({
+      caseId: String(first.caseId),
+      figureId: String(first.figureId),
+      artifactRef: first.artifactRef,
+      refreshKey: 0,
+      retryKey: 0,
+      requireVersionRef: false,
+    }))
+  })
+
+  it('preserves managed error details and maps them to actionable copy keys', () => {
+    const result: AnnotationPatchResult = {
+      version: 1,
+      requestId: 'r',
+      status: 'rejected',
+      error: {
+        code: 'ARTIFACT_UNREADABLE',
+        message: 'waiting',
+        details: { patentCaseCode: 'CONTENT_WAITING' },
+      },
+    }
+    expect(revisionResultError(result)).toEqual({
+      code: 'ARTIFACT_UNREADABLE',
+      message: 'waiting',
+      details: { patentCaseCode: 'CONTENT_WAITING' },
+    })
+    const mappings: readonly [string, string][] = [
+      ['SERVICE_UNAVAILABLE', 'error.serviceUnavailable'],
+      ['AUTHORIZATION_DENIED', 'error.accessDenied'],
+      ['AUTHENTICATION_REQUIRED', 'error.accessDenied'],
+      ['CASE_NOT_ADOPTED', 'error.caseNotAdopted'],
+      ['CONTENT_WAITING', 'error.contentWaiting'],
+      ['FORMAT_UNSUPPORTED', 'error.formatUnsupported'],
+      ['TOOL_NOT_ADAPTED', 'error.toolNotAdapted'],
+    ]
+    for (const [patentCaseCode, key] of mappings) {
+      expect(errorCopyKey({
+        code: 'ARTIFACT_UNREADABLE',
+        message: '',
+        details: { patentCaseCode },
+      })).toBe(key)
+    }
+    expect(errorCopyKey({
+      code: 'ARTIFACT_UNREADABLE',
+      message: '',
+      details: { patentCaseCode: 'FUTURE_CASE_CODE' },
+    })).toBe('error.artifactCorrupt')
+    expect(revisionErrorKey({
+      code: 'OPERATION_NOT_ALLOWED',
+      message: '',
+      details: { patentCaseCode: 'SERVICE_UNAVAILABLE' },
+    })).toBe('error.serviceUnavailable')
   })
 
   it('lists editable annotations, anchors, components, views, and numeral positions with fallbacks', () => {

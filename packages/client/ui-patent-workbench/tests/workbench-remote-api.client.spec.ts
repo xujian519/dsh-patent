@@ -150,4 +150,29 @@ describe('createWorkbenchApi remote wrappers', () => {
       error: { code: 'TIMEOUT', message: 'late-string' },
     })
   })
+
+  it('preserves managed protocol details and forwards stable case ids unchanged', async () => {
+    const { remote, calls } = makeSuccessRemote()
+    const stableCaseId = `matter_${'a'.repeat(32)}`
+    calls.readCaseSummary.mockResolvedValueOnce({
+      ok: false,
+      error: new RemoteError('workbench/request-failed', 'waiting', {
+        workbenchError: {
+          code: 'ARTIFACT_UNREADABLE',
+          message: 'content waiting',
+          details: { patentCaseCode: 'CONTENT_WAITING' },
+        },
+      }),
+    })
+    const api = createWorkbenchApi(remote)
+    await expect(api.readCaseSummary(stableCaseId)).resolves.toEqual({
+      ok: false,
+      error: {
+        code: 'ARTIFACT_UNREADABLE',
+        message: 'content waiting',
+        details: { patentCaseCode: 'CONTENT_WAITING' },
+      },
+    })
+    expect(calls.readCaseSummary).toHaveBeenLastCalledWith(stableCaseId, expect.any(AbortSignal))
+  })
 })

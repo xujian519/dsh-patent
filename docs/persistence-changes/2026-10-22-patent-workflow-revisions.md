@@ -40,7 +40,7 @@ Existing records remain valid: both fields are optional and absent on older runs
 <a id="verification"></a>
 ## Verification
 
-pnpm exec vitest run packages/patent/patent-workflow/tests/workflow-retry.spec.ts packages/patent/patent-workflow/tests/flexible-plan.spec.ts: 65 tests passed; the writer path is covered by `packages/patent/patent-workflow/src/workflow/revision-log.ts` through the retry cases in `workflow-retry.spec.ts`. pnpm exec vitest run --config vitest.snapshot.config.ts -t patent: 11 scenarios passed.
+pnpm exec vitest run packages/patent/patent-workflow/tests/workflow-retry.spec.ts packages/patent/patent-workflow/tests/flexible-plan.spec.ts: 65 tests passed; the writer path is covered by `packages/patent/patent-workflow/src/workflow.ts` through the retry cases in `workflow-retry.spec.ts`. pnpm exec vitest run --config vitest.snapshot.config.ts -t patent: 11 scenarios passed.
 
 <a id="dev-note"></a>
 ## Dev Note

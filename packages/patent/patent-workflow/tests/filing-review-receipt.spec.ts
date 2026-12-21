@@ -14,7 +14,10 @@ import {
   type FilingReviewReceipt,
 } from '@deepseek-ai/dsh-patent-core'
 import {
+  bindArtifactStore,
   createFilingReviewReceiptVerifier,
+  createScopedFilingReviewReceiptVerifier,
+  createUnconfinedArtifactStore,
   putContentAddressed,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { appendFilingReviewEvent, verifyFilingReviewReceipt } from '../src/artifacts/filing-review.ts'
@@ -69,6 +72,21 @@ async function codeOf(fn: () => Promise<unknown>): Promise<string> {
 }
 
 describe('filing review receipt storage and verification', () => {
+  it('verifies a receipt through a scoped artifact port without reading the legacy directory', async () => {
+    const dir = await makeCase()
+    const value = receipt()
+    const scoped = bindArtifactStore(createUnconfinedArtifactStore(), dir)
+    const stored = await scoped.putContentAddressed('filing_review', canonicalJson(value))
+    const verifier = createScopedFilingReviewReceiptVerifier(scoped)
+    await expect(verifier.verify({
+      caseDir: '/not-used-by-scoped-reader',
+      receiptRef: stored.ref,
+      caseId: value.caseId,
+      draftDigest: value.draftDigest,
+      projectionVersion: 1,
+    })).resolves.toEqual({ receiptRef: stored.ref, receipt: value })
+  })
+
   it('reads the content-addressed receipt and verifies case, projection and draft digest', async () => {
     const dir = await makeCase()
     const value = receipt()

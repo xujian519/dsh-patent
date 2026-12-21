@@ -506,6 +506,91 @@ describe('managed patent-case tool scope', () => {
     })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
   })
 
+  it('recovers an unrecorded candidate by operation id without publishing a duplicate', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, workspace)
+    const { host } = await createCase(context, workspace, matterA, resourceA)
+    const op = operation(matterA, 'case.write', [{ resourceId: resourceA, revisionId: null }])
+    const started = await context.patentCase.beginOperation(op)
+    const candidateId = 'candidate_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' as CandidateId
+    const existing = await host.putCaseRecord(started.context, workspace, {
+      ...record('case.candidate', {
+        candidateId,
+        operationId: started.context.operationId,
+        targets: [{ resourceId: resourceA, baseRevisionId: null }],
+        artifactDigests: [],
+        domainRecordIds: [],
+        inputRefs: [],
+        restrictionGeneration: 0,
+        requestDigest: started.context.requestDigest,
+      }),
+      producer: { ...producerRecord, ...started.context.principal },
+    })
+
+    const recovered = await createCaseToolScope(context.patentCase, {
+      operation: op,
+      workspaceRoot: workspace,
+      producer,
+    })
+    await expect(recovered.registerCandidate()).resolves.toEqual({
+      status: 'recorded',
+      candidateId,
+      candidateRecordId: existing.digest,
+      artifactRefs: [],
+    })
+    await expect(recovered.registerCandidate()).resolves.toMatchObject({
+      status: 'replayed',
+      candidateId,
+      candidateRecordId: existing.digest,
+    })
+    const projection = await context.patentCase.readCaseProjection(workspace, matterA)
+    expect(projection.records.filter(item => item.status === 'valid'
+      && item.record.kind === 'case.candidate'
+      && item.record.body.operationId === started.context.operationId)).toHaveLength(1)
+    await expect(context.patentCase.readOperationResult(started.context)).resolves.toEqual({
+      kind: 'candidate',
+      recordId: existing.digest,
+    })
+  })
+
+  it('serializes candidate registration for one operation across concurrent scopes', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, workspace)
+    await createCase(context, workspace, matterA, resourceA)
+    const op = operation(matterA, 'case.write', [{ resourceId: resourceA, revisionId: null }])
+    const first = await createCaseToolScope(context.patentCase, { operation: op, workspaceRoot: workspace, producer })
+    const second = await createCaseToolScope(context.patentCase, { operation: op, workspaceRoot: workspace, producer })
+
+    const results = await Promise.allSettled([
+      first.registerCandidate(),
+      second.registerCandidate(),
+    ])
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        expect(result.reason).toMatchObject({ code: 'CONCURRENT_WRITE' })
+      }
+    }
+    const projection = await context.patentCase.readCaseProjection(workspace, matterA)
+    const candidates = projection.records.filter(item => item.status === 'valid'
+      && item.record.kind === 'case.candidate'
+      && item.record.body.operationId === op.operationId)
+    expect(candidates).toHaveLength(1)
+    const candidate = candidates[0]
+    if (candidate?.status !== 'valid' || candidate.record.kind !== 'case.candidate') {
+      throw new Error('candidate missing')
+    }
+    expect(candidate.record.body.candidateId).toBeDefined()
+    const rejected = results.findIndex(result => result.status === 'rejected')
+    if (rejected !== -1) {
+      const retry = await createCaseToolScope(context.patentCase, { operation: op, workspaceRoot: workspace, producer })
+      await expect(retry.registerCandidate()).resolves.toMatchObject({
+        status: 'replayed',
+        candidateId: candidate.record.body.candidateId,
+        candidateRecordId: candidate.id,
+      })
+    }
+  })
+
   it('maps missing, waiting, corrupt, cleared, and foreign object states', async () => {
     const { workspace, deviceRoot } = await rootsForTest()
     const context = await service(deviceRoot, workspace)

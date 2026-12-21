@@ -5,7 +5,7 @@
  */
 
 export { createCaseHostWriter } from './host-writer.ts'
-export type { CaseHostWriter } from './host-writer.ts'
+export type { CaseCandidateDraft, CaseCandidateResult, CaseHostWriter } from './host-writer.ts'
 export { CaseInitializationLock } from './case-lock.ts'
 export { MacOsIcloudFileSystem } from './macos-icloud.ts'
 export { observeCaseTransfer } from './case-transfer.ts'

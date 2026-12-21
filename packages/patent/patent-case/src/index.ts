@@ -78,7 +78,7 @@ export type { CaseWorkspaceMode, WorkspaceModeBinding } from './workspace-mode.t
 export type * from './types.ts'
 export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
 export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
-export type { CaseHostWriter } from './host-writer.ts'
+export type { CaseCandidateDraft, CaseCandidateResult, CaseHostWriter } from './host-writer.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'
 export type {

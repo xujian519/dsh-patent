@@ -24,13 +24,13 @@ kind: "package-reference"
 
 Config.workspaces 是可选的受管工作目录绝对路径列表。为空时，服务使用已挂载的 ctx.patentCase 工作目录，使两个服务共用一份配置。配置的工作目录不得互相重叠。Config.localProviders 列出接收方为本地的模型提供方路由，其他提供方均按远端分类。
 
-配置的工作目录进入持久 `managed-local` 模式后，其中尚未绑定会话不能再使用未适配工具；在案件接管或可读文件绑定可用前，普通文件写入返回 `CASE_NOT_ADOPTED`。读取仍可用于旧案核对，未经激活的工作目录保持原有旧行为。
+配置的工作目录进入持久 `managed-local` 模式后，其中尚未绑定会话不能再使用未适配工具，已适配工具必须给出已接管的 MatterId 以便受管解析器绑定会话，在案件接管或可读文件绑定可用前，普通文件写入返回 `CASE_NOT_ADOPTED`；未能在该工作目录解析到受管案件的已适配调用不会回退到旧案卷存储。读取仍可用于旧案核对，未经激活的工作目录保持原有旧行为。
 
 ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 Agent 会话绑定到一个已锚定案件。同一案件的重复绑定保持幂等，冲突重绑会被拒绝。绑定是持久化的 patent-case/session-binding 事件；分叉会话继承该绑定，格式无效、互相冲突或工作目录不再受配置管理的绑定会失败关闭。
 
 尚未绑定的会话如果读取的文件只对应一个当前存在的物化案件，或所在工作目录只锚定了一个案件，会在文件工具执行前自动绑定。缺失或不可读的历史绑定不参与该匹配。多案件的模糊目标返回 CASE_NOT_ADOPTED，要求明确选择案件。
 
-`ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` 根据会话的持久绑定、稳定案件 ID、调用 ID、动作、当前限制代次和指定领域类型的唯一当前资源版本，为已适配工具调用构造确定性操作。尚未绑定的会话调用 Matter 形式的案件 ID 时，如果该案件只在一个已配置工作目录中接管，会先绑定会话；旧案号仍走旧路径。缺少、重复或有待解决分支的目标资源，以及冲突的案件 ID，都会失败关闭。
+`ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` 根据会话的持久绑定、稳定案件 ID、调用 ID、动作、当前限制代次和指定领域类型的唯一当前资源版本，为已适配工具调用构造确定性操作。尚未绑定的会话调用 Matter 形式的案件 ID 时，如果该案件只在一个已配置工作目录中接管，会先绑定会话；旧案号仅在工作目录仍为 `legacy` 时走旧路径；`managed-local` 中缺少有效已接管 MatterId 的未绑定调用以 `CASE_NOT_ADOPTED` 失败。缺少、重复或有待解决分支的目标资源，以及冲突的案件 ID，都会失败关闭。
 
 <a id="model-and-network-admission"></a>
 ## 模型与联网准入
@@ -46,7 +46,7 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 <a id="tool-execution-policy"></a>
 ## 工具执行策略
 
-tools/pre-execute、单调 ctx.tools.guard() 与 tools/execute 构成一条执行链。普通 read、read_image、write、edit 和 apply_patch 目标通过 ctx.fs 解析，包容性检查前会跟随符号链接。读取或写入受管工作区中的 _patent-case 会以 TOOL_NOT_ADAPTED 拒绝。apply_patch 在工具体执行前解析并检查每个新增、更新、删除和移动目标。
+tools/pre-execute、单调 ctx.tools.guard() 与 tools/execute 构成一条执行链。普通 read、read_image、write、edit 和 apply_patch 目标通过 ctx.fs 解析，包容性检查前会跟随符号链接。读取或写入受管工作区中的 _patent-case 会以 TOOL_NOT_ADAPTED 拒绝。apply_patch 在工具体执行前解析并检查每个新增、更新、删除和移动目标。尚未绑定的旧式文件写入或已适配工具调用会在整个派发期间持有工作目录模式写入屏障，运行时取得屏障后再次核对模式：模式激活先完成时以 `CASE_NOT_ADOPTED` 拒绝旧式写入，旧式写入仍在进行时激活以 `CONCURRENT_WRITE` 失败。
 
 对绑定工作区中可读文件的写入只作为外部变更放行。成功分派后，会话记录包含调用 ID、工具和后端显示路径的 patent-case/external-change。该标记是审计记录，永远不是公共候选或提交。写入另一个受配置管理的工作区返回 WORKSPACE_CONFLICT。绑定会话中，或工作目录位于含已锚定案件的工作区中的会话中，未适配工具返回 TOOL_NOT_ADAPTED；ask_user_question 仍可使用。
 

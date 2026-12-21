@@ -220,6 +220,7 @@ class CommitResolver {
     private readonly revisionsById: ReadonlyMap<string, RevisionEntry[]>,
     private readonly contentStatus: (digest: string) => ContentProjection['status'],
     private readonly conflictingCommitIds: ReadonlySet<string>,
+    private readonly currentRestrictionGeneration: number,
   ) {}
 
   projectCommits(): CommitProjection[] {
@@ -355,6 +356,10 @@ class CommitResolver {
       for (const recordRef of body.recordRefs) {
         const dependent = this.resolveRecordDependency(recordRef, issues)
         if (dependent !== undefined) {
+          if ((dependent.record.kind === 'case.candidate' || dependent.record.kind === 'case.validation')
+            && dependent.record.body.restrictionGeneration !== body.restrictionGeneration) {
+            issues.push(issue('RESTRICTION_CHANGED', '提交与其引用记录的限制代次不一致', dependent.id))
+          }
           for (const digest of contentDigestsInRecord(dependent.record)) {
             const status = this.contentStatus(digest)
             if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '提交引用的内容尚未到齐', digest))
@@ -371,6 +376,9 @@ class CommitResolver {
         const status = this.contentStatus(digest)
         if (status === 'waiting') issues.push(issue('CONTENT_WAITING', '提交引用的快照内容尚未到齐', digest))
         else if (status === 'corrupt') issues.push(issue('CONTENT_CORRUPT', '提交引用的快照内容摘要不匹配', digest))
+      }
+      if (body.restrictionGeneration > this.currentRestrictionGeneration) {
+        issues.push(issue('REFERENCE_MISSING', '提交所需的限制代次尚未到齐', entry.id))
       }
     }
     if (this.conflictingCommitIds.has(entry.id)) {
@@ -465,6 +473,7 @@ export function projectPatentCase(input: PatentCaseProjectionInput): PatentCaseP
     revisionsById,
     contentStatus,
     duplicateOperationCommitIds(commits),
+    restrictionGeneration,
   )
   const commitProjections = commitResolver.projectCommits()
 

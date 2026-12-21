@@ -656,4 +656,44 @@ describe('record and content boundary cases', () => {
     expect(projection.commits[0]?.status).toBe('ready')
     expect(projection.resources[0]?.heads.map(head => head.revisionId)).toEqual([revisionB])
   })
+
+  it('does not mark a commit ready when a referenced candidate has another restriction generation', () => {
+    const candidate = record('case.candidate', {
+      candidateId: 'candidate_11111111111111111111111111111111',
+      operationId: 'operation_22222222222222222222222222222222',
+      targets: [{ resourceId, baseRevisionId: null }],
+      artifactDigests: [],
+      domainRecordIds: [],
+      inputRefs: [],
+      restrictionGeneration: 0,
+      requestDigest: `sha256:${'1'.repeat(64)}`,
+    })
+    const restriction = record('case.restriction', {
+      restrictionId: 'restriction_11111111111111111111111111111111',
+      generation: 1,
+      parentRestrictionIds: [],
+      mode: 'restrict',
+      rules: [{ ruleId: 'after-candidate', effect: 'deny', action: 'case.write' }],
+      operationId: 'operation_33333333333333333333333333333333',
+    })
+    const staleCommit = record('case.commit', {
+      operationId: 'operation_44444444444444444444444444444444',
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [canonicalDigest(candidate)],
+      restrictionGeneration: 1,
+    })
+    const projection = projectPatentCase(input([
+      bootstrap(),
+      resource(),
+      candidate,
+      restriction,
+      staleCommit,
+    ], []))
+    const projectedCommit = projection.commits.find(item => item.recordId === canonicalDigest(staleCommit))
+    expect(projectedCommit).toMatchObject({
+      status: 'waiting',
+      issues: [expect.objectContaining({ code: 'RESTRICTION_CHANGED' })],
+    })
+  })
 })

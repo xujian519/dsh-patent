@@ -399,7 +399,7 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
     },
     async execute(args, exec) {
       const cwd = await callCwd(deps, exec)
-      const managedScope = args.case_id === undefined || deps.resolveManagedScope === undefined
+      const managedScope = deps.resolveManagedScope === undefined
         ? undefined
         : await deps.resolveManagedScope(exec, args)
       return verifyFigure(args, { ...deps, cwd }, managedScope)

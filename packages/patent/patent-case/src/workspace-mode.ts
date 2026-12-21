@@ -9,6 +9,7 @@ import { canonicalizeJson, parseCaseJson } from './canonical-json.ts'
 import { authorizeWorkspace, normalizeWorkspacePath, type ResolvedConfig } from './config.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
+import { WorkspaceModeWriteLock } from './case-lock.ts'
 
 /** Storage mode selected for one authorized workspace on this device. */
 export type CaseWorkspaceMode = 'legacy' | 'managed-local'
@@ -49,13 +50,15 @@ function parseModeRecord(text: string): WorkspaceModeRecord {
 
 /** Device-local durable mode binding for each workspace shared by official hosts. */
 export class LocalWorkspaceModeStore {
+  private readonly deviceRoot: string
   private readonly modeDir: string
   private readonly stagingDir: string
 
   /** @param deviceRoot - Application-private device root shared by Desktop and controlled Web hosts. */
   constructor(deviceRoot: string) {
-    this.modeDir = join(resolve(deviceRoot), 'bindings', 'workspace-modes')
-    this.stagingDir = join(resolve(deviceRoot), 'staging', 'patent-case')
+    this.deviceRoot = resolve(deviceRoot)
+    this.modeDir = join(this.deviceRoot, 'bindings', 'workspace-modes')
+    this.stagingDir = join(this.deviceRoot, 'staging', 'patent-case')
   }
 
   /**
@@ -81,6 +84,7 @@ export class LocalWorkspaceModeStore {
 
   /**
    * Record an explicit confirmation that one workspace uses managed-local storage.
+   * The workspace mode write barrier excludes in-progress legacy writes while the record is published.
    * @param workspaceRoot - Normalized absolute workspace root.
    * @returns Existing or newly published device-local binding.
    */
@@ -91,19 +95,24 @@ export class LocalWorkspaceModeStore {
       mode: 'managed-local',
     }
     const path = this.modePath(workspaceRoot)
-    const published = await publishImmutableFile(path, canonicalizeJson(record), this.stagingDir)
-    if (published) return Object.freeze({ workspaceRoot, mode: 'managed-local' })
-    let existingText: string
+    const lock = await WorkspaceModeWriteLock.acquire(this.deviceRoot, workspaceRoot)
     try {
-      existingText = await readFile(path, 'utf8')
-    } catch (error) {
-      throw invalidModeState('无法读取已发布的案件工作目录模式', error)
+      const published = await publishImmutableFile(path, canonicalizeJson(record), this.stagingDir)
+      if (published) return Object.freeze({ workspaceRoot, mode: 'managed-local' })
+      let existingText: string
+      try {
+        existingText = await readFile(path, 'utf8')
+      } catch (error) {
+        throw invalidModeState('无法读取已发布的案件工作目录模式', error)
+      }
+      const existing = parseModeRecord(existingText)
+      if (existing.workspaceRoot !== workspaceRoot) {
+        throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件工作目录模式记录与所选目录不一致')
+      }
+      return Object.freeze({ workspaceRoot, mode: 'managed-local' })
+    } finally {
+      await lock.release()
     }
-    const existing = parseModeRecord(existingText)
-    if (existing.workspaceRoot !== workspaceRoot) {
-      throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件工作目录模式记录与所选目录不一致')
-    }
-    return Object.freeze({ workspaceRoot, mode: 'managed-local' })
   }
 
   private modePath(workspaceRoot: string): string {

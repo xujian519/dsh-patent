@@ -274,24 +274,17 @@ function parseRows<T>(schema: z.ZodType<readonly T[]>, values: unknown): readonl
 }
 
 /**
- * Hash every exact file observation that contributed to a package projection.
+ * Hash every exact package-relative path and byte sequence that contributed to a package projection.
  * @param snapshot - Immutable package files scanned from one matter.
  * @returns Stable digest of record text, claimed content bytes, and unexpected entries.
  */
 export function casePackageSourceDigest(snapshot: CasePackageSnapshot): Digest {
-  const encoder = new TextEncoder()
-  const records = snapshot.records.map(entry => ({
-    id: entry.id,
-    digest: contentDigest(encoder.encode(entry.text)),
-  })).sort((left, right) => `${left.id}\u0000${left.digest}`.localeCompare(`${right.id}\u0000${right.digest}`))
-  const contents = snapshot.contents.map(entry => ({
-    claimed: entry.digest,
-    actual: contentDigest(entry.bytes),
-  })).sort((left, right) =>
-    `${left.claimed}\u0000${left.actual}`.localeCompare(`${right.claimed}\u0000${right.actual}`))
+  const files = snapshot.files.map(entry => ({
+    relativePath: entry.relativePath,
+    digest: contentDigest(entry.bytes),
+  })).sort((left, right) => left.relativePath.localeCompare(right.relativePath))
   return canonicalDigest({
-    records,
-    contents,
+    files,
     unexpectedEntries: [...snapshot.unexpectedEntries].sort(),
   })
 }

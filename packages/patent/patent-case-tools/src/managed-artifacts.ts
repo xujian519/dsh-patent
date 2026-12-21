@@ -1,11 +1,9 @@
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import {
-  type CandidateId,
   type CaseHostWriter,
   type CasePackageReadOptions,
   type Digest,
   type OperationContext,
-  type OperationResultRef,
   type PatentCaseProjection,
 } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
@@ -106,7 +104,6 @@ export function mapObjectReadError(error: unknown, digest: Digest): never {
  */
 export class ManagedScopedArtifactStore implements ScopedArtifactStore {
   private readonly pending = new Map<Digest, StoredRegistration>()
-  private readonly generatedCandidateId: CandidateId
   private queue: Promise<void> = Promise.resolve()
   private closed = false
 
@@ -117,9 +114,7 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
     private readonly workspaceRoot: string,
     private readonly producerIdentity: CaseToolProducer,
     private readonly readOptions: CasePackageReadOptions,
-  ) {
-    this.generatedCandidateId = service.createId('candidate')
-  }
+  ) {}
 
   /** Artifact refs written in this scope, in write order. */
   get artifactRefs(): readonly string[] {
@@ -251,106 +246,24 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
    */
   registerCandidate(options: RegisterCandidateOptions = {}): Promise<CandidateRegistration> {
     return this.enqueue(async () => {
-      await this.assertCurrentRestriction()
-      const existing = await this.service.readOperationResult(this.context)
-      if (existing !== undefined) return this.replayExisting(existing, options, [...this.pending.values()])
-      const targets = options.targets
-        ?? this.context.baseRevisions.map(ref => ({ resourceId: ref.resourceId, baseRevisionId: ref.revisionId }))
-      if (targets.length === 0) {
-        throw new PatentCaseProtocolError('RECORD_INVALID', '候选必须声明至少一个基准目标')
-      }
-      const candidateId = options.candidateId ?? this.generatedCandidateId
       const pending = [...this.pending.values()]
-      const candidate = {
-        schemaVersion: 1,
-        kind: 'case.candidate',
+      const registered = await this.writer.registerCaseCandidate(this.context, this.workspaceRoot, {
+        ...(options.candidateId === undefined ? {} : { candidateId: options.candidateId }),
         createdAt: new Date().toISOString(),
         producer: this.producer(),
-        body: {
-          candidateId,
-          operationId: this.context.operationId,
-          targets,
-          artifactDigests: uniqueDigests(pending.map(item => item.body.contentDigest), options.artifactDigests ?? []),
-          domainRecordIds: uniqueDigests(pending.map(item => item.recordId), options.domainRecordIds ?? []),
-          inputRefs: [...new Set(options.inputRefs ?? [])],
-          restrictionGeneration: this.context.restrictionGeneration,
-          requestDigest: this.context.requestDigest,
-        },
-      }
-      await this.assertCurrentRestriction()
-      const written = await this.writer.putCaseRecord(this.context, this.workspaceRoot, candidate, this.readOptions)
-      const recorded = await this.writer.recordCaseOperationResult(
-        this.context,
-        this.workspaceRoot,
-        { kind: 'candidate', recordId: written.digest },
-        this.readOptions,
-      )
+        ...(options.targets === undefined ? {} : { targets: options.targets }),
+        artifactDigests: uniqueDigests(pending.map(item => item.body.contentDigest), options.artifactDigests ?? []),
+        domainRecordIds: uniqueDigests(pending.map(item => item.recordId), options.domainRecordIds ?? []),
+        inputRefs: [...new Set(options.inputRefs ?? [])],
+      }, this.readOptions)
       this.closed = true
       return {
-        status: recorded.status,
-        candidateId,
-        candidateRecordId: written.digest,
+        status: registered.status,
+        candidateId: registered.candidateId,
+        candidateRecordId: registered.candidateRecordId,
         artifactRefs: [...this.artifactRefs],
       }
     })
-  }
-
-  private async replayExisting(
-    existing: OperationResultRef,
-    options: RegisterCandidateOptions,
-    pending: readonly StoredRegistration[],
-  ): Promise<CandidateRegistration> {
-    if (existing.kind !== 'candidate') {
-      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定非候选结果')
-    }
-    const projection = await this.readCurrentProjection()
-    const state = projection.records.find(item => item.id === existing.recordId)
-    if (state?.status !== 'valid' || state.record.kind !== 'case.candidate'
-      || state.record.body.operationId !== this.context.operationId
-      || state.record.body.requestDigest !== this.context.requestDigest
-      || state.record.body.restrictionGeneration !== this.context.restrictionGeneration) {
-      throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '无法从案件包核验已登记的候选结果')
-    }
-    if (options.candidateId !== undefined && options.candidateId !== state.record.body.candidateId) {
-      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一候选编号')
-    }
-    if (options.targets !== undefined) {
-      const expected = new Set(options.targets.map(target => `${target.resourceId}\u0000${target.baseRevisionId ?? ''}`))
-      if (expected.size !== state.record.body.targets.length
-        || state.record.body.targets.some(target => !expected.has(`${target.resourceId}\u0000${target.baseRevisionId ?? ''}`))) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一候选目标')
-      }
-    }
-    const artifactDigests = new Set(state.record.body.artifactDigests)
-    const domainRecordIds = new Set(state.record.body.domainRecordIds)
-    for (const item of pending) {
-      if (!artifactDigests.has(item.body.contentDigest) || !domainRecordIds.has(item.recordId)) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记候选不包含本次写入的制品')
-      }
-    }
-    for (const digest of options.artifactDigests ?? []) {
-      if (!artifactDigests.has(digest)) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记候选不包含本次补充的内容摘要')
-      }
-    }
-    for (const recordId of options.domainRecordIds ?? []) {
-      if (!domainRecordIds.has(recordId)) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记候选不包含本次补充的记录引用')
-      }
-    }
-    const inputRefs = new Set(state.record.body.inputRefs)
-    for (const ref of options.inputRefs ?? []) {
-      if (!inputRefs.has(ref)) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记候选不包含本次输入引用')
-      }
-    }
-    this.closed = true
-    return {
-      status: 'replayed',
-      candidateId: state.record.body.candidateId,
-      candidateRecordId: existing.recordId,
-      artifactRefs: [...this.artifactRefs],
-    }
   }
 
   private producer() {

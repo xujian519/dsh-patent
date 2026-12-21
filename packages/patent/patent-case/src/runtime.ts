@@ -45,7 +45,7 @@ import {
   type CaseBootstrapListing,
   type SelectPrimaryBootstrapResult,
 } from './bootstrap-selection.ts'
-import { CaseIndexRebuildLock, CasePackageWriteLock } from './case-lock.ts'
+import { CaseIndexRebuildLock, CasePackageWriteLock, WorkspaceModeWriteLock } from './case-lock.ts'
 import { cleanupCaseStaging as cleanupLocalCaseStaging, type CaseStagingCleanupResult } from './case-staging.ts'
 import { summarizeCaseStorage, type CaseStorageStats } from './case-storage.ts'
 import {
@@ -60,7 +60,7 @@ import {
   type ClearCaseObjectsResult,
   type QuarantineCaseObjectsResult,
 } from './case-maintenance.ts'
-import { contentDigest } from './canonical-json.ts'
+import { canonicalizeJson, contentDigest } from './canonical-json.ts'
 import {
   listRevisionSummaries,
   type CaseObjectContent,
@@ -69,7 +69,11 @@ import {
 } from './case-query.ts'
 import { normalizeWorkspacePath, authorizeWorkspace, type ResolvedConfig } from './config.ts'
 import { PatentCaseProtocolError } from './error.ts'
-import { recordDigest } from './identifiers.ts'
+import { newEntityId, recordDigest } from './identifiers.ts'
+import type {
+  CaseCandidateDraft,
+  CaseCandidateResult,
+} from './host-writer.ts'
 import { LocalCaseCatalog, casePackageSourceDigest, type CaseIndexSnapshot } from './local-case-catalog.ts'
 import {
   LocalCasePackageStore,
@@ -118,6 +122,7 @@ import type {
 } from './types.ts'
 import { validateRecord } from './validate.ts'
 import { LocalWorkspaceAnchorStore } from './workspace-anchor.ts'
+import { LocalWorkspaceModeStore } from './workspace-mode.ts'
 
 const runtimes = new WeakMap<object, PatentCaseRuntime>()
 const runtimeSymbol = Symbol.for('@deepseek-ai/dsh-patent-case.runtime')
@@ -180,6 +185,7 @@ export class PatentCaseRuntime {
   private readonly catalog: LocalCaseCatalog
   private readonly materializations: LocalMaterializationStore
   private readonly anchors: LocalWorkspaceAnchorStore
+  private readonly modes: LocalWorkspaceModeStore
   private readonly bootstraps: LocalPrimaryBootstrapStore
   private readonly reservations: LocalObjectReservationStore
   private readonly quarantine: LocalCaseQuarantineStore
@@ -192,6 +198,7 @@ export class PatentCaseRuntime {
     this.catalog = new LocalCaseCatalog(config.deviceRoot)
     this.materializations = new LocalMaterializationStore(config.deviceRoot)
     this.anchors = new LocalWorkspaceAnchorStore(config.deviceRoot)
+    this.modes = new LocalWorkspaceModeStore(config.deviceRoot)
     this.bootstraps = new LocalPrimaryBootstrapStore(config.deviceRoot)
     this.reservations = new LocalObjectReservationStore(config.deviceRoot)
     this.quarantine = new LocalCaseQuarantineStore(config.deviceRoot)
@@ -236,6 +243,28 @@ export class PatentCaseRuntime {
     await this.authorize(invocation, 'write', null, start.matterId)
     const { intent, status } = await this.journal.begin(request)
     return { context: this.mintContext(intent), status }
+  }
+
+  /**
+   * Run one legacy workspace mutation under the same barrier used by managed-mode activation.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param operation - Legacy mutation executed only while the workspace remains in legacy mode.
+   * @returns The mutation result.
+   */
+  async withLegacyWorkspaceWrite<T>(
+    workspaceRoot: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const authorized = this.authorizedWorkspace(workspaceRoot)
+    const lock = await WorkspaceModeWriteLock.acquire(this.config.deviceRoot, authorized)
+    try {
+      if (await this.modes.read(authorized) !== 'legacy') {
+        throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '该工作目录已进入受管模式，不能继续执行旧式写入')
+      }
+      return await operation()
+    } finally {
+      await lock.release()
+    }
   }
 
   /**
@@ -395,8 +424,123 @@ export class PatentCaseRuntime {
     if (record.kind === 'case.candidate') assertCandidateMatchesIntent(record, intent)
     assertRequiredCapabilities(record, options)
     const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
-    await this.assertPrimaryResolved(pkg)
-    return pkg.putRecord(record)
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      await this.assertPrimaryResolved(pkg)
+      return pkg.putRecord(record)
+    })
+  }
+
+  /**
+   * Publish or recover the sole candidate bound to one operation while holding the matter lock.
+   * @param invocation - Trusted invocation of the access site.
+   * @param context - Host-minted operation context.
+   * @param workspaceRoot - Configured local workspace root.
+   * @param draft - Candidate fields supplied by the host adapter.
+   * @param options - Required record capabilities understood by this host.
+   * @returns The recorded or recovered candidate identity.
+   */
+  async registerCaseCandidate(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    workspaceRoot: string,
+    draft: CaseCandidateDraft,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseCandidateResult> {
+    const intent = this.intentFor(context)
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      await this.assertPrimaryResolved(pkg)
+      const projection = await pkg.readProjection(options)
+      if (projection.restrictionGeneration !== intent.restrictionGeneration) {
+        throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能登记旧代次的候选')
+      }
+      const existingResult = await this.journal.readResult(intent)
+      if (existingResult !== undefined && existingResult.kind !== 'candidate') {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定非候选结果')
+      }
+      const matching: Array<{
+        readonly id: Digest
+        readonly record: Extract<ReturnType<typeof validateRecord>, { readonly kind: 'case.candidate' }>
+      }> = []
+      for (const state of projection.records) {
+        if (state.kind !== 'case.candidate') continue
+        if (state.status === 'invalid') {
+          throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件包存在无法识别的候选记录，不能判断操作结果')
+        }
+        if (state.status === 'unsupported') {
+          if (state.record.kind === 'case.candidate' && state.record.body.operationId === intent.operationId) {
+            throw new PatentCaseProtocolError('FORMAT_UNSUPPORTED', state.message)
+          }
+          continue
+        }
+        if (state.record.kind === 'case.candidate' && state.record.body.operationId === intent.operationId) {
+          matching.push({ id: state.id as Digest, record: state.record })
+        }
+      }
+      if (matching.length > 1) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '同一操作编号已存在多个候选')
+      }
+      const existing = matching[0]
+      if (existingResult !== undefined) {
+        const candidate = matching.find(item => item.id === existingResult.recordId)
+        const state = projection.records.find(item => item.id === existingResult.recordId)
+        if (candidate === undefined || state?.status !== 'valid') {
+          throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '无法从案件包核验已登记的候选结果')
+        }
+        assertCandidateMatchesIntent(candidate.record, intent)
+        if (!this.candidateDraftMatches(candidate.record, draft)) {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一候选内容')
+        }
+        return {
+          status: 'replayed',
+          candidateId: candidate.record.body.candidateId,
+          candidateRecordId: candidate.id,
+        }
+      }
+      if (existing !== undefined) {
+        assertCandidateMatchesIntent(existing.record, intent)
+        if (!this.candidateDraftMatches(existing.record, draft)) {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '同一操作已存在内容不同的候选')
+        }
+        await this.journal.recordResult(intent, { kind: 'candidate', recordId: existing.id })
+        return {
+          status: 'recorded',
+          candidateId: existing.record.body.candidateId,
+          candidateRecordId: existing.id,
+        }
+      }
+      const record = validateRecord({
+        schemaVersion: 1,
+        kind: 'case.candidate',
+        createdAt: draft.createdAt,
+        producer: draft.producer,
+        body: {
+          candidateId: draft.candidateId ?? newEntityId('candidate'),
+          operationId: intent.operationId,
+          targets: draft.targets ?? intent.baseRevisions.map(ref => ({
+            resourceId: ref.resourceId,
+            baseRevisionId: ref.revisionId,
+          })),
+          artifactDigests: draft.artifactDigests,
+          domainRecordIds: draft.domainRecordIds,
+          inputRefs: draft.inputRefs,
+          restrictionGeneration: intent.restrictionGeneration,
+          requestDigest: intent.requestDigest,
+        },
+      })
+      if (record.kind !== 'case.candidate') {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '候选登记未生成 case.candidate 记录')
+      }
+      assertCandidateMatchesIntent(record, intent)
+      const written = await pkg.putRecord(record)
+      await this.journal.recordResult(intent, { kind: 'candidate', recordId: written.digest })
+      return {
+        status: 'recorded',
+        candidateId: record.body.candidateId,
+        candidateRecordId: written.digest,
+      }
+    })
   }
 
   /**
@@ -430,7 +574,13 @@ export class PatentCaseRuntime {
         && (existingResult.kind !== 'commit' || existingResult.recordId !== digest)) {
         throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已登记另一候选或提交结果')
       }
-      if (existingResult === undefined) await this.assertPrimaryResolved(pkg)
+      if (existingResult === undefined) {
+        await this.assertPrimaryResolved(pkg)
+        const projection = await pkg.readProjection(options)
+        if (projection.restrictionGeneration !== record.body.restrictionGeneration) {
+          throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能发布旧代次的提交')
+        }
+      }
       const result = await pkg.publishCommit(record, options)
       await this.journal.recordResult(intent, { kind: 'commit', recordId: digest })
       return result
@@ -1333,6 +1483,25 @@ export class PatentCaseRuntime {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '该操作已绑定另一外部修改候选')
     }
     return { status: 'replayed', candidateId, recordId: existingResult.recordId }
+  }
+
+  private candidateDraftMatches(
+    record: Extract<ReturnType<typeof validateRecord>, { readonly kind: 'case.candidate' }>,
+    draft: CaseCandidateDraft,
+  ): boolean {
+    const containsAll = (stored: readonly string[], requested: readonly string[]): boolean => {
+      const values = new Set(stored)
+      return requested.every(value => values.has(value))
+    }
+    const targets = record.body.targets.map(target => `${target.resourceId}\u0000${target.baseRevisionId ?? ''}`)
+    return (draft.candidateId === undefined || record.body.candidateId === draft.candidateId)
+      && canonicalizeJson(record.producer) === canonicalizeJson(draft.producer)
+      && (draft.targets === undefined
+        || (draft.targets.length === targets.length
+          && containsAll(targets, draft.targets.map(target => `${target.resourceId}\u0000${target.baseRevisionId ?? ''}`))))
+      && containsAll(record.body.artifactDigests, draft.artifactDigests)
+      && containsAll(record.body.domainRecordIds, draft.domainRecordIds)
+      && containsAll(record.body.inputRefs, draft.inputRefs)
   }
 
   private async recordExternalCapture(

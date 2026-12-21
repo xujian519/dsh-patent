@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import PatentCase from '../src/index.ts'
+import { createCaseHostWriter } from '../src/host.ts'
 
 const roots: string[] = []
 const contexts: Context[] = []
@@ -102,5 +103,35 @@ describe('workspace case mode', () => {
 
     await expect(context.patentCase.readWorkspaceMode(workspace))
       .rejects.toMatchObject({ code: 'OPERATION_OUTCOME_UNKNOWN' })
+  })
+
+  it('serializes legacy workspace writes with activation and closes them after managed mode', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-barrier-workspace-'))
+    const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-barrier-device-'))
+    roots.push(workspace, deviceRoot)
+    const context = await service(deviceRoot, [workspace])
+    const host = createCaseHostWriter(context.patentCase)
+    let enter!: () => void
+    let release!: () => void
+    const entered = new Promise<void>((resolve) => { enter = resolve })
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const pending = host.withLegacyWorkspaceWrite(workspace, async () => {
+      enter()
+      await gate
+      return 'written'
+    })
+    await entered
+    await expect(context.patentCase.activateManagedLocalWorkspace(workspace))
+      .rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    release()
+    await expect(pending).resolves.toBe('written')
+    await expect(context.patentCase.activateManagedLocalWorkspace(workspace))
+      .resolves.toMatchObject({ mode: 'managed-local' })
+    let ran = false
+    await expect(host.withLegacyWorkspaceWrite(workspace, async () => {
+      ran = true
+      return 'late'
+    })).rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
+    expect(ran).toBe(false)
   })
 })

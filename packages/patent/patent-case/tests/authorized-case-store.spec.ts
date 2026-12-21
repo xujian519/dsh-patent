@@ -216,6 +216,45 @@ describe('authorized case package operations', () => {
       .toEqual([`${commitDigest.slice(7)}.json`])
   })
 
+  it('blocks commit publication when the case restriction generation has advanced', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, workspace)
+    const host = createCaseHostWriter(patentCase)
+    const create = await patentCase.beginOperation(operation('operation_11111111111111111111111111111111'))
+    await host.initializeCasePackage(create.context, workspace, record('case.bootstrap', {
+      matterId, source: { kind: 'new' }, operationId: create.context.operationId,
+    }))
+    const stale = await patentCase.beginOperation(operation('operation_22222222222222222222222222222222'))
+    const held = await CasePackageWriteLock.acquire(deviceRoot, matterId)
+    await expect(host.putCaseRecord(stale.context, workspace, record('case.resource', {
+      resourceId: 'resource_11111111111111111111111111111111',
+      scope: 'shared',
+      domainType: 'patent-writing',
+      operationId: stale.context.operationId,
+    }))).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    await held.release()
+    const restriction = await patentCase.beginOperation(operation('operation_33333333333333333333333333333333', 1))
+    await host.putCaseRecord(restriction.context, workspace, record('case.restriction', {
+      restrictionId: 'restriction_11111111111111111111111111111111',
+      generation: 1,
+      parentRestrictionIds: [],
+      mode: 'restrict',
+      rules: [{ ruleId: 'after-start', effect: 'deny', action: 'case.write' }],
+      operationId: restriction.context.operationId,
+    }))
+    const commit = record('case.commit', {
+      operationId: stale.context.operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    })
+    await expect(host.publishCaseCommit(stale.context, workspace, commit))
+      .rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(readdir(join(workspace, '_patent-case', 'packages', matterId, 'commits')))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('refuses to record a commit whose package projection is not ready', async () => {
     const { workspace, deviceRoot } = await rootsForTest()
     const patentCase = await service(deviceRoot, workspace)

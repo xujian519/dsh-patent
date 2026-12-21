@@ -14,6 +14,7 @@ import type { FsTarget } from '@deepseek-ai/dsh-fs'
 import { parsePatch, PatchParseError } from '@deepseek-ai/dsh-fs-patch'
 import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import type {
   MatterId,
   OperationId,
@@ -62,6 +63,7 @@ interface ResolvedConfig {
 }
 
 interface PendingTool {
+  readonly legacyWorkspace?: string
   readonly externalChange?: {
     readonly callId: ToolCallId
     readonly tool: string
@@ -113,11 +115,14 @@ export class PatentCasePolicyService extends Service {
     ctx.on('tools/pre-execute', (exec, next) => this.preExecute(exec, next), { prepend: true })
     ctx.tools.guard(exec => this.guardTool(exec))
     ctx.on('tools/execute', async (exec, next) => {
+      const pending = this.pending.get(exec)
       /* v8 ignore next 3 -- the monotonic guard above rejects an uninspected call before this wrapper. */
-      if (!this.pending.has(exec)) {
+      if (pending === undefined) {
         throw new PatentCaseProtocolError('POLICY_DENIED', '工具调用未通过受管案件执行检查')
       }
-      return next()
+      if (pending.legacyWorkspace === undefined) return next()
+      return createCaseHostWriter(this.requirePatentCase())
+        .withLegacyWorkspaceWrite(pending.legacyWorkspace, () => next())
     })
     ctx.on('tools/post-execute', (exec, _result, next) => this.postExecute(exec, next))
   }
@@ -298,8 +303,12 @@ export class PatentCasePolicyService extends Service {
   private async preExecute(exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> {
     const decision = await this.classifyTool(exec)
     if (decision !== undefined) return decision
+    const legacyWorkspace = await this.legacyWorkspaceFor(exec)
     const externalChange = await this.externalChangeOf(exec)
-    this.pending.set(exec, externalChange === undefined ? {} : { externalChange })
+    this.pending.set(exec, {
+      ...(legacyWorkspace === undefined ? {} : { legacyWorkspace }),
+      ...(externalChange === undefined ? {} : { externalChange }),
+    })
     return next()
   }
 
@@ -352,7 +361,7 @@ export class PatentCasePolicyService extends Service {
       if (INTERACTIVE_TOOLS.has(exec.name)) return undefined
       if (FILE_TOOLS.has(exec.name)) return await this.classifyFileTool(exec, state)
       if (NETWORK_TOOLS.has(exec.name)) return await this.classifyNetworkTool(exec, state)
-      if (this.adaptedTools.has(exec.name)) return undefined
+      if (this.adaptedTools.has(exec.name)) return await this.classifyAdaptedTool(exec, state)
       if (state.kind === 'bound') {
         return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 尚未适配受管案件，已拒绝执行；请改用受管专利工具或新的清洁会话`)
       }
@@ -466,6 +475,50 @@ export class PatentCasePolicyService extends Service {
     return undefined
   }
 
+  private async classifyAdaptedTool(
+    exec: ToolExecution,
+    state: SessionCaseBindingState,
+  ): Promise<PreToolDecision | undefined> {
+    if (state.kind === 'bound' || exec.agent === undefined) return undefined
+    const sessionWorkspaces = await this.sessionWorkspaces(exec.agent.session)
+    if (sessionWorkspaces.length === 0) return undefined
+    const patentCase = this.ctx.get('patentCase')
+    if (patentCase === undefined) {
+      return deny('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法核验受管工作目录中的适配工具调用')
+    }
+    let managedMode = false
+    for (const workspace of sessionWorkspaces) {
+      if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') {
+        managedMode = true
+        break
+      }
+    }
+    if (!managedMode) return undefined
+    const caseId = managedCaseIdArgument(exec.arguments)
+    if (caseId === undefined || !MATTER_ID.test(caseId)) {
+      return deny('CASE_NOT_ADOPTED', '受管工作目录中的适配工具调用必须提供已接管的 MatterId')
+    }
+    const matterId = brandString<MatterId>(caseId)
+    for (const workspace of this.managedWorkspaces()) {
+      if ((await patentCase.listAuthorizedCases(workspace)).includes(matterId)) return undefined
+    }
+    return deny('CASE_NOT_ADOPTED', '工具指定的案件尚未在本机工作目录中接管')
+  }
+
+  private async legacyWorkspaceFor(exec: ToolExecution): Promise<string | undefined> {
+    if (exec.agent === undefined) return undefined
+    const isWriteFile = FILE_TOOLS.has(exec.name)
+      && extractFileTargets(exec.name, exec.arguments)?.mode === 'write'
+    if (!isWriteFile && !this.adaptedTools.has(exec.name)) return undefined
+    if ((await this.readSessionBinding(exec.agent.session)).kind !== 'unbound') return undefined
+    const patentCase = this.ctx.get('patentCase')
+    if (patentCase === undefined) return undefined
+    for (const workspace of await this.sessionWorkspaces(exec.agent.session)) {
+      if (await patentCase.readWorkspaceMode(workspace) === 'legacy') return workspace
+    }
+    return undefined
+  }
+
   private async externalChangeOf(exec: ToolExecution): Promise<PendingTool['externalChange']> {
     if (!['write', 'edit', 'apply_patch'].includes(exec.name) || exec.agent === undefined) return undefined
     if ((await this.readSessionBinding(exec.agent.session)).kind !== 'bound') return undefined
@@ -530,8 +583,20 @@ export class PatentCasePolicyService extends Service {
       throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
     }
     if (state.kind === 'bound') return state.binding
-    if (caseId === undefined || !MATTER_ID.test(caseId)) return undefined
     const patentCase = this.ctx.get('patentCase')
+    if (caseId === undefined || !MATTER_ID.test(caseId)) {
+      const sessionWorkspaces = await this.sessionWorkspaces(agent.session)
+      if (sessionWorkspaces.length === 0) return undefined
+      if (patentCase === undefined) {
+        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法核验工作目录模式')
+      }
+      for (const workspace of sessionWorkspaces) {
+        if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') {
+          throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '受管工作目录中的工具调用不能回退到旧案卷')
+        }
+      }
+      return undefined
+    }
     if (patentCase === undefined) {
       if (this.managedWorkspaces().length === 0) return undefined
       throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法绑定工具指定的受管案件')
@@ -543,6 +608,18 @@ export class PatentCasePolicyService extends Service {
       }
     }
     throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '工具指定的案件尚未在本机工作目录中接管')
+  }
+
+  private async sessionWorkspaces(session: Session): Promise<string[]> {
+    const cwd = this.workingDirectoryOfSession(session)
+    if (cwd === undefined) return []
+    const cwdTarget = await this.ctx.fs.resolve(cwd)
+    const containing: string[] = []
+    for (const workspace of this.managedWorkspaces()) {
+      const root = await this.ctx.fs.resolve(workspace)
+      if (this.ctx.fs.contains(root, cwdTarget)) containing.push(workspace)
+    }
+    return containing
   }
 
   private async matchingMatters(
@@ -681,6 +758,11 @@ function parseBinding(value: unknown): ParsedBinding | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function managedCaseIdArgument(args: unknown): string | undefined {
+  if (!isRecord(args)) return undefined
+  return typeof args['case_id'] === 'string' ? args['case_id'] : undefined
 }
 
 function extractFileTargets(name: string, args: unknown): ExtractedFileTargets | undefined {

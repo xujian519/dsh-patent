@@ -273,6 +273,20 @@ describe('derived SQLite case catalog', () => {
     expect((await patentCase.rebuildCaseIndex(workspace, matterId)).counts.resources).toBe(2)
   })
 
+  it('includes exact record and object paths in the package source digest', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const patentCase = await service(deviceRoot, workspace)
+    await buildIndexedCase(patentCase, workspace)
+    const snapshot = await new LocalCasePackageStore(workspace, deviceRoot).open(matterId).read()
+    const moved = {
+      ...snapshot,
+      files: snapshot.files.map((file, index) => index === 0
+        ? { ...file, relativePath: `${file.relativePath}.moved` }
+        : file),
+    }
+    expect(casePackageSourceDigest(moved)).not.toBe(casePackageSourceDigest(snapshot))
+  })
+
   it('fails closed on incompatible schema versions and unreadable database files', async () => {
     const versionRoot = await rootsForTest()
     const versionService = await service(versionRoot.deviceRoot, versionRoot.workspace)

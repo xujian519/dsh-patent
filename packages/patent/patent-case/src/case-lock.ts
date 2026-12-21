@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { mkdir, open, realpath, type FileHandle } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
 import { PatentCaseProtocolError } from './error.ts'
 import type { MatterId } from './types.ts'
@@ -23,7 +24,7 @@ class KernelCaseLock {
 
   protected static async acquireFile(
     deviceRoot: string,
-    matterId: MatterId,
+    subject: string,
     fileName: string,
     label: string,
     platform: string,
@@ -34,13 +35,13 @@ class KernelCaseLock {
       await mkdir(directory, { recursive: true, mode: 0o700 })
       lockPath = join(platform === 'win32' ? await realpath(directory) : directory, fileName)
     } catch (error) {
-      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法准备案件 ${matterId} 的${label}`, { cause: error })
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法准备 ${subject} 的${label}`, { cause: error })
     }
     let handle: FileHandle
     try {
       handle = await open(lockPath, 'a', 0o600)
     } catch (error) {
-      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法准备案件 ${matterId} 的${label}`, { cause: error })
+      throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法准备 ${subject} 的${label}`, { cause: error })
     }
     if (platform === 'win32') {
       try {
@@ -48,9 +49,9 @@ class KernelCaseLock {
         return { kind: 'win32', handle: await acquireWin32Semaphore(lockPath) }
       } catch (error) {
         if (isContention(error)) {
-          throw new PatentCaseProtocolError('CONCURRENT_WRITE', `案件 ${matterId} 正由另一正式宿主执行${label}`)
+          throw new PatentCaseProtocolError('CONCURRENT_WRITE', `${subject} 正由另一正式宿主执行${label}`)
         }
-        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法取得案件 ${matterId} 的${label}`, { cause: error })
+        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法取得 ${subject} 的${label}`, { cause: error })
       }
     }
     try {
@@ -59,9 +60,9 @@ class KernelCaseLock {
       await handle.close()
       /* v8 ignore next 3 -- missing native addon or other kernel refusal has no safe write authority. */
       if (!isContention(error)) {
-        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法取得案件 ${matterId} 的${label}`, { cause: error })
+        throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', `无法取得 ${subject} 的${label}`, { cause: error })
       }
-      throw new PatentCaseProtocolError('CONCURRENT_WRITE', `案件 ${matterId} 正由另一正式宿主执行${label}`)
+      throw new PatentCaseProtocolError('CONCURRENT_WRITE', `${subject} 正由另一正式宿主执行${label}`)
     }
     return { kind: 'posix', handle }
   }
@@ -97,7 +98,7 @@ export class CasePackageWriteLock extends KernelCaseLock {
   static async acquire(deviceRoot: string, matterId: MatterId, platform = process.platform): Promise<CasePackageWriteLock> {
     return new CasePackageWriteLock(await KernelCaseLock.acquireFile(
       deviceRoot,
-      matterId,
+      `案件 ${matterId}`,
       `${matterId}.lock`,
       '本机写入锁',
       platform,
@@ -124,7 +125,7 @@ export class CaseInitializationLock extends KernelCaseLock {
   static async acquire(deviceRoot: string, matterId: MatterId, platform = process.platform): Promise<CaseInitializationLock> {
     return new CaseInitializationLock(await KernelCaseLock.acquireFile(
       deviceRoot,
-      matterId,
+      `案件 ${matterId}`,
       `${matterId}.init.lock`,
       '初始化锁',
       platform,
@@ -151,9 +152,38 @@ export class CaseIndexRebuildLock extends KernelCaseLock {
   static async acquire(deviceRoot: string, matterId: MatterId, platform = process.platform): Promise<CaseIndexRebuildLock> {
     return new CaseIndexRebuildLock(await KernelCaseLock.acquireFile(
       deviceRoot,
-      matterId,
+      `案件 ${matterId}`,
       `${matterId}.index.lock`,
       '本机索引重建锁',
+      platform,
+    ))
+  }
+}
+
+/** Kernel write barrier shared by legacy workspace writers and managed-mode activation. */
+export class WorkspaceModeWriteLock extends KernelCaseLock {
+  private constructor(held: HeldCaseLock) {
+    super(held)
+  }
+
+  /**
+   * Acquire the exclusive barrier for one normalized workspace root.
+   * @param deviceRoot - Shared application-private device root.
+   * @param workspaceRoot - Authorized synchronized workspace.
+   * @param platform - Current OS; Windows uses a session-local named kernel semaphore.
+   * @returns Held lock; release after the legacy operation or activation completes.
+   */
+  static async acquire(
+    deviceRoot: string,
+    workspaceRoot: string,
+    platform = process.platform,
+  ): Promise<WorkspaceModeWriteLock> {
+    const key = createHash('sha256').update(resolve(workspaceRoot)).digest('hex')
+    return new WorkspaceModeWriteLock(await KernelCaseLock.acquireFile(
+      deviceRoot,
+      `工作目录 ${key}`,
+      `workspace-${key}.mode.lock`,
+      '工作目录模式写入屏障',
       platform,
     ))
   }

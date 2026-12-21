@@ -12,6 +12,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchCaseReader } from './case-reader.ts'
 import type { WorkbenchCaseSource } from './case-source.ts'
@@ -306,7 +308,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
         return this.managedWriterForCall(patentCase, reader, mode.workspaceRoot)
           .applyAnnotationPatch(request, signal)
       }
-      return this.writer.applyAnnotationPatch(request, signal)
+      return this.legacyDeviceWrite(() => this.writer.applyAnnotationPatch(request, signal))
     })
   }
 
@@ -326,7 +328,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
         return this.managedWriterForCall(patentCase, reader, mode.workspaceRoot)
           .approveRevision(request, signal)
       }
-      return this.writer.approveRevision(request, signal)
+      return this.legacyDeviceWrite(() => this.writer.approveRevision(request, signal))
     })
   }
 
@@ -371,6 +373,9 @@ export class PatentWorkbenchService extends TypertRemoteService {
       patentCase,
       workspaceRoot,
       capabilities: this.capabilityOptions,
+      restrictedEdit: this.restrictedEdit,
+      ...(this.approvalIssuer === '' ? {} : { approvalIssuer: this.approvalIssuer }),
+      ...(this.approvalKey === '' ? {} : { approvalKey: this.approvalKey }),
     })
   }
 
@@ -407,6 +412,19 @@ export class PatentWorkbenchService extends TypertRemoteService {
         { workbenchError },
         { cause: error },
       )
+    }
+  }
+
+  private async legacyDeviceWrite<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.modeConfig.mode !== 'device') return operation()
+    try {
+      return await createCaseHostWriter(this.managedPatentCase())
+        .withLegacyWorkspaceWrite(this.modeConfig.workspaceRoot, operation)
+    } catch (error) {
+      if (error instanceof PatentCaseProtocolError) {
+        throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', error.message, { patentCaseCode: error.code })
+      }
+      throw error
     }
   }
 }

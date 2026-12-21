@@ -10,7 +10,39 @@ import type PatentCase from './index.ts'
 import type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 import type { CaptureCaseExternalChangeResult } from './materialization.ts'
 import { caseRuntimeOf, type PatentCaseRuntime } from './runtime.ts'
-import type { MatterId, RecordedOperationResult } from './types.ts'
+import type {
+  CandidateId,
+  CandidateTarget,
+  Digest,
+  MatterId,
+  RecordProducer,
+  RecordedOperationResult,
+} from './types.ts'
+
+/** Candidate fields supplied by a host adapter; operation identity comes from the minted context. */
+export interface CaseCandidateDraft {
+  /** Explicit stable id; omission lets the runtime choose or recover the existing candidate id. */
+  readonly candidateId?: CandidateId
+  /** Creation timestamp used only when this call publishes the first candidate record. */
+  readonly createdAt: string
+  /** Producer identity recorded on the immutable candidate. */
+  readonly producer: RecordProducer
+  /** Explicit resource bases; omission uses the operation context's declared bases. */
+  readonly targets?: readonly CandidateTarget[] | undefined
+  /** Content digests referenced by the candidate. */
+  readonly artifactDigests: readonly Digest[]
+  /** Domain record digests referenced by the candidate. */
+  readonly domainRecordIds: readonly Digest[]
+  /** Free-form input references recorded on the candidate. */
+  readonly inputRefs: readonly string[]
+}
+
+/** Result of publishing or recovering the single candidate bound to an operation. */
+export interface CaseCandidateResult {
+  readonly status: 'recorded' | 'replayed'
+  readonly candidateId: CandidateId
+  readonly candidateRecordId: Digest
+}
 
 /**
  * Host-only package mutation capability for trusted professional adapters.
@@ -31,6 +63,27 @@ export interface CaseHostWriter {
     input: unknown,
     options?: CasePackageReadOptions,
   ): Promise<CasePackageWriteResult>
+  /**
+   * Publish or recover the sole immutable candidate bound to one operation.
+   * @param context - Host-minted operation context.
+   * @param workspaceRoot - Authorized workspace containing the case package.
+   * @param draft - Candidate content fields; operation identity comes from the context.
+   * @param options - Required record capabilities understood by the host.
+   * @returns Recorded or recovered candidate identity.
+   */
+  registerCaseCandidate(
+    context: unknown,
+    workspaceRoot: string,
+    draft: CaseCandidateDraft,
+    options?: CasePackageReadOptions,
+  ): Promise<CaseCandidateResult>
+  /**
+   * Hold the workspace mode barrier while one legacy mutation runs.
+   * @param workspaceRoot - Authorized workspace whose mode must still be `legacy`.
+   * @param operation - Legacy mutation executed under the barrier.
+   * @returns The mutation result.
+   */
+  withLegacyWorkspaceWrite<T>(workspaceRoot: string, operation: () => Promise<T>): Promise<T>
   publishCaseCommit(
     context: unknown,
     workspaceRoot: string,
@@ -91,6 +144,19 @@ class CaseHostWriterImpl implements CaseHostWriter {
     options: CasePackageReadOptions = {},
   ): Promise<CasePackageWriteResult> {
     return this.runtime.putCaseRecord(this.invocation, context, workspaceRoot, input, options)
+  }
+
+  registerCaseCandidate(
+    context: unknown,
+    workspaceRoot: string,
+    draft: CaseCandidateDraft,
+    options: CasePackageReadOptions = {},
+  ): Promise<CaseCandidateResult> {
+    return this.runtime.registerCaseCandidate(this.invocation, context, workspaceRoot, draft, options)
+  }
+
+  withLegacyWorkspaceWrite<T>(workspaceRoot: string, operation: () => Promise<T>): Promise<T> {
+    return this.runtime.withLegacyWorkspaceWrite(workspaceRoot, operation)
   }
 
   publishCaseCommit(

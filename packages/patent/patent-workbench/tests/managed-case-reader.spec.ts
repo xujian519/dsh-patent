@@ -285,6 +285,29 @@ async function ingestLegacyCase(
     const stored = await putFile(text, 'application/json')
     artifacts.push({ ref, ...stored })
   }
+  const receiptRecords: Digest[] = []
+  const receiptFiles = files.filter(file => /^artifacts\/figure_review@[0-9a-f]{64}\.json$/.test(file))
+  if (receiptFiles.length > 0) {
+    const receiptWrite = await patentCase.beginOperation(operation(matterId))
+    for (const file of receiptFiles) {
+      const ref = file.replace(/^artifacts\//, '').replace(/\.json$/, '')
+      const text = await readFile(join(caseDir, file), 'utf8')
+      const bytes = new TextEncoder().encode(text)
+      const object = await host.putCaseObject(receiptWrite.context, workspace, bytes)
+      const written = await host.putCaseRecord(receiptWrite.context, workspace, record('patent.tools.artifact', {
+        registration: 'evidence',
+        artifactName: 'figure_review',
+        ref,
+        digest: ref.slice('figure_review@'.length),
+        contentDigest: object.digest,
+        bytes: bytes.byteLength,
+        mediaType: 'application/json',
+        operationId: receiptWrite.context.operationId,
+        createdAt: UTC,
+      }))
+      receiptRecords.push(written.digest)
+    }
+  }
   const figures: ManagedWorkbenchFigure[] = []
   for (const file of files.filter(file => file.startsWith('figure-sources/current/') && file.endsWith('.json'))) {
     const pointer = await readCurrentFigurePointerFile(join(caseDir, file))
@@ -321,7 +344,7 @@ async function ingestLegacyCase(
     operationId: commitOperation.context.operationId,
     parentCommitIds: [],
     revisions: [...fileRevisions, projectionRef],
-    recordRefs: [],
+    recordRefs: receiptRecords,
     restrictionGeneration: 0,
   })
   const published = await host.publishCaseCommit(commitOperation.context, workspace, commit)
@@ -715,6 +738,56 @@ describe('managed workbench reader', () => {
     expect(current.artifact.figureId).toBe('fig-1')
   })
 
+  it('serializes device-mode legacy workbench writes with managed activation', async () => {
+    const workspace = await tempRoot('dsh-workbench-legacy-barrier-workspace-')
+    const deviceRoot = await tempRoot('dsh-workbench-legacy-barrier-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    await context.plugin(PatentWorkbenchService, {
+      mode: 'device',
+      caseRoot: legacyRoot,
+      workspaceRoot: workspace,
+    })
+    const service = context.get('patentWorkbench') as PatentWorkbenchService
+    let enter!: () => void
+    let release!: () => void
+    const entered = new Promise<void>((resolve) => { enter = resolve })
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const pending = createCaseHostWriter(context.patentCase).withLegacyWorkspaceWrite(workspace, async () => {
+      enter()
+      await gate
+    })
+    await entered
+    const request: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'legacy-device-barrier',
+      caseId: brandString<CaseId>(UTILITY_CASE),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+      artifactDigest: 'b'.repeat(64),
+      svgSha256: 'c'.repeat(64),
+      patch: {
+        version: 1,
+        artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+        artifactDigest: 'b'.repeat(64),
+        ops: [],
+        unresolved: [],
+      },
+    }
+    const failure = await service.applyAnnotationPatch(request, new AbortController().signal)
+      .catch((error: unknown) => error)
+    expect(remoteErrorOf(failure)).toMatchObject({
+      code: 'workbench/request-failed',
+      details: {
+        workbenchError: {
+          code: 'OPERATION_NOT_ALLOWED',
+          details: { patentCaseCode: 'CONCURRENT_WRITE' },
+        },
+      },
+    })
+    release()
+    await pending
+  })
+
   it('stages a managed figure revision, approves it, commits new files, and replays after restart', async () => {
     const workspace = await tempRoot('dsh-managed-write-workspace-')
     const deviceRoot = await tempRoot('dsh-managed-write-device-')
@@ -728,7 +801,12 @@ describe('managed workbench reader', () => {
       approvalKey: FIXTURE_APPROVAL_KEY,
     })
     const signal = new AbortController().signal
+    const summary = await service.readCaseSummary(matterId, signal)
+    expect(summary.capabilities.find(capability => capability.name === 'restricted-edit')).toMatchObject({
+      available: true,
+    })
     const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    expect(base.checks.evidenceCheck.status).toBe('passed')
     const move: AnnotationPatchOp = {
       op: 'move-annotation',
       annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
@@ -785,6 +863,7 @@ describe('managed workbench reader', () => {
     expect(approved).toMatchObject({ status: 'applied', approvalRequired: false })
     expect(approved.artifactRef).not.toBe(applied.artifactRef)
     expect(approved.snapshot?.pdir.semantic.document.semanticConfirmation).toBeDefined()
+    expect(approved.snapshot?.checks.evidenceCheck.status).toBe('passed')
     const historical = await service.readFigureVersionSnapshot(matterId, 'fig-1', applied.artifactRef ?? '', signal)
     expect(historical.pdir.semantic.document.semanticConfirmation).toBeUndefined()
     const afterApproval = await context.patentCase.readCaseMaterializations(workspace, matterId)

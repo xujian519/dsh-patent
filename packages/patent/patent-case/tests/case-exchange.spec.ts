@@ -576,11 +576,13 @@ describe('complete case exchange', () => {
     try {
       vi.setSystemTime(new Date('2026-12-21T10:00:00.000Z'))
       created = await cleanSource.createIndependentCaseFromExchange(creation.context, cleanHandoff, clean.workspaceA2)
+      vi.setSystemTime(new Date('2026-12-21T10:01:00.000Z'))
       repeated = await cleanSource.createIndependentCaseFromExchange(creation.context, cleanHandoff, clean.workspaceA2)
     } finally {
       vi.useRealTimers()
     }
     expect(repeated.status).toBe('existing')
+    expect(repeated.bootstrapId).toBe(created.bootstrapId)
     const before = await cleanSource.exportCasePackage(
       clean.workspaceA2,
       independentMatterId,

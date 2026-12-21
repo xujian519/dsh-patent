@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { lstat, mkdir, rename, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, parseCaseJson } from './canonical-json.ts'
 import {
@@ -24,6 +25,7 @@ import {
   type CasePackageReadOptions,
   type CasePackageFile,
   type CasePackageSnapshot,
+  LocalCasePackageStore,
 } from './local-case-store.ts'
 import { projectPatentCase } from './projection.ts'
 import type {
@@ -350,6 +352,83 @@ function independentSnapshot(
   return { snapshot, bootstrapId }
 }
 
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.byteLength === right.byteLength && left.every((value, index) => value === right[index])
+}
+
+async function replayExistingIndependentCase(
+  verified: VerifiedCaseBackup,
+  workspaceRoot: string,
+  origin: CaseExchangeIndependentOrigin,
+  dependencies: CaseActivationDependencies,
+  options: CasePackageReadOptions,
+): Promise<CreateIndependentCaseFromExchangeResult | undefined> {
+  const store = new LocalCasePackageStore(workspaceRoot, dependencies.deviceRoot)
+  const pkg = store.open(origin.matterId)
+  let snapshot: CasePackageSnapshot
+  try {
+    snapshot = await pkg.read()
+  } catch (error) {
+    if (error instanceof PatentCaseProtocolError && error.code === 'REFERENCE_MISSING') return undefined
+    // The activation path classifies an occupied but unreadable destination as a conflict.
+    return undefined
+  }
+  const actual = projectExchange(snapshot, options)
+  const source = projectExchange(verified.snapshot, options)
+  if (snapshot.unexpectedEntries.length > 0
+    || actual.records.some(item => item.status !== 'valid')
+    || actual.securityIssues.length > 0) return undefined
+  const bootstraps = actual.records.filter((item): item is Extract<typeof item, { status: 'valid' }> =>
+    item.status === 'valid' && item.record.kind === 'case.bootstrap')
+  const bootstrap = bootstraps[0]
+  if (bootstraps.length !== 1 || bootstrap?.record.kind !== 'case.bootstrap') return undefined
+  const body = bootstrap.record.body
+  if (body.matterId !== origin.matterId
+    || body.operationId !== origin.operationId
+    || body.source.kind !== 'imported'
+    || body.source.sourceMatterId !== verified.manifest.matterId
+    || !body.source.evidenceDigests?.includes(verified.sourceDigest)
+    || canonicalizeJson(bootstrap.record.producer) !== canonicalizeJson(origin.producer)) return undefined
+
+  const sourceRecords = source.records
+    .filter(item => item.status === 'valid' && item.record.kind !== 'case.bootstrap')
+    .map(item => item.status === 'valid' ? `${item.id}\u0000${canonicalizeJson(item.record)}` : '')
+    .sort()
+  const actualRecords = actual.records
+    .filter(item => item.status === 'valid' && item.record.kind !== 'case.bootstrap')
+    .map(item => item.status === 'valid' ? `${item.id}\u0000${canonicalizeJson(item.record)}` : '')
+    .sort()
+  if (sourceRecords.length !== actualRecords.length
+    || sourceRecords.some((value, index) => value !== actualRecords[index])
+    || verified.snapshot.contents.length !== snapshot.contents.length
+    || verified.snapshot.contents.some((item, index) => {
+      const other = snapshot.contents[index]
+      return other === undefined || other.digest !== item.digest || !sameBytes(other.bytes, item.bytes)
+    })) return undefined
+
+  const sourceFiles = verified.snapshot.files.filter(file => !file.relativePath.startsWith('bootstrap/'))
+  const actualFiles = snapshot.files.filter(file => !file.relativePath.startsWith('bootstrap/'))
+  if (sourceFiles.length !== actualFiles.length
+    || sourceFiles.some((file, index) => {
+      const other = actualFiles[index]
+      return other === undefined || other.relativePath !== file.relativePath || !sameBytes(other.bytes, file.bytes)
+    })) return undefined
+  const bootstrapFile = snapshot.files.find(file => file.relativePath.startsWith('bootstrap/'))
+  if (snapshot.files.filter(file => file.relativePath.startsWith('bootstrap/')).length !== 1
+    || bootstrapFile?.relativePath !== `bootstrap/${bootstrap.id.slice('sha256:'.length)}.json`
+    || new TextDecoder().decode(bootstrapFile.bytes) !== canonicalizeJson(bootstrap.record)) return undefined
+
+  const anchored = await dependencies.anchors.bind(origin.matterId, workspaceRoot, 'write')
+  return {
+    status: 'existing',
+    matterId: origin.matterId,
+    sourceMatterId: verified.manifest.matterId,
+    sourceDigest: verified.sourceDigest,
+    workspaceRoot: anchored,
+    bootstrapId: brandString<Digest>(bootstrap.id),
+  }
+}
+
 /**
  * Copy a complete exchange into a new independently writable MatterId with explicit source attribution.
  * @param exchangeRoot - Complete exchange or isolated pending-review directory to copy.
@@ -381,6 +460,8 @@ export async function createIndependentCaseFromExchange(
       throw new PatentCaseProtocolError('BACKUP_INCOMPLETE', '交换包在核对期间更换了 Matter，拒绝另建案件')
     }
     assertExchangeSupported(verified.snapshot, options)
+    const replayed = await replayExistingIndependentCase(verified, workspaceRoot, origin, dependencies, options)
+    if (replayed !== undefined) return replayed
     const transformed = independentSnapshot(verified, origin)
     const completeness = validateCasePackageCompleteness(transformed.snapshot)
     const manifest: CaseBackupManifest = {

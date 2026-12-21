@@ -815,6 +815,11 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     return undefined
   }
 
+  /** Resolve the verifier used when recomputing semantic evidence checks. */
+  protected approvalVerifier(): ApprovalReceiptVerifier | undefined {
+    return this.approvals
+  }
+
   /** Read all snapshot sources and recomputed checks with no approval shortcut. */
   private async readSnapshotSources(
     caseDir: string,
@@ -841,12 +846,13 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     let checks: WorkbenchFigureChecks
     try {
       const readSource = this.checkSourceReader(caseDir)
+      const approvals = this.approvalVerifier()
       const computed = await buildPdirFigureChecks({
         caseDir,
         artifact,
         ...(readSource === undefined ? {} : { readSource }),
         ...(svg.present ? { svgText: svg.text } : {}),
-        ...(this.approvals === undefined ? {} : { approvals: this.approvals }),
+        ...(approvals === undefined ? {} : { approvals }),
       })
       checks = {
         renderCheck: computed.renderCheck,

@@ -2021,6 +2021,19 @@ describe('verify_patent_figure managed scope', () => {
       expect(existsSync(join(root, 'artifacts'))).toBe(false)
       expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([seeded.artifactRef, 'figure:acceptance'])
 
+      const withoutCaseId = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('vf-managed-bound-without-case-id'),
+        name: 'verify_patent_figure',
+        arguments: {
+          svg_path: 'fig1.svg',
+          artifact_ref: seeded.artifactRef,
+        },
+      })
+      expect(withoutCaseId.isError).toBe(true)
+      expect(text(withoutCaseId)).toContain('case_id')
+      expect(existsSync(join(root, 'artifacts'))).toBe(false)
+
       const stored = await port.artifacts.getArtifact(acceptance.ref)
       expect(parseFigureAcceptanceJson(stored.text).case.caseId).toBe(String(writeScope.matterId))
       const scopedRead = await createScopedAcceptanceArtifactReader(

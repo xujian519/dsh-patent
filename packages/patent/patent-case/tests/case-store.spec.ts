@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -337,6 +337,42 @@ describe('immutable local case package', () => {
     expect(snapshot.contents).toEqual([])
     expect(snapshot.unexpectedEntries).toEqual(['bootstrap', 'commits', 'objects', 'records'])
     await expect(pkg.publishCommit(commit(digest))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it.skipIf(process.platform === 'win32')('rejects symlinks at package ancestors before reading or writing', async () => {
+    const matterId = brandString<MatterId>('matter_88888888888888888888888888888888')
+    const cases = [
+      { segments: ['_patent-case'], list: true },
+      { segments: ['_patent-case', 'packages'], list: true },
+      { segments: ['_patent-case', 'packages', matterId], list: false },
+    ] as const
+    for (const scenario of cases) {
+      const { workspace, deviceRoot } = await rootsForTest()
+      const outside = await mkdtemp(join(tmpdir(), 'dsh-patent-case-store-outside-'))
+      roots.push(outside)
+      const parent = join(workspace, ...scenario.segments.slice(0, -1))
+      await mkdir(parent, { recursive: true })
+      await symlink(outside, join(workspace, ...scenario.segments), 'dir')
+      const store = new LocalCasePackageStore(workspace, deviceRoot)
+      if (scenario.list) await expect(store.listMatterIds()).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+      const pkg = store.open(matterId)
+      await expect(pkg.read()).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+      await expect(pkg.putRecord(bootstrap(matterId))).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+      expect(await readdir(outside)).toEqual([])
+    }
+  })
+
+  it('rejects an active record stored under the directory of another record kind', async () => {
+    const { store } = await rootsForTest()
+    const matterId = brandString<MatterId>('matter_99999999999999999999999999999999')
+    const pkg = await initializePackage(store, bootstrap(matterId))
+    const written = await pkg.putRecord({ ...resource(), body: { ...resource().body, operationId: operationId() } })
+    const kind = 'case.resource'
+    const source = join(pkg.root, 'records', kind, `${written.digest.slice('sha256:'.length)}.json`)
+    const targetDirectory = join(pkg.root, 'records', 'case.bootstrap')
+    await mkdir(targetDirectory, { recursive: true })
+    await rename(source, join(targetDirectory, `${written.digest.slice('sha256:'.length)}.json`))
+    await expect(pkg.readProjection()).rejects.toMatchObject({ code: 'RECORD_INVALID' })
   })
 
   it('turns a cross-filesystem link failure into a typed service error', () => {

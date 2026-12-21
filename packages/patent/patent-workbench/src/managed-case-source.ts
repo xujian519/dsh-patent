@@ -3,16 +3,22 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { artifactRef, parseDrawingArtifactJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
+  ApprovalReceiptVerifier,
+  ApprovalVerificationRequest,
+  ApprovalVerificationResult,
   CaseId,
   CaseSummary,
   DrawingArtifact,
   FigureId,
+  SignedApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import { ARTIFACT_RECORD_KIND, parseArtifactBody } from '@deepseek-ai/dsh-patent-case-tools'
 import { PatentCaseProtocolError, parseCaseJson } from '@deepseek-ai/dsh-patent-case/protocol'
 import type {
   Digest,
   MatterId,
+  PatentCaseProjection,
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
@@ -20,6 +26,12 @@ import type {
   FigureSourceCurrentPointer,
   FigureSourcePointerRef,
 } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import {
+  ArtifactError,
+  artifactRef as workflowArtifactRef,
+  parseArtifactRef,
+  verifyApprovalReceipt,
+} from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { CaseManifest, VerifiedSource, WorkbenchRevisionContext } from './case-reader.ts'
 import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
 import { WorkbenchReadError } from './errors.ts'
@@ -98,6 +110,12 @@ export type ManagedWorkbenchCaseReaderOptions = {
   readonly workspaceRoot: string
   /** D4/formal mechanical capability flags for read-only projections. */
   readonly capabilities?: WorkbenchCapabilityOptions
+  /** Whether restricted annotation editing is enabled for this deployment. */
+  readonly restrictedEdit?: boolean
+  /** Deployment issuer trusted for signed semantic receipts. */
+  readonly approvalIssuer?: string
+  /** Deployment signing key used to verify semantic receipts. */
+  readonly approvalKey?: string
 }
 
 const sourceRefSchema = z.object({
@@ -161,6 +179,7 @@ interface ResolvedProjection {
   readonly figures: readonly ManagedWorkbenchFigure[]
   readonly artifacts: ReadonlyMap<string, ManagedWorkbenchFileRef>
   readonly sources: ReadonlyMap<string, ResolvedSourceEntry>
+  readonly approvalReceipts: ReadonlyMap<string, Digest>
 }
 
 /** Committed managed state plus exact current figure sources used by a revision writer. */
@@ -195,6 +214,7 @@ function protocolError(
 export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   private readonly patentCase: PatentCase
   private readonly workspaceRoot: string
+  private readonly approvalOptions: { readonly trustedIssuers: readonly string[]; readonly signatureKey?: string } | undefined
   private readonly projections = new Map<string, Promise<ResolvedProjection>>()
   private readonly revisionTexts = new Map<string, Promise<string>>()
 
@@ -202,12 +222,18 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
    * @param options - Call-scoped case service proxy, workspace root, and read-only capabilities.
    */
   constructor(options: ManagedWorkbenchCaseReaderOptions) {
+    const approvalIssuer = options.approvalIssuer?.trim() ?? ''
+    const approvalKey = options.approvalKey ?? ''
+    const approvalOptions = approvalIssuer === ''
+      ? undefined
+      : { trustedIssuers: [approvalIssuer], ...(approvalKey === '' ? {} : { signatureKey: approvalKey }) }
     super(undefined, {
-      restrictedEdit: false,
+      restrictedEdit: options.restrictedEdit === true,
       capabilities: options.capabilities ?? {},
     })
     this.patentCase = options.patentCase
     this.workspaceRoot = options.workspaceRoot
+    this.approvalOptions = approvalOptions
   }
 
   /** Drop cached projections and revision bytes before another write or a post-commit refresh. */
@@ -230,6 +256,14 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       }
     }
     return summaries
+  }
+
+  protected override approvalVerifier(): ApprovalReceiptVerifier | undefined {
+    const options = this.approvalOptions
+    if (options === undefined) return undefined
+    return {
+      verify: request => this.verifyApprovalReceipt(request, options),
+    }
   }
 
   /**
@@ -393,6 +427,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       () => this.patentCase.readCaseProjection(this.workspaceRoot, matterId),
       'CASE_NOT_FOUND',
     )
+    const approvalReceipts = this.approvalReceiptsOf(projection)
     const projectionResources = projection.resources
       .filter(item => item.domainType === WORKBENCH_PROJECTION_DOMAIN_TYPE)
     if (projectionResources.length === 0) {
@@ -443,11 +478,89 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       ? [{ id: state.id as Digest, parents: state.record.body.parentCommitIds }]
       : [])
     const parents = new Set(commits.flatMap(commit => [...commit.parents]))
-    return resolveProjectionBody(body, {
-      projectionResourceId: resource.resourceId,
-      projectionRevisionId: head.revisionId,
-      commitHeads: commits.filter(commit => !parents.has(commit.id)).map(commit => commit.id),
-      restrictionGeneration: projection.restrictionGeneration,
+    return {
+      ...resolveProjectionBody(body, {
+        projectionResourceId: resource.resourceId,
+        projectionRevisionId: head.revisionId,
+        commitHeads: commits.filter(commit => !parents.has(commit.id)).map(commit => commit.id),
+        restrictionGeneration: projection.restrictionGeneration,
+      }),
+      approvalReceipts,
+    }
+  }
+
+  private approvalReceiptsOf(projection: PatentCaseProjection): ReadonlyMap<string, Digest> {
+    const receipts = new Map<string, Digest>()
+    for (const state of projection.records) {
+      if (state.kind !== ARTIFACT_RECORD_KIND) continue
+      if (state.status === 'invalid') {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 无效：${state.message}`)
+      }
+      if (state.status === 'unsupported') {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 需要当前宿主不支持的能力`)
+      }
+      if (state.record.kind !== ARTIFACT_RECORD_KIND) continue
+      let body: ReturnType<typeof parseArtifactBody>
+      try {
+        body = parseArtifactBody(state.record.body)
+      } catch (error) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 无效：${errorMessage(error)}`)
+      }
+      if (body.artifactName !== 'figure_review') continue
+      const existing = receipts.get(body.ref)
+      if (existing !== undefined && existing !== body.contentDigest) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管审批记录 ${body.ref} 声明了多个内容摘要`)
+      }
+      receipts.set(body.ref, body.contentDigest)
+    }
+    return receipts
+  }
+
+  private async verifyApprovalReceipt(
+    request: ApprovalVerificationRequest,
+    options: { readonly trustedIssuers: readonly string[]; readonly signatureKey?: string },
+  ): Promise<ApprovalVerificationResult> {
+    if (!MATTER_ID_PATTERN.test(request.caseDir)) {
+      throw new ArtifactError('invalid-ref', '受管审批校验缺少稳定的 MatterId')
+    }
+    const parsedRef = parseArtifactRef(request.receiptRef)
+    if (parsedRef.name !== 'figure_review') {
+      throw new ArtifactError('invalid-name', `审批信封引用必须以 figure_review 开头：${request.receiptRef}`)
+    }
+    const projection = await this.projectionFor(request.caseDir)
+    const contentDigest = projection.approvalReceipts.get(request.receiptRef)
+    if (contentDigest === undefined) {
+      throw new ArtifactError('missing-artifact', `受管审批信封 ${request.receiptRef} 不存在`)
+    }
+    const object = await this.caseCall(
+      () => this.patentCase.readCaseObject(
+        this.workspaceRoot,
+        brandString<MatterId>(request.caseDir),
+        contentDigest,
+      ),
+      'ARTIFACT_UNREADABLE',
+    )
+    const text = new TextDecoder().decode(object.bytes)
+    if (workflowArtifactRef('figure_review', text) !== request.receiptRef) {
+      throw new ArtifactError('digest-mismatch', `受管审批信封 ${request.receiptRef} 的正文摘要不匹配`)
+    }
+    let receipt: unknown
+    try {
+      receipt = JSON.parse(text)
+    } catch (error) {
+      throw new ArtifactError('index-unreadable', `受管审批信封 ${request.receiptRef} 不是合法 JSON：${errorMessage(error)}`)
+    }
+    if (typeof receipt !== 'object' || receipt === null || Array.isArray(receipt)) {
+      throw new ArtifactError('index-unreadable', `受管审批信封 ${request.receiptRef} 必须是 JSON 对象`)
+    }
+    return verifyApprovalReceipt(options, {
+      caseId: request.caseId,
+      envelope: {
+        version: 1,
+        receiptRef: request.receiptRef,
+        receipt: receipt as SignedApprovalReceipt,
+      },
+      expected: request.expected,
     })
   }
 
@@ -608,5 +721,6 @@ function resolveParsedProjection(
     figures,
     artifacts,
     sources,
+    approvalReceipts: new Map(),
   }
 }

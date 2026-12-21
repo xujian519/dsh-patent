@@ -1,6 +1,6 @@
 import type { Dirent } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
@@ -45,6 +45,8 @@ export interface CasePackageSnapshot {
   readonly contents: readonly CasePackageContent[]
   readonly files: readonly CasePackageFile[]
   readonly unexpectedEntries: readonly string[]
+  /** Record paths whose validated kind does not match their containing directory. */
+  readonly misplacedRecordPaths?: readonly string[]
 }
 
 /** Raw immutable file bytes keyed by their package-relative path. */
@@ -122,6 +124,31 @@ const NODE_CASE_FILE_SYSTEM: CasePackageFileSystem = {
   },
 }
 
+type DirectoryGuard = (directory: string) => Promise<void>
+
+async function assertWorkspaceDirectoryChain(
+  workspaceRoot: string,
+  directory: string,
+  files: CasePackageFileSystem,
+): Promise<void> {
+  const root = resolve(workspaceRoot)
+  const target = resolve(directory)
+  const relativePath = relative(root, target)
+  if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+    throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', '案件存储路径超出授权工作目录')
+  }
+  let current = root
+  for (const segment of relativePath.split(sep).filter(Boolean)) {
+    current = join(current, segment)
+    const kind = await files.inspectPath(current)
+    if (kind === 'missing') return
+    if (kind === 'other') {
+      throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', `案件存储路径不能经过符号链接：${current}`)
+    }
+    if (kind !== 'directory') return
+  }
+}
+
 /**
  * One matter directory inside a workspace. Immutable writes never replace existing files.
  */
@@ -139,6 +166,7 @@ export class LocalCasePackage {
     root: string,
     private readonly stagingDir: string,
     private readonly files: CasePackageFileSystem = NODE_CASE_FILE_SYSTEM,
+    private readonly guard?: DirectoryGuard,
   ) {
     this.root = root
   }
@@ -153,6 +181,7 @@ export class LocalCasePackage {
     const digest = contentDigest(owned)
     const hex = hexDigest(digest)
     const path = join(this.root, 'objects', 'sha256', hex.slice(0, 2), hex.slice(2))
+    await this.guard?.(dirname(path))
     if (await this.files.publishImmutableFile(path, owned, this.stagingDir)) return { status: 'written', digest }
     const existing = await this.files.readFile(path)
     if (!sameBytes(existing, owned)) {
@@ -181,6 +210,7 @@ export class LocalCasePackage {
       : join(this.root, 'records', record.kind)
     const path = join(directory, `${hex}.json`)
     const text = canonicalizeJson(record)
+    await this.guard?.(dirname(path))
     if (await this.files.publishImmutableFile(path, text, this.stagingDir)) return { status: 'written', digest }
     const existing = decodeUtf8(await this.files.readFile(path))
     if (existing !== text) {
@@ -232,6 +262,7 @@ export class LocalCasePackage {
       )
     }
     const path = join(this.root, 'commits', `${hexDigest(digest)}.json`)
+    await this.guard?.(dirname(path))
     if (await this.files.publishImmutableFile(path, text, this.stagingDir)) return { status: 'written', digest }
     const existing = decodeUtf8(await this.files.readFile(path))
     /* v8 ignore next 3 -- the commit file is content-addressed; only external mutation after preflight can replace it. */
@@ -246,6 +277,7 @@ export class LocalCasePackage {
    * @returns Records, exact object bytes, and unexpected non-regular paths.
    */
   async read(): Promise<CasePackageSnapshot> {
+    await this.guard?.(this.root)
     let rootEntries: readonly CaseTransferDirectoryEntry[]
     try {
       rootEntries = await this.files.readDirectory(this.root)
@@ -256,6 +288,7 @@ export class LocalCasePackage {
       throw error
     }
     const unexpectedEntries: string[] = []
+    const misplacedRecordPaths: string[] = []
     const records: ProjectionRecordInput[] = []
     const contents: CasePackageContent[] = []
     const files: CasePackageFile[] = []
@@ -270,10 +303,14 @@ export class LocalCasePackage {
     }
 
     if (directories.has('bootstrap')) {
-      await this.collectRecordDirectory(join(this.root, 'bootstrap'), records, files, unexpectedEntries)
+      await this.collectRecordDirectory(
+        join(this.root, 'bootstrap'), 'case.bootstrap', records, files, unexpectedEntries, misplacedRecordPaths,
+      )
     }
     if (directories.has('commits')) {
-      await this.collectRecordDirectory(join(this.root, 'commits'), records, files, unexpectedEntries)
+      await this.collectRecordDirectory(
+        join(this.root, 'commits'), 'case.commit', records, files, unexpectedEntries, misplacedRecordPaths,
+      )
     }
     if (directories.has('records')) {
       for (const kind of await this.files.readDirectory(join(this.root, 'records'))) {
@@ -282,7 +319,14 @@ export class LocalCasePackage {
           unexpectedEntries.push(relative)
           continue
         }
-        await this.collectRecordDirectory(join(this.root, 'records', kind.name), records, files, unexpectedEntries)
+        await this.collectRecordDirectory(
+          join(this.root, 'records', kind.name),
+          kind.name,
+          records,
+          files,
+          unexpectedEntries,
+          misplacedRecordPaths,
+        )
       }
     }
     if (directories.has('objects')) await this.collectObjects(contents, files, unexpectedEntries)
@@ -290,7 +334,15 @@ export class LocalCasePackage {
     contents.sort((left, right) => left.digest.localeCompare(right.digest))
     files.sort((left, right) => left.relativePath.localeCompare(right.relativePath))
     unexpectedEntries.sort()
-    return { matterId: this.matterId, records, contents, files, unexpectedEntries }
+    misplacedRecordPaths.sort()
+    return {
+      matterId: this.matterId,
+      records,
+      contents,
+      files,
+      unexpectedEntries,
+      misplacedRecordPaths,
+    }
   }
 
   /**
@@ -303,6 +355,12 @@ export class LocalCasePackage {
     readonly projection: PatentCaseProjection
   }> {
     const snapshot = await this.read()
+    if (snapshot.misplacedRecordPaths !== undefined && snapshot.misplacedRecordPaths.length > 0) {
+      throw new PatentCaseProtocolError(
+        'RECORD_INVALID',
+        `案件记录所在目录与其类型不一致：${snapshot.misplacedRecordPaths.join(', ')}`,
+      )
+    }
     return {
       snapshot,
       projection: projectPatentCase({
@@ -329,6 +387,7 @@ export class LocalCasePackage {
    *   as the primary initialization. Filesystem read failures still propagate.
    */
   async readValidBootstrapIds(): Promise<readonly Digest[]> {
+    await this.guard?.(this.root)
     const directory = join(this.root, 'bootstrap')
     const kind = await this.files.inspectPath(directory)
     if (kind !== 'directory') return []
@@ -357,9 +416,11 @@ export class LocalCasePackage {
 
   private async collectRecordDirectory(
     directory: string,
+    expectedKind: string,
     records: ProjectionRecordInput[],
     files: CasePackageFile[],
     unexpectedEntries: string[],
+    misplacedRecordPaths: string[],
   ): Promise<void> {
     const relativeDirectory = directory.slice(this.root.length + 1).replaceAll('\\', '/')
     for (const entry of await this.files.readDirectory(directory)) {
@@ -377,7 +438,21 @@ export class LocalCasePackage {
         if (isContentWaiting(error)) continue
         throw error
       }
-      records.push({ id, text: decodeUtf8(bytes) })
+      const text = decodeUtf8(bytes)
+      let parsed: unknown
+      let recordKind: string | undefined
+      try {
+        parsed = parseCaseJson(text)
+        recordKind = validateRecord(parsed).kind
+      } catch (_invalidRecord) {
+        // The projection reports malformed record content with its digest-based identity.
+      }
+      if (recordKind !== undefined && recordKind !== expectedKind) {
+        unexpectedEntries.push(relative)
+        misplacedRecordPaths.push(relative)
+        continue
+      }
+      records.push({ id, text })
       files.push({ relativePath: relative, bytes })
     }
   }
@@ -427,6 +502,7 @@ export class LocalCasePackage {
  * locking, cloud transfer, or readable-file materialization.
  */
 export class LocalCasePackageStore {
+  private readonly workspaceRoot: string
   private readonly packagesRoot: string
   private readonly stagingDir: string
 
@@ -440,7 +516,8 @@ export class LocalCasePackageStore {
     deviceRoot: string,
     private readonly files: CasePackageFileSystem = NODE_CASE_FILE_SYSTEM,
   ) {
-    this.packagesRoot = join(resolve(workspaceRoot), '_patent-case', 'packages')
+    this.workspaceRoot = resolve(workspaceRoot)
+    this.packagesRoot = join(this.workspaceRoot, '_patent-case', 'packages')
     this.stagingDir = join(resolve(deviceRoot), 'staging', 'patent-case')
   }
 
@@ -451,7 +528,15 @@ export class LocalCasePackageStore {
    */
   open(matterId: MatterId): LocalCasePackage {
     assertMatterId(matterId)
-    return new LocalCasePackage(matterId, join(this.packagesRoot, matterId), this.stagingDir, this.files)
+    return new LocalCasePackage(
+      matterId,
+      join(this.packagesRoot, matterId),
+      this.stagingDir,
+      this.files,
+      this.files === NODE_CASE_FILE_SYSTEM
+        ? directory => assertWorkspaceDirectoryChain(this.workspaceRoot, directory, this.files)
+        : undefined,
+    )
   }
 
   /**
@@ -459,6 +544,9 @@ export class LocalCasePackageStore {
    * @returns Stable matter identities sorted by id.
    */
   async listMatterIds(): Promise<readonly MatterId[]> {
+    if (this.files === NODE_CASE_FILE_SYSTEM) {
+      await assertWorkspaceDirectoryChain(this.workspaceRoot, this.packagesRoot, this.files)
+    }
     let entries: readonly CaseTransferDirectoryEntry[]
     try {
       entries = await this.files.readDirectory(this.packagesRoot)

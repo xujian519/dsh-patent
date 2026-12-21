@@ -887,6 +887,45 @@ describe('managed patent-case tool policy', () => {
     expect(bodies.get('write') ?? 0).toBe(0)
   })
 
+  it('holds legacy writes behind the activation barrier and denies adapted fallback after activation', async () => {
+    const { ctx, workspace } = await fixture({ initializeCase: false })
+    let enter!: () => void
+    let release!: () => void
+    const entered = new Promise<void>((resolve) => { enter = resolve })
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let calls = 0
+    ctx.tools.register(defineTool({
+      name: 'legacy_mode_probe',
+      description: 'legacy mode probe',
+      parameters: { case_id: { type: 'string' } },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'ok' }],
+      },
+      execute: async () => {
+        calls += 1
+        enter()
+        await gate
+        return { ok: true }
+      },
+    }))
+    ctx.patentCasePolicy.registerManagedTool('legacy_mode_probe')
+    const agent = await makeAgent(ctx, workspace, 'legacy-mode-barrier')
+    const pending = call(ctx, agent, 'legacy_mode_probe', {})
+    await entered
+
+    await expect(ctx.patentCase.activateManagedLocalWorkspace(workspace))
+      .rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    release()
+    expect(await pending).toMatchObject({ isError: false })
+    await expect(ctx.patentCase.activateManagedLocalWorkspace(workspace))
+      .resolves.toMatchObject({ mode: 'managed-local' })
+
+    const denied = await call(ctx, agent, 'legacy_mode_probe', { case_id: 'legacy-case' })
+    expect(denied).toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(calls).toBe(1)
+  })
+
   it('allows standalone daily-file writes and bound writes outside the case workspace without a case change', async () => {
     const { ctx, workspace, bodies } = await fixture()
     const outside = await tempDirectory('dsh-case-policy-file-outside-')
@@ -1283,5 +1322,18 @@ describe('managed tool operation resolution', () => {
       caseId: String(matterId),
       targetDomainType,
     })).resolves.toBeUndefined()
+  })
+
+  it('refuses an unbound adapted operation without a managed case after managed mode activation', async () => {
+    const { ctx, workspace } = await fixture()
+    await ctx.patentCase.activateManagedLocalWorkspace(workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-no-case-id')
+    const base = { action: 'figure.verify', request: {}, targetDomainType }
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), base))
+      .rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      ...base,
+      caseId: 'legacy-case',
+    })).rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
   })
 })

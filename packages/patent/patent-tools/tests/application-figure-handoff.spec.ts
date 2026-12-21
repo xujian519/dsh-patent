@@ -9,6 +9,7 @@ import { createCaseHostWriter, type CaseHostWriter } from '@deepseek-ai/dsh-pate
 import {
   canonicalDigest,
   contentDigest,
+  type CandidateId,
   type Digest,
   type MatterId,
   type OperationId,
@@ -23,6 +24,7 @@ import {
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   artifactRef,
   canonicalJson,
+  isJsonRecord,
   recomputeDrawingArtifactDigest,
   sha256Hex,
   validateFigureWorkbenchHandoff,
@@ -35,6 +37,7 @@ import { buildFixtureFigure, readWorkbenchFixture } from './workbench-fixture-ca
 import { APPLICATION_CASE_READ_OPTIONS, linearCaseCommitHeads } from '../src/application/managed-records.ts'
 import { ApplicationProjectService } from '../src/application/project-service.ts'
 import { ApplicationDraftSnapshotService } from '../src/application/draft-service.ts'
+import { FigureCompatibilityService } from '../src/application/compatibility-service.ts'
 import { FigureArtifactImportService } from '../src/application/figure-artifact-import.ts'
 import { FigureHandoffService } from '../src/application/figure-handoff-service.ts'
 import { validateImportedFigureContent } from '../src/application/figure-artifact-content.ts'
@@ -70,6 +73,38 @@ function producerRecord(context: { readonly principal: { readonly actorId: strin
     actorId: context.principal.actorId,
     deviceId: context.principal.deviceId,
   }
+}
+
+async function appendRestriction(
+  context: Context,
+  workspace: string,
+  matterId: MatterId,
+  generation = 1,
+): Promise<void> {
+  const operationId = context.patentCase.createId('operation')
+  const started = await context.patentCase.beginOperation({
+    operationId,
+    requestDigest: canonicalDigest({ kind: 'test.restriction', matterId, generation }),
+    matterId,
+    projectId: null,
+    baseRevisions: [],
+    restrictionGeneration: generation - 1,
+    action: 'case.restriction',
+  })
+  await createCaseHostWriter(context.patentCase).putCaseRecord(started.context, workspace, {
+    schemaVersion: 1,
+    kind: 'case.restriction',
+    createdAt,
+    producer: producerRecord(started.context),
+    body: {
+      restrictionId: `restriction_${String(generation).repeat(32)}`,
+      generation,
+      parentRestrictionIds: [],
+      mode: 'restrict',
+      rules: [{ ruleId: `r${String(generation)}`, effect: 'deny', action: 'model.call' }],
+      operationId,
+    },
+  }, APPLICATION_CASE_READ_OPTIONS)
 }
 
 async function put(root: string, relativePath: string, content: string | Uint8Array): Promise<string> {
@@ -773,6 +808,453 @@ describe('FigureArtifactImportService and FigureHandoffService', () => {
     const recovered = await handoffService(context, workspace).prepareFigureHandoff(request)
     expect(recovered.status).toBe('prepared')
     expect(recovered.handoff.baseProjection.revisionId).toBe(recovered.projection.revisionId)
+  }, 60_000)
+
+  it('recovers when failure leaves only the projection resource definition', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const request = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    }
+    const realWriter = createCaseHostWriter(service)
+    let failResource = true
+    const partial = proxyWriter(realWriter, {
+      putCaseRecord: async (operation, workspaceRoot, input, options) => {
+        if (failResource && isJsonRecord(input) && input['kind'] === 'case.resource'
+          && isJsonRecord(input['body'])
+          && input['body']['domainType'] === FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE) {
+          failResource = false
+          throw new Error('simulated failure after projection resource definition')
+        }
+        return realWriter.putCaseRecord(operation, workspaceRoot, input, options)
+      },
+    })
+    await expect(handoffService(context, workspace, partial).prepareFigureHandoff(request))
+      .rejects.toThrow('simulated failure after projection resource definition')
+    const recovered = await handoffService(context, workspace).prepareFigureHandoff(request)
+    expect(recovered.status).toBe('prepared')
+  }, 60_000)
+
+  it('rechecks the projection inside the case transaction when two handoffs start from the same head', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const request = (operationId: OperationId) => ({
+      operationId,
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    })
+    const realWriter = createCaseHostWriter(service)
+    let transactions = 0
+    let signalSecondEntered: (() => void) | undefined
+    let signalFirstFinished: (() => void) | undefined
+    const secondEntered = new Promise<void>((resolve) => { signalSecondEntered = resolve })
+    const firstFinished = new Promise<void>((resolve) => { signalFirstFinished = resolve })
+    const gated = proxyWriter(realWriter, {
+      withCaseWriteTransaction: async (operation, workspaceRoot, action) => {
+        transactions += 1
+        if (transactions === 1) {
+          await secondEntered
+          try {
+            return await realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+          } finally {
+            signalFirstFinished?.()
+          }
+        }
+        signalSecondEntered?.()
+        await firstFinished
+        return realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+      },
+    })
+    const first = handoffService(context, workspace, gated).prepareFigureHandoff(request(service.createId('operation')))
+    const second = handoffService(context, workspace, gated).prepareFigureHandoff(request(service.createId('operation')))
+    const results = await Promise.allSettled([first, second])
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.find(result => result.status === 'rejected')
+    expect(rejected?.status === 'rejected' ? rejected.reason : undefined).toMatchObject({ code: 'REVISION_STALE' })
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const figureProjection = projection.resources.find(resource => resource.scope === 'project'
+      && resource.projectId === projectId
+      && resource.domainType === FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE)
+    expect(figureProjection?.heads).toHaveLength(1)
+  }, 60_000)
+
+  it('replays a handoff committed after the initial read but before the case transaction', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const request = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    }
+    const realWriter = createCaseHostWriter(service)
+    let committed = false
+    const racing = proxyWriter(realWriter, {
+      withCaseWriteTransaction: async (operation, workspaceRoot, action) => {
+        if (!committed) {
+          committed = true
+          await handoffService(context, workspace).prepareFigureHandoff(request)
+        }
+        return realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+      },
+    })
+    await expect(handoffService(context, workspace, racing).prepareFigureHandoff(request))
+      .resolves.toMatchObject({ status: 'replayed' })
+  }, 60_000)
+
+  it('rejects a handoff when restrictions change before its case transaction starts', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const request = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    }
+    const realWriter = createCaseHostWriter(service)
+    let changed = false
+    const changing = proxyWriter(realWriter, {
+      withCaseWriteTransaction: async (operation, workspaceRoot, action) => {
+        if (!changed) {
+          changed = true
+          await appendRestriction(context, workspace, matterId)
+        }
+        return realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+      },
+    })
+    await expect(handoffService(context, workspace, changing).prepareFigureHandoff(request))
+      .rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+  }, 60_000)
+
+  it('stages one definition set when identical imports race through the transaction gate', async () => {
+    const { context, service, workspace, matterId, projectId } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const request = importRequest(service, matterId, projectId, output.pointers)
+    const realWriter = createCaseHostWriter(service)
+    let transactions = 0
+    let signalSecondEntered: (() => void) | undefined
+    let signalFirstFinished: (() => void) | undefined
+    const secondEntered = new Promise<void>((resolve) => { signalSecondEntered = resolve })
+    const firstFinished = new Promise<void>((resolve) => { signalFirstFinished = resolve })
+    const gated = proxyWriter(realWriter, {
+      withCaseWriteTransaction: async (operation, workspaceRoot, action) => {
+        transactions += 1
+        if (transactions === 1) {
+          await secondEntered
+          try {
+            return await realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+          } finally {
+            signalFirstFinished?.()
+          }
+        }
+        signalSecondEntered?.()
+        await firstFinished
+        return realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+      },
+    })
+    const first = importService(context, workspace, gated).importFigureArtifacts(request)
+    const second = importService(context, workspace, gated).importFigureArtifacts(request)
+    const [left, right] = await Promise.all([first, second])
+    expect([left.status, right.status].sort()).toEqual(['replayed', 'staged'])
+    expect(left.candidateRecordId).toBe(right.candidateRecordId)
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const resourceIds = new Map<string, number>()
+    const revisionIds = new Map<string, number>()
+    for (const state of projection.records) {
+      if (state.status !== 'valid') continue
+      if (state.record.kind === 'case.resource') {
+        const id = String(state.record.body.resourceId)
+        resourceIds.set(id, (resourceIds.get(id) ?? 0) + 1)
+      }
+      if (state.record.kind === 'case.revision') {
+        const id = String(state.record.body.revisionId)
+        revisionIds.set(id, (revisionIds.get(id) ?? 0) + 1)
+      }
+    }
+    const refs = left.figures.flatMap(figure => [
+      figure.artifact,
+      figure.sources.input.resource,
+      figure.sources.geometry.resource,
+      figure.sources.svg.resource,
+      ...(figure.sources.specification === undefined ? [] : [figure.sources.specification.resource]),
+    ])
+    const expectedResourceIds = new Set(refs.map(ref => String(ref.resourceId)))
+    const expectedRevisionIds = new Set(refs.map(ref => String(ref.revisionId)))
+    for (const id of expectedResourceIds) {
+      expect(resourceIds.get(id)).toBe(1)
+    }
+    for (const id of expectedRevisionIds) {
+      expect(revisionIds.get(id)).toBe(1)
+    }
+  }, 60_000)
+
+  it('rejects an import when restrictions change before its case transaction starts', async () => {
+    const { context, service, workspace, matterId, projectId } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const request = importRequest(service, matterId, projectId, output.pointers)
+    const realWriter = createCaseHostWriter(service)
+    let changed = false
+    const changing = proxyWriter(realWriter, {
+      withCaseWriteTransaction: async (operation, workspaceRoot, action) => {
+        if (!changed) {
+          changed = true
+          await appendRestriction(context, workspace, matterId)
+        }
+        return realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+      },
+    })
+    await expect(importService(context, workspace, changing).importFigureArtifacts(request))
+      .rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    expect(projection.records.some(state => state.status === 'valid'
+      && state.record.kind === 'case.candidate')).toBe(false)
+  }, 60_000)
+
+  it('rejects an import when compatibility changes before its case transaction starts', async () => {
+    const { context, service, workspace, matterId, projectId } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const request = importRequest(service, matterId, projectId, output.pointers)
+    const realWriter = createCaseHostWriter(service)
+    let changed = false
+    const changing = proxyWriter(realWriter, {
+      withCaseWriteTransaction: async (operation, workspaceRoot, action) => {
+        if (!changed) {
+          changed = true
+          await new FigureCompatibilityService({
+            patentCase: service,
+            workspaceRoot: workspace,
+            producer,
+          }).ensureFigureCompatibility({
+            operationId: service.createId('operation'),
+            matterId,
+            legacyCaseId: 'changed-case',
+          })
+        }
+        return realWriter.withCaseWriteTransaction(operation, workspaceRoot, action)
+      },
+    })
+    await expect(importService(context, workspace, changing).importFigureArtifacts(request))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    expect(projection.records.some(state => state.status === 'valid'
+      && state.record.kind === 'case.candidate')).toBe(false)
+  }, 60_000)
+
+  it('rejects replay when the stored handoff carries another operation identity', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const request = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    }
+    const realWriter = createCaseHostWriter(service)
+    const tampered = proxyWriter(realWriter, {
+      putCaseRecord: async (operation, workspaceRoot, input, options) => {
+        if (isJsonRecord(input) && input['kind'] === FIGURE_HANDOFF_RECORD_TYPE && isJsonRecord(input['body'])) {
+          return realWriter.putCaseRecord(operation, workspaceRoot, {
+            ...input,
+            body: { ...input['body'], operationId: service.createId('operation') },
+          }, options)
+        }
+        return realWriter.putCaseRecord(operation, workspaceRoot, input, options)
+      },
+    })
+    await expect(handoffService(context, workspace, tampered).prepareFigureHandoff(request))
+      .resolves.toMatchObject({ status: 'prepared' })
+    await expect(handoffService(context, workspace).prepareFigureHandoff(request))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  }, 60_000)
+
+  it.each(['missing-compatibility', 'missing-candidate', 'extra-record', 'missing-revision'] as const)(
+    'rejects replay when its commit differs by %s',
+    async (scenario) => {
+      const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+      const output = await buildFigureOutput(workspace, String(matterId))
+      const imported = await importService(context, workspace).importFigureArtifacts({
+        operationId: service.createId('operation'),
+        matterId,
+        projectId,
+        pointers: output.pointers,
+      })
+      const request = {
+        operationId: service.createId('operation'),
+        matterId,
+        projectId,
+        drafts: draftSnapshot,
+        figures: imported.figures,
+        expectedProjectionRevisionId: null,
+      }
+      const realWriter = createCaseHostWriter(service)
+      let compatibilityDigest: Digest | undefined
+      let candidateDigest: Digest | undefined
+      let extraDigest: Digest | undefined
+      if (scenario === 'extra-record') {
+        const operationId = service.createId('operation')
+        const started = await service.beginOperation({
+          operationId,
+          requestDigest: canonicalDigest({ kind: 'test.extra-record', matterId }),
+          matterId,
+          projectId: null,
+          baseRevisions: [],
+          restrictionGeneration: 0,
+          action: 'test.extra-record',
+        })
+        extraDigest = (await realWriter.putCaseRecord(started.context, workspace, {
+          schemaVersion: 1,
+          kind: 'case.resource',
+          createdAt,
+          producer: producerRecord(started.context),
+          body: {
+            resourceId: service.createId('resource'),
+            scope: 'shared',
+            domainType: 'test.extra-record',
+            operationId,
+          },
+        }, APPLICATION_CASE_READ_OPTIONS)).digest
+      }
+      const tampered = proxyWriter(realWriter, {
+        putCaseRecord: async (operation, workspaceRoot, input, options) => {
+          const written = await realWriter.putCaseRecord(operation, workspaceRoot, input, options)
+          if (isJsonRecord(input) && input['kind'] === FIGURE_COMPATIBILITY_RECORD_TYPE) {
+            compatibilityDigest = written.digest
+          }
+          return written
+        },
+        registerCaseCandidate: async (operation, workspaceRoot, draft, options) => {
+          if (scenario !== 'missing-candidate') {
+            return realWriter.registerCaseCandidate(operation, workspaceRoot, draft, options)
+          }
+          candidateDigest = canonicalDigest({ kind: 'test.missing-candidate' })
+          return {
+            status: 'recorded',
+            candidateId: brandString<CandidateId>(`candidate_${candidateDigest.slice('sha256:'.length, 'sha256:'.length + 32)}`),
+            candidateRecordId: candidateDigest,
+          }
+        },
+        publishCaseCommit: async (operation, workspaceRoot, input, options) => {
+          if (!isJsonRecord(input) || !isJsonRecord(input['body'])) {
+            return realWriter.publishCaseCommit(operation, workspaceRoot, input, options)
+          }
+          const body = input['body']
+          const originalRefs = Array.isArray(body['recordRefs']) ? body['recordRefs'].map(String) : []
+          const originalRevisions = Array.isArray(body['revisions']) ? body['revisions'] : []
+          let recordRefs = originalRefs
+          if (scenario === 'missing-compatibility') {
+            recordRefs = originalRefs.filter(ref => ref !== String(compatibilityDigest))
+          } else if (scenario === 'missing-candidate') {
+            recordRefs = originalRefs.filter(ref => ref !== String(candidateDigest))
+          } else if (scenario === 'extra-record') {
+            recordRefs = [...originalRefs, String(extraDigest)]
+          }
+          let revisions = originalRevisions
+          if (scenario === 'missing-revision') revisions = originalRevisions.slice(0, -1)
+          return realWriter.publishCaseCommit(operation, workspaceRoot, {
+            ...input,
+            body: { ...body, recordRefs, revisions },
+          }, options)
+        },
+      })
+      await expect(handoffService(context, workspace, tampered).prepareFigureHandoff(request))
+        .resolves.toMatchObject({ status: 'prepared' })
+      await expect(handoffService(context, workspace).prepareFigureHandoff(request))
+        .rejects.toMatchObject({ code: scenario === 'missing-compatibility' ? 'RECORD_INVALID' : 'OPERATION_ID_CONFLICT' })
+    },
+    60_000,
+  )
+
+  it('rejects conflicting bindings for the same source ref before publishing a projection', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const first = await buildFigureOutput(workspace, String(matterId), 'first-output')
+    const second = await buildFigureOutput(workspace, String(matterId), 'second-output')
+    const sharedRef = 'figure-sources/conflicting.input.json'
+    const rebindInput = async (caseDir: string, pointerName: string): Promise<void> => {
+      const pointerPath = join(caseDir, 'figure-sources/current', pointerName)
+      const pointer = JSON.parse(await readFile(pointerPath, 'utf8')) as {
+        artifactRef: string
+        artifactDigest: string
+        sources: { input: { ref: string; sha256: string } }
+      }
+      const artifact = JSON.parse(await readFile(join(caseDir, 'artifacts', `${pointer.artifactRef}.json`), 'utf8')) as DrawingArtifact
+      const oldInputRef = pointer.sources.input.ref
+      await put(caseDir, sharedRef, await readFile(join(caseDir, oldInputRef)))
+      const rewritten = resignArtifact(artifact, (copy) => {
+        copy.supportingEvidence = copy.supportingEvidence.map(source =>
+          source.ref === oldInputRef && source.mediaType === 'application/json'
+            ? { ...source, ref: sharedRef }
+            : source)
+      })
+      await put(caseDir, `artifacts/${rewritten.artifactRef}.json`, rewritten.text)
+      pointer.artifactRef = rewritten.artifactRef
+      pointer.artifactDigest = rewritten.artifactDigest
+      pointer.sources.input.ref = sharedRef
+      await writeFile(pointerPath, JSON.stringify(pointer))
+    }
+    await rebindInput(first.caseDir, 'fig1.json')
+    await rebindInput(second.caseDir, 'fig2.json')
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: [first.pointers[0]!, second.pointers[1]!],
+    })
+    await expect(handoffService(context, workspace).prepareFigureHandoff({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    expect(projection.resources.some(resource => resource.scope === 'project'
+      && resource.projectId === projectId
+      && resource.domainType === FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE)).toBe(false)
   }, 60_000)
 
   it('cancels after candidate registration and rejects stale projection expectations', async () => {

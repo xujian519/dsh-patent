@@ -7,9 +7,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { lstat, open, realpath } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
@@ -34,7 +32,6 @@ import {
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import { FigureHandoffError, isJsonRecord } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core/workbench-types'
-import { isENOENT } from '@deepseek-ai/dsh-value'
 import type {
   FigureSourceCurrentPointer,
   FigureSourcePointerRef,
@@ -44,6 +41,7 @@ import { ApplicationProjectService } from './project-service.ts'
 import { resolveFigureCompatibility } from './compatibility-service.ts'
 import { validateImportedFigureContent } from './figure-artifact-content.ts'
 import type { ImportedFigureArtifact, ImportedFigureSource } from './figure-artifact-types.ts'
+import { figureWorkspacePathSegments, readWorkspaceFigureFile } from './figure-workspace-file.ts'
 
 /** Runtime inputs for one per-call figure artifact import service. */
 export interface FigureArtifactImportServiceOptions {
@@ -87,8 +85,6 @@ type FigureSlot = keyof typeof FIGURE_DOMAIN_TYPES
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u
 const ARTIFACT_REF_PATTERN = /^drawing_artifact@[0-9a-f]{64}$/u
 const PANEL_SUFFIX_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/u
-const PHASE_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW
-const UTF8_DECODER = new TextDecoder('utf-8')
 
 const SOURCE_MEDIA_TYPES: Readonly<Record<FigureSlot, string>> = {
   artifact: 'application/json',
@@ -146,56 +142,6 @@ function revisionIdFor(operationId: OperationId, pointerPath: string, slot: Figu
 
 function contentsOf(plan: PlannedFigure): readonly PlannedContent[] {
   return [plan.artifact, plan.input, plan.geometry, plan.svg, ...(plan.specification === undefined ? [] : [plan.specification])]
-}
-
-function pathError(error: unknown, label: string): PatentCaseProtocolError {
-  if (isENOENT(error)) {
-    return new PatentCaseProtocolError('REFERENCE_MISSING', `${label}不存在`, { cause: error })
-  }
-  return new PatentCaseProtocolError('POLICY_DENIED', `${label}路径不可访问或包含符号链接`, { cause: error })
-}
-
-function safePathSegments(path: string, label: string): readonly string[] {
-  if (path.length === 0 || path.trim() !== path || path.includes('\0') || isAbsolute(path) || /^[A-Za-z]:/u.test(path)) {
-    throw new PatentCaseProtocolError('POLICY_DENIED', `${label}必须是工作区相对路径`)
-  }
-  const segments = path.split(/[\\/]/u)
-  for (const segment of segments) {
-    if (segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '_patent-case') {
-      throw new PatentCaseProtocolError('POLICY_DENIED', `${label}不得包含空段、跳转或案件包内部目录`)
-    }
-  }
-  return segments
-}
-
-async function readWorkspaceFile(
-  workspaceRoot: string,
-  relativePath: string,
-  label: string,
-): Promise<{ readonly absolute: string; readonly bytes: Uint8Array; readonly text: string }> {
-  const segments = safePathSegments(relativePath, label)
-  try {
-    const root = await realpath(workspaceRoot)
-    const absolute = resolve(root, ...segments)
-    const info = await lstat(absolute)
-    if (info.isSymbolicLink() || !info.isFile()) {
-      throw new PatentCaseProtocolError('POLICY_DENIED', `${label}必须是普通文件且不能是符号链接`)
-    }
-    const canonical = await realpath(absolute)
-    if (canonical !== absolute) {
-      throw new PatentCaseProtocolError('POLICY_DENIED', `${label}路径包含符号链接`)
-    }
-    const handle = await open(absolute, PHASE_OPEN_FLAGS)
-    try {
-      const bytes = await handle.readFile()
-      return { absolute, bytes, text: UTF8_DECODER.decode(bytes) }
-    } finally {
-      await handle.close()
-    }
-  } catch (error: unknown) {
-    if (error instanceof PatentCaseProtocolError) throw error
-    throw pathError(error, label)
-  }
 }
 
 function isSafeFigureId(value: string): boolean {
@@ -317,8 +263,8 @@ async function readFigurePlan(
   if (pointerMatch === null) {
     throw new PatentCaseProtocolError('RECORD_INVALID', `附图当前指针必须位于 figure-sources/current/：${pointerPath}`)
   }
-  const sourceRootParts = safePathSegments(pointerMatch[1] as string, '附图来源根目录')
-  const pointerFile = await readWorkspaceFile(workspaceRoot, pointerPath, '附图当前指针')
+  const sourceRootParts = figureWorkspacePathSegments(pointerMatch[1] as string, '附图来源根目录')
+  const pointerFile = await readWorkspaceFigureFile(workspaceRoot, pointerPath, '附图当前指针')
   const pointer = parsePointerFile(pointerFile.text, pointerPath)
   if (pointer.caseId !== compatibilityCaseId) {
     throw new FigureHandoffError(
@@ -327,10 +273,10 @@ async function readFigurePlan(
     )
   }
   const artifactPath = [...sourceRootParts, 'artifacts', `${pointer.artifactRef}.json`].join('/')
-  const artifactFile = await readWorkspaceFile(workspaceRoot, artifactPath, 'PDIR v2 artifact')
+  const artifactFile = await readWorkspaceFigureFile(workspaceRoot, artifactPath, 'PDIR v2 artifact')
   const readSource = async (source: { readonly ref: string; readonly sha256: string }, slot: FigureSlot): Promise<PlannedContent> => {
-    const sourceSegments = safePathSegments(source.ref, `${slot} 来源`)
-    const file = await readWorkspaceFile(workspaceRoot, [...sourceRootParts, ...sourceSegments].join('/'), `${slot} 来源`)
+    const sourceSegments = figureWorkspacePathSegments(source.ref, `${slot} 来源`)
+    const file = await readWorkspaceFigureFile(workspaceRoot, [...sourceRootParts, ...sourceSegments].join('/'), `${slot} 来源`)
     const resourceId = resourceIdFor(operationId, pointerPath, slot)
     return {
       ref: source.ref,
@@ -457,7 +403,7 @@ function normalizeImportPointers(pointers: readonly string[]): readonly string[]
   if (pointers.length === 0) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '附图导入至少需要一个当前指针')
   }
-  const normalized = pointers.map(path => safePathSegments(path, '附图当前指针路径').join('/')).sort()
+  const normalized = pointers.map(path => figureWorkspacePathSegments(path, '附图当前指针路径').join('/')).sort()
   if (new Set(normalized).size !== normalized.length) {
     throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '附图导入指针路径不得重复')
   }
@@ -644,8 +590,6 @@ export class FigureArtifactImportService {
       request.matterId,
       APPLICATION_CASE_READ_OPTIONS,
     )
-    const located = locateExistingContent(projection, plans)
-    const existingCreatedAt = located.find(item => item.createdAt !== undefined)?.createdAt
     const requestDigest = canonicalDigest({
       schemaVersion: 1,
       kind: 'patent.figure.artifacts.import',
@@ -654,7 +598,7 @@ export class FigureArtifactImportService {
       legacyCaseId: compatibility.compatibility.legacyCaseId,
       pointers,
     })
-    const baseRevisions = [...new Set(located.map(item => item.content.resourceId))]
+    const baseRevisions = [...new Set(plans.flatMap(plan => contentsOf(plan).map(content => content.resourceId)))]
       .map(resourceId => ({ resourceId, revisionId: null }))
     const started = await this.patentCase.beginOperation({
       operationId: request.operationId,
@@ -666,45 +610,66 @@ export class FigureArtifactImportService {
       action: 'figure.artifacts.import',
     })
     signal?.throwIfAborted()
-    const createdAt = existingCreatedAt ?? this.now().toISOString()
-    const producer = serviceProducer(started.context, this.producer)
-    const recordDigests = await writeLocatedContent({
-      writer: this.writer,
-      context: started.context,
-      workspaceRoot: this.workspaceRoot,
-      projectId: request.projectId,
-      operationId: request.operationId,
-      createdAt,
-      producer,
-      located,
+    return this.writer.withCaseWriteTransaction(started.context, this.workspaceRoot, async () => {
+      const currentProjection = await this.patentCase.readCaseProjection(
+        this.workspaceRoot,
+        request.matterId,
+        APPLICATION_CASE_READ_OPTIONS,
+      )
+      if (currentProjection.restrictionGeneration !== started.context.restrictionGeneration) {
+        throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续登记旧代次的附图导入')
+      }
+      const currentCompatibility = await resolveFigureCompatibility({
+        patentCase: this.patentCase,
+        workspaceRoot: this.workspaceRoot,
+        matterId: request.matterId,
+      })
+      if (currentCompatibility.compatibility.legacyCaseId !== compatibility.compatibility.legacyCaseId) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '案件兼容身份已变化，不能继续重放该导入操作')
+      }
+      const located = locateExistingContent(currentProjection, plans)
+      const existingCreatedAt = located.find(item => item.createdAt !== undefined)?.createdAt
+      const createdAt = existingCreatedAt ?? this.now().toISOString()
+      const producer = serviceProducer(started.context, this.producer)
+      signal?.throwIfAborted()
+      const recordDigests = await writeLocatedContent({
+        writer: this.writer,
+        context: started.context,
+        workspaceRoot: this.workspaceRoot,
+        projectId: request.projectId,
+        operationId: request.operationId,
+        createdAt,
+        producer,
+        located,
+      })
+      signal?.throwIfAborted()
+      const candidate = await this.writer.registerCaseCandidate(started.context, this.workspaceRoot, {
+        createdAt,
+        producer,
+        targets: baseRevisions.map(ref => ({ resourceId: ref.resourceId, baseRevisionId: null })),
+        artifactDigests: [...new Set(located.map(item => item.content.snapshotDigest))].sort(),
+        domainRecordIds: [...recordDigests].sort(),
+        inputRefs: [...new Set([
+          ...pointers,
+          ...plans.map(plan => plan.artifactRef),
+          ...plans.flatMap(plan => [
+            plan.input.ref,
+            plan.geometry.ref,
+            plan.svg.ref,
+            ...(plan.specification === undefined ? [] : [plan.specification.ref]),
+          ]),
+        ])].sort(),
+      })
+      const figures = buildImportedFigures(plans)
+      return {
+        status: candidate.status === 'replayed' ? 'replayed' : 'staged',
+        matterId: request.matterId,
+        projectId: request.projectId,
+        operationId: request.operationId,
+        figures,
+        candidateId: candidate.candidateId,
+        candidateRecordId: candidate.candidateRecordId,
+      }
     })
-    signal?.throwIfAborted()
-    const candidate = await this.writer.registerCaseCandidate(started.context, this.workspaceRoot, {
-      createdAt,
-      producer,
-      targets: baseRevisions.map(ref => ({ resourceId: ref.resourceId, baseRevisionId: null })),
-      artifactDigests: [...new Set(located.map(item => item.content.snapshotDigest))].sort(),
-      domainRecordIds: [...recordDigests].sort(),
-      inputRefs: [...new Set([
-        ...pointers,
-        ...plans.map(plan => plan.artifactRef),
-        ...plans.flatMap(plan => [
-          plan.input.ref,
-          plan.geometry.ref,
-          plan.svg.ref,
-          ...(plan.specification === undefined ? [] : [plan.specification.ref]),
-        ]),
-      ])].sort(),
-    })
-    const figures = buildImportedFigures(plans)
-    return {
-      status: candidate.status === 'replayed' ? 'replayed' : 'staged',
-      matterId: request.matterId,
-      projectId: request.projectId,
-      operationId: request.operationId,
-      figures,
-      candidateId: candidate.candidateId,
-      candidateRecordId: candidate.candidateRecordId,
-    }
   }
 }

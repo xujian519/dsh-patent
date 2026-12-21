@@ -36,8 +36,6 @@ import {
   validateFigureWorkbenchHandoff,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
-  ApplicationProject,
-  ApplicationType,
   CaseResourceRevisionRef,
   FigureDraftSnapshot,
   FigureHandoffId,
@@ -52,11 +50,14 @@ import {
   serviceProducer,
 } from './managed-records.ts'
 import { ApplicationProjectService } from './project-service.ts'
-import { resolveFigureCompatibility } from './compatibility-service.ts'
+import { resolveFigureCompatibility, type ResolvedFigureCompatibility } from './compatibility-service.ts'
 import { validateImportedFigureContent } from './figure-artifact-content.ts'
-import type { ImportedFigureArtifact, ImportedFigureSource } from './figure-artifact-types.ts'
+import type { ImportedFigureArtifact } from './figure-artifact-types.ts'
 import {
   buildHandoffRecord,
+  buildWorkbenchProjectionPayload,
+  figureHandoffFigures,
+  figureHandoffId,
   handoffRequestDigest,
   registerHandoffCandidate,
   writeHandoffRecords,
@@ -112,44 +113,17 @@ const FIGURE_DOMAIN_TYPES: FigureDomainTypes = {
 }
 const ENCODER = new TextEncoder()
 
-interface ProjectionFigure {
-  readonly figureId: ImportedFigureArtifact['figureId']
-  readonly figureNumber: number
-  readonly panelSuffix?: string
-  readonly artifactRef: string
-  readonly artifactDigest: string
-  readonly deliveryEligible?: boolean
-  readonly sources: {
-    readonly input: { readonly ref: string; readonly sha256: string }
-    readonly geometry: { readonly ref: string; readonly sha256: string }
-    readonly svg: { readonly ref: string; readonly sha256: string }
-    readonly specification?: { readonly ref: string; readonly sha256: string }
+type ResolvedHandoffPlan =
+  | { readonly kind: 'replay'; readonly result: PrepareFigureHandoffResult }
+  | {
+    readonly kind: 'write'
+    readonly projection: PatentCaseProjection
+    readonly selection: ProjectionSelection
+    readonly projectionResourceId: ResourceId
+    readonly compatibility: ResolvedFigureCompatibility
+    readonly projectionBytes: Uint8Array
+    readonly projectionRef: CaseResourceRevisionRef
   }
-}
-
-interface ProjectionSource {
-  readonly ref: string
-  readonly sha256: string
-  readonly resourceId: ResourceId
-  readonly revisionId: RevisionId
-}
-
-interface ProjectionArtifact {
-  readonly ref: string
-  readonly resourceId: ResourceId
-  readonly revisionId: RevisionId
-}
-
-interface WorkbenchProjectionPayload {
-  readonly schemaVersion: 1
-  readonly legacyCaseId: string
-  readonly title: string
-  readonly applicationType: ApplicationType
-  readonly abstractFigureNumber?: number
-  readonly figures: readonly ProjectionFigure[]
-  readonly artifacts: readonly ProjectionArtifact[]
-  readonly sources: readonly ProjectionSource[]
-}
 
 type ValidState = Extract<PatentCaseProjection['records'][number], { readonly status: 'valid' }>
 
@@ -294,6 +268,7 @@ function selectProjection(
   projection: PatentCaseProjection,
   projectId: ProjectId,
   derivedRevisionId: RevisionId,
+  operationId: OperationId,
 ): ProjectionSelection {
   const resources = projection.resources.filter(resource =>
     resource.scope === 'project'
@@ -317,7 +292,11 @@ function selectProjection(
     && state.record.kind === 'case.revision'
     && state.record.body.revisionId === derivedRevisionId
     && state.record.body.resourceId === resource.resourceId)
-  if (!pendingRevision) {
+  const operationDefinition = projection.records.some(state => state.status === 'valid'
+    && state.record.kind === 'case.resource'
+    && state.record.body.resourceId === resource.resourceId
+    && state.record.body.operationId === operationId)
+  if (!pendingRevision && !operationDefinition) {
     throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '项目图面投影存在未完成的资源定义')
   }
   return { resourceId: resource.resourceId, headRevisionId: undefined, parentRevisionIds: [] }
@@ -332,71 +311,6 @@ function expectedRevisionCheck(selection: ProjectionSelection, expected: Revisio
   }
   if (selection.headRevisionId === undefined || selection.headRevisionId !== expected) {
     throw new FigureHandoffError('REVISION_STALE', '预期图面投影版本已过期，请刷新后重新交接')
-  }
-}
-
-function buildProjectionPayload(input: {
-  readonly project: ApplicationProject
-  readonly legacyCaseId: string
-  readonly figures: readonly ImportedFigureArtifact[]
-  readonly abstractFigureNumber?: number
-}): WorkbenchProjectionPayload {
-  const source = (value: ImportedFigureSource): { readonly ref: string; readonly sha256: string } => ({
-    ref: value.ref,
-    sha256: value.sha256,
-  })
-  const figures: ProjectionFigure[] = input.figures.map(figure => ({
-    sources: {
-      input: source(figure.sources.input),
-      geometry: source(figure.sources.geometry),
-      svg: source(figure.sources.svg),
-      ...(figure.sources.specification === undefined
-        ? {}
-        : { specification: source(figure.sources.specification) }),
-    },
-    artifactDigest: figure.artifactDigest,
-    artifactRef: figure.artifactRef,
-    figureNumber: figure.figureNumber,
-    figureId: figure.figureId,
-    ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
-    ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
-  }))
-  const artifactMap = new Map<string, ProjectionArtifact>()
-  for (const figure of input.figures) {
-    artifactMap.set(figure.artifactRef, {
-      ref: figure.artifactRef,
-      resourceId: figure.artifact.resourceId,
-      revisionId: figure.artifact.revisionId,
-    })
-  }
-  const sourceMap = new Map<string, ProjectionSource>()
-  for (const figure of input.figures) {
-    for (const source of [
-      figure.sources.input,
-      figure.sources.geometry,
-      figure.sources.svg,
-      ...(figure.sources.specification === undefined ? [] : [figure.sources.specification]),
-    ]) {
-      const existing = sourceMap.get(source.ref)
-      if (existing === undefined) {
-        sourceMap.set(source.ref, {
-          ref: source.ref,
-          sha256: source.sha256,
-          resourceId: source.resource.resourceId,
-          revisionId: source.resource.revisionId,
-        })
-      }
-    }
-  }
-  return {
-    schemaVersion: 1,
-    legacyCaseId: input.legacyCaseId,
-    title: input.project.title,
-    applicationType: input.project.applicationType,
-    ...(input.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: input.abstractFigureNumber }),
-    figures,
-    artifacts: [...artifactMap.values()].sort((left, right) => left.ref.localeCompare(right.ref)),
-    sources: [...sourceMap.values()].sort((left, right) => left.ref.localeCompare(right.ref)),
   }
 }
 
@@ -521,6 +435,137 @@ export class FigureHandoffService {
     signal?.throwIfAborted()
     const figures = normalizeRequestFigures(request.figures)
     const requestDigest = handoffRequestDigest(request, figures)
+    const initialProjection = await this.patentCase.readCaseProjection(
+      this.workspaceRoot,
+      request.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const initialCommit = findOperationCommit(initialProjection, request.operationId)
+    if (initialCommit !== undefined) {
+      assertCommitReady(initialCommit, request.operationId)
+      return this.replayExistingCommit(initialProjection, initialCommit, request, requestDigest)
+    }
+    const projectionRevisionId = projectionRevisionIdFor(request.operationId)
+    const initialSelection = selectProjection(initialProjection, request.projectId, projectionRevisionId, request.operationId)
+    expectedRevisionCheck(initialSelection, request.expectedProjectionRevisionId)
+    const initialProjectionResourceId = initialSelection.resourceId
+      ?? projectionResourceIdFor(request.matterId, request.projectId)
+    const baseRevisions = [{
+      resourceId: initialProjectionResourceId,
+      revisionId: initialSelection.headRevisionId ?? null,
+    }]
+    const started = await this.patentCase.beginOperation({
+      operationId: request.operationId,
+      requestDigest,
+      matterId: request.matterId,
+      projectId: request.projectId,
+      baseRevisions,
+      restrictionGeneration: initialProjection.restrictionGeneration,
+      action: 'figure.handoff.prepare',
+    })
+    signal?.throwIfAborted()
+    return this.writer.withCaseWriteTransaction(started.context, this.workspaceRoot, async () => {
+      const plan = await this.resolveHandoffPlan(
+        request,
+        figures,
+        requestDigest,
+        projectionRevisionId,
+        started.context.restrictionGeneration,
+      )
+      if (plan.kind === 'replay') return plan.result
+      const { projection, selection, projectionResourceId, compatibility, projectionBytes, projectionRef } = plan
+      const transactionBaseRevisions = [{ resourceId: projectionResourceId, revisionId: selection.headRevisionId ?? null }]
+      const stageOperationId = stageOperationIdFor(request.operationId)
+      const stageRequestDigest = canonicalDigest({
+        schemaVersion: 1,
+        kind: 'patent.figure.handoff.stage',
+        operationId: request.operationId,
+        requestDigest,
+      })
+      const stageStarted = await this.patentCase.beginOperation({
+        operationId: stageOperationId,
+        requestDigest: stageRequestDigest,
+        matterId: request.matterId,
+        projectId: request.projectId,
+        baseRevisions: transactionBaseRevisions,
+        restrictionGeneration: projection.restrictionGeneration,
+        action: 'figure.handoff.stage',
+      })
+      const existingCandidate = this.findExistingCandidate(projection, stageOperationId)
+      const createdAt = existingCandidate?.createdAt ?? this.now().toISOString()
+      const handoff = buildHandoffRecord({
+        matterId: request.matterId,
+        projectId: request.projectId,
+        operationId: request.operationId,
+        drafts: request.drafts,
+        figures,
+        projection: projectionRef,
+        createdAt,
+        createdBy: started.context.principal.actorId,
+        requestDigest,
+        ...(request.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: request.abstractFigureNumber }),
+        ...(request.supersedesHandoffId === undefined ? {} : { supersedesHandoffId: request.supersedesHandoffId }),
+      })
+      const candidate = await registerHandoffCandidate({
+        writer: this.writer,
+        stageStarted: stageStarted.context,
+        workspaceRoot: this.workspaceRoot,
+        producer: serviceProducer(stageStarted.context, this.producer),
+        createdAt,
+        baseRevisions: transactionBaseRevisions,
+        projectionBytes,
+        figures,
+        handoffId: handoff.handoffId,
+      })
+      signal?.throwIfAborted()
+      const producer = serviceProducer(started.context, this.producer)
+      const records = await writeHandoffRecords({
+        writer: this.writer,
+        context: started.context,
+        workspaceRoot: this.workspaceRoot,
+        createdAt,
+        producer,
+        compatibility,
+        selection,
+        projectionResourceId,
+        projectionRevisionId,
+        projectionBytes,
+        handoff,
+        projectId: request.projectId,
+        operationId: request.operationId,
+      })
+      const parentCommitIds = linearCaseCommitHeads(projection)
+      const recordRefs = [...new Set([candidate.candidateRecordId, records.compatibilityRecordId, records.handoffRecordId])].sort()
+      const published = await this.writer.publishCaseCommit(started.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.commit',
+        createdAt,
+        producer,
+        body: {
+          operationId: request.operationId,
+          parentCommitIds: [...parentCommitIds],
+          revisions: revisionPairs(request.drafts, figures, projectionRef),
+          recordRefs,
+          restrictionGeneration: projection.restrictionGeneration,
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+      return {
+        status: 'prepared',
+        handoff,
+        projection: projectionRef,
+        compatibility: compatibility.compatibility,
+        commitId: published.digest,
+      }
+    })
+  }
+
+  private async resolveHandoffPlan(
+    request: PrepareFigureHandoffRequest,
+    figures: readonly ImportedFigureArtifact[],
+    requestDigest: Digest,
+    projectionRevisionId: RevisionId,
+    restrictionGeneration: number,
+  ): Promise<ResolvedHandoffPlan> {
     const projection = await this.patentCase.readCaseProjection(
       this.workspaceRoot,
       request.matterId,
@@ -529,8 +574,14 @@ export class FigureHandoffService {
     const existingCommit = findOperationCommit(projection, request.operationId)
     if (existingCommit !== undefined) {
       assertCommitReady(existingCommit, request.operationId)
-      return this.replayExistingCommit(projection, existingCommit, request, requestDigest)
+      return { kind: 'replay', result: await this.replayExistingCommit(projection, existingCommit, request, requestDigest) }
     }
+    if (projection.restrictionGeneration !== restrictionGeneration) {
+      throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续准备旧代次的交接')
+    }
+    const selection = selectProjection(projection, request.projectId, projectionRevisionId, request.operationId)
+    expectedRevisionCheck(selection, request.expectedProjectionRevisionId)
+    const projectionResourceId = selection.resourceId ?? projectionResourceIdFor(request.matterId, request.projectId)
     const project = await new ApplicationProjectService({
       patentCase: this.patentCase,
       workspaceRoot: this.workspaceRoot,
@@ -554,112 +605,25 @@ export class FigureHandoffService {
       drafts: request.drafts,
       figures,
     })
-    const projectionRevisionId = projectionRevisionIdFor(request.operationId)
-    const selection = selectProjection(projection, request.projectId, projectionRevisionId)
-    expectedRevisionCheck(selection, request.expectedProjectionRevisionId)
-    const projectionResourceId = selection.resourceId ?? projectionResourceIdFor(request.matterId, request.projectId)
-    const projectionPayload = buildProjectionPayload({
+    const projectionPayload = buildWorkbenchProjectionPayload({
       project,
       legacyCaseId: compatibility.compatibility.legacyCaseId,
       figures,
       ...(request.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: request.abstractFigureNumber }),
     })
     const projectionBytes = ENCODER.encode(canonicalJson(projectionPayload))
-    const projectionRef: CaseResourceRevisionRef = {
-      resourceId: projectionResourceId,
-      revisionId: projectionRevisionId,
-      snapshotDigest: contentDigest(projectionBytes),
-    }
-    const baseRevisions = [{ resourceId: projectionResourceId, revisionId: selection.headRevisionId ?? null }]
-    const started = await this.patentCase.beginOperation({
-      operationId: request.operationId,
-      requestDigest,
-      matterId: request.matterId,
-      projectId: request.projectId,
-      baseRevisions,
-      restrictionGeneration: projection.restrictionGeneration,
-      action: 'figure.handoff.prepare',
-    })
-    const stageOperationId = stageOperationIdFor(request.operationId)
-    const stageRequestDigest = canonicalDigest({
-      schemaVersion: 1,
-      kind: 'patent.figure.handoff.stage',
-      operationId: request.operationId,
-      requestDigest,
-    })
-    const stageStarted = await this.patentCase.beginOperation({
-      operationId: stageOperationId,
-      requestDigest: stageRequestDigest,
-      matterId: request.matterId,
-      projectId: request.projectId,
-      baseRevisions,
-      restrictionGeneration: projection.restrictionGeneration,
-      action: 'figure.handoff.stage',
-    })
-    const existingCandidate = this.findExistingCandidate(projection, stageOperationId)
-    const createdAt = existingCandidate?.createdAt ?? this.now().toISOString()
-    const handoff = buildHandoffRecord({
-      matterId: request.matterId,
-      projectId: request.projectId,
-      operationId: request.operationId,
-      drafts: request.drafts,
-      figures,
-      projection: projectionRef,
-      createdAt,
-      createdBy: started.context.principal.actorId,
-      requestDigest,
-      ...(request.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: request.abstractFigureNumber }),
-      ...(request.supersedesHandoffId === undefined ? {} : { supersedesHandoffId: request.supersedesHandoffId }),
-    })
-    const candidate = await registerHandoffCandidate({
-      writer: this.writer,
-      stageStarted: stageStarted.context,
-      workspaceRoot: this.workspaceRoot,
-      producer: serviceProducer(stageStarted.context, this.producer),
-      createdAt,
-      baseRevisions,
-      projectionBytes,
-      figures,
-      handoffId: handoff.handoffId,
-    })
-    signal?.throwIfAborted()
-    const producer = serviceProducer(started.context, this.producer)
-    const records = await writeHandoffRecords({
-      writer: this.writer,
-      context: started.context,
-      workspaceRoot: this.workspaceRoot,
-      createdAt,
-      producer,
-      compatibility,
+    return {
+      kind: 'write',
+      projection,
       selection,
       projectionResourceId,
-      projectionRevisionId,
+      compatibility,
       projectionBytes,
-      handoff,
-      projectId: request.projectId,
-      operationId: request.operationId,
-    })
-    const parentCommitIds = linearCaseCommitHeads(projection)
-    const recordRefs = [...new Set([candidate.candidateRecordId, records.compatibilityRecordId, records.handoffRecordId])].sort()
-    const published = await this.writer.publishCaseCommit(started.context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: 'case.commit',
-      createdAt,
-      producer,
-      body: {
-        operationId: request.operationId,
-        parentCommitIds: [...parentCommitIds],
-        revisions: revisionPairs(request.drafts, figures, projectionRef),
-        recordRefs,
-        restrictionGeneration: projection.restrictionGeneration,
+      projectionRef: {
+        resourceId: projectionResourceId,
+        revisionId: projectionRevisionId,
+        snapshotDigest: contentDigest(projectionBytes),
       },
-    }, APPLICATION_CASE_READ_OPTIONS)
-    return {
-      status: 'prepared',
-      handoff,
-      projection: projectionRef,
-      compatibility: compatibility.compatibility,
-      commitId: published.digest,
     }
   }
 
@@ -683,25 +647,78 @@ export class FigureHandoffService {
     requestDigest: Digest,
   ): Promise<PrepareFigureHandoffResult> {
     const referenced = new Set(existingCommit.recordRefs.map(String))
+    const handoffs: Array<{ readonly id: Digest; readonly handoff: ReturnType<typeof validateFigureWorkbenchHandoff> }> = []
     for (const state of projection.records) {
       if (state.status !== 'valid' || state.record.kind !== FIGURE_HANDOFF_RECORD_TYPE || !referenced.has(state.id)) continue
-      const handoff = validateFigureWorkbenchHandoff(state.record.body)
-      if (handoff.requestDigest !== requestDigest) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '同一交接操作已绑定不同请求')
-      }
-      const compatibility = await resolveFigureCompatibility({
-        patentCase: this.patentCase,
-        workspaceRoot: this.workspaceRoot,
-        matterId: request.matterId,
-      })
-      return {
-        status: 'replayed',
-        handoff,
-        projection: handoff.baseProjection,
-        compatibility: compatibility.compatibility,
-        commitId: existingCommit.id,
-      }
+      handoffs.push({ id: state.id as Digest, handoff: validateFigureWorkbenchHandoff(state.record.body) })
     }
-    throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '操作已提交但不是附图交接')
+    if (handoffs.length !== 1) {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '操作已提交但不是唯一一份附图交接')
+    }
+    const stored = handoffs[0] as { readonly id: Digest; readonly handoff: ReturnType<typeof validateFigureWorkbenchHandoff> }
+    const { handoff } = stored
+    const figures = normalizeRequestFigures(request.figures)
+    const sameDraft = (expected: CaseResourceRevisionRef | undefined, actual: CaseResourceRevisionRef | undefined): boolean =>
+      expected === undefined
+        ? actual === undefined
+        : actual !== undefined && canonicalJson(expected) === canonicalJson(actual)
+    if (handoff.requestDigest !== requestDigest
+      || handoff.handoffId !== figureHandoffId(request.matterId, request.projectId, request.operationId)
+      || handoff.operationId !== request.operationId
+      || handoff.matterId !== request.matterId
+      || handoff.projectId !== request.projectId
+      || !sameDraft(request.drafts.claimsDraft, handoff.claimsDraft)
+      || !sameDraft(request.drafts.specificationDraft, handoff.specificationDraft)
+      || !sameDraft(request.drafts.abstractDraft, handoff.abstractDraft)
+      || canonicalJson(handoff.figures) !== canonicalJson(figureHandoffFigures(figures))
+      || handoff.abstractFigureNumber !== request.abstractFigureNumber
+      || handoff.supersedesHandoffId !== request.supersedesHandoffId
+      || handoff.baseProjection.revisionId !== projectionRevisionIdFor(request.operationId)) {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '同一交接操作已绑定不同请求或记录身份')
+    }
+    const projectionResource = resourceDefinition(projection, handoff.baseProjection.resourceId)
+    assertProjectScope(projectionResource, request.projectId, FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE)
+    revisionDefinition(
+      projection,
+      handoff.baseProjection.resourceId,
+      handoff.baseProjection.revisionId,
+      handoff.baseProjection.snapshotDigest,
+    )
+    const compatibility = await resolveFigureCompatibility({
+      patentCase: this.patentCase,
+      workspaceRoot: this.workspaceRoot,
+      matterId: request.matterId,
+    })
+    if (compatibility.status !== 'existing') {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '已提交交接缺少对应的兼容身份记录')
+    }
+    const stageOperationId = stageOperationIdFor(request.operationId)
+    const candidates = projection.records.filter(state => state.status === 'valid'
+      && state.record.kind === 'case.candidate'
+      && state.record.body.operationId === stageOperationId)
+    const candidate = candidates[0]
+    if (candidates.length !== 1 || candidate === undefined) {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '交接操作缺少唯一的暂存候选')
+    }
+    const expectedRefs = [stored.id, compatibility.recordId, candidate.id].map(String).sort()
+    const actualRefs = existingCommit.recordRefs.map(String).sort()
+    if (expectedRefs.length !== actualRefs.length || expectedRefs.some((ref, index) => ref !== actualRefs[index])) {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '交接提交引用了另一组记录')
+    }
+    const pairKey = (pair: { readonly resourceId: ResourceId; readonly revisionId: RevisionId }): string =>
+      `${String(pair.resourceId)}\0${String(pair.revisionId)}`
+    const expectedRevisions = revisionPairs(request.drafts, figures, handoff.baseProjection).map(pairKey).sort()
+    const actualRevisions = existingCommit.revisions.map(pairKey).sort()
+    if (expectedRevisions.length !== actualRevisions.length
+      || expectedRevisions.some((revision, index) => revision !== actualRevisions[index])) {
+      throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '交接提交包含另一组资源修订')
+    }
+    return {
+      status: 'replayed',
+      handoff,
+      projection: handoff.baseProjection,
+      compatibility: compatibility.compatibility,
+      commitId: existingCommit.id,
+    }
   }
 }

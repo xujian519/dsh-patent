@@ -24,6 +24,8 @@ import {
   validateFigureWorkbenchHandoff,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  ApplicationProject,
+  ApplicationType,
   CaseResourceRevisionRef,
   FigureDraftSnapshot,
   FigureHandoffFigure,
@@ -33,7 +35,7 @@ import type {
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { APPLICATION_CASE_READ_OPTIONS } from './managed-records.ts'
 import type { ResolvedFigureCompatibility } from './compatibility-service.ts'
-import type { ImportedFigureArtifact } from './figure-artifact-types.ts'
+import type { ImportedFigureArtifact, ImportedFigureSource } from './figure-artifact-types.ts'
 
 /** Selected committed project projection identity used during handoff planning. */
 export interface ProjectionSelection {
@@ -42,13 +44,64 @@ export interface ProjectionSelection {
   readonly parentRevisionIds: readonly RevisionId[]
 }
 
-function handoffIdFor(matterId: MatterId, projectId: ProjectId, operationId: OperationId): FigureHandoffId {
+interface ProjectionFigure {
+  readonly figureId: ImportedFigureArtifact['figureId']
+  readonly figureNumber: number
+  readonly panelSuffix?: string
+  readonly artifactRef: string
+  readonly artifactDigest: string
+  readonly deliveryEligible?: boolean
+  readonly sources: {
+    readonly input: { readonly ref: string; readonly sha256: string }
+    readonly geometry: { readonly ref: string; readonly sha256: string }
+    readonly svg: { readonly ref: string; readonly sha256: string }
+    readonly specification?: { readonly ref: string; readonly sha256: string }
+  }
+}
+
+interface ProjectionSource {
+  readonly ref: string
+  readonly sha256: string
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+}
+
+interface ProjectionArtifact {
+  readonly ref: string
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+}
+
+interface WorkbenchProjectionPayload {
+  readonly schemaVersion: 1
+  readonly legacyCaseId: string
+  readonly title: string
+  readonly applicationType: ApplicationType
+  readonly abstractFigureNumber?: number
+  readonly figures: readonly ProjectionFigure[]
+  readonly artifacts: readonly ProjectionArtifact[]
+  readonly sources: readonly ProjectionSource[]
+}
+
+/**
+ * Derive the stable handoff identity from its matter, project, and operation.
+ * @param matterId - Matter owning the handoff.
+ * @param projectId - Project receiving the figures.
+ * @param operationId - Handoff preparation operation.
+ * @returns Deterministic handoff identity.
+ */
+export function figureHandoffId(matterId: MatterId, projectId: ProjectId, operationId: OperationId): FigureHandoffId {
   return brandString<FigureHandoffId>(
     `handoff_${sha256Hex(canonicalJson({ kind: 'patent.figure.handoff', matterId, projectId, operationId })).slice(0, 32)}`,
   )
 }
 
-function handoffFigures(figures: readonly ImportedFigureArtifact[]): readonly FigureHandoffFigure[] {
+/**
+ * Convert imported figure descriptors to the immutable handoff representation.
+ * @param figures - Deterministically ordered imported figure descriptors.
+ * @returns Figure bindings recorded by the handoff and projection.
+ */
+export function figureHandoffFigures(figures: readonly ImportedFigureArtifact[]): readonly FigureHandoffFigure[] {
   return figures.map(figure => ({
     figureId: figure.figureId,
     figureNumber: figure.figureNumber,
@@ -98,6 +151,79 @@ export function handoffRequestDigest(
 }
 
 /**
+ * Build the immutable project workbench projection for one prepared handoff.
+ * @param input - Committed project metadata, compatibility id, and verified figures.
+ * @returns Canonically serializable workbench projection payload.
+ */
+export function buildWorkbenchProjectionPayload(input: {
+  readonly project: ApplicationProject
+  readonly legacyCaseId: string
+  readonly figures: readonly ImportedFigureArtifact[]
+  readonly abstractFigureNumber?: number
+}): WorkbenchProjectionPayload {
+  const source = (value: ImportedFigureSource): { readonly ref: string; readonly sha256: string } => ({
+    ref: value.ref,
+    sha256: value.sha256,
+  })
+  const figures: ProjectionFigure[] = input.figures.map(figure => ({
+    sources: {
+      input: source(figure.sources.input),
+      geometry: source(figure.sources.geometry),
+      svg: source(figure.sources.svg),
+      ...(figure.sources.specification === undefined
+        ? {}
+        : { specification: source(figure.sources.specification) }),
+    },
+    artifactDigest: figure.artifactDigest,
+    artifactRef: figure.artifactRef,
+    figureNumber: figure.figureNumber,
+    figureId: figure.figureId,
+    ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
+    ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
+  }))
+  const artifactMap = new Map<string, ProjectionArtifact>()
+  for (const figure of input.figures) {
+    artifactMap.set(figure.artifactRef, {
+      ref: figure.artifactRef,
+      resourceId: figure.artifact.resourceId,
+      revisionId: figure.artifact.revisionId,
+    })
+  }
+  const sourceMap = new Map<string, ProjectionSource>()
+  for (const figure of input.figures) {
+    for (const source of [
+      figure.sources.input,
+      figure.sources.geometry,
+      figure.sources.svg,
+      ...(figure.sources.specification === undefined ? [] : [figure.sources.specification]),
+    ]) {
+      const existing = sourceMap.get(source.ref)
+      if (existing !== undefined && existing.sha256 !== source.sha256) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `同一来源引用 ${source.ref} 声明了不同摘要`)
+      }
+      if (existing === undefined) {
+        sourceMap.set(source.ref, {
+          ref: source.ref,
+          sha256: source.sha256,
+          resourceId: source.resource.resourceId,
+          revisionId: source.resource.revisionId,
+        })
+      }
+    }
+  }
+  return {
+    schemaVersion: 1,
+    legacyCaseId: input.legacyCaseId,
+    title: input.project.title,
+    applicationType: input.project.applicationType,
+    ...(input.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: input.abstractFigureNumber }),
+    figures,
+    artifacts: [...artifactMap.values()].sort((left, right) => left.ref.localeCompare(right.ref)),
+    sources: [...sourceMap.values()].sort((left, right) => left.ref.localeCompare(right.ref)),
+  }
+}
+
+/**
  * Build and validate the immutable handoff record for one prepare request.
  * @param input - Identity, drafts, figures, projection baseline, and operation facts.
  * @returns Validated immutable handoff body.
@@ -118,14 +244,14 @@ export function buildHandoffRecord(input: {
   try {
     return validateFigureWorkbenchHandoff({
       schemaVersion: 1,
-      handoffId: handoffIdFor(input.matterId, input.projectId, input.operationId),
+      handoffId: figureHandoffId(input.matterId, input.projectId, input.operationId),
       matterId: input.matterId,
       projectId: input.projectId,
       claimsDraft: input.drafts.claimsDraft,
       specificationDraft: input.drafts.specificationDraft,
       ...(input.drafts.abstractDraft === undefined ? {} : { abstractDraft: input.drafts.abstractDraft }),
       baseProjection: input.projection,
-      figures: handoffFigures(input.figures),
+      figures: figureHandoffFigures(input.figures),
       ...(input.abstractFigureNumber === undefined ? {} : { abstractFigureNumber: input.abstractFigureNumber }),
       ...(input.supersedesHandoffId === undefined ? {} : { supersedesHandoffId: input.supersedesHandoffId }),
       operationId: input.operationId,

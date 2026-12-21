@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { join } from 'node:path'
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { deepFreeze } from '@deepseek-ai/dsh-value'
@@ -182,6 +183,7 @@ type CaptureObservation =
  * remote callers are checked against registered per-case authorizers.
  */
 export class PatentCaseRuntime {
+  private readonly caseWriteTransaction = new AsyncLocalStorage<{ readonly matterId: MatterId; active: boolean }>()
   private readonly journal: LocalOperationJournal
   private readonly catalog: LocalCaseCatalog
   private readonly materializations: LocalMaterializationStore
@@ -266,6 +268,35 @@ export class PatentCaseRuntime {
     } finally {
       await lock.release()
     }
+  }
+
+  /**
+   * Hold one matter write lock while a trusted host adapter performs a multi-record transaction.
+   * @param invocation - Trusted invocation of the access site.
+   * @param context - Host-minted operation context authorizing the write.
+   * @param workspaceRoot - Authorized workspace containing the case package.
+   * @param operation - Transaction body; same-matter host writes reuse the held lock.
+   * @returns The transaction result after the lock has been released.
+   */
+  async withCaseWriteTransaction<T>(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    workspaceRoot: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
+    const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
+    return this.withCaseWriteLock(intent.matterId, async () => {
+      const state = { matterId: intent.matterId, active: true }
+      try {
+        return await this.caseWriteTransaction.run(state, async () => {
+          await this.assertPrimaryResolved(pkg)
+          return operation()
+        })
+      } finally {
+        state.active = false
+      }
+    })
   }
 
   /**
@@ -1589,6 +1620,8 @@ export class PatentCaseRuntime {
   }
 
   private async withCaseWriteLock<T>(matterId: MatterId, operation: () => Promise<T>): Promise<T> {
+    const transaction = this.caseWriteTransaction.getStore()
+    if (transaction?.active === true && transaction.matterId === matterId) return operation()
     const lock = await CasePackageWriteLock.acquire(this.config.deviceRoot, matterId)
     try {
       return await operation()

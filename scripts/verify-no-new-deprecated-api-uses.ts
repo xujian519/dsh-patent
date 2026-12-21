@@ -38,6 +38,8 @@ const EXCLUDED_SOURCE_GLOBS = [
   'scripts/fixtures/**',
   'packages/experimental/claude-code-mods/examples/**',
   'packages/*/*/benchmarks/**',
+  // Recorded phase evidence and its reproducible probes are not shipped code.
+  'deliverables/**',
   '**/.*/**',
 ] as const
 

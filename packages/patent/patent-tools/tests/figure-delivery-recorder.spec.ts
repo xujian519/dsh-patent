@@ -9,7 +9,8 @@ import {
   type DrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import { createFigureDeliveryRecorder } from '../src/figure/capabilities.ts'
+import { createFigureDeliveryRecorder, createScopedFigureDeliveryRecorder } from '../src/figure/capabilities.ts'
+import { createMemoryFigurePort } from './managed-scope-fixture.ts'
 
 /** 最小 v2 artifact；交付记录器只读取 `chain` 与 `digests`。 */
 function artifact(chain: DrawingArtifact['chain'] = {
@@ -151,5 +152,77 @@ describe('figure delivery recorder', () => {
       docxSha256: 'b'.repeat(64),
       manifestText: '{"version":1}\n',
     })).toThrow(FigureCapabilityError)
+  })
+
+  it('records delivery through a managed scope and binds exact inputs on the candidate', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: 'figure.delivery' })
+    const recorder = createScopedFigureDeliveryRecorder(scope)
+    const source = artifact()
+    const manifestText = '{"version":1}\n'
+    const request = {
+      caseDir: '/unused',
+      artifact: source,
+      docxSha256: 'b'.repeat(64),
+      manifestText,
+      pdfSha256: 'c'.repeat(64),
+    }
+    expect(recorder.preview(request).artifactRef).toMatch(/^drawing_artifact@/u)
+    const recorded = await recorder.record(request)
+    const stored = JSON.parse((await port.artifacts.getArtifact(recorded.artifactRef)).text) as DrawingArtifact
+    expect(stored.chain).toMatchObject({
+      docxSha256: 'b'.repeat(64),
+      deliveryManifestSha256: sha256Hex(manifestText),
+      pdfSha256: 'c'.repeat(64),
+    })
+    expect(port.candidateCalls.at(-1)?.inputRefs).toEqual([
+      artifactRef(source),
+      'b'.repeat(64),
+      sha256Hex(manifestText),
+      'c'.repeat(64),
+    ])
+
+    await recorder.record({
+      caseDir: '/unused',
+      artifact: source,
+      docxSha256: 'd'.repeat(64),
+      manifestText: '{"version":2}\n',
+    })
+    expect(port.candidateCalls.at(-1)?.inputRefs).toHaveLength(3)
+  })
+
+  it('reports managed delivery write failures without touching the legacy directory', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor()
+    const recorder = createScopedFigureDeliveryRecorder({
+      ...scope,
+      artifacts: {
+        ...scope.artifacts,
+        putContentAddressed: async () => { throw 'managed write failed' },
+      },
+    })
+    const stringFailure = recorder.record({
+      caseDir: '/unused',
+      artifact: artifact(),
+      docxSha256: 'b'.repeat(64),
+      manifestText: '{"version":1}\n',
+    })
+    await expect(stringFailure).rejects.toMatchObject({ code: 'artifact-unreadable' })
+    await expect(stringFailure).rejects.toThrow('managed write failed')
+    const errorRecorder = createScopedFigureDeliveryRecorder({
+      ...scope,
+      artifacts: {
+        ...scope.artifacts,
+        putContentAddressed: async () => { throw new Error('managed error write failed') },
+      },
+    })
+    const errorFailure = errorRecorder.record({
+      caseDir: '/unused',
+      artifact: artifact(),
+      docxSha256: 'b'.repeat(64),
+      manifestText: '{"version":1}\n',
+    })
+    await expect(errorFailure).rejects.toMatchObject({ code: 'artifact-unreadable' })
+    await expect(errorFailure).rejects.toThrow('managed error write failed')
   })
 })

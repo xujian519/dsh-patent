@@ -671,6 +671,14 @@ type LlmRequestPurpose = Extract<keyof LlmRequestPurposeMap, string>
 ```
 
 ```ts type-equiv
+/** Denial returned by one listener at the final provider-bound model request boundary. */
+interface LlmRequestDenial {
+  /** Non-retryable denial returned to the caller without dispatching an adapter stream. */
+  readonly failure: LlmFailure & { readonly code: 'REQUEST_BLOCKED' }
+}
+```
+
+```ts type-equiv
 /**
  * A single model request, fully assembled.
  * @typeParam Purpose - declared purpose keys for callers; forwarding adapters may accept `string`.
@@ -893,7 +901,7 @@ The `llm-pi-ai` adapter row configures its routes in its `providers` dict. A com
 
 ## Service and provider contracts
 
-`LlmAdapter` is the provider contract: subclass, implement `stream()`, and register one adapter instance with `ctx.llm.registerAdapter(providers, adapter)`. `GenerateOptions.provider` selects the registered adapter; `GenerateOptions.model` is passed to that adapter and need not be registered at lifecycle start. Duplicate provider routes fail atomically. Optional `providerRetryPolicy()` is captured per route with normal defaults, while `providerInfo()` and asynchronous `listModels()` feed `LlmRuntime.listProviders()` / `listModels()` with detached selector metadata. That catalog is advisory rather than a request whitelist: the adapter remains authoritative and may accept unlisted model ids. One asynchronous `resolveModel()` query returns exact model identity plus optional correctness-sensitive context capacity, an adapter-configured `defaultMaxTokens`, and ordered model-owned reasoning ids with an optional deployment default; absent fields mean unavailable metadata or provider-owned behavior, not invalid catalog membership. The resolver receives optional cancellation and must settle promptly after abort. `LlmRuntime.resolveModelInfo()` validates and detaches the aggregate. At the final adapter boundary, `resolveCallConfig()` materializes the output default only when `maxTokens` is absent and validates and materializes reasoning, so direct calls cannot bypass either configured behavior; direct dispatch captures one registration before awaiting that resolution. The agent loop instead uses `prepareCall()` to keep the same registration across model resolution, durable header logging, and dispatch, retain detached context metadata from that exact lookup, and report which config fields the adapter defaulted. Adapter lookup happens at the terminal continuation of the `llm/stream` waterfall, so a listener may short-circuit the call or route a mutable one-shot request before lookup. AgentLoop observes a request attempt once the outer waterfall returns a stream handle; that limited boundary does not prove a lazy terminal adapter was constructed or began provider I/O. The `block-start` / `block-end` `index` correlation and the assembler together mean an adapter only has to emit well-formed chunks — block reassembly is not each adapter's problem. [architecture.md](../architecture.md#turn-flow) shows where `ctx.llm.stream()` and the `llm/stream` waterfall sit in one turn.
+`LlmAdapter` is the provider contract: subclass, implement `stream()`, and register one adapter instance with `ctx.llm.registerAdapter(providers, adapter)`. `GenerateOptions.provider` selects the registered adapter; `GenerateOptions.model` is passed to that adapter and need not be registered at lifecycle start. Duplicate provider routes fail atomically. Optional `providerRetryPolicy()` is captured per route with normal defaults, while `providerInfo()` and asynchronous `listModels()` feed `LlmRuntime.listProviders()` / `listModels()` with detached selector metadata. That catalog is advisory rather than a request whitelist: the adapter remains authoritative and may accept unlisted model ids. One asynchronous `resolveModel()` query returns exact model identity plus optional correctness-sensitive context capacity, an adapter-configured `defaultMaxTokens`, and ordered model-owned reasoning ids with an optional deployment default; absent fields mean unavailable metadata or provider-owned behavior, not invalid catalog membership. The resolver receives optional cancellation and must settle promptly after abort. `LlmRuntime.resolveModelInfo()` validates and detaches the aggregate. At the final adapter boundary, `resolveCallConfig()` materializes the output default only when `maxTokens` is absent and validates and materializes reasoning, so direct calls cannot bypass either configured behavior; direct dispatch captures one registration before awaiting that resolution. The agent loop instead uses `prepareCall()` to keep the same registration across model resolution, durable header logging, and dispatch, retain detached context metadata from that exact lookup, and report which config fields the adapter defaulted. Adapter lookup happens at the terminal continuation of the `llm/stream` waterfall, so a listener may short-circuit the call or route a mutable one-shot request before lookup. AgentLoop observes a request attempt once the outer waterfall returns a stream handle; that limited boundary does not prove a lazy terminal adapter was constructed or began provider I/O. Adapter preparation (`prepareCall()` and model resolution) may already have run. The terminal adapter path then runs `llm/request-admission` serial listeners on a detached, deeply immutable routed and resolved request before file or image projection; every listener must allow, and a direct request without any admission listener skips detachment. An explicit `REQUEST_BLOCKED` denial or listener exception escapes as middleware failure without dispatching an adapter stream or entering provider retry recovery. The `block-start` / `block-end` `index` correlation and the assembler together mean an adapter only has to emit well-formed chunks — block reassembly is not each adapter's problem. [architecture.md](../architecture.md#turn-flow) shows where `ctx.llm.stream()` and the `llm/stream` waterfall sit in one turn.
 
 ```ts type-equiv
 /** One model call whose config and adapter registration were resolved together. */
@@ -996,11 +1004,12 @@ declare abstract class LlmAdapter {
    */
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;
   /**
-   * Stream one model call as raw chunks. The only required method.
-   * @param options - the fully-assembled request; implementations must honor `options.signal`.
-   * @returns the chunk stream, obeying the adapter contract documented on `StreamChunk`.
+   * Stream one model attempt.
+   * @param options - fully assembled request.
+   * @param admission - optional callback to await before a provider attempt the adapter retries internally.
+   * @returns provider stream chunks.
    */
-  abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
+  abstract stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>;
 }
 ```
 
@@ -1303,6 +1312,29 @@ A provider's advertised models or display metadata changed; consumers reload `li
 ```
 
 Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
+
+<a id="llmrequest-admission--serial"></a>
+
+#### `llm/request-admission` — serial
+
+Final serial veto before one adapter stream receives a routed model request. Runs after llm/stream routing and model defaults are fixed, before file and image projection or adapter stream dispatch. Each listener reads the request and returns undefined to allow later listeners to run, or a denial to stop admission. Listeners cannot rewrite the request. Throwing also prevents adapter dispatch.
+
+```ts cordis-catalog
+/**
+ * Final serial veto before one adapter stream receives a routed model request.
+ * Runs after llm/stream routing and model defaults are fixed, before file
+ * and image projection or adapter stream dispatch. Each listener reads the request and
+ * returns undefined to allow later listeners to run, or a denial to stop
+ * admission. Listeners cannot rewrite the request. Throwing also prevents
+ * adapter dispatch.
+ * @param request - final routed request; loop-built requests are deep-frozen.
+ * @returns a REQUEST_BLOCKED denial that reaches the caller, or undefined when every listener allows.
+ * @mode serial
+ */
+'llm/request-admission'( this: LlmRuntime, request: Readonly<GenerateOptions>, ): LlmRequestDenial | undefined | Promise<LlmRequestDenial | undefined>
+```
+
+Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 <a id="llmstream--waterfall"></a>
 

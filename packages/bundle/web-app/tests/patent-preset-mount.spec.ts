@@ -1,6 +1,6 @@
 /**
- * Mounts the sixteen patent rows the `patent` preset declares and asserts what
- * the composition published: the seven seam services resolve from inside the
+ * Mounts the seventeen patent rows the `patent` preset declares and asserts what
+ * the composition published: the eight seam services resolve from inside the
  * isolate realm, and each package's tools reached the host registry.
  *
  * `patent-preset.spec.ts` reads the preset declaration statically — it proves
@@ -33,6 +33,7 @@ const SEAM_SERVICES = [
   'patentWorkflow',
   'patentTeams',
   'patentRuleGate',
+  'patentCasePolicy',
   'writingPatterns',
   'patentFigureCapabilities',
 ] as const
@@ -103,6 +104,7 @@ describe('patent rows mount over the shipped headless profile', () => {
     const observation = await observe({ PATENT_MOUNT_DROP_TEAMS: '1' })
 
     expect(observation.services).toEqual({
+      patentCasePolicy: true,
       patentData: true,
       patentKnowledge: true,
       patentWorkflow: true,

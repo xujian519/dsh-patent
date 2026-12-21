@@ -16,7 +16,8 @@
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ParameterSchemaSpec, ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import type {
   ApprovalReceiptVerifier,
   DrawingArtifact,
@@ -27,6 +28,7 @@ import type {
   FigureReviewCriteria,
   FigureSourceKind,
   PatentType,
+  SourceContentRef,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import {
@@ -42,8 +44,8 @@ import {
   readDrawingArtifactVersion,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
-import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import type { ArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { ArtifactError, bindArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import type { ScopedArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
 import { FINDING_FIELDS, findingListSchema } from './internal/analysis-schemas.ts'
 import { resolveAcceptancePath } from './internal/acceptance-path.ts'
@@ -62,6 +64,7 @@ import type { FigureHierarchyEdge } from '../figure/hierarchy-check.ts'
 import { TARGET_OFFICES } from '../figure/office-profile.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { buildPdirFigureChecks } from '../figure/pdir-checks.ts'
+import { readManagedFigureSource } from '../figure/scope-source.ts'
 import { checkFigureRendering } from '../figure/render-check.ts'
 import { FIGURE_FINDING_CODES } from '../figure/render-finding.ts'
 import type { FigureFinding } from '../figure/render-finding.ts'
@@ -96,6 +99,10 @@ export type VerifyPatentFigureDeps = {
    * 缺省时证据检查保持 `not_assessed`，正式门禁据此拒绝。
    */
   approvals?: () => ApprovalReceiptVerifier | undefined
+  /** Resolve one fresh call-scoped managed operation; omitted or undefined keeps legacy behavior. */
+  resolveManagedScope?: (exec: ToolRunContext, args: VerifyPatentFigureInput) => Promise<CaseToolScope | undefined>
+  /** Approval verifier bound to the managed artifact port; legacy approvals are not reused. */
+  approvalsForScope?: (scope: CaseToolScope) => ApprovalReceiptVerifier | undefined
 }
 
 /** 输入：待复核的 SVG 路径，以及图面量测与交付复核的口径。 */
@@ -392,7 +399,10 @@ export function createVerifyPatentFigureTool(deps: VerifyPatentFigureDeps = {}):
     },
     async execute(args, exec) {
       const cwd = await callCwd(deps, exec)
-      return verifyFigure(args, { ...deps, cwd })
+      const managedScope = deps.resolveManagedScope === undefined
+        ? undefined
+        : await deps.resolveManagedScope(exec, args)
+      return verifyFigure(args, { ...deps, cwd }, managedScope)
     },
   })
 }
@@ -443,10 +453,17 @@ async function resolveAcceptanceTarget(
   args: VerifyPatentFigureInput,
   deps: VerifyPatentFigureDeps,
   cwd: string,
+  managedScope?: CaseToolScope,
 ): Promise<{ readonly artifact: VersionedDrawingArtifact; readonly applicationType?: PatentType }> {
-  const store = artifactStore(cwd, deps.workRoot, deps.allowCasePath === true)
-  const caseDir = resolveCaseDir(caseId, cwd, deps.workRoot, deps.allowCasePath === true)
-  const artifact = await readArtifactForAcceptance(store, caseDir, artifactRef)
+  const storage = acceptanceStorage(caseId, deps, cwd, managedScope)
+  const artifact = await readArtifactForAcceptance(storage.artifacts, artifactRef)
+  if (storage.kind === 'managed' && artifact.version !== 2) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      '受管模式只接受 PDIR v2 制品；legacy v1 制品需先迁移后再写验收记录。',
+      { tool: 'verify_patent_figure', artifact: artifactRef },
+    )
+  }
   if (artifact.version !== 2) return { artifact, ...(args.patent_type === undefined ? {} : { applicationType: args.patent_type }) }
   const applicationType = artifact.pdir.document.applicationType
   if (args.patent_type !== undefined && args.patent_type !== applicationType) {
@@ -468,12 +485,30 @@ async function resolveAcceptanceTarget(
 async function verifyFigure(
   args: VerifyPatentFigureInput,
   deps: VerifyPatentFigureDeps & { readonly cwd: string },
+  managedScope?: CaseToolScope,
 ): Promise<VerifyPatentFigureOutput> {
   const cwd = deps.cwd
   const acceptanceOut = args.acceptance_out
   const artifactRefArg = args.artifact_ref
   const caseId = args.case_id
   const parentAcceptanceRef = args.parent_acceptance_ref
+  const approvalsForScope = deps.approvalsForScope
+  if (managedScope !== undefined) {
+    if (caseId !== String(managedScope.matterId)) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        `case_id ${String(caseId)} 与当前受管案件 ${String(managedScope.matterId)} 不一致`,
+        { tool: 'verify_patent_figure' },
+      )
+    }
+    if (acceptanceOut !== undefined) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        '受管案件不能通过 acceptance_out 写可读文件；请省略路径，由公共提交后物化。',
+        { tool: 'verify_patent_figure' },
+      )
+    }
+  }
   if (acceptanceOut !== undefined || artifactRefArg !== undefined || caseId !== undefined || parentAcceptanceRef !== undefined) {
     if (artifactRefArg === undefined || caseId === undefined) {
       throw new PatentToolError(
@@ -523,7 +558,11 @@ async function verifyFigure(
     ? checkFigureHierarchy(args.hierarchy, args.claims)
     : []
   const acceptanceTarget = artifactRefArg !== undefined && caseId !== undefined
-    ? { caseId, artifactRef: artifactRefArg, ...(await resolveAcceptanceTarget(artifactRefArg, caseId, args, deps, cwd)) }
+    ? {
+      caseId,
+      artifactRef: artifactRefArg,
+      ...(await resolveAcceptanceTarget(artifactRefArg, caseId, args, deps, cwd, managedScope)),
+    }
     : undefined
   const acceptanceArtifact = acceptanceTarget?.artifact
   const recordedApplicationType = acceptanceTarget?.applicationType
@@ -567,11 +606,11 @@ async function verifyFigure(
   }
   let acceptance: FigureAcceptanceReceipt | undefined
   if (acceptanceTarget !== undefined) {
+    let approvalVerifier: (() => ApprovalReceiptVerifier | undefined) | undefined
+    if (managedScope === undefined) approvalVerifier = deps.approvals
+    else if (approvalsForScope !== undefined) approvalVerifier = () => approvalsForScope(managedScope)
     acceptance = await writeAcceptanceRecord({
-      cwd,
-      ...(deps.workRoot === undefined ? {} : { workRoot: deps.workRoot }),
-      allowCasePath: deps.allowCasePath === true,
-      caseId: acceptanceTarget.caseId,
+      storage: acceptanceStorage(acceptanceTarget.caseId, deps, cwd, managedScope),
       artifactRef: acceptanceTarget.artifactRef,
       artifact: acceptanceTarget.artifact,
       ...(acceptanceOut === undefined ? {} : { acceptanceOut }),
@@ -584,7 +623,7 @@ async function verifyFigure(
       ...(deliveryCriteria === undefined ? {} : { deliveryReview: deliveryCriteria }),
       ...(recordedApplicationType === undefined ? {} : { applicationType: recordedApplicationType }),
       ...(figureContent === undefined ? {} : { content: figureContent }),
-      ...(deps.approvals === undefined ? {} : { approvals: deps.approvals }),
+      ...(approvalVerifier === undefined ? {} : { approvals: approvalVerifier }),
       ...(args.claims === undefined ? {} : { claims: splitClaimTexts([args.claims]) }),
       formChecks: buildFigureFormChecks(deliveryFindings, args.delivery_review === true),
     })
@@ -622,12 +661,7 @@ async function verifyFigure(
 
 /** 验收写盘所需的本次复核结果。 */
 type WriteAcceptanceInput = {
-  readonly cwd: string
-  /** `workbenchCaseRoot`；给出时案卷目录为 `<workRoot>/<caseId>`。 */
-  readonly workRoot?: string
-  /** 是否允许案号携带路径形式；缺省 false。 */
-  readonly allowCasePath?: boolean
-  readonly caseId: string
+  readonly storage: AcceptanceStorage
   readonly artifactRef: string
   /** 可选的验收文件副本；未给出时只写内容寻址存储。 */
   readonly acceptanceOut?: string
@@ -656,6 +690,46 @@ type WriteAcceptanceInput = {
   readonly formChecks: FigureFormCheckReports
 }
 
+type AcceptanceStorage =
+  | {
+    readonly kind: 'legacy'
+    readonly artifacts: ScopedArtifactStore
+    readonly cwd: string
+    readonly caseDir: string
+    readonly allowCasePath: boolean
+  }
+  | {
+    readonly kind: 'managed'
+    readonly artifacts: ScopedArtifactStore
+    readonly scope: CaseToolScope
+    readonly readSource: (source: SourceContentRef) => Promise<string | undefined>
+  }
+
+function acceptanceStorage(
+  caseId: string,
+  deps: VerifyPatentFigureDeps,
+  cwd: string,
+  managedScope?: CaseToolScope,
+): AcceptanceStorage {
+  if (managedScope !== undefined) {
+    return {
+      kind: 'managed',
+      artifacts: managedScope.artifacts,
+      scope: managedScope,
+      readSource: readManagedFigureSource(managedScope),
+    }
+  }
+  const allowCasePath = deps.allowCasePath === true
+  const caseDir = resolveCaseDir(caseId, cwd, deps.workRoot, allowCasePath)
+  return {
+    kind: 'legacy',
+    artifacts: bindArtifactStore(artifactStore(cwd, deps.workRoot, allowCasePath), caseDir),
+    cwd,
+    caseDir,
+    allowCasePath,
+  }
+}
+
 /**
  * 把案卷制品读取失败映射为工具错误。
  * @param error - `getArtifact` 的拒绝值。
@@ -674,20 +748,18 @@ function throwArtifactReadFailure(error: unknown, ref: string, message: (failure
 
 /**
  * 从内容寻址存储读取并校验验收写盘使用的 artifact。
- * @param store - 案卷制品存储。
- * @param caseDir - 案卷目录。
+ * @param store - 已绑定案件的制品端口。
  * @param ref - artifact 引用。
  * @returns 已校验的版本化 artifact。
  * @throws PatentToolError 缺失、不可读、不可解析或引用不一致。
  */
 async function readArtifactForAcceptance(
-  store: ArtifactStore,
-  caseDir: string,
+  store: ScopedArtifactStore,
   ref: string,
 ): Promise<VersionedDrawingArtifact> {
   let text: string
   try {
-    text = (await store.getArtifact(caseDir, ref)).text
+    text = (await store.getArtifact(ref)).text
   } catch (error) {
     throwArtifactReadFailure(error, ref, failure => `验收写盘读取 artifact ${ref} 失败：${failure.message}`)
   }
@@ -709,9 +781,9 @@ async function readArtifactForAcceptance(
  * @throws PatentToolError artifact 缺失、摘要不符、SVG 与 artifact 链不一致，或版本未发布。
  */
 async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<FigureAcceptanceReceipt> {
-  const allowCasePath = input.allowCasePath === true
-  const store = artifactStore(input.cwd, input.workRoot, allowCasePath)
-  const caseDir = resolveCaseDir(input.caseId, input.cwd, input.workRoot, allowCasePath)
+  const storage = input.storage
+  const store = storage.artifacts
+  const caseDir = storage.kind === 'legacy' ? storage.caseDir : ''
   const artifact = input.artifact
   const svgSha256 = sha256Hex(input.svg)
   if (
@@ -735,13 +807,12 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   }
   const parent = input.parentAcceptanceRef === undefined
     ? undefined
-    : await readParentAcceptance(store, caseDir, input.parentAcceptanceRef)
+    : await readParentAcceptance(store, input.parentAcceptanceRef)
   const claims = input.claims
   const claimTextPresent = claims !== undefined && claims.some(text => text.trim() !== '')
   const inheritedBindings = parent?.case.claimBindings ?? []
   const artifacts = await readCaseArtifactsForChecks({
     store,
-    caseDir,
     artifact,
     artifactRef: input.artifactRef,
     ...(parent === undefined ? {} : { parent }),
@@ -782,7 +853,12 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       file = buildFigureAcceptanceFile({
         ...acceptanceBase,
         artifact,
-        checks: await buildAcceptancePdirChecks(caseDir, artifact, input),
+        checks: await buildAcceptancePdirChecks(
+          caseDir,
+          artifact,
+          input,
+          storage.kind === 'managed' ? storage.readSource : undefined,
+        ),
       })
     }
   } catch (error) {
@@ -797,7 +873,7 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
   const ref = figureAcceptanceRef(file)
   let stored
   try {
-    stored = await store.putContentAddressed(caseDir, 'figure_acceptance', canonicalJson(file))
+    stored = await store.putContentAddressed('figure_acceptance', canonicalJson(file))
   } catch (error) {
     /* v8 ignore next 5 -- 制品存储只以 Error 拒绝；失败统一归入 tool_execution_failed */
     throw new PatentToolError(
@@ -815,10 +891,32 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
       { tool: 'verify_patent_figure', artifact: input.artifactRef },
     )
   }
-  const target = input.acceptanceOut === undefined
-    ? undefined
-    : resolveAcceptancePath(input.acceptanceOut, input.cwd, caseDir, 'verify_patent_figure')
-  if (target !== undefined) await writeFigureAcceptanceFile(target, file)
+  let target: string | undefined
+  if (input.acceptanceOut !== undefined) {
+    /* v8 ignore next 6 -- verifyFigure rejects managed acceptance_out before this writer runs. */
+    if (storage.kind !== 'legacy') {
+      throw new PatentToolError('invalid_tool_input', '受管案件不能写出验收文件副本；请由公共提交后物化。', {
+        tool: 'verify_patent_figure',
+        artifact: input.artifactRef,
+      })
+    }
+    target = resolveAcceptancePath(
+      input.acceptanceOut,
+      storage.cwd,
+      storage.caseDir,
+      'verify_patent_figure',
+    )
+    await writeFigureAcceptanceFile(target, file)
+  }
+  if (storage.kind === 'managed') {
+    await storage.scope.registerCandidate({
+      inputRefs: [
+        input.artifactRef,
+        ...(input.parentAcceptanceRef === undefined ? [] : [input.parentAcceptanceRef]),
+        'figure:acceptance',
+      ],
+    })
+  }
   return {
     ref,
     ...(target === undefined ? {} : { path: target }),
@@ -837,8 +935,7 @@ async function writeAcceptanceRecord(input: WriteAcceptanceInput): Promise<Figur
  * @throws PatentToolError 其它图 artifact 缺失、不可解析或摘要不符。
  */
 async function readCaseArtifactsForChecks(input: {
-  readonly store: ArtifactStore
-  readonly caseDir: string
+  readonly store: ScopedArtifactStore
   readonly artifact: VersionedDrawingArtifact
   readonly artifactRef: string
   readonly parent?: FigureAcceptanceFile
@@ -866,7 +963,7 @@ async function readCaseArtifactsForChecks(input: {
     }
     let text: string
     try {
-      text = (await input.store.getArtifact(input.caseDir, ref)).text
+      text = (await input.store.getArtifact(ref)).text
     } catch (error) {
       throwArtifactReadFailure(error, ref, failure =>
         `案级检查读取图 ${String(figureNumber)} 的 artifact ${ref} 失败：${failure.message}`)
@@ -887,20 +984,18 @@ async function readCaseArtifactsForChecks(input: {
 
 /**
  * 读取并校验上一版案件级验收文件，供本次图记录合并。
- * @param store - 案卷制品存储。
- * @param caseDir - 案件根目录。
+ * @param store - 已绑定案件的制品端口。
  * @param ref - `figure_acceptance@<64 位摘要>`。
  * @returns 已校验的上一版验收文件。
  * @throws PatentToolError 读取失败或文件不可用于合并。
  */
 async function readParentAcceptance(
-  store: ArtifactStore,
-  caseDir: string,
+  store: ScopedArtifactStore,
   ref: string,
 ): Promise<FigureAcceptanceFile> {
   let text: string
   try {
-    text = (await store.getArtifact(caseDir, ref)).text
+    text = (await store.getArtifact(ref)).text
   } catch (error) {
     throwArtifactReadFailure(error, ref, failure =>
       `验收写盘读取上一版验收文件 ${ref} 失败：${failure.message}`)
@@ -970,6 +1065,7 @@ async function buildAcceptancePdirChecks(
   caseDir: string,
   artifact: DrawingArtifact,
   input: WriteAcceptanceInput,
+  readSource?: (source: SourceContentRef) => Promise<string | undefined>,
 ): Promise<FigureChecks> {
   const approvals = input.approvals?.()
   try {
@@ -977,6 +1073,7 @@ async function buildAcceptancePdirChecks(
       caseDir,
       artifact,
       svgText: input.svg,
+      ...(readSource === undefined ? {} : { readSource: (_ref, source) => readSource(source) }),
       ...(approvals === undefined ? {} : { approvals }),
       // v2 验收的渲染判据必须与成文复核同源：两者都按 artifact 的规范图型取净距，
       // 不接受本次调用的 text_clearance_mm——该值没有随 artifact 持久化，复核方

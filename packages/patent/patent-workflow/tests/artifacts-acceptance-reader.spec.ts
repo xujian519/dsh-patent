@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -25,8 +25,12 @@ import type {
   PdirSemantic,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
-import { createAcceptanceArtifactReader } from '../src/artifacts/acceptance-reader.ts'
-import { putArtifact } from '../src/artifacts/store.ts'
+import {
+  createAcceptanceArtifactReader,
+  createScopedAcceptanceArtifactReader,
+  readFigureAcceptanceFileFromStore,
+} from '../src/artifacts/acceptance-reader.ts'
+import { bindArtifactStore, createUnconfinedArtifactStore, putArtifact } from '../src/artifacts/store.ts'
 
 /** 两级只读引用：验收 ref → 记录 → artifactRef → artifact，逐级重算摘要。 */
 
@@ -739,4 +743,79 @@ describe('acceptance artifact reader', () => {
     }
   })
 
+})
+
+describe('scoped acceptance artifact reader', () => {
+  it('reads through a scoped store and verifies callback-supplied source bytes', async () => {
+    const seeded = await setup()
+    try {
+      const artifacts = bindArtifactStore(createUnconfinedArtifactStore(), seeded.caseDir)
+      const sourceText = readFileSync(join(seeded.caseDir, 'figure-input.json'), 'utf8')
+      await expect(readFigureAcceptanceFileFromStore(artifacts, seeded.acceptanceRef)).resolves.toMatchObject({
+        case: { caseId: 'case-1' },
+      })
+      await expect(createScopedAcceptanceArtifactReader(artifacts).read({
+        caseDir: '/unused',
+        acceptanceRef: `figure_acceptance@${'a'.repeat(64)}`,
+      })).rejects.toMatchObject({ code: 'acceptance-unreadable' })
+      const read = await createScopedAcceptanceArtifactReader(
+        artifacts,
+        async () => new TextEncoder().encode(sourceText),
+      ).read({ caseDir: '/unused', acceptanceRef: seeded.acceptanceRef })
+      expect(read).toMatchObject({ acceptanceRef: seeded.acceptanceRef, artifactRef: seeded.artifactRef })
+
+      await expect(createScopedAcceptanceArtifactReader(artifacts).read({
+        caseDir: '/unused',
+        acceptanceRef: seeded.acceptanceRef,
+      })).rejects.toMatchObject({ code: 'artifact-unreadable' })
+      await expect(createScopedAcceptanceArtifactReader(artifacts, async () => undefined).read({
+        caseDir: '/unused',
+        acceptanceRef: seeded.acceptanceRef,
+      })).rejects.toMatchObject({ code: 'artifact-unreadable' })
+      await expect(createScopedAcceptanceArtifactReader(artifacts, async () => 'changed').read({
+        caseDir: '/unused',
+        acceptanceRef: seeded.acceptanceRef,
+      })).rejects.toMatchObject({ code: 'content-mismatch' })
+    } finally {
+      rmSync(seeded.caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('reads a source that is itself a content-addressed artifact through the same port', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-acceptance-scoped-'))
+    try {
+      const sourceText = '{"source":"artifact"}'
+      const source = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: sourceText,
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'source',
+      })
+      const artifact = legacyArtifact(sha256Hex(sourceText), source.ref)
+      const artifactMeta = await putArtifact(caseDir, {
+        name: 'drawing_artifact',
+        text: canonicalJson(artifact),
+        stageId: 'generate_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'artifact',
+      })
+      const acceptance = acceptanceFor(artifact)
+      const acceptanceMeta = await putArtifact(caseDir, {
+        name: 'figure_acceptance',
+        text: canonicalJson(acceptance),
+        stageId: 'verify_patent_figure',
+        manifestId: 'patent_figure',
+        runId: 'acceptance',
+      })
+      const artifacts = bindArtifactStore(createUnconfinedArtifactStore(), caseDir)
+      const read = await createScopedAcceptanceArtifactReader(artifacts).read({
+        caseDir: '/unused',
+        acceptanceRef: acceptanceMeta.ref,
+      })
+      expect(read.artifactRef).toBe(artifactMeta.ref)
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
 })

@@ -9,7 +9,13 @@
  */
 
 import type { PipelineState, WorkflowRunResult } from '@deepseek-ai/dsh-patent-core'
-import { createUnconfinedArtifactStore, type ArtifactName, type ArtifactStore } from './store.ts'
+import {
+  bindArtifactStore,
+  createUnconfinedArtifactStore,
+  type ArtifactName,
+  type ArtifactStore,
+  type ScopedArtifactStore,
+} from './store.ts'
 
 /** 一个阶段可能产出的制品：名字与按优先级尝试的 state 键。 */
 type ArtifactPlan = {
@@ -66,17 +72,24 @@ export type ArtifactCollector = {
 
 /** 采集器绑定的一次 run 身份。 */
 export type ArtifactCollectorOptions = {
-  /** 案件根目录（绝对路径）。 */
-  caseDir: string
-  /** 制品存储；缺省不设根。写入生产调用方应传入绑定案卷根的受限实例。 */
-  store?: ArtifactStore
   /** manifest id，写入制品元数据。 */
   manifestId: string
   /** run id，写入制品元数据。 */
   runId: string
   /** manifest 案由；`oa_response` 在完成时写回上一轮权项与策略。 */
   caseType?: string
-}
+} & (
+  | {
+    /** 案件根目录（绝对路径）。 */
+    caseDir: string
+    /** 制品存储；缺省不设根。写入生产调用方应传入绑定案卷根的受限实例。 */
+    store?: ArtifactStore
+  }
+  | {
+    /** 受管制品端口；managed 模式不提供案件路径。 */
+    artifacts: ScopedArtifactStore
+  }
+)
 
 /**
  * 读取一个阶段应导出的制品；没有登记或值全空时返回空数组。
@@ -107,14 +120,14 @@ export function createArtifactCollector(options: ArtifactCollectorOptions): Arti
   let queue: Promise<void> = Promise.resolve()
   let lastState: Readonly<PipelineState> | undefined
   const warnings: string[] = []
-  const store = options.store ?? createUnconfinedArtifactStore()
+  const artifacts = scopedArtifacts(options)
   return {
     onStageOutput(stageId, state) {
       lastState = state
       for (const artifact of collectStageArtifacts(stageId, state)) {
         queue = queue.then(async () => {
           try {
-            await store.putArtifact(options.caseDir, {
+            await artifacts.putArtifact({
               name: artifact.name,
               text: artifact.text,
               stageId,
@@ -130,7 +143,7 @@ export function createArtifactCollector(options: ArtifactCollectorOptions): Arti
     async flush(flushOptions) {
       await queue
       if (options.caseType === RESPONSE_CASE_TYPE && flushOptions?.completed !== false && lastState !== undefined) {
-        warnings.push(...await writeResponseCloseout(options, lastState))
+        warnings.push(...await writeResponseCloseout(options, lastState, artifacts))
       }
       return warnings
     },
@@ -150,13 +163,13 @@ export function createArtifactCollector(options: ArtifactCollectorOptions): Arti
 async function writeResponseCloseout(
   options: ArtifactCollectorOptions,
   state: Readonly<PipelineState>,
+  artifacts: ScopedArtifactStore,
 ): Promise<string[]> {
   const warnings: string[] = []
-  const store = options.store ?? createUnconfinedArtifactStore()
   const claims = firstStateText(state, ['claims_draft', 'claims'])
   if (claims !== undefined) {
     try {
-      await store.putArtifact(options.caseDir, {
+      await artifacts.putArtifact({
         name: 'oa_previous_claims',
         text: claims,
         stageId: RESPONSE_CLOSEOUT_STAGE,
@@ -170,7 +183,7 @@ async function writeResponseCloseout(
   const strategy = firstStateText(state, ['claim_strategy', 'claim_strategy_report', 'previous_claim_strategy'])
   if (strategy !== undefined) {
     try {
-      await store.putArtifact(options.caseDir, {
+      await artifacts.putArtifact({
         name: 'oa_previous_claim_strategy',
         text: strategy,
         stageId: RESPONSE_CLOSEOUT_STAGE,
@@ -186,17 +199,24 @@ async function writeResponseCloseout(
 
 /** 续跑补采参数。 */
 export type BackfillArtifactsOptions = {
-  /** 案件根目录（绝对路径）。 */
-  caseDir: string
-  /** 制品存储；缺省不设根。写入生产调用方应传入绑定案卷根的受限实例。 */
-  store?: ArtifactStore
   /** manifest id，写入制品元数据。 */
   manifestId: string
   /** 源 run id：补采制品来自这份已持久化的运行结果。 */
   sourceRunId: string
   /** 上一次中断的运行结果；其 `stages[]` 是已完成阶段的前缀。 */
   resumeFrom: WorkflowRunResult
-}
+} & (
+  | {
+    /** 案件根目录（绝对路径）。 */
+    caseDir: string
+    /** 制品存储；缺省不设根。写入生产调用方应传入绑定案卷根的受限实例。 */
+    store?: ArtifactStore
+  }
+  | {
+    /** 受管制品端口；managed 模式不提供案件路径。 */
+    artifacts: ScopedArtifactStore
+  }
+)
 
 /**
  * 续跑补采：从恢复点的阶段结果回填主输出制品。
@@ -209,13 +229,13 @@ export type BackfillArtifactsOptions = {
  */
 export async function backfillArtifacts(options: BackfillArtifactsOptions): Promise<string[]> {
   const warnings: string[] = []
-  const store = options.store ?? createUnconfinedArtifactStore()
+  const artifacts = scopedArtifacts(options)
   for (const stage of options.resumeFrom.stages) {
     const plan = STAGE_ARTIFACTS[stage.stageId]?.[0]
     if (plan === undefined) continue
     try {
       if (stage.output.trim().length === 0) continue
-      await store.putArtifact(options.caseDir, {
+      await artifacts.putArtifact({
         name: plan.name,
         text: stage.output,
         stageId: stage.stageId,
@@ -228,6 +248,14 @@ export async function backfillArtifacts(options: BackfillArtifactsOptions): Prom
     }
   }
   return warnings
+}
+
+/** 解析 legacy 路径或受管端口；两者都不可用时返回绑定默认无根旧存储的适配器。 */
+function scopedArtifacts(
+  options: { caseDir: string; store?: ArtifactStore } | { artifacts: ScopedArtifactStore },
+): ScopedArtifactStore {
+  if ('artifacts' in options) return options.artifacts
+  return bindArtifactStore(options.store ?? createUnconfinedArtifactStore(), options.caseDir)
 }
 
 /**

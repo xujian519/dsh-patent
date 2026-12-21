@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "runs": [
+    {
+      "run": 1,
+      "wallSeconds": 9.28,
+      "userSeconds": 2.73,
+      "systemSeconds": 1.76,
+      "peakRssBytes": 54870016,
+      "includedFiles": 31181,
+      "includedBytes": 5794608677,
+      "excludedFiles": 22653,
+      "excludedBytes": 6136101059,
+      "candidateRoots": 175,
+      "validationPassed": true
+    },
+    {
+      "run": 2,
+      "wallSeconds": 3.52,
+      "userSeconds": 2.5,
+      "systemSeconds": 1.01,
+      "peakRssBytes": 54198272,
+      "includedFiles": 31181,
+      "includedBytes": 5794608677,
+      "excludedFiles": 22653,
+      "excludedBytes": 6136101059,
+      "candidateRoots": 175,
+      "validationPassed": true
+    },
+    {
+      "run": 3,
+      "wallSeconds": 3.49,
+      "userSeconds": 2.48,
+      "systemSeconds": 1.0,
+      "peakRssBytes": 54607872,
+      "includedFiles": 31181,
+      "includedBytes": 5794608677,
+      "excludedFiles": 22653,
+      "excludedBytes": 6136101059,
+      "candidateRoots": 175,
+      "validationPassed": true
+    }
+  ]
+}

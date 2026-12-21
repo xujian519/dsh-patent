@@ -1,0 +1,21 @@
+{
+  "cleanedUp" : true,
+  "coordinatedRename" : true,
+  "coordinatedWrite" : true,
+  "downloadingStatus" : "NSURLUbiquitousItemDownloadingStatusCurrent",
+  "failures" : [
+
+  ],
+  "hardLinkCleaned" : true,
+  "hardLinkCreated" : true,
+  "hardLinkSameInode" : true,
+  "hasUnresolvedConflicts" : false,
+  "isUbiquitous" : true,
+  "note" : "Synthetic content only. No account changes or cross-device conflict was induced.",
+  "passed" : true,
+  "readBackMatches" : true,
+  "renamedStillUbiquitous" : true,
+  "rootCreated" : true,
+  "uploaded" : false,
+  "uploading" : false
+}

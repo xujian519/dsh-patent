@@ -182,6 +182,12 @@ export type OldProperty = Options['old']
     expect(() => scanDeprecatedApiUses(root))
       .toThrow(/production source is outside both compiler faces: packages\/example\/src\/uncovered\.ts/u)
   })
+
+  it('skips recorded deliverables evidence outside compiler faces', () => {
+    const root = fixture()
+    writeFixture(root, 'deliverables/phase-0/probe.ts', 'export {}\n')
+    expect(scanDeprecatedApiUses(root).some(use => use.file.startsWith('deliverables/'))).toBe(false)
+  })
 })
 
 describe('deprecated API reference inventory', () => {

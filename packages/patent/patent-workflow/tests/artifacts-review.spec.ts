@@ -6,11 +6,14 @@ import { approvalCaseId, receiptRef } from '@deepseek-ai/dsh-patent-core'
 import type { ApprovalReceipt } from '@deepseek-ai/dsh-patent-core'
 import {
   createApprovalReceiptVerifier,
+  createScopedApprovalReceiptVerifier,
   putApprovalReceipt,
+  putApprovalReceiptInStore,
   readApprovalReceipt,
+  readApprovalReceiptFromStore,
   verifyApprovalReceipt,
 } from '../src/artifacts/review.ts'
-import { putContentAddressed } from '../src/artifacts/store.ts'
+import { bindArtifactStore, createUnconfinedArtifactStore, putContentAddressed } from '../src/artifacts/store.ts'
 
 /** 审批信封：内容寻址存储、逐字节重算与四类拒绝。 */
 
@@ -41,6 +44,22 @@ async function withCase(run: (caseDir: string) => Promise<void>): Promise<void> 
 }
 
 describe('approval receipt storage', () => {
+  it('stores and verifies receipts through a scoped artifact port without case paths in calls', async () => {
+    await withCase(async (caseDir) => {
+      const scoped = bindArtifactStore(createUnconfinedArtifactStore(), caseDir)
+      const value = receipt()
+      const envelope = await putApprovalReceiptInStore(scoped, value)
+      await expect(readApprovalReceiptFromStore(scoped, envelope.receiptRef)).resolves.toEqual(envelope)
+      const verifier = createScopedApprovalReceiptVerifier(scoped, { trustedIssuers: TRUSTED })
+      await expect(verifier.verify({
+        caseDir: '/not-used-by-scoped-reader',
+        receiptRef: envelope.receiptRef,
+        caseId,
+        expected: { scope: 'figure-semantic', semanticDigest: digest('a') },
+      })).resolves.toEqual({ receiptRef: envelope.receiptRef, issuer: 'dsh-host', decision: 'approved' })
+    })
+  })
+
   it('stores the canonical receipt under its own receiptRef and reads it back', async () => {
     await withCase(async (caseDir) => {
       const value = receipt()

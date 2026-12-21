@@ -19,6 +19,7 @@ import type {
   LlmModelContext,
   LlmModelDiscoveryRequest,
   LlmModelInfo,
+  LlmRequestDenial,
   LlmResolvedModelInfo,
   LlmProviderInfo,
   ModelModality,
@@ -31,7 +32,7 @@ import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
 import type { ProviderRequestId } from './brand.ts'
-import { callConfigEquals } from './call-config.ts'
+import { callConfigEquals, isAgentLoopRequest } from './call-config.ts'
 import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from './call-config.ts'
 import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
@@ -77,6 +78,22 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
+
+    /**
+     * Final serial veto before one adapter stream receives a routed model request.
+     * Runs after llm/stream routing and model defaults are fixed, before file
+     * and image projection or adapter stream dispatch. Each listener reads the request and
+     * returns undefined to allow later listeners to run, or a denial to stop
+     * admission. Listeners cannot rewrite the request. Throwing also prevents
+     * adapter dispatch.
+     * @param request - final routed request; loop-built requests are deep-frozen.
+     * @returns a REQUEST_BLOCKED denial that reaches the caller, or undefined when every listener allows.
+     * @mode serial
+     */
+    'llm/request-admission'(
+      this: LlmRuntime,
+      request: Readonly<GenerateOptions>,
+    ): LlmRequestDenial | undefined | Promise<LlmRequestDenial | undefined>
 
   }
 }
@@ -188,9 +205,18 @@ export interface PreparedLlmCall {
 export interface PreparedAdapterCall {
   /** Exact model metadata from the same adapter generation as {@link stream}. */
   readonly model: LlmResolvedModelInfo
-  /** Dispatch through that generation without re-reading dynamic connection facts. */
-  stream(options: GenerateOptions): AsyncIterable<StreamChunk>
+  /**
+   * Dispatch through that generation without re-reading dynamic connection facts.
+   * @param options - fully assembled request carrying the prepared config.
+   * @param admission - Optional terminal admission callback an adapter must
+   * await before every provider attempt it owns after the first one.
+   * @returns the provider stream.
+   */
+  stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>
 }
+
+/** Re-runs terminal request admission before one adapter-owned physical retry. */
+export type LlmRequestAdmission = () => Promise<void>
 
 /**
  * Provider-wire adapter for the harness message and stream vocabulary. Register implementations
@@ -283,7 +309,7 @@ export abstract class LlmAdapter {
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     return {
       model: await this.resolveModel(provider, model, signal),
-      stream: options => this.stream(options),
+      stream: (options, admission) => this.stream(options, admission),
     }
   }
 
@@ -292,7 +318,13 @@ export abstract class LlmAdapter {
    * @param options - the fully-assembled request; implementations must honor `options.signal`.
    * @returns the chunk stream, obeying the adapter contract documented on `StreamChunk`.
    */
-  abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>
+  /**
+   * Stream one model attempt.
+   * @param options - fully assembled request.
+   * @param admission - optional callback to await before a provider attempt the adapter retries internally.
+   * @returns provider stream chunks.
+   */
+  abstract stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>
 }
 
 /**
@@ -1017,7 +1049,7 @@ export class LlmRuntime extends TypertRemoteService {
           registration,
           config: resolvedConfig,
           modelInfo,
-          dispatch: options => adapterCall.stream(options),
+          dispatch: (options, admission) => adapterCall.stream(options, admission),
         })
       },
     })
@@ -1066,6 +1098,12 @@ export class LlmRuntime extends TypertRemoteService {
     return fs?.processPathFromHostPath(hostPath)
   }
 
+  /** Whether any policy listener is currently registered for request admission. */
+  private hasRequestAdmissionListeners(): boolean {
+    const hooks = this.ctx.events._hooks['llm/request-admission']
+    return hooks !== undefined && hooks.some(hook => !hook.removed)
+  }
+
   /**
    * Final adapter boundary. Adapter selection, dispatch, iterator construction,
    * and iteration failures become one terminal failure chunk. Middleware and
@@ -1075,34 +1113,81 @@ export class LlmRuntime extends TypertRemoteService {
     options: GenerateOptions,
     prepared?: PreparedDispatch,
   ): AsyncGenerator<StreamChunk> {
+    let adapter: LlmAdapter
+    let modelInfo: LlmResolvedModelInfo
+    let resolvedConfig: LlmCallConfig
+    let dispatch: (options: GenerateOptions, admission?: LlmRequestAdmission) => AsyncIterable<StreamChunk>
+    let resolvedOptions: GenerateOptions
     let iterator: AsyncIterator<StreamChunk>
     try {
       const registration = prepared?.registration ?? this.registration(options.provider)
-      const adapter = registration.adapter
-      let modelInfo: LlmResolvedModelInfo
-      let resolvedConfig: LlmCallConfig
-      let dispatch: (options: GenerateOptions) => AsyncIterable<StreamChunk>
+      adapter = registration.adapter
       if (prepared === undefined) {
         const adapterCall = await adapter.prepareCall(options.provider, options.model, options.signal)
         modelInfo = this.normalizeModelInfo(registration, options.model, adapterCall.model)
         resolvedConfig = this.resolveCallWithInfo(options, modelInfo).config
-        dispatch = options => adapterCall.stream(options)
+        dispatch = (options, admission) => adapterCall.stream(options, admission)
       } else {
         modelInfo = prepared.modelInfo
         resolvedConfig = prepared.config
         dispatch = prepared.dispatch
       }
-      if (prepared !== undefined && !callConfigEquals(options, resolvedConfig)) {
+      const configMatches = callConfigEquals(options, resolvedConfig)
+      if (prepared !== undefined && !configMatches) {
         throw new LlmError(
           'prepared LLM call config changed before adapter dispatch',
           'INVALID_PREPARED_CALL',
         )
       }
-      const resolvedOptions = callConfigEquals(options, resolvedConfig)
-        ? options
-        : Object.isFrozen(options)
-          ? deepFreeze({ ...options, ...resolvedConfig })
-          : { ...options, ...resolvedConfig }
+      if (configMatches) resolvedOptions = options
+      else if (Object.isFrozen(options)) resolvedOptions = deepFreeze({ ...options, ...resolvedConfig })
+      else resolvedOptions = { ...options, ...resolvedConfig }
+    } catch (error: unknown) {
+      yield adapterFailureChunk(error, options.signal)
+      return
+    }
+
+    const admissionActive = this.hasRequestAdmissionListeners()
+    const admissionRequest = admissionActive ? immutableAdmissionRequest(resolvedOptions) : resolvedOptions
+    const abortedBeforeAdmission = abortedFinishChunk(admissionRequest.signal)
+    if (abortedBeforeAdmission !== undefined) {
+      yield abortedBeforeAdmission
+      return
+    }
+    if (admissionActive) {
+      const denial = await this.ctx.serial(
+        this,
+        'llm/request-admission',
+        admissionRequest,
+      )
+      if (denial !== undefined) throw LlmError.fromFailure(denial.failure)
+      const abortedDuringAdmission = abortedFinishChunk(admissionRequest.signal)
+      if (abortedDuringAdmission !== undefined) {
+        yield abortedDuringAdmission
+        return
+      }
+      resolvedOptions = admissionRequest
+    }
+
+    const recheckAdmission: LlmRequestAdmission = async () => {
+      admissionRequest.signal?.throwIfAborted()
+      if (!this.hasRequestAdmissionListeners()) return
+      let denial: LlmRequestDenial | undefined
+      try {
+        denial = await this.ctx.serial(
+          this,
+          'llm/request-admission',
+          admissionRequest,
+        )
+      } catch (error: unknown) {
+        throw new PhysicalAdmissionDenied(
+          error instanceof Error ? error.message : 'request admission failed before a physical retry',
+        )
+      }
+      if (denial !== undefined) throw new PhysicalAdmissionDenied(denial.failure.message)
+    }
+
+    try {
       // Files are never dispatched natively: every route receives handle text.
       let projectedMessages: readonly RequestMessage[] = resolvedOptions.messages
       if (projectedMessages.some(message => contentHasFile(message.content))) {
@@ -1125,10 +1210,10 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
-      const stream = dispatch(this.forAdapter(projectedOptions, adapter))
+      const stream = dispatch(this.forAdapter(projectedOptions, adapter), recheckAdmission)
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {
-      yield adapterFailureChunk(error, options.signal)
+      yield adapterFailureChunk(error, resolvedOptions.signal)
       return
     }
 
@@ -1143,6 +1228,7 @@ export class LlmRuntime extends TypertRemoteService {
             : { done: false, value: next.value }
         } catch (error: unknown) {
           completed = true
+          if (error instanceof PhysicalAdmissionDenied) throw error
           yield adapterFailureChunk(error, options.signal)
           return
         }
@@ -1190,9 +1276,30 @@ export class LlmRuntime extends TypertRemoteService {
   }
 }
 
+/** Detach and deeply freeze the final request before policy listeners inspect or dispatch it. */
+function immutableAdmissionRequest(options: GenerateOptions): GenerateOptions {
+  if (isAgentLoopRequest(options) && Object.isFrozen(options)) return options
+  const { signal, ...data } = options
+  const detached = deepFreeze(structuredClone(data))
+  return Object.freeze(signal === undefined ? detached : { ...detached, signal })
+}
+
+/** Return the terminal abort chunk when `signal` has already been aborted. */
+function abortedFinishChunk(signal: AbortSignal | undefined): StreamChunk | undefined {
+  try {
+    signal?.throwIfAborted()
+  } catch (error: unknown) {
+    return adapterFailureChunk(error, signal)
+  }
+  return undefined
+}
+
 /** Convert one adapter throw into the stream protocol's terminal outcome. */
 function adapterFailureChunk(error: unknown, signal?: AbortSignal): StreamChunk {
-  const failure = normalizeLlmFailure(error)
+  const normalized = normalizeLlmFailure(error)
+  const failure = signal?.aborted && normalized.code === 'UNKNOWN'
+    ? Object.freeze({ ...normalized, code: 'ABORTED' })
+    : normalized
   return {
     type: 'finish',
     reason: signal?.aborted || failure.code === 'ABORTED'
@@ -1222,7 +1329,15 @@ interface PreparedDispatch {
   readonly registration: AdapterRegistration
   readonly config: LlmCallConfig
   readonly modelInfo: LlmResolvedModelInfo
-  readonly dispatch: (options: GenerateOptions) => AsyncIterable<StreamChunk>
+  readonly dispatch: (options: GenerateOptions, admission?: LlmRequestAdmission) => AsyncIterable<StreamChunk>
+}
+
+/** Distinguishes a renewed terminal policy denial from provider failures an adapter may recover. */
+class PhysicalAdmissionDenied extends LlmError {
+  constructor(message: string) {
+    super(message, 'REQUEST_BLOCKED')
+    this.name = 'PhysicalAdmissionDenied'
+  }
 }
 
 export default LlmRuntime

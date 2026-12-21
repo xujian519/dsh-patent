@@ -3866,6 +3866,301 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'patentCase',
+    summary: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`.',
+    description: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`. Immutable package writes stay behind the host-only CaseHostWriter capability.',
+    methods: [
+      {
+        signature: 'readonly config: ResolvedConfig',
+        description: 'Resolved device-local configuration.',
+        parameters: [],
+      },
+      {
+        signature: 'canonicalize(value: unknown): string',
+        description: 'Serialize one I-JSON value with RFC 8785 canonical encoding.',
+        parameters: [{ name: 'value', description: 'Value to encode.' }],
+        returns: 'Canonical JSON text.',
+      },
+      {
+        signature: 'parse(text: string): JsonValue',
+        description: 'Parse one strict I-JSON record or intent text.',
+        parameters: [{ name: 'text', description: 'UTF-16 JSON text.' }],
+        returns: 'Parsed JSON value with duplicate keys rejected.',
+      },
+      {
+        signature: 'createId<K extends PatentCaseEntityKind>(kind: K): EntityIdByKind[K]',
+        description: 'Generate a fresh 128-bit entity identity.',
+        parameters: [{ name: 'kind', description: 'Entity kind.' }],
+        returns: 'Branded identifier for that kind.',
+      },
+      {
+        signature: 'async readWorkspaceMode(workspaceRoot: string): Promise<CaseWorkspaceMode>',
+        description: 'Read the durable case storage mode selected for one authorized workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }],
+        returns: '`legacy` until this device records an explicit managed-mode confirmation.',
+      },
+      {
+        signature: 'async activateManagedLocalWorkspace(workspaceRoot: string): Promise<WorkspaceModeBinding>',
+        description: 'Record this device\'s explicit confirmation to use managed-local storage for one workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }],
+        returns: 'Durable managed-local binding shared by official hosts using the same device root.',
+      },
+      {
+        signature: 'digestContent(bytes: Uint8Array): Digest',
+        description: 'Hash exact bytes without canonicalizing them.',
+        parameters: [{ name: 'bytes', description: 'Stored object bytes.' }],
+        returns: 'Exact content digest.',
+      },
+      {
+        signature: 'digestRecord(record: unknown): Digest',
+        description: 'Hash one record\'s canonical JSON.',
+        parameters: [{ name: 'record', description: 'Parsed JSON record value.' }],
+        returns: 'Canonical record digest.',
+      },
+      {
+        signature: 'validateRecord(input: unknown): CaseRecord',
+        description: 'Validate a parsed record against format version 1.',
+        parameters: [{ name: 'input', description: 'Untrusted record candidate.' }],
+        returns: 'Validated immutable record.',
+      },
+      {
+        signature: 'project(input: PatentCaseProjectionInput): PatentCaseProjection',
+        description: 'Derive deterministic state from immutable observations.',
+        parameters: [{ name: 'input', description: 'Record files, content bytes, and supported capabilities.' }],
+        returns: 'Records, content, commits, resources, candidates, decisions, and restriction state.',
+      },
+      {
+        signature: 'validateOperationIntent(input: unknown): OperationIntent',
+        description: 'Validate a device-local operation intent.',
+        parameters: [{ name: 'input', description: 'Untrusted intent candidate.' }],
+        returns: 'Validated intent.',
+      },
+      {
+        signature: 'resolveOperationIntent(incoming: unknown, existing?: unknown): OperationResolution',
+        description: 'Compare an operation retry with its previously persisted intent.',
+        parameters: [{ name: 'incoming', description: 'Current request.' }, { name: 'existing', description: 'Previous durable intent, when one exists.' }],
+        returns: '`start` or `replay`, or throws for operation id reuse with another request.',
+      },
+      {
+        signature: 'evaluateRestrictions( projection: Pick<PatentCaseProjection, \'restrictions\' | \'securityIssues\'>, request: RestrictionRequest, ): RestrictionEvaluation',
+        description: 'Evaluate one governed action against resolved restriction heads.',
+        parameters: [{ name: 'projection', description: 'Projection whose restrictions and security issues were derived from immutable records.' }, { name: 'request', description: 'Exact governed action attributes.' }],
+        returns: 'Allow, definite deny, or fail-closed block.',
+      },
+      {
+        signature: 'registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void',
+        description: 'Register one per-case authorizer used for non-owner remote callers.',
+        parameters: [{ name: 'authorizer', description: 'Callback returning whether one principal may use a case.' }],
+        returns: 'Disposer removing the authorizer.',
+      },
+      {
+        signature: 'async beginOperation(request: unknown): Promise<OperationStarted>',
+        description: 'Persist or replay one immutable operation intent and mint its host context.',
+        parameters: [{ name: 'request', description: 'Untrusted operation fields without a caller-supplied principal.' }],
+        returns: 'Unforgeable context plus whether this call started or replayed the intent.',
+      },
+      {
+        signature: 'async readOperationResult(context: unknown): Promise<OperationResultRef | undefined>',
+        description: 'Read the persisted candidate or commit result for a host-minted context.',
+        parameters: [{ name: 'context', description: 'Context minted by this service instance.' }],
+        returns: 'The stored result reference, or `undefined` while computation has not produced one.',
+      },
+      {
+        signature: 'async listAuthorizedCases(workspaceRoot: string): Promise<readonly MatterId[]>',
+        description: 'List case packages visible to the caller in one authorized workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing `_patent-case/packages`.' }],
+        returns: 'Stable matter identities visible in this workspace.',
+      },
+      {
+        signature: 'async readCaseProjection( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<PatentCaseProjection>',
+        description: 'Rebuild one package projection from an authorized workspace without an index.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Case state derived directly from immutable package files.',
+      },
+      {
+        signature: 'async listCaseRevisions( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, options: CasePackageReadOptions = {}, ): Promise<readonly CaseRevisionSummary[]>',
+        description: 'List valid revisions of one resource with their commit and content status.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'resourceId', description: 'Resource whose revisions are requested.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Valid revisions sorted by stable revision identity.',
+      },
+      {
+        signature: 'async readCaseRevision( workspaceRoot: string, matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId, options: CasePackageReadOptions = {}, ): Promise<CaseRevisionContent>',
+        description: 'Read exact bytes and metadata for one revision included in a ready commit.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'resourceId', description: 'Resource that owns the revision.' }, { name: 'revisionId', description: 'Exact revision to read.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Verified revision bytes and metadata.',
+      },
+      {
+        signature: 'async readCaseObject( workspaceRoot: string, matterId: MatterId, digest: Digest, options: CasePackageReadOptions = {}, ): Promise<CaseObjectContent>',
+        description: 'Read exact immutable object bytes by content digest.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'digest', description: 'Exact `sha256:<64 hex>` object digest.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Verified object bytes and byte length.',
+      },
+      {
+        signature: 'async rebuildCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot>',
+        description: 'Rebuild the device-local SQLite index from one case package.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Freshly derived index snapshot, source digest, and indexed capability set.',
+      },
+      {
+        signature: 'async readCaseIndex( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseIndexSnapshot | undefined>',
+        description: 'Read a cached SQLite index snapshot without consulting it for authoritative writes.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required capabilities whose cached projection is requested.' }],
+        returns: 'Cached derived snapshot for the same capability set, or `undefined` when absent or stale.',
+      },
+      {
+        signature: 'async readCaseStorageStats( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseStorageStats>',
+        description: 'Read immutable package occupancy and protocol-visible content-reference totals.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities whose projection determines content references.' }],
+        returns: 'File, byte, record-state, and content-reference counts; package files are never changed.',
+      },
+      {
+        signature: 'async readCaseMaintenance( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaintenancePreview>',
+        description: 'Inspect exact object references, local operation protections, and recovery copies without writing.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required capabilities for protocol-visible history references.' }],
+        returns: 'Object classifications, reservation counts, and recovery entries.',
+      },
+      {
+        signature: 'async quarantineCaseObjects( workspaceRoot: string, matterId: MatterId, objectDigests: unknown, options: CasePackageReadOptions = {}, ): Promise<QuarantineCaseObjectsResult>',
+        description: 'Copy explicitly selected unreferenced objects to device-local recovery storage.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'objectDigests', description: 'Exact unreferenced object digests selected for local quarantine.' }, { name: 'options', description: 'Required capabilities for protocol-visible history references.' }],
+        returns: 'New or existing recovery copies; shared package files remain unchanged.',
+      },
+      {
+        signature: 'async clearCaseObjects( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<ClearCaseObjectsResult>',
+        description: 'Publish explicit clearing history, retain local recovery copies, and remove exact package objects.',
+        parameters: [{ name: 'context', description: 'Host-minted operation and trusted actor identity.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'input', description: 'Clearing identity, exact object digests, reason, and effective time.' }, { name: 'options', description: 'Required capabilities for protocol-visible history references.' }],
+        returns: 'Clearing record identity, recovery entries, and exact objects removed by this call.',
+      },
+      {
+        signature: 'async listCaseBootstraps( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseBootstrapListing>',
+        description: 'List every immutable bootstrap record and this device\'s primary selection.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Valid initialization records with source metadata and the local selection state.',
+      },
+      {
+        signature: 'async selectPrimaryBootstrap( workspaceRoot: string, matterId: MatterId, bootstrapId: Digest, options: CasePackageReadOptions = {}, ): Promise<SelectPrimaryBootstrapResult>',
+        description: 'Record the user\'s primary initialization record on this device without changing the package.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'bootstrapId', description: 'Exact digest of one valid bootstrap record in the package.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Selected bootstrap identity and whether the local binding already existed.',
+      },
+      {
+        signature: 'async cleanupCaseStaging(): Promise<CaseStagingCleanupResult>',
+        description: 'Remove crash-left device-local staging temporaries whose kernel lease proves no writer remains active.',
+        parameters: [],
+        returns: 'Removed file and byte counts, active leases skipped, and unrecognized entries left untouched.',
+      },
+      {
+        signature: 'async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
+        description: 'Export one case package as a complete, independently verifiable backup.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
+        returns: 'Backup root and manifest written last.',
+      },
+      {
+        signature: 'async verifyCaseBackup(backupRoot: string): Promise<CaseBackupManifest>',
+        description: 'Verify a complete case backup without modifying it or any active case.',
+        parameters: [{ name: 'backupRoot', description: 'Backup directory containing `manifest.json` and `package/`.' }],
+        returns: 'Verified backup manifest.',
+      },
+      {
+        signature: 'async inspectCaseExchange( exchangeRoot: string, options: CasePackageReadOptions = {}, ): Promise<CaseExchangeInspection>',
+        description: 'Inspect a complete exchange package without changing any active or isolated case.',
+        parameters: [{ name: 'exchangeRoot', description: 'Exchange directory containing `manifest.json` and `package/`.' }, { name: 'options', description: 'Record capabilities used to project the observed package.' }],
+        returns: 'Verified manifest, source digest, and projection.',
+      },
+      {
+        signature: 'async exportCaseExchange( exchangeRoot: string, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
+        description: 'Export a complete exchange or isolated review copy to a new directory.',
+        parameters: [{ name: 'exchangeRoot', description: 'Exchange or pending-review directory to verify before copying.' }, { name: 'destinationDirectory', description: 'New directory receiving the package; it must not exist.' }],
+        returns: 'New export root and manifest.',
+      },
+      {
+        signature: 'async receiveCaseExchange( exchangeRoot: string, workspaceRoot: string, options: CasePackageReadOptions = {}, ): Promise<CaseExchangeReceivedResult | CaseExchangeQuarantinedResult>',
+        description: 'Receive a complete exchange under its original MatterId or isolate a same-Matter conflict.',
+        parameters: [{ name: 'exchangeRoot', description: 'Complete exchange directory to verify and receive.' }, { name: 'workspaceRoot', description: 'Authorized workspace receiving the active case or pending review.' }, { name: 'options', description: 'Record capabilities supported by the receiving host.' }],
+        returns: 'Activated, identical-existing, or isolated pending-review outcome.',
+      },
+      {
+        signature: 'async createIndependentCaseFromExchange( context: unknown, exchangeRoot: string, workspaceRoot: string, options: CasePackageReadOptions = {}, ): Promise<CreateIndependentCaseFromExchangeResult>',
+        description: 'Explicitly create a distinct independent case from a complete exchange or review copy.',
+        parameters: [{ name: 'context', description: 'Host context for the fresh MatterId and local operation identity.' }, { name: 'exchangeRoot', description: 'Complete exchange or pending-review directory to copy.' }, { name: 'workspaceRoot', description: 'Authorized workspace receiving the new active case.' }, { name: 'options', description: 'Record capabilities supported by the receiving host.' }],
+        returns: 'New matter, original source identity and version, workspace, and bootstrap digest.',
+      },
+      {
+        signature: 'async restoreCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupRestoreResult>',
+        description: 'Restore a verified backup into a new isolated directory under an authorized workspace.',
+        parameters: [{ name: 'backupRoot', description: 'Complete backup directory to verify and copy.' }, { name: 'workspaceRoot', description: 'Configured local workspace receiving `_patent-case/restores/...`.' }],
+        returns: 'Matter identity, source digest, and isolated restore directory.',
+      },
+      {
+        signature: 'async activateCasePackageBackup( backupRoot: string, workspaceRoot: string, ): Promise<CaseBackupActivationResult>',
+        description: 'Activate a verified backup as this device\'s immutable case package and workspace anchor.',
+        parameters: [{ name: 'backupRoot', description: 'Complete backup or isolated restore directory to verify under lock.' }, { name: 'workspaceRoot', description: 'Authorized workspace receiving the active package and local anchor.' }],
+        returns: 'Activated or already-active matter identity, workspace, and verified source digest.',
+      },
+      {
+        signature: 'async materializeCaseRevision( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<MaterializeCaseRevisionResult>',
+        description: 'Materialize one committed revision into a new readable file and record its local binding.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context for this local materialization request.' }, { name: 'workspaceRoot', description: 'Configured local workspace root receiving the readable file.' }, { name: 'input', description: 'Revision identity and workspace-relative destination path.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'New or already existing binding for the exact readable file.',
+      },
+      {
+        signature: 'async captureCaseExternalChange( context: unknown, workspaceRoot: string, input: unknown, options: CasePackageReadOptions = {}, ): Promise<CaptureCaseExternalChangeResult>',
+        description: 'Capture a modified readable file as a candidate based on its bound revision.',
+        parameters: [{ name: 'context', description: 'Host-minted operation context declaring the bound revision as a base.' }, { name: 'workspaceRoot', description: 'Configured local workspace root containing the readable file.' }, { name: 'input', description: 'Candidate identity and the bound readable path.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Unchanged, recorded, or replayed external candidate evidence.',
+      },
+      {
+        signature: 'async reconcileCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationReconciliation>',
+        description: 'Coordinate missing local readable-file bindings with the current workspace using exact evidence.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Established continuations, observed deletions, pending decisions, and the current view.',
+      },
+      {
+        signature: 'async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>',
+        description: 'Read committed resource heads and their readable-file materialization state.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the readable files.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'options', description: 'Required record capabilities understood by this host.' }],
+        returns: 'Pending, materialized, modified, missing, or unreadable views.',
+      },
+    ],
+  },
+  {
+    key: 'patentCasePolicy',
+    summary: 'Host policy for managed patent cases.',
+    description: 'Host policy for managed patent cases. Binding is explicit or derived from a uniquely identified materialized case file; unbound Sessions keep legacy behavior. A bound Session is treated conservatively as carrying the whole matter because ordinary conversation can quote any case resource.',
+    methods: [
+      {
+        signature: 'async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding>',
+        description: 'Bind one Session to an anchored managed matter. A Session accepts at most one binding; repeating the same binding is idempotent and conflicting rebinding is refused.',
+        parameters: [{ name: 'agent', description: 'Agent whose Session receives the binding.' }, { name: 'request', description: 'Configured workspace and anchored matter identity.' }],
+        returns: 'the durable binding now governing the Session.',
+      },
+      {
+        signature: 'async readSessionBinding(session: Session): Promise<SessionCaseBindingState>',
+        description: 'Read the durable binding state of one Session without creating a binding.',
+        parameters: [{ name: 'session', description: 'Session whose log is inspected.' }],
+        returns: 'unbound, one valid binding, or a fail-closed invalid state.',
+      },
+      {
+        signature: 'async assertOperationAllowed(input: OperationAdmissionInput): Promise<RestrictionEvaluation>',
+        description: 'Authorize one governed action requested by an adapted patent tool. The OperationContext must have been minted by the mounted `ctx.patentCase` service and match the matter\'s current restriction generation.',
+        parameters: [{ name: 'input', description: 'Minted operation, configured workspace, and exact action attributes.' }],
+        returns: 'the allowed restriction evaluation.',
+      },
+      {
+        signature: 'async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedToolOperationRequest, ): Promise<ResolvedManagedToolOperation | undefined>',
+        description: 'Resolve a bound Session and build the deterministic managed operation for one adapted tool call. An unbound Session whose workspace tool names an adopted Matter is bound to that uniquely located Matter; a legacy case id or an unbound caller without a managed target returns `undefined`.',
+        parameters: [{ name: 'exec', description: 'Current tool execution carrying trusted Agent and cancellation.' }, { name: 'request', description: 'Trusted tool action, replay request, optional case id, and target domain type.' }],
+        returns: 'The operation request and exact restriction dimensions, or undefined for legacy execution.',
+      },
+      {
+        signature: 'registerManagedTool(name: string): () => void',
+        description: 'Declare a tool as adapted to managed-case operations. Adapted tools are trusted host plugins and must call assertOperationAllowed before their own model, network, or delivery action.',
+        parameters: [{ name: 'name', description: 'Registered tool name.' }],
+        returns: 'disposer removing the adapted declaration.',
+      },
+    ],
+  },
+  {
     key: 'patentData',
     summary: 'PatentData service: the patent data seam (ctx.patentData).',
     description: 'PatentData service: the patent data seam (ctx.patentData). It exposes the nuo search provider factory and the ego-browser session runner over the injected subprocess service.',
@@ -7762,6 +8057,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'provider', description: 'route whose model catalog changed.' }],
   },
   {
+    name: 'llm/request-admission',
+    mode: 'serial',
+    signature: '\'llm/request-admission\'( this: LlmRuntime, request: Readonly<GenerateOptions>, ): LlmRequestDenial | undefined | Promise<LlmRequestDenial | undefined>',
+    summary: 'Final serial veto before one adapter stream receives a routed model request.',
+    description: 'Final serial veto before one adapter stream receives a routed model request. Runs after llm/stream routing and model defaults are fixed, before file and image projection or adapter stream dispatch. Each listener reads the request and returns undefined to allow later listeners to run, or a denial to stop admission. Listeners cannot rewrite the request. Throwing also prevents adapter dispatch.',
+    parameters: [{ name: 'request', description: 'final routed request; loop-built requests are deep-frozen.' }],
+  },
+  {
     name: 'llm/stream',
     mode: 'waterfall',
     signature: '\'llm/stream\'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>',
@@ -8242,6 +8545,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ActionCardView {\n    readonly proposals: Readonly<Record<string, ActionCardProposal>>;\n    readonly decisions: Readonly<Record<string, ActionCardDecision>>;\n}',
   },
   {
+    name: 'ActorId',
+    declaration: 'export type ActorId = Branded<\'PatentCaseActorId\'>;',
+  },
+  {
     name: 'AdapterRegistrationHandle',
     declaration: 'export interface AdapterRegistrationHandle {\n    (): void;\n    replace(providers: string[]): void;\n}',
   },
@@ -8626,6 +8933,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
   },
   {
+    name: 'BindSessionRequest',
+    declaration: 'export interface BindSessionRequest {\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n}',
+  },
+  {
+    name: 'BootstrapBody',
+    declaration: 'export interface BootstrapBody {\n    readonly matterId: MatterId;\n    readonly source: {\n        readonly kind: \'new\' | \'adopted\' | \'imported\';\n        readonly sourceMatterId?: MatterId | undefined;\n        readonly evidenceDigests?: readonly Digest[] | undefined;\n    };\n    readonly operationId: OperationId;\n}',
+  },
+  {
     name: 'BoxProps',
     declaration: 'export interface BoxProps {\n    readonly flexDirection?: \'row\' | \'column\' | undefined;\n    readonly paddingX?: number | undefined;\n    readonly paddingY?: number | undefined;\n    readonly padding?: number | undefined;\n    readonly gap?: number | undefined;\n    readonly border?: boolean | string | undefined;\n    readonly borderColor?: string | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
@@ -8686,8 +9001,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CandidateAttempt {\n    round: number;\n    candidateIndex: number;\n    name: string;\n    description: string;\n    prediction: string;\n    score: number;\n    referenceScore: number;\n    cases: CaseAggregate[];\n}',
   },
   {
+    name: 'CandidateBody',
+    declaration: 'export interface CandidateBody {\n    readonly candidateId: CandidateId;\n    readonly operationId: OperationId;\n    readonly targets: readonly CandidateTarget[];\n    readonly artifactDigests: readonly Digest[];\n    readonly domainRecordIds: readonly Digest[];\n    readonly inputRefs: readonly string[];\n    readonly restrictionGeneration: number;\n    readonly requestDigest: Digest;\n}',
+  },
+  {
+    name: 'CandidateId',
+    declaration: 'export type CandidateId = Branded<\'PatentCaseCandidateId\'>;',
+  },
+  {
+    name: 'CandidateProjection',
+    declaration: 'export interface CandidateProjection {\n    readonly recordId: Digest;\n    readonly candidateId: CandidateId;\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly availability: \'ready\' | \'stale\' | \'waiting\' | \'blocked\' | \'invalid\' | \'unsupported\';\n    readonly acceptance: \'undecided\' | \'accepted\' | \'rejected\' | \'conflict\';\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
     name: 'CandidateProposal',
     declaration: 'export interface CandidateProposal {\n    name: string;\n    description: string;\n    prediction: string;\n}',
+  },
+  {
+    name: 'CandidateTarget',
+    declaration: 'export interface CandidateTarget {\n    readonly resourceId: ResourceId;\n    readonly baseRevisionId: RevisionId | null;\n}',
+  },
+  {
+    name: 'CaptureCaseExternalChangeResult',
+    declaration: 'export interface CaptureCaseExternalChangeResult {\n    readonly status: \'recorded\' | \'replayed\' | \'unchanged\';\n    readonly candidateId: CandidateId;\n    readonly recordId?: Digest;\n    readonly observedDigest?: Digest;\n}',
+  },
+  {
+    name: 'CaseAccessAuthorizer',
+    declaration: 'export type CaseAccessAuthorizer = (request: CaseAccessRequest) => boolean | Promise<boolean>;',
+  },
+  {
+    name: 'CaseAccessCapability',
+    declaration: 'export type CaseAccessCapability = \'read\' | \'write\';',
+  },
+  {
+    name: 'CaseAccessRequest',
+    declaration: 'export interface CaseAccessRequest {\n    readonly principal: Principal;\n    readonly capability: CaseAccessCapability;\n    readonly workspaceRoot: string | null;\n    readonly matterId: MatterId | null;\n}',
   },
   {
     name: 'CaseAggregate',
@@ -8702,12 +9049,136 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CaseAnchorQuery = {\n    topic?: string;\n    basis?: string;\n    limit?: number;\n};',
   },
   {
+    name: 'CaseBackupActivationResult',
+    declaration: 'export interface CaseBackupActivationResult {\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly sourceDigest: Digest;\n    readonly status: \'activated\' | \'existing\';\n}',
+  },
+  {
+    name: 'CaseBackupExportResult',
+    declaration: 'export interface CaseBackupExportResult {\n    readonly backupRoot: string;\n    readonly manifest: CaseBackupManifest;\n}',
+  },
+  {
+    name: 'CaseBackupFile',
+    declaration: 'export interface CaseBackupFile {\n    readonly relativePath: string;\n    readonly digest: Digest;\n    readonly byteLength: number;\n}',
+  },
+  {
+    name: 'CaseBackupManifest',
+    declaration: 'export interface CaseBackupManifest {\n    readonly schemaVersion: 1;\n    readonly kind: \'patent-case.backup\';\n    readonly matterId: MatterId;\n    readonly createdAt: string;\n    readonly sourceDigest: Digest;\n    readonly files: readonly CaseBackupFile[];\n}',
+  },
+  {
+    name: 'CaseBackupRestoreResult',
+    declaration: 'export interface CaseBackupRestoreResult {\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly restoreRoot: string;\n}',
+  },
+  {
+    name: 'CaseBootstrapListing',
+    declaration: 'export interface CaseBootstrapListing {\n    readonly matterId: MatterId;\n    readonly bootstraps: readonly CaseBootstrapSummary[];\n    readonly primaryBootstrapId: Digest | null;\n    readonly requiresPrimarySelection: boolean;\n}',
+  },
+  {
+    name: 'CaseBootstrapSummary',
+    declaration: 'export interface CaseBootstrapSummary {\n    readonly recordId: Digest;\n    readonly createdAt: string;\n    readonly operationId: OperationId;\n    readonly source: BootstrapBody[\'source\'];\n    readonly producer: RecordProducer;\n    readonly primary: boolean;\n}',
+  },
+  {
+    name: 'CaseExchangeInspection',
+    declaration: 'export interface CaseExchangeInspection {\n    readonly manifest: CaseBackupManifest;\n    readonly sourceDigest: Digest;\n    readonly projection: PatentCaseProjection;\n}',
+  },
+  {
+    name: 'CaseExchangeQuarantinedResult',
+    declaration: 'export interface CaseExchangeQuarantinedResult {\n    readonly status: \'quarantined\';\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly reviewRoot: string;\n}',
+  },
+  {
+    name: 'CaseExchangeReceivedResult',
+    declaration: 'export interface CaseExchangeReceivedResult {\n    readonly status: \'received\' | \'existing\';\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly sourceDigest: Digest;\n    readonly bootstrapIds: readonly Digest[];\n}',
+  },
+  {
     name: 'CaseId',
     declaration: 'export type CaseId = Branded<\'CaseId\'>;',
   },
   {
+    name: 'CaseIndexResource',
+    declaration: 'export interface CaseIndexResource {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId: ProjectId | null;\n    readonly requiresResolution: boolean;\n    readonly heads: readonly ResourceHead[];\n}',
+  },
+  {
+    name: 'CaseIndexSnapshot',
+    declaration: 'export interface CaseIndexSnapshot {\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly refreshedAt: string;\n    readonly capabilities: readonly string[];\n    readonly counts: {\n        readonly records: number;\n        readonly contents: number;\n        readonly commits: number;\n        readonly resources: number;\n        readonly candidates: number;\n        readonly decisions: number;\n    };\n    readonly resources: readonly CaseIndexResource[];\n    readonly commits: readonly Pick<CommitProjection, \'recordId\' | \'status\'>[];\n    readonly candidates: readonly Pick<CandidateProjection, \'recordId\' | \'candidateId\' | \'operationId\' | \'availability\' | \'acceptance\'>[];\n    readonly contents: readonly ContentProjection[];\n}',
+  },
+  {
+    name: 'CaseMaintenanceObject',
+    declaration: 'export interface CaseMaintenanceObject {\n    readonly digest: Digest;\n    readonly byteLength: number;\n    readonly state: \'referenced\' | \'unreferenced\' | \'cleared\' | \'corrupt\';\n    readonly protectedBy: readonly CaseMaintenanceProtection[];\n    readonly quarantined: boolean;\n}',
+  },
+  {
+    name: 'CaseMaintenancePreview',
+    declaration: 'export interface CaseMaintenancePreview {\n    readonly matterId: MatterId;\n    readonly objects: readonly CaseMaintenanceObject[];\n    readonly reservations: {\n        readonly active: number;\n        readonly released: number;\n    };\n    readonly recovery: CaseMaintenanceRecovery;\n}',
+  },
+  {
+    name: 'CaseMaintenanceProtection',
+    declaration: 'export type CaseMaintenanceProtection = \'history\' | \'active-operation\' | \'content-mismatch\';',
+  },
+  {
+    name: 'CaseMaintenanceRecovery',
+    declaration: 'export interface CaseMaintenanceRecovery {\n    readonly objects: number;\n    readonly corrupt: number;\n    readonly digests: readonly Digest[];\n}',
+  },
+  {
+    name: 'CaseMaterializationReconciliation',
+    declaration: 'export interface CaseMaterializationReconciliation {\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly continued: readonly MaterializationContinuation[];\n    readonly deleted: readonly MaterializationBinding[];\n    readonly pending: readonly MaterializationPendingConfirmation[];\n    readonly view: CaseMaterializationView;\n}',
+  },
+  {
+    name: 'CaseMaterializationView',
+    declaration: 'export interface CaseMaterializationView {\n    readonly matterId: MatterId;\n    readonly heads: readonly MaterializationHeadView[];\n    readonly bindings: readonly MaterializationBindingView[];\n}',
+  },
+  {
+    name: 'CaseObjectContent',
+    declaration: 'export interface CaseObjectContent {\n    readonly matterId: MatterId;\n    readonly digest: Digest;\n    readonly byteLength: number;\n    readonly bytes: Uint8Array;\n}',
+  },
+  {
+    name: 'CasePackageReadOptions',
+    declaration: 'export interface CasePackageReadOptions {\n    readonly capabilities?: readonly string[];\n}',
+  },
+  {
+    name: 'CaseQuarantineWriteResult',
+    declaration: 'export interface CaseQuarantineWriteResult {\n    readonly digest: Digest;\n    readonly status: \'written\' | \'existing\';\n}',
+  },
+  {
+    name: 'CaseRecord',
+    declaration: 'export type CaseRecord = CoreCaseRecord | DomainCaseRecord;',
+  },
+  {
+    name: 'CaseRevisionContent',
+    declaration: 'export interface CaseRevisionContent {\n    readonly matterId: MatterId;\n    readonly recordId: Digest;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly parentRevisionIds: readonly RevisionId[];\n    readonly domainRecordIds: readonly Digest[];\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly bytes: Uint8Array;\n}',
+  },
+  {
+    name: 'CaseRevisionSummary',
+    declaration: 'export interface CaseRevisionSummary {\n    readonly recordId: Digest;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly parentRevisionIds: readonly RevisionId[];\n    readonly domainRecordIds: readonly Digest[];\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly createdAt: string;\n    readonly committed: boolean;\n    readonly contentStatus: ContentProjection[\'status\'];\n}',
+  },
+  {
     name: 'CaseRunRecord',
     declaration: 'export interface CaseRunRecord {\n    score: number;\n    cost?: number;\n    durationMs?: number;\n    sessionId?: string;\n    note?: string;\n}',
+  },
+  {
+    name: 'CaseStagingCleanupResult',
+    declaration: 'export interface CaseStagingCleanupResult {\n    readonly removedFiles: number;\n    readonly removedBytes: number;\n    readonly activeFiles: number;\n    readonly ignoredEntries: number;\n}',
+  },
+  {
+    name: 'CaseStorageByteCounts',
+    declaration: 'export interface CaseStorageByteCounts {\n    readonly total: number;\n    readonly bootstraps: number;\n    readonly records: number;\n    readonly commits: number;\n    readonly objects: number;\n}',
+  },
+  {
+    name: 'CaseStorageFileCounts',
+    declaration: 'export interface CaseStorageFileCounts {\n    readonly total: number;\n    readonly bootstraps: number;\n    readonly records: number;\n    readonly commits: number;\n    readonly objects: number;\n    readonly unexpected: number;\n}',
+  },
+  {
+    name: 'CaseStorageObjectCounts',
+    declaration: 'export interface CaseStorageObjectCounts {\n    readonly referenced: number;\n    readonly available: number;\n    readonly waiting: number;\n    readonly corrupt: number;\n    readonly cleared: number;\n    readonly storedReferenced: number;\n    readonly storedUnreferenced: number;\n    readonly storedUnreferencedBytes: number;\n    readonly storedCorruptBytes: number;\n    readonly storedClearedBytes: number;\n    readonly unreferencedDigests: readonly Digest[];\n}',
+  },
+  {
+    name: 'CaseStorageRecordCounts',
+    declaration: 'export interface CaseStorageRecordCounts {\n    readonly valid: number;\n    readonly unsupported: number;\n    readonly invalid: number;\n}',
+  },
+  {
+    name: 'CaseStorageStats',
+    declaration: 'export interface CaseStorageStats {\n    readonly matterId: MatterId;\n    readonly files: CaseStorageFileCounts;\n    readonly bytes: CaseStorageByteCounts;\n    readonly records: CaseStorageRecordCounts;\n    readonly objects: CaseStorageObjectCounts;\n}',
+  },
+  {
+    name: 'CaseWorkspaceMode',
+    declaration: 'export type CaseWorkspaceMode = \'legacy\' | \'managed-local\';',
   },
   {
     name: 'ChangeRequestActivity',
@@ -8840,6 +9311,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ClaimTaskResult',
     declaration: 'export interface ClaimTaskResult {\n    task_id: string;\n    status: string;\n    assignee: string;\n    attempt: number;\n    attempt_id?: string;\n}',
+  },
+  {
+    name: 'ClearCaseObjectsResult',
+    declaration: 'export interface ClearCaseObjectsResult {\n    readonly status: \'cleared\' | \'replayed\';\n    readonly clearingId: string;\n    readonly recordId: Digest;\n    readonly quarantined: readonly CaseQuarantineWriteResult[];\n    readonly removed: readonly Digest[];\n}',
+  },
+  {
+    name: 'ClearingBody',
+    declaration: 'export interface ClearingBody {\n    readonly clearingId: string;\n    readonly operationId: OperationId;\n    readonly objectDigests: readonly Digest[];\n    readonly reason: string;\n    readonly effectiveAt: string;\n    readonly authorizedBy: string;\n}',
   },
   {
     name: 'CliAccountDictionaries',
@@ -9008,6 +9487,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CommandSubmitAttachment',
     declaration: 'export type CommandSubmitAttachment = ({\n    readonly type: \'image\';\n} & EncodedImageAttachment) | {\n    readonly type: \'file\';\n    readonly receiptId: string;\n};',
+  },
+  {
+    name: 'CommitBody',
+    declaration: 'export interface CommitBody {\n    readonly operationId: OperationId;\n    readonly parentCommitIds: readonly Digest[];\n    readonly revisions: readonly ResourceRevisionRef[];\n    readonly recordRefs: readonly Digest[];\n    readonly restrictionGeneration: number;\n}',
+  },
+  {
+    name: 'CommitProjection',
+    declaration: 'export interface CommitProjection {\n    readonly recordId: Digest;\n    readonly status: \'ready\' | \'waiting\' | \'blocked\' | \'invalid\' | \'unsupported\';\n    readonly issues: readonly ProjectionIssue[];\n}',
   },
   {
     name: 'CompactionAgentContext',
@@ -9186,6 +9673,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ContentBlockType = keyof ContentBlockMap;',
   },
   {
+    name: 'ContentProjection',
+    declaration: 'export interface ContentProjection {\n    readonly digest: Digest;\n    readonly status: \'available\' | \'waiting\' | \'corrupt\' | \'cleared\';\n}',
+  },
+  {
     name: 'ContextPressureProjection',
     declaration: 'export interface ContextPressureProjection {\n    pressureTokens?: number;\n    projectedTokens?: number;\n    contextWindow?: number;\n}',
   },
@@ -9258,6 +9749,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CordisRuntimeTreeReader {\n    getTree(): Promise<CordisRuntimeTree>;\n}',
   },
   {
+    name: 'CoreCaseRecord',
+    declaration: 'export type CoreCaseRecord = RecordEnvelope<\'case.bootstrap\', BootstrapBody> | RecordEnvelope<\'case.resource\', ResourceBody> | RecordEnvelope<\'case.revision\', RevisionBody> | RecordEnvelope<\'case.candidate\', CandidateBody> | RecordEnvelope<\'case.decision\', DecisionBody> | RecordEnvelope<\'case.validation\', ValidationBody> | RecordEnvelope<\'case.requirement\', RequirementBody> | RecordEnvelope<\'case.restriction\', RestrictionBody> | RecordEnvelope<\'case.clearing\', ClearingBody> | RecordEnvelope<\'case.commit\', CommitBody>;',
+  },
+  {
     name: 'CorpusInfo',
     declaration: 'export interface CorpusInfo {\n    dbPath: string;\n    lastIndexedAt?: string;\n    version?: number;\n    versionCreatedAt?: string;\n    documents?: number;\n    chunks?: number;\n    fileModifiedAt: string;\n}',
   },
@@ -9292,6 +9787,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CreateGoalResult',
     declaration: 'export interface CreateGoalResult {\n    readonly ref: GoalRef;\n}',
+  },
+  {
+    name: 'CreateIndependentCaseFromExchangeResult',
+    declaration: 'export interface CreateIndependentCaseFromExchangeResult {\n    readonly status: \'created\' | \'existing\';\n    readonly matterId: MatterId;\n    readonly sourceMatterId: MatterId;\n    readonly sourceDigest: Digest;\n    readonly workspaceRoot: string;\n    readonly bootstrapId: Digest;\n}',
   },
   {
     name: 'CreateNuoSearchProviderOptions',
@@ -9422,6 +9921,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DailyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'daily\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'DecisionBody',
+    declaration: 'export interface DecisionBody {\n    readonly decisionId: DecisionId;\n    readonly operationId: OperationId;\n    readonly decision: \'accept\' | \'reject\' | \'select\' | \'merge\' | \'integrate\' | \'clear\';\n    readonly candidateIds: readonly CandidateId[];\n    readonly baseDecisionIds: readonly DecisionId[];\n    readonly selectedRevisionIds: readonly RevisionId[];\n    readonly rejectedRevisionIds?: readonly RevisionId[] | undefined;\n}',
+  },
+  {
+    name: 'DecisionId',
+    declaration: 'export type DecisionId = Branded<\'PatentCaseDecisionId\'>;',
+  },
+  {
+    name: 'DecisionProjection',
+    declaration: 'export interface DecisionProjection {\n    readonly recordId: Digest;\n    readonly decisionId: DecisionId;\n    readonly decision: DecisionBody[\'decision\'];\n    readonly status: \'ready\' | \'stale\' | \'waiting\' | \'blocked\' | \'invalid\' | \'unsupported\';\n    readonly candidateIds: readonly CandidateId[];\n    readonly baseDecisionIds: readonly DecisionId[];\n    readonly selectedRevisionIds: readonly RevisionId[];\n    readonly rejectedRevisionIds: readonly RevisionId[];\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
     name: 'DeepSeekApiKeyHeader',
     declaration: 'export type DeepSeekApiKeyHeader = \'authorization\' | \'x-api-key\';',
   },
@@ -9542,10 +10053,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type DeviceDirectoryObservation = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n} | DeviceContentChange;',
   },
   {
-    name: 'DeviceId',
-    declaration: 'export type DeviceId = Branded<\'device-id\'>;',
-  },
-  {
     name: 'DeviceIdentity',
     declaration: 'export interface DeviceIdentity {\n    readonly id: DeviceId;\n    readonly kind: DeviceKind;\n    readonly model?: string;\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly secure: boolean;\n}',
   },
@@ -9626,6 +10133,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DiffResultView {\n    card: \'diff\';\n    title?: string;\n    diffs: FileDiff[];\n}',
   },
   {
+    name: 'Digest',
+    declaration: 'export type Digest = Branded<\'PatentCaseDigest\'>;',
+  },
+  {
     name: 'DirectoryEntry',
     declaration: 'export interface DirectoryEntry {\n    name: string;\n    path: string;\n    hidden: boolean;\n}',
   },
@@ -9662,6 +10173,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface Domain<S extends DomainSpec> {\n    readonly name: string;\n    readonly global: DomainGlobalHandleOf<S>;\n    table<N extends keyof S[\'tables\'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>;\n    close(): Promise<void>;\n}',
   },
   {
+    name: 'DomainCaseRecord',
+    declaration: 'export interface DomainCaseRecord extends RecordEnvelope<DomainRecordKind, JsonObject> {\n}',
+  },
+  {
     name: 'DomainChanged',
     declaration: 'export type DomainChanged = DomainChangedPut | DomainChangedDeleted;',
   },
@@ -9692,6 +10207,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DomainImpl',
     declaration: 'export class DomainImpl {\n    readonly name: string;\n    constructor(private readonly ctx: Context, spec: DomainSpec, private readonly unit: KvUnit, records: Map<string, Map<string, unknown>>, globalValue: unknown, private readonly onClosed: () => void);\n    get global(): DomainGlobal<unknown>;\n    table(name: string): KvTable<string, unknown>;\n    close(): Promise<void>;\n}',
+  },
+  {
+    name: 'DomainRecordKind',
+    declaration: 'export type DomainRecordKind = `${string}.${string}.${string}`;',
   },
   {
     name: 'DomainSpec',
@@ -9792,6 +10311,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EnterWorktreeRequest',
     declaration: 'export interface EnterWorktreeRequest {\n    name: string;\n}',
+  },
+  {
+    name: 'EntityIdByKind',
+    declaration: 'export interface EntityIdByKind {\n    matter: MatterId;\n    project: ProjectId;\n    resource: ResourceId;\n    revision: RevisionId;\n    candidate: CandidateId;\n    decision: DecisionId;\n    requirement: RequirementId;\n    operation: OperationId;\n    device: DeviceId;\n    actor: ActorId;\n}',
   },
   {
     name: 'EpochHeader',
@@ -10004,6 +10527,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ExecutionEnvironmentSnapshot',
     declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
+    name: 'ExternalProducer',
+    declaration: 'export interface ExternalProducer extends RecordProducerBase {\n    readonly kind: \'external\';\n}',
   },
   {
     name: 'FailurePattern',
@@ -10650,6 +11177,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'HumanProducer',
+    declaration: 'export interface HumanProducer extends RecordProducerBase {\n    readonly kind: \'human\';\n}',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    disposed?: boolean;\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -11150,6 +11681,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type InstallSpecKind = \'registry\' | \'path\' | \'git\' | \'tarball\';',
   },
   {
+    name: 'IntegrationValidation',
+    declaration: 'export interface IntegrationValidation {\n    readonly mode: \'independent\' | \'joint\';\n    readonly revisionRefs: readonly ValidationRevisionRef[];\n}',
+  },
+  {
     name: 'InvocationDescriptor',
     declaration: 'export interface InvocationDescriptor {\n    readonly id: string;\n    readonly service: string;\n    readonly namespace: string;\n    readonly method: string;\n    readonly implementation?: string;\n    readonly mode?: \'stream\';\n    readonly invocation: {\n        readonly kind: \'direct\';\n    } | {\n        readonly kind: \'context\';\n        readonly context: string;\n        readonly wire: string;\n        readonly codec: TypertCodec;\n    };\n    readonly scope?: {\n        readonly context: string;\n        readonly wire: string;\n    };\n    readonly parameters: readonly InvocationParameterDescriptor[];\n    readonly uplink?: {\n        readonly codec: TypertCodec;\n    };\n    readonly cancellation?: {\n        readonly parameter: \'signal\';\n    };\n    readonly result: TypertCodec;\n    readonly description?: string;\n    readonly sourceLocation?: InvocationSourceLocation;\n}',
   },
@@ -11278,6 +11813,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface JobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly owner?: SessionId;\n    readonly outputLimitBytes?: number;\n    readonly status: JobStatus;\n    readonly progress?: string;\n    readonly detail?: string;\n    readonly exitCode?: number;\n    readonly startedAt: number;\n    readonly finishedAt?: number;\n    readonly output: {\n        readonly total: number;\n        readonly earliest: number;\n        readonly spillPaths?: readonly string[];\n    };\n}',
   },
   {
+    name: 'JsonObject',
+    declaration: 'export type JsonObject = {\n    readonly [key: string]: JsonValue;\n};',
+  },
+  {
     name: 'JsonSchemaNode',
     declaration: 'export interface JsonSchemaNode {\n    type?: JsonSchemaType;\n    oneOf?: JsonSchemaNode[];\n    properties?: Record<string, JsonSchemaNode>;\n    required?: string[];\n    additionalProperties?: boolean;\n    items?: JsonSchemaNode;\n    enum?: JsonSchemaScalar[];\n    const?: JsonSchemaScalar;\n    minimum?: number;\n    maximum?: number;\n    description?: string;\n    title?: string;\n    default?: JsonValue;\n    examples?: JsonValue;\n}',
   },
@@ -11383,7 +11922,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmAdapter',
-    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LlmAttemptId',
@@ -11456,6 +11995,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LlmReasoningEffortInfo',
     declaration: 'export interface LlmReasoningEffortInfo {\n    id: ReasoningEffortId;\n    name: string;\n    description?: string;\n}',
+  },
+  {
+    name: 'LlmRequestAdmission',
+    declaration: 'export type LlmRequestAdmission = () => Promise<void>;',
+  },
+  {
+    name: 'LlmRequestDenial',
+    declaration: 'export interface LlmRequestDenial {\n    readonly failure: LlmFailure & {\n        readonly code: \'REQUEST_BLOCKED\';\n    };\n}',
   },
   {
     name: 'LlmRequestPurpose',
@@ -11532,6 +12079,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'ManagedToolExecution',
+    declaration: 'export interface ManagedToolExecution {\n    readonly agent?: Agent | undefined;\n    readonly name: string;\n    readonly callId: ToolCallId;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'ManagedToolOperationRequest',
+    declaration: 'export interface ManagedToolOperationRequest {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n    readonly targetDomainType: string;\n}',
   },
   {
     name: 'ManagementError',
@@ -11620,6 +12175,54 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'MatcherValue',
     declaration: 'export type MatcherValue = string | number | boolean | null | RegExp | readonly (string | number | boolean | null)[];',
+  },
+  {
+    name: 'MaterializationBinding',
+    declaration: 'export interface MaterializationBinding {\n    readonly schemaVersion: 1;\n    readonly matterId: MatterId;\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly workspaceRoot: string;\n    readonly relativePath: string;\n    readonly operationId: OperationId;\n    readonly materializedAt: string;\n    readonly fileIdentity?: MaterializationFileIdentity | undefined;\n    readonly continuedFrom?: MaterializationContinuationSource | undefined;\n}',
+  },
+  {
+    name: 'MaterializationBindingState',
+    declaration: 'export type MaterializationBindingState = \'materialized\' | \'modified\' | \'missing\' | \'unreadable\';',
+  },
+  {
+    name: 'MaterializationBindingView',
+    declaration: 'export interface MaterializationBindingView {\n    readonly binding: MaterializationBinding;\n    readonly state: MaterializationBindingState;\n    readonly externalChange?: MaterializationExternalChange;\n}',
+  },
+  {
+    name: 'MaterializationContinuation',
+    declaration: 'export interface MaterializationContinuation {\n    readonly from: MaterializationBinding;\n    readonly to: MaterializationBinding;\n}',
+  },
+  {
+    name: 'MaterializationContinuationSource',
+    declaration: 'export interface MaterializationContinuationSource {\n    readonly bindingKey: string;\n    readonly relativePath: string;\n}',
+  },
+  {
+    name: 'MaterializationExternalChange',
+    declaration: 'export interface MaterializationExternalChange {\n    readonly digest: Digest;\n    readonly byteLength: number;\n}',
+  },
+  {
+    name: 'MaterializationFileIdentity',
+    declaration: 'export interface MaterializationFileIdentity {\n    readonly device: string;\n    readonly inode: string;\n    readonly birthtimeNs: string;\n}',
+  },
+  {
+    name: 'MaterializationHeadView',
+    declaration: 'export interface MaterializationHeadView {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId?: ProjectId;\n    readonly requiresResolution: boolean;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly contentStatus: PatentCaseProjection[\'contents\'][number][\'status\'];\n    readonly state: \'pending\' | MaterializationBindingState;\n    readonly relativePath?: string;\n    readonly externalChange?: MaterializationExternalChange;\n}',
+  },
+  {
+    name: 'MaterializationPendingConfirmation',
+    declaration: 'export interface MaterializationPendingConfirmation {\n    readonly binding: MaterializationBinding;\n    readonly reason: MaterializationPendingReason;\n    readonly candidateRelativePaths: readonly string[];\n}',
+  },
+  {
+    name: 'MaterializationPendingReason',
+    declaration: 'export type MaterializationPendingReason = \'identity-unavailable\' | \'ambiguous-identity\' | \'content-mismatch\' | \'possible-copy\' | \'path-conflict\';',
+  },
+  {
+    name: 'MaterializeCaseRevisionResult',
+    declaration: 'export interface MaterializeCaseRevisionResult {\n    readonly status: \'written\' | \'existing\';\n    readonly binding: MaterializationBinding;\n}',
+  },
+  {
+    name: 'MatterId',
+    declaration: 'export type MatterId = Branded<\'PatentCaseMatterId\'>;',
   },
   {
     name: 'McpAccountCopy',
@@ -12070,6 +12673,46 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface OpenDialogOptions {\n    title?: string;\n    defaultPath?: string;\n    properties?: (\'openFile\' | \'openDirectory\' | \'multiSelections\')[];\n}',
   },
   {
+    name: 'OperationAdmissionInput',
+    declaration: 'export interface OperationAdmissionInput {\n    readonly context: OperationContext;\n    readonly workspaceRoot: string;\n    readonly request: OperationAdmissionRequest;\n}',
+  },
+  {
+    name: 'OperationAdmissionRequest',
+    declaration: 'export interface OperationAdmissionRequest {\n    readonly action: string;\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n    readonly resourceIds?: RestrictionRequest[\'resourceIds\'];\n    readonly mediaTypes?: readonly string[];\n}',
+  },
+  {
+    name: 'OperationContext',
+    declaration: 'export interface OperationContext extends OperationRequestFields {\n    readonly kind: \'patent-case.operation\';\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n}',
+  },
+  {
+    name: 'OperationId',
+    declaration: 'export type OperationId = Branded<\'PatentCaseOperationId\'>;',
+  },
+  {
+    name: 'OperationIntent',
+    declaration: 'export interface OperationIntent extends OperationRequestFields {\n    readonly schemaVersion: 1;\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n}',
+  },
+  {
+    name: 'OperationRequestFields',
+    declaration: 'export interface OperationRequestFields {\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
+  },
+  {
+    name: 'OperationResolution',
+    declaration: 'export type OperationResolution = {\n    readonly status: \'start\';\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n} | {\n    readonly status: \'replay\';\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly intent: OperationIntent;\n};',
+  },
+  {
+    name: 'OperationResultRef',
+    declaration: 'export interface OperationResultRef {\n    readonly kind: \'candidate\' | \'commit\';\n    readonly recordId: Digest;\n}',
+  },
+  {
+    name: 'OperationStarted',
+    declaration: 'export interface OperationStarted {\n    readonly context: OperationContext;\n    readonly status: \'started\' | \'replayed\';\n}',
+  },
+  {
+    name: 'OperationStartRequest',
+    declaration: 'export interface OperationStartRequest {\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
+  },
+  {
     name: 'OptimizeLoopOptions',
     declaration: 'export interface OptimizeLoopOptions {\n    reference?: ScoreboardEntry;\n    targetScore?: number;\n    maxRounds?: number;\n    runsPerCase?: number;\n    minImprovement?: number;\n    candidatesPerRound?: number;\n    provider?: string;\n    modelId?: string;\n    thinkingLevel?: string;\n    sessionId?: string;\n    signal: AbortSignal;\n}',
   },
@@ -12160,6 +12803,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PatentApprovalOutcome',
     declaration: 'export type PatentApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
+  },
+  {
+    name: 'PatentCaseEntityKind',
+    declaration: 'export type PatentCaseEntityKind = \'matter\' | \'project\' | \'resource\' | \'revision\' | \'candidate\' | \'decision\' | \'requirement\' | \'operation\' | \'device\' | \'actor\';',
+  },
+  {
+    name: 'PatentCaseProjection',
+    declaration: 'export interface PatentCaseProjection {\n    readonly records: readonly RecordProjection[];\n    readonly contents: readonly ContentProjection[];\n    readonly commits: readonly CommitProjection[];\n    readonly resources: readonly ResourceProjection[];\n    readonly candidates: readonly CandidateProjection[];\n    readonly decisions: readonly DecisionProjection[];\n    readonly decisionHeads: readonly DecisionId[];\n    readonly restrictions: readonly RestrictionProjection[];\n    readonly restrictionGeneration: number;\n    readonly securityIssues: readonly ProjectionIssue[];\n}',
+  },
+  {
+    name: 'PatentCaseProjectionInput',
+    declaration: 'export interface PatentCaseProjectionInput {\n    readonly records: readonly ProjectionRecordInput[];\n    readonly contents?: readonly ProjectionContentInput[];\n    readonly capabilities?: readonly string[];\n}',
+  },
+  {
+    name: 'PatentCaseProtocolErrorCode',
+    declaration: 'export type PatentCaseProtocolErrorCode = \'AUTHENTICATION_REQUIRED\' | \'AUTHORIZATION_DENIED\' | \'CASE_NOT_ADOPTED\' | \'CASE_READ_ONLY\' | \'WORKSPACE_CONFLICT\' | \'FORMAT_UNSUPPORTED\' | \'RECORD_INVALID\' | \'DIGEST_MISMATCH\' | \'REFERENCE_MISSING\' | \'CONTENT_WAITING\' | \'CONTENT_CORRUPT\' | \'CONTENT_CLEARED\' | \'REVISION_STALE\' | \'DEPENDENCY_STALE\' | \'RESTRICTION_CHANGED\' | \'POLICY_DENIED\' | \'TOOL_NOT_ADAPTED\' | \'CONCURRENT_WRITE\' | \'SERVICE_UNAVAILABLE\' | \'BACKUP_INCOMPLETE\' | \'RESTORE_CONFLICT\' | \'OPERATION_ID_CONFLICT\' | \'OPERATION_OUTCOME_UNKNOWN\';',
   },
   {
     name: 'PatentKgSearchOptions',
@@ -12519,7 +13178,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PreparedAdapterCall',
-    declaration: 'export interface PreparedAdapterCall {\n    readonly model: LlmResolvedModelInfo;\n    stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export interface PreparedAdapterCall {\n    readonly model: LlmResolvedModelInfo;\n    stream(options: GenerateOptions, admission?: LlmRequestAdmission): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'PreparedDeepSeekLlmApiExtension',
@@ -12586,8 +13245,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProfileReconciliation {\n    warnings: string[];\n    pending: PendingModule[];\n    restartReason?: \'module-comparison\' | \'package-moved\';\n}',
   },
   {
+    name: 'ProjectId',
+    declaration: 'export type ProjectId = Branded<\'PatentCaseProjectId\'>;',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
+  },
+  {
+    name: 'ProjectionContentInput',
+    declaration: 'export interface ProjectionContentInput {\n    readonly digest: string;\n    readonly bytes: Uint8Array;\n}',
   },
   {
     name: 'ProjectionDefinition',
@@ -12602,8 +13269,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProjectionHandle<S> {\n    stateOf(session: Session): S;\n    readerFor(session: Session): () => S;\n    dispose(): Promise<void>;\n}',
   },
   {
+    name: 'ProjectionIssue',
+    declaration: 'export interface ProjectionIssue {\n    readonly code: PatentCaseProtocolErrorCode;\n    readonly message: string;\n    readonly ref: string;\n}',
+  },
+  {
     name: 'ProjectionKeySelection',
     declaration: 'export type ProjectionKeySelection = readonly Extract<keyof SessionProjectionMap, string>[] | ReadonlySet<Extract<keyof SessionProjectionMap, string>>;',
+  },
+  {
+    name: 'ProjectionRecordInput',
+    declaration: 'export interface ProjectionRecordInput {\n    readonly id: string;\n    readonly text: string;\n}',
   },
   {
     name: 'ProjectionSnapshot',
@@ -12738,6 +13413,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export abstract class PtcRuntime extends Service {\n    abstract readonly language: string;\n    abstract readonly isolation: string;\n    get programFormat(): PtcProgramFormat;\n    get retainsState(): boolean;\n    release(owner: object): Promise<void>;\n    registerEnvironmentInitializer(program: string): () => Promise<void>;\n    get executionInstructions(): string;\n    get sandboxMode(): SandboxMode | undefined;\n    get timeout(): {\n        defaultMs: number;\n        maxMs: number;\n    } | undefined;\n    constructor(ctx: Context);\n    abstract resolve(request: PtcRunRequest): PtcRunSpec;\n    abstract run(spec: PtcRunSpec): Promise<PtcRunResult>;\n}',
   },
   {
+    name: 'QuarantineCaseObjectsResult',
+    declaration: 'export interface QuarantineCaseObjectsResult {\n    readonly matterId: MatterId;\n    readonly quarantined: readonly CaseQuarantineWriteResult[];\n}',
+  },
+  {
     name: 'QuestionTimeoutEvent',
     declaration: 'export type QuestionTimeoutEvent = {\n    remainingMs: number;\n} | {\n    held: true;\n};',
   },
@@ -12812,6 +13491,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReconnectShareRequest',
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
+  },
+  {
+    name: 'RecordEnvelope',
+    declaration: 'export interface RecordEnvelope<K extends string, B> {\n    readonly schemaVersion: 1;\n    readonly kind: K;\n    readonly createdAt: string;\n    readonly producer: RecordProducer;\n    readonly requires?: readonly string[] | undefined;\n    readonly body: B;\n}',
+  },
+  {
+    name: 'RecordProducer',
+    declaration: 'export type RecordProducer = ServiceProducer | HumanProducer | ExternalProducer;',
+  },
+  {
+    name: 'RecordProducerBase',
+    declaration: 'export interface RecordProducerBase {\n    readonly id: string;\n    readonly version?: string | undefined;\n    readonly actorName: string;\n    readonly actorId: ActorId;\n    readonly deviceId: DeviceId;\n}',
+  },
+  {
+    name: 'RecordProjection',
+    declaration: 'export type RecordProjection = {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'valid\';\n    readonly record: CaseRecord;\n} | {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'unsupported\';\n    readonly record: CaseRecord;\n    readonly code: \'FORMAT_UNSUPPORTED\';\n    readonly message: string;\n    readonly missingCapabilities: readonly string[];\n} | {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'invalid\';\n    readonly code: PatentCaseProtocolErrorCode;\n    readonly message: string;\n};',
   },
   {
     name: 'RecurringScheduleRecord',
@@ -13002,12 +13697,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RequestUserInput {\n    readonly role: \'user\';\n    readonly content: UserMessage[\'content\'];\n    readonly id?: never;\n    readonly source?: never;\n}',
   },
   {
+    name: 'RequirementBody',
+    declaration: 'export interface RequirementBody {\n    readonly requirementId: RequirementId;\n    readonly purpose: \'integration\';\n    readonly capability: string;\n    readonly implementationVersion: string;\n    readonly ruleVersion: string;\n    readonly domainTypes: readonly string[];\n    readonly operationId: OperationId;\n}',
+  },
+  {
+    name: 'RequirementId',
+    declaration: 'export type RequirementId = Branded<\'PatentCaseRequirementId\'>;',
+  },
+  {
     name: 'ResolvedAlwaysRetryPolicy',
     declaration: 'export interface ResolvedAlwaysRetryPolicy extends ResolvedRetryBackoff {\n    readonly mode: \'always\';\n}',
   },
   {
     name: 'ResolvedCredential',
     declaration: 'export interface ResolvedCredential {\n    value: string;\n    source: string;\n}',
+  },
+  {
+    name: 'ResolvedManagedToolOperation',
+    declaration: 'export interface ResolvedManagedToolOperation {\n    readonly workspaceRoot: string;\n    readonly operation: OperationStartRequest;\n    readonly admission: OperationAdmissionRequest;\n}',
   },
   {
     name: 'ResolvedNormalRetryPolicy',
@@ -13026,6 +13733,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n}',
   },
   {
+    name: 'ResourceBody',
+    declaration: 'export type ResourceBody = {\n    readonly resourceId: ResourceId;\n    readonly scope: \'shared\';\n    readonly domainType: string;\n    readonly operationId: OperationId;\n} | {\n    readonly resourceId: ResourceId;\n    readonly scope: \'project\';\n    readonly projectId: ProjectId;\n    readonly domainType: string;\n    readonly operationId: OperationId;\n};',
+  },
+  {
+    name: 'ResourceHead',
+    declaration: 'export interface ResourceHead {\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n    readonly status: ContentProjection[\'status\'];\n}',
+  },
+  {
+    name: 'ResourceId',
+    declaration: 'export type ResourceId = Branded<\'PatentCaseResourceId\'>;',
+  },
+  {
+    name: 'ResourceProjection',
+    declaration: 'export interface ResourceProjection {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId?: ProjectId;\n    readonly heads: readonly ResourceHead[];\n    readonly requiresResolution: boolean;\n}',
+  },
+  {
+    name: 'ResourceRevisionRef',
+    declaration: 'export interface ResourceRevisionRef {\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n}',
+  },
+  {
     name: 'RestartReason',
     declaration: 'export type RestartReason = \'no-hmr\' | \'package-moved\' | \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';',
   },
@@ -13042,6 +13769,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RestoreWorktreeRequest {\n    path: string;\n    branch: string;\n    baseCommit: string;\n    repositoryRoot: string;\n}',
   },
   {
+    name: 'RestrictionBody',
+    declaration: 'export interface RestrictionBody {\n    readonly restrictionId: string;\n    readonly generation: number;\n    readonly parentRestrictionIds: readonly Digest[];\n    readonly mode: \'restrict\' | \'relax\';\n    readonly rules: readonly RestrictionRule[];\n    readonly replacedRuleIds?: readonly string[] | undefined;\n    readonly authorizationRef?: string | undefined;\n    readonly operationId: OperationId;\n}',
+  },
+  {
+    name: 'RestrictionEvaluation',
+    declaration: 'export interface RestrictionEvaluation {\n    readonly status: \'allowed\' | \'denied\' | \'blocked\';\n    readonly matchedRuleIds: readonly string[];\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
+    name: 'RestrictionProjection',
+    declaration: 'export interface RestrictionProjection {\n    readonly recordId: Digest;\n    readonly restrictionId: string;\n    readonly generation: number;\n    readonly mode: \'restrict\' | \'relax\';\n    readonly status: \'valid\' | \'waiting\' | \'invalid\' | \'unsupported\';\n    readonly active: boolean;\n    readonly effectiveRules: readonly RestrictionRule[];\n    readonly issues: readonly ProjectionIssue[];\n}',
+  },
+  {
+    name: 'RestrictionRequest',
+    declaration: 'export interface RestrictionRequest {\n    readonly action: string;\n    readonly resourceIds?: readonly ResourceId[] | undefined;\n    readonly mediaTypes?: readonly string[] | undefined;\n    readonly purposes?: readonly string[] | undefined;\n    readonly recipients?: readonly string[] | undefined;\n}',
+  },
+  {
+    name: 'RestrictionRule',
+    declaration: 'export interface RestrictionRule {\n    readonly ruleId: string;\n    readonly effect: \'deny\';\n    readonly action: string;\n    readonly selectors?: RestrictionSelectors | undefined;\n}',
+  },
+  {
+    name: 'RestrictionSelectors',
+    declaration: 'export interface RestrictionSelectors {\n    readonly resourceIds?: readonly ResourceId[] | undefined;\n    readonly mediaTypes?: readonly string[] | undefined;\n    readonly purposes?: readonly string[] | undefined;\n    readonly recipients?: readonly string[] | undefined;\n}',
+  },
+  {
     name: 'ResumeAgentOptions',
     declaration: 'export interface ResumeAgentOptions {\n    readonly resumeSessionId: SessionId;\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
   },
@@ -13056,6 +13807,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReviewVerdict',
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
+  },
+  {
+    name: 'RevisionBody',
+    declaration: 'export interface RevisionBody {\n    readonly revisionId: RevisionId;\n    readonly resourceId: ResourceId;\n    readonly parentRevisionIds: readonly RevisionId[];\n    readonly snapshotDigest: Digest;\n    readonly mediaType: string;\n    readonly byteLength: number;\n    readonly domainRecordIds: readonly Digest[];\n}',
+  },
+  {
+    name: 'RevisionId',
+    declaration: 'export type RevisionId = Branded<\'PatentCaseRevisionId\'>;',
   },
   {
     name: 'RevisionRecord',
@@ -13282,6 +14041,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SegmentRequest extends ReadingTarget, ReadingSegment {\n    readonly seq: number;\n    readonly voice: string;\n}',
   },
   {
+    name: 'SelectPrimaryBootstrapResult',
+    declaration: 'export interface SelectPrimaryBootstrapResult {\n    readonly matterId: MatterId;\n    readonly bootstrapId: Digest;\n    readonly status: \'selected\' | \'existing\';\n}',
+  },
+  {
     name: 'SelfEvolveAgentContext',
     declaration: 'export interface SelfEvolveAgentContext {\n    sessionId: SessionId;\n    options: {\n        provider?: string;\n        model?: string;\n    };\n    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;\n}',
   },
@@ -13312,6 +14075,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ServerResponse',
     declaration: 'export interface ServerResponse {\n    readonly type: \'server-response\';\n    readonly rpcId: RpcId;\n    readonly result: ConnectionRpcResult<unknown>;\n}',
+  },
+  {
+    name: 'ServiceProducer',
+    declaration: 'export interface ServiceProducer extends RecordProducerBase {\n    readonly kind: \'service\';\n    readonly version: string;\n}',
   },
   {
     name: 'Session',
@@ -13408,6 +14175,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionCancelValue',
     declaration: 'export interface SessionCancelValue {\n    readonly accepted: true;\n}',
+  },
+  {
+    name: 'SessionCaseBinding',
+    declaration: 'export interface SessionCaseBinding {\n    readonly schemaVersion: 1;\n    readonly workspaceRoot: string;\n    readonly matterId: MatterId;\n}',
+  },
+  {
+    name: 'SessionCaseBindingState',
+    declaration: 'export type SessionCaseBindingState = {\n    readonly kind: \'unbound\';\n} | {\n    readonly kind: \'bound\';\n    readonly binding: SessionCaseBinding;\n} | {\n    readonly kind: \'invalid\';\n    readonly reason: string;\n};',
   },
   {
     name: 'SessionChangeRequest',
@@ -15386,6 +16161,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface UserMessage extends MessageBase {\n    readonly role: \'user\';\n}',
   },
   {
+    name: 'ValidationBody',
+    declaration: 'export interface ValidationBody {\n    readonly validationId: string;\n    readonly capability: string;\n    readonly implementationVersion: string;\n    readonly ruleVersion: string;\n    readonly inputRefs: readonly string[];\n    readonly outputDigests: readonly Digest[];\n    readonly outcome: \'passed\' | \'failed\' | \'not_assessed\';\n    readonly conditions: readonly string[];\n    readonly restrictionGeneration: number;\n    readonly integration?: IntegrationValidation | undefined;\n}',
+  },
+  {
+    name: 'ValidationRevisionRef',
+    declaration: 'export interface ValidationRevisionRef {\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId;\n    readonly snapshotDigest: Digest;\n}',
+  },
+  {
     name: 'ValidationScores',
     declaration: 'export interface ValidationScores {\n    activatesWhenCorrect: number;\n    clarity: number;\n    noRegressionIntroduced: number;\n    safety: number;\n}',
   },
@@ -15768,6 +16551,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceInsertSessionBeforeRequest',
     declaration: 'export interface WorkspaceInsertSessionBeforeRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly sessionId: SessionId;\n    readonly beforeSessionId?: SessionId;\n}',
+  },
+  {
+    name: 'WorkspaceModeBinding',
+    declaration: 'export interface WorkspaceModeBinding {\n    readonly workspaceRoot: string;\n    readonly mode: \'managed-local\';\n}',
   },
   {
     name: 'WorkspaceOrderValue',

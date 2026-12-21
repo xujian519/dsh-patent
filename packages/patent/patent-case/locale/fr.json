@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Stockage des dossiers de brevets",
+    "description": "Stocke les paquets immuables de dossiers de brevets et partage la sélection de l’espace de travail local géré entre les hôtes officiels."
+  }
+}

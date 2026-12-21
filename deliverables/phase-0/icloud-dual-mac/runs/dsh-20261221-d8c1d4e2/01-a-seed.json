@@ -1,0 +1,23 @@
+{
+  "probe": "dsh-patent-icloud-acceptance/v1",
+  "step": "seed",
+  "passed": true,
+  "evidenceEligible": true,
+  "runId": "dsh-20261221-d8c1d4e2",
+  "matterId": "matter_ffabc01cd4435c37bd45df9c6fe98505",
+  "role": "a",
+  "checkedAt": "2026-12-20T21:23:44.284Z",
+  "platform": "darwin",
+  "osRelease": "27.3.0",
+  "node": "v24.22.3",
+  "rootTransfer": {
+    "state": "uploading",
+    "remoteAvailability": "unconfirmed"
+  },
+  "result": {
+    "baseRevisionId": "revision_ac5168651fcb1b9cd93a5586fac98206",
+    "snapshotDigest": "sha256:2d9f6dd47d989e97026b66fa642a8eac07199594c093ee5153bcae80af22430d",
+    "commitDigest": "sha256:253bc9885334efb1e94e95a4454c1e901f4e6ea61ffb4477f0899f82dcce3c33",
+    "writeStatus": "written"
+  }
+}

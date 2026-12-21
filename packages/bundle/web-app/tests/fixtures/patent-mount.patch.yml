@@ -1,4 +1,4 @@
-# Test-only overlay over the shipped headless profile. It mounts the sixteen
+# Test-only overlay over the shipped headless profile. It mounts the seventeen
 # patent rows the `patent` preset declares, so a probe can observe the real
 # plugin apply paths, the isolate realm, and the tools they register. The
 # preset machinery itself is exercised by `patent-preset.spec.ts`; this overlay
@@ -10,7 +10,7 @@
   disabled: true
 
 - insert:
-    # The seven service providers and their consumers share one entry-local
+# The eight service providers and their consumers share one entry-local
     # realm, exactly as `preset-patent` groups them. Keeping the probe inside
     # the group is what makes `ctx.get('patentData')` resolve this mount's
     # instance instead of nothing.
@@ -23,6 +23,7 @@
         patentWorkflow: true
         patentTeams: true
         patentRuleGate: true
+        patentCasePolicy: true
         writingPatterns: true
         patentFigureCapabilities: true
       config:
@@ -34,6 +35,9 @@
 
         - id: patent-workflow
           name: '@deepseek-ai/dsh-patent-workflow'
+
+        - id: patent-case-policy
+          name: '@deepseek-ai/dsh-patent-case-policy'
 
         - id: patent-tools
           name: '@deepseek-ai/dsh-patent-tools'

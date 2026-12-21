@@ -4457,7 +4457,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote({ name: \'listDocumentVersions\', resources: { \'patent-matter\': matterId => matterId } }) listDocumentVersions( matterId: MatterId, resourceId: ResourceId, signal: AbortSignal, ): Promise<WritingDocumentVersion[]>',
-        description: 'List committed text revisions of one document, newest first.',
+        description: 'List committed text revisions of one document, oldest first.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Committed revisions ordered by creation time and revision identity.',
       },

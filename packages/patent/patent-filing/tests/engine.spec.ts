@@ -10,6 +10,7 @@ import {
   PatentFilingError,
   assertSafeOutputName,
   buildFiling,
+  composeFiling,
   defaultSpecPath,
   defaultTemplatePath,
   getEngineDir,
@@ -17,7 +18,6 @@ import {
   verifyFiling,
 } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, FilingContent, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
-import { composeFiling } from '../src/filing/engine.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 import {
   buildFigureDeliveryManifest,

@@ -103,8 +103,50 @@ export function snapshotInfoFromState(state: RecordProjection): WritingDocumentS
   return snapshotInfo(state.id as Digest, parsed.data, state.record.createdAt)
 }
 
+function committedSnapshotRefs(snapshot: ManagedWritingSnapshot): ReadonlySet<Digest> {
+  const readyIds = new Set(snapshot.projection.commits
+    .filter(commit => commit.status === 'ready')
+    .map(commit => commit.recordId))
+  const refs = new Set<Digest>()
+  for (const state of snapshot.projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    if (!readyIds.has(state.id as Digest)) continue
+    for (const ref of state.record.body.recordRefs) refs.add(ref)
+  }
+  return refs
+}
+
+function assertSnapshotMatchesRevision(
+  snapshot: ManagedWritingSnapshot,
+  info: WritingDocumentSnapshotInfo,
+): WritingDocumentSnapshotInfo {
+  const resource = snapshot.documentResource(info.resourceId)
+  if (resource === undefined) {
+    throw writingError('writing/document-not-found', `案件 ${snapshot.matterId} 不存在文稿 ${info.resourceId}`)
+  }
+  const resolved = snapshot.resolveDocument(resource, info.revisionId)
+  const captured = JSON.stringify([
+    resolved.projectId,
+    resolved.revision.body.mediaType,
+    resolved.revision.body.byteLength,
+    resolved.revision.body.snapshotDigest,
+    resolved.metadata.relativePath,
+  ])
+  const listed = JSON.stringify([
+    info.projectId,
+    info.mediaType,
+    info.byteLength,
+    info.contentDigest,
+    info.relativePath,
+  ])
+  if (captured !== listed) {
+    throw writingError('writing/document-unreadable', `快照 ${info.recordId} 元数据与被捕获版本不一致`)
+  }
+  return info
+}
+
 /**
- * List immutable snapshots for one resource, or all resources when omitted, sorted by creation time.
+ * List committed immutable snapshots for one resource, sorted by creation time.
  * @param snapshot - Case projection snapshot to inspect.
  * @param resourceId - Document resource whose snapshots are requested.
  * @returns Snapshot metadata sorted by creation time, name, and record identity.
@@ -116,20 +158,24 @@ export function listSnapshotsForResource(
   if (snapshot.documentResource(resourceId) === undefined) {
     throw writingError('writing/document-not-found', `案件 ${snapshot.matterId} 不存在文稿 ${resourceId}`)
   }
+  const refs = committedSnapshotRefs(snapshot)
   return snapshot.projection.records
-    .filter(state => state.status === 'valid' && state.record.kind === SNAPSHOT_RECORD_KIND)
+    .filter(state => state.status === 'valid'
+      && state.record.kind === SNAPSHOT_RECORD_KIND
+      && refs.has(state.id as Digest))
     .map(snapshotInfoFromState)
     .filter(info => info.resourceId === resourceId)
+    .map(info => assertSnapshotMatchesRevision(snapshot, info))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt)
       || left.name.localeCompare(right.name)
       || left.recordId.localeCompare(right.recordId))
 }
 
 /**
- * Resolve one snapshot record by digest.
+ * Resolve one committed snapshot record by digest.
  * @param snapshot - Case projection snapshot to inspect.
  * @param recordId - Snapshot record digest.
- * @returns Snapshot metadata when the record exists and is valid.
+ * @returns Snapshot metadata when the record is referenced by a ready commit and valid.
  */
 export function resolveSnapshotRecord(
   snapshot: ManagedWritingSnapshot,
@@ -139,7 +185,10 @@ export function resolveSnapshotRecord(
   if (state === undefined) {
     throw writingError('writing/document-not-found', `案件 ${snapshot.matterId} 不存在快照 ${recordId}`)
   }
-  return snapshotInfoFromState(state)
+  if (!committedSnapshotRefs(snapshot).has(recordId)) {
+    throw writingError('writing/document-not-found', `案件 ${snapshot.matterId} 不存在已提交快照 ${recordId}`)
+  }
+  return assertSnapshotMatchesRevision(snapshot, snapshotInfoFromState(state))
 }
 
 /**
@@ -190,10 +239,7 @@ export async function createDocumentSnapshot(
   if (fresh.restrictionGeneration !== context.restrictionGeneration) {
     throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续创建旧代次的命名快照')
   }
-  const existingCommit = fresh.projection.records.find(state =>
-    state.status === 'valid'
-    && state.record.kind === 'case.commit'
-    && state.record.body.operationId === context.operationId)
+  const existingCommit = findOperationCommit(fresh, context.operationId)
   const existingResult = await options.patentCase.readOperationResult(context)
   if (existingResult !== undefined && existingResult.kind !== 'commit') {
     throw writingError('writing/document-conflict', `操作 ${context.operationId} 已登记非提交结果`)
@@ -202,11 +248,11 @@ export async function createDocumentSnapshot(
     if (existingResult !== undefined && existingResult.recordId !== existingCommit.id) {
       throw writingError('writing/operation-outcome-unknown', `操作 ${context.operationId} 的提交结果与案件包不一致`)
     }
-    const existingSnapshot = existingStateSnapshot(fresh, context.operationId)
+    const existingSnapshot = existingStateSnapshot(fresh, existingCommit.refs, context.operationId)
     return {
       status: 'replayed',
       snapshot: existingSnapshot,
-      commitId: existingCommit.id as Digest,
+      commitId: existingCommit.id,
     }
   }
   if (existingResult !== undefined) {
@@ -220,24 +266,26 @@ export async function createDocumentSnapshot(
   const createdAt = existingSnapshot?.createdAt ?? (options.now?.() ?? new Date()).toISOString()
   const producer = producerRecord(context, options.producer)
   const host = createCaseHostWriter(options.patentCase)
+  const captured = fresh.resolveDocumentById(document.resourceId, document.revisionId)
+  const body = {
+    snapshotId,
+    name,
+    resourceId: document.resourceId,
+    projectId: captured.projectId,
+    revisionId: document.revisionId,
+    contentDigest: document.contentDigest,
+    byteLength: captured.revision.body.byteLength,
+    mediaType: captured.revision.body.mediaType,
+    relativePath: captured.metadata.relativePath,
+    operationId: request.operationId,
+  }
   signal.throwIfAborted()
   const written = await host.putCaseRecord(context, options.workspaceRoot, {
     schemaVersion: 1,
     kind: SNAPSHOT_RECORD_KIND,
     createdAt,
     producer,
-    body: {
-      snapshotId,
-      name,
-      resourceId: document.resourceId,
-      projectId: document.projectId,
-      revisionId: document.revisionId,
-      contentDigest: document.contentDigest,
-      byteLength: Buffer.byteLength(document.content, 'utf8'),
-      mediaType: 'text/markdown',
-      relativePath: document.relativePath,
-      operationId: request.operationId,
-    },
+    body,
   })
   signal.throwIfAborted()
   const published = await host.publishCaseCommit(context, options.workspaceRoot, {
@@ -254,19 +302,8 @@ export async function createDocumentSnapshot(
     },
   })
   return {
-    status: started.status === 'replayed' ? 'replayed' : 'recorded',
-    snapshot: snapshotInfo(written.digest, {
-      snapshotId,
-      name,
-      resourceId: document.resourceId,
-      projectId: document.projectId,
-      revisionId: document.revisionId,
-      contentDigest: document.contentDigest,
-      byteLength: Buffer.byteLength(document.content, 'utf8'),
-      mediaType: 'text/markdown',
-      relativePath: document.relativePath,
-      operationId: request.operationId,
-    }, createdAt),
+    status: 'recorded',
+    snapshot: snapshotInfo(written.digest, body, createdAt),
     commitId: published.digest,
   }
 }
@@ -286,24 +323,47 @@ function existingStateSnapshotOrUndefined(
   snapshot: ManagedWritingSnapshot,
   operationId: OperationId,
 ): WritingDocumentSnapshotInfo | undefined {
-  const matches: Array<{ readonly state: RecordProjection; readonly info: WritingDocumentSnapshotInfo }> = []
+  const matches: WritingDocumentSnapshotInfo[] = []
   for (const state of snapshot.projection.records) {
     if (state.status !== 'valid' || state.record.kind !== SNAPSHOT_RECORD_KIND) continue
     const parsed = snapshotBodySchema.safeParse(state.record.body)
     if (!parsed.success || parsed.data.operationId !== operationId) continue
-    matches.push({ state, info: snapshotInfoFromState(state) })
+    matches.push(snapshotInfoFromState(state))
   }
   if (matches.length > 1) {
     throw writingError('writing/document-unreadable', `操作 ${operationId} 写入了多份命名快照`)
   }
-  return matches[0]?.info
+  return matches[0]
 }
 
-function existingStateSnapshot(snapshot: ManagedWritingSnapshot, operationId: OperationId): WritingDocumentSnapshotInfo {
-  const info = existingStateSnapshotOrUndefined(snapshot, operationId)
-  /* v8 ignore next 3 -- A committed snapshot operation always references its one snapshot record. */
-  if (info === undefined) {
-    throw writingError('writing/document-unreadable', `操作 ${operationId} 的提交缺少快照记录`)
+interface ExistingSnapshotCommit {
+  readonly id: Digest
+  readonly refs: readonly Digest[]
+}
+
+function findOperationCommit(
+  snapshot: ManagedWritingSnapshot,
+  operationId: OperationId,
+): ExistingSnapshotCommit | undefined {
+  for (const state of snapshot.projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    if (state.record.body.operationId !== operationId) continue
+    return { id: state.id as Digest, refs: state.record.body.recordRefs }
   }
-  return info
+  return undefined
+}
+
+function existingStateSnapshot(
+  snapshot: ManagedWritingSnapshot,
+  commitRefs: readonly Digest[],
+  operationId: OperationId,
+): WritingDocumentSnapshotInfo {
+  const refs = new Set(commitRefs)
+  const matches = snapshot.projection.records.filter(state =>
+    state.status === 'valid' && state.record.kind === SNAPSHOT_RECORD_KIND && refs.has(state.id as Digest))
+  /* v8 ignore next 3 -- A committed snapshot operation always references its one snapshot record. */
+  if (matches.length !== 1) {
+    throw writingError('writing/document-unreadable', `操作 ${operationId} 的提交缺少唯一快照记录`)
+  }
+  return assertSnapshotMatchesRevision(snapshot, snapshotInfoFromState(matches[0] as RecordProjection))
 }

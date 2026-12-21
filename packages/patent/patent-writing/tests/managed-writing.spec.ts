@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -155,6 +156,7 @@ class CaseSeeder {
     readonly relativePath: string
     readonly documentType: DocumentType
     readonly content: string | Uint8Array<ArrayBuffer>
+    readonly mediaType?: string
   }): Promise<{
     readonly resourceId: ResourceId
     readonly revisionId: RevisionId
@@ -185,7 +187,7 @@ class CaseSeeder {
       resourceId,
       parentRevisionIds: [],
       snapshotDigest: object.digest,
-      mediaType: 'text/markdown',
+      mediaType: input.mediaType ?? 'text/markdown',
       byteLength: bytes.byteLength,
       domainRecordIds: [metadata.digest],
     }))
@@ -222,6 +224,7 @@ class CaseSeeder {
     readonly mediaType: string
     readonly bytes: Uint8Array
     readonly projectId?: ProjectId
+    readonly metadataByteLength?: number
   }): Promise<{
     readonly resourceId: ResourceId
     readonly revisionId: RevisionId
@@ -244,7 +247,7 @@ class CaseSeeder {
       relativePath: input.relativePath,
       contentRole: 'received-original',
       digest: object.digest.slice('sha256:'.length),
-      byteLength: input.bytes.byteLength,
+      byteLength: input.metadataByteLength ?? input.bytes.byteLength,
       mediaType: input.mediaType,
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       operationId: begin.context.operationId,
@@ -1379,7 +1382,7 @@ describe('PatentWritingService adoption recovery and version ordering', () => {
       operationId: replayedOperation,
       candidateId: first.candidateId,
     }, signal())
-    expect(adopted.status).toBe('replayed')
+    expect(adopted.status).toBe('committed')
 
     const second = await ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
       operationId: 'operation_00000000000000000000000000000042' as OperationId,
@@ -1614,8 +1617,28 @@ describe('PatentWritingService exact export and DOCX extraction', () => {
       resourceId: seeded.resourceId,
       revisionId: null,
       format: 'txt',
+      relativePath: 'linked/new/escape.txt',
+    }, signal())).rejects.toMatchObject({ code: 'writing/invalid-input' })
+    expect(existsSync(join(outside, 'new'))).toBe(false)
+    await expect(ctx.patentWriting.exportDocument(seeder.matterId, {
+      resourceId: seeded.resourceId,
+      revisionId: null,
+      format: 'txt',
       relativePath: '_patent-case/escape.txt',
     }, signal())).rejects.toMatchObject({ code: 'writing/invalid-input' })
+    await expect(ctx.patentWriting.exportDocument(seeder.matterId, {
+      resourceId: seeded.resourceId,
+      revisionId: null,
+      format: 'txt',
+      relativePath: '_PATENT-CASE/escape.txt',
+    }, signal())).rejects.toMatchObject({ code: 'writing/invalid-input' })
+    await symlink('loop', join(seeder.workspace, 'loop'))
+    await expect(ctx.patentWriting.exportDocument(seeder.matterId, {
+      resourceId: seeded.resourceId,
+      revisionId: null,
+      format: 'txt',
+      relativePath: 'loop/escape.txt',
+    }, signal())).rejects.toMatchObject({ code: 'writing/document-unreadable' })
     await expect(ctx.patentWriting.exportDocument(seeder.matterId, {
       resourceId: seeded.resourceId,
       revisionId: null,
@@ -1659,6 +1682,79 @@ describe('PatentWritingService exact export and DOCX extraction', () => {
       revisionId: seeded.revisionId,
       contentDigest: seeded.commitDigest,
     })).rejects.toMatchObject({ code: 'writing/invalid-input' })
+    await expect(writeDocumentExport({
+      workspaceRoot: join(seeder.workspace, 'missing-root'),
+      relativePath: 'out.txt',
+      content: '根目录',
+      format: 'txt',
+      resourceId: seeded.resourceId,
+      revisionId: seeded.revisionId,
+      contentDigest: seeded.commitDigest,
+    })).rejects.toMatchObject({ code: 'writing/document-unreadable' })
+    const aborted = new AbortController()
+    aborted.abort()
+    await expect(writeDocumentExport({
+      workspaceRoot: seeder.workspace,
+      relativePath: 'exports/aborted.txt',
+      content: '取消',
+      format: 'txt',
+      resourceId: seeded.resourceId,
+      revisionId: seeded.revisionId,
+      contentDigest: seeded.commitDigest,
+      signal: aborted.signal,
+    })).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('preserves UTF-8 BOM and exact revision metadata through export, snapshots, and restore', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('BOM')
+    const content = '\uFEFF第一版'
+    const bytes = encoder.encode(content)
+    const digest = ctx.patentCase.digestContent(bytes)
+    const seeded = await seeder.seedDocument({
+      projectId,
+      relativePath: 'bom.txt',
+      documentType: 'other',
+      content,
+      mediaType: 'text/plain',
+    })
+    const exported = await ctx.patentWriting.exportDocument(seeder.matterId, {
+      resourceId: seeded.resourceId,
+      revisionId: null,
+      format: 'txt',
+      relativePath: 'exports/bom.txt',
+    }, signal())
+    expect(exported).toMatchObject({
+      contentDigest: digest,
+      byteLength: bytes.byteLength,
+    })
+    await expect(readFile(join(seeder.workspace, 'exports', 'bom.txt'))).resolves.toEqual(Buffer.from(bytes))
+    const snapshot = await ctx.patentWriting.createDocumentSnapshot(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000060' as OperationId,
+      resourceId: seeded.resourceId,
+      revisionId: null,
+      name: 'BOM 快照',
+    }, signal())
+    expect(snapshot.snapshot).toMatchObject({
+      mediaType: 'text/plain',
+      byteLength: bytes.byteLength,
+      contentDigest: digest,
+      relativePath: 'bom.txt',
+    })
+    const restored = await ctx.patentWriting.restoreDocumentSnapshotCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000062' as OperationId,
+      resourceId: seeded.resourceId,
+      baseRevisionId: seeded.revisionId,
+      snapshotRecordId: snapshot.snapshot.recordId,
+    }, signal())
+    expect(restored.contentDigest).toBe(digest)
+    const restoredRevision = await ctx.patentWriting.restoreDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000063' as OperationId,
+      resourceId: seeded.resourceId,
+      baseRevisionId: seeded.revisionId,
+      sourceRevisionId: seeded.revisionId,
+    }, signal())
+    expect(restoredRevision.contentDigest).toBe(digest)
   })
 
   it('extracts DOCX text and recoverable problems from committed writing and adopted file resources', async () => {
@@ -1743,6 +1839,7 @@ describe('PatentWritingService exact export and DOCX extraction', () => {
       relativePath: 'oversized.docx',
       mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       bytes: new Uint8Array(2049),
+      metadataByteLength: 1,
     })
     await expect(ctx.patentWriting.extractDocxDocument(seeder.matterId, oversized.resourceId, null, signal()))
       .rejects.toMatchObject({ code: 'writing/document-too-large' })
@@ -1750,8 +1847,10 @@ describe('PatentWritingService exact export and DOCX extraction', () => {
       relativePath: 'limited.docx',
       mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       bytes: docx,
+      metadataByteLength: 1,
     })
     const result = await ctx.patentWriting.extractDocxDocument(seeder.matterId, limited.resourceId, null, signal())
+    expect(result.byteLength).toBe(docx.byteLength)
     expect(result.problems.some(problem => problem.code === 'too-large')).toBe(true)
   })
 })
@@ -1871,7 +1970,7 @@ describe('PatentWritingService named snapshots and local recovery drafts', () =>
       revisionId: seeded.revisionId,
       name: '重放',
     }, signal())
-    expect(replaySnapshot.status).toBe('replayed')
+    expect(replaySnapshot.status).toBe('recorded')
     const duplicateOp = 'operation_0000000000000000000000000000005c' as OperationId
     for (const suffix of ['1', '2']) {
       const begin = await ctx.patentCase.beginOperation(operation(seeder.matterId))
@@ -1894,66 +1993,106 @@ describe('PatentWritingService named snapshots and local recovery drafts', () =>
       revisionId: seeded.revisionId,
       name: '重复',
     }, signal())).rejects.toMatchObject({ code: 'writing/document-unreadable' })
+    const orphanBegin = await ctx.patentCase.beginOperation(operation(seeder.matterId))
+    const orphan = await seeder.host.putCaseRecord(orphanBegin.context, seeder.workspace, record('patent.writing.snapshot', {
+      snapshotId: `snapshot_${orphanBegin.context.operationId.slice('operation_'.length)}`,
+      name: '未提交',
+      resourceId: seeded.resourceId,
+      projectId,
+      revisionId: seeded.revisionId,
+      contentDigest,
+      byteLength: 12,
+      mediaType: 'text/markdown',
+      relativePath: 'snapshot.md',
+      operationId: orphanBegin.context.operationId,
+    }))
+    const listedAfterOrphan = await ctx.patentWriting.listDocumentSnapshots(seeder.matterId, seeded.resourceId, signal())
+    expect(listedAfterOrphan.map(info => info.recordId)).not.toContain(orphan.digest)
+    await expect(ctx.patentWriting.restoreDocumentSnapshotCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000061' as OperationId,
+      resourceId: seeded.resourceId,
+      baseRevisionId: seeded.revisionId,
+      snapshotRecordId: orphan.digest,
+    }, signal())).rejects.toMatchObject({ code: 'writing/document-not-found' })
   })
 
   it('enforces snapshot size and UTF-8 validation during snapshot restore', async () => {
     const { ctx, seeder } = await setup({ documentReadMaxBytes: 1024 })
     const projectId = await seeder.seedProject('快照限制')
-    const seeded = await seeder.seedDocument({
+    const largeBytes = new Uint8Array(1025).fill(0x61)
+    const large = await seeder.seedDocument({
       projectId,
-      relativePath: 'limited.md',
+      relativePath: 'large.md',
       documentType: 'other',
-      content: 'abc',
+      content: largeBytes,
     })
-    const contentDigest = ctx.patentCase.digestContent(new TextEncoder().encode('abc'))
-    const encode = async (content: string) => {
-      const begin = await ctx.patentCase.beginOperation(operation(seeder.matterId))
-      return seeder.host.putCaseRecord(begin.context, seeder.workspace, record('patent.writing.snapshot', {
-        snapshotId: `snapshot_${ctx.patentCase.digestContent(new TextEncoder().encode(content)).slice(7, 39)}`,
-        name: content,
-        resourceId: seeded.resourceId,
+    const invalidBytes = new Uint8Array([0xff, 0xfe])
+    const invalid = await seeder.seedDocument({
+      projectId,
+      relativePath: 'invalid.md',
+      documentType: 'other',
+      content: invalidBytes,
+    })
+    const commitSnapshot = async (input: {
+      readonly name: string
+      readonly resourceId: ResourceId
+      readonly revisionId: RevisionId
+      readonly relativePath: string
+      readonly contentDigest: Digest
+      readonly byteLength: number
+      readonly parentCommitId: Digest
+    }): Promise<Digest> => {
+      const begin = await ctx.patentCase.beginOperation(operation(seeder.matterId, projectId))
+      const written = await seeder.host.putCaseRecord(begin.context, seeder.workspace, record('patent.writing.snapshot', {
+        snapshotId: `snapshot_${begin.context.operationId.slice('operation_'.length)}`,
+        name: input.name,
+        resourceId: input.resourceId,
         projectId,
-        revisionId: seeded.revisionId,
-        contentDigest: content === 'abc' ? contentDigest : seeded.commitDigest,
-        byteLength: content === 'abc' ? 1025 : 2,
+        revisionId: input.revisionId,
+        contentDigest: input.contentDigest,
+        byteLength: input.byteLength,
         mediaType: 'text/markdown',
-        relativePath: 'limited.md',
-        operationId: operation(seeder.matterId).operationId,
+        relativePath: input.relativePath,
+        operationId: begin.context.operationId,
       }))
+      await seeder.host.publishCaseCommit(begin.context, seeder.workspace, record('case.commit', {
+        operationId: begin.context.operationId,
+        parentCommitIds: [input.parentCommitId],
+        revisions: [],
+        recordRefs: [written.digest],
+        restrictionGeneration: 0,
+      }))
+      return written.digest
     }
-    const tooLarge = await encode('abc')
+    const tooLarge = await commitSnapshot({
+      name: '过大',
+      resourceId: large.resourceId,
+      revisionId: large.revisionId,
+      relativePath: 'large.md',
+      contentDigest: ctx.patentCase.digestContent(largeBytes),
+      byteLength: largeBytes.byteLength,
+      parentCommitId: invalid.commitDigest,
+    })
     await expect(ctx.patentWriting.restoreDocumentSnapshotCandidate(seeder.matterId, {
       operationId: 'operation_0000000000000000000000000000005d' as OperationId,
-      resourceId: seeded.resourceId,
-      baseRevisionId: seeded.revisionId,
-      snapshotRecordId: tooLarge.digest,
+      resourceId: large.resourceId,
+      baseRevisionId: large.revisionId,
+      snapshotRecordId: tooLarge,
     }, signal())).rejects.toMatchObject({ code: 'writing/document-too-large' })
-    const invalidObject = await (async () => {
-      const begin = await ctx.patentCase.beginOperation(operation(seeder.matterId))
-      return seeder.host.putCaseObject(begin.context, seeder.workspace, new Uint8Array([0xff, 0xfe]))
-    })()
-    const invalidSnapshot = await (async () => {
-      const begin = await ctx.patentCase.beginOperation(operation(seeder.matterId))
-      const before = await ctx.patentCase.readCaseProjection(seeder.workspace, seeder.matterId)
-      expect(before).toBeDefined()
-      return seeder.host.putCaseRecord(begin.context, seeder.workspace, record('patent.writing.snapshot', {
-        snapshotId: 'snapshot_ffffffffffffffffffffffffffffffff',
-        name: '坏编码',
-        resourceId: seeded.resourceId,
-        projectId,
-        revisionId: seeded.revisionId,
-        contentDigest: invalidObject.digest,
-        byteLength: 2,
-        mediaType: 'text/markdown',
-        relativePath: 'limited.md',
-        operationId: 'operation_0000000000000000000000000000005e' as OperationId,
-      }))
-    })()
+    const invalidSnapshot = await commitSnapshot({
+      name: '坏编码',
+      resourceId: invalid.resourceId,
+      revisionId: invalid.revisionId,
+      relativePath: 'invalid.md',
+      contentDigest: ctx.patentCase.digestContent(invalidBytes),
+      byteLength: invalidBytes.byteLength,
+      parentCommitId: invalid.commitDigest,
+    })
     await expect(ctx.patentWriting.restoreDocumentSnapshotCandidate(seeder.matterId, {
       operationId: 'operation_0000000000000000000000000000005f' as OperationId,
-      resourceId: seeded.resourceId,
-      baseRevisionId: seeded.revisionId,
-      snapshotRecordId: invalidSnapshot.digest,
+      resourceId: invalid.resourceId,
+      baseRevisionId: invalid.revisionId,
+      snapshotRecordId: invalidSnapshot,
     }, signal())).rejects.toMatchObject({ code: 'writing/document-unreadable' })
   })
 
@@ -2155,6 +2294,35 @@ describe('PatentWritingService named snapshots and local recovery drafts', () =>
       .filter(name => name.endsWith('.json'))
     expect(files).toHaveLength(1)
     const filePath = join(ctx.patentCase.config.deviceRoot, 'writing-recovery', files[0] as string)
+    const storedText = await readFile(filePath, 'utf8')
+    await writeFile(filePath, storedText.replace(/"contentDigest":"sha256:[0-9a-f]{64}"/u, `"contentDigest":"sha256:${'0'.repeat(64)}"`))
+    await expect(readDraft(options('user-a'), seeder.matterId, scope)).rejects
+      .toMatchObject({ code: 'writing/document-unreadable' })
+    await writeFile(filePath, storedText.replace('"editorInstanceId":"editor-1"', '"editorInstanceId":"editor-2"'))
+    await expect(readDraft(options('user-a'), seeder.matterId, scope)).rejects
+      .toMatchObject({ code: 'writing/document-unreadable' })
+    await writeFile(filePath, storedText)
+    await expect(readDraft(options('user-a'), seeder.matterId, scope)).resolves.toMatchObject({ content: '甲' })
+    let checks = 0
+    const abortingSignal = {
+      get aborted() { return checks >= 3 },
+      throwIfAborted() {
+        checks += 1
+        if (checks >= 3) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+      },
+    } as never
+    await expect(writeDraft(options('user-a'), seeder.matterId, {
+      ...scope,
+      editorInstanceId: 'editor-abort',
+      editSequence: 1,
+      content: '取消',
+    }, abortingSignal)).rejects.toMatchObject({ name: 'AbortError' })
+    const aborted = new AbortController()
+    aborted.abort()
+    await expect(readDraft(options('user-a'), seeder.matterId, scope, aborted.signal)).rejects
+      .toMatchObject({ name: 'AbortError' })
+    await expect(clearDraft(options('user-a'), seeder.matterId, scope, aborted.signal)).rejects
+      .toMatchObject({ name: 'AbortError' })
     await writeFile(filePath, '{bad json')
     await expect(readDraft(options('user-a'), seeder.matterId, scope)).rejects
       .toMatchObject({ code: 'writing/document-unreadable' })
@@ -2168,11 +2336,72 @@ describe('PatentWritingService named snapshots and local recovery drafts', () =>
     await expect(clearDraft(options('user-a'), seeder.matterId, scope)).rejects
       .toMatchObject({ code: 'writing/document-unreadable' })
     await expect(clearDraft(options('user-b'), seeder.matterId, scope)).resolves.toEqual({ cleared: false })
+    const recoveryRoot = join(ctx.patentCase.config.deviceRoot, 'writing-recovery')
+    await chmod(recoveryRoot, 0o500)
+    try {
+      await expect(writeDraft(options('user-locked'), seeder.matterId, {
+        ...scope,
+        editorInstanceId: 'editor-locked',
+        editSequence: 1,
+        content: '锁定',
+      })).rejects.toMatchObject({ code: 'writing/document-unreadable' })
+    } finally {
+      await chmod(recoveryRoot, 0o700)
+    }
     await expect(writeDraft(options('user-a'), 'matter_bad' as MatterId, { ...scope, editSequence: 1, content: 'x' }))
       .rejects.toMatchObject({ code: 'writing/invalid-input' })
     await expect(readDraft(options('user-a'), 'matter_bad' as MatterId, scope))
       .rejects.toMatchObject({ code: 'writing/invalid-input' })
     await expect(clearDraft(options('user-a'), 'matter_bad' as MatterId, scope))
       .rejects.toMatchObject({ code: 'writing/invalid-input' })
+  })
+
+  it('does not apply a canceled recovery write queued behind another matter operation', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('取消恢复稿')
+    const seeded = await seeder.seedDocument({
+      projectId,
+      relativePath: 'cancel-recovery.md',
+      documentType: 'other',
+      content: '基准',
+    })
+    const created = await ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000070' as OperationId,
+      projectId,
+      relativePath: 'cancel-target.md',
+      documentType: 'other',
+      content: '采纳',
+    }, signal())
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let entered!: () => void
+    const enteredPromise = new Promise<void>((resolve) => { entered = resolve })
+    const originalReadObject = ctx.patentCase.readCaseObject.bind(ctx.patentCase)
+    vi.spyOn(ctx.patentCase, 'readCaseObject').mockImplementationOnce(async (...args) => {
+      entered()
+      await gate
+      return originalReadObject(...args)
+    })
+    const adopting = ctx.patentWriting.adoptDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000071' as OperationId,
+      candidateId: created.candidateId,
+    }, signal())
+    await enteredPromise
+    const controller = new AbortController()
+    const scope = {
+      resourceId: seeded.resourceId,
+      baseRevisionId: seeded.revisionId,
+      editorInstanceId: 'editor-queued',
+    }
+    const queued = ctx.patentWriting.writeRecoveryDraft(seeder.matterId, {
+      ...scope,
+      editSequence: 1,
+      content: '不应写入',
+    }, controller.signal)
+    controller.abort()
+    release()
+    await adopting
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(ctx.patentWriting.readRecoveryDraft(seeder.matterId, scope, signal())).resolves.toBeNull()
   })
 })

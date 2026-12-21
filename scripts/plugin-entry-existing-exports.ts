@@ -192,7 +192,10 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   ],
   '@deepseek-ai/dsh-patent-filing': [
     'DEFAULT_ENGINE_TIMEOUT_MS', 'DEFAULT_OUTPUT_DIR', 'PRIMARY_RUNTIME_REL', 'SPEC_FILENAME', 'TEMPLATE_FILENAME',
-    'assertSafeOutputName', 'buildFiling', 'contentFromDraft', 'createBuildPatentFilingTool',
+    'assertSafeOutputName', 'buildFiling',
+    // composeFiling：2026-12-21 领域所有者审阅确认的专业成文核心入口，供受管案件适配器复用，不复制成文与验收逻辑。
+    'composeFiling',
+    'contentFromDraft', 'createBuildPatentFilingTool',
     'createVerifyPatentFilingTool', 'defaultSpecPath', 'defaultTemplatePath', 'fileFingerprint', 'findPython',
     // filingTextsFromDraft：2026-11-27 领域所有者确认的例外（#964）——交付门禁与形式预检
     // 共用 contentFromDraft 同源的规范文本投影，与 contentFromDraft 同模块同形态。

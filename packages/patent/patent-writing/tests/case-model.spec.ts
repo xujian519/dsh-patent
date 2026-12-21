@@ -918,6 +918,16 @@ describe('ManagedWritingSnapshot candidate adoption and commit heads', () => {
 
 
 describe('Managed writing snapshots module', () => {
+  function snapshotCommit(operationId: OperationId, recordRefs: readonly Digest[]): CaseRecord {
+    return record('case.commit', {
+      operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs,
+      restrictionGeneration: 0,
+    })
+  }
+
   it('rejects invalid snapshot states and bodies', () => {
     const parts = documentParts('1')
     const invalidState: RecordProjection = {
@@ -932,44 +942,107 @@ describe('Managed writing snapshots module', () => {
     expect(caught(() => snapshotInfoFromState(wrongKind))).toMatchObject({ code: 'writing/document-unreadable' })
     const badBody = valid(digestOf('3'), record(SNAPSHOT_RECORD_KIND, { bad: true }))
     expect(caught(() => snapshotInfoFromState(badBody))).toMatchObject({ code: 'writing/document-unreadable' })
+    const commitId = digestOf('a')
     const snap = new ManagedWritingSnapshot(matterId, projection({
       resources: [parts.resource],
-      records: [badBody],
+      records: [
+        badBody,
+        valid(commitId, snapshotCommit(operationIdOf('1'), [digestOf('3')])),
+      ],
+      commits: [{ recordId: commitId, status: 'ready', issues: [] }],
     }))
     expect(caught(() => listSnapshotsForResource(snap, resourceIdOf('9')))).toMatchObject({ code: 'writing/document-not-found' })
     expect(caught(() => resolveSnapshotRecord(snap, digestOf('9')))).toMatchObject({ code: 'writing/document-not-found' })
     expect(caught(() => resolveSnapshotRecord(snap, digestOf('3')))).toMatchObject({ code: 'writing/document-unreadable' })
+    const missingResourceId = digestOf('7')
+    const missingResource = new ManagedWritingSnapshot(matterId, projection({
+      resources: [parts.resource],
+      records: [
+        valid(missingResourceId, record(SNAPSHOT_RECORD_KIND, {
+          snapshotId: 'snapshot_00000000000000000000000000000007',
+          name: '缺失资源',
+          resourceId: resourceIdOf('9'),
+          projectId: parts.projectId,
+          revisionId: parts.revisionId,
+          contentDigest: digestOf('b1'),
+          byteLength: 1,
+          mediaType: 'text/markdown',
+          relativePath: '1.md',
+          operationId: operationIdOf('1'),
+        })),
+        valid(commitId, snapshotCommit(operationIdOf('1'), [missingResourceId])),
+      ],
+      commits: [{ recordId: commitId, status: 'ready', issues: [] }],
+    }))
+    expect(caught(() => resolveSnapshotRecord(missingResource, missingResourceId)))
+      .toMatchObject({ code: 'writing/document-not-found' })
   })
 
-  it('sorts snapshots by creation time, name, then record identity and resolves valid records', () => {
+  it('sorts committed snapshots by creation time, name, then record identity and rejects orphans or mismatched metadata', () => {
     const parts = documentParts('1')
-    const snapshotBody = (snapshotId: string, name: string) => ({
+    const capturedDigest = digestOf('b1')
+    const snapshotBody = (snapshotId: string, name: string, overrides: Record<string, unknown> = {}) => ({
       snapshotId,
       name,
       resourceId: parts.resourceId,
-      projectId: 'project_00000000000000000000000000000001' as ProjectId,
+      projectId: parts.projectId,
       revisionId: parts.revisionId,
-      contentDigest: digestOf('d'),
-      byteLength: 4,
+      contentDigest: capturedDigest,
+      byteLength: 1,
       mediaType: 'text/markdown',
       relativePath: '1.md',
       operationId: operationIdOf('1'),
+      ...overrides,
     })
+    const readyCommitId = digestOf('a')
+    const waitingCommitId = digestOf('b')
+    const orphanId = digestOf('5')
     const records = [
+      parts.metadataState,
+      parts.revisionState,
       valid(digestOf('1'), record(SNAPSHOT_RECORD_KIND, snapshotBody('snapshot_00000000000000000000000000000001', 'b'))),
       valid(digestOf('2'), record(SNAPSHOT_RECORD_KIND, snapshotBody('snapshot_00000000000000000000000000000002', 'a'))),
       valid(digestOf('3'), record(SNAPSHOT_RECORD_KIND, snapshotBody('snapshot_00000000000000000000000000000003', 'a'))),
-      valid(digestOf('4'), record(SNAPSHOT_RECORD_KIND, {
-        ...snapshotBody('snapshot_00000000000000000000000000000004', 'z'),
-        resourceId: resourceIdOf('2'),
-      })),
+      valid(digestOf('4'), record(SNAPSHOT_RECORD_KIND, snapshotBody(
+        'snapshot_00000000000000000000000000000004',
+        'z',
+        { resourceId: resourceIdOf('2') },
+      ))),
+      valid(orphanId, record(SNAPSHOT_RECORD_KIND, snapshotBody(
+        'snapshot_00000000000000000000000000000005',
+        'orphan',
+      ))),
+      valid(readyCommitId, snapshotCommit(operationIdOf('8'), [digestOf('1'), digestOf('2'), digestOf('3'), digestOf('4')])),
+      valid(waitingCommitId, snapshotCommit(operationIdOf('9'), [orphanId])),
     ]
     const snap = new ManagedWritingSnapshot(matterId, projection({
       resources: [parts.resource],
       records,
+      commits: [
+        { recordId: readyCommitId, status: 'ready', issues: [] },
+        { recordId: waitingCommitId, status: 'waiting', issues: [] },
+      ],
     }))
     expect(listSnapshotsForResource(snap, parts.resourceId).map(info => info.recordId))
       .toEqual([digestOf('2'), digestOf('3'), digestOf('1')])
-    expect(resolveSnapshotRecord(snap, digestOf('1'))).toMatchObject({ name: 'b', projectId: 'project_00000000000000000000000000000001' })
+    expect(listSnapshotsForResource(snap, parts.resourceId).map(info => info.recordId)).not.toContain(orphanId)
+    expect(resolveSnapshotRecord(snap, digestOf('1'))).toMatchObject({ name: 'b', projectId: parts.projectId })
+    expect(caught(() => resolveSnapshotRecord(snap, orphanId))).toMatchObject({ code: 'writing/document-not-found' })
+    const mismatched = new ManagedWritingSnapshot(matterId, projection({
+      resources: [parts.resource],
+      records: [
+        parts.metadataState,
+        parts.revisionState,
+        valid(digestOf('6'), record(SNAPSHOT_RECORD_KIND, snapshotBody(
+          'snapshot_00000000000000000000000000000006',
+          'mismatch',
+          { contentDigest: digestOf('f') },
+        ))),
+        valid(readyCommitId, snapshotCommit(operationIdOf('8'), [digestOf('6')])),
+      ],
+      commits: [{ recordId: readyCommitId, status: 'ready', issues: [] }],
+    }))
+    expect(caught(() => resolveSnapshotRecord(mismatched, digestOf('6'))))
+      .toMatchObject({ code: 'writing/document-unreadable' })
   })
 })

@@ -1121,6 +1121,7 @@ export async function composeFiling(
 ): Promise<ComposedFiling> {
   const profile = input.deliveryProfile
   const content = validateContent(input.content)
+  assertSafeOutputName(input.outputStem)
   if (input.captionInImage !== undefined && input.captionInImage.length !== content.figures.length) {
     throw new PatentFilingError(
       `captionInImage 有 ${String(input.captionInImage.length)} 项，附图有 ${String(content.figures.length)} 张：两数组长度必须一致`,

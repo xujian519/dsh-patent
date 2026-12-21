@@ -104,7 +104,21 @@ function draftPath(
   return join(root, principal, profile, matterId, projectId, scope.resourceId, scope.baseRevisionId, `${editor}.json`)
 }
 
-function parseDraft(text: string, label: string): WritingRecoveryDraft {
+interface ExpectedDraftScope {
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+  readonly resourceId: ResourceId
+  readonly baseRevisionId: RevisionId
+  readonly profileId: string
+  readonly editorInstanceId: string
+}
+
+function parseDraft(
+  options: RecoveryDraftStoreOptions,
+  text: string,
+  label: string,
+  expected: ExpectedDraftScope,
+): WritingRecoveryDraft {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -114,6 +128,28 @@ function parseDraft(text: string, label: string): WritingRecoveryDraft {
   const parsed = storedDraftSchema.safeParse(raw)
   if (!parsed.success) {
     throw writingError('writing/document-unreadable', `恢复稿 ${label} 字段无效`, { cause: parsed.error })
+  }
+  const storedScope = JSON.stringify([
+    parsed.data.matterId,
+    parsed.data.projectId,
+    parsed.data.resourceId,
+    parsed.data.baseRevisionId,
+    parsed.data.profileId,
+    parsed.data.editorInstanceId,
+  ])
+  const expectedScope = JSON.stringify([
+    expected.matterId,
+    expected.projectId,
+    expected.resourceId,
+    expected.baseRevisionId,
+    expected.profileId,
+    expected.editorInstanceId,
+  ])
+  if (storedScope !== expectedScope) {
+    throw writingError('writing/document-unreadable', `恢复稿 ${label} 范围与请求不一致`)
+  }
+  if (parsed.data.contentDigest !== options.patentCase.digestContent(encoder.encode(parsed.data.content))) {
+    throw writingError('writing/document-unreadable', `恢复稿 ${label} 内容摘要与正文不一致`)
   }
   return {
     matterId: parsed.data.matterId,
@@ -138,7 +174,11 @@ async function resolveDocumentProject(
   return snapshot.resolveDocumentById(scope.resourceId, scope.baseRevisionId).projectId
 }
 
-async function readStoredDraft(path: string): Promise<WritingRecoveryDraft | undefined> {
+async function readStoredDraft(
+  options: RecoveryDraftStoreOptions,
+  path: string,
+  expected: ExpectedDraftScope,
+): Promise<WritingRecoveryDraft | undefined> {
   let text: string
   try {
     text = await readFile(path, 'utf8')
@@ -146,7 +186,15 @@ async function readStoredDraft(path: string): Promise<WritingRecoveryDraft | und
     if (isENOENT(error)) return undefined
     throw writingError('writing/document-unreadable', '无法读取本机恢复稿', { cause: error })
   }
-  return parseDraft(text, path)
+  return parseDraft(options, text, path, expected)
+}
+
+async function discardTemporaryFile(path: string): Promise<void> {
+  try {
+    await rm(path, { force: true })
+  } catch (_cleanupFailed) {
+    // A leftover temporary recovery file is not referenced by the committed draft path.
+  }
 }
 
 /**
@@ -154,12 +202,14 @@ async function readStoredDraft(path: string): Promise<WritingRecoveryDraft | und
  * @param options - Case service, workspace, principal, byte limit, and clock dependencies.
  * @param matterId - Managed case identity.
  * @param request - Draft scope, edit sequence, and current editor text.
+ * @param signal - Optional cancellation signal checked before every durable write.
  * @returns Whether the draft was applied and the retained draft.
  */
 export async function writeRecoveryDraft(
   options: RecoveryDraftStoreOptions,
   matterId: MatterId,
   request: WriteRecoveryDraftRequest,
+  signal?: AbortSignal,
 ): Promise<WriteRecoveryDraftResult> {
   if (!matterIdSchema.safeParse(matterId).success) {
     throw writingError('writing/invalid-input', `matterId 无效：${matterId}`)
@@ -168,6 +218,7 @@ export async function writeRecoveryDraft(
   if (!parsed.success) {
     throw writingError('writing/invalid-input', `恢复稿参数无效：${parsed.error.issues.map(issue => issue.message).join('；')}`)
   }
+  signal?.throwIfAborted()
   const scope = {
     resourceId: parsed.data.resourceId,
     baseRevisionId: parsed.data.baseRevisionId,
@@ -180,7 +231,8 @@ export async function writeRecoveryDraft(
   }
   const projectId = await resolveDocumentProject(options, matterId, scope)
   const path = draftPath(options, matterId, projectId, scope)
-  const existing = await readStoredDraft(path)
+  const expected: ExpectedDraftScope = { matterId, projectId, ...scope }
+  const existing = await readStoredDraft(options, path, expected)
   if (existing !== undefined && existing.editSequence >= parsed.data.editSequence) {
     return { status: 'ignored', draft: existing }
   }
@@ -196,10 +248,19 @@ export async function writeRecoveryDraft(
     contentDigest: options.patentCase.digestContent(bytes),
     updatedAt: (options.now?.() ?? new Date()).toISOString(),
   }
-  await mkdir(dirname(path), { recursive: true })
   const temporary = `${path}.${randomBytes(8).toString('hex')}.tmp`
-  await writeFile(temporary, JSON.stringify({ version: 1, ...draft }), 'utf8')
-  await rename(temporary, path)
+  signal?.throwIfAborted()
+  try {
+    await mkdir(dirname(path), { recursive: true })
+    signal?.throwIfAborted()
+    await writeFile(temporary, JSON.stringify({ version: 1, ...draft }), 'utf8')
+    signal?.throwIfAborted()
+    await rename(temporary, path)
+  } catch (error) {
+    await discardTemporaryFile(temporary)
+    if (signal?.aborted === true) signal.throwIfAborted()
+    throw writingError('writing/document-unreadable', '无法写入本机恢复稿', { cause: error })
+  }
   return { status: 'applied', draft }
 }
 
@@ -208,20 +269,24 @@ export async function writeRecoveryDraft(
  * @param options - Case service, workspace, principal, byte limit, and clock dependencies.
  * @param matterId - Managed case identity.
  * @param scope - Resource, base revision, editor instance, and optional profile.
+ * @param signal - Optional cancellation signal checked before reading the draft.
  * @returns Stored draft, or `null` when none exists.
  */
 export async function readRecoveryDraft(
   options: RecoveryDraftStoreOptions,
   matterId: MatterId,
   scope: RecoveryDraftScope,
+  signal?: AbortSignal,
 ): Promise<WritingRecoveryDraft | null> {
   if (!matterIdSchema.safeParse(matterId).success) {
     throw writingError('writing/invalid-input', `matterId 无效：${matterId}`)
   }
+  signal?.throwIfAborted()
   const parsed = parseScope(scope)
   const projectId = await resolveDocumentProject(options, matterId, parsed)
   const path = draftPath(options, matterId, projectId, parsed)
-  const draft = await readStoredDraft(path)
+  signal?.throwIfAborted()
+  const draft = await readStoredDraft(options, path, { matterId, projectId, ...parsed })
   return draft === undefined ? null : draft
 }
 
@@ -230,19 +295,23 @@ export async function readRecoveryDraft(
  * @param options - Case service, workspace, principal, byte limit, and clock dependencies.
  * @param matterId - Managed case identity.
  * @param scope - Resource, base revision, editor instance, and optional profile.
+ * @param signal - Optional cancellation signal checked before deleting the draft.
  * @returns Whether a stored draft was removed.
  */
 export async function clearRecoveryDraft(
   options: RecoveryDraftStoreOptions,
   matterId: MatterId,
   scope: RecoveryDraftScope,
+  signal?: AbortSignal,
 ): Promise<ClearRecoveryDraftResult> {
   if (!matterIdSchema.safeParse(matterId).success) {
     throw writingError('writing/invalid-input', `matterId 无效：${matterId}`)
   }
+  signal?.throwIfAborted()
   const parsed = parseScope(scope)
   const projectId = await resolveDocumentProject(options, matterId, parsed)
   const path = draftPath(options, matterId, projectId, parsed)
+  signal?.throwIfAborted()
   try {
     await rm(path)
     return { cleared: true }

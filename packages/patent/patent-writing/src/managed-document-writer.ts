@@ -605,7 +605,7 @@ export class ManagedDocumentWriter {
       materializeRelativePath,
     )
     return {
-      status: started.status === 'replayed' ? 'replayed' : 'committed',
+      status: 'committed',
       candidateId: fresh.candidateId,
       commitId: published.digest,
       resourceId: fresh.target.resourceId,

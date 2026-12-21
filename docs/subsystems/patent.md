@@ -890,7 +890,7 @@ Typert Remote host service exposing committed writing documents and PDF material
 @Remote({ name: 'saveDocumentCandidate', resources: { 'patent-matter': matterId => matterId } }) saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
 
 /**
- * List committed text revisions of one document, newest first.
+ * List committed text revisions of one document, oldest first.
  * @param matterId - Managed case identity.
  * @param resourceId - Document resource identity.
  * @param signal - Call cancellation signal.

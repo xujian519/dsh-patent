@@ -37,6 +37,7 @@ export {
   DEFAULT_OUTPUT_DIR,
   assertSafeOutputName,
   buildFiling,
+  composeFiling,
   fileFingerprint,
   resolveOutputDir,
   verifyFiling,

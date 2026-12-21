@@ -6,7 +6,7 @@
 import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Digest, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
-import { isEEXIST } from '@deepseek-ai/dsh-value'
+import { isEEXIST, isENOENT } from '@deepseek-ai/dsh-value'
 import { writingError } from './errors.ts'
 import type { DocumentExportFormat, ExportedDocumentResult } from './types.ts'
 
@@ -26,6 +26,8 @@ export interface WriteDocumentExportInput {
   readonly revisionId: RevisionId
   /** Verified digest of the exported bytes. */
   readonly contentDigest: Digest
+  /** Call cancellation signal checked before every durable filesystem write. */
+  readonly signal?: AbortSignal
 }
 
 function escapesRoot(root: string, target: string): boolean {
@@ -35,13 +37,50 @@ function escapesRoot(root: string, target: string): boolean {
   return lexicalEscape || isAbsolute(rel)
 }
 
+function isReservedPackagePath(relativePath: string): boolean {
+  return relativePath.split('/').some(segment => segment.toLowerCase() === '_patent-case')
+}
+
+async function realpathOrWritingError(path: string, label: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch (error) {
+    throw writingError('writing/document-unreadable', `${label}：${path}`, { cause: error })
+  }
+}
+
+async function assertExistingDirectoryWithinRoot(
+  realRoot: string,
+  directory: string,
+  relativePath: string,
+): Promise<void> {
+  let probe = directory
+  while (true) {
+    let existing: string | undefined
+    try {
+      existing = await realpath(probe)
+    } catch (error) {
+      if (!isENOENT(error)) {
+        throw writingError('writing/document-unreadable', `无法解析导出目录 ${relativePath}`, { cause: error })
+      }
+    }
+    if (existing !== undefined) {
+      if (escapesRoot(realRoot, existing)) {
+        throw writingError('writing/invalid-input', `导出目录符号链接越出工作目录：${relativePath}`)
+      }
+      return
+    }
+    probe = dirname(probe)
+  }
+}
+
 /**
  * Write exact committed text to a new workspace file without replacing any existing path.
  * @param input - Authorized workspace, validated destination, and exact revision text.
  * @returns Export identity and written byte length.
  */
 export async function writeDocumentExport(input: WriteDocumentExportInput): Promise<ExportedDocumentResult> {
-  if (input.relativePath === '_patent-case' || input.relativePath.startsWith('_patent-case/')) {
+  if (isReservedPackagePath(input.relativePath)) {
     throw writingError('writing/invalid-input', `导出路径不得指向案件包内部：${input.relativePath}`)
   }
   const root = resolve(input.workspaceRoot)
@@ -49,16 +88,17 @@ export async function writeDocumentExport(input: WriteDocumentExportInput): Prom
   if (target === root || escapesRoot(root, target)) {
     throw writingError('writing/invalid-input', `导出路径越出工作目录：${input.relativePath}`)
   }
+  input.signal?.throwIfAborted()
+  const realRoot = await realpathOrWritingError(root, '无法解析工作目录')
+  const directory = dirname(target)
+  await assertExistingDirectoryWithinRoot(realRoot, directory, input.relativePath)
   try {
-    await mkdir(dirname(target), { recursive: true })
+    await mkdir(directory, { recursive: true })
   } catch (error) {
     throw writingError('writing/document-unreadable', `无法准备导出目录 ${input.relativePath}`, { cause: error })
   }
-  const realRoot = await realpath(root)
-  const realDirectory = await realpath(dirname(target))
-  if (escapesRoot(realRoot, realDirectory)) {
-    throw writingError('writing/invalid-input', `导出目录符号链接越出工作目录：${input.relativePath}`)
-  }
+  await assertExistingDirectoryWithinRoot(realRoot, directory, input.relativePath)
+  input.signal?.throwIfAborted()
   try {
     await writeFile(target, input.content, { encoding: 'utf8', flag: 'wx' })
   } catch (error) {

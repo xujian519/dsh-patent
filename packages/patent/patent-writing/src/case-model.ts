@@ -388,8 +388,8 @@ export class ManagedWritingSnapshot {
       resourceId,
       revisionId: resolved.revisionId,
       relativePath: resolved.metadata.relativePath,
-      mediaType: resolved.metadata.mediaType,
-      byteLength: resolved.metadata.byteLength,
+      mediaType: resolved.revision.body.mediaType,
+      byteLength: resolved.revision.body.byteLength,
       contentDigest: resolved.revision.body.snapshotDigest,
     }
   }

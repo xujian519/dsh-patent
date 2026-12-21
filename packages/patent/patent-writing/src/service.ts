@@ -362,7 +362,7 @@ export class PatentWritingService extends TypertRemoteService {
       )
       let content: string
       try {
-        content = new TextDecoder('utf-8', { fatal: true }).decode(revision.bytes)
+        content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(revision.bytes)
       } catch (error) {
         throw writingError('writing/document-unreadable', `文稿 ${resourceId} 内容不是有效的 UTF-8 文本`, { cause: error })
       }
@@ -521,7 +521,7 @@ export class PatentWritingService extends TypertRemoteService {
   }
 
   /**
-   * List committed text revisions of one document, newest first.
+   * List committed text revisions of one document, oldest first.
    * @param matterId - Managed case identity.
    * @param resourceId - Document resource identity.
    * @param signal - Call cancellation signal.
@@ -646,7 +646,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(this.recoveryOptions(), matterId, request))
+      return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(this.recoveryOptions(), matterId, request, signal))
     })
   }
 
@@ -666,7 +666,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      return readLocalRecoveryDraft(this.recoveryOptions(), matterId, scope)
+      return readLocalRecoveryDraft(this.recoveryOptions(), matterId, scope, signal)
     })
   }
 
@@ -686,7 +686,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(this.recoveryOptions(), matterId, scope))
+      return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(this.recoveryOptions(), matterId, scope, signal))
     })
   }
 
@@ -786,7 +786,7 @@ export class PatentWritingService extends TypertRemoteService {
         )
         let content: string
         try {
-          content = new TextDecoder('utf-8', { fatal: true }).decode(object.bytes)
+          content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(object.bytes)
         } catch (error) {
           throw writingError('writing/document-unreadable', `快照 ${request.snapshotRecordId} 内容不是有效的 UTF-8 文本`, { cause: error })
         }
@@ -834,6 +834,7 @@ export class PatentWritingService extends TypertRemoteService {
         resourceId: document.resourceId,
         revisionId: document.revisionId,
         contentDigest: document.contentDigest,
+        signal,
       })
     })
   }

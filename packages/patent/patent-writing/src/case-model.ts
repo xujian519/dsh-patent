@@ -307,6 +307,20 @@ export class ManagedWritingSnapshot {
   }
 
   /**
+   * Resolve one committed document resource by identity to the requested revision or its unique head.
+   * @param resourceId - Document resource identity.
+   * @param revisionId - Exact revision, or `null` for the unique committed head.
+   * @returns Resolved document metadata and revision.
+   */
+  resolveDocumentById(resourceId: ResourceId, revisionId: RevisionId | null): ResolvedWritingDocument {
+    const resource = this.documentResource(resourceId)
+    if (resource === undefined) {
+      throw new PatentWritingError('WRITING_DOCUMENT_NOT_FOUND', `案件 ${this.matterId} 不存在文稿 ${resourceId}`)
+    }
+    return this.resolveDocument(resource, revisionId)
+  }
+
+  /**
    * List every committed writing document sorted by path and resource identity.
    * @returns Document metadata with single committed heads.
    */
@@ -368,6 +382,37 @@ export class ManagedWritingSnapshot {
       if (!titles.has(parsed.data.projectId)) titles.set(parsed.data.projectId, parsed.data.title)
     }
     return titles
+  }
+
+  /**
+   * Collect project identities declared by project records or referenced by project-scoped resources.
+   * @returns Project identities visible in the committed case state.
+   */
+  knownProjectIds(): ReadonlySet<ProjectId> {
+    const ids = new Set<ProjectId>(this.projectIds())
+    for (const resource of this.projection.resources) {
+      if (resource.scope === 'project' && resource.projectId !== undefined) ids.add(resource.projectId)
+    }
+    return ids
+  }
+
+  /**
+   * Whether any valid document metadata record claims a project path outside one excluded resource.
+   * @param projectId - Project identity.
+   * @param relativePath - Project-relative POSIX path.
+   * @param excludeResourceId - Document resource allowed to own the path.
+   * @returns `true` when another committed or staged document metadata record claims the path.
+   */
+  hasDocumentPathConflict(projectId: ProjectId, relativePath: string, excludeResourceId: ResourceId): boolean {
+    for (const state of this.projection.records) {
+      if (state.status !== 'valid' || state.kind !== WRITING_DOCUMENT_RECORD_KIND) continue
+      const parsed = documentMetadataSchema.safeParse(state.record.body)
+      if (!parsed.success) continue
+      if (parsed.data.projectId === projectId
+        && parsed.data.relativePath === relativePath
+        && parsed.data.resourceId !== excludeResourceId) return true
+    }
+    return false
   }
 
   private resolveAdoptedFile(resource: ResourceProjection, revisionId: RevisionId | null): ResolvedWritingMaterial {

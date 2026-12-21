@@ -480,6 +480,52 @@ describe('ManagedWritingSnapshot documents', () => {
     expect([...snapshot.projectTitles().entries()]).toEqual([[titledProject, 'First']])
     expect([...snapshot.projectIds()].sort()).toEqual([firstProject, titledProject].sort())
   })
+
+  it('resolves documents by identity, collects known projects, and detects path conflicts', () => {
+    const first = documentParts('1')
+    const snapshot = docSnapshot(first)
+    expect(snapshot.resolveDocumentById(first.resourceId, null)).toMatchObject({
+      revisionId: first.revisionId,
+      metadataRecordId: first.metadataId,
+    })
+    expect(caught(() => snapshot.resolveDocumentById(resourceIdOf('9'), null))).toMatchObject({
+      code: 'WRITING_DOCUMENT_NOT_FOUND',
+    })
+
+    const recordedProject = projectIdOf('2')
+    const shared = fileParts('3')
+    const withProjects = new ManagedWritingSnapshot(matterId, projection({
+      records: [valid(digestOf('7'), record('patent.adoption.project', { projectId: recordedProject }))],
+      resources: [first.resource, shared.resource],
+    }))
+    expect([...withProjects.knownProjectIds()].sort()).toEqual([first.projectId, recordedProject].sort())
+
+    const projectA = projectIdOf('1')
+    const projectB = projectIdOf('9')
+    const excluded = resourceIdOf('a')
+    const metadata = (resourceId: ResourceId, projectId: ProjectId, relativePath: string): CaseRecord =>
+      record(WRITING_DOCUMENT_DOMAIN_TYPE, {
+        resourceId,
+        projectId,
+        relativePath,
+        documentType: 'other',
+        operationId: operationIdOf('1'),
+      })
+    const records = [
+      invalid(digestOf('1'), WRITING_DOCUMENT_DOMAIN_TYPE),
+      valid(digestOf('2'), record('patent.other.record', { ok: true })),
+      valid(digestOf('3'), record(WRITING_DOCUMENT_DOMAIN_TYPE, { bad: true })),
+      valid(digestOf('4'), metadata(resourceIdOf('b'), projectB, 'a.md')),
+      valid(digestOf('5'), metadata(resourceIdOf('b'), projectA, 'b.md')),
+      valid(digestOf('6'), metadata(excluded, projectA, 'a.md')),
+    ]
+    const noConflict = new ManagedWritingSnapshot(matterId, projection({ records }))
+    expect(noConflict.hasDocumentPathConflict(projectA, 'a.md', excluded)).toBe(false)
+    const conflict = new ManagedWritingSnapshot(matterId, projection({
+      records: [...records, valid(digestOf('7'), metadata(resourceIdOf('c'), projectA, 'a.md'))],
+    }))
+    expect(conflict.hasDocumentPathConflict(projectA, 'a.md', excluded)).toBe(true)
+  })
 })
 
 describe('ManagedWritingSnapshot materials', () => {

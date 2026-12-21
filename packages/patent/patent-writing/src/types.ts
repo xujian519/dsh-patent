@@ -16,16 +16,16 @@ import type {
 /** Stable writing-domain failure codes. */
 export type WritingErrorCode =
   | 'WRITING_INVALID_INPUT'
-  | 'WRITING_CASE_NOT_FOUND'
+  | 'WRITING_PROJECT_NOT_FOUND'
   | 'WRITING_DOCUMENT_NOT_FOUND'
   | 'WRITING_DOCUMENT_CONFLICT'
   | 'WRITING_DOCUMENT_UNREADABLE'
+  | 'WRITING_DOCUMENT_TOO_LARGE'
   | 'WRITING_REVISION_STALE'
   | 'WRITING_MATERIAL_NOT_FOUND'
   | 'WRITING_MATERIAL_TOO_LARGE'
   | 'WRITING_MATERIAL_UNREADABLE'
   | 'WRITING_SERVICE_UNAVAILABLE'
-  | 'WRITING_INTERNAL'
 
 /** Recognized document category stored in a document revision's metadata record. */
 export type DocumentType = 'claims' | 'spec' | 'response' | 'other'

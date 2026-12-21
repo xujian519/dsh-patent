@@ -45,16 +45,20 @@ export interface Config {
   materialListLimit?: number
   /** Maximum PDF bytes returned by one material read; default 33554432, minimum 1024. */
   materialReadMaxBytes?: number
+  /** Maximum document bytes returned by one document read; default 16777216, minimum 1024. */
+  documentReadMaxBytes?: number
 }
 
 interface ResolvedConfig {
   readonly workspaceRoot: string
   readonly materialListLimit: number
   readonly materialReadMaxBytes: number
+  readonly documentReadMaxBytes: number
 }
 
 const DEFAULT_MATERIAL_LIST_LIMIT = 200
 const DEFAULT_MATERIAL_READ_MAX_BYTES = 33_554_432
+const DEFAULT_DOCUMENT_READ_MAX_BYTES = 16_777_216
 const WRITING_IMPLEMENTATION_VERSION = '0.3.0'
 
 function resolveConfig(config: Config): ResolvedConfig {
@@ -71,7 +75,11 @@ function resolveConfig(config: Config): ResolvedConfig {
   if (!Number.isInteger(materialReadMaxBytes) || materialReadMaxBytes < 1_024) {
     throw new HarnessError('patent-writing 的 materialReadMaxBytes 必须是不小于 1024 的整数', 'INVALID_CONFIG')
   }
-  return { workspaceRoot, materialListLimit, materialReadMaxBytes }
+  const documentReadMaxBytes = config.documentReadMaxBytes ?? DEFAULT_DOCUMENT_READ_MAX_BYTES
+  if (!Number.isInteger(documentReadMaxBytes) || documentReadMaxBytes < 1_024) {
+    throw new HarnessError('patent-writing 的 documentReadMaxBytes 必须是不小于 1024 的整数', 'INVALID_CONFIG')
+  }
+  return { workspaceRoot, materialListLimit, materialReadMaxBytes, documentReadMaxBytes }
 }
 
 function invalidInput(label: string, value: string): never {
@@ -101,16 +109,18 @@ function assertRevisionId(value: RevisionId): void {
  */
 export class PatentWritingService extends Service {
   static Config: z<Config, Config> = z.object({
-    workspaceRoot: z.string().min(1),
-    materialListLimit: z.natural().min(1).default(DEFAULT_MATERIAL_LIST_LIMIT),
-    materialReadMaxBytes: z.natural().min(1_024).default(DEFAULT_MATERIAL_READ_MAX_BYTES),
+    workspaceRoot: z.string(),
+    materialListLimit: z.number().default(DEFAULT_MATERIAL_LIST_LIMIT),
+    materialReadMaxBytes: z.number().default(DEFAULT_MATERIAL_READ_MAX_BYTES),
+    documentReadMaxBytes: z.number().default(DEFAULT_DOCUMENT_READ_MAX_BYTES),
   })
 
   private readonly config: ResolvedConfig
+  private readonly stagingQueues = new Map<MatterId, Promise<void>>()
 
   /**
    * @param ctx - Host context owning the service lifetime.
-   * @param config - Authorized workspace and bounded material limits.
+   * @param config - Authorized workspace and bounded document and material limits.
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'patentWriting')
@@ -137,6 +147,17 @@ export class PatentWritingService extends Service {
     })
   }
 
+  private enqueueStaging<T>(matterId: MatterId, task: () => Promise<T>): Promise<T> {
+    const previous = this.stagingQueues.get(matterId) ?? Promise.resolve()
+    const current = previous.then(task, task)
+    const settled = current.then(() => undefined, () => undefined)
+    this.stagingQueues.set(matterId, settled)
+    void settled.then(() => {
+      if (this.stagingQueues.get(matterId) === settled) this.stagingQueues.delete(matterId)
+    })
+    return current
+  }
+
   /**
    * List managed cases visible to the current caller in the configured workspace.
    * @param signal - Call cancellation signal.
@@ -160,11 +181,8 @@ export class PatentWritingService extends Service {
     const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
     const documents = snapshot.documents()
     const titles = snapshot.projectTitles()
-    const projectIds = new Set<ProjectId>([...snapshot.projectIds(), ...titles.keys()])
+    const projectIds = new Set<ProjectId>(snapshot.knownProjectIds())
     for (const document of documents) projectIds.add(document.projectId)
-    for (const resource of snapshot.projection.resources) {
-      if (resource.scope === 'project' && resource.projectId !== undefined) projectIds.add(resource.projectId)
-    }
     const projects: WritingProjectInfo[] = [...projectIds].map((projectId) => {
       const title = titles.get(projectId)
       return {
@@ -218,11 +236,15 @@ export class PatentWritingService extends Service {
     assertResourceId(resourceId)
     if (revisionId !== null) assertRevisionId(revisionId)
     const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-    const resource = snapshot.documentResource(resourceId)
-    if (resource === undefined) {
-      throw new PatentWritingError('WRITING_DOCUMENT_NOT_FOUND', `案件 ${matterId} 不存在文稿 ${resourceId}`)
+    const resolved = snapshot.resolveDocumentById(resourceId, revisionId)
+    const declaredBytes = resolved.revision.body.byteLength
+    if (declaredBytes > this.config.documentReadMaxBytes) {
+      throw new PatentWritingError(
+        'WRITING_DOCUMENT_TOO_LARGE',
+        `文稿 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.documentReadMaxBytes}`,
+      )
     }
-    const resolved = snapshot.resolveDocument(resource, revisionId)
+    signal.throwIfAborted()
     const revision = await this.patentCase().readCaseRevision(
       this.config.workspaceRoot,
       matterId,
@@ -320,18 +342,20 @@ export class PatentWritingService extends Service {
       throw new PatentWritingError('WRITING_MATERIAL_NOT_FOUND', `案件 ${matterId} 不存在材料 ${resourceId}`)
     }
     const resolved = snapshot.resolveMaterial(resource, revisionId)
+    const declaredBytes = resolved.revision.body.byteLength
+    if (declaredBytes > this.config.materialReadMaxBytes) {
+      throw new PatentWritingError(
+        'WRITING_MATERIAL_TOO_LARGE',
+        `材料 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.materialReadMaxBytes}`,
+      )
+    }
+    signal.throwIfAborted()
     const revision = await this.patentCase().readCaseRevision(
       this.config.workspaceRoot,
       matterId,
       resourceId,
       resolved.revisionId,
     )
-    if (revision.bytes.byteLength > this.config.materialReadMaxBytes) {
-      throw new PatentWritingError(
-        'WRITING_MATERIAL_TOO_LARGE',
-        `材料 ${resourceId} 大小 ${revision.bytes.byteLength} 字节超过上限 ${this.config.materialReadMaxBytes}`,
-      )
-    }
     return {
       ...snapshot.materialInfoOf(resolved),
       contentDigest: revision.snapshotDigest,
@@ -352,7 +376,7 @@ export class PatentWritingService extends Service {
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
     signal.throwIfAborted()
-    return this.writer().createDocumentCandidate(matterId, request)
+    return this.enqueueStaging(matterId, () => this.writer().createDocumentCandidate(matterId, request, signal))
   }
 
   /**
@@ -368,7 +392,7 @@ export class PatentWritingService extends Service {
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
     signal.throwIfAborted()
-    return this.writer().saveDocumentCandidate(matterId, request)
+    return this.enqueueStaging(matterId, () => this.writer().saveDocumentCandidate(matterId, request, signal))
   }
 }
 

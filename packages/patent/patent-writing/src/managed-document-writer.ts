@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   Digest,
@@ -125,20 +126,29 @@ export class ManagedDocumentWriter {
     }
   }
 
+  private assertCurrentRestriction(snapshot: ManagedWritingSnapshot, context: OperationContext): void {
+    if (snapshot.restrictionGeneration !== context.restrictionGeneration) {
+      throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续暂存旧代次的候选')
+    }
+  }
+
   /**
    * Stage a new document resource as an immutable candidate without publishing it.
    * @param matterId - Managed case identity.
    * @param request - Idempotent create request including exact UTF-8 content.
+   * @param signal - Cancellation checked before every durable write.
    * @returns Candidate identity and staged content digest.
    */
   async createDocumentCandidate(
     matterId: MatterId,
     request: CreateDocumentCandidateRequest,
+    signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
     this.assertMatterId(matterId)
     const parsed = createRequestSchema.safeParse(request)
     if (!parsed.success) invalidInput('createDocumentCandidate', parsed.error)
     const input = parsed.data
+    signal.throwIfAborted()
     const contentBytes = encoder.encode(input.content)
     const contentDigest = this.patentCase.digestContent(contentBytes)
     const requestDigest = this.requestDigest({
@@ -150,11 +160,15 @@ export class ManagedDocumentWriter {
       contentDigest,
     })
     const initial = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
+    if (!initial.knownProjectIds().has(input.projectId)) {
+      throw new PatentWritingError('WRITING_PROJECT_NOT_FOUND', `案件 ${matterId} 不存在项目 ${input.projectId}`)
+    }
     const derived = this.derivedResourceId(input.operationId)
     const existingResourceId = initial.documentResourceIdByOperation(input.operationId)
     if (existingResourceId !== undefined && existingResourceId !== derived) {
       throw new PatentWritingError('WRITING_DOCUMENT_CONFLICT', `操作 ${input.operationId} 已绑定另一文稿资源`)
     }
+    signal.throwIfAborted()
     const started = await this.patentCase.beginOperation({
       operationId: input.operationId,
       requestDigest,
@@ -165,13 +179,15 @@ export class ManagedDocumentWriter {
       action: 'writing.document.create',
     })
     const snapshot = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
+    this.assertCurrentRestriction(snapshot, started.context)
     const existingCandidate = snapshot.hasCandidateForOperation(input.operationId)
     if (!existingCandidate) {
-      const conflict = snapshot.documents().find(document =>
+      const conflict = snapshot.documents().some(document =>
         document.projectId === input.projectId
         && document.relativePath === input.relativePath
         && document.resourceId !== derived)
-      if (conflict !== undefined) {
+        || snapshot.hasDocumentPathConflict(input.projectId, input.relativePath, derived)
+      if (conflict) {
         throw new PatentWritingError(
           'WRITING_DOCUMENT_CONFLICT',
           `项目 ${input.projectId} 已存在路径 ${input.relativePath} 的文稿`,
@@ -184,6 +200,7 @@ export class ManagedDocumentWriter {
     const context = started.context
     const producer = this.producerRecord(context)
     if (existingResourceId === undefined) {
+      signal.throwIfAborted()
       await host.putCaseRecord(context, this.workspaceRoot, {
         schemaVersion: 1,
         kind: 'case.resource',
@@ -200,6 +217,7 @@ export class ManagedDocumentWriter {
     }
     let metadataRecordId: Digest
     if (existingMetadata === undefined) {
+      signal.throwIfAborted()
       const written = await host.putCaseRecord(context, this.workspaceRoot, {
         schemaVersion: 1,
         kind: WRITING_DOCUMENT_RECORD_KIND,
@@ -217,7 +235,9 @@ export class ManagedDocumentWriter {
     } else {
       metadataRecordId = existingMetadata.recordId
     }
+    signal.throwIfAborted()
     const object = await host.putCaseObject(context, this.workspaceRoot, contentBytes)
+    signal.throwIfAborted()
     const candidate = await host.registerCaseCandidate(context, this.workspaceRoot, {
       createdAt,
       producer,
@@ -242,16 +262,19 @@ export class ManagedDocumentWriter {
    * Stage a new revision candidate for an existing committed document without publishing it.
    * @param matterId - Managed case identity.
    * @param request - Idempotent save request bound to the current base revision.
+   * @param signal - Cancellation checked before every durable write.
    * @returns Candidate identity and staged content digest.
    */
   async saveDocumentCandidate(
     matterId: MatterId,
     request: SaveDocumentCandidateRequest,
+    signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
     this.assertMatterId(matterId)
     const parsed = saveRequestSchema.safeParse(request)
     if (!parsed.success) invalidInput('saveDocumentCandidate', parsed.error)
     const input = parsed.data
+    signal.throwIfAborted()
     const initial = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
     const target = initial.documentResource(input.resourceId)
     if (target === undefined) {
@@ -267,6 +290,7 @@ export class ManagedDocumentWriter {
       baseRevisionId: input.baseRevisionId,
       contentDigest,
     })
+    signal.throwIfAborted()
     const started = await this.patentCase.beginOperation({
       operationId: input.operationId,
       requestDigest,
@@ -277,8 +301,9 @@ export class ManagedDocumentWriter {
       action: 'writing.document.save',
     })
     const snapshot = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
+    this.assertCurrentRestriction(snapshot, started.context)
     if (!snapshot.hasCandidateForOperation(input.operationId)) {
-      const current = snapshot.resolveDocument(target, null)
+      const current = snapshot.resolveDocumentById(input.resourceId, null)
       if (current.revisionId !== input.baseRevisionId) {
         throw new PatentWritingError(
           'WRITING_REVISION_STALE',
@@ -290,7 +315,9 @@ export class ManagedDocumentWriter {
     const host = createCaseHostWriter(this.patentCase)
     const context = started.context
     const producer = this.producerRecord(context)
+    signal.throwIfAborted()
     const object = await host.putCaseObject(context, this.workspaceRoot, contentBytes)
+    signal.throwIfAborted()
     const candidate = await host.registerCaseCandidate(context, this.workspaceRoot, {
       createdAt,
       producer,

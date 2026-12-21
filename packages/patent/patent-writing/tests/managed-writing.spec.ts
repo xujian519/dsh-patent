@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +27,7 @@ const roots: string[] = []
 let operationSequence = 0
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   for (const context of contexts.splice(0)) await context.fiber.dispose()
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
@@ -128,6 +129,20 @@ class CaseSeeder {
     }))
     this.pendingRefs.push(written.digest)
     return projectId
+  }
+
+  async seedRestriction(generation: number): Promise<Digest> {
+    const begin = await this.ctx.patentCase.beginOperation(operation(this.matterId))
+    const written = await this.host.putCaseRecord(begin.context, this.workspace, record('case.restriction', {
+      restrictionId: `restriction_${generation.toString(16).padStart(32, '0')}`,
+      generation,
+      parentRestrictionIds: [],
+      mode: 'restrict',
+      rules: [{ ruleId: `rule-${generation}`, effect: 'deny', action: 'deny' }],
+      operationId: begin.context.operationId,
+    }))
+    this.pendingRefs.push(written.digest)
+    return written.digest
   }
 
   async seedDocument(input: {
@@ -243,7 +258,11 @@ class CaseSeeder {
   }
 }
 
-async function setup(options: { readonly materialListLimit?: number; readonly materialReadMaxBytes?: number } = {}): Promise<{
+async function setup(options: {
+  readonly materialListLimit?: number
+  readonly materialReadMaxBytes?: number
+  readonly documentReadMaxBytes?: number
+} = {}): Promise<{
   readonly ctx: Context
   readonly workspace: string
   readonly seeder: CaseSeeder
@@ -488,11 +507,93 @@ describe('PatentWritingService managed case reads', () => {
       .toThrow(/materialListLimit/u)
     expect(() => new PatentWritingService(new Context(), { workspaceRoot: '/tmp', materialReadMaxBytes: 1023 }))
       .toThrow(/materialReadMaxBytes/u)
+    expect(() => new PatentWritingService(new Context(), { workspaceRoot: '/tmp', documentReadMaxBytes: 1023 }))
+      .toThrow(/documentReadMaxBytes/u)
+    for (const invalidConfig of [
+      { workspaceRoot: '' },
+      { workspaceRoot: '/tmp/workspace', materialListLimit: 0 },
+      { workspaceRoot: '/tmp/workspace', materialReadMaxBytes: 1023 },
+      { workspaceRoot: '/tmp/workspace', documentReadMaxBytes: 1023 },
+    ]) {
+      const invalidCtx = new Context()
+      contexts.push(invalidCtx)
+      await expect(invalidCtx.plugin(PatentWritingService, invalidConfig))
+        .rejects.toMatchObject({ code: 'INVALID_CONFIG' })
+    }
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(PatentWritingService, { workspaceRoot: '/tmp/workspace' })
     await expect(ctx.patentWriting.listAuthorizedMatters(signal()))
       .rejects.toMatchObject({ code: 'WRITING_SERVICE_UNAVAILABLE' })
+  })
+
+  it('cancels reads and bounds exact document and material limits', async () => {
+    const { ctx, seeder } = await setup({
+      materialListLimit: 1,
+      materialReadMaxBytes: 1024,
+      documentReadMaxBytes: 1024,
+    })
+    const projectId = await seeder.seedProject('限值')
+    const exactDocument = await seeder.seedDocument({
+      projectId,
+      relativePath: 'exact.md',
+      documentType: 'other',
+      content: 'a'.repeat(1024),
+    })
+    const oversizedDocument = await seeder.seedDocument({
+      projectId,
+      relativePath: 'large.md',
+      documentType: 'other',
+      content: 'a'.repeat(1025),
+    })
+    await expect(ctx.patentWriting.readDocument(seeder.matterId, exactDocument.resourceId, null, signal()))
+      .resolves.toMatchObject({ revisionId: exactDocument.revisionId })
+    await expect(ctx.patentWriting.readDocument(seeder.matterId, oversizedDocument.resourceId, null, signal()))
+      .rejects.toMatchObject({ code: 'WRITING_DOCUMENT_TOO_LARGE' })
+    const exactMaterial = await seeder.seedMaterial({
+      relativePath: 'exact.pdf',
+      mediaType: 'application/pdf',
+      bytes: new Uint8Array(1024),
+      projectId,
+    })
+    await seeder.seedMaterial({
+      relativePath: 'large.pdf',
+      mediaType: 'application/pdf',
+      bytes: new Uint8Array(1025),
+      projectId,
+    })
+    const listed = await ctx.patentWriting.listMaterials(seeder.matterId, signal())
+    expect(listed.total).toBe(2)
+    expect(listed.truncated).toBe(true)
+    await expect(ctx.patentWriting.openMaterial(seeder.matterId, exactMaterial.resourceId, null, signal()))
+      .resolves.toMatchObject({ byteLength: 1024 })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(ctx.patentWriting.readDocument(
+      seeder.matterId,
+      exactDocument.resourceId,
+      null,
+      controller.signal,
+    )).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(ctx.patentWriting.openMaterial(
+      seeder.matterId,
+      exactMaterial.resourceId,
+      null,
+      controller.signal,
+    )).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('reports an explicit truncation false result at the material listing limit', async () => {
+    const { ctx, seeder } = await setup({ materialListLimit: 1 })
+    await seeder.seedMaterial({
+      relativePath: 'only.pdf',
+      mediaType: 'application/pdf',
+      bytes: new Uint8Array([37, 80, 68, 70]),
+    })
+    const listed = await ctx.patentWriting.listMaterials(seeder.matterId, signal())
+    expect(listed.total).toBe(1)
+    expect(listed.truncated).toBe(false)
+    expect(listed.materials).toHaveLength(1)
   })
 })
 
@@ -592,6 +693,8 @@ describe('PatentWritingService candidate staging', () => {
       baseRevisionId: first.revisionId,
       content: '基于旧版',
     }, signal())).rejects.toMatchObject({ code: 'WRITING_REVISION_STALE' })
+    await expect(ctx.patentWriting.saveDocumentCandidate(seeder.matterId, baseRequest, signal()))
+      .resolves.toEqual({ ...staged, status: 'replayed' })
     expect(second.revisionId).not.toBe(first.revisionId)
     const history = await ctx.patentWriting.readDocument(
       seeder.matterId,
@@ -653,5 +756,193 @@ describe('PatentWritingService candidate staging', () => {
       documentType: 'other',
       content: 'stray',
     }, signal())).rejects.toMatchObject({ code: 'WRITING_DOCUMENT_CONFLICT' })
+  })
+
+  it('requires an existing project and unique paths across committed and staged documents', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('Alpha')
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000009' as OperationId,
+      projectId: 'project_ffffffffffffffffffffffffffffffff' as ProjectId,
+      relativePath: 'missing.md',
+      documentType: 'other',
+      content: 'x',
+    }, signal())).rejects.toMatchObject({ code: 'WRITING_PROJECT_NOT_FOUND' })
+    const resourceProjectId = ctx.patentCase.createId('project')
+    await seeder.seedDocument({
+      projectId: resourceProjectId,
+      relativePath: 'seed.md',
+      documentType: 'other',
+      content: '种子',
+    })
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000010' as OperationId,
+      projectId: resourceProjectId,
+      relativePath: 'new.md',
+      documentType: 'other',
+      content: '新文稿',
+    }, signal())).resolves.toMatchObject({ status: 'recorded' })
+    const stagedRequest = {
+      operationId: 'operation_00000000000000000000000000000011' as OperationId,
+      projectId,
+      relativePath: 'draft.md',
+      documentType: 'other' as const,
+      content: '草稿',
+    }
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, stagedRequest, signal()))
+      .resolves.toMatchObject({ status: 'recorded' })
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      ...stagedRequest,
+      operationId: 'operation_00000000000000000000000000000012' as OperationId,
+    }, signal())).rejects.toMatchObject({ code: 'WRITING_DOCUMENT_CONFLICT' })
+  })
+
+  it('rejects a save whose committed head advances between snapshots', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('起草')
+    const first = await seeder.seedDocument({
+      projectId,
+      relativePath: '说明书.md',
+      documentType: 'spec',
+      content: '第一版',
+    })
+    const original = ctx.patentCase.beginOperation.bind(ctx.patentCase)
+    let committedRevisionId: RevisionId | undefined
+    vi.spyOn(ctx.patentCase, 'beginOperation').mockImplementation(async (request) => {
+      const started = await original(request)
+      const action = (request as { readonly action?: unknown }).action
+      if (action === 'writing.document.save') {
+        committedRevisionId = (await seeder.seedRevision({
+          projectId,
+          resourceId: first.resourceId,
+          metadataRecordId: first.metadataRecordId,
+          parentRevisionId: first.revisionId,
+          content: '并发第二版',
+        })).revisionId
+      }
+      return started
+    })
+    const operationId = 'operation_00000000000000000000000000000013' as OperationId
+    await expect(ctx.patentWriting.saveDocumentCandidate(seeder.matterId, {
+      operationId,
+      resourceId: first.resourceId,
+      baseRevisionId: first.revisionId,
+      content: '第三版',
+    }, signal())).rejects.toMatchObject({ code: 'WRITING_REVISION_STALE' })
+    const projection = await ctx.patentCase.readCaseProjection(seeder.workspace, seeder.matterId)
+    expect(projection.candidates.find(candidate => candidate.operationId === operationId)).toBeUndefined()
+    expect(committedRevisionId).toBeDefined()
+    const head = await ctx.patentWriting.readDocument(seeder.matterId, first.resourceId, null, signal())
+    expect(head.revisionId).toBe(committedRevisionId)
+  })
+
+  it('rejects staging when the case restriction generation changes during operation start', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('Alpha')
+    const original = ctx.patentCase.beginOperation.bind(ctx.patentCase)
+    vi.spyOn(ctx.patentCase, 'beginOperation').mockImplementation(async (request) => {
+      const started = await original(request)
+      const action = (request as { readonly action?: unknown }).action
+      if (action === 'writing.document.create') await seeder.seedRestriction(1)
+      return started
+    })
+    const operationId = 'operation_00000000000000000000000000000014' as OperationId
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId,
+      projectId,
+      relativePath: 'restricted.md',
+      documentType: 'other',
+      content: '受限',
+    }, signal())).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    const projection = await ctx.patentCase.readCaseProjection(seeder.workspace, seeder.matterId)
+    expect(projection.candidates.find(candidate => candidate.operationId === operationId)).toBeUndefined()
+    expect(projection.records.some(state =>
+      state.status === 'valid'
+      && state.record.kind === 'case.resource'
+      && state.record.body.operationId === operationId)).toBe(false)
+  })
+
+  it('serializes concurrent candidate staging and replays identical operations', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('Alpha')
+    const request = {
+      operationId: 'operation_00000000000000000000000000000015' as OperationId,
+      projectId,
+      relativePath: 'concurrent.md',
+      documentType: 'other' as const,
+      content: '并发',
+    }
+    const results = await Promise.all([
+      ctx.patentWriting.createDocumentCandidate(seeder.matterId, request, signal()),
+      ctx.patentWriting.createDocumentCandidate(seeder.matterId, request, signal()),
+      ctx.patentWriting.createDocumentCandidate(seeder.matterId, request, signal()),
+    ])
+    expect(results.map(result => result.status)).toEqual(['recorded', 'replayed', 'replayed'])
+    expect(new Set(results.map(result => result.candidateId)).size).toBe(1)
+    const projection = await ctx.patentCase.readCaseProjection(seeder.workspace, seeder.matterId)
+    expect(projection.candidates.filter(candidate => candidate.operationId === request.operationId)).toHaveLength(1)
+    expect(projection.records.filter(state =>
+      state.status === 'valid'
+      && state.record.kind === WRITING_DOCUMENT_DOMAIN_TYPE
+      && state.record.body.operationId === request.operationId)).toHaveLength(1)
+    expect(projection.records.filter(state =>
+      state.status === 'valid'
+      && state.record.kind === 'case.resource'
+      && state.record.body.operationId === request.operationId)).toHaveLength(1)
+
+    const settled = await Promise.allSettled([
+      ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+        operationId: 'operation_00000000000000000000000000000016' as OperationId,
+        projectId,
+        relativePath: 'shared-path.md',
+        documentType: 'other',
+        content: 'A',
+      }, signal()),
+      ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+        operationId: 'operation_00000000000000000000000000000017' as OperationId,
+        projectId,
+        relativePath: 'shared-path.md',
+        documentType: 'other',
+        content: 'B',
+      }, signal()),
+    ])
+    expect(settled[0]?.status).toBe('fulfilled')
+    expect(settled[1]).toMatchObject({ status: 'rejected', reason: { code: 'WRITING_DOCUMENT_CONFLICT' } })
+  })
+
+  it('checks cancellation before each durable staging write', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('Alpha')
+    const controller = new AbortController()
+    const original = ctx.patentCase.beginOperation.bind(ctx.patentCase)
+    vi.spyOn(ctx.patentCase, 'beginOperation').mockImplementation(async (request) => {
+      const started = await original(request)
+      const action = (request as { readonly action?: unknown }).action
+      if (action === 'writing.document.create') controller.abort()
+      return started
+    })
+    const operationId = 'operation_00000000000000000000000000000018' as OperationId
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId,
+      projectId,
+      relativePath: 'cancelled.md',
+      documentType: 'other',
+      content: '取消',
+    }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    const projection = await ctx.patentCase.readCaseProjection(seeder.workspace, seeder.matterId)
+    expect(projection.candidates.find(candidate => candidate.operationId === operationId)).toBeUndefined()
+    expect(projection.records.some(state =>
+      state.status === 'valid'
+      && state.record.kind === 'case.resource'
+      && state.record.body.operationId === operationId)).toBe(false)
+    const preAborted = new AbortController()
+    preAborted.abort()
+    await expect(ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_00000000000000000000000000000019' as OperationId,
+      projectId,
+      relativePath: 'pre-aborted.md',
+      documentType: 'other',
+      content: '预取消',
+    }, preAborted.signal)).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

@@ -88,20 +88,27 @@ function sectionsOf(content: string, lines: readonly LineRange[]): DocumentSecti
   return sections
 }
 
+const REFERENCE_EXPRESSION = /权利要求\s*(\d+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*\d+)*)/gu
+const LIST_SEPARATOR = /\s*(?:或者|或|、|和|及)\s*/u
+const RANGE_VALUE = /^(\d+)\s*(?:至|到|-|~|～)\s*(\d+)$/u
+const MAX_REFERENCE_RANGE_SPAN = 100
+
 function claimReferences(text: string): number[] {
   const references = new Set<number>()
-  const rangePattern = /权利要求\s*(\d+)\s*(?:至|到|-|~|～)\s*(\d+)/gu
-  for (const match of text.matchAll(rangePattern)) {
-    const from = Number(match[1])
-    const to = Number(match[2])
-    if (Number.isInteger(from) && Number.isInteger(to) && from <= to && to - from <= 100) {
-      for (let value = from; value <= to; value += 1) references.add(value)
+  for (const match of text.matchAll(REFERENCE_EXPRESSION)) {
+    const expression = match[1] as string
+    for (const part of expression.split(LIST_SEPARATOR)) {
+      const range = RANGE_VALUE.exec(part)
+      if (range === null) {
+        references.add(Number(part))
+        continue
+      }
+      const from = Number(range[1])
+      const to = Number(range[2])
+      if (from <= to && to - from < MAX_REFERENCE_RANGE_SPAN) {
+        for (let value = from; value <= to; value += 1) references.add(value)
+      }
     }
-  }
-  const singlePattern = /权利要求\s*(\d+)(?:\s*(?:或|或者|和|及)\s*(\d+))?/gu
-  for (const match of text.matchAll(singlePattern)) {
-    references.add(Number(match[1]))
-    if (match[2] !== undefined) references.add(Number(match[2]))
   }
   return [...references].sort((left, right) => left - right)
 }

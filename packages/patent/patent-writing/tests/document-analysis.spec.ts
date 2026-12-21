@@ -64,12 +64,22 @@ describe('analyzeDocumentText', () => {
       '3. 根据权利要求1至200所述的装置。',
       '4. 根据权利要求1或2所述的装置。',
       '5. 根据权利要求1到2所述的装置。',
+      '6. 根据权利要求1、2或3所述的装置。',
+      '7. 根据权利要求1至3或5所述的装置。',
+      '8. 根据权利要求3至1所述的装置。',
+      '9. 根据权利要求1至100所述的装置。',
     ].join('\n')
     const analysis = analyzeDocumentText(content)
     expect(analysis.claims[1]?.references).toEqual([1, 2, 3])
-    expect(analysis.claims[2]?.references).toEqual([1])
+    expect(analysis.claims[2]?.references).toEqual([])
     expect(analysis.claims[3]?.references).toEqual([1, 2])
     expect(analysis.claims[4]?.references).toEqual([1, 2])
+    expect(analysis.claims[5]?.references).toEqual([1, 2, 3])
+    expect(analysis.claims[6]?.references).toEqual([1, 2, 3, 5])
+    expect(analysis.claims[7]?.references).toEqual([])
+    expect(analysis.claims[8]?.references).toEqual(
+      Array.from({ length: 100 }, (_, index) => index + 1),
+    )
   })
 
   it('reports malformed, out-of-order, duplicate, and leading-gap numbering', () => {

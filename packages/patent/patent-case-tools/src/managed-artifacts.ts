@@ -182,7 +182,10 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
       const prepared = prepareArtifact(this.service, name, text)
       const existing = await this.findRegistrations(prepared.ref)
       this.assertContentMatches(existing, prepared)
-      if (existing.length === 0) {
+      const owned = existing.find(item => item.body.operationId === this.context.operationId)
+      if (owned !== undefined) {
+        this.pending.set(owned.recordId, owned)
+      } else {
         await this.assertCurrentRestriction()
         await this.writer.putCaseObject(this.context, this.workspaceRoot, prepared.bytes)
         await this.publishMetadata({
@@ -196,9 +199,6 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
           operationId: this.context.operationId,
           createdAt: new Date().toISOString(),
         })
-      } else {
-        const evidence = (existing.find(item => item.body.registration === 'evidence') ?? existing[0]) as StoredRegistration
-        this.pending.set(evidence.recordId, evidence)
       }
       return { ref: prepared.ref, digest: prepared.digest }
     })

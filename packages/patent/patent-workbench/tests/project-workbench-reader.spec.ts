@@ -20,6 +20,7 @@ import {
   APPLICATION_CASE_CAPABILITIES,
   WORKBENCH_DTO_V1,
   sha256Hex,
+  type FigureId,
   type ProjectRef,
 } from '@deepseek-ai/dsh-patent-core'
 import { readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
@@ -718,6 +719,26 @@ describe('projectized managed workbench reader', () => {
     const legacyFailure = await legacyService.readProjectCaseSummary(refOf(matterId, project.projectId), signal)
       .catch((error: unknown) => error)
     expect(remoteErrorOf(legacyFailure)).toMatchObject({
+      code: 'workbench/request-failed',
+      details: { workbenchError: { code: 'OPERATION_NOT_ALLOWED' } },
+    })
+    const legacyRevision = await legacyService.applyProjectAnnotationPatch({
+      version: WORKBENCH_DTO_V1,
+      requestId: 'legacy-project-revision',
+      project: refOf(matterId, project.projectId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+      artifactDigest: 'b'.repeat(64),
+      svgSha256: 'c'.repeat(64),
+      patch: {
+        version: 1,
+        artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+        artifactDigest: 'b'.repeat(64),
+        ops: [],
+        unresolved: [],
+      },
+    }, signal).catch((error: unknown) => error)
+    expect(remoteErrorOf(legacyRevision)).toMatchObject({
       code: 'workbench/request-failed',
       details: { workbenchError: { code: 'OPERATION_NOT_ALLOWED' } },
     })

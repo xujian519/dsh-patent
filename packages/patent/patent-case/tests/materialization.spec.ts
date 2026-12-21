@@ -61,14 +61,18 @@ const projectId = brandString<ProjectId>('project_111111111111111111111111111111
 const candidateId = brandString<CandidateId>('candidate_11111111111111111111111111111111')
 
 let operationSequence = 0
-function operation(action = 'case.materialize', baseRevisions: Array<{ resourceId: ResourceId; revisionId: RevisionId | null }> = []) {
+function operation(
+  action = 'case.materialize',
+  baseRevisions: Array<{ resourceId: ResourceId; revisionId: RevisionId | null }> = [],
+  selectedProjectId: ProjectId | null = null,
+) {
   operationSequence += 1
   const operationId = brandString<OperationId>(`operation_${operationSequence.toString(16).padStart(32, '0')}`)
   return {
     operationId,
     requestDigest: `sha256:${operationSequence.toString(16).padStart(64, '0')}`,
     matterId,
-    projectId: null,
+    projectId: selectedProjectId,
     baseRevisions,
     restrictionGeneration: 0,
     action,
@@ -185,8 +189,13 @@ async function materializationContext(
   patentCase: Context['patentCase'],
   revision = revisionId,
   resource = resourceId,
+  selectedProjectId: ProjectId | null = null,
 ) {
-  return patentCase.beginOperation(operation('case.materialize', [{ resourceId: resource, revisionId: revision }]))
+  return patentCase.beginOperation(operation(
+    'case.materialize',
+    [{ resourceId: resource, revisionId: revision }],
+    selectedProjectId,
+  ))
 }
 
 describe('readable-file materialization', () => {
@@ -373,7 +382,7 @@ describe('readable-file materialization', () => {
       projectId,
       state: 'pending',
     })
-    const projectOp = await materializationContext(patentCase)
+    const projectOp = await materializationContext(patentCase, revisionId, resourceId, projectId)
     await patentCase.materializeCaseRevision(projectOp.context, workspace, {
       resourceId, revisionId, relativePath: 'project.md',
     })
@@ -382,6 +391,10 @@ describe('readable-file materialization', () => {
       projectId,
       state: 'materialized',
     })
+    const wrongContext = await materializationContext(patentCase)
+    await expect(patentCase.materializeCaseRevision(wrongContext.context, workspace, {
+      resourceId, revisionId, relativePath: 'wrong-project.md',
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
     await expect(patentCase.materializeCaseRevision(projectOp.context, workspace, {
       resourceId: otherResourceId, revisionId, relativePath: 'wrong-resource.md',
     })).rejects.toMatchObject({ code: 'RECORD_INVALID' })

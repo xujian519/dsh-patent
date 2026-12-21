@@ -24,7 +24,11 @@ import type {
 const MATTER_ID_PATTERN = /^matter_[0-9a-f]{32}$/
 const PROJECT_ID_PATTERN = /^project_[0-9a-f]{32}$/
 
-function assertProjectRef(ref: ProjectRef): void {
+/**
+ * Validate the stable matter and project identities carried by one project-scoped request.
+ * @param ref - Project selection to validate.
+ */
+export function assertProjectRef(ref: ProjectRef): void {
   if (typeof ref.matterId !== 'string' || !MATTER_ID_PATTERN.test(ref.matterId)) {
     throw new WorkbenchReadError('INVALID_CASE_ID', `项目读取的 MatterId 不合法：${String(ref.matterId)}`)
   }

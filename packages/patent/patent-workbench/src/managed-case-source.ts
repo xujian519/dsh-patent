@@ -245,7 +245,8 @@ function protocolError(
 export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   private readonly patentCase: PatentCase
   private readonly workspaceRoot: string
-  private readonly projectId: ProjectId | undefined
+  /** Project selected for this call, or `undefined` for the shared compatibility projection. */
+  readonly projectId: ProjectId | undefined
   private readonly approvalOptions: { readonly trustedIssuers: readonly string[]; readonly signatureKey?: string } | undefined
   private readonly projections = new Map<string, Promise<ResolvedProjection>>()
   private readonly revisionTexts = new Map<string, Promise<string>>()

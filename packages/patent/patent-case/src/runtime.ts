@@ -1135,7 +1135,7 @@ export class PatentCaseRuntime {
   /**
    * Materialize one committed revision into a new readable file and record its local binding.
    * @param invocation - Trusted invocation of the access site.
-   * @param context - Host-minted operation context for this local materialization request.
+   * @param context - Host-minted operation context whose project must own the materialized resource.
    * @param workspaceRoot - Configured local workspace root receiving the readable file.
    * @param input - Revision identity and workspace-relative destination path.
    * @param options - Required record capabilities understood by this host.
@@ -1155,6 +1155,11 @@ export class PatentCaseRuntime {
     await this.assertPrimaryResolved(pkg)
     const observed = await pkg.readObservation(options)
     const source = resolveMaterializableRevision(observed.snapshot, observed.projection, request.resourceId, request.revisionId)
+    const resource = observed.projection.resources.find(item => item.resourceId === request.resourceId)
+    const resourceProjectId = resource?.scope === 'project' ? resource.projectId ?? null : null
+    if (resource === undefined || resourceProjectId !== intent.projectId) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '物化操作上下文与资源所属案件项目不一致')
+    }
     return this.withCaseWriteLock(intent.matterId, () => this.materializations.materialize(
       authorized,
       source,

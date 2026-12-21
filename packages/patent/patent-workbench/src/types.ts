@@ -8,6 +8,8 @@
  */
 
 import type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
   CaseId,
   CaseSummary,
   FigureCaseSnapshot,
@@ -60,6 +62,17 @@ export type ProjectCaseSummary = CaseSummary & {
 /** Figure snapshot bound to one explicit project selection. */
 export type ProjectFigureCaseSnapshot = FigureCaseSnapshot & {
   readonly projectId: ProjectId
+}
+
+/** Restricted annotation patch bound to one explicit matter and project. */
+export type ProjectAnnotationPatchRequest = Omit<AnnotationPatchRequest, 'caseId'> & {
+  readonly project: ProjectRef
+}
+
+/** Project-scoped patch result with a snapshot carrying the same project identity. */
+export type ProjectAnnotationPatchResult = Omit<AnnotationPatchResult, 'snapshot'> & {
+  readonly projectId: ProjectId
+  readonly snapshot?: ProjectFigureCaseSnapshot
 }
 
 /** SVG media of one immutable figure version; bytes equal the artifact delivery chain hash. */
@@ -337,6 +350,11 @@ export type RevisionApprovalRequest = {
   readonly semanticDigest: string
   /** Reviewer display name recorded in the issued receipt; defaults to `workbench`. */
   readonly reviewer?: string
+}
+
+/** Restricted revision approval bound to one explicit matter and project. */
+export type ProjectRevisionApprovalRequest = Omit<RevisionApprovalRequest, 'caseId'> & {
+  readonly project: ProjectRef
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

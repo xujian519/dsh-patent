@@ -14,12 +14,16 @@ import type {
   WorkbenchError,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  CaseHostWriter,
   Digest,
+  OperationContext,
   OperationId,
   PatentCaseProjection,
+  RecordProducer,
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
+import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   ARTIFACT_RECORD_KIND,
@@ -29,6 +33,7 @@ import {
 import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchReadError } from './errors.ts'
 import type { ManagedWorkbenchRevisionState } from './managed-case-source.ts'
+import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 
 /** Managed drawing-artifact metadata found for one operation. */
 export interface OperationArtifact {
@@ -118,10 +123,25 @@ export function appliedResult(
  * Derive the deterministic operation id for a figure command.
  * @param kind - Command namespace included in the hash.
  * @param requestId - Caller request id included in the hash.
+ * @param projectId - Explicit project scope; omitted only for the shared compatibility path.
  * @returns Stable branded operation id.
  */
-export function operationIdFor(kind: string, requestId: string): OperationId {
-  return brandString<OperationId>(`operation_${sha256Hex(canonicalJson({ kind, requestId })).slice(0, 32)}`)
+export function operationIdFor(kind: string, requestId: string, projectId?: ProjectId): OperationId {
+  const scope = projectId === undefined ? {} : { projectId }
+  return brandString<OperationId>(`operation_${sha256Hex(canonicalJson({ kind, requestId, ...scope })).slice(0, 32)}`)
+}
+
+/**
+ * Build the in-process serialization key for one figure revision queue.
+ * @param caseId - Case identity included in the key.
+ * @param figureId - Figure identity included in the key.
+ * @param projectId - Explicit project identity, or `undefined` for the shared compatibility projection.
+ * @returns Queue key isolated by figure and, when present, project.
+ */
+export function revisionQueueKey(caseId: string, figureId: string, projectId?: ProjectId): string {
+  return projectId === undefined
+    ? `managed\u0000${caseId}\u0000${figureId}`
+    : `managed\u0000project\u0000${projectId}\u0000${caseId}\u0000${figureId}`
 }
 
 /**
@@ -136,6 +156,7 @@ export function operationDigest(value: unknown): Digest {
 /**
  * Compute the idempotency digest for one figure commit request.
  * @param input - Candidate, base revisions, artifact ref, and delivery eligibility.
+ * @param input.projectId - Explicit project scope; omitted only for the shared compatibility path.
  * @returns Canonical commit request digest.
  */
 export function commitRequestDigest(input: {
@@ -143,6 +164,7 @@ export function commitRequestDigest(input: {
   readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
   readonly artifactRef: string
   readonly deliveryEligible: boolean
+  readonly projectId?: ProjectId
 }): Digest {
   return operationDigest({
     kind: 'figure.commit',
@@ -150,6 +172,7 @@ export function commitRequestDigest(input: {
     baseRevisions: input.baseRevisions,
     artifactRef: input.artifactRef,
     deliveryEligible: input.deliveryEligible,
+    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
   })
 }
 
@@ -232,6 +255,29 @@ export function baseRevisionsOf(
  */
 export function targetsRevision(candidate: OperationCandidate, resourceId: ResourceId, revisionId: RevisionId): boolean {
   return candidate.targets.some(target => target.resourceId === resourceId && target.baseRevisionId === revisionId)
+}
+
+/**
+ * Verify a staged revision may commit against the case state read under the write lock.
+ * @param candidate - Candidate staged for the current figure operation.
+ * @param current - Current project projection, restriction generation, and linear commit head.
+ * @param expectedRestrictionGeneration - Restriction generation captured when the operation began.
+ */
+export function assertRevisionCommitCurrent(
+  candidate: OperationCandidate,
+  current: Pick<ManagedWorkbenchRevisionState,
+    'projectionResourceId' | 'projectionRevisionId' | 'restrictionGeneration' | 'commitHeads'>,
+  expectedRestrictionGeneration: number,
+): void {
+  if (current.restrictionGeneration !== expectedRestrictionGeneration) {
+    throw new WorkbenchReadError('STALE_VERSION', '案件限制已变化；请刷新后用新请求重新提交修订')
+  }
+  if (!targetsRevision(candidate, current.projectionResourceId, current.projectionRevisionId)) {
+    throw new WorkbenchReadError('STALE_VERSION', '修订候选已落后于当前项目投影；请刷新后重试')
+  }
+  if (current.commitHeads.length !== 1 || current.commitHeads[0] === undefined) {
+    throw new WorkbenchReadError('CONFLICT', '当前案件存在多个提交头部，需先解决分支后再提交')
+  }
 }
 
 /**
@@ -323,6 +369,65 @@ export function updateProjection(
       update.svg,
     ],
   }
+}
+
+/** One immutable resource definition and revision written for a figure command. */
+export interface ManagedFigureResourceWrite {
+  readonly createdAt: string
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+  readonly domainType: string | undefined
+  readonly mediaType: string
+  readonly bytes: Uint8Array
+  readonly parentRevisionIds: readonly RevisionId[]
+}
+
+/**
+ * Write one figure resource definition, object, and revision in the caller's operation scope.
+ * @param input - Host writer, operation context, scope, producer, and exact revision bytes.
+ * @returns Resolves after the immutable records are published.
+ */
+export async function writeManagedFigureResource(input: {
+  readonly host: CaseHostWriter
+  readonly context: OperationContext
+  readonly workspaceRoot: string
+  readonly producer: RecordProducer
+  readonly projectId: ProjectId | undefined
+  readonly write: ManagedFigureResourceWrite
+}): Promise<void> {
+  const { host, context, workspaceRoot, producer, projectId, write } = input
+  if (write.domainType !== undefined) {
+    await host.putCaseRecord(context, workspaceRoot, {
+      schemaVersion: 1,
+      kind: 'case.resource',
+      createdAt: write.createdAt,
+      producer,
+      body: {
+        resourceId: write.resourceId,
+        ...(projectId === undefined
+          ? { scope: 'shared' as const }
+          : { scope: 'project' as const, projectId }),
+        domainType: write.domainType,
+        operationId: context.operationId,
+      },
+    }, MANAGED_CASE_READ_OPTIONS)
+  }
+  const object = await host.putCaseObject(context, workspaceRoot, write.bytes)
+  await host.putCaseRecord(context, workspaceRoot, {
+    schemaVersion: 1,
+    kind: 'case.revision',
+    createdAt: write.createdAt,
+    producer,
+    body: {
+      revisionId: write.revisionId,
+      resourceId: write.resourceId,
+      parentRevisionIds: [...write.parentRevisionIds],
+      snapshotDigest: object.digest,
+      mediaType: write.mediaType,
+      byteLength: write.bytes.byteLength,
+      domainRecordIds: [],
+    },
+  }, MANAGED_CASE_READ_OPTIONS)
 }
 
 /**

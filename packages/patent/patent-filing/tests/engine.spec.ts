@@ -17,6 +17,7 @@ import {
   verifyFiling,
 } from '@deepseek-ai/dsh-patent-filing'
 import type { BuildEngineOptions, FilingContent, VerifyEngineOptions } from '@deepseek-ai/dsh-patent-filing'
+import { composeFiling } from '../src/filing/engine.ts'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 import {
   buildFigureDeliveryManifest,
@@ -1863,6 +1864,195 @@ describe('utility model photo gate', () => {
       expect(result.warnings).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('composeFiling professional core', () => {
+  it('composes and verifies into the supplied staging directory without case-root resolution or publication', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-filing-compose-'))
+    const stageDir = mkdtempSync(join(root, 'stage-'))
+    const figure = join(root, 'fig1.png')
+    writeFileSync(figure, 'png')
+    const { spawner, calls } = answering({ 'build.py': buildReport({ engine_version: '0.3.0' }) })
+    const options = buildOptions(spawner)
+    try {
+      const composed = await composeFiling(
+        {
+          content: { ...CONTENT, figures: [figure] },
+          deliveryProfile: 'review',
+          outputStem: 'core（待确认稿，非提交件）',
+          stageDir,
+          evidence: { warnings: [] },
+          pendingBibliographic: [],
+          preflightWarnings: [],
+          manifestCaseId: 'stage-only',
+        },
+        {
+          subprocess: options.subprocess,
+          ...(options.pythonPath === undefined ? {} : { pythonPath: options.pythonPath }),
+          specPath: options.specPath,
+          templatePath: options.templatePath,
+          figureScale: options.figureScale,
+          timeoutMs: options.timeoutMs,
+        },
+        root,
+        new AbortController().signal,
+      )
+      expect(composed.stagedDocxPath).toBe(join(stageDir, 'core（待确认稿，非提交件）.docx'))
+      expect(existsSync(composed.stagedDocxPath)).toBe(true)
+      expect(composed.result.deliveryProfile).toBe('review')
+      expect(composed.result.figures).toEqual([figure])
+      expect(composed.result.engineVersion).toBe('0.3.0')
+      expect(composed.result.verification.docxPath).toBe(composed.stagedDocxPath)
+      expect(JSON.parse(composed.manifestText)).toEqual(composed.manifest)
+      expect(composed.result.figureDeliveryManifestSha256).toMatch(/^[0-9a-f]{64}$/u)
+      expect(calls.map(spec => argvOf(spec)[1])).toEqual([
+        join(getEngineDir(), 'build.py'),
+        join(getEngineDir(), 'verify.py'),
+      ])
+      expect(existsSync(join(root, 'core（待确认稿，非提交件）.docx'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a captionInImage length mismatch before running any engine', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-filing-compose-caption-'))
+    const stageDir = mkdtempSync(join(root, 'stage-'))
+    const figure = join(root, 'fig1.png')
+    writeFileSync(figure, 'png')
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    const options = buildOptions(spawner)
+    try {
+      await expect(composeFiling(
+        {
+          content: { ...CONTENT, figures: [figure] },
+          deliveryProfile: 'review',
+          outputStem: 'x',
+          stageDir,
+          captionInImage: [true, false],
+          evidence: { warnings: [] },
+          pendingBibliographic: [],
+          preflightWarnings: [],
+          manifestCaseId: 'stage-only',
+        },
+        {
+          subprocess: options.subprocess,
+          ...(options.pythonPath === undefined ? {} : { pythonPath: options.pythonPath }),
+          specPath: options.specPath,
+          templatePath: options.templatePath,
+          figureScale: options.figureScale,
+          timeoutMs: options.timeoutMs,
+        },
+        root,
+        new AbortController().signal,
+      )).rejects.toMatchObject({ code: 'filing_figure_caption_mismatch' })
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves the interpreter at call time when pythonPath is omitted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-filing-compose-nopy-'))
+    const stageDir = mkdtempSync(join(root, 'stage-'))
+    const figure = join(root, 'fig1.png')
+    writeFileSync(figure, 'png')
+    const interpreter = join(root, 'python3')
+    writeFileSync(interpreter, '#!/bin/sh\n')
+    const saved = process.env.DSH_PYTHON_PATH
+    process.env.DSH_PYTHON_PATH = interpreter
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    const { pythonPath: _pythonPath, ...options } = buildOptions(spawner)
+    try {
+      const composed = await composeFiling(
+        {
+          content: { ...CONTENT, figures: [figure] },
+          deliveryProfile: 'review',
+          outputStem: 'x',
+          stageDir,
+          evidence: { warnings: [] },
+          pendingBibliographic: [],
+          preflightWarnings: [],
+          manifestCaseId: 'stage-only',
+        },
+        {
+          subprocess: options.subprocess,
+          specPath: options.specPath,
+          templatePath: options.templatePath,
+          figureScale: options.figureScale,
+          timeoutMs: options.timeoutMs,
+        },
+        root,
+        new AbortController().signal,
+      )
+      expect(existsSync(composed.stagedDocxPath)).toBe(true)
+      const built = await buildFiling(
+        { content: { ...CONTENT, figures: [figure] }, outputName: 'x', outputDir: root },
+        options,
+        root,
+        new AbortController().signal,
+      )
+      expect(existsSync(built.docxPath)).toBe(true)
+      expect(calls.map(spec => argvOf(spec)[0])).toEqual([
+        interpreter, interpreter, interpreter, interpreter,
+      ])
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(process.env, 'DSH_PYTHON_PATH')
+      else process.env.DSH_PYTHON_PATH = saved
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects mismatched evidence binding order before running any engine', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-filing-compose-bind-'))
+    const stageDir = mkdtempSync(join(root, 'stage-'))
+    const figure = join(root, 'fig1.png')
+    writeFileSync(figure, 'png')
+    const { spawner, calls } = answering({ 'build.py': buildReport() })
+    const options = buildOptions(spawner)
+    try {
+      await expect(composeFiling(
+        {
+          content: { ...CONTENT, figures: [figure] },
+          deliveryProfile: 'review',
+          outputStem: 'x',
+          stageDir,
+          evidence: {
+            warnings: [],
+            bindings: [{
+              acceptanceRef: 'figure_acceptance@' + 'a'.repeat(64),
+              artifactRef: 'drawing_artifact@' + 'b'.repeat(64),
+              artifact: {
+                version: 1,
+                caseId: 'case',
+                figureNumber: 2,
+              },
+              recordDigest: 'c'.repeat(64),
+              figureIndex: 0,
+              sourcePath: figure,
+              sourceSha256: 'd'.repeat(64),
+              sourceKind: 'raster',
+            } as never],
+          },
+          pendingBibliographic: [],
+          preflightWarnings: [],
+          manifestCaseId: 'stage-only',
+        },
+        {
+          subprocess: options.subprocess,
+          specPath: options.specPath,
+          templatePath: options.templatePath,
+          figureScale: options.figureScale,
+          timeoutMs: options.timeoutMs,
+        },
+        root,
+        new AbortController().signal,
+      )).rejects.toMatchObject({ code: 'filing_figure_binding_failed' })
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })

@@ -2519,6 +2519,9 @@ importers:
       '@deepseek-ai/dsh-patent-workbench':
         specifier: workspace:*
         version: link:../../patent/patent-workbench
+      '@deepseek-ai/dsh-patent-writing':
+        specifier: workspace:*
+        version: link:../../patent/patent-writing
       '@deepseek-ai/dsh-permission-presets':
         specifier: workspace:*
         version: link:../../interaction/permission-presets
@@ -21710,6 +21713,12 @@ importers:
 
   packages/patent/patent-writing:
     dependencies:
+      '@deepseek-ai/dsh-docx-kit':
+        specifier: workspace:*
+        version: link:../../document/docx-kit
+      '@deepseek-ai/dsh-value':
+        specifier: workspace:*
+        version: link:../../util/value
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21720,12 +21729,30 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@deepseek-ai/dsh-api-gateway':
+        specifier: workspace:*
+        version: link:../../api/gateway
+      '@deepseek-ai/dsh-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
       '@deepseek-ai/dsh-patent-case':
         specifier: workspace:*
         version: link:../patent-case
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      '@deepseek-ai/dsh-typert-registry':
+        specifier: workspace:*
+        version: link:../../typert/registry
 
   packages/patent/tool-literature:
     dependencies:

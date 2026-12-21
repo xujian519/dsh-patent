@@ -3,38 +3,74 @@
  * @module @deepseek-ai/dsh-patent-writing/service
  */
 
-import { Service, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   MatterId,
+  OperationId,
   ProjectId,
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
+import { DEFAULT_ZIP_READ_LIMITS, extractDocxText } from '@deepseek-ai/dsh-docx-kit'
+import { principalOf, Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import {
   ADOPTED_FILE_DOMAIN_TYPE,
   ManagedWritingSnapshot,
   matterIdSchema,
+  operationIdSchema,
   projectIdSchema,
+  relativePathSchema,
   resourceIdSchema,
   revisionIdSchema,
 } from './case-model.ts'
 import { analyzeDocumentText } from './document-analysis.ts'
-import { PatentWritingError } from './errors.ts'
+import { writeDocumentExport } from './document-export.ts'
+import {
+  createDocumentSnapshot,
+  listSnapshotsForResource,
+  resolveSnapshotRecord,
+} from './document-snapshots.ts'
+import { caseFailureOf, writingError } from './errors.ts'
+import {
+  clearRecoveryDraft as clearLocalRecoveryDraft,
+  readRecoveryDraft as readLocalRecoveryDraft,
+  writeRecoveryDraft as writeLocalRecoveryDraft,
+  type RecoveryDraftStoreOptions,
+} from './recovery-drafts.ts'
 import { ManagedDocumentWriter } from './managed-document-writer.ts'
 import type {
+  AdoptedDocumentResult,
+  AdoptDocumentCandidateRequest,
+  CreatedDocumentSnapshotResult,
   CreateDocumentCandidateRequest,
+  CreateDocumentSnapshotRequest,
   DocumentAnalysisResult,
   DocumentCandidateResult,
+  ExportDocumentRequest,
+  ExportedDocumentResult,
+  RenameDocumentCandidateRequest,
+  RestoreDocumentCandidateRequest,
+  RestoreDocumentSnapshotRequest,
   SaveDocumentCandidateRequest,
   WritingCaseDetail,
   WritingDocumentContent,
   WritingDocumentInfo,
+  WritingDocumentSnapshotInfo,
+  WritingDocumentVersion,
+  WritingDocxContent,
+  WritingLocalIndex,
   WritingMaterialContent,
   WritingMaterialListResult,
   WritingProjectInfo,
+  WriteRecoveryDraftRequest,
+  WriteRecoveryDraftResult,
+  WritingRecoveryDraft,
+  ClearRecoveryDraftResult,
+  RecoveryDraftScope,
 } from './types.ts'
 
 /** Deployment configuration for the managed patent-writing service. */
@@ -47,6 +83,10 @@ export interface Config {
   materialReadMaxBytes?: number
   /** Maximum document bytes returned by one document read; default 16777216, minimum 1024. */
   documentReadMaxBytes?: number
+  /** Maximum DOCX archive entries accepted by one extraction; defaults to the docx-kit budget. */
+  docxArchiveEntryLimit?: number
+  /** Maximum total uncompressed DOCX bytes accepted by one extraction; defaults to the docx-kit budget. */
+  docxUncompressedByteLimit?: number
 }
 
 interface ResolvedConfig {
@@ -54,11 +94,14 @@ interface ResolvedConfig {
   readonly materialListLimit: number
   readonly materialReadMaxBytes: number
   readonly documentReadMaxBytes: number
+  readonly docxArchiveEntryLimit: number
+  readonly docxUncompressedByteLimit: number
 }
 
 const DEFAULT_MATERIAL_LIST_LIMIT = 200
 const DEFAULT_MATERIAL_READ_MAX_BYTES = 33_554_432
 const DEFAULT_DOCUMENT_READ_MAX_BYTES = 16_777_216
+const DOCX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const WRITING_IMPLEMENTATION_VERSION = '0.3.0'
 
 function resolveConfig(config: Config): ResolvedConfig {
@@ -79,11 +122,26 @@ function resolveConfig(config: Config): ResolvedConfig {
   if (!Number.isInteger(documentReadMaxBytes) || documentReadMaxBytes < 1_024) {
     throw new HarnessError('patent-writing 的 documentReadMaxBytes 必须是不小于 1024 的整数', 'INVALID_CONFIG')
   }
-  return { workspaceRoot, materialListLimit, materialReadMaxBytes, documentReadMaxBytes }
+  const docxArchiveEntryLimit = config.docxArchiveEntryLimit ?? DEFAULT_ZIP_READ_LIMITS.maxArchiveEntries
+  if (!Number.isInteger(docxArchiveEntryLimit) || docxArchiveEntryLimit < 1) {
+    throw new HarnessError('patent-writing 的 docxArchiveEntryLimit 必须是正整数', 'INVALID_CONFIG')
+  }
+  const docxUncompressedByteLimit = config.docxUncompressedByteLimit ?? DEFAULT_ZIP_READ_LIMITS.maxUncompressedBytes
+  if (!Number.isInteger(docxUncompressedByteLimit) || docxUncompressedByteLimit < 1) {
+    throw new HarnessError('patent-writing 的 docxUncompressedByteLimit 必须是正整数', 'INVALID_CONFIG')
+  }
+  return {
+    workspaceRoot,
+    materialListLimit,
+    materialReadMaxBytes,
+    documentReadMaxBytes,
+    docxArchiveEntryLimit,
+    docxUncompressedByteLimit,
+  }
 }
 
 function invalidInput(label: string, value: string): never {
-  throw new PatentWritingError('WRITING_INVALID_INPUT', `${label} 无效：${value}`)
+  throw writingError('writing/invalid-input', `${label} 无效：${value}`)
 }
 
 function assertMatterId(value: MatterId): void {
@@ -102,17 +160,38 @@ function assertRevisionId(value: RevisionId): void {
   if (!revisionIdSchema.safeParse(value).success) invalidInput('revisionId', value)
 }
 
+function assertOperationId(value: OperationId): void {
+  if (!operationIdSchema.safeParse(value).success) invalidInput('operationId', value)
+}
+
+function localIndexSummary(
+  matterId: MatterId,
+  snapshot: NonNullable<Awaited<ReturnType<PatentCase['readCaseIndex']>>>,
+): WritingLocalIndex {
+  return {
+    workspaceRoot: snapshot.workspaceRoot,
+    matterId,
+    sourceDigest: snapshot.sourceDigest,
+    refreshedAt: snapshot.refreshedAt,
+    capabilities: [...snapshot.capabilities],
+    counts: snapshot.counts,
+    resources: snapshot.resources,
+  }
+}
+
 /**
- * Host service exposing committed writing documents and PDF materials plus candidate
- * staging over `ctx.patentCase`. Every read and write reaches case data through that
- * public service and its host-only writer capability.
+ * Typert Remote host service exposing committed writing documents and PDF materials
+ * plus candidate staging over `ctx.patentCase`. Every read and write reaches case
+ * data through that public service and its host-only writer capability.
  */
-export class PatentWritingService extends Service {
+export class PatentWritingService extends TypertRemoteService {
   static Config: z<Config, Config> = z.object({
     workspaceRoot: z.string(),
     materialListLimit: z.number().default(DEFAULT_MATERIAL_LIST_LIMIT),
     materialReadMaxBytes: z.number().default(DEFAULT_MATERIAL_READ_MAX_BYTES),
     documentReadMaxBytes: z.number().default(DEFAULT_DOCUMENT_READ_MAX_BYTES),
+    docxArchiveEntryLimit: z.number().default(DEFAULT_ZIP_READ_LIMITS.maxArchiveEntries),
+    docxUncompressedByteLimit: z.number().default(DEFAULT_ZIP_READ_LIMITS.maxUncompressedBytes),
   })
 
   private readonly config: ResolvedConfig
@@ -130,7 +209,7 @@ export class PatentWritingService extends Service {
   private patentCase(): PatentCase {
     const service = this.ctx.get('patentCase')
     if (service === undefined) {
-      throw new PatentWritingError('WRITING_SERVICE_UNAVAILABLE', '受管撰写需要挂载 ctx.patentCase')
+      throw writingError('writing/service-unavailable', '受管撰写需要挂载 ctx.patentCase')
     }
     return service
   }
@@ -147,6 +226,16 @@ export class PatentWritingService extends Service {
     })
   }
 
+  private recoveryOptions(): RecoveryDraftStoreOptions {
+    const principal = principalOf(this.ctx.invocation) ?? { kind: 'local' }
+    return {
+      patentCase: this.patentCase(),
+      workspaceRoot: this.config.workspaceRoot,
+      principalIdentity: this.patentCase().canonicalize(principal),
+      maxBytes: this.config.documentReadMaxBytes,
+    }
+  }
+
   private enqueueStaging<T>(matterId: MatterId, task: () => Promise<T>): Promise<T> {
     const previous = this.stagingQueues.get(matterId) ?? Promise.resolve()
     const current = previous.then(task, task)
@@ -158,15 +247,27 @@ export class PatentWritingService extends Service {
     return current
   }
 
+  private async caseOperation<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation()
+    } catch (error) {
+      if (error instanceof PatentCaseProtocolError) throw caseFailureOf(error)
+      throw error
+    }
+  }
+
   /**
    * List managed cases visible to the current caller in the configured workspace.
    * @param signal - Call cancellation signal.
    * @returns Sorted stable case identities.
    */
-  async listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]> {
-    signal.throwIfAborted()
-    const matters = await this.patentCase().listAuthorizedCases(this.config.workspaceRoot)
-    return [...matters].sort()
+  @Remote('listAuthorizedMatters')
+  listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      const matters = await this.patentCase().listAuthorizedCases(this.config.workspaceRoot)
+      return [...matters].sort()
+    })
   }
 
   /**
@@ -175,27 +276,30 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Projects and their committed documents.
    */
-  async openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail> {
-    signal.throwIfAborted()
-    assertMatterId(matterId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-    const documents = snapshot.documents()
-    const titles = snapshot.projectTitles()
-    const projectIds = new Set<ProjectId>(snapshot.knownProjectIds())
-    for (const document of documents) projectIds.add(document.projectId)
-    const projects: WritingProjectInfo[] = [...projectIds].map((projectId) => {
-      const title = titles.get(projectId)
-      return {
-        projectId,
-        ...(title === undefined ? {} : { title }),
-        documents: documents.filter(document => document.projectId === projectId),
-      }
+  @Remote({ name: 'openCase', resources: { 'patent-matter': matterId => matterId } })
+  openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const documents = snapshot.documents()
+      const titles = snapshot.projectTitles()
+      const projectIds = new Set<ProjectId>(snapshot.knownProjectIds())
+      for (const document of documents) projectIds.add(document.projectId)
+      const projects: WritingProjectInfo[] = [...projectIds].map((projectId) => {
+        const title = titles.get(projectId)
+        return {
+          projectId,
+          ...(title === undefined ? {} : { title }),
+          documents: documents.filter(document => document.projectId === projectId),
+        }
+      })
+      const sortedProjects = projects
+        .map(project => ({ project, key: project.title ?? project.projectId }))
+        .sort((left, right) => left.key.localeCompare(right.key))
+        .map(entry => entry.project)
+      return { matterId, projects: sortedProjects }
     })
-    const sortedProjects = projects
-      .map(project => ({ project, key: project.title ?? project.projectId }))
-      .sort((left, right) => left.key.localeCompare(right.key))
-      .map(entry => entry.project)
-    return { matterId, projects: sortedProjects }
   }
 
   /**
@@ -205,16 +309,19 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Documents sorted by relative path and resource identity.
    */
-  async listDocuments(
+  @Remote({ name: 'listDocuments', resources: { 'patent-matter': matterId => matterId } })
+  listDocuments(
     matterId: MatterId,
     projectId: ProjectId,
     signal: AbortSignal,
   ): Promise<readonly WritingDocumentInfo[]> {
-    signal.throwIfAborted()
-    assertMatterId(matterId)
-    assertProjectId(projectId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-    return snapshot.documents().filter(document => document.projectId === projectId)
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertProjectId(projectId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      return snapshot.documents().filter(document => document.projectId === projectId)
+    })
   }
 
   /**
@@ -225,50 +332,53 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Document metadata and decoded UTF-8 content.
    */
-  async readDocument(
+  @Remote({ name: 'readDocument', resources: { 'patent-matter': matterId => matterId } })
+  readDocument(
     matterId: MatterId,
     resourceId: ResourceId,
     revisionId: RevisionId | null,
     signal: AbortSignal,
   ): Promise<WritingDocumentContent> {
-    signal.throwIfAborted()
-    assertMatterId(matterId)
-    assertResourceId(resourceId)
-    if (revisionId !== null) assertRevisionId(revisionId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-    const resolved = snapshot.resolveDocumentById(resourceId, revisionId)
-    const declaredBytes = resolved.revision.body.byteLength
-    if (declaredBytes > this.config.documentReadMaxBytes) {
-      throw new PatentWritingError(
-        'WRITING_DOCUMENT_TOO_LARGE',
-        `文稿 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.documentReadMaxBytes}`,
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertResourceId(resourceId)
+      if (revisionId !== null) assertRevisionId(revisionId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const resolved = snapshot.resolveDocumentById(resourceId, revisionId)
+      const declaredBytes = resolved.revision.body.byteLength
+      if (declaredBytes > this.config.documentReadMaxBytes) {
+        throw writingError(
+          'writing/document-too-large',
+          `文稿 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.documentReadMaxBytes}`,
+        )
+      }
+      signal.throwIfAborted()
+      const revision = await this.patentCase().readCaseRevision(
+        this.config.workspaceRoot,
+        matterId,
+        resourceId,
+        resolved.revisionId,
       )
-    }
-    signal.throwIfAborted()
-    const revision = await this.patentCase().readCaseRevision(
-      this.config.workspaceRoot,
-      matterId,
-      resourceId,
-      resolved.revisionId,
-    )
-    let content: string
-    try {
-      content = new TextDecoder('utf-8', { fatal: true }).decode(revision.bytes)
-    } catch (error) {
-      throw new PatentWritingError('WRITING_DOCUMENT_UNREADABLE', `文稿 ${resourceId} 内容不是有效的 UTF-8 文本`, { cause: error })
-    }
-    return {
-      matterId,
-      projectId: resolved.projectId,
-      resourceId,
-      relativePath: resolved.metadata.relativePath,
-      documentType: resolved.metadata.documentType,
-      revisionId: resolved.revisionId,
-      parentRevisionIds: [...resolved.revision.body.parentRevisionIds],
-      contentDigest: revision.snapshotDigest,
-      content,
-      createdAt: resolved.metadataCreatedAt,
-    }
+      let content: string
+      try {
+        content = new TextDecoder('utf-8', { fatal: true }).decode(revision.bytes)
+      } catch (error) {
+        throw writingError('writing/document-unreadable', `文稿 ${resourceId} 内容不是有效的 UTF-8 文本`, { cause: error })
+      }
+      return {
+        matterId,
+        projectId: resolved.projectId,
+        resourceId,
+        relativePath: resolved.metadata.relativePath,
+        documentType: resolved.metadata.documentType,
+        revisionId: resolved.revisionId,
+        parentRevisionIds: [...resolved.revision.body.parentRevisionIds],
+        contentDigest: revision.snapshotDigest,
+        content,
+        createdAt: resolved.metadataCreatedAt,
+      }
+    })
   }
 
   /**
@@ -279,24 +389,27 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Sections, claims, and numbering issues bound to the exact revision.
    */
-  async analyzeDocument(
+  @Remote({ name: 'analyzeDocument', resources: { 'patent-matter': matterId => matterId } })
+  analyzeDocument(
     matterId: MatterId,
     resourceId: ResourceId,
     revisionId: RevisionId | null,
     signal: AbortSignal,
   ): Promise<DocumentAnalysisResult> {
-    const document = await this.readDocument(matterId, resourceId, revisionId, signal)
-    const analysis = analyzeDocumentText(document.content)
-    return {
-      ...analysis,
-      matterId,
-      projectId: document.projectId,
-      resourceId,
-      revisionId: document.revisionId,
-      contentDigest: document.contentDigest,
-      relativePath: document.relativePath,
-      documentType: document.documentType,
-    }
+    return this.caseOperation(async () => {
+      const document = await this.readDocument(matterId, resourceId, revisionId, signal)
+      const analysis = analyzeDocumentText(document.content)
+      return {
+        ...analysis,
+        matterId,
+        projectId: document.projectId,
+        resourceId,
+        revisionId: document.revisionId,
+        contentDigest: document.contentDigest,
+        relativePath: document.relativePath,
+        documentType: document.documentType,
+      }
+    })
   }
 
   /**
@@ -305,16 +418,19 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Materials up to the configured limit with an explicit truncation flag.
    */
-  async listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult> {
-    signal.throwIfAborted()
-    assertMatterId(matterId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-    const materials = snapshot.materials()
-    return {
-      materials: materials.slice(0, this.config.materialListLimit),
-      total: materials.length,
-      truncated: materials.length > this.config.materialListLimit,
-    }
+  @Remote({ name: 'listMaterials', resources: { 'patent-matter': matterId => matterId } })
+  listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const materials = snapshot.materials()
+      return {
+        materials: materials.slice(0, this.config.materialListLimit),
+        total: materials.length,
+        truncated: materials.length > this.config.materialListLimit,
+      }
+    })
   }
 
   /**
@@ -325,42 +441,45 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Material metadata and base64-encoded PDF bytes.
    */
-  async openMaterial(
+  @Remote({ name: 'openMaterial', resources: { 'patent-matter': matterId => matterId } })
+  openMaterial(
     matterId: MatterId,
     resourceId: ResourceId,
     revisionId: RevisionId | null,
     signal: AbortSignal,
   ): Promise<WritingMaterialContent> {
-    signal.throwIfAborted()
-    assertMatterId(matterId)
-    assertResourceId(resourceId)
-    if (revisionId !== null) assertRevisionId(revisionId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-    const resource = snapshot.projection.resources.find(item =>
-      item.resourceId === resourceId && item.domainType === ADOPTED_FILE_DOMAIN_TYPE)
-    if (resource === undefined) {
-      throw new PatentWritingError('WRITING_MATERIAL_NOT_FOUND', `案件 ${matterId} 不存在材料 ${resourceId}`)
-    }
-    const resolved = snapshot.resolveMaterial(resource, revisionId)
-    const declaredBytes = resolved.revision.body.byteLength
-    if (declaredBytes > this.config.materialReadMaxBytes) {
-      throw new PatentWritingError(
-        'WRITING_MATERIAL_TOO_LARGE',
-        `材料 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.materialReadMaxBytes}`,
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertResourceId(resourceId)
+      if (revisionId !== null) assertRevisionId(revisionId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const resource = snapshot.projection.resources.find(item =>
+        item.resourceId === resourceId && item.domainType === ADOPTED_FILE_DOMAIN_TYPE)
+      if (resource === undefined) {
+        throw writingError('writing/material-not-found', `案件 ${matterId} 不存在材料 ${resourceId}`)
+      }
+      const resolved = snapshot.resolveMaterial(resource, revisionId)
+      const declaredBytes = resolved.revision.body.byteLength
+      if (declaredBytes > this.config.materialReadMaxBytes) {
+        throw writingError(
+          'writing/material-too-large',
+          `材料 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.materialReadMaxBytes}`,
+        )
+      }
+      signal.throwIfAborted()
+      const revision = await this.patentCase().readCaseRevision(
+        this.config.workspaceRoot,
+        matterId,
+        resourceId,
+        resolved.revisionId,
       )
-    }
-    signal.throwIfAborted()
-    const revision = await this.patentCase().readCaseRevision(
-      this.config.workspaceRoot,
-      matterId,
-      resourceId,
-      resolved.revisionId,
-    )
-    return {
-      ...snapshot.materialInfoOf(resolved),
-      contentDigest: revision.snapshotDigest,
-      dataBase64: Buffer.from(revision.bytes).toString('base64'),
-    }
+      return {
+        ...snapshot.materialInfoOf(resolved),
+        contentDigest: revision.snapshotDigest,
+        dataBase64: Buffer.from(revision.bytes).toString('base64'),
+      }
+    })
   }
 
   /**
@@ -370,13 +489,16 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Candidate identity and staged content digest.
    */
-  async createDocumentCandidate(
+  @Remote({ name: 'createDocumentCandidate', resources: { 'patent-matter': matterId => matterId } })
+  createDocumentCandidate(
     matterId: MatterId,
     request: CreateDocumentCandidateRequest,
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
-    signal.throwIfAborted()
-    return this.enqueueStaging(matterId, () => this.writer().createDocumentCandidate(matterId, request, signal))
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      return this.enqueueStaging(matterId, () => this.writer().createDocumentCandidate(matterId, request, signal))
+    })
   }
 
   /**
@@ -386,13 +508,427 @@ export class PatentWritingService extends Service {
    * @param signal - Call cancellation signal.
    * @returns Candidate identity and staged content digest.
    */
-  async saveDocumentCandidate(
+  @Remote({ name: 'saveDocumentCandidate', resources: { 'patent-matter': matterId => matterId } })
+  saveDocumentCandidate(
     matterId: MatterId,
     request: SaveDocumentCandidateRequest,
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
-    signal.throwIfAborted()
-    return this.enqueueStaging(matterId, () => this.writer().saveDocumentCandidate(matterId, request, signal))
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      return this.enqueueStaging(matterId, () => this.writer().saveDocumentCandidate(matterId, request, signal))
+    })
+  }
+
+  /**
+   * List committed text revisions of one document, newest first.
+   * @param matterId - Managed case identity.
+   * @param resourceId - Document resource identity.
+   * @param signal - Call cancellation signal.
+   * @returns Committed revisions ordered by creation time and revision identity.
+   */
+  @Remote({ name: 'listDocumentVersions', resources: { 'patent-matter': matterId => matterId } })
+  listDocumentVersions(
+    matterId: MatterId,
+    resourceId: ResourceId,
+    signal: AbortSignal,
+  ): Promise<WritingDocumentVersion[]> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertResourceId(resourceId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const resource = snapshot.documentResource(resourceId)
+      if (resource === undefined) {
+        throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${resourceId}`)
+      }
+      const current = snapshot.resolveDocument(resource, null)
+      const summaries = await this.patentCase().listCaseRevisions(this.config.workspaceRoot, matterId, resourceId)
+      return summaries
+        .filter(summary => summary.committed)
+        .map(summary => ({
+          revisionId: summary.revisionId,
+          parentRevisionIds: [...summary.parentRevisionIds],
+          contentDigest: summary.snapshotDigest,
+          mediaType: summary.mediaType,
+          byteLength: summary.byteLength,
+          createdAt: summary.createdAt,
+          isCurrent: summary.revisionId === current.revisionId,
+        }))
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt)
+          || left.revisionId.localeCompare(right.revisionId))
+    })
+  }
+
+  /**
+   * Stage a new candidate whose content is copied from an older exact committed revision.
+   * @param matterId - Managed case identity.
+   * @param request - Operation identity, document, current base, and source revision.
+   * @param signal - Call cancellation signal.
+   * @returns Staged candidate identity and copied content digest.
+   */
+  @Remote({ name: 'restoreDocumentCandidate', resources: { 'patent-matter': matterId => matterId } })
+  restoreDocumentCandidate(
+    matterId: MatterId,
+    request: RestoreDocumentCandidateRequest,
+    signal: AbortSignal,
+  ): Promise<DocumentCandidateResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertOperationId(request.operationId)
+      assertResourceId(request.resourceId)
+      assertRevisionId(request.baseRevisionId)
+      assertRevisionId(request.sourceRevisionId)
+      return this.enqueueStaging(matterId, async () => {
+        const source = await this.readDocument(matterId, request.resourceId, request.sourceRevisionId, signal)
+        return this.writer().saveDocumentCandidate(matterId, {
+          operationId: request.operationId,
+          resourceId: request.resourceId,
+          baseRevisionId: request.baseRevisionId,
+          content: source.content,
+        }, signal)
+      })
+    })
+  }
+
+  /**
+   * Stage a path change candidate while preserving document identity and old version metadata.
+   * @param matterId - Managed case identity.
+   * @param request - Operation identity, document, current base, and new project path.
+   * @param signal - Call cancellation signal.
+   * @returns Staged candidate identity and metadata record.
+   */
+  @Remote({ name: 'renameDocumentCandidate', resources: { 'patent-matter': matterId => matterId } })
+  renameDocumentCandidate(
+    matterId: MatterId,
+    request: RenameDocumentCandidateRequest,
+    signal: AbortSignal,
+  ): Promise<DocumentCandidateResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      return this.enqueueStaging(matterId, () => this.writer().renameDocumentCandidate(matterId, request, signal))
+    })
+  }
+
+  /**
+   * Adopt a ready candidate into a commit, publish its revision, and materialize a readable file.
+   * @param matterId - Managed case identity.
+   * @param request - Commit operation identity, candidate identity, and optional readable path.
+   * @param signal - Call cancellation signal.
+   * @returns Commit, revision, digest, and materialization result.
+   */
+  @Remote({ name: 'adoptDocumentCandidate', resources: { 'patent-matter': matterId => matterId } })
+  adoptDocumentCandidate(
+    matterId: MatterId,
+    request: AdoptDocumentCandidateRequest,
+    signal: AbortSignal,
+  ): Promise<AdoptedDocumentResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      return this.enqueueStaging(matterId, () => this.writer().adoptDocumentCandidate(matterId, request, signal))
+    })
+  }
+
+  /**
+   * Write one local recovery draft when its edit sequence is newer than the stored draft.
+   * @param matterId - Managed case identity.
+   * @param request - Draft scope, increasing edit sequence, and current editor text.
+   * @param signal - Call cancellation signal.
+   * @returns Whether the sequence was applied and the retained draft.
+   */
+  @Remote({ name: 'writeRecoveryDraft', resources: { 'patent-matter': matterId => matterId } })
+  writeRecoveryDraft(
+    matterId: MatterId,
+    request: WriteRecoveryDraftRequest,
+    signal: AbortSignal,
+  ): Promise<WriteRecoveryDraftResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(this.recoveryOptions(), matterId, request))
+    })
+  }
+
+  /**
+   * Read the local recovery draft for one exact editor scope, if present.
+   * @param matterId - Managed case identity.
+   * @param scope - Resource, base revision, editor instance, and optional profile.
+   * @param signal - Call cancellation signal.
+   * @returns Stored draft or `null`.
+   */
+  @Remote({ name: 'readRecoveryDraft', resources: { 'patent-matter': matterId => matterId } })
+  readRecoveryDraft(
+    matterId: MatterId,
+    scope: RecoveryDraftScope,
+    signal: AbortSignal,
+  ): Promise<WritingRecoveryDraft | null> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      return readLocalRecoveryDraft(this.recoveryOptions(), matterId, scope)
+    })
+  }
+
+  /**
+   * Remove the local recovery draft for one exact editor scope.
+   * @param matterId - Managed case identity.
+   * @param scope - Resource, base revision, editor instance, and optional profile.
+   * @param signal - Call cancellation signal.
+   * @returns Whether a stored draft was removed.
+   */
+  @Remote({ name: 'clearRecoveryDraft', resources: { 'patent-matter': matterId => matterId } })
+  clearRecoveryDraft(
+    matterId: MatterId,
+    scope: RecoveryDraftScope,
+    signal: AbortSignal,
+  ): Promise<ClearRecoveryDraftResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(this.recoveryOptions(), matterId, scope))
+    })
+  }
+
+  /**
+   * Create or replay one immutable named snapshot from an exact committed document revision.
+   * @param matterId - Managed case identity.
+   * @param request - Idempotent snapshot operation, document, exact revision or head, and name.
+   * @param signal - Call cancellation signal.
+   * @returns Snapshot metadata and commit identity.
+   */
+  @Remote({ name: 'createDocumentSnapshot', resources: { 'patent-matter': matterId => matterId } })
+  createDocumentSnapshot(
+    matterId: MatterId,
+    request: CreateDocumentSnapshotRequest,
+    signal: AbortSignal,
+  ): Promise<CreatedDocumentSnapshotResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertOperationId(request.operationId)
+      assertResourceId(request.resourceId)
+      if (request.revisionId !== null) assertRevisionId(request.revisionId)
+      return this.enqueueStaging(matterId, async () => {
+        const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+        const document = await this.readDocument(matterId, request.resourceId, request.revisionId, signal)
+        return createDocumentSnapshot({
+          patentCase: this.patentCase(),
+          workspaceRoot: this.config.workspaceRoot,
+          producer: {
+            id: 'patent-writing',
+            version: WRITING_IMPLEMENTATION_VERSION,
+            actorName: 'patent-writing',
+          },
+        }, snapshot, document, request, signal)
+      })
+    })
+  }
+
+  /**
+   * List immutable named snapshots captured for one managed document.
+   * @param matterId - Managed case identity.
+   * @param resourceId - Document resource identity.
+   * @param signal - Call cancellation signal.
+   * @returns Snapshots sorted by creation time, name, and record identity.
+   */
+  @Remote({ name: 'listDocumentSnapshots', resources: { 'patent-matter': matterId => matterId } })
+  listDocumentSnapshots(
+    matterId: MatterId,
+    resourceId: ResourceId,
+    signal: AbortSignal,
+  ): Promise<WritingDocumentSnapshotInfo[]> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertResourceId(resourceId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      return listSnapshotsForResource(snapshot, resourceId)
+    })
+  }
+
+  /**
+   * Stage a new revision candidate whose content is copied from a named snapshot.
+   * @param matterId - Managed case identity.
+   * @param request - Operation identity, document, current base, and snapshot record digest.
+   * @param signal - Call cancellation signal.
+   * @returns Staged candidate identity and copied content digest.
+   */
+  @Remote({ name: 'restoreDocumentSnapshotCandidate', resources: { 'patent-matter': matterId => matterId } })
+  restoreDocumentSnapshotCandidate(
+    matterId: MatterId,
+    request: RestoreDocumentSnapshotRequest,
+    signal: AbortSignal,
+  ): Promise<DocumentCandidateResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertOperationId(request.operationId)
+      assertResourceId(request.resourceId)
+      assertRevisionId(request.baseRevisionId)
+      return this.enqueueStaging(matterId, async () => {
+        const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+        const info = resolveSnapshotRecord(snapshot, request.snapshotRecordId)
+        if (info.resourceId !== request.resourceId) {
+          throw writingError('writing/document-not-found', `快照 ${request.snapshotRecordId} 不属于文稿 ${request.resourceId}`)
+        }
+        if (info.byteLength > this.config.documentReadMaxBytes) {
+          throw writingError(
+            'writing/document-too-large',
+            `快照 ${request.snapshotRecordId} 大小 ${info.byteLength} 字节超过上限 ${this.config.documentReadMaxBytes}`,
+          )
+        }
+        signal.throwIfAborted()
+        const object = await this.patentCase().readCaseObject(
+          this.config.workspaceRoot,
+          matterId,
+          info.contentDigest,
+        )
+        let content: string
+        try {
+          content = new TextDecoder('utf-8', { fatal: true }).decode(object.bytes)
+        } catch (error) {
+          throw writingError('writing/document-unreadable', `快照 ${request.snapshotRecordId} 内容不是有效的 UTF-8 文本`, { cause: error })
+        }
+        return this.writer().saveDocumentCandidate(matterId, {
+          operationId: request.operationId,
+          resourceId: request.resourceId,
+          baseRevisionId: request.baseRevisionId,
+          content,
+        }, signal)
+      })
+    })
+  }
+
+  /**
+   * Export one exact committed document revision to a new workspace file without overwriting existing paths.
+   * @param matterId - Managed case identity.
+   * @param request - Document, exact revision or head, format label, and destination path.
+   * @param signal - Call cancellation signal.
+   * @returns Exported revision identity, digest, path, and byte length.
+   */
+  @Remote({ name: 'exportDocument', resources: { 'patent-matter': matterId => matterId } })
+  exportDocument(
+    matterId: MatterId,
+    request: ExportDocumentRequest,
+    signal: AbortSignal,
+  ): Promise<ExportedDocumentResult> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertResourceId(request.resourceId)
+      if (request.revisionId !== null) assertRevisionId(request.revisionId)
+      const format: unknown = request.format
+      if (format !== 'txt' && format !== 'markdown') {
+        invalidInput('format', String(format))
+      }
+      if (!relativePathSchema.safeParse(request.relativePath).success) {
+        invalidInput('relativePath', request.relativePath)
+      }
+      const document = await this.readDocument(matterId, request.resourceId, request.revisionId, signal)
+      return writeDocumentExport({
+        workspaceRoot: this.config.workspaceRoot,
+        relativePath: request.relativePath,
+        content: document.content,
+        format: request.format,
+        resourceId: document.resourceId,
+        revisionId: document.revisionId,
+        contentDigest: document.contentDigest,
+      })
+    })
+  }
+
+  /**
+   * Project one committed DOCX writing document or adopted file revision into text and recoverable problems.
+   * @param matterId - Managed case identity.
+   * @param resourceId - Writing document or adopted file resource identity.
+   * @param revisionId - Exact revision, or `null` for the unique committed head.
+   * @param signal - Call cancellation signal.
+   * @returns Projected text, sections, and recoverable problems with exact source identity.
+   */
+  @Remote({ name: 'extractDocxDocument', resources: { 'patent-matter': matterId => matterId } })
+  extractDocxDocument(
+    matterId: MatterId,
+    resourceId: ResourceId,
+    revisionId: RevisionId | null,
+    signal: AbortSignal,
+  ): Promise<WritingDocxContent> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      assertResourceId(resourceId)
+      if (revisionId !== null) assertRevisionId(revisionId)
+      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const source = snapshot.resolveDocxSource(resourceId, revisionId)
+      const isDocx = source.relativePath.toLowerCase().endsWith('.docx') || source.mediaType.toLowerCase() === DOCX_MEDIA_TYPE
+      if (!isDocx) {
+        throw writingError('writing/invalid-input', `资源 ${resourceId} 不是 DOCX 文件`)
+      }
+      if (source.byteLength > this.config.documentReadMaxBytes) {
+        throw writingError(
+          'writing/document-too-large',
+          `DOCX ${resourceId} 大小 ${source.byteLength} 字节超过上限 ${this.config.documentReadMaxBytes}`,
+        )
+      }
+      signal.throwIfAborted()
+      const revision = await this.patentCase().readCaseRevision(
+        this.config.workspaceRoot,
+        matterId,
+        resourceId,
+        source.revisionId,
+      )
+      const extracted = extractDocxText(revision.bytes, {
+        maxArchiveEntries: this.config.docxArchiveEntryLimit,
+        maxUncompressedBytes: this.config.docxUncompressedByteLimit,
+      })
+      return {
+        matterId,
+        resourceId,
+        revisionId: source.revisionId,
+        relativePath: source.relativePath,
+        mediaType: source.mediaType,
+        contentDigest: revision.snapshotDigest,
+        byteLength: source.byteLength,
+        text: extracted.text,
+        sections: extracted.sections.map(section => ({
+          text: section.text,
+          headingLevel: section.headingLevel ?? null,
+        })),
+        problems: [...extracted.problems],
+      }
+    })
+  }
+
+  /**
+   * Read the cached rebuildable case index without rebuilding it.
+   * @param matterId - Managed case identity.
+   * @param signal - Call cancellation signal.
+   * @returns Cached index summary, or `null` when absent or stale.
+   */
+  @Remote({ name: 'readLocalIndex', resources: { 'patent-matter': matterId => matterId } })
+  readLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex | null> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      const snapshot = await this.patentCase().readCaseIndex(this.config.workspaceRoot, matterId)
+      return snapshot === undefined ? null : localIndexSummary(matterId, snapshot)
+    })
+  }
+
+  /**
+   * Rebuild and return the derived case index from immutable package files.
+   * @param matterId - Managed case identity.
+   * @param signal - Call cancellation signal.
+   * @returns Fresh index summary.
+   */
+  @Remote({ name: 'rebuildLocalIndex', resources: { 'patent-matter': matterId => matterId } })
+  rebuildLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      const snapshot = await this.patentCase().rebuildCaseIndex(this.config.workspaceRoot, matterId)
+      return localIndexSummary(matterId, snapshot)
+    })
   }
 }
 

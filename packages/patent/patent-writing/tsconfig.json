@@ -22,6 +22,15 @@
     },
     {
       "path": "../patent-case"
+    },
+    {
+      "path": "../../document/docx-kit"
+    },
+    {
+      "path": "../../util/value"
+    },
+    {
+      "path": "../../typert/protocol"
     }
   ]
 }

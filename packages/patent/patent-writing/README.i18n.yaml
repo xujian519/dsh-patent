@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-writing/README.md
 /:
-  en: c495567e46c88672
-  zh: 71258733a16e0355
+  en: 4a5facda9b37ebb0
+  zh: 4f4ced4ccaa2c6e3
 /deepseek-ai-dsh-patent-writing:
   en: ed657cb4bd75edce
   zh: 2223018d3df69398
 /deepseek-ai-dsh-patent-writing/summary:
-  en: 3d8bafe267c2f39c
-  zh: 37c8825676eb63d0
+  en: dad0ee4196e71dbd
+  zh: 1c6a2b90c8b3be44
 /deepseek-ai-dsh-patent-writing/table-of-contents:
   en: b563e4ec4727d0de
   zh: 09de2bf2ec2237e9
 /deepseek-ai-dsh-patent-writing/use-this-package:
-  en: 33d96fb7610dd8db
-  zh: 0273e224bb0909cd
+  en: d46c6a2b17f8028b
+  zh: e1462571907e117c
 /deepseek-ai-dsh-patent-writing/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: c8011788e17a2cd6
@@ -29,9 +29,12 @@
 /deepseek-ai-dsh-patent-writing/understand-the-implementation/candidate-staging:
   en: 82cf0fda7c91909a
   zh: 6877aca0bf49eea2
+/deepseek-ai-dsh-patent-writing/understand-the-implementation/document-lifecycle-snapshots-export-and-recovery:
+  en: 5009778e19b9da68
+  zh: 74dd48e487f27697
 /deepseek-ai-dsh-patent-writing/understand-the-implementation/source-map:
-  en: a41c44e9ca213e38
-  zh: 00ddf03d7463bd1f
+  en: 47e644d361401b0b
+  zh: 254f56353f8d703b
 /deepseek-ai-dsh-patent-writing/further-exploration:
   en: 74776a240f82df65
   zh: b8263a7b07d132f3
@@ -42,8 +45,8 @@
   en: 5a5109a413b3fe6a
   zh: 8f339bd013984ae7
 /deepseek-ai-dsh-patent-writing/model-experience/managed-writing-host-service/what-the-model-sees:
-  en: 79b743c05ad0d6d0
-  zh: 5b9f65f4211d5bee
+  en: d88a1d8d628c48d4
+  zh: e995f9ce5b603c71
 /deepseek-ai-dsh-patent-writing/model-experience/managed-writing-host-service/token-effect:
   en: 2a921a36d86db536
   zh: d43dbe5d296fee6a
@@ -51,8 +54,8 @@
   en: 111a87ee491a6cc7
   zh: 5ee5b9b2995b5df7
 /deepseek-ai-dsh-patent-writing/known-limitations-and-deferred-work:
-  en: c3152915636a5637
-  zh: e1a9817bb6980c27
+  en: dac197c11ee51b10
+  zh: db53324105963598
 /deepseek-ai-dsh-patent-writing/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

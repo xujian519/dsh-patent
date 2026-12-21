@@ -247,6 +247,29 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'patentWorkbench/readFigureVersionMedia': 'owner-only', // owner historical case media; not offered to share viewers
   'patentWorkbench/readFigureVersionSnapshot': 'owner-only', // owner historical case snapshots; not offered to share viewers
   'patentWorkbench/readSpecificationParagraph': 'owner-only', // owner case specification text; not offered to share viewers
+  'patentWriting/adoptDocumentCandidate': 'owner-only', // owner managed case commit publication; not offered to share viewers
+  'patentWriting/analyzeDocument': 'owner-only', // owner managed case document analysis; not offered to share viewers
+  'patentWriting/clearRecoveryDraft': 'owner-only', // owner managed case local recovery; not offered to share viewers
+  'patentWriting/createDocumentCandidate': 'owner-only', // owner managed case document staging; not offered to share viewers
+  'patentWriting/createDocumentSnapshot': 'owner-only', // owner managed case snapshot commit; not offered to share viewers
+  'patentWriting/exportDocument': 'owner-only', // owner managed case exact export; not offered to share viewers
+  'patentWriting/extractDocxDocument': 'owner-only', // owner managed case DOCX extraction; not offered to share viewers
+  'patentWriting/listAuthorizedMatters': 'owner-only', // owner managed case listing; not offered to share viewers
+  'patentWriting/listDocumentSnapshots': 'owner-only', // owner managed case snapshot listing; not offered to share viewers
+  'patentWriting/listDocumentVersions': 'owner-only', // owner managed case version history; not offered to share viewers
+  'patentWriting/listDocuments': 'owner-only', // owner managed case document listing; not offered to share viewers
+  'patentWriting/listMaterials': 'owner-only', // owner managed case material listing; not offered to share viewers
+  'patentWriting/openCase': 'owner-only', // owner managed case metadata reading; not offered to share viewers
+  'patentWriting/openMaterial': 'owner-only', // owner managed case material bytes; not offered to share viewers
+  'patentWriting/readDocument': 'owner-only', // owner managed case document reading; not offered to share viewers
+  'patentWriting/readLocalIndex': 'owner-only', // owner managed case index reading; not offered to share viewers
+  'patentWriting/readRecoveryDraft': 'owner-only', // owner managed case local recovery; not offered to share viewers
+  'patentWriting/rebuildLocalIndex': 'owner-only', // owner managed case index rebuilding; not offered to share viewers
+  'patentWriting/renameDocumentCandidate': 'owner-only', // owner managed case rename staging; not offered to share viewers
+  'patentWriting/restoreDocumentCandidate': 'owner-only', // owner managed case restore staging; not offered to share viewers
+  'patentWriting/restoreDocumentSnapshotCandidate': 'owner-only', // owner managed case snapshot restore staging; not offered to share viewers
+  'patentWriting/saveDocumentCandidate': 'owner-only', // owner managed case document staging; not offered to share viewers
+  'patentWriting/writeRecoveryDraft': 'owner-only', // owner managed case local recovery; not offered to share viewers
   'mcpManager/probe': 'owner-only', // owner MCP server management
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management

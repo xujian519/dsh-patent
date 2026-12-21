@@ -11,6 +11,7 @@ import type {
   ResourceHead,
   ResourceId,
   ResourceProjection,
+  ProjectionIssue,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 import { validateRecord } from '@deepseek-ai/dsh-patent-case/protocol'
@@ -19,6 +20,12 @@ import {
   ManagedWritingSnapshot,
   WRITING_DOCUMENT_DOMAIN_TYPE,
 } from '../src/case-model.ts'
+import {
+  listSnapshotsForResource,
+  resolveSnapshotRecord,
+  SNAPSHOT_RECORD_KIND,
+  snapshotInfoFromState,
+} from '../src/document-snapshots.ts'
 import type { DocumentType } from '../src/types.ts'
 
 const UTC = '2026-12-20T00:00:00.000Z'
@@ -300,29 +307,29 @@ describe('ManagedWritingSnapshot documents', () => {
     const missing = documentParts('1')
     const missingSnapshot = docSnapshot(missing, { records: [missing.metadataState] })
     expect(caught(() => missingSnapshot.resolveDocument(missing.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
     const duplicate = documentParts('2')
     const duplicateSnapshot = docSnapshot(duplicate, {
       records: [duplicate.metadataState, duplicate.revisionState, valid(digestOf('c9'), duplicate.revisionRecord)],
     })
     expect(caught(() => duplicateSnapshot.resolveDocument(duplicate.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
     const mismatched = documentParts('3', { revisionResourceId: resourceIdOf('9') })
     expect(caught(() => docSnapshot(mismatched).resolveDocument(mismatched.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_NOT_FOUND',
+      code: 'writing/document-not-found',
     })
     const raw = documentParts('4')
     expect(caught(() => docSnapshot(raw).resolveDocument(raw.resource, revisionIdOf('9')))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
   })
 
   it('validates metadata record presence, uniqueness, support status, fields, and ownership', () => {
     const missing = documentParts('1', { revisionDomainRecordIds: [] })
     expect(caught(() => docSnapshot(missing).resolveDocument(missing.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
 
     const unrelatedId = digestOf('e1')
@@ -330,7 +337,7 @@ describe('ManagedWritingSnapshot documents', () => {
     const unrelated = documentParts('2', { revisionDomainRecordIds: [unrelatedId] })
     const unrelatedRecords = [unrelated.metadataState, unrelated.revisionState, valid(unrelatedId, unrelatedRecord)]
     expect(caught(() => docSnapshot(unrelated, { records: unrelatedRecords })
-      .resolveDocument(unrelated.resource, null))).toMatchObject({ code: 'WRITING_DOCUMENT_UNREADABLE' })
+      .resolveDocument(unrelated.resource, null))).toMatchObject({ code: 'writing/document-unreadable' })
 
     const duplicate = documentParts('3', { revisionDomainRecordIds: [digestOf('a3'), digestOf('a8')] })
     const duplicateMeta = valid(digestOf('a8'), record(WRITING_DOCUMENT_DOMAIN_TYPE, {
@@ -341,14 +348,14 @@ describe('ManagedWritingSnapshot documents', () => {
       operationId: operationIdOf('1'),
     }))
     expect(caught(() => docSnapshot(duplicate, { records: [duplicate.metadataState, duplicate.revisionState, duplicateMeta] })
-      .resolveDocument(duplicate.resource, null))).toMatchObject({ code: 'WRITING_DOCUMENT_UNREADABLE' })
+      .resolveDocument(duplicate.resource, null))).toMatchObject({ code: 'writing/document-unreadable' })
 
     const invalidPart = documentParts('4')
     const invalidSnapshot = docSnapshot(invalidPart, {
       records: [invalid(invalidPart.metadataId, WRITING_DOCUMENT_DOMAIN_TYPE), invalidPart.revisionState],
     })
     expect(caught(() => invalidSnapshot.resolveDocument(invalidPart.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
 
     const unsupportedPart = documentParts('5')
@@ -359,12 +366,12 @@ describe('ManagedWritingSnapshot documents', () => {
       ],
     })
     expect(caught(() => unsupportedSnapshot.resolveDocument(unsupportedPart.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
 
     const malformed = documentParts('6', { metadataBody: { resourceId: resourceIdOf('6') } })
     expect(caught(() => docSnapshot(malformed).resolveDocument(malformed.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
 
     const wrongResource = documentParts('7', {
@@ -377,7 +384,7 @@ describe('ManagedWritingSnapshot documents', () => {
       },
     })
     expect(caught(() => docSnapshot(wrongResource).resolveDocument(wrongResource.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
 
     const wrongProject = documentParts('8', {
@@ -390,26 +397,26 @@ describe('ManagedWritingSnapshot documents', () => {
       },
     })
     expect(caught(() => docSnapshot(wrongProject).resolveDocument(wrongProject.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
   })
 
   it('rejects wrong resource kinds, missing heads, conflicting heads, unavailable content, and shared scope', () => {
     const wrongDomain = documentParts('1', { domainType: 'patent.other' })
     expect(caught(() => docSnapshot(wrongDomain).resolveDocument(wrongDomain.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_NOT_FOUND',
+      code: 'writing/document-not-found',
     })
     const shared = documentParts('2', { scope: 'shared', omitProjectId: true })
     expect(caught(() => docSnapshot(shared).resolveDocument(shared.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
     const noProject = documentParts('3', { omitProjectId: true })
     expect(caught(() => docSnapshot(noProject).resolveDocument(noProject.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
     const noHeads = documentParts('4', { heads: [] })
     expect(caught(() => docSnapshot(noHeads).resolveDocument(noHeads.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_NOT_FOUND',
+      code: 'writing/document-not-found',
     })
     const conflict = documentParts('5', {
       heads: [
@@ -418,13 +425,13 @@ describe('ManagedWritingSnapshot documents', () => {
       ],
     })
     expect(caught(() => docSnapshot(conflict).resolveDocument(conflict.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_CONFLICT',
+      code: 'writing/document-conflict',
     })
     const cleared = documentParts('6', {
       heads: [{ revisionId: revisionIdOf('6'), snapshotDigest: digestOf('b6'), status: 'cleared' }],
     })
     expect(caught(() => docSnapshot(cleared).resolveDocument(cleared.resource, null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
     const ignored = documentParts('7', { domainType: 'patent.other', heads: [] })
     const empty = documentParts('8', { heads: [] })
@@ -461,7 +468,7 @@ describe('ManagedWritingSnapshot documents', () => {
       records: [unsupported(digestOf('3'), writingResource)],
     }))
     expect(withWriting.hasUnsupportedDocumentResource()).toBe(true)
-    expect(caught(() => withWriting.documents())).toMatchObject({ code: 'WRITING_DOCUMENT_UNREADABLE' })
+    expect(caught(() => withWriting.documents())).toMatchObject({ code: 'writing/document-unreadable' })
   })
 
   it('collects project titles from valid project records with deterministic precedence', () => {
@@ -489,7 +496,7 @@ describe('ManagedWritingSnapshot documents', () => {
       metadataRecordId: first.metadataId,
     })
     expect(caught(() => snapshot.resolveDocumentById(resourceIdOf('9'), null))).toMatchObject({
-      code: 'WRITING_DOCUMENT_NOT_FOUND',
+      code: 'writing/document-not-found',
     })
 
     const recordedProject = projectIdOf('2')
@@ -555,17 +562,17 @@ describe('ManagedWritingSnapshot materials', () => {
     expect(materials[2]?.fileName).toBe('same.pdf')
     expect(materials[0]?.fileName).toBe('bare.pdf')
     expect(caught(() => snapshot.resolveMaterial(notPdf.resource, null))).toMatchObject({
-      code: 'WRITING_MATERIAL_NOT_FOUND',
+      code: 'writing/material-not-found',
     })
     expect(caught(() => snapshot.resolveMaterial(doc.resource, null))).toMatchObject({
-      code: 'WRITING_MATERIAL_NOT_FOUND',
+      code: 'writing/material-not-found',
     })
   })
 
   it('validates material revisions, metadata ownership, and unavailable content', () => {
     const wrongDomain = fileParts('1', { domainType: 'patent.other' })
     expect(caught(() => docSnapshot(documentParts('2')).resolveMaterial(wrongDomain.resource, null))).toMatchObject({
-      code: 'WRITING_MATERIAL_NOT_FOUND',
+      code: 'writing/material-not-found',
     })
     const missingRevision = fileParts('3')
     const missingRevisionSnapshot = new ManagedWritingSnapshot(matterId, projection({
@@ -573,30 +580,30 @@ describe('ManagedWritingSnapshot materials', () => {
       resources: [missingRevision.resource],
     }))
     expect(caught(() => missingRevisionSnapshot.resolveMaterial(missingRevision.resource, null))).toMatchObject({
-      code: 'WRITING_MATERIAL_UNREADABLE',
+      code: 'writing/material-unreadable',
     })
     const noHeads = fileParts('4', { heads: [] })
     expect(caught(() => new ManagedWritingSnapshot(matterId, projection({
       records: [noHeads.metadataState, noHeads.revisionState],
       resources: [noHeads.resource],
-    })).resolveMaterial(noHeads.resource, null))).toMatchObject({ code: 'WRITING_MATERIAL_NOT_FOUND' })
+    })).resolveMaterial(noHeads.resource, null))).toMatchObject({ code: 'writing/material-not-found' })
     const conflict = fileParts('5', { requiresResolution: true })
     expect(caught(() => new ManagedWritingSnapshot(matterId, projection({
       records: [conflict.metadataState, conflict.revisionState],
       resources: [conflict.resource],
-    })).resolveMaterial(conflict.resource, null))).toMatchObject({ code: 'WRITING_MATERIAL_UNREADABLE' })
+    })).resolveMaterial(conflict.resource, null))).toMatchObject({ code: 'writing/material-unreadable' })
     const cleared = fileParts('6', {
       heads: [{ revisionId: revisionIdOf('6'), snapshotDigest: digestOf('e6'), status: 'cleared' }],
     })
     expect(caught(() => new ManagedWritingSnapshot(matterId, projection({
       records: [cleared.metadataState, cleared.revisionState],
       resources: [cleared.resource],
-    })).resolveMaterial(cleared.resource, null))).toMatchObject({ code: 'WRITING_MATERIAL_UNREADABLE' })
+    })).resolveMaterial(cleared.resource, null))).toMatchObject({ code: 'writing/material-unreadable' })
     const mismatched = fileParts('7', { revisionResourceId: resourceIdOf('9') })
     expect(caught(() => new ManagedWritingSnapshot(matterId, projection({
       records: [mismatched.metadataState, mismatched.revisionState],
       resources: [mismatched.resource],
-    })).resolveMaterial(mismatched.resource, null))).toMatchObject({ code: 'WRITING_MATERIAL_NOT_FOUND' })
+    })).resolveMaterial(mismatched.resource, null))).toMatchObject({ code: 'writing/material-not-found' })
     const wrongOwner = fileParts('8', {
       metadataBody: {
         resourceId: resourceIdOf('9'),
@@ -609,7 +616,7 @@ describe('ManagedWritingSnapshot materials', () => {
     expect(caught(() => new ManagedWritingSnapshot(matterId, projection({
       records: [wrongOwner.metadataState, wrongOwner.revisionState],
       resources: [wrongOwner.resource],
-    })).resolveMaterial(wrongOwner.resource, null))).toMatchObject({ code: 'WRITING_MATERIAL_UNREADABLE' })
+    })).resolveMaterial(wrongOwner.resource, null))).toMatchObject({ code: 'writing/material-unreadable' })
     const wrongRevision = fileParts('9', {
       metadataBody: {
         resourceId: resourceIdOf('9'),
@@ -622,7 +629,7 @@ describe('ManagedWritingSnapshot materials', () => {
     expect(caught(() => new ManagedWritingSnapshot(matterId, projection({
       records: [wrongRevision.metadataState, wrongRevision.revisionState],
       resources: [wrongRevision.resource],
-    })).resolveMaterial(wrongRevision.resource, null))).toMatchObject({ code: 'WRITING_MATERIAL_UNREADABLE' })
+    })).resolveMaterial(wrongRevision.resource, null))).toMatchObject({ code: 'writing/material-unreadable' })
   })
 })
 
@@ -703,7 +710,7 @@ describe('ManagedWritingSnapshot operation lookups', () => {
       records: [valid(digestOf('5'), match), valid(digestOf('6'), match)],
     }))
     expect(caught(() => duplicate.documentMetadataByOperation(op, resourceId))).toMatchObject({
-      code: 'WRITING_DOCUMENT_UNREADABLE',
+      code: 'writing/document-unreadable',
     })
   })
 
@@ -723,5 +730,246 @@ describe('ManagedWritingSnapshot operation lookups', () => {
     }))
     expect(snapshot.hasCandidateForOperation(op)).toBe(true)
     expect(snapshot.hasCandidateForOperation(operationIdOf('8'))).toBe(false)
+  })
+})
+
+
+describe('ManagedWritingSnapshot candidate adoption and commit heads', () => {
+  const candidateId = 'candidate_00000000000000000000000000000001' as CandidateId
+
+  function candidateRecord(options: {
+    readonly resourceId?: ResourceId
+    readonly targets?: readonly { readonly resourceId: ResourceId; readonly baseRevisionId: RevisionId | null }[]
+    readonly artifactDigests?: readonly Digest[]
+    readonly domainRecordIds?: readonly Digest[]
+  } = {}) {
+    return record('case.candidate', {
+      candidateId,
+      operationId: operationIdOf('7'),
+      targets: options.targets ?? [{ resourceId: options.resourceId ?? resourceIdOf('1'), baseRevisionId: null }],
+      artifactDigests: options.artifactDigests ?? [digestOf('d')],
+      domainRecordIds: options.domainRecordIds ?? [digestOf('a1')],
+      inputRefs: [],
+      restrictionGeneration: 0,
+      requestDigest: digestOf('e'),
+    })
+  }
+
+  function candidateProjection(options: {
+    readonly recordId?: Digest
+    readonly availability?: 'ready' | 'stale' | 'waiting' | 'blocked' | 'invalid' | 'unsupported'
+    readonly acceptance?: 'undecided' | 'accepted' | 'rejected' | 'conflict'
+    readonly issues?: readonly ProjectionIssue[]
+  } = {}) {
+    return {
+      recordId: options.recordId ?? digestOf('f'),
+      candidateId,
+      operationId: operationIdOf('7'),
+      requestDigest: digestOf('e'),
+      availability: options.availability ?? 'ready',
+      acceptance: options.acceptance ?? 'undecided',
+      issues: options.issues ?? [],
+    } as const
+  }
+
+  function snapshotWith(parts: DocParts, options: {
+    readonly candidateRecord?: CaseRecord
+    readonly recordState?: RecordProjection
+    readonly candidates?: ReturnType<typeof candidateProjection>[]
+    readonly omitCandidateRecord?: boolean
+    readonly resources?: readonly ResourceProjection[]
+  } = {}): ManagedWritingSnapshot {
+    const candidate = options.candidateRecord ?? candidateRecord()
+    const records: RecordProjection[] = [parts.metadataState]
+    if (options.omitCandidateRecord !== true) {
+      records.push(options.recordState ?? valid(digestOf('f'), candidate))
+    }
+    return new ManagedWritingSnapshot(matterId, projection({
+      records,
+      resources: options.resources ?? [parts.resource],
+      candidates: options.candidates ?? [candidateProjection()],
+    }))
+  }
+
+  it('resolves a ready candidate record and forwards adoption availability and acceptance checks', () => {
+    const parts = documentParts('1')
+    const snapshot = snapshotWith(parts)
+    expect(snapshot.resolveCandidateRecord(candidateId)).toEqual({
+      recordId: digestOf('f'),
+      candidateId,
+      target: { resourceId: parts.resourceId, baseRevisionId: null },
+      contentDigest: digestOf('d'),
+      metadataRecordId: parts.metadataId,
+      metadata: {
+        resourceId: parts.resourceId,
+        projectId: parts.projectId,
+        relativePath: '1.md',
+        documentType: 'other',
+        operationId: operationIdOf('1'),
+      },
+      createdAt: UTC,
+    })
+    expect(snapshot.resolveCandidateForAdoption(candidateId)).toEqual(snapshot.resolveCandidateRecord(candidateId))
+    expect(caught(() => snapshot.resolveCandidateRecord(
+      'candidate_ffffffffffffffffffffffffffffffff' as CandidateId,
+    ))).toMatchObject({ code: 'writing/document-not-found' })
+    expect(caught(() => snapshotWith(parts, { candidates: [] }).resolveCandidateForAdoption(candidateId)))
+      .toMatchObject({ code: 'writing/document-not-found' })
+    expect(caught(() => snapshotWith(parts, { candidates: [candidateProjection({ availability: 'stale' })] })
+      .resolveCandidateForAdoption(candidateId))).toMatchObject({ code: 'writing/revision-stale' })
+    expect(caught(() => snapshotWith(parts, { candidates: [candidateProjection({ availability: 'waiting' })] })
+      .resolveCandidateForAdoption(candidateId))).toMatchObject({ code: 'writing/content-waiting' })
+    const blocked = caught(() => snapshotWith(parts, {
+      candidates: [candidateProjection({
+        availability: 'blocked',
+        issues: [{ code: 'CONTENT_WAITING', message: 'waiting', ref: 'candidate' }],
+      })],
+    }).resolveCandidateForAdoption(candidateId))
+    expect(blocked).toMatchObject({ code: 'writing/document-conflict' })
+    expect((blocked as Error).message).toContain('CONTENT_WAITING')
+    expect(caught(() => snapshotWith(parts, { candidates: [candidateProjection({ acceptance: 'rejected' })] })
+      .resolveCandidateForAdoption(candidateId))).toMatchObject({ code: 'writing/document-conflict' })
+    expect(caught(() => snapshotWith(parts, { candidates: [candidateProjection({ acceptance: 'conflict' })] })
+      .resolveCandidateForAdoption(candidateId))).toMatchObject({ code: 'writing/document-conflict' })
+  })
+
+  it('rejects structurally invalid candidates and mismatched metadata', () => {
+    const parts = documentParts('1')
+    expect(caught(() => snapshotWith(parts, { omitCandidateRecord: true }).resolveCandidateRecord(candidateId)))
+      .toMatchObject({ code: 'writing/document-unreadable' })
+    expect(caught(() => snapshotWith(parts, {
+      recordState: invalid(digestOf('f'), 'case.candidate'),
+    }).resolveCandidateRecord(candidateId))).toMatchObject({ code: 'writing/document-unreadable' })
+    expect(caught(() => snapshotWith(parts, {
+      candidateRecord: candidateRecord({
+        targets: [
+          { resourceId: parts.resourceId, baseRevisionId: null },
+          { resourceId: resourceIdOf('9'), baseRevisionId: null },
+        ],
+      }),
+    }).resolveCandidateRecord(candidateId))).toMatchObject({ code: 'writing/document-unreadable' })
+    expect(caught(() => snapshotWith(parts, {
+      candidateRecord: candidateRecord({ artifactDigests: [] }),
+    }).resolveCandidateRecord(candidateId))).toMatchObject({ code: 'writing/document-unreadable' })
+    expect(caught(() => snapshotWith(parts, {
+      candidateRecord: candidateRecord({ resourceId: resourceIdOf('9') }),
+      resources: [],
+    }).resolveCandidateRecord(candidateId))).toMatchObject({ code: 'writing/document-not-found' })
+    const shared = documentParts('1', { scope: 'shared' })
+    expect(caught(() => snapshotWith(shared).resolveCandidateRecord(candidateId)))
+      .toMatchObject({ code: 'writing/document-unreadable' })
+    const wrongProject = documentParts('1', {
+      metadataBody: {
+        resourceId: parts.resourceId,
+        projectId: projectIdOf('2'),
+        relativePath: '1.md',
+        documentType: 'other',
+        operationId: operationIdOf('1'),
+      },
+    })
+    expect(caught(() => snapshotWith(wrongProject).resolveCandidateRecord(candidateId)))
+      .toMatchObject({ code: 'writing/document-unreadable' })
+    const wrongResource = documentParts('1', {
+      metadataBody: {
+        resourceId: resourceIdOf('9'),
+        projectId: parts.projectId,
+        relativePath: '1.md',
+        documentType: 'other',
+        operationId: operationIdOf('1'),
+      },
+    })
+    expect(caught(() => snapshotWith(wrongResource).resolveCandidateRecord(candidateId)))
+      .toMatchObject({ code: 'writing/document-unreadable' })
+  })
+
+  it('selects ready commit heads while excluding a partially written operation commit', () => {
+    const rootA = digestOf('1')
+    const childB = digestOf('2')
+    const ownCommit = digestOf('3')
+    const waitingCommit = digestOf('4')
+    const rootC = digestOf('5')
+    const commit = (operationId: OperationId, parents: readonly Digest[]) => record('case.commit', {
+      operationId,
+      parentCommitIds: parents,
+      revisions: [],
+      recordRefs: [],
+      restrictionGeneration: 0,
+    })
+    const snapshot = new ManagedWritingSnapshot(matterId, projection({
+      records: [
+        valid(rootA, commit(operationIdOf('1'), [])),
+        valid(childB, commit(operationIdOf('2'), [rootA])),
+        valid(ownCommit, commit(operationIdOf('3'), [rootA])),
+        valid(waitingCommit, commit(operationIdOf('4'), [rootA])),
+        valid(rootC, commit(operationIdOf('5'), [])),
+        { id: digestOf('6'), kind: 'case.candidate', status: 'invalid', code: 'RECORD_INVALID', message: 'broken' },
+      ],
+      commits: [
+        { recordId: rootA, status: 'ready', issues: [] },
+        { recordId: childB, status: 'ready', issues: [] },
+        { recordId: ownCommit, status: 'ready', issues: [] },
+        { recordId: waitingCommit, status: 'waiting', issues: [] },
+        { recordId: rootC, status: 'ready', issues: [] },
+      ],
+    }))
+    expect(snapshot.commitHeadsExcluding(operationIdOf('3'))).toEqual([childB, rootC])
+  })
+})
+
+
+describe('Managed writing snapshots module', () => {
+  it('rejects invalid snapshot states and bodies', () => {
+    const parts = documentParts('1')
+    const invalidState: RecordProjection = {
+      id: digestOf('1'),
+      kind: SNAPSHOT_RECORD_KIND,
+      status: 'invalid',
+      code: 'RECORD_INVALID',
+      message: 'broken',
+    }
+    expect(caught(() => snapshotInfoFromState(invalidState))).toMatchObject({ code: 'writing/document-unreadable' })
+    const wrongKind = valid(digestOf('2'), record(WRITING_DOCUMENT_DOMAIN_TYPE, { bad: true }))
+    expect(caught(() => snapshotInfoFromState(wrongKind))).toMatchObject({ code: 'writing/document-unreadable' })
+    const badBody = valid(digestOf('3'), record(SNAPSHOT_RECORD_KIND, { bad: true }))
+    expect(caught(() => snapshotInfoFromState(badBody))).toMatchObject({ code: 'writing/document-unreadable' })
+    const snap = new ManagedWritingSnapshot(matterId, projection({
+      resources: [parts.resource],
+      records: [badBody],
+    }))
+    expect(caught(() => listSnapshotsForResource(snap, resourceIdOf('9')))).toMatchObject({ code: 'writing/document-not-found' })
+    expect(caught(() => resolveSnapshotRecord(snap, digestOf('9')))).toMatchObject({ code: 'writing/document-not-found' })
+    expect(caught(() => resolveSnapshotRecord(snap, digestOf('3')))).toMatchObject({ code: 'writing/document-unreadable' })
+  })
+
+  it('sorts snapshots by creation time, name, then record identity and resolves valid records', () => {
+    const parts = documentParts('1')
+    const snapshotBody = (snapshotId: string, name: string) => ({
+      snapshotId,
+      name,
+      resourceId: parts.resourceId,
+      projectId: 'project_00000000000000000000000000000001' as ProjectId,
+      revisionId: parts.revisionId,
+      contentDigest: digestOf('d'),
+      byteLength: 4,
+      mediaType: 'text/markdown',
+      relativePath: '1.md',
+      operationId: operationIdOf('1'),
+    })
+    const records = [
+      valid(digestOf('1'), record(SNAPSHOT_RECORD_KIND, snapshotBody('snapshot_00000000000000000000000000000001', 'b'))),
+      valid(digestOf('2'), record(SNAPSHOT_RECORD_KIND, snapshotBody('snapshot_00000000000000000000000000000002', 'a'))),
+      valid(digestOf('3'), record(SNAPSHOT_RECORD_KIND, snapshotBody('snapshot_00000000000000000000000000000003', 'a'))),
+      valid(digestOf('4'), record(SNAPSHOT_RECORD_KIND, {
+        ...snapshotBody('snapshot_00000000000000000000000000000004', 'z'),
+        resourceId: resourceIdOf('2'),
+      })),
+    ]
+    const snap = new ManagedWritingSnapshot(matterId, projection({
+      resources: [parts.resource],
+      records,
+    }))
+    expect(listSnapshotsForResource(snap, parts.resourceId).map(info => info.recordId))
+      .toEqual([digestOf('2'), digestOf('3'), digestOf('1')])
+    expect(resolveSnapshotRecord(snap, digestOf('1'))).toMatchObject({ name: 'b', projectId: 'project_00000000000000000000000000000001' })
   })
 })

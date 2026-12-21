@@ -15,6 +15,7 @@ Renders a CNIPA patent application document — abstract, abstract drawing, clai
 
 - [build_patent_filing tool](#build_patent_filing-tool)
 - [Draft mapping](#draft-mapping)
+- [Library composition core](#library-composition-core)
 - [verify_patent_filing tool](#verify_patent_filing-tool)
 - [Electronic delivery verification](#electronic-delivery-verification)
 - [Filing assets](#filing-assets)
@@ -46,6 +47,13 @@ Section headings, claim item numbers, figure captions, and table captions are ge
 `filingTextsFromDraft(draft)` projects the same mapping into plain text for delivery-time identity checks: the specification flattened into `### ` heading and paragraph lines joined by blank lines, the numbered claims one per line, the abstract one paragraph per line, and the title. The preset's delivery gate hashes these projections to prove a prerequisite check read the text being delivered, and the build's formal-submission preflight scans the same flattening, so the checked text and the written text share one source.
 
 A drawing-free invention (Examination Guidelines Part II Chapter 2 §2.3) passes `figureFiles: []` and an empty `drawingDescriptions` part: `contentFromDraft` omits the 附图说明 heading, the build drops both optional figure sections, and the verifier expects a three-section document and treats 附图说明 as an optional heading. A utility model still needs drawings; that requirement is enforced by `spec-check`, not by this package.
+
+<a id="library-composition-core"></a>
+## Library composition core
+
+`composeFiling(input, options, cwd, signal)` is the professional composition and verification core. It accepts validated content with figure paths already available to the caller, pre-resolved figure evidence bindings and warnings, pre-verified draft and review facts, and a staging directory plus output stem. It writes and verifies only a staged DOCX inside that staging directory, returns the read-back delivery facts, the serialized delivery manifest, and the build result fields before publication, and never resolves a case root, verifies case receipts, records artifacts into the case index, or publishes final files.
+
+`buildFiling` remains the compatibility orchestrator for existing directories: it resolves the matter root, reads figure evidence and receipts, runs preflight, derives the final output path, records deliveries, and publishes the staged DOCX and manifest. The two functions share the same professional validation, figure preparation, build/verify engine calls, and manifest construction, so legacy callers keep their output while a managed-case adapter can supply staged inputs and its own receipt adapter without reimplementing composition.
 
 ## verify_patent_filing tool
 

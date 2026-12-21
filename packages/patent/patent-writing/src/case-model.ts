@@ -6,6 +6,8 @@
 import { z } from 'zod'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
+  CandidateId,
+  CandidateTarget,
   CaseRecord,
   Digest,
   MatterId,
@@ -18,7 +20,7 @@ import type {
   ResourceProjection,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
-import { PatentWritingError } from './errors.ts'
+import { writingError } from './errors.ts'
 import type { DocumentType, WritingDocumentInfo, WritingMaterialInfo } from './types.ts'
 
 /** Domain type and metadata record kind identifying writing document resources. */
@@ -57,6 +59,9 @@ export const resourceIdSchema: z.ZodType<ResourceId> = brandedIdSchema('resource
 /** Branded revision identifier schema. */
 export const revisionIdSchema: z.ZodType<RevisionId> = brandedIdSchema('revision', 'revisionId 无效')
 
+/** Branded candidate identifier schema. */
+export const candidateIdSchema: z.ZodType<CandidateId> = brandedIdSchema('candidate', 'candidateId 无效')
+
 /** Branded operation identifier schema. */
 export const operationIdSchema: z.ZodType<OperationId> = brandedIdSchema('operation', 'operationId 无效')
 
@@ -84,12 +89,46 @@ const projectRecordSchema = z.object({
   title: z.string().min(1).optional(),
 })
 
-interface WritingDocumentMetadata {
+export interface WritingDocumentMetadata {
   readonly resourceId: ResourceId
   readonly projectId: ProjectId
   readonly relativePath: string
   readonly documentType: DocumentType
   readonly operationId: OperationId
+}
+
+/** One committed writing document or adopted file revision selected for DOCX text extraction. */
+export interface ResolvedDocxSource {
+  /** Resource identity that owns the committed bytes. */
+  readonly resourceId: ResourceId
+  /** Exact committed revision identity. */
+  readonly revisionId: RevisionId
+  /** Resource-relative POSIX path from the revision metadata. */
+  readonly relativePath: string
+  /** Committed media type declared by the revision record. */
+  readonly mediaType: string
+  /** Declared byte length of the committed content. */
+  readonly byteLength: number
+  /** Digest declared by the revision record. */
+  readonly contentDigest: Digest
+}
+
+/** One ready staged writing candidate resolved for immutable commit publication. */
+export interface ResolvedWritingCandidate {
+  /** Digest of the immutable candidate record. */
+  readonly recordId: Digest
+  /** Stable candidate identity. */
+  readonly candidateId: CandidateId
+  /** Single document target declared by the candidate. */
+  readonly target: CandidateTarget
+  /** Digest of the immutable candidate content bytes. */
+  readonly contentDigest: Digest
+  /** Digest of the metadata record referenced by the candidate. */
+  readonly metadataRecordId: Digest
+  /** Document metadata record referenced by the candidate. */
+  readonly metadata: WritingDocumentMetadata
+  /** Creation timestamp of the candidate record. */
+  readonly createdAt: string
 }
 
 interface AdoptedFileMetadata {
@@ -193,10 +232,10 @@ export class ManagedWritingSnapshot {
     return this.projection.restrictionGeneration
   }
 
-  private revisionRecord(revisionId: RevisionId, errorCode: 'WRITING_DOCUMENT_UNREADABLE' | 'WRITING_MATERIAL_UNREADABLE'): RevisionRecord {
+  private revisionRecord(revisionId: RevisionId, errorCode: 'writing/document-unreadable' | 'writing/material-unreadable'): RevisionRecord {
     const entries = this.revisionsById.get(revisionId) ?? []
     if (entries.length !== 1) {
-      throw new PatentWritingError(errorCode, `版本 ${revisionId} 缺少唯一且有效的 case.revision 记录`)
+      throw writingError(errorCode, `版本 ${revisionId} 缺少唯一且有效的 case.revision 记录`)
     }
     return entries[0] as RevisionRecord
   }
@@ -206,46 +245,46 @@ export class ManagedWritingSnapshot {
     kind: string,
     schema: z.ZodType<T>,
     label: string,
-    errorCode: 'WRITING_DOCUMENT_UNREADABLE' | 'WRITING_MATERIAL_UNREADABLE',
+    errorCode: 'writing/document-unreadable' | 'writing/material-unreadable',
   ): { readonly recordId: Digest; readonly body: T; readonly createdAt: string } {
     const matches: RecordProjection[] = []
     for (const id of ids) {
       const state = this.records.get(id)
       if (state !== undefined && state.kind === kind) matches.push(state)
     }
-    if (matches.length === 0) throw new PatentWritingError(errorCode, `${label}缺少 ${kind} 记录`)
-    if (matches.length > 1) throw new PatentWritingError(errorCode, `${label}包含多份 ${kind} 记录`)
+    if (matches.length === 0) throw writingError(errorCode, `${label}缺少 ${kind} 记录`)
+    if (matches.length > 1) throw writingError(errorCode, `${label}包含多份 ${kind} 记录`)
     const state = matches[0] as RecordProjection
     if (state.status === 'invalid') {
-      throw new PatentWritingError(errorCode, `${label}配套记录 ${state.id} 无效：${state.message}`)
+      throw writingError(errorCode, `${label}配套记录 ${state.id} 无效：${state.message}`)
     }
     if (state.status === 'unsupported') {
-      throw new PatentWritingError(errorCode, `${label}配套记录 ${state.id} 需要当前宿主不支持的能力`)
+      throw writingError(errorCode, `${label}配套记录 ${state.id} 需要当前宿主不支持的能力`)
     }
     const parsed = schema.safeParse(state.record.body)
     if (!parsed.success) {
-      throw new PatentWritingError(errorCode, `${label}配套记录 ${state.id} 字段无效`)
+      throw writingError(errorCode, `${label}配套记录 ${state.id} 字段无效`)
     }
     return { recordId: state.id as Digest, body: parsed.data, createdAt: state.record.createdAt }
   }
 
   private singleHead(
     resource: ResourceProjection,
-    conflictCode: 'WRITING_DOCUMENT_CONFLICT' | 'WRITING_MATERIAL_UNREADABLE',
-    notFoundCode: 'WRITING_DOCUMENT_NOT_FOUND' | 'WRITING_MATERIAL_NOT_FOUND',
+    conflictCode: 'writing/document-conflict' | 'writing/material-unreadable',
+    notFoundCode: 'writing/document-not-found' | 'writing/material-not-found',
     label: string,
   ): ResourceHead {
     if (resource.heads.length === 0) {
-      throw new PatentWritingError(notFoundCode, `${label} ${resource.resourceId} 没有已提交版本`)
+      throw writingError(notFoundCode, `${label} ${resource.resourceId} 没有已提交版本`)
     }
     if (resource.heads.length > 1 || resource.requiresResolution) {
-      throw new PatentWritingError(conflictCode, `${label} ${resource.resourceId} 存在多个有效分支，需先解决分支`)
+      throw writingError(conflictCode, `${label} ${resource.resourceId} 存在多个有效分支，需先解决分支`)
     }
     const head = resource.heads[0] as ResourceHead
     if (head.status !== 'available') {
-      throw new PatentWritingError(conflictCode === 'WRITING_DOCUMENT_CONFLICT'
-        ? 'WRITING_DOCUMENT_UNREADABLE'
-        : 'WRITING_MATERIAL_UNREADABLE', `${label} ${resource.resourceId} 内容状态为 ${head.status}`)
+      throw writingError(conflictCode === 'writing/document-conflict'
+        ? 'writing/document-unreadable'
+        : 'writing/material-unreadable', `${label} ${resource.resourceId} 内容状态为 ${head.status}`)
     }
     return head
   }
@@ -269,30 +308,30 @@ export class ManagedWritingSnapshot {
    */
   resolveDocument(resource: ResourceProjection, revisionId: RevisionId | null): ResolvedWritingDocument {
     if (resource.domainType !== WRITING_DOCUMENT_DOMAIN_TYPE) {
-      throw new PatentWritingError('WRITING_DOCUMENT_NOT_FOUND', `资源 ${resource.resourceId} 不是撰写文稿`)
+      throw writingError('writing/document-not-found', `资源 ${resource.resourceId} 不是撰写文稿`)
     }
     if (resource.scope !== 'project' || resource.projectId === undefined) {
-      throw new PatentWritingError('WRITING_DOCUMENT_UNREADABLE', `文稿资源 ${resource.resourceId} 必须归属于项目`)
+      throw writingError('writing/document-unreadable', `文稿资源 ${resource.resourceId} 必须归属于项目`)
     }
     const chosenRevisionId = revisionId ?? this.singleHead(
       resource,
-      'WRITING_DOCUMENT_CONFLICT',
-      'WRITING_DOCUMENT_NOT_FOUND',
+      'writing/document-conflict',
+      'writing/document-not-found',
       '文稿',
     ).revisionId
-    const revision = this.revisionRecord(chosenRevisionId, 'WRITING_DOCUMENT_UNREADABLE')
+    const revision = this.revisionRecord(chosenRevisionId, 'writing/document-unreadable')
     if (revision.body.resourceId !== resource.resourceId) {
-      throw new PatentWritingError('WRITING_DOCUMENT_NOT_FOUND', `版本 ${chosenRevisionId} 不属于文稿 ${resource.resourceId}`)
+      throw writingError('writing/document-not-found', `版本 ${chosenRevisionId} 不属于文稿 ${resource.resourceId}`)
     }
     const metadata = this.referencedDomainRecord(
       revision.body.domainRecordIds,
       WRITING_DOCUMENT_RECORD_KIND,
       documentMetadataSchema,
       '文档版本',
-      'WRITING_DOCUMENT_UNREADABLE',
+      'writing/document-unreadable',
     )
     if (metadata.body.resourceId !== resource.resourceId || metadata.body.projectId !== resource.projectId) {
-      throw new PatentWritingError('WRITING_DOCUMENT_UNREADABLE', `文稿 ${resource.resourceId} 的元数据与资源不一致`)
+      throw writingError('writing/document-unreadable', `文稿 ${resource.resourceId} 的元数据与资源不一致`)
     }
     return {
       resource,
@@ -315,9 +354,44 @@ export class ManagedWritingSnapshot {
   resolveDocumentById(resourceId: ResourceId, revisionId: RevisionId | null): ResolvedWritingDocument {
     const resource = this.documentResource(resourceId)
     if (resource === undefined) {
-      throw new PatentWritingError('WRITING_DOCUMENT_NOT_FOUND', `案件 ${this.matterId} 不存在文稿 ${resourceId}`)
+      throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在文稿 ${resourceId}`)
     }
     return this.resolveDocument(resource, revisionId)
+  }
+
+  /**
+   * Resolve one committed writing document or adopted file revision for DOCX extraction.
+   * @param resourceId - Resource identity to inspect.
+   * @param revisionId - Exact revision, or `null` for the unique committed head.
+   * @returns Committed source metadata needed by the extraction caller.
+   */
+  resolveDocxSource(resourceId: ResourceId, revisionId: RevisionId | null): ResolvedDocxSource {
+    const document = this.documentResource(resourceId)
+    if (document !== undefined) {
+      const resolved = this.resolveDocument(document, revisionId)
+      return {
+        resourceId,
+        revisionId: resolved.revisionId,
+        relativePath: resolved.metadata.relativePath,
+        mediaType: resolved.revision.body.mediaType,
+        byteLength: resolved.revision.body.byteLength,
+        contentDigest: resolved.revision.body.snapshotDigest,
+      }
+    }
+    const file = this.projection.resources.find(resource =>
+      resource.resourceId === resourceId && resource.domainType === ADOPTED_FILE_DOMAIN_TYPE)
+    if (file === undefined) {
+      throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在 DOCX 来源 ${resourceId}`)
+    }
+    const resolved = this.resolveAdoptedFile(file, revisionId)
+    return {
+      resourceId,
+      revisionId: resolved.revisionId,
+      relativePath: resolved.metadata.relativePath,
+      mediaType: resolved.metadata.mediaType,
+      byteLength: resolved.metadata.byteLength,
+      contentDigest: resolved.revision.body.snapshotDigest,
+    }
   }
 
   /**
@@ -326,7 +400,7 @@ export class ManagedWritingSnapshot {
    */
   documents(): WritingDocumentInfo[] {
     if (this.hasUnsupportedDocumentResource()) {
-      throw new PatentWritingError('WRITING_DOCUMENT_UNREADABLE', '案件包含需要当前宿主不支持能力的文稿资源')
+      throw writingError('writing/document-unreadable', '案件包含需要当前宿主不支持能力的文稿资源')
     }
     const documents: WritingDocumentInfo[] = []
     for (const resource of this.projection.resources) {
@@ -417,27 +491,27 @@ export class ManagedWritingSnapshot {
 
   private resolveAdoptedFile(resource: ResourceProjection, revisionId: RevisionId | null): ResolvedWritingMaterial {
     if (resource.domainType !== ADOPTED_FILE_DOMAIN_TYPE) {
-      throw new PatentWritingError('WRITING_MATERIAL_NOT_FOUND', `资源 ${resource.resourceId} 不是案卷材料`)
+      throw writingError('writing/material-not-found', `资源 ${resource.resourceId} 不是案卷材料`)
     }
     const chosenRevisionId = revisionId ?? this.singleHead(
       resource,
-      'WRITING_MATERIAL_UNREADABLE',
-      'WRITING_MATERIAL_NOT_FOUND',
+      'writing/material-unreadable',
+      'writing/material-not-found',
       '材料',
     ).revisionId
-    const revision = this.revisionRecord(chosenRevisionId, 'WRITING_MATERIAL_UNREADABLE')
+    const revision = this.revisionRecord(chosenRevisionId, 'writing/material-unreadable')
     if (revision.body.resourceId !== resource.resourceId) {
-      throw new PatentWritingError('WRITING_MATERIAL_NOT_FOUND', `版本 ${chosenRevisionId} 不属于材料 ${resource.resourceId}`)
+      throw writingError('writing/material-not-found', `版本 ${chosenRevisionId} 不属于材料 ${resource.resourceId}`)
     }
     const metadata = this.referencedDomainRecord(
       revision.body.domainRecordIds,
       ADOPTED_FILE_RECORD_KIND,
       adoptedFileMetadataSchema,
       '材料版本',
-      'WRITING_MATERIAL_UNREADABLE',
+      'writing/material-unreadable',
     )
     if (metadata.body.resourceId !== resource.resourceId || metadata.body.revisionId !== chosenRevisionId) {
-      throw new PatentWritingError('WRITING_MATERIAL_UNREADABLE', `材料 ${resource.resourceId} 的元数据与版本不一致`)
+      throw writingError('writing/material-unreadable', `材料 ${resource.resourceId} 的元数据与版本不一致`)
     }
     return {
       resource,
@@ -458,7 +532,7 @@ export class ManagedWritingSnapshot {
   resolveMaterial(resource: ResourceProjection, revisionId: RevisionId | null): ResolvedWritingMaterial {
     const resolved = this.resolveAdoptedFile(resource, revisionId)
     if (!isPdfMaterial(resolved.metadata.relativePath, resolved.metadata.mediaType)) {
-      throw new PatentWritingError('WRITING_MATERIAL_NOT_FOUND', `材料 ${resource.resourceId} 不是 PDF 文件`)
+      throw writingError('writing/material-not-found', `材料 ${resource.resourceId} 不是 PDF 文件`)
     }
     return resolved
   }
@@ -528,9 +602,101 @@ export class ManagedWritingSnapshot {
       matches.push({ recordId: state.id as Digest, createdAt: state.record.createdAt })
     }
     if (matches.length > 1) {
-      throw new PatentWritingError('WRITING_DOCUMENT_UNREADABLE', `操作 ${operationId} 写入了多份文稿元数据记录`)
+      throw writingError('writing/document-unreadable', `操作 ${operationId} 写入了多份文稿元数据记录`)
     }
     return matches[0]
+  }
+
+  /**
+   * Resolve one writing candidate record structurally, without judging current availability.
+   * @param candidateId - Stable candidate identity to inspect.
+   * @returns Candidate record identity, target, digest, metadata, and creation timestamp.
+   */
+  resolveCandidateRecord(candidateId: CandidateId): ResolvedWritingCandidate {
+    const candidate = this.projection.candidates.find(item => item.candidateId === candidateId)
+    if (candidate === undefined) {
+      throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在候选 ${candidateId}`)
+    }
+    const state = this.records.get(candidate.recordId)
+    if (state === undefined || state.status !== 'valid' || state.kind !== 'case.candidate'
+      || state.record.kind !== 'case.candidate') {
+      throw writingError('writing/document-unreadable', `候选 ${candidateId} 缺少唯一且有效的 case.candidate 记录`)
+    }
+    const body = state.record.body
+    if (body.targets.length !== 1 || body.artifactDigests.length !== 1) {
+      throw writingError('writing/document-unreadable', `候选 ${candidateId} 必须恰好声明一个目标与一份内容摘要`)
+    }
+    const target = body.targets[0] as CandidateTarget
+    const resource = this.documentResource(target.resourceId)
+    if (resource === undefined) {
+      throw writingError('writing/document-not-found', `候选 ${candidateId} 的目标文稿 ${target.resourceId} 不存在`)
+    }
+    const metadata = this.referencedDomainRecord(
+      body.domainRecordIds,
+      WRITING_DOCUMENT_RECORD_KIND,
+      documentMetadataSchema,
+      '候选文档元数据',
+      'writing/document-unreadable',
+    )
+    if (resource.scope !== 'project' || resource.projectId !== metadata.body.projectId
+      || metadata.body.resourceId !== target.resourceId) {
+      throw writingError('writing/document-unreadable', `候选 ${candidateId} 的元数据与目标文稿不一致`)
+    }
+    return {
+      recordId: candidate.recordId,
+      candidateId,
+      target,
+      contentDigest: body.artifactDigests[0] as Digest,
+      metadataRecordId: metadata.recordId,
+      metadata: metadata.body,
+      createdAt: state.record.createdAt,
+    }
+  }
+
+  /**
+   * Resolve one ready writing candidate with its exact target, content digest, and metadata.
+   * @param candidateId - Stable candidate identity to adopt.
+   * @returns Candidate record identity, target, digest, metadata, and creation timestamp.
+   */
+  resolveCandidateForAdoption(candidateId: CandidateId): ResolvedWritingCandidate {
+    const candidate = this.projection.candidates.find(item => item.candidateId === candidateId)
+    if (candidate === undefined) {
+      throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在候选 ${candidateId}`)
+    }
+    if (candidate.availability === 'stale') {
+      throw writingError('writing/revision-stale', `候选 ${candidateId} 的基准版本已变化`)
+    }
+    if (candidate.availability === 'waiting') {
+      throw writingError('writing/content-waiting', `候选 ${candidateId} 的依赖内容尚未到齐`)
+    }
+    if (candidate.availability !== 'ready') {
+      const reasons = candidate.issues.map(item => item.code).join('、')
+      throw writingError('writing/document-conflict', `候选 ${candidateId} 不可采纳：${reasons}`)
+    }
+    if (candidate.acceptance === 'rejected' || candidate.acceptance === 'conflict') {
+      throw writingError('writing/document-conflict', `候选 ${candidateId} 的采纳状态为 ${candidate.acceptance}`)
+    }
+    return this.resolveCandidateRecord(candidateId)
+  }
+
+  /**
+   * Find current ready commit heads, excluding a partially written commit for one operation.
+   * @param operationId - Operation whose own commit record, if present, is not a parent.
+   * @returns Sorted commit head digests.
+   */
+  commitHeadsExcluding(operationId: OperationId): Digest[] {
+    const readyIds = new Set(this.projection.commits
+      .filter(commit => commit.status === 'ready')
+      .map(commit => commit.recordId))
+    const heads: Digest[] = []
+    const parents = new Set<Digest>()
+    for (const state of this.projection.records) {
+      if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+      if (!readyIds.has(state.id as Digest) || state.record.body.operationId === operationId) continue
+      heads.push(state.id as Digest)
+      for (const parent of state.record.body.parentCommitIds) parents.add(parent)
+    }
+    return heads.filter(id => !parents.has(id)).sort()
   }
 
   /**

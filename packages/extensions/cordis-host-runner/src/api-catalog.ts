@@ -4398,62 +4398,146 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'patentWriting',
-    summary: 'Host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`.',
-    description: 'Host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`. Every read and write reaches case data through that public service and its host-only writer capability.',
+    summary: 'Typert Remote host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`.',
+    description: 'Typert Remote host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`. Every read and write reaches case data through that public service and its host-only writer capability.',
     methods: [
       {
-        signature: 'async listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>',
+        signature: '@Remote(\'listAuthorizedMatters\') listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>',
         description: 'List managed cases visible to the current caller in the configured workspace.',
         parameters: [{ name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Sorted stable case identities.',
       },
       {
-        signature: 'async openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail>',
+        signature: '@Remote({ name: \'openCase\', resources: { \'patent-matter\': matterId => matterId } }) openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail>',
         description: 'Read committed project and document metadata for one managed case.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Projects and their committed documents.',
       },
       {
-        signature: 'async listDocuments( matterId: MatterId, projectId: ProjectId, signal: AbortSignal, ): Promise<readonly WritingDocumentInfo[]>',
+        signature: '@Remote({ name: \'listDocuments\', resources: { \'patent-matter\': matterId => matterId } }) listDocuments( matterId: MatterId, projectId: ProjectId, signal: AbortSignal, ): Promise<readonly WritingDocumentInfo[]>',
         description: 'List committed documents in one project of a managed case.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'projectId', description: 'Project identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Documents sorted by relative path and resource identity.',
       },
       {
-        signature: 'async readDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocumentContent>',
+        signature: '@Remote({ name: \'readDocument\', resources: { \'patent-matter\': matterId => matterId } }) readDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocumentContent>',
         description: 'Read one exact committed document revision, or the unique committed head.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Document metadata and decoded UTF-8 content.',
       },
       {
-        signature: 'async analyzeDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<DocumentAnalysisResult>',
+        signature: '@Remote({ name: \'analyzeDocument\', resources: { \'patent-matter\': matterId => matterId } }) analyzeDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<DocumentAnalysisResult>',
         description: 'Analyze one exact committed document revision with deterministic source offsets.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Sections, claims, and numbering issues bound to the exact revision.',
       },
       {
-        signature: 'async listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult>',
+        signature: '@Remote({ name: \'listMaterials\', resources: { \'patent-matter\': matterId => matterId } }) listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult>',
         description: 'List bounded committed PDF materials in one managed case.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Materials up to the configured limit with an explicit truncation flag.',
       },
       {
-        signature: 'async openMaterial( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingMaterialContent>',
+        signature: '@Remote({ name: \'openMaterial\', resources: { \'patent-matter\': matterId => matterId } }) openMaterial( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingMaterialContent>',
         description: 'Read bounded PDF bytes for one exact committed material revision or unique head.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Material resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Material metadata and base64-encoded PDF bytes.',
       },
       {
-        signature: 'async createDocumentCandidate( matterId: MatterId, request: CreateDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        signature: '@Remote({ name: \'createDocumentCandidate\', resources: { \'patent-matter\': matterId => matterId } }) createDocumentCandidate( matterId: MatterId, request: CreateDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
         description: 'Stage a new document resource candidate without publishing a commit.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Idempotent create request.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Candidate identity and staged content digest.',
       },
       {
-        signature: 'async saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        signature: '@Remote({ name: \'saveDocumentCandidate\', resources: { \'patent-matter\': matterId => matterId } }) saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
         description: 'Stage a new revision candidate for an existing document without publishing a commit.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Idempotent save request bound to the current head revision.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Candidate identity and staged content digest.',
+      },
+      {
+        signature: '@Remote({ name: \'listDocumentVersions\', resources: { \'patent-matter\': matterId => matterId } }) listDocumentVersions( matterId: MatterId, resourceId: ResourceId, signal: AbortSignal, ): Promise<WritingDocumentVersion[]>',
+        description: 'List committed text revisions of one document, newest first.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Committed revisions ordered by creation time and revision identity.',
+      },
+      {
+        signature: '@Remote({ name: \'restoreDocumentCandidate\', resources: { \'patent-matter\': matterId => matterId } }) restoreDocumentCandidate( matterId: MatterId, request: RestoreDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        description: 'Stage a new candidate whose content is copied from an older exact committed revision.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Operation identity, document, current base, and source revision.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Staged candidate identity and copied content digest.',
+      },
+      {
+        signature: '@Remote({ name: \'renameDocumentCandidate\', resources: { \'patent-matter\': matterId => matterId } }) renameDocumentCandidate( matterId: MatterId, request: RenameDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        description: 'Stage a path change candidate while preserving document identity and old version metadata.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Operation identity, document, current base, and new project path.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Staged candidate identity and metadata record.',
+      },
+      {
+        signature: '@Remote({ name: \'adoptDocumentCandidate\', resources: { \'patent-matter\': matterId => matterId } }) adoptDocumentCandidate( matterId: MatterId, request: AdoptDocumentCandidateRequest, signal: AbortSignal, ): Promise<AdoptedDocumentResult>',
+        description: 'Adopt a ready candidate into a commit, publish its revision, and materialize a readable file.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Commit operation identity, candidate identity, and optional readable path.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Commit, revision, digest, and materialization result.',
+      },
+      {
+        signature: '@Remote({ name: \'writeRecoveryDraft\', resources: { \'patent-matter\': matterId => matterId } }) writeRecoveryDraft( matterId: MatterId, request: WriteRecoveryDraftRequest, signal: AbortSignal, ): Promise<WriteRecoveryDraftResult>',
+        description: 'Write one local recovery draft when its edit sequence is newer than the stored draft.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Draft scope, increasing edit sequence, and current editor text.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Whether the sequence was applied and the retained draft.',
+      },
+      {
+        signature: '@Remote({ name: \'readRecoveryDraft\', resources: { \'patent-matter\': matterId => matterId } }) readRecoveryDraft( matterId: MatterId, scope: RecoveryDraftScope, signal: AbortSignal, ): Promise<WritingRecoveryDraft | null>',
+        description: 'Read the local recovery draft for one exact editor scope, if present.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'scope', description: 'Resource, base revision, editor instance, and optional profile.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Stored draft or `null`.',
+      },
+      {
+        signature: '@Remote({ name: \'clearRecoveryDraft\', resources: { \'patent-matter\': matterId => matterId } }) clearRecoveryDraft( matterId: MatterId, scope: RecoveryDraftScope, signal: AbortSignal, ): Promise<ClearRecoveryDraftResult>',
+        description: 'Remove the local recovery draft for one exact editor scope.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'scope', description: 'Resource, base revision, editor instance, and optional profile.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Whether a stored draft was removed.',
+      },
+      {
+        signature: '@Remote({ name: \'createDocumentSnapshot\', resources: { \'patent-matter\': matterId => matterId } }) createDocumentSnapshot( matterId: MatterId, request: CreateDocumentSnapshotRequest, signal: AbortSignal, ): Promise<CreatedDocumentSnapshotResult>',
+        description: 'Create or replay one immutable named snapshot from an exact committed document revision.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Idempotent snapshot operation, document, exact revision or head, and name.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Snapshot metadata and commit identity.',
+      },
+      {
+        signature: '@Remote({ name: \'listDocumentSnapshots\', resources: { \'patent-matter\': matterId => matterId } }) listDocumentSnapshots( matterId: MatterId, resourceId: ResourceId, signal: AbortSignal, ): Promise<WritingDocumentSnapshotInfo[]>',
+        description: 'List immutable named snapshots captured for one managed document.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Document resource identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Snapshots sorted by creation time, name, and record identity.',
+      },
+      {
+        signature: '@Remote({ name: \'restoreDocumentSnapshotCandidate\', resources: { \'patent-matter\': matterId => matterId } }) restoreDocumentSnapshotCandidate( matterId: MatterId, request: RestoreDocumentSnapshotRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>',
+        description: 'Stage a new revision candidate whose content is copied from a named snapshot.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Operation identity, document, current base, and snapshot record digest.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Staged candidate identity and copied content digest.',
+      },
+      {
+        signature: '@Remote({ name: \'exportDocument\', resources: { \'patent-matter\': matterId => matterId } }) exportDocument( matterId: MatterId, request: ExportDocumentRequest, signal: AbortSignal, ): Promise<ExportedDocumentResult>',
+        description: 'Export one exact committed document revision to a new workspace file without overwriting existing paths.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'request', description: 'Document, exact revision or head, format label, and destination path.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Exported revision identity, digest, path, and byte length.',
+      },
+      {
+        signature: '@Remote({ name: \'extractDocxDocument\', resources: { \'patent-matter\': matterId => matterId } }) extractDocxDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocxContent>',
+        description: 'Project one committed DOCX writing document or adopted file revision into text and recoverable problems.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'resourceId', description: 'Writing document or adopted file resource identity.' }, { name: 'revisionId', description: 'Exact revision, or `null` for the unique committed head.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Projected text, sections, and recoverable problems with exact source identity.',
+      },
+      {
+        signature: '@Remote({ name: \'readLocalIndex\', resources: { \'patent-matter\': matterId => matterId } }) readLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex | null>',
+        description: 'Read the cached rebuildable case index without rebuilding it.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Cached index summary, or `null` when absent or stale.',
+      },
+      {
+        signature: '@Remote({ name: \'rebuildLocalIndex\', resources: { \'patent-matter\': matterId => matterId } }) rebuildLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex>',
+        description: 'Rebuild and return the derived case index from immutable package files.',
+        parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
+        returns: 'Fresh index summary.',
       },
     ],
   },
@@ -8630,6 +8714,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type AdmittedPromptContentPart = {\n    readonly type: \'text\';\n    readonly text: string;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n} | {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n};',
   },
   {
+    name: 'AdoptDocumentCandidateRequest',
+    declaration: 'export interface AdoptDocumentCandidateRequest {\n    operationId: OperationId;\n    candidateId: CandidateId;\n    materializeRelativePath?: string;\n}',
+  },
+  {
+    name: 'AdoptedDocumentResult',
+    declaration: 'export interface AdoptedDocumentResult {\n    status: \'committed\' | \'replayed\';\n    candidateId: CandidateId;\n    commitId: Digest;\n    resourceId: ResourceId;\n    revisionId: RevisionId;\n    contentDigest: Digest;\n    relativePath: string;\n    materializedRelativePath: string;\n    materializationStatus: \'written\' | \'existing\';\n}',
+  },
+  {
     name: 'AfterScheduleRecord',
     declaration: 'export interface AfterScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'after\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly afterSeconds: number;\n    readonly scheduledAt: string;\n}',
   },
@@ -9382,6 +9474,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ClearingBody {\n    readonly clearingId: string;\n    readonly operationId: OperationId;\n    readonly objectDigests: readonly Digest[];\n    readonly reason: string;\n    readonly effectiveAt: string;\n    readonly authorizedBy: string;\n}',
   },
   {
+    name: 'ClearRecoveryDraftResult',
+    declaration: 'export interface ClearRecoveryDraftResult {\n    cleared: boolean;\n}',
+  },
+  {
     name: 'CliAccountDictionaries',
     declaration: 'export type CliAccountDictionaries<Key extends string> = {\n    readonly en: Readonly<Record<Key, string>>;\n} & {\n    readonly [language: string]: Readonly<Record<Key, string>>;\n};',
   },
@@ -9834,8 +9930,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CreateAgentOptions {\n    readonly sessionId: SessionId;\n    readonly meta?: {\n        readonly cwd?: string;\n        readonly parentSession?: SessionId;\n        readonly isSeeded?: boolean;\n        readonly origin?: SessionOrigin;\n        readonly delegationDepth?: number;\n        readonly agentPreset?: string;\n    };\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly seed?: readonly SessionEvent[];\n    readonly parentSource?: {\n        readonly sessionId: SessionId;\n        readonly endSeq: SessionLogOffset;\n    };\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
   },
   {
+    name: 'CreatedDocumentSnapshotResult',
+    declaration: 'export interface CreatedDocumentSnapshotResult {\n    status: \'recorded\' | \'replayed\';\n    snapshot: WritingDocumentSnapshotInfo;\n    commitId: Digest;\n}',
+  },
+  {
     name: 'CreateDocumentCandidateRequest',
     declaration: 'export interface CreateDocumentCandidateRequest {\n    operationId: OperationId;\n    projectId: ProjectId;\n    relativePath: string;\n    documentType: DocumentType;\n    content: string;\n}',
+  },
+  {
+    name: 'CreateDocumentSnapshotRequest',
+    declaration: 'export interface CreateDocumentSnapshotRequest {\n    operationId: OperationId;\n    resourceId: ResourceId;\n    revisionId: RevisionId | null;\n    name: string;\n}',
   },
   {
     name: 'CreatedShare',
@@ -10246,6 +10350,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DocumentClaim {\n    number: number;\n    start: number;\n    end: number;\n    text: string;\n    type: \'independent\' | \'dependent\';\n    references: number[];\n}',
   },
   {
+    name: 'DocumentExportFormat',
+    declaration: 'export type DocumentExportFormat = \'txt\' | \'markdown\';',
+  },
+  {
     name: 'DocumentNumberIssue',
     declaration: 'export interface DocumentNumberIssue {\n    kind: \'duplicate\' | \'out-of-order\' | \'gap\' | \'malformed\';\n    target: \'claim\' | \'paragraph\';\n    value: string;\n    offset: number;\n    message: string;\n}',
   },
@@ -10264,6 +10372,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DocumentType',
     declaration: 'export type DocumentType = \'claims\' | \'spec\' | \'response\' | \'other\';',
+  },
+  {
+    name: 'DocxProblem',
+    declaration: 'export interface DocxProblem {\n    readonly code: DocxProblemCode;\n    readonly part?: string;\n    readonly detail: string;\n}',
+  },
+  {
+    name: 'DocxProblemCode',
+    declaration: 'export type DocxProblemCode = \'not-a-zip\' | \'unsupported-archive\' | \'truncated-entry\' | \'too-large\' | \'unsupported-compression\' | \'corrupt-entry\' | \'missing-document\' | \'malformed-xml\' | \'no-text\';',
   },
   {
     name: 'Domain',
@@ -10624,6 +10740,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ExecutionEnvironmentSnapshot',
     declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
+    name: 'ExportDocumentRequest',
+    declaration: 'export interface ExportDocumentRequest {\n    resourceId: ResourceId;\n    revisionId: RevisionId | null;\n    format: DocumentExportFormat;\n    relativePath: string;\n}',
+  },
+  {
+    name: 'ExportedDocumentResult',
+    declaration: 'export interface ExportedDocumentResult {\n    resourceId: ResourceId;\n    revisionId: RevisionId;\n    contentDigest: Digest;\n    format: DocumentExportFormat;\n    relativePath: string;\n    byteLength: number;\n}',
   },
   {
     name: 'ExternalProducer',
@@ -13606,6 +13730,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type RecordProjection = {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'valid\';\n    readonly record: CaseRecord;\n} | {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'unsupported\';\n    readonly record: CaseRecord;\n    readonly code: \'FORMAT_UNSUPPORTED\';\n    readonly message: string;\n    readonly missingCapabilities: readonly string[];\n} | {\n    readonly id: string;\n    readonly kind: string | null;\n    readonly status: \'invalid\';\n    readonly code: PatentCaseProtocolErrorCode;\n    readonly message: string;\n};',
   },
   {
+    name: 'RecoveryDraftScope',
+    declaration: 'export interface RecoveryDraftScope {\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId;\n    editorInstanceId: string;\n    profileId?: string;\n}',
+  },
+  {
     name: 'RecurringScheduleRecord',
     declaration: 'export type RecurringScheduleRecord = EveryScheduleRecord | DailyScheduleRecord | WeeklyScheduleRecord | CronScheduleRecord | RRuleScheduleRecord;',
   },
@@ -13754,6 +13882,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RemoveShareSessionsRequest {\n    readonly shareId: string;\n    readonly sessionIds: readonly string[];\n}',
   },
   {
+    name: 'RenameDocumentCandidateRequest',
+    declaration: 'export interface RenameDocumentCandidateRequest {\n    operationId: OperationId;\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId;\n    relativePath: string;\n}',
+  },
+  {
     name: 'RenderedDocumentBytes',
     declaration: 'export interface RenderedDocumentBytes extends WorkspaceFileBytes {\n    readonly missingFonts: string[];\n    readonly generation: OfficeKitGeneration;\n}',
   },
@@ -13852,6 +13984,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RestartReason',
     declaration: 'export type RestartReason = \'no-hmr\' | \'package-moved\' | \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';',
+  },
+  {
+    name: 'RestoreDocumentCandidateRequest',
+    declaration: 'export interface RestoreDocumentCandidateRequest {\n    operationId: OperationId;\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId;\n    sourceRevisionId: RevisionId;\n}',
+  },
+  {
+    name: 'RestoreDocumentSnapshotRequest',
+    declaration: 'export interface RestoreDocumentSnapshotRequest {\n    operationId: OperationId;\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId;\n    snapshotRecordId: Digest;\n}',
   },
   {
     name: 'RestoredWorktree',
@@ -16694,6 +16834,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorktreeCleanup {\n    readonly revision: number;\n    readonly status: \'scheduled\' | \'retained\' | \'removed\' | \'failed\';\n}',
   },
   {
+    name: 'WriteRecoveryDraftRequest',
+    declaration: 'export interface WriteRecoveryDraftRequest extends RecoveryDraftScope {\n    editSequence: number;\n    content: string;\n}',
+  },
+  {
+    name: 'WriteRecoveryDraftResult',
+    declaration: 'export interface WriteRecoveryDraftResult {\n    status: \'applied\' | \'ignored\';\n    draft: WritingRecoveryDraft;\n}',
+  },
+  {
     name: 'WritingCaseDetail',
     declaration: 'export interface WritingCaseDetail {\n    matterId: MatterId;\n    projects: WritingProjectInfo[];\n}',
   },
@@ -16704,6 +16852,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WritingDocumentInfo',
     declaration: 'export interface WritingDocumentInfo {\n    matterId: MatterId;\n    projectId: ProjectId;\n    resourceId: ResourceId;\n    relativePath: string;\n    documentType: DocumentType;\n    currentRevision: RevisionId;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'WritingDocumentSnapshotInfo',
+    declaration: 'export interface WritingDocumentSnapshotInfo {\n    recordId: Digest;\n    snapshotId: string;\n    name: string;\n    resourceId: ResourceId;\n    projectId: ProjectId;\n    revisionId: RevisionId;\n    contentDigest: Digest;\n    byteLength: number;\n    mediaType: string;\n    relativePath: string;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'WritingDocumentVersion',
+    declaration: 'export interface WritingDocumentVersion {\n    revisionId: RevisionId;\n    parentRevisionIds: RevisionId[];\n    contentDigest: Digest;\n    mediaType: string;\n    byteLength: number;\n    createdAt: string;\n    isCurrent: boolean;\n}',
+  },
+  {
+    name: 'WritingDocxContent',
+    declaration: 'export interface WritingDocxContent {\n    matterId: MatterId;\n    resourceId: ResourceId;\n    revisionId: RevisionId;\n    relativePath: string;\n    mediaType: string;\n    contentDigest: Digest;\n    byteLength: number;\n    text: string;\n    sections: WritingDocxSection[];\n    problems: DocxProblem[];\n}',
+  },
+  {
+    name: 'WritingDocxSection',
+    declaration: 'export interface WritingDocxSection {\n    text: string;\n    headingLevel: number | null;\n}',
+  },
+  {
+    name: 'WritingLocalIndex',
+    declaration: 'export interface WritingLocalIndex {\n    workspaceRoot: string;\n    matterId: MatterId;\n    sourceDigest: Digest;\n    refreshedAt: string;\n    capabilities: string[];\n    counts: CaseIndexSnapshot[\'counts\'];\n    resources: CaseIndexSnapshot[\'resources\'];\n}',
   },
   {
     name: 'WritingMaterialContent',
@@ -16724,6 +16892,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WritingProjectInfo',
     declaration: 'export interface WritingProjectInfo {\n    projectId: ProjectId;\n    title?: string;\n    documents: WritingDocumentInfo[];\n}',
+  },
+  {
+    name: 'WritingRecoveryDraft',
+    declaration: 'export interface WritingRecoveryDraft {\n    matterId: MatterId;\n    projectId: ProjectId;\n    resourceId: ResourceId;\n    baseRevisionId: RevisionId;\n    profileId: string;\n    editorInstanceId: string;\n    editSequence: number;\n    content: string;\n    contentDigest: Digest;\n    updatedAt: string;\n}',
   },
 ]
 

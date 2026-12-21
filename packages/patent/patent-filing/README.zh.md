@@ -15,6 +15,7 @@ kind: "package-reference"
 
 - [build_patent_filing 工具](#build_patent_filing-tool)
 - [草案映射](#draft-mapping)
+- [专业成文核心](#library-composition-core)
 - [verify_patent_filing 工具](#verify_patent_filing-tool)
 - [电子交付核对](#electronic-delivery-verification)
 - [随包资产](#filing-assets)
@@ -47,6 +48,13 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 `filingTextsFromDraft(draft)` 把同一份映射投影为纯文本，供交付时的同一性核对：说明书摊平为 `### ` 标题行与正文段、按空行相连，权项带项号逐行，摘要逐段一行，外加发明名称。预置的交付前置门禁对这些投影取 digest，证明前置检查读过的就是本次交付的文本；成文操作内部的正式提交预检扫描的也是这份摊平结果，被校验的文本与被写出的文本因此同源。
 
 无附图发明（《专利审查指南》第二部分第二章 2.3）传 `figureFiles: []` 与空的 `drawingDescriptions` 部分：`contentFromDraft` 省略「附图说明」标题，成文时删掉「摘要附图」「说明书附图」两个可选节，验收按三节成品核对并把「附图说明」视为可选标题。实用新型仍必须有附图；该要求由 `spec-check` 执行，不在本包。
+
+<a id="library-composition-core"></a>
+## 专业成文核心
+
+`composeFiling(input, options, cwd, signal)` 是专业成文与校验核心。它接收已校验内容与调用方已备齐的附图路径、已解析的附图证据绑定与警告、已核验的草案与审核事实，以及暂存目录与输出文件名主干。它只在暂存目录内写出并验收暂存 DOCX，返回读回交付事实、序列化交付记录和发布前的成文结果字段，不解析案件根、不核验案件凭证、不把制品登记进案件索引，也不发布最终文件。
+
+`buildFiling` 仍是面向既有目录的兼容编排层：它解析案卷目录、读取附图证据与凭证、执行预检、派生最终输出路径、登记交付记录，并发布暂存 DOCX 与交付记录。两个函数共用同一套专业校验、附图准备、成文/验收引擎调用与交付记录构造，旧调用方保持原有输出，受管案件适配器则可在不重写专业成文逻辑的前提下提供暂存输入与自己的凭证适配器。
 
 <a id="verify_patent_filing-tool"></a>
 ## verify_patent_filing 工具

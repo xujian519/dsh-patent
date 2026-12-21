@@ -2319,10 +2319,10 @@ describe('PatentWritingService named snapshots and local recovery drafts', () =>
     await expect(readDraft(options('user-a'), seeder.matterId, scope)).resolves.toMatchObject({ content: '甲' })
     let checks = 0
     const abortingSignal = {
-      get aborted() { return checks >= 3 },
+      get aborted() { return checks >= 4 },
       throwIfAborted() {
         checks += 1
-        if (checks >= 3) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+        if (checks >= 4) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
       },
     } as never
     await expect(writeDraft(options('user-a'), seeder.matterId, {
@@ -2471,11 +2471,14 @@ describe('PatentWritingService authorization and restrictions', () => {
       await expect(guestWriting.writeRecoveryDraft(seeder.matterId, draft, signal())).rejects.toMatchObject(denied)
       await expect(guestWriting.clearRecoveryDraft(seeder.matterId, scope, signal())).rejects.toMatchObject(denied)
       await expect(guestWriting.exportDocument(seeder.matterId, exportRequest, signal())).rejects.toMatchObject(denied)
+      await expect(guestWriting.rebuildLocalIndex(seeder.matterId, signal())).rejects.toMatchObject(denied)
       allowWrite = true
       await expect(guestWriting.writeRecoveryDraft(seeder.matterId, draft, signal()))
         .resolves.toMatchObject({ status: 'applied', draft: { content: '访客草稿' } })
       await expect(guestWriting.exportDocument(seeder.matterId, exportRequest, signal()))
         .resolves.toMatchObject({ relativePath: 'exports/guest.txt' })
+      await expect(guestWriting.rebuildLocalIndex(seeder.matterId, signal()))
+        .resolves.toMatchObject({ matterId: seeder.matterId })
     } finally {
       dispose()
     }
@@ -2692,5 +2695,141 @@ describe('PatentWritingService authorization and restrictions', () => {
       state.status === 'valid'
       && state.record.kind === 'case.commit'
       && state.record.body.operationId === adoptOperationId)).toBe(false)
+  })
+
+  it('rechecks write authorization inside a queued recovery write before side effects', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('排队授权')
+    const seeded = await seeder.seedDocument({
+      projectId,
+      relativePath: 'queued-authorization.md',
+      documentType: 'other',
+      content: '基准',
+    })
+    const created = await ctx.patentWriting.createDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_000000000000000000000000000000a0' as OperationId,
+      projectId,
+      relativePath: 'queued-adopt.md',
+      documentType: 'other',
+      content: '采纳',
+    }, signal())
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let entered!: () => void
+    const enteredPromise = new Promise<void>((resolve) => { entered = resolve })
+    const originalReadObject = ctx.patentCase.readCaseObject.bind(ctx.patentCase)
+    vi.spyOn(ctx.patentCase, 'readCaseObject').mockImplementationOnce(async (...args) => {
+      entered()
+      await gate
+      return originalReadObject(...args)
+    })
+    const adopting = ctx.patentWriting.adoptDocumentCandidate(seeder.matterId, {
+      operationId: 'operation_000000000000000000000000000000a1' as OperationId,
+      candidateId: created.candidateId,
+    }, signal())
+    await enteredPromise
+    let allowWrite = true
+    let writeChecked!: () => void
+    const writeCheckedPromise = new Promise<void>((resolve) => { writeChecked = resolve })
+    const dispose = ctx.patentCase.registerAccessAuthorizer((request) => {
+      if (request.principal.kind !== 'writing-test-guest' || request.matterId !== seeder.matterId) return false
+      if (request.capability === 'write') {
+        writeChecked()
+        return allowWrite
+      }
+      return request.capability === 'read'
+    })
+    try {
+      const guestContext = ctx.extend({ invocation: invocationAs(GUEST) })
+      const guestWriting = guestContext.get('patentWriting') as PatentWritingService
+      const scope = {
+        resourceId: seeded.resourceId,
+        baseRevisionId: seeded.revisionId,
+        editorInstanceId: 'queued-auth',
+      }
+      const queued = guestWriting.writeRecoveryDraft(seeder.matterId, {
+        ...scope,
+        editSequence: 1,
+        content: '排队期间撤销写权限',
+      }, signal())
+      await writeCheckedPromise
+      allowWrite = false
+      release()
+      await adopting
+      await expect(queued).rejects.toMatchObject({
+        code: 'writing/operation-not-allowed',
+        details: { patentCaseCode: 'AUTHORIZATION_DENIED' },
+      })
+      await expect(ctx.patentWriting.readRecoveryDraft(seeder.matterId, scope, signal())).resolves.toBeNull()
+    } finally {
+      release()
+      dispose()
+    }
+  })
+
+  it('rechecks write authorization after loading a document for export', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('导出撤销')
+    const seeded = await seeder.seedDocument({
+      projectId,
+      relativePath: 'export-revocation.md',
+      documentType: 'other',
+      content: '导出正文',
+    })
+    let allowWrite = true
+    const dispose = ctx.patentCase.registerAccessAuthorizer(request =>
+      request.principal.kind === 'writing-test-guest'
+      && request.matterId === seeder.matterId
+      && (request.capability === 'read' || allowWrite))
+    try {
+      const guestContext = ctx.extend({ invocation: invocationAs(GUEST) })
+      const guestWriting = guestContext.get('patentWriting') as PatentWritingService
+      const originalReadRevision = ctx.patentCase.readCaseRevision.bind(ctx.patentCase)
+      vi.spyOn(ctx.patentCase, 'readCaseRevision').mockImplementationOnce(async (...args) => {
+        const result = await originalReadRevision(...args)
+        allowWrite = false
+        return result
+      })
+      await expect(guestWriting.exportDocument(seeder.matterId, {
+        resourceId: seeded.resourceId,
+        revisionId: null,
+        format: 'txt',
+        relativePath: 'exports/revoked.txt',
+      }, signal())).rejects.toMatchObject({
+        code: 'writing/operation-not-allowed',
+        details: { patentCaseCode: 'AUTHORIZATION_DENIED' },
+      })
+      expect(existsSync(join(seeder.workspace, 'exports', 'revoked.txt'))).toBe(false)
+    } finally {
+      dispose()
+    }
+  })
+
+  it('re-evaluates restrictions immediately before exporting', async () => {
+    const { ctx, seeder } = await setup()
+    const projectId = await seeder.seedProject('导出限制')
+    const seeded = await seeder.seedDocument({
+      projectId,
+      relativePath: 'export-restriction.md',
+      documentType: 'other',
+      content: '导出正文',
+    })
+    const originalReadRevision = ctx.patentCase.readCaseRevision.bind(ctx.patentCase)
+    vi.spyOn(ctx.patentCase, 'readCaseRevision').mockImplementationOnce(async (...args) => {
+      const result = await originalReadRevision(...args)
+      await seeder.seedRestriction(1, [{
+        ruleId: 'late-export',
+        effect: 'deny',
+        action: 'writing.document.export',
+      }])
+      return result
+    })
+    await expectPolicyDenied(ctx.patentWriting.exportDocument(seeder.matterId, {
+      resourceId: seeded.resourceId,
+      revisionId: null,
+      format: 'txt',
+      relativePath: 'exports/late-blocked.txt',
+    }, signal()), 'late-export')
+    expect(existsSync(join(seeder.workspace, 'exports', 'late-blocked.txt'))).toBe(false)
   })
 })

@@ -205,6 +205,7 @@ async function discardTemporaryFile(path: string): Promise<void> {
  * @param matterId - Managed case identity.
  * @param request - Draft scope, edit sequence, and current editor text.
  * @param signal - Optional cancellation signal checked before every durable write.
+ * @param guard - Optional authorization and restriction guard rechecked immediately before the local file side effect.
  * @returns Whether the draft was applied and the retained draft.
  */
 export async function writeRecoveryDraft(
@@ -212,6 +213,7 @@ export async function writeRecoveryDraft(
   matterId: MatterId,
   request: WriteRecoveryDraftRequest,
   signal?: AbortSignal,
+  guard?: () => Promise<void>,
 ): Promise<WriteRecoveryDraftResult> {
   if (!matterIdSchema.safeParse(matterId).success) {
     throw writingError('writing/invalid-input', `matterId 无效：${matterId}`)
@@ -251,6 +253,8 @@ export async function writeRecoveryDraft(
     updatedAt: (options.now?.() ?? new Date()).toISOString(),
   }
   const temporary = `${path}.${randomBytes(8).toString('hex')}.tmp`
+  signal?.throwIfAborted()
+  await guard?.()
   signal?.throwIfAborted()
   try {
     await mkdir(dirname(path), { recursive: true })
@@ -298,6 +302,7 @@ export async function readRecoveryDraft(
  * @param matterId - Managed case identity.
  * @param scope - Resource, base revision, editor instance, and optional profile.
  * @param signal - Optional cancellation signal checked before deleting the draft.
+ * @param guard - Optional authorization and restriction guard rechecked immediately before removing the local file.
  * @returns Whether a stored draft was removed.
  */
 export async function clearRecoveryDraft(
@@ -305,6 +310,7 @@ export async function clearRecoveryDraft(
   matterId: MatterId,
   scope: RecoveryDraftScope,
   signal?: AbortSignal,
+  guard?: () => Promise<void>,
 ): Promise<ClearRecoveryDraftResult> {
   if (!matterIdSchema.safeParse(matterId).success) {
     throw writingError('writing/invalid-input', `matterId 无效：${matterId}`)
@@ -313,6 +319,8 @@ export async function clearRecoveryDraft(
   const parsed = parseScope(scope)
   const projectId = await resolveDocumentProject(options, matterId, parsed, 'writing.recovery.clear')
   const path = draftPath(options, matterId, projectId, parsed)
+  signal?.throwIfAborted()
+  await guard?.()
   signal?.throwIfAborted()
   try {
     await rm(path)

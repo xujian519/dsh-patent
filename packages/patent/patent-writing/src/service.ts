@@ -14,6 +14,7 @@ import type {
   ProjectId,
   ResourceId,
   RevisionId,
+  RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
 import { DEFAULT_ZIP_READ_LIMITS, extractDocxText } from '@deepseek-ai/dsh-docx-kit'
 import { principalOf, Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -256,8 +257,22 @@ export class PatentWritingService extends TypertRemoteService {
     }
   }
 
+  private async assertWriteSideEffectAllowed(
+    matterId: MatterId,
+    actions: readonly string[],
+    selectors: Omit<RestrictionRequest, 'action'> = {},
+  ): Promise<void> {
+    await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
+    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+    for (const action of actions) {
+      snapshot.assertRestrictionAllowed(this.patentCase(), { action, ...selectors })
+    }
+  }
+
   /**
    * List managed cases visible to the current caller in the configured workspace.
+   * Visibility is filtered by per-case read authorization only; action restrictions
+   * govern matter-scoped calls rather than case discovery.
    * @param signal - Call cancellation signal.
    * @returns Sorted stable case identities.
    */
@@ -686,7 +701,17 @@ export class PatentWritingService extends TypertRemoteService {
       signal.throwIfAborted()
       assertMatterId(matterId)
       await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
-      return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(this.recoveryOptions(), matterId, request, signal))
+      return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(
+        this.recoveryOptions(),
+        matterId,
+        request,
+        signal,
+        () => this.assertWriteSideEffectAllowed(
+          matterId,
+          ['writing.recovery.write'],
+          { resourceIds: [request.resourceId] },
+        ),
+      ))
     })
   }
 
@@ -727,7 +752,17 @@ export class PatentWritingService extends TypertRemoteService {
       signal.throwIfAborted()
       assertMatterId(matterId)
       await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
-      return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(this.recoveryOptions(), matterId, scope, signal))
+      return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(
+        this.recoveryOptions(),
+        matterId,
+        scope,
+        signal,
+        () => this.assertWriteSideEffectAllowed(
+          matterId,
+          ['writing.recovery.clear'],
+          { resourceIds: [scope.resourceId] },
+        ),
+      ))
     })
   }
 
@@ -877,13 +912,19 @@ export class PatentWritingService extends TypertRemoteService {
         invalidInput('relativePath', request.relativePath)
       }
       await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
-      const { document } = await this.loadDocumentContent(
+      const { document, mediaType } = await this.loadDocumentContent(
         matterId,
         request.resourceId,
         request.revisionId,
         signal,
         ['writing.document.read', 'writing.document.export'],
       )
+      await this.assertWriteSideEffectAllowed(
+        matterId,
+        ['writing.document.read', 'writing.document.export'],
+        { resourceIds: [document.resourceId], mediaTypes: [mediaType] },
+      )
+      signal.throwIfAborted()
       return writeDocumentExport({
         workspaceRoot: this.config.workspaceRoot,
         relativePath: request.relativePath,
@@ -965,6 +1006,7 @@ export class PatentWritingService extends TypertRemoteService {
 
   /**
    * Read the cached rebuildable case index without rebuilding it.
+   * Loads the current case projection to evaluate active restrictions before returning the cached summary.
    * @param matterId - Managed case identity.
    * @param signal - Call cancellation signal.
    * @returns Cached index summary, or `null` when absent or stale.
@@ -982,7 +1024,7 @@ export class PatentWritingService extends TypertRemoteService {
   }
 
   /**
-   * Rebuild and return the derived case index from immutable package files.
+   * Rebuild and return the derived case index from immutable package files after rechecking write access and restrictions.
    * @param matterId - Managed case identity.
    * @param signal - Call cancellation signal.
    * @returns Fresh index summary.
@@ -992,9 +1034,8 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      const current = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-      current.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
-      current.assertRestrictionAllowed(this.patentCase(), { action: 'writing.index.rebuild' })
+      await this.assertWriteSideEffectAllowed(matterId, ['writing.case.read', 'writing.index.rebuild'])
+      signal.throwIfAborted()
       const snapshot = await this.patentCase().rebuildCaseIndex(this.config.workspaceRoot, matterId)
       return localIndexSummary(matterId, snapshot)
     })

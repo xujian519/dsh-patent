@@ -7,7 +7,6 @@ import {
   appliedResult,
   awaitingResult,
   managedWorkbenchError,
-  messageOf,
 } from '../src/managed-revision-support.ts'
 
 describe('managed revision result and error mapping', () => {
@@ -47,7 +46,5 @@ describe('managed revision result and error mapping', () => {
     expect(managedWorkbenchError(new ArtifactError('missing-artifact', 'gone'))).toEqual({ code: 'ARTIFACT_UNREADABLE', message: 'gone' })
     expect(managedWorkbenchError(new Error('unexpected'))).toEqual({ code: 'ARTIFACT_UNREADABLE', message: 'unexpected' })
     expect(managedWorkbenchError('non-error')).toEqual({ code: 'ARTIFACT_UNREADABLE', message: 'non-error' })
-    expect(messageOf(new Error('error-message'))).toBe('error-message')
-    expect(messageOf('plain-message')).toBe('plain-message')
   })
 })

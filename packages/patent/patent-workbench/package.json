@@ -62,7 +62,8 @@
     "@deepseek-ai/dsh-patent-core": "workspace:*",
     "@deepseek-ai/dsh-patent-tools": "workspace:*",
     "@deepseek-ai/dsh-patent-workflow": "workspace:*",
-    "@deepseek-ai/dsh-typert-protocol": "workspace:*"
+    "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+    "@deepseek-ai/dsh-value": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -74,6 +75,7 @@
     "@deepseek-ai/dsh-patent-tools": "workspace:*",
     "@deepseek-ai/dsh-patent-workflow": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
-    "@deepseek-ai/dsh-util-values": "workspace:*"
+    "@deepseek-ai/dsh-util-values": "workspace:*",
+    "@deepseek-ai/dsh-value": "workspace:*"
   }
 }

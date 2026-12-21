@@ -1,6 +1,7 @@
 /** Managed-case revision staging, semantic approval, public commit, and materialization. */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   artifactRef,
   canonicalJson,
@@ -69,7 +70,6 @@ import {
   findCommit,
   findOperationArtifact,
   managedWorkbenchError,
-  messageOf,
   operationDigest,
   operationIdFor,
   requireCurrentBinding,
@@ -445,7 +445,7 @@ export class ManagedWorkbenchRevisionWriter {
         approvals: memoryVerifier,
       })
     } catch (error: unknown) {
-      throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${messageOf(error)}`)
+      throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${errorMessage(error)}`)
     }
     const stored = await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(approved))
     /* v8 ignore next 3 -- the scoped store computes refs with the same artifactRef function. */

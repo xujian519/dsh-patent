@@ -1,6 +1,7 @@
 /** Pure identifiers, record lookups, and result/error mapping for managed figure revisions. */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   canonicalJson,
   sha256Hex,
@@ -345,14 +346,5 @@ export function managedWorkbenchError(error: unknown): WorkbenchError {
     return { code: 'ARTIFACT_UNREADABLE', message: error.message }
   }
   if (error instanceof ArtifactError) return { code: 'ARTIFACT_UNREADABLE', message: error.message }
-  return { code: 'ARTIFACT_UNREADABLE', message: messageOf(error) }
-}
-
-/**
- * Extract a display message from an unknown failure.
- * @param error - Caught failure value.
- * @returns Error message or string conversion.
- */
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return { code: 'ARTIFACT_UNREADABLE', message: errorMessage(error) }
 }

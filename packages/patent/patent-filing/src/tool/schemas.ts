@@ -61,43 +61,54 @@ export const CONTENT_HYGIENE_SCHEMA = {
   },
 } as const
 
+const VERIFY_RESULT_COMMON_PROPERTIES = {
+  passed: { type: 'boolean', required: true },
+  errors: { type: 'array', required: true, items: { type: 'string' } },
+  templateFingerprint: { type: 'string', required: true },
+  figureDelivery: FIGURE_DELIVERY_SCHEMA,
+  info: {
+    type: 'object',
+    additionalProperties: false,
+    required: true,
+    properties: {
+      sections: { type: 'number', required: true },
+      headers: { type: 'array', required: true, items: { type: 'string' } },
+      paragraphs: { type: 'number', required: true },
+      claims: { type: 'number', required: true },
+      numbering: { type: 'string', required: true },
+      tables: { type: 'number', required: true },
+      figures: { type: 'number', required: true },
+      layout: { type: 'array', required: true, items: SECTION_TALLY_SCHEMA },
+      template: {
+        type: 'object',
+        additionalProperties: false,
+        required: true,
+        properties: {
+          sections: { type: 'number', required: true },
+          sizes_pt: { type: 'array', required: true, items: { type: 'number' } },
+          line_spacings: { type: 'array', required: true, items: { type: 'number' } },
+        },
+      },
+      contentHygiene: CONTENT_HYGIENE_SCHEMA,
+      engineVersion: { type: 'string' },
+      unmeasured: { type: 'array', items: { type: 'string' } },
+    },
+  },
+} as const
+
 /** 验收结论（`FilingVerifyResult`）的 JSON schema；独立验收与成文后自动验收共用。 */
 export const VERIFY_RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    passed: { type: 'boolean', required: true },
-    errors: { type: 'array', required: true, items: { type: 'string' } },
+    ...VERIFY_RESULT_COMMON_PROPERTIES,
     docxPath: { type: 'string', required: true },
-    templateFingerprint: { type: 'string', required: true },
-    figureDelivery: FIGURE_DELIVERY_SCHEMA,
-    info: {
-      type: 'object',
-      additionalProperties: false,
-      required: true,
-      properties: {
-        sections: { type: 'number', required: true },
-        headers: { type: 'array', required: true, items: { type: 'string' } },
-        paragraphs: { type: 'number', required: true },
-        claims: { type: 'number', required: true },
-        numbering: { type: 'string', required: true },
-        tables: { type: 'number', required: true },
-        figures: { type: 'number', required: true },
-        layout: { type: 'array', required: true, items: SECTION_TALLY_SCHEMA },
-        template: {
-          type: 'object',
-          additionalProperties: false,
-          required: true,
-          properties: {
-            sections: { type: 'number', required: true },
-            sizes_pt: { type: 'array', required: true, items: { type: 'number' } },
-            line_spacings: { type: 'array', required: true, items: { type: 'number' } },
-          },
-        },
-        contentHygiene: CONTENT_HYGIENE_SCHEMA,
-        engineVersion: { type: 'string' },
-        unmeasured: { type: 'array', items: { type: 'string' } },
-      },
-    },
   },
+} as const
+
+/** 受管成文内嵌验收结论的 JSON schema：输出在案件对象存储中，不含本地 docx 路径。 */
+export const MANAGED_VERIFY_RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: VERIFY_RESULT_COMMON_PROPERTIES,
 } as const

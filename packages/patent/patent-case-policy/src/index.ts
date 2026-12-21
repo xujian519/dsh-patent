@@ -27,6 +27,7 @@ import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { resolveManagedBaseRevisions } from './managed-targets.ts'
 import type {
   BindSessionRequest,
   Config,
@@ -44,6 +45,7 @@ export type {
   Config,
   OperationAdmissionInput,
   OperationAdmissionRequest,
+  ManagedToolBaseRevision,
   ManagedToolOperationRequest,
   ManagedToolExecution,
   ResolvedManagedToolOperation,
@@ -238,19 +240,16 @@ export class PatentCasePolicyService extends Service {
     const patentCase = this.requirePatentCase()
     const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
     exec.signal.throwIfAborted()
-    const targets = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
-    if (targets.length === 0) {
-      throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前图面资源，请先完成受管提交')
-    }
-    if (targets.length !== 1) {
-      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')
-    }
-    const target = targets[0] as (typeof targets)[number]
-    const [head] = target.heads
-    if (head === undefined || target.heads.length !== 1) {
-      throw new PatentCaseProtocolError('REVISION_STALE', '受管案件的当前资源存在多个生效版本，需先确认基准版本')
-    }
-    const baseRevisions = [{ resourceId: target.resourceId, revisionId: head.revisionId }]
+    exec.signal.throwIfAborted()
+    const baseRevisions = await resolveManagedBaseRevisions({
+      patentCase,
+      workspaceRoot: binding.workspaceRoot,
+      matterId: binding.matterId,
+      projection,
+      ...(request.targetDomainType === undefined ? {} : { targetDomainType: request.targetDomainType }),
+      ...(request.baseRevisions === undefined ? {} : { baseRevisions: request.baseRevisions }),
+    })
+    exec.signal.throwIfAborted()
     const seed = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
       kind: 'patent-case.managed-tool',
       sessionId: exec.agent.session.id,
@@ -269,7 +268,7 @@ export class PatentCasePolicyService extends Service {
     })
     const admission: OperationAdmissionRequest = {
       action: request.action,
-      resourceIds: [target.resourceId],
+      resourceIds: baseRevisions.map(ref => ref.resourceId),
     }
     return {
       workspaceRoot: binding.workspaceRoot,

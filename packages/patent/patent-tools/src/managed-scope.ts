@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Digest } from '@deepseek-ai/dsh-patent-case'
 import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { ManagedToolExecution } from '@deepseek-ai/dsh-patent-case-policy'
+import type { ManagedToolBaseRevision, ManagedToolExecution } from '@deepseek-ai/dsh-patent-case-policy'
 import {
   createCaseToolScope,
   type CaseToolProducer,
@@ -24,8 +24,10 @@ export interface ResolveManagedToolScopeInput {
   readonly action: string
   /** Case identity supplied to the tool, used only for binding or matching after runtime checks. */
   readonly caseId?: string | undefined
-  /** Domain type of the current projection resource that anchors the candidate. */
-  readonly targetDomainType: string
+  /** Domain type of the current projection resource that anchors one candidate base. */
+  readonly targetDomainType?: string
+  /** Explicit committed resource revisions supplied by the adapted tool call. */
+  readonly baseRevisions?: readonly ManagedToolBaseRevision[]
   /** Exact parsed tool arguments bound to operation replay. */
   readonly request: unknown
   /** Host producer identity recorded on managed artifacts. */
@@ -61,8 +63,9 @@ export async function resolveManagedToolScope(
   const prepared = await policy.resolveManagedToolOperation(exec, {
     action: input.action,
     request: input.request,
-    targetDomainType: input.targetDomainType,
     ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+    ...(input.targetDomainType === undefined ? {} : { targetDomainType: input.targetDomainType }),
+    ...(input.baseRevisions === undefined ? {} : { baseRevisions: input.baseRevisions }),
   })
   if (prepared === undefined) return undefined
   const patentCase = ctx.get('patentCase')

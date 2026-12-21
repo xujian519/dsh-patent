@@ -21,19 +21,12 @@ import {
   sha256Hex,
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
-import {
-  draftTextsDigest,
-  FILING_DRAFT_PROJECTION_VERSION,
-  filingDraftProjectionDigest,
-  filingDraftProjectionFromDraft,
-  FigureCapabilityError,
-} from '@deepseek-ai/dsh-patent-core'
+import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
 import type {
   FigureAcceptanceRecord,
   FigureCapabilityProviders,
   FigureContentIdentity,
   FilingPreflightInputs,
-  FilingPreflightReport,
   FilingReviewReport,
   PatentType,
   SpecDraft,
@@ -81,14 +74,18 @@ import {
 } from './document-expectations.ts'
 import { resolveFigureEvidence } from './figure-evidence.ts'
 import type { FigureEvidenceOutcome } from './figure-evidence.ts'
+import {
+  filingDraftDigestForReview,
+  pendingBibliographicFields,
+  resolveFilingPreflightForDraft,
+  verifyFilingReviewWithProvider,
+} from './engine-support.ts'
 import { requirePython } from './python.ts'
 import { checkDeclaredCaptionEvidence, checkSvgCaptionEvidence } from './svg-caption.ts'
 import type { SvgCaptionBinding, SvgCaptionCheckResult } from './svg-caption.ts'
 import { validateContent } from './content.ts'
-import { filingTextsFromDraft } from './fromDraft.ts'
 import { evaluateAbstractFigureFont, figureLayoutIssues, parseFigureMetrics } from './figure-metrics.ts'
 import {
-  isBibliographicPlaceholder,
   resolveContentHygienePolicy,
   type ResolvedContentHygienePolicy,
 } from './content-hygiene.ts'
@@ -578,35 +575,6 @@ function parseContentHygiene(source: Record<string, JsonValue>): ContentHygieneR
   }
 }
 
-/** 把预检阻断项渲染成模型可据此修改草案的拒绝理由。 */
-function renderPreflightDenial(report: FilingPreflightReport): string {
-  const violations = report.violations.filter(violation => violation.blocking)
-  const notAssessed = report.notAssessed.filter(item => item.blocking)
-  const lines = [`申请文件正式提交预检未通过，成文已拒绝（${String(violations.length + notAssessed.length)} 项阻断）：`]
-  for (const violation of violations) {
-    lines.push(`- ${violation.rule}：${violation.message}`)
-    if (violation.matchedSentence !== undefined) lines.push(`  命中句：${violation.matchedSentence}`)
-    if (violation.suggestion !== undefined) lines.push(`  修法：${violation.suggestion}`)
-  }
-  for (const item of notAssessed) {
-    lines.push(`- 未评估 ${item.id}：${item.label}——${item.reason}`)
-  }
-  lines.push('修改 draft 后重新调用；被拒绝的调用不会写出 docx。')
-  return lines.join('\n')
-}
-
-/** 把预检阻断项渲染成 review 模式的提示文本。 */
-function renderPreflightWarnings(report: FilingPreflightReport): string[] {
-  return [
-    ...report.violations
-      .filter(violation => violation.blocking)
-      .map(violation => `正式提交预检：${violation.rule}：${violation.message}`),
-    ...report.notAssessed
-      .filter(item => item.blocking)
-      .map(item => `正式提交预检未评估：${item.label}——${item.reason}`),
-  ]
-}
-
 /** 校验调用方给出的提交前审核 receipt 是否绑定当前草案与案卷。 */
 async function verifyBuildFilingReview(
   input: BuildFilingInput,
@@ -635,57 +603,14 @@ async function verifyBuildFilingReview(
       'setup_required',
     )
   }
-  const verifier = providers.filingReview
-  if (verifier === undefined) {
-    throw new PatentFilingError(
-      `申请文件审核 receipt 校验：部署未接线 patentFigureCapabilities.filingReview，${receiptRef} 无法重读`,
-      'setup_required',
-    )
-  }
-  try {
-    const report = await verifier.verify({
-      caseDir,
-      receiptRef,
-      caseId: input.caseId,
-      draftDigest,
-      projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
-    })
-    const bindingProblems: string[] = []
-    if (report.receiptRef !== receiptRef) {
-      bindingProblems.push(`receiptRef ${report.receiptRef} 与请求的 ${receiptRef} 不一致`)
-    }
-    if (report.receipt.caseId !== input.caseId) {
-      bindingProblems.push(`caseId ${report.receipt.caseId} 与请求的 ${input.caseId} 不一致`)
-    }
-    if (report.receipt.draftDigest !== draftDigest) {
-      bindingProblems.push(`draftDigest ${report.receipt.draftDigest} 与当前草案 ${draftDigest} 不一致`)
-    }
-    const projectionVersion: number = report.receipt.projectionVersion
-    if (projectionVersion !== FILING_DRAFT_PROJECTION_VERSION) {
-      bindingProblems.push(`projectionVersion ${String(projectionVersion)} 与当前版本 ${String(FILING_DRAFT_PROJECTION_VERSION)} 不一致`)
-    }
-    if (bindingProblems.length > 0) {
-      throw new PatentFilingError(
-        `申请文件审核 receipt 与当前请求不匹配（${receiptRef}）：${bindingProblems.join('；')}`,
-        'filing_review_rejected',
-      )
-    }
-    return { report, caseDir }
-  } catch (error) {
-    if (error instanceof PatentFilingError) throw error
-    if (error instanceof FigureCapabilityError) {
-      throw new PatentFilingError(
-        `申请文件审核 receipt 校验未通过（${receiptRef}）：${error.message}`,
-        error.code,
-        { cause: error },
-      )
-    }
-    throw new PatentFilingError(
-      `申请文件审核 receipt 校验失败（${receiptRef}）：${error instanceof Error ? error.message : /* v8 ignore next -- receipt verifier rejects with Error values */ String(error)}`,
-      'filing_review_rejected',
-      { cause: error },
-    )
-  }
+  const report = await verifyFilingReviewWithProvider({
+    provider: providers.filingReview,
+    caseDir,
+    caseId: input.caseId,
+    receiptRef,
+    draftDigest,
+  })
+  return { report, caseDir }
 }
 
 /** formal 档要求审核 receipt 的全部质量门通过，而不是只要求运行完成。 */
@@ -780,26 +705,6 @@ async function verifyFormalSigningReceipt(
       { cause: error },
     )
   }
-}
-
-/** 找出草案著录项中仍使用允许占位的字段。 */
-function pendingBibliographicFields(
-  draft: SpecDraft | undefined,
-  policy: ResolvedContentHygienePolicy['policy'],
-): PendingBibliographicField[] {
-  if (draft === undefined) return []
-  const meta = draft.meta
-  const fields: readonly [string, string | undefined][] = [
-    ['caseNumber', meta.caseNumber],
-    ['title', meta.title],
-    ['applicant', meta.applicant],
-    ['inventor', meta.inventor],
-    ['agent', meta.agent],
-    ['date', meta.date],
-  ]
-  return fields.flatMap(([field, value]) => (
-    value !== undefined && isBibliographicPlaceholder(value, policy) ? [{ field, value }] : []
-  ))
 }
 
 /** 把 verify.py 报告按配置交付档解析；策略文件同步落盘以保持取消前的时序不变。 */
@@ -1287,92 +1192,41 @@ export async function buildFiling(
   const evidence = await resolveFigureEvidence(input, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
   assertEvidenceBindings(evidence)
   let preflight: FilingPreflightSummary | undefined
-  let preflightWarnings: string[] = []
+  let preflightWarnings: readonly string[] = []
   let preflightInputs: FilingPreflightInputs | undefined
   if (input.draft !== undefined) {
-    const provider = options.figureCapabilities?.()?.filingPreflight
-    if (provider === undefined) {
-      if (preflightGate === 'error') {
-        throw new PatentFilingError(
-          '正式提交预检需要 patentFigureCapabilities.filingPreflight 提供方；部署未接线。',
-          'setup_required',
-        )
-      }
-    } else {
-      try {
-        const caseDir = resolveCaseDir({ caseId: input.caseId }, options.workRoot, cwd, options.allowCasePath === true)
-        const bindings = (evidence.bindings ?? []).map(binding => ({
-          figureNumber: binding.artifact.figureNumber,
-          artifactRef: binding.artifactRef,
-          artifactDigest: binding.artifact.digests.artifactDigest,
-        }))
-        const resolved = await provider.resolveFigureInputs({
-          ...(caseDir === undefined ? {} : { caseDir }),
-          figureCount: input.content.figures.length,
-          bindings,
-        })
-        const figures: readonly FigureAcceptanceRecord[] | undefined = evidence.acceptance?.figures
-        const acceptanceRecord = figures?.[0]
-        const acceptanceApplicationType = acceptanceRecord?.applicationType
-          ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
-        const inputs: FilingPreflightInputs = acceptanceApplicationType === undefined
-          ? resolved
-          : { ...resolved, acceptanceApplicationType }
-        preflightInputs = inputs
-        const report = provider.auditDraft({ draft: input.draft, inputs })
-        const blockingViolations = report.violations.filter(violation => violation.blocking)
-        const blockingNotAssessed = report.notAssessed.filter(item => item.blocking)
-        const formalBlockingPassed = blockingViolations.length === 0 && blockingNotAssessed.length === 0
-        if (report.formalBlockingPassed !== formalBlockingPassed) {
-          throw new PatentFilingError(
-            `成文预检报告的 formalBlockingPassed=${String(report.formalBlockingPassed)} 与逐项阻断结论（${String(blockingViolations.length + blockingNotAssessed.length)} 项）不一致`,
-            'filing_preflight_failed',
-          )
-        }
-        const texts = filingTextsFromDraft(input.draft)
-        const expectedDraftDigest = draftTextsDigest({
-          text: texts.text,
-          claims: texts.claims,
-          abstract: texts.abstract,
-          title: input.draft.meta.title,
-        })
-        if (report.draftDigest !== expectedDraftDigest) {
-          throw new PatentFilingError(
-            `成文预检报告的草案摘要 ${report.draftDigest} 与当前草案文本投影 ${expectedDraftDigest} 不一致`,
-            'filing_preflight_failed',
-          )
-        }
-        preflight = {
-          formalBlockingPassed,
-          draftDigest: report.draftDigest,
-          blockingViolations,
-          blockingNotAssessed,
-        }
-        if (!formalBlockingPassed) {
-          if (preflightGate === 'error') {
-            throw new PatentFilingError(renderPreflightDenial(report), 'filing_preflight_rejected')
-          }
-          preflightWarnings = renderPreflightWarnings(report)
-        }
-      } catch (error) {
-        if (error instanceof PatentFilingError) throw error
-        throw new PatentFilingError(
-          `成文预检失败：${error instanceof Error ? error.message : /* v8 ignore next -- 预检提供方只以 Error 拒绝 */ String(error)}`,
-          'filing_preflight_failed',
-          { cause: error },
-        )
-      }
-    }
+    const figures: readonly FigureAcceptanceRecord[] | undefined = evidence.acceptance?.figures
+    const acceptanceRecord = figures?.[0]
+    const acceptanceApplicationType = acceptanceRecord?.applicationType
+      ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
+    const run = await resolveFilingPreflightForDraft({
+      draft: input.draft,
+      figureCount: input.content.figures.length,
+      bindings: (evidence.bindings ?? []).map(binding => ({
+        figureNumber: binding.artifact.figureNumber,
+        artifactRef: binding.artifactRef,
+        artifactDigest: binding.artifact.digests.artifactDigest,
+      })),
+      ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
+      resolveCaseDir: () => resolveCaseDir(
+        { caseId: input.caseId },
+        options.workRoot,
+        cwd,
+        options.allowCasePath === true,
+      ),
+      gate: preflightGate,
+      ...(options.figureCapabilities?.()?.filingPreflight === undefined
+        ? {}
+        : { provider: options.figureCapabilities()?.filingPreflight }),
+    })
+    preflight = run.summary
+    preflightWarnings = run.warnings
+    preflightInputs = run.inputs
   } else if (preflightGate === 'error') {
     throw new PatentFilingError('严格成文预检需要提供 draft 受控草案', 'invalid_tool_input')
   }
-  const draftDigestFor = (draft: SpecDraft): string => filingDraftProjectionDigest(
-    filingDraftProjectionFromDraft(draft, filingTextsFromDraft(draft), {
-      ...(preflightInputs?.figureAnalysis === undefined ? {} : { figureAnalysis: preflightInputs.figureAnalysis }),
-      ...(preflightInputs?.numeralTable === undefined ? {} : { numeralTable: preflightInputs.numeralTable }),
-      figureEvidenceRefs: input.acceptanceRef === undefined ? [] : [input.acceptanceRef],
-    }),
-  )
+  const draftDigestFor = (draft: SpecDraft): string =>
+    filingDraftDigestForReview(draft, preflightInputs, input.acceptanceRef)
   let draftDigest: string | undefined
   let filingReview: FilingReviewReport | undefined
   let signingReceiptRef: string | undefined

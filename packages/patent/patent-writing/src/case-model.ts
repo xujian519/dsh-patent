@@ -91,6 +91,7 @@ const projectRecordSchema = z.object({
   title: z.string().min(1).optional(),
 })
 
+/** Metadata fields recorded on a managed writing document revision record. */
 export interface WritingDocumentMetadata {
   readonly resourceId: ResourceId
   readonly projectId: ProjectId

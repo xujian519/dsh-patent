@@ -253,6 +253,7 @@ export function figureMarkEntryFromArtifact(artifact: VersionedDrawingArtifact):
  * 返回不可评估原因与可提取的标号表。读取失败或结构不一致直接抛出，由调用方按图定位。
  * @param caseDir - 案卷目录。
  * @param artifact - 已校验的 artifact。
+ * @param readSource - 可选的受管来源读取器；给出时绕过案卷目录读取对象。
  * @returns 按图收集的事实。
  * @throws FigureCapabilityError legacy 输入不可读、摘要不符或 PDIR 图节点缺失时。
  */

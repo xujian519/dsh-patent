@@ -31,6 +31,12 @@
     },
     {
       "path": "../patent-core"
+    },
+    {
+      "path": "../patent-case"
+    },
+    {
+      "path": "../patent-case-tools"
     }
   ]
 }

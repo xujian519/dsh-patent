@@ -6,7 +6,9 @@ import type {
   MatterId,
   OperationContext,
   OperationStartRequest,
+  ResourceId,
   RestrictionRequest,
+  RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 
 /** Deployment configuration for managed patent-case request and tool enforcement. */
@@ -77,6 +79,14 @@ export interface OperationAdmissionInput {
   readonly request: OperationAdmissionRequest
 }
 
+/** One explicit committed resource revision supplied by an adapted tool call. */
+export interface ManagedToolBaseRevision {
+  /** Resource whose exact committed revision is used as a candidate base. */
+  readonly resourceId: ResourceId
+  /** Exact committed revision selected by the caller. */
+  readonly revisionId: RevisionId
+}
+
 /** One adapted tool call awaiting a trusted bound-session operation. */
 export interface ManagedToolOperationRequest {
   /** Exact action recorded on the operation intent and restriction evaluation. */
@@ -86,7 +96,9 @@ export interface ManagedToolOperationRequest {
   /** Optional case identity supplied by the tool; only used to bind or match the Session. */
   readonly caseId?: string
   /** Domain type of the single current resource whose committed head is the candidate base. */
-  readonly targetDomainType: string
+  readonly targetDomainType?: string
+  /** Explicit committed versions for one or more resources; alternatives to a current-head target. */
+  readonly baseRevisions?: readonly ManagedToolBaseRevision[]
 }
 
 /** Host-built operation start input and exact restriction dimensions for one adapted tool call. */

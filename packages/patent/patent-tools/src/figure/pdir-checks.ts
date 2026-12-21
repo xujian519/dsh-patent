@@ -118,6 +118,7 @@ export async function buildPdirFigureChecks(input: PdirFigureChecksInput): Promi
  * 读取 v2 artifact 中与交付链哈希一致的 SVG 正文。
  * @param caseDir - 案件根目录。
  * @param artifact - v2 artifact。
+ * @param readSource - 可选的受管来源读取器；给出时绕过案卷目录读取对象。
  * @returns SVG 正文；来源不可读或哈希不一致时 undefined。
  */
 export async function readPdirCheckedSvg(

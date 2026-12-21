@@ -195,6 +195,10 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'assertSafeOutputName', 'buildFiling',
     // composeFiling：2026-12-21 领域所有者审阅确认的专业成文核心入口，供受管案件适配器复用，不复制成文与验收逻辑。
     'composeFiling',
+    // composeManagedFilingReview：2026-12-21 受管案件成文复核编排与校验契约，供宿主适配器经精确草案版本登记候选。
+    'MANAGED_FILING_DRAFT_DOMAIN_TYPE',
+    'MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT',
+    'composeManagedFilingReview',
     'contentFromDraft', 'createBuildPatentFilingTool',
     'createVerifyPatentFilingTool', 'defaultSpecPath', 'defaultTemplatePath', 'fileFingerprint', 'findPython',
     // filingTextsFromDraft：2026-11-27 领域所有者确认的例外（#964）——交付门禁与形式预检

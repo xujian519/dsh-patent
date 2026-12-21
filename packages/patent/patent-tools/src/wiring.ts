@@ -37,6 +37,7 @@ import {
   MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
   resolveManagedToolScope,
 } from './managed-scope.ts'
+import { createManagedFilingHost, figureCapabilityProviderOptions } from './managed-filing-host.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
 import { toolCwdResolver } from './tool/internal/cwd.ts'
@@ -970,7 +971,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       producer: FIGURE_TOOL_PRODUCER,
     }),
   }))
-  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review'])
+  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review', 'build_patent_filing'])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({
@@ -1141,18 +1142,11 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   registerWorkflowTools(wiring)
   registerFigureTools(wiring)
   registerFilingTools(wiring)
+  const providerOptions = figureCapabilityProviderOptions(config)
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
-    // 签发方标识不是密钥：模型读得到，也写得出。只有同时配置密钥时它才可信；
-    // 否则不把任何签发方列入可信名单，让所有附图审批 receipt 都校验失败（fail-closed）。
-    const signedIssuer = config.figureApprovalKey !== undefined && config.figureApprovalIssuer !== undefined
-      ? [config.figureApprovalIssuer]
-      : []
-    ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders({
-      trustedIssuers: signedIssuer,
-      ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
-      ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
-    }))
+    ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
   }
+  ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
 }

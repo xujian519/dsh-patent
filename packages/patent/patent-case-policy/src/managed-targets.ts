@@ -1,0 +1,80 @@
+/**
+ * Resolve the exact resource base revisions for one adapted managed tool call.
+ * @module @deepseek-ai/dsh-patent-case-policy/managed-targets
+ */
+
+import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import type { MatterId, PatentCaseProjection } from '@deepseek-ai/dsh-patent-case'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import type { ManagedToolBaseRevision } from './types.ts'
+
+/**
+ * Resolve explicit committed resource revisions or one unique current domain head.
+ * @param options - Case service, bound matter, projection, and requested target mode.
+ * @returns Exact base revisions for the operation and restriction evaluation.
+ */
+export async function resolveManagedBaseRevisions(options: {
+  readonly patentCase: Pick<PatentCase, 'listCaseRevisions'>
+  readonly workspaceRoot: string
+  readonly matterId: MatterId
+  readonly projection: PatentCaseProjection
+  readonly targetDomainType?: string
+  readonly baseRevisions?: readonly ManagedToolBaseRevision[]
+}): Promise<ManagedToolBaseRevision[]> {
+  const { patentCase, workspaceRoot, matterId, projection } = options
+  if (options.baseRevisions !== undefined) {
+    if (options.baseRevisions.length === 0) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求必须指定至少一个资源基准版本')
+    }
+    const seen = new Set<string>()
+    const resolved: ManagedToolBaseRevision[] = []
+    for (const ref of options.baseRevisions) {
+      if (seen.has(ref.resourceId)) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', `受管工具请求对资源 ${ref.resourceId} 指定了多个基准版本`)
+      }
+      seen.add(ref.resourceId)
+      const resource = projection.resources.find(item => item.resourceId === ref.resourceId)
+      if (resource === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在资源 ${ref.resourceId}`)
+      }
+      if (options.targetDomainType !== undefined && resource.domainType !== options.targetDomainType) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', `资源 ${ref.resourceId} 的类型 ${resource.domainType} 与工具要求的 ${options.targetDomainType} 不一致`)
+      }
+      const revisions = await patentCase.listCaseRevisions(workspaceRoot, matterId, ref.resourceId)
+      const revision = revisions.find(item => item.revisionId === ref.revisionId)
+      if (revision === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', `资源 ${ref.resourceId} 不存在版本 ${ref.revisionId}`)
+      }
+      if (!revision.committed) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', `资源 ${ref.resourceId} 的版本 ${ref.revisionId} 尚未包含在已提交版本中`)
+      }
+      if (revision.contentStatus === 'waiting') {
+        throw new PatentCaseProtocolError('CONTENT_WAITING', `资源版本 ${ref.revisionId} 的内容尚未到齐`)
+      }
+      if (revision.contentStatus === 'corrupt') {
+        throw new PatentCaseProtocolError('CONTENT_CORRUPT', `资源版本 ${ref.revisionId} 的内容已损坏`)
+      }
+      if (revision.contentStatus === 'cleared') {
+        throw new PatentCaseProtocolError('CONTENT_CLEARED', `资源版本 ${ref.revisionId} 的内容已清除`)
+      }
+      resolved.push({ resourceId: ref.resourceId, revisionId: ref.revisionId })
+    }
+    return resolved
+  }
+  if (options.targetDomainType === undefined) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求必须指定目标资源域类型或显式资源基准版本')
+  }
+  const targets = projection.resources.filter(resource => resource.domainType === options.targetDomainType)
+  if (targets.length === 0) {
+    throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前图面资源，请先完成受管提交')
+  }
+  if (targets.length !== 1) {
+    throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')
+  }
+  const target = targets[0] as (typeof targets)[number]
+  const [head] = target.heads
+  if (head === undefined || target.heads.length !== 1) {
+    throw new PatentCaseProtocolError('REVISION_STALE', '受管案件的当前资源存在多个生效版本，需先确认基准版本')
+  }
+  return [{ resourceId: target.resourceId, revisionId: head.revisionId }]
+}

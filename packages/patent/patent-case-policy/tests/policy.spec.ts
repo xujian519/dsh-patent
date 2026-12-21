@@ -1184,6 +1184,102 @@ describe('managed tool operation resolution', () => {
     expect(current.resolved?.operation.baseRevisions).toEqual(first.resolved?.operation.baseRevisions)
   })
 
+  it('builds an operation from explicit committed resource revisions, including a non-head revision', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace)
+    await addSecondFigureHead(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-explicit')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'filing.review',
+      request: { draft_resource_id: figureResourceId, draft_revision_id: figureRevisionId },
+      caseId: String(matterId),
+      baseRevisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
+    })
+    expect(resolved?.operation).toMatchObject({
+      matterId,
+      projectId: null,
+      baseRevisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
+      action: 'filing.review',
+    })
+    expect(resolved?.admission).toEqual({
+      action: 'filing.review',
+      resourceIds: [figureResourceId],
+    })
+    const compatible = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent, 'domain-match'), {
+      action: 'filing.review',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+      baseRevisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
+    })
+    expect(compatible?.operation.baseRevisions).toEqual([{ resourceId: figureResourceId, revisionId: figureRevisionId }])
+  })
+
+  it('rejects invalid explicit base revisions before starting an operation', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-explicit-errors')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const request: ManagedToolOperationRequest = {
+      action: 'filing.review',
+      request: {},
+      caseId: String(matterId),
+    }
+    const resolve = (override: Partial<ManagedToolOperationRequest>) =>
+      ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), { ...request, ...override })
+
+    await expect(resolve({})).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(resolve({ baseRevisions: [] })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const unknownResource = brandString<ResourceId>('resource_77777777777777777777777777777777')
+    await expect(resolve({ baseRevisions: [{ resourceId: unknownResource, revisionId: figureRevisionId }] }))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(resolve({ baseRevisions: [
+      { resourceId: figureResourceId, revisionId: figureRevisionId },
+      { resourceId: figureResourceId, revisionId: figureRevisionId },
+    ] })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(resolve({
+      targetDomainType: 'patent.other',
+      baseRevisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const unknownRevision = brandString<RevisionId>('revision_88888888888888888888888888888888')
+    await expect(resolve({ baseRevisions: [{ resourceId: figureResourceId, revisionId: unknownRevision }] }))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+
+    const uncommittedRevision = brandString<RevisionId>('revision_99999999999999999999999999999999')
+    const host = createCaseHostWriter(ctx.patentCase)
+    const write = await ctx.patentCase.beginOperation(operation())
+    const bytes = new TextEncoder().encode('{"uncommitted":true}')
+    const object = await host.putCaseObject(write.context, workspace, bytes)
+    await host.putCaseRecord(write.context, workspace, record('case.revision', {
+      revisionId: uncommittedRevision,
+      resourceId: figureResourceId,
+      parentRevisionIds: [],
+      snapshotDigest: object.digest,
+      mediaType: 'application/json',
+      byteLength: bytes.byteLength,
+      domainRecordIds: [],
+    }))
+    await expect(resolve({ baseRevisions: [{ resourceId: figureResourceId, revisionId: uncommittedRevision }] }))
+      .rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+
+    const summaries = await ctx.patentCase.listCaseRevisions(workspace, matterId, figureResourceId)
+    const committed = summaries.find(item => item.revisionId === figureRevisionId)
+    expect(committed).toBeDefined()
+    for (const [contentStatus, code] of [
+      ['waiting', 'CONTENT_WAITING'],
+      ['corrupt', 'CONTENT_CORRUPT'],
+      ['cleared', 'CONTENT_CLEARED'],
+    ] as const) {
+      const list = vi.spyOn(ctx.patentCase, 'listCaseRevisions').mockResolvedValueOnce([
+        { ...committed!, contentStatus },
+      ])
+      await expect(resolve({ baseRevisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }] }))
+        .rejects.toMatchObject({ code })
+      list.mockRestore()
+    }
+  })
+
   it('binds an unbound Session from the uniquely located adopted Matter and rejects a conflicting case', async () => {
     const { ctx, workspace } = await fixture()
     await addFigureProjection(ctx, workspace)

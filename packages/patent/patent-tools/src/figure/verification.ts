@@ -320,6 +320,7 @@ async function verifyPdir(
  * 读取并解析 artifact 的规范化旧输入。
  * @param caseDir - 案件根目录。
  * @param artifact - legacy artifact。
+ * @param readSource - 可选的受管来源读取器；给出时绕过案卷目录读取对象。
  * @returns 已校验的旧输入。
  * @throws FigureCapabilityError 引用不可读、字节摘要不符或 JSON 形状不合法。
  */

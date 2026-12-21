@@ -15,6 +15,7 @@ import type {
   RevisionBody,
   ValidationBody,
 } from './types.ts'
+import { appendIndex, ISSUE_STATUS_BY_CODE, issue, lookup } from './projection-helpers.ts'
 
 /** One usable parsed record supplied to candidate and decision resolution. */
 export interface SemanticsRecordSource {
@@ -61,32 +62,6 @@ type CandidateSemanticsSource = SemanticsRecordSource & { readonly record: Recor
 type DecisionSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.decision', DecisionBody> }
 type RequirementSemanticsSource = SemanticsRecordSource & { readonly record: RecordEnvelope<'case.requirement', RequirementBody> }
 
-type Lookup<T> = {
-  readonly kind: 'missing'
-} | {
-  readonly kind: 'ambiguous'
-} | {
-  readonly kind: 'found'
-  readonly value: T
-}
-
-function lookup<T>(index: ReadonlyMap<string, T[]>, id: string): Lookup<T> {
-  const values = index.get(id)
-  if (values === undefined) return { kind: 'missing' }
-  if (values.length !== 1) return { kind: 'ambiguous' }
-  return { kind: 'found', value: values[0] as T }
-}
-
-function appendIndex<T>(index: Map<string, T[]>, id: string, value: T): void {
-  const values = index.get(id)
-  if (values === undefined) index.set(id, [value])
-  else values.push(value)
-}
-
-function issue(code: ProjectionIssue['code'], message: string, ref: string): ProjectionIssue {
-  return { code, message, ref }
-}
-
 function appendRecordReferenceIssues(
   ids: readonly string[],
   statesById: ReadonlyMap<string, RecordProjection>,
@@ -112,36 +87,10 @@ const AVAILABILITY_PRIORITY: Readonly<Record<CandidateAvailability, number>> = {
 
 const DECISION_PRIORITY: Readonly<Record<DecisionStatus, number>> = AVAILABILITY_PRIORITY
 
-const STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CandidateAvailability>> = {
-  AUTHENTICATION_REQUIRED: 'invalid',
-  AUTHORIZATION_DENIED: 'invalid',
-  CASE_NOT_ADOPTED: 'waiting',
-  CASE_READ_ONLY: 'invalid',
-  WORKSPACE_CONFLICT: 'invalid',
-  FORMAT_UNSUPPORTED: 'unsupported',
-  RECORD_INVALID: 'invalid',
-  DIGEST_MISMATCH: 'invalid',
-  POLICY_DENIED: 'invalid',
-  CONCURRENT_WRITE: 'waiting',
-  SERVICE_UNAVAILABLE: 'unsupported',
-  BACKUP_INCOMPLETE: 'invalid',
-  RESTORE_CONFLICT: 'invalid',
-  OPERATION_ID_CONFLICT: 'invalid',
-  OPERATION_OUTCOME_UNKNOWN: 'invalid',
-  CONTENT_CORRUPT: 'blocked',
-  CONTENT_CLEARED: 'blocked',
-  REVISION_STALE: 'stale',
-  DEPENDENCY_STALE: 'stale',
-  RESTRICTION_CHANGED: 'stale',
-  TOOL_NOT_ADAPTED: 'unsupported',
-  CONTENT_WAITING: 'waiting',
-  REFERENCE_MISSING: 'waiting',
-}
-
 function candidateAvailability(issues: readonly ProjectionIssue[]): CandidateAvailability {
   let status: CandidateAvailability = 'ready'
   for (const item of issues) {
-    const current = STATUS_BY_CODE[item.code]
+    const current = ISSUE_STATUS_BY_CODE[item.code]
     if (AVAILABILITY_PRIORITY[current] > AVAILABILITY_PRIORITY[status]) status = current
   }
   return status
@@ -149,7 +98,7 @@ function candidateAvailability(issues: readonly ProjectionIssue[]): CandidateAva
 
 function issueForCandidateStatus(status: Exclude<CandidateAvailability, 'ready'>, id: string, candidate: CandidateProjection): ProjectionIssue {
   if (status === 'blocked' || status === 'invalid') {
-    const cause = candidate.issues.find(item => STATUS_BY_CODE[item.code] === status) as ProjectionIssue
+    const cause = candidate.issues.find(item => ISSUE_STATUS_BY_CODE[item.code] === status) as ProjectionIssue
     return issue(cause.code, status === 'blocked' ? '候选引用内容不可用' : '候选记录无效', id)
   }
   const fixed: Readonly<Record<'stale' | 'waiting' | 'unsupported', readonly [ProjectionIssue['code'], string]>> = {
@@ -177,7 +126,7 @@ function issueForDecisionStatus(status: Exclude<DecisionStatus, 'ready'>, id: st
 function strongestDecision(issues: readonly ProjectionIssue[]): DecisionStatus {
   let status: DecisionStatus = 'ready'
   for (const item of issues) {
-    const mapped = STATUS_BY_CODE[item.code]
+    const mapped = ISSUE_STATUS_BY_CODE[item.code]
     if (DECISION_PRIORITY[mapped] > DECISION_PRIORITY[status]) status = mapped
   }
   return status
@@ -420,8 +369,8 @@ function validationRevisionKey(refs: readonly {
 function strongestIssue(issues: readonly ProjectionIssue[]): ProjectionIssue {
   let strongest = issues[0] as ProjectionIssue
   for (const item of issues) {
-    const status = STATUS_BY_CODE[item.code]
-    if (DECISION_PRIORITY[status] > DECISION_PRIORITY[STATUS_BY_CODE[strongest.code]]) strongest = item
+    const status = ISSUE_STATUS_BY_CODE[item.code]
+    if (DECISION_PRIORITY[status] > DECISION_PRIORITY[ISSUE_STATUS_BY_CODE[strongest.code]]) strongest = item
   }
   return strongest
 }
@@ -549,7 +498,10 @@ function applyCandidateAcceptance(candidates: readonly MutableCandidate[], heads
     const relevant = heads.filter(item => item.decision !== 'clear' && item.candidateIds.includes(candidate.candidateId))
     const accepts = relevant.some(item => item.decision !== 'reject')
     const rejects = relevant.some(item => item.decision === 'reject')
-    candidate.acceptance = accepts && rejects ? 'conflict' : accepts ? 'accepted' : rejects ? 'rejected' : 'undecided'
+    if (accepts && rejects) candidate.acceptance = 'conflict'
+    else if (accepts) candidate.acceptance = 'accepted'
+    else if (rejects) candidate.acceptance = 'rejected'
+    else candidate.acceptance = 'undecided'
   }
 }
 

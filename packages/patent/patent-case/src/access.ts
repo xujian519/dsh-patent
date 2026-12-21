@@ -1,4 +1,3 @@
-import { Context } from '@deepseek-ai/cordis'
 import { principalOf, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { PatentCaseProtocolError } from './error.ts'
 import type { MatterId } from './types.ts'
@@ -17,15 +16,7 @@ export interface CaseAccessRequest {
 /** Host callback deciding whether one non-owner remote caller may use a case. */
 export type CaseAccessAuthorizer = (request: CaseAccessRequest) => boolean | Promise<boolean>
 
-/**
- * Provide the `ctx.invocation` accessor when no Typert Remote service has initialized it yet.
- * @param ctx - Context whose root receives the accessor.
- */
-export function ensureInvocationAccessor(ctx: Context): void {
-  const root = ctx[Context.root]
-  if (Object.hasOwn(root.reflect.props, 'invocation')) return
-  root.accessor('invocation', { get: () => undefined })
-}
+export { ensureInvocationAccessor } from '@deepseek-ai/dsh-typert-protocol'
 
 function isAuthenticatedPrincipal(value: unknown): value is Principal {
   return typeof value === 'object' && value !== null && 'kind' in value

@@ -1,4 +1,5 @@
 import { canonicalizeJson } from './canonical-json.ts'
+import { issue } from './projection-helpers.ts'
 import type {
   PatentCaseProjection,
   ProjectionIssue,
@@ -14,10 +15,6 @@ const SELECTOR_KEYS: readonly (keyof RestrictionSelectors)[] = [
   'purposes',
   'recipients',
 ]
-
-function issue(code: ProjectionIssue['code'], message: string, ref: string): ProjectionIssue {
-  return { code, message, ref }
-}
 
 function matchRule(rule: RestrictionRule, request: RestrictionRequest, issues: ProjectionIssue[]): boolean {
   if (rule.action !== '*' && rule.action !== request.action) return false

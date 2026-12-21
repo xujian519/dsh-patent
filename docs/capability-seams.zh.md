@@ -405,6 +405,8 @@ flowchart LR
   pkg_patent_tools["patent-tools"]
   pkg_patent_case["patent-case"]
   svc_patentCase["ctx.patentCase<br/>Portable patent-case protocol"]
+  pkg_patent_case_policy["patent-case-policy"]
+  svc_patentCasePolicy["ctx.patentCasePolicy<br/>Managed patent-case policy"]
   pkg_patent_knowledge["patent-knowledge"]
   svc_patentKnowledge["ctx.patentKnowledge<br/>knowledge.db query seam"]
   pkg_patent_workflow["patent-workflow"]
@@ -546,6 +548,7 @@ flowchart LR
   pkg_office_kit --> svc_officeKit
   pkg_otel --> svc_otel
   pkg_patent_case --> svc_patentCase
+  pkg_patent_case_policy --> svc_patentCasePolicy
   pkg_patent_data --> svc_patentData
   pkg_patent_knowledge --> svc_patentKnowledge
   pkg_patent_teams --> svc_patentTeams
@@ -726,6 +729,7 @@ flowchart LR
   svc_officeKit --> pkg_tool_document
   svc_otel --> pkg_host_product_telemetry_otel
   svc_otel --> pkg_session_telemetry_otel
+  svc_patentCasePolicy --> pkg_patent_tools
   svc_patentData --> pkg_patent_tools
   svc_patentKnowledge --> pkg_patent_tools
   svc_patentWorkflow --> pkg_patent_tools
@@ -1001,6 +1005,7 @@ flowchart LR
 | `ctx.cordisInspect` | `core` | [`cordis-host-runner`](../packages/extensions/cordis-host-runner) | - | [`tool-cordis`](../packages/extensions/tool-cordis) | - | 注册 Host inspect 提供方、镜像 Client 提供方 manifest，并通过动态 Cordis 传输路由 Client 查询。 |
 | `ctx.patentData` | `seam` | [`patent-data`](../packages/patent/patent-data) | [`patent-data`](../packages/patent/patent-data) | [`patent-tools`](../packages/patent/patent-tools) | - | nuo-patent 号族映射与检索、ego-browser 与 CNIPR 通道的服务定义与提供方；patent-tools 经它取检索 provider 与 CNIPR 通道。 |
 | `ctx.patentCase` | `core` | [`patent-case`](../packages/patent/patent-case) | - | - | - | 负责不可变案件记录、内容、提交、资源分支与决定的规范编码、准确完整性校验和确定性投影；不提供文件存储或同步传输。 |
+| `ctx.patentCasePolicy` | `core` | [`patent-case-policy`](../packages/patent/patent-case-policy) | - | [`patent-tools`](../packages/patent/patent-tools) | - | 将 Session 绑定到受管案件，并执行最终模型请求准入、适配工具授权、网络限制和工作目录模式写入屏障。 |
 | `ctx.patentKnowledge` | `seam` | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-tools`](../packages/patent/patent-tools) | - | 已安装 knowledge.db 上判例、法规、指南、wiki 卡片与知识图谱查询的服务定义与提供方；patent-tools 的知识类工具全部经它读取。 |
 | `ctx.patentWorkflow` | `seam` | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-tools`](../packages/patent/patent-tools) | - | workflow manifest、flexible-plan 层与 plantask HITL 状态机的服务定义与执行器；patent-tools 经它运行 manifest，构造函数注册 patent-core 内置原子。 |
 | `ctx.patentTeams` | `core` | [`patent-teams`](../packages/patent/patent-teams) | - | - | - | 负责持久团队名册、共享任务 DAG、成员邮箱与调度锁；同目录的 patent_teams_* 工具是面向模型的控制器。 |

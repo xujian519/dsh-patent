@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -613,6 +613,43 @@ describe('complete case exchange', () => {
       },
       { deviceRoot: clean.deviceRootA, anchors: new LocalWorkspaceAnchorStore(clean.deviceRootA) },
     )).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
+  it('refuses to replay a modified or bootstrap-invalid independent destination', async () => {
+    const { workspaceA, workspaceA2, deviceRootA, support } = await rootsForTest()
+    const sourceCase = await service(deviceRootA, [workspaceA, workspaceA2])
+    await buildCase(sourceCase, workspaceA)
+    const handoff = join(support, 'replay')
+    await sourceCase.exportCasePackage(workspaceA, matterId, handoff)
+    const creation = await sourceCase.beginOperation(operation('case.exchange.copy', independentMatterId))
+    await sourceCase.createIndependentCaseFromExchange(creation.context, handoff, workspaceA2)
+    const packageRoot = join(workspaceA2, '_patent-case', 'packages', independentMatterId)
+
+    const unexpected = join(packageRoot, 'unexpected.txt')
+    await writeFile(unexpected, 'unexpected')
+    await expect(sourceCase.createIndependentCaseFromExchange(creation.context, handoff, workspaceA2))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await rm(unexpected)
+
+    const bootstrapDirectory = join(packageRoot, 'bootstrap')
+    const bootstrapName = (await readdir(bootstrapDirectory))[0]
+    if (bootstrapName === undefined) throw new Error('expected an independent bootstrap file')
+    const bootstrapPath = join(bootstrapDirectory, bootstrapName)
+    const bootstrapText = await readFile(bootstrapPath, 'utf8')
+    await rm(bootstrapPath)
+    await expect(sourceCase.createIndependentCaseFromExchange(creation.context, handoff, workspaceA2))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    await writeFile(bootstrapPath, bootstrapText)
+    const parsed = JSON.parse(bootstrapText) as { readonly createdAt: string }
+    const duplicate = { ...parsed, createdAt: '2026-12-21T11:00:00.000Z' }
+    const duplicateDigest = canonicalDigest(duplicate)
+    await writeFile(
+      join(bootstrapDirectory, `${duplicateDigest.slice('sha256:'.length)}.json`),
+      canonicalizeJson(duplicate),
+    )
+    await expect(sourceCase.createIndependentCaseFromExchange(creation.context, handoff, workspaceA2))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
   })
 
   it('fails closed on unsafe pending-review paths and occupied review copies', async () => {

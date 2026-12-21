@@ -1,12 +1,12 @@
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import type { Branded } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import type { CaseRevisionContent } from './case-query.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
+import { brandedId, digestSchema } from './schema-helpers.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
 import {
   materializationBindingKey as bindingKey,
@@ -173,14 +173,6 @@ type MaterializationExternalSourceObservation =
   | { readonly state: 'present'; readonly bytes: Uint8Array; readonly digest: Digest }
   | { readonly state: 'missing' }
   | { readonly state: 'unreadable' }
-
-function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
-  return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`)).transform(value => value as T)
-}
-
-const digestSchema: z.ZodType<Digest> = z.string()
-  .regex(/^sha256:[0-9a-f]{64}$/)
-  .transform(value => value as Digest)
 
 const requestSchema: z.ZodType<MaterializeCaseRevisionRequest> = z.object({
   resourceId: brandedId<ResourceId>('resource'),
@@ -546,20 +538,7 @@ export class LocalMaterializationStore {
     const heads: MaterializationHeadView[] = projection.resources.flatMap(resource =>
       resource.heads.map((head) => {
         const chosen = bestByRevision.get(`${resource.resourceId}\u0000${head.revisionId}`)
-        if (chosen === undefined) {
-          return {
-            resourceId: resource.resourceId,
-            domainType: resource.domainType,
-            scope: resource.scope,
-            ...(resource.projectId === undefined ? {} : { projectId: resource.projectId }),
-            requiresResolution: resource.requiresResolution,
-            revisionId: head.revisionId,
-            snapshotDigest: head.snapshotDigest,
-            contentStatus: head.status,
-            state: 'pending' as const,
-          }
-        }
-        return {
+        const common = {
           resourceId: resource.resourceId,
           domainType: resource.domainType,
           scope: resource.scope,
@@ -568,6 +547,15 @@ export class LocalMaterializationStore {
           revisionId: head.revisionId,
           snapshotDigest: head.snapshotDigest,
           contentStatus: head.status,
+        }
+        if (chosen === undefined) {
+          return {
+            ...common,
+            state: 'pending' as const,
+          }
+        }
+        return {
+          ...common,
           state: chosen.state,
           relativePath: chosen.binding.relativePath,
           ...(chosen.externalChange === undefined ? {} : { externalChange: chosen.externalChange }),

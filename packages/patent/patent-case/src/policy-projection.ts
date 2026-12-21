@@ -1,4 +1,5 @@
 import { canonicalizeJson } from './canonical-json.ts'
+import { issue } from './projection-helpers.ts'
 import type {
   Digest,
   ProjectionIssue,
@@ -30,10 +31,6 @@ interface RestrictionEvaluation {
   readonly generation: number
   readonly parentIds: readonly Digest[]
   readonly mode: RestrictionBody['mode']
-}
-
-function issue(code: ProjectionIssue['code'], message: string, ref: string): ProjectionIssue {
-  return { code, message, ref }
 }
 
 const STATUS_PRIORITY: Readonly<Record<RestrictionProjection['status'], number>> = {

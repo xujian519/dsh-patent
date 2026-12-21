@@ -1,11 +1,10 @@
 import { z } from 'zod'
-import type { Branded } from '@deepseek-ai/dsh-brand'
 import { canonicalizeJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
+import { brandedId, digestSchema, issuesOf } from './schema-helpers.ts'
 import type {
   ActorId,
   DeviceId,
-  Digest,
   MatterId,
   OperationId,
   OperationIntent,
@@ -17,14 +16,6 @@ import type {
   RevisionId,
 } from './types.ts'
 
-function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
-  return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`)).transform(value => value as T)
-}
-
-const digestSchema: z.ZodType<Digest> = z.string()
-  .regex(/^sha256:[0-9a-f]{64}$/)
-  .transform(value => value as Digest)
-
 const baseRevisionSchema = z.object({
   resourceId: brandedId<ResourceId>('resource'),
   revisionId: brandedId<RevisionId>('revision').nullable(),
@@ -35,6 +26,14 @@ const baseRevisionsSchema = z.array(baseRevisionSchema).refine((items) => {
   return new Set(keys).size === keys.length
 }, 'baseRevisions 不能包含重复目标')
 
+const operationRequestFields = {
+  matterId: brandedId<MatterId>('matter'),
+  projectId: brandedId<ProjectId>('project').nullable(),
+  baseRevisions: baseRevisionsSchema,
+  restrictionGeneration: z.number().int().min(0),
+  action: z.string().min(1),
+}
+
 const operationIntentSchema: z.ZodType<OperationIntent> = z.object({
   schemaVersion: z.literal(1),
   operationId: brandedId<OperationId>('operation'),
@@ -43,31 +42,19 @@ const operationIntentSchema: z.ZodType<OperationIntent> = z.object({
     actorId: brandedId<ActorId>('actor'),
     deviceId: brandedId<DeviceId>('device'),
   }).strict(),
-  matterId: brandedId<MatterId>('matter'),
-  projectId: brandedId<ProjectId>('project').nullable(),
-  baseRevisions: baseRevisionsSchema,
-  restrictionGeneration: z.number().int().min(0),
-  action: z.string().min(1),
+  ...operationRequestFields,
 }).strict()
 
 const operationStartRequestSchema: z.ZodType<OperationStartRequest> = z.object({
   operationId: brandedId<OperationId>('operation'),
   requestDigest: digestSchema,
-  matterId: brandedId<MatterId>('matter'),
-  projectId: brandedId<ProjectId>('project').nullable(),
-  baseRevisions: baseRevisionsSchema,
-  restrictionGeneration: z.number().int().min(0),
-  action: z.string().min(1),
+  ...operationRequestFields,
 }).strict()
 
 const operationResultRefSchema: z.ZodType<OperationResultRef> = z.object({
   kind: z.enum(['candidate', 'commit']),
   recordId: digestSchema,
 }).strict()
-
-function issuesOf(error: z.ZodError): string {
-  return error.issues.map(issue => `${issue.path.length === 0 ? '<root>' : issue.path.join('.')}: ${issue.message}`).join('; ')
-}
 
 /**
  * Validate one device-local operation intent before any governed work begins.

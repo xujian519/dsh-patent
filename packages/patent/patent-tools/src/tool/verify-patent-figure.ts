@@ -606,6 +606,9 @@ async function verifyFigure(
   }
   let acceptance: FigureAcceptanceReceipt | undefined
   if (acceptanceTarget !== undefined) {
+    let approvalVerifier: (() => ApprovalReceiptVerifier | undefined) | undefined
+    if (managedScope === undefined) approvalVerifier = deps.approvals
+    else if (approvalsForScope !== undefined) approvalVerifier = () => approvalsForScope(managedScope)
     acceptance = await writeAcceptanceRecord({
       storage: acceptanceStorage(acceptanceTarget.caseId, deps, cwd, managedScope),
       artifactRef: acceptanceTarget.artifactRef,
@@ -620,11 +623,7 @@ async function verifyFigure(
       ...(deliveryCriteria === undefined ? {} : { deliveryReview: deliveryCriteria }),
       ...(recordedApplicationType === undefined ? {} : { applicationType: recordedApplicationType }),
       ...(figureContent === undefined ? {} : { content: figureContent }),
-      ...(managedScope === undefined
-        ? (deps.approvals === undefined ? {} : { approvals: deps.approvals })
-        : approvalsForScope === undefined
-          ? {}
-          : { approvals: () => approvalsForScope(managedScope) }),
+      ...(approvalVerifier === undefined ? {} : { approvals: approvalVerifier }),
       ...(args.claims === undefined ? {} : { claims: splitClaimTexts([args.claims]) }),
       formChecks: buildFigureFormChecks(deliveryFindings, args.delivery_review === true),
     })

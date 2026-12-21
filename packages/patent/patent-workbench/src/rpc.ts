@@ -300,16 +300,11 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('applyAnnotationPatch')
   applyAnnotationPatch(request: AnnotationPatchRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
-    return this.execute(signal, async () => {
-      const mode = await this.effectiveModeForCall()
-      if (mode.mode === 'managed') {
-        const patentCase = this.managedPatentCase()
-        const reader = this.managedReaderForCall(mode.workspaceRoot, patentCase)
-        return this.managedWriterForCall(patentCase, reader, mode.workspaceRoot)
-          .applyAnnotationPatch(request, signal)
-      }
-      return this.legacyDeviceWrite(() => this.writer.applyAnnotationPatch(request, signal))
-    })
+    return this.revisionWrite(
+      signal,
+      writer => writer.applyAnnotationPatch(request, signal),
+      () => this.legacyDeviceWrite(() => this.writer.applyAnnotationPatch(request, signal)),
+    )
   }
 
   /**
@@ -320,16 +315,11 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('approveRevision')
   approveRevision(request: RevisionApprovalRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
-    return this.execute(signal, async () => {
-      const mode = await this.effectiveModeForCall()
-      if (mode.mode === 'managed') {
-        const patentCase = this.managedPatentCase()
-        const reader = this.managedReaderForCall(mode.workspaceRoot, patentCase)
-        return this.managedWriterForCall(patentCase, reader, mode.workspaceRoot)
-          .approveRevision(request, signal)
-      }
-      return this.legacyDeviceWrite(() => this.writer.approveRevision(request, signal))
-    })
+    return this.revisionWrite(
+      signal,
+      writer => writer.approveRevision(request, signal),
+      () => this.legacyDeviceWrite(() => this.writer.approveRevision(request, signal)),
+    )
   }
 
   /** Execute one read against the mode resolved once for this call. */
@@ -426,5 +416,21 @@ export class PatentWorkbenchService extends TypertRemoteService {
       }
       throw error
     }
+  }
+
+  private revisionWrite<T>(
+    signal: AbortSignal,
+    managed: (writer: ManagedWorkbenchRevisionWriter) => Promise<T>,
+    legacy: () => Promise<T>,
+  ): Promise<T> {
+    return this.execute(signal, async () => {
+      const mode = await this.effectiveModeForCall()
+      if (mode.mode === 'managed') {
+        const patentCase = this.managedPatentCase()
+        const reader = this.managedReaderForCall(mode.workspaceRoot, patentCase)
+        return managed(this.managedWriterForCall(patentCase, reader, mode.workspaceRoot))
+      }
+      return legacy()
+    })
   }
 }

@@ -403,6 +403,8 @@ flowchart LR
   pkg_patent_tools["patent-tools"]
   pkg_patent_case["patent-case"]
   svc_patentCase["ctx.patentCase<br/>Portable patent-case protocol"]
+  pkg_patent_case_policy["patent-case-policy"]
+  svc_patentCasePolicy["ctx.patentCasePolicy<br/>Managed patent-case policy"]
   pkg_patent_knowledge["patent-knowledge"]
   svc_patentKnowledge["ctx.patentKnowledge<br/>knowledge.db query seam"]
   pkg_patent_workflow["patent-workflow"]
@@ -544,6 +546,7 @@ flowchart LR
   pkg_office_kit --> svc_officeKit
   pkg_otel --> svc_otel
   pkg_patent_case --> svc_patentCase
+  pkg_patent_case_policy --> svc_patentCasePolicy
   pkg_patent_data --> svc_patentData
   pkg_patent_knowledge --> svc_patentKnowledge
   pkg_patent_teams --> svc_patentTeams
@@ -724,6 +727,7 @@ flowchart LR
   svc_officeKit --> pkg_tool_document
   svc_otel --> pkg_host_product_telemetry_otel
   svc_otel --> pkg_session_telemetry_otel
+  svc_patentCasePolicy --> pkg_patent_tools
   svc_patentData --> pkg_patent_tools
   svc_patentKnowledge --> pkg_patent_tools
   svc_patentWorkflow --> pkg_patent_tools
@@ -999,6 +1003,7 @@ flowchart LR
 | `ctx.cordisInspect` | `core` | [`cordis-host-runner`](../packages/extensions/cordis-host-runner) | - | [`tool-cordis`](../packages/extensions/tool-cordis) | - | Registers host inspect providers, mirrors the client provider manifest, and routes client queries through the dynamic Cordis transport. |
 | `ctx.patentData` | `seam` | [`patent-data`](../packages/patent/patent-data) | [`patent-data`](../packages/patent/patent-data) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and provider for nuo-patent number mapping and search plus the ego-browser and CNIPR channels; patent-tools resolves the search provider and the CNIPR channel through it. |
 | `ctx.patentCase` | `core` | [`patent-case`](../packages/patent/patent-case) | - | - | - | Owns canonical record encoding, exact integrity checks, and deterministic projection of immutable case records, content, commits, resource branches, and decisions; it provides no filesystem or synchronization store. |
+| `ctx.patentCasePolicy` | `core` | [`patent-case-policy`](../packages/patent/patent-case-policy) | - | [`patent-tools`](../packages/patent/patent-tools) | - | Binds Sessions to managed matters and enforces final model-request admission, adapted-tool authorization, network restrictions, and workspace-mode write barriers. |
 | `ctx.patentKnowledge` | `seam` | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and provider for case-law, legal, guideline, wiki-card, and knowledge-graph lookups over the installed knowledge.db; patent-tools reads every knowledge tool through it. |
 | `ctx.patentWorkflow` | `seam` | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and executor for workflow manifests, the flexible-plan layer, and the plantask HITL state machine; patent-tools runs manifests through it, and the constructor registers patent-core atoms. |
 | `ctx.patentTeams` | `core` | [`patent-teams`](../packages/patent/patent-teams) | - | - | - | Owns the durable team roster, shared task DAG, member mailbox, and scheduling lock; the co-located patent_teams_* tools are the model-facing controllers. |

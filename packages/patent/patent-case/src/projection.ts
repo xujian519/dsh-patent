@@ -3,6 +3,7 @@ import { canonicalDigest, contentDigest, parseCaseJson } from './canonical-json.
 import { resolveCaseSemantics } from './case-semantics.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { projectRestrictions, type RestrictionProjectionSource } from './policy-projection.ts'
+import { appendIndex, commitStatusOf, issue, lookup } from './projection-helpers.ts'
 import type {
   CaseRecord,
   CommitBody,
@@ -36,11 +37,6 @@ type RevisionEntry = ParsedEntry & { readonly record: RecordEnvelope<'case.revis
 type CommitEntry = ParsedEntry & { readonly record: RecordEnvelope<'case.commit', CommitBody> }
 type RestrictionEntry = ParsedEntry & { readonly record: RecordEnvelope<'case.restriction', RestrictionBody> }
 
-type Lookup<T> =
-  | { readonly kind: 'found'; readonly value: T }
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'ambiguous' }
-
 function isDigest(value: string): value is Digest {
   return DIGEST_TEXT.test(value)
 }
@@ -48,23 +44,6 @@ function isDigest(value: string): value is Digest {
 function kindOf(value: JsonValue): string | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   return typeof value.kind === 'string' ? value.kind : null
-}
-
-function issue(code: ProjectionIssue['code'], message: string, ref: string): ProjectionIssue {
-  return { code, message, ref }
-}
-
-function lookup<T>(index: ReadonlyMap<string, T[]>, id: string): Lookup<T> {
-  const values = index.get(id)
-  if (values === undefined) return { kind: 'missing' }
-  if (values.length !== 1) return { kind: 'ambiguous' }
-  return { kind: 'found', value: values[0] as T }
-}
-
-function appendIndex<T>(index: Map<string, T[]>, id: string, value: T): void {
-  const values = index.get(id)
-  if (values === undefined) index.set(id, [value])
-  else values.push(value)
 }
 
 function parseRecords(input: PatentCaseProjectionInput, capabilities: ReadonlySet<string>): {
@@ -149,36 +128,10 @@ function statusPriority(status: CommitProjection['status']): number {
   }
 }
 
-const COMMIT_STATUS_BY_CODE: Readonly<Record<ProjectionIssue['code'], CommitProjection['status']>> = {
-  AUTHENTICATION_REQUIRED: 'invalid',
-  AUTHORIZATION_DENIED: 'invalid',
-  CASE_NOT_ADOPTED: 'waiting',
-  CASE_READ_ONLY: 'invalid',
-  WORKSPACE_CONFLICT: 'invalid',
-  FORMAT_UNSUPPORTED: 'unsupported',
-  RECORD_INVALID: 'invalid',
-  DIGEST_MISMATCH: 'invalid',
-  POLICY_DENIED: 'invalid',
-  CONCURRENT_WRITE: 'waiting',
-  SERVICE_UNAVAILABLE: 'unsupported',
-  BACKUP_INCOMPLETE: 'invalid',
-  RESTORE_CONFLICT: 'invalid',
-  OPERATION_ID_CONFLICT: 'invalid',
-  OPERATION_OUTCOME_UNKNOWN: 'invalid',
-  CONTENT_CORRUPT: 'blocked',
-  CONTENT_CLEARED: 'blocked',
-  REVISION_STALE: 'waiting',
-  DEPENDENCY_STALE: 'waiting',
-  RESTRICTION_CHANGED: 'waiting',
-  TOOL_NOT_ADAPTED: 'unsupported',
-  CONTENT_WAITING: 'waiting',
-  REFERENCE_MISSING: 'waiting',
-}
-
 function statusFromIssues(issues: readonly ProjectionIssue[]): CommitProjection['status'] {
   let status: CommitProjection['status'] = 'ready'
   for (const item of issues) {
-    const current = COMMIT_STATUS_BY_CODE[item.code]
+    const current = commitStatusOf(item.code)
     if (statusPriority(current) > statusPriority(status)) status = current
   }
   return status
@@ -192,7 +145,7 @@ function statusFromIssues(issues: readonly ProjectionIssue[]): CommitProjection[
 export function strongestCommitIssue(commit: CommitProjection): ProjectionIssue {
   let strongest = commit.issues[0] as ProjectionIssue
   for (const item of commit.issues) {
-    if (statusPriority(COMMIT_STATUS_BY_CODE[item.code]) > statusPriority(COMMIT_STATUS_BY_CODE[strongest.code])) {
+    if (statusPriority(commitStatusOf(item.code)) > statusPriority(commitStatusOf(strongest.code))) {
       strongest = item
     }
   }

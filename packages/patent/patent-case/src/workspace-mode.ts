@@ -141,6 +141,7 @@ export class WorkspaceModeRuntime {
   }
 
   /**
+   * Read the durable case storage mode selected for one authorized workspace.
    * @param workspaceRoot - Configured local workspace root.
    * @param invocation - Trusted invocation of the access site.
    * @returns Stored mode after workspace and caller authorization.
@@ -152,6 +153,7 @@ export class WorkspaceModeRuntime {
   }
 
   /**
+   * Record this device's explicit managed-local activation for one authorized workspace.
    * @param workspaceRoot - Configured local workspace root.
    * @param invocation - Trusted invocation of the access site.
    * @returns New or replayed managed-local confirmation.

@@ -74,7 +74,7 @@ export async function updateLegacyAcceptance(
     return updateAcceptance(args, { kind: 'ref', store, ref: target.acceptanceRef }, receiptRef, expectedArtifactDigest)
   }
   /* v8 ignore next -- prepareReview 要求 delivery 请求至少给出 acceptanceOut 或 acceptanceRef。 */
-  if (target.acceptanceOut === undefined) throw new Error('unreachable')
+  if (target.acceptanceOut === undefined) throw /* plain-error: prepareReview requires an acceptance output or reference. */ new Error('unreachable')
   const path = resolveAcceptancePath(target.acceptanceOut, cwd, caseDir, 'record_figure_review')
   return updateAcceptance(args, { kind: 'file', store, path }, receiptRef, expectedArtifactDigest)
 }

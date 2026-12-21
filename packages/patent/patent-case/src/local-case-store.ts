@@ -26,6 +26,15 @@ const DIGEST_HEX = /^[0-9a-f]{64}$/
 const OBJECT_SHARD = /^[0-9a-f]{2}$/
 const OBJECT_NAME = /^[0-9a-f]{62}$/
 
+function recordKindOf(text: string): string | undefined {
+  try {
+    return validateRecord(parseCaseJson(text)).kind
+  } catch (_invalidRecord) {
+    // The projection reports malformed record content with its digest-based identity.
+    return undefined
+  }
+}
+
 /** Result of writing or reusing one immutable package object or record. */
 export interface CasePackageWriteResult {
   readonly status: 'written' | 'existing'
@@ -134,6 +143,7 @@ async function assertWorkspaceDirectoryChain(
   const root = resolve(workspaceRoot)
   const target = resolve(directory)
   const relativePath = relative(root, target)
+  /* v8 ignore next 3 -- every package path is joined from the authorized workspace and validated MatterId. */
   if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
     throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', '案件存储路径超出授权工作目录')
   }
@@ -439,14 +449,7 @@ export class LocalCasePackage {
         throw error
       }
       const text = decodeUtf8(bytes)
-      let parsed: unknown
-      let recordKind: string | undefined
-      try {
-        parsed = parseCaseJson(text)
-        recordKind = validateRecord(parsed).kind
-      } catch (_invalidRecord) {
-        // The projection reports malformed record content with its digest-based identity.
-      }
+      const recordKind = recordKindOf(text)
       if (recordKind !== undefined && recordKind !== expectedKind) {
         unexpectedEntries.push(relative)
         misplacedRecordPaths.push(relative)

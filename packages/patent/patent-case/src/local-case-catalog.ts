@@ -2,11 +2,11 @@ import { mkdir, open } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import type { Branded } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
+import { brandedId, digestSchema } from './schema-helpers.ts'
 import type {
   CandidateId,
   CandidateProjection,
@@ -183,13 +183,6 @@ interface CapabilityRow {
   readonly capability: string
 }
 
-function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
-  return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`)).transform(value => value as T)
-}
-
-const digestSchema: z.ZodType<Digest> = z.string()
-  .regex(/^sha256:[0-9a-f]{64}$/)
-  .transform(value => value as Digest)
 const matterIdSchema = brandedId<MatterId>('matter')
 const projectIdSchema = brandedId<ProjectId>('project')
 const resourceIdSchema = brandedId<ResourceId>('resource')

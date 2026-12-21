@@ -3,6 +3,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { canonicalizeJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
+import { issuesOf } from './schema-helpers.ts'
 import type {
   ActorId,
   CandidateId,
@@ -294,10 +295,6 @@ const domainRecordSchema: z.ZodType<CaseRecord> = z.object({
   requires: requiresSchema,
   body: z.record(z.string(), jsonValueSchema),
 }).strict()
-
-function issuesOf(error: z.ZodError): string {
-  return error.issues.map(issue => `${issue.path.length === 0 ? '<root>' : issue.path.join('.')}: ${issue.message}`).join('; ')
-}
 
 /**
  * Validate one untrusted or in-memory value as a format-version-1 case record.

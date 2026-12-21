@@ -1139,11 +1139,9 @@ export class LlmRuntime extends TypertRemoteService {
           'INVALID_PREPARED_CALL',
         )
       }
-      resolvedOptions = configMatches
-        ? options
-        : Object.isFrozen(options)
-          ? deepFreeze({ ...options, ...resolvedConfig })
-          : { ...options, ...resolvedConfig }
+      if (configMatches) resolvedOptions = options
+      else if (Object.isFrozen(options)) resolvedOptions = deepFreeze({ ...options, ...resolvedConfig })
+      else resolvedOptions = { ...options, ...resolvedConfig }
     } catch (error: unknown) {
       yield adapterFailureChunk(error, options.signal)
       return

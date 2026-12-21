@@ -17,6 +17,7 @@ import { ARTIFACT_RECORD_KIND, parseArtifactBody } from '@deepseek-ai/dsh-patent
 import { PatentCaseProtocolError, parseCaseJson } from '@deepseek-ai/dsh-patent-case/protocol'
 import type {
   Digest,
+  JsonObject,
   MatterId,
   PatentCaseProjection,
   ResourceId,
@@ -164,6 +165,26 @@ const projectionBodySchema = z.object({
 
 type ParsedProjectionBody = z.infer<typeof projectionBodySchema>
 
+function figurePointerFields(
+  figure: ParsedProjectionBody['figures'][number],
+  sources: FigureSourceCurrentPointer['sources'],
+): Omit<FigureSourceCurrentPointer, 'version' | 'caseId'> {
+  return {
+    figureId: brandString<FigureId>(figure.figureId),
+    figureNumber: figure.figureNumber,
+    ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
+    artifactRef: figure.artifactRef,
+    artifactDigest: figure.artifactDigest,
+    ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
+    sources: {
+      input: sources.input,
+      geometry: sources.geometry,
+      svg: sources.svg,
+      ...(sources.specification === undefined ? {} : { specification: sources.specification }),
+    },
+  }
+}
+
 type ResolvedSourceEntry = ManagedWorkbenchFileRef & { readonly sha256: string }
 
 interface ResolvedProjection {
@@ -224,9 +245,10 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   constructor(options: ManagedWorkbenchCaseReaderOptions) {
     const approvalIssuer = options.approvalIssuer?.trim() ?? ''
     const approvalKey = options.approvalKey ?? ''
+    const signature = approvalKey === '' ? undefined : { signatureKey: approvalKey }
     const approvalOptions = approvalIssuer === ''
       ? undefined
-      : { trustedIssuers: [approvalIssuer], ...(approvalKey === '' ? {} : { signatureKey: approvalKey }) }
+      : { trustedIssuers: [approvalIssuer], ...signature }
     super(undefined, {
       restrictedEdit: options.restrictedEdit === true,
       capabilities: options.capabilities ?? {},
@@ -316,18 +338,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     return projection.figures.map(figure => ({
       version: 1,
       caseId: legacyCaseId,
-      figureId: figure.figureId,
-      figureNumber: figure.figureNumber,
-      ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
-      artifactRef: figure.artifactRef,
-      artifactDigest: figure.artifactDigest,
-      ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
-      sources: {
-        input: figure.sources.input,
-        geometry: figure.sources.geometry,
-        svg: figure.sources.svg,
-        ...(figure.sources.specification === undefined ? {} : { specification: figure.sources.specification }),
-      },
+      ...figurePointerFields(figure, figure.sources),
     }))
   }
 
@@ -380,12 +391,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     const entry = projection.sources.get(ref)
     if (entry === undefined) return { present: false }
     const text = await this.revisionText(caseDir, entry, 'ARTIFACT_UNREADABLE')
-    if (sha256Hex(text) !== expectedSha) {
-      if (mismatch === 'svg') throw new WorkbenchReadError('SVG_HASH_MISMATCH', `${label}摘要与声明不符：${ref}`)
-      if (mismatch === 'error') throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}摘要与声明不符：${ref}`)
-      return { present: false }
-    }
-    return { present: true, text, bytes: new TextEncoder().encode(text).length }
+    return this.verifiedSource(text, ref, expectedSha, label, mismatch)
   }
 
   /** Supply verified in-memory sources to the shared PDIR check recomputation. */
@@ -499,10 +505,9 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       if (state.status === 'unsupported') {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 需要当前宿主不支持的能力`)
       }
-      if (state.record.kind !== ARTIFACT_RECORD_KIND) continue
       let body: ReturnType<typeof parseArtifactBody>
       try {
-        body = parseArtifactBody(state.record.body)
+        body = parseArtifactBody(state.record.body as JsonObject)
       } catch (error) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 无效：${errorMessage(error)}`)
       }
@@ -675,20 +680,12 @@ function resolveParsedProjection(
     const specification = figure.sources.specification === undefined
       ? undefined
       : requireSource(figure.sources.specification)
-    return {
-      figureId: brandString<FigureId>(figure.figureId),
-      figureNumber: figure.figureNumber,
-      ...(figure.panelSuffix === undefined ? {} : { panelSuffix: figure.panelSuffix }),
-      artifactRef: figure.artifactRef,
-      artifactDigest: figure.artifactDigest,
-      ...(figure.deliveryEligible === undefined ? {} : { deliveryEligible: figure.deliveryEligible }),
-      sources: {
-        input,
-        geometry,
-        svg,
-        ...(specification === undefined ? {} : { specification }),
-      },
-    }
+    return figurePointerFields(figure, {
+      input,
+      geometry,
+      svg,
+      ...(specification === undefined ? {} : { specification }),
+    })
   }).sort((left, right) => {
     if (left.figureNumber !== right.figureNumber) return left.figureNumber - right.figureNumber
     return String(left.figureId).localeCompare(String(right.figureId))

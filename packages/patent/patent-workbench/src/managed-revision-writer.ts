@@ -198,10 +198,9 @@ export class ManagedWorkbenchRevisionWriter {
       }
       const state = await this.reader.readManagedRevisionState(request.caseId, request.figureId, signal)
       const prepared = this.replayCommit(state, commitOperationId, existingCommit)
-      await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
-      this.reader.invalidate()
-      const snapshot = await this.reader.readFigureVersionSnapshot(request.caseId, request.figureId, artifact.body.ref)
-      const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
+      const { snapshot, artifactDigest } = await this.finishPreparedRevision(
+        prepared, request, artifact, matterId, signal, 'version',
+      )
       return awaitingResult(request.requestId, artifact.body.ref, artifactDigest, snapshot)
     }
 
@@ -276,10 +275,9 @@ export class ManagedWorkbenchRevisionWriter {
       action: 'figure.patch.commit',
       signal,
     })
-    await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
-    this.reader.invalidate()
-    const snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
-    const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
+    const { snapshot, artifactDigest } = await this.finishPreparedRevision(
+      prepared, request, artifact, matterId, signal, 'current',
+    )
     return awaitingResult(request.requestId, artifact.body.ref, artifactDigest, snapshot)
   }
 
@@ -316,10 +314,9 @@ export class ManagedWorkbenchRevisionWriter {
       }
       const state = await this.reader.readManagedRevisionState(request.caseId, request.figureId, signal)
       const prepared = this.replayCommit(state, commitOperationId, existingCommit)
-      await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
-      this.reader.invalidate()
-      const snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
-      const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
+      const { snapshot, artifactDigest } = await this.finishPreparedRevision(
+        prepared, request, artifact, matterId, signal, 'current',
+      )
       return appliedResult(request.requestId, artifact.body.ref, artifactDigest, snapshot)
     }
 
@@ -366,10 +363,9 @@ export class ManagedWorkbenchRevisionWriter {
       action: 'figure.approve.commit',
       signal,
     })
-    await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
-    this.reader.invalidate()
-    const snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
-    const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
+    const { snapshot, artifactDigest } = await this.finishPreparedRevision(
+      prepared, request, artifact, matterId, signal, 'current',
+    )
     return appliedResult(request.requestId, artifact.body.ref, artifactDigest, snapshot)
   }
 
@@ -663,6 +659,26 @@ export class ManagedWorkbenchRevisionWriter {
       },
       restrictionGeneration: commit.restrictionGeneration,
     }
+  }
+
+  private async finishPreparedRevision(
+    prepared: PreparedCommit,
+    request: { readonly caseId: CaseId; readonly figureId: FigureId },
+    artifact: OperationArtifact,
+    matterId: MatterId,
+    signal: AbortSignal | undefined,
+    snapshotKind: 'current' | 'version',
+  ): Promise<{ readonly snapshot: AnnotationPatchResult['snapshot']; readonly artifactDigest: string }> {
+    await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
+    this.reader.invalidate()
+    let snapshot: AnnotationPatchResult['snapshot']
+    if (snapshotKind === 'version') {
+      snapshot = await this.reader.readFigureVersionSnapshot(request.caseId, request.figureId, artifact.body.ref)
+    } else {
+      snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    }
+    const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
+    return { snapshot, artifactDigest }
   }
 
   private async materializePrepared(

@@ -173,6 +173,44 @@ describe('LLM request admission', () => {
     expect(adapter.requests).toHaveLength(1)
   })
 
+  it('allows an internal retry when the physical admission recheck returns no denial', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RetryingAdapter()
+    ctx.llm.registerAdapter(['route'], adapter)
+    let admissionCalls = 0
+    ctx.on('llm/request-admission', async () => {
+      admissionCalls += 1
+    })
+
+    const chunks = await collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] }))
+
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+    expect(admissionCalls).toBe(2)
+    expect(adapter.requests).toHaveLength(1)
+  })
+
+  it('uses a stable fallback when the physical admission recheck throws a non-Error value', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RetryingAdapter()
+    ctx.llm.registerAdapter(['route'], adapter)
+    let admissionCalls = 0
+    ctx.on('llm/request-admission', async () => {
+      admissionCalls += 1
+      if (admissionCalls === 2) throw 'policy unavailable'
+    })
+
+    await expect(collect(ctx.llm.stream({ provider: 'route', model: 'm', messages: [] })))
+      .rejects.toMatchObject({
+        code: 'REQUEST_BLOCKED',
+        message: 'request admission failed before a physical retry',
+      })
+
+    expect(admissionCalls).toBe(2)
+    expect(adapter.requests).toHaveLength(1)
+  })
+
   it('restores allow behavior when an admission listener is disposed', async () => {
     const { ctx, adapters } = await setup()
     const dispose = ctx.on('llm/request-admission', async () => ({

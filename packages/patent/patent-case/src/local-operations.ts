@@ -4,10 +4,10 @@ import { readdir, readFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { Branded } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalizeJson, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
+import { brandedId, digestSchema } from './schema-helpers.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import {
   resolveOperationIntent,
@@ -46,14 +46,6 @@ export interface StoredOperationResult {
   readonly kind: OperationResultRef['kind']
   readonly recordId: Digest
 }
-
-function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
-  return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`)).transform(value => value as T)
-}
-
-const digestSchema: z.ZodType<Digest> = z.string()
-  .regex(/^sha256:[0-9a-f]{64}$/)
-  .transform(value => value as Digest)
 
 const deviceRecordSchema: z.ZodType<DeviceRecord> = z.object({
   schemaVersion: z.literal(1),

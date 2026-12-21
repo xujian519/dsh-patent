@@ -1336,4 +1336,86 @@ describe('managed tool operation resolution', () => {
       caseId: 'legacy-case',
     })).rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
   })
+
+  it('skips adapted operations without a resolvable workspace and reports missing patentCase service', async () => {
+    const noWorkspace = await fixture({ withWorkingDirectory: false })
+    const run = managedToolOperationProbe(noWorkspace.ctx)
+    const uncategorizedAgent = await makeAgent(noWorkspace.ctx, undefined, 'adapted-without-workspace')
+    const skipped = await run(uncategorizedAgent, {
+      action: 'figure.verify',
+      request: {},
+      targetDomainType,
+    }, 'adapted-without-workspace-call')
+    expect(skipped.result.isError).toBe(false)
+    expect(skipped.resolved).toBeUndefined()
+
+    const otherWorkspace = await tempDirectory('dsh-case-policy-other-workspace-')
+    const withoutService = await fixture({
+      mountPatentCase: false,
+      additionalWorkspaces: [otherWorkspace],
+    })
+    const agent = await makeAgent(withoutService.ctx, withoutService.workspace, 'adapted-without-service')
+    const base: ManagedToolOperationRequest = { action: 'figure.verify', request: {}, targetDomainType }
+    await expect(withoutService.ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), base))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    await expect(withoutService.ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      ...base,
+      caseId: String(matterId),
+    })).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('requires an adopted case id for adapted tools in managed-local workspaces', async () => {
+    const { ctx, workspace } = await fixture()
+    await ctx.patentCase.activateManagedLocalWorkspace(workspace)
+    let calls = 0
+    ctx.tools.register(defineTool({
+      name: 'adapted_case_probe',
+      description: 'adapted case probe',
+      parameters: { case_id: { type: 'string' } },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'ok' }],
+      },
+      execute: async () => {
+        calls += 1
+        return { ok: true }
+      },
+    }))
+    ctx.patentCasePolicy.registerManagedTool('adapted_case_probe')
+    ctx.tools.register(defineTool({
+      name: 'adapted_argument_probe',
+      description: 'adapted argument probe',
+      parameters: {},
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'ok' }],
+      },
+      execute: async () => {
+        calls += 1
+        return { ok: true }
+      },
+    }))
+    ctx.patentCasePolicy.registerManagedTool('adapted_argument_probe')
+    const agent = await makeAgent(ctx, workspace, 'managed-local-adapted-probe')
+
+    expect(await call(ctx, agent, 'adapted_case_probe', { case_id: String(matterId) })).toMatchObject({ isError: false })
+    expect(calls).toBe(1)
+    expect(await call(ctx, agent, 'adapted_case_probe', { case_id: String(secondMatterId) }))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(await call(ctx, agent, 'adapted_case_probe', { case_id: 'legacy-case' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(await call(ctx, agent, 'adapted_argument_probe', { case_id: 123 }))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(await call(ctx, agent, 'adapted_argument_probe', null))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(calls).toBe(1)
+  })
+
+  it('leaves writes outside configured workspaces on the legacy path without patentCase', async () => {
+    const { ctx, workspace } = await fixture({ mountPatentCase: false })
+    const outside = await tempDirectory('dsh-case-policy-outside-write-')
+    const agent = await makeAgent(ctx, workspace, 'legacy-write-without-case-service')
+    expect(await call(ctx, agent, 'write', { file_path: join(outside, 'outside.md'), content: 'x' }))
+      .toMatchObject({ isError: false })
+  })
 })

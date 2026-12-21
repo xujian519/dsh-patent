@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Patent case storage",
+    "description": "Stores immutable patent-case packages and shares managed-local workspace selection across official hosts."
+  }
+}

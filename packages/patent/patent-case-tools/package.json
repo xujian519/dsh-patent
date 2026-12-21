@@ -30,6 +30,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-patent-case": "workspace:*",
     "@deepseek-ai/dsh-patent-workflow": "workspace:*"
   },

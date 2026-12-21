@@ -49,6 +49,20 @@ parse(text: string): JsonValue
 createId<K extends PatentCaseEntityKind>(kind: K): EntityIdByKind[K]
 
 /**
+ * Read the durable case storage mode selected for one authorized workspace.
+ * @param workspaceRoot - Configured local workspace root.
+ * @returns `legacy` until this device records an explicit managed-mode confirmation.
+ */
+async readWorkspaceMode(workspaceRoot: string): Promise<CaseWorkspaceMode>
+
+/**
+ * Record this device's explicit confirmation to use managed-local storage for one workspace.
+ * @param workspaceRoot - Configured local workspace root.
+ * @returns Durable managed-local binding shared by official hosts using the same device root.
+ */
+async activateManagedLocalWorkspace(workspaceRoot: string): Promise<WorkspaceModeBinding>
+
+/**
  * Hash exact bytes without canonicalizing them.
  * @param bytes - Stored object bytes.
  * @returns Exact content digest.

@@ -108,6 +108,7 @@ import {
 } from './record-authorization.ts'
 import type {
   CandidateId,
+  CaseRecord,
   CommitProjection,
   Digest,
   MatterId,
@@ -346,9 +347,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<CasePackageWriteResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
-    const record = validateRecord(input)
+    const { intent, record } = await this.prepareRecordWrite(invocation, context, workspaceRoot, input)
     if (record.kind !== 'case.bootstrap' || record.body.matterId !== intent.matterId
       || record.body.operationId !== intent.operationId) {
       throw new PatentCaseProtocolError('RECORD_INVALID', 'bootstrap 必须匹配当前 OperationContext 的案件和操作')
@@ -383,8 +382,7 @@ export class PatentCaseRuntime {
     workspaceRoot: string,
     bytes: unknown,
   ): Promise<CasePackageWriteResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     if (!(bytes instanceof Uint8Array)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件对象必须是 Uint8Array 字节')
     }
@@ -414,9 +412,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<CasePackageWriteResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
-    const record = validateRecord(input)
+    const { intent, record } = await this.prepareRecordWrite(invocation, context, workspaceRoot, input)
     const recordOperationId = operationIdOfRecord(record)
     if (recordOperationId !== undefined && recordOperationId !== intent.operationId) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件记录的操作编号与 OperationContext 不一致')
@@ -446,8 +442,7 @@ export class PatentCaseRuntime {
     draft: CaseCandidateDraft,
     options: CasePackageReadOptions = {},
   ): Promise<CaseCandidateResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
     return this.withCaseWriteLock(intent.matterId, async () => {
       await this.assertPrimaryResolved(pkg)
@@ -529,6 +524,7 @@ export class PatentCaseRuntime {
           requestDigest: intent.requestDigest,
         },
       })
+      /* v8 ignore next 3 -- the constructed body always validates as case.candidate. */
       if (record.kind !== 'case.candidate') {
         throw new PatentCaseProtocolError('RECORD_INVALID', '候选登记未生成 case.candidate 记录')
       }
@@ -559,9 +555,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<CasePackageWriteResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
-    const record = validateRecord(input)
+    const { intent, record } = await this.prepareRecordWrite(invocation, context, workspaceRoot, input)
     if (record.kind !== 'case.commit' || record.body.operationId !== intent.operationId
       || record.body.restrictionGeneration !== intent.restrictionGeneration) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '提交必须匹配当前 OperationContext 的操作和限制代次')
@@ -841,8 +835,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions,
   ): Promise<ClearCaseObjectsResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     const request = validateClearCaseObjectsRequest(input)
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write')
@@ -1124,8 +1117,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<MaterializeCaseRevisionResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     const request: MaterializeCaseRevisionRequest = validateMaterializeCaseRevisionRequest(input)
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write')
@@ -1221,8 +1213,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<CaptureCaseExternalChangeResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     const request = validateCaptureCaseFileConflictRequest(input)
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const pkg = await this.anchoredPackage(authorized, intent.matterId, 'write', fileSystem)
@@ -1348,8 +1339,7 @@ export class PatentCaseRuntime {
     input: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<CaptureCaseExternalChangeResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     const request: CaptureCaseExternalChangeRequest = validateCaptureCaseExternalChangeRequest(input)
     if (!intent.baseRevisions.some(ref => ref.resourceId === request.resourceId && ref.revisionId === request.revisionId)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '外部修改候选的操作意图必须声明绑定的资源和版本')
@@ -1426,8 +1416,7 @@ export class PatentCaseRuntime {
     result: unknown,
     options: CasePackageReadOptions = {},
   ): Promise<RecordedOperationResult> {
-    const intent = this.intentFor(context)
-    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
     const reference = validateOperationResultRef(result)
     const pkg = await this.anchoredPackage(workspaceRoot, intent.matterId, 'write')
     return this.withCaseWriteLock(intent.matterId, async () => {
@@ -1577,6 +1566,26 @@ export class PatentCaseRuntime {
         `本机选择的主初始化记录 ${selected} 不在案件包中`,
       )
     }
+  }
+
+  private async authorizedWriteIntent(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    workspaceRoot: string,
+  ): Promise<OperationIntent> {
+    const intent = this.intentFor(context)
+    await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), intent.matterId)
+    return intent
+  }
+
+  private async prepareRecordWrite(
+    invocation: RemoteInvocation | undefined,
+    context: unknown,
+    workspaceRoot: string,
+    input: unknown,
+  ): Promise<{ readonly intent: OperationIntent; readonly record: CaseRecord }> {
+    const intent = await this.authorizedWriteIntent(invocation, context, workspaceRoot)
+    return { intent, record: validateRecord(input) }
   }
 
   private async withCaseWriteLock<T>(matterId: MatterId, operation: () => Promise<T>): Promise<T> {

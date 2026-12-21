@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import PatentCase, {
@@ -15,13 +15,15 @@ import PatentCase, {
   type RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
-import { createCaseToolScope, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import { canonicalDigest, canonicalizeJson, contentDigest } from '@deepseek-ai/dsh-patent-case/protocol'
+import { ARTIFACT_RECORD_KIND, createCaseToolScope, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   WORKBENCH_DTO_V1,
   sha256Hex,
   type AnnotationId,
   type AnnotationPatchOp,
   type AnnotationPatchRequest,
+  type ApprovalVerificationRequest,
   type CaseId,
   type ComponentId,
   type FigureId,
@@ -786,6 +788,42 @@ describe('managed workbench reader', () => {
     })
     release()
     await pending
+  })
+
+  it('propagates cancellation from device-mode legacy writes', async () => {
+    const workspace = await tempRoot('dsh-workbench-legacy-cancel-workspace-')
+    const deviceRoot = await tempRoot('dsh-workbench-legacy-cancel-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    await context.plugin(PatentWorkbenchService, {
+      mode: 'device',
+      caseRoot: legacyRoot,
+      workspaceRoot: workspace,
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const service = context.get('patentWorkbench') as PatentWorkbenchService
+    const controller = new AbortController()
+    const request: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'legacy-device-cancel',
+      caseId: brandString<CaseId>(UTILITY_CASE),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+      artifactDigest: 'b'.repeat(64),
+      svgSha256: 'c'.repeat(64),
+      patch: {
+        version: 1,
+        artifactRef: `drawing_artifact@${'a'.repeat(64)}`,
+        artifactDigest: 'b'.repeat(64),
+        ops: [],
+        unresolved: [],
+      },
+    }
+    const pending = service.applyAnnotationPatch(request, controller.signal)
+    controller.abort()
+    const failure = await pending.catch((error: unknown) => error)
+    expect(remoteErrorOf(failure)).toMatchObject({ code: 'gateway/cancelled' })
   })
 
   it('stages a managed figure revision, approves it, commits new files, and replays after restart', async () => {
@@ -2265,5 +2303,149 @@ describe('managed projection validation and error mapping', () => {
       files: [{ text: '{}', resourceId: RESOURCE_ID, revisionId: REVISION_ID }],
     })
     expect(await probe.checkSource(artifactParseMatter, emptyRef)).toBeUndefined()
+  })
+
+  it('rejects invalid, unsupported, malformed, and conflicting approval artifact records', async () => {
+    const workspace = await tempRoot('dsh-managed-receipt-invalid-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-receipt-invalid-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_cccccccccccccccccccccccccccccccc')
+    const ingested = await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const packageRoot = join(workspace, '_patent-case', 'packages', matterId)
+    const recordPath = (digest: Digest) => join(
+      packageRoot, 'records', ARTIFACT_RECORD_KIND, `${digest.slice('sha256:'.length)}.json`,
+    )
+    const read = () => new ManagedWorkbenchCaseReader({
+      patentCase: context.patentCase,
+      workspaceRoot: workspace,
+    }).readCurrentRevisionContext(matterId, 'fig-1')
+    const artifactBody = (
+      operationId: OperationId,
+      contentDigestValue: Digest,
+      ref = `figure_review@${'a'.repeat(64)}`,
+    ) => ({
+      registration: 'evidence',
+      artifactName: 'figure_review',
+      ref,
+      digest: ref.slice('figure_review@'.length),
+      contentDigest: contentDigestValue,
+      bytes: 2,
+      mediaType: 'application/json',
+      operationId,
+      createdAt: UTC,
+    })
+
+    const invalidRecord = { schemaVersion: 1, kind: ARTIFACT_RECORD_KIND }
+    const invalidPath = recordPath(canonicalDigest(invalidRecord))
+    await mkdir(dirname(invalidPath), { recursive: true })
+    await writeFile(invalidPath, canonicalizeJson(invalidRecord))
+    await expect(read()).rejects.toMatchObject({ code: 'ARTIFACT_UNREADABLE' })
+    await rm(invalidPath)
+
+    const unsupportedOp = await context.patentCase.beginOperation(operation(matterId))
+    const unsupported = await ingested.host.putCaseRecord(unsupportedOp.context, workspace, {
+      ...record(ARTIFACT_RECORD_KIND, artifactBody(
+        unsupportedOp.context.operationId,
+        contentDigest(new TextEncoder().encode('unsupported')),
+      )),
+      requires: ['future.artifact'],
+    }, { capabilities: ['future.artifact'] })
+    await expect(read()).rejects.toThrow(/不支持/u)
+    await rm(recordPath(unsupported.digest))
+
+    const malformedOp = await context.patentCase.beginOperation(operation(matterId))
+    const malformed = await ingested.host.putCaseRecord(
+      malformedOp.context,
+      workspace,
+      record(ARTIFACT_RECORD_KIND, { registration: 'invalid' }),
+    )
+    await expect(read()).rejects.toThrow(/无效/u)
+    await rm(recordPath(malformed.digest))
+
+    const duplicateRef = `figure_review@${'e'.repeat(64)}`
+    const firstOp = await context.patentCase.beginOperation(operation(matterId))
+    const secondOp = await context.patentCase.beginOperation(operation(matterId))
+    await ingested.host.putCaseRecord(firstOp.context, workspace, record(ARTIFACT_RECORD_KIND, artifactBody(
+      firstOp.context.operationId,
+      contentDigest(new TextEncoder().encode('first')),
+      duplicateRef,
+    )))
+    await ingested.host.putCaseRecord(secondOp.context, workspace, record(ARTIFACT_RECORD_KIND, artifactBody(
+      secondOp.context.operationId,
+      contentDigest(new TextEncoder().encode('second')),
+      duplicateRef,
+    )))
+    await expect(read()).rejects.toThrow(/多个内容摘要/u)
+  })
+
+  it('rejects invalid approval receipt lookups in managed storage', async () => {
+    const workspace = await tempRoot('dsh-managed-receipt-lookup-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-receipt-lookup-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_dddddddddddddddddddddddddddddddd')
+    const ingested = await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    class ApprovalProbeReader extends ManagedWorkbenchCaseReader {
+      approvalVerifierForTest() {
+        return this.approvalVerifier()
+      }
+    }
+    const makeReader = () => new ApprovalProbeReader({
+      patentCase: context.patentCase,
+      workspaceRoot: workspace,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const verifier = makeReader().approvalVerifierForTest()
+    if (verifier === undefined) throw new Error('expected managed approval verifier')
+    const base = {
+      caseId: brandString<CaseId>(UTILITY_CASE),
+      expected: { scope: 'figure-semantic' as const, semanticDigest: '9'.repeat(64) },
+    }
+    const request = (caseDir: string, receiptRef: string): ApprovalVerificationRequest => ({
+      ...base,
+      caseDir,
+      receiptRef,
+    })
+
+    await expect(verifier.verify(request('legacy-case', `figure_review@${'1'.repeat(64)}`)))
+      .rejects.toMatchObject({ name: 'ArtifactError', code: 'invalid-ref' })
+    await expect(verifier.verify(request(matterId, `drawing_artifact@${'1'.repeat(64)}`)))
+      .rejects.toMatchObject({ name: 'ArtifactError', code: 'invalid-name' })
+    await expect(verifier.verify(request(matterId, `figure_review@${'1'.repeat(64)}`)))
+      .rejects.toMatchObject({ name: 'ArtifactError', code: 'missing-artifact' })
+
+    const addReceiptRecord = async (text: string, ref: string) => {
+      const op = await context.patentCase.beginOperation(operation(matterId))
+      const bytes = new TextEncoder().encode(text)
+      await ingested.host.putCaseObject(op.context, workspace, bytes)
+      await ingested.host.putCaseRecord(op.context, workspace, record(ARTIFACT_RECORD_KIND, {
+        registration: 'evidence',
+        artifactName: 'figure_review',
+        ref,
+        digest: ref.slice('figure_review@'.length),
+        contentDigest: contentDigest(bytes),
+        bytes: bytes.byteLength,
+        mediaType: 'application/json',
+        operationId: op.context.operationId,
+        createdAt: UTC,
+      }))
+    }
+    const mismatchRef = `figure_review@${'4'.repeat(64)}`
+    await addReceiptRecord('{}', mismatchRef)
+    const invalidJson = 'not-json'
+    const invalidJsonRef = `figure_review@${sha256Hex(invalidJson)}`
+    await addReceiptRecord(invalidJson, invalidJsonRef)
+    const nonObject = '[]'
+    const nonObjectRef = `figure_review@${sha256Hex(nonObject)}`
+    await addReceiptRecord(nonObject, nonObjectRef)
+    const updatedVerifier = makeReader().approvalVerifierForTest()
+    if (updatedVerifier === undefined) throw new Error('expected managed approval verifier')
+
+    await expect(updatedVerifier.verify(request(matterId, mismatchRef)))
+      .rejects.toMatchObject({ name: 'ArtifactError', code: 'digest-mismatch' })
+    await expect(updatedVerifier.verify(request(matterId, invalidJsonRef)))
+      .rejects.toMatchObject({ name: 'ArtifactError', code: 'index-unreadable' })
+    await expect(updatedVerifier.verify(request(matterId, nonObjectRef)))
+      .rejects.toMatchObject({ name: 'ArtifactError', code: 'index-unreadable' })
   })
 })

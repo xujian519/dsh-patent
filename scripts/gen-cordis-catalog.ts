@@ -1612,6 +1612,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   RelevantHit: 'service-local knowledge-graph search result is owned by packages/patent/patent-knowledge/src/patent/patent-kg-adapter.ts',
   PatentTeamsStatus: 'team snapshot payload is owned by packages/patent/patent-teams/src/service.ts',
   PatentTeamsArchive: 'team archive payload is owned by packages/patent/patent-teams/src/service.ts',
+  CaseWorkspaceMode: 'workspace mode vocabulary is owned by packages/patent/patent-case/README.md',
+  WorkspaceModeBinding: 'workspace mode binding is owned by packages/patent/patent-case/README.md',
   CreateTaskArgs: 'service-local task-creation arguments are owned by packages/patent/patent-teams/src/task-ops.ts',
   CreateTaskResult: 'service-local task-creation result is owned by packages/patent/patent-teams/src/task-ops.ts',
   ReassignTaskArgs: 'service-local task-reassignment arguments are owned by packages/patent/patent-teams/src/task-ops.ts',

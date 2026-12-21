@@ -223,17 +223,21 @@ export interface RestrictionBody {
   readonly operationId: OperationId
 }
 
-/** Device-local intent written before governed work and never copied into a case package. */
-export interface OperationIntent {
-  readonly schemaVersion: 1
+/** Operation identity, target, and restriction fields shared by intents and contexts. */
+export interface OperationRequestFields {
   readonly operationId: OperationId
   readonly requestDigest: Digest
-  readonly principal: { readonly actorId: ActorId; readonly deviceId: DeviceId }
   readonly matterId: MatterId
   readonly projectId: ProjectId | null
   readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
   readonly restrictionGeneration: number
   readonly action: string
+}
+
+/** Device-local intent written before governed work and never copied into a case package. */
+export interface OperationIntent extends OperationRequestFields {
+  readonly schemaVersion: 1
+  readonly principal: { readonly actorId: ActorId; readonly deviceId: DeviceId }
 }
 
 /** Caller-supplied fields used to mint a host-owned operation context. */
@@ -248,16 +252,9 @@ export interface OperationStartRequest {
 }
 
 /** Unforgeable host-minted grant required by governed operation methods. */
-export interface OperationContext {
+export interface OperationContext extends OperationRequestFields {
   readonly kind: 'patent-case.operation'
-  readonly operationId: OperationId
-  readonly requestDigest: Digest
   readonly principal: { readonly actorId: ActorId; readonly deviceId: DeviceId }
-  readonly matterId: MatterId
-  readonly projectId: ProjectId | null
-  readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
-  readonly restrictionGeneration: number
-  readonly action: string
 }
 
 /** Result of starting or replaying one durable operation intent. */

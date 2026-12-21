@@ -249,11 +249,12 @@ export function useFigureSnapshot(
   }
   const [state, setState] = useState<LoadState>({ snapshotLoading: false, mediaLoading: false })
   const [tick, setTick] = useState(0)
+  const artifact = artifactRef === undefined ? {} : { artifactRef }
   const key = caseId !== undefined && figureId !== undefined && (!requireVersionRef || artifactRef !== undefined)
     ? figureSnapshotLoadKey({
       caseId,
       figureId,
-      ...(artifactRef === undefined ? {} : { artifactRef }),
+      ...artifact,
       refreshKey,
       retryKey: tick,
       requireVersionRef,

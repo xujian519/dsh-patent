@@ -39,7 +39,7 @@ async function win32(): Promise<Win32SemaphoreApi> {
 
 function win32Error(syscall: string, win32Code: number, lockPath: string): NodeJS.ErrnoException {
   const code = ERROR_CODES[win32Code] ?? 'EIO'
-  const error = new Error(`${syscall} ${code} (Win32 ${win32Code}): ${lockPath}`) as NodeJS.ErrnoException & { win32Code: number }
+  const error = /* plain-error: Win32 lock failures preserve the Node errno contract. */ new Error(`${syscall} ${code} (Win32 ${win32Code}): ${lockPath}`) as NodeJS.ErrnoException & { win32Code: number }
   error.code = code
   error.errno = win32Code
   error.syscall = syscall

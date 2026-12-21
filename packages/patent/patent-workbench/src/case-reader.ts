@@ -749,6 +749,17 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       if (isMissing(error)) return { present: false }
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}不可读`)
     }
+    return this.verifiedSource(text, ref, expectedSha, label, mismatch)
+  }
+
+  /** Validate verified source bytes against their expected digest and mismatch policy. */
+  protected verifiedSource(
+    text: string,
+    ref: string,
+    expectedSha: string,
+    label: string,
+    mismatch: 'missing' | 'svg' | 'error',
+  ): VerifiedSource {
     if (sha256Hex(text) !== expectedSha) {
       if (mismatch === 'svg') throw new WorkbenchReadError('SVG_HASH_MISMATCH', `${label}摘要与声明不符：${ref}`)
       if (mismatch === 'error') throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `${label}摘要与声明不符：${ref}`)

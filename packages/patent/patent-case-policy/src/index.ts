@@ -10,6 +10,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { FsTarget } from '@deepseek-ai/dsh-fs'
 import { parsePatch, PatchParseError } from '@deepseek-ai/dsh-fs-patch'
 import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -293,7 +294,7 @@ export class PatentCasePolicyService extends Service {
    * @returns disposer removing the adapted declaration.
    */
   registerManagedTool(name: string): () => void {
-    if (name.trim().length === 0) throw new TypeError('managed tool name must not be empty')
+    if (name.trim().length === 0) throw new HarnessError('managed tool name must not be empty', 'INVALID_ARGS')
     this.adaptedTools.add(name)
     return () => {
       this.adaptedTools.delete(name)
@@ -726,7 +727,7 @@ function resolveConfig(config: Config): ResolvedConfig {
   const workspaces: string[] = []
   /* v8 ignore next -- Cordis schema materializes both arrays before construction. */
   for (const entry of config.workspaces ?? []) {
-    if (!isAbsolute(entry)) throw new Error('patent-case-policy: every workspace must be an absolute path')
+    if (!isAbsolute(entry)) throw new HarnessError('patent-case-policy: every workspace must be an absolute path', 'INVALID_CONFIG')
     const normalized = resolve(entry)
     if (workspaces.includes(normalized)) continue
     for (const existing of workspaces) {
@@ -734,7 +735,7 @@ function resolveConfig(config: Config): ResolvedConfig {
       const twoToOne = relative(normalized, existing)
       if ((!oneToTwo.startsWith('..') && !isAbsolute(oneToTwo))
         || (!twoToOne.startsWith('..') && !isAbsolute(twoToOne))) {
-        throw new Error('patent-case-policy: configured workspaces must not overlap')
+        throw new HarnessError('patent-case-policy: configured workspaces must not overlap', 'INVALID_CONFIG')
       }
     }
     workspaces.push(normalized)

@@ -20951,6 +20951,9 @@ importers:
 
   packages/patent/patent-case-policy:
     dependencies:
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -27570,6 +27573,9 @@ importers:
       '@deepseek-ai/dsh-fs-observation-policy':
         specifier: workspace:*
         version: link:../../packages/fs/fs-observation-policy
+      '@deepseek-ai/dsh-fs-patch':
+        specifier: workspace:*
+        version: link:../../packages/fs/fs-patch
       '@deepseek-ai/dsh-fs-sandbox':
         specifier: workspace:*
         version: link:../../packages/fs/fs-sandbox
@@ -27657,6 +27663,15 @@ importers:
       '@deepseek-ai/dsh-output-retention':
         specifier: workspace:*
         version: link:../../packages/util/output-retention
+      '@deepseek-ai/dsh-patent-case':
+        specifier: workspace:*
+        version: link:../../packages/patent/patent-case
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../../packages/patent/patent-case-policy
+      '@deepseek-ai/dsh-patent-case-tools':
+        specifier: workspace:*
+        version: link:../../packages/patent/patent-case-tools
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../../packages/patent/patent-core

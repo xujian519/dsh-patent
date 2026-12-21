@@ -3894,6 +3894,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Branded identifier for that kind.',
       },
       {
+        signature: 'async readWorkspaceMode(workspaceRoot: string): Promise<CaseWorkspaceMode>',
+        description: 'Read the durable case storage mode selected for one authorized workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }],
+        returns: '`legacy` until this device records an explicit managed-mode confirmation.',
+      },
+      {
+        signature: 'async activateManagedLocalWorkspace(workspaceRoot: string): Promise<WorkspaceModeBinding>',
+        description: 'Record this device\'s explicit confirmation to use managed-local storage for one workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root.' }],
+        returns: 'Durable managed-local binding shared by official hosts using the same device root.',
+      },
+      {
         signature: 'digestContent(bytes: Uint8Array): Digest',
         description: 'Hash exact bytes without canonicalizing them.',
         parameters: [{ name: 'bytes', description: 'Stored object bytes.' }],
@@ -9165,6 +9177,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaseStorageStats {\n    readonly matterId: MatterId;\n    readonly files: CaseStorageFileCounts;\n    readonly bytes: CaseStorageByteCounts;\n    readonly records: CaseStorageRecordCounts;\n    readonly objects: CaseStorageObjectCounts;\n}',
   },
   {
+    name: 'CaseWorkspaceMode',
+    declaration: 'export type CaseWorkspaceMode = \'legacy\' | \'managed-local\';',
+  },
+  {
     name: 'ChangeRequestActivity',
     declaration: 'export interface ChangeRequestActivity {\n    readonly items: readonly ChangeRequestActivityItem[];\n    readonly truncated: boolean;\n    readonly viewerCanComment: boolean;\n}',
   },
@@ -12666,7 +12682,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'OperationContext',
-    declaration: 'export interface OperationContext {\n    readonly kind: \'patent-case.operation\';\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
+    declaration: 'export interface OperationContext extends OperationRequestFields {\n    readonly kind: \'patent-case.operation\';\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n}',
   },
   {
     name: 'OperationId',
@@ -12674,7 +12690,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'OperationIntent',
-    declaration: 'export interface OperationIntent {\n    readonly schemaVersion: 1;\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
+    declaration: 'export interface OperationIntent extends OperationRequestFields {\n    readonly schemaVersion: 1;\n    readonly principal: {\n        readonly actorId: ActorId;\n        readonly deviceId: DeviceId;\n    };\n}',
+  },
+  {
+    name: 'OperationRequestFields',
+    declaration: 'export interface OperationRequestFields {\n    readonly operationId: OperationId;\n    readonly requestDigest: Digest;\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId | null;\n    readonly baseRevisions: readonly {\n        readonly resourceId: ResourceId;\n        readonly revisionId: RevisionId | null;\n    }[];\n    readonly restrictionGeneration: number;\n    readonly action: string;\n}',
   },
   {
     name: 'OperationResolution',
@@ -16531,6 +16551,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceInsertSessionBeforeRequest',
     declaration: 'export interface WorkspaceInsertSessionBeforeRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly sessionId: SessionId;\n    readonly beforeSessionId?: SessionId;\n}',
+  },
+  {
+    name: 'WorkspaceModeBinding',
+    declaration: 'export interface WorkspaceModeBinding {\n    readonly workspaceRoot: string;\n    readonly mode: \'managed-local\';\n}',
   },
   {
     name: 'WorkspaceOrderValue',

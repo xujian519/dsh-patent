@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { lstat, mkdir, rename, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { brandString } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, parseCaseJson } from './canonical-json.ts'
 import {
@@ -21,6 +20,7 @@ import {
 import { CaseInitializationLock } from './case-lock.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { recordDigest } from './identifiers.ts'
+import { casePackageSourceDigest } from './local-case-catalog.ts'
 import {
   type CasePackageReadOptions,
   type CasePackageFile,
@@ -294,6 +294,7 @@ export async function receiveCaseExchange(
 function independentSnapshot(
   verified: VerifiedCaseBackup,
   origin: CaseExchangeIndependentOrigin,
+  createdAt = new Date().toISOString(),
 ): { readonly snapshot: CasePackageSnapshot; readonly bootstrapId: Digest } {
   const bootstrapIds = new Set<Digest>()
   const commits: Array<Extract<CaseRecord, { readonly kind: 'case.commit' }>> = []
@@ -313,7 +314,7 @@ function independentSnapshot(
   const bootstrap: RecordEnvelope<'case.bootstrap', BootstrapBody> = {
     schemaVersion: 1,
     kind: 'case.bootstrap',
-    createdAt: new Date().toISOString(),
+    createdAt,
     producer: origin.producer,
     body: {
       matterId: origin.matterId,
@@ -352,10 +353,6 @@ function independentSnapshot(
   return { snapshot, bootstrapId }
 }
 
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  return left.byteLength === right.byteLength && left.every((value, index) => value === right[index])
-}
-
 async function replayExistingIndependentCase(
   verified: VerifiedCaseBackup,
   workspaceRoot: string,
@@ -368,56 +365,24 @@ async function replayExistingIndependentCase(
   let snapshot: CasePackageSnapshot
   try {
     snapshot = await pkg.read()
-  } catch (error) {
-    if (error instanceof PatentCaseProtocolError && error.code === 'REFERENCE_MISSING') return undefined
-    // The activation path classifies an occupied but unreadable destination as a conflict.
+  } catch (_unreadable) {
+    // Activation classifies a missing or unreadable destination without overwriting it.
     return undefined
   }
   const actual = projectExchange(snapshot, options)
-  const source = projectExchange(verified.snapshot, options)
-  if (snapshot.unexpectedEntries.length > 0
-    || actual.records.some(item => item.status !== 'valid')
-    || actual.securityIssues.length > 0) return undefined
-  const bootstraps = actual.records.filter((item): item is Extract<typeof item, { status: 'valid' }> =>
-    item.status === 'valid' && item.record.kind === 'case.bootstrap')
-  const bootstrap = bootstraps[0]
-  if (bootstraps.length !== 1 || bootstrap?.record.kind !== 'case.bootstrap') return undefined
-  const body = bootstrap.record.body
+  const bootstraps = actual.records.flatMap(item =>
+    item.status === 'valid' && item.record.kind === 'case.bootstrap' ? [item.record] : [])
+  const bootstrap = bootstraps.at(0)
+  if (bootstrap === undefined || bootstraps.length !== 1) return undefined
+  const body = bootstrap.body
   if (body.matterId !== origin.matterId
     || body.operationId !== origin.operationId
     || body.source.kind !== 'imported'
     || body.source.sourceMatterId !== verified.manifest.matterId
     || !body.source.evidenceDigests?.includes(verified.sourceDigest)
-    || canonicalizeJson(bootstrap.record.producer) !== canonicalizeJson(origin.producer)) return undefined
-
-  const sourceRecords = source.records
-    .filter(item => item.status === 'valid' && item.record.kind !== 'case.bootstrap')
-    .map(item => item.status === 'valid' ? `${item.id}\u0000${canonicalizeJson(item.record)}` : '')
-    .sort()
-  const actualRecords = actual.records
-    .filter(item => item.status === 'valid' && item.record.kind !== 'case.bootstrap')
-    .map(item => item.status === 'valid' ? `${item.id}\u0000${canonicalizeJson(item.record)}` : '')
-    .sort()
-  if (sourceRecords.length !== actualRecords.length
-    || sourceRecords.some((value, index) => value !== actualRecords[index])
-    || verified.snapshot.contents.length !== snapshot.contents.length
-    || verified.snapshot.contents.some((item, index) => {
-      const other = snapshot.contents[index]
-      return other === undefined || other.digest !== item.digest || !sameBytes(other.bytes, item.bytes)
-    })) return undefined
-
-  const sourceFiles = verified.snapshot.files.filter(file => !file.relativePath.startsWith('bootstrap/'))
-  const actualFiles = snapshot.files.filter(file => !file.relativePath.startsWith('bootstrap/'))
-  if (sourceFiles.length !== actualFiles.length
-    || sourceFiles.some((file, index) => {
-      const other = actualFiles[index]
-      return other === undefined || other.relativePath !== file.relativePath || !sameBytes(other.bytes, file.bytes)
-    })) return undefined
-  const bootstrapFile = snapshot.files.find(file => file.relativePath.startsWith('bootstrap/'))
-  if (snapshot.files.filter(file => file.relativePath.startsWith('bootstrap/')).length !== 1
-    || bootstrapFile?.relativePath !== `bootstrap/${bootstrap.id.slice('sha256:'.length)}.json`
-    || new TextDecoder().decode(bootstrapFile.bytes) !== canonicalizeJson(bootstrap.record)) return undefined
-
+    || canonicalizeJson(bootstrap.producer) !== canonicalizeJson(origin.producer)) return undefined
+  const expected = independentSnapshot(verified, origin, bootstrap.createdAt)
+  if (casePackageSourceDigest(snapshot) !== casePackageSourceDigest(expected.snapshot)) return undefined
   const anchored = await dependencies.anchors.bind(origin.matterId, workspaceRoot, 'write')
   return {
     status: 'existing',
@@ -425,7 +390,7 @@ async function replayExistingIndependentCase(
     sourceMatterId: verified.manifest.matterId,
     sourceDigest: verified.sourceDigest,
     workspaceRoot: anchored,
-    bootstrapId: brandString<Digest>(bootstrap.id),
+    bootstrapId: expected.bootstrapId,
   }
 }
 
@@ -478,7 +443,7 @@ export async function createIndependentCaseFromExchange(
       sourceDigest: completeness.sourceDigest,
     }, workspaceRoot, dependencies, 'throw')
     return {
-      status: activation.status === 'activated' ? 'created' : 'existing',
+      status: 'created',
       matterId: origin.matterId,
       sourceMatterId: verified.manifest.matterId,
       sourceDigest: verified.sourceDigest,

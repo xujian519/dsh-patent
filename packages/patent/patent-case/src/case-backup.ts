@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import type { Branded } from '@deepseek-ai/dsh-brand'
 import { isEEXIST, isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
@@ -10,6 +9,7 @@ import { casePackageSourceDigest } from './local-case-catalog.ts'
 import { LocalCasePackage, type CasePackageSnapshot } from './local-case-store.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import { projectPatentCase } from './projection.ts'
+import { brandedId, digestSchema } from './schema-helpers.ts'
 import type { CaseRecord, Digest, MatterId } from './types.ts'
 import { validateRecord } from './validate.ts'
 
@@ -71,14 +71,6 @@ export interface StagedCaseBackupActivation {
   readonly activationRoot: string
   readonly packageRoot: string
 }
-
-function brandedId<T extends Branded<string>>(prefix: string): z.ZodType<T> {
-  return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`)).transform(value => value as T)
-}
-
-const digestSchema: z.ZodType<Digest> = z.string()
-  .regex(/^sha256:[0-9a-f]{64}$/)
-  .transform(value => value as Digest)
 
 const backupFileSchema: z.ZodType<CaseBackupFile> = z.object({
   relativePath: z.string().min(1),

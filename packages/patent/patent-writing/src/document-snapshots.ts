@@ -212,6 +212,12 @@ export async function createDocumentSnapshot(
     throw writingError('writing/invalid-input', `快照名称无效：${parsedName.error.issues.map(issue => issue.message).join('；')}`)
   }
   const name = parsedName.data
+  const initialCaptured = snapshot.resolveDocumentById(document.resourceId, document.revisionId)
+  snapshot.assertRestrictionAllowed(options.patentCase, {
+    action: 'writing.document.snapshot.create',
+    resourceIds: [document.resourceId],
+    mediaTypes: [initialCaptured.revision.body.mediaType],
+  })
   const snapshotId = `snapshot_${options.patentCase.digestContent(encoder.encode(options.patentCase.canonicalize({
     kind: 'writing.document.snapshot',
     operationId: request.operationId,

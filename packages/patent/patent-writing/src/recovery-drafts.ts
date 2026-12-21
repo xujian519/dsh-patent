@@ -169,8 +169,10 @@ async function resolveDocumentProject(
   options: RecoveryDraftStoreOptions,
   matterId: MatterId,
   scope: { resourceId: ResourceId; baseRevisionId: RevisionId },
+  action: string,
 ): Promise<ProjectId> {
   const snapshot = await ManagedWritingSnapshot.load(options.patentCase, options.workspaceRoot, matterId)
+  snapshot.assertRestrictionAllowed(options.patentCase, { action, resourceIds: [scope.resourceId] })
   return snapshot.resolveDocumentById(scope.resourceId, scope.baseRevisionId).projectId
 }
 
@@ -229,7 +231,7 @@ export async function writeRecoveryDraft(
   if (bytes.byteLength > options.maxBytes) {
     throw writingError('writing/document-too-large', `恢复稿大小 ${bytes.byteLength} 字节超过上限 ${options.maxBytes}`)
   }
-  const projectId = await resolveDocumentProject(options, matterId, scope)
+  const projectId = await resolveDocumentProject(options, matterId, scope, 'writing.recovery.write')
   const path = draftPath(options, matterId, projectId, scope)
   const expected: ExpectedDraftScope = { matterId, projectId, ...scope }
   const existing = await readStoredDraft(options, path, expected)
@@ -283,7 +285,7 @@ export async function readRecoveryDraft(
   }
   signal?.throwIfAborted()
   const parsed = parseScope(scope)
-  const projectId = await resolveDocumentProject(options, matterId, parsed)
+  const projectId = await resolveDocumentProject(options, matterId, parsed, 'writing.recovery.read')
   const path = draftPath(options, matterId, projectId, parsed)
   signal?.throwIfAborted()
   const draft = await readStoredDraft(options, path, { matterId, projectId, ...parsed })
@@ -309,7 +311,7 @@ export async function clearRecoveryDraft(
   }
   signal?.throwIfAborted()
   const parsed = parseScope(scope)
-  const projectId = await resolveDocumentProject(options, matterId, parsed)
+  const projectId = await resolveDocumentProject(options, matterId, parsed, 'writing.recovery.clear')
   const path = draftPath(options, matterId, projectId, parsed)
   signal?.throwIfAborted()
   try {

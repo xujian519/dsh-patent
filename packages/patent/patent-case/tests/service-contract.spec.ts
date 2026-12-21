@@ -251,6 +251,8 @@ describe('patentCase public contract', () => {
       .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
     await expect(guestContext.patentCase.reconcileCaseMaterializations(workspace, matterId))
       .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(guestContext.patentCase.assertCaseAccess(workspace, matterId, 'read'))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
     await expect(guestContext.patentCase.verifyCaseBackup('missing'))
       .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
     await expect(guestContext.patentCase.restoreCasePackageBackup('missing', workspace))
@@ -273,6 +275,9 @@ describe('patentCase public contract', () => {
     await expect(guestContext.patentCase.readCaseProjection(workspace, matterId)).resolves.toMatchObject({
       resources: [expect.objectContaining({ resourceId })],
     })
+    await expect(guestContext.patentCase.assertCaseAccess(workspace, matterId, 'read')).resolves.toBeUndefined()
+    await expect(guestContext.patentCase.assertCaseAccess(workspace, matterId, 'write'))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
     const guestRevision = await guestContext.patentCase.readCaseRevision(workspace, matterId, resourceId, revisionId)
     expect(Uint8Array.from(guestRevision.bytes)).toEqual(first.bytes)
     await expect(guestContext.patentCase.readCaseProjection(workspace, secondMatterId))
@@ -293,6 +298,7 @@ describe('patentCase public contract', () => {
     })
     expect(await guestHost.putCaseObject(writeCall.context, workspace, encoder.encode('guest-bytes')))
       .toEqual({ status: 'written', digest: contentDigest(encoder.encode('guest-bytes')) })
+    await expect(guestContext.patentCase.assertCaseAccess(workspace, matterId, 'write')).resolves.toBeUndefined()
     await expect(guestContext.patentCase.reconcileCaseMaterializations(workspace, matterId, { capabilities: [] }))
       .resolves.toMatchObject({ matterId, workspaceRoot: resolve(workspace) })
     const guestRevisionAfterWrite = await guestContext.patentCase.readCaseRevision(workspace, matterId, resourceId, revisionId)
@@ -301,6 +307,8 @@ describe('patentCase public contract', () => {
     disposeThrowing()
     dispose()
     await expect(guestContext.patentCase.readCaseProjection(workspace, matterId))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(guestContext.patentCase.assertCaseAccess(workspace, matterId, 'read'))
       .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
 
     await expect(patentCase.readCaseProjection(otherWorkspace, secondMatterId)).resolves.toBeDefined()

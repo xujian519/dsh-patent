@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   CandidateId,
@@ -19,6 +20,7 @@ import type {
   ResourceId,
   ResourceProjection,
   RevisionId,
+  RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
 import { writingError } from './errors.ts'
 import type { DocumentType, WritingDocumentInfo, WritingMaterialInfo } from './types.ts'
@@ -230,6 +232,23 @@ export class ManagedWritingSnapshot {
   /** Current restriction generation derived from the committed package. */
   get restrictionGeneration(): number {
     return this.projection.restrictionGeneration
+  }
+
+  /**
+   * Reject one writing action when active case restrictions deny it or cannot be evaluated.
+   * @param patentCase - Public case service carrying restriction evaluation.
+   * @param request - Exact action and known resource or media selectors.
+   */
+  assertRestrictionAllowed(
+    patentCase: Pick<PatentCase, 'evaluateRestrictions'>,
+    request: RestrictionRequest,
+  ): void {
+    const evaluation = patentCase.evaluateRestrictions(this.projection, request)
+    if (evaluation.status === 'allowed') return
+    const reason = evaluation.status === 'denied'
+      ? `命中规则 ${evaluation.matchedRuleIds.join('、')}`
+      : evaluation.issues.map(issue => issue.message).join('；')
+    throw new PatentCaseProtocolError('POLICY_DENIED', `案件限制拒绝 ${request.action}：${reason}`)
   }
 
   private revisionRecord(revisionId: RevisionId, errorCode: 'writing/document-unreadable' | 'writing/material-unreadable'): RevisionRecord {
@@ -664,7 +683,11 @@ export class ManagedWritingSnapshot {
       throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在候选 ${candidateId}`)
     }
     if (candidate.availability === 'stale') {
-      throw writingError('writing/revision-stale', `候选 ${candidateId} 的基准版本已变化`)
+      const detail = candidate.issues.map(item => item.message).join('；')
+      throw writingError(
+        'writing/revision-stale',
+        `候选 ${candidateId} 已失效：${detail === '' ? '基准版本或依赖状态已变化' : detail}`,
+      )
     }
     if (candidate.availability === 'waiting') {
       throw writingError('writing/content-waiting', `候选 ${candidateId} 的依赖内容尚未到齐`)

@@ -14,7 +14,7 @@ import type {
   ProjectionIssue,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
-import { validateRecord } from '@deepseek-ai/dsh-patent-case/protocol'
+import { evaluateRestrictions, validateRecord } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   ADOPTED_FILE_DOMAIN_TYPE,
   ManagedWritingSnapshot,
@@ -817,6 +817,14 @@ describe('ManagedWritingSnapshot candidate adoption and commit heads', () => {
       .toMatchObject({ code: 'writing/document-not-found' })
     expect(caught(() => snapshotWith(parts, { candidates: [candidateProjection({ availability: 'stale' })] })
       .resolveCandidateForAdoption(candidateId))).toMatchObject({ code: 'writing/revision-stale' })
+    const staleWithReason = caught(() => snapshotWith(parts, {
+      candidates: [candidateProjection({
+        availability: 'stale',
+        issues: [{ code: 'REVISION_STALE', message: '候选基于旧的内容限制代次', ref: 'candidate' }],
+      })],
+    }).resolveCandidateForAdoption(candidateId))
+    expect(staleWithReason).toMatchObject({ code: 'writing/revision-stale' })
+    expect((staleWithReason as Error).message).toContain('旧的内容限制代次')
     expect(caught(() => snapshotWith(parts, { candidates: [candidateProjection({ availability: 'waiting' })] })
       .resolveCandidateForAdoption(candidateId))).toMatchObject({ code: 'writing/content-waiting' })
     const blocked = caught(() => snapshotWith(parts, {
@@ -1044,5 +1052,39 @@ describe('Managed writing snapshots module', () => {
     }))
     expect(caught(() => resolveSnapshotRecord(mismatched, digestOf('6'))))
       .toMatchObject({ code: 'writing/document-unreadable' })
+  })
+})
+
+describe('ManagedWritingSnapshot restrictions', () => {
+  it('allows permitted actions and rejects denied or unevaluable actions', () => {
+    const snapshot = new ManagedWritingSnapshot(matterId, projection({
+      records: [],
+      restrictions: [{
+        recordId: digestOf('1'),
+        restrictionId: 'restriction_1',
+        generation: 1,
+        mode: 'restrict',
+        status: 'valid',
+        active: true,
+        effectiveRules: [
+          { ruleId: 'deny-save', effect: 'deny', action: 'writing.document.save' },
+          {
+            ruleId: 'scoped-adopt',
+            effect: 'deny',
+            action: 'writing.document.adopt',
+            selectors: { purposes: ['review'] },
+          },
+        ],
+        issues: [],
+      }],
+    }))
+    const caseService = { evaluateRestrictions }
+    expect(() => { snapshot.assertRestrictionAllowed(caseService, { action: 'writing.document.read' }) }).not.toThrow()
+    const denied = caught(() => { snapshot.assertRestrictionAllowed(caseService, { action: 'writing.document.save' }) })
+    expect(denied).toMatchObject({ code: 'POLICY_DENIED' })
+    expect((denied as Error).message).toContain('deny-save')
+    const blocked = caught(() => { snapshot.assertRestrictionAllowed(caseService, { action: 'writing.document.adopt' }) })
+    expect(blocked).toMatchObject({ code: 'POLICY_DENIED' })
+    expect((blocked as Error).message).toContain('purposes')
   })
 })

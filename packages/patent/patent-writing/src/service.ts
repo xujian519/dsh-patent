@@ -282,6 +282,7 @@ export class PatentWritingService extends TypertRemoteService {
       signal.throwIfAborted()
       assertMatterId(matterId)
       const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
       const documents = snapshot.documents()
       const titles = snapshot.projectTitles()
       const projectIds = new Set<ProjectId>(snapshot.knownProjectIds())
@@ -320,8 +321,67 @@ export class PatentWritingService extends TypertRemoteService {
       assertMatterId(matterId)
       assertProjectId(projectId)
       const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
       return snapshot.documents().filter(document => document.projectId === projectId)
     })
+  }
+
+  private async loadDocumentContent(
+    matterId: MatterId,
+    resourceId: ResourceId,
+    revisionId: RevisionId | null,
+    signal: AbortSignal,
+    actions: readonly string[],
+  ): Promise<{ readonly document: WritingDocumentContent; readonly mediaType: string }> {
+    signal.throwIfAborted()
+    assertMatterId(matterId)
+    assertResourceId(resourceId)
+    if (revisionId !== null) assertRevisionId(revisionId)
+    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+    const resolved = snapshot.resolveDocumentById(resourceId, revisionId)
+    const mediaType = resolved.revision.body.mediaType
+    for (const action of actions) {
+      snapshot.assertRestrictionAllowed(this.patentCase(), {
+        action,
+        resourceIds: [resourceId],
+        mediaTypes: [mediaType],
+      })
+    }
+    const declaredBytes = resolved.revision.body.byteLength
+    if (declaredBytes > this.config.documentReadMaxBytes) {
+      throw writingError(
+        'writing/document-too-large',
+        `文稿 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.documentReadMaxBytes}`,
+      )
+    }
+    signal.throwIfAborted()
+    const revision = await this.patentCase().readCaseRevision(
+      this.config.workspaceRoot,
+      matterId,
+      resourceId,
+      resolved.revisionId,
+    )
+    let content: string
+    try {
+      content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(revision.bytes)
+    } catch (error) {
+      throw writingError('writing/document-unreadable', `文稿 ${resourceId} 内容不是有效的 UTF-8 文本`, { cause: error })
+    }
+    return {
+      mediaType,
+      document: {
+        matterId,
+        projectId: resolved.projectId,
+        resourceId,
+        relativePath: resolved.metadata.relativePath,
+        documentType: resolved.metadata.documentType,
+        revisionId: resolved.revisionId,
+        parentRevisionIds: [...resolved.revision.body.parentRevisionIds],
+        contentDigest: revision.snapshotDigest,
+        content,
+        createdAt: resolved.metadataCreatedAt,
+      },
+    }
   }
 
   /**
@@ -339,46 +399,8 @@ export class PatentWritingService extends TypertRemoteService {
     revisionId: RevisionId | null,
     signal: AbortSignal,
   ): Promise<WritingDocumentContent> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      assertResourceId(resourceId)
-      if (revisionId !== null) assertRevisionId(revisionId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-      const resolved = snapshot.resolveDocumentById(resourceId, revisionId)
-      const declaredBytes = resolved.revision.body.byteLength
-      if (declaredBytes > this.config.documentReadMaxBytes) {
-        throw writingError(
-          'writing/document-too-large',
-          `文稿 ${resourceId} 大小 ${declaredBytes} 字节超过上限 ${this.config.documentReadMaxBytes}`,
-        )
-      }
-      signal.throwIfAborted()
-      const revision = await this.patentCase().readCaseRevision(
-        this.config.workspaceRoot,
-        matterId,
-        resourceId,
-        resolved.revisionId,
-      )
-      let content: string
-      try {
-        content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(revision.bytes)
-      } catch (error) {
-        throw writingError('writing/document-unreadable', `文稿 ${resourceId} 内容不是有效的 UTF-8 文本`, { cause: error })
-      }
-      return {
-        matterId,
-        projectId: resolved.projectId,
-        resourceId,
-        relativePath: resolved.metadata.relativePath,
-        documentType: resolved.metadata.documentType,
-        revisionId: resolved.revisionId,
-        parentRevisionIds: [...resolved.revision.body.parentRevisionIds],
-        contentDigest: revision.snapshotDigest,
-        content,
-        createdAt: resolved.metadataCreatedAt,
-      }
-    })
+    return this.caseOperation(async () =>
+      (await this.loadDocumentContent(matterId, resourceId, revisionId, signal, ['writing.document.read'])).document)
   }
 
   /**
@@ -397,7 +419,13 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<DocumentAnalysisResult> {
     return this.caseOperation(async () => {
-      const document = await this.readDocument(matterId, resourceId, revisionId, signal)
+      const { document } = await this.loadDocumentContent(
+        matterId,
+        resourceId,
+        revisionId,
+        signal,
+        ['writing.document.read', 'writing.document.analyze'],
+      )
       const analysis = analyzeDocumentText(document.content)
       return {
         ...analysis,
@@ -424,6 +452,7 @@ export class PatentWritingService extends TypertRemoteService {
       signal.throwIfAborted()
       assertMatterId(matterId)
       const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
       const materials = snapshot.materials()
       return {
         materials: materials.slice(0, this.config.materialListLimit),
@@ -460,6 +489,11 @@ export class PatentWritingService extends TypertRemoteService {
         throw writingError('writing/material-not-found', `案件 ${matterId} 不存在材料 ${resourceId}`)
       }
       const resolved = snapshot.resolveMaterial(resource, revisionId)
+      snapshot.assertRestrictionAllowed(this.patentCase(), {
+        action: 'writing.material.read',
+        resourceIds: [resourceId],
+        mediaTypes: [resolved.revision.body.mediaType],
+      })
       const declaredBytes = resolved.revision.body.byteLength
       if (declaredBytes > this.config.materialReadMaxBytes) {
         throw writingError(
@@ -543,6 +577,11 @@ export class PatentWritingService extends TypertRemoteService {
         throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${resourceId}`)
       }
       const current = snapshot.resolveDocument(resource, null)
+      snapshot.assertRestrictionAllowed(this.patentCase(), {
+        action: 'writing.document.read',
+        resourceIds: [resourceId],
+        mediaTypes: [current.revision.body.mediaType],
+      })
       const summaries = await this.patentCase().listCaseRevisions(this.config.workspaceRoot, matterId, resourceId)
       return summaries
         .filter(summary => summary.committed)
@@ -646,6 +685,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
+      await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
       return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(this.recoveryOptions(), matterId, request, signal))
     })
   }
@@ -686,6 +726,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
+      await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
       return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(this.recoveryOptions(), matterId, scope, signal))
     })
   }
@@ -743,7 +784,12 @@ export class PatentWritingService extends TypertRemoteService {
       assertMatterId(matterId)
       assertResourceId(resourceId)
       const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-      return listSnapshotsForResource(snapshot, resourceId)
+      const snapshots = listSnapshotsForResource(snapshot, resourceId)
+      snapshot.assertRestrictionAllowed(this.patentCase(), {
+        action: 'writing.document.read',
+        resourceIds: [resourceId],
+      })
+      return snapshots
     })
   }
 
@@ -778,6 +824,11 @@ export class PatentWritingService extends TypertRemoteService {
             `快照 ${request.snapshotRecordId} 大小 ${info.byteLength} 字节超过上限 ${this.config.documentReadMaxBytes}`,
           )
         }
+        snapshot.assertRestrictionAllowed(this.patentCase(), {
+          action: 'writing.document.read',
+          resourceIds: [request.resourceId],
+          mediaTypes: [info.mediaType],
+        })
         signal.throwIfAborted()
         const object = await this.patentCase().readCaseObject(
           this.config.workspaceRoot,
@@ -825,7 +876,14 @@ export class PatentWritingService extends TypertRemoteService {
       if (!relativePathSchema.safeParse(request.relativePath).success) {
         invalidInput('relativePath', request.relativePath)
       }
-      const document = await this.readDocument(matterId, request.resourceId, request.revisionId, signal)
+      await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
+      const { document } = await this.loadDocumentContent(
+        matterId,
+        request.resourceId,
+        request.revisionId,
+        signal,
+        ['writing.document.read', 'writing.document.export'],
+      )
       return writeDocumentExport({
         workspaceRoot: this.config.workspaceRoot,
         relativePath: request.relativePath,
@@ -861,6 +919,11 @@ export class PatentWritingService extends TypertRemoteService {
       if (revisionId !== null) assertRevisionId(revisionId)
       const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
       const source = snapshot.resolveDocxSource(resourceId, revisionId)
+      snapshot.assertRestrictionAllowed(this.patentCase(), {
+        action: 'writing.document.read',
+        resourceIds: [resourceId],
+        mediaTypes: [source.mediaType],
+      })
       const isDocx = source.relativePath.toLowerCase().endsWith('.docx') || source.mediaType.toLowerCase() === DOCX_MEDIA_TYPE
       if (!isDocx) {
         throw writingError('writing/invalid-input', `资源 ${resourceId} 不是 DOCX 文件`)
@@ -911,6 +974,8 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
+      const current = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      current.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
       const snapshot = await this.patentCase().readCaseIndex(this.config.workspaceRoot, matterId)
       return snapshot === undefined ? null : localIndexSummary(matterId, snapshot)
     })
@@ -927,6 +992,9 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
+      const current = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      current.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
+      current.assertRestrictionAllowed(this.patentCase(), { action: 'writing.index.rebuild' })
       const snapshot = await this.patentCase().rebuildCaseIndex(this.config.workspaceRoot, matterId)
       return localIndexSummary(matterId, snapshot)
     })

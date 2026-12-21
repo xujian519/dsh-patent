@@ -195,6 +195,10 @@ export class ManagedDocumentWriter {
       contentDigest,
     })
     const initial = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
+    initial.assertRestrictionAllowed(this.patentCase, {
+      action: 'writing.document.create',
+      mediaTypes: ['text/markdown'],
+    })
     if (!initial.knownProjectIds().has(input.projectId)) {
       throw writingError('writing/project-not-found', `案件 ${matterId} 不存在项目 ${input.projectId}`)
     }
@@ -316,6 +320,11 @@ export class ManagedDocumentWriter {
       throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${input.resourceId}`)
     }
     const base = initial.resolveDocument(target, input.baseRevisionId)
+    initial.assertRestrictionAllowed(this.patentCase, {
+      action: 'writing.document.save',
+      resourceIds: [input.resourceId],
+      mediaTypes: [base.revision.body.mediaType],
+    })
     const contentBytes = encoder.encode(input.content)
     const contentDigest = this.patentCase.digestContent(contentBytes)
     const requestDigest = this.requestDigest({
@@ -399,6 +408,11 @@ export class ManagedDocumentWriter {
     if (base.metadata.relativePath === input.relativePath) {
       throw writingError('writing/invalid-input', `新路径与原路径相同：${input.relativePath}`)
     }
+    initial.assertRestrictionAllowed(this.patentCase, {
+      action: 'writing.document.rename',
+      resourceIds: [input.resourceId],
+      mediaTypes: [base.revision.body.mediaType],
+    })
     const requestDigest = this.requestDigest({
       kind: 'writing.document.rename',
       matterId,
@@ -504,6 +518,11 @@ export class ManagedDocumentWriter {
         ? candidate.metadata.relativePath
         : versionedMaterializePath(candidate.metadata.relativePath, revisionId))
     assertReadableMaterializePath(materializeRelativePath)
+    initial.assertRestrictionAllowed(this.patentCase, {
+      action: 'writing.document.adopt',
+      resourceIds: [candidate.target.resourceId],
+      mediaTypes: ['text/markdown'],
+    })
     const requestDigest = this.requestDigest({
       kind: 'writing.document.adopt',
       matterId,

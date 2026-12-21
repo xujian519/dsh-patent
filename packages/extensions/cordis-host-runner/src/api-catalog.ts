@@ -3954,6 +3954,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Disposer removing the authorizer.',
       },
       {
+        signature: 'async assertCaseAccess( workspaceRoot: string, matterId: MatterId, capability: CaseAccessCapability, ): Promise<void>',
+        description: 'Require the current caller to hold one capability for an authorized case workspace.',
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'capability', description: 'Read or write capability required by the caller.' }],
+      },
+      {
         signature: 'async beginOperation(request: unknown): Promise<OperationStarted>',
         description: 'Persist or replay one immutable operation intent and mint its host context.',
         parameters: [{ name: 'request', description: 'Untrusted operation fields without a caller-supplied principal.' }],

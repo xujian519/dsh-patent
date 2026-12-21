@@ -383,6 +383,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PatentCaseEntityKind: '../../packages/patent/patent-case/README.md#service-surface',
   PatentCaseProjectionInput: '../../packages/patent/patent-case/README.md#service-surface',
   CaseAccessAuthorizer: '../../packages/patent/patent-case/README.md#service-surface',
+  CaseAccessCapability: '../../packages/patent/patent-case/README.md#service-surface',
   CaseObjectContent: '../../packages/patent/patent-case/README.md#service-surface',
   CaseRevisionContent: '../../packages/patent/patent-case/README.md#service-surface',
   CaseRevisionSummary: '../../packages/patent/patent-case/README.md#service-surface',

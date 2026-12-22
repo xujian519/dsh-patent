@@ -56,6 +56,7 @@
     "@deepseek-ai/dsh-client-ui-responsive": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-patent-writing": "workspace:*",
+    "@deepseek-ai/dsh-util-text-search": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

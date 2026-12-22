@@ -1185,4 +1185,190 @@ describe('WritingView', () => {
     expect(screen.queryByText('3/3')).toBeNull()
     expect([editor.selectionStart, editor.selectionEnd]).toEqual([0, 0])
   })
+
+  it('filters materials by name and path with localized empty feedback', async () => {
+    const api = makeApi()
+    const secondMaterial = {
+      ...materialInfo(),
+      resourceId: `resource_${'a'.repeat(32)}` as WritingDocumentInfo['resourceId'],
+      revisionId: `revision_${'b'.repeat(32)}` as WritingMaterialListResult['materials'][number]['revisionId'],
+      relativePath: '01-检索/检索报告.pdf',
+      fileName: '检索报告.pdf',
+    }
+    api.listMaterials.mockResolvedValue(ok<WritingMaterialListResult>({
+      materials: [materialInfo(), secondMaterial],
+      total: 2,
+      truncated: false,
+    }))
+    renderView(api)
+    expect(await screen.findByRole('button', { name: /附图材料\.pdf/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /检索报告\.pdf/ })).toBeTruthy()
+    const filter = screen.getByLabelText('筛选材料名称或路径')
+    fireEvent.change(filter, { target: { value: '报告' } })
+    expect(screen.queryByRole('button', { name: /附图材料\.pdf/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /检索报告\.pdf/ })).toBeTruthy()
+    fireEvent.change(filter, { target: { value: '01-检索/附图' } })
+    expect(screen.getByRole('button', { name: /附图材料\.pdf/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /检索报告\.pdf/ })).toBeNull()
+    fireEvent.change(filter, { target: { value: '不存在的材料' } })
+    expect(await screen.findByText('没有匹配的材料。')).toBeTruthy()
+    fireEvent.change(filter, { target: { value: '' } })
+    expect(screen.getByRole('button', { name: /附图材料\.pdf/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /检索报告\.pdf/ })).toBeTruthy()
+  })
+
+  it('compares exact committed revisions and reports same or different content', async () => {
+    const api = makeApi()
+    const oldRevision = `revision_${'0'.repeat(32)}` as WritingDocumentVersion['revisionId']
+    const currentVersion: WritingDocumentVersion = {
+      revisionId: REVISION_ID,
+      parentRevisionIds: [oldRevision],
+      contentDigest: documentContent().contentDigest,
+      mediaType: 'text/markdown',
+      byteLength: 15,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      isCurrent: true,
+    }
+    const oldVersion: WritingDocumentVersion = {
+      ...currentVersion,
+      revisionId: oldRevision,
+      parentRevisionIds: [],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      isCurrent: false,
+    }
+    api.listDocumentVersions.mockResolvedValue(ok([oldVersion, currentVersion]))
+    api.readDocument.mockImplementation(async (_matterId: string, _resourceId: string, revisionId: string | null) => {
+      const versionId = revisionId === String(oldRevision) ? oldRevision : REVISION_ID
+      return ok({
+        ...documentContent(revisionId === String(oldRevision) ? '旧版正文' : '新版正文'),
+        revisionId: versionId,
+      })
+    })
+    renderView(api)
+    const heading = await screen.findByRole('heading', { name: '版本对照' })
+    const compare = heading.parentElement as HTMLElement
+    const leftSelect = within(compare).getByLabelText('版本 A') as HTMLSelectElement
+    const rightSelect = within(compare).getByLabelText('版本 B') as HTMLSelectElement
+    expect(leftSelect.value).toBe(String(REVISION_ID))
+    expect(rightSelect.value).toBe(String(oldRevision))
+    expect(await within(compare).findByText('两个版本文稿内容不同。')).toBeTruthy()
+    expect(within(compare).getByText('新版正文')).toBeTruthy()
+    expect(within(compare).getByText('旧版正文')).toBeTruthy()
+    expect(api.readDocument).toHaveBeenCalledWith(
+      String(MATTER_ID), String(DOCUMENT_ID), String(oldRevision), expect.any(AbortSignal),
+    )
+
+    fireEvent.change(leftSelect, { target: { value: String(oldRevision) } })
+    expect(await within(compare).findByText('两个版本文稿内容一致。')).toBeTruthy()
+    fireEvent.change(rightSelect, { target: { value: String(REVISION_ID) } })
+    expect(await within(compare).findByText('两个版本文稿内容不同。')).toBeTruthy()
+  })
+
+  it('retries a failed revision read inside version comparison', async () => {
+    const api = makeApi()
+    const oldRevision = `revision_${'0'.repeat(32)}` as WritingDocumentVersion['revisionId']
+    const currentVersion: WritingDocumentVersion = {
+      revisionId: REVISION_ID,
+      parentRevisionIds: [oldRevision],
+      contentDigest: documentContent().contentDigest,
+      mediaType: 'text/markdown',
+      byteLength: 15,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      isCurrent: true,
+    }
+    const oldVersion: WritingDocumentVersion = {
+      ...currentVersion,
+      revisionId: oldRevision,
+      parentRevisionIds: [],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      isCurrent: false,
+    }
+    api.listDocumentVersions.mockResolvedValue(ok([oldVersion, currentVersion]))
+    const slowOld = deferred<WritingApiResult<WritingDocumentContent>>()
+    let oldCalls = 0
+    api.readDocument.mockImplementation(async (_matterId: string, _resourceId: string, revisionId: string | null) => {
+      if (revisionId === String(oldRevision)) {
+        oldCalls += 1
+        if (oldCalls === 1) return slowOld.promise
+        return ok({ ...documentContent('旧版正文'), revisionId: oldRevision })
+      }
+      return ok(documentContent('新版正文'))
+    })
+    renderView(api)
+    const heading = await screen.findByRole('heading', { name: '版本对照' })
+    const compare = heading.parentElement as HTMLElement
+    await waitFor(() => {
+      expect(within(compare).getAllByRole('status', { name: '正在加载…' }).length).toBeGreaterThan(0)
+    })
+    await act(async () => {
+      slowOld.resolve(fail({ code: 'writing/document-unreadable', message: 'bad' }))
+      await slowOld.promise
+    })
+    expect(await within(compare).findByText('文稿内容无法读取，请联系管理员')).toBeTruthy()
+    const alert = within(compare).getByText('文稿内容无法读取，请联系管理员').closest('[role="alert"]') as HTMLElement
+    fireEvent.click(within(alert).getByRole('button', { name: '重试' }))
+    expect(await within(compare).findByText('两个版本文稿内容不同。')).toBeTruthy()
+    expect(oldCalls).toBe(2)
+  })
+
+  it('resizes desktop panes with keyboard and pointer dividers', async () => {
+    const api = makeApi()
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    const navigation = screen.getByRole('separator', { name: '调整导航栏宽度' })
+    const material = screen.getByRole('separator', { name: '调整材料栏宽度' })
+    const layout = navigation.parentElement as HTMLElement
+    expect(layout.style.getPropertyValue('--dsh-writing-nav-width')).toBe('240px')
+    expect(layout.style.getPropertyValue('--dsh-writing-material-width')).toBe('280px')
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    expect(material.getAttribute('aria-valuenow')).toBe('280')
+
+    fireEvent.keyDown(navigation, { key: 'ArrowRight' })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('256')
+    expect(layout.style.getPropertyValue('--dsh-writing-nav-width')).toBe('256px')
+    fireEvent.keyDown(navigation, { key: 'ArrowLeft' })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    fireEvent.keyDown(navigation, { key: 'Enter' })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    fireEvent.keyDown(material, { key: 'ArrowLeft' })
+    expect(material.getAttribute('aria-valuenow')).toBe('296')
+    expect(layout.style.getPropertyValue('--dsh-writing-material-width')).toBe('296px')
+    fireEvent.keyDown(material, { key: 'ArrowRight' })
+    expect(material.getAttribute('aria-valuenow')).toBe('280')
+
+    const setCapture = vi.fn()
+    const releaseCapture = vi.fn()
+    Object.defineProperty(navigation, 'setPointerCapture', { configurable: true, value: setCapture })
+    Object.defineProperty(navigation, 'releasePointerCapture', { configurable: true, value: releaseCapture })
+    fireEvent.pointerDown(navigation, { button: 2, pointerId: 1, clientX: 100 })
+    expect(setCapture).not.toHaveBeenCalled()
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 130 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    fireEvent.pointerDown(navigation, { button: 0, pointerId: 1, clientX: 100 })
+    expect(setCapture).toHaveBeenCalledWith(1)
+    fireEvent.pointerMove(navigation, { pointerId: 2, clientX: 130 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 130 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('270')
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 1000 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('320')
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 0 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('180')
+    fireEvent.pointerUp(navigation, { pointerId: 2 })
+    expect(releaseCapture).not.toHaveBeenCalled()
+    fireEvent.pointerUp(navigation, { pointerId: 1 })
+    expect(releaseCapture).toHaveBeenCalledWith(1)
+    fireEvent.pointerUp(navigation, { pointerId: 1 })
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 120 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('180')
+
+    fireEvent.lostPointerCapture(navigation, { pointerId: 1 })
+    fireEvent.pointerDown(navigation, { button: 0, pointerId: 5, clientX: 100 })
+    fireEvent.lostPointerCapture(navigation, { pointerId: 6 })
+    fireEvent.pointerMove(navigation, { pointerId: 5, clientX: 120 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('200')
+    fireEvent.lostPointerCapture(navigation, { pointerId: 5 })
+    fireEvent.pointerMove(navigation, { pointerId: 5, clientX: 140 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('200')
+  })
 })

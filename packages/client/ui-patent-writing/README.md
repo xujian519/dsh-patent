@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The browser half of the managed patent-writing workbench. It registers a `patent-writing` entry on the `conversation.view` slot and renders case, project, document, and PDF material navigation with a committed-text editor, analysis locator, candidate adoption, version and snapshot history, export, DOCX extraction, and read-only PDF previews. Every read and write reaches the Host through the generated `remote.patentWriting` namespace; the view never accesses SQLite, files, or case directories directly.
+The browser half of the managed patent-writing workbench. It registers a `patent-writing` entry on the `conversation.view` slot and renders case, project, document, and filterable PDF material navigation with a committed-text editor, analysis locator, candidate adoption, exact revision comparison, version and snapshot history, export, DOCX extraction, and read-only PDF previews. Every read and write reaches the Host through the generated `remote.patentWriting` namespace; the view never accesses SQLite, files, or case directories directly.
 
 ## Table of Contents
 
@@ -26,7 +26,7 @@ The browser half of the managed patent-writing workbench. It registers a `patent
 <a id="use-this-package"></a>
 ## Use this package
 
-Open the **Writing workbench** conversation view tab. The view lists authorized managed cases, opens the selected case's committed projects, lists the selected project's committed documents, and reads a selected document's exact committed text. Editing opens a plain-text editor with find controls, section and claim location from deterministic analysis, debounced local recovery drafts, and create, save, rename, version-restore, or snapshot-restore candidates. Adoption requires explicit confirmation before it commits and materializes the readable file. History lists committed versions and named snapshots, export writes a new workspace text or Markdown file, and DOCX extraction shows projected text with recoverable problems. Selecting a PDF material opens its exact committed bytes in a read-only preview.
+Open the **Writing workbench** conversation view tab. The view lists authorized managed cases, opens the selected case's committed projects, lists the selected project's committed documents, and reads a selected document's exact committed text. Editing opens a plain-text editor with find controls, section and claim location from deterministic analysis, debounced local recovery drafts, and create, save, rename, version-restore, or snapshot-restore candidates. Adoption requires explicit confirmation before it commits and materializes the readable file. History lists committed versions and named snapshots, and version comparison reads any two committed revisions side by side while reporting whether their text matches. Materials can be filtered by file name or relative path. Export writes a new workspace text or Markdown file, and DOCX extraction shows projected text with recoverable problems. Selecting a PDF material opens its exact committed bytes in a read-only preview.
 
 <a id="read-only-data-and-recovery"></a>
 ## Committed data, editing, and recovery
@@ -36,7 +36,7 @@ The view uses stable case, project, document, material, and revision identities.
 <a id="responsive-layout-and-localization"></a>
 ## Responsive layout and localization
 
-At 768px and wider the three columns show navigation, document tools, and the material preview side by side. Narrower viewports show one panel at a time with a tab strip. All copy routes through the `patentWriting` namespace in all eight shipped locales, and long identifiers and document lines wrap without horizontal scrolling.
+At 768px and wider the three columns show navigation, document tools, and the material preview side by side, with pointer- and keyboard-resizable pane dividers. Narrower viewports show one panel at a time with a tab strip. All copy routes through the `patentWriting` namespace in all eight shipped locales, and long identifiers and document lines wrap without horizontal scrolling.
 
 -----
 

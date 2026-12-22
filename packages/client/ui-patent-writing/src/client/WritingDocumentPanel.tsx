@@ -1,6 +1,7 @@
 /** Selected-document panel composing editing, analysis, history, export, and DOCX tools. */
 import type { ReactNode } from 'react'
 import type { AdoptedDocumentResult, WritingDocumentContent } from '@deepseek-ai/dsh-patent-writing/types'
+import { WritingCompareSection } from './WritingCompareSection.tsx'
 import { WritingDocumentEditor } from './WritingDocumentEditor.tsx'
 import {
   WritingAnalysisSection,
@@ -115,6 +116,13 @@ function LoadedDocument({
         versions={versions}
         snapshots={snapshots}
         onCommitted={onCommitted}
+        t={t}
+      />
+      <WritingCompareSection
+        api={api}
+        matterId={matterId}
+        resourceId={selection.resourceId}
+        versions={versions}
         t={t}
       />
       <WritingExportSection

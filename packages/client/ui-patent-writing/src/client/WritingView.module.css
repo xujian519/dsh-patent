@@ -16,13 +16,54 @@
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(240px, 0.9fr) minmax(0, 1.8fr) minmax(280px, 1.1fr);
-  gap: 12px;
+  grid-template-columns:
+    minmax(180px, var(--dsh-writing-nav-width, 240px))
+    12px
+    minmax(0, 1fr)
+    12px
+    minmax(180px, var(--dsh-writing-material-width, 280px));
+  gap: 0;
   flex: 1;
   min-width: 0;
   min-height: 0;
   padding: 12px;
   box-sizing: border-box;
+}
+
+.paneDivider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.paneDividerLine {
+  width: 0.5px;
+  height: 100%;
+  background: var(--dsw-alias-border-l2);
+}
+
+@media (hover: hover) {
+  .paneDivider:hover .paneDividerLine {
+    background: var(--dsw-alias-state-business-primary);
+  }
+}
+
+.paneDivider:focus-visible .paneDividerLine,
+.paneDivider:active .paneDividerLine {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.paneDivider:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -3px;
+  border-radius: var(--dsw-radius-sm);
 }
 
 .layoutNarrow {
@@ -456,6 +497,36 @@
 .metadata dd {
   margin: 0;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compareGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.compareColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.compareText {
+  margin: 0;
+  padding: 10px;
+  max-height: 240px;
+  overflow: auto;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

@@ -1,6 +1,7 @@
 /** `patentWriting` namespace dictionaries. */
 
 import { workspaceDe, workspaceEn, workspaceEs, workspaceFr, workspaceJa, workspacePt, workspaceRu, workspaceZh } from './workspace-locales.ts'
+import { extraDe, extraEn, extraEs, extraFr, extraJa, extraPt, extraRu, extraZh } from './extended-locales.ts'
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'patentWriting'
@@ -503,28 +504,28 @@ const basePt: Record<keyof typeof baseZh, string> = {
 }
 
 /** Complete key union for the patentWriting namespace. */
-export const zh = { ...baseZh, ...workspaceZh } as const
+export const zh = { ...baseZh, ...workspaceZh, ...extraZh } as const
 
 /** Complete localized dictionary key set. */
 export type PatentWritingKey = keyof typeof zh
 
 /** English dictionary including the writing-workspace additions. */
-export const en: Record<PatentWritingKey, string> = { ...baseEn, ...workspaceEn }
+export const en: Record<PatentWritingKey, string> = { ...baseEn, ...workspaceEn, ...extraEn }
 
 /** Japanese dictionary including the writing-workspace additions. */
-export const ja: Record<PatentWritingKey, string> = { ...baseJa, ...workspaceJa }
+export const ja: Record<PatentWritingKey, string> = { ...baseJa, ...workspaceJa, ...extraJa }
 
 /** Spanish dictionary including the writing-workspace additions. */
-export const es: Record<PatentWritingKey, string> = { ...baseEs, ...workspaceEs }
+export const es: Record<PatentWritingKey, string> = { ...baseEs, ...workspaceEs, ...extraEs }
 
 /** French dictionary including the writing-workspace additions. */
-export const fr: Record<PatentWritingKey, string> = { ...baseFr, ...workspaceFr }
+export const fr: Record<PatentWritingKey, string> = { ...baseFr, ...workspaceFr, ...extraFr }
 
 /** German dictionary including the writing-workspace additions. */
-export const de: Record<PatentWritingKey, string> = { ...baseDe, ...workspaceDe }
+export const de: Record<PatentWritingKey, string> = { ...baseDe, ...workspaceDe, ...extraDe }
 
 /** Russian dictionary including the writing-workspace additions. */
-export const ru: Record<PatentWritingKey, string> = { ...baseRu, ...workspaceRu }
+export const ru: Record<PatentWritingKey, string> = { ...baseRu, ...workspaceRu, ...extraRu }
 
 /** Portuguese dictionary including the writing-workspace additions. */
-export const pt: Record<PatentWritingKey, string> = { ...basePt, ...workspacePt }
+export const pt: Record<PatentWritingKey, string> = { ...basePt, ...workspacePt, ...extraPt }

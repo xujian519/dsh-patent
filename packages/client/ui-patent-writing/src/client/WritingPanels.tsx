@@ -1,4 +1,5 @@
 /** Navigation sections and document/material detail panels for the writing view. */
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {
   WritingCaseDetail,
@@ -6,6 +7,7 @@ import type {
   WritingMaterialContent,
   WritingMaterialListResult,
 } from '@deepseek-ai/dsh-patent-writing/types'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { ErrorNotice, ListSkeleton, LoadingSpinner } from './WritingStatus.tsx'
 import type { WritingLoadState, WritingResourceSelection } from './useWritingData.ts'
 import {
@@ -175,6 +177,15 @@ export function MaterialsSection({
   readonly onSelect: (selection: WritingResourceSelection) => void
   readonly t: WritingTranslate
 }): ReactNode {
+  const [filter, setFilter] = useState('')
+  const index = useMemo(
+    () => new TextSearchIndex(
+      materials.value?.materials ?? [],
+      material => ({ fuzzy: [material.fileName], substring: [material.relativePath] }),
+    ),
+    [materials.value],
+  )
+  const visible = useMemo(() => index.search(filter), [index, filter])
   return (
     <div className={css.section}>
       <h3 className={css.sectionTitle}>{t('materials.heading')}</h3>
@@ -185,27 +196,39 @@ export function MaterialsSection({
         : null}
       {materials.value !== undefined && materials.value.materials.length > 0 ? (
         <>
-          <ul className={css.itemList}>
-            {materials.value.materials.map((material) => {
-              const selection = selectionOfMaterial(material)
-              const selected = selectedMaterial?.resourceId === selection.resourceId
-                && selectedMaterial.revisionId === selection.revisionId
-              return (
-                <li key={selection.resourceId}>
-                  <button
-                    type="button"
-                    className={selected ? css.itemSelected : css.item}
-                    aria-pressed={selected}
-                    title={material.relativePath}
-                    onClick={() => { onSelect(selection) }}
-                  >
-                    <span className={css.itemTitle}>{material.fileName}</span>
-                    <span className={css.itemMeta}>{material.relativePath}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <input
+            type="search"
+            className={css.textInput}
+            value={filter}
+            placeholder={t('materials.filterPlaceholder')}
+            aria-label={t('materials.filterPlaceholder')}
+            onChange={(event) => { setFilter(event.target.value) }}
+          />
+          {visible.length === 0
+            ? <p className={css.muted}>{t('materials.filterEmpty')}</p>
+            : (
+              <ul className={css.itemList}>
+                {visible.map((material) => {
+                  const selection = selectionOfMaterial(material)
+                  const selected = selectedMaterial?.resourceId === selection.resourceId
+                    && selectedMaterial.revisionId === selection.revisionId
+                  return (
+                    <li key={selection.resourceId}>
+                      <button
+                        type="button"
+                        className={selected ? css.itemSelected : css.item}
+                        aria-pressed={selected}
+                        title={material.relativePath}
+                        onClick={() => { onSelect(selection) }}
+                      >
+                        <span className={css.itemTitle}>{material.fileName}</span>
+                        <span className={css.itemMeta}>{material.relativePath}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           {materials.value.truncated ? <p className={css.muted}>{t('materials.truncated')}</p> : null}
         </>
       ) : null}

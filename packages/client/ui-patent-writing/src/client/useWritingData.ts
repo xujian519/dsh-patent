@@ -245,3 +245,25 @@ export function useWritingSnapshots(
   )
   return useWritingLoad(key, load)
 }
+
+/**
+ * Load one exact committed revision for read-only comparison.
+ * @param api - Injected writing API.
+ * @param matterId - Selected case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact committed revision identity.
+ * @returns Exact document revision content state.
+ */
+export function useWritingRevisionDocument(
+  api: WritingApi,
+  matterId: string,
+  resourceId: string,
+  revisionId: string,
+): WritingLoadState<WritingDocumentContent> {
+  const key = `compare:${matterId}:${resourceId}:${revisionId}`
+  const load = useMemo(
+    () => (signal: AbortSignal) => api.readDocument(matterId, resourceId, revisionId, signal),
+    [api, matterId, resourceId, revisionId],
+  )
+  return useWritingLoad(key, load)
+}

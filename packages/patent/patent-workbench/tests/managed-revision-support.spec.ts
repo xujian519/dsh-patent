@@ -57,6 +57,7 @@ describe('managed revision result and error mapping', () => {
       operationId: brandString<OperationId>(`operation_${'1'.repeat(32)}`),
       requestDigest: brandString<Digest>(`sha256:${'2'.repeat(64)}`),
       targets: [],
+      domainRecordIds: [],
       inputRefs: [],
     }
     const common = {
@@ -81,6 +82,7 @@ describe('managed revision result and error mapping', () => {
       operationId: brandString<OperationId>(`operation_${'1'.repeat(32)}`),
       requestDigest: brandString<Digest>(`sha256:${'2'.repeat(64)}`),
       targets: [{ resourceId, baseRevisionId: revisionId }],
+      domainRecordIds: [],
       inputRefs: [],
     }
     const current = {

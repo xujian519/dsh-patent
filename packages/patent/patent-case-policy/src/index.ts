@@ -25,7 +25,7 @@ import type {
   RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
 import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
@@ -151,7 +151,7 @@ export class PatentCasePolicyService extends Service {
     }
     await patentCase.readCaseProjection(workspaceRoot, request.matterId, APPLICATION_CASE_READ_OPTIONS)
     return this.withSessionLock(agent.session.id, async () => {
-      const state = await this.readSessionBinding(agent.session)
+      const state = await this.effectiveBindingState(agent.session)
       if (state.kind === 'invalid') {
         throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
       }
@@ -194,6 +194,29 @@ export class PatentCasePolicyService extends Service {
         matterId: found.matterId,
       }),
     }
+  }
+
+  /**
+   * Resolve the binding governing a Session, inheriting a live parent's binding
+   * for delegated subagent Sessions so a bound matter's restrictions cannot be
+   * bypassed by spawning a fresh child Session.
+   */
+  private async effectiveBindingState(session: Session): Promise<SessionCaseBindingState> {
+    const visited = new Set<string>()
+    let current: Session | undefined = session
+    while (current !== undefined) {
+      const currentId = String(current.header.id)
+      if (visited.has(currentId)) {
+        return { kind: 'invalid', reason: '会话父子链存在循环，无法核验受管案件绑定' }
+      }
+      visited.add(currentId)
+      const state = await this.readSessionBinding(current)
+      if (state.kind !== 'unbound') return state
+      const parentId: SessionId | undefined = current.header.parentSession
+      if (parentId === undefined) return state
+      current = this.ctx.get('agents')?.get(parentId)?.session
+    }
+    return { kind: 'unbound' }
   }
 
   /**
@@ -249,9 +272,15 @@ export class PatentCasePolicyService extends Service {
       APPLICATION_CASE_READ_OPTIONS,
     )
     exec.signal.throwIfAborted()
-    const targets = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
+    const matching = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
+    const targets = matching.filter(resource => resource.scope === 'shared')
     if (targets.length === 0) {
-      throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前图面资源，请先完成受管提交')
+      throw new PatentCaseProtocolError(
+        'REFERENCE_MISSING',
+        matching.length > 0
+          ? '受管案件只有项目级图面投影，请使用显式项目的工作台操作'
+          : '受管案件中没有工具所需的当前图面资源，请先完成受管提交',
+      )
     }
     if (targets.length !== 1) {
       throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')
@@ -409,7 +438,7 @@ export class PatentCasePolicyService extends Service {
     try {
       const state = exec.agent === undefined
         ? ({ kind: 'unbound' } as const)
-        : await this.readSessionBinding(exec.agent.session)
+        : await this.effectiveBindingState(exec.agent.session)
       if (state.kind === 'invalid') return deny('POLICY_DENIED', state.reason)
       if (INTERACTIVE_TOOLS.has(exec.name)) return undefined
       if (FILE_TOOLS.has(exec.name)) return await this.classifyFileTool(exec, state)
@@ -564,7 +593,7 @@ export class PatentCasePolicyService extends Service {
     const isWriteFile = FILE_TOOLS.has(exec.name)
       && extractFileTargets(exec.name, exec.arguments)?.mode === 'write'
     if (!isWriteFile && !this.adaptedTools.has(exec.name)) return undefined
-    if ((await this.readSessionBinding(exec.agent.session)).kind !== 'unbound') return undefined
+    if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'unbound') return undefined
     const patentCase = this.ctx.get('patentCase')
     if (patentCase === undefined) return undefined
     for (const workspace of await this.sessionWorkspaces(exec.agent.session)) {
@@ -575,7 +604,7 @@ export class PatentCasePolicyService extends Service {
 
   private async externalChangeOf(exec: ToolExecution): Promise<PendingTool['externalChange']> {
     if (!['write', 'edit', 'apply_patch'].includes(exec.name) || exec.agent === undefined) return undefined
-    if ((await this.readSessionBinding(exec.agent.session)).kind !== 'bound') return undefined
+    if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'bound') return undefined
     const extracted = extractFileTargets(exec.name, exec.arguments)
     /* v8 ignore next -- pre-execute admits only file write targets it already extracted successfully. */
     if (extracted === undefined) return undefined
@@ -604,7 +633,7 @@ export class PatentCasePolicyService extends Service {
     const agent = this.ctx.get('agents')?.get(request.sessionId)
     if (agent === undefined) return undefined
     try {
-      const state = await this.readSessionBinding(agent.session)
+      const state = await this.effectiveBindingState(agent.session)
       if (state.kind === 'unbound') return undefined
       if (state.kind === 'invalid') return requestBlocked(state.reason)
       const restriction = modelRestrictionRequest(request, this.config.localProviders)
@@ -636,7 +665,7 @@ export class PatentCasePolicyService extends Service {
   }
 
   private async managedToolBinding(agent: Agent, caseId: string | undefined): Promise<SessionCaseBinding | undefined> {
-    const state = await this.readSessionBinding(agent.session)
+    const state = await this.effectiveBindingState(agent.session)
     if (state.kind === 'invalid') {
       throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
     }

@@ -9,10 +9,14 @@ import { isENOENT } from '@deepseek-ai/dsh-value'
 const OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW
 const UTF8_DECODER = new TextDecoder('utf-8')
 
+/** Largest workspace-relative PDIR pointer, artifact, or source file accepted for import. */
+export const MAX_FIGURE_WORKSPACE_FILE_BYTES = 64 * 1024 * 1024
+
 /** File identity fields used to verify the opened descriptor remains the path just checked. */
 export interface FigureWorkspaceFileStats {
   readonly dev: number | bigint
   readonly ino: number | bigint
+  readonly size?: number | bigint
   isFile(): boolean
   isSymbolicLink(): boolean
 }
@@ -52,8 +56,9 @@ export function figureWorkspacePathSegments(path: string, label: string): readon
   }
   const segments = path.split(/[\\/]/u)
   for (const segment of segments) {
-    if (segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '_patent-case') {
-      throw new PatentCaseProtocolError('POLICY_DENIED', `${label}不得包含空段、跳转或案件包内部目录`)
+    if (segment === '' || segment === '.' || segment === '..'
+      || segment.toLowerCase() === '_patent-case' || segment.includes(':')) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', `${label}不得包含空段、跳转、驱动器前缀或案件包内部目录`)
     }
   }
   return segments
@@ -106,7 +111,13 @@ export async function readWorkspaceFigureFile(
         || pathStats.ino !== stats.ino) {
         throw new PatentCaseProtocolError('POLICY_DENIED', `${label}路径在打开后发生变化`)
       }
+      if (stats.size !== undefined && Number(stats.size) > MAX_FIGURE_WORKSPACE_FILE_BYTES) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', `${label}超过文件大小上限`)
+      }
       const bytes = await handle.readFile()
+      if (bytes.byteLength > MAX_FIGURE_WORKSPACE_FILE_BYTES) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', `${label}超过文件大小上限`)
+      }
       return { absolute, bytes, text: UTF8_DECODER.decode(bytes) }
     } finally {
       await handle.close()

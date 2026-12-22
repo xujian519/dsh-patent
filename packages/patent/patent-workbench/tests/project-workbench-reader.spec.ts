@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import PatentCase, {
+  PatentCaseProtocolError,
   type Digest,
   type MatterId,
   type OperationId,
@@ -773,4 +774,43 @@ describe('projectized managed workbench reader', () => {
     expect(ingested.commitId).toMatch(/^sha256:/u)
     expect(branchFirst.commitId).toMatch(/^sha256:/u)
   }, 60_000)
+
+  it('maps project listing read failures and rejects malformed committed project metadata', async () => {
+    const workspace = await tempRoot('dsh-project-reader-errors-workspace-')
+    const deviceRoot = await tempRoot('dsh-project-reader-errors-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+    await initializeMatter(context, workspace, matterId)
+    const reader = new ManagedWorkbenchProjectReader({ patentCase: context.patentCase, workspaceRoot: workspace })
+    const read = vi.spyOn(context.patentCase, 'readCaseProjection')
+    try {
+      read.mockRejectedValueOnce(new Error('offline'))
+      await expect(reader.listProjects(matterId)).rejects.toMatchObject({
+        workbenchError: { code: 'ARTIFACT_UNREADABLE' },
+      })
+      read.mockRejectedValueOnce(new PatentCaseProtocolError('REFERENCE_MISSING', 'missing'))
+      await expect(reader.listProjects(matterId)).rejects.toMatchObject({
+        workbenchError: { code: 'CASE_NOT_FOUND' },
+      })
+    } finally {
+      read.mockRestore()
+    }
+    const host = createCaseHostWriter(context.patentCase)
+    const write = await context.patentCase.beginOperation(operation(matterId))
+    const written = await host.putCaseRecord(write.context, workspace, record('patent.application.project', { invalid: true }), {
+      capabilities: [...APPLICATION_CASE_CAPABILITIES],
+    })
+    const commit = await context.patentCase.beginOperation(operation(matterId))
+    await host.publishCaseCommit(commit.context, workspace, record('case.commit', {
+      operationId: commit.context.operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [written.digest],
+      restrictionGeneration: 0,
+    }), { capabilities: [...APPLICATION_CASE_CAPABILITIES] })
+    await expect(reader.listProjects(matterId)).rejects.toMatchObject({
+      workbenchError: { code: 'ARTIFACT_UNREADABLE' },
+    })
+  })
+
 })

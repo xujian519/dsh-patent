@@ -13,10 +13,13 @@ import { lstat, open, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
+  CaseHostWriter,
   Digest,
   MatterId,
+  OperationContext,
   OperationId,
   ProjectId,
+  RecordProducer,
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
@@ -52,6 +55,7 @@ export type ApplicationDraftSnapshotServiceOptions = ApplicationProjectServiceOp
 export interface DraftFileStats {
   readonly dev: number | bigint
   readonly ino: number | bigint
+  readonly size?: number | bigint
   isSymbolicLink(): boolean
   isDirectory(): boolean
   isFile(): boolean
@@ -162,6 +166,8 @@ const ROLE_ORDER: Readonly<Record<ApplicationDraftRole, number>> = {
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
 const DRAFT_OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW
+/** Largest draft file accepted by one snapshot read. */
+const MAX_DRAFT_FILE_BYTES = 16 * 1024 * 1024
 const NODE_DRAFT_FILE_OPERATIONS: DraftFileOperations = {
   lstat: path => lstat(path),
   realpath: path => realpath(path),
@@ -188,11 +194,16 @@ function isNotDirectoryError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOTDIR'
 }
 
+function isInaccessiblePathError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false
+  return error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'EIO'
+}
+
 function throwDraftPathError(error: unknown, missingMessage: string, changedMessage: string): never {
   if (isMissingPathError(error)) {
     throw new PatentCaseProtocolError('REFERENCE_MISSING', missingMessage, { cause: error })
   }
-  if (isSymlinkLoopError(error) || isNotDirectoryError(error)) {
+  if (isSymlinkLoopError(error) || isNotDirectoryError(error) || isInaccessiblePathError(error)) {
     throw new PatentCaseProtocolError('POLICY_DENIED', changedMessage, { cause: error })
   }
   throw error
@@ -227,8 +238,8 @@ function pathSegments(path: string, label: string): readonly string[] {
   }
   if (isAbsolute(path)) throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 必须是工作区相对路径`)
   const segments = path.split(/[\\/]/u)
-  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) {
-    throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 不得包含空段、. 或 ..`)
+  if (segments.some(segment => segment === '' || segment === '.' || segment === '..' || segment.includes(':'))) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 不得包含空段、.、.. 或驱动器前缀`)
   }
   if (segments.some(segment => segment.toLowerCase() === '_patent-case')) {
     throw new PatentCaseProtocolError('POLICY_DENIED', `${label} 不得访问案件包内部目录`)
@@ -240,9 +251,11 @@ function assertAbsoluteImportPath(path: string): void {
   if (!isAbsolute(path) || path.includes('\0') || path.trim() !== path) {
     throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入位置必须是规范绝对路径')
   }
-  const segments = path.split(/[\\/]+/u).filter(segment => segment.length > 0)
-  if (segments.some(segment => segment === '.' || segment === '..' || segment.toLowerCase() === '_patent-case')) {
-    throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入位置不得访问案件包内部目录或包含路径跳转')
+  const segments = path.replace(/^[A-Za-z]:/u, '').split(/[\\/]+/u).filter(segment => segment.length > 0)
+  if (segments.some(segment => segment === '.' || segment === '..'
+    || segment.toLowerCase() === '_patent-case'
+    || segment.includes(':'))) {
+    throw new PatentCaseProtocolError('POLICY_DENIED', '授权导入位置不得访问案件包内部目录、驱动器相对段或包含路径跳转')
   }
 }
 
@@ -344,7 +357,14 @@ async function readVerifiedDraftFile(
       || pathStats.ino !== stats.ino) {
       throw new PatentCaseProtocolError('POLICY_DENIED', '申请稿路径在读取前发生变化')
     }
-    return await handle.readFile()
+    if (stats.size !== undefined && Number(stats.size) > MAX_DRAFT_FILE_BYTES) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿文件超过大小上限')
+    }
+    const bytes = await handle.readFile()
+    if (bytes.byteLength > MAX_DRAFT_FILE_BYTES) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿文件超过大小上限')
+    }
+    return bytes
   } finally {
     await handle.close()
   }
@@ -444,6 +464,156 @@ function validateReplayedRevision(projection: PatentCaseProjection, plan: Planne
   }
 }
 
+function draftBeginState(
+  projection: PatentCaseProjection,
+  plans: readonly PlannedRevision[],
+  operationId: OperationId,
+): {
+  readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
+  readonly restrictionGeneration: number
+} {
+  const existingCommit = findOperationCommit(projection, operationId)
+  if (existingCommit === undefined) {
+    return {
+      baseRevisions: plans.map(plan => ({
+        resourceId: plan.resourceId,
+        revisionId: plan.existingResource?.heads[0]?.revisionId ?? null,
+      })),
+      restrictionGeneration: projection.restrictionGeneration,
+    }
+  }
+  let commitGeneration = projection.restrictionGeneration
+  for (const state of projection.records) {
+    if (state.status === 'valid' && state.record.kind === 'case.commit'
+      && state.record.body.operationId === operationId) {
+      commitGeneration = state.record.body.restrictionGeneration
+      break
+    }
+  }
+  const baseRevisions = plans.map((plan) => {
+    const revision = projection.records.find(state => state.status === 'valid'
+      && state.record.kind === 'case.revision'
+      && state.record.body.revisionId === plan.revisionId)
+    const parents = revision?.status === 'valid' && revision.record.kind === 'case.revision'
+      ? revision.record.body.parentRevisionIds
+      : []
+    return { resourceId: plan.resourceId, revisionId: parents[0] ?? null }
+  })
+  return { baseRevisions, restrictionGeneration: commitGeneration }
+}
+
+function draftRequestDigest(
+  matterId: MatterId,
+  projectId: ProjectId,
+  plans: readonly PlannedRevision[],
+): Digest {
+  return canonicalDigest({
+    schemaVersion: 1,
+    kind: 'patent.application.draft.snapshot',
+    matterId,
+    projectId,
+    files: plans.map(plan => ({
+      role: plan.input.role,
+      snapshotDigest: plan.snapshotDigest,
+      mediaType: plan.input.mediaType,
+      bytes: plan.input.bytes.byteLength,
+    })),
+  })
+}
+
+function validateDraftWritablePlans(projection: PatentCaseProjection, plans: readonly PlannedRevision[]): void {
+  for (const plan of plans) {
+    if (plan.existingRevisionRecordId !== undefined) validateReplayedRevision(projection, plan)
+    if (plan.existingResource !== undefined && plan.existingResource.heads.length > 1) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `资源 ${String(plan.resourceId)} 存在多个当前版本`)
+    }
+  }
+}
+
+function assertDraftReplay(
+  projection: PatentCaseProjection,
+  operationId: OperationId,
+  plans: readonly PlannedRevision[],
+  existingCommit: NonNullable<ReturnType<typeof findOperationCommit>>,
+): void {
+  const committedRevisions = new Set(existingCommit.revisions.map(pair => `${String(pair.resourceId)}\0${String(pair.revisionId)}`))
+  if (plans.length !== committedRevisions.size
+    || plans.some(plan => !committedRevisions.has(`${String(plan.resourceId)}\0${String(plan.revisionId)}`))) {
+    throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 已提交另一组申请稿角色`)
+  }
+  assertCommitReady(existingCommit, operationId)
+  for (const plan of plans) validateReplayedRevision(projection, plan)
+  const expectedRefs = [...new Set(plans.flatMap(plan => [
+    String(plan.existingResourceRecordId),
+    String(plan.existingRevisionRecordId),
+  ]))].sort()
+  const actualRefs = existingCommit.recordRefs.map(String).sort()
+  if (expectedRefs.length !== actualRefs.length || expectedRefs.some((ref, index) => ref !== actualRefs[index])) {
+    throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 的提交引用了另一组申请稿记录`)
+  }
+}
+
+async function writeDraftRevisions(input: {
+  readonly writer: CaseHostWriter
+  readonly context: OperationContext
+  readonly workspaceRoot: string
+  readonly projectId: ProjectId
+  readonly operationId: OperationId
+  readonly producer: RecordProducer
+  readonly now: string
+  readonly plans: readonly PlannedRevision[]
+}): Promise<{
+  readonly revisions: readonly { resourceId: ResourceId; revisionId: RevisionId }[]
+  readonly recordRefs: readonly Digest[]
+}> {
+  const revisions: { resourceId: ResourceId; revisionId: RevisionId }[] = []
+  const recordRefs: Digest[] = []
+  for (const plan of input.plans) {
+    let resourceRecordId = plan.existingResourceRecordId
+    if (resourceRecordId === undefined) {
+      const writtenResource = await input.writer.putCaseRecord(input.context, input.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.resource',
+        createdAt: input.now,
+        producer: input.producer,
+        body: {
+          resourceId: plan.resourceId,
+          scope: 'project',
+          projectId: input.projectId,
+          domainType: plan.domainType,
+          operationId: input.operationId,
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+      resourceRecordId = writtenResource.digest
+    }
+    await input.writer.putCaseObject(input.context, input.workspaceRoot, plan.input.bytes)
+    let revisionRecordId = plan.existingRevisionRecordId
+    if (revisionRecordId === undefined) {
+      const writtenRevision = await input.writer.putCaseRecord(input.context, input.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.revision',
+        createdAt: input.now,
+        producer: input.producer,
+        body: {
+          revisionId: plan.revisionId,
+          resourceId: plan.resourceId,
+          parentRevisionIds: plan.existingResource?.heads[0]?.revisionId === undefined
+            ? []
+            : [plan.existingResource.heads[0].revisionId],
+          snapshotDigest: plan.snapshotDigest,
+          mediaType: plan.input.mediaType,
+          byteLength: plan.input.bytes.byteLength,
+          domainRecordIds: [],
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+      revisionRecordId = writtenRevision.digest
+    }
+    revisions.push({ resourceId: plan.resourceId, revisionId: plan.revisionId })
+    recordRefs.push(resourceRecordId, revisionRecordId)
+  }
+  return { revisions, recordRefs }
+}
+
 /**
  * Per-call managed snapshot service for controlled application drafts.
  */
@@ -478,6 +648,9 @@ export class ApplicationDraftSnapshotService {
    * @returns Recorded or replayed draft revisions and the publish commit.
    */
   async snapshotFromWorkspace(request: SnapshotWorkspaceDraftRequest): Promise<SnapshotApplicationDraftResult> {
+    if (request.files.length > Object.keys(ROLE_ORDER).length) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿快照包含过多文稿角色')
+    }
     const inputs: DraftInput[] = []
     for (const file of request.files) {
       if (!isDraftRole(file.role)) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿角色不受支持')
@@ -496,6 +669,9 @@ export class ApplicationDraftSnapshotService {
    * @returns Recorded or replayed draft revisions and the publish commit.
    */
   async snapshotFromImportRefs(request: SnapshotImportedDraftRequest): Promise<SnapshotApplicationDraftResult> {
+    if (request.imports.length > Object.keys(ROLE_ORDER).length) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿快照包含过多文稿角色')
+    }
     const inputs: DraftInput[] = []
     for (const ref of request.imports) {
       if (!isDraftRole(ref.role)) throw new PatentCaseProtocolError('RECORD_INVALID', '申请稿角色不受支持')
@@ -537,132 +713,74 @@ export class ApplicationDraftSnapshotService {
       matterId,
       APPLICATION_CASE_READ_OPTIONS,
     )
-    const plans = plannedRevisions(projection, { projectId, operationId }, inputs)
-    const existingCommit = findOperationCommit(projection, operationId)
-    if (existingCommit !== undefined) {
-      const committedRevisions = new Set(existingCommit.revisions.map(pair => `${String(pair.resourceId)}\0${String(pair.revisionId)}`))
-      if (plans.length !== committedRevisions.size
-        || plans.some(plan => !committedRevisions.has(`${String(plan.resourceId)}\0${String(plan.revisionId)}`))) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 已提交另一组申请稿角色`)
-      }
-      assertCommitReady(existingCommit, operationId)
-      for (const plan of plans) validateReplayedRevision(projection, plan)
-      const expectedRefs = [...new Set(plans.flatMap(plan => [
-        String(plan.existingResourceRecordId),
-        String(plan.existingRevisionRecordId),
-      ]))].sort()
-      const actualRefs = existingCommit.recordRefs.map(String).sort()
-      if (expectedRefs.length !== actualRefs.length || expectedRefs.some((ref, index) => ref !== actualRefs[index])) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(operationId)} 的提交引用了另一组申请稿记录`)
-      }
-      return {
-        status: 'replayed',
-        matterId,
-        projectId,
-        drafts: snapshotRevisions(plans),
-        commitId: existingCommit.id,
-      }
-    }
-
-    for (const plan of plans) {
-      if (plan.existingRevisionRecordId !== undefined) validateReplayedRevision(projection, plan)
-      if (plan.existingResource !== undefined && plan.existingResource.heads.length > 1) {
-        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `资源 ${String(plan.resourceId)} 存在多个当前版本`)
-      }
-    }
-    const heads = linearCaseCommitHeads(projection)
-    const requestDigest = canonicalDigest({
-      schemaVersion: 1,
-      kind: 'patent.application.draft.snapshot',
-      matterId,
-      projectId,
-      files: plans.map(plan => ({
-        role: plan.input.role,
-        snapshotDigest: plan.snapshotDigest,
-        mediaType: plan.input.mediaType,
-        bytes: plan.input.bytes.byteLength,
-      })),
-    })
-    const baseRevisions = plans.map(plan => ({
-      resourceId: plan.resourceId,
-      revisionId: plan.existingResource?.heads[0]?.revisionId ?? null,
-    }))
+    const initialPlans = plannedRevisions(projection, { projectId, operationId }, inputs)
+    const requestDigest = draftRequestDigest(matterId, projectId, initialPlans)
+    const beginState = draftBeginState(projection, initialPlans, operationId)
     const started = await this.patentCase.beginOperation({
       operationId,
       requestDigest,
       matterId,
       projectId,
-      baseRevisions,
-      restrictionGeneration: projection.restrictionGeneration,
+      baseRevisions: beginState.baseRevisions,
+      restrictionGeneration: beginState.restrictionGeneration,
       action: 'application.draft.snapshot',
     })
     const producer = serviceProducer(started.context, this.producer)
     const writer = createCaseHostWriter(this.patentCase)
-    const now = new Date().toISOString()
-    const revisions: { resourceId: ResourceId; revisionId: RevisionId }[] = []
-    const recordRefs: Digest[] = []
-    for (const plan of plans) {
-      let resourceRecordId = plan.existingResourceRecordId
-      if (resourceRecordId === undefined) {
-        const writtenResource = await writer.putCaseRecord(started.context, this.workspaceRoot, {
-          schemaVersion: 1,
-          kind: 'case.resource',
-          createdAt: now,
-          producer,
-          body: {
-            resourceId: plan.resourceId,
-            scope: 'project',
-            projectId,
-            domainType: plan.domainType,
-            operationId,
-          },
-        }, APPLICATION_CASE_READ_OPTIONS)
-        resourceRecordId = writtenResource.digest
+    return writer.withCaseWriteTransaction(started.context, this.workspaceRoot, async () => {
+      const current = await this.patentCase.readCaseProjection(
+        this.workspaceRoot,
+        matterId,
+        APPLICATION_CASE_READ_OPTIONS,
+      )
+      const plans = plannedRevisions(current, { projectId, operationId }, inputs)
+      const existingCommit = findOperationCommit(current, operationId)
+      if (existingCommit !== undefined) {
+        assertDraftReplay(current, operationId, plans, existingCommit)
+        return {
+          status: 'replayed',
+          matterId,
+          projectId,
+          drafts: snapshotRevisions(plans),
+          commitId: existingCommit.id,
+        }
       }
-      await writer.putCaseObject(started.context, this.workspaceRoot, plan.input.bytes)
-      let revisionRecordId = plan.existingRevisionRecordId
-      if (revisionRecordId === undefined) {
-        const writtenRevision = await writer.putCaseRecord(started.context, this.workspaceRoot, {
-          schemaVersion: 1,
-          kind: 'case.revision',
-          createdAt: now,
-          producer,
-          body: {
-            revisionId: plan.revisionId,
-            resourceId: plan.resourceId,
-            parentRevisionIds: plan.existingResource?.heads[0]?.revisionId === undefined
-              ? []
-              : [plan.existingResource.heads[0].revisionId],
-            snapshotDigest: plan.snapshotDigest,
-            mediaType: plan.input.mediaType,
-            byteLength: plan.input.bytes.byteLength,
-            domainRecordIds: [],
-          },
-        }, APPLICATION_CASE_READ_OPTIONS)
-        revisionRecordId = writtenRevision.digest
+      if (current.restrictionGeneration !== started.context.restrictionGeneration) {
+        throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续记录旧代次的申请稿')
       }
-      revisions.push({ resourceId: plan.resourceId, revisionId: plan.revisionId })
-      recordRefs.push(resourceRecordId, revisionRecordId)
-    }
-    const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: 'case.commit',
-      createdAt: now,
-      producer,
-      body: {
+      validateDraftWritablePlans(current, plans)
+      const heads = linearCaseCommitHeads(current)
+      const now = new Date().toISOString()
+      const { revisions, recordRefs } = await writeDraftRevisions({
+        writer,
+        context: started.context,
+        workspaceRoot: this.workspaceRoot,
+        projectId,
         operationId,
-        parentCommitIds: [...heads],
-        revisions,
-        recordRefs: [...new Set(recordRefs)].sort(),
-        restrictionGeneration: projection.restrictionGeneration,
-      },
-    }, APPLICATION_CASE_READ_OPTIONS)
-    return {
-      status: 'recorded',
-      matterId,
-      projectId,
-      drafts: snapshotRevisions(plans),
-      commitId: commit.digest,
-    }
+        producer,
+        now,
+        plans,
+      })
+      const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.commit',
+        createdAt: now,
+        producer,
+        body: {
+          operationId,
+          parentCommitIds: [...heads],
+          revisions,
+          recordRefs: [...new Set(recordRefs)].sort(),
+          restrictionGeneration: current.restrictionGeneration,
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+      return {
+        status: 'recorded',
+        matterId,
+        projectId,
+        drafts: snapshotRevisions(plans),
+        commitId: commit.digest,
+      }
+    })
   }
 }

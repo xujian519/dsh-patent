@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -42,7 +42,7 @@ import {
   type ManagedWorkbenchProjection,
 } from '../src/managed-case-source.ts'
 import { ManagedWorkbenchRevisionWriter } from '../src/managed-revision-writer.ts'
-import { operationDigest, operationIdFor } from '../src/managed-revision-support.ts'
+import { findOperationArtifact, operationDigest, operationIdFor } from '../src/managed-revision-support.ts'
 import { WorkbenchCaseReader, type VerifiedSource } from '../src/case-reader.ts'
 import { WorkbenchReadError } from '../src/errors.ts'
 import type { ProjectAnnotationPatchRequest, ProjectFigureCaseSnapshot, RevisionApprovalRequest } from '../src/types.ts'
@@ -1121,6 +1121,91 @@ describe('managed workbench reader', () => {
       artifactDigest: approved.artifactDigest,
     })
     expect(replayedApproval.snapshot?.artifactRef).toBe(approved.artifactRef)
+  }, 60_000)
+
+  it('keeps a committed managed revision when materialization fails and retries materialization on replay', async () => {
+    const workspace = await tempRoot('dsh-managed-materialize-failure-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-materialize-failure-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_88888888888888888888888888888888')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const service = await serviceFor(context, workspace, {
+      mode: 'managed',
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const signal = new AbortController().signal
+    const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    const request: AnnotationPatchRequest = {
+      version: WORKBENCH_DTO_V1,
+      requestId: 'managed-materialize-failure-1',
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+      artifactRef: base.artifactRef,
+      artifactDigest: base.artifactDigest,
+      svgSha256: base.svgSha256,
+      patch: {
+        version: 1,
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        ops: [{
+          op: 'move-annotation',
+          annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+          to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+        }],
+        unresolved: [],
+      },
+    }
+    const materialize = vi.spyOn(context.patentCase, 'materializeCaseRevision')
+      .mockRejectedValueOnce(new Error('disk full'))
+    let committed: Awaited<ReturnType<PatentWorkbenchService['applyAnnotationPatch']>>
+    try {
+      committed = await service.applyAnnotationPatch(request, signal)
+      expect(committed.error).toBeUndefined()
+      expect(committed).toMatchObject({ status: 'awaiting-approval', approvalRequired: true })
+      expect(materialize).toHaveBeenCalledTimes(1)
+    } finally {
+      materialize.mockRestore()
+    }
+    const replayed = await service.applyAnnotationPatch(request, signal)
+    expect(replayed.error).toBeUndefined()
+    expect(replayed).toMatchObject({
+      status: 'awaiting-approval',
+      artifactRef: committed.artifactRef,
+      artifactDigest: committed.artifactDigest,
+    })
+    expect(replayed.snapshot?.artifactRef).toBe(committed.artifactRef)
+    const bindings = await context.patentCase.readCaseMaterializations(workspace, matterId)
+    expect(bindings.bindings.some(binding => binding.binding.relativePath.includes('drawing-artifact'))).toBe(true)
+    const nextBase = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    const snapshotFailure = vi.spyOn(WorkbenchCaseReader.prototype, 'readFigureSnapshot')
+      .mockRejectedValueOnce(new Error('snapshot failed'))
+    try {
+      const next = await service.applyAnnotationPatch({
+        ...request,
+        requestId: 'managed-snapshot-failure-1',
+        artifactRef: nextBase.artifactRef,
+        artifactDigest: nextBase.artifactDigest,
+        svgSha256: nextBase.svgSha256,
+        patch: {
+          version: 1,
+          artifactRef: nextBase.artifactRef,
+          artifactDigest: nextBase.artifactDigest,
+          ops: [{
+            op: 'move-annotation',
+            annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+            to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 22, yMm: 64 } },
+          }],
+          unresolved: [],
+        },
+      }, signal)
+      expect(next.error).toBeUndefined()
+      expect(next).toMatchObject({ status: 'awaiting-approval', approvalRequired: true })
+      expect(next.snapshot).toBeUndefined()
+    } finally {
+      snapshotFailure.mockRestore()
+    }
   }, 60_000)
 
   it('stages and approves a project-scoped revision without touching the shared compatibility path', async () => {
@@ -2885,4 +2970,39 @@ describe('managed projection validation and error mapping', () => {
     await expect(updatedVerifier.verify(request(matterId, nonObjectRef)))
       .rejects.toMatchObject({ name: 'ArtifactError', code: 'index-unreadable' })
   })
+
+  it('rejects multiple operation-owned drawing artifacts for one operation', async () => {
+    const workspace = await tempRoot('dsh-managed-multiple-artifacts-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-multiple-artifacts-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_abababababababababababababababab')
+    const host = createCaseHostWriter(context.patentCase)
+    const init = await context.patentCase.beginOperation(operation(matterId))
+    await host.initializeCasePackage(init.context, workspace, record('case.bootstrap', {
+      matterId,
+      source: { kind: 'new' },
+      operationId: init.context.operationId,
+    }))
+    const operationId = brandString<OperationId>('operation_abababababababababababababababab')
+    const start = await context.patentCase.beginOperation({ ...operation(matterId), operationId })
+    for (const text of ['{"first":true}', '{"second":true}']) {
+      const bytes = new TextEncoder().encode(text)
+      const object = await host.putCaseObject(start.context, workspace, bytes)
+      await host.putCaseRecord(start.context, workspace, record(ARTIFACT_RECORD_KIND, {
+        registration: 'evidence',
+        artifactName: 'drawing_artifact',
+        ref: `drawing_artifact@${sha256Hex(text)}`,
+        digest: sha256Hex(text),
+        contentDigest: object.digest,
+        bytes: bytes.byteLength,
+        mediaType: 'application/json',
+        operationId,
+        createdAt: UTC,
+      }))
+    }
+    const projection = await context.patentCase.readCaseProjection(workspace, matterId)
+    expect(() => findOperationArtifact(projection, operationId, 'drawing_artifact'))
+      .toThrow(/存在多个 drawing_artifact/u)
+  })
+
 })

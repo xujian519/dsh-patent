@@ -195,9 +195,10 @@ export function CaseList({
           <button type="button" className={css.smallButton} onClick={onRetry}>{t('common.retry')}</button>
         </div>
       ) : null}
-      {!loading && error === undefined && cases.length === 0 && projectCatalog?.supported !== true ? (
-        <p className={css.muted}>{t('cases.empty')}</p>
-      ) : null}
+      {!loading && error === undefined && cases.length === 0
+        && projectCatalog?.supported !== true && !projectsLoading && projectsError === undefined ? (
+          <p className={css.muted}>{t('cases.empty')}</p>
+        ) : null}
       {cases.length > 0 ? (
         <ul className={css.itemList}>
           {cases.map(item => (

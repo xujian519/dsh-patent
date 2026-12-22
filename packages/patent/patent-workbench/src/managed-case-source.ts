@@ -223,10 +223,19 @@ export interface ManagedWorkbenchRevisionState {
   readonly restrictionGeneration: number
 }
 
-function protocolError(
-  error: PatentCaseProtocolError,
+/**
+ * Convert one case-service failure into a structured workbench read error.
+ * @param error - Failure raised by the authorized case service.
+ * @param missingCode - Workbench code used when the requested case or content is absent.
+ * @returns The mapped workbench failure.
+ */
+export function managedCaseError(
+  error: unknown,
   missingCode: 'CASE_NOT_FOUND' | 'ARTIFACT_UNREADABLE',
 ): WorkbenchReadError {
+  if (!(error instanceof PatentCaseProtocolError)) {
+    return new WorkbenchReadError('ARTIFACT_UNREADABLE', errorMessage(error))
+  }
   if (error.code === 'AUTHORIZATION_DENIED' || error.code === 'AUTHENTICATION_REQUIRED' || error.code === 'CASE_NOT_ADOPTED') {
     return new WorkbenchReadError('OPERATION_NOT_ALLOWED', `${error.code}: ${error.message}`, { patentCaseCode: error.code })
   }
@@ -466,7 +475,11 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     } catch (error) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影正文不是有效 JSON：${errorMessage(error)}`)
     }
+    const readyCommitIds = new Set(projection.commits
+      .filter(commit => commit.status === 'ready')
+      .map(commit => String(commit.recordId)))
     const commits = projection.records.flatMap(state => state.status === 'valid' && state.record.kind === 'case.commit'
+      && readyCommitIds.has(state.id)
       ? [{ id: state.id as Digest, parents: state.record.body.parentCommitIds }]
       : [])
     const parents = new Set(commits.flatMap(commit => [...commit.parents]))
@@ -591,8 +604,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     try {
       return await operation()
     } catch (error) {
-      if (error instanceof PatentCaseProtocolError) throw protocolError(error, missingCode)
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', errorMessage(error))
+      throw managedCaseError(error, missingCode)
     }
   }
 }

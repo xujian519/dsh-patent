@@ -236,13 +236,17 @@ async function addFigureProjection(
     readonly commit?: boolean
     readonly capabilities?: readonly string[]
     readonly parentCommitIds?: readonly Digest[]
+    readonly scope?: 'shared' | 'project'
+    readonly projectId?: string
   } = {},
 ) {
   const host = createCaseHostWriter(ctx.patentCase)
   const resource = await ctx.patentCase.beginOperation(operation(matter))
   await host.putCaseRecord(resource.context, workspace, record('case.resource', {
     resourceId: figureResourceId,
-    scope: 'shared',
+    ...(options.scope === 'project'
+      ? { scope: 'project' as const, projectId: options.projectId ?? `project_${'a'.repeat(32)}` }
+      : { scope: 'shared' as const }),
     domainType: options.domainType ?? 'patent.figure.workbench',
     operationId: resource.context.operationId,
   }))
@@ -1190,6 +1194,92 @@ describe('managed patent-case tool policy', () => {
 
 describe('managed tool operation resolution', () => {
   const targetDomainType = 'patent.figure.workbench'
+
+  it('selects the shared workbench projection when project-scoped projections also exist', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace)
+    const host = createCaseHostWriter(ctx.patentCase)
+    const projectResource = await ctx.patentCase.beginOperation(operation())
+    await host.putCaseRecord(projectResource.context, workspace, record('case.resource', {
+      resourceId: brandString<ResourceId>('resource_77777777777777777777777777777777'),
+      scope: 'project',
+      projectId: `project_${'a'.repeat(32)}`,
+      domainType: 'patent.figure.workbench',
+      operationId: projectResource.context.operationId,
+    }))
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-shared-with-project')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: 'patent.figure.workbench',
+    })
+    expect(resolved?.operation.projectId).toBeNull()
+    expect(resolved?.operation.baseRevisions).toEqual([{ resourceId: figureResourceId, revisionId: figureRevisionId }])
+  })
+
+  it('rejects case-only managed tool operations when only project projections exist', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace, matterId, { scope: 'project' })
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-project-only')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: 'patent.figure.workbench',
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('keeps a delegated subagent Session unbound when its parent Session is unavailable', async () => {
+    const { ctx, workspace, adapter } = await fixture()
+    const orphan = await ctx.agents.create({
+      sessionId: brandString<SessionId>('orphan-parent-child'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: {
+        cwd: workspace,
+        parentSession: brandString<SessionId>('missing-parent-session'),
+        origin: 'subagent',
+      },
+    })
+    await send(orphan.agent)
+    expect(adapter.requests).toHaveLength(1)
+  })
+
+  it('rejects a self-referencing parentSession chain', async () => {
+    const { ctx, workspace } = await fixture()
+    const id = brandString<SessionId>('self-parent-cycle')
+    const child = await ctx.agents.create({
+      sessionId: id,
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { cwd: workspace, parentSession: id, origin: 'subagent' },
+    })
+    expect(await call(ctx, child.agent, 'write', { file_path: 'cycle.md', content: 'x' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+  })
+
+  it('inherits a live parent binding for delegated subagent Sessions', async () => {
+    const { ctx, workspace, adapter, bodies } = await fixture()
+    const parent = await makeAgent(ctx, workspace, 'bound-parent-session')
+    await ctx.patentCasePolicy.bindSession(parent, { workspaceRoot: workspace, matterId })
+    await addRestriction(ctx, workspace, [
+      { ruleId: 'no-model', effect: 'deny', action: 'model.call' },
+      { ruleId: 'no-network', effect: 'deny', action: 'network.fetch' },
+    ])
+    const child = await ctx.agents.create({
+      sessionId: brandString<SessionId>('bound-parent-child'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { cwd: workspace, parentSession: parent.session.id, origin: 'subagent' },
+    })
+    await send(child.agent)
+    expect(adapter.requests).toHaveLength(0)
+    expect(child.agent.session.snapshotEvents().findLast(event => event.type === 'turn/end'))
+      .toMatchObject({ data: { reason: { kind: 'error', error: { code: 'REQUEST_BLOCKED' } } } })
+    expect(await call(ctx, child.agent, 'web_fetch', { url: 'https://example.test/private' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('web_fetch') ?? 0).toBe(0)
+  })
 
   it('builds a deterministic operation from the bound Session and current target head', async () => {
     const { ctx, workspace } = await fixture()

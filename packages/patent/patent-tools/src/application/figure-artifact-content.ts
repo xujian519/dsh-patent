@@ -1,9 +1,17 @@
 /** Verification of imported PDIR v2 artifacts and their exact source bytes. */
 
-import { artifactRef, parseDrawingArtifactJson, sha256Hex, FigureHandoffError } from '@deepseek-ai/dsh-patent-core'
-import type { DrawingArtifact } from '@deepseek-ai/dsh-patent-core'
+import {
+  artifactRef,
+  assertApprovalReceipt,
+  assertApprovalReceiptEnvelope,
+  FigureHandoffError,
+  parseDrawingArtifactJson,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
+import type { ApprovalReceipt, DrawingArtifact, SignedApprovalReceipt } from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import { errorMessage } from '@deepseek-ai/dsh-value'
+import { assertDrawingArtifactV2 } from '../figure/artifact.ts'
 import { assertGeometryMatchesPdir, parsePdirGeometryJson } from '../figure/pdir/geometry.ts'
 import type { ImportedFigureArtifact } from './figure-artifact-types.ts'
 
@@ -39,10 +47,11 @@ function assertEvidence(
 }
 
 /**
- * Verify one imported figure's PDIR v2 artifact identity, case compatibility, and exact sources.
+ * Verify one imported figure's PDIR v2 artifact identity, semantic digests, case compatibility, and exact sources.
  * @param input - Expected descriptor plus exact UTF-8 artifact and source texts.
+ * @returns The fully verified PDIR v2 artifact.
  */
-export function validateImportedFigureContent(input: FigureArtifactContentInput): void {
+export function validateImportedFigureContent(input: FigureArtifactContentInput): DrawingArtifact {
   const { expected } = input
   if (!/^drawing_artifact@[0-9a-f]{64}$/.test(expected.artifactRef)) {
     throw new PatentCaseProtocolError('RECORD_INVALID', `附图制品引用不合法：${expected.artifactRef}`)
@@ -53,6 +62,7 @@ export function validateImportedFigureContent(input: FigureArtifactContentInput)
   let artifact: DrawingArtifact
   try {
     artifact = parseDrawingArtifactJson(input.artifactText)
+    assertDrawingArtifactV2(artifact)
   } catch (error: unknown) {
     throw new PatentCaseProtocolError('RECORD_INVALID', `仅接受有效 PDIR v2 drawing_artifact：${errorMessage(error)}`, { cause: error })
   }
@@ -101,5 +111,45 @@ export function validateImportedFigureContent(input: FigureArtifactContentInput)
     JSON.parse(input.inputText)
   } catch (error: unknown) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '输入来源不是合法 JSON', { cause: error })
+  }
+  return artifact
+}
+
+/** Inputs for verifying one staged semantic approval receipt against its artifact. */
+export interface FigureArtifactReceiptInput {
+  readonly artifact: DrawingArtifact
+  readonly receiptRef: string
+  readonly receiptText: string
+  readonly compatibilityCaseId: string
+}
+
+/**
+ * Verify that one staged approval envelope matches the artifact semantic confirmation and case identity.
+ * @param input - Verified artifact, expected receipt ref, envelope text, and compatibility case id.
+ */
+export function validateImportedFigureReceipt(input: FigureArtifactReceiptInput): void {
+  const confirmation = input.artifact.pdir.document.semanticConfirmation
+  if (confirmation === undefined || confirmation.approvalReceiptRef !== input.receiptRef) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', '审批回执引用与 artifact 语义确认不符')
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(input.receiptText)
+  } catch (error: unknown) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `审批回执不是合法 JSON：${errorMessage(error)}`, { cause: error })
+  }
+  let receipt: SignedApprovalReceipt
+  try {
+    assertApprovalReceipt(parsed as ApprovalReceipt)
+    receipt = parsed as SignedApprovalReceipt
+    assertApprovalReceiptEnvelope({ version: 1, receiptRef: input.receiptRef, receipt })
+  } catch (error: unknown) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `审批回执不是合法凭证：${errorMessage(error)}`, { cause: error })
+  }
+  if (receipt.caseId !== input.compatibilityCaseId
+    || receipt.scope !== 'figure-semantic'
+    || receipt.decision !== 'approved'
+    || receipt.semanticDigest !== confirmation.semanticDigest) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', '审批回执内容与案件或当前语义摘要不符')
   }
 }

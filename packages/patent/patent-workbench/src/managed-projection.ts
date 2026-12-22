@@ -4,6 +4,7 @@ import { APPLICATION_PROJECT_RECORD_TYPE } from '@deepseek-ai/dsh-patent-core'
 import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type { PatentCaseProjection, ResourceProjection } from '@deepseek-ai/dsh-patent-case'
 import { WorkbenchReadError } from './errors.ts'
+import { committedCaseRecords } from './managed-commit-index.ts'
 
 const WORKBENCH_PROJECTION_DOMAIN_TYPE = 'patent.figure.workbench'
 
@@ -28,11 +29,14 @@ function matchesProjectionResource(
 }
 
 function hasKnownProject(projection: PatentCaseProjection, projectId: ProjectId): boolean {
-  if (projection.resources.some(resource => resource.scope === 'project' && resource.projectId === projectId)) {
+  const committed = committedCaseRecords(projection)
+  if (projection.resources.some(resource => resource.scope === 'project' && resource.projectId === projectId
+    && committed.resourceIds.has(String(resource.resourceId)))) {
     return true
   }
   return projection.records.some(state => state.status === 'valid'
     && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE
+    && committed.recordIds.has(state.id)
     && state.record.body['projectId'] === projectId)
 }
 

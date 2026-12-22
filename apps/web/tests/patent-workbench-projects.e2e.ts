@@ -149,7 +149,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
         .resolves.toBe(1)
       await expect(projectA.getAttribute('aria-pressed')).resolves.toBe('false')
       await expect(projectB.getAttribute('aria-pressed')).resolves.toBe('false')
-      await expect(page.getByText('Select a project to open its figures.').isVisible()).resolves.toBe(true)
+      await expect.poll(() => page.getByText('Select a project to open its figures.').isVisible()).toBe(true)
       await expect(page.getByText('No case root configured or no cases available.').count()).resolves.toBe(0)
       expect(readProjectFigureSnapshot).not.toHaveBeenCalled()
 
@@ -187,7 +187,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
     const { page, tripwire } = await openWorkbench()
     onTestFailed(() => saveFailureShot(page, 'web-e2e-patent-workbench-projects-empty'))
     try {
-      await expect(page.getByText('No project projections are available.').isVisible()).resolves.toBe(true)
+      await expect.poll(() => page.getByText('No project projections are available.').isVisible()).toBe(true)
       await expect(page.getByText('No case root configured or no cases available.').count()).resolves.toBe(0)
       await expect(page.getByText('Select a project to open its figures.').count()).resolves.toBe(0)
       expect(tripwire.pageErrors).toEqual([])

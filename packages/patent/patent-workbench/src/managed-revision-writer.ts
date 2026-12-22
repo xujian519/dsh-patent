@@ -77,13 +77,13 @@ import {
   operationDigest,
   operationIdFor,
   requireCurrentBinding,
+  replayPreparedCommit,
   revisionQueueKey,
   targetsRevision,
   updateProjection,
   writeManagedFigureResource,
   type ManagedFigureResourceWrite,
   type ManagedRevisionScope,
-  type ExistingCommit,
   type OperationArtifact,
   type OperationCandidate,
   type PreparedCommit,
@@ -204,12 +204,12 @@ export class ManagedWorkbenchRevisionWriter {
       if (candidate === undefined) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已提交修订缺少对应候选记录')
       }
-      const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+      const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate.domainRecordIds)
       if (artifact === undefined) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已提交修订缺少图面制品记录')
       }
       const state = await this.reader.readManagedRevisionState(request.caseId, request.figureId, signal)
-      const prepared = this.replayCommit(state, commitOperationId, existingCommit)
+      const prepared = replayPreparedCommit(commitOperationId, state, existingCommit)
       const { snapshot, artifactDigest } = await this.finishPreparedRevision(
         prepared, request, artifact, matterId, signal, 'version',
       )
@@ -221,7 +221,7 @@ export class ManagedWorkbenchRevisionWriter {
     if (state.current.svgSha256 !== request.svgSha256) {
       throw new WorkbenchReadError('STALE_VERSION', '请求绑定的 SVG 哈希与当前交付 SVG 不符')
     }
-    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
     if (candidate === undefined) {
       const plan = planFigureAnnotationPatch(state.current, request)
       if (isAborted(signal)) throw aborted()
@@ -265,7 +265,7 @@ export class ManagedWorkbenchRevisionWriter {
       })
       projection = await this.projection(matterId)
       candidate = findCandidate(projection, operationId)
-      artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+      artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
       /* v8 ignore next 3 -- registerCandidate records both entries or throws before returning. */
       if (candidate === undefined || artifact === undefined) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '修订候选或制品未登记')
@@ -310,7 +310,7 @@ export class ManagedWorkbenchRevisionWriter {
     const commitOperationId = operationIdFor('figure.approve.commit', request.requestId, scope)
     const projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
-    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
     const existingCommit = findCommit(projection, commitOperationId)
     if (candidate !== undefined) {
       const requestDigest = operationDigest({
@@ -328,7 +328,7 @@ export class ManagedWorkbenchRevisionWriter {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已提交审批缺少对应候选或制品记录')
       }
       const state = await this.reader.readManagedRevisionState(request.caseId, request.figureId, signal)
-      const prepared = this.replayCommit(state, commitOperationId, existingCommit)
+      const prepared = replayPreparedCommit(commitOperationId, state, existingCommit)
       const { snapshot, artifactDigest } = await this.finishPreparedRevision(
         prepared, request, artifact, matterId, signal, 'current',
       )
@@ -474,7 +474,7 @@ export class ManagedWorkbenchRevisionWriter {
     })
     const projection = await this.projection(matterId)
     const candidate = findCandidate(projection, operationId)
-    const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+    const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
     /* v8 ignore next 3 -- registerCandidate records both entries or throws before returning. */
     if (candidate === undefined || artifact === undefined) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '审批候选或已审批制品未登记')
@@ -648,32 +648,6 @@ export class ManagedWorkbenchRevisionWriter {
     return { artifactBytes, artifactValue, geometryContent, svgEvidence, geometryBytes, svgBytes }
   }
 
-  private replayCommit(
-    state: ManagedWorkbenchRevisionState,
-    commitOperationId: OperationId,
-    commit: ExistingCommit,
-  ): PreparedCommit {
-    return {
-      geometry: {
-        resourceId: derivedResourceId(commitOperationId, 'geometry'),
-        revisionId: derivedRevisionId(commitOperationId, 'geometry'),
-      },
-      svg: {
-        resourceId: derivedResourceId(commitOperationId, 'svg'),
-        revisionId: derivedRevisionId(commitOperationId, 'svg'),
-      },
-      artifact: {
-        resourceId: derivedResourceId(commitOperationId, 'artifact'),
-        revisionId: derivedRevisionId(commitOperationId, 'artifact'),
-      },
-      projection: {
-        resourceId: state.projectionResourceId,
-        revisionId: derivedRevisionId(commitOperationId, 'projection'),
-      },
-      restrictionGeneration: commit.restrictionGeneration,
-    }
-  }
-
   private async finishPreparedRevision(
     prepared: PreparedCommit,
     request: { readonly caseId: CaseId; readonly figureId: FigureId },
@@ -682,13 +656,23 @@ export class ManagedWorkbenchRevisionWriter {
     signal: AbortSignal | undefined,
     snapshotKind: 'current' | 'version',
   ): Promise<{ readonly snapshot: AnnotationPatchResult['snapshot']; readonly artifactDigest: string }> {
-    await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
+    // The commit is already published; readable-file materialization and snapshot
+    // reads can fail without turning the committed revision into a rejection.
+    // Replaying the same request id retries materialization from the same commit.
+    try {
+      await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
+    } catch (error: unknown) {
+      if (isAbortFailure(error) || signal?.aborted === true) throw error
+    }
     this.reader.invalidate()
     let snapshot: AnnotationPatchResult['snapshot']
-    if (snapshotKind === 'version') {
-      snapshot = await this.reader.readFigureVersionSnapshot(request.caseId, request.figureId, artifact.body.ref)
-    } else {
-      snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    try {
+      snapshot = snapshotKind === 'version'
+        ? await this.reader.readFigureVersionSnapshot(request.caseId, request.figureId, artifact.body.ref)
+        : await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    } catch (_snapshotFailure) {
+      // A snapshot read failure must not report an already committed revision as rejected.
+      snapshot = undefined
     }
     const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
     return { snapshot, artifactDigest }

@@ -12,6 +12,7 @@ import {
   type CandidateId,
   type Digest,
   type MatterId,
+  type PatentCaseProjection,
   type OperationId,
   type ResourceId,
   type RevisionId,
@@ -20,12 +21,14 @@ import { ARTIFACT_RECORD_KIND, type CaseToolProducer } from '@deepseek-ai/dsh-pa
 import {
   APPLICATION_DRAFT_DOMAIN_TYPES,
   FIGURE_COMPATIBILITY_RECORD_TYPE,
+  FIGURE_HANDOFF_CAPABILITY,
   FIGURE_HANDOFF_RECORD_TYPE,
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   artifactRef,
   canonicalJson,
   isJsonRecord,
   recomputeDrawingArtifactDigest,
+  receiptRef,
   sha256Hex,
   validateFigureWorkbenchHandoff,
   type CaseResourceRevisionRef,
@@ -40,7 +43,11 @@ import { ApplicationDraftSnapshotService } from '../src/application/draft-servic
 import { FigureCompatibilityService } from '../src/application/compatibility-service.ts'
 import { FigureArtifactImportService } from '../src/application/figure-artifact-import.ts'
 import { FigureHandoffService } from '../src/application/figure-handoff-service.ts'
-import { validateImportedFigureContent } from '../src/application/figure-artifact-content.ts'
+import {
+  validateImportedFigureContent,
+  validateImportedFigureReceipt,
+} from '../src/application/figure-artifact-content.ts'
+import { verifyExistingContent } from '../src/application/figure-artifact-import-records.ts'
 import type { ImportedFigureArtifact, ImportedFigureSource } from '../src/application/figure-artifact-types.ts'
 import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 
@@ -1134,6 +1141,136 @@ describe('FigureArtifactImportService and FigureHandoffService', () => {
       .resolves.toMatchObject({ status: 'replayed' })
   }, 60_000)
 
+  it('rejects invalid UTF-8 receipt objects and malformed stored handoff records', async () => {
+    const { context, service, writer, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const figure = imported.figures[0]
+    if (figure?.receipt === undefined) throw new Error('fixture receipt missing')
+    const receiptBytes = new Uint8Array([0xff, 0xfe])
+    const start = await service.beginOperation({
+      operationId: service.createId('operation'),
+      requestDigest: canonicalDigest({ kind: 'invalid-utf8-receipt' }),
+      matterId,
+      projectId: null,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'case.write',
+    })
+    const object = await writer.putCaseObject(start.context, workspace, receiptBytes)
+    const written = await writer.putCaseRecord(start.context, workspace, {
+      schemaVersion: 1,
+      kind: ARTIFACT_RECORD_KIND,
+      createdAt,
+      producer: producerRecord(start.context),
+      body: {
+        registration: 'evidence',
+        artifactName: 'figure_review',
+        ref: figure.receipt.ref,
+        digest: figure.receipt.ref.slice('figure_review@'.length),
+        contentDigest: object.digest,
+        bytes: receiptBytes.byteLength,
+        mediaType: 'application/json',
+        operationId: start.context.operationId,
+        createdAt,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(handoffService(context, workspace).prepareFigureHandoff({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: [{
+        ...figure,
+        receipt: { ref: figure.receipt.ref, contentDigest: object.digest, recordId: written.digest },
+      }],
+      expectedProjectionRevisionId: null,
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const replayCase = await createCase()
+    const replayOperationId = replayCase.service.createId('operation')
+    const replayStart = await replayCase.service.beginOperation({
+      operationId: replayOperationId,
+      requestDigest: canonicalDigest({ kind: 'malformed-stored-handoff' }),
+      matterId: replayCase.matterId,
+      projectId: null,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'figure.handoff.prepare',
+    })
+    const malformed = await replayCase.writer.putCaseRecord(replayStart.context, replayCase.workspace, {
+      schemaVersion: 1,
+      kind: FIGURE_HANDOFF_RECORD_TYPE,
+      createdAt,
+      requires: [FIGURE_HANDOFF_CAPABILITY],
+      producer: producerRecord(replayStart.context),
+      body: {},
+    }, APPLICATION_CASE_READ_OPTIONS)
+    const projection = await replayCase.service.readCaseProjection(
+      replayCase.workspace,
+      replayCase.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    await replayCase.writer.publishCaseCommit(replayStart.context, replayCase.workspace, {
+      schemaVersion: 1,
+      kind: 'case.commit',
+      createdAt,
+      producer: producerRecord(replayStart.context),
+      body: {
+        operationId: replayOperationId,
+        parentCommitIds: [...linearCaseCommitHeads(projection)],
+        revisions: [],
+        recordRefs: [malformed.digest],
+        restrictionGeneration: 0,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(handoffService(replayCase.context, replayCase.workspace).prepareFigureHandoff({
+      operationId: replayOperationId,
+      matterId: replayCase.matterId,
+      projectId: replayCase.projectId,
+      drafts: replayCase.draftSnapshot,
+      figures: [],
+      expectedProjectionRevisionId: null,
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  }, 60_000)
+
+  it('recovers a failed first handoff under a fresh operation id', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const realWriter = createCaseHostWriter(service)
+    const failingWriter = proxyWriter(realWriter, {
+      publishCaseCommit: async () => { throw new Error('publish failed') },
+    })
+    await expect(handoffService(context, workspace, failingWriter).prepareFigureHandoff({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    })).rejects.toThrow('publish failed')
+    const recovered = await handoffService(context, workspace).prepareFigureHandoff({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    })
+    expect(recovered.status).toBe('prepared')
+  }, 60_000)
+
   it('rejects a handoff when restrictions change before its case transaction starts', async () => {
     const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
     const output = await buildFigureOutput(workspace, String(matterId))
@@ -1631,6 +1768,30 @@ describe('validateImportedFigureContent', () => {
       artifactRef: wrongSvgChain.artifactRef,
       artifactDigest: wrongSvgChain.artifactDigest,
     } })).toMatchObject({ code: 'RECORD_INVALID' })
+    const wrongCaseSemantic = resignArtifact(fixture.artifact, (copy) => {
+      copy.digests = { ...copy.digests, caseSemanticDigest: '0'.repeat(64) }
+    })
+    expect(capture({ ...base, artifactText: wrongCaseSemantic.text, expected: {
+      ...base.expected,
+      artifactRef: wrongCaseSemantic.artifactRef,
+      artifactDigest: wrongCaseSemantic.artifactDigest,
+    } })).toMatchObject({ code: 'RECORD_INVALID' })
+    const staleConfirmation = resignArtifact(fixture.artifact, (copy) => {
+      const confirmation = copy.pdir.document.semanticConfirmation
+      if (confirmation === undefined) throw new Error('fixture artifact must carry semantic confirmation')
+      copy.pdir = {
+        ...copy.pdir,
+        document: {
+          ...copy.pdir.document,
+          semanticConfirmation: { ...confirmation, semanticDigest: '0'.repeat(64) },
+        },
+      }
+    })
+    expect(capture({ ...base, artifactText: staleConfirmation.text, expected: {
+      ...base.expected,
+      artifactRef: staleConfirmation.artifactRef,
+      artifactDigest: staleConfirmation.artifactDigest,
+    } })).toMatchObject({ code: 'RECORD_INVALID' })
     const badInputText = '{'
     const badInputSha = sha256Hex(badInputText)
     const badInput = resignArtifact(fixture.artifact, (copy) => {
@@ -1652,6 +1813,87 @@ describe('validateImportedFigureContent', () => {
         },
       },
     })).toMatchObject({ code: 'RECORD_INVALID' })
+  }, 60_000)
+})
+
+describe('validateImportedFigureReceipt', () => {
+  it('rejects malformed, ref-mismatched, case-mismatched, and semantically stale receipts', async () => {
+    const workspace = await temporary('dsh-receipt-validation-workspace-')
+    const fixture = await loadFigureContentFixture(workspace, 'receipt-case')
+    const confirmation = fixture.artifact.pdir.document.semanticConfirmation
+    if (confirmation === undefined) throw new Error('fixture artifact must carry semantic confirmation')
+    const base = JSON.parse(await readFile(
+      join(fixture.output.caseDir, 'artifacts', `${confirmation.approvalReceiptRef}.json`),
+      'utf8',
+    )) as Record<string, unknown>
+    expect(receiptRef(base)).toBe(confirmation.approvalReceiptRef)
+    const validate = (
+      receipt: Record<string, unknown>,
+      ref = receiptRef(receipt),
+      artifact: DrawingArtifact = fixture.artifact,
+    ) => {
+      validateImportedFigureReceipt({
+        artifact,
+        receiptRef: ref,
+        receiptText: canonicalJson(receipt),
+        compatibilityCaseId: fixture.pointer.caseId,
+      })
+    }
+    expect(() => { validate(base) }).not.toThrow()
+    expect(() => {
+      validateImportedFigureReceipt({
+        artifact: fixture.artifact,
+        receiptRef: confirmation.approvalReceiptRef,
+        receiptText: '{',
+        compatibilityCaseId: fixture.pointer.caseId,
+      })
+    }).toThrow(/不是合法 JSON/u)
+    expect(() => {
+      validateImportedFigureReceipt({
+        artifact: fixture.artifact,
+        receiptRef: confirmation.approvalReceiptRef,
+        receiptText: '{}',
+        compatibilityCaseId: fixture.pointer.caseId,
+      })
+    }).toThrow(/不是合法凭证/u)
+    expect(() => { validate(base, `figure_review@${'a'.repeat(64)}`) }).toThrow(/不是合法凭证|不符/u)
+    const { semanticConfirmation: _confirmation, ...document } = fixture.artifact.pdir.document
+    const withoutConfirmation: DrawingArtifact = {
+      ...fixture.artifact,
+      pdir: { ...fixture.artifact.pdir, document },
+    }
+    expect(() => { validate(base, receiptRef(base), withoutConfirmation) }).toThrow(/语义确认不符/u)
+    const artifactFor = (receipt: Record<string, unknown>): DrawingArtifact => {
+      const current = fixture.artifact.pdir.document.semanticConfirmation
+      if (current === undefined) throw new Error('fixture artifact must carry semantic confirmation')
+      return {
+        ...fixture.artifact,
+        pdir: {
+          ...fixture.artifact.pdir,
+          document: {
+            ...fixture.artifact.pdir.document,
+            semanticConfirmation: { ...current, approvalReceiptRef: receiptRef(receipt) },
+          },
+        },
+      }
+    }
+    for (const receipt of [
+      { ...base, caseId: 'another-case' },
+      { ...base, decision: 'rejected' },
+      { ...base, semanticDigest: '0'.repeat(64) },
+      {
+        version: 1,
+        caseId: fixture.pointer.caseId,
+        scope: 'figure-plan',
+        decision: 'approved',
+        reviewer: 'reviewer',
+        reviewedAt: '2026-12-21T00:00:00.000Z',
+        issuer: 'issuer',
+        planDigest: 'a'.repeat(64),
+      },
+    ]) {
+      expect(() => { validate(receipt, receiptRef(receipt), artifactFor(receipt)) }).toThrow(/内容与案件/u)
+    }
   }, 60_000)
 })
 
@@ -1682,6 +1924,7 @@ describe('FigureArtifactImportService validation and recovery', () => {
     await expectPointerFailure((value) => { value['caseId'] = ' case' }, { code: 'RECORD_INVALID' })
     await expectPointerFailure((value) => { value['caseId'] = 1 }, { code: 'RECORD_INVALID' })
     await expectPointerFailure((value) => { value['figureId'] = '../fig' }, { code: 'RECORD_INVALID' })
+    await expectPointerFailure((value) => { value['figureId'] = 'fig:1' }, { code: 'RECORD_INVALID' })
     await expectPointerFailure((value) => { value['figureId'] = 1 }, { code: 'RECORD_INVALID' })
     await expectPointerFailure((value) => { value['figureNumber'] = '1' }, { code: 'RECORD_INVALID' })
     await expectPointerFailure((value) => { value['figureNumber'] = 1.5 }, { code: 'RECORD_INVALID' })
@@ -1720,6 +1963,9 @@ describe('FigureArtifactImportService validation and recovery', () => {
     await writeFile(pointerPath, pointerText)
 
     await expect(importer.importFigureArtifacts(request([], service.createId('operation'))))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(importer.importFigureArtifacts(request(Array.from({ length: 257 }, (_, index) =>
+      `case-output/figure-sources/current/fig${String(index + 1)}.json`))))
       .rejects.toMatchObject({ code: 'RECORD_INVALID' })
     await expect(importer.importFigureArtifacts(request([output.pointers[0]!, output.pointers[0]!])))
       .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
@@ -1829,6 +2075,152 @@ describe('FigureArtifactImportService validation and recovery', () => {
     })
     expect(prepared.status).toBe('prepared')
     expect(prepared.handoff.figures[0]).toMatchObject({ panelSuffix: 'A' })
+  }, 60_000)
+
+  it('rejects an import retry when the pointer metadata changed under the same operation id', async () => {
+    const { context, service, workspace, matterId, projectId } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const operationId = service.createId('operation')
+    await importService(context, workspace).importFigureArtifacts({
+      operationId,
+      matterId,
+      projectId,
+      pointers: [output.pointers[0]!],
+    })
+    const pointerPath = join(output.caseDir, 'figure-sources/current/fig1.json')
+    const pointer = JSON.parse(await readFile(pointerPath, 'utf8')) as Record<string, unknown>
+    await writeFile(pointerPath, JSON.stringify({ ...pointer, deliveryEligible: true }))
+    await expect(importService(context, workspace).importFigureArtifacts({
+      operationId,
+      matterId,
+      projectId,
+      pointers: [output.pointers[0]!],
+    })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  }, 60_000)
+
+  it('rejects duplicate or mismatched existing records and duplicate receipt records', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const resourceTemplate = projection.records.find(state => state.status === 'valid'
+      && state.record.kind === 'case.resource')
+    const revisionTemplate = projection.records.find(state => state.status === 'valid'
+      && state.record.kind === 'case.revision')
+    if (resourceTemplate?.status !== 'valid' || resourceTemplate.record.kind !== 'case.resource'
+      || revisionTemplate?.status !== 'valid' || revisionTemplate.record.kind !== 'case.revision') {
+      throw new Error('fixture must contain resource and revision records')
+    }
+    const resourceId = brandString<ResourceId>(`resource_${'1'.repeat(32)}`)
+    const revisionId = brandString<RevisionId>(`revision_${'2'.repeat(32)}`)
+    const snapshotDigest = brandString<Digest>(`sha256:${'3'.repeat(64)}`)
+    const content = {
+      ref: 'figure-sources/input.json',
+      sha256: '3'.repeat(64),
+      domainType: 'patent.figure.input',
+      mediaType: 'application/json',
+      bytes: new TextEncoder().encode('{}'),
+      text: '{}',
+      resourceId,
+      revisionId,
+      snapshotDigest,
+    }
+    const resourceRecord = (body: typeof resourceTemplate.record.body): PatentCaseProjection['records'][number] => ({
+      ...resourceTemplate,
+      id: brandString<Digest>(`sha256:${'4'.repeat(64)}`),
+      record: { ...resourceTemplate.record, body },
+    }) as PatentCaseProjection['records'][number]
+    const revisionRecord = (body: typeof revisionTemplate.record.body): PatentCaseProjection['records'][number] => ({
+      ...revisionTemplate,
+      id: brandString<Digest>(`sha256:${'5'.repeat(64)}`),
+      record: { ...revisionTemplate.record, body },
+    }) as PatentCaseProjection['records'][number]
+    const matchingResource = {
+      resourceId,
+      scope: 'project' as const,
+      projectId,
+      domainType: 'patent.figure.input',
+      operationId: brandString<OperationId>(`operation_${'6'.repeat(32)}`),
+    }
+    const matchingRevision = {
+      revisionId,
+      resourceId,
+      parentRevisionIds: [],
+      snapshotDigest,
+      mediaType: 'application/json',
+      byteLength: content.bytes.byteLength,
+      domainRecordIds: [],
+    }
+    const verify = (records: PatentCaseProjection['records'][number][]) => verifyExistingContent(
+      { records },
+      projectId,
+      matchingResource.operationId,
+      content,
+    )
+    expect(verify([resourceRecord(matchingResource), revisionRecord(matchingRevision)])).toMatchObject({
+      resourceRecordId: resourceRecord(matchingResource).id,
+      revisionRecordId: revisionRecord(matchingRevision).id,
+    })
+    expect(() => verify([
+      resourceRecord(matchingResource),
+      resourceRecord({ ...matchingResource }),
+    ])).toThrow(/存在多个资源记录/u)
+    expect(() => verify([
+      revisionRecord(matchingRevision),
+      revisionRecord({ ...matchingRevision }),
+    ])).toThrow(/存在多个修订记录/u)
+    expect(() => verify([resourceRecord({ ...matchingResource, projectId: service.createId('project') })]))
+      .toThrow(/与当前导入请求或内容不一致/u)
+    expect(() => verify([resourceRecord({ ...matchingResource, domainType: 'patent.figure.artifact' })]))
+      .toThrow(/与当前导入请求或内容不一致/u)
+    expect(() => verify([resourceRecord({ ...matchingResource, operationId: brandString<OperationId>(`operation_${'7'.repeat(32)}`) })]))
+      .toThrow(/与当前导入请求或内容不一致/u)
+    expect(() => verify([revisionRecord({ ...matchingRevision, snapshotDigest: brandString<Digest>(`sha256:${'8'.repeat(64)}`) })]))
+      .toThrow(/与当前导入内容不一致/u)
+    expect(() => verify([revisionRecord({ ...matchingRevision, byteLength: 99 })]))
+      .toThrow(/与当前导入内容不一致/u)
+
+    const receiptCase = await createCase()
+    const receiptOutput = await buildFigureOutput(receiptCase.workspace, String(receiptCase.matterId))
+    const receiptOp = receiptCase.service.createId('operation')
+    const staged = await importService(receiptCase.context, receiptCase.workspace).importFigureArtifacts({
+      operationId: receiptOp,
+      matterId: receiptCase.matterId,
+      projectId: receiptCase.projectId,
+      pointers: receiptOutput.pointers,
+    })
+    const receipt = staged.figures[0]?.receipt
+    if (receipt === undefined) throw new Error('fixture receipt missing')
+    const receiptProjection = await receiptCase.service.readCaseProjection(
+      receiptCase.workspace,
+      receiptCase.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const original = receiptProjection.records.find(state => state.id === receipt.recordId && state.status === 'valid')
+    if (original?.status !== 'valid' || original.record.kind !== ARTIFACT_RECORD_KIND) throw new Error('receipt record missing')
+    const duplicateStart = await receiptCase.service.beginOperation({
+      operationId: receiptCase.service.createId('operation'),
+      requestDigest: canonicalDigest({ kind: 'duplicate-receipt', receipt }),
+      matterId: receiptCase.matterId,
+      projectId: null,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'case.write',
+    })
+    const duplicateBody = structuredClone(original.record.body as Record<string, unknown>)
+    duplicateBody['operationId'] = duplicateStart.context.operationId
+    duplicateBody['createdAt'] = '2026-12-21T08:00:01.000Z'
+    await receiptCase.writer.putCaseRecord(duplicateStart.context, receiptCase.workspace, {
+      schemaVersion: 1,
+      kind: ARTIFACT_RECORD_KIND,
+      createdAt: '2026-12-21T08:00:01.000Z',
+      producer: producerRecord(duplicateStart.context),
+      body: duplicateBody,
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(importService(receiptCase.context, receiptCase.workspace).importFigureArtifacts({
+      operationId: receiptCase.service.createId('operation'),
+      matterId: receiptCase.matterId,
+      projectId: receiptCase.projectId,
+      pointers: receiptOutput.pointers,
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
   }, 60_000)
 
   it('recovers an import operation after a partial write before candidate registration', async () => {

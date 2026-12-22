@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -852,6 +852,76 @@ describe('ApplicationProjectService', () => {
       producer,
     })
     await expect(invalidUnrelatedProjects.listProjects(invalidUnrelated.matterId)).resolves.toEqual([])
+  })
+
+  it('rejects a project commit when the restriction generation changed before the transaction', async () => {
+    const { service, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const request = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId: service.createId('project'),
+      title: '限制变化项目',
+      applicationType: 'invention' as const,
+    }
+    const realRead = service.readCaseProjection.bind(service)
+    let reads = 0
+    const spy = vi.spyOn(service, 'readCaseProjection').mockImplementation(async (...args) => {
+      reads += 1
+      const projection = await realRead(...args)
+      return reads === 2 ? { ...projection, restrictionGeneration: 1 } : projection
+    })
+    try {
+      await expect(projects.createProject(request)).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('rechecks project uniqueness inside the case write transaction before writing', async () => {
+    const { service, workspace, matterId } = await createCase()
+    const projects = new ApplicationProjectService({ patentCase: service, workspaceRoot: workspace, producer })
+    const projectId = service.createId('project')
+    const firstRequest = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      title: '先创建项目',
+      applicationType: 'invention' as const,
+    }
+    const secondRequest = {
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      title: '后创建项目',
+      applicationType: 'invention' as const,
+    }
+    const reached = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const realBegin = service.beginOperation.bind(service)
+    const spy = vi.spyOn(service, 'beginOperation').mockImplementation(async (request: unknown) => {
+      if (typeof request === 'object' && request !== null && 'operationId' in request
+        && request.operationId === secondRequest.operationId) {
+        reached.resolve(undefined)
+        await release.promise
+      }
+      return realBegin(request)
+    })
+    try {
+      const second = projects.createProject(secondRequest)
+      await reached.promise
+      await expect(projects.createProject(firstRequest)).resolves.toMatchObject({ status: 'created' })
+      release.resolve(undefined)
+      await expect(second).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    } finally {
+      release.resolve(undefined)
+      spy.mockRestore()
+    }
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const records = projection.records.filter(state => state.status === 'valid'
+      && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE)
+    expect(records).toHaveLength(1)
+    expect(await projects.listProjects(matterId)).toHaveLength(1)
   })
 
   it('ignores shared resources and returns unregistered project ids in stable order', async () => {

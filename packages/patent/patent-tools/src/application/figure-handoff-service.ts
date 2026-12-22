@@ -34,7 +34,6 @@ import {
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   FigureHandoffError,
   canonicalJson,
-  parseDrawingArtifactJson,
   validateFigureWorkbenchHandoff,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
@@ -46,6 +45,7 @@ import type {
 import {
   APPLICATION_CASE_READ_OPTIONS,
   assertCaseToolProducer,
+  asRecordInvalidError,
   assertCommitReady,
   findOperationCommit,
   linearCaseCommitHeads,
@@ -53,7 +53,7 @@ import {
 } from './managed-records.ts'
 import { ApplicationProjectService } from './project-service.ts'
 import { resolveFigureCompatibility, type ResolvedFigureCompatibility } from './compatibility-service.ts'
-import { validateImportedFigureContent } from './figure-artifact-content.ts'
+import { validateImportedFigureContent, validateImportedFigureReceipt } from './figure-artifact-content.ts'
 import type { ImportedFigureArtifact } from './figure-artifact-types.ts'
 import {
   buildHandoffRecord,
@@ -254,7 +254,7 @@ async function validateFigureRefs(
     const specification = figure.sources.specification === undefined
       ? undefined
       : await readRevisionText(patentCase, workspaceRoot, matterId, figure.sources.specification.resource)
-    validateImportedFigureContent({
+    const artifactValue = validateImportedFigureContent({
       expected: figure,
       compatibilityCaseId,
       artifactText: artifact,
@@ -263,11 +263,28 @@ async function validateFigureRefs(
       svgText: svg,
       ...(specification === undefined ? {} : { specificationText: specification }),
     })
-    assertFigureReceiptRecord(
-      projection,
-      figure,
-      parseDrawingArtifactJson(artifact).pdir.document.semanticConfirmation?.approvalReceiptRef,
-    )
+    const confirmation = artifactValue.pdir.document.semanticConfirmation
+    assertFigureReceiptRecord(projection, figure, confirmation?.approvalReceiptRef)
+    if (figure.receipt !== undefined && confirmation !== undefined) {
+      const object = await patentCase.readCaseObject(
+        workspaceRoot,
+        matterId,
+        figure.receipt.contentDigest,
+        APPLICATION_CASE_READ_OPTIONS,
+      )
+      let receiptText: string
+      try {
+        receiptText = new TextDecoder('utf-8', { fatal: true }).decode(object.bytes)
+      } catch (error: unknown) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 的审批回执不是有效 UTF-8`, { cause: error })
+      }
+      validateImportedFigureReceipt({
+        artifact: artifactValue,
+        receiptRef: figure.receipt.ref,
+        receiptText,
+        compatibilityCaseId,
+      })
+    }
   }
 }
 
@@ -303,6 +320,7 @@ function assertFigureReceiptRecord(
   if (body['registration'] !== 'evidence'
     || body['artifactName'] !== 'figure_review'
     || body['ref'] !== receipt.ref
+    || body['digest'] !== receipt.ref.slice('figure_review@'.length)
     || body['contentDigest'] !== receipt.contentDigest) {
     throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 的审批回执记录不一致`)
   }
@@ -311,7 +329,6 @@ function assertFigureReceiptRecord(
 function selectProjection(
   projection: PatentCaseProjection,
   projectId: ProjectId,
-  derivedRevisionId: RevisionId,
   operationId: OperationId,
 ): ProjectionSelection {
   const resources = projection.resources.filter(resource =>
@@ -332,17 +349,16 @@ function selectProjection(
   if (head !== undefined) {
     return { resourceId: resource.resourceId, headRevisionId: head.revisionId, parentRevisionIds: [head.revisionId] }
   }
-  const pendingRevision = projection.records.some(state => state.status === 'valid'
+  const definition = resourceDefinition(projection, resource.resourceId)
+  const pendingFromDefinition = projection.records.some(state => state.status === 'valid'
     && state.record.kind === 'case.revision'
-    && state.record.body.revisionId === derivedRevisionId
-    && state.record.body.resourceId === resource.resourceId)
-  const operationDefinition = projection.records.some(state => state.status === 'valid'
-    && state.record.kind === 'case.resource'
     && state.record.body.resourceId === resource.resourceId
-    && state.record.body.operationId === operationId)
-  if (!pendingRevision && !operationDefinition) {
+    && state.record.body.revisionId === projectionRevisionIdFor(definition.operationId))
+  if (definition.operationId !== operationId && !pendingFromDefinition) {
     throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '项目图面投影存在未完成的资源定义')
   }
+  // An uncommitted resource definition left by a failed handoff has no readable
+  // head; reuse its stable identity so a fresh operation can publish the first version.
   return { resourceId: resource.resourceId, headRevisionId: undefined, parentRevisionIds: [] }
 }
 
@@ -490,7 +506,7 @@ export class FigureHandoffService {
       return this.replayExistingCommit(initialProjection, initialCommit, request, requestDigest)
     }
     const projectionRevisionId = projectionRevisionIdFor(request.operationId)
-    const initialSelection = selectProjection(initialProjection, request.projectId, projectionRevisionId, request.operationId)
+    const initialSelection = selectProjection(initialProjection, request.projectId, request.operationId)
     expectedRevisionCheck(initialSelection, request.expectedProjectionRevisionId)
     const initialProjectionResourceId = initialSelection.resourceId
       ?? projectionResourceIdFor(request.matterId, request.projectId)
@@ -628,7 +644,7 @@ export class FigureHandoffService {
     if (projection.restrictionGeneration !== restrictionGeneration) {
       throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续准备旧代次的交接')
     }
-    const selection = selectProjection(projection, request.projectId, projectionRevisionId, request.operationId)
+    const selection = selectProjection(projection, request.projectId, request.operationId)
     expectedRevisionCheck(selection, request.expectedProjectionRevisionId)
     const projectionResourceId = selection.resourceId ?? projectionResourceIdFor(request.matterId, request.projectId)
     const project = await new ApplicationProjectService({
@@ -699,7 +715,13 @@ export class FigureHandoffService {
     const handoffs: Array<{ readonly id: Digest; readonly handoff: ReturnType<typeof validateFigureWorkbenchHandoff> }> = []
     for (const state of projection.records) {
       if (state.status !== 'valid' || state.record.kind !== FIGURE_HANDOFF_RECORD_TYPE || !referenced.has(state.id)) continue
-      handoffs.push({ id: state.id as Digest, handoff: validateFigureWorkbenchHandoff(state.record.body) })
+      let handoff: ReturnType<typeof validateFigureWorkbenchHandoff>
+      try {
+        handoff = validateFigureWorkbenchHandoff(state.record.body)
+      } catch (error: unknown) {
+        return asRecordInvalidError(error)
+      }
+      handoffs.push({ id: state.id as Digest, handoff })
     }
     if (handoffs.length !== 1) {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '操作已提交但不是唯一一份附图交接')

@@ -2,10 +2,17 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { APPLICATION_PROJECT_RECORD_TYPE, validateApplicationProject } from '@deepseek-ai/dsh-patent-core'
+import type { PatentCaseProjection } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { CaseId, FigureCaseSnapshot, MatterId, ProjectId, ProjectRef } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { WorkbenchReadError } from './errors.ts'
+import { errorMessage } from './validation.ts'
+import { committedCaseRecords } from './managed-commit-index.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
-import { ManagedWorkbenchCaseReader, type ManagedWorkbenchCaseReaderOptions } from './managed-case-source.ts'
+import {
+  ManagedWorkbenchCaseReader,
+  managedCaseError,
+  type ManagedWorkbenchCaseReaderOptions,
+} from './managed-case-source.ts'
 import type {
   FigureCoverageMatrixResult,
   FigureVersionReviewResult,
@@ -67,35 +74,36 @@ export class ManagedWorkbenchProjectReader {
     if (!MATTER_ID_PATTERN.test(matterId)) {
       throw new WorkbenchReadError('INVALID_CASE_ID', `项目列表的 MatterId 不合法：${matterId}`)
     }
-    const projection = await this.options.patentCase.readCaseProjection(
-      this.options.workspaceRoot,
-      brandString<MatterId>(matterId),
-      MANAGED_CASE_READ_OPTIONS,
-    )
-    const readyCommitIds = new Set(projection.commits
-      .filter(commit => commit.status === 'ready')
-      .map(commit => String(commit.recordId)))
-    const committedResources = new Set<string>()
-    const committedRecords = new Set<string>()
-    for (const state of projection.records) {
-      if (state.status !== 'valid' || state.record.kind !== 'case.commit' || !readyCommitIds.has(state.id)) continue
-      for (const revision of state.record.body.revisions) committedResources.add(String(revision.resourceId))
-      for (const ref of state.record.body.recordRefs) committedRecords.add(String(ref))
+    let projection: PatentCaseProjection
+    try {
+      projection = await this.options.patentCase.readCaseProjection(
+        this.options.workspaceRoot,
+        brandString<MatterId>(matterId),
+        MANAGED_CASE_READ_OPTIONS,
+      )
+    } catch (error: unknown) {
+      throw managedCaseError(error, 'CASE_NOT_FOUND')
     }
+    const committed = committedCaseRecords(projection)
     const projectIds = new Set<string>()
     for (const state of projection.records) {
       if (state.status !== 'valid' || state.record.kind !== 'case.resource') continue
       const body = state.record.body
       if (body.scope === 'project' && body.domainType === 'patent.figure.workbench'
-        && committedResources.has(String(body.resourceId))) {
+        && committed.resourceIds.has(String(body.resourceId))) {
         projectIds.add(String(body.projectId))
       }
     }
     const metadata = new Map<string, ReturnType<typeof validateApplicationProject>>()
     for (const state of projection.records) {
       if (state.status !== 'valid' || state.record.kind !== APPLICATION_PROJECT_RECORD_TYPE
-        || !committedRecords.has(state.id)) continue
-      const project = validateApplicationProject(state.record.body)
+        || !committed.recordIds.has(state.id)) continue
+      let project: ReturnType<typeof validateApplicationProject>
+      try {
+        project = validateApplicationProject(state.record.body)
+      } catch (error: unknown) {
+        throw new WorkbenchReadError('ARTIFACT_UNREADABLE', errorMessage(error))
+      }
       metadata.set(String(project.projectId), project)
     }
     return [...projectIds].sort().map((projectId) => {

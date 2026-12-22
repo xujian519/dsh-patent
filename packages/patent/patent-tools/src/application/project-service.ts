@@ -151,6 +151,23 @@ function unregisteredProjectIdsOf(projection: PatentCaseProjection): readonly Pr
   return [...unregistered.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, id]) => id)
 }
 
+function projectCommitState(
+  projection: PatentCaseProjection,
+  request: CreateApplicationProjectRequest,
+  mode: 'create' | 'adopted',
+): ProjectRecord | undefined {
+  const existing = findProjectRecord(projection, request.projectId)
+  const isAdoptedReference = unregisteredProjectIdsOf(projection)
+    .some(id => String(id) === String(request.projectId))
+  if (mode === 'adopted' && !isAdoptedReference && existing === undefined) {
+    throw new PatentCaseProtocolError('REFERENCE_MISSING', `项目 ${String(request.projectId)} 尚未在案件资源中出现`)
+  }
+  if (mode === 'create' && existing === undefined && isAdoptedReference) {
+    throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `项目 ${String(request.projectId)} 已有接管资源，请使用 registerAdoptedProject`)
+  }
+  return existing
+}
+
 /**
  * Per-call managed application-project service.
  *
@@ -245,17 +262,7 @@ export class ApplicationProjectService {
     })
     const project = validateProjectInput(request, requestDigest)
     const projection = await this.projection(request.matterId)
-    const heads = linearCaseCommitHeads(projection)
-    const existing = findProjectRecord(projection, request.projectId)
-    const unregistered = unregisteredProjectIdsOf(projection)
-    const isAdoptedReference = unregistered.some(id => String(id) === String(request.projectId))
-    if (mode === 'adopted' && !isAdoptedReference && existing === undefined) {
-      throw new PatentCaseProtocolError('REFERENCE_MISSING', `项目 ${String(request.projectId)} 尚未在案件资源中出现`)
-    }
-    if (mode === 'create' && existing === undefined && isAdoptedReference) {
-      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `项目 ${String(request.projectId)} 已有接管资源，请使用 registerAdoptedProject`)
-    }
-
+    projectCommitState(projection, request, mode)
     const started = await this.patentCase.beginOperation({
       operationId: request.operationId,
       requestDigest,
@@ -265,57 +272,64 @@ export class ApplicationProjectService {
       restrictionGeneration: projection.restrictionGeneration,
       action: mode === 'create' ? 'application.project.create' : 'application.project.adopt',
     })
-    const existingCommit = findOperationCommit(projection, request.operationId)
-    if (existingCommit !== undefined) {
-      if (existing !== undefined && (existingCommit.revisions.length !== 0
-        || existingCommit.recordRefs.length !== 1
-        || String(existingCommit.recordRefs[0]) !== String(existing.id))) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
-      }
-      assertCommitReady(existingCommit, request.operationId)
-      if (existing === undefined) {
-        throw new PatentCaseProtocolError('RECORD_INVALID', '重放的项目操作已提交，但案件缺少项目元数据')
-      }
-      if (canonicalDigest(existing.project) !== canonicalDigest(project)) {
-        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项项目请求`)
-      }
-      return { status: 'replayed', project: existing.project, commitId: existingCommit.id }
-    }
-    if (started.status === 'replayed' && await this.patentCase.readOperationResult(started.context) !== undefined) {
-      throw new PatentCaseProtocolError('RECORD_INVALID', '重放的项目操作已有结果，但案件缺少对应提交')
-    }
-    if (existing !== undefined) {
-      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `项目 ${String(request.projectId)} 已存在`)
-    }
-
-    const createdAt = new Date().toISOString()
     const writer = createCaseHostWriter(this.patentCase)
-    const record = {
-      schemaVersion: 1 as const,
-      kind: APPLICATION_PROJECT_RECORD_TYPE,
-      createdAt,
-      requires: [APPLICATION_PROJECT_CAPABILITY],
-      producer: serviceProducer(started.context, this.producer),
-      body: project,
-    }
-    const written = await writer.putCaseRecord(started.context, this.workspaceRoot, record, APPLICATION_CASE_READ_OPTIONS)
-    const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: 'case.commit',
-      createdAt,
-      producer: serviceProducer(started.context, this.producer),
-      body: {
-        operationId: request.operationId,
-        parentCommitIds: [...heads],
-        revisions: [],
-        recordRefs: [written.digest],
-        restrictionGeneration: projection.restrictionGeneration,
-      },
-    }, APPLICATION_CASE_READ_OPTIONS)
-    return {
-      status: mode === 'create' ? 'created' : 'backfilled',
-      project,
-      commitId: commit.digest,
-    }
+    return writer.withCaseWriteTransaction(started.context, this.workspaceRoot, async () => {
+      const current = await this.projection(request.matterId)
+      if (current.restrictionGeneration !== started.context.restrictionGeneration) {
+        throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续提交旧代次的项目记录')
+      }
+      const existing = projectCommitState(current, request, mode)
+      const existingCommit = findOperationCommit(current, request.operationId)
+      if (existingCommit !== undefined) {
+        if (existing !== undefined && (existingCommit.revisions.length !== 0
+          || existingCommit.recordRefs.length !== 1
+          || String(existingCommit.recordRefs[0]) !== String(existing.id))) {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
+        }
+        assertCommitReady(existingCommit, request.operationId)
+        if (existing === undefined) {
+          throw new PatentCaseProtocolError('RECORD_INVALID', '重放的项目操作已提交，但案件缺少项目元数据')
+        }
+        if (canonicalDigest(existing.project) !== canonicalDigest(project)) {
+          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项项目请求`)
+        }
+        return { status: 'replayed', project: existing.project, commitId: existingCommit.id }
+      }
+      if (started.status === 'replayed' && await this.patentCase.readOperationResult(started.context) !== undefined) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '重放的项目操作已有结果，但案件缺少对应提交')
+      }
+      if (existing !== undefined) {
+        throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `项目 ${String(request.projectId)} 已存在`)
+      }
+      const heads = linearCaseCommitHeads(current)
+      const createdAt = new Date().toISOString()
+      const record = {
+        schemaVersion: 1 as const,
+        kind: APPLICATION_PROJECT_RECORD_TYPE,
+        createdAt,
+        requires: [APPLICATION_PROJECT_CAPABILITY],
+        producer: serviceProducer(started.context, this.producer),
+        body: project,
+      }
+      const written = await writer.putCaseRecord(started.context, this.workspaceRoot, record, APPLICATION_CASE_READ_OPTIONS)
+      const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.commit',
+        createdAt,
+        producer: serviceProducer(started.context, this.producer),
+        body: {
+          operationId: request.operationId,
+          parentCommitIds: [...heads],
+          revisions: [],
+          recordRefs: [written.digest],
+          restrictionGeneration: current.restrictionGeneration,
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+      return {
+        status: mode === 'create' ? 'created' : 'backfilled',
+        project,
+        commitId: commit.digest,
+      }
+    })
   }
 }

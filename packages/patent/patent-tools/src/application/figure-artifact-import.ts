@@ -15,10 +15,8 @@ import type {
   CandidateId,
   Digest,
   MatterId,
-  OperationContext,
   OperationId,
   ProjectId,
-  RecordProducer,
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
@@ -27,16 +25,15 @@ import {
   PatentCaseProtocolError,
   canonicalDigest,
   contentDigest,
-  type PatentCaseProjection,
 } from '@deepseek-ai/dsh-patent-case/protocol'
-import { ARTIFACT_RECORD_KIND, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   FigureHandoffError,
   isJsonRecord,
-  parseDrawingArtifactJson,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type { DrawingArtifact } from '@deepseek-ai/dsh-patent-core'
 import type {
   FigureSourceCurrentPointer,
   FigureSourcePointerRef,
@@ -44,7 +41,16 @@ import type {
 import { APPLICATION_CASE_READ_OPTIONS, assertCaseToolProducer, serviceProducer } from './managed-records.ts'
 import { ApplicationProjectService } from './project-service.ts'
 import { resolveFigureCompatibility } from './compatibility-service.ts'
-import { validateImportedFigureContent } from './figure-artifact-content.ts'
+import { validateImportedFigureContent, validateImportedFigureReceipt } from './figure-artifact-content.ts'
+import {
+  buildImportedFigures,
+  contentsOf,
+  locateExistingContent,
+  writeLocatedContent,
+  type PlannedContent,
+  type PlannedFigure,
+  type PlannedReceipt,
+} from './figure-artifact-import-records.ts'
 import type { ImportedFigureArtifact, ImportedFigureSource } from './figure-artifact-types.ts'
 import { figureWorkspacePathSegments, readWorkspaceFigureFile } from './figure-workspace-file.ts'
 
@@ -90,6 +96,8 @@ type FigureSlot = keyof typeof FIGURE_DOMAIN_TYPES
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u
 const ARTIFACT_REF_PATTERN = /^drawing_artifact@[0-9a-f]{64}$/u
 const PANEL_SUFFIX_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/u
+/** Maximum number of workspace current pointers accepted by one import operation. */
+const MAX_IMPORT_POINTERS = 256
 
 const SOURCE_MEDIA_TYPES: Readonly<Record<FigureSlot, string>> = {
   artifact: 'application/json',
@@ -97,49 +105,6 @@ const SOURCE_MEDIA_TYPES: Readonly<Record<FigureSlot, string>> = {
   geometry: 'application/json',
   svg: 'image/svg+xml',
   specification: 'text/plain',
-}
-
-interface PlannedContent {
-  readonly ref: string
-  readonly sha256?: string
-  readonly domainType: string
-  readonly mediaType: string
-  readonly bytes: Uint8Array
-  readonly text: string
-  readonly resourceId: ResourceId
-  readonly revisionId: RevisionId
-  readonly snapshotDigest: Digest
-}
-
-interface PlannedReceipt {
-  readonly ref: string
-  readonly digest: string
-  readonly contentDigest: Digest
-  readonly bytes: Uint8Array
-  readonly text: string
-}
-
-interface PlannedFigure {
-  readonly pointerPath: string
-  readonly figureId: FigureId
-  readonly figureNumber: number
-  readonly panelSuffix?: string
-  readonly deliveryEligible?: boolean
-  readonly artifactRef: string
-  readonly artifactDigest: string
-  readonly artifact: PlannedContent
-  readonly input: PlannedContent
-  readonly geometry: PlannedContent
-  readonly svg: PlannedContent
-  readonly specification?: PlannedContent
-  readonly receipt?: PlannedReceipt
-}
-
-interface LocatedContent {
-  readonly content: PlannedContent
-  readonly resourceRecordId?: Digest
-  readonly revisionRecordId?: Digest
-  readonly createdAt?: string
 }
 
 function derivedId(kind: 'resource' | 'revision', seed: string): string {
@@ -154,12 +119,8 @@ function revisionIdFor(operationId: OperationId, pointerPath: string, slot: Figu
   return brandString<RevisionId>(derivedId('revision', `patent.figure.import\0${String(operationId)}\0${pointerPath}\0${slot}\0revision`))
 }
 
-function contentsOf(plan: PlannedFigure): readonly PlannedContent[] {
-  return [plan.artifact, plan.input, plan.geometry, plan.svg, ...(plan.specification === undefined ? [] : [plan.specification])]
-}
-
 function isSafeFigureId(value: string): boolean {
-  return /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u.test(value)
+  return /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u.test(value)
 }
 
 function parsePointerSource(
@@ -342,7 +303,7 @@ async function readFigurePlan(
       ...(specification === undefined ? {} : { specification: sourceRef(specification) }),
     },
   }
-  validateImportedFigureContent({
+  const artifact = validateImportedFigureContent({
     expected: figure,
     compatibilityCaseId,
     artifactText: artifactFile.text,
@@ -351,10 +312,13 @@ async function readFigurePlan(
     svgText: svg.text,
     ...(specification === undefined ? {} : { specificationText: specification.text }),
   })
-  const receiptRef = parseDrawingArtifactJson(artifactFile.text).pdir.document.semanticConfirmation?.approvalReceiptRef
-  const receipt = receiptRef === undefined
-    ? undefined
-    : await readFigureReceiptPlan(workspaceRoot, sourceRootParts, receiptRef)
+  const receipt = await readPlannedFigureReceipt(
+    workspaceRoot,
+    sourceRootParts,
+    artifact.pdir.document.semanticConfirmation?.approvalReceiptRef,
+    artifact,
+    compatibilityCaseId,
+  )
   return {
     pointerPath,
     figureId: figure.figureId,
@@ -370,6 +334,24 @@ async function readFigurePlan(
     ...(specification === undefined ? {} : { specification }),
     ...(receipt === undefined ? {} : { receipt }),
   }
+}
+
+async function readPlannedFigureReceipt(
+  workspaceRoot: string,
+  sourceRootParts: readonly string[],
+  receiptRef: string | undefined,
+  artifact: DrawingArtifact,
+  compatibilityCaseId: string,
+): Promise<PlannedReceipt | undefined> {
+  if (receiptRef === undefined) return undefined
+  const receipt = await readFigureReceiptPlan(workspaceRoot, sourceRootParts, receiptRef)
+  validateImportedFigureReceipt({
+    artifact,
+    receiptRef: receipt.ref,
+    receiptText: receipt.text,
+    compatibilityCaseId,
+  })
+  return receipt
 }
 
 async function readFigureReceiptPlan(
@@ -392,55 +374,12 @@ async function readFigureReceiptPlan(
   }
 }
 
-type ValidRecordState = Extract<PatentCaseProjection['records'][number], { readonly status: 'valid' }>
-interface FoundResourceRecord {
-  readonly id: Digest
-  readonly createdAt: string
-  readonly body: Extract<ValidRecordState['record'], { readonly kind: 'case.resource' }>['body']
-}
-interface FoundRevisionRecord {
-  readonly id: Digest
-  readonly createdAt: string
-  readonly body: Extract<ValidRecordState['record'], { readonly kind: 'case.revision' }>['body']
-}
-
-function validResourceRecords(projection: PatentCaseProjection, resourceId: ResourceId): readonly FoundResourceRecord[] {
-  const records: FoundResourceRecord[] = []
-  for (const state of projection.records) {
-    if (state.status !== 'valid' || state.record.kind !== 'case.resource') continue
-    if (state.record.body.resourceId !== resourceId) continue
-    records.push({ id: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body })
-  }
-  return records
-}
-
-function validRevisionRecords(projection: PatentCaseProjection, revisionId: RevisionId): readonly FoundRevisionRecord[] {
-  const records: FoundRevisionRecord[] = []
-  for (const state of projection.records) {
-    if (state.status !== 'valid' || state.record.kind !== 'case.revision') continue
-    if (state.record.body.revisionId !== revisionId) continue
-    records.push({ id: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body })
-  }
-  return records
-}
-
-function verifyExistingContent(
-  projection: PatentCaseProjection,
-  content: PlannedContent,
-): { readonly resourceRecordId?: Digest; readonly revisionRecordId?: Digest; readonly createdAt?: string } {
-  const resource = validResourceRecords(projection, content.resourceId)[0]
-  const revision = validRevisionRecords(projection, content.revisionId)[0]
-  const existing = resource ?? revision
-  return {
-    ...(resource === undefined ? {} : { resourceRecordId: resource.id }),
-    ...(revision === undefined ? {} : { revisionRecordId: revision.id }),
-    ...(existing === undefined ? {} : { createdAt: existing.createdAt }),
-  }
-}
-
 function normalizeImportPointers(pointers: readonly string[]): readonly string[] {
   if (pointers.length === 0) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '附图导入至少需要一个当前指针')
+  }
+  if (pointers.length > MAX_IMPORT_POINTERS) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `附图导入最多接受 ${String(MAX_IMPORT_POINTERS)} 个当前指针`)
   }
   const normalized = pointers.map(path => figureWorkspacePathSegments(path, '附图当前指针路径').join('/')).sort()
   if (new Set(normalized).size !== normalized.length) {
@@ -471,171 +410,6 @@ async function readImportPlans(
     figureKeys.add(key)
   }
   return plans
-}
-
-function locateExistingContent(projection: PatentCaseProjection, plans: readonly PlannedFigure[]): LocatedContent[] {
-  const located: LocatedContent[] = []
-  for (const plan of plans) {
-    for (const content of contentsOf(plan)) {
-      located.push({ content, ...verifyExistingContent(projection, content) })
-    }
-  }
-  return located
-}
-
-interface WrittenLocatedContent {
-  readonly recordDigests: ReadonlySet<Digest>
-  readonly receiptRecordIds: ReadonlyMap<string, Digest>
-}
-
-function findExistingReceiptRecord(
-  projection: PatentCaseProjection,
-  receipt: PlannedReceipt,
-): { readonly id: Digest; readonly createdAt: string } | undefined {
-  let found: { readonly id: Digest; readonly createdAt: string } | undefined
-  for (const state of projection.records) {
-    if (state.status !== 'valid' || state.record.kind !== ARTIFACT_RECORD_KIND) continue
-    const body = state.record.body
-    if (body['artifactName'] !== 'figure_review' || body['ref'] !== receipt.ref
-      || body['contentDigest'] !== receipt.contentDigest) continue
-    if (found !== undefined) {
-      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `附图审批回执 ${receipt.ref} 已存在多条制品记录`)
-    }
-    found = { id: brandString<Digest>(state.id), createdAt: state.record.createdAt }
-  }
-  return found
-}
-
-async function writeLocatedContent(input: {
-  readonly writer: CaseHostWriter
-  readonly context: OperationContext
-  readonly workspaceRoot: string
-  readonly projectId: ProjectId
-  readonly operationId: OperationId
-  readonly createdAt: string
-  readonly producer: RecordProducer
-  readonly projection: PatentCaseProjection
-  readonly located: readonly LocatedContent[]
-  readonly plans: readonly PlannedFigure[]
-}): Promise<WrittenLocatedContent> {
-  const recordDigests = new Set<Digest>()
-  const receiptRecordIds = new Map<string, Digest>()
-  for (const item of input.located) {
-    if (item.resourceRecordId === undefined) {
-      await input.writer.putCaseObject(input.context, input.workspaceRoot, item.content.bytes)
-      const writtenResource = await input.writer.putCaseRecord(input.context, input.workspaceRoot, {
-        schemaVersion: 1,
-        kind: 'case.resource',
-        createdAt: input.createdAt,
-        producer: input.producer,
-        body: {
-          resourceId: item.content.resourceId,
-          scope: 'project',
-          projectId: input.projectId,
-          domainType: item.content.domainType,
-          operationId: input.operationId,
-        },
-      }, APPLICATION_CASE_READ_OPTIONS)
-      recordDigests.add(writtenResource.digest)
-    } else {
-      recordDigests.add(item.resourceRecordId)
-    }
-    if (item.revisionRecordId === undefined) {
-      const writtenRevision = await input.writer.putCaseRecord(input.context, input.workspaceRoot, {
-        schemaVersion: 1,
-        kind: 'case.revision',
-        createdAt: input.createdAt,
-        producer: input.producer,
-        body: {
-          revisionId: item.content.revisionId,
-          resourceId: item.content.resourceId,
-          parentRevisionIds: [],
-          snapshotDigest: item.content.snapshotDigest,
-          mediaType: item.content.mediaType,
-          byteLength: item.content.bytes.byteLength,
-          domainRecordIds: [],
-        },
-      }, APPLICATION_CASE_READ_OPTIONS)
-      recordDigests.add(writtenRevision.digest)
-    } else {
-      recordDigests.add(item.revisionRecordId)
-    }
-  }
-  const receipts = new Map<string, PlannedReceipt>()
-  for (const plan of input.plans) {
-    if (plan.receipt !== undefined) receipts.set(plan.receipt.ref, plan.receipt)
-  }
-  for (const receipt of receipts.values()) {
-    const existing = findExistingReceiptRecord(input.projection, receipt)
-    if (existing !== undefined) {
-      receiptRecordIds.set(receipt.ref, existing.id)
-      recordDigests.add(existing.id)
-      continue
-    }
-    await input.writer.putCaseObject(input.context, input.workspaceRoot, receipt.bytes)
-    const written = await input.writer.putCaseRecord(input.context, input.workspaceRoot, {
-      schemaVersion: 1,
-      kind: ARTIFACT_RECORD_KIND,
-      createdAt: input.createdAt,
-      producer: input.producer,
-      body: {
-        registration: 'evidence',
-        artifactName: 'figure_review',
-        ref: receipt.ref,
-        digest: receipt.digest,
-        contentDigest: receipt.contentDigest,
-        bytes: receipt.bytes.byteLength,
-        mediaType: 'application/json',
-        operationId: input.operationId,
-        createdAt: input.createdAt,
-      },
-    }, APPLICATION_CASE_READ_OPTIONS)
-    receiptRecordIds.set(receipt.ref, written.digest)
-    recordDigests.add(written.digest)
-  }
-  return { recordDigests, receiptRecordIds }
-}
-
-function buildImportedFigures(
-  plans: readonly PlannedFigure[],
-  receiptRecordIds: ReadonlyMap<string, Digest>,
-): readonly ImportedFigureArtifact[] {
-  return plans.map((plan): ImportedFigureArtifact => {
-    const source = (item: PlannedContent): ImportedFigureSource => ({
-      ref: item.ref,
-      sha256: item.sha256 as string,
-      resource: { resourceId: item.resourceId, revisionId: item.revisionId, snapshotDigest: item.snapshotDigest },
-    })
-    const receipt = plan.receipt
-    return {
-      figureId: plan.figureId,
-      figureNumber: plan.figureNumber,
-      ...(plan.panelSuffix === undefined ? {} : { panelSuffix: plan.panelSuffix }),
-      ...(plan.deliveryEligible === undefined ? {} : { deliveryEligible: plan.deliveryEligible }),
-      artifactRef: plan.artifactRef,
-      artifactDigest: plan.artifactDigest,
-      artifact: {
-        resourceId: plan.artifact.resourceId,
-        revisionId: plan.artifact.revisionId,
-        snapshotDigest: plan.artifact.snapshotDigest,
-      },
-      sources: {
-        input: source(plan.input),
-        geometry: source(plan.geometry),
-        svg: source(plan.svg),
-        ...(plan.specification === undefined ? {} : { specification: source(plan.specification) }),
-      },
-      ...(receipt === undefined
-        ? {}
-        : {
-          receipt: {
-            ref: receipt.ref,
-            contentDigest: receipt.contentDigest,
-            recordId: receiptRecordIds.get(receipt.ref) as Digest,
-          },
-        }),
-    }
-  })
 }
 
 /**
@@ -707,6 +481,21 @@ export class FigureArtifactImportService {
       projectId: request.projectId,
       legacyCaseId: compatibility.compatibility.legacyCaseId,
       pointers,
+      contents: plans.map(plan => ({
+        pointerPath: plan.pointerPath,
+        figureId: plan.figureId,
+        figureNumber: plan.figureNumber,
+        panelSuffix: plan.panelSuffix ?? null,
+        deliveryEligible: plan.deliveryEligible ?? null,
+        artifactRef: plan.artifactRef,
+        artifactDigest: plan.artifactDigest,
+        artifact: plan.artifact.snapshotDigest,
+        input: plan.input.snapshotDigest,
+        geometry: plan.geometry.snapshotDigest,
+        svg: plan.svg.snapshotDigest,
+        ...(plan.specification === undefined ? {} : { specification: plan.specification.snapshotDigest }),
+        ...(plan.receipt === undefined ? {} : { receipt: plan.receipt.contentDigest }),
+      })),
     })
     const baseRevisions = [...new Set(plans.flatMap(plan => contentsOf(plan).map(content => content.resourceId)))]
       .map(resourceId => ({ resourceId, revisionId: null }))
@@ -737,7 +526,7 @@ export class FigureArtifactImportService {
       if (currentCompatibility.compatibility.legacyCaseId !== compatibility.compatibility.legacyCaseId) {
         throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '案件兼容身份已变化，不能继续重放该导入操作')
       }
-      const located = locateExistingContent(currentProjection, plans)
+      const located = locateExistingContent(currentProjection, plans, request.projectId, request.operationId)
       const existingCreatedAt = located.find(item => item.createdAt !== undefined)?.createdAt
       const createdAt = existingCreatedAt ?? this.now().toISOString()
       const producer = serviceProducer(started.context, this.producer)

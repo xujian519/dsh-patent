@@ -37,11 +37,11 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 
 服务监听最终路由和提供方选择之后的终端 llm/request-admission 事件。Agent 请求、上下文压缩、会话标题生成、携带在线绑定会话 ID 的直接调用以及提供方重试都会读取当前案件投影。绑定会话按“携带整个案件”保守处理：评估时提供全部当前资源 ID 和修订媒体类型。model.call 会把对话用途或明确辅助用途与 conversation、精确用途字符串、本地或远端分类、提供方 ID 和提供方/模型路由进行匹配。
 
-拒绝会在适配器分派前返回不可重试的 REQUEST_BLOCKED。缺少案件服务、绑定无效、限制记录存在安全问题以及案件状态变化或不可读时均失败关闭。DeepSeek 适配器会在请求级文件上传重试和过期文件重试前调用同一个准入回调；没有内部重试的适配器无需增加检查。
+拒绝会在适配器分派前返回不可重试的 REQUEST_BLOCKED。委托子会话的在线父链若解析到已绑定会话，则在模型、联网与工具准入中继承该绑定。缺少案件服务、绑定无效、限制记录存在安全问题以及案件状态变化或不可读时均失败关闭。DeepSeek 适配器会在请求级文件上传重试和过期文件重试前调用同一个准入回调；没有内部重试的适配器无需增加检查。
 
 已适配的专利工具在自身模型或联网动作前调用 assertOperationAllowed({ context, workspaceRoot, request })。该方法通过 ctx.patentCase.readOperationResult 验证宿主签发的 OperationContext，要求当前限制代次与上下文代次一致，并评估明确提供的维度或整个案件的默认维度。registerManagedTool(name) 声明一个受信任的已适配工具，其释放函数会撤销声明。
 
-对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。绑定核对、受管操作解析与模型准入会按 `APPLICATION_CASE_CAPABILITIES` 读取投影，使项目、兼容身份与交接提交仍可遍历。
+对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度；仅带 `caseId` 的已适配工具选择共享 `patent.figure.workbench` 投影，只有在项目投影时报告 `REFERENCE_MISSING`。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。绑定核对、受管操作解析与模型准入会按 `APPLICATION_CASE_CAPABILITIES` 读取投影，使项目、兼容身份与交接提交仍可遍历。
 
 `registerManagedCoordinationTool(name)` 与 `registerManagedPureComputeTool(name)` 声明已审计、无需 `CaseToolScope` 即可在已绑定或受管会话中运行的工具。编排类声明用于只接触设备侧编排状态的工具；纯计算类声明用于不读写案件、不发起模型请求的确定性工具。两者都拒绝内置文件、联网和交互工具以及三类受管目录中的重复名称，返回释放函数，并继续经过同一模型请求准入与工具执行链。`registerManagedTool(name)` 仍用于通过案件作用域读写案件内容的工具。
 

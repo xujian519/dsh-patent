@@ -305,6 +305,7 @@ describe('CaseList and PdirTree branches', () => {
 
     const view = renderList({ projectsLoading: true })
     expect(screen.getByText(zh['projects.heading'])).toBeTruthy()
+    expect(screen.queryByText(zh['cases.empty'])).toBeNull()
     view.rerender(<CaseList
       cases={[]}
       summary={undefined}
@@ -393,6 +394,7 @@ describe('CaseList and PdirTree branches', () => {
       projectsError: { code: 'NETWORK', message: 'offline' },
     })
     expect(screen.getByText(zh['projects.heading'])).toBeTruthy()
+    expect(failed.queryByText(zh['cases.empty'])).toBeNull()
     expect(failed.getByTestId('projects-error').textContent).toContain(zh['error.network'])
     fireEvent.click(failed.getByRole('button', { name: zh['common.retry'] }))
     expect(onRetryProjects).toHaveBeenCalledTimes(2)

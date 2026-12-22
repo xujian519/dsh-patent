@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -727,4 +727,56 @@ describe('FigureCompatibilityService', () => {
       code: 'LEGACY_CASE_ID_CONFLICT',
     }))
   })
+
+  it('rejects restriction or compatibility changes observed inside the case transaction', async () => {
+    const restrictionCase = await createCase()
+    const restricted = compatibilityService(restrictionCase.service, restrictionCase.workspace)
+    const realRestrictionRead = restrictionCase.service.readCaseProjection.bind(restrictionCase.service)
+    let restrictionReads = 0
+    const restrictionSpy = vi.spyOn(restrictionCase.service, 'readCaseProjection')
+      .mockImplementation(async (...args) => {
+        restrictionReads += 1
+        const projection = await realRestrictionRead(...args)
+        return restrictionReads === 2 ? { ...projection, restrictionGeneration: 1 } : projection
+      })
+    try {
+      await expect(restricted.ensureFigureCompatibility({
+        operationId: restrictionCase.service.createId('operation'),
+        matterId: restrictionCase.matterId,
+      })).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    } finally {
+      restrictionSpy.mockRestore()
+    }
+
+    const source = await createCase()
+    const foreign = await compatibilityService(source.service, source.workspace).ensureFigureCompatibility({
+      operationId: source.service.createId('operation'),
+      matterId: source.matterId,
+      legacyCaseId: 'foreign-case',
+    })
+    expect(foreign.compatibility.legacyCaseId).toBe('foreign-case')
+    const sourceProjection = await source.service.readCaseProjection(
+      source.workspace,
+      source.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
+    const target = await createCase()
+    const targetService = compatibilityService(target.service, target.workspace)
+    const realTargetRead = target.service.readCaseProjection.bind(target.service)
+    let targetReads = 0
+    const targetSpy = vi.spyOn(target.service, 'readCaseProjection').mockImplementation(async (...args) => {
+      targetReads += 1
+      const projection = await realTargetRead(...args)
+      return targetReads === 2 ? sourceProjection : projection
+    })
+    try {
+      await expect(targetService.ensureFigureCompatibility({
+        operationId: target.service.createId('operation'),
+        matterId: target.matterId,
+      })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+    } finally {
+      targetSpy.mockRestore()
+    }
+  })
+
 })

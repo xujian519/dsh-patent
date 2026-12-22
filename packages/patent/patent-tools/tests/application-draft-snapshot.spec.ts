@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -184,10 +184,12 @@ function draftFileStats(options: {
   readonly symbolicLink?: boolean
   readonly dev?: number
   readonly ino?: number
+  readonly size?: number
 } = {}): DraftFileStats {
   return {
     dev: options.dev ?? 1,
     ino: options.ino ?? 1,
+    ...(options.size === undefined ? {} : { size: options.size }),
     isFile: () => options.file ?? true,
     isDirectory: () => options.directory ?? false,
     isSymbolicLink: () => options.symbolicLink ?? false,
@@ -201,6 +203,7 @@ interface DraftReadFailureScenario {
   readonly afterCanonical?: string
   readonly pathStats?: DraftFileStats
   readonly handleStats?: DraftFileStats
+  readonly readBytes?: Uint8Array
   readonly afterError?: boolean
   readonly expected: { readonly code?: string; readonly message?: string }
 }
@@ -211,6 +214,8 @@ const draftReadFailureScenarios: readonly DraftReadFailureScenario[] = [
   { name: 'a changed device identity', pathStats: draftFileStats({ dev: 2 }), expected: { code: 'POLICY_DENIED' } },
   { name: 'a changed inode', pathStats: draftFileStats({ ino: 2 }), expected: { code: 'POLICY_DENIED' } },
   { name: 'a non-regular opened descriptor', handleStats: draftFileStats({ file: false }), expected: { code: 'RECORD_INVALID' } },
+  { name: 'an oversized opened descriptor', handleStats: draftFileStats({ size: 16 * 1024 * 1024 + 1 }), expected: { code: 'RECORD_INVALID' } },
+  { name: 'content that grew beyond the size limit after open', readBytes: new Uint8Array(16 * 1024 * 1024 + 1), expected: { code: 'RECORD_INVALID' } },
   { name: 'a failed post-open lookup', afterError: true, expected: { code: 'POLICY_DENIED' } },
   { name: 'a symlink swap before open', openCode: 'ELOOP', expected: { code: 'POLICY_DENIED' } },
   { name: 'a non-directory component before open', openCode: 'ENOTDIR', expected: { code: 'POLICY_DENIED' } },
@@ -346,6 +351,7 @@ describe('ApplicationDraftSnapshotService', () => {
     await put(workspace, '04-撰写/valid.md', '有效文稿')
     expect(await invalidPath(join(workspace, '04-撰写/valid.md'))).toMatchObject({ code: 'POLICY_DENIED' })
     expect(await invalidPath('../outside.md')).toMatchObject({ code: 'POLICY_DENIED' })
+    expect(await invalidPath('04-撰写/C:../draft.md')).toMatchObject({ code: 'POLICY_DENIED' })
     expect(await invalidPath('_patent-case/packages/x.md')).toMatchObject({ code: 'POLICY_DENIED' })
     expect(await invalidPath('04-撰写/valid.docx')).toMatchObject({ code: 'RECORD_INVALID' })
     expect(await invalidPath('04-撰写/missing.md')).toMatchObject({ code: 'REFERENCE_MISSING' })
@@ -409,6 +415,27 @@ describe('ApplicationDraftSnapshotService', () => {
       matterId,
       projectId,
       imports: [],
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await put(workspace, '04-撰写/valid.md', '有效文稿')
+    await expect(drafts.snapshotFromWorkspace({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      files: Array.from({ length: 4 }, () => ({
+        role: 'claims' as const,
+        relativePath: '04-撰写/valid.md',
+      })),
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(drafts.snapshotFromImportRefs({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      imports: Array.from({ length: 4 }, () => ({
+        role: 'abstract' as const,
+        path: join(workspace, '04-撰写/valid.md'),
+        expectedDigest: contentDigest(Buffer.from('有效文稿')),
+        mediaType: 'text/plain' as const,
+      })),
     })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
   })
 
@@ -707,6 +734,122 @@ describe('ApplicationDraftSnapshotService', () => {
     })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
   })
 
+  it('rejects a draft snapshot when the restriction generation changes inside the transaction', async () => {
+    const { service, workspace, matterId, projectId } = await createCase()
+    await put(workspace, '04-撰写/claims.md', '权利要求正文')
+    const drafts = await snapshotService(service, workspace)
+    const realRead = service.readCaseProjection.bind(service)
+    let reads = 0
+    const spy = vi.spyOn(service, 'readCaseProjection').mockImplementation(async (...args) => {
+      reads += 1
+      const projection = await realRead(...args)
+      return reads === 3 ? { ...projection, restrictionGeneration: 1 } : projection
+    })
+    try {
+      await expect(drafts.snapshotFromWorkspace({
+        operationId: service.createId('operation'),
+        matterId,
+        projectId,
+        files: [{ role: 'claims', relativePath: '04-撰写/claims.md' }],
+      })).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('rejects a matching-intent snapshot commit with another revision set or record references', async () => {
+    const { service, writer, workspace, matterId, projectId } = await createCase()
+    const drafts = await snapshotService(service, workspace)
+    const bytes = new Uint8Array(Buffer.from('权利要求正文'))
+    await put(workspace, '04-撰写/claims.md', bytes)
+    const requestDigest = canonicalDigest({
+      schemaVersion: 1,
+      kind: 'patent.application.draft.snapshot',
+      matterId,
+      projectId,
+      files: [{
+        role: 'claims',
+        snapshotDigest: contentDigest(bytes),
+        mediaType: 'text/markdown',
+        bytes: bytes.byteLength,
+      }],
+    })
+    const startSnapshot = (operationId: OperationId, resourceId: ResourceId) => service.beginOperation({
+      operationId,
+      requestDigest,
+      matterId,
+      projectId,
+      baseRevisions: [{ resourceId, revisionId: null }],
+      restrictionGeneration: 0,
+      action: 'application.draft.snapshot',
+    })
+    const request = (operationId: OperationId) => ({
+      operationId,
+      matterId,
+      projectId,
+      files: [{ role: 'claims' as const, relativePath: '04-撰写/claims.md' }],
+    })
+
+    const mismatchedOperation = service.createId('operation')
+    const mismatchedIds = draftIds(String(projectId), String(mismatchedOperation), 'claims')
+    const mismatchedStart = await startSnapshot(mismatchedOperation, mismatchedIds.resourceId)
+    await writeRawCommit(
+      workspace,
+      matterId,
+      mismatchedOperation,
+      [],
+      [{ resourceId: mismatchedIds.resourceId, revisionId: service.createId('revision') }],
+      [],
+      recordProducer(mismatchedStart.context),
+    )
+    await expect(drafts.snapshotFromWorkspace(request(mismatchedOperation)))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+
+    const refsOperation = service.createId('operation')
+    const refsIds = draftIds(String(projectId), String(refsOperation), 'claims')
+    const refsStart = await startSnapshot(refsOperation, refsIds.resourceId)
+    await writer.putCaseObject(refsStart.context, workspace, bytes)
+    await writer.putCaseRecord(refsStart.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.resource',
+      createdAt,
+      producer: recordProducer(refsStart.context),
+      body: {
+        resourceId: refsIds.resourceId,
+        scope: 'project',
+        projectId,
+        domainType: APPLICATION_DRAFT_DOMAIN_TYPES.claims,
+        operationId: refsOperation,
+      },
+    })
+    await writer.putCaseRecord(refsStart.context, workspace, {
+      schemaVersion: 1,
+      kind: 'case.revision',
+      createdAt,
+      producer: recordProducer(refsStart.context),
+      body: {
+        revisionId: refsIds.revisionId,
+        resourceId: refsIds.resourceId,
+        parentRevisionIds: [],
+        snapshotDigest: contentDigest(bytes),
+        mediaType: 'text/markdown',
+        byteLength: bytes.byteLength,
+        domainRecordIds: [],
+      },
+    })
+    await writeRawCommit(
+      workspace,
+      matterId,
+      refsOperation,
+      [],
+      [{ resourceId: refsIds.resourceId, revisionId: refsIds.revisionId }],
+      [],
+      recordProducer(refsStart.context),
+    )
+    await expect(drafts.snapshotFromWorkspace(request(refsOperation)))
+      .rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  })
+
   it('fails closed when a snapshot operation is claimed by a non-ready commit', async () => {
     const { service, workspace, matterId, projectId } = await createCase()
     const drafts = await snapshotService(service, workspace)
@@ -922,7 +1065,7 @@ describe('ApplicationDraftSnapshotService', () => {
     { name: 'a file removed during canonical resolution', failAt: 'file', code: 'ENOENT', expected: { code: 'REFERENCE_MISSING' } },
     { name: 'a symlink loop during canonical resolution', failAt: 'file', code: 'ELOOP', expected: { code: 'POLICY_DENIED' } },
     { name: 'a non-directory component during canonical resolution', failAt: 'file', code: 'ENOTDIR', expected: { code: 'POLICY_DENIED' } },
-    { name: 'an unexpected canonicalization I/O failure', failAt: 'file', code: 'EIO', expected: { message: 'io failure' } },
+    { name: 'an unexpected canonicalization I/O failure', failAt: 'file', code: 'EIO', expected: { code: 'POLICY_DENIED' } },
   ])('maps $name', async ({ failAt, code, expected }) => {
     const { service, workspace, matterId, projectId } = await createCase()
     let realpathCalls = 0
@@ -997,7 +1140,7 @@ describe('ApplicationDraftSnapshotService', () => {
         if (scenario.openMessage !== undefined) throw new Error(scenario.openMessage)
         return {
           stat: async () => scenario.handleStats ?? draftFileStats(),
-          readFile: async () => new Uint8Array(Buffer.from('content')),
+          readFile: async () => scenario.readBytes ?? new Uint8Array(Buffer.from('content')),
           close: async () => {},
         }
       },

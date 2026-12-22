@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="package-surface"></a>
 ## 包接口
 
-`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)`、`putObject(content)` 与 `registerCandidate(options?)`。`putObject` 保存准确不可变字节并返回其 `sha256:` 摘要与字节长度，不暴露记录写入方法。不保存进程级“当前案件”；并发案件使用各自的 scope。
+`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)`、`putObject(content)`、`putOperationEvidence(name, text)` 与 `registerCandidate(options?)`。`putObject` 保存准确不可变字节并返回其 `sha256:` 摘要与字节长度，不暴露记录写入方法。不保存进程级“当前案件”；并发案件使用各自的 scope。
 
 workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操作上下文或其他服务实例签发的上下文以 `AUTHORIZATION_DENIED` 拒绝；每次读写都继承案件服务的可信 `ctx.invocation` 授权。`capabilities` 会继续传给投影与记录读取。
 

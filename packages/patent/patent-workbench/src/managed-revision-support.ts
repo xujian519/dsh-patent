@@ -55,6 +55,7 @@ export interface OperationCandidate {
   readonly operationId: OperationId
   readonly requestDigest: Digest
   readonly targets: readonly { readonly resourceId: ResourceId; readonly baseRevisionId: RevisionId | null }[]
+  readonly domainRecordIds: readonly Digest[]
   readonly inputRefs: readonly string[]
 }
 
@@ -198,6 +199,7 @@ export function findCandidate(projection: PatentCaseProjection, operationId: Ope
       operationId,
       requestDigest: record.record.body.requestDigest,
       targets: record.record.body.targets,
+      domainRecordIds: record.record.body.domainRecordIds,
       inputRefs: record.record.body.inputRefs,
     }
   }
@@ -224,21 +226,28 @@ export function findCommit(projection: PatentCaseProjection, operationId: Operat
  * @param projection - Current case projection.
  * @param operationId - Producing operation id.
  * @param name - Whitelisted artifact name.
+ * @param candidateDomainRecordIds - Optional candidate record ids limiting the match.
  * @returns Artifact record summary, or `undefined` when absent or malformed.
  */
 export function findOperationArtifact(
   projection: PatentCaseProjection,
   operationId: OperationId,
   name: StoredArtifactBody['artifactName'],
+  candidateDomainRecordIds?: readonly Digest[],
 ): OperationArtifact | undefined {
+  const matches: OperationArtifact[] = []
   for (const record of projection.records) {
     if (record.status !== 'valid' || record.record.kind !== ARTIFACT_RECORD_KIND) continue
+    if (candidateDomainRecordIds !== undefined && !candidateDomainRecordIds.includes(record.id as Digest)) continue
     const body = parseArtifactBody(record.record.body)
     if (body.operationId === operationId && body.artifactName === name) {
-      return { recordId: record.id as Digest, body, createdAt: record.record.createdAt }
+      matches.push({ recordId: record.id as Digest, body, createdAt: record.record.createdAt })
     }
   }
-  return undefined
+  if (matches.length > 1) {
+    throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `操作 ${String(operationId)} 存在多个 ${name} 制品记录`)
+  }
+  return matches[0]
 }
 
 /**
@@ -434,6 +443,39 @@ export async function writeManagedFigureResource(input: {
       domainRecordIds: [],
     },
   }, MANAGED_CASE_READ_OPTIONS)
+}
+
+/**
+ * Rebuild the deterministic resource and revision identities for one replayed managed commit.
+ * @param commitOperationId - Deterministic commit operation identity.
+ * @param state - Current managed revision state supplying the projection resource.
+ * @param commit - Existing commit record already published for the operation.
+ * @returns Prepared identifiers used to materialize and report the committed revision.
+ */
+export function replayPreparedCommit(
+  commitOperationId: OperationId,
+  state: Pick<ManagedWorkbenchRevisionState, 'projectionResourceId'>,
+  commit: ExistingCommit,
+): PreparedCommit {
+  return {
+    geometry: {
+      resourceId: derivedResourceId(commitOperationId, 'geometry'),
+      revisionId: derivedRevisionId(commitOperationId, 'geometry'),
+    },
+    svg: {
+      resourceId: derivedResourceId(commitOperationId, 'svg'),
+      revisionId: derivedRevisionId(commitOperationId, 'svg'),
+    },
+    artifact: {
+      resourceId: derivedResourceId(commitOperationId, 'artifact'),
+      revisionId: derivedRevisionId(commitOperationId, 'artifact'),
+    },
+    projection: {
+      resourceId: state.projectionResourceId,
+      revisionId: derivedRevisionId(commitOperationId, 'projection'),
+    },
+    restrictionGeneration: commit.restrictionGeneration,
+  }
 }
 
 /**

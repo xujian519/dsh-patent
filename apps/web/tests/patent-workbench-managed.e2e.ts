@@ -139,7 +139,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
       await expect(buttonA.textContent()).resolves.toContain('Project A')
       await expect(buttonB.textContent()).resolves.toContain('Project B')
       await expect(buttonA.getAttribute('aria-pressed')).resolves.toBe('false')
-      await expect(page.getByText('Select a project to open its figures.').isVisible()).resolves.toBe(true)
+      await expect.poll(() => page.getByText('Select a project to open its figures.').isVisible()).toBe(true)
 
       await buttonA.click()
       await page.locator('[data-testid="figure-frame"]').waitFor({ timeout: 20_000 })
@@ -186,7 +186,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
       await expect(buttonA.getAttribute('aria-pressed')).resolves.toBe('false')
       await expect(page.locator('[data-testid="approval-badge"]').getAttribute('data-state'))
         .resolves.toBe('approved')
-      await expect(page.locator('[data-testid="version-select"] option').count()).resolves.toBe(1)
+      await expect.poll(() => page.locator('[data-testid="version-select"] option').count()).toBe(1)
       const storedB = await service.readProjectFigureSnapshot(refB, 'fig-1', signal)
       expect(storedB.artifactDigest).toBe(digestB)
       expect((await service.listProjectFigureVersions(refB, 'fig-1', signal)).map(version => version.artifactRef))

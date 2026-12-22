@@ -321,49 +321,65 @@ export class FigureCompatibilityService {
       restrictionGeneration: projection.restrictionGeneration,
       action: 'figure.compatibility.ensure',
     })
-    const existingCommit = findOperationCommit(projection, request.operationId)
-    if (existingRecord !== undefined) {
-      if (existingCommit !== undefined) {
-        if (existingCommit.revisions.length !== 0
-          || existingCommit.recordRefs.length !== 1
-          || String(existingCommit.recordRefs[0]) !== String(existingRecord.id)) {
-          throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
-        }
-        assertCommitReady(existingCommit, request.operationId)
-        return { status: 'existing', compatibility, commitId: existingCommit.id }
-      }
-      return { status: 'existing', compatibility }
-    }
-    if (existingCommit !== undefined) {
-      assertCommitReady(existingCommit, request.operationId)
-      throw new PatentCaseProtocolError('RECORD_INVALID', '重放的兼容身份操作已提交，但案件缺少兼容身份记录')
-    }
-    const heads = linearCaseCommitHeads(projection)
-    const producedBy = serviceProducer(started.context, this.producer)
-    const now = new Date().toISOString()
     const writer = createCaseHostWriter(this.patentCase)
-    const written = await writer.putCaseRecord(started.context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: FIGURE_COMPATIBILITY_RECORD_TYPE,
-      createdAt: now,
-      requires: [FIGURE_COMPATIBILITY_CAPABILITY],
-      producer: producedBy,
-      body: compatibility,
-    }, APPLICATION_CASE_READ_OPTIONS)
-    const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: 'case.commit',
-      createdAt: now,
-      producer: producedBy,
-      body: {
-        operationId: request.operationId,
-        parentCommitIds: [...heads],
-        revisions: [],
-        recordRefs: [written.digest],
-        restrictionGeneration: projection.restrictionGeneration,
-      },
-    }, APPLICATION_CASE_READ_OPTIONS)
-    return { status: 'recorded', compatibility, commitId: commit.digest }
+    return writer.withCaseWriteTransaction(started.context, this.workspaceRoot, async () => {
+      const current = await this.patentCase.readCaseProjection(
+        this.workspaceRoot,
+        request.matterId,
+        APPLICATION_CASE_READ_OPTIONS,
+      )
+      if (current.restrictionGeneration !== started.context.restrictionGeneration) {
+        throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续登记旧代次的兼容身份')
+      }
+      const currentRecord = readCompatibilityRecord(current)
+      const currentShared = await sharedProjectionLegacyId(this.patentCase, this.workspaceRoot, request.matterId, current)
+      const currentCompatibility = determineCompatibility(currentRecord, currentShared, request.legacyCaseId, request.matterId)
+      if (canonicalDigest(currentCompatibility) !== canonicalDigest(compatibility)) {
+        throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '案件兼容身份在操作期间发生变化')
+      }
+      const existingCommit = findOperationCommit(current, request.operationId)
+      if (currentRecord !== undefined) {
+        if (existingCommit !== undefined) {
+          if (existingCommit.revisions.length !== 0
+            || existingCommit.recordRefs.length !== 1
+            || String(existingCommit.recordRefs[0]) !== String(currentRecord.id)) {
+            throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', `操作 ${String(request.operationId)} 已绑定另一项案件提交`)
+          }
+          assertCommitReady(existingCommit, request.operationId)
+          return { status: 'existing', compatibility: currentCompatibility, commitId: existingCommit.id }
+        }
+        return { status: 'existing', compatibility: currentCompatibility }
+      }
+      if (existingCommit !== undefined) {
+        assertCommitReady(existingCommit, request.operationId)
+        throw new PatentCaseProtocolError('RECORD_INVALID', '重放的兼容身份操作已提交，但案件缺少兼容身份记录')
+      }
+      const heads = linearCaseCommitHeads(current)
+      const producedBy = serviceProducer(started.context, this.producer)
+      const now = new Date().toISOString()
+      const written = await writer.putCaseRecord(started.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: FIGURE_COMPATIBILITY_RECORD_TYPE,
+        createdAt: now,
+        requires: [FIGURE_COMPATIBILITY_CAPABILITY],
+        producer: producedBy,
+        body: currentCompatibility,
+      }, APPLICATION_CASE_READ_OPTIONS)
+      const commit = await writer.publishCaseCommit(started.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.commit',
+        createdAt: now,
+        producer: producedBy,
+        body: {
+          operationId: request.operationId,
+          parentCommitIds: [...heads],
+          revisions: [],
+          recordRefs: [written.digest],
+          restrictionGeneration: current.restrictionGeneration,
+        },
+      }, APPLICATION_CASE_READ_OPTIONS)
+      return { status: 'recorded', compatibility: currentCompatibility, commitId: commit.digest }
+    })
   }
 
   /**

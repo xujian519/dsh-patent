@@ -107,7 +107,7 @@ describe('shareableViewerCatalog', () => {
   })
 
   it('excludes DSH core services and LiveShare management', () => {
-    for (const namespace of ['session', 'workspaceFiles', 'settings', 'credentials', 'terminal', 'pluginManager', 'liveshareShares']) {
+    for (const namespace of ['session', 'workspaceFiles', 'settings', 'credentials', 'terminal', 'pluginManager', 'liveshareShares', 'patentWorkbench']) {
       expect(EXCLUDED_SHARE_NAMESPACES.has(namespace)).toBe(true)
     }
     expect(shareableViewerCatalog(registry('session/events', 'settings/mutate', 'mekGit/getGraph'),

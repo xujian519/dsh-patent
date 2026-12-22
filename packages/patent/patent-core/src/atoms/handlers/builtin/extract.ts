@@ -229,6 +229,40 @@ function extractSchema(
   }
 }
 
+type ExtractionTargetUnit = Pick<ProblemInsightEntry, 'id' | 'problem' | 'insight' | 'parent'>
+
+/** 构造抽取模式对应的结构化输出提示。 */
+function buildExtractionInstructions(
+  pairEnabled: boolean,
+  activeTargetedMode: TargetedFactsMode | undefined,
+  targetUnitIds: readonly string[],
+  targetUnits: readonly ExtractionTargetUnit[],
+  targetKey: ExtractOutputKey | undefined,
+): string[] {
+  if (pairEnabled) {
+    return [
+      '请从以下文本中提取待解决的技术问题，并为每个问题提炼一条发明认知（使该问题的相关特征组合得以奏效的机制层认知）。严格输出 JSON：',
+      `{ "${PROBLEM_INSIGHT_MODE}": [{"id": "P1", "problem": "<技术问题>", "insight": "<发明认知>", "parent": null}] }`,
+      'id 在同一输出内唯一；problem 与 insight 必须描述同一个问题。原文不足以提炼发明认知时省略该条的 insight，不得编造原文没有的技术手段。',
+      '一个问题只能是另一个问题的下位拆解：把上位问题的 id 写进下位条目的 parent，顶层问题写 null。parent 必须指向同一输出内已给出的 id，不得自指或成环；只有一层构思时全部写 null，不得为了造层级而拆出重复问题。',
+    ]
+  }
+  if (activeTargetedMode !== undefined) {
+    return [
+      `请按目标节点提取事实，严格输出 JSON：{ "${activeTargetedMode}": [{"target_id": "目标 id", "value": "事实文本"}] }`,
+      `target_id 只能取以下目标之一：${targetUnitIds.join('、')}。每条事实必须明确归属于一个目标；不得按数组位置暗示归属。`,
+      '同一目标可以有多条事实；没有原文依据的内容不得编造。',
+      '',
+      '【目标 PFIE 节点及含义】',
+      dataBlock(JSON.stringify(targetUnits, null, 2)),
+    ]
+  }
+  if (targetKey !== undefined) {
+    return [`请从以下文本中提取结构化结果，严格输出 JSON：{ "${targetKey}": [...] }`]
+  }
+  return ['请从以下文本中提取结构化结果，严格输出 JSON：']
+}
+
 /**
  * 特征抽取的 MTU（最小技术单元）拆分与反幻觉标注规则（移植 Mady feature-extraction
  * 模板，Apache-2.0）。仅注入特征类抽取的提示词；标注随特征文本落串，不改变
@@ -279,7 +313,7 @@ export class ExtractHandler implements StageHandler {
       return degraded('extract', `output_mode 与 output_key 不能同时使用（收到 output_key：${outputKey}）`)
     }
     let targetUnitIds: readonly string[] = []
-    const targetUnits: Array<Pick<ProblemInsightEntry, 'id' | 'problem' | 'insight' | 'parent'>> = []
+    const targetUnits: ExtractionTargetUnit[] = []
     if (activeTargetedMode !== undefined) {
       const parsedTargets = parseTargetUnitIds(state['target_unit_ids'])
       if (!parsedTargets.ok) return degraded('extract', parsedTargets.reason)
@@ -308,28 +342,13 @@ export class ExtractHandler implements StageHandler {
     // 本轮抽取按清单定向补提，并要求逐项回报覆盖结果。
     const revisionTargets = parseRevisionTargets(state['revision_targets'])
     const requiresCoverage = revisionTargets.length > 0
-    let extractionInstructions: string[]
-    if (pairEnabled) {
-      extractionInstructions = [
-        '请从以下文本中提取待解决的技术问题，并为每个问题提炼一条发明认知（使该问题的相关特征组合得以奏效的机制层认知）。严格输出 JSON：',
-        `{ "${PROBLEM_INSIGHT_MODE}": [{"id": "P1", "problem": "<技术问题>", "insight": "<发明认知>", "parent": null}] }`,
-        'id 在同一输出内唯一；problem 与 insight 必须描述同一个问题。原文不足以提炼发明认知时省略该条的 insight，不得编造原文没有的技术手段。',
-        '一个问题只能是另一个问题的下位拆解：把上位问题的 id 写进下位条目的 parent，顶层问题写 null。parent 必须指向同一输出内已给出的 id，不得自指或成环；只有一层构思时全部写 null，不得为了造层级而拆出重复问题。',
-      ]
-    } else if (activeTargetedMode !== undefined) {
-      extractionInstructions = [
-        `请按目标节点提取事实，严格输出 JSON：{ "${activeTargetedMode}": [{"target_id": "目标 id", "value": "事实文本"}] }`,
-        `target_id 只能取以下目标之一：${targetUnitIds.join('、')}。每条事实必须明确归属于一个目标；不得按数组位置暗示归属。`,
-        '同一目标可以有多条事实；没有原文依据的内容不得编造。',
-        '',
-        '【目标 PFIE 节点及含义】',
-        dataBlock(JSON.stringify(targetUnits, null, 2)),
-      ]
-    } else if (targetKey !== undefined) {
-      extractionInstructions = [`请从以下文本中提取结构化结果，严格输出 JSON：{ "${targetKey}": [...] }`]
-    } else {
-      extractionInstructions = ['请从以下文本中提取结构化结果，严格输出 JSON：']
-    }
+    const extractionInstructions = buildExtractionInstructions(
+      pairEnabled,
+      activeTargetedMode,
+      targetUnitIds,
+      targetUnits,
+      targetKey,
+    )
     const prompt = [
       `你是 ${domain} 领域的技术分析助手。任务：${extractionType}。`,
       ...(isFeatureExtraction ? [FEATURE_MTU_GUIDANCE] : []),

@@ -219,9 +219,8 @@ export class MergeHandler implements StageHandler {
     const pairTripleIds = new Map((pairs ?? []).map((pair, index) => [pair.id, `T${index + 1}`] as const))
     const remapFacts = (facts: readonly TargetedFact[] | undefined): TargetedFact[] =>
       (facts ?? []).map((fact) => {
-        const mapped = pairTripleIds.get(fact.targetId)
-        /* v8 ignore next -- parseStoredTargetedFacts 已保证目标属于 pairIds */
-        return { targetId: mapped ?? fact.targetId, value: fact.value }
+        // parseStoredTargetedFacts 已保证目标属于 pairIds。
+        return { targetId: pairTripleIds.get(fact.targetId) as string, value: fact.value }
       })
     const targetedFeatures = parsedTargetedFeatures?.ok === true
       ? remapFacts(parsedTargetedFeatures.values)

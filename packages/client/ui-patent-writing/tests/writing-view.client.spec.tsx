@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
@@ -27,6 +27,12 @@ function ok<T>(value: T): WritingApiResult<T> {
 
 function fail<T>(error: WritingClientError): WritingApiResult<T> {
   return { ok: false, error }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => { resolve = settle })
+  return { promise, resolve }
 }
 
 type WritingApiMocks = { readonly [K in keyof WritingApi]: Mock<WritingApi[K]> }
@@ -108,7 +114,7 @@ describe('WritingView', () => {
   it('loads cases, projects, documents, and material PDFs through the read-only API', async () => {
     const api = makeApi()
     renderView(api)
-    expect(screen.getAllByText('正在加载…').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('status', { name: '正在加载…' }).length).toBeGreaterThan(0)
     expect(await screen.findByText('示例项目')).toBeTruthy()
     expect(await screen.findByText('说明书正文')).toBeTruthy()
     expect(api.listAuthorizedMatters).toHaveBeenCalledWith(expect.any(AbortSignal))
@@ -231,8 +237,8 @@ describe('WritingView', () => {
     expect(await screen.findByText('本案没有已提交 PDF 材料。')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: new RegExp(String(secondProject)) }))
-    expect(await screen.findByText('权利要求书')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /权利要求书.*04-撰写\/权利要求书\.md/ }))
+    expect(await screen.findByRole('button', { name: /权利要求书 · 04-撰写\/权利要求书\.md/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /说明书 · 04-撰写\/说明书\.md/ }))
     expect(await screen.findByText('说明书正文')).toBeTruthy()
   })
 
@@ -266,13 +272,50 @@ describe('WritingView', () => {
     expect(await screen.findByRole('button', { name: /附图材料\.pdf/ })).toBeTruthy()
   })
 
-  it('ignores stale project, document, and material results when the case changes', async () => {
+  it('keeps the selected case, project, document, and material stable on repeated clicks', async () => {
+    const api = makeApi()
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    const matterButton = await screen.findByRole('button', { name: String(MATTER_ID) })
+    const projectButton = screen.getByRole('button', { name: /示例项目.*project_/ })
+    const documentButton = screen.getByRole('button', { name: /说明书 · 04-撰写\/说明书\.md/ })
+    const materialButton = await screen.findByRole('button', { name: /附图材料\.pdf/ })
+
+    const caseCalls = api.openCase.mock.calls.length
+    fireEvent.click(matterButton)
+    expect(api.openCase).toHaveBeenCalledTimes(caseCalls)
+    expect(screen.getByText('示例项目')).toBeTruthy()
+    expect(screen.getByText('说明书正文')).toBeTruthy()
+
+    const documentListCalls = api.listDocuments.mock.calls.length
+    fireEvent.click(projectButton)
+    expect(api.listDocuments).toHaveBeenCalledTimes(documentListCalls)
+    expect(documentButton.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('说明书正文')).toBeTruthy()
+
+    const readCalls = api.readDocument.mock.calls.length
+    fireEvent.click(documentButton)
+    expect(api.readDocument).toHaveBeenCalledTimes(readCalls)
+    expect(documentButton.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('说明书正文')).toBeTruthy()
+
+    fireEvent.click(materialButton)
+    await screen.findByTitle('PDF 预览')
+    const materialCalls = api.openMaterial.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: /附图材料\.pdf/ }))
+    expect(api.openMaterial).toHaveBeenCalledTimes(materialCalls)
+    expect(screen.getByTitle('PDF 预览').getAttribute('src')).toBe('data:application/pdf;base64,JVBERi0=')
+    expect(materialButton.getAttribute('aria-pressed')).toBe('true')
+    expect(api.listMaterials).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a late case result after switching matters', async () => {
     const api = makeApi()
     const secondMatter = `matter_${'9'.repeat(32)}` as WritingCaseDetail['matterId']
     api.listAuthorizedMatters.mockResolvedValueOnce(ok<readonly string[]>([String(MATTER_ID), String(secondMatter)]))
-    const slowCase = new Promise<WritingApiResult<WritingCaseDetail>>(() => {})
+    const slowCase = deferred<WritingApiResult<WritingCaseDetail>>()
     api.openCase.mockImplementation((matterId: string) => {
-      if (matterId === String(MATTER_ID)) return slowCase
+      if (matterId === String(MATTER_ID)) return slowCase.promise
       return Promise.resolve(ok<WritingCaseDetail>({ matterId: secondMatter, projects: [] }))
     })
     renderView(api)
@@ -282,6 +325,145 @@ describe('WritingView', () => {
       expect(api.openCase).toHaveBeenCalledWith(String(secondMatter), expect.any(AbortSignal))
     })
     expect(await screen.findByText('本案没有已提交的项目。')).toBeTruthy()
-    expect(screen.queryByText('示例项目')).toBeNull()
+    await act(async () => {
+      slowCase.resolve(ok<WritingCaseDetail>({
+        matterId: MATTER_ID,
+        projects: [{ projectId: PROJECT_ID, title: '旧项目', documents: [documentInfo()] }],
+      }))
+      await slowCase.promise
+    })
+    expect(screen.queryByText('旧项目')).toBeNull()
+    expect(screen.getByText('本案没有已提交的项目。')).toBeTruthy()
+  })
+
+  it('ignores late project documents after switching projects', async () => {
+    const api = makeApi()
+    const secondProject = `project_${'6'.repeat(32)}` as WritingCaseDetail['projects'][number]['projectId']
+    const secondDocument = `resource_${'7'.repeat(32)}` as WritingDocumentInfo['resourceId']
+    const secondRevision = `revision_${'8'.repeat(32)}` as WritingDocumentInfo['currentRevision']
+    api.openCase.mockResolvedValueOnce(ok<WritingCaseDetail>({
+      matterId: MATTER_ID,
+      projects: [
+        { projectId: PROJECT_ID, title: '项目一', documents: [documentInfo()] },
+        { projectId: secondProject, title: '项目二', documents: [] },
+      ],
+    }))
+    const slowDocuments = deferred<WritingApiResult<readonly WritingDocumentInfo[]>>()
+    api.listDocuments.mockImplementation(async (_matterId: string, projectId: string) => {
+      if (projectId === String(PROJECT_ID)) return slowDocuments.promise
+      return ok<readonly WritingDocumentInfo[]>([
+        {
+          ...documentInfo(),
+          projectId: secondProject,
+          resourceId: secondDocument,
+          relativePath: '04-撰写/新文稿.md',
+          documentType: 'claims',
+          currentRevision: secondRevision,
+        },
+      ])
+    })
+    api.readDocument.mockImplementation(async (_matterId: string, resourceId: string) => {
+      if (resourceId === String(DOCUMENT_ID)) return ok(documentContent('旧文稿正文'))
+      return ok({
+        ...documentContent('新文稿正文'),
+        resourceId: secondDocument,
+        relativePath: '04-撰写/新文稿.md',
+        revisionId: secondRevision,
+      })
+    })
+    renderView(api)
+    const secondProjectButton = await screen.findByRole('button', { name: new RegExp(String(secondProject)) })
+    fireEvent.click(secondProjectButton)
+    expect(await screen.findByText('新文稿正文')).toBeTruthy()
+    await act(async () => {
+      slowDocuments.resolve(ok<readonly WritingDocumentInfo[]>([
+        { ...documentInfo(), relativePath: '04-撰写/旧文稿.md' },
+      ]))
+      await slowDocuments.promise
+    })
+    expect(screen.queryByText(/旧文稿/)).toBeNull()
+    expect(screen.getByText('新文稿正文')).toBeTruthy()
+  })
+
+  it('ignores late document text after switching documents', async () => {
+    const api = makeApi()
+    const secondDocument = `resource_${'7'.repeat(32)}` as WritingDocumentInfo['resourceId']
+    const secondRevision = `revision_${'8'.repeat(32)}` as WritingDocumentInfo['currentRevision']
+    const secondInfo: WritingDocumentInfo = {
+      ...documentInfo(),
+      resourceId: secondDocument,
+      relativePath: '04-撰写/权利要求书.md',
+      documentType: 'claims',
+      currentRevision: secondRevision,
+    }
+    api.openCase.mockResolvedValueOnce(ok<WritingCaseDetail>({
+      matterId: MATTER_ID,
+      projects: [{ projectId: PROJECT_ID, title: '示例项目', documents: [documentInfo(), secondInfo] }],
+    }))
+    api.listDocuments.mockResolvedValue(ok<readonly WritingDocumentInfo[]>([documentInfo(), secondInfo]))
+    const slowText = deferred<WritingApiResult<WritingDocumentContent>>()
+    api.readDocument.mockImplementation(async (_matterId: string, resourceId: string) => {
+      if (resourceId === String(DOCUMENT_ID)) return slowText.promise
+      return ok({
+        ...documentContent('新文稿正文'),
+        resourceId: secondDocument,
+        relativePath: '04-撰写/权利要求书.md',
+        revisionId: secondRevision,
+      })
+    })
+    renderView(api)
+    const secondDocumentButton = await screen.findByRole('button', { name: /权利要求书 · 04-撰写\/权利要求书\.md/ })
+    await waitFor(() => {
+      expect(api.readDocument).toHaveBeenCalledWith(
+        String(MATTER_ID), String(DOCUMENT_ID), String(REVISION_ID), expect.any(AbortSignal),
+      )
+    })
+    fireEvent.click(secondDocumentButton)
+    expect(await screen.findByText('新文稿正文')).toBeTruthy()
+    await act(async () => {
+      slowText.resolve(ok(documentContent('旧文稿正文')))
+      await slowText.promise
+    })
+    expect(screen.queryByText('旧文稿正文')).toBeNull()
+    expect(screen.getByText('新文稿正文')).toBeTruthy()
+  })
+
+  it('ignores a late material result after selecting another material', async () => {
+    const api = makeApi()
+    const secondMaterial = `resource_${'a'.repeat(32)}` as WritingDocumentInfo['resourceId']
+    const secondRevision = `revision_${'b'.repeat(32)}` as WritingDocumentInfo['currentRevision']
+    api.listMaterials.mockResolvedValueOnce(ok<WritingMaterialListResult>({
+      materials: [
+        materialInfo(),
+        {
+          ...materialInfo(),
+          resourceId: secondMaterial,
+          revisionId: secondRevision,
+          relativePath: '01-检索/新材料.pdf',
+          fileName: '新材料.pdf',
+        },
+      ],
+      total: 2,
+      truncated: false,
+    }))
+    const slowMaterial = deferred<WritingApiResult<WritingMaterialContent>>()
+    api.openMaterial.mockImplementation(async (_matterId: string, resourceId: string) => {
+      if (resourceId === String(MATERIAL_ID)) return slowMaterial.promise
+      return ok({ ...materialContent(), resourceId: secondMaterial, revisionId: secondRevision, fileName: '新材料.pdf', dataBase64: 'TkVX' })
+    })
+    renderView(api)
+    fireEvent.click(await screen.findByRole('button', { name: /附图材料\.pdf/ }))
+    await waitFor(() => {
+      expect(api.openMaterial).toHaveBeenCalledWith(
+        String(MATTER_ID), String(MATERIAL_ID), String(REVISION_ID), expect.any(AbortSignal),
+      )
+    })
+    fireEvent.click(screen.getByRole('button', { name: /新材料\.pdf/ }))
+    expect((await screen.findByTitle('PDF 预览')).getAttribute('src')).toBe('data:application/pdf;base64,TkVX')
+    await act(async () => {
+      slowMaterial.resolve(ok({ ...materialContent(), dataBase64: 'T0xE' }))
+      await slowMaterial.promise
+    })
+    expect(screen.getByTitle('PDF 预览').getAttribute('src')).toBe('data:application/pdf;base64,TkVX')
   })
 })

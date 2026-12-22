@@ -7,7 +7,7 @@ import type {
   WritingMaterialContent,
   WritingMaterialListResult,
 } from '@deepseek-ai/dsh-patent-writing/types'
-import { ErrorNotice, LoadingLine } from './WritingStatus.tsx'
+import { ErrorNotice, ListSkeleton, LoadingSpinner } from './WritingStatus.tsx'
 import type { WritingLoadState, WritingResourceSelection } from './useWritingData.ts'
 import {
   documentTypeKey,
@@ -43,7 +43,7 @@ export function CasesSection({
       <div className={css.sectionHeader}>
         <h3 className={css.sectionTitle}>{t('cases.heading')}</h3>
       </div>
-      {matters.loading ? <LoadingLine t={t} /> : null}
+      {matters.loading ? <ListSkeleton t={t} /> : null}
       {matters.error !== undefined ? <ErrorNotice error={matters.error} retry={matters.retry} t={t} /> : null}
       {!matters.loading && matters.error === undefined && matters.value?.length === 0
         ? <p className={css.muted}>{t('cases.empty')}</p>
@@ -85,7 +85,7 @@ export function ProjectsSection({
   return (
     <div className={css.section}>
       <h3 className={css.sectionTitle}>{t('projects.heading')}</h3>
-      {caseState.loading ? <LoadingLine t={t} /> : null}
+      {caseState.loading ? <ListSkeleton t={t} /> : null}
       {caseState.error !== undefined ? <ErrorNotice error={caseState.error} retry={caseState.retry} t={t} /> : null}
       {!caseState.loading && caseState.error === undefined && caseState.value !== undefined && projects.length === 0
         ? <p className={css.muted}>{t('projects.empty')}</p>
@@ -128,7 +128,7 @@ export function DocumentsSection({
   return (
     <div className={css.section}>
       <h3 className={css.sectionTitle}>{t('documents.heading')}</h3>
-      {documents.loading ? <LoadingLine t={t} /> : null}
+      {documents.loading ? <ListSkeleton t={t} /> : null}
       {documents.error !== undefined ? <ErrorNotice error={documents.error} retry={documents.retry} t={t} /> : null}
       {!documents.loading && documents.error === undefined && documents.value?.length === 0
         ? <p className={css.muted}>{t('documents.empty')}</p>
@@ -151,7 +151,6 @@ export function DocumentsSection({
                   <span className={css.itemTitle}>
                     {t(documentTypeKey(document.documentType))} · {document.relativePath}
                   </span>
-                  <span className={css.itemMeta}>{t(documentTypeKey(document.documentType))}</span>
                 </button>
               </li>
             )
@@ -174,7 +173,7 @@ export function MaterialsSection({
   return (
     <div className={css.section}>
       <h3 className={css.sectionTitle}>{t('materials.heading')}</h3>
-      {materials.loading ? <LoadingLine t={t} /> : null}
+      {materials.loading ? <ListSkeleton t={t} /> : null}
       {materials.error !== undefined ? <ErrorNotice error={materials.error} retry={materials.retry} t={t} /> : null}
       {!materials.loading && materials.error === undefined && materials.value?.materials.length === 0
         ? <p className={css.muted}>{t('materials.empty')}</p>
@@ -221,7 +220,7 @@ export function DocumentPanel({
     <section className={css.panel} aria-label={t('panel.document')}>
       <h2 className={css.panelTitle}>{t('document.heading')}</h2>
       {selection === undefined ? <p className={css.muted}>{t('document.selectHint')}</p> : null}
-      {state.loading ? <LoadingLine t={t} /> : null}
+      {state.loading ? <LoadingSpinner t={t} /> : null}
       {state.error !== undefined ? <ErrorNotice error={state.error} retry={state.retry} t={t} /> : null}
       {state.value !== undefined ? (
         <article className={css.document}>
@@ -243,19 +242,17 @@ export function DocumentPanel({
 
 /** Render the selected material metadata and read-only PDF preview. */
 export function MaterialPanel({
-  selection, state, narrow, t,
+  selection, state, t,
 }: {
   readonly selection: WritingResourceSelection | undefined
   readonly state: WritingLoadState<WritingMaterialContent>
-  readonly narrow: boolean
   readonly t: WritingTranslate
 }): ReactNode {
   return (
     <section className={css.panel} aria-label={t('panel.material')}>
       <h2 className={css.panelTitle}>{t('material.heading')}</h2>
-      {selection === undefined ? <p className={css.muted}>{t('material.selectHint')}</p> : null}
-      {!narrow && selection === undefined ? <p className={css.muted}>{t('materials.pick')}</p> : null}
-      {state.loading ? <LoadingLine t={t} /> : null}
+      {selection === undefined ? <p className={css.muted}>{t('materials.pick')}</p> : null}
+      {state.loading ? <LoadingSpinner t={t} /> : null}
       {state.error !== undefined ? <ErrorNotice error={state.error} retry={state.retry} t={t} /> : null}
       {state.value !== undefined ? (
         <article className={css.document}>

@@ -127,14 +127,15 @@ export function useWritingDocument(
   matterId: string | undefined,
   selection: WritingResourceSelection | undefined,
 ): WritingLoadState<WritingDocumentContent> {
-  const key = matterId === undefined || selection === undefined
+  const resourceId = selection?.resourceId
+  const revisionId = selection?.revisionId
+  const key = matterId === undefined || resourceId === undefined || revisionId === undefined
     ? undefined
-    : `document:${matterId}:${selection.resourceId}:${selection.revisionId}`
-  const load = useMemo(() => matterId === undefined || selection === undefined
+    : `document:${matterId}:${resourceId}:${revisionId}`
+  const load = useMemo(() => matterId === undefined || resourceId === undefined || revisionId === undefined
     ? undefined
-    : (signal: AbortSignal) =>
-      api.readDocument(matterId, selection.resourceId, selection.revisionId, signal),
-  [api, matterId, selection])
+    : (signal: AbortSignal) => api.readDocument(matterId, resourceId, revisionId, signal),
+  [api, matterId, resourceId, revisionId])
   return useWritingLoad(key, load)
 }
 
@@ -167,13 +168,14 @@ export function useWritingMaterial(
   matterId: string | undefined,
   selection: WritingResourceSelection | undefined,
 ): WritingLoadState<WritingMaterialContent> {
-  const key = matterId === undefined || selection === undefined
+  const resourceId = selection?.resourceId
+  const revisionId = selection?.revisionId
+  const key = matterId === undefined || resourceId === undefined || revisionId === undefined
     ? undefined
-    : `material:${matterId}:${selection.resourceId}:${selection.revisionId}`
-  const load = useMemo(() => matterId === undefined || selection === undefined
+    : `material:${matterId}:${resourceId}:${revisionId}`
+  const load = useMemo(() => matterId === undefined || resourceId === undefined || revisionId === undefined
     ? undefined
-    : (signal: AbortSignal) =>
-      api.openMaterial(matterId, selection.resourceId, selection.revisionId, signal),
-  [api, matterId, selection])
+    : (signal: AbortSignal) => api.openMaterial(matterId, resourceId, revisionId, signal),
+  [api, matterId, resourceId, revisionId])
   return useWritingLoad(key, load)
 }

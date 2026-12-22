@@ -125,6 +125,66 @@
   line-height: 18px;
 }
 
+.skeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skeletonItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+.skeletonBar {
+  display: block;
+  width: 82%;
+  height: 10px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-skeleton);
+  animation: dsh-patent-writing-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+}
+
+.skeletonBarShort {
+  width: 48%;
+  height: 8px;
+}
+
+@keyframes dsh-patent-writing-skeleton {
+  0% { opacity: 1; }
+  40% { opacity: 0.6; }
+  80%, 100% { opacity: 1; }
+}
+
+.loadingCenter {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid transparent;
+  border-top-color: var(--dsw-alias-label-tertiary);
+  border-radius: 50%;
+  corner-shape: round;
+  animation: dsh-patent-writing-spin 0.9s linear infinite;
+}
+
+@keyframes dsh-patent-writing-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonBar,
+  .spinner {
+    animation: none;
+  }
+}
+
 .errorBox {
   display: flex;
   flex-direction: column;

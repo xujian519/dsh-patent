@@ -47,6 +47,13 @@ export type WritingViewProps = PropsLocale<'patentWriting'>
 
 type NarrowPanel = 'navigation' | 'document' | 'material'
 
+function sameSelection(
+  current: WritingResourceSelection | undefined,
+  next: WritingResourceSelection,
+): boolean {
+  return current?.resourceId === next.resourceId && current.revisionId === next.revisionId
+}
+
 /**
  * Render the read-only writing workbench with case, project, document, and material navigation.
  * @param props - Injected API, media-query seat, and locale translate function.
@@ -92,21 +99,23 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
 
   const materialState = useWritingMaterial(api, selectedMatterId, selectedMaterial)
   const selectMatter = useCallback((matterId: string) => {
+    if (matterId === selectedMatterId) return
     setSelectedMatterId(matterId)
     setSelectedProjectId(undefined)
     setSelectedDocument(undefined)
     setSelectedMaterial(undefined)
-  }, [])
+  }, [selectedMatterId])
   const selectProject = useCallback((projectId: string) => {
+    if (projectId === selectedProjectId) return
     setSelectedProjectId(projectId)
     setSelectedDocument(undefined)
-  }, [])
+  }, [selectedProjectId])
   const selectDocument = useCallback((selection: WritingResourceSelection) => {
-    setSelectedDocument(selection)
+    setSelectedDocument(current => sameSelection(current, selection) ? current : selection)
     setNarrowPanel('document')
   }, [])
   const selectMaterial = useCallback((selection: WritingResourceSelection) => {
-    setSelectedMaterial(selection)
+    setSelectedMaterial(current => sameSelection(current, selection) ? current : selection)
     setNarrowPanel('material')
   }, [])
 
@@ -146,17 +155,17 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
       ? navigationPanel
       : narrowPanel === 'document'
         ? <DocumentPanel selection={selectedDocument} state={documentState} t={t} />
-        : <MaterialPanel selection={selectedMaterial} state={materialState} narrow t={t} />
+        : <MaterialPanel selection={selectedMaterial} state={materialState} t={t} />
   ) : (
     <>
       {navigationPanel}
       <DocumentPanel selection={selectedDocument} state={documentState} t={t} />
-      <MaterialPanel selection={selectedMaterial} state={materialState} narrow={false} t={t} />
+      <MaterialPanel selection={selectedMaterial} state={materialState} t={t} />
     </>
   )
 
   return (
-    <div className={css.root}>
+    <div className={css.root} data-testid="writing-view">
       {narrow ? (
         <div className={css.mobileNav} role="tablist" aria-label={t('view.writing')}>
           {(['navigation', 'document', 'material'] as const).map(panel => (

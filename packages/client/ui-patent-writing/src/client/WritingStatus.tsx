@@ -24,10 +24,32 @@ export function ErrorNotice({
 }
 
 /**
- * Render the localized loading line.
+ * Render list-loading placeholders with one accessible status label.
  * @param props - Translate function.
- * @returns Status line.
+ * @returns Skeleton rows.
  */
-export function LoadingLine({ t }: { readonly t: WritingTranslate }): ReactNode {
-  return <p className={css.muted} role="status">{t('common.loading')}</p>
+export function ListSkeleton({ t }: { readonly t: WritingTranslate }): ReactNode {
+  return (
+    <div className={css.skeletonList} role="status" aria-label={t('common.loading')} aria-busy="true">
+      {[0, 1, 2].map(index => (
+        <span key={index} className={css.skeletonItem} aria-hidden="true">
+          <span className={css.skeletonBar} />
+          <span className={`${css.skeletonBar} ${css.skeletonBarShort}`} />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Render the centered spinner for a detail-panel load.
+ * @param props - Translate function.
+ * @returns Spinner status indicator.
+ */
+export function LoadingSpinner({ t }: { readonly t: WritingTranslate }): ReactNode {
+  return (
+    <div className={css.loadingCenter} role="status" aria-label={t('common.loading')} aria-busy="true">
+      <span className={css.spinner} aria-hidden="true" />
+    </div>
+  )
 }

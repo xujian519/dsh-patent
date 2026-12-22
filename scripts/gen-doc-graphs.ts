@@ -1275,6 +1275,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'patent-writing',
     title: 'Managed patent-writing host service',
     mode: 'service',
+    consumers: ['client-ui-patent-writing'],
     note: 'Reads committed writing documents and PDF materials, analyzes plain UTF-8 text deterministically, and stages document create or save candidates through ctx.patentCase without publishing commits or readable files.',
   },
   {

@@ -63,7 +63,6 @@ export const zh = {
   'material.size': '大小',
   'material.bytes': '{bytes} 字节',
   'material.revision': '版本 {revision}',
-  'material.selectHint': '从导航选择材料。',
   'material.preview': 'PDF 预览',
 } as const
 
@@ -127,7 +126,6 @@ export const en: Record<keyof typeof zh, string> = {
   'material.size': 'Size',
   'material.bytes': '{bytes} bytes',
   'material.revision': 'Revision {revision}',
-  'material.selectHint': 'Select a material from the navigation panel.',
   'material.preview': 'PDF preview',
 }
 
@@ -191,7 +189,6 @@ export const ja: Record<keyof typeof zh, string> = {
   'material.size': 'サイズ',
   'material.bytes': '{bytes} バイト',
   'material.revision': 'リビジョン {revision}',
-  'material.selectHint': 'ナビゲーションから資料を選択してください。',
   'material.preview': 'PDF プレビュー',
 }
 
@@ -255,7 +252,6 @@ export const es: Record<keyof typeof zh, string> = {
   'material.size': 'Tamaño',
   'material.bytes': '{bytes} bytes',
   'material.revision': 'Revisión {revision}',
-  'material.selectHint': 'Seleccione un material en el panel de navegación.',
   'material.preview': 'Vista previa PDF',
 }
 
@@ -319,7 +315,6 @@ export const fr: Record<keyof typeof zh, string> = {
   'material.size': 'Taille',
   'material.bytes': '{bytes} octets',
   'material.revision': 'Révision {revision}',
-  'material.selectHint': 'Sélectionnez une pièce dans le panneau de navigation.',
   'material.preview': 'Aperçu PDF',
 }
 
@@ -383,7 +378,6 @@ export const de: Record<keyof typeof zh, string> = {
   'material.size': 'Größe',
   'material.bytes': '{bytes} Bytes',
   'material.revision': 'Revision {revision}',
-  'material.selectHint': 'Wählen Sie ein Material im Navigationsbereich.',
   'material.preview': 'PDF-Vorschau',
 }
 
@@ -447,7 +441,6 @@ export const ru: Record<keyof typeof zh, string> = {
   'material.size': 'Размер',
   'material.bytes': '{bytes} байт',
   'material.revision': 'Редакция {revision}',
-  'material.selectHint': 'Выберите материал на панели навигации.',
   'material.preview': 'Предпросмотр PDF',
 }
 
@@ -511,7 +504,6 @@ export const pt: Record<keyof typeof zh, string> = {
   'material.size': 'Tamanho',
   'material.bytes': '{bytes} bytes',
   'material.revision': 'Revisão {revision}',
-  'material.selectHint': 'Selecione um material no painel de navegação.',
   'material.preview': 'Visualização do PDF',
 }
 

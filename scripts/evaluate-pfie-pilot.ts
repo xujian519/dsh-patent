@@ -1,21 +1,16 @@
 /**
- * Evaluate externally stored PFIE relation reviews against human labels.
+ * Evaluate externally stored PFIE relation reviews against human labels and
+ * the exact source and PFIE that produced them.
  *
  * Usage: pnpm run evaluate:pfie-pilot -- --input <pilot.json> [--json]
  */
 
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import {
   evaluatePfeRelationPilot,
   parsePfePilotInput,
   renderPfeRelationPilotEvaluation,
 } from '@deepseek-ai/dsh-patent-core'
-
-function argumentValue(args: readonly string[], flag: string): string | undefined {
-  const index = args.indexOf(flag)
-  return index < 0 ? undefined : args[index + 1]
-}
+import { argumentValue, readJsonFile } from './pfie-pilot-cli.ts'
 
 function main(): number {
   const args = process.argv.slice(2)
@@ -26,7 +21,7 @@ function main(): number {
   }
   let raw: unknown
   try {
-    raw = JSON.parse(readFileSync(resolve(inputPath), 'utf8'))
+    raw = readJsonFile(inputPath)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     process.stderr.write(`evaluate-pfie-pilot: 无法读取或解析 ${inputPath}：${message}\n`)

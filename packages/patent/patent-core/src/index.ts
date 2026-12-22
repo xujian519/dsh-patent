@@ -213,7 +213,9 @@ export { requestPfeRelationReview } from './pfie/relation-review.ts'
 export { requestPfeCoreViews } from './pfie/core-views.ts'
 export {
   evaluatePfeRelationPilot,
+  parsePfePilotSheetInput,
   parsePfePilotInput,
+  renderPfePilotReviewSheet,
   renderPfeRelationPilotEvaluation,
 } from './pfie/evaluation.ts'
 export { requestPfieCandidates } from './pfie/candidates.ts'

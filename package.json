@@ -200,6 +200,7 @@
     "verify-export-jsdoc": "tsx scripts/verify-export-jsdoc.ts",
     "gen-tool-catalog": "tsx scripts/gen-tool-catalog.ts",
     "verify-tool-catalog": "tsx scripts/gen-tool-catalog.ts --check",
+    "prepare:pfie-pilot": "tsx scripts/prepare-pfie-pilot.ts",
     "evaluate:pfie-pilot": "tsx scripts/evaluate-pfie-pilot.ts",
     "gen-config-catalog": "tsx scripts/gen-config-catalog.ts",
     "verify-config-catalog": "tsx scripts/gen-config-catalog.ts --check",

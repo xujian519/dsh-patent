@@ -3,10 +3,13 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/evaluation
  */
 
-import { asRecord, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { pfeDigests } from './digest.ts'
+import { asRecord, parsePfeTriples, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { verifyPfeSupport } from './support.ts'
 import {
   PFE_RELATION_KINDS,
   PFE_RELATION_VERDICTS,
+  type PFETriple,
   type PfeRelationKind,
   type PfeRelationReview,
   type PfeRelationVerdict,
@@ -22,8 +25,64 @@ export type PfePilotLabel = {
 /** 一个案件的审查结果与人工标签。 */
 export type PfePilotCase = {
   readonly caseId: string
+  readonly pfeTriples: readonly PFETriple[]
+  readonly sourceText: string
   readonly review: PfeRelationReview
   readonly labels: readonly PfePilotLabel[]
+}
+
+/** 盲评表使用的、不包含模型结论的案件输入。 */
+export type PfePilotSheetCase = {
+  readonly caseId: string
+  readonly pfeTriples: readonly PFETriple[]
+  readonly sourceText: string
+}
+
+type PfePilotFacts = {
+  readonly triples: readonly PFETriple[]
+  readonly sourceText: string
+}
+
+type NamedPilotCase = {
+  readonly caseId: string
+  readonly item: Record<string, unknown>
+}
+
+function readCaseEntry(raw: unknown, index: number, ids: Set<string>): PfeParseResult<NamedPilotCase> {
+  const item = asRecord(raw)
+  if (item === undefined) return { ok: false, reason: `cases 第 ${index + 1} 项不是对象` }
+  const caseId = readText(item['caseId'], 'caseId')
+  if (caseId === undefined) return { ok: false, reason: `cases 第 ${index + 1} 项缺少 caseId` }
+  if (ids.has(caseId)) return { ok: false, reason: `caseId 重复：${caseId}` }
+  ids.add(caseId)
+  return { ok: true, value: { caseId, item } }
+}
+
+function parseCases<T>(
+  rawCases: readonly unknown[],
+  parseCase: (entry: NamedPilotCase) => PfeParseResult<T>,
+): PfeParseResult<readonly T[]> {
+  const cases: T[] = []
+  const ids = new Set<string>()
+  for (const [index, raw] of rawCases.entries()) {
+    const entry = readCaseEntry(raw, index, ids)
+    if (!entry.ok) return entry
+    const parsed = parseCase(entry.value)
+    if (!parsed.ok) return parsed
+    cases.push(parsed.value)
+  }
+  return { ok: true, value: cases }
+}
+
+function readPilotFacts(item: Record<string, unknown>, caseId: string): PfeParseResult<PfePilotFacts> {
+  const triples = parsePfeTriples(item['pfe_triples'])
+  if (!triples.ok) return { ok: false, reason: `案件 ${caseId}：${triples.reason}` }
+  if (triples.value.length === 0) return { ok: false, reason: `案件 ${caseId} 的 pfe_triples 不能为空` }
+  const sourceText = item['source_text']
+  if (typeof sourceText !== 'string' || sourceText.trim().length === 0) {
+    return { ok: false, reason: `案件 ${caseId} 的 source_text 必须是非空字符串` }
+  }
+  return { ok: true, value: { triples: triples.value, sourceText } }
 }
 
 /** 部署方显式提供的放量门槛。 */
@@ -124,10 +183,15 @@ function readThresholds(value: unknown): PfeParseResult<PfePilotThresholds> {
   }
 }
 
-function readLabels(value: unknown, caseId: string): PfeParseResult<readonly PfePilotLabel[]> {
+function readLabels(
+  value: unknown,
+  caseId: string,
+  triples: readonly PFETriple[],
+): PfeParseResult<readonly PfePilotLabel[]> {
   if (!Array.isArray(value)) return { ok: false, reason: `案件 ${caseId} 的 labels 不是数组` }
   const labels: PfePilotLabel[] = []
   const seen = new Set<string>()
+  const known = new Set(triples.map(item => item.id))
   for (const [index, raw] of value.entries()) {
     const item = asRecord(raw)
     if (item === undefined) return { ok: false, reason: `案件 ${caseId} 的标签第 ${index + 1} 项不是对象` }
@@ -137,6 +201,7 @@ function readLabels(value: unknown, caseId: string): PfeParseResult<readonly Pfe
     if (unitId === undefined || relationText === undefined || verdictText === undefined) {
       return { ok: false, reason: `案件 ${caseId} 的标签第 ${index + 1} 项缺少必填字段` }
     }
+    if (!known.has(unitId)) return { ok: false, reason: `案件 ${caseId} 的标签引用了不存在的节点 ${unitId}` }
     if (!isRelation(relationText)) return { ok: false, reason: `案件 ${caseId} 有未知关系 ${relationText}` }
     if (!isVerdict(verdictText)) return { ok: false, reason: `案件 ${caseId} 有未知标签状态 ${verdictText}` }
     const key = `${unitId}\u0000${relationText}`
@@ -147,7 +212,12 @@ function readLabels(value: unknown, caseId: string): PfeParseResult<readonly Pfe
   return { ok: true, value: labels }
 }
 
-function readReview(value: unknown, caseId: string): PfeParseResult<PfeRelationReview> {
+function readReview(
+  value: unknown,
+  caseId: string,
+  triples: readonly PFETriple[],
+  sourceText: string,
+): PfeParseResult<PfeRelationReview> {
   const record = asRecord(value)
   if (record === undefined) return { ok: false, reason: `案件 ${caseId} 的 review 不是对象` }
   if (record['schema_version'] !== 1) return { ok: false, reason: `案件 ${caseId} 的 review 版本不是 1` }
@@ -166,15 +236,42 @@ function readReview(value: unknown, caseId: string): PfeParseResult<PfeRelationR
     const unitId = readText(item['unitId'], 'unitId')
     const relationText = readText(item['relation'], 'relation')
     const verdictText = readText(item['verdict'], 'verdict')
-    if (unitId === undefined || relationText === undefined || verdictText === undefined) {
+    const reason = readText(item['reason'], 'reason')
+    if (unitId === undefined || relationText === undefined || verdictText === undefined || reason === undefined) {
       return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项缺少必填字段` }
     }
     if (!isRelation(relationText)) return { ok: false, reason: `案件 ${caseId} 有未知关系 ${relationText}` }
     if (!isVerdict(verdictText)) return { ok: false, reason: `案件 ${caseId} 有未知判断状态 ${verdictText}` }
+    const rawSupport = item['support']
+    if (!Array.isArray(rawSupport)) {
+      return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项 support 不是数组` }
+    }
+    const quotes: string[] = []
+    for (const [supportIndex, entry] of rawSupport.entries()) {
+      const quote = asRecord(entry)
+      const text = quote === undefined ? undefined : readText(quote['quote'], 'quote')
+      if (text === undefined) {
+        return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项 support 第 ${supportIndex + 1} 条缺少 quote` }
+      }
+      quotes.push(text)
+    }
+    const checked = verifyPfeSupport(quotes, sourceText)
+    if (checked.rejected.length > 0) {
+      return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项含有无法定位的原文引用` }
+    }
+    if (verdictText !== 'uncertain' && checked.accepted.length === 0) {
+      return { ok: false, reason: `案件 ${caseId} 的 ${verdictText} 判断缺少有效原文引用` }
+    }
     const key = `${unitId}\u0000${relationText}`
     if (seen.has(key)) return { ok: false, reason: `案件 ${caseId} 存在重复判断：${unitId} / ${relationText}` }
     seen.add(key)
-    findings.push({ unitId, relation: relationText, verdict: verdictText, reason: '', support: [] })
+    findings.push({
+      unitId,
+      relation: relationText,
+      verdict: verdictText,
+      reason,
+      support: checked.accepted,
+    })
   }
   const coverage = asRecord(record['coverage'])
   if (coverage === undefined) return { ok: false, reason: `案件 ${caseId} 的 coverage 不是对象` }
@@ -190,6 +287,43 @@ function readReview(value: unknown, caseId: string): PfeParseResult<PfeRelationR
   if (typeof invalidSupportCount === 'string') return { ok: false, reason: `案件 ${caseId}：${invalidSupportCount}` }
   if (typeof requestedUnitIds === 'string') return { ok: false, reason: `案件 ${caseId}：${requestedUnitIds}` }
   if (typeof reviewedUnitIds === 'string') return { ok: false, reason: `案件 ${caseId}：${reviewedUnitIds}` }
+  const current = pfeDigests(triples, sourceText)
+  if (pfeDigest !== current.pfeDigest || sourceDigest !== current.sourceDigest) {
+    return { ok: false, reason: `案件 ${caseId} 的审查结果已过期：PFIE 或原文与摘要不匹配` }
+  }
+  if (totalUnits !== triples.length) {
+    return { ok: false, reason: `案件 ${caseId} 的 coverage.totalUnits 与当前 PFIE 数量不一致` }
+  }
+  if (requestedUnits !== requestedUnitIds.length || reviewedUnits !== reviewedUnitIds.length) {
+    return { ok: false, reason: `案件 ${caseId} 的 coverage 计数与节点列表长度不一致` }
+  }
+  const known = new Set(triples.map(item => item.id))
+  if (new Set(requestedUnitIds).size !== requestedUnitIds.length) {
+    return { ok: false, reason: `案件 ${caseId} 的 coverage.requestedUnitIds 含有重复项` }
+  }
+  if (new Set(reviewedUnitIds).size !== reviewedUnitIds.length) {
+    return { ok: false, reason: `案件 ${caseId} 的 coverage.reviewedUnitIds 含有重复项` }
+  }
+  const requested = new Set(requestedUnitIds)
+  for (const unitId of requestedUnitIds) {
+    if (!known.has(unitId)) return { ok: false, reason: `案件 ${caseId} 的 coverage 引用了不存在的节点 ${unitId}` }
+  }
+  for (const unitId of reviewedUnitIds) {
+    if (!requested.has(unitId)) return { ok: false, reason: `案件 ${caseId} 的 reviewedUnitIds 超出了请求范围：${unitId}` }
+  }
+  const findingKeys = new Set(findings.map(finding => `${finding.unitId}\u0000${finding.relation}`))
+  for (const finding of findings) {
+    if (!requested.has(finding.unitId)) {
+      return { ok: false, reason: `案件 ${caseId} 的 findings 超出了请求范围：${finding.unitId}` }
+    }
+  }
+  for (const unitId of requestedUnitIds) {
+    for (const relation of PFE_RELATION_KINDS) {
+      if (!findingKeys.has(`${unitId}\u0000${relation}`)) {
+        return { ok: false, reason: `案件 ${caseId} 缺少 ${unitId} / ${relation} 的审查结果` }
+      }
+    }
+  }
   return {
     ok: true,
     value: {
@@ -221,22 +355,107 @@ export function parsePfePilotInput(value: unknown): PfeParseResult<PfePilotInput
   if (!thresholds.ok) return thresholds
   const rawCases = record['cases']
   if (!Array.isArray(rawCases) || rawCases.length === 0) return { ok: false, reason: 'cases 必须是非空数组' }
-  const cases: PfePilotCase[] = []
-  const ids = new Set<string>()
-  for (const [index, raw] of rawCases.entries()) {
-    const item = asRecord(raw)
-    if (item === undefined) return { ok: false, reason: `cases 第 ${index + 1} 项不是对象` }
-    const caseId = readText(item['caseId'], 'caseId')
-    if (caseId === undefined) return { ok: false, reason: `cases 第 ${index + 1} 项缺少 caseId` }
-    if (ids.has(caseId)) return { ok: false, reason: `caseId 重复：${caseId}` }
-    ids.add(caseId)
-    const review = readReview(item['review'], caseId)
+  const cases = parseCases(rawCases, ({ caseId, item }): PfeParseResult<PfePilotCase> => {
+    const facts = readPilotFacts(item, caseId)
+    if (!facts.ok) return facts
+    const review = readReview(item['review'], caseId, facts.value.triples, facts.value.sourceText)
     if (!review.ok) return review
-    const labels = readLabels(item['labels'], caseId)
+    const labels = readLabels(item['labels'], caseId, facts.value.triples)
     if (!labels.ok) return labels
-    cases.push({ caseId, review: review.value, labels: labels.value })
+    return {
+      ok: true,
+      value: {
+        caseId,
+        pfeTriples: facts.value.triples,
+        sourceText: facts.value.sourceText,
+        review: review.value,
+        labels: labels.value,
+      },
+    }
+  })
+  if (!cases.ok) return cases
+  return { ok: true, value: { cases: cases.value, thresholds: thresholds.value } }
+}
+
+/**
+ * 解析盲评表输入；只读取案件编号、原文和 PFIE 事实，不读取模型审查结果。
+ * @param value - JSON.parse 得到的未知值。
+ * @returns 可供渲染的盲评案件。
+ */
+export function parsePfePilotSheetInput(value: unknown): PfeParseResult<readonly PfePilotSheetCase[]> {
+  const record = asRecord(value)
+  if (record === undefined) return { ok: false, reason: '盲评表输入不是对象' }
+  const rawCases = record['cases']
+  if (!Array.isArray(rawCases) || rawCases.length === 0) return { ok: false, reason: 'cases 必须是非空数组' }
+  const cases = parseCases(rawCases, ({ caseId, item }): PfeParseResult<PfePilotSheetCase> => {
+    const facts = readPilotFacts(item, caseId)
+    if (!facts.ok) return facts
+    return { ok: true, value: { caseId, pfeTriples: facts.value.triples, sourceText: facts.value.sourceText } }
+  })
+  if (!cases.ok) return cases
+  return { ok: true, value: cases.value }
+}
+
+const RELATION_DESCRIPTIONS: Record<PfeRelationKind, string> = {
+  'insight-realizes-solution': 'Insight 是否体现为这组 Solution 特征',
+  'solution-addresses-problem': '这组 Solution 特征是否针对所写 Problem',
+  'solution-produces-effect': '这组 Solution 特征是否产生所写 Effect',
+}
+
+function escapeTable(value: string): string {
+  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+}
+
+function fencedBlock(value: string): string[] {
+  const longestRun = (value.match(/`+/g) ?? []).reduce((longest, run) => Math.max(longest, run.length), 0)
+  const fence = '`'.repeat(Math.max(3, longestRun + 1))
+  return [fence, ...value.split(/\r?\n/), fence]
+}
+
+/**
+ * 把原始案件渲染成不含模型结论的人工盲评表。
+ * @param cases - 经过校验的案件原文与 PFIE 事实。
+ * @returns 可直接排成文档或打印的 Markdown 盲评表。
+ */
+export function renderPfePilotReviewSheet(cases: readonly PfePilotSheetCase[]): string {
+  const lines = [
+    '# PFIE 关系审查盲评表',
+    '',
+    '本表只提供 PFIE 事实层和交底书原文，不提供模型审查结论。请先独立标注，再与模型结果比较。',
+    '一个 PFIE 条目的 features 数组整体表示 Solution；单条 Feature 只是方案的一部分。',
+    '',
+    '## 判断口径',
+    '',
+    '- `supported`：现有材料明确支持该关系。',
+    '- `gap`：现有材料显示该关系存在缺口或错配。',
+    '- `uncertain`：材料不足或存在多种合理解释。',
+    ...Object.entries(RELATION_DESCRIPTIONS).map(([relation, description]) => `- \`${relation}\`：${description}。`),
+  ]
+  for (const item of cases) {
+    lines.push('', `## 案件 ${item.caseId}`, '', '### 交底书原文', '', ...fencedBlock(item.sourceText), '', '### PFIE 事实层')
+    for (const triple of item.pfeTriples) {
+      lines.push(
+        '',
+        `#### ${triple.id}`,
+        '',
+        `- 问题：${escapeTable(triple.problem || '（未提供）')}`,
+        `- 发明认知：${escapeTable(triple.insight ?? '（未提供）')}`,
+        '- 技术特征：',
+      )
+      if (triple.features.length === 0) lines.push('  - （未提供）')
+      for (const feature of triple.features) lines.push(`  - ${escapeTable(feature)}`)
+      lines.push('- 技术效果：')
+      if (triple.effects.length === 0) lines.push('  - （未提供）')
+      for (const effect of triple.effects) lines.push(`  - ${escapeTable(effect)}`)
+    }
+    lines.push('', '### 人工标注表', '', '| 节点 | 关系 | 判断 | 理由或原文依据 |', '| --- | --- | --- | --- |')
+    for (const triple of item.pfeTriples) {
+      for (const relation of PFE_RELATION_KINDS) {
+        lines.push(`| ${escapeTable(triple.id)} | ${relation} |  |  |`)
+      }
+    }
   }
-  return { ok: true, value: { cases, thresholds: thresholds.value } }
+  return lines.join('\n')
 }
 
 function emptyConfusion(): PfePilotMetrics['confusion'] {

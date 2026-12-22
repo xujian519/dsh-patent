@@ -68,7 +68,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 
 `pfe_triples` 仍是 PFIE 事实层。旁路分析按 `pfeDigest` 与 `sourceDigest` 绑定当前 PFIE 和原文，输入改变后结果必须视为过期；它们不修改事实层，也不触发默认工作流回退。`buildPfeRelationReview` 审查 Insight 到方案、方案到问题和方案到效果三类关系，只接受 `supported`、`gap`、`uncertain`，并用 `locateQuote` 校验原文摘录；未返回的关系补为 `uncertain`，无效支持或没有有效支持的肯定判断也降为 `uncertain`。`buildPfeCoreViews` 为每个顶层根生成一份派生摘要，范围由程序的子树遍历计算，不制造全局根。`requestPfieCandidates` 与 `buildPfieCandidates` 只产生 `pending-inventor-confirmation` 候选，候选 id 由程序分配，未知节点或伪造引用使结果失败；候选不进入 `pfe_triples`、权项策略或说明书。可选的 `targeted_features` / `targeted_effects` 抽取模式把事实绑定到目标节点 id，`merge` 按 id 装配并拒绝悬空目标；没有目标 id 的历史输入继续按数组下标融合。
 
-试点评测由 `pnpm run evaluate:pfie-pilot -- --input <pilot.json>` 执行。输入文件把每个案件的只读审查结果与人工标签放在一起，并由部署方显式给出覆盖率、`supported` 精确率、缺口召回率、无效引用和危险误判门槛；脚本汇总多个案件并按门槛返回退出码，真实案件材料不需要进入仓库。
+试点评测由 `pnpm run evaluate:pfie-pilot -- --input <pilot.json>` 执行。每个案件携带 `caseId`、`source_text`、`pfe_triples`、只读 `review` 和人工 `labels`；解析时会重算两个摘要，并拒绝过期审查、与 PFIE 不一致的覆盖计数或节点集合、`supported`/`gap` 缺少可定位原文摘录的判断，以及当前 PFIE 之外节点的人工标签。顶层门槛控制覆盖率、`supported` 精确率、缺口召回率、无效引用和危险误判；脚本汇总多个案件并按这些显式门槛返回退出码，真实案件材料不需要进入仓库。`pnpm run prepare:pfie-pilot -- --input <cases.json> [--output <sheet.md>]` 只读取 `{ cases: [{ caseId, source_text, pfe_triples }] }`，生成不含模型判断的盲评表。
 
 <a id="modelport"></a>
 ## ModelPort

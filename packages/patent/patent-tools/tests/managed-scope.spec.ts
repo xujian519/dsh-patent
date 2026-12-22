@@ -238,6 +238,7 @@ describe('managed tool scope host wiring', () => {
     const probe = installScopeProbe(ctx)
     const seen: Record<string, unknown> = {}
     let writtenObject: { readonly digest: string; readonly byteLength: number } | undefined
+    let writtenEvidence: { readonly ref: string; readonly digest: string } | undefined
 
     const result = await probe.run(agent, async (scope) => {
       if (scope === undefined) throw new Error('managed scope missing')
@@ -251,8 +252,7 @@ describe('managed tool scope host wiring', () => {
         runId: 'run-managed',
       })
       const receipt = await scope.artifacts.putContentAddressed('figure_review', '{"version":1}')
-      const evidence = await scope.putOperationEvidence('drawing_artifact', '{"drawing":1}')
-      seen.evidence = evidence
+      writtenEvidence = await scope.putOperationEvidence('drawing_artifact', '{"drawing":1}')
       seen.loaded = await scope.artifacts.getArtifact(stored.ref)
       seen.listed = await scope.artifacts.listArtifacts()
       const object = await scope.putObject('managed-object')
@@ -269,10 +269,8 @@ describe('managed tool scope host wiring', () => {
     expect(writtenObject?.digest).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(writtenObject?.byteLength).toBe(14)
     expect(seen.candidate).toMatchObject({ status: 'recorded' })
-    expect(seen.evidence).toMatchObject({
-      ref: expect.stringMatching(/^drawing_artifact@[0-9a-f]{64}$/),
-      digest: expect.stringMatching(/^[0-9a-f]{64}$/),
-    })
+    expect(writtenEvidence?.ref).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
+    expect(writtenEvidence?.digest).toMatch(/^[0-9a-f]{64}$/)
     expect(seen.artifactRefs).toHaveLength(3)
     const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
     expect(projection.candidates).toHaveLength(1)

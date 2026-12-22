@@ -4,16 +4,13 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
-import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
 import type { PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-filing'
 import type { Config } from './config.ts'
 import { createScopedFigureCapabilityProviders } from './figure/capabilities.ts'
 import type { FigureCapabilityProviderOptions } from './figure/capabilities.ts'
 import { assertManagedFilingInputChecks } from './managed-gate.ts'
-import { resolveManagedToolScope } from './managed-scope.ts'
+import { resolveManagedFilingReviewScope } from './managed-scope.ts'
 import { saveManagedFilingDraft } from './managed-filing-draft.ts'
 
 /**
@@ -47,20 +44,12 @@ export function createManagedFilingHost(
 ): PatentFilingManagedHost {
   return {
     async resolveManagedFilingScope(exec, request) {
-      const baseRevisions = request.draftRevision === undefined
-        ? undefined
-        : [{
-          resourceId: brandString<ResourceId>(request.draftRevision.resourceId),
-          revisionId: brandString<RevisionId>(request.draftRevision.revisionId),
-        }]
-      const scope = await resolveManagedToolScope(ctx, exec, {
-        action: 'filing.review',
-        targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
-        ...(request.caseId === undefined ? {} : { caseId: request.caseId }),
-        ...(baseRevisions === undefined ? {} : { baseRevisions }),
+      const scope = await resolveManagedFilingReviewScope(ctx, exec, {
+        caseId: request.caseId,
+        draftResourceId: request.draftRevision?.resourceId,
+        draftRevisionId: request.draftRevision?.revisionId,
         request: request.request,
-        producer,
-      })
+      }, producer)
       if (scope === undefined) return undefined
       return {
         scope,

@@ -1,12 +1,14 @@
 /** Host wiring between managed patent tools, Session policy, and call-scoped artifacts. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
-import type { Digest } from '@deepseek-ai/dsh-patent-case'
+import type { Digest, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import {
   APPLICATION_CASE_CAPABILITIES,
   type ApprovalReceiptVerifier,
 } from '@deepseek-ai/dsh-patent-core'
+import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import type {
   ManagedToolBaseRevision,
@@ -204,6 +206,42 @@ export async function resolveManagedToolScope(
   input: ResolveManagedToolScopeInput,
 ): Promise<CaseToolScope | undefined> {
   return (await resolveManagedToolAccess(ctx, exec, input))?.scope
+}
+
+/**
+ * Resolve one filing-review tool call into its scoped operation, including the optional draft base revision.
+ * @param ctx - Current patent-tools plugin context carrying live policy and case services.
+ * @param exec - Tool execution carrying the trusted Agent, call identity, and signal.
+ * @param request - Case id, optional draft resource/revision ids, and exact parsed tool arguments.
+ * @param producer - Host producer identity recorded on candidates and artifacts.
+ * @returns Guarded filing-review scope, or `undefined` when the case service is unavailable.
+ */
+export async function resolveManagedFilingReviewScope(
+  ctx: Context,
+  exec: ManagedToolExecution,
+  request: {
+    readonly caseId?: string | undefined
+    readonly draftResourceId?: string | undefined
+    readonly draftRevisionId?: string | undefined
+    readonly request: unknown
+  },
+  producer: CaseToolProducer,
+): Promise<CaseToolScope | undefined> {
+  const baseRevisions: readonly ManagedToolBaseRevision[] | undefined =
+    request.draftResourceId !== undefined && request.draftRevisionId !== undefined
+      ? [{
+        resourceId: brandString<ResourceId>(request.draftResourceId),
+        revisionId: brandString<RevisionId>(request.draftRevisionId),
+      }]
+      : undefined
+  return resolveManagedToolScope(ctx, exec, {
+    action: 'filing.review',
+    targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+    ...(request.caseId === undefined ? {} : { caseId: request.caseId }),
+    ...(baseRevisions === undefined ? {} : { baseRevisions }),
+    request: request.request,
+    producer,
+  })
 }
 
 /**

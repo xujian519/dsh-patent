@@ -98,12 +98,12 @@ export async function recordManagedGateValidation(
     ? ruleCheckInputRefs(exec.arguments)
     : lawVerifyInputRefs(exec.arguments)
   if (inputRefs.length === 0) {
-    throw new Error(`受管 ${exec.name} 调用缺少可绑定的输入`)
+    throw /* plain-error: 受管门禁只登记已通过工具 schema 校验的调用，缺失输入说明调用方绕过 schema。 */ new Error(`受管 ${exec.name} 调用缺少可绑定的输入`)
   }
   const policy = ctx.get('patentCasePolicy')
   const patentCase = ctx.get('patentCase')
   if (policy === undefined || patentCase === undefined) {
-    throw new Error('受管案件策略或案件服务已卸载，无法登记交付门禁校验')
+    throw /* plain-error: 服务卸载后无法登记门禁校验，必须显式失败以免静默放过。 */ new Error('受管案件策略或案件服务已卸载，无法登记交付门禁校验')
   }
   const prepared = await policy.resolveManagedToolOperation(exec, {
     action: exec.name === 'rule_check' ? 'gate.rule_check' : 'gate.law_verify',
@@ -114,7 +114,7 @@ export async function recordManagedGateValidation(
     },
   })
   if (prepared === undefined) {
-    throw new Error('受管交付门禁校验缺少已绑定的案件操作')
+    throw /* plain-error: 已绑定 Session 的门禁调用必须解析出案件操作，否则拒绝放行。 */ new Error('受管交付门禁校验缺少已绑定的案件操作')
   }
   const scope = await createCaseToolScope(patentCase, {
     operation: prepared.operation,

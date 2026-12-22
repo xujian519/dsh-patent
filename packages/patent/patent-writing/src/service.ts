@@ -269,6 +269,14 @@ export class PatentWritingService extends TypertRemoteService {
     }
   }
 
+  private async loadReadableSnapshot(matterId: MatterId, signal: AbortSignal): Promise<ManagedWritingSnapshot> {
+    signal.throwIfAborted()
+    assertMatterId(matterId)
+    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+    snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
+    return snapshot
+  }
+
   /**
    * List managed cases visible to the current caller in the configured workspace.
    * Visibility is filtered by per-case read authorization only; action restrictions
@@ -294,10 +302,7 @@ export class PatentWritingService extends TypertRemoteService {
   @Remote({ name: 'openCase', resources: { 'patent-matter': matterId => matterId } })
   openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-      snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
+      const snapshot = await this.loadReadableSnapshot(matterId, signal)
       const documents = snapshot.documents()
       const titles = snapshot.projectTitles()
       const projectIds = new Set<ProjectId>(snapshot.knownProjectIds())
@@ -332,11 +337,8 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<readonly WritingDocumentInfo[]> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
       assertProjectId(projectId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-      snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
+      const snapshot = await this.loadReadableSnapshot(matterId, signal)
       return snapshot.documents().filter(document => document.projectId === projectId)
     })
   }
@@ -464,10 +466,7 @@ export class PatentWritingService extends TypertRemoteService {
   @Remote({ name: 'listMaterials', resources: { 'patent-matter': matterId => matterId } })
   listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
-      snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
+      const snapshot = await this.loadReadableSnapshot(matterId, signal)
       const materials = snapshot.materials()
       return {
         materials: materials.slice(0, this.config.materialListLimit),

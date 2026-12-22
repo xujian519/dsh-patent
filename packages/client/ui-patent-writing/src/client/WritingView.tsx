@@ -273,11 +273,14 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
     />
   )
   const materialPanel = <MaterialPanel selection={selectedMaterial} state={materialState} t={t} />
-  const narrowContent = narrowPanel === 'navigation'
-    ? navigationPanel
-    : narrowPanel === 'document'
-      ? documentPanel
-      : materialPanel
+  let narrowContent: ReactNode
+  if (narrowPanel === 'navigation') {
+    narrowContent = navigationPanel
+  } else if (narrowPanel === 'document') {
+    narrowContent = documentPanel
+  } else {
+    narrowContent = materialPanel
+  }
 
   return (
     <div className={css.root} data-testid="writing-view">
@@ -340,6 +343,12 @@ function WritingDocumentSlot({
   )
 }
 
+const MOBILE_TAB_LABEL_KEYS = {
+  navigation: 'panel.navigation',
+  document: 'panel.document',
+  material: 'panel.material',
+} as const
+
 function WritingMobileTabs({
   active, onSelect, t,
 }: {
@@ -358,7 +367,7 @@ function WritingMobileTabs({
           className={active === panel ? css.mobileTabActive : css.mobileTab}
           onClick={() => { onSelect(panel) }}
         >
-          {t(panel === 'navigation' ? 'panel.navigation' : panel === 'document' ? 'panel.document' : 'panel.material')}
+          {t(MOBILE_TAB_LABEL_KEYS[panel])}
         </button>
       ))}
     </div>

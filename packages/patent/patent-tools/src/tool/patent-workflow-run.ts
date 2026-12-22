@@ -1306,11 +1306,14 @@ async function runManifest(
       : {}),
   })
 
-  const persistNote = run.managed !== undefined
-    ? `持久化: 受管案件操作 ${run.managed.runId}（未写旧案卷目录）`
-    : persistTarget
-      ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection, run.artifacts)
-      : '持久化: 未启用（未提供 caseId）'
+  let persistNote: string
+  if (run.managed !== undefined) {
+    persistNote = `持久化: 受管案件操作 ${run.managed.runId}（未写旧案卷目录）`
+  } else if (persistTarget !== undefined) {
+    persistNote = await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection, run.artifacts)
+  } else {
+    persistNote = '持久化: 未启用（未提供 caseId）'
+  }
   const wantsResume = input.resumePaused === true
     || (input.approveStageIds !== undefined && input.approveStageIds.length > 0)
   let resumeNote: string | undefined
@@ -1328,6 +1331,7 @@ async function runManifest(
   if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, eventRunId)
   const filingReview = await persistFilingReviewReceipt(run, result, finalState, persistTarget)
   if (filingReview !== undefined) appendFilingReviewEvent(run.agent, filingReview, eventRunId)
+  const persistedRunId = run.managed !== undefined ? run.managed.runId : persistTarget?.runId
 
   return {
     ok: true,
@@ -1338,9 +1342,7 @@ async function runManifest(
     stages: toJsonArray(result.stages),
     degradedSteps: result.degradedSteps,
     persistNote,
-    ...(run.managed !== undefined
-      ? { runId: run.managed.runId }
-      : persistTarget !== undefined ? { runId: persistTarget.runId } : {}),
+    ...(persistedRunId === undefined ? {} : { runId: persistedRunId }),
     ...(resumeNote !== undefined ? { resumeNote } : {}),
     ...(run.artifacts !== undefined
       ? {

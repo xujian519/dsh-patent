@@ -11,9 +11,9 @@ import {
   defaultSpecPath,
   defaultTemplatePath,
   filingTextsFromDraft,
-  MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT,
   MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT,
 } from '@deepseek-ai/dsh-patent-filing'
+import { MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT } from '../src/filing/managed-review.ts'
 import type {
   BuildPatentFilingToolOptions,
   ManagedFilingReviewOptions,

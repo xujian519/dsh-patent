@@ -17,7 +17,7 @@ import type {
   PdirSemantic,
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
-import { putContentAddressed, putApprovalReceipt, createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { getArtifact, putContentAddressed, putApprovalReceipt, createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import {
   buildDrawingArtifactV2,
   buildLegacyDrawingArtifact,
@@ -1260,6 +1260,24 @@ describe('v2 PDIR check builder', () => {
       const result = await verification({ minFontMm: 10 }).verify({ caseDir, artifact, record })
       expect(result.checks.renderCheck.status).toBe('failed')
       expect(result.checks.renderCheck.findings.map(finding => finding.check)).toContain('font-below-minimum')
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes the managed source reader through recorded PDIR render criteria', async () => {
+    const caseDir = mkdtempSync(join(tmpdir(), 'dsh-figure-verify-'))
+    try {
+      const seeded = await seedPdir(caseDir, { svgText: BASIC_SVG, confirmed: true })
+      const record: FigureAcceptanceRecord = {
+        ...seeded.record,
+        reviewCriteria: { render: { minFontMm: 1 } },
+      }
+      const result = await createFigureVerification({
+        approvals: createApprovalReceiptVerifier({ trustedIssuers: ['host'] }),
+        readSource: async ref => (await getArtifact(caseDir, ref)).text,
+      }).verify({ caseDir, artifact: seeded.artifact, record })
+      expect(result.consistent).toBe(true)
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

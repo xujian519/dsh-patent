@@ -62,19 +62,25 @@ export function WritingDocumentEditor({
           {session.recoveryBusy ? <p className={css.muted} role="status">{t('common.loading')}</p> : null}
           {session.recoverySave === 'saved' ? <p className={css.muted} role="status">{t('document.recoverySaved')}</p> : null}
           {session.recoverySave === 'ignored' ? <p className={css.muted} role="status">{t('document.recoveryIgnored')}</p> : null}
-          <WritingFindBar draftText={session.draftText} textareaRef={session.textareaRef} t={t} />
+          <WritingFindBar
+            draftText={session.draftText}
+            textareaRef={session.textareaRef}
+            disabled={session.recoveryBusy}
+            t={t}
+          />
           <textarea
             ref={session.textareaRef}
             className={css.editorArea}
             aria-label={t('document.editorLabel')}
             value={session.draftText}
+            disabled={session.recoveryBusy}
             onChange={(event) => { session.updateDraftText(event.target.value) }}
           />
           <div className={css.inlineButtons}>
             <button
               type="button"
               className={css.smallButton}
-              disabled={session.actionBusy}
+              disabled={session.actionBusy || session.recoveryBusy}
               onClick={() => { void session.stageSave() }}
             >
               {t('document.saveCandidate')}
@@ -89,6 +95,7 @@ export function WritingDocumentEditor({
               <input
                 className={css.textInput}
                 value={renamePath}
+                disabled={session.recoveryBusy}
                 placeholder={t('document.renamePlaceholder')}
                 onChange={(event) => { setRenamePath(event.target.value) }}
               />
@@ -96,7 +103,7 @@ export function WritingDocumentEditor({
             <button
               type="button"
               className={css.smallButton}
-              disabled={session.actionBusy}
+              disabled={session.actionBusy || session.recoveryBusy}
               onClick={() => { void session.stageRename(renamePath) }}
             >
               {t('document.renameCandidate')}
@@ -121,10 +128,11 @@ export function WritingDocumentEditor({
 
 /** Render find controls that select literal matches in the mounted editor textarea. */
 function WritingFindBar({
-  draftText, textareaRef, t,
+  draftText, textareaRef, disabled, t,
 }: {
   readonly draftText: string
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>
+  readonly disabled: boolean
   readonly t: WritingTranslate
 }): ReactNode {
   const [findQuery, setFindQuery] = useState('')
@@ -140,6 +148,19 @@ function WritingFindBar({
     area.setSelectionRange(match.start, match.end)
     setFindIndex(index)
   }
+  const changeQuery = (value: string): void => {
+    setFindQuery(value)
+    setFindIndex(0)
+    if (value.length === 0) {
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- Editing mode always mounts the textarea.
+      textareaRef.current!.setSelectionRange(0, 0)
+      return
+    }
+    const first = findTextMatches(draftText, value)[0]
+    if (first === undefined) return
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- Editing mode always mounts the textarea.
+    textareaRef.current!.setSelectionRange(first.start, first.end)
+  }
   return (
     <div className={css.findRow}>
       <label className={css.field}>
@@ -148,14 +169,15 @@ function WritingFindBar({
           type="search"
           className={css.textInput}
           value={findQuery}
+          disabled={disabled}
           placeholder={t('document.findPlaceholder')}
-          onChange={(event) => { setFindQuery(event.target.value); setFindIndex(0) }}
+          onChange={(event) => { changeQuery(event.target.value) }}
         />
       </label>
       <button
         type="button"
         className={css.smallButton}
-        disabled={matches.length === 0}
+        disabled={disabled || matches.length === 0}
         onClick={() => { selectMatch((activeIndex - 1 + matches.length) % matches.length) }}
       >
         {t('document.findPrevious')}
@@ -163,7 +185,7 @@ function WritingFindBar({
       <button
         type="button"
         className={css.smallButton}
-        disabled={matches.length === 0}
+        disabled={disabled || matches.length === 0}
         onClick={() => { selectMatch((activeIndex + 1) % matches.length) }}
       >
         {t('document.findNext')}

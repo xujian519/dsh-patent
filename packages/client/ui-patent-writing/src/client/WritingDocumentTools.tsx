@@ -41,15 +41,17 @@ const ISSUE_KEYS: Readonly<Record<DocumentNumberIssue['kind'], PatentWritingKey>
  * @returns Analysis section.
  */
 export function WritingAnalysisSection({
-  analysis, onLocate, t,
+  analysis, onLocate, locateDisabled, t,
 }: {
   readonly analysis: WritingLoadState<DocumentAnalysisResult>
   readonly onLocate: (start: number, end: number) => void
+  readonly locateDisabled: boolean
   readonly t: WritingTranslate
 }): ReactNode {
   return (
     <div className={css.sectionBlock}>
       <h3 className={css.sectionTitle}>{t('analysis.heading')}</h3>
+      {locateDisabled ? <p className={css.muted}>{t('analysis.staleDraftHint')}</p> : null}
       {analysis.loading ? <ListSkeleton t={t} /> : null}
       {analysis.error === undefined ? null : <ErrorNotice error={analysis.error} retry={analysis.retry} t={t} />}
       {analysis.value === undefined ? null : (
@@ -61,6 +63,7 @@ export function WritingAnalysisSection({
                 <button
                   type="button"
                   className={css.item}
+                  disabled={locateDisabled}
                   onClick={() => { onLocate(section.start, section.end) }}
                 >
                   <span className={css.itemTitle}>
@@ -77,7 +80,12 @@ export function WritingAnalysisSection({
               <ul className={css.linkList}>
                 {analysis.value.claims.map(claim => (
                   <li key={claim.number}>
-                    <button type="button" className={css.item} onClick={() => { onLocate(claim.start, claim.end) }}>
+                    <button
+                      type="button"
+                      className={css.item}
+                      disabled={locateDisabled}
+                      onClick={() => { onLocate(claim.start, claim.end) }}
+                    >
                       <span className={css.itemTitle}>
                         {t('analysis.claimLine', {
                           number: String(claim.number),
@@ -340,7 +348,11 @@ export function WritingExportSection({
           <select
             className={css.selectInput}
             value={format}
-            onChange={(event) => { setFormat(event.target.value as DocumentExportFormat) }}
+            onChange={(event) => {
+              setFormat(event.target.value as DocumentExportFormat)
+              setError(undefined)
+              setResult(undefined)
+            }}
           >
             {EXPORT_FORMATS.map(item => <option key={item} value={item}>{t(exportFormatKey(item))}</option>)}
           </select>
@@ -351,7 +363,11 @@ export function WritingExportSection({
             className={css.textInput}
             value={relativePath}
             placeholder={t('export.pathPlaceholder')}
-            onChange={(event) => { setRelativePath(event.target.value) }}
+            onChange={(event) => {
+              setRelativePath(event.target.value)
+              setError(undefined)
+              setResult(undefined)
+            }}
           />
         </label>
         <button

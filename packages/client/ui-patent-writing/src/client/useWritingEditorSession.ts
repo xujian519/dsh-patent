@@ -72,17 +72,31 @@ function useRecoveryDraftPersistence(
   const [busy, setBusy] = useState(false)
   const [saveState, setSaveState] = useState<RecoverySaveState>('idle')
   const sequenceRef = useRef(0)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pendingRef = useRef<{
+    readonly timer: ReturnType<typeof setTimeout>
+    readonly editSequence: number
+    readonly content: string
+  } | undefined>(undefined)
   const scope = useCallback(() => ({ resourceId, baseRevisionId, editorInstanceId }), [
     resourceId, baseRevisionId, editorInstanceId,
   ])
   const clearTimer = useCallback(() => {
-    if (timerRef.current !== undefined) {
-      clearTimeout(timerRef.current)
-      timerRef.current = undefined
-    }
+    const pending = pendingRef.current
+    if (pending === undefined) return
+    clearTimeout(pending.timer)
+    pendingRef.current = undefined
   }, [])
-  useEffect(() => clearTimer, [clearTimer])
+  useEffect(() => () => {
+    const pending = pendingRef.current
+    if (pending === undefined) return
+    clearTimeout(pending.timer)
+    pendingRef.current = undefined
+    void api.writeRecoveryDraft(matterId, {
+      ...scope(),
+      editSequence: pending.editSequence,
+      content: pending.content,
+    })
+  }, [api, matterId, scope])
   const reset = useCallback(() => {
     clearTimer()
     sequenceRef.current = 0
@@ -108,8 +122,8 @@ function useRecoveryDraftPersistence(
     sequenceRef.current += 1
     const editSequence = sequenceRef.current
     clearTimer()
-    timerRef.current = setTimeout(() => {
-      timerRef.current = undefined
+    const timer = setTimeout(() => {
+      pendingRef.current = undefined
       void api.writeRecoveryDraft(matterId, { ...scope(), editSequence, content }).then((result) => {
         if (!result.ok) {
           setSaveState('idle')
@@ -119,13 +133,15 @@ function useRecoveryDraftPersistence(
         setSaveState(result.value.status === 'applied' ? 'saved' : 'ignored')
       })
     }, RECOVERY_SAVE_DELAY_MS)
+    pendingRef.current = { timer, editSequence, content }
   }, [api, clearTimer, matterId, scope])
   const acknowledgeLoad = useCallback((loaded: WritingRecoveryDraft) => {
+    clearTimer()
     sequenceRef.current = loaded.editSequence
     setDraft(undefined)
     setSaveState('idle')
     setError(undefined)
-  }, [])
+  }, [clearTimer])
   const discard = useCallback(async () => {
     setBusy(true)
     setError(undefined)
@@ -168,7 +184,7 @@ export function useWritingEditorSession(
 ): WritingEditorSession {
   const resourceId = String(document.resourceId)
   const baseRevisionId = String(document.revisionId)
-  const [editorInstanceId] = useState(getEditorInstanceId)
+  const [editorInstanceId] = useState(() => getEditorInstanceId(`${matterId}:${resourceId}:${baseRevisionId}`))
   const [editing, setEditing] = useState(false)
   const [draftText, setDraftText] = useState(document.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)

@@ -101,7 +101,12 @@ function LoadedDocument({
   return (
     <>
       <WritingDocumentEditor session={editor} document={document} t={t} />
-      <WritingAnalysisSection analysis={analysis} onLocate={editor.locate} t={t} />
+      <WritingAnalysisSection
+        analysis={analysis}
+        onLocate={editor.locate}
+        locateDisabled={editor.editing && editor.draftText !== document.content}
+        t={t}
+      />
       <WritingHistorySection
         api={api}
         matterId={matterId}

@@ -392,6 +392,11 @@
   border-color: var(--dsw-alias-state-business-primary);
 }
 
+.item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 @media (hover: hover) {
   .item:hover {
     background: var(--dsw-alias-bg-layer-2);

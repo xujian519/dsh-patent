@@ -17,10 +17,14 @@ describe('writing-model helpers', () => {
     expect(second).toMatch(/^operation_[0-9a-f]{32}$/u)
     expect(first).not.toBe(second)
 
-    sessionStorage.clear()
-    const editor = getEditorInstanceId()
+    localStorage.clear()
+    const editor = getEditorInstanceId('matter:resource:revision')
     expect(editor).toMatch(/^editor_[0-9a-f]{32}$/u)
-    expect(getEditorInstanceId()).toBe(editor)
+    expect(localStorage.getItem('dsh-patent-writing-editor-instance:matter:resource:revision')).toBe(editor)
+    expect(getEditorInstanceId('matter:resource:revision')).toBe(editor)
+    const otherEditor = getEditorInstanceId('another:scope')
+    expect(otherEditor).not.toBe(editor)
+    expect(localStorage.getItem('dsh-patent-writing-editor-instance:another:scope')).toBe(otherEditor)
   })
 
   it('finds literal case-insensitive matches and maps vocabulary keys', () => {

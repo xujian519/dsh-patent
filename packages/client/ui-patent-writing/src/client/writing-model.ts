@@ -214,14 +214,17 @@ export function createOperationId(): string {
 const EDITOR_INSTANCE_STORAGE_KEY = 'dsh-patent-writing-editor-instance'
 
 /**
- * Return the stable browser-tab editor instance identity used by recovery drafts.
- * @returns Stable per-tab editor instance identifier.
+ * Return the persisted editor instance identity for one document revision.
+ * The identity survives window and application restarts so recovery drafts stay discoverable.
+ * @param documentScope - Stable matter, document, and base revision identity.
+ * @returns Stable editor instance identifier for that document revision.
  */
-export function getEditorInstanceId(): string {
-  const existing = sessionStorage.getItem(EDITOR_INSTANCE_STORAGE_KEY)
+export function getEditorInstanceId(documentScope: string): string {
+  const scopedKey = `${EDITOR_INSTANCE_STORAGE_KEY}:${documentScope}`
+  const existing = localStorage.getItem(scopedKey)
   if (existing !== null) return existing
   const id = `editor_${randomHex()}`
-  sessionStorage.setItem(EDITOR_INSTANCE_STORAGE_KEY, id)
+  localStorage.setItem(scopedKey, id)
   return id
 }
 

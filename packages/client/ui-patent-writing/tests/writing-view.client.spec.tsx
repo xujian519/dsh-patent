@@ -668,8 +668,11 @@ describe('WritingView', () => {
     expect(screen.getByRole('button', { name: '下一个' }).hasAttribute('disabled')).toBe(true)
 
     fireEvent.change(editor, { target: { value: '修订正文' } })
+    expect(await screen.findByText('当前草稿已修改；章节与权项定位仅适用于已提交版本。')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /说明书 · 说明书/ }).hasAttribute('disabled')).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '暂存保存候选' }))
     await screen.findByText('保存文稿')
+    expect(screen.queryByText('当前草稿已修改；章节与权项定位仅适用于已提交版本。')).toBeNull()
     const saveRequest = api.saveDocumentCandidate.mock.calls[0]?.[1]
     expect(saveRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
     expect(saveRequest).toMatchObject({
@@ -745,8 +748,16 @@ describe('WritingView', () => {
     const saves = api.writeRecoveryDraft.mock.calls.length
     fireEvent.change(editor, { target: { value: '未保存' } })
     view.unmount()
+    expect(api.writeRecoveryDraft).toHaveBeenCalledTimes(saves + 1)
+    const flushed = api.writeRecoveryDraft.mock.calls.at(-1)?.[1]
+    expect(flushed).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      editSequence: 7,
+      content: '未保存',
+    })
     await vi.advanceTimersByTimeAsync(500)
-    expect(api.writeRecoveryDraft).toHaveBeenCalledTimes(saves)
+    expect(api.writeRecoveryDraft).toHaveBeenCalledTimes(saves + 1)
   })
 
   it('discards drafts, handles read errors, and honors newer stored edit sequences', async () => {
@@ -1087,6 +1098,9 @@ describe('WritingView', () => {
       format: 'markdown',
       relativePath: 'exports/说明书.md',
     })
+    fireEvent.change(screen.getByLabelText('目标路径'), { target: { value: 'exports/新.md' } })
+    expect(screen.queryByText('已导出 exports/说明书.md（15 字节）')).toBeNull()
+    fireEvent.change(screen.getByLabelText('导出格式'), { target: { value: 'txt' } })
 
     fireEvent.click(screen.getByRole('button', { name: '提取文本' }))
     expect(await screen.findByText('DOCX 正文')).toBeTruthy()
@@ -1123,5 +1137,52 @@ describe('WritingView', () => {
     fireEvent.click(screen.getByRole('button', { name: '提取文本' }))
     expect(await screen.findByText('未报告问题')).toBeTruthy()
     expect(screen.getByText('DOCX 未包含可显示文本。')).toBeTruthy()
+  })
+
+  it('disables editing controls while checking the recovery draft', async () => {
+    const api = makeApi()
+    const pendingRead = deferred<WritingApiResult<WritingRecoveryDraft | null>>()
+    api.readRecoveryDraft.mockReturnValueOnce(pendingRead.promise)
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    const editor = await screen.findByLabelText('文稿编辑区') as HTMLTextAreaElement
+    expect(editor.disabled).toBe(true)
+    expect(screen.getByLabelText('查找').hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: '暂存保存候选' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByLabelText('新路径').hasAttribute('disabled')).toBe(true)
+    await act(async () => {
+      pendingRead.resolve(ok(null))
+      await pendingRead.promise
+    })
+    await waitFor(() => { expect(editor.disabled).toBe(false) })
+    expect(screen.getByLabelText('查找').hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: '暂存保存候选' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('navigates multiple find matches starting from the first match', async () => {
+    const api = makeApi()
+    api.readDocument.mockResolvedValue(ok(documentContent('甲一甲二甲')))
+    renderView(api)
+    expect(await screen.findByText('甲一甲二甲')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    const editor = await screen.findByLabelText('文稿编辑区') as HTMLTextAreaElement
+    await waitFor(() => { expect(api.readRecoveryDraft).toHaveBeenCalledTimes(1) })
+    const find = screen.getByLabelText('查找')
+    fireEvent.change(find, { target: { value: '甲' } })
+    expect(await screen.findByText('1/3')).toBeTruthy()
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([0, 1])
+    fireEvent.click(screen.getByRole('button', { name: '下一个' }))
+    expect(await screen.findByText('2/3')).toBeTruthy()
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([2, 3])
+    fireEvent.click(screen.getByRole('button', { name: '上一个' }))
+    expect(await screen.findByText('1/3')).toBeTruthy()
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([0, 1])
+    fireEvent.click(screen.getByRole('button', { name: '上一个' }))
+    expect(await screen.findByText('3/3')).toBeTruthy()
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([4, 5])
+    fireEvent.change(find, { target: { value: '' } })
+    expect(screen.queryByText('3/3')).toBeNull()
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([0, 0])
   })
 })

@@ -31,7 +31,7 @@ Open the **Writing workbench** conversation view tab. The view lists authorized 
 <a id="read-only-data-and-recovery"></a>
 ## Committed data, editing, and recovery
 
-The view uses stable case, project, document, material, and revision identities. Changing a case, project, document, or material aborts the previous request and ignores late responses. Remote failures map to separate localized prompts for permission denial, an unadopted case, changed restrictions, waiting content, missing documents or materials, unreadable content, size limits, timeouts, and unavailable services; each failed region keeps a retry action without replacing unrelated loaded data. Staged writes reuse their operation identity when an unchanged request is retried. Recovery drafts are scoped to the browser-tab editor instance, document, and base revision; loading or discarding a draft never replaces committed content until a candidate is adopted.
+The view uses stable case, project, document, material, and revision identities. Changing a case, project, document, or material aborts the previous request and ignores late responses. Remote failures map to separate localized prompts for permission denial, an unadopted case, changed restrictions, waiting content, missing documents or materials, unreadable content, size limits, timeouts, and unavailable services; each failed region keeps a retry action without replacing unrelated loaded data. Staged writes reuse their operation identity when an unchanged request is retried. Recovery drafts are scoped to the document revision and a persisted per-document editor instance, so a reopened window recovers the latest draft for that revision in the same browser profile. Loading or discarding a draft never replaces committed content until a candidate is adopted.
 
 <a id="responsive-layout-and-localization"></a>
 ## Responsive layout and localization
@@ -61,6 +61,7 @@ None; the view never assembles or sends a provider request.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Plain-text editor** — the editor edits exact UTF-8 document text without rich-text formatting or inline tracked changes.
+- **Shared recovery identity per revision** — windows in the same browser profile that open the same document revision share one persisted recovery-draft identity; independent revisions keep separate identities.
 - **View-local candidate tracking** — staged candidates live in the active selection until adopted or dismissed; the Host offers no candidate listing endpoint.
 - **Bounded material preview** — PDF materials are read through the Host byte limit and displayed only in the browser's built-in PDF viewer; there is no separate PDF renderer or markup layer.
 - **Single selected project** — documents show one selected project at a time; cross-project document search and comparison are not part of this view.

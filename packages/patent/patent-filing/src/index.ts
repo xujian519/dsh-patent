@@ -15,6 +15,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { resolveContentHygienePolicy } from './filing/content-hygiene.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
+import { createSavePatentFilingDraftTool } from './tool/save-patent-filing-draft.ts'
 import { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
@@ -77,10 +78,14 @@ export type {
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
 export {
-  MANAGED_FILING_DRAFT_DOMAIN_TYPE,
   MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT,
   composeManagedFilingReview,
 } from './filing/managed-review.ts'
+export {
+  MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+  MANAGED_FILING_DRAFT_MEDIA_TYPE,
+  serializeManagedFilingDraft,
+} from './filing/managed-draft.ts'
 export type {
   ManagedFilingReviewObject,
   ManagedFilingReviewOptions,
@@ -90,6 +95,8 @@ export type {
 export * from './filing/python.ts'
 export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-patent-filing.ts'
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
+export { createSavePatentFilingDraftTool } from './tool/save-patent-filing-draft.ts'
+export type { SavePatentFilingDraftToolOptions } from './tool/save-patent-filing-draft.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentElectronicDeliveryToolOptions } from './tool/verify-patent-electronic-delivery.ts'
@@ -225,6 +232,7 @@ export function apply(ctx: Context, config: Config): void {
     captionGate: config.figureCaptionGate,
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
+  ctx.tools.register(createSavePatentFilingDraftTool({ managedHost }))
   ctx.tools.register(createVerifyPatentFilingTool({ ...engineOptions }))
   ctx.tools.register(createVerifyPatentElectronicDeliveryTool({
     subprocess: ctx.subprocess,

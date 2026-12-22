@@ -14,6 +14,7 @@ Renders a CNIPA patent application document — abstract, abstract drawing, clai
 ## Table of Contents
 
 - [build_patent_filing tool](#build_patent_filing-tool)
+- [save_patent_filing_draft tool](#save_patent_filing_draft-tool)
 - [Draft mapping](#draft-mapping)
 - [Library composition core](#library-composition-core)
 - [verify_patent_filing tool](#verify_patent_filing-tool)
@@ -41,6 +42,11 @@ The content-hygiene policy is one versioned JSON file (`assets/spec/content-hygi
 The five sections are the statutory ones: 说明书摘要, 摘要附图, 权利要求书, 说明书, 说明书附图. Figures enter the document in `draft.figureFiles` order — the first becomes the abstract drawing fitted proportionally inside a 40×60 mm box, while the drawing section uses the template's actual page area (page size minus margins), puts one figure per page, and caps tall figures by the available height so they do not overflow or crop. Each placement records a `layout` summary beside the legacy width/scale fields: role (`main-page` or `abstract-view`), `page_policy` (`document-one-per-page` versus the sheet path's `packed-sheet`), `rotation_deg`, `caption_role`, paper and usable-area millimetres, actual embedded size, the original figure `source_ref`, and a `layout_digest`. A figure used for both the main page and the abstract view shares `source_ref` while each placement has its own `layout_digest`; layout records that overflow the area or disagree on the original reference or digest fail with `filing_figure_layout_invalid`, and old engine reports without `layout` stay readable without fabricated defaults. The source summary records `outlined_text` when an SVG has no `<text>` but carries outlined-text clues (`aria-label` or caption metadata), so build and font gates can distinguish text-less line art from outlined text without guessing from zero `<text>` alone. A `.svg` source is rasterized through headless Chrome first; `.png`, `.jpg`, and `.jpeg` are used as they are. `readDocxFigurePreviews` produces review previews from the finished DOCX bytes (embedded media bytes, pixel identity, displayed size and section order) rather than from source files. A laid-out A4 page or abstract-view SVG is warned because embedding it again rescales an already laid page.
 
 Section headings, claim item numbers, figure captions, and table captions are generated from the draft structure, never authored: `contentFromDraft` maps the five specification parts to the statutory `h3` headings, prefixes claims with their item numbers, rewrites drawing-description list items as `图N为……；/。` paragraphs, and emits `表 N · 名称` caption paragraphs before each table — the same algorithm the HTML channel runs, so the two channels cannot diverge. Paragraph numbering follows the spec's per-section declaration: under `paragraph` the engine writes `[0001]`-style numbers, strips any source numbering a paragraph text still carries, and reports a number that disagrees with the paragraph order instead of overwriting it (caption paragraphs neither carry nor occupy a number); the shipped spec declares `none` for the specification section — no Patent Law, Implementing Regulations, or Examination Guidelines clause requires paragraph numbering — so the engine neither writes nor strips, and paragraphs enter as they are.
+
+<a id="save_patent_filing_draft-tool"></a>
+## save_patent_filing_draft tool
+
+`save_patent_filing_draft` creates or updates a managed `patent.filing.draft` resource through the host's `patentFilingManaged` service. It validates the controlled `SpecDraft`, requires every `figureFiles` entry to be a `drawing_artifact@<64-hex>` reference, canonicalizes the JSON bytes, stores them as an immutable case object, registers a candidate targeting either a new resource or the exact committed base revision, and commits the matching revision in a second deterministic operation. Omitting both `draft_resource_id` and `draft_revision_id` creates a new resource; supplying both updates from that exact committed base and rejects a stale current head with `REVISION_STALE`. Repeating one tool call replays the same candidate and commit, and a restriction-generation change before commit rejects with `RESTRICTION_CHANGED`. The result returns `resourceId`, `revisionId`, `draftDigest`, `byteLength`, and the candidate and commit ids for `build_patent_filing` or a later update; the tool only saves the draft and never builds or submits a filing. `serializeManagedFilingDraft` performs the same validation and canonicalization for host adapters.
 
 ## Draft mapping
 
@@ -128,6 +134,20 @@ One registered tool named `build_patent_filing` with a `draft` object required f
 #### Token effect
 
 Fixed definition cost on every request while the tool is enabled; each result is about eight short lines resent only until compaction, plus one line per placed figure, per failed acceptance assertion, and per blocking preflight item.
+
+#### KV Cache effect
+
+Append-only; newly visible result prose follows the reusable request prefix and does not invalidate existing KV-cache entries.
+
+### save_patent_filing_draft tool
+
+#### What the model sees
+
+One registered tool named `save_patent_filing_draft` with a required `draft` object (the same `SpecDraft`), optional paired `draft_resource_id` and `draft_revision_id` for updating an exact committed base, and optional `caseId`. The result renders as four short lines: the committed or replayed resource and revision identifiers, the canonical draft digest and byte length, the candidate and commit identifiers, and the next-step hint for `build_patent_filing` or a later update.
+
+#### Token effect
+
+Fixed definition cost on every request while the tool is enabled; each committed or replayed result is four short lines resent only until compaction.
 
 #### KV Cache effect
 

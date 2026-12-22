@@ -23,7 +23,6 @@ import {
   parseDrawingArtifactJson,
   parseLegacyArtifactJson,
   readDrawingArtifactVersion,
-  validateSpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   FigureCapabilityProviders,
@@ -49,10 +48,13 @@ import {
 import type { ComposeFilingOptions, ComposedFiling } from './engine.ts'
 import { resolveFigureEvidenceWithProviders } from './figure-evidence.ts'
 import type { FigureEvidenceOutcome } from './figure-evidence.ts'
+import {
+  isManagedFilingFigureRef,
+  parseManagedFilingDraft,
+} from './managed-draft.ts'
 import { contentFromDraft } from './fromDraft.ts'
 
-/** Domain record type of a controlled filing draft committed as a resource revision. */
-export const MANAGED_FILING_DRAFT_DOMAIN_TYPE = 'patent.filing.draft'
+export { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from './managed-draft.ts'
 
 /** Professional validation requirement recorded by the managed review composer. */
 export const MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT: CandidateValidationRequirement = Object.freeze({
@@ -112,25 +114,9 @@ export interface ManagedFilingReviewResult {
 }
 
 const encoder = new TextEncoder()
-const decoder = new TextDecoder('utf-8', { fatal: true })
-const MANAGED_FIGURE_REF = /^drawing_artifact@[0-9a-f]{64}$/u
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function parseManagedDraftRevision(bytes: Uint8Array): SpecDraft {
-  let raw: unknown
-  try {
-    raw = JSON.parse(decoder.decode(bytes))
-  } catch (error) {
-    throw new PatentFilingError(
-      `受管成文草案版本不是有效 JSON：${messageOf(error)}`,
-      'invalid_tool_input',
-      { cause: error },
-    )
-  }
-  return validateSpecDraft(raw)
 }
 
 async function readManagedFigureArtifact(
@@ -174,7 +160,7 @@ async function materializeManagedFigures(
   const refs: string[] = []
   for (const [index, ref] of draft.figureFiles.entries()) {
     signal.throwIfAborted()
-    if (!MANAGED_FIGURE_REF.test(ref)) {
+    if (!isManagedFilingFigureRef(ref)) {
       throw new PatentFilingError(
         `受管成文草案的 figureFiles[${String(index)}] 必须引用 drawing_artifact@<64 位摘要>，不能引用本地路径：${ref}`,
         'invalid_tool_input',
@@ -246,7 +232,7 @@ export async function composeManagedFilingReview(
   }
   const revision = await scope.readRevision(base.resourceId, base.revisionId)
   signal.throwIfAborted()
-  const draft = parseManagedDraftRevision(revision.bytes)
+  const draft = parseManagedFilingDraft(revision.bytes)
   const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
   const work = await mkdtemp(join(tmpdir(), 'dsh-filing-managed-'))
   try {

@@ -412,6 +412,7 @@ describe('managed tool scope host wiring', () => {
         workspaceRoot: noCase.workspace,
         operation: operation(),
         admission: { action: 'figure.verify' },
+        newResources: [],
       }),
       registerManagedTool: () => () => undefined,
     })

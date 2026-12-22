@@ -151,7 +151,7 @@ describe('@deepseek-ai/dsh-patent-filing plugin surface', () => {
       // 缺解释器是主机能力问题，不是部署配置错误：整份组合仍要挂得上，缺解释器只挡调用。
       const registered: string[] = []
       Pkg.apply({ tools: { register: (tool: { name: string }) => { registered.push(tool.name) } } } as never, Pkg.Config({}))
-      expect(registered).toEqual(['build_patent_filing', 'verify_patent_filing', 'verify_patent_electronic_delivery'])
+      expect(registered).toEqual(['build_patent_filing', 'save_patent_filing_draft', 'verify_patent_filing', 'verify_patent_electronic_delivery'])
     } finally {
       if (saved.home !== undefined) process.env.HOME = saved.home
       if (saved.dshHome !== undefined) process.env.DSH_HOME = saved.dshHome

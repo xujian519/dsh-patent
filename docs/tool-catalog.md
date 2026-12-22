@@ -57,7 +57,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-video-mode` | `media`, `video_assemble`, `video_deliver`, `video_project` | `ctx.tools`, `ctx.fs`, `ctx.subprocess` | `tool/call`, `tool/result` | - | The media tool selects an image, video, or speech model through the provider seam and writes the artifact through ctx.fs; video_project owns the durable project document; video_assemble renders an EDL through ffmpeg; video_deliver checks the declared files and refuses incomplete or over-budget work. The synthetic provider makes the whole flow runnable without credentials; the local ComfyUI provider adds Wan 2.2 video and Z-Image images, and the cloud MiniMax-H3 and SiliconFlow Wan2.2 providers add per-second and per-video generation. |
 | `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`, `analyze_patent_figure`, `assemble_patent_figures`, `build_pdir_figure_artifact`, `check_claim_figure_coverage`, `check_patent_figure_consistency`, `claim_chart_build`, `claim_lint`, `compare_patent_figure_analysis`, `domain_check`, `draft_claims`, `draft_specification`, `evaluate_evidence`, `flexible_plan`, `generate_patent_figure`, `generate_structure_figure`, `knowledge_note_save`, `law_search`, `matter_log_append`, `parse_office_action`, `patent_analysis_report`, `patent_case_search`, `patent_corpus_status`, `patent_eval`, `patent_kg_query`, `patent_legal_status`, `patent_metadata`, `patent_pdf_download`, `patent_plan_task`, `patent_search`, `patent_wiki_search`, `patent_worker_validate`, `patent_workflow_run`, `preview_patent_figure`, `recognize_chemical_structure`, `record_figure_review`, `response_diff`, `review_patent_application`, `rule_check`, `search_patent_figure`, `triz_contradiction_analysis`, `validate_specification`, `verify_patent_figure`, `workbench_link_patent_case` | `ctx.tools` | `tool/call`, `tool/result` | - | The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowledge queries, claim-chart, office-action parsing, drafting, application review, specification validation, evidence judgment, rule check, figure analysis, PDF download, chemical recognition, knowledge notes, and the workflow/plan state machines. render_patent_document is owned by @deepseek-ai/dsh-patent-document. |
 | `@deepseek-ai/dsh-patent-document` | `render_patent_document`, `verify_deliverable` | `ctx.tools`, `ctx.subprocess`, `ctx.workingDirectory (Agent executions)` | `tool/call`, `tool/result` | - | render_patent_document renders patent deliverables (claims/specification/search report/OA response/invalidation opinion) from packaged HTML templates, with optional headless-Chrome PDF via ctx.subprocess. |
-| `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`, `verify_patent_electronic_delivery`, `verify_patent_filing` | `ctx.tools`, `ctx.subprocess` | `tool/call`, `tool/result` | - | build_patent_filing assembles one CNIPA application document (abstract, abstract drawing, claims, specification, drawings) into a DOCX whose formatting is reverse-derived from the template shipped in the package, with paragraph numbering following the spec's per-section declaration; verify_patent_filing asserts the finished file against that template — section count and headers, spacing, indent, size, non-black text, the five specification parts, the specification title, claim count, numbering continuity where a section declares it, and surviving internal marks. |
+| `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`, `save_patent_filing_draft`, `verify_patent_electronic_delivery`, `verify_patent_filing` | `ctx.tools`, `ctx.subprocess` | `tool/call`, `tool/result` | - | build_patent_filing assembles one CNIPA application document (abstract, abstract drawing, claims, specification, drawings) into a DOCX whose formatting is reverse-derived from the template shipped in the package, with paragraph numbering following the spec's per-section declaration; verify_patent_filing asserts the finished file against that template — section count and headers, spacing, indent, size, non-black text, the five specification parts, the specification title, claim count, numbering continuity where a section declares it, and surviving internal marks. |
 | `@deepseek-ai/dsh-patent-deadline` | `patent_deadlines` | `ctx.tools` | `tool/call`, `tool/result` | - | patent_deadlines reports the statutory and designated deadlines of one Chinese patent case, applying the period and delivery rules of 专利法实施细则 and rolling an end date off a holiday to the next working day; notice-driven periods come back as pending entries naming the missing delivery record. |
 | `@deepseek-ai/dsh-patent-fees` | `patent_fees` | `ctx.tools` | `tool/call`, `tool/result` | - | patent_fees prices the official fees of one Chinese patent case against the fee index shipped in the package: the items the case owes at the steps the caller names, how many units of each (per case, per claim or page beyond the free base, per priority claim, per patent year, per month), the annual-fee tier of each year, the surcharge on a late annual fee, and the fee reduction the case qualifies for. Each line states whether its amount is verified, and the total is withheld while any applicable line is not, so a deployment that has not transcribed the official fee standard gets the item checklist and an explicit refusal rather than a figure. |
 | `@deepseek-ai/dsh-patent-law` | `law_verify` | `ctx.tools` | `tool/call`, `tool/result` | - | law_verify reads the law citations of a text, or the references passed directly, and decides each against the law index shipped in the package: 《专利法》 and 《专利法实施细则》 by article (and paragraph), 《专利审查指南》 by normalized section path. Each finding is 已核验 / 与所引命题不符 / 未与条文对应（未判定）/ 条号超出有效范围 / 索引中不存在 / 条文未转录（未核验）; an indexed entry whose text has not been transcribed is reported as 未核验 rather than accepted, and a proposition no entry carries is reported as 未判定 rather than as a contradiction. A guideline citation is decided against the whole section, so a proposal a subsection carries supports it, and a row that names only a part or a chapter is decided by the sections under it. |
@@ -11316,6 +11316,596 @@ render_patent_document renders patent deliverables (claims/specification/search 
   },
   "required": [
     "outputName"
+  ]
+}
+```
+
+Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent-filing/src/index.ts)
+
+### `save_patent_filing_draft`
+
+受管案件专用：校验一份受控申请文件草案（SpecDraft），把规范 JSON 字节保存为绑定案件的 patent.filing.draft 资源版本，供 build_patent_filing 从明确版本读取并生成 review 成文候选。 draft 与 build_patent_filing 的 draft 同一份 SpecDraft；受管草案的 figureFiles 每项必须是 drawing_artifact@&lt;64 位摘要&gt; 引用，不能引用本地路径。 同时省略 draft_resource_id 与 draft_revision_id 创建新的草案资源；两者同时给出时，以指定已提交版本为基准提交新版本，基准已不是当前头时拒绝并要求基于最新版本重试。 本工具只保存草案，不成文、不生成官方提交件、不写本地文件；不支持的旧案件会话会被拒绝。返回的 resource_id 与 revision_id 可传给 build_patent_filing 锁定本次草案版本。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "draft": {
+      "type": "object",
+      "description": "要保存的受控申请文件草案（SpecDraft）；figureFiles 每项须为 drawing_artifact@<64 位摘要> 引用。",
+      "additionalProperties": false,
+      "properties": {
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caseNumber": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "applicant": {
+              "type": "string"
+            },
+            "inventor": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "caseNumber",
+            "title",
+            "applicant",
+            "inventor",
+            "agent",
+            "date"
+          ]
+        },
+        "claims": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstract": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "figureFiles": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstractFigure": {
+          "type": "string",
+          "description": "Optional decimal figure number. Omit it when figureFiles is empty."
+        },
+        "patentType": {
+          "type": "string",
+          "description": "Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.",
+          "enum": [
+            "invention",
+            "utility_model"
+          ]
+        },
+        "figureContents": {
+          "type": "array",
+          "description": "Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string",
+                "enum": [
+                  "structure",
+                  "circuit",
+                  "effect",
+                  "process",
+                  "schematic",
+                  "appearance",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cad-model",
+                  "vector",
+                  "line-art",
+                  "raster-container",
+                  "photo",
+                  "unknown"
+                ]
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "photoExceptionConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "content",
+              "source",
+              "purpose"
+            ]
+          }
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "technicalField": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "background": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "summary": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "drawingDescriptions": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "embodiment": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "technicalField",
+            "background",
+            "summary",
+            "drawingDescriptions",
+            "embodiment"
+          ]
+        }
+      },
+      "required": [
+        "meta",
+        "claims",
+        "abstract",
+        "figureFiles",
+        "sections"
+      ]
+    },
+    "draft_resource_id": {
+      "type": "string",
+      "description": "更新既有受管草案时给出草案资源 ID，须与 draft_revision_id 同时提供；两者都省略则创建新资源。"
+    },
+    "draft_revision_id": {
+      "type": "string",
+      "description": "更新既有受管草案时给出精确的已提交基准版本 ID，须与 draft_resource_id 同时提供。"
+    },
+    "caseId": {
+      "type": "string",
+      "description": "可选案号：用于核对会话已绑定的受管案件。"
+    }
+  },
+  "required": [
+    "draft"
   ]
 }
 ```

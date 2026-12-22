@@ -971,7 +971,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       producer: FIGURE_TOOL_PRODUCER,
     }),
   }))
-  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review', 'build_patent_filing'])
+  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review', 'save_patent_filing_draft', 'build_patent_filing'])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({

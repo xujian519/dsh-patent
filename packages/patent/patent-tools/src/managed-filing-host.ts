@@ -13,6 +13,7 @@ import type { Config } from './config.ts'
 import { createScopedFigureCapabilityProviders } from './figure/capabilities.ts'
 import type { FigureCapabilityProviderOptions } from './figure/capabilities.ts'
 import { resolveManagedToolScope } from './managed-scope.ts'
+import { saveManagedFilingDraft } from './managed-filing-draft.ts'
 
 /**
  * Resolve the approval issuer, signing key, and font bound into figure providers.
@@ -64,6 +65,9 @@ export function createManagedFilingHost(
         scope,
         figureCapabilities: createScopedFigureCapabilityProviders(scope, providerOptions),
       }
+    },
+    saveManagedFilingDraft(exec, request) {
+      return saveManagedFilingDraft(ctx, exec, producer, request)
     },
   }
 }

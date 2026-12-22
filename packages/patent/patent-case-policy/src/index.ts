@@ -20,6 +20,7 @@ import type {
   MatterId,
   OperationId,
   PatentCaseProjection,
+  ResourceId,
   RestrictionEvaluation,
   RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
@@ -27,15 +28,17 @@ import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { resolveManagedBaseRevisions } from './managed-targets.ts'
+import { buildManagedToolAdmission, resolveManagedBaseRevisions } from './managed-targets.ts'
 import type {
   BindSessionRequest,
   Config,
   OperationAdmissionInput,
   OperationAdmissionRequest,
+  ManagedToolBaseRevision,
   ManagedToolOperationRequest,
   ManagedToolExecution,
   ResolvedManagedToolOperation,
+  ManagedToolDerivedResource,
   SessionCaseBinding,
   SessionCaseBindingState,
 } from './types.ts'
@@ -46,6 +49,8 @@ export type {
   OperationAdmissionInput,
   OperationAdmissionRequest,
   ManagedToolBaseRevision,
+  ManagedToolNewResource,
+  ManagedToolDerivedResource,
   ManagedToolOperationRequest,
   ManagedToolExecution,
   ResolvedManagedToolOperation,
@@ -240,36 +245,54 @@ export class PatentCasePolicyService extends Service {
     const patentCase = this.requirePatentCase()
     const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
     exec.signal.throwIfAborted()
-    exec.signal.throwIfAborted()
-    const baseRevisions = await resolveManagedBaseRevisions({
-      patentCase,
-      workspaceRoot: binding.workspaceRoot,
-      matterId: binding.matterId,
-      projection,
-      ...(request.targetDomainType === undefined ? {} : { targetDomainType: request.targetDomainType }),
-      ...(request.baseRevisions === undefined ? {} : { baseRevisions: request.baseRevisions }),
-    })
-    exec.signal.throwIfAborted()
     const seed = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
       kind: 'patent-case.managed-tool',
       sessionId: exec.agent.session.id,
       tool: exec.name,
       callId: exec.callId,
       matterId: binding.matterId,
+      ...(request.operationKey === undefined ? {} : { operationKey: request.operationKey }),
     })))
     const operationId = brandString<OperationId>(`operation_${seed.slice('sha256:'.length, 'sha256:'.length + 32)}`)
-    const requestDigest = patentCase.digestRecord({
-      schemaVersion: 1,
-      kind: 'patent-case.managed-tool',
-      action: request.action,
-      request: request.request,
-      baseRevisions,
-      restrictionGeneration: projection.restrictionGeneration,
+    const newResources: ManagedToolDerivedResource[] = (request.newResources ?? []).map((item, index) => {
+      if (item.domainType.trim().length === 0) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求的新资源类型不能为空')
+      }
+      if (request.targetDomainType !== undefined && request.targetDomainType !== item.domainType) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求的新资源类型与目标资源类型不一致')
+      }
+      const derived = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
+        kind: 'patent-case.managed-tool.new-resource',
+        operationId,
+        index,
+        domainType: item.domainType,
+      })))
+      return {
+        resourceId: brandString<ResourceId>(`resource_${derived.slice('sha256:'.length, 'sha256:'.length + 32)}`),
+        domainType: item.domainType,
+      }
     })
-    const admission: OperationAdmissionRequest = {
-      action: request.action,
-      resourceIds: baseRevisions.map(ref => ref.resourceId),
+    let resolvedBases: ManagedToolBaseRevision[] = []
+    if (request.baseRevisions !== undefined || request.targetDomainType !== undefined) {
+      resolvedBases = await resolveManagedBaseRevisions({
+        patentCase,
+        workspaceRoot: binding.workspaceRoot,
+        matterId: binding.matterId,
+        projection,
+        ...(request.targetDomainType === undefined ? {} : { targetDomainType: request.targetDomainType }),
+        ...(request.baseRevisions === undefined ? {} : { baseRevisions: request.baseRevisions }),
+      })
+    } else if (newResources.length === 0) {
+      resolvedBases = await resolveManagedBaseRevisions({
+        patentCase,
+        workspaceRoot: binding.workspaceRoot,
+        matterId: binding.matterId,
+        projection,
+      })
     }
+    const baseRevisions = resolvedBases.concat(newResources.map(item => ({ resourceId: item.resourceId, revisionId: null })))
+    exec.signal.throwIfAborted()
+    const { requestDigest, admission } = buildManagedToolAdmission(patentCase, request, baseRevisions, projection.restrictionGeneration)
     return {
       workspaceRoot: binding.workspaceRoot,
       operation: {
@@ -282,6 +305,7 @@ export class PatentCasePolicyService extends Service {
         action: request.action,
       },
       admission,
+      newResources,
     }
   }
 

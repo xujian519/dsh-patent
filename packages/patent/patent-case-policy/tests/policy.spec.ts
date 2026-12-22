@@ -1184,6 +1184,77 @@ describe('managed tool operation resolution', () => {
     expect(current.resolved?.operation.baseRevisions).toEqual(first.resolved?.operation.baseRevisions)
   })
 
+  it('derives new resource identities and accepts explicit initial revision bases', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-new-resources')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const base = {
+      action: 'filing.draft.save',
+      request: { draft: { title: '一种装置' } },
+      caseId: String(matterId),
+      newResources: [{ domainType: 'patent.filing.draft' }],
+      operationKey: 'stage',
+    } as const
+    const first = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), base)
+    const derived = first?.newResources[0]
+    expect(derived).toMatchObject({ domainType: 'patent.filing.draft' })
+    expect(derived?.resourceId).toMatch(/^resource_[0-9a-f]{32}$/)
+    expect(first?.operation.baseRevisions).toEqual([{ resourceId: derived?.resourceId, revisionId: null }])
+    expect(first?.admission).toEqual({
+      action: 'filing.draft.save',
+      resourceIds: [derived?.resourceId],
+    })
+
+    const repeated = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), base)
+    expect(repeated).toEqual(first)
+    const otherStep = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      ...base,
+      operationKey: 'commit',
+    })
+    expect(otherStep?.operation.operationId).not.toBe(first?.operation.operationId)
+    expect(otherStep?.newResources[0]?.resourceId).not.toBe(derived?.resourceId)
+
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      ...base,
+      newResources: [{ domainType: '  ' }],
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      ...base,
+      targetDomainType: 'patent.other',
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const host = createCaseHostWriter(ctx.patentCase)
+    const resourceStart = await ctx.patentCase.beginOperation(operation(matterId))
+    await host.putCaseRecord(resourceStart.context, workspace, record('case.resource', {
+      resourceId: derived?.resourceId,
+      scope: 'shared',
+      domainType: 'patent.filing.draft',
+      operationId: resourceStart.context.operationId,
+    }))
+    const commit = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent, 'draft-commit'), {
+      action: 'filing.draft.commit',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: 'patent.filing.draft',
+      baseRevisions: [{ resourceId: derived?.resourceId as ResourceId, revisionId: null }],
+    })
+    expect(commit?.operation.baseRevisions).toEqual([{ resourceId: derived?.resourceId, revisionId: null }])
+    const unknownResource = brandString<ResourceId>('resource_77777777777777777777777777777777')
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent, 'draft-unknown'), {
+      action: 'filing.draft.commit',
+      request: {},
+      caseId: String(matterId),
+      baseRevisions: [{ resourceId: unknownResource, revisionId: null }],
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent, 'draft-domain'), {
+      action: 'filing.draft.commit',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: 'patent.other',
+      baseRevisions: [{ resourceId: derived?.resourceId as ResourceId, revisionId: null }],
+    })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+  })
+
   it('builds an operation from explicit committed resource revisions, including a non-head revision', async () => {
     const { ctx, workspace } = await fixture()
     await addFigureProjection(ctx, workspace)

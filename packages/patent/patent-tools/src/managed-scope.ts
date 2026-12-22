@@ -1,10 +1,16 @@
 /** Host wiring between managed patent tools, Session policy, and call-scoped artifacts. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type { Digest } from '@deepseek-ai/dsh-patent-case'
 import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { ManagedToolBaseRevision, ManagedToolExecution } from '@deepseek-ai/dsh-patent-case-policy'
+import type {
+  ManagedToolBaseRevision,
+  ManagedToolExecution,
+  ManagedToolNewResource,
+  ResolvedManagedToolOperation,
+} from '@deepseek-ai/dsh-patent-case-policy'
 import {
   createCaseToolScope,
   type CaseToolProducer,
@@ -26,12 +32,28 @@ export interface ResolveManagedToolScopeInput {
   readonly caseId?: string | undefined
   /** Domain type of the current projection resource that anchors one candidate base. */
   readonly targetDomainType?: string
-  /** Explicit committed resource revisions supplied by the adapted tool call. */
+  /** Explicit resource revisions supplied by the adapted tool call. */
   readonly baseRevisions?: readonly ManagedToolBaseRevision[]
+  /** New resource types initialized by this operation. */
+  readonly newResources?: readonly ManagedToolNewResource[]
+  /** Distinguishes multiple bound operations performed by one tool call. */
+  readonly operationKey?: string
   /** Exact parsed tool arguments bound to operation replay. */
   readonly request: unknown
   /** Host producer identity recorded on managed artifacts. */
   readonly producer: CaseToolProducer
+}
+
+/** Guarded scope plus the trusted policy admission used to recheck later host writes. */
+export interface ResolvedManagedToolAccess {
+  /** Live case service bound through this access. */
+  readonly patentCase: PatentCase
+  /** Guarded per-call case scope. */
+  readonly scope: CaseToolScope
+  /** Resolved policy operation including derived new resource identities. */
+  readonly prepared: ResolvedManagedToolOperation
+  /** Recheck Session binding, cancellation, service availability, and restriction admission. */
+  ensureCurrent(): Promise<void>
 }
 
 /** Deployment authority used to verify receipts stored through a managed scope. */
@@ -43,19 +65,19 @@ export interface ManagedApprovalVerifierConfig {
 }
 
 /**
- * Resolve a call-scoped managed handle from the current Session and case service.
+ * Resolve a guarded managed access from the current Session and case service.
  * Each artifact, object, and candidate operation rechecks the Session binding,
  * service identity, cancellation, operation generation, and case restrictions.
  * @param ctx - Current tool plugin context carrying live policy and case services.
  * @param exec - Tool execution supplying the trusted Agent, call identity, and signal.
- * @param input - Action, parsed request, target domain type, and host producer.
- * @returns A guarded per-call scope, or `undefined` when the call remains legacy.
+ * @param input - Action, parsed request, target resources, and host producer.
+ * @returns Guarded access including the policy operation, or `undefined` when the call remains legacy.
  */
-export async function resolveManagedToolScope(
+export async function resolveManagedToolAccess(
   ctx: Context,
   exec: ManagedToolExecution,
   input: ResolveManagedToolScopeInput,
-): Promise<CaseToolScope | undefined> {
+): Promise<ResolvedManagedToolAccess | undefined> {
   const agent = exec.agent
   if (agent === undefined) return undefined
   const policy = ctx.get('patentCasePolicy')
@@ -66,6 +88,8 @@ export async function resolveManagedToolScope(
     ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
     ...(input.targetDomainType === undefined ? {} : { targetDomainType: input.targetDomainType }),
     ...(input.baseRevisions === undefined ? {} : { baseRevisions: input.baseRevisions }),
+    ...(input.newResources === undefined ? {} : { newResources: input.newResources }),
+    ...(input.operationKey === undefined ? {} : { operationKey: input.operationKey }),
   })
   if (prepared === undefined) return undefined
   const patentCase = ctx.get('patentCase')
@@ -143,7 +167,24 @@ export async function resolveManagedToolScope(
       return scope.registerCandidate(options)
     },
   }
-  return guarded
+  return { patentCase, scope: guarded, prepared, ensureCurrent }
+}
+
+/**
+ * Resolve a call-scoped managed handle from the current Session and case service.
+ * Each artifact, object, and candidate operation rechecks the Session binding,
+ * service identity, cancellation, operation generation, and case restrictions.
+ * @param ctx - Current tool plugin context carrying live policy and case services.
+ * @param exec - Tool execution supplying the trusted Agent, call identity, and signal.
+ * @param input - Action, parsed request, target domain type, and host producer.
+ * @returns A guarded per-call scope, or `undefined` when the call remains legacy.
+ */
+export async function resolveManagedToolScope(
+  ctx: Context,
+  exec: ManagedToolExecution,
+  input: ResolveManagedToolScopeInput,
+): Promise<CaseToolScope | undefined> {
+  return (await resolveManagedToolAccess(ctx, exec, input))?.scope
 }
 
 /**

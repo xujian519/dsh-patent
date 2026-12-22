@@ -14,6 +14,7 @@ kind: "package-reference"
 ## 目录
 
 - [build_patent_filing 工具](#build_patent_filing-tool)
+- [save_patent_filing_draft 工具](#save_patent_filing_draft-tool)
 - [草案映射](#draft-mapping)
 - [专业成文核心](#library-composition-core)
 - [verify_patent_filing 工具](#verify_patent_filing-tool)
@@ -41,6 +42,11 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 五节即法定节序：说明书摘要、摘要附图、权利要求书、说明书、说明书附图。附图按 `draft.figureFiles` 给定的图序入文——第 1 张进摘要附图节并在 40×60 毫米版心内等比适配，说明书附图节按模板实际版心（纸张尺寸减页边距）嵌入、每图独占一页，超高图按可用高度收缩以避免溢出或裁边。每条落版记录在既有宽度/缩放字段旁新增 `layout`：角色（`main-page` 或 `abstract-view`）、`page_policy`（`document-one-per-page`，与拼版路径的 `packed-sheet` 分开）、`rotation_deg`、`caption_role`、纸张与可用区毫米、实际嵌入尺寸、原图引用 `source_ref` 与 `layout_digest`。同一幅图同时进主图页与摘要视图时共用 `source_ref` 且各自持有不同的 `layout_digest`；超出可用区、原图引用不一致或布局摘要相同的度量以 `filing_figure_layout_invalid` 拒绝，旧引擎缺少 `layout` 的报告仍可读取且不补默认值。源件摘要对无 `<text>` 但带转轮廓线索（`aria-label` 或图号 metadata）的 SVG 写入 `outlined_text`，使成文与字号门禁能区分无文字线稿与转轮廓文字，不只凭 `<text>` 数为零猜测。`.svg` 源件先经 headless Chrome 栅格化，`.png`/`.jpg`/`.jpeg` 直接使用；`readDocxFigurePreviews` 从成品 DOCX 的实际字节（嵌入媒体字节、像素身份、显示尺寸与节序）生成复核预览，不读取源文件；已落版的 A4 页或摘要视图 SVG 会给出提示，因为再次嵌入等于把已落版页再缩放一次。
 
 节标题、权项项号、附图说明图号与表题全部由草案结构生成、不由模型撰写：`contentFromDraft` 把五部分映射为法定 `h3` 标题、给权项加项号前缀、把附图说明列表项改写为「图N为……；/。」正文段，并在每个表格前生成「表 N · 名称」表题段——与 HTML 通道同一算法，两通道成文不可能分叉。段落编号按 spec 的节声明处理：声明 `paragraph` 时引擎写入 `[0001]` 形态的编号、剥掉正文里残留的源稿编号，编号与段落顺序不一致会报错（表题段既不计数也不占号）；随包 spec 的说明书节声明 `none`——没有法条要求段落编号——引擎既不写也不剥，段落原样入文。
+
+<a id="save_patent_filing_draft-tool"></a>
+## save_patent_filing_draft 工具
+
+`save_patent_filing_draft` 经宿主的 `patentFilingManaged` 服务创建或更新受管 `patent.filing.draft` 资源。它校验受控 `SpecDraft`，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，把草案规范化为 JSON 字节并保存为不可变案件对象，先登记以新资源或精确已提交基准版本为目标的候选，再在第二个确定性操作中提交对应版本。同时省略 `draft_resource_id` 与 `draft_revision_id` 会创建新资源；两者同时给出则基于该精确已提交版本更新，当前头已变化时以 `REVISION_STALE` 拒绝。同一次工具调用重放相同的候选与提交；候选暂存后若限制代次发生变化，提交以 `RESTRICTION_CHANGED` 拒绝。结果返回 `resourceId`、`revisionId`、`draftDigest`、`byteLength` 以及候选和提交标识，可供 `build_patent_filing` 或后续更新使用；本工具只保存草案，不成文也不提交申请。`serializeManagedFilingDraft` 为宿主适配器提供同一份校验与规范化。
 
 <a id="draft-mapping"></a>
 ## 草案映射
@@ -136,6 +142,21 @@ Schemastery 配置，全部字段可选。
 #### KV Cache effect
 
 追加式；新出现的结论文本跟在可复用的请求前缀之后，不会使既有 KV 缓存条目失效。
+
+<a id="save_patent_filing_draft-tool-model-experience"></a>
+### save_patent_filing_draft 工具
+
+#### What the model sees
+
+一个名为 `save_patent_filing_draft` 的注册工具，必填 `draft` 对象（同一份 `SpecDraft`），可选成对给出的 `draft_resource_id` 与 `draft_revision_id` 以基于精确已提交版本更新，以及可选 `caseId`。结果渲染为四行短文本：已提交或已重放的资源与版本标识、规范草案摘要与字节数、候选与提交标识，以及供 `build_patent_filing` 或再次更新使用的下一步提示。
+
+#### Token effect
+
+工具启用期间每个请求都有固定的定义成本；每次提交或重放的结果为四行短文本，只在压缩之前重发。
+
+#### KV Cache effect
+
+追加式；新出现的结果文本跟在可复用的请求前缀之后，不会使既有 KV 缓存条目失效。
 
 <a id="verify_patent_filing-tool-model-experience"></a>
 ### verify_patent_filing 工具

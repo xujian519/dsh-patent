@@ -25,6 +25,40 @@ export interface ManagedFilingScopeRequest {
   readonly request: unknown
 }
 
+/** Trusted inputs for saving one managed filing draft as a committed resource revision. */
+export interface ManagedFilingDraftSaveRequest {
+  /** Case identifier named by the call, when present. */
+  readonly caseId?: string
+  /** Existing draft resource for an update; omitted together with the revision id creates a new resource. */
+  readonly draftResourceId?: string
+  /** Exact committed base revision selected for an update. */
+  readonly draftRevisionId?: string
+  /** Untrusted draft value validated by the host before any write. */
+  readonly draft: unknown
+  /** Exact parsed tool arguments bound to operation replay identity. */
+  readonly request: unknown
+}
+
+/** Committed or replayed managed filing draft revision returned to the tool. */
+export interface ManagedFilingDraftSaveResult {
+  /** Whether this call published the commit or replayed an existing operation result. */
+  readonly status: 'committed' | 'replayed'
+  /** Registered immutable candidate identifier. */
+  readonly candidateId: string
+  /** Immutable candidate record digest referenced by the commit. */
+  readonly candidateRecordId: string
+  /** Published commit record digest. */
+  readonly commitId: string
+  /** Draft resource that owns the committed revision. */
+  readonly resourceId: string
+  /** New or replayed committed revision identifier. */
+  readonly revisionId: string
+  /** Content digest of the canonical draft JSON bytes. */
+  readonly draftDigest: string
+  /** Exact byte length of the committed draft snapshot. */
+  readonly byteLength: number
+}
+
 /** Scope and figure providers bound to one managed filing call. */
 export interface ManagedFilingScopeResolution {
   /** Guarded per-call case operation scope. */
@@ -45,6 +79,17 @@ export interface PatentFilingManagedHost {
     exec: ToolRunContext,
     request: ManagedFilingScopeRequest,
   ): Promise<ManagedFilingScopeResolution | undefined>
+
+  /**
+   * Save one controlled filing draft as a committed managed resource revision.
+   * @param exec - Tool execution carrying the trusted Agent, call identity, and signal.
+   * @param request - Case id, optional exact base revision, draft, and parsed arguments.
+   * @returns The committed or replayed revision summary, or `undefined` for a legacy call.
+   */
+  saveManagedFilingDraft(
+    exec: ToolRunContext,
+    request: ManagedFilingDraftSaveRequest,
+  ): Promise<ManagedFilingDraftSaveResult | undefined>
 }
 
 declare module '@deepseek-ai/cordis' {

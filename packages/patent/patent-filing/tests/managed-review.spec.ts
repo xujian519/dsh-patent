@@ -879,6 +879,9 @@ function managedHostFor(
       seen.push(request)
       return { scope, figureCapabilities }
     },
+    async saveManagedFilingDraft() {
+      return undefined
+    },
   }
 }
 
@@ -1002,6 +1005,9 @@ describe('build_patent_filing managed branch', () => {
     try {
       const unresolvedHost: PatentFilingManagedHost = {
         async resolveManagedFilingScope() {
+          return undefined
+        },
+        async saveManagedFilingDraft() {
           return undefined
         },
       }

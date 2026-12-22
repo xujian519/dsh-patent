@@ -4,12 +4,17 @@
  */
 
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
-import type { MatterId, PatentCaseProjection } from '@deepseek-ai/dsh-patent-case'
+import type { MatterId, OperationStartRequest, PatentCaseProjection } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { ManagedToolBaseRevision } from './types.ts'
+import type {
+  ManagedToolBaseRevision,
+  ManagedToolOperationRequest,
+  OperationAdmissionRequest,
+} from './types.ts'
 
 /**
- * Resolve explicit committed resource revisions or one unique current domain head.
+ * Resolve explicit resource revisions or one unique current domain head.
+ * A null explicit revision declares an initial revision for an existing or new resource.
  * @param options - Case service, bound matter, projection, and requested target mode.
  * @returns Exact base revisions for the operation and restriction evaluation.
  */
@@ -39,6 +44,10 @@ export async function resolveManagedBaseRevisions(options: {
       }
       if (options.targetDomainType !== undefined && resource.domainType !== options.targetDomainType) {
         throw new PatentCaseProtocolError('RECORD_INVALID', `资源 ${ref.resourceId} 的类型 ${resource.domainType} 与工具要求的 ${options.targetDomainType} 不一致`)
+      }
+      if (ref.revisionId === null) {
+        resolved.push({ resourceId: ref.resourceId, revisionId: null })
+        continue
       }
       const revisions = await patentCase.listCaseRevisions(workspaceRoot, matterId, ref.resourceId)
       const revision = revisions.find(item => item.revisionId === ref.revisionId)
@@ -77,4 +86,35 @@ export async function resolveManagedBaseRevisions(options: {
     throw new PatentCaseProtocolError('REVISION_STALE', '受管案件的当前资源存在多个生效版本，需先确认基准版本')
   }
   return [{ resourceId: target.resourceId, revisionId: head.revisionId }]
+}
+
+
+/**
+ * Build the replay digest and restriction admission for one resolved managed tool operation.
+ * @param patentCase - Case service providing canonical digests.
+ * @param request - Adapted tool action, replay request, and optional operation key.
+ * @param baseRevisions - Exact base revisions resolved for the operation.
+ * @param restrictionGeneration - Projection generation the operation is bound to.
+ * @returns The operation request digest and restriction admission dimensions.
+ */
+export function buildManagedToolAdmission(
+  patentCase: Pick<PatentCase, 'digestRecord'>,
+  request: Pick<ManagedToolOperationRequest, 'action' | 'request' | 'operationKey'>,
+  baseRevisions: OperationStartRequest['baseRevisions'],
+  restrictionGeneration: number,
+): { readonly requestDigest: OperationStartRequest['requestDigest']; readonly admission: OperationAdmissionRequest } {
+  const requestDigest = patentCase.digestRecord({
+    schemaVersion: 1,
+    kind: 'patent-case.managed-tool',
+    action: request.action,
+    request: request.request,
+    baseRevisions,
+    restrictionGeneration,
+    ...(request.operationKey === undefined ? {} : { operationKey: request.operationKey }),
+  })
+  const admission: OperationAdmissionRequest = {
+    action: request.action,
+    resourceIds: baseRevisions.map(ref => ref.resourceId),
+  }
+  return { requestDigest, admission }
 }

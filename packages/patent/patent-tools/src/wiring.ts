@@ -55,6 +55,7 @@ import { createClaimChartBuildTool } from './tool/claim-chart-build.ts'
 import { createTrizContradictionAnalysisTool } from './tool/triz-contradiction-analysis.ts'
 import { createPfieRelationReviewTool } from './tool/pfie-relation-review.ts'
 import { createPfieCoreSummaryTool } from './tool/pfie-core-summary.ts'
+import { createPfieExploreTool } from './tool/pfie-explore.ts'
 import { createParseOfficeActionTool } from './tool/parse-office-action.ts'
 import { createDraftClaimsTool } from './tool/draft-claims.ts'
 import { createDraftSpecificationTool } from './tool/draft-specification.ts'
@@ -674,6 +675,9 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   }
   if (wiring.config.pfieCoreSummaryEnabled === true) {
     wiring.ctx.tools.register(createPfieCoreSummaryTool({ model: wiring.model }))
+  }
+  if (wiring.config.pfieExplorationEnabled === true) {
+    wiring.ctx.tools.register(createPfieExploreTool({ model: wiring.model }))
   }
   // ctx.jobs backs `run_in_background`: read lazily, because the job registry
   // may load after this plugin; absent means the tool fails loud on that flag.

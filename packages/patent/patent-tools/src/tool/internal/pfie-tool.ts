@@ -13,6 +13,48 @@ export type PfieToolRequest = {
 }
 
 /**
+ * Build the shared canonical output schema for a PFIE collection tool.
+ * @param property - collection property name.
+ * @returns schema with schema_version and one required JSON array.
+ */
+export function pfieCollectionSchema(property: 'views'): {
+  readonly type: 'object'
+  readonly additionalProperties: false
+  readonly properties: {
+    readonly schema_version: { readonly type: 'integer'; readonly required: true }
+    readonly views: { readonly type: 'array'; readonly required: true; readonly items: { readonly type: 'json' } }
+  }
+}
+/**
+ * Build the shared canonical output schema for a PFIE collection tool.
+ * @param property - collection property name.
+ * @returns schema with schema_version and one required JSON array.
+ */
+export function pfieCollectionSchema(property: 'candidates'): {
+  readonly type: 'object'
+  readonly additionalProperties: false
+  readonly properties: {
+    readonly schema_version: { readonly type: 'integer'; readonly required: true }
+    readonly candidates: { readonly type: 'array'; readonly required: true; readonly items: { readonly type: 'json' } }
+  }
+}
+/**
+ * Build the shared canonical output schema for a PFIE collection tool.
+ * @param property - collection property name.
+ * @returns schema with schema_version and one required JSON array.
+ */
+export function pfieCollectionSchema(property: 'views' | 'candidates') {
+  return {
+    type: 'object' as const,
+    additionalProperties: false,
+    properties: {
+      schema_version: { type: 'integer' as const, required: true },
+      [property]: { type: 'array' as const, required: true, items: { type: 'json' as const } },
+    },
+  } as const
+}
+
+/**
  * Validate source text and PFIE input, then bind the logging model.
  * @param tool - tool name for stable error context.
  * @param text - source disclosure text.

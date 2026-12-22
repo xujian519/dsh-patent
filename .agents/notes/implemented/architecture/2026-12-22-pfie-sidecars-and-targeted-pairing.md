@@ -18,9 +18,11 @@ PFIE relation review, per-root core summaries, and exploration candidates are ve
 
 Optional `targeted_features` and `targeted_effects` extraction modes attach each fact to a target node id. `merge` assigns by that id and rejects missing targets. Inputs without target ids retain index pairing.
 
-Exploration uses the same isolation rule as TRIZ candidates: model output becomes `pending-inventor-confirmation` candidates with program-assigned ids, and no default workflow consumes it. Model requests exist in the core library; a user-facing exploration tool remains unavailable until the planned quality thresholds are met.
+Exploration uses the same isolation rule as TRIZ candidates: model output becomes `pending-inventor-confirmation` candidates with program-assigned ids, and no default workflow consumes it. The optional `pfie_explore` tool remains unregistered unless `pfieExplorationEnabled` is true; deployments enable it only after the planned quality thresholds are met.
 
-The two model-facing review tools are registered only when `pfieRelationReviewEnabled` or `pfieCoreSummaryEnabled` is true. Their defaults are false.
+The model-facing review and summary tools are registered only when `pfieRelationReviewEnabled` or `pfieCoreSummaryEnabled` is true. Their defaults are false; exploration has the separate `pfieExplorationEnabled` flag, also false.
+
+Pilot evaluation compares reviews with human labels and computes coverage, supported precision, gap recall, dangerous false-supported findings, invalid support, and label completeness. Thresholds come from the explicit pilot input file. The read-only `evaluate:pfie-pilot` script aggregates cases outside the repository and returns a nonzero exit status when the supplied thresholds are not met.
 
 ## Alternatives considered
 
@@ -40,4 +42,4 @@ The two model-facing review tools are registered only when `pfieRelationReviewEn
 
 ## Verification
 
-Core tests cover digest and expiry, verbatim and normalized quote checks, partial coverage, downgraded invalid support, one summary per root, isolated candidates, and strict id-based merging. Tool tests cover the opt-in configuration, model requests, structured output, and invalid PFIE rejection before any model call. Existing extract, merge, consistency, workflow rewind, manifest, and registration tests remain passing.
+Core tests cover digest and expiry, verbatim and normalized quote checks, partial coverage, downgraded invalid support, one summary per root, isolated candidates, strict id-based merging, and pilot scoring. Tool tests cover the opt-in configuration, model requests, structured output, and invalid PFIE rejection before any model call. Existing extract, merge, consistency, workflow rewind, manifest, and registration tests remain passing.

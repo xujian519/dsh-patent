@@ -18,9 +18,11 @@ PFIE 关系审查、每个根的核心摘要和探索候选都成为带版本的
 
 可选的 `targeted_features` 与 `targeted_effects` 抽取模式把每条事实绑定到目标节点 id。`merge` 按 id 装配，并拒绝不存在的目标。没有目标 id 的输入继续按位置配对。
 
-探索沿用 TRIZ 候选的隔离规则：模型输出成为 `pending-inventor-confirmation` 候选，id 由程序分配，默认工作流不读取它。核心库已有模型请求；面向用户的探索工具在计划中的质量门槛达到之前不开放。
+探索沿用 TRIZ 候选的隔离规则：模型输出成为 `pending-inventor-confirmation` 候选，id 由程序分配，默认工作流不读取它。可选的 `pfie_explore` 工具只在 `pfieExplorationEnabled` 为 true 时注册；部署方只在计划中的质量门槛达到后开启。
 
-两个模型可见的审查工具只在 `pfieRelationReviewEnabled` 或 `pfieCoreSummaryEnabled` 为 true 时注册，二者缺省都是 false。
+模型可见的审查与摘要工具只在 `pfieRelationReviewEnabled` 或 `pfieCoreSummaryEnabled` 为 true 时注册，二者缺省都是 false；探索另有同样缺省的 `pfieExplorationEnabled`。
+
+试点评测把审查结果与人工标签比较，计算覆盖、`supported` 精确率、缺口召回率、危险误判、无效引用和标签完整性。门槛来自显式的试点输入文件。只读的 `evaluate:pfie-pilot` 脚本在仓库外材料上汇总案件，未达到给定门槛时返回非零退出码。
 
 ## 考虑过的替代方案
 
@@ -40,4 +42,4 @@ PFIE 关系审查、每个根的核心摘要和探索候选都成为带版本的
 
 ## 验证
 
-核心测试覆盖摘要与过期、逐字和归一化引用校验、部分覆盖、无效支持下调、每根一份摘要、隔离候选与按 id 严格融合。工具测试覆盖按需配置、模型请求、结构化输出与非法 PFIE 在模型调用前被拒绝。既有抽取、融合、一致性、工作流回退、manifest 和注册测试保持通过。
+核心测试覆盖摘要与过期、逐字和归一化引用校验、部分覆盖、无效支持下调、每根一份摘要、隔离候选、按 id 严格融合与试点计分。工具测试覆盖按需配置、模型请求、结构化输出与非法 PFIE 在模型调用前被拒绝。既有抽取、融合、一致性、工作流回退、manifest 和注册测试保持通过。

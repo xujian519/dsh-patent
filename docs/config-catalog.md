@@ -4794,6 +4794,8 @@ export interface Config {
   pfieRelationReviewEnabled?: boolean
   /** 是否注册按需的 `pfie_core_summary` 工具；缺省 false，派生摘要不进入默认流程。 */
   pfieCoreSummaryEnabled?: boolean
+  /** 是否注册按需的 `pfie_explore` 工具；缺省 false，须在关系审查与严格配对试点达到门槛后由部署方显式开启。 */
+  pfieExplorationEnabled?: boolean
   /**
    * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`
    * 阶段仍运行，但只写不适用报告，`legal_gaps` 记 `not-applicable` 而不是通过。

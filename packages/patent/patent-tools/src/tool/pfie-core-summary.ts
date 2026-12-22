@@ -12,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
-import { preparePfieToolRequest } from './internal/pfie-tool.ts'
+import { pfieCollectionSchema, preparePfieToolRequest } from './internal/pfie-tool.ts'
 
 /** 工具依赖。 */
 export type PfieCoreSummaryToolDeps = { model?: PatentModelPort }
@@ -26,12 +26,13 @@ export type PfieCoreSummaryToolOutput = {
   views: Array<Record<string, unknown>>
 }
 
-function render(value: { views: readonly unknown[] }): string {
+function render(value: Record<string, unknown>): string {
+  const views = asJsonArray(value['views'])
   const lines = [
-    `pfie_core_summary：${value.views.length} 个顶层构思。`,
+    `pfie_core_summary：${views.length} 个顶层构思。`,
     '这些摘要从每个根分别派生，只读，不改变 PFIE、权项策略或说明书。',
   ]
-  for (const raw of value.views) {
+  for (const raw of views) {
     const view = asJsonRecord(raw)
     if (view === undefined) continue
     const derived = asJsonArray(view['derivedFromUnitIds'])
@@ -69,14 +70,7 @@ export function createPfieCoreSummaryTool(deps: PfieCoreSummaryToolDeps = {}): T
       pfe_triples: { type: 'array', required: true, items: { type: 'json' }, description: '当前 PFIE 条目数组。' },
     },
     output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          schema_version: { type: 'integer', required: true },
-          views: { type: 'array', required: true, items: { type: 'json' } },
-        },
-      },
+      schema: pfieCollectionSchema('views'),
       render: (_args, value) => [{ type: 'text', text: render(value) }],
     },
     async execute(args, exec) {

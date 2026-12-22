@@ -211,6 +211,12 @@ export { callLlm, parseLlmJson, requireLlm } from './atoms/handlers/builtin/llm.
 export { parsePfeTriples } from './pfie/model.ts'
 export { requestPfeRelationReview } from './pfie/relation-review.ts'
 export { requestPfeCoreViews } from './pfie/core-views.ts'
+export {
+  evaluatePfeRelationPilot,
+  parsePfePilotInput,
+  renderPfeRelationPilotEvaluation,
+} from './pfie/evaluation.ts'
+export { requestPfieCandidates } from './pfie/candidates.ts'
 
 // Claim-chart engine (element validation / mapping / gap / pin-cite / store).
 export type {

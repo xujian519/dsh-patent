@@ -10,6 +10,7 @@ import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createPfieCoreSummaryTool } from '../src/tool/pfie-core-summary.ts'
+import { createPfieExploreTool } from '../src/tool/pfie-explore.ts'
 import { createPfieRelationReviewTool } from '../src/tool/pfie-relation-review.ts'
 import { Config } from '../src/config.ts'
 import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
@@ -67,6 +68,8 @@ describe('pfie_relation_review', () => {
       pfieRelationReviewEnabled: true,
       pfieCoreSummaryEnabled: true,
     })
+    expect(Config({}).pfieExplorationEnabled).toBe(false)
+    expect(Config({ pfieExplorationEnabled: true }).pfieExplorationEnabled).toBe(true)
   })
 
   it('返回带版本、覆盖与原文支持的只读判断', async () => {
@@ -102,8 +105,8 @@ describe('pfie_relation_review', () => {
       pfe_triples: TRIPLES,
     }, 'pfie-relations')
 
+    if (result.isError) throw new Error(JSON.stringify(result))
     expect(result.isError).toBe(false)
-    if (result.isError) throw new Error('expected success')
     expect(prompts[0]).toContain('一个 PFIE 节点的 features 数组整体表示 Solution')
     expect(prompts[0]).toContain('T1')
     expect(text(result)).toContain('请求 1/1 个节点，完整审查 1 个')
@@ -149,5 +152,55 @@ describe('pfie_core_summary', () => {
     expect(text(result)).toContain('来源节点：T1')
     const value = (result as { value?: { views?: Array<{ pfeDigest?: string }> } }).value
     expect(value?.views?.[0]?.pfeDigest).toMatch(/^[0-9a-f]{64}$/)
+  })
+})
+
+describe('pfie_explore', () => {
+  it('按操作符产生待确认候选，明确与事实层隔离', async () => {
+    const prompts: string[] = []
+    const model = jsonModel(JSON.stringify({
+      candidates: [{
+        source_unit_id: 'T1',
+        operator: 'extend',
+        problem: '有限空间内换热效率不足',
+        insight: '改变流道组织以延长有效路径',
+        features: ['在夹套内设置螺旋导流结构'],
+        effects: ['提高换热效率'],
+        rationale: '把现有流动路径组织扩展为替代结构。',
+        references: ['T1'],
+        support: [],
+      }],
+    }), prompts)
+    const ctx = await ctxWith(createPfieExploreTool({ model }))
+    const result = await execute(ctx, 'pfie_explore', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+      source_unit_id: 'T1',
+      operator: 'extend',
+    }, 'pfie-explore')
+
+    if (result.isError) throw new Error(JSON.stringify(result))
+    expect(result.isError).toBe(false)
+    expect(prompts[0]).toContain('WHAT NEXT：')
+    expect(text(result)).toContain('pending-inventor-confirmation')
+    expect(text(result)).toContain('不得写入 pfe_triples')
+    const value = (result as { value?: { candidates?: Array<{ status?: string; id?: string }> } }).value
+    expect(value?.candidates?.[0]).toMatchObject({
+      id: 'C1',
+      status: 'pending-inventor-confirmation',
+    })
+  })
+
+  it('未知来源在调用模型前失败', async () => {
+    const prompts: string[] = []
+    const ctx = await ctxWith(createPfieExploreTool({ model: jsonModel('{}', prompts) }))
+    const result = await execute(ctx, 'pfie_explore', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+      source_unit_id: 'T9',
+      operator: 'clarify',
+    }, 'pfie-explore-bad-source')
+    expect(result.isError).toBe(true)
+    expect(prompts).toHaveLength(0)
   })
 })

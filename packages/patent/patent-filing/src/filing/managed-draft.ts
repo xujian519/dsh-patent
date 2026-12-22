@@ -4,6 +4,7 @@
  */
 
 import { canonicalJson, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { PatentFilingError } from '../types.ts'
 
@@ -34,12 +35,6 @@ export function isManagedFilingFigureRef(ref: string): boolean {
   return MANAGED_FILING_FIGURE_REF.test(ref)
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : /* v8 ignore next -- validateSpecDraft throws DraftValidationError, an Error subclass */ String(error)
-}
-
 /**
  * Validate a controlled filing draft and serialize its canonical JSON bytes.
  * @param input - Untrusted draft value parsed from tool arguments.
@@ -52,7 +47,7 @@ export function serializeManagedFilingDraft(input: unknown): SerializedManagedFi
     draft = validateSpecDraft(input)
   } catch (error) {
     throw new PatentFilingError(
-      `受管成文草案无效：${messageOf(error)}`,
+      `受管成文草案无效：${errorMessage(error)}`,
       'invalid_tool_input',
       { cause: error },
     )
@@ -80,7 +75,7 @@ export function parseManagedFilingDraft(bytes: Uint8Array): SpecDraft {
     raw = JSON.parse(decoder.decode(bytes))
   } catch (error) {
     throw new PatentFilingError(
-      `受管成文草案版本不是有效 JSON：${messageOf(error)}`,
+      `受管成文草案版本不是有效 JSON：${errorMessage(error)}`,
       'invalid_tool_input',
       { cause: error },
     )

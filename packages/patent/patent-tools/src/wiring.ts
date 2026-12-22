@@ -625,11 +625,29 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createPatentEvalTool())
   wiring.ctx.tools.register(createDraftClaimsTool())
   wiring.ctx.tools.register(createDraftSpecificationTool())
+  // Audited tools read only inline inputs or global read-only indexes and never case storage or models.
   registerManagedPureComputeToolDeclarations(wiring.ctx, [
     'draft_claims',
     'draft_specification',
+    'validate_specification',
+    'claim_lint',
     'rule_check',
     'law_verify',
+    'domain_check',
+    'parse_office_action',
+    'patent_worker_validate',
+    'patent_eval',
+    'patent_plan_task',
+    'evaluate_evidence',
+    'check_claim_figure_coverage',
+    'check_patent_figure_consistency',
+    'compare_patent_figure_analysis',
+    'patent_case_search',
+    'patent_case_anchors',
+    'law_search',
+    'patent_corpus_status',
+    'patent_wiki_search',
+    'patent_kg_query',
   ])
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())

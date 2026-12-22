@@ -482,6 +482,30 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
     'draft_claims',
     'draft_specification',
     'patent_teams_create',
+    'build_pdir_figure_artifact',
+    'generate_structure_figure',
+    'assemble_patent_figures',
+    'add_patent_figure_references',
+    'preview_patent_figure',
+    'analyze_patent_figure',
+    'search_patent_figure',
+    'response_diff',
+    'review_patent_application',
+    'render_patent_document',
+    'verify_deliverable',
+    'patent_pdf_download',
+    'knowledge_note_save',
+    'workbench_link_patent_case',
+    'flexible_plan',
+    'verify_patent_filing',
+    'verify_patent_electronic_delivery',
+    'patent_search',
+    'patent_metadata',
+    'patent_legal_status',
+    'patent_analysis_report',
+    'claim_chart_build',
+    'triz_contradiction_analysis',
+    'recognize_chemical_structure',
   ]) {
     ctx.tools.register(defineTool({
       name,
@@ -857,6 +881,44 @@ describe('managed patent-case tool policy', () => {
     const unbound = await makeAgent(ctx, workspace, 'unbound-managed-cwd')
     expect(await call(ctx, unbound, 'generate_patent_figure', {}))
       .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+  })
+
+  it('explicitly denies unadapted stage 2 delivery, figure-writing, and model-backed tools', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'stage2-unadapted-agent')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    for (const name of [
+      'generate_patent_figure',
+      'build_pdir_figure_artifact',
+      'generate_structure_figure',
+      'assemble_patent_figures',
+      'add_patent_figure_references',
+      'preview_patent_figure',
+      'analyze_patent_figure',
+      'search_patent_figure',
+      'response_diff',
+      'review_patent_application',
+      'render_patent_document',
+      'verify_deliverable',
+      'patent_pdf_download',
+      'knowledge_note_save',
+      'workbench_link_patent_case',
+      'flexible_plan',
+      'verify_patent_filing',
+      'verify_patent_electronic_delivery',
+      'patent_search',
+      'patent_metadata',
+      'patent_legal_status',
+      'patent_analysis_report',
+      'claim_chart_build',
+      'triz_contradiction_analysis',
+      'recognize_chemical_structure',
+    ]) {
+      expect(await call(ctx, agent, name, {}), name)
+        .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+      expect(bodies.get(name) ?? 0, name).toBe(0)
+    }
   })
 
   it('admits explicitly registered pure-compute and coordination tools without a case scope', async () => {

@@ -25,6 +25,7 @@ import {
   type ApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE, type ManagedFilingScopeRequest } from '@deepseek-ai/dsh-patent-filing'
+import * as PatentDocument from '@deepseek-ai/dsh-patent-document'
 import { putApprovalReceiptInStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -527,6 +528,97 @@ describe('managed tool scope host wiring', () => {
     const generated = await callTool(ctx, agent, 'generate_patent_figure', 'managed-generate', new AbortController().signal)
     expect(generated).toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
     expect(ctx.get('patentFilingManaged')).toBeDefined()
+  })
+
+  it('classifies stage 2 tools through production wiring and keeps legacy delivery paths denied', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    const subprocessKey: string = 'subprocess'
+    ctx.provide(subprocessKey, {})
+    await ctx.plugin(PatentDocument, {})
+    const sandboxKey: string = 'sandboxPolicy'
+    ctx.provide(sandboxKey, { workspaceRoot: workspace })
+    const approvalKey: string = 'approval'
+    ctx.provide(approvalKey, { policyOf: () => 'ask', request: async () => 'rejected' })
+    registerPatentTools(ctx, {
+      workbenchCaseRoot: workspace,
+      workflowStageBudget: 32,
+      figureApprovalIssuer: 'dsh-patent',
+      figureApprovalKey: 'secret',
+      figureMinFontMm: 2,
+    })
+    const agent = await makeAgent(ctx, workspace, 'managed-stage2-admission')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const signal = new AbortController().signal
+
+    const pureTools = [
+      'draft_claims',
+      'draft_specification',
+      'validate_specification',
+      'claim_lint',
+      'rule_check',
+      'law_verify',
+      'domain_check',
+      'parse_office_action',
+      'patent_worker_validate',
+      'patent_eval',
+      'patent_plan_task',
+      'evaluate_evidence',
+      'check_claim_figure_coverage',
+      'check_patent_figure_consistency',
+      'compare_patent_figure_analysis',
+      'patent_case_search',
+      'patent_case_anchors',
+      'law_search',
+      'patent_corpus_status',
+      'patent_wiki_search',
+      'patent_kg_query',
+    ]
+    for (const name of pureTools) {
+      if (ctx.tools.get(name) === undefined) continue
+      const result = await callTool(ctx, agent, name, `managed-pure-${name}`, signal, {})
+      expect(result, name).not.toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    }
+    const lint = await callTool(ctx, agent, 'claim_lint', 'managed-pure-claim-lint', signal, {
+      text: '1. 一种装置，其特征在于，包括壳体。',
+    })
+    expect(lint).toMatchObject({ isError: false })
+
+    for (const name of ['verify_patent_figure', 'record_figure_review', 'patent_workflow_run', 'matter_log_append']) {
+      const result = await callTool(ctx, agent, name, `managed-adapted-${name}`, signal, {})
+      expect(result, name).not.toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    }
+
+    const deniedTools = [
+      'generate_patent_figure',
+      'build_pdir_figure_artifact',
+      'generate_structure_figure',
+      'assemble_patent_figures',
+      'add_patent_figure_references',
+      'preview_patent_figure',
+      'analyze_patent_figure',
+      'search_patent_figure',
+      'response_diff',
+      'review_patent_application',
+      'render_patent_document',
+      'verify_deliverable',
+      'patent_pdf_download',
+      'knowledge_note_save',
+      'workbench_link_patent_case',
+      'flexible_plan',
+      'patent_search',
+      'patent_metadata',
+      'patent_legal_status',
+      'patent_analysis_report',
+      'claim_chart_build',
+      'triz_contradiction_analysis',
+      'recognize_chemical_structure',
+    ]
+    for (const name of deniedTools) {
+      expect(ctx.tools.get(name), name).toBeDefined()
+      const result = await callTool(ctx, agent, name, `managed-denied-${name}`, signal, {})
+      expect(result, name).toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    }
   })
 
   it('resolves managed filing scopes with explicit revisions, current heads, and scoped figure providers', async () => {

@@ -129,6 +129,8 @@ export interface CaseToolScope {
   readRevision(resourceId: ResourceId, revisionId: RevisionId): Promise<CaseRevisionContent>
   /** Read valid professional validations owned by ready candidates in this matter. */
   readValidations(): Promise<readonly CaseValidationView[]>
+  /** Read every valid `case.validation` record in the current projection for input-bound gate checks. */
+  readGateValidations(): Promise<readonly CaseValidationView[]>
   /** Store exact immutable bytes; the object becomes visible only when a commit references it. */
   putObject(content: string | Uint8Array): Promise<CaseObjectWrite>
   /** Record one immutable professional validation bound to this scope's inputs and restriction generation. */

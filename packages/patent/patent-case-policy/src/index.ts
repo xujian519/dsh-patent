@@ -279,6 +279,15 @@ export class PatentCasePolicyService extends Service {
       APPLICATION_CASE_READ_OPTIONS,
     )
     exec.signal.throwIfAborted()
+    if (request.caseLevel === true
+      && (request.baseRevisions !== undefined
+        || request.targetDomainType !== undefined
+        || (request.newResources !== undefined && request.newResources.length > 0))) {
+      throw new PatentCaseProtocolError(
+        'RECORD_INVALID',
+        '案件级受管操作不能同时声明资源基准、目标资源类型或新资源',
+      )
+    }
     const seed = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
       kind: 'patent-case.managed-tool',
       sessionId: exec.agent.session.id,
@@ -307,7 +316,9 @@ export class PatentCasePolicyService extends Service {
       }
     })
     let resolvedBases: ManagedToolBaseRevision[] = []
-    if (request.baseRevisions !== undefined || request.targetDomainType !== undefined) {
+    if (request.caseLevel === true) {
+      resolvedBases = []
+    } else if (request.baseRevisions !== undefined || request.targetDomainType !== undefined) {
       resolvedBases = await resolveManagedBaseRevisions({
         patentCase,
         workspaceRoot: binding.workspaceRoot,

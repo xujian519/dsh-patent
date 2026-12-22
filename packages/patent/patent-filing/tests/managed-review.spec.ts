@@ -1485,7 +1485,7 @@ function managedHostFor(
   return {
     async resolveManagedFilingScope(_exec, request) {
       seen.push(request)
-      return { scope, figureCapabilities }
+      return { scope, figureCapabilities, inputChecks: async () => undefined }
     },
     async saveManagedFilingDraft() {
       return undefined
@@ -1522,6 +1522,38 @@ describe('build_patent_filing managed branch', () => {
     expect(text).toContain('成品对象：sha256:')
     expect(text).toContain('交付档：review（待确认稿，非提交件）')
     expect(text).toContain('验收：✅ 断言全部通过')
+  })
+
+  it('runs managed input checks before composing from the draft revision', async () => {
+    const fixture = memoryScope(draftFixture())
+    const { spawner } = filingSpawner()
+    const seen: Array<{ readonly profile: string; readonly title: string }> = []
+    const host: PatentFilingManagedHost = {
+      async resolveManagedFilingScope() {
+        return {
+          scope: fixture.scope,
+          figureCapabilities: capabilityStubs(),
+          inputChecks: async ({ draft, profile }) => {
+            seen.push({ profile, title: draft.meta.title })
+            throw new PatentFilingError('输入检查已失效', 'invalid_tool_input')
+          },
+        }
+      },
+      async saveManagedFilingDraft() {
+        return undefined
+      },
+    }
+    const tool = createBuildPatentFilingTool(buildToolOptions(spawner, () => host))
+    await expect(tool.execute({
+      outputName: 'managed-check-failure',
+      deliveryProfile: 'formal',
+      filing_review_ref: `filing_review@${'c'.repeat(64)}`,
+      signing_receipt_ref: `figure_review@${'d'.repeat(64)}`,
+      caseId: String(matterId),
+    }, { signal: new AbortController().signal } as never)).rejects.toThrow('输入检查已失效')
+    expect(seen).toEqual([{ profile: 'formal', title: '一种装置' }])
+    expect(fixture.writes.validations).toEqual([])
+    expect(fixture.writes.candidates).toEqual([])
   })
 
   it('accepts managed formal calls and renders formal output with signing and joint validation metadata', async () => {

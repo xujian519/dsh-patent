@@ -13,6 +13,14 @@ import type {
   ValidationRevisionRef,
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import {
+  invalidValidation as invalid,
+  normalizeValidationConditions,
+  normalizeValidationIdentity,
+  normalizeValidationInputRefs,
+  normalizeValidationOutputDigests,
+  VALIDATION_DIGEST_PATTERN,
+} from './validation-normalize.ts'
 import type {
   CaseToolScope,
   CaseValidationRecord,
@@ -20,7 +28,6 @@ import type {
   CaseValidationWrite,
 } from './types.ts'
 
-const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/u
 const VALIDATION_ID_PATTERN = /^validation_[0-9a-f]{32}$/u
 
 /** Exact revisions, inputs, and rules that one joint validation result must bind. */
@@ -71,19 +78,6 @@ interface PreparedJointValidation extends JointValidationBinding {
   readonly conditions: readonly string[]
 }
 
-function invalid(message: string): never {
-  throw new PatentCaseProtocolError('RECORD_INVALID', message)
-}
-
-function normalizeInputRefs(refs: readonly string[]): readonly string[] {
-  const values = refs.map((ref) => {
-    if (ref.trim().length === 0) invalid('inputRefs 不得包含空字符串')
-    return ref
-  })
-  if (values.length === 0) invalid('joint 联合校验必须绑定至少一个输入引用')
-  return [...new Set(values)].sort()
-}
-
 function revisionSortKey(ref: ValidationRevisionRef): string {
   return `${String(ref.resourceId)}\u0000${String(ref.revisionId)}\u0000${String(ref.snapshotDigest)}`
 }
@@ -99,7 +93,7 @@ function normalizeRevisionRefs(refs: readonly ValidationRevisionRef[]): readonly
     if (resourceId.trim().length === 0) invalid('revisionRef.resourceId 不能为空')
     const revisionId = String(ref.revisionId)
     if (revisionId.trim().length === 0) invalid('revisionRef.revisionId 不能为空')
-    if (!DIGEST_PATTERN.test(String(ref.snapshotDigest))) invalid('revisionRef.snapshotDigest 必须是 sha256 摘要')
+    if (!VALIDATION_DIGEST_PATTERN.test(String(ref.snapshotDigest))) invalid('revisionRef.snapshotDigest 必须是 sha256 摘要')
     const key = `${resourceId}\u0000${revisionId}`
     if (seen.has(key)) invalid(`revisionRefs 重复绑定资源版本 ${resourceId}@${revisionId}`)
     seen.add(key)
@@ -113,38 +107,16 @@ function normalizeRevisionRefs(refs: readonly ValidationRevisionRef[]): readonly
   return values.sort(compareRevisionRefs)
 }
 
-function normalizeOutputDigests(digests: readonly Digest[]): readonly Digest[] {
-  const seen = new Set<string>()
-  const values = digests.map((digest) => {
-    const text = String(digest)
-    if (!DIGEST_PATTERN.test(text)) invalid('outputDigests 包含非法摘要')
-    if (seen.has(text)) invalid('outputDigests 不得重复')
-    seen.add(text)
-    return digest
-  })
-  return values.sort()
-}
-
-function normalizeConditions(conditions: readonly string[]): readonly string[] {
-  const values = conditions.map((condition) => {
-    if (condition.trim().length === 0) invalid('conditions 不得包含空字符串')
-    return condition
-  })
-  return [...new Set(values)].sort()
-}
-
 function normalizeBinding(binding: JointValidationBinding): JointValidationBinding {
   if (!Number.isInteger(binding.restrictionGeneration) || binding.restrictionGeneration < 0) {
     invalid('restrictionGeneration 必须是非负整数')
   }
-  if (binding.capability.trim().length === 0) invalid('capability 不能为空')
-  if (binding.implementationVersion.trim().length === 0) invalid('implementationVersion 不能为空')
-  if (binding.ruleVersion.trim().length === 0) invalid('ruleVersion 不能为空')
   return {
-    capability: binding.capability,
-    implementationVersion: binding.implementationVersion,
-    ruleVersion: binding.ruleVersion,
-    inputRefs: normalizeInputRefs(binding.inputRefs),
+    ...normalizeValidationIdentity(binding),
+    inputRefs: normalizeValidationInputRefs(
+      binding.inputRefs,
+      'joint 联合校验必须绑定至少一个输入引用',
+    ),
     revisionRefs: normalizeRevisionRefs(binding.revisionRefs),
     restrictionGeneration: binding.restrictionGeneration,
   }
@@ -155,8 +127,8 @@ function prepareJointValidation(
   decision: JointValidationDecision,
 ): PreparedJointValidation {
   const normalized = normalizeBinding(binding)
-  const conditions = normalizeConditions(decision.conditions ?? [])
-  const outputDigests = normalizeOutputDigests(decision.outputDigests)
+  const conditions = normalizeValidationConditions(decision.conditions ?? [])
+  const outputDigests = normalizeValidationOutputDigests(decision.outputDigests)
   if (decision.outcome === 'passed' && conditions.length > 0) {
     invalid('outcome=passed 的联合校验不能保留未满足条件')
   }
@@ -310,7 +282,7 @@ export function jointValidationStaleReasons(
   const normalized = normalizeBinding(current)
   const expectedOutputDigests = options.outputDigests === undefined
     ? undefined
-    : normalizeOutputDigests(options.outputDigests)
+    : normalizeValidationOutputDigests(options.outputDigests)
   return staleReasonsFor(validation, normalized, expectedOutputDigests)
 }
 
@@ -329,7 +301,7 @@ export async function queryJointValidations(
   const normalized = normalizeBinding(current)
   const expectedOutputDigests = options.outputDigests === undefined
     ? undefined
-    : normalizeOutputDigests(options.outputDigests)
+    : normalizeValidationOutputDigests(options.outputDigests)
   const records = await scope.readValidations()
   const currentRecords: CaseValidationView[] = []
   const staleRecords: JointValidationStaleRecord[] = []

@@ -28,6 +28,23 @@ export type {
   JointValidationStaleReason,
   JointValidationStaleRecord,
 } from './joint-validation.ts'
+export {
+  canonicalGateInputRef,
+  checkGateValidations,
+  createGateValidationWrite,
+  MANAGED_LAW_VERIFY_VALIDATION,
+  MANAGED_RULE_CHECK_VALIDATION,
+  putGateValidation,
+  textGateInputRef,
+} from './gate-validation.ts'
+export type {
+  GateValidationCheckResult,
+  GateValidationFailure,
+  GateValidationInput,
+  GateValidationRequirement,
+  GateValidationResult,
+  GateValidationStaleReason,
+} from './gate-validation.ts'
 export type {
   CandidateRegistration,
   CandidateValidationRequirement,

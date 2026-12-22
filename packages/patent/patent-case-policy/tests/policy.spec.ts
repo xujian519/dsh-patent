@@ -1400,6 +1400,34 @@ describe('managed tool operation resolution', () => {
     })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
   })
 
+  it('resolves case-level operations without resource bases or resource-scoped admission', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'managed-case-level-operation')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'gate.rule_check',
+      request: { text: 'draft' },
+      caseId: String(matterId),
+      caseLevel: true,
+    })
+    expect(resolved?.operation.baseRevisions).toEqual([])
+    expect(resolved?.operation.action).toBe('gate.rule_check')
+    expect(resolved?.admission).toEqual({ action: 'gate.rule_check' })
+    for (const conflict of [
+      { baseRevisions: [] },
+      { targetDomainType: 'patent.figure.workbench' },
+      { newResources: [{ domainType: 'patent.filing.draft' }] },
+    ]) {
+      await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent, 'case-level-conflict'), {
+        action: 'gate.rule_check',
+        request: {},
+        caseId: String(matterId),
+        caseLevel: true,
+        ...conflict,
+      })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    }
+  })
+
   it('resolves the managed tool binding without starting an operation', async () => {
     const { ctx, workspace } = await fixture()
     const agent = await makeAgent(ctx, workspace, 'managed-binding-probe')

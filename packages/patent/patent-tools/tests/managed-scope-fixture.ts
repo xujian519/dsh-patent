@@ -175,6 +175,9 @@ export function createMemoryFigurePort(
         async readValidations() {
           return []
         },
+        async readGateValidations() {
+          return []
+        },
         async putValidation(write) {
           validationCalls.push(write)
           return {

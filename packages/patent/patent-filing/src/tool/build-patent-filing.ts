@@ -648,8 +648,7 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
         }
         const cwd = await callCwd(options, exec)
         const reviewOptions: ManagedFilingReviewOptions = {
-          ...options,
-          figureCapabilities: managed.figureCapabilities,
+          ...options, figureCapabilities: managed.figureCapabilities, inputChecks: managed.inputChecks,
         }
         return managedFilingToolOutput(await composeManagedFilingReview(
           managed.scope,

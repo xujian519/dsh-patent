@@ -113,6 +113,8 @@ export interface ManagedToolOperationRequest {
   readonly targetDomainType?: string
   /** Explicit versions for one or more resources; alternatives to a current-head target. */
   readonly baseRevisions?: readonly ManagedToolBaseRevision[]
+  /** True for a case-level operation that records checks or events without a resource base. */
+  readonly caseLevel?: boolean
   /** New resource types initialized together with the operation's base resources. */
   readonly newResources?: readonly ManagedToolNewResource[]
   /** Distinguishes multiple bound operations performed by one tool call. */

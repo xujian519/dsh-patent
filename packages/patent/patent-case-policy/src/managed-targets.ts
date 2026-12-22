@@ -119,9 +119,10 @@ export function buildManagedToolAdmission(
     restrictionGeneration,
     ...(request.operationKey === undefined ? {} : { operationKey: request.operationKey }),
   })
+  const resourceIds = baseRevisions.map(ref => ref.resourceId)
   const admission: OperationAdmissionRequest = {
     action: request.action,
-    resourceIds: baseRevisions.map(ref => ref.resourceId),
+    ...(resourceIds.length === 0 ? {} : { resourceIds }),
   }
   return { requestDigest, admission }
 }

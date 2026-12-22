@@ -138,6 +138,13 @@ export async function createCaseToolScope(
           ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
           : [])
     },
+    readGateValidations: async () => {
+      const projection = await readCurrentProjection()
+      return projection.records.flatMap(state =>
+        state.status === 'valid' && state.record.kind === 'case.validation'
+          ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
+          : [])
+    },
     putValidation: write => store.putValidation(write),
     putOperationEvidence: (name, text) => store.putContentAddressedForOperation(name, text),
     registerCandidate: candidateOptions => store.registerCandidate(candidateOptions),

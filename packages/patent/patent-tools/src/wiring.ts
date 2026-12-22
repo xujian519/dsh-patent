@@ -35,6 +35,7 @@ import { PatentToolError } from './error.ts'
 import {
   createManagedApprovalVerifier,
   MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+  resolveManagedToolAccess,
   resolveManagedToolScope,
 } from './managed-scope.ts'
 import { createManagedFilingHost, figureCapabilityProviderOptions } from './managed-filing-host.ts'
@@ -624,7 +625,12 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createPatentEvalTool())
   wiring.ctx.tools.register(createDraftClaimsTool())
   wiring.ctx.tools.register(createDraftSpecificationTool())
-  registerManagedPureComputeToolDeclarations(wiring.ctx, ['draft_claims', 'draft_specification'])
+  registerManagedPureComputeToolDeclarations(wiring.ctx, [
+    'draft_claims',
+    'draft_specification',
+    'rule_check',
+    'law_verify',
+  ])
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())
@@ -999,6 +1005,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     'save_patent_filing_draft',
     'build_patent_filing',
     'patent_workflow_run',
+    'matter_log_append',
   ])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
@@ -1083,8 +1090,20 @@ function registerFilingTools(wiring: PatentToolWiring): void {
     writeNote: createNoteFileWriter(wiring.noteDir),
   }))
 
-  // 案卷留档的唯一写入口：交付前置门禁要求它先成功，交付件才允许落盘。
-  wiring.ctx.tools.register(createMatterLogAppendTool({ resolveCwd: toolCwdResolver(wiring.ctx) }))
+  // 案卷留档的唯一写入口：未接管案件仍作为交付前置门禁门票；受管案件登记不可变事件并重建日志视图。
+  wiring.ctx.tools.register(createMatterLogAppendTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
+    resolveManagedAccess: async (exec, args) => {
+      const caseId = /^matter_[0-9a-f]{32}$/u.test(args.case_dir) ? args.case_dir : undefined
+      return resolveManagedToolAccess(wiring.ctx, exec, {
+        action: 'matter.log.append',
+        ...(caseId === undefined ? {} : { caseId }),
+        caseLevel: true,
+        request: args,
+        producer: FIGURE_TOOL_PRODUCER,
+      })
+    },
+  }))
 }
 
 /**

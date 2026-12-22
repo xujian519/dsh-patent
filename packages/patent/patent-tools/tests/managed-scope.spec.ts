@@ -201,7 +201,11 @@ async function callTool(
 
 function installScopeProbe(
   ctx: Context,
-  options: { readonly explicit?: { readonly resourceId: ResourceId; readonly revisionId: RevisionId } } = {},
+  options: {
+    readonly explicit?: { readonly resourceId: ResourceId; readonly revisionId: RevisionId }
+    readonly newResources?: readonly { readonly domainType: string }[]
+    readonly operationKey?: string
+  } = {},
 ) {
   let script: (scope: CaseToolScope | undefined, exec: ToolRunContext) => Promise<void> = async () => undefined
   let caseId: string | undefined = String(matterId)
@@ -217,9 +221,12 @@ function installScopeProbe(
       const scope = await resolveManagedToolScope(ctx, exec, {
         action: 'figure.verify',
         ...(caseId === undefined ? {} : { caseId }),
-        ...(options.explicit === undefined
-          ? { targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE }
-          : { baseRevisions: [options.explicit] }),
+        ...(options.newResources === undefined
+          ? (options.explicit === undefined
+            ? { targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE }
+            : { baseRevisions: [options.explicit] })
+          : { newResources: options.newResources }),
+        ...(options.operationKey === undefined ? {} : { operationKey: options.operationKey }),
         request: { probe: true },
         producer,
       })
@@ -283,6 +290,7 @@ describe('managed tool scope host wiring', () => {
       })
       seen.candidate = await scope.registerCandidate({ inputRefs: ['fig-1'] })
       readValidationsResult = await scope.readValidations()
+      seen.gateValidations = await scope.readGateValidations()
       seen.receipt = receipt
       seen.artifactRefs = scope.artifactRefs
     })
@@ -302,6 +310,7 @@ describe('managed tool scope host wiring', () => {
       capability: 'figure.check',
       outcome: 'passed',
     })
+    expect(seen.gateValidations).toHaveLength(1)
     expect(seen.candidate).toMatchObject({ status: 'recorded' })
     expect(writtenEvidence?.ref).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
     expect(writtenEvidence?.digest).toMatch(/^[0-9a-f]{64}$/)
@@ -316,6 +325,26 @@ describe('managed tool scope host wiring', () => {
     const withoutCaseId = await probe.run(agent, async (scope) => { seen.implicitCaseScope = scope !== undefined }, { caseId: null })
     expect(withoutCaseId.isError).toBe(false)
     expect(seen.implicitCaseScope).toBe(true)
+    probe.dispose()
+  })
+
+  it('passes new resource declarations and operation keys through the guarded resolver', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-new-resource')
+    const probe = installScopeProbe(ctx, {
+      newResources: [{ domainType: 'patent.test.resource' }],
+      operationKey: 'stage',
+    })
+    let baseRevisions: CaseToolScope['baseRevisions'] | undefined
+    const result = await probe.run(agent, async (scope) => {
+      if (scope === undefined) throw new Error('managed scope missing')
+      baseRevisions = scope.baseRevisions
+    })
+    expect(result.isError).toBe(false)
+    expect(baseRevisions).toHaveLength(1)
+    expect(baseRevisions?.[0]?.resourceId).toMatch(/^resource_[0-9a-f]{32}$/)
+    expect(baseRevisions?.[0]?.revisionId).toBeNull()
     probe.dispose()
   })
 

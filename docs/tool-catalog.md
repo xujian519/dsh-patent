@@ -7121,7 +7121,9 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 - 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行
 - 条目只追加，既有行不改写；每条同时记本地时间与 UTC
 
-用法：出件前调用 matter_log_append({case_dir, action, artifacts, changes, supersedes?, approver?})。交付前置门禁要求本会话成功留档过，才允许 render_patent_document / build_patent_filing。
+用法：未接管案件在出件前调用 matter_log_append({case_dir, action, artifacts, changes, supersedes?, approver?})；交付前置门禁要求本会话成功留档过，才允许 render_patent_document / build_patent_filing。
+
+受管案件改用已提交事实与输入绑定校验记录控制门禁，本工具不再是交付门票：候选被采纳并提交后调用它以登记已核实事件。artifacts 必须对应已提交且物化一致的文件；action=交付 还要求这些版本已随就绪候选提交。工具写入不可变事件记录并重建 _matter-log.md 视图。
 
 ```json
 {

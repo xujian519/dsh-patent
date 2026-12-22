@@ -37,6 +37,8 @@ export interface ResolveManagedToolScopeInput {
   readonly targetDomainType?: string
   /** Explicit resource revisions supplied by the adapted tool call. */
   readonly baseRevisions?: readonly ManagedToolBaseRevision[]
+  /** True for a case-level operation without resource bases. */
+  readonly caseLevel?: boolean
   /** New resource types initialized by this operation. */
   readonly newResources?: readonly ManagedToolNewResource[]
   /** Distinguishes multiple bound operations performed by one tool call. */
@@ -89,6 +91,7 @@ export async function resolveManagedToolAccess(
     action: input.action,
     request: input.request,
     ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+    ...(input.caseLevel === undefined ? {} : { caseLevel: input.caseLevel }),
     ...(input.targetDomainType === undefined ? {} : { targetDomainType: input.targetDomainType }),
     ...(input.baseRevisions === undefined ? {} : { baseRevisions: input.baseRevisions }),
     ...(input.newResources === undefined ? {} : { newResources: input.newResources }),
@@ -161,6 +164,10 @@ export async function resolveManagedToolAccess(
     async readValidations() {
       await ensureCurrent()
       return scope.readValidations()
+    },
+    async readGateValidations() {
+      await ensureCurrent()
+      return scope.readGateValidations()
     },
     async putObject(content) {
       await ensureCurrent()

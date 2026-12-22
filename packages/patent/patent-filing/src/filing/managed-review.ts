@@ -169,6 +169,11 @@ export interface ManagedFilingReviewRequest {
 export interface ManagedFilingReviewOptions extends ComposeFilingOptions {
   /** Figure capability providers bound to the same managed operation scope. */
   readonly figureCapabilities: FigureCapabilityProviders
+  /** Check current input-bound professional validations before composing from the draft. */
+  readonly inputChecks?: (input: {
+    readonly draft: SpecDraft
+    readonly profile: DeliveryProfile
+  }) => Promise<void>
   /** Figure evidence gate for review; formal always uses `error`. */
   readonly figureEvidenceGate?: FigureEvidenceGate
   /** Filing preflight gate for review; formal always uses `error`. */
@@ -572,6 +577,7 @@ export async function composeManagedFilingReview(
   }
   signal.throwIfAborted()
   const draft = parseManagedFilingDraft(revision.bytes)
+  await options.inputChecks?.({ draft, profile })
   const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
   const work = await mkdtemp(join(tmpdir(), 'dsh-filing-managed-'))
   try {

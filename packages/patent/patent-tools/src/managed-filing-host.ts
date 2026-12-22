@@ -12,6 +12,7 @@ import type { PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-filing'
 import type { Config } from './config.ts'
 import { createScopedFigureCapabilityProviders } from './figure/capabilities.ts'
 import type { FigureCapabilityProviderOptions } from './figure/capabilities.ts'
+import { assertManagedFilingInputChecks } from './managed-gate.ts'
 import { resolveManagedToolScope } from './managed-scope.ts'
 import { saveManagedFilingDraft } from './managed-filing-draft.ts'
 
@@ -64,6 +65,7 @@ export function createManagedFilingHost(
       return {
         scope,
         figureCapabilities: createScopedFigureCapabilityProviders(scope, providerOptions),
+        inputChecks: input => assertManagedFilingInputChecks(scope, input.draft),
       }
     },
     saveManagedFilingDraft(exec, request) {

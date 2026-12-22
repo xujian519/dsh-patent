@@ -460,6 +460,9 @@ describe('managed patent-case tool scope', () => {
       restrictionGeneration: 0,
     }))
 
+    const gateValidations = await scope.readGateValidations()
+    expect(gateValidations).toHaveLength(3)
+    expect(gateValidations.some(item => item.body.capability === 'unrelated.check')).toBe(true)
     const replay = await createCaseToolScope(context.patentCase, { operation: op, workspaceRoot: workspace, producer })
     const repeated = await replay.putValidation({
       capability: 'patent.filing.review',
@@ -866,6 +869,7 @@ describe('managed patent-case tool scope', () => {
     })).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
     await expect(scope.readRevision(resourceA, revisionId)).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
     await expect(scope.readValidations()).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.readGateValidations()).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
   })
 
   it('isolates concurrent scopes for different matters and never reads another case', async () => {

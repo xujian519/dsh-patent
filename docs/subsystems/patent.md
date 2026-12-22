@@ -425,6 +425,14 @@ async assertOperationAllowed(input: OperationAdmissionInput): Promise<Restrictio
 async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedToolOperationRequest, ): Promise<ResolvedManagedToolOperation | undefined>
 
 /**
+ * Resolve the bound managed case for one adapted tool call without starting an operation.
+ * @param exec - Current tool execution carrying the trusted Agent and cancellation.
+ * @param caseId - Optional case id supplied by the tool for binding checks.
+ * @returns The bound or newly adopted session binding, or `undefined` for a legacy call.
+ */
+async resolveManagedToolBinding( exec: ManagedToolExecution, caseId?: string, ): Promise<SessionCaseBinding | undefined>
+
+/**
  * Declare a tool as adapted to managed-case operations. Adapted tools are
  * trusted host plugins and must call {@link assertOperationAllowed} before
  * their own model, network, or delivery action.
@@ -1054,6 +1062,8 @@ Typert Remote host service exposing committed writing documents and PDF material
 ```ts cordis-catalog
 /**
  * List managed cases visible to the current caller in the configured workspace.
+ * Visibility is filtered by per-case read authorization only; action restrictions
+ * govern matter-scoped calls rather than case discovery.
  * @param signal - Call cancellation signal.
  * @returns Sorted stable case identities.
  */
@@ -1243,6 +1253,7 @@ Typert Remote host service exposing committed writing documents and PDF material
 
 /**
  * Read the cached rebuildable case index without rebuilding it.
+ * Loads the current case projection to evaluate active restrictions before returning the cached summary.
  * @param matterId - Managed case identity.
  * @param signal - Call cancellation signal.
  * @returns Cached index summary, or `null` when absent or stale.
@@ -1250,7 +1261,7 @@ Typert Remote host service exposing committed writing documents and PDF material
 @Remote({ name: 'readLocalIndex', resources: { 'patent-matter': matterId => matterId } }) readLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex | null>
 
 /**
- * Rebuild and return the derived case index from immutable package files.
+ * Rebuild and return the derived case index from immutable package files after rechecking write access and restrictions.
  * @param matterId - Managed case identity.
  * @param signal - Call cancellation signal.
  * @returns Fresh index summary.

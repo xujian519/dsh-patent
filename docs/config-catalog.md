@@ -8434,6 +8434,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-open-in-app` | — | [`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-patent-teams` | — | [`packages/client/ui-patent-teams/src/index.ts`](../packages/client/ui-patent-teams/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-patent-workbench` | — | [`packages/client/ui-patent-workbench/src/index.ts`](../packages/client/ui-patent-workbench/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-patent-writing` | — | [`packages/client/ui-patent-writing/src/index.ts`](../packages/client/ui-patent-writing/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-permission-presets` | — | [`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plan` | — | [`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plugin-catalog` | — | [`packages/client/ui-plugin-catalog/src/index.ts`](../packages/client/ui-plugin-catalog/src/index.ts) |

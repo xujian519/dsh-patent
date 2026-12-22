@@ -4158,6 +4158,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The operation request and exact restriction dimensions, or undefined for legacy execution.',
       },
       {
+        signature: 'async resolveManagedToolBinding( exec: ManagedToolExecution, caseId?: string, ): Promise<SessionCaseBinding | undefined>',
+        description: 'Resolve the bound managed case for one adapted tool call without starting an operation.',
+        parameters: [{ name: 'exec', description: 'Current tool execution carrying the trusted Agent and cancellation.' }, { name: 'caseId', description: 'Optional case id supplied by the tool for binding checks.' }],
+        returns: 'The bound or newly adopted session binding, or `undefined` for a legacy call.',
+      },
+      {
         signature: 'registerManagedTool(name: string): () => void',
         description: 'Declare a tool as adapted to managed-case operations. Adapted tools are trusted host plugins and must call assertOperationAllowed before their own model, network, or delivery action.',
         parameters: [{ name: 'name', description: 'Registered tool name.' }],
@@ -4571,7 +4577,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote(\'listAuthorizedMatters\') listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>',
-        description: 'List managed cases visible to the current caller in the configured workspace.',
+        description: 'List managed cases visible to the current caller in the configured workspace. Visibility is filtered by per-case read authorization only; action restrictions govern matter-scoped calls rather than case discovery.',
         parameters: [{ name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Sorted stable case identities.',
       },
@@ -4697,13 +4703,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote({ name: \'readLocalIndex\', resources: { \'patent-matter\': matterId => matterId } }) readLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex | null>',
-        description: 'Read the cached rebuildable case index without rebuilding it.',
+        description: 'Read the cached rebuildable case index without rebuilding it. Loads the current case projection to evaluate active restrictions before returning the cached summary.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Cached index summary, or `null` when absent or stale.',
       },
       {
         signature: '@Remote({ name: \'rebuildLocalIndex\', resources: { \'patent-matter\': matterId => matterId } }) rebuildLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex>',
-        description: 'Rebuild and return the derived case index from immutable package files.',
+        description: 'Rebuild and return the derived case index from immutable package files after rechecking write access and restrictions.',
         parameters: [{ name: 'matterId', description: 'Managed case identity.' }, { name: 'signal', description: 'Call cancellation signal.' }],
         returns: 'Fresh index summary.',
       },
@@ -12674,12 +12680,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
   },
   {
+    name: 'ManagedToolBaseRevision',
+    declaration: 'export interface ManagedToolBaseRevision {\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId | null;\n}',
+  },
+  {
+    name: 'ManagedToolDerivedResource',
+    declaration: 'export interface ManagedToolDerivedResource {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n}',
+  },
+  {
     name: 'ManagedToolExecution',
     declaration: 'export interface ManagedToolExecution {\n    readonly agent?: Agent | undefined;\n    readonly name: string;\n    readonly callId: ToolCallId;\n    readonly signal: AbortSignal;\n}',
   },
   {
+    name: 'ManagedToolNewResource',
+    declaration: 'export interface ManagedToolNewResource {\n    readonly domainType: string;\n}',
+  },
+  {
     name: 'ManagedToolOperationRequest',
-    declaration: 'export interface ManagedToolOperationRequest {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n    readonly targetDomainType: string;\n}',
+    declaration: 'export interface ManagedToolOperationRequest {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n    readonly targetDomainType?: string;\n    readonly baseRevisions?: readonly ManagedToolBaseRevision[];\n    readonly caseLevel?: boolean;\n    readonly newResources?: readonly ManagedToolNewResource[];\n    readonly operationKey?: string;\n}',
   },
   {
     name: 'ManagementError',
@@ -14407,7 +14425,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ResolvedManagedToolOperation',
-    declaration: 'export interface ResolvedManagedToolOperation {\n    readonly workspaceRoot: string;\n    readonly operation: OperationStartRequest;\n    readonly admission: OperationAdmissionRequest;\n}',
+    declaration: 'export interface ResolvedManagedToolOperation {\n    readonly workspaceRoot: string;\n    readonly operation: OperationStartRequest;\n    readonly admission: OperationAdmissionRequest;\n    readonly newResources: readonly ManagedToolDerivedResource[];\n}',
   },
   {
     name: 'ResolvedNormalRetryPolicy',

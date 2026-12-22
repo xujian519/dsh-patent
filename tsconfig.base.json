@@ -561,6 +561,8 @@
       "@deepseek-ai/dsh-client-ui-patent-teams/client": ["./packages/client/ui-patent-teams/src/client/index.ts"],
       "@deepseek-ai/dsh-client-ui-patent-workbench": ["./packages/client/ui-patent-workbench/src"],
       "@deepseek-ai/dsh-client-ui-patent-workbench/client": ["./packages/client/ui-patent-workbench/src/client/index.ts"],
+      "@deepseek-ai/dsh-client-ui-patent-writing": ["./packages/client/ui-patent-writing/src"],
+      "@deepseek-ai/dsh-client-ui-patent-writing/client": ["./packages/client/ui-patent-writing/src/client/index.ts"],
       "@deepseek-ai/dsh-patent-workbench/types": ["./packages/patent/patent-workbench/src/types.ts"],
       "@deepseek-ai/dsh-patent-writing/types": ["./packages/patent/patent-writing/src/types.ts"],
       "@deepseek-ai/dsh-patent-core/workbench-types": ["./packages/patent/patent-core/src/workbench/types.ts"],

@@ -259,6 +259,7 @@
     "@deepseek-ai/dsh-client-ui-document-studio": "workspace:*",
     "@deepseek-ai/dsh-client-ui-patent-teams": "workspace:*",
     "@deepseek-ai/dsh-client-ui-patent-workbench": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-patent-writing": "workspace:*",
     "@deepseek-ai/dsh-client-ui-plugin-catalog": "workspace:*",
     "@deepseek-ai/dsh-client-ui-brand-patent": "workspace:*",
     "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*"

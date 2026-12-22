@@ -114,6 +114,7 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-file-drag/`](ui-file-drag/README.md) | Application-scoped file drag transfers and localized failure feedback | `ctx.fileDrag` |
 | [`ui-patent-teams/`](ui-patent-teams/README.md) | Restores the PatentTeams monitor to the Web UI: one durable team card and the fixed Teams conversation view | — |
 | [`ui-patent-workbench/`](ui-patent-workbench/README.md) | Read-only patent figure workbench conversation view: case and PDIR tree, immutable figure previews, checks, and located issues | — |
+| [`ui-patent-writing/`](ui-patent-writing/README.md) | Read-only patent writing workbench conversation view: authorized cases, projects, committed documents, and PDF materials | — |
 
 -----
 

@@ -281,8 +281,8 @@ describe('managed tool scope host wiring', () => {
         outcome: 'passed',
         conditions: [],
       })
-      readValidationsResult = await scope.readValidations()
       seen.candidate = await scope.registerCandidate({ inputRefs: ['fig-1'] })
+      readValidationsResult = await scope.readValidations()
       seen.receipt = receipt
       seen.artifactRefs = scope.artifactRefs
     })

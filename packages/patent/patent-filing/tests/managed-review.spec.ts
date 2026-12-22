@@ -1084,6 +1084,7 @@ describe('composeManagedFilingReview', () => {
         {
           outputName: 'formal-doc',
           deliveryProfile: 'formal',
+          acceptanceRef: `figure_acceptance@${'a'.repeat(64)}`,
           filingReviewRef,
           signingReceiptRef,
         },
@@ -1113,6 +1114,7 @@ describe('composeManagedFilingReview', () => {
       })
 
       const validation = fixture.writes.validations[0]!
+      expect(MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.capability).toBe('patent.filing.formal.joint')
       expect(validation.capability).toBe(MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.capability)
       expect(validation.integration).toEqual({
         mode: 'joint',
@@ -1126,6 +1128,7 @@ describe('composeManagedFilingReview', () => {
         `filing-review:${filingReviewRef}`,
         `signing-receipt:${signingReceiptRef}`,
       ])
+      expect(validation.inputRefs.some(ref => ref.startsWith('figure-acceptance:'))).toBe(false)
       expect(validation.outputDigests).toEqual([result.docx.digest, result.manifest.digest])
       expect(fixture.writes.candidates).toEqual([{
         artifactDigests: [result.docx.digest, result.manifest.digest],
@@ -1437,6 +1440,18 @@ describe('composeManagedFilingReview', () => {
         root,
         signal,
       )).rejects.toMatchObject({ code: 'filing_delivery_manifest_write_failed' })
+
+      const protocolDeliveries: FigureCapabilityProviders['deliveries'] = {
+        preview: () => { throw new Error('unused') },
+        record: async () => { throw new PatentFilingError('restriction changed', 'RESTRICTION_CHANGED') },
+      }
+      await expect(composeManagedFilingReview(
+        setup.fixture.scope,
+        formalRequest,
+        { ...managedOptions(spawner), figureCapabilities: setup.providers(protocolDeliveries) },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

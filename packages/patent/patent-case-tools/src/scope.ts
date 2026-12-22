@@ -119,8 +119,22 @@ export async function createCaseToolScope(
     },
     readValidations: async () => {
       const projection = await readCurrentProjection()
+      const readyCandidates = new Set(projection.candidates
+        .filter(candidate => candidate.availability === 'ready')
+        .map(candidate => String(candidate.recordId)))
+      const ownedValidationIds = new Set<string>()
+      for (const state of projection.records) {
+        if (state.status !== 'valid'
+          || state.record.kind !== 'case.candidate'
+          || !readyCandidates.has(state.id)) continue
+        for (const recordId of state.record.body.domainRecordIds) {
+          ownedValidationIds.add(String(recordId))
+        }
+      }
       return projection.records.flatMap(state =>
-        state.status === 'valid' && state.record.kind === 'case.validation'
+        state.status === 'valid'
+        && state.record.kind === 'case.validation'
+        && ownedValidationIds.has(state.id)
           ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
           : [])
     },

@@ -9,6 +9,7 @@
 
 import { artifactRef, canonicalJson, FigureCapabilityError, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type {
   AcceptanceArtifactReader,
   FigureAcceptanceFile,
@@ -167,6 +168,7 @@ export function createScopedFigureDeliveryRecorder(
           })
         }
       } catch (error) {
+        if (error instanceof HarnessError) throw error
         throw new FigureCapabilityError(
           'artifact-unreadable',
           `受管交付引用写入失败：${error instanceof Error ? error.message : String(error)}`,

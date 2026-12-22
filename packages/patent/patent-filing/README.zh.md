@@ -64,7 +64,7 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 
 `buildFiling` 仍是面向既有目录的兼容编排层：它解析案卷目录、读取附图证据与凭证、执行预检、派生最终输出路径、登记交付记录，并发布暂存 DOCX 与交付记录。两个函数共用同一套专业校验、附图准备、成文/验收引擎调用与交付记录构造，旧调用方保持原有输出，受管案件适配器则可在不重写专业成文逻辑的前提下提供暂存输入与自己的凭证适配器。
 
-`composeManagedFilingReview(scope, request, options, cwd, signal)` 是绑定逐调用 `CaseToolScope` 的受管 `review` 与 `formal` 成文编排。它经 `scope.readRevision` 读取唯一的基准草案版本，解析受控 `SpecDraft` JSON，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，从受管对象存储物化各图已交付 SVG，经注入的提供方执行受管附图证据、预检以及审核或签认 receipt 校验，再在临时暂存目录运行 `composeFiling`。它把 DOCX 与序列化交付记录保存为不可变案件对象。`review` 登记绑定草案快照与两项输出摘要、采用独立整合模式的 `patent.filing.review` 校验；`formal` 强制两项门禁按错误档执行，校验 `checks-clear` 提交前审核 receipt 与 `filing-formal` 签认 receipt，经受管记录器登记附图交付，并登记绑定成文档、准确草案版本与投影摘要、附图引用、验收引用、提交前审核与签认 receipt 引用及交付引用的 `patent.filing.joint` 联合校验。它登记要求该校验的单个候选；任一输入、规则、实现版本或限制代次变化都会使校验过期；整个过程不使用案卷目录、旧制品索引或最终输出路径。
+`composeManagedFilingReview(scope, request, options, cwd, signal)` 是绑定逐调用 `CaseToolScope` 的受管 `review` 与 `formal` 成文编排。它经 `scope.readRevision` 读取唯一的基准草案版本，解析受控 `SpecDraft` JSON，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，从受管对象存储物化各图已交付 SVG，经注入的提供方执行受管附图证据、预检以及审核或签认 receipt 校验，再在临时暂存目录运行 `composeFiling`。它把 DOCX 与序列化交付记录保存为不可变案件对象。`review` 登记绑定草案快照与两项输出摘要、采用独立整合模式的 `patent.filing.review` 校验；`formal` 强制两项门禁按错误档执行，校验 `checks-clear` 提交前审核 receipt 与 `filing-formal` 签认 receipt，经受管记录器登记附图交付，并登记绑定成文档、准确草案版本与投影摘要、附图引用、验收引用、提交前审核与签认 receipt 引用及交付引用的 `patent.filing.formal.joint` 联合校验。它登记要求该校验的单个候选；任一输入、规则、实现版本或限制代次变化都会使校验过期；整个过程不使用案卷目录、旧制品索引或最终输出路径。
 
 <a id="verify_patent_filing-tool"></a>
 ## verify_patent_filing 工具

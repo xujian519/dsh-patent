@@ -27,6 +27,7 @@ import type {
   SpecDraft,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { PatentFilingError } from '../types.ts'
 import type {
   DeliveryProfile,
@@ -143,7 +144,7 @@ export const MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT: CandidateValidationRe
 
 /** Professional joint-validation requirement recorded by the managed formal composer. */
 export const MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT: CandidateValidationRequirement = Object.freeze({
-  capability: 'patent.filing.joint',
+  capability: 'patent.filing.formal.joint',
   implementationVersion: '1.0.0',
   ruleVersion: 'rules-1',
 })
@@ -443,6 +444,7 @@ async function recordManagedDeliveries(
       refs.push(recorded.artifactRef)
     }
   } catch (error) {
+    if (error instanceof HarnessError) throw error
     throw new PatentFilingError(
       `受管交付引用写入失败：${messageOf(error)}`,
       error instanceof FigureCapabilityError ? error.code : 'filing_delivery_manifest_write_failed',
@@ -456,13 +458,14 @@ function buildReviewValidation(input: {
   readonly baseRef: ManagedRevisionBase
   readonly stagedRefs: readonly string[]
   readonly request: ManagedFilingReviewRequest
+  readonly acceptanceRef: string | undefined
   readonly outputDigests: readonly ManagedFilingDigest[]
 }): ManagedValidationParts {
-  const { baseRef, stagedRefs, request, outputDigests } = input
+  const { baseRef, stagedRefs, request, acceptanceRef, outputDigests } = input
   const inputRefs = [
     `filing-draft:${baseRef.resourceId}@${baseRef.revisionId}:${baseRef.snapshotDigest}`,
     ...stagedRefs,
-    ...(request.acceptanceRef === undefined ? [] : [`figure-acceptance:${request.acceptanceRef}`]),
+    ...(acceptanceRef === undefined ? [] : [`figure-acceptance:${acceptanceRef}`]),
     ...(request.filingReviewRef === undefined ? [] : [`filing-review:${request.filingReviewRef}`]),
   ]
   return {
@@ -489,18 +492,19 @@ function buildFormalValidation(input: {
   readonly draftDigest: string
   readonly stagedRefs: readonly string[]
   readonly request: ManagedFilingReviewRequest
+  readonly acceptanceRef: string | undefined
   readonly formalRefs: NonNullable<ReturnType<typeof requireFormalRefs>>
   readonly deliveryRefs: readonly string[]
   readonly outputDigests: readonly ManagedFilingDigest[]
 }): ManagedValidationParts {
-  const { baseRef, draftDigest, stagedRefs, request, formalRefs, deliveryRefs, outputDigests } = input
+  const { baseRef, draftDigest, stagedRefs, acceptanceRef, formalRefs, deliveryRefs, outputDigests } = input
   const inputRefs = [
     'filing-profile:formal',
     `filing-draft:${baseRef.resourceId}@${baseRef.revisionId}:${baseRef.snapshotDigest}`,
     `filing-draft-projection:${draftDigest}`,
     `filing-preflight-inputs:${draftDigest}`,
     ...stagedRefs,
-    ...(request.acceptanceRef === undefined ? [] : [`figure-acceptance:${request.acceptanceRef}`]),
+    ...(acceptanceRef === undefined ? [] : [`figure-acceptance:${acceptanceRef}`]),
     `filing-review:${formalRefs.filingReviewRef}`,
     `signing-receipt:${formalRefs.signingReceiptRef}`,
     ...deliveryRefs.map(ref => `figure-delivery:${ref}`),
@@ -578,7 +582,8 @@ export async function composeManagedFilingReview(
     const content: FilingContent = contentFromDraft(stagedDraft)
     const evidence = await resolveManagedEvidence(content, request, profile, options, signal)
     const preflight = await resolveManagedPreflight(draft, content, evidence, options, profile)
-    const draftDigest = filingDraftDigestForReview(draft, preflight.inputs, request.acceptanceRef)
+    const acceptanceRef = content.figures.length > 0 ? request.acceptanceRef : undefined
+    const draftDigest = filingDraftDigestForReview(draft, preflight.inputs, acceptanceRef)
     const references = await verifyManagedReferences({ scope, request, options, draftDigest, formalRefs })
     const pendingBibliographic = pendingBibliographicFields(draft, policy.policy)
     const outputStem = filingOutputStem(request.outputName, profile, draftDigest)
@@ -611,12 +616,13 @@ export async function composeManagedFilingReview(
     const manifestObject = await scope.putObject(manifestBytes)
     const outputDigests: readonly ManagedFilingDigest[] = [docxObject.digest, manifestObject.digest]
     const validationParts = formalRefs === undefined
-      ? buildReviewValidation({ baseRef, stagedRefs: staged.refs, request, outputDigests })
+      ? buildReviewValidation({ baseRef, stagedRefs: staged.refs, request, acceptanceRef, outputDigests })
       : buildFormalValidation({
         baseRef,
         draftDigest,
         stagedRefs: staged.refs,
         request,
+        acceptanceRef,
         formalRefs,
         deliveryRefs,
         outputDigests,

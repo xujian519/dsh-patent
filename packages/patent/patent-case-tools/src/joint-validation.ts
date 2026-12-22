@@ -122,7 +122,7 @@ function normalizeOutputDigests(digests: readonly Digest[]): readonly Digest[] {
     seen.add(text)
     return digest
   })
-  return values.sort((left, right) => String(left).localeCompare(String(right)))
+  return values.sort()
 }
 
 function normalizeConditions(conditions: readonly string[]): readonly string[] {
@@ -315,8 +315,8 @@ export function jointValidationStaleReasons(
 }
 
 /**
- * Classify stored validations for one joint capability binding into current and stale records.
- * @param scope - Scope handle that reads valid `case.validation` records for the current matter.
+ * Classify candidate-owned stored validations for one joint capability binding into current and stale records.
+ * @param scope - Scope handle that reads valid `case.validation` records owned by ready candidates.
  * @param current - Current exact inputs, revisions, versions, and restriction generation.
  * @param options - Optional expected output digests that a current result must cover exactly.
  * @returns Current and stale matching-capability records in deterministic order.

@@ -51,7 +51,7 @@ export interface CaseValidationRecord {
   readonly restrictionGeneration: number
 }
 
-/** Valid `case.validation` record read from the current matter projection. */
+/** Valid `case.validation` record owned by a ready candidate in the current matter projection. */
 export interface CaseValidationView {
   readonly recordId: Digest
   readonly createdAt: string
@@ -127,7 +127,7 @@ export interface CaseToolScope {
   readObject(digest: Digest): Promise<CaseObjectContent>
   /** Read exact bytes for a revision declared in this operation's base revisions. */
   readRevision(resourceId: ResourceId, revisionId: RevisionId): Promise<CaseRevisionContent>
-  /** Read every valid professional validation currently visible in this matter. */
+  /** Read valid professional validations owned by ready candidates in this matter. */
   readValidations(): Promise<readonly CaseValidationView[]>
   /** Store exact immutable bytes; the object becomes visible only when a commit references it. */
   putObject(content: string | Uint8Array): Promise<CaseObjectWrite>

@@ -417,6 +417,7 @@ function buildBodyFromNormalized(
   validationId: string,
   decision: FilingJointValidationDecision,
 ): ValidationBody {
+  if (!/^validation_[0-9a-f]{32}$/u.test(validationId)) invalid('validationId 必须是 validation_<32 位小写十六进制>')
   const blockers = blockersOf(input)
   if (decision.outcome === 'passed' && blockers.length > 0) {
     const blocker = blockers[0] as FilingJointValidationBlocker

@@ -28,6 +28,7 @@ import type {
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentFilingError } from '../types.ts'
 import type {
   DeliveryProfile,
@@ -211,10 +212,6 @@ export interface ManagedFilingReviewResult {
 
 const encoder = new TextEncoder()
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 async function readManagedFigureArtifact(
   scope: ManagedFilingScope,
   ref: string,
@@ -224,7 +221,7 @@ async function readManagedFigureArtifact(
     loaded = await scope.artifacts.getArtifact(ref)
   } catch (error) {
     throw new PatentFilingError(
-      `受管成文附图 ${ref} 无法从案件制品中读取：${messageOf(error)}`,
+      `受管成文附图 ${ref} 无法从案件制品中读取：${errorMessage(error)}`,
       'filing_figure_binding_failed',
       { cause: error },
     )
@@ -239,7 +236,7 @@ async function readManagedFigureArtifact(
       : parseDrawingArtifactJson(loaded.text)
   } catch (error) {
     throw new PatentFilingError(
-      `受管成文附图 ${ref} 的制品内容无效：${messageOf(error)}`,
+      `受管成文附图 ${ref} 的制品内容无效：${errorMessage(error)}`,
       'filing_figure_binding_failed',
       { cause: error },
     )
@@ -275,7 +272,7 @@ async function materializeManagedFigures(
       object = await scope.readObject(`sha256:${svgSha256}` as ManagedFilingDigest)
     } catch (error) {
       throw new PatentFilingError(
-        `受管成文附图 ${ref} 的交付 SVG 对象 sha256:${svgSha256} 无法读取：${messageOf(error)}`,
+        `受管成文附图 ${ref} 的交付 SVG 对象 sha256:${svgSha256} 无法读取：${errorMessage(error)}`,
         'filing_figure_binding_failed',
         { cause: error },
       )
@@ -444,7 +441,7 @@ async function recordManagedDeliveries(
   } catch (error) {
     if (error instanceof HarnessError) throw error
     throw new PatentFilingError(
-      `受管交付引用写入失败：${messageOf(error)}`,
+      `受管交付引用写入失败：${errorMessage(error)}`,
       error instanceof FigureCapabilityError ? error.code : 'filing_delivery_manifest_write_failed',
       { cause: error },
     )

@@ -13,6 +13,7 @@ import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   CaseHostWriter,
   Digest,
+  JsonObject,
   MatterId,
   OperationId,
   ProjectId,
@@ -26,13 +27,14 @@ import {
   contentDigest,
   type PatentCaseProjection,
 } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import { ARTIFACT_RECORD_KIND, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   APPLICATION_DRAFT_DOMAIN_TYPES,
   FIGURE_HANDOFF_RECORD_TYPE,
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   FigureHandoffError,
   canonicalJson,
+  parseDrawingArtifactJson,
   validateFigureWorkbenchHandoff,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
@@ -261,6 +263,48 @@ async function validateFigureRefs(
       svgText: svg,
       ...(specification === undefined ? {} : { specificationText: specification }),
     })
+    assertFigureReceiptRecord(
+      projection,
+      figure,
+      parseDrawingArtifactJson(artifact).pdir.document.semanticConfirmation?.approvalReceiptRef,
+    )
+  }
+}
+
+function assertFigureReceiptRecord(
+  projection: PatentCaseProjection,
+  figure: ImportedFigureArtifact,
+  approvalReceiptRef: string | undefined,
+): void {
+  const receipt = figure.receipt
+  if (approvalReceiptRef === undefined) {
+    if (receipt !== undefined) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 没有语义确认，不能携带审批回执`)
+    }
+    return
+  }
+  if (receipt === undefined) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 的语义确认缺少审批回执`)
+  }
+  if (receipt.ref !== approvalReceiptRef) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 的审批回执引用与语义确认不符`)
+  }
+  let state: Extract<PatentCaseProjection['records'][number], { readonly status: 'valid' }> | undefined
+  for (const item of projection.records) {
+    if (item.status === 'valid' && item.record.kind === ARTIFACT_RECORD_KIND && item.id === receipt.recordId) {
+      state = item
+      break
+    }
+  }
+  if (state === undefined) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 的审批回执记录不存在`)
+  }
+  const body = state.record.body as JsonObject
+  if (body['registration'] !== 'evidence'
+    || body['artifactName'] !== 'figure_review'
+    || body['ref'] !== receipt.ref
+    || body['contentDigest'] !== receipt.contentDigest) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `附图 ${String(figure.figureId)} 的审批回执记录不一致`)
   }
 }
 
@@ -535,7 +579,12 @@ export class FigureHandoffService {
         operationId: request.operationId,
       })
       const parentCommitIds = linearCaseCommitHeads(projection)
-      const recordRefs = [...new Set([candidate.candidateRecordId, records.compatibilityRecordId, records.handoffRecordId])].sort()
+      const recordRefs = [...new Set([
+        candidate.candidateRecordId,
+        records.compatibilityRecordId,
+        records.handoffRecordId,
+        ...figures.flatMap(figure => figure.receipt === undefined ? [] : [figure.receipt.recordId]),
+      ])].sort()
       const published = await this.writer.publishCaseCommit(started.context, this.workspaceRoot, {
         schemaVersion: 1,
         kind: 'case.commit',
@@ -700,7 +749,12 @@ export class FigureHandoffService {
     if (candidates.length !== 1 || candidate === undefined) {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '交接操作缺少唯一的暂存候选')
     }
-    const expectedRefs = [stored.id, compatibility.recordId, candidate.id].map(String).sort()
+    const expectedRefs = [...new Set([
+      stored.id,
+      compatibility.recordId,
+      candidate.id,
+      ...figures.flatMap(figure => figure.receipt === undefined ? [] : [figure.receipt.recordId]),
+    ])].map(String).sort()
     const actualRefs = existingCommit.recordRefs.map(String).sort()
     if (expectedRefs.length !== actualRefs.length || expectedRefs.some((ref, index) => ref !== actualRefs[index])) {
       throw new PatentCaseProtocolError('OPERATION_ID_CONFLICT', '交接提交引用了另一组记录')

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -16,7 +16,7 @@ import {
   type ResourceId,
   type RevisionId,
 } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import { ARTIFACT_RECORD_KIND, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   APPLICATION_DRAFT_DOMAIN_TYPES,
   FIGURE_COMPATIBILITY_RECORD_TYPE,
@@ -399,6 +399,46 @@ async function buildFigureOutput(workspace: string, caseId: string, relativeRoot
   }
 }
 
+async function figureReceiptRef(caseDir: string, pointerPath: string): Promise<string> {
+  const pointer = JSON.parse(await readFile(
+    join(caseDir, pointerPath.slice(pointerPath.indexOf('figure-sources/'))),
+    'utf8',
+  )) as { readonly artifactRef: string }
+  const artifact = JSON.parse(await readFile(join(caseDir, 'artifacts', `${pointer.artifactRef}.json`), 'utf8')) as {
+    readonly pdir: { readonly document: { readonly semanticConfirmation?: { readonly approvalReceiptRef: string } } }
+  }
+  const receiptRef = artifact.pdir.document.semanticConfirmation?.approvalReceiptRef
+  if (receiptRef === undefined) throw new Error('fixture figure has no semantic confirmation')
+  return receiptRef
+}
+
+async function unconfirmedFigureOutput(workspace: string, caseId: string, relativeRoot: string) {
+  const output = await buildFigureOutput(workspace, caseId, relativeRoot)
+  const pointerPath = join(output.caseDir, 'figure-sources/current/fig1.json')
+  const pointer = JSON.parse(await readFile(pointerPath, 'utf8')) as {
+    readonly artifactRef: string
+    readonly artifactDigest: string
+  }
+  const artifact = JSON.parse(await readFile(
+    join(output.caseDir, 'artifacts', `${pointer.artifactRef}.json`),
+    'utf8',
+  )) as DrawingArtifact
+  const { semanticConfirmation: _confirmation, ...document } = artifact.pdir.document
+  const withoutConfirmation = {
+    ...artifact,
+    pdir: { ...artifact.pdir, document },
+  } as DrawingArtifact
+  const digest = recomputeDrawingArtifactDigest(withoutConfirmation)
+  const resigned = {
+    ...withoutConfirmation,
+    digests: { ...withoutConfirmation.digests, artifactDigest: digest },
+  } as DrawingArtifact
+  const ref = artifactRef(resigned)
+  await writeFile(join(output.caseDir, 'artifacts', `${ref}.json`), canonicalJson(resigned), 'utf8')
+  await writeFile(pointerPath, JSON.stringify({ ...pointer, artifactRef: ref, artifactDigest: digest }), 'utf8')
+  return { ...output, pointers: [output.pointers[0]!] }
+}
+
 type Mutable<T> = { -readonly [Key in keyof T]: T[Key] }
 
 function resignArtifact(
@@ -594,6 +634,170 @@ describe('FigureArtifactImportService and FigureHandoffService', () => {
       ...request,
       expectedProjectionRevisionId: prepared.projection.revisionId,
     })).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' })
+  }, 60_000)
+
+  it('stages figure approval receipts with the handoff and rejects missing or altered receipts', async () => {
+    const { context, service, workspace, matterId, projectId, draftSnapshot } = await createCase()
+    const output = await buildFigureOutput(workspace, String(matterId))
+    const importOperationId = service.createId('operation')
+    const imported = await importService(context, workspace).importFigureArtifacts({
+      operationId: importOperationId,
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    const receipts = imported.figures.map(figure => figure.receipt)
+    expect(receipts.every(receipt => receipt !== undefined)).toBe(true)
+    const reimported = await importService(context, workspace).importFigureArtifacts({
+      operationId: importOperationId,
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })
+    expect(reimported.status).toBe('replayed')
+    expect(reimported.figures.map(figure => figure.receipt?.recordId))
+      .toEqual(imported.figures.map(figure => figure.receipt?.recordId))
+
+    const operationId = service.createId('operation')
+    const request = {
+      operationId,
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures: imported.figures,
+      expectedProjectionRevisionId: null,
+    }
+    const prepared = await handoffService(context, workspace).prepareFigureHandoff(request)
+    const projection = await service.readCaseProjection(workspace, matterId, APPLICATION_CASE_READ_OPTIONS)
+    const commit = projection.records.find(state => state.status === 'valid' && state.id === prepared.commitId)
+    if (commit?.status !== 'valid' || commit.record.kind !== 'case.commit') throw new Error('missing handoff commit')
+    const committedRefs = new Set(commit.record.body.recordRefs.map(String))
+    for (const receipt of receipts) {
+      if (receipt === undefined) throw new Error('missing staged receipt')
+      expect(committedRefs.has(String(receipt.recordId))).toBe(true)
+      const record = projection.records.find(state => state.status === 'valid' && state.id === receipt.recordId)
+      expect(record?.status === 'valid' ? record.record.kind : undefined).toBe(ARTIFACT_RECORD_KIND)
+    }
+    await expect(handoffService(context, workspace).prepareFigureHandoff(request))
+      .resolves.toMatchObject({ status: 'replayed', commitId: prepared.commitId })
+
+    const withoutReceipt = imported.figures.map((figure) => {
+      const copy = { ...figure }
+      delete copy.receipt
+      return copy
+    })
+    const subsequent = (figures: typeof imported.figures) => ({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      drafts: draftSnapshot,
+      figures,
+      expectedProjectionRevisionId: prepared.projection.revisionId,
+      supersedesHandoffId: prepared.handoff.handoffId,
+    })
+    await expect(handoffService(context, workspace).prepareFigureHandoff(subsequent(withoutReceipt)))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const swappedDigest = imported.figures.map((figure, index) => index !== 0 || figure.receipt === undefined
+      ? figure
+      : {
+        ...figure,
+        receipt: {
+          ...figure.receipt,
+          contentDigest: canonicalDigest({ kind: 'swapped-receipt-content' }),
+        },
+      })
+    await expect(handoffService(context, workspace).prepareFigureHandoff(subsequent(swappedDigest)))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const swappedRef = imported.figures.map((figure, index) => index !== 0 || figure.receipt === undefined
+      ? figure
+      : { ...figure, receipt: { ...figure.receipt, ref: `figure_review@${'a'.repeat(64)}` } })
+    await expect(handoffService(context, workspace).prepareFigureHandoff(subsequent(swappedRef)))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const missingRecord = imported.figures.map((figure, index) => index !== 0 || figure.receipt === undefined
+      ? figure
+      : {
+        ...figure,
+        receipt: {
+          ...figure.receipt,
+          recordId: canonicalDigest({ kind: 'missing-receipt-record' }),
+        },
+      })
+    await expect(handoffService(context, workspace).prepareFigureHandoff(subsequent(missingRecord)))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+
+    const unconfirmed = await unconfirmedFigureOutput(workspace, String(matterId), 'unconfirmed-output')
+    const unconfirmedImport = await importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: unconfirmed.pointers,
+    })
+    const unconfirmedFigure = unconfirmedImport.figures[0]!
+    expect(unconfirmedFigure.receipt).toBeUndefined()
+    await expect(handoffService(context, workspace).prepareFigureHandoff(subsequent([
+      { ...unconfirmedFigure, receipt: imported.figures[0]!.receipt! },
+    ]))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    const unconfirmedRequest = subsequent(unconfirmedImport.figures)
+    const preparedUnconfirmed = await handoffService(context, workspace).prepareFigureHandoff(unconfirmedRequest)
+    expect(preparedUnconfirmed.status).toBe('prepared')
+    await expect(handoffService(context, workspace).prepareFigureHandoff(unconfirmedRequest))
+      .resolves.toMatchObject({ status: 'replayed', commitId: preparedUnconfirmed.commitId })
+
+    const firstReceipt = imported.figures[0]!.receipt!
+    const duplicateOperation = await service.beginOperation({
+      operationId: service.createId('operation'),
+      requestDigest: canonicalDigest({ kind: 'test.duplicate-receipt', matterId }),
+      matterId,
+      projectId: null,
+      baseRevisions: [],
+      restrictionGeneration: 0,
+      action: 'case.write',
+    })
+    await createCaseHostWriter(service).putCaseRecord(duplicateOperation.context, workspace, {
+      schemaVersion: 1,
+      kind: ARTIFACT_RECORD_KIND,
+      createdAt,
+      producer: producerRecord(duplicateOperation.context),
+      body: {
+        registration: 'evidence',
+        artifactName: 'figure_review',
+        ref: firstReceipt.ref,
+        digest: firstReceipt.ref.slice('figure_review@'.length),
+        contentDigest: firstReceipt.contentDigest,
+        bytes: 1,
+        mediaType: 'application/json',
+        operationId: duplicateOperation.context.operationId,
+        createdAt,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    await expect(importService(context, workspace).importFigureArtifacts({
+      operationId: importOperationId,
+      matterId,
+      projectId,
+      pointers: output.pointers,
+    })).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const missingOutput = await buildFigureOutput(workspace, String(matterId), 'missing-receipt-output')
+    const missingReceiptRef = await figureReceiptRef(missingOutput.caseDir, missingOutput.pointers[0]!)
+    await rm(join(missingOutput.caseDir, 'artifacts', `${missingReceiptRef}.json`))
+    await expect(importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: [missingOutput.pointers[0]!],
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+
+    const alteredOutput = await buildFigureOutput(workspace, String(matterId), 'altered-receipt-output')
+    const alteredReceiptRef = await figureReceiptRef(alteredOutput.caseDir, alteredOutput.pointers[0]!)
+    const alteredPath = join(alteredOutput.caseDir, 'artifacts', `${alteredReceiptRef}.json`)
+    await chmod(alteredPath, 0o600)
+    await writeFile(alteredPath, `${await readFile(alteredPath, 'utf8')} `, 'utf8')
+    await expect(importService(context, workspace).importFigureArtifacts({
+      operationId: service.createId('operation'),
+      matterId,
+      projectId,
+      pointers: [alteredOutput.pointers[0]!],
+    })).rejects.toMatchObject({ code: 'DIGEST_MISMATCH' })
   }, 60_000)
 
   it('inherits an existing shared projection compatibility identity without rewriting it', async () => {

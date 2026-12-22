@@ -29,8 +29,13 @@ import {
   contentDigest,
   type PatentCaseProjection,
 } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
-import { FigureHandoffError, isJsonRecord } from '@deepseek-ai/dsh-patent-core'
+import { ARTIFACT_RECORD_KIND, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import {
+  FigureHandoffError,
+  isJsonRecord,
+  parseDrawingArtifactJson,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type {
   FigureSourceCurrentPointer,
@@ -106,6 +111,14 @@ interface PlannedContent {
   readonly snapshotDigest: Digest
 }
 
+interface PlannedReceipt {
+  readonly ref: string
+  readonly digest: string
+  readonly contentDigest: Digest
+  readonly bytes: Uint8Array
+  readonly text: string
+}
+
 interface PlannedFigure {
   readonly pointerPath: string
   readonly figureId: FigureId
@@ -119,6 +132,7 @@ interface PlannedFigure {
   readonly geometry: PlannedContent
   readonly svg: PlannedContent
   readonly specification?: PlannedContent
+  readonly receipt?: PlannedReceipt
 }
 
 interface LocatedContent {
@@ -337,6 +351,10 @@ async function readFigurePlan(
     svgText: svg.text,
     ...(specification === undefined ? {} : { specificationText: specification.text }),
   })
+  const receiptRef = parseDrawingArtifactJson(artifactFile.text).pdir.document.semanticConfirmation?.approvalReceiptRef
+  const receipt = receiptRef === undefined
+    ? undefined
+    : await readFigureReceiptPlan(workspaceRoot, sourceRootParts, receiptRef)
   return {
     pointerPath,
     figureId: figure.figureId,
@@ -350,6 +368,27 @@ async function readFigurePlan(
     geometry,
     svg,
     ...(specification === undefined ? {} : { specification }),
+    ...(receipt === undefined ? {} : { receipt }),
+  }
+}
+
+async function readFigureReceiptPlan(
+  workspaceRoot: string,
+  sourceRootParts: readonly string[],
+  receiptRef: string,
+): Promise<PlannedReceipt> {
+  const digest = receiptRef.slice('figure_review@'.length)
+  const receiptPath = [...sourceRootParts, 'artifacts', `${receiptRef}.json`].join('/')
+  const file = await readWorkspaceFigureFile(workspaceRoot, receiptPath, '附图审批回执')
+  if (sha256Hex(file.text) !== digest) {
+    throw new PatentCaseProtocolError('DIGEST_MISMATCH', `附图审批回执正文摘要与 ${receiptRef} 不符`)
+  }
+  return {
+    ref: receiptRef,
+    digest,
+    contentDigest: contentDigest(file.bytes),
+    bytes: file.bytes,
+    text: file.text,
   }
 }
 
@@ -444,6 +483,29 @@ function locateExistingContent(projection: PatentCaseProjection, plans: readonly
   return located
 }
 
+interface WrittenLocatedContent {
+  readonly recordDigests: ReadonlySet<Digest>
+  readonly receiptRecordIds: ReadonlyMap<string, Digest>
+}
+
+function findExistingReceiptRecord(
+  projection: PatentCaseProjection,
+  receipt: PlannedReceipt,
+): { readonly id: Digest; readonly createdAt: string } | undefined {
+  let found: { readonly id: Digest; readonly createdAt: string } | undefined
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== ARTIFACT_RECORD_KIND) continue
+    const body = state.record.body
+    if (body['artifactName'] !== 'figure_review' || body['ref'] !== receipt.ref
+      || body['contentDigest'] !== receipt.contentDigest) continue
+    if (found !== undefined) {
+      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `附图审批回执 ${receipt.ref} 已存在多条制品记录`)
+    }
+    found = { id: brandString<Digest>(state.id), createdAt: state.record.createdAt }
+  }
+  return found
+}
+
 async function writeLocatedContent(input: {
   readonly writer: CaseHostWriter
   readonly context: OperationContext
@@ -452,9 +514,12 @@ async function writeLocatedContent(input: {
   readonly operationId: OperationId
   readonly createdAt: string
   readonly producer: RecordProducer
+  readonly projection: PatentCaseProjection
   readonly located: readonly LocatedContent[]
-}): Promise<ReadonlySet<Digest>> {
+  readonly plans: readonly PlannedFigure[]
+}): Promise<WrittenLocatedContent> {
   const recordDigests = new Set<Digest>()
+  const receiptRecordIds = new Map<string, Digest>()
   for (const item of input.located) {
     if (item.resourceRecordId === undefined) {
       await input.writer.putCaseObject(input.context, input.workspaceRoot, item.content.bytes)
@@ -496,16 +561,52 @@ async function writeLocatedContent(input: {
       recordDigests.add(item.revisionRecordId)
     }
   }
-  return recordDigests
+  const receipts = new Map<string, PlannedReceipt>()
+  for (const plan of input.plans) {
+    if (plan.receipt !== undefined) receipts.set(plan.receipt.ref, plan.receipt)
+  }
+  for (const receipt of receipts.values()) {
+    const existing = findExistingReceiptRecord(input.projection, receipt)
+    if (existing !== undefined) {
+      receiptRecordIds.set(receipt.ref, existing.id)
+      recordDigests.add(existing.id)
+      continue
+    }
+    await input.writer.putCaseObject(input.context, input.workspaceRoot, receipt.bytes)
+    const written = await input.writer.putCaseRecord(input.context, input.workspaceRoot, {
+      schemaVersion: 1,
+      kind: ARTIFACT_RECORD_KIND,
+      createdAt: input.createdAt,
+      producer: input.producer,
+      body: {
+        registration: 'evidence',
+        artifactName: 'figure_review',
+        ref: receipt.ref,
+        digest: receipt.digest,
+        contentDigest: receipt.contentDigest,
+        bytes: receipt.bytes.byteLength,
+        mediaType: 'application/json',
+        operationId: input.operationId,
+        createdAt: input.createdAt,
+      },
+    }, APPLICATION_CASE_READ_OPTIONS)
+    receiptRecordIds.set(receipt.ref, written.digest)
+    recordDigests.add(written.digest)
+  }
+  return { recordDigests, receiptRecordIds }
 }
 
-function buildImportedFigures(plans: readonly PlannedFigure[]): readonly ImportedFigureArtifact[] {
+function buildImportedFigures(
+  plans: readonly PlannedFigure[],
+  receiptRecordIds: ReadonlyMap<string, Digest>,
+): readonly ImportedFigureArtifact[] {
   return plans.map((plan): ImportedFigureArtifact => {
     const source = (item: PlannedContent): ImportedFigureSource => ({
       ref: item.ref,
       sha256: item.sha256 as string,
       resource: { resourceId: item.resourceId, revisionId: item.revisionId, snapshotDigest: item.snapshotDigest },
     })
+    const receipt = plan.receipt
     return {
       figureId: plan.figureId,
       figureNumber: plan.figureNumber,
@@ -524,6 +625,15 @@ function buildImportedFigures(plans: readonly PlannedFigure[]): readonly Importe
         svg: source(plan.svg),
         ...(plan.specification === undefined ? {} : { specification: source(plan.specification) }),
       },
+      ...(receipt === undefined
+        ? {}
+        : {
+          receipt: {
+            ref: receipt.ref,
+            contentDigest: receipt.contentDigest,
+            recordId: receiptRecordIds.get(receipt.ref) as Digest,
+          },
+        }),
     }
   })
 }
@@ -632,7 +742,7 @@ export class FigureArtifactImportService {
       const createdAt = existingCreatedAt ?? this.now().toISOString()
       const producer = serviceProducer(started.context, this.producer)
       signal?.throwIfAborted()
-      const recordDigests = await writeLocatedContent({
+      const written = await writeLocatedContent({
         writer: this.writer,
         context: started.context,
         workspaceRoot: this.workspaceRoot,
@@ -640,7 +750,9 @@ export class FigureArtifactImportService {
         operationId: request.operationId,
         createdAt,
         producer,
+        projection: currentProjection,
         located,
+        plans,
       })
       signal?.throwIfAborted()
       const candidate = await this.writer.registerCaseCandidate(started.context, this.workspaceRoot, {
@@ -648,7 +760,7 @@ export class FigureArtifactImportService {
         producer,
         targets: baseRevisions.map(ref => ({ resourceId: ref.resourceId, baseRevisionId: null })),
         artifactDigests: [...new Set(located.map(item => item.content.snapshotDigest))].sort(),
-        domainRecordIds: [...recordDigests].sort(),
+        domainRecordIds: [...written.recordDigests].sort(),
         inputRefs: [...new Set([
           ...pointers,
           ...plans.map(plan => plan.artifactRef),
@@ -657,10 +769,11 @@ export class FigureArtifactImportService {
             plan.geometry.ref,
             plan.svg.ref,
             ...(plan.specification === undefined ? [] : [plan.specification.ref]),
+            ...(plan.receipt === undefined ? [] : [plan.receipt.ref]),
           ]),
         ])].sort(),
       })
-      const figures = buildImportedFigures(plans)
+      const figures = buildImportedFigures(plans, written.receiptRecordIds)
       return {
         status: candidate.status === 'replayed' ? 'replayed' : 'staged',
         matterId: request.matterId,

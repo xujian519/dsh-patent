@@ -20,8 +20,6 @@ import type {
   PatentFilingManagedHost,
 } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
-import type { CaseToolScope, CaseValidationWrite, RegisterCandidateOptions } from '@deepseek-ai/dsh-patent-case-tools'
-import type { Digest, MatterId, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import type {
   CaseCheckName,
   FigureAcceptanceRecord,
@@ -46,6 +44,14 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { argvOf, fakeSubprocess, stdoutHandle } from './helpers.ts'
 import { fixtureDocx } from './docx-fixture.ts'
+
+type CaseToolScope = Parameters<typeof composeManagedFilingReview>[0]
+type CaseValidationWrite = Parameters<CaseToolScope['putValidation']>[0]
+type RegisterCandidateOptions = NonNullable<Parameters<CaseToolScope['registerCandidate']>[0]>
+type Digest = Awaited<ReturnType<CaseToolScope['putObject']>>['digest']
+type MatterId = CaseToolScope['matterId']
+type ResourceId = CaseToolScope['baseRevisions'][number]['resourceId']
+type RevisionId = NonNullable<CaseToolScope['baseRevisions'][number]['revisionId']>
 
 const encoder = new TextEncoder()
 const matterId = 'matter_11111111111111111111111111111111' as MatterId
@@ -163,47 +169,17 @@ function memoryScope(draft: unknown, objects = new Map<string, Uint8Array>()) {
     readonly revisions: { readonly resourceId: ResourceId; readonly revisionId: RevisionId }[]
     readonly reads: string[]
   } = { validations: [], candidates: [], revisions: [], reads: [] }
-  const requireArtifact = (name: string, text: string): string => {
-    const ref = `${name}@${sha(text)}`
-    artifacts.set(ref, text)
-    return ref
-  }
-  const context: CaseToolScope['context'] = {
-    kind: 'patent-case.operation',
-    operationId: 'operation_11111111111111111111111111111111' as CaseToolScope['context']['operationId'],
-    requestDigest: digest('1'.repeat(64)),
-    principal: {
-      actorId: 'actor_11111111111111111111111111111111' as CaseToolScope['context']['principal']['actorId'],
-      deviceId: 'device_22222222222222222222222222222222' as CaseToolScope['context']['principal']['deviceId'],
-    },
-    matterId,
-    projectId: null,
-    baseRevisions: [{ resourceId, revisionId }],
-    restrictionGeneration: 0,
-    action: 'filing.review',
-  }
   const scope: CaseToolScope = {
-    context,
     matterId,
-    projectId: null,
-    workspaceRoot: '/managed-workspace',
     baseRevisions: [{ resourceId, revisionId }],
-    restrictionGeneration: 0,
     action: 'filing.review',
     artifacts: {
-      async putArtifact() { throw new Error('unused') },
-      async putContentAddressed(name, text) {
-        const ref = requireArtifact(name, text)
-        return { ref, digest: ref.slice(ref.indexOf('@') + 1) }
-      },
       async getArtifact(ref) {
         const text = artifacts.get(ref)
         if (text === undefined) throw new Error(`missing artifact ${ref}`)
         return { text }
       },
-      async listArtifacts() { return [] },
     },
-    get artifactRefs() { return [...artifacts.keys()] },
     async readObject(objectDigest) {
       writes.reads.push(String(objectDigest))
       const value = objects.get(String(objectDigest))
@@ -239,10 +215,6 @@ function memoryScope(draft: unknown, objects = new Map<string, Uint8Array>()) {
         restrictionGeneration: 0,
       }
     },
-    async putOperationEvidence(name, text) {
-      const ref = requireArtifact(name, text)
-      return { ref, digest: ref.slice(ref.indexOf('@') + 1) }
-    },
     async registerCandidate(options = {}) {
       writes.candidates.push(options)
       return {
@@ -253,7 +225,7 @@ function memoryScope(draft: unknown, objects = new Map<string, Uint8Array>()) {
       }
     },
   }
-  return { scope, bytes, snapshotDigest, objects, artifacts, writes, requireArtifact }
+  return { scope, bytes, snapshotDigest, objects, artifacts, writes }
 }
 
 function report(status: FigureCheckReport['status']): FigureCheckReport {

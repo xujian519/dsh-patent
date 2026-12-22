@@ -6,6 +6,7 @@ import type {
   ProjectRef,
   ProjectRevisionApprovalRequest,
 } from '@deepseek-ai/dsh-patent-workbench/types'
+import { annotationPatchFields } from './workbench-model.ts'
 
 /**
  * Build a cache and selection key for one figure inside an explicit project.
@@ -46,18 +47,7 @@ export function buildProjectAnnotationPatchRequest(
     version: 1,
     requestId,
     project,
-    figureId: snapshot.figureId,
-    artifactRef: snapshot.artifactRef,
-    artifactDigest: snapshot.artifactDigest,
-    svgSha256: snapshot.svgSha256,
-    patch: {
-      version: 1,
-      artifactRef: snapshot.artifactRef,
-      artifactDigest: snapshot.artifactDigest,
-      ops: [...ops],
-      unresolved: [],
-    },
-    ...(mode === undefined ? {} : { mode }),
+    ...annotationPatchFields(snapshot, ops, mode),
   }
 }
 

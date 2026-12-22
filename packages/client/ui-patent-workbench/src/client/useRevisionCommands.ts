@@ -17,6 +17,7 @@ import {
   revisionResultError,
   type RevisionFeedback,
   type WorkbenchApi,
+  type WorkbenchApiResult,
   type WorkbenchClientError,
 } from './workbench-model.ts'
 import { buildProjectAnnotationPatchRequest, buildProjectRevisionApprovalRequest } from './project-workbench-model.ts'
@@ -41,6 +42,22 @@ export type RevisionCommandsState = {
   readonly feedback?: RevisionFeedback | undefined
   readonly apply: (ops: readonly AnnotationPatchOp[]) => void
   readonly approve: () => void
+}
+
+/** Settle one command result only while the originating figure and version remain active. */
+function settleActiveCommand<T>(
+  activeFigure: string,
+  activeVersion: string | undefined,
+  startedFigure: string,
+  startedVersion: string | undefined,
+  controller: AbortController,
+  controllerRef: { current: AbortController | undefined },
+  setBusy: (value: boolean) => void,
+  setError: (value: WorkbenchClientError | undefined) => void,
+  result: WorkbenchApiResult<T>,
+): T | undefined {
+  if (activeFigure !== startedFigure || activeVersion !== startedVersion) return undefined
+  return settleCommand(controller, controllerRef, setBusy, setError, result)
 }
 
 /** Clear command busy state and return the value, or undefined when ignored or failed. */
@@ -121,8 +138,10 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
         buildProjectAnnotationPatchRequest(project, snapshot, ops, requestId), controller.signal,
       )
     void pending.then((result) => {
-      if (activeFigureKey.current !== startedFigure || activeVersionKey.current !== startedVersion) return
-      const value = settleCommand(controller, controllerRef, setBusy, setError, result)
+      const value = settleActiveCommand(
+        activeFigureKey.current, activeVersionKey.current, startedFigure, startedVersion,
+        controller, controllerRef, setBusy, setError, result,
+      )
       if (value === undefined) return
       if (value.status === 'rejected' || value.status === 'stale' || value.status === 'conflict') {
         setError(revisionResultError(value))
@@ -157,8 +176,10 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
         buildProjectRevisionApprovalRequest(project, snapshot, requestId), controller.signal,
       )
     void pending.then((result) => {
-      if (activeFigureKey.current !== startedFigure || activeVersionKey.current !== startedVersion) return
-      const value = settleCommand(controller, controllerRef, setBusy, setError, result)
+      const value = settleActiveCommand(
+        activeFigureKey.current, activeVersionKey.current, startedFigure, startedVersion,
+        controller, controllerRef, setBusy, setError, result,
+      )
       if (value === undefined) return
       if (value.status !== 'applied' && value.status !== 'awaiting-approval') {
         setError(revisionResultError(value))

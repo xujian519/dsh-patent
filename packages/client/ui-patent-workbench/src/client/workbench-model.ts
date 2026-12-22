@@ -62,6 +62,7 @@ export function figureResourceKey(caseId: string, figureId: string): string {
 /**
  * Build a cache key for one immutable figure version, including its semantic digest.
  * @param snapshot - Loaded immutable figure snapshot.
+ * @param project - Optional explicit project selection; omitted keys the shared compatibility projection.
  * @returns Collision-safe version key.
  */
 export function figureVersionKey(snapshot: FigureCaseSnapshot, project?: ProjectRef): string {
@@ -248,6 +249,41 @@ export function nextRevisionRequestId(prefix: string): string {
 }
 
 /**
+ * Build the snapshot-bound fields shared by legacy and project annotation patch requests.
+ * @param snapshot - Current snapshot shown in the view.
+ * @param ops - Restricted patch operations to apply.
+ * @param mode - Optional patch mode; omitted uses full mode.
+ * @returns Patch identity and payload fields without case or project identity.
+ */
+export function annotationPatchFields(
+  snapshot: Pick<AnnotationPatchRequest, 'figureId' | 'artifactRef' | 'artifactDigest' | 'svgSha256'>,
+  ops: readonly AnnotationPatchOp[],
+  mode?: 'full' | 'narrow',
+): {
+  readonly figureId: AnnotationPatchRequest['figureId']
+  readonly artifactRef: string
+  readonly artifactDigest: string
+  readonly svgSha256: string
+  readonly patch: AnnotationPatchRequest['patch']
+  readonly mode?: 'full' | 'narrow'
+} {
+  return {
+    figureId: snapshot.figureId,
+    artifactRef: snapshot.artifactRef,
+    artifactDigest: snapshot.artifactDigest,
+    svgSha256: snapshot.svgSha256,
+    patch: {
+      version: 1,
+      artifactRef: snapshot.artifactRef,
+      artifactDigest: snapshot.artifactDigest,
+      ops: [...ops],
+      unresolved: [],
+    },
+    ...(mode === undefined ? {} : { mode }),
+  }
+}
+
+/**
  * Build a patch request bound to the selected snapshot's immutable identity.
  * @param snapshot - Current snapshot shown in the view.
  * @param ops - Restricted patch operations to apply.
@@ -265,18 +301,7 @@ export function buildAnnotationPatchRequest(
     version: 1,
     requestId,
     caseId: snapshot.caseId,
-    figureId: snapshot.figureId,
-    artifactRef: snapshot.artifactRef,
-    artifactDigest: snapshot.artifactDigest,
-    svgSha256: snapshot.svgSha256,
-    patch: {
-      version: 1,
-      artifactRef: snapshot.artifactRef,
-      artifactDigest: snapshot.artifactDigest,
-      ops: [...ops],
-      unresolved: [],
-    },
-    ...(mode === undefined ? {} : { mode }),
+    ...annotationPatchFields(snapshot, ops, mode),
   }
 }
 

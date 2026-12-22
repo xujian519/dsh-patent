@@ -12,6 +12,25 @@ type IssueSelectionState = {
   readonly componentId?: string | undefined
 }
 
+/** State returned by the figure-view selection hook. */
+export type WorkbenchFigureState = {
+  readonly selectedIssueIndex?: number | undefined
+  readonly selectedComponentId?: string | undefined
+  readonly pdirExpanded: boolean
+  readonly mode: FigureMode
+  readonly zoom: number
+  readonly narrowPanel: NarrowPanel
+  readonly setMode: (mode: FigureMode) => void
+  readonly setZoom: (zoom: number) => void
+  readonly setNarrowPanel: (panel: NarrowPanel) => void
+  readonly handleSelectFigure: (figureId: string) => void
+  readonly handleSelectAbstract: () => void
+  readonly handleSelectComponent: (componentId: string) => void
+  readonly handleTogglePdir: () => void
+  readonly handleSelectIssue: (index: number) => void
+  readonly resetForProject: () => void
+}
+
 /**
  * Manage issue/component selection and preview controls for the current immutable snapshot.
  * @param input - Current snapshot and figure-navigation actions.
@@ -20,7 +39,7 @@ type IssueSelectionState = {
 export function useWorkbenchFigureState(input: {
   readonly snapshot?: FigureCaseSnapshot | undefined
   readonly selection: FigureSelectionState
-}) {
+}): WorkbenchFigureState {
   const { snapshot, selection } = input
   const [selectionState, setSelectionState] = useState<IssueSelectionState>({})
   const currentSelection = selectionState.snapshot === snapshot ? selectionState : undefined

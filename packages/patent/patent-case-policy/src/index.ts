@@ -310,6 +310,21 @@ export class PatentCasePolicyService extends Service {
   }
 
   /**
+   * Resolve the bound managed case for one adapted tool call without starting an operation.
+   * @param exec - Current tool execution carrying the trusted Agent and cancellation.
+   * @param caseId - Optional case id supplied by the tool for binding checks.
+   * @returns The bound or newly adopted session binding, or `undefined` for a legacy call.
+   */
+  async resolveManagedToolBinding(
+    exec: ManagedToolExecution,
+    caseId?: string,
+  ): Promise<SessionCaseBinding | undefined> {
+    exec.signal.throwIfAborted()
+    if (exec.agent === undefined) return undefined
+    return await this.managedToolBinding(exec.agent, caseId)
+  }
+
+  /**
    * Declare a tool as adapted to managed-case operations. Adapted tools are
    * trusted host plugins and must call {@link assertOperationAllowed} before
    * their own model, network, or delivery action.

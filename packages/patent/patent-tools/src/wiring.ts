@@ -38,6 +38,7 @@ import {
   resolveManagedToolScope,
 } from './managed-scope.ts'
 import { createManagedFilingHost, figureCapabilityProviderOptions } from './managed-filing-host.ts'
+import { resolveManagedWorkflowScope } from './managed-workflow.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
 import { toolCwdResolver } from './tool/internal/cwd.ts'
@@ -685,6 +686,14 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     ruleEvaluator: createCheckerRuleEvaluator(),
     writingSkillsForStage,
     workflow: () => wiring.ctx.get('patentWorkflow'),
+    resolveManagedScope: (exec, input) => resolveManagedWorkflowScope(wiring.ctx, exec, {
+      ...(input.graph === undefined ? {} : { graph: input.graph }),
+      ...(input.manifestId === undefined ? {} : { manifestId: input.manifestId }),
+      ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+      ...(input.draft_resource_id === undefined ? {} : { draftResourceId: input.draft_resource_id }),
+      ...(input.draft_revision_id === undefined ? {} : { draftRevisionId: input.draft_revision_id }),
+      request: input,
+    }, FIGURE_TOOL_PRODUCER),
   }))
   wiring.ctx.tools.register(createFlexiblePlanTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
@@ -971,7 +980,13 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       producer: FIGURE_TOOL_PRODUCER,
     }),
   }))
-  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review', 'save_patent_filing_draft', 'build_patent_filing'])
+  registerManagedToolDeclarations(wiring.ctx, [
+    'verify_patent_figure',
+    'record_figure_review',
+    'save_patent_filing_draft',
+    'build_patent_filing',
+    'patent_workflow_run',
+  ])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({

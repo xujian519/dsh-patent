@@ -1263,6 +1263,18 @@ describe('managed tool operation resolution', () => {
     })).rejects.toMatchObject({ code: 'RECORD_INVALID' })
   })
 
+  it('resolves the managed tool binding without starting an operation', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'managed-binding-probe')
+    const exec = managedExecution(agent, 'binding-probe')
+    await expect(ctx.patentCasePolicy.resolveManagedToolBinding(exec)).resolves.toBeUndefined()
+    await expect(ctx.patentCasePolicy.resolveManagedToolBinding({ ...exec, agent: undefined }))
+      .resolves.toBeUndefined()
+    const binding = await ctx.patentCasePolicy.resolveManagedToolBinding(exec, String(matterId))
+    expect(binding).toMatchObject({ workspaceRoot: workspace, matterId })
+    await expect(ctx.patentCasePolicy.resolveManagedToolBinding(exec)).resolves.toEqual(binding)
+  })
+
   it('builds an operation from explicit committed resource revisions, including a non-head revision', async () => {
     const { ctx, workspace } = await fixture()
     await addFigureProjection(ctx, workspace)

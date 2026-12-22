@@ -41,7 +41,7 @@ A denial returns non-retryable REQUEST_BLOCKED before adapter dispatch. Missing 
 
 Adapted patent tools call assertOperationAllowed({ context, workspaceRoot, request }) before their own model or network action. The method verifies the host-minted OperationContext through ctx.patentCase.readOperationResult, requires the current restriction generation to equal the context generation, and evaluates the exact supplied dimensions or whole-case defaults. registerManagedTool(name) declares one trusted adapted tool; its disposer removes the declaration.
 
-For a managed artifact tool, `resolveManagedToolOperation` supplies the `OperationStartRequest` and exact restriction dimensions consumed by `patent-case-tools`. The tool adapter rechecks the live policy and Session binding before each delegated read or write and fails with `POLICY_DENIED`, `RESTRICTION_CHANGED`, or `SERVICE_UNAVAILABLE` when authorization, state, or composition becomes unusable.
+`resolveManagedToolBinding(exec, caseId?)` applies the same Session and workspace binding rules without starting an operation, so a host can reject an unadapted managed call before side effects. For a managed artifact tool, `resolveManagedToolOperation` supplies the `OperationStartRequest` and exact restriction dimensions consumed by `patent-case-tools`. The tool adapter rechecks the live policy and Session binding before each delegated read or write and fails with `POLICY_DENIED`, `RESTRICTION_CHANGED`, or `SERVICE_UNAVAILABLE` when authorization, state, or composition becomes unusable.
 
 <a id="tool-execution-policy"></a>
 ## Tool execution policy

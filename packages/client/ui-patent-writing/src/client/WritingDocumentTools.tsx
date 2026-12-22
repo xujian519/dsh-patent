@@ -54,7 +54,7 @@ export function WritingAnalysisSection({
       {locateDisabled ? <p className={css.muted}>{t('analysis.staleDraftHint')}</p> : null}
       {analysis.loading ? <ListSkeleton t={t} /> : null}
       {analysis.error === undefined ? null : <ErrorNotice error={analysis.error} retry={analysis.retry} t={t} />}
-      {analysis.value === undefined ? null : (
+      {analysis.value !== undefined && (
         <>
           <h4 className={css.subTitle}>{t('analysis.sections')}</h4>
           <ul className={css.linkList}>
@@ -443,7 +443,7 @@ export function WritingDocxSection({
           {busy ? t('docx.extracting') : t('docx.action')}
         </button>
       </div>
-      {result === undefined ? null : (
+      {result !== undefined && (
         <div className={css.document}>
           <p className={css.muted}>{result.relativePath}</p>
           <h4 className={css.subTitle}>{t('docx.problems')}</h4>

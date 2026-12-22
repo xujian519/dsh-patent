@@ -28,7 +28,9 @@ import {
   resourceIdSchema,
   revisionIdSchema,
 } from './case-model.ts'
+import type { ResolvedWritingDocument } from './case-model.ts'
 import { writingError } from './errors.ts'
+import { readValidatedOperationResult } from './operation-replay.ts'
 import type {
   AdoptedDocumentResult,
   AdoptDocumentCandidateRequest,
@@ -94,6 +96,12 @@ export interface ManagedDocumentWriterOptions {
 
 function invalidInput(scope: string, error: z.ZodError): never {
   throw writingError('writing/invalid-input', `${scope} 参数无效：${error.issues.map(issue => issue.message).join('；')}`)
+}
+
+function parseRequest<T>(schema: z.ZodType<T>, scope: string, request: unknown): T {
+  const parsed = schema.safeParse(request)
+  if (!parsed.success) invalidInput(scope, parsed.error)
+  return parsed.data
 }
 
 function assertReadableMaterializePath(relativePath: string): void {
@@ -165,6 +173,50 @@ export class ManagedDocumentWriter {
     if (snapshot.restrictionGeneration !== context.restrictionGeneration) {
       throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续暂存旧代次的候选')
     }
+  }
+
+  private async loadDocumentTarget(
+    matterId: MatterId,
+    input: { readonly resourceId: ResourceId; readonly baseRevisionId: RevisionId },
+  ): Promise<{ readonly initial: ManagedWritingSnapshot; readonly base: ResolvedWritingDocument }> {
+    const initial = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
+    const target = initial.documentResource(input.resourceId)
+    if (target === undefined) {
+      throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${input.resourceId}`)
+    }
+    const base = initial.resolveDocument(target, input.baseRevisionId)
+    return { initial, base }
+  }
+
+  private async beginDocumentOperation(args: {
+    readonly matterId: MatterId
+    readonly initial: ManagedWritingSnapshot
+    readonly base: ResolvedWritingDocument
+    readonly input: { readonly operationId: OperationId; readonly resourceId: ResourceId; readonly baseRevisionId: RevisionId }
+    readonly requestDigest: Digest
+    readonly action: string
+  }): Promise<{ readonly context: OperationContext; readonly snapshot: ManagedWritingSnapshot }> {
+    const started = await this.patentCase.beginOperation({
+      operationId: args.input.operationId,
+      requestDigest: args.requestDigest,
+      matterId: args.matterId,
+      projectId: args.base.projectId,
+      baseRevisions: [{ resourceId: args.input.resourceId, revisionId: args.input.baseRevisionId }],
+      restrictionGeneration: args.initial.restrictionGeneration,
+      action: args.action,
+    })
+    const snapshot = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, args.matterId)
+    this.assertCurrentRestriction(snapshot, started.context)
+    if (!snapshot.hasCandidateForOperation(args.input.operationId)) {
+      const current = snapshot.resolveDocumentById(args.input.resourceId, null)
+      if (current.revisionId !== args.input.baseRevisionId) {
+        throw writingError(
+          'writing/revision-stale',
+          `文稿 ${args.input.resourceId} 已推进到 ${current.revisionId}，请求基于 ${args.input.baseRevisionId}`,
+        )
+      }
+    }
+    return { context: started.context, snapshot }
   }
 
   /**
@@ -310,16 +362,9 @@ export class ManagedDocumentWriter {
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
     this.assertMatterId(matterId)
-    const parsed = saveRequestSchema.safeParse(request)
-    if (!parsed.success) invalidInput('saveDocumentCandidate', parsed.error)
-    const input = parsed.data
+    const input = parseRequest(saveRequestSchema, 'saveDocumentCandidate', request)
     signal.throwIfAborted()
-    const initial = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
-    const target = initial.documentResource(input.resourceId)
-    if (target === undefined) {
-      throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${input.resourceId}`)
-    }
-    const base = initial.resolveDocument(target, input.baseRevisionId)
+    const { initial, base } = await this.loadDocumentTarget(matterId, input)
     initial.assertRestrictionAllowed(this.patentCase, {
       action: 'writing.document.save',
       resourceIds: [input.resourceId],
@@ -335,29 +380,16 @@ export class ManagedDocumentWriter {
       contentDigest,
     })
     signal.throwIfAborted()
-    const started = await this.patentCase.beginOperation({
-      operationId: input.operationId,
-      requestDigest,
+    const { context } = await this.beginDocumentOperation({
       matterId,
-      projectId: base.projectId,
-      baseRevisions: [{ resourceId: input.resourceId, revisionId: input.baseRevisionId }],
-      restrictionGeneration: initial.restrictionGeneration,
+      initial,
+      base,
+      input,
+      requestDigest,
       action: 'writing.document.save',
     })
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
-    this.assertCurrentRestriction(snapshot, started.context)
-    if (!snapshot.hasCandidateForOperation(input.operationId)) {
-      const current = snapshot.resolveDocumentById(input.resourceId, null)
-      if (current.revisionId !== input.baseRevisionId) {
-        throw writingError(
-          'writing/revision-stale',
-          `文稿 ${input.resourceId} 已推进到 ${current.revisionId}，请求基于 ${input.baseRevisionId}`,
-        )
-      }
-    }
     const createdAt = this.nowIso()
     const host = createCaseHostWriter(this.patentCase)
-    const context = started.context
     const producer = this.producerRecord(context)
     signal.throwIfAborted()
     const object = await host.putCaseObject(context, this.workspaceRoot, contentBytes)
@@ -395,16 +427,9 @@ export class ManagedDocumentWriter {
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
     this.assertMatterId(matterId)
-    const parsed = renameRequestSchema.safeParse(request)
-    if (!parsed.success) invalidInput('renameDocumentCandidate', parsed.error)
-    const input = parsed.data
+    const input = parseRequest(renameRequestSchema, 'renameDocumentCandidate', request)
     signal.throwIfAborted()
-    const initial = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
-    const target = initial.documentResource(input.resourceId)
-    if (target === undefined) {
-      throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${input.resourceId}`)
-    }
-    const base = initial.resolveDocument(target, input.baseRevisionId)
+    const { initial, base } = await this.loadDocumentTarget(matterId, input)
     if (base.metadata.relativePath === input.relativePath) {
       throw writingError('writing/invalid-input', `新路径与原路径相同：${input.relativePath}`)
     }
@@ -421,36 +446,24 @@ export class ManagedDocumentWriter {
       relativePath: input.relativePath,
     })
     signal.throwIfAborted()
-    const started = await this.patentCase.beginOperation({
-      operationId: input.operationId,
-      requestDigest,
+    const { context, snapshot } = await this.beginDocumentOperation({
       matterId,
-      projectId: base.projectId,
-      baseRevisions: [{ resourceId: input.resourceId, revisionId: input.baseRevisionId }],
-      restrictionGeneration: initial.restrictionGeneration,
+      initial,
+      base,
+      input,
+      requestDigest,
       action: 'writing.document.rename',
     })
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase, this.workspaceRoot, matterId)
-    this.assertCurrentRestriction(snapshot, started.context)
-    if (!snapshot.hasCandidateForOperation(input.operationId)) {
-      const current = snapshot.resolveDocumentById(input.resourceId, null)
-      if (current.revisionId !== input.baseRevisionId) {
-        throw writingError(
-          'writing/revision-stale',
-          `文稿 ${input.resourceId} 已推进到 ${current.revisionId}，请求基于 ${input.baseRevisionId}`,
-        )
-      }
-      if (snapshot.hasDocumentPathConflict(base.projectId, input.relativePath, input.resourceId)) {
-        throw writingError(
-          'writing/document-conflict',
-          `项目 ${base.projectId} 已存在路径 ${input.relativePath} 的文稿`,
-        )
-      }
+    if (!snapshot.hasCandidateForOperation(input.operationId)
+      && snapshot.hasDocumentPathConflict(base.projectId, input.relativePath, input.resourceId)) {
+      throw writingError(
+        'writing/document-conflict',
+        `项目 ${base.projectId} 已存在路径 ${input.relativePath} 的文稿`,
+      )
     }
     const existingMetadata = snapshot.documentMetadataByOperation(input.operationId, input.resourceId)
     const createdAt = existingMetadata?.createdAt ?? this.nowIso()
     const host = createCaseHostWriter(this.patentCase)
-    const context = started.context
     const producer = this.producerRecord(context)
     let metadataRecordId: Digest
     if (existingMetadata === undefined) {
@@ -547,14 +560,8 @@ export class ManagedDocumentWriter {
       state.status === 'valid'
       && state.record.kind === 'case.commit'
       && state.record.body.operationId === context.operationId)
-    const existingResult = await this.patentCase.readOperationResult(context)
-    if (existingResult !== undefined && existingResult.kind !== 'commit') {
-      throw writingError('writing/document-conflict', `操作 ${context.operationId} 已登记非提交结果`)
-    }
+    const existingResult = await readValidatedOperationResult(this.patentCase, context, existingCommit)
     if (existingCommit !== undefined) {
-      if (existingResult !== undefined && existingResult.recordId !== existingCommit.id) {
-        throw writingError('writing/operation-outcome-unknown', `操作 ${context.operationId} 的提交结果与案件包不一致`)
-      }
       const materializationStatus = await this.materializeRevision(
         context,
         candidate.target.resourceId,

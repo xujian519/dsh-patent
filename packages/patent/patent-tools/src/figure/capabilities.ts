@@ -107,6 +107,31 @@ async function collectCaseReviewFiguresForChecks(
   })
 }
 
+type CollectedCaseReviewFigures = Awaited<ReturnType<typeof collectCaseReviewFiguresFromAcceptance>>
+type CaseCheckVerifier = NonNullable<FigureCapabilityProviders['caseChecks']>
+type CaseCheckRequest = Parameters<CaseCheckVerifier['verify']>[0]
+type CaseCheckResult = Awaited<ReturnType<CaseCheckVerifier['verify']>>
+
+async function verifyCaseChecksWith(
+  request: CaseCheckRequest,
+  loadAcceptance: () => Promise<FigureAcceptanceFile>,
+  collect: (acceptance: FigureAcceptanceFile) => Promise<CollectedCaseReviewFigures>,
+): Promise<CaseCheckResult> {
+  const acceptance = request.acceptance ?? await loadAcceptance()
+  const collected = await collect(acceptance)
+  const result = verifyCaseChecksForAcceptance({
+    acceptance,
+    artifacts: [],
+    figures: collected.figures,
+    ...(request.claims === undefined ? {} : { claims: request.claims }),
+  })
+  return {
+    checks: result.checks,
+    consistent: result.consistent,
+    issues: [...collected.issues, ...result.issues],
+  }
+}
+
 /**
  * 交付记录器：把 DOCX、交付记录与可选 PDF 摘要追加到 artifact 交付链。
  *
@@ -206,27 +231,18 @@ export function createScopedFigureCapabilityProviders(
     approvals,
     deliveries: createScopedFigureDeliveryRecorder(scope, { deferCandidate: true }),
     caseChecks: {
-      async verify(request) {
-        const acceptance = request.acceptance
-          ?? await readFigureAcceptanceFileFromStore(scope.artifacts, request.acceptanceRef)
-        const collected = await collectCaseReviewFiguresForChecks(
-          '',
-          request.acceptanceRef,
-          acceptance,
-          artifacts,
-          readSource,
+      verify(request) {
+        return verifyCaseChecksWith(
+          request,
+          () => readFigureAcceptanceFileFromStore(scope.artifacts, request.acceptanceRef),
+          acceptance => collectCaseReviewFiguresForChecks(
+            '',
+            request.acceptanceRef,
+            acceptance,
+            artifacts,
+            readSource,
+          ),
         )
-        const result = verifyCaseChecksForAcceptance({
-          acceptance,
-          artifacts: [],
-          figures: collected.figures,
-          ...(request.claims === undefined ? {} : { claims: request.claims }),
-        })
-        return {
-          checks: result.checks,
-          consistent: result.consistent,
-          issues: [...collected.issues, ...result.issues],
-        }
       },
     },
     filingPreflight: createFilingPreflightProvider({
@@ -259,26 +275,17 @@ export function createFigureCapabilityProviders(
     approvals,
     deliveries: createFigureDeliveryRecorder(),
     caseChecks: {
-      async verify(request) {
-        const acceptance = request.acceptance
-          ?? await readFigureAcceptanceFile(request.caseDir, request.acceptanceRef)
-        const collected = await collectCaseReviewFiguresForChecks(
-          request.caseDir,
-          request.acceptanceRef,
-          acceptance,
-          artifacts,
+      verify(request) {
+        return verifyCaseChecksWith(
+          request,
+          () => readFigureAcceptanceFile(request.caseDir, request.acceptanceRef),
+          acceptance => collectCaseReviewFiguresForChecks(
+            request.caseDir,
+            request.acceptanceRef,
+            acceptance,
+            artifacts,
+          ),
         )
-        const result = verifyCaseChecksForAcceptance({
-          acceptance,
-          artifacts: [],
-          figures: collected.figures,
-          ...(request.claims === undefined ? {} : { claims: request.claims }),
-        })
-        return {
-          checks: result.checks,
-          consistent: result.consistent,
-          issues: [...collected.issues, ...result.issues],
-        }
       },
     },
     filingPreflight: createFilingPreflightProvider(),

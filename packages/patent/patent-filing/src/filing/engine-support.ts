@@ -86,6 +86,39 @@ export interface FilingPreflightRunInput {
   readonly provider?: FigureCapabilityProviders['filingPreflight']
 }
 
+/**
+ * Build the evidence-derived preflight inputs shared by legacy and managed callers.
+ * @param evidence - Figure evidence outcome carrying accepted bindings and the acceptance file.
+ * @returns Figure bindings and the first acceptance record's application type.
+ */
+export function filingPreflightEvidenceInput(evidence: {
+  readonly bindings?: readonly {
+    readonly artifactRef: string
+    readonly artifact: {
+      readonly figureNumber: number
+      readonly digests: { readonly artifactDigest: string }
+    }
+  }[]
+  readonly acceptance?: {
+    readonly figures?: readonly {
+      readonly applicationType?: PatentType
+      readonly reviewCriteria?: { readonly delivery?: { readonly patentType?: PatentType } }
+    }[]
+  }
+}): Pick<FilingPreflightRunInput, 'bindings' | 'acceptanceApplicationType'> {
+  const acceptanceRecord = evidence.acceptance?.figures?.[0]
+  const acceptanceApplicationType = acceptanceRecord?.applicationType
+    ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
+  return {
+    bindings: (evidence.bindings ?? []).map(binding => ({
+      figureNumber: binding.artifact.figureNumber,
+      artifactRef: binding.artifactRef,
+      artifactDigest: binding.artifact.digests.artifactDigest,
+    })),
+    ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
+  }
+}
+
 /** Summary, warnings, and parsed inputs produced by one preflight run. */
 export interface FilingPreflightRunResult {
   /** Structured blocking summary when the provider ran. */

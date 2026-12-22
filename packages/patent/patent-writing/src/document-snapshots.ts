@@ -22,6 +22,7 @@ import {
   revisionIdSchema,
 } from './case-model.ts'
 import { writingError } from './errors.ts'
+import { readValidatedOperationResult } from './operation-replay.ts'
 import type {
   CreateDocumentSnapshotRequest,
   CreatedDocumentSnapshotResult,
@@ -246,14 +247,8 @@ export async function createDocumentSnapshot(
     throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，不能继续创建旧代次的命名快照')
   }
   const existingCommit = findOperationCommit(fresh, context.operationId)
-  const existingResult = await options.patentCase.readOperationResult(context)
-  if (existingResult !== undefined && existingResult.kind !== 'commit') {
-    throw writingError('writing/document-conflict', `操作 ${context.operationId} 已登记非提交结果`)
-  }
+  const existingResult = await readValidatedOperationResult(options.patentCase, context, existingCommit)
   if (existingCommit !== undefined) {
-    if (existingResult !== undefined && existingResult.recordId !== existingCommit.id) {
-      throw writingError('writing/operation-outcome-unknown', `操作 ${context.operationId} 的提交结果与案件包不一致`)
-    }
     const existingSnapshot = existingStateSnapshot(fresh, existingCommit.refs, context.operationId)
     return {
       status: 'replayed',

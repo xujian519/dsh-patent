@@ -222,11 +222,13 @@ function installScopeProbe(
       const scope = await resolveManagedToolScope(ctx, exec, {
         action: 'figure.verify',
         ...(caseId === undefined ? {} : { caseId }),
-        ...(options.newResources === undefined
-          ? (options.explicit === undefined
-            ? { targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE }
-            : { baseRevisions: [options.explicit] })
-          : { newResources: options.newResources }),
+        ...(options.newResources !== undefined ? { newResources: options.newResources } : {}),
+        ...(options.newResources === undefined && options.explicit !== undefined
+          ? { baseRevisions: [options.explicit] }
+          : {}),
+        ...(options.newResources === undefined && options.explicit === undefined
+          ? { targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE }
+          : {}),
         ...(options.operationKey === undefined ? {} : { operationKey: options.operationKey }),
         request: { probe: true },
         producer,

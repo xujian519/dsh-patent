@@ -66,7 +66,7 @@ export function CasesSection({
           ))}
         </ul>
       ) : null}
-      {matters.value?.length === 0 ? null : selectedMatterId === undefined && !matters.loading
+      {matters.value?.length !== 0 && selectedMatterId === undefined && !matters.loading
         ? <p className={css.muted}>{t('cases.selectHint')}</p>
         : null}
     </div>
@@ -194,7 +194,7 @@ export function MaterialsSection({
       {!materials.loading && materials.error === undefined && materials.value?.materials.length === 0
         ? <p className={css.muted}>{t('materials.empty')}</p>
         : null}
-      {materials.value !== undefined && materials.value.materials.length > 0 ? (
+      {materials.value !== undefined && materials.value.materials.length > 0 && (
         <>
           <input
             type="search"
@@ -231,7 +231,7 @@ export function MaterialsSection({
             )}
           {materials.value.truncated ? <p className={css.muted}>{t('materials.truncated')}</p> : null}
         </>
-      ) : null}
+      )}
     </div>
   )
 }

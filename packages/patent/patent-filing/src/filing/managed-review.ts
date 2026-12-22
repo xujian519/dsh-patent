@@ -42,6 +42,7 @@ import { composeFiling, filingOutputStem } from './engine.ts'
 import {
   assertFormalFilingReview,
   filingDraftDigestForReview,
+  filingPreflightEvidenceInput,
   pendingBibliographicFields,
   resolveFilingPreflightForDraft,
   verifyFilingReviewWithProvider,
@@ -231,7 +232,7 @@ async function readManagedFigureArtifact(
   try {
     const raw: unknown = JSON.parse(loaded.text)
     if (!isJsonRecord(raw)) {
-      throw new Error('附图制品正文不是 JSON 对象')
+      throw /* plain-error: 由本函数 catch 转为 PatentFilingError。 */ new Error('附图制品正文不是 JSON 对象')
     }
     return readDrawingArtifactVersion(raw) === 1
       ? parseLegacyArtifactJson(loaded.text)
@@ -365,18 +366,10 @@ async function resolveManagedPreflight(
   profile: DeliveryProfile,
 ): Promise<FilingPreflightRunResult> {
   const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : options.filingPreflightGate ?? 'warning'
-  const acceptanceRecord = evidence.acceptance?.figures[0]
-  const acceptanceApplicationType = acceptanceRecord?.applicationType
-    ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
   return resolveFilingPreflightForDraft({
     draft,
     figureCount: content.figures.length,
-    bindings: (evidence.bindings ?? []).map(binding => ({
-      figureNumber: binding.artifact.figureNumber,
-      artifactRef: binding.artifactRef,
-      artifactDigest: binding.artifact.digests.artifactDigest,
-    })),
-    ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
+    ...filingPreflightEvidenceInput(evidence),
     gate: preflightGate,
     provider: options.figureCapabilities.filingPreflight,
   })

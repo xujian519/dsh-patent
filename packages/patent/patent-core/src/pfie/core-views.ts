@@ -95,7 +95,6 @@ export function buildPfeCoreViews(
   sourceText: string,
 ): PfeCoreViewsBuildResult {
   if (triples.length === 0) return { ok: false, reason: 'pfe_triples 为空，无法生成核心摘要' }
-  const hierarchy = readPfeHierarchy(triples)
   const roots = triples.filter(item => item.parentId === undefined).map(item => item.id)
   const record = asRecord(raw)
   const rows = record?.['cores']
@@ -136,8 +135,7 @@ export function buildPfeCoreViews(
   for (const rootId of roots) {
     if (!seen.has(rootId)) return { ok: false, reason: `根 ${rootId} 缺少核心摘要` }
   }
-  const order = new Map(roots.map((id, index) => [id, index]))
-  views.sort((left, right) => (order.get(left.rootId) ?? hierarchy.roots) - (order.get(right.rootId) ?? hierarchy.roots))
+  views.sort((left, right) => roots.indexOf(left.rootId) - roots.indexOf(right.rootId))
   return { ok: true, views }
 }
 

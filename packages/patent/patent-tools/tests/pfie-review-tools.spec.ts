@@ -10,6 +10,7 @@ import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createPfieCoreSummaryTool } from '../src/tool/pfie-core-summary.ts'
+import { runPfieModelRequest } from '../src/tool/internal/pfie-tool.ts'
 import { createPfieExploreTool } from '../src/tool/pfie-explore.ts'
 import { createPfieRelationReviewTool } from '../src/tool/pfie-relation-review.ts'
 import { Config } from '../src/config.ts'
@@ -292,5 +293,227 @@ describe('pfie_explore', () => {
     }, 'pfie-explore-bad-source')
     expect(result.isError).toBe(true)
     expect(prompts).toHaveLength(0)
+  })
+
+  it('候选缺省内容字段时只输出给出字段，并保留可定位的原文支持', async () => {
+    const model = jsonModel(JSON.stringify({
+      candidates: [
+        {
+          source_unit_id: 'T1',
+          operator: 'clarify',
+          problem: '只澄清问题',
+          rationale: '仅有问题。',
+          support: [],
+        },
+        {
+          source_unit_id: 'T1',
+          operator: 'decompose',
+          features: ['只有候选特征'],
+          rationale: '仅有特征。',
+          support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+        },
+        {
+          source_unit_id: 'T1',
+          operator: 'evaluate',
+          effects: ['只有候选效果'],
+          rationale: '仅有影响。',
+          support: [],
+        },
+      ],
+    }))
+    const ctx = await ctxWith(createPfieExploreTool({ model }))
+    const result = await execute(ctx, 'pfie_explore', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+      source_unit_id: 'T1',
+      operator: 'clarify',
+    }, 'pfie-explore-minimal-fields')
+    expect(result.isError).toBe(false)
+    const value = (result as { value?: { candidates?: Array<Record<string, unknown>> } }).value
+    expect(value?.candidates?.[0]).not.toHaveProperty('insight')
+    expect(value?.candidates?.[0]).not.toHaveProperty('features')
+    expect(value?.candidates?.[0]).not.toHaveProperty('effects')
+    expect(value?.candidates?.[1]).not.toHaveProperty('problem')
+    expect(text(result)).toContain('原文支持：本方案在夹套内设置螺旋形通道')
+    expect(text(result)).toContain('原文支持：无（属于模型建议）')
+  })
+})
+
+describe('PFIE 工具输入边界与渲染回退', () => {
+  function renderText(blocks: Array<{ type: string; text?: string }>): string {
+    return blocks.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+  }
+
+  it('显式节点列表与上限传入关系审查', async () => {
+    const model = jsonModel(JSON.stringify({ findings: [] }))
+    const ctx = await ctxWith(createPfieRelationReviewTool({ model }))
+    const result = await execute(ctx, 'pfie_relation_review', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+      unit_ids: ['T1'],
+      max_units: 1,
+    }, 'pfie-relations-scoped')
+    expect(result.isError).toBe(false)
+    const value = (result as { value?: { coverage?: { requestedUnits?: number } } }).value
+    expect(value?.coverage?.requestedUnits).toBe(1)
+  })
+
+  it('空原文与未配置模型时在调用模型前失败', async () => {
+    const ctx = await ctxWith(createPfieCoreSummaryTool())
+    const emptyText = await execute(ctx, 'pfie_core_summary', {
+      text: '   ',
+      pfe_triples: TRIPLES,
+    }, 'pfie-core-empty-text')
+    expect(emptyText).toMatchObject({ isError: true, error: { info: { code: 'invalid_tool_input' } } })
+    const missingModel = await execute(ctx, 'pfie_core_summary', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-core-no-model')
+    expect(missingModel).toMatchObject({ isError: true, error: { info: { code: 'setup_required' } } })
+  })
+
+  it('模型抛出非取消错误时保留原始失败', async () => {
+    const model: PatentModelPort = {
+      async *stream() {
+        throw new Error('provider boom')
+      },
+    }
+    const ctx = await ctxWith(createPfieCoreSummaryTool({ model }))
+    const result = await execute(ctx, 'pfie_core_summary', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-core-provider-error')
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result)).toContain('provider boom')
+  })
+
+  it('核心摘要中不确定且无建议的字段回退为待确认', async () => {
+    const model = jsonModel(JSON.stringify({
+      cores: [{
+        root_id: 'T1',
+        core_problem: {
+          status: 'supported',
+          text: '问题',
+          source_unit_ids: ['T1'],
+          support: ['现有换热夹套受空间限制，换热效率不足。'],
+        },
+        core_insight: { status: 'uncertain' },
+        core_solution: {
+          status: 'supported',
+          text: '方案',
+          source_unit_ids: ['T1'],
+          support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+        },
+        core_effect: {
+          status: 'supported',
+          text: '效果',
+          source_unit_ids: ['T1'],
+          support: ['螺旋路径增加了有限空间内的有效换热行程，从而提高换热效率。'],
+        },
+      }],
+    }))
+    const ctx = await ctxWith(createPfieCoreSummaryTool({ model }))
+    const result = await execute(ctx, 'pfie_core_summary', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-core-uncertain-no-suggestion')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('发明认知：待确认')
+    const value = (result as { value?: { views?: Array<{ coreInsight?: Record<string, unknown> }> } }).value
+    expect(value?.views?.[0]?.coreInsight).toEqual({ status: 'uncertain' })
+  })
+
+  it('核心摘要渲染缺省字段与引用时回退为空文本', () => {
+    const tool = createPfieCoreSummaryTool()
+    const rendered = renderText(tool.output.render({}, {
+      schema_version: 1,
+      views: [
+        'not-a-view',
+        {
+          rootId: 123,
+          derivedFromUnitIds: 'not-an-array',
+          coreProblem: 'not-a-field',
+          coreInsight: { status: 'uncertain' },
+          coreSolutionPrinciple: { status: 'supported', text: 5, sourceUnitIds: 'bad', support: [null, {}] },
+          coreEffect: { status: 'supported', text: '效果', sourceUnitIds: ['T1'], support: [{ quote: '原文' }] },
+        },
+      ],
+    }))
+    expect(rendered).toContain('- 问题：待确认')
+    expect(rendered).toContain('- 发明认知：待确认')
+    expect(rendered).toContain('- 方案原理：')
+    expect(rendered).toContain('- 依据节点：')
+    expect(rendered).toContain('- 原文支持：原文')
+  })
+
+  it('探索候选渲染缺省字段并区分有无原文支持', () => {
+    const tool = createPfieExploreTool()
+    const rendered = renderText(tool.output.render({}, {
+      schema_version: 1,
+      candidates: [
+        'not-a-candidate',
+        { id: 1, operator: null, sourceUnitId: [], rationale: false },
+        {
+          id: 'C2',
+          operator: 'extend',
+          sourceUnitId: 'T1',
+          rationale: '扩展',
+          problem: '问题',
+          insight: '认知',
+          features: ['特征'],
+          effects: ['效果'],
+          support: [{ quote: '原文' }],
+        },
+      ],
+    }))
+    expect(rendered).toContain('##  ·  · 来源 ')
+    expect(rendered).toContain('- 理由：')
+    expect(rendered).toContain('- 原文支持：无（属于模型建议）')
+    expect(rendered).toContain('- 问题：问题')
+    expect(rendered).toContain('- 发明认知：认知')
+    expect(rendered).toContain('- 候选特征：特征')
+    expect(rendered).toContain('- 候选效果：效果')
+    expect(rendered).toContain('- 原文支持：原文')
+  })
+
+  it('关系审查渲染缺省覆盖与判断字段时回退', () => {
+    const tool = createPfieRelationReviewTool()
+    const rendered = renderText(tool.output.render({}, {
+      schema_version: 1,
+      pfe_digest: 'a',
+      source_digest: 'b',
+      findings: [
+        'not-a-finding',
+        { unitId: 5, relation: null, verdict: false, reason: 7, support: [null, {}] },
+        {
+          unitId: 'T1',
+          relation: 'solution-addresses-problem',
+          verdict: 'gap',
+          reason: '缺口',
+          support: [{ quote: '原文' }],
+        },
+      ],
+    }))
+    expect(rendered).toContain('支持 0，缺口 1，无法判断 2')
+    expect(rendered).toContain('覆盖：请求 0/0 个节点，完整审查 0 个；无效支持 0 条')
+    expect(rendered).toContain('-  ·  · uncertain：')
+    expect(rendered).toContain('- T1 · solution-addresses-problem · gap：缺口')
+    expect(rendered).toContain('  - 原文支持：原文')
+
+    const noUncertain = renderText(tool.output.render({}, {
+      schema_version: 1,
+      pfe_digest: 'a',
+      source_digest: 'b',
+      findings: [{ unitId: 'T1', relation: 'r', verdict: 'supported', reason: 'x', support: [] }],
+      coverage: {},
+    }))
+    expect(noUncertain).toContain('无法判断 0')
+  })
+
+  it('模型请求闭包抛出意外异常时原样传播', async () => {
+    const signal = new AbortController().signal
+    await expect(runPfieModelRequest({ signal }, 'pfie_explore', async () => {
+      throw new Error('unexpected failure')
+    })).rejects.toThrow('unexpected failure')
   })
 })

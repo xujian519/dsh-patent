@@ -152,6 +152,72 @@ describe('目标 id 严格配对', () => {
     expect(prompt).toMatch(/parent[^\n]*P1/)
   })
 
+  it('严格配对缺 problem_insight 或存储事实非法时 merge 降级', async () => {
+    const handler = LookupStageHandler('merge')!
+    const noPairs = await handler.execute({
+      state: {
+        targeted_features: [{ targetId: 'P1', value: '特征' }],
+        targeted_effects: [],
+      },
+    })
+    expect(noPairs._error).toContain('targeted_features/targeted_effects 需要与 problem_insight 配对结果同时使用')
+
+    const badFeatures = await handler.execute({
+      state: {
+        problem_insight: [{ id: 'P1', problem: '问题一' }],
+        targeted_features: [{ targetId: 'T9', value: '特征' }],
+        targeted_effects: [],
+      },
+    })
+    expect(badFeatures._error).toContain('targeted_features 第 1 项引用了未知目标节点 T9')
+
+    const badEffects = await handler.execute({
+      state: {
+        problem_insight: [{ id: 'P1', problem: '问题一' }],
+        targeted_features: [{ targetId: 'P1', value: '特征' }],
+        targeted_effects: [{ targetId: 'T9', value: '效果' }],
+      },
+    })
+    expect(badEffects._error).toContain('targeted_effects 第 1 项引用了未知目标节点 T9')
+  })
+
+  it('extract 定向抽取拒绝非法目标列表、非 JSON 输出与非法目标事实', async () => {
+    const handler = LookupStageHandler('extract')!
+    const baseState = {
+      text: '问题一的特征。',
+      output_mode: 'targeted_features',
+      target_unit_ids: ['P1'],
+      problem_insight: [{ id: 'P1', problem: '问题一' }],
+    }
+    let calls = 0
+    const badTargets = await handler.execute({
+      state: { ...baseState, target_unit_ids: [] },
+      provider: {
+        callLLM: async () => {
+          calls += 1
+          return JSON.stringify({ targeted_features: [] })
+        },
+      },
+    })
+    expect(typeof badTargets._error).toBe('string')
+    expect(badTargets._error).toContain('target_unit_ids')
+    expect(calls).toBe(0)
+
+    const nonJson = await handler.execute({
+      state: baseState,
+      provider: { callLLM: async () => 'not json' },
+    })
+    expect(typeof nonJson._error).toBe('string')
+    expect(nonJson._error).toContain('targeted_features')
+
+    const badFacts = await handler.execute({
+      state: baseState,
+      provider: { callLLM: async () => JSON.stringify({ targeted_features: 'bad' }) },
+    })
+    expect(typeof badFacts._error).toBe('string')
+    expect(badFacts._error).toContain('targeted_features 不是数组')
+  })
+
   it('目标 id 不在当前 problem_insight 中时在调用模型前降级', async () => {
     let calls = 0
     const handler = LookupStageHandler('extract')!

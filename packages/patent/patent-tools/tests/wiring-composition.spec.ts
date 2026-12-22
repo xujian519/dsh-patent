@@ -1325,3 +1325,21 @@ describe('figure capability wiring', () => {
     })
   })
 })
+
+describe('PFIE 旁路工具开关', () => {
+  it('按三个部署开关分别注册对应工具', async () => {
+    const defaults = await mount({})
+    expect(defaults.tools.get('pfie_relation_review')).toBeUndefined()
+    expect(defaults.tools.get('pfie_core_summary')).toBeUndefined()
+    expect(defaults.tools.get('pfie_explore')).toBeUndefined()
+
+    const enabled = await mount({
+      pfieRelationReviewEnabled: true,
+      pfieCoreSummaryEnabled: true,
+      pfieExplorationEnabled: true,
+    })
+    expect(enabled.tools.get('pfie_relation_review')).toBeDefined()
+    expect(enabled.tools.get('pfie_core_summary')).toBeDefined()
+    expect(enabled.tools.get('pfie_explore')).toBeDefined()
+  })
+})

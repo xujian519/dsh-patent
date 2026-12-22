@@ -18,7 +18,6 @@ import { degraded } from './llm.ts'
 import { PROBLEM_INSIGHT_MODE, parseProblemInsight } from './extract-pairing.ts'
 import type { PFETriple } from '../../../pfie/types.ts'
 import {
-  applyTargetedFacts,
   parseStoredTargetedFacts,
   type TargetedFact,
 } from '../../../pfie/targeted-facts.ts'
@@ -217,8 +216,8 @@ export class MergeHandler implements StageHandler {
       surplusInsights,
     )
     const pairTripleIds = new Map((pairs ?? []).map((pair, index) => [pair.id, `T${index + 1}`] as const))
-    const remapFacts = (facts: readonly TargetedFact[] | undefined): TargetedFact[] =>
-      (facts ?? []).map((fact) => {
+    const remapFacts = (facts: readonly TargetedFact[]): TargetedFact[] =>
+      facts.map((fact) => {
         // parseStoredTargetedFacts 已保证目标属于 pairIds。
         return { targetId: pairTripleIds.get(fact.targetId) as string, value: fact.value }
       })
@@ -228,12 +227,17 @@ export class MergeHandler implements StageHandler {
     const targetedEffects = parsedTargetedEffects?.ok === true
       ? remapFacts(parsedTargetedEffects.values)
       : undefined
-    const bound = applyTargetedFacts(triples, {
-      ...(targetedFeatures === undefined ? {} : { features: targetedFeatures }),
-      ...(targetedEffects === undefined ? {} : { effects: targetedEffects }),
-    })
-    if (!bound.ok) return degraded('merge', bound.reason)
-    const finalized = [...bound.triples]
+    const finalized: PFETriple[] = triples.map(triple => ({
+      ...triple,
+      features: [
+        ...triple.features,
+        ...(targetedFeatures ?? []).filter(item => item.targetId === triple.id).map(item => item.value.trim()),
+      ],
+      effects: [
+        ...triple.effects,
+        ...(targetedEffects ?? []).filter(item => item.targetId === triple.id).map(item => item.value.trim()),
+      ],
+    }))
     const insightCount = pairs === undefined
       ? insights.length
       : pairs.filter(pair => pair.insight !== undefined).length
@@ -241,8 +245,8 @@ export class MergeHandler implements StageHandler {
     if (hasTargetedFeatures || hasTargetedEffects) pairing = 'targeted'
     else if (pairs === undefined) pairing = 'index'
     else pairing = PROBLEM_INSIGHT_MODE
-    const featureCount = hasTargetedFeatures ? (targetedFeatures?.length ?? 0) : features.length
-    const effectCount = hasTargetedEffects ? (targetedEffects?.length ?? 0) : effects.length
+    const featureCount = targetedFeatures?.length ?? features.length
+    const effectCount = targetedEffects?.length ?? effects.length
     const summary = `PFIE 融合：${problems.length} 个问题 / ${insightCount} 条发明认知 / ${featureCount} 个特征 / ${effectCount} 个效果（配对: ${pairing}）`
     // 索引路径没有父子信息可读，不伪造「一层构思」；配对路径额外给出层级读数。
     const hierarchy = pairs === undefined

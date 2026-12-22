@@ -19,7 +19,6 @@ import { readAtomTunables } from '../../tunables.ts'
 import {
   PROBLEM_INSIGHT_MODE,
   parseProblemInsight,
-  readProblemInsightMode,
   type ProblemInsightEntry,
 } from './extract-pairing.ts'
 import {
@@ -303,9 +302,7 @@ export class ExtractHandler implements StageHandler {
     const targetKey = isExtractOutputKey(outputKey) ? outputKey : undefined
     // 问题与发明认知的单次配对输出：mode 与 output_key 都声明目标键，同时出现即配置矛盾。
     const rawMode = state['output_mode']
-    const pairMode = rawMode === PROBLEM_INSIGHT_MODE ? readProblemInsightMode(rawMode) : undefined
-    if (pairMode !== undefined && !pairMode.ok) return degraded('extract', pairMode.reason)
-    const pairEnabled = pairMode?.ok === true && pairMode.enabled
+    const pairEnabled = rawMode === PROBLEM_INSIGHT_MODE
     const targetedMode = pairEnabled ? undefined : readTargetedFactsMode(rawMode)
     if (targetedMode !== undefined && !targetedMode.ok) return degraded('extract', targetedMode.reason)
     const activeTargetedMode = targetedMode?.ok === true ? targetedMode.value : undefined

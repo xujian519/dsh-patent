@@ -5,15 +5,13 @@
 
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import {
-  asJsonArray,
   asJsonRecord,
   readJsonNumber,
   readJsonString,
   requestPfeRelationReview,
 } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { PatentToolError } from '../error.ts'
-import { preparePfieToolRequest, runPfieModelRequest } from './internal/pfie-tool.ts'
+import { preparePfieToolRequest, readPfieQuoteTexts, runPfieModelRequest } from './internal/pfie-tool.ts'
 
 /** 工具依赖。 */
 export type PfieRelationReviewToolDeps = { model?: PatentModelPort }
@@ -52,11 +50,7 @@ function render(value: { findings: readonly unknown[]; coverage: unknown }): str
     const item = asJsonRecord(raw)
     if (item === undefined) continue
     lines.push('', `- ${readJsonString(item['unitId']) ?? ''} · ${readJsonString(item['relation']) ?? ''} · ${readJsonString(item['verdict']) ?? 'uncertain'}：${readJsonString(item['reason']) ?? ''}`)
-    for (const support of asJsonArray(item['support'])) {
-      const quote = asJsonRecord(support)
-      const text = quote === undefined ? undefined : readJsonString(quote['quote'])
-      if (text !== undefined) lines.push(`  - 原文支持：${text}`)
-    }
+    for (const text of readPfieQuoteTexts(item['support'])) lines.push(`  - 原文支持：${text}`)
   }
   return lines.join('\n')
 }
@@ -99,9 +93,6 @@ export function createPfieRelationReviewTool(deps: PfieRelationReviewToolDeps = 
           signal: exec.signal,
         })
       ))
-      if (!outcome.ok) {
-        throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'pfie_relation_review' })
-      }
       return {
         schema_version: outcome.review.schemaVersion,
         pfe_digest: outcome.review.pfeDigest,

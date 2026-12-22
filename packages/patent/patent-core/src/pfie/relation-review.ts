@@ -7,12 +7,11 @@
  */
 
 import { asRecord } from '@deepseek-ai/dsh-value'
-import { tryParseJson } from '../llm-json.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests, isPfeVersionCurrent } from './digest.ts'
 import { readStringArray, readText, selectPfeUnits, type PfeParseResult } from './model.ts'
-import { collectPfeModelText } from './model-call.ts'
+import { collectPfeModelObject } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
   PFE_RELATION_KINDS,
@@ -251,13 +250,11 @@ export async function requestPfeRelationReview(
 ): Promise<PfeRelationReviewOutcome> {
   const selected = selectPfeUnits(triples, options.unitIds, options.maxUnits)
   if (!selected.ok) return { ok: false, message: selected.reason }
-  const call = await collectPfeModelText(port, buildRelationPrompt(selected.value.selected, sourceText), options.signal, {
+  const call = await collectPfeModelObject(port, buildRelationPrompt(selected.value.selected, sourceText), options.signal, {
     temperature: options.temperature ?? 0.1,
     schema: RELATION_SCHEMA,
   })
   if (!call.ok) return call
-  const parsed = tryParseJson(call.raw)
-  if (parsed === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
-  const built = buildPfeRelationReview(parsed, triples, sourceText, selected.value.requestedIds)
+  const built = buildPfeRelationReview(call.value, triples, sourceText, selected.value.requestedIds)
   return built.ok ? { ok: true, review: built.review } : { ok: false, message: built.reason }
 }

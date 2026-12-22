@@ -9,13 +9,11 @@
 import { isAbortError } from '@deepseek-ai/dsh-value'
 import { StageCancelledError, isStageCancelledError } from '../atoms/handler.ts'
 import { tryParseJson } from '../llm-json.ts'
-import { collectPortText } from '../model-port.ts'
+import { collectPortText, type ModelJsonCallOptions, type ModelJsonCallResult } from '../model-port.ts'
 import type { PatentModelPort } from '../types.ts'
 
 /** 模型调用结果：成功携带解析后的 JSON 对象，失败携带原因。 */
-export type TrizModelCallOutcome =
-  | { readonly ok: true; readonly value: Record<string, unknown> }
-  | { readonly ok: false; readonly message: string }
+export type TrizModelCallOutcome = ModelJsonCallResult
 
 /**
  * 调用模型并解析 JSON 对象。
@@ -30,7 +28,7 @@ export async function callTrizModel(
   port: PatentModelPort,
   prompt: string,
   signal: AbortSignal | undefined,
-  options: { temperature: number; schema: unknown; stageId: string },
+  options: ModelJsonCallOptions & { readonly stageId: string },
 ): Promise<TrizModelCallOutcome> {
   let raw: string
   try {

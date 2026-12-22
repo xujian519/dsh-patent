@@ -1,7 +1,7 @@
 /** Shared boundary handling for optional PFIE review tools. */
 
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
-import { parsePfeTriples } from '@deepseek-ai/dsh-patent-core'
+import { asJsonArray, asJsonRecord, parsePfeTriples, readJsonString } from '@deepseek-ai/dsh-patent-core'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { isAbortError } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../../error.ts'
@@ -13,38 +13,21 @@ export type PfieToolRequest = {
   readonly triples: Extract<ReturnType<typeof parsePfeTriples>, { ok: true }>['value']
 }
 
-/**
- * Build the shared canonical output schema for a PFIE collection tool.
- * @param property - collection property name.
- * @returns schema with schema_version and one required JSON array.
- */
-export function pfieCollectionSchema(property: 'views'): {
+type PfieCollectionSchema<Property extends 'views' | 'candidates'> = {
   readonly type: 'object'
   readonly additionalProperties: false
-  readonly properties: {
-    readonly schema_version: { readonly type: 'integer'; readonly required: true }
-    readonly views: { readonly type: 'array'; readonly required: true; readonly items: { readonly type: 'json' } }
-  }
+  readonly properties: { readonly schema_version: { readonly type: 'integer'; readonly required: true } }
+    & Record<Property, { readonly type: 'array'; readonly required: true; readonly items: { readonly type: 'json' } }>
 }
+
 /**
  * Build the shared canonical output schema for a PFIE collection tool.
  * @param property - collection property name.
  * @returns schema with schema_version and one required JSON array.
  */
-export function pfieCollectionSchema(property: 'candidates'): {
-  readonly type: 'object'
-  readonly additionalProperties: false
-  readonly properties: {
-    readonly schema_version: { readonly type: 'integer'; readonly required: true }
-    readonly candidates: { readonly type: 'array'; readonly required: true; readonly items: { readonly type: 'json' } }
-  }
-}
-/**
- * Build the shared canonical output schema for a PFIE collection tool.
- * @param property - collection property name.
- * @returns schema with schema_version and one required JSON array.
- */
-export function pfieCollectionSchema(property: 'views' | 'candidates') {
+export function pfieCollectionSchema<Property extends 'views' | 'candidates'>(
+  property: Property,
+): PfieCollectionSchema<Property> {
   return {
     type: 'object' as const,
     additionalProperties: false,
@@ -52,7 +35,31 @@ export function pfieCollectionSchema(property: 'views' | 'candidates') {
       schema_version: { type: 'integer' as const, required: true },
       [property]: { type: 'array' as const, required: true, items: { type: 'json' as const } },
     },
-  } as const
+  } as PfieCollectionSchema<Property>
+}
+
+/**
+ * Read string items from a rendered JSON array, dropping non-string entries.
+ * @param value - rendered JSON array value.
+ * @returns valid string entries in source order.
+ */
+export function readPfieStringArray(value: unknown): string[] {
+  return asJsonArray(value)
+    .map(item => readJsonString(item))
+    .filter((item): item is string => item !== undefined)
+}
+
+/**
+ * Read the verbatim quote from each rendered support entry.
+ * @param value - rendered support array.
+ * @returns available quote texts in source order.
+ */
+export function readPfieQuoteTexts(value: unknown): string[] {
+  return asJsonArray(value).flatMap((entry) => {
+    const quote = asJsonRecord(entry)
+    const text = quote === undefined ? undefined : readJsonString(quote['quote'])
+    return text === undefined ? [] : [text]
+  })
 }
 
 /**
@@ -88,16 +95,19 @@ export function preparePfieToolRequest(
  * @param exec - tool execution context.
  * @param tool - stable tool name for error context.
  * @param request - model request to execute.
- * @returns the request outcome when it is not cancelled.
- * @throws {PatentToolError} when the model aborts without caller cancellation.
+ * @returns the successful model outcome.
+ * @throws {PatentToolError} when the model aborts without caller cancellation or returns a failure outcome.
  */
-export async function runPfieModelRequest<T>(
+export async function runPfieModelRequest<
+  T extends { readonly ok: true } | { readonly ok: false; readonly message: string },
+>(
   exec: Pick<ToolRunContext, 'signal'>,
   tool: string,
   request: () => Promise<T>,
-): Promise<T> {
+): Promise<Extract<T, { readonly ok: true }>> {
+  let outcome: T
   try {
-    return await request()
+    outcome = await request()
   } catch (error) {
     if (exec.signal.aborted) throw error
     if (isAbortError(error)) {
@@ -105,4 +115,8 @@ export async function runPfieModelRequest<T>(
     }
     throw error
   }
+  if (!outcome.ok) {
+    throw new PatentToolError('tool_execution_failed', outcome.message, { tool })
+  }
+  return outcome as Extract<T, { readonly ok: true }>
 }

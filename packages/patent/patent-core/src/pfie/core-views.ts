@@ -5,12 +5,11 @@
 
 import { asRecord } from '@deepseek-ai/dsh-value'
 import { readPfeHierarchy } from '../atoms/handlers/builtin/extract-merge.ts'
-import { tryParseJson } from '../llm-json.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests, isPfeVersionCurrent } from './digest.ts'
 import { readStringArray, readText, type PfeParseResult } from './model.ts'
-import { collectPfeModelText } from './model-call.ts'
+import { collectPfeModelObject } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import type { PFETriple, PfeCoreField, PfeCoreView } from './types.ts'
 
@@ -225,13 +224,11 @@ export async function requestPfeCoreViews(
   sourceText: string,
   options: { readonly signal?: AbortSignal; readonly temperature?: number } = {},
 ): Promise<PfeCoreViewsOutcome> {
-  const call = await collectPfeModelText(port, buildCorePrompt(triples, sourceText), options.signal, {
+  const call = await collectPfeModelObject(port, buildCorePrompt(triples, sourceText), options.signal, {
     temperature: options.temperature ?? 0.1,
     schema: CORE_SCHEMA,
   })
   if (!call.ok) return call
-  const parsed = tryParseJson(call.raw)
-  if (parsed === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
-  const built = buildPfeCoreViews(parsed, triples, sourceText)
+  const built = buildPfeCoreViews(call.value, triples, sourceText)
   return built.ok ? { ok: true, views: built.views } : { ok: false, message: built.reason }
 }

@@ -4,12 +4,11 @@
  */
 
 import { asRecord } from '@deepseek-ai/dsh-value'
-import { tryParseJson } from '../llm-json.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests } from './digest.ts'
 import { readStringArray, readText } from './model.ts'
-import { collectPfeModelText } from './model-call.ts'
+import { collectPfeModelObject } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
   PFE_CANDIDATE_OPERATORS,
@@ -197,14 +196,12 @@ export async function requestPfieCandidates(
   if (!triples.some(item => item.id === options.sourceUnitId)) {
     return { ok: false, message: `探索来源节点不存在：${options.sourceUnitId}` }
   }
-  const call = await collectPfeModelText(port, buildCandidatePrompt(triples, sourceText, options), options.signal, {
+  const call = await collectPfeModelObject(port, buildCandidatePrompt(triples, sourceText, options), options.signal, {
     temperature: options.temperature ?? 0.2,
     schema: CANDIDATE_SCHEMA,
   })
   if (!call.ok) return call
-  const parsed = tryParseJson(call.raw)
-  if (parsed === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
-  const built = buildPfieCandidates(parsed, triples, sourceText)
+  const built = buildPfieCandidates(call.value, triples, sourceText)
   if (!built.ok) return { ok: false, message: built.reason }
   if (built.candidates.some(item => item.sourceUnitId !== options.sourceUnitId)) {
     return { ok: false, message: '候选没有全部指向本次选定的 PFIE 节点' }

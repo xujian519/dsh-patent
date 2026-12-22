@@ -4,29 +4,28 @@
  */
 
 import { isAbortError } from '@deepseek-ai/dsh-value'
-import { collectPortText } from '../model-port.ts'
+import { tryParseJson } from '../llm-json.ts'
+import { collectPortText, type ModelJsonCallOptions, type ModelJsonCallResult } from '../model-port.ts'
 import type { PatentModelPort } from '../types.ts'
 
-/** PFIE 旁路模型调用结果。 */
-export type PfeModelCallResult =
-  | { readonly ok: true; readonly raw: string }
-  | { readonly ok: false; readonly message: string }
+/** PFIE 旁路模型返回的 JSON 对象。 */
+export type PfeModelObjectResult = ModelJsonCallResult
 
 /**
- * 调用 PFIE 旁路模型，并保留调用方取消原因供工具运行时分类。
+ * 调用 PFIE 旁路模型并解析顶层 JSON 对象。
  * @param port - 专利域模型端口。
  * @param prompt - 完整提示词。
  * @param signal - 可选取消信号。
  * @param options - 温度和结构化输出 schema。
- * @returns 模型原文，或模型失败说明。
+ * @returns 解析后的 JSON 对象，或模型与解析失败说明。
  * @throws 调用方取消时原样抛出取消原因或 AbortError。
  */
-export async function collectPfeModelText(
+export async function collectPfeModelObject(
   port: PatentModelPort,
   prompt: string,
   signal: AbortSignal | undefined,
-  options: { readonly temperature: number; readonly schema: unknown },
-): Promise<PfeModelCallResult> {
+  options: ModelJsonCallOptions,
+): Promise<PfeModelObjectResult> {
   let raw: string
   try {
     raw = await collectPortText(port, prompt, signal, options)
@@ -37,5 +36,7 @@ export async function collectPfeModelText(
     return { ok: false, message: `模型调用失败：${message}` }
   }
   if (signal?.aborted === true) throw signal.reason
-  return { ok: true, raw }
+  const value = tryParseJson(raw)
+  if (value === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
+  return { ok: true, value }
 }

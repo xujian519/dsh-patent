@@ -4,15 +4,14 @@
  */
 
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
-import {
-  asJsonArray,
-  asJsonRecord,
-  readJsonString,
-  requestPfieCandidates,
-} from '@deepseek-ai/dsh-patent-core'
+import { requestPfieCandidates } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { PatentToolError } from '../error.ts'
-import { pfieCollectionSchema, preparePfieToolRequest, runPfieModelRequest } from './internal/pfie-tool.ts'
+import {
+  pfieCollectionSchema,
+  preparePfieToolRequest,
+  runPfieModelRequest,
+} from './internal/pfie-tool.ts'
+import { renderPfieExplore } from './internal/pfie-render.ts'
 
 /** 探索工具依赖。 */
 export type PfieExploreToolDeps = { model?: PatentModelPort }
@@ -29,37 +28,6 @@ export type PfieExploreToolInput = {
 export type PfieExploreToolOutput = {
   schema_version: number
   candidates: Array<Record<string, unknown>>
-}
-
-function render(value: Record<string, unknown>): string {
-  const candidates = asJsonArray(value['candidates'])
-  const lines = [
-    `pfie_explore：${candidates.length} 条候选，状态均为 pending-inventor-confirmation。`,
-    '候选与事实层隔离，发明人确认前不得写入 pfe_triples、权利要求策略或说明书。',
-  ]
-  for (const raw of candidates) {
-    const candidate = asJsonRecord(raw)
-    if (candidate === undefined) continue
-    const features = asJsonArray(candidate['features']).map(item => readJsonString(item)).filter((item): item is string => item !== undefined)
-    const effects = asJsonArray(candidate['effects']).map(item => readJsonString(item)).filter((item): item is string => item !== undefined)
-    lines.push(
-      '',
-      `## ${readJsonString(candidate['id']) ?? ''} · ${readJsonString(candidate['operator']) ?? ''} · 来源 ${readJsonString(candidate['sourceUnitId']) ?? ''}`,
-      `- 理由：${readJsonString(candidate['rationale']) ?? ''}`,
-      ...(readJsonString(candidate['problem']) === undefined ? [] : [`- 问题：${readJsonString(candidate['problem'])}`]),
-      ...(readJsonString(candidate['insight']) === undefined ? [] : [`- 发明认知：${readJsonString(candidate['insight'])}`]),
-      ...(features.length === 0 ? [] : [`- 候选特征：${features.join('；')}`]),
-      ...(effects.length === 0 ? [] : [`- 候选效果：${effects.join('；')}`]),
-    )
-    const supports = asJsonArray(candidate['support'])
-    if (supports.length === 0) lines.push('- 原文支持：无（属于模型建议）')
-    for (const support of supports) {
-      const quote = asJsonRecord(support)
-      const text = quote === undefined ? undefined : readJsonString(quote['quote'])
-      if (text !== undefined) lines.push(`- 原文支持：${text}`)
-    }
-  }
-  return lines.join('\n')
 }
 
 /**
@@ -84,7 +52,7 @@ export function createPfieExploreTool(deps: PfieExploreToolDeps = {}): ToolDefin
     },
     output: {
       schema: pfieCollectionSchema('candidates'),
-      render: (_args, value) => [{ type: 'text', text: render(value) }],
+      render: (_args, value) => [{ type: 'text', text: renderPfieExplore(value) }],
     },
     async execute(args, exec) {
       const request = preparePfieToolRequest('pfie_explore', args.text, args.pfe_triples, exec, deps.model)
@@ -95,9 +63,6 @@ export function createPfieExploreTool(deps: PfieExploreToolDeps = {}): ToolDefin
           signal: exec.signal,
         })
       ))
-      if (!outcome.ok) {
-        throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'pfie_explore' })
-      }
       return {
         schema_version: 1,
         candidates: outcome.candidates.map(candidate => ({

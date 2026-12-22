@@ -17,13 +17,18 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/matter-log-append
  */
 
+import { createHash } from 'node:crypto'
 import { appendFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import { PatentCaseProtocolError, type Digest, type PatentCaseProjection } from '@deepseek-ai/dsh-patent-case/protocol'
+import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
+import type { ResolvedManagedToolAccess } from '../managed-scope.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 
 /** The case-relative name of the append-only event log this tool owns. */
@@ -317,6 +322,348 @@ export function renderMatterEntry(request: MatterLogRequest, now: Date): string 
     + `${FIELD_SEP}${request.approver ?? NONE}${FIELD_SEP}${changes}`
 }
 
+/** Domain record kind storing immutable managed matter events. */
+export const MANAGED_MATTER_EVENT_KIND = 'patent.matter.event'
+
+/** Immutable managed event body projected into the rebuildable matter-log view. */
+export interface ManagedMatterEventBody {
+  /** Event payload schema version. */
+  readonly schemaVersion: 1
+  /** Deterministic event identity for one matter operation. */
+  readonly eventId: string
+  /** Case operation that produced the event. */
+  readonly operationId: string
+  /** Event action. */
+  readonly action: MatterAction
+  /** Case-relative artifact paths shown in the derived log view. */
+  readonly artifacts: readonly string[]
+  /** Stable committed revision references for those artifacts. */
+  readonly artifactRefs: readonly string[]
+  /** Case-relative paths superseded by this event. */
+  readonly supersedes: readonly string[]
+  /** Change summary recorded for the event. */
+  readonly changes: string
+  /** Approver, when recorded. */
+  readonly approver?: string
+  /** Optional note. */
+  readonly note?: string
+}
+
+/** One valid managed matter event read from a case projection. */
+export interface ManagedMatterEventRecord {
+  /** Immutable record digest. */
+  readonly recordId: Digest
+  /** Record creation timestamp. */
+  readonly createdAt: string
+  /** Parsed event body. */
+  readonly body: ManagedMatterEventBody
+}
+
+const MANAGED_MATTER_LOG_PRODUCER = {
+  id: 'patent-tools',
+  version: '0.3.0',
+  actorName: 'patent-tools',
+} as const
+
+const MATTER_ACTION_SET: ReadonlySet<string> = new Set(MATTER_ACTIONS)
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readStringArray(value: unknown, field: string): readonly string[] {
+  if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `受管留档事件 ${field} 必须为字符串数组`)
+  }
+  return [...value]
+}
+
+/**
+ * Validate one stored managed matter event body.
+ * @param value - Parsed domain record body.
+ * @param recordId - Immutable record digest used in diagnostics.
+ * @returns Validated managed event body.
+ */
+export function parseManagedMatterEventBody(value: unknown, recordId: string): ManagedMatterEventBody {
+  if (!isRecord(value) || value['schemaVersion'] !== 1) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `受管留档事件 ${recordId} 的正文格式无效`)
+  }
+  const action = value['action']
+  if (typeof action !== 'string' || !MATTER_ACTION_SET.has(action)) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `受管留档事件 ${recordId} 的 action 无效`)
+  }
+  const eventId = value['eventId']
+  const operationId = value['operationId']
+  const changes = value['changes']
+  if (typeof eventId !== 'string' || typeof operationId !== 'string' || typeof changes !== 'string') {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `受管留档事件 ${recordId} 缺少必要字段`)
+  }
+  const approver = value['approver']
+  const note = value['note']
+  if ((approver !== undefined && typeof approver !== 'string')
+    || (note !== undefined && typeof note !== 'string')) {
+    throw new PatentCaseProtocolError('RECORD_INVALID', `受管留档事件 ${recordId} 的可选字段类型无效`)
+  }
+  return {
+    schemaVersion: 1,
+    eventId,
+    operationId,
+    action: action as MatterAction,
+    artifacts: readStringArray(value['artifacts'], 'artifacts'),
+    artifactRefs: readStringArray(value['artifactRefs'], 'artifactRefs'),
+    supersedes: readStringArray(value['supersedes'], 'supersedes'),
+    changes,
+    ...(approver === undefined ? {} : { approver }),
+    ...(note === undefined ? {} : { note }),
+  }
+}
+
+/**
+ * Extract valid managed matter events from one projection in deterministic order.
+ * @param projection - Case projection whose valid domain records are read.
+ * @returns Managed events sorted by creation time and immutable record digest.
+ */
+export function managedMatterEvents(projection: PatentCaseProjection): ManagedMatterEventRecord[] {
+  const events: ManagedMatterEventRecord[] = []
+  for (const state of projection.records) {
+    if (state.kind !== MANAGED_MATTER_EVENT_KIND) continue
+    if (state.status !== 'valid') {
+      throw new PatentCaseProtocolError('RECORD_INVALID', `受管留档事件 ${state.id} 不可用：${state.message}`)
+    }
+    events.push({
+      recordId: state.id as Digest,
+      createdAt: state.record.createdAt,
+      body: parseManagedMatterEventBody(state.record.body, state.id),
+    })
+  }
+  return events.sort((left, right) =>
+    left.createdAt.localeCompare(right.createdAt)
+    || String(left.recordId).localeCompare(String(right.recordId)))
+}
+
+/**
+ * Render managed events as the rebuildable `_matter-log.md` view.
+ * @param events - Managed events in deterministic order.
+ * @returns Complete log view text.
+ */
+export function renderManagedMatterLog(events: readonly ManagedMatterEventRecord[]): string {
+  return events.map((event) => {
+    const { action, artifacts, changes, supersedes, approver, note } = event.body
+    return `${renderMatterEntry({
+      action,
+      artifacts: [...artifacts],
+      changes,
+      supersedes: [...supersedes],
+      ...(approver === undefined ? {} : { approver }),
+      ...(note === undefined ? {} : { note }),
+    }, new Date(event.createdAt))}\n`
+  }).join('')
+}
+
+function managedEventId(operationId: string, matterId: string): string {
+  const digest = createHash('sha256').update(`${matterId}\u0000${operationId}`, 'utf8').digest('hex')
+  return `matter_event_${digest.slice(0, 32)}`
+}
+
+function managedCasePath(workspaceRoot: string, path: string): string {
+  const normalized = toCasePath(workspaceRoot, path)
+  if (isAbsolute(normalized) || normalized === '..'
+    || normalized.startsWith('../') || normalized.startsWith('..\\')) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `${path} 不在受管案件工作目录内：受管留档只登记本案件工作区中的已提交文件。`,
+      { tool: 'matter_log_append' },
+    )
+  }
+  return normalized
+}
+
+/** One materialized committed file binding used by managed event validation. */
+export interface ManagedMaterializedBinding {
+  readonly resourceId: string
+  readonly revisionId: string
+  readonly relativePath: string
+}
+
+function materializedBindings(
+  patentCase: ResolvedManagedToolAccess['patentCase'],
+  workspaceRoot: string,
+  matterId: ResolvedManagedToolAccess['scope']['matterId'],
+): Promise<ManagedMaterializedBinding[]> {
+  return patentCase.readCaseMaterializations(workspaceRoot, matterId, {
+    capabilities: [...APPLICATION_CASE_CAPABILITIES],
+  }).then(view => view.bindings
+    .filter(binding => binding.state === 'materialized')
+    .map(binding => ({
+      resourceId: String(binding.binding.resourceId),
+      revisionId: String(binding.binding.revisionId),
+      relativePath: toCasePath(workspaceRoot, binding.binding.relativePath),
+    })))
+}
+
+/**
+ * Test whether a materialized revision was published in a ready commit that references a candidate.
+ * @param projection - Case projection containing commits and candidates.
+ * @param binding - Materialized resource revision to match.
+ * @returns True when a ready commit references both the revision and a valid candidate.
+ */
+export function hasCommittedCandidate(
+  projection: PatentCaseProjection,
+  binding: ManagedMaterializedBinding,
+): boolean {
+  const readyCommits = new Set(projection.commits
+    .filter(commit => commit.status === 'ready')
+    .map(commit => String(commit.recordId)))
+  const validCandidateRefs = new Set<string>()
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.candidate') continue
+    validCandidateRefs.add(state.id)
+  }
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    if (!readyCommits.has(state.id)) continue
+    const hasCandidate = state.record.body.recordRefs.some(ref => validCandidateRefs.has(ref))
+    if (!hasCandidate) continue
+    const hasRevision = state.record.body.revisions.some(item =>
+      String(item.resourceId) === binding.resourceId && String(item.revisionId) === binding.revisionId)
+    if (hasRevision) return true
+  }
+  return false
+}
+
+function managedMatterLogDefects(
+  projection: PatentCaseProjection,
+  bindings: ReadonlyMap<string, ManagedMaterializedBinding>,
+  request: MatterLogRequest,
+): MatterLogDefect[] {
+  const defects: MatterLogDefect[] = []
+  for (const path of request.artifacts) {
+    const binding = bindings.get(path)
+    if (binding === undefined) {
+      defects.push({
+        rule: 'artifact_not_committed',
+        message: `${path} 不是当前案件已提交且与物化文件一致的内容：受管日志只登记已提交事实。`,
+      })
+      continue
+    }
+    if (request.action === '交付' && !hasCommittedCandidate(projection, binding)) {
+      defects.push({
+        rule: 'delivery_not_committed',
+        message: `${path} 对应的资源版本尚未随已就绪候选提交：产物成为已提交事件后才能登记交付。`,
+      })
+    }
+  }
+  return defects
+}
+
+async function executeManagedMatterLogAppend(
+  access: ResolvedManagedToolAccess,
+  args: {
+    readonly case_dir: string
+    readonly action: MatterAction
+    readonly artifacts: readonly string[]
+    readonly changes: string
+    readonly supersedes?: readonly string[]
+    readonly approver?: string
+    readonly note?: string
+  },
+): Promise<MatterLogAppendResult> {
+  const { patentCase, scope } = access
+  const workspaceRoot = scope.workspaceRoot
+  const matterId = scope.matterId
+  const readOptions = { capabilities: [...APPLICATION_CASE_CAPABILITIES] }
+  const artifacts = args.artifacts.map(path => managedCasePath(workspaceRoot, path))
+  const supersedes = args.supersedes?.map(path => managedCasePath(workspaceRoot, path))
+  const request: MatterLogRequest = {
+    action: args.action,
+    artifacts,
+    changes: args.changes,
+    ...(supersedes === undefined ? {} : { supersedes }),
+    ...(args.approver === undefined ? {} : { approver: args.approver }),
+    ...(args.note === undefined ? {} : { note: args.note }),
+  }
+  const logPath = join(workspaceRoot, MATTER_LOG_FILE)
+  const writer = createCaseHostWriter(patentCase)
+  return writer.withCaseWriteTransaction(scope.context, workspaceRoot, async () => {
+    await access.ensureCurrent()
+    const projection = await patentCase.readCaseProjection(workspaceRoot, matterId, readOptions)
+    const existingEvents = managedMatterEvents(projection)
+    const replay = existingEvents.find(event => event.body.operationId === String(scope.context.operationId))
+    if (replay !== undefined) {
+      const superseded = replay.body.supersedes
+      return {
+        logPath,
+        entry: renderMatterEntry({
+          action: replay.body.action,
+          artifacts: [...replay.body.artifacts],
+          changes: replay.body.changes,
+          supersedes: [...replay.body.supersedes],
+          ...(replay.body.approver === undefined ? {} : { approver: replay.body.approver }),
+          ...(replay.body.note === undefined ? {} : { note: replay.body.note }),
+        }, new Date(replay.createdAt)),
+        priorEntries: existingEvents.findIndex(event => event.recordId === replay.recordId),
+        ...(superseded.length === 0 ? {} : { superseded: [...superseded] }),
+      }
+    }
+    const materialized = await materializedBindings(patentCase, workspaceRoot, matterId)
+    const byPath = new Map(materialized.map(binding => [binding.relativePath, binding]))
+    const existingLog = renderManagedMatterLog(existingEvents)
+    const defects = [
+      ...matterLogDefects(existingLog, request, path => existsSync(resolve(workspaceRoot, path))),
+      ...managedMatterLogDefects(projection, byPath, request),
+    ]
+    if (defects.length > 0) {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        ['留档被拒（条目未写入）：', ...defects.map(defect => `- [${defect.rule}] ${defect.message}`)].join('\n'),
+        { tool: 'matter_log_append', defects },
+      )
+    }
+    const artifactRefs = artifacts.map((path) => {
+      const binding = byPath.get(path) as ManagedMaterializedBinding
+      return `${binding.resourceId}@${binding.revisionId}`
+    })
+    const createdAt = new Date().toISOString()
+    const entry = renderMatterEntry(request, new Date(createdAt))
+    await writer.putCaseRecord(scope.context, workspaceRoot, {
+      schemaVersion: 1,
+      kind: MANAGED_MATTER_EVENT_KIND,
+      createdAt,
+      producer: {
+        kind: 'service',
+        id: MANAGED_MATTER_LOG_PRODUCER.id,
+        version: MANAGED_MATTER_LOG_PRODUCER.version,
+        actorName: MANAGED_MATTER_LOG_PRODUCER.actorName,
+        actorId: scope.context.principal.actorId,
+        deviceId: scope.context.principal.deviceId,
+      },
+      body: {
+        schemaVersion: 1,
+        eventId: managedEventId(String(scope.context.operationId), String(matterId)),
+        operationId: String(scope.context.operationId),
+        action: request.action,
+        artifacts: [...request.artifacts],
+        artifactRefs,
+        supersedes: [...(request.supersedes ?? [])],
+        changes: request.changes,
+        ...(request.approver === undefined ? {} : { approver: request.approver }),
+        ...(request.note === undefined ? {} : { note: request.note }),
+      },
+    }, readOptions)
+    const after = await patentCase.readCaseProjection(workspaceRoot, matterId, readOptions)
+    const view = renderManagedMatterLog(managedMatterEvents(after))
+    await writeFileAtomic(logPath, view, { mode: 0o644 })
+    return {
+      logPath,
+      entry,
+      priorEntries: existingEvents.length,
+      ...(request.supersedes === undefined || request.supersedes.length === 0
+        ? {}
+        : { superseded: [...request.supersedes] }),
+    }
+  })
+}
+
 /** Render the append result into model-facing prose. */
 function renderMatterLogAppend(value: MatterLogAppendResult): string {
   const lines = [
@@ -338,7 +685,9 @@ const DESCRIPTION = [
   '- 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行',
   '- 条目只追加，既有行不改写；每条同时记本地时间与 UTC',
   '',
-  '用法：出件前调用 matter_log_append({case_dir, action, artifacts, changes, supersedes?, approver?})。交付前置门禁要求本会话成功留档过，才允许 render_patent_document / build_patent_filing。',
+  '用法：未接管案件在出件前调用 matter_log_append({case_dir, action, artifacts, changes, supersedes?, approver?})；交付前置门禁要求本会话成功留档过，才允许 render_patent_document / build_patent_filing。',
+  '',
+  '受管案件改用已提交事实与输入绑定校验记录控制门禁，本工具不再是交付门票：候选被采纳并提交后调用它以登记已核实事件。artifacts 必须对应已提交且物化一致的文件；action=交付 还要求这些版本已随就绪候选提交。工具写入不可变事件记录并重建 _matter-log.md 视图。',
 ].join('\n')
 
 /**
@@ -362,7 +711,13 @@ export function toCasePath(caseDir: string, path: string): string {
  * @param options - optional cwd resolver for relative case paths.
  * @returns a registry-ready tool definition.
  */
-export function createMatterLogAppendTool(options: { readonly resolveCwd?: ToolCwdResolver } = {}): ToolDefinition {
+export function createMatterLogAppendTool(options: {
+  readonly resolveCwd?: ToolCwdResolver
+  readonly resolveManagedAccess?: (
+    exec: ToolRunContext,
+    args: Omit<MatterLogRequest, 'supersedes'> & { readonly case_dir: string; readonly supersedes?: readonly string[] },
+  ) => Promise<ResolvedManagedToolAccess | undefined>
+} = {}): ToolDefinition {
   return defineTool({
     name: 'matter_log_append',
     description: DESCRIPTION,
@@ -389,6 +744,8 @@ export function createMatterLogAppendTool(options: { readonly resolveCwd?: ToolC
       render: (_args, value) => [{ type: 'text', text: renderMatterLogAppend(value) }],
     },
     async execute(args, exec) {
+      const managed = await options.resolveManagedAccess?.(exec, args)
+      if (managed !== undefined) return executeManagedMatterLogAppend(managed, args)
       const base = await callCwd(options, exec)
       const caseDir = resolve(base, args.case_dir)
       const logPath = join(caseDir, MATTER_LOG_FILE)

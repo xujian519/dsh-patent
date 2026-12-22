@@ -407,6 +407,9 @@ flowchart LR
   svc_patentCase["ctx.patentCase<br/>Portable patent-case protocol"]
   pkg_patent_case_policy["patent-case-policy"]
   svc_patentCasePolicy["ctx.patentCasePolicy<br/>Managed patent-case policy"]
+  pkg_patent_writing["patent-writing"]
+  svc_patentWriting["ctx.patentWriting<br/>Managed patent-writing host service"]
+  pkg_client_ui_patent_writing["client-ui-patent-writing"]
   pkg_patent_knowledge["patent-knowledge"]
   svc_patentKnowledge["ctx.patentKnowledge<br/>knowledge.db query seam"]
   pkg_patent_workflow["patent-workflow"]
@@ -557,6 +560,7 @@ flowchart LR
   pkg_patent_teams --> svc_patentTeams
   pkg_patent_workbench --> svc_patentWorkbench
   pkg_patent_workflow --> svc_patentWorkflow
+  pkg_patent_writing --> svc_patentWriting
   pkg_permission_presets --> svc_permissionPresets
   pkg_plan_mode --> svc_planMode
   pkg_plugin_manager --> svc_pluginManager
@@ -738,6 +742,7 @@ flowchart LR
   svc_patentKnowledge --> pkg_patent_tools
   svc_patentWorkbench --> pkg_client_ui_patent_workbench
   svc_patentWorkflow --> pkg_patent_tools
+  svc_patentWriting --> pkg_client_ui_patent_writing
   svc_pluginManager --> pkg_plugin_manager
   svc_pluginMarket --> pkg_client_ui_plugin_market
   svc_pluginMarket --> pkg_plugin_market
@@ -1011,6 +1016,7 @@ flowchart LR
 | `ctx.patentData` | `seam` | [`patent-data`](../packages/patent/patent-data) | [`patent-data`](../packages/patent/patent-data) | [`patent-tools`](../packages/patent/patent-tools) | - | nuo-patent 号族映射与检索、ego-browser 与 CNIPR 通道的服务定义与提供方；patent-tools 经它取检索 provider 与 CNIPR 通道。 |
 | `ctx.patentCase` | `core` | [`patent-case`](../packages/patent/patent-case) | - | - | - | 负责不可变案件记录、内容、提交、资源分支与决定的规范编码、准确完整性校验和确定性投影；不提供文件存储或同步传输。 |
 | `ctx.patentCasePolicy` | `core` | [`patent-case-policy`](../packages/patent/patent-case-policy) | - | [`patent-tools`](../packages/patent/patent-tools) | - | 将 Session 绑定到受管案件，并执行最终模型请求准入、适配工具授权、网络限制和工作目录模式写入屏障。 |
+| `ctx.patentWriting` | `service` | [`patent-writing`](../packages/patent/patent-writing) | - | [`client-ui-patent-writing`](../packages/client/ui-patent-writing) | - | 读取已提交撰写文稿与 PDF 材料，确定性分析纯 UTF-8 文本，并经 ctx.patentCase 暂存文稿新建或保存候选，不发布提交或可读文件。 |
 | `ctx.patentKnowledge` | `seam` | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-tools`](../packages/patent/patent-tools) | - | 已安装 knowledge.db 上判例、法规、指南、wiki 卡片与知识图谱查询的服务定义与提供方；patent-tools 的知识类工具全部经它读取。 |
 | `ctx.patentWorkflow` | `seam` | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-tools`](../packages/patent/patent-tools) | - | workflow manifest、flexible-plan 层与 plantask HITL 状态机的服务定义与执行器；patent-tools 经它运行 manifest，构造函数注册 patent-core 内置原子。 |
 | `ctx.patentWorkbench` | `service` | [`patent-workbench`](../packages/patent/patent-workbench) | - | [`client-ui-patent-workbench`](../packages/client/ui-patent-workbench) | - | 以单个 Typert Remote 命名空间发布案件、受管项目、不可变图面与受限修订操作；共享兼容读取与显式项目读取保持分离，所有端点对分享查看者均为 owner-only。 |

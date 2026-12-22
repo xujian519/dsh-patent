@@ -485,6 +485,10 @@
     - id: ui-patent-workbench
       name: '@deepseek-ai/dsh-client-ui-patent-workbench'
 
+    # Read-only patent writing workbench conversation view.
+    - id: ui-patent-writing
+      name: '@deepseek-ai/dsh-client-ui-patent-writing'
+
     - id: deliverable-file-references
       name: '@deepseek-ai/dsh-deliverable-file-references'
 

@@ -3,19 +3,30 @@
  * @module @deepseek-ai/dsh-patent-filing/tool/build-patent-filing
  */
 
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'
 import { FILING_REVIEW_REPORT_SCHEMA, SPEC_DRAFT_SCHEMA, renderFilingReviewReport, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
-import type { FilingBuildResult, FilingVerifyResult, FigureEvidenceSummary, FigurePlacementMetric } from '../types.ts'
+import type {
+  DeliveryProfile,
+  FilingBuildResult,
+  FilingVerifyResult,
+  FigureEvidenceSummary,
+  FigurePlacementMetric,
+} from '../types.ts'
+import type { PatentFilingManagedHost } from '../managed-host.ts'
+import { PatentFilingError } from '../types.ts'
 import { buildFiling } from '../filing/engine.ts'
 import type { BuildEngineOptions } from '../filing/engine.ts'
 import { contentFromDraft } from '../filing/fromDraft.ts'
-import { SECTION_TALLY_SCHEMA, VERIFY_RESULT_SCHEMA } from './schemas.ts'
+import { composeManagedFilingReview } from '../filing/managed-review.ts'
+import type { ManagedFilingReviewOptions, ManagedFilingReviewResult } from '../filing/managed-review.ts'
+import { MANAGED_VERIFY_RESULT_SCHEMA, SECTION_TALLY_SCHEMA, VERIFY_RESULT_SCHEMA } from './schemas.ts'
 
 const DESCRIPTION = [
   '把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。',
-  '草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。',
+  '草案走 draft 参数（非受管调用必填），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：非受管调用传 content 会被参数校验以「missing required property draft」拒绝。',
+  '受管案件会话中的调用不传 draft：草案从绑定案件的已提交 patent.filing.draft 资源版本读取，默认使用唯一当前头，也可用 draft_resource_id 与 draft_revision_id 锁定已提交的历史版本。受管调用支持 review 与 formal：review 生成待确认稿候选项，formal 强制正式预检与附图证据并通过作用域校验 filing_review_ref、signing_receipt_ref 与交付记录；两者都把 DOCX 与交付记录写入案件不可变对象并登记校验与候选。受管调用不接受内联 draft、outputDir、delivery_pdf 或 figure_number，草案 figureFiles 必须引用 drawing_artifact@<64 位摘要>。',
   '正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。',
   '说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。',
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
@@ -207,46 +218,107 @@ const FILING_PREFLIGHT_SCHEMA = {
   },
 } as const
 
-/** 输出 canonical 值的 JSON schema。 */
+const RESULT_COMMON_SCHEMA_PROPERTIES = {
+  deliveryProfile: { type: 'string', required: true, enum: ['review', 'formal'] },
+  draftDigest: { type: 'string' },
+  signingReceiptRef: { type: 'string' },
+  pendingBibliographic: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        field: { type: 'string', required: true },
+        value: { type: 'string', required: true },
+      },
+    },
+  },
+  figures: { type: 'array', required: true, items: { type: 'string' } },
+  sections: { type: 'array', required: true, items: SECTION_TALLY_SCHEMA },
+  numberingTotal: { type: 'number', required: true },
+  upstreamNumberingSeen: { type: 'number', required: true },
+  templateStyle: { ...TEMPLATE_STYLE_SCHEMA, required: true },
+  templateFingerprint: { type: 'string', required: true },
+  warnings: { type: 'array', required: true, items: { type: 'string' } },
+  figureMetrics: { type: 'array', items: FIGURE_METRIC_SCHEMA },
+  figureEvidence: FIGURE_EVIDENCE_SCHEMA,
+  figureEvidenceSummaries: { type: 'array', items: FIGURE_EVIDENCE_SCHEMA },
+  figureDeliveryManifestSha256: { type: 'string' },
+  engineVersion: { type: 'string' },
+  pdfSha256: { type: 'string' },
+  filingPreflight: FILING_PREFLIGHT_SCHEMA,
+  filingReview: FILING_REVIEW_REPORT_SCHEMA,
+} as const
+
+/** 输出 canonical 值的 JSON schema（非受管调用）。 */
 const RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
     docxPath: { type: 'string', required: true },
-    deliveryProfile: { type: 'string', required: true, enum: ['review', 'formal'] },
+    ...RESULT_COMMON_SCHEMA_PROPERTIES,
     deliveryManifestPath: { type: 'string', required: true },
-    draftDigest: { type: 'string' },
-    signingReceiptRef: { type: 'string' },
-    pendingBibliographic: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          field: { type: 'string', required: true },
-          value: { type: 'string', required: true },
-        },
-      },
-    },
-    figures: { type: 'array', required: true, items: { type: 'string' } },
-    sections: { type: 'array', required: true, items: SECTION_TALLY_SCHEMA },
-    numberingTotal: { type: 'number', required: true },
-    upstreamNumberingSeen: { type: 'number', required: true },
-    templateStyle: { ...TEMPLATE_STYLE_SCHEMA, required: true },
-    templateFingerprint: { type: 'string', required: true },
-    warnings: { type: 'array', required: true, items: { type: 'string' } },
-    figureMetrics: { type: 'array', items: FIGURE_METRIC_SCHEMA },
-    figureEvidence: FIGURE_EVIDENCE_SCHEMA,
-    figureEvidenceSummaries: { type: 'array', items: FIGURE_EVIDENCE_SCHEMA },
     figureDeliveryRef: { type: 'string' },
     figureDeliveryRefs: { type: 'array', items: { type: 'string' } },
-    figureDeliveryManifestSha256: { type: 'string' },
-    engineVersion: { type: 'string' },
-    pdfSha256: { type: 'string' },
-    filingPreflight: FILING_PREFLIGHT_SCHEMA,
-    filingReview: FILING_REVIEW_REPORT_SCHEMA,
     verification: { ...VERIFY_RESULT_SCHEMA, required: true },
   },
+} as const
+
+/** 受管成文对象摘要的 JSON schema。 */
+const MANAGED_OBJECT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    digest: { type: 'string', required: true },
+    byteLength: { type: 'integer', required: true },
+    sha256: { type: 'string', required: true },
+  },
+} as const
+
+/** 受管成文候选与校验登记的 JSON schema。 */
+const MANAGED_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    candidate: {
+      type: 'object',
+      required: true,
+      additionalProperties: false,
+      properties: {
+        status: { type: 'string', required: true, enum: ['recorded', 'replayed'] },
+        candidateId: { type: 'string', required: true },
+        candidateRecordId: { type: 'string', required: true },
+        artifactRefs: { type: 'array', required: true, items: { type: 'string' } },
+      },
+    },
+    validation: {
+      type: 'object',
+      required: true,
+      additionalProperties: false,
+      properties: {
+        recordId: { type: 'string', required: true },
+        validationId: { type: 'string', required: true },
+        restrictionGeneration: { type: 'integer', required: true },
+      },
+    },
+    docx: { ...MANAGED_OBJECT_SCHEMA, required: true },
+    manifest: { ...MANAGED_OBJECT_SCHEMA, required: true },
+    result: {
+      type: 'object',
+      required: true,
+      additionalProperties: false,
+      properties: {
+        ...RESULT_COMMON_SCHEMA_PROPERTIES,
+        figureDeliveryRef: { type: 'string' },
+        figureDeliveryRefs: { type: 'array', items: { type: 'string' } },
+        verification: { ...MANAGED_VERIFY_RESULT_SCHEMA, required: true },
+      },
+    },
+  },
+} as const
+
+const BUILD_OUTPUT_SCHEMA = {
+  oneOf: [RESULT_SCHEMA, MANAGED_OUTPUT_SCHEMA],
 } as const
 
 /** 受控草案参数。JSON 类型在 SPEC_DRAFT_SCHEMA；体例由 validateSpecDraft 补足。 */
@@ -291,26 +363,40 @@ function renderFilingPreflight(summary: NonNullable<FilingBuildResult['filingPre
   return `正式提交预检：${status} · draft ${summary.draftDigest.slice(0, 23)}…`
 }
 
-/**
- * 把成文结果渲染为模型可读文本。
- * @param value - 成文结果。
- * @returns 多行路径 + 体例实测 + 分节承载量。
- */
-export function renderBuildResult(value: FilingBuildResult): string {
-  const style = value.templateStyle
-  const pdfSuffix = value.pdfSha256 === undefined ? '' : `（PDF ${value.pdfSha256.slice(0, 16)}…）`
-  const deliveryLines: string[] = []
-  if (value.figureDeliveryRefs !== undefined) {
-    deliveryLines.push(`附图交付引用：${value.figureDeliveryRefs.join('、')}${pdfSuffix}`)
-  } else if (value.figureDeliveryRef !== undefined) {
-    deliveryLines.push(`附图交付引用：${value.figureDeliveryRef}${pdfSuffix}`)
+type RenderableVerification = Pick<FilingVerifyResult, 'passed' | 'errors' | 'info'>
+
+type RenderableFilingResult = Omit<
+  FilingBuildResult,
+  'docxPath' | 'deliveryManifestPath' | 'figures' | 'verification'
+> & {
+  readonly figures: readonly string[]
+  readonly verification: RenderableVerification
+}
+
+/** 受管成文结果渲染所需的结构字段。 */
+interface ManagedFilingRenderValue {
+  readonly candidate: {
+    readonly status: string
+    readonly candidateId: string
+    readonly candidateRecordId: string
   }
-  const profileLine = value.deliveryProfile === 'formal'
-    ? '交付档：formal（正式提交件）'
-    : '交付档：review（待确认稿，非提交件）'
-  const lines = [
-    `成品：${value.docxPath}`,
-    profileLine,
+  readonly validation: {
+    readonly validationId: string
+    readonly recordId: string
+    readonly restrictionGeneration: number
+  }
+  readonly docx: { readonly digest: string; readonly byteLength: number; readonly sha256: string }
+  readonly manifest: { readonly digest: string; readonly byteLength: number; readonly sha256: string }
+  readonly result: RenderableFilingResult
+}
+
+function renderResultBodyLines(
+  value: RenderableFilingResult,
+  middle: readonly string[],
+  footer: readonly string[],
+): string[] {
+  const style = value.templateStyle
+  return [
     ...(value.draftDigest === undefined ? [] : [`草案摘要：${value.draftDigest}`]),
     ...(value.signingReceiptRef === undefined ? [] : [`签认 receipt：${value.signingReceiptRef}`]),
     ...(value.pendingBibliographic === undefined || value.pendingBibliographic.length === 0
@@ -319,11 +405,11 @@ export function renderBuildResult(value: FilingBuildResult): string {
     ...(value.engineVersion === undefined ? [] : [`引擎版本：${value.engineVersion}`]),
     ...renderVerification(value.verification),
     ...(value.figureEvidence === undefined ? [] : renderFigureEvidence(value.figureEvidence)),
-    ...deliveryLines,
+    ...middle,
     ...(value.filingPreflight === undefined ? [] : [renderFilingPreflight(value.filingPreflight)]),
     ...(value.filingReview === undefined ? [] : renderFilingReviewReport(value.filingReview)),
     ...value.warnings.map(warning => `提示：${warning}`),
-    `交付记录：${value.deliveryManifestPath}（sha256 ${value.figureDeliveryManifestSha256?.slice(0, 16) ?? ''}…）`,
+    ...footer,
     `体例（模板反解）：${style.eastAsia} / ${style.ascii} ${style.sizePt}pt 行距 ${style.lineSpacing} 首行缩进 ${style.firstLineIndent}pt`,
     `分节：${value.sections.map(tally => `${tally.key} ${tally.paragraphs} 段/${tally.figures} 图`).join(' · ')}`,
     ...(value.figureMetrics === undefined ? [] : renderFigureMetrics(value.figureMetrics)),
@@ -331,7 +417,87 @@ export function renderBuildResult(value: FilingBuildResult): string {
     `附图：${value.figures.length} 张`,
     `模板指纹：sha256 ${value.templateFingerprint.slice(0, 16)}…`,
   ]
+}
+
+function deliveryProfileLine(profile: DeliveryProfile): string {
+  return profile === 'formal'
+    ? '交付档：formal（正式提交件）'
+    : '交付档：review（待确认稿，非提交件）'
+}
+
+/**
+ * 把成文结果渲染为模型可读文本。
+ * @param value - 成文结果。
+ * @returns 多行路径 + 体例实测 + 分节承载量。
+ */
+export function renderBuildResult(value: FilingBuildResult): string {
+  const pdfSuffix = value.pdfSha256 === undefined ? '' : `（PDF ${value.pdfSha256.slice(0, 16)}…）`
+  const deliveryLines: string[] = []
+  if (value.figureDeliveryRefs !== undefined) {
+    deliveryLines.push(`附图交付引用：${value.figureDeliveryRefs.join('、')}${pdfSuffix}`)
+  } else if (value.figureDeliveryRef !== undefined) {
+    deliveryLines.push(`附图交付引用：${value.figureDeliveryRef}${pdfSuffix}`)
+  }
+  const lines = [
+    `成品：${value.docxPath}`,
+    deliveryProfileLine(value.deliveryProfile),
+    ...renderResultBodyLines(value, deliveryLines, [
+      `交付记录：${value.deliveryManifestPath}（sha256 ${value.figureDeliveryManifestSha256?.slice(0, 16) ?? ''}…）`,
+    ]),
+  ]
   return lines.join('\n')
+}
+
+/**
+ * 把受管成文结果渲染为模型可读文本。
+ * @param value - 受管成文候选、对象摘要与成文报告。
+ * @returns 多行候选摘要 + 交付档与共享成文报告字段。
+ */
+function renderManagedBuildResult(value: ManagedFilingRenderValue): string {
+  const deliveryLines = value.result.figureDeliveryRefs === undefined
+    ? []
+    : [`附图交付引用：${value.result.figureDeliveryRefs.join('、')}`]
+  const lines = [
+    `受管成文候选：${value.candidate.candidateId}（${value.candidate.status}）`,
+    `候选记录：${value.candidate.candidateRecordId}`,
+    `成文校验：${value.validation.validationId}（记录 ${value.validation.recordId} · 限制代次 ${String(value.validation.restrictionGeneration)}）`,
+    `成品对象：${value.docx.digest}（${String(value.docx.byteLength)} 字节，sha256 ${value.docx.sha256.slice(0, 16)}…）`,
+    `交付记录对象：${value.manifest.digest}（${String(value.manifest.byteLength)} 字节，sha256 ${value.manifest.sha256.slice(0, 16)}…）`,
+    deliveryProfileLine(value.result.deliveryProfile),
+    ...renderResultBodyLines(value.result, deliveryLines, []),
+  ]
+  return lines.join('\n')
+}
+
+function managedFilingToolOutput(result: ManagedFilingReviewResult) {
+  return {
+    candidate: {
+      status: result.candidate.status,
+      candidateId: result.candidate.candidateId,
+      candidateRecordId: result.candidate.candidateRecordId,
+      artifactRefs: [...result.candidate.artifactRefs],
+    },
+    validation: {
+      recordId: result.validation.recordId,
+      validationId: result.validation.validationId,
+      restrictionGeneration: result.validation.restrictionGeneration,
+    },
+    docx: {
+      digest: result.docx.digest,
+      byteLength: result.docx.byteLength,
+      sha256: result.docx.sha256,
+    },
+    manifest: {
+      digest: result.manifest.digest,
+      byteLength: result.manifest.byteLength,
+      sha256: result.manifest.sha256,
+    },
+    result: {
+      ...result.result,
+      figures: [...result.result.figures],
+      verification: { ...result.result.verification },
+    },
+  }
 }
 
 /**
@@ -355,7 +521,7 @@ function renderFigureEvidence(evidence: FigureEvidenceSummary): string[] {
  * @param verification - 成文后立刻跑出的验收结论。
  * @returns 一行结论，或结论加逐条未通过断言。
  */
-function renderVerification(verification: FilingVerifyResult): string[] {
+function renderVerification(verification: RenderableVerification): string[] {
   const { info } = verification
   if (verification.passed) {
     return [`验收：✅ 断言全部通过（分节 ${info.sections} · 权项 ${info.claims} · 附图 ${info.figures}）`]
@@ -366,10 +532,12 @@ function renderVerification(verification: FilingVerifyResult): string[] {
   ]
 }
 
-/** 工具工厂依赖：与成文引擎的调用参数同形，另加每次调用的路径基准。 */
+/** 工具工厂依赖：与成文引擎的调用参数同形，另加每次调用的路径基准与受管宿主桥。 */
 export type BuildPatentFilingToolOptions = BuildEngineOptions & {
   /** 按调用解析会话工作目录；缺省使用进程目录（无 Agent 的库调用）。 */
   readonly resolveCwd?: ToolCwdResolver
+  /** 按调用查取受管宿主桥；缺省或服务未挂载时保持旧成文路径。 */
+  readonly managedHost?: () => PatentFilingManagedHost | undefined
 }
 
 /**
@@ -382,7 +550,15 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
     name: 'build_patent_filing',
     description: DESCRIPTION,
     parameters: {
-      draft: { ...SPEC_DRAFT_SCHEMA, required: true, description: DRAFT_DESCRIPTION },
+      draft: { ...SPEC_DRAFT_SCHEMA, description: DRAFT_DESCRIPTION },
+      draft_resource_id: {
+        type: 'string',
+        description: '受管成文可选：精确的已提交专利成文草案资源 ID；与 draft_revision_id 同时给出以锁定历史已提交版本，省略时由受管宿主解析唯一当前草案头。非受管调用不接受。',
+      },
+      draft_revision_id: {
+        type: 'string',
+        description: '受管成文可选：与 draft_resource_id 配套的已提交草案版本 ID。',
+      },
       outputName: {
         type: 'string',
         required: true,
@@ -391,19 +567,19 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       deliveryProfile: {
         type: 'string',
         enum: ['review', 'formal'] as const,
-        description: '交付档：缺省 review（待确认稿，非提交件）；formal 需要 draft、caseId、filing_review_ref 与 signing_receipt_ref，并通过严格预检、质量审核与摘要附图纸面字号下限',
+        description: '交付档：缺省 review（待确认稿，非提交件）；formal 需要 filing_review_ref 与 signing_receipt_ref（非受管还要求 draft 与 caseId），并通过严格预检、质量审核与摘要附图纸面字号下限',
       },
       signing_receipt_ref: {
         type: 'string',
-        description: 'formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填',
+        description: 'formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填，受管 formal 经作用域审批提供方校验',
       },
       caseId: {
         type: 'string',
-        description: '案号。与插件配置 workbenchCaseRoot 一起选定案卷目录。未传 outputDir 时，成品写在该案卷目录的 04-撰写/。',
+        description: '案号。与插件配置 workbenchCaseRoot 一起选定案卷目录。未传 outputDir 时，成品写在该案卷目录的 04-撰写/。受管调用用它核对绑定案件。',
       },
       outputDir: {
         type: 'string',
-        description: '可选显式输出目录（按工作目录解析；真实位置落在工作目录之外的路径会被拒绝）',
+        description: '可选显式输出目录（按工作目录解析；真实位置落在工作目录之外的路径会被拒绝）；受管调用不接受',
       },
       captionInImage: {
         type: 'array',
@@ -416,11 +592,11 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       },
       figure_number: {
         type: 'integer',
-        description: '验收文件含多图记录时选定图号；单图可省略',
+        description: '验收文件含多图记录时选定图号；单图可省略；受管调用不接受',
       },
       delivery_pdf: {
         type: 'string',
-        description: '同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录',
+        description: '同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录；受管调用不接受',
       },
       filing_review_ref: {
         type: 'string',
@@ -428,11 +604,71 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       },
     },
     output: {
-      schema: RESULT_SCHEMA,
-      render: (_args, value) => [{ type: 'text', text: renderBuildResult(value) }],
+      schema: BUILD_OUTPUT_SCHEMA,
+      render: (_args, value) => [
+        {
+          type: 'text',
+          text: 'candidate' in value ? renderManagedBuildResult(value) : renderBuildResult(value),
+        },
+      ],
     },
     async execute(args, exec) {
-      // 旧 content 参数已从 schema 删除：执行器的参数校验会以防缺 draft 拒绝，到不了这里。
+      const draftResourceId = args.draft_resource_id
+      const draftRevisionId = args.draft_revision_id
+      if ((draftResourceId === undefined) !== (draftRevisionId === undefined)) {
+        throw new PatentFilingError('draft_resource_id 与 draft_revision_id 必须同时给出', 'invalid_tool_input')
+      }
+      const managed = await options.managedHost?.()?.resolveManagedFilingScope(exec, {
+        ...(args.caseId === undefined ? {} : { caseId: args.caseId }),
+        ...(draftResourceId === undefined || draftRevisionId === undefined
+          ? {}
+          : { draftRevision: { resourceId: draftResourceId, revisionId: draftRevisionId } }),
+        request: args,
+      })
+      if (managed !== undefined) {
+        if (args.draft !== undefined) {
+          throw new PatentFilingError(
+            '受管成文不接受内联 draft：草案必须来自已提交的受管专利成文草案资源版本，请省略 draft',
+            'invalid_tool_input',
+          )
+        }
+        if (args.outputDir !== undefined
+          || args.delivery_pdf !== undefined
+          || args.figure_number !== undefined) {
+          throw new PatentFilingError(
+            '受管成文不支持 outputDir、delivery_pdf 或 figure_number：成品写入受管案件对象存储',
+            'invalid_tool_input',
+          )
+        }
+        if (args.deliveryProfile !== 'formal' && args.signing_receipt_ref !== undefined) {
+          throw new PatentFilingError(
+            'review 受管成文不接受 signing_receipt_ref；正式签认仅用于 formal',
+            'invalid_tool_input',
+          )
+        }
+        const cwd = await callCwd(options, exec)
+        const reviewOptions: ManagedFilingReviewOptions = {
+          ...options, figureCapabilities: managed.figureCapabilities, inputChecks: managed.inputChecks,
+        }
+        return managedFilingToolOutput(await composeManagedFilingReview(
+          managed.scope,
+          {
+            outputName: args.outputName,
+            ...(args.deliveryProfile === undefined ? {} : { deliveryProfile: args.deliveryProfile }),
+            ...(args.acceptance_ref === undefined ? {} : { acceptanceRef: args.acceptance_ref }),
+            ...(args.captionInImage === undefined ? {} : { captionInImage: args.captionInImage }),
+            ...(args.filing_review_ref === undefined ? {} : { filingReviewRef: args.filing_review_ref }),
+            ...(args.signing_receipt_ref === undefined ? {} : { signingReceiptRef: args.signing_receipt_ref }),
+          },
+          reviewOptions,
+          cwd,
+          exec.signal,
+        ))
+      }
+      if (draftResourceId !== undefined) {
+        throw new PatentFilingError('draft_resource_id/draft_revision_id 仅用于受管案件成文；当前调用不是受管案件', 'invalid_tool_input')
+      }
+      if (args.draft === undefined) throw new ToolArgsError(['missing required property "draft"'])
       const draft = validateSpecDraft(args.draft)
       const content = contentFromDraft(draft)
       const cwd = await callCwd(options, exec)

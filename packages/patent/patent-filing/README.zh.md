@@ -14,7 +14,9 @@ kind: "package-reference"
 ## 目录
 
 - [build_patent_filing 工具](#build_patent_filing-tool)
+- [save_patent_filing_draft 工具](#save_patent_filing_draft-tool)
 - [草案映射](#draft-mapping)
+- [专业成文核心](#library-composition-core)
 - [verify_patent_filing 工具](#verify_patent_filing-tool)
 - [电子交付核对](#electronic-delivery-verification)
 - [随包资产](#filing-assets)
@@ -29,6 +31,8 @@ kind: "package-reference"
 
 build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 claims-spec 模板同一份 `SpecDraft`，由 `dsh-patent-core` 的 `validateSpecDraft` 校验）、`outputName`、可选 `deliveryProfile`（缺省 `review`，或 `formal`），以及可选的 `caseId`/`outputDir`，写出一件五节的 DOCX。`outputDir` 按调用会话的工作目录解析（与 `read`/`write` 相同），真实位置落在工作目录之外时在写入之前即被拒绝；相对 `caseId` 也按该目录解析，裸案号唯一命中工作台的 `<案号>_<名称>` 目录时按该目录解析。成文先写同目录暂存文件，按实际 DOCX、内嵌媒体、PDF 摘要与内容卫生扫描验证通过后再原子替换目标文件；验证失败以 `filing_verification_failed` 拒绝，旧成品与旧交付记录保持不变。review 文件名附「（待确认稿，非提交件）」，metadata（`docProps` 的 category/subject/comments）与结果报告同样标注非提交件；formal 文件名含 `.formal-<draftDigest hex>`，不同草案不会覆盖上一份 formal 成品。成品旁的 v3 交付记录保存 `deliveryProfile`、`draftDigest`、逐图 `evidenceGrade`、`preparedImage` 内容身份、DOCX/PDF/媒体摘要、`filingReviewRef`、formal 的 `signingReceiptRef`、著录项待补录、`engineVersion`、`abstractFigureNumber`、`placements` 与验证摘要；v1/v2 记录仍可读取，绝不自动升级为 formal。暂存后成文重新打开实际 DOCX，按落版期望核对正文图序、已解析的图片关系、嵌入媒体与 PNG 像素身份、摘要指定、实际显示尺寸、裁切与重图；不一致时在发布 DOCX 与交付记录之前以 `filing_docx_figures_invalid` 拒绝，像素相同的 PNG 转码可接受。结果还返回成品路径、位图、各节承载量、落版度量、段落编号、反解体例、模板 SHA-256、引擎版本、验收结论（含 `info.engineVersion` 与 `info.unmeasured`）与二值的 `deliveryProfile`。旧的 `content` 参数已删除：调用方再传它会在执行器参数校验处被「missing required property \"draft\"」拒绝。
 
+在已绑定的受管案件会话中，`build_patent_filing` 改由宿主的 `patentFilingManaged` 服务解析受管操作，不再接受内联 `draft` 或写本地文件。调用使用唯一的当前 `patent.filing.draft` 资源头，或由 `draft_resource_id` 与 `draft_revision_id` 指定的已提交版本，携带绑定同一作用域的图面提供方执行 `composeManagedFilingReview`，返回候选 ID、校验记录、保存的 DOCX 与交付记录对象摘要以及成文报告。受管调用支持 `review` 与 `formal`，拒绝 `draft`、`outputDir`、`delivery_pdf` 与 `figure_number`；`signing_receipt_ref` 只用于 `formal`。`review` 生成待确认稿候选；`formal` 强制附图证据与成文预检按错误门禁执行，经受管提供方校验 `checks-clear` 的提交前审核 receipt 与 `filing-formal` 签认 receipt，经受管交付记录器登记逐图交付记录并返回交付引用。草案的 `figureFiles` 必须引用 `drawing_artifact@<64 位十六进制>`，且不写案卷目录或旧制品索引。
+
 调用给出 `draft` 时，成文操作内部还会在启动引擎工作目录前运行正式提交预检：部署的 `patentFigureCapabilities.filingPreflight` 从引用与 `artifactDigest` 均匹配验收绑定的同案制品中异步解析 `figure_analysis` 与 `numeral_table`，再调用纯函数同步预检。`filingPreflightGate: warning`（缺省）下，阻断违规与阻断的未评估项写入 `filingPreflight` 与 `warnings`，同时继续写出非提交审阅件；`error` 下，这些阻断项或缺失的图面输入在写出任何 DOCX 前以 `filing_preflight_rejected` 拒绝成文，缺少提供方报 `setup_required`，缺少 draft 报 `invalid_tool_input`。成文操作不信任门面或预置结论：它按阻断违规与阻断的未评估项重算 `formalBlockingPassed`，并要求 `report.draftDigest` 等于当前草案的文本投影摘要后才采信报告。`filingPreflight.draftDigest` 就是该文本投影摘要，与 formal 审核和签认使用的版本化草案投影 `draftDigest` 相互独立。
 
 调用给出 `filing_review_ref`（来自 `patent_filing_review_v1` 的 `filing_review@<64 位摘要>`）时，成文操作通过 `patentFigureCapabilities.filingReview` 从 `<caseDir>/artifacts/` 重读 receipt，按当前草案文本、预检解析的附图输入与 `acceptance_ref` 重算版本化草案投影，并在写出任何 DOCX 前拒绝案件、投影版本、摘要、结构或内部一致性不符的 receipt。通过校验的 receipt 在 `filingReview` 中报告各门 verdict、计数、降级阶段、修订账本状态与 readiness；review 档展示质量失败或未评估结果且不强制运行该 manifest，formal 档则要求 `completed=true`、`degradedSteps=[]`、`failed=0`、`unassessed=0`、修订账本已清且 `readiness=checks-clear`。formal 还必须提供 `caseId`、`draft`、`filing_review_ref` 与 `signing_receipt_ref`（经 `patentFigureCapabilities.approvals` 按 `scope=filing-formal`、`deliveryProfile=formal` 与当前草案摘要校验），并通过 strict 正式提交预检。带附图的 formal 成文还会在摘要附图纸面字号低于 `Config.figureAbstractMinFontSizeMm` 或无法量测（位图、无生成元数据的路径轮廓 SVG、缺失落版度量）时以 `filing_figure_font_rejected` 拒绝，并在原因中写明实际值、阈值与度量来源；review 成文在给出落版度量时把同一原因写入 `warnings`。评估结果带 `thresholdBasis: "deployment"`；无文字线稿 SVG（`text_count: 0`、`outlined_text: false`）没有可检字形，按 `not-applicable` 处理而不拒绝，缺 `outlined_text` 的旧报告保持 `not-measured`。`evaluateFigureFontSamples` 按同一部署口径投影原尺寸、线性 2/3 与 40×60 毫米摘要字号，并绑定布局的 `sourceRef` 与 `layoutDigest`。review 成文不强制运行该 manifest，但调用方给出引用时必须校验。
@@ -39,6 +43,11 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 
 节标题、权项项号、附图说明图号与表题全部由草案结构生成、不由模型撰写：`contentFromDraft` 把五部分映射为法定 `h3` 标题、给权项加项号前缀、把附图说明列表项改写为「图N为……；/。」正文段，并在每个表格前生成「表 N · 名称」表题段——与 HTML 通道同一算法，两通道成文不可能分叉。段落编号按 spec 的节声明处理：声明 `paragraph` 时引擎写入 `[0001]` 形态的编号、剥掉正文里残留的源稿编号，编号与段落顺序不一致会报错（表题段既不计数也不占号）；随包 spec 的说明书节声明 `none`——没有法条要求段落编号——引擎既不写也不剥，段落原样入文。
 
+<a id="save_patent_filing_draft-tool"></a>
+## save_patent_filing_draft 工具
+
+`save_patent_filing_draft` 经宿主的 `patentFilingManaged` 服务创建或更新受管 `patent.filing.draft` 资源。它校验受控 `SpecDraft`，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，把草案规范化为 JSON 字节并保存为不可变案件对象，先登记以新资源或精确已提交基准版本为目标的候选，再在第二个确定性操作中提交对应版本。同时省略 `draft_resource_id` 与 `draft_revision_id` 会创建新资源；两者同时给出则基于该精确已提交版本更新，当前头已变化时以 `REVISION_STALE` 拒绝。同一次工具调用重放相同的候选与提交；候选暂存后若限制代次发生变化，提交以 `RESTRICTION_CHANGED` 拒绝。结果返回 `resourceId`、`revisionId`、`snapshotDigest`（已提交草案快照字节的摘要）、`byteLength` 以及候选和提交标识，可供 `build_patent_filing` 或后续更新使用；本工具只保存草案，不成文也不提交申请。`serializeManagedFilingDraft` 为宿主适配器提供同一份校验与规范化。
+
 <a id="draft-mapping"></a>
 ## 草案映射
 
@@ -47,6 +56,15 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 `filingTextsFromDraft(draft)` 把同一份映射投影为纯文本，供交付时的同一性核对：说明书摊平为 `### ` 标题行与正文段、按空行相连，权项带项号逐行，摘要逐段一行，外加发明名称。预置的交付前置门禁对这些投影取 digest，证明前置检查读过的就是本次交付的文本；成文操作内部的正式提交预检扫描的也是这份摊平结果，被校验的文本与被写出的文本因此同源。
 
 无附图发明（《专利审查指南》第二部分第二章 2.3）传 `figureFiles: []` 与空的 `drawingDescriptions` 部分：`contentFromDraft` 省略「附图说明」标题，成文时删掉「摘要附图」「说明书附图」两个可选节，验收按三节成品核对并把「附图说明」视为可选标题。实用新型仍必须有附图；该要求由 `spec-check` 执行，不在本包。
+
+<a id="library-composition-core"></a>
+## 专业成文核心
+
+`composeFiling(input, options, cwd, signal)` 是从包入口导出的专业成文与校验核心。它接收已校验内容与调用方已备齐的附图路径、已解析的附图证据绑定与警告、已核验的草案与审核事实，以及暂存目录与输出文件名主干。它只在暂存目录内写出并验收暂存 DOCX，返回读回交付事实、序列化交付记录和发布前的成文结果字段，不解析案件根、不核验案件凭证、不把制品登记进案件索引，也不发布最终文件。
+
+`buildFiling` 仍是面向既有目录的兼容编排层：它解析案卷目录、读取附图证据与凭证、执行预检、派生最终输出路径、登记交付记录，并发布暂存 DOCX 与交付记录。两个函数共用同一套专业校验、附图准备、成文/验收引擎调用与交付记录构造，旧调用方保持原有输出，受管案件适配器则可在不重写专业成文逻辑的前提下提供暂存输入与自己的凭证适配器。
+
+`composeManagedFilingReview(scope, request, options, cwd, signal)` 是绑定逐调用 `CaseToolScope` 的受管 `review` 与 `formal` 成文编排。它经 `scope.readRevision` 读取唯一的基准草案版本，解析受控 `SpecDraft` JSON，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，在成文前以解析后的草案与交付档调用可选的 `inputChecks` 回调，供宿主断言当前输入绑定的规则与法条校验；记录缺失或过期时在写入任何输出对象或候选前失败，从受管对象存储物化各图已交付 SVG，经注入的提供方执行受管附图证据、预检以及审核或签认 receipt 校验，再在临时暂存目录运行 `composeFiling`。它把 DOCX 与序列化交付记录保存为不可变案件对象。`review` 登记绑定草案快照与两项输出摘要、采用独立整合模式的 `patent.filing.review` 校验；`formal` 强制两项门禁按错误档执行，校验 `checks-clear` 提交前审核 receipt 与 `filing-formal` 签认 receipt，经受管记录器登记附图交付，并登记绑定成文档、准确草案版本与投影摘要、附图引用、验收引用、提交前审核与签认 receipt 引用及交付引用的 `patent.filing.formal.joint` 联合校验。它登记要求该校验的单个候选；任一输入、规则、实现版本或限制代次变化都会使校验过期；整个过程不使用案卷目录、旧制品索引或最终输出路径。
 
 <a id="verify_patent_filing-tool"></a>
 ## verify_patent_filing 工具
@@ -115,7 +133,7 @@ Schemastery 配置，全部字段可选。
 
 #### What the model sees
 
-一个名为 `build_patent_filing` 的注册工具，必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `deliveryProfile`（缺省 `review` 或 `formal`）、`caseId`、`outputDir`、`captionInImage`（逐图一个布尔值，只作来源声明）、附图证据门禁用的 `acceptance_ref`/`figure_number`、可选的 `filing_review_ref`（已校验的提交前审核 receipt）与 formal 签认用的 `signing_receipt_ref`。`caseId` 与 `workbenchCaseRoot` 一起选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、交付档行、草案摘要、签认 receipt、待补录著录项、验收结论、给出验收引用时的附图证据结论、正式提交预检摘要、提交前审核摘要（引用、草案摘要前缀、readiness、计数、修订账本与逐门 verdict）、提示、交付记录路径与摘要、反解体例、各节段落与图片数、逐图度量、段落编号、附图张数与模板指纹。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
+一个名为 `build_patent_filing` 的注册工具，旧成文调用必填 `draft` 对象（共享的 `SpecDraft`：`meta`、不带项号的 `claims`、`abstract`、`figureFiles`、`abstractFigure`（哪幅附图进「摘要附图」节，缺省 1）、可选 `patentType`，以及按五部分组织的 `paragraph`/`list`/`table` 块（附图说明部分每幅附图一条列表项，每项只写图名与描述文字，不含图号前缀与句末标点））与 `outputName`，可选 `deliveryProfile`（缺省 `review` 或 `formal`）、`caseId`、`outputDir`、`captionInImage`（逐图一个布尔值，只作来源声明）、附图证据门禁用的 `acceptance_ref`/`figure_number`、可选的 `filing_review_ref`（已校验的提交前审核 receipt）与 formal 签认用的 `signing_receipt_ref`。受管调用省略 `draft`，可用 `draft_resource_id` 与 `draft_revision_id` 锁定已提交版本，或两者都省略以使用唯一当前草案头；受管调用支持 `review` 与 `formal`，`formal` 必须提供 `filing_review_ref` 与 `signing_receipt_ref`。旧调用以 `caseId` 与 `workbenchCaseRoot` 选定案卷目录；未传 `outputDir` 时，DOCX 写在该目录的 `04-撰写/`。结果渲染为 Markdown 散文：成品路径、交付档行、草案摘要、签认 receipt、待补录著录项、验收结论、给出验收引用时的附图证据结论、正式提交预检摘要、提交前审核摘要（引用、草案摘要前缀、readiness、计数、修订账本与逐门 verdict）、提示、交付记录路径与摘要、反解体例、各节段落与图片数、逐图度量、段落编号、附图张数与模板指纹；受管结果渲染候选 ID、校验记录、保存对象摘要与同一份成文报告，不含本地 DOCX 与交付记录路径。schema 本身见[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-patent-filing)。
 
 #### Token effect
 
@@ -124,6 +142,21 @@ Schemastery 配置，全部字段可选。
 #### KV Cache effect
 
 追加式；新出现的结论文本跟在可复用的请求前缀之后，不会使既有 KV 缓存条目失效。
+
+<a id="save_patent_filing_draft-tool-model-experience"></a>
+### save_patent_filing_draft 工具
+
+#### What the model sees
+
+一个名为 `save_patent_filing_draft` 的注册工具，必填 `draft` 对象（同一份 `SpecDraft`），可选成对给出的 `draft_resource_id` 与 `draft_revision_id` 以基于精确已提交版本更新，以及可选 `caseId`。结果渲染为四行短文本：已提交或已重放的资源与版本标识、规范草案摘要与字节数、候选与提交标识，以及供 `build_patent_filing` 或再次更新使用的下一步提示。
+
+#### Token effect
+
+工具启用期间每个请求都有固定的定义成本；每次提交或重放的结果为四行短文本，只在压缩之前重发。
+
+#### KV Cache effect
+
+追加式；新出现的结果文本跟在可复用的请求前缀之后，不会使既有 KV 缓存条目失效。
 
 <a id="verify_patent_filing-tool-model-experience"></a>
 ### verify_patent_filing 工具

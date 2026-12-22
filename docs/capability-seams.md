@@ -405,6 +405,9 @@ flowchart LR
   svc_patentCase["ctx.patentCase<br/>Portable patent-case protocol"]
   pkg_patent_case_policy["patent-case-policy"]
   svc_patentCasePolicy["ctx.patentCasePolicy<br/>Managed patent-case policy"]
+  pkg_patent_writing["patent-writing"]
+  svc_patentWriting["ctx.patentWriting<br/>Managed patent-writing host service"]
+  pkg_client_ui_patent_writing["client-ui-patent-writing"]
   pkg_patent_knowledge["patent-knowledge"]
   svc_patentKnowledge["ctx.patentKnowledge<br/>knowledge.db query seam"]
   pkg_patent_workflow["patent-workflow"]
@@ -555,6 +558,7 @@ flowchart LR
   pkg_patent_teams --> svc_patentTeams
   pkg_patent_workbench --> svc_patentWorkbench
   pkg_patent_workflow --> svc_patentWorkflow
+  pkg_patent_writing --> svc_patentWriting
   pkg_permission_presets --> svc_permissionPresets
   pkg_plan_mode --> svc_planMode
   pkg_plugin_manager --> svc_pluginManager
@@ -736,6 +740,7 @@ flowchart LR
   svc_patentKnowledge --> pkg_patent_tools
   svc_patentWorkbench --> pkg_client_ui_patent_workbench
   svc_patentWorkflow --> pkg_patent_tools
+  svc_patentWriting --> pkg_client_ui_patent_writing
   svc_pluginManager --> pkg_plugin_manager
   svc_pluginMarket --> pkg_client_ui_plugin_market
   svc_pluginMarket --> pkg_plugin_market
@@ -1009,6 +1014,7 @@ flowchart LR
 | `ctx.patentData` | `seam` | [`patent-data`](../packages/patent/patent-data) | [`patent-data`](../packages/patent/patent-data) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and provider for nuo-patent number mapping and search plus the ego-browser and CNIPR channels; patent-tools resolves the search provider and the CNIPR channel through it. |
 | `ctx.patentCase` | `core` | [`patent-case`](../packages/patent/patent-case) | - | - | - | Owns canonical record encoding, exact integrity checks, and deterministic projection of immutable case records, content, commits, resource branches, and decisions; it provides no filesystem or synchronization store. |
 | `ctx.patentCasePolicy` | `core` | [`patent-case-policy`](../packages/patent/patent-case-policy) | - | [`patent-tools`](../packages/patent/patent-tools) | - | Binds Sessions to managed matters and enforces final model-request admission, adapted-tool authorization, network restrictions, and workspace-mode write barriers. |
+| `ctx.patentWriting` | `service` | [`patent-writing`](../packages/patent/patent-writing) | - | [`client-ui-patent-writing`](../packages/client/ui-patent-writing) | - | Reads committed writing documents and PDF materials, analyzes plain UTF-8 text deterministically, and stages document create or save candidates through ctx.patentCase without publishing commits or readable files. |
 | `ctx.patentKnowledge` | `seam` | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and provider for case-law, legal, guideline, wiki-card, and knowledge-graph lookups over the installed knowledge.db; patent-tools reads every knowledge tool through it. |
 | `ctx.patentWorkflow` | `seam` | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and executor for workflow manifests, the flexible-plan layer, and the plantask HITL state machine; patent-tools runs manifests through it, and the constructor registers patent-core atoms. |
 | `ctx.patentWorkbench` | `service` | [`patent-workbench`](../packages/patent/patent-workbench) | - | [`client-ui-patent-workbench`](../packages/client/ui-patent-workbench) | - | Publishes case, managed-project, immutable figure, and restricted-revision operations as one Typert Remote namespace; shared compatibility and explicit project reads stay separate, and every endpoint remains owner-only for share viewers. |

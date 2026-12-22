@@ -4,7 +4,7 @@ English | [中文](patent.zh.md)
 
 The patent subsystem is the native port of the Sati patent domain ([plan](../../docs/sati-as-dsh-plugins-plan.md)): patent data access, knowledge.db queries, the execution pipeline, the pure domain engines, the model-facing tool set, the compliance rule gates, and document rendering. The family lives in [packages/patent](../../packages/patent/README.md) as `@deepseek-ai/dsh-patent-*` packages and runs with no Sati process and no MCP bridge of its own; a deployment may mount the optional cnlaw MCP client beside it ([patent preset declaration](../../packages/bundle/web-app/presets/patent.patch.yml)).
 
-This page documents the eight service seams (`ctx.patentCase`, `ctx.patentCasePolicy`, `ctx.patentData`, `ctx.patentKnowledge`, `ctx.patentTeams`, `ctx.patentWorkbench`, `ctx.patentWorkflow`, `ctx.writingPatterns`) and the pure-library ModelPort contract (`@deepseek-ai/dsh-patent-core`). The model-facing tools, rule gates, and document renderer live in the consumer packages (`dsh-patent-tools`, `dsh-patent-rule`, `dsh-patent-document`, `dsh-patent-filing`, `dsh-patent-deadline`, `dsh-patent-fees`, `dsh-patent-law`, `dsh-tool-literature`, `dsh-methodology`). Patent deliverables have one production channel: `dsh-patent-document` renders them from a controlled draft, and the patent preset mounts no variable-substitution template package beside it. The office-action response runs as the `patent_oa_response_v1` workflow manifest — 17 stages, five of them model-backed: `dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval` — and the delivery gate requires that run's record before an OA-response render is accepted. The authority index is the fixed side for citations. Coverage, currency, rule citations, procedure alignment, and the thirty evaluation tasks are re-run by `scripts/verify-patent-law-coverage.ts`, `scripts/verify-patent-law-freshness.ts`, `scripts/verify-patent-rule-citations.ts`, `scripts/verify-patent-rule-alignment.ts`, and `scripts/verify-patent-authority-eval.ts`. One statutory change follows the [amendment runbook](../cookbook/patent-authority-amendment.md). The Phase 0 comparison is `reports/patent-authority-closeout.md`.
+This page documents the nine service seams (`ctx.patentCase`, `ctx.patentCasePolicy`, `ctx.patentData`, `ctx.patentKnowledge`, `ctx.patentTeams`, `ctx.patentWorkbench`, `ctx.patentWorkflow`, `ctx.patentWriting`, `ctx.writingPatterns`) and the pure-library ModelPort contract (`@deepseek-ai/dsh-patent-core`). `@deepseek-ai/dsh-patent-writing` exposes managed document and PDF material reads, deterministic text analysis, and staged document candidates through `ctx.patentWriting`. The model-facing tools, rule gates, and document renderer live in the consumer packages (`dsh-patent-tools`, `dsh-patent-rule`, `dsh-patent-document`, `dsh-patent-filing`, `dsh-patent-deadline`, `dsh-patent-fees`, `dsh-patent-law`, `dsh-tool-literature`, `dsh-methodology`). Patent deliverables have one production channel: `dsh-patent-document` renders them from a controlled draft, and the patent preset mounts no variable-substitution template package beside it. The office-action response runs as the `patent_oa_response_v1` workflow manifest — 17 stages, five of them model-backed: `dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval` — and the delivery gate requires that run's record before an OA-response render is accepted. The authority index is the fixed side for citations. Coverage, currency, rule citations, procedure alignment, and the thirty evaluation tasks are re-run by `scripts/verify-patent-law-coverage.ts`, `scripts/verify-patent-law-freshness.ts`, `scripts/verify-patent-rule-citations.ts`, `scripts/verify-patent-rule-alignment.ts`, and `scripts/verify-patent-authority-eval.ts`. One statutory change follows the [amendment runbook](../cookbook/patent-authority-amendment.md). The Phase 0 comparison is `reports/patent-authority-closeout.md`.
 
 The invalidation and reexamination manifests run one contested skeleton — `dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval` — so each ends in a drafted request text whose admissibility conditions (period, ground citation, res judicata, party standing) were checked before drafting. Both skeletons compile a deterministic plan before the run: `novelty` and `inventiveness` are analysis stages selected by the asserted grounds, `citation-check` depends on them, and `Config.planCompilation` (`off` by default) selects off/shadow/enforce. The selection is recorded as an ignorable `patent/plan-compiled` event and written to `data/cases/<caseId>/outputs/plan-selection.json`; the shipped patent preset runs `enforce`, and `patent-plan-shadow-report` audits the recorded selections and coverage gaps. `legal_gaps` marks a skipped ground `not-selected`.
 
@@ -119,6 +119,14 @@ evaluateRestrictions( projection: Pick<PatentCaseProjection, 'restrictions' | 's
  * @returns Disposer removing the authorizer.
  */
 registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void
+
+/**
+ * Require the current caller to hold one capability for an authorized case workspace.
+ * @param workspaceRoot - Configured local workspace root containing the case package.
+ * @param matterId - Stable matter identity.
+ * @param capability - Read or write capability required by the caller.
+ */
+async assertCaseAccess( workspaceRoot: string, matterId: MatterId, capability: CaseAccessCapability, ): Promise<void>
 
 /**
  * Persist or replay one immutable operation intent and mint its host context.
@@ -368,7 +376,7 @@ async reconcileCaseMaterializations( workspaceRoot: string, matterId: MatterId, 
 async readCaseMaterializations( workspaceRoot: string, matterId: MatterId, options: CasePackageReadOptions = {}, ): Promise<CaseMaterializationView>
 ```
 
-Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseAccessAuthorizer](../../packages/patent/patent-case/README.md#service-surface) · [CaseBackupActivationResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupExportResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBootstrapListing](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseExchangeInspection](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseExchangeQuarantinedResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseExchangeReceivedResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaintenancePreview](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationReconciliation](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseObjectContent](../../packages/patent/patent-case/README.md#service-surface) · [CasePackageReadOptions](../../packages/patent/patent-case/README.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseRevisionContent](../../packages/patent/patent-case/README.md#service-surface) · [CaseRevisionSummary](../../packages/patent/patent-case/README.md#service-surface) · [CaseStagingCleanupResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseStorageStats](../../packages/patent/patent-case/README.md#protocol-behavior) · [ClearCaseObjectsResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CreateIndependentCaseFromExchangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [QuarantineCaseObjectsResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [ResourceId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.md#protocol-behavior) · [SelectPrimaryBootstrapResult](../../packages/patent/patent-case/README.md#protocol-behavior)
+Types: [CaptureCaseExternalChangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseAccessAuthorizer](../../packages/patent/patent-case/README.md#service-surface) · [CaseAccessCapability](../../packages/patent/patent-case/README.md#service-surface) · [CaseBackupActivationResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupExportResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupManifest](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBackupRestoreResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseBootstrapListing](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseExchangeInspection](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseExchangeQuarantinedResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseExchangeReceivedResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseIndexSnapshot](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaintenancePreview](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationReconciliation](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseMaterializationView](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseObjectContent](../../packages/patent/patent-case/README.md#service-surface) · [CasePackageReadOptions](../../packages/patent/patent-case/README.md#service-surface) · [CaseRecord](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseRevisionContent](../../packages/patent/patent-case/README.md#service-surface) · [CaseRevisionSummary](../../packages/patent/patent-case/README.md#service-surface) · [CaseStagingCleanupResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CaseStorageStats](../../packages/patent/patent-case/README.md#protocol-behavior) · [ClearCaseObjectsResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [CreateIndependentCaseFromExchangeResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [Digest](../../packages/patent/patent-case/README.md#protocol-behavior) · [EntityIdByKind](../../packages/patent/patent-case/README.md#service-surface) · [MaterializeCaseRevisionResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationIntent](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResolution](../../packages/patent/patent-case/README.md#protocol-behavior) · [OperationResultRef](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [OperationStarted](../../packages/patent/patent-case/README.md#device-local-operation-journal) · [PatentCaseEntityKind](../../packages/patent/patent-case/README.md#service-surface) · [PatentCaseProjection](../../packages/patent/patent-case/README.md#protocol-behavior) · [PatentCaseProjectionInput](../../packages/patent/patent-case/README.md#service-surface) · [QuarantineCaseObjectsResult](../../packages/patent/patent-case/README.md#protocol-behavior) · [ResourceId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestrictionRequest](../../packages/patent/patent-case/README.md#protocol-behavior) · [RevisionId](../../packages/patent/patent-case/README.md#protocol-behavior) · [SelectPrimaryBootstrapResult](../../packages/patent/patent-case/README.md#protocol-behavior)
 
 Source: [`packages/patent/patent-case/src/index.ts`](../../packages/patent/patent-case/src/index.ts)
 
@@ -415,6 +423,14 @@ async assertOperationAllowed(input: OperationAdmissionInput): Promise<Restrictio
  * @returns The operation request and exact restriction dimensions, or undefined for legacy execution.
  */
 async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedToolOperationRequest, ): Promise<ResolvedManagedToolOperation | undefined>
+
+/**
+ * Resolve the bound managed case for one adapted tool call without starting an operation.
+ * @param exec - Current tool execution carrying the trusted Agent and cancellation.
+ * @param caseId - Optional case id supplied by the tool for binding checks.
+ * @returns The bound or newly adopted session binding, or `undefined` for a legacy call.
+ */
+async resolveManagedToolBinding( exec: ManagedToolExecution, caseId?: string, ): Promise<SessionCaseBinding | undefined>
 
 /**
  * Declare a tool as adapted to managed-case operations. Adapted tools are
@@ -1036,6 +1052,226 @@ reject(caseId: string, feedback?: string): PlantaskRunResult
 ```
 
 Source: [`packages/patent/patent-workflow/src/index.ts`](../../packages/patent/patent-workflow/src/index.ts)
+
+<a id="ctxpatentwriting--patentwritingservice"></a>
+
+### `ctx.patentWriting` — `PatentWritingService`
+
+Typert Remote host service exposing committed writing documents and PDF materials plus candidate staging over `ctx.patentCase`. Every read and write reaches case data through that public service and its host-only writer capability.
+
+```ts cordis-catalog
+/**
+ * List managed cases visible to the current caller in the configured workspace.
+ * Visibility is filtered by per-case read authorization only; action restrictions
+ * govern matter-scoped calls rather than case discovery.
+ * @param signal - Call cancellation signal.
+ * @returns Sorted stable case identities.
+ */
+@Remote('listAuthorizedMatters') listAuthorizedMatters(signal: AbortSignal): Promise<readonly MatterId[]>
+
+/**
+ * Read committed project and document metadata for one managed case.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Projects and their committed documents.
+ */
+@Remote({ name: 'openCase', resources: { 'patent-matter': matterId => matterId } }) openCase(matterId: MatterId, signal: AbortSignal): Promise<WritingCaseDetail>
+
+/**
+ * List committed documents in one project of a managed case.
+ * @param matterId - Managed case identity.
+ * @param projectId - Project identity.
+ * @param signal - Call cancellation signal.
+ * @returns Documents sorted by relative path and resource identity.
+ */
+@Remote({ name: 'listDocuments', resources: { 'patent-matter': matterId => matterId } }) listDocuments( matterId: MatterId, projectId: ProjectId, signal: AbortSignal, ): Promise<readonly WritingDocumentInfo[]>
+
+/**
+ * Read one exact committed document revision, or the unique committed head.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Document metadata and decoded UTF-8 content.
+ */
+@Remote({ name: 'readDocument', resources: { 'patent-matter': matterId => matterId } }) readDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocumentContent>
+
+/**
+ * Analyze one exact committed document revision with deterministic source offsets.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Sections, claims, and numbering issues bound to the exact revision.
+ */
+@Remote({ name: 'analyzeDocument', resources: { 'patent-matter': matterId => matterId } }) analyzeDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<DocumentAnalysisResult>
+
+/**
+ * List bounded committed PDF materials in one managed case.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Materials up to the configured limit with an explicit truncation flag.
+ */
+@Remote({ name: 'listMaterials', resources: { 'patent-matter': matterId => matterId } }) listMaterials(matterId: MatterId, signal: AbortSignal): Promise<WritingMaterialListResult>
+
+/**
+ * Read bounded PDF bytes for one exact committed material revision or unique head.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Material resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Material metadata and base64-encoded PDF bytes.
+ */
+@Remote({ name: 'openMaterial', resources: { 'patent-matter': matterId => matterId } }) openMaterial( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingMaterialContent>
+
+/**
+ * Stage a new document resource candidate without publishing a commit.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent create request.
+ * @param signal - Call cancellation signal.
+ * @returns Candidate identity and staged content digest.
+ */
+@Remote({ name: 'createDocumentCandidate', resources: { 'patent-matter': matterId => matterId } }) createDocumentCandidate( matterId: MatterId, request: CreateDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * Stage a new revision candidate for an existing document without publishing a commit.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent save request bound to the current head revision.
+ * @param signal - Call cancellation signal.
+ * @returns Candidate identity and staged content digest.
+ */
+@Remote({ name: 'saveDocumentCandidate', resources: { 'patent-matter': matterId => matterId } }) saveDocumentCandidate( matterId: MatterId, request: SaveDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * List committed text revisions of one document, oldest first.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param signal - Call cancellation signal.
+ * @returns Committed revisions ordered by creation time and revision identity.
+ */
+@Remote({ name: 'listDocumentVersions', resources: { 'patent-matter': matterId => matterId } }) listDocumentVersions( matterId: MatterId, resourceId: ResourceId, signal: AbortSignal, ): Promise<WritingDocumentVersion[]>
+
+/**
+ * Stage a new candidate whose content is copied from an older exact committed revision.
+ * @param matterId - Managed case identity.
+ * @param request - Operation identity, document, current base, and source revision.
+ * @param signal - Call cancellation signal.
+ * @returns Staged candidate identity and copied content digest.
+ */
+@Remote({ name: 'restoreDocumentCandidate', resources: { 'patent-matter': matterId => matterId } }) restoreDocumentCandidate( matterId: MatterId, request: RestoreDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * Stage a path change candidate while preserving document identity and old version metadata.
+ * @param matterId - Managed case identity.
+ * @param request - Operation identity, document, current base, and new project path.
+ * @param signal - Call cancellation signal.
+ * @returns Staged candidate identity and metadata record.
+ */
+@Remote({ name: 'renameDocumentCandidate', resources: { 'patent-matter': matterId => matterId } }) renameDocumentCandidate( matterId: MatterId, request: RenameDocumentCandidateRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * Adopt a ready candidate into a commit, publish its revision, and materialize a readable file.
+ * @param matterId - Managed case identity.
+ * @param request - Commit operation identity, candidate identity, and optional readable path.
+ * @param signal - Call cancellation signal.
+ * @returns Commit, revision, digest, and materialization result.
+ */
+@Remote({ name: 'adoptDocumentCandidate', resources: { 'patent-matter': matterId => matterId } }) adoptDocumentCandidate( matterId: MatterId, request: AdoptDocumentCandidateRequest, signal: AbortSignal, ): Promise<AdoptedDocumentResult>
+
+/**
+ * Write one local recovery draft when its edit sequence is newer than the stored draft.
+ * @param matterId - Managed case identity.
+ * @param request - Draft scope, increasing edit sequence, and current editor text.
+ * @param signal - Call cancellation signal.
+ * @returns Whether the sequence was applied and the retained draft.
+ */
+@Remote({ name: 'writeRecoveryDraft', resources: { 'patent-matter': matterId => matterId } }) writeRecoveryDraft( matterId: MatterId, request: WriteRecoveryDraftRequest, signal: AbortSignal, ): Promise<WriteRecoveryDraftResult>
+
+/**
+ * Read the local recovery draft for one exact editor scope, if present.
+ * @param matterId - Managed case identity.
+ * @param scope - Resource, base revision, editor instance, and optional profile.
+ * @param signal - Call cancellation signal.
+ * @returns Stored draft or `null`.
+ */
+@Remote({ name: 'readRecoveryDraft', resources: { 'patent-matter': matterId => matterId } }) readRecoveryDraft( matterId: MatterId, scope: RecoveryDraftScope, signal: AbortSignal, ): Promise<WritingRecoveryDraft | null>
+
+/**
+ * Remove the local recovery draft for one exact editor scope.
+ * @param matterId - Managed case identity.
+ * @param scope - Resource, base revision, editor instance, and optional profile.
+ * @param signal - Call cancellation signal.
+ * @returns Whether a stored draft was removed.
+ */
+@Remote({ name: 'clearRecoveryDraft', resources: { 'patent-matter': matterId => matterId } }) clearRecoveryDraft( matterId: MatterId, scope: RecoveryDraftScope, signal: AbortSignal, ): Promise<ClearRecoveryDraftResult>
+
+/**
+ * Create or replay one immutable named snapshot from an exact committed document revision.
+ * @param matterId - Managed case identity.
+ * @param request - Idempotent snapshot operation, document, exact revision or head, and name.
+ * @param signal - Call cancellation signal.
+ * @returns Snapshot metadata and commit identity.
+ */
+@Remote({ name: 'createDocumentSnapshot', resources: { 'patent-matter': matterId => matterId } }) createDocumentSnapshot( matterId: MatterId, request: CreateDocumentSnapshotRequest, signal: AbortSignal, ): Promise<CreatedDocumentSnapshotResult>
+
+/**
+ * List immutable named snapshots captured for one managed document.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Document resource identity.
+ * @param signal - Call cancellation signal.
+ * @returns Snapshots sorted by creation time, name, and record identity.
+ */
+@Remote({ name: 'listDocumentSnapshots', resources: { 'patent-matter': matterId => matterId } }) listDocumentSnapshots( matterId: MatterId, resourceId: ResourceId, signal: AbortSignal, ): Promise<WritingDocumentSnapshotInfo[]>
+
+/**
+ * Stage a new revision candidate whose content is copied from a named snapshot.
+ * @param matterId - Managed case identity.
+ * @param request - Operation identity, document, current base, and snapshot record digest.
+ * @param signal - Call cancellation signal.
+ * @returns Staged candidate identity and copied content digest.
+ */
+@Remote({ name: 'restoreDocumentSnapshotCandidate', resources: { 'patent-matter': matterId => matterId } }) restoreDocumentSnapshotCandidate( matterId: MatterId, request: RestoreDocumentSnapshotRequest, signal: AbortSignal, ): Promise<DocumentCandidateResult>
+
+/**
+ * Export one exact committed document revision to a new workspace file without overwriting existing paths.
+ * @param matterId - Managed case identity.
+ * @param request - Document, exact revision or head, format label, and destination path.
+ * @param signal - Call cancellation signal.
+ * @returns Exported revision identity, digest, path, and byte length.
+ */
+@Remote({ name: 'exportDocument', resources: { 'patent-matter': matterId => matterId } }) exportDocument( matterId: MatterId, request: ExportDocumentRequest, signal: AbortSignal, ): Promise<ExportedDocumentResult>
+
+/**
+ * Project one committed DOCX writing document or adopted file revision into text and recoverable problems.
+ * @param matterId - Managed case identity.
+ * @param resourceId - Writing document or adopted file resource identity.
+ * @param revisionId - Exact revision, or `null` for the unique committed head.
+ * @param signal - Call cancellation signal.
+ * @returns Projected text, sections, and recoverable problems with exact source identity.
+ */
+@Remote({ name: 'extractDocxDocument', resources: { 'patent-matter': matterId => matterId } }) extractDocxDocument( matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId | null, signal: AbortSignal, ): Promise<WritingDocxContent>
+
+/**
+ * Read the cached rebuildable case index without rebuilding it.
+ * Loads the current case projection to evaluate active restrictions before returning the cached summary.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Cached index summary, or `null` when absent or stale.
+ */
+@Remote({ name: 'readLocalIndex', resources: { 'patent-matter': matterId => matterId } }) readLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex | null>
+
+/**
+ * Rebuild and return the derived case index from immutable package files after rechecking write access and restrictions.
+ * @param matterId - Managed case identity.
+ * @param signal - Call cancellation signal.
+ * @returns Fresh index summary.
+ */
+@Remote({ name: 'rebuildLocalIndex', resources: { 'patent-matter': matterId => matterId } }) rebuildLocalIndex(matterId: MatterId, signal: AbortSignal): Promise<WritingLocalIndex>
+```
+
+Types: [AdoptDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [AdoptedDocumentResult](../../packages/patent/patent-writing/README.md#use-this-package) · [ClearRecoveryDraftResult](../../packages/patent/patent-writing/README.md#use-this-package) · [CreateDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [CreateDocumentSnapshotRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [CreatedDocumentSnapshotResult](../../packages/patent/patent-writing/README.md#use-this-package) · [DocumentAnalysisResult](../../packages/patent/patent-writing/README.md#use-this-package) · [DocumentCandidateResult](../../packages/patent/patent-writing/README.md#use-this-package) · [ExportDocumentRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [ExportedDocumentResult](../../packages/patent/patent-writing/README.md#use-this-package) · [MatterId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RecoveryDraftScope](../../packages/patent/patent-writing/README.md#use-this-package) · [RenameDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [ResourceId](../../packages/patent/patent-case/README.md#protocol-behavior) · [RestoreDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [RestoreDocumentSnapshotRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [RevisionId](../../packages/patent/patent-case/README.md#protocol-behavior) · [SaveDocumentCandidateRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [WriteRecoveryDraftRequest](../../packages/patent/patent-writing/README.md#use-this-package) · [WriteRecoveryDraftResult](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingCaseDetail](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocumentContent](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocumentInfo](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocumentSnapshotInfo](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocumentVersion](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingDocxContent](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingLocalIndex](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingMaterialContent](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingMaterialListResult](../../packages/patent/patent-writing/README.md#use-this-package) · [WritingRecoveryDraft](../../packages/patent/patent-writing/README.md#use-this-package)
+
+Source: [`packages/patent/patent-writing/src/service.ts`](../../packages/patent/patent-writing/src/service.ts)
 
 <a id="ctxwritingpatterns--writingpatternsservice"></a>
 

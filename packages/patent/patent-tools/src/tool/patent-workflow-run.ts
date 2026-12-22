@@ -20,10 +20,14 @@
  */
 
 import { join } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { Digest } from '@deepseek-ai/dsh-patent-case'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JobId, JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
+import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { dataList, isDataRecord, jsonPreview, listOrEmpty, recordText, textOrEmpty } from './internal/json-read.ts'
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
@@ -69,7 +73,7 @@ import {
   type WorkflowManifest,
   type WorkflowRunResult,
 } from '@deepseek-ai/dsh-patent-core'
-import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
+import { filingTextsFromDraft, serializeManagedFilingDraft } from '@deepseek-ai/dsh-patent-filing'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   appendWorkflowRunEvents,
@@ -78,6 +82,7 @@ import {
 } from '@deepseek-ai/dsh-patent-workflow'
 import { appendFilingReviewEvent } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../error.ts'
+import type { ManagedWorkflowScopeResolution } from '../managed-workflow.ts'
 import { withLiveApprovalGate, type ApprovalFace } from './internal/approval-gate.ts'
 import { CONSUME_PROJECTION_KEYS } from './internal/consume-projections.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
@@ -166,6 +171,10 @@ export type PatentWorkflowRunInput = SpecificationRunOptions & {
   figureFiles?: string[]
   /** Controlled draft for `patent_filing_review_v1`; its text and metadata are audited directly. */
   draft?: SpecDraft
+  /** Managed filing review: committed draft resource id paired with draft_revision_id; legacy calls reject it. */
+  draft_resource_id?: string
+  /** Managed filing review: exact committed draft revision id paired with draft_resource_id. */
+  draft_revision_id?: string
   /** Figure numeral table entries (`{ numeral }`), or their JSON text, for the filing review. */
   numeralTable?: JsonValue[] | string
   /** Content-addressed figure evidence refs audited by the filing review (e.g. `figure_acceptance@…`). */
@@ -352,6 +361,8 @@ export interface PatentWorkflowRunDeps extends WorkflowProviderDeps {
    * tool records them itself.
    */
   workflow?: () => PlanWorkflowSeam | undefined
+  /** Resolve one managed workflow call before any stage, model, or persistence side effect. */
+  resolveManagedScope?: (exec: ToolRunContext, input: PatentWorkflowRunInput) => Promise<ManagedWorkflowScopeResolution | undefined>
 }
 
 /** The workflow-service face this tool consumes. */
@@ -385,7 +396,7 @@ const DESCRIPTION = [
   'Pass rejectionDecisionDeliveryDate and requestDate to run the reexamination admissibility period check, recoveryRequested when a right-recovery procedure was filed, requester and patentee to run its party check, and priorInvalidationDecision (`{grounds, evidenceIds}`) to run the res-judicata check on an invalidation manifest.',
   'A manifest approval gate either asks the deployment\'s approval service and continues when the user allows it (deployments with approveStageGates on; approveStageIds is refused there on every run, including a background one, so the decision cannot be self-declared), or — with the switch off — pauses the run for a later re-invoke with approveStageIds (with caseId and a saved recovery point, execution resumes at the gate and reuses earlier stages; otherwise the whole manifest reruns); a refusal pauses the run with the decision named. A paused run can also be continued with resumePaused: with caseId it reuses the earlier stages but asks the gate again instead of granting it. With the switch on, a background run pauses at the gate because the approval service only answers inside an open turn; rerun it in the foreground so the gate can ask. Graph runs pause at their checkpoint and continue with resumeCheckpointId; with approveStageGates on, a graph approval gate asks the approval service in a foreground call and approveCheckpointId is refused, because the decision cannot be self-declared there either. When caseId is provided, run results, the Mermaid diagram, and graph checkpoints are persisted under `<caseDir>/workflow-runs/`. Relative paths resolve against the session working directory (the same directory read/write use); the case directory may be named `<case number>_<title>`, and a bare case number matches it uniquely. Requires a model port.',
   'Pass artifacts (`[{ name, ref }]`, `ref = <name>@<12-hex digest>`) to inject a previous round\'s named products from `<caseDir>/artifacts/`; it requires caseId, rejects duplicate names and two names mapping to the same state key, fails when a ref is missing or its digest mismatches (there is no fallback to the newest version), and is rejected only when the run actually resumes from a saved recovery point (a fresh run may combine it with approveStageIds; an artifact fully overridden by an explicit `claims` writes no state key and does not block a resume); in an `oa_response` manifest, `oa_previous_claims` also requires an explicit `claims` argument. `claims_draft` maps to `claims`; outside an `oa_response` manifest, `oa_previous_claims` supplies `previous_claims` for the response plan and, when no explicit `claims` is given, also `claims`. An explicit `claims` argument wins for `claims` and a fully skipped `claims_draft` is reported in artifactsOverridden. `spec_draft` maps to `previous_specification`, `claim_strategy`/`oa_previous_claim_strategy` to `previous_claim_strategy`, `feature_table` to `previous_feature_table`, `search_summary` to `previous_search_summary`, and `response_plan` to `previous_response_plan`; the result reports artifactsResolved. Manifest path only.',
-  'For patent_filing_review_v1 pass caseId and draft (SpecDraft); pass figureAnalysis, numeralTable and figureEvidenceRefs for structural audit inputs. The manifest runs the eight gates without rewinding, writes a content-addressed filing_review receipt under <caseDir>/artifacts/, and reports evaluated, filingReview, per-gate verdicts, failed/unassessed counts, degradedSteps, revision ledger state and readiness. review quality failures do not replace the receipt; a later draft requires a new run and digest.',
+  'For patent_filing_review_v1 pass caseId and draft (SpecDraft); pass figureAnalysis, numeralTable and figureEvidenceRefs for structural audit inputs. The manifest runs the eight gates without rewinding, writes a content-addressed filing_review receipt under <caseDir>/artifacts/, and reports evaluated, filingReview, per-gate verdicts, failed/unassessed counts, degradedSteps, revision ledger state and readiness. review quality failures do not replace the receipt; a later draft requires a new run and digest. Managed case sessions only adapt the foreground patent_filing_review_v1 run: omit draft and use the committed patent.filing.draft revision (optionally locked by draft_resource_id with draft_revision_id); the receipt is stored as managed case evidence with a registered candidate instead of writing the legacy case directory, while other manifests, graphs, artifacts injection, inline drafts and background runs are rejected there.',
   'A manifest run holds the turn until it finishes or pauses at an approval gate, so pass run_in_background: true to get a job id at once and keep working (collect with job_output; job_kill stops it at the next stage boundary); graph runs are foreground-only.',
 ].join(' ')
 /** Rule-gate status from the structured `rule_gate` state entry. */
@@ -609,7 +620,15 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
       abstractFigureNumber: { type: 'integer', description: 'Abstract figure number from the request form; checked against the existing figure numbers.' },
       draft: {
         ...SPEC_DRAFT_SCHEMA,
-        description: 'Controlled SpecDraft for patent_filing_review_v1. Text, title, patentType, figureFiles count and abstractFigure are derived from the draft and audited directly; do not also pass claims/title/abstract/patentType/hasDrawings/figureFiles/drawingCount/abstractFigureNumber.',
+        description: 'Controlled SpecDraft for patent_filing_review_v1. Text, title, patentType, figureFiles count and abstractFigure are derived from the draft and audited directly; do not also pass claims/title/abstract/patentType/hasDrawings/figureFiles/drawingCount/abstractFigureNumber. Managed calls omit draft and use the committed managed draft revision.',
+      },
+      draft_resource_id: {
+        type: 'string',
+        description: 'Managed filing review only: committed patent.filing.draft resource id paired with draft_revision_id; omitted together to use the unique current draft head. Non-managed calls reject it.',
+      },
+      draft_revision_id: {
+        type: 'string',
+        description: 'Managed filing review only: exact committed draft revision id paired with draft_resource_id.',
       },
       numeralTable: {
         oneOf: [
@@ -718,12 +737,65 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
     async execute(input, exec) {
       const cwd = await callCwd(deps, exec)
       assertResumePausedInput(input)
-      if (input.graph !== undefined) {
-        assertGraphRunInput(input, deps)
-        return executeGraphRun(input, deps, cwd, exec)
+      const draftResourceId = input.draft_resource_id
+      const draftRevisionId = input.draft_revision_id
+      if ((draftResourceId === undefined) !== (draftRevisionId === undefined)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'patent_workflow_run: draft_resource_id 与 draft_revision_id 必须同时给出，或同时省略以使用当前草案头',
+          { tool: 'patent_workflow_run' },
+        )
+      }
+      const managedResolution = deps.resolveManagedScope === undefined
+        ? undefined
+        : await deps.resolveManagedScope(exec, input)
+      if (managedResolution?.kind === 'unsupported') {
+        throw new PatentToolError(
+          'unsupported_tool',
+          'patent_workflow_run: 受管案件当前仅适配 patent_filing_review_v1 的前台执行；其他 manifest、graph、后台运行与 artifacts 注入尚未适配受管案件',
+          { tool: 'patent_workflow_run' },
+        )
+      }
+      let managedRun: ManagedWorkflowRun | undefined
+      let effectiveInput = input
+      if (managedResolution !== undefined) {
+        assertManagedWorkflowInput(input)
+        const scope = managedResolution.scope
+        const [base] = scope.baseRevisions
+        if (scope.baseRevisions.length !== 1 || base === undefined || base.revisionId === null) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            '受管提交前审核需要唯一的已提交草案基准版本',
+            { tool: 'patent_workflow_run' },
+          )
+        }
+        const revision = await scope.readRevision(base.resourceId, base.revisionId)
+        const parsedDraft = decodeManagedDraft(revision.bytes)
+        const { figureContents, ...draftFields } = parsedDraft
+        const draft = figureContents === undefined
+          ? draftFields
+          : { ...draftFields, figureContents: figureContents.map(item => ({ ...item })) }
+        const matterId = String(scope.matterId)
+        managedRun = {
+          scope,
+          runId: `${matterId}__${FILING_REVIEW_MANIFEST_ID}__${scope.context.operationId}`,
+          draftRef: `filing-draft:${base.resourceId}@${base.revisionId}:${revision.snapshotDigest}`,
+        }
+        effectiveInput = { ...input, caseId: matterId, draft }
+      }
+      if (draftResourceId !== undefined && managedRun === undefined) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'patent_workflow_run: draft_resource_id/draft_revision_id 仅用于受管案件提交前审核；当前调用不是受管案件',
+          { tool: 'patent_workflow_run' },
+        )
+      }
+      if (effectiveInput.graph !== undefined) {
+        assertGraphRunInput(effectiveInput, deps)
+        return executeGraphRun(effectiveInput, deps, cwd, exec)
       }
 
-      const manifestId = input.manifestId ?? 'patent_disclosure_v1'
+      const manifestId = effectiveInput.manifestId ?? 'patent_disclosure_v1'
       const manifest: WorkflowManifest | undefined = manifests.get(manifestId)
       if (!manifest) {
         const available = [...manifests.keys()]
@@ -747,8 +819,8 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
         }
       }
 
-      assertManifestInput(manifest, input)
-      const filing = manifest.id === FILING_REVIEW_MANIFEST_ID ? prepareFilingInputs(input) : undefined
+      assertManifestInput(manifest, effectiveInput)
+      const filing = manifest.id === FILING_REVIEW_MANIFEST_ID ? prepareFilingInputs(effectiveInput) : undefined
 
       if (deps.approveStageGates === true
         && input.approveStageIds !== undefined
@@ -761,23 +833,26 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
           { tool: 'patent_workflow_run' },
         )
       }
-      const provider = buildManifestProvider(deps, exec, manifestId, input.caseId)
-      const resolvedArtifacts = await resolveManifestArtifacts(input, manifest, deps, cwd)
+      const provider = buildManifestProvider(deps, exec, manifestId, effectiveInput.caseId)
+      const resolvedArtifacts = managedRun === undefined
+        ? await resolveManifestArtifacts(effectiveInput, manifest, deps, cwd)
+        : undefined
       // Input parsing happens here, not inside the run: malformed arguments must
       // fail the call, never register a job that then reports its own failure.
       const runInput: ManifestRunInput = {
         manifest,
         deps,
         provider,
-        ctx: buildRunContext(input, resolvedArtifacts, deps.searchCoverage, filing),
-        input,
+        ctx: buildRunContext(effectiveInput, resolvedArtifacts, deps.searchCoverage, filing),
+        input: effectiveInput,
         cwd,
         callId: exec.callId,
         ...(filing !== undefined ? { filing } : {}),
         ...(resolvedArtifacts !== undefined ? { artifacts: resolvedArtifacts } : {}),
         ...(exec.agent !== undefined ? { agent: exec.agent } : {}),
+        ...(managedRun !== undefined ? { managed: managedRun } : {}),
       }
-      if (input.run_in_background !== true) {
+      if (effectiveInput.run_in_background !== true) {
         return await runManifest(runInput, exec.signal)
       }
       const jobs = deps.jobs?.()
@@ -944,6 +1019,68 @@ interface ManifestRunInput {
   callId: ToolCallId
   /** Calling agent whose session records the run's evidence ledger, when present. */
   agent?: NonNullable<ToolRunContext['agent']>
+  /** Managed filing-review operation state; absent for legacy runs. */
+  managed?: ManagedWorkflowRun
+}
+
+/** Managed operation state carried from scope resolution through receipt registration. */
+interface ManagedWorkflowRun {
+  /** Guarded per-call managed operation scope. */
+  readonly scope: CaseToolScope
+  /** Deterministic run identity recorded in the filing-review receipt. */
+  readonly runId: string
+  /** Exact draft revision reference recorded on the receipt candidate. */
+  readonly draftRef: string
+}
+
+const managedDraftDecoder = new TextDecoder('utf-8', { fatal: true })
+
+/** Reject managed request forms that would bypass the committed draft or write legacy artifacts. */
+function assertManagedWorkflowInput(input: PatentWorkflowRunInput): void {
+  if (input.draft !== undefined) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: 受管 patent_filing_review_v1 不接受内联 draft：草案必须来自已提交的受管专利成文草案资源版本，请省略 draft 并使用 draft_resource_id/draft_revision_id 或唯一当前草案头',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.run_in_background === true) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: 受管 patent_filing_review_v1 当前只支持前台执行，请去掉 run_in_background',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  if (input.artifacts !== undefined && input.artifacts.length > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      'patent_workflow_run: 受管 patent_filing_review_v1 不接受 artifacts 注入，请去掉 artifacts 后重试',
+      { tool: 'patent_workflow_run' },
+    )
+  }
+}
+
+/** Decode committed managed draft bytes into the validated controlled draft. */
+function decodeManagedDraft(bytes: Uint8Array): SpecDraft {
+  let raw: unknown
+  try {
+    raw = JSON.parse(managedDraftDecoder.decode(bytes))
+  } catch (error) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `patent_workflow_run: 受管草案版本不是有效 JSON：${errorMessage(error)}`,
+      { tool: 'patent_workflow_run' },
+    )
+  }
+  try {
+    return serializeManagedFilingDraft(raw).draft
+  } catch (error) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      errorMessage(error),
+      { tool: 'patent_workflow_run' },
+    )
+  }
 }
 
 /**
@@ -1149,7 +1286,7 @@ async function runManifest(
     provider,
     signal,
     ...(onStage !== undefined ? { onStage } : {}),
-    caseId: input.caseId,
+    caseId: run.managed === undefined ? input.caseId : undefined,
     cwd,
     ...(run.deps.workRoot === undefined ? {} : { workRoot: run.deps.workRoot }),
     allowCasePath: run.deps.allowCasePath === true,
@@ -1169,9 +1306,11 @@ async function runManifest(
       : {}),
   })
 
-  const persistNote = persistTarget
-    ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection, run.artifacts)
-    : '持久化: 未启用（未提供 caseId）'
+  const persistNote = run.managed !== undefined
+    ? `持久化: 受管案件操作 ${run.managed.runId}（未写旧案卷目录）`
+    : persistTarget
+      ? await writeRunArtifacts(persistTarget, effectiveManifest, result, plan?.selection, run.artifacts)
+      : '持久化: 未启用（未提供 caseId）'
   const wantsResume = input.resumePaused === true
     || (input.approveStageIds !== undefined && input.approveStageIds.length > 0)
   let resumeNote: string | undefined
@@ -1185,9 +1324,10 @@ async function runManifest(
   const interruptNote = renderInterruptNote(result, effectiveManifest.stages.length)
   // The service records the run's events on its own path; the library path has
   // no session side effect, so the tool appends them there.
-  if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, persistTarget?.runId)
+  const eventRunId = run.managed?.runId ?? persistTarget?.runId
+  if (workflow === undefined) appendWorkflowRunEvents(run.agent, result, eventRunId)
   const filingReview = await persistFilingReviewReceipt(run, result, finalState, persistTarget)
-  if (filingReview !== undefined) appendFilingReviewEvent(run.agent, filingReview, persistTarget?.runId)
+  if (filingReview !== undefined) appendFilingReviewEvent(run.agent, filingReview, eventRunId)
 
   return {
     ok: true,
@@ -1198,7 +1338,9 @@ async function runManifest(
     stages: toJsonArray(result.stages),
     degradedSteps: result.degradedSteps,
     persistNote,
-    ...(persistTarget !== undefined ? { runId: persistTarget.runId } : {}),
+    ...(run.managed !== undefined
+      ? { runId: run.managed.runId }
+      : persistTarget !== undefined ? { runId: persistTarget.runId } : {}),
     ...(resumeNote !== undefined ? { resumeNote } : {}),
     ...(run.artifacts !== undefined
       ? {
@@ -1231,13 +1373,16 @@ async function persistFilingReviewReceipt(
 ): Promise<FilingReviewReport | undefined> {
   if (run.manifest.id !== FILING_REVIEW_MANIFEST_ID) return undefined
   if (result.interrupted !== undefined) return undefined
-  /* v8 ignore next 4 -- execute 已要求 filing manifest 提供 caseId 与 draft，persistTarget 因 caseId 必然存在 */
-  if (run.filing === undefined || run.input.caseId === undefined || persistTarget === undefined) {
+  const managed = run.managed
+  const caseId = managed === undefined ? run.input.caseId : String(managed.scope.matterId)
+  const runId = managed === undefined ? persistTarget?.runId : managed.runId
+  /* v8 ignore next 4 -- execute requires a case id and run identity before reaching receipt persistence */
+  if (run.filing === undefined || caseId === undefined || runId === undefined) {
     throw new PatentToolError('invalid_tool_input', 'patent_workflow_run: patent_filing_review_v1 需要 caseId 与 draft 才能生成 receipt', { tool: 'patent_workflow_run' })
   }
   const receipt = buildFilingReviewReceipt({
-    caseId: run.input.caseId,
-    runId: persistTarget.runId,
+    caseId,
+    runId,
     draftDigest: filingDraftProjectionDigest(run.filing.projection),
     projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
     completed: result.completed,
@@ -1245,6 +1390,38 @@ async function persistFilingReviewReceipt(
     state: finalState,
   })
   const expectedRef = filingReviewReceiptRef(receipt)
+  if (managed !== undefined) {
+    try {
+      const stored = await managed.scope.artifacts.putContentAddressed('filing_review', canonicalJson(receipt))
+      if (stored.ref !== expectedRef) {
+        throw new PatentToolError(
+          'tool_execution_failed',
+          `内容寻址存储返回引用 ${stored.ref}，与 receipt 内容摘要 ${expectedRef} 不一致`,
+          { tool: 'patent_workflow_run' },
+        )
+      }
+      await managed.scope.registerCandidate({
+        artifactDigests: [brandString<Digest>(`sha256:${stored.digest}`)],
+        inputRefs: [
+          stored.ref,
+          managed.draftRef,
+          ...(run.filing.figureEvidenceRefs ?? []),
+        ],
+      })
+      return { receiptRef: stored.ref, receipt }
+    } catch (error) {
+      if (error instanceof HarnessError) throw error
+      throw new PatentToolError(
+        'tool_execution_failed',
+        `patent_workflow_run: 申请文件审核 receipt ${expectedRef} 写入失败：${errorMessage(error)}`,
+        { tool: 'patent_workflow_run' },
+      )
+    }
+  }
+  /* v8 ignore next 3 -- legacy filing review requires caseId and therefore produces a persist target */
+  if (persistTarget === undefined) {
+    throw new PatentToolError('invalid_tool_input', 'patent_workflow_run: patent_filing_review_v1 需要 caseId 才能定位 receipt 存储', { tool: 'patent_workflow_run' })
+  }
   try {
     const stored = await artifactStore(run.cwd, run.deps.workRoot, run.deps.allowCasePath === true)
       .putContentAddressed(persistTarget.caseDir, 'filing_review', canonicalJson(receipt))

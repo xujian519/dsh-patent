@@ -89,6 +89,10 @@ import {
   type DeliveryGatePlan,
 } from './runtime/delivery-gate.ts'
 import {
+  isManagedExecution,
+  recordManagedGateValidation,
+} from './runtime/managed-gate.ts'
+import {
   renderGateUnavailableDenial,
   renderStructuralGateDenial,
   resolveStructuralGate,
@@ -618,9 +622,20 @@ export function apply(ctx: Context, config: Config): void {
   const deliveryLedger = new DeliveryAttemptLedger()
   const gatedTools = new Set(deliveryGate.entries.map(entry => entry.tool))
   const requiredTools = new Set(deliveryGate.entries.flatMap(entry => entry.requires))
+  const managedExecutions = new WeakSet<object>()
+  const managedGateTools = new Set([...gatedTools, ...requiredTools, 'rule_check', 'law_verify'])
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    if (exec.agent !== undefined
+      && managedGateTools.has(exec.name)
+      && await isManagedExecution(ctx, exec)) {
+      managedExecutions.add(exec)
+    }
+    return next()
+  }, { prepend: true })
   if (deliveryGate.entries.length > 0) {
     ctx.tools.guard((exec) => {
       if (!gatedTools.has(exec.name)) return undefined
+      if (managedExecutions.has(exec)) return undefined
       const missing = deliveryGateMissing(deliveryGate, deliveryLedger, exec.agent, exec.name, exec.arguments, {
         mode: config.deliveryGateDigestMode,
         onObservation: (observation) => {
@@ -639,8 +654,27 @@ export function apply(ctx: Context, config: Config): void {
     const shouldRecord = !result.isError
       && !isBlockedResult(result.value)
       && requiredTools.has(exec.name)
-    const recordIfPassed = (decision: PostToolDecision): PostToolDecision => {
-      if (shouldRecord && decision.kind !== 'block' && agent) {
+    const managed = managedExecutions.has(exec)
+    const recordIfPassed = async (decision: PostToolDecision): Promise<PostToolDecision> => {
+      if (decision.kind === 'block' || result.isError) return decision
+      if (managed) {
+        if (exec.name !== 'rule_check' && exec.name !== 'law_verify') return decision
+        try {
+          await recordManagedGateValidation(ctx, exec, result.value)
+        } catch (error: unknown) {
+          const detail = error instanceof Error ? error.message : String(error)
+          return {
+            kind: 'block',
+            feedback: [{ type: 'text', text: `受管交付门禁校验记录写入失败：${detail}` }],
+            info: {
+              name: error instanceof Error ? error.name : 'Error',
+              code: (error as { code?: string }).code ?? 'POLICY_DENIED',
+            },
+          }
+        }
+        return decision
+      }
+      if (shouldRecord && agent) {
         deliveryLedger.record(
           agent,
           exec.name,
@@ -651,9 +685,9 @@ export function apply(ctx: Context, config: Config): void {
       return decision
     }
 
-    if (!gateToolNames.has(exec.name) || result.isError) return recordIfPassed(await next())
+    if (!gateToolNames.has(exec.name) || result.isError) return await recordIfPassed(await next())
     const text = gateText(exec, result)
-    if (text.trim().length === 0) return recordIfPassed(await next())
+    if (text.trim().length === 0) return await recordIfPassed(await next())
 
     const gateResult = gate.process(text)
     const warn = warnContext(gateResult, exec.name)
@@ -675,7 +709,7 @@ export function apply(ctx: Context, config: Config): void {
     if (warn !== undefined) {
       ctx.logger.warn('patent-rule: ' + exec.name + ' 命中 warn 级规则 ' + gateResult.warnHits.join(', '))
     }
-    if (gateResult.reviewHits.length === 0) return attachWarn(recordIfPassed(await next()), warn)
+    if (gateResult.reviewHits.length === 0) return attachWarn(await recordIfPassed(await next()), warn)
 
     const reason = '专利输出门禁请求审批 ' + exec.name + '：命中待审规则 ' + hitSummary(gateResult)
     const approval = ctx.get('approval')
@@ -712,6 +746,6 @@ export function apply(ctx: Context, config: Config): void {
         feedback: [{ type: 'text', text: reason + '（审批未通过，按拦截处理）' }],
       }, warn)
     }
-    return attachWarn(recordIfPassed(await next()), warn)
+    return attachWarn(await recordIfPassed(await next()), warn)
   })
 }

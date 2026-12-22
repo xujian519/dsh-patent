@@ -39,6 +39,9 @@ import { clearanceMmForDrawingType } from './render-check-findings.ts'
 /** 内容寻址存储中的 artifact 引用；其余引用按案卷内文件读取。 */
 const STORE_REF_PATTERN = /^drawing_artifact@[0-9a-f]{64}$/
 
+/** 读取 artifact 引用来源正文的回调；返回 undefined 表示来源不可读。 */
+export type FigureSourceReader = (ref: string, source: SourceContentRef) => Promise<string | undefined>
+
 /** v2 检查重算的输入。 */
 export type PdirFigureChecksInput = {
   /** 案件根目录；来源正文从这里读取。 */
@@ -62,7 +65,7 @@ export type PdirFigureChecksInput = {
    * 受管读取器用已核验的案件包修订提供内存来源，缺省时从 `caseDir` 的旧目录布局读取；
    * 返回 `undefined` 表示来源不可读。
    */
-  readonly readSource?: (ref: string, source: SourceContentRef) => Promise<string | undefined>
+  readonly readSource?: FigureSourceReader
 }
 
 /**
@@ -115,13 +118,15 @@ export async function buildPdirFigureChecks(input: PdirFigureChecksInput): Promi
  * 读取 v2 artifact 中与交付链哈希一致的 SVG 正文。
  * @param caseDir - 案件根目录。
  * @param artifact - v2 artifact。
+ * @param readSource - 可选的受管来源读取器；给出时绕过案卷目录读取对象。
  * @returns SVG 正文；来源不可读或哈希不一致时 undefined。
  */
 export async function readPdirCheckedSvg(
   caseDir: string,
   artifact: DrawingArtifact,
+  readSource?: FigureSourceReader,
 ): Promise<string | undefined> {
-  const sources = await readPdirSources(caseDir, artifact)
+  const sources = await readPdirSources(caseDir, artifact, readSource)
   return findCheckedSvg(artifact, sources)
 }
 
@@ -183,7 +188,7 @@ function requirePdirArtifact(artifact: VersionedDrawingArtifact): DrawingArtifac
 async function readPdirSources(
   caseDir: string,
   artifact: DrawingArtifact,
-  readSource?: (ref: string, source: SourceContentRef) => Promise<string | undefined>,
+  readSource?: FigureSourceReader,
 ): Promise<ReadonlyMap<string, string>> {
   const refs = new Map<string, SourceContentRef>()
   const add = (source: SourceContentRef): void => {

@@ -1,6 +1,14 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 import type { PatentCaseProtocolErrorCode } from './error.ts'
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface TypertResourceMap {
+    /** One patent matter; Remote calls name the matter they read or stage. */
+    'patent-matter': TypertResource<MatterId>
+  }
+}
 
 /** SHA-256 digest of canonical record JSON or exact content bytes. */
 export type Digest = Branded<'PatentCaseDigest'>

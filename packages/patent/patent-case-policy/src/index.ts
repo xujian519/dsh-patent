@@ -21,6 +21,7 @@ import type {
   MatterId,
   OperationId,
   PatentCaseProjection,
+  ResourceId,
   RestrictionEvaluation,
   RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
@@ -28,14 +29,17 @@ import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { buildManagedToolAdmission, resolveManagedBaseRevisions } from './managed-targets.ts'
 import type {
   BindSessionRequest,
   Config,
   OperationAdmissionInput,
   OperationAdmissionRequest,
+  ManagedToolBaseRevision,
   ManagedToolOperationRequest,
   ManagedToolExecution,
   ResolvedManagedToolOperation,
+  ManagedToolDerivedResource,
   SessionCaseBinding,
   SessionCaseBindingState,
 } from './types.ts'
@@ -45,6 +49,9 @@ export type {
   Config,
   OperationAdmissionInput,
   OperationAdmissionRequest,
+  ManagedToolBaseRevision,
+  ManagedToolNewResource,
+  ManagedToolDerivedResource,
   ManagedToolOperationRequest,
   ManagedToolExecution,
   ResolvedManagedToolOperation,
@@ -272,45 +279,65 @@ export class PatentCasePolicyService extends Service {
       APPLICATION_CASE_READ_OPTIONS,
     )
     exec.signal.throwIfAborted()
-    const matching = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
-    const targets = matching.filter(resource => resource.scope === 'shared')
-    if (targets.length === 0) {
+    if (request.caseLevel === true
+      && (request.baseRevisions !== undefined
+        || request.targetDomainType !== undefined
+        || (request.newResources !== undefined && request.newResources.length > 0))) {
       throw new PatentCaseProtocolError(
-        'REFERENCE_MISSING',
-        matching.length > 0
-          ? '受管案件只有项目级图面投影，请使用显式项目的工作台操作'
-          : '受管案件中没有工具所需的当前图面资源，请先完成受管提交',
+        'RECORD_INVALID',
+        '案件级受管操作不能同时声明资源基准、目标资源类型或新资源',
       )
     }
-    if (targets.length !== 1) {
-      throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')
-    }
-    const target = targets[0] as (typeof targets)[number]
-    const [head] = target.heads
-    if (head === undefined || target.heads.length !== 1) {
-      throw new PatentCaseProtocolError('REVISION_STALE', '受管案件的当前资源存在多个生效版本，需先确认基准版本')
-    }
-    const baseRevisions = [{ resourceId: target.resourceId, revisionId: head.revisionId }]
     const seed = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
       kind: 'patent-case.managed-tool',
       sessionId: exec.agent.session.id,
       tool: exec.name,
       callId: exec.callId,
       matterId: binding.matterId,
+      ...(request.operationKey === undefined ? {} : { operationKey: request.operationKey }),
     })))
     const operationId = brandString<OperationId>(`operation_${seed.slice('sha256:'.length, 'sha256:'.length + 32)}`)
-    const requestDigest = patentCase.digestRecord({
-      schemaVersion: 1,
-      kind: 'patent-case.managed-tool',
-      action: request.action,
-      request: request.request,
-      baseRevisions,
-      restrictionGeneration: projection.restrictionGeneration,
+    const newResources: ManagedToolDerivedResource[] = (request.newResources ?? []).map((item, index) => {
+      if (item.domainType.trim().length === 0) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求的新资源类型不能为空')
+      }
+      if (request.targetDomainType !== undefined && request.targetDomainType !== item.domainType) {
+        throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求的新资源类型与目标资源类型不一致')
+      }
+      const derived = patentCase.digestContent(encoder.encode(patentCase.canonicalize({
+        kind: 'patent-case.managed-tool.new-resource',
+        operationId,
+        index,
+        domainType: item.domainType,
+      })))
+      return {
+        resourceId: brandString<ResourceId>(`resource_${derived.slice('sha256:'.length, 'sha256:'.length + 32)}`),
+        domainType: item.domainType,
+      }
     })
-    const admission: OperationAdmissionRequest = {
-      action: request.action,
-      resourceIds: [target.resourceId],
+    let resolvedBases: ManagedToolBaseRevision[] = []
+    if (request.caseLevel === true) {
+      resolvedBases = []
+    } else if (request.baseRevisions !== undefined || request.targetDomainType !== undefined) {
+      resolvedBases = await resolveManagedBaseRevisions({
+        patentCase,
+        workspaceRoot: binding.workspaceRoot,
+        matterId: binding.matterId,
+        projection,
+        ...(request.targetDomainType === undefined ? {} : { targetDomainType: request.targetDomainType }),
+        ...(request.baseRevisions === undefined ? {} : { baseRevisions: request.baseRevisions }),
+      })
+    } else if (newResources.length === 0) {
+      resolvedBases = await resolveManagedBaseRevisions({
+        patentCase,
+        workspaceRoot: binding.workspaceRoot,
+        matterId: binding.matterId,
+        projection,
+      })
     }
+    const baseRevisions = resolvedBases.concat(newResources.map(item => ({ resourceId: item.resourceId, revisionId: null })))
+    exec.signal.throwIfAborted()
+    const { requestDigest, admission } = buildManagedToolAdmission(patentCase, request, baseRevisions, projection.restrictionGeneration)
     return {
       workspaceRoot: binding.workspaceRoot,
       operation: {
@@ -323,7 +350,28 @@ export class PatentCasePolicyService extends Service {
         action: request.action,
       },
       admission,
+      newResources,
     }
+  }
+
+  /**
+   * Resolve the bound managed case for one adapted tool call without starting an operation.
+   * @param exec - Current tool execution carrying the trusted Agent and cancellation.
+   * @param caseId - Optional case id supplied by the tool for binding checks.
+   * @returns The bound or newly adopted session binding, or `undefined` for a legacy call.
+   */
+  async resolveManagedToolBinding(
+    exec: ManagedToolExecution,
+    caseId?: string,
+  ): Promise<SessionCaseBinding | undefined> {
+    exec.signal.throwIfAborted()
+    if (exec.agent === undefined) return undefined
+    const binding = await this.managedToolBinding(exec.agent, caseId)
+    if (binding === undefined) return undefined
+    if (caseId !== undefined && caseId !== String(binding.matterId)) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '工具指定的案件与会话已绑定的受管案件不一致')
+    }
+    return binding
   }
 
   /**

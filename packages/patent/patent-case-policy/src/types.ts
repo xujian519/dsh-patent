@@ -6,7 +6,9 @@ import type {
   MatterId,
   OperationContext,
   OperationStartRequest,
+  ResourceId,
   RestrictionRequest,
+  RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 
 /** Deployment configuration for managed patent-case request and tool enforcement. */
@@ -77,6 +79,28 @@ export interface OperationAdmissionInput {
   readonly request: OperationAdmissionRequest
 }
 
+/** One explicit resource base supplied by an adapted tool call. */
+export interface ManagedToolBaseRevision {
+  /** Resource whose exact revision is used as a candidate base. */
+  readonly resourceId: ResourceId
+  /** Exact committed revision selected by the caller, or null for an initial resource revision. */
+  readonly revisionId: RevisionId | null
+}
+
+/** One new resource type an adapted tool call will initialize. */
+export interface ManagedToolNewResource {
+  /** Domain type of the resource whose identity the host derives for this call. */
+  readonly domainType: string
+}
+
+/** One resource identity derived by the policy for a new-resource tool call. */
+export interface ManagedToolDerivedResource {
+  /** Deterministic resource identity bound to this tool call and domain type. */
+  readonly resourceId: ResourceId
+  /** Domain type recorded by the resource creation record. */
+  readonly domainType: string
+}
+
 /** One adapted tool call awaiting a trusted bound-session operation. */
 export interface ManagedToolOperationRequest {
   /** Exact action recorded on the operation intent and restriction evaluation. */
@@ -86,7 +110,15 @@ export interface ManagedToolOperationRequest {
   /** Optional case identity supplied by the tool; only used to bind or match the Session. */
   readonly caseId?: string
   /** Domain type of the single current resource whose committed head is the candidate base. */
-  readonly targetDomainType: string
+  readonly targetDomainType?: string
+  /** Explicit versions for one or more resources; alternatives to a current-head target. */
+  readonly baseRevisions?: readonly ManagedToolBaseRevision[]
+  /** True for a case-level operation that records checks or events without a resource base. */
+  readonly caseLevel?: boolean
+  /** New resource types initialized together with the operation's base resources. */
+  readonly newResources?: readonly ManagedToolNewResource[]
+  /** Distinguishes multiple bound operations performed by one tool call. */
+  readonly operationKey?: string
 }
 
 /** Host-built operation start input and exact restriction dimensions for one adapted tool call. */
@@ -97,6 +129,8 @@ export interface ResolvedManagedToolOperation {
   readonly operation: OperationStartRequest
   /** Exact governed action to recheck before reads and writes. */
   readonly admission: OperationAdmissionRequest
+  /** Resource identities derived for this operation's new resources. */
+  readonly newResources: readonly ManagedToolDerivedResource[]
 }
 
 /** Trusted execution subset needed to resolve one managed tool operation. */

@@ -26,6 +26,7 @@ import actionCardsRemote from '@deepseek-ai/dsh-action-cards/remote'
 import pluginRecommendationsRemote from '@deepseek-ai/dsh-plugin-recommendations/remote'
 import pluginInventoryRemote from '@deepseek-ai/dsh-host-plugin-inventory/remote'
 import patentWorkbenchRemote from '@deepseek-ai/dsh-patent-workbench/remote'
+import patentWritingRemote from '@deepseek-ai/dsh-patent-writing/remote'
 import messageFeedbackRemote from '@deepseek-ai/dsh-message-feedback/remote'
 import permissionPresetsRemote from '@deepseek-ai/dsh-permission-presets/remote'
 import sessionFeedbackRemote from '@deepseek-ai/dsh-command-feedback/remote'
@@ -90,6 +91,8 @@ export type {} from '@deepseek-ai/dsh-office-kit/remote'
 export type {} from '@deepseek-ai/dsh-llm/remote'
 export type {} from '@deepseek-ai/dsh-host-plugin-inventory/remote'
 export type {} from '@deepseek-ai/dsh-patent-workbench/remote'
+export type {} from '@deepseek-ai/dsh-patent-writing/remote'
+export type * from '@deepseek-ai/dsh-patent-writing/types'
 export type {} from '@deepseek-ai/dsh-message-feedback/remote'
 export type {} from '@deepseek-ai/dsh-permission-presets/remote'
 export type {} from '@deepseek-ai/dsh-command-feedback/remote'
@@ -223,7 +226,7 @@ export const REMOTE_CONTRIBUTIONS: readonly TypertRemoteContribution[] = [
   productAnalyticsRemote,
   agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
   goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
-  pluginInventoryRemote, patentWorkbenchRemote, pluginManagerRemote, mcpManagerRemote,
+  pluginInventoryRemote, patentWorkbenchRemote, patentWritingRemote, pluginManagerRemote, mcpManagerRemote,
   pluginMarketRemote, pluginCatalogRemote, pluginRegistryProbeRemote,
   connectorAccountsRemote,
   toolResultsRemote,

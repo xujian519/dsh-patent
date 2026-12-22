@@ -15,6 +15,7 @@ import { defaultSpecPath, defaultTemplatePath } from './filing/assets.ts'
 import { resolveContentHygienePolicy } from './filing/content-hygiene.ts'
 import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
+import { createSavePatentFilingDraftTool } from './tool/save-patent-filing-draft.ts'
 import { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
@@ -37,6 +38,7 @@ export {
   DEFAULT_OUTPUT_DIR,
   assertSafeOutputName,
   buildFiling,
+  composeFiling,
   fileFingerprint,
   resolveOutputDir,
   verifyFiling,
@@ -75,14 +77,33 @@ export type {
 } from './filing/docx-figures.ts'
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
+export {
+  MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT,
+  MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT,
+  composeManagedFilingReview,
+} from './filing/managed-review.ts'
+export {
+  MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+  MANAGED_FILING_DRAFT_MEDIA_TYPE,
+  serializeManagedFilingDraft,
+} from './filing/managed-draft.ts'
+export type {
+  ManagedFilingReviewObject,
+  ManagedFilingReviewOptions,
+  ManagedFilingReviewRequest,
+  ManagedFilingReviewResult,
+} from './filing/managed-review.ts'
 export * from './filing/python.ts'
 export { createBuildPatentFilingTool, renderBuildResult } from './tool/build-patent-filing.ts'
 export type { BuildPatentFilingToolOptions } from './tool/build-patent-filing.ts'
+export { createSavePatentFilingDraftTool } from './tool/save-patent-filing-draft.ts'
+export type { SavePatentFilingDraftToolOptions } from './tool/save-patent-filing-draft.ts'
 export { createVerifyPatentFilingTool, renderVerifyResult } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentFilingToolOptions } from './tool/verify-patent-filing.ts'
 export type { VerifyPatentElectronicDeliveryToolOptions } from './tool/verify-patent-electronic-delivery.ts'
 export { PatentFilingError } from './types.ts'
 export type * from './types.ts'
+export type * from './managed-host.ts'
 
 /** Cordis plugin name. */
 export const name = 'patent-filing'
@@ -186,6 +207,7 @@ export function apply(ctx: Context, config: Config): void {
   const contentHygienePolicy = resolveContentHygienePolicy(config.contentHygienePolicy)
   // 两个工具共用同一查取函数：提供方行可能在本插件 apply 之后才激活。
   const figureCapabilities = () => ctx.get('patentFigureCapabilities')
+  const managedHost = () => ctx.get('patentFilingManaged')
   const resolveCwd = toolCwdResolver(ctx)
   // 两个工具共用同一份引擎依赖；差异只在成文侧的输出与图注参数。
   const engineOptions = {
@@ -205,11 +227,13 @@ export function apply(ctx: Context, config: Config): void {
   }
   ctx.tools.register(createBuildPatentFilingTool({
     ...engineOptions,
+    managedHost,
     ...(outputRoot === undefined ? {} : { outputRoot }),
     figureScale,
     captionGate: config.figureCaptionGate,
     ...(config.chromePath !== undefined ? { chromePath: config.chromePath } : {}),
   }))
+  ctx.tools.register(createSavePatentFilingDraftTool({ managedHost }))
   ctx.tools.register(createVerifyPatentFilingTool({ ...engineOptions }))
   ctx.tools.register(createVerifyPatentElectronicDeliveryTool({
     subprocess: ctx.subprocess,

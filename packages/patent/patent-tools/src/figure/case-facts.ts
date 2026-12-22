@@ -20,6 +20,7 @@ import type {
   FilingPreflightNumeral,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
+import type { FigureSourceReader } from './pdir-checks.ts'
 import type { FigureMarkEntry } from './claim-figure-coverage.ts'
 import { assessFigureContent, resolveDrawingType } from './registry.ts'
 import type { FigureEvidenceGroup } from './registry.ts'
@@ -252,12 +253,14 @@ export function figureMarkEntryFromArtifact(artifact: VersionedDrawingArtifact):
  * 返回不可评估原因与可提取的标号表。读取失败或结构不一致直接抛出，由调用方按图定位。
  * @param caseDir - 案卷目录。
  * @param artifact - 已校验的 artifact。
+ * @param readSource - 可选的受管来源读取器；给出时绕过案卷目录读取对象。
  * @returns 按图收集的事实。
  * @throws FigureCapabilityError legacy 输入不可读、摘要不符或 PDIR 图节点缺失时。
  */
 export async function readFigureCaseFacts(
   caseDir: string,
   artifact: VersionedDrawingArtifact,
+  readSource?: FigureSourceReader,
 ): Promise<FigureCaseFacts> {
   const figureNumber = artifact.figureNumber
   if (artifact.version === 2) {
@@ -271,7 +274,7 @@ export async function readFigureCaseFacts(
       numerals: derived.numerals,
     }
   }
-  const input = await readLegacyFigureInput(caseDir, artifact)
+  const input = await readLegacyFigureInput(caseDir, artifact, readSource)
   const numerals: FilingPreflightNumeral[] = []
   const seen = new Set<string>()
   for (const item of input.numerals ?? []) {
@@ -431,6 +434,7 @@ export async function collectCaseReviewFiguresFromAcceptance(input: {
   readonly acceptanceRef: string
   readonly acceptance: FigureAcceptanceFile
   readonly read: AcceptanceArtifactReader['read']
+  readonly readSource?: FigureSourceReader
 }): Promise<{ readonly figures: CaseReviewFigure[]; readonly issues: readonly FigureVerificationIssue[] }> {
   const entries = [...input.acceptance.case.figures].sort(
     (left, right) => left.figureNumber - right.figureNumber,
@@ -470,7 +474,7 @@ export async function collectCaseReviewFiguresFromAcceptance(input: {
           if (Number.isInteger(figure.number) && figure.number > 0) declared.add(figure.number)
         }
       }
-      figures.push(reviewFigureFromFacts(await readFigureCaseFacts(input.caseDir, read.artifact)))
+      figures.push(reviewFigureFromFacts(await readFigureCaseFacts(input.caseDir, read.artifact, input.readSource)))
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       const message = `图 ${String(figureNumber)} 的验收记录或 artifact 不可读：${reason}`

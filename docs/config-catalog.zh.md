@@ -8442,6 +8442,7 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-client-ui-open-in-app` | — | [`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-patent-teams` | — | [`packages/client/ui-patent-teams/src/index.ts`](../packages/client/ui-patent-teams/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-patent-workbench` | — | [`packages/client/ui-patent-workbench/src/index.ts`](../packages/client/ui-patent-workbench/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-patent-writing` | — | [`packages/client/ui-patent-writing/src/index.ts`](../packages/client/ui-patent-writing/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-permission-presets` | — | [`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plan` | — | [`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-plugin-catalog` | — | [`packages/client/ui-plugin-catalog/src/index.ts`](../packages/client/ui-plugin-catalog/src/index.ts) |
@@ -8637,6 +8638,7 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-patent-core` | — | [`packages/patent/patent-core/src/index.ts`](../packages/patent/patent-core/src/index.ts) |
 | `@deepseek-ai/dsh-patent-index-asset` | — | [`packages/patent/patent-index-asset/src/index.ts`](../packages/patent/patent-index-asset/src/index.ts) |
 | `@deepseek-ai/dsh-patent-workbench` | — | [`packages/patent/patent-workbench/src/index.ts`](../packages/patent/patent-workbench/src/index.ts) |
+| `@deepseek-ai/dsh-patent-writing` | — | [`packages/patent/patent-writing/src/index.ts`](../packages/patent/patent-writing/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-detail` | — | [`packages/util/plugin-detail/src/index.ts`](../packages/util/plugin-detail/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-market-index` | — | [`packages/util/plugin-market-index/src/index.ts`](../packages/util/plugin-market-index/src/index.ts) |
 | `@deepseek-ai/dsh-read-aloud-bundle` | — | [`packages/experimental/read-aloud-bundle/src/index.ts`](../packages/experimental/read-aloud-bundle/src/index.ts) |

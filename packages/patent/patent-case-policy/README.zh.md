@@ -30,7 +30,7 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 
 尚未绑定的会话如果读取的文件只对应一个当前存在的物化案件，或所在工作目录只锚定了一个案件，会在文件工具执行前自动绑定。缺失或不可读的历史绑定不参与该匹配。多案件的模糊目标返回 CASE_NOT_ADOPTED，要求明确选择案件。
 
-`ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` 根据会话的持久绑定、稳定案件 ID、调用 ID、动作、当前限制代次和指定领域类型的唯一当前资源版本，为已适配工具调用构造确定性操作。尚未绑定的会话调用 Matter 形式的案件 ID 时，如果该案件只在一个已配置工作目录中接管，会先绑定会话；旧案号仅在工作目录仍为 `legacy` 时走旧路径；`managed-local` 中缺少有效已接管 MatterId 的未绑定调用以 `CASE_NOT_ADOPTED` 失败。缺少、重复或有待解决分支的目标资源，以及冲突的案件 ID，都会失败关闭。
+`ctx.patentCasePolicy.resolveManagedToolOperation(exec, request)` 根据会话的持久绑定、稳定案件 ID、调用 ID、动作、当前限制代次和指定领域类型中具有生效版本的唯一当前资源版本，为已适配工具调用构造确定性操作。尚未绑定的会话调用 Matter 形式的案件 ID 时，如果该案件只在一个已配置工作目录中接管，会先绑定会话；旧案号仅在工作目录仍为 `legacy` 时走旧路径；`managed-local` 中缺少有效已接管 MatterId 的未绑定调用以 `CASE_NOT_ADOPTED` 失败。缺少、重复或有待解决分支的目标资源，以及冲突的案件 ID，都会失败关闭。请求也可以点名显式的已提交资源版本；非空版本要求资源属于已绑定案件、在给出领域类型时与之相符、解析到唯一已提交版本且内容可用，出现分支后仍可选定较早的已提交版本。显式空版本表示既有资源或新派生资源的首个版本，因此资源记录可以尚不存在；资源已存在时仍须与请求的领域类型相符。`newResources` 声明资源领域类型，策略根据会话、工具调用、案件与操作键派生确定性的资源 ID；派生的资源 ID 一并进入操作基准版本与限制维度。`operationKey` 用于区分同一次工具调用中的多个受管操作。`caseLevel` 声明不带资源基准的案件级操作；它拒绝同时声明基准版本、目标领域类型或新资源，并在限制准入中省略 `resourceIds`，使有效限制按整个案件评估。
 
 <a id="model-and-network-admission"></a>
 ## 模型与联网准入
@@ -41,7 +41,7 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 
 已适配的专利工具在自身模型或联网动作前调用 assertOperationAllowed({ context, workspaceRoot, request })。该方法通过 ctx.patentCase.readOperationResult 验证宿主签发的 OperationContext，要求当前限制代次与上下文代次一致，并评估明确提供的维度或整个案件的默认维度。registerManagedTool(name) 声明一个受信任的已适配工具，其释放函数会撤销声明。
 
-对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度；仅带 `caseId` 的已适配工具选择共享 `patent.figure.workbench` 投影，只有在项目投影时报告 `REFERENCE_MISSING`。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。绑定核对、受管操作解析与模型准入会按 `APPLICATION_CASE_CAPABILITIES` 读取投影，使项目、兼容身份与交接提交仍可遍历。
+`resolveManagedToolBinding(exec, caseId?)` 按同一会话与工作目录规则解析绑定而不启动操作，供宿主在产生副作用前拒绝未适配的受管调用。对受管制品工具，`resolveManagedToolOperation` 提供 `patent-case-tools` 使用的 `OperationStartRequest` 与精确限制维度；仅带 `caseId` 的已适配工具选择共享 `patent.figure.workbench` 投影，只有在项目投影时报告 `REFERENCE_MISSING`。工具适配器会在每次委托读取或写入前重新核对当前策略与会话绑定；授权、状态或组合不可用时，分别以 `POLICY_DENIED`、`RESTRICTION_CHANGED` 或 `SERVICE_UNAVAILABLE` 失败。绑定核对、受管操作解析与模型准入会按 `APPLICATION_CASE_CAPABILITIES` 读取投影，使项目、兼容身份与交接提交仍可遍历。
 
 `registerManagedCoordinationTool(name)` 与 `registerManagedPureComputeTool(name)` 声明已审计、无需 `CaseToolScope` 即可在已绑定或受管会话中运行的工具。编排类声明用于只接触设备侧编排状态的工具；纯计算类声明用于不读写案件、不发起模型请求的确定性工具。两者都拒绝内置文件、联网和交互工具以及三类受管目录中的重复名称，返回释放函数，并继续经过同一模型请求准入与工具执行链。`registerManagedTool(name)` 仍用于通过案件作用域读写案件内容的工具。
 

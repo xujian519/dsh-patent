@@ -310,6 +310,9 @@ describe('managed filing joint validation boundary', () => {
 
     expect(() => createFilingJointValidationBody(input({ formal: false }), 'bad', { outcome: 'passed' }))
       .toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+    const blocked = { ...input({ formal: true }), figures: [baseFigure(false)] }
+    expect(() => createFilingJointValidationBody(blocked, 'bad', { outcome: 'passed' }))
+      .toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
     expect(() => createFilingJointValidationBody(input({ formal: false }), validationId, {
       outcome: 'failed',
       conditions: [' '],

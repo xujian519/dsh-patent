@@ -84,7 +84,12 @@ const mock = vi.hoisted(() => ({
   chemistry: [] as RecognizeChemicalStructureDeps[],
   analyze: [] as AnalyzePatentFigureDeps[],
   workbench: [] as WorkbenchLinkPatentCaseDeps[],
+  matterLog: [] as MatterLogAppendDeps[],
 }))
+
+type MatterLogAppendDeps = NonNullable<
+  Parameters<typeof import('../src/tool/matter-log-append.ts').createMatterLogAppendTool>[0]
+>
 
 vi.mock('../src/tool/patent-search.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/tool/patent-search.ts')>()
@@ -262,6 +267,17 @@ vi.mock('../src/tool/workbench-link-patent-case.ts', async (importOriginal) => {
   }
 })
 
+vi.mock('../src/tool/matter-log-append.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/tool/matter-log-append.ts')>()
+  return {
+    ...actual,
+    createMatterLogAppendTool: (deps: MatterLogAppendDeps) => {
+      mock.matterLog.push(deps)
+      return actual.createMatterLogAppendTool(deps)
+    },
+  }
+})
+
 vi.mock('../src/tool/patent-workflow-run.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/tool/patent-workflow-run.ts')>()
   return {
@@ -382,6 +398,7 @@ afterEach(async () => {
   mock.noteDirs.length = 0
   mock.chemistry.length = 0
   mock.workbench.length = 0
+  mock.matterLog.length = 0
   vi.restoreAllMocks()
 })
 
@@ -696,6 +713,26 @@ describe('registerPatentTools 显式部署配置', () => {
     await mount({})
     expect(mock.workflowRun.at(-1)?.approveStageGates).toBe(false)
     expect(mock.flexiblePlan.at(-1)?.approveStageGates).toBe(false)
+  })
+
+  it('matter_log_append 只为 matter_ 案卷号传入 caseId，普通目录不带 caseId', async () => {
+    await mount({})
+    const deps = mock.matterLog.at(-1)
+    const resolveManagedAccess = deps?.resolveManagedAccess
+    if (resolveManagedAccess === undefined) throw new Error('缺少 matter_log_append 受管解析回调')
+    const exec = {} as never
+    await expect(resolveManagedAccess(exec, {
+      case_dir: 'matter_11111111111111111111111111111111',
+      action: '撰写',
+      artifacts: [],
+      changes: '留档说明。',
+    })).resolves.toBeUndefined()
+    await expect(resolveManagedAccess(exec, {
+      case_dir: './普通案件',
+      action: '撰写',
+      artifacts: [],
+      changes: '留档说明。',
+    })).resolves.toBeUndefined()
   })
 
   it('受管工作流 resolver 按调用字段透传且无策略服务时退回旧路径', async () => {

@@ -72,6 +72,34 @@ function parseArtifact(text: string, ref: string): VersionedDrawingArtifact {
   }
 }
 
+/** 核对解析后的 artifact 与验收绑定引用的完整摘要、artifactDigest 和图号。 */
+function assertArtifactMatchesBinding(
+  artifact: VersionedDrawingArtifact,
+  binding: {
+    readonly artifactRef: string
+    readonly artifactDigest: string
+    readonly figureNumber: number
+  },
+): void {
+  if (artifactRef(artifact) !== binding.artifactRef) {
+    throw preflightInputError(`artifact 的完整摘要与绑定 ${binding.artifactRef} 不一致`)
+  }
+  if (artifact.digests.artifactDigest !== binding.artifactDigest) {
+    throw preflightInputError(`artifactDigest ${artifact.digests.artifactDigest} 与验收绑定 ${binding.artifactDigest} 不一致`)
+  }
+  if (artifact.figureNumber !== binding.figureNumber) {
+    throw preflightInputError(`artifact 图号 ${String(artifact.figureNumber)} 与绑定图号 ${String(binding.figureNumber)} 不一致`)
+  }
+}
+
+/** 确认同案多份 artifact 的 caseId 一致，并返回当前 artifact 的 caseId。 */
+function assertCaseConsistency(previous: CaseId | undefined, artifact: VersionedDrawingArtifact): CaseId {
+  if (previous !== undefined && artifact.caseId !== previous) {
+    throw preflightInputError(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${previous} 不一致`)
+  }
+  return artifact.caseId
+}
+
 /**
  * 创建成文预检提供方。
  * @param source - Managed artifact and figure-fact readers; omitted reads from the case directory.
@@ -113,19 +141,8 @@ export function createFilingPreflightProvider(source?: FilingPreflightSource): F
             ? await getArtifact(caseDir as string, binding.artifactRef)
             : await source.readArtifact(binding.artifactRef)
           const artifact = parseArtifact(stored.text, binding.artifactRef)
-          if (artifactRef(artifact) !== binding.artifactRef) {
-            throw preflightInputError(`artifact 的完整摘要与绑定 ${binding.artifactRef} 不一致`)
-          }
-          if (artifact.digests.artifactDigest !== binding.artifactDigest) {
-            throw preflightInputError(`artifactDigest ${artifact.digests.artifactDigest} 与验收绑定 ${binding.artifactDigest} 不一致`)
-          }
-          if (artifact.figureNumber !== binding.figureNumber) {
-            throw preflightInputError(`artifact 图号 ${String(artifact.figureNumber)} 与绑定图号 ${String(binding.figureNumber)} 不一致`)
-          }
-          if (caseId !== undefined && artifact.caseId !== caseId) {
-            throw preflightInputError(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${caseId} 不一致`)
-          }
-          caseId = artifact.caseId
+          assertArtifactMatchesBinding(artifact, binding)
+          caseId = assertCaseConsistency(caseId, artifact)
           const facts = source === undefined
             ? await readFigureCaseFacts(caseDir as string, artifact)
             : await source.readFacts(artifact)

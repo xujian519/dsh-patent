@@ -7,12 +7,18 @@ import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { recordManagedGateValidation } from '../src/runtime/managed-gate.ts'
+
+vi.mock('../src/runtime/managed-gate.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/runtime/managed-gate.ts')>()
+  return { ...actual, recordManagedGateValidation: vi.fn(actual.recordManagedGateValidation) }
+})
 
 const signal = new AbortController().signal
 
@@ -365,6 +371,74 @@ describe('tools/post-execute output gate', () => {
       .join('')
     expect(text).toContain('PAT-ABS-001')
     expect(context?.source).toMatchObject({ kind: 'patent-rule-gate', form: 'notice' })
+  })
+
+  it('bypasses the legacy delivery ledger for a managed delivery tool', async () => {
+    const ctx = await mount({
+      rulesDir: makeRulesFixture(),
+      deliveryGate: [{ tool: 'render_patent_document', requires: ['rule_check'] }],
+    })
+    ctx.provide('patentCasePolicy', {
+      resolveManagedToolBinding: async () => ({ matterId: 'matter' }),
+    } as never)
+    ctx.tools.register(deliveryTool('render_patent_document', '普通文档，无命中'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document'))
+    expect(result.isError).toBe(false)
+  })
+
+  it('passes a managed rule_check through after recording its validation', async () => {
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.provide('patentCasePolicy', {
+      resolveManagedToolBinding: async () => ({ matterId: 'matter' }),
+    } as never)
+    vi.mocked(recordManagedGateValidation).mockResolvedValueOnce(undefined)
+    ctx.tools.register(defineTool({
+      name: 'rule_check',
+      description: 'rule_check',
+      parameters: { text: { type: 'string' } },
+      output: {
+        schema: { type: 'json' },
+        render: () => [{ type: 'text', text: 'rule_check result' }],
+      },
+      execute: async () => ({ blocked: false, evaluated: [] }),
+    }))
+    const result = await executeToolFixture(ctx, exec('rule_check', { text: '正文' }))
+    expect(result.isError).toBe(false)
+  })
+
+  it('blocks a managed gate check when recording its validation fails', async () => {
+    const failures = [
+      {
+        thrown: Object.assign(new Error('策略拒绝'), { code: 'RULE_GATE_DENIED' }),
+        detail: '策略拒绝',
+      },
+      {
+        thrown: '写入拒绝',
+        detail: '写入拒绝',
+      },
+    ]
+    for (const failure of failures) {
+      const ctx = await mount({ rulesDir: makeRulesFixture() })
+      ctx.provide('patentCase', {} as never)
+      ctx.provide('patentCasePolicy', {
+        resolveManagedToolBinding: async () => ({ matterId: 'matter' }),
+        resolveManagedToolOperation: async () => { throw failure.thrown },
+      } as never)
+      ctx.tools.register(defineTool({
+        name: 'rule_check',
+        description: 'rule_check',
+        parameters: { text: { type: 'string' } },
+        output: {
+          schema: { type: 'json' },
+          render: () => [{ type: 'text', text: 'rule_check result' }],
+        },
+        execute: async () => ({ blocked: false, evaluated: [] }),
+      }))
+      const result = await executeToolFixture(ctx, exec('rule_check', { text: '正文' }))
+      expect(result.isError).toBe(true)
+      expect(result.error?.message).toContain('受管交付门禁校验记录写入失败')
+      expect(result.error?.message).toContain(failure.detail)
+    }
   })
 
   it('apply without gateToolNames falls back to the default delivery tools', async () => {

@@ -37,6 +37,7 @@ The package exports the root entry point `@deepseek-ai/dsh-patent-core` (`lib/in
 - [Rule protocol + IPC](#rule-protocol--ipc)
 - [Draft model (controlled drafts)](#draft-model-controlled-drafts)
 - [Workflow plan compilation](#workflow-plan-compilation)
+- [Application projects and handoff contracts](#application-handoff-contracts)
 - [Figure evidence chain](#figure-evidence-chain)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -144,6 +145,13 @@ The `filing-review` module owns the versioned filing-review projection and recei
 ## Workflow plan compilation
 
 `compilePlan(base, signal, coverage, options)` turns a base `WorkflowManifest` plus a deterministic grounds signal into a smaller manifest that still carries every mandatory stage. `WorkflowStage.selection` declares the only stages a plan may drop: `analysis` stages are selected when one of their `requiresGrounds` is asserted, `dependent` stages run when one of their `requiresStages` runs, and every unannotated stage is mandatory. `coverage` maps each ground id to `{ analyzedBy }` or `{ handledBy: 'draft' | 'deterministic' }`; an empty or all-negated signal falls back to running every analysis stage, and a ground absent from the table triggers the same fallback instead of being silently dropped. The compiler filters `consumes`, `approval-gate.review_keys`, and `citation-check.ref_text_keys` to executed stages, validates both the base and the compiled manifest, and returns a `PlanSelection` whose `planId` is stable for the same signal and stage set. `coverageForProgram` supplies the per-ground table for each built-in program, and `resolvePlanProgram`/`derivePlanSignal` derive the program and signal from the same text the `grounds` atom reads. It reads no model, writes no file, and never mutates the base manifest.
+
+<a id="application-handoff-contracts"></a>
+## Application projects and handoff contracts
+
+The `application/handoff.ts` module declares immutable application projects, explicit `ProjectRef` matter/project references, project-scoped draft references, drawing handoff and return records, net changes, and the matter-wide PDIR compatibility identity. Application project records bind their creating operation id and normalized request digest. Its validators reject missing, duplicate, cross-role, and cross-record fields at JSON boundaries without reading files or calling a model, while `FigureHandoffContractError` keeps the failing field path. Return validation uses one role map across both draft snapshots and the projection, allows successive revisions of the same role, and rejects role swaps or projection-resource reuse.
+
+`FigureHandoffError` carries the stable project and handoff failure codes used by consumers, including `LEGACY_CASE_ID_CONFLICT`, `DRAFT_STALE`, `REVISION_STALE`, `RESTRICTION_CHANGED`, and `DEPENDENCY_STALE`. The module owns only these types and validators: `patent-case` stores their records, `patent-tools` performs authorized case reads and writes, and `patent-filing` remains independent of the case store. `APPLICATION_CASE_CAPABILITIES` names the project, compatibility, and handoff capabilities that managed hosts declare together when traversing these records.
 
 ## Figure evidence chain
 

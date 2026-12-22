@@ -38,6 +38,7 @@ kind: "package-reference"
 - [规则协议 + IPC](#rule-protocol--ipc)
 - [受控草案模型](#draft-model-controlled-drafts)
 - [计划编译](#workflow-plan-compilation)
+- [申请项目与交接契约](#application-handoff-contracts)
 - [附图证据链](#figure-evidence-chain)
 - [Model Experience](#model-experience)
 - [已知局限与延期工作](#known-limitations-and-deferred-work)
@@ -164,6 +165,13 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 ## 计划编译
 
 `compilePlan(base, signal, coverage, options)` 把基础 `WorkflowManifest` 与确定性理由信号编译成一份更小、但仍包含全部必经阶段的 manifest。`WorkflowStage.selection` 声明计划可以删减的阶段：`analysis` 阶段在任一 `requiresGrounds` 被主张时执行，`dependent` 阶段在任一 `requiresStages` 执行时执行，未标注的阶段一律视为 mandatory。`coverage` 把每个理由 id 映射为 `{ analyzedBy }` 或 `{ handledBy: 'draft' | 'deterministic' }`；信号为空或全部为否定表述时回退为执行全部分析阶段，理由不在表中时同样回退，而不是被静默丢弃。编译器把 `consumes`、`approval-gate.review_keys` 与 `citation-check.ref_text_keys` 过滤为已执行阶段，校验基础与编译后的 manifest，并返回 `PlanSelection`；同一信号与阶段集得到稳定的 `planId`。`coverageForProgram` 提供每个内置程序的逐理由覆盖表，`resolvePlanProgram`/`derivePlanSignal` 从 `grounds` 原子读取的同一份正文推导程序类型与信号。它不调用模型、不写文件，也不修改基础 manifest。
+
+<a id="application-handoff-contracts"></a>
+## 申请项目与交接契约
+
+`application/handoff.ts` 模块声明不可变申请项目、显式的 `ProjectRef` 案件/项目引用、项目级文稿引用、附图交接与返回记录、净变更以及案件级 PDIR 兼容身份。申请项目记录绑定创建它的操作编号与规范化请求摘要。其校验器在 JSON 边界拒绝缺失、重复、跨角色与跨记录字段，不读取文件也不调用模型；`FigureHandoffContractError` 同时保留失败字段路径。返回校验在两个文稿快照与投影之间使用同一角色映射，允许同一角色的连续修订，拒绝角色互换或投影资源复用。
+
+`FigureHandoffError` 携带消费方使用的稳定项目与交接错误码，包括 `LEGACY_CASE_ID_CONFLICT`、`DRAFT_STALE`、`REVISION_STALE`、`RESTRICTION_CHANGED` 与 `DEPENDENCY_STALE`。本模块只拥有这些类型与校验器：`patent-case` 保存其记录，`patent-tools` 执行授权的案件读写，`patent-filing` 保持不依赖案件存储。`APPLICATION_CASE_CAPABILITIES` 列出受管宿主遍历这些记录时需共同声明的项目、兼容身份与交接能力。
 
 <a id="figure-evidence-chain"></a>
 ## 附图证据链

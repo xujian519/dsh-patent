@@ -2,6 +2,7 @@ import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type { BootstrapBody, Digest, MatterId, OperationContext, OperationId, PatentCaseProjection, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import { CaseInitializationLock, createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
 import {
   adoptionProducer,
   buildBootstrapRecord,
@@ -29,6 +30,7 @@ import type {
 } from './types.ts'
 
 const ADOPTION_ACTION = 'case.adopt'
+const ADOPTION_CASE_READ_OPTIONS = { capabilities: [...APPLICATION_CASE_CAPABILITIES] }
 
 function initializationConflict(message: string): PatentCaseProtocolError {
   return new PatentCaseProtocolError('WORKSPACE_CONFLICT', message)
@@ -44,7 +46,11 @@ async function inspectExistingInitialization(
 ): Promise<ExistingInitialization | undefined> {
   let projection: PatentCaseProjection
   try {
-    projection = await service.readCaseProjection(request.workspaceRoot, request.matterId)
+    projection = await service.readCaseProjection(
+      request.workspaceRoot,
+      request.matterId,
+      ADOPTION_CASE_READ_OPTIONS,
+    )
   } catch (error) {
     if (error instanceof PatentCaseProtocolError && error.code === 'REFERENCE_MISSING') return undefined
     throw error
@@ -183,6 +189,7 @@ async function writeConfirmedSnapshot(
     context,
     request.workspaceRoot,
     buildCommitRecord({ plan, revisions, recordRefs, createdAt, producer }),
+    ADOPTION_CASE_READ_OPTIONS,
   )
   return published.digest
 }

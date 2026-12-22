@@ -68,7 +68,10 @@ describe('Config schema', () => {
 })
 
 describe('apply', () => {
-  function harness(config: Partial<Config> = {}) {
+  function harness(
+    config: Partial<Config> = {},
+    policy?: { readonly registered: string[]; readonly disposed: string[] },
+  ) {
     const ctx = new Context()
     const registered: Array<{ name: string }> = []
     const sections: Array<{ name: string; order: number; text: string }> = []
@@ -91,6 +94,14 @@ describe('apply', () => {
       listDescendants: async () => [],
       sendMessage: async () => 'msg',
     } as never)
+    if (policy !== undefined) {
+      ctx.provide('patentCasePolicy', {
+        registerManagedCoordinationTool(name: string) {
+          policy.registered.push(name)
+          return () => { policy.disposed.push(name) }
+        },
+      } as never)
+    }
     apply(ctx, Config(config))
     return { ctx, registered, sections }
   }
@@ -132,5 +143,17 @@ describe('apply', () => {
     expect(serviceConfig.stateDir).toBe(join(resolveDshHome(), 'patent-teams'))
     expect(serviceConfig.memberProvider).toBe('spawn')
     expect(serviceConfig.memberMaxDepth).toBe(1)
+  })
+
+  it('registers and disposes managed coordination declarations while policy is mounted', async () => {
+    const policy = { registered: [] as string[], disposed: [] as string[] }
+    const { ctx } = harness({}, policy)
+    await vi.waitFor(() => {
+      expect(policy.registered).toHaveLength(PATENT_TEAMS_TOOL_NAMES.length)
+    })
+    expect(policy.registered).toEqual([...PATENT_TEAMS_TOOL_NAMES])
+
+    await ctx.fiber.dispose()
+    expect(policy.disposed).toEqual([...PATENT_TEAMS_TOOL_NAMES].reverse())
   })
 })

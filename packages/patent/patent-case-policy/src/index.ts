@@ -16,6 +16,7 @@ import { parsePatch, PatchParseError } from '@deepseek-ai/dsh-fs-patch'
 import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
+import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
 import type {
   MatterId,
   OperationId,
@@ -24,7 +25,7 @@ import type {
   RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
 import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
@@ -57,6 +58,7 @@ const NETWORK_TOOLS = new Set(['web_fetch', 'web_search'])
 const INTERACTIVE_TOOLS = new Set(['ask_user_question'])
 const MATTER_ID = /^matter_[0-9a-f]{32}$/u
 const encoder = new TextEncoder()
+const APPLICATION_CASE_READ_OPTIONS = { capabilities: [...APPLICATION_CASE_CAPABILITIES] }
 
 interface ResolvedConfig {
   readonly workspaces: readonly string[]
@@ -107,6 +109,7 @@ export class PatentCasePolicyService extends Service {
   private readonly config: ResolvedConfig
   private readonly pending = new WeakMap<object, PendingTool>()
   private readonly adaptedTools = new Set<string>()
+  private readonly passiveTools = new Map<string, 'coordination' | 'pure-compute'>()
   private readonly sessionLocks = new Map<string, Promise<void>>()
 
   constructor(ctx: Context, config: Config) {
@@ -146,9 +149,9 @@ export class PatentCasePolicyService extends Service {
     if (!matters.includes(request.matterId)) {
       throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '该案件尚未在本机工作目录中接管，不能绑定会话')
     }
-    await patentCase.readCaseProjection(workspaceRoot, request.matterId)
+    await patentCase.readCaseProjection(workspaceRoot, request.matterId, APPLICATION_CASE_READ_OPTIONS)
     return this.withSessionLock(agent.session.id, async () => {
-      const state = await this.readSessionBinding(agent.session)
+      const state = await this.effectiveBindingState(agent.session)
       if (state.kind === 'invalid') {
         throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
       }
@@ -194,6 +197,29 @@ export class PatentCasePolicyService extends Service {
   }
 
   /**
+   * Resolve the binding governing a Session, inheriting a live parent's binding
+   * for delegated subagent Sessions so a bound matter's restrictions cannot be
+   * bypassed by spawning a fresh child Session.
+   */
+  private async effectiveBindingState(session: Session): Promise<SessionCaseBindingState> {
+    const visited = new Set<string>()
+    let current: Session | undefined = session
+    while (current !== undefined) {
+      const currentId = String(current.header.id)
+      if (visited.has(currentId)) {
+        return { kind: 'invalid', reason: '会话父子链存在循环，无法核验受管案件绑定' }
+      }
+      visited.add(currentId)
+      const state = await this.readSessionBinding(current)
+      if (state.kind !== 'unbound') return state
+      const parentId: SessionId | undefined = current.header.parentSession
+      if (parentId === undefined) return state
+      current = this.ctx.get('agents')?.get(parentId)?.session
+    }
+    return { kind: 'unbound' }
+  }
+
+  /**
    * Authorize one governed action requested by an adapted patent tool.
    * The OperationContext must have been minted by the mounted `ctx.patentCase`
    * service and match the matter's current restriction generation.
@@ -204,7 +230,11 @@ export class PatentCasePolicyService extends Service {
     const workspaceRoot = this.configuredWorkspace(input.workspaceRoot)
     const patentCase = this.requirePatentCase()
     await patentCase.readOperationResult(input.context)
-    const projection = await patentCase.readCaseProjection(workspaceRoot, input.context.matterId)
+    const projection = await patentCase.readCaseProjection(
+      workspaceRoot,
+      input.context.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
     if (projection.restrictionGeneration !== input.context.restrictionGeneration) {
       throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，请基于当前版本重新开始操作')
     }
@@ -236,11 +266,21 @@ export class PatentCasePolicyService extends Service {
       throw new PatentCaseProtocolError('POLICY_DENIED', '工具指定的案件与会话已绑定的受管案件不一致')
     }
     const patentCase = this.requirePatentCase()
-    const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
+    const projection = await patentCase.readCaseProjection(
+      binding.workspaceRoot,
+      binding.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
     exec.signal.throwIfAborted()
-    const targets = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
+    const matching = projection.resources.filter(resource => resource.domainType === request.targetDomainType)
+    const targets = matching.filter(resource => resource.scope === 'shared')
     if (targets.length === 0) {
-      throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前图面资源，请先完成受管提交')
+      throw new PatentCaseProtocolError(
+        'REFERENCE_MISSING',
+        matching.length > 0
+          ? '受管案件只有项目级图面投影，请使用显式项目的工作台操作'
+          : '受管案件中没有工具所需的当前图面资源，请先完成受管提交',
+      )
     }
     if (targets.length !== 1) {
       throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')
@@ -295,9 +335,50 @@ export class PatentCasePolicyService extends Service {
    */
   registerManagedTool(name: string): () => void {
     if (name.trim().length === 0) throw new HarnessError('managed tool name must not be empty', 'INVALID_ARGS')
+    if (this.passiveTools.has(name)) {
+      throw new HarnessError(`tool ${name} is already registered as a managed passive tool`, 'INVALID_ARGS')
+    }
     this.adaptedTools.add(name)
     return () => {
       this.adaptedTools.delete(name)
+    }
+  }
+
+  /**
+   * Declare a coordination-only tool that may run without a case scope.
+   * The owner must have verified that the tool does not read or write `_patent-case`
+   * and that model requests still pass through the case request admission hook.
+   * @param name - Registered tool name.
+   * @returns disposer removing the coordination declaration.
+   */
+  registerManagedCoordinationTool(name: string): () => void {
+    return this.registerPassiveTool(name, 'coordination')
+  }
+
+  /**
+   * Declare a pure deterministic compute tool that may run without a case scope.
+   * The owner must have verified that it performs no case or model I/O.
+   * @param name - Registered tool name.
+   * @returns disposer removing the pure-compute declaration.
+   */
+  registerManagedPureComputeTool(name: string): () => void {
+    return this.registerPassiveTool(name, 'pure-compute')
+  }
+
+  private registerPassiveTool(name: string, category: 'coordination' | 'pure-compute'): () => void {
+    if (name.trim().length === 0) throw new HarnessError('managed passive tool name must not be empty', 'INVALID_ARGS')
+    if (FILE_TOOLS.has(name) || NETWORK_TOOLS.has(name) || INTERACTIVE_TOOLS.has(name)) {
+      throw new HarnessError(`built-in tool ${name} cannot be registered as a passive tool`, 'INVALID_ARGS')
+    }
+    if (this.adaptedTools.has(name) || this.passiveTools.has(name)) {
+      throw new HarnessError(`tool ${name} is already registered in a managed tool category`, 'INVALID_ARGS')
+    }
+    this.passiveTools.set(name, category)
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      this.passiveTools.delete(name)
     }
   }
 
@@ -357,12 +438,13 @@ export class PatentCasePolicyService extends Service {
     try {
       const state = exec.agent === undefined
         ? ({ kind: 'unbound' } as const)
-        : await this.readSessionBinding(exec.agent.session)
+        : await this.effectiveBindingState(exec.agent.session)
       if (state.kind === 'invalid') return deny('POLICY_DENIED', state.reason)
       if (INTERACTIVE_TOOLS.has(exec.name)) return undefined
       if (FILE_TOOLS.has(exec.name)) return await this.classifyFileTool(exec, state)
       if (NETWORK_TOOLS.has(exec.name)) return await this.classifyNetworkTool(exec, state)
       if (this.adaptedTools.has(exec.name)) return await this.classifyAdaptedTool(exec, state)
+      if (this.passiveTools.has(exec.name)) return undefined
       if (state.kind === 'bound') {
         return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 尚未适配受管案件，已拒绝执行；请改用受管专利工具或新的清洁会话`)
       }
@@ -511,7 +593,7 @@ export class PatentCasePolicyService extends Service {
     const isWriteFile = FILE_TOOLS.has(exec.name)
       && extractFileTargets(exec.name, exec.arguments)?.mode === 'write'
     if (!isWriteFile && !this.adaptedTools.has(exec.name)) return undefined
-    if ((await this.readSessionBinding(exec.agent.session)).kind !== 'unbound') return undefined
+    if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'unbound') return undefined
     const patentCase = this.ctx.get('patentCase')
     if (patentCase === undefined) return undefined
     for (const workspace of await this.sessionWorkspaces(exec.agent.session)) {
@@ -522,7 +604,7 @@ export class PatentCasePolicyService extends Service {
 
   private async externalChangeOf(exec: ToolExecution): Promise<PendingTool['externalChange']> {
     if (!['write', 'edit', 'apply_patch'].includes(exec.name) || exec.agent === undefined) return undefined
-    if ((await this.readSessionBinding(exec.agent.session)).kind !== 'bound') return undefined
+    if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'bound') return undefined
     const extracted = extractFileTargets(exec.name, exec.arguments)
     /* v8 ignore next -- pre-execute admits only file write targets it already extracted successfully. */
     if (extracted === undefined) return undefined
@@ -551,7 +633,7 @@ export class PatentCasePolicyService extends Service {
     const agent = this.ctx.get('agents')?.get(request.sessionId)
     if (agent === undefined) return undefined
     try {
-      const state = await this.readSessionBinding(agent.session)
+      const state = await this.effectiveBindingState(agent.session)
       if (state.kind === 'unbound') return undefined
       if (state.kind === 'invalid') return requestBlocked(state.reason)
       const restriction = modelRestrictionRequest(request, this.config.localProviders)
@@ -570,7 +652,11 @@ export class PatentCasePolicyService extends Service {
     request: Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'>,
   ): Promise<RestrictionEvaluation> {
     const patentCase = this.requirePatentCase()
-    const projection = await patentCase.readCaseProjection(binding.workspaceRoot, binding.matterId)
+    const projection = await patentCase.readCaseProjection(
+      binding.workspaceRoot,
+      binding.matterId,
+      APPLICATION_CASE_READ_OPTIONS,
+    )
     return evaluateRestrictions(projection, {
       ...request,
       resourceIds: projection.resources.map(resource => resource.resourceId),
@@ -579,7 +665,7 @@ export class PatentCasePolicyService extends Service {
   }
 
   private async managedToolBinding(agent: Agent, caseId: string | undefined): Promise<SessionCaseBinding | undefined> {
-    const state = await this.readSessionBinding(agent.session)
+    const state = await this.effectiveBindingState(agent.session)
     if (state.kind === 'invalid') {
       throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
     }

@@ -26,6 +26,8 @@ Durable multi-agent teams for patent workflow: one captain-led team of continuab
 - Twelve `patent_teams_*` tools: `create`, `add_member`, `remove_member`, `create_task`, `reassign_task`, `claim_task`, `update_task`, `send_message`, `wait`, `status`, `archive`, `delete`.
 - One system-prompt usage section (`patent-teams:usage`, default order 117) teaching the captain protocol.
 
+When `patentCasePolicy` is mounted, `apply()` declares all twelve `patent_teams_*` tools as managed coordination tools and disposes those declarations when the plugin unloads. The tools touch only device-local team directories and mailboxes; they do not read or write `_patent-case`, and model requests still pass through the case request-admission hook. This package does not own case records or figure projections.
+
 ## Configuration
 
 ```yaml

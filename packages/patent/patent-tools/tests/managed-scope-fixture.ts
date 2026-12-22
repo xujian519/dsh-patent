@@ -146,6 +146,9 @@ export function createMemoryFigurePort(
             byteLength: bytes.byteLength,
           }
         },
+        async putOperationEvidence(name, text) {
+          return store.putContentAddressed(name, text)
+        },
         async registerCandidate(options = {}) {
           candidateCalls.push(options)
           return {

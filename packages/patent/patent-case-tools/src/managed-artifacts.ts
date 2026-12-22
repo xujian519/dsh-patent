@@ -177,31 +177,49 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
    * @returns Content ref and artifact digest.
    */
   putContentAddressed(name: ArtifactName, text: string): Promise<{ ref: string; digest: string }> {
-    return this.enqueue(async () => {
-      this.assertOpen()
-      const prepared = prepareArtifact(this.service, name, text)
-      const existing = await this.findRegistrations(prepared.ref)
-      this.assertContentMatches(existing, prepared)
-      if (existing.length === 0) {
-        await this.assertCurrentRestriction()
-        await this.writer.putCaseObject(this.context, this.workspaceRoot, prepared.bytes)
-        await this.publishMetadata({
-          registration: 'evidence',
-          artifactName: prepared.name,
-          ref: prepared.ref,
-          digest: prepared.digest,
-          contentDigest: prepared.contentDigest,
-          bytes: prepared.bytes.byteLength,
-          mediaType: artifactMediaType(prepared.name),
-          operationId: this.context.operationId,
-          createdAt: new Date().toISOString(),
-        })
-      } else {
-        const evidence = (existing.find(item => item.body.registration === 'evidence') ?? existing[0]) as StoredRegistration
-        this.pending.set(evidence.recordId, evidence)
-      }
-      return { ref: prepared.ref, digest: prepared.digest }
-    })
+    return this.enqueue(() => this.writeContentAddressed(name, text, false))
+  }
+
+  /**
+   * Write evidence metadata owned by this call's operation even when another operation stored the same bytes.
+   * @param name - Whitelisted artifact name.
+   * @param text - Artifact body.
+   * @returns Content reference and full digest.
+   */
+  putContentAddressedForOperation(name: ArtifactName, text: string): Promise<{ ref: string; digest: string }> {
+    return this.enqueue(() => this.writeContentAddressed(name, text, true))
+  }
+
+  private async writeContentAddressed(
+    name: ArtifactName,
+    text: string,
+    operationOwned: boolean,
+  ): Promise<{ ref: string; digest: string }> {
+    this.assertOpen()
+    const prepared = prepareArtifact(this.service, name, text)
+    const existing = await this.findRegistrations(prepared.ref)
+    this.assertContentMatches(existing, prepared)
+    const reusable = operationOwned
+      ? existing.find(item => item.body.operationId === this.context.operationId)
+      : existing.find(item => item.body.registration === 'evidence') ?? existing[0]
+    if (reusable === undefined) {
+      await this.assertCurrentRestriction()
+      await this.writer.putCaseObject(this.context, this.workspaceRoot, prepared.bytes)
+      await this.publishMetadata({
+        registration: 'evidence',
+        artifactName: prepared.name,
+        ref: prepared.ref,
+        digest: prepared.digest,
+        contentDigest: prepared.contentDigest,
+        bytes: prepared.bytes.byteLength,
+        mediaType: artifactMediaType(prepared.name),
+        operationId: this.context.operationId,
+        createdAt: new Date().toISOString(),
+      })
+    } else {
+      this.pending.set(reusable.recordId, reusable)
+    }
+    return { ref: prepared.ref, digest: prepared.digest }
   }
 
   /**

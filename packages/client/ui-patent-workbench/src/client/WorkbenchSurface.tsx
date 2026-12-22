@@ -5,6 +5,8 @@ import type {
   CaseSummary,
   FigureCaseSnapshot,
   FigureIssue,
+  ProjectRef,
+  ProjectWorkbenchCatalog,
 } from '@deepseek-ai/dsh-patent-workbench/types'
 import { CaseList } from './CaseList.tsx'
 import { FigureViewer, type FigureMode } from './FigureViewer.tsx'
@@ -31,6 +33,13 @@ export type WorkbenchSurfaceProps = {
   readonly pdirExpanded: boolean
   readonly onTogglePdir: () => void
   readonly onSelectCase: (caseId: string) => void
+  readonly projectCatalog?: ProjectWorkbenchCatalog | undefined
+  readonly projectsLoading: boolean
+  readonly projectsSettled?: boolean | undefined
+  readonly projectsError?: import('./workbench-model.ts').WorkbenchClientError | undefined
+  readonly selectedProject?: ProjectRef | undefined
+  readonly onSelectProject: (project: ProjectRef) => void
+  readonly onRetryProjects: () => void
   readonly onSelectFigure: (figureId: string) => void
   readonly onSelectComponent: (componentId: string) => void
   readonly onRetryCases: () => void
@@ -154,6 +163,13 @@ export function WorkbenchSurface(props: WorkbenchSurfaceProps): ReactNode {
               pdirExpanded={props.pdirExpanded}
               onTogglePdir={props.onTogglePdir}
               onSelectCase={props.onSelectCase}
+              projectCatalog={props.projectCatalog}
+              projectsLoading={props.projectsLoading}
+              projectsSettled={props.projectsSettled}
+              projectsError={props.projectsError}
+              selectedProject={props.selectedProject}
+              onSelectProject={props.onSelectProject}
+              onRetryProjects={props.onRetryProjects}
               onSelectFigure={props.onSelectFigure}
               onSelectComponent={props.onSelectComponent}
               onRetry={props.onRetryCases}

@@ -20948,6 +20948,9 @@ importers:
       '@deepseek-ai/dsh-patent-case':
         specifier: workspace:*
         version: link:../patent-case
+      '@deepseek-ai/dsh-patent-core':
+        specifier: workspace:*
+        version: link:../patent-core
 
   packages/patent/patent-case-policy:
     dependencies:
@@ -20988,6 +20991,9 @@ importers:
       '@deepseek-ai/dsh-patent-case':
         specifier: workspace:*
         version: link:../patent-case
+      '@deepseek-ai/dsh-patent-core':
+        specifier: workspace:*
+        version: link:../patent-core
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -21455,6 +21461,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core

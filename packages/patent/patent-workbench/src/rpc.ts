@@ -8,10 +8,12 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
+import type { CaseId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
@@ -19,6 +21,7 @@ import { WorkbenchCaseReader } from './case-reader.ts'
 import type { WorkbenchCaseSource } from './case-source.ts'
 import { WorkbenchReadError, workbenchErrorOf } from './errors.ts'
 import { ManagedWorkbenchCaseReader } from './managed-case-source.ts'
+import { assertProjectRef, ManagedWorkbenchProjectReader } from './project-workbench-reader.ts'
 import { ManagedWorkbenchRevisionWriter } from './managed-revision-writer.ts'
 import { WorkbenchRevisionWriter } from './revision-writer.ts'
 import type { WorkbenchCapabilityOptions } from './validation.ts'
@@ -31,11 +34,39 @@ import type {
   FigureCoverageMatrixResult,
   FigureVersionReviewRequest,
   FigureVersionReviewResult,
+  ProjectCaseSummary,
+  ProjectAnnotationPatchRequest,
+  ProjectAnnotationPatchResult,
+  ProjectFigureCoverageMatrixRequest,
+  ProjectFigureCoverageMatrixResult,
+  ProjectFigureVersionReviewRequest,
+  ProjectFigureVersionReviewResult,
+  ProjectRef,
+  ProjectRevisionApprovalRequest,
+  ProjectWorkbenchCatalog,
+  ProjectWorkbenchFigureMediaPayload,
+  ProjectWorkbenchFigureVersion,
+  ProjectWorkbenchSpecificationParagraph,
+  ProjectFigureCaseSnapshot,
   RevisionApprovalRequest,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
 } from './types.ts'
+
+function annotationPatchRequestFor(request: ProjectAnnotationPatchRequest): AnnotationPatchRequest {
+  const { project, ...fields } = request
+  return { ...fields, caseId: brandString<CaseId>(project.matterId) }
+}
+
+function projectAnnotationResult(result: AnnotationPatchResult, projectId: ProjectRef['projectId']): ProjectAnnotationPatchResult {
+  const { snapshot, ...fields } = result
+  return {
+    ...fields,
+    projectId,
+    ...(snapshot === undefined ? {} : { snapshot: { ...snapshot, projectId } }),
+  }
+}
 
 /** Deployment configuration for the patent figure workbench. */
 export interface Config {
@@ -69,6 +100,13 @@ export interface Config {
   readonly mechanicalStructure?: boolean
   /** Reports the formal mechanical assembly capability when the Host enables it. */
   readonly mechanicalAssembly?: boolean
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Figure workbench reads and restricted revisions over legacy or managed projections. */
+    patentWorkbench: PatentWorkbenchService
+  }
 }
 
 /**
@@ -156,6 +194,27 @@ export class PatentWorkbenchService extends TypertRemoteService {
   @Remote('listCases')
   listCases(signal: AbortSignal): Promise<readonly CaseSummary[]> {
     return this.read(signal, reader => reader.listCaseSummaries(signal))
+  }
+
+  /**
+   * List committed workbench projects across cases authorized for this call.
+   * @param signal - Carrier cancellation signal.
+   * @returns Managed project choices, or an unsupported empty catalog in legacy mode.
+   */
+  @Remote('listProjects')
+  listProjects(signal: AbortSignal): Promise<ProjectWorkbenchCatalog> {
+    return this.execute(signal, async () => {
+      const mode = await this.effectiveModeForCall()
+      if (mode.mode !== 'managed') return { supported: false, projects: [] }
+      const patentCase = this.managedPatentCase()
+      const projects: ProjectWorkbenchCatalog['projects'][number][] = []
+      for (const matterId of await patentCase.listAuthorizedCases(mode.workspaceRoot)) {
+        signal.throwIfAborted()
+        projects.push(...await new ManagedWorkbenchProjectReader(this.managedReaderOptions(mode.workspaceRoot, patentCase))
+          .listProjects(String(matterId)))
+      }
+      return { supported: true, projects }
+    })
   }
 
   /**
@@ -293,6 +352,145 @@ export class PatentWorkbenchService extends TypertRemoteService {
   }
 
   /**
+   * Read one project-scoped case summary.
+   * @param ref - Explicit matter and project identity.
+   * @param signal - Carrier cancellation signal.
+   * @returns Case summary carrying the selected project identity.
+   */
+  @Remote('readProjectCaseSummary')
+  readProjectCaseSummary(ref: ProjectRef, signal: AbortSignal): Promise<ProjectCaseSummary> {
+    return this.projectRead(signal, reader => reader.readProjectCaseSummary(ref, signal))
+  }
+
+  /**
+   * List immutable versions for one figure in an explicit project.
+   * @param ref - Explicit matter and project identity.
+   * @param figureId - Figure identity.
+   * @param signal - Carrier cancellation signal.
+   * @returns Current version first, then historical versions carrying the project identity.
+   */
+  @Remote('listProjectFigureVersions')
+  listProjectFigureVersions(
+    ref: ProjectRef,
+    figureId: string,
+    signal: AbortSignal,
+  ): Promise<readonly ProjectWorkbenchFigureVersion[]> {
+    return this.projectRead(signal, reader => reader.listProjectFigureVersions(ref, figureId))
+  }
+
+  /**
+   * Read one current figure snapshot in an explicit project.
+   * @param ref - Explicit matter and project identity.
+   * @param figureId - Current figure id.
+   * @param signal - Carrier cancellation signal.
+   * @returns Current snapshot carrying the selected project identity.
+   */
+  @Remote('readProjectFigureSnapshot')
+  readProjectFigureSnapshot(
+    ref: ProjectRef,
+    figureId: string,
+    signal: AbortSignal,
+  ): Promise<ProjectFigureCaseSnapshot> {
+    return this.projectRead(signal, reader => reader.readProjectFigureSnapshot(ref, figureId, signal))
+  }
+
+  /**
+   * Read one historical figure snapshot in an explicit project.
+   * @param ref - Explicit matter and project identity.
+   * @param figureId - Figure id bound by the artifact.
+   * @param artifactRef - Immutable drawing artifact reference.
+   * @param signal - Carrier cancellation signal.
+   * @returns Historical snapshot carrying the selected project identity.
+   */
+  @Remote('readProjectFigureVersionSnapshot')
+  readProjectFigureVersionSnapshot(
+    ref: ProjectRef,
+    figureId: string,
+    artifactRef: string,
+    signal: AbortSignal,
+  ): Promise<ProjectFigureCaseSnapshot> {
+    return this.projectRead(signal, reader => reader.readProjectFigureVersionSnapshot(ref, figureId, artifactRef, signal))
+  }
+
+  /**
+   * Read current SVG media for one figure in an explicit project.
+   * @param ref - Explicit matter and project identity.
+   * @param figureId - Figure identity.
+   * @param signal - Carrier cancellation signal.
+   * @returns SVG media carrying the selected project identity.
+   */
+  @Remote('readProjectFigureMedia')
+  readProjectFigureMedia(
+    ref: ProjectRef,
+    figureId: string,
+    signal: AbortSignal,
+  ): Promise<ProjectWorkbenchFigureMediaPayload> {
+    return this.projectRead(signal, reader => reader.readProjectFigureMedia(ref, figureId, signal))
+  }
+
+  /**
+   * Read historical SVG media for one figure in an explicit project.
+   * @param ref - Explicit matter and project identity.
+   * @param figureId - Figure identity.
+   * @param artifactRef - Immutable drawing artifact reference.
+   * @param signal - Carrier cancellation signal.
+   * @returns Historical SVG media carrying the selected project identity.
+   */
+  @Remote('readProjectFigureVersionMedia')
+  readProjectFigureVersionMedia(
+    ref: ProjectRef,
+    figureId: string,
+    artifactRef: string,
+    signal: AbortSignal,
+  ): Promise<ProjectWorkbenchFigureMediaPayload> {
+    return this.projectRead(signal, reader => reader.readProjectFigureVersionMedia(ref, figureId, artifactRef, signal))
+  }
+
+  /**
+   * Resolve one specification paragraph in an explicit project.
+   * @param ref - Explicit matter and project identity.
+   * @param paragraphRef - Specification paragraph locator.
+   * @param signal - Carrier cancellation signal.
+   * @returns Paragraph result carrying the selected project identity.
+   */
+  @Remote('readProjectSpecificationParagraph')
+  readProjectSpecificationParagraph(
+    ref: ProjectRef,
+    paragraphRef: string,
+    signal: AbortSignal,
+  ): Promise<ProjectWorkbenchSpecificationParagraph> {
+    return this.projectRead(signal, reader => reader.readProjectSpecificationParagraph(ref, paragraphRef))
+  }
+
+  /**
+   * Build the coverage matrix for one figure in an explicit project.
+   * @param request - Project, figure, and coverage inputs.
+   * @param signal - Carrier cancellation signal.
+   * @returns Coverage result carrying the selected project identity.
+   */
+  @Remote('readProjectCoverageMatrix')
+  readProjectCoverageMatrix(
+    request: ProjectFigureCoverageMatrixRequest,
+    signal: AbortSignal,
+  ): Promise<ProjectFigureCoverageMatrixResult> {
+    return this.projectRead(signal, reader => reader.readProjectCoverageMatrix(request, signal))
+  }
+
+  /**
+   * Compare two immutable figure versions in an explicit project.
+   * @param request - Project, figure, artifact refs, and optional review inputs.
+   * @param signal - Carrier cancellation signal.
+   * @returns Version-review result carrying the selected project identity.
+   */
+  @Remote('compareProjectFigureVersions')
+  compareProjectFigureVersions(
+    request: ProjectFigureVersionReviewRequest,
+    signal: AbortSignal,
+  ): Promise<ProjectFigureVersionReviewResult> {
+    return this.projectRead(signal, reader => reader.compareProjectFigureVersions(request, signal))
+  }
+
+  /**
    * Apply one restricted annotation patch and publish a shadow revision awaiting approval.
    * @param request - Patch bound to the current artifact ref, digest, and SVG hash.
    * @param signal - Carrier cancellation signal.
@@ -322,9 +520,78 @@ export class PatentWorkbenchService extends TypertRemoteService {
     )
   }
 
+  /**
+   * Apply one restricted annotation patch to an explicitly selected managed project.
+   * @param request - Patch bound to a project, figure, artifact, digest, and SVG hash.
+   * @param signal - Carrier cancellation signal.
+   * @returns Project-bound revision result.
+   */
+  @Remote('applyProjectAnnotationPatch')
+  applyProjectAnnotationPatch(
+    request: ProjectAnnotationPatchRequest,
+    signal: AbortSignal,
+  ): Promise<ProjectAnnotationPatchResult> {
+    return this.projectRevisionWrite(signal, request.project, async (writer, project) =>
+      projectAnnotationResult(await writer.applyAnnotationPatch(annotationPatchRequestFor(request), signal), project.projectId))
+  }
+
+  /**
+   * Approve one shadow revision inside an explicitly selected managed project.
+   * @param request - Approval bound to a project and exact shadow artifact.
+   * @param signal - Carrier cancellation signal.
+   * @returns Project-bound revision result.
+   */
+  @Remote('approveProjectRevision')
+  approveProjectRevision(
+    request: ProjectRevisionApprovalRequest,
+    signal: AbortSignal,
+  ): Promise<ProjectAnnotationPatchResult> {
+    const { project, ...fields } = request
+    return this.projectRevisionWrite(signal, project, async (writer, selected) =>
+      projectAnnotationResult(await writer.approveRevision({
+        ...fields,
+        caseId: brandString<CaseId>(selected.matterId),
+      }, signal), selected.projectId))
+  }
+
   /** Execute one read against the mode resolved once for this call. */
   private read<T>(signal: AbortSignal, operation: (reader: WorkbenchCaseSource) => Promise<T>): Promise<T> {
     return this.execute(signal, async () => operation(await this.readerForCall()))
+  }
+
+  /** Execute one project-scoped read only after resolving a managed workspace. */
+  private projectRead<T>(
+    signal: AbortSignal,
+    operation: (reader: ManagedWorkbenchProjectReader) => Promise<T>,
+  ): Promise<T> {
+    return this.execute(signal, async () => {
+      const mode = await this.effectiveModeForCall()
+      if (mode.mode !== 'managed') {
+        throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '项目化工作台读取仅在受管模式下可用')
+      }
+      return operation(this.managedProjectReaderForCall(mode.workspaceRoot, this.managedPatentCase()))
+    })
+  }
+
+  /** Execute one project-scoped revision only after resolving a managed workspace. */
+  private projectRevisionWrite<T>(
+    signal: AbortSignal,
+    project: ProjectRef,
+    operation: (writer: ManagedWorkbenchRevisionWriter, project: ProjectRef) => Promise<T>,
+  ): Promise<T> {
+    return this.execute(signal, async () => {
+      assertProjectRef(project)
+      const mode = await this.effectiveModeForCall()
+      if (mode.mode !== 'managed') {
+        throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '项目化工作台修订仅在受管模式下可用')
+      }
+      const patentCase = this.managedPatentCase()
+      const reader = new ManagedWorkbenchCaseReader({
+        ...this.managedReaderOptions(mode.workspaceRoot, patentCase),
+        projectId: project.projectId,
+      })
+      return operation(this.managedWriterForCall(patentCase, reader, mode.workspaceRoot), project)
+    })
   }
 
   /** Resolve the durable workspace mode before constructing a reader. */
@@ -359,14 +626,24 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   /** Build one managed reader bound to the current call's patentCase proxy. */
   private managedReaderForCall(workspaceRoot: string, patentCase: PatentCase): ManagedWorkbenchCaseReader {
-    return new ManagedWorkbenchCaseReader({
+    return new ManagedWorkbenchCaseReader(this.managedReaderOptions(workspaceRoot, patentCase))
+  }
+
+  /** Build one project-scoped reader bound to the current call's patentCase proxy. */
+  private managedProjectReaderForCall(workspaceRoot: string, patentCase: PatentCase): ManagedWorkbenchProjectReader {
+    return new ManagedWorkbenchProjectReader(this.managedReaderOptions(workspaceRoot, patentCase))
+  }
+
+  /** Shared call-scoped options for shared and project managed readers. */
+  private managedReaderOptions(workspaceRoot: string, patentCase: PatentCase) {
+    return {
       patentCase,
       workspaceRoot,
       capabilities: this.capabilityOptions,
       restrictedEdit: this.restrictedEdit,
       ...(this.approvalIssuer === '' ? {} : { approvalIssuer: this.approvalIssuer }),
       ...(this.approvalKey === '' ? {} : { approvalKey: this.approvalKey }),
-    })
+    }
   }
 
   /** Build one managed writer bound to the current call and its isolated reader. */

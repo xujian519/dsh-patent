@@ -7,6 +7,17 @@ import { useWritingRevisionDocument, type WritingLoadState } from './useWritingD
 import type { WritingApi, WritingTranslate } from './writing-model.ts'
 import css from './WritingView.module.css'
 
+/** Choose a still-present explicit revision, otherwise the computed fallback. */
+function selectedRevision(
+  versions: readonly WritingDocumentVersion[],
+  choice: string | undefined,
+  fallback: string,
+): string {
+  return choice !== undefined && versions.some(version => String(version.revisionId) === choice)
+    ? choice
+    : fallback
+}
+
 /**
  * Render two committed revisions side by side and report whether their text matches.
  * @param props - API, case/document identity, versions state, and translator.
@@ -25,10 +36,12 @@ export function WritingCompareSection({
   const [rightChoice, setRightChoice] = useState<string>()
   const list = versions.value
   if (list === undefined) return null
-  const head = list.at(-1)
-  const previous = list.at(-2)
-  const leftId = leftChoice ?? (head === undefined ? '' : String(head.revisionId))
-  const rightId = rightChoice ?? (previous === undefined ? '' : String(previous.revisionId))
+  const current = list.find(version => version.isCurrent) ?? list.at(-1)
+  const defaultLeft = current === undefined ? '' : String(current.revisionId)
+  const previous = list.filter(version => String(version.revisionId) !== defaultLeft).at(-1)
+  const defaultRight = previous === undefined ? '' : String(previous.revisionId)
+  const leftId = selectedRevision(list, leftChoice, defaultLeft)
+  const rightId = selectedRevision(list, rightChoice, defaultRight)
   return (
     <div className={css.sectionBlock}>
       <h3 className={css.sectionTitle}>{t('compare.heading')}</h3>

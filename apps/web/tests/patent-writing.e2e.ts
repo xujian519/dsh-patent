@@ -367,6 +367,21 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent writing 
       const narrowCompareOverflow = await page.evaluate(() =>
         document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(narrowCompareOverflow).toBeLessThanOrEqual(1)
+
+      await page.setViewportSize({ width: 768, height: 700 })
+      const boundaryNavigation = page.getByRole('separator', { name: 'Resize navigation pane' })
+      await boundaryNavigation.waitFor({ timeout: 10_000 })
+      await boundaryNavigation.focus()
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
+      const boundaryMaterial = page.getByRole('separator', { name: 'Resize material pane' })
+      await boundaryMaterial.focus()
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowLeft')
+      const boundaryDocumentBox = await page.getByLabel('Document').boundingBox()
+      if (boundaryDocumentBox === null) throw new Error('document pane is not laid out at 768px')
+      expect(boundaryDocumentBox.width).toBeGreaterThanOrEqual(239)
+      const boundaryOverflow = await page.evaluate(() =>
+        document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      expect(boundaryOverflow).toBeLessThanOrEqual(1)
       await page.emulateMedia({ colorScheme: 'light' })
       await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBeNull()
       expect(tripwire.pageErrors).toEqual([])

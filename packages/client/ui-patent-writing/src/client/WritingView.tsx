@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-client-ui-patent-writing/client/WritingView
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
@@ -54,6 +54,40 @@ const MIN_PANE_WIDTH = 180
 const MAX_PANE_WIDTH = 320
 const DEFAULT_NAV_WIDTH = 240
 const DEFAULT_MATERIAL_WIDTH = 280
+const MIN_DOCUMENT_WIDTH = 240
+// Two 12px layout paddings and two 12px divider columns.
+const LAYOUT_CHROME_WIDTH = 48
+
+interface PaneGeometry {
+  readonly navigation: number
+  readonly material: number
+  readonly maxNavigation: number
+  readonly maxMaterial: number
+}
+
+function resolvePaneGeometry(
+  layoutWidth: number | undefined,
+  navigationPreference: number,
+  materialPreference: number,
+): PaneGeometry {
+  const navigation = Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, navigationPreference))
+  const material = Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, materialPreference))
+  if (layoutWidth === undefined) {
+    return { navigation, material, maxNavigation: MAX_PANE_WIDTH, maxMaterial: MAX_PANE_WIDTH }
+  }
+  const sideBudget = Math.max(
+    2 * MIN_PANE_WIDTH,
+    Math.floor(layoutWidth - LAYOUT_CHROME_WIDTH - MIN_DOCUMENT_WIDTH),
+  )
+  const resolvedMaterial = Math.min(material, Math.max(MIN_PANE_WIDTH, sideBudget - navigation))
+  const resolvedNavigation = Math.min(navigation, Math.max(MIN_PANE_WIDTH, sideBudget - resolvedMaterial))
+  return {
+    navigation: resolvedNavigation,
+    material: resolvedMaterial,
+    maxNavigation: Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, sideBudget - resolvedMaterial)),
+    maxMaterial: Math.min(MAX_PANE_WIDTH, Math.max(MIN_PANE_WIDTH, sideBudget - resolvedNavigation)),
+  }
+}
 
 function sameSelection(
   current: WritingResourceSelection | undefined,
@@ -62,14 +96,30 @@ function sameSelection(
   return current?.resourceId === next.resourceId && current.revisionId === next.revisionId
 }
 
-function usePaneWidths() {
-  const [navigation, setNavigation] = useState(DEFAULT_NAV_WIDTH)
-  const [material, setMaterial] = useState(DEFAULT_MATERIAL_WIDTH)
+function usePaneWidths(narrow: boolean) {
+  const [navigationPreference, setNavigation] = useState(DEFAULT_NAV_WIDTH)
+  const [materialPreference, setMaterial] = useState(DEFAULT_MATERIAL_WIDTH)
+  const [layoutWidth, setLayoutWidth] = useState<number>()
+  const layoutRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = layoutRef.current
+    if (element === null) return
+    const measure = () => {
+      const width = element.getBoundingClientRect().width
+      if (width > 0) setLayoutWidth(width)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => { observer.disconnect() }
+  }, [narrow])
+  const geometry = resolvePaneGeometry(layoutWidth, navigationPreference, materialPreference)
   const style = useMemo<WritingLayoutStyle>(() => ({
-    '--dsh-writing-nav-width': `${navigation}px`,
-    '--dsh-writing-material-width': `${material}px`,
-  }), [navigation, material])
-  return { style, navigation, material, setNavigation, setMaterial }
+    '--dsh-writing-nav-width': `${geometry.navigation}px`,
+    '--dsh-writing-material-width': `${geometry.material}px`,
+  }), [geometry.navigation, geometry.material])
+  return { style, layoutRef, geometry, setNavigation, setMaterial }
 }
 
 function useDocumentSelection(
@@ -123,9 +173,8 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
   const narrow = useMediaQuery('(max-width: 767px)')
   const [narrowPanel, setNarrowPanel] = useState<NarrowPanel>('navigation')
   const {
-    style: layoutStyle, navigation: navigationWidth, material: materialWidth,
-    setNavigation: setNavigationWidth, setMaterial: setMaterialWidth,
-  } = usePaneWidths()
+    style: layoutStyle, layoutRef, geometry, setNavigation: setNavigationWidth, setMaterial: setMaterialWidth,
+  } = usePaneWidths(narrow)
   const matters = useWritingMatters(api)
   const [selectedMatterId, setSelectedMatterId] = useSelectedMatter(matters)
   const caseState = useWritingCase(api, selectedMatterId)
@@ -236,22 +285,22 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
       {narrow
         ? <div className={css.layoutNarrow}>{narrowContent}</div>
         : (
-          <div className={css.layout} style={layoutStyle}>
+          <div className={css.layout} style={layoutStyle} ref={layoutRef}>
             {navigationPanel}
             <PaneDivider
               label={t('layout.resizeNavigation')}
-              value={navigationWidth}
+              value={geometry.navigation}
               min={MIN_PANE_WIDTH}
-              max={MAX_PANE_WIDTH}
+              max={geometry.maxNavigation}
               direction={1}
               onChange={setNavigationWidth}
             />
             {documentPanel}
             <PaneDivider
               label={t('layout.resizeMaterial')}
-              value={materialWidth}
+              value={geometry.material}
               min={MIN_PANE_WIDTH}
-              max={MAX_PANE_WIDTH}
+              max={geometry.maxMaterial}
               direction={-1}
               onChange={setMaterialWidth}
             />

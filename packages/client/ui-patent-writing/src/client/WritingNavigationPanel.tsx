@@ -65,6 +65,7 @@ export function WritingNavigationPanel({
         t={t}
       />
       <MaterialsSection
+        key={selectedMatterId ?? 'no-matter'}
         materials={materials}
         selectedMaterial={selectedMaterial}
         onSelect={onSelectMaterial}

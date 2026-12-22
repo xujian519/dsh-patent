@@ -36,7 +36,7 @@ The view uses stable case, project, document, material, and revision identities.
 <a id="responsive-layout-and-localization"></a>
 ## Responsive layout and localization
 
-At 768px and wider the three columns show navigation, document tools, and the material preview side by side, with pointer- and keyboard-resizable pane dividers. Narrower viewports show one panel at a time with a tab strip. All copy routes through the `patentWriting` namespace in all eight shipped locales, and long identifiers and document lines wrap without horizontal scrolling.
+At 768px and wider the three columns show navigation, document tools, and the material preview side by side, with pointer- and keyboard-resizable pane dividers whose bounds preserve usable document-pane width. Narrower viewports show one panel at a time with a tab strip. All copy routes through the `patentWriting` namespace in all eight shipped locales, and long identifiers and document lines wrap without horizontal scrolling.
 
 -----
 

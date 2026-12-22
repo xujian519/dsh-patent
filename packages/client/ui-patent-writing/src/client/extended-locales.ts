@@ -1,4 +1,4 @@
-/** Material filtering and revision comparison locale additions. */
+/** Material filtering, revision comparison, and pane-resize locale additions. */
 
 /** Chinese extended workbench dictionary. */
 export const extraZh = {

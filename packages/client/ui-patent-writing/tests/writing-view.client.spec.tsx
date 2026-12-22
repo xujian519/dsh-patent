@@ -19,6 +19,7 @@ import type {
   WritingMaterialListResult,
   WritingRecoveryDraft,
 } from '@deepseek-ai/dsh-patent-writing/types'
+import { WritingCompareSection } from '../src/client/WritingCompareSection.tsx'
 import { WritingView } from '../src/client/WritingView.tsx'
 import { zh } from '../src/client/locales.ts'
 import type { WritingApi, WritingApiResult, WritingClientError } from '../src/client/writing-model.ts'
@@ -26,6 +27,7 @@ import type { WritingApi, WritingApiResult, WritingClientError } from '../src/cl
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 const MATTER_ID = `matter_${'1'.repeat(32)}` as WritingCaseDetail['matterId']
@@ -1217,6 +1219,30 @@ describe('WritingView', () => {
     expect(screen.getByRole('button', { name: /检索报告\.pdf/ })).toBeTruthy()
   })
 
+  it('resets the material filter when the selected case changes', async () => {
+    const api = makeApi()
+    const secondMatter = `matter_${'9'.repeat(32)}` as WritingCaseDetail['matterId']
+    api.listAuthorizedMatters.mockResolvedValue(ok<readonly string[]>([String(MATTER_ID), String(secondMatter)]))
+    api.openCase.mockImplementation(async (matterId: string) => matterId === String(MATTER_ID)
+      ? ok({
+        matterId: MATTER_ID,
+        projects: [{
+          projectId: PROJECT_ID,
+          title: '示例项目',
+          documents: [documentInfo()],
+        }],
+      })
+      : ok({ matterId: secondMatter, projects: [] }))
+    renderView(api)
+    const filter = await screen.findByLabelText<HTMLInputElement>('筛选材料名称或路径')
+    fireEvent.change(filter, { target: { value: '不存在的材料' } })
+    expect(await screen.findByText('没有匹配的材料。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: String(secondMatter) }))
+    expect(await screen.findByRole('button', { name: /附图材料\.pdf/ })).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('筛选材料名称或路径').value).toBe('')
+    expect(screen.queryByText('没有匹配的材料。')).toBeNull()
+  })
+
   it('compares exact committed revisions and reports same or different content', async () => {
     const api = makeApi()
     const oldRevision = `revision_${'0'.repeat(32)}` as WritingDocumentVersion['revisionId']
@@ -1262,6 +1288,53 @@ describe('WritingView', () => {
     expect(await within(compare).findByText('两个版本文稿内容一致。')).toBeTruthy()
     fireEvent.change(rightSelect, { target: { value: String(REVISION_ID) } })
     expect(await within(compare).findByText('两个版本文稿内容不同。')).toBeTruthy()
+  })
+
+  it('defaults comparison to the current revision and drops stale choices', () => {
+    const api = makeApi()
+    const otherRevision = `revision_${'d'.repeat(32)}` as WritingDocumentVersion['revisionId']
+    const current: WritingDocumentVersion = {
+      revisionId: REVISION_ID,
+      parentRevisionIds: [],
+      contentDigest: documentContent().contentDigest,
+      mediaType: 'text/markdown',
+      byteLength: 15,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      isCurrent: true,
+    }
+    const older: WritingDocumentVersion = {
+      ...current,
+      revisionId: `revision_${'0'.repeat(32)}` as WritingDocumentVersion['revisionId'],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      isCurrent: false,
+    }
+    const other: WritingDocumentVersion = { ...older, revisionId: otherRevision }
+    api.readDocument.mockResolvedValue(ok(documentContent()))
+    const view = render(
+      <WritingCompareSection
+        api={api}
+        matterId={String(MATTER_ID)}
+        resourceId={String(DOCUMENT_ID)}
+        versions={{ value: [current, older], loading: false, retry: vi.fn() }}
+        t={makeTranslate(zh)}
+      />,
+    )
+    const leftSelect = screen.getByLabelText('版本 A') as HTMLSelectElement
+    const rightSelect = screen.getByLabelText('版本 B') as HTMLSelectElement
+    expect(leftSelect.value).toBe(String(REVISION_ID))
+    expect(rightSelect.value).toBe(String(older.revisionId))
+    fireEvent.change(leftSelect, { target: { value: String(older.revisionId) } })
+    expect(leftSelect.value).toBe(String(older.revisionId))
+    view.rerender(
+      <WritingCompareSection
+        api={api}
+        matterId={String(MATTER_ID)}
+        resourceId={String(DOCUMENT_ID)}
+        versions={{ value: [current, other], loading: false, retry: vi.fn() }}
+        t={makeTranslate(zh)}
+      />,
+    )
+    expect(screen.getByLabelText<HTMLSelectElement>('版本 A').value).toBe(String(REVISION_ID))
   })
 
   it('retries a failed revision read inside version comparison', async () => {
@@ -1313,7 +1386,22 @@ describe('WritingView', () => {
 
   it('resizes desktop panes with keyboard and pointer dividers', async () => {
     const api = makeApi()
-    renderView(api)
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextFrame = 0
+    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      nextFrame += 1
+      frames.set(nextFrame, callback)
+      return nextFrame
+    })
+    const cancelFrame = vi.fn((id: number) => { frames.delete(id) })
+    vi.stubGlobal('requestAnimationFrame', requestFrame)
+    vi.stubGlobal('cancelAnimationFrame', cancelFrame)
+    const flushFrames = () => {
+      const callbacks = [...frames.values()]
+      frames.clear()
+      for (const callback of callbacks) callback(0)
+    }
+    const view = renderView(api)
     expect(await screen.findByText('说明书正文')).toBeTruthy()
     const navigation = screen.getByRole('separator', { name: '调整导航栏宽度' })
     const material = screen.getByRole('separator', { name: '调整材料栏宽度' })
@@ -1347,28 +1435,118 @@ describe('WritingView', () => {
     fireEvent.pointerDown(navigation, { button: 0, pointerId: 1, clientX: 100 })
     expect(setCapture).toHaveBeenCalledWith(1)
     fireEvent.pointerMove(navigation, { pointerId: 2, clientX: 130 })
-    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    expect(requestFrame).not.toHaveBeenCalled()
     fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 130 })
+    expect(requestFrame).toHaveBeenCalledTimes(1)
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    act(() => { flushFrames() })
     expect(navigation.getAttribute('aria-valuenow')).toBe('270')
     fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 1000 })
-    expect(navigation.getAttribute('aria-valuenow')).toBe('320')
     fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 0 })
+    expect(requestFrame).toHaveBeenCalledTimes(2)
+    act(() => { flushFrames() })
     expect(navigation.getAttribute('aria-valuenow')).toBe('180')
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 120 })
+    expect(requestFrame).toHaveBeenCalledTimes(3)
     fireEvent.pointerUp(navigation, { pointerId: 2 })
     expect(releaseCapture).not.toHaveBeenCalled()
-    fireEvent.pointerUp(navigation, { pointerId: 1 })
+    fireEvent.pointerUp(navigation, { pointerId: 1, clientX: 120 })
+    expect(cancelFrame).toHaveBeenCalledWith(3)
     expect(releaseCapture).toHaveBeenCalledWith(1)
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
+    act(() => { flushFrames() })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
     fireEvent.pointerUp(navigation, { pointerId: 1 })
-    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 120 })
-    expect(navigation.getAttribute('aria-valuenow')).toBe('180')
+    fireEvent.pointerMove(navigation, { pointerId: 1, clientX: 140 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
 
     fireEvent.lostPointerCapture(navigation, { pointerId: 1 })
     fireEvent.pointerDown(navigation, { button: 0, pointerId: 5, clientX: 100 })
     fireEvent.lostPointerCapture(navigation, { pointerId: 6 })
     fireEvent.pointerMove(navigation, { pointerId: 5, clientX: 120 })
-    expect(navigation.getAttribute('aria-valuenow')).toBe('200')
+    expect(requestFrame).toHaveBeenCalledTimes(4)
     fireEvent.lostPointerCapture(navigation, { pointerId: 5 })
+    expect(cancelFrame).toHaveBeenCalledWith(4)
+    act(() => { flushFrames() })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
     fireEvent.pointerMove(navigation, { pointerId: 5, clientX: 140 })
-    expect(navigation.getAttribute('aria-valuenow')).toBe('200')
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
+
+    fireEvent.pointerDown(navigation, { button: 0, pointerId: 7, clientX: 100 })
+    fireEvent.pointerUp(navigation, { pointerId: 7, clientX: 100 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
+    fireEvent.pointerDown(navigation, { button: 0, pointerId: 8, clientX: 100 })
+    fireEvent.pointerCancel(navigation, { pointerId: 8 })
+    fireEvent.pointerMove(navigation, { pointerId: 8, clientX: 120 })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('260')
+    fireEvent.pointerDown(navigation, { button: 0, pointerId: 9, clientX: 100 })
+    fireEvent.pointerMove(navigation, { pointerId: 9, clientX: 120 })
+    const pendingFrame = nextFrame
+    view.unmount()
+    expect(cancelFrame).toHaveBeenCalledWith(pendingFrame)
+  })
+
+  it('keeps default pane widths when ResizeObserver is unavailable', async () => {
+    vi.stubGlobal('ResizeObserver', undefined)
+    const api = makeApi()
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    expect(screen.getByRole('separator', { name: '调整导航栏宽度' }).getAttribute('aria-valuenow')).toBe('240')
+    expect(screen.getByRole('separator', { name: '调整材料栏宽度' }).getAttribute('aria-valuenow')).toBe('280')
+  })
+
+  it('clamps pane widths to the measured layout width and keeps the document pane usable', async () => {
+    const api = makeApi()
+    const observers: Array<{
+      readonly target: Element
+      readonly trigger: () => void
+      readonly disconnect: Mock<() => void>
+    }> = []
+    class StubResizeObserver implements ResizeObserver {
+      readonly disconnect = vi.fn<() => void>()
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        observers.push({
+          target,
+          disconnect: this.disconnect,
+          trigger: () => { this.callback([], this) },
+        })
+      }
+      unobserve(): void {}
+      takeRecords(): ResizeObserverEntry[] { return [] }
+    }
+    vi.stubGlobal('ResizeObserver', StubResizeObserver)
+    const view = renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    const navigation = screen.getByRole('separator', { name: '调整导航栏宽度' })
+    const material = screen.getByRole('separator', { name: '调整材料栏宽度' })
+    const layout = navigation.parentElement as HTMLElement
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    expect(material.getAttribute('aria-valuenow')).toBe('280')
+    const observer = observers.find(candidate => candidate.target === layout)
+    if (observer === undefined) throw new Error('writing layout observer missing')
+    let layoutWidth = 724
+    vi.spyOn(layout, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, layoutWidth, 700))
+    act(() => { observer.trigger() })
+    expect(layout.style.getPropertyValue('--dsh-writing-nav-width')).toBe('240px')
+    expect(layout.style.getPropertyValue('--dsh-writing-material-width')).toBe('196px')
+    expect(navigation.getAttribute('aria-valuemax')).toBe('240')
+    expect(material.getAttribute('aria-valuemax')).toBe('196')
+    fireEvent.keyDown(navigation, { key: 'ArrowRight' })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('240')
+    fireEvent.keyDown(material, { key: 'ArrowLeft' })
+    expect(material.getAttribute('aria-valuenow')).toBe('196')
+    fireEvent.keyDown(material, { key: 'ArrowRight' })
+    expect(material.getAttribute('aria-valuenow')).toBe('180')
+    expect(navigation.getAttribute('aria-valuemax')).toBe('256')
+    fireEvent.keyDown(navigation, { key: 'ArrowRight' })
+    expect(navigation.getAttribute('aria-valuenow')).toBe('256')
+    expect(material.getAttribute('aria-valuenow')).toBe('180')
+    layoutWidth = 900
+    act(() => { observer.trigger() })
+    expect(navigation.getAttribute('aria-valuemax')).toBe('320')
+    expect(material.getAttribute('aria-valuemax')).toBe('320')
+    view.unmount()
+    expect(observer.disconnect).toHaveBeenCalled()
   })
 })

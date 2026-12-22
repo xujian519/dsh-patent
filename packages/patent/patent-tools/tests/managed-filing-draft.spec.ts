@@ -233,7 +233,7 @@ interface SavedDraft {
   readonly commitId: string
   readonly resourceId: string
   readonly revisionId: string
-  readonly draftDigest: string
+  readonly snapshotDigest: string
   readonly byteLength: number
 }
 
@@ -247,7 +247,7 @@ function savedDraft(value: JsonValue): SavedDraft {
     || typeof object.commitId !== 'string'
     || typeof object.resourceId !== 'string'
     || typeof object.revisionId !== 'string'
-    || typeof object.draftDigest !== 'string'
+    || typeof object.snapshotDigest !== 'string'
     || typeof object.byteLength !== 'number') {
     throw new Error('save_patent_filing_draft returned an unexpected result')
   }
@@ -258,7 +258,7 @@ function savedDraft(value: JsonValue): SavedDraft {
     commitId: object.commitId,
     resourceId: object.resourceId,
     revisionId: object.revisionId,
-    draftDigest: object.draftDigest,
+    snapshotDigest: object.snapshotDigest,
     byteLength: object.byteLength,
   }
 }
@@ -278,7 +278,7 @@ describe('managed filing draft writer', () => {
     expect(typeof first.byteLength).toBe('number')
     expect(first.resourceId).toMatch(/^resource_[0-9a-f]{32}$/)
     expect(first.revisionId).toMatch(/^revision_[0-9a-f]{32}$/)
-    expect(first.draftDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(first.snapshotDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(firstResult.content.map(block => block.type === 'text' ? block.text : '').join('\n'))
       .toContain(`资源 ${first.resourceId}，版本 ${first.revisionId}`)
 
@@ -289,7 +289,7 @@ describe('managed filing draft writer', () => {
     expect(JSON.parse(new TextDecoder().decode(committed.bytes))).toMatchObject({
       meta: { title: '一种装置' },
     })
-    expect(ctx.patentCase.digestContent(committed.bytes)).toBe(first.draftDigest)
+    expect(ctx.patentCase.digestContent(committed.bytes)).toBe(first.snapshotDigest)
     await expect(ctx.patentCasePolicy.readSessionBinding(agent.session)).resolves.toMatchObject({
       kind: 'bound',
       binding: { workspaceRoot: workspace, matterId },
@@ -599,5 +599,95 @@ describe('managed filing draft writer', () => {
       caseId: String(matterId),
     })
     expect(result).toMatchObject({ isError: true, error: { info: { code: 'WORKSPACE_CONFLICT' } } })
+  })
+
+  it('leaves no draft resource behind when commit cannot start, and a later create still resolves its head', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'managed-draft-commit-unavailable-create')
+    const original = ctx.patentCasePolicy.resolveManagedToolOperation.bind(ctx.patentCasePolicy)
+    const spy = vi.spyOn(ctx.patentCasePolicy, 'resolveManagedToolOperation').mockImplementation(async (exec, request) => {
+      if (request.action === 'filing.draft.commit') return undefined
+      return original(exec, request)
+    })
+    try {
+      const unavailable = await saveDraft(ctx, agent, 'save-create-unavailable', {
+        draft: draftFixture(),
+        caseId: String(matterId),
+      })
+      expect(unavailable).toMatchObject({ isError: true, error: { info: { code: 'SERVICE_UNAVAILABLE' } } })
+    } finally {
+      spy.mockRestore()
+    }
+    let projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    expect(projection.resources).toEqual([])
+    expect(projection.records.filter(state => state.status === 'valid' && state.record.kind === 'case.commit')).toEqual([])
+
+    const retried = await saveDraft(ctx, agent, 'save-create-after-unavailable', {
+      draft: draftFixture(),
+      caseId: String(matterId),
+    })
+    expect(retried.isError).toBe(false)
+    if (retried.isError) throw new Error('retried create failed')
+    const saved = savedDraft(retried.value)
+    projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    expect(projection.resources).toContainEqual(expect.objectContaining({
+      resourceId: saved.resourceId,
+      heads: [expect.objectContaining({ revisionId: saved.revisionId })],
+    }))
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation({
+      agent,
+      name: 'build_patent_filing',
+      callId: brandString<ToolCallId>('resolve-after-create'),
+      signal: new AbortController().signal,
+    }, {
+      action: 'filing.review',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+    })
+    expect(resolved?.operation.baseRevisions).toEqual([
+      { resourceId: brandString<ResourceId>(saved.resourceId), revisionId: brandString<RevisionId>(saved.revisionId) },
+    ])
+  })
+
+  it('recovers a create call whose derived resource record exists without a head', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'managed-draft-orphan-resource')
+    const callId = brandString<ToolCallId>('save-orphan-recovery')
+    const prepared = await ctx.patentCasePolicy.resolveManagedToolOperation({
+      agent,
+      name: 'save_patent_filing_draft',
+      callId,
+      signal: new AbortController().signal,
+    }, {
+      action: 'filing.draft.save',
+      operationKey: 'stage',
+      request: {},
+      caseId: String(matterId),
+      newResources: [{ domainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE }],
+    })
+    const orphanResourceId = prepared?.newResources[0]?.resourceId
+    if (orphanResourceId === undefined) throw new Error('missing derived resource id')
+    const hostWriter = createCaseHostWriter(ctx.patentCase)
+    const resourceStart = await ctx.patentCase.beginOperation(operation('test.orphan.resource'))
+    await hostWriter.putCaseRecord(resourceStart.context, workspace, record('case.resource', {
+      resourceId: orphanResourceId,
+      scope: 'shared',
+      domainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+      operationId: resourceStart.context.operationId,
+    }))
+    const result = await saveDraft(ctx, agent, callId, {
+      draft: draftFixture(),
+      caseId: String(matterId),
+    })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('orphan recovery failed')
+    const saved = savedDraft(result.value)
+    expect(saved.resourceId).toBe(orphanResourceId)
+    const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    expect(projection.resources).toContainEqual(expect.objectContaining({
+      resourceId: orphanResourceId,
+      heads: [expect.objectContaining({ revisionId: saved.revisionId })],
+    }))
   })
 })

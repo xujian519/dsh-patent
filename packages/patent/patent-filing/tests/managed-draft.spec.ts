@@ -46,7 +46,7 @@ const resultFixture: ManagedFilingDraftSaveResult = {
   commitId: `sha256:${'2'.repeat(64)}`,
   resourceId: 'resource_11111111111111111111111111111111',
   revisionId: 'revision_11111111111111111111111111111111',
-  draftDigest: `sha256:${'3'.repeat(64)}`,
+  snapshotDigest: `sha256:${'3'.repeat(64)}`,
   byteLength: 128,
 }
 
@@ -108,7 +108,7 @@ describe('save_patent_filing_draft tool', () => {
       .map(block => block.type === 'text' ? block.text : '')
       .join('\n')
     expect(rendered).toContain(`已提交受管专利成文草案：资源 ${resultFixture.resourceId}，版本 ${resultFixture.revisionId}`)
-    expect(rendered).toContain(`草案摘要：${resultFixture.draftDigest}（128 字节）`)
+    expect(rendered).toContain(`草案快照摘要：${resultFixture.snapshotDigest}（128 字节）`)
     expect(rendered).toContain(`draft_resource_id="${resultFixture.resourceId}"`)
   })
 

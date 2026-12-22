@@ -26,7 +26,7 @@ const RESULT_SCHEMA = {
     commitId: { type: 'string', required: true },
     resourceId: { type: 'string', required: true },
     revisionId: { type: 'string', required: true },
-    draftDigest: { type: 'string', required: true },
+    snapshotDigest: { type: 'string', required: true },
     byteLength: { type: 'number', required: true },
   },
 } as const
@@ -44,7 +44,7 @@ type SaveDraftOutput = {
   readonly commitId: string
   readonly resourceId: string
   readonly revisionId: string
-  readonly draftDigest: string
+  readonly snapshotDigest: string
   readonly byteLength: number
 }
 
@@ -52,7 +52,7 @@ function renderSaveDraftResult(value: SaveDraftOutput): string {
   const prefix = value.status === 'committed' ? '已提交' : '已重放'
   return [
     `${prefix}受管专利成文草案：资源 ${value.resourceId}，版本 ${value.revisionId}`,
-    `草案摘要：${value.draftDigest}（${String(value.byteLength)} 字节）`,
+    `草案快照摘要：${value.snapshotDigest}（${String(value.byteLength)} 字节）`,
     `候选：${value.candidateId}；提交：${value.commitId}`,
     `可将 draft_resource_id="${value.resourceId}" 与 draft_revision_id="${value.revisionId}" 传给 build_patent_filing，或基于该版本再次保存草案。`,
   ].join('\n')

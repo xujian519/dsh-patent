@@ -13,7 +13,7 @@ import type {
 } from './types.ts'
 
 /**
- * Resolve explicit resource revisions or one unique current domain head.
+ * Resolve explicit resource revisions or one unique current domain head among resources with an effective head.
  * A null explicit revision declares an initial revision for an existing or new resource.
  * @param options - Case service, bound matter, projection, and requested target mode.
  * @returns Exact base revisions for the operation and restriction evaluation.
@@ -39,15 +39,15 @@ export async function resolveManagedBaseRevisions(options: {
       }
       seen.add(ref.resourceId)
       const resource = projection.resources.find(item => item.resourceId === ref.resourceId)
-      if (resource === undefined) {
-        throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在资源 ${ref.resourceId}`)
-      }
-      if (options.targetDomainType !== undefined && resource.domainType !== options.targetDomainType) {
+      if (resource !== undefined && options.targetDomainType !== undefined && resource.domainType !== options.targetDomainType) {
         throw new PatentCaseProtocolError('RECORD_INVALID', `资源 ${ref.resourceId} 的类型 ${resource.domainType} 与工具要求的 ${options.targetDomainType} 不一致`)
       }
       if (ref.revisionId === null) {
         resolved.push({ resourceId: ref.resourceId, revisionId: null })
         continue
+      }
+      if (resource === undefined) {
+        throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在资源 ${ref.resourceId}`)
       }
       const revisions = await patentCase.listCaseRevisions(workspaceRoot, matterId, ref.resourceId)
       const revision = revisions.find(item => item.revisionId === ref.revisionId)
@@ -73,9 +73,10 @@ export async function resolveManagedBaseRevisions(options: {
   if (options.targetDomainType === undefined) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求必须指定目标资源域类型或显式资源基准版本')
   }
-  const targets = projection.resources.filter(resource => resource.domainType === options.targetDomainType)
+  const targets = projection.resources.filter(resource =>
+    resource.domainType === options.targetDomainType && resource.heads.length > 0)
   if (targets.length === 0) {
-    throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前图面资源，请先完成受管提交')
+    throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前生效资源，请先完成受管提交')
   }
   if (targets.length !== 1) {
     throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')

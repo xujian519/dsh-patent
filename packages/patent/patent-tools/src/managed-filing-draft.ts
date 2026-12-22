@@ -127,15 +127,15 @@ function findExistingCommit(
 
 async function ensureNewDraftResource(
   host: ReturnType<typeof createCaseHostWriter>,
-  stage: ResolvedManagedToolAccess,
+  access: ResolvedManagedToolAccess,
   projection: PatentCaseProjection,
   resourceId: ResourceId,
   producer: CaseToolProducer,
 ): Promise<void> {
   if (projection.resources.some(resource => resource.resourceId === resourceId)) return
-  const context = stage.scope.context
-  await stage.ensureCurrent()
-  await host.putCaseRecord(context, stage.scope.workspaceRoot, {
+  const context = access.scope.context
+  await access.ensureCurrent()
+  await host.putCaseRecord(context, access.scope.workspaceRoot, {
     schemaVersion: 1,
     kind: 'case.resource',
     createdAt: new Date().toISOString(),
@@ -184,10 +184,7 @@ async function stageDraftRevision(
   }
   const bytes = serialized.bytes
   const contentDigest = patentCase.digestContent(bytes)
-  const projection = await patentCase.readCaseProjection(workspaceRoot, matterId)
-  if (creating) {
-    await ensureNewDraftResource(createCaseHostWriter(patentCase), stage, projection, resourceId, producer)
-  } else {
+  if (!creating) {
     await assertStageBaseCurrent(
       patentCase,
       workspaceRoot,
@@ -238,7 +235,7 @@ function replayExistingCommit(
     commitId: existingCommit.recordId,
     resourceId: staged.resourceId,
     revisionId,
-    draftDigest: staged.contentDigest,
+    snapshotDigest: staged.contentDigest,
     byteLength: staged.bytes.byteLength,
   }
 }
@@ -262,16 +259,18 @@ function assertCandidateMatchesStaged(
 
 function assertDraftHeadAvailable(projection: PatentCaseProjection, staged: StagedDraft): void {
   const resource = projection.resources.find(item => item.resourceId === staged.resourceId)
-  /* v8 ignore next 3 -- the staged candidate references this resource, so its projection entry exists. */
+  if (staged.creating) {
+    if (resource !== undefined && resource.heads.length > 0) {
+      throw new PatentCaseProtocolError('REVISION_STALE', '新草案资源已存在提交版本，请基于当前版本更新')
+    }
+    return
+  }
+  /* v8 ignore next 3 -- the policy resolved this committed base resource before the commit operation began. */
   if (resource === undefined) {
     throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在草案资源 ${staged.resourceId}`)
   }
   const [head] = resource.heads
-  if (staged.creating) {
-    if (resource.heads.length > 0) {
-      throw new PatentCaseProtocolError('REVISION_STALE', '新草案资源已存在提交版本，请基于当前版本更新')
-    }
-  } else if (resource.heads.length !== 1 || head?.revisionId !== staged.baseRevisionId) {
+  if (resource.heads.length !== 1 || head?.revisionId !== staged.baseRevisionId) {
     throw new PatentCaseProtocolError(
       'REVISION_STALE',
       `草案资源 ${staged.resourceId} 的当前版本已变化，请基于最新版本重新保存`,
@@ -316,6 +315,9 @@ async function commitStagedDraft(
   }
   const producerRecord = recordProducer(producer, commitContext)
   const host = createCaseHostWriter(staged.patentCase)
+  if (staged.creating) {
+    await ensureNewDraftResource(host, commitAccess, projection, staged.resourceId, producer)
+  }
   await commitAccess.ensureCurrent()
   await host.putCaseRecord(commitContext, staged.workspaceRoot, {
     schemaVersion: 1,
@@ -353,7 +355,7 @@ async function commitStagedDraft(
     commitId: published.digest,
     resourceId: staged.resourceId,
     revisionId,
-    draftDigest: staged.contentDigest,
+    snapshotDigest: staged.contentDigest,
     byteLength: staged.bytes.byteLength,
   }
 }

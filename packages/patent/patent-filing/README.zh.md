@@ -46,7 +46,7 @@ build_patent_filing 接收受控 `draft`（与 `render_patent_document` 的 clai
 <a id="save_patent_filing_draft-tool"></a>
 ## save_patent_filing_draft 工具
 
-`save_patent_filing_draft` 经宿主的 `patentFilingManaged` 服务创建或更新受管 `patent.filing.draft` 资源。它校验受控 `SpecDraft`，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，把草案规范化为 JSON 字节并保存为不可变案件对象，先登记以新资源或精确已提交基准版本为目标的候选，再在第二个确定性操作中提交对应版本。同时省略 `draft_resource_id` 与 `draft_revision_id` 会创建新资源；两者同时给出则基于该精确已提交版本更新，当前头已变化时以 `REVISION_STALE` 拒绝。同一次工具调用重放相同的候选与提交；候选暂存后若限制代次发生变化，提交以 `RESTRICTION_CHANGED` 拒绝。结果返回 `resourceId`、`revisionId`、`draftDigest`、`byteLength` 以及候选和提交标识，可供 `build_patent_filing` 或后续更新使用；本工具只保存草案，不成文也不提交申请。`serializeManagedFilingDraft` 为宿主适配器提供同一份校验与规范化。
+`save_patent_filing_draft` 经宿主的 `patentFilingManaged` 服务创建或更新受管 `patent.filing.draft` 资源。它校验受控 `SpecDraft`，要求每个 `figureFiles` 条目都是 `drawing_artifact@<64 位十六进制>` 引用，把草案规范化为 JSON 字节并保存为不可变案件对象，先登记以新资源或精确已提交基准版本为目标的候选，再在第二个确定性操作中提交对应版本。同时省略 `draft_resource_id` 与 `draft_revision_id` 会创建新资源；两者同时给出则基于该精确已提交版本更新，当前头已变化时以 `REVISION_STALE` 拒绝。同一次工具调用重放相同的候选与提交；候选暂存后若限制代次发生变化，提交以 `RESTRICTION_CHANGED` 拒绝。结果返回 `resourceId`、`revisionId`、`snapshotDigest`（已提交草案快照字节的摘要）、`byteLength` 以及候选和提交标识，可供 `build_patent_filing` 或后续更新使用；本工具只保存草案，不成文也不提交申请。`serializeManagedFilingDraft` 为宿主适配器提供同一份校验与规范化。
 
 <a id="draft-mapping"></a>
 ## 草案映射

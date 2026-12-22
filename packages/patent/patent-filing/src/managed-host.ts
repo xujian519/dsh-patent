@@ -53,8 +53,8 @@ export interface ManagedFilingDraftSaveResult {
   readonly resourceId: string
   /** New or replayed committed revision identifier. */
   readonly revisionId: string
-  /** Content digest of the canonical draft JSON bytes. */
-  readonly draftDigest: string
+  /** Digest of the committed canonical draft snapshot bytes. */
+  readonly snapshotDigest: string
   /** Exact byte length of the committed draft snapshot. */
   readonly byteLength: number
 }

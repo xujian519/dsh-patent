@@ -2660,10 +2660,6 @@
     "8d7bc482c858c4540330375c08b713f84ed826b421d8cfb5f2f6ee4e4c88a49d": 1,
     "a6f254cc3773ce8453b4f083f1708f9f172ff62c37427b766bfab92e47fa70cb": 1
   },
-  "packages/patent/patent-core/src/atoms/handlers/builtin/extract.ts": {
-    "7df62a98a9b079d5552415c330e271c78066df7a491641a8babc00d21b263a0d": 1,
-    "9ffb2f0c67c6835c6eb04ce094fbe262b65a2e93c0801c47e40c60c8680541e3": 1
-  },
   "packages/patent/patent-core/src/atoms/handlers/builtin/prior-art-filter-a24.ts": {
     "48b3785053b19e138ebc50dd91edada35f118c82a8a2e58e5a195aaec2a5b506": 1
   },

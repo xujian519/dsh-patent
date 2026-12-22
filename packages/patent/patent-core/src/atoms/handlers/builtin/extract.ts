@@ -19,8 +19,15 @@ import { readAtomTunables } from '../../tunables.ts'
 import {
   PROBLEM_INSIGHT_MODE,
   parseProblemInsight,
-  readProblemInsightMode,
+  type ProblemInsightEntry,
 } from './extract-pairing.ts'
+import {
+  TARGETED_FEATURES_MODE,
+  parseTargetUnitIds,
+  parseTargetedFacts,
+  readTargetedFactsMode,
+  type TargetedFactsMode,
+} from '../../../pfie/targeted-facts.ts'
 
 // 配对解析与 merge 融合定义在同目录模块，此处保留本模块的既有导出路径。
 export type { ProblemInsightEntry } from './extract-pairing.ts'
@@ -42,8 +49,8 @@ export const extractAtom: Atom = {
   description: '从文本中结构化抽取特征/问题/效果（JSON Schema 约束 LLM 输出），可按法条缺口清单做定向补提',
   category: 'extract',
   // revision_coverage：上一轮的覆盖结果，本轮并入而不是覆盖。
-  inputSchema: ['text', 'extraction_type', 'domain', 'output_key', 'output_mode', 'revision_targets', 'revision_coverage'],
-  outputSchema: ['extraction_result', 'features', 'problems', 'effects', 'insight', 'problem_insight', 'revision_coverage'],
+  inputSchema: ['text', 'extraction_type', 'domain', 'output_key', 'output_mode', 'target_unit_ids', 'revision_targets', 'revision_coverage'],
+  outputSchema: ['extraction_result', 'features', 'problems', 'effects', 'insight', 'problem_insight', 'targeted_features', 'targeted_effects', 'revision_coverage'],
   usesModel: true,
 }
 
@@ -179,10 +186,14 @@ function extractSchema(
   outputKey: ExtractOutputKey | undefined,
   requiresCoverage: boolean,
   problemInsight: boolean,
+  targetedMode: TargetedFactsMode | undefined,
 ): Record<string, unknown> {
-  const required = problemInsight
-    ? [PROBLEM_INSIGHT_MODE]
-    : outputKey === undefined ? ['features'] : [outputKey]
+  let primaryOutputKey: string
+  if (problemInsight) primaryOutputKey = PROBLEM_INSIGHT_MODE
+  else if (targetedMode !== undefined) primaryOutputKey = targetedMode
+  else if (outputKey !== undefined) primaryOutputKey = outputKey
+  else primaryOutputKey = 'features'
+  const required = [primaryOutputKey]
   if (requiresCoverage) required.push('revision_coverage')
   return {
     type: 'object',
@@ -197,9 +208,58 @@ function extractSchema(
           },
         }
         : {}),
+      ...(targetedMode === undefined
+        ? {}
+        : {
+          [targetedMode]: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                target_id: { type: 'string', description: '本条事实所属的 PFIE 目标节点 id' },
+                value: { type: 'string', description: '该目标节点的一条特征或效果' },
+              },
+              required: ['target_id', 'value'],
+            },
+          },
+        }),
     },
     required,
   }
+}
+
+type ExtractionTargetUnit = Pick<ProblemInsightEntry, 'id' | 'problem' | 'insight' | 'parent'>
+
+/** 构造抽取模式对应的结构化输出提示。 */
+function buildExtractionInstructions(
+  pairEnabled: boolean,
+  activeTargetedMode: TargetedFactsMode | undefined,
+  targetUnitIds: readonly string[],
+  targetUnits: readonly ExtractionTargetUnit[],
+  targetKey: ExtractOutputKey | undefined,
+): string[] {
+  if (pairEnabled) {
+    return [
+      '请从以下文本中提取待解决的技术问题，并为每个问题提炼一条发明认知（使该问题的相关特征组合得以奏效的机制层认知）。严格输出 JSON：',
+      `{ "${PROBLEM_INSIGHT_MODE}": [{"id": "P1", "problem": "<技术问题>", "insight": "<发明认知>", "parent": null}] }`,
+      'id 在同一输出内唯一；problem 与 insight 必须描述同一个问题。原文不足以提炼发明认知时省略该条的 insight，不得编造原文没有的技术手段。',
+      '一个问题只能是另一个问题的下位拆解：把上位问题的 id 写进下位条目的 parent，顶层问题写 null。parent 必须指向同一输出内已给出的 id，不得自指或成环；只有一层构思时全部写 null，不得为了造层级而拆出重复问题。',
+    ]
+  }
+  if (activeTargetedMode !== undefined) {
+    return [
+      `请按目标节点提取事实，严格输出 JSON：{ "${activeTargetedMode}": [{"target_id": "目标 id", "value": "事实文本"}] }`,
+      `target_id 只能取以下目标之一：${targetUnitIds.join('、')}。每条事实必须明确归属于一个目标；不得按数组位置暗示归属。`,
+      '同一目标可以有多条事实；没有原文依据的内容不得编造。',
+      '',
+      '【目标 PFIE 节点及含义】',
+      dataBlock(JSON.stringify(targetUnits, null, 2)),
+    ]
+  }
+  if (targetKey !== undefined) {
+    return [`请从以下文本中提取结构化结果，严格输出 JSON：{ "${targetKey}": [...] }`]
+  }
+  return ['请从以下文本中提取结构化结果，严格输出 JSON：']
 }
 
 /**
@@ -241,32 +301,55 @@ export class ExtractHandler implements StageHandler {
     const outputKey = getStateString(state, 'output_key')
     const targetKey = isExtractOutputKey(outputKey) ? outputKey : undefined
     // 问题与发明认知的单次配对输出：mode 与 output_key 都声明目标键，同时出现即配置矛盾。
-    const pairMode = readProblemInsightMode(state['output_mode'])
-    if (!pairMode.ok) return degraded('extract', pairMode.reason)
-    if (pairMode.enabled && outputKey.trim() !== '') {
+    const rawMode = state['output_mode']
+    const pairEnabled = rawMode === PROBLEM_INSIGHT_MODE
+    const targetedMode = pairEnabled ? undefined : readTargetedFactsMode(rawMode)
+    if (targetedMode !== undefined && !targetedMode.ok) return degraded('extract', targetedMode.reason)
+    const activeTargetedMode = targetedMode?.ok === true ? targetedMode.value : undefined
+    if ((pairEnabled || activeTargetedMode !== undefined) && outputKey.trim() !== '') {
       return degraded('extract', `output_mode 与 output_key 不能同时使用（收到 output_key：${outputKey}）`)
     }
+    let targetUnitIds: readonly string[] = []
+    const targetUnits: ExtractionTargetUnit[] = []
+    if (activeTargetedMode !== undefined) {
+      const parsedTargets = parseTargetUnitIds(state['target_unit_ids'])
+      if (!parsedTargets.ok) return degraded('extract', parsedTargets.reason)
+      targetUnitIds = parsedTargets.value
+      const parsedPairs = parseProblemInsight(state[PROBLEM_INSIGHT_MODE])
+      if (!parsedPairs.ok) {
+        return degraded('extract', `定向抽取需要合法的 problem_insight 目标：${parsedPairs.reason}`)
+      }
+      const byId = new Map(parsedPairs.values.map(entry => [entry.id, entry] as const))
+      for (const id of targetUnitIds) {
+        const entry = byId.get(id)
+        if (entry === undefined) {
+          return degraded('extract', `target_unit_ids 引用了当前 problem_insight 中不存在的节点 ${id}`)
+        }
+        targetUnits.push({
+          id: entry.id,
+          problem: entry.problem,
+          ...(entry.insight === undefined ? {} : { insight: entry.insight }),
+          ...(entry.parent === undefined ? {} : { parent: entry.parent }),
+        })
+      }
+    }
     // MTU 规则只属于特征抽取：按结构化的 output_key 判定，不按提示词文本推断。
-    const isFeatureExtraction = targetKey === 'features'
+    const isFeatureExtraction = targetKey === 'features' || activeTargetedMode === TARGETED_FEATURES_MODE
     // 规则缺口反哺：legal-gaps 的未评估项经回退保留在 state.revision_targets，
     // 本轮抽取按清单定向补提，并要求逐项回报覆盖结果。
     const revisionTargets = parseRevisionTargets(state['revision_targets'])
     const requiresCoverage = revisionTargets.length > 0
+    const extractionInstructions = buildExtractionInstructions(
+      pairEnabled,
+      activeTargetedMode,
+      targetUnitIds,
+      targetUnits,
+      targetKey,
+    )
     const prompt = [
       `你是 ${domain} 领域的技术分析助手。任务：${extractionType}。`,
       ...(isFeatureExtraction ? [FEATURE_MTU_GUIDANCE] : []),
-      ...(pairMode.enabled
-        ? [
-          '请从以下文本中提取待解决的技术问题，并为每个问题提炼一条发明认知（使该问题的相关特征组合得以奏效的机制层认知）。严格输出 JSON：',
-          `{ "${PROBLEM_INSIGHT_MODE}": [{"id": "P1", "problem": "<技术问题>", "insight": "<发明认知>", "parent": null}] }`,
-          'id 在同一输出内唯一；problem 与 insight 必须描述同一个问题。原文不足以提炼发明认知时省略该条的 insight，不得编造原文没有的技术手段。',
-          '一个问题只能是另一个问题的下位拆解：把上位问题的 id 写进下位条目的 parent，顶层问题写 null。parent 必须指向同一输出内已给出的 id，不得自指或成环；只有一层构思时全部写 null，不得为了造层级而拆出重复问题。',
-        ]
-        : [
-          targetKey !== undefined
-            ? `请从以下文本中提取结构化结果，严格输出 JSON：{ "${targetKey}": [...] }`
-            : '请从以下文本中提取结构化结果，严格输出 JSON：',
-        ]),
+      ...extractionInstructions,
       ...(requiresCoverage
         ? [
           '本轮为规则缺口反哺：以下法条/检查在上一轮未被确定性检查覆盖。',
@@ -280,7 +363,7 @@ export class ExtractHandler implements StageHandler {
       provider,
       'extract',
       prompt,
-      { schema: extractSchema(targetKey, requiresCoverage, pairMode.enabled), temperature },
+      { schema: extractSchema(targetKey, requiresCoverage, pairEnabled, activeTargetedMode), temperature },
       signal,
     )
     if (!res.ok) return res.error
@@ -288,7 +371,8 @@ export class ExtractHandler implements StageHandler {
     // 保留原文供下游检索，同时必须落降级标记，否则「没解析出 features」会被
     // 读成「文本没有技术特征」。
     const degradeNonJson = (raw: string): PipelineState => {
-      if (pairMode.enabled) return degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${PROBLEM_INSIGHT_MODE} 数组`)
+      if (pairEnabled) return degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${PROBLEM_INSIGHT_MODE} 数组`)
+      if (activeTargetedMode !== undefined) return degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${activeTargetedMode} 数组`)
       if (targetKey !== undefined) return degraded('extract', `LLM 输出不是 JSON 对象，缺少 ${targetKey} 数组`)
       return { extraction_result: raw, ...degraded('extract', 'LLM 输出不是 JSON 对象，全量提取结果未结构化') }
     }
@@ -301,7 +385,7 @@ export class ExtractHandler implements StageHandler {
         const coverageDelta = coverage === undefined
           ? {}
           : { revision_coverage: mergeRevisionCoverage(state['revision_coverage'], coverage) }
-        if (pairMode.enabled) {
+        if (pairEnabled) {
           const pairs = parseProblemInsight(parsed[PROBLEM_INSIGHT_MODE])
           if (!pairs.ok) return degraded('extract', pairs.reason)
           return {
@@ -309,6 +393,15 @@ export class ExtractHandler implements StageHandler {
             problem_insight: pairs.values,
             // problems 是派生投影：下游按问题清单读取（draft-specification、legal-gaps 采集）。
             problems: pairs.values.map(entry => entry.problem),
+            ...coverageDelta,
+          }
+        }
+        if (activeTargetedMode !== undefined) {
+          const result = parseTargetedFacts(parsed[activeTargetedMode], targetUnitIds, activeTargetedMode)
+          if (!result.ok) return degraded('extract', result.reason)
+          return {
+            extraction_result: raw,
+            [activeTargetedMode]: result.values,
             ...coverageDelta,
           }
         }

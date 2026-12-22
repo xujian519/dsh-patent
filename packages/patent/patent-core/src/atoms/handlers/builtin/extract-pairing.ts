@@ -34,22 +34,6 @@ type ProblemInsightResult =
   | { ok: false; reason: string }
 
 /**
- * 读取 `output_mode`：缺省表示未启用配对模式，其余取值必须是 {@link PROBLEM_INSIGHT_MODE}。
- * @param value - `state.output_mode` 的原始值。
- * @returns 是否启用配对模式，或配置错误原因。
- */
-export function readProblemInsightMode(
-  value: unknown,
-): { ok: true; enabled: boolean } | { ok: false; reason: string } {
-  if (value === undefined) return { ok: true, enabled: false }
-  if (typeof value !== 'string') return { ok: false, reason: 'output_mode 不是字符串' }
-  if (value !== PROBLEM_INSIGHT_MODE) {
-    return { ok: false, reason: `未知的 output_mode：${value}（唯一支持值：${PROBLEM_INSIGHT_MODE}）` }
-  }
-  return { ok: true, enabled: true }
-}
-
-/**
  * 复核配对条目之间的父子引用。引用图必须是森林：merge 直接把 `parent` 落成
  * 四元组之间的父子链，留下悬空引用或环会让下游按层遍历时读到错的组。
  * @param values - 已通过字段校验的配对条目（`id` 在同一次输出内唯一）。

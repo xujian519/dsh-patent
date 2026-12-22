@@ -13,6 +13,17 @@ import type { ContentBlock, GenerateOptions, Message, StreamChunk } from '@deeps
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { PatentModelEvent, PatentModelMessage, PatentModelPort, PatentModelRequest } from './types.ts'
 
+/** Options shared by JSON-returning model calls. */
+export type ModelJsonCallOptions = {
+  readonly temperature: number
+  readonly schema: unknown
+}
+
+/** Parsed JSON object or a model-call failure reason. */
+export type ModelJsonCallResult =
+  | { readonly ok: true; readonly value: Record<string, unknown> }
+  | { readonly ok: false; readonly message: string }
+
 /** Fixed route and optional call controls the adapter fills into each request. */
 export interface CreateLlmModelPortOptions {
   /** Registered provider route selecting the adapter instance. */

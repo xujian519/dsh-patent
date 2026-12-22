@@ -20,6 +20,7 @@ kind: "package-reference"
 
 - [包入口与导出](#package-surface)
 - [Atoms 引擎](#atoms-engines)
+- [PFIE 旁路分析](#pfie-sidecars)
 - [ModelPort](#modelport)
 - [Checker（双轨确定性规则引擎）](#checker-dual-track-deterministic-rule-engine)
 - [Problem（原子化技术问题四检验）](#problem-atomic-technical-problem-checks)
@@ -61,6 +62,13 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 | `evidence_char_limit` | 整数，1–240000 | `24000` | `claim-chart` 进入提示词的目标正文，按目标共享预算 |
 
 `claim-chart` 读取每个目标点名的正文——`source_path` 文件（两者都给时优先）或内联 `text`——并把正文作为一个隔离的数据块放到提示词的【目标正文】段。多个目标均分 `evidence_char_limit` 预算，超出份额的正文按码点截断并在数据内标注 `"truncated": true` 与 `totalChars`，引用必须落在给出的片段内。quote 与 pin-cite 按同一片段核对；内联 `text` 与源文件同受 `chart_source_max_bytes` 上限约束，并会写入图表文档，随流水线状态与落盘 JSON 持久化。模型给出的路径不会原样交给文件系统：路径按工作目录解析后以真实路径与允许根比对——落在所有根之外、不是普通文件、扩展名不在文本白名单内，或超过 `chart_source_max_bytes` 的源，会在引用它的每一行上报错。符号链接按目标判定——指向根外即拒绝，指向根内仍可读取——无扩展名的路径按文本接受。覆盖判定 fail-closed：`literal`、`anticipation` 或 `literal-construction-dependent` 行必须给出逐字出现在目标正文中的非空 quote，没有正文的目标只能落 `not-found` 或 `needs-evidence`；工作流派生的目标（通知书引用文献或过滤后的检索命中）不带正文，调用方不显式传带正文的 `chart_targets` 时只能落这两种映射。允许根不可解析或参数畸形时，整个阶段在调用模型前降级。
+
+<a id="pfie-sidecars"></a>
+## PFIE 旁路分析
+
+`pfe_triples` 仍是 PFIE 事实层。旁路分析按 `pfeDigest` 与 `sourceDigest` 绑定当前 PFIE 和原文，输入改变后结果必须视为过期；它们不修改事实层，也不触发默认工作流回退。`buildPfeRelationReview` 审查 Insight 到方案、方案到问题和方案到效果三类关系，只接受 `supported`、`gap`、`uncertain`，并用 `locateQuote` 校验原文摘录；未返回的关系补为 `uncertain`，无效支持或没有有效支持的肯定判断也降为 `uncertain`。`buildPfeCoreViews` 为每个顶层根生成一份派生摘要，范围由程序的子树遍历计算，不制造全局根；四个核心字段分别标记为 `supported` 或 `uncertain`，肯定字段必须给出该子树内的来源节点和可定位的字段原文依据，依据不足的建议只能留在待确认字段，不能成为事实。`requestPfieCandidates` 与 `buildPfieCandidates` 只产生 `pending-inventor-confirmation` 候选，候选 id 由程序分配，未知节点或伪造引用使结果失败；候选不进入 `pfe_triples`、权项策略或说明书。可选的 `targeted_features` / `targeted_effects` 抽取模式把事实绑定到从 `problem_insight` 解析的目标节点 id；抽取提示词包含每个目标的问题、认知和层级，`merge` 同时要求两类目标事实，并拒绝悬空目标或混用位置配对。没有目标 id 的历史输入继续按数组下标融合。
+
+试点评测由 `pnpm run evaluate:pfie-pilot -- --input <pilot.json>` 执行。每个案件携带 `caseId`、`source_text`、`pfe_triples`、只读 `review` 和人工 `labels`；解析时会重算两个摘要，并拒绝过期审查、与 PFIE 不一致的覆盖计数或节点集合、`supported`/`gap` 缺少可定位原文摘录的判断，以及当前 PFIE 之外节点的人工标签。顶层门槛控制覆盖率、`supported` 精确率、缺口召回率、无效引用和危险误判；脚本汇总多个案件并按这些显式门槛返回退出码，真实案件材料不需要进入仓库。`pnpm run prepare:pfie-pilot -- --input <cases.json> [--output <sheet.md>]` 只读取 `{ cases: [{ caseId, source_text, pfe_triples }] }`，生成不含模型判断的盲评表。
 
 <a id="modelport"></a>
 ## ModelPort

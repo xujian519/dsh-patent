@@ -16,6 +16,13 @@ import {
 } from '../../handler.ts'
 import { degraded } from './llm.ts'
 import { PROBLEM_INSIGHT_MODE, parseProblemInsight } from './extract-pairing.ts'
+import type { PFETriple } from '../../../pfie/types.ts'
+import {
+  parseStoredTargetedFacts,
+  type TargetedFact,
+} from '../../../pfie/targeted-facts.ts'
+
+export type { PFETriple } from '../../../pfie/types.ts'
 
 // ---------------------------------------------------------------------------
 // merge —— PFIE 四路提取融合（移植 Mady disclosure/graph.go mergeExtractionsNode）
@@ -34,25 +41,16 @@ export const mergeAtom: Atom = {
   name: 'merge',
   description: '融合 PFIE 提取结果（问题↔发明认知↔特征↔效果），产出 PFIE 四元组',
   category: 'extract',
-  inputSchema: ['features', 'problems', 'effects', 'insight', 'problem_insight'],
-  outputSchema: ['pfe_triples', 'merge_result'],
+  inputSchema: ['features', 'problems', 'effects', 'insight', 'problem_insight', 'targeted_features', 'targeted_effects'],
+  outputSchema: ['pfe_triples', 'merge_result', 'pfe_merge_report'],
 }
 
-/**
- * PFIE 四元组：一个问题与对应的发明认知、特征、效果。
- *
- * `insight` 可选：下游消费方（keywords/novelty/draft-claims）只读问题与特征，未经
- * 问题—发明认知配对抽取的管线不应因为缺发明认知而整体降级。
- */
-export type PFETriple = {
-  id: string
-  problem: string
-  /** 发明认知：使本组特征得以奏效的机制层认知；缺省表示本组未提炼。 */
-  insight?: string
-  /** 上位四元组的 id（merge 由配对条目的 parent 换算）；缺省表示本组即顶层构思。 */
-  parentId?: string
-  features: string[]
-  effects: string[]
+/** 一次融合的结构读数；索引路径不伪造层级。 */
+type PfeMergeReport = {
+  pairing: 'problem_insight' | 'targeted' | 'index'
+  tripleCount: number
+  hierarchy?: { roots: number; maxDepth: number }
+  surplus: { features: number; effects: number; insights: number }
 }
 
 /** 沿 parentId 链得到的层级读数。 */
@@ -155,6 +153,27 @@ export class MergeHandler implements StageHandler {
       return degraded('merge', parsedPairs.reason)
     }
     const pairs = parsedPairs?.values
+    const hasTargetedFeatures = state['targeted_features'] !== undefined
+    const hasTargetedEffects = state['targeted_effects'] !== undefined
+    if (hasTargetedFeatures !== hasTargetedEffects) {
+      return degraded('merge', '严格配对应同时提供 targeted_features 和 targeted_effects，不能混用位置配对')
+    }
+    if ((hasTargetedFeatures || hasTargetedEffects) && pairs === undefined) {
+      return degraded('merge', 'targeted_features/targeted_effects 需要与 problem_insight 配对结果同时使用')
+    }
+    const pairIds = (pairs ?? []).map(pair => pair.id)
+    const parsedTargetedFeatures = hasTargetedFeatures
+      ? parseStoredTargetedFacts(state['targeted_features'], pairIds, 'targeted_features')
+      : undefined
+    if (parsedTargetedFeatures !== undefined && !parsedTargetedFeatures.ok) {
+      return degraded('merge', parsedTargetedFeatures.reason)
+    }
+    const parsedTargetedEffects = hasTargetedEffects
+      ? parseStoredTargetedFacts(state['targeted_effects'], pairIds, 'targeted_effects')
+      : undefined
+    if (parsedTargetedEffects !== undefined && !parsedTargetedEffects.ok) {
+      return degraded('merge', parsedTargetedEffects.reason)
+    }
     const problems = pairs === undefined
       ? getStateArray(state, 'problems').map(String).filter(Boolean)
       : pairs.map(entry => entry.problem)
@@ -171,8 +190,8 @@ export class MergeHandler implements StageHandler {
         id: `T${i + 1}`,
         problem,
         ...(insights[i] !== undefined ? { insight: insights[i] } : {}),
-        features: features[i] !== undefined ? [features[i]] : [],
-        effects: effects[i] !== undefined ? [effects[i]] : [],
+        features: !hasTargetedFeatures && features[i] !== undefined ? [features[i]] : [],
+        effects: !hasTargetedEffects && effects[i] !== undefined ? [effects[i]] : [],
       }))
       : pairs.map((pair, i) => {
         // parent 已在同一次输出内闭合，此处只把条目 id 换成四元组 id。
@@ -182,31 +201,73 @@ export class MergeHandler implements StageHandler {
           problem: pair.problem,
           ...(pair.insight !== undefined ? { insight: pair.insight } : {}),
           ...(parentIndex === undefined ? {} : { parentId: `T${parentIndex + 1}` }),
-          features: features[i] !== undefined ? [features[i]] : [],
-          effects: effects[i] !== undefined ? [effects[i]] : [],
+          features: !hasTargetedFeatures && features[i] !== undefined ? [features[i]] : [],
+          effects: !hasTargetedEffects && effects[i] !== undefined ? [effects[i]] : [],
         }
       })
     // 多于问题数的特征/效果（以及索引路径的多余发明认知）并入最后一个三元组。
+    const surplusInsights = pairs === undefined ? insights.slice(problems.length) : []
+    const positionalFeatureTail = hasTargetedFeatures ? [] : features.slice(problems.length)
+    const positionalEffectTail = hasTargetedEffects ? [] : effects.slice(problems.length)
     appendSurplus(
       triples,
-      features.slice(problems.length),
-      effects.slice(problems.length),
-      pairs === undefined ? insights.slice(problems.length) : [],
+      positionalFeatureTail,
+      positionalEffectTail,
+      surplusInsights,
     )
+    const pairTripleIds = new Map((pairs ?? []).map((pair, index) => [pair.id, `T${index + 1}`] as const))
+    const remapFacts = (facts: readonly TargetedFact[]): TargetedFact[] =>
+      facts.map((fact) => {
+        // parseStoredTargetedFacts 已保证目标属于 pairIds。
+        return { targetId: pairTripleIds.get(fact.targetId) as string, value: fact.value }
+      })
+    const targetedFeatures = parsedTargetedFeatures?.ok === true
+      ? remapFacts(parsedTargetedFeatures.values)
+      : undefined
+    const targetedEffects = parsedTargetedEffects?.ok === true
+      ? remapFacts(parsedTargetedEffects.values)
+      : undefined
+    const finalized: PFETriple[] = triples.map(triple => ({
+      ...triple,
+      features: [
+        ...triple.features,
+        ...(targetedFeatures ?? []).filter(item => item.targetId === triple.id).map(item => item.value.trim()),
+      ],
+      effects: [
+        ...triple.effects,
+        ...(targetedEffects ?? []).filter(item => item.targetId === triple.id).map(item => item.value.trim()),
+      ],
+    }))
     const insightCount = pairs === undefined
       ? insights.length
       : pairs.filter(pair => pair.insight !== undefined).length
-    const pairing = pairs === undefined ? 'index' : PROBLEM_INSIGHT_MODE
-    const summary = `PFIE 融合：${problems.length} 个问题 / ${insightCount} 条发明认知 / ${features.length} 个特征 / ${effects.length} 个效果（配对: ${pairing}）`
+    let pairing: PfeMergeReport['pairing']
+    if (hasTargetedFeatures || hasTargetedEffects) pairing = 'targeted'
+    else if (pairs === undefined) pairing = 'index'
+    else pairing = PROBLEM_INSIGHT_MODE
+    const featureCount = targetedFeatures?.length ?? features.length
+    const effectCount = targetedEffects?.length ?? effects.length
+    const summary = `PFIE 融合：${problems.length} 个问题 / ${insightCount} 条发明认知 / ${featureCount} 个特征 / ${effectCount} 个效果（配对: ${pairing}）`
     // 索引路径没有父子信息可读，不伪造「一层构思」；配对路径额外给出层级读数。
     const hierarchy = pairs === undefined
       ? undefined
-      : readPfeHierarchy(triples)
+      : readPfeHierarchy(finalized)
+    const report: PfeMergeReport = {
+      pairing,
+      tripleCount: finalized.length,
+      ...(hierarchy === undefined ? {} : { hierarchy: { roots: hierarchy.roots, maxDepth: hierarchy.maxDepth } }),
+      surplus: {
+        features: positionalFeatureTail.length,
+        effects: positionalEffectTail.length,
+        insights: surplusInsights.length,
+      },
+    }
     return {
-      pfe_triples: triples,
+      pfe_triples: finalized,
       merge_result: hierarchy === undefined
         ? summary
         : `${summary}。层级：顶层 ${hierarchy.roots} 组，最长链 ${hierarchy.maxDepth} 层`,
+      pfe_merge_report: report,
     }
   }
 }

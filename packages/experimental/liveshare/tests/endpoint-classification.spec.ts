@@ -49,4 +49,11 @@ describe('owner-only namespaces', () => {
     expect(presets).not.toHaveLength(0)
     for (const [endpoint, classOf] of presets) expect(classOf, endpoint).toBe('owner-only')
   })
+
+  it('classifies every patent workbench endpoint, including project reads and revisions, as owner-only', () => {
+    const endpoints = Object.entries(VIEWER_ENDPOINT_CLASSES)
+      .filter(([endpoint]) => endpoint.startsWith('patentWorkbench/'))
+    expect(endpoints).not.toHaveLength(0)
+    for (const [endpoint, classOf] of endpoints) expect(classOf, endpoint).toBe('owner-only')
+  })
 })

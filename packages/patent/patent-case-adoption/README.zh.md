@@ -26,7 +26,7 @@ kind: "package-reference"
 
 `AdoptionScanError` 使用稳定错误码区分无效选项、空目录或无效根、根目录不存在或不是目录、根目录不可读取以及扫描取消。通过 `options.signal` 传入 `AbortSignal`，可在大型扫描的文件系统读取之间取消操作。
 
-`adoptLegacyCandidate(service, request, scanOptions?)` 执行明确的确认步骤。调用方提供新的 `MatterId`、作为幂等键的新 `OperationId`、已确认的 `previewId` 与 `fingerprint`、已授权工作目录和宿主生产者身份。函数重新扫描根目录，预览缺失或变化时以 `REVISION_STALE` 拒绝；它通过禁止跟随符号链接的描述符重新读取每个确认文件，写入前核对准确摘要和字节长度。随后创建一份 bootstrap、一份接管汇总、每个已确认非共享项目提示的一份 `patent.adoption.project` 记录、每个文件的一份 `patent.adoption.file` 快照及各自资源与初始版本、`_matter-log.md` 和旧 `artifacts/index.json` 的非权威 `patent.adoption.legacy-clue` 记录，以及一个初始提交。相同字节共享一个内容寻址对象，但每个文件保留自己的资源和版本。未确认的项目提示把文件保留为共享资源；所有候选之外的未归属文件不会包含在内。旧文件只被读取，不会改名、移动或修改。
+`adoptLegacyCandidate(service, request, scanOptions?)` 执行明确的确认步骤。调用方提供新的 `MatterId`、作为幂等键的新 `OperationId`、已确认的 `previewId` 与 `fingerprint`、已授权工作目录和宿主生产者身份。函数重新扫描根目录，预览缺失或变化时以 `REVISION_STALE` 拒绝；它通过禁止跟随符号链接的描述符重新读取每个确认文件，写入前核对准确摘要和字节长度。随后创建一份 bootstrap、一份接管汇总、每个已确认非共享项目提示的一份 `patent.adoption.project` 记录、每个文件的一份 `patent.adoption.file` 快照及各自资源与初始版本、`_matter-log.md` 和旧 `artifacts/index.json` 的非权威 `patent.adoption.legacy-clue` 记录，以及一个初始提交。相同字节共享一个内容寻址对象，但每个文件保留自己的资源和版本。未确认的项目提示把文件保留为共享资源；所有候选之外的未归属文件不会包含在内。旧文件只被读取，不会改名、移动或修改。既有案件检查与接管提交共同声明案件应用能力集，使重放能够遍历项目、兼容身份与交接记录。
 
 使用同一 `operationId` 和完整请求重试会返回已有提交及 `status: 'replayed'`。对已初始化案件使用另一操作会以 `WORKSPACE_CONFLICT` 失败，不追加记录。案件包包含多份初始化记录时，只有在用户通过 `ctx.patentCase.selectPrimaryBootstrap` 选择了主 bootstrap 并使其匹配本次接管操作与证据指纹后，操作才会继续；未选择或不匹配的主记录都会以 `WORKSPACE_CONFLICT` 失败关闭且不新增记录，未选 bootstrap 原样保留、不会自动并入。使用同一旧材料另建案件时必须提供新的 `MatterId`。同一设备的确认初始化由 `CaseInitializationLock` 串行化，首个提交仍通过正常的案件写入锁发布。
 

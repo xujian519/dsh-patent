@@ -13,7 +13,7 @@ import type {
   RevisionId,
   ValidationBody,
 } from '@deepseek-ai/dsh-patent-case'
-import type { ScopedArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import type { ArtifactName, ScopedArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 
 /** Trusted host identity recorded on records written by a professional adapter. */
 export interface CaseToolProducer {
@@ -124,6 +124,8 @@ export interface CaseToolScope {
   putObject(content: string | Uint8Array): Promise<CaseObjectWrite>
   /** Record one immutable professional validation bound to this scope's inputs and restriction generation. */
   putValidation(write: CaseValidationWrite): Promise<CaseValidationRecord>
+  /** Store evidence whose metadata is owned by this operation even when another operation stored the same bytes. */
+  putOperationEvidence(name: ArtifactName, text: string): Promise<{ readonly ref: string; readonly digest: string }>
   /** Register all artifacts written in this scope as one immutable candidate. */
   registerCandidate(options?: RegisterCandidateOptions): Promise<CandidateRegistration>
 }

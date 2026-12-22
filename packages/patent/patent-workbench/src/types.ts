@@ -7,7 +7,17 @@
  * @module @deepseek-ai/dsh-patent-workbench/types
  */
 
-import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
+  ApplicationType,
+  CaseId,
+  CaseSummary,
+  FigureCaseSnapshot,
+  FigureId,
+  ProjectId,
+  ProjectRef,
+} from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type {
   WorkbenchDtoVersion,
   WorkbenchError,
@@ -26,8 +36,11 @@ export type {
   FigureCaseSnapshot,
   FigureIssue,
   FigureIssueLocation,
+  MatterId,
   PdirGeometry,
   PdirSemantic,
+  ProjectId,
+  ProjectRef,
   RelationId,
   ViewId,
   WorkbenchCapability,
@@ -41,6 +54,40 @@ export type {
   WorkbenchSourceDigest,
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type { ComponentId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+
+/** Case summary read through an explicit project selection. */
+export type ProjectCaseSummary = CaseSummary & {
+  readonly projectId: ProjectId
+}
+
+/** Figure snapshot bound to one explicit project selection. */
+export type ProjectFigureCaseSnapshot = FigureCaseSnapshot & {
+  readonly projectId: ProjectId
+}
+
+/** One explicitly selectable managed project exposed to the workbench UI. */
+export type ProjectWorkbenchOption = {
+  readonly ref: ProjectRef
+  readonly title?: string
+  readonly applicationType?: ApplicationType
+}
+
+/** Managed project choices available to the current caller; unsupported hosts return an empty legacy catalog. */
+export type ProjectWorkbenchCatalog = {
+  readonly supported: boolean
+  readonly projects: readonly ProjectWorkbenchOption[]
+}
+
+/** Restricted annotation patch bound to one explicit matter and project. */
+export type ProjectAnnotationPatchRequest = Omit<AnnotationPatchRequest, 'caseId'> & {
+  readonly project: ProjectRef
+}
+
+/** Project-scoped patch result with a snapshot carrying the same project identity. */
+export type ProjectAnnotationPatchResult = Omit<AnnotationPatchResult, 'snapshot'> & {
+  readonly projectId: ProjectId
+  readonly snapshot?: ProjectFigureCaseSnapshot
+}
 
 /** SVG media of one immutable figure version; bytes equal the artifact delivery chain hash. */
 export type WorkbenchFigureMediaPayload = {
@@ -56,12 +103,22 @@ export type WorkbenchFigureMediaPayload = {
   readonly bytes: number
 }
 
+/** SVG media bound to one explicit project selection. */
+export type ProjectWorkbenchFigureMediaPayload = WorkbenchFigureMediaPayload & {
+  readonly projectId: ProjectId
+}
+
 /** One immutable drawing artifact version reachable under the case directory. */
 export type WorkbenchFigureVersion = {
   readonly artifactRef: string
   readonly artifactDigest: string
   readonly evidenceGrade: 'pdir'
   readonly current: boolean
+}
+
+/** Immutable figure version read through an explicit project selection. */
+export type ProjectWorkbenchFigureVersion = WorkbenchFigureVersion & {
+  readonly projectId: ProjectId
 }
 
 /** One resolved specification paragraph; `found` is false when the source or locator is absent. */
@@ -71,6 +128,11 @@ export type WorkbenchSpecificationParagraph = {
   readonly paragraphRef: string
   readonly found: boolean
   readonly text?: string
+}
+
+/** Specification paragraph resolved through an explicit project selection. */
+export type ProjectWorkbenchSpecificationParagraph = WorkbenchSpecificationParagraph & {
+  readonly projectId: ProjectId
 }
 
 /** A claimed original-disclosure quote supplied with a version review request. */
@@ -100,6 +162,17 @@ export type FigureVersionReviewRequest = {
   /** Claimed original-disclosure quotes to verify against the original specification. */
   readonly claimedOriginal?: readonly VersionReviewClaimedOriginalInput[]
   /** Old receipt to test; omitted checks the original artifact's semantic confirmation. */
+  readonly previousReceipt?: VersionReviewPreviousReceiptInput
+}
+
+/** Version review request bound to one explicit project selection. */
+export type ProjectFigureVersionReviewRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly project: ProjectRef
+  readonly figureId: FigureId
+  readonly originalRef: string
+  readonly currentRef?: string
+  readonly claimedOriginal?: readonly VersionReviewClaimedOriginalInput[]
   readonly previousReceipt?: VersionReviewPreviousReceiptInput
 }
 
@@ -176,6 +249,11 @@ export type FigureVersionReviewResult = {
   readonly summary: string
 }
 
+/** Version review result carrying the selected project identity. */
+export type ProjectFigureVersionReviewResult = FigureVersionReviewResult & {
+  readonly projectId: ProjectId
+}
+
 /** Coverage-matrix feature input accepted by the workbench API. */
 export type FigureCoverageFeature = {
   readonly claimId: string
@@ -208,6 +286,16 @@ export type FigureCoverageOriginalRegion = {
 export type FigureCoverageMatrixRequest = {
   readonly version: WorkbenchDtoVersion
   readonly caseId: CaseId
+  readonly figureId: FigureId
+  readonly features: readonly FigureCoverageFeature[]
+  readonly customerFigureNumbers?: readonly number[]
+  readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+}
+
+/** Coverage-matrix request bound to one explicit project selection. */
+export type ProjectFigureCoverageMatrixRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly project: ProjectRef
   readonly figureId: FigureId
   readonly features: readonly FigureCoverageFeature[]
   readonly customerFigureNumbers?: readonly number[]
@@ -260,6 +348,11 @@ export type FigureCoverageMatrixResult = {
   readonly summary: string
 }
 
+/** Coverage-matrix result carrying the selected project identity. */
+export type ProjectFigureCoverageMatrixResult = FigureCoverageMatrixResult & {
+  readonly projectId: ProjectId
+}
+
 /** Restricted revision approval request bound to one pending immutable artifact. */
 export type RevisionApprovalRequest = {
   readonly version: WorkbenchDtoVersion
@@ -271,6 +364,11 @@ export type RevisionApprovalRequest = {
   readonly semanticDigest: string
   /** Reviewer display name recorded in the issued receipt; defaults to `workbench`. */
   readonly reviewer?: string
+}
+
+/** Restricted revision approval bound to one explicit matter and project. */
+export type ProjectRevisionApprovalRequest = Omit<RevisionApprovalRequest, 'caseId'> & {
+  readonly project: ProjectRef
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

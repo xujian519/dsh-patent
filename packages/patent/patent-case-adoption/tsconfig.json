@@ -12,6 +12,9 @@
       "path": "../patent-case"
     },
     {
+      "path": "../patent-core"
+    },
+    {
       "path": "../../util/brand"
     },
     {

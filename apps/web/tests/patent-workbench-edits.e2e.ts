@@ -102,7 +102,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
     if (originalDigest === null) throw new Error('missing initial artifact digest')
 
     // Locate the text-clearance issue to its part and specification, then move that numeral.
-    await page.locator('[data-testid="issue-3"]').click()
+    await page.locator('[data-testid="issue-list"] button').filter({ hasText: '壳体' }).first().click()
     await page.locator('[data-testid="highlighted-part"]').waitFor({ timeout: 10_000 })
     await expect(page.locator('[data-testid="edit-annotation"]').inputValue()).resolves.toBe('ann:fig-1:label:0')
     await page.locator('[data-testid="edit-x"]').fill('20')

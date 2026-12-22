@@ -22,7 +22,8 @@ import PatentCase, {
   type RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
-import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import { PatentCaseProtocolError, canonicalDigest } from '@deepseek-ai/dsh-patent-case/protocol'
+import { APPLICATION_PROJECT_CAPABILITY } from '@deepseek-ai/dsh-patent-core'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -233,13 +234,19 @@ async function addFigureProjection(
   options: {
     readonly domainType?: string
     readonly commit?: boolean
+    readonly capabilities?: readonly string[]
+    readonly parentCommitIds?: readonly Digest[]
+    readonly scope?: 'shared' | 'project'
+    readonly projectId?: string
   } = {},
 ) {
   const host = createCaseHostWriter(ctx.patentCase)
   const resource = await ctx.patentCase.beginOperation(operation(matter))
   await host.putCaseRecord(resource.context, workspace, record('case.resource', {
     resourceId: figureResourceId,
-    scope: 'shared',
+    ...(options.scope === 'project'
+      ? { scope: 'project' as const, projectId: options.projectId ?? `project_${'a'.repeat(32)}` }
+      : { scope: 'shared' as const }),
     domainType: options.domainType ?? 'patent.figure.workbench',
     operationId: resource.context.operationId,
   }))
@@ -259,11 +266,11 @@ async function addFigureProjection(
   const commit = await ctx.patentCase.beginOperation(operation(matter))
   await host.publishCaseCommit(commit.context, workspace, record('case.commit', {
     operationId: commit.context.operationId,
-    parentCommitIds: [],
+    parentCommitIds: [...(options.parentCommitIds ?? [])],
     revisions: [{ resourceId: figureResourceId, revisionId: figureRevisionId }],
     recordRefs: [],
     restrictionGeneration: 0,
-  }))
+  }), options.capabilities === undefined ? {} : { capabilities: [...options.capabilities] })
 }
 
 async function addSecondFigureHead(
@@ -469,7 +476,13 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
       },
     }))
   }
-  for (const name of ['generate_patent_figure', 'ask_user_question']) {
+  for (const name of [
+    'generate_patent_figure',
+    'ask_user_question',
+    'draft_claims',
+    'draft_specification',
+    'patent_teams_create',
+  ]) {
     ctx.tools.register(defineTool({
       name,
       description: name,
@@ -846,6 +859,44 @@ describe('managed patent-case tool policy', () => {
       .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
   })
 
+  it('admits explicitly registered pure-compute and coordination tools without a case scope', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'passive-tools-bound')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    expect(await call(ctx, agent, 'draft_claims', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    const disposePure = ctx.patentCasePolicy.registerManagedPureComputeTool('draft_claims')
+    const disposeCoordination = ctx.patentCasePolicy.registerManagedCoordinationTool('patent_teams_create')
+
+    expect(await call(ctx, agent, 'draft_claims', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, agent, 'patent_teams_create', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, agent, 'draft_specification', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    expect(bodies.get('draft_claims')).toBe(1)
+    expect(bodies.get('patent_teams_create')).toBe(1)
+
+    const unbound = await makeAgent(ctx, workspace, 'passive-tools-unbound')
+    expect(await call(ctx, unbound, 'draft_claims', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, unbound, 'generate_patent_figure', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+
+    disposePure()
+    disposePure()
+    expect(await call(ctx, agent, 'draft_claims', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    disposeCoordination()
+    expect(await call(ctx, agent, 'patent_teams_create', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+
+    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool(' ')).toThrow(/must not be empty/)
+    const disposeAgain = ctx.patentCasePolicy.registerManagedPureComputeTool('draft_claims')
+    expect(() => ctx.patentCasePolicy.registerManagedCoordinationTool('draft_claims')).toThrow(/already registered/)
+    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool('write')).toThrow(/built-in tool/)
+    expect(() => ctx.patentCasePolicy.registerManagedTool('draft_claims')).toThrow(/already registered/)
+    disposeAgain()
+  })
+
   it('evaluates network restrictions in bound Sessions', async () => {
     const { ctx, workspace, bodies } = await fixture()
     const agent = await makeAgent(ctx, workspace, 'network-agent')
@@ -1144,6 +1195,92 @@ describe('managed patent-case tool policy', () => {
 describe('managed tool operation resolution', () => {
   const targetDomainType = 'patent.figure.workbench'
 
+  it('selects the shared workbench projection when project-scoped projections also exist', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace)
+    const host = createCaseHostWriter(ctx.patentCase)
+    const projectResource = await ctx.patentCase.beginOperation(operation())
+    await host.putCaseRecord(projectResource.context, workspace, record('case.resource', {
+      resourceId: brandString<ResourceId>('resource_77777777777777777777777777777777'),
+      scope: 'project',
+      projectId: `project_${'a'.repeat(32)}`,
+      domainType: 'patent.figure.workbench',
+      operationId: projectResource.context.operationId,
+    }))
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-shared-with-project')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: 'patent.figure.workbench',
+    })
+    expect(resolved?.operation.projectId).toBeNull()
+    expect(resolved?.operation.baseRevisions).toEqual([{ resourceId: figureResourceId, revisionId: figureRevisionId }])
+  })
+
+  it('rejects case-only managed tool operations when only project projections exist', async () => {
+    const { ctx, workspace } = await fixture()
+    await addFigureProjection(ctx, workspace, matterId, { scope: 'project' })
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-project-only')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    await expect(ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType: 'patent.figure.workbench',
+    })).rejects.toMatchObject({ code: 'REFERENCE_MISSING' })
+  })
+
+  it('keeps a delegated subagent Session unbound when its parent Session is unavailable', async () => {
+    const { ctx, workspace, adapter } = await fixture()
+    const orphan = await ctx.agents.create({
+      sessionId: brandString<SessionId>('orphan-parent-child'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: {
+        cwd: workspace,
+        parentSession: brandString<SessionId>('missing-parent-session'),
+        origin: 'subagent',
+      },
+    })
+    await send(orphan.agent)
+    expect(adapter.requests).toHaveLength(1)
+  })
+
+  it('rejects a self-referencing parentSession chain', async () => {
+    const { ctx, workspace } = await fixture()
+    const id = brandString<SessionId>('self-parent-cycle')
+    const child = await ctx.agents.create({
+      sessionId: id,
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { cwd: workspace, parentSession: id, origin: 'subagent' },
+    })
+    expect(await call(ctx, child.agent, 'write', { file_path: 'cycle.md', content: 'x' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+  })
+
+  it('inherits a live parent binding for delegated subagent Sessions', async () => {
+    const { ctx, workspace, adapter, bodies } = await fixture()
+    const parent = await makeAgent(ctx, workspace, 'bound-parent-session')
+    await ctx.patentCasePolicy.bindSession(parent, { workspaceRoot: workspace, matterId })
+    await addRestriction(ctx, workspace, [
+      { ruleId: 'no-model', effect: 'deny', action: 'model.call' },
+      { ruleId: 'no-network', effect: 'deny', action: 'network.fetch' },
+    ])
+    const child = await ctx.agents.create({
+      sessionId: brandString<SessionId>('bound-parent-child'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { cwd: workspace, parentSession: parent.session.id, origin: 'subagent' },
+    })
+    await send(child.agent)
+    expect(adapter.requests).toHaveLength(0)
+    expect(child.agent.session.snapshotEvents().findLast(event => event.type === 'turn/end'))
+      .toMatchObject({ data: { reason: { kind: 'error', error: { code: 'REQUEST_BLOCKED' } } } })
+    expect(await call(ctx, child.agent, 'web_fetch', { url: 'https://example.test/private' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('web_fetch') ?? 0).toBe(0)
+  })
+
   it('builds a deterministic operation from the bound Session and current target head', async () => {
     const { ctx, workspace } = await fixture()
     await addFigureProjection(ctx, workspace)
@@ -1371,6 +1508,53 @@ describe('managed tool operation resolution', () => {
         .rejects.toMatchObject({ code })
       list.mockRestore()
     }
+  })
+
+  it('resolves the current workbench head after a capability-bearing project commit', async () => {
+    const { ctx, workspace } = await fixture()
+    const host = createCaseHostWriter(ctx.patentCase)
+    const projectOperation = await ctx.patentCase.beginOperation(operation())
+    const projectRecord = await host.putCaseRecord(projectOperation.context, workspace, {
+      ...record('patent.application.project', {
+        schemaVersion: 1,
+        projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        title: '政策兼容项目',
+        applicationType: 'invention',
+        operationId: projectOperation.context.operationId,
+        requestDigest: canonicalDigest({
+          schemaVersion: 1,
+          kind: 'patent.application.project.create',
+          matterId: projectOperation.context.matterId,
+          projectId: 'project_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          title: '政策兼容项目',
+          applicationType: 'invention',
+        }),
+      }),
+      requires: [APPLICATION_PROJECT_CAPABILITY],
+    }, { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+    const projectCommit = await host.publishCaseCommit(projectOperation.context, workspace, record('case.commit', {
+      operationId: projectOperation.context.operationId,
+      parentCommitIds: [],
+      revisions: [],
+      recordRefs: [projectRecord.digest],
+      restrictionGeneration: 0,
+    }), { capabilities: [APPLICATION_PROJECT_CAPABILITY] })
+    await addFigureProjection(ctx, workspace, matterId, {
+      capabilities: [APPLICATION_PROJECT_CAPABILITY],
+      parentCommitIds: [projectCommit.digest],
+    })
+    const agent = await makeAgent(ctx, workspace, 'managed-operation-capability-parent')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const resolved = await ctx.patentCasePolicy.resolveManagedToolOperation(managedExecution(agent), {
+      action: 'figure.verify',
+      request: {},
+      caseId: String(matterId),
+      targetDomainType,
+    })
+    expect(resolved?.operation.baseRevisions).toEqual([{
+      resourceId: figureResourceId,
+      revisionId: figureRevisionId,
+    }])
   })
 
   it('binds an unbound Session from the uniquely located adopted Matter and rejects a conflicting case', async () => {

@@ -113,6 +113,7 @@ export async function createCaseToolScope(
       return { digest: written.digest, byteLength: bytes.byteLength }
     },
     putValidation: write => store.putValidation(write),
+    putOperationEvidence: (name, text) => store.putContentAddressedForOperation(name, text),
     registerCandidate: candidateOptions => store.registerCandidate(candidateOptions),
   }
 }

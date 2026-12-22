@@ -4,8 +4,8 @@
  */
 
 import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
-import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ManagedFilingScope } from './filing/managed-review.ts'
 
 /** Exact draft revision selected for a managed filing tool call. */
 export interface ManagedFilingDraftRevision {
@@ -62,7 +62,7 @@ export interface ManagedFilingDraftSaveResult {
 /** Scope and figure providers bound to one managed filing call. */
 export interface ManagedFilingScopeResolution {
   /** Guarded per-call case operation scope. */
-  readonly scope: CaseToolScope
+  readonly scope: ManagedFilingScope
   /** Figure capability providers reading only through the same scope. */
   readonly figureCapabilities: FigureCapabilityProviders
 }

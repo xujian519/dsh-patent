@@ -236,16 +236,27 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'messageFeedback/put': 'owner-only', // owner message feedback
   'pluginInventory/list': 'owner-only', // owner plugin inventory
   'patentWorkbench/applyAnnotationPatch': 'owner-only', // owner restricted case writing; not offered to share viewers
+  'patentWorkbench/applyProjectAnnotationPatch': 'owner-only', // owner restricted project writing; not offered to share viewers
   'patentWorkbench/approveRevision': 'owner-only', // owner semantic approval signing; not offered to share viewers
+  'patentWorkbench/approveProjectRevision': 'owner-only', // owner project semantic approval signing; not offered to share viewers
   'patentWorkbench/compareFigureVersions': 'owner-only', // owner historical version review; not offered to share viewers
+  'patentWorkbench/compareProjectFigureVersions': 'owner-only', // owner project version review; not offered to share viewers
   'patentWorkbench/listCases': 'owner-only', // owner case-root reading; not offered to share viewers
+  'patentWorkbench/listProjects': 'owner-only', // owner managed project catalog; not offered to share viewers
   'patentWorkbench/listFigureVersions': 'owner-only', // owner case-root reading; not offered to share viewers
+  'patentWorkbench/listProjectFigureVersions': 'owner-only', // owner project version history; not offered to share viewers
   'patentWorkbench/readCaseSummary': 'owner-only', // owner case-root reading; not offered to share viewers
+  'patentWorkbench/readProjectCaseSummary': 'owner-only', // owner project case reading; not offered to share viewers
   'patentWorkbench/readCoverageMatrix': 'owner-only', // owner case-root coverage matrix; not offered to share viewers
+  'patentWorkbench/readProjectCoverageMatrix': 'owner-only', // owner project coverage matrix; not offered to share viewers
   'patentWorkbench/readFigureMedia': 'owner-only', // owner case-root media; not offered to share viewers
+  'patentWorkbench/readProjectFigureMedia': 'owner-only', // owner project figure media; not offered to share viewers
   'patentWorkbench/readFigureSnapshot': 'owner-only', // owner case-root snapshots; not offered to share viewers
+  'patentWorkbench/readProjectFigureSnapshot': 'owner-only', // owner project figure snapshots; not offered to share viewers
   'patentWorkbench/readFigureVersionMedia': 'owner-only', // owner historical case media; not offered to share viewers
+  'patentWorkbench/readProjectFigureVersionMedia': 'owner-only', // owner historical project media; not offered to share viewers
   'patentWorkbench/readFigureVersionSnapshot': 'owner-only', // owner historical case snapshots; not offered to share viewers
+  'patentWorkbench/readProjectFigureVersionSnapshot': 'owner-only', // owner historical project snapshots; not offered to share viewers
   'patentWorkbench/readSpecificationParagraph': 'owner-only', // owner case specification text; not offered to share viewers
   'patentWriting/adoptDocumentCandidate': 'owner-only', // owner managed case commit publication; not offered to share viewers
   'patentWriting/analyzeDocument': 'owner-only', // owner managed case document analysis; not offered to share viewers
@@ -270,6 +281,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'patentWriting/restoreDocumentSnapshotCandidate': 'owner-only', // owner managed case snapshot restore staging; not offered to share viewers
   'patentWriting/saveDocumentCandidate': 'owner-only', // owner managed case document staging; not offered to share viewers
   'patentWriting/writeRecoveryDraft': 'owner-only', // owner managed case local recovery; not offered to share viewers
+  'patentWorkbench/readProjectSpecificationParagraph': 'owner-only', // owner project specification text; not offered to share viewers
   'mcpManager/probe': 'owner-only', // owner MCP server management
   'mcpManager/restart': 'owner-only', // owner MCP server management
   'mcpManager/watch': 'owner-only', // owner MCP server management

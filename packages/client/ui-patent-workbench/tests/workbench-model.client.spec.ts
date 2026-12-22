@@ -4,6 +4,7 @@ import type {
   CaseSummary,
   ComponentId,
   FigureCaseSnapshot,
+  ProjectRef,
   ViewId,
   WorkbenchCapabilityName,
   WorkbenchErrorCode,
@@ -39,6 +40,12 @@ import {
   svgDataUrl,
   type WorkbenchClientError,
 } from '../src/client/workbench-model.ts'
+import {
+  buildProjectAnnotationPatchRequest,
+  buildProjectRevisionApprovalRequest,
+  projectFigureResourceKey,
+  projectSelectionKey,
+} from '../src/client/project-workbench-model.ts'
 import {
   ANNOTATION_1,
   COMPONENT_1,
@@ -143,6 +150,20 @@ describe('workbench model pure helpers', () => {
     expect(buildAnnotationPatchRequest(makeSnapshot(), [], 'id')).not.toHaveProperty('mode')
     expect(buildAnnotationPatchRequest(makeSnapshot(), [], 'id', 'full')).toMatchObject({ mode: 'full' })
     expect(buildRevisionApprovalRequest(makeSnapshot(), 'approve')).toMatchObject({ requestId: 'approve' })
+    const project: ProjectRef = {
+      matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+      projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+    }
+    expect(buildProjectAnnotationPatchRequest(project, makeSnapshot(), [], 'project-patch')).toMatchObject({
+      requestId: 'project-patch',
+      project,
+    })
+    expect(buildProjectAnnotationPatchRequest(project, makeSnapshot(), [], 'project-patch', 'narrow'))
+      .toMatchObject({ requestId: 'project-patch', project, mode: 'narrow' })
+    expect(buildProjectRevisionApprovalRequest(project, makeSnapshot(), 'project-approve')).toMatchObject({
+      requestId: 'project-approve',
+      project,
+    })
     expect(isSnapshotAwaitingApproval(makeSnapshot())).toBe(true)
     const confirmed = makeEditableSnapshot({
       pdir: {
@@ -171,13 +192,23 @@ describe('workbench model pure helpers', () => {
       svgSha256: 'f'.repeat(64),
     })
     const otherCase = makeSnapshot({ caseId: 'matter_11111111111111111111111111111111' as CaseSummary['caseId'] })
+    const projectA: ProjectRef = {
+      matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+      projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+    }
+    const projectB: ProjectRef = { ...projectA, projectId: `project_${'c'.repeat(32)}` as ProjectRef['projectId'] }
     expect(figureResourceKey(String(first.caseId), String(first.figureId)))
       .toBe(figureResourceKey(String(first.caseId), String(first.figureId)))
     expect(figureResourceKey(String(first.caseId), String(first.figureId)))
       .not.toBe(figureResourceKey(String(otherCase.caseId), String(first.figureId)))
+    expect(projectFigureResourceKey(projectA, String(first.figureId)))
+      .not.toBe(projectFigureResourceKey(projectB, String(first.figureId)))
+    expect(projectSelectionKey(projectA)).not.toBe(projectSelectionKey(projectB))
     expect(figureVersionKey(first)).toBe(figureVersionKey({ ...first }))
     expect(figureVersionKey(first)).toBe(figureVersionKey(makeSnapshot({ figureNumber: 2 })))
     expect(figureVersionKey(first)).not.toBe(figureVersionKey(nextVersion))
+    expect(figureVersionKey(first, projectA)).toBe(figureVersionKey({ ...first }, projectA))
+    expect(figureVersionKey(first, projectA)).not.toBe(figureVersionKey(first, projectB))
     expect(figureSnapshotLoadKey({
       caseId: String(first.caseId),
       figureId: String(first.figureId),
@@ -192,6 +223,15 @@ describe('workbench model pure helpers', () => {
       retryKey: 0,
       requireVersionRef: false,
     }))
+    const load = {
+      caseId: String(first.caseId),
+      figureId: String(first.figureId),
+      refreshKey: 0,
+      retryKey: 0,
+      requireVersionRef: false,
+    }
+    expect(figureSnapshotLoadKey({ ...load, project: projectA }))
+      .not.toBe(figureSnapshotLoadKey({ ...load, project: projectB }))
   })
 
   it('preserves managed error details and maps them to actionable copy keys', () => {
@@ -226,6 +266,9 @@ describe('workbench model pure helpers', () => {
         details: { patentCaseCode },
       })).toBe(key)
     }
+    expect(errorCopyKey({ code: 'PROJECT_REQUIRED', message: '' })).toBe('error.projectRequired')
+    expect(errorCopyKey({ code: 'PROJECT_AMBIGUOUS', message: '' })).toBe('error.projectAmbiguous')
+    expect(errorCopyKey({ code: 'PROJECT_NOT_FOUND', message: '' })).toBe('error.projectNotFound')
     expect(errorCopyKey({
       code: 'ARTIFACT_UNREADABLE',
       message: '',

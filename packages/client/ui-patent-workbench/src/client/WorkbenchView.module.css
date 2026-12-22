@@ -105,6 +105,36 @@
   min-width: 0;
 }
 
+.projectSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.projectGroups,
+.projectGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.projectGroups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.projectMatter {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
 .sectionHeader {
   display: flex;
   align-items: center;

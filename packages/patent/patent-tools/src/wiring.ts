@@ -170,6 +170,18 @@ function registerManagedToolDeclarations(ctx: Context, names: readonly string[])
   })
 }
 
+/** Declare pure deterministic tools that do not read or write case storage. */
+function registerManagedPureComputeToolDeclarations(ctx: Context, names: readonly string[]): void {
+  ctx.inject(['patentCasePolicy'], (scope) => {
+    scope.effect(() => {
+      const disposers = names.map(name => scope.patentCasePolicy.registerManagedPureComputeTool(name))
+      return () => {
+        for (const dispose of disposers.reverse()) dispose()
+      }
+    }, 'patent-tools: managed pure-compute tools')
+  })
+}
+
 /**
  * 判断部署是否完整发布正式成文所需的能力提供方。
  * @param providers - `patentFigureCapabilities` 服务值。
@@ -612,6 +624,7 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createPatentEvalTool())
   wiring.ctx.tools.register(createDraftClaimsTool())
   wiring.ctx.tools.register(createDraftSpecificationTool())
+  registerManagedPureComputeToolDeclarations(wiring.ctx, ['draft_claims', 'draft_specification'])
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())

@@ -14,12 +14,16 @@ import type {
   WorkbenchError,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  CaseHostWriter,
   Digest,
+  OperationContext,
   OperationId,
   PatentCaseProjection,
+  RecordProducer,
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
+import type { MatterId, ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   ARTIFACT_RECORD_KIND,
@@ -29,6 +33,13 @@ import {
 import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchReadError } from './errors.ts'
 import type { ManagedWorkbenchRevisionState } from './managed-case-source.ts'
+import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
+
+/** Full case and project identity used by project-scoped revision operations. */
+export interface ManagedRevisionScope {
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+}
 
 /** Managed drawing-artifact metadata found for one operation. */
 export interface OperationArtifact {
@@ -44,6 +55,7 @@ export interface OperationCandidate {
   readonly operationId: OperationId
   readonly requestDigest: Digest
   readonly targets: readonly { readonly resourceId: ResourceId; readonly baseRevisionId: RevisionId | null }[]
+  readonly domainRecordIds: readonly Digest[]
   readonly inputRefs: readonly string[]
 }
 
@@ -118,10 +130,25 @@ export function appliedResult(
  * Derive the deterministic operation id for a figure command.
  * @param kind - Command namespace included in the hash.
  * @param requestId - Caller request id included in the hash.
+ * @param scope - Explicit matter and project scope; omitted only for the shared compatibility path.
  * @returns Stable branded operation id.
  */
-export function operationIdFor(kind: string, requestId: string): OperationId {
-  return brandString<OperationId>(`operation_${sha256Hex(canonicalJson({ kind, requestId })).slice(0, 32)}`)
+export function operationIdFor(kind: string, requestId: string, scope?: ManagedRevisionScope): OperationId {
+  const identity = scope === undefined ? { kind, requestId } : { kind, requestId, ...scope }
+  return brandString<OperationId>(`operation_${sha256Hex(canonicalJson(identity)).slice(0, 32)}`)
+}
+
+/**
+ * Build the in-process serialization key for one figure revision queue.
+ * @param caseId - Case identity included in the key.
+ * @param figureId - Figure identity included in the key.
+ * @param projectId - Explicit project identity, or `undefined` for the shared compatibility projection.
+ * @returns Queue key isolated by figure and, when present, project.
+ */
+export function revisionQueueKey(caseId: string, figureId: string, projectId?: ProjectId): string {
+  return projectId === undefined
+    ? `managed\u0000${caseId}\u0000${figureId}`
+    : `managed\u0000project\u0000${projectId}\u0000${caseId}\u0000${figureId}`
 }
 
 /**
@@ -136,6 +163,7 @@ export function operationDigest(value: unknown): Digest {
 /**
  * Compute the idempotency digest for one figure commit request.
  * @param input - Candidate, base revisions, artifact ref, and delivery eligibility.
+ * @param input.scope - Explicit matter and project scope; omitted only for the shared compatibility path.
  * @returns Canonical commit request digest.
  */
 export function commitRequestDigest(input: {
@@ -143,6 +171,7 @@ export function commitRequestDigest(input: {
   readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
   readonly artifactRef: string
   readonly deliveryEligible: boolean
+  readonly scope?: ManagedRevisionScope
 }): Digest {
   return operationDigest({
     kind: 'figure.commit',
@@ -150,6 +179,7 @@ export function commitRequestDigest(input: {
     baseRevisions: input.baseRevisions,
     artifactRef: input.artifactRef,
     deliveryEligible: input.deliveryEligible,
+    ...(input.scope === undefined ? {} : { scope: input.scope }),
   })
 }
 
@@ -169,6 +199,7 @@ export function findCandidate(projection: PatentCaseProjection, operationId: Ope
       operationId,
       requestDigest: record.record.body.requestDigest,
       targets: record.record.body.targets,
+      domainRecordIds: record.record.body.domainRecordIds,
       inputRefs: record.record.body.inputRefs,
     }
   }
@@ -195,21 +226,28 @@ export function findCommit(projection: PatentCaseProjection, operationId: Operat
  * @param projection - Current case projection.
  * @param operationId - Producing operation id.
  * @param name - Whitelisted artifact name.
+ * @param candidateDomainRecordIds - Optional candidate record ids limiting the match.
  * @returns Artifact record summary, or `undefined` when absent or malformed.
  */
 export function findOperationArtifact(
   projection: PatentCaseProjection,
   operationId: OperationId,
   name: StoredArtifactBody['artifactName'],
+  candidateDomainRecordIds?: readonly Digest[],
 ): OperationArtifact | undefined {
+  const matches: OperationArtifact[] = []
   for (const record of projection.records) {
     if (record.status !== 'valid' || record.record.kind !== ARTIFACT_RECORD_KIND) continue
+    if (candidateDomainRecordIds !== undefined && !candidateDomainRecordIds.includes(record.id as Digest)) continue
     const body = parseArtifactBody(record.record.body)
     if (body.operationId === operationId && body.artifactName === name) {
-      return { recordId: record.id as Digest, body, createdAt: record.record.createdAt }
+      matches.push({ recordId: record.id as Digest, body, createdAt: record.record.createdAt })
     }
   }
-  return undefined
+  if (matches.length > 1) {
+    throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `操作 ${String(operationId)} 存在多个 ${name} 制品记录`)
+  }
+  return matches[0]
 }
 
 /**
@@ -232,6 +270,29 @@ export function baseRevisionsOf(
  */
 export function targetsRevision(candidate: OperationCandidate, resourceId: ResourceId, revisionId: RevisionId): boolean {
   return candidate.targets.some(target => target.resourceId === resourceId && target.baseRevisionId === revisionId)
+}
+
+/**
+ * Verify a staged revision may commit against the case state read under the write lock.
+ * @param candidate - Candidate staged for the current figure operation.
+ * @param current - Current project projection, restriction generation, and linear commit head.
+ * @param expectedRestrictionGeneration - Restriction generation captured when the operation began.
+ */
+export function assertRevisionCommitCurrent(
+  candidate: OperationCandidate,
+  current: Pick<ManagedWorkbenchRevisionState,
+    'projectionResourceId' | 'projectionRevisionId' | 'restrictionGeneration' | 'commitHeads'>,
+  expectedRestrictionGeneration: number,
+): void {
+  if (current.restrictionGeneration !== expectedRestrictionGeneration) {
+    throw new WorkbenchReadError('STALE_VERSION', '案件限制已变化；请刷新后用新请求重新提交修订')
+  }
+  if (!targetsRevision(candidate, current.projectionResourceId, current.projectionRevisionId)) {
+    throw new WorkbenchReadError('STALE_VERSION', '修订候选已落后于当前项目投影；请刷新后重试')
+  }
+  if (current.commitHeads.length !== 1 || current.commitHeads[0] === undefined) {
+    throw new WorkbenchReadError('CONFLICT', '当前案件存在多个提交头部，需先解决分支后再提交')
+  }
 }
 
 /**
@@ -322,6 +383,98 @@ export function updateProjection(
       update.geometry,
       update.svg,
     ],
+  }
+}
+
+/** One immutable resource definition and revision written for a figure command. */
+export interface ManagedFigureResourceWrite {
+  readonly createdAt: string
+  readonly resourceId: ResourceId
+  readonly revisionId: RevisionId
+  readonly domainType: string | undefined
+  readonly mediaType: string
+  readonly bytes: Uint8Array
+  readonly parentRevisionIds: readonly RevisionId[]
+}
+
+/**
+ * Write one figure resource definition, object, and revision in the caller's operation scope.
+ * @param input - Host writer, operation context, scope, producer, and exact revision bytes.
+ * @returns Resolves after the immutable records are published.
+ */
+export async function writeManagedFigureResource(input: {
+  readonly host: CaseHostWriter
+  readonly context: OperationContext
+  readonly workspaceRoot: string
+  readonly producer: RecordProducer
+  readonly projectId: ProjectId | undefined
+  readonly write: ManagedFigureResourceWrite
+}): Promise<void> {
+  const { host, context, workspaceRoot, producer, projectId, write } = input
+  if (write.domainType !== undefined) {
+    await host.putCaseRecord(context, workspaceRoot, {
+      schemaVersion: 1,
+      kind: 'case.resource',
+      createdAt: write.createdAt,
+      producer,
+      body: {
+        resourceId: write.resourceId,
+        ...(projectId === undefined
+          ? { scope: 'shared' as const }
+          : { scope: 'project' as const, projectId }),
+        domainType: write.domainType,
+        operationId: context.operationId,
+      },
+    }, MANAGED_CASE_READ_OPTIONS)
+  }
+  const object = await host.putCaseObject(context, workspaceRoot, write.bytes)
+  await host.putCaseRecord(context, workspaceRoot, {
+    schemaVersion: 1,
+    kind: 'case.revision',
+    createdAt: write.createdAt,
+    producer,
+    body: {
+      revisionId: write.revisionId,
+      resourceId: write.resourceId,
+      parentRevisionIds: [...write.parentRevisionIds],
+      snapshotDigest: object.digest,
+      mediaType: write.mediaType,
+      byteLength: write.bytes.byteLength,
+      domainRecordIds: [],
+    },
+  }, MANAGED_CASE_READ_OPTIONS)
+}
+
+/**
+ * Rebuild the deterministic resource and revision identities for one replayed managed commit.
+ * @param commitOperationId - Deterministic commit operation identity.
+ * @param state - Current managed revision state supplying the projection resource.
+ * @param commit - Existing commit record already published for the operation.
+ * @returns Prepared identifiers used to materialize and report the committed revision.
+ */
+export function replayPreparedCommit(
+  commitOperationId: OperationId,
+  state: Pick<ManagedWorkbenchRevisionState, 'projectionResourceId'>,
+  commit: ExistingCommit,
+): PreparedCommit {
+  return {
+    geometry: {
+      resourceId: derivedResourceId(commitOperationId, 'geometry'),
+      revisionId: derivedRevisionId(commitOperationId, 'geometry'),
+    },
+    svg: {
+      resourceId: derivedResourceId(commitOperationId, 'svg'),
+      revisionId: derivedRevisionId(commitOperationId, 'svg'),
+    },
+    artifact: {
+      resourceId: derivedResourceId(commitOperationId, 'artifact'),
+      revisionId: derivedRevisionId(commitOperationId, 'artifact'),
+    },
+    projection: {
+      resourceId: state.projectionResourceId,
+      revisionId: derivedRevisionId(commitOperationId, 'projection'),
+    },
+    restrictionGeneration: commit.restrictionGeneration,
   }
 }
 

@@ -10,14 +10,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Digest } from '@deepseek-ai/dsh-patent-case'
-import type {
-  CandidateRegistration,
-  CandidateValidationRequirement,
-  CaseToolScope,
-  CaseValidationRecord,
-  CaseValidationWrite,
-} from '@deepseek-ai/dsh-patent-case-tools'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import {
   isJsonRecord,
   parseDrawingArtifactJson,
@@ -56,6 +49,82 @@ import { contentFromDraft } from './fromDraft.ts'
 
 export { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from './managed-draft.ts'
 
+type ManagedFilingDigest = Branded<'PatentCaseDigest'>
+type ManagedFilingMatterId = Branded<'PatentCaseMatterId'>
+type ManagedFilingResourceId = Branded<'PatentCaseResourceId'>
+type ManagedFilingRevisionId = Branded<'PatentCaseRevisionId'>
+type ManagedFilingCandidateId = Branded<'PatentCaseCandidateId'>
+
+/** Structural validation requirement accepted by the managed filing scope port. */
+export interface CandidateValidationRequirement {
+  readonly capability: string
+  readonly implementationVersion: string
+  readonly ruleVersion: string
+}
+
+/** Immutable professional validation recorded through the managed filing scope port. */
+export interface ManagedFilingValidationRecord {
+  readonly recordId: ManagedFilingDigest
+  readonly validationId: string
+  readonly restrictionGeneration: number
+}
+
+/** Validation input written through the managed filing scope port. */
+export interface ManagedFilingValidationWrite {
+  readonly validationId?: string
+  readonly capability: string
+  readonly implementationVersion: string
+  readonly ruleVersion: string
+  readonly inputRefs: readonly string[]
+  readonly outputDigests: readonly ManagedFilingDigest[]
+  readonly outcome: 'passed' | 'failed' | 'not_assessed'
+  readonly conditions: readonly string[]
+  readonly integration?: {
+    readonly mode: 'independent' | 'joint'
+    readonly revisionRefs: readonly {
+      readonly resourceId: ManagedFilingResourceId
+      readonly revisionId: ManagedFilingRevisionId
+      readonly snapshotDigest: ManagedFilingDigest
+    }[]
+  }
+}
+
+/** Immutable candidate returned by the managed filing scope port. */
+export interface ManagedFilingCandidateRegistration {
+  readonly status: 'recorded' | 'replayed'
+  readonly candidateId: ManagedFilingCandidateId
+  readonly candidateRecordId: ManagedFilingDigest
+  readonly artifactRefs: readonly string[]
+}
+
+/** Managed scope port consumed by the pure filing package without importing the case store. */
+export interface ManagedFilingScope {
+  readonly matterId: ManagedFilingMatterId
+  readonly action: string
+  readonly baseRevisions: readonly {
+    readonly resourceId: ManagedFilingResourceId
+    readonly revisionId: ManagedFilingRevisionId | null
+  }[]
+  readonly artifacts: {
+    getArtifact(ref: string): Promise<{ readonly text: string }>
+  }
+  readObject(digest: ManagedFilingDigest): Promise<{ readonly bytes: Uint8Array }>
+  readRevision(
+    resourceId: ManagedFilingResourceId,
+    revisionId: ManagedFilingRevisionId,
+  ): Promise<{ readonly bytes: Uint8Array; readonly snapshotDigest: ManagedFilingDigest }>
+  putObject(content: string | Uint8Array): Promise<{
+    readonly digest: ManagedFilingDigest
+    readonly byteLength: number
+  }>
+  putValidation(write: ManagedFilingValidationWrite): Promise<ManagedFilingValidationRecord>
+  registerCandidate(options?: {
+    readonly artifactDigests?: readonly ManagedFilingDigest[]
+    readonly inputRefs?: readonly string[]
+    readonly requiredValidations?: readonly CandidateValidationRequirement[]
+  }): Promise<ManagedFilingCandidateRegistration>
+}
+
 /** Professional validation requirement recorded by the managed review composer. */
 export const MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT: CandidateValidationRequirement = Object.freeze({
   capability: 'patent.filing.review',
@@ -88,7 +157,7 @@ export interface ManagedFilingReviewOptions extends ComposeFilingOptions {
 /** Managed object identity produced by one review composition. */
 export interface ManagedFilingReviewObject {
   /** Content digest stored in the case object layer. */
-  readonly digest: Digest
+  readonly digest: ManagedFilingDigest
   /** Exact stored byte length. */
   readonly byteLength: number
 }
@@ -96,9 +165,9 @@ export interface ManagedFilingReviewObject {
 /** Output summary returned by {@link composeManagedFilingReview}. */
 export interface ManagedFilingReviewResult {
   /** Recorded or replayed immutable candidate identity. */
-  readonly candidate: CandidateRegistration
+  readonly candidate: ManagedFilingCandidateRegistration
   /** Validation record bound to the exact draft revision and output digests. */
-  readonly validation: CaseValidationRecord
+  readonly validation: ManagedFilingValidationRecord
   /** Stored review DOCX object and its exact digest. */
   readonly docx: ManagedFilingReviewObject & { readonly sha256: string }
   /** Stored serialized delivery manifest object and its digest. */
@@ -120,7 +189,7 @@ function messageOf(error: unknown): string {
 }
 
 async function readManagedFigureArtifact(
-  scope: CaseToolScope,
+  scope: ManagedFilingScope,
   ref: string,
 ): Promise<VersionedDrawingArtifact> {
   let loaded
@@ -151,7 +220,7 @@ async function readManagedFigureArtifact(
 }
 
 async function materializeManagedFigures(
-  scope: CaseToolScope,
+  scope: ManagedFilingScope,
   draft: SpecDraft,
   figureDir: string,
   signal: AbortSignal,
@@ -176,7 +245,7 @@ async function materializeManagedFigures(
     const svgSha256 = artifact.chain.deliveredSvgSha256
     let object
     try {
-      object = await scope.readObject(`sha256:${svgSha256}` as Digest)
+      object = await scope.readObject(`sha256:${svgSha256}` as ManagedFilingDigest)
     } catch (error) {
       throw new PatentFilingError(
         `受管成文附图 ${ref} 的交付 SVG 对象 sha256:${svgSha256} 无法读取：${messageOf(error)}`,
@@ -216,7 +285,7 @@ function missingAcceptanceMessage(): string {
  * @returns Candidate identity, validation record, and managed output objects.
  */
 export async function composeManagedFilingReview(
-  scope: CaseToolScope,
+  scope: ManagedFilingScope,
   request: ManagedFilingReviewRequest,
   options: ManagedFilingReviewOptions,
   cwd: string,
@@ -316,8 +385,8 @@ export async function composeManagedFilingReview(
       ...(request.acceptanceRef === undefined ? [] : [`figure-acceptance:${request.acceptanceRef}`]),
       ...(request.filingReviewRef === undefined ? [] : [`filing-review:${request.filingReviewRef}`]),
     ]
-    const outputDigests: readonly Digest[] = [docxObject.digest, manifestObject.digest]
-    const validationInput: CaseValidationWrite = {
+    const outputDigests: readonly ManagedFilingDigest[] = [docxObject.digest, manifestObject.digest]
+    const validationInput: ManagedFilingValidationWrite = {
       capability: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.capability,
       implementationVersion: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.implementationVersion,
       ruleVersion: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.ruleVersion,

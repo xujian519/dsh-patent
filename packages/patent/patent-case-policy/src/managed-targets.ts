@@ -73,10 +73,16 @@ export async function resolveManagedBaseRevisions(options: {
   if (options.targetDomainType === undefined) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '受管工具请求必须指定目标资源域类型或显式资源基准版本')
   }
-  const targets = projection.resources.filter(resource =>
+  const matching = projection.resources.filter(resource =>
     resource.domainType === options.targetDomainType && resource.heads.length > 0)
+  const targets = matching.filter(resource => resource.scope === 'shared')
   if (targets.length === 0) {
-    throw new PatentCaseProtocolError('REFERENCE_MISSING', '受管案件中没有工具所需的当前生效资源，请先完成受管提交')
+    throw new PatentCaseProtocolError(
+      'REFERENCE_MISSING',
+      matching.length > 0
+        ? '受管案件只有项目级图面投影，请使用显式项目的工作台操作'
+        : '受管案件中没有工具所需的当前生效资源，请先完成受管提交',
+    )
   }
   if (targets.length !== 1) {
     throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', '受管案件存在多个同类型当前资源，需先解决分支或归属')

@@ -1,6 +1,12 @@
 /** Left column: case list, figure list, and the PDIR-S tree. */
 import type { ReactNode } from 'react'
-import type { CaseSummary, FigureCaseSnapshot } from '@deepseek-ai/dsh-patent-workbench/types'
+import type {
+  CaseSummary,
+  FigureCaseSnapshot,
+  ProjectRef,
+  ProjectWorkbenchCatalog,
+  ProjectWorkbenchOption,
+} from '@deepseek-ai/dsh-patent-workbench/types'
 import {
   applicationLabelKey, errorCopyKey, type WorkbenchClientError, type WorkbenchTranslate,
 } from './workbench-model.ts'
@@ -20,6 +26,13 @@ export type CaseListProps = {
   readonly pdirExpanded: boolean
   readonly onTogglePdir: () => void
   readonly onSelectCase: (caseId: string) => void
+  readonly projectCatalog?: ProjectWorkbenchCatalog | undefined
+  readonly projectsLoading: boolean
+  readonly projectsSettled?: boolean | undefined
+  readonly projectsError?: WorkbenchClientError | undefined
+  readonly selectedProject?: ProjectRef | undefined
+  readonly onSelectProject: (project: ProjectRef) => void
+  readonly onRetryProjects: () => void
   readonly onSelectFigure: (figureId: string) => void
   readonly onSelectComponent: (componentId: string) => void
   readonly onRetry: () => void
@@ -30,6 +43,106 @@ export type CaseListProps = {
 function abstractSummaryText(summary: CaseSummary, t: WorkbenchTranslate): string {
   if (summary.abstractFigureNumber === undefined) return t('abstract.none')
   return t('abstract.assigned', { number: summary.abstractFigureNumber })
+}
+
+function groupProjects(projects: readonly ProjectWorkbenchOption[]): readonly {
+  readonly matterId: ProjectWorkbenchOption['ref']['matterId']
+  readonly projects: readonly ProjectWorkbenchOption[]
+}[] {
+  const groups = new Map<string, { matterId: ProjectWorkbenchOption['ref']['matterId']; projects: ProjectWorkbenchOption[] }>()
+  for (const project of projects) {
+    const key = String(project.ref.matterId)
+    const group = groups.get(key)
+    if (group === undefined) groups.set(key, { matterId: project.ref.matterId, projects: [project] })
+    else group.projects.push(project)
+  }
+  return [...groups.values()]
+}
+
+type ProjectChoiceProps = Pick<
+  CaseListProps,
+  'cases' | 'projectCatalog' | 'projectsLoading' | 'projectsSettled' | 'projectsError' | 'selectedProject' | 'onSelectProject' | 'onRetryProjects' | 't'
+>
+
+function projectMatterLabel(matterId: ProjectRef['matterId'], cases: readonly CaseSummary[]): string {
+  const summary = cases.find(item => String(item.caseId) === String(matterId))
+  return summary?.title ?? String(matterId)
+}
+
+function ProjectButton({ project, selected, onSelectProject, t }: {
+  readonly project: ProjectWorkbenchOption
+  readonly selected: boolean
+  readonly onSelectProject: (project: ProjectRef) => void
+  readonly t: WorkbenchTranslate
+}): ReactNode {
+  const className = selected ? css.itemSelected : css.item
+  const title = project.title ?? String(project.ref.projectId)
+  const meta = project.applicationType === undefined
+    ? String(project.ref.projectId)
+    : t(applicationLabelKey(project.applicationType))
+  return (
+    <li>
+      <button
+        type="button"
+        className={className}
+        onClick={() => { onSelectProject(project.ref) }}
+        aria-pressed={selected}
+        data-testid={`project-${String(project.ref.matterId)}-${String(project.ref.projectId)}`}
+      >
+        <span className={css.itemTitle}>{title}</span>
+        <span className={css.itemMeta}>{meta}</span>
+      </button>
+    </li>
+  )
+}
+
+function ProjectChoices({
+  cases, projectCatalog, projectsLoading, projectsSettled, projectsError, selectedProject, onSelectProject, onRetryProjects, t,
+}: ProjectChoiceProps): ReactNode {
+  const supported = projectCatalog?.supported === true
+  const retrying = projectsSettled === true && projectsLoading
+  if (!supported && projectsError === undefined && !retrying) return null
+  const groups = supported ? groupProjects(projectCatalog.projects) : []
+  const showPrompt = selectedProject === undefined && groups.length > 0
+  return (
+    <section className={css.projectSection} aria-label={t('projects.heading')}>
+      <h3 className={css.sectionTitle}>{t('projects.heading')}</h3>
+      {projectsLoading ? <p className={css.muted}>{t('common.loading')}</p> : null}
+      {projectsError !== undefined ? (
+        <div className={css.errorBox} role="alert" data-testid="projects-error">
+          <p className={css.errorText}>{t(errorCopyKey(projectsError))}</p>
+          <button type="button" className={css.smallButton} onClick={onRetryProjects}>{t('common.retry')}</button>
+        </div>
+      ) : null}
+      {!projectsLoading && projectsError === undefined && groups.length === 0
+        ? <p className={css.muted}>{t('projects.empty')}</p>
+        : null}
+      {groups.length > 0 ? (
+        <ul className={css.projectGroups}>
+          {groups.map(group => (
+            <li key={String(group.matterId)} className={css.projectGroup}>
+              <span className={css.projectMatter} title={String(group.matterId)}>
+                {projectMatterLabel(group.matterId, cases)}
+              </span>
+              <ul className={css.itemList}>
+                {group.projects.map(project => (
+                  <ProjectButton
+                    key={String(project.ref.projectId)}
+                    project={project}
+                    selected={selectedProject?.matterId === project.ref.matterId
+                      && selectedProject.projectId === project.ref.projectId}
+                    onSelectProject={onSelectProject}
+                    t={t}
+                  />
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {showPrompt ? <p className={css.muted}>{t('projects.selectHint')}</p> : null}
+    </section>
+  )
 }
 
 /**
@@ -49,6 +162,13 @@ export function CaseList({
   pdirExpanded,
   onTogglePdir,
   onSelectCase,
+  projectCatalog,
+  projectsLoading,
+  projectsSettled,
+  projectsError,
+  selectedProject,
+  onSelectProject,
+  onRetryProjects,
   onSelectFigure,
   onSelectComponent,
   onRetry,
@@ -57,6 +177,17 @@ export function CaseList({
   return (
     <div className={css.panel} data-testid="panel-cases">
       <h2 className={css.panelTitle}>{t('cases.heading')}</h2>
+      <ProjectChoices
+        cases={cases}
+        projectCatalog={projectCatalog}
+        projectsLoading={projectsLoading}
+        projectsSettled={projectsSettled}
+        projectsError={projectsError}
+        selectedProject={selectedProject}
+        onSelectProject={onSelectProject}
+        onRetryProjects={onRetryProjects}
+        t={t}
+      />
       {loading ? <p className={css.muted}>{t('common.loading')}</p> : null}
       {error !== undefined ? (
         <div className={css.errorBox} role="alert">
@@ -64,9 +195,10 @@ export function CaseList({
           <button type="button" className={css.smallButton} onClick={onRetry}>{t('common.retry')}</button>
         </div>
       ) : null}
-      {!loading && error === undefined && cases.length === 0 ? (
-        <p className={css.muted}>{t('cases.empty')}</p>
-      ) : null}
+      {!loading && error === undefined && cases.length === 0
+        && projectCatalog?.supported !== true && !projectsLoading && projectsError === undefined ? (
+          <p className={css.muted}>{t('cases.empty')}</p>
+        ) : null}
       {cases.length > 0 ? (
         <ul className={css.itemList}>
           {cases.map(item => (

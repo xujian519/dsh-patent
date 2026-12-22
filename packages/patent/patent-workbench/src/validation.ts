@@ -39,7 +39,7 @@ export function assertFigureId(figureId: string): void {
   if (/[\\/]/.test(figureId) || figureId.includes('..') || figureId.includes('\0')) {
     throw new WorkbenchReadError('PATH_NOT_ALLOWED', `图 id 不允许包含路径片段：${JSON.stringify(figureId)}`)
   }
-  if (typeof figureId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(figureId)) {
+  if (typeof figureId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(figureId)) {
     throw new WorkbenchReadError('INVALID_FIGURE_ID', `图 id 不合法：${JSON.stringify(figureId)}`)
   }
 }

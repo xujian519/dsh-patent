@@ -407,6 +407,79 @@ describe('patentCase public contract', () => {
     )).rejects.toMatchObject({ code: 'ENOTDIR' })
   })
 
+  it('holds one case write transaction across nested host writes and releases it on failure', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, [workspace])
+    await initializeCase(context, workspace)
+    const patentCase = context.patentCase
+    const host = createCaseHostWriter(patentCase)
+    const transaction = await patentCase.beginOperation(operation(matterId, 'case.transaction'))
+    let signalEntered: (() => void) | undefined
+    const entered = new Promise<void>((resolve) => { signalEntered = resolve })
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const running = host.withCaseWriteTransaction(transaction.context, workspace, async () => {
+      signalEntered?.()
+      await gate
+      await host.putCaseRecord(transaction.context, workspace, record('case.resource', {
+        resourceId,
+        scope: 'shared',
+        domainType: 'patent-figure',
+        operationId: transaction.context.operationId,
+      }))
+    })
+    await entered
+    const competing = await patentCase.beginOperation(operation(matterId, 'case.transaction.concurrent'))
+    await expect(host.withCaseWriteTransaction(competing.context, workspace, async () => undefined))
+      .rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    release?.()
+    await running
+    const projection = await patentCase.readCaseProjection(workspace, matterId)
+    expect(projection.resources.some(resource => resource.resourceId === resourceId)).toBe(true)
+
+    const failing = await patentCase.beginOperation(operation(matterId, 'case.transaction.failure'))
+    await expect(host.withCaseWriteTransaction(failing.context, workspace, async () => {
+      throw new Error('transaction failed')
+    })).rejects.toThrow('transaction failed')
+    const successor = await patentCase.beginOperation(operation(matterId, 'case.transaction.successor'))
+    await expect(host.withCaseWriteTransaction(successor.context, workspace, async () => 'released'))
+      .resolves.toBe('released')
+  })
+
+  it('does not let a detached task reuse a completed transaction lock', async () => {
+    const { workspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, [workspace])
+    await initializeCase(context, workspace)
+    const patentCase = context.patentCase
+    const host = createCaseHostWriter(patentCase)
+    const first = await patentCase.beginOperation(operation(matterId, 'case.transaction.first'))
+    const detached = await patentCase.beginOperation(operation(matterId, 'case.transaction.detached'))
+    const holder = await patentCase.beginOperation(operation(matterId, 'case.transaction.holder'))
+    let releaseDetached: (() => void) | undefined
+    const detachedGate = new Promise<void>((resolve) => { releaseDetached = resolve })
+    let detachedAttempt: Promise<unknown> | undefined
+    await host.withCaseWriteTransaction(first.context, workspace, async () => {
+      detachedAttempt = detachedGate.then(() => host.withCaseWriteTransaction(
+        detached.context,
+        workspace,
+        async () => 'unexpected',
+      ))
+    })
+    let signalHolderEntered: (() => void) | undefined
+    const holderEntered = new Promise<void>((resolve) => { signalHolderEntered = resolve })
+    let releaseHolder: (() => void) | undefined
+    const holderGate = new Promise<void>((resolve) => { releaseHolder = resolve })
+    const holding = host.withCaseWriteTransaction(holder.context, workspace, async () => {
+      signalHolderEntered?.()
+      await holderGate
+    })
+    await holderEntered
+    releaseDetached?.()
+    await expect(detachedAttempt).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    releaseHolder?.()
+    await holding
+  })
+
   it('queries exact revisions, commit membership, and content states', async () => {
     const { workspace, deviceRoot } = await rootsForTest()
     const context = await service(deviceRoot, [workspace])

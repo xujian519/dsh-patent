@@ -489,6 +489,31 @@ describe('viewer page startup contract', () => {
     }
   })
 
+  it.each(['view', 'write'] as const)('keeps patent workbench project reads and revisions private for a %s share', async (mode) => {
+    const { decide, grants } = await fixture({ mode })
+    const patentWorkbenchProjectActions = [
+      'patentWorkbench/listProjects',
+      'patentWorkbench/readProjectCaseSummary',
+      'patentWorkbench/listProjectFigureVersions',
+      'patentWorkbench/readProjectFigureSnapshot',
+      'patentWorkbench/readProjectFigureVersionSnapshot',
+      'patentWorkbench/readProjectFigureMedia',
+      'patentWorkbench/readProjectFigureVersionMedia',
+      'patentWorkbench/readProjectSpecificationParagraph',
+      'patentWorkbench/readProjectCoverageMatrix',
+      'patentWorkbench/compareProjectFigureVersions',
+      'patentWorkbench/applyProjectAnnotationPatch',
+      'patentWorkbench/approveProjectRevision',
+    ] as const
+    const granted = new Set(grants().flatMap(grant => [...grant.actions]))
+    for (const action of patentWorkbenchProjectActions) {
+      for (const resource of [GLOBAL, session('source'), workspace('shared-ws')]) {
+        expect(decide(action, resource)).toEqual(deny('liveshare/read-only'))
+      }
+      expect(granted.has(action)).toBe(false)
+    }
+  })
+
   it('classifies every listed action for the resource its role binds', () => {
     // A list entry the classification files under another resource kind names an action this role never
     // binds, so the suite would keep passing while the page silently reads the read-only fact.

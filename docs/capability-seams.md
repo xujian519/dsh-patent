@@ -411,6 +411,9 @@ flowchart LR
   svc_patentKnowledge["ctx.patentKnowledge<br/>knowledge.db query seam"]
   pkg_patent_workflow["patent-workflow"]
   svc_patentWorkflow["ctx.patentWorkflow<br/>Patent execution pipeline"]
+  pkg_patent_workbench["patent-workbench"]
+  svc_patentWorkbench["ctx.patentWorkbench<br/>Patent figure workbench Remote"]
+  pkg_client_ui_patent_workbench["client-ui-patent-workbench"]
   pkg_patent_teams["patent-teams"]
   svc_patentTeams["ctx.patentTeams<br/>Patent team coordination domain"]
   pkg_writing_patterns["writing-patterns"]
@@ -552,6 +555,7 @@ flowchart LR
   pkg_patent_data --> svc_patentData
   pkg_patent_knowledge --> svc_patentKnowledge
   pkg_patent_teams --> svc_patentTeams
+  pkg_patent_workbench --> svc_patentWorkbench
   pkg_patent_workflow --> svc_patentWorkflow
   pkg_patent_writing --> svc_patentWriting
   pkg_permission_presets --> svc_permissionPresets
@@ -733,6 +737,7 @@ flowchart LR
   svc_patentCasePolicy --> pkg_patent_tools
   svc_patentData --> pkg_patent_tools
   svc_patentKnowledge --> pkg_patent_tools
+  svc_patentWorkbench --> pkg_client_ui_patent_workbench
   svc_patentWorkflow --> pkg_patent_tools
   svc_pluginManager --> pkg_plugin_manager
   svc_pluginMarket --> pkg_client_ui_plugin_market
@@ -1010,6 +1015,7 @@ flowchart LR
 | `ctx.patentWriting` | `service` | [`patent-writing`](../packages/patent/patent-writing) | - | - | - | Reads committed writing documents and PDF materials, analyzes plain UTF-8 text deterministically, and stages document create or save candidates through ctx.patentCase without publishing commits or readable files. |
 | `ctx.patentKnowledge` | `seam` | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and provider for case-law, legal, guideline, wiki-card, and knowledge-graph lookups over the installed knowledge.db; patent-tools reads every knowledge tool through it. |
 | `ctx.patentWorkflow` | `seam` | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-tools`](../packages/patent/patent-tools) | - | Service Definition and executor for workflow manifests, the flexible-plan layer, and the plantask HITL state machine; patent-tools runs manifests through it, and the constructor registers patent-core atoms. |
+| `ctx.patentWorkbench` | `service` | [`patent-workbench`](../packages/patent/patent-workbench) | - | [`client-ui-patent-workbench`](../packages/client/ui-patent-workbench) | - | Publishes case, managed-project, immutable figure, and restricted-revision operations as one Typert Remote namespace; shared compatibility and explicit project reads stay separate, and every endpoint remains owner-only for share viewers. |
 | `ctx.patentTeams` | `core` | [`patent-teams`](../packages/patent/patent-teams) | - | - | - | Owns the durable team roster, shared task DAG, member mailbox, and scheduling lock; the co-located patent_teams_* tools are the model-facing controllers. |
 | `ctx.writingPatterns` | `core` | [`writing-patterns`](../packages/patent/writing-patterns) | - | - | - | Owns the loaded pattern corpus and the resolved stage map; an atom reads its stage’s 3–5 patterns here, while query_writing_patterns stays the model-facing search over the same corpus. |
 | `ctx.legalKnowledge` | `seam` | [`legal-knowledge`](../packages/legal/legal-knowledge) | [`legal-knowledge`](../packages/legal/legal-knowledge) | [`legal-knowledge`](../packages/legal/legal-knowledge) | - | Service Definition and SQLite/in-memory implementation share one package; the optional ./tool plugin is the model-facing legal_knowledge_search consumer and must mount in the same isolate realm. |

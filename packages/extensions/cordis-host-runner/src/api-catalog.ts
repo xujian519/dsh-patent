@@ -4163,6 +4163,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'name', description: 'Registered tool name.' }],
         returns: 'disposer removing the adapted declaration.',
       },
+      {
+        signature: 'registerManagedCoordinationTool(name: string): () => void',
+        description: 'Declare a coordination-only tool that may run without a case scope. The owner must have verified that the tool does not read or write `_patent-case` and that model requests still pass through the case request admission hook.',
+        parameters: [{ name: 'name', description: 'Registered tool name.' }],
+        returns: 'disposer removing the coordination declaration.',
+      },
+      {
+        signature: 'registerManagedPureComputeTool(name: string): () => void',
+        description: 'Declare a pure deterministic compute tool that may run without a case scope. The owner must have verified that it performs no case or model I/O.',
+        parameters: [{ name: 'name', description: 'Registered tool name.' }],
+        returns: 'disposer removing the pure-compute declaration.',
+      },
     ],
   },
   {
@@ -4357,6 +4369,157 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read this workspace\'s archived teams: one team\'s full record in detail, or a summary row per archived team. Archived records are immutable after PatentTeamsService.delete; this method only reads them.',
         parameters: [{ name: 'agent', description: 'any calling agent in the workspace (the archive is workspace-scoped).' }, { name: 'teamId', description: 'optional archived team id to show in detail.' }],
         returns: 'the archive listing, or the one team\'s detail record.',
+      },
+    ],
+  },
+  {
+    key: 'patentWorkbench',
+    summary: 'Remote service exposing read-only case snapshots and, when configured, restricted annotation revisions with explicit semantic re-approval.',
+    description: 'Remote service exposing read-only case snapshots and, when configured, restricted annotation revisions with explicit semantic re-approval.',
+    methods: [
+      {
+        signature: '@Remote(\'listCases\') listCases(signal: AbortSignal): Promise<readonly CaseSummary[]>',
+        description: 'List every case summary in the configured root.',
+        parameters: [{ name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'read-only case summaries.',
+      },
+      {
+        signature: '@Remote(\'listProjects\') listProjects(signal: AbortSignal): Promise<ProjectWorkbenchCatalog>',
+        description: 'List committed workbench projects across cases authorized for this call.',
+        parameters: [{ name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Managed project choices, or an unsupported empty catalog in legacy mode.',
+      },
+      {
+        signature: '@Remote(\'readCaseSummary\') readCaseSummary(caseId: string, signal: AbortSignal): Promise<CaseSummary>',
+        description: 'Read one case summary.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'the case summary and current figure pointers.',
+      },
+      {
+        signature: '@Remote(\'listFigureVersions\') listFigureVersions(caseId: string, figureId: string, signal: AbortSignal): Promise<readonly WorkbenchFigureVersion[]>',
+        description: 'List immutable artifact versions for one figure.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'figureId', description: 'Figure id.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'current version first, then historical versions.',
+      },
+      {
+        signature: '@Remote(\'readFigureSnapshot\') readFigureSnapshot(caseId: string, figureId: string, signal: AbortSignal): Promise<FigureCaseSnapshot>',
+        description: 'Read the current figure snapshot.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'figureId', description: 'Current figure id.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'current immutable snapshot with checks and issues.',
+      },
+      {
+        signature: '@Remote(\'readFigureVersionSnapshot\') readFigureVersionSnapshot( caseId: string, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<FigureCaseSnapshot>',
+        description: 'Read one historical figure snapshot.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'figureId', description: 'Figure id bound by the artifact.' }, { name: 'artifactRef', description: 'Immutable artifact reference.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'snapshot for that immutable artifact.',
+      },
+      {
+        signature: '@Remote(\'readFigureMedia\') readFigureMedia(caseId: string, figureId: string, signal: AbortSignal): Promise<WorkbenchFigureMediaPayload>',
+        description: 'Read the current version\'s SVG media.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'figureId', description: 'Current figure id.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'SVG text bound to the artifact delivery hash.',
+      },
+      {
+        signature: '@Remote(\'readFigureVersionMedia\') readFigureVersionMedia( caseId: string, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<WorkbenchFigureMediaPayload>',
+        description: 'Read one historical version\'s SVG media.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'figureId', description: 'Figure id bound by the artifact.' }, { name: 'artifactRef', description: 'Immutable artifact reference.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'SVG text from that artifact.',
+      },
+      {
+        signature: '@Remote(\'readCoverageMatrix\') readCoverageMatrix( request: FigureCoverageMatrixRequest, signal: AbortSignal, ): Promise<FigureCoverageMatrixResult>',
+        description: 'Build the D4 technical-feature coverage matrix for one figure.',
+        parameters: [{ name: 'request', description: 'Case/figure ids, features, and optional customer-drawing regions.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'coverage rows with explicit degraded reasons when inputs are missing.',
+      },
+      {
+        signature: '@Remote(\'compareFigureVersions\') compareFigureVersions(request: FigureVersionReviewRequest, signal: AbortSignal): Promise<FigureVersionReviewResult>',
+        description: 'Compare two immutable versions of one figure (original filing-date vs current/other).',
+        parameters: [{ name: 'request', description: 'Version review request bound to case, figure and artifact refs.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'classified differences, original disclosure locations and receipt validity.',
+      },
+      {
+        signature: '@Remote(\'readSpecificationParagraph\') readSpecificationParagraph( caseId: string, paragraphRef: string, signal: AbortSignal, ): Promise<WorkbenchSpecificationParagraph>',
+        description: 'Resolve one specification paragraph locator.',
+        parameters: [{ name: 'caseId', description: 'Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.' }, { name: 'paragraphRef', description: '`章节#序号` or `[0012]` locator.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'found flag and resolved paragraph text.',
+      },
+      {
+        signature: '@Remote(\'readProjectCaseSummary\') readProjectCaseSummary(ref: ProjectRef, signal: AbortSignal): Promise<ProjectCaseSummary>',
+        description: 'Read one project-scoped case summary.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Case summary carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'listProjectFigureVersions\') listProjectFigureVersions( ref: ProjectRef, figureId: string, signal: AbortSignal, ): Promise<readonly ProjectWorkbenchFigureVersion[]>',
+        description: 'List immutable versions for one figure in an explicit project.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'figureId', description: 'Figure identity.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Current version first, then historical versions carrying the project identity.',
+      },
+      {
+        signature: '@Remote(\'readProjectFigureSnapshot\') readProjectFigureSnapshot( ref: ProjectRef, figureId: string, signal: AbortSignal, ): Promise<ProjectFigureCaseSnapshot>',
+        description: 'Read one current figure snapshot in an explicit project.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'figureId', description: 'Current figure id.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Current snapshot carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'readProjectFigureVersionSnapshot\') readProjectFigureVersionSnapshot( ref: ProjectRef, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<ProjectFigureCaseSnapshot>',
+        description: 'Read one historical figure snapshot in an explicit project.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'figureId', description: 'Figure id bound by the artifact.' }, { name: 'artifactRef', description: 'Immutable drawing artifact reference.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Historical snapshot carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'readProjectFigureMedia\') readProjectFigureMedia( ref: ProjectRef, figureId: string, signal: AbortSignal, ): Promise<ProjectWorkbenchFigureMediaPayload>',
+        description: 'Read current SVG media for one figure in an explicit project.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'figureId', description: 'Figure identity.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'SVG media carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'readProjectFigureVersionMedia\') readProjectFigureVersionMedia( ref: ProjectRef, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<ProjectWorkbenchFigureMediaPayload>',
+        description: 'Read historical SVG media for one figure in an explicit project.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'figureId', description: 'Figure identity.' }, { name: 'artifactRef', description: 'Immutable drawing artifact reference.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Historical SVG media carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'readProjectSpecificationParagraph\') readProjectSpecificationParagraph( ref: ProjectRef, paragraphRef: string, signal: AbortSignal, ): Promise<ProjectWorkbenchSpecificationParagraph>',
+        description: 'Resolve one specification paragraph in an explicit project.',
+        parameters: [{ name: 'ref', description: 'Explicit matter and project identity.' }, { name: 'paragraphRef', description: 'Specification paragraph locator.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Paragraph result carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'readProjectCoverageMatrix\') readProjectCoverageMatrix( request: ProjectFigureCoverageMatrixRequest, signal: AbortSignal, ): Promise<ProjectFigureCoverageMatrixResult>',
+        description: 'Build the coverage matrix for one figure in an explicit project.',
+        parameters: [{ name: 'request', description: 'Project, figure, and coverage inputs.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Coverage result carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'compareProjectFigureVersions\') compareProjectFigureVersions( request: ProjectFigureVersionReviewRequest, signal: AbortSignal, ): Promise<ProjectFigureVersionReviewResult>',
+        description: 'Compare two immutable figure versions in an explicit project.',
+        parameters: [{ name: 'request', description: 'Project, figure, artifact refs, and optional review inputs.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Version-review result carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'applyAnnotationPatch\') applyAnnotationPatch(request: AnnotationPatchRequest, signal: AbortSignal): Promise<AnnotationPatchResult>',
+        description: 'Apply one restricted annotation patch and publish a shadow revision awaiting approval.',
+        parameters: [{ name: 'request', description: 'Patch bound to the current artifact ref, digest, and SVG hash.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'structured applied/awaiting/rejected/stale/conflict result.',
+      },
+      {
+        signature: '@Remote(\'approveRevision\') approveRevision(request: RevisionApprovalRequest, signal: AbortSignal): Promise<AnnotationPatchResult>',
+        description: 'Re-approve one current shadow revision with a newly signed semantic receipt.',
+        parameters: [{ name: 'request', description: 'Approval request bound to the pending artifact and semantic digest.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'structured applied/rejected/stale/conflict result.',
+      },
+      {
+        signature: '@Remote(\'applyProjectAnnotationPatch\') applyProjectAnnotationPatch( request: ProjectAnnotationPatchRequest, signal: AbortSignal, ): Promise<ProjectAnnotationPatchResult>',
+        description: 'Apply one restricted annotation patch to an explicitly selected managed project.',
+        parameters: [{ name: 'request', description: 'Patch bound to a project, figure, artifact, digest, and SVG hash.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Project-bound revision result.',
+      },
+      {
+        signature: '@Remote(\'approveProjectRevision\') approveProjectRevision( request: ProjectRevisionApprovalRequest, signal: AbortSignal, ): Promise<ProjectAnnotationPatchResult>',
+        description: 'Approve one shadow revision inside an explicitly selected managed project.',
+        parameters: [{ name: 'request', description: 'Approval bound to a project and exact shadow artifact.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Project-bound revision result.',
       },
     ],
   },
@@ -8819,6 +8982,46 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type AnalyticsPreset = \'creator\' | \'chat\' | \'ptc\' | \'minimal\' | \'standard\';',
   },
   {
+    name: 'AnchorId',
+    declaration: 'export type AnchorId = Branded<\'AnchorId\'>;',
+  },
+  {
+    name: 'Annotation',
+    declaration: 'export type Annotation = {\n    readonly id: AnnotationId;\n    readonly groupId: AnnotationGroupId;\n    readonly kind: \'numeral\' | \'text\' | \'leader\' | \'view-name\' | \'caption\';\n    readonly target: AnnotationTarget;\n    readonly text?: string;\n    readonly evidence: readonly EvidenceRef[];\n    readonly anchorHintMm?: Point;\n};',
+  },
+  {
+    name: 'AnnotationGroupId',
+    declaration: 'export type AnnotationGroupId = Branded<\'AnnotationGroupId\'>;',
+  },
+  {
+    name: 'AnnotationId',
+    declaration: 'export type AnnotationId = Branded<\'AnnotationId\'>;',
+  },
+  {
+    name: 'AnnotationMoveTarget',
+    declaration: 'export type AnnotationMoveTarget = {\n    readonly viewId: ViewId;\n    readonly anchorId?: string;\n    readonly positionHintMm?: Point;\n};',
+  },
+  {
+    name: 'AnnotationPatch',
+    declaration: 'export type AnnotationPatch = {\n    readonly version: 1;\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly ops: readonly AnnotationPatchOp[];\n    readonly unresolved: readonly UnresolvedAnnotation[];\n};',
+  },
+  {
+    name: 'AnnotationPatchOp',
+    declaration: 'export type AnnotationPatchOp = {\n    readonly op: \'move-annotation\';\n    readonly annotationId: AnnotationId;\n    readonly to: AnnotationMoveTarget;\n} | {\n    readonly op: \'relabel\';\n    readonly componentId: ComponentId;\n    readonly name: string;\n} | {\n    readonly op: \'remove-numeral\';\n    readonly groupId: AnnotationGroupId;\n} | {\n    readonly op: \'set-view-name\';\n    readonly viewId: ViewId;\n    readonly name: string;\n};',
+  },
+  {
+    name: 'AnnotationPatchRequest',
+    declaration: 'export type AnnotationPatchRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly requestId: string;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly svgSha256: string;\n    readonly patch: AnnotationPatch;\n    readonly mode?: \'full\' | \'narrow\';\n};',
+  },
+  {
+    name: 'AnnotationPatchResult',
+    declaration: 'export type AnnotationPatchResult = {\n    readonly version: WorkbenchDtoVersion;\n    readonly requestId: string;\n    readonly status: \'applied\' | \'awaiting-approval\' | \'rejected\' | \'stale\' | \'conflict\';\n    readonly artifactRef?: string;\n    readonly artifactDigest?: string;\n    readonly snapshot?: FigureCaseSnapshot;\n    readonly approvalRequired?: boolean;\n    readonly invalidatesApproval?: boolean;\n    readonly error?: WorkbenchError;\n};',
+  },
+  {
+    name: 'AnnotationTarget',
+    declaration: 'export type AnnotationTarget = {\n    readonly kind: \'component\';\n    readonly viewId: ViewId;\n    readonly componentId: ComponentId;\n    readonly anchorId?: AnchorId;\n} | {\n    readonly kind: \'relation\';\n    readonly viewId: ViewId;\n    readonly relationId: RelationId;\n} | {\n    readonly kind: \'view\';\n    readonly viewId: ViewId;\n} | {\n    readonly kind: \'figure\';\n    readonly figureId: FigureId;\n};',
+  },
+  {
     name: 'AnonymousTranslationProvider',
     declaration: 'export type AnonymousTranslationProvider = \'google\' | \'bing\';',
   },
@@ -8859,8 +9062,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AppCastTarget {\n    readonly sessionId: SessionId;\n    readonly windowId: string;\n    readonly documentId: string;\n}',
   },
   {
+    name: 'AppearanceRef',
+    declaration: 'export type AppearanceRef = {\n    readonly stylePointer: string;\n};',
+  },
+  {
     name: 'AppendOptions',
     declaration: 'export interface AppendOptions {\n    readonly ignorable?: true;\n}',
+  },
+  {
+    name: 'ApplicationType',
+    declaration: 'export type ApplicationType = \'invention\' | \'utility_model\';',
   },
   {
     name: 'ApplyCandidate',
@@ -9247,10 +9458,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CaseExchangeReceivedResult {\n    readonly status: \'received\' | \'existing\';\n    readonly matterId: MatterId;\n    readonly workspaceRoot: string;\n    readonly sourceDigest: Digest;\n    readonly bootstrapIds: readonly Digest[];\n}',
   },
   {
-    name: 'CaseId',
-    declaration: 'export type CaseId = Branded<\'CaseId\'>;',
-  },
-  {
     name: 'CaseIndexResource',
     declaration: 'export interface CaseIndexResource {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n    readonly scope: \'shared\' | \'project\';\n    readonly projectId: ProjectId | null;\n    readonly requiresResolution: boolean;\n    readonly heads: readonly ResourceHead[];\n}',
   },
@@ -9333,6 +9540,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CaseStorageStats',
     declaration: 'export interface CaseStorageStats {\n    readonly matterId: MatterId;\n    readonly files: CaseStorageFileCounts;\n    readonly bytes: CaseStorageByteCounts;\n    readonly records: CaseStorageRecordCounts;\n    readonly objects: CaseStorageObjectCounts;\n}',
+  },
+  {
+    name: 'CaseSummary',
+    declaration: 'export type CaseSummary = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly title?: string;\n    readonly applicationType: ApplicationType;\n    readonly figureNumbers: readonly number[];\n    readonly abstractFigureNumber?: number;\n    readonly currentVersions: readonly WorkbenchCurrentVersion[];\n    readonly capabilities: readonly WorkbenchCapability[];\n    readonly limitations: readonly string[];\n};',
   },
   {
     name: 'CaseWorkspaceMode',
@@ -9675,6 +9886,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CompactionTrigger = \'pressure\' | \'context-overflow\';',
   },
   {
+    name: 'Component',
+    declaration: 'export type Component = {\n    readonly id: ComponentId;\n    readonly name: string;\n    readonly numeral?: string;\n    readonly kind: \'structure\' | \'moving\' | \'power\' | \'control\' | \'material\';\n    readonly parent?: ComponentId;\n    readonly evidence: readonly EvidenceRef[];\n};',
+  },
+  {
+    name: 'ComponentId',
+    declaration: 'export type ComponentId = Branded<\'ComponentId\'>;',
+  },
+  {
     name: 'CompositionRowEnablement',
     declaration: 'export type CompositionRowEnablement = boolean | \'conditional\';',
   },
@@ -9821,6 +10040,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ConnectorOperationResult',
     declaration: 'export interface ConnectorOperationResult<Kind extends string, Failure = unknown> {\n    readonly id: ConnectorOperationId;\n    readonly kind: Kind;\n    readonly outcome: \'succeeded\' | \'cancelled\' | \'failed\';\n    readonly failure?: Failure;\n}',
+  },
+  {
+    name: 'Constraint',
+    declaration: 'export type Constraint = {\n    readonly id: string;\n    readonly kind: \'coincident\' | \'parallel\' | \'perpendicular\' | \'aligned\' | \'equal-spacing\';\n    readonly subjects: readonly ComponentId[];\n    readonly enforcement: \'check-only\';\n};',
   },
   {
     name: 'ContentBlock',
@@ -10447,6 +10670,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DraftRow {\n    readonly key: string;\n    readonly value: string;\n    readonly secret: boolean;\n    readonly ref?: string | undefined;\n}',
   },
   {
+    name: 'DrawingTypeId',
+    declaration: 'export type DrawingTypeId = string;',
+  },
+  {
+    name: 'DrawingView',
+    declaration: 'export type DrawingView = {\n    readonly id: ViewId;\n    readonly kind: \'primary\' | \'section\' | \'detail\' | \'auxiliary\' | \'state\';\n    readonly name?: string;\n    readonly evidence: readonly EvidenceRef[];\n    readonly projection: \'first-angle\';\n    readonly baseView?: ViewId;\n    readonly scale?: number;\n    readonly sourceContent?: SourceContentRef;\n};',
+  },
+  {
     name: 'DshEnvironment',
     declaration: 'export type DshEnvironment = Readonly<Record<DshEnvironmentKey, string>>;',
   },
@@ -10561,6 +10792,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EveryScheduleRecord',
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'EvidenceBase',
+    declaration: 'export type EvidenceBase = {\n    readonly quote: string;\n    readonly documentDigest: string;\n    readonly sourceContent: SourceContentRef;\n};',
+  },
+  {
+    name: 'EvidenceRef',
+    declaration: 'export type EvidenceRef = (EvidenceBase & {\n    readonly source: \'specification\' | \'claims\' | \'abstract\';\n    readonly paragraph: string;\n}) | (EvidenceBase & {\n    readonly source: \'drawing\' | \'cad-model\';\n    readonly locator: string;\n}) | (EvidenceBase & {\n    readonly source: \'user-confirmed\';\n    readonly confirmedBy: string;\n    readonly confirmedAt: string;\n    readonly basis: string;\n    readonly confirmationReceiptRef: string;\n});',
   },
   {
     name: 'EvolveCommit',
@@ -10773,6 +11012,102 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FiberState',
     declaration: 'export const enum FiberState {\n    PENDING,\n    LOADING,\n    ACTIVE,\n    FAILED,\n    DISPOSED,\n    UNLOADING\n}',
+  },
+  {
+    name: 'FigureAssessmentCode',
+    declaration: 'export type FigureAssessmentCode = \'not-assessed\' | \'not-measured\' | \'missing-evidence\' | \'source-not-assessed\' | \'semantic-not-approved\' | \'annotation-geometry-missing\' | \'annotation-visibility-not-assessed\' | \'annotation-anchor-unbound\' | \'unsupported\' | \'missing-capability\' | \'invalid-input\';',
+  },
+  {
+    name: 'FigureAssessmentIssue',
+    declaration: 'export type FigureAssessmentIssue = {\n    readonly code: FigureAssessmentCode;\n    readonly check: string;\n    readonly figureNumber?: number;\n    readonly message: string;\n};',
+  },
+  {
+    name: 'FigureCaseSnapshot',
+    declaration: 'export type FigureCaseSnapshot = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly figureNumber: number;\n    readonly panelSuffix?: string;\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly evidenceGrade?: FigureEvidenceGrade;\n    readonly abstractFigure: boolean;\n    readonly pdir: {\n        readonly semantic: PdirSemantic;\n        readonly geometry?: PdirGeometry;\n        readonly semanticDigest: string;\n        readonly sourceDigest: string;\n        readonly figureSourceDigest: string;\n    };\n    readonly svgSha256: string;\n    readonly checkedSvgSha256: string;\n    readonly media: WorkbenchFigureMedia;\n    readonly checks: WorkbenchFigureChecks;\n    readonly issues: readonly FigureIssue[];\n    readonly sourceDigests: readonly WorkbenchSourceDigest[];\n    readonly capabilities: readonly WorkbenchCapability[];\n};',
+  },
+  {
+    name: 'FigureCheckReport',
+    declaration: 'export type FigureCheckReport = {\n    readonly status: FigureCheckStatus;\n    readonly findings: readonly FigureFinding[];\n    readonly assessmentIssues: readonly FigureAssessmentIssue[];\n    readonly summary: string;\n};',
+  },
+  {
+    name: 'FigureCheckStatus',
+    declaration: 'export type FigureCheckStatus = \'passed\' | \'failed\' | \'not_assessed\' | \'not_applicable\';',
+  },
+  {
+    name: 'FigureContentIdentity',
+    declaration: 'export type FigureContentIdentity = {\n    readonly content: FigureContentKind;\n    readonly source: FigureSourceKind;\n    readonly purpose: string;\n    readonly photoExceptionConfirmed?: boolean;\n};',
+  },
+  {
+    name: 'FigureContentKind',
+    declaration: 'export type FigureContentKind = \'structure\' | \'circuit\' | \'effect\' | \'process\' | \'schematic\' | \'appearance\' | \'unknown\';',
+  },
+  {
+    name: 'FigureCoverageFeature',
+    declaration: 'export type FigureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n};',
+  },
+  {
+    name: 'FigureCoverageIssue',
+    declaration: 'export type FigureCoverageIssue = {\n    readonly code: string;\n    readonly severity: \'blocking\' | \'advisory\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'FigureCoverageMatrixRequest',
+    declaration: 'export type FigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n};',
+  },
+  {
+    name: 'FigureCoverageMatrixResult',
+    declaration: 'export type FigureCoverageMatrixResult = {\n    readonly caseId: CaseId;\n    readonly rows: readonly FigureCoverageRow[];\n    readonly counts: Readonly<Record<\'no_figure_needed\' | \'shown\' | \'text_only\' | \'pending_verification\' | \'contradiction\', number>>;\n    readonly degraded: readonly string[];\n    readonly complete: boolean;\n    readonly summary: string;\n};',
+  },
+  {
+    name: 'FigureCoverageOriginalRegion',
+    declaration: 'export type FigureCoverageOriginalRegion = {\n    readonly figureNumber: number;\n    readonly componentRef?: string;\n    readonly region: {\n        readonly xMm: number;\n        readonly yMm: number;\n        readonly widthMm: number;\n        readonly heightMm: number;\n    };\n    readonly confirmed: boolean;\n    readonly sourceQuote?: string;\n};',
+  },
+  {
+    name: 'FigureCoverageRow',
+    declaration: 'export type FigureCoverageRow = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly status: \'no_figure_needed\' | \'shown\' | \'text_only\' | \'pending_verification\' | \'contradiction\';\n    readonly reason: string;\n    readonly specification?: {\n        readonly paragraph: string;\n        readonly quote: string;\n    };\n    readonly figures: readonly {\n        readonly figureNumber: number;\n        readonly figureId: FigureId;\n        readonly viewIds: readonly ViewId[];\n        readonly components: readonly ComponentId[];\n        readonly relations: readonly RelationId[];\n    }[];\n    readonly evidence: readonly {\n        readonly objectKind: \'component\' | \'relation\' | \'view\';\n        readonly objectId: string;\n        readonly source: string;\n        readonly quote: string;\n        readonly paragraph?: string;\n        readonly locator?: string;\n    }[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly issues: readonly FigureCoverageIssue[];\n};',
+  },
+  {
+    name: 'FigureEvidenceGrade',
+    declaration: 'export type FigureEvidenceGrade = \'pdir\' | \'basic\';',
+  },
+  {
+    name: 'FigureFinding',
+    declaration: 'export type FigureFinding = {\n    readonly check: string;\n    readonly severity: FigureSeverity;\n    readonly message: string;\n    readonly locator?: {\n        readonly figureNumber: number;\n        readonly view?: string;\n        readonly numeral?: string;\n        readonly paragraph?: string;\n    };\n};',
+  },
+  {
+    name: 'FigureId',
+    declaration: 'export type FigureId = Branded<\'FigureId\'>;',
+  },
+  {
+    name: 'FigureIssue',
+    declaration: 'export type FigureIssue = {\n    readonly version: WorkbenchDtoVersion;\n    readonly check: string;\n    readonly severity: FigureSeverity;\n    readonly status: FigureCheckStatus;\n    readonly message: string;\n    readonly measured?: {\n        readonly value: number | string;\n        readonly unit?: string;\n    };\n    readonly ruleSource?: {\n        readonly ruleId?: string;\n        readonly version?: string;\n        readonly citation?: string;\n    };\n    readonly location: FigureIssueLocation;\n    readonly locatable: boolean;\n    readonly locationProblem?: string;\n    readonly blockingReason?: string;\n    readonly suggestion?: string;\n    readonly evidenceRefs?: readonly string[];\n};',
+  },
+  {
+    name: 'FigureIssueLocation',
+    declaration: 'export type FigureIssueLocation = {\n    readonly figureNumber?: number;\n    readonly figureId?: FigureId;\n    readonly viewId?: ViewId;\n    readonly componentId?: ComponentId;\n    readonly annotationId?: AnnotationId;\n    readonly numeral?: string;\n    readonly region?: {\n        readonly xMm: number;\n        readonly yMm: number;\n        readonly widthMm: number;\n        readonly heightMm: number;\n    };\n    readonly specParagraph?: string;\n};',
+  },
+  {
+    name: 'FigureSeverity',
+    declaration: 'export type FigureSeverity = \'blocking\' | \'advisory\' | \'manual\';',
+  },
+  {
+    name: 'FigureSourceKind',
+    declaration: 'export type FigureSourceKind = \'cad-model\' | \'vector\' | \'line-art\' | \'raster-container\' | \'photo\' | \'unknown\';',
+  },
+  {
+    name: 'FigureTypePayload',
+    declaration: 'export type FigureTypePayload = FigureTypePayloadMap[keyof FigureTypePayloadMap];',
+  },
+  {
+    name: 'FigureTypePayloadMap',
+    declaration: 'export interface FigureTypePayloadMap {\n    \'dot.raw\': {\n        readonly version: 1;\n        readonly dot: string;\n    };\n    \'template.generic\': {\n        readonly version: 1;\n        readonly template: string;\n        readonly sourceContent?: SourceContentRef;\n    };\n}',
+  },
+  {
+    name: 'FigureVersionReviewRequest',
+    declaration: 'export type FigureVersionReviewRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly originalRef: string;\n    readonly currentRef?: string;\n    readonly claimedOriginal?: readonly VersionReviewClaimedOriginalInput[];\n    readonly previousReceipt?: VersionReviewPreviousReceiptInput;\n};',
+  },
+  {
+    name: 'FigureVersionReviewResult',
+    declaration: 'export type FigureVersionReviewResult = {\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly original: VersionReviewSummary;\n    readonly current: VersionReviewSummary;\n    readonly differences: readonly VersionReviewDifference[];\n    readonly claimedOriginalFindings: readonly VersionReviewClaimedOriginalFinding[];\n    readonly previousReceipt?: VersionReviewPreviousReceipt;\n    readonly technicalChanged: boolean;\n    readonly layoutOnly: boolean;\n    readonly requiresProfessionalReview: boolean;\n    readonly status: \'unchanged\' | \'layout-only\' | \'requires-professional-review\' | \'contradiction\';\n    readonly summary: string;\n};',
   },
   {
     name: 'FileAttachmentRef',
@@ -11309,6 +11644,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GenericResultView',
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
+  },
+  {
+    name: 'Geometry',
+    declaration: 'export type Geometry = {\n    readonly id: string;\n    readonly owner: GeometryOwner;\n    readonly viewId?: ViewId;\n    readonly role: \'outline\' | \'hatch\' | \'centerline\' | \'leader\' | \'numeral\' | \'symbol\' | \'edge\' | \'caption\' | \'view-name\' | \'axis\' | \'data\' | \'decoration\';\n    readonly hatchGroup?: number;\n    readonly shape: Shape;\n    readonly appearance: AppearanceRef;\n    readonly fill?: GeometryFill;\n    readonly lineStyle?: GeometryLineStyle;\n    readonly textAnchor?: GeometryTextAnchor;\n    readonly textDirection?: GeometryTextDirection;\n    readonly visibility?: GeometryVisibility;\n};',
+  },
+  {
+    name: 'GeometryAnchor',
+    declaration: 'export type GeometryAnchor = {\n    readonly id: AnchorId;\n    readonly viewId: ViewId;\n    readonly componentId: ComponentId;\n    readonly point: Point;\n    readonly visibility: \'visible\' | \'occluded\' | \'not_assessed\';\n    readonly source: \'auto\' | \'explicit\';\n};',
+  },
+  {
+    name: 'GeometryFill',
+    declaration: 'export type GeometryFill = \'solid\' | \'none\';',
+  },
+  {
+    name: 'GeometryLineStyle',
+    declaration: 'export type GeometryLineStyle = \'solid\' | \'dashed\' | \'dotted\' | \'dash-dot\' | \'none\';',
+  },
+  {
+    name: 'GeometryOwner',
+    declaration: 'export type GeometryOwner = {\n    readonly kind: \'component\';\n    readonly id: ComponentId;\n} | {\n    readonly kind: \'relation\';\n    readonly id: RelationId;\n} | {\n    readonly kind: \'view\';\n    readonly id: ViewId;\n} | {\n    readonly kind: \'figure\';\n    readonly id: FigureId;\n} | {\n    readonly kind: \'annotation\';\n    readonly id: AnnotationId;\n};',
+  },
+  {
+    name: 'GeometryTextAnchor',
+    declaration: 'export type GeometryTextAnchor = \'start\' | \'middle\' | \'end\';',
+  },
+  {
+    name: 'GeometryTextDirection',
+    declaration: 'export type GeometryTextDirection = \'horizontal\' | \'vertical-up\';',
+  },
+  {
+    name: 'GeometryVisibility',
+    declaration: 'export type GeometryVisibility = \'visible\' | \'hidden\';',
   },
   {
     name: 'GoalActivation',
@@ -12447,10 +12814,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface MaterializeCaseRevisionResult {\n    readonly status: \'written\' | \'existing\';\n    readonly binding: MaterializationBinding;\n}',
   },
   {
-    name: 'MatterId',
-    declaration: 'export type MatterId = Branded<\'PatentCaseMatterId\'>;',
-  },
-  {
     name: 'McpAccountCopy',
     declaration: 'export interface McpAccountCopy<Text extends LocalizedText = LocalizedText> {\n    readonly title: Text;\n    readonly connect: Text;\n    readonly activation: {\n        readonly title: Text;\n        readonly body: Text;\n    };\n    readonly detail: {\n        readonly disconnected: Text;\n        readonly waitingBrowser: Text;\n        readonly authorizing: Text;\n        readonly connecting: Text;\n        readonly connected: Text;\n        readonly rejected: Text;\n        readonly scope: Text;\n    };\n    readonly signOut: {\n        readonly title: Text;\n        readonly body: Text;\n    };\n    readonly notice: {\n        readonly connected: Text;\n        readonly signedOut: Text;\n    };\n}',
   },
@@ -13147,6 +13510,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PatternStep = {\n    order: number;\n    name: string;\n    instruction: string;\n    example?: string;\n};',
   },
   {
+    name: 'PdirDocument',
+    declaration: 'export type PdirDocument = {\n    readonly version: 1;\n    readonly caseId: CaseId;\n    readonly applicationType: ApplicationType;\n    readonly components: readonly Component[];\n    readonly relations: readonly Relation[];\n    readonly sources: readonly SourceContentRef[];\n    readonly semanticConfirmation?: {\n        readonly status: \'approved\';\n        readonly semanticDigest: string;\n        readonly approvalReceiptRef: string;\n    };\n};',
+  },
+  {
+    name: 'PdirFigure',
+    declaration: 'export type PdirFigure = {\n    readonly id: FigureId;\n    readonly number: number;\n    readonly typeId: DrawingTypeId;\n    readonly views: readonly DrawingView[];\n    readonly components: readonly ComponentId[];\n    readonly relations: readonly RelationId[];\n    readonly payload: FigureTypePayload;\n    readonly content?: FigureContentIdentity;\n    readonly annotations: readonly Annotation[];\n    readonly constraints: readonly Constraint[];\n    readonly issues: readonly PdirIssue[];\n};',
+  },
+  {
+    name: 'PdirGeometry',
+    declaration: 'export type PdirGeometry = {\n    readonly version?: PdirGeometryVersion;\n    readonly figureId: FigureId;\n    readonly widthMm: number;\n    readonly heightMm: number;\n    readonly elements: readonly Geometry[];\n    readonly anchors: readonly GeometryAnchor[];\n};',
+  },
+  {
+    name: 'PdirGeometryVersion',
+    declaration: 'export type PdirGeometryVersion = 1 | 2;',
+  },
+  {
+    name: 'PdirIssue',
+    declaration: 'export type PdirIssue = {\n    readonly code: \'unsupported\' | \'missing-capability\' | \'invalid-input\' | \'not-assessed\';\n    readonly message: string;\n    readonly severity: \'blocking\' | \'advisory\';\n    readonly figureId?: FigureId;\n    readonly componentId?: ComponentId;\n    readonly relationId?: RelationId;\n};',
+  },
+  {
+    name: 'PdirSemantic',
+    declaration: 'export type PdirSemantic = {\n    readonly document: PdirDocument;\n    readonly figures: readonly PdirFigure[];\n};',
+  },
+  {
     name: 'PeerAdmission',
     declaration: 'export type PeerAdmission = {\n    readonly peer: PeerScope;\n} | {\n    readonly rejection: 401 | 403 | 503;\n};',
   },
@@ -13399,6 +13786,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
+    name: 'Point',
+    declaration: 'export type Point = {\n    readonly xMm: number;\n    readonly yMm: number;\n};',
+  },
+  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -13471,8 +13862,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProfileReconciliation {\n    warnings: string[];\n    pending: PendingModule[];\n    restartReason?: \'module-comparison\' | \'package-moved\';\n}',
   },
   {
-    name: 'ProjectId',
-    declaration: 'export type ProjectId = Branded<\'PatentCaseProjectId\'>;',
+    name: 'ProjectAnnotationPatchRequest',
+    declaration: 'export type ProjectAnnotationPatchRequest = Omit<AnnotationPatchRequest, \'caseId\'> & {\n    readonly project: ProjectRef;\n};',
+  },
+  {
+    name: 'ProjectAnnotationPatchResult',
+    declaration: 'export type ProjectAnnotationPatchResult = Omit<AnnotationPatchResult, \'snapshot\'> & {\n    readonly projectId: ProjectId;\n    readonly snapshot?: ProjectFigureCaseSnapshot;\n};',
+  },
+  {
+    name: 'ProjectCaseSummary',
+    declaration: 'export type ProjectCaseSummary = CaseSummary & {\n    readonly projectId: ProjectId;\n};',
+  },
+  {
+    name: 'ProjectFigureCaseSnapshot',
+    declaration: 'export type ProjectFigureCaseSnapshot = FigureCaseSnapshot & {\n    readonly projectId: ProjectId;\n};',
+  },
+  {
+    name: 'ProjectFigureCoverageMatrixRequest',
+    declaration: 'export type ProjectFigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n};',
+  },
+  {
+    name: 'ProjectFigureCoverageMatrixResult',
+    declaration: 'export type ProjectFigureCoverageMatrixResult = FigureCoverageMatrixResult & {\n    readonly projectId: ProjectId;\n};',
+  },
+  {
+    name: 'ProjectFigureVersionReviewRequest',
+    declaration: 'export type ProjectFigureVersionReviewRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n    readonly originalRef: string;\n    readonly currentRef?: string;\n    readonly claimedOriginal?: readonly VersionReviewClaimedOriginalInput[];\n    readonly previousReceipt?: VersionReviewPreviousReceiptInput;\n};',
+  },
+  {
+    name: 'ProjectFigureVersionReviewResult',
+    declaration: 'export type ProjectFigureVersionReviewResult = FigureVersionReviewResult & {\n    readonly projectId: ProjectId;\n};',
   },
   {
     name: 'ProjectionChangeListener',
@@ -13513,6 +13932,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectionStateMeta',
     declaration: 'export interface ProjectionStateMeta {\n    seq: SessionSeqCursor;\n    stateVersion: number;\n    registered: boolean;\n    error: boolean;\n}',
+  },
+  {
+    name: 'ProjectRef',
+    declaration: 'export interface ProjectRef {\n    readonly matterId: MatterId;\n    readonly projectId: ProjectId;\n}',
+  },
+  {
+    name: 'ProjectRevisionApprovalRequest',
+    declaration: 'export type ProjectRevisionApprovalRequest = Omit<RevisionApprovalRequest, \'caseId\'> & {\n    readonly project: ProjectRef;\n};',
+  },
+  {
+    name: 'ProjectWorkbenchCatalog',
+    declaration: 'export type ProjectWorkbenchCatalog = {\n    readonly supported: boolean;\n    readonly projects: readonly ProjectWorkbenchOption[];\n};',
+  },
+  {
+    name: 'ProjectWorkbenchFigureMediaPayload',
+    declaration: 'export type ProjectWorkbenchFigureMediaPayload = WorkbenchFigureMediaPayload & {\n    readonly projectId: ProjectId;\n};',
+  },
+  {
+    name: 'ProjectWorkbenchFigureVersion',
+    declaration: 'export type ProjectWorkbenchFigureVersion = WorkbenchFigureVersion & {\n    readonly projectId: ProjectId;\n};',
+  },
+  {
+    name: 'ProjectWorkbenchOption',
+    declaration: 'export type ProjectWorkbenchOption = {\n    readonly ref: ProjectRef;\n    readonly title?: string;\n    readonly applicationType?: ApplicationType;\n};',
+  },
+  {
+    name: 'ProjectWorkbenchSpecificationParagraph',
+    declaration: 'export type ProjectWorkbenchSpecificationParagraph = WorkbenchSpecificationParagraph & {\n    readonly projectId: ProjectId;\n};',
   },
   {
     name: 'PromptAssembly',
@@ -13753,6 +14200,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RegistryAttempt',
     declaration: 'export interface RegistryAttempt {\n    readonly registry: Registry;\n    readonly problem?: \'not-found\' | \'network\' | \'unknown\';\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'Relation',
+    declaration: 'export type Relation = {\n    readonly id: RelationId;\n    readonly source: ComponentId;\n    readonly target: ComponentId;\n    readonly kind: RelationKind;\n    readonly direction: \'directed\' | \'undirected\';\n    readonly label?: string;\n    readonly evidence: readonly EvidenceRef[];\n};',
+  },
+  {
+    name: 'RelationId',
+    declaration: 'export type RelationId = Branded<\'RelationId\'>;',
+  },
+  {
+    name: 'RelationKind',
+    declaration: 'export type RelationKind = \'contains\' | \'supports\' | \'connects\' | \'drives\' | \'slides\' | \'rotates\' | \'coaxial\' | \'adjacent\' | \'data_flow\' | \'control_flow\' | \'electrical\' | \'message\';',
   },
   {
     name: 'RelayConnectivityView',
@@ -14049,6 +14508,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReviewVerdict',
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
+  },
+  {
+    name: 'RevisionApprovalRequest',
+    declaration: 'export type RevisionApprovalRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly requestId: string;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly semanticDigest: string;\n    readonly reviewer?: string;\n};',
   },
   {
     name: 'RevisionBody',
@@ -15131,6 +15594,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SettingsSecretView {\n    path: string[];\n    set: boolean;\n}',
   },
   {
+    name: 'Shape',
+    declaration: 'export type Shape = {\n    readonly kind: \'line\';\n    readonly from: Point;\n    readonly to: Point;\n} | {\n    readonly kind: \'polyline\';\n    readonly points: readonly Point[];\n    readonly closed: boolean;\n} | {\n    readonly kind: \'circle\';\n    readonly center: Point;\n    readonly radiusMm: number;\n} | {\n    readonly kind: \'path\';\n    readonly d: string;\n} | {\n    readonly kind: \'text\';\n    readonly origin: Point;\n    readonly text: string;\n} | {\n    readonly kind: \'raw\';\n    readonly svg: string;\n};',
+  },
+  {
     name: 'ShareAccess',
     declaration: 'export interface ShareAccess {\n    readonly mode: \'open\' | \'selected\';\n    readonly selected: readonly ShareAccessSelection[];\n    readonly deploymentAllowedSubjectIds: readonly string[];\n    readonly shareAllowedSubjectIds: readonly string[];\n    readonly broadenedByDeploymentSubjects: boolean;\n    readonly identityKeyAcl: true;\n}',
   },
@@ -15321,6 +15788,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillViewOptions',
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
+  },
+  {
+    name: 'SourceContentRef',
+    declaration: 'export type SourceContentRef = {\n    readonly ref: string;\n    readonly sha256: string;\n    readonly mediaType: SourceMediaType;\n};',
+  },
+  {
+    name: 'SourceMediaType',
+    declaration: 'export type SourceMediaType = (typeof SOURCE_MEDIA_TYPES)[number];',
   },
   {
     name: 'SpeechAutomaticChoice',
@@ -16367,6 +16842,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type UiRenderResult = UiNode;',
   },
   {
+    name: 'UnresolvedAnnotation',
+    declaration: 'export type UnresolvedAnnotation = {\n    readonly markId: string;\n    readonly reason: \'anchor-unresolved\' | \'target-ambiguous\' | \'geometry-missing\' | \'group-missing\';\n};',
+  },
+  {
     name: 'UpdateBundleOptions',
     declaration: 'export interface UpdateBundleOptions {\n    readonly registry?: Registry;\n    readonly spec?: string;\n    readonly requestId?: PluginInstallRequestId;\n    readonly approvedBuilds?: string[];\n}',
   },
@@ -16423,12 +16902,44 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface VerifiedWebhookDelivery<K extends string = string> {\n    readonly kind: K;\n    readonly source: WebhookSourceId;\n    readonly deliveryId: WebhookDeliveryId;\n    readonly event: WebhookEventOf<K>;\n    readonly receivedAt: number;\n}',
   },
   {
+    name: 'VersionReviewClaimedOriginalFinding',
+    declaration: 'export type VersionReviewClaimedOriginalFinding = {\n    readonly subject: \'component\' | \'relation\';\n    readonly id: string;\n    readonly quote: string;\n    readonly status: \'located\' | \'not-found\' | \'unverified\';\n    readonly location?: VersionReviewOriginalDisclosureLocation;\n    readonly message: string;\n};',
+  },
+  {
+    name: 'VersionReviewClaimedOriginalInput',
+    declaration: 'export type VersionReviewClaimedOriginalInput = {\n    readonly subject: \'component\' | \'relation\';\n    readonly id: string;\n    readonly quote: string;\n};',
+  },
+  {
+    name: 'VersionReviewDifference',
+    declaration: 'export type VersionReviewDifference = {\n    readonly category: \'layout\' | \'numerals\' | \'component-added\' | \'component-removed\' | \'component-changed\' | \'relation-added\' | \'relation-removed\' | \'relation-changed\' | \'geometry-changed\';\n    readonly code: string;\n    readonly message: string;\n    readonly subjectKind: \'component\' | \'relation\' | \'geometry\' | \'numeral\' | \'layout\';\n    readonly subjectId?: string;\n    readonly originalValue?: string;\n    readonly currentValue?: string;\n    readonly originalDisclosure?: VersionReviewOriginalDisclosureLocation;\n    readonly requiresProfessionalReview: boolean;\n};',
+  },
+  {
+    name: 'VersionReviewOriginalDisclosureLocation',
+    declaration: 'export type VersionReviewOriginalDisclosureLocation = {\n    readonly found: boolean;\n    readonly sourceRef?: string;\n    readonly paragraph?: string;\n    readonly quote?: string;\n    readonly range?: {\n        readonly start: number;\n        readonly end: number;\n    };\n};',
+  },
+  {
+    name: 'VersionReviewPreviousReceipt',
+    declaration: 'export type VersionReviewPreviousReceipt = {\n    readonly receiptRef: string;\n    readonly status: \'valid\' | \'stale\';\n    readonly boundToCurrent: boolean;\n    readonly reason: string;\n};',
+  },
+  {
+    name: 'VersionReviewPreviousReceiptInput',
+    declaration: 'export type VersionReviewPreviousReceiptInput = {\n    readonly receiptRef: string;\n    readonly scope?: string;\n    readonly semanticDigest?: string;\n    readonly artifactDigest?: string;\n};',
+  },
+  {
+    name: 'VersionReviewSummary',
+    declaration: 'export type VersionReviewSummary = {\n    readonly artifactRef?: string;\n    readonly artifactDigest: string;\n    readonly semanticDigest: string;\n    readonly svgSha256?: string;\n};',
+  },
+  {
     name: 'ViewerPluginAccess',
     declaration: 'export type ViewerPluginAccess = \'all\' | \'none\' | \'custom\';',
   },
   {
     name: 'ViewerPluginPolicy',
     declaration: 'export interface ViewerPluginPolicy {\n    readonly plugin: string;\n    readonly mode: \'all\' | \'none\' | \'selected\';\n    readonly endpoints?: readonly string[];\n}',
+  },
+  {
+    name: 'ViewId',
+    declaration: 'export type ViewId = Branded<\'ViewId\'>;',
   },
   {
     name: 'VoiceSelection',
@@ -16605,6 +17116,54 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WikiCardMeta',
     declaration: 'export type WikiCardMeta = {\n    id: string;\n    title: string;\n    relativePath: string;\n    concept?: string | undefined;\n    domain?: string | undefined;\n    quality?: number | undefined;\n    relatedConcepts?: string[] | undefined;\n};',
+  },
+  {
+    name: 'WorkbenchCapability',
+    declaration: 'export type WorkbenchCapability = {\n    readonly name: WorkbenchCapabilityName;\n    readonly available: boolean;\n    readonly reason?: string;\n};',
+  },
+  {
+    name: 'WorkbenchCapabilityName',
+    declaration: 'export type WorkbenchCapabilityName = \'read-only\' | \'restricted-edit\' | \'b3-reduced-copy-review\' | \'b4-finished-document-review\' | \'d4-coverage-matrix\' | \'mechanical-structure\' | \'mechanical-assembly\' | \'electronic-delivery\' | \'native-xml-delivery\';',
+  },
+  {
+    name: 'WorkbenchCurrentVersion',
+    declaration: 'export type WorkbenchCurrentVersion = {\n    readonly figureNumber: number;\n    readonly figureId: FigureId;\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly evidenceGrade?: FigureEvidenceGrade;\n};',
+  },
+  {
+    name: 'WorkbenchDtoVersion',
+    declaration: 'export type WorkbenchDtoVersion = typeof WORKBENCH_DTO_V1;',
+  },
+  {
+    name: 'WorkbenchError',
+    declaration: 'export type WorkbenchError = {\n    readonly code: WorkbenchErrorCode;\n    readonly message: string;\n    readonly details?: Readonly<Record<string, string | number | boolean | null>>;\n};',
+  },
+  {
+    name: 'WorkbenchErrorCode',
+    declaration: 'export type WorkbenchErrorCode = \'INVALID_CASE_ID\' | \'INVALID_FIGURE_ID\' | \'PATH_NOT_ALLOWED\' | \'CROSS_CASE_REFERENCE\' | \'CASE_NOT_FOUND\' | \'FIGURE_NOT_FOUND\' | \'PROJECT_REQUIRED\' | \'PROJECT_AMBIGUOUS\' | \'PROJECT_NOT_FOUND\' | \'ARTIFACT_UNREADABLE\' | \'SVG_HASH_MISMATCH\' | \'STALE_VERSION\' | \'CONFLICT\' | \'INVALID_ANCHOR\' | \'ANCHOR_NOT_VISIBLE\' | \'EMPTY_NAME\' | \'OPERATION_NOT_ALLOWED\' | \'APPROVAL_REQUIRED\' | \'INVALID_INPUT\';',
+  },
+  {
+    name: 'WorkbenchFigureChecks',
+    declaration: 'export type WorkbenchFigureChecks = {\n    readonly renderCheck: FigureCheckReport;\n    readonly annotationCheck: FigureCheckReport;\n    readonly analysisComparison: FigureCheckReport;\n    readonly reproducibilityCheck: FigureCheckReport;\n    readonly evidenceCheck: FigureCheckReport;\n    readonly deliveryReview?: FigureCheckReport;\n    readonly compliance?: FigureCheckReport;\n};',
+  },
+  {
+    name: 'WorkbenchFigureMedia',
+    declaration: 'export type WorkbenchFigureMedia = {\n    readonly kind: \'svg\' | \'raster\';\n    readonly mediaType: SourceMediaType;\n    readonly sha256: string;\n    readonly bytes?: number;\n};',
+  },
+  {
+    name: 'WorkbenchFigureMediaPayload',
+    declaration: 'export type WorkbenchFigureMediaPayload = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly figureNumber: number;\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly svgSha256: string;\n    readonly mediaType: \'image/svg+xml\';\n    readonly svgText: string;\n    readonly bytes: number;\n};',
+  },
+  {
+    name: 'WorkbenchFigureVersion',
+    declaration: 'export type WorkbenchFigureVersion = {\n    readonly artifactRef: string;\n    readonly artifactDigest: string;\n    readonly evidenceGrade: \'pdir\';\n    readonly current: boolean;\n};',
+  },
+  {
+    name: 'WorkbenchSourceDigest',
+    declaration: 'export type WorkbenchSourceDigest = {\n    readonly role: \'input\' | \'geometry\' | \'svg\' | \'specification\' | \'other\';\n    readonly mediaType: SourceMediaType;\n    readonly sha256: string;\n    readonly present: boolean;\n};',
+  },
+  {
+    name: 'WorkbenchSpecificationParagraph',
+    declaration: 'export type WorkbenchSpecificationParagraph = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly paragraphRef: string;\n    readonly found: boolean;\n    readonly text?: string;\n};',
   },
   {
     name: 'WorkflowContext',

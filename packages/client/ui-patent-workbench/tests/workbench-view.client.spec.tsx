@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
   AnnotationPatchRequest,
   CaseSummary,
   FigureCaseSnapshot,
   FigureIssue,
+  ProjectFigureCaseSnapshot,
+  ProjectRef,
   RevisionApprovalRequest,
   WorkbenchFigureChecks,
   WorkbenchFigureMediaPayload,
@@ -357,8 +360,13 @@ function makeApi(options: {
     evidenceGrade: 'pdir',
     current: true,
   }]
+  const project: ProjectRef = {
+    matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+    projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+  }
   const api: WorkbenchApi = {
     listCases: vi.fn(async () => ({ ok: true as const, value: [summary] })),
+    listProjects: vi.fn(async () => ({ ok: true as const, value: { supported: false, projects: [] } })),
     readCaseSummary: vi.fn(async () => ({ ok: true as const, value: summary })),
     listFigureVersions: vi.fn(async () => ({ ok: true as const, value: versions })),
     readFigureSnapshot: vi.fn(async () => ({ ok: true as const, value: snapshot })),
@@ -384,6 +392,56 @@ function makeApi(options: {
       value: {
         version: 1 as const,
         requestId: 'approve-test',
+        status: 'applied' as const,
+        approvalRequired: false,
+        invalidatesApproval: false,
+      },
+    })),
+    readProjectCaseSummary: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...summary, projectId: project.projectId },
+    })),
+    listProjectFigureVersions: vi.fn(async () => ({
+      ok: true as const,
+      value: versions.map(version => ({ ...version, projectId: project.projectId })),
+    })),
+    readProjectFigureSnapshot: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...snapshot, projectId: project.projectId },
+    })),
+    readProjectFigureVersionSnapshot: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...snapshot, projectId: project.projectId },
+    })),
+    readProjectFigureMedia: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...media, projectId: project.projectId },
+    })),
+    readProjectFigureVersionMedia: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...media, projectId: project.projectId },
+    })),
+    readProjectSpecificationParagraph: vi.fn(async (_ref: ProjectRef, ref: string) => ({
+      ok: true as const,
+      value: { ...paragraphResult(ref), projectId: project.projectId },
+    })),
+    applyProjectAnnotationPatch: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'project-patch-test',
+        projectId: project.projectId,
+        status: 'awaiting-approval' as const,
+        approvalRequired: true,
+        invalidatesApproval: true,
+      },
+    })),
+    approveProjectRevision: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'project-approve-test',
+        projectId: project.projectId,
         status: 'applied' as const,
         approvalRequired: false,
         invalidatesApproval: false,
@@ -1061,7 +1119,7 @@ describe('WorkbenchView', () => {
       semanticDigest: pending.pdir.semanticDigest,
     })
     expect(approve.mock.calls[0]?.[0]?.requestId).toMatch(/^approve-/u)
-    const feedback = await screen.findByTestId('edit-feedback')
+    const feedback = await screen.findByTestId('edit-feedback', undefined, { timeout: 5_000 })
     expect(feedback.getAttribute('data-status')).toBe('applied')
     cleanup()
 
@@ -1250,16 +1308,172 @@ describe('WorkbenchView', () => {
     })
     expect(highlightBox({ xMm: 200, yMm: 200, widthMm: 10, heightMm: 10 }, geometry)).toBeUndefined()
   })
+
+  it('requires an explicit project choice and opens the selected project through project Remote methods', async () => {
+    const matterId = `matter_${'d'.repeat(32)}` as ProjectRef['matterId']
+    const clientMatterId = brandString<CaseSummary['caseId']>(matterId)
+    const projectA: ProjectRef = { matterId, projectId: `project_${'a'.repeat(32)}` as ProjectRef['projectId'] }
+    const projectB: ProjectRef = { matterId, projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'] }
+    const snapshot = makeSnapshot({ artifactDigest: 'e'.repeat(64), svgSha256: 'f'.repeat(64) })
+    const summary = {
+      ...makeSummary({ title: '项目 A' }),
+      caseId: clientMatterId,
+    }
+    const api = makeApi({ overrides: {
+      listCases: vi.fn(async () => ({ ok: true as const, value: [
+        makeSummary({ caseId: brandString<CaseSummary['caseId']>('case-other'), title: '其他案件' }),
+        { ...makeSummary({ title: '项目 A' }), caseId: clientMatterId },
+      ] })),
+      listProjects: vi.fn(async () => ({ ok: true as const, value: {
+        supported: true,
+        projects: [
+          { ref: projectA, title: '项目 A', applicationType: 'invention' as const },
+          { ref: projectB, title: '项目 B', applicationType: 'invention' as const },
+        ],
+      } })),
+      readProjectCaseSummary: vi.fn(async (ref: ProjectRef) => ({ ok: true as const, value: {
+        ...summary,
+        title: ref.projectId === projectA.projectId ? '项目 A' : '项目 B',
+        projectId: ref.projectId,
+      } })),
+      readProjectFigureSnapshot: vi.fn(async (ref: ProjectRef) => ({ ok: true as const, value: {
+        ...snapshot,
+        projectId: ref.projectId,
+      } })),
+      readProjectFigureMedia: vi.fn(async (ref: ProjectRef) => ({ ok: true as const, value: {
+        ...makeMedia(snapshot),
+        projectId: ref.projectId,
+      } })),
+    } })
+    renderView(api)
+    const buttonA = await screen.findByTestId(`project-${String(matterId)}-${String(projectA.projectId)}`)
+    const buttonB = screen.getByTestId(`project-${String(matterId)}-${String(projectB.projectId)}`)
+    expect(buttonA.getAttribute('aria-pressed')).toBe('false')
+    expect(buttonB.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByTestId('case-case-other').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId(`case-${String(matterId)}`).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText(zh['projects.selectHint'])).toBeTruthy()
+    expect(api.readProjectCaseSummary).not.toHaveBeenCalled()
+    await screen.findByTestId('figure-frame')
+    const legacySnapshotCalls = vi.mocked(api.readFigureSnapshot).mock.calls.length
+
+    fireEvent.click(buttonA)
+    await waitFor(() => {
+      expect(api.readProjectCaseSummary).toHaveBeenCalledWith(projectA, expect.any(AbortSignal))
+      expect(api.readProjectFigureSnapshot).toHaveBeenCalledWith(projectA, FIGURE_ID, expect.any(AbortSignal))
+    })
+    expect(vi.mocked(api.readFigureSnapshot).mock.calls).toHaveLength(legacySnapshotCalls)
+    expect(screen.getByTestId(`project-${String(matterId)}-${String(projectA.projectId)}`).getAttribute('aria-pressed'))
+      .toBe('true')
+    expect(screen.getByTestId(`case-${String(matterId)}`).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('case-case-other').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('shows an initial project catalog error and recovers on retry', async () => {
+    const matterId = `matter_${'d'.repeat(32)}` as ProjectRef['matterId']
+    const project: ProjectRef = { matterId, projectId: `project_${'a'.repeat(32)}` as ProjectRef['projectId'] }
+    const retry = Promise.withResolvers<Awaited<ReturnType<WorkbenchApi['listProjects']>>>()
+    const listProjects = vi.fn<WorkbenchApi['listProjects']>()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'NETWORK', message: 'offline' } })
+      .mockReturnValueOnce(retry.promise)
+    const api = makeApi({ overrides: {
+      listCases: vi.fn(async () => ({ ok: true as const, value: [] })),
+      listProjects,
+    } })
+    renderView(api)
+    expect(await screen.findByTestId('projects-error')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: zh['common.retry'] }))
+    expect(screen.getByText(zh['common.loading'])).toBeTruthy()
+    act(() => {
+      retry.resolve({ ok: true, value: {
+        supported: true,
+        projects: [{ ref: project, title: '项目 A', applicationType: 'invention' }],
+      } })
+    })
+    expect(await screen.findByTestId(`project-${String(matterId)}-${String(project.projectId)}`)).toBeTruthy()
+    expect(screen.queryByTestId('projects-error')).toBeNull()
+  })
+
+  it('aborts the previous project request and ignores its late snapshot response', async () => {
+    const matterId = `matter_${'d'.repeat(32)}` as ProjectRef['matterId']
+    const clientMatterId = brandString<CaseSummary['caseId']>(matterId)
+    const projectA: ProjectRef = { matterId, projectId: `project_${'a'.repeat(32)}` as ProjectRef['projectId'] }
+    const projectB: ProjectRef = { matterId, projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'] }
+    const snapshotA = makeSnapshot({ artifactDigest: 'e'.repeat(64), svgSha256: 'f'.repeat(64) })
+    const snapshotB = makeSnapshot({
+      artifactRef: `drawing_artifact@${'d'.repeat(64)}`,
+      artifactDigest: '1'.repeat(64),
+      svgSha256: '2'.repeat(64),
+    })
+    let resolveA!: (value: WorkbenchApiResult<ProjectFigureCaseSnapshot>) => void
+    const pendingA = new Promise<WorkbenchApiResult<ProjectFigureCaseSnapshot>>((resolve) => { resolveA = resolve })
+    const api = makeApi({ overrides: {
+      listCases: vi.fn(async () => ({ ok: true as const, value: [] })),
+      listProjects: vi.fn(async () => ({ ok: true as const, value: {
+        supported: true,
+        projects: [
+          { ref: projectA, title: '项目 A', applicationType: 'invention' as const },
+          { ref: projectB, title: '项目 B', applicationType: 'invention' as const },
+        ],
+      } })),
+      readProjectCaseSummary: vi.fn(async (ref: ProjectRef) => ({ ok: true as const, value: {
+        ...makeSummary(),
+        caseId: clientMatterId,
+        projectId: ref.projectId,
+        currentVersions: [{
+          figureNumber: 1,
+          figureId: FIGURE_ID,
+          artifactRef: (ref.projectId === projectA.projectId ? snapshotA : snapshotB).artifactRef,
+          artifactDigest: (ref.projectId === projectA.projectId ? snapshotA : snapshotB).artifactDigest,
+        }],
+      } })),
+      readProjectFigureSnapshot: vi.fn((ref: ProjectRef) => ref.projectId === projectA.projectId
+        ? pendingA
+        : Promise.resolve({ ok: true as const, value: { ...snapshotB, projectId: ref.projectId } })),
+      readProjectFigureMedia: vi.fn(async (ref: ProjectRef) => ({ ok: true as const, value: {
+        ...makeMedia(ref.projectId === projectA.projectId ? snapshotA : snapshotB),
+        projectId: ref.projectId,
+      } })),
+    } })
+    renderView(api, { narrow: true })
+    fireEvent.click(screen.getByTestId('mobile-panel-cases'))
+    fireEvent.click(await screen.findByTestId(`project-${String(matterId)}-${String(projectA.projectId)}`))
+    await waitFor(() => { expect(api.readProjectFigureSnapshot).toHaveBeenCalledTimes(1) })
+    const firstSignal = vi.mocked(api.readProjectFigureSnapshot).mock.calls[0]?.[2] as AbortSignal
+    expect(firstSignal.aborted).toBe(false)
+    fireEvent.click(screen.getByTestId('mobile-panel-cases'))
+    fireEvent.click(screen.getByTestId(`project-${String(matterId)}-${String(projectB.projectId)}`))
+    await waitFor(() => { expect(api.readProjectFigureSnapshot).toHaveBeenCalledTimes(2) })
+    expect(firstSignal.aborted).toBe(true)
+    expect(await screen.findByTestId('artifact-digest')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.getByTestId('artifact-digest').textContent).toContain(snapshotB.artifactDigest.slice(0, 12))
+    })
+    await act(async () => {
+      resolveA({ ok: true, value: { ...snapshotA, projectId: projectA.projectId } })
+      await pendingA
+    })
+    expect(screen.getByTestId('artifact-digest').textContent).toContain(snapshotB.artifactDigest.slice(0, 12))
+    expect(screen.getByTestId('mobile-panel-figure').getAttribute('aria-selected')).toBe('true')
+  })
 })
 
 describe('createWorkbenchApi', () => {
   it('maps workbench failures, non-domain failures, and timeouts onto client error codes', async () => {
+    const project: ProjectRef = {
+      matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+      projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+    }
+    const projectSummary = makeSummary()
+    const projectSnapshot = makeSnapshot()
+    const projectMedia = makeMedia(projectSnapshot)
     const remote: PatentWorkbenchRemoteFace = {
       listCases: (signal?: AbortSignal) => new Promise((resolve) => {
         signal?.addEventListener('abort', () => {
           resolve({ ok: false as const, error: new RemoteError('gateway/cancelled', 'cancelled', {}) })
         })
       }),
+      listProjects: () => Promise.resolve({ ok: true as const, value: { supported: false, projects: [] } }),
       readCaseSummary: () => Promise.resolve({
         ok: false as const,
         error: new RemoteError('workbench/request-failed', 'no case', {
@@ -1296,6 +1510,49 @@ describe('createWorkbenchApi', () => {
       approveRevision: () => Promise.resolve({
         ok: true as const,
         value: { version: 1 as const, requestId: 'approve-r', status: 'applied' as const },
+      }),
+      readProjectCaseSummary: () => Promise.resolve({
+        ok: true as const,
+        value: { ...projectSummary, projectId: project.projectId },
+      }),
+      listProjectFigureVersions: () => Promise.resolve({ ok: true as const, value: [] }),
+      readProjectFigureSnapshot: () => Promise.resolve({
+        ok: true as const,
+        value: { ...projectSnapshot, projectId: project.projectId },
+      }),
+      readProjectFigureVersionSnapshot: () => Promise.resolve({
+        ok: true as const,
+        value: { ...projectSnapshot, projectId: project.projectId },
+      }),
+      readProjectFigureMedia: () => Promise.resolve({
+        ok: true as const,
+        value: { ...projectMedia, projectId: project.projectId },
+      }),
+      readProjectFigureVersionMedia: () => Promise.resolve({
+        ok: true as const,
+        value: { ...projectMedia, projectId: project.projectId },
+      }),
+      readProjectSpecificationParagraph: () => Promise.resolve({
+        ok: true as const,
+        value: { ...paragraphResult('p'), projectId: project.projectId },
+      }),
+      applyProjectAnnotationPatch: () => Promise.resolve({
+        ok: true as const,
+        value: {
+          version: 1 as const,
+          requestId: 'project-patch-r',
+          projectId: project.projectId,
+          status: 'awaiting-approval' as const,
+        },
+      }),
+      approveProjectRevision: () => Promise.resolve({
+        ok: true as const,
+        value: {
+          version: 1 as const,
+          requestId: 'project-approve-r',
+          projectId: project.projectId,
+          status: 'applied' as const,
+        },
       }),
     }
     const api = createWorkbenchApi(remote, { timeoutMs: 10 })

@@ -118,7 +118,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
     await expect(page.locator('[data-testid="capabilities"] [data-capability="d4-coverage-matrix"]')
       .getAttribute('data-available')).resolves.toBe('false')
 
-    await page.locator('[data-testid="issue-3"]').click()
+    await page.locator('[data-testid="issue-list"] button').filter({ hasText: '壳体' }).first().click()
     await page.locator('[data-testid="highlighted-part"]').waitFor({ timeout: 10_000 })
     await expect(page.locator('[data-testid="highlighted-part"]').getAttribute('data-component-id'))
       .resolves.toContain('section_part_fig-1_0')

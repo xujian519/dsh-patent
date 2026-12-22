@@ -239,6 +239,10 @@ function memoryScope(draft: unknown, objects = new Map<string, Uint8Array>()) {
         restrictionGeneration: 0,
       }
     },
+    async putOperationEvidence(name, text) {
+      const ref = requireArtifact(name, text)
+      return { ref, digest: ref.slice(ref.indexOf('@') + 1) }
+    },
     async registerCandidate(options = {}) {
       writes.candidates.push(options)
       return {

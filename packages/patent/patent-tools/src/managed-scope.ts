@@ -3,7 +3,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type { Digest } from '@deepseek-ai/dsh-patent-case'
-import type { ApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-core'
+import {
+  APPLICATION_CASE_CAPABILITIES,
+  type ApprovalReceiptVerifier,
+} from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import type {
   ManagedToolBaseRevision,
@@ -100,6 +103,7 @@ export async function resolveManagedToolAccess(
     operation: prepared.operation,
     workspaceRoot: prepared.workspaceRoot,
     producer: input.producer,
+    capabilities: APPLICATION_CASE_CAPABILITIES,
   })
   const ensureCurrent = async (): Promise<void> => {
     exec.signal.throwIfAborted()
@@ -161,6 +165,10 @@ export async function resolveManagedToolAccess(
     async putValidation(write) {
       await ensureCurrent()
       return scope.putValidation(write)
+    },
+    async putOperationEvidence(name, text) {
+      await ensureCurrent()
+      return scope.putOperationEvidence(name, text)
     },
     async registerCandidate(options) {
       await ensureCurrent()

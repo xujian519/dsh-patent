@@ -413,6 +413,9 @@ flowchart LR
   svc_patentKnowledge["ctx.patentKnowledge<br/>knowledge.db query seam"]
   pkg_patent_workflow["patent-workflow"]
   svc_patentWorkflow["ctx.patentWorkflow<br/>Patent execution pipeline"]
+  pkg_patent_workbench["patent-workbench"]
+  svc_patentWorkbench["ctx.patentWorkbench<br/>Patent figure workbench Remote"]
+  pkg_client_ui_patent_workbench["client-ui-patent-workbench"]
   pkg_patent_teams["patent-teams"]
   svc_patentTeams["ctx.patentTeams<br/>Patent team coordination domain"]
   pkg_writing_patterns["writing-patterns"]
@@ -554,6 +557,7 @@ flowchart LR
   pkg_patent_data --> svc_patentData
   pkg_patent_knowledge --> svc_patentKnowledge
   pkg_patent_teams --> svc_patentTeams
+  pkg_patent_workbench --> svc_patentWorkbench
   pkg_patent_workflow --> svc_patentWorkflow
   pkg_patent_writing --> svc_patentWriting
   pkg_permission_presets --> svc_permissionPresets
@@ -735,6 +739,7 @@ flowchart LR
   svc_patentCasePolicy --> pkg_patent_tools
   svc_patentData --> pkg_patent_tools
   svc_patentKnowledge --> pkg_patent_tools
+  svc_patentWorkbench --> pkg_client_ui_patent_workbench
   svc_patentWorkflow --> pkg_patent_tools
   svc_pluginManager --> pkg_plugin_manager
   svc_pluginMarket --> pkg_client_ui_plugin_market
@@ -1012,6 +1017,7 @@ flowchart LR
 | `ctx.patentWriting` | `service` | [`patent-writing`](../packages/patent/patent-writing) | - | - | - | 读取已提交撰写文稿与 PDF 材料，确定性分析纯 UTF-8 文本，并经 ctx.patentCase 暂存文稿新建或保存候选，不发布提交或可读文件。 |
 | `ctx.patentKnowledge` | `seam` | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-knowledge`](../packages/patent/patent-knowledge) | [`patent-tools`](../packages/patent/patent-tools) | - | 已安装 knowledge.db 上判例、法规、指南、wiki 卡片与知识图谱查询的服务定义与提供方；patent-tools 的知识类工具全部经它读取。 |
 | `ctx.patentWorkflow` | `seam` | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-workflow`](../packages/patent/patent-workflow) | [`patent-tools`](../packages/patent/patent-tools) | - | workflow manifest、flexible-plan 层与 plantask HITL 状态机的服务定义与执行器；patent-tools 经它运行 manifest，构造函数注册 patent-core 内置原子。 |
+| `ctx.patentWorkbench` | `service` | [`patent-workbench`](../packages/patent/patent-workbench) | - | [`client-ui-patent-workbench`](../packages/client/ui-patent-workbench) | - | 以单个 Typert Remote 命名空间发布案件、受管项目、不可变图面与受限修订操作；共享兼容读取与显式项目读取保持分离，所有端点对分享查看者均为 owner-only。 |
 | `ctx.patentTeams` | `core` | [`patent-teams`](../packages/patent/patent-teams) | - | - | - | 负责持久团队名册、共享任务 DAG、成员邮箱与调度锁；同目录的 patent_teams_* 工具是面向模型的控制器。 |
 | `ctx.writingPatterns` | `core` | [`writing-patterns`](../packages/patent/writing-patterns) | - | - | - | 负责已加载的范例语料与解析后的阶段映射；撰写单元在此读取本阶段的 3–5 条范例，query_writing_patterns 仍是对同一语料的面向模型检索。 |
 | `ctx.legalKnowledge` | `seam` | [`legal-knowledge`](../packages/legal/legal-knowledge) | [`legal-knowledge`](../packages/legal/legal-knowledge) | [`legal-knowledge`](../packages/legal/legal-knowledge) | - | 服务定义与 SQLite／内存实现共处一个包；可选的 ./tool 插件是面向模型的 legal_knowledge_search 消费者，且必须挂载在同一 isolate realm 内。 |

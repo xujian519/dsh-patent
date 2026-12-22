@@ -4,7 +4,7 @@
 
 专利子系统是 Sati 专利域的原生移植（[计划](../../docs/sati-as-dsh-plugins-plan.md)）：专利数据访问、knowledge.db 查询、执行管线、纯域引擎、模型可见工具集、合规规则门禁与文书渲染。该能力族位于 [packages/patent](../../packages/patent/README.zh.md)，以 `@deepseek-ai/dsh-patent-*` 包运行，自身不带 Sati 进程与 MCP 桥；部署可在其旁挂载可选的 cnlaw MCP 客户端（[patent preset 声明](../../packages/bundle/web-app/presets/patent.patch.yml)）。
 
-本页记录七个服务接缝（`ctx.patentCase`、`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkflow`、`ctx.patentWriting`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。`@deepseek-ai/dsh-patent-writing` 通过 `ctx.patentWriting` 提供受管文稿与 PDF 材料读取、确定性文本分析以及文稿候选暂存。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——17 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
+本页记录九个服务接缝（`ctx.patentCase`、`ctx.patentCasePolicy`、`ctx.patentData`、`ctx.patentKnowledge`、`ctx.patentTeams`、`ctx.patentWorkbench`、`ctx.patentWorkflow`、`ctx.patentWriting`、`ctx.writingPatterns`）与纯库 ModelPort 契约（`@deepseek-ai/dsh-patent-core`）。`@deepseek-ai/dsh-patent-writing` 通过 `ctx.patentWriting` 提供受管文稿与 PDF 材料读取、确定性文本分析以及文稿候选暂存。模型可见工具、规则门禁与文书渲染位于消费包（`dsh-patent-tools`、`dsh-patent-rule`、`dsh-patent-document`、`dsh-patent-filing`、`dsh-patent-deadline`、`dsh-patent-fees`、`dsh-patent-law`、`dsh-tool-literature`、`dsh-methodology`）。专利交付文书只有一个成文通道：由 `dsh-patent-document` 从受控草稿成文，patent preset 不在其旁挂载变量替换的模板包。审查意见答复以 `patent_oa_response_v1` 工作流 manifest 运行——17 个阶段、其中 5 个由模型执行：`dispute-framing → parse → dispute-framing-refine → claim-chart → response-plan → adversary-model → generate_keywords → draft → tighten → slop_gate → adversary-review → response_check → amendment_basis → claim_lint → response_ledger → legal_gaps → approval`——交付门禁要求该次运行的记录存在，OA 答复渲染才被接受。权威索引是引用的固定一侧。覆盖、时效、规则引用、程序对齐和三十个评测任务由 `scripts/verify-patent-law-coverage.ts`、`scripts/verify-patent-law-freshness.ts`、`scripts/verify-patent-rule-citations.ts`、`scripts/verify-patent-rule-alignment.ts` 和 `scripts/verify-patent-authority-eval.ts` 复跑。一次法规变动按[修法运行手册](../cookbook/patent-authority-amendment.zh.md)执行。与阶段 0 的对照是 `reports/patent-authority-closeout.md`。
 
 无效宣告与复审运行同一套对抗骨架——`dispute-framing → parse → grounds → admissibility → dispute-framing-refine → claim-chart → novelty → inventiveness → evidence-check → citation-check → draft → slop_gate → legal_gaps → approval`——两条链都以一份请求书正文结束，且正文之前已核对受理条件（请求期限、理由援引、一事不再理、主体资格）。两条骨架在运行前编译确定性计划：`novelty` 与 `inventiveness` 是按主张理由选择的分析阶段，`citation-check` 依赖它们，`Config.planCompilation`（缺省 `off`）选择 off/shadow/enforce。选择以可忽略的 `patent/plan-compiled` 事件记录，并写到 `data/cases/<caseId>/outputs/plan-selection.json`；随包专利 preset 运行 `enforce`，`patent-plan-shadow-report` 保留为回看选择记录与覆盖缺口的诊断工具。`legal_gaps` 把被跳过的理由标为 `not-selected`。
 
@@ -432,6 +432,23 @@ async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedT
  * @returns disposer removing the adapted declaration.
  */
 registerManagedTool(name: string): () => void
+
+/**
+ * Declare a coordination-only tool that may run without a case scope.
+ * The owner must have verified that the tool does not read or write `_patent-case`
+ * and that model requests still pass through the case request admission hook.
+ * @param name - Registered tool name.
+ * @returns disposer removing the coordination declaration.
+ */
+registerManagedCoordinationTool(name: string): () => void
+
+/**
+ * Declare a pure deterministic compute tool that may run without a case scope.
+ * The owner must have verified that it performs no case or model I/O.
+ * @param name - Registered tool name.
+ * @returns disposer removing the pure-compute declaration.
+ */
+registerManagedPureComputeTool(name: string): () => void
 ```
 
 Types: [Agent](core.zh.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Session](session.zh.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding)
@@ -742,6 +759,224 @@ async archive(agent: Agent, teamId?: string): Promise<PatentTeamsArchive>
 Types: [Agent](core.zh.md) · [ToolCallId](core.zh.md)
 
 Source: [`packages/patent/patent-teams/src/service.ts`](../../packages/patent/patent-teams/src/service.ts)
+
+<a id="ctxpatentworkbench--patentworkbenchservice"></a>
+
+### `ctx.patentWorkbench` — `PatentWorkbenchService`
+
+Remote service exposing read-only case snapshots and, when configured, restricted annotation revisions with explicit semantic re-approval.
+
+```ts cordis-catalog
+/**
+ * List every case summary in the configured root.
+ * @param signal - Carrier cancellation signal.
+ * @returns read-only case summaries.
+ */
+@Remote('listCases') listCases(signal: AbortSignal): Promise<readonly CaseSummary[]>
+
+/**
+ * List committed workbench projects across cases authorized for this call.
+ * @param signal - Carrier cancellation signal.
+ * @returns Managed project choices, or an unsupported empty catalog in legacy mode.
+ */
+@Remote('listProjects') listProjects(signal: AbortSignal): Promise<ProjectWorkbenchCatalog>
+
+/**
+ * Read one case summary.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param signal - Carrier cancellation signal.
+ * @returns the case summary and current figure pointers.
+ */
+@Remote('readCaseSummary') readCaseSummary(caseId: string, signal: AbortSignal): Promise<CaseSummary>
+
+/**
+ * List immutable artifact versions for one figure.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param figureId - Figure id.
+ * @param signal - Carrier cancellation signal.
+ * @returns current version first, then historical versions.
+ */
+@Remote('listFigureVersions') listFigureVersions(caseId: string, figureId: string, signal: AbortSignal): Promise<readonly WorkbenchFigureVersion[]>
+
+/**
+ * Read the current figure snapshot.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param figureId - Current figure id.
+ * @param signal - Carrier cancellation signal.
+ * @returns current immutable snapshot with checks and issues.
+ */
+@Remote('readFigureSnapshot') readFigureSnapshot(caseId: string, figureId: string, signal: AbortSignal): Promise<FigureCaseSnapshot>
+
+/**
+ * Read one historical figure snapshot.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param figureId - Figure id bound by the artifact.
+ * @param artifactRef - Immutable artifact reference.
+ * @param signal - Carrier cancellation signal.
+ * @returns snapshot for that immutable artifact.
+ */
+@Remote('readFigureVersionSnapshot') readFigureVersionSnapshot( caseId: string, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<FigureCaseSnapshot>
+
+/**
+ * Read the current version's SVG media.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param figureId - Current figure id.
+ * @param signal - Carrier cancellation signal.
+ * @returns SVG text bound to the artifact delivery hash.
+ */
+@Remote('readFigureMedia') readFigureMedia(caseId: string, figureId: string, signal: AbortSignal): Promise<WorkbenchFigureMediaPayload>
+
+/**
+ * Read one historical version's SVG media.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param figureId - Figure id bound by the artifact.
+ * @param artifactRef - Immutable artifact reference.
+ * @param signal - Carrier cancellation signal.
+ * @returns SVG text from that artifact.
+ */
+@Remote('readFigureVersionMedia') readFigureVersionMedia( caseId: string, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<WorkbenchFigureMediaPayload>
+
+/**
+ * Build the D4 technical-feature coverage matrix for one figure.
+ * @param request - Case/figure ids, features, and optional customer-drawing regions.
+ * @param signal - Carrier cancellation signal.
+ * @returns coverage rows with explicit degraded reasons when inputs are missing.
+ */
+@Remote('readCoverageMatrix') readCoverageMatrix( request: FigureCoverageMatrixRequest, signal: AbortSignal, ): Promise<FigureCoverageMatrixResult>
+
+/**
+ * Compare two immutable versions of one figure (original filing-date vs current/other).
+ * @param request - Version review request bound to case, figure and artifact refs.
+ * @param signal - Carrier cancellation signal.
+ * @returns classified differences, original disclosure locations and receipt validity.
+ */
+@Remote('compareFigureVersions') compareFigureVersions(request: FigureVersionReviewRequest, signal: AbortSignal): Promise<FigureVersionReviewResult>
+
+/**
+ * Resolve one specification paragraph locator.
+ * @param caseId - Stable case identifier: MatterId in managed mode, or the legacy case key for compatibility.
+ * @param paragraphRef - `章节#序号` or `[0012]` locator.
+ * @param signal - Carrier cancellation signal.
+ * @returns found flag and resolved paragraph text.
+ */
+@Remote('readSpecificationParagraph') readSpecificationParagraph( caseId: string, paragraphRef: string, signal: AbortSignal, ): Promise<WorkbenchSpecificationParagraph>
+
+/**
+ * Read one project-scoped case summary.
+ * @param ref - Explicit matter and project identity.
+ * @param signal - Carrier cancellation signal.
+ * @returns Case summary carrying the selected project identity.
+ */
+@Remote('readProjectCaseSummary') readProjectCaseSummary(ref: ProjectRef, signal: AbortSignal): Promise<ProjectCaseSummary>
+
+/**
+ * List immutable versions for one figure in an explicit project.
+ * @param ref - Explicit matter and project identity.
+ * @param figureId - Figure identity.
+ * @param signal - Carrier cancellation signal.
+ * @returns Current version first, then historical versions carrying the project identity.
+ */
+@Remote('listProjectFigureVersions') listProjectFigureVersions( ref: ProjectRef, figureId: string, signal: AbortSignal, ): Promise<readonly ProjectWorkbenchFigureVersion[]>
+
+/**
+ * Read one current figure snapshot in an explicit project.
+ * @param ref - Explicit matter and project identity.
+ * @param figureId - Current figure id.
+ * @param signal - Carrier cancellation signal.
+ * @returns Current snapshot carrying the selected project identity.
+ */
+@Remote('readProjectFigureSnapshot') readProjectFigureSnapshot( ref: ProjectRef, figureId: string, signal: AbortSignal, ): Promise<ProjectFigureCaseSnapshot>
+
+/**
+ * Read one historical figure snapshot in an explicit project.
+ * @param ref - Explicit matter and project identity.
+ * @param figureId - Figure id bound by the artifact.
+ * @param artifactRef - Immutable drawing artifact reference.
+ * @param signal - Carrier cancellation signal.
+ * @returns Historical snapshot carrying the selected project identity.
+ */
+@Remote('readProjectFigureVersionSnapshot') readProjectFigureVersionSnapshot( ref: ProjectRef, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<ProjectFigureCaseSnapshot>
+
+/**
+ * Read current SVG media for one figure in an explicit project.
+ * @param ref - Explicit matter and project identity.
+ * @param figureId - Figure identity.
+ * @param signal - Carrier cancellation signal.
+ * @returns SVG media carrying the selected project identity.
+ */
+@Remote('readProjectFigureMedia') readProjectFigureMedia( ref: ProjectRef, figureId: string, signal: AbortSignal, ): Promise<ProjectWorkbenchFigureMediaPayload>
+
+/**
+ * Read historical SVG media for one figure in an explicit project.
+ * @param ref - Explicit matter and project identity.
+ * @param figureId - Figure identity.
+ * @param artifactRef - Immutable drawing artifact reference.
+ * @param signal - Carrier cancellation signal.
+ * @returns Historical SVG media carrying the selected project identity.
+ */
+@Remote('readProjectFigureVersionMedia') readProjectFigureVersionMedia( ref: ProjectRef, figureId: string, artifactRef: string, signal: AbortSignal, ): Promise<ProjectWorkbenchFigureMediaPayload>
+
+/**
+ * Resolve one specification paragraph in an explicit project.
+ * @param ref - Explicit matter and project identity.
+ * @param paragraphRef - Specification paragraph locator.
+ * @param signal - Carrier cancellation signal.
+ * @returns Paragraph result carrying the selected project identity.
+ */
+@Remote('readProjectSpecificationParagraph') readProjectSpecificationParagraph( ref: ProjectRef, paragraphRef: string, signal: AbortSignal, ): Promise<ProjectWorkbenchSpecificationParagraph>
+
+/**
+ * Build the coverage matrix for one figure in an explicit project.
+ * @param request - Project, figure, and coverage inputs.
+ * @param signal - Carrier cancellation signal.
+ * @returns Coverage result carrying the selected project identity.
+ */
+@Remote('readProjectCoverageMatrix') readProjectCoverageMatrix( request: ProjectFigureCoverageMatrixRequest, signal: AbortSignal, ): Promise<ProjectFigureCoverageMatrixResult>
+
+/**
+ * Compare two immutable figure versions in an explicit project.
+ * @param request - Project, figure, artifact refs, and optional review inputs.
+ * @param signal - Carrier cancellation signal.
+ * @returns Version-review result carrying the selected project identity.
+ */
+@Remote('compareProjectFigureVersions') compareProjectFigureVersions( request: ProjectFigureVersionReviewRequest, signal: AbortSignal, ): Promise<ProjectFigureVersionReviewResult>
+
+/**
+ * Apply one restricted annotation patch and publish a shadow revision awaiting approval.
+ * @param request - Patch bound to the current artifact ref, digest, and SVG hash.
+ * @param signal - Carrier cancellation signal.
+ * @returns structured applied/awaiting/rejected/stale/conflict result.
+ */
+@Remote('applyAnnotationPatch') applyAnnotationPatch(request: AnnotationPatchRequest, signal: AbortSignal): Promise<AnnotationPatchResult>
+
+/**
+ * Re-approve one current shadow revision with a newly signed semantic receipt.
+ * @param request - Approval request bound to the pending artifact and semantic digest.
+ * @param signal - Carrier cancellation signal.
+ * @returns structured applied/rejected/stale/conflict result.
+ */
+@Remote('approveRevision') approveRevision(request: RevisionApprovalRequest, signal: AbortSignal): Promise<AnnotationPatchResult>
+
+/**
+ * Apply one restricted annotation patch to an explicitly selected managed project.
+ * @param request - Patch bound to a project, figure, artifact, digest, and SVG hash.
+ * @param signal - Carrier cancellation signal.
+ * @returns Project-bound revision result.
+ */
+@Remote('applyProjectAnnotationPatch') applyProjectAnnotationPatch( request: ProjectAnnotationPatchRequest, signal: AbortSignal, ): Promise<ProjectAnnotationPatchResult>
+
+/**
+ * Approve one shadow revision inside an explicitly selected managed project.
+ * @param request - Approval bound to a project and exact shadow artifact.
+ * @param signal - Carrier cancellation signal.
+ * @returns Project-bound revision result.
+ */
+@Remote('approveProjectRevision') approveProjectRevision( request: ProjectRevisionApprovalRequest, signal: AbortSignal, ): Promise<ProjectAnnotationPatchResult>
+```
+
+Types: [AnnotationPatchRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [AnnotationPatchResult](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [CaseSummary](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [FigureCaseSnapshot](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [FigureCoverageMatrixRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [FigureCoverageMatrixResult](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [FigureVersionReviewRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [FigureVersionReviewResult](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectAnnotationPatchRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectAnnotationPatchResult](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectCaseSummary](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectFigureCaseSnapshot](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectFigureCoverageMatrixRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectFigureCoverageMatrixResult](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectFigureVersionReviewRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectFigureVersionReviewResult](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectRef](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectRevisionApprovalRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectWorkbenchCatalog](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectWorkbenchFigureMediaPayload](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectWorkbenchFigureVersion](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [ProjectWorkbenchSpecificationParagraph](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [RevisionApprovalRequest](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [WorkbenchFigureMediaPayload](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [WorkbenchFigureVersion](../../packages/patent/patent-workbench/README.zh.md#use-this-package) · [WorkbenchSpecificationParagraph](../../packages/patent/patent-workbench/README.zh.md#use-this-package)
+
+Source: [`packages/patent/patent-workbench/src/rpc.ts`](../../packages/patent/patent-workbench/src/rpc.ts)
 
 <a id="ctxpatentworkflow--patentworkflow"></a>
 

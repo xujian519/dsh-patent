@@ -1296,6 +1296,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Service Definition and executor for workflow manifests, the flexible-plan layer, and the plantask HITL state machine; patent-tools runs manifests through it, and the constructor registers patent-core atoms.',
   },
   {
+    key: 'patentWorkbench',
+    pkg: 'patent-workbench',
+    title: 'Patent figure workbench Remote',
+    mode: 'service',
+    consumers: ['client-ui-patent-workbench'],
+    note: 'Publishes case, managed-project, immutable figure, and restricted-revision operations as one Typert Remote namespace; shared compatibility and explicit project reads stay separate, and every endpoint remains owner-only for share viewers.',
+  },
+  {
     key: 'patentTeams',
     pkg: 'patent-teams',
     title: 'Patent team coordination domain',

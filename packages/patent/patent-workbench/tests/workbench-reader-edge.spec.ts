@@ -198,6 +198,7 @@ function writePointerFile(caseDir: string, name: string, content: unknown): void
 describe('workbench validation edge cases', () => {
   it('rejects invalid figure ids and digests and confines paths with typed errors', () => {
     expect(() => { assertFigureId('bad id') }).toThrow(/图 id 不合法/u)
+    expect(() => { assertFigureId('fig:1') }).toThrow(/图 id 不合法/u)
     expect(() => { assertSha256('bad', 'digest') }).toThrow(/64 位小写十六进制摘要/u)
     const root = tempRoot('dsh-workbench-confined-')
     expect(() => confinedPath('../escape', root, '路径')).toThrow(/越出/u)

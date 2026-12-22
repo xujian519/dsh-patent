@@ -84,6 +84,18 @@ export interface CaseHostWriter {
    * @returns The mutation result.
    */
   withLegacyWorkspaceWrite<T>(workspaceRoot: string, operation: () => Promise<T>): Promise<T>
+  /**
+   * Hold the matter write lock across one trusted host transaction.
+   * @param context - Host-minted operation context authorizing the matter write.
+   * @param workspaceRoot - Authorized workspace containing the case package.
+   * @param operation - Transaction body; host writes on this writer for the same matter reuse the held lock.
+   * @returns The transaction result after the lock has been released.
+   */
+  withCaseWriteTransaction<T>(
+    context: unknown,
+    workspaceRoot: string,
+    operation: () => Promise<T>,
+  ): Promise<T>
   publishCaseCommit(
     context: unknown,
     workspaceRoot: string,
@@ -157,6 +169,14 @@ class CaseHostWriterImpl implements CaseHostWriter {
 
   withLegacyWorkspaceWrite<T>(workspaceRoot: string, operation: () => Promise<T>): Promise<T> {
     return this.runtime.withLegacyWorkspaceWrite(workspaceRoot, operation)
+  }
+
+  withCaseWriteTransaction<T>(
+    context: unknown,
+    workspaceRoot: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    return this.runtime.withCaseWriteTransaction(this.invocation, context, workspaceRoot, operation)
   }
 
   publishCaseCommit(

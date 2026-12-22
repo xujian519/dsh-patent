@@ -4,6 +4,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   artifactRef,
+  APPLICATION_CASE_CAPABILITIES,
   canonicalJson,
   parseDrawingArtifactJson,
   receiptRef,
@@ -21,6 +22,7 @@ import type {
   DrawingArtifact,
   FigureId,
 } from '@deepseek-ai/dsh-patent-core'
+import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   CaseHostWriter,
@@ -47,6 +49,7 @@ import {
   caseSemanticDigest,
 } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import { WorkbenchReadError } from './errors.ts'
+import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import type { ManagedWorkbenchCaseReader, ManagedWorkbenchRevisionState } from './managed-case-source.ts'
 import {
   aborted,
@@ -61,6 +64,7 @@ import { buildShadowFigureArtifact, planFigureAnnotationPatch } from './revision
 import type { RevisionApprovalRequest } from './types.ts'
 import {
   appliedResult,
+  assertRevisionCommitCurrent,
   awaitingResult,
   baseRevisionsOf,
   commitRequestDigest,
@@ -73,9 +77,13 @@ import {
   operationDigest,
   operationIdFor,
   requireCurrentBinding,
+  replayPreparedCommit,
+  revisionQueueKey,
   targetsRevision,
   updateProjection,
-  type ExistingCommit,
+  writeManagedFigureResource,
+  type ManagedFigureResourceWrite,
+  type ManagedRevisionScope,
   type OperationArtifact,
   type OperationCandidate,
   type PreparedCommit,
@@ -105,6 +113,7 @@ export class ManagedWorkbenchRevisionWriter {
   private readonly patentCase: PatentCase
   private readonly workspaceRoot: string
   private readonly reader: ManagedWorkbenchCaseReader
+  private readonly projectId: ProjectId | undefined
   private readonly producer: CaseToolProducer
   private readonly restrictedEdit: boolean
   private readonly approvalIssuer: string
@@ -116,6 +125,7 @@ export class ManagedWorkbenchRevisionWriter {
     this.patentCase = options.patentCase
     this.workspaceRoot = options.workspaceRoot
     this.reader = options.reader
+    this.projectId = options.reader.projectId
     this.producer = options.producer
     this.restrictedEdit = options.restrictedEdit === true
     this.approvalIssuer = options.approvalIssuer?.trim() ?? ''
@@ -137,7 +147,7 @@ export class ManagedWorkbenchRevisionWriter {
       if (!this.restrictedEdit) throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
       validatePatchRequest(request)
       if (isAborted(signal)) throw aborted()
-      return await enqueueRevision(`managed\u0000${String(request.caseId)}\u0000${String(request.figureId)}`, () =>
+      return await enqueueRevision(revisionQueueKey(request.caseId, request.figureId, this.projectId), () =>
         this.runApply(request, signal))
     } catch (error: unknown) {
       if (isAbortFailure(error) || isAborted(signal)) throw error
@@ -159,7 +169,7 @@ export class ManagedWorkbenchRevisionWriter {
       if (!this.restrictedEdit) throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
       validateApprovalRequest(request)
       if (isAborted(signal)) throw aborted()
-      return await enqueueRevision(`managed\u0000${String(request.caseId)}\u0000${String(request.figureId)}`, () =>
+      return await enqueueRevision(revisionQueueKey(request.caseId, request.figureId, this.projectId), () =>
         this.runApprove(request, signal))
     } catch (error: unknown) {
       if (isAbortFailure(error) || isAborted(signal)) throw error
@@ -173,15 +183,17 @@ export class ManagedWorkbenchRevisionWriter {
   ): Promise<AnnotationPatchResult> {
     this.reader.invalidate()
     const matterId = this.matterIdOf(request.caseId)
-    const operationId = operationIdFor('figure.patch', request.requestId)
-    const commitOperationId = operationIdFor('figure.patch.commit', request.requestId)
-    let projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+    const scope = this.revisionScope(request.caseId)
+    const operationId = operationIdFor('figure.patch', request.requestId, scope)
+    const commitOperationId = operationIdFor('figure.patch.commit', request.requestId, scope)
+    let projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
     if (candidate !== undefined) {
       const requestDigest = operationDigest({
         kind: 'figure.patch',
         request,
         baseRevisions: baseRevisionsOf(candidate),
+        ...this.scopeFields(request.caseId),
       })
       if (requestDigest !== candidate.requestDigest) {
         throw new WorkbenchReadError('CONFLICT', '同一 requestId 已用于不同修订请求')
@@ -192,12 +204,12 @@ export class ManagedWorkbenchRevisionWriter {
       if (candidate === undefined) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已提交修订缺少对应候选记录')
       }
-      const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+      const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate.domainRecordIds)
       if (artifact === undefined) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已提交修订缺少图面制品记录')
       }
       const state = await this.reader.readManagedRevisionState(request.caseId, request.figureId, signal)
-      const prepared = this.replayCommit(state, commitOperationId, existingCommit)
+      const prepared = replayPreparedCommit(commitOperationId, state, existingCommit)
       const { snapshot, artifactDigest } = await this.finishPreparedRevision(
         prepared, request, artifact, matterId, signal, 'version',
       )
@@ -209,24 +221,25 @@ export class ManagedWorkbenchRevisionWriter {
     if (state.current.svgSha256 !== request.svgSha256) {
       throw new WorkbenchReadError('STALE_VERSION', '请求绑定的 SVG 哈希与当前交付 SVG 不符')
     }
-    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
     if (candidate === undefined) {
       const plan = planFigureAnnotationPatch(state.current, request)
       if (isAborted(signal)) throw aborted()
       const baseRevisions = [{ resourceId: state.projectionResourceId, revisionId: state.projectionRevisionId }]
-      const requestDigest = operationDigest({ kind: 'figure.patch', request, baseRevisions })
+      const requestDigest = operationDigest({ kind: 'figure.patch', request, baseRevisions, ...this.scopeFields(request.caseId) })
       const scope = await createCaseToolScope(this.patentCase, {
         operation: {
           operationId,
           requestDigest,
           matterId,
-          projectId: null,
+          projectId: this.projectId ?? null,
           baseRevisions,
           restrictionGeneration: state.restrictionGeneration,
           action: 'figure.patch',
         },
         workspaceRoot: this.workspaceRoot,
         producer: this.producer,
+        capabilities: APPLICATION_CASE_CAPABILITIES,
       })
       const geometry = await scope.putObject(plan.geometryText)
       const svg = await scope.putObject(plan.svgText)
@@ -237,7 +250,7 @@ export class ManagedWorkbenchRevisionWriter {
       const geometryRef = `figure-sources/${plan.geometrySha256}.geometry.json`
       const svgRef = `figure-sources/${plan.svgSha256}.svg`
       const shadow = buildShadowFigureArtifact(state.current.artifact, plan, { geometryRef, svgRef })
-      const stored = await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(shadow))
+      const stored = await scope.putOperationEvidence('drawing_artifact', canonicalJson(shadow))
       /* v8 ignore next 3 -- the scoped store computes refs with the same artifactRef function. */
       if (stored.ref !== artifactRef(shadow)) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '修订制品引用与内容摘要不一致')
@@ -250,9 +263,9 @@ export class ManagedWorkbenchRevisionWriter {
           plan.deliveryEligible ? 'delivery-eligible' : 'delivery-blocked',
         ],
       })
-      projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+      projection = await this.projection(matterId)
       candidate = findCandidate(projection, operationId)
-      artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+      artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
       /* v8 ignore next 3 -- registerCandidate records both entries or throws before returning. */
       if (candidate === undefined || artifact === undefined) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '修订候选或制品未登记')
@@ -292,17 +305,19 @@ export class ManagedWorkbenchRevisionWriter {
     }
     this.reader.invalidate()
     const matterId = this.matterIdOf(request.caseId)
-    const operationId = operationIdFor('figure.approve', request.requestId)
-    const commitOperationId = operationIdFor('figure.approve.commit', request.requestId)
-    const projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+    const scope = this.revisionScope(request.caseId)
+    const operationId = operationIdFor('figure.approve', request.requestId, scope)
+    const commitOperationId = operationIdFor('figure.approve.commit', request.requestId, scope)
+    const projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
-    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+    let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
     const existingCommit = findCommit(projection, commitOperationId)
     if (candidate !== undefined) {
       const requestDigest = operationDigest({
         kind: 'figure.approve',
         request,
         baseRevisions: baseRevisionsOf(candidate),
+        ...this.scopeFields(request.caseId),
       })
       if (requestDigest !== candidate.requestDigest) {
         throw new WorkbenchReadError('CONFLICT', '同一 requestId 已用于不同审批请求')
@@ -313,7 +328,7 @@ export class ManagedWorkbenchRevisionWriter {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已提交审批缺少对应候选或制品记录')
       }
       const state = await this.reader.readManagedRevisionState(request.caseId, request.figureId, signal)
-      const prepared = this.replayCommit(state, commitOperationId, existingCommit)
+      const prepared = replayPreparedCommit(commitOperationId, state, existingCommit)
       const { snapshot, artifactDigest } = await this.finishPreparedRevision(
         prepared, request, artifact, matterId, signal, 'current',
       )
@@ -331,7 +346,7 @@ export class ManagedWorkbenchRevisionWriter {
       throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '窄模式修订不得取得交付资格；请改用完整模式重新提交')
     }
     const baseRevisions = [{ resourceId: state.projectionResourceId, revisionId: state.projectionRevisionId }]
-    const requestDigest = operationDigest({ kind: 'figure.approve', request, baseRevisions })
+    const requestDigest = operationDigest({ kind: 'figure.approve', request, baseRevisions, ...this.scopeFields(request.caseId) })
     if (candidate === undefined) {
       const staged = await this.stageApproval({
         request,
@@ -394,13 +409,14 @@ export class ManagedWorkbenchRevisionWriter {
         operationId,
         requestDigest,
         matterId,
-        projectId: null,
+        projectId: this.projectId ?? null,
         baseRevisions,
         restrictionGeneration: state.restrictionGeneration,
         action: 'figure.approve',
       },
       workspaceRoot: this.workspaceRoot,
       producer: this.producer,
+      capabilities: APPLICATION_CASE_CAPABILITIES,
     })
     const geometryText = decoder.decode((await scope.readObject(geometryDigest)).bytes)
     /* v8 ignore next 3 -- readObject verifies the digest supplied by geometryContent. */
@@ -447,7 +463,7 @@ export class ManagedWorkbenchRevisionWriter {
     } catch (error: unknown) {
       throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${errorMessage(error)}`)
     }
-    const stored = await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(approved))
+    const stored = await scope.putOperationEvidence('drawing_artifact', canonicalJson(approved))
     /* v8 ignore next 3 -- the scoped store computes refs with the same artifactRef function. */
     if (stored.ref !== artifactRef(approved)) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已审批制品引用与内容摘要不一致')
@@ -456,9 +472,9 @@ export class ManagedWorkbenchRevisionWriter {
       artifactDigests: [geometryDigest, svgDigest],
       inputRefs: [request.artifactRef, newReceiptRef, 'delivery-eligible'],
     })
-    const projection = await this.patentCase.readCaseProjection(this.workspaceRoot, matterId)
+    const projection = await this.projection(matterId)
     const candidate = findCandidate(projection, operationId)
-    const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
+    const artifact = findOperationArtifact(projection, operationId, 'drawing_artifact', candidate?.domainRecordIds)
     /* v8 ignore next 3 -- registerCandidate records both entries or throws before returning. */
     if (candidate === undefined || artifact === undefined) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '审批候选或已审批制品未登记')
@@ -490,12 +506,13 @@ export class ManagedWorkbenchRevisionWriter {
       baseRevisions,
       artifactRef: artifact.body.ref,
       deliveryEligible: input.deliveryEligible,
+      ...this.scopeFields(request.caseId),
     })
     const start = await this.beginCommitOperation({
       operationId: commitOperationId,
       requestDigest,
       matterId: this.matterIdOf(request.caseId),
-      projectId: null,
+      projectId: this.projectId ?? null,
       baseRevisions,
       restrictionGeneration: state.restrictionGeneration,
       action: input.action,
@@ -512,86 +529,91 @@ export class ManagedWorkbenchRevisionWriter {
     const artifactResource = derivedResourceId(commitOperationId, 'artifact')
     const artifactRevision = derivedRevisionId(commitOperationId, 'artifact')
     const projectionRevision = derivedRevisionId(commitOperationId, 'projection')
-    await this.writeResourceRevision(host, start.context, {
-      createdAt,
-      resourceId: geometryResource,
-      revisionId: geometryRevision,
-      domainType: 'patent.figure.geometry',
-      mediaType: geometryContent.mediaType,
-      bytes: geometryBytes,
-      parentRevisionIds: [],
-    })
-    await this.writeResourceRevision(host, start.context, {
-      createdAt,
-      resourceId: svgResource,
-      revisionId: svgRevision,
-      domainType: 'patent.figure.svg',
-      mediaType: 'image/svg+xml',
-      bytes: svgBytes,
-      parentRevisionIds: [],
-    })
-    await this.writeResourceRevision(host, start.context, {
-      createdAt,
-      resourceId: artifactResource,
-      revisionId: artifactRevision,
-      domainType: 'patent.figure.artifact',
-      mediaType: 'application/json',
-      bytes: artifactBytes,
-      parentRevisionIds: [],
-    })
-    const updatedProjection = updateProjection(state.projection, {
-      figureId: request.figureId,
-      artifactRef: artifact.body.ref,
-      artifactDigest: artifactValue.digests.artifactDigest,
-      geometry: {
-        ref: geometryContent.ref,
-        sha256: geometryContent.sha256,
+    return host.withCaseWriteTransaction(start.context, this.workspaceRoot, async () => {
+      this.reader.invalidate()
+      const current = await this.reader.readManagedRevisionState(request.caseId, request.figureId, input.signal)
+      assertRevisionCommitCurrent(candidate, current, state.restrictionGeneration)
+      await this.writeResourceRevision(host, start.context, {
+        createdAt,
         resourceId: geometryResource,
         revisionId: geometryRevision,
-      },
-      svg: {
-        ref: svgEvidence.ref,
-        sha256: artifactValue.chain.deliveredSvgSha256,
+        domainType: 'patent.figure.geometry',
+        mediaType: geometryContent.mediaType,
+        bytes: geometryBytes,
+        parentRevisionIds: [],
+      })
+      await this.writeResourceRevision(host, start.context, {
+        createdAt,
         resourceId: svgResource,
         revisionId: svgRevision,
-      },
-      artifact: { ref: artifact.body.ref, resourceId: artifactResource, revisionId: artifactRevision },
-      deliveryEligible: input.deliveryEligible,
+        domainType: 'patent.figure.svg',
+        mediaType: 'image/svg+xml',
+        bytes: svgBytes,
+        parentRevisionIds: [],
+      })
+      await this.writeResourceRevision(host, start.context, {
+        createdAt,
+        resourceId: artifactResource,
+        revisionId: artifactRevision,
+        domainType: 'patent.figure.artifact',
+        mediaType: 'application/json',
+        bytes: artifactBytes,
+        parentRevisionIds: [],
+      })
+      const updatedProjection = updateProjection(current.projection, {
+        figureId: request.figureId,
+        artifactRef: artifact.body.ref,
+        artifactDigest: artifactValue.digests.artifactDigest,
+        geometry: {
+          ref: geometryContent.ref,
+          sha256: geometryContent.sha256,
+          resourceId: geometryResource,
+          revisionId: geometryRevision,
+        },
+        svg: {
+          ref: svgEvidence.ref,
+          sha256: artifactValue.chain.deliveredSvgSha256,
+          resourceId: svgResource,
+          revisionId: svgRevision,
+        },
+        artifact: { ref: artifact.body.ref, resourceId: artifactResource, revisionId: artifactRevision },
+        deliveryEligible: input.deliveryEligible,
+      })
+      await this.writeResourceRevision(host, start.context, {
+        createdAt,
+        resourceId: current.projectionResourceId,
+        revisionId: projectionRevision,
+        domainType: undefined,
+        mediaType: 'application/json',
+        bytes: encoder.encode(JSON.stringify(updatedProjection)),
+        parentRevisionIds: [current.projectionRevisionId],
+      })
+      await host.publishCaseCommit(start.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.commit',
+        createdAt,
+        producer: this.producerRecord(start.context),
+        body: {
+          operationId: start.context.operationId,
+          parentCommitIds: [...current.commitHeads],
+          revisions: [
+            { resourceId: geometryResource, revisionId: geometryRevision },
+            { resourceId: svgResource, revisionId: svgRevision },
+            { resourceId: artifactResource, revisionId: artifactRevision },
+            { resourceId: current.projectionResourceId, revisionId: projectionRevision },
+          ],
+          recordRefs: [candidate.recordId],
+          restrictionGeneration: current.restrictionGeneration,
+        },
+      }, MANAGED_CASE_READ_OPTIONS)
+      return {
+        geometry: { resourceId: geometryResource, revisionId: geometryRevision },
+        svg: { resourceId: svgResource, revisionId: svgRevision },
+        artifact: { resourceId: artifactResource, revisionId: artifactRevision },
+        projection: { resourceId: current.projectionResourceId, revisionId: projectionRevision },
+        restrictionGeneration: current.restrictionGeneration,
+      }
     })
-    await this.writeResourceRevision(host, start.context, {
-      createdAt,
-      resourceId: state.projectionResourceId,
-      revisionId: projectionRevision,
-      domainType: undefined,
-      mediaType: 'application/json',
-      bytes: encoder.encode(JSON.stringify(updatedProjection)),
-      parentRevisionIds: [state.projectionRevisionId],
-    })
-    await host.publishCaseCommit(start.context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: 'case.commit',
-      createdAt,
-      producer: this.producerRecord(start.context),
-      body: {
-        operationId: start.context.operationId,
-        parentCommitIds: [...state.commitHeads],
-        revisions: [
-          { resourceId: geometryResource, revisionId: geometryRevision },
-          { resourceId: svgResource, revisionId: svgRevision },
-          { resourceId: artifactResource, revisionId: artifactRevision },
-          { resourceId: state.projectionResourceId, revisionId: projectionRevision },
-        ],
-        recordRefs: [candidate.recordId],
-        restrictionGeneration: state.restrictionGeneration,
-      },
-    })
-    return {
-      geometry: { resourceId: geometryResource, revisionId: geometryRevision },
-      svg: { resourceId: svgResource, revisionId: svgRevision },
-      artifact: { resourceId: artifactResource, revisionId: artifactRevision },
-      projection: { resourceId: state.projectionResourceId, revisionId: projectionRevision },
-      restrictionGeneration: state.restrictionGeneration,
-    }
   }
 
   private async readCommitPayload(
@@ -606,11 +628,7 @@ export class ManagedWorkbenchRevisionWriter {
     readonly svgBytes: Uint8Array
   }> {
     const matterId = this.matterIdOf(request.caseId)
-    const artifactBytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
-      matterId,
-      artifact.body.contentDigest,
-    )).bytes
+    const artifactBytes = await this.objectBytes(matterId, artifact.body.contentDigest)
     const artifactValue = parseDrawingArtifactJson(decoder.decode(artifactBytes))
     const geometryContent = artifactValue.geometryContent
     /* v8 ignore next 3 -- every staged candidate was built with PDIR-G content. */
@@ -622,43 +640,12 @@ export class ManagedWorkbenchRevisionWriter {
     if (svgEvidence === undefined) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '待提交图面制品缺少 SVG 来源')
     }
-    const geometryBytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
-      matterId,
-      brandString<Digest>(`sha256:${geometryContent.sha256}`),
-    )).bytes
-    const svgBytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
+    const geometryBytes = await this.objectBytes(matterId, brandString<Digest>(`sha256:${geometryContent.sha256}`))
+    const svgBytes = await this.objectBytes(
       matterId,
       brandString<Digest>(`sha256:${artifactValue.chain.deliveredSvgSha256}`),
-    )).bytes
+    )
     return { artifactBytes, artifactValue, geometryContent, svgEvidence, geometryBytes, svgBytes }
-  }
-
-  private replayCommit(
-    state: ManagedWorkbenchRevisionState,
-    commitOperationId: OperationId,
-    commit: ExistingCommit,
-  ): PreparedCommit {
-    return {
-      geometry: {
-        resourceId: derivedResourceId(commitOperationId, 'geometry'),
-        revisionId: derivedRevisionId(commitOperationId, 'geometry'),
-      },
-      svg: {
-        resourceId: derivedResourceId(commitOperationId, 'svg'),
-        revisionId: derivedRevisionId(commitOperationId, 'svg'),
-      },
-      artifact: {
-        resourceId: derivedResourceId(commitOperationId, 'artifact'),
-        revisionId: derivedRevisionId(commitOperationId, 'artifact'),
-      },
-      projection: {
-        resourceId: state.projectionResourceId,
-        revisionId: derivedRevisionId(commitOperationId, 'projection'),
-      },
-      restrictionGeneration: commit.restrictionGeneration,
-    }
   }
 
   private async finishPreparedRevision(
@@ -669,13 +656,23 @@ export class ManagedWorkbenchRevisionWriter {
     signal: AbortSignal | undefined,
     snapshotKind: 'current' | 'version',
   ): Promise<{ readonly snapshot: AnnotationPatchResult['snapshot']; readonly artifactDigest: string }> {
-    await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
+    // The commit is already published; readable-file materialization and snapshot
+    // reads can fail without turning the committed revision into a rejection.
+    // Replaying the same request id retries materialization from the same commit.
+    try {
+      await this.materializePrepared(prepared, request.caseId, request.figureId, signal)
+    } catch (error: unknown) {
+      if (isAbortFailure(error) || signal?.aborted === true) throw error
+    }
     this.reader.invalidate()
     let snapshot: AnnotationPatchResult['snapshot']
-    if (snapshotKind === 'version') {
-      snapshot = await this.reader.readFigureVersionSnapshot(request.caseId, request.figureId, artifact.body.ref)
-    } else {
-      snapshot = await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    try {
+      snapshot = snapshotKind === 'version'
+        ? await this.reader.readFigureVersionSnapshot(request.caseId, request.figureId, artifact.body.ref)
+        : await this.reader.readFigureSnapshot(request.caseId, request.figureId)
+    } catch (_snapshotFailure) {
+      // A snapshot read failure must not report an already committed revision as rejected.
+      snapshot = undefined
     }
     const artifactDigest = await this.artifactDigestOf(matterId, artifact.body)
     return { snapshot, artifactDigest }
@@ -687,36 +684,41 @@ export class ManagedWorkbenchRevisionWriter {
     figureId: FigureId,
     signal: AbortSignal | undefined,
   ): Promise<void> {
+    const matterId = this.matterIdOf(caseId)
     const operationId = operationIdFor(
       'figure.materialize',
       `${String(prepared.artifact.revisionId)}:${String(prepared.svg.revisionId)}`,
+      this.revisionScope(caseId),
     )
     const requestDigest = operationDigest({
       kind: 'figure.materialize',
       artifact: prepared.artifact,
       svg: prepared.svg,
+      ...this.scopeFields(caseId),
     })
     const started = await this.patentCase.beginOperation({
       operationId,
       requestDigest,
-      matterId: this.matterIdOf(caseId),
-      projectId: null,
+      matterId,
+      projectId: this.projectId ?? null,
       baseRevisions: [],
       restrictionGeneration: prepared.restrictionGeneration,
       action: 'case.materialize',
     })
-    const base = `04-撰写/figure-sources/${String(figureId)}`
+    const base = this.projectId === undefined
+      ? `04-撰写/figure-sources/${String(figureId)}`
+      : `04-撰写/projects/${String(matterId)}/${String(this.projectId)}/figure-sources/${String(figureId)}`
     await this.patentCase.materializeCaseRevision(started.context, this.workspaceRoot, {
       resourceId: prepared.artifact.resourceId,
       revisionId: prepared.artifact.revisionId,
       relativePath: `${base}/${String(prepared.artifact.revisionId)}.drawing-artifact.json`,
-    })
+    }, MANAGED_CASE_READ_OPTIONS)
     if (signal?.aborted === true) throw aborted()
     await this.patentCase.materializeCaseRevision(started.context, this.workspaceRoot, {
       resourceId: prepared.svg.resourceId,
       revisionId: prepared.svg.revisionId,
       relativePath: `${base}/${String(prepared.svg.revisionId)}.svg`,
-    })
+    }, MANAGED_CASE_READ_OPTIONS)
   }
 
   private async beginCommitOperation(request: OperationStartRequest): Promise<{ readonly context: OperationContext }> {
@@ -727,58 +729,43 @@ export class ManagedWorkbenchRevisionWriter {
   private async writeResourceRevision(
     host: CaseHostWriter,
     context: OperationContext,
-    input: {
-      readonly createdAt: string
-      readonly resourceId: ResourceId
-      readonly revisionId: RevisionId
-      readonly domainType: string | undefined
-      readonly mediaType: string
-      readonly bytes: Uint8Array
-      readonly parentRevisionIds: readonly RevisionId[]
-    },
+    write: ManagedFigureResourceWrite,
   ): Promise<void> {
-    if (input.domainType !== undefined) {
-      await host.putCaseRecord(context, this.workspaceRoot, {
-        schemaVersion: 1,
-        kind: 'case.resource',
-        createdAt: input.createdAt,
-        producer: this.producerRecord(context),
-        body: {
-          resourceId: input.resourceId,
-          scope: 'shared',
-          domainType: input.domainType,
-          operationId: context.operationId,
-        },
-      })
-    }
-    const object = await host.putCaseObject(context, this.workspaceRoot, input.bytes)
-    await host.putCaseRecord(context, this.workspaceRoot, {
-      schemaVersion: 1,
-      kind: 'case.revision',
-      createdAt: input.createdAt,
+    await writeManagedFigureResource({
+      host,
+      context,
+      workspaceRoot: this.workspaceRoot,
       producer: this.producerRecord(context),
-      body: {
-        revisionId: input.revisionId,
-        resourceId: input.resourceId,
-        parentRevisionIds: [...input.parentRevisionIds],
-        snapshotDigest: object.digest,
-        mediaType: input.mediaType,
-        byteLength: input.bytes.byteLength,
-        domainRecordIds: [],
-      },
+      projectId: this.projectId,
+      write,
     })
+  }
+
+  private revisionScope(caseId: CaseId | string): ManagedRevisionScope | undefined {
+    return this.projectId === undefined
+      ? undefined
+      : { matterId: this.matterIdOf(caseId), projectId: this.projectId }
+  }
+
+  private scopeFields(caseId: CaseId | string): { readonly scope?: ManagedRevisionScope } {
+    const scope = this.revisionScope(caseId)
+    return scope === undefined ? {} : { scope }
   }
 
   private matterIdOf(caseId: CaseId | string): MatterId {
     return brandString<MatterId>(String(caseId))
   }
 
+  private projection(matterId: MatterId) {
+    return this.patentCase.readCaseProjection(this.workspaceRoot, matterId, MANAGED_CASE_READ_OPTIONS)
+  }
+
+  private async objectBytes(matterId: MatterId, digest: Digest): Promise<Uint8Array> {
+    return (await this.patentCase.readCaseObject(this.workspaceRoot, matterId, digest, MANAGED_CASE_READ_OPTIONS)).bytes
+  }
+
   private async artifactDigestOf(matterId: MatterId, artifact: StoredArtifactBody): Promise<string> {
-    const bytes = (await this.patentCase.readCaseObject(
-      this.workspaceRoot,
-      matterId,
-      artifact.contentDigest,
-    )).bytes
+    const bytes = await this.objectBytes(matterId, artifact.contentDigest)
     return parseDrawingArtifactJson(decoder.decode(bytes)).digests.artifactDigest
   }
 

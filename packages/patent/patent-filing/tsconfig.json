@@ -30,13 +30,10 @@
       "path": "../../util/values"
     },
     {
+      "path": "../../util/brand"
+    },
+    {
       "path": "../patent-core"
-    },
-    {
-      "path": "../patent-case"
-    },
-    {
-      "path": "../patent-case-tools"
     }
   ]
 }

@@ -182,6 +182,9 @@ export function createMemoryFigurePort(
             restrictionGeneration: context.restrictionGeneration,
           }
         },
+        async putOperationEvidence(name, text) {
+          return store.putContentAddressed(name, text)
+        },
         async registerCandidate(options = {}) {
           candidateCalls.push(options)
           return {

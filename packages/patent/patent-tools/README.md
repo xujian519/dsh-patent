@@ -36,6 +36,8 @@ Function plugin porting the Sati patent-domain tool set into the DeepSeek Harnes
 | `claim_chart_build` | drafting | `@deepseek-ai/dsh-patent-core` claim-chart atom + ModelPort; `mode: infringement` adds a deterministic conclusion (per accused product all-elements coverage, equivalence contradictions, and a risk level once `risk` supplies the defense and remedy facts) |
 | `parse_office_action` | analysis | deterministic `@deepseek-ai/dsh-patent-core` office-action parser (rejection types, cited references with relevance, affected claims, examiner arguments) |
 | `triz_contradiction_analysis` | analysis | `@deepseek-ai/dsh-patent-core` TRIZ engine (contradiction assembly + contradiction-matrix lookup over `@deepseek-ai/dsh-methodology`) + ModelPort for recognition; the inventor-side solution directions, the `pending-inventor-confirmation` PFIE candidate units folded from them, and the disclosure parameter gaps |
+| `pfie_relation_review` | analysis | Enabled by `pfieRelationReviewEnabled`; read-only review of insight-to-solution, solution-to-problem, and solution-to-effect relations, with program checks for verdicts, source quotes, and PFIE version; it never modifies the fact layer or triggers a rewind |
+| `pfie_core_summary` | analysis | Enabled by `pfieCoreSummaryEnabled`; one read-only derived summary for each top-level PFIE root, with multiple roots kept separate and no synthetic global T0 |
 | `draft_claims` | drafting | deterministic |
 | `draft_specification` | drafting | deterministic |
 | `validate_specification` | quality | deterministic |
@@ -120,6 +122,8 @@ Schemastery configuration, every field optional.
 | `maxTokens` | number | — | Optional output token cap for the LLM-consuming tools; omitted leaves the provider default. |
 | `workflowStageBudget` | number | `29` | Maximum stages one built-in workflow manifest may declare; plugin load fails above it. The disclosure chain now has 30 stages, so a deployment running it sets `32`; the shipped patent preset does. |
 | `workflowLlmStageBudget` | number | `14` | Maximum model-calling stages one built-in workflow manifest may declare. Stages without an atom and atoms whose contract sets `usesModel` count; plugin load fails above it. |
+| `pfieRelationReviewEnabled` | boolean | `false` | Register the opt-in `pfie_relation_review` tool. When false, the default tool surface and disclosure workflow stay unchanged. |
+| `pfieCoreSummaryEnabled` | boolean | `false` | Register the opt-in `pfie_core_summary` tool. Its derived summaries never enter the default workflow or claim strategy. |
 | `figureConsistencyEnabled` | boolean | `true` | Run the deterministic `figure-consistency` stage in the disclosure and patentability chains. `false` keeps the stage but writes a not-applicable report, so `legal-gaps` reports `not-applicable` rather than a pass. |
 | `maxSearchRounds` | number (1–10) | `1` | Hard cap on rounds inside the `search` atom, including the first. The atom stops as soon as the coverage threshold is met, so this is a cap rather than a fixed count; `1` keeps the single-call behavior. |
 | `coverageThreshold` | number (0–4) | `0` | Number of search-coverage dimensions (keyword-family / source-diversity / time-spread / assignee) that must be satisfied before `search` stops. `0` disables both coverage assessment and multi-round search. A miss is reported as a warn-level `legal-gaps` item, never a delivery block. |

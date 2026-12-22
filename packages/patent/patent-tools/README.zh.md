@@ -37,6 +37,8 @@ kind: "package-reference"
 | `claim_chart_build` | 撰写 | `@deepseek-ai/dsh-patent-core` claim-chart 原子 + ModelPort；`mode: infringement` 另给确定性结论（逐被控产品全面覆盖、等同矛盾；`risk` 给出抗辩与补救事实时给出风险等级） |
 | `parse_office_action` | 分析 | 确定性 `@deepseek-ai/dsh-patent-core` 通知书解析器（驳回类型、引用文献与相关性、涉及权项、审查员论点） |
 | `triz_contradiction_analysis` | 分析 | `@deepseek-ai/dsh-patent-core` TRIZ 引擎（矛盾组装 + 经 `@deepseek-ai/dsh-methodology` 的矛盾矩阵落格）+ ModelPort 负责识别；产出发明人侧的方案方向、由其折出的 `pending-inventor-confirmation` 候选 PFIE 单元，以及交底书参数缺口 |
+| `pfie_relation_review` | 分析 | 按 `pfieRelationReviewEnabled` 开启；只读审查 Insight→方案、方案→问题、方案→效果三类语义关系，程序校验状态、原文引用与 PFIE 版本，不修改事实层或触发回退 |
+| `pfie_core_summary` | 分析 | 按 `pfieCoreSummaryEnabled` 开启；为每个顶层 PFIE 根生成只读派生摘要，多根分别处理，不制造全局 T0 |
 | `draft_claims` | 撰写 | 确定性 |
 | `draft_specification` | 撰写 | 确定性 |
 | `validate_specification` | 质量 | 确定性 |
@@ -122,6 +124,8 @@ Schemastery 配置，所有字段可选。
 | `maxTokens` | number | — | LLM 消费工具的输出 token 上限（可选）；省略时用 provider 默认值。 |
 | `workflowStageBudget` | number | `29` | 单个内置工作流 manifest 允许声明的最大阶段数；超过即插件加载失败。披露链现有 30 个阶段，运行该链的部署把它设为 `32`；随包专利 preset 已配置。 |
 | `workflowLlmStageBudget` | number | `14` | 单个内置工作流 manifest 允许声明的最大模型调用阶段数：未声明 atom 的阶段与契约标记 `usesModel` 的原子计入；超过即插件加载失败。 |
+| `pfieRelationReviewEnabled` | boolean | `false` | 注册按需的 `pfie_relation_review` 工具。关闭时默认工具面和披露工作流不变。 |
+| `pfieCoreSummaryEnabled` | boolean | `false` | 注册按需的 `pfie_core_summary` 工具。摘要只读，不进入默认工作流或权项策略。 |
 | `figureConsistencyEnabled` | boolean | `true` | 是否在披露链与可专利性链运行确定性的 `figure-consistency` 阶段。设为 `false` 时阶段仍运行，但只写不适用报告，`legal-gaps` 记为 `not-applicable` 而不是通过。 |
 | `maxSearchRounds` | number（1–10） | `1` | `search` 原子内部的轮次硬上限（含首轮）。达到覆盖度门槛即提前停止，因此它是上限而非常规轮数；`1` 保持单次检索行为。 |
 | `coverageThreshold` | number（0–4） | `0` | `search` 停止前必须满足的覆盖维度数（关键词族 / 来源多样性 / 时间跨度 / 申请人）。`0` 同时关闭覆盖度判定与多轮检索。未达标只作为 `legal-gaps` 的 warn 项报告，不阻断交付。 |

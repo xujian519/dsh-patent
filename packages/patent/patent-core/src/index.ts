@@ -207,6 +207,11 @@ export {
 // instead of re-deriving them.
 export { callLlm, parseLlmJson, requireLlm } from './atoms/handlers/builtin/llm.ts'
 
+// PFIE sidecar model requests consumed by the optional patent-tools review tools.
+export { parsePfeTriples } from './pfie/model.ts'
+export { requestPfeRelationReview } from './pfie/relation-review.ts'
+export { requestPfeCoreViews } from './pfie/core-views.ts'
+
 // Claim-chart engine (element validation / mapping / gap / pin-cite / store).
 export type {
   InvalidityConclusion,

@@ -53,6 +53,8 @@ import { createPatentEvalTool } from './tool/patent-eval.ts'
 import { createPatentAnalysisReportTool } from './tool/patent-analysis-report.ts'
 import { createClaimChartBuildTool } from './tool/claim-chart-build.ts'
 import { createTrizContradictionAnalysisTool } from './tool/triz-contradiction-analysis.ts'
+import { createPfieRelationReviewTool } from './tool/pfie-relation-review.ts'
+import { createPfieCoreSummaryTool } from './tool/pfie-core-summary.ts'
 import { createParseOfficeActionTool } from './tool/parse-office-action.ts'
 import { createDraftClaimsTool } from './tool/draft-claims.ts'
 import { createDraftSpecificationTool } from './tool/draft-specification.ts'
@@ -666,6 +668,13 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     ...defined('cwd', wiring.config.workbenchCaseRoot),
   }))
   wiring.ctx.tools.register(createTrizContradictionAnalysisTool({ model: wiring.model }))
+  // PFIE 旁路能力默认关闭；显式开启后才进入模型可见工具面，不改变默认 manifest。
+  if (wiring.config.pfieRelationReviewEnabled === true) {
+    wiring.ctx.tools.register(createPfieRelationReviewTool({ model: wiring.model }))
+  }
+  if (wiring.config.pfieCoreSummaryEnabled === true) {
+    wiring.ctx.tools.register(createPfieCoreSummaryTool({ model: wiring.model }))
+  }
   // ctx.jobs backs `run_in_background`: read lazily, because the job registry
   // may load after this plugin; absent means the tool fails loud on that flag.
   // 图模式的规则门评估器在组合点注入：规则语料随 patent-rule 发布，

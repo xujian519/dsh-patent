@@ -1,0 +1,153 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createPfieCoreSummaryTool } from '../src/tool/pfie-core-summary.ts'
+import { createPfieRelationReviewTool } from '../src/tool/pfie-relation-review.ts'
+import { Config } from '../src/config.ts'
+import { disposeTrackedContexts, trackContext } from './context-lifecycle.ts'
+
+afterEach(disposeTrackedContexts)
+
+const signal = new AbortController().signal
+const SOURCE = [
+  '现有换热夹套受空间限制，换热效率不足。',
+  '本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。',
+  '螺旋路径增加了有限空间内的有效换热行程，从而提高换热效率。',
+].join('\n')
+const TRIPLES = [{
+  id: 'T1',
+  problem: '有限空间内换热效率不足',
+  insight: '用螺旋路径组织换热介质流动',
+  features: ['夹套内设置螺旋形通道'],
+  effects: ['提高有限空间内的换热效率'],
+}]
+
+function jsonModel(json: string, prompts: string[] = []): PatentModelPort {
+  return {
+    async *stream(request) {
+      prompts.push(request.messages.map(message => message.content).join('\n'))
+      yield { type: 'delta', text: json }
+      yield { type: 'done' }
+    },
+  }
+}
+
+async function ctxWith(tool: ToolDefinition): Promise<Context> {
+  const ctx = trackContext(new Context())
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
+  ctx.tools.register(tool)
+  return ctx
+}
+
+function execute(ctx: Context, name: string, args: unknown, label: string) {
+  return executeToolFixture(ctx, { signal, callId: ToolCallId(label), name, arguments: args })
+}
+
+function text(result: { content: { type: string; text?: string }[] }): string {
+  return result.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
+}
+
+describe('pfie_relation_review', () => {
+  it('两个 PFIE 旁路工具默认关闭，显式配置后才注册', () => {
+    expect(Config({}).pfieRelationReviewEnabled).toBe(false)
+    expect(Config({}).pfieCoreSummaryEnabled).toBe(false)
+    expect(Config({ pfieRelationReviewEnabled: true, pfieCoreSummaryEnabled: true })).toMatchObject({
+      pfieRelationReviewEnabled: true,
+      pfieCoreSummaryEnabled: true,
+    })
+  })
+
+  it('返回带版本、覆盖与原文支持的只读判断', async () => {
+    const prompts: string[] = []
+    const model = jsonModel(JSON.stringify({
+      findings: [
+        {
+          unit_id: 'T1',
+          relation: 'insight-realizes-solution',
+          verdict: 'supported',
+          reason: '螺旋路径由螺旋形通道实现。',
+          support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+        },
+        {
+          unit_id: 'T1',
+          relation: 'solution-addresses-problem',
+          verdict: 'uncertain',
+          reason: '材料没有直接说明空间限制与该结构之间的定量关系。',
+          support: [],
+        },
+        {
+          unit_id: 'T1',
+          relation: 'solution-produces-effect',
+          verdict: 'supported',
+          reason: '螺旋路径延长有效行程。',
+          support: ['螺旋路径增加了有限空间内的有效换热行程，从而提高换热效率。'],
+        },
+      ],
+    }), prompts)
+    const ctx = await ctxWith(createPfieRelationReviewTool({ model }))
+    const result = await execute(ctx, 'pfie_relation_review', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-relations')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(prompts[0]).toContain('一个 PFIE 节点的 features 数组整体表示 Solution')
+    expect(prompts[0]).toContain('T1')
+    expect(text(result)).toContain('请求 1/1 个节点，完整审查 1 个')
+    expect(text(result)).toContain('solution-addresses-problem · uncertain')
+    const value = (result as { value?: { schema_version?: number; coverage?: { reviewedUnits?: number } } }).value
+    expect(value?.schema_version).toBe(1)
+    expect(value?.coverage?.reviewedUnits).toBe(1)
+  })
+
+  it('非法 PFIE 输入在调用模型前失败', async () => {
+    const prompts: string[] = []
+    const ctx = await ctxWith(createPfieRelationReviewTool({ model: jsonModel('{}', prompts) }))
+    const result = await execute(ctx, 'pfie_relation_review', {
+      text: SOURCE,
+      pfe_triples: [{ id: 'T1', problem: '问题', features: 'not-an-array', effects: [] }],
+    }, 'pfie-bad-input')
+    expect(result.isError).toBe(true)
+    expect(prompts).toHaveLength(0)
+  })
+})
+
+describe('pfie_core_summary', () => {
+  it('每个根一份摘要，并由程序绑定 PFIE 版本', async () => {
+    const model = jsonModel(JSON.stringify({
+      cores: [{
+        root_id: 'T1',
+        core_problem: '有限空间内换热效率不足',
+        core_insight: '用螺旋路径组织流动',
+        core_solution: '在夹套内设置螺旋形通道',
+        core_effect: '提高换热效率',
+        support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+      }],
+    }))
+    const ctx = await ctxWith(createPfieCoreSummaryTool({ model }))
+    const result = await execute(ctx, 'pfie_core_summary', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-core')
+
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected success')
+    expect(text(result)).toContain('1 个顶层构思')
+    expect(text(result)).toContain('来源节点：T1')
+    const value = (result as { value?: { views?: Array<{ pfeDigest?: string }> } }).value
+    expect(value?.views?.[0]?.pfeDigest).toMatch(/^[0-9a-f]{64}$/)
+  })
+})

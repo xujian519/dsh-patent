@@ -30,14 +30,14 @@ Shipped-index asset format for the patent and legal domains: the YAML mapping st
 
 Each reader either returns the value the asset declared or refuses the file with a message naming the field: `parseYamlMapping(source, label, fail)` for the root mapping, `readString`, `readOptionalString`, `readOptionalDate` (`YYYY-MM-DD`), `readCount` (a positive integer), `readOptionalCount`, `readOptionalBoolean`, `readEnum` (a closed set), and `readMapping`.
 
-`readOptional*` returns null for an absent field rather than a default, so a caller keeps the three states apart: absent, present-and-empty, and present. An amount or an article number that nobody has transcribed stays absent until someone records it.
+`readOptional*` returns null for an absent or null field rather than a default, and a present value must be non-empty: an empty string is rejected, not read as absent. An amount or an article number that nobody has transcribed stays absent until someone records it.
 
 `readEntryTopics` returns each topic keyword trimmed. A topic is matched against a proposition as written, so `[" 新颖性 "]` would never match; the keyword itself keeps its spelling.
 
 <a id="recorded-source"></a>
 ## Recorded source
 
-`readRecordedSource(entry, fail, where?)` reads the two fields every entry of a shipped index carries beside its content: `sourceDoc` (the official document the value came from) and `verifiedOn` (the date a person checked it against that document). Both are null until someone transcribes the entry, which is what lets a consumer tell a transcribed value from a remembered one. A `verifiedOn` without a `sourceDoc` fails the load, because the date would claim a check against a document the entry does not name; a `sourceDoc` without `verifiedOn` stays allowed, so an entry can name its document before anyone checks the value. An index may add fields of its own beside them — `@deepseek-ai/dsh-patent-fees` adds `effectiveFrom`.
+`readRecordedSource(entry, fail, where?)` reads the two fields every entry of a shipped index carries beside its content: `sourceDoc` (the official document the value came from) and `verifiedOn` (the date a person checked it against that document). Both are null until someone transcribes the entry, which is what lets a consumer tell a transcribed value from a remembered one. A `verifiedOn` without a `sourceDoc` fails the load, because the date would claim a check against a document the entry does not name; a `sourceDoc` without `verifiedOn` stays allowed, so an entry can name its document before anyone checks the value. `readArticleEntries(entries, fail)` reads the article list, rejecting duplicate article numbers, blank topic lists, and a text/source mismatch; `checkRecordedSource(text, source, fail, where)` applies that pairing check to an already-read entry. An index may add fields of its own beside them — `@deepseek-ai/dsh-patent-fees` adds `effectiveFrom`.
 
 <a id="error-contract"></a>
 ## Error contract

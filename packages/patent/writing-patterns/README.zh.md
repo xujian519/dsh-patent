@@ -37,7 +37,7 @@ query_writing_patterns 返回适配某个撰写或审查意见答复场景的撰
 
 加载 fail-loud。`loadPatternStore()` 读取随包目录，`loadPatternStore(patternDir)` 读取显式目录（相对路径按工作目录解析）；目录不可读、目录下没有模式文件、YAML 语法错误、id 重复，或字段缺失、类型错误、超出范围、无法识别，一律抛出 `PatternAssetError` 并点名文件、字段路径与可用字段。类目不在已知九类之内同样如此，因为工具的类目枚举永远选不到这样的模式。`quality` 缺失或为零时取移植的默认值 0.8。
 
-库 API 直接导出这些部件：`PatternStore`（`size`、`get`、`all`、`byCategory`、`search`、`match`）、`loadPatternCorpus`、`parsePatternFile`、`patternKeywords`、`compileWritingSkills`、`compileWritingPatternIndex`、`escapeXmlText` 与 `PATTERN_FILE_SUFFIXES`。`compileWritingSkills` 输出工具结果携带的 `<writing_skills>` 块，`compileWritingPatternIndex` 输出提示词 section 携带的紧凑 `<pattern_index>`；两者都是模式的纯函数，故调用方可对注入文本做断言。插件挂载还会提供 `writingPatterns` 服务（`patternsForStage`、`compiledForStage`、`stageIds`），按下文阶段映射解析。
+库 API 直接导出这些部件：`PatternStore`（`size`、`get`、`all`、`byCategory`、`search`、`match`）、`loadPatternStore`、`loadPatternCorpus`、`parsePatternFile`、`patternDir`、`patternKeywords`、`compileWritingSkills`、`compileWritingPatternIndex`、`escapeXmlText` 与 `PATTERN_FILE_SUFFIXES`；另导出 `renderWritingSkillsSection`、`WRITING_PATTERNS_PROMPT_TEXT`、`WRITING_PATTERNS_SECTION_NAME`、`createQueryWritingPatternsTool`、`renderQueryWritingPatterns`、`PATTERN_CATEGORIES`、`PATTERN_CATEGORY_LABELS`、`isPatternCategory`、`DEFAULT_PATTERN_QUALITY`、`PatternAssetError` 与 `WritingPatternError`。`compileWritingSkills` 输出工具结果携带的 `<writing_skills>` 块，`compileWritingPatternIndex` 输出提示词 section 携带的紧凑 `<pattern_index>`；两者都是模式的纯函数，故调用方可对注入文本做断言。插件挂载还会提供 `writingPatterns` 服务（`patternsForStage`、`compiledForStage`、`stageIds`），按下文阶段映射解析。
 
 <a id="configuration"></a>
 ## 配置
@@ -85,7 +85,7 @@ Call query_writing_patterns with the case category, the case features, or search
 
 #### Token 影响
 
-每次请求承担两行指令的固定成本，加上注入类目的紧凑索引，该索引仅在压缩前重复占用上下文；`sectionCategories` 为空时只剩一行空索引提示并指向工具，`registerSection: false` 则整个 section 消失。随包语料下索引为 2,467 字符，而把原先十条模式全量编译为 17,461 字符。
+每次请求承担两行指令的固定成本，加上注入类目的紧凑索引，该索引仅在压缩前重复占用上下文；`sectionCategories` 为空时只剩一行空索引提示并指向工具，`registerSection: false` 则整个 section 消失。随包语料下索引为 2,467 字符，而把十条种子模式全量编译为 12,528 字符。
 
 #### KV Cache 影响
 

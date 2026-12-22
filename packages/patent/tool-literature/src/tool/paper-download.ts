@@ -50,7 +50,7 @@ export type PaperDownloadInput = {
   db: string
   /** Paper id from a paper_search hit. */
   id: string
-  /** Direct PDF link override (skips the connector's pdf_url resolution). */
+  /** Direct PDF link override; skips the connector's pdf_url resolution, but db and id are still required. */
   pdfUrl?: string
   /** Output directory (absolute or relative to cwd); default <cwd>/论文原文/YYYY-MM-DD. */
   outputDir?: string
@@ -412,7 +412,7 @@ export function createPaperDownloadTool(deps: PaperDownloadDeps): ToolDefinition
     parameters: {
       db: { type: 'string', required: true, description: 'Database id (from paper_list_sources)' },
       id: { type: 'string', required: true, description: 'Paper id from a paper_search hit' },
-      pdfUrl: { type: 'string', description: 'Direct PDF link override (skips connector resolution)' },
+      pdfUrl: { type: 'string', description: 'Direct PDF link override; skips connector pdf_url resolution (db and id still required)' },
       outputDir: { type: 'string', description: 'Output directory; default <cwd>/论文原文/YYYY-MM-DD' },
       timeoutMs: { type: 'number', description: 'Whole-call timeout (ms); default 60000, max 300000' },
     },

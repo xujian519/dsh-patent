@@ -22,6 +22,7 @@ function reportedYears(report: DeadlineReport): number[] {
 }
 
 describe('the fee index and the deadline set agree on annual fees', () => {
+  const table = loadFeeTable()
   const report = evaluateDeadlines(query({ authorizationPublicationDate: parseCalendarDate('2022-03-04') }), OPTIONS)
 
   it('asks for at least one year, so the comparison is not vacuous', () => {
@@ -30,7 +31,7 @@ describe('the fee index and the deadline set agree on annual fees', () => {
 
   it('prices exactly the years the deadline report asks for, one line each', () => {
     const years = reportedYears(report)
-    const priced = computeFees(loadFeeTable(), {
+    const priced = computeFees(table, {
       patentType: 'invention',
       triggers: ['annual-fee'],
       annuityYears: years,
@@ -46,7 +47,7 @@ describe('the fee index and the deadline set agree on annual fees', () => {
     // fee line and its surcharge line, the window coming from the deadline side and the
     // amount from the fee side.
     for (const year of reportedYears(report)) {
-      const priced = computeFees(loadFeeTable(), {
+      const priced = computeFees(table, {
         patentType: 'invention',
         triggers: ['annual-fee'],
         annuityYears: [year],
@@ -67,7 +68,7 @@ describe('the fee index and the deadline set agree on annual fees', () => {
       const lateMonths = entry.lateMonths
       if (lateMonths === undefined) continue
       const year = Number(/^annual-fee-(\d+)$/.exec(entry.id)?.[1])
-      const priced = computeFees(loadFeeTable(), {
+      const priced = computeFees(table, {
         patentType: 'invention',
         triggers: ['annual-fee'],
         annuityYears: [year],
@@ -83,7 +84,7 @@ describe('the fee index and the deadline set agree on annual fees', () => {
   it('refuses on both sides when the granted year is unknown', () => {
     const ungranted = evaluateDeadlines(query(), OPTIONS)
     expect(ungranted.pending.map(entry => entry.id)).toContain('annual-fee')
-    const priced = computeFees(loadFeeTable(), {
+    const priced = computeFees(table, {
       patentType: 'invention',
       triggers: ['annual-fee'],
     }, { policy: DEFAULT_FEE_POLICY })

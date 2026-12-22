@@ -10,7 +10,7 @@
  */
 
 import type { AssetFail } from './errors.ts'
-import { readMapping, readOptionalCount, readOptionalString } from './fields.ts'
+import { readCount, readMapping, readOptionalCount, readOptionalString } from './fields.ts'
 import { readRecordedSource, type RecordedSource } from './source.ts'
 
 /** One indexed article, with its topics and transcription record. */
@@ -35,12 +35,7 @@ function readParagraphs(value: unknown, fail: AssetFail, article: number): { par
   if (!Array.isArray(value) || value.length === 0) {
     throw fail(`第${article}条的 paragraphs 必须是 null 或非空数组`)
   }
-  const paragraphs = value.map((item) => {
-    if (typeof item !== 'number' || !Number.isInteger(item) || item < 1) {
-      throw fail(`第${article}条的 paragraphs 只能是正整数`)
-    }
-    return item
-  })
+  const paragraphs = value.map(item => readCount(item, `第${article}条的 paragraphs`, fail))
   if (new Set(paragraphs).size !== paragraphs.length) {
     throw fail(`第${article}条的 paragraphs 有重复款号`)
   }
@@ -110,7 +105,7 @@ export function readArticleEntries(value: unknown, fail: AssetFail): IndexedArti
   return value.map((item) => {
     const entry = readMapping(item, 'articles 的每一项', fail)
     const article = readOptionalCount(entry, 'article', fail)
-    if (article === null) throw fail('article 必须是正整数')
+    if (article === null) throw fail('字段 article 必须是正整数')
     if (seen.has(article)) throw fail(`article 重复：${article}`)
     seen.add(article)
     const text = readOptionalString(entry, 'text', fail)

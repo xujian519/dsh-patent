@@ -19,7 +19,6 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 // the cordis.yml specifier to the plugin module handed to it below.
 import * as WritingPatterns from '../src/index.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 
 let root: string | undefined
 let context: Context | undefined
@@ -55,7 +54,6 @@ async function boot(configLines: readonly string[]): Promise<Context> {
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
     ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
-    ['@deepseek-ai/dsh-tool-registry-native', NativeToolExecutor],
     ['@deepseek-ai/dsh-writing-patterns', WritingPatterns],
   ])
   ctx.loader.internal = {

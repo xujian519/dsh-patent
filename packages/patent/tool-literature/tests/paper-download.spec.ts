@@ -8,7 +8,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { BrowserUseExtractor, type ScriptRun } from '@deepseek-ai/dsh-browser-backend'
+import { EgoExtractor, type ScriptRun } from '@deepseek-ai/dsh-browser-backend'
 import type { Connector } from '../src/protocol/types.ts'
 import { ConnectorRegistry } from '../src/runtime/connector-registry.ts'
 import { createPaperDownloadTool } from '../src/tool/paper-download.ts'
@@ -43,8 +43,8 @@ function registryWith(record: unknown): ConnectorRegistry {
   return registry
 }
 
-function extractorWith(run: ScriptRun): BrowserUseExtractor {
-  return new BrowserUseExtractor({ run })
+function extractorWith(run: ScriptRun): EgoExtractor {
+  return new EgoExtractor({ run })
 }
 
 /**
@@ -62,7 +62,7 @@ function onAbort(signal: AbortSignal | null | undefined, handler: () => void): v
 type ExecuteToolDeps = {
   registry: ConnectorRegistry
   fetchImpl?: typeof fetch
-  extractor?: BrowserUseExtractor
+  extractor?: EgoExtractor
   cwd?: string
   /** Override output-directory resolution (used to abort mid-call in cancellation tests). */
   resolveOutputDir?: (outputDir: string | undefined, cwd: string) => string
@@ -139,7 +139,7 @@ describe('paper_download', () => {
         {
           registry: registryWith({ extra: { pdf_url: 'https://pdf.example/w123.pdf' }, url: 'https://api.openalex.org/works/W123' }),
           fetchImpl,
-          extractor: extractorWith(async () => ({ exitCode: 0, stdout: 'BU_EXTRACT:https://cdn.example/w123.pdf\n', stderr: '', timedOut: false })),
+          extractor: extractorWith(async () => ({ exitCode: 0, stdout: 'EGO_EXTRACT:https://cdn.example/w123.pdf\n', stderr: '', timedOut: false })),
         },
       )
       expect(result.isError).toBe(false)
@@ -161,7 +161,7 @@ describe('paper_download', () => {
         {
           registry: registryWith({ extra: { pdf_url: 'https://pdf.example/w123.pdf' }, url: 'https://page.example/x' }),
           fetchImpl: failingFetch(403),
-          extractor: extractorWith(async () => ({ exitCode: 0, stdout: 'BU_EXTRACT:\n', stderr: '', timedOut: false })),
+          extractor: extractorWith(async () => ({ exitCode: 0, stdout: 'EGO_EXTRACT:\n', stderr: '', timedOut: false })),
         },
       )
       expect(result.isError).toBe(false)
@@ -315,7 +315,7 @@ describe('paper_download', () => {
           fetchImpl: pdfFetch(),
           extractor: extractorWith(async (input) => {
             script = input
-            return { exitCode: 0, stdout: 'BU_EXTRACT:https://cdn.example/w123.pdf\n', stderr: '', timedOut: false }
+            return { exitCode: 0, stdout: 'EGO_EXTRACT:https://cdn.example/w123.pdf\n', stderr: '', timedOut: false }
           }),
         },
       )
@@ -414,22 +414,29 @@ describe('paper_download', () => {
   it('rejects an unknown db', async () => {
     const result = await executeTool({ db: 'nope', id: 'W123' }, { registry: registryWith({}) })
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'LiteratureToolError', code: 'invalid_tool_input' })
+    expect(result.error?.message).toBe('No database "nope". Available: fake. Use paper_list_sources.')
   })
 
   it('rejects an empty db or id', async () => {
     const result = await executeTool({ db: ' ', id: 'W123' }, { registry: registryWith({}) })
     expect(result.isError).toBe(true)
+    expect(result.error?.message).toBe('db and id must be non-empty.')
     const emptyId = await executeTool({ db: 'fake', id: '' }, { registry: registryWith({}) })
     expect(emptyId.isError).toBe(true)
+    expect(emptyId.error?.message).toBe('db and id must be non-empty.')
   })
 
   it('rejects an out-of-range timeoutMs', async () => {
     const result = await executeTool({ db: 'fake', id: 'W123', timeoutMs: 0 }, { registry: registryWith({}) })
     expect(result.isError).toBe(true)
+    expect(result.error?.message).toBe('timeoutMs must be an integer between 1 and 300000')
     const tooBig = await executeTool({ db: 'fake', id: 'W123', timeoutMs: 300001 }, { registry: registryWith({}) })
     expect(tooBig.isError).toBe(true)
+    expect(tooBig.error?.message).toBe('timeoutMs must be an integer between 1 and 300000')
     const fractional = await executeTool({ db: 'fake', id: 'W123', timeoutMs: 1.5 }, { registry: registryWith({}) })
     expect(fractional.isError).toBe(true)
+    expect(fractional.error?.message).toBe('timeoutMs must be an integer between 1 and 300000')
   })
 
   it('rejects an HTML shell page from the direct link', async () => {
@@ -675,7 +682,7 @@ describe('paper_download', () => {
       if (result.isError) throw new Error('expected success')
       const value = result.value as { result: { status: string; error?: string } }
       expect(value.result.status).toBe('failed')
-      expect(value.result.error).toContain('browser extraction failed: browser-use exited 1: boom')
+      expect(value.result.error).toContain('browser extraction failed: ego-browser exited 1: boom')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -689,7 +696,7 @@ describe('paper_download', () => {
         {
           registry: registryWith({ extra: { pdf_url: 'https://pdf.example/w123.pdf' }, url: 'https://page.example/x' }),
           fetchImpl: failingFetch(403),
-          extractor: extractorWith(async () => ({ exitCode: 0, stdout: 'BU_EXTRACT:https://cdn.example/w123.pdf\n', stderr: '', timedOut: false })),
+          extractor: extractorWith(async () => ({ exitCode: 0, stdout: 'EGO_EXTRACT:https://cdn.example/w123.pdf\n', stderr: '', timedOut: false })),
         },
       )
       expect(result.isError).toBe(false)
@@ -737,6 +744,7 @@ describe('paper_download', () => {
     const empty = new ConnectorRegistry()
     const result = await executeTool({ db: 'nope', id: 'W123' }, { registry: empty })
     expect(result.isError).toBe(true)
+    expect(result.error?.message).toBe('No database "nope". Available: (none registered). Use paper_list_sources.')
   })
 
   it('treats a null content-type header as not-html', async () => {
@@ -1038,6 +1046,8 @@ describe('paper_download', () => {
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }), fetchImpl: pdfFetch(), cwd },
       )
       expect(result.isError).toBe(true)
+      expect(result.error?.info).toMatchObject({ name: 'LiteratureToolError', code: 'invalid_tool_input' })
+      expect(result.error?.message).toContain('输出目录 越出工作目录')
     } finally {
       await rm(cwd, { recursive: true, force: true })
     }

@@ -88,7 +88,7 @@ patent_fees 为一件案件计价：输入专利类型与本案所处的环节�
 <a id="configuration"></a>
 ## 配置
 
-Schemastery 配置；两个字段都有默认值。
+Schemastery 配置；`failOnUnverified` 有默认值，省略 `feeTablePath` 时回退到随包索引。
 
 | 键 | 类型 | 默认 | 含义 |
 | --- | --- | --- | --- |

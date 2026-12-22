@@ -101,7 +101,7 @@ export function loadFeeTable(tablePath?: string): FeeTable {
   try {
     source = readFileSync(path, 'utf8')
   } catch (error) {
-    throw new FeeTableError(`费用索引不可读：${path}（${(error as Error).message}）`, path)
+    throw new FeeTableError(`费用索引不可读：${path}（${error instanceof Error ? error.message : String(error)}）`, path)
   }
   return parseFeeTable(source, path)
 }

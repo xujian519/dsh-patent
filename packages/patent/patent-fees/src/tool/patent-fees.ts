@@ -16,6 +16,7 @@ import type { FeePolicy } from '../compute.ts'
 import { FEE_TRIGGERS, PATENT_TYPES, RECORD_CHANGE_TYPES } from '../fees.ts'
 import type {
   AmountStatus,
+  FeeBasis,
   FeeLine,
   FeeQuery,
   FeeTable,
@@ -49,7 +50,7 @@ export type FeeLineValue = {
   id: string
   name: string
   /** How the quantity is counted. */
-  basis: string
+  basis: FeeBasis
   quantity: number
   quantityBasis: string
   unitAmount?: string
@@ -341,8 +342,13 @@ const STATUS_LABELS: Record<AmountStatus, string> = {
   unrecorded: '金额未转录',
 }
 
+/** Report fields read by the renderers; the schema-derived value widens `basis` to string. */
+type RenderableFeeReport = Omit<PatentFeesOutput, 'lines'> & {
+  lines: readonly Omit<FeeLineValue, 'basis'>[]
+}
+
 /** Render the report: the priced items, what still has to be supplied, and the total. */
-function renderFeeReport(report: PatentFeesOutput): string {
+function renderFeeReport(report: RenderableFeeReport): string {
   const lines: string[] = [renderFeeTable(report)]
   lines.push('', renderTotal(report))
   if (report.reduction !== undefined) {
@@ -363,7 +369,7 @@ function renderFeeReport(report: PatentFeesOutput): string {
 }
 
 /** The priced items as a Markdown table. */
-function renderFeeTable(report: PatentFeesOutput): string {
+function renderFeeTable(report: RenderableFeeReport): string {
   if (report.lines.length === 0) {
     // 有待补输入时，空表是「还没法计价」，不是「没有匹配项」。
     if (report.pending.length > 0) {
@@ -389,7 +395,7 @@ function renderFeeTable(report: PatentFeesOutput): string {
 }
 
 /** The total line, stating the refusal when it applies. */
-function renderTotal(report: PatentFeesOutput): string {
+function renderTotal(report: RenderableFeeReport): string {
   const uncovered = report.total.uncoveredTriggers ?? []
   if (uncovered.length > 0) {
     return `**本次未给出合计**：索引未收录收费阶段 ${uncovered.join('、')}。未收录的阶段是未知，不是零；须先补录该阶段的费项再核价。`

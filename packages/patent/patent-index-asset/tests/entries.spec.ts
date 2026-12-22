@@ -1,23 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  IndexAssetError,
   checkRecordedSource,
   parseYamlMapping,
   readArticleEntries,
   readEntryTopics,
-  type AssetFail,
   type RecordedSource,
 } from '../src/index.ts'
-
-/** The error a fixture index raises, the way an index package binds its own. */
-class FixtureIndexError extends IndexAssetError {
-  constructor(message: string) {
-    super(message, 'fixture.yaml')
-    this.name = 'FixtureIndexError'
-  }
-}
-
-const fail: AssetFail = (message: string) => new FixtureIndexError(message)
+import { fail } from './fixture.ts'
 
 /** An article entry carrying only the fields every entry states. */
 function article(fields: Record<string, unknown>): Record<string, unknown> {
@@ -63,7 +52,7 @@ describe('reading the article list', () => {
   it.each([
     ['a mapping instead of a list', () => readArticleEntries({}, fail), /字段 articles 必须是数组/],
     ['a scalar entry', () => readArticleEntries([1], fail), /articles 的每一项 必须是映射/],
-    ['an entry without an article number', () => readArticleEntries([article({})], fail), /article 必须是正整数/],
+    ['an entry without an article number', () => readArticleEntries([article({})], fail), /字段 article 必须是正整数/],
     ['article 0', () => readArticleEntries([article({ article: 0 })], fail), /字段 article 必须是正整数/],
     ['a fractional article', () => readArticleEntries([article({ article: 22.5 })], fail), /字段 article 必须是正整数/],
     ['a textual article', () => readArticleEntries([article({ article: '22' })], fail), /字段 article 必须是正整数/],
@@ -90,9 +79,9 @@ describe('reading the paragraph list', () => {
   it.each([
     ['an empty list', [], /第22条的 paragraphs 必须是 null 或非空数组/],
     ['a scalar', '1,2', /第22条的 paragraphs 必须是 null 或非空数组/],
-    ['a zero paragraph', [0], /第22条的 paragraphs 只能是正整数/],
-    ['a fractional paragraph', [1.5], /第22条的 paragraphs 只能是正整数/],
-    ['a textual paragraph', ['1'], /第22条的 paragraphs 只能是正整数/],
+    ['a zero paragraph', [0], /第22条的 paragraphs 必须是正整数/],
+    ['a fractional paragraph', [1.5], /第22条的 paragraphs 必须是正整数/],
+    ['a textual paragraph', ['1'], /第22条的 paragraphs 必须是正整数/],
     ['a repeated paragraph', [1, 1, 2], /第22条的 paragraphs 有重复款号/],
   ])('rejects %s', (_case, paragraphs, message) => {
     expect(() => readArticleEntries([article({ article: 22, paragraphs })], fail)).toThrow(message)

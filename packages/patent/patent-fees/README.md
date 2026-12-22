@@ -88,7 +88,7 @@ No service is published: the index is a read-only asset and the tool is the in-p
 <a id="configuration"></a>
 ## Configuration
 
-Schemastery configuration; both fields have a default.
+Schemastery configuration; `failOnUnverified` has a default and an omitted `feeTablePath` falls back to the packaged index.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |

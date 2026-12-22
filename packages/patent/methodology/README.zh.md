@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="data-api"></a>
 ## 数据 API
 
-包重新导出基于随包资产的只读、无需密钥 API：`loadMatrix`、`lookupMatrixCell`、`loadPrinciples`、`loadSeparations`、`validateTrizAssets`、`ENGINEERING_PARAMS`、`paramLabel`、`principleById`、`principleNames` 与 `createTrizTool`。已加载的资产数组会被深度冻结。`lookupMatrixCell(improving, worsening)` 会对唯一一个重复源格去重，并对 1-39 之外的参数抛出 `invalid_parameter`。包内没有任何逻辑会把方法论匹配到任务并自动注入提示词。
+包重新导出基于随包资产的只读、无需密钥 API：`loadMatrix`、`lookupMatrixCell`、`loadPrinciples`、`loadSeparations`、`validateTrizAssets`、`ENGINEERING_PARAMS`、`paramLabel`、`principleById`、`principleNames` 与 `createTrizTool`。已加载的资产数组会被深度冻结。`lookupMatrixCell(improving, worsening)` 会对唯一一个重复源格去重，并对 1-39 之外的参数抛出 `invalid_parameter`。包内没有任何逻辑会把方法论匹配到任务；默认 `registerSection: true` 只注册下方所述的固定 `tool:triz` 提示词区段，从不根据任务生成提示词。
 
 <a id="configuration"></a>
 ## 配置

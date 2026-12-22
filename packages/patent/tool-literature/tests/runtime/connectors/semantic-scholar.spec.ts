@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSemanticScholarConnector } from '../../../src/runtime/connectors/semantic-scholar.ts'
 import { LiteratureHttpClient } from '../../../src/runtime/http.ts'
 import type { Connector } from '../../../src/protocol/types.ts'
+import { jsonResponse } from '../json-response.ts'
 
 /** Test injection: skip the keyless 1s per-host rate limit to keep the suite fast. */
 function makeConnector(fetchImpl: typeof fetch, options: { apiKey?: string } = {}): Connector {
@@ -23,10 +24,6 @@ const SEARCH_RESPONSE = {
       authors: [{ name: 'Ashish Vaswani' }, { name: 'Noam Shazeer' }],
     },
   ],
-}
-
-function jsonResponse(payload: unknown): Response {
-  return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } })
 }
 
 describe('semantic scholar connector', () => {

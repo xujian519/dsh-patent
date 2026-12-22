@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { projectToolSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
@@ -18,9 +17,7 @@ import {
   principleNames,
 } from '../src/index.ts'
 import { TRIZ_PROMPT_TEXT } from '../src/prompt.ts'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-
-const testToolSignal = new AbortController().signal
+import { execute, setupPlugin, text } from './support.ts'
 
 /**
  * One empty cell off the diagonal, scanned from the shipped matrix: the
@@ -39,26 +36,6 @@ function emptyOffDiagonalCell(): { improving: number; worsening: number } {
     }
   }
   throw new Error('the shipped matrix has no empty off-diagonal cell')
-}
-
-function text(result: { content: { type: string; text?: string }[] }): string {
-  return result.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
-}
-
-function execute(host: Context, name: string, args: unknown, callLabel: string) {
-  return executeToolFixture(host, { signal: testToolSignal, callId: ToolCallId(callLabel), name, arguments: args })
-}
-
-async function setupPlugin(config: Record<string, unknown> = {}): Promise<Context> {
-  const host = new Context()
-  await host.plugin(MemorySessionDataService)
-  await host.plugin(SessionProjectionRegistry)
-  await host.plugin(SystemPrompt)
-  await host.plugin(ToolRuntime)
-  await host.plugin(NativeToolRegistry)
-
-  await host.plugin(methodology, config)
-  return host
 }
 
 describe('TRIZ data access', () => {
@@ -378,7 +355,9 @@ describe('dsh-methodology plugin-registered triz tool', () => {
 
     const fiber = await host.plugin(methodology, {})
     expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(true)
+    expect((await host.systemPrompt.assemble()).sections.some(section => section.name === 'tool:triz')).toBe(true)
     await fiber.dispose()
     expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(false)
+    expect((await host.systemPrompt.assemble()).sections.some(section => section.name === 'tool:triz')).toBe(false)
   })
 })

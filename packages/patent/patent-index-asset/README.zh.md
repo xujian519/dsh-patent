@@ -30,14 +30,14 @@ kind: "package-reference"
 
 每个读取器要么返回资产声明的值，要么以点名该字段的消息拒绝整个文件：`parseYamlMapping(source, label, fail)` 读根映射，另有 `readString`、`readOptionalString`、`readOptionalDate`（`YYYY-MM-DD`）、`readCount`（正整数）、`readOptionalCount`、`readOptionalBoolean`、`readEnum`（闭集取值）与 `readMapping`。
 
-`readOptional*` 对缺失字段返回 null 而不是默认值，调用方因此能区分三种状态：缺失、存在但为空、存在且有值。尚未转录的金额或条号保持缺失，直到有人记录它。
+`readOptional*` 对缺失或为 null 的字段返回 null 而不是默认值，存在值必须非空：空字符串会被拒绝，而不是读成缺失。尚未转录的金额或条号保持缺失，直到有人记录它。
 
 `readEntryTopics` 返回去除首尾空白的关键词。主题词要与命题原文比对，`[" 新颖性 "]` 这种带空白的写法永远命中不了；关键词本身的拼写保持不变。
 
 <a id="recorded-source"></a>
 ## 已记录的来源
 
-`readRecordedSource(entry, fail, where?)` 读取随包索引每个条目在内容之外都携带的两个字段：`sourceDoc`（该值取自哪份官方文件）与 `verifiedOn`（有人对照该文件核验的日期）。两者在人工转录之前都是 null，这正是让消费方能区分"已转录的值"与"凭记忆写的值"的依据。`verifiedOn` 非空而 `sourceDoc` 为空会在加载期失败，因为该日期声称对照过一份条目没有点名的文件；反向组合仍然允许，条目可以先记录来源文件，等有人核验后再补日期。索引可以在它们旁边加自己的字段——`@deepseek-ai/dsh-patent-fees` 就加了 `effectiveFrom`。
+`readRecordedSource(entry, fail, where?)` 读取随包索引每个条目在内容之外都携带的两个字段：`sourceDoc`（该值取自哪份官方文件）与 `verifiedOn`（有人对照该文件核验的日期）。两者在人工转录之前都是 null，这正是让消费方能区分"已转录的值"与"凭记忆写的值"的依据。`verifiedOn` 非空而 `sourceDoc` 为空会在加载期失败，因为该日期声称对照过一份条目没有点名的文件；反向组合仍然允许，条目可以先记录来源文件，等有人核验后再补日期。`readArticleEntries(entries, fail)` 读取条文列表，拒绝重复条号、空白主题列表以及文本与来源不匹配的条目；`checkRecordedSource(text, source, fail, where)` 把同一配对检查用到已读出的条目上。索引可以在它们旁边加自己的字段——`@deepseek-ai/dsh-patent-fees` 就加了 `effectiveFrom`。
 
 <a id="error-contract"></a>
 ## 错误契约

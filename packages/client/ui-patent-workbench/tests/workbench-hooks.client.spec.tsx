@@ -6,20 +6,24 @@ import type {
   AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
+  ProjectRef,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
 } from '@deepseek-ai/dsh-patent-workbench/types'
 import { useMoveEditor, useRenameEditor } from '../src/client/useEditEditors.ts'
 import { useRevisionCommands } from '../src/client/useRevisionCommands.ts'
+import { useWorkbenchFigureState } from '../src/client/useWorkbenchFigureState.ts'
 import {
   useCaseList,
   useCaseSummary,
   useFigureSelection,
   useFigureSnapshot,
   useFigureVersions,
+  useProjectCatalog,
   useSpecParagraph,
 } from '../src/client/useWorkbenchData.ts'
-import type { WorkbenchApi, WorkbenchApiResult } from '../src/client/workbench-model.ts'
+import { type WorkbenchApi, type WorkbenchApiResult } from '../src/client/workbench-model.ts'
+import { projectFigureResourceKey } from '../src/client/project-workbench-model.ts'
 import {
   ANCHOR_1,
   ANNOTATION_GROUP_1,
@@ -246,6 +250,102 @@ function patchResult(overrides: Partial<AnnotationPatchResult> = {}): Annotation
 }
 
 describe('useRevisionCommands', () => {
+  it('sends project-bound patch and approval requests through project Remote methods', async () => {
+    const snapshot = makeEditableSnapshot()
+    const project: ProjectRef = {
+      matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+      projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+    }
+    const applyProject = vi.fn<WorkbenchApi['applyProjectAnnotationPatch']>(async () => ({
+      ok: true,
+      value: {
+        version: 1,
+        requestId: 'project-patch',
+        projectId: project.projectId,
+        status: 'awaiting-approval',
+        artifactDigest: 'e'.repeat(64),
+      },
+    }))
+    const approveProject = vi.fn<WorkbenchApi['approveProjectRevision']>(async () => ({
+      ok: true,
+      value: {
+        version: 1,
+        requestId: 'project-approve',
+        projectId: project.projectId,
+        status: 'applied',
+        artifactDigest: 'f'.repeat(64),
+      },
+    }))
+    const api = makeApi({ overrides: { applyProjectAnnotationPatch: applyProject, approveProjectRevision: approveProject } })
+    const selectVersion = vi.fn()
+    const onRefresh = vi.fn()
+    const { result, unmount } = renderHook(() => useRevisionCommands({
+      api,
+      snapshot,
+      selectionKey: projectFigureResourceKey(project, String(snapshot.figureId)),
+      restrictedEditAvailable: true,
+      project,
+      selectVersion,
+      onRefresh,
+    }))
+    act(() => { result.current.apply([]) })
+    await waitFor(() => { expect(result.current.feedback?.artifactDigest).toBe('e'.repeat(64)) })
+    expect(applyProject).toHaveBeenCalledWith(expect.objectContaining({
+      project,
+      figureId: snapshot.figureId,
+      artifactRef: snapshot.artifactRef,
+    }), expect.any(AbortSignal))
+    expect(applyProject.mock.calls[0]?.[0]).not.toHaveProperty('caseId')
+    expect(api.applyAnnotationPatch).not.toHaveBeenCalled()
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+
+    act(() => { result.current.approve() })
+    await waitFor(() => { expect(result.current.feedback?.artifactDigest).toBe('f'.repeat(64)) })
+    expect(approveProject).toHaveBeenCalledWith(expect.objectContaining({
+      project,
+      figureId: snapshot.figureId,
+      semanticDigest: snapshot.pdir.semanticDigest,
+    }), expect.any(AbortSignal))
+    expect(approveProject.mock.calls[0]?.[0]).not.toHaveProperty('caseId')
+    expect(api.approveRevision).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('ignores command results that settle after unmount aborts the controller', async () => {
+    const snapshot = makeEditableSnapshot()
+    const applyPending = deferred<WorkbenchApiResult<AnnotationPatchResult>>()
+    const applyApi = makeApi({ overrides: { applyAnnotationPatch: vi.fn(() => applyPending.promise) } })
+    const applyHook = renderHook(() => useRevisionCommands({
+      api: applyApi,
+      snapshot,
+      selectionKey: 'a\0f1',
+      restrictedEditAvailable: true,
+      selectVersion: vi.fn(),
+      onRefresh: vi.fn(),
+    }))
+    act(() => { applyHook.result.current.apply([]) })
+    await waitFor(() => { expect(applyHook.result.current.busy).toBe(true) })
+    applyHook.unmount()
+    applyPending.resolve({ ok: true, value: patchResult({ status: 'awaiting-approval' }) })
+    await act(async () => { await Promise.resolve() })
+
+    const approvePending = deferred<WorkbenchApiResult<AnnotationPatchResult>>()
+    const approveApi = makeApi({ overrides: { approveRevision: vi.fn(() => approvePending.promise) } })
+    const approveHook = renderHook(() => useRevisionCommands({
+      api: approveApi,
+      snapshot,
+      selectionKey: 'a\0f1',
+      restrictedEditAvailable: true,
+      selectVersion: vi.fn(),
+      onRefresh: vi.fn(),
+    }))
+    act(() => { approveHook.result.current.approve() })
+    await waitFor(() => { expect(approveHook.result.current.busy).toBe(true) })
+    approveHook.unmount()
+    approvePending.resolve({ ok: true, value: patchResult({ status: 'applied' }) })
+    await act(async () => { await Promise.resolve() })
+  })
+
   it('guards disabled or missing snapshot commands and resets when selection key changes', async () => {
     const selectVersion = vi.fn()
     const onRefresh = vi.fn()
@@ -560,6 +660,19 @@ describe('useRevisionCommands', () => {
 })
 
 describe('useWorkbenchData hooks', () => {
+  it('ignores component selection when no immutable snapshot is loaded', () => {
+    const { result } = renderHook(() => useWorkbenchFigureState({
+      snapshot: undefined,
+      selection: {
+        selectFigure: vi.fn(),
+        selectVersion: vi.fn(),
+        selectAbstractFigure: vi.fn(),
+      },
+    }))
+    act(() => { result.current.handleSelectComponent('part-1') })
+    expect(result.current.selectedComponentId).toBeUndefined()
+  })
+
   it('covers case list errors, retries, stale responses, retention, and empty first', async () => {
     const summary = makeSummary()
     const listCases = vi.fn<WorkbenchApi['listCases']>()
@@ -586,6 +699,27 @@ describe('useWorkbenchData hooks', () => {
     unmount()
     staleDeferred.resolve({ ok: true, value: [summary] })
     await act(async () => { await Promise.resolve() })
+  })
+
+  it('loads the project catalog with retry, error, and stale cancellation states', async () => {
+    const pending = deferred<WorkbenchApiResult<{ readonly supported: boolean; readonly projects: readonly never[] }>>()
+    const listProjects = vi.fn<WorkbenchApi['listProjects']>()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ok: false, error: { code: 'NETWORK', message: 'offline' } })
+      .mockResolvedValueOnce({ ok: true, value: { supported: true, projects: [] } })
+    const api = makeApi({ overrides: { listProjects } })
+    const stale = renderHook(() => useProjectCatalog(api))
+    stale.unmount()
+    pending.resolve({ ok: true, value: { supported: false, projects: [] } })
+    await act(async () => { await Promise.resolve() })
+
+    const { result } = renderHook(() => useProjectCatalog(api))
+    expect(result.current.loading).toBe(true)
+    await waitFor(() => { expect(result.current.error?.code).toBe('NETWORK') })
+    act(() => { result.current.retry() })
+    await waitFor(() => { expect(result.current.catalog).toEqual({ supported: true, projects: [] }) })
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBeUndefined()
   })
 
   it('covers summary loading, same-case refresh, errors, and stale cancellation', async () => {
@@ -652,6 +786,31 @@ describe('useWorkbenchData hooks', () => {
     rerender({ summary: base })
     act(() => { result.current.selectAbstractFigure() })
     expect(result.current.selectedFigureId).toBe(String(fig2))
+  })
+
+  it('keeps figure and version selection scoped to the current project identity', () => {
+    const base = makeSummary()
+    const { result, rerender } = renderHook(
+      ({ summary, identity }: { summary?: CaseSummary | undefined; identity?: string | undefined }) =>
+        useFigureSelection(summary, identity),
+      { initialProps: { summary: undefined as CaseSummary | undefined, identity: undefined as string | undefined } },
+    )
+    act(() => { result.current.selectFigure('ignored') })
+    act(() => { result.current.selectVersion('ignored') })
+    expect(result.current.selectedFigureId).toBeUndefined()
+
+    rerender({ summary: undefined, identity: 'project-a' })
+    act(() => { result.current.selectVersion('ignored') })
+    rerender({ summary: base, identity: 'project-a' })
+    expect(result.current.selectedFigureId).toBe(String(FIGURE_ID))
+    const staleSelectVersion = result.current.selectVersion
+    rerender({ summary: base, identity: 'project-b' })
+    expect(result.current.selectedFigureId).toBe(String(FIGURE_ID))
+    act(() => { staleSelectVersion('project-a-old') })
+    expect(result.current.selectedArtifactRef).toBeUndefined()
+    rerender({ summary: { ...base, currentVersions: [] }, identity: 'project-c' })
+    act(() => { result.current.selectVersion('no-figure') })
+    expect(result.current.selectedArtifactRef).toBe('no-figure')
   })
 
   it('covers figure versions success/failure and inactive inputs', async () => {
@@ -746,6 +905,58 @@ describe('useWorkbenchData hooks', () => {
     unmount()
     stale.resolve({ ok: true, value: { version: 1, caseId: CASE_ID, paragraphRef: 'p3', found: true, text: 'late' } })
     await act(async () => { await Promise.resolve() })
+  })
+
+  it('loads project specification text and historical project snapshot/media by full reference', async () => {
+    const project: ProjectRef = {
+      matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+      projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+    }
+    const snapshot = makeSnapshot({ artifactRef: 'historical', artifactDigest: 'd'.repeat(64), svgSha256: 's'.repeat(64) })
+    const media = makeMedia(snapshot)
+    const readProjectFigureVersionSnapshot = vi.fn<WorkbenchApi['readProjectFigureVersionSnapshot']>(async () => ({
+      ok: true as const,
+      value: { ...snapshot, projectId: project.projectId },
+    }))
+    const readProjectFigureVersionMedia = vi.fn<WorkbenchApi['readProjectFigureVersionMedia']>(async () => ({
+      ok: true as const,
+      value: { ...media, projectId: project.projectId },
+    }))
+    const readProjectSpecificationParagraph = vi.fn<WorkbenchApi['readProjectSpecificationParagraph']>(async () => ({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        caseId: CASE_ID,
+        paragraphRef: 'p1',
+        found: true,
+        text: 'project text',
+        projectId: project.projectId,
+      },
+    }))
+    const api = makeApi({ overrides: {
+      readProjectFigureVersionSnapshot,
+      readProjectFigureVersionMedia,
+      readProjectSpecificationParagraph,
+    } })
+    const snapshotHook = renderHook(() => useFigureSnapshot(
+      api,
+      String(project.matterId),
+      String(snapshot.figureId),
+      snapshot.artifactRef,
+      0,
+      false,
+      project,
+    ))
+    await waitFor(() => { expect(snapshotHook.result.current.snapshot?.artifactRef).toBe(snapshot.artifactRef) })
+    await waitFor(() => { expect(snapshotHook.result.current.media?.artifactRef).toBe(media.artifactRef) })
+    expect(readProjectFigureVersionSnapshot).toHaveBeenCalledWith(project, snapshot.figureId, snapshot.artifactRef, expect.any(AbortSignal))
+    expect(readProjectFigureVersionMedia).toHaveBeenCalledWith(project, snapshot.figureId, snapshot.artifactRef, expect.any(AbortSignal))
+    snapshotHook.unmount()
+
+    const specHook = renderHook(() => useSpecParagraph(api, String(project.matterId), 'p1', project))
+    await waitFor(() => { expect(specHook.result.current.paragraph?.projectId).toBe(project.projectId) })
+    expect(readProjectSpecificationParagraph).toHaveBeenCalledWith(project, 'p1', expect.any(AbortSignal))
+    specHook.unmount()
   })
 
   it('covers figure snapshot version refs, errors, media failures, retries, and cancellation', async () => {

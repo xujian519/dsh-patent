@@ -10,6 +10,7 @@
 import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
+  ApplicationType,
   CaseId,
   CaseSummary,
   FigureCaseSnapshot,
@@ -62,6 +63,19 @@ export type ProjectCaseSummary = CaseSummary & {
 /** Figure snapshot bound to one explicit project selection. */
 export type ProjectFigureCaseSnapshot = FigureCaseSnapshot & {
   readonly projectId: ProjectId
+}
+
+/** One explicitly selectable managed project exposed to the workbench UI. */
+export type ProjectWorkbenchOption = {
+  readonly ref: ProjectRef
+  readonly title?: string
+  readonly applicationType?: ApplicationType
+}
+
+/** Managed project choices available to the current caller; unsupported hosts return an empty legacy catalog. */
+export type ProjectWorkbenchCatalog = {
+  readonly supported: boolean
+  readonly projects: readonly ProjectWorkbenchOption[]
 }
 
 /** Restricted annotation patch bound to one explicit matter and project. */

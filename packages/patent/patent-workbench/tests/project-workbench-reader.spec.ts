@@ -31,6 +31,7 @@ import {
   type ManagedWorkbenchFigure,
   type ManagedWorkbenchProjection,
 } from '../src/managed-case-source.ts'
+import { ManagedWorkbenchProjectReader } from '../src/project-workbench-reader.ts'
 import {
   buildFixtureFigure,
   prepareWorkbenchCaseRoot,
@@ -417,10 +418,36 @@ describe('projectized managed workbench reader', () => {
       title: '项目 B',
       parentCommitIds: [projectB.commitId],
     })
+    const projectWithoutMetadata = context.patentCase.createId('project')
+    await ingestProjection(context, workspace, matterId, {
+      sourceRoot: firstRoot,
+      scope: 'project',
+      projectId: projectWithoutMetadata,
+      title: '无元数据项目',
+      parentCommitIds: [ingestedB.commitId],
+    })
     const service = await serviceFor(context, workspace, { mode: 'managed', coverageMatrix: true })
     const signal = new AbortController().signal
     const refA = refOf(matterId, projectA.projectId)
     const refB = refOf(matterId, projectB.projectId)
+
+    const catalog = await service.listProjects(signal)
+    expect(catalog.supported).toBe(true)
+    expect(catalog.projects).toContainEqual({
+      ref: refA,
+      title: '项目 A',
+      applicationType: 'utility_model',
+    })
+    expect(catalog.projects).toContainEqual({
+      ref: refB,
+      title: '项目 B',
+      applicationType: 'utility_model',
+    })
+    expect(catalog.projects).toContainEqual({ ref: refOf(matterId, projectWithoutMetadata) })
+    await expect(new ManagedWorkbenchProjectReader({
+      patentCase: context.patentCase,
+      workspaceRoot: workspace,
+    }).listProjects('not-a-matter')).rejects.toMatchObject({ code: 'INVALID_CASE_ID' })
 
     const summaryA = await service.readProjectCaseSummary(refA, signal)
     const summaryB = await service.readProjectCaseSummary(refB, signal)
@@ -716,6 +743,7 @@ describe('projectized managed workbench reader', () => {
 
     const legacyContext = await caseContext(await tempRoot('dsh-project-legacy-device-'), [workspace])
     const legacyService = await serviceFor(legacyContext, workspace, { mode: 'legacy' })
+    await expect(legacyService.listProjects(signal)).resolves.toEqual({ supported: false, projects: [] })
     const legacyFailure = await legacyService.readProjectCaseSummary(refOf(matterId, project.projectId), signal)
       .catch((error: unknown) => error)
     expect(remoteErrorOf(legacyFailure)).toMatchObject({

@@ -6,6 +6,7 @@ import type {
   CaseSummary,
   FigureCaseSnapshot,
   FigureIssue,
+  ProjectRef,
   WorkbenchFigureChecks,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
@@ -338,8 +339,13 @@ export function makeApi(options: {
     evidenceGrade: 'pdir',
     current: true,
   }]
+  const project: ProjectRef = {
+    matterId: `matter_${'a'.repeat(32)}` as ProjectRef['matterId'],
+    projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'],
+  }
   const api: WorkbenchApi = {
     listCases: vi.fn(async () => ({ ok: true as const, value: [summary] })),
+    listProjects: vi.fn(async () => ({ ok: true as const, value: { supported: false, projects: [] } })),
     readCaseSummary: vi.fn(async () => ({ ok: true as const, value: summary })),
     listFigureVersions: vi.fn(async () => ({ ok: true as const, value: versions })),
     readFigureSnapshot: vi.fn(async () => ({ ok: true as const, value: snapshot })),
@@ -369,6 +375,56 @@ export function makeApi(options: {
         approvalRequired: false,
         invalidatesApproval: false,
       } satisfies AnnotationPatchResult,
+    })),
+    readProjectCaseSummary: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...summary, projectId: project.projectId },
+    })),
+    listProjectFigureVersions: vi.fn(async () => ({
+      ok: true as const,
+      value: versions.map(version => ({ ...version, projectId: project.projectId })),
+    })),
+    readProjectFigureSnapshot: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...snapshot, projectId: project.projectId },
+    })),
+    readProjectFigureVersionSnapshot: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...snapshot, projectId: project.projectId },
+    })),
+    readProjectFigureMedia: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...media, projectId: project.projectId },
+    })),
+    readProjectFigureVersionMedia: vi.fn(async () => ({
+      ok: true as const,
+      value: { ...media, projectId: project.projectId },
+    })),
+    readProjectSpecificationParagraph: vi.fn(async (_ref: ProjectRef, ref: string) => ({
+      ok: true as const,
+      value: { ...paragraphResult(ref), projectId: project.projectId },
+    })),
+    applyProjectAnnotationPatch: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'project-patch-test',
+        projectId: project.projectId,
+        status: 'awaiting-approval' as const,
+        approvalRequired: true,
+        invalidatesApproval: true,
+      },
+    })),
+    approveProjectRevision: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        version: 1 as const,
+        requestId: 'project-approve-test',
+        projectId: project.projectId,
+        status: 'applied' as const,
+        approvalRequired: false,
+        invalidatesApproval: false,
+      },
     })),
     ...options.overrides,
   }

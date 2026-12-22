@@ -16,4 +16,27 @@ describe.skipIf(!existsSync(builtClientBundle))('Client Remote assembly', () => 
     expect(namespaces).toContain('pluginMarket')
     expect(namespaces).toContain('pluginCatalog')
   })
+
+  it('mounts the patent workbench namespace with its explicit project operations', async () => {
+    const { REMOTE_CONTRIBUTIONS } = await import('../src/client/index.ts')
+    const contribution = REMOTE_CONTRIBUTIONS.find(item => item.package === '@deepseek-ai/dsh-patent-workbench')
+    expect(contribution).toBeDefined()
+    const byMethod = new Map(contribution?.descriptors.map(descriptor => [descriptor.method, descriptor]) ?? [])
+    for (const method of [
+      'listProjects', 'readProjectCaseSummary', 'listProjectFigureVersions',
+      'readProjectFigureSnapshot', 'readProjectFigureVersionSnapshot',
+      'readProjectFigureMedia', 'readProjectFigureVersionMedia', 'readProjectSpecificationParagraph',
+      'readProjectCoverageMatrix', 'compareProjectFigureVersions',
+      'applyProjectAnnotationPatch', 'approveProjectRevision',
+    ]) {
+      expect(byMethod.has(method), method).toBe(true)
+    }
+    for (const method of [
+      'listProjectFigureVersions', 'readProjectCaseSummary', 'readProjectFigureSnapshot',
+      'readProjectFigureVersionSnapshot', 'readProjectFigureMedia', 'readProjectFigureVersionMedia',
+      'readProjectSpecificationParagraph',
+    ]) {
+      expect(byMethod.get(method)?.parameters.map(parameter => parameter.name)).toContain('ref')
+    }
+  })
 })

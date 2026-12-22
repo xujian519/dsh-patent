@@ -13,6 +13,16 @@ import type {
   ComponentId,
   FigureCaseSnapshot,
   FigureIssue,
+  ProjectAnnotationPatchRequest,
+  ProjectAnnotationPatchResult,
+  ProjectCaseSummary,
+  ProjectFigureCaseSnapshot,
+  ProjectRef,
+  ProjectRevisionApprovalRequest,
+  ProjectWorkbenchCatalog,
+  ProjectWorkbenchFigureMediaPayload,
+  ProjectWorkbenchFigureVersion,
+  ProjectWorkbenchSpecificationParagraph,
   RevisionApprovalRequest,
   ViewId,
   WorkbenchCapabilityName,
@@ -54,8 +64,9 @@ export function figureResourceKey(caseId: string, figureId: string): string {
  * @param snapshot - Loaded immutable figure snapshot.
  * @returns Collision-safe version key.
  */
-export function figureVersionKey(snapshot: FigureCaseSnapshot): string {
+export function figureVersionKey(snapshot: FigureCaseSnapshot, project?: ProjectRef): string {
   return JSON.stringify([
+    ...(project === undefined ? [] : ['project', String(project.matterId), String(project.projectId)]),
     snapshot.caseId,
     snapshot.figureId,
     snapshot.artifactRef,
@@ -77,8 +88,11 @@ export function figureSnapshotLoadKey(input: {
   readonly refreshKey: number
   readonly retryKey: number
   readonly requireVersionRef: boolean
+  readonly project?: ProjectRef
 }): string {
   return JSON.stringify([
+    input.project?.matterId ?? null,
+    input.project?.projectId ?? null,
     input.caseId,
     input.figureId,
     input.artifactRef ?? null,
@@ -109,6 +123,26 @@ export type WorkbenchApi = {
   readonly readSpecificationParagraph: ArgsCall<[caseId: string, paragraphRef: string], WorkbenchSpecificationParagraph>
   readonly applyAnnotationPatch: ArgsCall<[request: AnnotationPatchRequest], AnnotationPatchResult>
   readonly approveRevision: ArgsCall<[request: RevisionApprovalRequest], AnnotationPatchResult>
+  readonly listProjects: ArgsCall<[], ProjectWorkbenchCatalog>
+  readonly readProjectCaseSummary: ArgsCall<[project: ProjectRef], ProjectCaseSummary>
+  readonly listProjectFigureVersions: ArgsCall<[project: ProjectRef, figureId: string], readonly ProjectWorkbenchFigureVersion[]>
+  readonly readProjectFigureSnapshot: ArgsCall<[project: ProjectRef, figureId: string], ProjectFigureCaseSnapshot>
+  readonly readProjectFigureVersionSnapshot: ArgsCall<
+    [project: ProjectRef, figureId: string, artifactRef: string], ProjectFigureCaseSnapshot
+  >
+  readonly readProjectFigureMedia: ArgsCall<[project: ProjectRef, figureId: string], ProjectWorkbenchFigureMediaPayload>
+  readonly readProjectFigureVersionMedia: ArgsCall<
+    [project: ProjectRef, figureId: string, artifactRef: string], ProjectWorkbenchFigureMediaPayload
+  >
+  readonly readProjectSpecificationParagraph: ArgsCall<
+    [project: ProjectRef, paragraphRef: string], ProjectWorkbenchSpecificationParagraph
+  >
+  readonly applyProjectAnnotationPatch: ArgsCall<
+    [request: ProjectAnnotationPatchRequest], ProjectAnnotationPatchResult
+  >
+  readonly approveProjectRevision: ArgsCall<
+    [request: ProjectRevisionApprovalRequest], ProjectAnnotationPatchResult
+  >
 }
 
 /** Component type reachable through the workbench DTO without a Host import. */
@@ -395,6 +429,12 @@ export function errorCopyKey(error: WorkbenchClientError): PatentWorkbenchKey {
       return 'error.caseNotFound'
     case 'FIGURE_NOT_FOUND':
       return 'error.figureNotFound'
+    case 'PROJECT_REQUIRED':
+      return 'error.projectRequired'
+    case 'PROJECT_AMBIGUOUS':
+      return 'error.projectAmbiguous'
+    case 'PROJECT_NOT_FOUND':
+      return 'error.projectNotFound'
     case 'INVALID_CASE_ID':
     case 'INVALID_FIGURE_ID':
     case 'PATH_NOT_ALLOWED':

@@ -43,6 +43,7 @@ import type {
   ProjectFigureVersionReviewResult,
   ProjectRef,
   ProjectRevisionApprovalRequest,
+  ProjectWorkbenchCatalog,
   ProjectWorkbenchFigureMediaPayload,
   ProjectWorkbenchFigureVersion,
   ProjectWorkbenchSpecificationParagraph,
@@ -99,6 +100,13 @@ export interface Config {
   readonly mechanicalStructure?: boolean
   /** Reports the formal mechanical assembly capability when the Host enables it. */
   readonly mechanicalAssembly?: boolean
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Figure workbench reads and restricted revisions over legacy or managed projections. */
+    patentWorkbench: PatentWorkbenchService
+  }
 }
 
 /**
@@ -186,6 +194,27 @@ export class PatentWorkbenchService extends TypertRemoteService {
   @Remote('listCases')
   listCases(signal: AbortSignal): Promise<readonly CaseSummary[]> {
     return this.read(signal, reader => reader.listCaseSummaries(signal))
+  }
+
+  /**
+   * List committed workbench projects across cases authorized for this call.
+   * @param signal - Carrier cancellation signal.
+   * @returns Managed project choices, or an unsupported empty catalog in legacy mode.
+   */
+  @Remote('listProjects')
+  listProjects(signal: AbortSignal): Promise<ProjectWorkbenchCatalog> {
+    return this.execute(signal, async () => {
+      const mode = await this.effectiveModeForCall()
+      if (mode.mode !== 'managed') return { supported: false, projects: [] }
+      const patentCase = this.managedPatentCase()
+      const projects: ProjectWorkbenchCatalog['projects'][number][] = []
+      for (const matterId of await patentCase.listAuthorizedCases(mode.workspaceRoot)) {
+        signal.throwIfAborted()
+        projects.push(...await new ManagedWorkbenchProjectReader(this.managedReaderOptions(mode.workspaceRoot, patentCase))
+          .listProjects(String(matterId)))
+      }
+      return { supported: true, projects }
+    })
   }
 
   /**

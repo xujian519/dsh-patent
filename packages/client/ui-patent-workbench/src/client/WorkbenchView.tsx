@@ -8,18 +8,17 @@
  * @module @deepseek-ai/dsh-client-ui-patent-workbench/client/WorkbenchView
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { FigureCaseSnapshot, FigureIssue } from '@deepseek-ai/dsh-patent-workbench/types'
-import type { FigureMode } from './FigureViewer.tsx'
-import { WorkbenchSurface, type NarrowPanel } from './WorkbenchSurface.tsx'
+import type { FigureCaseSnapshot, FigureIssue, ProjectRef } from '@deepseek-ai/dsh-patent-workbench/types'
+import { WorkbenchSurface } from './WorkbenchSurface.tsx'
 import { useRevisionCommands } from './useRevisionCommands.ts'
-import {
-  useCaseList, useCaseSummary, useFigureSelection, useFigureSnapshot, useFigureVersions, useSpecParagraph,
-} from './useWorkbenchData.ts'
+import { useFigureSnapshot, useSpecParagraph } from './useWorkbenchData.ts'
+import { useWorkbenchFigureState } from './useWorkbenchFigureState.ts'
+import { useWorkbenchNavigation } from './useWorkbenchNavigation.ts'
 import {
   componentDisplayLabel,
   componentHighlightBox,
@@ -28,6 +27,7 @@ import {
   type WorkbenchApi,
   type WorkbenchTranslate,
 } from './workbench-model.ts'
+import { projectFigureResourceKey } from './project-workbench-model.ts'
 
 /** Injected dependencies of the workbench view. */
 export type WorkbenchViewInjected = {
@@ -62,10 +62,27 @@ function resolveHighlight(
   return undefined
 }
 
-type IssueSelectionState = {
-  readonly snapshot?: FigureCaseSnapshot | undefined
-  readonly issueIndex?: number | undefined
-  readonly componentId?: string | undefined
+function resolveFigureHighlights(
+  snapshot: FigureCaseSnapshot | undefined,
+  activeIssue: FigureIssue | undefined,
+  selectedComponentId: string | undefined,
+): {
+  readonly highlight?: ReturnType<typeof highlightBox>
+  readonly highlightedComponentId?: string
+  readonly highlightLabel?: string
+} {
+  const highlightedComponentId = activeIssue?.location.componentId === undefined
+    ? selectedComponentId
+    : String(activeIssue.location.componentId)
+  const component = highlightedComponentId === undefined
+    ? undefined
+    : snapshot?.pdir.semantic.document.components.find(item => String(item.id) === highlightedComponentId)
+  const highlight = resolveHighlight(snapshot, activeIssue, selectedComponentId)
+  return {
+    ...(highlight === undefined ? {} : { highlight }),
+    ...(highlightedComponentId === undefined ? {} : { highlightedComponentId }),
+    ...(component === undefined ? {} : { highlightLabel: componentDisplayLabel(component) }),
+  }
 }
 
 /**
@@ -75,91 +92,61 @@ type IssueSelectionState = {
  */
 export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): ReactNode {
   const narrow = useMediaQuery('(max-width: 767px)')
-  const [refreshKey, setRefreshKey] = useState(0)
-  const caseList = useCaseList(api)
-  const caseSummary = useCaseSummary(api, caseList.selectedCaseId, refreshKey)
-  const selection = useFigureSelection(caseSummary.summary)
-  const versions = useFigureVersions(api, caseList.selectedCaseId, selection.selectedFigureId, refreshKey)
-  const figure = useFigureSnapshot(api, caseList.selectedCaseId, selection.selectedFigureId, selection.selectedArtifactRef, refreshKey)
-  const [selectionState, setSelectionState] = useState<IssueSelectionState>({})
-  const currentSelection = selectionState.snapshot === figure.snapshot ? selectionState : undefined
-  const selectedIssueIndex = currentSelection?.issueIndex
-  const selectedComponentId = currentSelection?.componentId
-  const [pdirExpanded, setPdirExpanded] = useState(true)
-  const [mode, setMode] = useState<FigureMode>('original')
-  const [zoom, setZoom] = useState(100)
-  const [narrowPanel, setNarrowPanel] = useState<NarrowPanel>('figure')
-  const refresh = useCallback(() => { setRefreshKey(key => key + 1) }, [])
+  const {
+    refreshKey, refresh, caseList, projectCatalog, selectedProject, selectProject, selectCase,
+    activeCaseId, caseSummary, selection, versions, figure,
+  } = useWorkbenchNavigation(api)
+  const {
+    selectedIssueIndex, selectedComponentId, pdirExpanded, mode, zoom, narrowPanel,
+    setMode, setZoom, setNarrowPanel, handleSelectFigure, handleSelectAbstract,
+    handleSelectComponent, handleTogglePdir, handleSelectIssue, resetForProject,
+  } = useWorkbenchFigureState({ snapshot: figure.snapshot, selection })
   const capabilities = caseSummary.summary?.capabilities ?? figure.snapshot?.capabilities ?? []
   const restrictedEditAvailable = capabilities.some(capability =>
     capability.name === 'restricted-edit' && capability.available)
   const revisions = useRevisionCommands({
     api,
     snapshot: figure.snapshot,
-    selectionKey: figureResourceKey(caseList.selectedCaseId ?? '', selection.selectedFigureId ?? ''),
+    selectionKey: selectedProject === undefined
+      ? figureResourceKey(caseList.selectedCaseId ?? '', selection.selectedFigureId ?? '')
+      : projectFigureResourceKey(selectedProject, selection.selectedFigureId ?? ''),
     restrictedEditAvailable,
+    project: selectedProject,
     selectVersion: selection.selectVersion,
     onRefresh: refresh,
   })
   const compared = useFigureSnapshot(
     api,
-    caseList.selectedCaseId,
+    activeCaseId,
     selection.selectedFigureId,
     revisions.comparedArtifactRef,
     refreshKey,
     true,
+    selectedProject,
   )
 
   useEffect(() => {
     revisions.selectCompareVersion(undefined)
-  }, [caseList.selectedCaseId, selection.selectedFigureId, revisions.selectCompareVersion])
+  }, [caseList.selectedCaseId, selectedProject, selection.selectedFigureId, revisions.selectCompareVersion])
 
   const activeIssue = figure.snapshot !== undefined && selectedIssueIndex !== undefined
     ? figure.snapshot.issues[selectedIssueIndex]
     : undefined
-  const spec = useSpecParagraph(api, caseList.selectedCaseId, activeIssue?.location.specParagraph)
+  const spec = useSpecParagraph(api, activeCaseId, activeIssue?.location.specParagraph, selectedProject)
 
-  const highlight = useMemo(
-    () => resolveHighlight(figure.snapshot, activeIssue, selectedComponentId),
+  const highlights = useMemo(
+    () => resolveFigureHighlights(figure.snapshot, activeIssue, selectedComponentId),
     [figure.snapshot, activeIssue, selectedComponentId],
   )
+  const { highlight, highlightedComponentId, highlightLabel } = highlights
 
-  const highlightedComponentId = activeIssue?.location.componentId === undefined
-    ? selectedComponentId
-    : String(activeIssue.location.componentId)
-  const highlightedComponent = highlightedComponentId === undefined
-    ? undefined
-    : figure.snapshot?.pdir.semantic.document.components.find(component => String(component.id) === highlightedComponentId)
-  const highlightLabel = highlightedComponent === undefined ? undefined : componentDisplayLabel(highlightedComponent)
-
-  const handleSelectFigure = useCallback((figureId: string) => {
-    selection.selectFigure(figureId)
-    setMode('original')
-    setZoom(100)
-    setNarrowPanel('figure')
-  }, [selection])
-
-  const handleSelectAbstract = useCallback(() => {
-    selection.selectAbstractFigure()
-    setZoom(100)
-  }, [selection])
-
-  const handleSelectComponent = useCallback((componentId: string) => {
-    const index = (figure.snapshot as FigureCaseSnapshot).issues.findIndex(issue => issue.location.componentId !== undefined
-      && String(issue.location.componentId) === componentId)
-    setSelectionState({ snapshot: figure.snapshot, issueIndex: index < 0 ? undefined : index, componentId })
-  }, [figure.snapshot])
-
-  const handleTogglePdir = useCallback(() => { setPdirExpanded(value => !value) }, [])
-
-  const handleSelectIssue = useCallback((index: number) => {
-    const issue = figure.snapshot?.issues[index]
-    setSelectionState({
-      snapshot: figure.snapshot,
-      issueIndex: index,
-      componentId: issue?.location.componentId === undefined ? undefined : String(issue.location.componentId),
-    })
-  }, [figure.snapshot])
+  const handleSelectCase = useCallback((caseId: string) => {
+    selectCase(caseId)
+  }, [selectCase])
+  const handleSelectProject = useCallback((project: ProjectRef) => {
+    selectProject(project)
+    resetForProject()
+  }, [resetForProject, selectProject])
 
   const snapshotError = caseSummary.error ?? figure.snapshotError
   const retryFigure = caseSummary.error === undefined ? figure.retry : caseSummary.retry
@@ -169,7 +156,7 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
       narrowPanel={narrowPanel}
       onSelectNarrowPanel={setNarrowPanel}
       cases={caseList.cases}
-      selectedCaseId={caseList.selectedCaseId}
+      selectedCaseId={activeCaseId}
       summary={caseSummary.summary}
       snapshot={figure.snapshot}
       selectedFigureId={selection.selectedFigureId}
@@ -178,7 +165,14 @@ export function WorkbenchView({ api, useMediaQuery, t }: WorkbenchViewProps): Re
       casesError={caseList.error ?? caseSummary.error}
       pdirExpanded={pdirExpanded}
       onTogglePdir={handleTogglePdir}
-      onSelectCase={caseList.selectCase}
+      onSelectCase={handleSelectCase}
+      projectCatalog={projectCatalog.catalog}
+      projectsLoading={projectCatalog.loading}
+      projectsSettled={projectCatalog.settled}
+      projectsError={projectCatalog.error}
+      selectedProject={selectedProject}
+      onSelectProject={handleSelectProject}
+      onRetryProjects={projectCatalog.retry}
       onSelectFigure={handleSelectFigure}
       onSelectComponent={handleSelectComponent}
       onRetryCases={caseList.error === undefined ? caseSummary.retry : caseList.retry}

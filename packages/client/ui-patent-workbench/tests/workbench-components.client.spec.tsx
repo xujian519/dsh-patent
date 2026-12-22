@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ComponentProps } from 'react'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type {
   AnnotationPatchOp,
   CaseSummary,
   FigureCaseSnapshot,
   FigureIssue,
+  ProjectRef,
 } from '@deepseek-ai/dsh-patent-workbench/types'
 import { CaseList } from '../src/client/CaseList.tsx'
 import { EditPanel } from '../src/client/EditPanel.tsx'
@@ -150,6 +153,12 @@ describe('CaseList and PdirTree branches', () => {
         pdirExpanded={true}
         onTogglePdir={vi.fn()}
         onSelectCase={onSelectCase}
+        projectCatalog={undefined}
+        projectsLoading={false}
+        projectsError={undefined}
+        selectedProject={undefined}
+        onSelectProject={vi.fn()}
+        onRetryProjects={vi.fn()}
         onSelectFigure={vi.fn()}
         onSelectComponent={vi.fn()}
         onRetry={vi.fn()}
@@ -176,6 +185,12 @@ describe('CaseList and PdirTree branches', () => {
         pdirExpanded={false}
         onTogglePdir={vi.fn()}
         onSelectCase={vi.fn()}
+        projectCatalog={undefined}
+        projectsLoading={false}
+        projectsError={undefined}
+        selectedProject={undefined}
+        onSelectProject={vi.fn()}
+        onRetryProjects={vi.fn()}
         onSelectFigure={vi.fn()}
         onSelectComponent={vi.fn()}
         onRetry={vi.fn()}
@@ -253,6 +268,143 @@ describe('CaseList and PdirTree branches', () => {
       />,
     )
     expect(screen.queryByTestId('pdir-parts')).toBeNull()
+  })
+
+  it('renders project loading, error, empty, metadata fallback, and selection states', () => {
+    const matterId = `matter_${'a'.repeat(32)}` as ProjectRef['matterId']
+    const projectA: ProjectRef = { matterId, projectId: `project_${'b'.repeat(32)}` as ProjectRef['projectId'] }
+    const projectB: ProjectRef = { matterId, projectId: `project_${'c'.repeat(32)}` as ProjectRef['projectId'] }
+    const onSelectProject = vi.fn()
+    const onRetryProjects = vi.fn()
+    const renderList = (overrides: Partial<ComponentProps<typeof CaseList>>) => render(
+      <CaseList
+        cases={[]}
+        summary={undefined}
+        selectedCaseId={undefined}
+        snapshot={undefined}
+        selectedFigureId={undefined}
+        selectedComponentId={undefined}
+        loading={false}
+        error={undefined}
+        pdirExpanded={false}
+        onTogglePdir={vi.fn()}
+        onSelectCase={vi.fn()}
+        projectCatalog={{ supported: true, projects: [] }}
+        projectsLoading={false}
+        projectsError={undefined}
+        selectedProject={undefined}
+        onSelectProject={onSelectProject}
+        onRetryProjects={onRetryProjects}
+        onSelectFigure={vi.fn()}
+        onSelectComponent={vi.fn()}
+        onRetry={vi.fn()}
+        t={t}
+        {...overrides}
+      />,
+    )
+
+    const view = renderList({ projectsLoading: true })
+    expect(screen.getByText(zh['projects.heading'])).toBeTruthy()
+    view.rerender(<CaseList
+      cases={[]}
+      summary={undefined}
+      selectedCaseId={undefined}
+      snapshot={undefined}
+      selectedFigureId={undefined}
+      selectedComponentId={undefined}
+      loading={false}
+      error={undefined}
+      pdirExpanded={false}
+      onTogglePdir={vi.fn()}
+      onSelectCase={vi.fn()}
+      projectCatalog={{ supported: true, projects: [] }}
+      projectsLoading={false}
+      projectsError={{ code: 'NETWORK', message: 'offline' }}
+      selectedProject={undefined}
+      onSelectProject={onSelectProject}
+      onRetryProjects={onRetryProjects}
+      onSelectFigure={vi.fn()}
+      onSelectComponent={vi.fn()}
+      onRetry={vi.fn()}
+      t={t}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: zh['common.retry'] }))
+    expect(onRetryProjects).toHaveBeenCalledTimes(1)
+    view.rerender(<CaseList
+      cases={[]}
+      summary={undefined}
+      selectedCaseId={undefined}
+      snapshot={undefined}
+      selectedFigureId={undefined}
+      selectedComponentId={undefined}
+      loading={false}
+      error={undefined}
+      pdirExpanded={false}
+      onTogglePdir={vi.fn()}
+      onSelectCase={vi.fn()}
+      projectCatalog={{ supported: true, projects: [] }}
+      projectsLoading={false}
+      projectsError={undefined}
+      selectedProject={undefined}
+      onSelectProject={onSelectProject}
+      onRetryProjects={onRetryProjects}
+      onSelectFigure={vi.fn()}
+      onSelectComponent={vi.fn()}
+      onRetry={vi.fn()}
+      t={t}
+    />)
+    expect(screen.getByText(zh['projects.empty'])).toBeTruthy()
+    view.rerender(<CaseList
+      cases={[]}
+      summary={undefined}
+      selectedCaseId={undefined}
+      snapshot={undefined}
+      selectedFigureId={undefined}
+      selectedComponentId={undefined}
+      loading={false}
+      error={undefined}
+      pdirExpanded={false}
+      onTogglePdir={vi.fn()}
+      onSelectCase={vi.fn()}
+      projectCatalog={{ supported: true, projects: [
+        { ref: projectA, title: '项目 A', applicationType: 'invention' },
+        { ref: projectB },
+      ] }}
+      projectsLoading={false}
+      projectsError={undefined}
+      selectedProject={projectB}
+      onSelectProject={onSelectProject}
+      onRetryProjects={onRetryProjects}
+      onSelectFigure={vi.fn()}
+      onSelectComponent={vi.fn()}
+      onRetry={vi.fn()}
+      t={t}
+    />)
+    expect(screen.queryByText(zh['projects.selectHint'])).toBeNull()
+    expect(screen.queryByText(zh['cases.empty'])).toBeNull()
+    expect(screen.getByTestId(`project-${String(matterId)}-${String(projectB.projectId)}`).textContent)
+      .toContain(String(projectB.projectId))
+    fireEvent.click(screen.getByTestId(`project-${String(matterId)}-${String(projectA.projectId)}`))
+    expect(onSelectProject).toHaveBeenCalledWith(projectA)
+    view.unmount()
+
+    const failed = renderList({
+      projectCatalog: undefined,
+      projectsError: { code: 'NETWORK', message: 'offline' },
+    })
+    expect(screen.getByText(zh['projects.heading'])).toBeTruthy()
+    expect(failed.getByTestId('projects-error').textContent).toContain(zh['error.network'])
+    fireEvent.click(failed.getByRole('button', { name: zh['common.retry'] }))
+    expect(onRetryProjects).toHaveBeenCalledTimes(2)
+    failed.unmount()
+
+    const named = renderList({
+      cases: [{ ...makeSummary(), caseId: brandString<CaseSummary['caseId']>(matterId), title: '弹簧限位申请' }],
+      projectCatalog: { supported: true, projects: [{ ref: projectA, title: '项目 A' }] },
+    })
+    expect(screen.getByTitle(String(matterId)).textContent).toBe('弹簧限位申请')
+    named.unmount()
+    cleanup()
   })
 })
 

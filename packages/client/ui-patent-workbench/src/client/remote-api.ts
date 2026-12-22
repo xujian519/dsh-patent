@@ -10,6 +10,16 @@ import type {
   AnnotationPatchResult,
   CaseSummary,
   FigureCaseSnapshot,
+  ProjectAnnotationPatchRequest,
+  ProjectAnnotationPatchResult,
+  ProjectCaseSummary,
+  ProjectFigureCaseSnapshot,
+  ProjectRef,
+  ProjectRevisionApprovalRequest,
+  ProjectWorkbenchCatalog,
+  ProjectWorkbenchFigureMediaPayload,
+  ProjectWorkbenchFigureVersion,
+  ProjectWorkbenchSpecificationParagraph,
   RevisionApprovalRequest,
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
@@ -28,6 +38,7 @@ type RemoteArgsCall<Args extends readonly unknown[], T> = (
 /** Structural face of the generated `patentWorkbench` Remote methods. */
 export type PatentWorkbenchRemoteFace = {
   readonly listCases: RemoteArgsCall<[], readonly CaseSummary[]>
+  readonly listProjects: RemoteArgsCall<[], ProjectWorkbenchCatalog>
   readonly readCaseSummary: RemoteArgsCall<[caseId: string], CaseSummary>
   readonly listFigureVersions: RemoteArgsCall<[caseId: string, figureId: string], readonly WorkbenchFigureVersion[]>
   readonly readFigureSnapshot: RemoteArgsCall<[caseId: string, figureId: string], FigureCaseSnapshot>
@@ -37,6 +48,25 @@ export type PatentWorkbenchRemoteFace = {
   readonly readSpecificationParagraph: RemoteArgsCall<[caseId: string, paragraphRef: string], WorkbenchSpecificationParagraph>
   readonly applyAnnotationPatch: RemoteArgsCall<[request: AnnotationPatchRequest], AnnotationPatchResult>
   readonly approveRevision: RemoteArgsCall<[request: RevisionApprovalRequest], AnnotationPatchResult>
+  readonly readProjectCaseSummary: RemoteArgsCall<[ref: ProjectRef], ProjectCaseSummary>
+  readonly listProjectFigureVersions: RemoteArgsCall<[ref: ProjectRef, figureId: string], readonly ProjectWorkbenchFigureVersion[]>
+  readonly readProjectFigureSnapshot: RemoteArgsCall<[ref: ProjectRef, figureId: string], ProjectFigureCaseSnapshot>
+  readonly readProjectFigureVersionSnapshot: RemoteArgsCall<
+    [ref: ProjectRef, figureId: string, artifactRef: string], ProjectFigureCaseSnapshot
+  >
+  readonly readProjectFigureMedia: RemoteArgsCall<[ref: ProjectRef, figureId: string], ProjectWorkbenchFigureMediaPayload>
+  readonly readProjectFigureVersionMedia: RemoteArgsCall<
+    [ref: ProjectRef, figureId: string, artifactRef: string], ProjectWorkbenchFigureMediaPayload
+  >
+  readonly readProjectSpecificationParagraph: RemoteArgsCall<
+    [ref: ProjectRef, paragraphRef: string], ProjectWorkbenchSpecificationParagraph
+  >
+  readonly applyProjectAnnotationPatch: RemoteArgsCall<
+    [request: ProjectAnnotationPatchRequest], ProjectAnnotationPatchResult
+  >
+  readonly approveProjectRevision: RemoteArgsCall<
+    [request: ProjectRevisionApprovalRequest], ProjectAnnotationPatchResult
+  >
 }
 
 /** Map one Remote failure branch to the client workbench error vocabulary. */
@@ -108,6 +138,7 @@ export function createWorkbenchApi(
   const timeoutMs = options.timeoutMs ?? WORKBENCH_CALL_TIMEOUT_MS
   return {
     listCases: signal => boundedCall(callSignal => remote.listCases(callSignal), signal, timeoutMs),
+    listProjects: signal => boundedCall(callSignal => remote.listProjects(callSignal), signal, timeoutMs),
     readCaseSummary: (caseId, signal) => boundedCall(callSignal => remote.readCaseSummary(caseId, callSignal), signal, timeoutMs),
     listFigureVersions: (caseId, figureId, signal) =>
       boundedCall(callSignal => remote.listFigureVersions(caseId, figureId, callSignal), signal, timeoutMs),
@@ -125,5 +156,23 @@ export function createWorkbenchApi(
       boundedCall(callSignal => remote.applyAnnotationPatch(request, callSignal), signal, timeoutMs),
     approveRevision: (request, signal) =>
       boundedCall(callSignal => remote.approveRevision(request, callSignal), signal, timeoutMs),
+    readProjectCaseSummary: (ref, signal) =>
+      boundedCall(callSignal => remote.readProjectCaseSummary(ref, callSignal), signal, timeoutMs),
+    listProjectFigureVersions: (ref, figureId, signal) =>
+      boundedCall(callSignal => remote.listProjectFigureVersions(ref, figureId, callSignal), signal, timeoutMs),
+    readProjectFigureSnapshot: (ref, figureId, signal) =>
+      boundedCall(callSignal => remote.readProjectFigureSnapshot(ref, figureId, callSignal), signal, timeoutMs),
+    readProjectFigureVersionSnapshot: (ref, figureId, artifactRef, signal) =>
+      boundedCall(callSignal => remote.readProjectFigureVersionSnapshot(ref, figureId, artifactRef, callSignal), signal, timeoutMs),
+    readProjectFigureMedia: (ref, figureId, signal) =>
+      boundedCall(callSignal => remote.readProjectFigureMedia(ref, figureId, callSignal), signal, timeoutMs),
+    readProjectFigureVersionMedia: (ref, figureId, artifactRef, signal) =>
+      boundedCall(callSignal => remote.readProjectFigureVersionMedia(ref, figureId, artifactRef, callSignal), signal, timeoutMs),
+    readProjectSpecificationParagraph: (ref, paragraphRef, signal) =>
+      boundedCall(callSignal => remote.readProjectSpecificationParagraph(ref, paragraphRef, callSignal), signal, timeoutMs),
+    applyProjectAnnotationPatch: (request, signal) =>
+      boundedCall(callSignal => remote.applyProjectAnnotationPatch(request, callSignal), signal, timeoutMs),
+    approveProjectRevision: (request, signal) =>
+      boundedCall(callSignal => remote.approveProjectRevision(request, callSignal), signal, timeoutMs),
   }
 }

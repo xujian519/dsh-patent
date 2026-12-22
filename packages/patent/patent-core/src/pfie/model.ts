@@ -46,8 +46,9 @@ export function parsePfeTriples(value: unknown): PfeParseResult<PFETriple[]> {
     const record = asRecord(raw)
     if (record === undefined) return { ok: false, reason: `pfe_triples 第 ${index + 1} 项不是对象` }
     const id = readText(record['id'], 'id')
-    const problem = typeof record['problem'] === 'string' ? record['problem'] : ''
+    const problem = readText(record['problem'], 'problem')
     if (id === undefined) return { ok: false, reason: `pfe_triples 第 ${index + 1} 项缺少非空 id` }
+    if (problem === undefined) return { ok: false, reason: `pfe_triples ${id} 缺少非空 problem` }
     if (ids.has(id)) return { ok: false, reason: `pfe_triples 的 id 重复：${id}` }
     ids.add(id)
     const features = readStringArray(record['features'], `pfe_triples ${id} 的 features`)

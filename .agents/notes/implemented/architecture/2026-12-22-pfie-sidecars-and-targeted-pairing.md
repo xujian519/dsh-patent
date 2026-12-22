@@ -14,9 +14,9 @@ PFIE relation review, per-root core summaries, and exploration candidates are ve
 
 `pfie_relation_review` judges insight-to-solution, solution-to-problem, and solution-to-effect with `supported`, `gap`, or `uncertain`. A program validates the enums, node ids, and verbatim source excerpts. Missing relations become `uncertain`, and a positive or gap finding whose support cannot be located is downgraded to `uncertain`. Coverage records requested and fully answered units so partial review cannot read as global pass.
 
-`pfie_core_summary` creates one derived summary per top-level root. The program computes the root and subtree ids; multiple roots remain separate and no global `T0` is synthesized.
+`pfie_core_summary` creates one derived summary per top-level root. The program computes the root and subtree ids; multiple roots remain separate and no global `T0` is synthesized. Each core field is independently `supported` or `uncertain`: a supported field names nodes in the same subtree and carries at least one verified excerpt, while an ungrounded suggestion remains explicitly uncertain.
 
-Optional `targeted_features` and `targeted_effects` extraction modes attach each fact to a target node id. `merge` assigns by that id and rejects missing targets. Inputs without target ids retain index pairing.
+Optional `targeted_features` and `targeted_effects` extraction modes attach each fact to a target node id resolved from `problem_insight`, and the extraction prompt includes the target problem, insight, and parent so the id is not an opaque label. `merge` requires both targeted arrays, assigns by id, and rejects missing or mismatched targets; inputs without target ids retain index pairing.
 
 Exploration uses the same isolation rule as TRIZ candidates: model output becomes `pending-inventor-confirmation` candidates with program-assigned ids, and no default workflow consumes it. The optional `pfie_explore` tool remains unregistered unless `pfieExplorationEnabled` is true; deployments enable it only after the planned quality thresholds are met.
 

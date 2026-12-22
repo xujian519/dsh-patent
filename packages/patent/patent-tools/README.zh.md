@@ -38,7 +38,7 @@ kind: "package-reference"
 | `parse_office_action` | 分析 | 确定性 `@deepseek-ai/dsh-patent-core` 通知书解析器（驳回类型、引用文献与相关性、涉及权项、审查员论点） |
 | `triz_contradiction_analysis` | 分析 | `@deepseek-ai/dsh-patent-core` TRIZ 引擎（矛盾组装 + 经 `@deepseek-ai/dsh-methodology` 的矛盾矩阵落格）+ ModelPort 负责识别；产出发明人侧的方案方向、由其折出的 `pending-inventor-confirmation` 候选 PFIE 单元，以及交底书参数缺口 |
 | `pfie_relation_review` | 分析 | 按 `pfieRelationReviewEnabled` 开启；只读审查 Insight→方案、方案→问题、方案→效果三类语义关系，程序校验状态、原文引用与 PFIE 版本，不修改事实层或触发回退 |
-| `pfie_core_summary` | 分析 | 按 `pfieCoreSummaryEnabled` 开启；为每个顶层 PFIE 根生成只读派生摘要，多根分别处理，不制造全局 T0 |
+| `pfie_core_summary` | 分析 | 按 `pfieCoreSummaryEnabled` 开启；为每个顶层 PFIE 根生成只读派生摘要，字段分别标记支持或待确认并附子树节点依据，多根分别处理，不制造全局 T0 |
 | `pfie_explore` | 分析 | 按 `pfieExplorationEnabled` 开启；围绕选定 PFIE 节点执行 clarify/decompose/evaluate/extend，只产生待确认候选，不写入事实层或正式文稿；配置须在关系审查与严格配对试点达标后开启 |
 | `draft_claims` | 撰写 | 确定性 |
 | `draft_specification` | 撰写 | 确定性 |

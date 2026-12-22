@@ -14,9 +14,9 @@ PFIE 关系审查、每个根的核心摘要和探索候选都成为带版本的
 
 `pfie_relation_review` 判断发明认知到方案、方案到问题、方案到效果三类关系，状态只有 `supported`、`gap` 或 `uncertain`。程序校验枚举、节点 id 与逐字原文摘录。模型遗漏的关系补为 `uncertain`，肯定或缺口判断的支持无法定位时也降为 `uncertain`。覆盖信息同时记录请求节点与完整回答节点，部分审查不能显示成整体通过。
 
-`pfie_core_summary` 为每个顶层根生成一份派生摘要。程序计算根与子树节点；多个根保持独立，不合成全局 `T0`。
+`pfie_core_summary` 为每个顶层根生成一份派生摘要。程序计算根与子树节点；多个根保持独立，不合成全局 `T0`。每个核心字段分别标记为 `supported` 或 `uncertain`：肯定字段引用同一子树内的节点并携带至少一条已校验原文，没有依据的建议保持明确待确认。
 
-可选的 `targeted_features` 与 `targeted_effects` 抽取模式把每条事实绑定到目标节点 id。`merge` 按 id 装配，并拒绝不存在的目标。没有目标 id 的输入继续按位置配对。
+可选的 `targeted_features` 与 `targeted_effects` 抽取模式把每条事实绑定到从 `problem_insight` 解析的目标节点 id；抽取提示词包含目标的问题、认知与层级，使 id 不是不透明的标签。`merge` 同时要求两类目标事实，按 id 装配，并拒绝缺失或不匹配的目标；没有目标 id 的输入继续按位置配对。
 
 探索沿用 TRIZ 候选的隔离规则：模型输出成为 `pending-inventor-confirmation` 候选，id 由程序分配，默认工作流不读取它。可选的 `pfie_explore` 工具只在 `pfieExplorationEnabled` 为 true 时注册；部署方只在计划中的质量门槛达到后开启。
 

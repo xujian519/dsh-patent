@@ -13,7 +13,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
-import { preparePfieToolRequest } from './internal/pfie-tool.ts'
+import { preparePfieToolRequest, runPfieModelRequest } from './internal/pfie-tool.ts'
 
 /** 工具依赖。 */
 export type PfieRelationReviewToolDeps = { model?: PatentModelPort }
@@ -92,11 +92,13 @@ export function createPfieRelationReviewTool(deps: PfieRelationReviewToolDeps = 
     },
     async execute(args, exec) {
       const request = preparePfieToolRequest('pfie_relation_review', args.text, args.pfe_triples, exec, deps.model)
-      const outcome = await requestPfeRelationReview(request.model, request.triples, args.text, {
-        ...(args.unit_ids === undefined ? {} : { unitIds: args.unit_ids }),
-        ...(args.max_units === undefined ? {} : { maxUnits: args.max_units }),
-        signal: exec.signal,
-      })
+      const outcome = await runPfieModelRequest(exec, 'pfie_relation_review', () => (
+        requestPfeRelationReview(request.model, request.triples, args.text, {
+          ...(args.unit_ids === undefined ? {} : { unitIds: args.unit_ids }),
+          ...(args.max_units === undefined ? {} : { maxUnits: args.max_units }),
+          signal: exec.signal,
+        })
+      ))
       if (!outcome.ok) {
         throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'pfie_relation_review' })
       }

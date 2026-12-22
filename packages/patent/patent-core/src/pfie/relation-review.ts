@@ -6,14 +6,12 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/relation-review
  */
 
-import { isAbortError } from '@deepseek-ai/dsh-value'
-import { StageCancelledError } from '../atoms/handler.ts'
 import { tryParseJson } from '../llm-json.ts'
-import { collectPortText } from '../model-port.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests, isPfeVersionCurrent } from './digest.ts'
 import { asRecord, readStringArray, readText, selectPfeUnits, type PfeParseResult } from './model.ts'
+import { collectPfeModelText } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
   PFE_RELATION_KINDS,
@@ -242,7 +240,7 @@ function buildRelationPrompt(
  * @param sourceText - 当前原文。
  * @param options - 审查范围、取消信号与温度。
  * @returns 已绑定版本并通过程序校验的结果，或模型/结构失败原因。
- * @throws {StageCancelledError} 调用被取消时。
+ * @throws 调用方取消时原样抛出取消原因或 AbortError。
  */
 export async function requestPfeRelationReview(
   port: PatentModelPort,
@@ -252,21 +250,12 @@ export async function requestPfeRelationReview(
 ): Promise<PfeRelationReviewOutcome> {
   const selected = selectPfeUnits(triples, options.unitIds, options.maxUnits)
   if (!selected.ok) return { ok: false, message: selected.reason }
-  let raw: string
-  try {
-    raw = await collectPortText(port, buildRelationPrompt(selected.value.selected, sourceText), options.signal, {
-      temperature: options.temperature ?? 0.1,
-      schema: RELATION_SCHEMA,
-    })
-  } catch (error) {
-    if (error instanceof StageCancelledError) throw error
-    if (options.signal?.aborted === true || isAbortError(error)) {
-      throw new StageCancelledError('pfie-relation-review')
-    }
-    const message = error instanceof Error ? error.message : String(error)
-    return { ok: false, message: `模型调用失败：${message}` }
-  }
-  const parsed = tryParseJson(raw)
+  const call = await collectPfeModelText(port, buildRelationPrompt(selected.value.selected, sourceText), options.signal, {
+    temperature: options.temperature ?? 0.1,
+    schema: RELATION_SCHEMA,
+  })
+  if (!call.ok) return call
+  const parsed = tryParseJson(call.raw)
   if (parsed === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
   const built = buildPfeRelationReview(parsed, triples, sourceText, selected.value.requestedIds)
   return built.ok ? { ok: true, review: built.review } : { ok: false, message: built.reason }

@@ -3,6 +3,7 @@
 import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
 import { parsePfeTriples } from '@deepseek-ai/dsh-patent-core'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { isAbortError } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../../error.ts'
 import { loggedToolModel } from './model-call-log.ts'
 
@@ -80,4 +81,28 @@ export function preparePfieToolRequest(
     throw new PatentToolError('setup_required', '未配置 LLM，无法执行 PFIE 旁路分析', { tool })
   }
   return { model, triples: parsed.value }
+}
+
+/**
+ * Preserve caller cancellation for ToolRuntime and classify an upstream AbortError as a tool abort.
+ * @param exec - tool execution context.
+ * @param tool - stable tool name for error context.
+ * @param request - model request to execute.
+ * @returns the request outcome when it is not cancelled.
+ * @throws {PatentToolError} when the model aborts without caller cancellation.
+ */
+export async function runPfieModelRequest<T>(
+  exec: Pick<ToolRunContext, 'signal'>,
+  tool: string,
+  request: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await request()
+  } catch (error) {
+    if (exec.signal.aborted) throw error
+    if (isAbortError(error)) {
+      throw new PatentToolError('tool_aborted', `${tool} aborted`, { tool })
+    }
+    throw error
+  }
 }

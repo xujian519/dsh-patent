@@ -20,6 +20,7 @@ import {
   PROBLEM_INSIGHT_MODE,
   parseProblemInsight,
   readProblemInsightMode,
+  type ProblemInsightEntry,
 } from './extract-pairing.ts'
 import {
   TARGETED_FEATURES_MODE,
@@ -49,7 +50,7 @@ export const extractAtom: Atom = {
   description: '从文本中结构化抽取特征/问题/效果（JSON Schema 约束 LLM 输出），可按法条缺口清单做定向补提',
   category: 'extract',
   // revision_coverage：上一轮的覆盖结果，本轮并入而不是覆盖。
-  inputSchema: ['text', 'extraction_type', 'domain', 'output_key', 'output_mode', 'revision_targets', 'revision_coverage'],
+  inputSchema: ['text', 'extraction_type', 'domain', 'output_key', 'output_mode', 'target_unit_ids', 'revision_targets', 'revision_coverage'],
   outputSchema: ['extraction_result', 'features', 'problems', 'effects', 'insight', 'problem_insight', 'targeted_features', 'targeted_effects', 'revision_coverage'],
   usesModel: true,
 }
@@ -277,10 +278,28 @@ export class ExtractHandler implements StageHandler {
       return degraded('extract', `output_mode 与 output_key 不能同时使用（收到 output_key：${outputKey}）`)
     }
     let targetUnitIds: readonly string[] = []
+    const targetUnits: Array<Pick<ProblemInsightEntry, 'id' | 'problem' | 'insight' | 'parent'>> = []
     if (activeTargetedMode !== undefined) {
       const parsedTargets = parseTargetUnitIds(state['target_unit_ids'])
       if (!parsedTargets.ok) return degraded('extract', parsedTargets.reason)
       targetUnitIds = parsedTargets.value
+      const parsedPairs = parseProblemInsight(state[PROBLEM_INSIGHT_MODE])
+      if (!parsedPairs.ok) {
+        return degraded('extract', `定向抽取需要合法的 problem_insight 目标：${parsedPairs.reason}`)
+      }
+      const byId = new Map(parsedPairs.values.map(entry => [entry.id, entry] as const))
+      for (const id of targetUnitIds) {
+        const entry = byId.get(id)
+        if (entry === undefined) {
+          return degraded('extract', `target_unit_ids 引用了当前 problem_insight 中不存在的节点 ${id}`)
+        }
+        targetUnits.push({
+          id: entry.id,
+          problem: entry.problem,
+          ...(entry.insight === undefined ? {} : { insight: entry.insight }),
+          ...(entry.parent === undefined ? {} : { parent: entry.parent }),
+        })
+      }
     }
     // MTU 规则只属于特征抽取：按结构化的 output_key 判定，不按提示词文本推断。
     const isFeatureExtraction = targetKey === 'features' || activeTargetedMode === TARGETED_FEATURES_MODE
@@ -303,6 +322,9 @@ export class ExtractHandler implements StageHandler {
             `请按目标节点提取事实，严格输出 JSON：{ "${activeTargetedMode}": [{"target_id": "目标 id", "value": "事实文本"}] }`,
             `target_id 只能取以下目标之一：${targetUnitIds.join('、')}。每条事实必须明确归属于一个目标；不得按数组位置暗示归属。`,
             '同一目标可以有多条事实；没有原文依据的内容不得编造。',
+            '',
+            '【目标 PFIE 节点及含义】',
+            dataBlock(JSON.stringify(targetUnits, null, 2)),
           ]
           : [
             targetKey !== undefined

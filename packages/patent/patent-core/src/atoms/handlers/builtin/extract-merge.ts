@@ -156,6 +156,9 @@ export class MergeHandler implements StageHandler {
     const pairs = parsedPairs?.values
     const hasTargetedFeatures = state['targeted_features'] !== undefined
     const hasTargetedEffects = state['targeted_effects'] !== undefined
+    if (hasTargetedFeatures !== hasTargetedEffects) {
+      return degraded('merge', '严格配对应同时提供 targeted_features 和 targeted_effects，不能混用位置配对')
+    }
     if ((hasTargetedFeatures || hasTargetedEffects) && pairs === undefined) {
       return degraded('merge', 'targeted_features/targeted_effects 需要与 problem_insight 配对结果同时使用')
     }

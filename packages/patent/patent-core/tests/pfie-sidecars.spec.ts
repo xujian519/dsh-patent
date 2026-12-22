@@ -6,8 +6,11 @@ import {
   buildPfieCandidates,
   isPfeCoreViewsCurrent,
   isPfeRelationReviewCurrent,
+  parsePfeTriples,
   pfeDigests,
   requestPfieCandidates,
+  requestPfeCoreViews,
+  requestPfeRelationReview,
   verifyPfeSupport,
 } from '../src/pfie/index.ts'
 import type { PatentModelPort } from '../src/types.ts'
@@ -66,15 +69,50 @@ function relationRaw() {
   }
 }
 
-function coreRaw() {
+type RawCoreField = {
+  status: string
+  text?: string
+  source_unit_ids?: string[]
+  support?: string[]
+  suggestion?: string
+}
+
+function coreRaw(): {
+  cores: Array<{
+    root_id: string
+    core_problem: RawCoreField
+    core_insight: RawCoreField
+    core_solution: RawCoreField
+    core_effect: RawCoreField
+  }>
+} {
   return {
     cores: [{
       root_id: 'T1',
-      core_problem: '有限空间内换热效率不足',
-      core_insight: '用螺旋路径组织流动',
-      core_solution: '设置螺旋形通道及下位扰流结构',
-      core_effect: '提高换热效率',
-      support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+      core_problem: {
+        status: 'supported',
+        text: '有限空间内换热效率不足',
+        source_unit_ids: ['T1'],
+        support: ['现有换热夹套受空间限制，换热效率不足。'],
+      },
+      core_insight: {
+        status: 'supported',
+        text: '用螺旋路径组织流动',
+        source_unit_ids: ['T1'],
+        support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+      },
+      core_solution: {
+        status: 'supported',
+        text: '设置螺旋形通道及下位扰流结构',
+        source_unit_ids: ['T1', 'T2'],
+        support: ['螺旋路径增加了有限空间内的有效换热行程，从而提高换热效率。'],
+      },
+      core_effect: {
+        status: 'supported',
+        text: '提高换热效率',
+        source_unit_ids: ['T1', 'T2'],
+        support: ['螺旋路径增加了有限空间内的有效换热行程，从而提高换热效率。'],
+      },
     }],
   }
 }
@@ -103,6 +141,15 @@ describe('PFIE 旁路基础', () => {
     const second = pfeDigests(TRIPLES, `${SOURCE}\n新增内容`)
     expect(first.pfeDigest).toMatch(/^[0-9a-f]{64}$/)
     expect(first.sourceDigest).not.toBe(second.sourceDigest)
+  })
+
+  it('拒绝把非法 problem 静默改写成空字符串', () => {
+    expect(parsePfeTriples([
+      { id: 'T1', problem: 123, features: [], effects: [] },
+    ])).toMatchObject({ ok: false })
+    expect(parsePfeTriples([
+      { id: 'T1', problem: '   ', features: [], effects: [] },
+    ])).toMatchObject({ ok: false })
   })
 
   it('原文校验记录命中区间，伪造引用不进入有效支持', () => {
@@ -178,8 +225,43 @@ describe('每个根的派生核心摘要', () => {
       rootId: 'T1',
       derivedFromUnitIds: ['T1', 'T2'],
     })
-    expect(result.views[0]?.support).toHaveLength(1)
+    expect(result.views[0]?.coreSolutionPrinciple).toMatchObject({
+      status: 'supported',
+      sourceUnitIds: ['T1', 'T2'],
+    })
     expect(isPfeCoreViewsCurrent(result.views, TRIPLES, SOURCE)).toBe(true)
+  })
+
+  it('没有依据的核心认知保持 uncertain，模型建议不成为事实字段', () => {
+    const raw = coreRaw()
+    raw.cores[0]!.core_insight = {
+      status: 'uncertain',
+      suggestion: '模型推测存在另一种流动机制',
+    }
+    const result = buildPfeCoreViews(raw, TRIPLES, SOURCE)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.views[0]?.coreInsight).toEqual({
+      status: 'uncertain',
+      suggestion: '模型推测存在另一种流动机制',
+    })
+  })
+
+  it('拒绝核心字段引用该根子树之外的节点', () => {
+    const multi = TRIPLES.map((item) => {
+      if (item.parentId === undefined) return item
+      const { parentId: _parentId, ...root } = item
+      return root
+    })
+    const raw = coreRaw()
+    raw.cores[0]!.core_problem.source_unit_ids = ['T2']
+    expect(buildPfeCoreViews(raw, multi, SOURCE)).toMatchObject({ ok: false })
+  })
+
+  it('拒绝没有字段级原文证据的 supported 核心字段', () => {
+    const raw = coreRaw()
+    raw.cores[0]!.core_insight.support = []
+    expect(buildPfeCoreViews(raw, TRIPLES, SOURCE)).toMatchObject({ ok: false })
   })
 
   it('多根必须分别有摘要，不能用一份全局摘要覆盖全部根', () => {
@@ -245,6 +327,26 @@ describe('隔离探索候选', () => {
     })
     expect(prompts[0]).toContain('WHAT NEXT：')
     expect(prompts[0]).toContain('不得修改 pfe_triples')
+  })
+
+  it.each([
+    ['relation', (model: PatentModelPort, signal: AbortSignal) => requestPfeRelationReview(model, TRIPLES, SOURCE, { signal })],
+    ['core', (model: PatentModelPort, signal: AbortSignal) => requestPfeCoreViews(model, TRIPLES, SOURCE, { signal })],
+    ['candidate', (model: PatentModelPort, signal: AbortSignal) => requestPfieCandidates(model, TRIPLES, SOURCE, { sourceUnitId: 'T1', operator: 'clarify', signal })],
+  ])('%s 请求保留调用方取消原因', async (_label, request) => {
+    const reason = new DOMException('cancelled', 'AbortError')
+    const controller = new AbortController()
+    const model: PatentModelPort = {
+      async *stream(_request, signal) {
+        await new Promise<void>((resolve) => {
+          signal?.addEventListener('abort', () => { resolve() }, { once: true })
+        })
+        throw signal?.reason
+      },
+    }
+    const pending = request(model, controller.signal)
+    controller.abort(reason)
+    await expect(pending).rejects.toBe(reason)
   })
 })
 

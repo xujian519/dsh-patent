@@ -219,6 +219,7 @@ export {
   renderPfeRelationPilotEvaluation,
 } from './pfie/evaluation.ts'
 export { requestPfieCandidates } from './pfie/candidates.ts'
+export type { PfeCoreField } from './pfie/types.ts'
 
 // Claim-chart engine (element validation / mapping / gap / pin-cite / store).
 export type {

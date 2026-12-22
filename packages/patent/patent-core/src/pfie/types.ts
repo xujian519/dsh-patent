@@ -79,15 +79,27 @@ export type PfeRelationReview = {
   readonly coverage: PfeRelationCoverage
 }
 
+/** 核心摘要中的一个字段及其可核对依据。 */
+export type PfeCoreField =
+  | {
+    readonly status: 'supported'
+    readonly text: string
+    readonly sourceUnitIds: readonly string[]
+    readonly support: readonly PfeSourceQuote[]
+  }
+  | {
+    readonly status: 'uncertain'
+    readonly suggestion?: string
+  }
+
 /** 一个顶层构思的派生核心摘要。 */
 export type PfeCoreView = {
   readonly rootId: string
   readonly derivedFromUnitIds: readonly string[]
-  readonly coreProblem: string
-  readonly coreInsight: string
-  readonly coreSolutionPrinciple: string
-  readonly coreEffect: string
-  readonly support: readonly PfeSourceQuote[]
+  readonly coreProblem: PfeCoreField
+  readonly coreInsight: PfeCoreField
+  readonly coreSolutionPrinciple: PfeCoreField
+  readonly coreEffect: PfeCoreField
   readonly pfeDigest: string
   readonly sourceDigest: string
 }

@@ -3,14 +3,12 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/candidates
  */
 
-import { isAbortError } from '@deepseek-ai/dsh-value'
-import { StageCancelledError } from '../atoms/handler.ts'
 import { tryParseJson } from '../llm-json.ts'
-import { collectPortText } from '../model-port.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests } from './digest.ts'
 import { asRecord, readStringArray, readText } from './model.ts'
+import { collectPfeModelText } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
   PFE_CANDIDATE_OPERATORS,
@@ -212,7 +210,7 @@ function buildCandidatePrompt(
  * @param sourceText - 当前原文。
  * @param options - 选定节点、操作符、取消信号与温度。
  * @returns 待确认候选，或模型/结构失败原因。
- * @throws {StageCancelledError} 调用被取消时。
+ * @throws 调用方取消时原样抛出取消原因或 AbortError。
  */
 export async function requestPfieCandidates(
   port: PatentModelPort,
@@ -226,21 +224,12 @@ export async function requestPfieCandidates(
   if (!triples.some(item => item.id === options.sourceUnitId)) {
     return { ok: false, message: `探索来源节点不存在：${options.sourceUnitId}` }
   }
-  let raw: string
-  try {
-    raw = await collectPortText(port, buildCandidatePrompt(triples, sourceText, options), options.signal, {
-      temperature: options.temperature ?? 0.2,
-      schema: CANDIDATE_SCHEMA,
-    })
-  } catch (error) {
-    if (error instanceof StageCancelledError) throw error
-    if (options.signal?.aborted === true || isAbortError(error)) {
-      throw new StageCancelledError('pfie-candidates')
-    }
-    const message = error instanceof Error ? error.message : String(error)
-    return { ok: false, message: `模型调用失败：${message}` }
-  }
-  const parsed = tryParseJson(raw)
+  const call = await collectPfeModelText(port, buildCandidatePrompt(triples, sourceText, options), options.signal, {
+    temperature: options.temperature ?? 0.2,
+    schema: CANDIDATE_SCHEMA,
+  })
+  if (!call.ok) return call
+  const parsed = tryParseJson(call.raw)
   if (parsed === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
   const built = buildPfieCandidates(parsed, triples, sourceText)
   if (!built.ok) return { ok: false, message: built.reason }

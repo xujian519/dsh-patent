@@ -47,6 +47,7 @@ export type {
   PFETriple,
   PfeCandidateOperator,
   PfeCandidateStatus,
+  PfeCoreField,
   PfeCoreView,
   PfeDigests,
   PfeRelationCoverage,

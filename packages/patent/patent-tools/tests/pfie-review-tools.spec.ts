@@ -126,6 +126,51 @@ describe('pfie_relation_review', () => {
     expect(result.isError).toBe(true)
     expect(prompts).toHaveLength(0)
   })
+
+  it('调用方取消保留标准 ABORTED 错误身份', async () => {
+    let started!: () => void
+    const streamStarted = new Promise<void>((resolve) => { started = resolve })
+    const model: PatentModelPort = {
+      async *stream(_request, signal) {
+        started()
+        await new Promise<void>((resolve) => {
+          signal?.addEventListener('abort', () => { resolve() }, { once: true })
+        })
+        throw signal?.reason
+      },
+    }
+    const controller = new AbortController()
+    const ctx = await ctxWith(createPfieRelationReviewTool({ model }))
+    const pending = executeToolFixture(ctx, {
+      signal: controller.signal,
+      callId: ToolCallId('pfie-relations-abort'),
+      name: 'pfie_relation_review',
+      arguments: { text: SOURCE, pfe_triples: TRIPLES },
+    })
+    await streamStarted
+    controller.abort(new DOMException('cancelled by test', 'AbortError'))
+    await expect(pending).resolves.toMatchObject({
+      isError: true,
+      error: { info: { name: 'AbortError', code: 'ABORTED' } },
+    })
+  })
+
+  it('模型端口自行中止时返回可路由的 tool_aborted', async () => {
+    const model: PatentModelPort = {
+      async *stream() {
+        throw new DOMException('provider cancelled', 'AbortError')
+      },
+    }
+    const ctx = await ctxWith(createPfieRelationReviewTool({ model }))
+    const result = await execute(ctx, 'pfie_relation_review', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-relations-provider-abort')
+    expect(result).toMatchObject({
+      isError: true,
+      error: { info: { code: 'tool_aborted' } },
+    })
+  })
 })
 
 describe('pfie_core_summary', () => {
@@ -133,11 +178,30 @@ describe('pfie_core_summary', () => {
     const model = jsonModel(JSON.stringify({
       cores: [{
         root_id: 'T1',
-        core_problem: '有限空间内换热效率不足',
-        core_insight: '用螺旋路径组织流动',
-        core_solution: '在夹套内设置螺旋形通道',
-        core_effect: '提高换热效率',
-        support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+        core_problem: {
+          status: 'supported',
+          text: '有限空间内换热效率不足',
+          source_unit_ids: ['T1'],
+          support: ['现有换热夹套受空间限制，换热效率不足。'],
+        },
+        core_insight: {
+          status: 'supported',
+          text: '用螺旋路径组织流动',
+          source_unit_ids: ['T1'],
+          support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+        },
+        core_solution: {
+          status: 'supported',
+          text: '在夹套内设置螺旋形通道',
+          source_unit_ids: ['T1'],
+          support: ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'],
+        },
+        core_effect: {
+          status: 'supported',
+          text: '提高换热效率',
+          source_unit_ids: ['T1'],
+          support: ['螺旋路径增加了有限空间内的有效换热行程，从而提高换热效率。'],
+        },
       }],
     }))
     const ctx = await ctxWith(createPfieCoreSummaryTool({ model }))
@@ -152,6 +216,32 @@ describe('pfie_core_summary', () => {
     expect(text(result)).toContain('来源节点：T1')
     const value = (result as { value?: { views?: Array<{ pfeDigest?: string }> } }).value
     expect(value?.views?.[0]?.pfeDigest).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('没有依据的字段只显示为待确认建议', async () => {
+    const quote = '本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。'
+    const field = {
+      status: 'supported',
+      text: '已确认内容',
+      source_unit_ids: ['T1'],
+      support: [quote],
+    }
+    const model = jsonModel(JSON.stringify({
+      cores: [{
+        root_id: 'T1',
+        core_problem: field,
+        core_insight: { status: 'uncertain', suggestion: '模型推测的机制' },
+        core_solution: field,
+        core_effect: field,
+      }],
+    }))
+    const ctx = await ctxWith(createPfieCoreSummaryTool({ model }))
+    const result = await execute(ctx, 'pfie_core_summary', {
+      text: SOURCE,
+      pfe_triples: TRIPLES,
+    }, 'pfie-core-uncertain')
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('发明认知：待确认（模型建议：模型推测的机制）')
   })
 })
 

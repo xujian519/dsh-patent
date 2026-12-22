@@ -12,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
-import { pfieCollectionSchema, preparePfieToolRequest } from './internal/pfie-tool.ts'
+import { pfieCollectionSchema, preparePfieToolRequest, runPfieModelRequest } from './internal/pfie-tool.ts'
 
 /** 探索工具依赖。 */
 export type PfieExploreToolDeps = { model?: PatentModelPort }
@@ -88,11 +88,13 @@ export function createPfieExploreTool(deps: PfieExploreToolDeps = {}): ToolDefin
     },
     async execute(args, exec) {
       const request = preparePfieToolRequest('pfie_explore', args.text, args.pfe_triples, exec, deps.model)
-      const outcome = await requestPfieCandidates(request.model, request.triples, args.text, {
-        sourceUnitId: args.source_unit_id,
-        operator: args.operator,
-        signal: exec.signal,
-      })
+      const outcome = await runPfieModelRequest(exec, 'pfie_explore', () => (
+        requestPfieCandidates(request.model, request.triples, args.text, {
+          sourceUnitId: args.source_unit_id,
+          operator: args.operator,
+          signal: exec.signal,
+        })
+      ))
       if (!outcome.ok) {
         throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'pfie_explore' })
       }

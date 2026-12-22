@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/pfie-core-summary
  */
 
-import type { PatentModelPort } from '@deepseek-ai/dsh-patent-core'
+import type { PatentModelPort, PfeCoreField } from '@deepseek-ai/dsh-patent-core'
 import {
   asJsonArray,
   asJsonRecord,
@@ -12,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
-import { pfieCollectionSchema, preparePfieToolRequest } from './internal/pfie-tool.ts'
+import { pfieCollectionSchema, preparePfieToolRequest, runPfieModelRequest } from './internal/pfie-tool.ts'
 
 /** 工具依赖。 */
 export type PfieCoreSummaryToolDeps = { model?: PatentModelPort }
@@ -24,6 +24,28 @@ export type PfieCoreSummaryToolInput = { text: string; pfe_triples: unknown[] }
 export type PfieCoreSummaryToolOutput = {
   schema_version: number
   views: Array<Record<string, unknown>>
+}
+
+function renderCoreField(label: string, raw: unknown): string[] {
+  const field = asJsonRecord(raw)
+  if (field === undefined) return [`- ${label}：待确认`]
+  if (readJsonString(field['status']) === 'uncertain') {
+    const suggestion = readJsonString(field['suggestion'])
+    return [`- ${label}：待确认${suggestion === undefined ? '' : `（模型建议：${suggestion}）`}`]
+  }
+  const sourceUnitIds = asJsonArray(field['sourceUnitIds'])
+    .map(item => readJsonString(item))
+    .filter((item): item is string => item !== undefined)
+  const support = asJsonArray(field['support']).flatMap((item) => {
+    const quote = asJsonRecord(item)
+    const text = quote === undefined ? undefined : readJsonString(quote['quote'])
+    return text === undefined ? [] : [`  - 原文支持：${text}`]
+  })
+  return [
+    `- ${label}：${readJsonString(field['text']) ?? ''}`,
+    `  - 依据节点：${sourceUnitIds.join('、')}`,
+    ...support,
+  ]
 }
 
 function render(value: Record<string, unknown>): string {
@@ -42,16 +64,11 @@ function render(value: Record<string, unknown>): string {
       '',
       `## ${readJsonString(view['rootId']) ?? ''}`,
       `来源节点：${derived.join('、')}`,
-      `- 问题：${readJsonString(view['coreProblem']) ?? ''}`,
-      `- 发明认知：${readJsonString(view['coreInsight']) ?? ''}`,
-      `- 方案原理：${readJsonString(view['coreSolutionPrinciple']) ?? ''}`,
-      `- 效果：${readJsonString(view['coreEffect']) ?? ''}`,
+      ...renderCoreField('问题', view['coreProblem']),
+      ...renderCoreField('发明认知', view['coreInsight']),
+      ...renderCoreField('方案原理', view['coreSolutionPrinciple']),
+      ...renderCoreField('效果', view['coreEffect']),
     )
-    for (const support of asJsonArray(view['support'])) {
-      const quote = asJsonRecord(support)
-      const text = quote === undefined ? undefined : readJsonString(quote['quote'])
-      if (text !== undefined) lines.push(`- 原文支持：${text}`)
-    }
   }
   return lines.join('\n')
 }
@@ -75,7 +92,9 @@ export function createPfieCoreSummaryTool(deps: PfieCoreSummaryToolDeps = {}): T
     },
     async execute(args, exec) {
       const request = preparePfieToolRequest('pfie_core_summary', args.text, args.pfe_triples, exec, deps.model)
-      const outcome = await requestPfeCoreViews(request.model, request.triples, args.text, { signal: exec.signal })
+      const outcome = await runPfieModelRequest(exec, 'pfie_core_summary', () => (
+        requestPfeCoreViews(request.model, request.triples, args.text, { signal: exec.signal })
+      ))
       if (!outcome.ok) {
         throw new PatentToolError('tool_execution_failed', outcome.message, { tool: 'pfie_core_summary' })
       }
@@ -84,15 +103,29 @@ export function createPfieCoreSummaryTool(deps: PfieCoreSummaryToolDeps = {}): T
         views: outcome.views.map(view => ({
           rootId: view.rootId,
           derivedFromUnitIds: [...view.derivedFromUnitIds],
-          coreProblem: view.coreProblem,
-          coreInsight: view.coreInsight,
-          coreSolutionPrinciple: view.coreSolutionPrinciple,
-          coreEffect: view.coreEffect,
-          support: view.support.map(quote => ({ ...quote })),
+          coreProblem: coreFieldOutput(view.coreProblem),
+          coreInsight: coreFieldOutput(view.coreInsight),
+          coreSolutionPrinciple: coreFieldOutput(view.coreSolutionPrinciple),
+          coreEffect: coreFieldOutput(view.coreEffect),
           pfeDigest: view.pfeDigest,
           sourceDigest: view.sourceDigest,
         })),
       }
     },
   })
+}
+
+function coreFieldOutput(field: PfeCoreField) {
+  if (field.status === 'uncertain') {
+    return {
+      status: field.status,
+      ...(field.suggestion === undefined ? {} : { suggestion: field.suggestion }),
+    }
+  }
+  return {
+    status: field.status,
+    text: field.text,
+    sourceUnitIds: [...field.sourceUnitIds],
+    support: field.support.map(quote => ({ ...quote })),
+  }
 }

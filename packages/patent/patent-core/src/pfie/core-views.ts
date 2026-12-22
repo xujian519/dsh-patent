@@ -3,17 +3,15 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/core-views
  */
 
-import { isAbortError } from '@deepseek-ai/dsh-value'
-import { StageCancelledError } from '../atoms/handler.ts'
 import { readPfeHierarchy } from '../atoms/handlers/builtin/extract-merge.ts'
 import { tryParseJson } from '../llm-json.ts'
-import { collectPortText } from '../model-port.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests, isPfeVersionCurrent } from './digest.ts'
-import { asRecord, readStringArray, readText } from './model.ts'
+import { asRecord, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { collectPfeModelText } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
-import type { PFETriple, PfeCoreView } from './types.ts'
+import type { PFETriple, PfeCoreField, PfeCoreView } from './types.ts'
 
 /** 核心摘要结果。 */
 export type PfeCoreViewsOutcome =
@@ -35,6 +33,53 @@ function subtreeIds(rootId: string, triples: readonly PFETriple[]): string[] {
   }
   visit(rootId)
   return triples.filter(item => reached.has(item.id)).map(item => item.id)
+}
+
+function parseCoreField(
+  raw: unknown,
+  allowedUnitIds: ReadonlySet<string>,
+  label: string,
+  sourceText: string,
+): PfeParseResult<PfeCoreField> {
+  const record = asRecord(raw)
+  if (record === undefined) return { ok: false, reason: `${label} 不是对象` }
+  const status = readText(record['status'], 'status')
+  if (status === 'uncertain') {
+    if (record['suggestion'] === undefined) return { ok: true, value: { status } }
+    const suggestion = readText(record['suggestion'], 'suggestion')
+    if (suggestion === undefined) return { ok: false, reason: `${label} 的 suggestion 不是非空字符串` }
+    return { ok: true, value: { status, suggestion } }
+  }
+  if (status !== 'supported') return { ok: false, reason: `${label} 的 status 必须是 supported 或 uncertain` }
+  const text = readText(record['text'], 'text')
+  if (text === undefined) return { ok: false, reason: `${label} 的 supported 内容缺少非空 text` }
+  const sourceRaw = readStringArray(record['source_unit_ids'], 'source_unit_ids')
+  if (typeof sourceRaw === 'string') return { ok: false, reason: `${label}：${sourceRaw}` }
+  const sourceUnitIds = sourceRaw.map(item => item.trim())
+  if (sourceUnitIds.length === 0) return { ok: false, reason: `${label} 必须至少引用一个来源节点` }
+  if (new Set(sourceUnitIds).size !== sourceUnitIds.length) {
+    return { ok: false, reason: `${label} 的 source_unit_ids 含有重复项` }
+  }
+  for (const unitId of sourceUnitIds) {
+    if (!allowedUnitIds.has(unitId)) {
+      return { ok: false, reason: `${label} 引用了当前根子树之外的节点 ${unitId}` }
+    }
+  }
+  const supportRaw = readStringArray(record['support'], 'support')
+  if (typeof supportRaw === 'string') return { ok: false, reason: `${label}：${supportRaw}` }
+  const checked = verifyPfeSupport(supportRaw, sourceText)
+  if (checked.rejected.length > 0 || checked.accepted.length === 0) {
+    return { ok: false, reason: `${label} 的 supported 内容缺少可定位的原文支持` }
+  }
+  return {
+    ok: true,
+    value: {
+      status: 'supported',
+      text,
+      sourceUnitIds,
+      support: checked.accepted,
+    },
+  }
 }
 
 /**
@@ -68,27 +113,23 @@ export function buildPfeCoreViews(
     }
     if (seen.has(rootId)) return { ok: false, reason: `根 ${rootId} 出现多份核心摘要` }
     seen.add(rootId)
-    const coreProblem = readText(row['core_problem'], 'core_problem')
-    const coreInsight = readText(row['core_insight'], 'core_insight')
-    const coreSolutionPrinciple = readText(row['core_solution'], 'core_solution')
-    const coreEffect = readText(row['core_effect'], 'core_effect')
-    if (coreProblem === undefined || coreInsight === undefined || coreSolutionPrinciple === undefined || coreEffect === undefined) {
-      return { ok: false, reason: `根 ${rootId} 的核心摘要缺少非空字段` }
-    }
-    const supportRaw = readStringArray(row['support'], `根 ${rootId} 的 support`)
-    if (typeof supportRaw === 'string') return { ok: false, reason: supportRaw }
-    const checked = verifyPfeSupport(supportRaw, sourceText)
-    if (checked.rejected.length > 0 || checked.accepted.length === 0) {
-      return { ok: false, reason: `根 ${rootId} 的支持摘录未通过原文校验` }
-    }
+    const derivedFromUnitIds = subtreeIds(rootId, triples)
+    const allowed = new Set(derivedFromUnitIds)
+    const coreProblem = parseCoreField(row['core_problem'], allowed, `${rootId} 的问题`, sourceText)
+    if (!coreProblem.ok) return coreProblem
+    const coreInsight = parseCoreField(row['core_insight'], allowed, `${rootId} 的发明认知`, sourceText)
+    if (!coreInsight.ok) return coreInsight
+    const coreSolution = parseCoreField(row['core_solution'], allowed, `${rootId} 的方案原理`, sourceText)
+    if (!coreSolution.ok) return coreSolution
+    const coreEffect = parseCoreField(row['core_effect'], allowed, `${rootId} 的效果`, sourceText)
+    if (!coreEffect.ok) return coreEffect
     views.push({
       rootId,
-      derivedFromUnitIds: subtreeIds(rootId, triples),
-      coreProblem,
-      coreInsight,
-      coreSolutionPrinciple,
-      coreEffect,
-      support: checked.accepted,
+      derivedFromUnitIds,
+      coreProblem: coreProblem.value,
+      coreInsight: coreInsight.value,
+      coreSolutionPrinciple: coreSolution.value,
+      coreEffect: coreEffect.value,
       ...digests,
     })
   }
@@ -115,6 +156,18 @@ export function isPfeCoreViewsCurrent(
   return views.length > 0 && views.every(view => isPfeVersionCurrent(view, triples, sourceText))
 }
 
+const CORE_FIELD_SCHEMA = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['supported', 'uncertain'] },
+    text: { type: 'string' },
+    source_unit_ids: { type: 'array', items: { type: 'string' } },
+    support: { type: 'array', items: { type: 'string' } },
+    suggestion: { type: 'string' },
+  },
+  required: ['status'],
+} as const
+
 const CORE_SCHEMA = {
   type: 'object',
   properties: {
@@ -124,13 +177,12 @@ const CORE_SCHEMA = {
         type: 'object',
         properties: {
           root_id: { type: 'string' },
-          core_problem: { type: 'string' },
-          core_insight: { type: 'string' },
-          core_solution: { type: 'string' },
-          core_effect: { type: 'string' },
-          support: { type: 'array', items: { type: 'string' } },
+          core_problem: CORE_FIELD_SCHEMA,
+          core_insight: CORE_FIELD_SCHEMA,
+          core_solution: CORE_FIELD_SCHEMA,
+          core_effect: CORE_FIELD_SCHEMA,
         },
-        required: ['root_id', 'core_problem', 'core_insight', 'core_solution', 'core_effect', 'support'],
+        required: ['root_id', 'core_problem', 'core_insight', 'core_solution', 'core_effect'],
       },
     },
   },
@@ -143,7 +195,9 @@ function buildCorePrompt(triples: readonly PFETriple[], sourceText: string): str
     '一个 PFIE 节点的 features 数组整体表示 Solution。',
     '每个根单独生成一份摘要；不要合并多个根，不要制造覆盖全部根的 T0。',
     '摘要只用于帮助人理解，不得添加原节点或原文没有的技术特征，也不得成为权利要求的新特征。',
-    '每份摘要都必须提供至少一条逐字出现在原文中的支持摘录。',
+    '四个核心字段都输出 { status, text?, source_unit_ids?, support?, suggestion? }。',
+    '只有现有节点或原文能明确支持时才使用 status=supported，并同时给出 text、该根子树内的 source_unit_ids 和至少一条原文 support。',
+    '材料不足时使用 status=uncertain；可把推测写入 suggestion，但它不能成为事实字段。',
     '',
     '【PFIE 根与子树】',
     dataBlock(JSON.stringify(triples, null, 2)),
@@ -151,7 +205,7 @@ function buildCorePrompt(triples: readonly PFETriple[], sourceText: string): str
     '【交底书原文】',
     dataBlock(sourceText),
     '',
-    '请严格输出 JSON：{ cores: [{ root_id, core_problem, core_insight, core_solution, core_effect, support: [string] }] }。',
+    '请严格输出 JSON：{ cores: [{ root_id, core_problem, core_insight, core_solution, core_effect }] }，四个核心字段均使用上述对象结构。',
   ].join('\n')
 }
 
@@ -162,7 +216,7 @@ function buildCorePrompt(triples: readonly PFETriple[], sourceText: string): str
  * @param sourceText - 当前原文。
  * @param options - 取消信号与温度。
  * @returns 已校验、绑定版本的摘要。
- * @throws {StageCancelledError} 调用被取消时。
+ * @throws 调用方取消时原样抛出取消原因或 AbortError。
  */
 export async function requestPfeCoreViews(
   port: PatentModelPort,
@@ -170,21 +224,12 @@ export async function requestPfeCoreViews(
   sourceText: string,
   options: { readonly signal?: AbortSignal; readonly temperature?: number } = {},
 ): Promise<PfeCoreViewsOutcome> {
-  let raw: string
-  try {
-    raw = await collectPortText(port, buildCorePrompt(triples, sourceText), options.signal, {
-      temperature: options.temperature ?? 0.1,
-      schema: CORE_SCHEMA,
-    })
-  } catch (error) {
-    if (error instanceof StageCancelledError) throw error
-    if (options.signal?.aborted === true || isAbortError(error)) {
-      throw new StageCancelledError('pfie-core-views')
-    }
-    const message = error instanceof Error ? error.message : String(error)
-    return { ok: false, message: `模型调用失败：${message}` }
-  }
-  const parsed = tryParseJson(raw)
+  const call = await collectPfeModelText(port, buildCorePrompt(triples, sourceText), options.signal, {
+    temperature: options.temperature ?? 0.1,
+    schema: CORE_SCHEMA,
+  })
+  if (!call.ok) return call
+  const parsed = tryParseJson(call.raw)
   if (parsed === undefined) return { ok: false, message: '模型输出不是可解析的 JSON 对象' }
   const built = buildPfeCoreViews(parsed, triples, sourceText)
   return built.ok ? { ok: true, views: built.views } : { ok: false, message: built.reason }
@@ -202,12 +247,22 @@ export function renderPfeCoreViews(views: readonly PfeCoreView[]): string {
       '',
       `## ${view.rootId}`,
       `来源节点：${view.derivedFromUnitIds.join('、')}`,
-      `- 问题：${view.coreProblem}`,
-      `- 发明认知：${view.coreInsight}`,
-      `- 方案原理：${view.coreSolutionPrinciple}`,
-      `- 效果：${view.coreEffect}`,
-      ...view.support.map(item => `- 原文支持：${item.quote}`),
+      ...renderCoreField('问题', view.coreProblem),
+      ...renderCoreField('发明认知', view.coreInsight),
+      ...renderCoreField('方案原理', view.coreSolutionPrinciple),
+      ...renderCoreField('效果', view.coreEffect),
     )
   }
   return lines.join('\n')
+}
+
+function renderCoreField(label: string, field: PfeCoreField): string[] {
+  if (field.status === 'uncertain') {
+    return [`- ${label}：待确认${field.suggestion === undefined ? '' : `（模型建议：${field.suggestion}）`}`]
+  }
+  return [
+    `- ${label}：${field.text}`,
+    `  - 依据节点：${field.sourceUnitIds.join('、')}`,
+    ...field.support.map(item => `  - 原文支持：${item.quote}`),
+  ]
 }

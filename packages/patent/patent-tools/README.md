@@ -37,7 +37,7 @@ Function plugin porting the Sati patent-domain tool set into the DeepSeek Harnes
 | `parse_office_action` | analysis | deterministic `@deepseek-ai/dsh-patent-core` office-action parser (rejection types, cited references with relevance, affected claims, examiner arguments) |
 | `triz_contradiction_analysis` | analysis | `@deepseek-ai/dsh-patent-core` TRIZ engine (contradiction assembly + contradiction-matrix lookup over `@deepseek-ai/dsh-methodology`) + ModelPort for recognition; the inventor-side solution directions, the `pending-inventor-confirmation` PFIE candidate units folded from them, and the disclosure parameter gaps |
 | `pfie_relation_review` | analysis | Enabled by `pfieRelationReviewEnabled`; read-only review of insight-to-solution, solution-to-problem, and solution-to-effect relations, with program checks for verdicts, source quotes, and PFIE version; it never modifies the fact layer or triggers a rewind |
-| `pfie_core_summary` | analysis | Enabled by `pfieCoreSummaryEnabled`; one read-only derived summary for each top-level PFIE root, with multiple roots kept separate and no synthetic global T0 |
+| `pfie_core_summary` | analysis | Enabled by `pfieCoreSummaryEnabled`; one read-only derived summary for each top-level PFIE root, with separate per-field supported or uncertain results, subtree node evidence, and no synthetic global T0 |
 | `pfie_explore` | analysis | Enabled by `pfieExplorationEnabled`; runs clarify, decompose, evaluate, or extend around a selected PFIE node and produces only pending-inventor-confirmation candidates; deployments enable it only after relation-review and strict-pairing pilot thresholds pass |
 | `draft_claims` | drafting | deterministic |
 | `draft_specification` | drafting | deterministic |

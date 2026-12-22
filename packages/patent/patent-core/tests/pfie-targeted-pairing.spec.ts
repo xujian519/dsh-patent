@@ -70,6 +70,22 @@ describe('目标 id 严格配对', () => {
     expect(state.pfe_merge_report).toMatchObject({ pairing: 'targeted' })
   })
 
+  it('严格配对同时要求特征和效果都携带目标 id', async () => {
+    const handler = LookupStageHandler('merge')!
+    const state = await handler.execute({
+      state: {
+        problem_insight: [
+          { id: 'P1', problem: '问题一' },
+          { id: 'P2', problem: '问题二' },
+        ],
+        targeted_features: [{ targetId: 'P2', value: '特征二' }],
+        effects: ['按位置的效果一', '按位置的效果二'],
+      },
+    })
+    expect(typeof state._error).toBe('string')
+    expect(state._error).toContain('targeted_effects')
+  })
+
   it('extract 可选模式输出带目标 id 的特征，异常目标使阶段降级', async () => {
     const handler = LookupStageHandler('extract')!
     const provider: StageProvider = {
@@ -85,6 +101,10 @@ describe('目标 id 严格配对', () => {
         text: '问题一与问题二的特征。',
         output_mode: 'targeted_features',
         target_unit_ids: ['P1', 'P2'],
+        problem_insight: [
+          { id: 'P1', problem: '问题一' },
+          { id: 'P2', problem: '问题二' },
+        ],
       },
       provider,
     })
@@ -104,5 +124,52 @@ describe('目标 id 严格配对', () => {
     })
     expect(typeof bad._error).toBe('string')
     expect(bad.targeted_features).toBeUndefined()
+  })
+
+  it('定向抽取提示词提供 id 对应的问题、认知和层级', async () => {
+    let prompt = ''
+    const handler = LookupStageHandler('extract')!
+    await handler.execute({
+      state: {
+        text: '问题一与问题二的特征。',
+        output_mode: 'targeted_features',
+        target_unit_ids: ['P1', 'P2'],
+        problem_insight: [
+          { id: 'P1', problem: '换热问题', insight: '螺旋路径', parent: null },
+          { id: 'P2', problem: '密封问题', parent: 'P1' },
+        ],
+      },
+      provider: {
+        callLLM: async (value) => {
+          prompt = value
+          return JSON.stringify({ targeted_features: [] })
+        },
+      },
+    })
+    expect(prompt).toContain('换热问题')
+    expect(prompt).toContain('螺旋路径')
+    expect(prompt).toContain('密封问题')
+    expect(prompt).toMatch(/parent[^\n]*P1/)
+  })
+
+  it('目标 id 不在当前 problem_insight 中时在调用模型前降级', async () => {
+    let calls = 0
+    const handler = LookupStageHandler('extract')!
+    const state = await handler.execute({
+      state: {
+        text: '原文。',
+        output_mode: 'targeted_effects',
+        target_unit_ids: ['P9'],
+        problem_insight: [{ id: 'P1', problem: '问题一' }],
+      },
+      provider: {
+        callLLM: async () => {
+          calls += 1
+          return JSON.stringify({ targeted_effects: [] })
+        },
+      },
+    })
+    expect(typeof state._error).toBe('string')
+    expect(calls).toBe(0)
   })
 })

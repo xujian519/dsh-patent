@@ -285,16 +285,43 @@ export async function resolveFigureEvidence(
     if (gate === 'error') throw new PatentFilingError(message, 'setup_required')
     return { warnings: [message] }
   }
+  return resolveFigureEvidenceWithProviders({
+    figures: input.content.figures,
+    acceptanceRef,
+    gate,
+    caseDir,
+    providers,
+    signal,
+  })
+}
+
+/**
+ * Evaluate all figures and case-level checks with already-resolved figure capabilities.
+ * The caller supplies exact figure source paths and accepts the provider's storage
+ * scope: legacy callers pass the resolved case directory, while managed callers pass
+ * providers bound to a `CaseToolScope` and no case directory.
+ * @param request - Exact figure paths, acceptance ref, gate, provider set, and cancellation.
+ * @returns All figure evidence summaries, source bindings, and warnings.
+ */
+export async function resolveFigureEvidenceWithProviders(request: {
+  readonly figures: readonly string[]
+  readonly acceptanceRef: string
+  readonly gate: Exclude<FigureEvidenceGate, 'off'>
+  readonly caseDir: string
+  readonly providers: FigureCapabilityProviders
+  readonly signal: AbortSignal
+}): Promise<FigureEvidenceOutcome> {
+  const { figures, acceptanceRef, gate, caseDir, providers, signal } = request
   const summaries: FigureEvidenceSummary[] = []
   const bindings: FigureEvidenceBinding[] = []
   const warnings: string[] = []
   let acceptance: FigureAcceptanceFile | undefined
-  for (let figureNumber = 1; figureNumber <= figureCount; figureNumber += 1) {
+  for (let figureNumber = 1; figureNumber <= figures.length; figureNumber += 1) {
     const outcome = await evaluateFigureEvidence({
       caseDir,
       acceptanceRef,
       figureNumber,
-      sourcePaths: input.content.figures,
+      sourcePaths: figures,
       gate,
       providers,
       signal,

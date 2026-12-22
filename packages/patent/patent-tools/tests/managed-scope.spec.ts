@@ -24,6 +24,8 @@ import {
   signApprovalReceipt,
   type ApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
+import { MANAGED_FILING_DRAFT_DOMAIN_TYPE, type ManagedFilingScopeRequest } from '@deepseek-ai/dsh-patent-filing'
+import * as PatentDocument from '@deepseek-ai/dsh-patent-document'
 import { putApprovalReceiptInStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -123,13 +125,18 @@ async function initializeCase(ctx: Context, workspace: string, matter = matterId
   }))
 }
 
-async function addFigureProjection(ctx: Context, workspace: string, matter = matterId): Promise<void> {
+async function addFigureProjection(
+  ctx: Context,
+  workspace: string,
+  matter = matterId,
+  domainType = MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+): Promise<void> {
   const host = createCaseHostWriter(ctx.patentCase)
   const resource = await ctx.patentCase.beginOperation(operation(matter))
   await host.putCaseRecord(resource.context, workspace, record('case.resource', {
     resourceId,
     scope: 'shared',
-    domainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+    domainType,
     operationId: resource.context.operationId,
   }))
   const revision = await ctx.patentCase.beginOperation(operation(matter))
@@ -193,7 +200,14 @@ async function callTool(
   return result
 }
 
-function installScopeProbe(ctx: Context) {
+function installScopeProbe(
+  ctx: Context,
+  options: {
+    readonly explicit?: { readonly resourceId: ResourceId; readonly revisionId: RevisionId }
+    readonly newResources?: readonly { readonly domainType: string }[]
+    readonly operationKey?: string
+  } = {},
+) {
   let script: (scope: CaseToolScope | undefined, exec: ToolRunContext) => Promise<void> = async () => undefined
   let caseId: string | undefined = String(matterId)
   ctx.tools.register(defineTool({
@@ -208,7 +222,12 @@ function installScopeProbe(ctx: Context) {
       const scope = await resolveManagedToolScope(ctx, exec, {
         action: 'figure.verify',
         ...(caseId === undefined ? {} : { caseId }),
-        targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+        ...(options.newResources === undefined
+          ? (options.explicit === undefined
+            ? { targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE }
+            : { baseRevisions: [options.explicit] })
+          : { newResources: options.newResources }),
+        ...(options.operationKey === undefined ? {} : { operationKey: options.operationKey }),
         request: { probe: true },
         producer,
       })
@@ -238,6 +257,8 @@ describe('managed tool scope host wiring', () => {
     const probe = installScopeProbe(ctx)
     const seen: Record<string, unknown> = {}
     let writtenObject: { readonly digest: string; readonly byteLength: number } | undefined
+    let readRevisionResult: Awaited<ReturnType<CaseToolScope['readRevision']>> | undefined
+    let readValidationsResult: Awaited<ReturnType<CaseToolScope['readValidations']>> | undefined
     let writtenEvidence: { readonly ref: string; readonly digest: string } | undefined
 
     const result = await probe.run(agent, async (scope) => {
@@ -258,7 +279,19 @@ describe('managed tool scope host wiring', () => {
       const object = await scope.putObject('managed-object')
       writtenObject = object
       seen.read = await scope.readObject(object.digest)
+      readRevisionResult = await scope.readRevision(resourceId, revisionId)
+      seen.validation = await scope.putValidation({
+        capability: 'figure.check',
+        implementationVersion: '1.0.0',
+        ruleVersion: '1',
+        inputRefs: [stored.ref],
+        outputDigests: [`sha256:${receipt.digest}` as Digest],
+        outcome: 'passed',
+        conditions: [],
+      })
       seen.candidate = await scope.registerCandidate({ inputRefs: ['fig-1'] })
+      readValidationsResult = await scope.readValidations()
+      seen.gateValidations = await scope.readGateValidations()
       seen.receipt = receipt
       seen.artifactRefs = scope.artifactRefs
     })
@@ -268,6 +301,17 @@ describe('managed tool scope host wiring', () => {
     expect(seen.restrictionGeneration).toBe(0)
     expect(writtenObject?.digest).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(writtenObject?.byteLength).toBe(14)
+    expect(readRevisionResult).toMatchObject({ matterId, resourceId, revisionId })
+    expect(readRevisionResult?.snapshotDigest).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(readRevisionResult?.mediaType).toBe('application/json')
+    expect(readRevisionResult?.byteLength).toBe(2)
+    expect(new TextDecoder().decode(readRevisionResult?.bytes)).toBe('{}')
+    expect(readValidationsResult).toHaveLength(1)
+    expect(readValidationsResult?.[0]?.body).toMatchObject({
+      capability: 'figure.check',
+      outcome: 'passed',
+    })
+    expect(seen.gateValidations).toHaveLength(1)
     expect(seen.candidate).toMatchObject({ status: 'recorded' })
     expect(writtenEvidence?.ref).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
     expect(writtenEvidence?.digest).toMatch(/^[0-9a-f]{64}$/)
@@ -282,6 +326,26 @@ describe('managed tool scope host wiring', () => {
     const withoutCaseId = await probe.run(agent, async (scope) => { seen.implicitCaseScope = scope !== undefined }, { caseId: null })
     expect(withoutCaseId.isError).toBe(false)
     expect(seen.implicitCaseScope).toBe(true)
+    probe.dispose()
+  })
+
+  it('passes new resource declarations and operation keys through the guarded resolver', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-new-resource')
+    const probe = installScopeProbe(ctx, {
+      newResources: [{ domainType: 'patent.test.resource' }],
+      operationKey: 'stage',
+    })
+    let baseRevisions: CaseToolScope['baseRevisions'] | undefined
+    const result = await probe.run(agent, async (scope) => {
+      if (scope === undefined) throw new Error('managed scope missing')
+      baseRevisions = scope.baseRevisions
+    })
+    expect(result.isError).toBe(false)
+    expect(baseRevisions).toHaveLength(1)
+    expect(baseRevisions?.[0]?.resourceId).toMatch(/^resource_[0-9a-f]{32}$/)
+    expect(baseRevisions?.[0]?.revisionId).toBeNull()
     probe.dispose()
   })
 
@@ -346,6 +410,24 @@ describe('managed tool scope host wiring', () => {
     probe.dispose()
   })
 
+  it('resolves a scope from an explicit committed resource revision', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-explicit')
+    const probe = installScopeProbe(ctx, { explicit: { resourceId, revisionId } })
+    let observed: CaseToolScope | undefined
+    const result = await probe.run(agent, async (scope) => {
+      if (scope === undefined) throw new Error('managed scope missing')
+      observed = scope
+      await scope.putObject('explicit')
+    })
+    expect(result.isError).toBe(false)
+    expect(observed?.baseRevisions).toEqual([{ resourceId, revisionId }])
+    expect(observed?.context.baseRevisions).toEqual([{ resourceId, revisionId }])
+    probe.dispose()
+  })
+
   it('returns no scope for legacy ids and callers without an Agent', async () => {
     const { ctx, workspace } = await fixture()
     await initializeCase(ctx, workspace)
@@ -371,6 +453,7 @@ describe('managed tool scope host wiring', () => {
         workspaceRoot: noCase.workspace,
         operation: operation(),
         admission: { action: 'figure.verify' },
+        newResources: [],
       }),
       registerManagedTool: () => () => undefined,
     })
@@ -444,6 +527,191 @@ describe('managed tool scope host wiring', () => {
     expect(reviewed).toMatchObject({ isError: true, error: { info: { code: 'permission_denied' } } })
     const generated = await callTool(ctx, agent, 'generate_patent_figure', 'managed-generate', new AbortController().signal)
     expect(generated).toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    expect(ctx.get('patentFilingManaged')).toBeDefined()
+  })
+
+  it('classifies stage 2 tools through production wiring and keeps legacy delivery paths denied', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    const subprocessKey: string = 'subprocess'
+    ctx.provide(subprocessKey, {})
+    await ctx.plugin(PatentDocument, {})
+    const sandboxKey: string = 'sandboxPolicy'
+    ctx.provide(sandboxKey, { workspaceRoot: workspace })
+    const approvalKey: string = 'approval'
+    ctx.provide(approvalKey, { policyOf: () => 'ask', request: async () => 'rejected' })
+    registerPatentTools(ctx, {
+      workbenchCaseRoot: workspace,
+      workflowStageBudget: 32,
+      figureApprovalIssuer: 'dsh-patent',
+      figureApprovalKey: 'secret',
+      figureMinFontMm: 2,
+    })
+    const agent = await makeAgent(ctx, workspace, 'managed-stage2-admission')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const signal = new AbortController().signal
+
+    const pureTools = [
+      'draft_claims',
+      'draft_specification',
+      'validate_specification',
+      'claim_lint',
+      'rule_check',
+      'law_verify',
+      'domain_check',
+      'parse_office_action',
+      'patent_worker_validate',
+      'patent_eval',
+      'patent_plan_task',
+      'evaluate_evidence',
+      'check_claim_figure_coverage',
+      'check_patent_figure_consistency',
+      'compare_patent_figure_analysis',
+      'patent_case_search',
+      'patent_case_anchors',
+      'law_search',
+      'patent_corpus_status',
+      'patent_wiki_search',
+      'patent_kg_query',
+    ]
+    for (const name of pureTools) {
+      if (ctx.tools.get(name) === undefined) continue
+      const result = await callTool(ctx, agent, name, `managed-pure-${name}`, signal, {})
+      expect(result, name).not.toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    }
+    const lint = await callTool(ctx, agent, 'claim_lint', 'managed-pure-claim-lint', signal, {
+      text: '1. 一种装置，其特征在于，包括壳体。',
+    })
+    expect(lint).toMatchObject({ isError: false })
+
+    for (const name of ['verify_patent_figure', 'record_figure_review', 'patent_workflow_run', 'matter_log_append']) {
+      const result = await callTool(ctx, agent, name, `managed-adapted-${name}`, signal, {})
+      expect(result, name).not.toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    }
+
+    const deniedTools = [
+      'generate_patent_figure',
+      'build_pdir_figure_artifact',
+      'generate_structure_figure',
+      'assemble_patent_figures',
+      'add_patent_figure_references',
+      'preview_patent_figure',
+      'analyze_patent_figure',
+      'search_patent_figure',
+      'response_diff',
+      'review_patent_application',
+      'render_patent_document',
+      'verify_deliverable',
+      'patent_pdf_download',
+      'knowledge_note_save',
+      'workbench_link_patent_case',
+      'flexible_plan',
+      'patent_search',
+      'patent_metadata',
+      'patent_legal_status',
+      'patent_analysis_report',
+      'claim_chart_build',
+      'triz_contradiction_analysis',
+      'recognize_chemical_structure',
+    ]
+    for (const name of deniedTools) {
+      expect(ctx.tools.get(name), name).toBeDefined()
+      const result = await callTool(ctx, agent, name, `managed-denied-${name}`, signal, {})
+      expect(result, name).toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    }
+  })
+
+  it('resolves managed filing scopes with explicit revisions, current heads, and scoped figure providers', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    await addFigureProjection(ctx, workspace, matterId, MANAGED_FILING_DRAFT_DOMAIN_TYPE)
+    const sandboxKey: string = 'sandboxPolicy'
+    ctx.provide(sandboxKey, { workspaceRoot: workspace })
+    registerPatentTools(ctx, {
+      workbenchCaseRoot: workspace,
+      workflowStageBudget: 32,
+      figureApprovalIssuer: 'dsh-patent',
+      figureApprovalKey: 'secret',
+      figureMinFontMm: 2,
+    })
+    const host = ctx.get('patentFilingManaged')
+    if (host === undefined) throw new Error('managed filing host missing')
+    let payload: ManagedFilingScopeRequest = { request: {} }
+    let observed: {
+      readonly baseRevisions: unknown
+      readonly action: string
+      readonly providerKeys: string[]
+      readonly bytes: string
+    } | undefined
+    let sawLegacy = false
+    ctx.tools.register(defineTool({
+      name: 'managed_filing_probe',
+      description: 'managed filing host probe',
+      parameters: {},
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'ok' }],
+      },
+      async execute(_args, exec) {
+        const resolved = await host.resolveManagedFilingScope(exec, payload)
+        if (resolved === undefined) {
+          sawLegacy = true
+          return { ok: true }
+        }
+        const revision = await resolved.scope.readRevision(resourceId, revisionId)
+        observed = {
+          baseRevisions: resolved.scope.baseRevisions,
+          action: resolved.scope.action,
+          providerKeys: Object.keys(resolved.figureCapabilities).sort(),
+          bytes: new TextDecoder().decode(revision.bytes),
+        }
+        return { ok: true }
+      },
+    }))
+    const dispose = ctx.patentCasePolicy.registerManagedTool('managed_filing_probe')
+    try {
+      const agent = await makeAgent(ctx, workspace, 'managed-filing-host')
+      const signal = new AbortController().signal
+      payload = {
+        caseId: String(matterId),
+        draftRevision: { resourceId: String(resourceId), revisionId: String(revisionId) },
+        request: { probe: 'explicit' },
+      }
+      const explicit = await callTool(ctx, agent, 'managed_filing_probe', 'managed-filing-explicit', signal)
+      expect(explicit.isError).toBe(false)
+      expect(observed).toEqual({
+        baseRevisions: [{ resourceId, revisionId }],
+        action: 'filing.review',
+        providerKeys: [
+          'approvals',
+          'artifacts',
+          'caseChecks',
+          'deliveries',
+          'filingPreflight',
+          'filingReview',
+          'verification',
+        ],
+        bytes: '{}',
+      })
+
+      observed = undefined
+      payload = { request: { probe: 'head' } }
+      const head = await callTool(ctx, agent, 'managed_filing_probe', 'managed-filing-head', signal)
+      expect(head.isError).toBe(false)
+      expect(observed).toMatchObject({
+        baseRevisions: [{ resourceId, revisionId }],
+        action: 'filing.review',
+      })
+
+      observed = undefined
+      payload = { request: { probe: 'legacy' } }
+      const legacy = await callTool(ctx, undefined, 'managed_filing_probe', 'managed-filing-legacy', signal)
+      expect(legacy.isError).toBe(false)
+      expect(sawLegacy).toBe(true)
+      expect(observed).toBeUndefined()
+    } finally {
+      dispose()
+    }
   })
 })
 

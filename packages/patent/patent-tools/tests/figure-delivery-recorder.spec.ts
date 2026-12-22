@@ -8,6 +8,7 @@ import {
   sha256Hex,
   type DrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
+import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { createFigureDeliveryRecorder, createScopedFigureDeliveryRecorder } from '../src/figure/capabilities.ts'
 import { createMemoryFigurePort } from './managed-scope-fixture.ts'
@@ -189,6 +190,48 @@ describe('figure delivery recorder', () => {
       manifestText: '{"version":2}\n',
     })
     expect(port.candidateCalls.at(-1)?.inputRefs).toHaveLength(3)
+  })
+
+  it('preserves structured protocol failures from scoped artifact writes', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor()
+    const recorder = createScopedFigureDeliveryRecorder({
+      ...scope,
+      artifacts: {
+        ...scope.artifacts,
+        putContentAddressed: async () => {
+          throw new PatentCaseProtocolError('RESTRICTION_CHANGED', 'restriction changed')
+        },
+      },
+    })
+    const failure = recorder.record({
+      caseDir: '/unused',
+      artifact: artifact(),
+      docxSha256: 'b'.repeat(64),
+      manifestText: '{"version":1}\n',
+    })
+    await expect(failure).rejects.toBeInstanceOf(PatentCaseProtocolError)
+    await expect(failure).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+  })
+
+  it('defers candidate registration when an enclosing filing operation owns the candidate', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: 'filing.formal' })
+    const recorder = createScopedFigureDeliveryRecorder(scope, { deferCandidate: true })
+    const source = artifact()
+    const manifestText = '{"version":1}\n'
+    const recorded = await recorder.record({
+      caseDir: '/unused',
+      artifact: source,
+      docxSha256: 'b'.repeat(64),
+      manifestText,
+    })
+    expect(port.candidateCalls).toHaveLength(0)
+    const stored = JSON.parse((await port.artifacts.getArtifact(recorded.artifactRef)).text) as DrawingArtifact
+    expect(stored.chain).toMatchObject({
+      docxSha256: 'b'.repeat(64),
+      deliveryManifestSha256: sha256Hex(manifestText),
+    })
   })
 
   it('reports managed delivery write failures without touching the legacy directory', async () => {

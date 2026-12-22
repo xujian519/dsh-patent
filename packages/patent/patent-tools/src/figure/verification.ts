@@ -31,13 +31,14 @@ import type {
   FigureVerificationResult,
   FigureReviewCriteria,
   LegacyDrawingArtifact,
+  SourceContentRef,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { ArtifactError, getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { buildFigureFormChecks, buildLegacyFigureChecks } from './acceptance.ts'
 import { checkFigureDelivery } from './delivery-review.ts'
 import type { DeliveryReviewOptions } from './delivery-review.ts'
-import { buildPdirFigureChecks, readPdirCheckedSvg } from './pdir-checks.ts'
+import { buildPdirFigureChecks, readPdirCheckedSvg, type FigureSourceReader } from './pdir-checks.ts'
 import { checkFigureRendering } from './render-check.ts'
 
 /** 内容寻址存储中的 artifact 引用；其余引用按案卷内文件读取。 */
@@ -73,6 +74,8 @@ export type FigureVerificationOptions = {
    * 缺省时证据检查保持 `not_assessed`，正式门禁据此拒绝。
    */
   readonly approvals?: ApprovalReceiptVerifier
+  /** Managed source reader replacing case-dir reads for artifact and legacy inputs. */
+  readonly readSource?: FigureSourceReader
 }
 
 /**
@@ -102,11 +105,11 @@ export function createFigureVerification(options: FigureVerificationOptions = {}
           : { ...compared, consistent: false, issues: [...compared.issues, applicationTypeIssue] }
       }
       const checks = request.artifact.version === 1
-        ? await verifyLegacy(request.caseDir, request.artifact)
+        ? await verifyLegacy(request.caseDir, request.artifact, options.readSource)
         : await verifyPdir(request.caseDir, request.artifact, pdirOptionsFor(criteria, options))
       if (request.artifact.version === 2
         && (request.record.checks.deliveryReview !== undefined || request.record.checks.compliance !== undefined)) {
-        const svg = await readPdirCheckedSvg(request.caseDir, request.artifact)
+        const svg = await readPdirCheckedSvg(request.caseDir, request.artifact, options.readSource)
         Object.assign(
           checks,
           svg === undefined || !deliveryReviewed(request.record)
@@ -138,6 +141,7 @@ function pdirOptionsFor(
   if (criteria?.render === undefined) return options
   return {
     ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
+    ...(options.readSource === undefined ? {} : { readSource: options.readSource }),
     ...(criteria.render.minFontMm === undefined ? {} : { minFontMm: criteria.render.minFontMm }),
   }
 }
@@ -248,7 +252,7 @@ async function verifyBasic(
   record: FigureAcceptanceRecord,
 ): Promise<BasicFigureChecks> {
   if (artifact.version === 1) {
-    const input = await readLegacyFigureInput(caseDir, artifact)
+    const input = await readLegacyFigureInput(caseDir, artifact, options.readSource)
     assertSemanticDigest(artifact, input)
     const renderReport = recomputeRenderCheck(artifact, input, criteria?.render)
     const deliveryOptions = deliveryOptionsForRecord(criteria?.delivery, record)
@@ -262,7 +266,7 @@ async function verifyBasic(
     }
   }
   const checks = await verifyPdir(caseDir, artifact, pdirOptionsFor(criteria, options))
-  const svg = await readPdirCheckedSvg(caseDir, artifact)
+  const svg = await readPdirCheckedSvg(caseDir, artifact, options.readSource)
   const deliveryOptions = deliveryOptionsForRecord(criteria?.delivery, record)
   const delivery = svg === undefined || !reviewed
     ? buildFigureFormChecks([], false)
@@ -276,8 +280,12 @@ async function verifyBasic(
  * @param artifact - legacy artifact。
  * @returns 五项检查；只有渲染检查可重算。
  */
-async function verifyLegacy(caseDir: string, artifact: LegacyDrawingArtifact): Promise<FigureChecks> {
-  const input = await readLegacyFigureInput(caseDir, artifact)
+async function verifyLegacy(
+  caseDir: string,
+  artifact: LegacyDrawingArtifact,
+  readSource?: FigureSourceReader,
+): Promise<FigureChecks> {
+  const input = await readLegacyFigureInput(caseDir, artifact, readSource)
   assertSemanticDigest(artifact, input)
   return buildLegacyFigureChecks(recomputeRenderCheck(artifact, input), artifact)
 }
@@ -304,6 +312,7 @@ async function verifyPdir(
     artifact,
     ...(options.minFontMm === undefined ? {} : { renderOptions: { minFontMm: options.minFontMm } }),
     ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
+    ...(options.readSource === undefined ? {} : { readSource: options.readSource }),
   })
 }
 
@@ -311,11 +320,16 @@ async function verifyPdir(
  * 读取并解析 artifact 的规范化旧输入。
  * @param caseDir - 案件根目录。
  * @param artifact - legacy artifact。
+ * @param readSource - 可选的受管来源读取器；给出时绕过案卷目录读取对象。
  * @returns 已校验的旧输入。
  * @throws FigureCapabilityError 引用不可读、字节摘要不符或 JSON 形状不合法。
  */
-export async function readLegacyFigureInput(caseDir: string, artifact: LegacyDrawingArtifact): Promise<LegacyFigureInput> {
-  const text = await readInputText(caseDir, artifact.inputContent.ref)
+export async function readLegacyFigureInput(
+  caseDir: string,
+  artifact: LegacyDrawingArtifact,
+  readSource?: FigureSourceReader,
+): Promise<LegacyFigureInput> {
+  const text = await readInputText(caseDir, artifact.inputContent, readSource)
   const actual = sha256Hex(text)
   if (actual !== artifact.inputContent.sha256) {
     throw new FigureCapabilityError(
@@ -338,11 +352,24 @@ export async function readLegacyFigureInput(caseDir: string, artifact: LegacyDra
 /**
  * 按引用读取旧输入正文。
  * @param caseDir - 案件根目录。
- * @param ref - 内容寻址引用或案卷内相对路径。
+ * @param source - 旧输入来源引用。
+ * @param readSource - 受管读取回调；给出时替代案卷目录读取。
  * @returns 正文。
  * @throws FigureCapabilityError 读取失败或引用不可用。
  */
-async function readInputText(caseDir: string, ref: string): Promise<string> {
+async function readInputText(
+  caseDir: string,
+  source: SourceContentRef,
+  readSource?: FigureSourceReader,
+): Promise<string> {
+  if (readSource !== undefined) {
+    const text = await readSource(source.ref, source)
+    if (text === undefined) {
+      throw new FigureCapabilityError('artifact-unreadable', `inputContent ${source.ref} 不可读`)
+    }
+    return text
+  }
+  const ref = source.ref
   if (STORE_REF_PATTERN.test(ref)) {
     try {
       return (await getArtifact(caseDir, ref)).text

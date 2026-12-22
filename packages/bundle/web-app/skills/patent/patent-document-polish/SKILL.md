@@ -50,7 +50,7 @@ description: 专利正式文档输出规范（文档专员/单会话通用）：
 2. 附图与标号：三维模型图先由外部 dsh-cad-studio 建模并用 `cad_studio_measure` / `cad_studio_check` 校核，再由 `cad_studio_export` 把 STEP/BREP 导出到案卷 `04-撰写/cad-models/`（同时保留建模源副本或记录插件版本），然后走 `generate_structure_figure` 出结构线稿、件号、局部放大、中心线与落版；`cad_studio_sheet` 仅作内部工程图校核，其图框、标题栏、尺寸、BOM、球标与文字标注不符合《专利审查指南》第一部分第一章 4.3 的要求，不得作为说明书附图提交。图面标号由 `generate_patent_figure` 出图时按 `labels[]` 内嵌，**只有自绘或外部来源的 SVG** 才用 `add_patent_figure_references` 补标号；核验说明书文字标记与图面逐号一致走 `validate_specification`，已生成附图的检索用 `search_patent_figure`（索引是**工作区根**下的一份 `.sati/figures-index.json`，由 `analyze_patent_figure` 写入；条目记录所属案卷，工具只返回当前案卷的附图，须在案卷目录内调用——他案条目与无案卷记录的旧条目都不返回）；生成后建议先用 `preview_patent_figure` 栅格化为预览 PNG 目检（模型声明图片输入时直接返回预览图；否则按返回路径查看），再走 `verify_patent_figure` 自检（交付前带 `delivery_review=true`），`analyze_patent_figure` 只把附图图片转成结构化描述，不做几何自检，不能代替自检；成文附图附件与摘要附图的拼版用 `assemble_patent_figures`（验收引用为案件级，figures 按落版顺序给出路径与图号，摘要图号给图序），交付前的图面复核与体例判据见 `patent-quality-gate`；不要用临时脚本（`_fig_check.py` 之类）代替这几步——脚本产物不进附图索引、不可复查。
 3. 按场景选模板 → md 定稿（矫正清单 6 项）→ 渲染（美化清单 5 项）→ 产物与交付摘要。
 4. 交付放行确认与 `patent-quality-gate` 的收口 ask_user_question **合并为一次**：向用户展示产物路径、矫正要点、渲染结果（含 PDF 失败项），用户确认后才交付；不重复打扰。
-5. 产物登记：用 `matter_log_append` 登记交付（动作=交付/修订，产物路径、`supersedes` 写本轮取代的旧版），文件头保留来源与版本元数据（见 patent-matter 审计链）。
+5. 产物登记：未接管案件交付前用 `matter_log_append` 留档；受管案件在候选被采纳并提交后调用它登记已核实事件（动作=交付/修订，产物须为已提交且物化一致的版本，`supersedes` 写本轮取代的旧版），工具写入不可变事件并重建 `_matter-log.md`，文件头保留来源与版本元数据（见 patent-matter 审计链）。
 
 ## 边界
 

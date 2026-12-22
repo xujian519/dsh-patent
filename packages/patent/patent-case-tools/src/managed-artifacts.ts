@@ -1,10 +1,15 @@
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import {
+  type CandidateBody,
+  type CandidateTarget,
   type CaseHostWriter,
   type CasePackageReadOptions,
   type Digest,
   type OperationContext,
   type PatentCaseProjection,
+  type ResourceId,
+  type RevisionId,
+  type ValidationBody,
 } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
@@ -27,7 +32,15 @@ import {
   type WorkflowArtifactBody,
   type StoredArtifactBody,
 } from './artifact-records.ts'
-import type { CandidateRegistration, CaseToolProducer, RegisterCandidateOptions } from './types.ts'
+import type {
+  CandidateRegistration,
+  CandidateValidationRequirement,
+  CaseToolProducer,
+  CaseValidationRecord,
+  CaseValidationWrite,
+  RegisterCandidateOptions,
+} from './types.ts'
+import { readBoundCaseRevision } from './revision-binding.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -43,6 +56,11 @@ interface PreparedArtifact {
 interface StoredRegistration {
   readonly recordId: Digest
   readonly body: StoredArtifactBody
+}
+
+interface StoredValidation {
+  readonly recordId: Digest
+  readonly body: ValidationBody
 }
 
 function isWorkflowRegistration(
@@ -62,6 +80,65 @@ function compareRegistration(left: StoredRegistration, right: StoredRegistration
 
 function uniqueDigests(primary: readonly Digest[], extra: readonly Digest[] = []): Digest[] {
   return [...new Set([...primary, ...extra])]
+}
+
+type TargetRevisionSnapshots = ReadonlyMap<string, Digest>
+
+interface RequiredValidationBinding {
+  readonly restrictionGeneration: number
+  readonly artifactDigests: readonly Digest[]
+  readonly targetRevisions: TargetRevisionSnapshots
+}
+
+function revisionKey(resourceId: ResourceId, revisionId: RevisionId): string {
+  return `${resourceId}\u0000${revisionId}`
+}
+
+function validationRevisionsMatch(
+  validation: ValidationBody,
+  targetRevisions: TargetRevisionSnapshots,
+): boolean {
+  if (validation.integration === undefined) return targetRevisions.size <= 1
+  if (targetRevisions.size === 0) return false
+  const refs = validation.integration.revisionRefs
+  if (refs.length !== targetRevisions.size) return false
+  for (const ref of refs) {
+    if (targetRevisions.get(revisionKey(ref.resourceId, ref.revisionId)) !== ref.snapshotDigest) {
+      return false
+    }
+  }
+  return true
+}
+
+function isBoundValidation(
+  validation: ValidationBody,
+  binding: RequiredValidationBinding,
+): boolean {
+  return validation.restrictionGeneration === binding.restrictionGeneration
+    && validation.outputDigests.every(digest => binding.artifactDigests.includes(digest))
+    && validationRevisionsMatch(validation, binding.targetRevisions)
+}
+
+function assertRequiredValidations(
+  requirements: readonly CandidateValidationRequirement[],
+  validations: readonly ValidationBody[],
+  binding: RequiredValidationBinding,
+): void {
+  const bound = validations.filter(validation => isBoundValidation(validation, binding))
+  for (const requirement of requirements) {
+    const matched = bound.some(validation =>
+      validation.capability === requirement.capability
+      && validation.implementationVersion === requirement.implementationVersion
+      && validation.ruleVersion === requirement.ruleVersion
+      && validation.outcome === 'passed'
+      && validation.conditions.length === 0)
+    if (!matched) {
+      throw new PatentCaseProtocolError(
+        'POLICY_DENIED',
+        `候选缺少可通过的专业校验：${requirement.capability}（实现 ${requirement.implementationVersion}，规则 ${requirement.ruleVersion}）`,
+      )
+    }
+  }
 }
 
 function prepareArtifact(service: PatentCase, name: ArtifactName, text: string): PreparedArtifact {
@@ -104,6 +181,7 @@ export function mapObjectReadError(error: unknown, digest: Digest): never {
  */
 export class ManagedScopedArtifactStore implements ScopedArtifactStore {
   private readonly pending = new Map<Digest, StoredRegistration>()
+  private readonly pendingValidations = new Map<Digest, StoredValidation>()
   private queue: Promise<void> = Promise.resolve()
   private closed = false
 
@@ -258,6 +336,52 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
   }
 
   /**
+   * Record one immutable professional validation bound to this scope's inputs and restriction generation.
+   * @param write - Validation capability, versions, inputs, outputs, and conclusion.
+   * @returns Immutable record identity and bound restriction generation.
+   */
+  putValidation(write: CaseValidationWrite): Promise<CaseValidationRecord> {
+    return this.enqueue(async () => {
+      this.assertOpen()
+      const validationId = write.validationId ?? this.deriveValidationId(write)
+      if (write.integration !== undefined) {
+        await this.assertValidationRevisions(write.integration)
+      }
+      await this.assertCurrentRestriction()
+      const body: ValidationBody = {
+        validationId,
+        capability: write.capability,
+        implementationVersion: write.implementationVersion,
+        ruleVersion: write.ruleVersion,
+        inputRefs: [...write.inputRefs],
+        outputDigests: [...write.outputDigests],
+        outcome: write.outcome,
+        conditions: [...write.conditions],
+        restrictionGeneration: this.context.restrictionGeneration,
+        ...(write.integration === undefined ? {} : {
+          integration: {
+            mode: write.integration.mode,
+            revisionRefs: write.integration.revisionRefs.map(ref => ({ ...ref })),
+          },
+        }),
+      }
+      const written = await this.writer.putCaseRecord(this.context, this.workspaceRoot, {
+        schemaVersion: 1,
+        kind: 'case.validation',
+        createdAt: new Date().toISOString(),
+        producer: this.producer(),
+        body,
+      }, this.readOptions)
+      this.pendingValidations.set(written.digest, { recordId: written.digest, body })
+      return {
+        recordId: written.digest,
+        validationId,
+        restrictionGeneration: body.restrictionGeneration,
+      }
+    })
+  }
+
+  /**
    * Register all artifacts written through this scope as one immutable candidate.
    * @param options - Optional candidate id, targets, and additional references.
    * @returns Recorded or replayed candidate identity.
@@ -265,13 +389,52 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
   registerCandidate(options: RegisterCandidateOptions = {}): Promise<CandidateRegistration> {
     return this.enqueue(async () => {
       const pending = [...this.pending.values()]
+      const validations = [...this.pendingValidations.values()]
+      const artifactDigests = uniqueDigests(pending.map(item => item.body.contentDigest), options.artifactDigests ?? [])
+      const requirements = options.requiredValidations ?? []
+      const existing = validations.length > 0 || requirements.length > 0
+        ? await this.existingCandidateForOperation()
+        : undefined
+      const ownedDigests = existing === undefined
+        ? artifactDigests
+        : uniqueDigests(artifactDigests, existing.body.artifactDigests)
+      for (const validation of validations) {
+        const missing = validation.body.outputDigests.find(digest => !ownedDigests.includes(digest))
+        if (missing !== undefined) {
+          throw new PatentCaseProtocolError(
+            'RECORD_INVALID',
+            `专业校验 ${validation.body.validationId} 的输出 ${missing} 未包含在候选中`,
+          )
+        }
+      }
+      if (requirements.length > 0) {
+        const targets = existing === undefined
+          ? options.targets ?? this.context.baseRevisions.map(ref => ({
+            resourceId: ref.resourceId,
+            baseRevisionId: ref.revisionId,
+          }))
+          : existing.body.targets
+        const targetRevisions = await this.readTargetRevisionSnapshots(targets)
+        assertRequiredValidations(
+          requirements,
+          existing === undefined ? validations.map(item => item.body) : existing.validations,
+          {
+            restrictionGeneration: this.context.restrictionGeneration,
+            artifactDigests: existing === undefined ? artifactDigests : existing.body.artifactDigests,
+            targetRevisions,
+          },
+        )
+      }
       const registered = await this.writer.registerCaseCandidate(this.context, this.workspaceRoot, {
         ...(options.candidateId === undefined ? {} : { candidateId: options.candidateId }),
         createdAt: new Date().toISOString(),
         producer: this.producer(),
         ...(options.targets === undefined ? {} : { targets: options.targets }),
-        artifactDigests: uniqueDigests(pending.map(item => item.body.contentDigest), options.artifactDigests ?? []),
-        domainRecordIds: uniqueDigests(pending.map(item => item.recordId), options.domainRecordIds ?? []),
+        artifactDigests,
+        domainRecordIds: uniqueDigests(
+          pending.map(item => item.recordId),
+          [...this.pendingValidations.keys(), ...(options.domainRecordIds ?? [])],
+        ),
         inputRefs: [...new Set(options.inputRefs ?? [])],
       }, this.readOptions)
       this.closed = true
@@ -282,6 +445,76 @@ export class ManagedScopedArtifactStore implements ScopedArtifactStore {
         artifactRefs: [...this.artifactRefs],
       }
     })
+  }
+
+  private deriveValidationId(write: CaseValidationWrite): string {
+    const digest = this.service.digestContent(encoder.encode(this.service.canonicalize({
+      kind: 'patent-case-tool.validation',
+      operationId: this.context.operationId,
+      capability: write.capability,
+      implementationVersion: write.implementationVersion,
+      ruleVersion: write.ruleVersion,
+      inputRefs: [...write.inputRefs],
+      outputDigests: [...write.outputDigests],
+      outcome: write.outcome,
+      conditions: [...write.conditions],
+      ...(write.integration === undefined ? {} : { integration: write.integration }),
+    })))
+    return `validation_${digest.slice('sha256:'.length, 'sha256:'.length + 32)}`
+  }
+
+  private async assertValidationRevisions(integration: NonNullable<CaseValidationWrite['integration']>): Promise<void> {
+    for (const ref of integration.revisionRefs) {
+      await readBoundCaseRevision(
+        this.service,
+        this.workspaceRoot,
+        this.context,
+        ref.resourceId,
+        ref.revisionId,
+        this.readOptions,
+        ref.snapshotDigest,
+      )
+    }
+  }
+
+  private async readTargetRevisionSnapshots(targets: readonly CandidateTarget[]): Promise<TargetRevisionSnapshots> {
+    const snapshots = new Map<string, Digest>()
+    for (const target of targets) {
+      if (target.baseRevisionId === null) continue
+      const revision = await readBoundCaseRevision(
+        this.service,
+        this.workspaceRoot,
+        this.context,
+        target.resourceId,
+        target.baseRevisionId,
+        this.readOptions,
+      )
+      snapshots.set(revisionKey(target.resourceId, target.baseRevisionId), revision.snapshotDigest)
+    }
+    return snapshots
+  }
+
+  private async existingCandidateForOperation(): Promise<{
+    readonly body: CandidateBody
+    readonly validations: ValidationBody[]
+  } | undefined> {
+    const projection = await this.readCurrentProjection()
+    let body: CandidateBody | undefined
+    for (const item of projection.records) {
+      if (item.status !== 'valid' || item.record.kind !== 'case.candidate') continue
+      if (item.record.body.operationId !== this.context.operationId) continue
+      body = item.record.body
+      break
+    }
+    if (body === undefined) return undefined
+    const domainRecordIds = new Set<string>(body.domainRecordIds)
+    const validations: ValidationBody[] = []
+    for (const item of projection.records) {
+      if (item.status !== 'valid' || item.record.kind !== 'case.validation') continue
+      if (!domainRecordIds.has(item.id)) continue
+      validations.push(item.record.body)
+    }
+    return { body, validations }
   }
 
   private producer() {

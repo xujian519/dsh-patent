@@ -8,7 +8,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import z from '@deepseek-ai/schemastery'
-import { ensureInvocationAccessor, type CaseAccessAuthorizer } from './access.ts'
+import { ensureInvocationAccessor, type CaseAccessAuthorizer, type CaseAccessCapability } from './access.ts'
 import type {
   CaseBackupActivationResult,
   CaseBackupExportResult,
@@ -34,7 +34,7 @@ import type {
 import type { CaseStagingCleanupResult } from './case-staging.ts'
 import type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
-import { Config, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
+import { Config, authorizeWorkspace, resolvePatentCaseConfig, type ResolvedConfig } from './config.ts'
 import { newEntityId } from './identifiers.ts'
 import {
   resolveOperationIntent,
@@ -290,6 +290,21 @@ export default class PatentCase extends Service {
    */
   registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void {
     return this.runtime.registerAccessAuthorizer(authorizer)
+  }
+
+  /**
+   * Require the current caller to hold one capability for an authorized case workspace.
+   * @param workspaceRoot - Configured local workspace root containing the case package.
+   * @param matterId - Stable matter identity.
+   * @param capability - Read or write capability required by the caller.
+   */
+  async assertCaseAccess(
+    workspaceRoot: string,
+    matterId: MatterId,
+    capability: CaseAccessCapability,
+  ): Promise<void> {
+    const authorized = authorizeWorkspace(this.config, workspaceRoot)
+    await this.runtime.authorize(this.ctx.invocation, capability, authorized, matterId)
   }
 
   /**

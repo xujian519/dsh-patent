@@ -1271,6 +1271,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Binds Sessions to managed matters and enforces final model-request admission, adapted-tool authorization, network restrictions, and workspace-mode write barriers.',
   },
   {
+    key: 'patentWriting',
+    pkg: 'patent-writing',
+    title: 'Managed patent-writing host service',
+    mode: 'service',
+    consumers: ['client-ui-patent-writing'],
+    note: 'Reads committed writing documents and PDF materials, analyzes plain UTF-8 text deterministically, and stages document create or save candidates through ctx.patentCase without publishing commits or readable files.',
+  },
+  {
     key: 'patentKnowledge',
     pkg: 'patent-knowledge',
     title: 'knowledge.db query seam',

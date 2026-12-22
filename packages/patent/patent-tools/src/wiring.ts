@@ -35,8 +35,11 @@ import { PatentToolError } from './error.ts'
 import {
   createManagedApprovalVerifier,
   MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+  resolveManagedToolAccess,
   resolveManagedToolScope,
 } from './managed-scope.ts'
+import { createManagedFilingHost, figureCapabilityProviderOptions } from './managed-filing-host.ts'
+import { resolveManagedWorkflowScope } from './managed-workflow.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
 import { toolCwdResolver } from './tool/internal/cwd.ts'
@@ -622,7 +625,30 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createPatentEvalTool())
   wiring.ctx.tools.register(createDraftClaimsTool())
   wiring.ctx.tools.register(createDraftSpecificationTool())
-  registerManagedPureComputeToolDeclarations(wiring.ctx, ['draft_claims', 'draft_specification'])
+  // Audited tools read only inline inputs or global read-only indexes and never case storage or models.
+  registerManagedPureComputeToolDeclarations(wiring.ctx, [
+    'draft_claims',
+    'draft_specification',
+    'validate_specification',
+    'claim_lint',
+    'rule_check',
+    'law_verify',
+    'domain_check',
+    'parse_office_action',
+    'patent_worker_validate',
+    'patent_eval',
+    'patent_plan_task',
+    'evaluate_evidence',
+    'check_claim_figure_coverage',
+    'check_patent_figure_consistency',
+    'compare_patent_figure_analysis',
+    'patent_case_search',
+    'patent_case_anchors',
+    'law_search',
+    'patent_corpus_status',
+    'patent_wiki_search',
+    'patent_kg_query',
+  ])
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())
@@ -697,6 +723,14 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
     ruleEvaluator: createCheckerRuleEvaluator(),
     writingSkillsForStage,
     workflow: () => wiring.ctx.get('patentWorkflow'),
+    resolveManagedScope: (exec, input) => resolveManagedWorkflowScope(wiring.ctx, exec, {
+      ...(input.graph === undefined ? {} : { graph: input.graph }),
+      ...(input.manifestId === undefined ? {} : { manifestId: input.manifestId }),
+      ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+      ...(input.draft_resource_id === undefined ? {} : { draftResourceId: input.draft_resource_id }),
+      ...(input.draft_revision_id === undefined ? {} : { draftRevisionId: input.draft_revision_id }),
+      request: input,
+    }, FIGURE_TOOL_PRODUCER),
   }))
   wiring.ctx.tools.register(createFlexiblePlanTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
@@ -983,7 +1017,14 @@ function registerFigureTools(wiring: PatentToolWiring): void {
       producer: FIGURE_TOOL_PRODUCER,
     }),
   }))
-  registerManagedToolDeclarations(wiring.ctx, ['verify_patent_figure', 'record_figure_review'])
+  registerManagedToolDeclarations(wiring.ctx, [
+    'verify_patent_figure',
+    'record_figure_review',
+    'save_patent_filing_draft',
+    'build_patent_filing',
+    'patent_workflow_run',
+    'matter_log_append',
+  ])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({
@@ -1067,8 +1108,20 @@ function registerFilingTools(wiring: PatentToolWiring): void {
     writeNote: createNoteFileWriter(wiring.noteDir),
   }))
 
-  // 案卷留档的唯一写入口：交付前置门禁要求它先成功，交付件才允许落盘。
-  wiring.ctx.tools.register(createMatterLogAppendTool({ resolveCwd: toolCwdResolver(wiring.ctx) }))
+  // 案卷留档的唯一写入口：未接管案件仍作为交付前置门禁门票；受管案件登记不可变事件并重建日志视图。
+  wiring.ctx.tools.register(createMatterLogAppendTool({
+    resolveCwd: toolCwdResolver(wiring.ctx),
+    resolveManagedAccess: async (exec, args) => {
+      const caseId = /^matter_[0-9a-f]{32}$/u.test(args.case_dir) ? args.case_dir : undefined
+      return resolveManagedToolAccess(wiring.ctx, exec, {
+        action: 'matter.log.append',
+        ...(caseId === undefined ? {} : { caseId }),
+        caseLevel: true,
+        request: args,
+        producer: FIGURE_TOOL_PRODUCER,
+      })
+    },
+  }))
 }
 
 /**
@@ -1154,18 +1207,11 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   registerWorkflowTools(wiring)
   registerFigureTools(wiring)
   registerFilingTools(wiring)
+  const providerOptions = figureCapabilityProviderOptions(config)
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
-    // 签发方标识不是密钥：模型读得到，也写得出。只有同时配置密钥时它才可信；
-    // 否则不把任何签发方列入可信名单，让所有附图审批 receipt 都校验失败（fail-closed）。
-    const signedIssuer = config.figureApprovalKey !== undefined && config.figureApprovalIssuer !== undefined
-      ? [config.figureApprovalIssuer]
-      : []
-    ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders({
-      trustedIssuers: signedIssuer,
-      ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
-      ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
-    }))
+    ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
   }
+  ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
 }

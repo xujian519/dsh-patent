@@ -61,7 +61,7 @@
 | `@deepseek-ai/dsh-video-mode` | `media`, `video_assemble`, `video_deliver`, `video_project` | `ctx.tools`、`ctx.fs`、`ctx.subprocess` | `tool/call`、`tool/result` | - | 视频模式：media 选择图像/视频/语音模型并通过 ctx.fs 写入产物；video_project 拥有持久项目文档；video_assemble 通过 ffmpeg 渲染 EDL；video_deliver 检查声明文件并拒绝不完整或超预算的交付。随包提供确定性合成 provider、本地 ComfyUI provider（Wan 2.2 视频、Z-Image 图像），以及云端 MiniMax-H3（按秒计费）与 SiliconFlow Wan2.2（按条计费）视频 provider。 |
 | `@deepseek-ai/dsh-patent-tools` | `add_patent_figure_references`、`analyze_patent_figure`、`assemble_patent_figures`、`build_pdir_figure_artifact`、`check_claim_figure_coverage`、`check_patent_figure_consistency`、`claim_chart_build`、`claim_lint`、`compare_patent_figure_analysis`、`domain_check`、`draft_claims`、`draft_specification`、`evaluate_evidence`、`flexible_plan`、`generate_patent_figure`、`generate_structure_figure`、`knowledge_note_save`、`matter_log_append`、`parse_office_action`、`patent_analysis_report`、`patent_case_search`、`patent_corpus_status`、`patent_eval`、`patent_kg_query`、`patent_legal_status`、`patent_metadata`、`patent_pdf_download`、`patent_plan_task`、`law_search`、`patent_search`、`patent_wiki_search`、`patent_worker_validate`、`patent_workflow_run`、`preview_patent_figure`、`recognize_chemical_structure`、`response_diff`、`review_patent_application`、`rule_check`、`search_patent_figure`、`triz_contradiction_analysis`、`validate_specification`、`verify_patent_figure`、`workbench_link_patent_case` | `ctx.tools` | `tool/call`、`tool/result` | - | Sati 专利领域工具集：检索/元数据/法律状态/规范原文（法规与审查指南全文）/判例/wiki/知识图谱查询，权利要求对照表、通知书解析、撰写、申请文件评审、分析报告、说明书校验、证据判定、规则检查、附图分析、PDF 下载、化学结构识别、知识笔记，以及工作流/计划状态机。render_patent_document 由 @deepseek-ai/dsh-patent-document 提供。 |
 | `@deepseek-ai/dsh-patent-document` | `render_patent_document`、`verify_deliverable` | `ctx.tools`、`ctx.subprocess`、`ctx.workingDirectory (Agent executions)` | `tool/call`、`tool/result` | - | render_patent_document 从内置 HTML 模板渲染专利交付物（权利要求书/说明书/检索报告/OA 答复/无效意见），可选通过 ctx.subprocess 调用无头 Chrome 生成 PDF。 |
-| `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`、`verify_patent_electronic_delivery`、`verify_patent_filing` | `ctx.tools`、`ctx.subprocess` | `tool/call`、`tool/result` | - | build_patent_filing 把一件 CNIPA 申请文件（说明书摘要、摘要附图、权利要求书、说明书、说明书附图）按随包模板的体例成文为一件 DOCX，段落编号按 spec 的节声明执行；verify_patent_filing 就同一模板对成品跑体例与内容断言（分节数与各节页眉、行距、首行缩进、字号、非黑色文字、说明书五部分、说明书名称、权项数、按节声明生效的编号连续性、残留内部痕迹）。 |
+| `@deepseek-ai/dsh-patent-filing` | `build_patent_filing`、`save_patent_filing_draft`、`verify_patent_electronic_delivery`、`verify_patent_filing` | `ctx.tools`、`ctx.subprocess` | `tool/call`、`tool/result` | - | build_patent_filing 把一件 CNIPA 申请文件（说明书摘要、摘要附图、权利要求书、说明书、说明书附图）按随包模板的体例成文为一件 DOCX，段落编号按 spec 的节声明执行；verify_patent_filing 就同一模板对成品跑体例与内容断言（分节数与各节页眉、行距、首行缩进、字号、非黑色文字、说明书五部分、说明书名称、权项数、按节声明生效的编号连续性、残留内部痕迹）。 |
 | `@deepseek-ai/dsh-patent-deadline` | `patent_deadlines` | `ctx.tools` | `tool/call`、`tool/result` | - | patent_deadlines 报告一件中国专利案件的法定与指定期限，适用专利法实施细则的期限与送达规则，并把落在节假日的届满日顺延至其后第一个工作日；由通知起算的期限以待补项返回，并点名所缺的送达记录。 |
 | `@deepseek-ai/dsh-patent-fees` | `patent_fees` | `ctx.tools` | `tool/call`、`tool/result` | - | patent_fees 按本包随包的费用索引为一件中国专利案件计价：案件在调用方点名环节下应缴的费种、每项的数量（每件、超过免费基数的每项权利要求或每页、每项优先权要求、每个专利年度、每请求月数）、每个年度的年费档位、年费超期时的滞纳金，以及案件适用的费用减缴。每行都标明金额是否已核验，任一适用行未核验时不给合计。 |
 | `@deepseek-ai/dsh-patent-law` | `law_verify` | `ctx.tools` | `tool/call`、`tool/result` | - | law_verify 读取一段文本中的法条引用（或直接传入的引用），逐条对照本包随包的法规索引判定：《专利法》《专利法实施细则》按条（及款），《专利审查指南》按归一化节路径。每条判定为 已核验 / 与所引命题不符 / 未与条文对应（未判定）/ 条号超出有效范围 / 索引中不存在 / 条文未转录（未核验）；已索引但条文未转录的条目报「未核验」而不是放行，没有任何条目承载的命题报「未判定」而不是「不符」。指南引用按整节判定：命题由所引节的子节承载即成立，只登记到部分或章一级的条目由其下各节判定。 |
@@ -7129,7 +7129,9 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 - 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行
 - 条目只追加，既有行不改写；每条同时记本地时间与 UTC
 
-用法：出件前调用 matter_log_append({case_dir, action, artifacts, changes, supersedes?, approver?})。交付前置门禁要求本会话成功留档过，才允许 render_patent_document / build_patent_filing。
+用法：未接管案件在出件前调用 matter_log_append({case_dir, action, artifacts, changes, supersedes?, approver?})；交付前置门禁要求本会话成功留档过，才允许 render_patent_document / build_patent_filing。
+
+受管案件改用已提交事实与输入绑定校验记录控制门禁，本工具不再是交付门票：候选被采纳并提交后调用它以登记已核实事件。artifacts 必须对应已提交且物化一致的文件；action=交付 还要求这些版本已随就绪候选提交。工具写入不可变事件记录并重建 _matter-log.md 视图。
 
 ```json
 {
@@ -7768,7 +7770,7 @@ Usage notes:
 
 ### `patent_workflow_run`
 
-自动执行声明式专利工作流（原子阶段）或领域图。Manifest 路径：9 个内置 manifest——patent_disclosure_v1（PFE 抽取 → 在先技术检索 → 逐特征新颖性 → 权利要求策略 → 确定性权利要求草稿 → 说明书与形式检查 → 换位审查（按缺口回退） → 法条缺口 → 审批门）、patent_novelty_v1、patent_inventiveness_v1（三步法）、patent_patentability_v1、patent_oa_response_v1（通知书解析 → 权利要求对照表 → 答复计划 → 草稿撰写 → 按篇幅预算删减 → 反套话门 → 对立复核 → 答复自检 → 审批）、patent_invalidation_v1（无效理由 → 对照表 → 新颖性与创造性）、patent_reexamination_v1（驳回理由 → 对照表 → 新颖性与创造性）、patent_infringement_v1（对照表 → 全面覆盖/等同核验 → 报告）、patent_filing_review_v1（固定 8 阶段提交前审核：形式检查 → 附图一致性 → 充分公开 → 权利要求概括范围 → 草案复核 → 修订账本 → 申请文件法条缺口 → 质量账本；不回退；产出内容寻址的 filing_review receipt）。图路径（graph=novelty|inventiveness|enablement|citation-check）：一次调用运行完整领域图（LLM 节点 + 专利检索 + 确定性规则门）；citation-check 为确定性纯函数图，校验结论文本（inventiveness_conclusion/novelty_report/text）中的每个 `D<id>`/专利号引用均出现在 priorArt（以数组传入）中。以 input 提供材料；当权利要求文本不应混入该材料时，另以 claims 单独传入。为说明书阶段传入 title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber；实用新型无附图会使形式检查失败，未完成草案（含占位章节）会使 spec-check 失败，未传项出现在 spec_not_assessed。传 conflictingApplications（数组）运行 A22.2 第二句的抵触申请排查；条目需提供 filingDate/publicationDate 与调用方判定的 sameInvention 布尔值。抵触申请在目标申请日以前提出、在申请日以后公布，现有技术检索按定义找不到它们。传 evidence（数组）与 evidenceDeadline 运行无效/复审的 evidence-check 阶段；它报告形式缺陷、无正当理由的逾期提交、不早于截止日的公开日，以及未关联理由或权项的证据。manifest 审批门有两种走向：部署打开 approveStageGates 时，前台运行在门前向审批服务取用户决策，放行即继续，拒绝则带结果名暂停（此类调用拒绝 approveStageIds，模型无法自行声明已放行）；未打开时暂停，等待再次调用并以 approveStageIds 续跑；有 caseId 与已保存恢复点时从审批门继续并复用门前产出，否则整次重跑。暂停的运行也可以用 resumePaused 继续：要求 caseId，复用门前产出但不携带放行名单，门会重新询问（打开开关时问审批服务，未打开时再次暂停）；与 approveStageIds、artifacts 互斥。打开开关时后台运行仍在门前暂停，因为审批服务只在开着的回合内应答；需在前台重跑让门询问。图路径在检查点暂停，再次调用时以 resumeCheckpointId 继续；打开 approveStageGates 时，图路径审批门在前台调用中询问审批服务，approveCheckpointId 被拒绝，因为该处同样不能自报决策。提供 caseId 时，运行结果、Mermaid 图与图检查点持久化于 `<caseDir>/workflow-runs/`。需要模型端口。传 artifacts（`[{ name, ref }]`，ref 形如 `<名称>@<12 位 digest>`）可注入 `<caseDir>/artifacts/` 中上一轮的具名产物；该入参要求 caseId，拒绝重复名字与两个名字映射到同一 state 键，引用缺失或 digest 不符时直接失败且不回退到最新版本，只有实际从已保存的恢复点续跑时才与 approveStageIds 互斥；新 run 可以同时使用两者。被显式 claims 完全覆盖的制品不写 state 键，也不阻止续跑。在 oa_response manifest 中，oa_previous_claims 必须同时传显式 claims，否则它会同时填 claims，把同一版权项与自身比较。graph 路径拒绝该字段。claims_draft 注入 claims；在 oa_response 之外的 manifest 中，oa_previous_claims 注入 previous_claims，调用方没有显式传 claims 时同时注入 claims。显式 claims 在 claims 键上优先，被完全跳过的 claims_draft 进入 artifactsOverridden。spec_draft 注入 previous_specification，claim_strategy/oa_previous_claim_strategy 注入 previous_claim_strategy，feature_table 注入 previous_feature_table，search_summary 注入 previous_search_summary，response_plan 注入 previous_response_plan；结果以 artifactsResolved 回执。patent_filing_review_v1 需传 caseId 与 draft（SpecDraft）；传 figureAnalysis、numeralTable 与 figureEvidenceRefs 作为结构化审核输入。该 manifest 不回退地运行八门，在 &lt;caseDir&gt;/artifacts/ 写入内容寻址的 filing_review receipt，并报告 evaluated、filingReview、逐门 verdict、failed/unassessed 计数、degradedSteps、修订账本状态与 readiness。review 档质量失败不替换 receipt；改稿后必须重新运行并产生新 digest。manifest 运行会占用当前回合直到跑完或在审批门暂停；需要立即拿到 job id 并继续其它工作（用 job_output 收集；job_kill 在下一个阶段边界停止它）时传 run_in_background: true；图路径仅支持前台执行。
+自动执行声明式专利工作流（原子阶段）或领域图。Manifest 路径：9 个内置 manifest——patent_disclosure_v1（PFE 抽取 → 在先技术检索 → 逐特征新颖性 → 权利要求策略 → 确定性权利要求草稿 → 说明书与形式检查 → 换位审查（按缺口回退） → 法条缺口 → 审批门）、patent_novelty_v1、patent_inventiveness_v1（三步法）、patent_patentability_v1、patent_oa_response_v1（通知书解析 → 权利要求对照表 → 答复计划 → 草稿撰写 → 按篇幅预算删减 → 反套话门 → 对立复核 → 答复自检 → 审批）、patent_invalidation_v1（无效理由 → 对照表 → 新颖性与创造性）、patent_reexamination_v1（驳回理由 → 对照表 → 新颖性与创造性）、patent_infringement_v1（对照表 → 全面覆盖/等同核验 → 报告）、patent_filing_review_v1（固定 8 阶段提交前审核：形式检查 → 附图一致性 → 充分公开 → 权利要求概括范围 → 草案复核 → 修订账本 → 申请文件法条缺口 → 质量账本；不回退；产出内容寻址的 filing_review receipt）。图路径（graph=novelty|inventiveness|enablement|citation-check）：一次调用运行完整领域图（LLM 节点 + 专利检索 + 确定性规则门）；citation-check 为确定性纯函数图，校验结论文本（inventiveness_conclusion/novelty_report/text）中的每个 `D<id>`/专利号引用均出现在 priorArt（以数组传入）中。以 input 提供材料；当权利要求文本不应混入该材料时，另以 claims 单独传入。为说明书阶段传入 title/abstract/patentType/hasDrawings/figureAnalysis/figureFiles/drawingCount/abstractFigureNumber；实用新型无附图会使形式检查失败，未完成草案（含占位章节）会使 spec-check 失败，未传项出现在 spec_not_assessed。传 conflictingApplications（数组）运行 A22.2 第二句的抵触申请排查；条目需提供 filingDate/publicationDate 与调用方判定的 sameInvention 布尔值。抵触申请在目标申请日以前提出、在申请日以后公布，现有技术检索按定义找不到它们。传 evidence（数组）与 evidenceDeadline 运行无效/复审的 evidence-check 阶段；它报告形式缺陷、无正当理由的逾期提交、不早于截止日的公开日，以及未关联理由或权项的证据。manifest 审批门有两种走向：部署打开 approveStageGates 时，前台运行在门前向审批服务取用户决策，放行即继续，拒绝则带结果名暂停（此类调用拒绝 approveStageIds，模型无法自行声明已放行）；未打开时暂停，等待再次调用并以 approveStageIds 续跑；有 caseId 与已保存恢复点时从审批门继续并复用门前产出，否则整次重跑。暂停的运行也可以用 resumePaused 继续：要求 caseId，复用门前产出但不携带放行名单，门会重新询问（打开开关时问审批服务，未打开时再次暂停）；与 approveStageIds、artifacts 互斥。打开开关时后台运行仍在门前暂停，因为审批服务只在开着的回合内应答；需在前台重跑让门询问。图路径在检查点暂停，再次调用时以 resumeCheckpointId 继续；打开 approveStageGates 时，图路径审批门在前台调用中询问审批服务，approveCheckpointId 被拒绝，因为该处同样不能自报决策。提供 caseId 时，运行结果、Mermaid 图与图检查点持久化于 `<caseDir>/workflow-runs/`。需要模型端口。传 artifacts（`[{ name, ref }]`，ref 形如 `<名称>@<12 位 digest>`）可注入 `<caseDir>/artifacts/` 中上一轮的具名产物；该入参要求 caseId，拒绝重复名字与两个名字映射到同一 state 键，引用缺失或 digest 不符时直接失败且不回退到最新版本，只有实际从已保存的恢复点续跑时才与 approveStageIds 互斥；新 run 可以同时使用两者。被显式 claims 完全覆盖的制品不写 state 键，也不阻止续跑。在 oa_response manifest 中，oa_previous_claims 必须同时传显式 claims，否则它会同时填 claims，把同一版权项与自身比较。graph 路径拒绝该字段。claims_draft 注入 claims；在 oa_response 之外的 manifest 中，oa_previous_claims 注入 previous_claims，调用方没有显式传 claims 时同时注入 claims。显式 claims 在 claims 键上优先，被完全跳过的 claims_draft 进入 artifactsOverridden。spec_draft 注入 previous_specification，claim_strategy/oa_previous_claim_strategy 注入 previous_claim_strategy，feature_table 注入 previous_feature_table，search_summary 注入 previous_search_summary，response_plan 注入 previous_response_plan；结果以 artifactsResolved 回执。patent_filing_review_v1 需传 caseId 与 draft（SpecDraft）；传 figureAnalysis、numeralTable 与 figureEvidenceRefs 作为结构化审核输入。该 manifest 不回退地运行八门，在 &lt;caseDir&gt;/artifacts/ 写入内容寻址的 filing_review receipt，并报告 evaluated、filingReview、逐门 verdict、failed/unassessed 计数、degradedSteps、修订账本状态与 readiness。review 档质量失败不替换 receipt；改稿后必须重新运行并产生新 digest。受管案件会话只适配前台 patent_filing_review_v1 运行：省略 draft，改用已提交的 patent.filing.draft 版本（可用 draft_resource_id 与 draft_revision_id 锁定）；receipt 作为受管案件证据保存并登记候选，不写旧案卷目录；受管案件拒绝其他 manifest、graph、artifacts 注入、内联草案与后台运行。manifest 运行会占用当前回合直到跑完或在审批门暂停；需要立即拿到 job id 并继续其它工作（用 job_output 收集；job_kill 在下一个阶段边界停止它）时传 run_in_background: true；图路径仅支持前台执行。
 
 ```json
 {
@@ -7928,7 +7930,7 @@ Usage notes:
     },
     "draft": {
       "type": "object",
-      "description": "Controlled SpecDraft for patent_filing_review_v1. Text, title, patentType, figureFiles count and abstractFigure are derived from the draft and audited directly; do not also pass claims/title/abstract/patentType/hasDrawings/figureFiles/drawingCount/abstractFigureNumber.",
+      "description": "Controlled SpecDraft for patent_filing_review_v1. Text, title, patentType, figureFiles count and abstractFigure are derived from the draft and audited directly; do not also pass claims/title/abstract/patentType/hasDrawings/figureFiles/drawingCount/abstractFigureNumber. Managed calls omit draft and use the committed managed draft revision.",
       "additionalProperties": false,
       "properties": {
         "meta": {
@@ -8486,6 +8488,14 @@ Usage notes:
         "figureFiles",
         "sections"
       ]
+    },
+    "draft_resource_id": {
+      "type": "string",
+      "description": "Managed filing review only: committed patent.filing.draft resource id paired with draft_revision_id; omitted together to use the unique current draft head. Non-managed calls reject it."
+    },
+    "draft_revision_id": {
+      "type": "string",
+      "description": "Managed filing review only: exact committed draft revision id paired with draft_resource_id."
     },
     "numeralTable": {
       "oneOf": [
@@ -10701,7 +10711,7 @@ render_patent_document renders patent deliverables (claims/specification/search 
 
 ### `build_patent_filing`
 
-把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（required），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：传 content 会被参数校验以「missing required property draft」拒绝。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前按图序逐图核验图号：可见「图N」文本（data-dsh-role="caption"）必须唯一、未隐藏、未被裁切且与期望图号一致，拒绝图1位置出现图99、重复图号、图1A/1B 静默改号与非图号文字。data-dsh-caption 只辅助文字转路径追踪：纯 metadata 无图形证据失败，带图形证据的转路径图需验收绑定图号一致且最终图面复核通过才放行。captionInImage 只表达图号在图内的来源声明，位图或仅声明来源时记未评估，需绑定与最终图面复核确认，按 figureCaptionGate 提示或拒绝。图号由文档承载时核对文档图号位置并禁止图内重复绘制。 draft.patentType 声明 invention 或 utility_model，草案、内容模型、PDIR artifact 与验收记录的申请类型必须一致，冲突直接拒绝，不静默采用较宽松者。draft.figureContents 与 figureFiles 等长，逐图声明 content/source/purpose：位图容器（.png/.jpg/.jpeg 或嵌入 &lt;image&gt; 的 SVG）不等同照片，实用新型缺 source=line-art 线稿证据时在成文前拒绝；source=photo 按申请类型处理（实用新型阻断，photoExceptionConfirmed=true 时按经确认的例外放行；发明只提示）。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。无文字线稿没有可检字形，按不适用处理，不套用字号下限；paperCharHeightMm 当前只记录，不参与判定。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；读回还解析成品 DOCX 的正文图片关系、实际图序、摘要指定、显示尺寸、裁切、替换与重图，不一致以 filing_docx_figures_invalid 拒绝。全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、preparedImage、实际 DOCX/PDF/媒体摘要、engineVersion、abstractFigureNumber、placements、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录，结果报告 engineVersion 与验收 info.engineVersion/info.unmeasured。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）同样按草案 claims 与全部图 artifact 重算，failed 或 not_assessed 在 error 下拒绝。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
+把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。 草案走 draft 参数（非受管调用必填），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：非受管调用传 content 会被参数校验以「missing required property draft」拒绝。 受管案件会话中的调用不传 draft：草案从绑定案件的已提交 patent.filing.draft 资源版本读取，默认使用唯一当前头，也可用 draft_resource_id 与 draft_revision_id 锁定已提交的历史版本。受管调用支持 review 与 formal：review 生成待确认稿候选项，formal 强制正式预检与附图证据并通过作用域校验 filing_review_ref、signing_receipt_ref 与交付记录；两者都把 DOCX 与交付记录写入案件不可变对象并登记校验与候选。受管调用不接受内联 draft、outputDir、delivery_pdf 或 figure_number，草案 figureFiles 必须引用 drawing_artifact@&lt;64 位摘要&gt;。 正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。 说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。 附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。 成文前按图序逐图核验图号：可见「图N」文本（data-dsh-role="caption"）必须唯一、未隐藏、未被裁切且与期望图号一致，拒绝图1位置出现图99、重复图号、图1A/1B 静默改号与非图号文字。data-dsh-caption 只辅助文字转路径追踪：纯 metadata 无图形证据失败，带图形证据的转路径图需验收绑定图号一致且最终图面复核通过才放行。captionInImage 只表达图号在图内的来源声明，位图或仅声明来源时记未评估，需绑定与最终图面复核确认，按 figureCaptionGate 提示或拒绝。图号由文档承载时核对文档图号位置并禁止图内重复绘制。 draft.patentType 声明 invention 或 utility_model，草案、内容模型、PDIR artifact 与验收记录的申请类型必须一致，冲突直接拒绝，不静默采用较宽松者。draft.figureContents 与 figureFiles 等长，逐图声明 content/source/purpose：位图容器（.png/.jpg/.jpeg 或嵌入 &lt;image&gt; 的 SVG）不等同照片，实用新型缺 source=line-art 线稿证据时在成文前拒绝；source=photo 按申请类型处理（实用新型阻断，photoExceptionConfirmed=true 时按经确认的例外放行；发明只提示）。 deliveryProfile 缺省 review：成品文件名附「（待确认稿，非提交件）」，metadata 与报告同样标注，作为可迭代的待确认稿而非提交件。formal 只在同时给出 filing_review_ref、signing_receipt_ref（record_figure_review scope=filing-formal 签发，绑定 caseId、当前 draftDigest 与 deliveryProfile=formal）、caseId 与 draft，且正式提交预检通过、审核 receipt 为 checks-clear、附图证据通过、当前草案摘要一致时接受；正式成品文件名含 draftDigest，不覆盖上一份 formal 成品。 成文后按落版度量核对摘要附图纸面字号：阈值取部署的 figureAbstractMinFontSizeMm（默认 1 mm，仅作部署内控口径，不是法条结论）。formal 档对低于下限或未量测（位图、路径轮廓且无生成元数据、缺失度量）的摘要附图以 filing_figure_font_rejected 拒绝，原因写明实际值、阈值、度量来源与可执行修改建议；review 档只把同一原因写入 warnings。无文字线稿没有可检字形，按不适用处理，不套用字号下限；paperCharHeightMm 当前只记录，不参与判定。 成文在输出目录的暂存文件中写出并立即按 verify_patent_filing 的同一套断言、共享内容卫生策略与实际 DOCX/PDF/媒体读回验证；读回还解析成品 DOCX 的正文图片关系、实际图序、摘要指定、显示尺寸、裁切、替换与重图，不一致以 filing_docx_figures_invalid 拒绝。全部通过后才原子替换目标 DOCX，最后原子写入 v3 交付记录（含 deliveryProfile、draftDigest、逐图 evidenceGrade、preparedImage、实际 DOCX/PDF/媒体摘要、engineVersion、abstractFigureNumber、placements、审核/签认引用与验证摘要）。验证失败不替换旧成品、不写新 formal 记录，结果报告 engineVersion 与验收 info.engineVersion/info.unmeasured。 给出 acceptance_ref（附图验收文件引用）时，成文前由部署的能力提供方按 artifactRef 重读附图制品、重算检查并校验交付审批，结论在 figureEvidence 里。验收文件与审批信封都不是权威；手写状态、换图或改字节会在复核中暴露。有附图时 figureEvidenceGate 默认 error：缺少验收引用、提供方或不一致直接拒绝成文；显式 warning 只记提示并标记降级。案级三项检查（跨图一致性、权项标号引用、权项关系覆盖）同样按草案 claims 与全部图 artifact 重算，failed 或 not_assessed 在 error 下拒绝。 成文前还按 draft 运行正式提交预检：由部署的 patentFigureCapabilities.filingPreflight 从同案、同 artifactDigest 的附图制品异步解析 figure_analysis 与 numeral_table，再调用纯函数预检计算逐规则 blocking 违规、阻断的未评估项与文本投影 draftDigest（独立于 formal 的版本化草案投影 draftDigest），结论在 filingPreflight 里。filingPreflightGate 默认 warning：未通过时把阻断项写入 warnings 作非提交审阅件；设为 error 时在写出 docx 前拒绝阻断项或缺失的图面/标号输入。formal 档强制按 error 预检。预检结论由操作内部重新计算，不信任外部证据。 给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 filingReview 里。review 档不因 receipt 质量结论拒绝成文，但展示各门 verdict 与 readiness；formal 档要求全部质量门通过。 内容卫生由共享版本化策略扫描：内部痕迹、正文占位、著录项允许占位与效果来源提示。formal 拒绝内部痕迹与正文占位，著录项中的待补录/____ 允许并在报告列出；效果来源词只提示、不拒绝。部署覆盖在 Config.contentHygienePolicy 配置并在加载时校验。
 
 ```json
 {
@@ -11268,13 +11278,21 @@ render_patent_document renders patent deliverables (claims/specification/search 
         "sections"
       ]
     },
+    "draft_resource_id": {
+      "type": "string",
+      "description": "受管成文可选：精确的已提交专利成文草案资源 ID；与 draft_revision_id 同时给出以锁定历史已提交版本，省略时由受管宿主解析唯一当前草案头。非受管调用不接受。"
+    },
+    "draft_revision_id": {
+      "type": "string",
+      "description": "受管成文可选：与 draft_resource_id 配套的已提交草案版本 ID。"
+    },
     "outputName": {
       "type": "string",
       "description": "输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白。实际文件名按交付档派生：review 附「（待确认稿，非提交件）」，formal 附 .formal-<draftDigest>"
     },
     "deliveryProfile": {
       "type": "string",
-      "description": "交付档：缺省 review（待确认稿，非提交件）；formal 需要 draft、caseId、filing_review_ref 与 signing_receipt_ref，并通过严格预检、质量审核与摘要附图纸面字号下限",
+      "description": "交付档：缺省 review（待确认稿，非提交件）；formal 需要 filing_review_ref 与 signing_receipt_ref（非受管还要求 draft 与 caseId），并通过严格预检、质量审核与摘要附图纸面字号下限",
       "enum": [
         "review",
         "formal"
@@ -11282,15 +11300,15 @@ render_patent_document renders patent deliverables (claims/specification/search 
     },
     "signing_receipt_ref": {
       "type": "string",
-      "description": "formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填"
+      "description": "formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填，受管 formal 经作用域审批提供方校验"
     },
     "caseId": {
       "type": "string",
-      "description": "案号。与插件配置 workbenchCaseRoot 一起选定案卷目录。未传 outputDir 时，成品写在该案卷目录的 04-撰写/。"
+      "description": "案号。与插件配置 workbenchCaseRoot 一起选定案卷目录。未传 outputDir 时，成品写在该案卷目录的 04-撰写/。受管调用用它核对绑定案件。"
     },
     "outputDir": {
       "type": "string",
-      "description": "可选显式输出目录（按工作目录解析；真实位置落在工作目录之外的路径会被拒绝）"
+      "description": "可选显式输出目录（按工作目录解析；真实位置落在工作目录之外的路径会被拒绝）；受管调用不接受"
     },
     "captionInImage": {
       "type": "array",
@@ -11305,11 +11323,11 @@ render_patent_document renders patent deliverables (claims/specification/search 
     },
     "figure_number": {
       "type": "integer",
-      "description": "验收文件含多图记录时选定图号；单图可省略"
+      "description": "验收文件含多图记录时选定图号；单图可省略；受管调用不接受"
     },
     "delivery_pdf": {
       "type": "string",
-      "description": "同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录"
+      "description": "同时交付的 PDF 路径；必须与按交付档派生的成品同目录同主干（review 含「（待确认稿，非提交件）」，formal 含 .formal-<draftDigest>），给出时其摘要进入交付链与交付记录；受管调用不接受"
     },
     "filing_review_ref": {
       "type": "string",
@@ -11317,8 +11335,597 @@ render_patent_document renders patent deliverables (claims/specification/search 
     }
   },
   "required": [
-    "draft",
     "outputName"
+  ]
+}
+```
+
+Source: [`packages/patent/patent-filing/src/index.ts`](../packages/patent/patent-filing/src/index.ts)
+
+### `save_patent_filing_draft`
+
+受管案件专用：校验一份受控申请文件草案（SpecDraft），把规范 JSON 字节保存为绑定案件的 patent.filing.draft 资源版本，供 build_patent_filing 从明确版本读取并生成 review 成文候选。 draft 与 build_patent_filing 的 draft 同一份 SpecDraft；受管草案的 figureFiles 每项必须是 drawing_artifact@&lt;64 位摘要&gt; 引用，不能引用本地路径。 同时省略 draft_resource_id 与 draft_revision_id 创建新的草案资源；两者同时给出时，以指定已提交版本为基准提交新版本，基准已不是当前头时拒绝并要求基于最新版本重试。 本工具只保存草案，不成文、不生成官方提交件、不写本地文件；不支持的旧案件会话会被拒绝。返回的 resource_id 与 revision_id 可传给 build_patent_filing 锁定本次草案版本。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "draft": {
+      "type": "object",
+      "description": "要保存的受控申请文件草案（SpecDraft）；figureFiles 每项须为 drawing_artifact@<64 位摘要> 引用。",
+      "additionalProperties": false,
+      "properties": {
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caseNumber": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "applicant": {
+              "type": "string"
+            },
+            "inventor": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "caseNumber",
+            "title",
+            "applicant",
+            "inventor",
+            "agent",
+            "date"
+          ]
+        },
+        "claims": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstract": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "figureFiles": {
+          "type": "array",
+          "description": "JSON array of strings. Submit the array itself.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abstractFigure": {
+          "type": "string",
+          "description": "Optional decimal figure number. Omit it when figureFiles is empty."
+        },
+        "patentType": {
+          "type": "string",
+          "description": "Optional patent type. The filing build rejects bitmap/photo figures for utility_model and only warns for invention or an omitted type.",
+          "enum": [
+            "invention",
+            "utility_model"
+          ]
+        },
+        "figureContents": {
+          "type": "array",
+          "description": "Optional per-figure content, source and purpose declarations, aligned with figureFiles. A raster container is not a photo; set source=line-art or source=photo, and confirm a photo exception with photoExceptionConfirmed.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string",
+                "enum": [
+                  "structure",
+                  "circuit",
+                  "effect",
+                  "process",
+                  "schematic",
+                  "appearance",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "cad-model",
+                  "vector",
+                  "line-art",
+                  "raster-container",
+                  "photo",
+                  "unknown"
+                ]
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "photoExceptionConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "content",
+              "source",
+              "purpose"
+            ]
+          }
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "technicalField": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "background": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "summary": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "drawingDescriptions": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            },
+            "embodiment": {
+              "type": "array",
+              "description": "JSON array of paragraph, list, or table blocks. Submit the array itself.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "paragraph"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "list"
+                      },
+                      "items": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ordered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "items"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "table"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "array",
+                        "description": "JSON array of strings. Submit the array itself.",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "description": "JSON array of rows. Each row is a JSON array of strings.",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "header",
+                      "rows"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "technicalField",
+            "background",
+            "summary",
+            "drawingDescriptions",
+            "embodiment"
+          ]
+        }
+      },
+      "required": [
+        "meta",
+        "claims",
+        "abstract",
+        "figureFiles",
+        "sections"
+      ]
+    },
+    "draft_resource_id": {
+      "type": "string",
+      "description": "更新既有受管草案时给出草案资源 ID，须与 draft_revision_id 同时提供；两者都省略则创建新资源。"
+    },
+    "draft_revision_id": {
+      "type": "string",
+      "description": "更新既有受管草案时给出精确的已提交基准版本 ID，须与 draft_resource_id 同时提供。"
+    },
+    "caseId": {
+      "type": "string",
+      "description": "可选案号：用于核对会话已绑定的受管案件。"
+    }
+  },
+  "required": [
+    "draft"
   ]
 }
 ```

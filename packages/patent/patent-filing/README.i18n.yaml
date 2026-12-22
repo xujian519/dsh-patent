@@ -12,14 +12,20 @@
   en: 48d23f370c710716
   zh: 04138ea7e017cd22
 /deepseek-ai-dsh-patent-filing/table-of-contents:
-  en: 610d11f6564ed708
-  zh: 0014abb3ccfcb1f7
+  en: a8fdccb45bd74b5f
+  zh: 2ac4b976b9cae8ac
 /deepseek-ai-dsh-patent-filing/build-patent-filing-tool:
-  en: a31feb5fb7aa7786
-  zh: ddada1c84804eda5
+  en: 8326b9b81cef68b3
+  zh: 6073540043208b6a
+/deepseek-ai-dsh-patent-filing/save-patent-filing-draft-tool:
+  en: 2698550810e87329
+  zh: 260ff7625505abfb
 /deepseek-ai-dsh-patent-filing/draft-mapping:
-  en: b9fa574fc48a9418
-  zh: 11e3b184a4fe3a16
+  en: a130443005b7d133
+  zh: 8c22bc0007827062
+/deepseek-ai-dsh-patent-filing/library-composition-core:
+  en: dbbe18584f8449ca
+  zh: 245c9bc94385d019
 /deepseek-ai-dsh-patent-filing/verify-patent-filing-tool:
   en: 8bef64df4738932a
   zh: 2ce3bfa84100bb36
@@ -39,14 +45,26 @@
   en: bc7451dbebc0dcfc
   zh: b3d11395f9cefd24
 /deepseek-ai-dsh-patent-filing/model-experience/build-patent-filing-tool/what-the-model-sees:
-  en: f5f32985b6b2f195
-  zh: d49c6832a497eb7f
+  en: 1a5be0b9efa08574
+  zh: 6a58e6a076122510
 /deepseek-ai-dsh-patent-filing/model-experience/build-patent-filing-tool/token-effect:
   en: f8ba296206d61cc3
   zh: d748297d424d39ca
 /deepseek-ai-dsh-patent-filing/model-experience/build-patent-filing-tool/kv-cache-effect:
   en: 037822c61c0c57f5
-  zh: 4e72d4b06519ad63
+  zh: 977968a15a5b1d4e
+/deepseek-ai-dsh-patent-filing/model-experience/save-patent-filing-draft-tool:
+  en: aa305c498637e6ec
+  zh: fb33eaf12e28c64d
+/deepseek-ai-dsh-patent-filing/model-experience/save-patent-filing-draft-tool/what-the-model-sees:
+  en: 368a8a75aa50136f
+  zh: e224b36480dee975
+/deepseek-ai-dsh-patent-filing/model-experience/save-patent-filing-draft-tool/token-effect:
+  en: d38ef0aae7a2163c
+  zh: 7ca2d41c36537bbf
+/deepseek-ai-dsh-patent-filing/model-experience/save-patent-filing-draft-tool/kv-cache-effect:
+  en: 037822c61c0c57f5
+  zh: ce6ebd7207a99dc4
 /deepseek-ai-dsh-patent-filing/model-experience/verify-patent-filing-tool:
   en: 27cfffa5bafde37d
   zh: 289accf85a949bf0

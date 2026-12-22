@@ -698,6 +698,29 @@ describe('registerPatentTools 显式部署配置', () => {
     expect(mock.flexiblePlan.at(-1)?.approveStageGates).toBe(false)
   })
 
+  it('受管工作流 resolver 按调用字段透传且无策略服务时退回旧路径', async () => {
+    await mount({})
+    const resolveManagedScope = mock.workflowRun.at(-1)?.resolveManagedScope
+    if (resolveManagedScope === undefined) throw new Error('缺少工作流受管解析回调')
+    const exec = { agent: undefined } as never
+    await expect(resolveManagedScope(exec, {
+      manifestId: 'patent_disclosure_v1',
+      input: 'x',
+    })).resolves.toBeUndefined()
+    await expect(resolveManagedScope(exec, {
+      manifestId: 'patent_filing_review_v1',
+      graph: 'novelty',
+      caseId: 'case-1',
+      draft_resource_id: 'resource_1',
+      draft_revision_id: 'revision_1',
+      input: 'x',
+    })).resolves.toBeUndefined()
+    await expect(resolveManagedScope(exec, {
+      graph: 'novelty',
+      input: 'x',
+    })).resolves.toBeUndefined()
+  })
+
   it('显式配置进入各渲染端口，依赖闭包按配置透传', async () => {
     await mount(explicitConfig(), { subprocess: true })
     const figure = mock.figures.at(-1)

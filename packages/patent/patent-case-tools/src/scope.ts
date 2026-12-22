@@ -2,10 +2,12 @@ import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import {
   PatentCaseProtocolError,
   type CasePackageReadOptions,
+  type Digest,
   type OperationContext,
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { ManagedScopedArtifactStore } from './managed-artifacts.ts'
+import { readBoundCaseRevision } from './revision-binding.ts'
 import type { CaseToolScope, CaseToolScopeOptions } from './types.ts'
 
 const encoder = new TextEncoder()
@@ -59,11 +61,15 @@ export async function createCaseToolScope(
   const readOptions: CasePackageReadOptions = options.capabilities === undefined
     ? {}
     : { capabilities: [...options.capabilities] }
-  const assertCurrent = async (): Promise<void> => {
+  const readCurrentProjection = async () => {
     const projection = await service.readCaseProjection(options.workspaceRoot, context.matterId, readOptions)
     if (projection.restrictionGeneration !== context.restrictionGeneration) {
       throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，当前受管调用不能继续写入或读取旧代次内容')
     }
+    return projection
+  }
+  const assertCurrent = async (): Promise<void> => {
+    await readCurrentProjection()
   }
   const store = new ManagedScopedArtifactStore(
     service,
@@ -94,12 +100,52 @@ export async function createCaseToolScope(
         readOptions,
       )
     },
+    readRevision: async (resourceId, revisionId) => {
+      await assertCurrent()
+      return readBoundCaseRevision(
+        service,
+        options.workspaceRoot,
+        context,
+        resourceId,
+        revisionId,
+        readOptions,
+      )
+    },
     putObject: async (content) => {
       await assertCurrent()
       const bytes = typeof content === 'string' ? encoder.encode(content) : content
       const written = await writer.putCaseObject(context, options.workspaceRoot, bytes)
       return { digest: written.digest, byteLength: bytes.byteLength }
     },
+    readValidations: async () => {
+      const projection = await readCurrentProjection()
+      const readyCandidates = new Set(projection.candidates
+        .filter(candidate => candidate.availability === 'ready')
+        .map(candidate => String(candidate.recordId)))
+      const ownedValidationIds = new Set<string>()
+      for (const state of projection.records) {
+        if (state.status !== 'valid'
+          || state.record.kind !== 'case.candidate'
+          || !readyCandidates.has(state.id)) continue
+        for (const recordId of state.record.body.domainRecordIds) {
+          ownedValidationIds.add(String(recordId))
+        }
+      }
+      return projection.records.flatMap(state =>
+        state.status === 'valid'
+        && state.record.kind === 'case.validation'
+        && ownedValidationIds.has(state.id)
+          ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
+          : [])
+    },
+    readGateValidations: async () => {
+      const projection = await readCurrentProjection()
+      return projection.records.flatMap(state =>
+        state.status === 'valid' && state.record.kind === 'case.validation'
+          ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
+          : [])
+    },
+    putValidation: write => store.putValidation(write),
     putOperationEvidence: (name, text) => store.putContentAddressedForOperation(name, text),
     registerCandidate: candidateOptions => store.registerCandidate(candidateOptions),
   }

@@ -120,7 +120,7 @@ describe('authorized case package operations', () => {
       domainRecordIds: [],
     })
     await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, revision)
-    await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.validation', {
+    const validationBody = {
       validationId: 'validation_11111111111111111111111111111111',
       capability: 'patent-writing-check',
       implementationVersion: '1',
@@ -130,6 +130,24 @@ describe('authorized case package operations', () => {
       outcome: 'passed',
       conditions: [],
       restrictionGeneration: 0,
+    }
+    const firstValidation = await createCaseHostWriter(patentCase).putCaseRecord(
+      write.context,
+      workspace,
+      record('case.validation', validationBody),
+    )
+    expect(firstValidation.status).toBe('written')
+    await expect(createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, {
+      ...record('case.validation', validationBody),
+      createdAt: '2026-12-21T00:00:00.000Z',
+    })).resolves.toEqual({ status: 'existing', digest: firstValidation.digest })
+    await expect(createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.validation', {
+      ...validationBody,
+      outcome: 'failed',
+    }))).rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('case.validation', {
+      ...validationBody,
+      validationId: 'validation_22222222222222222222222222222222',
     }))
     await createCaseHostWriter(patentCase).putCaseRecord(write.context, workspace, record('patent.writing.analysis', { ok: true }))
     expect((await createCaseHostWriter(patentCase).putCaseObject(write.context, workspace, bytes)).status).toBe('written')

@@ -28,6 +28,15 @@ import type {
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { auditFilingDraft } from '../tool/internal/filing-form-audit.ts'
 import { legacyFigureAnalysisReason, readFigureCaseFacts } from './case-facts.ts'
+import type { FigureCaseFacts } from './case-facts.ts'
+
+/** Managed source accessors replacing case-directory reads for filing preflight. */
+export interface FilingPreflightSource {
+  /** Read one verified artifact text by its content-addressed reference. */
+  readonly readArtifact: (ref: string) => Promise<{ readonly text: string }>
+  /** Read verified figure facts for an already parsed artifact. */
+  readonly readFacts: (artifact: VersionedDrawingArtifact) => Promise<FigureCaseFacts>
+}
 
 /** 预检输入解析失败：由 resolveFigureInputs 捕获并转为缺失原因。 */
 function preflightInputError(message: string): FigureCapabilityError {
@@ -65,14 +74,15 @@ function parseArtifact(text: string, ref: string): VersionedDrawingArtifact {
 
 /**
  * 创建成文预检提供方。
+ * @param source - Managed artifact and figure-fact readers; omitted reads from the case directory.
  * @returns 可经 `patentFigureCapabilities.filingPreflight` 发布的提供方。
  */
-export function createFilingPreflightProvider(): FilingPreflightProvider {
+export function createFilingPreflightProvider(source?: FilingPreflightSource): FilingPreflightProvider {
   return {
     async resolveFigureInputs(request): Promise<FilingPreflightInputs> {
       if (request.figureCount === 0) return { missing: [] }
       const caseDir = request.caseDir
-      if (caseDir === undefined) {
+      if (source === undefined && caseDir === undefined) {
         return missingInputs('未解析到案卷目录，无法读取同案同 artifact digest 的附图制品')
       }
       if (request.bindings.length === 0) {
@@ -99,7 +109,9 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
       let caseId: CaseId | undefined
       for (const binding of bindings) {
         try {
-          const stored = await getArtifact(caseDir, binding.artifactRef)
+          const stored = source === undefined
+            ? await getArtifact(caseDir as string, binding.artifactRef)
+            : await source.readArtifact(binding.artifactRef)
           const artifact = parseArtifact(stored.text, binding.artifactRef)
           if (artifactRef(artifact) !== binding.artifactRef) {
             throw preflightInputError(`artifact 的完整摘要与绑定 ${binding.artifactRef} 不一致`)
@@ -114,7 +126,9 @@ export function createFilingPreflightProvider(): FilingPreflightProvider {
             throw preflightInputError(`artifact 的 caseId ${artifact.caseId} 与同案其他 artifact ${caseId} 不一致`)
           }
           caseId = artifact.caseId
-          const facts = await readFigureCaseFacts(caseDir, artifact)
+          const facts = source === undefined
+            ? await readFigureCaseFacts(caseDir as string, artifact)
+            : await source.readFacts(artifact)
           if (facts.status === 'unavailable') {
             legacyFigures.push(binding.figureNumber)
           } else {

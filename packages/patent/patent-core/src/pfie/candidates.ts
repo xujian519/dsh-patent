@@ -116,34 +116,6 @@ export function buildPfieCandidates(
   return { ok: true, candidates }
 }
 
-/**
- * 渲染隔离的探索候选，明确其未进入事实层。
- * @param candidates - 候选列表。
- * @returns 模型可读文本。
- */
-export function renderPfieCandidates(candidates: readonly PfieCandidate[]): string {
-  const lines = [
-    `PFIE 探索候选：${candidates.length} 条，状态均为 ${PFE_CANDIDATE_STATUS}。`,
-    '候选与事实层隔离，发明人确认前不得写入 pfe_triples、权利要求策略或说明书。',
-  ]
-  for (const candidate of candidates) {
-    lines.push(
-      '',
-      `## ${candidate.id} · ${candidate.operator} · 来源 ${candidate.sourceUnitId}`,
-      `- 理由：${candidate.rationale}`,
-      ...(candidate.problem === undefined ? [] : [`- 问题：${candidate.problem}`]),
-      ...(candidate.insight === undefined ? [] : [`- 发明认知：${candidate.insight}`]),
-      ...(candidate.features === undefined ? [] : [`- 候选特征：${candidate.features.join('；')}`]),
-      ...(candidate.effects === undefined ? [] : [`- 候选效果：${candidate.effects.join('；')}`]),
-      ...(candidate.references.length === 0 ? [] : [`- 引用节点：${candidate.references.join('、')}`]),
-      ...(candidate.support.length === 0
-        ? ['- 原文支持：无（属于模型建议）']
-        : candidate.support.map(item => `- 原文支持：${item.quote}`)),
-    )
-  }
-  return lines.join('\n')
-}
-
 const CANDIDATE_SCHEMA = {
   type: 'object',
   properties: {

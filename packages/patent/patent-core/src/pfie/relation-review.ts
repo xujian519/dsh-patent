@@ -260,23 +260,3 @@ export async function requestPfeRelationReview(
   const built = buildPfeRelationReview(parsed, triples, sourceText, selected.value.requestedIds)
   return built.ok ? { ok: true, review: built.review } : { ok: false, message: built.reason }
 }
-
-/**
- * 渲染关系审查的可读报告。
- * @param review - 审查结果。
- * @returns 带覆盖信息和逐条判断的文本。
- */
-export function renderPfeRelationReview(review: PfeRelationReview): string {
-  const counts = { supported: 0, gap: 0, uncertain: 0 }
-  for (const finding of review.findings) counts[finding.verdict] += 1
-  const lines = [
-    `PFIE 关系审查：支持 ${counts.supported}，缺口 ${counts.gap}，无法判断 ${counts.uncertain}。`,
-    `覆盖：请求 ${review.coverage.requestedUnits}/${review.coverage.totalUnits} 个节点，完整审查 ${review.coverage.reviewedUnits} 个；无效支持 ${review.coverage.invalidSupportCount} 条。`,
-    '本结果是带原文引用的只读提醒，不修改 PFIE，也不触发工作流回退。',
-  ]
-  for (const finding of review.findings) {
-    lines.push('', `- ${finding.unitId} · ${finding.relation} · ${finding.verdict}：${finding.reason}`)
-    for (const quote of finding.support) lines.push(`  - 支持：${quote.quote}`)
-  }
-  return lines.join('\n')
-}

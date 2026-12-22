@@ -6,7 +6,6 @@ export { parsePfeTriples, selectPfeUnits } from './model.ts'
 export {
   buildPfeRelationReview,
   isPfeRelationReviewCurrent,
-  renderPfeRelationReview,
   requestPfeRelationReview,
   type PfeRelationReviewOptions,
   type PfeRelationReviewOutcome,
@@ -14,13 +13,11 @@ export {
 export {
   buildPfeCoreViews,
   isPfeCoreViewsCurrent,
-  renderPfeCoreViews,
   requestPfeCoreViews,
   type PfeCoreViewsOutcome,
 } from './core-views.ts'
 export {
   buildPfieCandidates,
-  renderPfieCandidates,
   requestPfieCandidates,
   type PfieCandidateRequestOptions,
   type PfieCandidatesOutcome,

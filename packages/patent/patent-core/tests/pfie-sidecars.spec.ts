@@ -152,6 +152,24 @@ describe('PFIE 旁路基础', () => {
     ])).toMatchObject({ ok: false })
   })
 
+  it('接受深层父子链并拒绝父子引用成环', () => {
+    const chain = Array.from({ length: 500 }, (_, index) => ({
+      id: `T${index + 1}`,
+      problem: `问题 ${index + 1}`,
+      ...(index === 0 ? {} : { parentId: `T${index}` }),
+      features: [],
+      effects: [],
+    }))
+    expect(parsePfeTriples(chain)).toMatchObject({ ok: true })
+    const cyclic = parsePfeTriples([
+      { id: 'T1', problem: '问题 1', parentId: 'T2', features: [], effects: [] },
+      { id: 'T2', problem: '问题 2', parentId: 'T1', features: [], effects: [] },
+    ])
+    expect(cyclic.ok).toBe(false)
+    if (cyclic.ok) return
+    expect(cyclic.reason).toContain('父子引用成环')
+  })
+
   it('原文校验记录命中区间，伪造引用不进入有效支持', () => {
     const result = verifyPfeSupport(
       ['本方案在夹套内设置螺旋形通道，使换热介质沿螺旋路径流动。', '原文中不存在的伪造摘录'],

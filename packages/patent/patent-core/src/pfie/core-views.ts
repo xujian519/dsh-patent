@@ -234,35 +234,3 @@ export async function requestPfeCoreViews(
   const built = buildPfeCoreViews(parsed, triples, sourceText)
   return built.ok ? { ok: true, views: built.views } : { ok: false, message: built.reason }
 }
-
-/**
- * 渲染派生核心摘要。
- * @param views - 核心摘要。
- * @returns 每个根一节的模型可读文本。
- */
-export function renderPfeCoreViews(views: readonly PfeCoreView[]): string {
-  const lines = [`PFIE 派生核心摘要：${views.length} 个顶层构思。这些摘要只读，不改变 PFIE、权项策略或说明书。`]
-  for (const view of views) {
-    lines.push(
-      '',
-      `## ${view.rootId}`,
-      `来源节点：${view.derivedFromUnitIds.join('、')}`,
-      ...renderCoreField('问题', view.coreProblem),
-      ...renderCoreField('发明认知', view.coreInsight),
-      ...renderCoreField('方案原理', view.coreSolutionPrinciple),
-      ...renderCoreField('效果', view.coreEffect),
-    )
-  }
-  return lines.join('\n')
-}
-
-function renderCoreField(label: string, field: PfeCoreField): string[] {
-  if (field.status === 'uncertain') {
-    return [`- ${label}：待确认${field.suggestion === undefined ? '' : `（模型建议：${field.suggestion}）`}`]
-  }
-  return [
-    `- ${label}：${field.text}`,
-    `  - 依据节点：${field.sourceUnitIds.join('、')}`,
-    ...field.support.map(item => `  - 原文支持：${item.quote}`),
-  ]
-}

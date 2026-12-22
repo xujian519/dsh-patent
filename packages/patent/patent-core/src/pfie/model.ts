@@ -77,13 +77,14 @@ export function parsePfeTriples(value: unknown): PfeParseResult<PFETriple[]> {
       return { ok: false, reason: `pfe_triples ${triple.id} 引用了不存在的 parentId ${triple.parentId}` }
     }
   }
+  const byId = new Map(triples.map(triple => [triple.id, triple]))
   for (const triple of triples) {
     const visited = new Set<string>()
     let cursor: PFETriple | undefined = triple
     while (cursor !== undefined) {
       if (visited.has(cursor.id)) return { ok: false, reason: `pfe_triples 的父子引用成环：${cursor.id}` }
       visited.add(cursor.id)
-      cursor = cursor.parentId === undefined ? undefined : triples.find(item => item.id === cursor?.parentId)
+      cursor = cursor.parentId === undefined ? undefined : byId.get(cursor.parentId)
     }
   }
   return { ok: true, value: triples }

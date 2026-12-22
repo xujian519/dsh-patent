@@ -183,8 +183,8 @@ export function renderDeadlineReport(report: DeadlineReport, meta: DeadlineRepor
   }
   // 效力终止以 32 个月宽限期届满为准（细则第122条第(二)项）。30 个月已过而宽限期未满
   // 恰是缴宽限费能救回案件的窗口，此时报「效力终止」会让案件被误放弃。
-  const pctGraceOverdue = pctEntries.some(entry => entry.id === 'pct-national-entry-grace')
-  const pctEntryOverdue = pctEntries.some(entry => entry.id === 'pct-national-entry')
+  const pctGraceOverdue = pctEntries.some(entry => entry.id === PCT_NATIONAL_ENTRY_GRACE_ID)
+  const pctEntryOverdue = pctEntries.some(entry => entry.id === PCT_NATIONAL_ENTRY_ID)
   if (pctGraceOverdue) {
     lines.push(
       'PCT 国家阶段的进入期限（专利法实施细则第120条）及宽限期（优先权日起32个月）均已届满未办理，'

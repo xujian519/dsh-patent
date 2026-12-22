@@ -3,6 +3,7 @@
  *
  * 从 kg-store.ts 拆出（轮次 1 纯搬移）：行类型 + 行 → KgNode 映射 + law_refs
  * 计数解析，零 DB 依赖，可独立单测。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/kg/row-mapper
  */
 
 import type { KgNode } from '../../patent/types.ts'

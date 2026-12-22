@@ -5,6 +5,7 @@
  * 组装独立成纯探测模块，KgStore 构造器变薄。探测契约保留：
  * - fail-closed：节点表或对应边表缺失时抛错，消息含表名与 dbPath；
  * - FTS prepare 失败（旧 Node 无 FTS5/trigram）降级 null，不崩构造。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/kg/schema-introspector
  */
 
 import type { DatabaseSync, StatementSync } from 'node:sqlite'

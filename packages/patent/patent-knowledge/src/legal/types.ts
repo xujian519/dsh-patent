@@ -49,7 +49,10 @@ export type LawRecord = {
 export type LawSearchResult = LawRecord & {
   /** Relevance score (BM25 rank; lower is more relevant). */
   score: number
-  /** Matched fragment (FTS5 snippet). */
+  /**
+   * Matched fragment supplied by legal search sources other than `KnowledgeLawSearch`,
+   * which leaves it unset and keeps the hit text in {@link LawRecord.content}.
+   */
   snippet?: string
 }
 

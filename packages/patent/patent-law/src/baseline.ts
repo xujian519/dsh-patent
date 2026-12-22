@@ -80,7 +80,7 @@ export function loadLawBaselines(baselineDir?: string): Map<LawName, LawBaseline
   try {
     files = listLawFiles(dir)
   } catch (error) {
-    throw new LawBaselineError(`法条索引目录不可读：${dir}（${(error as Error).message}）`, dir)
+    throw new LawBaselineError(`法条索引目录不可读：${dir}（${error instanceof Error ? error.message : String(error)}）`, dir)
   }
   if (files.length === 0) throw new LawBaselineError(`法条索引目录下没有 .yaml 文件：${dir}`, dir)
 

@@ -4,6 +4,7 @@
  * 从 kg-store.ts 拆出（A4 轮次 3）：getNeighbors / listByType /
  * expandNeighbors 三个图操作独立成类，经构造注入 prepared statements 与
  * getNode 回读钩子（无 DB 生命周期责任，可独立单测）。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/kg/graph-traversal
  */
 
 import type { StatementSync } from 'node:sqlite'

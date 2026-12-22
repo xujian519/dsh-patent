@@ -332,9 +332,12 @@ function decideSection(
   options: VerifyOptions,
 ): CitationFinding {
   const proposition = options.proposition?.trim()
-  const hasOwn = candidates.some(candidate => candidate.label === reference.path)
+  const ownSource = entry.text !== null && entry.sourceDoc !== null && entry.verifiedOn !== null
+    ? entry.sourceDoc
+    : null
+  const hasOwn = ownSource !== null
   if (proposition === undefined || proposition === '') {
-    return finding(reference, 'valid', sectionReason(reference.path, entry, null, hasOwn), entry)
+    return finding(reference, 'valid', sectionReason(reference.path, ownSource, null), entry)
   }
   // A container has no text of its own, but its topic keywords still name the
   // subject; without this, a topic could make a citation fail as a competing
@@ -359,7 +362,7 @@ function decideSection(
     return finding(
       reference,
       'valid',
-      sectionReason(reference.path, entry, carrier.candidate.label, hasOwn),
+      sectionReason(reference.path, ownSource, carrier.candidate.label),
       entry,
     )
   }
@@ -387,8 +390,8 @@ function decideSection(
 }
 
 /** The reason a supported guideline citation reports. */
-function sectionReason(path: string, entry: SectionEntry, carrier: string | null, hasOwn: boolean): string {
-  if (!hasOwn) {
+function sectionReason(path: string, ownSource: string | null, carrier: string | null): string {
+  if (ownSource === null) {
     return carrier === null
       ? `与《专利审查指南》${path} 一致（本节正文未单独转录，判定依据其下各节）`
       : `与《专利审查指南》${path} 一致（本节正文未单独转录，命题由其下的 ${carrier} 承载）`
@@ -396,5 +399,5 @@ function sectionReason(path: string, entry: SectionEntry, carrier: string | null
   if (carrier !== null && carrier !== path) {
     return `与《专利审查指南》${path} 一致（命题由本节下的 ${carrier} 承载）`
   }
-  return `与《专利审查指南》${path} 一致（来源：${entry.sourceDoc as string}）`
+  return `与《专利审查指南》${path} 一致（来源：${ownSource}）`
 }

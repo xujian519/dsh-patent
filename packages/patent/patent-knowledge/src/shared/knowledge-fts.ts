@@ -4,6 +4,7 @@
  * 托管两端共用的骨架：只读打开 + chunk 解压注册 + FTS5 双条件探测、
  * FTS 优先/LIKE 兜底的检索阶梯（runSearch）、粘性降级告警与连接关闭。
  * 检索实现（searchFts/searchFtsKeywords/searchLike）与过滤/回源由子类提供。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/knowledge-fts
  */
 
 import type { DatabaseSync } from 'node:sqlite'

@@ -78,6 +78,19 @@ describe('ui-patent-writing real client composition', () => {
         _revisionId: string | null,
         _signal?: AbortSignal,
       ) => ({ ok: true as const, value: documentContent })),
+      analyzeDocument: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          ...documentInfo,
+          revisionId: REVISION_ID,
+          contentDigest: documentContent.contentDigest,
+          sections: [{ kind: 'description' as const, start: 0, end: 6, text: '组合测试正文' }],
+          claims: [],
+          numberingIssues: [],
+        },
+      })),
+      listDocumentVersions: vi.fn(async () => ({ ok: true as const, value: [] })),
+      listDocumentSnapshots: vi.fn(async () => ({ ok: true as const, value: [] })),
       listMaterials: vi.fn(async (_matterId: string, _signal?: AbortSignal) => ({
         ok: true as const,
         value: { materials: [], total: 0, truncated: false } satisfies WritingMaterialListResult,

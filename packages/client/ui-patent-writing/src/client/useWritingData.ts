@@ -1,5 +1,5 @@
 /**
- * React data hooks for the read-only writing view: cases, project documents,
+ * React data hooks for the writing view: cases, project documents,
  * document content, and PDF materials. Each request is keyed by its exact
  * selection and aborts the previous request when the selection changes.
  * @module @deepseek-ai/dsh-client-ui-patent-writing/client/useWritingData
@@ -7,9 +7,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
+  DocumentAnalysisResult,
   WritingCaseDetail,
   WritingDocumentContent,
   WritingDocumentInfo,
+  WritingDocumentSnapshotInfo,
+  WritingDocumentVersion,
   WritingMaterialContent,
   WritingMaterialListResult,
 } from '@deepseek-ai/dsh-patent-writing/types'
@@ -69,7 +72,7 @@ function useWritingLoad<T>(
 
 /**
  * Load the authorized managed case list.
- * @param api - Injected read-only writing API.
+ * @param api - Injected writing API.
  * @returns Case identifiers, loading state, error, and retry action.
  */
 export function useWritingMatters(api: WritingApi): WritingLoadState<readonly string[]> {
@@ -79,7 +82,7 @@ export function useWritingMatters(api: WritingApi): WritingLoadState<readonly st
 
 /**
  * Load one case's committed projects and documents.
- * @param api - Injected read-only writing API.
+ * @param api - Injected writing API.
  * @param matterId - Selected case identity, or undefined before selection.
  * @returns Case detail state and retry action.
  */
@@ -96,7 +99,7 @@ export function useWritingCase(
 
 /**
  * Load committed documents for one project in the selected case.
- * @param api - Injected read-only writing API.
+ * @param api - Injected writing API.
  * @param matterId - Selected case identity.
  * @param projectId - Selected project identity.
  * @returns Project document list state and retry action.
@@ -117,7 +120,7 @@ export function useWritingDocuments(
 
 /**
  * Read the exact committed text of one selected document.
- * @param api - Injected read-only writing API.
+ * @param api - Injected writing API.
  * @param matterId - Selected case identity.
  * @param selection - Selected document resource and revision.
  * @returns Document content state and retry action.
@@ -141,7 +144,7 @@ export function useWritingDocument(
 
 /**
  * Load the bounded committed PDF material list for one case.
- * @param api - Injected read-only writing API.
+ * @param api - Injected writing API.
  * @param matterId - Selected case identity.
  * @returns Material list state and retry action.
  */
@@ -158,7 +161,7 @@ export function useWritingMaterials(
 
 /**
  * Read one exact committed PDF material and its base64 bytes.
- * @param api - Injected read-only writing API.
+ * @param api - Injected writing API.
  * @param matterId - Selected case identity.
  * @param selection - Selected material resource and revision.
  * @returns Material content state and retry action.
@@ -177,5 +180,68 @@ export function useWritingMaterial(
     ? undefined
     : (signal: AbortSignal) => api.openMaterial(matterId, resourceId, revisionId, signal),
   [api, matterId, resourceId, revisionId])
+  return useWritingLoad(key, load)
+}
+
+/**
+ * Load deterministic plain-text analysis for one selected committed document revision.
+ * @param api - Injected writing API.
+ * @param matterId - Selected case identity.
+ * @param selection - Selected document resource and revision.
+ * @returns Sections, claims, and numbering issues state.
+ */
+export function useWritingAnalysis(
+  api: WritingApi,
+  matterId: string,
+  selection: WritingResourceSelection,
+): WritingLoadState<DocumentAnalysisResult> {
+  const { resourceId, revisionId } = selection
+  const key = `analysis:${matterId}:${resourceId}:${revisionId}`
+  const load = useMemo(
+    () => (signal: AbortSignal) => api.analyzeDocument(matterId, resourceId, revisionId, signal),
+    [api, matterId, resourceId, revisionId],
+  )
+  return useWritingLoad(key, load)
+}
+
+/**
+ * Load committed revisions for one selected document.
+ * @param api - Injected writing API.
+ * @param matterId - Selected case identity.
+ * @param selection - Selected document resource and revision.
+ * @returns Committed revisions oldest first.
+ */
+export function useWritingVersions(
+  api: WritingApi,
+  matterId: string,
+  selection: WritingResourceSelection,
+): WritingLoadState<readonly WritingDocumentVersion[]> {
+  const { resourceId } = selection
+  const key = `versions:${matterId}:${resourceId}`
+  const load = useMemo(
+    () => (signal: AbortSignal) => api.listDocumentVersions(matterId, resourceId, signal),
+    [api, matterId, resourceId],
+  )
+  return useWritingLoad(key, load)
+}
+
+/**
+ * Load named snapshots captured for one selected document.
+ * @param api - Injected writing API.
+ * @param matterId - Selected case identity.
+ * @param selection - Selected document resource and revision.
+ * @returns Named snapshots for the document.
+ */
+export function useWritingSnapshots(
+  api: WritingApi,
+  matterId: string,
+  selection: WritingResourceSelection,
+): WritingLoadState<readonly WritingDocumentSnapshotInfo[]> {
+  const { resourceId } = selection
+  const key = `snapshots:${matterId}:${resourceId}`
+  const load = useMemo(
+    () => (signal: AbortSignal) => api.listDocumentSnapshots(matterId, resourceId, signal),
+    [api, matterId, resourceId],
+  )
   return useWritingLoad(key, load)
 }

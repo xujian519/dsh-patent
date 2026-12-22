@@ -1,10 +1,12 @@
 /** `patentWriting` namespace dictionaries. */
 
+import { workspaceDe, workspaceEn, workspaceEs, workspaceFr, workspaceJa, workspacePt, workspaceRu, workspaceZh } from './workspace-locales.ts'
+
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'patentWriting'
 
-/** Simplified Chinese dictionary (the key-set source of truth). */
-export const zh = {
+/** Simplified Chinese base dictionary (the key-set source of truth). */
+const baseZh = {
   'view.writing': '撰写工作台',
   'panel.navigation': '导航',
   'panel.document': '文稿',
@@ -66,8 +68,7 @@ export const zh = {
   'material.preview': 'PDF 预览',
 } as const
 
-/** English dictionary (same key set). */
-export const en: Record<keyof typeof zh, string> = {
+const baseEn: Record<keyof typeof baseZh, string> = {
   'view.writing': 'Writing workbench',
   'panel.navigation': 'Navigation',
   'panel.document': 'Document',
@@ -129,8 +130,7 @@ export const en: Record<keyof typeof zh, string> = {
   'material.preview': 'PDF preview',
 }
 
-/** Japanese dictionary (same key set). */
-export const ja: Record<keyof typeof zh, string> = {
+const baseJa: Record<keyof typeof baseZh, string> = {
   'view.writing': '執筆ワークベンチ',
   'panel.navigation': 'ナビゲーション',
   'panel.document': '文書',
@@ -192,8 +192,7 @@ export const ja: Record<keyof typeof zh, string> = {
   'material.preview': 'PDF プレビュー',
 }
 
-/** Spanish dictionary (same key set). */
-export const es: Record<keyof typeof zh, string> = {
+const baseEs: Record<keyof typeof baseZh, string> = {
   'view.writing': 'Mesa de redacción',
   'panel.navigation': 'Navegación',
   'panel.document': 'Documento',
@@ -255,8 +254,7 @@ export const es: Record<keyof typeof zh, string> = {
   'material.preview': 'Vista previa PDF',
 }
 
-/** French dictionary (same key set). */
-export const fr: Record<keyof typeof zh, string> = {
+const baseFr: Record<keyof typeof baseZh, string> = {
   'view.writing': 'Atelier de rédaction',
   'panel.navigation': 'Navigation',
   'panel.document': 'Document',
@@ -318,8 +316,7 @@ export const fr: Record<keyof typeof zh, string> = {
   'material.preview': 'Aperçu PDF',
 }
 
-/** German dictionary (same key set). */
-export const de: Record<keyof typeof zh, string> = {
+const baseDe: Record<keyof typeof baseZh, string> = {
   'view.writing': 'Schreib-Arbeitsbereich',
   'panel.navigation': 'Navigation',
   'panel.document': 'Dokument',
@@ -381,8 +378,7 @@ export const de: Record<keyof typeof zh, string> = {
   'material.preview': 'PDF-Vorschau',
 }
 
-/** Russian dictionary (same key set). */
-export const ru: Record<keyof typeof zh, string> = {
+const baseRu: Record<keyof typeof baseZh, string> = {
   'view.writing': 'Мастерская текста',
   'panel.navigation': 'Навигация',
   'panel.document': 'Документ',
@@ -444,8 +440,7 @@ export const ru: Record<keyof typeof zh, string> = {
   'material.preview': 'Предпросмотр PDF',
 }
 
-/** Portuguese dictionary (same key set). */
-export const pt: Record<keyof typeof zh, string> = {
+const basePt: Record<keyof typeof baseZh, string> = {
   'view.writing': 'Bancada de redação',
   'panel.navigation': 'Navegação',
   'panel.document': 'Documento',
@@ -507,5 +502,29 @@ export const pt: Record<keyof typeof zh, string> = {
   'material.preview': 'Visualização do PDF',
 }
 
-/** Union of this namespace's dictionary keys. */
+/** Complete key union for the patentWriting namespace. */
+export const zh = { ...baseZh, ...workspaceZh } as const
+
+/** Complete localized dictionary key set. */
 export type PatentWritingKey = keyof typeof zh
+
+/** English dictionary including the writing-workspace additions. */
+export const en: Record<PatentWritingKey, string> = { ...baseEn, ...workspaceEn }
+
+/** Japanese dictionary including the writing-workspace additions. */
+export const ja: Record<PatentWritingKey, string> = { ...baseJa, ...workspaceJa }
+
+/** Spanish dictionary including the writing-workspace additions. */
+export const es: Record<PatentWritingKey, string> = { ...baseEs, ...workspaceEs }
+
+/** French dictionary including the writing-workspace additions. */
+export const fr: Record<PatentWritingKey, string> = { ...baseFr, ...workspaceFr }
+
+/** German dictionary including the writing-workspace additions. */
+export const de: Record<PatentWritingKey, string> = { ...baseDe, ...workspaceDe }
+
+/** Russian dictionary including the writing-workspace additions. */
+export const ru: Record<PatentWritingKey, string> = { ...baseRu, ...workspaceRu }
+
+/** Portuguese dictionary including the writing-workspace additions. */
+export const pt: Record<PatentWritingKey, string> = { ...basePt, ...workspacePt }

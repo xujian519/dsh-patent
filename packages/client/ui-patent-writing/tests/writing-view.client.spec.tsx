@@ -3,17 +3,30 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
+  AdoptedDocumentResult,
+  CreatedDocumentSnapshotResult,
+  DocumentAnalysisResult,
+  DocumentCandidateResult,
+  ExportedDocumentResult,
+  WriteRecoveryDraftResult,
   WritingCaseDetail,
   WritingDocumentContent,
   WritingDocumentInfo,
+  WritingDocumentSnapshotInfo,
+  WritingDocumentVersion,
+  WritingDocxContent,
   WritingMaterialContent,
   WritingMaterialListResult,
+  WritingRecoveryDraft,
 } from '@deepseek-ai/dsh-patent-writing/types'
 import { WritingView } from '../src/client/WritingView.tsx'
 import { zh } from '../src/client/locales.ts'
 import type { WritingApi, WritingApiResult, WritingClientError } from '../src/client/writing-model.ts'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 const MATTER_ID = `matter_${'1'.repeat(32)}` as WritingCaseDetail['matterId']
 const PROJECT_ID = `project_${'2'.repeat(32)}` as WritingCaseDetail['projects'][number]['projectId']
@@ -76,6 +89,75 @@ function materialContent(): WritingMaterialContent {
   return { ...materialInfo(), dataBase64: 'JVBERi0=' }
 }
 
+const CANDIDATE_ID = `candidate_${'6'.repeat(32)}` as DocumentCandidateResult['candidateId']
+const REVISION_TWO = `revision_${'7'.repeat(32)}` as WritingDocumentInfo['currentRevision']
+const REVISION_LATEST = `revision_${'c'.repeat(32)}` as WritingDocumentInfo['currentRevision']
+const SNAPSHOT_RECORD = `sha256:${'c'.repeat(64)}` as WritingDocumentSnapshotInfo['recordId']
+
+function analysisResult(): DocumentAnalysisResult {
+  return {
+    ...documentInfo(),
+    revisionId: REVISION_ID,
+    contentDigest: documentContent().contentDigest,
+    sections: [
+      { kind: 'description', heading: '说明书', level: 1, start: 0, end: 5, text: '说明书正文' },
+      { kind: 'abstract', start: 5, end: 5, text: '' },
+    ],
+    claims: [
+      { number: 1, start: 0, end: 2, text: '一种撰写工作台', type: 'independent', references: [] },
+      { number: 2, start: 2, end: 5, text: '根据权利要求1所述', type: 'dependent', references: [1] },
+    ],
+    numberingIssues: [
+      { kind: 'duplicate', target: 'claim', value: '1', offset: 0, message: 'duplicate' },
+      { kind: 'out-of-order', target: 'paragraph', value: '[2]', offset: 1, message: 'order' },
+      { kind: 'gap', target: 'paragraph', value: '[4]', offset: 2, message: 'gap' },
+      { kind: 'malformed', target: 'claim', value: '一', offset: 3, message: 'bad' },
+    ],
+  }
+}
+
+function candidateResult(baseRevisionId: string | null = REVISION_ID): DocumentCandidateResult {
+  return {
+    status: 'recorded',
+    candidateId: CANDIDATE_ID,
+    candidateRecordId: `sha256:${'d'.repeat(64)}` as DocumentCandidateResult['candidateRecordId'],
+    operationId: `operation_${'e'.repeat(32)}` as DocumentCandidateResult['operationId'],
+    resourceId: DOCUMENT_ID,
+    baseRevisionId: baseRevisionId as DocumentCandidateResult['baseRevisionId'],
+    contentDigest: `sha256:${'f'.repeat(64)}` as DocumentCandidateResult['contentDigest'],
+    metadataRecordId: `sha256:${'9'.repeat(64)}` as DocumentCandidateResult['metadataRecordId'],
+  }
+}
+
+function adoptedResult(): AdoptedDocumentResult {
+  return {
+    status: 'committed',
+    candidateId: CANDIDATE_ID,
+    commitId: `sha256:${'8'.repeat(64)}` as AdoptedDocumentResult['commitId'],
+    resourceId: DOCUMENT_ID,
+    revisionId: REVISION_TWO,
+    contentDigest: `sha256:${'f'.repeat(64)}` as AdoptedDocumentResult['contentDigest'],
+    relativePath: '04-撰写/说明书.md',
+    materializedRelativePath: 'managed/04-撰写/说明书.md',
+    materializationStatus: 'written',
+  }
+}
+
+function recoveryDraft(content = '恢复稿正文', editSequence = 2): WritingRecoveryDraft {
+  return {
+    matterId: MATTER_ID,
+    projectId: PROJECT_ID,
+    resourceId: DOCUMENT_ID,
+    baseRevisionId: REVISION_ID,
+    profileId: 'default',
+    editorInstanceId: 'editor_1',
+    editSequence,
+    content,
+    contentDigest: `sha256:${'7'.repeat(64)}` as WritingRecoveryDraft['contentDigest'],
+    updatedAt: '2026-12-22T00:01:00.000Z',
+  }
+}
+
 function makeApi(): WritingApiMocks {
   const detail: WritingCaseDetail = {
     matterId: MATTER_ID,
@@ -85,6 +167,69 @@ function makeApi(): WritingApiMocks {
       documents: [documentInfo()],
     }],
   }
+  const versions: readonly WritingDocumentVersion[] = [{
+    revisionId: REVISION_ID,
+    parentRevisionIds: [],
+    contentDigest: documentContent().contentDigest,
+    mediaType: 'text/markdown',
+    byteLength: 15,
+    createdAt: '2026-12-22T00:00:00.000Z',
+    isCurrent: true,
+  }]
+  const snapshots: readonly WritingDocumentSnapshotInfo[] = [{
+    recordId: SNAPSHOT_RECORD,
+    snapshotId: 'snapshot-1',
+    name: '初稿快照',
+    resourceId: DOCUMENT_ID,
+    projectId: PROJECT_ID,
+    revisionId: REVISION_ID,
+    contentDigest: documentContent().contentDigest,
+    byteLength: 15,
+    mediaType: 'text/markdown',
+    relativePath: '04-撰写/说明书.md',
+    createdAt: '2026-12-22T00:00:00.000Z',
+  }]
+  const draft: WritingRecoveryDraft = {
+    matterId: MATTER_ID,
+    projectId: PROJECT_ID,
+    resourceId: DOCUMENT_ID,
+    baseRevisionId: REVISION_ID,
+    profileId: 'default',
+    editorInstanceId: 'editor_1',
+    editSequence: 2,
+    content: '恢复稿正文',
+    contentDigest: `sha256:${'7'.repeat(64)}` as WritingRecoveryDraft['contentDigest'],
+    updatedAt: '2026-12-22T00:01:00.000Z',
+  }
+  const docx: WritingDocxContent = {
+    matterId: MATTER_ID,
+    resourceId: DOCUMENT_ID,
+    revisionId: REVISION_ID,
+    relativePath: '04-撰写/说明书.docx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    contentDigest: `sha256:${'5'.repeat(64)}` as WritingDocxContent['contentDigest'],
+    byteLength: 100,
+    text: 'DOCX 正文',
+    sections: [{ text: 'DOCX 正文', headingLevel: null }],
+    problems: [{ code: 'no-text', detail: 'empty' }],
+  }
+  const snapshotResult: CreatedDocumentSnapshotResult = {
+    status: 'recorded',
+    snapshot: snapshots[0]!,
+    commitId: `sha256:${'4'.repeat(64)}` as CreatedDocumentSnapshotResult['commitId'],
+  }
+  const exported: ExportedDocumentResult = {
+    resourceId: DOCUMENT_ID,
+    revisionId: REVISION_ID,
+    contentDigest: documentContent().contentDigest,
+    format: 'txt',
+    relativePath: 'exports/说明书.txt',
+    byteLength: 15,
+  }
+  const writeDraft = (request: Parameters<WritingApi['writeRecoveryDraft']>[1]): WriteRecoveryDraftResult => ({
+    status: 'applied',
+    draft: { ...draft, editSequence: request.editSequence, content: request.content },
+  })
   const listMaterials = vi.fn(async (_matterId: string, _signal?: AbortSignal) =>
     ok<WritingMaterialListResult>({ materials: [materialInfo()], total: 1, truncated: false }))
   return {
@@ -94,9 +239,25 @@ function makeApi(): WritingApiMocks {
       ok<readonly WritingDocumentInfo[]>([documentInfo()])),
     readDocument: vi.fn(async (_matterId: string, _resourceId: string, _revisionId: string | null, _signal?: AbortSignal) =>
       ok(documentContent())),
+    analyzeDocument: vi.fn(async () => ok(analysisResult())),
     listMaterials,
     openMaterial: vi.fn(async (_matterId: string, _resourceId: string, _revisionId: string | null, _signal?: AbortSignal) =>
       ok(materialContent())),
+    createDocumentCandidate: vi.fn(async () => ok(candidateResult(null))),
+    saveDocumentCandidate: vi.fn(async () => ok(candidateResult())),
+    renameDocumentCandidate: vi.fn(async () => ok(candidateResult())),
+    restoreDocumentCandidate: vi.fn(async () => ok(candidateResult())),
+    adoptDocumentCandidate: vi.fn(async () => ok(adoptedResult())),
+    readRecoveryDraft: vi.fn(async () => ok<WritingRecoveryDraft | null>(null)),
+    writeRecoveryDraft: vi.fn(async (_matterId: string, request: Parameters<WritingApi['writeRecoveryDraft']>[1]) =>
+      ok(writeDraft(request))),
+    clearRecoveryDraft: vi.fn(async () => ok({ cleared: true })),
+    listDocumentVersions: vi.fn(async () => ok(versions)),
+    listDocumentSnapshots: vi.fn(async () => ok(snapshots)),
+    createDocumentSnapshot: vi.fn(async () => ok(snapshotResult)),
+    restoreDocumentSnapshotCandidate: vi.fn(async () => ok(candidateResult())),
+    exportDocument: vi.fn(async () => ok(exported)),
+    extractDocxDocument: vi.fn(async () => ok(docx)),
   }
 }
 
@@ -465,5 +626,502 @@ describe('WritingView', () => {
       await slowMaterial.promise
     })
     expect(screen.getByTitle('PDF 预览').getAttribute('src')).toBe('data:application/pdf;base64,TkVX')
+  })
+
+  it('edits a document, locates analysis sources, searches, and adopts a save candidate', async () => {
+    const api = makeApi()
+    let listCalls = 0
+    api.listDocuments.mockImplementation(async () => {
+      listCalls += 1
+      return ok<readonly WritingDocumentInfo[]>([{
+        ...documentInfo(),
+        currentRevision: listCalls === 1 ? REVISION_ID : REVISION_LATEST,
+      }])
+    })
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    await screen.findByText('文稿分析')
+    fireEvent.click(screen.getByRole('button', { name: /说明书 · 说明书/ }))
+    const editor = await screen.findByLabelText('文稿编辑区') as HTMLTextAreaElement
+    expect(editor.value).toBe('说明书正文')
+    await waitFor(() => {
+      expect(editor.selectionStart).toBe(0)
+      expect(editor.selectionEnd).toBe(5)
+    })
+    fireEvent.click(screen.getByRole('button', { name: /权利要求 2 · 从属权利要求 · 引用 1/ }))
+    expect(editor.selectionStart).toBe(2)
+    expect(editor.selectionEnd).toBe(5)
+    expect(screen.getByText('权项 · 重复编号：1（偏移 0）')).toBeTruthy()
+    expect(screen.getByText('段落 · 编号顺序异常：[2]（偏移 1）')).toBeTruthy()
+    expect(screen.getByText('段落 · 编号缺号：[4]（偏移 2）')).toBeTruthy()
+    expect(screen.getByText('权项 · 编号格式异常：一（偏移 3）')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('查找'), { target: { value: '正文' } })
+    expect(await screen.findByText('1/1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '下一个' }))
+    expect(editor.selectionStart).toBe(3)
+    expect(editor.selectionEnd).toBe(5)
+    fireEvent.click(screen.getByRole('button', { name: '上一个' }))
+    expect(editor.selectionStart).toBe(3)
+    fireEvent.change(screen.getByLabelText('查找'), { target: { value: '不存在' } })
+    expect(await screen.findByText('无匹配')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '下一个' }).hasAttribute('disabled')).toBe(true)
+
+    fireEvent.change(editor, { target: { value: '修订正文' } })
+    fireEvent.click(screen.getByRole('button', { name: '暂存保存候选' }))
+    await screen.findByText('保存文稿')
+    const saveRequest = api.saveDocumentCandidate.mock.calls[0]?.[1]
+    expect(saveRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(saveRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      content: '修订正文',
+    })
+    expect(api.saveDocumentCandidate.mock.calls[0]?.[0]).toBe(String(MATTER_ID))
+    fireEvent.click(screen.getByRole('button', { name: '采纳并提交' }))
+    expect(await screen.findByRole('group', { name: '采纳并提交' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('group', { name: '采纳并提交' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '采纳并提交' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认采纳' }))
+    expect(await screen.findByText('已提交 04-撰写/说明书.md（可读文件：managed/04-撰写/说明书.md）')).toBeTruthy()
+    const adoptRequest = api.adoptDocumentCandidate.mock.calls[0]?.[1]
+    expect(adoptRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(adoptRequest?.candidateId).toBe(String(CANDIDATE_ID))
+    const clearScope = api.clearRecoveryDraft.mock.calls[0]?.[1]
+    expect(clearScope).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+    })
+    expect(clearScope?.editorInstanceId).toMatch(/^editor_[0-9a-f]{32}$/u)
+    expect(api.clearRecoveryDraft.mock.calls[0]?.[0]).toBe(String(MATTER_ID))
+    await waitFor(() => { expect(api.listDocuments).toHaveBeenCalledTimes(2) })
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(screen.queryByText('已提交 04-撰写/说明书.md（可读文件：managed/04-撰写/说明书.md）')).toBeNull()
+  })
+
+  it('recovers drafts, debounces recovery saves, and reports save states', async () => {
+    const api = makeApi()
+    api.readRecoveryDraft.mockResolvedValueOnce(ok(recoveryDraft()))
+    const view = renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    expect(await screen.findByText('发现未提交的恢复稿')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '载入恢复稿' }))
+    const editor = screen.getByLabelText('文稿编辑区') as HTMLTextAreaElement
+    expect(editor.value).toBe('恢复稿正文')
+    expect(screen.queryByText('发现未提交的恢复稿')).toBeNull()
+
+    vi.useFakeTimers()
+    fireEvent.change(editor, { target: { value: '草稿二' } })
+    fireEvent.change(editor, { target: { value: '草稿三' } })
+    expect(api.writeRecoveryDraft).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(api.writeRecoveryDraft).toHaveBeenCalledTimes(1)
+    const firstDraftRequest = api.writeRecoveryDraft.mock.calls[0]?.[1]
+    expect(firstDraftRequest?.editorInstanceId).toMatch(/^editor_[0-9a-f]{32}$/u)
+    expect(firstDraftRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      editSequence: 4,
+      content: '草稿三',
+    })
+    expect(api.writeRecoveryDraft.mock.calls[0]?.[0]).toBe(String(MATTER_ID))
+    expect(screen.getByText('恢复稿已保存')).toBeTruthy()
+
+    api.writeRecoveryDraft.mockResolvedValueOnce(ok({ status: 'ignored', draft: recoveryDraft('草稿三', 4) }))
+    fireEvent.change(editor, { target: { value: '草稿四' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(screen.getByText('已保留更新的恢复稿')).toBeTruthy()
+
+    api.writeRecoveryDraft.mockResolvedValueOnce(fail({
+      code: 'writing/document-conflict',
+      message: 'conflict',
+    }))
+    fireEvent.change(editor, { target: { value: '草稿五' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(screen.getByText('文稿写入冲突，请刷新后重试')).toBeTruthy()
+
+    const saves = api.writeRecoveryDraft.mock.calls.length
+    fireEvent.change(editor, { target: { value: '未保存' } })
+    view.unmount()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(api.writeRecoveryDraft).toHaveBeenCalledTimes(saves)
+  })
+
+  it('discards drafts, handles read errors, and honors newer stored edit sequences', async () => {
+    const api = makeApi()
+    api.readRecoveryDraft.mockResolvedValueOnce(ok(recoveryDraft()))
+    const pendingDiscard = deferred<WritingApiResult<{ cleared: boolean }>>()
+    api.clearRecoveryDraft.mockReturnValueOnce(pendingDiscard.promise)
+    const view = renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    expect(await screen.findByText('发现未提交的恢复稿')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '清除恢复稿' }))
+    expect(screen.getAllByText('正在加载…').length).toBeGreaterThan(0)
+    await act(async () => {
+      pendingDiscard.resolve(ok({ cleared: true }))
+      await pendingDiscard.promise
+    })
+    await waitFor(() => { expect(screen.queryByText('发现未提交的恢复稿')).toBeNull() })
+
+    fireEvent.click(screen.getByRole('button', { name: '退出编辑' }))
+    api.readRecoveryDraft.mockResolvedValueOnce(ok(recoveryDraft()))
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    expect(await screen.findByText('发现未提交的恢复稿')).toBeTruthy()
+    api.clearRecoveryDraft.mockResolvedValueOnce(fail({
+      code: 'writing/material-not-found',
+      message: 'missing',
+    }))
+    fireEvent.click(screen.getByRole('button', { name: '清除恢复稿' }))
+    expect(await screen.findByText('材料未找到，请刷新列表后重试')).toBeTruthy()
+    expect(screen.getByText('发现未提交的恢复稿')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '退出编辑' }))
+
+    api.readRecoveryDraft.mockResolvedValueOnce(fail({
+      code: 'writing/document-unreadable',
+      message: 'bad',
+    }))
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    expect(await screen.findByText('文稿内容无法读取，请联系管理员')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '退出编辑' }))
+
+    api.readRecoveryDraft.mockResolvedValueOnce(ok(recoveryDraft('说明书正文', 5)))
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    await waitFor(() => { expect(api.readRecoveryDraft).toHaveBeenCalledTimes(4) })
+    expect(screen.queryByText('发现未提交的恢复稿')).toBeNull()
+    vi.useFakeTimers()
+    const editor = screen.getByLabelText('文稿编辑区') as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: '新内容' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    const latestDraftRequest = api.writeRecoveryDraft.mock.calls[0]?.[1]
+    expect(latestDraftRequest?.editorInstanceId).toMatch(/^editor_[0-9a-f]{32}$/u)
+    expect(latestDraftRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      editSequence: 6,
+      content: '新内容',
+    })
+    view.unmount()
+  })
+
+  it('retries failed save and adopt operations with their idempotency keys', async () => {
+    const api = makeApi()
+    api.saveDocumentCandidate.mockResolvedValueOnce(fail({
+      code: 'writing/document-conflict',
+      message: 'conflict',
+    }))
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    const editor = await screen.findByLabelText('文稿编辑区') as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: '保存失败重试' } })
+    fireEvent.click(screen.getByRole('button', { name: '暂存保存候选' }))
+    expect(await screen.findByText('文稿写入冲突，请刷新后重试')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '暂存保存候选' }))
+    expect(await screen.findByText('保存文稿')).toBeTruthy()
+    expect(api.saveDocumentCandidate).toHaveBeenCalledTimes(2)
+    expect(api.saveDocumentCandidate.mock.calls[0]?.[1].operationId)
+      .toBe(api.saveDocumentCandidate.mock.calls[1]?.[1].operationId)
+
+    const firstAdopt = deferred<WritingApiResult<AdoptedDocumentResult>>()
+    api.adoptDocumentCandidate.mockReturnValueOnce(firstAdopt.promise)
+    fireEvent.click(screen.getByRole('button', { name: '采纳并提交' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认采纳' }))
+    expect(await screen.findByText('正在采纳…')).toBeTruthy()
+    await act(async () => {
+      firstAdopt.resolve(fail({
+        code: 'writing/operation-outcome-unknown',
+        message: 'unknown',
+      }))
+      await firstAdopt.promise
+    })
+    expect(await screen.findByText('无法确认操作结果，请核对案件状态后重试')).toBeTruthy()
+    api.adoptDocumentCandidate.mockResolvedValueOnce(ok(adoptedResult()))
+    fireEvent.click(screen.getByRole('button', { name: '确认采纳' }))
+    expect(await screen.findByText('已提交 04-撰写/说明书.md（可读文件：managed/04-撰写/说明书.md）')).toBeTruthy()
+    expect(api.adoptDocumentCandidate).toHaveBeenCalledTimes(2)
+    expect(api.adoptDocumentCandidate.mock.calls[0]?.[1].operationId)
+      .toBe(api.adoptDocumentCandidate.mock.calls[1]?.[1].operationId)
+  })
+
+  it('stages rename candidates, dismisses candidates, and reports recovery-clear failures', async () => {
+    const api = makeApi()
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    await screen.findByLabelText('文稿编辑区')
+    fireEvent.change(screen.getByLabelText('新路径'), { target: { value: '04-撰写/新名称.md' } })
+    fireEvent.click(screen.getByRole('button', { name: '暂存重命名候选' }))
+    expect(await screen.findByText('重命名文稿')).toBeTruthy()
+    const renameRequest = api.renameDocumentCandidate.mock.calls[0]?.[1]
+    expect(renameRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(renameRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      relativePath: '04-撰写/新名称.md',
+    })
+    fireEvent.click(screen.getByRole('button', { name: '放弃候选' }))
+    expect(screen.queryByText('重命名文稿')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
+    await screen.findByLabelText('文稿编辑区')
+    fireEvent.click(screen.getByRole('button', { name: '暂存重命名候选' }))
+    expect(await screen.findByText('重命名文稿')).toBeTruthy()
+    api.adoptDocumentCandidate.mockResolvedValueOnce(ok({
+      ...adoptedResult(),
+      revisionId: REVISION_ID,
+    }))
+    api.clearRecoveryDraft.mockResolvedValueOnce(fail({
+      code: 'writing/document-unreadable',
+      message: 'bad',
+    }))
+    fireEvent.click(screen.getByRole('button', { name: '采纳并提交' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认采纳' }))
+    expect(await screen.findByText('文稿内容无法读取，请联系管理员')).toBeTruthy()
+    await waitFor(() => { expect(api.listDocuments).toHaveBeenCalledTimes(2) })
+    await waitFor(() => { expect(screen.getByText('说明书正文')).toBeTruthy() })
+  })
+
+  it('creates and adopts a new document candidate with retry and cancellation', async () => {
+    const api = makeApi()
+    api.createDocumentCandidate.mockResolvedValueOnce(fail({
+      code: 'writing/invalid-input',
+      message: 'bad',
+    }))
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '新建文稿' }))
+    expect(await screen.findByText('新建文稿候选')).toBeTruthy()
+    const stageButton = screen.getByRole('button', { name: '暂存新建候选' }) as HTMLButtonElement
+    expect(stageButton.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('项目相对路径'), { target: { value: '04-撰写/新文稿.md' } })
+    fireEvent.change(screen.getByLabelText('文稿类型'), { target: { value: 'claims' } })
+    fireEvent.change(screen.getByLabelText('初始正文'), { target: { value: '新文稿正文' } })
+    expect(stageButton.disabled).toBe(false)
+    fireEvent.click(stageButton)
+    expect(await screen.findByText('请求无效，请检查所选内容后重试')).toBeTruthy()
+    fireEvent.click(stageButton)
+    expect(await screen.findByText('新建文稿')).toBeTruthy()
+    expect(api.createDocumentCandidate).toHaveBeenCalledTimes(2)
+    expect(api.createDocumentCandidate.mock.calls[0]?.[1].operationId)
+      .toBe(api.createDocumentCandidate.mock.calls[1]?.[1].operationId)
+    const createRequest = api.createDocumentCandidate.mock.calls[1]?.[1]
+    expect(createRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(createRequest).toMatchObject({
+      projectId: String(PROJECT_ID),
+      relativePath: '04-撰写/新文稿.md',
+      documentType: 'claims',
+      content: '新文稿正文',
+    })
+    expect(api.createDocumentCandidate.mock.calls[1]?.[0]).toBe(String(MATTER_ID))
+    fireEvent.click(screen.getByRole('button', { name: '采纳并提交' }))
+    api.adoptDocumentCandidate.mockResolvedValueOnce(ok({
+      ...adoptedResult(),
+      resourceId: `resource_${'b'.repeat(32)}` as WritingDocumentInfo['resourceId'],
+      relativePath: '04-撰写/新文稿.md',
+      materializedRelativePath: 'managed/04-撰写/新文稿.md',
+    }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认采纳' }))
+    expect(await screen.findByText('已提交 04-撰写/新文稿.md（可读文件：managed/04-撰写/新文稿.md）')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '新建文稿' }))
+    expect(await screen.findByText('新建文稿候选')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByText('新建文稿候选')).toBeNull()
+  })
+
+  it('restores versions and snapshots as candidates and creates named snapshots', async () => {
+    const api = makeApi()
+    const oldRevision = `revision_${'0'.repeat(32)}` as WritingDocumentVersion['revisionId']
+    const currentVersion: WritingDocumentVersion = {
+      revisionId: REVISION_ID,
+      parentRevisionIds: [oldRevision],
+      contentDigest: documentContent().contentDigest,
+      mediaType: 'text/markdown',
+      byteLength: 15,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      isCurrent: true,
+    }
+    const oldVersion: WritingDocumentVersion = {
+      ...currentVersion,
+      revisionId: oldRevision,
+      parentRevisionIds: [],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      isCurrent: false,
+    }
+    api.listDocumentVersions.mockResolvedValue(ok([oldVersion, currentVersion]))
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    expect(await screen.findByText('当前版本')).toBeTruthy()
+    const restoreVersion = await screen.findByRole('button', { name: '恢复为候选' })
+    api.restoreDocumentCandidate.mockResolvedValueOnce(fail({
+      code: 'writing/revision-stale',
+      message: 'stale',
+    }))
+    fireEvent.click(restoreVersion)
+    expect(await screen.findByText('文稿版本已变化，请刷新后重试')).toBeTruthy()
+    fireEvent.click(restoreVersion)
+    expect(await screen.findByText('恢复旧版本')).toBeTruthy()
+    expect(api.restoreDocumentCandidate).toHaveBeenCalledTimes(2)
+    expect(api.restoreDocumentCandidate.mock.calls[0]?.[1].operationId)
+      .toBe(api.restoreDocumentCandidate.mock.calls[1]?.[1].operationId)
+    const restoreRequest = api.restoreDocumentCandidate.mock.calls[1]?.[1]
+    expect(restoreRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(restoreRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      sourceRevisionId: String(oldRevision),
+    })
+    expect(api.restoreDocumentCandidate.mock.calls[1]?.[0]).toBe(String(MATTER_ID))
+    fireEvent.click(screen.getByRole('button', { name: '放弃候选' }))
+    expect(screen.queryByText('恢复旧版本')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '从快照恢复为候选' }))
+    expect(await screen.findByText('从快照恢复')).toBeTruthy()
+    const snapshotRestoreRequest = api.restoreDocumentSnapshotCandidate.mock.calls[0]?.[1]
+    expect(snapshotRestoreRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(snapshotRestoreRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      baseRevisionId: String(REVISION_ID),
+      snapshotRecordId: String(SNAPSHOT_RECORD),
+    })
+    expect(api.restoreDocumentSnapshotCandidate.mock.calls[0]?.[0]).toBe(String(MATTER_ID))
+    fireEvent.click(screen.getByRole('button', { name: '放弃候选' }))
+
+    const createSnapshotButton = screen.getByRole('button', { name: '创建快照' }) as HTMLButtonElement
+    expect(createSnapshotButton.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('快照名称'), { target: { value: '发布快照' } })
+    expect(createSnapshotButton.disabled).toBe(false)
+    api.createDocumentSnapshot.mockResolvedValueOnce(fail({
+      code: 'writing/document-conflict',
+      message: 'conflict',
+    }))
+    fireEvent.click(createSnapshotButton)
+    expect(await screen.findByText('文稿写入冲突，请刷新后重试')).toBeTruthy()
+    fireEvent.click(createSnapshotButton)
+    expect(await screen.findByText('已创建快照 初稿快照')).toBeTruthy()
+    expect(api.createDocumentSnapshot).toHaveBeenCalledTimes(2)
+    expect(api.createDocumentSnapshot.mock.calls[0]?.[1].operationId)
+      .toBe(api.createDocumentSnapshot.mock.calls[1]?.[1].operationId)
+    const snapshotRequest = api.createDocumentSnapshot.mock.calls[1]?.[1]
+    expect(snapshotRequest?.operationId).toMatch(/^operation_[0-9a-f]{32}$/u)
+    expect(snapshotRequest).toMatchObject({
+      resourceId: String(DOCUMENT_ID),
+      revisionId: String(REVISION_ID),
+      name: '发布快照',
+    })
+    expect(api.createDocumentSnapshot.mock.calls[1]?.[0]).toBe(String(MATTER_ID))
+    await waitFor(() => { expect(api.listDocumentSnapshots).toHaveBeenCalledTimes(2) })
+  })
+
+  it('renders empty, loading, and retryable history and analysis states', async () => {
+    const api = makeApi()
+    const slowVersions = deferred<WritingApiResult<readonly WritingDocumentVersion[]>>()
+    const slowSnapshots = deferred<WritingApiResult<readonly WritingDocumentSnapshotInfo[]>>()
+    api.listDocumentVersions.mockReturnValueOnce(slowVersions.promise).mockResolvedValue(ok([]))
+    api.listDocumentSnapshots.mockReturnValueOnce(slowSnapshots.promise).mockResolvedValue(ok([]))
+    const slowAnalysis = deferred<WritingApiResult<DocumentAnalysisResult>>()
+    api.analyzeDocument.mockReturnValueOnce(slowAnalysis.promise).mockResolvedValueOnce(ok({
+      ...analysisResult(),
+      sections: [],
+      claims: [],
+      numberingIssues: [],
+    }))
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.getAllByRole('status', { name: '正在加载…' }).length).toBeGreaterThanOrEqual(3)
+    })
+    await act(async () => {
+      slowVersions.resolve(fail({ code: 'writing/case-unreadable', message: 'bad' }))
+      slowSnapshots.resolve(fail({ code: 'writing/case-unreadable', message: 'bad' }))
+      slowAnalysis.resolve(fail({ code: 'writing/case-unreadable', message: 'bad' }))
+      await Promise.all([slowVersions.promise, slowSnapshots.promise, slowAnalysis.promise])
+    })
+    expect(await screen.findAllByText('案件状态无法读取，请确认应用版本与案件完整性')).toHaveLength(3)
+    for (const button of screen.getAllByRole('button', { name: '重试' })) fireEvent.click(button)
+    await waitFor(() => {
+      expect(api.listDocumentVersions).toHaveBeenCalledTimes(2)
+      expect(api.listDocumentSnapshots).toHaveBeenCalledTimes(2)
+      expect(api.analyzeDocument).toHaveBeenCalledTimes(2)
+    })
+    expect(await screen.findByText('未识别到权利要求')).toBeTruthy()
+    expect(screen.getByText('未发现编号问题')).toBeTruthy()
+    expect(screen.getByText('暂无已提交版本')).toBeTruthy()
+    expect(screen.getByText('暂无命名快照')).toBeTruthy()
+  })
+
+  it('exports revisions and extracts DOCX text with busy and error states', async () => {
+    const api = makeApi()
+    const exported: ExportedDocumentResult = {
+      resourceId: DOCUMENT_ID,
+      revisionId: REVISION_ID,
+      contentDigest: documentContent().contentDigest,
+      format: 'markdown',
+      relativePath: 'exports/说明书.md',
+      byteLength: 15,
+    }
+    const slowExport = deferred<WritingApiResult<ExportedDocumentResult>>()
+    api.exportDocument.mockReturnValueOnce(slowExport.promise).mockResolvedValueOnce(ok(exported))
+    renderView(api)
+    expect(await screen.findByText('说明书正文')).toBeTruthy()
+    const exportButton = await screen.findByRole('button', { name: '导出' }) as HTMLButtonElement
+    expect(exportButton.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('目标路径'), { target: { value: 'exports/说明书.md' } })
+    fireEvent.change(screen.getByLabelText('导出格式'), { target: { value: 'markdown' } })
+    expect(exportButton.disabled).toBe(false)
+    fireEvent.click(exportButton)
+    expect(await screen.findByRole('button', { name: '正在导出…' })).toBeTruthy()
+    await act(async () => {
+      slowExport.resolve(fail({ code: 'writing/operation-not-allowed', message: 'denied' }))
+      await slowExport.promise
+    })
+    expect(await screen.findByText('没有该操作的权限，请确认案件授权或限制后重试')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '导出' }))
+    expect(await screen.findByText('已导出 exports/说明书.md（15 字节）')).toBeTruthy()
+    expect(api.exportDocument).toHaveBeenLastCalledWith(String(MATTER_ID), {
+      resourceId: String(DOCUMENT_ID),
+      revisionId: String(REVISION_ID),
+      format: 'markdown',
+      relativePath: 'exports/说明书.md',
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '提取文本' }))
+    expect(await screen.findByText('DOCX 正文')).toBeTruthy()
+    expect(screen.getByText('no-text：empty')).toBeTruthy()
+    expect(api.extractDocxDocument).toHaveBeenCalledWith(
+      String(MATTER_ID),
+      String(DOCUMENT_ID),
+      null,
+    )
+    const docxInput = screen.getByLabelText('资源标识')
+    fireEvent.change(docxInput, { target: { value: '   ' } })
+    expect(screen.getByRole('button', { name: '提取文本' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.change(docxInput, { target: { value: String(MATERIAL_ID) } })
+    const slowDocx = deferred<WritingApiResult<WritingDocxContent>>()
+    api.extractDocxDocument.mockReturnValueOnce(slowDocx.promise).mockResolvedValueOnce(ok({
+      matterId: MATTER_ID,
+      resourceId: MATERIAL_ID,
+      revisionId: REVISION_ID,
+      relativePath: '01-检索/空.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      contentDigest: `sha256:${'5'.repeat(64)}` as WritingDocxContent['contentDigest'],
+      byteLength: 10,
+      text: '   ',
+      sections: [],
+      problems: [],
+    }))
+    fireEvent.click(screen.getByRole('button', { name: '提取文本' }))
+    expect(await screen.findByRole('button', { name: '正在提取…' })).toBeTruthy()
+    await act(async () => {
+      slowDocx.resolve(fail({ code: 'writing/invalid-input', message: 'bad' }))
+      await slowDocx.promise
+    })
+    expect(await screen.findByText('请求无效，请检查所选内容后重试')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '提取文本' }))
+    expect(await screen.findByText('未报告问题')).toBeTruthy()
+    expect(screen.getByText('DOCX 未包含可显示文本。')).toBeTruthy()
   })
 })

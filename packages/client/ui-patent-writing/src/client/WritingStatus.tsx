@@ -24,6 +24,44 @@ export function ErrorNotice({
 }
 
 /**
+ * Render one localized action failure without a retry button.
+ * @param props - Failure and translate function.
+ * @returns In-place error notice.
+ */
+export function ActionError({
+  error, t,
+}: {
+  readonly error: WritingClientError
+  readonly t: WritingTranslate
+}): ReactNode {
+  return (
+    <div className={css.errorBox} role="alert">
+      <p className={css.errorText}>{t(errorCopyKey(error))}</p>
+    </div>
+  )
+}
+
+/**
+ * Render one persistent success notice with a dismiss action.
+ * @param props - Localized message, dismiss callback, and translate function.
+ * @returns Success notice.
+ */
+export function SuccessNotice({
+  message, onDismiss, t,
+}: {
+  readonly message: string
+  readonly onDismiss: () => void
+  readonly t: WritingTranslate
+}): ReactNode {
+  return (
+    <div className={css.noticeBox} role="status">
+      <p className={css.noticeText}>{message}</p>
+      <button type="button" className={css.smallButton} onClick={onDismiss}>{t('common.dismiss')}</button>
+    </div>
+  )
+}
+
+/**
  * Render list-loading placeholders with one accessible status label.
  * @param props - Translate function.
  * @returns Skeleton rows.

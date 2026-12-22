@@ -2,7 +2,6 @@
 import type { ReactNode } from 'react'
 import type {
   WritingCaseDetail,
-  WritingDocumentContent,
   WritingDocumentInfo,
   WritingMaterialContent,
   WritingMaterialListResult,
@@ -118,16 +117,22 @@ export function ProjectsSection({
 
 /** Render committed documents for the selected project. */
 export function DocumentsSection({
-  documents, selectedDocument, onSelect, t,
+  documents, selectedDocument, onSelect, onNew, t,
 }: {
   readonly documents: WritingLoadState<readonly WritingDocumentInfo[]>
   readonly selectedDocument: WritingResourceSelection | undefined
   readonly onSelect: (selection: WritingResourceSelection) => void
+  readonly onNew: (() => void) | undefined
   readonly t: WritingTranslate
 }): ReactNode {
   return (
     <div className={css.section}>
-      <h3 className={css.sectionTitle}>{t('documents.heading')}</h3>
+      <div className={css.sectionHeader}>
+        <h3 className={css.sectionTitle}>{t('documents.heading')}</h3>
+        {onNew === undefined
+          ? null
+          : <button type="button" className={css.smallButton} onClick={onNew}>{t('documents.new')}</button>}
+      </div>
       {documents.loading ? <ListSkeleton t={t} /> : null}
       {documents.error !== undefined ? <ErrorNotice error={documents.error} retry={documents.retry} t={t} /> : null}
       {!documents.loading && documents.error === undefined && documents.value?.length === 0
@@ -205,38 +210,6 @@ export function MaterialsSection({
         </>
       ) : null}
     </div>
-  )
-}
-
-/** Render the selected document's committed text. */
-export function DocumentPanel({
-  selection, state, t,
-}: {
-  readonly selection: WritingResourceSelection | undefined
-  readonly state: WritingLoadState<WritingDocumentContent>
-  readonly t: WritingTranslate
-}): ReactNode {
-  return (
-    <section className={css.panel} aria-label={t('panel.document')}>
-      <h2 className={css.panelTitle}>{t('document.heading')}</h2>
-      {selection === undefined ? <p className={css.muted}>{t('document.selectHint')}</p> : null}
-      {state.loading ? <LoadingSpinner t={t} /> : null}
-      {state.error !== undefined ? <ErrorNotice error={state.error} retry={state.retry} t={t} /> : null}
-      {state.value !== undefined ? (
-        <article className={css.document}>
-          <h3 className={css.sectionTitle}>{state.value.relativePath}</h3>
-          <p className={css.muted}>
-            {t('document.meta', {
-              type: t(documentTypeKey(state.value.documentType)),
-              revision: String(state.value.revisionId),
-            })}
-          </p>
-          {state.value.content.trim().length === 0
-            ? <p className={css.muted}>{t('document.empty')}</p>
-            : <pre className={css.documentText}>{state.value.content}</pre>}
-        </article>
-      ) : null}
-    </section>
   )
 }
 

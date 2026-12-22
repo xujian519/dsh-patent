@@ -2,25 +2,21 @@
  * Managed patent-writing conversation view.
  *
  * The view lists authorized cases, committed projects and documents, and PDF
- * materials through the injected read-only API. Selection and load ordering are
+ * materials through the injected API. Selection and load ordering are
  * keyed by stable identities; all copy comes from the `patentWriting` locale
  * namespace.
  * @module @deepseek-ai/dsh-client-ui-patent-writing/client/WritingView
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import {
-  CasesSection,
-  DocumentPanel,
-  DocumentsSection,
-  MaterialPanel,
-  MaterialsSection,
-  ProjectsSection,
-} from './WritingPanels.tsx'
+import type { AdoptedDocumentResult } from '@deepseek-ai/dsh-patent-writing/types'
+import { DocumentPanel, type DocumentPanelProps } from './WritingDocumentPanel.tsx'
+import { WritingNavigationPanel } from './WritingNavigationPanel.tsx'
+import { MaterialPanel } from './WritingPanels.tsx'
 import {
   useWritingCase,
   useWritingDocument,
@@ -30,7 +26,7 @@ import {
   useWritingMatters,
   type WritingResourceSelection,
 } from './useWritingData.ts'
-import type { WritingApi } from './writing-model.ts'
+import type { WritingApi, WritingTranslate } from './writing-model.ts'
 import css from './WritingView.module.css'
 
 /** Injected dependencies of the writing view. */
@@ -55,7 +51,7 @@ function sameSelection(
 }
 
 /**
- * Render the read-only writing workbench with case, project, document, and material navigation.
+ * Render the managed writing workbench with case, project, document, and material navigation.
  * @param props - Injected API, media-query seat, and locale translate function.
  * @returns The writing view.
  */
@@ -69,7 +65,6 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
     if (matters.value === undefined) return
     setSelectedMatterId(matters.value[0])
   }, [matters.value])
-
   const caseState = useWritingCase(api, selectedMatterId)
   const projects = caseState.value?.projects ?? []
   const [selectedProjectId, setSelectedProjectId] = useState<string>()
@@ -78,21 +73,31 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
     const first = caseState.value?.projects[0]
     setSelectedProjectId(first === undefined ? undefined : String(first.projectId))
   }, [caseState.value])
-
   const documents = useWritingDocuments(api, selectedMatterId, selectedProjectId)
   const [selectedDocument, setSelectedDocument] = useState<WritingResourceSelection>()
 
   useEffect(() => {
-    const first = documents.value?.[0]
-    setSelectedDocument(first === undefined
-      ? undefined
-      : { resourceId: String(first.resourceId), revisionId: String(first.currentRevision) })
+    const list = documents.value
+    if (list === undefined) return
+    setSelectedDocument((current) => {
+      if (current !== undefined) {
+        const existing = list.find(item => String(item.resourceId) === current.resourceId)
+        if (existing !== undefined) {
+          const next = { resourceId: String(existing.resourceId), revisionId: String(existing.currentRevision) }
+          return sameSelection(current, next) ? current : next
+        }
+      }
+      const first = list[0]
+      return first === undefined
+        ? undefined
+        : { resourceId: String(first.resourceId), revisionId: String(first.currentRevision) }
+    })
   }, [documents.value])
-
   const documentState = useWritingDocument(api, selectedMatterId, selectedDocument)
   const materials = useWritingMaterials(api, selectedMatterId)
   const [selectedMaterial, setSelectedMaterial] = useState<WritingResourceSelection>()
-
+  const [newDocument, setNewDocument] = useState<{ readonly matterId: string; readonly projectId: string }>()
+  const [commitNotice, setCommitNotice] = useState<AdoptedDocumentResult>()
   useEffect(() => {
     setSelectedMaterial(undefined)
   }, [selectedMatterId])
@@ -104,85 +109,152 @@ export function WritingView({ api, useMediaQuery, t }: WritingViewProps): ReactN
     setSelectedProjectId(undefined)
     setSelectedDocument(undefined)
     setSelectedMaterial(undefined)
+    setNewDocument(undefined)
+    setCommitNotice(undefined)
   }, [selectedMatterId])
   const selectProject = useCallback((projectId: string) => {
     if (projectId === selectedProjectId) return
     setSelectedProjectId(projectId)
     setSelectedDocument(undefined)
+    setNewDocument(undefined)
+    setCommitNotice(undefined)
   }, [selectedProjectId])
   const selectDocument = useCallback((selection: WritingResourceSelection) => {
     setSelectedDocument(current => sameSelection(current, selection) ? current : selection)
+    setNewDocument(undefined)
+    setCommitNotice(undefined)
     setNarrowPanel('document')
   }, [])
   const selectMaterial = useCallback((selection: WritingResourceSelection) => {
     setSelectedMaterial(current => sameSelection(current, selection) ? current : selection)
     setNarrowPanel('material')
   }, [])
+  const handleCommitted = useCallback((result: AdoptedDocumentResult) => {
+    setCommitNotice(result)
+    setNewDocument(undefined)
+    setSelectedDocument({
+      resourceId: String(result.resourceId),
+      revisionId: String(result.revisionId),
+    })
+    setNarrowPanel('document')
+    documents.retry()
+  }, [documents.retry])
+  const startNewDocument = useMemo(() => selectedMatterId !== undefined && selectedProjectId !== undefined
+    ? () => {
+      setNewDocument({ matterId: selectedMatterId, projectId: selectedProjectId })
+      setCommitNotice(undefined)
+      setNarrowPanel('document')
+    }
+    : undefined, [selectedMatterId, selectedProjectId])
+  const cancelNewDocument = useCallback(() => { setNewDocument(undefined) }, [])
+  const dismissCommitNotice = useCallback(() => { setCommitNotice(undefined) }, [])
 
   const navigationPanel = (
-    <section className={css.panel} aria-label={t('panel.navigation')}>
-      <h2 className={css.panelTitle}>{t('panel.navigation')}</h2>
-      <CasesSection
-        matters={matters}
-        selectedMatterId={selectedMatterId}
-        onSelect={selectMatter}
-        t={t}
-      />
-      <ProjectsSection
-        caseState={caseState}
-        projects={projects}
-        selectedProjectId={selectedProjectId}
-        onSelect={selectProject}
-        t={t}
-      />
-      <DocumentsSection
-        documents={documents}
-        selectedDocument={selectedDocument}
-        onSelect={selectDocument}
-        t={t}
-      />
-      <MaterialsSection
-        materials={materials}
-        selectedMaterial={selectedMaterial}
-        onSelect={selectMaterial}
-        t={t}
-      />
-    </section>
+    <WritingNavigationPanel
+      matters={matters}
+      caseState={caseState}
+      projects={projects}
+      selectedMatterId={selectedMatterId}
+      selectedProjectId={selectedProjectId}
+      documents={documents}
+      selectedDocument={selectedDocument}
+      materials={materials}
+      selectedMaterial={selectedMaterial}
+      onSelectMatter={selectMatter}
+      onSelectProject={selectProject}
+      onSelectDocument={selectDocument}
+      onSelectMaterial={selectMaterial}
+      onNew={startNewDocument}
+      t={t}
+    />
   )
 
+  const documentPanel = (
+    <WritingDocumentSlot
+      api={api}
+      matterId={selectedMatterId}
+      selection={selectedDocument}
+      state={documentState}
+      newDocument={newDocument}
+      onCancelNew={cancelNewDocument}
+      onCommitted={handleCommitted}
+      commitNotice={commitNotice}
+      onDismissNotice={dismissCommitNotice}
+      t={t}
+    />
+  )
   const panels = narrow ? (
     narrowPanel === 'navigation'
       ? navigationPanel
       : narrowPanel === 'document'
-        ? <DocumentPanel selection={selectedDocument} state={documentState} t={t} />
+        ? documentPanel
         : <MaterialPanel selection={selectedMaterial} state={materialState} t={t} />
   ) : (
     <>
       {navigationPanel}
-      <DocumentPanel selection={selectedDocument} state={documentState} t={t} />
+      {documentPanel}
       <MaterialPanel selection={selectedMaterial} state={materialState} t={t} />
     </>
   )
 
   return (
     <div className={css.root} data-testid="writing-view">
-      {narrow ? (
-        <div className={css.mobileNav} role="tablist" aria-label={t('view.writing')}>
-          {(['navigation', 'document', 'material'] as const).map(panel => (
-            <button
-              key={panel}
-              type="button"
-              role="tab"
-              aria-selected={narrowPanel === panel}
-              className={narrowPanel === panel ? css.mobileTabActive : css.mobileTab}
-              onClick={() => { setNarrowPanel(panel) }}
-            >
-              {t(panel === 'navigation' ? 'panel.navigation' : panel === 'document' ? 'panel.document' : 'panel.material')}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {narrow ? <WritingMobileTabs active={narrowPanel} onSelect={setNarrowPanel} t={t} /> : null}
       <div className={narrow ? css.layoutNarrow : css.layout}>{panels}</div>
+    </div>
+  )
+}
+
+function WritingDocumentSlot({
+  api, matterId, selection, state, newDocument, onCancelNew, onCommitted,
+  commitNotice, onDismissNotice, t,
+}: Omit<DocumentPanelProps, 'matterId'> & { readonly matterId: string | undefined }): ReactNode {
+  if (matterId === undefined) {
+    return (
+      <section className={css.panel} aria-label={t('panel.document')}>
+        <h2 className={css.panelTitle}>{t('panel.document')}</h2>
+        <p className={css.muted}>{t('document.selectHint')}</p>
+      </section>
+    )
+  }
+  return (
+    <DocumentPanel
+      key={selection === undefined ? 'no-document' : `${selection.resourceId}:${selection.revisionId}`}
+      api={api}
+      matterId={matterId}
+      selection={selection}
+      state={state}
+      newDocument={newDocument}
+      onCancelNew={onCancelNew}
+      onCommitted={onCommitted}
+      commitNotice={commitNotice}
+      onDismissNotice={onDismissNotice}
+      t={t}
+    />
+  )
+}
+
+function WritingMobileTabs({
+  active, onSelect, t,
+}: {
+  readonly active: NarrowPanel
+  readonly onSelect: (panel: NarrowPanel) => void
+  readonly t: WritingTranslate
+}): ReactNode {
+  return (
+    <div className={css.mobileNav} role="tablist" aria-label={t('view.writing')}>
+      {(['navigation', 'document', 'material'] as const).map(panel => (
+        <button
+          key={panel}
+          type="button"
+          role="tab"
+          aria-selected={active === panel}
+          className={active === panel ? css.mobileTabActive : css.mobileTab}
+          onClick={() => { onSelect(panel) }}
+        >
+          {t(panel === 'navigation' ? 'panel.navigation' : panel === 'document' ? 'panel.document' : 'panel.material')}
+        </button>
+      ))}
     </div>
   )
 }

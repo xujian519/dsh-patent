@@ -2,12 +2,22 @@ import { describe, expect, it, vi, type Mock } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
+  AdoptedDocumentResult,
+  CreatedDocumentSnapshotResult,
+  DocumentAnalysisResult,
+  DocumentCandidateResult,
+  ExportedDocumentResult,
+  WriteRecoveryDraftResult,
   WritingCaseDetail,
   WritingDocumentContent,
   WritingDocumentInfo,
+  WritingDocumentSnapshotInfo,
+  WritingDocumentVersion,
+  WritingDocxContent,
   WritingErrorCode,
   WritingMaterialContent,
   WritingMaterialListResult,
+  WritingRecoveryDraft,
 } from '@deepseek-ai/dsh-patent-writing/types'
 import {
   createWritingApi,
@@ -74,6 +84,34 @@ function materialContent(): WritingMaterialContent {
   return { ...materialInfo(), dataBase64: 'JVBERi0=' }
 }
 
+function candidateResult(): DocumentCandidateResult {
+  return {
+    status: 'recorded',
+    candidateId: `candidate_${'6'.repeat(32)}` as DocumentCandidateResult['candidateId'],
+    candidateRecordId: `sha256:${'a'.repeat(64)}` as DocumentCandidateResult['candidateRecordId'],
+    operationId: `operation_${'6'.repeat(32)}` as DocumentCandidateResult['operationId'],
+    resourceId: RESOURCE_ID,
+    baseRevisionId: REVISION_ID,
+    contentDigest: `sha256:${'a'.repeat(64)}` as DocumentCandidateResult['contentDigest'],
+    metadataRecordId: `sha256:${'a'.repeat(64)}` as DocumentCandidateResult['metadataRecordId'],
+  }
+}
+
+function recoveryDraft(): WritingRecoveryDraft {
+  return {
+    matterId: MATTER_ID,
+    projectId: PROJECT_ID,
+    resourceId: RESOURCE_ID,
+    baseRevisionId: REVISION_ID,
+    profileId: 'default',
+    editorInstanceId: 'editor-1',
+    editSequence: 1,
+    content: '草稿',
+    contentDigest: `sha256:${'a'.repeat(64)}` as WritingRecoveryDraft['contentDigest'],
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  }
+}
+
 function makeSuccessRemote(): {
   readonly remote: PatentWritingRemoteFace
   readonly calls: { [K in keyof PatentWritingRemoteFace]: Mock<PatentWritingRemoteFace[K]> }
@@ -86,6 +124,74 @@ function makeSuccessRemote(): {
       documents: [documentInfo()],
     }],
   }
+  const analysis: DocumentAnalysisResult = {
+    ...documentInfo(),
+    revisionId: REVISION_ID,
+    contentDigest: documentContent().contentDigest,
+    sections: [{ kind: 'description', start: 0, end: 5, text: '说明书正文' }],
+    claims: [],
+    numberingIssues: [],
+  }
+  const adopted: AdoptedDocumentResult = {
+    status: 'committed',
+    candidateId: candidateResult().candidateId,
+    commitId: `sha256:${'b'.repeat(64)}` as AdoptedDocumentResult['commitId'],
+    resourceId: RESOURCE_ID,
+    revisionId: REVISION_ID,
+    contentDigest: `sha256:${'a'.repeat(64)}` as AdoptedDocumentResult['contentDigest'],
+    relativePath: '04-撰写/说明书.md',
+    materializedRelativePath: 'managed/04-撰写/说明书.md',
+    materializationStatus: 'written',
+  }
+  const draft = recoveryDraft()
+  const versions: WritingDocumentVersion[] = [{
+    revisionId: REVISION_ID,
+    parentRevisionIds: [],
+    contentDigest: documentContent().contentDigest,
+    mediaType: 'text/markdown',
+    byteLength: 15,
+    createdAt: '2026-12-22T00:00:00.000Z',
+    isCurrent: true,
+  }]
+  const snapshots: WritingDocumentSnapshotInfo[] = [{
+    recordId: `sha256:${'c'.repeat(64)}` as WritingDocumentSnapshotInfo['recordId'],
+    snapshotId: 'snapshot-1',
+    name: '快照',
+    resourceId: RESOURCE_ID,
+    projectId: PROJECT_ID,
+    revisionId: REVISION_ID,
+    contentDigest: documentContent().contentDigest,
+    byteLength: 15,
+    mediaType: 'text/markdown',
+    relativePath: '04-撰写/说明书.md',
+    createdAt: '2026-12-22T00:00:00.000Z',
+  }]
+  const createdSnapshot: CreatedDocumentSnapshotResult = {
+    status: 'recorded',
+    snapshot: snapshots[0]!,
+    commitId: `sha256:${'d'.repeat(64)}` as CreatedDocumentSnapshotResult['commitId'],
+  }
+  const exported: ExportedDocumentResult = {
+    resourceId: RESOURCE_ID,
+    revisionId: REVISION_ID,
+    contentDigest: documentContent().contentDigest,
+    format: 'markdown',
+    relativePath: 'exports/说明书.md',
+    byteLength: 15,
+  }
+  const docx: WritingDocxContent = {
+    matterId: MATTER_ID,
+    resourceId: RESOURCE_ID,
+    revisionId: REVISION_ID,
+    relativePath: '04-撰写/说明书.docx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    contentDigest: `sha256:${'a'.repeat(64)}` as WritingDocxContent['contentDigest'],
+    byteLength: 100,
+    text: 'DOCX 正文',
+    sections: [{ text: 'DOCX 正文', headingLevel: null }],
+    problems: [],
+  }
+  const writeResult: WriteRecoveryDraftResult = { status: 'applied', draft }
   const calls = {
     listAuthorizedMatters: vi.fn((_signal?: AbortSignal) => ok<readonly MatterId[]>([MATTER_ID])),
     openCase: vi.fn((_matterId: MatterId, _signal?: AbortSignal) => ok(detail)),
@@ -94,11 +200,31 @@ function makeSuccessRemote(): {
     readDocument: vi.fn((
       _matterId: MatterId, _resourceId: ResourceId, _revisionId: RevisionId | null, _signal?: AbortSignal,
     ) => ok(documentContent())),
+    analyzeDocument: vi.fn((
+      _matterId: MatterId, _resourceId: ResourceId, _revisionId: RevisionId | null, _signal?: AbortSignal,
+    ) => ok(analysis)),
     listMaterials: vi.fn((_matterId: MatterId, _signal?: AbortSignal) =>
       ok<WritingMaterialListResult>({ materials: [materialInfo()], total: 1, truncated: false })),
     openMaterial: vi.fn((
       _matterId: MatterId, _resourceId: ResourceId, _revisionId: RevisionId | null, _signal?: AbortSignal,
     ) => ok(materialContent())),
+    createDocumentCandidate: vi.fn((_matterId: MatterId, _request: Parameters<PatentWritingRemoteFace['createDocumentCandidate']>[1]) =>
+      ok(candidateResult())),
+    saveDocumentCandidate: vi.fn(() => ok(candidateResult())),
+    renameDocumentCandidate: vi.fn(() => ok(candidateResult())),
+    restoreDocumentCandidate: vi.fn(() => ok(candidateResult())),
+    adoptDocumentCandidate: vi.fn(() => ok(adopted)),
+    readRecoveryDraft: vi.fn(() => ok<WritingRecoveryDraft | null>(draft)),
+    writeRecoveryDraft: vi.fn(() => ok(writeResult)),
+    clearRecoveryDraft: vi.fn(() => ok({ cleared: true })),
+    listDocumentVersions: vi.fn(() => ok(versions)),
+    listDocumentSnapshots: vi.fn(() => ok(snapshots)),
+    createDocumentSnapshot: vi.fn(() => ok(createdSnapshot)),
+    restoreDocumentSnapshotCandidate: vi.fn(() => ok(candidateResult())),
+    exportDocument: vi.fn(() => ok(exported)),
+    extractDocxDocument: vi.fn((
+      _matterId: MatterId, _resourceId: ResourceId, _revisionId: RevisionId | null, _signal?: AbortSignal,
+    ) => ok(docx)),
   }
   return { remote: calls, calls }
 }
@@ -128,6 +254,186 @@ describe('createWritingApi remote wrappers', () => {
     expect(calls.readDocument).toHaveBeenCalledWith(MATTER_ID, RESOURCE_ID, null, expect.any(AbortSignal))
     expect(calls.listMaterials).toHaveBeenCalledWith(MATTER_ID, expect.any(AbortSignal))
     expect(calls.openMaterial).toHaveBeenCalledWith(MATTER_ID, MATERIAL_ID, null, expect.any(AbortSignal))
+  })
+
+  it('forwards analysis, candidates, drafts, history, export, and DOCX methods', async () => {
+    const { remote, calls } = makeSuccessRemote()
+    const api = createWritingApi(remote)
+    const signal = new AbortController().signal
+    const resourceId = String(RESOURCE_ID)
+    const revisionId = String(REVISION_ID)
+    const operationId = `operation_${'1'.repeat(32)}`
+    const candidateId = `candidate_${'6'.repeat(32)}`
+    const snapshotRecordId = `sha256:${'c'.repeat(64)}`
+
+    await expect(api.analyzeDocument(String(MATTER_ID), resourceId, revisionId, signal))
+      .resolves.toMatchObject({ ok: true })
+    await expect(api.analyzeDocument(String(MATTER_ID), resourceId, null, signal))
+      .resolves.toMatchObject({ ok: true })
+    expect(calls.analyzeDocument).toHaveBeenCalledWith(MATTER_ID, RESOURCE_ID, REVISION_ID, expect.any(AbortSignal))
+    expect(calls.analyzeDocument).toHaveBeenCalledWith(MATTER_ID, RESOURCE_ID, null, expect.any(AbortSignal))
+
+    await expect(api.createDocumentCandidate(String(MATTER_ID), {
+      operationId,
+      projectId: String(PROJECT_ID),
+      relativePath: '04-撰写/新文稿.md',
+      documentType: 'claims',
+      content: '新正文',
+    }, signal)).resolves.toMatchObject({ ok: true })
+    expect(calls.createDocumentCandidate).toHaveBeenCalledWith(
+      MATTER_ID,
+      {
+        operationId,
+        projectId: PROJECT_ID,
+        relativePath: '04-撰写/新文稿.md',
+        documentType: 'claims',
+        content: '新正文',
+      },
+      expect.any(AbortSignal),
+    )
+    await expect(api.saveDocumentCandidate(String(MATTER_ID), {
+      operationId,
+      resourceId,
+      baseRevisionId: revisionId,
+      content: '保存正文',
+    })).resolves.toMatchObject({ ok: true })
+    await expect(api.renameDocumentCandidate(String(MATTER_ID), {
+      operationId,
+      resourceId,
+      baseRevisionId: revisionId,
+      relativePath: '04-撰写/新名称.md',
+    })).resolves.toMatchObject({ ok: true })
+    await expect(api.restoreDocumentCandidate(String(MATTER_ID), {
+      operationId,
+      resourceId,
+      baseRevisionId: revisionId,
+      sourceRevisionId: `revision_${'2'.repeat(32)}`,
+    })).resolves.toMatchObject({ ok: true })
+    expect(calls.saveDocumentCandidate).toHaveBeenCalledWith(
+      MATTER_ID,
+      { operationId, resourceId: RESOURCE_ID, baseRevisionId: REVISION_ID, content: '保存正文' },
+      expect.any(AbortSignal),
+    )
+    expect(calls.renameDocumentCandidate).toHaveBeenCalledWith(
+      MATTER_ID,
+      { operationId, resourceId: RESOURCE_ID, baseRevisionId: REVISION_ID, relativePath: '04-撰写/新名称.md' },
+      expect.any(AbortSignal),
+    )
+    expect(calls.restoreDocumentCandidate).toHaveBeenCalledWith(
+      MATTER_ID,
+      {
+        operationId,
+        resourceId: RESOURCE_ID,
+        baseRevisionId: REVISION_ID,
+        sourceRevisionId: `revision_${'2'.repeat(32)}`,
+      },
+      expect.any(AbortSignal),
+    )
+
+    await expect(api.adoptDocumentCandidate(String(MATTER_ID), { operationId, candidateId })).resolves.toMatchObject({ ok: true })
+    await expect(api.adoptDocumentCandidate(String(MATTER_ID), {
+      operationId,
+      candidateId,
+      materializeRelativePath: 'readable/说明书.md',
+    })).resolves.toMatchObject({ ok: true })
+    expect(calls.adoptDocumentCandidate).toHaveBeenNthCalledWith(
+      1,
+      MATTER_ID,
+      { operationId, candidateId },
+      expect.any(AbortSignal),
+    )
+    expect(calls.adoptDocumentCandidate).toHaveBeenNthCalledWith(
+      2,
+      MATTER_ID,
+      { operationId, candidateId, materializeRelativePath: 'readable/说明书.md' },
+      expect.any(AbortSignal),
+    )
+
+    await expect(api.readRecoveryDraft(String(MATTER_ID), {
+      resourceId,
+      baseRevisionId: revisionId,
+      editorInstanceId: 'editor-1',
+    })).resolves.toMatchObject({ ok: true })
+    await expect(api.writeRecoveryDraft(String(MATTER_ID), {
+      resourceId,
+      baseRevisionId: revisionId,
+      editorInstanceId: 'editor-1',
+      profileId: 'profile-1',
+      editSequence: 1,
+      content: '草稿',
+    })).resolves.toMatchObject({ ok: true })
+    await expect(api.clearRecoveryDraft(String(MATTER_ID), {
+      resourceId,
+      baseRevisionId: revisionId,
+      editorInstanceId: 'editor-1',
+    })).resolves.toMatchObject({ ok: true })
+    expect(calls.readRecoveryDraft).toHaveBeenCalledWith(
+      MATTER_ID,
+      { resourceId: RESOURCE_ID, baseRevisionId: REVISION_ID, editorInstanceId: 'editor-1' },
+      expect.any(AbortSignal),
+    )
+    expect(calls.writeRecoveryDraft).toHaveBeenCalledWith(
+      MATTER_ID,
+      {
+        resourceId: RESOURCE_ID,
+        baseRevisionId: REVISION_ID,
+        editorInstanceId: 'editor-1',
+        profileId: 'profile-1',
+        editSequence: 1,
+        content: '草稿',
+      },
+      expect.any(AbortSignal),
+    )
+    expect(calls.clearRecoveryDraft).toHaveBeenCalledWith(
+      MATTER_ID,
+      { resourceId: RESOURCE_ID, baseRevisionId: REVISION_ID, editorInstanceId: 'editor-1' },
+      expect.any(AbortSignal),
+    )
+
+    await expect(api.listDocumentVersions(String(MATTER_ID), resourceId)).resolves.toMatchObject({ ok: true })
+    await expect(api.listDocumentSnapshots(String(MATTER_ID), resourceId)).resolves.toMatchObject({ ok: true })
+    expect(calls.listDocumentVersions).toHaveBeenCalledWith(MATTER_ID, RESOURCE_ID, expect.any(AbortSignal))
+    expect(calls.listDocumentSnapshots).toHaveBeenCalledWith(MATTER_ID, RESOURCE_ID, expect.any(AbortSignal))
+    await expect(api.createDocumentSnapshot(String(MATTER_ID), {
+      operationId,
+      resourceId,
+      revisionId: null,
+      name: '快照',
+    })).resolves.toMatchObject({ ok: true })
+    expect(calls.createDocumentSnapshot).toHaveBeenCalledWith(
+      MATTER_ID,
+      { operationId, resourceId: RESOURCE_ID, revisionId: null, name: '快照' },
+      expect.any(AbortSignal),
+    )
+    await expect(api.restoreDocumentSnapshotCandidate(String(MATTER_ID), {
+      operationId,
+      resourceId,
+      baseRevisionId: revisionId,
+      snapshotRecordId,
+    })).resolves.toMatchObject({ ok: true })
+    expect(calls.restoreDocumentSnapshotCandidate).toHaveBeenCalledWith(
+      MATTER_ID,
+      {
+        operationId,
+        resourceId: RESOURCE_ID,
+        baseRevisionId: REVISION_ID,
+        snapshotRecordId,
+      },
+      expect.any(AbortSignal),
+    )
+    await expect(api.exportDocument(String(MATTER_ID), {
+      resourceId,
+      revisionId: null,
+      format: 'markdown',
+      relativePath: 'exports/说明书.md',
+    })).resolves.toMatchObject({ ok: true })
+    expect(calls.exportDocument).toHaveBeenCalledWith(
+      MATTER_ID,
+      { resourceId: RESOURCE_ID, revisionId: null, format: 'markdown', relativePath: 'exports/说明书.md' },
+      expect.any(AbortSignal),
+    )
+    await expect(api.extractDocxDocument(String(MATTER_ID), resourceId, null)).resolves.toMatchObject({ ok: true })
+    expect(calls.extractDocxDocument).toHaveBeenCalledWith(MATTER_ID, RESOURCE_ID, null, expect.any(AbortSignal))
   })
 
   it('aborts the remote signal when the outer signal is already aborted or aborts later', async () => {

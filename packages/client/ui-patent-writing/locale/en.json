@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Writing workbench",
-    "description": "Managed patent-writing workbench: browse authorized cases, projects, committed documents, and PDF materials with read-only content previews."
+    "description": "Managed patent-writing workbench: browse cases, edit committed documents, analyze and stage candidates, manage snapshots and exports, and preview PDF materials."
   }
 }

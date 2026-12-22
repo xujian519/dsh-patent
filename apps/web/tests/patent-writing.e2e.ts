@@ -311,6 +311,23 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent writing 
       const narrowOverflow = await page.evaluate(() =>
         document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(narrowOverflow).toBeLessThanOrEqual(1)
+
+      await page.setViewportSize({ width: 900, height: 700 })
+      await page.getByRole('button', { name: 'Edit document', exact: true }).click()
+      const editor = page.getByLabel('Document editor')
+      await editor.waitFor({ timeout: 10_000 })
+      await editor.fill('Updated managed writing text.')
+      await page.getByRole('button', { name: 'Stage save candidate', exact: true }).click()
+      await page.getByText('Pending candidate').waitFor({ timeout: 10_000 })
+      await page.getByRole('button', { name: 'Adopt and commit', exact: true }).click()
+      await page.getByRole('button', { name: 'Confirm adoption', exact: true }).click()
+      await page.getByText(/Committed 04-撰写\/说明书\.md/).waitFor({ timeout: 20_000 })
+      await page.getByText('Updated managed writing text.').waitFor({ timeout: 20_000 })
+
+      await page.getByLabel('Snapshot name').fill('E2E snapshot')
+      await page.getByRole('button', { name: 'Create snapshot', exact: true }).click()
+      await page.getByText('Snapshot E2E snapshot created').waitFor({ timeout: 20_000 })
+      await page.getByText('E2E snapshot', { exact: true }).waitFor({ timeout: 20_000 })
       expect(tripwire.pageErrors).toEqual([])
     } finally {
       await page.close()

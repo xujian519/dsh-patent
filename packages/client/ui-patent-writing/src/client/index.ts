@@ -1,8 +1,8 @@
 /**
- * Browser plugin registering the read-only patent-writing workbench as a
- * `conversation.view` tab. The view reads authorized cases, project documents,
- * and PDF materials through the generated `remote.patentWriting` namespace; it
- * calls no write command.
+ * Browser plugin registering the managed patent-writing workbench as a
+ * `conversation.view` tab. The view reads and stages document changes through
+ * the generated `remote.patentWriting` namespace; it never accesses SQLite or
+ * case directories directly.
  * @module @deepseek-ai/dsh-client-ui-patent-writing/client
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'

@@ -326,7 +326,7 @@ export function useFigureSnapshot(
   project?: ProjectRef,
 ): FigureSnapshotState {
   type LoadState = {
-    readonly identityKey?: string
+    readonly identityKey?: string | undefined
     readonly key?: string
     readonly snapshot?: FigureCaseSnapshot | undefined
     readonly snapshotLoading: boolean

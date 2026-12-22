@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
-import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type { MatterId, ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Digest, OperationId, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
@@ -41,8 +41,14 @@ describe('managed revision result and error mapping', () => {
   it('isolates operation identities, commit digests, and queues by project', () => {
     const first = brandString<ProjectId>('project_11111111111111111111111111111111')
     const second = brandString<ProjectId>('project_22222222222222222222222222222222')
-    expect(operationIdFor('figure.patch', 'request', first)).not.toBe(operationIdFor('figure.patch', 'request', second))
-    expect(operationIdFor('figure.patch', 'request', first)).not.toBe(operationIdFor('figure.patch', 'request'))
+    const firstMatter = brandString<MatterId>('matter_11111111111111111111111111111111')
+    const secondMatter = brandString<MatterId>('matter_22222222222222222222222222222222')
+    const firstScope = { matterId: firstMatter, projectId: first }
+    const secondScope = { matterId: firstMatter, projectId: second }
+    const otherMatterScope = { matterId: secondMatter, projectId: first }
+    expect(operationIdFor('figure.patch', 'request', firstScope)).not.toBe(operationIdFor('figure.patch', 'request', secondScope))
+    expect(operationIdFor('figure.patch', 'request', firstScope)).not.toBe(operationIdFor('figure.patch', 'request', otherMatterScope))
+    expect(operationIdFor('figure.patch', 'request', firstScope)).not.toBe(operationIdFor('figure.patch', 'request'))
     expect(revisionQueueKey('case', 'fig-1', first)).not.toBe(revisionQueueKey('case', 'fig-1', second))
     expect(revisionQueueKey('case', 'fig-1')).not.toBe(revisionQueueKey('case', 'fig-1', first))
     const candidate = {
@@ -59,9 +65,11 @@ describe('managed revision result and error mapping', () => {
       artifactRef: 'drawing_artifact@' + 'a'.repeat(64),
       deliveryEligible: true,
     }
-    expect(commitRequestDigest(common)).not.toBe(commitRequestDigest({ ...common, projectId: first }))
-    expect(commitRequestDigest({ ...common, projectId: first }))
-      .not.toBe(commitRequestDigest({ ...common, projectId: second }))
+    expect(commitRequestDigest(common)).not.toBe(commitRequestDigest({ ...common, scope: firstScope }))
+    expect(commitRequestDigest({ ...common, scope: firstScope }))
+      .not.toBe(commitRequestDigest({ ...common, scope: secondScope }))
+    expect(commitRequestDigest({ ...common, scope: firstScope }))
+      .not.toBe(commitRequestDigest({ ...common, scope: otherMatterScope }))
   })
 
   it('rejects stale restriction, projection, and branch states before a staged revision commits', () => {

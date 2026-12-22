@@ -398,7 +398,7 @@ describe('managed patent-case tool scope', () => {
     await expect(conflictScope.artifacts.getArtifact(conflictRef)).rejects.toMatchObject({ code: 'digest-mismatch' })
   })
 
-  it('publishes an operation-owned evidence record when another operation already stored the same content', async () => {
+  it('keeps content reuse for general evidence while operation-owned evidence remains isolated', async () => {
     const { workspace, deviceRoot } = await rootsForTest()
     const context = await service(deviceRoot, workspace)
     await createCase(context, workspace, matterA, resourceA)
@@ -413,8 +413,18 @@ describe('managed patent-case tool scope', () => {
     const records = projection.records.filter(state => state.status === 'valid'
       && state.record.kind === ARTIFACT_RECORD_KIND
       && state.record.body['ref'] === left.ref)
-    expect(records).toHaveLength(2)
-    expect(new Set(records.map(state => state.status === 'valid'
+    expect(records).toHaveLength(1)
+    const third = await makeScope(context, workspace, matterA, resourceA)
+    const fourth = await makeScope(context, workspace, matterA, resourceA)
+    const ownedLeft = await third.putOperationEvidence('drawing_artifact', '{"owned":true}')
+    const ownedRight = await fourth.putOperationEvidence('drawing_artifact', '{"owned":true}')
+    expect(ownedRight).toEqual(ownedLeft)
+    const afterOwned = await context.patentCase.readCaseProjection(workspace, matterA)
+    const ownedRecords = afterOwned.records.filter(state => state.status === 'valid'
+      && state.record.kind === ARTIFACT_RECORD_KIND
+      && state.record.body['ref'] === ownedLeft.ref)
+    expect(ownedRecords).toHaveLength(2)
+    expect(new Set(ownedRecords.map(state => state.status === 'valid'
       && state.record.kind === ARTIFACT_RECORD_KIND ? state.record.body['operationId'] : undefined)).size).toBe(2)
   })
 

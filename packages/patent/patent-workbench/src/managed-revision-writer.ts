@@ -82,6 +82,7 @@ import {
   updateProjection,
   writeManagedFigureResource,
   type ManagedFigureResourceWrite,
+  type ManagedRevisionScope,
   type ExistingCommit,
   type OperationArtifact,
   type OperationCandidate,
@@ -182,8 +183,9 @@ export class ManagedWorkbenchRevisionWriter {
   ): Promise<AnnotationPatchResult> {
     this.reader.invalidate()
     const matterId = this.matterIdOf(request.caseId)
-    const operationId = operationIdFor('figure.patch', request.requestId, this.projectId)
-    const commitOperationId = operationIdFor('figure.patch.commit', request.requestId, this.projectId)
+    const scope = this.revisionScope(request.caseId)
+    const operationId = operationIdFor('figure.patch', request.requestId, scope)
+    const commitOperationId = operationIdFor('figure.patch.commit', request.requestId, scope)
     let projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
     if (candidate !== undefined) {
@@ -191,7 +193,7 @@ export class ManagedWorkbenchRevisionWriter {
         kind: 'figure.patch',
         request,
         baseRevisions: baseRevisionsOf(candidate),
-        ...this.projectScope(),
+        ...this.scopeFields(request.caseId),
       })
       if (requestDigest !== candidate.requestDigest) {
         throw new WorkbenchReadError('CONFLICT', '同一 requestId 已用于不同修订请求')
@@ -224,7 +226,7 @@ export class ManagedWorkbenchRevisionWriter {
       const plan = planFigureAnnotationPatch(state.current, request)
       if (isAborted(signal)) throw aborted()
       const baseRevisions = [{ resourceId: state.projectionResourceId, revisionId: state.projectionRevisionId }]
-      const requestDigest = operationDigest({ kind: 'figure.patch', request, baseRevisions, ...this.projectScope() })
+      const requestDigest = operationDigest({ kind: 'figure.patch', request, baseRevisions, ...this.scopeFields(request.caseId) })
       const scope = await createCaseToolScope(this.patentCase, {
         operation: {
           operationId,
@@ -248,7 +250,7 @@ export class ManagedWorkbenchRevisionWriter {
       const geometryRef = `figure-sources/${plan.geometrySha256}.geometry.json`
       const svgRef = `figure-sources/${plan.svgSha256}.svg`
       const shadow = buildShadowFigureArtifact(state.current.artifact, plan, { geometryRef, svgRef })
-      const stored = await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(shadow))
+      const stored = await scope.putOperationEvidence('drawing_artifact', canonicalJson(shadow))
       /* v8 ignore next 3 -- the scoped store computes refs with the same artifactRef function. */
       if (stored.ref !== artifactRef(shadow)) {
         throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '修订制品引用与内容摘要不一致')
@@ -303,8 +305,9 @@ export class ManagedWorkbenchRevisionWriter {
     }
     this.reader.invalidate()
     const matterId = this.matterIdOf(request.caseId)
-    const operationId = operationIdFor('figure.approve', request.requestId, this.projectId)
-    const commitOperationId = operationIdFor('figure.approve.commit', request.requestId, this.projectId)
+    const scope = this.revisionScope(request.caseId)
+    const operationId = operationIdFor('figure.approve', request.requestId, scope)
+    const commitOperationId = operationIdFor('figure.approve.commit', request.requestId, scope)
     const projection = await this.projection(matterId)
     let candidate = findCandidate(projection, operationId)
     let artifact = findOperationArtifact(projection, operationId, 'drawing_artifact')
@@ -314,7 +317,7 @@ export class ManagedWorkbenchRevisionWriter {
         kind: 'figure.approve',
         request,
         baseRevisions: baseRevisionsOf(candidate),
-        ...this.projectScope(),
+        ...this.scopeFields(request.caseId),
       })
       if (requestDigest !== candidate.requestDigest) {
         throw new WorkbenchReadError('CONFLICT', '同一 requestId 已用于不同审批请求')
@@ -343,7 +346,7 @@ export class ManagedWorkbenchRevisionWriter {
       throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '窄模式修订不得取得交付资格；请改用完整模式重新提交')
     }
     const baseRevisions = [{ resourceId: state.projectionResourceId, revisionId: state.projectionRevisionId }]
-    const requestDigest = operationDigest({ kind: 'figure.approve', request, baseRevisions, ...this.projectScope() })
+    const requestDigest = operationDigest({ kind: 'figure.approve', request, baseRevisions, ...this.scopeFields(request.caseId) })
     if (candidate === undefined) {
       const staged = await this.stageApproval({
         request,
@@ -460,7 +463,7 @@ export class ManagedWorkbenchRevisionWriter {
     } catch (error: unknown) {
       throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${errorMessage(error)}`)
     }
-    const stored = await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(approved))
+    const stored = await scope.putOperationEvidence('drawing_artifact', canonicalJson(approved))
     /* v8 ignore next 3 -- the scoped store computes refs with the same artifactRef function. */
     if (stored.ref !== artifactRef(approved)) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '已审批制品引用与内容摘要不一致')
@@ -503,7 +506,7 @@ export class ManagedWorkbenchRevisionWriter {
       baseRevisions,
       artifactRef: artifact.body.ref,
       deliveryEligible: input.deliveryEligible,
-      ...this.projectScope(),
+      ...this.scopeFields(request.caseId),
     })
     const start = await this.beginCommitOperation({
       operationId: commitOperationId,
@@ -697,21 +700,22 @@ export class ManagedWorkbenchRevisionWriter {
     figureId: FigureId,
     signal: AbortSignal | undefined,
   ): Promise<void> {
+    const matterId = this.matterIdOf(caseId)
     const operationId = operationIdFor(
       'figure.materialize',
       `${String(prepared.artifact.revisionId)}:${String(prepared.svg.revisionId)}`,
-      this.projectId,
+      this.revisionScope(caseId),
     )
     const requestDigest = operationDigest({
       kind: 'figure.materialize',
       artifact: prepared.artifact,
       svg: prepared.svg,
-      ...this.projectScope(),
+      ...this.scopeFields(caseId),
     })
     const started = await this.patentCase.beginOperation({
       operationId,
       requestDigest,
-      matterId: this.matterIdOf(caseId),
+      matterId,
       projectId: this.projectId ?? null,
       baseRevisions: [],
       restrictionGeneration: prepared.restrictionGeneration,
@@ -719,7 +723,7 @@ export class ManagedWorkbenchRevisionWriter {
     })
     const base = this.projectId === undefined
       ? `04-撰写/figure-sources/${String(figureId)}`
-      : `04-撰写/projects/${String(this.projectId)}/figure-sources/${String(figureId)}`
+      : `04-撰写/projects/${String(matterId)}/${String(this.projectId)}/figure-sources/${String(figureId)}`
     await this.patentCase.materializeCaseRevision(started.context, this.workspaceRoot, {
       resourceId: prepared.artifact.resourceId,
       revisionId: prepared.artifact.revisionId,
@@ -753,8 +757,15 @@ export class ManagedWorkbenchRevisionWriter {
     })
   }
 
-  private projectScope(): { readonly projectId?: ProjectId } {
-    return this.projectId === undefined ? {} : { projectId: this.projectId }
+  private revisionScope(caseId: CaseId | string): ManagedRevisionScope | undefined {
+    return this.projectId === undefined
+      ? undefined
+      : { matterId: this.matterIdOf(caseId), projectId: this.projectId }
+  }
+
+  private scopeFields(caseId: CaseId | string): { readonly scope?: ManagedRevisionScope } {
+    const scope = this.revisionScope(caseId)
+    return scope === undefined ? {} : { scope }
   }
 
   private matterIdOf(caseId: CaseId | string): MatterId {

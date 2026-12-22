@@ -23,7 +23,7 @@ import type {
   ResourceId,
   RevisionId,
 } from '@deepseek-ai/dsh-patent-case'
-import type { ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type { MatterId, ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   ARTIFACT_RECORD_KIND,
@@ -34,6 +34,12 @@ import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchReadError } from './errors.ts'
 import type { ManagedWorkbenchRevisionState } from './managed-case-source.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
+
+/** Full case and project identity used by project-scoped revision operations. */
+export interface ManagedRevisionScope {
+  readonly matterId: MatterId
+  readonly projectId: ProjectId
+}
 
 /** Managed drawing-artifact metadata found for one operation. */
 export interface OperationArtifact {
@@ -123,12 +129,12 @@ export function appliedResult(
  * Derive the deterministic operation id for a figure command.
  * @param kind - Command namespace included in the hash.
  * @param requestId - Caller request id included in the hash.
- * @param projectId - Explicit project scope; omitted only for the shared compatibility path.
+ * @param scope - Explicit matter and project scope; omitted only for the shared compatibility path.
  * @returns Stable branded operation id.
  */
-export function operationIdFor(kind: string, requestId: string, projectId?: ProjectId): OperationId {
-  const scope = projectId === undefined ? {} : { projectId }
-  return brandString<OperationId>(`operation_${sha256Hex(canonicalJson({ kind, requestId, ...scope })).slice(0, 32)}`)
+export function operationIdFor(kind: string, requestId: string, scope?: ManagedRevisionScope): OperationId {
+  const identity = scope === undefined ? { kind, requestId } : { kind, requestId, ...scope }
+  return brandString<OperationId>(`operation_${sha256Hex(canonicalJson(identity)).slice(0, 32)}`)
 }
 
 /**
@@ -156,7 +162,7 @@ export function operationDigest(value: unknown): Digest {
 /**
  * Compute the idempotency digest for one figure commit request.
  * @param input - Candidate, base revisions, artifact ref, and delivery eligibility.
- * @param input.projectId - Explicit project scope; omitted only for the shared compatibility path.
+ * @param input.scope - Explicit matter and project scope; omitted only for the shared compatibility path.
  * @returns Canonical commit request digest.
  */
 export function commitRequestDigest(input: {
@@ -164,7 +170,7 @@ export function commitRequestDigest(input: {
   readonly baseRevisions: readonly { readonly resourceId: ResourceId; readonly revisionId: RevisionId | null }[]
   readonly artifactRef: string
   readonly deliveryEligible: boolean
-  readonly projectId?: ProjectId
+  readonly scope?: ManagedRevisionScope
 }): Digest {
   return operationDigest({
     kind: 'figure.commit',
@@ -172,7 +178,7 @@ export function commitRequestDigest(input: {
     baseRevisions: input.baseRevisions,
     artifactRef: input.artifactRef,
     deliveryEligible: input.deliveryEligible,
-    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    ...(input.scope === undefined ? {} : { scope: input.scope }),
   })
 }
 

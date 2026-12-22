@@ -100,6 +100,7 @@ export async function createCaseToolScope(
       const written = await writer.putCaseObject(context, options.workspaceRoot, bytes)
       return { digest: written.digest, byteLength: bytes.byteLength }
     },
+    putOperationEvidence: (name, text) => store.putContentAddressedForOperation(name, text),
     registerCandidate: candidateOptions => store.registerCandidate(candidateOptions),
   }
 }

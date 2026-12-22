@@ -131,6 +131,10 @@ export async function resolveManagedToolScope(
       await ensureCurrent()
       return scope.putObject(content)
     },
+    async putOperationEvidence(name, text) {
+      await ensureCurrent()
+      return scope.putOperationEvidence(name, text)
+    },
     async registerCandidate(options) {
       await ensureCurrent()
       return scope.registerCandidate(options)

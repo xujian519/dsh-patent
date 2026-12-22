@@ -8,7 +8,7 @@ import type {
   OperationStartRequest,
   ProjectId,
 } from '@deepseek-ai/dsh-patent-case'
-import type { ScopedArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import type { ArtifactName, ScopedArtifactStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 
 /** Trusted host identity recorded on records written by a professional adapter. */
 export interface CaseToolProducer {
@@ -77,6 +77,8 @@ export interface CaseToolScope {
   readObject(digest: Digest): Promise<CaseObjectContent>
   /** Store exact immutable bytes; the object becomes visible only when a commit references it. */
   putObject(content: string | Uint8Array): Promise<CaseObjectWrite>
+  /** Store evidence whose metadata is owned by this operation even when another operation stored the same bytes. */
+  putOperationEvidence(name: ArtifactName, text: string): Promise<{ readonly ref: string; readonly digest: string }>
   /** Register all artifacts written in this scope as one immutable candidate. */
   registerCandidate(options?: RegisterCandidateOptions): Promise<CandidateRegistration>
 }

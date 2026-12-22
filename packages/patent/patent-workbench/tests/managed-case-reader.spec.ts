@@ -1177,7 +1177,7 @@ describe('managed workbench reader', () => {
       snapshot: { projectId },
     })
     expect(applied.artifactRef).toBeDefined()
-    const commitOperationId = operationIdFor('figure.patch.commit', 'project-revision-patch-1', projectId)
+    const commitOperationId = operationIdFor('figure.patch.commit', 'project-revision-patch-1', { matterId, projectId })
     const afterPatch = await context.patentCase.readCaseProjection(workspace, matterId, {
       capabilities: APPLICATION_CASE_CAPABILITIES,
     })
@@ -1194,7 +1194,7 @@ describe('managed workbench reader', () => {
     ])
     const materializations = await context.patentCase.readCaseMaterializations(workspace, matterId)
     const shadowFiles = materializations.bindings.filter(binding =>
-      binding.binding.relativePath.startsWith(`04-撰写/projects/${String(projectId)}/figure-sources/fig-1/`))
+      binding.binding.relativePath.startsWith(`04-撰写/projects/${String(matterId)}/${String(projectId)}/figure-sources/fig-1/`))
     expect(shadowFiles.length).toBeGreaterThanOrEqual(2)
     if (applied.snapshot === undefined) throw new Error('missing project revision snapshot')
     const shadow = applied.snapshot
@@ -1232,7 +1232,7 @@ describe('managed workbench reader', () => {
     expect(originalAfterRevision.checks.evidenceCheck.status).toBe('passed')
     const afterApproval = await context.patentCase.readCaseMaterializations(workspace, matterId)
     const approvedFiles = afterApproval.bindings.filter(binding =>
-      binding.binding.relativePath.startsWith(`04-撰写/projects/${String(projectId)}/figure-sources/fig-1/`))
+      binding.binding.relativePath.startsWith(`04-撰写/projects/${String(matterId)}/${String(projectId)}/figure-sources/fig-1/`))
     expect(approvedFiles.length).toBeGreaterThan(shadowFiles.length)
     expect(existsSync(join(workspace, '04-撰写', 'figure-sources', 'fig-1'))).toBe(false)
   }, 60_000)
@@ -1302,7 +1302,7 @@ describe('managed workbench reader', () => {
     for (const [projectId, result] of [[firstProjectId, firstProjectResults.find(item => item.status === 'awaiting-approval')],
       [secondProjectId, results[2]]] as const) {
       if (result === undefined || result.requestId === '') throw new Error('missing successful project revision')
-      const operationId = operationIdFor('figure.patch.commit', result.requestId, projectId)
+      const operationId = operationIdFor('figure.patch.commit', result.requestId, { matterId, projectId })
       const owned = projection.records.flatMap(state => state.status === 'valid'
         && state.record.kind === 'case.resource'
         && state.record.body.scope === 'project'
@@ -1316,7 +1316,59 @@ describe('managed workbench reader', () => {
       ])
       const bindings = (await context.patentCase.readCaseMaterializations(workspace, matterId)).bindings
       expect(bindings.some(binding => binding.binding.relativePath.startsWith(
-        `04-撰写/projects/${String(projectId)}/figure-sources/fig-1/`,
+        `04-撰写/projects/${String(matterId)}/${String(projectId)}/figure-sources/fig-1/`,
+      ))).toBe(true)
+    }
+  }, 90_000)
+
+  it('isolates identical project and request identities reused by different matters', async () => {
+    const workspace = await tempRoot('dsh-cross-matter-project-workspace-')
+    const deviceRoot = await tempRoot('dsh-cross-matter-project-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const firstMatter = brandString<MatterId>('matter_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01')
+    const secondMatter = brandString<MatterId>('matter_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02')
+    const projectId = context.patentCase.createId('project')
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, firstMatter, projectId)
+    await ingestLegacyCase(context, workspace, UTILITY_CASE, secondMatter, projectId)
+    const service = await serviceFor(context, workspace, {
+      mode: 'managed',
+      restrictedEdit: true,
+      approvalIssuer: FIXTURE_APPROVAL_ISSUER,
+      approvalKey: FIXTURE_APPROVAL_KEY,
+    })
+    const signal = new AbortController().signal
+    const applyFor = async (matterId: MatterId) => {
+      const project = { matterId, projectId } satisfies ProjectRef
+      const base = await service.readProjectFigureSnapshot(project, 'fig-1', signal)
+      return service.applyProjectAnnotationPatch({
+        version: WORKBENCH_DTO_V1,
+        requestId: 'same-project-request',
+        project,
+        figureId: brandString<FigureId>('fig-1'),
+        artifactRef: base.artifactRef,
+        artifactDigest: base.artifactDigest,
+        svgSha256: base.svgSha256,
+        patch: {
+          version: 1,
+          artifactRef: base.artifactRef,
+          artifactDigest: base.artifactDigest,
+          ops: [{
+            op: 'move-annotation',
+            annotationId: brandString<AnnotationId>('ann:fig-1:label:0'),
+            to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm: 20, yMm: 62 } },
+          }],
+          unresolved: [],
+        },
+      }, signal)
+    }
+    const first = await applyFor(firstMatter)
+    const second = await applyFor(secondMatter)
+    expect(first).toMatchObject({ status: 'awaiting-approval', projectId })
+    expect(second).toMatchObject({ status: 'awaiting-approval', projectId })
+    for (const matterId of [firstMatter, secondMatter]) {
+      const bindings = (await context.patentCase.readCaseMaterializations(workspace, matterId)).bindings
+      expect(bindings.some(binding => binding.binding.relativePath.startsWith(
+        `04-撰写/projects/${String(matterId)}/${String(projectId)}/figure-sources/fig-1/`,
       ))).toBe(true)
     }
   }, 90_000)

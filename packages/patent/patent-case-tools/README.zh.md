@@ -31,7 +31,7 @@ workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操
 <a id="managed-artifact-storage"></a>
 ## 受管制品存储
 
-`ManagedScopedArtifactStore` 实现 `@deepseek-ai/dsh-patent-workflow/artifacts` 的 `ScopedArtifactStore` 端口。`putArtifact` 通过宿主写入器把 UTF-8 字节写成不可变案件对象，并把校验后的元数据登记为领域记录 `patent.tools.artifact`；它绝不写入 `<caseDir>/artifacts/` 或 `index.json`。`putContentAddressed` 写入不含工作流来源字段的纯证据内容；即使另一操作已保存相同字节，也会为当前操作发布一条独立的不可变证据记录。读取在案件投影中按准确 ref 查找，通过 `readCaseObject` 读取对象并同时校验内容摘要与制品摘要，不回退到最新指针。缺失、等待、清除、损坏或冲突元数据映射为稳定的 `ArtifactError` 错误码。
+`ManagedScopedArtifactStore` 实现 `@deepseek-ai/dsh-patent-workflow/artifacts` 的 `ScopedArtifactStore` 端口。`putArtifact` 通过宿主写入器把 UTF-8 字节写成不可变案件对象，并把校验后的元数据登记为领域记录 `patent.tools.artifact`；它绝不写入 `<caseDir>/artifacts/` 或 `index.json`。`putContentAddressed` 写入不含工作流来源字段的纯证据内容，并在另一操作已保存相同字节时复用匹配的已有证据登记；`CaseToolScope.putOperationEvidence` 则发布由当前操作持有的证据元数据，使修订重放始终绑定本操作的记录。读取在案件投影中按准确 ref 查找，通过 `readCaseObject` 读取对象并同时校验内容摘要与制品摘要，不回退到最新指针。缺失、等待、清除、损坏或冲突元数据映射为稳定的 `ArtifactError` 错误码。
 
 原始 `putObject(content)` 写入用于几何、SVG 与其他由制品内容摘要引用的修订来源。工作流制品元数据保留 `name`、`<name>@<digest>` ref、制品摘要、完整对象摘要、字节长度、媒体类型、stage id、manifest id、run id、可选恢复来源、操作编号和创建时间。纯证据记录在 `getArtifact` 中不返回 `ArtifactMeta`，也不出现在 `listArtifacts`；同一内容之后调用 `putArtifact` 会补充工作流元数据。重复 ref 保留最早元数据；损坏或不支持的制品记录以 `index-unreadable` 失败关闭。
 

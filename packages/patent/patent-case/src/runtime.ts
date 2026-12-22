@@ -1156,7 +1156,7 @@ export class PatentCaseRuntime {
     const observed = await pkg.readObservation(options)
     const source = resolveMaterializableRevision(observed.snapshot, observed.projection, request.resourceId, request.revisionId)
     const resource = observed.projection.resources.find(item => item.resourceId === request.resourceId)
-    const resourceProjectId = resource?.scope === 'project' ? resource.projectId ?? null : null
+    const resourceProjectId = resource?.scope === 'project' ? resource.projectId : null
     if (resource === undefined || resourceProjectId !== intent.projectId) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '物化操作上下文与资源所属案件项目不一致')
     }

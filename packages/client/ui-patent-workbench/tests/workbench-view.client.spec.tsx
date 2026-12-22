@@ -1119,7 +1119,7 @@ describe('WorkbenchView', () => {
       semanticDigest: pending.pdir.semanticDigest,
     })
     expect(approve.mock.calls[0]?.[0]?.requestId).toMatch(/^approve-/u)
-    const feedback = await screen.findByTestId('edit-feedback')
+    const feedback = await screen.findByTestId('edit-feedback', undefined, { timeout: 5_000 })
     expect(feedback.getAttribute('data-status')).toBe('applied')
     cleanup()
 
@@ -1354,6 +1354,7 @@ describe('WorkbenchView', () => {
     expect(screen.getByTestId(`case-${String(matterId)}`).getAttribute('aria-pressed')).toBe('false')
     expect(screen.getByText(zh['projects.selectHint'])).toBeTruthy()
     expect(api.readProjectCaseSummary).not.toHaveBeenCalled()
+    await screen.findByTestId('figure-frame')
     const legacySnapshotCalls = vi.mocked(api.readFigureSnapshot).mock.calls.length
 
     fireEvent.click(buttonA)

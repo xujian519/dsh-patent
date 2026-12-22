@@ -251,6 +251,8 @@ describe('managed tool scope host wiring', () => {
         runId: 'run-managed',
       })
       const receipt = await scope.artifacts.putContentAddressed('figure_review', '{"version":1}')
+      const evidence = await scope.putOperationEvidence('drawing_artifact', '{"drawing":1}')
+      seen.evidence = evidence
       seen.loaded = await scope.artifacts.getArtifact(stored.ref)
       seen.listed = await scope.artifacts.listArtifacts()
       const object = await scope.putObject('managed-object')
@@ -267,7 +269,11 @@ describe('managed tool scope host wiring', () => {
     expect(writtenObject?.digest).toMatch(/^sha256:[0-9a-f]{64}$/)
     expect(writtenObject?.byteLength).toBe(14)
     expect(seen.candidate).toMatchObject({ status: 'recorded' })
-    expect(seen.artifactRefs).toHaveLength(2)
+    expect(seen.evidence).toMatchObject({
+      ref: expect.stringMatching(/^drawing_artifact@[0-9a-f]{64}$/),
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    })
+    expect(seen.artifactRefs).toHaveLength(3)
     const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
     expect(projection.candidates).toHaveLength(1)
     expect(projection.records.some(item => item.status === 'valid' && item.record.kind === 'case.candidate')).toBe(true)

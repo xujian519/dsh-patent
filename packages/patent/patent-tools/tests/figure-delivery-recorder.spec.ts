@@ -191,6 +191,26 @@ describe('figure delivery recorder', () => {
     expect(port.candidateCalls.at(-1)?.inputRefs).toHaveLength(3)
   })
 
+  it('defers candidate registration when an enclosing filing operation owns the candidate', async () => {
+    const port = createMemoryFigurePort()
+    const scope = port.scopeFor({ action: 'filing.formal' })
+    const recorder = createScopedFigureDeliveryRecorder(scope, { deferCandidate: true })
+    const source = artifact()
+    const manifestText = '{"version":1}\n'
+    const recorded = await recorder.record({
+      caseDir: '/unused',
+      artifact: source,
+      docxSha256: 'b'.repeat(64),
+      manifestText,
+    })
+    expect(port.candidateCalls).toHaveLength(0)
+    const stored = JSON.parse((await port.artifacts.getArtifact(recorded.artifactRef)).text) as DrawingArtifact
+    expect(stored.chain).toMatchObject({
+      docxSha256: 'b'.repeat(64),
+      deliveryManifestSha256: sha256Hex(manifestText),
+    })
+  })
+
   it('reports managed delivery write failures without touching the legacy directory', async () => {
     const port = createMemoryFigurePort()
     const scope = port.scopeFor()

@@ -2,6 +2,7 @@ import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import {
   PatentCaseProtocolError,
   type CasePackageReadOptions,
+  type Digest,
   type OperationContext,
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
@@ -60,11 +61,15 @@ export async function createCaseToolScope(
   const readOptions: CasePackageReadOptions = options.capabilities === undefined
     ? {}
     : { capabilities: [...options.capabilities] }
-  const assertCurrent = async (): Promise<void> => {
+  const readCurrentProjection = async () => {
     const projection = await service.readCaseProjection(options.workspaceRoot, context.matterId, readOptions)
     if (projection.restrictionGeneration !== context.restrictionGeneration) {
       throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，当前受管调用不能继续写入或读取旧代次内容')
     }
+    return projection
+  }
+  const assertCurrent = async (): Promise<void> => {
+    await readCurrentProjection()
   }
   const store = new ManagedScopedArtifactStore(
     service,
@@ -111,6 +116,13 @@ export async function createCaseToolScope(
       const bytes = typeof content === 'string' ? encoder.encode(content) : content
       const written = await writer.putCaseObject(context, options.workspaceRoot, bytes)
       return { digest: written.digest, byteLength: bytes.byteLength }
+    },
+    readValidations: async () => {
+      const projection = await readCurrentProjection()
+      return projection.records.flatMap(state =>
+        state.status === 'valid' && state.record.kind === 'case.validation'
+          ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
+          : [])
     },
     putValidation: write => store.putValidation(write),
     putOperationEvidence: (name, text) => store.putContentAddressedForOperation(name, text),

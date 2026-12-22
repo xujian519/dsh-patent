@@ -26,7 +26,7 @@ import { MANAGED_VERIFY_RESULT_SCHEMA, SECTION_TALLY_SCHEMA, VERIFY_RESULT_SCHEM
 const DESCRIPTION = [
   '把受控草案按本部署的申请文件模板体例成文为一件 CNIPA 专利申请文件（有附图时 5 节：说明书摘要 / 摘要附图 / 权利要求书 / 说明书 / 说明书附图；无附图发明省略摘要附图与说明书附图两节，为 3 节），并与成品一并给出体例实测与模板指纹。',
   '草案走 draft 参数（非受管调用必填），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：非受管调用传 content 会被参数校验以「missing required property draft」拒绝。',
-  '受管案件会话中的调用不传 draft：草案从绑定案件的已提交 patent.filing.draft 资源版本读取，默认使用唯一当前头，也可用 draft_resource_id 与 draft_revision_id 锁定已提交的历史版本。受管调用只生成 review 候选项，把 DOCX 与交付记录写入案件不可变对象并登记校验与候选；不接受内联 draft、formal、outputDir、delivery_pdf、figure_number 或 signing_receipt_ref，草案 figureFiles 必须引用 drawing_artifact@<64 位摘要>。',
+  '受管案件会话中的调用不传 draft：草案从绑定案件的已提交 patent.filing.draft 资源版本读取，默认使用唯一当前头，也可用 draft_resource_id 与 draft_revision_id 锁定已提交的历史版本。受管调用支持 review 与 formal：review 生成待确认稿候选项，formal 强制正式预检与附图证据并通过作用域校验 filing_review_ref、signing_receipt_ref 与交付记录；两者都把 DOCX 与交付记录写入案件不可变对象并登记校验与候选。受管调用不接受内联 draft、outputDir、delivery_pdf 或 figure_number，草案 figureFiles 必须引用 drawing_artifact@<64 位摘要>。',
   '正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。',
   '说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。',
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
@@ -309,6 +309,8 @@ const MANAGED_OUTPUT_SCHEMA = {
       additionalProperties: false,
       properties: {
         ...RESULT_COMMON_SCHEMA_PROPERTIES,
+        figureDeliveryRef: { type: 'string' },
+        figureDeliveryRefs: { type: 'array', items: { type: 'string' } },
         verification: { ...MANAGED_VERIFY_RESULT_SCHEMA, required: true },
       },
     },
@@ -365,7 +367,7 @@ type RenderableVerification = Pick<FilingVerifyResult, 'passed' | 'errors' | 'in
 
 type RenderableFilingResult = Omit<
   FilingBuildResult,
-  'docxPath' | 'deliveryManifestPath' | 'figureDeliveryRef' | 'figureDeliveryRefs' | 'figures' | 'verification'
+  'docxPath' | 'deliveryManifestPath' | 'figures' | 'verification'
 > & {
   readonly figures: readonly string[]
   readonly verification: RenderableVerification
@@ -452,6 +454,9 @@ export function renderBuildResult(value: FilingBuildResult): string {
  * @returns 多行候选摘要 + 交付档与共享成文报告字段。
  */
 function renderManagedBuildResult(value: ManagedFilingRenderValue): string {
+  const deliveryLines = value.result.figureDeliveryRefs === undefined
+    ? []
+    : [`附图交付引用：${value.result.figureDeliveryRefs.join('、')}`]
   const lines = [
     `受管成文候选：${value.candidate.candidateId}（${value.candidate.status}）`,
     `候选记录：${value.candidate.candidateRecordId}`,
@@ -459,7 +464,7 @@ function renderManagedBuildResult(value: ManagedFilingRenderValue): string {
     `成品对象：${value.docx.digest}（${String(value.docx.byteLength)} 字节，sha256 ${value.docx.sha256.slice(0, 16)}…）`,
     `交付记录对象：${value.manifest.digest}（${String(value.manifest.byteLength)} 字节，sha256 ${value.manifest.sha256.slice(0, 16)}…）`,
     deliveryProfileLine(value.result.deliveryProfile),
-    ...renderResultBodyLines(value.result, [], []),
+    ...renderResultBodyLines(value.result, deliveryLines, []),
   ]
   return lines.join('\n')
 }
@@ -562,11 +567,11 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       deliveryProfile: {
         type: 'string',
         enum: ['review', 'formal'] as const,
-        description: '交付档：缺省 review（待确认稿，非提交件）；formal 需要 draft、caseId、filing_review_ref 与 signing_receipt_ref，并通过严格预检、质量审核与摘要附图纸面字号下限。受管成文当前只支持 review',
+        description: '交付档：缺省 review（待确认稿，非提交件）；formal 需要 filing_review_ref 与 signing_receipt_ref（非受管还要求 draft 与 caseId），并通过严格预检、质量审核与摘要附图纸面字号下限',
       },
       signing_receipt_ref: {
         type: 'string',
-        description: 'formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填',
+        description: 'formal 签认 receipt 引用 `figure_review@<64 位摘要>`（record_figure_review scope=filing-formal 签发）；formal 必填，受管 formal 经作用域审批提供方校验',
       },
       caseId: {
         type: 'string',
@@ -627,15 +632,17 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
             'invalid_tool_input',
           )
         }
-        if (args.deliveryProfile === 'formal') {
-          throw new PatentFilingError('受管成文当前只支持 deliveryProfile=review，formal 档尚未接入受管案件流程', 'invalid_tool_input')
-        }
         if (args.outputDir !== undefined
           || args.delivery_pdf !== undefined
-          || args.figure_number !== undefined
-          || args.signing_receipt_ref !== undefined) {
+          || args.figure_number !== undefined) {
           throw new PatentFilingError(
-            '受管成文不支持 outputDir、delivery_pdf、figure_number 或 signing_receipt_ref：成品写入受管案件对象存储',
+            '受管成文不支持 outputDir、delivery_pdf 或 figure_number：成品写入受管案件对象存储',
+            'invalid_tool_input',
+          )
+        }
+        if (args.deliveryProfile !== 'formal' && args.signing_receipt_ref !== undefined) {
+          throw new PatentFilingError(
+            'review 受管成文不接受 signing_receipt_ref；正式签认仅用于 formal',
             'invalid_tool_input',
           )
         }
@@ -648,9 +655,11 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
           managed.scope,
           {
             outputName: args.outputName,
+            ...(args.deliveryProfile === undefined ? {} : { deliveryProfile: args.deliveryProfile }),
             ...(args.acceptance_ref === undefined ? {} : { acceptanceRef: args.acceptance_ref }),
             ...(args.captionInImage === undefined ? {} : { captionInImage: args.captionInImage }),
             ...(args.filing_review_ref === undefined ? {} : { filingReviewRef: args.filing_review_ref }),
+            ...(args.signing_receipt_ref === undefined ? {} : { signingReceiptRef: args.signing_receipt_ref }),
           },
           reviewOptions,
           cwd,

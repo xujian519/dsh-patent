@@ -172,6 +172,9 @@ export function createMemoryFigurePort(
             byteLength: bytes.byteLength,
           }
         },
+        async readValidations() {
+          return []
+        },
         async putValidation(write) {
           validationCalls.push(write)
           return {

@@ -401,6 +401,10 @@ describe('managed patent-case tool scope', () => {
       conditions: ['awaiting review'],
     })
     expect(explicit.validationId).toBe('validation_11111111111111111111111111111111')
+    const validations = await scope.readValidations()
+    expect(validations).toHaveLength(2)
+    expect(validations.find(item => item.recordId === first.recordId)?.body)
+      .toMatchObject({ validationId: first.validationId, outcome: 'passed' })
     const registration = await scope.registerCandidate({
       inputRefs: ['claims.md'],
       requiredValidations: [{
@@ -860,6 +864,7 @@ describe('managed patent-case tool scope', () => {
       conditions: [],
     })).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
     await expect(scope.readRevision(resourceA, revisionId)).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+    await expect(scope.readValidations()).rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
   })
 
   it('isolates concurrent scopes for different matters and never reads another case', async () => {

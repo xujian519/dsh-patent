@@ -137,13 +137,16 @@ export function createFigureDeliveryRecorder(): FigureDeliveryRecorder {
 
 /**
  * Create a delivery recorder bound to one managed case operation. The recorder
- * writes the updated drawing artifact through the scoped port and registers one
- * candidate; no legacy artifact directory or index is touched.
+ * writes the updated drawing artifact through the scoped port; standalone calls
+ * register one candidate, while an enclosing filing operation defers candidate
+ * registration so its final candidate covers the delivery artifact and outputs.
  * @param scope - Operation-scoped artifact and candidate port.
+ * @param options - Candidate registration mode for the updated drawing artifact.
  * @returns Recorder using the same delivery-chain rules as the legacy recorder.
  */
 export function createScopedFigureDeliveryRecorder(
   scope: Pick<CaseToolScope, 'artifacts' | 'registerCandidate'>,
+  options: { readonly deferCandidate?: boolean } = {},
 ): FigureDeliveryRecorder {
   return {
     preview(request: FigureDeliveryRecordRequest): FigureDeliveryRecord {
@@ -153,14 +156,16 @@ export function createScopedFigureDeliveryRecorder(
       const { artifact, record } = deliveredArtifact(request)
       try {
         await scope.artifacts.putContentAddressed('drawing_artifact', canonicalJson(artifact))
-        await scope.registerCandidate({
-          inputRefs: [
-            artifactRef(request.artifact),
-            request.docxSha256,
-            sha256Hex(request.manifestText),
-            ...(request.pdfSha256 === undefined ? [] : [request.pdfSha256]),
-          ],
-        })
+        if (options.deferCandidate !== true) {
+          await scope.registerCandidate({
+            inputRefs: [
+              artifactRef(request.artifact),
+              request.docxSha256,
+              sha256Hex(request.manifestText),
+              ...(request.pdfSha256 === undefined ? [] : [request.pdfSha256]),
+            ],
+          })
+        }
       } catch (error) {
         throw new FigureCapabilityError(
           'artifact-unreadable',
@@ -197,7 +202,7 @@ export function createScopedFigureCapabilityProviders(
     }),
     artifacts,
     approvals,
-    deliveries: createScopedFigureDeliveryRecorder(scope),
+    deliveries: createScopedFigureDeliveryRecorder(scope, { deferCandidate: true }),
     caseChecks: {
       async verify(request) {
         const acceptance = request.acceptance

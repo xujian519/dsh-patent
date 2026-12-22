@@ -158,6 +158,10 @@ export async function resolveManagedToolAccess(
       await ensureCurrent()
       return scope.readRevision(resourceId, revisionId)
     },
+    async readValidations() {
+      await ensureCurrent()
+      return scope.readValidations()
+    },
     async putObject(content) {
       await ensureCurrent()
       return scope.putObject(content)

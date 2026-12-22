@@ -1,8 +1,11 @@
 /**
- * Managed review filing composition over an operation-scoped patent case.
+ * Managed review and formal filing composition over an operation-scoped patent case.
  * The draft is read from the exact base revision, figure sources come from
  * managed artifacts and case objects, and generated outputs are stored as
- * immutable objects before a validated candidate is registered.
+ * immutable objects before a validated candidate is registered. Formal calls
+ * force strict evidence and preflight gates, verify filing-review and signing
+ * receipts through scoped providers, record figure deliveries, and bind every
+ * input, version, and restriction generation into a joint validation.
  * @module @deepseek-ai/dsh-patent-filing/filing/managed-review
  */
 
@@ -12,18 +15,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import {
+  FigureCapabilityError,
   isJsonRecord,
   parseDrawingArtifactJson,
   parseLegacyArtifactJson,
   readDrawingArtifactVersion,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  FilingReviewReport,
   FigureCapabilityProviders,
   SpecDraft,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { PatentFilingError } from '../types.ts'
 import type {
+  DeliveryProfile,
   FilingBuildResult,
   FilingContent,
   FilingVerifyResult,
@@ -33,14 +39,17 @@ import type {
 import { resolveContentHygienePolicy } from './content-hygiene.ts'
 import { composeFiling, filingOutputStem } from './engine.ts'
 import {
+  assertFormalFilingReview,
   filingDraftDigestForReview,
   pendingBibliographicFields,
   resolveFilingPreflightForDraft,
   verifyFilingReviewWithProvider,
+  verifyFormalSigningReceiptWithProvider,
 } from './engine-support.ts'
+import type { FilingPreflightRunResult } from './engine-support.ts'
 import type { ComposeFilingOptions, ComposedFiling } from './engine.ts'
 import { resolveFigureEvidenceWithProviders } from './figure-evidence.ts'
-import type { FigureEvidenceOutcome } from './figure-evidence.ts'
+import type { FigureEvidenceBinding, FigureEvidenceOutcome } from './figure-evidence.ts'
 import {
   isManagedFilingFigureRef,
   parseManagedFilingDraft,
@@ -132,29 +141,40 @@ export const MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT: CandidateValidationRe
   ruleVersion: 'rules-1',
 })
 
-/** Request to compose one review filing from the operation's exact draft revision. */
+/** Professional joint-validation requirement recorded by the managed formal composer. */
+export const MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT: CandidateValidationRequirement = Object.freeze({
+  capability: 'patent.filing.joint',
+  implementationVersion: '1.0.0',
+  ruleVersion: 'rules-1',
+})
+
+/** Request to compose one managed filing from the operation's exact draft revision. */
 export interface ManagedFilingReviewRequest {
-  /** Output filename stem without the review marker. */
+  /** Output filename stem without the delivery-profile marker. */
   readonly outputName: string
+  /** Delivery profile; defaults to `review`. */
+  readonly deliveryProfile?: DeliveryProfile
   /** Case-level acceptance reference used for figure evidence checks. */
   readonly acceptanceRef?: string
   /** Per-figure caption declarations aligned with draft figures. */
   readonly captionInImage?: readonly boolean[]
   /** Filing review receipt reference bound to the calculated draft digest. */
   readonly filingReviewRef?: string
+  /** Formal signing receipt reference bound to the calculated draft digest. */
+  readonly signingReceiptRef?: string
 }
 
 /** Engine options plus the scoped figure capabilities supplied by the host. */
 export interface ManagedFilingReviewOptions extends ComposeFilingOptions {
   /** Figure capability providers bound to the same managed operation scope. */
   readonly figureCapabilities: FigureCapabilityProviders
-  /** Figure evidence gate applied before composition. */
+  /** Figure evidence gate for review; formal always uses `error`. */
   readonly figureEvidenceGate?: FigureEvidenceGate
-  /** Filing preflight gate applied before composition. */
+  /** Filing preflight gate for review; formal always uses `error`. */
   readonly filingPreflightGate?: FilingPreflightGate
 }
 
-/** Managed object identity produced by one review composition. */
+/** Managed object identity produced by one managed composition. */
 export interface ManagedFilingReviewObject {
   /** Content digest stored in the case object layer. */
   readonly digest: ManagedFilingDigest
@@ -162,20 +182,20 @@ export interface ManagedFilingReviewObject {
   readonly byteLength: number
 }
 
-/** Output summary returned by {@link composeManagedFilingReview}. */
+/** Output summary returned by {@link composeManagedFilingReview} for review or formal composition. */
 export interface ManagedFilingReviewResult {
   /** Recorded or replayed immutable candidate identity. */
   readonly candidate: ManagedFilingCandidateRegistration
   /** Validation record bound to the exact draft revision and output digests. */
   readonly validation: ManagedFilingValidationRecord
-  /** Stored review DOCX object and its exact digest. */
+  /** Stored DOCX object and its exact digest. */
   readonly docx: ManagedFilingReviewObject & { readonly sha256: string }
   /** Stored serialized delivery manifest object and its digest. */
   readonly manifest: ManagedFilingReviewObject & { readonly sha256: string }
   /** Build result fields with staged paths replaced by managed references. */
   readonly result: Omit<
     FilingBuildResult,
-    'docxPath' | 'deliveryManifestPath' | 'figureDeliveryRef' | 'figureDeliveryRefs' | 'figures' | 'verification'
+    'docxPath' | 'deliveryManifestPath' | 'figures' | 'verification'
   > & {
     readonly figures: readonly string[]
     readonly verification: Omit<FilingVerifyResult, 'docxPath'>
@@ -272,13 +292,249 @@ function missingAcceptanceMessage(): string {
   return '有附图时正式成文必须给出案件级 acceptance_ref：请先 verify_patent_figure 写验收、record_figure_review 签发审批，再成文'
 }
 
+interface ManagedRevisionBase {
+  readonly resourceId: ManagedFilingResourceId
+  readonly revisionId: ManagedFilingRevisionId
+  readonly snapshotDigest: ManagedFilingDigest
+}
+
+interface ManagedValidationParts {
+  readonly write: ManagedFilingValidationWrite
+  readonly inputRefs: readonly string[]
+  readonly requirement: CandidateValidationRequirement
+}
+
+function requireFormalRefs(request: ManagedFilingReviewRequest): {
+  readonly filingReviewRef: string
+  readonly signingReceiptRef: string
+} {
+  if (request.filingReviewRef === undefined) {
+    throw new PatentFilingError(
+      'formal 受管成文必须提供 filing_review_ref（patent_filing_review_v1 生成的审核 receipt）',
+      'invalid_tool_input',
+    )
+  }
+  if (request.signingReceiptRef === undefined) {
+    throw new PatentFilingError(
+      'formal 受管成文必须提供 signing_receipt_ref（record_figure_review scope=filing-formal 签发）',
+      'invalid_tool_input',
+    )
+  }
+  return {
+    filingReviewRef: request.filingReviewRef,
+    signingReceiptRef: request.signingReceiptRef,
+  }
+}
+
+async function resolveManagedEvidence(
+  content: FilingContent,
+  request: ManagedFilingReviewRequest,
+  profile: DeliveryProfile,
+  options: ManagedFilingReviewOptions,
+  signal: AbortSignal,
+): Promise<FigureEvidenceOutcome> {
+  const figureGate: FigureEvidenceGate = profile === 'formal' ? 'error' : options.figureEvidenceGate ?? 'error'
+  if (figureGate === 'off' || content.figures.length === 0) return { warnings: [] }
+  if (request.acceptanceRef === undefined) {
+    if (figureGate === 'error') {
+      throw new PatentFilingError(missingAcceptanceMessage(), 'figure_evidence_rejected')
+    }
+    return { warnings: [missingAcceptanceMessage()] }
+  }
+  return resolveFigureEvidenceWithProviders({
+    figures: content.figures,
+    acceptanceRef: request.acceptanceRef,
+    gate: figureGate,
+    caseDir: '',
+    providers: options.figureCapabilities,
+    signal,
+  })
+}
+
+async function resolveManagedPreflight(
+  draft: SpecDraft,
+  content: FilingContent,
+  evidence: FigureEvidenceOutcome,
+  options: ManagedFilingReviewOptions,
+  profile: DeliveryProfile,
+): Promise<FilingPreflightRunResult> {
+  const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : options.filingPreflightGate ?? 'warning'
+  const acceptanceRecord = evidence.acceptance?.figures[0]
+  const acceptanceApplicationType = acceptanceRecord?.applicationType
+    ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
+  return resolveFilingPreflightForDraft({
+    draft,
+    figureCount: content.figures.length,
+    bindings: (evidence.bindings ?? []).map(binding => ({
+      figureNumber: binding.artifact.figureNumber,
+      artifactRef: binding.artifactRef,
+      artifactDigest: binding.artifact.digests.artifactDigest,
+    })),
+    ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
+    gate: preflightGate,
+    provider: options.figureCapabilities.filingPreflight,
+  })
+}
+
+async function verifyManagedReferences(input: {
+  readonly scope: ManagedFilingScope
+  readonly request: ManagedFilingReviewRequest
+  readonly options: ManagedFilingReviewOptions
+  readonly draftDigest: string
+  readonly formalRefs: ReturnType<typeof requireFormalRefs> | undefined
+}): Promise<{
+  readonly filingReview?: FilingReviewReport
+  readonly signingReceiptRef?: string
+}> {
+  const { scope, request, options, draftDigest, formalRefs } = input
+  if (formalRefs !== undefined) {
+    const filingReview = await verifyFilingReviewWithProvider({
+      provider: options.figureCapabilities.filingReview,
+      caseDir: '',
+      caseId: String(scope.matterId),
+      receiptRef: formalRefs.filingReviewRef,
+      draftDigest,
+    })
+    assertFormalFilingReview(filingReview)
+    const signingReceiptRef = await verifyFormalSigningReceiptWithProvider({
+      provider: options.figureCapabilities.approvals,
+      caseDir: '',
+      caseId: String(scope.matterId),
+      receiptRef: formalRefs.signingReceiptRef,
+      draftDigest,
+    })
+    return { filingReview, signingReceiptRef }
+  }
+  if (request.filingReviewRef === undefined) return {}
+  return {
+    filingReview: await verifyFilingReviewWithProvider({
+      provider: options.figureCapabilities.filingReview,
+      caseDir: '',
+      caseId: String(scope.matterId),
+      receiptRef: request.filingReviewRef,
+      draftDigest,
+    }),
+  }
+}
+
+async function recordManagedDeliveries(
+  options: ManagedFilingReviewOptions,
+  bindings: readonly FigureEvidenceBinding[],
+  docxSha256: string,
+  manifestText: string,
+): Promise<readonly string[]> {
+  if (bindings.length === 0) return []
+  const deliveries = options.figureCapabilities.deliveries
+  if (deliveries === undefined) {
+    throw new PatentFilingError(
+      'formal 受管成文需要交付记录器来输出内容寻址交付引用；部署未接线 patentFigureCapabilities.deliveries。',
+      'setup_required',
+    )
+  }
+  const refs: string[] = []
+  try {
+    for (const binding of bindings) {
+      const recorded = await deliveries.record({
+        caseDir: '',
+        artifact: binding.artifact,
+        docxSha256,
+        manifestText,
+      })
+      refs.push(recorded.artifactRef)
+    }
+  } catch (error) {
+    throw new PatentFilingError(
+      `受管交付引用写入失败：${messageOf(error)}`,
+      error instanceof FigureCapabilityError ? error.code : 'filing_delivery_manifest_write_failed',
+      { cause: error },
+    )
+  }
+  return refs
+}
+
+function buildReviewValidation(input: {
+  readonly baseRef: ManagedRevisionBase
+  readonly stagedRefs: readonly string[]
+  readonly request: ManagedFilingReviewRequest
+  readonly outputDigests: readonly ManagedFilingDigest[]
+}): ManagedValidationParts {
+  const { baseRef, stagedRefs, request, outputDigests } = input
+  const inputRefs = [
+    `filing-draft:${baseRef.resourceId}@${baseRef.revisionId}:${baseRef.snapshotDigest}`,
+    ...stagedRefs,
+    ...(request.acceptanceRef === undefined ? [] : [`figure-acceptance:${request.acceptanceRef}`]),
+    ...(request.filingReviewRef === undefined ? [] : [`filing-review:${request.filingReviewRef}`]),
+  ]
+  return {
+    inputRefs,
+    requirement: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT,
+    write: {
+      capability: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.capability,
+      implementationVersion: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.implementationVersion,
+      ruleVersion: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.ruleVersion,
+      inputRefs,
+      outputDigests,
+      outcome: 'passed',
+      conditions: [],
+      integration: {
+        mode: 'independent',
+        revisionRefs: [{ ...baseRef }],
+      },
+    },
+  }
+}
+
+function buildFormalValidation(input: {
+  readonly baseRef: ManagedRevisionBase
+  readonly draftDigest: string
+  readonly stagedRefs: readonly string[]
+  readonly request: ManagedFilingReviewRequest
+  readonly formalRefs: NonNullable<ReturnType<typeof requireFormalRefs>>
+  readonly deliveryRefs: readonly string[]
+  readonly outputDigests: readonly ManagedFilingDigest[]
+}): ManagedValidationParts {
+  const { baseRef, draftDigest, stagedRefs, request, formalRefs, deliveryRefs, outputDigests } = input
+  const inputRefs = [
+    'filing-profile:formal',
+    `filing-draft:${baseRef.resourceId}@${baseRef.revisionId}:${baseRef.snapshotDigest}`,
+    `filing-draft-projection:${draftDigest}`,
+    `filing-preflight-inputs:${draftDigest}`,
+    ...stagedRefs,
+    ...(request.acceptanceRef === undefined ? [] : [`figure-acceptance:${request.acceptanceRef}`]),
+    `filing-review:${formalRefs.filingReviewRef}`,
+    `signing-receipt:${formalRefs.signingReceiptRef}`,
+    ...deliveryRefs.map(ref => `figure-delivery:${ref}`),
+  ]
+  return {
+    inputRefs,
+    requirement: MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT,
+    write: {
+      capability: MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.capability,
+      implementationVersion: MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.implementationVersion,
+      ruleVersion: MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.ruleVersion,
+      inputRefs,
+      outputDigests,
+      outcome: 'passed',
+      conditions: [],
+      integration: {
+        mode: 'joint',
+        revisionRefs: [{ ...baseRef }],
+      },
+    },
+  }
+}
+
 /**
- * Compose one managed review filing candidate from an exact draft revision.
+ * Compose one managed review or formal filing candidate from an exact draft revision.
  * The draft bytes are read only through `scope.readRevision`; figure sources
  * are materialized from managed artifacts and case objects, and every output
  * object is stored before the candidate and its validation record are registered.
+ * Formal composition requires review and signing receipt references, forces the
+ * error evidence and preflight gates, records figure deliveries through the
+ * scoped recorder, and writes joint validation evidence; any bound input, rule,
+ * implementation, or restriction change makes that validation stale.
  * @param scope - Per-call managed case operation scope.
- * @param request - Output name, acceptance reference, captions, and optional review receipt.
+ * @param request - Output name, delivery profile, acceptance reference, captions, and receipt references.
  * @param options - Engine configuration and scoped figure capability providers.
  * @param cwd - Working directory for engine subprocesses.
  * @param signal - Caller cancellation checked before durable writes.
@@ -292,6 +548,11 @@ export async function composeManagedFilingReview(
   signal: AbortSignal,
 ): Promise<ManagedFilingReviewResult> {
   signal.throwIfAborted()
+  const profile: DeliveryProfile = request.deliveryProfile ?? 'review'
+  if (profile === 'review' && request.signingReceiptRef !== undefined) {
+    throw new PatentFilingError('review 受管成文不接受 signing_receipt_ref；正式签认仅用于 formal', 'invalid_tool_input')
+  }
+  const formalRefs = profile === 'formal' ? requireFormalRefs(request) : undefined
   const [base] = scope.baseRevisions
   if (scope.baseRevisions.length !== 1 || base === undefined || base.revisionId === null) {
     throw new PatentFilingError(
@@ -300,6 +561,11 @@ export async function composeManagedFilingReview(
     )
   }
   const revision = await scope.readRevision(base.resourceId, base.revisionId)
+  const baseRef: ManagedRevisionBase = {
+    resourceId: base.resourceId,
+    revisionId: base.revisionId,
+    snapshotDigest: revision.snapshotDigest,
+  }
   signal.throwIfAborted()
   const draft = parseManagedFilingDraft(revision.bytes)
   const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
@@ -310,65 +576,25 @@ export async function composeManagedFilingReview(
     const staged = await materializeManagedFigures(scope, draft, figureDir, signal)
     const stagedDraft: SpecDraft = { ...draft, figureFiles: [...staged.paths] }
     const content: FilingContent = contentFromDraft(stagedDraft)
-    const figureGate: FigureEvidenceGate = options.figureEvidenceGate ?? 'error'
-    let evidence: FigureEvidenceOutcome
-    if (figureGate === 'off' || content.figures.length === 0) {
-      evidence = { warnings: [] }
-    } else if (request.acceptanceRef === undefined) {
-      if (figureGate === 'error') {
-        throw new PatentFilingError(missingAcceptanceMessage(), 'figure_evidence_rejected')
-      }
-      evidence = { warnings: [missingAcceptanceMessage()] }
-    } else {
-      evidence = await resolveFigureEvidenceWithProviders({
-        figures: content.figures,
-        acceptanceRef: request.acceptanceRef,
-        gate: figureGate,
-        caseDir: '',
-        providers: options.figureCapabilities,
-        signal,
-      })
-    }
-    const preflightGate: FilingPreflightGate = options.filingPreflightGate ?? 'warning'
-    const acceptanceRecord = evidence.acceptance?.figures[0]
-    const acceptanceApplicationType = acceptanceRecord?.applicationType
-      ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
-    const preflight = await resolveFilingPreflightForDraft({
-      draft,
-      figureCount: content.figures.length,
-      bindings: (evidence.bindings ?? []).map(binding => ({
-        figureNumber: binding.artifact.figureNumber,
-        artifactRef: binding.artifactRef,
-        artifactDigest: binding.artifact.digests.artifactDigest,
-      })),
-      ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
-      gate: preflightGate,
-      provider: options.figureCapabilities.filingPreflight,
-    })
+    const evidence = await resolveManagedEvidence(content, request, profile, options, signal)
+    const preflight = await resolveManagedPreflight(draft, content, evidence, options, profile)
     const draftDigest = filingDraftDigestForReview(draft, preflight.inputs, request.acceptanceRef)
-    const filingReview = request.filingReviewRef === undefined
-      ? undefined
-      : await verifyFilingReviewWithProvider({
-        provider: options.figureCapabilities.filingReview,
-        caseDir: '',
-        caseId: String(scope.matterId),
-        receiptRef: request.filingReviewRef,
-        draftDigest,
-      })
+    const references = await verifyManagedReferences({ scope, request, options, draftDigest, formalRefs })
     const pendingBibliographic = pendingBibliographicFields(draft, policy.policy)
-    const outputStem = filingOutputStem(request.outputName, 'review')
+    const outputStem = filingOutputStem(request.outputName, profile, draftDigest)
     const stageDir = join(work, 'stage')
     const composed: ComposedFiling = await composeFiling({
       content,
-      deliveryProfile: 'review',
+      deliveryProfile: profile,
       outputStem,
       stageDir,
       draft,
       ...(request.captionInImage === undefined ? {} : { captionInImage: request.captionInImage }),
       evidence,
       draftDigest,
-      ...(filingReview === undefined ? {} : { filingReview }),
+      ...(references.filingReview === undefined ? {} : { filingReview: references.filingReview }),
       ...(request.filingReviewRef === undefined ? {} : { filingReviewRef: request.filingReviewRef }),
+      ...(references.signingReceiptRef === undefined ? {} : { signingReceiptRef: references.signingReceiptRef }),
       pendingBibliographic,
       ...(preflight.summary === undefined ? {} : { preflight: preflight.summary }),
       preflightWarnings: preflight.warnings,
@@ -377,37 +603,29 @@ export async function composeManagedFilingReview(
     const docxBytes = await readFile(composed.stagedDocxPath)
     const manifestBytes = encoder.encode(composed.manifestText)
     signal.throwIfAborted()
+    const bindings = evidence.bindings ?? []
+    const deliveryRefs = profile === 'formal'
+      ? await recordManagedDeliveries(options, bindings, composed.stagedDelivery.docxSha256, composed.manifestText)
+      : []
     const docxObject = await scope.putObject(docxBytes)
     const manifestObject = await scope.putObject(manifestBytes)
-    const inputRefs = [
-      `filing-draft:${base.resourceId}@${base.revisionId}:${revision.snapshotDigest}`,
-      ...staged.refs,
-      ...(request.acceptanceRef === undefined ? [] : [`figure-acceptance:${request.acceptanceRef}`]),
-      ...(request.filingReviewRef === undefined ? [] : [`filing-review:${request.filingReviewRef}`]),
-    ]
     const outputDigests: readonly ManagedFilingDigest[] = [docxObject.digest, manifestObject.digest]
-    const validationInput: ManagedFilingValidationWrite = {
-      capability: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.capability,
-      implementationVersion: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.implementationVersion,
-      ruleVersion: MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT.ruleVersion,
-      inputRefs,
-      outputDigests,
-      outcome: 'passed',
-      conditions: [],
-      integration: {
-        mode: 'independent',
-        revisionRefs: [{
-          resourceId: base.resourceId,
-          revisionId: base.revisionId,
-          snapshotDigest: revision.snapshotDigest,
-        }],
-      },
-    }
-    const validation = await scope.putValidation(validationInput)
+    const validationParts = formalRefs === undefined
+      ? buildReviewValidation({ baseRef, stagedRefs: staged.refs, request, outputDigests })
+      : buildFormalValidation({
+        baseRef,
+        draftDigest,
+        stagedRefs: staged.refs,
+        request,
+        formalRefs,
+        deliveryRefs,
+        outputDigests,
+      })
+    const validation = await scope.putValidation(validationParts.write)
     const candidate = await scope.registerCandidate({
       artifactDigests: outputDigests,
-      inputRefs,
-      requiredValidations: [MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT],
+      inputRefs: validationParts.inputRefs,
+      requiredValidations: [validationParts.requirement],
     })
     const { docxPath: _stagedDocxPath, ...verification } = composed.result.verification
     return {
@@ -427,6 +645,12 @@ export async function composeManagedFilingReview(
         ...composed.result,
         figures: [...draft.figureFiles],
         verification,
+        ...(deliveryRefs.length === 0
+          ? {}
+          : {
+            figureDeliveryRef: deliveryRefs[0] as string,
+            figureDeliveryRefs: [...deliveryRefs],
+          }),
       },
     }
   } finally {

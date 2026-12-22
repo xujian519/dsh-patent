@@ -78,6 +78,7 @@ export type {
 export type { FigureEvidenceBinding, FigureEvidenceOutcome, FigureEvidenceRequest } from './filing/figure-evidence.ts'
 export * from './filing/fromDraft.ts'
 export {
+  MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT,
   MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT,
   composeManagedFilingReview,
 } from './filing/managed-review.ts'

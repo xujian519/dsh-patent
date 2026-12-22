@@ -107,6 +107,21 @@ describe('scoped figure capability providers', () => {
     expect(preflight?.missing?.[0]?.reason).toContain('legacy v1')
   })
 
+  it('defers delivery candidate registration for an enclosing managed filing operation', async () => {
+    const { port, scope, artifact } = await seed()
+    const providers = createScopedFigureCapabilityProviders(scope, { trustedIssuers: ['host'] })
+    if (providers.deliveries === undefined) throw new Error('deliveries provider missing')
+    const recorded = await providers.deliveries.record({
+      caseDir: '/nonexistent-legacy-case',
+      artifact,
+      docxSha256: 'd'.repeat(64),
+      manifestText: '{"version":1}\n',
+    })
+    expect(port.candidateCalls).toHaveLength(0)
+    const stored = await scope.artifacts.getArtifact(recorded.artifactRef)
+    expect(stored.text).toContain('"docxSha256":"' + 'd'.repeat(64) + '"')
+  })
+
   it('reports an unreadable managed legacy input without reading from caseDir', async () => {
     const { port, scope, artifact, acceptance } = await seed()
     for (const key of [...port.objectBytes.keys()]) port.objectBytes.delete(key)

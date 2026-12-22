@@ -9,12 +9,13 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package connects professional patent workflow code to the managed patent-case layer. It supplies a per-call `CaseToolScope`, a path-free `ScopedArtifactStore` backed by immutable case objects and domain metadata records, host-controlled raw object writes, professional validation records, candidate registration tied to an unforgeable `OperationContext`, and exact object reads through `ctx.patentCase`. It is a pure library and registers no Cordis service, tool, or model-visible text.
+This package connects professional patent workflow code to the managed patent-case layer. It supplies a per-call `CaseToolScope`, a path-free `ScopedArtifactStore` backed by immutable case objects and domain metadata records, host-controlled raw object writes, professional validation records with input-bound joint-validation helpers, candidate registration tied to an unforgeable `OperationContext`, and exact object reads through `ctx.patentCase`. It is a pure library and registers no Cordis service, tool, or model-visible text.
 
 ## Table of Contents
 
 - [Package surface](#package-surface)
 - [Managed artifact storage](#managed-artifact-storage)
+- [Joint validation](#joint-validation)
 - [Candidate registration](#candidate-registration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -22,7 +23,7 @@ This package connects professional patent workflow code to the managed patent-ca
 <a id="package-surface"></a>
 ## Package surface
 
-`createCaseToolScope(service, options)` is the main entry point. `service` is `ctx.patentCase` accessed at the host call site so the captured caller identity applies. `options` requires either an `operation` (`OperationStartRequest`, passed to `beginOperation`) or an already-minted `context` (`OperationContext`, validated through `readOperationResult`), plus the authorized `workspaceRoot` and host `producer` identity (`id`, `version`, `actorName`). It returns a per-call `CaseToolScope` with the operation context, matter/project metadata, a `ScopedArtifactStore`, `artifactRefs`, `readObject(digest)`, `readRevision(resourceId, revisionId)`, `putObject(content)`, `putValidation(write)`, `putOperationEvidence(name, text)`, and `registerCandidate(options?)`. `putObject` stores exact immutable bytes and returns their `sha256:` digest and byte length without exposing record-writing methods. `putValidation` records a `case.validation` bound to the operation's restriction generation and returns its immutable record identity, validation id, and restriction generation. `readRevision` returns exact committed revision bytes and metadata only for a revision declared in the operation's base revisions; undeclared pairs fail with `RECORD_INVALID` before reading. No current case is stored in process-global state; concurrent cases use independent scopes.
+`createCaseToolScope(service, options)` is the main entry point. `service` is `ctx.patentCase` accessed at the host call site so the captured caller identity applies. `options` requires either an `operation` (`OperationStartRequest`, passed to `beginOperation`) or an already-minted `context` (`OperationContext`, validated through `readOperationResult`), plus the authorized `workspaceRoot` and host `producer` identity (`id`, `version`, `actorName`). It returns a per-call `CaseToolScope` with the operation context, matter/project metadata, a `ScopedArtifactStore`, `artifactRefs`, `readObject(digest)`, `readRevision(resourceId, revisionId)`, `putObject(content)`, `putValidation(write)`, `readValidations()`, `putOperationEvidence(name, text)`, and `registerCandidate(options?)`. `putObject` stores exact immutable bytes and returns their `sha256:` digest and byte length without exposing record-writing methods. `putValidation` records a `case.validation` bound to the operation's restriction generation and returns its immutable record identity, validation id, and restriction generation. `readRevision` returns exact committed revision bytes and metadata only for a revision declared in the operation's base revisions; undeclared pairs fail with `RECORD_INVALID` before reading. `readValidations()` returns every currently valid `case.validation` record in the matter projection and fails with `RESTRICTION_CHANGED` when the restriction generation moved. No current case is stored in process-global state; concurrent cases use independent scopes.
 
 Scope creation rejects empty workspace or producer fields with `RECORD_INVALID`, rejects non-operation context values or contexts minted by another service instance with `AUTHORIZATION_DENIED`, and inherits the case service's trusted `ctx.invocation` authorization for every read and write. `capabilities` are passed through to projection and record reads.
 
@@ -39,6 +40,11 @@ Raw `putObject(content)` writes are used for geometry, SVG, and other revision s
 
 A validation write accepts a capability, implementation and rule versions, input refs, output digests, outcome, conditions, and optional integration revision refs. Omitting `validationId` derives it from the operation and validation content; the case writer checks the id under the matter write lock, so repeating the same id with identical content returns the recorded result while a different record under the same id fails with `RECORD_INVALID`. Integration revision refs must match declared operation base revisions and their committed snapshot digests; missing or mismatched bindings fail with `RECORD_INVALID` before writing.
 
+
+<a id="joint-validation"></a>
+## Joint validation
+
+`createJointValidationBody`, `createJointValidationWrite`, `putJointValidation`, `jointValidationStaleReasons`, and `queryJointValidations` bind one `joint` validation to exact input refs, resource revision refs with committed snapshot digests, capability implementation and rule versions, restriction generation, output digests, outcome, and conditions. A passed validation cannot retain conditions; bindings require at least one input ref and one resource revision, with duplicate or malformed refs, digests, versions, or restriction generations rejected as `RECORD_INVALID`. `putJointValidation` rejects a binding whose restriction generation differs from the active scope with `RESTRICTION_CHANGED` and records the result through `putValidation`; `queryJointValidations` reads valid case validations from the current projection and classifies matching-capability records into current and stale results. Any capability, implementation version, rule version, input ref, revision ref, integration mode, restriction generation, expected output digest, outcome, or condition change makes the stored record stale; unrelated capabilities are ignored.
 
 <a id="candidate-registration"></a>
 ## Candidate registration

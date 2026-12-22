@@ -9,12 +9,13 @@ kind: "package-reference"
 
 ## 概述
 
-本包把专业专利工作流代码接入受管公共案件层。它提供逐调用 `CaseToolScope`、以不可变案件对象和领域元数据记录为后端的无路径 `ScopedArtifactStore`、由宿主控制的原始对象写入、专业校验记录、绑定不可伪造 `OperationContext` 的候选登记，以及通过 `ctx.patentCase` 完成的精确对象读取。本包是纯库，不注册 Cordis 服务、工具或模型可见文本。
+本包把专业专利工作流代码接入受管公共案件层。它提供逐调用 `CaseToolScope`、以不可变案件对象和领域元数据记录为后端的无路径 `ScopedArtifactStore`、由宿主控制的原始对象写入、带输入绑定联合校验辅助的专业校验记录、绑定不可伪造 `OperationContext` 的候选登记，以及通过 `ctx.patentCase` 完成的精确对象读取。本包是纯库，不注册 Cordis 服务、工具或模型可见文本。
 
 ## 目录
 
 - [包接口](#package-surface)
 - [受管制品存储](#managed-artifact-storage)
+- [联合校验](#joint-validation)
 - [候选登记](#candidate-registration)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -22,7 +23,7 @@ kind: "package-reference"
 <a id="package-surface"></a>
 ## 包接口
 
-`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)`、`readRevision(resourceId, revisionId)`、`putObject(content)`、`putValidation(write)`、`putOperationEvidence(name, text)` 与 `registerCandidate(options?)`。`putObject` 保存准确不可变字节并返回其 `sha256:` 摘要与字节长度，不暴露记录写入方法。`putValidation` 记录绑定操作限制代次的 `case.validation`，并返回不可变记录编号、校验编号与限制代次。`readRevision` 只对操作基准版本中声明的版本返回准确已提交字节与元数据；未声明的组合会在读取前以 `RECORD_INVALID` 拒绝。不保存进程级“当前案件”；并发案件使用各自的 scope。
+`createCaseToolScope(service, options)` 是主要入口。`service` 必须在宿主调用点取得 `ctx.patentCase`，以绑定当前调用者身份。`options` 需要提供 `operation`（`OperationStartRequest`，交给 `beginOperation`）或已经签发的 `context`（`OperationContext`，通过 `readOperationResult` 校验），并提供已授权的 `workspaceRoot` 与宿主 `producer` 身份（`id`、`version`、`actorName`）。它返回逐调用的 `CaseToolScope`，包含操作上下文、案件/项目元数据、`ScopedArtifactStore`、`artifactRefs`、`readObject(digest)`、`readRevision(resourceId, revisionId)`、`putObject(content)`、`putValidation(write)`、`readValidations()`、`putOperationEvidence(name, text)` 与 `registerCandidate(options?)`。`putObject` 保存准确不可变字节并返回其 `sha256:` 摘要与字节长度，不暴露记录写入方法。`putValidation` 记录绑定操作限制代次的 `case.validation`，并返回不可变记录编号、校验编号与限制代次。`readRevision` 只对操作基准版本中声明的版本返回准确已提交字节与元数据；未声明的组合会在读取前以 `RECORD_INVALID` 拒绝。`readValidations()` 返回案件投影中当前全部有效 `case.validation` 记录，限制代次变化时以 `RESTRICTION_CHANGED` 失败。不保存进程级“当前案件”；并发案件使用各自的 scope。
 
 workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操作上下文或其他服务实例签发的上下文以 `AUTHORIZATION_DENIED` 拒绝；每次读写都继承案件服务的可信 `ctx.invocation` 授权。`capabilities` 会继续传给投影与记录读取。
 
@@ -39,6 +40,11 @@ workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操
 
 校验写入接受能力名、实现版本、规则版本、输入引用、输出摘要、结论、条件与可选的整合版本引用。省略 `validationId` 时按操作与校验内容派生；案件写入器在 Matter 写锁内核对编号，因此同一编号且内容相同时返回已有记录，同一编号对应不同内容时以 `RECORD_INVALID` 拒绝。整合版本引用必须匹配操作声明的基准版本及其已提交快照摘要；缺失或不匹配的绑定会在写入前以 `RECORD_INVALID` 拒绝。
 
+
+<a id="joint-validation"></a>
+## 联合校验
+
+`createJointValidationBody`、`createJointValidationWrite`、`putJointValidation`、`jointValidationStaleReasons` 与 `queryJointValidations` 把一条 `joint` 校验绑定到准确输入引用、带已提交快照摘要的资源版本引用、能力实现版本与规则版本、限制代次、输出摘要、结论和条件。结论为通过的校验不能保留条件；绑定至少需要一个输入引用和一个资源版本，重复或格式错误的引用、摘要、版本或限制代次以 `RECORD_INVALID` 拒绝。`putJointValidation` 在绑定限制代次与当前作用域不一致时以 `RESTRICTION_CHANGED` 拒绝，并通过 `putValidation` 记录结果；`queryJointValidations` 从当前投影读取有效案件校验，把同能力记录分为当前与过期结果。能力、实现版本、规则版本、输入引用、资源版本引用、整合模式、限制代次、预期输出摘要、结论或条件任一变化都会使旧记录过期；其他能力的记录会被忽略。
 
 <a id="candidate-registration"></a>
 ## 候选登记

@@ -14,6 +14,20 @@ export type {
 } from './artifact-records.ts'
 export { ManagedScopedArtifactStore } from './managed-artifacts.ts'
 export { createCaseToolScope } from './scope.ts'
+export {
+  createJointValidationBody,
+  createJointValidationWrite,
+  jointValidationStaleReasons,
+  putJointValidation,
+  queryJointValidations,
+} from './joint-validation.ts'
+export type {
+  JointValidationBinding,
+  JointValidationDecision,
+  JointValidationQueryResult,
+  JointValidationStaleReason,
+  JointValidationStaleRecord,
+} from './joint-validation.ts'
 export type {
   CandidateRegistration,
   CandidateValidationRequirement,
@@ -23,6 +37,7 @@ export type {
   CaseToolScope,
   CaseToolScopeOptions,
   CaseValidationRecord,
+  CaseValidationView,
   CaseValidationWrite,
   RegisterCandidateOptions,
 } from './types.ts'

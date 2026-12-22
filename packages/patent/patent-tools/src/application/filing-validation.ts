@@ -22,6 +22,12 @@ import {
   canonicalDigest,
 } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
+  createJointValidationBody,
+  jointValidationStaleReasons,
+  type JointValidationBinding,
+  type JointValidationStaleReason,
+} from '@deepseek-ai/dsh-patent-case-tools'
+import {
   FigureHandoffError,
   validateCaseResourceRevisionRef,
   validateFigureWorkbenchReturn,
@@ -123,10 +129,6 @@ interface NormalizedFilingJointValidationInput extends Omit<FilingJointValidatio
   readonly figures: readonly FilingJointValidationFigure[]
   readonly latestReturn: NormalizedReturn | null
   readonly outputDigests: readonly Digest[]
-}
-
-type BuiltFilingJointValidationBody = ValidationBody & {
-  readonly integration: NonNullable<ValidationBody['integration']>
 }
 
 function invalid(message: string): never {
@@ -399,50 +401,49 @@ function inputRefsOf(input: NormalizedFilingJointValidationInput): readonly stri
   return [...new Set(refs)].sort()
 }
 
-function normalizedConditions(conditions: readonly string[]): readonly string[] {
-  return [...new Set(conditions.map((condition) => {
-    if (condition.trim().length === 0) invalid('conditions 不得包含空字符串')
-    return condition
-  }))].sort()
+function bindingOf(input: NormalizedFilingJointValidationInput): JointValidationBinding {
+  return {
+    capability: FILING_JOINT_VALIDATION_CAPABILITY,
+    implementationVersion: input.implementationVersion,
+    ruleVersion: input.ruleVersion,
+    inputRefs: inputRefsOf(input),
+    revisionRefs: revisionRefsOf(input),
+    restrictionGeneration: input.restrictionGeneration,
+  }
 }
 
 function buildBodyFromNormalized(
   input: NormalizedFilingJointValidationInput,
   validationId: string,
   decision: FilingJointValidationDecision,
-): BuiltFilingJointValidationBody {
-  if (!/^validation_[0-9a-f]{32}$/u.test(validationId)) invalid('validationId 必须是 validation_<32 位小写十六进制>')
+): ValidationBody {
   const blockers = blockersOf(input)
-  const conditions = normalizedConditions([
+  if (decision.outcome === 'passed' && blockers.length > 0) {
+    const blocker = blockers[0] as FilingJointValidationBlocker
+    throw new FigureHandoffError(blocker.code, blocker.message)
+  }
+  const conditions = [
     ...(decision.conditions ?? []),
     ...(decision.outcome === 'passed' ? [] : blockers.map(blocker => blocker.reason)),
-  ])
-  if (decision.outcome === 'passed') {
-    if (blockers.length > 0) {
-      const blocker = blockers[0] as FilingJointValidationBlocker
-      throw new FigureHandoffError(blocker.code, blocker.message)
-    }
-    if (conditions.length > 0) invalid('outcome=passed 的联合校验不能保留未满足条件')
-  }
-  return {
-    validationId,
-    capability: FILING_JOINT_VALIDATION_CAPABILITY,
-    implementationVersion: input.implementationVersion,
-    ruleVersion: input.ruleVersion,
-    inputRefs: [...inputRefsOf(input)],
-    outputDigests: [...input.outputDigests],
+  ]
+  return createJointValidationBody(validationId, bindingOf(input), {
     outcome: decision.outcome,
-    conditions: [...conditions],
-    restrictionGeneration: input.restrictionGeneration,
-    integration: {
-      mode: 'joint',
-      revisionRefs: revisionRefsOf(input).map(ref => ({
-        resourceId: ref.resourceId,
-        revisionId: ref.revisionId,
-        snapshotDigest: ref.snapshotDigest,
-      })),
-    },
-  }
+    conditions,
+    outputDigests: input.outputDigests,
+  })
+}
+
+const STALE_REASON_LABELS: Readonly<Record<JointValidationStaleReason, string>> = {
+  'capability': 'capability',
+  'implementation-version': 'implementationVersion',
+  'rule-version': 'ruleVersion',
+  'input-refs': 'inputRefs',
+  'revision-refs': 'integration',
+  'integration-mode': 'integration',
+  'restriction-generation': 'restrictionGeneration',
+  'output-digests': 'outputDigests',
+  'outcome': 'outcome',
+  'conditions': 'conditions',
 }
 
 /**
@@ -486,23 +487,11 @@ export function assertFilingJointValidationCurrent(
     const blocker = blockers[0] as FilingJointValidationBlocker
     throw new FigureHandoffError(blocker.code, blocker.message)
   }
-  const expected = buildBodyFromNormalized(normalized, validation.validationId, { outcome: 'passed' })
-  if (canonicalDigest(validation) === canonicalDigest(expected)) return
-  const comparableKeys = [
-    'capability',
-    'implementationVersion',
-    'ruleVersion',
-    'inputRefs',
-    'outputDigests',
-    'outcome',
-    'conditions',
-    'restrictionGeneration',
-  ] as const
-  const changed: string[] = comparableKeys.filter(key => canonicalDigest(validation[key]) !== canonicalDigest(expected[key]))
-  if (validation.integration === undefined
-    || canonicalDigest(validation.integration) !== canonicalDigest(expected.integration)) {
-    changed.push('integration')
-  }
+  const reasons = jointValidationStaleReasons(validation, bindingOf(normalized), {
+    outputDigests: normalized.outputDigests,
+  })
+  if (reasons.length === 0) return
+  const changed = [...new Set(reasons.map(reason => STALE_REASON_LABELS[reason]))]
   throw new FigureHandoffError(
     'DEPENDENCY_STALE',
     `成文联合校验已过期：${changed.join('、')} 与当前项目不一致`,

@@ -14,7 +14,6 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import {
-  approvalCaseId,
   assertDeliverableName,
   isJsonRecord,
   resolvePatentOutputDir,
@@ -75,10 +74,12 @@ import {
 import { resolveFigureEvidence } from './figure-evidence.ts'
 import type { FigureEvidenceOutcome } from './figure-evidence.ts'
 import {
+  assertFormalFilingReview,
   filingDraftDigestForReview,
   pendingBibliographicFields,
   resolveFilingPreflightForDraft,
   verifyFilingReviewWithProvider,
+  verifyFormalSigningReceiptWithProvider,
 } from './engine-support.ts'
 import { requirePython } from './python.ts'
 import { checkDeclaredCaptionEvidence, checkSvgCaptionEvidence } from './svg-caption.ts'
@@ -613,24 +614,6 @@ async function verifyBuildFilingReview(
   return { report, caseDir }
 }
 
-/** formal 档要求审核 receipt 的全部质量门通过，而不是只要求运行完成。 */
-function assertFormalFilingReview(report: FilingReviewReport): void {
-  const receipt = report.receipt
-  const problems: string[] = []
-  if (!receipt.completed) problems.push('completed 不为 true')
-  if (receipt.degradedSteps.length > 0) problems.push(`存在降级阶段 ${receipt.degradedSteps.join('、')}`)
-  if (receipt.failed > 0) problems.push(`存在 ${String(receipt.failed)} 个失败门`)
-  if (receipt.unassessed > 0) problems.push(`存在 ${String(receipt.unassessed)} 个未评估门`)
-  if (receipt.revisionLedger.status !== 'cleared') problems.push(`修订账本状态为 ${receipt.revisionLedger.status}`)
-  if (receipt.readiness !== 'checks-clear') problems.push(`readiness 为 ${receipt.readiness}`)
-  if (problems.length > 0) {
-    throw new PatentFilingError(
-      `申请文件提交前审核未通过，不能以 formal 成文（${report.receiptRef}）：${problems.join('；')}`,
-      'filing_review_rejected',
-    )
-  }
-}
-
 /** formal 成文的必需输入；在进入成文流程前一次性校验并收窄类型。 */
 type FormalBuildInput = {
   readonly draft: SpecDraft
@@ -658,52 +641,6 @@ function requireFormalBuildInput(input: BuildFilingInput): FormalBuildInput {
     caseId: input.caseId,
     filingReviewRef: input.filingReviewRef,
     signingReceiptRef: input.signingReceiptRef,
-  }
-}
-
-/** 校验 formal 签认 receipt：绑定案件、当前草案摘要与 deliveryProfile=formal。 */
-async function verifyFormalSigningReceipt(
-  caseId: string,
-  receiptRef: string,
-  caseDir: string,
-  options: BuildEngineOptions,
-  draftDigest: string,
-): Promise<string> {
-  const approvals = options.figureCapabilities?.()?.approvals
-  if (approvals === undefined) {
-    throw new PatentFilingError(
-      `formal 签认校验：部署未发布 patentFigureCapabilities.approvals，${receiptRef} 无法重读`,
-      'setup_required',
-    )
-  }
-  try {
-    const result = await approvals.verify({
-      caseDir,
-      receiptRef,
-      caseId: approvalCaseId(caseId),
-      expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest },
-    })
-    if (result.receiptRef !== receiptRef || result.decision !== 'approved') {
-      throw new PatentFilingError(
-        `formal 签认 receipt 校验结果不匹配（${receiptRef}）：receiptRef=${result.receiptRef}，decision=${result.decision}`,
-        'filing_signoff_rejected',
-      )
-    }
-    return receiptRef
-  } catch (error) {
-    if (error instanceof PatentFilingError) throw error
-    if (error instanceof FigureCapabilityError) {
-      throw new PatentFilingError(
-        `formal 签认 receipt 校验未通过（${receiptRef}）：${error.message}`,
-        error.code,
-        { cause: error },
-      )
-    }
-    throw new PatentFilingError(
-      `formal 签认 receipt 校验失败（${receiptRef}）：${error instanceof Error ? error.message : /* v8 ignore next -- approval verifier rejects with Error values */ String(error)}`,
-      'filing_signoff_rejected',
-      { cause: error },
-    )
   }
 }
 
@@ -1235,13 +1172,13 @@ export async function buildFiling(
     const verified = await verifyBuildFilingReview(input, options, cwd, formalInput.filingReviewRef, draftDigest)
     filingReview = verified.report
     assertFormalFilingReview(filingReview)
-    signingReceiptRef = await verifyFormalSigningReceipt(
-      formalInput.caseId,
-      formalInput.signingReceiptRef,
-      verified.caseDir,
-      options,
+    signingReceiptRef = await verifyFormalSigningReceiptWithProvider({
+      provider: options.figureCapabilities?.()?.approvals,
+      caseDir: verified.caseDir,
+      caseId: formalInput.caseId,
+      receiptRef: formalInput.signingReceiptRef,
       draftDigest,
-    )
+    })
   } else {
     if (input.draft !== undefined) draftDigest = draftDigestFor(input.draft)
     if (input.filingReviewRef !== undefined) {

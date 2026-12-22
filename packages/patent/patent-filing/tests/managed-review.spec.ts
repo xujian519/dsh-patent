@@ -11,6 +11,7 @@ import {
   defaultSpecPath,
   defaultTemplatePath,
   filingTextsFromDraft,
+  MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT,
   MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT,
 } from '@deepseek-ai/dsh-patent-filing'
 import type {
@@ -22,6 +23,7 @@ import type {
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import type {
   CaseCheckName,
+  DrawingArtifact,
   FigureAcceptanceRecord,
   FigureCapabilityProviders,
   FigureCheckReport,
@@ -32,6 +34,9 @@ import type {
   SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import {
+  FILING_DRAFT_PROJECTION_VERSION,
+  FigureCapabilityError,
+  buildFilingReviewReceipt,
   canonicalJson,
   draftTextsDigest,
   environmentDigest,
@@ -126,7 +131,10 @@ function draftFixture(figureFiles: string[] = []): SpecDraft {
   })
 }
 
-function filingSpawner(captured?: { bytes?: Uint8Array }) {
+function filingSpawner(
+  captured?: { bytes?: Uint8Array },
+  options: { readonly figureMetrics?: (figurePath: string) => readonly unknown[] } = {},
+) {
   return fakeSubprocess((spec) => {
     const argv = argvOf(spec)
     const script = argv[1] ?? ''
@@ -152,9 +160,33 @@ function filingSpawner(captured?: { bytes?: Uint8Array }) {
           figures: content.figures.map(path => ({ bytes: new Uint8Array(readFileSync(path)) })),
         }))
       }
-      return stdoutHandle(BUILD_REPORT)
+      const metrics = options.figureMetrics === undefined || content.figures[0] === undefined
+        ? undefined
+        : options.figureMetrics(content.figures[0])
+      const report = metrics === undefined
+        ? BUILD_REPORT
+        : JSON.stringify({ ...JSON.parse(BUILD_REPORT) as Record<string, unknown>, figure_metrics: metrics })
+      return stdoutHandle(report)
     }
-    if (script.endsWith('verify.py')) return stdoutHandle(VERIFY_REPORT)
+    if (script.endsWith('verify.py')) {
+      const profile = argv[argv.indexOf('--delivery-profile') + 1] ?? 'review'
+      const policyDigest = argv[argv.indexOf('--content-policy-sha256') + 1] ?? ''
+      const report = JSON.parse(VERIFY_REPORT) as { info: Record<string, unknown> }
+      return stdoutHandle(JSON.stringify({
+        ...report,
+        info: {
+          ...report.info,
+          content_hygiene: {
+            delivery_profile: profile,
+            policy_digest: policyDigest,
+            internalTraces: [],
+            bodyPlaceholders: [],
+            bibliographicPlaceholders: [],
+            effectSourceHints: [],
+          },
+        },
+      }))
+    }
     throw new Error(`unexpected script ${script}`)
   })
 }
@@ -373,6 +405,61 @@ function v2Artifact(svgSha: string, figureNumber = 1) {
   }
 }
 
+function formalV2Artifact(svgSha: string): DrawingArtifact {
+  return {
+    ...v2Artifact(svgSha),
+    supportingEvidence: [{
+      ref: 'figure-evidence.json',
+      sha256: sha('{}'),
+      mediaType: 'application/json',
+    }],
+  }
+}
+
+function approvedAcceptanceRecord(overrides: {
+  readonly artifactRef?: string
+  readonly artifactDigest?: string
+  readonly applicationType?: FigureAcceptanceRecord['applicationType']
+} = {}): FigureAcceptanceRecord {
+  return {
+    ...acceptanceRecord(overrides),
+    manualReview: {
+      status: 'approved',
+      approvalReceiptRef: `figure_review@${'e'.repeat(64)}`,
+    },
+  }
+}
+
+function formalFigureMetrics(figurePath: string): readonly unknown[] {
+  return [{
+    section: 'abstract_figure',
+    figure_index: 0,
+    figure_number: 1,
+    width_basis: 'section-box',
+    box_mm: [40, 60],
+    placed_width_mm: 40,
+    placed_height_mm: 60,
+    placed_scale: 0.19,
+    scale_source: 'svg-viewport',
+    source: {
+      kind: 'svg',
+      path: figurePath,
+      width_mm: 210,
+      height_mm: 297,
+      pixel_width: 1260,
+      pixel_height: 1782,
+      dpi_x: 72,
+      dpi_y: 72,
+      text_count: 5,
+      has_generation_metadata: false,
+    },
+    paper_font_size_mm: 2,
+    font_size_source: 'svg-text',
+    char_height_source: 'not-measured',
+    shadow: { metric: 'paper_font_size_mm', threshold_mm: 1, status: 'ok' },
+  }]
+}
+
 function capabilityStubs(): FigureCapabilityProviders {
   const unused = () => Promise.reject(new Error('unused provider'))
   return {
@@ -380,6 +467,79 @@ function capabilityStubs(): FigureCapabilityProviders {
     artifacts: { read: unused },
     approvals: { verify: unused },
   }
+}
+
+function formalFigureSetup() {
+  const svgText = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+  const svgSha = sha(svgText)
+  const objects = new Map<string, Uint8Array>()
+  objects.set(`sha256:${svgSha}`, encoder.encode(svgText))
+  const artifact = formalV2Artifact(svgSha)
+  const artifactText = canonicalJson(artifact)
+  const ref = `drawing_artifact@${sha(artifactText)}`
+  const draft = draftFixture([ref])
+  const fixture = memoryScope(draft, objects)
+  fixture.artifacts.set(ref, artifactText)
+  const acceptanceRef = `figure_acceptance@${'a'.repeat(64)}`
+  const record = approvedAcceptanceRecord({
+    artifactRef: ref,
+    artifactDigest: artifact.digests.artifactDigest,
+    applicationType: 'invention',
+  })
+  const preflightInputs = { figureAnalysis: [], numeralTable: [], missing: [] }
+  const expectedDigest = filingDraftProjectionDigest(filingDraftProjectionFromDraft(
+    draft,
+    filingTextsFromDraft(draft),
+    { figureAnalysis: [], numeralTable: [], figureEvidenceRefs: [acceptanceRef] },
+  ))
+  const deliveryRef = `drawing_artifact@${'9'.repeat(64)}`
+  const providers = (
+    deliveries?: FigureCapabilityProviders['deliveries'],
+  ): FigureCapabilityProviders => ({
+    artifacts: {
+      read: async () => ({
+        acceptanceRef,
+        acceptance: { figures: [record] } as never,
+        record,
+        artifactRef: ref,
+        artifact,
+      }),
+    },
+    verification: {
+      verify: async (): Promise<FigureVerificationResult> => ({
+        checks: passedChecks(),
+        consistent: true,
+        issues: [],
+      }),
+    },
+    approvals: {
+      verify: async request => ({
+        receiptRef: request.receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      }),
+    },
+    caseChecks: {
+      verify: async () => ({ checks: caseChecks(), consistent: true, issues: [] }),
+    },
+    filingPreflight: {
+      resolveFigureInputs: async () => preflightInputs,
+      auditDraft: request => ({
+        violations: [],
+        notAssessed: [],
+        formalBlockingPassed: true,
+        draftDigest: preflightDigestOf(request.draft),
+      }),
+    },
+    filingReview: {
+      verify: async request => ({
+        receiptRef: request.receiptRef,
+        receipt: completeReviewReport(request.receiptRef, request.caseId, expectedDigest).receipt,
+      }),
+    },
+    ...(deliveries === undefined ? {} : { deliveries }),
+  })
+  return { fixture, draft, artifact, ref, acceptanceRef, deliveryRef, providers }
 }
 
 function managedOptions(spawner: ManagedFilingReviewOptions['subprocess']): ManagedFilingReviewOptions {
@@ -391,6 +551,83 @@ function managedOptions(spawner: ManagedFilingReviewOptions['subprocess']): Mana
     figureScale: 3,
     timeoutMs: DEFAULT_ENGINE_TIMEOUT_MS,
     figureCapabilities: capabilityStubs(),
+  }
+}
+
+function passingReviewState(): Record<string, unknown> {
+  return {
+    profile: 'filing',
+    spec_check_passed: true,
+    figure_consistency_status: 'not_applicable',
+    figure_consistency_findings: [],
+    enablement_passed: true,
+    claim_breadth_passed: true,
+    draft_review_passed: true,
+    revision_ledger_reconciliation: {
+      roundCount: 1,
+      persisting: 0,
+      dismissed: 0,
+      unclassified: 0,
+    },
+    legal_gaps_passed: true,
+    draft_quality_matrix: {
+      verdicts: [],
+      passed: 7,
+      failed: 0,
+      unassessed: 0,
+      assessed: 7,
+      score: 100,
+      passedAll: true,
+      readiness: 'checks-clear',
+    },
+  }
+}
+
+function completeReviewReport(receiptRef: string, caseId: string, draftDigest: string): {
+  readonly receiptRef: string
+  readonly receipt: ReturnType<typeof buildFilingReviewReceipt>
+} {
+  return {
+    receiptRef,
+    receipt: buildFilingReviewReceipt({
+      caseId,
+      draftDigest,
+      projectionVersion: FILING_DRAFT_PROJECTION_VERSION,
+      completed: true,
+      degradedSteps: [],
+      state: passingReviewState(),
+    }),
+  }
+}
+
+function formalProviders(
+  overrides: Partial<FigureCapabilityProviders> = {},
+): FigureCapabilityProviders {
+  const unused = () => Promise.reject(new Error('unused provider'))
+  const preflightInputs = { figureAnalysis: [], numeralTable: [], missing: [] }
+  return {
+    verification: { verify: unused },
+    artifacts: { read: unused },
+    approvals: {
+      verify: async request => ({
+        receiptRef: request.receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      }),
+    },
+    filingPreflight: {
+      resolveFigureInputs: async () => preflightInputs,
+      auditDraft: request => ({
+        violations: [],
+        notAssessed: [],
+        formalBlockingPassed: true,
+        draftDigest: preflightDigestOf(request.draft),
+      }),
+    },
+    filingReview: {
+      verify: async request => completeReviewReport(request.receiptRef, request.caseId, request.draftDigest),
+    },
+    ...overrides,
   }
 }
 
@@ -825,6 +1062,386 @@ describe('composeManagedFilingReview', () => {
     }
   })
 
+  it('composes a managed formal candidate with strict preflight, review, signoff, and joint validation', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-managed-filing-formal-'))
+    try {
+      const draft = draftFixture()
+      const fixture = memoryScope(draft)
+      const filingReviewRef = `filing_review@${'c'.repeat(64)}`
+      const signingReceiptRef = `figure_review@${'d'.repeat(64)}`
+      const approvalRequests: unknown[] = []
+      const providers = formalProviders({
+        approvals: {
+          verify: async (request) => {
+            approvalRequests.push(request)
+            return { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' as const }
+          },
+        },
+      })
+      const { spawner, calls } = filingSpawner()
+      const result = await composeManagedFilingReview(
+        fixture.scope,
+        {
+          outputName: 'formal-doc',
+          deliveryProfile: 'formal',
+          filingReviewRef,
+          signingReceiptRef,
+        },
+        {
+          ...managedOptions(spawner),
+          figureCapabilities: providers,
+          figureEvidenceGate: 'warning',
+          filingPreflightGate: 'warning',
+        },
+        root,
+        new AbortController().signal,
+      )
+      expect(result.result.deliveryProfile).toBe('formal')
+      expect(result.result.draftDigest).toMatch(/^sha256:[0-9a-f]{64}$/u)
+      expect(result.result.signingReceiptRef).toBe(signingReceiptRef)
+      expect(result.result.filingReview?.receiptRef).toBe(filingReviewRef)
+      expect(result.result.filingPreflight?.formalBlockingPassed).toBe(true)
+      const draftDigest = result.result.draftDigest as string
+      const buildArgv = argvOf(calls.find(spec => argvOf(spec)[1]?.endsWith('build.py'))!)
+      expect(buildArgv[buildArgv.indexOf('--delivery-profile') + 1]).toBe('formal')
+      expect(buildArgv[buildArgv.indexOf('--out') + 1]).toContain(`.formal-${draftDigest.slice('sha256:'.length)}`)
+      expect(approvalRequests).toHaveLength(1)
+      expect(approvalRequests[0]).toMatchObject({
+        receiptRef: signingReceiptRef,
+        caseId: String(matterId),
+        expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest },
+      })
+
+      const validation = fixture.writes.validations[0]!
+      expect(validation.capability).toBe(MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.capability)
+      expect(validation.integration).toEqual({
+        mode: 'joint',
+        revisionRefs: [{ resourceId, revisionId, snapshotDigest: fixture.snapshotDigest }],
+      })
+      expect(validation.inputRefs).toEqual([
+        'filing-profile:formal',
+        `filing-draft:${resourceId}@${revisionId}:${fixture.snapshotDigest}`,
+        `filing-draft-projection:${draftDigest}`,
+        `filing-preflight-inputs:${draftDigest}`,
+        `filing-review:${filingReviewRef}`,
+        `signing-receipt:${signingReceiptRef}`,
+      ])
+      expect(validation.outputDigests).toEqual([result.docx.digest, result.manifest.digest])
+      expect(fixture.writes.candidates).toEqual([{
+        artifactDigests: [result.docx.digest, result.manifest.digest],
+        inputRefs: validation.inputRefs,
+        requiredValidations: [MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT],
+      }])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects formal requests without review or signing references and review requests with signoff', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-managed-filing-formal-refs-'))
+    try {
+      const draft = draftFixture()
+      const fixture = memoryScope(draft)
+      const { spawner, calls } = filingSpawner()
+      const options = { ...managedOptions(spawner), figureCapabilities: formalProviders() }
+      const signal = new AbortController().signal
+      await expect(composeManagedFilingReview(fixture.scope, {
+        outputName: 'formal-doc',
+        deliveryProfile: 'formal',
+        signingReceiptRef: `figure_review@${'d'.repeat(64)}`,
+      }, options, root, signal)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(composeManagedFilingReview(fixture.scope, {
+        outputName: 'formal-doc',
+        deliveryProfile: 'formal',
+        filingReviewRef: `filing_review@${'c'.repeat(64)}`,
+      }, options, root, signal)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      await expect(composeManagedFilingReview(fixture.scope, {
+        outputName: 'review-doc',
+        signingReceiptRef: `figure_review@${'d'.repeat(64)}`,
+      }, options, root, signal)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+      expect(calls).toHaveLength(0)
+      expect(fixture.writes.validations).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('forces formal preflight and filing-review quality gates and rejects poor signoff', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-managed-filing-formal-gates-'))
+    try {
+      const draft = draftFixture()
+      const filingReviewRef = `filing_review@${'c'.repeat(64)}`
+      const signingReceiptRef = `figure_review@${'d'.repeat(64)}`
+      const request = {
+        outputName: 'formal-doc',
+        deliveryProfile: 'formal' as const,
+        filingReviewRef,
+        signingReceiptRef,
+      }
+      const signal = new AbortController().signal
+
+      const preflightFixture = memoryScope(draft)
+      const { spawner: preflightSpawner, calls: preflightCalls } = filingSpawner()
+      const blockedPreflight = formalProviders({
+        filingPreflight: {
+          resolveFigureInputs: async () => ({ figureAnalysis: [], numeralTable: [], missing: [] }),
+          auditDraft: request => ({
+            violations: [{
+              rule: 'spec-title',
+              family: 'title',
+              severity: 'error',
+              blocking: true,
+              message: '标题不合规',
+            }],
+            notAssessed: [],
+            formalBlockingPassed: false,
+            draftDigest: preflightDigestOf(request.draft),
+          }),
+        },
+      })
+      await expect(composeManagedFilingReview(
+        preflightFixture.scope,
+        request,
+        { ...managedOptions(preflightSpawner), figureCapabilities: blockedPreflight, filingPreflightGate: 'warning' },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'filing_preflight_rejected' })
+      expect(preflightCalls).toHaveLength(0)
+
+      const reviewFixture = memoryScope(draft)
+      const { spawner: reviewSpawner, calls: reviewCalls } = filingSpawner()
+      const failedReview = formalProviders({
+        filingReview: {
+          verify: async request => ({
+            receiptRef: request.receiptRef,
+            receipt: {
+              ...completeReviewReport(request.receiptRef, request.caseId, request.draftDigest).receipt,
+              readiness: 'blocked',
+              failed: 1,
+            },
+          }) as never,
+        },
+      })
+      await expect(composeManagedFilingReview(
+        reviewFixture.scope,
+        request,
+        { ...managedOptions(reviewSpawner), figureCapabilities: failedReview },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'filing_review_rejected' })
+      expect(reviewCalls).toHaveLength(0)
+
+      const signoffFixture = memoryScope(draft)
+      const { spawner: signoffSpawner, calls: signoffCalls } = filingSpawner()
+      const rejectedSignoff = formalProviders({
+        approvals: {
+          verify: async request => ({
+            receiptRef: request.receiptRef,
+            issuer: 'host',
+            decision: 'rejected' as const,
+          }),
+        },
+      })
+      await expect(composeManagedFilingReview(
+        signoffFixture.scope,
+        request,
+        { ...managedOptions(signoffSpawner), figureCapabilities: rejectedSignoff },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'filing_signoff_rejected' })
+      expect(signoffCalls).toHaveLength(0)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('records formal figure delivery through scoped providers and binds delivery refs', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-managed-filing-formal-figure-'))
+    try {
+      const svgText = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+      const svgSha = sha(svgText)
+      const objects = new Map<string, Uint8Array>()
+      objects.set(`sha256:${svgSha}`, encoder.encode(svgText))
+      const artifact = formalV2Artifact(svgSha)
+      const artifactText = canonicalJson(artifact)
+      const ref = `drawing_artifact@${sha(artifactText)}`
+      const draft = draftFixture([ref])
+      const fixture = memoryScope(draft, objects)
+      fixture.artifacts.set(ref, artifactText)
+      const acceptanceRef = `figure_acceptance@${'a'.repeat(64)}`
+      const filingReviewRef = `filing_review@${'c'.repeat(64)}`
+      const signingReceiptRef = `figure_review@${'d'.repeat(64)}`
+      const deliveryRef = `drawing_artifact@${'9'.repeat(64)}`
+      const record = approvedAcceptanceRecord({
+        artifactRef: ref,
+        artifactDigest: artifact.digests.artifactDigest,
+        applicationType: 'invention',
+      })
+      const preflightInputs = { figureAnalysis: [], numeralTable: [], missing: [] }
+      const expectedDigest = filingDraftProjectionDigest(filingDraftProjectionFromDraft(
+        draft,
+        filingTextsFromDraft(draft),
+        { figureAnalysis: [], numeralTable: [], figureEvidenceRefs: [acceptanceRef] },
+      ))
+      const deliveryRequests: unknown[] = []
+      const providers: FigureCapabilityProviders = {
+        artifacts: {
+          read: async () => ({
+            acceptanceRef,
+            acceptance: { figures: [record] } as never,
+            record,
+            artifactRef: ref,
+            artifact,
+          }),
+        },
+        verification: {
+          verify: async (): Promise<FigureVerificationResult> => ({
+            checks: passedChecks(),
+            consistent: true,
+            issues: [],
+          }),
+        },
+        approvals: {
+          verify: async request => ({
+            receiptRef: request.receiptRef,
+            issuer: 'host',
+            decision: 'approved' as const,
+          }),
+        },
+        caseChecks: {
+          verify: async () => ({ checks: caseChecks(), consistent: true, issues: [] }),
+        },
+        filingPreflight: {
+          resolveFigureInputs: async () => preflightInputs,
+          auditDraft: request => ({
+            violations: [],
+            notAssessed: [],
+            formalBlockingPassed: true,
+            draftDigest: preflightDigestOf(request.draft),
+          }),
+        },
+        filingReview: {
+          verify: async request => ({
+            receiptRef: request.receiptRef,
+            receipt: completeReviewReport(request.receiptRef, request.caseId, expectedDigest).receipt,
+          }),
+        },
+        deliveries: {
+          preview: request => ({
+            artifactRef: deliveryRef,
+            artifactDigest: request.artifact.digests.artifactDigest,
+            manifestSha256: sha(request.manifestText),
+          }),
+          record: async (request) => {
+            deliveryRequests.push(request)
+            return {
+              artifactRef: deliveryRef,
+              artifactDigest: request.artifact.digests.artifactDigest,
+              manifestSha256: sha(request.manifestText),
+            }
+          },
+        },
+      }
+      const { spawner } = filingSpawner(undefined, { figureMetrics: formalFigureMetrics })
+      const result = await composeManagedFilingReview(
+        fixture.scope,
+        {
+          outputName: 'formal-figure',
+          deliveryProfile: 'formal',
+          acceptanceRef,
+          captionInImage: [false],
+          filingReviewRef,
+          signingReceiptRef,
+        },
+        {
+          ...managedOptions(spawner),
+          figureCapabilities: providers,
+          figureEvidenceGate: 'warning',
+        },
+        root,
+        new AbortController().signal,
+      )
+      expect(deliveryRequests).toHaveLength(1)
+      expect(deliveryRequests[0]).toMatchObject({
+        caseDir: '',
+        artifact,
+        docxSha256: result.docx.sha256,
+      })
+      expect((deliveryRequests[0] as { manifestText: string }).manifestText).toContain('"deliveryProfile": "formal"')
+      expect(result.result.figureDeliveryRefs).toEqual([deliveryRef])
+      expect(result.result.figureDeliveryRef).toBe(deliveryRef)
+      const validation = fixture.writes.validations[0]!
+      expect(validation.inputRefs).toContain(`figure-acceptance:${acceptanceRef}`)
+      expect(validation.inputRefs).toContain(`figure-artifact:${ref}`)
+      expect(validation.inputRefs).toContain(`figure-delivery:${deliveryRef}`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('forces figure acceptance and reports missing or failing formal delivery providers', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-managed-filing-formal-delivery-errors-'))
+    try {
+      const setup = formalFigureSetup()
+      const signal = new AbortController().signal
+      const { spawner, calls } = filingSpawner(undefined, { figureMetrics: formalFigureMetrics })
+      await expect(composeManagedFilingReview(
+        setup.fixture.scope,
+        {
+          outputName: 'formal-figure',
+          deliveryProfile: 'formal',
+          filingReviewRef: `filing_review@${'c'.repeat(64)}`,
+          signingReceiptRef: `figure_review@${'d'.repeat(64)}`,
+        },
+        { ...managedOptions(spawner), figureCapabilities: formalProviders(), figureEvidenceGate: 'warning' },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'figure_evidence_rejected' })
+      expect(calls).toHaveLength(0)
+
+      const formalRequest = {
+        outputName: 'formal-figure',
+        deliveryProfile: 'formal' as const,
+        acceptanceRef: setup.acceptanceRef,
+        filingReviewRef: `filing_review@${'c'.repeat(64)}`,
+        signingReceiptRef: `figure_review@${'d'.repeat(64)}`,
+      }
+      await expect(composeManagedFilingReview(
+        setup.fixture.scope,
+        formalRequest,
+        { ...managedOptions(spawner), figureCapabilities: setup.providers() },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'setup_required' })
+
+      const failingDeliveries: FigureCapabilityProviders['deliveries'] = {
+        preview: () => { throw new Error('unused') },
+        record: async () => { throw new FigureCapabilityError('content-mismatch', 'delivery chain mismatch') },
+      }
+      await expect(composeManagedFilingReview(
+        setup.fixture.scope,
+        formalRequest,
+        { ...managedOptions(spawner), figureCapabilities: setup.providers(failingDeliveries) },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'content-mismatch' })
+
+      const genericDeliveries: FigureCapabilityProviders['deliveries'] = {
+        preview: () => { throw new Error('unused') },
+        record: async () => { throw new Error('write failed') },
+      }
+      await expect(composeManagedFilingReview(
+        setup.fixture.scope,
+        formalRequest,
+        { ...managedOptions(spawner), figureCapabilities: setup.providers(genericDeliveries) },
+        root,
+        signal,
+      )).rejects.toMatchObject({ code: 'filing_delivery_manifest_write_failed' })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
 })
 
 function buildToolOptions(
@@ -892,6 +1509,44 @@ describe('build_patent_filing managed branch', () => {
     expect(text).toContain('验收：✅ 断言全部通过')
   })
 
+  it('accepts managed formal calls and renders formal output with signing and joint validation metadata', async () => {
+    const draft = draftFixture()
+    const fixture = memoryScope(draft)
+    const { spawner, calls } = filingSpawner()
+    const seen: ManagedFilingScopeRequest[] = []
+    const providers = formalProviders()
+    const tool = createBuildPatentFilingTool(
+      buildToolOptions(spawner, () => managedHostFor(fixture.scope, seen, providers)),
+    )
+    const filingReviewRef = `filing_review@${'c'.repeat(64)}`
+    const signingReceiptRef = `figure_review@${'d'.repeat(64)}`
+    const result = await tool.execute({
+      outputName: 'managed-formal',
+      deliveryProfile: 'formal',
+      filing_review_ref: filingReviewRef,
+      signing_receipt_ref: signingReceiptRef,
+      caseId: String(matterId),
+    }, { signal: new AbortController().signal } as never)
+    expect(seen[0]).toMatchObject({
+      caseId: String(matterId),
+      request: {
+        outputName: 'managed-formal',
+        deliveryProfile: 'formal',
+        filing_review_ref: filingReviewRef,
+        signing_receipt_ref: signingReceiptRef,
+      },
+    })
+    expect(calls).toHaveLength(2)
+    expect(validateJsonSchemaValue(tool.output.schema, result)).toEqual([])
+    const content = tool.output.render({}, result as never)
+    const text = content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+    expect(text).toContain('交付档：formal（正式提交件）')
+    expect(text).toContain(`签认 receipt：${signingReceiptRef}`)
+    expect(text).toContain('成文校验：')
+    expect(fixture.writes.validations[0]?.capability)
+      .toBe(MANAGED_FILING_FORMAL_VALIDATION_REQUIREMENT.capability)
+  })
+
   it('resolves the unique current draft head when draft ids are omitted', async () => {
     const fixture = memoryScope(draftFixture())
     const { spawner } = filingSpawner()
@@ -953,7 +1608,7 @@ describe('build_patent_filing managed branch', () => {
     await expect(execute({ outputName: 'x', draft: draftFixture() }))
       .rejects.toThrow('受管成文不接受内联 draft')
     await expect(execute({ outputName: 'x', deliveryProfile: 'formal' }))
-      .rejects.toThrow('受管成文当前只支持 deliveryProfile=review')
+      .rejects.toThrow('formal 受管成文必须提供 filing_review_ref')
     for (const extra of [
       { outputDir: '/tmp/out' },
       { delivery_pdf: '/tmp/out.pdf' },
@@ -964,6 +1619,44 @@ describe('build_patent_filing managed branch', () => {
         .rejects.toMatchObject({ code: 'invalid_tool_input' })
     }
     expect(calls).toHaveLength(0)
+  })
+
+  it('composes a managed formal figure filing and renders delivery references through the tool', async () => {
+    const setup = formalFigureSetup()
+    const deliveryRequests: unknown[] = []
+    const deliveryRecord = (request: Parameters<NonNullable<FigureCapabilityProviders['deliveries']>['preview']>[0]) => ({
+      artifactRef: setup.deliveryRef,
+      artifactDigest: request.artifact.digests.artifactDigest,
+      manifestSha256: sha(request.manifestText),
+    })
+    const providers = setup.providers({
+      preview: deliveryRecord,
+      record: async (request) => {
+        deliveryRequests.push(request)
+        return deliveryRecord(request)
+      },
+    })
+    const { spawner } = filingSpawner(undefined, { figureMetrics: formalFigureMetrics })
+    const seen: ManagedFilingScopeRequest[] = []
+    const tool = createBuildPatentFilingTool(
+      buildToolOptions(spawner, () => managedHostFor(setup.fixture.scope, seen, providers)),
+    )
+    const result = await tool.execute({
+      outputName: 'managed-formal-figure',
+      deliveryProfile: 'formal',
+      acceptance_ref: setup.acceptanceRef,
+      captionInImage: [false],
+      filing_review_ref: `filing_review@${'c'.repeat(64)}`,
+      signing_receipt_ref: `figure_review@${'d'.repeat(64)}`,
+      caseId: String(matterId),
+    }, { signal: new AbortController().signal } as never)
+    expect(deliveryRequests).toHaveLength(1)
+    expect(validateJsonSchemaValue(tool.output.schema, result)).toEqual([])
+    const rendered = tool.output.render({}, result as never)
+      .map(block => (block.type === 'text' ? block.text : ''))
+      .join('\n')
+    expect(rendered).toContain(`附图交付引用：${setup.deliveryRef}`)
+    expect(setup.fixture.writes.validations[0]?.inputRefs).toContain(`figure-delivery:${setup.deliveryRef}`)
   })
 
   it('rejects draft ids outside managed sessions and keeps legacy execution when the host is unresolved', async () => {

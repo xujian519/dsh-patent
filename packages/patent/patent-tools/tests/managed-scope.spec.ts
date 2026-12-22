@@ -250,6 +250,7 @@ describe('managed tool scope host wiring', () => {
     const seen: Record<string, unknown> = {}
     let writtenObject: { readonly digest: string; readonly byteLength: number } | undefined
     let readRevisionResult: Awaited<ReturnType<CaseToolScope['readRevision']>> | undefined
+    let readValidationsResult: Awaited<ReturnType<CaseToolScope['readValidations']>> | undefined
     let writtenEvidence: { readonly ref: string; readonly digest: string } | undefined
 
     const result = await probe.run(agent, async (scope) => {
@@ -280,6 +281,7 @@ describe('managed tool scope host wiring', () => {
         outcome: 'passed',
         conditions: [],
       })
+      readValidationsResult = await scope.readValidations()
       seen.candidate = await scope.registerCandidate({ inputRefs: ['fig-1'] })
       seen.receipt = receipt
       seen.artifactRefs = scope.artifactRefs
@@ -295,6 +297,11 @@ describe('managed tool scope host wiring', () => {
     expect(readRevisionResult?.mediaType).toBe('application/json')
     expect(readRevisionResult?.byteLength).toBe(2)
     expect(new TextDecoder().decode(readRevisionResult?.bytes)).toBe('{}')
+    expect(readValidationsResult).toHaveLength(1)
+    expect(readValidationsResult?.[0]?.body).toMatchObject({
+      capability: 'figure.check',
+      outcome: 'passed',
+    })
     expect(seen.candidate).toMatchObject({ status: 'recorded' })
     expect(writtenEvidence?.ref).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
     expect(writtenEvidence?.digest).toMatch(/^[0-9a-f]{64}$/)

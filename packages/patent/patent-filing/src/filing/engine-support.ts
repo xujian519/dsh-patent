@@ -6,6 +6,7 @@
  */
 
 import {
+  approvalCaseId,
   draftTextsDigest,
   FILING_DRAFT_PROJECTION_VERSION,
   filingDraftProjectionDigest,
@@ -255,6 +256,77 @@ export async function verifyFilingReviewWithProvider(request: {
   }
 }
 
+
+/**
+ * Require every filing-review quality gate to pass for formal composition.
+ * @param report - Verified filing-review receipt report.
+ */
+export function assertFormalFilingReview(report: FilingReviewReport): void {
+  const receipt = report.receipt
+  const problems: string[] = []
+  if (!receipt.completed) problems.push('completed 不为 true')
+  if (receipt.degradedSteps.length > 0) problems.push(`存在降级阶段 ${receipt.degradedSteps.join('、')}`)
+  if (receipt.failed > 0) problems.push(`存在 ${String(receipt.failed)} 个失败门`)
+  if (receipt.unassessed > 0) problems.push(`存在 ${String(receipt.unassessed)} 个未评估门`)
+  if (receipt.revisionLedger.status !== 'cleared') problems.push(`修订账本状态为 ${receipt.revisionLedger.status}`)
+  if (receipt.readiness !== 'checks-clear') problems.push(`readiness 为 ${receipt.readiness}`)
+  if (problems.length > 0) {
+    throw new PatentFilingError(
+      `申请文件提交前审核未通过，不能以 formal 成文（${report.receiptRef}）：${problems.join('；')}`,
+      'filing_review_rejected',
+    )
+  }
+}
+
+/**
+ * Verify a formal signing receipt against the current case and draft digest.
+ * @param request - Approval verifier, case directory, case identity, receipt ref, and draft digest.
+ * @returns The verified receipt reference.
+ */
+export async function verifyFormalSigningReceiptWithProvider(request: {
+  readonly provider?: FigureCapabilityProviders['approvals'] | undefined
+  readonly caseDir: string
+  readonly caseId: string
+  readonly receiptRef: string
+  readonly draftDigest: string
+}): Promise<string> {
+  const { provider, caseDir, caseId, receiptRef, draftDigest } = request
+  if (provider === undefined) {
+    throw new PatentFilingError(
+      `formal 签认校验：部署未发布 patentFigureCapabilities.approvals，${receiptRef} 无法重读`,
+      'setup_required',
+    )
+  }
+  try {
+    const result = await provider.verify({
+      caseDir,
+      receiptRef,
+      caseId: approvalCaseId(caseId),
+      expected: { scope: 'filing-formal', deliveryProfile: 'formal', draftDigest },
+    })
+    if (result.receiptRef !== receiptRef || result.decision !== 'approved') {
+      throw new PatentFilingError(
+        `formal 签认 receipt 校验结果不匹配（${receiptRef}）：receiptRef=${result.receiptRef}，decision=${result.decision}`,
+        'filing_signoff_rejected',
+      )
+    }
+    return receiptRef
+  } catch (error) {
+    if (error instanceof PatentFilingError) throw error
+    if (error instanceof FigureCapabilityError) {
+      throw new PatentFilingError(
+        `formal 签认 receipt 校验未通过（${receiptRef}）：${error.message}`,
+        error.code,
+        { cause: error },
+      )
+    }
+    throw new PatentFilingError(
+      `formal 签认 receipt 校验失败（${receiptRef}）：${error instanceof Error ? error.message : /* v8 ignore next -- approval verifier rejects with Error values */ String(error)}`,
+      'filing_signoff_rejected',
+      { cause: error },
+    )
+  }
+}
 
 /**
  * 找出草案著录项中仍使用允许占位的字段。

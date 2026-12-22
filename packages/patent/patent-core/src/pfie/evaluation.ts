@@ -3,8 +3,9 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/evaluation
  */
 
+import { asRecord } from '@deepseek-ai/dsh-value'
 import { pfeDigests } from './digest.ts'
-import { asRecord, parsePfeTriples, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { parsePfeTriples, readStringArray, readText, type PfeParseResult } from './model.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
   PFE_RELATION_KINDS,
@@ -50,7 +51,7 @@ type NamedPilotCase = {
 
 function readCaseEntry(raw: unknown, index: number, ids: Set<string>): PfeParseResult<NamedPilotCase> {
   const item = asRecord(raw)
-  if (item === undefined) return { ok: false, reason: `cases 第 ${index + 1} 项不是对象` }
+  if (item === null) return { ok: false, reason: `cases 第 ${index + 1} 项不是对象` }
   const caseId = readText(item['caseId'], 'caseId')
   if (caseId === undefined) return { ok: false, reason: `cases 第 ${index + 1} 项缺少 caseId` }
   if (ids.has(caseId)) return { ok: false, reason: `caseId 重复：${caseId}` }
@@ -160,7 +161,7 @@ function readCount(value: unknown, label: string): number | string {
 
 function readThresholds(value: unknown): PfeParseResult<PfePilotThresholds> {
   const record = asRecord(value)
-  if (record === undefined) return { ok: false, reason: 'thresholds 不是对象' }
+  if (record === null) return { ok: false, reason: 'thresholds 不是对象' }
   const minimumCoverageRate = readRatio(record['minimumCoverageRate'], 'minimumCoverageRate')
   const minimumSupportedPrecision = readRatio(record['minimumSupportedPrecision'], 'minimumSupportedPrecision')
   const minimumGapRecall = readRatio(record['minimumGapRecall'], 'minimumGapRecall')
@@ -194,7 +195,7 @@ function readLabels(
   const known = new Set(triples.map(item => item.id))
   for (const [index, raw] of value.entries()) {
     const item = asRecord(raw)
-    if (item === undefined) return { ok: false, reason: `案件 ${caseId} 的标签第 ${index + 1} 项不是对象` }
+    if (item === null) return { ok: false, reason: `案件 ${caseId} 的标签第 ${index + 1} 项不是对象` }
     const unitId = readText(item['unitId'], 'unitId')
     const relationText = readText(item['relation'], 'relation')
     const verdictText = readText(item['verdict'], 'verdict')
@@ -219,7 +220,7 @@ function readReview(
   sourceText: string,
 ): PfeParseResult<PfeRelationReview> {
   const record = asRecord(value)
-  if (record === undefined) return { ok: false, reason: `案件 ${caseId} 的 review 不是对象` }
+  if (record === null) return { ok: false, reason: `案件 ${caseId} 的 review 不是对象` }
   if (record['schema_version'] !== 1) return { ok: false, reason: `案件 ${caseId} 的 review 版本不是 1` }
   const pfeDigest = readText(record['pfe_digest'], 'pfe_digest')
   const sourceDigest = readText(record['source_digest'], 'source_digest')
@@ -232,7 +233,7 @@ function readReview(
   const seen = new Set<string>()
   for (const [index, raw] of rawFindings.entries()) {
     const item = asRecord(raw)
-    if (item === undefined) return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项不是对象` }
+    if (item === null) return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项不是对象` }
     const unitId = readText(item['unitId'], 'unitId')
     const relationText = readText(item['relation'], 'relation')
     const verdictText = readText(item['verdict'], 'verdict')
@@ -249,7 +250,7 @@ function readReview(
     const quotes: string[] = []
     for (const [supportIndex, entry] of rawSupport.entries()) {
       const quote = asRecord(entry)
-      const text = quote === undefined ? undefined : readText(quote['quote'], 'quote')
+      const text = quote === null ? undefined : readText(quote['quote'], 'quote')
       if (text === undefined) {
         return { ok: false, reason: `案件 ${caseId} 的判断第 ${index + 1} 项 support 第 ${supportIndex + 1} 条缺少 quote` }
       }
@@ -274,7 +275,7 @@ function readReview(
     })
   }
   const coverage = asRecord(record['coverage'])
-  if (coverage === undefined) return { ok: false, reason: `案件 ${caseId} 的 coverage 不是对象` }
+  if (coverage === null) return { ok: false, reason: `案件 ${caseId} 的 coverage 不是对象` }
   const totalUnits = readCount(coverage['totalUnits'], 'totalUnits')
   const requestedUnits = readCount(coverage['requestedUnits'], 'requestedUnits')
   const reviewedUnits = readCount(coverage['reviewedUnits'], 'reviewedUnits')
@@ -350,7 +351,7 @@ function readReview(
  */
 export function parsePfePilotInput(value: unknown): PfeParseResult<PfePilotInput> {
   const record = asRecord(value)
-  if (record === undefined) return { ok: false, reason: '试点输入不是对象' }
+  if (record === null) return { ok: false, reason: '试点输入不是对象' }
   const thresholds = readThresholds(record['thresholds'])
   if (!thresholds.ok) return thresholds
   const rawCases = record['cases']
@@ -384,7 +385,7 @@ export function parsePfePilotInput(value: unknown): PfeParseResult<PfePilotInput
  */
 export function parsePfePilotSheetInput(value: unknown): PfeParseResult<readonly PfePilotSheetCase[]> {
   const record = asRecord(value)
-  if (record === undefined) return { ok: false, reason: '盲评表输入不是对象' }
+  if (record === null) return { ok: false, reason: '盲评表输入不是对象' }
   const rawCases = record['cases']
   if (!Array.isArray(rawCases) || rawCases.length === 0) return { ok: false, reason: 'cases 必须是非空数组' }
   const cases = parseCases(rawCases, ({ caseId, item }): PfeParseResult<PfePilotSheetCase> => {

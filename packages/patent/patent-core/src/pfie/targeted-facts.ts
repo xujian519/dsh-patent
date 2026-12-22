@@ -3,7 +3,8 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/targeted-facts
  */
 
-import { asRecord, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { asRecord } from '@deepseek-ai/dsh-value'
+import { readStringArray, readText, type PfeParseResult } from './model.ts'
 import type { PFETriple } from './types.ts'
 
 /** extract 支持的目标事实输出模式。 */
@@ -63,7 +64,7 @@ function parseFacts(
   const values: TargetedFact[] = []
   for (const [index, raw] of value.entries()) {
     const item = asRecord(raw)
-    if (item === undefined) return { ok: false, reason: `${label} 第 ${index + 1} 项不是对象` }
+    if (item === null) return { ok: false, reason: `${label} 第 ${index + 1} 项不是对象` }
     const targetId = readText(item[targetField], targetField)
     const text = readText(item['value'], 'value')
     if (targetId === undefined || text === undefined) {

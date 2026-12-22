@@ -3,11 +3,12 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/candidates
  */
 
+import { asRecord } from '@deepseek-ai/dsh-value'
 import { tryParseJson } from '../llm-json.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests } from './digest.ts'
-import { asRecord, readStringArray, readText } from './model.ts'
+import { readStringArray, readText } from './model.ts'
 import { collectPfeModelText } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
@@ -60,7 +61,7 @@ export function buildPfieCandidates(
   const candidates: PfieCandidate[] = []
   for (const [index, value] of rows.entries()) {
     const row = asRecord(value)
-    if (row === undefined) return { ok: false, reason: `candidates 第 ${index + 1} 项不是对象` }
+    if (row === null) return { ok: false, reason: `candidates 第 ${index + 1} 项不是对象` }
     const sourceUnitId = readText(row['source_unit_id'], 'source_unit_id')
     const operatorText = readText(row['operator'], 'operator')
     const rationale = readText(row['rationale'], 'rationale')

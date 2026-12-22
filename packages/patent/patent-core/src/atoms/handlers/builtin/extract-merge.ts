@@ -238,9 +238,10 @@ export class MergeHandler implements StageHandler {
     const insightCount = pairs === undefined
       ? insights.length
       : pairs.filter(pair => pair.insight !== undefined).length
-    const pairing = hasTargetedFeatures || hasTargetedEffects
-      ? 'targeted'
-      : pairs === undefined ? 'index' : PROBLEM_INSIGHT_MODE
+    let pairing: PfeMergeReport['pairing']
+    if (hasTargetedFeatures || hasTargetedEffects) pairing = 'targeted'
+    else if (pairs === undefined) pairing = 'index'
+    else pairing = PROBLEM_INSIGHT_MODE
     const featureCount = hasTargetedFeatures ? (targetedFeatures?.length ?? 0) : features.length
     const effectCount = hasTargetedEffects ? (targetedEffects?.length ?? 0) : effects.length
     const summary = `PFIE 融合：${problems.length} 个问题 / ${insightCount} 条发明认知 / ${featureCount} 个特征 / ${effectCount} 个效果（配对: ${pairing}）`

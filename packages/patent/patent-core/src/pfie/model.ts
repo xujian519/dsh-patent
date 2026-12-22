@@ -3,19 +3,13 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/model
  */
 
+import { asRecord } from '@deepseek-ai/dsh-value'
 import type { PFETriple } from './types.ts'
 
 /** 解析结果。 */
 export type PfeParseResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly reason: string }
-
-/** 判断未知值是否为普通记录。 */
-export function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
-}
 
 /** 读取字符串数组；任一项不是字符串即返回失败原因。 */
 export function readStringArray(value: unknown, label: string): string[] | string {
@@ -44,7 +38,7 @@ export function parsePfeTriples(value: unknown): PfeParseResult<PFETriple[]> {
   const ids = new Set<string>()
   for (const [index, raw] of value.entries()) {
     const record = asRecord(raw)
-    if (record === undefined) return { ok: false, reason: `pfe_triples 第 ${index + 1} 项不是对象` }
+    if (record === null) return { ok: false, reason: `pfe_triples 第 ${index + 1} 项不是对象` }
     const id = readText(record['id'], 'id')
     const problem = readText(record['problem'], 'problem')
     if (id === undefined) return { ok: false, reason: `pfe_triples 第 ${index + 1} 项缺少非空 id` }

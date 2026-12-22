@@ -6,11 +6,12 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/relation-review
  */
 
+import { asRecord } from '@deepseek-ai/dsh-value'
 import { tryParseJson } from '../llm-json.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests, isPfeVersionCurrent } from './digest.ts'
-import { asRecord, readStringArray, readText, selectPfeUnits, type PfeParseResult } from './model.ts'
+import { readStringArray, readText, selectPfeUnits, type PfeParseResult } from './model.ts'
 import { collectPfeModelText } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import {
@@ -63,14 +64,14 @@ function keyOf(unitId: string, relation: PfeRelationKind): string {
 
 function readRawFindings(value: unknown): PfeParseResult<readonly RawFinding[]> {
   const record = asRecord(value)
-  if (record === undefined) return { ok: false, reason: '模型结果不是 JSON 对象' }
+  if (record === null) return { ok: false, reason: '模型结果不是 JSON 对象' }
   const rows = record['findings']
   if (!Array.isArray(rows)) return { ok: false, reason: '模型结果的 findings 不是数组' }
   const findings: RawFinding[] = []
   const seen = new Set<string>()
   for (const [index, raw] of rows.entries()) {
     const item = asRecord(raw)
-    if (item === undefined) return { ok: false, reason: `findings 第 ${index + 1} 项不是对象` }
+    if (item === null) return { ok: false, reason: `findings 第 ${index + 1} 项不是对象` }
     const unitId = readText(item['unit_id'], 'unit_id')
     const relationText = readText(item['relation'], 'relation')
     const verdictText = readText(item['verdict'], 'verdict')

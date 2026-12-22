@@ -3,12 +3,13 @@
  * @module @deepseek-ai/dsh-patent-core/pfie/core-views
  */
 
+import { asRecord } from '@deepseek-ai/dsh-value'
 import { readPfeHierarchy } from '../atoms/handlers/builtin/extract-merge.ts'
 import { tryParseJson } from '../llm-json.ts'
 import { dataBlock } from '../prompt-hygiene.ts'
 import type { PatentModelPort } from '../types.ts'
 import { pfeDigests, isPfeVersionCurrent } from './digest.ts'
-import { asRecord, readStringArray, readText, type PfeParseResult } from './model.ts'
+import { readStringArray, readText, type PfeParseResult } from './model.ts'
 import { collectPfeModelText } from './model-call.ts'
 import { verifyPfeSupport } from './support.ts'
 import type { PFETriple, PfeCoreField, PfeCoreView } from './types.ts'
@@ -42,7 +43,7 @@ function parseCoreField(
   sourceText: string,
 ): PfeParseResult<PfeCoreField> {
   const record = asRecord(raw)
-  if (record === undefined) return { ok: false, reason: `${label} 不是对象` }
+  if (record === null) return { ok: false, reason: `${label} 不是对象` }
   const status = readText(record['status'], 'status')
   if (status === 'uncertain') {
     if (record['suggestion'] === undefined) return { ok: true, value: { status } }
@@ -106,7 +107,7 @@ export function buildPfeCoreViews(
   const views: PfeCoreView[] = []
   for (const [index, value] of rows.entries()) {
     const row = asRecord(value)
-    if (row === undefined) return { ok: false, reason: `cores 第 ${index + 1} 项不是对象` }
+    if (row === null) return { ok: false, reason: `cores 第 ${index + 1} 项不是对象` }
     const rootId = readText(row['root_id'], 'root_id')
     if (rootId === undefined || !rootSet.has(rootId)) {
       return { ok: false, reason: `cores 第 ${index + 1} 项引用了不存在的根 ${rootId ?? ''}` }

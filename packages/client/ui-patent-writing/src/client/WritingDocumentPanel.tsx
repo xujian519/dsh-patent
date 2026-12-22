@@ -39,6 +39,37 @@ export function DocumentPanel({
   api, matterId, selection, state, newDocument, onCancelNew, onCommitted,
   commitNotice, onDismissNotice, t,
 }: DocumentPanelProps): ReactNode {
+  let body: ReactNode
+  if (newDocument !== undefined) {
+    body = (
+      <WritingNewDocumentForm
+        api={api}
+        matterId={newDocument.matterId}
+        projectId={newDocument.projectId}
+        onCommitted={onCommitted}
+        onCancel={onCancelNew}
+        t={t}
+      />
+    )
+  } else if (selection === undefined) {
+    body = <p className={css.muted}>{t('document.selectHint')}</p>
+  } else {
+    body = (
+      <>
+        {state.loading ? <LoadingSpinner t={t} /> : null}
+        {state.error === undefined ? null : <ErrorNotice error={state.error} retry={state.retry} t={t} />}
+        {state.value === undefined ? null : (
+          <LoadedDocument
+            api={api}
+            matterId={matterId}
+            document={state.value}
+            onCommitted={onCommitted}
+            t={t}
+          />
+        )}
+      </>
+    )
+  }
   return (
     <section className={css.panel} aria-label={t('panel.document')}>
       <h2 className={css.panelTitle}>{t('panel.document')}</h2>
@@ -52,34 +83,7 @@ export function DocumentPanel({
           t={t}
         />
       )}
-      {newDocument !== undefined
-        ? (
-          <WritingNewDocumentForm
-            api={api}
-            matterId={newDocument.matterId}
-            projectId={newDocument.projectId}
-            onCommitted={onCommitted}
-            onCancel={onCancelNew}
-            t={t}
-          />
-        )
-        : selection === undefined
-          ? <p className={css.muted}>{t('document.selectHint')}</p>
-          : (
-            <>
-              {state.loading ? <LoadingSpinner t={t} /> : null}
-              {state.error === undefined ? null : <ErrorNotice error={state.error} retry={state.retry} t={t} />}
-              {state.value === undefined ? null : (
-                <LoadedDocument
-                  api={api}
-                  matterId={matterId}
-                  document={state.value}
-                  onCommitted={onCommitted}
-                  t={t}
-                />
-              )}
-            </>
-          )}
+      {body}
     </section>
   )
 }

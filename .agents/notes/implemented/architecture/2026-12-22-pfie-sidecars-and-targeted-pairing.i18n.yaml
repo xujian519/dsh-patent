@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-22-pfie-sidecars-and-targeted-pairing.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-22-pfie-sidecars-and-targeted-pairing.md
+/agent-note-versioned-pfie-sidecars-and-targeted-pairing:
+  en: 7018e37b7382f116
+  zh: 158e0ed8b00e1190
+/agent-note-versioned-pfie-sidecars-and-targeted-pairing/problem:
+  en: cce143702943815a
+  zh: 8faebec117825c90
+/agent-note-versioned-pfie-sidecars-and-targeted-pairing/decision:
+  en: 28a49c3eccde6982
+  zh: 62fc0e756d86131f
+/agent-note-versioned-pfie-sidecars-and-targeted-pairing/alternatives-considered:
+  en: e64a790f81446870
+  zh: 2460515615bf2991
+/agent-note-versioned-pfie-sidecars-and-targeted-pairing/consequences:
+  en: ce7936ef321e8e90
+  zh: dad6cc43ff93ecd6
+/agent-note-versioned-pfie-sidecars-and-targeted-pairing/verification:
+  en: 5350769a581212c5
+  zh: a9d78950655669b8

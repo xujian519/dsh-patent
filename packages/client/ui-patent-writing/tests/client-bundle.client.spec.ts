@@ -46,7 +46,7 @@ describe('ui-patent-writing built client artifact', () => {
   async function loadArtifact() {
     let handoff: Handoff | undefined
     ;(window as Win).__ModuleLoader__ = { load: (value) => { handoff = value } }
-    // oxlint-disable-next-line typescript/no-implied-eval, typescript/no-unsafe-call
+    // oxlint-disable-next-line typescript/no-implied-eval, typescript/no-unsafe-call -- 测试在本包内加载刚构建的 bundle，参数来自本包构建产物。
     new Function(code!)()
     expect(handoff).toBeDefined()
     const modules = new Map<string, unknown>([

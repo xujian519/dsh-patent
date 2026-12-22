@@ -96,17 +96,21 @@ function RevisionPair({
 }): ReactNode {
   const left = useWritingRevisionDocument(api, matterId, resourceId, leftId)
   const right = useWritingRevisionDocument(api, matterId, resourceId, rightId)
+  let comparison: string | undefined
+  if (left.value !== undefined && right.value !== undefined) {
+    comparison = left.value.content === right.value.content ? t('compare.same') : t('compare.different')
+  }
   return (
     <>
       <div className={css.compareGrid}>
         <RevisionText label={t('compare.left')} state={left} t={t} />
         <RevisionText label={t('compare.right')} state={right} t={t} />
       </div>
-      {left.value !== undefined && right.value !== undefined ? (
+      {comparison === undefined ? null : (
         <p className={css.muted} role="status">
-          {left.value.content === right.value.content ? t('compare.same') : t('compare.different')}
+          {comparison}
         </p>
-      ) : null}
+      )}
     </>
   )
 }

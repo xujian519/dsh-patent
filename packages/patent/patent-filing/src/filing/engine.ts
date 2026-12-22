@@ -22,7 +22,6 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
 import type {
-  FigureAcceptanceRecord,
   FigureCapabilityProviders,
   FigureContentIdentity,
   FilingPreflightInputs,
@@ -76,6 +75,7 @@ import type { FigureEvidenceOutcome } from './figure-evidence.ts'
 import {
   assertFormalFilingReview,
   filingDraftDigestForReview,
+  filingPreflightEvidenceInput,
   pendingBibliographicFields,
   resolveFilingPreflightForDraft,
   verifyFilingReviewWithProvider,
@@ -1132,19 +1132,10 @@ export async function buildFiling(
   let preflightWarnings: readonly string[] = []
   let preflightInputs: FilingPreflightInputs | undefined
   if (input.draft !== undefined) {
-    const figures: readonly FigureAcceptanceRecord[] | undefined = evidence.acceptance?.figures
-    const acceptanceRecord = figures?.[0]
-    const acceptanceApplicationType = acceptanceRecord?.applicationType
-      ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
     const run = await resolveFilingPreflightForDraft({
       draft: input.draft,
       figureCount: input.content.figures.length,
-      bindings: (evidence.bindings ?? []).map(binding => ({
-        figureNumber: binding.artifact.figureNumber,
-        artifactRef: binding.artifactRef,
-        artifactDigest: binding.artifact.digests.artifactDigest,
-      })),
-      ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
+      ...filingPreflightEvidenceInput(evidence),
       resolveCaseDir: () => resolveCaseDir(
         { caseId: input.caseId },
         options.workRoot,

@@ -22,6 +22,99 @@ export function WritingDocumentEditor({
 }): ReactNode {
   const [renamePath, setRenamePath] = useState(document.relativePath)
   const recoveryDraft = session.recoveryDraft
+  let body: ReactNode
+  if (session.editing) {
+    body = (
+      <>
+        {recoveryDraft === undefined ? null : (
+          <div className={css.recoveryBox} role="status">
+            <p className={css.errorText}>{t('document.recoveryFound')}</p>
+            <div className={css.inlineButtons}>
+              <button
+                type="button"
+                className={css.smallButton}
+                disabled={session.recoveryBusy}
+                onClick={() => { session.loadRecoveryDraft(recoveryDraft) }}
+              >
+                {t('document.recoveryLoad')}
+              </button>
+              <button
+                type="button"
+                className={css.smallButton}
+                disabled={session.recoveryBusy}
+                onClick={() => { void session.discardRecoveryDraft() }}
+              >
+                {t('document.recoveryDiscard')}
+              </button>
+            </div>
+          </div>
+        )}
+        {session.recoveryBusy ? <p className={css.muted} role="status">{t('common.loading')}</p> : null}
+        {session.recoverySave === 'saved' ? <p className={css.muted} role="status">{t('document.recoverySaved')}</p> : null}
+        {session.recoverySave === 'ignored' ? <p className={css.muted} role="status">{t('document.recoveryIgnored')}</p> : null}
+        <WritingFindBar
+          draftText={session.draftText}
+          textareaRef={session.textareaRef}
+          disabled={session.recoveryBusy}
+          t={t}
+        />
+        <textarea
+          ref={session.textareaRef}
+          className={css.editorArea}
+          aria-label={t('document.editorLabel')}
+          value={session.draftText}
+          disabled={session.recoveryBusy}
+          onChange={(event) => { session.updateDraftText(event.target.value) }}
+        />
+        <div className={css.inlineButtons}>
+          <button
+            type="button"
+            className={css.smallButton}
+            disabled={session.actionBusy || session.recoveryBusy}
+            onClick={() => { void session.stageSave() }}
+          >
+            {t('document.saveCandidate')}
+          </button>
+          <button type="button" className={css.smallButton} onClick={session.cancelEditing}>
+            {t('document.cancelEdit')}
+          </button>
+        </div>
+        <div className={css.formRow}>
+          <label className={css.field}>
+            <span className={css.fieldLabel}>{t('document.renameLabel')}</span>
+            <input
+              className={css.textInput}
+              value={renamePath}
+              disabled={session.recoveryBusy}
+              placeholder={t('document.renamePlaceholder')}
+              onChange={(event) => { setRenamePath(event.target.value) }}
+            />
+          </label>
+          <button
+            type="button"
+            className={css.smallButton}
+            disabled={session.actionBusy || session.recoveryBusy}
+            onClick={() => { void session.stageRename(renamePath) }}
+          >
+            {t('document.renameCandidate')}
+          </button>
+        </div>
+      </>
+    )
+  } else {
+    body = (
+      <>
+        <div className={css.inlineButtons}>
+          <button type="button" className={css.smallButton} onClick={session.beginEditing}>
+            {t('document.edit')}
+          </button>
+        </div>
+        {document.content.trim().length === 0
+          ? <p className={css.muted}>{t('document.empty')}</p>
+          : <pre className={css.documentText}>{document.content}</pre>}
+      </>
+    )
+  }
   return (
     <article className={css.document}>
       <h3 className={css.sectionTitle}>{document.relativePath}</h3>
@@ -34,94 +127,7 @@ export function WritingDocumentEditor({
       <WritingCandidatePanel flow={session.candidate} t={t} />
       {session.actionError === undefined ? null : <ActionError error={session.actionError} t={t} />}
       {session.recoveryError === undefined ? null : <ActionError error={session.recoveryError} t={t} />}
-      {session.editing ? (
-        <>
-          {recoveryDraft === undefined ? null : (
-            <div className={css.recoveryBox} role="status">
-              <p className={css.errorText}>{t('document.recoveryFound')}</p>
-              <div className={css.inlineButtons}>
-                <button
-                  type="button"
-                  className={css.smallButton}
-                  disabled={session.recoveryBusy}
-                  onClick={() => { session.loadRecoveryDraft(recoveryDraft) }}
-                >
-                  {t('document.recoveryLoad')}
-                </button>
-                <button
-                  type="button"
-                  className={css.smallButton}
-                  disabled={session.recoveryBusy}
-                  onClick={() => { void session.discardRecoveryDraft() }}
-                >
-                  {t('document.recoveryDiscard')}
-                </button>
-              </div>
-            </div>
-          )}
-          {session.recoveryBusy ? <p className={css.muted} role="status">{t('common.loading')}</p> : null}
-          {session.recoverySave === 'saved' ? <p className={css.muted} role="status">{t('document.recoverySaved')}</p> : null}
-          {session.recoverySave === 'ignored' ? <p className={css.muted} role="status">{t('document.recoveryIgnored')}</p> : null}
-          <WritingFindBar
-            draftText={session.draftText}
-            textareaRef={session.textareaRef}
-            disabled={session.recoveryBusy}
-            t={t}
-          />
-          <textarea
-            ref={session.textareaRef}
-            className={css.editorArea}
-            aria-label={t('document.editorLabel')}
-            value={session.draftText}
-            disabled={session.recoveryBusy}
-            onChange={(event) => { session.updateDraftText(event.target.value) }}
-          />
-          <div className={css.inlineButtons}>
-            <button
-              type="button"
-              className={css.smallButton}
-              disabled={session.actionBusy || session.recoveryBusy}
-              onClick={() => { void session.stageSave() }}
-            >
-              {t('document.saveCandidate')}
-            </button>
-            <button type="button" className={css.smallButton} onClick={session.cancelEditing}>
-              {t('document.cancelEdit')}
-            </button>
-          </div>
-          <div className={css.formRow}>
-            <label className={css.field}>
-              <span className={css.fieldLabel}>{t('document.renameLabel')}</span>
-              <input
-                className={css.textInput}
-                value={renamePath}
-                disabled={session.recoveryBusy}
-                placeholder={t('document.renamePlaceholder')}
-                onChange={(event) => { setRenamePath(event.target.value) }}
-              />
-            </label>
-            <button
-              type="button"
-              className={css.smallButton}
-              disabled={session.actionBusy || session.recoveryBusy}
-              onClick={() => { void session.stageRename(renamePath) }}
-            >
-              {t('document.renameCandidate')}
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className={css.inlineButtons}>
-            <button type="button" className={css.smallButton} onClick={session.beginEditing}>
-              {t('document.edit')}
-            </button>
-          </div>
-          {document.content.trim().length === 0
-            ? <p className={css.muted}>{t('document.empty')}</p>
-            : <pre className={css.documentText}>{document.content}</pre>}
-        </>
-      )}
+      {body}
     </article>
   )
 }
@@ -161,6 +167,16 @@ function WritingFindBar({
     // oxlint-disable-next-line typescript/no-non-null-assertion -- Editing mode always mounts the textarea.
     textareaRef.current!.setSelectionRange(first.start, first.end)
   }
+  let findStatus: ReactNode = null
+  if (findQuery.length > 0) {
+    findStatus = matches.length === 0
+      ? <span className={css.muted}>{t('document.findNone')}</span>
+      : (
+        <span className={css.muted} role="status">
+          {t('document.findMatches', { index: String(activeIndex + 1), total: String(matches.length) })}
+        </span>
+      )
+  }
   return (
     <div className={css.findRow}>
       <label className={css.field}>
@@ -190,13 +206,7 @@ function WritingFindBar({
       >
         {t('document.findNext')}
       </button>
-      {findQuery.length === 0 ? null : matches.length === 0
-        ? <span className={css.muted}>{t('document.findNone')}</span>
-        : (
-          <span className={css.muted} role="status">
-            {t('document.findMatches', { index: String(activeIndex + 1), total: String(matches.length) })}
-          </span>
-        )}
+      {findStatus}
     </div>
   )
 }

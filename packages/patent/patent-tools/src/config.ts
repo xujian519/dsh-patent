@@ -74,6 +74,12 @@ export interface Config {
    * `DEFAULT_WORKFLOW_LLM_STAGE_BUDGET`.
    */
   workflowLlmStageBudget?: number
+  /** 是否注册按需的 `pfie_relation_review` 工具；缺省 false，默认披露流程和工具面不变。 */
+  pfieRelationReviewEnabled?: boolean
+  /** 是否注册按需的 `pfie_core_summary` 工具；缺省 false，派生摘要不进入默认流程。 */
+  pfieCoreSummaryEnabled?: boolean
+  /** 是否注册按需的 `pfie_explore` 工具；缺省 false，须在关系审查与严格配对试点达到门槛后由部署方显式开启。 */
+  pfieExplorationEnabled?: boolean
   /**
    * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`
    * 阶段仍运行，但只写不适用报告，`legal_gaps` 记 `not-applicable` 而不是通过。
@@ -317,6 +323,9 @@ export const Config: z<Config> = z.object({
   guidelineRevision: z.string().default(SHIPPED_GUIDELINE_REVISION),
   workflowStageBudget: z.number().step(1).min(1).default(DEFAULT_WORKFLOW_STAGE_BUDGET),
   workflowLlmStageBudget: z.number().step(1).min(1).default(DEFAULT_WORKFLOW_LLM_STAGE_BUDGET),
+  pfieRelationReviewEnabled: z.boolean().default(false),
+  pfieCoreSummaryEnabled: z.boolean().default(false),
+  pfieExplorationEnabled: z.boolean().default(false),
   figureConsistencyEnabled: z.boolean().default(true),
   noteDir: z.string(),
   figureIndexFile: z.string(),

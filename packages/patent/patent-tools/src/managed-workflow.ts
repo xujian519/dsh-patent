@@ -1,13 +1,10 @@
 /** Managed workflow host resolution for filing-review runs. */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import type { ManagedToolExecution } from '@deepseek-ai/dsh-patent-case-policy'
 import type { CaseToolProducer, CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import { FILING_REVIEW_MANIFEST_ID } from '@deepseek-ai/dsh-patent-core'
-import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
-import { resolveManagedToolScope } from './managed-scope.ts'
+import { resolveManagedFilingReviewScope } from './managed-scope.ts'
 
 /** Input fields needed to classify one workflow tool call for a managed case. */
 export interface ManagedWorkflowScopeRequest {
@@ -54,19 +51,11 @@ export async function resolveManagedWorkflowScope(
     const binding = await policy.resolveManagedToolBinding(exec, request.caseId)
     return binding === undefined ? undefined : { kind: 'unsupported' }
   }
-  const baseRevisions = request.draftResourceId === undefined || request.draftRevisionId === undefined
-    ? undefined
-    : [{
-      resourceId: brandString<ResourceId>(request.draftResourceId),
-      revisionId: brandString<RevisionId>(request.draftRevisionId),
-    }]
-  const scope = await resolveManagedToolScope(ctx, exec, {
-    action: 'filing.review',
-    targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
-    ...(request.caseId === undefined ? {} : { caseId: request.caseId }),
-    ...(baseRevisions === undefined ? {} : { baseRevisions }),
+  const scope = await resolveManagedFilingReviewScope(ctx, exec, {
+    caseId: request.caseId,
+    draftResourceId: request.draftResourceId,
+    draftRevisionId: request.draftRevisionId,
     request: request.request,
-    producer,
-  })
+  }, producer)
   return scope === undefined ? undefined : { kind: 'supported', scope }
 }

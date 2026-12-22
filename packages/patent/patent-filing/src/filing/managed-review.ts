@@ -28,6 +28,7 @@ import type {
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentFilingError } from '../types.ts'
 import type {
   DeliveryProfile,
@@ -42,6 +43,7 @@ import { composeFiling, filingOutputStem } from './engine.ts'
 import {
   assertFormalFilingReview,
   filingDraftDigestForReview,
+  filingPreflightEvidenceInput,
   pendingBibliographicFields,
   resolveFilingPreflightForDraft,
   verifyFilingReviewWithProvider,
@@ -210,10 +212,6 @@ export interface ManagedFilingReviewResult {
 
 const encoder = new TextEncoder()
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 async function readManagedFigureArtifact(
   scope: ManagedFilingScope,
   ref: string,
@@ -223,7 +221,7 @@ async function readManagedFigureArtifact(
     loaded = await scope.artifacts.getArtifact(ref)
   } catch (error) {
     throw new PatentFilingError(
-      `受管成文附图 ${ref} 无法从案件制品中读取：${messageOf(error)}`,
+      `受管成文附图 ${ref} 无法从案件制品中读取：${errorMessage(error)}`,
       'filing_figure_binding_failed',
       { cause: error },
     )
@@ -231,14 +229,14 @@ async function readManagedFigureArtifact(
   try {
     const raw: unknown = JSON.parse(loaded.text)
     if (!isJsonRecord(raw)) {
-      throw new Error('附图制品正文不是 JSON 对象')
+      throw /* plain-error: 由本函数 catch 转为 PatentFilingError。 */ new Error('附图制品正文不是 JSON 对象')
     }
     return readDrawingArtifactVersion(raw) === 1
       ? parseLegacyArtifactJson(loaded.text)
       : parseDrawingArtifactJson(loaded.text)
   } catch (error) {
     throw new PatentFilingError(
-      `受管成文附图 ${ref} 的制品内容无效：${messageOf(error)}`,
+      `受管成文附图 ${ref} 的制品内容无效：${errorMessage(error)}`,
       'filing_figure_binding_failed',
       { cause: error },
     )
@@ -274,7 +272,7 @@ async function materializeManagedFigures(
       object = await scope.readObject(`sha256:${svgSha256}` as ManagedFilingDigest)
     } catch (error) {
       throw new PatentFilingError(
-        `受管成文附图 ${ref} 的交付 SVG 对象 sha256:${svgSha256} 无法读取：${messageOf(error)}`,
+        `受管成文附图 ${ref} 的交付 SVG 对象 sha256:${svgSha256} 无法读取：${errorMessage(error)}`,
         'filing_figure_binding_failed',
         { cause: error },
       )
@@ -365,18 +363,10 @@ async function resolveManagedPreflight(
   profile: DeliveryProfile,
 ): Promise<FilingPreflightRunResult> {
   const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : options.filingPreflightGate ?? 'warning'
-  const acceptanceRecord = evidence.acceptance?.figures[0]
-  const acceptanceApplicationType = acceptanceRecord?.applicationType
-    ?? acceptanceRecord?.reviewCriteria?.delivery?.patentType
   return resolveFilingPreflightForDraft({
     draft,
     figureCount: content.figures.length,
-    bindings: (evidence.bindings ?? []).map(binding => ({
-      figureNumber: binding.artifact.figureNumber,
-      artifactRef: binding.artifactRef,
-      artifactDigest: binding.artifact.digests.artifactDigest,
-    })),
-    ...(acceptanceApplicationType === undefined ? {} : { acceptanceApplicationType }),
+    ...filingPreflightEvidenceInput(evidence),
     gate: preflightGate,
     provider: options.figureCapabilities.filingPreflight,
   })
@@ -451,7 +441,7 @@ async function recordManagedDeliveries(
   } catch (error) {
     if (error instanceof HarnessError) throw error
     throw new PatentFilingError(
-      `受管交付引用写入失败：${messageOf(error)}`,
+      `受管交付引用写入失败：${errorMessage(error)}`,
       error instanceof FigureCapabilityError ? error.code : 'filing_delivery_manifest_write_failed',
       { cause: error },
     )

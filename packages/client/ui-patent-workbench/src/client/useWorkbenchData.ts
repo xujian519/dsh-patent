@@ -326,8 +326,9 @@ export function useFigureSnapshot(
   project?: ProjectRef,
 ): FigureSnapshotState {
   type LoadState = {
+    readonly identityKey?: string
     readonly key?: string
-    readonly snapshot?: FigureCaseSnapshot
+    readonly snapshot?: FigureCaseSnapshot | undefined
     readonly snapshotLoading: boolean
     readonly snapshotError?: WorkbenchClientError
     readonly media?: WorkbenchFigureMediaPayload
@@ -338,17 +339,21 @@ export function useFigureSnapshot(
   const [tick, setTick] = useState(0)
   const artifact = artifactRef === undefined ? {} : { artifactRef }
   const projectField = project === undefined ? {} : { project }
-  const key = caseId !== undefined && figureId !== undefined && (!requireVersionRef || artifactRef !== undefined)
-    ? figureSnapshotLoadKey({
+  const identityInput = caseId !== undefined && figureId !== undefined && (!requireVersionRef || artifactRef !== undefined)
+    ? {
       caseId,
       figureId,
       ...artifact,
-      refreshKey,
-      retryKey: tick,
       requireVersionRef,
       ...projectField,
-    })
+    }
     : undefined
+  const identityKey = identityInput === undefined
+    ? undefined
+    : figureSnapshotLoadKey({ ...identityInput, refreshKey: 0, retryKey: 0 })
+  const key = identityInput === undefined
+    ? undefined
+    : figureSnapshotLoadKey({ ...identityInput, refreshKey, retryKey: tick })
   const active = key !== undefined
   useEffect(() => {
     if (key === undefined || caseId === undefined || figureId === undefined) {
@@ -356,7 +361,18 @@ export function useFigureSnapshot(
       return
     }
     const controller = new AbortController()
-    setState({ key, snapshotLoading: true, mediaLoading: true })
+    setState((previous) => {
+      if (previous.identityKey !== identityKey) {
+        return { identityKey, key, snapshotLoading: true, mediaLoading: true }
+      }
+      return {
+        identityKey,
+        key,
+        snapshotLoading: true,
+        mediaLoading: true,
+        snapshot: previous.snapshot,
+      }
+    })
     void (async () => {
       let snapshotResult: Awaited<ReturnType<WorkbenchApi['readFigureSnapshot']>>
       if (artifactRef === undefined) {
@@ -370,7 +386,7 @@ export function useFigureSnapshot(
       }
       if (isAborted(controller.signal)) return
       if (!snapshotResult.ok) {
-        setState({ key, snapshotLoading: false, mediaLoading: false, snapshotError: snapshotResult.error })
+        setState({ identityKey, key, snapshotLoading: false, mediaLoading: false, snapshotError: snapshotResult.error })
         return
       }
       setState(prev => ({ ...prev, key, snapshot: snapshotResult.value, snapshotLoading: false }))
@@ -398,11 +414,14 @@ export function useFigureSnapshot(
     return () => {
       controller.abort()
     }
-  }, [api, active, artifactRef, caseId, figureId, key, project, requireVersionRef])
+  }, [api, active, artifactRef, caseId, figureId, identityKey, key, project, requireVersionRef])
   const matched = key !== undefined && state.key === key
+  const retainedSnapshot = identityKey !== undefined && state.identityKey === identityKey
+    ? state.snapshot
+    : undefined
   const retry = useCallback(() => { setTick(value => value + 1) }, [])
   return {
-    ...(matched && state.snapshot !== undefined ? { snapshot: state.snapshot } : {}),
+    ...(retainedSnapshot === undefined ? {} : { snapshot: retainedSnapshot }),
     snapshotLoading: active && (!matched || state.snapshotLoading),
     ...(matched && state.snapshotError !== undefined ? { snapshotError: state.snapshotError } : {}),
     ...(matched && state.media !== undefined ? { media: state.media } : {}),

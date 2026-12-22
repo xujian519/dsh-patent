@@ -1273,6 +1273,8 @@ describe('managed tool operation resolution', () => {
     const binding = await ctx.patentCasePolicy.resolveManagedToolBinding(exec, String(matterId))
     expect(binding).toMatchObject({ workspaceRoot: workspace, matterId })
     await expect(ctx.patentCasePolicy.resolveManagedToolBinding(exec)).resolves.toEqual(binding)
+    await expect(ctx.patentCasePolicy.resolveManagedToolBinding(exec, String(secondMatterId)))
+      .rejects.toMatchObject({ code: 'POLICY_DENIED' })
   })
 
   it('builds an operation from explicit committed resource revisions, including a non-head revision', async () => {

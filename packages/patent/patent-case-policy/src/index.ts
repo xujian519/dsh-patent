@@ -321,7 +321,12 @@ export class PatentCasePolicyService extends Service {
   ): Promise<SessionCaseBinding | undefined> {
     exec.signal.throwIfAborted()
     if (exec.agent === undefined) return undefined
-    return await this.managedToolBinding(exec.agent, caseId)
+    const binding = await this.managedToolBinding(exec.agent, caseId)
+    if (binding === undefined) return undefined
+    if (caseId !== undefined && caseId !== String(binding.matterId)) {
+      throw new PatentCaseProtocolError('POLICY_DENIED', '工具指定的案件与会话已绑定的受管案件不一致')
+    }
+    return binding
   }
 
   /**

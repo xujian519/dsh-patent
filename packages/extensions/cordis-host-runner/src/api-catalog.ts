@@ -4134,7 +4134,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Host policy for managed patent cases. Binding is explicit or derived from a uniquely identified materialized case file; unbound Sessions keep legacy behavior. A bound Session is treated conservatively as carrying the whole matter because ordinary conversation can quote any case resource.',
     methods: [
       {
-        signature: 'async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding>',
+        signature: 'async bindSession(agent: PolicyAgent, request: BindSessionRequest): Promise<SessionCaseBinding>',
         description: 'Bind one Session to an anchored managed matter. A Session accepts at most one binding; repeating the same binding is idempotent and conflicting rebinding is refused.',
         parameters: [{ name: 'agent', description: 'Agent whose Session receives the binding.' }, { name: 'request', description: 'Configured workspace and anchored matter identity.' }],
         returns: 'the durable binding now governing the Session.',
@@ -12689,7 +12689,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ManagedToolExecution',
-    declaration: 'export interface ManagedToolExecution {\n    readonly agent?: Agent | undefined;\n    readonly name: string;\n    readonly callId: ToolCallId;\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface ManagedToolExecution {\n    readonly agent?: PolicyAgent | undefined;\n    readonly name: string;\n    readonly callId: PolicyCallId;\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'ManagedToolNewResource',
@@ -13806,6 +13806,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'Point',
     declaration: 'export type Point = {\n    readonly xMm: number;\n    readonly yMm: number;\n};',
+  },
+  {
+    name: 'PolicyAgent',
+    declaration: 'export interface PolicyAgent {\n    readonly session: Session;\n}',
+  },
+  {
+    name: 'PolicyCallId',
+    declaration: 'export type PolicyCallId = ToolCallId;',
   },
   {
     name: 'PostToolDecision',
@@ -16472,6 +16480,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TokenUsage {\n    inputTokens: number;\n    outputTokens: number;\n    totalTokens?: number;\n    cacheReadTokens?: number;\n    cacheWriteTokens?: number;\n    reasoningTokens?: number;\n}',
   },
   {
+    name: 'ToolAccessClass',
+    declaration: 'export type ToolAccessClass = \'file\' | \'network\' | \'interactive\';',
+  },
+  {
     name: 'ToolAdditionBlock',
     declaration: 'export interface ToolAdditionBlock {\n    type: \'tool-addition\';\n    toolName: string;\n    tool?: never;\n}',
   },
@@ -16509,7 +16521,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolDefinition',
-    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly host?: ToolHostMode;\n    readonly origin?: ToolDefinition;\n    resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
+    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly host?: ToolHostMode;\n    readonly access?: ToolAccessClass;\n    readonly origin?: ToolDefinition;\n    resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
   },
   {
     name: 'ToolDispatchExecution',

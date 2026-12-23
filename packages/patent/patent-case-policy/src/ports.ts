@@ -5,8 +5,8 @@
  * @module @deepseek-ai/dsh-patent-case-policy/ports
  */
 
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 
 /** Agent surface the policy reads: the Session whose log holds the case binding. */
 export interface PolicyAgent {
@@ -15,7 +15,7 @@ export interface PolicyAgent {
 }
 
 /** Opaque tool-call identity recorded on durable audit markers. */
-export type PolicyCallId = ToolExecution['callId']
+export type PolicyCallId = ToolCallId
 
 /** Resolved path identity used for workspace containment checks. */
 export interface PolicyPathTarget {

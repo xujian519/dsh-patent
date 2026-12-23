@@ -1,5 +1,6 @@
 /** Durable policy records and public host inputs for managed patent cases. */
 
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { PolicyAgent, PolicyCallId } from './ports.ts'
 import type {
   MatterId,
@@ -47,7 +48,7 @@ export interface SessionExternalChange {
   /** Version of the durable marker payload. */
   readonly schemaVersion: 1
   /** Tool call that performed the modification. */
-  readonly callId: PolicyCallId
+  readonly callId: ToolCallId
   /** File tool name. */
   readonly tool: string
   /** Backend display paths of every target admitted by that call. */

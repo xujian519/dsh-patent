@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-24-upstream-dsh-v0.4.0-alpha.1-sync.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-24-upstream-dsh-v0.4.0-alpha.1-sync.md
+/agent-note-upstream-dsh-v0-4-0-alpha-1-sync:
+  en: 1dd6fe804de9c7ab
+  zh: 58c966fcfad2d139
+/agent-note-upstream-dsh-v0-4-0-alpha-1-sync/problem:
+  en: a0036edda37191d3
+  zh: bae1d60faa73a096
+/agent-note-upstream-dsh-v0-4-0-alpha-1-sync/decision:
+  en: 53d42198a8077df7
+  zh: 5fc559ed94b9ba39
+/agent-note-upstream-dsh-v0-4-0-alpha-1-sync/alternatives-considered:
+  en: 6357a868ffa9ec66
+  zh: 03f6e6ebc7996d4d
+/agent-note-upstream-dsh-v0-4-0-alpha-1-sync/consequences:
+  en: ccfc8b27682f350b
+  zh: 61859920dd3455cb
+/agent-note-upstream-dsh-v0-4-0-alpha-1-sync/testing:
+  en: 0a4123699b172855
+  zh: a607c68f94f62fc7

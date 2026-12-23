@@ -1,6 +1,6 @@
 # 专利域 P3 明细台账（W1–W6 回源清理）
 
-- 状态：三批回源与清理完成（批次 1：W1，PR #1263；批次 2：W3、批次 3：W4–W6 与 W2 补源，PR 号合并后回填本表）
+- 状态：三批回源与清理完成（批次 1：W1，PR #1263；批次 2：W3，PR #1264；批次 3：W4–W6 与 W2 补源，PR #1265）
 - 依据：`reports/patent-quality-review-2026-12-08.md` §5、`reports/patent-quality-plan.md`、`reports/patent-quality-debt-register.md`、`reports/patent-quality-w2-core.md`、`-w3-integrations.md`、`-w4-tools.md`、`-w5-tools.md`、`-w6-compliance.md`
 - 目的：把 P3 644 条逐条回源到当前树，按批次做低风险清理并记录结论，作为 #1232 关闭的核对台账。
 - 口径：P3 总数沿用审阅报告与台账的 644 条；具名条目保留源记录的 ID 与 `file:line`，源记录只给计数或主题描述的批次按 `G-*` 组登记，不虚构逐条 ID。报告不引用裸 commit hash，提交证据用 PR 号或日期。

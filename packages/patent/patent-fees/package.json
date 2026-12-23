@@ -34,8 +34,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-patent-index-asset": "workspace:*",
-    "@deepseek-ai/schemastery": "workspace:~",
-    "yaml": "^2.9.0"
+    "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-error": "workspace:*",

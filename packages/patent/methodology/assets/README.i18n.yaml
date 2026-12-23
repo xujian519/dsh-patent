@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/methodology/assets/README.md
 /triz-data-assets:
-  en: 21cccea93dd91657
-  zh: 35504905f9f3fe80
+  en: 21b6290f3c0daae3
+  zh: ae470d88082fd6b0
 /triz-data-assets/sources:
   en: ad2af7425caf26f8
   zh: 32049041389b1315

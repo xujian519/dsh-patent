@@ -25,7 +25,7 @@ Function plugin shipping the TRIZ 40 inventive principles, the classic 39x39 Alt
 
 ## Data API
 
-The package re-exports a keyless read API over the shipped assets: `loadMatrix`, `lookupMatrixCell`, `loadPrinciples`, `loadSeparations`, `validateTrizAssets`, `ENGINEERING_PARAMS`, `paramLabel`, `principleById`, `principleNames`, and `createTrizTool`. Loaded asset arrays are deeply frozen. `lookupMatrixCell(improving, worsening)` deduplicates the one duplicated source cell and rejects parameters outside 1-39 with `invalid_parameter`. Nothing in the package matches methodologies against a task or injects prompts automatically.
+The package re-exports a keyless read API over the shipped assets: `loadMatrix`, `lookupMatrixCell`, `loadPrinciples`, `loadSeparations`, `validateTrizAssets`, `ENGINEERING_PARAMS`, `paramLabel`, `principleById`, `principleNames`, and `createTrizTool`. Loaded asset arrays are deeply frozen. `lookupMatrixCell(improving, worsening)` deduplicates the one duplicated source cell and rejects parameters outside 1-39 with `invalid_parameter`. Nothing in the package matches methodologies against a task; with the default `registerSection: true` it registers the fixed `tool:triz` prompt section described below and never builds prompt text from a task.
 
 ## Configuration
 

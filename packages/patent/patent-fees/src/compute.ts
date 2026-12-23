@@ -13,6 +13,7 @@
 import { applyPercent, checkedMultiply, formatFen, parseYuan, sumFen } from './money.ts'
 import type {
   AmountStatus,
+  AnnuityTier,
   FeeBasis,
   FeeItem,
   FeeLine,
@@ -72,6 +73,11 @@ type Counted =
   | { quantity: number; quantityBasis: string }
   | { missing: PendingFee }
 
+/** Whether an item applies to a patent type; a null list applies to every type. */
+function admitsType(item: FeeItem, patentType: FeeQuery['patentType']): boolean {
+  return item.patentTypes === null || item.patentTypes.includes(patentType)
+}
+
 /**
  * Price a case.
  * @param table - the loaded fee index.
@@ -90,7 +96,7 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
 
   for (const item of table.items) {
     if (!query.triggers.includes(item.trigger)) continue
-    if (item.patentTypes !== null && !item.patentTypes.includes(query.patentType)) {
+    if (!admitsType(item, query.patentType)) {
       excludedByType.push(item.name)
       excludedTriggers.add(item.trigger)
       continue
@@ -149,7 +155,7 @@ export function computeFees(table: FeeTable, query: FeeQuery, options: ComputeOp
   }
   // A band the query named but this index has no item for is unknown, not zero.
   const recordChangeItems = table.items.filter(item => item.trigger === 'record-change'
-    && (item.patentTypes === null || item.patentTypes.includes(query.patentType)))
+    && admitsType(item, query.patentType))
   if (query.triggers.includes('record-change')
     && query.changeType !== undefined
     && recordChangeItems.length > 0
@@ -308,7 +314,7 @@ function annuityLines(
 
 /** Price one patent year's annual fee from the tier that covers it. */
 function annuityLine(item: FeeItem, year: number, reduction: ReductionContext | null): ComputedLine {
-  const tier = item.tiers.find(entry => year >= entry.fromYear && year <= entry.toYear)
+  const tier = annualFeeTier(item, year)
   const line = pricedLine(
     item,
     `${item.id}-${String(year)}`,
@@ -391,9 +397,14 @@ function latePaymentBase(
   }
 }
 
+/** The annual-fee tier covering one patent year. */
+function annualFeeTier(item: FeeItem, year: number): AnnuityTier | undefined {
+  return item.tiers.find(entry => year >= entry.fromYear && year <= entry.toYear)
+}
+
 /** The amount an annual-fee item charges for one year. */
 function annualFeeAmount(item: FeeItem, year: number): string | null {
-  const tier = item.tiers.find(entry => year >= entry.fromYear && year <= entry.toYear)
+  const tier = annualFeeTier(item, year)
   if (tier !== undefined) return tier.amount
   return item.tiers.length === 0 ? item.amount : null
 }

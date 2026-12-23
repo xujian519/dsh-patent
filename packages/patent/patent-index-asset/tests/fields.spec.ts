@@ -11,18 +11,8 @@ import {
   readOptionalString,
   readRecordedSource,
   readString,
-  type AssetFail,
 } from '../src/index.ts'
-
-/** The error a fixture index raises, the way an index package binds its own. */
-class FixtureIndexError extends IndexAssetError {
-  constructor(message: string) {
-    super(message, 'fixture.yaml')
-    this.name = 'FixtureIndexError'
-  }
-}
-
-const fail: AssetFail = (message: string) => new FixtureIndexError(message)
+import { fail, FixtureIndexError } from './fixture.ts'
 
 describe('the index asset error', () => {
   it('carries the origin and the package-specific name', () => {
@@ -56,13 +46,17 @@ describe('reading an index asset', () => {
     expect(readString(root, 'document', fail)).toBe('收费标准')
     expect(readOptionalString(root, 'note', fail)).toBe('注')
     expect(readOptionalString(root, 'missing', fail)).toBeNull()
+    expect(readOptionalString({ note: null }, 'note', fail)).toBeNull()
     expect(readOptionalDate(root, 'day', fail)).toBe('2026-01-01')
     expect(readOptionalDate(root, 'missing', fail)).toBeNull()
+    expect(readOptionalDate({ day: null }, 'day', fail)).toBeNull()
     expect(readCount(root['count'], '字段 count', fail)).toBe(3)
     expect(readOptionalCount(root, 'count', fail)).toBe(3)
     expect(readOptionalCount(root, 'missing', fail)).toBeNull()
+    expect(readOptionalCount({ count: null }, 'count', fail)).toBeNull()
     expect(readOptionalBoolean(root, 'on', fail)).toBe(false)
     expect(readOptionalBoolean(root, 'missing', fail)).toBeNull()
+    expect(readOptionalBoolean({ on: null }, 'on', fail)).toBeNull()
     expect(readEnum(root['note'], ['注', '其他'], 'note', fail)).toBe('注')
   })
 
@@ -74,7 +68,9 @@ describe('reading an index asset', () => {
     ['a number for an optional string', () => readOptionalString({ note: 7 }, 'note', fail), /字段 note 必须是 null 或非空字符串/],
     ['a date that is not ISO', () => readOptionalDate({ day: '2026/01/01' }, 'day', fail), /字段 day 必须是 null 或 YYYY-MM-DD/],
     ['a non-string date', () => readOptionalDate({ day: 20260101 }, 'day', fail), /字段 day 必须是 null 或 YYYY-MM-DD/],
+    ['a null required string', () => readString({ document: null }, 'document', fail), /字段 document 必须是非空字符串/],
     ['a zero count', () => readCount(0, '字段 count', fail), /字段 count 必须是正整数/],
+    ['a zero optional count', () => readOptionalCount({ count: 0 }, 'count', fail), /字段 count 必须是正整数/],
     ['a fractional count', () => readCount(1.5, '字段 count', fail), /字段 count 必须是正整数/],
     ['a textual count', () => readCount('3', '字段 count', fail), /字段 count 必须是正整数/],
     ['a textual optional count', () => readOptionalCount({ count: '3' }, 'count', fail), /字段 count 必须是正整数/],

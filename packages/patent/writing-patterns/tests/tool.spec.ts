@@ -252,6 +252,8 @@ describe('query_writing_patterns execution', () => {
     const ctx = await host()
     const result = await execute(ctx, { limit: 1.5 })
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    expect(textOf(result)).toContain('"limit" must be an integer')
   })
 
   it('returns every candidate when the limit exceeds the category size', async () => {
@@ -265,5 +267,7 @@ describe('query_writing_patterns execution', () => {
     const ctx = await host()
     const result = await execute(ctx, { category: 'oa_inventivness' })
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    expect(textOf(result)).toContain('"category" must be one of')
   })
 })

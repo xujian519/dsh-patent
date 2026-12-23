@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LiteratureHttpClient, type LiteratureFetchOptions } from '../../src/runtime/http.ts'
-
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
-}
+import { jsonResponse } from './json-response.ts'
 
 describe('LiteratureHttpClient.request', () => {
   it('caches healthy GET responses', async () => {
@@ -101,7 +98,18 @@ describe('LiteratureHttpClient.request', () => {
       client.request('https://conc.test/b', opts),
       client.request('https://conc.test/c', opts),
     ])
-    expect(peak).toBeLessThanOrEqual(2)
+    expect(peak).toBe(2)
+  })
+
+  it('sends the version-free client User-Agent header', async () => {
+    const client = new LiteratureHttpClient()
+    let userAgent: string | null = null
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      userAgent = (init?.headers as Record<string, string>)['User-Agent'] ?? null
+      return jsonResponse({})
+    }
+    await client.request('https://ua.test/api', { fetchImpl, retry: { maxRetries: 0 } as const })
+    expect(userAgent).toBe('dsh-tool-literature (+https://github.com/deepseek-ai/deepseek-harness)')
   })
 
   it('releases the concurrency slot when the host has never queued', async () => {

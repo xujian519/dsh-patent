@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createOpenAlexConnector } from '../../../src/runtime/connectors/openalex.ts'
+import { jsonResponse } from '../json-response.ts'
 
 const SEARCH_RESPONSE = {
   meta: { count: 1 },
@@ -19,10 +20,6 @@ const SEARCH_RESPONSE = {
       },
     },
   ],
-}
-
-function jsonResponse(payload: unknown): Response {
-  return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } })
 }
 
 describe('openalex connector', () => {

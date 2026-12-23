@@ -306,14 +306,17 @@ export const ENGINEERING_PARAMS: readonly TrizParameter[] = [
   { no: 39, label: '生产率' },
 ]
 
+const PARAM_LABELS: ReadonlyMap<number, string> = new Map(
+  ENGINEERING_PARAMS.map(param => [param.no, param.label]),
+)
+
 /**
  * Resolve a parameter number to its human-facing label.
  * @param no - engineering parameter number, 1-39.
  * @returns the label, or the number as a string when unknown.
  */
 export function paramLabel(no: number): string {
-  const param = ENGINEERING_PARAMS.find(entry => entry.no === no)
-  return param?.label ?? String(no)
+  return PARAM_LABELS.get(no) ?? String(no)
 }
 
 /**

@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-`triz-matrix.json` 与 `triz-principles.json` 的来源、许可状态、已知偏差与校验方法。
+`triz-matrix.json`、`triz-principles.json` 与 `triz-separations.json` 的来源、许可状态、已知偏差与校验方法。
 
 ## 数据来源
 

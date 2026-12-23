@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createCrossrefConnector } from '../../../src/runtime/connectors/crossref.ts'
+import { jsonResponse } from '../json-response.ts'
 
 const SEARCH_RESPONSE = {
   message: {
@@ -18,10 +19,6 @@ const SEARCH_RESPONSE = {
       },
     ],
   },
-}
-
-function jsonResponse(payload: unknown): Response {
-  return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } })
 }
 
 describe('crossref connector', () => {

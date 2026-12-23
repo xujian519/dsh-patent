@@ -35,7 +35,7 @@ The corpus ships at `assets/patterns/`, one asset file per pattern with a `.yaml
 
 Loading is fail-loud. `loadPatternStore()` reads the packaged directory and `loadPatternStore(patternDir)` reads an explicit one, resolving an explicit override against the working directory; an unreadable directory, a directory without a pattern file, a YAML syntax error, a duplicated id, or a missing, mistyped, out-of-range, or unrecognized field throws `PatternAssetError` naming the file, the field path, and the allowed keys. A category outside the nine known ones fails the same way, because the tool's category enum could never select such a pattern. A missing or zero `quality` takes the ported default of 0.8.
 
-The library API exports the loaded pieces directly: `PatternStore` (`size`, `get`, `all`, `byCategory`, `search`, `match`), `loadPatternCorpus`, `parsePatternFile`, `patternKeywords`, `compileWritingSkills`, `compileWritingPatternIndex`, `escapeXmlText`, and `PATTERN_FILE_SUFFIXES`. `compileWritingSkills` emits the exact `<writing_skills>` block a tool result carries; `compileWritingPatternIndex` emits the compact `<pattern_index>` the prompt section carries. Both are pure functions of the patterns, so a caller can assert the injected text. Mounting the plugin also provides the `writingPatterns` service (`patternsForStage`, `compiledForStage`, `stageIds`) that resolves the stage map described below.
+The library API exports the loaded pieces directly: `PatternStore` (`size`, `get`, `all`, `byCategory`, `search`, `match`), `loadPatternStore`, `loadPatternCorpus`, `parsePatternFile`, `patternDir`, `patternKeywords`, `compileWritingSkills`, `compileWritingPatternIndex`, `escapeXmlText`, and `PATTERN_FILE_SUFFIXES`; it also exports `renderWritingSkillsSection`, `WRITING_PATTERNS_PROMPT_TEXT`, `WRITING_PATTERNS_SECTION_NAME`, `createQueryWritingPatternsTool`, `renderQueryWritingPatterns`, `PATTERN_CATEGORIES`, `PATTERN_CATEGORY_LABELS`, `isPatternCategory`, `DEFAULT_PATTERN_QUALITY`, `PatternAssetError`, and `WritingPatternError`. `compileWritingSkills` emits the exact `<writing_skills>` block a tool result carries; `compileWritingPatternIndex` emits the compact `<pattern_index>` the prompt section carries. Both are pure functions of the patterns, so a caller can assert the injected text. Mounting the plugin also provides the `writingPatterns` service (`patternsForStage`, `compiledForStage`, `stageIds`) that resolves the stage map described below.
 
 ## Configuration
 
@@ -81,7 +81,7 @@ Call query_writing_patterns with the case category, the case features, or search
 
 #### Token effect
 
-Fixed cost of the two instruction lines on every request, plus the compact index of the injected categories, which is resent only until compaction; an empty `sectionCategories` leaves one empty-index line that points at the tool, and `registerSection: false` removes the section entirely. At the shipped corpus the index is 2,467 characters against 17,461 characters for compiling the former ten-pattern library in full.
+Fixed cost of the two instruction lines on every request, plus the compact index of the injected categories, which is resent only until compaction; an empty `sectionCategories` leaves one empty-index line that points at the tool, and `registerSection: false` removes the section entirely. At the shipped corpus the index is 2,467 characters against 12,528 characters for compiling the ten seed patterns in full.
 
 #### KV Cache effect
 

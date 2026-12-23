@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Sources, license status, known deviations, and validation for `triz-matrix.json` and `triz-principles.json`.
+Sources, license status, known deviations, and validation for `triz-matrix.json`, `triz-principles.json`, and `triz-separations.json`.
 
 ## Sources
 

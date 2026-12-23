@@ -71,7 +71,8 @@ function throwHttpError(res: LiteratureResponse, url: string): never {
   throw new LiteratureHttpError(res.status, `HTTP ${res.status} for ${url}: ${res.body.slice(0, 500)}`)
 }
 
-const USER_AGENT = 'dsh-tool-literature/0.1 (+https://github.com/deepseek-ai/deepseek-harness)'
+/** Client identifier sent on every request; version-free so package releases do not drift. */
+const USER_AGENT = 'dsh-tool-literature (+https://github.com/deepseek-ai/deepseek-harness)'
 
 /** 单次文献请求的超时默认值（ms）。 */
 export const DEFAULT_TIMEOUT_MS = 30_000

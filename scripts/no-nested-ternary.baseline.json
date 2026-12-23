@@ -2676,7 +2676,7 @@
   "packages/patent/patent-core/src/draft-review/findings.ts": {
     "ff3d51a7b52844953f76c8deea0a01974f128b4b766fdd65a3d040c8250e8483": 1
   },
-  "packages/patent/patent-core/src/draft/validate.ts": {
+  "packages/patent/patent-core/src/draft/validate-shared.ts": {
     "92cb12ab458eadb935a1893a8e59525454ccb31fcc3f8cf0be7275eb410a637b": 1
   },
   "packages/patent/patent-core/src/evidence/judgment.ts": {

@@ -359,8 +359,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | 计数 | 值 |
 | --- | --- |
 | `structure.long-functions` | 255 |
-| `structure.large-files` | 139 |
-| `structure.patent-large-files` | 29 |
+| `structure.large-files` | 138 |
+| `structure.patent-large-files` | 28 |
 | `lint.v8-ignore` | 1622 |
 | `lint.patent-v8-ignore` | 586 |
 | `lint.patent-require-await` | 58 |
@@ -372,7 +372,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 `packages/patent` 当前有 22 个 >800 行源文件，全部保留为「接受」；另有 5 个拆分目标已降到 800 行：2026-12-07 TD-PAT-011 残余把 `render-check-scan.ts` 的纯函数层拆到 `render-check-element.ts`（前者 373 行、后者 760 行）；此前 4 个目标由 2026-11-05 D10 等完成（`statutes.ts` 拆为数据/计算/查询三层，最大文件 737 行）。2026-10-27 的裁定曾把专利域从 10 个降到 7 个，后续答复链与工作流执行入口的增长使它回到 9 个，2026-11-01 附图说明校验把 `validate.ts` 推过 800 行后升至 10 个，2026-11-05 拆分后回落至 9 个，2026-11-08 结构线稿每零件投影占位把 `freecad-structure-script.ts` 从 762 推到 826 后回到 10 个；全仓 >800 行文件相应为 96 个（2026-11-12 上游 rc.2 同步把 6 个包内文件推过 800 行，专利域不变）；2026-11-20 R-F9 把 `freecad-structure-script.ts` 的内嵌 Python 模板外置为 `.py` 资产、TS 文件降到 319 行后专利域回到 9 个，2026-11-22 上游 alpha.1 同步把全仓推到 102 个（专利域仍为 9 个），2026-11-26 附图矢量扫描把 `render-check-scan.ts` 由 798 推到 1034 行后专利域回到 10 个、全仓推到 103 个，2026-11-29 技术债 W3 把 `RuleLoader.ts` 的 `parseCheck` 拆成解析器表后文件由 807 升到 840 行，专利域回到 11 个、全仓 105 个；2026-12-05 M1 新增 `pdir/electrical-mechanical.ts`（1001 行）与 `patent-core/src/index.ts`（803 行）后专利域到 16 个、全仓 115 个；M2-1 把草案导出并入同一入口后该文件到 808 行，文件数不变；2026-12-05 M3-2 把 `circuit-diagram.ts` 与 `section-diagram.ts` 的坐标计算提成 `layout*Diagram` 并加归属标记，两文件越过 800 行，专利域到 17 个、全仓 116 个。2026-12-06 M4-3 把四态状态键与旧拼写回退的评估辅助并入 `legal-gaps.ts`，该文件越过 800 行，专利域到 18 个、全仓 117 个。2026-12-06 代码审查修复给 `patent-filing/src/filing/engine.ts` 增加 PDF 同目录校验与交付引用判定，文件到 808 行，专利域到 19 个、全仓 118 个；2026-12-12 引线 L3/L4 把 `solver/leader.ts` 推到 1042 行，专利域到 20 个、全仓 123 个。`packages/legal` 当前无 >800 行文件；`packages/document` 的 `document-deliver/src/checks.ts` 在 2026-11-28 的扫描去二次方改造后由 740 行升到 862 行，裁定见下表。
 
-拆分落点：`generate-patent-figure.ts` 拆出 `figure-panels.ts`（多面板路径）、`figure-delivery.ts`（落版/复核/转路径/导出）与 `figure-run.ts`（共享运行参数与标号）；`evidence/engine.ts` 拆出 `signals.ts`、`judgment.ts`、`public-use.ts`、`conditions.ts` 与 `proof-standard.ts`；`generate-structure-figure.ts` 拆出 `structure-types.ts`、`structure-model.ts` 与 `structure-render.ts`；`evidence-check.ts` 拆出 `evidence-check-fields.ts`、`evidence-check-time.ts` 与 `evidence-check-entry.ts`。
+拆分落点：`generate-patent-figure.ts` 拆出 `figure-panels.ts`（多面板路径）、`figure-delivery.ts`（落版/复核/转路径/导出）与 `figure-run.ts`（共享运行参数与标号）；`evidence/engine.ts` 拆出 `signals.ts`、`judgment.ts`、`public-use.ts`、`conditions.ts` 与 `proof-standard.ts`；`generate-structure-figure.ts` 拆出 `structure-types.ts`、`structure-model.ts` 与 `structure-render.ts`；`evidence-check.ts` 拆出 `evidence-check-fields.ts`、`evidence-check-time.ts` 与 `evidence-check-entry.ts`；`draft/validate.ts` 拆出 `validate-shared.ts`、`validate-spec.ts` 与 `validate-template.ts`。
 
 门禁 `verify-tech-debt-counters` 复算下表：`接受` 行不得超过记录上限且必须仍 >800，`拆分` 行不得超过 800；审计域内出现未登记的新大文件即失败。上限是裁定时的尺寸，有意增长须在同一 PR 内重新定性。
 
@@ -396,7 +396,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/patent/patent-tools/src/figure/primitives/dot-builder.ts` | 接受 | 881 | 单一 DOT 词汇表：五个 builder 各 <60 行，共享头部/标号/转义契约；2026-11-29 规范化 id 去重把文件从 839 推到 873；2026-12-10 未命中组件的显式标号不再占用自动分配序列后为 877 行；2026-12-17 合并附图 R-1 后到 881 行 |
 | `packages/patent/patent-core/src/ipc/ipc-classifier.ts` | 接受 | 807 | 数据表为主：`IPC_DOMAINS` 409 行 + 明细表 260 行，分类函数 <30 行 |
 | `packages/patent/patent-rule/src/runtime/RuleLoader.ts` | 接受 | 916 | 规则资产加载与校验：两种 rules 形态、10 类 check 解析器、正则 ReDoS 防护与诊断聚合同处一个加载入口。2026-11-29 技术债 W3 把 `parseCheck` 的 202 行 switch 拆成按类型的解析器表并补分派注释，文件由 807 升到 840 行；增长来自 10 个解析器的独立函数边界与 JSDoc，单函数最大 58 行，拆文件只会把资产校验的判据与诊断消息分到两处。2026-12-09 Wave 2 的规则有效期读取与补丁解析推到 899 行；2026-12-15 W4-5a 把 premise 改为结构化解析结果并给文件级校验问题加 `fatal` 标记，推到 916 行 |
-| `packages/patent/patent-core/src/draft/validate.ts` | 接受 | 917 | 受控草案校验入口：按部分聚合违规。附图说明列表项禁图号/句末标点把文件从 776 推到 811；非数组且带 item 键时的改写说明再推到 823；2026-11-29 可选 patentType 的枚举校验推到 834；2026-12-19 A4 新增与 figureFiles 等长的 figureContents 内容/来源/用途声明校验，到 917 行。新增函数不足 80 行，拆分会把 SpecDraft 窄化与违规聚合拆散 |
+| `packages/patent/patent-core/src/draft/validate.ts` | 拆分 | 800 | 2026-12-23 把公共读取原语、claims-spec 申请文件校验与文书模板校验拆开：公共读取原语与 `DraftValidationError` 在 `validate-shared.ts`（229 行）、claims-spec 草案校验在 `validate-spec.ts`（301 行）、文书模板草案校验在 `validate-template.ts`（433 行），本文件只保留既有导出路径的再导出，降到 14 行；拆前 917 行的增长来自附图说明列表项禁图号/句末标点（776 → 811）、非数组且带 item 键时的改写说明（→ 823）、2026-11-29 可选 patentType 的枚举校验（→ 834），以及 2026-12-19 A4 新增与 figureFiles 等长的 figureContents 内容/来源/用途声明校验（→ 917） |
 | `packages/patent/patent-tools/src/tool/generate-patent-figure.ts` | 拆分 | 800 | 多面板路径与交付链已分拆；入口保留 schema 与单图编排 |
 | `packages/patent/patent-core/src/evidence/engine.ts` | 拆分 | 800 | 三性、类型特定、使用公开、证明标准已分模块；类只保留编排 |
 | `packages/patent/patent-tools/src/tool/generate-structure-figure.ts` | 拆分 | 800 | 类型、模型 I/O、渲染收尾已分模块；入口保留 schema 与工具装配 |

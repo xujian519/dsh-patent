@@ -65,7 +65,7 @@ At 768px and wider the three columns render side by side. Narrower viewports ren
 <a id="composition"></a>
 ## Composition
 
-The package registers its dictionaries and the `conversation.view` entry (id `patent-workbench`, order 40) as Cordis effects. Its inject list requires `slots`, `locale`, `remote`, `remote.patentWorkbench`, and `uiResponsive`. The shipped Web bundle mounts it beside `ui-patent-teams`.
+The package registers its dictionaries and the `conversation.view` entry (id `patent-workbench`, order 40) as Cordis effects. Its inject list requires `slots`, `locale`, `remote`, `remote.patentWorkbench`, and `uiResponsive`. The shipped Web bundle carries this row disabled; a profile patch can set `disabled: false` to mount it beside `ui-patent-teams`.
 
 -----
 

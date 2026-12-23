@@ -43,7 +43,7 @@ kind: "package-reference"
 <a id="composition"></a>
 ## 组合
 
-本包以 Cordis effect 注册字典与 `conversation.view` 条目（id `patent-writing`，order 41）。其 inject 列表依赖 `slots`、`locale`、`remote`、`remote.patentWriting` 与 `uiResponsive`。随包 Web 组合在 `ui-patent-workbench` 旁挂载它。
+本包以 Cordis effect 注册字典与 `conversation.view` 条目（id `patent-writing`，order 41）。其 inject 列表依赖 `slots`、`locale`、`remote`、`remote.patentWriting` 与 `uiResponsive`。随包 Web 组合默认禁用本行；profile patch 将其 `disabled` 设为 `false` 即可在 `ui-patent-workbench` 旁挂载它。
 
 -----
 

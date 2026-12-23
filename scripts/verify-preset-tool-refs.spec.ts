@@ -434,6 +434,27 @@ describe('findToolRefViolations', () => {
       .toEqual(['skills/document/probe/SKILL.md:1: `web_fetch` is not a tool preset document mounts'])
   })
 
+  it('resolves a config-gated opt-in tool only while the preset enables its switch', () => {
+    const presetOn = [
+      '- insert:',
+      "    - name: '@deepseek-ai/dsh-patent-tools'",
+      '      config:',
+      '        pfieExplorationEnabled: true',
+      '',
+    ].join('\n')
+    expect(findToolRefViolations(COUNT_CATALOG, [corpusOf('patent', presetOn, 'call `pfie_explore` here')]))
+      .toEqual([])
+    const presetOff = [
+      '- insert:',
+      "    - name: '@deepseek-ai/dsh-patent-tools'",
+      '      config:',
+      '        pfieExplorationEnabled: false',
+      '',
+    ].join('\n')
+    expect(findToolRefViolations(COUNT_CATALOG, [corpusOf('patent', presetOff, 'call `pfie_explore` here')]))
+      .toEqual(['skills/patent/probe/SKILL.md:1: `pfie_explore` is not a tool preset patent mounts'])
+  })
+
   it('scans the preset YAML itself, not only its skills', () => {
     const preset = [FS_PRESET, '# call `foo_bar` here', ''].join('\n')
     expect(findToolRefViolations(CATALOG, [corpusOf('a', preset)])).toEqual([

@@ -64,6 +64,8 @@ export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolic
   'packages/desktop/shell': { category: 'optional', reason: 'Electron shell mounted by the desktop host composition.' },
   'packages/memory/openviking': { category: 'optional', reason: 'Memory integration mounted by the shipped presets rather than a default product profile.' },
   'packages/test-support/self-evolve-eval': { category: 'test', reason: 'Owner-local evaluation harness for the self-evolve surface.' },
+  'packages/client/ui-patent-workbench': { category: 'optional', reason: 'Temporarily hidden from the shipped Web composition; a profile patch restores the conversation view by setting its row disabled false.' },
+  'packages/client/ui-patent-writing': { category: 'optional', reason: 'Temporarily hidden from the shipped Web composition; a profile patch restores the conversation view by setting its row disabled false.' },
   'packages/client/web': { category: 'web-distribution', reason: 'Browser boot kernel bundled into the Web distribution.' },
   'packages/client/ui-dockkit': { category: 'web-distribution', reason: 'Dock layout package composed into the Web distribution.' },
   'packages/util/package-manifest': { category: 'declarations', reason: 'Shared package metadata declarations have no runtime mount.' },

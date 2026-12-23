@@ -18,9 +18,9 @@ PFIE relation review, per-root core summaries, and exploration candidates are ve
 
 Optional `targeted_features` and `targeted_effects` extraction modes attach each fact to a target node id resolved from `problem_insight`, and the extraction prompt includes the target problem, insight, and parent so the id is not an opaque label. `merge` requires both targeted arrays, assigns by id, and rejects missing or mismatched targets; inputs without target ids retain index pairing.
 
-Exploration uses the same isolation rule as TRIZ candidates: model output becomes `pending-inventor-confirmation` candidates with program-assigned ids, and no default workflow consumes it. The optional `pfie_explore` tool remains unregistered unless `pfieExplorationEnabled` is true; deployments enable it only after the planned quality thresholds are met.
+Exploration uses the same isolation rule as TRIZ candidates: model output becomes `pending-inventor-confirmation` candidates with program-assigned ids, and no default workflow consumes it. The optional `pfie_explore` tool remains unregistered unless `pfieExplorationEnabled` is true; the shipped `patent` preset turns this switch on by default for the controlled pilot, while other deployments keep the code default of false.
 
-The model-facing review and summary tools are registered only when `pfieRelationReviewEnabled` or `pfieCoreSummaryEnabled` is true. Their defaults are false; exploration has the separate `pfieExplorationEnabled` flag, also false.
+The model-facing review and summary tools are registered only when `pfieRelationReviewEnabled` or `pfieCoreSummaryEnabled` is true. All three switches default to false in code; the shipped `patent` preset sets them to true for the controlled pilot, and deployments that leave them unset keep the original tool set.
 
 Pilot evaluation compares reviews with human labels and computes coverage, supported precision, gap recall, dangerous false-supported findings, invalid support, and label completeness. Each pilot case carries its original text and PFIE facts so parsing can recompute digests, reject stale or internally inconsistent reviews, verify source excerpts for supported and gap findings, and reject labels outside the PFIE. Thresholds come from the explicit pilot input file. The read-only `evaluate:pfie-pilot` script aggregates cases outside the repository and returns a nonzero exit status when the supplied thresholds are not met. `prepare:pfie-pilot` reads only the original text and PFIE facts and renders a blind review sheet without model verdicts.
 
@@ -30,7 +30,7 @@ Pilot evaluation compares reviews with human labels and computes coverage, suppo
 
 **Synthesize one global root.** Rejected because a disclosure can contain independent inventions or independent protection subjects; one root would hide that structure and distort unity analysis.
 
-**Expose exploration immediately.** Rejected because unanchored candidates need pilot evidence for retention and misclassification before users see them as recommendations.
+**Present unanchored exploration candidates as confirmed recommendations.** Rejected because they need controlled-pilot observation and inventor confirmation before use; the shipped preset enabling `pfie_explore` for the pilot leaves that isolation unchanged.
 
 ## Consequences
 
@@ -38,7 +38,7 @@ Pilot evaluation compares reviews with human labels and computes coverage, suppo
 - Reviews and summaries can be retained and compared with their exact inputs without mutating historical runs.
 - Invalid source quotations and stale results remain visible as such instead of becoming authoritative claims.
 - Strict pairing is available to custom plans without changing the built-in extraction sequence.
-- User-facing exploration remains gated on pilot evidence.
+- The shipped `patent` preset registers all three PFIE sidecar tools for the controlled pilot; exploration candidates remain pending inventor confirmation and never enter the fact layer or formal documents.
 
 ## Verification
 

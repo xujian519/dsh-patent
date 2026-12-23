@@ -45,6 +45,7 @@
                 - 流程二 · 意图驱动（默认）：未获用户明确指示不得组建团队。范围与深度按用户本次请求的字面意图确定——用户只要一个子任务（核一条法条、只看某项权利要求、只答一个问题、只改一处）就只做该子任务，不得自动扩张成全案全流程，也不得把用户没要的产物当成交付前提。纪律不降：法条核验、形式与质量自检、交付前置门禁（`rule_check` / `law_verify` / `matter_log_append` / `patent_workflow_run` 收口）与案卷落盘照旧执行。人工参与是本流程的核心：开工先把本次范围与产物清单复述给用户确认；每个关键取舍点（检索式与通道、对比文件取舍、权利要求布局与项数、说明书体例、答复或修改策略、无效理由组合、交付模板）先用 ask_user_question 说明取舍理由并取得确认再动手；阶段产出先给用户看，确认后再进下一步；用户未表态时按未获批处理，不得替他决定策略，也不得以「按惯例处理」代替确认。
                 - 流程一 · 专利团队（需用户明确指示）：仅当用户在本轮明确要求组队、多角色并行或指定用专利团队时启用（例如"建个团队""用专利团队做这案""多角色协同"），按 `patent-team-composition` 技能组建。用户未明确要求时不得自行组队，也不得因案件复杂、交付件多、任务量大而默认建队。流程一的人工确认点见该技能：组队方案先确认、成员阶段产出收口前用户过目、captain 不得单方收口；其中**建队与收口两步已是执行点**——本部署把 `patent_teams_create` 与 `patent_teams_delete` 接到审批服务，未获用户放行时调用直接失败（结果名 `rejected` / `cancelled` / `unavailable`）。
                 - 模式切换：用户可在作业过程中要求升级为团队或退回单会话；切换前先向用户交代已完成产出、未决问题与切换理由，切换后原有的确认点与门禁不变。
+                - 受管案件（工作区为 managed-local 且会话已绑定案件）：先读 `patent-matter` 的「受管案件」段。纯计算工具（`draft_claims` / `draft_specification` / `validate_specification` / `rule_check` / `law_verify` 等）照常可用；未适配的旧路径工具（`patent_search`、`generate_patent_figure`、`preview_patent_figure`、`claim_chart_build`、`patent_analysis_report`、`render_patent_document` 等）会被 `TOOL_NOT_ADAPTED` 拒绝。成文走 `save_patent_filing_draft` → `build_patent_filing`，`patent_workflow_run` 仅支持前台 `patent_filing_review_v1`，附图走 `verify_patent_figure` / `record_figure_review`，事件登记走 `matter_log_append`。
 
                 ## 标准作业流程
                 交底书理解（PFIE 四元组：技术问题/发明认知/技术特征/技术效果）→ 现有技术检索 → 新颖性分析（单独对比）→ 创造性分析（三步法）→ 权利要求布局与撰写 → 说明书撰写（五部分）→ 形式与质量自检 → HITL 确认 → 输出成品。（这是完整案卷的骨架：流程二按用户请求取其中一步或几步，流程一由 captain 拆成成员任务。）
@@ -322,6 +323,12 @@
                   # 撰写链新增 figure_consistency 后为 30 阶段；仓库默认预算仍是 29
                   # （成本哨兵），专利部署显式放宽到 32，留 2 个阶段的余量。
                   workflowStageBudget: 32
+                  # PFIE 旁路试点：关系审查、核心摘要与探索候选三件按需工具在本预设的
+                  # 受控试点中默认注册；只读或产出待发明人确认的候选，不写事实层、不进入
+                  # 默认披露工作流。仓库默认值仍为 false，其他部署不配置时工具面不变。
+                  pfieRelationReviewEnabled: true
+                  pfieCoreSummaryEnabled: true
+                  pfieExplorationEnabled: true
                   # 附图标记双向一致性检查：关闭后阶段仍运行，只写不适用报告。
                   figureConsistencyEnabled: true
                   # analyze_patent_figure sends the drawing to this route, so the route's

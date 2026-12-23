@@ -43,7 +43,7 @@ At 768px and wider the three columns show navigation, document tools, and the ma
 <a id="composition"></a>
 ## Composition
 
-The package registers its dictionaries and the `conversation.view` entry (id `patent-writing`, order 41) as Cordis effects. Its inject list requires `slots`, `locale`, `remote`, `remote.patentWriting`, and `uiResponsive`. The shipped Web bundle mounts it beside `ui-patent-workbench`.
+The package registers its dictionaries and the `conversation.view` entry (id `patent-writing`, order 41) as Cordis effects. Its inject list requires `slots`, `locale`, `remote`, `remote.patentWriting`, and `uiResponsive`. The shipped Web bundle carries this row disabled; a profile patch can set `disabled: false` to mount it beside `ui-patent-workbench`.
 
 -----
 

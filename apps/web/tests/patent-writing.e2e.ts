@@ -227,6 +227,8 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent writing 
       '  config:',
       '    workspaces:',
       `      - ${JSON.stringify(workspace)}`,
+      '- id: ui-patent-writing',
+      '  disabled: false',
       '',
     ].join('\n'), 'utf8')
     scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })

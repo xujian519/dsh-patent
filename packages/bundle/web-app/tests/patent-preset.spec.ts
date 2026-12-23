@@ -343,6 +343,9 @@ describe('patent preset composition', () => {
       structureFigureEnabled: true,
       figureFontMm: 4.25,
       figureMinFontMm: 4.23,
+      pfieRelationReviewEnabled: true,
+      pfieCoreSummaryEnabled: true,
+      pfieExplorationEnabled: true,
     })
     expect(teams?.config).toMatchObject({ qualityGate: true })
   })

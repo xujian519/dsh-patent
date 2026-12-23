@@ -18,9 +18,9 @@ PFIE 关系审查、每个根的核心摘要和探索候选都成为带版本的
 
 可选的 `targeted_features` 与 `targeted_effects` 抽取模式把每条事实绑定到从 `problem_insight` 解析的目标节点 id；抽取提示词包含目标的问题、认知与层级，使 id 不是不透明的标签。`merge` 同时要求两类目标事实，按 id 装配，并拒绝缺失或不匹配的目标；没有目标 id 的输入继续按位置配对。
 
-探索沿用 TRIZ 候选的隔离规则：模型输出成为 `pending-inventor-confirmation` 候选，id 由程序分配，默认工作流不读取它。可选的 `pfie_explore` 工具只在 `pfieExplorationEnabled` 为 true 时注册；部署方只在计划中的质量门槛达到后开启。
+探索沿用 TRIZ 候选的隔离规则：模型输出成为 `pending-inventor-confirmation` 候选，id 由程序分配，默认工作流不读取它。可选的 `pfie_explore` 工具只在 `pfieExplorationEnabled` 为 true 时注册；随包 `patent` 预设为受控试点默认开启该开关，其他部署保持代码缺省 false。
 
-模型可见的审查与摘要工具只在 `pfieRelationReviewEnabled` 或 `pfieCoreSummaryEnabled` 为 true 时注册，二者缺省都是 false；探索另有同样缺省的 `pfieExplorationEnabled`。
+模型可见的审查与摘要工具只在 `pfieRelationReviewEnabled` 或 `pfieCoreSummaryEnabled` 为 true 时注册；三个开关的代码缺省都是 false，随包 `patent` 预设为受控试点把它们全部设为 true，其他部署不配置时工具面不变。
 
 试点评测把审查结果与人工标签比较，计算覆盖、`supported` 精确率、缺口召回率、危险误判、无效引用和标签完整性。每个试点案件携带原文和 PFIE 事实，供解析重算摘要、拒绝过期或内部不一致的审查、核验 `supported` 与 `gap` 判断的原文摘录，并拒绝当前 PFIE 之外的标签。门槛来自显式的试点输入文件。只读的 `evaluate:pfie-pilot` 脚本在仓库外材料上汇总案件，未达到给定门槛时返回非零退出码。`prepare:pfie-pilot` 只读取原文和 PFIE 事实，生成不含模型判断的盲评表。
 
@@ -30,7 +30,7 @@ PFIE 关系审查、每个根的核心摘要和探索候选都成为带版本的
 
 **合成一个全局根。** 否决：一份交底书可以包含独立发明或独立保护客体；唯一根会隐藏这种结构并扭曲单一性分析。
 
-**立即开放探索工具。** 否决：无锚候选需要先通过保留率与误分类试点，才能作为建议展示给用户。
+**把无锚探索候选展示为已确认建议。** 否决：无锚候选需要在受控试点中通过保留率与误分类观察，并始终经发明人确认才能作为建议使用；随包 preset 在试点中默认注册 `pfie_explore` 不改变这一隔离。
 
 ## 后果
 
@@ -38,7 +38,7 @@ PFIE 关系审查、每个根的核心摘要和探索候选都成为带版本的
 - 审查和摘要可以与精确输入一起保留、比较，不需要修改历史运行。
 - 无效原文引用和过期结果会保持可见，不能成为权威结论。
 - 自定义计划可以使用严格配对，内置抽取顺序无需改变。
-- 面向用户的探索继续等待试点证据。
+- 随包 `patent` 预设为受控试点默认注册三个 PFIE 旁路工具；探索候选仍待发明人确认，不进入事实层或正式文稿。
 
 ## 验证
 

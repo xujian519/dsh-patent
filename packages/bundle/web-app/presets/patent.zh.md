@@ -6,12 +6,13 @@
 
 ## 挂载内容
 
-除专利作业所需的标准编码行（shell、文件、jobs、提醒、skills、goals 与 `/goal` 命令、计划模式、压缩、委托、web，以及告诉模型今天日期的时钟行）外，本 preset 另挂载 14 个插件——专利域的服务与工具，以及专利技能会调用的文献与方法学两行（装配清单见 `presets/patent.patch.yml`）：
+除专利作业所需的标准编码行（shell、文件、jobs、提醒、skills、goals 与 `/goal` 命令、计划模式、压缩、委托、web，以及告诉模型今天日期的时钟行）外，本 preset 另挂载 15 个插件——专利域的服务与工具，以及专利技能会调用的文献与方法学两行（装配清单见 `presets/patent.patch.yml`）：
 
 - `@deepseek-ai/dsh-patent-data` — 数据接缝（ctx.patentData：nuo 检索 provider 工厂 + ego-browser 会话运行器 + CNIPR 通道 + PatSnap 兜底通道；本 preset 经 `cniprEnabled` 打开 CNIPR 通道，用 ego lite 在 search.cnipr.com 的登录态取中国专利检索与法律状态，并经 `patsnapEnabled` 打开 PatSnap 的 P020 通道）。patent_pdf_download 经该服务运行其 ego-browser 下载适配器，先走 Google Patents，交不出有效 PDF 的号由 PatSnap 兜底，CNIPR 不参与下载；patent_legal_status 把引擎答不出的号经 CNIPR 通道重查一次。
 - `@deepseek-ai/dsh-patent-knowledge` — knowledge.db 查询服务（ctx.patentKnowledge：caseLawSearch / legalSearch / guidelineSearch / wikiCardsIn / wikiContext / kgSearch / kgGetNode / kgListByType）。
 - `@deepseek-ai/dsh-patent-workflow` — 执行管线服务（ctx.patentWorkflow：runWorkflow / runPlantask / approve / reject）。本 preset 设 `planCompilation: enforce`：无效与复审运行会编译确定性计划到 `data/cases/<caseId>/outputs/plan-selection.json`，并按主张理由只执行被选中的分析阶段；必经阶段始终保留，信号为空、全部否定或理由未登记时回退执行全部分析阶段。`patent-plan-shadow-report` 保留为回看选择记录的诊断工具。
-- `@deepseek-ai/dsh-patent-tools` — 44 个模型工具：检索、元数据、法律状态、判例/wiki/图谱查询、法条原文检索、语料新鲜度、权利要求对照表、审查意见解析、TRIZ 矛盾分析、撰写、申请文件评审、说明书校验、分析报告、证据判断、规则检查、领域缺陷清单检查、附图分析与生成、附图审批记录、附图集拼版、跨图一致性校验、权项要素到图面覆盖、图文比对、化学结构识别、PDF 下载、知识笔记、案卷留档、工作台案件关联，以及工作流/计划状态机（权威清单见 `docs/tool-catalog.md`）。
+- `@deepseek-ai/dsh-patent-case-policy` — 受管专利案件的会话绑定、模型与联网准入和工具执行保护：已绑定会话在模型请求和工具调用前评估案件限制，未适配工具以 `TOOL_NOT_ADAPTED` 拒绝，普通工作区文件写入登记为外部变更而非案件提交。工作目录来自宿主 `patent-case` 配置（`DSH_PATENT_CASE_WORKSPACE`，默认空即不启用受管模式）；受管会话的成文路径不同，见 `patent-matter` 技能的「受管案件」段。
+- `@deepseek-ai/dsh-patent-tools` — 44 个模型工具：检索、元数据、法律状态、判例/wiki/图谱查询、法条原文检索、语料新鲜度、权利要求对照表、审查意见解析、TRIZ 矛盾分析、撰写、申请文件评审、说明书校验、分析报告、证据判断、规则检查、领域缺陷清单检查、附图分析与生成、附图审批记录、附图集拼版、跨图一致性校验、权项要素到图面覆盖、图文比对、化学结构识别、PDF 下载、知识笔记、案卷留档、工作台案件关联，以及工作流/计划状态机（常开工具清单见 `docs/tool-catalog.md`）；随包预设在受控试点中另默认开启 3 个 PFIE 旁路工具（`pfie_relation_review`、`pfie_core_summary`、`pfie_explore`），它们只读或产出待确认候选，不进入默认披露工作流；三个按需工具的 schema 见 `packages/patent/patent-tools/README.md`。
 - `@deepseek-ai/dsh-patent-teams` — 持久多智能体团队服务（ctx.patentTeams），提供十二个 `patent_teams_*` 工具；`qualityGate: true` 时运行组合完成门禁，`approveCreation` / `approveClosure` 打开时把团队的两个案件级决定——建队与收口——交给本部署的 `approval` 服务判定，未获放行时直接拒绝该调用（结果名 `rejected` / `cancelled` / `unavailable`），不会创建或关闭用户未允许的团队。审批策略为 `never`（例如 `danger-full-access`）时两个调用都会在不弹提示的情况下被拒绝，因此打开任一开关的部署必须同时保持可交互的审批模式。
 - `@deepseek-ai/dsh-patent-rule` — 规则引擎、tools/post-execute 输出门禁、声明式结构门禁与交付前置门禁、EVI-011 证据守卫。
 - `@deepseek-ai/dsh-patent-document` — render_patent_document。
@@ -87,3 +88,5 @@ OpenViking 长期记忆为另一个可选挂载：本 preset 随附一行 `openv
 - patent-invalidation-defense 属本仓新增技能，非移植：它从专利权人（被请求人）侧答复无效宣告请求，期限经 `invalidation-transfer` 通知书由 patent_deadlines 给出（该指定期限依专利法实施细则第 75 条不得延长），交付经 `invalidation-defense` 模板渲染为 100902 意见陈述书与其 100014 附页。与 patent-invalidity 一样尚未对照现行实务复核。它点名的指南节次按随包索引核对，索引对 2026 年版改动过的节另录该版本文本，`law_verify` 默认按最新转录版本判定。
 - 设计文档的 `~/.agents/skills/patent-legal/_shared/patent-law-baseline-2024.md` 是 Sati 用户级资产，未随附；事实核验与质量门禁技能已不再依赖它——引用形式改由随包索引核验，法条原文在使用时核验。
 - 自进化 benchmark 仅编程接口：`ctx.selfEvolveBenchmark` 不挂模型工具；建立基线 / 优化循环由 operator 或脚本解析某 agent 的该服务后驱动。其默认 seams 在宿主 subagents 注册表上 fork 子代理，子代理继承本 preset 的 approval 设置（`'never'`）与计划模式纪律——需审批的操作在子代理中被拒，executor prompt 已显式退出计划语义，可直接产出交付物。
+- 受管案件模式由 `@deepseek-ai/dsh-patent-case-policy` 约束，默认未启用：`DSH_PATENT_CASE_WORKSPACE` 为空时工作目录保持未接管行为。工作区进入 `managed-local` 后，未适配工具（`render_patent_document`、`generate_patent_figure`、`preview_patent_figure`、`patent_search`、`claim_chart_build` 等）以 `TOOL_NOT_ADAPTED` 拒绝，`patent_workflow_run` 仅支持前台 `patent_filing_review_v1`，成文走 `save_patent_filing_draft` → `build_patent_filing`；模型侧步骤见 `patent-matter` 的「受管案件」段。
+- PFIE 旁路试点默认开启：`patent-tools` 的三个开关代码缺省仍为 `false`，随包 `patent` 预设为受控试点把 `pfieRelationReviewEnabled`、`pfieCoreSummaryEnabled` 与 `pfieExplorationEnabled` 设为 `true`，因此 `pfie_relation_review`、`pfie_core_summary` 与 `pfie_explore` 工具在本预设中可用；三者只读或产出待发明人确认的候选，不写入事实层、不进入默认披露工作流。其他部署不配置这些开关时保持原工具面。

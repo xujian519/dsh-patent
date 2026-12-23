@@ -19,6 +19,16 @@ description: 交底书结构化理解：产出 PFIE 四元组（技术问题/发
 8. 技术矛盾/物理矛盾与补强清单（发明人侧）：用 `triz_contradiction_analysis` 过一遍交底书原文（`text` 传原文，可用 `focus` 收窄到具体指标）。产出三样东西：① 技术矛盾（改善某工程参数同时牺牲另一工程参数）与矩阵推荐原理，以及物理矛盾（同一参数既要 A 又要 B）与 5 条分离原理中的适配方向——据此给出发明人可选的替代方案方向，供方案探索或规避设计讨论；② 交底书提到却没给取值的工程参数（缺现状值／目标值／单位／测量口径）——这就是向发明人提问的清单；③ 候选 PFIE 单元（`candidate_units`）——工具把每条有支撑的方案方向折成一个待发明人确认的四要素行（`status` 恒为 `pending-inventor-confirmation`）：技术矛盾依矩阵推荐原理，物理矛盾依该方向选定的分离原理；未选定分离原理的物理方向与矩阵空缺的技术方向只记在 `candidate_skips`。物理矛盾在 `physical_contradictions` 中，每条带两个相反要求与 5 条分离原理；方向上的 `separationId` 为空表示模型没有选定分离原理。工具已丢弃证据无法回溯到原文的矛盾，报告里不得把它们当作交底书内容。若 `direction_generation` 的状态为 failed，说明方案方向未生成：矛盾与缺口仍可用、候选为空，报告里要明确这一点，不得把候选缺失当作没有矛盾。
    工具分工：从交底书原文识别矛盾、检查参数缺口时用 `triz_contradiction_analysis`；已经拿到两个工程参数编号、只需查某一格矩阵时用 `triz`（例如 `triz(improving=14, worsening=1)`）。不要把 `triz` 当作交底书理解工具，也不要用它替代 `triz_contradiction_analysis` 的证据纪律。
 
+## PFIE 旁路工具（受控试点）
+
+本预设默认注册三个 PFIE 旁路工具；它们不替代上面的人工理解步骤，也不写回 PFIE 事实层：
+
+- `pfie_relation_review`：对现有 PFIE 做只读关系审查（发明认知→方案、方案→问题、方案→效果），逐条返回 `supported` / `gap` / `uncertain`。`gap` 只作缺口提醒，不触发回退；`supported` 也不改写 PFIE。原文摘录由程序核验，无法定位的肯定/缺口判断会降级为 `uncertain`。
+- `pfie_core_summary`：为每个顶层 PFIE 根生成一份只读派生摘要（多根各自独立，不合成全局根）；摘要只用于提炼与复核，不进入权项策略或正式文稿。
+- `pfie_explore`：围绕选定 PFIE 节点做 clarify/decompose/evaluate/extend 探索，产出 `pending-inventor-confirmation` 候选；候选在被发明人确认并补上原文依据前，不得进入 PFIE 四元组表、权利要求或说明书。
+
+三者都是旁路：工具报错、部分覆盖或模型失败要按结果如实写明，不得当作整体通过，也不得用它们替代 `triz_contradiction_analysis` 的矛盾识别或人工确认。
+
 ## 发明认知的三条纪律
 
 1. **构思侧隔离**：Insight 属发明构思层面，**不得**写进创造性三步法第二步的"实际解决的技术问题"槽位——与 §边界 中的技术矛盾同一条纪律。问题表述必须相对区别特征确定且不含解决手段，把"为什么这个方案成立"写进去会直接违反创造性问题表述的检验。

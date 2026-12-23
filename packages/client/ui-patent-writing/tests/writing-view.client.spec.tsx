@@ -643,7 +643,7 @@ describe('WritingView', () => {
     renderView(api)
     expect(await screen.findByText('说明书正文')).toBeTruthy()
     await screen.findByText('文稿分析')
-    fireEvent.click(screen.getByRole('button', { name: /说明书 · 说明书/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /说明书 · 说明书/ }))
     const editor = await screen.findByLabelText('文稿编辑区') as HTMLTextAreaElement
     expect(editor.value).toBe('说明书正文')
     await waitFor(() => {

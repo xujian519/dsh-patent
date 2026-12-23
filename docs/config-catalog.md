@@ -4790,11 +4790,11 @@ export interface Config {
    * `DEFAULT_WORKFLOW_LLM_STAGE_BUDGET`.
    */
   workflowLlmStageBudget?: number
-  /** 是否注册按需的 `pfie_relation_review` 工具；缺省 false，默认披露流程和工具面不变。 */
+  /** 是否注册按需的 `pfie_relation_review` 工具；缺省 false，随包 `patent` 预设在受控试点中开启。 */
   pfieRelationReviewEnabled?: boolean
-  /** 是否注册按需的 `pfie_core_summary` 工具；缺省 false，派生摘要不进入默认流程。 */
+  /** 是否注册按需的 `pfie_core_summary` 工具；缺省 false，派生摘要不进入默认流程，随包 `patent` 预设在受控试点中开启。 */
   pfieCoreSummaryEnabled?: boolean
-  /** 是否注册按需的 `pfie_explore` 工具；缺省 false，须在关系审查与严格配对试点达到门槛后由部署方显式开启。 */
+  /** 是否注册按需的 `pfie_explore` 工具；缺省 false，随包 `patent` 预设在受控试点中开启；候选始终待人工确认。 */
   pfieExplorationEnabled?: boolean
   /**
    * 附图标记双向一致性检查开关；缺省 `true`。`false` 时 `figure-consistency`

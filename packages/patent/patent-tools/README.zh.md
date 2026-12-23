@@ -127,9 +127,9 @@ Schemastery 配置，所有字段可选。
 | `maxTokens` | number | — | LLM 消费工具的输出 token 上限（可选）；省略时用 provider 默认值。 |
 | `workflowStageBudget` | number | `29` | 单个内置工作流 manifest 允许声明的最大阶段数；超过即插件加载失败。披露链现有 30 个阶段，运行该链的部署把它设为 `32`；随包专利 preset 已配置。 |
 | `workflowLlmStageBudget` | number | `14` | 单个内置工作流 manifest 允许声明的最大模型调用阶段数：未声明 atom 的阶段与契约标记 `usesModel` 的原子计入；超过即插件加载失败。 |
-| `pfieRelationReviewEnabled` | boolean | `false` | 注册按需的 `pfie_relation_review` 工具。关闭时默认工具面和披露工作流不变。 |
-| `pfieCoreSummaryEnabled` | boolean | `false` | 注册按需的 `pfie_core_summary` 工具。摘要只读，不进入默认工作流或权项策略。 |
-| `pfieExplorationEnabled` | boolean | `false` | 注册按需的 `pfie_explore` 工具。须由部署方在关系审查和严格配对试点达到门槛后显式开启；候选始终待人工确认。 |
+| `pfieRelationReviewEnabled` | boolean | `false` | 注册按需的 `pfie_relation_review` 工具。关闭时默认工具面和披露工作流不变；随包 `patent` 预设为受控试点默认开启。 |
+| `pfieCoreSummaryEnabled` | boolean | `false` | 注册按需的 `pfie_core_summary` 工具。摘要只读，不进入默认工作流或权项策略；随包 `patent` 预设为受控试点默认开启。 |
+| `pfieExplorationEnabled` | boolean | `false` | 注册按需的 `pfie_explore` 工具；候选始终待人工确认，不写入事实层或正式文稿。随包 `patent` 预设为受控试点默认开启。 |
 | `figureConsistencyEnabled` | boolean | `true` | 是否在披露链与可专利性链运行确定性的 `figure-consistency` 阶段。设为 `false` 时阶段仍运行，但只写不适用报告，`legal-gaps` 记为 `not-applicable` 而不是通过。 |
 | `maxSearchRounds` | number（1–10） | `1` | `search` 原子内部的轮次硬上限（含首轮）。达到覆盖度门槛即提前停止，因此它是上限而非常规轮数；`1` 保持单次检索行为。 |
 | `coverageThreshold` | number（0–4） | `0` | `search` 停止前必须满足的覆盖维度数（关键词族 / 来源多样性 / 时间跨度 / 申请人）。`0` 同时关闭覆盖度判定与多轮检索。未达标只作为 `legal-gaps` 的 warn 项报告，不阻断交付。 |

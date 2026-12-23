@@ -80,6 +80,8 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
       '    restrictedEdit: true',
       `    approvalIssuer: ${JSON.stringify(FIXTURE_APPROVAL_ISSUER)}`,
       `    approvalKey: ${JSON.stringify(FIXTURE_APPROVAL_KEY)}`,
+      '- id: ui-patent-workbench',
+      '  disabled: false',
       '',
     ].join('\n'), 'utf8')
     scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })

@@ -55,7 +55,14 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent figure w
     const caseRoot = join(tempRoot, 'cases')
     await prepareWorkbenchCaseRoot(caseRoot, ['utility-model-shell-spring.json'])
     const overlayPath = join(tempRoot, 'workbench.overlay.yml')
-    writeFileSync(overlayPath, `- id: patent-workbench\n  config:\n    caseRoot: ${JSON.stringify(caseRoot)}\n`, 'utf8')
+    writeFileSync(overlayPath, [
+      '- id: patent-workbench',
+      '  config:',
+      `    caseRoot: ${JSON.stringify(caseRoot)}`,
+      '- id: ui-patent-workbench',
+      '  disabled: false',
+      '',
+    ].join('\n'), 'utf8')
     scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })
     await seedSession(scaffold, FIXTURE.log, SEED_ID)
     browser = await chromium.launch()

@@ -481,13 +481,18 @@
     - id: ui-patent-teams
       name: '@deepseek-ai/dsh-client-ui-patent-teams'
 
-    # Read-only patent figure workbench conversation view.
+    # Temporarily hidden from the shipped Web composition. Remove `disabled`
+    # (or set it false in a profile patch) to restore the conversation view.
     - id: ui-patent-workbench
       name: '@deepseek-ai/dsh-client-ui-patent-workbench'
+      disabled: true
 
-    # Read-only patent writing workbench conversation view.
+    # Temporarily hidden from the shipped Web composition: its Host service is
+    # not mounted by this bundle yet. Remove `disabled` (or set it false in a
+    # profile patch) to restore the conversation view after wiring it.
     - id: ui-patent-writing
       name: '@deepseek-ai/dsh-client-ui-patent-writing'
+      disabled: true
 
     - id: deliverable-file-references
       name: '@deepseek-ai/dsh-deliverable-file-references'

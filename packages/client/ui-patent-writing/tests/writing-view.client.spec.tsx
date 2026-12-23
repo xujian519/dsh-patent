@@ -701,6 +701,11 @@ describe('WritingView', () => {
     expect(clearScope?.editorInstanceId).toMatch(/^editor_[0-9a-f]{32}$/u)
     expect(api.clearRecoveryDraft.mock.calls[0]?.[0]).toBe(String(MATTER_ID))
     await waitFor(() => { expect(api.listDocuments).toHaveBeenCalledTimes(2) })
+    await waitFor(() => {
+      expect(api.readDocument).toHaveBeenCalledWith(
+        String(MATTER_ID), String(DOCUMENT_ID), String(REVISION_LATEST), expect.any(AbortSignal),
+      )
+    })
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     expect(screen.queryByText('已提交 04-撰写/说明书.md（可读文件：managed/04-撰写/说明书.md）')).toBeNull()
   })
@@ -861,6 +866,11 @@ describe('WritingView', () => {
 
   it('stages rename candidates, dismisses candidates, and reports recovery-clear failures', async () => {
     const api = makeApi()
+    api.listDocuments
+      .mockResolvedValueOnce(ok<readonly WritingDocumentInfo[]>([documentInfo()]))
+      .mockResolvedValue(ok<readonly WritingDocumentInfo[]>([
+        { ...documentInfo(), relativePath: '04-撰写/新名称.md' },
+      ]))
     renderView(api)
     expect(await screen.findByText('说明书正文')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
@@ -894,7 +904,9 @@ describe('WritingView', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认采纳' }))
     expect(await screen.findByText('文稿内容无法读取，请联系管理员')).toBeTruthy()
     await waitFor(() => { expect(api.listDocuments).toHaveBeenCalledTimes(2) })
-    await waitFor(() => { expect(screen.getByText('说明书正文')).toBeTruthy() })
+    const refreshed = await screen.findByTitle('04-撰写/新名称.md')
+    expect(refreshed.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('说明书正文')).toBeTruthy()
   })
 
   it('creates and adopts a new document candidate with retry and cancellation', async () => {

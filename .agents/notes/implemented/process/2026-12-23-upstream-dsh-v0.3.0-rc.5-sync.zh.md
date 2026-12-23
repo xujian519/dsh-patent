@@ -14,6 +14,7 @@ Status: implemented
 - **17 个冲突通过保留 fork 侧 manifest 并重新生成翻译哈希解决。** 15 份包 manifest 保留 fork 名称、描述与格式，仅把版本改为 `0.3.0-rc.5`；两份 README 记录（`ui-tool`、`webworker-runtime`）在 README 正文自动合并后用 `verify-translation-pairing --write` 重新配对。
 - **把剩余 55 份 `0.3.0-rc.4` manifest 升到 `0.3.0-rc.5`。** 工作区约束要求每份工作区 manifest 与根版本一致；升版后锁文件不变。这 55 份包含 15 份冲突 manifest。
 - **刷新 9 份 ACP 握手快照。** 其钉住的 `agentInfo.version` 升到 `0.3.0-rc.5`。
+- **让新增的 `pwsh-omitted-description` fixture 适配已退役的 workflow 工具。** fork master 已在上游 PR #10511 中移除 workflow 工具，因此去掉 rc.5 发布 fixture 中的 `tool:workflow` 系统段，并保持后续段索引连续。
 - **不在同步里处理 master 既有门禁失败。** `verify-tool-catalog`、`verify-plugin-packages` 与 `verify-repository-references` 在本次合并前的 fork master 上即失败，本次保持不变。
 
 ## Alternatives considered
@@ -27,4 +28,4 @@ fork 跟进到 `dsh-v0.3.0-rc.5`，上游历史保持连通。上游发布不影
 
 ## Testing
 
-`pnpm run constraints` 通过，所有工作区项目版本对齐。`pnpm run typecheck` 5 道门禁全过。`pnpm run build` 11 道门禁全过。`pnpm run hygiene` 38 道门禁全过。`pnpm run lint` 零告警。`pnpm run duplication` 0 克隆。`pnpm run test:snapshot` 回放 360 通过、3 跳过。pwsh、bash、terminal-card 与 webworker fixture 定向用例 1045/1053 通过（8 跳过）。`pnpm run test:docs` 31 道门禁过 30 道；`pnpm run doc-sync` 53 道门禁过 50 道。失败项即上文列出的三个 master 既有问题；`verify-repository-references` 仅因工作区既有的未跟踪 `deliverables/` 与 `review-inputs/` 文件而失败。
+`pnpm run constraints` 通过，所有工作区项目版本对齐。`pnpm run typecheck` 5 道门禁全过。`pnpm run build` 11 道门禁全过。`pnpm run hygiene` 38 道门禁全过。`pnpm run lint` 零告警。`pnpm run duplication` 0 克隆。`pnpm run test:snapshot` 回放 360 通过、3 跳过；`pwsh` 平台场景在本机缺少 PowerShell 时跳过，修复 fixture 后 `pwsh-omitted-description` 在临时 `pwsh` 探针 shim 下通过 lib 模式回放。pwsh、bash、terminal-card 与 webworker fixture 定向用例 1045/1053 通过（8 跳过）。`pnpm run test:docs` 31 道门禁过 30 道；`pnpm run doc-sync` 53 道门禁过 50 道。失败项即上文列出的三个 master 既有问题；`verify-repository-references` 仅因工作区既有的未跟踪 `deliverables/` 与 `review-inputs/` 文件而失败。

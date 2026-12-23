@@ -158,6 +158,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
     // Observation races fail closed because guarded mutations re-check the version in-lock.
     isConcurrencySafe: () => true,
     host: 'bound',
+    access: 'file',
     async execute(args, exec) {
       const input = parseReadArgs(args, caps.limit)
       const files = await selection.files(exec)

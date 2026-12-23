@@ -33,7 +33,6 @@ Native port of the Sati patent domain into harness plugins per the [historical m
 | [`patent-document/`](patent-document/README.md) | Patent document rendering: templates, brand injection, PDF. | (registers on `ctx.tools`) |
 | [`patent-filing/`](patent-filing/README.md) | CNIPA filing assembly: template-derived formatting, structured-content DOCX build, format and content assertions. | (registers on `ctx.tools`) |
 | [`patent-deadline/`](patent-deadline/README.md) | Patent deadlines: period arithmetic, delivery dates, holiday roll-forward. | (registers on `ctx.tools`) |
-| [`patent-index-asset/`](patent-index-asset/README.md) | Shipped-index asset format shared by the law and fee indexes: YAML mapping step, strict field readers, recorded source fields. | (pure library) |
 | [`patent-law/`](patent-law/README.md) | Law index and citation checking: reference parsing, the source recorded per entry, the law_verify tool. | (registers on `ctx.tools`) |
 | [`patent-fees/`](patent-fees/README.md) | Fee index and pricing: the items a case owes, fee reduction, annual-fee tiers and the surcharge rule, the patent_fees tool. | (registers on `ctx.tools`) |
 | [`writing-patterns/`](writing-patterns/README.md) | Writing-pattern corpus, lexical selection, `<writing_skills>` compilation, quality scoring. | (registers on `ctx.tools` + section) |

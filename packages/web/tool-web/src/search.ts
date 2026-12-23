@@ -357,6 +357,7 @@ export function applyWebSearchTool(
   const tools = addWhenRouteReady(ctx, defineTool({
     name: 'web_search',
     host: 'independent',
+    access: 'network',
     description: 'Search the web for current information. Returns an optional summary answer and a list of source URLs.',
     parameters: {
       queries: {

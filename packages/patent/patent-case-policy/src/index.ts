@@ -8,12 +8,8 @@
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { FsTarget } from '@deepseek-ai/dsh-fs'
-import { parsePatch, PatchParseError } from '@deepseek-ai/dsh-fs-patch'
-import type { GenerateOptions, LlmRequestDenial, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
@@ -29,7 +25,16 @@ import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { createPolicyPorts } from './adapters.ts'
 import { buildManagedToolAdmission, resolveManagedBaseRevisions } from './managed-targets.ts'
+import type {
+  PolicyAgent,
+  PolicyCallId,
+  PolicyModelDenial,
+  PolicyModelRequest,
+  PolicyPathTarget,
+  PolicyPorts,
+} from './ports.ts'
 import type {
   BindSessionRequest,
   Config,
@@ -43,6 +48,8 @@ import type {
   SessionCaseBinding,
   SessionCaseBindingState,
 } from './types.ts'
+
+export type * from './ports.ts'
 
 export type {
   BindSessionRequest,
@@ -60,9 +67,6 @@ export type {
   SessionExternalChange,
 } from './types.ts'
 
-const FILE_TOOLS = new Set(['read', 'read_image', 'write', 'edit', 'apply_patch'])
-const NETWORK_TOOLS = new Set(['web_fetch', 'web_search'])
-const INTERACTIVE_TOOLS = new Set(['ask_user_question'])
 const MATTER_ID = /^matter_[0-9a-f]{32}$/u
 const encoder = new TextEncoder()
 const APPLICATION_CASE_READ_OPTIONS = { capabilities: [...APPLICATION_CASE_CAPABILITIES] }
@@ -75,7 +79,7 @@ interface ResolvedConfig {
 interface PendingTool {
   readonly legacyWorkspace?: string
   readonly externalChange?: {
-    readonly callId: ToolCallId
+    readonly callId: PolicyCallId
     readonly tool: string
     readonly paths: readonly string[]
   }
@@ -114,6 +118,7 @@ export class PatentCasePolicyService extends Service {
   static inject = ['tools', 'fs', 'llm']
 
   private readonly config: ResolvedConfig
+  private readonly ports: PolicyPorts
   private readonly pending = new WeakMap<object, PendingTool>()
   private readonly adaptedTools = new Set<string>()
   private readonly passiveTools = new Map<string, 'coordination' | 'pure-compute'>()
@@ -122,7 +127,8 @@ export class PatentCasePolicyService extends Service {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'patentCasePolicy')
     this.config = resolveConfig(config)
-    ctx.on('llm/request-admission', request => this.admitModelRequest(request))
+    this.ports = createPolicyPorts(ctx)
+    this.ports.modelAdmission.register(request => this.admitModelRequest(request))
     ctx.on('tools/pre-execute', (exec, next) => this.preExecute(exec, next), { prepend: true })
     ctx.tools.guard(exec => this.guardTool(exec))
     ctx.on('tools/execute', async (exec, next) => {
@@ -146,7 +152,7 @@ export class PatentCasePolicyService extends Service {
    * @param request - Configured workspace and anchored matter identity.
    * @returns the durable binding now governing the Session.
    */
-  async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding> {
+  async bindSession(agent: PolicyAgent, request: BindSessionRequest): Promise<SessionCaseBinding> {
     const workspaceRoot = this.configuredWorkspace(request.workspaceRoot)
     if (!MATTER_ID.test(request.matterId)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '受管案件绑定缺少有效的案件 ID')
@@ -221,7 +227,7 @@ export class PatentCasePolicyService extends Service {
       if (state.kind !== 'unbound') return state
       const parentId: SessionId | undefined = current.header.parentSession
       if (parentId === undefined) return state
-      current = this.ctx.get('agents')?.get(parentId)?.session
+      current = this.ports.agents.sessionOf(parentId)
     }
     return { kind: 'unbound' }
   }
@@ -415,7 +421,7 @@ export class PatentCasePolicyService extends Service {
 
   private registerPassiveTool(name: string, category: 'coordination' | 'pure-compute'): () => void {
     if (name.trim().length === 0) throw new HarnessError('managed passive tool name must not be empty', 'INVALID_ARGS')
-    if (FILE_TOOLS.has(name) || NETWORK_TOOLS.has(name) || INTERACTIVE_TOOLS.has(name)) {
+    if (this.ctx.tools.get(name)?.access !== undefined) {
       throw new HarnessError(`built-in tool ${name} cannot be registered as a passive tool`, 'INVALID_ARGS')
     }
     if (this.adaptedTools.has(name) || this.passiveTools.has(name)) {
@@ -488,9 +494,10 @@ export class PatentCasePolicyService extends Service {
         ? ({ kind: 'unbound' } as const)
         : await this.effectiveBindingState(exec.agent.session)
       if (state.kind === 'invalid') return deny('POLICY_DENIED', state.reason)
-      if (INTERACTIVE_TOOLS.has(exec.name)) return undefined
-      if (FILE_TOOLS.has(exec.name)) return await this.classifyFileTool(exec, state)
-      if (NETWORK_TOOLS.has(exec.name)) return await this.classifyNetworkTool(exec, state)
+      const access = exec.definition?.access
+      if (access === 'interactive') return undefined
+      if (access === 'file') return await this.classifyFileTool(exec, state)
+      if (access === 'network') return await this.classifyNetworkTool(exec, state)
       if (this.adaptedTools.has(exec.name)) return await this.classifyAdaptedTool(exec, state)
       if (this.passiveTools.has(exec.name)) return undefined
       if (state.kind === 'bound') {
@@ -509,7 +516,7 @@ export class PatentCasePolicyService extends Service {
     exec: ToolExecution,
     state: SessionCaseBindingState,
   ): Promise<PreToolDecision | undefined> {
-    const extracted = extractFileTargets(exec.name, exec.arguments)
+    const extracted = extractFileTargets(this.ports.patch, exec.name, exec.arguments)
     if (extracted === undefined) {
       if (state.kind === 'bound'
         || (exec.agent !== undefined && await this.sessionTouchesManagedWorkspace(exec.agent.session))) {
@@ -517,9 +524,9 @@ export class PatentCasePolicyService extends Service {
       }
       return undefined
     }
-    const files = this.ctx.fs
+    const files = this.ports.fs
     const cwd = this.workingDirectory(exec)
-    const targets: FsTarget[] = []
+    const targets: PolicyPathTarget[] = []
     for (const path of extracted.paths) {
       targets.push(await files.resolve(path, {
         ...cwd === undefined ? {} : { cwd },
@@ -527,7 +534,7 @@ export class PatentCasePolicyService extends Service {
       }))
     }
 
-    const workspaceTargets = new Map<string, FsTarget[]>()
+    const workspaceTargets = new Map<string, PolicyPathTarget[]>()
     for (const target of targets) {
       const containing: string[] = []
       for (const workspace of this.managedWorkspaces()) {
@@ -638,8 +645,8 @@ export class PatentCasePolicyService extends Service {
 
   private async legacyWorkspaceFor(exec: ToolExecution): Promise<string | undefined> {
     if (exec.agent === undefined) return undefined
-    const isWriteFile = FILE_TOOLS.has(exec.name)
-      && extractFileTargets(exec.name, exec.arguments)?.mode === 'write'
+    const isWriteFile = exec.definition?.access === 'file'
+      && extractFileTargets(this.ports.patch, exec.name, exec.arguments)?.mode === 'write'
     if (!isWriteFile && !this.adaptedTools.has(exec.name)) return undefined
     if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'unbound') return undefined
     const patentCase = this.ctx.get('patentCase')
@@ -651,21 +658,21 @@ export class PatentCasePolicyService extends Service {
   }
 
   private async externalChangeOf(exec: ToolExecution): Promise<PendingTool['externalChange']> {
-    if (!['write', 'edit', 'apply_patch'].includes(exec.name) || exec.agent === undefined) return undefined
+    if (exec.definition?.access !== 'file' || exec.agent === undefined) return undefined
     if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'bound') return undefined
-    const extracted = extractFileTargets(exec.name, exec.arguments)
+    const extracted = extractFileTargets(this.ports.patch, exec.name, exec.arguments)
     /* v8 ignore next -- pre-execute admits only file write targets it already extracted successfully. */
-    if (extracted === undefined) return undefined
+    if (extracted?.mode !== 'write') return undefined
     const cwd = this.workingDirectory(exec)
     const paths: string[] = []
     for (const path of extracted.paths) {
-      const target = await this.ctx.fs.resolve(path, {
+      const target = await this.ports.fs.resolve(path, {
         ...cwd === undefined ? {} : { cwd },
         signal: exec.signal,
       })
       for (const workspace of this.managedWorkspaces()) {
-        const root = await this.ctx.fs.resolve(workspace)
-        if (this.ctx.fs.contains(root, target)) {
+        const root = await this.ports.fs.resolve(workspace)
+        if (this.ports.fs.contains(root, target)) {
           paths.push(target.displayPath)
           break
         }
@@ -676,12 +683,12 @@ export class PatentCasePolicyService extends Service {
       : { callId: exec.callId, tool: exec.name, paths }
   }
 
-  private async admitModelRequest(request: Readonly<GenerateOptions>): Promise<LlmRequestDenial | undefined> {
+  private async admitModelRequest(request: Readonly<PolicyModelRequest>): Promise<PolicyModelDenial | undefined> {
     if (request.sessionId === undefined) return undefined
-    const agent = this.ctx.get('agents')?.get(request.sessionId)
-    if (agent === undefined) return undefined
+    const session = this.ports.agents.sessionOf(request.sessionId)
+    if (session === undefined) return undefined
     try {
-      const state = await this.effectiveBindingState(agent.session)
+      const state = await this.effectiveBindingState(session)
       if (state.kind === 'unbound') return undefined
       if (state.kind === 'invalid') return requestBlocked(state.reason)
       const restriction = modelRestrictionRequest(request, this.config.localProviders)
@@ -712,7 +719,7 @@ export class PatentCasePolicyService extends Service {
     })
   }
 
-  private async managedToolBinding(agent: Agent, caseId: string | undefined): Promise<SessionCaseBinding | undefined> {
+  private async managedToolBinding(agent: PolicyAgent, caseId: string | undefined): Promise<SessionCaseBinding | undefined> {
     const state = await this.effectiveBindingState(agent.session)
     if (state.kind === 'invalid') {
       throw new PatentCaseProtocolError('POLICY_DENIED', state.reason)
@@ -748,11 +755,11 @@ export class PatentCasePolicyService extends Service {
   private async sessionWorkspaces(session: Session): Promise<string[]> {
     const cwd = this.workingDirectoryOfSession(session)
     if (cwd === undefined) return []
-    const cwdTarget = await this.ctx.fs.resolve(cwd)
+    const cwdTarget = await this.ports.fs.resolve(cwd)
     const containing: string[] = []
     for (const workspace of this.managedWorkspaces()) {
-      const root = await this.ctx.fs.resolve(workspace)
-      if (this.ctx.fs.contains(root, cwdTarget)) containing.push(workspace)
+      const root = await this.ports.fs.resolve(workspace)
+      if (this.ports.fs.contains(root, cwdTarget)) containing.push(workspace)
     }
     return containing
   }
@@ -761,25 +768,25 @@ export class PatentCasePolicyService extends Service {
     patentCase: PatentCase,
     workspace: string,
     matters: readonly MatterId[],
-    targets: readonly FsTarget[],
+    targets: readonly PolicyPathTarget[],
     signal: AbortSignal,
   ): Promise<MatterId[]> {
     if (matters.length === 1) return [...matters]
     const matched: MatterId[] = []
     for (const matter of matters) {
       const view = await patentCase.readCaseMaterializations(workspace, matter)
-      const files: FsTarget[] = []
-      const directories: FsTarget[] = []
+      const files: PolicyPathTarget[] = []
+      const directories: PolicyPathTarget[] = []
       for (const binding of view.bindings) {
         if (binding.state === 'missing' || binding.state === 'unreadable') continue
-        files.push(await this.ctx.fs.resolve(binding.binding.relativePath, { cwd: workspace, signal }))
+        files.push(await this.ports.fs.resolve(binding.binding.relativePath, { cwd: workspace, signal }))
         const directory = dirname(binding.binding.relativePath)
         if (directory !== '.') {
-          directories.push(await this.ctx.fs.resolve(directory, { cwd: workspace, signal }))
+          directories.push(await this.ports.fs.resolve(directory, { cwd: workspace, signal }))
         }
       }
       if (targets.every(target => files.some(file => file.targetKey === target.targetKey)
-        || directories.some(directory => this.ctx.fs.contains(directory, target)))) {
+        || directories.some(directory => this.ports.fs.contains(directory, target)))) {
         matched.push(matter)
       }
     }
@@ -790,10 +797,10 @@ export class PatentCasePolicyService extends Service {
     if (this.managedWorkspaces().length === 0) return false
     const cwd = this.workingDirectoryOfSession(session)
     if (cwd === undefined) return false
-    const cwdTarget = await this.ctx.fs.resolve(cwd)
+    const cwdTarget = await this.ports.fs.resolve(cwd)
     for (const workspace of this.managedWorkspaces()) {
-      const root = await this.ctx.fs.resolve(workspace)
-      if (!this.ctx.fs.contains(root, cwdTarget)) continue
+      const root = await this.ports.fs.resolve(workspace)
+      if (!this.ports.fs.contains(root, cwdTarget)) continue
       const patentCase = this.ctx.get('patentCase')
       if (patentCase === undefined) return true
       if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') return true
@@ -900,7 +907,11 @@ function managedCaseIdArgument(args: unknown): string | undefined {
   return typeof args['case_id'] === 'string' ? args['case_id'] : undefined
 }
 
-function extractFileTargets(name: string, args: unknown): ExtractedFileTargets | undefined {
+function extractFileTargets(
+  patch: PolicyPorts['patch'],
+  name: string,
+  args: unknown,
+): ExtractedFileTargets | undefined {
   if (!isRecord(args)) return undefined
   if (name === 'read' || name === 'read_image') {
     return typeof args.file_path === 'string' && args.file_path.trim().length > 0
@@ -913,18 +924,9 @@ function extractFileTargets(name: string, args: unknown): ExtractedFileTargets |
       : undefined
   }
   if (name !== 'apply_patch' || typeof args.input !== 'string') return undefined
-  try {
-    const paths = parsePatch(args.input).flatMap(operation =>
-      operation.kind === 'update' && operation.moveTo !== undefined
-        ? [operation.path, operation.moveTo]
-        : [operation.path])
-    return { mode: 'write', paths }
-  } catch (error: unknown) {
-    /* v8 ignore next -- parsePatch throws only PatchParseError for malformed model input. */
-    if (error instanceof PatchParseError) return undefined
-    /* v8 ignore next -- parsePatch throws only PatchParseError for malformed model input. */
-    throw error
-  }
+  const paths = patch.paths(args.input)
+  if (paths === undefined) return undefined
+  return { mode: 'write', paths }
 }
 
 function networkRestrictionRequest(name: string, args: unknown): Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'> | undefined {
@@ -947,7 +949,7 @@ function networkRestrictionRequest(name: string, args: unknown): Omit<Restrictio
 }
 
 function modelRestrictionRequest(
-  request: Readonly<GenerateOptions<string>>,
+  request: Readonly<PolicyModelRequest>,
   localProviders: readonly string[],
 ): Omit<RestrictionRequest, 'resourceIds' | 'mediaTypes'> {
   const local = localProviders.includes(request.provider)
@@ -989,7 +991,7 @@ function evaluationMessage(
   return `受管案件限制拒绝本次请求。命中规则：${evaluation.matchedRuleIds.join(', ')}。请使用新的清洁会话，或调整案件限制后重试。`
 }
 
-function requestBlocked(message: string): LlmRequestDenial {
+function requestBlocked(message: string): PolicyModelDenial {
   return { failure: { code: 'REQUEST_BLOCKED', message } }
 }
 

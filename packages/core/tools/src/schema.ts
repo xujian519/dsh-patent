@@ -4,7 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ToolDefinition, ToolHostMode, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
+import type { ToolAccessClass, ToolDefinition, ToolHostMode, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
 import { assertSupportedJsonSchema, isJsonSchemaRecord, isPlainJsonArray, JsonSchemaError, validateJsonSchemaValue } from './json-schema.ts'
 import type { JsonSchemaNode, JsonSchemaScalar, ObjectJsonSchema } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
@@ -520,6 +520,8 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly timeoutMs?: number
   /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.host}. */
   readonly host?: ToolHostMode
+  /** Resource family this tool reaches; see {@link ToolDefinition.access}. */
+  readonly access?: ToolAccessClass
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
   /**
@@ -618,6 +620,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
     ...(options.host !== undefined ? { host: options.host } : {}),
+    ...(options.access !== undefined ? { access: options.access } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)

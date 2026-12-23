@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { builtinPatentManifests } from '@deepseek-ai/dsh-patent-workflow'
-import { IndexAssetError, parseYamlMapping, readMapping, readString, type AssetFail } from '@deepseek-ai/dsh-patent-index-asset'
+import { IndexAssetError, parseYamlMapping, readMapping, readString, type AssetFail } from '@deepseek-ai/dsh-index-asset'
 import { parseAuthorityBaseline, AUTHORITY_BASELINE_PATH, AUTHORITY_RANKS_PATH } from './patent-authority-metrics.ts'
 
 const fail: AssetFail = message => new IndexAssetError(message, AUTHORITY_RANKS_PATH)

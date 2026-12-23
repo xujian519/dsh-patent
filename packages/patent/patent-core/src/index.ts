@@ -52,11 +52,13 @@ export {
   validateTemplateDraft,
   draftTextsChars,
   draftTextsDigest,
+  filingTextsFromDraft,
 } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
 /** @public element type of the imported sectionBodies reader; expires 2027-06-30 */
 export type { SpecSectionBody } from './draft/index.ts'
+export type { FilingTexts } from './draft/index.ts'
 export type {
   DraftBlock,
   DraftGroundItem,

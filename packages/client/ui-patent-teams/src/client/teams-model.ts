@@ -5,8 +5,8 @@
  * in-stream card and the Teams tab are two projections of one fold and can
  * never disagree.
  *
- * Payload types come from the host package's zero-import `event-types.ts`:
- * that file pulls no host `Context` augmentation, so the browser program can
+ * Payload types come from the host package's zero-import `./event-types`
+ * entry: it pulls no host `Context` augmentation, so the browser program can
  * load the `SessionEventMap` merge without colliding with the client
  * services.
  * @module dsh-client-ui-patent-teams/teams-model
@@ -16,7 +16,7 @@ import type {
   ConversationLocation, ConversationNodeDefinition, ConversationViewNode,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type {} from '@deepseek-ai/dsh-patent-teams/src/event-types.ts'
+import type {} from '@deepseek-ai/dsh-patent-teams/event-types'
 
 /** One folded team member (identity plus removal state). */
 interface TeamsMemberState {

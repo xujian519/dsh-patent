@@ -21,6 +21,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import { createPatentRuleManagedGate } from '../src/managed-rule-gate.ts'
 
 const matterId = 'matter_11111111111111111111111111111111' as MatterId
 const producerRecord = {
@@ -112,6 +113,7 @@ async function fixture() {
     rulesDir: '',
     deliveryGate: [{ tool: 'build_patent_filing', requires: ['rule_check', 'law_verify'] }],
   })
+  ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))
   ctx.tools.register(booleanTool('rule_check'))
   ctx.tools.register(booleanTool('law_verify'))
   ctx.tools.register(buildTool())

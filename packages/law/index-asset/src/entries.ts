@@ -6,7 +6,7 @@
  * transcription record where the text, its source, and its date disagree. This
  * module reads those entries so neither baseline carries its own copy of the
  * rules.
- * @module @deepseek-ai/dsh-patent-index-asset/entries
+ * @module @deepseek-ai/dsh-index-asset/entries
  */
 
 import type { AssetFail } from './errors.ts'

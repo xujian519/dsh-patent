@@ -26,7 +26,7 @@ import {
   readOptionalString,
   readString,
   type AssetFail,
-} from '@deepseek-ai/dsh-patent-index-asset'
+} from '@deepseek-ai/dsh-index-asset'
 import { LEGAL_LAW_MANIFEST_FILE, legalLawBaselineDir, listLegalLawFiles } from './asset-location.ts'
 import { rebuildStatutePattern, INITIAL_LAW_NAMES } from './reference.ts'
 import type {

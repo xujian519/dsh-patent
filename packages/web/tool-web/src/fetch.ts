@@ -453,6 +453,7 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
   const tools = addWhenRouteReady(ctx, defineTool({
     name: 'web_fetch',
     host: 'independent',
+    access: 'network',
     description: 'Fetch the content of a specific HTTP(S) URL and return it decoded to text.',
     parameters: {
       url: { type: 'string', required: true, description: 'The HTTP(S) URL to fetch.' },

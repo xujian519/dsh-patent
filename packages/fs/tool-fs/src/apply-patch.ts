@@ -44,6 +44,7 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, 
       presentationMeta: (_args, value) => patchPresentationMeta(value),
     },
     host: 'bound',
+    access: 'file',
     async execute(args: ApplyPatchArgs, exec) {
       const policy = await sandbox.resolvePolicy('apply_patch', args, exec)
       const files = await selection.files(exec)

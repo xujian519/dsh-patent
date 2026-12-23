@@ -121,6 +121,11 @@ export interface ToolDefinition extends ToolSchema {
    */
   readonly host?: ToolHostMode
   /**
+   * Resource family this tool reaches; see {@link ToolAccessClass}. Omitted for
+   * tools that reach none of the classified resources. Never model-visible.
+   */
+  readonly access?: ToolAccessClass
+  /**
    * The definition a host registry derived this entry from, such as
    * a copy it offers on an execution host. A consumer that recognizes
    * its own entry, such as a PTC root's prompt sections, follows this chain.
@@ -188,6 +193,16 @@ export class ToolCompositionError extends HarnessError {
 
 /** How a tool relates to the machine a call runs on; see {@link ToolDefinition.host}. */
 export type ToolHostMode = 'bound' | 'explicit' | 'independent'
+
+/**
+ * Resource family a built-in tool reaches; see {@link ToolDefinition.access}.
+ * Policy packs classify calls by this metadata instead of naming tools, so a
+ * renamed or newly registered built-in tool keeps its classification.
+ * `'file'` covers workspace file reads and mutations, `'network'` covers
+ * outbound web requests, and `'interactive'` covers tools that ask the user
+ * for input.
+ */
+export type ToolAccessClass = 'file' | 'network' | 'interactive'
 
 /** The completed outcome handed to {@link ToolDefinition.presentResult}. */
 export interface ToolResult {

@@ -8,7 +8,7 @@ Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index
 
 ## `ToolDefinition` — a registered tool
 
-A `ToolSchema` (the model-facing fields) plus a mandatory canonical output declaration, the `execute` function, host-only scheduler metadata, an optional final-content callback, and optional UI presenters. The registry holds these; the loop dispatches calls through them. `projectToolSchema()` builds each model-facing `ToolSchema` by an explicit allowlist — `output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` must never leak into a model request.
+A `ToolSchema` (the model-facing fields) plus a mandatory canonical output declaration, the `execute` function, host-only scheduler and access metadata, an optional final-content callback, and optional UI presenters. The registry holds these; the loop dispatches calls through them. `projectToolSchema()` builds each model-facing `ToolSchema` by an explicit allowlist — `output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`access`/`isConcurrencySafe`/`presentCall`/`presentResult` must never leak into a model request.
 
 ```ts type-equiv
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -91,6 +91,11 @@ interface ToolDefinition extends ToolSchema {
    */
   readonly host?: ToolHostMode
   /**
+   * Resource family this tool reaches; see {@link ToolAccessClass}. Omitted for
+   * tools that reach none of the classified resources. Never model-visible.
+   */
+  readonly access?: ToolAccessClass
+  /**
    * The definition a host registry derived this entry from, such as
    * a copy it offers on an execution host. A consumer that recognizes
    * its own entry, such as a PTC root's prompt sections, follows this chain.
@@ -146,6 +151,18 @@ interface ToolDefinition extends ToolSchema {
 ```ts type-equiv
 /** How a tool relates to the machine a call runs on; see {@link ToolDefinition.host}. */
 type ToolHostMode = 'bound' | 'explicit' | 'independent'
+```
+
+```ts type-equiv
+/**
+ * Resource family a built-in tool reaches; see {@link ToolDefinition.access}.
+ * Policy packs classify calls by this metadata instead of naming tools, so a
+ * renamed or newly registered built-in tool keeps its classification.
+ * `'file'` covers workspace file reads and mutations, `'network'` covers
+ * outbound web requests, and `'interactive'` covers tools that ask the user
+ * for input.
+ */
+type ToolAccessClass = 'file' | 'network' | 'interactive'
 ```
 
 ```ts type-equiv

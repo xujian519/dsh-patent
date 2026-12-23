@@ -27,22 +27,10 @@
       "path": "../patent-core"
     },
     {
-      "path": "../patent-filing"
-    },
-    {
       "path": "../patent-law"
     },
     {
       "path": "../../legal/legal-law"
-    },
-    {
-      "path": "../patent-case"
-    },
-    {
-      "path": "../patent-case-policy"
-    },
-    {
-      "path": "../patent-case-tools"
     }
   ]
 }

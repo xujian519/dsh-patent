@@ -395,7 +395,7 @@ Host policy for managed patent cases. Binding is explicit or derived from a uniq
  * @param request - Configured workspace and anchored matter identity.
  * @returns the durable binding now governing the Session.
  */
-async bindSession(agent: Agent, request: BindSessionRequest): Promise<SessionCaseBinding>
+async bindSession(agent: PolicyAgent, request: BindSessionRequest): Promise<SessionCaseBinding>
 
 /**
  * Read the durable binding state of one Session without creating a binding.
@@ -459,7 +459,7 @@ registerManagedCoordinationTool(name: string): () => void
 registerManagedPureComputeTool(name: string): () => void
 ```
 
-Types: [Agent](core.zh.md) · [BindSessionRequest](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Session](session.zh.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding)
+Types: [BindSessionRequest](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [PolicyAgent](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.zh.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.zh.md#protocol-behavior) · [Session](session.zh.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.zh.md#configuration-and-session-binding)
 
 Source: [`packages/patent/patent-case-policy/src/index.ts`](../../packages/patent/patent-case-policy/src/index.ts)
 

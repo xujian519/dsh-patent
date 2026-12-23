@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/law/README.md
 /:
-  en: a834ba668ddfd0b5
-  zh: 37caa3ba829c0bcb
+  en: 2d89dc7eaf5525eb
+  zh: e3fa489b7c72d6a5
 /law-domain-neutral-shared-mechanics-family:
   en: 44efcf71e38c949d
   zh: 34e69a2f2bd3bfe0
 /law-domain-neutral-shared-mechanics-family/summary:
-  en: 9d09bdd8c7203e5e
-  zh: f0f60942a8ee6f7e
+  en: 6f93d5b17e3db262
+  zh: 3c0c55c4c1bfec15
 /law-domain-neutral-shared-mechanics-family/packages:
-  en: d82adec30f7e3095
-  zh: 9472b6bb75f45572
+  en: 58041a72c5e2a30a
+  zh: 2159b5808656f416

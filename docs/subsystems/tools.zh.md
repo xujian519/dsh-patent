@@ -8,7 +8,7 @@
 
 ## `ToolDefinition` — 一个已注册的工具
 
-由一个 `ToolSchema`（面向模型的字段）、必需的规范输出声明、`execute` 函数、仅供宿主使用的调度器元数据、可选的最终内容回调和可选 UI 展示函数组成。注册表持有这些定义，循环通过它们分派调用。`projectToolSchema()` 通过显式允许列表构建每个面向模型的 `ToolSchema`；`output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` 绝不能泄漏到模型请求中。
+由一个 `ToolSchema`（面向模型的字段）、必需的规范输出声明、`execute` 函数、仅供宿主使用的调度器与访问类别元数据、可选的最终内容回调和可选 UI 展示函数组成。注册表持有这些定义，循环通过它们分派调用。`projectToolSchema()` 通过显式允许列表构建每个面向模型的 `ToolSchema`；`output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`access`/`isConcurrencySafe`/`presentCall`/`presentResult` 绝不能泄漏到模型请求中。
 
 ```ts type-equiv
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -91,6 +91,11 @@ interface ToolDefinition extends ToolSchema {
    */
   readonly host?: ToolHostMode
   /**
+   * Resource family this tool reaches; see {@link ToolAccessClass}. Omitted for
+   * tools that reach none of the classified resources. Never model-visible.
+   */
+  readonly access?: ToolAccessClass
+  /**
    * The definition a host registry derived this entry from, such as
    * a copy it offers on an execution host. A consumer that recognizes
    * its own entry, such as a PTC root's prompt sections, follows this chain.
@@ -146,6 +151,18 @@ interface ToolDefinition extends ToolSchema {
 ```ts type-equiv
 /** How a tool relates to the machine a call runs on; see {@link ToolDefinition.host}. */
 type ToolHostMode = 'bound' | 'explicit' | 'independent'
+```
+
+```ts type-equiv
+/**
+ * Resource family a built-in tool reaches; see {@link ToolDefinition.access}.
+ * Policy packs classify calls by this metadata instead of naming tools, so a
+ * renamed or newly registered built-in tool keeps its classification.
+ * `'file'` covers workspace file reads and mutations, `'network'` covers
+ * outbound web requests, and `'interactive'` covers tools that ask the user
+ * for input.
+ */
+type ToolAccessClass = 'file' | 'network' | 'interactive'
 ```
 
 ```ts type-equiv

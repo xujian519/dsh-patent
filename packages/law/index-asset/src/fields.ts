@@ -6,7 +6,7 @@
  * value the asset declared or refuses the file with a message naming the field.
  * That is why the readers take the caller's error factory rather than a default
  * error class — each index package keeps its own catchable error type.
- * @module @deepseek-ai/dsh-patent-index-asset/fields
+ * @module @deepseek-ai/dsh-index-asset/fields
  */
 
 import { parse as parseYaml } from 'yaml'

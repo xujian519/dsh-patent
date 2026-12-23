@@ -39,6 +39,7 @@ import {
   resolveManagedToolScope,
 } from './managed-scope.ts'
 import { createManagedFilingHost, figureCapabilityProviderOptions } from './managed-filing-host.ts'
+import { createPatentRuleManagedGate } from './managed-rule-gate.ts'
 import { resolveManagedWorkflowScope } from './managed-workflow.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
 import { readStagePatterns, stageWritingSkills } from './tool/internal/stage-writing-skills.ts'
@@ -1227,4 +1228,5 @@ export function registerPatentTools(ctx: Context, config: Config): void {
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
   }
   ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
+  ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))
 }

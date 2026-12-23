@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-patent-fees/types
  */
 
-import type { RecordedSource } from '@deepseek-ai/dsh-patent-index-asset'
+import type { RecordedSource } from '@deepseek-ai/dsh-index-asset'
 
 /** Patent types a fee item can apply to. */
 export type PatentType = 'invention' | 'utility-model' | 'design'

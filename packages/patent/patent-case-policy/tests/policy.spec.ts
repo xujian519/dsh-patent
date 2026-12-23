@@ -416,6 +416,7 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
   for (const name of ['write', 'edit']) {
     ctx.tools.register(defineTool({
       name,
+      access: 'file',
       description: name,
       parameters: {
         file_path: { type: 'string', required: true },
@@ -435,6 +436,7 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
   }
   ctx.tools.register(defineTool({
     name: 'read',
+    access: 'file',
     description: 'read',
     parameters: { file_path: { type: 'string', required: true } },
     output: {
@@ -448,6 +450,7 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
   }))
   ctx.tools.register(defineTool({
     name: 'apply_patch',
+    access: 'file',
     description: 'patch',
     parameters: { input: { type: 'string', required: true } },
     output: {
@@ -462,6 +465,7 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
   for (const name of ['web_fetch', 'web_search']) {
     ctx.tools.register(defineTool({
       name,
+      access: 'network',
       description: name,
       parameters: name === 'web_fetch'
         ? { url: { type: 'string', required: true } }
@@ -509,6 +513,7 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
   ]) {
     ctx.tools.register(defineTool({
       name,
+      ...name === 'ask_user_question' ? { access: 'interactive' as const } : {},
       description: name,
       parameters: {},
       output: {
@@ -864,6 +869,43 @@ describe('managed patent-case tool policy', () => {
       input: '*** Begin Patch\n*** Add File: 04-撰写/new.md\n+one\n*** Add File: _patent-case/packages/matter/evil\n+x\n*** End Patch\n',
     })).resolves.toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
     expect(bodies.get('apply_patch') ?? 0).toBe(0)
+  })
+
+  it('classifies tools by declared access metadata instead of tool name', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'access-metadata-agent')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    await addRestriction(ctx, workspace, [{ ruleId: 'no-network', effect: 'deny', action: 'network.fetch' }])
+    const probe = (name: string, access: 'file' | 'network' | 'interactive'): void => {
+      ctx.tools.register(defineTool({
+        name,
+        access,
+        description: name,
+        parameters: {},
+        output: {
+          schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+          render: () => [{ type: 'text', text: 'ok' }],
+        },
+        execute: async () => {
+          bodies.set(name, (bodies.get(name) ?? 0) + 1)
+          return { ok: true }
+        },
+      }))
+    }
+    probe('custom_network_probe', 'network')
+    probe('custom_interactive_probe', 'interactive')
+    probe('custom_file_probe', 'file')
+
+    expect(await call(ctx, agent, 'custom_network_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(await call(ctx, agent, 'custom_file_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(await call(ctx, agent, 'custom_interactive_probe', {})).toMatchObject({ isError: false })
+    expect(bodies.get('custom_network_probe') ?? 0).toBe(0)
+    expect(bodies.get('custom_file_probe') ?? 0).toBe(0)
+    expect(bodies.get('custom_interactive_probe')).toBe(1)
+    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool('custom_file_probe'))
+      .toThrow(/built-in tool/)
   })
 
   it('fails closed for unadapted tools in managed Sessions and keeps interactive questions available', async () => {

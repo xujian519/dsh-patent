@@ -1,15 +1,15 @@
 ---
-description: "Shipped-index asset format for the patent and legal domains: the YAML mapping step, the strict field readers, the source and verification fields every transcribed entry records, and the load error a malformed index raises."
+description: "Shipped-index asset format for the legal and patent domains: the YAML mapping step, the strict field readers, the source and verification fields every transcribed entry records, and the load error a malformed index raises."
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-patent-index-asset
+# @deepseek-ai/dsh-index-asset
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-Shipped-index asset format for the patent and legal domains: the YAML mapping step, the strict field readers, the source and verification fields every transcribed entry records, and the load error a malformed index raises.
+Shipped-index asset format for the legal and patent domains: the YAML mapping step, the strict field readers, the source and verification fields every transcribed entry records, and the load error a malformed index raises.
 
 ## Table of Contents
 

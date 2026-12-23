@@ -88,10 +88,7 @@ import {
   type DeliveryGateEntry,
   type DeliveryGatePlan,
 } from './runtime/delivery-gate.ts'
-import {
-  isManagedExecution,
-  recordManagedGateValidation,
-} from './runtime/managed-gate.ts'
+import type {} from './runtime/managed-gate-port.ts'
 import {
   renderGateUnavailableDenial,
   renderStructuralGateDenial,
@@ -241,6 +238,8 @@ declare module '@deepseek-ai/cordis' {
     patentRuleGate?: PatentRuleOutputGate
   }
 }
+
+export type { PatentRuleManagedGate } from './runtime/managed-gate-port.ts'
 
 /** Require the tool registry (guards + the post-execute waterfall are its extension points). */
 export const inject = ['tools']
@@ -625,9 +624,11 @@ export function apply(ctx: Context, config: Config): void {
   const managedExecutions = new WeakSet<object>()
   const managedGateTools = new Set([...gatedTools, ...requiredTools, 'rule_check', 'law_verify'])
   ctx.on('tools/pre-execute', async (exec, next) => {
+    const managedGate = ctx.get('patentRuleManagedGate')
     if (exec.agent !== undefined
+      && managedGate !== undefined
       && managedGateTools.has(exec.name)
-      && await isManagedExecution(ctx, exec)) {
+      && await managedGate.isManagedExecution(exec)) {
       managedExecutions.add(exec)
     }
     return next()
@@ -660,7 +661,11 @@ export function apply(ctx: Context, config: Config): void {
       if (managed) {
         if (exec.name !== 'rule_check' && exec.name !== 'law_verify') return decision
         try {
-          await recordManagedGateValidation(ctx, exec, result.value)
+          const managedGate = ctx.get('patentRuleManagedGate')
+          if (managedGate === undefined) {
+            throw /* plain-error: 端口缺失时无法登记门禁校验，必须显式失败以免静默放过。 */ new Error('受管交付门禁端口未提供，无法登记交付门禁校验')
+          }
+          await managedGate.recordValidation(exec, result.value)
         } catch (error: unknown) {
           const detail = error instanceof Error ? error.message : String(error)
           return {

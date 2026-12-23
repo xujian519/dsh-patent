@@ -39,7 +39,7 @@ import {
   readOptionalString,
   readString,
   type AssetFail,
-} from '@deepseek-ai/dsh-patent-index-asset'
+} from '@deepseek-ai/dsh-index-asset'
 
 /** Repository root, resolved from this script's directory. */
 const REPO_ROOT = resolve(import.meta.dirname, '..')

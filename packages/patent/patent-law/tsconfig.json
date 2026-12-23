@@ -21,7 +21,7 @@
       "path": "../patent-core"
     },
     {
-      "path": "../patent-index-asset"
+      "path": "../../law/index-asset"
     },
     {
       "path": "../../core/tools"

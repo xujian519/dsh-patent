@@ -1,6 +1,6 @@
 {
-  "name": "@deepseek-ai/dsh-patent-index-asset",
-  "description": "Shipped-index asset format for the DeepSeek Harness patent and legal domains: the YAML mapping step, the strict field readers, the source and verification fields every transcribed entry records, and the load error a malformed index raises",
+  "name": "@deepseek-ai/dsh-index-asset",
+  "description": "Shipped-index asset format for the DeepSeek Harness legal and patent domains: the YAML mapping step, the strict field readers, the source and verification fields every transcribed entry records, and the load error a malformed index raises",
   "version": "0.3.0-rc.5",
   "publishConfig": {
     "access": "public"
@@ -8,7 +8,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
-    "directory": "packages/patent/patent-index-asset"
+    "directory": "packages/law/index-asset"
   },
   "type": "module",
   "main": "lib/index.js",

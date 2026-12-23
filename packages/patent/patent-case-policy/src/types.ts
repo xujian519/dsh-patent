@@ -1,7 +1,6 @@
 /** Durable policy records and public host inputs for managed patent cases. */
 
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { PolicyAgent, PolicyCallId } from './ports.ts'
 import type {
   MatterId,
   OperationContext,
@@ -48,7 +47,7 @@ export interface SessionExternalChange {
   /** Version of the durable marker payload. */
   readonly schemaVersion: 1
   /** Tool call that performed the modification. */
-  readonly callId: ToolCallId
+  readonly callId: PolicyCallId
   /** File tool name. */
   readonly tool: string
   /** Backend display paths of every target admitted by that call. */
@@ -136,11 +135,11 @@ export interface ResolvedManagedToolOperation {
 /** Trusted execution subset needed to resolve one managed tool operation. */
 export interface ManagedToolExecution {
   /** Agent whose durable Session owns the case binding. */
-  readonly agent?: Agent | undefined
+  readonly agent?: PolicyAgent | undefined
   /** Registered tool name bound into the operation identity. */
   readonly name: string
   /** Unique tool call identity bound into the operation identity. */
-  readonly callId: ToolCallId
+  readonly callId: PolicyCallId
   /** Caller cancellation checked before and after state reads. */
   readonly signal: AbortSignal
 }

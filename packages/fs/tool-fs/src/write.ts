@@ -107,6 +107,7 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
       }),
     },
     host: 'bound',
+    access: 'file',
     async execute(args: WriteToolArgs, exec) {
       const input = parseWriteArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override

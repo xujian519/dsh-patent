@@ -16,7 +16,7 @@ import {
   readOptionalString,
   readString,
   type AssetFail,
-} from '@deepseek-ai/dsh-patent-index-asset'
+} from '@deepseek-ai/dsh-index-asset'
 import type {
   ArticleLineage,
   ArticleRevision,

@@ -9,7 +9,7 @@ import {
   lawVerifyInputRefs,
   recordManagedGateValidation,
   ruleCheckInputRefs,
-} from '../src/runtime/managed-gate.ts'
+} from '../src/managed-rule-gate.ts'
 
 function execution(name: string, args: unknown, value?: unknown): Parameters<typeof recordManagedGateValidation>[1] {
   return {

@@ -8620,6 +8620,7 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-http-proxy` | — | [`packages/util/http-proxy/src/index.ts`](../packages/util/http-proxy/src/index.ts) |
 | `@deepseek-ai/dsh-im-bundle` | — | [`packages/experimental/im-bundle/src/index.ts`](../packages/experimental/im-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-im-xmanrui-bundle` | — | [`packages/bundle/im/src/index.ts`](../packages/bundle/im/src/index.ts) |
+| `@deepseek-ai/dsh-index-asset` | — | [`packages/law/index-asset/src/index.ts`](../packages/law/index-asset/src/index.ts) |
 | `@deepseek-ai/dsh-knowledge-core` | — | [`packages/law/knowledge-core/src/index.ts`](../packages/law/knowledge-core/src/index.ts) |
 | `@deepseek-ai/dsh-launch-environment` | — | [`packages/util/launch-environment/src/index.ts`](../packages/util/launch-environment/src/index.ts) |
 | `@deepseek-ai/dsh-law-core` | — | [`packages/law/law-core/src/index.ts`](../packages/law/law-core/src/index.ts) |
@@ -8636,7 +8637,6 @@ export type PatternCategory = (typeof PATTERN_CATEGORIES)[number]
 | `@deepseek-ai/dsh-patent-case-policy` | — | [`packages/patent/patent-case-policy/src/index.ts`](../packages/patent/patent-case-policy/src/index.ts) |
 | `@deepseek-ai/dsh-patent-case-tools` | — | [`packages/patent/patent-case-tools/src/index.ts`](../packages/patent/patent-case-tools/src/index.ts) |
 | `@deepseek-ai/dsh-patent-core` | — | [`packages/patent/patent-core/src/index.ts`](../packages/patent/patent-core/src/index.ts) |
-| `@deepseek-ai/dsh-patent-index-asset` | — | [`packages/patent/patent-index-asset/src/index.ts`](../packages/patent/patent-index-asset/src/index.ts) |
 | `@deepseek-ai/dsh-patent-workbench` | — | [`packages/patent/patent-workbench/src/index.ts`](../packages/patent/patent-workbench/src/index.ts) |
 | `@deepseek-ai/dsh-patent-writing` | — | [`packages/patent/patent-writing/src/index.ts`](../packages/patent/patent-writing/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-detail` | — | [`packages/util/plugin-detail/src/index.ts`](../packages/util/plugin-detail/src/index.ts) |

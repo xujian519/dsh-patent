@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-legal-law/types
  */
 
-import type { IndexedArticle } from '@deepseek-ai/dsh-patent-index-asset'
+import type { IndexedArticle } from '@deepseek-ai/dsh-index-asset'
 
 /**
  * Law documents the index covers.
@@ -39,7 +39,7 @@ export type LegalLawReference = LegalLawArticleReference
 
 /**
  * One indexed article: the shipped-index entry type from
- * `@deepseek-ai/dsh-patent-index-asset`. The legal and patent indexes read the
+ * `@deepseek-ai/dsh-index-asset`. The legal and patent indexes read the
  * same entry shape, so both domains share one definition of `text`,
  * `sourceDoc`, and `verifiedOn` rather than two same-shaped declarations.
  */

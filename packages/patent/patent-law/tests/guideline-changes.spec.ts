@@ -8,9 +8,9 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { IndexAssetError, parseYamlMapping, readCount, readMapping, readString } from '@deepseek-ai/dsh-patent-index-asset'
+import { IndexAssetError, parseYamlMapping, readCount, readMapping, readString } from '@deepseek-ai/dsh-index-asset'
 import { loadLawBaselines } from '../src/baseline.ts'
-import type { AssetFail } from '@deepseek-ai/dsh-patent-index-asset'
+import type { AssetFail } from '@deepseek-ai/dsh-index-asset'
 
 const CHANGES = new URL('../assets/authority/guideline-changes-2026.yaml', import.meta.url)
 const AUTHORITY = new URL('../assets/authority/authority-baseline.yaml', import.meta.url)

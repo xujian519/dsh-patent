@@ -33,7 +33,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-patent-index-asset": "workspace:*",
+    "@deepseek-ai/dsh-index-asset": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {

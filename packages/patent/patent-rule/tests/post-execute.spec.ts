@@ -13,13 +13,6 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { recordManagedGateValidation } from '../src/runtime/managed-gate.ts'
-
-vi.mock('../src/runtime/managed-gate.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/runtime/managed-gate.ts')>()
-  return { ...actual, recordManagedGateValidation: vi.fn(actual.recordManagedGateValidation) }
-})
-
 const signal = new AbortController().signal
 
 function exec(name: string, args: Record<string, unknown> = {}): ToolExecution {
@@ -378,9 +371,10 @@ describe('tools/post-execute output gate', () => {
       rulesDir: makeRulesFixture(),
       deliveryGate: [{ tool: 'render_patent_document', requires: ['rule_check'] }],
     })
-    ctx.provide('patentCasePolicy', {
-      resolveManagedToolBinding: async () => ({ matterId: 'matter' }),
-    } as never)
+    ctx.provide('patentRuleManagedGate', {
+      isManagedExecution: async () => true,
+      recordValidation: vi.fn(async () => {}),
+    })
     ctx.tools.register(deliveryTool('render_patent_document', '普通文档，无命中'))
     const result = await executeToolFixture(ctx, exec('render_patent_document'))
     expect(result.isError).toBe(false)
@@ -388,10 +382,11 @@ describe('tools/post-execute output gate', () => {
 
   it('passes a managed rule_check through after recording its validation', async () => {
     const ctx = await mount({ rulesDir: makeRulesFixture() })
-    ctx.provide('patentCasePolicy', {
-      resolveManagedToolBinding: async () => ({ matterId: 'matter' }),
-    } as never)
-    vi.mocked(recordManagedGateValidation).mockResolvedValueOnce(undefined)
+    const recordValidation = vi.fn(async () => {})
+    ctx.provide('patentRuleManagedGate', {
+      isManagedExecution: async () => true,
+      recordValidation,
+    })
     ctx.tools.register(defineTool({
       name: 'rule_check',
       description: 'rule_check',
@@ -404,6 +399,7 @@ describe('tools/post-execute output gate', () => {
     }))
     const result = await executeToolFixture(ctx, exec('rule_check', { text: '正文' }))
     expect(result.isError).toBe(false)
+    expect(recordValidation).toHaveBeenCalledTimes(1)
   })
 
   it('blocks a managed gate check when recording its validation fails', async () => {
@@ -419,11 +415,10 @@ describe('tools/post-execute output gate', () => {
     ]
     for (const failure of failures) {
       const ctx = await mount({ rulesDir: makeRulesFixture() })
-      ctx.provide('patentCase', {} as never)
-      ctx.provide('patentCasePolicy', {
-        resolveManagedToolBinding: async () => ({ matterId: 'matter' }),
-        resolveManagedToolOperation: async () => { throw failure.thrown },
-      } as never)
+      ctx.provide('patentRuleManagedGate', {
+        isManagedExecution: async () => true,
+        recordValidation: async () => { throw failure.thrown },
+      })
       ctx.tools.register(defineTool({
         name: 'rule_check',
         description: 'rule_check',

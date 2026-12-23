@@ -1,13 +1,15 @@
 /**
- * Managed-session delivery-gate evidence recording.
- * Bound Sessions do not use the legacy in-memory attempt ledger; their
- * prerequisite checks are stored as input-bound case validation records.
- * @module @deepseek-ai/dsh-patent-rule/runtime/managed-gate
+ * Orchestration host for managed delivery-gate checks. The rule gate calls
+ * this port instead of aggregating case, policy, and gate-validation packages
+ * itself; patent-tools publishes it as `patentRuleManagedGate`.
+ * @module @deepseek-ai/dsh-patent-tools/managed-rule-gate
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-patent-case'
 import type {} from '@deepseek-ai/dsh-patent-case-policy'
+import type { PatentRuleManagedGate } from '@deepseek-ai/dsh-patent-rule'
 import {
   canonicalGateInputRef,
   createCaseToolScope,
@@ -31,7 +33,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Determine whether one tool execution belongs to a bound managed Session.
- * @param ctx - Registrant context carrying optional case policy and case services.
+ * @param ctx - Context carrying optional case policy and case services.
  * @param exec - Tool execution carrying the trusted caller Agent.
  * @returns True only when the Session resolves to a managed case binding.
  */
@@ -83,7 +85,7 @@ export function lawVerifyInputRefs(args: Record<string, unknown>): readonly stri
  * Record one managed prerequisite check result as an input-bound case validation.
  * A successful, unblocked result is stored as passed; a blocked result is stored
  * as failed with a condition so it cannot satisfy a delivery gate.
- * @param ctx - Registrant context carrying live policy and case services.
+ * @param ctx - Context carrying live policy and case services.
  * @param exec - Completed tool execution naming a managed prerequisite tool.
  * @param value - Canonical tool result value.
  */
@@ -137,4 +139,16 @@ export async function recordManagedGateValidation(
     outcome: blocked ? 'failed' : 'passed',
     conditions: blocked ? ['blocked'] : [],
   })
+}
+
+/**
+ * Build the managed rule-gate port published by the patent-tools composition.
+ * @param ctx - Context carrying live policy and case services.
+ * @returns Port combining managed-execution detection and validation recording.
+ */
+export function createPatentRuleManagedGate(ctx: Context): PatentRuleManagedGate {
+  return {
+    isManagedExecution: exec => isManagedExecution(ctx, exec),
+    recordValidation: (exec, value) => recordManagedGateValidation(ctx, exec, value),
+  }
 }

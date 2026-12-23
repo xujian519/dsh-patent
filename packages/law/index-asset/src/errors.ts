@@ -5,7 +5,7 @@
  * partial table, so the reader refuses the malformed field and names the file it
  * came from. Each index package subclasses this with its own error name, which
  * is what its callers catch.
- * @module @deepseek-ai/dsh-patent-index-asset/errors
+ * @module @deepseek-ai/dsh-index-asset/errors
  */
 
 /** Thrown when a shipped index asset is unreadable or malformed. */

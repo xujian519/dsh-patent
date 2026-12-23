@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.5/patent-index-asset-rename/guide.md
+/:
+  en: 7475c96d2039a8e5
+  zh: 5400db27538f4bbf
+/shipped-index-asset-library-moves-to-law-as-deepseek-ai-dsh-index-asset:
+  en: 4289128b9b627a2b
+  zh: 674efed3ed5cf6fe
+/shipped-index-asset-library-moves-to-law-as-deepseek-ai-dsh-index-asset/change:
+  en: 5f0e033ae525d5f7
+  zh: 1d9de6ca570343db
+/shipped-index-asset-library-moves-to-law-as-deepseek-ai-dsh-index-asset/migration:
+  en: 067e268baf84a7c5
+  zh: 43bf626daec0c7d9

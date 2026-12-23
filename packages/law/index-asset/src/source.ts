@@ -5,7 +5,7 @@
  * when a person checked it. Both fields stay null until someone transcribes the
  * entry from an official source and records that, which is what lets a consumer
  * tell a transcribed value from a remembered one.
- * @module @deepseek-ai/dsh-patent-index-asset/source
+ * @module @deepseek-ai/dsh-index-asset/source
  */
 
 import { readOptionalDate, readOptionalString } from './fields.ts'

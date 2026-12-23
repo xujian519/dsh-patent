@@ -8,7 +8,7 @@
  * the indexes share one set of field rules rather than a copy each.
  *
  * It is a pure library: no plugin, no service, no state.
- * @module @deepseek-ai/dsh-patent-index-asset
+ * @module @deepseek-ai/dsh-index-asset
  */
 
 export { IndexAssetError, type AssetFail } from './errors.ts'

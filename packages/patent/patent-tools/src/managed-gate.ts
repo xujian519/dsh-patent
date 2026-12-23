@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-patent-tools/managed-gate
  */
 
-import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { filingTextsFromDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   checkGateValidations,
@@ -13,7 +13,6 @@ import {
   type CaseToolScope,
   type GateValidationRequirement,
 } from '@deepseek-ai/dsh-patent-case-tools'
-import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 
 /**
  * Build the required input-bound checks for one managed filing draft.

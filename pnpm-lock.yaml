@@ -19865,6 +19865,16 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/law/index-asset:
+    dependencies:
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
   packages/law/knowledge-core:
     dependencies:
       '@deepseek-ai/dsh-value':
@@ -19945,12 +19955,12 @@ importers:
 
   packages/legal/legal-law:
     dependencies:
+      '@deepseek-ai/dsh-index-asset':
+        specifier: workspace:*
+        version: link:../../law/index-asset
       '@deepseek-ai/dsh-law-core':
         specifier: workspace:*
         version: link:../../law/law-core
-      '@deepseek-ai/dsh-patent-index-asset':
-        specifier: workspace:*
-        version: link:../../patent/patent-index-asset
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21250,9 +21260,9 @@ importers:
 
   packages/patent/patent-fees:
     dependencies:
-      '@deepseek-ai/dsh-patent-index-asset':
+      '@deepseek-ai/dsh-index-asset':
         specifier: workspace:*
-        version: link:../patent-index-asset
+        version: link:../../law/index-asset
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21340,16 +21350,6 @@ importers:
         specifier: ^1.17.1
         version: 1.17.1
 
-  packages/patent/patent-index-asset:
-    dependencies:
-      yaml:
-        specifier: ^2.9.0
-        version: 2.9.0
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-
   packages/patent/patent-knowledge:
     dependencies:
       '@deepseek-ai/dsh-value':
@@ -21380,12 +21380,12 @@ importers:
 
   packages/patent/patent-law:
     dependencies:
+      '@deepseek-ai/dsh-index-asset':
+        specifier: workspace:*
+        version: link:../../law/index-asset
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
-      '@deepseek-ai/dsh-patent-index-asset':
-        specifier: workspace:*
-        version: link:../patent-index-asset
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21445,21 +21445,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
-      '@deepseek-ai/dsh-patent-case':
-        specifier: workspace:*
-        version: link:../patent-case
-      '@deepseek-ai/dsh-patent-case-policy':
-        specifier: workspace:*
-        version: link:../patent-case-policy
-      '@deepseek-ai/dsh-patent-case-tools':
-        specifier: workspace:*
-        version: link:../patent-case-tools
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
-      '@deepseek-ai/dsh-patent-filing':
-        specifier: workspace:*
-        version: link:../patent-filing
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

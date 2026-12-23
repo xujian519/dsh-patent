@@ -14,7 +14,7 @@
 
 **Goal:** 在 deepseek-harness 上落地专利律师工作台：patent preset → 案件管理 + 双闸门 → docx 交付 → 专家协作 → 全流程打磨，五阶段各自独立验收。
 
-**Architecture:** 能力全部落在 DSH 原生插件 + preset + 技能层，零 Sati 进程，随包不带 MCP 桥（部署可另挂可选的法条 MCP 客户端，见 `packages/bundle/web-app/presets/patent.md` 的 Prerequisites）。preset（`packages/bundle/web-app/presets/patent.patch.yml`）负责组合与点亮：挂载 11 个 `dsh-patent-*` 插件（`packages/patent/` 下 13 个 `dsh-patent-*` 包中，`patent-core` 与 `patent-index-asset` 是纯库，经依赖引入，不单独挂载；装配清单见 `packages/bundle/web-app/presets/patent.patch.yml`）、注入 persona 与 plan-mode 段落、经技能 provider 接线使 preset 内 16 技能进会话。案件管理、双闸门、审计链是 preset 内技能 + 目录规范，零新代码。阶段 3/4 若动仓库代码（`render_patent_docx`、agent-teams），按插件纪律立项，否则以用户级技能/脚本落地。
+**Architecture:** 能力全部落在 DSH 原生插件 + preset + 技能层，零 Sati 进程，随包不带 MCP 桥（部署可另挂可选的法条 MCP 客户端，见 `packages/bundle/web-app/presets/patent.md` 的 Prerequisites）。preset（`packages/bundle/web-app/presets/patent.patch.yml`）负责组合与点亮：挂载 11 个 `dsh-patent-*` 插件（`patent-core` 是纯库，经依赖引入，不单独挂载；装配清单见 `packages/bundle/web-app/presets/patent.patch.yml`）、注入 persona 与 plan-mode 段落、经技能 provider 接线使 preset 内 16 技能进会话。案件管理、双闸门、审计链是 preset 内技能 + 目录规范，零新代码。阶段 3/4 若动仓库代码（`render_patent_docx`、agent-teams），按插件纪律立项，否则以用户级技能/脚本落地。
 
 **Tech Stack:** DeepSeek Harness（preset 机制：`packages/bundle/web-app/presets/`，挂载强制 `cordis:group` + `isolate`）、`@deepseek-ai/dsh-patent-*` 13 包、`dsh-subagent-fork-in-process`、`ctx.approval`（`patent-workflow` 审批接缝）、用户级技能（`patent-legal` / `officecli` / `document-processing` / `ego-browser`）、知识库（`patent-law-baseline-2024.md` + `99-知识库/` 文件化召回）。
 

@@ -24,11 +24,11 @@ import {
   draftTextsChars,
   draftTextsDigest,
   DraftValidationError,
+  filingTextsFromDraft,
   validateSpecDraft,
   validateTemplateDraft,
   type SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
-import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import { declaredArgsMatch, jsonRecord, type DeclaredArgValue } from './args-match.ts'
 
 /**

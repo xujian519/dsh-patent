@@ -13,6 +13,7 @@
  *   name   = documents.title（法规名）
  *   level  = documents.level（法律/行政法规/司法解释/部门规章…）
  *   content= 该文档最长 chunk（法规章节片段，注入上下文时截断）
+ * @module @deepseek-ai/dsh-patent-knowledge/legal/knowledge-law-search
  */
 
 import { type StatementSync } from 'node:sqlite'

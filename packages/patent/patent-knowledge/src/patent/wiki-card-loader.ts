@@ -1,8 +1,3 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
-import { parseDocument } from 'yaml'
-import { errorMessage } from '@deepseek-ai/dsh-value'
-
 /**
  * Wiki 卡片加载器（数据源：src/knowledge/patent/wiki/，对齐 Mady WikiLoader + CardIndex）。
  *
@@ -10,8 +5,15 @@ import { errorMessage } from '@deepseek-ai/dsh-value'
  * - 加载 patent-cards/card-index.json 增强元数据（concept/domain/quality）
  * - 惰性按需读取正文（内存只存元数据，正文读后缓存）
  * - 只读语义：不向 wiki 目录写任何缓存或元数据文件
+ * @module @deepseek-ai/dsh-patent-knowledge/patent/wiki-card-loader
  */
 
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { parseDocument } from 'yaml'
+import { errorMessage } from '@deepseek-ai/dsh-value'
+
+/** Wiki 卡片的元数据（索引提供的展示字段与源相对路径）。 */
 export type WikiCardMeta = {
   /** 卡片唯一标识：相对路径（不含 .md 扩展名） */
   id: string

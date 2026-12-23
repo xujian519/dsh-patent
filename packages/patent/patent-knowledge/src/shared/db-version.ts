@@ -10,6 +10,7 @@
  * - 版本大于当前支持的库（来自未来版本）一律 fail-loud；
  * - 存量库（user_version = 0，升级前已存在）宽容处理：写路径打上版本戳，
  *   读路径视同当前版本，避免存量用户升级即报错。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/db-version
  */
 
 import { DatabaseSync } from 'node:sqlite'

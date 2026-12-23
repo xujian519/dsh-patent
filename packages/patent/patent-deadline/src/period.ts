@@ -37,6 +37,7 @@ export class PeriodError extends Error {
  * @param start - the day the period starts (the trigger date or delivery date).
  * @param period - the period length.
  * @returns the day the period ends, before any rest-day roll-forward.
+ * @throws PeriodError when period.count is not a positive integer.
  */
 export function periodEnd(start: CalendarDate, period: Period): CalendarDate {
   if (!Number.isInteger(period.count) || period.count <= 0) {

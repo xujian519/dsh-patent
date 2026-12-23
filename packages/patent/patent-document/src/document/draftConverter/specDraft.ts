@@ -52,7 +52,7 @@ export interface SpecDraftSectionMap {
   'footer-case': string
   /** 权利要求书正文容器（claim-item 序列；分区标题留在骨架里，不在本槽位内）。 */
   'claims-body': string
-  /** 说明书正文容器（五部分 h3 + 块；分区标题留在骨架里）。 */
+  /** 说明书正文容器（按 SPEC_PART_HEADINGS 生成的五部分 h3 标题与块）。 */
   'specification-body': string
   /** 说明书附图节内层：标题与逐图页；无附图时为空串，整节由样式隐藏。 */
   figures: string

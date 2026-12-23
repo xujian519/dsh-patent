@@ -11,6 +11,7 @@
  *   - 压缩：BLOB 存储类，前 2 字节魔数 0x53 0x43（"SC"）+ gzip 数据。
  *
  * 检索场景只解压 top-k 命中（10-50 行），gunzip 开销可忽略。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/chunk-compression
  */
 
 import { DatabaseSync } from 'node:sqlite'

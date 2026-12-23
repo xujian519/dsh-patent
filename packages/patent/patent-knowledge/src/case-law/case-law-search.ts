@@ -13,6 +13,7 @@
  * FTS5 能力探测：docs_fts 表存在**且**运行时的 SQLite 编译了 FTS5 才走 FTS 路径。
  * 桌面端捆绑的旧版 Node（node:sqlite 未编译 FTS5，如 v22.14.0）即便表存在，
  * MATCH 查询也会抛 "no such module: fts5"——此时整体降级 LIKE，避免工具执行崩溃。
+ * @module @deepseek-ai/dsh-patent-knowledge/case-law/case-law-search
  */
 
 import { type StatementSync } from 'node:sqlite'

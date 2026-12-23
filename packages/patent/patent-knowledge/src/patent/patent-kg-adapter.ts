@@ -1,13 +1,15 @@
-import { KgStore, type KgNeighbor } from '../shared/kg-store.ts'
-import type { KgNode } from './types.ts'
-
 /**
  * 专利知识图谱适配器（封装 KgStore，提供专利语义查询）。
  *
  * searchRelevant：关键词搜索命中节点后，按关系类型做有限扩展
  * （相似节点/引用链），返回带关系的上下文节点。
+ * @module @deepseek-ai/dsh-patent-knowledge/patent/patent-kg-adapter
  */
 
+import { KgStore, type KgNeighbor } from '../shared/kg-store.ts'
+import type { KgNode } from './types.ts'
+
+/** 一条带关联上下文的专利知识图谱命中节点。 */
 export type RelevantHit = {
   node: KgNode
   /** 命中方式：keyword（关键词直接命中）/ similar（SIMILAR_TO 扩展）/ cites（引用扩展） */

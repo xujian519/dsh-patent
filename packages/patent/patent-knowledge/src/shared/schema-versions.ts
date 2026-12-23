@@ -5,6 +5,7 @@
  * - application_id 魔数（防误开他库；存量库为 0 时宽容跳过）。
  *
  * 版本语义见 shared/db-version.ts：版本不符拒绝打开。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/schema-versions
  */
 
 import type { OpenKnowledgeDbSpec } from './db-version.ts'

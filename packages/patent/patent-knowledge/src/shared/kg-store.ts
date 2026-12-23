@@ -1,14 +1,3 @@
-import { DatabaseSync, type StatementSync } from 'node:sqlite'
-import type { KgNode } from '../patent/types.ts'
-import { escapeFtsPhrase, FTS_MIN_RUNES, joinFtsOrTerms, sanitizeSearchText } from './fts.ts'
-import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
-import { LruCache } from './lru-cache.ts'
-import { openKnowledgeDb } from './db-version.ts'
-import { KNOWLEDGE_DB } from './schema-versions.ts'
-import { toNode, type FtsHit, type NodeRow } from './kg/row-mapper.ts'
-import { introspectKgStore, type KgSchema } from './kg/schema-introspector.ts'
-import { GraphTraversal, type KgNeighbor } from './kg/graph-traversal.ts'
-
 /**
  * 知识图谱只读存储（双 schema 兼容）。
  *
@@ -20,7 +9,19 @@ import { GraphTraversal, type KgNeighbor } from './kg/graph-traversal.ts'
  * 已建 (source)/(target)/(relation) 索引，FTS5 表 nodes_fts 提供
  * 关键词检索，查询均在毫秒级。统一 schema 的 kg_nodes_fts（trigram，含 content）在
  * 行数与节点表一致时直接承担整句子串匹配，未命中不再触发全表 LIKE；legacy/短查询/陈旧索引保留回退。
+ * @module @deepseek-ai/dsh-patent-knowledge/shared/kg-store
  */
+
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import type { KgNode } from '../patent/types.ts'
+import { escapeFtsPhrase, FTS_MIN_RUNES, joinFtsOrTerms, sanitizeSearchText } from './fts.ts'
+import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
+import { LruCache } from './lru-cache.ts'
+import { openKnowledgeDb } from './db-version.ts'
+import { KNOWLEDGE_DB } from './schema-versions.ts'
+import { toNode, type FtsHit, type NodeRow } from './kg/row-mapper.ts'
+import { introspectKgStore, type KgSchema } from './kg/schema-introspector.ts'
+import { GraphTraversal, type KgNeighbor } from './kg/graph-traversal.ts'
 
 // 类型再导出（定义见 kg/ 子模块，保持 "./kg-store.ts" 导出面不变）
 export type { KgSchema }

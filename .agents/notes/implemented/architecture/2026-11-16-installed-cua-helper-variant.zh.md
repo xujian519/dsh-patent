@@ -12,7 +12,7 @@ Status: implemented
 
 已安装的 provider 优先从 release 应用解析辅助应用，不存在时改用开发变体。`prepareNativeExecutable` 按变体名各读一次回执，两者都缺失时才报告目录缺失，因此源码检出已在使用的[开发版 bundle 身份](../../archived/architecture/2026-10-29-cua-dev-signing-identity.md)同样服务于本地打包的应用。载荷同时含两者时以 release 为准。
 
-`apps/desktop/scripts/prepare-cua-helper.ts` 在 `package-target.ts` 中位于构建之后、`pack()` 之前，因为 provider manifest 的 `files` 字段在打包阶段决定 tarball 内容。它跳过非 macOS 目标以及 CLI 不依赖 `@deepseek-ai/dsh-cua-bundle` 的源码，复用已有回执，正式构建通过 `scripts/cua-helper/package.ts` 与 `stage.ts` 暂存公证产物，`--unsigned` 则直接把开发变体编译进 `native/bin/darwin-<arch>`。正式构建若无暂存的辅助应用就已到打包阶段，会带着两种补齐方式失败，而不是发布一个无法启用 Computer Use 的应用。
+`apps/desktop/scripts/prepare-cua-helper.ts` 在 `package-target.ts` 中位于构建之后、`pack()` 之前，因为 provider manifest 的 `files` 字段在打包阶段决定 tarball 内容。它跳过非 macOS 目标以及 web-app 不携带 `@deepseek-ai/dsh-cua-macos`（或旧的 CLI `@deepseek-ai/dsh-cua-bundle`）的源码，复用已有回执，正式构建通过 `scripts/cua-helper/package.ts` 与 `stage.ts` 暂存公证产物，`--unsigned` 则直接把开发变体编译进 `native/bin/darwin-<arch>`。正式构建若无暂存的辅助应用就已到打包阶段，会带着两种补齐方式失败，而不是发布一个无法启用 Computer Use 的应用。
 
 因此本地打出的包在 `app.asar.unpacked` 内携带临时签名、未公证的 `.dev` 辅助应用。macOS 在首次使用时把辅助功能与屏幕录制权限授予该应用，`native/bin` 保持在归档之外以便 LaunchServices 打开它。开发构建器的 `sources/` 索引在源码与签名身份未变时仍复用同一代产物。
 

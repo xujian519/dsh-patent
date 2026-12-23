@@ -1,6 +1,6 @@
 /** Desktop builds decide how to obtain the Computer Use helper before packing. */
 import { expect, it } from 'vitest'
-import { planCuaHelper } from '../scripts/prepare-cua-helper.ts'
+import { planCuaHelper, shipsMacOSCuaHelper } from '../scripts/prepare-cua-helper.ts'
 
 const macOS = {
   platform: 'darwin' as const,
@@ -31,4 +31,23 @@ it('requires a release build to stage the notarized artifact', () => {
 it('compiles the development variant only for a local artifact', () => {
   expect(planCuaHelper({ ...macOS, development: true })).toEqual({ kind: 'development' })
   expect(planCuaHelper({ ...macOS, development: true, receiptPresent: true })).toEqual({ kind: 'present' })
+})
+
+it('detects the macOS provider through the web-app manifest and the legacy CLI bundle', () => {
+  expect(shipsMacOSCuaHelper({
+    webApp: { optionalDependencies: { '@deepseek-ai/dsh-cua-macos': 'workspace:*' } },
+    cli: { dependencies: {} },
+  })).toBe(true)
+  expect(shipsMacOSCuaHelper({
+    webApp: { dependencies: { '@deepseek-ai/dsh-cua-macos': 'workspace:*' } },
+    cli: { dependencies: {} },
+  })).toBe(true)
+  expect(shipsMacOSCuaHelper({
+    webApp: { dependencies: {} },
+    cli: { dependencies: { '@deepseek-ai/dsh-cua-bundle': 'workspace:*' } },
+  })).toBe(true)
+  expect(shipsMacOSCuaHelper({
+    webApp: { dependencies: {} },
+    cli: { dependencies: {} },
+  })).toBe(false)
 })

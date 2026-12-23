@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-workbench",
   "description": "Patent figure workbench Host: immutable case snapshots, located checks, opt-in restricted annotation revisions, and semantic re-approval",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },

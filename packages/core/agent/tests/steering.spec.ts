@@ -40,6 +40,7 @@ function agent(rawId: string): { agent: Agent; nextStep: Message[] } {
     cancel: () => {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
+    wake: () => {},
   }
   return { agent: value, nextStep }
 }

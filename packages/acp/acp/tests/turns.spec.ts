@@ -7,6 +7,7 @@ import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { setImmediate } from 'node:timers/promises'
 import SubagentRuntime, { NO_START_CAPABILITIES } from '@deepseek-ai/dsh-subagent'
+import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import {
   errorResponse,
@@ -16,7 +17,6 @@ import {
   type BridgeHarness,
 } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -623,7 +623,7 @@ describe('ACP prompt lifecycle', () => {
     harness = await makeBridgeHarness({ script: [errorResponse('transient boom'), textResponse('recovered')] })
     // A recovery policy: schedule one retry for the failed request.
     let retried = false
-    harness.ctx.on('agent/request-error', async () => {
+    harness.ctx.on('agent/request-finish', async () => {
       if (!retried) {
         retried = true
         return { kind: 'retry' }
@@ -1002,7 +1002,7 @@ describe('ACP prompt lifecycle', () => {
   it('a failed turn with no retry still rejects', async () => {
     harness = await makeBridgeHarness({ script: [errorResponse('terminal boom')] })
     let offered = 0
-    harness.ctx.on('agent/request-error', async (_, next) => { offered += 1; return next() })
+    harness.ctx.on('agent/request-finish', async () => { offered += 1 })
     const sessionId = await newSession(harness)
     await expect(harness.client.prompt({ sessionId, prompt: [{ type: 'text', text: 'go' }] }))
       .rejects.toThrow(/turn failed: terminal boom/)

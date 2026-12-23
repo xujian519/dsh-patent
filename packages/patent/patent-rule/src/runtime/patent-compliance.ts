@@ -290,16 +290,16 @@ export function loadActivationOverrides(rulesDir?: string): ActivationOverrides 
         warnings.push(`激活覆盖文件 ${path}: 顶层必须是对象`)
         continue
       }
-      const root = parsed.record
-      for (const key of Object.keys(root)) {
+      const activationRecord = parsed.record
+      for (const key of Object.keys(activationRecord)) {
         if (!ACTIVATION_TOP_LEVEL_KEYS.includes(key)) {
           warnings.push(
             `激活覆盖文件 ${path}: 未知顶层键 "${key}"（允许：${ACTIVATION_TOP_LEVEL_KEYS.join(' / ')}），已忽略`,
           )
         }
       }
-      validatePremiseVocab(root['premise-vocab'], path, warnings)
-      const raw = asRecord(root['overrides']) ?? {}
+      validatePremiseVocab(activationRecord['premise-vocab'], path, warnings)
+      const raw = asRecord(activationRecord['overrides']) ?? {}
       const byId = new Map<string, ActivationRulePatch>()
       for (const [id, value] of Object.entries(raw)) {
         const record = asRecord(value)

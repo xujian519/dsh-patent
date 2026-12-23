@@ -70,7 +70,7 @@ async function agent(ctx: Context, cwd?: string): Promise<Agent> {
     status: 'idle',
     ctx,
     send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
@@ -764,7 +764,7 @@ describe('terminal-bash plugin shape', () => {
       status: 'idle',
       ctx: ownerFiber.ctx,
       send: () => {},
-      followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+      followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
@@ -821,7 +821,7 @@ describe('terminal-bash plugin shape', () => {
       status: 'idle',
       ctx: ownerFiber.ctx,
       send: () => {},
-      followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+      followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }

@@ -21,7 +21,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const NS = 'settings.pluginCatalog'
 
 /** Services required by the Settings registration and generated Remote face. */
-export const inject = ['slots', 'locale', 'remote', 'remote.pluginCatalog']
+export const inject = ['slots', 'locale', 'remote', 'remote:pluginCatalog']
 
 /**
  * The subset of Typert's `RemoteResult<T>` this package unwraps. The full

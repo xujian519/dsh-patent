@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
   "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "private": true,
   "license": "MIT",
   "author": {
@@ -43,12 +43,17 @@
     "package:win:x64": "tsx scripts/package-target.ts win-x64",
     "package:win:x64:unsigned": "tsx scripts/package-target.ts win-x64 --unsigned",
     "package:win:x64:dir": "tsx scripts/package-target.ts win-x64 --dir",
+    "package:win:arm64": "tsx scripts/package-target.ts win-arm64",
+    "package:win:arm64:unsigned": "tsx scripts/package-target.ts win-arm64 --unsigned",
+    "package:win:arm64:dir": "tsx scripts/package-target.ts win-arm64 --dir",
     "upload:mac:arm64": "tsx scripts/upload-target.ts mac-arm64",
     "upload:mac:x64": "tsx scripts/upload-target.ts mac-x64",
     "upload:win:x64": "tsx scripts/upload-target.ts win-x64",
+    "upload:win:arm64": "tsx scripts/upload-target.ts win-arm64",
     "upload:latest:mac:arm64": "tsx scripts/upload-target.ts mac-arm64 --latest",
     "upload:latest:mac:x64": "tsx scripts/upload-target.ts mac-x64 --latest",
     "upload:latest:win:x64": "tsx scripts/upload-target.ts win-x64 --latest",
+    "upload:latest:win:arm64": "tsx scripts/upload-target.ts win-arm64 --latest",
     "purge:latest": "tsx scripts/upload-target.ts --latest --purge-only"
   },
   "dependencies": {
@@ -60,7 +65,7 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-desktop-host": "workspace:*",
+    "@deepseek-ai/dsh-shared-texture": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-app-boot": "workspace:*",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
@@ -83,6 +88,7 @@
     "extract-zip": "^2.0.1",
     "js-yaml": "^4.3.2",
     "koffi": "3.1.1",
+    "node-api-headers": "1.9.0",
     "pnpm": "11.28.5",
     "sharp": "0.35.5",
     "typescript": "^6.0.3",
@@ -102,11 +108,11 @@
     "@deepseek-ai/dsh-util-file-drag": "workspace:*",
     "@deepseek-ai/dsh-client-ui-file-actions": "workspace:*",
     "tencentcloud-sdk-nodejs-teo": "4.1.330",
-    "@deepseek-ai/dsh-util-values": "workspace:*",
-    "@deepseek-ai/dsh-value": "workspace:*",
     "@deepseek-ai/dsh-desktop-publisher": "workspace:*",
-    "@deepseek-ai/dsh-shared-texture": "workspace:*",
-    "node-api-headers": "1.9.0"
+    "@deepseek-ai/dsh-util-values": "workspace:*",
+    "@deepseek-ai/dsh-credentials-local": "workspace:*",
+    "@deepseek-ai/dsh-desktop-host": "workspace:*",
+    "@deepseek-ai/dsh-value": "workspace:*"
   },
   "productName": "DeepSeek Harness"
 }

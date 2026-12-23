@@ -15,7 +15,6 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as spawn from '../src/index.ts'
-import { STRUCTURED_OUTPUT_TOOL } from '@deepseek-ai/dsh-subagent'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -276,7 +275,6 @@ describe('dsh-subagent-spawn-in-process', () => {
     expect(provider.capabilities).toEqual({
       agentOptions: true,
       agentPreset: true,
-      outputSchema: true,
       depthLimit: true,
       toolFilter: true,
       persona: true,
@@ -351,22 +349,6 @@ describe('dsh-subagent-spawn-in-process', () => {
     expect(ctx.subagents.getProvider('spawn')).toBeUndefined()
   })
 
-  it('captures structured output through the shipped plugin (driver runtime, plugin wiring)', async () => {
-    const { ctx, parent } = await setup([
-      toolCallResponse('c1', STRUCTURED_OUTPUT_TOOL, { answer: 42 }),
-    ])
-    const run = await start(ctx, 'spawn', {
-      prompt: [{ type: 'text', text: 'produce the answer' }],
-      parent,
-      outputSchema: { type: 'object', properties: { answer: { type: 'number' } }, required: ['answer'] },
-    })
-    const result = await run.result
-    expect(result.stopReason).toBe('completed')
-    expect(result.structured).toEqual({ answer: 42 })
-    expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL)).toBeUndefined()
-    await run.dispose()
-  })
-
   it('a backend unload does not revoke an accepted holder-owned run', async () => {
     // Rebuild the stack by hand so we hold the backend's fiber.
     const ctx = new Context()
@@ -384,7 +366,6 @@ describe('dsh-subagent-spawn-in-process', () => {
       prompt: [{ type: 'text', text: 'q' }],
       parent,
       signal: controller.signal,
-      outputSchema: { type: 'object', properties: { a: { type: 'number' } } },
     })
     // Provider removal prevents new starts but the returned run belongs to its
     // holder and remains live.
@@ -395,7 +376,6 @@ describe('dsh-subagent-spawn-in-process', () => {
     await run.dispose()
     const result = await run.result
     expect(result.stopReason).toBe('aborted')
-    expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL)).toBeUndefined()
     await run.dispose()
   })
 

@@ -18,7 +18,7 @@ import { isRecord } from './wire-json.ts'
 export const RUN_CODE_NAME = 'run_code'
 
 /** Tier that admits one shared tool. */
-type SharedToolTier = 'view' | 'write'
+export type SharedToolTier = 'view' | 'write'
 
 /** Paths one tool call names, as an enforcement guard reads them. */
 interface SharedToolPaths {

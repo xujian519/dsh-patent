@@ -578,8 +578,10 @@ describe('managed patent-case model policy', () => {
         await addRestriction(ctx, workspace, [{ ruleId: 'no-retry', effect: 'deny', action: 'model.call' }])
       }
     }
-    ctx.on('agent/request-error', async ({ failure }, next) =>
-      failure.code === 'SERVER' ? { kind: 'retry' } : next())
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      const failure = reason.kind === 'error' || reason.kind === 'aborted' ? reason.failure : undefined
+      return failure?.code === 'SERVER' ? { kind: 'retry' as const } : next()
+    })
     await send(retrying)
     expect(adapter.requests).toHaveLength(1)
     expect(retrying.session.snapshotEvents().findLast(event => event.type === 'turn/end')).toMatchObject({

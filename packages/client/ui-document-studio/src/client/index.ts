@@ -50,7 +50,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export { DOCUMENT_PRESET_ID }
 
 /** Required services for the view registration, the targets, and the auto-switch. */
-export const inject = ['slots', 'locale', 'uiConversation', 'conversation', 'sessions', 'connection', 'remote', 'remote.session', 'remote.workspaceFiles']
+export const inject = ['slots', 'locale', 'uiConversation', 'conversation', 'sessions', 'connection', 'remote', 'remote:session', 'remote:workspaceFiles']
 
 /** Auto-switch retry window and cadence (the view setter mounts with the session seat). */
 const SWITCH_RETRY_MS = 150

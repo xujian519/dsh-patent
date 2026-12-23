@@ -733,20 +733,21 @@ export class BasicSelfEvolveEngine extends SelfEvolveEngine {
       }
       this.enqueue(agent, 'pressure', this.config.defaultLevels, false)
     }))
-    ctx.effect(() => ctx.on('agent/request-error', async (payload, next) => {
+    ctx.effect(() => ctx.on('agent/request-finish', async ({ agent, turn, step, reason, config }, next) => {
       // Durable record of a terminating model-request failure (G1): the failure
       // projection classifies it as the llm-provider tier keyed on failure.code.
       // The waterfall must delegate first — a retry owner consumes the failure
       // and the retry attempts must not each count as a new occurrence.
       const action = await next()
       if (action !== undefined) return action
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return undefined
       try {
-        payload.agent.session.append('agent/request-error', {
-          turn: payload.turn,
-          step: payload.step,
-          provider: payload.provider,
-          statusCode: payload.failure.status,
-          error: { code: payload.failure.code, name: 'LlmFailure', message: payload.failure.message },
+        agent.session.append('agent/request-error', {
+          turn,
+          step,
+          provider: config.provider,
+          statusCode: reason.failure.status,
+          error: { code: reason.failure.code, name: 'LlmFailure', message: reason.failure.message },
         })
       } catch (error: unknown) {
         // A session closed during teardown cannot take appends; the projection

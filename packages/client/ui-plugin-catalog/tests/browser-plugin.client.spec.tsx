@@ -48,7 +48,7 @@ async function bench() {
     }
   }
   new RemoteService(ctx)
-  ctx.provide('remote.pluginCatalog', { listSources, search, preview })
+  ctx.provide('remote:pluginCatalog', { listSources, search, preview })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, locale }
 }
 
@@ -67,7 +67,7 @@ function catalogFace(slots: SlotRegistry): PluginCatalogTabInjected {
 
 describe('ui-plugin-catalog browser plugin', () => {
   it('declares only the services used by the plugin-market Remote contribution', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginCatalog'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote:pluginCatalog'])
   })
 
   it('registers a localized section without reading the Remote eagerly', async () => {

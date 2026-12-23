@@ -364,17 +364,9 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  // A busy owner is injected: the notice waits in its next-step inbox, which
-  // the turn cannot close over, so jobs settling together cost one step. An
-  // idle owner is woken instead, because an undelivered notice is a completion
-  // the model never learns about. Either way, disposal before delivery
-  // discards it with the owner, and a teardown settlement has no reader left.
-  // A settlement this plugin's own released wait is about to collect is
-  // skipped too, so the model receives it once, in that tool result.
-  //
-  // The registry routes each settlement to the scope this plugin was mounted
-  // under, so a mount under one preset never sees another preset's agents;
-  // this listener owns delivery, not the choice of whom to deliver to.
+  // A busy owner receives completion in the next step. An idle owner may need a wake. Discard notices
+  // during teardown and skip settlements already collected by this plugin's wait so the model sees
+  // each result once.
   /**
    * Deliver one settlement that no caller already collected.
    * @param event - the settlement to announce.
@@ -560,7 +552,7 @@ export function apply(ctx: Context, config: Config): void {
       }],
     },
     execute(_args, exec) {
-      const jobs = ctx.jobs.list(exec.agent?.id)
+      const jobs = ctx.jobs.list(exec.agent?.id).filter(job => !job.attached)
       return Promise.resolve(jobs.map(publicJob))
     },
     presentCall: () => presentJobCall('List background jobs', 'read'),

@@ -18,7 +18,7 @@ import type { BasicSelfEvolveConfig, TriggerPolicy, WorkspaceBaseline, Workspace
 import { failurePatternsProjectionDefinition } from '@deepseek-ai/dsh-self-evolve'
 import { EvolveProposalId, FailurePatternId } from '@deepseek-ai/dsh-self-evolve'
 import type { EvolveLevel, EvolveProposal, FailurePattern, SelfEvolveAgentContext } from '@deepseek-ai/dsh-self-evolve'
-import type { Agent, RequestErrorAction } from '@deepseek-ai/dsh-agent'
+import type { Agent, RequestFinishAction } from '@deepseek-ai/dsh-agent'
 import type { ProposalValidationOutcome, ReplayEvidence, ValidationScores } from '@deepseek-ai/dsh-self-evolve/types'
 
 /** Build an unpublished Session for synchronous unit fixtures. */
@@ -709,12 +709,12 @@ describe('agent/request-error producer (G1)', () => {
     void engine
 
     let nextCalled = false
-    ctx.emit('agent/request-error', {
+    ctx.emit('agent/request-finish', {
       agent: { session },
       turn: 1,
       step: 1,
-      provider: 'deepseek',
-      failure: { message: 'rate limited', code: 'rate_limit_exceeded', status: 429 },
+      config: { provider: 'deepseek' },
+      reason: { kind: 'error', failure: { message: 'rate limited', code: 'rate_limit_exceeded', status: 429 } },
       retryPolicy: undefined,
       signal: new AbortController().signal,
     } as never, async () => {
@@ -1824,13 +1824,13 @@ describe('constructor lifecycle listeners', () => {
     provideServices(ctx, sessionFactory())
     new BasicSelfEvolveEngine(ctx, baseConfig())
     let nextCalled = false
-    ctx.emit('agent/request-error', {
+    ctx.emit('agent/request-finish', {
       agent: { session: { append: () => { throw new Error('closed') } } },
-      turn: 1, step: 1, provider: 'deepseek',
-      failure: { message: 'x', code: 'y', status: 429 },
+      turn: 1, step: 1, config: { provider: 'deepseek' },
+      reason: { kind: 'error', failure: { message: 'x', code: 'y', status: 429 } },
       retryPolicy: undefined,
       signal: new AbortController().signal,
-    } as never, async (): Promise<RequestErrorAction> => { nextCalled = true; return undefined })
+    } as never, async (): Promise<RequestFinishAction> => { nextCalled = true; return undefined })
     expect(nextCalled).toBe(true)
   })
 
@@ -1839,13 +1839,13 @@ describe('constructor lifecycle listeners', () => {
     provideServices(ctx, sessionFactory())
     new BasicSelfEvolveEngine(ctx, baseConfig())
     let nextCalled = false
-    ctx.emit('agent/request-error', {
+    ctx.emit('agent/request-finish', {
       agent: { session: { append: () => { throw 'closed' } } },
-      turn: 1, step: 1, provider: 'deepseek',
-      failure: { message: 'x', code: 'y', status: 429 },
+      turn: 1, step: 1, config: { provider: 'deepseek' },
+      reason: { kind: 'error', failure: { message: 'x', code: 'y', status: 429 } },
       retryPolicy: undefined,
       signal: new AbortController().signal,
-    } as never, async (): Promise<RequestErrorAction> => { nextCalled = true; return undefined })
+    } as never, async (): Promise<RequestFinishAction> => { nextCalled = true; return undefined })
     expect(nextCalled).toBe(true)
   })
 
@@ -3261,15 +3261,15 @@ describe('pressure trigger producer (P0-3)', () => {
     const session = sessionWithBoom()
     provideServices(ctx, session)
     new BasicSelfEvolveEngine(ctx, baseConfig())
-    ctx.emit('agent/request-error', {
+    ctx.emit('agent/request-finish', {
       agent: { session },
       turn: 1,
       step: 1,
-      provider: 'deepseek',
-      failure: { message: 'rate limited', code: 'rate_limit_exceeded', status: 429 },
+      config: { provider: 'deepseek' },
+      reason: { kind: 'error', failure: { message: 'rate limited', code: 'rate_limit_exceeded', status: 429 } },
       retryPolicy: undefined,
       signal: new AbortController().signal,
-    } as never, async (): Promise<RequestErrorAction> => ({ kind: 'retry' }))
+    } as never, async (): Promise<RequestFinishAction> => ({ kind: 'retry' }))
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(session.snapshotEvents().some(e => e.type === 'agent/request-error')).toBe(false)
   })

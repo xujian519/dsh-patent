@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-exec-host",
   "description": "Workspaces of folders on registered execution hosts, whose Sessions run their tool calls there",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -64,14 +64,14 @@
   "dependencies": {
     "@deepseek-ai/dsh-atomic-write": "workspace:*",
     "@deepseek-ai/dsh-exec-host": "workspace:*",
-    "@deepseek-ai/dsh-exec-host-policy": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh-config": "workspace:*",
     "@deepseek-ai/dsh-fs-exec-host": "workspace:*",
+    "@deepseek-ai/dsh-exec-host-policy": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
-    "@deepseek-ai/dsh-value": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-value": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

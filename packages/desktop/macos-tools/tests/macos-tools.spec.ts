@@ -79,6 +79,7 @@ function stubAgent(_ctx: Context, id: string): Agent {
     runMaintenance: task => task(signal),
     cancel(_cause: AgentCancelCause) {},
     whenIdle: () => Promise.resolve(),
+    wake: () => {},
     followup(_message: UserMessage) {},
     steer(_message: UserMessage) {},
     inject(_message: UserMessage) {},

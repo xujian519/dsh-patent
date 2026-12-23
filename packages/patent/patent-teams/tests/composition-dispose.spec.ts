@@ -63,6 +63,7 @@ function fakeCaptain(id: string, cwd: string): Agent {
     },
     cancel() {},
     whenIdle: () => Promise.resolve(),
+    wake() {},
     runMaintenance: task => task(new AbortController().signal),
     send() {},
     followup() {},

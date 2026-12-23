@@ -49,9 +49,10 @@ describe('Agent LLM request admission', () => {
         failure: { code: 'REQUEST_BLOCKED', message: 'blocked by admission test' },
       }
     })
-    ctx.on('agent/request-error', async () => {
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
       recoveryCalls += 1
-      return { kind: 'retry' }
+      return { kind: 'retry' as const }
     })
 
     await send(agent, 'do not leave this process')
@@ -92,8 +93,9 @@ describe('Agent LLM request admission', () => {
           failure: { code: 'REQUEST_BLOCKED', message: 'policy changed before retry' },
         }
     })
-    ctx.on('agent/request-error', async ({ failure }, next) => {
-      return failure.code === 'SERVER' ? { kind: 'retry' } : next()
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      const failure = reason.kind === 'error' || reason.kind === 'aborted' ? reason.failure : undefined
+      return failure?.code === 'SERVER' ? { kind: 'retry' as const } : next()
     })
 
     await send(agent, 'retry after policy change')

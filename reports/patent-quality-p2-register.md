@@ -122,7 +122,7 @@
 | W2-S1-009 | `atoms/handlers/builtin/conflicting-application.ts:291-402` | core/atoms | 输入键被输出覆盖，二次执行丢候选 | fixed（#1157） |
 | W2-S1-010 | `四个原子（time-baseline/evidence-check/conflicting-application/prior-art-filter）` | core/atoms | 日期判定四处各写、策略不一 | fixed（#1170：分类器与严格读取统一到 `evidence/date.ts`） |
 | W2-S1-011 | `atoms/handlers/builtin/claim-lint.ts:94-96` | core/atoms | 答复正文被整篇当权利要求审查 | fixed（#1157） |
-| W2-S1-012 | `atoms 六个 >500 行文件` | core/atoms | 读取/判定/渲染/编排混居 | deferred（2026-12-12：结构债，另立 core 拆分批；第 25 批不硬拆；2026-12-18 #1228 拆分推进：`amendment-basis.ts` 拆为 `amendment-basis-text.ts` 与 `amendment-basis-diff.ts`，`draft.ts` 拆为 `draft-strategy.ts` 与 `draft-specialist.ts`，`prior-art-filter.ts` 拆出 `prior-art-filter-a24.ts`，`extract.ts` 拆为 `extract-pairing.ts` 与 `extract-merge.ts`；2026-12-22 `claim-strategy.ts` 拆为 `claim-strategy-parse.ts`、`claim-strategy-build.ts` 与 `claim-strategy-report.ts`，`chart.ts` 拆为 `chart-targets.ts`、`chart-evidence.ts` 与 `chart-validate.ts`，`evidence-check.ts` 拆为 `evidence-check-fields.ts`、`evidence-check-time.ts` 与 `evidence-check-entry.ts`，余 draft/validate.ts 待拆） |
+| W2-S1-012 | `atoms 六个 >500 行文件` | core/atoms | 读取/判定/渲染/编排混居 | fixed（2026-12-23 #1228 闭合：2026-12-12 结构债另立 core 拆分批；2026-12-18 拆分推进：`amendment-basis.ts` 拆为 `amendment-basis-text.ts` 与 `amendment-basis-diff.ts`，`draft.ts` 拆为 `draft-strategy.ts` 与 `draft-specialist.ts`，`prior-art-filter.ts` 拆出 `prior-art-filter-a24.ts`，`extract.ts` 拆为 `extract-pairing.ts` 与 `extract-merge.ts`；2026-12-22 `claim-strategy.ts` 拆为 `claim-strategy-parse.ts`、`claim-strategy-build.ts` 与 `claim-strategy-report.ts`，`chart.ts` 拆为 `chart-targets.ts`、`chart-evidence.ts` 与 `chart-validate.ts`，`evidence-check.ts` 拆为 `evidence-check-fields.ts`、`evidence-check-time.ts` 与 `evidence-check-entry.ts`；2026-12-23 `draft/validate.ts` 拆为 `validate-shared.ts`、`validate-spec.ts` 与 `validate-template.ts`） |
 | W2-S1-013 | `atoms 多处` | core/atoms | `inputSchema` 未声明实际读取的键 | fixed（#1163：search/extract/dispute-framing-refine 补齐声明） |
 | W2-S2-002 | `graph/engine.ts:207-221` | core/evidence/graph/reasoning | 超步内所有节点共享同一快照（文档已如此写，但节点可污染兄弟） | fixed（#1164：每节点各自深拷贝快照） |
 | W2-S2-003 | `graph/engine.ts:199,298` | core/evidence/graph/reasoning | 取消在边界抛 `GraphEngineError`，与文档 `StageCancelledError` 不符 | fixed（#1159：超步边界改抛 `StageCancelledError`） |
@@ -147,7 +147,7 @@
 | W2-S3-006 | `claim-lint/checks.ts:215-223` | core/claim/draft | 多项从属择一检查只在含「和/及」时触发 | fixed（#1162：按择一措辞判定） |
 | W2-S3-007 | `draft/assemble-disclosure.ts:252-329` | core/claim/draft | 说明书切分两套实现，口径不同 | fixed（#1173：`scanSectionBodies` 单源，层级与停止行参数化） |
 | W2-S3-009 | `draft/assemble-disclosure.ts:73-77` | core/claim/draft | 终态必备键（applicant 等）无生产者，装配路径不可用 | fixed（2026-12-12 裁决：移除公开装配面——删除 `assembleDisclosureSpecDraft`、`DisclosureAssemblyError`、patent-workflow 包装与测试；`specPartOfHeading` 迁入 `draft/sections.ts` 保留） |
-| W2-S3-010 | `draft/validate.ts（834 行）` | core/claim/draft | 两类草案校验与配额混居 | deferred（2026-12-12：结构债，另立批） |
+| W2-S3-010 | `draft/validate.ts（917 行）` | core/claim/draft | 两类草案校验与配额混居 | fixed（2026-12-23 #1228：拆为 `validate-shared.ts`（公共读取原语与 `DraftValidationError`，229 行）、`validate-spec.ts`（claims-spec 草案校验，301 行）与 `validate-template.ts`（模板草案校验，433 行），原路径保留再导出入口） |
 | W2-S4-001 | `workflow/signal.ts:66` | core/figure/workflow/rule | 否定判定条件写反：有句界且无否定词时不回退 | wontfix（句界约定：回退会让「不一致的情况不存在」误触发） |
 | W2-S4-002 | `rule/text-utils.ts:79` | core/figure/workflow/rule | 窗口内任一句界即放弃否定判定 | fixed（#1170：只丢弃最后一个句界之前的部分） |
 | W2-S4-003 | `figure/status.ts:32-38` | core/figure/workflow/rule | `FigureAssessmentIssue.code` 是裸 string | fixed（附图 P2 批次） |
@@ -389,8 +389,8 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 | 计划 P2 总量 | 480 |
 | 具名条目 | 214（W6 差额 5 条已于 2026-12-12 回填） |
 | 主题组覆盖 | 266 |
-| 已修/已闭合 | 469 |
-| 仍 open（估算） | 11 |
+| 已修/已闭合 | 471 |
+| 仍 open（估算） | 9 |
 | 仍需补具名 | 0（W2/W3/W4/W5 测试轮源记录只给槽级计数或横向模式，无逐条 ID；`G-*` 组即最细可派单粒度，不再虚构逐条索引） |
 
 > 2026-12-14 W4-4 回源口径：`G-W2R2-*` 41 条槽级名义计数中，按本次核实的具体缺陷计 16 条 fixed、1 条 open（W4-4-S3-05）、24 条未能独立映射仍留在 open 估算池；§8 在 master 已闭合 90/390 的基础上累计扣减 W4-4 确认 fixed 的 16 条（106/374），明细见 `reports/patent-quality-w4-4-recheck.md`。
@@ -425,3 +425,5 @@ Wave 4 已在 #1127–#1143 完成 23 批具名条目。以下按「同源判据
 > 2026-12-18 闭合口径：S9-10（#1235）`node-web-snapshots` 在 `snapshot` 驱动后新增 `patent-teams-panel` 步骤（`DSH_SNAPSHOT=replay`），CI 在 PR 上真实执行 `apps/web/tests/patent-teams-panel.e2e.ts` 3 用例，明细见 `reports/patent-quality-w4-7-recheck.md`；S10-004（#1224）四组 `patent-*-chain` 快照已按 shipped preset 审批门语义重录（`approveStageGates: true` 下首调在审批门按拒绝暂停、二次传 `approveStageIds` 被拒）；§8 在 443/37 基础上共扣减 2 条，最终 445/35。
 
 > 2026-12-18 W4-4b 回源口径：G-W2R2 槽级名义计数剩余 24 条（S1 3、S2 7、S3 1、S4 4、S5 9）全部映射到独立缺陷并修复，24/24 fixed；此前 §8 的 37 open 与逐项统计差 1 条由 S3-05 闭合对齐（#1234）。§8 在 445/35 基础上扣减 24 条至 469/11；剩余 11 = deferred 4（CAL-S2-010、W2-S1-012、W2-S3-010、W2-S5-009）+ wontfix 3（CAL-S4-007、W2-S1-007、W2-S4-001）+ 登记 4（S12-05/07/08/11），逐项可对账；明细见 `reports/patent-quality-w4-4b-recheck.md`。
+
+> 2026-12-23 #1228 收口口径：W2-S1-012 与 W2-S3-010 的最后一个文件 `draft/validate.ts` 已拆为 `validate-shared.ts`、`validate-spec.ts` 与 `validate-template.ts`，两行转 fixed；§8 在 469/11 基础上闭合 2 条至 471/9；剩余 9 = deferred 2（CAL-S2-010、W2-S5-009）+ wontfix 3（CAL-S4-007、W2-S1-007、W2-S4-001）+ 登记 4（S12-05/07/08/11），逐项可对账。

@@ -225,7 +225,7 @@
           # The `subagents` registry and its spawn/fork backends live in the HOST
           # composition. This preset contributes the delegation TOOLS (subagent and
           # subagent_fork, used for the §8.4 expert roles — 检索员 / 新颖性审查员 /
-          # 创造性审查员 / 对立审查员 / 无效反方).
+          # 创造性审查员 / 对立审查员).
           - id: tool-subagent-control
             name: '@deepseek-ai/dsh-tool-subagent-control'
 

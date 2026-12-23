@@ -1,8 +1,7 @@
 # 化学领域规则包清单
 # 规则文件：inventiveness.yaml（CHEM-INV-001 马库什通式创造性论证完整性）、
 # disclosure.yaml（CHEM-DIS-001 生物材料保藏信息完整性）。
-# 化合物/晶型创造性的实体判断要点见 assets/patent-rules/inventiveness-canvas.md
-# （知识资产，不进入确定性规则）。
+# 化合物/晶型创造性的实体判断要点属知识资产，不进入确定性规则。
 id: sati-rules-domain-chemical
 version: 1.0.0
 domain: chemical

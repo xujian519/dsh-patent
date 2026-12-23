@@ -272,6 +272,10 @@ describe('调用方取消', () => {
   it('runWorkflow：并行组内取消中止整次运行且不进入后续阶段', async () => {
     const controller = new AbortController()
     const started: string[] = []
+    let markBStarted: (() => void) | undefined
+    const bStarted = new Promise<void>((resolve) => {
+      markBStarted = resolve
+    })
     const handlers = new StageHandlerRegistry()
     handlers.register({
       name: 'extract',
@@ -280,9 +284,24 @@ describe('调用方取消', () => {
         const tag = String(state['tag'])
         started.push(tag)
         if (tag === 'a') {
+          // 等 b 进入 handler 再取消：窗口若退化为串行，a 抛错后 b 不会启动。
+          let guard: ReturnType<typeof setTimeout> | undefined
+          try {
+            await Promise.race([
+              bStarted,
+              new Promise<never>((_, reject) => {
+                guard = setTimeout(() => {
+                  reject(new Error('阶段 b 未与 a 并行启动'))
+                }, 1_000)
+              }),
+            ])
+          } finally {
+            clearTimeout(guard)
+          }
           controller.abort()
           throw new StageCancelledError('extract')
         }
+        markBStarted?.()
         return { out: `ok-${tag}` }
       },
     })
@@ -306,7 +325,6 @@ describe('调用方取消', () => {
       maxParallelStages: 2,
     })).rejects.toMatchObject({ name: 'StageCancelledError' })
 
-    expect(started).toContain('a')
-    expect(started).not.toContain('c')
+    expect([...started].sort()).toEqual(['a', 'b'])
   })
 })

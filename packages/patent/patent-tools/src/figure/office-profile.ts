@@ -75,12 +75,11 @@ export type OfficeProfile = {
   readonly minCharHeightMm?: number
   /** 图号写法。 */
   readonly captionStyle: CaptionStyle
-  /** 是否仅在附图两幅以上时标注图号（中国 4.3 的文义：总数在两幅以上的才编号）。 */
+  /** 是否仅在附图两幅以上时标注图号（PCT/USPTO 单幅不编号；中国单幅也编号）。 */
   readonly captionOnlyWhenMultiple: boolean
   /** 色彩策略。 */
   readonly color: ColorPolicy
-  /** 附图页码写法。 */
-  /** 旧页码写法。页码已移到文档层，本字段仅供旧调用读取。 */
+  /** 页码写法（旧字段：页码已移到文档层，仅供旧调用读取）。 */
   readonly sheetNumbering: SheetNumbering
   /** 附图缩小到该比例时仍须清晰可辨（三分之二）。 */
   readonly reductionRatio: number
@@ -203,12 +202,13 @@ export function resolveOffice(
 
 /**
  * 生成附图页页码文字。
+ *
+ * 旧页码写法：页码由文档层承载，本函数在下一版本删除。
  * @param profile - 目标法域规格。
  * @param sheetIndex - 当前附图页序号（1 起）。
  * @param sheetTotal - 附图页总数（≥ sheetIndex）。
  * @returns 页码文字（中国为「第2页 共5页」，单页时为「第2页」；PCT/USPTO 为「2/5」）。
  * @throws RangeError 序号不是满足 1 ≤ sheetIndex ≤ sheetTotal 的整数时。
- * 旧页码写法；页码由文档层承载，本函数在下一版本删除。
  */
 export function sheetNumberText(profile: OfficeProfile, sheetIndex: number, sheetTotal: number): string {
   if (!Number.isInteger(sheetIndex) || sheetIndex < 1) {

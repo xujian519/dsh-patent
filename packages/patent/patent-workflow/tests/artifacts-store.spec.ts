@@ -108,7 +108,9 @@ describe('figure evidence artifacts', () => {
     expect(meta.ref).toBe(`drawing_artifact@${artifactDigestFull(text)}`)
     expect(meta.ref).toMatch(/^drawing_artifact@[0-9a-f]{64}$/)
     expect(await readFile(join(dir, 'artifacts', `${meta.ref}.json`), 'utf8')).toBe(text)
-    expect((await stat(join(dir, 'artifacts', `${meta.ref}.json`))).mode & 0o777).toBe(0o444)
+    if (process.platform !== 'win32') {
+      expect((await stat(join(dir, 'artifacts', `${meta.ref}.json`))).mode & 0o777).toBe(0o444)
+    }
     await expect(getArtifact(dir, meta.ref)).resolves.toEqual({ text, meta })
   })
 
@@ -260,8 +262,8 @@ describe('artifact store', () => {
     const request = write()
     const digest = artifactDigest(request.text)
     await mkdir(join(dir, 'artifacts', `claims_draft@${digest}.md`), { recursive: true })
-    await expect(putArtifact(dir, request)).rejects.toBeInstanceOf(Error)
-    await expect(getArtifact(dir, `claims_draft@${digest}`)).rejects.toBeInstanceOf(Error)
+    await expect(putArtifact(dir, request)).rejects.toMatchObject({ code: 'EISDIR' })
+    await expect(getArtifact(dir, `claims_draft@${digest}`)).rejects.toMatchObject({ code: 'EISDIR' })
   })
 
   it('serializes concurrent writes and recovers after a failed one', async () => {

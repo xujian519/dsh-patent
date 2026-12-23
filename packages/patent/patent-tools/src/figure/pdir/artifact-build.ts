@@ -2,8 +2,9 @@
  * 生成侧的 PDIR 制品构建：规范化输入 → PDIR-S → 说明书证据 → 语义审批 → PDIR-G → SVG → v2 artifact。
  *
  * 正式交付只接受这条通路：输入先编译成案件级语义，证据从说明书逐对象挂回，语义审批
- * 覆盖完整 PDIR-S，几何由 Solver 写出，SVG 只从 PDIR-G 序列化。任何一步失败都不产生
- * 部分制品，也不把旧 SVG 当作几何来源。
+ * 覆盖完整 PDIR-S，几何由 Solver 写出，SVG 只从 PDIR-G 序列化。失败时不发布交付 SVG
+ * 与 artifact（已写出的 `figure-sources/*` 来源文件按内容寻址留存，重跑可复用），也不把
+ * 旧 SVG 当作几何来源。
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/artifact-build
  */
 

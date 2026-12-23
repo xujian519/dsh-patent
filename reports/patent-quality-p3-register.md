@@ -1,6 +1,6 @@
 # 专利域 P3 明细台账（W1–W6 回源清理）
 
-- 状态：回源与清理进行中（批次 1：W1 已出 PR #1263；批次 2：W3 已回源并清理）
+- 状态：三批回源与清理完成（批次 1：W1，PR #1263；批次 2：W3、批次 3：W4–W6 与 W2 补源，PR 号合并后回填本表）
 - 依据：`reports/patent-quality-review-2026-12-08.md` §5、`reports/patent-quality-plan.md`、`reports/patent-quality-debt-register.md`、`reports/patent-quality-w2-core.md`、`-w3-integrations.md`、`-w4-tools.md`、`-w5-tools.md`、`-w6-compliance.md`
 - 目的：把 P3 644 条逐条回源到当前树，按批次做低风险清理并记录结论，作为 #1232 关闭的核对台账。
 - 口径：P3 总数沿用审阅报告与台账的 644 条；具名条目保留源记录的 ID 与 `file:line`，源记录只给计数或主题描述的批次按 `G-*` 组登记，不虚构逐条 ID。报告不引用裸 commit hash，提交证据用 PR 号或日期。
@@ -10,21 +10,22 @@
 | 批次 | 来源 | P3 条数 | 具名（ID 级） | 主题组 | 已回源 | 批次 |
 |---|---|---:|---:|---:|---:|---|
 | W1 校准 5 包 | `debt-register.md` W1 批次 | 69 | 69 | 0 | 69 | 批次 1 |
-| W2 源码轮 | `w2-core.md` P3 索引 | 75 | 75 | 0 | 0 | 待定 |
-| W2 测试轮 | `w2-core.md` 第二轮 | 71 | 0 | 71 | 0 | 待定 |
+| W2 源码轮 | `w2-core.md` P3 索引 | 75 | 0 | 75 | 75 | 批次 3（补源） |
+| W2 测试轮 | `w2-core.md` 第二轮 | 71 | 0 | 71 | 71 | 批次 3（补源） |
 | W3 源码轮 | `w3-integrations.md` §5 | 64 | 64 | 0 | 64 | 批次 2 |
 | W3 测试轮 | `w3-integrations.md` §6 | 42 | 0 | 42 | 42 | 批次 2 |
-| W4 源码轮 | `w4-tools.md` P3 索引 | 74 | 74 | 0 | 0 | 批次 3 |
-| W4 测试轮 | `w4-tools.md` 测试轮 | 45 | 0 | 45 | 0 | 批次 3 |
-| W5 源码轮 | `w5-tools.md` P3 索引 | 73 | 73 | 0 | 0 | 批次 3 |
-| W5 测试轮 | `w5-tools.md` 测试轮 | 62 | 0 | 62 | 0 | 批次 3 |
-| W6 合规/团队/资产 | `w6-compliance.md` P3 索引 | 69 | 待回源确认 | 待回源确认 | 0 | 批次 3 |
-| **合计** | | **644** | | | **175** | |
+| W4 源码轮 | `w4-tools.md` P3 索引 | 74 | 0 | 74 | 74 | 批次 3 |
+| W4 测试轮 | `w4-tools.md` 测试轮 | 45 | 0 | 45 | 45 | 批次 3 |
+| W5 源码轮 | `w5-tools.md` P3 索引 | 73 | 0 | 73 | 73 | 批次 3 |
+| W5 测试轮 | `w5-tools.md` 测试轮 | 62 | 0 | 62 | 62 | 批次 3 |
+| W6 合规/团队/资产 | `w6-compliance.md` P3 索引 | 69 | 36 | 33 | 69 | 批次 3 |
+| **合计** | | **644** | **169** | **475** | **644** | |
 
 说明：
 
 - `debt-register.md` W1 批次表内另有一条 `REG-001`（P3，门禁副作用）不计入 644 条，本节第 4.1 节末尾单列并给出回源结论。
-- W2、W4、W5、W6 的具名数与组数沿用源报告计数，进入对应批次时再按逐条/逐组核对并回填本表。
+- 具名与组的划分按源报告实际给出的信息定：W1 69 条、W3 64 条、W6 36 条有逐条 ID 与位置，按具名登记；W2、W4、W5 源报告只给槽位计数与主题（W4 源码轮 S1 另有 ID 范围 `W4R1-S1-10`~`35` 但无逐条映射），测试轮只给各槽计数（W4 测试轮给横向模式），W6 的 S1/S2/S3/S8/S11 只有槽位计数——这些按 `G-*` 组登记，不虚构逐条 ID。
+- W6 槽位计数与主题/编号数不一致处（S2 槽计 6 列 9 个 ID、S3 槽计 8 列 5 个 ID、S8 槽计 6 列 7 个编号、S11 槽计 5 列 6 个编号）以及 W5 的 S1（槽计 10 列 11 主题）、S5（槽计 13 列 12 主题）与 U2/U5/U7（槽计与主题项数不等）均按源报告槽位计数登记，组内注明差异。
 
 ## 2. 状态口径
 
@@ -206,6 +207,137 @@ W1 表内额外登记（不计入 644 条）：
 | G-W3R2-S4 | `patent-knowledge/tests` + `patent-data/tests` | 5 | 回源：`legal-row-mapper.spec.ts` 与 `kg-search.perf.ts` 已删除；其余模式随后续改动或独立测试项处理。 | accepted |
 | G-W3R2-S5 | `patent-filing/tests` | 13 | 回源：`warn-context.e2e.ts` 不存在；真实引擎车道与补测属独立测试项。 | accepted |
 
+### 4.3 W2 核心包源码轮与测试轮（75 + 71 条，按 `G-*` 组登记）
+
+`w2-core.md` 的 P3 索引只给各槽位计数与主题，测试轮只给各槽 P3 计数，均无逐条 ID 与 `file:line`，按 `G-*` 组登记。W2 由批次 3 补源登记：`patent-core` 源码与测试不在本次三批低风险清理范围，条目全部记 accepted，不改代码。
+
+源码轮（75 条）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W2R1-S1 | `patent-core` atoms 与根导出 | 9 | 主题：文档计数不一致、registry 重复实现、重复计算、类型谓词不完整、路径白名单放行无扩展名文件、显式空数组与未传不可区分、测试专用导出。回源：`src/atoms/`（`atom.ts`、`handler.ts`、`index.ts`）与根导出仍在；改动属核心语义、路径校验与公开面，W2 不纳入三批低风险清理。 | accepted 9 |
+| G-W2R1-S2 | `patent-core` evidence / graph / reasoning / problem / adversary | 18 | 主题：过期模块注释、JSDoc 与实现不符、merge 冲突语义、报告硬编码、运行时冗余校验、死字段、命令判定启发式、检查点 list 性能、contentHash 判空不一致、断言枚举、Object.assign 覆盖、批准集合被覆盖、未验证标记重叠。回源：`src/evidence/`、`src/graph/`、`src/reasoning/`、`src/problem/`、`src/adversary/` 仍在；主题涉及合并冲突、报告输出、检查点性能与断言语义。 | accepted 18 |
+| G-W2R1-S3 | `patent-core` claim 系 / draft / draft-review | 18 | 主题：store 浅校验与吞错、账本轮次断言、gap 分类、`ChartRow.state` 冗余、覆盖计数重复、术语引入与码点、交叉引用区间、`isElementCovered` 文档、md 渲染缺项与转义、自引用双词汇、截断提示、报告/判定双算、隔离 `hasOwn` 与输出扫描、主题名称缺失、两次写非原子、修改依据启发式、JSDoc 同行、`checks.ts` 533 行。回源：`src/claim-lint/checks.ts` 现 537 行，`src/claim-chart/`、`src/draft/`、`src/draft-review/` 仍在；涉及校验、渲染、报告口径与文件规模。 | accepted 18 |
+| G-W2R1-S4 | `patent-core` figure / ipc / workflow / triz / rule / search | 17 | 主题：验收文件交叉校验、错误类型 JSDoc、`canonicalJson` 非 JSON 值、legacy v1 字段、排序比较器、摘要覆盖说明、consumes 静默裁剪、未注册 atom 静默跳过、`assertNever`、死导出、摘要拼接歧义、triz barrel、分离方向丢失、IPC 缓存单例与兜底、关键词重复小写、缺 `@module`、`reviewedAt` 宽松解析。回源：`src/figure/approval.ts:177-179` 仍用 `Date.parse` 校验 `reviewedAt`，`canonicalJson` 见 `src/draft/digest.ts` 等，`src/ipc/`、`src/workflow/`、`src/triz/`、`src/rule/`、`src/search/` 仍在。 | accepted 17 |
+| G-W2R1-S5 | `patent-core` 根层与小模块 + 死导出 | 13 | 主题：死导出、未知 mode 的 `undefined` 文案、PDF 魔数偏移、`mkdir` 先于 id 校验、正则捕获断言、魔法常量 43、同义表键混用、范围去重丢单位、首权项即独立权项假设、测试专用导出、README 34/35 与归属、Windows 保留名、模块 barrel `export *`。回源：根层 `paths.ts`/`safe-path.ts`/`network-fetch.ts`/`pdf-download.ts` 与各模块 `index.ts` barrel 仍在；涉及路径/保留名校验、导出结构与文档归属。 | accepted 13 |
+
+测试轮（71 条）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W2R2-S1 | `patent-core/tests` 槽 S1 | 19 | 源报告第二轮只给各槽 P3 计数（S1 19），未列逐条主题与位置；按槽位计数登记。横向测试卫生（临时目录/Context 释放、弱断言、固定 sleep、测试内全局状态）属独立测试项，`patent-core` 测试不在本批范围。 | accepted 19 |
+| G-W2R2-S2 | `patent-core/tests` 槽 S2 | 15 | 同上，槽位计数 15；W2 测试未纳入三批低风险清理，归独立测试项。 | accepted 15 |
+| G-W2R2-S3 | `patent-core/tests` 槽 S3 | 7 | 同上，槽位计数 7；W2 测试未纳入三批低风险清理，归独立测试项。 | accepted 7 |
+| G-W2R2-S4 | `patent-core/tests` 槽 S4 | 14 | 同上，槽位计数 14；W2 测试未纳入三批低风险清理，归独立测试项。 | accepted 14 |
+| G-W2R2-S5 | `patent-core/tests` 槽 S5 | 16 | 同上，槽位计数 16；W2 测试未纳入三批低风险清理，归独立测试项。 | accepted 16 |
+
+### 4.4 W4 `patent-tools` 前半（74 条源码 + 45 条测试，按 `G-*` 组登记）
+
+`w4-tools.md` §7 P3 索引按槽汇总：S1 给出 ID 范围 `W4R1-S1-10`~`W4R1-S1-35` 与主题清单但无逐条映射，S2–S5 只给主题；测试轮 §6.3 为横向模式（5 槽、无逐条 ID）。按 `G-*` 组登记，本批清理 4 条 fixed、2 条 fixed-by-wave、1 条 obsolete。
+
+源码轮（74 条）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W4R1-S1 | `patent-tools` `figure`/`pdir`/`tool` 入口 | 26 | 主题（`W4R1-S1-10`~`35`）：损坏索引当退化、`index-store.save` 绕过锁、`omitUndefined` 吞 Date/Map、abort 后仍等满 backoff、`ir-metrics` 死导出、化学索引只写不读、`upstream-channel` 文档漂移、制品阶段映射两份、`wiring` 920 行职责集中、根入口 6 个工厂未导出、10 个错误码未 raise、配置无非正校验、提示预算硬编码、README 43/44 漂移、SVG 写路径可越界等。清理：`upstream-channel.ts` 模块注释改为覆盖 `patent_search`/`patent_metadata`/`patent_legal_status` 与 `patent_pdf_download` 的兜底关系（fixed）；README 已为 44 且 `tests/wiring-composition.spec.ts:561-575` 断言 44（fixed-by-wave）。其余 24 条涉及锁、退避、索引写入、导出、校验与文件拆分，记 accepted。 | fixed 1 / fixed-by-wave 1 / accepted 24 |
+| G-W4R1-S2 | `patent-rule` 域规则资产与 `index.ts` 工厂 | 6 | 主题：pack 清单描述漂移、软件域注释引已改号节、7 个工厂未从 `index.ts` 导出、`0.34` 表达 1/3、phase 中文顿号、`PR-CLM-002` 依据不可定位。清理：`software/inventiveness.yaml` 注释 `指南二部九章 6.1.1` 改为 `6.1.2`（fixed）；`chemical/pack.yaml` 删除不存在的 `assets/patent-rules/inventiveness-canvas.md` 路径并改为知识资产表述（fixed）。其余 4 条属公开导出、精度与规则依据语义，记 accepted。 | fixed 2 / accepted 4 |
+| G-W4R1-S3 | `patent-tools` 规则与报告工具 | 10 | 主题：模块级规则缓存无 owner、`spec-check` 参数不校验类型、9 个输出键无消费者、`legal_gaps_items` 无消费者且截断 8 条、report「全序」声明不成立、`response-ledger` 定级与注释相反、novelty 用中间阶段产物、`timeoutMs` 两套语义、`resolveRunner` 恒等包装、`tighten` 把数组当对象读。回源：条目涉及规则缓存生命周期、输出键与报告/定级语义，保留作 owner 口径。 | accepted 10 |
+| G-W4R1-S4 | `patent-tools` `figure` 辅助与 `office-profile` | 19 | 主题：图号只查唯一不查连续、v1 序列化不校验、版本降级覆盖新表、浅拷贝污染缓存、死摘要、身份剥离残留映射行、多父后写覆盖、无引用记 `passed`、图型不符按计数推断、`office-profile` 文档矛盾、`plot` 网格 0.15 进 `thin`、面板手写「图中：」、体例目录坏文件连坐、chain 缺案级身份、空 bindings `covered:true`、无消费者的构建器、共享可变规则集、忽略存储返回 ref、`formatMm(NaN)`。清理：`src/figure/office-profile.ts` 修正 `captionOnlyWhenMultiple` 的中国/PCT/USPTO 说明、合并 `sheetNumbering` 重复 JSDoc、把 `sheetNumberText` 旧页码注记移入 JSDoc（fixed）。其余 18 条涉及几何/图号判定、持久化版本与缓存语义，记 accepted。 | fixed 1 / accepted 18 |
+| G-W4R1-S5 | `patent-tools` `figure` 生成与结构图 | 13 | 主题：`evidence-check` 零对象、`pos` 非有限数、段落正则不同源、决策节点无分支、失败留半成品、`initial` 占号不画、复用命中不复核几何、相对路径指令丢障碍、标注跳过只警告、`part_size_mm` 可省、wasm 实例缓存竞态、`JSON.parse as T`、DOT 续行（实测不成立，撤销）。回源：DOT 续行经 `dot -Tsvg` 实测报 `syntax error near '\'`，源报告已撤销该条（obsolete）。其余 12 条涉及几何/求解/渲染与失败语义，记 accepted。 | obsolete 1 / accepted 12 |
+
+测试轮（45 条，§6.3 横向模式，按槽登记）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W4R2-S1 | `patent-tools/tests` 槽 S1 | 10 | 横向模式：已知生产缺陷无防线（PDF 四条 P2 无测试，`transfer.spec.ts:54-55` 把「兜底通道未返回该号」精确断言为期望）、测试把 fail-open 钉成契约、覆盖错觉（`wiring-composition` 的 40 名清单实际 44）、资源泄漏（约 76 个 `Context` 只创建不 dispose、`figure-delivery` 无 `afterAll` 等）。清理：`wiring-composition.spec.ts:561-575` 已断言 44（fixed-by-wave）；其余 9 条为横向测试防线与资源卫生，归独立测试项。 | fixed-by-wave 1 / accepted 9 |
+| G-W4R2-S2 | `patent-tools/tests` 槽 S2 | 12 | 横向模式同 §6.3（PDF 缺陷防线、fail-open 钉契约、覆盖错觉、资源泄漏等类）；按槽位计数登记，归独立测试项。 | accepted 12 |
+| G-W4R2-S3 | `patent-tools/tests` 槽 S3 | 10 | 同上，槽位计数 10。 | accepted 10 |
+| G-W4R2-S4 | `patent-tools/tests` 槽 S4 | 8 | 同上，槽位计数 8。 | accepted 8 |
+| G-W4R2-S5 | `patent-tools/tests` 槽 S5 | 5 | 同上，槽位计数 5。 | accepted 5 |
+
+### 4.5 W5 `patent-tools` 后半（73 条源码 + 62 条测试，按 `G-*` 组登记）
+
+`w5-tools.md` §4 各槽 P2/P3 与 §8.3 P2/P3 索引只给槽位计数与主题，按 `G-*` 组登记；槽位计数与主题项数不一致处（S1 槽计 10 列 11 主题、S5 槽计 13 列 12 主题、U2/U5/U7 槽计与主题项数不等）均按槽位计数登记。本批清理 2 条 fixed。
+
+源码轮（73 条）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W5R1-S1 | `pdir` 与 figure 外围 | 10 | 主题（槽计 10、主题列 11）：`projectCircuit`/`projectSection` 用长度代替集合相等、`appendFigureAcceptanceVersion` 不校验父摘要、`template.generic.sourceContent` 幽灵字段、legacy 投影族约 900 行无生产消费者、`caseSourceDigest` 内联重复 `addSourceRef`、`readFigureInputJson` 无字节上限、模块注释「失败不产生部分制品」与实现不符、`assemblePdir` 拒绝零图案件、证据整体替换丢 CAD 证据、`mechanical.structure` 忽略 `numerals`、`figure/index.ts` 漏导出交付/合规门。清理：`src/figure/pdir/artifact-build.ts` 模块注释改为失败时不发布交付 SVG 与 artifact（已写出的 `figure-sources/*` 按内容寻址留存可复用）（fixed）。其余 9 条涉及契约校验、legacy 代码去留、输入上限与公开导出，记 accepted。 | fixed 1 / accepted 9 |
+| G-W5R1-S2 | `solver` 与 `annotation` | 11 | 主题：leader NaN 未拦截、候选数组无上限、`terminal` 重复校验 style、`thicknessMm=0` 选中 thinWall、边界扫描重复、`shapeStart`/`leaderStart` 重复、annotation group 不允许 path、`requireFigure` 五处实现、Graphviz 重复审批、`图1A` 命中 `图1`、`panPx` 语义未文档化。清理：`patent-core/src/figure/annotation-patch.ts` 的 `panPx` JSDoc 改为「旋转前 viewBox 内容原点在 surface 的像素偏移；缺省按 surface 居中」（fixed）。其余 10 条涉及几何/标注求解、重复实现收敛与标号匹配语义，记 accepted。 | fixed 1 / accepted 10 |
+| G-W5R1-S3 | 图种、提交页与 `render-check` | 9 | 主题：circuit `!(x>0)` 放行 `Infinity`、circuit 空 id/纯空白标号、时序/电路标签间距仅差 0.08–0.14mm、三处 JSDoc 错位与引线量测条件未写明、`buildSubmissionPage` 不检查输入已带图号、13 项净距表两份、plot 纵轴标目未量测刻度宽、关联表长度不校验、gate `maxBytes` 设为文件自身大小。回源：属几何/渲染/门禁语义与净距表权威设计。 | accepted 9 |
+| G-W5R1-S4 | 工作流与图交付工具 | 8 | 主题：计划编译异常被吞、graph 静默忽略 `approveStageIds`、recap 未知 stageId 静默丢弃、`in_progress` 被压成 `pending`、三处裸 `writeFile`、审批先于案号校验、`ok` 恒真、`figure_analysis` 手写校验与 atom schema 漂移。回源：属工作流状态机、审批与持久化语义。 | accepted 8 |
+| G-W5R1-S5 | figure 生成与结构图工具 | 13 | 主题（槽计 13、主题列 12）：JSDoc 错位、两处 `v8 ignore` 可达性断言错误、拼版不清理旧页、manifest `view.path` 未限根、panels 顶层 `figure_type` 静默忽略、跨面板同 id 标号覆盖、符号开头标号绕过词法、`figure_number` 无上界、`kind` 恒 `structure`、输出目录回退 `'.'`、`figureInputPath` 契约与实现不符、矢量图与 panels 无规模上限。回源：属几何/文件写入与输入校验语义。 | accepted 13 |
+| G-W5R1-S6 | 说明书与权利要求工具 | 11 | 主题：`figure_analysis` 两种类型投影并存、`usable:true, components:[]` 静默通过、给摘要附图号无分析不进 `not_assessed`、`checkSmilesValidity` 空实现与不可达 deps、中文缩写名词表过窄、组合物入口 text 侧漏「重量份」、纯度百分比被当组分份额、空附图描述生成「图N为」、空锚点源写 `anchor_reason:'exact'`、背景技术图号被判有附图、`图中：1 壳体` 不入 `listedMarks`。回源：属法律/说明书判定与模型可见输出语义。 | accepted 11 |
+| G-W5R1-S7 | 法律、数据与知识工具 | 11 | 主题：空 `snippet` 可评、空 `claims` 仍打分、非侵权模式丢弃 `risk`、`targets[].id` 不去重且 `JSON.parse` 裸错、码点与 UTF-16 计数不一致、note 保存 check-then-act、`VALIDATION_ERROR` 算「已答」、`✅` 与失效状态冲突、CNIPR 忽略 `includeAbstract`、`law-search` 两个死标签、`reserves`/`ipc`/`keywords` 无消费者。回源：属判定/检索/持久化语义与死参数清理。 | accepted 11 |
+
+测试轮（62 条）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W5R2-U1 | `figure-pdir-*` 等 | 3 | 主题：用例名承诺 build 拒绝但只跑 prepare、`/…/` 断言截断点、geometry 15 条 owner 组合只断错误类。回源：归测试卫生与防线补强独立项。 | accepted 3 |
+| G-W5R2-U2 | `figure-solver-*`、`figure-terminal`、`figure-annotation-*` | 8 | 主题（槽计 8、主题列 10）：泛化 `toThrow`、计数等价、别名同义反复、NaN 经 JSON 变 null、薄壁阈值边界、narrow 模式半边、leader 无混合成败、spec-link 边界、XML 转义、跨视图重复 anchor id。归独立测试项。 | accepted 8 |
+| G-W5R2-U3 | 图种、提交页、`render-check-gate`、figure 外围 | 6 | 主题：`process.chdir`、Context 不 dispose、自指恒等式、容差通过侧弱断言、格式、跨层页码无组合。归独立测试项。 | accepted 6 |
+| G-W5R2-U4 | figure 工具（generate / verify / review / vector / structure） | 11 | 主题：v2 夹具双份、`minFontMm > 1` 过松、全局 `JSON.parse` spy、复核无正向证据、15 处临时目录在 try 前、DXF 工具级零覆盖、`figureInput*` 字段零断言、`missing-mark` 无用例、callId 重复、格式、自指计数。归独立测试项。 | accepted 11 |
+| G-W5R2-U5 | 工作流与装配 | 8 | 主题（槽计 8、主题列 7）：`graphDegraded` 只断数量、裸 `rejects.toThrow`、`analyze` 名实不符、plan 渲染只断标题、assemble 绝对路径、teardown 无兜底、manifest/graph 覆盖缺口。归独立测试项。 | accepted 8 |
+| G-W5R2-U6 | 说明书、起草与数据 | 8 | 主题：别名去重只断 `CASE_1`、period 用例名相反、`process.chdir`、note id 自证、证据引擎桩、RDKit no-op 固定、25/40/300 边界、`data-tools` 错误文案名实不符。归独立测试项。 | accepted 8 |
+| G-W5R2-U7 | 法律、知识、基础设施 | 18 | 主题（槽计 18、主题列 17）：loader 父目录泄漏、filing-form 5/6 不 dispose、约 100 个 Context 不释放、注册失败残留、token 语义、注释计数冲突、`sandboxPolicy` 宽化、错误码只断文本、matter-log 锁与并发、TZ 改写、optional-chain 空断言、`patent_kg_query` 分支、`as unknown as`、时序预算、mega-test、retry 边界、比较器全序。归独立测试项。 | accepted 18 |
+
+### 4.6 W6 合规门禁、工作流、团队、资产与文档（69 条：36 具名 + 33 条按组登记）
+
+`w6-compliance.md` 各槽 P3 共 69 条：S4/S5/S6/S7/S9/S10/S12 给出逐条 ID 与位置（36 条具名）；S1/S2/S3/S8/S11 只给槽位计数与主题或编号清单（33 条按 `G-*` 组登记）。本批清理 12 条 fixed、2 条 obsolete。
+
+具名条目（36 条）：
+
+| ID | 位置 | 类别 | 症状 | 回源结论与证据 | 状态 |
+|---|---|---|---|---|---|
+| S4-12 | `patent-workflow/src/flow-graph.ts` 等 | 死面 | 16 个无生产消费者导出（`FlowGraph` 系约 215 行可下线） | 回源：`FlowGraph`/`FlowNode`/`FlowEdge` 被 `workflow-dag.ts` 的 `manifestToFlowGraph`/`validateWorkflowManifestDag` 引用，`workflowManifestToMermaid` 由 `patent-tools/src/tool/internal/workflow-helpers.ts:299` 生产调用；「无生产消费者可下线」前提不成立，公开导出删除也不纳入本批。 | obsolete |
+| S4-13 | `patent-workflow/src/workflow.ts` `runParallelGroup` | 中断状态 | 并行组中断留下后续 state | 回源：`workflow.ts:494-507` 以 `Promise.all` 并发阶段，`workflow.ts:748-759` 仅对 interrupted 写 recovery；中断时已落地阶段的 state 保留，改动属恢复点与共享 state 语义。 | accepted |
+| S4-14 | `patent-workflow/src/types.ts:18-77` | 事件文档 | 六个事件缺 `@mode` | 回源：当前 `patent/*` 共 7 个 `SessionEventMap` 事件均为 log-only；`scripts/persistence-catalog-source.ts:201,245` 禁止 log/持久化类型带 `@mode`，不应补。 | obsolete |
+| S4-15 | `patent-workflow/src` 两处 | 生命周期 | 两处模块级可变状态 | 回源：状态生命周期与 `Context` 绑定，改动属生命周期语义。 | accepted |
+| S4-16 | `patent-workflow` 内置 manifest | 语义 | `patent_patentability_v1`/`patent_novelty_v1` 共用 `caseType: novelty_search` | 回源：`caseType` 参与恢复点校验与 run 记录归属，改变属持久化/恢复语义。 | accepted |
+| S4-17 | `patent-workflow/src/flexible-plan.ts` `complete()` | 状态机 | 未执行阶段标 `confirmed` | 回源：`flexible-plan.ts:390-397` `complete()` 把全部 pending 阶段置 confirmed，属计划状态机语义。 | accepted |
+| S5-11 | `patent-workflow/tests/workflow-recovery.spec.ts:157` | 测试契约 | 「只有门暂停可续跑」未标为有意限制 | 回源：文件头注释补「取消区别于暂停：取消不是恢复协议的输入，恢复只覆盖审批门暂停（有意限制）」；`patent-workflow/README.md:117` 已说明恢复仅覆盖 `resumeFrom` 可达的暂停。 | fixed |
+| S5-12 | `patent-workflow/tests/artifacts-acceptance-reader.spec.ts:572` | 测试防线 | EISDIR 原样逃逸被钉 | 回源：`/EISDIR|illegal operation/` 断言用于钉住验收读取器不把 I/O 失败当作缺失的拒绝侧防线，属行为契约。 | accepted |
+| S5-13 | `patent-workflow/tests/service.spec.ts:123` | 测试名实 | 用例名与实现不符（只测 approve） | 回源：在 `supports an out-of-band approve/reject decision entry` 内补 `reject('case-4', '补证')` 后断言 `replanning`/`approvalOutcome === 'rejected'`/`feedback === '补证'`（`patent-workflow/src/index.ts:283-332`）。 | fixed |
+| S5-14 | `patent-workflow/tests` 多处 | 测试全局态 | 全局注册表就地改写 | 回源：`registerBuiltinAtoms()` 与 stub 注册为既定测试装配；改隔离方式属测试基础设施设计。 | accepted |
+| S6-02 | `patent-workflow/src/artifacts/collect.ts:166` | 文档 | 收口策略优先级与 JSDoc 相反 | 回源：`writeResponseCloseout` 按 `claim_strategy` → `claim_strategy_report` → `previous_claim_strategy` 取首值；JSDoc 已改为该顺序。 | fixed |
+| S6-07 | `patent-workflow/tests/workflow-degradation.spec.ts:272` | 测试强度 | 并行取消用例无法区分并行与串行 | 回源：a 分支改为等 b 进入 handler（`bStarted` 屏障 + 1s 超时保护，`finally` 清 timer）后再 `abort()` 并抛 `StageCancelledError`，b 标记启动后返回；断言 `[...started].sort()` 为 `['a','b']`。 | fixed |
+| S6-08 | `patent-workflow/tests/role-contracts.spec.ts:33` | 断言强度 | `forbiddenActions` 只断类型 | 回源：改为断言长度 > 0 且每项 trim 后非空，14 个角色均成立。 | fixed |
+| S6-09 | `patent-workflow/tests/plan-signal.spec.ts:23` | 断言强度 | 覆盖表用长度代替键集 | 回源：断言 `Object.keys(table).sort()` 为 12 键（invalidation）、6 键（reexamination）、3 键（design）排序数组（`plan-coverage.ts`）。 | fixed |
+| S6-10 | `patent-workflow/tests` 三处 | 测试耦合 | 不可达输入用例读读取次数 | 回源：`flexible-plan.spec.ts` 等以 Proxy 读取次数钉稀疏数组防御分支，改动属测试策略。 | accepted |
+| S6-11 | `patent-workflow/tests/artifacts-store.spec.ts:237` | 断言强度 | `instanceof Error` 弱断言 | 回源：`putArtifact`/`getArtifact` 两处改为 `rejects.toMatchObject({ code: 'EISDIR' })`（`artifacts/store.ts:297-300,544-553` 仅吞 ENOENT）。 | fixed |
+| S6-12 | `patent-workflow/tests/flexible-plan-store.spec.ts` | 错误契约 | 坏计划 JSON 抛裸 `SyntaxError` | 回源：错误类型契约，改变需同步调用方。 | accepted |
+| S6-13 | `patent-workflow/src/assemble-disclosure.ts` | 公开面 | 只有测试消费者的包装 | 回源：公开面/引用清理，不纳入低风险范围。 | accepted |
+| S6-14 | `patent-workflow/src/workflow.ts:337` | 契约 | 取消有两种错误类型 | 回源：预中止走 `cancellationInterrupt`（`workflow.ts:679-685`）、阶段内取消抛 `StageCancelledError`（`executor.ts:106-135`）；统一属取消契约变更。 | accepted |
+| S6-15 | `patent-workflow/tests/loader-composition.spec.ts:66` | 测试覆盖 | 组合测试不过配置面 | 回源：补配置面组合属独立测试项。 | accepted |
+| S6-16 | `patent-workflow/tests/artifacts-store.spec.ts:100` | 平台 | POSIX `mode` 断言 | 回源：`0o444` 断言加 `process.platform !== 'win32'` 守卫。 | fixed |
+| S7-09 | `patent-teams/src/status-view.ts:154-197` | 状态语义 | 读即 ack | 回源：读即 ack 属公开状态视图行为语义。 | accepted |
+| S7-10 | `patent-teams/src/team-activity.ts:49-108` | 语义 | `close()` 谎报变化 | 回源：返回值语义属行为契约。 | accepted |
+| S7-11 | `patent-teams/src/approval.ts:24-33` | 公开类型 | `outcome` 无消费者 | 回源：公开类型字段保留。 | accepted |
+| S7-13 | `patent-teams/src/scheduler.ts:41-57` | 风格 | import 位置 | 回源：风格项无行为收益，保留。 | accepted |
+| S7-15 | `patent-teams/src/team-access.ts:156-167` | 性能 | 每次调用全量扫描 | 回源：缓存语义改动，保留。 | accepted |
+| S9-11 | `packages/bundle/web-app/skills/patent/patent-team-composition/SKILL.md:255` | 技能文档 | 未点名 `patent_teams_archive` | 回源：收口步骤补「归档保留完整成员与任务历史，可随时用 `patent_teams_archive` 只读复查」。 | fixed |
+| S9-12 | `packages/bundle/web-app/skills/patent/patent-quality-gate/SKILL.md` | 技能文档 | 降级表缺 cnlaw MCP 一行 | 回源：降级表补 `cnlaw MCP（mcp__cnlaw__*）` 行，退回 `patent_case_search`/`web_fetch` 或 `99-知识库/` 基线核验并按「工具缺失申报」留痕。 | fixed |
+| S10-009 | `docs/patent-mode-design.md` §2.1/§4 | 文档 | 草案清单不可作挂载规范 | 回源：属设计文档表述口径，保留。 | accepted |
+| S10-010 | `docs/patent-workbench-plan.md` | 文档 | 退役工具名 `ask_user` | 回源：历史计划文档口径，保留。 | accepted |
+| S10-011 | `docs/patent-workbench-tasks.md` | 文档 | 母计划计数过期 | 回源：任务清单口径，保留。 | accepted |
+| S10-012 | `docs/adr/ADR-002-filing-artifact-contract.md:42` | 文档 | 禁止项与 `workflow-runs` 回落并存 | 回源：ADR 决策记录保留。 | accepted |
+| S10-013 | 两个 preset 注释 | 文档 | 残留「无效反方」 | 回源：`packages/bundle/web-app/presets/patent.patch.yml:227` 与 `packages/bundle/sdk-preset/presets/patent.patch.yml:228` 的 §8.4 角色注释改为 `创造性审查员 / 对立审查员）。`。 | fixed |
+| S12-06 | `snapshots/session/patent-deadline/cordis.yml:2` | 快照注释 | 注释高估日历钉住强度 | 回源：头注释改为只钉工具注册与模型可见 schema，注明日历计算与报告日期不由此快照钉住。 | fixed |
+| S12-09 | `snapshots/session` v3 代际 | 快照 | v3 代际不被重放 | 回源：`snapshots/session/headless.snapshot.ts:278` `recordingFixtureNames` 只把 `session.v4.jsonl` 当当前写入代际；v3 为保留历史录制输入，仅 `retainedToolInput` 场景参照。 | accepted |
+| S12-10 | `snapshots/session/*/snapshot.yml` | 快照 | `input.task` 与 JSONL 双写无一致性断言 | 回源：属快照 harness 设计变更。 | accepted |
+
+组条目（33 条，源报告只给槽位计数与主题/编号清单）：
+
+| 组 ID | 范围 | 覆盖条数 | 回源结论与证据 | 状态 |
+|---|---|---:|---|---|
+| G-W6-S1 | 脚本 OAS 门禁与运行核心 | 8 | 源列 `S1-07/10/11/12/13/14/15/16`（8 ID）：抛错而非报告、文件边界强转、token 少算、JSDoc 脱钩、`first()` 类型锚点、无消费者导出、`HOME` 缺失落相对路径、`baselines` 缺「绑定 ≥1 case」检查。回源：涉及脚本判据/计费/导出与路径行为，归脚本 owner。 | accepted 8 |
+| G-W6-S2 | 脚本门禁 `verify-patent-*` | 6 | 源列 9 个 ID（`S2-03/06/11/13/14/15/16/17/18`），槽计 6：`corrections` 无下限、规则语料无下限、两行指标写死、spec 只测 ok、名册无场景下限、阶段 id 静默丢弃、失败文案不可行动、`--write` 先盖章后校验、覆盖口径文案像官方测量。按槽位计数登记；属门禁判据与脚本行为。 | accepted 6 |
+| G-W6-S3 | 脚本评测与运行 | 8 | 源列 5 个 ID（`S3-07/15/16/17/18`），槽计 8：机器相关默认路径、哈希证据不落盘、CLI 未测、匿名化正则无负例、预算表命名、退出码分支未测。按槽位计数登记；属脚本行为与测试补强。 | accepted 8 |
+| G-W6-S8 | `patent-teams` 测试 | 6 | 源列 7 个编号（`S8-12`…`S8-18`），槽计 6：临时目录泄漏约 235 目录/轮、依赖共享写库内部清理策略、两处固定 sleep、误导性用例名、captain 可经 service 把 pending 写成 claimed、正文本只读句未钉。按槽位计数登记，归测试卫生与独立测试项。 | accepted 6 |
+| G-W6-S11 | 持久化变更记录 | 5 | 源列 6 个编号（`S11-05`…`S11-10`），槽计 5：正文枚举不完整、多根只解释两处、验证证据未覆盖写入方、9 个专利根只在基线记录中承认、措辞略强于实现、`description` 全为脚手架句。按槽位计数登记；文档口径保留。 | accepted 5 |
+
 ## 5. 按包与状态统计
 
 ### 5.1 W1（69 条）
@@ -234,15 +366,106 @@ W1 表内额外登记（不计入 644 条）：
 | 测试组（5 组） | 42 | 0 | 0 | 42 |
 | **合计** | **106** | **6** | **2** | **98** |
 
+### 5.3 W2（146 条）
+
+| 范围 | 条数 | fixed | fixed-by-wave | obsolete | accepted |
+|---|---:|---:|---:|---:|---:|
+| 源码轮 S1 | 9 | 0 | 0 | 0 | 9 |
+| 源码轮 S2 | 18 | 0 | 0 | 0 | 18 |
+| 源码轮 S3 | 18 | 0 | 0 | 0 | 18 |
+| 源码轮 S4 | 17 | 0 | 0 | 0 | 17 |
+| 源码轮 S5 | 13 | 0 | 0 | 0 | 13 |
+| **源码小计** | **75** | **0** | **0** | **0** | **75** |
+| 测试轮 S1 | 19 | 0 | 0 | 0 | 19 |
+| 测试轮 S2 | 15 | 0 | 0 | 0 | 15 |
+| 测试轮 S3 | 7 | 0 | 0 | 0 | 7 |
+| 测试轮 S4 | 14 | 0 | 0 | 0 | 14 |
+| 测试轮 S5 | 16 | 0 | 0 | 0 | 16 |
+| **测试小计** | **71** | **0** | **0** | **0** | **71** |
+| **合计** | **146** | **0** | **0** | **0** | **146** |
+
+### 5.4 W4（119 条）
+
+| 范围 | 条数 | fixed | fixed-by-wave | obsolete | accepted |
+|---|---:|---:|---:|---:|---:|
+| 源码轮 S1 | 26 | 1 | 1 | 0 | 24 |
+| 源码轮 S2 | 6 | 2 | 0 | 0 | 4 |
+| 源码轮 S3 | 10 | 0 | 0 | 0 | 10 |
+| 源码轮 S4 | 19 | 1 | 0 | 0 | 18 |
+| 源码轮 S5 | 13 | 0 | 0 | 1 | 12 |
+| **源码小计** | **74** | **4** | **1** | **1** | **68** |
+| 测试轮 S1 | 10 | 0 | 1 | 0 | 9 |
+| 测试轮 S2 | 12 | 0 | 0 | 0 | 12 |
+| 测试轮 S3 | 10 | 0 | 0 | 0 | 10 |
+| 测试轮 S4 | 8 | 0 | 0 | 0 | 8 |
+| 测试轮 S5 | 5 | 0 | 0 | 0 | 5 |
+| **测试小计** | **45** | **0** | **1** | **0** | **44** |
+| **合计** | **119** | **4** | **2** | **1** | **112** |
+
+### 5.5 W5（135 条）
+
+| 范围 | 条数 | fixed | fixed-by-wave | obsolete | accepted |
+|---|---:|---:|---:|---:|---:|
+| 源码轮 S1 | 10 | 1 | 0 | 0 | 9 |
+| 源码轮 S2 | 11 | 1 | 0 | 0 | 10 |
+| 源码轮 S3 | 9 | 0 | 0 | 0 | 9 |
+| 源码轮 S4 | 8 | 0 | 0 | 0 | 8 |
+| 源码轮 S5 | 13 | 0 | 0 | 0 | 13 |
+| 源码轮 S6 | 11 | 0 | 0 | 0 | 11 |
+| 源码轮 S7 | 11 | 0 | 0 | 0 | 11 |
+| **源码小计** | **73** | **2** | **0** | **0** | **71** |
+| 测试轮 U1 | 3 | 0 | 0 | 0 | 3 |
+| 测试轮 U2 | 8 | 0 | 0 | 0 | 8 |
+| 测试轮 U3 | 6 | 0 | 0 | 0 | 6 |
+| 测试轮 U4 | 11 | 0 | 0 | 0 | 11 |
+| 测试轮 U5 | 8 | 0 | 0 | 0 | 8 |
+| 测试轮 U6 | 8 | 0 | 0 | 0 | 8 |
+| 测试轮 U7 | 18 | 0 | 0 | 0 | 18 |
+| **测试小计** | **62** | **0** | **0** | **0** | **62** |
+| **合计** | **135** | **2** | **0** | **0** | **133** |
+
+### 5.6 W6（69 条）
+
+| 槽 | 条数 | fixed | fixed-by-wave | obsolete | accepted |
+|---|---:|---:|---:|---:|---:|
+| S1（组） | 8 | 0 | 0 | 0 | 8 |
+| S2（组） | 6 | 0 | 0 | 0 | 6 |
+| S3（组） | 8 | 0 | 0 | 0 | 8 |
+| S4（具名 6） | 6 | 0 | 0 | 2 | 4 |
+| S5（具名 4） | 4 | 2 | 0 | 0 | 2 |
+| S6（具名 11） | 11 | 6 | 0 | 0 | 5 |
+| S7（具名 5） | 5 | 0 | 0 | 0 | 5 |
+| S8（组） | 6 | 0 | 0 | 0 | 6 |
+| S9（具名 2） | 2 | 2 | 0 | 0 | 0 |
+| S10（具名 5） | 5 | 1 | 0 | 0 | 4 |
+| S11（组） | 5 | 0 | 0 | 0 | 5 |
+| S12（具名 3） | 3 | 1 | 0 | 0 | 2 |
+| **合计** | **69** | **12** | **0** | **2** | **55** |
+
 ## 6. 统计校验
 
 | 项 | 数值 |
 |---|---:|
 | 计划 P3 总量 | 644 |
-| 已回源 | 175 |
-| fixed | 34 |
-| fixed-by-wave | 4 |
-| obsolete | 0 |
-| accepted | 137 |
+| 已回源 | 644 |
+| fixed | 52 |
+| fixed-by-wave | 6 |
+| obsolete | 3 |
+| accepted | 583 |
 | deferred | 0 |
-| 工具链修复记录 | REG-001 1 条（不计入 644，fixed-by-wave） |
+
+核对：`52 + 6 + 3 + 583 + 0 = 644`，与计划总量和 §1 合计一致。
+
+按批次分布（与 §5 合计逐批一致）：
+
+| 批次 | 范围 | 条数 | fixed | fixed-by-wave | obsolete | accepted |
+|---|---|---:|---:|---:|---:|---:|
+| 批次 1 | W1 | 69 | 28 | 2 | 0 | 39 |
+| 批次 3（补源） | W2 | 146 | 0 | 0 | 0 | 146 |
+| 批次 2 | W3 | 106 | 6 | 2 | 0 | 98 |
+| 批次 3 | W4 | 119 | 4 | 2 | 1 | 112 |
+| 批次 3 | W5 | 135 | 2 | 0 | 0 | 133 |
+| 批次 3 | W6 | 69 | 12 | 0 | 2 | 55 |
+| **合计** | | **644** | **52** | **6** | **3** | **583** |
+
+工具链修复记录：REG-001 1 条（不计入 644，fixed-by-wave）。

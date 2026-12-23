@@ -1,10 +1,11 @@
 /**
- * 上游数据通道的模型可见身份：`patent_search` 与 `patent_metadata` 都从 Google Patents
- * 的 nuo 引擎取数。
+ * 上游数据通道的模型可见身份：`patent_search`、`patent_metadata` 与
+ * `patent_legal_status` 走 Google Patents（nuo 引擎）并以 CNIPR 为第二通道；
+ * `patent_pdf_download` 在 Google Patents 交不出有效 PDF 时以 PatSnap 兜底。
  *
  * 检索报告要写明「每个事实用的通道、失败与覆盖范围」，这份事实必须能从工具调用记录
  * 回溯。只靠命中的 URL 反推通道，报告作者分不出「换了通道」与「同一通道重试」；因此
- * 两条工具的成功结果与失败消息都点名同一个常量，通道身份与失败文案只有这一处归属。
+ * 各工具的成功结果与失败消息都点名同一个常量，通道身份与失败文案只有这一处归属。
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/upstream-channel
  */
 

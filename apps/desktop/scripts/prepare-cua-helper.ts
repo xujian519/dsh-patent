@@ -37,6 +37,26 @@ export function planCuaHelper(input: {
   return input.development ? { kind: 'development' } : { kind: 'unavailable' }
 }
 
+/** Manifest fields that decide whether the packed dsh includes the macOS Computer Use provider. */
+export interface CuaHelperManifests {
+  readonly webApp?: {
+    readonly optionalDependencies?: Record<string, string>
+    readonly dependencies?: Record<string, string>
+  }
+  readonly cli?: { readonly dependencies?: Record<string, string> }
+}
+
+/**
+ * Decide whether the packed dsh includes the macOS Computer Use provider.
+ * @param manifests - Parsed web-app and CLI package manifests from the checkout.
+ * @returns True when web-app carries the macOS provider or the legacy CLI bundle dependency remains.
+ */
+export function shipsMacOSCuaHelper(manifests: CuaHelperManifests): boolean {
+  return manifests.webApp?.optionalDependencies?.['@deepseek-ai/dsh-cua-macos'] !== undefined
+    || manifests.webApp?.dependencies?.['@deepseek-ai/dsh-cua-macos'] !== undefined
+    || manifests.cli?.dependencies?.['@deepseek-ai/dsh-cua-bundle'] !== undefined
+}
+
 async function installedExecutable(directory: string): Promise<string | undefined> {
   for (const variant of ['release', 'dev'] as const) {
     try { return await nativeExecutablePath(directory, variant) }
@@ -60,12 +80,16 @@ async function main(): Promise<void> {
   const root = resolve(import.meta.dirname, '../../..')
   const packageRoot = join(root, 'packages/computer-use/cua-macos')
   const directory = join(packageRoot, 'native', 'bin', `darwin-${arch}`)
+  const webApp = JSON.parse(readFileSync(join(root, 'packages/bundle/web-app/package.json'), 'utf8')) as {
+    optionalDependencies?: Record<string, string>
+    dependencies?: Record<string, string>
+  }
   const cli = JSON.parse(readFileSync(join(root, 'apps/cli/package.json'), 'utf8')) as {
     dependencies?: Record<string, string>
   }
   const plan = planCuaHelper({
     platform: (process.env.DSH_DESKTOP_TARGET_PLATFORM ?? process.platform) as NodeJS.Platform,
-    shipsCuaBundle: cli.dependencies?.['@deepseek-ai/dsh-cua-bundle'] !== undefined,
+    shipsCuaBundle: shipsMacOSCuaHelper({ webApp, cli }),
     receiptPresent: existsSync(join(directory, 'current.json')),
     officialPayloadPresent: existsSync(join(packageRoot, CUA_MANIFEST)) && existsSync(join(directory, 'current.json')),
     development: values.development ?? false,

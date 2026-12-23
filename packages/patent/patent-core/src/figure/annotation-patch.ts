@@ -37,7 +37,7 @@ export type AnnotationSpace = {
   }
   /** 表面缩放（1 表示按 `meet` 适配；只允许正数）。 */
   readonly zoom?: number
-  /** 表面平移（像素）；缺省居中。 */
+  /** 旋转前 viewBox 内容原点在 surface 的像素偏移；缺省按 surface 居中。 */
   readonly panPx?: { readonly x: number; readonly y: number }
   /** 表面旋转（度，顺时针）；缺省 0，只接受 90 的整数倍。 */
   readonly rotationDeg?: number

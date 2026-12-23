@@ -154,7 +154,8 @@ export function createArtifactCollector(options: ArtifactCollectorOptions): Arti
  * 答复链收口：把本轮的权项与策略写成下一轮可引用的 `oa_previous_*` 制品。
  *
  * 有 `claims_draft`（撰写链产出）时以它为准；答复链没有独立权项阶段时，
- * `claims` 就是本轮在案权项。策略按可读报告、结构化表、已注入的上一轮策略
+ * `claims` 就是本轮在案权项。策略按 `claim_strategy`（结构化表）、
+ * `claim_strategy_report`（可读报告）、`previous_claim_strategy`（已注入的上一轮策略）
  * 依次回退。空值不落盘。
  * @param options - 案件目录与 run 身份。
  * @param state - 最后一个阶段的合并执行态。

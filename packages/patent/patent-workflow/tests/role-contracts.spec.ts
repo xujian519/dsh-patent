@@ -30,7 +30,8 @@ describe('defaultRoleContracts', () => {
       expect(STANCES).toContain(role.stance)
       expect(role.name || null).toBeTruthy()
       expect(role.workers.length).toBeGreaterThan(0)
-      expect(Array.isArray(role.forbiddenActions)).toBe(true)
+      expect(role.forbiddenActions.length).toBeGreaterThan(0)
+      expect(role.forbiddenActions.every(action => action.trim().length > 0)).toBe(true)
     }
   })
 

@@ -118,6 +118,15 @@ describe('PatentWorkflow service', () => {
       const approved = ctx.patentWorkflow.approve('case-3')
       expect(approved.state).toBe('executing')
       expect(approved.approvalOutcome).toBe('allowed-once')
+
+      const rejectAgent = makeAgent('plantask-oob-reject')
+      const pendingReject = await ctx.patentWorkflow.runPlantask(rejectAgent, 'case-4', ['步骤A'], { autoApprove: false })
+      expect(pendingReject.state).toBe('awaiting_approval')
+
+      const rejected = ctx.patentWorkflow.reject('case-4', '补证')
+      expect(rejected.state).toBe('replanning')
+      expect(rejected.approvalOutcome).toBe('rejected')
+      expect(rejected.feedback).toBe('补证')
     } finally {
       await ctx.fiber.dispose()
     }

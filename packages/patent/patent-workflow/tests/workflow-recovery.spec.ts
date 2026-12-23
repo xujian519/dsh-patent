@@ -6,6 +6,7 @@
 // 2. 重复调用——同一 runId 的两次完成运行写入逐字相同的记录，不追加、不累积阶段；
 // 3. HITL 在执行点生效——放行只作用于点名的门、拒绝后后续阶段不执行、相邻门逐个
 //    取决策、放行名单拼错时运行前拒绝而不是静默忽略。
+// 取消区别于暂停：取消不是恢复协议的输入，恢复只覆盖审批门暂停（有意限制）。
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

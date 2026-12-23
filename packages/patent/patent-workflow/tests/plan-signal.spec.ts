@@ -20,9 +20,33 @@ it('覆盖表穷尽，且只把新颖性/创造性映射到分析阶段', () => 
   expect(table['novelty']).toEqual({ analyzedBy: 'novelty' })
   expect(table['inventiveness']).toEqual({ analyzedBy: 'inventiveness' })
   expect(table['claim-clarity']).toEqual({ handledBy: 'draft' })
-  expect(Object.keys(table)).toHaveLength(12)
-  expect(Object.keys(coverageForProgram('reexamination'))).toHaveLength(6)
-  expect(Object.keys(coverageForProgram('design'))).toHaveLength(3)
+  expect(Object.keys(table).sort()).toEqual([
+    'amendment',
+    'claim-clarity',
+    'disclosure',
+    'divisional-amendment',
+    'double-patenting',
+    'inventiveness',
+    'necessary-features',
+    'novelty',
+    'subject-matter-art2',
+    'subject-matter-art25',
+    'subject-matter-art5',
+    'utility',
+  ])
+  expect(Object.keys(coverageForProgram('reexamination')).sort()).toEqual([
+    'amendment',
+    'claim-clarity',
+    'disclosure',
+    'inventiveness',
+    'novelty',
+    'utility-model-subject-matter',
+  ])
+  expect(Object.keys(coverageForProgram('design')).sort()).toEqual([
+    'conflicting-application',
+    'not-prior-design',
+    'prior-right-conflict',
+  ])
 })
 
 it('从无效请求书识别新颖性信号', () => {

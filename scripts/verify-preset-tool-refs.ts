@@ -119,9 +119,6 @@ const EXEMPT_REFERENCES: ReadonlyMap<string, string> = new Map([
   ['patent_reexamination_v1', 'workflow manifest id'],
   ['patent_infringement_v1', 'workflow manifest id'],
   ['patent_filing_review_v1', 'workflow manifest id'],
-  ['pfie_relation_review', 'patent-tools opt-in PFIE sidecar tool enabled by the shipped patent preset'],
-  ['pfie_core_summary', 'patent-tools opt-in PFIE sidecar tool enabled by the shipped patent preset'],
-  ['pfie_explore', 'patent-tools opt-in PFIE sidecar tool enabled by the shipped patent preset'],
   ['output_path', 'render_doc_template parameter'],
   ['upsert_shot', 'video_project action value'],
   ['keyframe_path', 'video_project shot field'],
@@ -263,6 +260,48 @@ const CONFIG_TOOL_SWITCHES: ReadonlyMap<string, readonly ConfigToolSwitch[]> = n
     { key: 'fetch', tool: 'web_fetch' },
   ]],
 ])
+
+/** One opt-in tool whose registration is decided by a package's own config switch. */
+export interface ConfigGatedToolReference {
+  /** Package that registers the tool while the switch is true. */
+  readonly package: string
+  /** Config key that turns the tool's registration on. */
+  readonly configKey: string
+}
+
+/**
+ * Opt-in tool references that resolve only when this preset's row for the
+ * package sets the named config switch to true. They stay out of the generated
+ * tool catalog (booted with default config), so the reference check verifies
+ * the preset's switch instead of exempting the names for every preset.
+ */
+const CONFIG_GATED_REFERENCES: ReadonlyMap<string, ConfigGatedToolReference> = new Map([
+  ['pfie_relation_review', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieRelationReviewEnabled' }],
+  ['pfie_core_summary', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieCoreSummaryEnabled' }],
+  ['pfie_explore', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieExplorationEnabled' }],
+])
+
+/**
+ * Whether one preset's config-gated tool reference is registered.
+ * @param presetSource - the preset YAML text.
+ * @param name - the backticked tool reference name.
+ * @param gated - the config-gated tool map.
+ * @returns true when a non-disabled row of the package sets the switch to true.
+ */
+export function configGatedReferenceEnabled(
+  presetSource: string,
+  name: string,
+  gated: ReadonlyMap<string, ConfigGatedToolReference> = CONFIG_GATED_REFERENCES,
+): boolean {
+  const spec = gated.get(name)
+  if (spec === undefined) return false
+  return presetRowRecords(presetSource).some((record) => {
+    if (record.name !== spec.package) return false
+    const config = record.config
+    if (typeof config !== 'object' || config === null) return false
+    return (config as Record<string, unknown>)[spec.configKey] === true
+  })
+}
 
 /**
  * The cataloged tools one plugin entry's own config turns off.
@@ -694,6 +733,7 @@ export function findToolRefViolations(
   catalogSource: string,
   corpus: readonly PresetCorpus[],
   exemptReferences: ReadonlyMap<string, string> = EXEMPT_REFERENCES,
+  configGatedReferences: ReadonlyMap<string, ConfigGatedToolReference> = CONFIG_GATED_REFERENCES,
 ): string[] {
   const catalog = parseToolCatalog(catalogSource)
   if (catalog.size === 0) throw new Error('verify-preset-tool-refs: the tool catalog carries no package rows')
@@ -707,6 +747,7 @@ export function findToolRefViolations(
         // manifest a member verifies. Manifests own that vocabulary, so the set is
         // derived rather than exempted name by name.
         if (isStageId(reference.name)) continue
+        if (configGatedReferenceEnabled(entry.presetFile.source, reference.name, configGatedReferences)) continue
         violations.push(
           `${file.path}:${String(reference.line)}: \`${reference.name}\` is not a tool preset ${entry.preset} mounts`,
         )

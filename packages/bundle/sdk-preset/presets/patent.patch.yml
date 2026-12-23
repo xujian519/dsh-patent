@@ -323,9 +323,9 @@
                   # 撰写链新增 figure_consistency 后为 30 阶段；仓库默认预算仍是 29
                   # （成本哨兵），专利部署显式放宽到 32，留 2 个阶段的余量。
                   workflowStageBudget: 32
-                  # PFIE 旁路试点：关系审查、核心摘要与探索候选三件按需工具在本预设在受控
-                  # 试点中默认注册；只读或产出待发明人确认的候选，不写事实层、不进入默认
-                  # 披露工作流。仓库默认值仍为 false，其他部署不配置时工具面不变。
+                  # PFIE 旁路试点：关系审查、核心摘要与探索候选三件按需工具在本预设的
+                  # 受控试点中默认注册；只读或产出待发明人确认的候选，不写事实层、不进入
+                  # 默认披露工作流。仓库默认值仍为 false，其他部署不配置时工具面不变。
                   pfieRelationReviewEnabled: true
                   pfieCoreSummaryEnabled: true
                   pfieExplorationEnabled: true

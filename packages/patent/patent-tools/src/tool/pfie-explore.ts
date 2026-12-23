@@ -38,7 +38,7 @@ export type PfieExploreToolOutput = {
 export function createPfieExploreTool(deps: PfieExploreToolDeps = {}): ToolDefinition {
   return defineTool({
     name: 'pfie_explore',
-    description: '围绕一个选定 PFIE 节点执行 clarify、decompose、evaluate 或 extend，产生 pending-inventor-confirmation 候选。候选按程序分配 id，与 pfe_triples、权利要求策略和说明书隔离；该工具在试点门槛通过前由部署配置保持关闭。',
+    description: '围绕一个选定 PFIE 节点执行 clarify、decompose、evaluate 或 extend，产生 pending-inventor-confirmation 候选。候选按程序分配 id，与 pfe_triples、权利要求策略和说明书隔离。',
     parameters: {
       text: { type: 'string', required: true, description: '技术交底书或技术方案原文。' },
       pfe_triples: { type: 'array', required: true, items: { type: 'json' }, description: '当前 PFIE 条目数组。' },

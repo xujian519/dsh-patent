@@ -402,6 +402,30 @@ describe('tools/post-execute output gate', () => {
     expect(recordValidation).toHaveBeenCalledTimes(1)
   })
 
+  it('blocks a managed rule_check when the managed gate port disappears before recording', async () => {
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    const removePort = ctx.provide('patentRuleManagedGate', {
+      isManagedExecution: async () => true,
+      recordValidation: vi.fn(async () => {}),
+    })
+    ctx.tools.register(defineTool({
+      name: 'rule_check',
+      description: 'rule_check',
+      parameters: { text: { type: 'string' } },
+      output: {
+        schema: { type: 'json' },
+        render: () => [{ type: 'text', text: 'rule_check result' }],
+      },
+      execute: async () => {
+        removePort()
+        return { blocked: false, evaluated: [] }
+      },
+    }))
+    const result = await executeToolFixture(ctx, exec('rule_check', { text: '正文' }))
+    expect(result.isError).toBe(true)
+    expect(result.error?.message).toContain('受管交付门禁端口未提供')
+  })
+
   it('blocks a managed gate check when recording its validation fails', async () => {
     const failures = [
       {

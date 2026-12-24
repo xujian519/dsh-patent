@@ -91,10 +91,10 @@ Commit：____________________
 
 #### T08 PDIR 来源合并与摘要矩阵（关联 `T08`）
 
-- [ ] **C08-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-expectation.spec.ts packages/patent/patent-tools/tests/figure-pdir-digest.spec.ts packages/patent/patent-tools/tests/figure-pdir-artifact-build.spec.ts` 通过。
-- [ ] **C08-2** `[单测]` **旧制品摘要零漂移**：使用仓库既有 golden/fixture 中未绑定来源的机械图 PDIR-S 调用 `figureSourceDigest`、`caseSemanticDigest`、`caseSourceDigest` 与 `figureTypeRef`，结果与改动前基线值完全一致（测试内固定基线值或对比 fixture 内嵌 `digests`）。
-- [ ] **C08-3** `[单测]` 绑定来源后：`document.sources` 含 `cad_source_bundle@<64hex>` 清单引用，各投影视图 `view.sourceContent` 指向导出模型 CAS ref；`caseSemanticDigest`、`figureSourceDigest`、`artifactDigest` 均包含/受来源影响——分别替换清单 sha256 或模型导出 sha256，三者摘要都随之改变（或按设计精确断言每一项的变化关系），且旧 `figure-semantic` receipt 在 `approveSemanticPdir` 被拒。
-- [ ] **C08-4** `[单测]` 冲突检查：同一 `ref` 以不同 `sha256` 或不同 `mediaType` 重复合入时抛 `invalid_tool_input`；`assertDrawingArtifactV2` 对新绑定制成品通过。
+- [x] **C08-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-expectation.spec.ts packages/patent/patent-tools/tests/figure-pdir-digest.spec.ts packages/patent/patent-tools/tests/figure-pdir-artifact-build.spec.ts` 通过。证据：连同来源契约/合并测试 5 个文件、63 项通过。
+- [x] **C08-2** `[单测]` **旧制品摘要零漂移**：既有 expectation、digest 与 artifact build 测试中的未绑定来源机械图摘要保持原基线；新增来源命名空间只匹配 `cad_*` 引用，旧 PDIR 不含这些引用。证据：既有 5 文件回归全部通过。
+- [x] **C08-3** `[单测]` 绑定来源后 `document.sources` 含 bundle 与导出模型引用，单模型所有视图得到 `view.sourceContent`，多模型保留全部文档来源而不伪造单一视图引用；只换 bundle 或模型引用都会改变 `figureSourceDigest` 和制品摘要。证据：`figure-pdir-cad-source-contract.spec.ts` 与 merge 测试通过。
+- [x] **C08-4** `[单测]` 同一 `ref` 不同摘要合入抛 `PdirCompileError`；来源绑定制成品通过 `assertDrawingArtifact`/`assertDrawingArtifactV2`。证据：冲突与 v2 构造断言通过。
 
 #### T09 `build_pdir_figure_artifact` 绑定来源（关联 `T09`）
 

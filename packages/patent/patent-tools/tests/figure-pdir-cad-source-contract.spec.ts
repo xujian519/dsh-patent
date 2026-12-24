@@ -271,8 +271,7 @@ describe('CAD source PDIR contract baseline', () => {
       expect(bundleMatrix.caseSemantic).not.toBe(bareMatrix.caseSemantic)
       expect(bundleMatrix.caseSource).not.toBe(bareMatrix.caseSource)
       expect(bundleMatrix.artifact).not.toBe(bareMatrix.artifact)
-      // 现状：清单只进入 document.sources 时，单图收集器尚不按 cad_* 命名空间收集。
-      expect(bundleMatrix.figureSource).toBe(bareMatrix.figureSource)
+      expect(bundleMatrix.figureSource).not.toBe(bareMatrix.figureSource)
 
       expect(fullMatrix.caseSemantic).not.toBe(bundleMatrix.caseSemantic)
       expect(fullMatrix.figureSource).not.toBe(bundleMatrix.figureSource)
@@ -299,7 +298,7 @@ describe('CAD source PDIR contract baseline', () => {
     },
   )
 
-  it('records that a bundle-only change does not yet change figureSourceDigest', () => {
+  it('changes figureSourceDigest when only the CAD bundle changes', () => {
     const bare = mechanicalPdir('mechanical.structure')
     const first = matrix(withSources(bare, [BUNDLE]))
     const second = matrix(withSources(bare, [OTHER_BUNDLE]))
@@ -307,8 +306,7 @@ describe('CAD source PDIR contract baseline', () => {
     expect(second.caseSemantic).not.toBe(first.caseSemantic)
     expect(second.caseSource).not.toBe(first.caseSource)
     expect(second.artifact).not.toBe(first.artifact)
-    // 现状也是 T08 的待改目标：清单变化必须同时影响单图来源摘要。
-    expect(second.figureSource).toBe(first.figureSource)
+    expect(second.figureSource).not.toBe(first.figureSource)
   })
 
   it('changes figureSourceDigest when the view model reference changes', () => {

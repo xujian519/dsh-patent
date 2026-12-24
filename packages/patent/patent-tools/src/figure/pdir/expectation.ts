@@ -32,6 +32,11 @@ import { addSourceRef, componentIndex, PdirCompileError, relationIndex } from '.
 
 /** 期望清单评估事项的稳定检查标识。 */
 const EXPECTATION_CHECK = 'expectation'
+const CAD_SOURCE_NAMESPACE = new RegExp(
+  '^cad_(source_bundle|component_registry|binding_table|mapping_resolution|state_manifest|admission_waiver)'
+  + '@[0-9a-f]{64}$',
+  'u',
+)
 
 /** 使期望提取不完整的问题类别；`not-assessed` 属于证据状态，不影响结构完整性。 */
 const STRUCTURAL_ISSUES: ReadonlySet<PdirIssue['code']> = new Set([
@@ -284,6 +289,10 @@ function collectFigureSources(figure: PdirFigure, document: PdirDocument): reado
   const modelPaths = new Set(figureModelPaths(figure))
   for (const source of document.sources) {
     if (modelPaths.has(source.ref)) add(source)
+    // CAD 清单和后续登记/映射/状态引用进入单图来源摘要；无来源旧图不含这些命名空间。
+    if (CAD_SOURCE_NAMESPACE.test(source.ref)) {
+      add(source)
+    }
   }
   return [...sources.values()].sort((left, right) => left.ref.localeCompare(right.ref, 'en'))
 }

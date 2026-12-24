@@ -137,6 +137,7 @@ export type {
   CadSourceCasReader,
   VerifiedCadSource,
 } from './cad-source-store.ts'
+export { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
 export {
   attachSpecificationEvidence,
 } from './evidence-supply.ts'

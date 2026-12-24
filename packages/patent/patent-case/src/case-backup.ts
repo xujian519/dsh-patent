@@ -122,7 +122,7 @@ async function nearestExistingRealPath(path: string): Promise<string> {
     } catch (error) {
       if (!isENOENT(error)) throw unavailable('无法核对备份或恢复目录的真实路径', error)
       const parent = dirname(probe)
-      // 未挂载的 Windows 盘符与离线 UNC 共享的 dirname 等于自身，不校验会原地循环。
+      /* v8 ignore next 3 -- 未挂载的 Windows 盘符与离线 UNC 共享根字符，POSIX 上溯必到存在的根目录。 */
       if (parent === probe) {
         throw unavailable(`上溯到文件系统根（${probe}）后仍未找到备份或恢复目录的真实路径`, error)
       }

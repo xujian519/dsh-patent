@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import PatentCase from '../src/index.ts'
 import { createCaseHostWriter } from '../src/host.ts'
@@ -22,6 +22,15 @@ async function service(deviceRoot: string, workspaces: readonly string[]): Promi
   contexts.push(context)
   await context.plugin(PatentCase, { deviceRoot, workspaces: [...workspaces] })
   return context
+}
+
+async function distinctSpelling(workspace: string): Promise<string> {
+  if (process.platform === 'win32') return join(dirname(workspace), basename(workspace).toUpperCase())
+  const aliasParent = await mkdtemp(join(tmpdir(), 'dsh-case-mode-legacy-alias-'))
+  roots.push(aliasParent)
+  const alias = join(aliasParent, 'alias')
+  await symlink(workspace, alias)
+  return alias
 }
 
 describe('workspace case mode', () => {
@@ -100,18 +109,62 @@ describe('workspace case mode', () => {
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-legacy-workspace-'))
     const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-legacy-device-'))
     roots.push(workspace, deviceRoot)
+    const lookupPath = await distinctSpelling(workspace)
     const context = await service(deviceRoot, [workspace])
     const modeDir = join(deviceRoot, 'bindings', 'workspace-modes')
     await mkdir(modeDir, { recursive: true })
-    const legacyPath = join(modeDir, `${createHash('sha256').update(resolve(workspace)).digest('hex')}.json`)
-    await writeFile(legacyPath, JSON.stringify({ schemaVersion: 1, workspaceRoot: resolve(workspace), mode: 'managed-local' }))
-
-    await expect(context.patentCase.readWorkspaceMode(workspace)).resolves.toBe('managed-local')
+    const canonical = resolveWorkspaceRoot(workspace)
     const identityPath = join(
       modeDir,
-      `${createHash('sha256').update(resolveWorkspaceRoot(workspace)).digest('hex')}.json`,
+      `${createHash('sha256').update(workspaceIdentityKey(canonical)).digest('hex')}.json`,
     )
-    await expect(readFile(identityPath, 'utf8')).resolves.toContain(resolveWorkspaceRoot(workspace))
+    const legacyPath = join(modeDir, `${createHash('sha256').update(resolve(lookupPath)).digest('hex')}.json`)
+    expect(legacyPath).not.toBe(identityPath)
+    await writeFile(legacyPath, JSON.stringify({ schemaVersion: 1, workspaceRoot: lookupPath, mode: 'managed-local' }))
+
+    await expect(context.patentCase.readWorkspaceMode(lookupPath)).resolves.toBe('managed-local')
+    await expect(readFile(identityPath, 'utf8')).resolves.toContain(canonical)
+    await expect(readFile(legacyPath, 'utf8')).resolves.toContain(lookupPath)
+
+    if (process.platform !== 'win32') {
+      const blockedDeviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-legacy-blocked-device-'))
+      roots.push(blockedDeviceRoot)
+      const blockedContext = await service(blockedDeviceRoot, [workspace])
+      const blockedModeDir = join(blockedDeviceRoot, 'bindings', 'workspace-modes')
+      await mkdir(blockedModeDir, { recursive: true })
+      const blockedIdentityPath = join(
+        blockedModeDir,
+        `${createHash('sha256').update(workspaceIdentityKey(canonical)).digest('hex')}.json`,
+      )
+      const blockedLegacyPath = join(
+        blockedModeDir,
+        `${createHash('sha256').update(resolve(lookupPath)).digest('hex')}.json`,
+      )
+      await writeFile(blockedLegacyPath, JSON.stringify({ schemaVersion: 1, workspaceRoot: lookupPath, mode: 'managed-local' }))
+      await symlink(join(blockedDeviceRoot, 'missing-mode-target'), blockedIdentityPath)
+
+      await expect(blockedContext.patentCase.readWorkspaceMode(lookupPath)).resolves.toBe('managed-local')
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('fails closed when an unreadable existing mode path blocks publication verification', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-dangling-workspace-'))
+    const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-dangling-device-'))
+    roots.push(workspace, deviceRoot)
+    const context = await service(deviceRoot, [workspace])
+    const modeDir = join(deviceRoot, 'bindings', 'workspace-modes')
+    await mkdir(modeDir, { recursive: true })
+    const identityPath = join(
+      modeDir,
+      `${createHash('sha256').update(workspaceIdentityKey(resolveWorkspaceRoot(workspace))).digest('hex')}.json`,
+    )
+    await symlink(join(deviceRoot, 'missing-mode-target'), identityPath)
+
+    await expect(context.patentCase.activateManagedLocalWorkspace(workspace))
+      .rejects.toMatchObject({
+        code: 'OPERATION_OUTCOME_UNKNOWN',
+        message: '无法读取已发布的案件工作目录模式',
+      })
   })
 
   it('does not let an unconfigured workspace enter or read managed mode', async () => {

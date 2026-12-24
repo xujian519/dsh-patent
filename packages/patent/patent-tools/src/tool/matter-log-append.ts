@@ -777,10 +777,10 @@ const OUTSIDE_IDENTITY_PREFIX = 'outside:'
 function normalizeLexicalCasePath(
   rawPath: string,
   platform: NodeJS.Platform,
-  foldSeparators: boolean,
 ): NormalizedCasePath {
   const trimmed = rawPath.trim()
-  const value = foldSeparators || platform === 'win32' ? trimmed.replace(/\\/gu, '/') : trimmed
+  const value = trimmed.replace(/\\/gu, '/')
+  /* v8 ignore next -- 调用方只传入非空路径：matterLogDefects 已过滤空值与占位符，loggedPaths 只收含分隔符的 token。 */
   if (value.length === 0) return { display: trimmed, identity: '.', inside: true }
   const absolute = value.startsWith('/') || /^[A-Za-z]:\//u.test(value) || value.startsWith('//')
   const segments: string[] = []
@@ -841,7 +841,7 @@ function normalizeCasePath(
   foldSeparators: boolean,
 ): NormalizedCasePath {
   return context.caseDir === undefined
-    ? normalizeLexicalCasePath(rawPath, context.platform, foldSeparators)
+    ? normalizeLexicalCasePath(rawPath, context.platform)
     : normalizeCaseAwarePath(rawPath, context.caseDir, context.platform, foldSeparators)
 }
 

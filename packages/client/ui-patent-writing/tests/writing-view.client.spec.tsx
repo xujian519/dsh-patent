@@ -866,11 +866,10 @@ describe('WritingView', () => {
 
   it('stages rename candidates, dismisses candidates, and reports recovery-clear failures', async () => {
     const api = makeApi()
+    const refreshedList = deferred<WritingApiResult<readonly WritingDocumentInfo[]>>()
     api.listDocuments
       .mockResolvedValueOnce(ok<readonly WritingDocumentInfo[]>([documentInfo()]))
-      .mockResolvedValue(ok<readonly WritingDocumentInfo[]>([
-        { ...documentInfo(), relativePath: '04-撰写/新名称.md' },
-      ]))
+      .mockReturnValueOnce(refreshedList.promise)
     renderView(api)
     expect(await screen.findByText('说明书正文')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '编辑文稿' }))
@@ -904,6 +903,12 @@ describe('WritingView', () => {
     fireEvent.click(await screen.findByRole('button', { name: '确认采纳' }))
     expect(await screen.findByText('文稿内容无法读取，请联系管理员')).toBeTruthy()
     await waitFor(() => { expect(api.listDocuments).toHaveBeenCalledTimes(2) })
+    await act(async () => {
+      refreshedList.resolve(ok<readonly WritingDocumentInfo[]>([
+        { ...documentInfo(), relativePath: '04-撰写/新名称.md' },
+      ]))
+      await refreshedList.promise
+    })
     const refreshed = await screen.findByTitle('04-撰写/新名称.md')
     expect(refreshed.getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByText('说明书正文')).toBeTruthy()

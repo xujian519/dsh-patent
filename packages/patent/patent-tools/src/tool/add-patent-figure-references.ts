@@ -284,11 +284,13 @@ async function assertNewOutputPath(outPath: string, root: string, fileName: stri
     await lstat(outPath)
   } catch (error) {
     if (isENOENT(error)) {
+      /* v8 ignore start -- outPath 已由 resolveOutputPath 限定在输入目录内，输入目录在进入本函数前也通过了根校验；此回调只防并发替换父目录为越界链接。 */
       resolveConfinedPath(outPath, root, '输出文件', message => new PatentToolError(
         'path_not_allowed',
         message,
         { tool: TOOL_NAME },
       ))
+      /* v8 ignore stop */
       return
     }
     throw new PatentToolError('tool_execution_failed', `无法检查输出路径：${fileName}（${errorMessage(error)}）`, { tool: TOOL_NAME })

@@ -1289,6 +1289,109 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
     }
   })
 
+  it('verifies declared image headers and rejects executable or external SVG figures', async () => {
+    const dir = makeTempDir()
+    try {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+      const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0])
+      const gif87 = Buffer.from('GIF87a')
+      const gif89 = Buffer.from('GIF89a')
+      const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')])
+      const svg = Buffer.from([
+        '\uFEFF<?xml version="1.0" encoding="UTF-8"?>',
+        '<!-- 图注 -->',
+        '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+      ].join('\n'))
+      const valid: Array<[string, Buffer, string]> = [
+        ['valid.png', png, 'image/png'],
+        ['valid.jpg', jpeg, 'image/jpeg'],
+        ['valid87.gif', gif87, 'image/gif'],
+        ['valid89.gif', gif89, 'image/gif'],
+        ['valid.webp', webp, 'image/webp'],
+        ['valid.svg', svg, 'image/svg+xml'],
+      ]
+      const invalid: Array<[string, Buffer, string]> = [
+        ['bad.png', Buffer.from([0x89, 0x50, 0x00]), '附图内容与声明格式不符：PNG 文件头无效'],
+        ['bad.jpg', Buffer.from([0xff, 0xd8, 0x00]), '附图内容与声明格式不符：JPEG 文件头无效'],
+        ['bad.gif', Buffer.from('GIF90a'), '附图内容与声明格式不符：GIF 文件头无效'],
+        ['bad-riff.webp', Buffer.concat([Buffer.from('RIFX'), Buffer.alloc(4), Buffer.from('WEBP')]), '附图内容与声明格式不符：WEBP 文件头无效'],
+        ['bad-webp.webp', Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBX')]), '附图内容与声明格式不符：WEBP 文件头无效'],
+        ['root.svg', Buffer.from('<div/>'), '附图内容与声明格式不符：SVG 根元素无效'],
+        ['script.svg', Buffer.from('<svg><script>alert(1)</script></svg>'), 'SVG 附图包含可执行内容'],
+        ['event.svg', Buffer.from('<svg onload="alert(1)"></svg>'), 'SVG 附图包含可执行内容'],
+        ['javascript.svg', Buffer.from('<svg><a href="javascript:alert(1)"></a></svg>'), 'SVG 附图包含可执行内容'],
+        ['foreign.svg', Buffer.from('<svg><foreignObject></foreignObject></svg>'), 'SVG 附图包含可执行内容'],
+        ['external.svg', Buffer.from('<svg><image href="https://example.com/figure.png"/></svg>'), 'SVG 附图引用外部资源'],
+      ]
+      const figureFiles = [...valid, ...invalid].map(([name]) => name)
+      for (const [name, bytes] of [...valid, ...invalid]) writeFileSync(join(dir, name), bytes)
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-image-formats',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles,
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: figureFiles.map((_, index) => `图${String(index + 1)}`) }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      for (const [, bytes, mime] of valid) {
+        expect(html).toContain(`data:${mime};base64,${bytes.toString('base64')}`)
+      }
+      const warnings = result.warnings.join('\n')
+      for (const [name, , message] of invalid) {
+        expect(warnings).toContain(`附图未嵌入：${name}（${message}`)
+      }
+      expect(html.split('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==').length - 1).toBe(invalid.length)
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('reports the first failure when every configured figure root rejects the path', async () => {
+    const dir = makeTempDir()
+    const outside = makeTempDir()
+    try {
+      mkdirSync(join(dir, 'work'))
+      const secret = join(outside, 'secret.png')
+      writeFileSync(secret, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-two-roots',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles: [secret],
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: ['图一'] }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess(), workRoot: 'work' },
+      )
+      const warnings = result.warnings.join('\n')
+      expect(warnings).toContain(`附图未嵌入：${secret}（附图路径 越出工作目录`)
+      expect(readFileSync(result.htmlPath, 'utf8')).not.toContain(secret)
+    } finally {
+      cleanup(dir)
+      cleanup(outside)
+    }
+  })
+
   it('does not stamp an internal-record PDF', async () => {
     const dir = makeTempDir()
     try {

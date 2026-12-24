@@ -9,6 +9,7 @@ import { createCaseHostWriter } from '../src/host.ts'
 import {
   canonicalDigest, canonicalizeJson, contentDigest, type CandidateId, type DecisionId, type Digest, type MatterId, type OperationId, type RequirementId, type ResourceId, type RevisionId } from '../src/protocol.ts'
 import {
+  exportCaseBackup,
   restoreCaseBackup,
   verifyCaseBackup as verifyBackupDirectory,
   writeCaseBackupTree,
@@ -466,6 +467,16 @@ describe('complete case backup and isolated restore', () => {
     const backupRoot = join(support, 'good')
     const exported = await patentCase.exportCasePackage(workspace, matterId, backupRoot)
     const verified = await verifyBackupDirectory(backupRoot)
+    await expect(exportCaseBackup(verified.snapshot, built.packageRoot, ''))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    await expect(exportCaseBackup(verified.snapshot, built.packageRoot, '   '))
+      .rejects.toMatchObject({ code: 'RECORD_INVALID' })
+    if (process.platform !== 'win32') {
+      const packageLink = join(support, 'package-link')
+      await symlink(built.packageRoot, packageLink, 'dir')
+      await expect(exportCaseBackup(verified.snapshot, built.packageRoot, join(packageLink, 'backup')))
+        .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    }
     const collisionRoot = join(support, 'collision')
     await mkdir(collisionRoot)
     const first = verified.snapshot.files[0] as (typeof verified.snapshot.files)[number]

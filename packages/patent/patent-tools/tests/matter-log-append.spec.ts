@@ -275,7 +275,18 @@ describe('matterLogDefects', () => {
     expect(defects('', { artifacts: ['../outside.md'] })).toContain('outside_case_dir')
     expect(defects('', { artifacts: ['../../tmp/outside.md'] })).toContain('outside_case_dir')
     expect(defects('', { artifacts: ['/tmp/outside.md'] })).toContain('outside_case_dir')
+    expect(defects('', { artifacts: ['/'] })).toContain('outside_case_dir')
     expect(defects('', { supersedes: ['../outside.md'] })).toContain('outside_case_dir')
+  })
+
+  it('treats Windows drive paths as outside the case without a case directory', () => {
+    const outside = matterLogDefects(
+      '',
+      request({ artifacts: ['C:\\Outside\\V1.MD'] }),
+      () => true,
+      { platform: 'win32' },
+    ).map(defect => defect.rule)
+    expect(outside).toContain('outside_case_dir')
   })
 
   it('resolves symlink aliases to their physical identity and refuses escaping symlinks', async () => {

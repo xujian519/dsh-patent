@@ -152,7 +152,9 @@ function injectSections(
 }
 
 /** 说明书附图支持的图片扩展名与 MIME 类型。 */
-const SPEC_FIGURE_MIME: Readonly<Record<string, string>> = {
+type SpecFigureMime = 'image/png' | 'image/jpeg' | 'image/svg+xml' | 'image/webp' | 'image/gif'
+
+const SPEC_FIGURE_MIME: Readonly<Record<string, SpecFigureMime>> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -173,7 +175,9 @@ const FIGURE_READ_CHUNK_BYTES = 64 * 1024
 /** 附图未嵌入时使用的安全占位图，避免把原始路径交给 Chrome 再读取。 */
 const SPEC_FIGURE_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
 
-function confineFigurePath(file: string, roots: readonly string[]): { path: string; root: string } {
+type FigureRoots = readonly [string, ...string[]]
+
+function confineFigurePath(file: string, roots: FigureRoots): { path: string; root: string } {
   let firstError: unknown
   for (const root of roots) {
     try {
@@ -183,7 +187,8 @@ function confineFigurePath(file: string, roots: readonly string[]): { path: stri
       if (firstError === undefined) firstError = error
     }
   }
-  throw firstError instanceof Error ? firstError : new DocumentRenderError('附图路径越出允许目录')
+  // roots 类型保证至少一个根目录，循环未返回时首个错误必然已记录。
+  throw firstError
 }
 
 function figureLimitError(size: number, totalBytes: number): DocumentRenderError | undefined {
@@ -252,44 +257,41 @@ function verifySvgFigure(bytes: Uint8Array): void {
   }
 }
 
-function verifyFigureBytes(mime: string, bytes: Uint8Array): void {
-  if (mime === 'image/png') {
-    if (!hasBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
-      throw new DocumentRenderError('附图内容与声明格式不符：PNG 文件头无效')
+function verifyFigureBytes(mime: SpecFigureMime, bytes: Uint8Array): void {
+  switch (mime) {
+    case 'image/png':
+      if (!hasBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+        throw new DocumentRenderError('附图内容与声明格式不符：PNG 文件头无效')
+      }
+      return
+    case 'image/jpeg':
+      if (!hasBytes(bytes, 0, [0xff, 0xd8, 0xff])) {
+        throw new DocumentRenderError('附图内容与声明格式不符：JPEG 文件头无效')
+      }
+      return
+    case 'image/gif': {
+      const header = asciiAt(bytes, 0, 6)
+      if (header !== 'GIF87a' && header !== 'GIF89a') {
+        throw new DocumentRenderError('附图内容与声明格式不符：GIF 文件头无效')
+      }
+      return
     }
-    return
+    case 'image/webp':
+      if (asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 4) !== 'WEBP') {
+        throw new DocumentRenderError('附图内容与声明格式不符：WEBP 文件头无效')
+      }
+      return
+    case 'image/svg+xml':
+      verifySvgFigure(bytes)
+      return
   }
-  if (mime === 'image/jpeg') {
-    if (!hasBytes(bytes, 0, [0xff, 0xd8, 0xff])) {
-      throw new DocumentRenderError('附图内容与声明格式不符：JPEG 文件头无效')
-    }
-    return
-  }
-  if (mime === 'image/gif') {
-    const header = asciiAt(bytes, 0, 6)
-    if (header !== 'GIF87a' && header !== 'GIF89a') {
-      throw new DocumentRenderError('附图内容与声明格式不符：GIF 文件头无效')
-    }
-    return
-  }
-  if (mime === 'image/webp') {
-    if (asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 4) !== 'WEBP') {
-      throw new DocumentRenderError('附图内容与声明格式不符：WEBP 文件头无效')
-    }
-    return
-  }
-  if (mime === 'image/svg+xml') {
-    verifySvgFigure(bytes)
-    return
-  }
-  throw new DocumentRenderError('不支持的附图格式')
 }
 
 async function loadSpecFigure(
   file: string,
-  roots: readonly string[],
+  roots: FigureRoots,
   totalBytes: number,
-): Promise<{ mime: string; bytes: Buffer }> {
+): Promise<{ mime: SpecFigureMime; bytes: Buffer }> {
   const mime = SPEC_FIGURE_MIME[extname(file).toLowerCase()]
   if (mime === undefined) throw new DocumentRenderError('不支持的附图格式')
   const confined = confineFigurePath(file, roots)
@@ -329,7 +331,7 @@ async function loadSpecFigure(
  */
 async function loadSpecFigureSources(
   draft: SpecDraft,
-  roots: readonly string[],
+  roots: FigureRoots,
   warnings: string[],
 ): Promise<string[]> {
   const sources: string[] = []
@@ -360,7 +362,7 @@ async function loadSpecFigureSources(
 async function resolveDraft(
   html: string,
   input: DocumentRenderInput,
-  figureRoots: readonly string[],
+  figureRoots: FigureRoots,
   warnings: string[],
 ): Promise<{ html: string; skippedIds: string[] }> {
   if (input.draft !== undefined) {
@@ -494,7 +496,7 @@ export async function renderPatentDocument(
 
   let html = readTemplateHtml(input.template)
   html = injectBrandCss(html, buildBrandStyle(brand))
-  const figureRoots = options.workRoot === undefined ? [cwd] : [cwd, resolve(cwd, options.workRoot)]
+  const figureRoots: FigureRoots = options.workRoot === undefined ? [cwd] : [cwd, resolve(cwd, options.workRoot)]
   const drafted = await resolveDraft(html, input, figureRoots, warnings)
   html = drafted.html
   if (drafted.skippedIds.length > 0) {

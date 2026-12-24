@@ -193,9 +193,11 @@ test.skipIf(process.platform === 'win32')('restricted PR events defer to manual 
   const step = select.steps.find(s => s.id === 'select')
   if (!step?.run) throw new Error('Missing workflow selection script.')
   expect(step.env?.HEAD_REPOSITORY).toBe('${{ github.event.pull_request.head.repo.full_name }}')
+  expect(step.env?.REPOSITORY_FORK).toBe('${{ github.event.repository.fork }}')
   expect(step.env?.PR_AUTHOR).toBe('${{ github.event.pull_request.user.login }}')
   for (const event of [
     { HEAD_REPOSITORY: 'fork/project' },
+    { REPOSITORY_FORK: 'true' },
     { PR_AUTHOR: 'dependabot[bot]' },
     { GITHUB_ACTOR: 'dependabot[bot]' },
   ]) {

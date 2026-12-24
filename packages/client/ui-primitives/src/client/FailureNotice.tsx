@@ -1,10 +1,9 @@
 /** A recoverable read failure beside the affected controls. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Toast } from './Toast.tsx'
-import { IconWarningOutlineRegular } from './icons/index.tsx'
 import { Button } from './Button.tsx'
 import { RetryLabel } from './RetryLabel.tsx'
-import { IconChevronDownOutlineRegular } from './icons/index.tsx'
+import { IconChevronDownOutlineRegular, IconWarningOutlineRegular } from './icons/index.tsx'
 import css from './FailureNotice.module.css'
 
 /**

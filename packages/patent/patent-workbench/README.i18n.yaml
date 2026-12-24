@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-patent-workbench/use-this-package:
-  en: fbb8ec6708885871
-  zh: a6efd3000a7856be
+  en: db6759056ce40f7a
+  zh: b3a464fa77a0426d
 /deepseek-ai-dsh-patent-workbench/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: 4ed0861911abaf5d
 /deepseek-ai-dsh-patent-workbench/understand-the-implementation/case-reader:
-  en: b5379fb4ac2711b9
-  zh: 11d187912c2ee878
+  en: dfefe037c6b71c8a
+  zh: a434abc3bc9308b4
 /deepseek-ai-dsh-patent-workbench/understand-the-implementation/restricted-revisions:
   en: dd99162885548728
   zh: 1addee62e9d949c5
@@ -42,8 +42,8 @@
   en: ca75c51c89c2c9b0
   zh: de54f3467ef3b9be
 /deepseek-ai-dsh-patent-workbench/known-limitations-and-deferred-work:
-  en: 74d88a2faa7329df
-  zh: 687fec9576c6c9d1
+  en: b26959e09e38f7de
+  zh: ae42319665dd89ab
 /deepseek-ai-dsh-patent-workbench/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: b2ee0fbaa165910d

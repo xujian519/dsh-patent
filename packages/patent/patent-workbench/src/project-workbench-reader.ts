@@ -15,6 +15,8 @@ import {
 } from './managed-case-source.ts'
 import type {
   FigureCoverageMatrixResult,
+  ProjectCadSourceReviewThreadsRequest,
+  ProjectCadSourceReviewThreadsResult,
   FigureVersionReviewResult,
   ProjectCaseSummary,
   ProjectFigureCaseSnapshot,
@@ -261,6 +263,25 @@ export class ManagedWorkbenchProjectReader {
       ...(request.customerFigureNumbers === undefined ? {} : { customerFigureNumbers: request.customerFigureNumbers }),
       ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
       ...(request.geometryFacts === undefined ? {} : { geometryFacts: request.geometryFacts }),
+    }, signal)
+    return { ...result, projectId: request.project.projectId }
+  }
+
+  /**
+   * List read-only CAD review threads for one figure in an explicit project.
+   * @param request - Explicit project, figure and DTO version.
+   * @param signal - Optional cancellation signal.
+   * @returns Project-scoped review threads and figure projections.
+   */
+  async listProjectCadSourceReviewThreads(
+    request: ProjectCadSourceReviewThreadsRequest,
+    signal?: AbortSignal,
+  ): Promise<ProjectCadSourceReviewThreadsResult> {
+    const reader = this.readerFor(request.project)
+    const result = await reader.listCadSourceReviewThreads({
+      version: request.version,
+      caseId: brandString<CaseId>(request.project.matterId),
+      figureId: request.figureId,
     }, signal)
     return { ...result, projectId: request.project.projectId }
   }

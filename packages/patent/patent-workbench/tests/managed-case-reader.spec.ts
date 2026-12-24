@@ -20,11 +20,14 @@ import { ARTIFACT_RECORD_KIND, createCaseToolScope, type CaseToolProducer } from
 import {
   APPLICATION_CASE_CAPABILITIES,
   WORKBENCH_DTO_V2,
+  cadReviewThreadDigest,
+  serializeCadReviewThread,
   sha256Hex,
   type AnnotationId,
   type AnnotationPatchOp,
   type AnnotationPatchRequest,
   type ApprovalVerificationRequest,
+  type CadReviewThread,
   type CaseId,
   type ComponentId,
   type FigureId,
@@ -371,6 +374,45 @@ async function ingestLegacyCase(
     patentCase,
     host,
   }
+}
+
+async function publishReviewThreads(
+  input: IngestedCase,
+  workspace: string,
+  threads: readonly CadReviewThread[],
+  parentCommitId: Digest = input.commitDigest,
+): Promise<Digest> {
+  const { context, matterId, host } = input
+  const { patentCase } = context
+  const write = await patentCase.beginOperation(operation(matterId))
+  const recordRefs: Digest[] = []
+  for (const thread of threads) {
+    const text = serializeCadReviewThread(thread)
+    const bytes = new TextEncoder().encode(text)
+    const digest = cadReviewThreadDigest(thread)
+    const object = await host.putCaseObject(write.context, workspace, bytes)
+    const written = await host.putCaseRecord(write.context, workspace, record(ARTIFACT_RECORD_KIND, {
+      registration: 'evidence',
+      artifactName: 'cad_review_thread',
+      ref: `cad_review_thread@${digest}`,
+      digest,
+      contentDigest: object.digest,
+      bytes: bytes.byteLength,
+      mediaType: 'application/json',
+      operationId: write.context.operationId,
+      createdAt: UTC,
+    }))
+    recordRefs.push(written.digest)
+  }
+  const commitOperation = await patentCase.beginOperation(operation(matterId))
+  const published = await host.publishCaseCommit(commitOperation.context, workspace, record('case.commit', {
+    operationId: commitOperation.context.operationId,
+    parentCommitIds: [parentCommitId],
+    revisions: [],
+    recordRefs,
+    restrictionGeneration: 0,
+  }))
+  return published.digest
 }
 
 async function cloneProjectProjection(
@@ -721,6 +763,76 @@ describe('managed workbench reader', () => {
       originalRef: legacySnapshot.artifactRef,
     }, signal)
     expect(withoutCaseId(managedCompare)).toEqual(withoutCaseId(legacyCompare))
+  })
+
+  it('reads committed case-scope CAD review threads from the managed projection only', async () => {
+    const workspace = await tempRoot('dsh-managed-review-thread-workspace-')
+    const deviceRoot = await tempRoot('dsh-managed-review-thread-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
+    const ingested = await ingestLegacyCase(context, workspace, UTILITY_CASE, matterId)
+    const service = await serviceFor(context, workspace, { mode: 'managed' })
+    const signal = new AbortController().signal
+    const snapshot = await service.readFigureSnapshot(matterId, 'fig-1', signal)
+    const anchor = snapshot.pdir.geometry?.anchors[0]
+    expect(anchor).toBeDefined()
+    if (anchor === undefined) return
+    const staleBundle = {
+      ref: `cad_source_bundle@${'a'.repeat(64)}`,
+      sha256: 'a'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const first: CadReviewThread = {
+      schemaVersion: 1,
+      threadId: 'managed-thread',
+      scope: { scopeType: 'case', caseId: UTILITY_CASE },
+      componentId: String(anchor.componentId),
+      ruleId: 'feature-position',
+      sourceBundleRef: staleBundle,
+      status: 'open',
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '核对孔位', at: '2026-12-24T10:00:00.000Z' }],
+      attachments: [],
+    }
+    const second: CadReviewThread = {
+      ...first,
+      status: 'addressed',
+      messages: [
+        ...first.messages,
+        { authorRole: 'agent', authorLabel: '绘图代理', text: '已调整', at: '2026-12-24T09:00:00.000Z' },
+      ],
+      parentRevisionSha256: cadReviewThreadDigest(first),
+    }
+    const projectScoped: CadReviewThread = {
+      ...first,
+      threadId: 'project-only-thread',
+      scope: {
+        scopeType: 'project',
+        matterId: String(matterId),
+        projectId: `project_${'1'.repeat(32)}`,
+      },
+    }
+    await publishReviewThreads(ingested, workspace, [first, second, projectScoped])
+
+    const result = await service.listCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      caseId: brandString<CaseId>(matterId),
+      figureId: brandString<FigureId>('fig-1'),
+    }, signal)
+    expect(result.caseId).toBe(matterId)
+    expect(result.threads.map(item => item.thread.threadId)).toEqual(['managed-thread'])
+    const head = result.threads[0]
+    expect(head?.ref).toBe(`cad_review_thread@${cadReviewThreadDigest(second)}`)
+    expect(head?.thread.status).toBe('addressed')
+    expect(head?.sourceStatus).toBe('stale')
+    expect(head?.mappingStatus).toBe('not_applicable')
+    expect(head?.invalidatedScopes).toEqual(['cad-source'])
+    const view = head?.projections[0]?.views.find(item => item.viewId === anchor.viewId)
+    expect(view).toMatchObject({
+      viewId: anchor.viewId,
+      pointSharedMm: anchor.point,
+      coordinateSpace: 'pdir-shared-mm',
+      canvasConversion: 'not-required',
+    })
   })
 
   it('uses one call-scoped source so non-owner remote callers are checked per case', async () => {

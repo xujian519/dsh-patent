@@ -197,6 +197,31 @@ export type {
   FigureDeploymentCapability,
 } from './capability-preflight.ts'
 export * from './annotation/index.ts'
+export {
+  loadCadReviewThread,
+  loadScopedCadReviewThread,
+  saveCadReviewThread,
+  saveScopedCadReviewThread,
+  verifyCadReviewThreadAttachments,
+} from './cad-review-thread-store.ts'
+export type { StoredCadReviewThread } from './cad-review-thread-store.ts'
+export {
+  appendAgentNote,
+  closeReviewThread,
+  relocateThreadsForSource,
+} from './cad-review-thread-service.ts'
+export type {
+  CadReviewAgentNoteInput,
+  CadReviewRelocationResult,
+} from './cad-review-thread-service.ts'
+export { projectCadReviewThreads } from './cad-review-projection.ts'
+export type {
+  CadReviewProjection,
+  CadReviewProjectionOpinion,
+  CadReviewViewMapping,
+  CadReviewViewProjection,
+  CadReviewVisibilityEvidence,
+} from './cad-review-projection.ts'
 export { extractFigureSemantics } from './semantics/extract.ts'
 export type { FigureSemanticsExtraction, FigureSemanticsSource } from './semantics/extract.ts'
 export {

@@ -834,6 +834,21 @@ export type {
   CadClaimDecision,
 } from './figure/cad-geometry-confirmation.ts'
 export {
+  assertCadReviewThread,
+  CadReviewThreadError,
+  cadReviewThreadDigest,
+  parseCadReviewThreadJson,
+  serializeCadReviewThread,
+} from './figure/cad-review-thread.ts'
+export type {
+  CadReviewLocationHint,
+  CadReviewMessage,
+  CadReviewMessageRole,
+  CadReviewThread,
+  CadReviewThreadErrorCode,
+  CadReviewThreadStatus,
+} from './figure/cad-review-thread.ts'
+export {
   assertCadAdmissionWaiver,
   CadWaiverError,
   cadAdmissionWaiverDigest,

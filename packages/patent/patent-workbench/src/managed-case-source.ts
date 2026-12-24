@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   artifactRef,
+  parseCadReviewThreadJson,
   parseDrawingArtifactJson,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
@@ -13,6 +14,7 @@ import type {
   CaseId,
   CaseSummary,
   DrawingArtifact,
+  CadReviewThread,
   FigureId,
   SignedApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
@@ -43,6 +45,7 @@ import { WorkbenchCaseReader as LegacyCaseReader } from './case-reader.ts'
 import { WorkbenchReadError } from './errors.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import { selectManagedProjectionResource } from './managed-projection.ts'
+import { committedCaseRecords } from './managed-commit-index.ts'
 import {
   assertArtifactRef,
   assertFigureId,
@@ -198,6 +201,7 @@ type ResolvedSourceEntry = ManagedWorkbenchFileRef & { readonly sha256: string }
 
 interface ResolvedProjection {
   readonly raw: ManagedWorkbenchProjection
+  readonly caseProjection: PatentCaseProjection
   readonly projectionResourceId: ResourceId
   readonly projectionRevisionId: RevisionId
   readonly commitHeads: readonly Digest[]
@@ -259,6 +263,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   private readonly approvalOptions: { readonly trustedIssuers: readonly string[]; readonly signatureKey?: string } | undefined
   private readonly projections = new Map<string, Promise<ResolvedProjection>>()
   private readonly revisionTexts = new Map<string, Promise<string>>()
+  private reviewThreadCache: Promise<ReadonlyMap<string, CadReviewThread>> | undefined
 
   /**
    * @param options - Call-scoped case service proxy, workspace root, and read-only capabilities.
@@ -284,6 +289,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   invalidate(): void {
     this.projections.clear()
     this.revisionTexts.clear()
+    this.reviewThreadCache = undefined
   }
 
   /** @inheritdoc */
@@ -369,6 +375,64 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   protected override async listFigureArtifactRefs(caseDir: string): Promise<readonly string[] | undefined> {
     const projection = await this.projectionFor(caseDir)
     return [...projection.artifacts.keys()].sort()
+  }
+
+  /** List committed project-scoped or shared review-thread artifact refs. */
+  protected override async listReviewThreadRefs(caseDir: string): Promise<readonly string[]> {
+    return [...(await this.reviewThreads(caseDir)).keys()].sort()
+  }
+
+  /** Return a previously loaded committed review-thread artifact. */
+  protected override async readReviewThread(caseDir: string, ref: string): Promise<CadReviewThread> {
+    const thread = (await this.reviewThreads(caseDir)).get(ref)
+    if (thread === undefined) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管案件缺少复核线程 ${ref}`)
+    }
+    return thread
+  }
+
+  private reviewThreads(caseDir: string): Promise<ReadonlyMap<string, CadReviewThread>> {
+    if (this.reviewThreadCache !== undefined) return this.reviewThreadCache
+    this.reviewThreadCache = (async () => {
+      const projection = await this.projectionFor(caseDir)
+      const committed = committedCaseRecords(projection.caseProjection)
+      const matterId = brandString<MatterId>(caseDir)
+      const threads = new Map<string, CadReviewThread>()
+      for (const state of projection.caseProjection.records) {
+        if (state.status !== 'valid' || !committed.recordIds.has(state.id)
+          || state.record.kind !== ARTIFACT_RECORD_KIND) continue
+        let body: ReturnType<typeof parseArtifactBody>
+        try {
+          body = parseArtifactBody(state.record.body)
+        } catch (error) {
+          throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 无效：${errorMessage(error)}`)
+        }
+        if (body.artifactName !== 'cad_review_thread' || body.registration !== 'evidence') continue
+        const object = await this.caseCall(
+          () => this.patentCase.readCaseObject(this.workspaceRoot, matterId, body.contentDigest, MANAGED_CASE_READ_OPTIONS),
+          'ARTIFACT_UNREADABLE',
+        )
+        const text = new TextDecoder().decode(object.bytes)
+        const refDigest = /^cad_review_thread@([0-9a-f]{64})$/u.exec(body.ref)?.[1]
+        if (refDigest === undefined || sha256Hex(text) !== refDigest || refDigest !== body.digest) {
+          throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管复核线程 ${body.ref} 摘要不符`)
+        }
+        let thread: CadReviewThread
+        try {
+          thread = parseCadReviewThreadJson(text)
+        } catch (error) {
+          throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管复核线程 ${body.ref} 无效：${errorMessage(error)}`)
+        }
+        const inScope = this.projectId === undefined
+          ? thread.scope.scopeType === 'case'
+          : thread.scope.scopeType === 'project'
+            && thread.scope.matterId === caseDir
+            && thread.scope.projectId === String(this.projectId)
+        if (inScope) threads.set(body.ref, thread)
+      }
+      return threads
+    })()
+    return this.reviewThreadCache
   }
 
   /** Read and verify one immutable artifact from its managed revision bytes. */
@@ -484,6 +548,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       : [])
     const parents = new Set(commits.flatMap(commit => [...commit.parents]))
     return {
+      caseProjection: projection,
       ...resolveProjectionBody(body, {
         projectionResourceId: resource.resourceId,
         projectionRevisionId: head.revisionId,
@@ -609,6 +674,8 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   }
 }
 
+type ResolvedProjectionBody = Omit<ResolvedProjection, 'caseProjection'>
+
 function resolveProjectionBody(
   body: unknown,
   identity: {
@@ -618,7 +685,7 @@ function resolveProjectionBody(
     readonly restrictionGeneration: number
     readonly projectId?: ProjectId
   },
-): ResolvedProjection {
+): ResolvedProjectionBody {
   const parsed = projectionBodySchema.safeParse(body)
   if (!parsed.success) {
     throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管图面投影记录不合法：${parsed.error.message}`)
@@ -635,7 +702,7 @@ function resolveParsedProjection(
     readonly restrictionGeneration: number
     readonly projectId?: ProjectId
   },
-): ResolvedProjection {
+): ResolvedProjectionBody {
   const artifacts = new Map<string, ManagedWorkbenchFileRef>()
   for (const artifact of data.artifacts) {
     if (artifacts.has(artifact.ref)) {

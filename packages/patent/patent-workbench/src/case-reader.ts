@@ -13,7 +13,9 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import {
   artifactRef,
+  cadReviewThreadDigest,
   parseDrawingArtifactJson,
+  parseCadReviewThreadJson,
   sha256Hex,
   WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
@@ -23,6 +25,7 @@ import type {
   CaseId,
   CaseSummary,
   DrawingArtifact,
+  CadReviewThread,
   FigureCaseSnapshot,
   FigureId,
   PdirGeometry,
@@ -31,7 +34,7 @@ import type {
   WorkbenchSourceDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import { readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { projectCadReviewThreads, readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import type { FigureSourceCurrentPointer } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import {
   assertGeometryMatchesPdir, buildFeatureCoverageMatrix, buildPdirFigureChecks, parsePdirGeometryJson,
@@ -53,6 +56,9 @@ import {
   type WorkbenchCapabilityOptions,
 } from './validation.ts'
 import type {
+  CadSourceReviewThreadView,
+  CadSourceReviewThreadsRequest,
+  CadSourceReviewThreadsResult,
   FigureCoverageMatrixRequest,
   FigureCoverageMatrixResult,
   FigureVersionReviewResult,
@@ -376,6 +382,101 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
       ...(request.geometryFacts === undefined ? {} : { geometryFacts: request.geometryFacts }),
     })
+  }
+
+  /**
+   * List legacy review-thread refs. Managed readers override this with committed projection records.
+   * @param caseDir - Resolved case root or managed identity.
+   * @returns Immutable `cad_review_thread@` refs.
+   */
+  protected async listReviewThreadRefs(caseDir: string): Promise<readonly string[]> {
+    const directory = confinedPath('artifacts', caseDir, '复核线程制品目录')
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch (error) {
+      if (isMissing(error)) return []
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `复核线程制品目录不可读：${errorMessage(error)}`)
+    }
+    return entries.filter(entry => entry.isFile() && /^cad_review_thread@[0-9a-f]{64}\.json$/u.test(entry.name))
+      .map(entry => entry.name.slice(0, -'.json'.length))
+      .sort()
+  }
+
+  /**
+   * Read and verify one legacy review-thread artifact.
+   * @param caseDir - Resolved case root.
+   * @param ref - Immutable thread ref.
+   * @returns Parsed thread.
+   */
+  protected async readReviewThread(caseDir: string, ref: string): Promise<CadReviewThread> {
+    const loaded = await getArtifact(caseDir, ref)
+    const match = /^cad_review_thread@([0-9a-f]{64})$/u.exec(ref)
+    if (match === null || sha256Hex(loaded.text) !== match[1]) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `复核线程 ${ref} 的摘要与正文不符`)
+    }
+    try {
+      return parseCadReviewThreadJson(loaded.text)
+    } catch (error) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `复核线程 ${ref} 无效：${errorMessage(error)}`)
+    }
+  }
+
+  /**
+   * List immutable CAD review threads with current source/mapping status and figure projection.
+   * @param request - Case, current figure and DTO version.
+   * @param signal - Optional cancellation signal.
+   * @returns Current head per thread with projection into the requested figure.
+   */
+  async listCadSourceReviewThreads(
+    request: CadSourceReviewThreadsRequest,
+    signal?: AbortSignal,
+  ): Promise<CadSourceReviewThreadsResult> {
+    assertCaseId(request.caseId)
+    assertFigureId(request.figureId)
+    const { caseDir, pointer, artifact } = await this.readCurrentFigure(request.caseId, request.figureId, signal)
+    const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
+    const refs = await this.listReviewThreadRefs(caseDir)
+    const loaded: { readonly ref: string; readonly thread: CadReviewThread }[] = []
+    for (const ref of refs) {
+      signal?.throwIfAborted()
+      loaded.push({ ref, thread: await this.readReviewThread(caseDir, ref) })
+    }
+    const versions = selectLatestCadReviewThreads(loaded)
+    const availableRefs = new Set(artifact.pdir.document.sources.map(source => source.ref))
+    const geometry = sources.geometry
+    const threads = [...versions]
+      .sort((left, right) => left.thread.threadId.localeCompare(right.thread.threadId, 'en'))
+      .map(({ ref, thread }): CadSourceReviewThreadView => {
+        const sourceStatus = availableRefs.has(thread.sourceBundleRef.ref) ? 'current' : 'stale'
+        const mappingStatus = thread.mappingRef === undefined
+          ? 'not_applicable'
+          : availableRefs.has(thread.mappingRef.ref) ? 'current' : 'stale'
+        const invalidatedScopes = [
+          ...(sourceStatus === 'stale' ? ['cad-source'] : []),
+          ...(mappingStatus === 'stale' ? ['cad-mapping'] : []),
+        ]
+        const projections = geometry === undefined
+          ? []
+          : projectCadReviewThreads({
+            pdir: geometry,
+            opinions: [{
+              threadId: thread.threadId,
+              componentId: thread.componentId,
+              ruleId: thread.ruleId,
+              ...(thread.locationHint === undefined ? {} : { locationHint: thread.locationHint }),
+            }],
+          })
+        return {
+          ref,
+          thread,
+          sourceStatus,
+          mappingStatus,
+          invalidatedScopes,
+          projections,
+        }
+      })
+    return { version: WORKBENCH_DTO_V2, caseId: request.caseId, threads }
   }
 
   /**
@@ -981,6 +1082,39 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       bytes: svg.bytes,
     }
   }
+}
+
+/** Pick one current version per thread from parent-revision links before falling back to timestamps. */
+function selectLatestCadReviewThreads(
+  loaded: readonly { readonly ref: string; readonly thread: CadReviewThread }[],
+): readonly { readonly ref: string; readonly thread: CadReviewThread }[] {
+  const byThread = new Map<string, {
+    readonly ref: string
+    readonly thread: CadReviewThread
+    readonly digest: string
+    readonly at: number
+  }[]>()
+  for (const entry of loaded) {
+    const digest = cadReviewThreadDigest(entry.thread)
+    const at = Math.max(...entry.thread.messages.map(message => Date.parse(message.at)))
+    const group = byThread.get(entry.thread.threadId) ?? []
+    group.push({ ref: entry.ref, thread: entry.thread, digest, at })
+    byThread.set(entry.thread.threadId, group)
+  }
+  const selected: { readonly ref: string; readonly thread: CadReviewThread }[] = []
+  for (const group of byThread.values()) {
+    const referencedParents = new Set(group.flatMap(entry => entry.thread.parentRevisionSha256 === undefined
+      ? []
+      : [entry.thread.parentRevisionSha256]))
+    const heads = group.filter(entry => !referencedParents.has(entry.digest))
+    const candidates = heads.length > 0 ? heads : group
+    const latest = candidates.reduce((left, right) => {
+      if (right.at !== left.at) return right.at > left.at ? right : left
+      return right.ref > left.ref ? right : left
+    })
+    selected.push({ ref: latest.ref, thread: latest.thread })
+  }
+  return selected
 }
 
 /** Derive a panel suffix from the stable figure id when no pointer is present. */

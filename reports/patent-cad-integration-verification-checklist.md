@@ -228,23 +228,25 @@ M4 实现证据（2026-12-24）：核心/工具 M4 定向测试 `37 passed`，�
 
 #### T26 复核线程类型与存储（关联 `T26`）
 
-- [ ] **C26-1** `[单测]` 复核线程类型与存储测试通过：canonical 序列化稳定，新修订产生新 sha256 且不覆盖旧版本字节；附件 `SourceContentRef` 可重读且 sha256 匹配。
-- [ ] **C26-2** `[单测]` 纯校验：`status: 'closed'` 缺少 `resolutionReceiptRef`（或授权凭据引用）时拒绝；只用 `Face13` 或裸 `AnchorId` 作重定位身份字段的记录不符合类型约束（字段上不存在该长期身份语义，或纯校验拒绝以裸拓扑编号替代 `componentId`+`ruleId`）。
+- [x] **C26-1** `[单测]` 复核线程类型与存储测试通过：canonical 序列化稳定，新修订产生新 sha256 且不覆盖旧版本字节；附件 `SourceContentRef` 可重读且 sha256 匹配。
+- [x] **C26-2** `[单测]` 纯校验：`status: 'closed'` 缺少 `resolutionReceiptRef`（或授权凭据引用）时拒绝；只用 `Face13` 或裸 `AnchorId` 作重定位身份字段的记录不符合类型约束（字段上不存在该长期身份语义，或纯校验拒绝以裸拓扑编号替代 `componentId`+`ruleId`）。
 
 #### T27 权限门禁与重定位（关联 `T27`）
 
-- [ ] **C27-1** `[单测]` `appendAgentNote` 测试：无论模型/调用方在入参里传什么 `status: 'closed'` 或额外字段，写入新版本最多到 `addressed`，历史 `messages` 全部保留。
-- [ ] **C27-2** `[单测]` `closeReviewThread` 测试：伪造 `reviewer` 字符串、无效签名或不匹配线程当前版本摘要的回执均被拒绝；持有效宿主授权回执时状态变为 `closed` 且写入 `resolutionReceiptRef`。
-- [ ] **C27-3** `[单测]` 新来源重定位：模拟新几何下 `ruleId` 解析为 `ambiguous` 或 `missing` 时，线程新版本状态为 `invalidated`（或待处理），旧版本记录字节逐字节不变，原意见文本和定位附件完整保留。
+- [x] **C27-1** `[单测]` `appendAgentNote` 测试：无论模型/调用方在入参里传什么 `status: 'closed'` 或额外字段，写入新版本最多到 `addressed`，历史 `messages` 全部保留。
+- [x] **C27-2** `[单测]` `closeReviewThread` 测试：伪造 `reviewer` 字符串、无效签名或不匹配线程当前版本摘要的回执均被拒绝；持有效宿主授权回执时状态变为 `closed` 且写入 `resolutionReceiptRef`。
+- [x] **C27-3** `[单测]` 新来源重定位：模拟新几何下 `ruleId` 解析为 `ambiguous` 或 `missing` 时，线程新版本状态为 `invalidated`（或待处理），旧版本记录字节逐字节不变，原意见文本和定位附件完整保留。
 
 #### T28 意见视图投影（关联 `T28`）
 
-- [ ] **C28-1** `[单测]` `cad-review-projection` 测试通过：同一意见在视图 A 报告 `visible`、视图 B 报告 `occluded`（不跨视图借结论）；无可见性证据时返回 `not_assessed`；部件在 PDIR-G 中不存在时返回未定位原因而非借用其他部件锚点。
+- [x] **C28-1** `[单测]` `cad-review-projection` 测试通过：同一意见在视图 A 报告 `visible`、视图 B 报告 `occluded`（不跨视图借结论）；无可见性证据时返回 `not_assessed`；部件在 PDIR-G 中不存在时返回未定位原因而非借用其他部件锚点。
 
 #### T29 工作台只读 Remote（关联 `T29`）
 
-- [ ] **C29-1** `[单测]` `pnpm exec vitest run packages/patent/patent-workbench/tests` 通过：新增端点在 viewer/liveshare 非 owner 身份下被拒；跨 `caseId` 或缺 `projectId` 的受管项目查询返回明确 `PROJECT_REQUIRED`/`PROJECT_NOT_FOUND`/跨案错误码而不泄露其他项目数据；若 `liveshare` 端点表为显式枚举，新增端点已在表中且为 owner-only。
-- [ ] **C29-2** `[单测]` 能力契约：`workbench-capability-contract.spec.ts` 通过；默认配置下只读来源/线程查询可标可用（或按数据存在性如实返回），受限编辑/正式交付能力行不被误标为可用。
+- [x] **C29-1** `[单测]` `pnpm exec vitest run packages/patent/patent-workbench/tests` 通过：新增端点在 viewer/liveshare 非 owner 身份下被拒；跨 `caseId` 或缺 `projectId` 的受管项目查询返回明确 `PROJECT_REQUIRED`/`PROJECT_NOT_FOUND`/跨案错误码而不泄露其他项目数据；若 `liveshare` 端点表为显式枚举，新增端点已在表中且为 owner-only。
+- [x] **C29-2** `[单测]` 能力契约：`workbench-capability-contract.spec.ts` 通过；默认配置下只读来源/线程查询可标可用（或按数据存在性如实返回），受限编辑/正式交付能力行不被误标为可用。
+
+M5 实现证据（2026-12-24）：核心与存储定向测试 `10 passed`（canonical 往返、旧版本字节不变、关闭缺回执与拓扑身份拒绝、附件摘要重读）；权限/重定位与投影定向测试 `8 passed`（代理只能追加、伪造/无效签名/错摘要回执拒绝、有效 `evidence-confirmation` 关闭、歧义重定位转 `invalidated` 且保留历史消息/附件、逐视图投影与偏移换算）。工作台全套 `105 passed`：旧案卷与受管已提交线程读取、`parentRevisionSha256` 链头选择、`case`/`project` 作用域隔离、缺失或跨 Matter 的 `ProjectRef` 返回 `PROJECT_NOT_FOUND`、仅项目案件共享读取返回 `PROJECT_REQUIRED`，默认能力表与 `liveshare` 端点分类测试通过；`liveshare` 全套 `1502 passed`。`pnpm run typecheck`、`pnpm run lint`、`pnpm run build`、`test:docs`，以及导出 JSDoc、包依赖、类型化错误、`verify-no-unknown-casts`、Cordis 目录/API、客户端/工具/配置目录、翻译配对与技术债计数门禁均通过。`pnpm run duplication` 仍报告 21 对既有克隆（在 `HEAD` 同样存在）；M5 新增的线程、存储、服务与投影四个源码文件未报告克隆对。
 
 ---
 
@@ -457,5 +459,5 @@ pnpm run lint
 
 - [x] M3：正式来源准入在 `error` 档下阻断无效/过期模型（完整性错误在任意档阻断）；`Config` 准入阈值全部可配；作者指定工作/爆炸状态可直接出图且与启发式 `exploded` 区分；每次来源/映射变更可产出基于正确反查的影响报告。
 - [x] M4：权项特征到几何事实的引用可展示但不被当成法律结论；专业确认 100% 经宿主签名 `evidence-confirmation` 回执校验；几何/映射/状态变化自动使旧确认失效。
-- [ ] M5：代理只能追加处理说明、只有授权回执能关闭；重定位失败标失效并保留历史不可变版本；工作台只读接口 owner-only 与 `ProjectRef` 隔离测试通过。
+- [x] M5：代理只能追加处理说明、只有授权回执能关闭；重定位失败标失效并保留历史不可变版本；工作台只读接口 owner-only 与 `ProjectRef` 隔离测试通过。
 - [ ] M6：若改 payload schema，`T30` 历史兼容测试已通过且所有历史 v2 制品仍可读；可见边类别与涂黑均有“未开启时旧输出不变”和“孔洞/技术边界不被误删或填死”的实证。

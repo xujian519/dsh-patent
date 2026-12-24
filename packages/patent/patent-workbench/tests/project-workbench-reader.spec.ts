@@ -21,8 +21,12 @@ import {
   APPLICATION_CASE_CAPABILITIES,
   WORKBENCH_DTO_V2,
   cadGeometryFactDigest,
+  cadReviewThreadDigest,
+  serializeCadReviewThread,
   sha256Hex,
   type CadGeometryFact,
+  type CadReviewThread,
+  type CaseId,
   type FigureId,
   type ProjectRef,
 } from '@deepseek-ai/dsh-patent-core'
@@ -196,6 +200,37 @@ async function publishCommit(
     { capabilities: [...APPLICATION_CASE_CAPABILITIES] },
   )
   return published.digest
+}
+
+async function publishReviewThreads(
+  context: Context,
+  workspace: string,
+  matterId: MatterId,
+  parentCommitIds: readonly Digest[],
+  threads: readonly CadReviewThread[],
+): Promise<Digest> {
+  const host = createCaseHostWriter(context.patentCase)
+  const write = await context.patentCase.beginOperation(operation(matterId))
+  const recordRefs: Digest[] = []
+  for (const thread of threads) {
+    const text = serializeCadReviewThread(thread)
+    const bytes = new TextEncoder().encode(text)
+    const digest = cadReviewThreadDigest(thread)
+    const object = await host.putCaseObject(write.context, workspace, bytes)
+    const written = await host.putCaseRecord(write.context, workspace, record(ARTIFACT_RECORD_KIND, {
+      registration: 'evidence',
+      artifactName: 'cad_review_thread',
+      ref: `cad_review_thread@${digest}`,
+      digest,
+      contentDigest: object.digest,
+      bytes: bytes.byteLength,
+      mediaType: 'application/json',
+      operationId: write.context.operationId,
+      createdAt: UTC,
+    }))
+    recordRefs.push(written.digest)
+  }
+  return publishCommit(context, workspace, matterId, parentCommitIds, [], recordRefs)
 }
 
 async function putProjectionRevision(
@@ -526,6 +561,17 @@ describe('projectized managed workbench reader', () => {
       kind: 'component_present',
       observation: 'observed',
     })])
+    const reviewThreads = await service.listProjectCadSourceReviewThreads({
+      project: refA,
+      version: WORKBENCH_DTO_V2,
+      figureId: snapshotA.figureId,
+    }, signal)
+    expect(reviewThreads).toMatchObject({
+      version: WORKBENCH_DTO_V2,
+      caseId: matterId,
+      projectId: projectA.projectId,
+      threads: [],
+    })
     const comparison = await service.compareProjectFigureVersions({
       project: refB,
       version: WORKBENCH_DTO_V2,
@@ -547,6 +593,124 @@ describe('projectized managed workbench reader', () => {
       previousReceipt: { receiptRef: `figure_review@${'a'.repeat(64)}` },
     }, signal)
     expect(detailedComparison.projectId).toBe(projectB.projectId)
+  }, 60_000)
+
+  it('isolates project-scoped CAD review threads and rejects missing or foreign project references', async () => {
+    const workspace = await tempRoot('dsh-project-review-thread-workspace-')
+    const deviceRoot = await tempRoot('dsh-project-review-thread-device-')
+    const context = await caseContext(deviceRoot, [workspace])
+    const matterId = brandString<MatterId>('matter_edededededededededededededededed')
+    await initializeMatter(context, workspace, matterId)
+    const projectA = await createProject(context, workspace, matterId, '项目甲')
+    const ingestedA = await ingestProjection(context, workspace, matterId, {
+      sourceRoot: firstRoot,
+      scope: 'project',
+      projectId: projectA.projectId,
+      title: '项目甲',
+      parentCommitIds: [projectA.commitId],
+    })
+    const projectB = await createProject(context, workspace, matterId, '项目乙')
+    const ingestedB = await ingestProjection(context, workspace, matterId, {
+      sourceRoot: modifiedRoot,
+      scope: 'project',
+      projectId: projectB.projectId,
+      title: '项目乙',
+      parentCommitIds: [projectB.commitId],
+    })
+    const service = await serviceFor(context, workspace, { mode: 'managed' })
+    const signal = new AbortController().signal
+    const refA = refOf(matterId, projectA.projectId)
+    const refB = refOf(matterId, projectB.projectId)
+    const snapshotA = await service.readProjectFigureSnapshot(refA, 'fig-1', signal)
+    const anchor = snapshotA.pdir.geometry?.anchors[0]
+    expect(anchor).toBeDefined()
+    if (anchor === undefined) return
+    const staleBundle = {
+      ref: `cad_source_bundle@${'a'.repeat(64)}`,
+      sha256: 'a'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const makeThread = (
+      threadId: string,
+      projectId: ProjectId | undefined,
+      text: string,
+    ): CadReviewThread => ({
+      schemaVersion: 1,
+      threadId,
+      scope: projectId === undefined
+        ? { scopeType: 'case', caseId: CASE_ID }
+        : { scopeType: 'project', matterId: String(matterId), projectId: String(projectId) },
+      componentId: String(anchor.componentId),
+      ruleId: 'feature-position',
+      sourceBundleRef: staleBundle,
+      status: 'open',
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text, at: '2026-12-24T10:00:00.000Z' }],
+      attachments: [],
+    })
+    const threadA = makeThread('thread-a', projectA.projectId, '甲项目意见')
+    const threadB = makeThread('thread-b', projectB.projectId, '乙项目意见')
+    const caseThread = makeThread('thread-case', undefined, '共享案件意见')
+    await publishReviewThreads(context, workspace, matterId, [ingestedA.commitId], [threadA, caseThread])
+    await publishReviewThreads(context, workspace, matterId, [ingestedB.commitId], [threadB])
+
+    const listedA = await service.listProjectCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      project: refA,
+      figureId: snapshotA.figureId,
+    }, signal)
+    expect(listedA).toMatchObject({ version: WORKBENCH_DTO_V2, caseId: matterId, projectId: projectA.projectId })
+    expect(listedA.threads.map(item => item.thread.threadId)).toEqual(['thread-a'])
+    expect(listedA.threads[0]?.ref).toBe(`cad_review_thread@${cadReviewThreadDigest(threadA)}`)
+    expect(listedA.threads[0]?.invalidatedScopes).toEqual(['cad-source'])
+
+    const listedB = await service.listProjectCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      project: refB,
+      figureId: brandString<FigureId>('fig-1'),
+    }, signal)
+    expect(listedB.threads.map(item => item.thread.threadId)).toEqual(['thread-b'])
+
+    const unknownProject = await service.listProjectCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      project: refOf(matterId, context.patentCase.createId('project')),
+      figureId: snapshotA.figureId,
+    }, signal).catch((error: unknown) => error)
+    expect(remoteErrorOf(unknownProject)).toMatchObject({
+      code: 'workbench/request-failed',
+      details: { workbenchError: { code: 'PROJECT_NOT_FOUND' } },
+    })
+
+    const missingProjectId = await service.listProjectCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      project: { matterId } as never,
+      figureId: snapshotA.figureId,
+    }, signal).catch((error: unknown) => error)
+    expect(remoteErrorOf(missingProjectId)).toMatchObject({
+      code: 'workbench/request-failed',
+      details: { workbenchError: { code: 'PROJECT_NOT_FOUND' } },
+    })
+
+    const emptyMatter = brandString<MatterId>('matter_fefefefefefefefefefefefefefefefe')
+    await initializeMatter(context, workspace, emptyMatter)
+    const crossMatter = await service.listProjectCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      project: refOf(emptyMatter, projectA.projectId),
+      figureId: snapshotA.figureId,
+    }, signal).catch((error: unknown) => error)
+    expect(remoteErrorOf(crossMatter)).toMatchObject({
+      code: 'workbench/request-failed',
+      details: { workbenchError: { code: 'PROJECT_NOT_FOUND' } },
+    })
+
+    const sharedRead = await service.listCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      caseId: brandString<CaseId>(matterId),
+      figureId: snapshotA.figureId,
+    }, signal).catch((error: unknown) => error)
+    expect(remoteErrorOf(sharedRead)).toMatchObject({
+      code: 'workbench/request-failed',
+      details: { workbenchError: { code: 'PROJECT_REQUIRED' } },
+    })
   }, 60_000)
 
   it('keeps caseId-only reads on shared projections and requires a project for project-only cases', async () => {

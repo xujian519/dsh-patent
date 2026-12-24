@@ -47,6 +47,7 @@ const JSON_ARTIFACTS: ReadonlySet<ArtifactName> = new Set([
   'figure_acceptance',
   'figure_review',
   'filing_review',
+  'cad_review_thread',
 ])
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/

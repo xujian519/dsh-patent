@@ -3,8 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
+import {
+  WORKBENCH_DTO_V2,
+  cadReviewThreadDigest,
+  serializeCadReviewThread,
+  type CadReviewThread,
+  type CaseId,
+  type FigureId,
+} from '@deepseek-ai/dsh-patent-core'
 import type { ComponentId, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
+import { putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
 import { buildFigureIssues } from '../src/figure-issues.ts'
@@ -282,6 +290,106 @@ describe('WorkbenchCaseReader', () => {
       locationProblem: '部件已删除，问题可能过期',
       location: { componentId: 'deleted-component' },
     })
+  })
+
+  it('lists CAD review thread heads with projections and source/mapping invalidation', async () => {
+    const root = tempRoot('dsh-workbench-review-threads-')
+    const caseId = 'utility-model-shell-spring'
+    const caseDir = join(root, caseId)
+    cpSync(join(baseRoot, caseId), caseDir, { recursive: true })
+    const reader = new WorkbenchCaseReader(root)
+    const snapshot = await reader.readFigureSnapshot(caseId, 'fig-1')
+    const geometry = snapshot.pdir.geometry
+    const anchor = geometry?.anchors[0]
+    expect(anchor).toBeDefined()
+    if (geometry === undefined || anchor === undefined) return
+
+    const staleBundle = {
+      ref: `cad_source_bundle@${'a'.repeat(64)}`,
+      sha256: 'a'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const staleMapping = {
+      ref: `cad_mapping_resolution@${'b'.repeat(64)}`,
+      sha256: 'b'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const first: CadReviewThread = {
+      schemaVersion: 1,
+      threadId: 'thread-1',
+      scope: { scopeType: 'case', caseId },
+      componentId: String(anchor.componentId),
+      ruleId: 'feature-position',
+      sourceBundleRef: staleBundle,
+      status: 'open',
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '请核对孔位', at: '2026-12-24T10:00:00.000Z' }],
+      attachments: [{ ref: `figure-sources/${'c'.repeat(64)}.png`, sha256: 'c'.repeat(64), mediaType: 'image/png' }],
+      locationHint: { point3d: [1, 2, 3], view: 'front' },
+    }
+    const second: CadReviewThread = {
+      ...first,
+      status: 'addressed',
+      messages: [
+        ...first.messages,
+        { authorRole: 'agent', authorLabel: '绘图代理', text: '已调整', at: '2026-12-24T09:00:00.000Z' },
+      ],
+      parentRevisionSha256: cadReviewThreadDigest(first),
+    }
+    const third: CadReviewThread = {
+      ...second,
+      messages: [
+        ...second.messages,
+        { authorRole: 'agent', authorLabel: '绘图代理', text: '补充证据', at: '2026-12-24T09:30:00.000Z' },
+      ],
+      parentRevisionSha256: cadReviewThreadDigest(second),
+    }
+    const other: CadReviewThread = {
+      ...first,
+      threadId: 'thread-2',
+      componentId: String(anchor.componentId),
+      mappingRef: staleMapping,
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '检查映射失效', at: '2026-12-24T08:00:00.000Z' }],
+    }
+    const refs = new Map<string, string>()
+    for (const thread of [first, second, third, other]) {
+      const stored = await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(thread))
+      expect(stored.ref).toBe(`cad_review_thread@${cadReviewThreadDigest(thread)}`)
+      refs.set(`${thread.threadId}:${thread.status}:${String(thread.messages.length)}`, stored.ref)
+    }
+
+    const result = await reader.listCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      caseId: caseId as CaseId,
+      figureId: 'fig-1' as FigureId,
+    })
+    expect(result.version).toBe(WORKBENCH_DTO_V2)
+    expect(result.caseId).toBe(caseId)
+    expect(result.threads.map(item => item.thread.threadId)).toEqual(['thread-1', 'thread-2'])
+
+    const thread1 = result.threads[0]
+    expect(thread1?.ref).toBe(refs.get('thread-1:addressed:3'))
+    expect(thread1?.thread.status).toBe('addressed')
+    expect(thread1?.sourceStatus).toBe('stale')
+    expect(thread1?.mappingStatus).toBe('not_applicable')
+    expect(thread1?.invalidatedScopes).toEqual(['cad-source'])
+    expect(thread1?.projections[0]).toMatchObject({
+      threadId: 'thread-1',
+      componentId: String(anchor.componentId),
+      ruleId: 'feature-position',
+    })
+    const viewProjection = thread1?.projections[0]?.views.find(view => view.viewId === anchor.viewId)
+    expect(viewProjection).toMatchObject({
+      viewId: anchor.viewId,
+      pointSharedMm: anchor.point,
+      visibility: anchor.visibility,
+      coordinateSpace: 'pdir-shared-mm',
+      canvasConversion: 'not-required',
+    })
+
+    const thread2 = result.threads[1]
+    expect(thread2?.sourceStatus).toBe('stale')
+    expect(thread2?.mappingStatus).toBe('stale')
+    expect(thread2?.invalidatedScopes).toEqual(['cad-source', 'cad-mapping'])
   })
 
   it('exposes the reader through the typed Remote service and maps failures to stable codes', async () => {

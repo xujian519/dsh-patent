@@ -29,12 +29,16 @@ import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
   CaseSummary,
+  CadSourceReviewThreadsRequest,
+  CadSourceReviewThreadsResult,
   FigureCaseSnapshot,
   FigureCoverageMatrixRequest,
   FigureCoverageMatrixResult,
   FigureVersionReviewRequest,
   FigureVersionReviewResult,
   ProjectCaseSummary,
+  ProjectCadSourceReviewThreadsRequest,
+  ProjectCadSourceReviewThreadsResult,
   ProjectAnnotationPatchRequest,
   ProjectAnnotationPatchResult,
   ProjectFigureCoverageMatrixRequest,
@@ -315,6 +319,20 @@ export class PatentWorkbenchService extends TypertRemoteService {
   }
 
   /**
+   * List read-only CAD review threads for one current figure.
+   * @param request - Case, figure and DTO version.
+   * @param signal - Carrier cancellation signal.
+   * @returns Immutable thread versions, current source/mapping status and projections.
+   */
+  @Remote('listCadSourceReviewThreads')
+  listCadSourceReviewThreads(
+    request: CadSourceReviewThreadsRequest,
+    signal: AbortSignal,
+  ): Promise<CadSourceReviewThreadsResult> {
+    return this.read(signal, reader => reader.listCadSourceReviewThreads(request, signal))
+  }
+
+  /**
    * Compare two immutable versions of one figure (original filing-date vs current/other).
    * @param request - Version review request bound to case, figure and artifact refs.
    * @param signal - Carrier cancellation signal.
@@ -474,6 +492,20 @@ export class PatentWorkbenchService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<ProjectFigureCoverageMatrixResult> {
     return this.projectRead(signal, reader => reader.readProjectCoverageMatrix(request, signal))
+  }
+
+  /**
+   * List read-only CAD review threads for one figure in an explicit project.
+   * @param request - Explicit project, figure and DTO version.
+   * @param signal - Carrier cancellation signal.
+   * @returns Project-scoped review threads and projections.
+   */
+  @Remote('listProjectCadSourceReviewThreads')
+  listProjectCadSourceReviewThreads(
+    request: ProjectCadSourceReviewThreadsRequest,
+    signal: AbortSignal,
+  ): Promise<ProjectCadSourceReviewThreadsResult> {
+    return this.projectRead(signal, reader => reader.listProjectCadSourceReviewThreads(request, signal))
   }
 
   /**

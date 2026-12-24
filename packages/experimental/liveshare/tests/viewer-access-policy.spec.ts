@@ -502,9 +502,10 @@ describe('viewer page startup contract', () => {
     }
   })
 
-  it.each(['view', 'write'] as const)('keeps patent workbench project reads and revisions private for a %s share', async (mode) => {
+  it.each(['view', 'write'] as const)('keeps patent workbench reads and revisions private for a %s share', async (mode) => {
     const { decide, grants } = await fixture({ mode })
     const patentWorkbenchProjectActions = [
+      'patentWorkbench/listCadSourceReviewThreads',
       'patentWorkbench/listProjects',
       'patentWorkbench/readProjectCaseSummary',
       'patentWorkbench/listProjectFigureVersions',
@@ -514,6 +515,7 @@ describe('viewer page startup contract', () => {
       'patentWorkbench/readProjectFigureVersionMedia',
       'patentWorkbench/readProjectSpecificationParagraph',
       'patentWorkbench/readProjectCoverageMatrix',
+      'patentWorkbench/listProjectCadSourceReviewThreads',
       'patentWorkbench/compareProjectFigureVersions',
       'patentWorkbench/applyProjectAnnotationPatch',
       'patentWorkbench/approveProjectRevision',

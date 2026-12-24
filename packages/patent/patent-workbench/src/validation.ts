@@ -122,6 +122,7 @@ export function capabilitiesFor(
 ): readonly WorkbenchCapability[] {
   return [
     { name: 'read-only', available: true },
+    { name: 'cad-source-review-threads', available: true },
     restrictedEdit
       ? { name: 'restricted-edit', available: true }
       : { name: 'restricted-edit', available: false, reason: '受限标注编辑尚未启用' },

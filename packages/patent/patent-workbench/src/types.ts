@@ -13,6 +13,7 @@ import type {
   ApplicationType,
   CadGeometryFact,
   CadGeometryObservation,
+  CadReviewThread,
   CaseId,
   CaseSummary,
   FigureCaseSnapshot,
@@ -372,6 +373,62 @@ export type FigureCoverageMatrixResult = {
 
 /** Coverage-matrix result carrying the selected project identity. */
 export type ProjectFigureCoverageMatrixResult = FigureCoverageMatrixResult & {
+  readonly projectId: ProjectId
+}
+
+/** Read-only CAD review-thread request for one current figure. */
+export type CadSourceReviewThreadsRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly caseId: CaseId
+  readonly figureId: FigureId
+}
+
+/** Project-scoped CAD review-thread request. */
+export type ProjectCadSourceReviewThreadsRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly project: ProjectRef
+  readonly figureId: FigureId
+}
+
+/** One projected review location in PDIR shared millimetres. */
+export type CadSourceReviewProjectionView = {
+  readonly viewId: ViewId
+  readonly viewName?: string
+  readonly pointSharedMm?: { readonly xMm: number; readonly yMm: number }
+  readonly visibility: 'visible' | 'occluded' | 'not_assessed'
+  readonly coordinateSpace: 'pdir-shared-mm' | 'unlocalized'
+  readonly canvasConversion: 'not-required' | 'view-offset-applied' | 'offset-required' | 'unavailable'
+  readonly reason?: string
+}
+
+/** Projected thread locations for one figure. */
+export type CadSourceReviewProjection = {
+  readonly threadId: string
+  readonly componentId: string
+  readonly ruleId: string
+  readonly views: readonly CadSourceReviewProjectionView[]
+  readonly unlocatedReason?: 'component-not-in-pdir' | 'component-anchor-missing'
+}
+
+/** One immutable review-thread version with current source/mapping status and figure projection. */
+export type CadSourceReviewThreadView = {
+  readonly ref: string
+  readonly thread: CadReviewThread
+  readonly sourceStatus: 'current' | 'stale' | 'not_assessed'
+  readonly mappingStatus: 'current' | 'stale' | 'not_applicable' | 'not_assessed'
+  readonly invalidatedScopes: readonly string[]
+  readonly projections: readonly CadSourceReviewProjection[]
+}
+
+/** Read-only CAD review-thread list for one current figure. */
+export type CadSourceReviewThreadsResult = {
+  readonly version: WorkbenchDtoVersion
+  readonly caseId: CaseId
+  readonly threads: readonly CadSourceReviewThreadView[]
+}
+
+/** Project-scoped review-thread result carrying the selected project identity. */
+export type ProjectCadSourceReviewThreadsResult = CadSourceReviewThreadsResult & {
   readonly projectId: ProjectId
 }
 

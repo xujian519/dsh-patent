@@ -176,6 +176,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
     })
     expect(enabled.filter(item => item.available).map(item => item.name)).toEqual([
       'read-only',
+      'cad-source-review-threads',
       'restricted-edit',
       'd4-coverage-matrix',
       'mechanical-structure',

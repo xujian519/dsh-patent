@@ -4441,6 +4441,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'coverage rows with explicit degraded reasons when inputs are missing.',
       },
       {
+        signature: '@Remote(\'listCadSourceReviewThreads\') listCadSourceReviewThreads( request: CadSourceReviewThreadsRequest, signal: AbortSignal, ): Promise<CadSourceReviewThreadsResult>',
+        description: 'List read-only CAD review threads for one current figure.',
+        parameters: [{ name: 'request', description: 'Case, figure and DTO version.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Immutable thread versions, current source/mapping status and projections.',
+      },
+      {
         signature: '@Remote(\'compareFigureVersions\') compareFigureVersions(request: FigureVersionReviewRequest, signal: AbortSignal): Promise<FigureVersionReviewResult>',
         description: 'Compare two immutable versions of one figure (original filing-date vs current/other).',
         parameters: [{ name: 'request', description: 'Version review request bound to case, figure and artifact refs.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
@@ -4499,6 +4505,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Build the coverage matrix for one figure in an explicit project.',
         parameters: [{ name: 'request', description: 'Project, figure, and coverage inputs.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
         returns: 'Coverage result carrying the selected project identity.',
+      },
+      {
+        signature: '@Remote(\'listProjectCadSourceReviewThreads\') listProjectCadSourceReviewThreads( request: ProjectCadSourceReviewThreadsRequest, signal: AbortSignal, ): Promise<ProjectCadSourceReviewThreadsResult>',
+        description: 'List read-only CAD review threads for one figure in an explicit project.',
+        parameters: [{ name: 'request', description: 'Explicit project, figure and DTO version.' }, { name: 'signal', description: 'Carrier cancellation signal.' }],
+        returns: 'Project-scoped review threads and projections.',
       },
       {
         signature: '@Remote(\'compareProjectFigureVersions\') compareProjectFigureVersions( request: ProjectFigureVersionReviewRequest, signal: AbortSignal, ): Promise<ProjectFigureVersionReviewResult>',
@@ -9631,6 +9643,50 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CadGeometryObservation = \'observed\' | \'absent\' | \'not_assessed\';',
   },
   {
+    name: 'CadReviewLocationHint',
+    declaration: 'export type CadReviewLocationHint = {\n    readonly point3d?: readonly [\n        number,\n        number,\n        number\n    ];\n    readonly view?: string;\n    readonly pointMm?: readonly [\n        number,\n        number\n    ];\n};',
+  },
+  {
+    name: 'CadReviewMessage',
+    declaration: 'export type CadReviewMessage = {\n    readonly authorRole: CadReviewMessageRole;\n    readonly authorLabel: string;\n    readonly text: string;\n    readonly at: string;\n};',
+  },
+  {
+    name: 'CadReviewMessageRole',
+    declaration: 'export type CadReviewMessageRole = \'agent\' | \'reviewer\';',
+  },
+  {
+    name: 'CadReviewThread',
+    declaration: 'export type CadReviewThread = {\n    readonly schemaVersion: 1;\n    readonly threadId: string;\n    readonly scope: CadSourceScope;\n    readonly componentId: string;\n    readonly ruleId: string;\n    readonly sourceBundleRef: SourceContentRef;\n    readonly mappingRef?: SourceContentRef;\n    readonly stateRef?: SourceContentRef;\n    readonly status: CadReviewThreadStatus;\n    readonly messages: readonly CadReviewMessage[];\n    readonly attachments: readonly SourceContentRef[];\n    readonly locationHint?: CadReviewLocationHint;\n    readonly resolutionReceiptRef?: string;\n    readonly parentRevisionSha256?: string;\n};',
+  },
+  {
+    name: 'CadReviewThreadStatus',
+    declaration: 'export type CadReviewThreadStatus = \'open\' | \'addressed\' | \'closed\' | \'invalidated\';',
+  },
+  {
+    name: 'CadSourceReviewProjection',
+    declaration: 'export type CadSourceReviewProjection = {\n    readonly threadId: string;\n    readonly componentId: string;\n    readonly ruleId: string;\n    readonly views: readonly CadSourceReviewProjectionView[];\n    readonly unlocatedReason?: \'component-not-in-pdir\' | \'component-anchor-missing\';\n};',
+  },
+  {
+    name: 'CadSourceReviewProjectionView',
+    declaration: 'export type CadSourceReviewProjectionView = {\n    readonly viewId: ViewId;\n    readonly viewName?: string;\n    readonly pointSharedMm?: {\n        readonly xMm: number;\n        readonly yMm: number;\n    };\n    readonly visibility: \'visible\' | \'occluded\' | \'not_assessed\';\n    readonly coordinateSpace: \'pdir-shared-mm\' | \'unlocalized\';\n    readonly canvasConversion: \'not-required\' | \'view-offset-applied\' | \'offset-required\' | \'unavailable\';\n    readonly reason?: string;\n};',
+  },
+  {
+    name: 'CadSourceReviewThreadsRequest',
+    declaration: 'export type CadSourceReviewThreadsRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n};',
+  },
+  {
+    name: 'CadSourceReviewThreadsResult',
+    declaration: 'export type CadSourceReviewThreadsResult = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly threads: readonly CadSourceReviewThreadView[];\n};',
+  },
+  {
+    name: 'CadSourceReviewThreadView',
+    declaration: 'export type CadSourceReviewThreadView = {\n    readonly ref: string;\n    readonly thread: CadReviewThread;\n    readonly sourceStatus: \'current\' | \'stale\' | \'not_assessed\';\n    readonly mappingStatus: \'current\' | \'stale\' | \'not_applicable\' | \'not_assessed\';\n    readonly invalidatedScopes: readonly string[];\n    readonly projections: readonly CadSourceReviewProjection[];\n};',
+  },
+  {
+    name: 'CadSourceScope',
+    declaration: 'export type CadSourceScope = {\n    readonly scopeType: \'case\';\n    readonly caseId: string;\n} | {\n    readonly scopeType: \'project\';\n    readonly matterId: string;\n    readonly projectId: string;\n};',
+  },
+  {
     name: 'CandidateAttempt',
     declaration: 'export interface CandidateAttempt {\n    round: number;\n    candidateIndex: number;\n    name: string;\n    description: string;\n    prediction: string;\n    score: number;\n    referenceScore: number;\n    cases: CaseAggregate[];\n}',
   },
@@ -14159,6 +14215,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectAnnotationPatchResult = Omit<AnnotationPatchResult, \'snapshot\'> & {\n    readonly projectId: ProjectId;\n    readonly snapshot?: ProjectFigureCaseSnapshot;\n};',
   },
   {
+    name: 'ProjectCadSourceReviewThreadsRequest',
+    declaration: 'export type ProjectCadSourceReviewThreadsRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n};',
+  },
+  {
+    name: 'ProjectCadSourceReviewThreadsResult',
+    declaration: 'export type ProjectCadSourceReviewThreadsResult = CadSourceReviewThreadsResult & {\n    readonly projectId: ProjectId;\n};',
+  },
+  {
     name: 'ProjectCaseSummary',
     declaration: 'export type ProjectCaseSummary = CaseSummary & {\n    readonly projectId: ProjectId;\n};',
   },
@@ -17476,7 +17540,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkbenchCapabilityName',
-    declaration: 'export type WorkbenchCapabilityName = \'read-only\' | \'restricted-edit\' | \'b3-reduced-copy-review\' | \'b4-finished-document-review\' | \'d4-coverage-matrix\' | \'mechanical-structure\' | \'mechanical-assembly\' | \'electronic-delivery\' | \'native-xml-delivery\';',
+    declaration: 'export type WorkbenchCapabilityName = \'read-only\' | \'cad-source-review-threads\' | \'restricted-edit\' | \'b3-reduced-copy-review\' | \'b4-finished-document-review\' | \'d4-coverage-matrix\' | \'mechanical-structure\' | \'mechanical-assembly\' | \'electronic-delivery\' | \'native-xml-delivery\';',
   },
   {
     name: 'WorkbenchCurrentVersion',

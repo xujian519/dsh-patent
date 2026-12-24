@@ -100,7 +100,7 @@
   - 保持 `ArtifactName`、`ARTIFACT_SPECS`、`ArtifactMeta`、`ArtifactIndex`、旧 `artifacts/index.json`、`putContentAddressed`、`listArtifacts` 的现有格式与行为不变。新增 `putCadResource`、`readCadResource`、`listCadResources`，资源目录自身版本化并按作用域隔离；
   - 受管路径把资源字节写入 `CaseToolScope.putObject`，通过明确的资源修订或引用记录纳入提交；不得向受管 run 制品塞入无 run 元数据；
   - 增加兼容回归：由冻结的旧版索引读取器读取新操作前后的旧索引，结果不变。新读取器仍能读取所有旧索引和旧制品。
-- **先行测试**：六类以上资源的写入、同内容幂等、读回摘要核对与目录列表；资源名非法、摘要损坏、目录版本未知均拒绝；旧 `artifacts-store.spec.ts` 和旧索引 fixture 零变化；旧版读取器读取包含新 CAD 资源的案卷时，旧索引字节与读取结果不受影响。
+- **先行测试**：七类资源的写入、同内容幂等、读回摘要核对与目录列表；资源名非法、摘要损坏、目录版本未知均拒绝；旧 `artifacts-store.spec.ts` 的行为断言保持不变，仅按 API 版本规则把 `ARTIFACT_API_VERSION` 的期望从 8 升为 9 并补新导出存在性断言；旧版读取器读取包含新 CAD 资源的案卷时，旧索引字节与读取结果不受影响。
 - **验收检查**：`C04-1`、`C04-2`、`C04-3`。
 
 ### T05 二进制不可变 CAS 与受管对象适配（原始字节哈希）

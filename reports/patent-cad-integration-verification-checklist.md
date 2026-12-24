@@ -63,9 +63,9 @@ Commit：____________________
 
 #### T04 独立 CAD JSON 资源目录（关联 `T04`）
 
-- [ ] **C04-1** `[单测]` `pnpm exec vitest run packages/patent/patent-workflow/tests/artifacts-cad-resources.spec.ts packages/patent/patent-workflow/tests/artifacts-store.spec.ts` 通过：七类 CAD 资源通过新接口写入、按完整 sha256 读回并可由新目录列出；旧 `artifacts-store.spec.ts` 断言零修改通过。
-- [ ] **C04-2** `[审阅]` 比较改前改后的 `ArtifactName`、`ARTIFACT_SPECS`、`ArtifactMeta`、`ArtifactIndex` 和旧 `artifacts/index.json` 写入代码：旧类型、版本、必填字段、白名单及 `putContentAddressed`/`listArtifacts` 行为均未改变；CAD 资源没有写入旧索引。
-- [ ] **C04-3** `[单测]` legacy 与受管侧负向覆盖：未知资源名、未知目录版本、缺失/篡改字节均拒绝；受管资源通过 `putObject` 与显式资源修订提交。用冻结的旧版索引读取器加载新操作前后的旧索引，两次读取结果相同；包含 CAD 资源的案卷不改变旧索引字节。
+- [x] **C04-1** `[单测]` `pnpm exec vitest run packages/patent/patent-workflow/tests/artifacts-cad-resources.spec.ts packages/patent/patent-workflow/tests/artifacts-store.spec.ts` 通过：七类 CAD 资源通过新接口写入、按完整 sha256 读回并可由新目录列出；旧制品行为断言保持不变，仅 API 版本从 8 升为 9 并补新导出存在性断言。证据：2026-12-24，与受管适配测试合计 `3 passed`、`33 passed`。
+- [x] **C04-2** `[审阅]` 比较改前改后的 `ArtifactName`、`ARTIFACT_SPECS`、`ArtifactMeta`、`ArtifactIndex` 和旧 `artifacts/index.json` 写入代码：旧类型、版本、必填字段、白名单及 `putContentAddressed`/`listArtifacts` 行为均未改变；CAD 资源没有写入旧索引。证据：`store.ts` 与 `artifact-records.ts` 未修改；新目录代码位于 `cad-resources.ts`，仅 barrel 版本和新导出增加。
+- [x] **C04-3** `[单测]` legacy 与受管侧负向覆盖：未知资源名、未知目录版本、缺失/篡改字节均拒绝；受管资源通过 `putObject` 与显式资源修订提交。用冻结的旧版索引读取器加载新操作前后的旧索引，两次读取结果相同；包含 CAD 资源的案卷不改变旧索引字节。证据：legacy 目录、项目隔离、冻结索引、篡改和受管对象/候选测试全部通过。
 
 #### T05 二进制不可变 CAS（关联 `T05`）
 

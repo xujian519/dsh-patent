@@ -37,6 +37,8 @@ workspace 或 producer 字段为空时以 `RECORD_INVALID` 拒绝创建；非操
 
 原始 `putObject(content)` 写入用于几何、SVG 与其他由制品内容摘要引用的修订来源。工作流制品元数据保留 `name`、`<name>@<digest>` ref、制品摘要、完整对象摘要、字节长度、媒体类型、stage id、manifest id、run id、可选恢复来源、操作编号和创建时间。纯证据记录在 `getArtifact` 中不返回 `ArtifactMeta`，也不出现在 `listArtifacts`；同一内容之后调用 `putArtifact` 会补充工作流元数据。重复 ref 保留最早元数据；损坏或不支持的制品记录以 `index-unreadable` 失败关闭。
 
+`putManagedCadResource` 校验 CAD 资源名与 UTF-8 JSON 正文，只通过 `CaseToolScope.putObject` 写入，并返回准确的 `sha256:` 对象摘要；`registerManagedCadResources` 把这些摘要显式加入候选提交。`readManagedCadResource` 按严格 UTF-8 解码并再次核对完整摘要，不信任调用方给出的引用。这些辅助函数不创建旧 run 索引条目。
+
 `readRevision` 为专业适配器提供准确输入字节，不向适配器暴露案件原始路径，也不隐式选择当前头版本。请求的资源与版本必须同时出现在操作上下文的基准版本中，读取仍会重新核对当前限制代次并经过案件服务的可信调用者授权。
 
 校验写入接受能力名、实现版本、规则版本、输入引用、输出摘要、结论、条件与可选的整合版本引用。省略 `validationId` 时按操作与校验内容派生；案件写入器在 Matter 写锁内核对编号，因此同一编号且内容相同时返回已有记录，同一编号对应不同内容时以 `RECORD_INVALID` 拒绝。整合版本引用必须匹配操作声明的基准版本及其已提交快照摘要；缺失或不匹配的绑定会在写入前以 `RECORD_INVALID` 拒绝。

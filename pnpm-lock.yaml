@@ -21299,6 +21299,9 @@ importers:
       '@deepseek-ai/dsh-patent-case':
         specifier: workspace:*
         version: link:../patent-case
+      '@deepseek-ai/dsh-patent-core':
+        specifier: workspace:*
+        version: link:../patent-core
       '@deepseek-ai/dsh-patent-workflow':
         specifier: workspace:*
         version: link:../patent-workflow
@@ -21966,6 +21969,9 @@ importers:
       '@deepseek-ai/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core

@@ -195,6 +195,9 @@ describe('current pointer publishing', () => {
     await writeImmutableBytes(path, bytes, digest, '二进制来源')
     expect(Array.from(await readImmutableBytes(path, digest))).toEqual(Array.from(bytes))
     expect(statSync(path).mode & 0o222).toBe(0)
+    chmodSync(path, 0o644)
+    await writeImmutableBytes(path, bytes, digest, '二进制来源')
+    expect(statSync(path).mode & 0o222).toBe(0)
 
     const other = new Uint8Array([0x00, 0xff, 0x01])
     await expect(writeImmutableBytes(path, other, createHash('sha256').update(other).digest('hex'), '二进制来源'))

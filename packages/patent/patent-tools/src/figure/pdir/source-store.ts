@@ -177,6 +177,9 @@ export async function writeImmutableBytes(
         { tool: SOURCE_TOOL },
       )
     }
+    // A prior writer may have stopped after the atomic rename but before narrowing
+    // permissions. Re-assert immutability on the successful idempotent path too.
+    await chmod(path, 0o444)
     return
   }
   await writeFileAtomic(path, bytes, { mode: 0o644 })

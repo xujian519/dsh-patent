@@ -110,8 +110,11 @@ describe('CAD JSON resource catalog', () => {
     }
     expect(await listCadResources(caseDir, CASE_SCOPE)).toEqual(written.map(entry => entry.meta))
 
+    const firstObject = findSingleFile(join(caseDir, 'cad-resources'), `${written[0]!.name}@${written[0]!.meta.digest}.json`)
+    chmodSync(firstObject, 0o644)
     const again = await putCadResource(caseDir, CASE_SCOPE, written[0]!.name, written[0]!.text)
     expect(again).toEqual(written[0]!.meta)
+    expect(statSync(firstObject).mode & 0o222).toBe(0)
     expect(await listCadResources(caseDir, CASE_SCOPE)).toHaveLength(7)
   })
 
@@ -125,21 +128,23 @@ describe('CAD JSON resource catalog', () => {
     expect((await listCadResources(caseDir, PROJECT_B)).map(item => item.ref)).toHaveLength(1)
     expect((await listCadResources(caseDir, PROJECT_B))[0]?.ref).not.toBe(a.ref)
     expect((await listCadResources(caseDir, CASE_SCOPE)).map(item => item.name)).toEqual(['cad_source_bundle'])
-    await expectCadError(readCadResource(caseDir, PROJECT_B, a.ref), 'missing-resource')
+    await expectCadError(readCadResource(caseDir, PROJECT_B, a.ref), 'CAD_RESOURCE_MISSING')
   })
 
   it('rejects unknown names, malformed refs, empty resources, and unknown directory versions', async () => {
     const caseDir = tempCase()
     expect(() => cadResourceRef('drawing_artifact' as CadResourceName, '{}')).toThrow(CadResourceError)
-    await expectCadError(putCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle', '   '), 'empty-resource')
-    await expectCadError(readCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle@bad'), 'invalid-ref')
+    await expectCadError(putCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle', '   '), 'CAD_RESOURCE_EMPTY')
+    await expectCadError(putCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle', 'not json'), 'CAD_RESOURCE_INVALID_JSON')
+    await expectCadError(putCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle', '[1,2]'), 'CAD_RESOURCE_INVALID_JSON')
+    await expectCadError(readCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle@bad'), 'CAD_RESOURCE_INVALID_REF')
 
     await putCadResource(caseDir, CASE_SCOPE, 'cad_source_bundle', '{"ok":true}')
     const index = findSingleFile(join(caseDir, 'cad-resources'), 'index.json')
     chmodSync(index, 0o644)
     const value = JSON.parse(readFileSync(index, 'utf8')) as { version: number }
     writeFileSync(index, JSON.stringify({ ...value, version: 2 }))
-    await expectCadError(listCadResources(caseDir, CASE_SCOPE), 'unknown-version')
+    await expectCadError(listCadResources(caseDir, CASE_SCOPE), 'CAD_RESOURCE_UNKNOWN_VERSION')
   })
 
   it('rejects tampered resource bytes instead of treating the catalog ref as proof', async () => {
@@ -148,7 +153,7 @@ describe('CAD JSON resource catalog', () => {
     const object = findSingleFile(join(caseDir, 'cad-resources'), `${meta.name}@${meta.digest}.json`)
     chmodSync(object, 0o644)
     writeFileSync(object, '{"components":[1]}')
-    await expectCadError(readCadResource(caseDir, CASE_SCOPE, meta.ref), 'digest-mismatch')
+    await expectCadError(readCadResource(caseDir, CASE_SCOPE, meta.ref), 'CAD_RESOURCE_DIGEST_MISMATCH')
   })
 
   it('never changes the legacy artifact index or its frozen reader view', async () => {

@@ -84,7 +84,7 @@ export async function putManagedCadResource(
   const written = await scope.putObject(bytes)
   const expected = `sha256:${digest}` as Digest
   if (written.digest !== expected || written.byteLength !== bytes.byteLength) {
-    throw new CadResourceError('digest-mismatch', `受管 CAD 资源 ${ref} 的写入回执与正文摘要不符`)
+    throw new CadResourceError('CAD_RESOURCE_DIGEST_MISMATCH', `受管 CAD 资源 ${ref} 的写入回执与正文摘要不符`)
   }
   return { name, ref, digest, objectDigest: written.digest, byteLength: written.byteLength }
 }
@@ -104,17 +104,17 @@ export async function readManagedCadResource(
   const objectDigest = `sha256:${digest}` as Digest
   const object = await scope.readObject(objectDigest)
   if (object.digest !== objectDigest) {
-    throw new CadResourceError('digest-mismatch', `受管 CAD 资源 ${ref} 返回了错误的对象摘要`)
+    throw new CadResourceError('CAD_RESOURCE_DIGEST_MISMATCH', `受管 CAD 资源 ${ref} 返回了错误的对象摘要`)
   }
   let text: string
   try {
     text = fatalDecoder.decode(object.bytes)
   } catch {
-    throw new CadResourceError('invalid-text', `受管 CAD 资源 ${ref} 不是合法 UTF-8 JSON 文本`)
+    throw new CadResourceError('CAD_RESOURCE_INVALID_TEXT', `受管 CAD 资源 ${ref} 不是合法 UTF-8 JSON 文本`)
   }
-  if (text.trim().length === 0) throw new CadResourceError('empty-resource', `受管 CAD 资源 ${ref} 正文为空`)
+  if (text.trim().length === 0) throw new CadResourceError('CAD_RESOURCE_EMPTY', `受管 CAD 资源 ${ref} 正文为空`)
   if (sha256Hex(text) !== digest) {
-    throw new CadResourceError('digest-mismatch', `受管 CAD 资源 ${ref} 的正文摘要与引用不符`)
+    throw new CadResourceError('CAD_RESOURCE_DIGEST_MISMATCH', `受管 CAD 资源 ${ref} 的正文摘要与引用不符`)
   }
   return { name, text, objectDigest }
 }
@@ -132,7 +132,7 @@ export function registerManagedCadResources(
 ): Promise<CandidateRegistration> {
   const artifactDigests = [...new Set(writes.map(write => write.objectDigest))]
   if (artifactDigests.length === 0) {
-    return Promise.reject(new CadResourceError('empty-resource', '至少需要一个 CAD 资源对象才能注册候选'))
+    return Promise.reject(new CadResourceError('CAD_RESOURCE_EMPTY', '至少需要一个 CAD 资源对象才能注册候选'))
   }
   return scope.registerCandidate({ artifactDigests })
 }

@@ -90,7 +90,7 @@ describe('managed CAD JSON resources', () => {
         bytes: new Uint8Array([0xff, 0xfe, 0xfd]),
       }),
     }
-    await expectCadError(readManagedCadResource(corrupt, ref), 'invalid-text')
+    await expectCadError(readManagedCadResource(corrupt, ref), 'CAD_RESOURCE_INVALID_TEXT')
 
     const tampered: Pick<CaseToolScope, 'readObject'> = {
       readObject: objectDigestValue => Promise.resolve({
@@ -100,11 +100,16 @@ describe('managed CAD JSON resources', () => {
         bytes: new TextEncoder().encode('{"ok":false}'),
       }),
     }
-    await expectCadError(readManagedCadResource(tampered, ref), 'digest-mismatch')
+    await expectCadError(readManagedCadResource(tampered, ref), 'CAD_RESOURCE_DIGEST_MISMATCH')
 
     await expectCadError(registerManagedCadResources({
       registerCandidate: () => Promise.reject(new Error('must not be called')),
-    }, []), 'empty-resource')
+    }, []), 'CAD_RESOURCE_EMPTY')
+
+    const noWrite: Pick<CaseToolScope, 'putObject'> = {
+      putObject: () => Promise.reject(new Error('must not be called')),
+    }
+    await expectCadError(putManagedCadResource(noWrite, 'cad_source_bundle', 'not json'), 'CAD_RESOURCE_INVALID_JSON')
 
   })
 })

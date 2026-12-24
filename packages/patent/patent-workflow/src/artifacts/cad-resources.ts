@@ -10,6 +10,7 @@
 import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   canonicalJson,
   resolveConfinedPath,
@@ -61,32 +62,32 @@ export type LoadedCadResource = {
 
 /** CAD 资源目录错误的稳定分类。 */
 export type CadResourceErrorCode =
-  | 'invalid-name'
-  | 'invalid-ref'
-  | 'invalid-scope'
-  | 'empty-resource'
-  | 'missing-resource'
-  | 'digest-mismatch'
-  | 'invalid-text'
-  | 'directory-unreadable'
-  | 'unknown-version'
-  | 'scope-mismatch'
-  | 'conflict'
-  | 'case-outside-root'
+  | 'CAD_RESOURCE_INVALID_NAME'
+  | 'CAD_RESOURCE_INVALID_REF'
+  | 'CAD_RESOURCE_INVALID_SCOPE'
+  | 'CAD_RESOURCE_INVALID_JSON'
+  | 'CAD_RESOURCE_EMPTY'
+  | 'CAD_RESOURCE_MISSING'
+  | 'CAD_RESOURCE_DIGEST_MISMATCH'
+  | 'CAD_RESOURCE_INVALID_TEXT'
+  | 'CAD_RESOURCE_DIRECTORY_UNREADABLE'
+  | 'CAD_RESOURCE_UNKNOWN_VERSION'
+  | 'CAD_RESOURCE_SCOPE_MISMATCH'
+  | 'CAD_RESOURCE_CONFLICT'
+  | 'CAD_RESOURCE_OUTSIDE_ROOT'
 
 /** CAD 资源无法写入、读取或验证。 */
-export class CadResourceError extends Error {
+export class CadResourceError extends HarnessError {
   /** 稳定错误分类。 */
-  readonly code: CadResourceErrorCode
+  declare readonly code: CadResourceErrorCode
 
   /**
    * @param code - 稳定错误分类。
    * @param message - 面向调用方的具体原因。
    */
   constructor(code: CadResourceErrorCode, message: string) {
-    super(message)
+    super(message, code)
     this.name = 'CadResourceError'
-    this.code = code
   }
 }
 
@@ -122,15 +123,15 @@ function isCadResourceName(value: string): value is CadResourceName {
 
 function assertResourceName(value: unknown): asserts value is CadResourceName {
   if (typeof value !== 'string' || !isCadResourceName(value)) {
-    fail('invalid-name', `CAD 资源名 ${JSON.stringify(value)} 不在白名单：${CAD_RESOURCE_NAMES.join('、')}`)
+    fail('CAD_RESOURCE_INVALID_NAME', `CAD 资源名 ${JSON.stringify(value)} 不在白名单：${CAD_RESOURCE_NAMES.join('、')}`)
   }
 }
 
 function assertScope(value: unknown): asserts value is CadSourceScope {
-  if (!isRecord(value)) fail('invalid-scope', 'CAD 资源作用域必须是对象')
+  if (!isRecord(value)) fail('CAD_RESOURCE_INVALID_SCOPE', 'CAD 资源作用域必须是对象')
   if (value['scopeType'] === 'case') {
     if (Object.keys(value).length !== 2 || typeof value['caseId'] !== 'string' || value['caseId'].trim() === '') {
-      fail('invalid-scope', 'case 作用域必须且只能包含非空 caseId')
+      fail('CAD_RESOURCE_INVALID_SCOPE', 'case 作用域必须且只能包含非空 caseId')
     }
     return
   }
@@ -141,10 +142,10 @@ function assertScope(value: unknown): asserts value is CadSourceScope {
       || value['matterId'].trim() === ''
       || typeof value['projectId'] !== 'string'
       || value['projectId'].trim() === ''
-    ) fail('invalid-scope', 'project 作用域必须且只能包含非空 matterId 和 projectId')
+    ) fail('CAD_RESOURCE_INVALID_SCOPE', 'project 作用域必须且只能包含非空 matterId 和 projectId')
     return
   }
-  fail('invalid-scope', 'scopeType 必须是 case 或 project')
+  fail('CAD_RESOURCE_INVALID_SCOPE', 'scopeType 必须是 case 或 project')
 }
 
 function scopeKey(scope: CadSourceScope): string {
@@ -153,7 +154,7 @@ function scopeKey(scope: CadSourceScope): string {
 
 function cadRoot(caseDir: string): string {
   return resolveConfinedPath('cad-resources', caseDir, 'CAD 资源目录', message =>
-    new CadResourceError('case-outside-root', message))
+    new CadResourceError('CAD_RESOURCE_OUTSIDE_ROOT', message))
 }
 
 function scopeDir(caseDir: string, scope: CadSourceScope): string {
@@ -169,6 +170,21 @@ function resourcePath(caseDir: string, scope: CadSourceScope, name: CadResourceN
 }
 
 /**
+ * 校验资源正文是 JSON 对象，不在这里重复各资源的字段 schema。
+ * @param text - 待校验的 UTF-8 文本。
+ * @throws CadResourceError 语法非法或顶层不是对象时。
+ */
+function assertJsonObjectText(text: string): void {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    fail('CAD_RESOURCE_INVALID_JSON', 'CAD 资源正文不是合法 JSON')
+  }
+  if (!isRecord(value)) fail('CAD_RESOURCE_INVALID_JSON', 'CAD 资源正文顶层必须是 JSON 对象')
+}
+
+/**
  * 构造 CAD JSON 资源引用。
  * @param name - 白名单资源名。
  * @param text - UTF-8 JSON 正文。
@@ -177,7 +193,8 @@ function resourcePath(caseDir: string, scope: CadSourceScope, name: CadResourceN
  */
 export function cadResourceRef(name: CadResourceName, text: string): string {
   assertResourceName(name)
-  if (text.trim().length === 0) fail('empty-resource', `CAD 资源 ${name} 正文为空，未写入`)
+  if (text.trim().length === 0) fail('CAD_RESOURCE_EMPTY', `CAD 资源 ${name} 正文为空，未写入`)
+  assertJsonObjectText(text)
   return `${name}@${sha256Hex(text)}`
 }
 
@@ -189,9 +206,9 @@ export function cadResourceRef(name: CadResourceName, text: string): string {
  */
 export function parseCadResourceRef(ref: string): { readonly name: CadResourceName; readonly digest: string } {
   const match = REF_PATTERN.exec(ref)
-  if (match === null) fail('invalid-ref', `CAD 资源引用 ${JSON.stringify(ref)} 格式无效`)
+  if (match === null) fail('CAD_RESOURCE_INVALID_REF', `CAD 资源引用 ${JSON.stringify(ref)} 格式无效`)
   const name = match[1] as string
-  if (!isCadResourceName(name)) fail('invalid-name', `CAD 资源名 ${JSON.stringify(name)} 不在白名单`)
+  if (!isCadResourceName(name)) fail('CAD_RESOURCE_INVALID_NAME', `CAD 资源名 ${JSON.stringify(name)} 不在白名单`)
   return { name, digest: match[2] as string }
 }
 
@@ -228,22 +245,22 @@ async function readIndex(caseDir: string, scope: CadSourceScope): Promise<IndexS
   try {
     value = JSON.parse(text)
   } catch {
-    fail('directory-unreadable', 'CAD 资源目录不是合法 JSON')
+    fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', 'CAD 资源目录不是合法 JSON')
   }
-  if (!isRecord(value)) fail('directory-unreadable', 'CAD 资源目录必须是对象')
-  if (value['version'] !== 1) fail('unknown-version', `CAD 资源目录只支持版本 1，收到 ${String(value['version'])}`)
+  if (!isRecord(value)) fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', 'CAD 资源目录必须是对象')
+  if (value['version'] !== 1) fail('CAD_RESOURCE_UNKNOWN_VERSION', `CAD 资源目录只支持版本 1，收到 ${String(value['version'])}`)
   if (!Array.isArray(value['resources']) || !value['resources'].every(isResourceMeta)) {
-    fail('directory-unreadable', 'CAD 资源目录的 resources 损坏')
+    fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', 'CAD 资源目录的 resources 损坏')
   }
   const recordedScope: unknown = value['scope']
   try {
     assertScope(recordedScope)
   } catch (error) {
-    if (error instanceof CadResourceError) fail('directory-unreadable', `CAD 资源目录作用域损坏：${error.message}`)
+    if (error instanceof CadResourceError) fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', `CAD 资源目录作用域损坏：${error.message}`)
     throw error
   }
   if (scopeKey(recordedScope) !== scopeKey(scope)) {
-    fail('scope-mismatch', 'CAD 资源目录记录的作用域与请求不符')
+    fail('CAD_RESOURCE_SCOPE_MISMATCH', 'CAD 资源目录记录的作用域与请求不符')
   }
   return {
     state: 'valid',
@@ -257,13 +274,17 @@ async function readIndex(caseDir: string, scope: CadSourceScope): Promise<IndexS
 
 async function writeObject(path: string, text: string, ref: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
+  let existing: string | undefined
   try {
-    const existing = await readFile(path, 'utf8')
-    if (existing !== text) fail('digest-mismatch', `CAD 资源 ${ref} 的已存正文与引用摘要冲突，拒绝覆盖`)
-    return
+    existing = await readFile(path, 'utf8')
   } catch (error) {
-    if (error instanceof CadResourceError) throw error
     if (!isMissingFile(error)) throw error
+  }
+  if (existing !== undefined) {
+    if (existing !== text) fail('CAD_RESOURCE_DIGEST_MISMATCH', `CAD 资源 ${ref} 的已存正文与引用摘要冲突，拒绝覆盖`)
+    // A failed prior chmod must not become permanently skipped by an idempotent retry.
+    await chmod(path, 0o444)
+    return
   }
   await writeFileAtomic(path, text, { mode: 0o644 })
   await chmod(path, 0o444)
@@ -310,7 +331,7 @@ export async function putCadResource(
       return meta
     })
   } catch (error) {
-    if (error instanceof FileLockError) fail('conflict', `CAD 资源目录 ${scopeKey(scope)} 正在被其他写入方更新`)
+    if (error instanceof FileLockError) fail('CAD_RESOURCE_CONFLICT', `CAD 资源目录 ${scopeKey(scope)} 正在被其他写入方更新`)
     throw error
   }
 }
@@ -334,10 +355,10 @@ export async function readCadResource(
   try {
     text = await readFile(resourcePath(caseDir, scope, name, digest), 'utf8')
   } catch (error) {
-    if (isMissingFile(error)) fail('missing-resource', `CAD 资源 ${ref} 不在请求的作用域目录中`)
+    if (isMissingFile(error)) fail('CAD_RESOURCE_MISSING', `CAD 资源 ${ref} 不在请求的作用域目录中`)
     throw error
   }
-  if (sha256Hex(text) !== digest) fail('digest-mismatch', `CAD 资源 ${ref} 的正文摘要与引用不符`)
+  if (sha256Hex(text) !== digest) fail('CAD_RESOURCE_DIGEST_MISMATCH', `CAD 资源 ${ref} 的正文摘要与引用不符`)
   const state = await readIndex(caseDir, scope)
   const meta = state.state === 'valid'
     ? state.index.resources.find(resource => resource.ref === ref)

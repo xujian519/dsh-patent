@@ -7,6 +7,7 @@
  */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { canonicalJson } from './digest.ts'
 import { SOURCE_MEDIA_TYPES } from './pdir.ts'
 import type { SourceContentRef, SourceMediaType } from './pdir.ts'
@@ -73,25 +74,24 @@ export type CadSourceBundle = {
 
 /** CAD 来源清单的稳定错误分类。 */
 export type CadSourceErrorCode =
-  | 'invalid-json'
-  | 'unsupported-version'
-  | 'invalid-field'
-  | 'invalid-evidence-level'
-  | 'invalid-reference'
+  | 'CAD_SOURCE_INVALID_JSON'
+  | 'CAD_SOURCE_UNSUPPORTED_VERSION'
+  | 'CAD_SOURCE_INVALID_FIELD'
+  | 'CAD_SOURCE_INVALID_EVIDENCE_LEVEL'
+  | 'CAD_SOURCE_INVALID_REFERENCE'
 
 /** CAD 来源清单无法解析或违反字段约束。 */
-export class CadSourceError extends Error {
+export class CadSourceError extends HarnessError {
   /** 稳定错误分类。 */
-  readonly code: CadSourceErrorCode
+  declare readonly code: CadSourceErrorCode
 
   /**
    * @param code - 稳定错误分类。
    * @param message - 面向调用方的具体原因。
    */
   constructor(code: CadSourceErrorCode, message: string) {
-    super(message)
+    super(message, code)
     this.name = 'CadSourceError'
-    this.code = code
   }
 }
 
@@ -115,7 +115,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function requireRecord(value: unknown, path: string, code: CadSourceErrorCode = 'invalid-field'): Record<string, unknown> {
+function requireRecord(value: unknown, path: string, code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): Record<string, unknown> {
   if (!isRecord(value)) fail(code, `${path} 必须是对象`)
   return value
 }
@@ -127,26 +127,26 @@ function requireKeys(
   optional: readonly string[] = [],
 ): void {
   for (const key of required) {
-    if (!Object.hasOwn(value, key)) fail('invalid-field', `${path}.${key} 缺失`)
+    if (!Object.hasOwn(value, key)) fail('CAD_SOURCE_INVALID_FIELD', `${path}.${key} 缺失`)
   }
   const allowed = new Set([...required, ...optional])
   for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail('invalid-field', `${path}.${key} 不是已支持字段`)
+    if (!allowed.has(key)) fail('CAD_SOURCE_INVALID_FIELD', `${path}.${key} 不是已支持字段`)
   }
 }
 
-function requireString(value: unknown, path: string, code: CadSourceErrorCode = 'invalid-field'): string {
+function requireString(value: unknown, path: string, code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): string {
   if (typeof value !== 'string' || value.trim().length === 0) fail(code, `${path} 必须是非空字符串`)
   if (CONTROL_PATTERN.test(value)) fail(code, `${path} 不能包含控制字符`)
   return value
 }
 
 function requireArray(value: unknown, path: string): readonly unknown[] {
-  if (!Array.isArray(value)) fail('invalid-field', `${path} 必须是数组`)
+  if (!Array.isArray(value)) fail('CAD_SOURCE_INVALID_FIELD', `${path} 必须是数组`)
   return value
 }
 
-function requireOneOf<T extends string>(value: unknown, path: string, values: readonly T[], code: CadSourceErrorCode = 'invalid-field'): T {
+function requireOneOf<T extends string>(value: unknown, path: string, values: readonly T[], code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): T {
   if (typeof value !== 'string') fail(code, `${path} 必须是字符串`)
   const match = values.find(candidate => candidate === value)
   if (match === undefined) fail(code, `${path} 不是已支持取值：${value}`)
@@ -170,7 +170,7 @@ function isSourceMediaType(value: string): value is SourceMediaType {
 function assertJsonValue(value: unknown, path: string): asserts value is JsonValue {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) fail('invalid-field', `${path} 必须是有限数`)
+    if (!Number.isFinite(value)) fail('CAD_SOURCE_INVALID_FIELD', `${path} 必须是有限数`)
     return
   }
   if (Array.isArray(value)) {
@@ -179,23 +179,23 @@ function assertJsonValue(value: unknown, path: string): asserts value is JsonVal
   }
   if (isRecord(value)) {
     for (const [key, entry] of Object.entries(value)) {
-      if (CONTROL_PATTERN.test(key)) fail('invalid-field', `${path} 的键包含控制字符`)
+      if (CONTROL_PATTERN.test(key)) fail('CAD_SOURCE_INVALID_FIELD', `${path} 的键包含控制字符`)
       assertJsonValue(entry, `${path}.${key}`)
     }
     return
   }
-  fail('invalid-field', `${path} 必须是 JSON 值`)
+  fail('CAD_SOURCE_INVALID_FIELD', `${path} 必须是 JSON 值`)
 }
 
 function assertSourceContentRef(value: unknown, path: string): asserts value is SourceContentRef {
-  const record = requireRecord(value, path, 'invalid-reference')
+  const record = requireRecord(value, path, 'CAD_SOURCE_INVALID_REFERENCE')
   requireKeys(record, path, ['ref', 'sha256', 'mediaType'])
-  const ref = requireString(record['ref'], `${path}.ref`, 'invalid-reference')
-  if (!isSafeReference(ref)) fail('invalid-reference', `${path}.ref 必须是受限相对引用，不能是绝对路径或包含 ..`)
-  const digest = requireString(record['sha256'], `${path}.sha256`, 'invalid-reference')
-  if (!SHA256_PATTERN.test(digest)) fail('invalid-reference', `${path}.sha256 必须是 64 位小写十六进制`)
-  const mediaType = requireString(record['mediaType'], `${path}.mediaType`, 'invalid-reference')
-  if (!isSourceMediaType(mediaType)) fail('invalid-reference', `${path}.mediaType 未发布：${mediaType}`)
+  const ref = requireString(record['ref'], `${path}.ref`, 'CAD_SOURCE_INVALID_REFERENCE')
+  if (!isSafeReference(ref)) fail('CAD_SOURCE_INVALID_REFERENCE', `${path}.ref 必须是受限相对引用，不能是绝对路径或包含 ..`)
+  const digest = requireString(record['sha256'], `${path}.sha256`, 'CAD_SOURCE_INVALID_REFERENCE')
+  if (!SHA256_PATTERN.test(digest)) fail('CAD_SOURCE_INVALID_REFERENCE', `${path}.sha256 必须是 64 位小写十六进制`)
+  const mediaType = requireString(record['mediaType'], `${path}.mediaType`, 'CAD_SOURCE_INVALID_REFERENCE')
+  if (!isSourceMediaType(mediaType)) fail('CAD_SOURCE_INVALID_REFERENCE', `${path}.mediaType 未发布：${mediaType}`)
 }
 
 function assertScope(value: unknown): asserts value is CadSourceScope {
@@ -229,11 +229,11 @@ function assertSourceFile(value: unknown, path: string): asserts value is CadSou
   const role = requireOneOf(record['role'], `${path}.role`, SOURCE_ROLES)
   const format = requireOneOf(record['format'], `${path}.format`, SOURCE_FORMATS)
   const encoding = requireOneOf(record['encoding'], `${path}.encoding`, ['binary', 'utf-8'] as const)
-  if (format === 'FCStd' && encoding !== 'binary') fail('invalid-field', `${path}.encoding：FCStd 必须是 binary`)
-  if (format !== 'FCStd' && encoding !== 'utf-8') fail('invalid-field', `${path}.encoding：${format} 必须是 utf-8`)
-  if (role === 'script' && format !== 'Python') fail('invalid-field', `${path}.role=script 只能使用 Python 格式`)
+  if (format === 'FCStd' && encoding !== 'binary') fail('CAD_SOURCE_INVALID_FIELD', `${path}.encoding：FCStd 必须是 binary`)
+  if (format !== 'FCStd' && encoding !== 'utf-8') fail('CAD_SOURCE_INVALID_FIELD', `${path}.encoding：${format} 必须是 utf-8`)
+  if (role === 'script' && format !== 'Python') fail('CAD_SOURCE_INVALID_FIELD', `${path}.role=script 只能使用 Python 格式`)
   const nameHint = requireString(record['nameHint'], `${path}.nameHint`)
-  if (!isSafeNameHint(nameHint)) fail('invalid-field', `${path}.nameHint 必须是单个安全文件名，不能包含路径`)
+  if (!isSafeNameHint(nameHint)) fail('CAD_SOURCE_INVALID_FIELD', `${path}.nameHint 必须是单个安全文件名，不能包含路径`)
   assertSourceContentRef(record['content'], `${path}.content`)
 }
 
@@ -247,7 +247,7 @@ function assertExportFile(value: unknown, path: string): asserts value is CadExp
   assertSourceContentRef(record['content'], `${path}.content`)
   const expected = EXPORT_MEDIA_TYPES[format]
   if (record['content'].mediaType !== expected) {
-    fail('invalid-reference', `${path}.content.mediaType：${format} 必须是 ${expected}`)
+    fail('CAD_SOURCE_INVALID_REFERENCE', `${path}.content.mediaType：${format} 必须是 ${expected}`)
   }
 }
 
@@ -266,8 +266,8 @@ function assertGeometryIdentity(value: unknown): asserts value is CadGeometryIde
  */
 export function assertCadSourceBundle(value: unknown): asserts value is CadSourceBundle {
   const record = requireRecord(value, 'source')
-  if (!Object.hasOwn(record, 'schemaVersion')) fail('unsupported-version', 'source.schemaVersion 缺失')
-  if (record['schemaVersion'] !== 1) fail('unsupported-version', `source.schemaVersion 只支持 1，收到 ${String(record['schemaVersion'])}`)
+  if (!Object.hasOwn(record, 'schemaVersion')) fail('CAD_SOURCE_UNSUPPORTED_VERSION', 'source.schemaVersion 缺失')
+  if (record['schemaVersion'] !== 1) fail('CAD_SOURCE_UNSUPPORTED_VERSION', `source.schemaVersion 只支持 1，收到 ${String(record['schemaVersion'])}`)
   requireKeys(record, 'source', [
     'schemaVersion',
     'evidenceLevel',
@@ -280,7 +280,7 @@ export function assertCadSourceBundle(value: unknown): asserts value is CadSourc
     record['evidenceLevel'],
     'source.evidenceLevel',
     ['authored', 'export-only', 'reference-only'] as const,
-    'invalid-evidence-level',
+    'CAD_SOURCE_INVALID_EVIDENCE_LEVEL',
   )
   if (record['scope'] !== undefined) assertScope(record['scope'])
   assertProvider(record['provider'])
@@ -294,13 +294,13 @@ export function assertCadSourceBundle(value: unknown): asserts value is CadSourc
     requireString(entry, `source.limitations[${String(index)}]`)
   }
   if (level === 'authored' && (sourceFiles.length === 0 || exportFiles.length === 0)) {
-    fail('invalid-evidence-level', 'authored 来源必须同时包含建模源和导出模型')
+    fail('CAD_SOURCE_INVALID_EVIDENCE_LEVEL', 'authored 来源必须同时包含建模源和导出模型')
   }
   if (level === 'export-only' && (sourceFiles.length !== 0 || exportFiles.length === 0 || limitations.length === 0)) {
-    fail('invalid-evidence-level', 'export-only 来源必须无建模源、有导出模型，并声明来源限制')
+    fail('CAD_SOURCE_INVALID_EVIDENCE_LEVEL', 'export-only 来源必须无建模源、有导出模型，并声明来源限制')
   }
   if (level === 'reference-only' && (sourceFiles.length !== 0 || exportFiles.length !== 0 || limitations.length === 0)) {
-    fail('invalid-evidence-level', 'reference-only 来源不能声称有可重建建模源或投影模型，并必须声明来源限制')
+    fail('CAD_SOURCE_INVALID_EVIDENCE_LEVEL', 'reference-only 来源不能声称有可重建建模源或投影模型，并必须声明来源限制')
   }
 }
 
@@ -316,7 +316,7 @@ export function parseCadSourceBundleJson(text: string): CadSourceBundle {
     value = JSON.parse(text)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    fail('invalid-json', `CAD 来源清单不是合法 JSON：${reason}`)
+    fail('CAD_SOURCE_INVALID_JSON', `CAD 来源清单不是合法 JSON：${reason}`)
   }
   assertCadSourceBundle(value)
   return value

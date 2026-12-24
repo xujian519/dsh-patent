@@ -91,44 +91,44 @@ describe('cad_source_bundle v1', () => {
   })
 
   it('rejects invalid JSON and unsupported versions with distinct codes', () => {
-    expectCadError(() => parseCadSourceBundleJson('{'), 'invalid-json')
+    expectCadError(() => parseCadSourceBundleJson('{'), 'CAD_SOURCE_INVALID_JSON')
     expectCadError(
       () => parseCadSourceBundleJson(fixture('bundle-step-export-only.json').replace('"schemaVersion":1', '"schemaVersion":2')),
-      'unsupported-version',
+      'CAD_SOURCE_UNSUPPORTED_VERSION',
     )
   })
 
   it('rejects evidence levels that overstate the files actually supplied', () => {
     expectCadError(
       () => { assertCadSourceBundle({ ...AUTHORED, exportFiles: [] }) },
-      'invalid-evidence-level',
+      'CAD_SOURCE_INVALID_EVIDENCE_LEVEL',
     )
     expectCadError(
       () => { assertCadSourceBundle({ ...EXPORT_ONLY, sourceFiles: AUTHORED.sourceFiles }) },
-      'invalid-evidence-level',
+      'CAD_SOURCE_INVALID_EVIDENCE_LEVEL',
     )
     expectCadError(
       () => { assertCadSourceBundle({ ...EXPORT_ONLY, limitations: [] }) },
-      'invalid-evidence-level',
+      'CAD_SOURCE_INVALID_EVIDENCE_LEVEL',
     )
     expectCadError(
       () => { assertCadSourceBundle({ ...EXPORT_ONLY, exportFiles: [] }) },
-      'invalid-evidence-level',
+      'CAD_SOURCE_INVALID_EVIDENCE_LEVEL',
     )
   })
 
   it('rejects unknown fields, unpublished media types and malformed scope', () => {
     expectCadError(
       () => { assertCadSourceBundle({ ...EXPORT_ONLY, extra: true }) },
-      'invalid-field',
+      'CAD_SOURCE_INVALID_FIELD',
     )
     expectCadError(
       () => parseCadSourceBundleJson(fixture('bundle-step-export-only.json').replace('"model/step"', '"model/x-unknown"')),
-      'invalid-reference',
+      'CAD_SOURCE_INVALID_REFERENCE',
     )
     expectCadError(
       () => parseCadSourceBundleJson(fixture('bundle-step-export-only.json').replace('"scopeType":"case"', '"scopeType":"project"')),
-      'invalid-field',
+      'CAD_SOURCE_INVALID_FIELD',
     )
   })
 
@@ -143,7 +143,7 @@ describe('cad_source_bundle v1', () => {
         },
       }],
     }
-    expectCadError(() => { assertCadSourceBundle(prefixed) }, 'invalid-reference')
+    expectCadError(() => { assertCadSourceBundle(prefixed) }, 'CAD_SOURCE_INVALID_REFERENCE')
 
     for (const ref of ['/tmp/part.step', '../part.step', 'figure-sources/../part.step', 'C:\\temp\\part.step', 'figure-sources/a\u0000.step']) {
       const unsafe: CadSourceBundle = {
@@ -153,7 +153,7 @@ describe('cad_source_bundle v1', () => {
           content: { ...EXPORT_ONLY.exportFiles[0]!.content, ref },
         }],
       }
-      expectCadError(() => { assertCadSourceBundle(unsafe) }, 'invalid-reference')
+      expectCadError(() => { assertCadSourceBundle(unsafe) }, 'CAD_SOURCE_INVALID_REFERENCE')
     }
   })
 
@@ -165,7 +165,7 @@ describe('cad_source_bundle v1', () => {
         nameHint: '../bracket.FCStd',
       }],
     }
-    expectCadError(() => { assertCadSourceBundle(unsafeHint) }, 'invalid-field')
+    expectCadError(() => { assertCadSourceBundle(unsafeHint) }, 'CAD_SOURCE_INVALID_FIELD')
 
     const wrongEncoding: CadSourceBundle = {
       ...AUTHORED,
@@ -174,7 +174,7 @@ describe('cad_source_bundle v1', () => {
         encoding: 'utf-8',
       }],
     }
-    expectCadError(() => { assertCadSourceBundle(wrongEncoding) }, 'invalid-field')
+    expectCadError(() => { assertCadSourceBundle(wrongEncoding) }, 'CAD_SOURCE_INVALID_FIELD')
 
     const scriptAsNativeDocument: CadSourceBundle = {
       ...AUTHORED,
@@ -183,7 +183,7 @@ describe('cad_source_bundle v1', () => {
         role: 'script',
       }],
     }
-    expectCadError(() => { assertCadSourceBundle(scriptAsNativeDocument) }, 'invalid-field')
+    expectCadError(() => { assertCadSourceBundle(scriptAsNativeDocument) }, 'CAD_SOURCE_INVALID_FIELD')
   })
 
   it('requires export media types and millimetres to match the declared format', () => {
@@ -194,12 +194,12 @@ describe('cad_source_bundle v1', () => {
         content: { ...EXPORT_ONLY.exportFiles[0]!.content, mediaType: 'application/octet-stream' },
       }],
     }
-    expectCadError(() => { assertCadSourceBundle(wrongMedia) }, 'invalid-reference')
+    expectCadError(() => { assertCadSourceBundle(wrongMedia) }, 'CAD_SOURCE_INVALID_REFERENCE')
 
     const wrongUnit = {
       ...EXPORT_ONLY,
       exportFiles: [{ ...EXPORT_ONLY.exportFiles[0]!, unit: 'm' }],
     }
-    expectCadError(() => { assertCadSourceBundle(wrongUnit) }, 'invalid-field')
+    expectCadError(() => { assertCadSourceBundle(wrongUnit) }, 'CAD_SOURCE_INVALID_FIELD')
   })
 })

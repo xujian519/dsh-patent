@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type {
   ApprovalReceiptVerifier,
@@ -106,6 +105,40 @@ const APPROVALS: ApprovalReceiptVerifier = {
 
 const RECEIPT_REF = `figure_review@${hex('f')}`
 
+const AUTHORED_SOURCE_FIXTURE: CadSourceBundle = {
+  schemaVersion: 1,
+  evidenceLevel: 'authored',
+  scope: { scopeType: 'case', caseId: 'fixture-case' },
+  provider: {
+    providerId: 'cad-studio',
+    adapterVersion: '0.50.0-fixture',
+    kernel: { name: 'FreeCAD', version: '1.1.3' },
+  },
+  sourceFiles: [{
+    role: 'feature_document',
+    format: 'FCStd',
+    encoding: 'binary',
+    nameHint: 'bracket.FCStd',
+    content: {
+      ref: `figure-sources/${hex('1')}.fcstd`,
+      sha256: hex('1'),
+      mediaType: 'application/octet-stream',
+    },
+  }],
+  exportFiles: [{
+    format: 'STEP',
+    unit: 'mm',
+    options: { schema: 'AP214' },
+    content: {
+      ref: `figure-sources/${hex('2')}.step`,
+      sha256: hex('2'),
+      mediaType: 'model/step',
+    },
+  }],
+  geometryIdentity: { algorithm: 'freecad-shape-summary-v1', value: 'solids=1' },
+  limitations: [],
+}
+
 /** 编译不访问文件系统的最小机械 PDIR-S。 */
 function mechanicalPdir(typeId: 'mechanical.structure' | 'mechanical.assembly'): PdirSemantic {
   const input: Record<string, JsonValue> = typeId === 'mechanical.structure'
@@ -195,10 +228,7 @@ function cadSourceSlice(bundle: CadSourceBundle): {
 
 describe('CAD source PDIR contract baseline', () => {
   it('round-trips the authored fixture through the public CAD source reader', () => {
-    const text = readFileSync(
-      new URL('../../patent-core/tests/fixtures/cad-source/bundle-cad-studio-authored.json', import.meta.url),
-      'utf8',
-    )
+    const text = JSON.stringify(AUTHORED_SOURCE_FIXTURE)
     const bundle = parseCadSourceBundleJson(text)
     const canonical = serializeCadSourceBundle(bundle)
     expect(canonical).toContain('"schemaVersion":1')
@@ -219,7 +249,7 @@ describe('CAD source PDIR contract baseline', () => {
       if (!(error instanceof CadSourceError)) throw error
       code = error.code
     }
-    expect(code).toBe('invalid-json')
+    expect(code).toBe('CAD_SOURCE_INVALID_JSON')
   })
 
   it.each(['mechanical.structure', 'mechanical.assembly'] as const)(

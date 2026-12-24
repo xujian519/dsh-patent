@@ -131,11 +131,20 @@ export type CadAdmissionInput = {
   readonly config: CadAdmissionConfig
 }
 
+/** 带可选模型绑定字段的准入发现，供按模型精确豁免。 */
+export type CadAdmissionFinding = FigureFinding & {
+  readonly modelSha256?: string
+  readonly waived?: true
+  readonly waiverRef?: string
+  readonly waiverReceiptRef?: string
+}
+
 /** 带规则版本和分项结果的结构化准入报告。 */
-export type CadAdmissionReport = FigureCheckReport & {
+export type CadAdmissionReport = Omit<FigureCheckReport, 'findings'> & {
   readonly purpose: CadAdmissionPurpose
   readonly rulesVersion: number
   readonly outcomes: readonly FigureCheckOutcome[]
+  readonly findings: readonly CadAdmissionFinding[]
   readonly modelRefs: readonly SourceContentRef[]
   /** 证据与原文件绑定失败等完整性错误，任何档位都必须阻断。 */
   readonly integrityFailed: boolean
@@ -153,7 +162,7 @@ function failedStatus(severity: FindingSeverity): 'passed' | 'failed' {
 
 function addMeasuredCheck(
   outcomes: FigureCheckOutcome[],
-  findings: FigureFinding[],
+  findings: CadAdmissionFinding[],
   issues: FigureAssessmentIssue[],
   args: {
     readonly check: string
@@ -183,6 +192,7 @@ function addMeasuredCheck(
   findings.push({
     check: args.check,
     severity,
+    modelSha256: args.modelSha256,
     message: `${args.modelSha256}: ${args.failure}`,
   })
 }
@@ -191,7 +201,7 @@ function evaluateGeometry(
   input: CadAdmissionInput,
   config: ResolvedCadAdmissionConfig,
   outcomes: FigureCheckOutcome[],
-  findings: FigureFinding[],
+  findings: CadAdmissionFinding[],
   issues: FigureAssessmentIssue[],
 ): boolean {
   const expected = input.source?.exportFiles.map(file => file.source) ?? []
@@ -204,11 +214,20 @@ function evaluateGeometry(
     findings.push({
       check: 'cad-geometry-evidence',
       severity: 'blocking',
+      modelSha256: item.modelSha256,
       message: `几何证据声明的模型摘要 ${item.modelSha256} 不在已核验来源中`,
     })
   }
   if (!integrityFailed) outcomes.push({ check: 'cad-geometry-evidence', status: 'passed' })
   else outcomes.push({ check: 'cad-geometry-evidence', status: 'failed' })
+  if (expected.length === 0) {
+    outcomes.push({ check: 'cad-geometry-evidence', status: 'not_assessed' })
+    issues.push({
+      code: 'missing-evidence',
+      check: 'cad-geometry-evidence',
+      message: '已绑定 CAD 来源没有可评估的导出模型，几何准入不能判为通过',
+    })
+  }
 
   for (const model of expected) {
     const measured = evidence.find(item => item.modelSha256 === model.sha256)
@@ -287,7 +306,7 @@ function evaluateGeometry(
 function evaluateMapping(
   input: CadAdmissionInput,
   outcomes: FigureCheckOutcome[],
-  findings: FigureFinding[],
+  findings: CadAdmissionFinding[],
   issues: FigureAssessmentIssue[],
 ): void {
   const mapping = input.mapping
@@ -355,7 +374,7 @@ export function evaluateCadAdmission(input: CadAdmissionInput): CadAdmissionRepo
       integrityFailed: false,
     }
   }
-  const findings: FigureFinding[] = []
+  const findings: CadAdmissionFinding[] = []
   const assessmentIssues: FigureAssessmentIssue[] = []
   const outcomes: FigureCheckOutcome[] = [{ check: 'cad-source-binding', status: 'passed' }]
   const integrityFailed = evaluateGeometry(input, config, outcomes, findings, assessmentIssues)

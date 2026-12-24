@@ -813,7 +813,19 @@ describe('record_figure_review', () => {
       const evidenceReceipt = await readApprovalReceipt(evidenceDir, storedReceiptRef(evidenceDir), TEST_KEY)
       expect(evidenceReceipt.receipt).toMatchObject({ scope: 'evidence-confirmation', evidenceDigest: hex('b') })
 
-      const waiver = await executeToolFixture(ctx, {
+      const waiverCtx = await ctxWith({
+        issuer: 'dsh-host',
+        waiverIssuer: 'waiver-authority',
+        waiverApprovalKey: TEST_KEY,
+        approval: () => ({
+          policyOf: () => 'ask' as const,
+          request: async (request) => {
+            reasons.push(request.reason ?? '')
+            return 'allowed-once'
+          },
+        }),
+      })
+      const waiver = await executeToolFixture(waiverCtx, {
         signal,
         callId: ToolCallId('rf23w'),
         name: 'record_figure_review',
@@ -823,7 +835,11 @@ describe('record_figure_review', () => {
       expect(waiver.isError).toBe(false)
       expect(reasons[2]).toContain(`waiver=${hex('9')}`)
       const waiverReceipt = await readApprovalReceipt(waiverDir, storedReceiptRef(waiverDir), TEST_KEY)
-      expect(waiverReceipt.receipt).toMatchObject({ scope: 'cad-admission-waiver', waiverDigest: hex('9') })
+      expect(waiverReceipt.receipt).toMatchObject({
+        scope: 'cad-admission-waiver',
+        waiverDigest: hex('9'),
+        issuer: 'waiver-authority',
+      })
     } finally {
       rmSync(semanticDir, { recursive: true, force: true })
       rmSync(evidenceDir, { recursive: true, force: true })

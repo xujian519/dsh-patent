@@ -45,10 +45,10 @@
     "hole_diameter": 8
   },
   "run": 1,
-  "createdAt": "2026-12-24T17:02:35.751Z",
+  "createdAt": "2026-12-24T18:34:16.219Z",
   "history": [
     {
-      "at": "2026-12-24T17:02:35.752Z",
+      "at": "2026-12-24T18:34:16.220Z",
       "note": "create",
       "params": {
         "length": 40,
@@ -96,7 +96,7 @@
   ],
   "folder": "",
   "paramMeta": {},
-  "updatedAt": "2026-12-24T17:02:35.752Z",
+  "updatedAt": "2026-12-24T18:34:16.220Z",
   "stats": {
     "volume": 11497.345,
     "triangles": 520,
@@ -117,7 +117,7 @@
       "diagonal": 50.99019513592785
     },
     "sceneId": "scene-1",
-    "at": "2026-12-24T17:02:35.752Z",
+    "at": "2026-12-24T18:34:16.220Z",
     "hash": "5e6c5e6280ddf287",
     "cached": 0,
     "nodeVolumes": {
@@ -169,7 +169,7 @@
   "changes": [
     {
       "rev": 1,
-      "at": "2026-12-24T17:02:35.973Z",
+      "at": "2026-12-24T18:34:17.329Z",
       "by": "agent",
       "kind": "doc.create",
       "detail": "新建特征模型，2 个特征"

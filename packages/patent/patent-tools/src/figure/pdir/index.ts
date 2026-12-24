@@ -139,6 +139,8 @@ export type {
 } from './cad-source-store.ts'
 export {
   bindCadStateFigureInput,
+  createLegacyCadStateStore,
+  createManagedCadStateStore,
   loadVerifiedCadState,
   mergeCadStateIntoPdir,
   persistCadState,
@@ -146,6 +148,7 @@ export {
 } from './cad-state-store.ts'
 export type {
   CadStateBinding,
+  CadStateStore,
   PersistCadStateInput,
   PersistedCadState,
   VerifiedCadState,

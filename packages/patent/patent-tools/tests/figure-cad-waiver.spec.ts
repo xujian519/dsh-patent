@@ -193,6 +193,52 @@ describe('CAD admission waiver', () => {
     expect(result.report.findings.find(finding => finding.check === 'cad-manifold')?.waived).toBeUndefined()
   })
 
+  it('waives only findings attached to the target model in a multi-model report', async () => {
+    const other = '9'.repeat(64)
+    const record = waiver({ waives: [{ checkId: 'cad-shape-valid', ruleVersion: 1 }] })
+    const multi = evaluateCadAdmission({
+      purpose: 'formal-assembly',
+      source: {
+        bundleRef: { ref: `cad_source_bundle@${BUNDLE}`, sha256: BUNDLE, mediaType: 'application/json' },
+        exportFiles: [
+          { source: { ref: `figure-sources/${MODEL}.step`, sha256: MODEL, mediaType: 'model/step' } },
+          { source: { ref: `figure-sources/${other}.step`, sha256: other, mediaType: 'model/step' } },
+        ],
+      },
+      geometry: [MODEL, other].map(modelSha256 => ({
+        modelSha256,
+        source: { kind: 'host-freecad' as const, implementation: 'freecad-cad-precheck', version: '1.1.3' },
+        recomputable: true,
+        shapeNull: false,
+        isValid: false,
+        faces: 6,
+        edges: 12,
+        closedShell: true,
+        manifold: true,
+        volumeMm3: 10,
+        boundingBoxMm: [2, 2, 2] as const,
+        interferenceVolumeMm3: 0,
+        minWallThicknessMm: 2,
+      })),
+      config: resolveCadAdmissionConfig({
+        requireInterferenceCheck: false,
+        requireWallThicknessCheck: false,
+      }),
+    })
+    const result = await verifyAndApplyCadAdmissionWaiver({
+      caseDir: CASE_DIR,
+      caseId: 'case-waiver' as CaseId,
+      receiptRef: WAIVER_RECEIPT,
+      approvals: verifier(new Map([[WAIVER_RECEIPT, { scope: 'cad-admission-waiver' }]]), cadAdmissionWaiverDigest(record)),
+      waiver: record,
+      report: multi,
+      current: { scope: record.scope, bundleSha256: BUNDLE, modelSha256: MODEL },
+    })
+    expect(result.report.status).toBe('failed')
+    expect(result.report.findings.find(finding => finding.modelSha256 === MODEL)?.waived).toBe(true)
+    expect(result.report.findings.find(finding => finding.modelSha256 === other)?.waived).toBeUndefined()
+  })
+
   it.each([
     ['model', { modelSha256: 'd'.repeat(64) }, 'target-mismatch'],
     ['bundle', { bundleSha256: 'e'.repeat(64) }, 'target-mismatch'],

@@ -143,4 +143,27 @@ describe('generate_structure_figure CAD source binding', () => {
     await noSourceTool.execute(base, exec)
     expect(noSourceCalls).toHaveLength(2)
   })
+
+  it('projects only CAS export bytes after the original external model file is removed', async () => {
+    const root = workspace()
+    const imported = await importModel(root)
+    rmSync(join(root, 'part.step'))
+    const calls: StructureRenderSpec[] = []
+    const tool = createGenerateStructureFigureTool({
+      render: renderer(calls),
+      enabled: true,
+      outputDir: join(root, 'out-cas-only'),
+      cwd: root,
+      workRoot: root,
+    })
+    const result = await tool.execute({
+      case_id: 'case-1',
+      views: ['front'],
+      cad_source_ref: imported.ref,
+      cad_source_sha256: imported.sha256,
+      persist_index: false,
+    }, { signal: new AbortController().signal } as never) as GenerateStructureFigureOutput
+    expect(result.sourceIntegrity).toBe('verified')
+    expect(calls[0]?.modelPaths).toEqual([join(root, 'case-1', imported.exportRef)])
+  })
 })

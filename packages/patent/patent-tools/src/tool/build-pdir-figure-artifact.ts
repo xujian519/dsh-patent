@@ -17,6 +17,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { canonicalJson, lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalReceiptVerifier,
+  CadAdmissionWaiver,
   CadExportFormat,
   CadSourceEvidenceLevel,
   CaseId,
@@ -79,8 +80,10 @@ import {
   resolveCadAdmissionConfig,
   type CadAdmissionReport,
 } from '../figure/cad-admission.ts'
+import { verifyAndApplyCadAdmissionWaiver } from '../figure/cad-waiver.ts'
 import { precheckCadModels, type CadPrecheckModel } from '../figure/cad-precheck.ts'
 import { createLegacyCadByteStore } from '../figure/pdir/cad-binary-cas.ts'
+import { loadCadAdmissionWaiver } from '../figure/pdir/cad-waiver-store.ts'
 import {
   renderFigureCapabilityReport,
   reportFigureCapabilities,
@@ -164,6 +167,10 @@ export type BuildPdirFigureArtifactToolInput = {
   readonly cad_mapping_resolution_ref?: SourceContentRef
   /** 指定版本的派生状态清单引用。 */
   readonly cad_state_ref?: SourceContentRef
+  /** 已批准的 CAD 准入豁免记录；必须与豁免 receipt 一同给出。 */
+  readonly cad_admission_waiver_ref?: SourceContentRef
+  /** 独立 cad-admission-waiver scope 的审批 receipt 引用。 */
+  readonly cad_admission_waiver_receipt_ref?: string
 }
 
 /** 工具输出：prepare/build。 */
@@ -199,7 +206,15 @@ export type BuildPdirFigureArtifactToolOutput = {
     readonly status: CadAdmissionReport['status']
     readonly rulesVersion: number
     readonly summary: string
-    readonly findings: { readonly check: string; readonly severity: string; readonly message: string }[]
+    readonly findings: {
+      readonly check: string
+      readonly severity: string
+      readonly message: string
+      readonly modelSha256?: string
+      readonly waived?: true
+      readonly waiverRef?: string
+      readonly waiverReceiptRef?: string
+    }[]
     readonly assessmentIssues: { readonly code: string; readonly check: string; readonly message: string }[]
   }
 }
@@ -260,6 +275,7 @@ type CadAdmissionAssessment = {
   readonly report?: CadAdmissionReport
   readonly blocked: boolean
   readonly issues: readonly string[]
+  readonly sources: readonly SourceContentRef[]
 }
 
 function admissionSummary(report: CadAdmissionReport): NonNullable<BuildPdirFigureArtifactToolOutput['cadAdmission']> {
@@ -271,6 +287,12 @@ function admissionSummary(report: CadAdmissionReport): NonNullable<BuildPdirFigu
       check: finding.check,
       severity: finding.severity,
       message: finding.message,
+      ...(finding.modelSha256 === undefined ? {} : { modelSha256: finding.modelSha256 }),
+      ...(finding.waived === true ? {
+        waived: true as const,
+        ...(finding.waiverRef === undefined ? {} : { waiverRef: finding.waiverRef }),
+        ...(finding.waiverReceiptRef === undefined ? {} : { waiverReceiptRef: finding.waiverReceiptRef }),
+      } : {}),
     })),
     assessmentIssues: report.assessmentIssues.map(issue => ({
       code: issue.code,
@@ -296,10 +318,19 @@ async function assessCadAdmission(input: {
   readonly typeId: string
   readonly source: VerifiedCadSource | undefined
   readonly state: VerifiedCadState | undefined
+  readonly currentMappingSha256?: string
+  readonly waiver?: {
+    readonly record: CadAdmissionWaiver
+    readonly ref: SourceContentRef
+    readonly receiptRef: string
+    readonly approvals: ApprovalReceiptVerifier
+    readonly caseId: CaseId
+    readonly currentModelSha256: string
+  }
 }): Promise<CadAdmissionAssessment> {
   const config = resolveCadAdmissionConfig(input.deps.config?.cadAdmission)
   if (config.gate === 'off' || input.source === undefined || !isProjectionDrawingType(input.typeId)) {
-    return { blocked: false, issues: [] }
+    return { blocked: false, issues: [], sources: [] }
   }
   const models: CadPrecheckModel[] = input.state === undefined
     ? input.source.bundle.exportFiles.map(file => ({ source: file.content, format: file.format }))
@@ -333,22 +364,57 @@ async function assessCadAdmission(input: {
       precheckIssue = `${error.message}（${error.code}）`
     }
   }
-  const report = evaluateCadAdmission({
+  let report: CadAdmissionReport = evaluateCadAdmission({
     purpose: input.typeId === 'mechanical.assembly' ? 'formal-assembly' : 'formal-structure',
     source: input.source,
     geometry,
     config,
   })
+  let waiverIssue: string | undefined
+  let sources: readonly SourceContentRef[] = []
+  if (input.waiver !== undefined) {
+    const applied = await verifyAndApplyCadAdmissionWaiver({
+      caseDir: input.caseDir,
+      caseId: input.waiver.caseId,
+      receiptRef: input.waiver.receiptRef,
+      approvals: input.waiver.approvals,
+      waiver: input.waiver.record,
+      report,
+      current: {
+        scope: input.waiver.record.scope,
+        bundleSha256: input.source.bundleRef.sha256,
+        modelSha256: input.waiver.currentModelSha256,
+        ...(input.currentMappingSha256 === undefined ? {} : { mappingSha256: input.currentMappingSha256 }),
+      },
+    })
+    report = applied.report
+    if (applied.applied) {
+      const receiptDigest = input.waiver.receiptRef.slice('figure_review@'.length)
+      sources = [
+        input.waiver.ref,
+        { ref: input.waiver.receiptRef, sha256: receiptDigest, mediaType: 'application/json' },
+      ]
+    } else {
+      waiverIssue = `CAD 准入豁免未生效（${applied.invalidReason ?? 'unknown'}）`
+    }
+  }
   const disposition = cadAdmissionDisposition(report, config.gate)
+  const waivedMessages = report.findings
+    .filter(finding => finding.waived === true)
+    .map(finding => `CAD 几何准入已豁免：${finding.message}（${finding.waiverRef ?? 'waiver'}）`)
   const messages = [
     ...(precheckIssue === undefined ? [] : [precheckIssue]),
-    ...report.findings.map(finding => `CAD 几何准入（${finding.severity}）：${finding.message}`),
+    ...(waiverIssue === undefined ? [] : [waiverIssue]),
+    ...waivedMessages,
+    ...report.findings.filter(finding => finding.waived !== true)
+      .map(finding => `CAD 几何准入（${finding.severity}）：${finding.message}`),
     ...report.assessmentIssues.map(issue => `CAD 几何准入未评估（${issue.code}）：${issue.message}`),
   ]
   return {
     report,
     blocked: disposition === 'blocked',
-    issues: disposition === 'accepted' ? [] : messages,
+    issues: disposition === 'accepted' ? waivedMessages : messages,
+    sources,
   }
 }
 
@@ -441,6 +507,14 @@ const PARAMETERS = {
   cad_state_ref: {
     ...IMMUTABLE_CAD_REF_SCHEMA,
     description: '指定版本的不可变 cad_state_manifest 引用',
+  },
+  cad_admission_waiver_ref: {
+    ...IMMUTABLE_CAD_REF_SCHEMA,
+    description: '已批准的 cad_admission_waiver 记录；只与 CAD 几何准入 error/warning 门禁一同使用',
+  },
+  cad_admission_waiver_receipt_ref: {
+    type: 'string',
+    description: '独立 cad-admission-waiver scope 的 figure_review@<64 位摘要>；必须与豁免记录引用成对给出',
   },
 } as const
 
@@ -721,6 +795,10 @@ export function createBuildPdirFigureArtifactTool(
                         check: { type: 'string', required: true },
                         severity: { type: 'string', required: true },
                         message: { type: 'string', required: true },
+                        modelSha256: { type: 'string' },
+                        waived: { type: 'boolean', enum: [true] },
+                        waiverRef: { type: 'string' },
+                        waiverReceiptRef: { type: 'string' },
                       },
                     },
                   },
@@ -812,10 +890,29 @@ export function createBuildPdirFigureArtifactTool(
       const requestedStateRef = args.cad_state_ref === undefined
         ? undefined
         : normalizeImmutableCadRef(args.cad_state_ref, 'cad_state_manifest', 'build_pdir_figure_artifact')
+      const requestedWaiverRef = args.cad_admission_waiver_ref === undefined
+        ? undefined
+        : normalizeImmutableCadRef(args.cad_admission_waiver_ref, 'cad_admission_waiver', 'build_pdir_figure_artifact')
+      const requestedWaiverReceiptRef = args.cad_admission_waiver_receipt_ref
+      if ((requestedWaiverRef === undefined) !== (requestedWaiverReceiptRef === undefined)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'cad_admission_waiver_ref 与 cad_admission_waiver_receipt_ref 必须成对给出',
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      if (requestedWaiverReceiptRef !== undefined && !/^figure_review@[0-9a-f]{64}$/u.test(requestedWaiverReceiptRef)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'cad_admission_waiver_receipt_ref 必须是 figure_review@<64 位摘要>',
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
       const hasRequestedCadRef = requestedSourceRef !== undefined
         || requestedRegistryRef !== undefined
         || requestedResolutionRef !== undefined
         || requestedStateRef !== undefined
+        || requestedWaiverRef !== undefined
       if (hasRequestedCadRef && !isProjectionDrawingType(typeId)) {
         throw new PatentToolError(
           'invalid_tool_input',
@@ -834,6 +931,7 @@ export function createBuildPdirFigureArtifactTool(
         || requestedRegistryRef !== undefined
         || requestedResolutionRef !== undefined
         || requestedStateRef !== undefined
+        || requestedWaiverRef !== undefined
       const sourceCaseDir = !hasCadBinding
         ? undefined
         : resolveCase(args.case_id, deps.workRoot, cwd, deps.allowCasePath === true)
@@ -844,6 +942,9 @@ export function createBuildPdirFigureArtifactTool(
       const loadedState = requestedStateRef === undefined || sourceCaseDir === undefined
         ? undefined
         : await loadVerifiedCadState({ caseDir: sourceCaseDir, scope: cadScope, ref: requestedStateRef })
+      const loadedWaiver = requestedWaiverRef === undefined || sourceCaseDir === undefined
+        ? undefined
+        : await loadCadAdmissionWaiver({ caseDir: sourceCaseDir, scope: cadScope, ref: requestedWaiverRef })
       if (loadedState !== undefined && requestedSourceRef !== undefined
         && canonicalJson(requestedSourceRef) !== canonicalJson(loadedState.manifest.parentBundle)) {
         throw new PatentToolError('file_conflict', 'cad_source_ref 与派生状态清单绑定的父来源版本不一致', { tool: 'build_pdir_figure_artifact' })
@@ -904,6 +1005,60 @@ export function createBuildPdirFigureArtifactTool(
       const additionalSources = loadedResolution === undefined || loadedBinding === undefined || loadedRegistry === undefined
         ? []
         : [loadedRegistry.ref, loadedBinding.ref, loadedResolution.ref]
+      if (loadedWaiver !== undefined) {
+        const admissionConfig = resolveCadAdmissionConfig(deps.config?.cadAdmission)
+        if (admissionConfig.gate === 'off') {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            '提供 CAD 准入豁免时，Config.cadAdmission.gate 必须为 warning 或 error',
+            { tool: 'build_pdir_figure_artifact' },
+          )
+        }
+        if (verifiedCadSource === undefined) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            'CAD 准入豁免必须绑定一个已核验的 cad_source_ref 或其状态父来源',
+            { tool: 'build_pdir_figure_artifact' },
+          )
+        }
+      }
+      const admissionApprovals = loadedWaiver === undefined ? undefined : deps.approvals?.()
+      if (loadedWaiver !== undefined && admissionApprovals === undefined) {
+        throw new PatentToolError(
+          'setup_required',
+          '部署未发布 patentFigureCapabilities.approvals；无法校验 cad-admission-waiver receipt',
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      const admittedModels = loadedState !== undefined
+        ? [loadedState.derivedExport.sha256]
+        : verifiedCadSource?.exportFiles.map(file => file.source.sha256) ?? []
+      const targetModelSha256 = loadedWaiver?.target.modelSha256
+      const currentModelSha256 = targetModelSha256 !== undefined && admittedModels.includes(targetModelSha256)
+        ? targetModelSha256
+        : admittedModels[0]
+      const cadAdmission = await assessCadAdmission({
+        deps,
+        caseDir: sourceCaseDir ?? cwd,
+        typeId,
+        source: verifiedCadSource,
+        state: loadedState,
+        ...(loadedResolution === undefined ? {} : { currentMappingSha256: loadedResolution.ref.sha256 }),
+        ...(loadedWaiver === undefined || requestedWaiverRef === undefined || requestedWaiverReceiptRef === undefined
+          || admissionApprovals === undefined || currentModelSha256 === undefined
+          ? {}
+          : {
+            waiver: {
+              record: loadedWaiver,
+              ref: requestedWaiverRef,
+              receiptRef: requestedWaiverReceiptRef,
+              approvals: admissionApprovals,
+              caseId: args.case_id as CaseId,
+              currentModelSha256,
+            },
+          }),
+      })
+      const effectiveAdditionalSources = [...additionalSources, ...cadAdmission.sources]
       const figureNumber = figureNumberFromInput(resolvedFigureInput)
       const panelSuffix = panelSuffixFromInput(resolvedFigureInput)
       const capabilities = capabilitiesFor(typeId, deps)
@@ -936,7 +1091,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
         ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
         ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
-        ...(additionalSources.length === 0 ? {} : { additionalSources }),
+        ...(effectiveAdditionalSources.length === 0 ? {} : { additionalSources: effectiveAdditionalSources }),
         ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
       })
       const missingEvidence = prepared.missing.map(item => item.label)
@@ -958,13 +1113,6 @@ export function createBuildPdirFigureArtifactTool(
       const cadBindingIssues = cadBindingCheck?.findings.map(item =>
         `CAD 映射核对（${item.check}/${item.severity}）：${item.message}`) ?? []
       const blockingCadBindings = cadBindingCheck?.findings.filter(item => item.severity === 'blocking') ?? []
-      const cadAdmission = await assessCadAdmission({
-        deps,
-        caseDir: sourceCaseDir ?? cwd,
-        typeId,
-        source: verifiedCadSource,
-        state: loadedState,
-      })
       const gateFindings = evaluateCadSourceGate({
         gate: deps.config?.cadSourceGate ?? 'off',
         sourceIntegrity: prepared.sourceIntegrity,
@@ -1088,7 +1236,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
         ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
         ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
-        ...(additionalSources.length === 0 ? {} : { additionalSources }),
+        ...(effectiveAdditionalSources.length === 0 ? {} : { additionalSources: effectiveAdditionalSources }),
         ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
       })
       return {

@@ -53,6 +53,10 @@ export type RecordFigureReviewDeps = {
    * 密钥必须来自模型不可读的部署配置。
    */
   approvalKey?: string
+  /** CAD 准入豁免范围的独立签发方；不能与普通附图审批签发方相同。 */
+  waiverIssuer?: string
+  /** CAD 准入豁免范围的独立签名密钥。 */
+  waiverApprovalKey?: string
   /** 惰性解析审批服务；未挂载时同样报 `setup_required`。 */
   approval?: () => ApprovalFace | undefined
   /** 可注入的审批时间，测试用；缺省取当前时间。 */
@@ -361,18 +365,29 @@ async function recordFigureReview(
   const prepared = prepareReview(args)
   const planDigest = prepared.scope === 'figure-plan' ? prepared.planDigest : undefined
   const draftDigest = prepared.scope === 'filing-formal' ? prepared.draftDigest : undefined
-  const issuer = deps.issuer
+  const waiverScope = prepared.scope === 'cad-admission-waiver'
+  const issuer = waiverScope ? deps.waiverIssuer : deps.issuer
+  const approvalKey = waiverScope ? deps.waiverApprovalKey : deps.approvalKey
+  const issuerConfig = waiverScope ? 'Config.figureWaiverApprovalIssuer' : 'Config.figureApprovalIssuer'
+  const keyConfig = waiverScope ? 'Config.figureWaiverApprovalKey' : 'Config.figureApprovalKey'
   if (issuer === undefined || issuer.length === 0) {
     throw new PatentToolError(
       'setup_required',
-      '本部署未配置附图审批签发方（Config.figureApprovalIssuer），record_figure_review 无法签发审批凭证。',
+      `本部署未配置当前审批范围的签发方（${issuerConfig}），record_figure_review 无法签发审批凭证。`,
       { tool: 'record_figure_review' },
     )
   }
-  if (deps.approvalKey === undefined || deps.approvalKey.length === 0) {
+  if (waiverScope && issuer === deps.issuer) {
     throw new PatentToolError(
       'setup_required',
-      '本部署配置了附图审批签发方但没有签名密钥（Config.figureApprovalKey）：未签名的 receipt 拦不住模型自造审批；请从模型不可读的部署环境注入密钥后再记录。',
+      'CAD 准入豁免必须使用独立于普通附图审批的签发方，不能与 Config.figureApprovalIssuer 共用身份。',
+      { tool: 'record_figure_review' },
+    )
+  }
+  if (approvalKey === undefined || approvalKey.length === 0) {
+    throw new PatentToolError(
+      'setup_required',
+      `本部署配置了当前审批范围的签发方但没有签名密钥（${keyConfig}）：未签名的 receipt 拦不住模型自造审批；请从模型不可读的部署环境注入密钥后再记录。`,
       { tool: 'record_figure_review' },
     )
   }
@@ -435,7 +450,7 @@ async function recordFigureReview(
   let envelope: Awaited<ReturnType<typeof putApprovalReceiptInStore>>
   let acceptance: AcceptanceUpdateResult | undefined
   if (managedScope !== undefined) {
-    envelope = await putApprovalReceiptInStore(managedScope.artifacts, receipt, deps.approvalKey)
+    envelope = await putApprovalReceiptInStore(managedScope.artifacts, receipt, approvalKey)
     if (prepared.scope === 'figure-delivery' && prepared.acceptanceRef !== undefined) {
       acceptance = await updateAcceptanceRef(
         args,
@@ -452,7 +467,7 @@ async function recordFigureReview(
     const cwd = await callCwd(deps, exec)
     const caseDir = resolveCaseDir(args.case_id, cwd, deps.workRoot, deps.allowCasePath === true)
     const store = bindArtifactStore(artifactStore(cwd, deps.workRoot, deps.allowCasePath === true), caseDir)
-    envelope = await putApprovalReceiptInStore(store, receipt, deps.approvalKey)
+    envelope = await putApprovalReceiptInStore(store, receipt, approvalKey)
     acceptance = prepared.scope === 'figure-delivery'
       && (prepared.acceptanceOut !== undefined || prepared.acceptanceRef !== undefined)
       ? await updateLegacyAcceptance(args, prepared, cwd, caseDir, store, envelope.receiptRef, prepared.artifactDigest)

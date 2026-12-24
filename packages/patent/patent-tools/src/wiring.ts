@@ -1046,6 +1046,8 @@ function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentC
     allowCasePath: wiring.config.allowCasePath === true,
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
+    ...defined('waiverIssuer', wiring.config.figureWaiverApprovalIssuer),
+    ...defined('waiverApprovalKey', wiring.config.figureWaiverApprovalKey),
     approval: () => wiring.ctx.get('approval'),
     resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
       action: 'figure.review',

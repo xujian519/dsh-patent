@@ -4022,6 +4022,34 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
         "sha256",
         "mediaType"
       ]
+    },
+    "cad_admission_waiver_ref": {
+      "type": "object",
+      "description": "已批准的 cad_admission_waiver 记录；只与 CAD 几何准入 error/warning 门禁一同使用",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "application/json"
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "mediaType"
+      ]
+    },
+    "cad_admission_waiver_receipt_ref": {
+      "type": "string",
+      "description": "独立 cad-admission-waiver scope 的 figure_review@<64 位摘要>；必须与豁免记录引用成对给出"
     }
   },
   "required": [

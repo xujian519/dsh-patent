@@ -80,7 +80,7 @@ Commit：____________________
 - [x] **C06-3** `[单测]` 请求未知 `providerId` 时门面抛 `setup_required`，不回退其他 provider；重复 disposer 幂等，桥接插件卸载后 provider 列表清空且服务撤回。证据：门面用例通过。
 - [x] **C06-4** `[命令]` 已生成配置与 Cordis 目录；`verify-cordis-service-keys`、`verify-cordis-catalog`、`verify-cordis-api`、`verify-config-catalog`、`verify-config-source-ownership` 退出码 0。证据：2026-12-24 全部门禁通过。
 - [x] **C06-5** `[单测]` 模型可见 `import_cad_source` 入口把工作区内 `.FCStd` 二进制与 STEP 文件导入案卷，返回宿主生成的不可变引用；分别得到 `authored` 和 `export-only`，越界路径与无限制的空来源失败，调用方不能提供摘要。证据：`import-cad-source-tool.spec.ts` 通过。
-- [x] **C06-6** `[集成]` 独立插件仓库的 CAD Studio v0.50 参考适配器完成真实导出、模型对象标识解析与状态派生的共享契约 fixture；结果通过同一宿主导入操作生成引用。仅注册 fake/test provider 不满足本项。 证据：2026-12-24 独立适配器工作树 `dsh-cad-studio-patent-adapter` 的 `node test/patent-bridge.mjs` 通过 `13 passed`，覆盖真实 FreeCAD 导出、模型对象标识、状态派生与桥接注册；本仓 `cad-studio-adapter-fixture.spec.ts` 通过同一 `importCadSource` 导入共享 fixture 并离线重读。CAD Studio 旧 `test/harness.mjs` 的失败已在未改动的 v0.50 主仓复现，记录为已知基线问题，不阻塞适配器验收。
+- [x] **C06-6** `[集成]` 独立插件仓库的 CAD Studio v0.50 参考适配器完成真实导出、模型对象标识解析与状态派生的共享契约 fixture；结果通过同一宿主导入操作生成引用。仅注册 fake/test provider 不满足本项。 证据：2026-12-24 独立适配器工作树 `dsh-cad-studio-patent-adapter` 的 `node test/patent-bridge.mjs` 通过 `15 passed`，覆盖真实 FreeCAD 导出、源内容限定的模型对象标识、状态派生、来源内容漂移拒绝与桥接注册；本仓 `cad-studio-adapter-fixture.spec.ts` 通过同一 `importCadSource` 导入共享 fixture 并离线重读。CAD Studio 旧 `test/harness.mjs` 的失败已在未改动的 v0.50 主仓复现，记录为已知基线问题，不阻塞适配器验收。
 
 #### T07 离线 CAS 重读验证器（关联 `T07`）
 
@@ -195,7 +195,7 @@ Commit：____________________
 - [x] **C22-3** `[单测]` 影响报告内容完整：每张受影响图列出 `figureNumber`/`figureId`、旧/新来源引用、`artifactRef`、失效审批范围（`figure-semantic` 与 `figure-delivery`）及说明书 `SpecLinkFinding` 建议（如有）；调用前后所有图当前指针文件 sha256 不变、无任何自动重签 receipt 产生；报告 JSON 入 CAS 且 ref 可重读。
 
 
-M3 实现证据（2026-12-24）：M3 定向 Vitest 共 `125 passed`，另含真实 FreeCAD 有效/空 shape 预检与作者爆炸状态出图；`pnpm run typecheck`、`pnpm run build`、`pnpm run lint`、`pnpm run test:docs`（31/31）与配置/工具目录门禁均通过。
+M3 实现证据（2026-12-24）：审阅修复后定向 Vitest 共 `136 passed`，另含真实 FreeCAD 有效/空 shape 预检与作者爆炸状态出图；正式构建使用独立签发者批准的豁免、多模型精确豁免、受管状态往返、CAS-only 预览与适配器来源内容绑定均有回归覆盖。`pnpm run typecheck`、`pnpm run build`、`pnpm run lint`、`pnpm run test:docs`（31/31）与配置/工具目录门禁均通过。
 
 ---
 

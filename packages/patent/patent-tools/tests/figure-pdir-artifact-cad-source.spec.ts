@@ -15,6 +15,7 @@ import type {
 } from '../src/tool/build-pdir-figure-artifact.ts'
 import type { StructureRenderPort, StructureRenderSpec } from '../src/figure/freecad-renderer.ts'
 import type { SubprocessSpawner } from '../src/figure/subprocess-render.ts'
+import { persistCadAdmissionWaiver } from '../src/figure/pdir/cad-waiver-store.ts'
 
 const RECEIPT_REF = `figure_review@${'b'.repeat(64)}`
 const tempDirs: string[] = []
@@ -158,6 +159,79 @@ function writeFigureInput(root: string): string {
 }
 
 describe('PDIR CAD source binding', () => {
+  it('uses an approved waiver in the real prepare/build gate and binds its record and receipt into PDIR sources', async () => {
+    const root = workspace()
+    const caseDir = join(root, 'case-1')
+    const executable = join(root, 'freecadcmd')
+    writeFileSync(executable, '')
+    const imported = await importSource(root)
+    const modelSha256 = /^figure-sources\/([0-9a-f]{64})\.step$/u.exec(imported.exportRef)?.[1]
+    expect(modelSha256).toBeDefined()
+    const scope = { scopeType: 'case' as const, caseId: 'case-1' }
+    const waiverRef = await persistCadAdmissionWaiver({
+      caseDir,
+      scope,
+      waiver: {
+        schemaVersion: 1,
+        scope,
+        target: { bundleSha256: imported.bundleRef.sha256, modelSha256: modelSha256! },
+        waives: [{ checkId: 'cad-shape-valid', ruleVersion: 1 }],
+        reason: '批准以人工复核替代该预检项',
+      },
+    })
+    const scopes: string[] = []
+    const approvals: ApprovalReceiptVerifier = {
+      verify: (request) => {
+        scopes.push(request.expected.scope)
+        return Promise.resolve({ receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' })
+      },
+    }
+    const inputPath = writeFigureInput(root)
+    const specPath = join(root, 'spec.md')
+    writeFileSync(specPath, '## 具体实施方式\n\n壳体1。')
+    const tool = createBuildPdirFigureArtifactTool({
+      cwd: root,
+      workRoot: root,
+      config: Config({
+        freecadExecutable: executable,
+        cadAdmission: {
+          gate: 'error',
+          requireInterferenceCheck: false,
+          requireWallThicknessCheck: false,
+        },
+      }),
+      approvals: () => approvals,
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      mechanicalStructureEnabled: true,
+      mechanicalReady: () => true,
+      renderStructure: projectionPort([]),
+      subprocess: invalidGeometrySubprocess('CAS-STEP-ORIGINAL'),
+    })
+    const args = {
+      case_id: 'case-1',
+      figure_input: inputPath,
+      specification: specPath,
+      cad_source_ref: imported.bundleRef,
+      cad_admission_waiver_ref: waiverRef,
+      cad_admission_waiver_receipt_ref: RECEIPT_REF,
+    }
+    const exec = { signal: new AbortController().signal } as never
+    const prepared = await tool.execute({ ...args, action: 'prepare' }, exec) as BuildPdirFigureArtifactToolOutput
+    expect(prepared.ready).toBe(true)
+    expect(prepared.cadAdmission?.status).toBe('passed')
+    expect(prepared.cadAdmission?.findings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ check: 'cad-shape-valid', waived: true, waiverRef: waiverRef.ref }),
+    ]))
+    expect(prepared.issues.join('\n')).toContain('CAD 几何准入已豁免')
+    const built = await tool.execute({ ...args, action: 'build', semantic_receipt_ref: RECEIPT_REF }, exec) as BuildPdirFigureArtifactToolOutput
+    expect(scopes.filter(scopeName => scopeName === 'cad-admission-waiver')).toHaveLength(2)
+    const artifact = JSON.parse((await getArtifact(caseDir, built.artifactRef as string)).text) as DrawingArtifact
+    expect(artifact.pdir.document.sources.map(source => source.ref)).toEqual(expect.arrayContaining([
+      waiverRef.ref,
+      RECEIPT_REF,
+    ]))
+  })
+
   it('applies configured geometry admission in prepare and build without weakening warning mode', async () => {
     const approvals: ApprovalReceiptVerifier = {
       verify: request => Promise.resolve({ receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' }),

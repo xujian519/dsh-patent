@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,7 +12,15 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact, putCadResource } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import {
+  putManagedCadResource,
+  type CandidateRegistration,
+  type RegisterCandidateOptions,
+} from '@deepseek-ai/dsh-patent-case-tools'
+import type { Digest } from '@deepseek-ai/dsh-patent-case'
+import type { MatterId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import {
   createLegacyCadByteStore,
+  createManagedCadStateStore,
   createLegacyCadSourceCasReader,
   compilePdir,
   figureSourceDigest,
@@ -180,6 +189,104 @@ describe('CAD state persistence and PDIR binding', () => {
       manifest: missing,
       derivedBytes: readFileSync(new URL('./fixtures/structure-bracket.step', import.meta.url)),
     })).rejects.toBeDefined()
+  })
+
+  it('writes and rereads project-scoped state through one managed store and commits both objects', async () => {
+    const objects = new Map<string, {
+      matterId: MatterId
+      digest: Digest
+      bytes: Uint8Array
+      byteLength: number
+    }>()
+    const registrations: Digest[][] = []
+    const scope = {
+      async putObject(bytes: Uint8Array) {
+        const bytesCopy = new Uint8Array(bytes)
+        const digest = `sha256:${createHash('sha256').update(bytesCopy).digest('hex')}` as Digest
+        objects.set(digest, {
+          matterId: 'matter-state' as MatterId,
+          digest,
+          bytes: bytesCopy,
+          byteLength: bytesCopy.byteLength,
+        })
+        return { digest, byteLength: bytesCopy.byteLength }
+      },
+      async readObject(digest: Digest) {
+        const object = objects.get(digest)
+        if (object === undefined) throw new Error('missing managed object')
+        return object
+      },
+      async registerCandidate(input: RegisterCandidateOptions): Promise<CandidateRegistration> {
+        const artifactDigests = [...(input.artifactDigests ?? [])]
+        registrations.push(artifactDigests)
+        return {
+          status: 'recorded',
+          candidateId: 'candidate-state' as CandidateRegistration['candidateId'],
+          candidateRecordId: `sha256:${'0'.repeat(64)}` as Digest,
+          artifactRefs: artifactDigests.map(digest => `sha256:${digest.slice('sha256:'.length)}`),
+        }
+      },
+    }
+    const projectScope = { scopeType: 'project' as const, matterId: 'matter-state', projectId: 'project-state' }
+    const parentBytes = readFileSync(new URL('./fixtures/structure-pin.step', import.meta.url))
+    const parentObject = await scope.putObject(parentBytes)
+    const parentSha256 = parentObject.digest.slice('sha256:'.length)
+    const bundle = {
+      schemaVersion: 1 as const,
+      evidenceLevel: 'export-only' as const,
+      scope: projectScope,
+      provider: { providerId: 'fixture', adapterVersion: '1' },
+      sourceFiles: [],
+      exportFiles: [{
+        format: 'STEP' as const,
+        unit: 'mm' as const,
+        options: { schema: 'AP214' },
+        content: {
+          ref: `sha256:${parentSha256}`,
+          sha256: parentSha256,
+          mediaType: 'model/step' as const,
+        },
+      }],
+      limitations: ['不能从此包重建建模过程'],
+    }
+    const bundleWrite = await putManagedCadResource(scope, 'cad_source_bundle', serializeCadSourceBundle(bundle))
+    const derivedBytes = readFileSync(new URL('./fixtures/structure-bracket.step', import.meta.url))
+    const derivedSha256 = createHash('sha256').update(derivedBytes).digest('hex')
+    const manifest: CadStateManifest = {
+      schemaVersion: 1,
+      scope: projectScope,
+      stateType: 'working',
+      authorParameters: { jointValues: { hinge: 0 } },
+      parentBundle: { ref: bundleWrite.ref, sha256: bundleWrite.digest, mediaType: 'application/json' },
+      provider: { providerId: 'fixture', adapterVersion: '1' },
+      derivedExport: {
+        ref: `sha256:${derivedSha256}`,
+        sha256: derivedSha256,
+        mediaType: 'model/step',
+      },
+    }
+    const store = createManagedCadStateStore(scope, projectScope)
+    const persisted = await persistCadState({
+      caseDir: '/managed-state-does-not-use-legacy-path',
+      scope: projectScope,
+      manifest,
+      derivedBytes,
+      store,
+    })
+    expect(persisted.ref.ref).toMatch(/^cad_state_manifest@[0-9a-f]{64}$/u)
+    expect(registrations).toHaveLength(1)
+    expect(new Set(registrations[0])).toEqual(new Set([
+      `sha256:${persisted.ref.sha256}` as Digest,
+      manifest.derivedExport.ref as Digest,
+    ]))
+    const loaded = await loadVerifiedCadState({
+      caseDir: '/managed-state-does-not-use-legacy-path',
+      scope: projectScope,
+      ref: persisted.ref,
+      store,
+    })
+    expect(loaded.manifest).toEqual(manifest)
+    expect(loaded.localPath).toBeUndefined()
   })
 })
 

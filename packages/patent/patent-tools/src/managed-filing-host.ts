@@ -23,9 +23,18 @@ export function figureCapabilityProviderOptions(config: Config): FigureCapabilit
   const signedIssuer = config.figureApprovalKey !== undefined && config.figureApprovalIssuer !== undefined
     ? [config.figureApprovalIssuer]
     : []
+  const waiverIssuer = config.figureWaiverApprovalKey !== undefined
+    && config.figureWaiverApprovalIssuer !== undefined
+    && config.figureWaiverApprovalIssuer !== config.figureApprovalIssuer
+    ? [config.figureWaiverApprovalIssuer]
+    : []
   return {
     trustedIssuers: signedIssuer,
+    trustedIssuersByScope: { 'cad-admission-waiver': waiverIssuer },
     ...(config.figureApprovalKey === undefined ? {} : { signatureKey: config.figureApprovalKey }),
+    ...(config.figureWaiverApprovalKey === undefined
+      ? {}
+      : { signatureKeysByScope: { 'cad-admission-waiver': config.figureWaiverApprovalKey } }),
     ...(config.figureMinFontMm === undefined ? {} : { minFontMm: config.figureMinFontMm }),
   }
 }

@@ -223,6 +223,10 @@ export interface Config {
    * 配置里（环境变量或工作区外的配置），不能写进案卷或工作区文件。
    */
   figureApprovalKey?: string
+  /** CAD 准入豁免 receipt 的独立签发方；未配置时拒绝该 scope。 */
+  figureWaiverApprovalIssuer?: string
+  /** CAD 准入豁免 receipt 的独立签名密钥；未配置时拒绝该 scope。 */
+  figureWaiverApprovalKey?: string
   /**
    * 在插件的服务领域内发布 `patentFigureCapabilities`，供同一领域内的
    * `patent-filing` 在成文前重算附图证据。未发布时成文按 `figureEvidenceGate`
@@ -376,6 +380,8 @@ export const Config: z<Config> = z.object({
   approveStageGates: z.boolean(),
   figureApprovalIssuer: z.string(),
   figureApprovalKey: z.string(),
+  figureWaiverApprovalIssuer: z.string(),
+  figureWaiverApprovalKey: z.string(),
   provideFigureCapabilities: z.boolean().default(false),
   cadSourcesEnabled: z.boolean().default(false),
   cadSourceGate: z.union(['off', 'warning', 'error']).default('off'),

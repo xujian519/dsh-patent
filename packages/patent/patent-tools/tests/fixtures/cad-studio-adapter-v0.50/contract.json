@@ -35,14 +35,14 @@
       }
     ],
     "file": "patent_bracket.model.json",
-    "sha256": "b8e89ebf146a75f84b72dd6c2c3db36cd7d07ad4bd9508c4d466aaec914c2ed2",
+    "sha256": "2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c",
     "bytes": 3217
   },
   "export": {
     "file": "patent_bracket.step",
     "format": "STEP",
     "unit": "mm",
-    "sha256": "d6432324d51eac5dd95794e609adab9ea7caeba6d9ee86cf471995d6dc40fe59",
+    "sha256": "76fc2cd23212eb245aa3780667a0f5eeb7982f58f5c0df7bddbf1c4a2a45b28a",
     "bytes": 8315,
     "volume": 11497.345,
     "solids": 1,
@@ -51,19 +51,19 @@
   "evidenceLevel": "authored",
   "objects": [
     {
-      "cadObject": "cad-studio://model/patent_bracket@rev1/object/scene",
+      "cadObject": "cad-studio://model/patent_bracket@rev1/source/2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c/object/scene",
       "objectId": "scene",
       "kind": "model",
       "label": "patent_bracket"
     },
     {
-      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f1",
+      "cadObject": "cad-studio://model/patent_bracket@rev1/source/2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c/object/f1",
       "objectId": "f1",
       "kind": "box",
       "label": "底座"
     },
     {
-      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f2",
+      "cadObject": "cad-studio://model/patent_bracket@rev1/source/2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c/object/f2",
       "objectId": "f2",
       "kind": "cut",
       "label": "安装孔"
@@ -71,7 +71,7 @@
   ],
   "resolutionCases": [
     {
-      "cadObject": "cad-studio://model/patent_bracket@rev1/object/scene",
+      "cadObject": "cad-studio://model/patent_bracket@rev1/source/2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c/object/scene",
       "objectId": "scene",
       "rules": [
         {
@@ -115,7 +115,7 @@
       }
     },
     {
-      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f1",
+      "cadObject": "cad-studio://model/patent_bracket@rev1/source/2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c/object/f1",
       "objectId": "f1",
       "rules": [
         {
@@ -139,7 +139,7 @@
       }
     },
     {
-      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f2",
+      "cadObject": "cad-studio://model/patent_bracket@rev1/source/2272143513d19c4bda15cfa35bc10b4dc39617f7e410e41c0823e8dce0abec9c/object/f2",
       "objectId": "f2",
       "rules": [
         {
@@ -179,6 +179,6 @@
       "providerId": "cad-studio",
       "adapterVersion": "0.50.0"
     },
-    "derivedExportSha256": "d6432324d51eac5dd95794e609adab9ea7caeba6d9ee86cf471995d6dc40fe59"
+    "derivedExportSha256": "76fc2cd23212eb245aa3780667a0f5eeb7982f58f5c0df7bddbf1c4a2a45b28a"
   }
 }

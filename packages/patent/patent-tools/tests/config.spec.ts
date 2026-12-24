@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Config } from '@deepseek-ai/dsh-patent-tools'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { figureCapabilityProviderOptions } from '../src/managed-filing-host.ts'
 
 describe('Config 检索覆盖度', () => {
   it('缺省关闭：单轮、不判定覆盖度、不覆盖单轮条数', () => {
@@ -141,5 +142,38 @@ describe('Config CAD 几何准入', () => {
     expect(() => Config({ cadAdmission: { rulesVersion: 2 } } as never)).toThrow()
     expect(() => Config({ cadAdmission: { maxInterferenceMm3: -1 } })).toThrow()
     expect(() => Config({ cadAdmission: { minWallThicknessMm: -1 } })).toThrow()
+  })
+})
+
+describe('Config CAD 豁免独立授权', () => {
+  it('keeps waiver signing unset by default and accepts a dedicated issuer/key pair', () => {
+    expect(Config({}).figureWaiverApprovalIssuer).toBeUndefined()
+    expect(Config({}).figureWaiverApprovalKey).toBeUndefined()
+    const configured = Config({
+      figureApprovalIssuer: 'figure-authority',
+      figureApprovalKey: 'figure-key',
+      figureWaiverApprovalIssuer: 'waiver-authority',
+      figureWaiverApprovalKey: 'waiver-key',
+    })
+    expect(configured.figureWaiverApprovalIssuer).toBe('waiver-authority')
+    expect(configured.figureWaiverApprovalKey).toBe('waiver-key')
+  })
+
+  it('does not trust a waiver issuer reused from the general figure approval identity', () => {
+    const reused = figureCapabilityProviderOptions(Config({
+      figureApprovalIssuer: 'shared-authority',
+      figureApprovalKey: 'figure-key',
+      figureWaiverApprovalIssuer: 'shared-authority',
+      figureWaiverApprovalKey: 'waiver-key',
+    }))
+    expect(reused.trustedIssuersByScope?.['cad-admission-waiver']).toEqual([])
+    const separate = figureCapabilityProviderOptions(Config({
+      figureApprovalIssuer: 'figure-authority',
+      figureApprovalKey: 'figure-key',
+      figureWaiverApprovalIssuer: 'waiver-authority',
+      figureWaiverApprovalKey: 'waiver-key',
+    }))
+    expect(separate.trustedIssuersByScope?.['cad-admission-waiver']).toEqual(['waiver-authority'])
+    expect(separate.signatureKeysByScope?.['cad-admission-waiver']).toBe('waiver-key')
   })
 })

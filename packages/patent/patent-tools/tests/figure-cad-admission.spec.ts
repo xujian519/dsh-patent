@@ -123,6 +123,19 @@ describe('CAD admission evaluator', () => {
     expect(report.assessmentIssues).toEqual([])
   })
 
+  it('does not pass formal admission for a source with no export models', () => {
+    const report = evaluateCadAdmission({
+      purpose: 'formal-structure',
+      source: { ...source, exportFiles: [] },
+      geometry: [],
+      config: resolveCadAdmissionConfig(),
+    })
+    expect(report.status).toBe('not_assessed')
+    expect(report.assessmentIssues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'missing-evidence', check: 'cad-geometry-evidence' }),
+    ]))
+  })
+
   it('maps objective reports to configured gate dispositions', () => {
     const report = evaluateCadAdmission({
       purpose: 'formal-structure',

@@ -219,7 +219,12 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         throw new PatentToolError('setup_required', '结构线稿默认关闭，设 Config.structureFigureEnabled=true 后重试（需本机安装 FreeCAD 1.1+）。', { tool: 'generate_structure_figure' })
       }
       const cwd = await callCwd(deps, exec)
-      let run = await resolveStructureRun(args, deps, cwd)
+      let source: {
+        readonly ref: { ref: string; sha256: string }
+        readonly evidenceLevel: 'authored' | 'export-only' | 'reference-only'
+        readonly modelPaths: readonly string[]
+        readonly limitations: readonly string[]
+      } | undefined
       let sourceLimitations: readonly string[] = []
       if (args.cad_source_ref !== undefined) {
         const ref = immutableCadRefFromString(
@@ -240,13 +245,6 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
           ref,
           'generate_structure_figure',
         )
-        if (verified.exportFiles.length !== run.modelPaths.length) {
-          throw new PatentToolError(
-            'invalid_tool_input',
-            `投影模型数量不一致：输入解析到 ${String(run.modelPaths.length)} 个，CAD 来源导出 ${String(verified.exportFiles.length)} 个`,
-            { tool: 'generate_structure_figure' },
-          )
-        }
         const modelPaths = verified.exportFiles.map((file) => {
           if (file.localPath === undefined) {
             throw new PatentToolError(
@@ -257,12 +255,29 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
           }
           return file.localPath
         })
+        source = {
+          ref,
+          evidenceLevel: verified.evidenceLevel,
+          modelPaths,
+          limitations: verified.bundle.limitations,
+        }
+        sourceLimitations = source.limitations
+      }
+      let run = await resolveStructureRun(
+        args,
+        deps,
+        cwd,
+        source === undefined ? undefined : {
+          modelPaths: source.modelPaths,
+          assembly: source.modelPaths.length > 1,
+        },
+      )
+      if (source !== undefined) {
         run = {
           ...run,
-          modelPaths,
-          cadSource: { ref: ref.ref, sha256: ref.sha256, evidenceLevel: verified.evidenceLevel },
+          modelPaths: [...source.modelPaths],
+          cadSource: { ref: source.ref.ref, sha256: source.ref.sha256, evidenceLevel: source.evidenceLevel },
         }
-        sourceLimitations = verified.bundle.limitations
       }
       if (run.input.reuse === false) await clearStructureReuse(run)
       else {

@@ -20,15 +20,14 @@ import type {
   CadAdmissionWaiver,
   CadSourceScope,
   CaseId,
-  FigureFinding,
 } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
-import type { CadAdmissionReport } from './cad-admission.ts'
+import type { CadAdmissionFinding, CadAdmissionReport } from './cad-admission.ts'
 
 const TOOL = 'cad_admission_waiver'
 
 /** 应用豁免后仍保留在原位的发现；命中项带记录与 receipt 引用。 */
-export type CadWaiverFinding = FigureFinding & {
+export type CadWaiverFinding = CadAdmissionFinding & {
   readonly waived?: true
   readonly waiverRef?: string
   readonly waiverReceiptRef?: string
@@ -115,7 +114,10 @@ export async function verifyAndApplyCadAdmissionWaiver(input: {
       .filter(entry => entry.ruleVersion === input.report.rulesVersion)
       .map(entry => entry.checkId),
   )
-  if (!input.report.findings.some(finding => finding.severity === 'blocking' && checkIds.has(finding.check))) {
+  const matches = (finding: CadAdmissionFinding): boolean => finding.severity === 'blocking'
+    && checkIds.has(finding.check)
+    && (finding.modelSha256 === undefined || finding.modelSha256 === input.waiver.target.modelSha256)
+  if (!input.report.findings.some(matches)) {
     return {
       report: input.report,
       applied: false,
@@ -125,7 +127,7 @@ export async function verifyAndApplyCadAdmissionWaiver(input: {
     }
   }
   const findings: CadWaiverFinding[] = input.report.findings.map(finding =>
-    finding.severity === 'blocking' && checkIds.has(finding.check)
+    matches(finding)
       ? { ...finding, waived: true, waiverRef, waiverReceiptRef: input.receiptRef }
       : finding)
   const active = findings.filter(finding => finding.waived !== true)

@@ -26,6 +26,7 @@ import {
 import { casePackageSourceDigest } from '../src/local-case-catalog.ts'
 import { createIndependentCaseFromExchange } from '../src/case-exchange.ts'
 import { LocalWorkspaceAnchorStore } from '../src/workspace-anchor.ts'
+import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -37,20 +38,27 @@ afterEach(async () => {
 })
 
 async function rootsForTest() {
-  const workspaceA = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-a-'))
-  const workspaceA2 = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-a2-'))
-  const workspaceB = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-b-'))
-  const deviceRootA = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-device-a-'))
-  const deviceRootB = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-device-b-'))
-  const support = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-support-'))
-  roots.push(workspaceA, workspaceA2, workspaceB, deviceRootA, deviceRootB, support)
+  const sandbox = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-'))
+  const workspaceA = join(sandbox, 'workspace-a')
+  const workspaceA2 = join(sandbox, 'workspace-a2')
+  const workspaceB = join(sandbox, 'workspace-b')
+  const deviceRootA = join(sandbox, 'device-a')
+  const deviceRootB = join(sandbox, 'device-b')
+  const support = join(sandbox, 'support')
+  await Promise.all([workspaceA, workspaceA2, workspaceB, deviceRootA, deviceRootB, support]
+    .map(path => mkdir(path)))
+  roots.push(sandbox)
   return { workspaceA, workspaceA2, workspaceB, deviceRootA, deviceRootB, support }
 }
 
 async function service(deviceRoot: string, workspaces: string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces })
+  await context.plugin(PatentCase, {
+    deviceRoot,
+    workspaces,
+    exportRoots: [dirname(workspaces[0] ?? '.')],
+  })
   return context.patentCase
 }
 
@@ -253,7 +261,7 @@ describe('complete case exchange', () => {
     expect(received).toEqual({
       status: 'received',
       matterId,
-      workspaceRoot: workspaceB,
+      workspaceRoot: resolveWorkspaceRoot(workspaceB),
       sourceDigest: exported.manifest.sourceDigest,
       bootstrapIds: [source.bootstrapDigest],
     })
@@ -320,7 +328,7 @@ describe('complete case exchange', () => {
     const quarantined = await sourceCase.receiveCaseExchange(returned, workspaceA)
     expect(quarantined.status).toBe('quarantined')
     if (quarantined.status !== 'quarantined') throw new Error('Expected quarantine')
-    expect(quarantined.reviewRoot.startsWith(join(workspaceA, '_patent-case', 'exchanges'))).toBe(true)
+    expect(quarantined.reviewRoot.startsWith(join(resolveWorkspaceRoot(workspaceA), '_patent-case', 'exchanges'))).toBe(true)
     expect(await sourceCase.verifyCaseBackup(quarantined.reviewRoot)).toEqual(returnedExport.manifest)
     expect((await sourceCase.inspectCaseExchange(quarantined.reviewRoot)).projection.commits)
       .toEqual(expect.arrayContaining([{ recordId: branch.commitDigest, status: 'ready', issues: [] }]))
@@ -342,7 +350,7 @@ describe('complete case exchange', () => {
     const otherLocation = await sourceCase.receiveCaseExchange(returned, workspaceA2)
     expect(otherLocation.status).toBe('quarantined')
     if (otherLocation.status === 'quarantined') {
-      expect(otherLocation.reviewRoot.startsWith(join(workspaceA2, '_patent-case', 'exchanges'))).toBe(true)
+      expect(otherLocation.reviewRoot.startsWith(join(resolveWorkspaceRoot(workspaceA2), '_patent-case', 'exchanges'))).toBe(true)
     }
     await expect(sourceCase.readCaseProjection(workspaceA2, matterId)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     expect(await readFile(join(deviceRootA, 'bindings', 'workspaces', `${matterId}.json`), 'utf8'))
@@ -383,7 +391,7 @@ describe('complete case exchange', () => {
       matterId: independentMatterId,
       sourceMatterId: matterId,
       sourceDigest: returnedExport.manifest.sourceDigest,
-      workspaceRoot: workspaceA2,
+      workspaceRoot: resolveWorkspaceRoot(workspaceA2),
     })
     expect(await sourceCase.listAuthorizedCases(workspaceA2)).toEqual([independentMatterId])
     const projection = await sourceCase.readCaseProjection(workspaceA2, independentMatterId)

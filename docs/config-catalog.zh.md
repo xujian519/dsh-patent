@@ -4223,6 +4223,8 @@ export interface Config {
   readonly deviceRoot?: string
   /** Authorized local workspace roots that may contain immutable case packages. */
   readonly workspaces: string[]
+  /** Parent directories that may receive case and exchange exports; defaults to `workspaces` when omitted or empty. */
+  readonly exportRoots?: string[]
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->

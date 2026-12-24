@@ -468,6 +468,36 @@ describe('useRevisionCommands', () => {
     unmount()
   })
 
+  it('clears revision feedback when the selection moves to another figure', async () => {
+    const snapshot = makeEditableSnapshot()
+    const api = makeApi({
+      overrides: {
+        applyAnnotationPatch: vi.fn(async () => ({
+          ok: true as const,
+          value: patchResult({ status: 'applied', artifactDigest: snapshot.artifactDigest }),
+        })),
+      },
+    })
+    const { result, rerender, unmount } = renderHook(
+      ({ selectionKey }: { selectionKey: string }) => useRevisionCommands({
+        api,
+        snapshot,
+        selectionKey,
+        restrictedEditAvailable: true,
+        selectVersion: vi.fn(),
+        onRefresh: vi.fn(),
+      }),
+      { initialProps: { selectionKey: 'a\0f1' } },
+    )
+    act(() => { result.current.apply([]) })
+    await waitFor(() => { expect(result.current.feedback?.status).toBe('applied') })
+    rerender({ selectionKey: 'a\0f2' })
+    await waitFor(() => { expect(result.current.feedback).toBeUndefined() })
+    rerender({ selectionKey: 'a\0f1' })
+    expect(result.current.feedback).toBeUndefined()
+    unmount()
+  })
+
   it('reports patch failures, rejections, stale results, and successful feedback', async () => {
     const snapshot = makeEditableSnapshot()
     const selectVersion = vi.fn()
@@ -587,6 +617,23 @@ describe('useRevisionCommands', () => {
     guarded.result.current.approve()
     expect(api.approveRevision).not.toHaveBeenCalled()
     guarded.unmount()
+
+    const failedApi = makeApi({
+      overrides: {
+        approveRevision: vi.fn(async () => ({ ok: false as const, error: { code: 'NETWORK' as const, message: 'down' } })),
+      },
+    })
+    const failedHook = renderHook(() => useRevisionCommands({
+      api: failedApi,
+      snapshot,
+      selectionKey: 'a\0f1',
+      restrictedEditAvailable: true,
+      selectVersion,
+      onRefresh,
+    }))
+    act(() => { failedHook.result.current.approve() })
+    await waitFor(() => { expect(failedHook.result.current.error?.code).toBe('NETWORK') })
+    failedHook.unmount()
 
     const pendingHook = renderHook(() => useRevisionCommands({
       api,

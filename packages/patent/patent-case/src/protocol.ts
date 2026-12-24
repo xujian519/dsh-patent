@@ -1,7 +1,10 @@
 /**
- * Pure patent-case protocol, canonical encoding, validation, projection,
- * restriction evaluation, and configuration helpers. This library subpath
- * does not mount the Cordis service; import the package root for `ctx.patentCase`.
+ * Patent-case protocol, canonical encoding, validation, projection,
+ * restriction evaluation, configuration, and workspace-identity helpers. This
+ * library subpath does not mount the Cordis service; import the package root
+ * for `ctx.patentCase`. `resolveWorkspaceRoot` reads the filesystem to resolve
+ * an existing ancestor, so this subpath is not side-effect-free with respect to
+ * it.
  * @module @deepseek-ai/dsh-patent-case/protocol
  */
 
@@ -14,6 +17,7 @@ export { projectPatentCase } from './projection.ts'
 export { evaluateRestrictions } from './restrictions.ts'
 export type * from './types.ts'
 export { validateRecord } from './validate.ts'
+export { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
 export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
 export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
 export type { CaseCandidateDraft, CaseCandidateResult, CaseHostWriter } from './host-writer.ts'

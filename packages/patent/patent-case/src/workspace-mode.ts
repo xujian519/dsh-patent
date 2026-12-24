@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import type { CaseAccessCapability } from './access.ts'
 import { canonicalizeJson, parseCaseJson } from './canonical-json.ts'
@@ -10,6 +11,7 @@ import { authorizeWorkspace, normalizeWorkspacePath, type ResolvedConfig } from 
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import { WorkspaceModeWriteLock } from './case-lock.ts'
+import { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
 
 /** Storage mode selected for one authorized workspace on this device. */
 export type CaseWorkspaceMode = 'legacy' | 'managed-local'
@@ -62,43 +64,45 @@ export class LocalWorkspaceModeStore {
   }
 
   /**
-   * Read the selected mode for one normalized workspace.
-   * @param workspaceRoot - Normalized absolute workspace root.
+   * Read the selected mode for one workspace, keyed by its physical identity.
+   * @param workspaceRoot - Absolute workspace root.
+   * @param legacyWorkspaceRoot - Original caller spelling, used only to find a pre-identity record.
    * @returns Stored managed mode, or `legacy` when no confirmation exists.
    */
-  async read(workspaceRoot: string): Promise<CaseWorkspaceMode> {
-    const path = this.modePath(workspaceRoot)
-    let text: string
-    try {
-      text = await readFile(path, 'utf8')
-    } catch (error) {
-      if (isENOENT(error)) return 'legacy'
-      throw invalidModeState('无法读取本机案件工作目录模式', error)
-    }
-    const record = parseModeRecord(text)
-    if (record.workspaceRoot !== workspaceRoot) {
-      throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件工作目录模式记录与所选目录不一致')
-    }
-    return record.mode
+  async read(workspaceRoot: string, legacyWorkspaceRoot: string = workspaceRoot): Promise<CaseWorkspaceMode> {
+    const canonical = resolveWorkspaceRoot(workspaceRoot)
+    const identity = workspaceIdentityKey(canonical)
+    const record = await this.readRecord(this.modePathForIdentity(identity), identity)
+      ?? await this.readLegacyRecord([legacyWorkspaceRoot, workspaceRoot, canonical], identity)
+    return record?.mode ?? 'legacy'
   }
 
   /**
    * Record an explicit confirmation that one workspace uses managed-local storage.
    * The workspace mode write barrier excludes in-progress legacy writes while the record is published.
-   * @param workspaceRoot - Normalized absolute workspace root.
+   * @param workspaceRoot - Absolute workspace root.
+   * @param legacyWorkspaceRoot - Original caller spelling, used only to find a pre-identity record.
    * @returns Existing or newly published device-local binding.
    */
-  async activateManagedLocal(workspaceRoot: string): Promise<WorkspaceModeBinding> {
+  async activateManagedLocal(
+    workspaceRoot: string,
+    legacyWorkspaceRoot: string = workspaceRoot,
+  ): Promise<WorkspaceModeBinding> {
+    const canonical = resolveWorkspaceRoot(workspaceRoot)
+    const identity = workspaceIdentityKey(canonical)
     const record: WorkspaceModeRecord = {
       schemaVersion: 1,
-      workspaceRoot,
+      workspaceRoot: canonical,
       mode: 'managed-local',
     }
-    const path = this.modePath(workspaceRoot)
-    const lock = await WorkspaceModeWriteLock.acquire(this.deviceRoot, workspaceRoot)
+    const path = this.modePathForIdentity(identity)
+    const lock = await WorkspaceModeWriteLock.acquire(this.deviceRoot, canonical)
     try {
+      if (await this.readRecord(path, identity) === undefined) {
+        await this.readLegacyRecord([legacyWorkspaceRoot, workspaceRoot, canonical], identity)
+      }
       const published = await publishImmutableFile(path, canonicalizeJson(record), this.stagingDir)
-      if (published) return Object.freeze({ workspaceRoot, mode: 'managed-local' })
+      if (published) return Object.freeze({ workspaceRoot: canonical, mode: 'managed-local' })
       let existingText: string
       try {
         existingText = await readFile(path, 'utf8')
@@ -106,17 +110,59 @@ export class LocalWorkspaceModeStore {
         throw invalidModeState('无法读取已发布的案件工作目录模式', error)
       }
       const existing = parseModeRecord(existingText)
-      if (existing.workspaceRoot !== workspaceRoot) {
+      if (workspaceIdentityKey(existing.workspaceRoot) !== identity) {
         throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件工作目录模式记录与所选目录不一致')
       }
-      return Object.freeze({ workspaceRoot, mode: 'managed-local' })
+      return Object.freeze({ workspaceRoot: canonical, mode: 'managed-local' })
     } finally {
       await lock.release()
     }
   }
 
-  private modePath(workspaceRoot: string): string {
-    const key = createHash('sha256').update(workspaceRoot).digest('hex')
+  private async readRecord(path: string, identity: string): Promise<WorkspaceModeRecord | undefined> {
+    let text: string
+    try {
+      text = await readFile(path, 'utf8')
+    } catch (error) {
+      if (isENOENT(error)) return undefined
+      throw invalidModeState('无法读取本机案件工作目录模式', error)
+    }
+    const record = parseModeRecord(text)
+    if (workspaceIdentityKey(record.workspaceRoot) !== identity) {
+      throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件工作目录模式记录与所选目录不一致')
+    }
+    return record
+  }
+
+  /**
+   * Read a mode record written with the pre-identity lexical path key, so a
+   * device upgrading from the earlier key derivation keeps its managed mode.
+   */
+  private async readLegacyRecord(
+    workspaceRoots: readonly string[],
+    identity: string,
+  ): Promise<WorkspaceModeRecord | undefined> {
+    const seen = new Set<string>()
+    for (const workspaceRoot of workspaceRoots) {
+      const legacyKey = createHash('sha256').update(resolve(expandHomePath(workspaceRoot))).digest('hex')
+      if (seen.has(legacyKey)) continue
+      seen.add(legacyKey)
+      const record = await this.readRecord(join(this.modeDir, `${legacyKey}.json`), identity)
+      if (record === undefined) continue
+      const canonical = resolveWorkspaceRoot(record.workspaceRoot)
+      const migrated: WorkspaceModeRecord = { schemaVersion: 1, workspaceRoot: canonical, mode: 'managed-local' }
+      const published = await publishImmutableFile(
+        this.modePathForIdentity(identity),
+        canonicalizeJson(migrated),
+        this.stagingDir,
+      )
+      return published ? migrated : record
+    }
+    return undefined
+  }
+
+  private modePathForIdentity(identity: string): string {
+    const key = createHash('sha256').update(identity).digest('hex')
     return join(this.modeDir, `${key}.json`)
   }
 }
@@ -149,7 +195,7 @@ export class WorkspaceModeRuntime {
   async read(workspaceRoot: string, invocation: RemoteInvocation | undefined): Promise<CaseWorkspaceMode> {
     const authorized = authorizeWorkspace(this.config, normalizeWorkspacePath(workspaceRoot))
     await this.authorize(invocation, 'read', authorized)
-    return this.modes.read(authorized)
+    return this.modes.read(authorized, workspaceRoot)
   }
 
   /**
@@ -164,6 +210,6 @@ export class WorkspaceModeRuntime {
   ): Promise<WorkspaceModeBinding> {
     const authorized = authorizeWorkspace(this.config, normalizeWorkspacePath(workspaceRoot))
     await this.authorize(invocation, 'write', authorized)
-    return this.modes.activateManagedLocal(authorized)
+    return this.modes.activateManagedLocal(authorized, workspaceRoot)
   }
 }

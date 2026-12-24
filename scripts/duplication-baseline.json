@@ -49,6 +49,7 @@
     "packages/patent/patent-case/src/local-case-store.ts|packages/patent/patent-case/src/macos-icloud.ts",
     "packages/patent/patent-case/src/local-operations.ts|packages/patent/patent-case/src/local-operations.ts",
     "packages/patent/patent-case/src/materialization.ts|packages/patent/patent-case/src/materialization.ts",
+    "packages/patent/patent-case/src/materialization.ts|packages/patent/patent-case/src/workspace-mode.ts",
     "packages/patent/patent-case/src/materialization.ts|packages/patent/patent-writing/src/recovery-drafts.ts",
     "packages/patent/patent-case/src/operation-intent.ts|packages/patent/patent-case/src/operation-intent.ts",
     "packages/patent/patent-case/src/operation-intent.ts|packages/patent/patent-case/src/validate.ts",

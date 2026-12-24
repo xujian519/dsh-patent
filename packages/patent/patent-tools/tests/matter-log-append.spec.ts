@@ -11,6 +11,7 @@
  */
 import { describe, expect, it, afterEach } from 'vitest'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -117,6 +118,12 @@ describe('matter-entry rendering and parsing', () => {
     expect(toCasePath('/cases/CN1', '/elsewhere/v1.md')).toBe('/elsewhere/v1.md')
   })
 
+  it('normalizes dot segments and duplicate separators to one case-relative display', () => {
+    expect(toCasePath('/cases/CN1', './v1.md')).toBe('v1.md')
+    expect(toCasePath('/cases/CN1', 'sub/../v1.md')).toBe('v1.md')
+    expect(toCasePath('/cases/CN1', '04-撰写//v1.md')).toBe('04-撰写/v1.md')
+  })
+
   it('skips a hand-written line the format does not cover', () => {
     // Logs predating this tool stay readable: parsing reports the structured
     // entries only, while the chain checks still see the legacy line's paths.
@@ -200,6 +207,116 @@ describe('matterLogDefects', () => {
     // 交付/门禁 条目记的是引用不是产出：同一条路径可以再次出现。
     const log = `${renderMatterEntry(request(), new Date('2026-10-01T00:00:00Z'))}\n`
     expect(defects(log, { action: '交付', artifacts: ['04-撰写/权利要求书_v1.md'] })).toEqual([])
+  })
+
+  it('treats every spelling of the same file as one identity across reuse, overwrite and fork checks', () => {
+    const v1 = '04-撰写/权利要求书_v1.md'
+    const first = renderMatterEntry(request({ artifacts: [v1] }), new Date('2026-10-01T00:00:00Z'))
+    const second = renderMatterEntry(request({
+      action: '修订', artifacts: ['04-撰写/权利要求书_v2.md'], supersedes: [v1],
+    }), new Date('2026-10-02T00:00:00Z'))
+    const log = `${first}\n${second}\n`
+    const spellings = [v1, `./${v1}`, '04-撰写/./权利要求书_v1.md', '04-撰写/sub/../权利要求书_v1.md', '04-撰写//权利要求书_v1.md']
+    for (const spelling of spellings) {
+      expect(defects(log, { action: '修订', artifacts: [spelling] })).toContain('reused_artifact_path')
+      expect(defects(log, {
+        action: '修订', artifacts: [spelling], supersedes: [spelling],
+      })).toContain('overwrite_in_place')
+      expect(defects(log, { action: '修订', artifacts: ['04-撰写/权利要求书_v3.md'], supersedes: [spelling] }))
+        .toContain('forked_chain')
+    }
+  })
+
+  it('applies Windows case folding and reads backslash paths from legacy log lines', () => {
+    const first = renderMatterEntry(request({ artifacts: ['v1.md'] }), new Date('2026-10-01T00:00:00Z'))
+    const folded = matterLogDefects(
+      `${first}\n`,
+      request({ action: '修订', artifacts: ['V1.MD'] }),
+      () => true,
+      { platform: 'win32' },
+    ).map(defect => defect.rule)
+    expect(folded).toContain('reused_artifact_path')
+    expect(matterLogDefects(
+      `${first}\n`,
+      request({ action: '修订', artifacts: ['v2.md'], supersedes: ['V1.MD'] }),
+      () => true,
+      { platform: 'win32' },
+    ).map(defect => defect.rule)).not.toContain('unknown_supersede')
+
+    const legacy = '2026-08-19T21:15:00+08:00 | 检索 | 04-撰写\\v1.md | 用户 | 命中 D1/D2\n'
+    expect(defects(legacy, { artifacts: ['04-撰写/v1.md'] })).toContain('reused_artifact_path')
+    expect(defects(legacy, { artifacts: ['04-撰写\\v1.md'] })).toContain('reused_artifact_path')
+  })
+
+  it('keeps absolute paths inside the case directory case-relative on Windows', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-matter-win-abs-'))
+    try {
+      await writeFile(join(dir, 'v2.md'), 'y', 'utf8')
+      const first = renderMatterEntry(request({ artifacts: ['v1.md'] }), new Date('2026-10-01T00:00:00Z'))
+      expect(matterLogDefects(
+        `${first}\n`,
+        request({ action: '修订', artifacts: [join(dir, 'v2.md')], supersedes: [join(dir, 'v1.md')] }),
+        () => true,
+        { platform: 'win32', caseDir: dir },
+      )).toEqual([])
+      const outside = matterLogDefects(
+        '',
+        request({ artifacts: [join(tmpdir(), 'outside.md')] }),
+        () => true,
+        { platform: 'win32', caseDir: dir },
+      ).map(defect => defect.rule)
+      expect(outside).toContain('outside_case_dir')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses artifact and supersede paths outside the case directory', () => {
+    expect(defects('', { artifacts: ['../outside.md'] })).toContain('outside_case_dir')
+    expect(defects('', { artifacts: ['../../tmp/outside.md'] })).toContain('outside_case_dir')
+    expect(defects('', { artifacts: ['/tmp/outside.md'] })).toContain('outside_case_dir')
+    expect(defects('', { artifacts: ['/'] })).toContain('outside_case_dir')
+    expect(defects('', { supersedes: ['../outside.md'] })).toContain('outside_case_dir')
+  })
+
+  it('treats Windows drive paths as outside the case without a case directory', () => {
+    const outside = matterLogDefects(
+      '',
+      request({ artifacts: ['C:\\Outside\\V1.MD'] }),
+      () => true,
+      { platform: 'win32' },
+    ).map(defect => defect.rule)
+    expect(outside).toContain('outside_case_dir')
+  })
+
+  it('resolves symlink aliases to their physical identity and refuses escaping symlinks', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-matter-identity-'))
+    const caseDir = join(root, 'case')
+    const outside = join(root, 'outside.md')
+    try {
+      await mkdir(caseDir)
+      await writeFile(join(caseDir, 'v1.md'), 'x', 'utf8')
+      await writeFile(outside, 'o', 'utf8')
+      symlinkSync(join(caseDir, 'v1.md'), join(caseDir, 'alias.md'))
+      symlinkSync(outside, join(caseDir, 'escape.md'))
+      const log = `${renderMatterEntry(request({ artifacts: ['v1.md'] }), new Date('2026-10-01T00:00:00Z'))}\n`
+      const found = matterLogDefects(
+        log,
+        request({ action: '修订', artifacts: ['alias.md'] }),
+        () => true,
+        { caseDir },
+      ).map(defect => defect.rule)
+      expect(found).toContain('reused_artifact_path')
+      const escaped = matterLogDefects(
+        '',
+        request({ artifacts: ['escape.md'] }),
+        () => true,
+        { caseDir },
+      ).map(defect => defect.rule)
+      expect(escaped).toContain('outside_case_dir')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })
 
@@ -384,6 +501,40 @@ describe('matter_log_append', () => {
       expect(parseMatterEntries(log)).toHaveLength(1)
     } finally {
       await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses alias spellings of an already logged artifact in a revision round', async () => {
+    const dir = await openedCase('v1.md')
+    try {
+      const result = await run(dir, { action: '修订', artifacts: ['./v1.md'], changes: '改独权。' })
+      expect(result.isError).toBe(true)
+      expect(result.isError ? result.error.message : '').toContain('reused_artifact_path')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses artifacts outside the case directory and escaping symlinks', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-matter-outside-'))
+    const caseDir = join(root, 'case')
+    const outside = join(root, 'outside.md')
+    try {
+      await mkdir(caseDir)
+      await writeFile(join(caseDir, 'seed.md'), 's', 'utf8')
+      await writeFile(outside, 'o', 'utf8')
+      symlinkSync(outside, join(caseDir, 'escape.md'))
+      const created = await run(caseDir, { action: '建案', artifacts: ['seed.md'], changes: '建案。' })
+      expect(created.isError).toBe(false)
+      const before = await readFile(join(caseDir, MATTER_LOG_FILE), 'utf8')
+      for (const artifact of [outside, '../outside.md', 'escape.md']) {
+        const result = await run(caseDir, { action: '交付', artifacts: [artifact], changes: '交付。' })
+        expect(result.isError).toBe(true)
+        expect(result.isError ? result.error.message : '').toContain('outside_case_dir')
+        expect(await readFile(join(caseDir, MATTER_LOG_FILE), 'utf8')).toBe(before)
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
     }
   })
 })

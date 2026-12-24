@@ -2,8 +2,8 @@ import { principalOf, type Principal, type RemoteInvocation } from '@deepseek-ai
 import { PatentCaseProtocolError } from './error.ts'
 import type { MatterId } from './types.ts'
 
-/** Capabilities checked before a host entry reads or changes patent-case data. */
-export type CaseAccessCapability = 'read' | 'write'
+/** Capabilities checked before a host entry reads, changes, or exports patent-case data. */
+export type CaseAccessCapability = 'read' | 'write' | 'export'
 
 /** One per-case authorization question for a non-owner remote caller. */
 export interface CaseAccessRequest {

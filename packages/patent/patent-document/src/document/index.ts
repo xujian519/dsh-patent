@@ -15,7 +15,10 @@ export type {
 export { DocumentRenderError } from './errors.ts'
 export { checkDocumentCompliance } from './documentCompliance.ts'
 export type { ComplianceIssue, ComplianceRule, ComplianceScope } from './documentCompliance.ts'
-export { renderPatentDocument, DEFAULT_OUTPUT_DIR } from './renderPatentDocument.ts'
+export {
+  renderPatentDocument,
+  DEFAULT_OUTPUT_DIR,
+} from './renderPatentDocument.ts'
 export type { RenderPatentDocumentOptions } from './renderPatentDocument.ts'
 export { escapeHtmlText, renderBlocks, renderSpecDraftSections } from './draftConverter/index.ts'
 export type { SpecDraftSectionMap, TableCaptionCounter } from './draftConverter/index.ts'

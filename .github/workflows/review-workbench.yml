@@ -43,6 +43,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY_FORK: ${{ github.event.repository.fork }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
@@ -51,6 +52,11 @@ jobs:
               echo 'Select the default branch in Run workflow. The PR number selects the generator.' >&2
               exit 1
             fi
+          elif [[ "${REPOSITORY_FORK:-false}" == 'true' ]]; then
+            # The pilot PR number resolves only in the upstream repository that owns it.
+            echo 'Automatic publication is paused in fork repositories. Review the generator before using Run workflow on the default branch.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'eligible=false' >> "$GITHUB_OUTPUT"
+            exit 0
           elif [[ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" || "$PR_AUTHOR" == 'dependabot[bot]' || "$GITHUB_ACTOR" == 'dependabot[bot]' ]]; then
             # A PR workflow can receive a read-only token even with pull-requests: write.
             echo 'Automatic publication is paused for fork and Dependabot PRs. Review the generator before using Run workflow on the default branch.' >> "$GITHUB_STEP_SUMMARY"

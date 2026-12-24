@@ -12,6 +12,7 @@ import {
   LocalMaterializationStore,
   validateCaptureCaseExternalChangeRequest,
 } from '../src/materialization.ts'
+import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -220,7 +221,7 @@ describe('readable-file materialization', () => {
         resourceId,
         revisionId,
         snapshotDigest: ready.digest,
-        workspaceRoot: workspace,
+        workspaceRoot: resolveWorkspaceRoot(workspace),
         relativePath: originalPath,
         operationId: materialize.context.operationId,
       },
@@ -858,7 +859,7 @@ describe('readable-file materialization', () => {
       resourceId,
       revisionId,
       snapshotDigest: ready.digest,
-      workspaceRoot: workspace,
+      workspaceRoot: resolveWorkspaceRoot(workspace),
       relativePath: movedPath,
       operationId: first.binding.operationId,
       fileIdentity: first.binding.fileIdentity,

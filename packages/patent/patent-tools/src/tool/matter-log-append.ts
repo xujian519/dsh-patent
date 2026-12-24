@@ -20,12 +20,18 @@
 import { createHash } from 'node:crypto'
 import { appendFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
-import { PatentCaseProtocolError, type Digest, type PatentCaseProjection } from '@deepseek-ai/dsh-patent-case/protocol'
+import {
+  PatentCaseProtocolError,
+  resolveWorkspaceRoot,
+  workspaceIdentityKey,
+  type Digest,
+  type PatentCaseProjection,
+} from '@deepseek-ai/dsh-patent-case/protocol'
 import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import type { ResolvedManagedToolAccess } from '../managed-scope.ts'
@@ -39,6 +45,25 @@ export const MATTER_ACTIONS = ['建案', '检索', '分析', '撰写', '门禁',
 
 /** One action an entry may record. */
 export type MatterAction = (typeof MATTER_ACTIONS)[number]
+
+/** Platform-dependent rules used when comparing declared and logged case paths. */
+export interface MatterLogPathOptions {
+  /** Case directory whose physical root bounds valid artifact paths. */
+  readonly caseDir?: string
+  /** Platform identifier; defaults to the current process platform. */
+  readonly platform?: NodeJS.Platform
+}
+
+interface CasePathContext {
+  readonly caseDir?: string
+  readonly platform: NodeJS.Platform
+}
+
+interface NormalizedCasePath {
+  readonly display: string
+  readonly identity: string
+  readonly inside: boolean
+}
 
 /**
  * Actions that produce the artifact they record. A producing round must save a
@@ -182,15 +207,19 @@ export function parseMatterEntries(existing: string): MatterLogEntry[] {
  * @param existing - the log's current text.
  * @returns the recorded paths.
  */
-function loggedPaths(existing: string): Set<string> {
+function loggedPaths(existing: string, context: CasePathContext): Set<string> {
   const paths = new Set<string>()
   for (const entry of parseMatterEntries(existing)) {
-    for (const path of [...entry.artifacts, ...entry.supersedes]) paths.add(path)
+    for (const path of [...entry.artifacts, ...entry.supersedes]) {
+      paths.add(normalizeCasePath(context, path, true).identity)
+    }
   }
   for (const line of existing.split('\n')) {
     if (ENTRY_RE.test(line)) continue
     for (const token of line.match(LINE_TOKEN_RE) ?? []) {
-      if (token.includes('/')) paths.add(token)
+      if (token.includes('/') || token.includes('\\')) {
+        paths.add(normalizeCasePath(context, token, true).identity)
+      }
     }
   }
   return paths
@@ -201,13 +230,19 @@ function loggedPaths(existing: string): Set<string> {
  * @param existing - the log's current text (`''` when the case has no log yet).
  * @param request - the round as declared.
  * @param pathExists - whether a declared path exists on disk.
+ * @param options - case root and platform rules for path identity comparison.
  * @returns every defect; empty means the record may be appended.
  */
 export function matterLogDefects(
   existing: string,
   request: MatterLogRequest,
   pathExists: (path: string) => boolean,
+  options: MatterLogPathOptions = {},
 ): MatterLogDefect[] {
+  const context: CasePathContext = {
+    platform: options.platform ?? process.platform,
+    ...(options.caseDir === undefined ? {} : { caseDir: options.caseDir }),
+  }
   const defects: MatterLogDefect[] = []
   const artifacts = request.artifacts
   const supersedes = request.supersedes ?? []
@@ -244,6 +279,7 @@ export function matterLogDefects(
       message: 'approver 含换行或 |：条目固定字段以 | 分隔，审批人请写成一行且不含 |。',
     })
   }
+  const normalizedPaths = new Map<string, NormalizedCasePath>()
   for (const path of new Set([...artifacts, ...supersedes])) {
     // 空路径会解析回案件目录本身而「存在」，`—` 是空列表的占位符；两者都不是可留档的产物。
     if (path.trim().length === 0 || path.trim() === NONE) {
@@ -253,37 +289,63 @@ export function matterLogDefects(
       })
       continue
     }
-    if (!PATH_SEPARATOR.test(path)) continue
-    defects.push({
-      rule: 'ambiguous_path',
-      message: `${path} 含条目分隔符（| 或 、）或换行：路径会被拆成多个字段，请改名后再留档。`,
-    })
+    if (PATH_SEPARATOR.test(path)) {
+      defects.push({
+        rule: 'ambiguous_path',
+        message: `${path} 含条目分隔符（| 或 、）或换行：路径会被拆成多个字段，请改名后再留档。`,
+      })
+      continue
+    }
+    const normalized = normalizeCasePath(context, path, true)
+    normalizedPaths.set(path, normalized)
+    if (!normalized.inside) {
+      defects.push({
+        rule: 'outside_case_dir',
+        message: `${path} 不在案件目录内：留档只登记本案件目录中的产物与被取代件，拒绝案件外路径。`,
+      })
+    }
   }
   for (const path of artifacts) {
-    if (pathExists(path)) continue
+    const normalized = normalizedPaths.get(path)
+    if (normalized === undefined || !normalized.inside) continue
+    if (pathExists(normalized.display)) continue
     defects.push({
       rule: 'artifact_missing',
       message: `${path} 不存在：日志记事实不记计划，先把产物写出来再留档。`,
     })
   }
+  const artifactIdentities = new Set<string>()
+  for (const path of artifacts) {
+    const normalized = normalizedPaths.get(path)
+    if (normalized !== undefined && normalized.inside) artifactIdentities.add(normalized.identity)
+  }
   for (const path of supersedes) {
-    if (artifacts.includes(path)) {
+    const normalized = normalizedPaths.get(path)
+    if (normalized === undefined || !normalized.inside) continue
+    if (artifactIdentities.has(normalized.identity)) {
       defects.push({
         rule: 'overwrite_in_place',
         message: `${path} 同时是本轮产物与被取代件：交付物一律另存新文件、禁止覆盖上一轮，请改用新路径并在 supersedes 里写旧路径。`,
       })
     }
   }
-  const recorded = loggedPaths(existing)
-  const supersededBefore = new Set(parseMatterEntries(existing).flatMap(entry => entry.supersedes))
+  const recorded = loggedPaths(existing, context)
+  const supersededBefore = new Set<string>()
+  for (const entry of parseMatterEntries(existing)) {
+    for (const path of entry.supersedes) {
+      supersededBefore.add(normalizeCasePath(context, path, true).identity)
+    }
+  }
   for (const path of supersedes) {
-    if (!recorded.has(path)) {
+    const normalized = normalizedPaths.get(path)
+    if (normalized === undefined || !normalized.inside) continue
+    if (!recorded.has(normalized.identity)) {
       defects.push({
         rule: 'unknown_supersede',
         message: `supersedes 里的 ${path} 在日志中没有先出现的记录：取代链必须指向既有产物，不能凭空引用。`,
       })
     }
-    if (supersededBefore.has(path)) {
+    if (supersededBefore.has(normalized.identity)) {
       defects.push({
         rule: 'forked_chain',
         message: `${path} 已被更早的条目取代过：一个旧版只能有一个取代者，取代链不得分叉。`,
@@ -292,7 +354,9 @@ export function matterLogDefects(
   }
   if (PRODUCING_ACTIONS.has(request.action)) {
     for (const path of artifacts) {
-      if (!recorded.has(path)) continue
+      const normalized = normalizedPaths.get(path)
+      if (normalized === undefined || !normalized.inside) continue
+      if (!recorded.has(normalized.identity)) continue
       defects.push({
         rule: 'reused_artifact_path',
         message: `${request.action} 轮的产物 ${path} 已在日志中登记过：修订必须另存新文件，用新路径重写并把旧路径写进 supersedes。`,
@@ -466,16 +530,15 @@ function managedEventId(operationId: string, matterId: string): string {
 }
 
 function managedCasePath(workspaceRoot: string, path: string): string {
-  const normalized = toCasePath(workspaceRoot, path)
-  if (isAbsolute(normalized) || normalized === '..'
-    || normalized.startsWith('../') || normalized.startsWith('..\\')) {
+  const normalized = normalizeCasePath({ caseDir: workspaceRoot, platform: process.platform }, path, false)
+  if (!normalized.inside) {
     throw new PatentToolError(
       'invalid_tool_input',
       `${path} 不在受管案件工作目录内：受管留档只登记本案件工作区中的已提交文件。`,
       { tool: 'matter_log_append' },
     )
   }
-  return normalized
+  return normalized.display
 }
 
 /** One materialized committed file binding used by managed event validation. */
@@ -609,7 +672,12 @@ async function executeManagedMatterLogAppend(
     const byPath = new Map(materialized.map(binding => [binding.relativePath, binding]))
     const existingLog = renderManagedMatterLog(existingEvents)
     const defects = [
-      ...matterLogDefects(existingLog, request, path => existsSync(resolve(workspaceRoot, path))),
+      ...matterLogDefects(
+        existingLog,
+        request,
+        path => existsSync(resolve(workspaceRoot, path)),
+        { caseDir: workspaceRoot },
+      ),
       ...managedMatterLogDefects(projection, byPath, request),
     ]
     if (defects.length > 0) {
@@ -681,7 +749,7 @@ const DESCRIPTION = [
   '把本轮作业写进案卷的只追加事件日志 _matter-log.md（案件的唯一事实源），并登记本轮的取代关系。',
   '- 每次撰写、修订、交付、门禁都在这里留档：写清改了什么、为什么、是否影响保护点（changes 字段），并列出本轮产物（artifacts，须已存在）',
   '- 取代关系显式登记：supersedes 列出本轮产物取代的既有文件。交付物一律另存新文件，禁止覆盖上一轮',
-  '- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径',
+  '- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、路径不在案件目录内、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径',
   '- 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行',
   '- 条目只追加，既有行不改写；每条同时记本地时间与 UTC',
   '',
@@ -692,18 +760,89 @@ const DESCRIPTION = [
 
 /**
  * Normalize one declared path to case-relative when it resolves inside the case
- * directory. Entries are compared path to path, so the chain has to hold one
- * spelling per file: a case addressed by absolute path in one round and by
- * relative path in the next would otherwise read as two different artifacts.
+ * directory. Entries are compared by physical identity, so dot segments,
+ * duplicate separators, symlinks and absolute/relative spellings all map to
+ * one display path; a path outside the case stays as declared and is rejected
+ * by {@link matterLogDefects}.
  * @param caseDir - the case directory the entry belongs to.
  * @param path - the path as declared.
  * @returns the case-relative path, or the input when it lies outside the case.
  */
 export function toCasePath(caseDir: string, path: string): string {
-  const trimmed = path.trim()
-  if (!isAbsolute(trimmed)) return trimmed
-  const inside = relative(caseDir, trimmed)
-  return inside.length === 0 || inside.startsWith('..') ? trimmed : inside
+  return normalizeCaseAwarePath(path, caseDir, process.platform, false).display
+}
+
+const OUTSIDE_IDENTITY_PREFIX = 'outside:'
+
+function normalizeLexicalCasePath(
+  rawPath: string,
+  platform: NodeJS.Platform,
+): NormalizedCasePath {
+  const trimmed = rawPath.trim()
+  const value = trimmed.replace(/\\/gu, '/')
+  /* v8 ignore next -- 调用方只传入非空路径：matterLogDefects 已过滤空值与占位符，loggedPaths 只收含分隔符的 token。 */
+  if (value.length === 0) return { display: trimmed, identity: '.', inside: true }
+  const absolute = value.startsWith('/') || /^[A-Za-z]:\//u.test(value) || value.startsWith('//')
+  const segments: string[] = []
+  let escaped = false
+  for (const segment of value.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') {
+      if (segments.length === 0 || segments[segments.length - 1] === '..') {
+        segments.push('..')
+        escaped = true
+      } else {
+        segments.pop()
+      }
+      continue
+    }
+    segments.push(segment)
+  }
+  const relativeDisplay = segments.length === 0 ? '.' : segments.join('/')
+  if (absolute || escaped) {
+    const display = absolute ? value : relativeDisplay
+    const identity = `${OUTSIDE_IDENTITY_PREFIX}${platform === 'win32' ? display.toLowerCase() : display}`
+    return { display, identity, inside: false }
+  }
+  const identity = platform === 'win32' ? relativeDisplay.toLowerCase() : relativeDisplay
+  return { display: relativeDisplay, identity, inside: true }
+}
+
+function normalizeCaseAwarePath(
+  rawPath: string,
+  caseDir: string,
+  platform: NodeJS.Platform,
+  foldSeparators: boolean,
+): NormalizedCasePath {
+  const trimmed = rawPath.trim()
+  const input = foldSeparators || platform === 'win32' ? trimmed.replace(/\\/gu, '/') : trimmed
+  const canonicalCase = resolveWorkspaceRoot(caseDir)
+  const absolute = isAbsolute(input) ? resolve(input) : resolve(canonicalCase, input)
+  const physical = resolveWorkspaceRoot(absolute)
+  const rel = relative(canonicalCase, physical)
+  const outside = rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
+  let display: string
+  if (outside || rel.length === 0) {
+    display = trimmed
+  } else {
+    display = rel.split(sep).join('/')
+  }
+  const identity = workspaceIdentityKey(physical, platform)
+  return {
+    display,
+    identity: outside ? `${OUTSIDE_IDENTITY_PREFIX}${identity}` : identity,
+    inside: !outside,
+  }
+}
+
+function normalizeCasePath(
+  context: CasePathContext,
+  rawPath: string,
+  foldSeparators: boolean,
+): NormalizedCasePath {
+  return context.caseDir === undefined
+    ? normalizeLexicalCasePath(rawPath, context.platform)
+    : normalizeCaseAwarePath(rawPath, context.caseDir, context.platform, foldSeparators)
 }
 
 /**
@@ -771,7 +910,12 @@ export function createMatterLogAppendTool(options: {
           ...(args.approver === undefined ? {} : { approver: args.approver }),
           ...(args.note === undefined ? {} : { note: args.note }),
         }
-        const defects = matterLogDefects(existing, request, path => existsSync(resolve(caseDir, path)))
+        const defects = matterLogDefects(
+          existing,
+          request,
+          path => existsSync(resolve(caseDir, path)),
+          { caseDir },
+        )
         if (defects.length > 0) {
           throw new PatentToolError(
             'invalid_tool_input',

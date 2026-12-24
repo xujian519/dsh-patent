@@ -13,6 +13,7 @@ import {
   observeFileIdentity,
   reconcileMaterializationBindings,
 } from './materialization-coordination.ts'
+import { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
 import type {
   CandidateId,
   CaseRecord,
@@ -288,12 +289,12 @@ function isWithin(root: string, candidate: string): boolean {
 }
 
 function targetPath(workspaceRoot: string, normalized: NormalizedMaterializationPath): string {
-  const root = resolve(workspaceRoot)
+  const root = resolveWorkspaceRoot(workspaceRoot)
   return resolve(root, ...normalized.segments)
 }
 
 async function assertRealTargetWithinWorkspace(workspaceRoot: string, target: string): Promise<void> {
-  const root = resolve(workspaceRoot)
+  const root = resolveWorkspaceRoot(workspaceRoot)
   const realRoot = await realpath(root)
   let probe = target
   while (true) {
@@ -452,7 +453,7 @@ export class LocalMaterializationStore {
     operationId: OperationId,
   ): Promise<MaterializeCaseRevisionResult> {
     const normalized = normalizeRelativePath(request.relativePath)
-    const root = resolve(workspaceRoot)
+    const root = resolveWorkspaceRoot(workspaceRoot)
     const target = targetPath(root, normalized)
     const existing = await this.readBindingFor(root, source.matterId, source.resourceId, source.revisionId, normalized.relativePath)
     if (existing !== undefined) {
@@ -460,8 +461,9 @@ export class LocalMaterializationStore {
       if (observed.state === 'materialized') return { status: 'existing', binding: existing }
       throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `已绑定文件当前为 ${observed.state}，拒绝覆盖`)
     }
+    const identity = workspaceIdentityKey(root)
     for (const binding of await this.listBindings(source.matterId)) {
-      if (binding.workspaceRoot === root && binding.relativePath === normalized.relativePath) {
+      if (workspaceIdentityKey(binding.workspaceRoot) === identity && binding.relativePath === normalized.relativePath) {
         throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `路径 ${normalized.relativePath} 已绑定到另一资源版本`)
       }
     }
@@ -600,8 +602,9 @@ export class LocalMaterializationStore {
     readonly bindings: MaterializationBinding[]
     readonly states: MaterializationBindingView[]
   }> {
-    const root = resolve(workspaceRoot)
-    const bindings = (await this.listBindings(matterId)).filter(binding => binding.workspaceRoot === root)
+    const root = resolveWorkspaceRoot(workspaceRoot)
+    const identity = workspaceIdentityKey(root)
+    const bindings = (await this.listBindings(matterId)).filter(binding => workspaceIdentityKey(binding.workspaceRoot) === identity)
     const states = await Promise.all(bindings.map(binding => this.inspectBinding(binding)))
     states.sort((left, right) => bindingSortKey(left.binding).localeCompare(bindingSortKey(right.binding)))
     return { root, bindings, states }
@@ -624,7 +627,7 @@ export class LocalMaterializationStore {
     relativePath: string,
   ): Promise<MaterializationBinding | undefined> {
     const normalized = normalizeRelativePath(relativePath)
-    return this.readBindingFor(resolve(workspaceRoot), matterId, resourceId, revisionId, normalized.relativePath)
+    return this.readBindingFor(resolveWorkspaceRoot(workspaceRoot), matterId, resourceId, revisionId, normalized.relativePath)
   }
 
   /**
@@ -637,8 +640,9 @@ export class LocalMaterializationStore {
     workspaceRoot: string,
     matterId: MatterId,
   ): Promise<readonly MaterializationBinding[]> {
-    const root = resolve(workspaceRoot)
-    return (await this.listBindings(matterId)).filter(binding => binding.workspaceRoot === root)
+    const root = resolveWorkspaceRoot(workspaceRoot)
+    const identity = workspaceIdentityKey(root)
+    return (await this.listBindings(matterId)).filter(binding => workspaceIdentityKey(binding.workspaceRoot) === identity)
   }
 
   /**
@@ -686,7 +690,7 @@ export class LocalMaterializationStore {
     relativePath: string,
   ): Promise<MaterializationExternalSourceObservation> {
     const normalized = normalizeRelativePath(relativePath)
-    const root = resolve(workspaceRoot)
+    const root = resolveWorkspaceRoot(workspaceRoot)
     const target = targetPath(root, normalized)
     try {
       await assertRealTargetWithinWorkspace(root, target)
@@ -708,8 +712,16 @@ export class LocalMaterializationStore {
     revisionId: RevisionId,
     relativePath: string,
   ): Promise<MaterializationBinding | undefined> {
-    const key = bindingKey({ workspaceRoot, resourceId, revisionId, relativePath })
-    return this.readOptionalBindingFile(join(this.bindingsRoot, matterId, `${key}.json`))
+    const root = resolveWorkspaceRoot(workspaceRoot)
+    const key = bindingKey({ workspaceRoot: root, resourceId, revisionId, relativePath })
+    const current = await this.readOptionalBindingFile(join(this.bindingsRoot, matterId, `${key}.json`))
+    if (current !== undefined) return current
+    const identity = workspaceIdentityKey(root)
+    return (await this.listBindings(matterId)).find(binding =>
+      workspaceIdentityKey(binding.workspaceRoot) === identity
+      && binding.resourceId === resourceId
+      && binding.revisionId === revisionId
+      && binding.relativePath === relativePath)
   }
 
   private bindingPath(binding: MaterializationBinding): string {

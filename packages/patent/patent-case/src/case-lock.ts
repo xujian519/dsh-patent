@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { mkdir, open, realpath, type FileHandle } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
 import { PatentCaseProtocolError } from './error.ts'
 import type { MatterId } from './types.ts'
 import { acquireWin32Semaphore, releaseWin32Semaphore } from './win32-lock.ts'
+import { workspaceIdentityKey } from './workspace-identity.ts'
 
 const CONTENTION_CODES = new Set<string>(['EAGAIN', 'EWOULDBLOCK'])
 
@@ -167,7 +168,7 @@ export class WorkspaceModeWriteLock extends KernelCaseLock {
   }
 
   /**
-   * Acquire the exclusive barrier for one normalized workspace root.
+   * Acquire the exclusive barrier for one workspace, keyed by its physical identity.
    * @param deviceRoot - Shared application-private device root.
    * @param workspaceRoot - Authorized synchronized workspace.
    * @param platform - Current OS; Windows uses a session-local named kernel semaphore.
@@ -178,7 +179,7 @@ export class WorkspaceModeWriteLock extends KernelCaseLock {
     workspaceRoot: string,
     platform = process.platform,
   ): Promise<WorkspaceModeWriteLock> {
-    const key = createHash('sha256').update(resolve(workspaceRoot)).digest('hex')
+    const key = createHash('sha256').update(workspaceIdentityKey(workspaceRoot, platform)).digest('hex')
     return new WorkspaceModeWriteLock(await KernelCaseLock.acquireFile(
       deviceRoot,
       `工作目录 ${key}`,

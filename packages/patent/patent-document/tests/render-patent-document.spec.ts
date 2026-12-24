@@ -1,9 +1,17 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
-import { DEFAULT_OUTPUT_DIR, renderPatentDocument } from '@deepseek-ai/dsh-patent-document'
+import {
+  DEFAULT_OUTPUT_DIR,
+  renderPatentDocument,
+} from '@deepseek-ai/dsh-patent-document'
+import {
+  MAX_SPEC_FIGURE_BYTES,
+  MAX_SPEC_FIGURE_TOTAL_BYTES,
+} from '../src/document/renderPatentDocument.ts'
 import { validateTemplateDraft, type SpecDraft, type TemplateDraft } from '@deepseek-ai/dsh-patent-core'
 import { FORM_TEMPLATE_SCHEMAS } from '../src/document/draftSchema/index.ts'
 import { fakeSubprocess, successHandle, unusedSubprocess } from './helpers.ts'
@@ -1056,7 +1064,8 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
   it('embeds readable claims-spec figures as data URIs and warns for unreadable or unsupported files', async () => {
     const dir = makeTempDir()
     try {
-      writeFileSync(join(dir, 'fig1.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      writeFileSync(join(dir, 'fig1.png'), png)
       writeFileSync(join(dir, 'fig2.bmp'), 'bmp')
       const draftValue: SpecDraft = {
         ...draft(),
@@ -1078,9 +1087,10 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
         { subprocess: unusedSubprocess() },
       )
       const html = readFileSync(result.htmlPath, 'utf8')
-      expect(html).toContain(`src="data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}"`)
-      expect(html).toContain('src="missing.svg"')
-      expect(html).toContain('src="fig2.bmp"')
+      expect(html).toContain(`src="data:image/png;base64,${png.toString('base64')}"`)
+      expect(html).not.toContain('src="missing.svg"')
+      expect(html).not.toContain('src="fig2.bmp"')
+      expect(html.match(/data:image\/gif;base64,/gu)?.length).toBe(2)
       expect(html).toContain('<h2>说明书附图</h2>')
       expect(html).toContain('<h2>说明书摘要</h2>')
       const claimsAt = html.indexOf('<h2>权利要求书</h2>')
@@ -1094,6 +1104,291 @@ describe('renderPatentDocument claims-spec 受控草案', () => {
       expect(result.warnings.join('\n')).toContain('附图未嵌入：fig2.bmp')
     } finally {
       cleanup(dir)
+    }
+  })
+
+  it('refuses figure paths outside the session directory and never embeds their bytes', async () => {
+    const dir = makeTempDir()
+    const outside = makeTempDir()
+    try {
+      const secret = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from('TOP_SECRET_IMAGE_BYTES'),
+      ])
+      writeFileSync(join(outside, 'secret.png'), secret)
+      const escapeRel = relative(dir, join(outside, 'secret.png'))
+      symlinkSync(join(outside, 'secret.png'), join(dir, 'secret-link.png'))
+      const figureFiles = [escapeRel, join(outside, 'secret.png'), 'secret-link.png']
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-escape',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles,
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: ['图一', '图二', '图三'] }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      expect(html).not.toContain(secret.toString('base64'))
+      expect(html).not.toContain('secret.png')
+      expect(html.match(/data:image\/gif;base64,/gu)?.length).toBe(3)
+      for (const file of figureFiles) {
+        expect(result.warnings.join('\n')).toContain(`附图未嵌入：${file}`)
+      }
+    } finally {
+      cleanup(dir)
+      cleanup(outside)
+    }
+  })
+
+  it('embeds absolute paths and in-root symlinks that stay inside the session directory', async () => {
+    const dir = makeTempDir()
+    try {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      const real = join(dir, 'real.png')
+      writeFileSync(real, png)
+      symlinkSync(real, join(dir, 'link.png'))
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-inside',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles: [real, 'link.png'],
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: ['图一', '图二'] }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      const embedded = `src="data:image/png;base64,${png.toString('base64')}"`
+      expect(html.split(embedded).length - 1).toBe(2)
+      expect(result.warnings.join('\n')).not.toContain('附图未嵌入')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('refuses forged extensions and non-regular figure files', async () => {
+    const dir = makeTempDir()
+    try {
+      writeFileSync(join(dir, 'fake.png'), 'not an image')
+      mkdirSync(join(dir, 'dir.png'))
+      const figureFiles = ['fake.png', 'dir.png']
+      if (process.platform !== 'win32') {
+        execFileSync('mkfifo', [join(dir, 'pipe.png')])
+        figureFiles.push('pipe.png')
+      }
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-nonregular',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles,
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: figureFiles.map((_, index) => `图${String(index + 1)}`) }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      expect(html).not.toContain('data:image/png;base64')
+      expect(html.match(/data:image\/gif;base64,/gu)?.length).toBe(figureFiles.length)
+      const warnings = result.warnings.join('\n')
+      expect(warnings).toContain('附图未嵌入：fake.png')
+      expect(warnings).toContain('格式不符')
+      expect(warnings).toContain('附图未嵌入：dir.png')
+      expect(warnings).toContain('普通文件')
+      if (process.platform !== 'win32') expect(warnings).toContain('附图未嵌入：pipe.png')
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('refuses figures over the per-figure and total byte limits before reading', async () => {
+    const dir = makeTempDir()
+    try {
+      const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      const big = join(dir, 'big.png')
+      writeFileSync(big, pngSignature)
+      truncateSync(big, MAX_SPEC_FIGURE_BYTES + 1)
+      const single = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-big',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles: ['big.png'],
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: ['图一'] }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      expect(single.warnings.join('\n')).toContain('附图未嵌入：big.png')
+      expect(single.warnings.join('\n')).toContain('上限')
+      expect(readFileSync(single.htmlPath, 'utf8')).not.toContain('data:image/png;base64')
+
+      const first = join(dir, 'first.png')
+      const second = join(dir, 'second.png')
+      writeFileSync(first, pngSignature)
+      truncateSync(first, MAX_SPEC_FIGURE_BYTES)
+      writeFileSync(second, pngSignature)
+      truncateSync(second, MAX_SPEC_FIGURE_TOTAL_BYTES - MAX_SPEC_FIGURE_BYTES + 1)
+      const combined = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-total',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles: ['first.png', 'second.png'],
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: ['图一', '图二'] }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      expect(combined.warnings.join('\n')).toContain('附图未嵌入：second.png')
+      expect(combined.warnings.join('\n')).toContain('总大小超过')
+      const html = readFileSync(combined.htmlPath, 'utf8')
+      expect(html.match(/data:image\/png;base64,/gu)?.length).toBe(1)
+      expect(html.match(/data:image\/gif;base64,/gu)?.length).toBe(1)
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('verifies declared image headers and rejects executable or external SVG figures', async () => {
+    const dir = makeTempDir()
+    try {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+      const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0])
+      const gif87 = Buffer.from('GIF87a')
+      const gif89 = Buffer.from('GIF89a')
+      const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')])
+      const svg = Buffer.from([
+        '\uFEFF<?xml version="1.0" encoding="UTF-8"?>',
+        '<!-- 图注 -->',
+        '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+      ].join('\n'))
+      const valid: Array<[string, Buffer, string]> = [
+        ['valid.png', png, 'image/png'],
+        ['valid.jpg', jpeg, 'image/jpeg'],
+        ['valid87.gif', gif87, 'image/gif'],
+        ['valid89.gif', gif89, 'image/gif'],
+        ['valid.webp', webp, 'image/webp'],
+        ['valid.svg', svg, 'image/svg+xml'],
+      ]
+      const invalid: Array<[string, Buffer, string]> = [
+        ['bad.png', Buffer.from([0x89, 0x50, 0x00]), '附图内容与声明格式不符：PNG 文件头无效'],
+        ['bad.jpg', Buffer.from([0xff, 0xd8, 0x00]), '附图内容与声明格式不符：JPEG 文件头无效'],
+        ['bad.gif', Buffer.from('GIF90a'), '附图内容与声明格式不符：GIF 文件头无效'],
+        ['bad-riff.webp', Buffer.concat([Buffer.from('RIFX'), Buffer.alloc(4), Buffer.from('WEBP')]), '附图内容与声明格式不符：WEBP 文件头无效'],
+        ['bad-webp.webp', Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBX')]), '附图内容与声明格式不符：WEBP 文件头无效'],
+        ['root.svg', Buffer.from('<div/>'), '附图内容与声明格式不符：SVG 根元素无效'],
+        ['script.svg', Buffer.from('<svg><script>alert(1)</script></svg>'), 'SVG 附图包含可执行内容'],
+        ['event.svg', Buffer.from('<svg onload="alert(1)"></svg>'), 'SVG 附图包含可执行内容'],
+        ['javascript.svg', Buffer.from('<svg><a href="javascript:alert(1)"></a></svg>'), 'SVG 附图包含可执行内容'],
+        ['foreign.svg', Buffer.from('<svg><foreignObject></foreignObject></svg>'), 'SVG 附图包含可执行内容'],
+        ['external.svg', Buffer.from('<svg><image href="https://example.com/figure.png"/></svg>'), 'SVG 附图引用外部资源'],
+      ]
+      const figureFiles = [...valid, ...invalid].map(([name]) => name)
+      for (const [name, bytes] of [...valid, ...invalid]) writeFileSync(join(dir, name), bytes)
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-image-formats',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles,
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: figureFiles.map((_, index) => `图${String(index + 1)}`) }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess() },
+      )
+      const html = readFileSync(result.htmlPath, 'utf8')
+      for (const [, bytes, mime] of valid) {
+        expect(html).toContain(`data:${mime};base64,${bytes.toString('base64')}`)
+      }
+      const warnings = result.warnings.join('\n')
+      for (const [name, , message] of invalid) {
+        expect(warnings).toContain(`附图未嵌入：${name}（${message}`)
+      }
+      expect(html.split('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==').length - 1).toBe(invalid.length)
+    } finally {
+      cleanup(dir)
+    }
+  })
+
+  it('reports the first failure when every configured figure root rejects the path', async () => {
+    const dir = makeTempDir()
+    const outside = makeTempDir()
+    try {
+      mkdirSync(join(dir, 'work'))
+      const secret = join(outside, 'secret.png')
+      writeFileSync(secret, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      const result = await renderPatentDocument(
+        {
+          template: 'claims-spec',
+          outputName: 'spec-two-roots',
+          outputDir: dir,
+          format: 'html',
+          draft: {
+            ...draft(),
+            figureFiles: [secret],
+            sections: {
+              ...draft().sections,
+              drawingDescriptions: [{ kind: 'list', items: ['图一'] }],
+            },
+          },
+        },
+        dir,
+        { subprocess: unusedSubprocess(), workRoot: 'work' },
+      )
+      const warnings = result.warnings.join('\n')
+      expect(warnings).toContain(`附图未嵌入：${secret}（附图路径 越出工作目录`)
+      expect(readFileSync(result.htmlPath, 'utf8')).not.toContain(secret)
+    } finally {
+      cleanup(dir)
+      cleanup(outside)
     }
   })
 

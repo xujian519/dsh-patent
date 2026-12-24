@@ -7,6 +7,7 @@ import { canonicalizeJson, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import type { MatterId } from './types.ts'
+import { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
 
 const MATTER_ID = /^matter_[0-9a-f]{32}$/
 
@@ -65,7 +66,7 @@ export class LocalWorkspaceAnchorStore {
     if (!MATTER_ID.test(matterId)) {
       throw new PatentCaseProtocolError('RECORD_INVALID', '案件目录名不是有效的 MatterId')
     }
-    const normalized = resolve(workspaceRoot)
+    const normalized = resolveWorkspaceRoot(workspaceRoot)
     if (mode === 'require') {
       const existing = await this.readOptionalAnchor(matterId)
       if (existing === undefined) {
@@ -86,13 +87,13 @@ export class LocalWorkspaceAnchorStore {
   }
 
   private claim(anchor: WorkspaceAnchorRecord, workspaceRoot: string): string {
-    if (anchor.workspaceRoot !== workspaceRoot) {
+    if (workspaceIdentityKey(anchor.workspaceRoot) !== workspaceIdentityKey(workspaceRoot)) {
       throw new PatentCaseProtocolError(
         'WORKSPACE_CONFLICT',
         `案件 ${anchor.matterId} 已锚定在工作目录 ${anchor.workspaceRoot}，拒绝写入 ${workspaceRoot}`,
       )
     }
-    return anchor.workspaceRoot
+    return resolveWorkspaceRoot(anchor.workspaceRoot)
   }
 
   private anchorPath(matterId: MatterId): string {

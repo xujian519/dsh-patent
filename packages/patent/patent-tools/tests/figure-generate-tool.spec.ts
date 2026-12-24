@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest'
-import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
@@ -998,16 +998,18 @@ describe('add_patent_figure_references tool', () => {
         svg_path: 'graph.svg',
         references: [{ label: 'Input Sensor', numeral: '20' }],
         leader_lines: true,
+        output_filename: 'graph_default',
       }, 'a2-default')
       expect(leaderDefault.isError).toBe(false)
-      expect(readFileSync(join(dir, 'graph_annotated.svg'), 'utf8')).toContain('<line ')
+      expect(readFileSync(join(dir, 'graph_default.svg'), 'utf8')).toContain('<line ')
 
       const inline = await execute(ctx, 'add_patent_figure_references', {
         svg_path: 'graph.svg',
         references: [{ label: 'Input Sensor', numeral: '20' }],
+        output_filename: 'graph_inline',
       }, 'a3')
       expect(inline.isError).toBe(false)
-      expect(readFileSync(join(dir, 'graph_annotated.svg'), 'utf8')).toContain('Input Sensor (20)')
+      expect(readFileSync(join(dir, 'graph_inline.svg'), 'utf8')).toContain('Input Sensor (20)')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -1046,6 +1048,87 @@ describe('add_patent_figure_references tool', () => {
         output_filename: '图1',
       }, exec)
       expect(existsSync(join(dir, '图1.svg'))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('拒绝把输出写回输入 SVG 自身', async () => {
+    const dir = tempDir()
+    const svg = join(dir, 'figure.svg')
+    const original = '<svg xmlns="http://www.w3.org/2000/svg"><text>壳体</text></svg>'
+    writeFileSync(svg, original)
+    const tool = createAddPatentFigureReferencesTool({ cwd: dir })
+    try {
+      await expectPatentRejection(tool.execute({
+        svg_path: 'figure.svg',
+        references: [{ label: '壳体', numeral: '10' }],
+        output_filename: 'figure',
+      }, exec), 'file_conflict', /原图/)
+      expect(readFileSync(svg, 'utf8')).toBe(original)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('拒绝覆盖已存在的输出普通文件并保留其原内容', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'fig.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Sensor</text></svg>')
+    writeFileSync(join(dir, 'fig_annotated.svg'), 'KEEP')
+    const tool = createAddPatentFigureReferencesTool({ cwd: dir })
+    try {
+      await expectPatentRejection(tool.execute({
+        svg_path: 'fig.svg',
+        references: [{ label: 'Sensor', numeral: '10' }],
+      }, exec), 'file_conflict', /已存在/)
+      expect(readFileSync(join(dir, 'fig_annotated.svg'), 'utf8')).toBe('KEEP')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('拒绝沿根内、根外与悬空的既有符号链接写出', async () => {
+    const root = tempDir()
+    const outside = tempDir()
+    try {
+      writeFileSync(join(root, 'fig.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Sensor</text></svg>')
+      writeFileSync(join(root, 'inner.svg'), 'INNER')
+      const outsideTarget = join(outside, 'outside.svg')
+      writeFileSync(outsideTarget, 'UNTOUCHED')
+      symlinkSync(join(root, 'inner.svg'), join(root, 'alias.svg'))
+      symlinkSync(outsideTarget, join(root, 'escape.svg'))
+      symlinkSync(join(outside, 'missing.svg'), join(root, 'dangling.svg'))
+      const tool = createAddPatentFigureReferencesTool({ workspaceRoot: root })
+      for (const output_filename of ['alias', 'escape', 'dangling']) {
+        await expectPatentRejection(tool.execute({
+          svg_path: 'fig.svg',
+          references: [{ label: 'Sensor', numeral: '10' }],
+          output_filename,
+        }, exec), 'file_conflict', /已存在/)
+      }
+      expect(readFileSync(join(root, 'inner.svg'), 'utf8')).toBe('INNER')
+      expect(readFileSync(outsideTarget, 'utf8')).toBe('UNTOUCHED')
+      expect(existsSync(join(outside, 'missing.svg'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('并发写入同一输出名时只有一个成功，另一个报冲突', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'fig.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><text>Sensor</text></svg>')
+    const first = createAddPatentFigureReferencesTool({ cwd: dir })
+    const second = createAddPatentFigureReferencesTool({ cwd: dir })
+    try {
+      const results = await Promise.allSettled([
+        first.execute({ svg_path: 'fig.svg', references: [{ label: 'Sensor', numeral: '10' }] }, exec),
+        second.execute({ svg_path: 'fig.svg', references: [{ label: 'Sensor', numeral: '10' }] }, exec),
+      ])
+      expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+      const rejected = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      expect(rejected).toHaveLength(1)
+      expect(rejected[0]?.reason).toMatchObject({ name: 'PatentToolError', code: 'file_conflict' })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

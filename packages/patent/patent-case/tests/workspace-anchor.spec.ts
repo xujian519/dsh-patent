@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { parseCaseJson, type MatterId } from '../src/protocol.ts'
 import { LocalWorkspaceAnchorStore } from '../src/workspace-anchor.ts'
+import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 const roots: string[] = []
 
@@ -26,20 +27,34 @@ const anchorFilePath = (deviceRoot: string, id: MatterId) => join(deviceRoot, 'b
 describe('workspace anchors', () => {
   it('claims one workspace for writes and rejects another workspace', async () => {
     const { deviceRoot, workspace, otherWorkspace, store } = await rootsForTest()
-    expect(await store.bind(matterId, workspace, 'read')).toBe(resolve(workspace))
-    await expect(store.bind(matterId, workspace, 'read')).resolves.toBe(resolve(workspace))
+    const canonical = resolveWorkspaceRoot(workspace)
+    expect(await store.bind(matterId, workspace, 'read')).toBe(canonical)
+    await expect(store.bind(matterId, workspace, 'read')).resolves.toBe(canonical)
     await expect(store.bind(matterId, workspace, 'require')).rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
 
-    expect(await store.bind(matterId, workspace, 'write')).toBe(resolve(workspace))
-    expect(await store.bind(matterId, workspace, 'write')).toBe(resolve(workspace))
-    expect(await store.bind(matterId, workspace, 'require')).toBe(resolve(workspace))
+    expect(await store.bind(matterId, workspace, 'write')).toBe(canonical)
+    expect(await store.bind(matterId, workspace, 'write')).toBe(canonical)
+    expect(await store.bind(matterId, workspace, 'require')).toBe(canonical)
     const anchored = parseCaseJson(await readFile(anchorFilePath(deviceRoot, matterId), 'utf8'))
-    expect(anchored).toEqual({ schemaVersion: 1, matterId, workspaceRoot: resolve(workspace) })
+    expect(anchored).toEqual({ schemaVersion: 1, matterId, workspaceRoot: canonical })
 
     await expect(store.bind(matterId, otherWorkspace, 'write')).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     await expect(store.bind(matterId, otherWorkspace, 'read')).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     await expect(store.bind(matterId, otherWorkspace, 'require')).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
-    expect((await store.bind(matterId, workspace, 'read'))).toBe(resolve(workspace))
+    expect((await store.bind(matterId, workspace, 'read'))).toBe(canonical)
+  })
+
+  it.skipIf(process.platform === 'win32')('treats a symbolic-link alias as the anchored workspace', async () => {
+    const { workspace, store } = await rootsForTest()
+    const aliasParent = await mkdtemp(join(tmpdir(), 'dsh-workspace-anchor-alias-'))
+    const alias = join(aliasParent, 'alias')
+    await symlink(workspace, alias)
+    roots.push(aliasParent)
+    const canonical = resolveWorkspaceRoot(workspace)
+
+    expect(await store.bind(matterId, workspace, 'write')).toBe(canonical)
+    expect(await store.bind(matterId, alias, 'write')).toBe(canonical)
+    expect(await store.bind(matterId, alias, 'require')).toBe(canonical)
   })
 
   it('rejects invalid matter ids and damaged or unreadable anchors', async () => {

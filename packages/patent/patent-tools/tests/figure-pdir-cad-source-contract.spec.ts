@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type {
   ApprovalReceiptVerifier,
+  CadExportFile,
+  CadGeometryIdentity,
+  CadSourceBundle,
+  CadSourceErrorCode,
+  CadSourceFile,
+  CadSourceProvider,
+  CadSourceEvidenceLevel,
+  CadSourceScope,
   CaseId,
   DrawingArtifactChain,
   DrawingArtifactEngine,
@@ -10,7 +19,13 @@ import type {
   PdirSemantic,
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
-import { assertDrawingArtifact } from '@deepseek-ai/dsh-patent-core'
+import {
+  assertCadSourceBundle,
+  assertDrawingArtifact,
+  CadSourceError,
+  parseCadSourceBundleJson,
+  serializeCadSourceBundle,
+} from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   assertDrawingArtifactV2,
@@ -156,7 +171,57 @@ function matrix(pdir: PdirSemantic) {
   }
 }
 
+/** T02 同时验证核心公开的类型化读取器可被专利工具消费。 */
+function cadSourceSlice(bundle: CadSourceBundle): {
+  readonly level: CadSourceEvidenceLevel
+  readonly scope: CadSourceScope | undefined
+  readonly provider: CadSourceProvider
+  readonly sourceFile: CadSourceFile
+  readonly exportFile: CadExportFile
+  readonly geometryIdentity: CadGeometryIdentity | undefined
+} {
+  const sourceFile = bundle.sourceFiles[0]
+  const exportFile = bundle.exportFiles[0]
+  if (sourceFile === undefined || exportFile === undefined) throw new Error('authored fixture requires source and export files')
+  return {
+    level: bundle.evidenceLevel,
+    scope: bundle.scope,
+    provider: bundle.provider,
+    sourceFile,
+    exportFile,
+    geometryIdentity: bundle.geometryIdentity,
+  }
+}
+
 describe('CAD source PDIR contract baseline', () => {
+  it('round-trips the authored fixture through the public CAD source reader', () => {
+    const text = readFileSync(
+      new URL('../../patent-core/tests/fixtures/cad-source/bundle-cad-studio-authored.json', import.meta.url),
+      'utf8',
+    )
+    const bundle = parseCadSourceBundleJson(text)
+    const canonical = serializeCadSourceBundle(bundle)
+    expect(canonical).toContain('"schemaVersion":1')
+    expect(() => { assertCadSourceBundle(bundle) }).not.toThrow()
+    expect(cadSourceSlice(bundle)).toMatchObject({
+      level: 'authored',
+      scope: { scopeType: 'case', caseId: 'fixture-case' },
+      provider: { providerId: 'cad-studio', adapterVersion: '0.50.0-fixture' },
+      sourceFile: { role: 'feature_document', format: 'FCStd', encoding: 'binary' },
+      exportFile: { format: 'STEP', unit: 'mm' },
+      geometryIdentity: { algorithm: 'freecad-shape-summary-v1' },
+    })
+
+    let code: CadSourceErrorCode | undefined
+    try {
+      parseCadSourceBundleJson('{')
+    } catch (error) {
+      if (!(error instanceof CadSourceError)) throw error
+      code = error.code
+    }
+    expect(code).toBe('invalid-json')
+  })
+
   it.each(['mechanical.structure', 'mechanical.assembly'] as const)(
     '%s keeps the source reference in PDIR and changes semantic/artifact digests',
     async (typeId) => {

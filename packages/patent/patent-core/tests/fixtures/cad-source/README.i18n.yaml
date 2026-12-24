@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-core/tests/fixtures/cad-source/README.md
+/cad-source-contract-fixtures:
+  en: ec3bb7ac5fc7624e
+  zh: c2db4573b18b01b6
+/cad-source-contract-fixtures/samples:
+  en: bb1ac9bd086b5b23
+  zh: ff3a46f078e92c85
+/cad-source-contract-fixtures/field-ownership:
+  en: b512105eaf8e0917
+  zh: 8e832caecb89c44b
+/cad-source-contract-fixtures/field-ownership/cad-source-bundle:
+  en: f7b8b2167b7c2156
+  zh: 374862468195ff9c
+/cad-source-contract-fixtures/field-ownership/cad-component-registry-and-the-numeral-table:
+  en: b8a8c0951cdd5fdc
+  zh: 7ee3238972891954
+/cad-source-contract-fixtures/field-ownership/cad-binding-table:
+  en: d7bfde4cfa7d27c8
+  zh: dd70a476be246ee3
+/cad-source-contract-fixtures/field-ownership/cad-state-manifest:
+  en: cc0e85af557f9e90
+  zh: 19c2d87e26ec3d30
+/cad-source-contract-fixtures/digest-reproduction:
+  en: 5f295eef2a6c9c89
+  zh: 93ad8424166b8476

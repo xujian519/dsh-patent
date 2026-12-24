@@ -1,6 +1,6 @@
 # 专利附图与 CAD 建模源贯通：可执行任务清单
 
-对应方案：[patent-cad-integration-implementation-plan.md](./patent-cad-integration-implementation-plan.md)（2026-12-24 修订版，基线 commit `3878c333d5c`）。
+对应方案：[patent-cad-integration-implementation-plan.md](./patent-cad-integration-implementation-plan.md)（2026-12-24 修订版）。
 
 配套验收：[patent-cad-integration-verification-checklist.md](./patent-cad-integration-verification-checklist.md)。每个任务通过检查清单中同号的 `C<任务号>-*` 检查项验收。
 
@@ -77,7 +77,7 @@
   - 新增 `packages/patent/patent-core/tests/figure-cad-source.spec.ts`；
   - 消费 `T01` 的两个 bundle fixture。
 - **改动内容**：
-  - 导出类型：`CadSourceProvenanceLevel = 'authored' | 'export-only' | 'reference-only'`、`CadSourceBundle`（`schemaVersion: 1`，提供方身份/适配器版本/CAD 内核版本，建模源条目列表（`SourceContentRef` + 角色 + 格式 + 编码 + 安全文件名提示）、导出文件列表（`SourceContentRef` + 格式 + 单位 + 导出选项摘要对象）、几何身份（算法版本 + 比较值字符串）、来源限制说明字符串、可选 `caseId`/`projectId` 作用域绑定字段）；
+  - 导出类型：`CadSourceEvidenceLevel = 'authored' | 'export-only' | 'reference-only'`、`CadSourceBundle`（`schemaVersion: 1`，提供方身份/适配器版本/CAD 内核版本，建模源条目列表（`SourceContentRef` + 角色 + 格式 + 编码 + 安全文件名提示）、导出文件列表（`SourceContentRef` + 格式 + 单位 + 导出选项摘要对象）、几何身份（算法版本 + 比较值字符串）、来源限制说明字符串、可选 `caseId`/`projectId` 作用域绑定字段）；
   - 导出 `parseCadSourceBundleJson(text: string): CadSourceBundle`、`serializeCadSourceBundle(bundle): string`（复用 `canonicalJson`）、`assertCadSourceBundle(value: unknown): asserts value is CadSourceBundle`；
   - 纯一致性规则（失败抛专用 `CadSourceError`，带稳定 `code` 联合类型）：
     - 未知 `schemaVersion`、非对象、缺必填字段、额外不可解释顶层字段拒绝；
@@ -145,7 +145,7 @@
   - 新增 `packages/patent/patent-tools/src/figure/pdir/cad-source-store.ts`；
   - 测试：新增 `packages/patent/patent-tools/tests/figure-cad-source-store.spec.ts`（`[无 FreeCAD]`）。
 - **改动内容**：
-  - 定义 `VerifiedCadSource`：`bundle`（已校验 `CadSourceBundle`）、`bundleRef: SourceContentRef`、`exportFiles: { source: SourceContentRef; localPath?: string }[]` 与 `provenanceLevel`。`localPath` 只能指向导入步骤预先物化且摘要核对的受限文件；本模块只读，不创建或改写文件；
+  - 定义 `VerifiedCadSource`：`bundle`（已校验 `CadSourceBundle`）、`bundleRef: SourceContentRef`、`exportFiles: { source: SourceContentRef; localPath?: string }[]` 与 `evidenceLevel`。`localPath` 只能指向导入步骤预先物化且摘要核对的受限文件；本模块只读，不创建或改写文件；
   - 实现 `loadVerifiedCadSource(reader: CadSourceCasReader, ref: string, expectedSha256?: string): Promise<VerifiedCadSource>`（`reader` 抽象 legacy `ArtifactStore.getArtifact` + `CadByteStore` 或受管 `CaseToolScope`）：
     - 读取清单 JSON → `parseCadSourceBundleJson`；
     - 对每个建模源和导出文件 `SourceContentRef` 调 `CadByteStore.read` 取原始字节 → 重算原始字节 sha256 与 `SourceContentRef.sha256` 比对（不用 `sha256Hex(text)` 哈希解码字符串）；
@@ -179,7 +179,7 @@
   - `packages/patent/patent-tools/src/figure/pdir/artifact-build.ts`（`PreparePdirFigureInput` / `BuildPdirFigureArtifactInput` 增加已验证来源输入，投影路径覆盖）；
   - 测试：扩展 `figure-pdir-artifact-tool.spec.ts`、`figure-pdir-artifact-build.spec.ts`、`figure-freecad-pdir.spec.ts` 与 `[需 FreeCAD]` `figure-freecad-pdir-real.spec.ts`。
 - **改动内容**：
-  - 工具参数新增结构统一的不可变引用：`cad_source_ref`、可选 `cad_component_registry_ref`、`cad_mapping_resolution_ref` 与 `cad_state_ref`，每个均为 `{ ref, sha256, mediaType }`；工具不接受映射表当前指针，也不在 `prepare/build` 调用 `patentCadSources`。输出 schema 与 TS 类型新增 `sourceIntegrity: 'verified' | 'not_assessed' | 'failed'`、`provenanceLevel` 与规范化后的引用；该字段只表示字节、清单和跨引用完整性；`DESCRIPTION` 写明 prepare/build 仅消费快照；
+  - 工具参数新增结构统一的不可变引用：`cad_source_ref`、可选 `cad_component_registry_ref`、`cad_mapping_resolution_ref` 与 `cad_state_ref`，每个均为 `{ ref, sha256, mediaType }`；工具不接受映射表当前指针，也不在 `prepare/build` 调用 `patentCadSources`。输出 schema 与 TS 类型新增 `sourceIntegrity: 'verified' | 'not_assessed' | 'failed'`、`evidenceLevel` 与规范化后的引用；该字段只表示字节、清单和跨引用完整性；`DESCRIPTION` 写明 prepare/build 仅消费快照；
   - 导入步骤把导出模型字节物化为投影器可读的受限文件；`prepare` 与 `build` 只调用只读的 `loadVerifiedCadSource`，核对已有清单、对象和模型字节，不写 CAS、不重新物化、不调用提供方；
   - 给了 `cad_source_ref` 时：模型文件字节一律以 CAS 导出文件为准（宿主用 CAS 模型本地路径作为 `resolvedModelPaths` 传给 FreeCAD，不用外部原路径文件字节）；校验 `figure_input.model_path`/`model_paths` 数量与 bundle 导出文件数一致（顺序与导出文件对应），把解析出的 `resolvedModelPaths` 显式传给 `preparePdirFigure`/`buildPdirFigureArtifact`（消除 `artifact-build.ts` 内部再次按 `figure_input` 旧路径解析模型导致的双口径）；
   - 文件缺失/摘要不符/跨引用不一致属于完整性错误，**无论门禁档为何都直接失败**；`cad_source_ref` 未传时 `sourceIntegrity: 'not_assessed'` 且不改变现有 PDIR/摘要。`cad_mapping_resolution_ref` 若给出，其 bundle、登记和映射引用必须与随附不可变引用一致。
@@ -196,7 +196,7 @@
   - 测试：扩展 `packages/patent/patent-tools/tests/structure-figure-tool.spec.ts` 与 `figure-render-reuse.spec.ts`。
 - **改动内容**：
   - 工具入参加可选 `cad_source_ref`（可选 `cad_source_sha256`）；若传入，通过 `T07` 校验来源并把 `run.modelPaths` 替换为 CAS 中已核对的导出模型路径（数量一致性检查同 `T09`）；未传时维持现有输入路径行为；
-  - 输出新增可选 `provenanceLevel`、`sourceIntegrity`（未传来源时为 `'not_assessed'`，完整性通过时为 `'verified'`，完整性错误走结构化失败，不返回伪成功值），同步 JSON Schema 与摘要。该工具是非正式预览通路，不返回整体 `passed`，也不应用几何或映射准入门禁；
+  - 输出新增可选 `evidenceLevel`、`sourceIntegrity`（未传来源时为 `'not_assessed'`，完整性通过时为 `'verified'`，完整性错误走结构化失败，不返回伪成功值），同步 JSON Schema 与摘要。该工具是非正式预览通路，不返回整体 `passed`，也不应用几何或映射准入门禁；
   - `structureReuseKey` 的 `request` 中增加 `cadSource: { ref, sha256, checkVersion: 1 } | null`（解析后的值，不依赖可选未归一字段）。
 - **先行测试**：无来源调用输出 `sourceIntegrity === 'not_assessed'` 且其余旧字段保持；同来源同模型第二次调用命中 reuse（不调 render port）且返回的 `sourceIntegrity` 正确；更换 bundle（即使原始 `model_path` 字符串不变）reuse 不命中、重新调用 render port；`export-only` 在预览中仍只返回事实和来源限制，不因 `cadSourceGate` 被描述成整图通过。
 - **验收检查**：`C10-1`、`C10-2`、`C10-3`。

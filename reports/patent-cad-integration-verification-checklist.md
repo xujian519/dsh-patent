@@ -48,7 +48,7 @@ Commit：____________________
 
 #### T02 契约与摘要矩阵 spike（关联 `T02`）
 
-- [x] **C02-1** `[单测]` 执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-cad-source-contract.spec.ts`，退出码 0。测试覆盖 `mechanical.structure` 和 `mechanical.assembly` 两种图型。证据：2026-12-24，`1 passed`、`6 passed`。
+- [x] **C02-1** `[单测]` 执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-cad-source-contract.spec.ts`，退出码 0。测试覆盖 `mechanical.structure` 和 `mechanical.assembly` 两种图型。证据：2026-12-24，`1 passed`、`7 passed`。
 - [x] **C02-2** `[单测]` 上述测试内断言了现有基线事实：写入 `document.sources` / `view.sourceContent` 后来源引用出现在 `pdir` 快照中；`assertDrawingArtifact` 与 `assertDrawingArtifactV2` 对构造出的 v2 制品均不抛错；二进制占位字节（含非 UTF-8 字节）的裸 hex sha256 配 `application/octet-stream` 通过 `SourceContentRef` 校验。证据：同一测试文件通过，覆盖 shadow 与 approved v2 构造。
 - [x] **C02-3** `[单测]` 测试断言 `supportingEvidence` 单独变化时 `artifactDigest` 不变，并在注释中写明“因此禁止只以 supportingEvidence 绑定来源”。证据：同一测试同时断言 `artifactRef` 变化而 `artifactDigest` 不变。
 
@@ -56,10 +56,10 @@ Commit：____________________
 
 #### T03 `patent-core` 清单类型与纯校验（关联 `T03`）
 
-- [ ] **C03-1** `[单测]` `pnpm exec vitest run packages/patent/patent-core/tests/figure-cad-source.spec.ts` 通过；两类 fixture 解析后再 `serializeCadSourceBundle` 的 canonical JSON 与输入语义一致；每个建模源条目的角色、格式和编码可往返，不靠 `.bin` 扩展名推断。
-- [ ] **C03-2** `[单测]` 负向用例全覆盖并抛出带稳定 `code` 的错误：`export-only` 伪报 `authored`（只有模型文件）、`authored` 缺建模源或缺导出文件、`sha256` 带 `sha256:` 前缀、未知 `mediaType`、未知 `schemaVersion`、多出顶层未知字段。
-- [ ] **C03-3** `[单测]` 路径与作用域负向用例：`ref` 含 `..`、以 `/` 开头或含控制字符时拒绝；清单作用域字段与调用方 `caseId`/`ProjectRef` 不符时拒绝（或纯校验函数拒绝跨作用域输入）。
-- [ ] **C03-4** `[命令]` `pnpm run verify-patent-core-exports && pnpm run verify-export-jsdoc` 退出码 0（新类型已从入口导出且函数 JSDoc 含 `@param`/`@returns`）。
+- [x] **C03-1** `[单测]` `pnpm exec vitest run packages/patent/patent-core/tests/figure-cad-source.spec.ts` 通过；两类 fixture 解析后再 `serializeCadSourceBundle` 的 canonical JSON 与输入语义一致；每个建模源条目的角色、格式和编码可往返，不靠 `.bin` 扩展名推断。证据：2026-12-24，与 T02 合计 `2 passed`、`17 passed`。
+- [x] **C03-2** `[单测]` 负向用例全覆盖并抛出带稳定 `code` 的错误：`export-only` 伪报 `authored`（只有模型文件）、`authored` 缺建模源或缺导出文件、`sha256` 带 `sha256:` 前缀、未知 `mediaType`、未知 `schemaVersion`、多出顶层未知字段。证据：`figure-cad-source.spec.ts` 逐项断言 `CadSourceError.code`。
+- [x] **C03-3** `[单测]` 纯校验负向用例：`ref` 含 `..`、以 `/` 或盘符开头或含控制字符时拒绝；case/project 判别字段和必填 id 不完整时拒绝；展示文件名含路径时拒绝。调用方作用域不匹配由 T07 的存储读取测试负责。证据：C03 单测通过。
+- [x] **C03-4** `[命令]` `pnpm run verify-patent-core-exports && pnpm run verify-export-jsdoc` 退出码 0（新类型已从入口导出且函数 JSDoc 含 `@param`/`@returns`）。证据：2026-12-24 两条门禁均通过，核心导出预算未提高。
 
 #### T04 独立 CAD JSON 资源目录（关联 `T04`）
 
@@ -100,14 +100,14 @@ Commit：____________________
 
 - [ ] **C09-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-artifact-tool.spec.ts packages/patent/patent-tools/tests/figure-pdir-artifact-build.spec.ts` 通过；无 `cad_source_ref` 时 `sourceIntegrity: 'not_assessed'` 且其余输出与旧基线一致；来源、登记、解析快照与状态都只接受 `{ ref, sha256, mediaType }` 形式的不可变引用，`cad_mapping_ref`/当前指针不属于输入。
 - [ ] **C09-2** `[单测]` `cad_source_ref` 指向的清单或模型在 CAS 中缺失/被篡改时，`prepare` 和 `build` 都返回失败（抛对应 `PatentToolError`），**包括把 `cadSourceGate` 设为 `'off'` 或 `'warning'` 时也不放行**（完整性错误不降级为 warning）。
-- [ ] **C09-3** `[单测]` 来源绑定流程全通：导入 → 独立解析出不可变快照 → `prepare` 返回 `semanticDigest` → 签发 receipt → `build` 输出 `artifactRef` 与 SVG；`sourceIntegrity === 'verified'` 只表示来源完整，`provenanceLevel` 与清单一致，整图检查状态另由 `FigureCheckReport` 或相应构建结果给出。只覆盖无来源 PDIR 的旧 receipt 被拒。
+- [ ] **C09-3** `[单测]` 来源绑定流程全通：导入 → 独立解析出不可变快照 → `prepare` 返回 `semanticDigest` → 签发 receipt → `build` 输出 `artifactRef` 与 SVG；`sourceIntegrity === 'verified'` 只表示来源完整，`evidenceLevel` 与清单一致，整图检查状态另由 `FigureCheckReport` 或相应构建结果给出。只覆盖无来源 PDIR 的旧 receipt 被拒。
 - [ ] **C09-4** `[单测]` 投影模型字节来源正确：输入 `model_path` 指向的外部文件在导入后被替换为另一个模型（字节不同），构建出的 SVG/几何仍对应 CAS 中的导出模型字节，而不是外部被替换的文件（或显式拒绝路径与来源不一致，以选定实现为准并在测试中锁定）。
 - [ ] **C09-5** `[需 FreeCAD]` 本机有 `freecadcmd` 时执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-freecad-pdir-real.spec.ts`，全绿；提供方在独立解析后改为返回不同值，prepare/build 对同一快照产生相同结果且调用次数为零；制品中的登记、映射、解析快照和实际模型字节均可离线重算摘要。
 
 #### T10 `generate_structure_figure` 报告与复用键（关联 `T10`）
 
 - [ ] **C10-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/structure-figure-tool.spec.ts packages/patent/patent-tools/tests/figure-render-reuse.spec.ts` 通过。
-- [ ] **C10-2** `[单测]` 不传来源时输出 `sourceIntegrity === 'not_assessed'` 且旧字段结构不变；传有效来源时只输出 `sourceIntegrity: 'verified'` 与正确 `provenanceLevel`，不输出整图 `passed`；SVG 来自 CAS 模型字节。`export-only` 的来源限制在预览结果中如实可见，不因正式门禁配置被改写。
+- [ ] **C10-2** `[单测]` 不传来源时输出 `sourceIntegrity === 'not_assessed'` 且旧字段结构不变；传有效来源时只输出 `sourceIntegrity: 'verified'` 与正确 `evidenceLevel`，不输出整图 `passed`；SVG 来自 CAS 模型字节。`export-only` 的来源限制在预览结果中如实可见，不因正式门禁配置被改写。
 - [ ] **C10-3** `[单测]` fake render port 计数断言：同参数同来源连调两次第二次命中 reuse（render 调用 1 次）；第二次只换 `cad_source_ref`（保持 `model_path` 与模型 sha256 不变）时 reuse 不命中（render 调用变为 2 次）且返回新来源信息；外部模型文件变化时原有哈希失效逻辑仍生效。
 
 #### T11 门禁配置、持久化核查与文档（关联 `T11`）

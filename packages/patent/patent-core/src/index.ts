@@ -750,6 +750,24 @@ export type {
 } from './figure/pdir.ts'
 export { SOURCE_MEDIA_TYPES } from './figure/pdir.ts'
 
+// CAD 建模源清单：纯字段校验与规范化序列化，不读写文件或调用 CAD。
+export {
+  assertCadSourceBundle,
+  CadSourceError,
+  parseCadSourceBundleJson,
+  serializeCadSourceBundle,
+} from './figure/cad-source.ts'
+export type {
+  CadSourceErrorCode,
+  CadSourceBundle,
+  CadSourceEvidenceLevel,
+  CadSourceScope,
+  CadSourceProvider,
+  CadSourceFile,
+  CadExportFile,
+  CadGeometryIdentity,
+} from './figure/cad-source.ts'
+
 // 标注桥的受限补丁与说明书联动建议；只描述操作，不包含正文改写。
 export type {
   AnnotationMoveTarget,

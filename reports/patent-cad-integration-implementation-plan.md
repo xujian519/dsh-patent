@@ -2,7 +2,7 @@
 
 状态：实施计划（2026-12-24 代码评审后修订），尚未开始编码。
 
-基线：本文以本仓 commit `3878c333d5c`（2026-12-24）、外部插件 `dsh-cad-studio` v0.50.0 和 `neka-nat/freecad-mcp` v0.1.35 为对照。`dsh-cad-studio` 不在本仓、不作为包依赖（沿用 `.agents/plans/2026-12-21-patent-figure-cad-studio-optimization.md` 的裁决：外部只作参考，不 vendoring）。文中 `patentCadSources`、`cad_source_bundle` 等名称都是建议名，进入实现前由接口评审确定。
+基线：本文以本仓 2026-12-24 状态、外部插件 `dsh-cad-studio` v0.50.0 和 `neka-nat/freecad-mcp` v0.1.35 为对照。`dsh-cad-studio` 不在本仓、不作为包依赖（沿用 `.agents/plans/2026-12-21-patent-figure-cad-studio-optimization.md` 的裁决：外部只作参考，不 vendoring）。文中 `patentCadSources`、`cad_source_bundle` 等名称都是建议名，进入实现前由接口评审确定。
 
 本次修订说明（对照本仓代码核实后的主要改动）：
 
@@ -74,7 +74,7 @@
 一个不可变 JSON 清单，引用已经存入内容寻址存储的文件。建议字段：
 
 - `schemaVersion: 1`；
-- `provenanceLevel`：`authored`、`export-only` 或 `reference-only`；
+- `evidenceLevel`：`authored`、`export-only` 或 `reference-only`；
 - 提供方身份、适配器版本和实际 CAD 内核版本（人工导入时提供方记为宿主导入器及版本）；
 - 建模源文件条目：除 `SourceContentRef` 外还显式记录 `role`（特征文档、脚本、参数、草图等）、`format`、`encoding` 和仅供展示的安全文件名提示；`.FCStd`、脚本和参数文件即使都用 `'application/octet-stream'`，也不能靠落盘扩展名猜类别；
 - 导出文件引用：`SourceContentRef[]`（实际用于投影的模型文件字节，格式含 STEP、IGES、BREP，`mediaType` 使用已发布的 `'model/step'`、`'model/iges'`、`'application/octet-stream'`），以及单位与导出选项；约定导出统一为毫米（IGES/BREP 文件本身无单位声明，`freecad-renderer.ts` 已注明按数值读入，清单中的 `unit` 字段只是元数据，不能替代导出前换算或毫米约束）；
@@ -173,7 +173,7 @@
 
 任务：
 
-1. **核心类型与纯校验（`patent-core`）**：在 `packages/patent/patent-core/src/figure/` 新增 `cad-source.ts`（建议名），声明 `cad_source_bundle` v1、`provenanceLevel`、严格 JSON 读取（未知版本/未知必填字段 fail loud）、规范化序列化（复用现有 `canonicalJson` / `contentDigest`）和纯一致性检查（`authored` 必须有建模源和导出文件、文件 sha256 格式、`mediaType` 白名单、无路径型 ref 越界等）。从包入口导出类型与函数并补 JSDoc（含 `@param`/`@returns`）。
+1. **核心类型与纯校验（`patent-core`）**：在 `packages/patent/patent-core/src/figure/` 新增 `cad-source.ts`（建议名），声明 `cad_source_bundle` v1、`evidenceLevel`、严格 JSON 读取（未知版本/未知必填字段 fail loud）、规范化序列化（复用现有 `canonicalJson` / `contentDigest`）和纯一致性检查（`authored` 必须有建模源和导出文件、文件 sha256 格式、`mediaType` 白名单、无路径型 ref 越界等）。从包入口导出类型与函数并补 JSDoc（含 `@param`/`@returns`）。
 2. **二进制安全的内容寻址存储**：
    - **legacy `caseDir` 路径**：旧 `artifacts/index.json`、`ArtifactName`、`ARTIFACT_SPECS`、`ArtifactMeta` 和 `putContentAddressed` 的含义保持不变。为 `cad_source_bundle`、`cad_component_registry`、`cad_binding_table`、`cad_mapping_resolution`、`cad_state_manifest` 与 `cad_admission_waiver` 增加独立的 CAD JSON 资源目录和目录文件；资源名、版本、摘要和可读引用由新接口验证，不要求伪造 workflow run 元数据，也不要求旧 `listArtifacts()` 收录。受管案件使用 `CaseToolScope.putObject` 与显式资源修订记录，不复用依赖 run 的制品索引。
    - **模型与建模源文件字节**：新增二进制 CAS 写入/读取（例如 `writeImmutableBytes` / `readImmutableBytes`，直接对 `Buffer`/`Uint8Array` 计算 sha256，写后 `chmod 0o444`、读回按原始字节复核摘要，参照 `writeImmutableSource` 的不可变模式但不做 UTF-8 转换）。legacy 落 `caseDir/figure-sources/<sha256>.<ext>`；受管案件落 `CaseToolScope.putObject(Uint8Array)`（按 `matterId` 存对象），适配器负责 `Digest`（`sha256:<hex>`）与 `SourceContentRef`（裸 64 hex `sha256` + 可定位 `ref`）之间的转换。
@@ -184,7 +184,7 @@
    - 受管调用接入 `src/managed-scope.ts` 的 `resolveManagedToolAccess`（或明确的受管导入入口），获得 `CaseToolScope` 的 `matterId` / `projectId` / `ensureCurrent` 权限复核。`build_pdir_figure_artifact` 若声明支持受管项目构建，需补项目作用域解析（当前参数只有 `case_id`，没有 `project_id`/`matter_id`）；不支持时明确报错，不得静默写入共享兼容目录。当前指针键包含完整作用域（`caseId` 或 `matterId + projectId`），满足“不同项目得到隔离的当前指针”；不同项目引用同一不可变 CAS blob 允许共享字节，但当前指针和映射作用域互不覆盖。
 6. **机械正式构建绑定来源**：
    - 在 `build_pdir_figure_artifact` 参数（`PARAMETERS`）增加统一形状的不可变引用：`cad_source_ref`、可选 `cad_component_registry_ref`、`cad_mapping_resolution_ref` 与 `cad_state_ref`，每个都使用 `{ ref, sha256, mediaType }`；不接收映射表当前指针。同步更新输入输出 JSON Schema。
-   - 在 `prepare` 与 `build` 两侧以完全相同的纯 CAS 读取逻辑重读清单与模型字节、核对 sha256（原始字节哈希，非 UTF-8 字符串重编码哈希），调用纯校验核对 `provenanceLevel` 与文件清单，再执行 §4.5 的来源合并与 `view.sourceContent` 写入。模型导出字节在本次构建前已写入 `figure-sources/<sha256>.step`（或对应受管对象库），替换或补充当前仅存外部路径的 `projection-sources.ts` 行为。
+   - 在 `prepare` 与 `build` 两侧以完全相同的纯 CAS 读取逻辑重读清单与模型字节、核对 sha256（原始字节哈希，非 UTF-8 字符串重编码哈希），调用纯校验核对 `evidenceLevel` 与文件清单，再执行 §4.5 的来源合并与 `view.sourceContent` 写入。模型导出字节在本次构建前已写入 `figure-sources/<sha256>.step`（或对应受管对象库），替换或补充当前仅存外部路径的 `projection-sources.ts` 行为。
    - 同步修改 `figure/pdir/projection-sources.ts` 与 `figure/pdir/expectation.ts`：模型来源的 `SourceContentRef` 使用可重读的 CAS ref，且 `collectFigureSources` 不再只按 `ref === modelPaths` 收集（确保清单与模型摘要都进入 `figureSourceDigest`）。`freecad-pdir.ts` 继续接收解析后的本地模型绝对路径列表（`resolvedModelPaths`），投影前从 CAS ref 解析到受限目录内的实际文件，不执行任何来自清单的脚本。
    - **主要落点修正**（在原计划基础上补全）：
      - `packages/patent/patent-core/src/figure/`（新清单类型与纯校验）；
@@ -194,7 +194,7 @@
      - `packages/patent/patent-tools/src/tool/generate-structure-figure.ts`（见下方旧工具口径）。
 7. **`generate_structure_figure` 旧工具的口径**：该工具是非 PDIR 正式制品通路（不写 `DrawingArtifact`，不要求语义回执），但支持同一套 FreeCAD 投影与复用缓存。阶段 1 让它可选接受同一 `cad_source_ref`，重读核对后将来源信息写入工具结果（同步 `STRUCTURE_FIGURE_OUTPUT_SCHEMA` 和 `structure-types.ts` 类型），并**把 bundle ref（含 sha256）与来源完整性规则版本加入 `structureReuseKey`**。来源不合法时始终失败；未传来源时维持现有行为并返回 `sourceIntegrity: 'not_assessed'`。该预览工具不返回整体 `passed` 状态，正式准入只出现在 `FigureCheckReport` 或正式构建结果中。
 8. **工具结果状态词汇分离**：不把证据等级和检查结论混在一个枚举里。工具返回拆为：
-   - `provenanceLevel`：`'authored' | 'export-only' | 'reference-only'`（仅在有来源时返回）；
+   - `evidenceLevel`：`'authored' | 'export-only' | 'reference-only'`（仅在有来源时返回）；
    - `sourceIntegrity`：`verified | not_assessed | failed`，只说明来源清单与文件可重读、跨引用和摘要一致；它不是几何、映射或整图合规结论；
    - 门禁开关模式复用仓库既有 `'off' | 'warning' | 'error'`（放入 `Config`，见 §8）。
 
@@ -208,7 +208,7 @@
 - 清单引用的文件缺失、内容被替换（含外部原路径文件被改但 CAS 字节不变时的行为区分：投影只读 CAS 字节或重读核对后失败）或摘要不符时失败；
 - 提供方报告的摘要错误不改变宿主计算出的引用；
 - 同一内容重复导入得到同一 CAS ref，不同 `caseDir` / 不同 `ProjectRef` 得到隔离的当前指针；
-- 只有导出文件时 `provenanceLevel` 只能是 `export-only`，伪报 `authored` 在纯校验处拒绝；
+- 只有导出文件时 `evidenceLevel` 只能是 `export-only`，伪报 `authored` 在纯校验处拒绝；
 - 没有来源引用的旧制品（含历史 `drawing_artifact` v2）在 `assertDrawingArtifact` 和 `assertDrawingArtifactV2`、`pdir-checks` 路径上保持可读与检查通过，旧调用维持现有行为并返回 `sourceIntegrity: 'not_assessed'`；
 - 绑定来源后改变模型字节：`semanticDigest` 与 `artifactDigest` 改变，旧 `figure-semantic` receipt 在 `build` 被拒，旧 `figure-delivery` 回执重算校验失败；
 - `source-store` 不可变来源（含二进制文件）损坏后读取明确报摘要错误，不静默回退；

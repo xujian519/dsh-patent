@@ -129,6 +129,15 @@ export type {
   CadByteStore,
 } from './cad-binary-cas.ts'
 export {
+  createLegacyCadSourceCasReader,
+  createManagedCadSourceCasReader,
+  loadVerifiedCadSource,
+} from './cad-source-store.ts'
+export type {
+  CadSourceCasReader,
+  VerifiedCadSource,
+} from './cad-source-store.ts'
+export {
   attachSpecificationEvidence,
 } from './evidence-supply.ts'
 export type {

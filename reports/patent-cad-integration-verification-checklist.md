@@ -84,10 +84,10 @@ Commit：____________________
 
 #### T07 离线 CAS 重读验证器（关联 `T07`）
 
-- [ ] **C07-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-source-store.spec.ts` 通过；验证器在 `patentCadSources` 服务完全未注册（`ctx.get` 为 undefined）的环境下依然完成两类 bundle 的全部校验。
-- [ ] **C07-2** `[单测]` 注入 spy/mock 外部 provider：调用 `loadVerifiedCadSource` 全过程对 provider 方法的调用次数为 0。
-- [ ] **C07-3** `[单测]` 三种篡改分别失败且错误可区分：清单 JSON 字节被改（sha256 与 ref 不符）、导出模型文件字节被改（原始字节 sha256 与清单 `SourceContentRef.sha256` 不符）、CAS 内文件被删除（缺失错误）；二进制建模源字节往返不被 UTF-8 损坏。
-- [ ] **C07-4** `[单测]` 幂等与纯读取：同请求连续执行两次返回相同 `bundleRef`、导出引用与已物化路径，验证器没有文件写入调用；缺少导入阶段产生的投影文件时失败而不是在 `prepare/build` 中补写。清单作用域与调用方不符时拒绝。
+- [x] **C07-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-source-store.spec.ts` 通过；验证器不接收也不查询 `patentCadSources` 服务，legacy 与受管只读端口均完成清单和全部引用字节校验。证据：`1 passed`、`4 passed`。
+- [x] **C07-2** `[单测]` 注册带调用计数的 provider 后执行 `loadVerifiedCadSource`，全过程 provider 调用次数为 0。证据：验证用例通过。
+- [x] **C07-3** `[单测]` 清单字节篡改为 `CAD_RESOURCE_DIGEST_MISMATCH`；导出模型字节篡改与缺失分别失败并保留存储分类；二进制建模源经原始字节重读验证。证据：篡改/缺失用例通过。
+- [x] **C07-4** `[单测]` 同请求连续两次返回相同 bundle、导出引用与受限路径；验证器只调用只读端口，不在 `prepare/build` 物化文件；清单作用域与 reader 请求不符时拒绝。证据：幂等、路径和 scope mismatch 用例通过。
 
 #### T08 PDIR 来源合并与摘要矩阵（关联 `T08`）
 

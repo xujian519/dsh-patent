@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "cadStudioVersion": "0.50.0",
+  "adapterVersion": "0.50.0",
+  "provider": {
+    "providerId": "cad-studio",
+    "adapterVersion": "0.50.0",
+    "kernel": {
+      "name": "FreeCAD",
+      "version": "26.3.0"
+    }
+  },
+  "model": {
+    "name": "patent_bracket",
+    "revision": 1,
+    "kind": "features",
+    "params": {
+      "length": 40,
+      "width": 30,
+      "height": 10,
+      "hole_diameter": 8
+    },
+    "features": [
+      {
+        "id": "f1",
+        "kind": "box",
+        "label": "底座",
+        "enabled": true
+      },
+      {
+        "id": "f2",
+        "kind": "cut",
+        "label": "安装孔",
+        "enabled": true
+      }
+    ],
+    "file": "patent_bracket.model.json",
+    "sha256": "b8e89ebf146a75f84b72dd6c2c3db36cd7d07ad4bd9508c4d466aaec914c2ed2",
+    "bytes": 3217
+  },
+  "export": {
+    "file": "patent_bracket.step",
+    "format": "STEP",
+    "unit": "mm",
+    "sha256": "d6432324d51eac5dd95794e609adab9ea7caeba6d9ee86cf471995d6dc40fe59",
+    "bytes": 8315,
+    "volume": 11497.345,
+    "solids": 1,
+    "faces": 7
+  },
+  "evidenceLevel": "authored",
+  "objects": [
+    {
+      "cadObject": "cad-studio://model/patent_bracket@rev1/object/scene",
+      "objectId": "scene",
+      "kind": "model",
+      "label": "patent_bracket"
+    },
+    {
+      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f1",
+      "objectId": "f1",
+      "kind": "box",
+      "label": "底座"
+    },
+    {
+      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f2",
+      "objectId": "f2",
+      "kind": "cut",
+      "label": "安装孔"
+    }
+  ],
+  "resolutionCases": [
+    {
+      "cadObject": "cad-studio://model/patent_bracket@rev1/object/scene",
+      "objectId": "scene",
+      "rules": [
+        {
+          "ruleId": "largest-surface",
+          "kind": "material_surface",
+          "params": {
+            "prefer": "largest_external_face"
+          }
+        },
+        {
+          "ruleId": "top-z",
+          "kind": "axis_endpoint",
+          "params": {
+            "axis": "local_z",
+            "end": "positive"
+          }
+        }
+      ],
+      "response": {
+        "status": "resolved",
+        "anchors": [
+          {
+            "ruleId": "largest-surface",
+            "point3d": [
+              20,
+              15,
+              10
+            ],
+            "model": 0
+          },
+          {
+            "ruleId": "top-z",
+            "point3d": [
+              0,
+              0,
+              10
+            ],
+            "model": 0
+          }
+        ]
+      }
+    },
+    {
+      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f1",
+      "objectId": "f1",
+      "rules": [
+        {
+          "ruleId": "feature-center",
+          "kind": "feature_center"
+        }
+      ],
+      "response": {
+        "status": "resolved",
+        "anchors": [
+          {
+            "ruleId": "feature-center",
+            "point3d": [
+              20,
+              15,
+              5
+            ],
+            "model": 0
+          }
+        ]
+      }
+    },
+    {
+      "cadObject": "cad-studio://model/patent_bracket@rev1/object/f2",
+      "objectId": "f2",
+      "rules": [
+        {
+          "ruleId": "feature-center",
+          "kind": "feature_center"
+        }
+      ],
+      "response": {
+        "status": "resolved",
+        "anchors": [
+          {
+            "ruleId": "feature-center",
+            "point3d": [
+              20,
+              15,
+              5
+            ],
+            "model": 0
+          }
+        ]
+      }
+    }
+  ],
+  "state": {
+    "stateType": "working",
+    "authorParameters": {
+      "length": 40,
+      "width": 30,
+      "height": 10,
+      "hole_diameter": 8
+    },
+    "model": {
+      "name": "patent_bracket",
+      "revision": 1
+    },
+    "provider": {
+      "providerId": "cad-studio",
+      "adapterVersion": "0.50.0"
+    },
+    "derivedExportSha256": "d6432324d51eac5dd95794e609adab9ea7caeba6d9ee86cf471995d6dc40fe59"
+  }
+}

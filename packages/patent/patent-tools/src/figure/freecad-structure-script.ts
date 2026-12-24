@@ -68,6 +68,13 @@ export type StructureCallout = {
   model?: number | undefined
 }
 
+/** 来源绑定解析得到的一个固定优先级锚点候选。 */
+export type StructureAnchorCandidate = {
+  readonly ruleId: string
+  readonly priority: number
+  readonly point3d: readonly [number, number, number]
+}
+
 /**
  * 局部放大视图（`TechDraw::DrawViewDetail`）：把某个基视图上的一块圆形窗口放大成
  * 一张独立视图。
@@ -105,6 +112,8 @@ export type StructureScriptParams = {
   showHidden: boolean
   /** 件号锚定（可为空）。 */
   callouts: readonly StructureCallout[]
+  /** 仅来源绑定路径给出的逐 callout 候选；缺省时脚本走原有单点与可见性流程。 */
+  anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[] | undefined
   /**
    * 分解图：沿装配轴把每个零件拉开成一维串后分别投影。
    *
@@ -220,7 +229,13 @@ type ScriptPayload = {
   directions: Record<string, StructureViewDirection>
   scale: number
   showHidden: boolean
-  callouts: readonly { numeral: string; point3d: readonly number[] | null; label: string; model: number | null }[]
+  callouts: readonly {
+    numeral: string
+    point3d: readonly number[] | null
+    label: string
+    model: number | null
+    anchorCandidates?: readonly { ruleId: string; priority: number; point3d: readonly number[] }[]
+  }[]
   details: readonly { base: string; center3d: readonly number[]; radiusMm: number; scale: number; reference: string }[]
   detailFilenames: readonly string[]
   mattingSlack: number
@@ -301,12 +316,24 @@ export function buildStructureScript(params: StructureScriptParams): string {
     ),
     scale: params.scale,
     showHidden: params.showHidden,
-    callouts: params.callouts.map(callout => ({
-      numeral: callout.numeral,
-      point3d: callout.point3d === undefined ? null : [...callout.point3d],
-      label: callout.label ?? '',
-      model: callout.model ?? null,
-    })),
+    callouts: params.callouts.map((callout, index) => {
+      const candidates = params.anchorCandidatesByCallout?.[index]
+      return {
+        numeral: callout.numeral,
+        point3d: callout.point3d === undefined ? null : [...callout.point3d],
+        label: callout.label ?? '',
+        model: callout.model ?? null,
+        ...(candidates === undefined
+          ? {}
+          : {
+            anchorCandidates: candidates.map(candidate => ({
+              ruleId: candidate.ruleId,
+              priority: candidate.priority,
+              point3d: [...candidate.point3d],
+            })),
+          }),
+      }
+    }),
     anchorTolerance: STRUCTURE_ANCHOR_TOLERANCE_MM,
     exploded: params.exploded === true,
     details: (params.details ?? []).map(detail => ({

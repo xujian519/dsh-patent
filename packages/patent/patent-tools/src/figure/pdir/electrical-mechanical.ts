@@ -13,6 +13,7 @@ import type {
   Annotation,
   AnnotationGroupId,
   AnnotationId,
+  CadComponentRegistry,
   ComponentId,
   DrawingView,
   FigureId,
@@ -874,6 +875,7 @@ function readProjection(
   record: Record<string, unknown>,
   typeId: ProjectionTypeId,
   assembly: boolean,
+  allowSingleModel = false,
 ): ProjectionInput {
   const single = optionalString(record, 'model_path', typeId)
   const many = optionalArray(record, 'model_paths', typeId)
@@ -883,7 +885,7 @@ function readProjection(
   if (single !== undefined && single.trim() === '') {
     throw new PdirCompileError('invalid-input', `${typeId} 的 model_path 必须是非空字符串`)
   }
-  if (assembly && single !== undefined) {
+  if (assembly && single !== undefined && !allowSingleModel) {
     throw new PdirCompileError('invalid-input', `${typeId} 只接受 model_paths：装配图需要多个零件模型`)
   }
   const modelPaths = single === undefined
@@ -894,7 +896,7 @@ function readProjection(
       return entry
     })
     : [single]
-  if (assembly && modelPaths.length < 2) {
+  if (assembly && modelPaths.length < 2 && !(allowSingleModel && modelPaths.length === 1)) {
     throw new PdirCompileError('invalid-input', `${typeId} 需要 model_paths 传至少两个零件`)
   }
   if (modelPaths.length === 0) throw new PdirCompileError('invalid-input', `${typeId} 需要 model_path 或 model_paths`)
@@ -1006,7 +1008,7 @@ function compileProjection(
   assembly: boolean,
 ): FigureTypeCompileResult {
   const record = inputRecord(request.input, typeId)
-  const structure = readProjection(record, typeId, assembly)
+  const structure = readProjection(record, typeId, assembly, request.cadStateBound === true)
   const effectiveViews = structure.views ?? DEFAULT_STRUCTURE_VIEWS
   if (structure.exploded === true && structure.details.length > 0) {
     throw new PdirCompileError('invalid-input', `${typeId} 的 exploded 与 details 不能同时使用`)
@@ -1016,7 +1018,54 @@ function compileProjection(
   }
   const prefix = `${assembly ? 'assembly' : 'structure'}_part_${sanitizedId(String(request.figureId), typeId)}`
   const numerals = new Map<string, string>()
+  const registered = request.componentRegistry
+  let byNumeral: ReadonlyMap<string, CadComponentRegistry['components'][number]> | undefined
+  if (registered !== undefined) {
+    const assignments = request.numeralAssignments ?? []
+    const componentById = new Map(registered.components.map(component => [component.componentId, component]))
+    const assignedNumerals = new Map<string, string>()
+    const map = new Map<string, CadComponentRegistry['components'][number]>()
+    for (const assignment of assignments) {
+      const component = componentById.get(assignment.componentId)
+      if (component === undefined) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的标号分配引用了登记中不存在的部件：${assignment.componentId}`)
+      }
+      if (component.status !== 'active') {
+        throw new PdirCompileError('invalid-input', `${typeId} 的停用部件不能进入附图：${assignment.componentId}`)
+      }
+      const existingOwner = map.get(assignment.numeral)
+      if (existingOwner !== undefined && existingOwner.componentId !== component.componentId) {
+        throw new PdirCompileError(
+          'invalid-input',
+          `${typeId} 的标号 ${assignment.numeral} 同时分配给 ${existingOwner.componentId} 与 ${component.componentId}`,
+        )
+      }
+      const existingNumeral = assignedNumerals.get(component.componentId)
+      if (existingNumeral !== undefined && existingNumeral !== assignment.numeral) {
+        throw new PdirCompileError(
+          'invalid-input',
+          `${typeId} 的部件 ${component.componentId} 同时分配了两个标号：${existingNumeral} 与 ${assignment.numeral}`,
+        )
+      }
+      map.set(assignment.numeral, component)
+      assignedNumerals.set(component.componentId, assignment.numeral)
+    }
+    byNumeral = map
+  }
+  const seenRegistered = new Set<string>()
   const calloutInputs = structure.callouts.map((callout, index) => {
+    if (byNumeral !== undefined) {
+      const component = byNumeral.get(callout.numeral)
+      if (component === undefined) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的件号 ${callout.numeral} 未分配到指定登记版本中的稳定部件`)
+      }
+      if (seenRegistered.has(component.componentId)) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的稳定部件 ${component.componentId} 被多个件号重复引用`)
+      }
+      seenRegistered.add(component.componentId)
+      numerals.set(component.componentId, callout.numeral)
+      return { id: component.componentId, name: component.name, kind: 'structure' as const }
+    }
     const id = `${prefix}_${String(index)}`
     numerals.set(id, callout.numeral)
     return { id, name: callout.label ?? '', kind: 'structure' as const }

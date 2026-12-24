@@ -20,6 +20,7 @@ import { PdirCompileError, addSourceRef } from './shared.ts'
  * @param pdir - 已编译的 PDIR-S。
  * @param figureId - 要绑定的机械图。
  * @param verified - 从不可变存储重新验证的来源。
+ * @param additionalSources - 同一来源链上的登记、映射与解析快照引用。
  * @returns 带来源引用的新 PDIR-S。
  * @throws PdirCompileError 图不存在、引用冲突或既有视图关联不一致时。
  */
@@ -27,6 +28,7 @@ export function mergeCadSourceIntoPdir(
   pdir: PdirSemantic,
   figureId: FigureId,
   verified: VerifiedCadSource,
+  additionalSources: readonly SourceContentRef[] = [],
 ): PdirSemantic {
   const target = pdir.figures.find(figure => figure.id === figureId)
   if (target === undefined) throw new PdirCompileError('invalid-input', `PDIR 中没有图 ${figureId}`)
@@ -37,6 +39,7 @@ export function mergeCadSourceIntoPdir(
   for (const existing of pdir.document.sources) add(existing)
   add(verified.bundleRef)
   for (const file of verified.exportFiles) add(file.source)
+  for (const source of additionalSources) add(source)
   const onlyExport = verified.exportFiles.length === 1 ? verified.exportFiles[0]?.source : undefined
   let views = target.views
   if (onlyExport !== undefined) {

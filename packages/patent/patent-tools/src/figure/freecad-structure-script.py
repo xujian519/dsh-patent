@@ -390,7 +390,7 @@ def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y, callout_index):
     raise RuntimeError("未知端子样式：%s" % TERMINAL_STYLE)
 
 
-def callout_fragments(project_point, canvas_extent, part_rects, view_name):
+def callout_fragments(project_point, canvas_extent, part_rects, view_name, shapes=None, exploded=False):
     """
     把件号投影到画布并为每个标号选位置、画引线与数字（y-down 画布帧）。
 
@@ -420,11 +420,65 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
     min_x, max_x, min_y, max_y = canvas_extent
     placed = []
     for callout_index, callout in enumerate(CALLOUTS):
-        px, py, pz = callout["point3d"]
         owner = callout["model"]
         # 未声明归属时按单模型处理：目录批量已由工具层拒绝，走到这里必然是单模型。
         own_part = 0 if owner is None else owner
-        anchor_x, anchor_y = project_point(own_part, App.Vector(px, py, pz))
+        candidates = callout.get("anchorCandidates")
+        locked_visibility = None
+        if candidates is not None:
+            ordered = [
+                candidate for _, candidate in sorted(
+                    enumerate(candidates),
+                    key=lambda pair: (pair[1].get("priority", pair[0]), pair[0]),
+                )
+            ]
+            selected = None
+            fallback = None
+            unresolved_status = "occluded"
+            own_rect = part_rects[own_part] if 0 <= own_part < len(part_rects) else None
+            for candidate in ordered:
+                cpx, cpy, cpz = candidate["point3d"]
+                candidate_x, candidate_y = project_point(own_part, App.Vector(cpx, cpy, cpz))
+                if fallback is None:
+                    fallback = (cpx, cpy, cpz, candidate_x, candidate_y)
+                if own_rect is not None and not (
+                    own_rect[0] - ANCHOR_TOLERANCE <= candidate_x <= own_rect[2] + ANCHOR_TOLERANCE
+                    and own_rect[1] - ANCHOR_TOLERANCE <= candidate_y <= own_rect[3] + ANCHOR_TOLERANCE
+                ):
+                    unresolved_status = "not_assessed"
+                    continue
+                visibility = anchor_visibility(
+                    [cpx, cpy, cpz], own_part, shapes or [], view_name, exploded
+                )
+                if visibility == "visible":
+                    selected = (cpx, cpy, cpz, candidate_x, candidate_y)
+                    break
+                if visibility == "not_assessed":
+                    unresolved_status = "not_assessed"
+            if selected is None:
+                if fallback is None:
+                    continue
+                px, py, pz, anchor_x, anchor_y = fallback
+                anchors.append(
+                    {
+                        "numeral": callout["numeral"],
+                        "label": callout["label"],
+                        "callout": callout_index,
+                        "model": owner,
+                        "modelPath": None if owner is None else MODEL_PATHS[owner],
+                        "point3d": [px, py, pz],
+                        "point2d": [round(anchor_x, 4), round(anchor_y, 4)],
+                        "view": view_name,
+                        "visibility": unresolved_status,
+                        "_visibilityResolved": True,
+                    }
+                )
+                continue
+            px, py, pz, anchor_x, anchor_y = selected
+            locked_visibility = "visible"
+        else:
+            px, py, pz = callout["point3d"]
+            anchor_x, anchor_y = project_point(own_part, App.Vector(px, py, pz))
         # 首选方向：所属零件投影中心 → 锚点。锚点与零件中心重合（退化）时退回 +x。
         unit_x, unit_y = 1.0, 0.0
         own_rect = part_rects[own_part] if 0 <= own_part < len(part_rects) else None
@@ -480,7 +534,8 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
                 "point3d": [px, py, pz],
                 "point2d": [round(anchor_x, 4), round(anchor_y, 4)],
                 "view": view_name,
-                "visibility": "not_assessed",
+                "visibility": locked_visibility if locked_visibility is not None else "not_assessed",
+                **({"_visibilityResolved": True} if locked_visibility is not None else {}),
             }
         )
     return fragments, anchors, (min_x, max_x, min_y, max_y), warnings
@@ -921,6 +976,8 @@ def anchor_visibility(point3d, owner_index, shapes, view_name, exploded):
 def apply_anchor_visibility(anchors, shapes, view_name, exploded):
     """把脚本算出的逐视图可见性写回锚点，供渲染器与 PDIR-G 消费。"""
     for anchor in anchors:
+        if anchor.pop("_visibilityResolved", False):
+            continue
         owner = anchor["model"]
         owner_index = 0 if owner is None else owner
         anchor["visibility"] = anchor_visibility(
@@ -985,7 +1042,7 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
         return projected.x - c_x + dx, -(projected.y - c_y) + dy
 
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
-        project_point, (min_x, max_x, min_y, max_y), rects, view_name
+        project_point, (min_x, max_x, min_y, max_y), rects, view_name, shapes, True
     )
     apply_anchor_visibility(anchors, shapes, view_name, True)
     path_owners = []
@@ -1450,7 +1507,7 @@ def build_view_svg(view, shapes, view_name):
             cylinder_warnings.append("圆柱识别失败：%s" % exc)
     canvas_extent = (bbox[0] - c_x, bbox[1] - c_x, -(bbox[3] - c_y), -(bbox[2] - c_y))
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
-        project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name
+        project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name, shapes, False
     )
     apply_anchor_visibility(anchors, shapes, view_name, False)
     path_owners = attribute_path_owners(fragment, shapes, view, center)

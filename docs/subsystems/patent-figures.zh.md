@@ -153,9 +153,25 @@ E2 版本复核位于 `reviewFigureVersion`。它按 PDIR-S、PDIR-G 与摘要�
 
 `dsh-patent-filing` 的 `verifyElectronicFilingPackage` 按已确认的 20240120 标准档案读取官方 WORD 转 XML 案卷包（目录或 zip），校验可选的 `List.xml`（声明文件数、DTDVersion、文件名/路径一致与包内 XML 完整性）、`100001`–`100004` 与可选的 `110101`/`120101` 摘要附图指定，按官方问答问题 28 拒绝跨文件夹同名图片，并把权利要求、发明名称、说明书五部分、段落、表格、列表、公式对象、摘要与附图同已批准草案逐项对照，问题定位到文件、节点与行；PNG 参考图按字节或像素身份比较，JPG/TIF 重编码使用随包 Pillow 比较器按部署容差判定，缺少比较证据时保持 `not_assessed`。标准档案记录 2026-12-19 从官网取得的材料（数据标准、批量接口、编辑器安装包与手册、五书模板、常见问题解答、格式指导与 2023 电子申请指引）；对官方编辑器的静态核对确认编辑器案卷包不含 `List.xml`，输出带 DOCTYPE/stylesheet 处理指令、根元素 `lang="zh" country="CN"`、`p`/`img` 属性与 `<code>_<n>.jpg` 图片，不宣称已完成 Windows 实际导出。`verify_patent_electronic_delivery` 与 `buildElectronicDeliveryReport` 绑定标准、转换工具、正式 DOCX 与 v3 交付记录摘要、案卷包摘要、逐图映射、官方核对视图与人工结论，分别报告「正式成文完成」「电子文件核对通过」「待人工提交」，允许已接受并绑定当前案卷包的人工 `abstractFigureNumber` 只补足缺少请求书的摘要附图指定缺口，重新转换后要求新的人工结论，并只在真实 `official-system` 回执下记录已提交。官方导出样例、核对视图、真实回执与 C4 原生 XML 输出在本机保持阻塞。
 
+## CAD 来源绑定、映射快照与来源门禁
+
+CAD 来源统一经宿主导入操作进入（`import_cad_source`、`importCadSource`，或由桥接适配器产出同样的原始输入）。宿主对原始字节计算 SHA-256，调用方不能提供摘要。JSON 清单、部件登记、映射表、解析快照、状态清单与豁免写入独立 `cad-resources/scopes/<scope-hash>/`，不改变旧 `artifacts/index.json`；建模源与 STEP/IGES/BREP 导出字节在 legacy 案卷中写入 `figure-sources/<sha256>.<ext>`，在受管案件中写入 `CaseToolScope` 对象。独立插件仓库的 `dsh-cad-studio/patent-bridge` v0.50 参考适配器通过 CAD Studio 公开运行时导出真实 STEP，并解析带模型修订号的特征/场景对象，再在同一服务领域经 `patentCadSources` 注册 `cad-studio` 提供方；它的共享 fixture 由同一宿主导入操作生成引用，fake provider 只作为测试替身。
+
+`cad_component_registry` 持有宿主创建且不可变的 `cmp_*` 身份，以及当前名称、别名与状态；独立标号表把这些身份映射到标号，改号不改变部件身份。`cad_binding_table` 引用一个不可变登记版本，逐行绑定已登记部件、提供方、提供方命名空间内的不透明 CAD 对象、角色与固定锚点规则。`resolve_cad_mapping` 是生成前唯一允许调用提供方的操作，它解析候选并写入不可变 `cad_mapping_resolution` 快照。正式 `build_pdir_figure_artifact` 只接受来源、登记、解析快照（以及 M3 的状态清单）的不可变引用，绝不接受可移动当前指针；其 `prepare`/`build` 只重读 CAS，不调用提供方。
+
+来源清单、模型文件、登记、映射表与解析快照进入 `PdirDocument.sources`，单导出模型同时挂到各视图 `sourceContent`。任一引用变化都会改变 `semanticDigest`、`figureSourceDigest` 与 `artifactDigest`，旧 `figure-semantic` 回执因此失效。`sourceIntegrity` 取 `verified`、`not_assessed` 或 `failed`，只说明清单、文件与跨引用完整性，不代表整图合规；`evidenceLevel` 取 `authored`、`export-only` 或 `reference-only`。`Config.cadSourceGate` 只适用于正式构建：文件缺失/被篡改、摘要不符、清单非法与跨引用冲突在任何档位都失败；无来源的旧调用保持 `not_assessed` 并放行；有效 `authored` 在三档都放行；有效 `export-only` 在 `off` 下记录限制并放行、在 `warning` 下给出明确警告并放行、在 `error` 下拒绝。`generate_structure_figure` 是非正式预览：它报告同一完整性与证据词汇，并把已解析来源加入复用键，但不应用正式门禁。
+
+`Config.cadAdmission` 把几何准入与来源完整性分开评估。纯评估器返回 `FigureCheckStatus`、发现与未评估事项：示意图用途把几何缺陷记为提示级，正式结构与装配则保持缺测量为 `not_assessed`、已测失败为 `failed`。`resolveCadAdmissionConfig` 负责集中解析默认值；当前检查包括实体有效、闭合壳、流形边、干涉体积与最小壁厚。`precheckCadModels` 逐个重读 CAS 模型并重算 SHA-256，在共享截止期与 subprocess 封装内运行 FreeCAD 脚本，只有脚本回传摘要与宿主一致才接受证据；取消、超时、非零退出和坏输出都保持为结构化 `PatentToolError`。提供方证据给出时与宿主来源并列记录，冲突保持显式，由宿主复算控制准入。正式 `build_pdir_figure_artifact` 在 `prepare` 与 `build` 运行已启用的准入：`warning` 保留报告并继续，`error` 阻断 `failed` 与 `not_assessed`；完整性失败和取消在任何档位都失败。因而只有 FreeCAD 而缺干涉或壁厚测量时，要让 `error` 通过，需关闭对应检查或提供匹配证据。
+
+不可变 `cad_state_manifest` 把作者选择的 `assembled`、`working` 或 `exploded` 状态绑定到父 bundle、作者参数、提供方与派生模型摘要。`persistCadState` 重验父来源、把派生字节写入 `CadByteStore`，并把 canonical 清单写入作用域 CAD 资源目录。正式构建经 `cad_state_ref` 绑定：单一派生模型喂入所有普通视图的 `modelPaths` 并成为各视图 `sourceContent`；作者导出的爆炸模型不设置启发式 `exploded`。首版要求同图所有视图共享一份派生状态；`view_states` 或 `view_state_refs` 会被明确拒绝，避免两个状态静默投影同一文件。只有该绑定路径允许 `mechanical.assembly` 使用一份组合派生模型。
+
+`cad_admission_waiver` 是不可变 canonical JSON，包含作用域、精确的 `bundleSha256`、可选 `mappingSha256`、`modelSha256`、一项或多项精确的 `{ checkId, ruleVersion }`、理由与可选失效时间。空范围和通配检查 id 非法。`record_figure_review` 通过独立的 `cad-admission-waiver` 审批范围绑定记录摘要；证据确认与语义审批回执不能授权豁免。`verifyAndApplyCadAdmissionWaiver` 校验专用回执，只给精确命中的阻断发现标注记录与回执引用。模型、bundle、映射或规则版本变化，记录过期或完整性失败都会使豁免不适用；原发现继续可见，未列阻断项仍失败。
+
+`generateCadSourceImpactReport` 写入 canonical `cad_source_impact` 资源，不改变指针或审批。legacy 反查扫描 `figure-sources/current/*.json`，按 `artifactRef` 读取制品并检查 `PdirDocument.sources`，因此经 `putContentAddressed` 写入而 `index.json` 未登记的制品仍可找到。`ManagedCadSourceImpactReader` 只使用一个显式 `ProjectRef` 及其项目概要与快照，保持同案不同项目隔离。每张受影响图记录旧/预期语义与来源摘要、当前制品身份、失效的 `figure-semantic` 与 `figure-delivery` 范围、`requiresProfessionalReview`，以及提供说明书时的 `SpecLinkFinding` 建议。几何指纹只解释差异，绝不延续审批；即使摘要相同的字节伴随冲突指纹，也要求新的专业决定。
+
 ## 逐视图锚点可见性
 
-结构线稿的 manifest 锚点带 `view`、三维来源点、投影二维点与 `visibility`。FreeCAD 渲染器可注入 HLR 证据端口；未注入时每个锚点保持 `not_assessed`，该视图另记一条警告。证据端口判为 `occluded` 的锚点保留引线，并在该视图的警告里点名，因此第二视图里被挡住的点不会被报告为可见。同一个 3D 点可以在一个视图可见、在另一个视图被挡住。
+结构线稿的 manifest 锚点带 `view`、三维来源点、投影二维点与 `visibility`。FreeCAD 渲染器可注入 HLR 证据端口；未注入时每个锚点保持 `not_assessed`，该视图另记一条警告。未绑定来源的旧调用中，判为 `occluded` 的锚点仍保留引线并在该视图的警告里点名。来源绑定候选路径中，脚本在每个视图内按固定规则优先级检查候选，复核可见性与所属零件投影占位，并选第一个可见候选；某视图全部候选被遮挡或未评估时不画该标号与引线，manifest 保持 `occluded` 或 `not_assessed`，另一视图的可见结论绝不改写本视图。正式来源绑定构建要求每个必需部件在指定视图里至少有一个可见锚点，否则阻断；`assertFigureLayout` 仍对实际生成的图元执行全部呈现属性检查。同一个 3D 点可以在一个视图可见、在另一个视图被挡住。
 
 新渲染的结构 manifest 在逐视图条目上带 `cylinders` 数组（旧录制 manifest 省略该字段）：每项含 `featureId`、`role`（`through_hole`、`blind_hole` 或 `shaft`）、模型坐标轴线、中心、直径、轴向区间、初始与重试投影中心线候选，以及以投影消隐几何为凭的 `visibleInView`。仅当至少一个视图带 `cylinders` 时，`generate_structure_figure` 才返回 `cylinderSummary`，按图号、模型路径、规范轴、中心、轴向区间与直径跨视图去重物理特征，并报告计数、直径与绘制/缩短/跳过的中心线组数。自动中心线只在普通投影视图尝试：手工 `centerlines` 保持原样，每个按显示去重的组依次尝试初始线段、缩短重试，仍有冲突则跳过，每次缩短或跳过都写成带图号、视图、特征、角色、直径与动作的 warning；`figure/structure-auto-centerlines` 这一共享实现同时服务工具链路与 `solveFreeCadProjection`。
 

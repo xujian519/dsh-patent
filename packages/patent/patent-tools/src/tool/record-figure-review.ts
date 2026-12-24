@@ -83,6 +83,8 @@ export type RecordFigureReviewInput = {
   delivered_svg_sha256?: string
   /** scope=evidence-confirmation 时必填：canonical EvidenceRef 的摘要。 */
   evidence_digest?: string
+  /** scope=cad-admission-waiver 时必填：canonical CAD 准入豁免记录摘要。 */
+  waiver_digest?: string
   /** scope=filing-formal 时必填：当前草案的版本化投影摘要（`sha256:<64 hex>`）。 */
   draft_digest?: string
   /** 验收文件路径；给出时把 receiptRef 写回该文件的选定图记录。 */
@@ -125,6 +127,7 @@ type ReviewDigestField =
   | 'artifact_digest'
   | 'delivered_svg_sha256'
   | 'evidence_digest'
+  | 'waiver_digest'
   | 'draft_digest'
 
 /** 每个 scope 必须且只能提供的摘要字段。 */
@@ -134,6 +137,7 @@ const SCOPE_DIGESTS: Readonly<Record<ApprovalScope, readonly ReviewDigestField[]
   'figure-delivery': ['artifact_digest', 'semantic_digest', 'delivered_svg_sha256'],
   'evidence-confirmation': ['evidence_digest'],
   'filing-formal': ['draft_digest'],
+  'cad-admission-waiver': ['waiver_digest'],
 }
 
 const ALL_DIGEST_FIELDS = [
@@ -141,6 +145,7 @@ const ALL_DIGEST_FIELDS = [
   'artifact_digest',
   'delivered_svg_sha256',
   'evidence_digest',
+  'waiver_digest',
   'draft_digest',
 ] as const satisfies readonly ReviewDigestField[]
 
@@ -221,6 +226,7 @@ const SCOPE_LABELS: Readonly<Record<ApprovalScope, string>> = {
   'figure-delivery': '附图交付',
   'evidence-confirmation': '证据确认',
   'filing-formal': '申请文件正式提交签认',
+  'cad-admission-waiver': 'CAD 准入豁免',
 }
 
 const DESCRIPTION = [
@@ -231,6 +237,7 @@ const DESCRIPTION = [
   '- figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。',
   '- figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。',
   '- evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。',
+  '- cad-admission-waiver：waiver_digest，canonical CAD 准入豁免记录的完整 SHA-256；只授权忽略列明的检查项，不能替代事实确认、语义审批或交付审批。',
   '- filing-formal：draft_digest（`sha256:<64 位摘要>`），申请文件正式提交签认；绑定 caseId、当前草案摘要与 deliveryProfile=formal，只有用户放行后才签发。',
   '',
   '非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。',
@@ -244,8 +251,8 @@ const PARAMETERS = {
   scope: {
     type: 'string',
     required: true,
-    enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal'] as const,
-    description: '审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认',
+    enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal', 'cad-admission-waiver'] as const,
+    description: '审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认 / CAD 准入豁免',
   },
   reviewer: { type: 'string', description: '审批人展示名，默认 user；只用于展示，不是签发方' },
   note: { type: 'string', description: '复核备注' },
@@ -254,6 +261,7 @@ const PARAMETERS = {
   artifact_digest: { type: 'string', description: 'scope=figure-delivery 时必填：artifactDigest' },
   delivered_svg_sha256: { type: 'string', description: 'scope=figure-delivery 时必填：实际呈现给审批人的 SVG 完整哈希' },
   evidence_digest: { type: 'string', description: 'scope=evidence-confirmation 时必填：canonical EvidenceRef 的完整摘要' },
+  waiver_digest: { type: 'string', description: 'scope=cad-admission-waiver 时必填：canonical CAD 准入豁免记录的完整摘要' },
   draft_digest: { type: 'string', description: 'scope=filing-formal 时必填：当前草案的版本化投影摘要 `sha256:<64 位摘要>`' },
   acceptance_out: { type: 'string', description: '验收文件路径；给出时把 receiptRef 写回选定图记录' },
   acceptance_ref: { type: 'string', description: '验收文件的内容寻址引用 figure_acceptance@<64 位摘要>；与 acceptance_out 二选一' },
@@ -279,7 +287,7 @@ export function createRecordFigureReviewTool(deps: RecordFigureReviewDeps = {}):
           scope: {
             type: 'string',
             required: true,
-            enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal'] as const,
+            enum: ['figure-plan', 'figure-semantic', 'figure-delivery', 'evidence-confirmation', 'filing-formal', 'cad-admission-waiver'] as const,
           },
           receipt_ref: { type: 'string', required: true },
           plan_digest: { type: 'string' },
@@ -324,6 +332,7 @@ type PreparedReview =
   | { readonly scope: 'figure-plan'; readonly plan: FigurePlanDraft; readonly planDigest: string }
   | { readonly scope: 'figure-semantic'; readonly semanticDigest: string }
   | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
+  | { readonly scope: 'cad-admission-waiver'; readonly waiverDigest: string }
   | { readonly scope: 'filing-formal'; readonly draftDigest: string }
   | {
     readonly scope: 'figure-delivery'
@@ -494,6 +503,8 @@ function prepareReview(args: RecordFigureReviewInput): PreparedReview {
       return { scope: 'figure-semantic', semanticDigest: requiredDigest(args, 'semantic_digest') }
     case 'evidence-confirmation':
       return { scope: 'evidence-confirmation', evidenceDigest: requiredDigest(args, 'evidence_digest') }
+    case 'cad-admission-waiver':
+      return { scope: 'cad-admission-waiver', waiverDigest: requiredDigest(args, 'waiver_digest') }
     case 'filing-formal':
       return { scope: 'filing-formal', draftDigest: requiredDigest(args, 'draft_digest') }
     case 'figure-delivery':
@@ -636,6 +647,8 @@ function buildReceipt(
       }
     case 'evidence-confirmation':
       return { ...base, scope: 'evidence-confirmation', evidenceDigest: prepared.evidenceDigest }
+    case 'cad-admission-waiver':
+      return { ...base, scope: 'cad-admission-waiver', waiverDigest: prepared.waiverDigest }
     case 'filing-formal':
       return {
         ...base,
@@ -667,6 +680,9 @@ function reviewInputRefs(
       break
     case 'evidence-confirmation':
       refs.push(prepared.evidenceDigest)
+      break
+    case 'cad-admission-waiver':
+      refs.push(prepared.waiverDigest)
       break
     case 'filing-formal':
       refs.push(prepared.draftDigest)

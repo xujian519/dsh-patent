@@ -233,6 +233,30 @@ describe('approval receipt verifier', () => {
         caseId,
         expected: { scope: 'evidence-confirmation', evidenceDigest: digest('d') },
       })).rejects.toMatchObject({ code: 'digest-mismatch' })
+
+      const waiver: ApprovalReceipt = {
+        version: 1,
+        caseId,
+        scope: 'cad-admission-waiver',
+        decision: 'approved',
+        reviewer: 'user',
+        reviewedAt: '2026-12-05T00:00:00.000Z',
+        issuer: 'dsh-host',
+        waiverDigest: digest('e'),
+      }
+      const waiverEnvelope = await putApprovalReceipt(caseDir, waiver)
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: waiverEnvelope.receiptRef,
+        caseId,
+        expected: { scope: 'cad-admission-waiver', waiverDigest: digest('e') },
+      })).resolves.toMatchObject({ decision: 'approved' })
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: waiverEnvelope.receiptRef,
+        caseId,
+        expected: { scope: 'cad-admission-waiver', waiverDigest: digest('f') },
+      })).rejects.toMatchObject({ code: 'digest-mismatch' })
     })
   })
 

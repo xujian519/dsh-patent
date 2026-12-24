@@ -18,9 +18,10 @@ const APPROVAL_SCOPE_NAMES = [
   'figure-delivery',
   'evidence-confirmation',
   'filing-formal',
+  'cad-admission-waiver',
 ] as const
 
-/** 五类审批范围：规划、语义、交付、单条证据确认与申请文件正式提交签认。 */
+/** 六类审批范围，含独立 CAD 准入豁免授权。 */
 export type ApprovalScope = (typeof APPROVAL_SCOPE_NAMES)[number]
 
 /** 审批结论。 */
@@ -37,6 +38,7 @@ export type ApprovalScopeDigest =
     readonly deliveredSvgSha256: string
   }
   | { readonly scope: 'evidence-confirmation'; readonly evidenceDigest: string }
+  | { readonly scope: 'cad-admission-waiver'; readonly waiverDigest: string }
   | {
     readonly scope: 'filing-formal'
     readonly deliveryProfile: 'formal'
@@ -99,6 +101,7 @@ const APPROVAL_SCOPE_DIGEST_FIELDS: Readonly<Record<ApprovalScope, readonly stri
   'figure-delivery': ['artifactDigest', 'semanticDigest', 'deliveredSvgSha256'],
   'evidence-confirmation': ['evidenceDigest'],
   'filing-formal': ['draftDigest'],
+  'cad-admission-waiver': ['waiverDigest'],
 }
 
 /** 审批信封版本或内容不可用。 */

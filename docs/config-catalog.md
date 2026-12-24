@@ -5024,6 +5024,17 @@ export interface Config {
    * 默认 false；启用后同域桥接插件可注册 CAD provider，工具只写入当前授权工作区。
    */
   cadSourcesEnabled?: boolean
+  /**
+   * 正式机械附图构建的 CAD 来源门禁：`off` 缺省、`warning` 对有效 export-only
+   * 产生警告、`error` 拒绝 export-only。清单/文件摘要等完整性错误任何档位都失败；
+   * `generate_structure_figure` 预览不应用本门禁。
+   */
+  cadSourceGate?: CadSourceGateMode
+  /**
+   * CAD 几何准入规则；每个阈值都可从部署配置覆盖。`gate` 缺省 `off`，避免升级后
+   * 自动阻断旧流程；正式机械图可设 `error`，让缺证据与已测失败都阻止构建。
+   */
+  cadAdmission?: CadAdmissionConfig
   /** 个人工作台 API 基址覆盖；缺省在 web 组合内自动取本进程 webServer 端口。 */
   workbenchBaseUrl?: string
   /**
@@ -5112,6 +5123,31 @@ export type FigureRendererMode = 'wasm' | 'cli'
 /** 单次调用或部署配置接受的目标法域；`none` 表示不做提交落版。 */
 export type FigureTargetOffice = TargetOffice | 'none'
 
+/** 正式构建的来源门禁档位。 */
+export type CadSourceGateMode = 'off' | 'warning' | 'error'
+
+/** 可供 `Config.cadAdmission` 覆盖的准入阈值。 */
+export interface CadAdmissionConfig {
+  /** 本批评定规则版本；豁免必须精确绑定它。 */
+  readonly rulesVersion?: 1
+  /** 缺省 `off`，不改变旧部署的阻断行为。 */
+  readonly gate?: CadAdmissionGateMode
+  /** 要求 FreeCAD 复算的实体有效。 */
+  readonly requireValidShape?: boolean
+  /** 要求实体由闭合壳构成。 */
+  readonly requireClosedShell?: boolean
+  /** 要求实体在 FreeCAD 检查中为流形。 */
+  readonly requireManifold?: boolean
+  /** 是否评估装配干涉体积。 */
+  readonly requireInterferenceCheck?: boolean
+  /** 允许的最大零件干涉体积（立方毫米）。 */
+  readonly maxInterferenceMm3?: number
+  /** 是否评估最小壁厚。 */
+  readonly requireWallThicknessCheck?: boolean
+  /** 允许的最小壁厚（毫米）。 */
+  readonly minWallThicknessMm?: number
+}
+
 /** 结构视图名。 */
 export type StructureViewName = (typeof STRUCTURE_VIEWS)[number]
 
@@ -5129,6 +5165,9 @@ export type LeaderGeometry = 'diagonal-first' | 'orthogonal-first'
 
 /** 目标受理局/指定局标识。 */
 export type TargetOffice = (typeof TARGET_OFFICES)[number]
+
+/** 准入报告如何作用于构建门禁。 */
+export type CadAdmissionGateMode = 'off' | 'warning' | 'error'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-tools -->
 

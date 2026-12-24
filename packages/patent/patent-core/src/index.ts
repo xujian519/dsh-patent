@@ -757,6 +757,35 @@ export {
   parseCadSourceBundleJson,
   serializeCadSourceBundle,
 } from './figure/cad-source.ts'
+export {
+  assertCadComponentRegistry,
+  CadComponentRegistryError,
+  createEmptyCadComponentRegistry,
+  parseCadComponentRegistryJson,
+  serializeCadComponentRegistry,
+} from './figure/cad-component-registry.ts'
+export type {
+  CadComponentMigration,
+  CadComponentRecord,
+  CadComponentRegistry,
+  CadComponentRegistryErrorCode,
+  CadComponentStatus,
+} from './figure/cad-component-registry.ts'
+export {
+  assertCadBindingTable,
+  CadBindingError,
+  parseCadBindingTableJson,
+  serializeCadBindingTable,
+} from './figure/cad-binding.ts'
+export type {
+  CadAnchorRule,
+  CadBindingErrorCode,
+  CadBindingResolution,
+  CadBindingResolutionStatus,
+  CadBindingRole,
+  CadBindingRow,
+  CadBindingTable,
+} from './figure/cad-binding.ts'
 export type {
   CadSourceErrorCode,
   CadSourceBundle,
@@ -764,9 +793,35 @@ export type {
   CadSourceScope,
   CadSourceProvider,
   CadSourceFile,
+  CadExportFormat,
   CadExportFile,
   CadGeometryIdentity,
 } from './figure/cad-source.ts'
+export {
+  assertCadStateManifest,
+  CadStateError,
+  parseCadStateManifestJson,
+  serializeCadStateManifest,
+} from './figure/cad-state.ts'
+export type {
+  CadStateErrorCode,
+  CadStateManifest,
+  CadStateType,
+} from './figure/cad-state.ts'
+export {
+  assertCadAdmissionWaiver,
+  CadWaiverError,
+  cadAdmissionWaiverDigest,
+  cadAdmissionWaiverRef,
+  parseCadAdmissionWaiverJson,
+  serializeCadAdmissionWaiver,
+} from './figure/cad-waiver.ts'
+export type {
+  CadAdmissionWaiver,
+  CadAdmissionWaiverEntry,
+  CadAdmissionWaiverTarget,
+  CadWaiverErrorCode,
+} from './figure/cad-waiver.ts'
 
 // 标注桥的受限补丁与说明书联动建议；只描述操作，不包含正文改写。
 export type {

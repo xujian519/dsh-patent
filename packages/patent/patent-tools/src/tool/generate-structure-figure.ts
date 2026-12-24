@@ -75,6 +75,11 @@ import {
   structureNumeralMap,
 } from './structure-render.ts'
 import { callCwd } from './internal/cwd.ts'
+import {
+  immutableCadRefFromString,
+  loadLegacyVerifiedCadSource,
+  resolveCadSourceCaseDir,
+} from '../figure/pdir/cad-source-binding.ts'
 
 const STRUCTURE_FIGURE_OUTPUT_JSON_SCHEMA = valueSchemaSpecToJsonSchema(STRUCTURE_FIGURE_OUTPUT_SCHEMA)
 
@@ -135,6 +140,8 @@ const DESCRIPTION = [
   '',
   '默认关闭：结构线稿依赖本机 FreeCAD，需先设 Config.structureFigureEnabled=true；未开启或未安装 freecadcmd 时返回 setup_required 与配置/安装引导。',
   '',
+  '可选 cad_source_ref 为不可变 cad_source_bundle@<sha256>。给出时只投影 CAS 中已核验的导出模型字节，输出 sourceIntegrity=verified 与 evidenceLevel；它是非正式预览通路，不应用正式构建的来源门禁，也不返回整图 passed。未传时 sourceIntegrity=not_assessed。',
+  '',
   'jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零件名才写成 callouts；未确认的分析标号不是件号。生成后用 verify_patent_figure 复核 SVG。',
   '',
   '视图：views 缺省 iso/front/top/right，可选 iso/front/rear/top/bottom/left/right；scale 为 TechDraw 投影比例；show_hidden 开启时绘制隐藏线（细实线，FreeCAD 1.1.3 实测隐藏线 0.35 毫米、可见线 0.7 毫米，输出不含 stroke-dasharray，不是虚线）。',
@@ -172,6 +179,8 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
     parameters: {
       model_path: { type: 'string', description: '模型文件路径（STEP/IGES/BREP），或其目录（批量：目录内每个受支持模型各出一图）；与 model_paths 二选一' },
       model_paths: { type: 'array', items: { type: 'string' }, description: '装配体：至少两个模型文件一起投影成一张图（每个文件一个零件）；与 model_path 二选一' },
+      cad_source_ref: { type: 'string', description: '可选不可变 CAD 来源清单引用 cad_source_bundle@<64 位 sha256>；给出时只投影 CAS 中已核验的导出模型' },
+      cad_source_sha256: { type: 'string', description: '可选来源清单完整 SHA-256；给出时必须与 cad_source_ref 尾摘要一致' },
       views: { type: 'array', items: { type: 'string', enum: STRUCTURE_VIEWS }, description: '请求视图，缺省 iso/front/top/right' },
       exploded: { type: 'boolean', description: '分解图：沿装配轴把零件拉开成一维串后逐件投影（零件之间互不遮挡），需要 model_paths 传至少两个零件；视线与装配轴近乎平行时会报错' },
       scale: { type: 'number', description: 'TechDraw 投影比例（正数）；缺省取部署配置或 1' },
@@ -210,13 +219,60 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         throw new PatentToolError('setup_required', '结构线稿默认关闭，设 Config.structureFigureEnabled=true 后重试（需本机安装 FreeCAD 1.1+）。', { tool: 'generate_structure_figure' })
       }
       const cwd = await callCwd(deps, exec)
-      const run = await resolveStructureRun(args, deps, cwd)
+      let run = await resolveStructureRun(args, deps, cwd)
+      let sourceLimitations: readonly string[] = []
+      if (args.cad_source_ref !== undefined) {
+        const ref = immutableCadRefFromString(
+          args.cad_source_ref,
+          args.cad_source_sha256,
+          'cad_source_bundle',
+          'generate_structure_figure',
+        )
+        const caseDir = resolveCadSourceCaseDir(
+          args.case_id,
+          deps.workRoot,
+          cwd,
+          'generate_structure_figure',
+        )
+        const verified = await loadLegacyVerifiedCadSource(
+          caseDir,
+          { scopeType: 'case', caseId: args.case_id as string },
+          ref,
+          'generate_structure_figure',
+        )
+        if (verified.exportFiles.length !== run.modelPaths.length) {
+          throw new PatentToolError(
+            'invalid_tool_input',
+            `投影模型数量不一致：输入解析到 ${String(run.modelPaths.length)} 个，CAD 来源导出 ${String(verified.exportFiles.length)} 个`,
+            { tool: 'generate_structure_figure' },
+          )
+        }
+        const modelPaths = verified.exportFiles.map((file) => {
+          if (file.localPath === undefined) {
+            throw new PatentToolError(
+              'setup_required',
+              `来源导出文件 ${file.source.ref} 尚未物化为当前案卷内的受限路径`,
+              { tool: 'generate_structure_figure' },
+            )
+          }
+          return file.localPath
+        })
+        run = {
+          ...run,
+          modelPaths,
+          cadSource: { ref: ref.ref, sha256: ref.sha256, evidenceLevel: verified.evidenceLevel },
+        }
+        sourceLimitations = verified.bundle.limitations
+      }
       if (run.input.reuse === false) await clearStructureReuse(run)
       else {
         const reused = await loadStructureReuse(run)
         if (reused !== undefined) return { ...reused, warnings: [...reused.warnings, STRUCTURE_REUSE_WARNING] }
       }
-      const warnings: string[] = ['由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿']
+      const warnings: string[] = [
+        '由 3D 模型（FreeCAD TechDraw）投影生成的结构线稿',
+        ...sourceLimitations.map(limitation => `CAD 来源限制：${limitation}`),
+      ]
       const figures = await renderStructureFigures(run, exec.signal)
       await applyViewLineStyles({ run, figures, warnings })
       const centerlineStats = await applyViewCenterlines({ run, figures, warnings })
@@ -304,6 +360,8 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
         indexed,
         // 空数组表示没有视图完成复核；调用方不得把缺记录当作通过。
         checkedSvgs: checked.checkedSvgs,
+        sourceIntegrity: run.cadSource === null ? 'not_assessed' : 'verified',
+        ...(run.cadSource === null ? {} : { evidenceLevel: run.cadSource.evidenceLevel }),
         ...(dxfOutput.dxfPaths === undefined ? {} : { dxfPaths: dxfOutput.dxfPaths }),
       }
       exec.signal.throwIfAborted()
@@ -331,6 +389,9 @@ async function structureReuseKey(run: StructureReuseRun): Promise<string> {
   return renderReuseKey({
     tool: 'structure',
     request: {
+      cadSource: run.cadSource === null
+        ? null
+        : { ref: run.cadSource.ref, sha256: run.cadSource.sha256, checkVersion: 1 },
       views: run.views,
       scale: run.scale,
       showHidden: run.showHidden,
@@ -558,13 +619,14 @@ function summarizeCylinders(
   }
 }
 
-function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layouts' | 'numeralMap' | 'warnings' | 'cylinderSummary'>): { type: 'text'; text: string }[] {
+function renderStructureResult(value: Pick<GenerateStructureFigureOutput, 'paths' | 'figures' | 'figureDescription' | 'layouts' | 'numeralMap' | 'warnings' | 'cylinderSummary' | 'sourceIntegrity' | 'evidenceLevel'>): { type: 'text'; text: string }[] {
   const summary = value.cylinderSummary
   const lines = [
     `已生成结构线稿附图（${value.figures.length} 张图，${value.paths.length} 个视图）：`,
     ...value.figures.map(figure => `- 图${figure.figureNumber}（${manifestViewNames(figure.manifest)}）：${figure.paths.join('、')}`),
     '',
     value.figureDescription,
+    `来源完整性：${value.sourceIntegrity}${value.evidenceLevel === undefined ? '' : `；证据水平：${value.evidenceLevel}`}`,
   ]
   if (summary !== undefined) {
     const totalCylinders = summary.throughHoles + summary.blindHoles + summary.shafts

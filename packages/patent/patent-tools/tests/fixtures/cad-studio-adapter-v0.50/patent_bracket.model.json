@@ -1,0 +1,180 @@
+{
+  "name": "patent_bracket",
+  "kind": "features",
+  "features": [
+    {
+      "id": "f1",
+      "kind": "box",
+      "label": "底座",
+      "params": {
+        "size": [
+          40,
+          30,
+          10
+        ]
+      },
+      "enabled": true,
+      "suppressed": false
+    },
+    {
+      "id": "f2",
+      "kind": "cut",
+      "label": "安装孔",
+      "params": {
+        "with": {
+          "kind": "cylinder",
+          "r": 4,
+          "h": 14,
+          "at": [
+            20,
+            15,
+            -2
+          ]
+        }
+      },
+      "enabled": true,
+      "suppressed": false
+    }
+  ],
+  "vars": {},
+  "sketches": {},
+  "params": {
+    "length": 40,
+    "width": 30,
+    "height": 10,
+    "hole_diameter": 8
+  },
+  "run": 1,
+  "createdAt": "2026-12-24T17:02:35.751Z",
+  "history": [
+    {
+      "at": "2026-12-24T17:02:35.752Z",
+      "note": "create",
+      "params": {
+        "length": 40,
+        "width": 30,
+        "height": 10,
+        "hole_diameter": 8
+      },
+      "features": [
+        {
+          "id": "f1",
+          "kind": "box",
+          "label": "底座",
+          "params": {
+            "size": [
+              40,
+              30,
+              10
+            ]
+          },
+          "enabled": true,
+          "suppressed": false
+        },
+        {
+          "id": "f2",
+          "kind": "cut",
+          "label": "安装孔",
+          "params": {
+            "with": {
+              "kind": "cylinder",
+              "r": 4,
+              "h": 14,
+              "at": [
+                20,
+                15,
+                -2
+              ]
+            }
+          },
+          "enabled": true,
+          "suppressed": false
+        }
+      ],
+      "run": 1
+    }
+  ],
+  "folder": "",
+  "paramMeta": {},
+  "updatedAt": "2026-12-24T17:02:35.752Z",
+  "stats": {
+    "volume": 11497.345,
+    "triangles": 520,
+    "faces": 7,
+    "bounds": {
+      "x": [
+        0,
+        40
+      ],
+      "y": [
+        0,
+        30
+      ],
+      "z": [
+        0,
+        10
+      ],
+      "diagonal": 50.99019513592785
+    },
+    "sceneId": "scene-1",
+    "at": "2026-12-24T17:02:35.752Z",
+    "hash": "5e6c5e6280ddf287",
+    "cached": 0,
+    "nodeVolumes": {
+      "f1": 12000,
+      "f2": 11497.345
+    }
+  },
+  "note": "create",
+  "schema": 2,
+  "schemaVersion": 2,
+  "graph": {
+    "tip": null,
+    "nodes": [
+      {
+        "id": "f1",
+        "kind": "box",
+        "label": "底座",
+        "params": {
+          "size": [
+            40,
+            30,
+            10
+          ]
+        },
+        "enabled": true,
+        "suppressed": false
+      },
+      {
+        "id": "f2",
+        "kind": "cut",
+        "label": "安装孔",
+        "params": {
+          "with": {
+            "kind": "cylinder",
+            "r": 4,
+            "h": 14,
+            "at": [
+              20,
+              15,
+              -2
+            ]
+          }
+        },
+        "enabled": true,
+        "suppressed": false
+      }
+    ]
+  },
+  "changes": [
+    {
+      "rev": 1,
+      "at": "2026-12-24T17:02:35.973Z",
+      "by": "agent",
+      "kind": "doc.create",
+      "detail": "新建特征模型，2 个特征"
+    }
+  ],
+  "seen": {},
+  "rev": 1
+}

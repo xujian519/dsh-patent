@@ -16,3 +16,4 @@ export type {
   ManagedWorkbenchSourceFileRef,
 } from './managed-case-source.ts'
 export type * from './types.ts'
+export { ManagedCadSourceImpactReader } from './cad-source-impact-reader.ts'

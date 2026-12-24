@@ -53,6 +53,60 @@ export type {
 } from './freecad-renderer.ts'
 export { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_FREECAD_PROBE_TIMEOUT_MS } from './freecad-renderer.ts'
 export {
+  cadAdmissionDisposition,
+  DEFAULT_CAD_ADMISSION_CONFIG,
+  evaluateCadAdmission,
+  resolveCadAdmissionConfig,
+} from './cad-admission.ts'
+export type {
+  CadAdmissionAnchorEvidence,
+  CadAdmissionConfig,
+  CadAdmissionDisposition,
+  CadAdmissionGateMode,
+  CadAdmissionInput,
+  CadAdmissionMappingEvidence,
+  CadAdmissionPurpose,
+  CadAdmissionReport,
+  CadGeometryEvidence,
+  CadGeometryEvidenceSource,
+  ResolvedCadAdmissionConfig,
+} from './cad-admission.ts'
+export { verifyAndApplyCadAdmissionWaiver } from './cad-waiver.ts'
+export type {
+  CadAdmissionWaivedReport,
+  CadAdmissionWaiverApplication,
+  CadWaiverCurrentIdentity,
+  CadWaiverFinding,
+  CadWaiverInvalidReason,
+} from './cad-waiver.ts'
+export {
+  buildCadSourceImpactReport,
+  createLegacyCadSourceImpactReader,
+  generateCadSourceImpactReport,
+} from './cad-source-impact.ts'
+export type {
+  CadSourceImpactChange,
+  CadSourceImpactCurrentArtifact,
+  CadSourceImpactFigure,
+  CadSourceImpactReader,
+  CadSourceImpactReport,
+  GeneratedCadSourceImpactReport,
+} from './cad-source-impact.ts'
+export {
+  CAD_PRECHECK_ALGORITHM_NAME,
+  CAD_PRECHECK_ALGORITHM_VERSION,
+  CAD_PRECHECK_FILENAME,
+  buildCadPrecheckScript,
+} from './freecad-cad-precheck-script.ts'
+export { parseCadPrecheckReportJson, precheckCadModels } from './cad-precheck.ts'
+export type {
+  CadPrecheckInput,
+  CadPrecheckModel,
+  CadPrecheckModelResult,
+  CadPrecheckReport,
+  CadPrecheckResult,
+} from './cad-precheck.ts'
+export {
   buildStructureScript,
   STRUCTURE_VIEWS,
   DEFAULT_STRUCTURE_VIEWS,

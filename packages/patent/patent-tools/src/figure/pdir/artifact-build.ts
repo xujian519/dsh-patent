@@ -20,6 +20,9 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalReceiptVerifier,
+  CadComponentRegistry,
+  CadSourceEvidenceLevel,
+  CadStateType,
   CaseId,
   DrawingArtifact,
   DrawingArtifactEngine,
@@ -40,7 +43,7 @@ import { buildApprovedDrawingArtifactV2 } from '../artifact.ts'
 import type { DrawingArtifactV2BuildInput } from '../artifact.ts'
 import { approveSemanticPdir } from '../semantics/approval.ts'
 import { caseSemanticDigest } from './expectation.ts'
-import { compilePdir, requirePdirPlugin } from './compile.ts'
+import { compilePdir, requirePdirPlugin, type PdirNumeralAssignment } from './compile.ts'
 import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
@@ -56,7 +59,16 @@ import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { solveFreeCadProjection } from '../freecad-pdir.ts'
 import type { StructureRenderPort } from '../freecad-renderer.ts'
-import { resolveProjectionModelSources } from './projection-sources.ts'
+import type { StructureAnchorCandidate } from '../freecad-structure-script.ts'
+import { resolveCadSourceProjection, resolveProjectionModelSources } from './projection-sources.ts'
+import { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
+import type { CadJsonSourceRef, VerifiedCadSource } from './cad-source-store.ts'
+import {
+  bindCadStateFigureInput,
+  mergeCadStateIntoPdir,
+  resolveCadStateProjection,
+} from './cad-state-store.ts'
+import type { VerifiedCadState } from './cad-state-store.ts'
 import { PatentToolError } from '../../error.ts'
 import type { PatentToolErrorCode } from '../../error.ts'
 import {
@@ -69,6 +81,9 @@ import type { FigureSourceCurrentPointer, FigureSourcePointerRef } from './sourc
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
 export const PDIR_ARTIFACT_ENGINE_VERSION = '2'
+
+/** CAD 来源完整性结论；只说明清单与文件可核验，不代表几何或整图通过。 */
+export type CadSourceIntegrity = 'verified' | 'not_assessed' | 'failed'
 
 /** 图型能否进入正式求解；`reason` 说明缺什么。 */
 export type PdirSolverReadiness = {
@@ -177,6 +192,20 @@ export type PreparePdirFigureInput = {
   }
   /** 已解析的 CAD 模型来源摘要（投影图型）；缺省时由调用方在异步准备阶段补充。 */
   readonly modelSources?: readonly SourceContentRef[]
+  /** 已由宿主离线重读核验的 CAD 来源；给出时只从 CAS 导出字节绑定图源。 */
+  readonly verifiedCadSource?: VerifiedCadSource
+  /** 已由宿主重读核验的作者派生状态；必须绑定在同一来源版本上。 */
+  readonly verifiedCadState?: VerifiedCadState
+  /** 已解析的投影模型路径；来源绑定时必须与 CAS 物化路径逐项一致。 */
+  readonly resolvedModelPaths?: readonly string[]
+  /** 指定版本部件登记；给出时机械投影按稳定 componentId 编译。 */
+  readonly componentRegistry?: CadComponentRegistry
+  /** 登记 componentId 到标号的独立分配；与指定登记版本一同用于关联 callout。 */
+  readonly numerals?: readonly PdirNumeralAssignment[]
+  /** 同一来源链上的登记、映射与解析快照引用；一并进入 PDIR 文档来源。 */
+  readonly additionalSources?: readonly SourceContentRef[]
+  /** 仅来源绑定路径传入的逐 callout 锚点候选；用于 FreeCAD 逐视图选择。 */
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
 }
 
 /** 准备阶段的结果；不写盘、不审批。 */
@@ -187,6 +216,16 @@ export type PreparedPdirFigure = {
   readonly semanticDigest: string
   readonly missing: readonly MissingEvidenceObject[]
   readonly issues: readonly PdirIssue[]
+  /** 来源完整性；未绑定来源为 `not_assessed`，核验成功为 `verified`。 */
+  readonly sourceIntegrity: CadSourceIntegrity
+  /** 来源清单声明的证据水平；未绑定来源时省略。 */
+  readonly evidenceLevel?: CadSourceEvidenceLevel
+  /** 规范化后的不可变来源清单引用；未绑定来源时省略。 */
+  readonly cadSourceRef?: CadJsonSourceRef
+  /** 作者派生状态清单引用；未绑定状态时省略。 */
+  readonly cadStateRef?: CadJsonSourceRef
+  /** 作者选择的派生状态类别；未绑定状态时省略。 */
+  readonly cadStateType?: CadStateType
 }
 
 /**
@@ -242,19 +281,32 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
   const typeId = canonicalTypeId(input.typeId)
   const panelSuffix = assertPanelSuffix(input.panelSuffix)
   const figureId = pdirFigureId(input.figureNumber, panelSuffix)
+  if (input.verifiedCadState !== undefined && input.verifiedCadSource === undefined) {
+    throw new PatentToolError('invalid_tool_input', 'CAD 派生状态必须与父 CAD 来源一同使用', { tool: 'build_pdir_figure_artifact' })
+  }
+  if (input.verifiedCadState !== undefined && input.verifiedCadSource !== undefined
+    && canonicalJson(input.verifiedCadState.manifest.parentBundle) !== canonicalJson(input.verifiedCadSource.bundleRef)) {
+    throw new PatentToolError('file_conflict', 'CAD 派生状态的父来源与当前来源版本不一致', { tool: 'build_pdir_figure_artifact' })
+  }
+  const figureInput = input.verifiedCadState === undefined
+    ? input.figureInput
+    : bindCadStateFigureInput(input.figureInput, input.verifiedCadState)
   let pdir: PdirSemantic
   try {
     pdir = compilePdir({
       caseId: input.caseId,
       applicationType: input.applicationType ?? 'invention',
+      ...(input.componentRegistry === undefined ? {} : { componentRegistry: input.componentRegistry }),
+      ...(input.numerals === undefined ? {} : { numerals: input.numerals }),
       figures: [{
         figureId,
         figureNumber: input.figureNumber,
         typeId,
-        input: input.figureInput,
+        input: figureInput,
+        ...(input.verifiedCadState === undefined ? {} : { cadStateBound: true }),
       }],
     })
-    const content = input.figureContent ?? deriveFigureContent(typeId, input.figureInput)
+    const content = input.figureContent ?? deriveFigureContent(typeId, figureInput)
     pdir = {
       ...pdir,
       // 单图编译只产出一张刚命名的图。
@@ -274,7 +326,39 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       specification: input.specification.text,
       sourceRef: input.specification.sourceRef,
     })
-  const withSources = mergeModelSources(supplied.pdir, input.modelSources)
+  if (input.verifiedCadSource !== undefined && (input.modelSources?.length ?? 0) > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      '同一请求不能同时给出已验证 CAD 来源与外部模型来源摘要',
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  const withSources = input.verifiedCadSource === undefined
+    ? mergeModelSources(supplied.pdir, input.modelSources)
+    : input.verifiedCadState === undefined
+      ? mergeCadSourceIntoPdir(supplied.pdir, figureId, input.verifiedCadSource, input.additionalSources)
+      : mergeCadStateIntoPdir(supplied.pdir, figureId, input.verifiedCadSource, input.verifiedCadState, input.additionalSources)
+  if (input.verifiedCadState !== undefined) {
+    resolveCadStateProjection(
+      input.verifiedCadState,
+      figureInput,
+      'build_pdir_figure_artifact',
+      input.resolvedModelPaths,
+    )
+  } else if (input.verifiedCadSource !== undefined) {
+    resolveCadSourceProjection(
+      input.verifiedCadSource,
+      figureInput,
+      'build_pdir_figure_artifact',
+      input.resolvedModelPaths,
+    )
+  }
+  const bundleRef = input.verifiedCadSource?.bundleRef
+  const cadSourceRef: CadJsonSourceRef | undefined = bundleRef === undefined
+    ? undefined
+    : bundleRef.mediaType === 'application/json'
+      ? { ref: bundleRef.ref, sha256: bundleRef.sha256, mediaType: 'application/json' }
+      : (() => { throw new PatentToolError('invalid_tool_input', 'CAD 来源清单引用必须是 application/json', { tool: 'build_pdir_figure_artifact' }) })()
   return {
     pdir: withSources,
     figureId,
@@ -282,6 +366,16 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     semanticDigest: caseSemanticDigest(withSources),
     missing: supplied.missing,
     issues: supplied.issues,
+    sourceIntegrity: input.verifiedCadSource === undefined ? 'not_assessed' : 'verified',
+    ...(input.verifiedCadSource === undefined || cadSourceRef === undefined
+      ? {}
+      : { evidenceLevel: input.verifiedCadSource.evidenceLevel, cadSourceRef }),
+    ...(input.verifiedCadState === undefined
+      ? {}
+      : {
+        cadStateRef: input.verifiedCadState.ref,
+        cadStateType: input.verifiedCadState.manifest.stateType,
+      }),
   }
 }
 
@@ -417,6 +511,16 @@ export type BuiltPdirFigureArtifact = {
   readonly renderCheck: RenderCheckReport
   /** 布局阶段不进入几何的诊断（如端子检查失败项）。 */
   readonly warnings: readonly string[]
+  /** 来源完整性；只说明清单与文件可核验，不代表整图检查通过。 */
+  readonly sourceIntegrity: CadSourceIntegrity
+  /** 来源清单声明的证据水平；未绑定来源时省略。 */
+  readonly evidenceLevel?: CadSourceEvidenceLevel
+  /** 规范化后的不可变来源清单引用；未绑定来源时省略。 */
+  readonly cadSourceRef?: CadJsonSourceRef
+  /** 作者派生状态清单引用；未绑定状态时省略。 */
+  readonly cadStateRef?: CadJsonSourceRef
+  /** 作者选择的派生状态类别；未绑定状态时省略。 */
+  readonly cadStateType?: CadStateType
 }
 
 /** 构建侧的只读/写入工具标识。 */
@@ -445,12 +549,27 @@ export async function buildPdirFigureArtifact(
   input: BuildPdirFigureArtifactInput,
 ): Promise<BuiltPdirFigureArtifact> {
   const panelSuffix = assertPanelSuffix(input.panelSuffix)
+  const projectionFigureInput = input.verifiedCadState === undefined
+    ? input.figureInput
+    : bindCadStateFigureInput(input.figureInput, input.verifiedCadState)
   const projectionSources = isProjectionDrawingType(canonicalTypeId(input.typeId))
-    ? await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
+    ? input.verifiedCadState !== undefined
+      ? resolveCadStateProjection(
+        input.verifiedCadState,
+        projectionFigureInput,
+        BUILD_TOOL,
+        input.resolvedModelPaths,
+      )
+      : input.verifiedCadSource === undefined
+        ? await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
+        : resolveCadSourceProjection(input.verifiedCadSource, input.figureInput, BUILD_TOOL, input.resolvedModelPaths)
     : { resolvedPaths: [], sources: [] }
   const prepared = preparePdirFigure({
     ...input,
-    ...(projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
+    figureInput: projectionFigureInput,
+    ...(input.verifiedCadSource !== undefined
+      ? { resolvedModelPaths: projectionSources.resolvedPaths }
+      : projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
   })
   const pointerPath = currentPointerPath(input.caseDir, input.figureNumber, panelSuffix)
   const basePointer = await readCurrentPointer(pointerPath, input.caseId, prepared.figureId)
@@ -508,6 +627,9 @@ export async function buildPdirFigureArtifact(
         style: effectiveStyle,
         ...(freecadDir === undefined ? {} : { freecadDir }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
+        ...(input.anchorCandidatesByCallout === undefined
+          ? {}
+          : { anchorCandidatesByCallout: input.anchorCandidatesByCallout }),
       },
     )
   } finally {
@@ -620,6 +742,11 @@ export async function buildPdirFigureArtifact(
       currentPointerPath: pointerPath,
       renderCheck,
       warnings: solverWarnings,
+      sourceIntegrity: prepared.sourceIntegrity,
+      ...(prepared.evidenceLevel === undefined ? {} : { evidenceLevel: prepared.evidenceLevel }),
+      ...(prepared.cadSourceRef === undefined ? {} : { cadSourceRef: prepared.cadSourceRef }),
+      ...(prepared.cadStateRef === undefined ? {} : { cadStateRef: prepared.cadStateRef }),
+      ...(prepared.cadStateType === undefined ? {} : { cadStateType: prepared.cadStateType }),
     }
   } finally {
     await rm(sources.stagedSvgPath, { force: true })
@@ -790,6 +917,8 @@ type SolvePdirOptions = {
   readonly freecadDir?: string
   /** 调用方取消信号。 */
   readonly signal?: AbortSignal
+  /** 仅来源绑定路径传入的逐 callout 候选。 */
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
 }
 
 /**
@@ -824,6 +953,9 @@ async function solvePdirGeometry(
         style: options.style,
         render: solver.render,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.anchorCandidatesByCallout === undefined
+          ? {}
+          : { anchorCandidatesByCallout: options.anchorCandidatesByCallout }),
       })
       return { geometry: solved.geometry, warnings: solved.warnings }
     }

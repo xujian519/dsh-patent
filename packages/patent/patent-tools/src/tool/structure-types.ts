@@ -308,6 +308,10 @@ export type StructureCenterlineInput = {
 
 /** 工具输入（与 schema 一致）。 */
 export type GenerateStructureFigureInput = {
+  /** 可选不可变 `cad_source_bundle@<sha256>`；给出时只投影 CAS 中已核验的导出模型。 */
+  cad_source_ref?: string
+  /** 可选来源清单完整 SHA-256；给出时须与 cad_source_ref 尾摘要一致。 */
+  cad_source_sha256?: string
   /** 模型文件路径，或其目录（批量：目录内每个受支持模型生成一图，图号自 base 递增）；与 `model_paths` 二选一。 */
   model_path?: string
   /** 装配体：多个模型文件一起投影成一张图（每个文件一个零件，件号可各自声明归属）；与 `model_path` 二选一。 */
@@ -507,6 +511,17 @@ export const STRUCTURE_FIGURE_OUTPUT_SCHEMA = {
     indexed: { type: 'boolean', required: true },
     /** 完成复核的落版 SVG 与完整哈希（文字转路径之前）；未完成复核的视图不出现。 */
     checkedSvgs: CHECKED_SVGS_SCHEMA,
+    /** 来源完整性；只说明清单与模型字节可核验，不代表整图检查通过。 */
+    sourceIntegrity: {
+      type: 'string',
+      required: true,
+      enum: ['verified', 'not_assessed', 'failed'],
+    },
+    /** 来源清单声明的证据水平；未传 cad_source_ref 时省略。 */
+    evidenceLevel: {
+      type: 'string',
+      enum: ['authored', 'export-only', 'reference-only'],
+    },
     /** `export_dxf` 为 true 时的 DXF 绝对路径。未请求时省略。 */
     dxfPaths: { type: 'array', items: { type: 'string' }, description: 'export_dxf 为 true 时每个视图的 DXF 绝对路径；未请求时省略' },
   },

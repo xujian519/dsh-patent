@@ -25,6 +25,9 @@ import { PatentToolError } from '../../error.ts'
 import { readManagedCadResource } from '@deepseek-ai/dsh-patent-case-tools'
 import { createLegacyCadByteStore } from './cad-binary-cas.ts'
 
+/** CAD JSON 资源引用；媒体类型固定为 `application/json`。 */
+export type CadJsonSourceRef = SourceContentRef & { readonly mediaType: 'application/json' }
+
 /** 已由宿主重新读取并核对摘要的 CAD 来源。 */
 export type VerifiedCadSource = {
   readonly bundle: CadSourceBundle

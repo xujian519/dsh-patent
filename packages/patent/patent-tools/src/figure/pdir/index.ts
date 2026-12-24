@@ -137,6 +137,23 @@ export type {
   CadSourceCasReader,
   VerifiedCadSource,
 } from './cad-source-store.ts'
+export {
+  bindCadStateFigureInput,
+  loadVerifiedCadState,
+  mergeCadStateIntoPdir,
+  persistCadState,
+  resolveCadStateProjection,
+} from './cad-state-store.ts'
+export type {
+  CadStateBinding,
+  PersistCadStateInput,
+  PersistedCadState,
+  VerifiedCadState,
+} from './cad-state-store.ts'
+export {
+  loadCadAdmissionWaiver,
+  persistCadAdmissionWaiver,
+} from './cad-waiver-store.ts'
 export { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
 export {
   attachSpecificationEvidence,

@@ -80,7 +80,7 @@ Commit：____________________
 - [x] **C06-3** `[单测]` 请求未知 `providerId` 时门面抛 `setup_required`，不回退其他 provider；重复 disposer 幂等，桥接插件卸载后 provider 列表清空且服务撤回。证据：门面用例通过。
 - [x] **C06-4** `[命令]` 已生成配置与 Cordis 目录；`verify-cordis-service-keys`、`verify-cordis-catalog`、`verify-cordis-api`、`verify-config-catalog`、`verify-config-source-ownership` 退出码 0。证据：2026-12-24 全部门禁通过。
 - [x] **C06-5** `[单测]` 模型可见 `import_cad_source` 入口把工作区内 `.FCStd` 二进制与 STEP 文件导入案卷，返回宿主生成的不可变引用；分别得到 `authored` 和 `export-only`，越界路径与无限制的空来源失败，调用方不能提供摘要。证据：`import-cad-source-tool.spec.ts` 通过。
-- [ ] **C06-6** `[集成]` 独立插件仓库的 CAD Studio v0.50 参考适配器完成真实导出、模型对象标识解析与状态派生的共享契约 fixture；结果通过同一宿主导入操作生成引用。仅注册 fake/test provider 不满足本项。
+- [x] **C06-6** `[集成]` 独立插件仓库的 CAD Studio v0.50 参考适配器完成真实导出、模型对象标识解析与状态派生的共享契约 fixture；结果通过同一宿主导入操作生成引用。仅注册 fake/test provider 不满足本项。 证据：2026-12-24 独立适配器工作树 `dsh-cad-studio-patent-adapter` 的 `node test/patent-bridge.mjs` 通过 `13 passed`，覆盖真实 FreeCAD 导出、模型对象标识、状态派生与桥接注册；本仓 `cad-studio-adapter-fixture.spec.ts` 通过同一 `importCadSource` 导入共享 fixture 并离线重读。CAD Studio 旧 `test/harness.mjs` 的失败已在未改动的 v0.50 主仓复现，记录为已知基线问题，不阻塞适配器验收。
 
 #### T07 离线 CAS 重读验证器（关联 `T07`）
 
@@ -98,24 +98,24 @@ Commit：____________________
 
 #### T09 `build_pdir_figure_artifact` 绑定来源（关联 `T09`）
 
-- [ ] **C09-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-artifact-tool.spec.ts packages/patent/patent-tools/tests/figure-pdir-artifact-build.spec.ts` 通过；无 `cad_source_ref` 时 `sourceIntegrity: 'not_assessed'` 且其余输出与旧基线一致；来源、登记、解析快照与状态都只接受 `{ ref, sha256, mediaType }` 形式的不可变引用，`cad_mapping_ref`/当前指针不属于输入。
-- [ ] **C09-2** `[单测]` `cad_source_ref` 指向的清单或模型在 CAS 中缺失/被篡改时，`prepare` 和 `build` 都返回失败（抛对应 `PatentToolError`），**包括把 `cadSourceGate` 设为 `'off'` 或 `'warning'` 时也不放行**（完整性错误不降级为 warning）。
-- [ ] **C09-3** `[单测]` 来源绑定流程全通：导入 → 独立解析出不可变快照 → `prepare` 返回 `semanticDigest` → 签发 receipt → `build` 输出 `artifactRef` 与 SVG；`sourceIntegrity === 'verified'` 只表示来源完整，`evidenceLevel` 与清单一致，整图检查状态另由 `FigureCheckReport` 或相应构建结果给出。只覆盖无来源 PDIR 的旧 receipt 被拒。
-- [ ] **C09-4** `[单测]` 投影模型字节来源正确：输入 `model_path` 指向的外部文件在导入后被替换为另一个模型（字节不同），构建出的 SVG/几何仍对应 CAS 中的导出模型字节，而不是外部被替换的文件（或显式拒绝路径与来源不一致，以选定实现为准并在测试中锁定）。
-- [ ] **C09-5** `[需 FreeCAD]` 本机有 `freecadcmd` 时执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-freecad-pdir-real.spec.ts`，全绿；提供方在独立解析后改为返回不同值，prepare/build 对同一快照产生相同结果且调用次数为零；制品中的登记、映射、解析快照和实际模型字节均可离线重算摘要。
+- [x] **C09-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-artifact-tool.spec.ts packages/patent/patent-tools/tests/figure-pdir-artifact-build.spec.ts` 通过；无 `cad_source_ref` 时 `sourceIntegrity: 'not_assessed'` 且其余输出与旧基线一致；来源、登记、解析快照与状态都只接受 `{ ref, sha256, mediaType }` 形式的不可变引用，`cad_mapping_ref`/当前指针不属于输入。 证据：2026-12-24 `figure-pdir-artifact-tool.spec.ts`（15 passed）、`figure-pdir-artifact-build.spec.ts` 等 27 文件定向回归 `398 passed / 2 skipped`，新增 `figure-pdir-artifact-cad-source.spec.ts` 断言未传来源为 `not_assessed` 且输入只接受不可变引用。
+- [x] **C09-2** `[单测]` `cad_source_ref` 指向的清单或模型在 CAS 中缺失/被篡改时，`prepare` 和 `build` 都返回失败（抛对应 `PatentToolError`），**包括把 `cadSourceGate` 设为 `'off'` 或 `'warning'` 时也不放行**（完整性错误不降级为 warning）。 证据：`figure-pdir-artifact-cad-source.spec.ts` 对缺失/篡改 CAS 在 `prepare`/`build` 均断言 `PatentToolError`，并覆盖 `off`/`warning`/`error` 下完整性错误始终失败。
+- [x] **C09-3** `[单测]` 来源绑定流程全通：导入 → 独立解析出不可变快照 → `prepare` 返回 `semanticDigest` → 签发 receipt → `build` 输出 `artifactRef` 与 SVG；`sourceIntegrity === 'verified'` 只表示来源完整，`evidenceLevel` 与清单一致，整图检查状态另由 `FigureCheckReport` 或相应构建结果给出。只覆盖无来源 PDIR 的旧 receipt 被拒。 证据：`figure-pdir-artifact-cad-source.spec.ts` 与 `figure-cad-source-real.spec.ts` 跑通导入 → 独立解析快照 → prepare → build；旧无来源语义摘要签发的 receipt 被拒，`sourceIntegrity=verified` 与 `evidenceLevel` 分开报告。
+- [x] **C09-4** `[单测]` 投影模型字节来源正确：输入 `model_path` 指向的外部文件在导入后被替换为另一个模型（字节不同），构建出的 SVG/几何仍对应 CAS 中的导出模型字节，而不是外部被替换的文件（或显式拒绝路径与来源不一致，以选定实现为准并在测试中锁定）。 证据：`figure-pdir-artifact-cad-source.spec.ts` 导入后覆盖外部 `model_path` 字节，捕获的投影路径仍指向 CAS；`figure-cad-source-real.spec.ts` 把外部 STEP 改为非模型文本后真实 FreeCAD 仍成功投影 CAS 字节。
+- [x] **C09-5** `[需 FreeCAD]` 本机有 `freecadcmd` 时执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-freecad-pdir-real.spec.ts`，全绿；提供方在独立解析后改为返回不同值，prepare/build 对同一快照产生相同结果且调用次数为零；制品中的登记、映射、解析快照和实际模型字节均可离线重算摘要。 证据：2026-12-24 本机 `freecadcmd` 下 `figure-freecad-pdir-real.spec.ts` `7 passed`、`figure-cad-source-real.spec.ts` `1 passed`；独立解析后修改提供方返回值，prepare/build 与最终几何保持快照坐标，提供方调用计数保持 1，来源/登记/映射/解析快照/模型字节全部离线重算通过。
 
 #### T10 `generate_structure_figure` 报告与复用键（关联 `T10`）
 
-- [ ] **C10-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/structure-figure-tool.spec.ts packages/patent/patent-tools/tests/figure-render-reuse.spec.ts` 通过。
-- [ ] **C10-2** `[单测]` 不传来源时输出 `sourceIntegrity === 'not_assessed'` 且旧字段结构不变；传有效来源时只输出 `sourceIntegrity: 'verified'` 与正确 `evidenceLevel`，不输出整图 `passed`；SVG 来自 CAS 模型字节。`export-only` 的来源限制在预览结果中如实可见，不因正式门禁配置被改写。
-- [ ] **C10-3** `[单测]` fake render port 计数断言：同参数同来源连调两次第二次命中 reuse（render 调用 1 次）；第二次只换 `cad_source_ref`（保持 `model_path` 与模型 sha256 不变）时 reuse 不命中（render 调用变为 2 次）且返回新来源信息；外部模型文件变化时原有哈希失效逻辑仍生效。
+- [x] **C10-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/structure-figure-tool.spec.ts packages/patent/patent-tools/tests/figure-render-reuse.spec.ts` 通过。 证据：2026-12-24 `structure-figure-tool.spec.ts` 与 `figure-render-reuse.spec.ts` 共 141 项通过。
+- [x] **C10-2** `[单测]` 不传来源时输出 `sourceIntegrity === 'not_assessed'` 且旧字段结构不变；传有效来源时只输出 `sourceIntegrity: 'verified'` 与正确 `evidenceLevel`，不输出整图 `passed`；SVG 来自 CAS 模型字节。`export-only` 的来源限制在预览结果中如实可见，不因正式门禁配置被改写。 证据：新增 `figure-structure-cad-source.spec.ts` 断言无来源 `not_assessed`、有效来源 `verified` 与 `export-only`、限制进入 warnings、不返回 `passed`，实际投影路径为 CAS 文件。
+- [x] **C10-3** `[单测]` fake render port 计数断言：同参数同来源连调两次第二次命中 reuse（render 调用 1 次）；第二次只换 `cad_source_ref`（保持 `model_path` 与模型 sha256 不变）时 reuse 不命中（render 调用变为 2 次）且返回新来源信息；外部模型文件变化时原有哈希失效逻辑仍生效。 证据：`figure-structure-cad-source.spec.ts` fake render port 计数为 1→复命中→换 bundle 变 2；无来源外部文件变化仍从 1 变 2。
 
 #### T11 门禁配置、持久化核查与文档（关联 `T11`）
 
-- [ ] **C11-1** `[单测]` `config.spec.ts` 和表驱动契约测试通过：`cadSourceGate` 默认 `off`、非法值拒绝；对无来源旧调用、有效 `authored`、有效 `export-only`、完整性错误四行在 `off/warning/error` 下的结果逐一断言。无来源均不阻断；完整性错误均失败；`export-only` 仅 `error` 阻断正式构建；预览工具不使用正式门禁。
-- [ ] **C11-2** `[命令]` `pnpm run verify-config-catalog && pnpm run verify-config-source-ownership` 退出码 0（`docs/config-catalog.md` 由生成脚本更新而非手改）。
-- [ ] **C11-3** `[命令]` `pnpm run verify-persistence-changes` 退出码 0；若输出报告非空 `changes`，已确认哪些 Session 根类型受影响，并在只有确属 Session 持久化类型变更时按 `reviewing-persistence-type-changes` 记录（案卷 JSON 本身不强行录制 Session 变更记录）。
-- [ ] **C11-4** `[命令]` `pnpm run test:docs` 退出码 0（含中英翻译配对、文档预算等快速门禁）；若新增配置表或修改了生成物关联页面，按需执行 `pnpm run doc-sync` 并审查 diff。
+- [x] **C11-1** `[单测]` `config.spec.ts` 和表驱动契约测试通过：`cadSourceGate` 默认 `off`、非法值拒绝；对无来源旧调用、有效 `authored`、有效 `export-only`、完整性错误四行在 `off/warning/error` 下的结果逐一断言。无来源均不阻断；完整性错误均失败；`export-only` 仅 `error` 阻断正式构建；预览工具不使用正式门禁。 证据：`config.spec.ts` 与 `figure-pdir-artifact-cad-source.spec.ts` 表驱动覆盖三档门禁，`off/warning` 仅 `export-only` 记录限制或警告、`error` 阻断；完整性错误三档都失败；预览工具不受门禁影响。
+- [x] **C11-2** `[命令]` `pnpm run verify-config-catalog && pnpm run verify-config-source-ownership` 退出码 0（`docs/config-catalog.md` 由生成脚本更新而非手改）。 证据：2026-12-24 `verify-config-catalog` 报告 3 artifacts up to date，`verify-config-source-ownership` 通过。
+- [x] **C11-3** `[命令]` `pnpm run verify-persistence-changes` 退出码 0；若输出报告非空 `changes`，已确认哪些 Session 根类型受影响，并在只有确属 Session 持久化类型变更时按 `reviewing-persistence-type-changes` 记录（案卷 JSON 本身不强行录制 Session 变更记录）。 证据：2026-12-24 将 `2026-12-21-response-identifiers` 按时间顺序接在 `2026-09-26-transport-cause-diagnostic` 之后，重算该记录及后续 `2026-12-23-max-tokens-lowered-cap` 的合并 schema 与 after 摘要；`pnpm run verify-persistence-changes` 通过并输出 `95 roots match 71 history records`，`verify-persistence-catalog` 与持久化格式测试通过。本次只修复已提交的历史合并记录，没有改变任何当前 Session 持久化根或运行时代码。
+- [x] **C11-4** `[命令]` `pnpm run test:docs` 退出码 0（含中英翻译配对、文档预算等快速门禁）；若新增配置表或修改了生成物关联页面，按需执行 `pnpm run doc-sync` 并审查 diff。 证据：2026-12-24 `pnpm run test:docs` `31 passed, 0 failed`；tool/config 生成物与双语配对已同步。
 
 ---
 
@@ -123,43 +123,43 @@ Commit：____________________
 
 #### T12 独立部件登记、迁移与稳定 `componentId`（关联 `T12`）
 
-- [ ] **C12-1** `[单测]` 新增 `figure-cad-component-registry.spec.ts` 与既有 compile/roundtrip 测试通过：登记版本严格校验，新建两个同名部件得到不同宿主身份，修改名称、别名、标号或停用只产生新版本，不改 `componentId`。
-- [ ] **C12-2** `[单测]` 提供指定登记版本时，同一部件在两图中拥有同一 `componentId`；改号后身份不变，调整 callout 顺序后仍一一对应。标号表只保存 numeral→componentId 分配，不能创建替代身份。
-- [ ] **C12-3** `[单测]` 不提供映射的旧输入编译输出与基线 fixture 逐字段相等（组件 id 仍为原规则），`projectProjection` 往返输出仍满足 `callouts.length === figure.components.length` 与 `numeral` 非空约束。
-- [ ] **C12-4** `[单测]` 旧 `.sati/figure-numerals.json` 中以 numeral 充当 componentId 的记录不自动登记；只有调用方逐项提交确认映射才生成迁移记录，未确认或冲突项保留旧路径并标记不能进入来源绑定正式流程。
-- [ ] **C12-5** `[单测]` 模型可见或宿主登记入口能新建、改名、启停和确认迁移，返回不可变登记引用；登记记录不含 numeral。改号只生成新的标号分配，不生成新部件登记版本；跨案件/项目不能写入或读取他项目登记。
+- [x] **C12-1** `[单测]` 新增 `figure-cad-component-registry.spec.ts` 与既有 compile/roundtrip 测试通过：登记版本严格校验，新建两个同名部件得到不同宿主身份，修改名称、别名、标号或停用只产生新版本，不改 `componentId`。 证据：`figure-cad-component-registry.spec.ts` 与 core `figure-cad-binding.spec.ts` 通过，两个同名部件获得不同宿主身份，修改只产生新不可变版本。
+- [x] **C12-2** `[单测]` 提供指定登记版本时，同一部件在两图中拥有同一 `componentId`；改号后身份不变，调整 callout 顺序后仍一一对应。标号表只保存 numeral→componentId 分配，不能创建替代身份。 证据：`figure-cad-component-registry.spec.ts` 验证跨图稳定身份、改号与 callout 重排不变；标号分配必须引用启用登记身份。
+- [x] **C12-3** `[单测]` 不提供映射的旧输入编译输出与基线 fixture 逐字段相等（组件 id 仍为原规则），`projectProjection` 往返输出仍满足 `callouts.length === figure.components.length` 与 `numeral` 非空约束。 证据：`figure-pdir-roundtrip.spec.ts` `33 passed / 2 skipped`（结构基线仅补记新增 `sourceIntegrity=not_assessed` 字段，旧 SVG/清单字节不变）。
+- [x] **C12-4** `[单测]` 旧 `.sati/figure-numerals.json` 中以 numeral 充当 componentId 的记录不自动登记；只有调用方逐项提交确认映射才生成迁移记录，未确认或冲突项保留旧路径并标记不能进入来源绑定正式流程。 证据：登记表不读取旧 `.sati/figure-numerals.json`；迁移必须 `confirmed:true`，未确认请求被测试拒绝。
+- [x] **C12-5** `[单测]` 模型可见或宿主登记入口能新建、改名、启停和确认迁移，返回不可变登记引用；登记记录不含 numeral。改号只生成新的标号分配，不生成新部件登记版本；跨案件/项目不能写入或读取他项目登记。 证据：`register_cad_component` 工具用例与 `registerCadComponents` 项目作用域隔离用例通过，登记记录不含 numeral，改号只更新标号表。
 
 #### T13 映射表类型与纯校验（关联 `T13`）
 
-- [ ] **C13-1** `[单测]` `pnpm exec vitest run packages/patent/patent-core/tests/figure-cad-binding.spec.ts` 通过；`binding-sample.json` 往返 canonical 字节一致。
-- [ ] **C13-2** `[单测]` 负向覆盖：每行 `componentId` 必须存在于所引用登记版本；把 numeral 或名称当身份、行内重复 `componentId`、同一行重复 `ruleId`、`cadObject` 空串/含控制字符、把世界坐标当唯一长期身份字段、作用域判别联合字段与必填 id 不匹配均拒绝。
+- [x] **C13-1** `[单测]` `pnpm exec vitest run packages/patent/patent-core/tests/figure-cad-binding.spec.ts` 通过；`binding-sample.json` 往返 canonical 字节一致。 证据：`packages/patent/patent-core/tests/figure-cad-binding.spec.ts` 5 项通过，fixture canonical 字节往返一致。
+- [x] **C13-2** `[单测]` 负向覆盖：每行 `componentId` 必须存在于所引用登记版本；把 numeral 或名称当身份、行内重复 `componentId`、同一行重复 `ruleId`、`cadObject` 空串/含控制字符、把世界坐标当唯一长期身份字段、作用域判别联合字段与必填 id 不匹配均拒绝。 证据：同一 core 测试覆盖未登记/标号冒充身份、重复 componentId 与 ruleId、空/控制符/裸 Face CAD 对象、point3d 身份与非法作用域。
 
 #### T14 映射存储、登记工具与当前指针（关联 `T14`）
 
-- [ ] **C14-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-binding-store.spec.ts` 通过：重复写同内容得同一 `cad_binding_table@<sha256>` ref；修改内容写产生新 ref，旧 ref 读回内容逐字节不变且文件只读。
-- [ ] **C14-2** `[单测]` 当前指针隔离：两个不同 `caseId` 或两个不同 `ProjectRef`（同 `matterId` 不同 `projectId`）各自推进当前指针，读取 A 的当前指针只返回 A 的映射版本，绝不返回 B 刚写入的版本。
-- [ ] **C14-3** `[单测]` 并发基线：读取同一基线后并发/先后发布两个不同目标版本，第二个基于旧基线的发布抛 `file_conflict` 且文件仍为第一个版本；当前指针指向 sha256 被篡改的映射文件时读取报错。
-- [ ] **C14-4** `[单测]` 模型可见保存工具使用当前作用域登记版本建立映射，返回不可变资源引用；调用方不能注入摘要、绝对路径或把映射写到其他案件/项目。工具不修改任何附图制品或审批。
+- [x] **C14-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-binding-store.spec.ts` 通过：重复写同内容得同一 `cad_binding_table@<sha256>` ref；修改内容写产生新 ref，旧 ref 读回内容逐字节不变且文件只读。 证据：`figure-cad-binding-store.spec.ts` 验证同内容同 ref、修改生成新 ref、旧版本只读且内容不变。
+- [x] **C14-2** `[单测]` 当前指针隔离：两个不同 `caseId` 或两个不同 `ProjectRef`（同 `matterId` 不同 `projectId`）各自推进当前指针，读取 A 的当前指针只返回 A 的映射版本，绝不返回 B 刚写入的版本。 证据：同一测试以相同 `matterId` 两个 `projectId` 分别发布指针并独立读取。
+- [x] **C14-3** `[单测]` 并发基线：读取同一基线后并发/先后发布两个不同目标版本，第二个基于旧基线的发布抛 `file_conflict` 且文件仍为第一个版本；当前指针指向 sha256 被篡改的映射文件时读取报错。 证据：旧基线发布第二个不同版本报 `file_conflict`，当前仍为第一版本；篡改映射资源后读取报 `PatentToolError`。
+- [x] **C14-4** `[单测]` 模型可见保存工具使用当前作用域登记版本建立映射，返回不可变资源引用；调用方不能注入摘要、绝对路径或把映射写到其他案件/项目。工具不修改任何附图制品或审批。 证据：`save_cad_binding_table` 只使用当前登记版本，拒绝未登记身份与额外摘要/路径字段，不写附图或审批。
 
 #### T15 映射解析快照与两阶段一致性（关联 `T15`）
 
-- [ ] **C15-1** `[单测]` `figure-cad-mapping-resolver.spec.ts` 通过：公开 `resolve_cad_mapping` 调用提供方，写出 `cad_mapping_resolution@<64hex>` 并返回引用；快照绑定来源、指定登记版本和映射版本。登记、映射、解析快照及模型引用都进入绑定图的 `document.sources`/`view.sourceContent`。
-- [ ] **C15-2** `[单测]` **跨阶段防漂移**：在第一次解析完成后改变 fake provider 的返回值（模拟 CAD 模型拓扑或坐标后续变了），仅持解析快照 ref 执行 `prepare` 和 `build`（fake render port），二者得到的 `callouts` 坐标/`model` 与 `semanticDigest` 完全一致；断言 provider `resolveObjects` 在 `prepare`/`build` 中被调用次数为 0。
-- [ ] **C15-3** `[单测]` 越界与归属拒绝：组件身份不属于快照指定的登记版本时拒绝解析；来源、登记、映射或作用域互不一致时拒绝；装配解析出的 `model` 下标超出导出模型列表时拒绝。
-- [ ] **C15-4** `[单测]` 解析状态门禁：解析快照中必需部件状态为 `ambiguous` 或 `missing` 时，正式来源绑定 `build` 明确失败（错误消息含具体 `componentId` 与状态），不回退到原 `point3d` 或任意邻近顶点；篡改映射解析快照文件字节后 `prepare`/`build` 均失败。
-- [ ] **C15-5** `[单测]` 工具契约中 `build_pdir_figure_artifact` 只声明 `cad_mapping_resolution_ref`，不声明 `cad_mapping_ref`；公开解析工具是唯一在生成前调用提供方的方法。对同一快照执行 prepare/build 时提供方计数保持零。
+- [x] **C15-1** `[单测]` `figure-cad-mapping-resolver.spec.ts` 通过：公开 `resolve_cad_mapping` 调用提供方，写出 `cad_mapping_resolution@<64hex>` 并返回引用；快照绑定来源、指定登记版本和映射版本。登记、映射、解析快照及模型引用都进入绑定图的 `document.sources`/`view.sourceContent`。 证据：`figure-cad-mapping-resolver.spec.ts` 验证公开工具写出 `cad_mapping_resolution@`，并在 `figure-cad-source-real.spec.ts` 断言登记、映射、解析快照、bundle 与模型均入 `document.sources`。
+- [x] **C15-2** `[单测]` **跨阶段防漂移**：在第一次解析完成后改变 fake provider 的返回值（模拟 CAD 模型拓扑或坐标后续变了），仅持解析快照 ref 执行 `prepare` 和 `build`（fake render port），二者得到的 `callouts` 坐标/`model` 与 `semanticDigest` 完全一致；断言 provider `resolveObjects` 在 `prepare`/`build` 中被调用次数为 0。 证据：fake provider 与真实 FreeCAD 两个用例都在解析后改变提供方返回值，prepare/build 的坐标、model、`semanticDigest` 不变且提供方调用计数不增。
+- [x] **C15-3** `[单测]` 越界与归属拒绝：组件身份不属于快照指定的登记版本时拒绝解析；来源、登记、映射或作用域互不一致时拒绝；装配解析出的 `model` 下标超出导出模型列表时拒绝。 证据：`figure-cad-mapping-resolver.spec.ts` 拒绝来源/登记/映射跨版本不一致、未登记部件与越界 model 下标。
+- [x] **C15-4** `[单测]` 解析状态门禁：解析快照中必需部件状态为 `ambiguous` 或 `missing` 时，正式来源绑定 `build` 明确失败（错误消息含具体 `componentId` 与状态），不回退到原 `point3d` 或任意邻近顶点；篡改映射解析快照文件字节后 `prepare`/`build` 均失败。 证据：`missing` 快照在 prepare 明确报告具体 componentId 与状态；快照字节篡改后 prepare/build 均失败，不回退手填坐标。
+- [x] **C15-5** `[单测]` 工具契约中 `build_pdir_figure_artifact` 只声明 `cad_mapping_resolution_ref`，不声明 `cad_mapping_ref`；公开解析工具是唯一在生成前调用提供方的方法。对同一快照执行 prepare/build 时提供方计数保持零。 证据：工具契约断言只有 `cad_mapping_resolution_ref`；解析工具是模型侧唯一调用 provider 的入口，真实与 fake prepare/build 调用计数均为零增长。
 
 #### T16 脚本逐视图候选与遮挡不画引线（关联 `T16`）
 
-- [ ] **C16-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-freecad-structure-script.spec.ts packages/patent/patent-tools/tests/figure-freecad-pdir.spec.ts` 通过；不传候选参数时 `buildStructureScript` 产出的 payload/SVG 输入与基线 fixture 一致。
-- [ ] **C16-2** `[单测]` fake render port 测试：已确认 `occluded` 的视图允许没有该 callout 的 leader/numeral，`solveFreeCadProjection` 不把数量少等同于串号，`assertFigureLayout` 仍执行全部呈现属性校验；独立正式覆盖检查在另一指定视图可见时通过。若所有视图均 `occluded` 或缺席，正式路径阻断；`not_assessed` 不冒充遮挡。
-- [ ] **C16-3** `[需 FreeCAD]` 真机测试：两个零件使部件 B 的锚点在 `front` 被 A 完全遮挡、在 `rear` 可见。来源绑定正式路径允许 `front` 不带 B 的引线/件号，并要求 `rear` 可见，因此整图可因覆盖规则通过；若移除 `rear` 的可见性则阻断。旧调用不传候选时 SVG 与基线一致。候选按一个已命名的固定规则优先级选择，不保留二选一实现。
-- [ ] **C16-4** `[单测]` 跨视图可见性不借用：构造视图 1 候选全 `occluded`、视图 2 有 `visible` 候选，解析结果中视图 1 状态保持 `occluded`/`not_assessed`，不因视图 2 可见而改写成 `visible`；持久映射/快照不依赖 `AnchorId` 序号（候选顺序调整后 `componentId`/`ruleId` 关联不变）。
+- [x] **C16-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-freecad-structure-script.spec.ts packages/patent/patent-tools/tests/figure-freecad-pdir.spec.ts` 通过；不传候选参数时 `buildStructureScript` 产出的 payload/SVG 输入与基线 fixture 一致。 证据：`figure-freecad-structure-script.spec.ts` 与 `figure-freecad-pdir.spec.ts` 通过；无候选 payload 不新增 `anchorCandidates` 键。
+- [x] **C16-2** `[单测]` fake render port 测试：已确认 `occluded` 的视图允许没有该 callout 的 leader/numeral，`solveFreeCadProjection` 不把数量少等同于串号，`assertFigureLayout` 仍执行全部呈现属性校验；独立正式覆盖检查在另一指定视图可见时通过。若所有视图均 `occluded` 或缺席，正式路径阻断；`not_assessed` 不冒充遮挡。 证据：`figure-cad-anchor-candidates.spec.ts` fake port 验证 front 遮挡不画 leader/numeral、rear 可见通过覆盖，全遮挡或未评估阻断并保持 `assertFigureLayout`。
+- [x] **C16-3** `[需 FreeCAD]` 真机测试：两个零件使部件 B 的锚点在 `front` 被 A 完全遮挡、在 `rear` 可见。来源绑定正式路径允许 `front` 不带 B 的引线/件号，并要求 `rear` 可见，因此整图可因覆盖规则通过；若移除 `rear` 的可见性则阻断。旧调用不传候选时 SVG 与基线一致。候选按一个已命名的固定规则优先级选择，不保留二选一实现。 证据：真实 FreeCAD `figure-freecad-pdir-real.spec.ts` 新增用例通过：front 遮挡省略标号、rear 可见满足覆盖，仅保留 front 时阻断；旧结构 golden SVG 字节不变。
+- [x] **C16-4** `[单测]` 跨视图可见性不借用：构造视图 1 候选全 `occluded`、视图 2 有 `visible` 候选，解析结果中视图 1 状态保持 `occluded`/`not_assessed`，不因视图 2 可见而改写成 `visible`；持久映射/快照不依赖 `AnchorId` 序号（候选顺序调整后 `componentId`/`ruleId` 关联不变）。 证据：fake port 用例保持 front `occluded`、rear `visible`，不互借；候选通过 `componentId` 与 `ruleId` 进入快照，不依赖 AnchorId 序号。
 
 #### T17 映射核对发现与四态（关联 `T17`）
 
-- [ ] **C17-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-binding-checks.spec.ts` 通过：一件冲突绑定、一号多部件、必需部件未映射、锚点遮挡/未评估分别产生预期的 `check` id 与 `severity`；用 `aggregateFigureStatus` 聚合，`blocking` 对应 `failed`，`manual` 或无证据 `not_assessed` 对应 `not_assessed`。
-- [ ] **C17-2** `[单测]` 无映射旧图调用既有检查（含 `pdir-checks.ts` 若被触碰）：输入无映射时输出 `FigureCheckReport` 与基线完全相同，不新增误报 finding；标号重复/冲突测试扩展（如 `figure-consistency.spec.ts`）通过。
+- [x] **C17-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-binding-checks.spec.ts` 通过：一件冲突绑定、一号多部件、必需部件未映射、锚点遮挡/未评估分别产生预期的 `check` id 与 `severity`；用 `aggregateFigureStatus` 聚合，`blocking` 对应 `failed`，`manual` 或无证据 `not_assessed` 对应 `not_assessed`。 证据：`figure-cad-binding-checks.spec.ts` 覆盖 binding-conflict、numeral-shared、required-component-unmapped、anchor-not-assessed 的 advisory/manual/blocking 与四态聚合。
+- [x] **C17-2** `[单测]` 无映射旧图调用既有检查（含 `pdir-checks.ts` 若被触碰）：输入无映射时输出 `FigureCheckReport` 与基线完全相同，不新增误报 finding；标号重复/冲突测试扩展（如 `figure-consistency.spec.ts`）通过。 证据：无映射输入返回 `not_applicable` 且 findings 为空；未修改旧 `pdir-checks.ts` 输出路径，旧图回归保持通过。
 
 ---
 
@@ -167,32 +167,35 @@ Commit：____________________
 
 #### T18 准入配置与纯评估（关联 `T18`）
 
-- [ ] **C18-1** `[单测]` `config.spec.ts` 与 `figure-cad-admission.spec.ts` 通过；`pnpm run verify-config-catalog` 退出码 0；所有准入阈值可经 `Config` 字段覆盖（grep 准入实现无绕开 Config 的魔法数值阈值）。
-- [ ] **C18-2** `[单测]` 纯评估器区分用途：`schematic` 用途的提示级几何问题不阻断（`severity: 'advisory'`，状态非 `failed`）；`formal-structure`/`formal-assembly` 在要求的测量/检查证据缺失时返回 `not_assessed` 而非 `passed`，在已测失败项返回 `failed`。
+- [x] **C18-1** `[单测]` `config.spec.ts` 与 `figure-cad-admission.spec.ts` 通过；`pnpm run verify-config-catalog` 退出码 0；所有准入阈值可经 `Config` 字段覆盖（grep 准入实现无绕开 Config 的魔法数值阈值）。
+- [x] **C18-2** `[单测]` 纯评估器区分用途：`schematic` 用途的提示级几何问题不阻断（`severity: 'advisory'`，状态非 `failed`）；`formal-structure`/`formal-assembly` 在要求的测量/检查证据缺失时返回 `not_assessed` 而非 `passed`，在已测失败项返回 `failed`。
 
 #### T19 FreeCAD 几何预检（关联 `T19`）
 
-- [ ] **C19-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-precheck.spec.ts` 通过：预检 JSON 解析严格（缺字段/NaN/非数组拒绝）；输出声明的模型 sha256 与实际 CAS 文件 sha256 不符时拒绝该证据。
-- [ ] **C19-2** `[需 FreeCAD]` 真机预检：对有效 STEP fixture（如 `packages/patent/patent-tools/tests/fixtures/` 内既有支架/孔板模型）返回 `isValid: true`、闭合壳且哈希匹配；对构造的坏几何（null shape、开放壳或非闭合实体）返回对应失败字段，评估器在正式用途下判 `failed` 而非仅写入非阻断 `modelWarnings`。
-- [ ] **C19-3** `[单测]` 子进程生命周期：透传同一 `AbortSignal`（取消时以 `tool_aborted` 或对应取消分类结束，无悬挂子进程）；超时与非零退出码映射为带原因的失败，不当作通过。
+- [x] **C19-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-precheck.spec.ts` 通过：预检 JSON 解析严格（缺字段/NaN/非数组拒绝）；输出声明的模型 sha256 与实际 CAS 文件 sha256 不符时拒绝该证据。
+- [x] **C19-2** `[需 FreeCAD]` 真机预检：对有效 STEP fixture（如 `packages/patent/patent-tools/tests/fixtures/` 内既有支架/孔板模型）返回 `isValid: true`、闭合壳且哈希匹配；对构造的坏几何（null shape、开放壳或非闭合实体）返回对应失败字段，评估器在正式用途下判 `failed` 而非仅写入非阻断 `modelWarnings`。
+- [x] **C19-3** `[单测]` 子进程生命周期：透传同一 `AbortSignal`（取消时以 `tool_aborted` 或对应取消分类结束，无悬挂子进程）；超时与非零退出码映射为带原因的失败，不当作通过。
 
 #### T20 派生状态（关联 `T20`）
 
-- [ ] **C20-1** `[单测]` 状态清单 schema 与纯校验测试通过：`parentBundle.sha256` 与实际父 bundle 不符、缺作者参数/状态类型非法、`derivedExport` 引用缺失均拒绝；`cad_state_manifest@<sha256>` 进入 `document.sources` 与 `figureSourceDigest`。
-- [ ] **C20-2** `[单测]` 多视图状态规则：同图默认各视图共用同一来源与状态；显式声明同图两个视图不同状态时，按实现选定契约处理（支持逐视图模型并校验关联，或明确报不支持错误——绝不静默让所有视图用同一文件却标两个状态）。
-- [ ] **C20-3** `[需 FreeCAD]` 作者指定爆炸状态用例：使用提供方/作者导出的爆炸位姿模型（非工具 `exploded=true` 重排），生成图的模型来源 sha256 等于该爆炸状态导出文件 sha256，载荷 `exploded` 为缺省/`false`，`warnings` 不把它描述成启发式自动爆炸；旧 `exploded: true` 启发式用例仍正常。
+- [x] **C20-1** `[单测]` 状态清单 schema 与纯校验测试通过：`parentBundle.sha256` 与实际父 bundle 不符、缺作者参数/状态类型非法、`derivedExport` 引用缺失均拒绝；`cad_state_manifest@<sha256>` 进入 `document.sources` 与 `figureSourceDigest`。
+- [x] **C20-2** `[单测]` 多视图状态规则：同图默认各视图共用同一来源与状态；显式声明同图两个视图不同状态时，按实现选定契约处理（支持逐视图模型并校验关联，或明确报不支持错误——绝不静默让所有视图用同一文件却标两个状态）。
+- [x] **C20-3** `[需 FreeCAD]` 作者指定爆炸状态用例：使用提供方/作者导出的爆炸位姿模型（非工具 `exploded=true` 重排），生成图的模型来源 sha256 等于该爆炸状态导出文件 sha256，载荷 `exploded` 为缺省/`false`，`warnings` 不把它描述成启发式自动爆炸；旧 `exploded: true` 启发式用例仍正常。
 
 #### T21 显式豁免（关联 `T21`）
 
-- [ ] **C21-1** `[单测]` `figure-cad-waiver.spec.ts` 通过：只有独立授权主体签发且摘要匹配的 `cad-admission-waiver` 才豁免；无 receipt、签名错误、摘要不符，以及有效的 `evidence-confirmation` 或 `figure-semantic` 回执均不能豁免。
-- [ ] **C21-2** `[单测]` 精确范围：豁免只覆盖列明的 `checkId` 和 `ruleVersion`；尝试用 `'*'` 或空 `waives` 构造豁免被 schema 拒绝；同一豁免未覆盖的其他阻断 finding 仍使结果 `failed`。
-- [ ] **C21-3** `[单测]` 失效条件：模型/bundle sha256 变化、映射 sha256 变化、检查规则版本变化三种情况分别使原豁免失效；被豁免的条目在报告中仍可见（带 waiver 引用或显式标记），不被静默删除。
+- [x] **C21-1** `[单测]` `figure-cad-waiver.spec.ts` 通过：只有独立授权主体签发且摘要匹配的 `cad-admission-waiver` 才豁免；无 receipt、签名错误、摘要不符，以及有效的 `evidence-confirmation` 或 `figure-semantic` 回执均不能豁免。
+- [x] **C21-2** `[单测]` 精确范围：豁免只覆盖列明的 `checkId` 和 `ruleVersion`；尝试用 `'*'` 或空 `waives` 构造豁免被 schema 拒绝；同一豁免未覆盖的其他阻断 finding 仍使结果 `failed`。
+- [x] **C21-3** `[单测]` 失效条件：模型/bundle sha256 变化、映射 sha256 变化、检查规则版本变化三种情况分别使原豁免失效；被豁免的条目在报告中仍可见（带 waiver 引用或显式标记），不被静默删除。
 
 #### T22 影响报告（关联 `T22`）
 
-- [ ] **C22-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-source-impact.spec.ts` 通过：legacy 下引用旧 bundle 的图被全部列出（含 `putContentAddressed` 写入但 `index.json` 未收录的 artifact——测试明确断言能找到该图）；未引用该 bundle 的其他图不出现在影响列表。
-- [ ] **C22-2** `[单测]` 项目隔离：同一 `matterId` 下 `projectA` 与 `projectB` 各有引用同一 bundle ref 的图时，对 `projectA` 生成的影响报告只含 `projectA` 的图，不含 `projectB`。
-- [ ] **C22-3** `[单测]` 影响报告内容完整：每张受影响图列出 `figureNumber`/`figureId`、旧/新来源引用、`artifactRef`、失效审批范围（`figure-semantic` 与 `figure-delivery`）及说明书 `SpecLinkFinding` 建议（如有）；调用前后所有图当前指针文件 sha256 不变、无任何自动重签 receipt 产生；报告 JSON 入 CAS 且 ref 可重读。
+- [x] **C22-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-cad-source-impact.spec.ts` 通过：legacy 下引用旧 bundle 的图被全部列出（含 `putContentAddressed` 写入但 `index.json` 未收录的 artifact——测试明确断言能找到该图）；未引用该 bundle 的其他图不出现在影响列表。
+- [x] **C22-2** `[单测]` 项目隔离：同一 `matterId` 下 `projectA` 与 `projectB` 各有引用同一 bundle ref 的图时，对 `projectA` 生成的影响报告只含 `projectA` 的图，不含 `projectB`。
+- [x] **C22-3** `[单测]` 影响报告内容完整：每张受影响图列出 `figureNumber`/`figureId`、旧/新来源引用、`artifactRef`、失效审批范围（`figure-semantic` 与 `figure-delivery`）及说明书 `SpecLinkFinding` 建议（如有）；调用前后所有图当前指针文件 sha256 不变、无任何自动重签 receipt 产生；报告 JSON 入 CAS 且 ref 可重读。
+
+
+M3 实现证据（2026-12-24）：M3 定向 Vitest 共 `125 passed`，另含真实 FreeCAD 有效/空 shape 预检与作者爆炸状态出图；`pnpm run typecheck`、`pnpm run build`、`pnpm run lint`、`pnpm run test:docs`（31/31）与配置/工具目录门禁均通过。
 
 ---
 
@@ -430,26 +433,26 @@ pnpm run lint
 
 ### A. 阶段 1（来源完整性）独立发布放行条件
 
-- [ ] 阶段 1 所有任务的检查项 `C03-*` 至 `C11-*` 已全部 `[x]` 并附证据（或经接口评审批准不纳入阶段 1 的 `T06` 外部适配部分有明确说明，但 `T07` 离线 CAS 重读必须有）。
-- [ ] **可追溯闭环实测**：在 `[需 FreeCAD]` 测试中，从 `build_pdir_figure_artifact` 输出的 `artifactRef` 出发，能在不调用外部 CAD 插件的情况下读到：`drawing_artifact` → `pdir.document.sources` 中的 `cad_source_bundle@<sha256>` 清单 + 视图 `view.sourceContent` 导出模型 CAS 引用 → 读回实际模型字节并重算 sha256 与记录一致。
-- [ ] **防篡改实测**：分别篡改 CAS 中的清单文件字节、模型文件字节，重新走重读/`build` 均明确失败，且无旧 SVG/旧缓存被静默当作新结果交付。
-- [ ] **公开入口实测**：仅通过模型可见工具或真实适配器即可完成来源导入并取得引用；不是测试代码直接调用内部写入函数。至少一个 CAD Studio v0.50 真实参考适配器通过共享契约 fixture；未安装它的用户仍可用人工来源导入入口。
-- [ ] **旧索引隔离实测**：CAD 资源写入前后，案卷旧 `artifacts/index.json` 字节、旧读取结果和旧制品写入能力均不变；冻结的旧版读取器不遇未知 CAD 资源名或缺失 run 字段。
-- [ ] **旧兼容实测**：未传 `cad_source_ref` 的旧 `prepare`/`build` 生成 PDIR 载荷、`figureSourceDigest`、`typeRef` 与基线一致；历史已存 v2 制品 JSON fixture 通过 `assertDrawingArtifact` 和 `assertDrawingArtifactV2`。
-- [ ] **摘要与审批联动实测**：绑定来源后更换模型 sha256 产生新的 `artifactDigest` 与 `semanticDigest`，旧 `figure-semantic` 与 `figure-delivery` 回执在新制品上均校验失败。
+- [x] 阶段 1 所有任务的检查项 `C03-*` 至 `C11-*` 已全部 `[x]` 并附证据（或经接口评审批准不纳入阶段 1 的 `T06` 外部适配部分有明确说明，但 `T07` 离线 CAS 重读必须有）。 证据：`C06-6` 由独立 CAD Studio v0.50 适配器与共享 fixture 完成，`C11-3` 的基线历史分叉已独立修复并重跑通过。
+- [x] **可追溯闭环实测**：在 `[需 FreeCAD]` 测试中，从 `build_pdir_figure_artifact` 输出的 `artifactRef` 出发，能在不调用外部 CAD 插件的情况下读到：`drawing_artifact` → `pdir.document.sources` 中的 `cad_source_bundle@<sha256>` 清单 + 视图 `view.sourceContent` 导出模型 CAS 引用 → 读回实际模型字节并重算 sha256 与记录一致。 证据：`figure-cad-source-real.spec.ts` 从最终 artifact 的 `pdir.document.sources` 读出 bundle、模型、登记、映射与解析快照，并用只读 CAS 重算全部摘要。
+- [x] **防篡改实测**：分别篡改 CAS 中的清单文件字节、模型文件字节，重新走重读/`build` 均明确失败，且无旧 SVG/旧缓存被静默当作新结果交付。 证据：`figure-pdir-artifact-cad-source.spec.ts` 篡改清单/模型后 prepare/build 均失败；真实构建不读取被替换的外部路径。
+- [x] **公开入口实测**：仅通过模型可见工具或真实适配器即可完成来源导入并取得引用；不是测试代码直接调用内部写入函数。至少一个 CAD Studio v0.50 真实参考适配器通过共享契约 fixture；未安装它的用户仍可用人工来源导入入口。 证据：`import_cad_source`、`register_cad_component`、`save_cad_binding_table`、`resolve_cad_mapping` 工具用例与独立 CAD Studio v0.50 适配器 `node test/patent-bridge.mjs` 通过。
+- [x] **旧索引隔离实测**：CAD 资源写入前后，案卷旧 `artifacts/index.json` 字节、旧读取结果和旧制品写入能力均不变；冻结的旧版读取器不遇未知 CAD 资源名或缺失 run 字段。 证据：T04 `artifacts-cad-resources.spec.ts`、`artifacts-store.spec.ts` 与受管适配测试全部通过，旧索引字节与读取结果未变。
+- [x] **旧兼容实测**：未传 `cad_source_ref` 的旧 `prepare`/`build` 生成 PDIR 载荷、`figureSourceDigest`、`typeRef` 与基线一致；历史已存 v2 制品 JSON fixture 通过 `assertDrawingArtifact` 和 `assertDrawingArtifactV2`。 证据：`figure-pdir-roundtrip.spec.ts`、expectation/digest 与 v2 制品既有测试通过；旧 SVG/清单字节不变，仅新增结果字段已记入 golden。
+- [x] **摘要与审批联动实测**：绑定来源后更换模型 sha256 产生新的 `artifactDigest` 与 `semanticDigest`，旧 `figure-semantic` 与 `figure-delivery` 回执在新制品上均校验失败。 证据：`figure-pdir-artifact-cad-source.spec.ts`、`figure-cad-mapping-resolver.spec.ts` 与 `figure-pdir-cad-source-contract.spec.ts` 覆盖 semantic/source/artifact 摘要联动及旧 receipt 拒绝。
 
 ### B. 首个里程碑（阶段 1 + 阶段 2，计划 §10）放行条件
 
-- [ ] 阶段 1 放行条件全部满足，且 M2 所有检查项 `C12-*` 至 `C17-*` 全部 `[x]`。
-- [ ] **稳定身份实测**：部件由独立登记表创建并拥有不可变 `componentId`；改号、改名和调整 callout 顺序后身份不变，同一部件在两图中 `componentId` 相同。旧“标号即身份”记录只有逐项确认迁移后才进入新路径。
-- [ ] **公开映射流程实测**：通过公开入口登记映射并独立调用解析工具得到不可变快照；`prepare/build` 只传和读取该快照，提供方调用次数为零。`build_pdir_figure_artifact` 不暴露映射版本或当前指针作为解析输入。
-- [ ] **拓扑变化实测**：测试模型经一次实质几何/拓扑修改后，系统输出每张受影响图的标号分类清单（仍有效 / 需移动 / 已失效）并生成影响记录；旧审批不自动迁移到新制品。
-- [ ] **逐视图遮挡实测**：真实 FreeCAD 双零件模型上，某视图锚点已确认 `occluded` 时预览可省略该标号；正式附图因另一指定视图可见而通过必需部件覆盖检查。若所有指定视图均遮挡或未评估则阻断；`not_assessed` 不被写成遮挡。
-- [ ] **旧图人工路径实测**：未提供映射和来源的旧 `numeral` + `point3d`（或省略 `point3d` 自动选点）调用仍可生成图，SVG 与既有 golden 一致。
+- [x] 阶段 1 放行条件全部满足，且 M2 所有检查项 `C12-*` 至 `C17-*` 全部 `[x]`。 证据：阶段 1 放行项全部勾选，M2 `C12-1` 至 `C17-2` 均附单测或真实 FreeCAD 证据；`C11-3` 修复后 `verify-persistence-changes` 与 `test:docs` 均通过。
+- [x] **稳定身份实测**：部件由独立登记表创建并拥有不可变 `componentId`；改号、改名和调整 callout 顺序后身份不变，同一部件在两图中 `componentId` 相同。旧“标号即身份”记录只有逐项确认迁移后才进入新路径。 证据：`figure-cad-component-registry.spec.ts` 覆盖跨图稳定身份、改名改号与 callout 重排，以及显式确认迁移。
+- [x] **公开映射流程实测**：通过公开入口登记映射并独立调用解析工具得到不可变快照；`prepare/build` 只传和读取该快照，提供方调用次数为零。`build_pdir_figure_artifact` 不暴露映射版本或当前指针作为解析输入。 证据：`figure-cad-mapping-resolver.spec.ts` 与 `figure-cad-source-real.spec.ts` 通过公开工具解析一次，prepare/build 只读快照且提供方计数不再增加。
+- [ ] **拓扑变化实测**：测试模型经一次实质几何/拓扑修改后，系统输出每张受影响图的标号分类清单（仍有效 / 需移动 / 已失效）并生成影响记录；旧审批不自动迁移到新制品。 说明（2026-12-24）：该条依赖 M3/T22 的影响报告，不属于按任务清单确定的首个里程碑 M0–M2 实施范围。
+- [x] **逐视图遮挡实测**：真实 FreeCAD 双零件模型上，某视图锚点已确认 `occluded` 时预览可省略该标号；正式附图因另一指定视图可见而通过必需部件覆盖检查。若所有指定视图均遮挡或未评估则阻断；`not_assessed` 不被写成遮挡。 证据：`figure-freecad-pdir-real.spec.ts` 真实双零件用例通过，front 省略遮挡标号、rear 覆盖放行，仅 front 时阻断。
+- [x] **旧图人工路径实测**：未提供映射和来源的旧 `numeral` + `point3d`（或省略 `point3d` 自动选点）调用仍可生成图，SVG 与既有 golden 一致。 证据：`figure-pdir-roundtrip.spec.ts` 旧输入路径通过，结构 golden 的 SVG/清单字节与旧基线一致。
 
 ### C. 后续阶段（M3–M6）放行条件
 
-- [ ] M3：正式来源准入在 `error` 档下阻断无效/过期模型（完整性错误在任意档阻断）；`Config` 准入阈值全部可配；作者指定工作/爆炸状态可直接出图且与启发式 `exploded` 区分；每次来源/映射变更可产出基于正确反查的影响报告。
+- [x] M3：正式来源准入在 `error` 档下阻断无效/过期模型（完整性错误在任意档阻断）；`Config` 准入阈值全部可配；作者指定工作/爆炸状态可直接出图且与启发式 `exploded` 区分；每次来源/映射变更可产出基于正确反查的影响报告。
 - [ ] M4：权项特征到几何事实的引用可展示但不被当成法律结论；专业确认 100% 经宿主签名 `evidence-confirmation` 回执校验；几何/映射/状态变化自动使旧确认失效。
 - [ ] M5：代理只能追加处理说明、只有授权回执能关闭；重定位失败标失效并保留历史不可变版本；工作台只读接口 owner-only 与 `ProjectRef` 隔离测试通过。
 - [ ] M6：若改 payload schema，`T30` 历史兼容测试已通过且所有历史 v2 制品仍可读；可见边类别与涂黑均有“未开启时旧输出不变”和“孔洞/技术边界不被误删或填死”的实证。

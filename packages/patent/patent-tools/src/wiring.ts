@@ -85,7 +85,10 @@ import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-re
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
 import { createPreviewPatentFigureTool } from './tool/preview-patent-figure.ts'
 import { createImportCadSourceTool } from './tool/import-cad-source.ts'
-import { createPatentCadSourceFacade } from './figure/cad-source-service.ts'
+import { createRegisterCadComponentTool } from './tool/register-cad-component.ts'
+import { createSaveCadBindingTableTool } from './tool/save-cad-binding-table.ts'
+import { createResolveCadMappingTool } from './tool/resolve-cad-mapping.ts'
+import { createPatentCadSourceFacade, type PatentCadSources } from './figure/cad-source-service.ts'
 import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
 import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
@@ -766,11 +769,24 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
  * registration order is unchanged.
  * @param wiring - services and paths resolved by {@link registerPatentTools}.
  */
-function registerFigureTools(wiring: PatentToolWiring): void {
+function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentCadSources): void {
   if (wiring.config.cadSourcesEnabled === true) {
     wiring.ctx.tools.register(createImportCadSourceTool(
       wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot },
     ))
+    wiring.ctx.tools.register(createRegisterCadComponentTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+    }))
+    wiring.ctx.tools.register(createSaveCadBindingTableTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+    }))
+    wiring.ctx.tools.register(createResolveCadMappingTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+      getFacade: () => cadSourceFacade,
+    }))
   }
   wiring.ctx.tools.register(createAnalyzePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
@@ -1009,6 +1025,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     fontFiles: resolveFigureFontFiles(wiring.config.figureFontFiles),
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
     deployment: figureDeploymentCapability(wiring),
+    subprocess: subprocessOf,
     renderLayout: renderVizLayout,
     renderStructure: structureRender,
     mechanicalStructureEnabled: wiring.config.mechanicalStructureEnabled === true,
@@ -1226,7 +1243,8 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   }
   registerKnowledgeTools(wiring)
   registerWorkflowTools(wiring)
-  registerFigureTools(wiring)
+  const cadSourceFacade = config.cadSourcesEnabled === true ? createPatentCadSourceFacade() : undefined
+  registerFigureTools(wiring, cadSourceFacade)
   registerFilingTools(wiring)
   const providerOptions = figureCapabilityProviderOptions(config)
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
@@ -1234,9 +1252,8 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   if (config.provideFigureCapabilities) {
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
   }
-  if (config.cadSourcesEnabled === true) {
-    const facade = createPatentCadSourceFacade()
-    ctx.effect(() => ctx.provide('patentCadSources', facade), 'patent-tools: CAD source facade')
+  if (cadSourceFacade !== undefined) {
+    ctx.effect(() => ctx.provide('patentCadSources', cadSourceFacade), 'patent-tools: CAD source facade')
   }
   ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))

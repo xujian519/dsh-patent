@@ -11,11 +11,17 @@
  */
 
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
-import type { ApprovalReceiptVerifier, CaseId } from '@deepseek-ai/dsh-patent-core'
+import { canonicalJson, lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import type {
+  ApprovalReceiptVerifier,
+  CadExportFormat,
+  CadSourceEvidenceLevel,
+  CaseId,
+  SourceContentRef,
+} from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../error.ts'
 import type { Config } from '../config.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
@@ -30,6 +36,7 @@ import type { DotEngine } from '../figure/dot-builder.ts'
 import {
   assertPanelSuffix,
   buildPdirFigureArtifact,
+  type CadSourceIntegrity,
   isProjectionDrawingType,
   pdirFigureStem,
   pdirSolverReadiness,
@@ -38,8 +45,42 @@ import {
   resolveFigureInputType,
   specificationSourceRef,
 } from '../figure/pdir/artifact-build.ts'
-import { resolveProjectionModelSources } from '../figure/pdir/projection-sources.ts'
-import type { StructureRenderPort } from '../figure/freecad-renderer.ts'
+import {
+  resolveCadSourceProjection,
+  resolveProjectionModelSources,
+} from '../figure/pdir/projection-sources.ts'
+import {
+  loadLegacyVerifiedCadSource,
+  normalizeImmutableCadRef,
+} from '../figure/pdir/cad-source-binding.ts'
+import type { CadJsonSourceRef, VerifiedCadSource } from '../figure/pdir/cad-source-store.ts'
+import {
+  bindCadStateFigureInput,
+  loadVerifiedCadState,
+  resolveCadStateProjection,
+  type VerifiedCadState,
+} from '../figure/pdir/cad-state-store.ts'
+import { evaluateCadSourceGate } from '../figure/pdir/cad-source-gate.ts'
+import { loadCadComponentRegistry } from '../figure/pdir/cad-component-registry-store.ts'
+import { loadCadBindingTable } from '../figure/pdir/cad-binding-store.ts'
+import {
+  applyCadMappingResolution,
+  loadCadMappingResolution,
+} from '../figure/pdir/cad-mapping-resolver.ts'
+import { checkCadBindings } from '../figure/cad-binding-checks.ts'
+import {
+  DEFAULT_FREECAD_RENDER_TIMEOUT_MS,
+  type StructureRenderPort,
+} from '../figure/freecad-renderer.ts'
+import type { SubprocessSpawner } from '../figure/subprocess-render.ts'
+import {
+  cadAdmissionDisposition,
+  evaluateCadAdmission,
+  resolveCadAdmissionConfig,
+  type CadAdmissionReport,
+} from '../figure/cad-admission.ts'
+import { precheckCadModels, type CadPrecheckModel } from '../figure/cad-precheck.ts'
+import { createLegacyCadByteStore } from '../figure/pdir/cad-binary-cas.ts'
 import {
   renderFigureCapabilityReport,
   reportFigureCapabilities,
@@ -74,6 +115,8 @@ export type BuildPdirFigureArtifactDeps = {
   readonly renderLayout?: (dot: string, engine: string) => Promise<string>
   /** FreeCAD 投影端口；结构线稿/装配图正式构建必需。 */
   readonly renderStructure?: StructureRenderPort
+  /** 当前 subprocess 服务；CAD 几何预检开启时使用。 */
+  readonly subprocess?: () => SubprocessSpawner | undefined
   /** 是否启用结构线稿正式构建（默认关闭；与装配图开关独立）。 */
   readonly mechanicalStructureEnabled?: boolean
   /** 是否启用装配图正式构建（默认关闭；与结构线稿开关独立）。 */
@@ -113,6 +156,14 @@ export type BuildPdirFigureArtifactToolInput = {
   readonly output_dir?: string
   /** 交付 SVG 文件名主干；缺省 `fig<图号>`。 */
   readonly filename?: string
+  /** 已导入的不可变 CAD 来源清单；给出时投影只读 CAS 模型字节。 */
+  readonly cad_source_ref?: SourceContentRef
+  /** 指定版本的部件登记引用。 */
+  readonly cad_component_registry_ref?: SourceContentRef
+  /** 独立解析产生的不可变映射解析快照。 */
+  readonly cad_mapping_resolution_ref?: SourceContentRef
+  /** 指定版本的派生状态清单引用。 */
+  readonly cad_state_ref?: SourceContentRef
 }
 
 /** 工具输出：prepare/build。 */
@@ -133,6 +184,24 @@ export type BuildPdirFigureArtifactToolOutput = {
   readonly geometryPath?: string
   /** 三层能力预检报告；在 prepare 阶段提前暴露可求解、可正式构建与可最终交付。 */
   readonly capabilities?: FigureCapabilityReport
+  /** 来源完整性结论；只说明清单与文件可核验，不代表整图检查通过。 */
+  readonly sourceIntegrity: CadSourceIntegrity
+  /** 来源清单声明的证据水平；未绑定来源时省略。 */
+  readonly evidenceLevel?: CadSourceEvidenceLevel
+  /** 规范化后的不可变来源清单引用；未绑定来源时省略。 */
+  readonly cadSourceRef?: CadJsonSourceRef
+  /** 规范化后的不可变部件登记引用；未使用登记时省略。 */
+  readonly cadComponentRegistryRef?: CadJsonSourceRef
+  /** 规范化后的不可变映射解析快照引用；未使用映射时省略。 */
+  readonly cadMappingResolutionRef?: CadJsonSourceRef
+  /** CAD 几何准入报告摘要；准入档位关闭或无来源时省略。 */
+  readonly cadAdmission?: {
+    readonly status: CadAdmissionReport['status']
+    readonly rulesVersion: number
+    readonly summary: string
+    readonly findings: { readonly check: string; readonly severity: string; readonly message: string }[]
+    readonly assessmentIssues: { readonly code: string; readonly check: string; readonly message: string }[]
+  }
 }
 
 /** 工具输出：capabilities。 */
@@ -187,6 +256,102 @@ function capabilitiesFor(
   })
 }
 
+type CadAdmissionAssessment = {
+  readonly report?: CadAdmissionReport
+  readonly blocked: boolean
+  readonly issues: readonly string[]
+}
+
+function admissionSummary(report: CadAdmissionReport): NonNullable<BuildPdirFigureArtifactToolOutput['cadAdmission']> {
+  return {
+    status: report.status,
+    rulesVersion: report.rulesVersion,
+    summary: report.summary,
+    findings: report.findings.map(finding => ({
+      check: finding.check,
+      severity: finding.severity,
+      message: finding.message,
+    })),
+    assessmentIssues: report.assessmentIssues.map(issue => ({
+      code: issue.code,
+      check: issue.check,
+      message: issue.message,
+    })),
+  }
+}
+
+function formatForMedia(mediaType: SourceContentRef['mediaType']): CadExportFormat {
+  if (mediaType === 'model/step') return 'STEP'
+  if (mediaType === 'model/iges') return 'IGES'
+  return 'BREP'
+}
+
+/**
+ * 在正式来源绑定路径运行配置启用的几何准入。预检失败在 warning 档保留为缺口，
+ * error 档向上拒绝；取消、缺失文件与摘要冲突在任何档位都直接失败。
+ */
+async function assessCadAdmission(input: {
+  readonly deps: BuildPdirFigureArtifactDeps
+  readonly caseDir: string
+  readonly typeId: string
+  readonly source: VerifiedCadSource | undefined
+  readonly state: VerifiedCadState | undefined
+}): Promise<CadAdmissionAssessment> {
+  const config = resolveCadAdmissionConfig(input.deps.config?.cadAdmission)
+  if (config.gate === 'off' || input.source === undefined || !isProjectionDrawingType(input.typeId)) {
+    return { blocked: false, issues: [] }
+  }
+  const models: CadPrecheckModel[] = input.state === undefined
+    ? input.source.bundle.exportFiles.map(file => ({ source: file.content, format: file.format }))
+    : [{ source: input.state.derivedExport, format: formatForMedia(input.state.derivedExport.mediaType) }]
+  let geometry: Awaited<ReturnType<typeof precheckCadModels>>['evidence'] = []
+  let precheckIssue: string | undefined
+  const subprocess = input.deps.subprocess?.()
+  if (subprocess === undefined) {
+    const message = 'CAD 几何准入无法执行：宿主未挂载 subprocess 服务，缺少 FreeCAD 预检证据'
+    if (config.gate === 'error') throw new PatentToolError('setup_required', message, { tool: 'build_pdir_figure_artifact' })
+    precheckIssue = message
+  } else {
+    try {
+      const checked = await precheckCadModels({
+        store: createLegacyCadByteStore(input.caseDir),
+        models,
+        outputDir: join(input.caseDir, 'figure-sources'),
+        subprocess,
+        ...(input.deps.config?.freecadExecutable === undefined
+          ? {}
+          : { executable: input.deps.config.freecadExecutable }),
+        timeoutMs: input.deps.config?.freecadRenderTimeoutMs ?? DEFAULT_FREECAD_RENDER_TIMEOUT_MS,
+      })
+      geometry = checked.evidence
+    } catch (error) {
+      if (!(error instanceof PatentToolError)) throw error
+      const integrityFailure = error.code === 'tool_aborted'
+        || error.code === 'file_conflict'
+        || error.code === 'file_not_found'
+      if (integrityFailure || config.gate === 'error') throw error
+      precheckIssue = `${error.message}（${error.code}）`
+    }
+  }
+  const report = evaluateCadAdmission({
+    purpose: input.typeId === 'mechanical.assembly' ? 'formal-assembly' : 'formal-structure',
+    source: input.source,
+    geometry,
+    config,
+  })
+  const disposition = cadAdmissionDisposition(report, config.gate)
+  const messages = [
+    ...(precheckIssue === undefined ? [] : [precheckIssue]),
+    ...report.findings.map(finding => `CAD 几何准入（${finding.severity}）：${finding.message}`),
+    ...report.assessmentIssues.map(issue => `CAD 几何准入未评估（${issue.code}）：${issue.message}`),
+  ]
+  return {
+    report,
+    blocked: disposition === 'blocked',
+    issues: disposition === 'accepted' ? [] : messages,
+  }
+}
+
 const DESCRIPTION = [
   '把 `generate_patent_figure` 写出的规范化输入编译成可正式交付的 PDIR v2 制品。',
   '',
@@ -197,7 +362,19 @@ const DESCRIPTION = [
   '正式构建要求每个对象都有可重读的说明书证据；缺证据时拒绝，不退化成交付影子制品。原始 DOT 与内置模板没有 PDIR 求解器，正式构建同样拒绝。交付前仍需 record_figure_review 的 figure-delivery 审批；本工具只产生 artifact，不签发交付凭证。',
   '',
   'panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 `figN<suffix>` 命名交付物与源文件，图 id 为 `fig-N<suffix>`；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。',
+  '',
+  '机械图的 cad_source_ref 使用 `{ ref, sha256, mediaType }` 不可变引用。prepare/build 只离线重读 CAS 清单与原始模型字节，不调用 CAD 提供方，也不读取已被替换的外部 model_path 字节；sourceIntegrity=verified 只表示来源核验完成，不代表几何或整图检查通过。',
 ].join('\n')
+
+const IMMUTABLE_CAD_REF_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ref: { type: 'string', required: true },
+    sha256: { type: 'string', required: true },
+    mediaType: { type: 'string', enum: ['application/json'], required: true },
+  },
+} as const
 
 const PARAMETERS = {
   action: {
@@ -248,6 +425,22 @@ const PARAMETERS = {
   filename: {
     type: 'string',
     description: '交付 SVG 文件名主干；缺省 fig<图号>',
+  },
+  cad_source_ref: {
+    ...IMMUTABLE_CAD_REF_SCHEMA,
+    description: '不可变 cad_source_bundle 引用；prepare/build 只离线重读 CAS 字节，不调用 CAD 提供方',
+  },
+  cad_component_registry_ref: {
+    ...IMMUTABLE_CAD_REF_SCHEMA,
+    description: '指定版本的不可变 cad_component_registry 引用',
+  },
+  cad_mapping_resolution_ref: {
+    ...IMMUTABLE_CAD_REF_SCHEMA,
+    description: '独立解析产生的不可变 cad_mapping_resolution 快照引用',
+  },
+  cad_state_ref: {
+    ...IMMUTABLE_CAD_REF_SCHEMA,
+    description: '指定版本的不可变 cad_state_manifest 引用',
   },
 } as const
 
@@ -495,6 +688,57 @@ export function createBuildPdirFigureArtifactTool(
               inputPath: { type: 'string' },
               geometryPath: { type: 'string' },
               capabilities: CAPABILITY_REPORT_SCHEMA,
+              sourceIntegrity: {
+                type: 'string',
+                enum: ['verified', 'not_assessed', 'failed'],
+                required: true,
+              },
+              evidenceLevel: {
+                type: 'string',
+                enum: ['authored', 'export-only', 'reference-only'],
+              },
+              cadSourceRef: IMMUTABLE_CAD_REF_SCHEMA,
+              cadComponentRegistryRef: IMMUTABLE_CAD_REF_SCHEMA,
+              cadMappingResolutionRef: IMMUTABLE_CAD_REF_SCHEMA,
+              cadAdmission: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  status: {
+                    type: 'string',
+                    required: true,
+                    enum: ['passed', 'failed', 'not_assessed', 'not_applicable'],
+                  },
+                  rulesVersion: { type: 'integer', required: true },
+                  summary: { type: 'string', required: true },
+                  findings: {
+                    type: 'array',
+                    required: true,
+                    items: {
+                      type: 'object',
+                      additionalProperties: false,
+                      properties: {
+                        check: { type: 'string', required: true },
+                        severity: { type: 'string', required: true },
+                        message: { type: 'string', required: true },
+                      },
+                    },
+                  },
+                  assessmentIssues: {
+                    type: 'array',
+                    required: true,
+                    items: {
+                      type: 'object',
+                      additionalProperties: false,
+                      properties: {
+                        code: { type: 'string', required: true },
+                        check: { type: 'string', required: true },
+                        message: { type: 'string', required: true },
+                      },
+                    },
+                  },
+                },
+              },
             },
           },
           {
@@ -522,6 +766,7 @@ export function createBuildPdirFigureArtifactTool(
             ...(value.svgPath === undefined ? [] : [`交付 SVG：${value.svgPath}`]),
             ...value.missingEvidence.map(item => `  - 缺证据：${item}`),
             ...value.issues.map(issue => `  - 提示：${issue}`),
+            ...(value.evidenceLevel === undefined ? [] : [`来源证据水平：${value.evidenceLevel}`]),
             ...(value.capabilities === undefined ? [] : [capabilitySummary(value.capabilities)]),
           ].join('\n'),
         }]
@@ -555,19 +800,119 @@ export function createBuildPdirFigureArtifactTool(
       }
       const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
+      const requestedSourceRef = args.cad_source_ref === undefined
+        ? undefined
+        : normalizeImmutableCadRef(args.cad_source_ref, 'cad_source_bundle', 'build_pdir_figure_artifact')
+      const requestedRegistryRef = args.cad_component_registry_ref === undefined
+        ? undefined
+        : normalizeImmutableCadRef(args.cad_component_registry_ref, 'cad_component_registry', 'build_pdir_figure_artifact')
+      const requestedResolutionRef = args.cad_mapping_resolution_ref === undefined
+        ? undefined
+        : normalizeImmutableCadRef(args.cad_mapping_resolution_ref, 'cad_mapping_resolution', 'build_pdir_figure_artifact')
+      const requestedStateRef = args.cad_state_ref === undefined
+        ? undefined
+        : normalizeImmutableCadRef(args.cad_state_ref, 'cad_state_manifest', 'build_pdir_figure_artifact')
+      const hasRequestedCadRef = requestedSourceRef !== undefined
+        || requestedRegistryRef !== undefined
+        || requestedResolutionRef !== undefined
+        || requestedStateRef !== undefined
+      if (hasRequestedCadRef && !isProjectionDrawingType(typeId)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'CAD 来源引用只适用于 mechanical.structure 或 mechanical.assembly',
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      if (requestedRegistryRef !== undefined && requestedResolutionRef === undefined) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'cad_component_registry_ref 必须与 cad_mapping_resolution_ref 一同使用；单独登记版本不能证明 callout 到部件的对应关系',
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      const hasCadBinding = requestedSourceRef !== undefined
+        || requestedRegistryRef !== undefined
+        || requestedResolutionRef !== undefined
+        || requestedStateRef !== undefined
+      const sourceCaseDir = !hasCadBinding
+        ? undefined
+        : resolveCase(args.case_id, deps.workRoot, cwd, deps.allowCasePath === true)
+      const cadScope = { scopeType: 'case' as const, caseId: args.case_id }
+      const loadedResolution = requestedResolutionRef === undefined || sourceCaseDir === undefined
+        ? undefined
+        : await loadCadMappingResolution(sourceCaseDir, cadScope, requestedResolutionRef)
+      const loadedState = requestedStateRef === undefined || sourceCaseDir === undefined
+        ? undefined
+        : await loadVerifiedCadState({ caseDir: sourceCaseDir, scope: cadScope, ref: requestedStateRef })
+      if (loadedState !== undefined && requestedSourceRef !== undefined
+        && canonicalJson(requestedSourceRef) !== canonicalJson(loadedState.manifest.parentBundle)) {
+        throw new PatentToolError('file_conflict', 'cad_source_ref 与派生状态清单绑定的父来源版本不一致', { tool: 'build_pdir_figure_artifact' })
+      }
+      if (loadedResolution !== undefined) {
+        if (requestedSourceRef !== undefined && canonicalJson(requestedSourceRef) !== canonicalJson(loadedResolution.resolution.bundle)) {
+          throw new PatentToolError('file_conflict', 'cad_source_ref 与映射解析快照绑定的来源版本不一致', { tool: 'build_pdir_figure_artifact' })
+        }
+        if (
+          requestedRegistryRef !== undefined
+          && canonicalJson(requestedRegistryRef) !== canonicalJson(loadedResolution.resolution.componentRegistry)
+        ) {
+          throw new PatentToolError('file_conflict', 'cad_component_registry_ref 与映射解析快照绑定的登记版本不一致', { tool: 'build_pdir_figure_artifact' })
+        }
+      }
+      const effectiveSourceRef = requestedSourceRef ?? loadedResolution?.resolution.bundle ?? loadedState?.manifest.parentBundle
+      const effectiveRegistryRef = requestedRegistryRef ?? loadedResolution?.resolution.componentRegistry
+      const verifiedCadSource = effectiveSourceRef === undefined || sourceCaseDir === undefined
+        ? undefined
+        : await loadLegacyVerifiedCadSource(sourceCaseDir, cadScope, effectiveSourceRef, 'build_pdir_figure_artifact')
+      const loadedRegistry = effectiveRegistryRef === undefined || sourceCaseDir === undefined
+        ? undefined
+        : await loadCadComponentRegistry(sourceCaseDir, cadScope, effectiveRegistryRef)
+      let loadedBinding: Awaited<ReturnType<typeof loadCadBindingTable>> | undefined
+      if (loadedResolution !== undefined && sourceCaseDir !== undefined) {
+        loadedBinding = await loadCadBindingTable(sourceCaseDir, cadScope, loadedResolution.resolution.bindingTable)
+        if (loadedRegistry === undefined || loadedBinding.registry.ref.ref !== loadedRegistry.ref.ref
+          || loadedBinding.table.componentRegistry.ref !== loadedRegistry.ref.ref) {
+          throw new PatentToolError('file_conflict', '映射解析快照、映射表与部件登记版本互不一致', { tool: 'build_pdir_figure_artifact' })
+        }
+      }
       // 投影图型在编译前解析部署默认并写进规范化输入：结果写入 PDIR 载荷随审批绑定，
       // 旧载荷缺 autoCenterlines 时求解器按 false 保持历史行为。
-      const resolvedFigureInput = isProjectionDrawingType(typeId) && figureInput['auto_centerlines'] === undefined
+      let resolvedFigureInput = isProjectionDrawingType(typeId) && figureInput['auto_centerlines'] === undefined
         ? {
           ...figureInput,
           auto_centerlines: deps.config?.structureFigureAutoCenterlines ?? true,
         }
         : figureInput
-      const figureNumber = figureNumberFromInput(figureInput)
-      const panelSuffix = panelSuffixFromInput(figureInput)
+      let anchorCandidatesByCallout: ReturnType<typeof applyCadMappingResolution>['anchorCandidatesByCallout'] | undefined
+      if (loadedResolution !== undefined && loadedRegistry !== undefined) {
+        const mapped = applyCadMappingResolution(
+          resolvedFigureInput,
+          loadedResolution.resolution,
+          loadedRegistry.registry,
+        )
+        resolvedFigureInput = mapped.figureInput
+        anchorCandidatesByCallout = mapped.anchorCandidatesByCallout
+      }
+      if (loadedState !== undefined) {
+        if (verifiedCadSource === undefined
+          || canonicalJson(loadedState.manifest.parentBundle) !== canonicalJson(verifiedCadSource.bundleRef)) {
+          throw new PatentToolError('file_conflict', '派生状态的父来源与离线核验的 CAD 来源不一致', { tool: 'build_pdir_figure_artifact' })
+        }
+        resolvedFigureInput = bindCadStateFigureInput(resolvedFigureInput, loadedState)
+      }
+      const compileNumerals = loadedResolution?.resolution.numerals
+      const additionalSources = loadedResolution === undefined || loadedBinding === undefined || loadedRegistry === undefined
+        ? []
+        : [loadedRegistry.ref, loadedBinding.ref, loadedResolution.ref]
+      const figureNumber = figureNumberFromInput(resolvedFigureInput)
+      const panelSuffix = panelSuffixFromInput(resolvedFigureInput)
       const capabilities = capabilitiesFor(typeId, deps)
       const projectionSources = isProjectionDrawingType(typeId)
-        ? await resolveProjectionModelSources(resolvedFigureInput, cwd, 'build_pdir_figure_artifact')
+        ? loadedState !== undefined
+          ? resolveCadStateProjection(loadedState, resolvedFigureInput, 'build_pdir_figure_artifact')
+          : verifiedCadSource === undefined
+            ? await resolveProjectionModelSources(resolvedFigureInput, cwd, 'build_pdir_figure_artifact')
+            : resolveCadSourceProjection(verifiedCadSource, resolvedFigureInput, 'build_pdir_figure_artifact')
         : { resolvedPaths: [], sources: [] }
       const specification = await readSpecification(args.specification, cwd)
       const caseStyleFile = args.case_style_file === undefined
@@ -585,11 +930,54 @@ export function createBuildPdirFigureArtifactTool(
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         ...(specification === undefined ? {} : { specification }),
-        ...(projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
+        ...(verifiedCadSource === undefined
+          ? projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }
+          : { verifiedCadSource, resolvedModelPaths: projectionSources.resolvedPaths }),
+        ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
+        ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
+        ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
+        ...(additionalSources.length === 0 ? {} : { additionalSources }),
+        ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
       })
       const missingEvidence = prepared.missing.map(item => item.label)
       const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
-      const issues = prepared.issues.map(issue => issue.message)
+      const cadBindingCheck = loadedResolution === undefined
+        ? undefined
+        : checkCadBindings({
+          figureNumber,
+          ...(loadedBinding === undefined ? {} : { table: loadedBinding.table }),
+          resolution: loadedResolution.resolution,
+          components: prepared.pdir.document.components.map(component => ({
+            componentId: String(component.id),
+            ...(component.numeral === undefined ? {} : { numeral: component.numeral }),
+            name: component.name,
+          })),
+          requiredComponentIds: prepared.pdir.figures
+            .find(figure => figure.id === prepared.figureId)?.components.map(String) ?? [],
+        })
+      const cadBindingIssues = cadBindingCheck?.findings.map(item =>
+        `CAD 映射核对（${item.check}/${item.severity}）：${item.message}`) ?? []
+      const blockingCadBindings = cadBindingCheck?.findings.filter(item => item.severity === 'blocking') ?? []
+      const cadAdmission = await assessCadAdmission({
+        deps,
+        caseDir: sourceCaseDir ?? cwd,
+        typeId,
+        source: verifiedCadSource,
+        state: loadedState,
+      })
+      const gateFindings = evaluateCadSourceGate({
+        gate: deps.config?.cadSourceGate ?? 'off',
+        sourceIntegrity: prepared.sourceIntegrity,
+        ...(prepared.evidenceLevel === undefined ? {} : { evidenceLevel: prepared.evidenceLevel }),
+        ...(verifiedCadSource === undefined ? {} : { limitations: verifiedCadSource.bundle.limitations }),
+      })
+      const blockingGate = gateFindings.filter(finding => finding.severity === 'blocking')
+      const issues = [
+        ...prepared.issues.map(issue => issue.message),
+        ...gateFindings.map(finding => finding.message),
+        ...cadBindingIssues,
+        ...cadAdmission.issues,
+      ]
       // 求解能力也是可交付性的前提：没有 provider、Graphviz 缺渲染器或机械图未接线时，
       // prepare 若报 ready，审批会签给一个必被 build 拒绝的输入。
       const readiness = pdirSolverReadiness(
@@ -605,11 +993,45 @@ export function createBuildPdirFigureArtifactTool(
           figureNumber,
           ...(panelSuffix === undefined ? {} : { panelSuffix }),
           semanticDigest: prepared.semanticDigest,
-          ready: prepared.missing.length === 0 && blockingIssues.length === 0 && readiness.ready,
+          ready: prepared.missing.length === 0
+            && blockingIssues.length === 0
+            && blockingGate.length === 0
+            && blockingCadBindings.length === 0
+            && !cadAdmission.blocked
+            && readiness.ready,
           missingEvidence,
           issues: solverIssues,
           capabilities,
+          sourceIntegrity: prepared.sourceIntegrity,
+          ...(prepared.evidenceLevel === undefined ? {} : { evidenceLevel: prepared.evidenceLevel }),
+          ...(prepared.cadSourceRef === undefined ? {} : { cadSourceRef: prepared.cadSourceRef }),
+          ...(prepared.cadStateRef === undefined ? {} : { cadStateRef: prepared.cadStateRef }),
+          ...(prepared.cadStateType === undefined ? {} : { cadStateType: prepared.cadStateType }),
+          ...(loadedRegistry === undefined ? {} : { cadComponentRegistryRef: loadedRegistry.ref }),
+          ...(loadedResolution === undefined ? {} : { cadMappingResolutionRef: loadedResolution.ref }),
+          ...(cadAdmission.report === undefined ? {} : { cadAdmission: admissionSummary(cadAdmission.report) }),
         }
+      }
+      if (cadAdmission.blocked) {
+        throw new PatentToolError(
+          'figure_evidence_rejected',
+          `CAD 几何准入阻断正式构建：${cadAdmission.issues.join('；')}`,
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      if (blockingGate.length > 0) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `CAD 来源门禁阻断正式构建（${deps.config?.cadSourceGate ?? 'off'}）：${blockingGate.map(finding => finding.message).join('；')}`,
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      if (blockingCadBindings.length > 0) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          `CAD 映射核对阻断正式构建：${blockingCadBindings.map(item => item.message).join('；')}`,
+          { tool: 'build_pdir_figure_artifact' },
+        )
       }
       if (args.semantic_receipt_ref === undefined) {
         throw new PatentToolError(
@@ -626,7 +1048,7 @@ export function createBuildPdirFigureArtifactTool(
           { tool: 'build_pdir_figure_artifact' },
         )
       }
-      const caseDir = resolveCase(args.case_id, deps.workRoot, cwd, deps.allowCasePath === true)
+      const caseDir = sourceCaseDir ?? resolveCase(args.case_id, deps.workRoot, cwd, deps.allowCasePath === true)
       const office = args.office ?? deps.targetOffice ?? 'cnipa'
       const { style, outputDir, filename } = await resolveBuildTargets({
         args, deps, cwd, office, typeId, figureNumber, panelSuffix, caseStyleFile,
@@ -660,6 +1082,14 @@ export function createBuildPdirFigureArtifactTool(
           ? { renderStructure: deps.renderStructure }
           : {}),
         ...(specification === undefined ? {} : { specification }),
+        ...(verifiedCadSource === undefined
+          ? {}
+          : { verifiedCadSource, resolvedModelPaths: projectionSources.resolvedPaths }),
+        ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
+        ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
+        ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
+        ...(additionalSources.length === 0 ? {} : { additionalSources }),
+        ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
       })
       return {
         action: 'build',
@@ -676,6 +1106,14 @@ export function createBuildPdirFigureArtifactTool(
         inputPath: built.inputPath,
         geometryPath: built.geometryPath,
         capabilities,
+        sourceIntegrity: built.sourceIntegrity,
+        ...(built.evidenceLevel === undefined ? {} : { evidenceLevel: built.evidenceLevel }),
+        ...(built.cadSourceRef === undefined ? {} : { cadSourceRef: built.cadSourceRef }),
+        ...(built.cadStateRef === undefined ? {} : { cadStateRef: built.cadStateRef }),
+        ...(built.cadStateType === undefined ? {} : { cadStateType: built.cadStateType }),
+        ...(loadedRegistry === undefined ? {} : { cadComponentRegistryRef: loadedRegistry.ref }),
+        ...(loadedResolution === undefined ? {} : { cadMappingResolutionRef: loadedResolution.ref }),
+        ...(cadAdmission.report === undefined ? {} : { cadAdmission: admissionSummary(cadAdmission.report) }),
       }
     },
   })

@@ -31,6 +31,7 @@ import {
   DEFAULT_STRUCTURE_VIEWS,
   structureDetailSvgFilename,
   structureSvgFilename,
+  type StructureAnchorCandidate,
   type StructureViewName,
 } from './freecad-structure-script.ts'
 import { assertFigureLayout } from './solver/validate.ts'
@@ -91,6 +92,8 @@ export type FreeCadProjectionSolveInput = {
   readonly figure: PdirFigure
   /** 模型文件绝对路径，顺序与载荷 `modelPaths` 一致。 */
   readonly resolvedModelPaths: readonly string[]
+  /** 仅来源绑定解析路径传入的逐 callout 候选；缺省保持旧锚点行为。 */
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
   /** FreeCAD 中间产物目录（由调用方创建/清理）。 */
   readonly outputDir: string
   /** 解析后的体例；端子/引线使用其线宽。 */
@@ -682,6 +685,10 @@ export async function solveFreeCadProjection(
     throw new FigureSolverError('layout-invalid', `图 ${figure.id} 的图型 ${figure.typeId} 不是结构/装配投影`)
   }
   const payload = readProjectionPayload(figure)
+  if (input.anchorCandidatesByCallout !== undefined
+    && input.anchorCandidatesByCallout.length !== payload.callouts.length) {
+    throw new FigureSolverError('layout-invalid', '逐 callout 候选数量与投影件号数量不一致')
+  }
   if (payload.modelPaths.length !== input.resolvedModelPaths.length) {
     throw new FigureSolverError(
       'layout-invalid',
@@ -764,6 +771,9 @@ export async function solveFreeCadProjection(
       reference: detail.reference ?? '',
     })),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.anchorCandidatesByCallout === undefined
+      ? {}
+      : { anchorCandidatesByCallout: input.anchorCandidatesByCallout }),
   }
   let outcome
   try {
@@ -973,7 +983,25 @@ export async function solveFreeCadProjection(
     anchors,
   }
   assertFigureLayout(figure, geometry, { requirePresentation: true })
+  if (input.anchorCandidatesByCallout !== undefined) {
+    assertRequiredAnchorCoverage(geometry, payload.callouts.map(callout => callout.componentId))
+  }
   return { geometry, warnings, manifest }
+}
+
+/** 来源绑定路径的必需部件覆盖：每个部件至少在一个指定视图取得可见锚点。 */
+function assertRequiredAnchorCoverage(
+  geometry: PdirGeometry,
+  componentIds: readonly ComponentId[],
+): void {
+  for (const componentId of new Set(componentIds)) {
+    if (!geometry.anchors.some(anchor => anchor.componentId === componentId && anchor.visibility === 'visible')) {
+      throw new FigureSolverError(
+        'layout-invalid',
+        `必需部件 ${componentId} 在所有指定视图均无可见锚点（遮挡或未评估），来源绑定正式构建阻断`,
+      )
+    }
+  }
 }
 
 /** 单个 SVG 图元到 PDIR-G 图元的转换参数。 */

@@ -93,3 +93,53 @@ describe('Config 结构线稿自动中心线', () => {
     expect(Config({ structureFigureAutoCenterlines: true }).structureFigureAutoCenterlines).toBe(true)
   })
 })
+
+describe('Config CAD 来源门禁', () => {
+  it('默认 off，并接受 warning/error', () => {
+    expect(Config({}).cadSourceGate).toBe('off')
+    expect(Config({ cadSourceGate: 'warning' }).cadSourceGate).toBe('warning')
+    expect(Config({ cadSourceGate: 'error' }).cadSourceGate).toBe('error')
+  })
+
+  it('拒绝未知档位', () => {
+    expect(() => Config({ cadSourceGate: 'block' } as never)).toThrow()
+  })
+})
+
+describe('Config CAD 几何准入', () => {
+  it('提供完整缺省值，并允许逐项覆盖阈值', () => {
+    expect(Config({}).cadAdmission).toEqual({
+      rulesVersion: 1,
+      gate: 'off',
+      requireValidShape: true,
+      requireClosedShell: true,
+      requireManifold: true,
+      requireInterferenceCheck: true,
+      maxInterferenceMm3: 0,
+      requireWallThicknessCheck: true,
+      minWallThicknessMm: 1,
+    })
+    const configured = Config({
+      cadAdmission: {
+        gate: 'error',
+        maxInterferenceMm3: 2.5,
+        minWallThicknessMm: 0.8,
+        requireManifold: false,
+      },
+    })
+    expect(configured.cadAdmission).toMatchObject({
+      gate: 'error',
+      maxInterferenceMm3: 2.5,
+      minWallThicknessMm: 0.8,
+      requireManifold: false,
+      rulesVersion: 1,
+    })
+  })
+
+  it('拒绝未知档位、规则版本和负阈值', () => {
+    expect(() => Config({ cadAdmission: { gate: 'block' } } as never)).toThrow()
+    expect(() => Config({ cadAdmission: { rulesVersion: 2 } } as never)).toThrow()
+    expect(() => Config({ cadAdmission: { maxInterferenceMm3: -1 } })).toThrow()
+    expect(() => Config({ cadAdmission: { minWallThicknessMm: -1 } })).toThrow()
+  })
+})

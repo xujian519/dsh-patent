@@ -169,7 +169,8 @@
         "path": "<tmp>/out/fig1/fig1_detail1.svg",
         "checkedSvgSha256": "b54e4ffd18b95af9a5bb95467ef36e4fb4e7f64edd1ee4e5e509c208ee8234a5"
       }
-    ]
+    ],
+    "sourceIntegrity": "not_assessed"
   },
   "files": [
     {

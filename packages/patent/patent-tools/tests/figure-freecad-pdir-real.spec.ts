@@ -21,6 +21,7 @@ import {
   specificationSourceRef,
 } from '../src/figure/engine.ts'
 import { findFreeCadCmd, renderStructureViews } from '../src/figure/freecad-renderer.ts'
+import type { StructureAnchorCandidate } from '../src/figure/freecad-structure-script.ts'
 import { resolveProjectionModelSources } from '../src/figure/pdir/projection-sources.ts'
 import { realSubprocess } from './freecad-real-subprocess.ts'
 
@@ -76,6 +77,7 @@ async function buildProjection(args: {
   readonly typeId: string
   readonly specification: string
   readonly signal?: AbortSignal
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
 }): Promise<{
   readonly built: Awaited<ReturnType<typeof buildPdirFigureArtifact>>
   readonly artifact: DrawingArtifact
@@ -124,6 +126,9 @@ async function buildProjection(args: {
     }),
     renderStructure: renderPort(),
     cwd: args.dir,
+    ...(args.anchorCandidatesByCallout === undefined
+      ? {}
+      : { anchorCandidatesByCallout: args.anchorCandidatesByCallout }),
     ...(args.signal === undefined ? {} : { signal: args.signal }),
     specification,
   })
@@ -311,6 +316,63 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
       cwd: dir,
       specification: specificationRef,
     })).rejects.toThrow(/digest|摘要|拒绝/u)
+  }, TIMEOUT)
+
+  it('uses per-view candidates for source-bound builds: front occlusion omits elements while rear coverage satisfies the required part', async () => {
+    const dir = tempDir()
+    const bracket = join(dir, 'bracket.step')
+    const blocker = join(dir, 'blocker.step')
+    writeFileSync(bracket, readFileSync(FIXTURE))
+    writeFileSync(blocker, readFileSync(BLOCKER_FIXTURE))
+    const figureInput: Record<string, JsonValue> = {
+      figure_type: 'mechanical.assembly',
+      figure_number: 1,
+      model_paths: [bracket, blocker],
+      views: ['front', 'rear'],
+      callouts: [
+        { numeral: '1', label: '底板', point3d: [0, 12, 2], model: 0 },
+        { numeral: '2', label: '挡块', point3d: [0, -20, 5], model: 1 },
+      ],
+    }
+    const specification = ['## 具体实施方式', '', '底板1与挡块2相邻。'].join('\n')
+    const candidates: readonly (readonly StructureAnchorCandidate[])[] = [
+      [{ ruleId: 'base-surface', priority: 0, point3d: [0, 12, 2] }],
+      [{ ruleId: 'blocker-surface', priority: 0, point3d: [0, -20, 5] }],
+    ]
+    const { artifact, geometry } = await buildProjection({
+      dir,
+      figureNumber: 1,
+      figureInput,
+      typeId: 'mechanical.assembly',
+      specification,
+      anchorCandidatesByCallout: candidates,
+    })
+    const figure = artifact.pdir.figures[0]!
+    const frontId = figure.views.find(view => view.name === 'front')!.id
+    const rearId = figure.views.find(view => view.name === 'rear')!.id
+    const base = figure.components[0]!
+    const blockerComponent = figure.components[1]!
+    expect(geometry.anchors.find(anchor => anchor.viewId === frontId && anchor.componentId === base)?.visibility).toBe('occluded')
+    expect(geometry.anchors.find(anchor => anchor.viewId === rearId && anchor.componentId === base)?.visibility).toBe('visible')
+    expect(geometry.elements.filter(element =>
+      element.viewId === frontId
+      && element.owner.kind === 'component'
+      && element.owner.id === base
+      && (element.role === 'leader' || element.role === 'numeral'))).toHaveLength(0)
+    expect(geometry.elements.filter(element =>
+      element.viewId === frontId
+      && element.owner.kind === 'component'
+      && element.owner.id === blockerComponent
+      && (element.role === 'leader' || element.role === 'numeral')).length).toBeGreaterThan(0)
+
+    await expect(buildProjection({
+      dir: join(dir, 'front-only'),
+      figureNumber: 1,
+      figureInput: { ...figureInput, views: ['front'] },
+      typeId: 'mechanical.assembly',
+      specification,
+      anchorCandidatesByCallout: candidates,
+    })).rejects.toThrow(/必需部件/u)
   }, TIMEOUT)
 
   it('records per-view visibility, exploded part ownership, details, centerlines and hidden lines', async () => {

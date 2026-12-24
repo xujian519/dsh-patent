@@ -3853,6 +3853,8 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 `figN<suffix>` 命名交付物与源文件，图 id 为 `fig-N<suffix>`；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。
 
+机械图的 cad_source_ref 使用 `{ ref, sha256, mediaType }` 不可变引用。prepare/build 只离线重读 CAS 清单与原始模型字节，不调用 CAD 提供方，也不读取已被替换的外部 model_path 字节；sourceIntegrity=verified 只表示来源核验完成，不代表几何或整图检查通过。
+
 ```json
 {
   "type": "object",
@@ -3914,6 +3916,102 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
     "filename": {
       "type": "string",
       "description": "交付 SVG 文件名主干；缺省 fig<图号>"
+    },
+    "cad_source_ref": {
+      "type": "object",
+      "description": "不可变 cad_source_bundle 引用；prepare/build 只离线重读 CAS 字节，不调用 CAD 提供方",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "application/json"
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "mediaType"
+      ]
+    },
+    "cad_component_registry_ref": {
+      "type": "object",
+      "description": "指定版本的不可变 cad_component_registry 引用",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "application/json"
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "mediaType"
+      ]
+    },
+    "cad_mapping_resolution_ref": {
+      "type": "object",
+      "description": "独立解析产生的不可变 cad_mapping_resolution 快照引用",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "application/json"
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "mediaType"
+      ]
+    },
+    "cad_state_ref": {
+      "type": "object",
+      "description": "指定版本的不可变 cad_state_manifest 引用",
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "application/json"
+          ]
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "mediaType"
+      ]
     }
   },
   "required": [
@@ -6746,6 +6844,8 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 默认关闭：结构线稿依赖本机 FreeCAD，需先设 Config.structureFigureEnabled=true；未开启或未安装 freecadcmd 时返回 setup_required 与配置/安装引导。
 
+可选 cad_source_ref 为不可变 cad_source_bundle@&lt;sha256&gt;。给出时只投影 CAS 中已核验的导出模型字节，输出 sourceIntegrity=verified 与 evidenceLevel；它是非正式预览通路，不应用正式构建的来源门禁，也不返回整图 passed。未传时 sourceIntegrity=not_assessed。
+
 jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零件名才写成 callouts；未确认的分析标号不是件号。生成后用 verify_patent_figure 复核 SVG。
 
 视图：views 缺省 iso/front/top/right，可选 iso/front/rear/top/bottom/left/right；scale 为 TechDraw 投影比例；show_hidden 开启时绘制隐藏线（细实线，FreeCAD 1.1.3 实测隐藏线 0.35 毫米、可见线 0.7 毫米，输出不含 stroke-dasharray，不是虚线）。
@@ -6784,6 +6884,14 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
       "items": {
         "type": "string"
       }
+    },
+    "cad_source_ref": {
+      "type": "string",
+      "description": "可选不可变 CAD 来源清单引用 cad_source_bundle@<64 位 sha256>；给出时只投影 CAS 中已核验的导出模型"
+    },
+    "cad_source_sha256": {
+      "type": "string",
+      "description": "可选来源清单完整 SHA-256；给出时必须与 cad_source_ref 尾摘要一致"
     },
     "views": {
       "type": "array",
@@ -8761,6 +8869,7 @@ scope 决定绑定什么：
 - figure-semantic：semantic_digest；旧通路取 artifact 的 legacySemanticDigest。
 - figure-delivery：artifact_digest、semantic_digest、delivered_svg_sha256；同一 artifactDigest 下 SVG 字节变化必须重新审批。
 - evidence-confirmation：evidence_digest，canonical EvidenceRef 的完整 SHA-256。
+- cad-admission-waiver：waiver_digest，canonical CAD 准入豁免记录的完整 SHA-256；只授权忽略列明的检查项，不能替代事实确认、语义审批或交付审批。
 - filing-formal：draft_digest（`sha256:<64 位摘要>`），申请文件正式提交签认；绑定 caseId、当前草案摘要与 deliveryProfile=formal，只有用户放行后才签发。
 
 非规划 scope 必须且只能给出对应的摘要。scope=figure-delivery 时可给出 acceptance_out 或 acceptance_ref，把 receiptRef 写入验收文件选定图的 manualReview.approvalReceiptRef，重算记录与文件摘要，并把新版本写入内容寻址存储、返回新的 figure_acceptance@ 引用；多图文件用 figure_number 选图。规划、语义与证据审批都不接受验收文件回填，其引用应与对应对象一起保存。验收文件副本路径位于工作区或案卷目录。
@@ -8777,13 +8886,14 @@ scope 决定绑定什么：
     },
     "scope": {
       "type": "string",
-      "description": "审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认",
+      "description": "审批范围：规划 / 语义 / 交付 / 单条证据确认 / 申请文件正式提交签认 / CAD 准入豁免",
       "enum": [
         "figure-plan",
         "figure-semantic",
         "figure-delivery",
         "evidence-confirmation",
-        "filing-formal"
+        "filing-formal",
+        "cad-admission-waiver"
       ]
     },
     "reviewer": {
@@ -8949,6 +9059,10 @@ scope 决定绑定什么：
     "evidence_digest": {
       "type": "string",
       "description": "scope=evidence-confirmation 时必填：canonical EvidenceRef 的完整摘要"
+    },
+    "waiver_digest": {
+      "type": "string",
+      "description": "scope=cad-admission-waiver 时必填：canonical CAD 准入豁免记录的完整摘要"
     },
     "draft_digest": {
       "type": "string",

@@ -225,9 +225,9 @@ describe('buildStructureScript', () => {
 
   it('manifest 锚点记录视图名与脚本射线消隐结论，边界相切不算遮挡', () => {
     const script = buildStructureScript(params())
-    expect(script).toContain('def callout_fragments(project_point, canvas_extent, part_rects, view_name):')
+    expect(script).toContain('def callout_fragments(project_point, canvas_extent, part_rects, view_name, shapes=None, exploded=False):')
     expect(script).toContain('"view": view_name,')
-    expect(script).toContain('"visibility": "not_assessed",')
+    expect(script).toContain('"visibility": locked_visibility if locked_visibility is not None else "not_assessed",')
     expect(script).toContain('apply_anchor_visibility(anchors, shapes, view_name, False)')
     expect(script).toContain('apply_anchor_visibility(anchors, shapes, view_name, True)')
     expect(script).toContain('def ray_hits_shape(shape, origin, direction):')

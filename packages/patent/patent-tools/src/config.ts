@@ -14,6 +14,9 @@ import { DEFAULT_INKSCAPE_RENDER_TIMEOUT_MS } from './figure/inkscape-renderer.t
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS } from './figure/freecad-renderer.ts'
 import type { FigureRendererMode } from './figure/render-selector.ts'
 import type { FigureTargetOffice } from './figure/office-profile.ts'
+import type { CadSourceGateMode } from './figure/pdir/cad-source-gate.ts'
+import type { CadAdmissionConfig } from './figure/cad-admission.ts'
+import { DEFAULT_CAD_ADMISSION_CONFIG } from './figure/cad-admission.ts'
 
 /** Model-facing patent plugin configuration: LLM routes, workflow budgets, knowledge locations, and figure knobs. */
 export interface Config {
@@ -231,6 +234,17 @@ export interface Config {
    * 默认 false；启用后同域桥接插件可注册 CAD provider，工具只写入当前授权工作区。
    */
   cadSourcesEnabled?: boolean
+  /**
+   * 正式机械附图构建的 CAD 来源门禁：`off` 缺省、`warning` 对有效 export-only
+   * 产生警告、`error` 拒绝 export-only。清单/文件摘要等完整性错误任何档位都失败；
+   * `generate_structure_figure` 预览不应用本门禁。
+   */
+  cadSourceGate?: CadSourceGateMode
+  /**
+   * CAD 几何准入规则；每个阈值都可从部署配置覆盖。`gate` 缺省 `off`，避免升级后
+   * 自动阻断旧流程；正式机械图可设 `error`，让缺证据与已测失败都阻止构建。
+   */
+  cadAdmission?: CadAdmissionConfig
   /** 个人工作台 API 基址覆盖；缺省在 web 组合内自动取本进程 webServer 端口。 */
   workbenchBaseUrl?: string
   /**
@@ -364,6 +378,18 @@ export const Config: z<Config> = z.object({
   figureApprovalKey: z.string(),
   provideFigureCapabilities: z.boolean().default(false),
   cadSourcesEnabled: z.boolean().default(false),
+  cadSourceGate: z.union(['off', 'warning', 'error']).default('off'),
+  cadAdmission: z.object({
+    rulesVersion: z.const(1).default(1),
+    gate: z.union(['off', 'warning', 'error']).default('off'),
+    requireValidShape: z.boolean().default(true),
+    requireClosedShell: z.boolean().default(true),
+    requireManifold: z.boolean().default(true),
+    requireInterferenceCheck: z.boolean().default(true),
+    maxInterferenceMm3: z.number().min(0).default(0),
+    requireWallThicknessCheck: z.boolean().default(true),
+    minWallThicknessMm: z.number().min(0).default(1),
+  }).default({ ...DEFAULT_CAD_ADMISSION_CONFIG }),
   workbenchBaseUrl: z.string(),
   workbenchCaseRoot: z.string(),
   allowCasePath: z.boolean().default(false),

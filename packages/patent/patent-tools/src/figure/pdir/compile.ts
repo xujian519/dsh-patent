@@ -17,6 +17,7 @@
 import { canonicalJson } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
+  CadComponentRegistry,
   CaseId,
   Component,
   DrawingTypeId,
@@ -65,6 +66,8 @@ export type PdirCompileRequest = {
   readonly figures: readonly PdirFigureCompileRequest[]
   /** 标号表已提交的分配；`componentId` 必须是清洗后的组件 id。 */
   readonly numerals?: readonly PdirNumeralAssignment[]
+  /** 提供时以稳定登记 componentId 编译机械投影图，不按 figureId/下标现造身份。 */
+  readonly componentRegistry?: CadComponentRegistry
 }
 
 /** 标号表的一条分配；与 `figure/numeral-store.ts` 的 `componentId` 同源。 */
@@ -136,11 +139,7 @@ function assertFigureTypeConsistent(input: JsonValue, canonical: DrawingTypeId):
 export function compilePdirFigure(request: PdirFigureCompileRequest): FigureTypeCompileResult {
   const plugin = requirePdirPlugin(request.typeId)
   assertFigureTypeConsistent(request.input, plugin.typeId)
-  return plugin.compile({
-    figureId: request.figureId,
-    figureNumber: request.figureNumber,
-    input: request.input,
-  })
+  return plugin.compile(request)
 }
 
 /**
@@ -150,7 +149,13 @@ export function compilePdirFigure(request: PdirFigureCompileRequest): FigureType
  * @throws PdirCompileError 任一图型输入非法或跨图对象不一致时。
  */
 export function compilePdir(request: PdirCompileRequest): PdirSemantic {
-  const figures = request.figures.map(figure => compilePdirFigure(figure))
+  const figures = request.figures.map(figure => compilePdirFigure({
+    ...figure,
+    ...(request.componentRegistry === undefined ? {} : { componentRegistry: request.componentRegistry }),
+    ...(request.componentRegistry === undefined || request.numerals === undefined
+      ? {}
+      : { numeralAssignments: request.numerals }),
+  }))
   return assemblePdir({
     caseId: request.caseId,
     applicationType: request.applicationType,

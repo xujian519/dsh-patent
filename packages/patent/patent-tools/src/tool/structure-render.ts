@@ -62,6 +62,12 @@ type StructureRun = {
   /** 视图中心线（已归一：视图落在 views 内、两端为有限且不重合）。 */
   centerlines: StructureCenterlineInput[]
   modelPaths: string[]
+  /** 已验证 CAD 来源；未传来源为 null。模型路径只取该来源在 CAS 中的物化文件。 */
+  cadSource: {
+    ref: string
+    sha256: string
+    evidenceLevel: 'authored' | 'export-only' | 'reference-only'
+  } | null
   /** 是否装配体（`model_paths`）：所有模型投影成一张图，否则逐模型一图。 */
   assembly: boolean
   /** 分解图：逐件投影并沿装配轴排布（仅装配体有效）。 */
@@ -175,6 +181,7 @@ export async function resolveStructureRun(
     details,
     centerlines,
     modelPaths,
+    cadSource: null,
     assembly,
     exploded,
     rotateDeg: readRotation(input.rotate_deg, 'generate_structure_figure'),

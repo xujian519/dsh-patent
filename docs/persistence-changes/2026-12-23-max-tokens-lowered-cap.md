@@ -28,18 +28,18 @@ baseline: false
 changes:
   - root: "event:assistant/attempt"
     previous: "2026-12-21-response-identifiers"
-    after: "da51ffeeb2a2483f3e24ff6726ae23944b3a69b347a1da59f607531e50977b6d"
+    after: "117fb8243463c0614eb63def8fb987035272172a2a35fffb861eec799c1d2197"
     decision: same-version
   - root: "event:assistant/message"
     previous: "2026-12-21-response-identifiers"
-    after: "774afd28977b7a34f1e7265a0b110bf8dd287e8b699d05109e6552e11ed378e3"
+    after: "f510b38957da3819a9e2f3a896431045fc9124b45f4319d506057db7602383ee"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## Compatibility
 
-Existing records remain valid. An absent value means the adapter received the request's own cap, or the version that wrote the record did not report lowered caps. No reader of the log derives behavior from the field: request assembly, replay, recovery, and projections do not read it, and `dsh-compaction-basic` reads it only from the live `agent/request-finish` payload of the attempt that just finished. Older readers keep it as opaque data: `expandAssistantStream` returns the chunk of a raw `chunk` record unchanged, and the agent loop and the compaction summarizer read only `kind` from a `max-tokens` reason.
+Existing records remain valid. An absent value means the adapter received the request's own cap, or the version that wrote the record did not report lowered caps. No reader of the log derives behavior from the field: request assembly, replay, recovery, and projections do not read it, and `dsh-compaction-basic` reads it only from the live `agent/request-finish` payload of the attempt that just finished. Older readers keep it as opaque data: `expandAssistantStream` returns the chunk of a raw `chunk` record unchanged, and the agent loop and the compaction summarizer read only `kind` from a `max-tokens` reason. Its predecessor is the integrated response-identifiers schema, so the resulting `assistant/attempt` and `assistant/message` schemas retain both the transport `diagnostic` and the response identifiers.
 
 <a id="verification"></a>
 ## Verification

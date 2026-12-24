@@ -28,18 +28,18 @@ baseline: false
 changes:
   - root: "event:assistant/attempt"
     previous: "2026-12-21-response-identifiers"
-    after: "da51ffeeb2a2483f3e24ff6726ae23944b3a69b347a1da59f607531e50977b6d"
+    after: "117fb8243463c0614eb63def8fb987035272172a2a35fffb861eec799c1d2197"
     decision: same-version
   - root: "event:assistant/message"
     previous: "2026-12-21-response-identifiers"
-    after: "774afd28977b7a34f1e7265a0b110bf8dd287e8b699d05109e6552e11ed378e3"
+    after: "f510b38957da3819a9e2f3a896431045fc9124b45f4319d506057db7602383ee"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## 兼容性
 
-已有记录仍然有效。缺少该值表示适配器收到的是请求自身的上限，或者写入该记录的版本不报告调低后的上限。没有任何读取方从日志里的这个字段推导行为：请求组装、回放、恢复和投影都不读取它，`dsh-compaction-basic` 只从刚结束的那次尝试的实时 `agent/request-finish` 负载里读取它。旧读取方把它当作不透明数据保留：`expandAssistantStream` 原样返回原始 `chunk` 记录里的流块，agent loop 和压缩摘要器只读取 `max-tokens` 原因的 `kind`。
+已有记录仍然有效。缺少该值表示适配器收到的是请求自身的上限，或者写入该记录的版本不报告调低后的上限。没有任何读取方从日志里的这个字段推导行为：请求组装、回放、恢复和投影都不读取它，`dsh-compaction-basic` 只从刚结束的那次尝试的实时 `agent/request-finish` 负载里读取它。旧读取方把它当作不透明数据保留：`expandAssistantStream` 原样返回原始 `chunk` 记录里的流块，agent loop 和压缩摘要器只读取 `max-tokens` 原因的 `kind`。本记录的前驱是合并后的响应标识 schema，因此生成的 `assistant/attempt` 与 `assistant/message` schema 同时保留传输 `diagnostic` 和响应标识。
 
 <a id="verification"></a>
 ## 验证

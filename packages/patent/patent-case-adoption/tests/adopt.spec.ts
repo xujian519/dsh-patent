@@ -91,10 +91,18 @@ async function createFixture() {
   return { legacyRoot, workspace, deviceRoot, support }
 }
 
-async function mount(deviceRoot: string, workspaces: readonly string[]): Promise<Context> {
+async function mount(
+  deviceRoot: string,
+  workspaces: readonly string[],
+  exportRoots?: readonly string[],
+): Promise<Context> {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [...workspaces] })
+  await context.plugin(PatentCase, {
+    deviceRoot,
+    workspaces: [...workspaces],
+    ...(exportRoots === undefined ? {} : { exportRoots: [...exportRoots] }),
+  })
   return context
 }
 
@@ -193,7 +201,7 @@ async function writeOtherBootstrap(
 describe('confirmed legacy adoption commit', () => {
   it('adopts the exact confirmed candidate without changing legacy files', async () => {
     const { legacyRoot, workspace, deviceRoot, support } = await createFixture()
-    const context = await mount(deviceRoot, [workspace])
+    const context = await mount(deviceRoot, [workspace], [support])
     const service = context.patentCase
     const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
     const before = await snapshotTree(legacyRoot)

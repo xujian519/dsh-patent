@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
@@ -14,6 +14,7 @@ import {
 import { ensureInvocationAccessor } from '../src/access.ts'
 import { LocalCasePackageStore } from '../src/local-case-store.ts'
 import { attachCaseRuntime, caseRuntimeOf, PatentCaseRuntime } from '../src/runtime.ts'
+import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {
@@ -45,10 +46,14 @@ async function rootsForTest() {
   return { workspace, otherWorkspace, deviceRoot }
 }
 
-async function service(deviceRoot: string, workspaces: readonly string[]) {
+async function service(deviceRoot: string, workspaces: readonly string[], exportRoots?: readonly string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [...workspaces] })
+  await context.plugin(PatentCase, {
+    deviceRoot,
+    workspaces: [...workspaces],
+    ...(exportRoots === undefined ? {} : { exportRoots: [...exportRoots] }),
+  })
   return context
 }
 
@@ -269,7 +274,7 @@ describe('patentCase public contract', () => {
     expect(calls[0]).toEqual({
       principal: GUEST,
       capability: 'read',
-      workspaceRoot: resolve(workspace),
+      workspaceRoot: resolveWorkspaceRoot(workspace),
       matterId,
     })
     await expect(guestContext.patentCase.readCaseProjection(workspace, matterId)).resolves.toMatchObject({
@@ -300,7 +305,7 @@ describe('patentCase public contract', () => {
       .toEqual({ status: 'written', digest: contentDigest(encoder.encode('guest-bytes')) })
     await expect(guestContext.patentCase.assertCaseAccess(workspace, matterId, 'write')).resolves.toBeUndefined()
     await expect(guestContext.patentCase.reconcileCaseMaterializations(workspace, matterId, { capabilities: [] }))
-      .resolves.toMatchObject({ matterId, workspaceRoot: resolve(workspace) })
+      .resolves.toMatchObject({ matterId, workspaceRoot: resolveWorkspaceRoot(workspace) })
     const guestRevisionAfterWrite = await guestContext.patentCase.readCaseRevision(workspace, matterId, resourceId, revisionId)
     expect(Uint8Array.from(guestRevisionAfterWrite.bytes)).toEqual(first.bytes)
     disposeWrite()
@@ -318,6 +323,56 @@ describe('patentCase public contract', () => {
     ensureInvocationAccessor(context)
   })
 
+  it('requires export capability and an authorized destination for package and exchange exports', async () => {
+    const { workspace, otherWorkspace, deviceRoot } = await rootsForTest()
+    const context = await service(deviceRoot, [workspace, otherWorkspace], [workspace])
+    await seedReadyCase(context, workspace)
+    const patentCase = context.patentCase
+    const handoff = join(workspace, 'handoff')
+    await patentCase.exportCasePackage(workspace, matterId, handoff)
+
+    const guestContext = context.extend({ invocation: invocationAs(GUEST) })
+    await expect(guestContext.patentCase.exportCasePackage(workspace, matterId, join(workspace, 'guest-backup')))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(guestContext.patentCase.exportCaseExchange(handoff, join(workspace, 'guest-exchange')))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(stat(join(workspace, 'guest-backup'))).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const disposeRead = patentCase.registerAccessAuthorizer(request =>
+      request.principal.kind === 'test-guest'
+      && request.matterId === matterId
+      && request.capability === 'read')
+    await expect(guestContext.patentCase.exportCasePackage(workspace, matterId, join(workspace, 'readonly-backup')))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(guestContext.patentCase.exportCaseExchange(handoff, join(workspace, 'readonly-exchange')))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(stat(join(workspace, 'readonly-backup'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(stat(join(workspace, 'readonly-exchange'))).rejects.toMatchObject({ code: 'ENOENT' })
+    disposeRead()
+
+    const disposeExport = patentCase.registerAccessAuthorizer(request =>
+      request.principal.kind === 'test-guest'
+      && request.capability === 'export'
+      && (request.matterId === null || request.matterId === matterId))
+    const guestPackage = await guestContext.patentCase.exportCasePackage(workspace, matterId, join(workspace, 'guest-backup'))
+    expect(guestPackage.manifest.matterId).toBe(matterId)
+    const guestExchange = await guestContext.patentCase.exportCaseExchange(handoff, join(workspace, 'guest-exchange'))
+    expect(guestExchange.manifest.matterId).toBe(matterId)
+    disposeExport()
+
+    const ownerContext = context.extend({ invocation: invocationAs(OWNER) })
+    await expect(ownerContext.patentCase.exportCasePackage(
+      workspace,
+      matterId,
+      join(otherWorkspace, 'owner-backup'),
+    )).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(ownerContext.patentCase.exportCaseExchange(
+      handoff,
+      join(otherWorkspace, 'owner-exchange'),
+    )).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(stat(join(otherWorkspace, 'owner-backup'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('keeps package writes behind the host writer and requires local adoption', async () => {
     const { workspace, deviceRoot } = await rootsForTest()
     const context = await service(deviceRoot, [workspace])
@@ -327,7 +382,7 @@ describe('patentCase public contract', () => {
 
     expect(() => createCaseHostWriter((() => {}) as never)).toThrow(/受控写入能力/)
     expect(() => createCaseHostWriter({} as never)).toThrow(/受控写入能力/)
-    const runtime = new PatentCaseRuntime({ deviceRoot, workspaces: [workspace] })
+    const runtime = new PatentCaseRuntime({ deviceRoot, workspaces: [workspace], exportRoots: [workspace] })
     const runtimeKey = Symbol.for('@deepseek-ai/dsh-patent-case.runtime')
     expect(caseRuntimeOf({ [runtimeKey]: runtime })).toBe(runtime)
     expect(caseRuntimeOf({ [runtimeKey]: null })).toBeUndefined()

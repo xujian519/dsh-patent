@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import PatentCase from '../src/index.ts'
 import { createCaseHostWriter } from '../src/host.ts'
+import { WorkspaceModeWriteLock } from '../src/case-lock.ts'
+import { resolveWorkspaceRoot, workspaceIdentityKey } from '../src/workspace-identity.ts'
 
 const roots: string[] = []
 const contexts: Context[] = []
@@ -32,7 +34,7 @@ describe('workspace case mode', () => {
     await expect(context.patentCase.readWorkspaceMode(workspace)).resolves.toBe('legacy')
     const activated = await context.patentCase.activateManagedLocalWorkspace(workspace)
 
-    expect(activated).toEqual({ workspaceRoot: resolve(workspace), mode: 'managed-local' })
+    expect(activated).toEqual({ workspaceRoot: resolveWorkspaceRoot(workspace), mode: 'managed-local' })
     await expect(context.patentCase.readWorkspaceMode(workspace)).resolves.toBe('managed-local')
     await expect(context.patentCase.activateManagedLocalWorkspace(workspace)).resolves.toEqual(activated)
   })
@@ -46,6 +48,70 @@ describe('workspace case mode', () => {
     const second = await service(deviceRoot, [workspace])
 
     await expect(second.patentCase.readWorkspaceMode(workspace)).resolves.toBe('managed-local')
+  })
+
+  it.skipIf(process.platform === 'win32')('treats a symbolic-link alias as the same workspace for configuration and mode records', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-alias-workspace-'))
+    const aliasParent = await mkdtemp(join(tmpdir(), 'dsh-case-mode-alias-parent-'))
+    const alias = join(aliasParent, 'alias')
+    const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-alias-device-'))
+    await symlink(workspace, alias)
+    roots.push(workspace, aliasParent, deviceRoot)
+    const context = await service(deviceRoot, [workspace, alias])
+
+    expect(context.patentCase.config.workspaces).toEqual([resolveWorkspaceRoot(workspace)])
+    await context.patentCase.activateManagedLocalWorkspace(alias)
+    await expect(context.patentCase.readWorkspaceMode(workspace)).resolves.toBe('managed-local')
+    await expect(context.patentCase.readWorkspaceMode(alias)).resolves.toBe('managed-local')
+    await expect(context.patentCase.activateManagedLocalWorkspace(workspace)).resolves.toEqual({
+      workspaceRoot: resolveWorkspaceRoot(workspace),
+      mode: 'managed-local',
+    })
+  })
+
+  it.skipIf(process.platform === 'win32')('excludes symbolic-link aliases from the same workspace mode write lock', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-lock-workspace-'))
+    const aliasParent = await mkdtemp(join(tmpdir(), 'dsh-case-mode-lock-parent-'))
+    const alias = join(aliasParent, 'alias')
+    const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-lock-device-'))
+    await symlink(workspace, alias)
+    roots.push(workspace, aliasParent, deviceRoot)
+
+    const held = await WorkspaceModeWriteLock.acquire(deviceRoot, workspace)
+    await expect(WorkspaceModeWriteLock.acquire(deviceRoot, alias)).rejects.toMatchObject({ code: 'CONCURRENT_WRITE' })
+    await held.release()
+    const next = await WorkspaceModeWriteLock.acquire(deviceRoot, alias)
+    await next.release()
+  })
+
+  it('folds Windows path-case variants only when computing workspace identity', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-case-workspace-'))
+    roots.push(workspace)
+    const upper = join(workspace, 'MatterCase')
+    const lower = join(workspace, 'mattercase')
+
+    expect(workspaceIdentityKey(upper, 'win32')).toBe(workspaceIdentityKey(lower, 'win32'))
+    if (process.platform !== 'win32') {
+      expect(workspaceIdentityKey(upper, 'linux')).not.toBe(workspaceIdentityKey(lower, 'linux'))
+    }
+  })
+
+  it('keeps a pre-identity managed mode record and migrates it to the identity key', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-mode-legacy-workspace-'))
+    const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-mode-legacy-device-'))
+    roots.push(workspace, deviceRoot)
+    const context = await service(deviceRoot, [workspace])
+    const modeDir = join(deviceRoot, 'bindings', 'workspace-modes')
+    await mkdir(modeDir, { recursive: true })
+    const legacyPath = join(modeDir, `${createHash('sha256').update(resolve(workspace)).digest('hex')}.json`)
+    await writeFile(legacyPath, JSON.stringify({ schemaVersion: 1, workspaceRoot: resolve(workspace), mode: 'managed-local' }))
+
+    await expect(context.patentCase.readWorkspaceMode(workspace)).resolves.toBe('managed-local')
+    const identityPath = join(
+      modeDir,
+      `${createHash('sha256').update(resolveWorkspaceRoot(workspace)).digest('hex')}.json`,
+    )
+    await expect(readFile(identityPath, 'utf8')).resolves.toContain(resolveWorkspaceRoot(workspace))
   })
 
   it('does not let an unconfigured workspace enter or read managed mode', async () => {

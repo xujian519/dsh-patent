@@ -9,8 +9,10 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/add-patent-figure-references
  */
 
-import { writeFile } from 'node:fs/promises'
+import { lstat, open, unlink } from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
+import { errorMessage, isENOENT } from '@deepseek-ai/dsh-value'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { PatentToolError } from '../error.ts'
@@ -198,7 +200,11 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
       const dir = resolve(absPath, '..')
       const base = args.output_filename ?? `${baseName(absPath)}_annotated`
       const outPath = resolveOutputPath(dir, base)
-      await writeFile(outPath, result.svg, 'utf8')
+      if (resolve(outPath) === resolve(absPath)) {
+        throw new PatentToolError('file_conflict', `输出路径与输入 SVG 相同，拒绝覆盖原图：${base}.svg`, { tool: TOOL_NAME })
+      }
+      await assertNewOutputPath(outPath, root, `${base}.svg`)
+      await writeNewSvg(outPath, result.svg, `${base}.svg`)
       // 图面用语检查：标号由调用方给出，非阿拉伯数字标号违反指南 4.3。
       const warnings = [
         ...result.warnings,
@@ -255,10 +261,83 @@ async function resolveReferences(
   return [...args.references, ...appended]
 }
 
-/** 提取文件名（不含扩展名）。 */
+/** 输出文件名（不含扩展名，默认 `<原名>_annotated`）。 */
 function baseName(path: string): string {
   const name = basename(path)
   return name.endsWith('.svg') ? name.slice(0, -4) : name
+}
+
+const TOOL_NAME = 'add_patent_figure_references'
+
+/**
+ * 确认输出路径指向工作区内尚不存在的新文件。
+ *
+ * 已有目标（普通文件、符号链接或悬空链接）一律拒绝，避免覆盖原图或沿既有链接写出工作区；
+ * 目标不存在时再核对父目录的真实位置仍在根内。
+ * @param outPath - 解析后的输出文件绝对路径。
+ * @param root - 工作区根目录。
+ * @param fileName - 用于报错和结果展示的输出文件名。
+ * @throws PatentToolError 目标已存在（`file_conflict`）、父目录越界（`path_not_allowed`）或无法检查时。
+ */
+async function assertNewOutputPath(outPath: string, root: string, fileName: string): Promise<void> {
+  try {
+    await lstat(outPath)
+  } catch (error) {
+    if (isENOENT(error)) {
+      resolveConfinedPath(outPath, root, '输出文件', message => new PatentToolError(
+        'path_not_allowed',
+        message,
+        { tool: TOOL_NAME },
+      ))
+      return
+    }
+    throw new PatentToolError('tool_execution_failed', `无法检查输出路径：${fileName}（${errorMessage(error)}）`, { tool: TOOL_NAME })
+  }
+  throw new PatentToolError('file_conflict', `输出文件已存在，拒绝覆盖：${fileName}`, { tool: TOOL_NAME })
+}
+
+/**
+ * 以独占新建方式写入输出 SVG，避免并发创建同一目标时互相覆盖。
+ * @param outPath - 尚不存在的输出文件绝对路径。
+ * @param svg - 已完成标注的 SVG 文本。
+ * @param fileName - 用于报错的输出文件名。
+ * @throws PatentToolError 并发创建导致目标已存在（`file_conflict`）或写入失败时。
+ */
+async function writeNewSvg(outPath: string, svg: string, fileName: string): Promise<void> {
+  let handle: FileHandle
+  try {
+    handle = await open(outPath, 'wx')
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+      throw new PatentToolError('file_conflict', `输出文件已存在，拒绝覆盖：${fileName}`, { tool: TOOL_NAME })
+    }
+    throw new PatentToolError('tool_execution_failed', `无法创建输出文件：${fileName}（${errorMessage(error)}）`, { tool: TOOL_NAME })
+  }
+  try {
+    await handle.writeFile(svg, 'utf8')
+  } catch (error) {
+    await cleanupFailedNewFile(handle, outPath)
+    throw new PatentToolError('tool_execution_failed', `无法写入标注 SVG：${fileName}（${errorMessage(error)}）`, { tool: TOOL_NAME })
+  }
+  await handle.close()
+}
+
+/**
+ * 写入失败后关闭句柄并移除本次独占创建的部分输出。
+ * @param handle - 本次新建文件的句柄。
+ * @param outPath - 本次新建的文件路径。
+ */
+async function cleanupFailedNewFile(handle: FileHandle, outPath: string): Promise<void> {
+  try {
+    await handle.close()
+  } catch (_closeFailed) {
+    // 关闭失败不改变写入失败的结论，仍继续清理部分文件。
+  }
+  try {
+    await unlink(outPath)
+  } catch (_unlinkFailed) {
+    // 清理失败不掩盖原始写入错误，且该文件由独占新建产生，不会覆盖既有内容。
+  }
 }
 
 /**

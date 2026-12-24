@@ -68,7 +68,7 @@ import {
   type CaseRevisionContent,
   type CaseRevisionSummary,
 } from './case-query.ts'
-import { normalizeWorkspacePath, authorizeWorkspace, type ResolvedConfig } from './config.ts'
+import { authorizeExportDestination, normalizeWorkspacePath, authorizeWorkspace, type ResolvedConfig } from './config.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { newEntityId, recordDigest } from './identifiers.ts'
 import type {
@@ -222,7 +222,7 @@ export class PatentCaseRuntime {
   /**
    * Require one caller to pass the per-case authorization check.
    * @param invocation - Trusted invocation of the access site.
-   * @param capability - Read or write capability required by the operation.
+   * @param capability - Read, write, or export capability required by the operation.
    * @param workspaceRoot - Workspace being accessed, or `null` when unknown.
    * @param matterId - Matter being accessed, or `null` for workspace-level operations.
    */
@@ -261,7 +261,7 @@ export class PatentCaseRuntime {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const lock = await WorkspaceModeWriteLock.acquire(this.config.deviceRoot, authorized)
     try {
-      if (await this.modes.read(authorized) !== 'legacy') {
+      if (await this.modes.read(authorized, workspaceRoot) !== 'legacy') {
         throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '该工作目录已进入受管模式，不能继续执行旧式写入')
       }
       return await operation()
@@ -987,7 +987,7 @@ export class PatentCaseRuntime {
    * Export one anchored case package as a complete, independently verifiable backup.
    * @param workspaceRoot - Configured local workspace root containing the anchored package.
    * @param matterId - Stable matter identity.
-   * @param destinationDirectory - New backup directory; existing paths are never overwritten.
+   * @param destinationDirectory - New backup directory within a configured export root; existing paths are never overwritten.
    * @param invocation - Trusted invocation of the access site.
    * @returns Backup root and manifest written last.
    */
@@ -997,15 +997,16 @@ export class PatentCaseRuntime {
     destinationDirectory: string,
     invocation: RemoteInvocation | undefined,
   ): Promise<CaseBackupExportResult> {
-    await this.authorize(invocation, 'read', normalizeWorkspacePath(workspaceRoot), matterId)
+    await this.authorize(invocation, 'export', normalizeWorkspacePath(workspaceRoot), matterId)
     const authorized = this.authorizedWorkspace(workspaceRoot)
+    const destination = authorizeExportDestination(this.config, destinationDirectory)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
     const pkg = new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
     return exportCaseBackup(
       await pkg.read(),
       pkg.root,
-      destinationDirectory,
-      this.config.workspaces.map(workspace => join(workspace, '_patent-case', 'packages')),
+      destination,
+      this.config.workspaces.map(workspace => join(workspace, '_patent-case')),
     )
   }
 
@@ -1042,7 +1043,7 @@ export class PatentCaseRuntime {
   /**
    * Export a complete exchange or isolated review copy to a new directory.
    * @param exchangeRoot - Exchange or pending-review directory to verify before copying.
-   * @param destinationDirectory - New directory receiving the package; it must not exist.
+   * @param destinationDirectory - New directory within a configured export root receiving the package; it must not exist.
    * @param invocation - Trusted invocation of the access site.
    * @returns New export root and manifest.
    */
@@ -1051,11 +1052,12 @@ export class PatentCaseRuntime {
     destinationDirectory: string,
     invocation: RemoteInvocation | undefined,
   ): Promise<CaseBackupExportResult> {
-    await this.authorize(invocation, 'read', null, null)
+    await this.authorize(invocation, 'export', null, null)
+    const destination = authorizeExportDestination(this.config, destinationDirectory)
     return exportVerifiedExchange(
       exchangeRoot,
-      destinationDirectory,
-      this.config.workspaces.map(workspace => join(workspace, '_patent-case', 'packages')),
+      destination,
+      this.config.workspaces.map(workspace => join(workspace, '_patent-case')),
     )
   }
 

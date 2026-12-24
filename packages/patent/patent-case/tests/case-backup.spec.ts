@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -16,6 +16,7 @@ import {
 } from '../src/case-backup.ts'
 import { activateCasePackageBackup } from '../src/case-activation.ts'
 import { LocalWorkspaceAnchorStore } from '../src/workspace-anchor.ts'
+import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 const encoder = new TextEncoder()
 const roots: string[] = []
@@ -30,15 +31,19 @@ async function rootsForTest() {
   const workspace = await mkdtemp(join(tmpdir(), 'dsh-case-backup-workspace-'))
   const restoreWorkspace = await mkdtemp(join(tmpdir(), 'dsh-case-backup-restore-'))
   const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-case-backup-device-'))
-  const support = await mkdtemp(join(tmpdir(), 'dsh-case-backup-support-'))
-  roots.push(workspace, restoreWorkspace, deviceRoot, support)
+  const support = await mkdtemp(join(workspace, 'support-'))
+  roots.push(workspace, restoreWorkspace, deviceRoot)
   return { workspace, restoreWorkspace, deviceRoot, support }
 }
 
-async function service(deviceRoot: string, workspaces: string[]) {
+async function service(deviceRoot: string, workspaces: string[], exportRoots?: string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces })
+  await context.plugin(PatentCase, {
+    deviceRoot,
+    workspaces,
+    ...(exportRoots === undefined ? {} : { exportRoots }),
+  })
   return context.patentCase
 }
 
@@ -243,7 +248,7 @@ describe('complete case backup and isolated restore', () => {
     await buildCase(patentCase, workspace, { requires: ['future.backup.v1'] })
     const backupRoot = join(support, 'backup')
     const exported = await patentCase.exportCasePackage(workspace, matterId, backupRoot)
-    expect(exported.backupRoot).toBe(backupRoot)
+    expect(exported.backupRoot).toBe(await realpath(backupRoot))
     expect(exported.manifest).toMatchObject({ schemaVersion: 1, kind: 'patent-case.backup', matterId })
     expect(exported.manifest.files.length).toBeGreaterThan(0)
     expect(await patentCase.verifyCaseBackup(backupRoot)).toEqual(exported.manifest)
@@ -251,7 +256,7 @@ describe('complete case backup and isolated restore', () => {
 
     const restored = await patentCase.restoreCasePackageBackup(backupRoot, restoreWorkspace)
     expect(restored).toMatchObject({ matterId, sourceDigest: exported.manifest.sourceDigest })
-    expect(restored.restoreRoot.startsWith(join(restoreWorkspace, '_patent-case', 'restores') + '/')).toBe(true)
+    expect(restored.restoreRoot.startsWith(join(resolveWorkspaceRoot(restoreWorkspace), '_patent-case', 'restores') + '/')).toBe(true)
     expect(await readdir(join(restoreWorkspace, '_patent-case'))).toEqual(['restores'])
     expect(await readFile(join(restored.restoreRoot, 'manifest.json'), 'utf8'))
       .toBe(await readFile(join(backupRoot, 'manifest.json'), 'utf8'))
@@ -482,6 +487,42 @@ describe('complete case backup and isolated restore', () => {
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
   })
 
+  it('confines backup exports to configured export roots and rejects escape aliases', async () => {
+    const { workspace, restoreWorkspace, deviceRoot, support } = await rootsForTest()
+    const exportRoot = join(support, 'exports')
+    await mkdir(exportRoot)
+    const patentCase = await service(deviceRoot, [workspace, restoreWorkspace], [exportRoot, workspace])
+    await buildCase(patentCase, workspace)
+
+    const backupRoot = join(exportRoot, 'backup')
+    const exported = await patentCase.exportCasePackage(workspace, matterId, backupRoot)
+    expect(exported.backupRoot).toBe(await realpath(backupRoot))
+
+    const crossWorkspaceDestination = join(restoreWorkspace, 'cross-workspace')
+    await expect(patentCase.exportCasePackage(workspace, matterId, crossWorkspaceDestination))
+      .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+    await expect(stat(crossWorkspaceDestination)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const existing = join(exportRoot, 'existing')
+    await mkdir(existing)
+    await expect(patentCase.exportCasePackage(workspace, matterId, existing))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+
+    const protectedDestination = join(workspace, '_patent-case', 'packages', otherMatterId, 'backup')
+    await expect(patentCase.exportCasePackage(workspace, matterId, protectedDestination))
+      .rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    await expect(stat(protectedDestination)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    if (process.platform !== 'win32') {
+      const escape = join(exportRoot, 'escape')
+      await symlink(restoreWorkspace, escape, 'dir')
+      const escapedDestination = join(escape, 'escaped-backup')
+      await expect(patentCase.exportCasePackage(workspace, matterId, escapedDestination))
+        .rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+      await expect(stat(join(restoreWorkspace, 'escaped-backup'))).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+  })
+
   it('rejects malformed, tampered, or incomplete backups during verification', async () => {
     const { workspace, deviceRoot, support } = await rootsForTest()
     const patentCase = await service(deviceRoot, [workspace])
@@ -626,9 +667,10 @@ describe('backup activation into an active case', () => {
     const targetCase = await service(target.deviceRoot, [target.workspace, target.restoreWorkspace])
     const restored = await targetCase.restoreCasePackageBackup(backupRoot, target.restoreWorkspace)
     const activation = await targetCase.activateCasePackageBackup(restored.restoreRoot, target.workspace)
+    const targetWorkspace = resolveWorkspaceRoot(target.workspace)
     expect(activation).toEqual({
       matterId,
-      workspaceRoot: target.workspace,
+      workspaceRoot: targetWorkspace,
       sourceDigest: exported.manifest.sourceDigest,
       status: 'activated',
     })
@@ -639,7 +681,7 @@ describe('backup activation into an active case', () => {
     expect(JSON.parse(await readFile(anchorPath, 'utf8'))).toEqual({
       schemaVersion: 1,
       matterId,
-      workspaceRoot: target.workspace,
+      workspaceRoot: targetWorkspace,
     })
     expect(await targetCase.listAuthorizedCases(target.workspace)).toEqual([matterId])
     expect((await targetCase.readCaseProjection(target.workspace, matterId)).commits[0]?.status).toBe('ready')
@@ -662,7 +704,7 @@ describe('backup activation into an active case', () => {
     const replay = await targetCase.activateCasePackageBackup(backupRoot, target.workspace)
     expect(replay).toEqual({
       matterId,
-      workspaceRoot: target.workspace,
+      workspaceRoot: targetWorkspace,
       sourceDigest: exported.manifest.sourceDigest,
       status: 'existing',
     })

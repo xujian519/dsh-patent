@@ -7,6 +7,7 @@ import { canonicalDigest, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
 import { brandedId, digestSchema } from './schema-helpers.ts'
+import { resolveWorkspaceRoot } from './workspace-identity.ts'
 import type {
   CandidateId,
   CandidateProjection,
@@ -313,6 +314,7 @@ export class LocalCaseCatalog {
     capabilities: readonly string[],
     projection: PatentCaseProjection,
   ): Promise<CaseIndexSnapshot> {
+    const canonical = resolveWorkspaceRoot(workspaceRoot)
     const normalizedCapabilities = normalizeCaseCapabilities(capabilities)
     const resourceRows: ResourceRow[] = projection.resources.map(resource => ({
       resource_id: resource.resourceId,
@@ -330,19 +332,19 @@ export class LocalCaseCatalog {
     return this.withWriteDatabase((db) => {
       db.exec('BEGIN IMMEDIATE')
       for (const table of INDEXED_TABLES) {
-        db.prepare(`DELETE FROM ${table} WHERE workspace_root = ? AND matter_id = ?`).run(workspaceRoot, matterId)
+        db.prepare(`DELETE FROM ${table} WHERE workspace_root = ? AND matter_id = ?`).run(canonical, matterId)
       }
       db.prepare(`
         INSERT INTO case_snapshots
           (workspace_root, matter_id, source_digest, refreshed_at, record_count, decision_count)
         VALUES (?, ?, ?, ?, ?, ?)
-      `).run(workspaceRoot, matterId, sourceDigest, refreshedAt, projection.records.length, projection.decisions.length)
+      `).run(canonical, matterId, sourceDigest, refreshedAt, projection.records.length, projection.decisions.length)
       const insertCapability = db.prepare(`
         INSERT INTO case_capabilities (workspace_root, matter_id, capability)
         VALUES (?, ?, ?)
       `)
       for (const capability of normalizedCapabilities) {
-        insertCapability.run(workspaceRoot, matterId, capability)
+        insertCapability.run(canonical, matterId, capability)
       }
       const insertResource = db.prepare(`
         INSERT INTO case_resources
@@ -351,7 +353,7 @@ export class LocalCaseCatalog {
       `)
       for (const row of resourceRows) {
         insertResource.run(
-          workspaceRoot,
+          canonical,
           matterId,
           row.resource_id,
           row.domain_type,
@@ -367,7 +369,7 @@ export class LocalCaseCatalog {
       `)
       for (const row of headRows) {
         insertHead.run(
-          workspaceRoot,
+          canonical,
           matterId,
           row.resource_id,
           row.revision_id,
@@ -380,7 +382,7 @@ export class LocalCaseCatalog {
         VALUES (?, ?, ?, ?)
       `)
       for (const commit of projection.commits) {
-        insertCommit.run(workspaceRoot, matterId, commit.recordId, commit.status)
+        insertCommit.run(canonical, matterId, commit.recordId, commit.status)
       }
       const insertCandidate = db.prepare(`
         INSERT INTO case_candidates
@@ -389,7 +391,7 @@ export class LocalCaseCatalog {
       `)
       for (const candidate of projection.candidates) {
         insertCandidate.run(
-          workspaceRoot,
+          canonical,
           matterId,
           candidate.recordId,
           candidate.candidateId,
@@ -403,11 +405,11 @@ export class LocalCaseCatalog {
         VALUES (?, ?, ?, ?)
       `)
       for (const content of projection.contents) {
-        insertContent.run(workspaceRoot, matterId, content.digest, content.status)
+        insertContent.run(canonical, matterId, content.digest, content.status)
       }
       db.exec('COMMIT')
       return {
-        workspaceRoot,
+        workspaceRoot: canonical,
         matterId,
         sourceDigest,
         refreshedAt,
@@ -453,13 +455,14 @@ export class LocalCaseCatalog {
     matterId: MatterId,
     capabilities: readonly string[] = [],
   ): Promise<CaseIndexSnapshot | undefined> {
+    const canonical = resolveWorkspaceRoot(workspaceRoot)
     const requestedCapabilities = normalizeCaseCapabilities(capabilities)
     return this.withReadDatabase((db) => {
       db.exec('BEGIN')
       const snapshotValue = db.prepare(`
         SELECT workspace_root, matter_id, source_digest, refreshed_at, record_count, decision_count
         FROM case_snapshots WHERE workspace_root = ? AND matter_id = ?
-      `).get(workspaceRoot, matterId)
+      `).get(canonical, matterId)
       if (snapshotValue === undefined) {
         db.exec('COMMIT')
         return undefined
@@ -469,7 +472,7 @@ export class LocalCaseCatalog {
       const capabilityRows = parseRows(z.array(capabilityRowSchema), db.prepare(`
         SELECT capability FROM case_capabilities
         WHERE workspace_root = ? AND matter_id = ? ORDER BY capability
-      `).all(workspaceRoot, matterId))
+      `).all(canonical, matterId))
       const storedCapabilities = capabilityRows.map(row => row.capability)
       if (!sameCapabilities(storedCapabilities, requestedCapabilities)) {
         db.exec('COMMIT')
@@ -478,24 +481,24 @@ export class LocalCaseCatalog {
       const resourceRows = parseRows(z.array(resourceRowSchema), db.prepare(`
         SELECT resource_id, domain_type, scope, project_id, requires_resolution
         FROM case_resources WHERE workspace_root = ? AND matter_id = ? ORDER BY resource_id
-      `).all(workspaceRoot, matterId))
+      `).all(canonical, matterId))
       const headRows = parseRows(z.array(headRowSchema), db.prepare(`
         SELECT resource_id, revision_id, snapshot_digest, content_status
         FROM case_resource_heads WHERE workspace_root = ? AND matter_id = ?
         ORDER BY resource_id, revision_id
-      `).all(workspaceRoot, matterId))
+      `).all(canonical, matterId))
       const commitRows = parseRows(z.array(commitRowSchema), db.prepare(`
         SELECT record_id, status FROM case_commits
         WHERE workspace_root = ? AND matter_id = ? ORDER BY record_id
-      `).all(workspaceRoot, matterId))
+      `).all(canonical, matterId))
       const candidateRows = parseRows(z.array(candidateRowSchema), db.prepare(`
         SELECT record_id, candidate_id, operation_id, availability, acceptance
         FROM case_candidates WHERE workspace_root = ? AND matter_id = ? ORDER BY record_id
-      `).all(workspaceRoot, matterId))
+      `).all(canonical, matterId))
       const contentRows = parseRows(z.array(contentRowSchema), db.prepare(`
         SELECT digest, status FROM case_contents
         WHERE workspace_root = ? AND matter_id = ? ORDER BY digest
-      `).all(workspaceRoot, matterId))
+      `).all(canonical, matterId))
       const headsByResource = new Map<ResourceId, ResourceHead[]>(
         resourceRows.map(row => [row.resource_id, []]),
       )

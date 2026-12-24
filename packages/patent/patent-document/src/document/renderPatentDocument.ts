@@ -3,7 +3,9 @@
  * @module @deepseek-ai/dsh-patent-document/document/renderPatentDocument
  */
 
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { mkdir, mkdtemp, open, readFile, realpath, rm, stat } from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
@@ -159,29 +161,187 @@ const SPEC_FIGURE_MIME: Readonly<Record<string, string>> = {
   '.gif': 'image/gif',
 }
 
+/** 单张说明书附图允许的最大字节数。 */
+export const MAX_SPEC_FIGURE_BYTES = 16 * 1024 * 1024
+
+/** 一次渲染中全部说明书附图允许的最大合计字节数。 */
+export const MAX_SPEC_FIGURE_TOTAL_BYTES = 32 * 1024 * 1024
+
+/** 有界读取附图时的分块大小。 */
+const FIGURE_READ_CHUNK_BYTES = 64 * 1024
+
+/** 附图未嵌入时使用的安全占位图，避免把原始路径交给 Chrome 再读取。 */
+const SPEC_FIGURE_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+
+function confineFigurePath(file: string, roots: readonly string[]): { path: string; root: string } {
+  let firstError: unknown
+  for (const root of roots) {
+    try {
+      const path = resolveConfinedPath(file, root, '附图路径', message => new DocumentRenderError(message))
+      return { path, root }
+    } catch (error) {
+      if (firstError === undefined) firstError = error
+    }
+  }
+  throw firstError instanceof Error ? firstError : new DocumentRenderError('附图路径越出允许目录')
+}
+
+function figureLimitError(size: number, totalBytes: number): DocumentRenderError | undefined {
+  if (totalBytes + size > MAX_SPEC_FIGURE_TOTAL_BYTES) {
+    return new DocumentRenderError(`附图总大小超过 ${String(MAX_SPEC_FIGURE_TOTAL_BYTES)} 字节上限`)
+  }
+  if (size > MAX_SPEC_FIGURE_BYTES) {
+    return new DocumentRenderError(`附图超过单图 ${String(MAX_SPEC_FIGURE_BYTES)} 字节上限`)
+  }
+  return undefined
+}
+
+async function readBoundedFigure(handle: FileHandle, allowed: number, totalBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  let total = 0
+  for (;;) {
+    const buffer = Buffer.alloc(Math.min(FIGURE_READ_CHUNK_BYTES, allowed - total + 1))
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, null)
+    if (bytesRead === 0) break
+    total += bytesRead
+    if (total > allowed) {
+      const message = totalBytes + total > MAX_SPEC_FIGURE_TOTAL_BYTES
+        ? `附图总大小超过 ${String(MAX_SPEC_FIGURE_TOTAL_BYTES)} 字节上限`
+        : `附图超过单图 ${String(MAX_SPEC_FIGURE_BYTES)} 字节上限`
+      throw new DocumentRenderError(message)
+    }
+    chunks.push(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead))
+  }
+  return Buffer.concat(chunks, total)
+}
+
+function hasBytes(bytes: Uint8Array, offset: number, expected: readonly number[]): boolean {
+  return bytes.length >= offset + expected.length
+    && expected.every((value, index) => bytes[offset + index] === value)
+}
+
+function asciiAt(bytes: Uint8Array, offset: number, length: number): string {
+  return Buffer.from(bytes.subarray(offset, offset + length)).toString('latin1')
+}
+
+function verifySvgFigure(bytes: Uint8Array): void {
+  const text = Buffer.from(bytes).toString('utf8').replace(/^\uFEFF/u, '')
+  let head = text.trimStart()
+  let advanced = true
+  while (advanced) {
+    advanced = false
+    for (const pattern of [
+      /^<\?xml[\s\S]*?\?>\s*/iu,
+      /^<!--[\s\S]*?-->\s*/u,
+      /^<!DOCTYPE\s+svg[^>]*>\s*/iu,
+    ]) {
+      const match = pattern.exec(head)
+      if (match?.[0] === undefined) continue
+      head = head.slice(match[0].length)
+      advanced = true
+    }
+  }
+  if (!/^<svg\b/iu.test(head)) throw new DocumentRenderError('附图内容与声明格式不符：SVG 根元素无效')
+  const lowered = text.toLowerCase()
+  if (/<script\b/u.test(lowered) || /\son[a-z]+\s*=/u.test(lowered)
+    || /javascript:/u.test(lowered) || /<foreignobject\b/u.test(lowered)) {
+    throw new DocumentRenderError('SVG 附图包含可执行内容，拒绝作为静态资源嵌入')
+  }
+  if (/(?:xlink:href|href)\s*=\s*["']\s*(?:https?:|file:|\/\/)/iu.test(text)) {
+    throw new DocumentRenderError('SVG 附图引用外部资源，拒绝嵌入')
+  }
+}
+
+function verifyFigureBytes(mime: string, bytes: Uint8Array): void {
+  if (mime === 'image/png') {
+    if (!hasBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+      throw new DocumentRenderError('附图内容与声明格式不符：PNG 文件头无效')
+    }
+    return
+  }
+  if (mime === 'image/jpeg') {
+    if (!hasBytes(bytes, 0, [0xff, 0xd8, 0xff])) {
+      throw new DocumentRenderError('附图内容与声明格式不符：JPEG 文件头无效')
+    }
+    return
+  }
+  if (mime === 'image/gif') {
+    const header = asciiAt(bytes, 0, 6)
+    if (header !== 'GIF87a' && header !== 'GIF89a') {
+      throw new DocumentRenderError('附图内容与声明格式不符：GIF 文件头无效')
+    }
+    return
+  }
+  if (mime === 'image/webp') {
+    if (asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 4) !== 'WEBP') {
+      throw new DocumentRenderError('附图内容与声明格式不符：WEBP 文件头无效')
+    }
+    return
+  }
+  if (mime === 'image/svg+xml') {
+    verifySvgFigure(bytes)
+    return
+  }
+  throw new DocumentRenderError('不支持的附图格式')
+}
+
+async function loadSpecFigure(
+  file: string,
+  roots: readonly string[],
+  totalBytes: number,
+): Promise<{ mime: string; bytes: Buffer }> {
+  const mime = SPEC_FIGURE_MIME[extname(file).toLowerCase()]
+  if (mime === undefined) throw new DocumentRenderError('不支持的附图格式')
+  const confined = confineFigurePath(file, roots)
+  const realPath = await realpath(confined.path)
+  // realpath 可能把根内符号链接解析到根外，按真实路径再检查一次。
+  resolveConfinedPath(realPath, confined.root, '附图路径', message => new DocumentRenderError(message))
+  // 位或运算把 Windows 上缺失的 O_NOFOLLOW 视为 0；fstat 与 realpath 核对仍拒绝非常规文件与越界。
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const handle = await open(realPath, flags)
+  try {
+    const stats = await handle.stat()
+    if (!stats.isFile()) throw new DocumentRenderError('附图不是普通文件')
+    const limit = figureLimitError(stats.size, totalBytes)
+    if (limit !== undefined) throw limit
+    const allowed = Math.min(MAX_SPEC_FIGURE_BYTES, MAX_SPEC_FIGURE_TOTAL_BYTES - totalBytes)
+    const bytes = await readBoundedFigure(handle, allowed, totalBytes)
+    const confirmedPath = await realpath(realPath)
+    resolveConfinedPath(confirmedPath, confined.root, '附图路径', message => new DocumentRenderError(message))
+    const confirmedStats = await stat(confirmedPath)
+    if (!confirmedStats.isFile() || confirmedStats.dev !== stats.dev || confirmedStats.ino !== stats.ino) {
+      throw new DocumentRenderError('附图在读取期间发生变化')
+    }
+    verifyFigureBytes(mime, bytes)
+    return { mime, bytes }
+  } finally {
+    await handle.close()
+  }
+}
+
 /**
- * 读取 claims-spec 草案的附图并转成内嵌 data URI；不可读或格式不支持时保留原路径并告警。
+ * 读取 claims-spec 草案的附图并转成内嵌 data URI；不可读、越界或格式不符时
+ * 用安全占位图替代并告警，不把原始路径交给 Chrome 再读取。
  * @param draft - 受控草案。
- * @param cwd - 解析相对附图路径的基准目录。
+ * @param roots - 允许解析附图路径的工作根目录列表。
  * @param warnings - 告警收集数组。
  * @returns 与 draft.figureFiles 等长的 img src 列表。
  */
 async function loadSpecFigureSources(
   draft: SpecDraft,
-  cwd: string,
+  roots: readonly string[],
   warnings: string[],
 ): Promise<string[]> {
   const sources: string[] = []
+  let totalBytes = 0
   for (const file of draft.figureFiles) {
     try {
-      const path = resolve(cwd, file)
-      const mime = SPEC_FIGURE_MIME[extname(path).toLowerCase()]
-      if (mime === undefined) throw new DocumentRenderError('不支持的附图格式')
-      const bytes = await readFile(path)
-      sources.push(`data:${mime};base64,${bytes.toString('base64')}`)
+      const loaded = await loadSpecFigure(file, roots, totalBytes)
+      totalBytes += loaded.bytes.byteLength
+      sources.push(`data:${loaded.mime};base64,${loaded.bytes.toString('base64')}`)
     } catch (error) {
-      warnings.push(`附图未嵌入：${file}（${String(error)}）`)
-      sources.push(file)
+      warnings.push(`附图未嵌入：${file}（${error instanceof Error ? error.message : String(error)}）`)
+      sources.push(SPEC_FIGURE_PLACEHOLDER)
     }
   }
   return sources
@@ -193,14 +353,14 @@ async function loadSpecFigureSources(
  * 两种草案互斥；都不传时按模板骨架原样渲染。
  * @param html - 模板 HTML（品牌注入后）。
  * @param input - 渲染输入。
- * @param cwd - 解析附图路径的基准目录。
+ * @param figureRoots - 解析附图路径的允许工作根目录。
  * @param warnings - 告警收集数组。
  * @returns 注入后的 HTML，以及未命中模板的草稿 section id。
  */
 async function resolveDraft(
   html: string,
   input: DocumentRenderInput,
-  cwd: string,
+  figureRoots: readonly string[],
   warnings: string[],
 ): Promise<{ html: string; skippedIds: string[] }> {
   if (input.draft !== undefined) {
@@ -210,7 +370,7 @@ async function resolveDraft(
     if (input.template !== 'claims-spec') {
       throw new DocumentRenderError(`模板 ${input.template} 不接受 SpecDraft 草案：draft 的 claims-spec 结构仅用于 claims-spec；其余模板用表单/通用草案结构（同样走 draft 参数）`)
     }
-    const figureSrcs = await loadSpecFigureSources(input.draft, cwd, warnings)
+    const figureSrcs = await loadSpecFigureSources(input.draft, figureRoots, warnings)
     return injectSections(html, { ...renderSpecDraftSections(input.draft, figureSrcs) })
   }
   if (input.templateDraft !== undefined) {
@@ -334,7 +494,8 @@ export async function renderPatentDocument(
 
   let html = readTemplateHtml(input.template)
   html = injectBrandCss(html, buildBrandStyle(brand))
-  const drafted = await resolveDraft(html, input, cwd, warnings)
+  const figureRoots = options.workRoot === undefined ? [cwd] : [cwd, resolve(cwd, options.workRoot)]
+  const drafted = await resolveDraft(html, input, figureRoots, warnings)
   html = drafted.html
   if (drafted.skippedIds.length > 0) {
     warnings.push(`以下 section id 未命中模板，内容已忽略: ${drafted.skippedIds.join(', ')}`)

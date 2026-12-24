@@ -16,6 +16,7 @@ import {
   type RevisionId,
 } from '../src/protocol.ts'
 import { verifyCaseBackup } from '../src/case-backup.ts'
+import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 const ioHooks = vi.hoisted(() => ({
   onRename: null as null | (() => Promise<void>),
@@ -80,10 +81,14 @@ function record<B extends Record<string, unknown>>(kind: string, body: B, produc
   return { schemaVersion: 1, kind, createdAt: '2026-12-21T00:00:00.000Z', producer, body }
 }
 
-async function service(deviceRoot: string, workspace: string) {
+async function service(deviceRoot: string, workspace: string, exportRoots?: string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await context.plugin(PatentCase, {
+    deviceRoot,
+    workspaces: [workspace],
+    ...(exportRoots === undefined ? {} : { exportRoots }),
+  })
   return context.patentCase
 }
 
@@ -94,8 +99,8 @@ async function prepareReturnedPackage() {
   const deviceRootB = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-io-db-'))
   const support = await mkdtemp(join(tmpdir(), 'dsh-case-exchange-io-support-'))
   roots.push(workspaceA, workspaceB, deviceRootA, deviceRootB, support)
-  const sourceCase = await service(deviceRootA, workspaceA)
-  const receiverCase = await service(deviceRootB, workspaceB)
+  const sourceCase = await service(deviceRootA, workspaceA, [support])
+  const receiverCase = await service(deviceRootB, workspaceB, [support])
   const create = await sourceCase.beginOperation(operation('case.create'))
   const sourceWriter = createCaseHostWriter(sourceCase)
   const receiverWriter = createCaseHostWriter(receiverCase)
@@ -175,7 +180,7 @@ async function prepareReturnedPackage() {
   const returned = join(support, 'returned')
   const exported = await receiverCase.exportCasePackage(workspaceB, matterId, returned)
   const reviewRoot = join(
-    workspaceA,
+    resolveWorkspaceRoot(workspaceA),
     '_patent-case',
     'exchanges',
     `${matterId}-${exported.manifest.sourceDigest.slice('sha256:'.length)}`,

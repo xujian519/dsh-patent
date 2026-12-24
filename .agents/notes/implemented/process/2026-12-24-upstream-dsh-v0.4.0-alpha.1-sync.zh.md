@@ -26,4 +26,4 @@ fork 跟进到 `dsh-v0.4.0-alpha.1`，上游历史保持连通。fork 能力通�
 
 ## Testing
 
-`pnpm run typecheck` 5 道门禁全过，`pnpm run build` 11 道门禁全过，`pnpm run hygiene` 39 道门禁全过，`pnpm run test:docs` 31 道门禁全过，`pnpm run lint` 零告警，`pnpm run duplication` 0 克隆，`pnpm run constraints` 通过，`pnpm install --frozen-lockfile` 成功，`pnpm run test:snapshot` 363 通过、3 跳过。最后一轮全量 `pnpm run test` 报 43 个失败，全部来自本机 Spotlight 高 CPU 负载下的 FreeCAD 真实渲染子进程与 5 秒超时用例；受影响用例单独复跑可通过。浏览器 e2e 与 Web 快照车道需要 Chromium 与 WebKit，留给 CI。
+`pnpm run typecheck` 5 道门禁全过，`pnpm run build` 11 道门禁全过，`pnpm run hygiene` 39 道门禁全过，`pnpm run test:docs` 31 道门禁全过，`pnpm run lint` 零告警，`pnpm run duplication` 0 克隆，`pnpm run constraints` 通过，`pnpm install --frozen-lockfile` 成功，`pnpm run test:snapshot` 363 通过、3 跳过。最后一轮全量 `pnpm run test` 报 43 个失败，全部来自本机 Spotlight 高 CPU 负载下的 FreeCAD 真实渲染子进程与 5 秒超时用例；受影响用例单独复跑可通过。Web 快照回放在本地通过（11 个文件、32 个用例），Patent teams panel 场景通过（3 个用例）；浏览器 e2e 入口 `document-preview.e2e.ts` 与 WebKit 车道留待后续验证。

@@ -80,9 +80,9 @@ async function mount(options: MountOptions = {}) {
   ctx.provide('remote', {
     $on: () => () => {}, session: remoteSession, desktopFiles: remoteDesktopFiles, workspaceFiles: remoteWorkspaceFiles,
   } as never)
-  ctx.provide('remote.session', remoteSession as never)
-  ctx.provide('remote.desktopFiles', remoteDesktopFiles as never)
-  ctx.provide('remote.workspaceFiles', remoteWorkspaceFiles as never)
+  ctx.provide('remote:session', remoteSession as never)
+  ctx.provide('remote:desktopFiles', remoteDesktopFiles as never)
+  ctx.provide('remote:workspaceFiles', remoteWorkspaceFiles as never)
   const locale = await import('@deepseek-ai/dsh-client-locale/client')
   await ctx.plugin({ inject: [...locale.inject], apply: locale.apply }).await()
   const fiber = ctx.plugin({ apply, inject: pluginInject })

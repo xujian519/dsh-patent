@@ -20,3 +20,4 @@ ea5a7f87013cf7ab571d7ccbbc8afe38befc0b89:packages/host/device-hub/tests/apply.cl
 1f43548d37d590ddc6da7cc1f93eff3c2198a6a4:.agents/notes/archived/feature/2026-10-15-deepseek-search-fetch-api.i18n.yaml:generic-api-key:6
 1f43548d37d590ddc6da7cc1f93eff3c2198a6a4:.agents/notes/archived/testing/2026-06-19-real-api-e2e-ci.i18n.yaml:generic-api-key:5
 1f43548d37d590ddc6da7cc1f93eff3c2198a6a4:.agents/notes/archived/testing/2026-06-19-real-api-e2e-ci.i18n.yaml:generic-api-key:6
+a2cd11596a4d9abea8ed63ff0318d05d71a017c6:packages/credentials/credentials-local/tests/document-recovery.spec.ts:generic-api-key:95

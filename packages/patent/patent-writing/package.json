@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-writing",
   "description": "Managed patent-writing host service: committed document and material reads, deterministic text analysis, and staged document candidates over the public patent-case contract",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },

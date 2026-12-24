@@ -35,7 +35,7 @@ describe('ui-patent-writing plugin entries', () => {
       slots: { inject: injectSlot, register: registerSlot },
     }
     applyClient(ctx as never)
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.patentWriting', 'uiResponsive'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote:patentWriting', 'uiResponsive'])
     expect(effect).toHaveBeenCalledWith(expect.any(Function), 'ui-patent-writing: dictionaries')
     expect(registerDictionary).toHaveBeenCalledOnce()
     const [namespace, dictionaries] = registerDictionary.mock.calls[0] ?? ['', {}]

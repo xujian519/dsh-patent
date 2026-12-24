@@ -150,9 +150,9 @@ async function mount(options: MountOptions = {}) {
   ctx.provide('remote', {
     $on: () => () => {}, session: remoteSession, desktopFiles: remoteDesktopFiles, workspaceFiles: remoteWorkspaceFiles,
   } as never)
-  ctx.provide('remote.session', remoteSession as never)
-  ctx.provide('remote.desktopFiles', remoteDesktopFiles as never)
-  ctx.provide('remote.workspaceFiles', remoteWorkspaceFiles as never)
+  ctx.provide('remote:session', remoteSession as never)
+  ctx.provide('remote:desktopFiles', remoteDesktopFiles as never)
+  ctx.provide('remote:workspaceFiles', remoteWorkspaceFiles as never)
   ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
   const locale = await import('@deepseek-ai/dsh-client-locale/client')
   // The plugin injects `locale`; the locale plugin publishes the service on its

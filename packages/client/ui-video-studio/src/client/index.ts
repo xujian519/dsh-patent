@@ -34,7 +34,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Required services for the view registration and its Host reads. */
-export const inject = ['slots', 'locale', 'uiConversation', 'sessions', 'connection', 'remote', 'remote.session', 'remote.workspaceFiles']
+export const inject = ['slots', 'locale', 'uiConversation', 'sessions', 'connection', 'remote', 'remote:session', 'remote:workspaceFiles']
 
 /**
  * Open one workspace path on the Host desktop.

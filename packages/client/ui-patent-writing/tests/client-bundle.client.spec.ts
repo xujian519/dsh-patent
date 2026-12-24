@@ -64,7 +64,7 @@ describe('ui-patent-writing built client artifact', () => {
     const { handoff, exports } = await loadArtifact()
     expect(handoff.id).toBe(PLUGIN_ID)
     expect(exports.apply).toBeTypeOf('function')
-    expect(exports.inject).toEqual(['slots', 'locale', 'remote', 'remote.patentWriting', 'uiResponsive'])
+    expect(exports.inject).toEqual(['slots', 'locale', 'remote', 'remote:patentWriting', 'uiResponsive'])
     const sheets = Object.values(handoff.meta?.().stylesheets ?? {})
     expect(sheets.length).toBeGreaterThan(0)
     expect(sheets.every(sheet => sheet.text({ asset: reference => reference }).length > 0)).toBe(true)

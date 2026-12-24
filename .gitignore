@@ -124,3 +124,5 @@ litho.docs/
 /data/cases/
 # Snapshot scenario seeds may stand in for a DSH home (for example a patent case store).
 !snapshots/session/*/workspace/.dsh/
+
+/review-*.html

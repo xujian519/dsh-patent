@@ -99,6 +99,7 @@ async function agentOf(created: Context): Promise<Agent> {
     cancel() {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
+    wake: () => {},
   }
   return value
 }

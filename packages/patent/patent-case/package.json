@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-case",
   "description": "Portable patent-case records, deterministic projection, operation journal, immutable case-package storage, readable-file materialization, rebuildable local indexing, storage maintenance, explicit local quarantine and clearing, crash-left staging cleanup, primary bootstrap selection, complete local backups, backup activation, and cross-user case exchange with return quarantine",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -17,6 +17,10 @@
     ".": {
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
+    },
+    "./types": {
+      "types": "./lib/types/types.d.ts",
+      "default": "./lib/types/types.js"
     },
     "./protocol": {
       "types": "./lib/types/protocol.d.ts",
@@ -36,6 +40,7 @@
     "lib/protocol.js",
     "lib/host.js",
     "lib/shared-*.js",
+    "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

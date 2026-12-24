@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-patent-workbench",
   "description": "Patent figure workbench view: cases, PDIR tree, immutable previews, located checks, restricted annotation edits, and re-approval",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",

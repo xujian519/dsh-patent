@@ -35,7 +35,7 @@ describe('ui-patent-workbench plugin entries', () => {
       slots: { inject: injectSlot, register: registerSlot },
     }
     applyClient(ctx as never)
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.patentWorkbench', 'uiResponsive'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote:patentWorkbench', 'uiResponsive'])
     expect(effect).toHaveBeenCalledWith(expect.any(Function), 'ui-patent-workbench: dictionaries')
     expect(registerDictionary).toHaveBeenCalledOnce()
     const [namespace, dictionaries] = registerDictionary.mock.calls[0] ?? ['', {}]

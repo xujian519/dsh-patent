@@ -27,7 +27,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Required services: slots, locale, generated Remote namespace, and responsive props. */
-export const inject = ['slots', 'locale', 'remote', 'remote.patentWriting', 'uiResponsive']
+export const inject = ['slots', 'locale', 'remote', 'remote:patentWriting', 'uiResponsive']
 
 /**
  * Client plugin body: register the localized reading workbench view tab.

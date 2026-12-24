@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-case-policy",
   "description": "Managed patent-case Session binding, model and network admission, and tool execution guards",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },

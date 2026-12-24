@@ -84,8 +84,10 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
      * An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then
-     * validates it and resolves its target. Emitted once for each native request, after application consent admits
-     * an operation that names an application handle.
+     * validates it and resolves its target. Emitted once for each Agent-submitted native operation, after application
+     * consent admits an operation that names an application handle. Internal preparation requests, including the
+     * implicit `activate` that restores target focus after system-input approval, do not emit this event; if implicit
+     * activation fails, observers see neither the activation attempt nor the subsequent input.
      * @param event - Session, operation, target, input route and request completion.
      * @mode emit
      */
@@ -143,10 +145,7 @@ export type CuaAppInfo = Pick<z.output<typeof AppsResult>[number], 'id' | 'ident
   /** Running process selector on macOS. */
   pid?: number | undefined
 }
-/**
- * Window bounds in the provider's global native units. Local operations use an origin of [0,0].
- * Public convenience alias on `@deepseek-ai/dsh-cua/api` (via `export type *` from this module).
- */
+/** Window bounds in the provider's global native units. Local operations use an origin of [0,0]. */
 export type CuaBounds = CuaWindowInfo['bounds']
 /** Observed window metadata; identifiers are valid only while the window exists, and null Space membership is unknown. */
 export type CuaWindowInfo = z.output<typeof WindowsResult>[number]
@@ -169,19 +168,18 @@ export interface CuaCoordinateOptions {
    * True uses integer thousandths from 0 to 999; omitted or false uses the latest screenshot's pixels.
    * Applies only to coordinate targets.
    */
-  relative?: boolean
+  normalized?: boolean
 }
 /** Restoration dispatch; foregroundChanged compares the front app and top window before and after the request. */
 export type CuaShowResult = z.output<typeof ShowResult>
-/**
- * Modifiers attached to a pointer gesture; system input also presses and releases their keyboard keys.
- * Public convenience alias on `@deepseek-ai/dsh-cua/api`.
- */
+/** A position or signed motion, independently routed to the window or system. */
+export type CuaMouseMoveOptions = CuaSystemInputOptions & (
+  | (CuaCoordinateOptions & { moveBy?: false })
+  | { moveBy: true; normalized?: never }
+)
+/** Modifiers attached to a pointer gesture; system input also presses and releases their keyboard keys. */
 export type CuaPointerModifier = NonNullable<CuaParameters<'click'>['modifiers']>[number]
-/**
- * Buttons supported by window-directed mouse input.
- * Public convenience alias on `@deepseek-ai/dsh-cua/api`.
- */
+/** Buttons supported by window-directed mouse input. */
 export type CuaMouseButton = NonNullable<CuaParameters<'click'>['mouseButton']>
 /**
  * Left clicks support one or two presses; right and middle clicks support one.
@@ -305,8 +303,8 @@ export interface CuaSurface {
 /**
  * An explicit window with screenshot and pointer input operations.
  * Capture and pointer delivery reject known conflicts between accessibility and displayed window bounds with WINDOW_CHANGED.
- * Coordinate input requires a successful accessibility observation covering the window or a screenshot,
- * and rejects resizing since that observation.
+ * Position targets require a prior window observation and reject resizing since that observation.
+ * Motion with moveBy checks the window during the request and needs no prior observation.
  */
 export interface CuaWindow extends CuaSurface {
   /** Opaque window identifier issued by the platform provider. */
@@ -317,17 +315,25 @@ export interface CuaWindow extends CuaSurface {
    */
   getScreenshot(): Promise<CuaProgramImage>
   /**
-   * Request a mouse move to an element or a point without pressing a button.
-   * The provider reports the route and whether the system pointer moved.
-   * Returning and subsequent observations do not restore the previous pointer position.
-   * Other input and application changes can interrupt the interaction; observe before continuing.
-   * @param target - current element id or screenshot-local [x,y].
-   * @param options - Coordinate mode for points. Only providers reporting systemInput accept useSystemInput.
-   * True requests physical movement for this call only.
-   * @returns dispatch evidence and the selected route; observe the resulting UI after any UI delay.
+   * Request a mouse move to an element or position without changing which buttons are held.
+   * @param target - Element id or window position.
+   * @param options - Select the input route and, for positions, the coordinate units.
+   * @returns Dispatch evidence and the selected route.
    */
   mouseMove(target: CuaElementId | readonly [number, number],
-    options?: CuaCoordinateOptions & CuaSystemInputOptions): Promise<CuaHoverResult>
+    options?: CuaMouseMoveOptions & { moveBy?: false }): Promise<CuaHoverResult>
+  /**
+   * With moveBy, send signed 32-bit motion to the window without a screenshot or accessibility snapshot.
+   * Only useSystemInput: true sends system input and requires a foreground target.
+   * systemPointerMoved reports requested system pointer movement. Windows reports nonzero system motion
+   * even when the app locks the pointer. macOS posts deltas without moving the pointer.
+   * Returning and subsequent observations do not restore the previous pointer position.
+   * Other input and application changes can interrupt the interaction; observe before continuing.
+   * @param target - [x, y] position or [dx, dy] movement. Positive movement is right and down.
+   * @param options - Use normalized for window thousandths or moveBy for signed integer displacement.
+   * @returns dispatch evidence and the selected route; observe the resulting UI after any UI delay.
+   */
+  mouseMove(target: readonly [number, number], options?: CuaMouseMoveOptions): Promise<CuaHoverResult>
   /**
    * Send one mouse-button down or up event without moving the pointer.
    * Uses the same held-input lifecycle as {@link CuaSurface.sendKeyEvent}; up uses the saved window and input route.

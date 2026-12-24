@@ -17,6 +17,7 @@ import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { within, WorktreeReclamation } from './archive.ts'
 import { inspectSource, listWorktreeBases, missingSessionWorktree, sourceBlocker } from './checkout.ts'
@@ -31,7 +32,7 @@ import type { WorktreeProjectionState } from './projection.ts'
 import { checkoutIdentity, registration, removeCheckout } from './removal.ts'
 import type { GitScan } from './removal.ts'
 import {
-  changesSessionWorktree, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, WorktreeCreations,
+  changesSessionWorktree, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, WorktreeCreations,
 } from './session-worktree.ts'
 import type { HeldWork, SessionWorktreeProjectionState } from './session-worktree.ts'
 import type {
@@ -661,7 +662,7 @@ export class WorktreeService extends Service {
     try {
       running = agent.runMaintenance(async (signal) => { await work(agent, signal) })
     } catch (error) {
-      throw new WorktreeError(`The Session is busy: ${messageOf(error)}`, 'WORKTREE_SESSION_BUSY', { cause: error })
+      throw new WorktreeError(`The Session is busy: ${errorMessage(error)}`, 'WORKTREE_SESSION_BUSY', { cause: error })
     }
     await running
   }

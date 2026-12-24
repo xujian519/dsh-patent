@@ -7,6 +7,7 @@ import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-sto
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { z } from 'zod'
 import { WorktreeError } from './error.ts'
 import { generatedWorktreeName } from './name.ts'
@@ -136,15 +137,6 @@ export function within(root: string, path: string): boolean {
   return rest === '' || (rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest))
 }
 
-/**
- * The text of a failure: an Error's message, or else the thrown value as a string.
- * @param error - what was thrown.
- * @returns the text.
- */
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function apply(state: SessionWorktreeProjectionState, event: SessionEvent): SessionWorktreeProjectionState {
   switch (event.type) {
     case 'turn/start':
@@ -220,7 +212,7 @@ export class CreationFailure extends WorktreeError {
 function failureOf(error: unknown, from: string | null, fetch: boolean): SessionWorktreeFailure {
   return error instanceof CreationFailure
     ? { branch: error.branch, from, fetch, phase: error.phase, message: error.reason, exists: error.exists }
-    : { branch: null, from, fetch, phase: fetch ? 'fetch' : 'prepare', message: messageOf(error), exists: false }
+    : { branch: null, from, fetch, phase: fetch ? 'fetch' : 'prepare', message: errorMessage(error), exists: false }
 }
 
 /** The next decision on a message that waits after a failed or stopped attempt. */
@@ -544,7 +536,7 @@ export class WorktreeCreations {
         })
       } catch (error) {
         signal.throwIfAborted()
-        throw new CreationFailure(status.branch, status.phase, messageOf(error), error)
+        throw new CreationFailure(status.branch, status.phase, errorMessage(error), error)
       }
       signal.throwIfAborted()
       return created

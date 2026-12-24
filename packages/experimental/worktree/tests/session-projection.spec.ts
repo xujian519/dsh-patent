@@ -5,6 +5,7 @@ import {
   checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, restoreCheckpoint, type CheckpointRows,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { SESSION_FORMAT_VERSION, SessionLogOffset, type Session, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -13,7 +14,7 @@ import { WorktreeError } from '../src/index.ts'
 import type { SessionWorktree, SessionWorktreeRecord } from '../src/index.ts'
 import { CREATED_RECORD } from '../src/projection.ts'
 import {
-  changesSessionWorktree, CreationFailure, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, within,
+  changesSessionWorktree, CreationFailure, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, within,
 } from '../src/session-worktree.ts'
 import type { SessionWorktreeProjectionState } from '../src/session-worktree.ts'
 import { EARLIER_REQUEST_RECORD, OTHER_RECORD, startStep, startTurn } from './session-harness.ts'
@@ -377,9 +378,9 @@ describe('reading the sessionWorktree state', () => {
   })
 
   it('reads the text of a failure from an Error, and from any other thrown value as a string', () => {
-    expect(messageOf(new Error('checkout refused'))).toBe('checkout refused')
-    expect(messageOf('denied')).toBe('denied')
-    expect(messageOf(128)).toBe('128')
+    expect(errorMessage(new Error('checkout refused'))).toBe('checkout refused')
+    expect(errorMessage('denied')).toBe('denied')
+    expect(errorMessage(128)).toBe('128')
   })
 })
 

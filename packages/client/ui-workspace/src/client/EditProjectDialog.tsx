@@ -46,7 +46,7 @@ function failureOf(reason: unknown): ShownError {
  * The words of the error line. A refused folder list points at the rows marked unavailable when the Host
  * reported one of the listed folders so.
  */
-function errorText(error: ShownError, anyUnavailable: boolean, t: Translate): string {
+function shownErrorText(error: ShownError, anyUnavailable: boolean, t: Translate): string {
   if (error.kind === 'pick') return error.message
   if (error.kind === 'foldersInvalid' && anyUnavailable) return t('project.error.foldersUnavailable')
   return t(`project.error.${error.kind}`)
@@ -309,7 +309,7 @@ function ProjectForm({
         </div>
         {foldersEditable && <p className={css.hint}>{t('project.field.foldersHint')}</p>}
         {error !== null && (
-          <div className={css.error} role="alert">{errorText(error, folders.some(folder => unavailable.has(folder.path)), t)}</div>
+          <div className={css.error} role="alert">{shownErrorText(error, folders.some(folder => unavailable.has(folder.path)), t)}</div>
         )}
       </Modal>
       {renderSlot('workspace.dialogs.directoryFlow', flowOwner)}

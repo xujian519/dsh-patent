@@ -21,6 +21,7 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { gitIn, inspectCheckout } from './git.ts'
 import type { Inspection } from './git.ts'
 import { LOCAL_REF_PREFIX } from './branch-name.ts'
@@ -379,7 +380,7 @@ export class ForgePanelController extends TypertRemoteService {
       return await this.home.forge.readiness({ forge, host: host.toLowerCase() }, timeout.signal)
     } catch (error) {
       signal.throwIfAborted()
-      return { state: 'unavailable', message: messageOf(error), signIn: null }
+      return { state: 'unavailable', message: errorMessage(error), signIn: null }
     }
   }
 
@@ -1397,8 +1398,8 @@ export class ForgePanelController extends TypertRemoteService {
       await worktrees.request(session, null, null, signal)
     } catch (error) {
       const code = error instanceof WorktreeError ? error.code : undefined
-      if (code === 'WORKTREE_SESSION_STARTED') throw new RemoteError('forgePanel/session-started', messageOf(error), {}, { cause: error })
-      if (code === 'WORKTREE_SESSION_BUSY') throw new RemoteError('forgePanel/session-busy', messageOf(error), {}, { cause: error })
+      if (code === 'WORKTREE_SESSION_STARTED') throw new RemoteError('forgePanel/session-started', errorMessage(error), {}, { cause: error })
+      if (code === 'WORKTREE_SESSION_BUSY') throw new RemoteError('forgePanel/session-busy', errorMessage(error), {}, { cause: error })
       throw error
     }
   }
@@ -1958,21 +1959,12 @@ async function diffing<T>(reading: Promise<T>): Promise<T> {
   }
 }
 
-/**
- * The text of a failure: an Error's message, or else the thrown value as a string.
- * @param error - what was thrown.
- * @returns the text.
- */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 /** The Remote error of a failed restoration: the worktree service's refusal by its code, else the failure with its reason. */
 function restoreError(error: unknown): RemoteError {
   const code = error instanceof WorktreeError ? error.code : undefined
-  if (code === 'WORKTREE_NO_SESSION_WORKTREE') return new RemoteError('forgePanel/no-worktree', messageOf(error), {}, { cause: error })
-  if (code === 'WORKTREE_SESSION_BUSY') return new RemoteError('forgePanel/session-busy', messageOf(error), {}, { cause: error })
-  return new RemoteError('forgePanel/restore-failed', messageOf(error), {}, { cause: error })
+  if (code === 'WORKTREE_NO_SESSION_WORKTREE') return new RemoteError('forgePanel/no-worktree', errorMessage(error), {}, { cause: error })
+  if (code === 'WORKTREE_SESSION_BUSY') return new RemoteError('forgePanel/session-busy', errorMessage(error), {}, { cause: error })
+  return new RemoteError('forgePanel/restore-failed', errorMessage(error), {}, { cause: error })
 }
 
 /**

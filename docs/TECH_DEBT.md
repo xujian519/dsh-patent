@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 257 |
 | `structure.large-files` | 141 |
 | `structure.patent-large-files` | 29 |
-| `lint.v8-ignore` | 1623 |
-| `lint.patent-v8-ignore` | 583 |
+| `lint.v8-ignore` | 1627 |
+| `lint.patent-v8-ignore` | 587 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 266 |
 | `packages.patent-directories` | 21 |
@@ -431,7 +431,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 - **2026-12-23 专利域 PR-1 策略与边界收紧计入结构债**:D01 把工具访问类别（`file`/`network`/`interactive`）收进 `ToolDefinition.access` 并由工具注册元数据单一来源声明，策略包删除硬编码工具集合只读取执行元数据；D03 为 `patent-case-policy` 增加窄端口与适配器，`patent-rule` 的受管交付门禁逻辑迁到 `patent-tools` 作为可选 `patentRuleManagedGate` 端口发布、`filingTextsFromDraft` 迁入 `patent-core`，移除 `patent-rule` 对 `patent-case`、`patent-case-policy`、`patent-case-tools` 与 `patent-filing` 的依赖；D04 把共享索引资产读取器迁到 `packages/law/index-asset`；D05 为 `patent-teams` 增加经构建的 `./event-types` 子路径。新增文件均不足 800 行且函数不足 150 行；`wiring.ts` 1230 → **1232** 行、`patent-core/src/index.ts` 1012 → **1014** 行、`patent-case-policy/src/index.ts` 1008 → **1010** 行并按上表重定接受上限；删除的 `managed-gate.ts` 与新文件净减 2 条 `v8 ignore`、索引资产移出专利域使专利分项再减 1，`lint.v8-ignore`/`lint.patent-v8-ignore` 1622/586 → **1620/583**，`packages.patent-directories` 22 → **21**；其余结构与抑制计数不变。
-- **2026-12-24 案件导出授权与文件边界硬化计入结构债**:`patent-tools/src/tool/matter-log-append.ts` 增加声明与已记录产物路径的大小写/分隔符归一和案件根约束后由 795 增至 **939** 行，按上表新增接受行；`patent-case/src/runtime.ts` 为导出授权增加受配置导出根约束的目标目录校验，1691 → **1693** 行并按上表重定接受上限；`patent-document` 入口改由内部模块承接两个附图上限常量，不改变值或行为；新增 1 对跨文件重复登记在 `scripts/duplication-baseline.json`（`materialization.ts|workspace-mode.ts` 的可选文件读取片段）；`structure.large-files`/`structure.patent-large-files` 140/28 → **141/29**，其余计数不变。
+- **2026-12-24 案件导出授权与文件边界硬化计入结构债**:`patent-tools/src/tool/matter-log-append.ts` 增加声明与已记录产物路径的大小写/分隔符归一和案件根约束后由 795 增至 **939** 行，按上表新增接受行；`patent-case/src/runtime.ts` 为导出授权增加受配置导出根约束的目标目录校验，1691 → **1693** 行并按上表重定接受上限；`patent-document` 入口改由内部模块承接两个附图上限常量，不改变值或行为；新增 4 条带理由 `v8 ignore` 覆 盖 `case-backup.ts` 中未挂载 Windows 盘符与离线 UNC 共享根字符的不可达上溯分支、`add-patent-figure-references.ts` 中已限定于输入目录内回调仅防并发父目录替换的守卫，以及 `matter-log-append.ts` 中调用方已保证非空的路径参数，`lint.v8-ignore`/`lint.patent-v8-ignore` 1623/583 → **1627/587**；新增 1 对跨文件重复登记在 `scripts/duplication-baseline.json`（`materialization.ts|workspace-mode.ts` 的可选文件读取片段）；`structure.large-files`/`structure.patent-large-files` 140/28 → **141/29**，其余计数不变。
 - **2026-12-20 受管工具执行接入计入结构债**:`patent-tools/src/managed-scope.ts` 156 行，所有函数不足 150 行；`patent-case-policy/src/index.ts` 仍低于 800 行。`patent-tools/src/wiring.ts` 因策略解析、受管审批校验与工具声明接线由 1092 增至 **1136** 行，按上表重定接受上限；不新增 `v8 ignore`，其余结构计数不变。
 - **2026-12-21 W1 撰写文稿生命周期计入结构债**:新增 `patent-writing` 的版本、采纳提交物化、快照、导出、DOCX 提取与恢复稿模块，均不足 800 行且函数不足 150 行；`patent-writing/src/service.ts` 增至 **942** 行并按上表新增接受行，`structure.large-files`/`structure.patent-large-files` 139/29 → **140/30**；新增 2 条带理由 `v8 ignore`（`document-export.ts` 的 Windows 跨盘 `relative()` 返回值，以及 `document-snapshots.ts` 已提交快照必然引用唯一记录的构造不变量），`lint.v8-ignore`/`lint.patent-v8-ignore` 1605/569 → **1607/571**，其余计数不变。
 - **2026-12-21 受管校验记录与前置绑定计入结构债**:`patent-case/src/runtime.ts` 1627 → **1653** 行，在案件写锁内为 `case.validation` 增加 `validationId` 幂等与冲突检查；`patent-case-tools` 新增 `revision-binding.ts`（72 行）并向 `managed-artifacts.ts` 增加候选目标版本/输出/限制代次绑定和受管校验记录，全部文件不足 800 行且函数不足 150 行；未新增 `v8 ignore`、依赖或大型文件条目，其余结构计数不变。

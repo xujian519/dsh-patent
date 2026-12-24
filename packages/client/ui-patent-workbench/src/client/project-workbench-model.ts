@@ -38,13 +38,13 @@ export function projectSelectionKey(project: ProjectRef): string {
  */
 export function buildProjectAnnotationPatchRequest(
   project: ProjectRef,
-  snapshot: Pick<ProjectAnnotationPatchRequest, 'figureId' | 'artifactRef' | 'artifactDigest' | 'svgSha256'>,
+  snapshot: Pick<ProjectAnnotationPatchRequest, 'version' | 'figureId' | 'artifactRef' | 'artifactDigest' | 'svgSha256'>,
   ops: readonly AnnotationPatchOp[],
   requestId: string,
   mode?: 'full' | 'narrow',
 ): ProjectAnnotationPatchRequest {
   return {
-    version: 1,
+    version: snapshot.version,
     requestId,
     project,
     ...annotationPatchFields(snapshot, ops, mode),
@@ -60,13 +60,13 @@ export function buildProjectAnnotationPatchRequest(
  */
 export function buildProjectRevisionApprovalRequest(
   project: ProjectRef,
-  snapshot: Pick<ProjectRevisionApprovalRequest, 'figureId' | 'artifactRef' | 'artifactDigest'> & {
+  snapshot: Pick<ProjectRevisionApprovalRequest, 'version' | 'figureId' | 'artifactRef' | 'artifactDigest'> & {
     readonly pdir: { readonly semanticDigest: string }
   },
   requestId: string,
 ): ProjectRevisionApprovalRequest {
   return {
-    version: 1,
+    version: snapshot.version,
     requestId,
     project,
     figureId: snapshot.figureId,

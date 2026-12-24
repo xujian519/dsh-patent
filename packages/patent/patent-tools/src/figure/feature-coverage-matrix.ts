@@ -10,11 +10,15 @@
  */
 
 import {
+  assertCadGeometryFact,
+  cadGeometryFactDigest,
   extractNameNumeralPairs,
   locateQuote,
   SPEC_PART_HEADINGS,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
+  CadGeometryFact,
+  CadGeometryObservation,
   CaseId,
   Component,
   ComponentId,
@@ -24,6 +28,7 @@ import type {
   Relation,
   RelationId,
   ViewId,
+  SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 import type { FigurePlan } from './plan.ts'
@@ -57,6 +62,23 @@ export type FeatureCoverageFeature = {
     readonly kind?: string
     readonly direction?: 'directed' | 'undirected'
   }
+  /** 可选的不可变几何事实引用；事实只补充观察证据，不改变原五态判定。 */
+  readonly geometryFactRefs?: readonly SourceContentRef[]
+}
+
+/** 调用方已解析的几何事实及其不可变引用。 */
+export type FeatureCoverageGeometryFact = {
+  readonly ref: SourceContentRef
+  readonly fact: CadGeometryFact
+}
+
+/** 矩阵行中的几何事实观察摘要。 */
+export type FeatureCoverageGeometryFactSummary = {
+  readonly ref: SourceContentRef
+  readonly factSha256: string
+  readonly kind?: CadGeometryFact['kind']
+  readonly observation: CadGeometryObservation
+  readonly providerId?: string
 }
 
 /** 客户来图的原始区域（图面毫米坐标）与确认过程。 */
@@ -91,6 +113,8 @@ export type FeatureCoverageMatrixInput = {
   readonly customerFigureNumbers?: readonly number[]
   /** 客户来图的原始区域与确认过程。 */
   readonly originalRegions?: readonly FeatureCoverageOriginalRegion[]
+  /** 已解析的事实；与 feature.geometryFactRefs 按引用和摘要匹配。 */
+  readonly geometryFacts?: readonly FeatureCoverageGeometryFact[]
 }
 
 /** 一条发现（阻断或提示）。 */
@@ -146,6 +170,7 @@ export type FeatureCoverageRow = {
   readonly figures: readonly FeatureCoverageFigureLink[]
   readonly evidence: readonly FeatureCoverageEvidence[]
   readonly originalRegions?: readonly FeatureCoverageOriginalRegion[]
+  readonly geometryFacts?: readonly FeatureCoverageGeometryFactSummary[]
   readonly issues: readonly FeatureCoverageIssue[]
 }
 
@@ -169,6 +194,7 @@ type RowState = {
   readonly issues: FeatureCoverageIssue[]
   specification?: { readonly paragraph: string; readonly quote: string }
   originalRegions: FeatureCoverageOriginalRegion[]
+  readonly geometryFacts: FeatureCoverageGeometryFactSummary[]
 }
 
 /** 把组件引用文本归一用于匹配。 */
@@ -526,6 +552,40 @@ function validateOriginalRegions(
   }
 }
 
+/** 把引用与已解析事实匹配为观察摘要；缺失、无效或摘要不符一律降为 not_assessed。 */
+function summarizeGeometryFacts(state: RowState, resolved: FeatureCoverageMatrixInput['geometryFacts']): void {
+  for (const ref of state.input.geometryFactRefs ?? []) {
+    const candidate = resolved?.find(item => item.ref.ref === ref.ref
+      && item.ref.sha256 === ref.sha256
+      && item.ref.mediaType === ref.mediaType)
+    if (candidate === undefined) {
+      state.geometryFacts.push({
+        ref,
+        factSha256: ref.sha256,
+        observation: 'not_assessed',
+      })
+      continue
+    }
+    try {
+      assertCadGeometryFact(candidate.fact)
+      const factSha256 = cadGeometryFactDigest(candidate.fact)
+      if (factSha256 !== ref.sha256) {
+        state.geometryFacts.push({ ref, factSha256, observation: 'not_assessed' })
+        continue
+      }
+      state.geometryFacts.push({
+        ref,
+        factSha256,
+        kind: candidate.fact.kind,
+        observation: candidate.fact.observation,
+        providerId: candidate.fact.providerId,
+      })
+    } catch {
+      state.geometryFacts.push({ ref, factSha256: ref.sha256, observation: 'not_assessed' })
+    }
+  }
+}
+
 /** 会直接判为矛盾的发现码；其余阻断发现（缺证据、客户来图待确认）归待核实。 */
 const CONTRADICTION_CODES: ReadonlySet<FeatureCoverageIssue['code']> = new Set([
   'component-not-found',
@@ -601,6 +661,7 @@ function rowOf(
     figures,
     evidence,
     ...(originalRegions.length === 0 ? {} : { originalRegions }),
+    ...(state.geometryFacts.length === 0 ? {} : { geometryFacts: state.geometryFacts }),
     issues: state.issues,
   }
 }
@@ -654,10 +715,12 @@ export function buildFeatureCoverageMatrix(input: FeatureCoverageMatrixInput): F
       evidence: [],
       issues: [],
       originalRegions: [],
+      geometryFacts: [],
     }
     matchComponents(state, input.pdir.document.components)
     matchRelations(state, input.pdir.document.relations, input.pdir.document.components)
     locateSpecification(state, input.specification)
+    summarizeGeometryFacts(state, input.geometryFacts)
     if (feature.figureNeeded === false) {
       return classifyRow(state, input)
     }

@@ -19,8 +19,10 @@ import { ARTIFACT_RECORD_KIND, type CaseToolProducer } from '@deepseek-ai/dsh-pa
 import { ApplicationProjectService } from '@deepseek-ai/dsh-patent-tools/src/application/project-service.ts'
 import {
   APPLICATION_CASE_CAPABILITIES,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
+  cadGeometryFactDigest,
   sha256Hex,
+  type CadGeometryFact,
   type FigureId,
   type ProjectRef,
 } from '@deepseek-ai/dsh-patent-core'
@@ -486,24 +488,47 @@ describe('projectized managed workbench reader', () => {
       .toMatchObject({ caseId: matterId, projectId: projectB.projectId, found: true })
     const coverage = await service.readProjectCoverageMatrix({
       project: refA,
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       figureId: snapshotA.figureId,
       features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2' }],
     }, signal)
     expect(coverage).toMatchObject({ caseId: matterId, projectId: projectA.projectId, complete: false })
     expect(coverage.rows[0]?.figures[0]?.figureNumber).toBe(1)
+    const geometryFact: CadGeometryFact = {
+      schemaVersion: 1,
+      kind: 'component_present',
+      providerId: 'cad-studio',
+      algorithm: { name: 'geometry-query', version: '1' },
+      bundleRef: { ref: `cad_source_bundle@${'1'.repeat(64)}`, sha256: '1'.repeat(64), mediaType: 'application/json' },
+      unit: 'mm',
+      evidenceContent: { ref: `figure-sources/${'2'.repeat(64)}.json`, sha256: '2'.repeat(64), mediaType: 'application/json' },
+      observation: 'observed',
+      componentId: 'shell',
+    }
+    const geometryFactSha256 = cadGeometryFactDigest(geometryFact)
+    const geometryFactRef = {
+      ref: `sha256:${geometryFactSha256}`,
+      sha256: geometryFactSha256,
+      mediaType: 'application/json' as const,
+    }
     const detailedCoverage = await service.readProjectCoverageMatrix({
       project: refA,
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       figureId: snapshotA.figureId,
-      features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2' }],
+      features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2', geometryFactRefs: [geometryFactRef] }],
+      geometryFacts: [{ ref: geometryFactRef, fact: geometryFact }],
       customerFigureNumbers: [1],
       originalRegions: [],
     }, signal)
     expect(detailedCoverage.projectId).toBe(projectA.projectId)
+    expect(detailedCoverage.rows[0]?.geometryFacts).toEqual([expect.objectContaining({
+      ref: geometryFactRef,
+      kind: 'component_present',
+      observation: 'observed',
+    })])
     const comparison = await service.compareProjectFigureVersions({
       project: refB,
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       figureId: snapshotB.figureId,
       originalRef: snapshotA.artifactRef,
     }, signal)
@@ -515,7 +540,7 @@ describe('projectized managed workbench reader', () => {
     })
     const detailedComparison = await service.compareProjectFigureVersions({
       project: refB,
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       figureId: snapshotB.figureId,
       originalRef: snapshotA.artifactRef,
       claimedOriginal: [],
@@ -752,7 +777,7 @@ describe('projectized managed workbench reader', () => {
       details: { workbenchError: { code: 'OPERATION_NOT_ALLOWED' } },
     })
     const legacyRevision = await legacyService.applyProjectAnnotationPatch({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'legacy-project-revision',
       project: refOf(matterId, project.projectId),
       figureId: brandString<FigureId>('fig-1'),

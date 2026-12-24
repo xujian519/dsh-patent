@@ -203,21 +203,24 @@ M3 实现证据（2026-12-24）：审阅修复后定向 Vitest 共 `136 passed`�
 
 #### T23 几何事实类型（关联 `T23`）
 
-- [ ] **C23-1** `[单测]` `packages/patent/patent-core/tests/figure-cad-geometry-fact.spec.ts` 通过：五种 `kind` 样例解析与规范化序列化往返一致；`observation` 三态词汇严格限定。
-- [ ] **C23-2** `[单测]` 边界校验：`not_assessed` 携带测量数值结论、缺 `unit`、缺来源 bundle 版本 sha256、非法 `mediaType` 或证据 ref 时拒绝。
+- [x] **C23-1** `[单测]` `packages/patent/patent-core/tests/figure-cad-geometry-fact.spec.ts` 通过：五种 `kind` 样例解析与规范化序列化往返一致；`observation` 三态词汇严格限定。
+- [x] **C23-2** `[单测]` 边界校验：`not_assessed` 携带测量数值结论、缺 `unit`、缺来源 bundle 版本 sha256、非法 `mediaType` 或证据 ref 时拒绝。
 
 #### T24 覆盖矩阵与工作台 DTO（关联 `T24`）
 
-- [ ] **C24-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-feature-coverage-matrix.spec.ts packages/patent/patent-tools/tests/figure-coverage-matrix.spec.ts` 通过；不传 `geometryFactRefs` 的既有测试输入输出矩阵逐字节/逐字段等于基线。
-- [ ] **C24-2** `[单测]` 带几何事实引用的输入在矩阵行中返回对应事实引用与观察摘要，但原五态 `status` 不被事实引用自动提升（如 `contradiction` 仍保持 `contradiction`）；`not_assessed` 事实不被汇总成“已支持”。
-- [ ] **C24-3** `[命令]` 工作台覆盖矩阵 DTO 变更测试通过：`pnpm exec vitest run packages/patent/patent-workbench/tests`；若触碰前端文案，另执行 `pnpm run verify-client-ui-i18n` 退出码 0。
+- [x] **C24-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-feature-coverage-matrix.spec.ts packages/patent/patent-tools/tests/figure-coverage-matrix.spec.ts` 通过；不传 `geometryFactRefs` 的既有测试输入输出矩阵逐字节/逐字段等于基线。
+- [x] **C24-2** `[单测]` 带几何事实引用的输入在矩阵行中返回对应事实引用与观察摘要，但原五态 `status` 不被事实引用自动提升（如 `contradiction` 仍保持 `contradiction`）；`not_assessed` 事实不被汇总成“已支持”。
+- [x] **C24-3** `[命令]` 工作台覆盖矩阵 DTO 变更测试通过：`pnpm exec vitest run packages/patent/patent-workbench/tests`；若触碰前端文案，另执行 `pnpm run verify-client-ui-i18n` 退出码 0。
 
 #### T25 专业确认与失效（关联 `T25`）
 
-- [ ] **C25-1** `[单测]` `figure-cad-claim-confirmation.spec.ts` 通过：用部署测试密钥经 `signApprovalReceipt`（scope `evidence-confirmation`）签发的回执验签与摘要校验通过。
-- [ ] **C25-2** `[单测]` 四类输入分别单独变化（事实 sha256、bundle sha256、映射版本 sha256、工作状态 sha256）都使重算 `evidenceDigest` 改变，旧确认被判定为 `stale`（失效），不会恢复 `confirmed`。
-- [ ] **C25-3** `[单测]` 防伪：只在普通 JSON 里写 `confirmedBy`/`confirmedAt`、无签名 receipt、错误 issuer 或未受信任 verifier 时，均不能得到已确认状态。
-- [ ] **C25-4** `[单测]` 法律结论边界：回执有效但结论为 `unsupported` 或 `pending` 时不报通过；几何事实 `observed`（例如孔存在）本身也不触发任何 `decision` 自动变为 `supported`（代码路径无此隐式赋值）。
+- [x] **C25-1** `[单测]` `figure-cad-claim-confirmation.spec.ts` 通过：用部署测试密钥经 `signApprovalReceipt`（scope `evidence-confirmation`）签发的回执验签与摘要校验通过。
+- [x] **C25-2** `[单测]` 四类输入分别单独变化（事实 sha256、bundle sha256、映射版本 sha256、工作状态 sha256）都使重算 `evidenceDigest` 改变，旧确认被判定为 `stale`（失效），不会恢复 `confirmed`。
+- [x] **C25-3** `[单测]` 防伪：只在普通 JSON 里写 `confirmedBy`/`confirmedAt`、无签名 receipt、错误 issuer 或未受信任 verifier 时，均不能得到已确认状态。
+- [x] **C25-4** `[单测]` 法律结论边界：回执有效但结论为 `unsupported` 或 `pending` 时不报通过；几何事实 `observed`（例如孔存在）本身也不触发任何 `decision` 自动变为 `supported`（代码路径无此隐式赋值）。
+
+
+M4 实现证据（2026-12-24）：核心/工具 M4 定向测试 `37 passed`，工作台全套 `102 passed`，客户端 V2 请求测试 `11 passed`；覆盖五类几何事实、覆盖矩阵事实摘要、DTO V2 透传、HMAC `evidence-confirmation` 验签、事实/bundle/映射/状态四类失效、防伪与 `pending/unsupported` 不通过。`pnpm run typecheck`、`pnpm run lint`、`pnpm run build` 与文档/目录/依赖门禁均通过。
 
 ---
 
@@ -453,6 +456,6 @@ pnpm run lint
 ### C. 后续阶段（M3–M6）放行条件
 
 - [x] M3：正式来源准入在 `error` 档下阻断无效/过期模型（完整性错误在任意档阻断）；`Config` 准入阈值全部可配；作者指定工作/爆炸状态可直接出图且与启发式 `exploded` 区分；每次来源/映射变更可产出基于正确反查的影响报告。
-- [ ] M4：权项特征到几何事实的引用可展示但不被当成法律结论；专业确认 100% 经宿主签名 `evidence-confirmation` 回执校验；几何/映射/状态变化自动使旧确认失效。
+- [x] M4：权项特征到几何事实的引用可展示但不被当成法律结论；专业确认 100% 经宿主签名 `evidence-confirmation` 回执校验；几何/映射/状态变化自动使旧确认失效。
 - [ ] M5：代理只能追加处理说明、只有授权回执能关闭；重定位失败标失效并保留历史不可变版本；工作台只读接口 owner-only 与 `ProjectRef` 隔离测试通过。
 - [ ] M6：若改 payload schema，`T30` 历史兼容测试已通过且所有历史 v2 制品仍可读；可见边类别与涂黑均有“未开启时旧输出不变”和“孔洞/技术边界不被误删或填死”的实证。

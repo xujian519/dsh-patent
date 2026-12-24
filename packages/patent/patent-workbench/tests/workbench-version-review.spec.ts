@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
 import { PatentWorkbenchService } from '../src/rpc.ts'
 import { capabilitiesFor } from '../src/validation.ts'
@@ -28,7 +28,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
   it('builds the coverage matrix from the immutable artifact and marks missing plan as degraded', async () => {
     const reader = new WorkbenchCaseReader(root, { capabilities: { coverageMatrix: true } })
     const matrix = await reader.readCoverageMatrix({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: 'utility-model-shell-spring' as never,
       figureId: 'fig-1' as never,
       features: [
@@ -164,7 +164,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
     expect(defaults.find(item => item.name === 'mechanical-assembly')?.available).toBe(false)
     const refused = new WorkbenchCaseReader(root)
     await expect(refused.readCoverageMatrix({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: 'utility-model-shell-spring' as never,
       figureId: 'fig-1' as never,
       features: [],
@@ -197,7 +197,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
       expect(summary.capabilities.find(item => item.name === 'mechanical-structure')?.available).toBe(true)
       expect(summary.capabilities.find(item => item.name === 'mechanical-assembly')?.available).toBe(true)
       const matrix = await service.readCoverageMatrix({
-        version: WORKBENCH_DTO_V1,
+        version: WORKBENCH_DTO_V2,
         caseId: 'utility-model-shell-spring' as never,
         figureId: 'fig-1' as never,
         features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2' }],
@@ -205,14 +205,14 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
       expect(matrix.rows[0]?.status).toBe('shown')
       const snapshot = await service.readFigureSnapshot('utility-model-shell-spring', 'fig-1', signal)
       const review = await service.compareFigureVersions({
-        version: WORKBENCH_DTO_V1,
+        version: WORKBENCH_DTO_V2,
         caseId: 'utility-model-shell-spring' as never,
         figureId: 'fig-1' as never,
         originalRef: snapshot.artifactRef,
       }, signal)
       expect(review.status).toBe('unchanged')
       const withExtras = await service.compareFigureVersions({
-        version: WORKBENCH_DTO_V1,
+        version: WORKBENCH_DTO_V2,
         caseId: 'utility-model-shell-spring' as never,
         figureId: 'fig-1' as never,
         originalRef: snapshot.artifactRef,

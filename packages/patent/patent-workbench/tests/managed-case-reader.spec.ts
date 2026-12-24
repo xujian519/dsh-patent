@@ -19,7 +19,7 @@ import { canonicalDigest, canonicalizeJson, contentDigest } from '@deepseek-ai/d
 import { ARTIFACT_RECORD_KIND, createCaseToolScope, type CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   APPLICATION_CASE_CAPABILITIES,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
   sha256Hex,
   type AnnotationId,
   type AnnotationPatchOp,
@@ -704,7 +704,7 @@ describe('managed workbench reader', () => {
       .toEqual(withoutCaseId(await legacy.readSpecificationParagraph(UTILITY_CASE, '具体实施方式#1')))
 
     const coverageRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: brandString<CaseId>(utilityMatterId),
       figureId: brandString<FigureId>('fig-1'),
       features: [{ claimId: '1', feature: '壳体' }],
@@ -715,7 +715,7 @@ describe('managed workbench reader', () => {
 
     const legacyCompare = await legacy.compareFigureVersions(UTILITY_CASE, 'fig-1', legacySnapshot.artifactRef)
     const managedCompare = await service.compareFigureVersions({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: brandString<CaseId>(utilityMatterId),
       figureId: brandString<FigureId>('fig-1'),
       originalRef: legacySnapshot.artifactRef,
@@ -832,7 +832,7 @@ describe('managed workbench reader', () => {
     expect((await service.readFigureSnapshot(matterId, 'fig-1', signal)).figureId).toBe('fig-1')
 
     const patchRequest: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'managed-patch-1',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -848,7 +848,7 @@ describe('managed workbench reader', () => {
       },
     }
     const approvalRequest: RevisionApprovalRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'managed-approval-1',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -890,7 +890,7 @@ describe('managed workbench reader', () => {
     })
     await entered
     const request: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'legacy-device-barrier',
       caseId: brandString<CaseId>(UTILITY_CASE),
       figureId: brandString<FigureId>('fig-1'),
@@ -935,7 +935,7 @@ describe('managed workbench reader', () => {
     const service = context.get('patentWorkbench') as PatentWorkbenchService
     const controller = new AbortController()
     const request: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'legacy-device-cancel',
       caseId: brandString<CaseId>(UTILITY_CASE),
       figureId: brandString<FigureId>('fig-1'),
@@ -986,7 +986,7 @@ describe('managed workbench reader', () => {
     const signal = new AbortController().signal
     const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
     const applied = await service.applyAnnotationPatch({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'managed-capabilities-patch-1',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -1041,7 +1041,7 @@ describe('managed workbench reader', () => {
       },
     }
     const patchRequest: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'managed-revision-patch-1',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -1074,7 +1074,7 @@ describe('managed workbench reader', () => {
     for (const file of shadowFiles) expect(existsSync(join(workspace, file.binding.relativePath))).toBe(true)
 
     const approvalRequest: RevisionApprovalRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'managed-revision-approve-1',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -1138,7 +1138,7 @@ describe('managed workbench reader', () => {
     const signal = new AbortController().signal
     const base = await service.readFigureSnapshot(matterId, 'fig-1', signal)
     const request: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'managed-materialize-failure-1',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -1226,7 +1226,7 @@ describe('managed workbench reader', () => {
     const base = await service.readProjectFigureSnapshot(project, 'fig-1', signal)
     expect(base.projectId).toBe(projectId)
     const patchRequest: ProjectAnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'project-revision-patch-1',
       project,
       figureId: brandString<FigureId>('fig-1'),
@@ -1284,7 +1284,7 @@ describe('managed workbench reader', () => {
     if (applied.snapshot === undefined) throw new Error('missing project revision snapshot')
     const shadow = applied.snapshot
     const approval = await service.approveProjectRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'project-revision-approve-1',
       project,
       figureId: brandString<FigureId>('fig-1'),
@@ -1343,7 +1343,7 @@ describe('managed workbench reader', () => {
     const firstBase = await service.readProjectFigureSnapshot(firstProject, 'fig-1', signal)
     const secondBase = await service.readProjectFigureSnapshot(secondProject, 'fig-1', signal)
     const request = (project: ProjectRef, requestId: string, base: ProjectFigureCaseSnapshot): ProjectAnnotationPatchRequest => ({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId,
       project,
       figureId: brandString<FigureId>('fig-1'),
@@ -1426,7 +1426,7 @@ describe('managed workbench reader', () => {
       const project = { matterId, projectId } satisfies ProjectRef
       const base = await service.readProjectFigureSnapshot(project, 'fig-1', signal)
       return service.applyProjectAnnotationPatch({
-        version: WORKBENCH_DTO_V1,
+        version: WORKBENCH_DTO_V2,
         requestId: 'same-project-request',
         project,
         figureId: brandString<FigureId>('fig-1'),
@@ -1480,7 +1480,7 @@ describe('managed workbench reader', () => {
       to: { viewId: brandString<ViewId>('view:fig-1'), positionHintMm: { xMm, yMm: 62 } },
     })
     const request = (requestId: string, snapshot: typeof base, xMm: number): AnnotationPatchRequest => ({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId,
       caseId,
       figureId,
@@ -1508,7 +1508,7 @@ describe('managed workbench reader', () => {
     expect(await service.applyAnnotationPatch({ ...request('bad-svg-1', current, 22), svgSha256: '0'.repeat(64) }, signal))
       .toMatchObject({ status: 'stale' })
     const semanticMismatch: RevisionApprovalRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'bad-semantic-1',
       caseId,
       figureId,
@@ -1528,7 +1528,7 @@ describe('managed workbench reader', () => {
     await expect(writer.applyAnnotationPatch(request('aborted-patch-1', current, 22), controller.signal))
       .rejects.toMatchObject({ name: 'AbortError' })
     await expect(writer.approveRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'aborted-approve-1',
       caseId,
       figureId,
@@ -1541,7 +1541,7 @@ describe('managed workbench reader', () => {
 
     const noSigner = managedWriterFor(context, workspace, reader, { approvalIssuer: '', approvalKey: '' })
     expect(await noSigner.approveRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'no-signer-1',
       caseId,
       figureId,
@@ -1551,7 +1551,7 @@ describe('managed workbench reader', () => {
     }, signal)).toMatchObject({ status: 'rejected', error: { code: 'APPROVAL_REQUIRED' } })
 
     const approvalRequest: RevisionApprovalRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'negative-approve-1',
       caseId,
       figureId,
@@ -1577,7 +1577,7 @@ describe('managed workbench reader', () => {
     const firstBase = await reader.readFigureSnapshot(firstMatter, 'fig-1')
     const secondBase = await reader.readFigureSnapshot(secondMatter, 'fig-1')
     const makeRequest = (caseId: CaseId, base: typeof firstBase, requestId: string): AnnotationPatchRequest => ({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId,
       caseId,
       figureId: brandString<FigureId>('fig-1'),
@@ -1675,7 +1675,7 @@ describe('managed workbench reader', () => {
     const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
     const patchBase = await reader.readFigureSnapshot(patchMatter, 'fig-1')
     const patchRequest: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'candidate-only-patch',
       caseId: brandString<CaseId>(patchMatter),
       figureId: brandString<FigureId>('fig-1'),
@@ -1721,7 +1721,7 @@ describe('managed workbench reader', () => {
 
     const approveBase = await reader.readFigureSnapshot(approveMatter, 'fig-1')
     const approveRequest: RevisionApprovalRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'candidate-only-approve',
       caseId: brandString<CaseId>(approveMatter),
       figureId: brandString<FigureId>('fig-1'),
@@ -1765,7 +1765,7 @@ describe('managed workbench reader', () => {
     const second = await ingestLegacyCase(context, workspace, UTILITY_CASE, secondMatter)
     const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
     const requestFor = (matterId: MatterId, base: Awaited<ReturnType<ManagedWorkbenchCaseReader['readFigureSnapshot']>>, requestId: string): RevisionApprovalRequest => ({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId,
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -1864,7 +1864,7 @@ describe('managed workbench reader', () => {
 
     const patchBase = await reader.readFigureSnapshot(patchMatter, 'fig-1')
     const patchRequest: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'stale-reviewed-patch',
       caseId: brandString<CaseId>(patchMatter),
       figureId: brandString<FigureId>('fig-1'),
@@ -1909,7 +1909,7 @@ describe('managed workbench reader', () => {
 
     const approveBase = await reader.readFigureSnapshot(approveMatter, 'fig-1')
     const approveRequest: RevisionApprovalRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'stale-reviewed-approve',
       caseId: brandString<CaseId>(approveMatter),
       figureId: brandString<FigureId>('fig-1'),
@@ -1951,7 +1951,7 @@ describe('managed workbench reader', () => {
     const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
     const base = await reader.readFigureSnapshot(matterId, 'fig-1')
     const result = await managedWriterFor(context, workspace, reader).approveRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'resign-confirmed',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -1991,7 +1991,7 @@ describe('managed workbench reader', () => {
       })
     }
     const requestFor = (matterId: MatterId, base: Awaited<ReturnType<ManagedWorkbenchCaseReader['readFigureSnapshot']>>, requestId: string): AnnotationPatchRequest => ({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId,
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -2038,7 +2038,7 @@ describe('managed workbench reader', () => {
     const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
     const directBase = await reader.readFigureSnapshot(directMatter, 'fig-1')
     const shadow = await managedWriterFor(context, workspace, reader).applyAnnotationPatch({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'legacy-shadow-for-approval',
       caseId: brandString<CaseId>(directMatter),
       figureId: brandString<FigureId>('fig-1'),
@@ -2087,7 +2087,7 @@ describe('managed workbench reader', () => {
       patentCase: context.patentCase,
       workspaceRoot: workspace,
     })).approveRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'direct-approve',
       caseId: brandString<CaseId>(directMatter),
       figureId: brandString<FigureId>('fig-1'),
@@ -2102,7 +2102,7 @@ describe('managed workbench reader', () => {
     const narrowBase = await reader.readFigureSnapshot(narrowMatter, 'fig-1')
     const narrowCaseId = brandString<CaseId>(narrowMatter)
     const narrow = await managedWriterFor(context, workspace, reader).applyAnnotationPatch({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'narrow-relabel',
       caseId: narrowCaseId,
       figureId: brandString<FigureId>('fig-1'),
@@ -2125,7 +2125,7 @@ describe('managed workbench reader', () => {
     expect(narrow).toMatchObject({ status: 'awaiting-approval' })
     expect(narrow.snapshot?.artifactRef).toBeDefined()
     const rejected = await managedWriterFor(context, workspace, reader).approveRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'narrow-approve',
       caseId: narrowCaseId,
       figureId: brandString<FigureId>('fig-1'),
@@ -2162,7 +2162,7 @@ describe('managed workbench reader', () => {
     const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
     const base = await reader.readFigureSnapshot(matterId, 'fig-1')
     const applied = await managedWriterFor(context, workspace, reader).applyAnnotationPatch({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'multi-head-patch',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -2197,7 +2197,7 @@ describe('managed workbench reader', () => {
     const reader = new ManagedWorkbenchCaseReader({ patentCase: context.patentCase, workspaceRoot: workspace })
     const base = await reader.readFigureSnapshot(matterId, 'fig-1')
     const request: AnnotationPatchRequest = {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'abort-after-state',
       caseId: brandString<CaseId>(matterId),
       figureId: brandString<FigureId>('fig-1'),
@@ -2237,7 +2237,7 @@ describe('managed workbench reader', () => {
       error: { code: 'OPERATION_NOT_ALLOWED' },
     })
     expect(await disabled.approveRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'disabled-approve-default',
       caseId: request.caseId,
       figureId: request.figureId,

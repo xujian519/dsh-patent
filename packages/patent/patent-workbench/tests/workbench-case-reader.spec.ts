@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
 import type { ComponentId, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
@@ -40,7 +40,7 @@ describe('WorkbenchCaseReader', () => {
     ])
     const utility = cases.find(item => item.caseId === 'utility-model-shell-spring')
     expect(utility).toMatchObject({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       title: '一种弹簧限位装置',
       applicationType: 'utility_model',
       figureNumbers: [1, 2],
@@ -63,7 +63,7 @@ describe('WorkbenchCaseReader', () => {
   it('reads the utility model snapshot with PDIR tree, checks, measured issues, and evidence sources', async () => {
     const reader = new WorkbenchCaseReader(baseRoot)
     const snapshot = await reader.readFigureSnapshot('utility-model-shell-spring', 'fig-1')
-    expect(snapshot.version).toBe(WORKBENCH_DTO_V1)
+    expect(snapshot.version).toBe(WORKBENCH_DTO_V2)
     expect(snapshot.caseId).toBe('utility-model-shell-spring')
     expect(snapshot.figureId).toBe('fig-1')
     expect(snapshot.figureNumber).toBe(1)
@@ -127,7 +127,7 @@ describe('WorkbenchCaseReader', () => {
     expect(media.svgSha256).toBe(snapshot.svgSha256)
     expect(media.bytes).toBeGreaterThan(0)
     const paragraph = await reader.readSpecificationParagraph('utility-model-shell-spring', '具体实施方式#1')
-    expect(paragraph).toMatchObject({ version: WORKBENCH_DTO_V1, caseId: 'utility-model-shell-spring', found: true })
+    expect(paragraph).toMatchObject({ version: WORKBENCH_DTO_V2, caseId: 'utility-model-shell-spring', found: true })
     expect(paragraph.text).toContain('壳体1支撑所述弹簧2')
     const absent = await reader.readSpecificationParagraph('utility-model-shell-spring', '具体实施方式#99')
     expect(absent.found).toBe(false)

@@ -260,6 +260,7 @@ export class ManagedWorkbenchProjectReader {
       features: request.features,
       ...(request.customerFigureNumbers === undefined ? {} : { customerFigureNumbers: request.customerFigureNumbers }),
       ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
+      ...(request.geometryFacts === undefined ? {} : { geometryFacts: request.geometryFacts }),
     }, signal)
     return { ...result, projectId: request.project.projectId }
   }

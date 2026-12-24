@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
 } from '../src/workbench/version.ts'
 import type {
   AnnotationPatchRequest,
@@ -15,14 +16,15 @@ import type {
 const caseId = 'case-1' as never
 const figureId = 'fig-1' as never
 
-describe('workbench DTO v1', () => {
+describe('workbench DTO versions', () => {
   it('freezes the contract version to 1', () => {
     expect(WORKBENCH_DTO_V1).toBe(1)
+    expect(WORKBENCH_DTO_V2).toBe(2)
   })
 
   it('carries case, figure, PDIR, check, issue and capability data without file paths', () => {
     const issue: FigureIssue = {
-      version: 1,
+      version: WORKBENCH_DTO_V2,
       check: 'label-clearance',
       severity: 'blocking',
       status: 'failed',
@@ -35,7 +37,7 @@ describe('workbench DTO v1', () => {
       evidenceRefs: ['figure_review@' + 'a'.repeat(64)],
     }
     const summary: CaseSummary = {
-      version: 1,
+      version: WORKBENCH_DTO_V2,
       caseId,
       title: '弹簧限位装置',
       applicationType: 'utility_model',
@@ -52,7 +54,7 @@ describe('workbench DTO v1', () => {
       limitations: ['缩印预览仅作视觉辅助'],
     }
     const snapshot = {
-      version: 1,
+      version: WORKBENCH_DTO_V2,
       caseId,
       figureId,
       figureNumber: 1,
@@ -80,7 +82,7 @@ describe('workbench DTO v1', () => {
 
   it('binds patch requests to the previous artifact and returns structured results', () => {
     const request: AnnotationPatchRequest = {
-      version: 1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'request-1',
       caseId,
       figureId,
@@ -96,7 +98,7 @@ describe('workbench DTO v1', () => {
       },
     }
     const result: AnnotationPatchResult = {
-      version: 1,
+      version: WORKBENCH_DTO_V2,
       requestId: request.requestId,
       status: 'awaiting-approval',
       artifactRef: `drawing_artifact@${'9'.repeat(64)}`,

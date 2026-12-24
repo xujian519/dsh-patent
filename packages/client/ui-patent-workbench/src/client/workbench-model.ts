@@ -298,7 +298,7 @@ export function buildAnnotationPatchRequest(
   mode?: 'full' | 'narrow',
 ): AnnotationPatchRequest {
   return {
-    version: 1,
+    version: snapshot.version,
     requestId,
     caseId: snapshot.caseId,
     ...annotationPatchFields(snapshot, ops, mode),
@@ -316,7 +316,7 @@ export function buildRevisionApprovalRequest(
   requestId: string,
 ): RevisionApprovalRequest {
   return {
-    version: 1,
+    version: snapshot.version,
     requestId,
     caseId: snapshot.caseId,
     figureId: snapshot.figureId,

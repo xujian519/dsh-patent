@@ -66,7 +66,7 @@ function makeChecks(overrides: Partial<WorkbenchFigureChecks> = {}): WorkbenchFi
 function makeIssues(): FigureIssue[] {
   return [
     {
-      version: 1,
+      version: 2,
       check: 'missing-mark',
       severity: 'blocking',
       status: 'failed',
@@ -85,7 +85,7 @@ function makeIssues(): FigureIssue[] {
       locatable: true,
     },
     {
-      version: 1,
+      version: 2,
       check: 'render-check',
       severity: 'advisory',
       status: 'failed',
@@ -95,7 +95,7 @@ function makeIssues(): FigureIssue[] {
       locatable: true,
     },
     {
-      version: 1,
+      version: 2,
       check: 'analysis-comparison',
       severity: 'blocking',
       status: 'failed',
@@ -109,7 +109,7 @@ function makeIssues(): FigureIssue[] {
 
 function makeSummary(overrides: Partial<CaseSummary> = {}): CaseSummary {
   return {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     title: '一种弹簧限位装置',
     applicationType: 'utility_model',
@@ -135,7 +135,7 @@ function makeSummary(overrides: Partial<CaseSummary> = {}): CaseSummary {
 
 function makeSnapshot(overrides: Partial<FigureCaseSnapshot> = {}): FigureCaseSnapshot {
   const snapshot: FigureCaseSnapshot = {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     figureId: FIGURE_ID,
     figureNumber: 1,
@@ -321,7 +321,7 @@ function makeEditableSnapshot(overrides: Partial<FigureCaseSnapshot> = {}): Figu
 
 function makeMedia(snapshot: FigureCaseSnapshot): WorkbenchFigureMediaPayload {
   return {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     figureId: snapshot.figureId,
     figureNumber: snapshot.figureNumber,
@@ -337,7 +337,7 @@ function makeMedia(snapshot: FigureCaseSnapshot): WorkbenchFigureMediaPayload {
 function paragraphResult(ref: string): WorkbenchSpecificationParagraph {
   const found = ref === '具体实施方式#1'
   return {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     paragraphRef: ref,
     found,
@@ -380,7 +380,7 @@ function makeApi(options: {
     applyAnnotationPatch: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'patch-test',
         status: 'awaiting-approval' as const,
         approvalRequired: true,
@@ -390,7 +390,7 @@ function makeApi(options: {
     approveRevision: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'approve-test',
         status: 'applied' as const,
         approvalRequired: false,
@@ -428,7 +428,7 @@ function makeApi(options: {
     applyProjectAnnotationPatch: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'project-patch-test',
         projectId: project.projectId,
         status: 'awaiting-approval' as const,
@@ -439,7 +439,7 @@ function makeApi(options: {
     approveProjectRevision: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'project-approve-test',
         projectId: project.projectId,
         status: 'applied' as const,
@@ -606,7 +606,7 @@ describe('WorkbenchView', () => {
 
   it('reports missing geometry and non-locatable or specification-less issues without fake references', async () => {
     const issueNotLocatable: FigureIssue = {
-      version: 1,
+      version: 2,
       check: 'missing-mark',
       severity: 'blocking',
       status: 'failed',
@@ -616,7 +616,7 @@ describe('WorkbenchView', () => {
       locationProblem: '存在同号图，无法唯一定位',
     }
     const issueMissingSpec: FigureIssue = {
-      version: 1,
+      version: 2,
       check: 'missing-mark',
       severity: 'blocking',
       status: 'failed',
@@ -731,7 +731,7 @@ describe('WorkbenchView', () => {
     const apply = vi.fn(async (_request: AnnotationPatchRequest) => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'patch-test',
         status: 'awaiting-approval' as const,
         artifactRef: snapshot.artifactRef,
@@ -756,14 +756,14 @@ describe('WorkbenchView', () => {
     fireEvent.click(screen.getByTestId('edit-move-position'))
     await waitFor(() => { expect(apply).toHaveBeenCalledTimes(1) })
     expect(apply.mock.calls[0]?.[0]).toMatchObject({
-      version: 1,
+      version: 2,
       caseId: CASE_ID,
       figureId: FIGURE_ID,
       artifactRef: snapshot.artifactRef,
       artifactDigest: snapshot.artifactDigest,
       svgSha256: snapshot.svgSha256,
       patch: {
-        version: 1,
+        version: 2,
         artifactRef: snapshot.artifactRef,
         artifactDigest: snapshot.artifactDigest,
         unresolved: [],
@@ -876,7 +876,7 @@ describe('WorkbenchView', () => {
     resolveApply?.({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'aborted-test',
         status: 'awaiting-approval' as const,
         approvalRequired: true,
@@ -1062,7 +1062,7 @@ describe('WorkbenchView', () => {
     resolveApprove?.({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'aborted-approval',
         status: 'applied' as const,
         approvalRequired: false,
@@ -1092,7 +1092,7 @@ describe('WorkbenchView', () => {
     const approve = vi.fn(async (_request: RevisionApprovalRequest) => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'approve-test',
         status: 'applied' as const,
         artifactRef: pending.artifactRef,
@@ -1111,7 +1111,7 @@ describe('WorkbenchView', () => {
     fireEvent.click(screen.getByTestId('approve-revision'))
     await waitFor(() => { expect(approve).toHaveBeenCalledTimes(1) })
     expect(approve.mock.calls[0]?.[0]).toMatchObject({
-      version: 1,
+      version: 2,
       caseId: CASE_ID,
       figureId: FIGURE_ID,
       artifactRef: pending.artifactRef,
@@ -1130,7 +1130,7 @@ describe('WorkbenchView', () => {
         applyAnnotationPatch: vi.fn(async () => ({
           ok: true as const,
           value: {
-            version: 1 as const,
+            version: 2 as const,
             requestId: 'stale-test',
             status: 'stale' as const,
             error: { code: 'STALE_VERSION' as const, message: 'old' },
@@ -1199,7 +1199,7 @@ describe('WorkbenchView', () => {
     const apply = vi.fn(async (_request: AnnotationPatchRequest) => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'relabel-test',
         status: 'awaiting-approval' as const,
         approvalRequired: true,
@@ -1509,7 +1509,7 @@ describe('createWorkbenchApi', () => {
       }),
       approveRevision: () => Promise.resolve({
         ok: true as const,
-        value: { version: 1 as const, requestId: 'approve-r', status: 'applied' as const },
+        value: { version: 2 as const, requestId: 'approve-r', status: 'applied' as const },
       }),
       readProjectCaseSummary: () => Promise.resolve({
         ok: true as const,
@@ -1539,7 +1539,7 @@ describe('createWorkbenchApi', () => {
       applyProjectAnnotationPatch: () => Promise.resolve({
         ok: true as const,
         value: {
-          version: 1 as const,
+          version: 2 as const,
           requestId: 'project-patch-r',
           projectId: project.projectId,
           status: 'awaiting-approval' as const,
@@ -1548,7 +1548,7 @@ describe('createWorkbenchApi', () => {
       approveProjectRevision: () => Promise.resolve({
         ok: true as const,
         value: {
-          version: 1 as const,
+          version: 2 as const,
           requestId: 'project-approve-r',
           projectId: project.projectId,
           status: 'applied' as const,
@@ -1577,7 +1577,7 @@ describe('createWorkbenchApi', () => {
     const approvalRequest = buildRevisionApprovalRequest(snapshot, 'approve-r')
     await expect(api.approveRevision(approvalRequest)).resolves.toEqual({
       ok: true,
-      value: { version: 1, requestId: 'approve-r', status: 'applied' },
+      value: { version: 2, requestId: 'approve-r', status: 'applied' },
     })
   })
 
@@ -1601,13 +1601,13 @@ describe('createWorkbenchApi', () => {
     expect(annotationPosition(snapshot, String(ANNOTATION_1))).toEqual({ xMm: 10, yMm: 50 })
     expect(isSnapshotAwaitingApproval(snapshot)).toBe(true)
     expect(buildAnnotationPatchRequest(snapshot, [], 'req-1', 'narrow')).toMatchObject({
-      version: 1,
+      version: 2,
       requestId: 'req-1',
       mode: 'narrow',
       patch: { artifactRef: snapshot.artifactRef, artifactDigest: snapshot.artifactDigest },
     })
     expect(buildRevisionApprovalRequest(snapshot, 'approve-1')).toMatchObject({
-      version: 1,
+      version: 2,
       requestId: 'approve-1',
       semanticDigest: snapshot.pdir.semanticDigest,
     })
@@ -1622,17 +1622,17 @@ describe('createWorkbenchApi', () => {
     expect(revisionErrorKey({ code: 'NETWORK', message: '' })).toBe('error.network')
     expect(revisionErrorKey({ code: 'INVALID_INPUT', message: '' })).toBe('error.invalidRequest')
     expect(revisionResultError({
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'stale',
     })).toEqual({ code: 'STALE_VERSION', message: '' })
     expect(revisionResultError({
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'conflict',
     })).toEqual({ code: 'CONFLICT', message: '' })
     expect(revisionResultError({
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'rejected',
       error: { code: 'EMPTY_NAME', message: 'empty' },

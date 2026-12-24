@@ -9623,6 +9623,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CachedSnapshotOptions {\n    readonly acceptLowerFormatVersion?: boolean;\n}',
   },
   {
+    name: 'CadGeometryFact',
+    declaration: 'export type CadGeometryFact = (CadGeometryFactBase & {\n    readonly kind: \'component_present\';\n    readonly componentId: string;\n}) | (CadGeometryFactBase & {\n    readonly kind: \'through_opening\';\n    readonly componentId: string;\n    readonly opening?: {\n        readonly axis: readonly [\n            number,\n            number,\n            number\n        ];\n        readonly centerMm: readonly [\n            number,\n            number,\n            number\n        ];\n        readonly diameterMm: number;\n    };\n}) | (CadGeometryFactBase & {\n    readonly kind: \'adjacent\';\n    readonly components: readonly [\n        string,\n        string\n    ];\n}) | (CadGeometryFactBase & {\n    readonly kind: \'spacing_range\';\n    readonly components: readonly [\n        string,\n        string\n    ];\n    readonly range?: {\n        readonly minMm: number;\n        readonly maxMm: number;\n    };\n}) | (CadGeometryFactBase & {\n    readonly kind: \'visible_in_state\';\n    readonly componentId: string;\n    readonly stateRef: SourceContentRef;\n});',
+  },
+  {
+    name: 'CadGeometryObservation',
+    declaration: 'export type CadGeometryObservation = \'observed\' | \'absent\' | \'not_assessed\';',
+  },
+  {
     name: 'CandidateAttempt',
     declaration: 'export interface CandidateAttempt {\n    round: number;\n    candidateIndex: number;\n    name: string;\n    description: string;\n    prediction: string;\n    score: number;\n    referenceScore: number;\n    cases: CaseAggregate[];\n}',
   },
@@ -11336,7 +11344,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageFeature',
-    declaration: 'export type FigureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n};',
+    declaration: 'export type FigureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n    readonly geometryFactRefs?: readonly SourceContentRef[];\n};',
+  },
+  {
+    name: 'FigureCoverageGeometryFact',
+    declaration: 'export type FigureCoverageGeometryFact = {\n    readonly ref: SourceContentRef;\n    readonly fact: CadGeometryFact;\n};',
+  },
+  {
+    name: 'FigureCoverageGeometryFactSummary',
+    declaration: 'export type FigureCoverageGeometryFactSummary = {\n    readonly ref: SourceContentRef;\n    readonly factSha256: string;\n    readonly kind?: CadGeometryFact[\'kind\'];\n    readonly observation: CadGeometryObservation;\n    readonly providerId?: string;\n};',
   },
   {
     name: 'FigureCoverageIssue',
@@ -11344,7 +11360,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageMatrixRequest',
-    declaration: 'export type FigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n};',
+    declaration: 'export type FigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFact[];\n};',
   },
   {
     name: 'FigureCoverageMatrixResult',
@@ -11356,7 +11372,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageRow',
-    declaration: 'export type FigureCoverageRow = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly status: \'no_figure_needed\' | \'shown\' | \'text_only\' | \'pending_verification\' | \'contradiction\';\n    readonly reason: string;\n    readonly specification?: {\n        readonly paragraph: string;\n        readonly quote: string;\n    };\n    readonly figures: readonly {\n        readonly figureNumber: number;\n        readonly figureId: FigureId;\n        readonly viewIds: readonly ViewId[];\n        readonly components: readonly ComponentId[];\n        readonly relations: readonly RelationId[];\n    }[];\n    readonly evidence: readonly {\n        readonly objectKind: \'component\' | \'relation\' | \'view\';\n        readonly objectId: string;\n        readonly source: string;\n        readonly quote: string;\n        readonly paragraph?: string;\n        readonly locator?: string;\n    }[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly issues: readonly FigureCoverageIssue[];\n};',
+    declaration: 'export type FigureCoverageRow = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly status: \'no_figure_needed\' | \'shown\' | \'text_only\' | \'pending_verification\' | \'contradiction\';\n    readonly reason: string;\n    readonly specification?: {\n        readonly paragraph: string;\n        readonly quote: string;\n    };\n    readonly figures: readonly {\n        readonly figureNumber: number;\n        readonly figureId: FigureId;\n        readonly viewIds: readonly ViewId[];\n        readonly components: readonly ComponentId[];\n        readonly relations: readonly RelationId[];\n    }[];\n    readonly evidence: readonly {\n        readonly objectKind: \'component\' | \'relation\' | \'view\';\n        readonly objectId: string;\n        readonly source: string;\n        readonly quote: string;\n        readonly paragraph?: string;\n        readonly locator?: string;\n    }[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFactSummary[];\n    readonly issues: readonly FigureCoverageIssue[];\n};',
   },
   {
     name: 'FigureEvidenceGrade',
@@ -14152,7 +14168,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectFigureCoverageMatrixRequest',
-    declaration: 'export type ProjectFigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n};',
+    declaration: 'export type ProjectFigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFact[];\n};',
   },
   {
     name: 'ProjectFigureCoverageMatrixResult',
@@ -17468,7 +17484,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkbenchDtoVersion',
-    declaration: 'export type WorkbenchDtoVersion = typeof WORKBENCH_DTO_V1;',
+    declaration: 'export type WorkbenchDtoVersion = typeof WORKBENCH_DTO_V2;',
   },
   {
     name: 'WorkbenchError',

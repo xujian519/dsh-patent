@@ -809,6 +809,31 @@ export type {
   CadStateType,
 } from './figure/cad-state.ts'
 export {
+  assertCadGeometryFact,
+  CadGeometryFactError,
+  cadGeometryFactDigest,
+  parseCadGeometryFactJson,
+  serializeCadGeometryFact,
+} from './figure/cad-geometry-fact.ts'
+export type {
+  CadGeometryFact,
+  CadGeometryFactErrorCode,
+  CadGeometryObservation,
+} from './figure/cad-geometry-fact.ts'
+export {
+  assertCadClaimConfirmation,
+  CadClaimConfirmationError,
+  cadClaimConfirmationDigest,
+  parseCadClaimConfirmationJson,
+  serializeCadClaimConfirmation,
+} from './figure/cad-geometry-confirmation.ts'
+export type {
+  CadClaimConclusion,
+  CadClaimConfirmation,
+  CadClaimConfirmationErrorCode,
+  CadClaimDecision,
+} from './figure/cad-geometry-confirmation.ts'
+export {
   assertCadAdmissionWaiver,
   CadWaiverError,
   cadAdmissionWaiverDigest,
@@ -1049,7 +1074,7 @@ export type {
 } from './figure/status.ts'
 
 // 专利制图工作台的版本化 DTO：只读快照与受限补丁命令。
-export { WORKBENCH_DTO_V1 } from './workbench/version.ts'
+export { WORKBENCH_DTO_V1, WORKBENCH_DTO_V2 } from './workbench/version.ts'
 export type {
   /** @public published workbench DTO version contract; expires 2027-06-30 */
   WorkbenchDtoVersion,

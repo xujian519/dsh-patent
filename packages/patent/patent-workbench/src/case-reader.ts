@@ -15,7 +15,7 @@ import {
   artifactRef,
   parseDrawingArtifactJson,
   sha256Hex,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
@@ -191,7 +191,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     }))
     const capabilities = capabilitiesFor(this.restrictedEdit, this.capabilityOptions)
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: caseId as CaseId,
       ...(manifest.title === undefined ? {} : { title: manifest.title }),
       applicationType: manifest.applicationType,
@@ -374,6 +374,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       ...(sources.specification === undefined ? {} : { specification: sources.specification }),
       ...(request.customerFigureNumbers === undefined ? {} : { customerFigureNumbers: request.customerFigureNumbers }),
       ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
+      ...(request.geometryFacts === undefined ? {} : { geometryFacts: request.geometryFacts }),
     })
   }
 
@@ -592,10 +593,10 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       if (!source.present) continue
       const text = resolveSpecificationParagraph(source.text, paragraphRef)
       if (text !== undefined) {
-        return { version: WORKBENCH_DTO_V1, caseId: caseId as CaseId, paragraphRef, found: true, text }
+        return { version: WORKBENCH_DTO_V2, caseId: caseId as CaseId, paragraphRef, found: true, text }
       }
     }
-    return { version: WORKBENCH_DTO_V1, caseId: caseId as CaseId, paragraphRef, found: false }
+    return { version: WORKBENCH_DTO_V2, caseId: caseId as CaseId, paragraphRef, found: false }
   }
 
   /** Resolve the case directory inside the confined root. */
@@ -922,7 +923,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       ...(sources.specification === undefined ? {} : { specificationText: sources.specification.text }),
     })
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: caseId as CaseId,
       figureId: artifact.figureId,
       figureNumber: artifact.figureNumber,
@@ -968,7 +969,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       throw new WorkbenchReadError('SVG_HASH_MISMATCH', `图 ${artifact.figureId} 的 SVG 与交付链摘要不符`)
     }
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: caseId as CaseId,
       figureId: artifact.figureId,
       figureNumber: artifact.figureNumber,

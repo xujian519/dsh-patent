@@ -125,18 +125,18 @@ function geometryWith(elements: readonly Geometry['elements'][number][], anchors
 
 describe('workbench model pure helpers', () => {
   it('maps revision results and errors without losing codes', () => {
-    expect(revisionResultError({ version: 1, requestId: 'r', status: 'applied' })).toEqual({
+    expect(revisionResultError({ version: 2, requestId: 'r', status: 'applied' })).toEqual({
       code: 'INVALID_INPUT',
       message: '',
     })
     expect(revisionResultError({
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'conflict',
       error: { code: 'INVALID_INPUT', message: '' },
     })).toEqual({ code: 'INVALID_INPUT', message: '' })
     const result: AnnotationPatchResult = {
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'rejected',
       error: { code: 'EMPTY_NAME', message: 'empty' },
@@ -236,7 +236,7 @@ describe('workbench model pure helpers', () => {
 
   it('preserves managed error details and maps them to actionable copy keys', () => {
     const result: AnnotationPatchResult = {
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'rejected',
       error: {

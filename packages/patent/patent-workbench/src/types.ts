@@ -11,12 +11,15 @@ import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
   ApplicationType,
+  CadGeometryFact,
+  CadGeometryObservation,
   CaseId,
   CaseSummary,
   FigureCaseSnapshot,
   FigureId,
   ProjectId,
   ProjectRef,
+  SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type {
   WorkbenchDtoVersion,
@@ -266,6 +269,22 @@ export type FigureCoverageFeature = {
     readonly kind?: string
     readonly direction?: 'directed' | 'undirected'
   }
+  readonly geometryFactRefs?: readonly SourceContentRef[]
+}
+
+/** Resolved immutable geometry fact supplied alongside a feature's reference. */
+export type FigureCoverageGeometryFact = {
+  readonly ref: SourceContentRef
+  readonly fact: CadGeometryFact
+}
+
+/** Geometry fact observation summary returned on one coverage row. */
+export type FigureCoverageGeometryFactSummary = {
+  readonly ref: SourceContentRef
+  readonly factSha256: string
+  readonly kind?: CadGeometryFact['kind']
+  readonly observation: CadGeometryObservation
+  readonly providerId?: string
 }
 
 /** Customer-drawing original region input accepted by the workbench API. */
@@ -290,6 +309,7 @@ export type FigureCoverageMatrixRequest = {
   readonly features: readonly FigureCoverageFeature[]
   readonly customerFigureNumbers?: readonly number[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+  readonly geometryFacts?: readonly FigureCoverageGeometryFact[]
 }
 
 /** Coverage-matrix request bound to one explicit project selection. */
@@ -300,6 +320,7 @@ export type ProjectFigureCoverageMatrixRequest = {
   readonly features: readonly FigureCoverageFeature[]
   readonly customerFigureNumbers?: readonly number[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+  readonly geometryFacts?: readonly FigureCoverageGeometryFact[]
 }
 
 /** One issue reported by the coverage matrix. */
@@ -332,6 +353,7 @@ export type FigureCoverageRow = {
     readonly locator?: string
   }[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+  readonly geometryFacts?: readonly FigureCoverageGeometryFactSummary[]
   readonly issues: readonly FigureCoverageIssue[]
 }
 

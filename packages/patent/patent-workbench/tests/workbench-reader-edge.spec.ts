@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
   artifactRef,
   canonicalJson,
   recomputeDrawingArtifactDigest,
@@ -735,7 +735,7 @@ describe('workbench reader optional-source edge cases', () => {
     delete unspeccedPointer.sources.specification
     writePointer(caseDir, unspeccedPointer)
     const matrix = await reader.readCoverageMatrix({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: CASE as never,
       figureId: FIGURE as never,
       features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2' }],

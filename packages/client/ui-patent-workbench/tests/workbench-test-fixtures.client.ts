@@ -49,7 +49,7 @@ export function makeChecks(overrides: Partial<WorkbenchFigureChecks> = {}): Work
 export function makeIssues(): FigureIssue[] {
   return [
     {
-      version: 1,
+      version: 2,
       check: 'missing-mark',
       severity: 'blocking',
       status: 'failed',
@@ -68,7 +68,7 @@ export function makeIssues(): FigureIssue[] {
       locatable: true,
     },
     {
-      version: 1,
+      version: 2,
       check: 'render-check',
       severity: 'advisory',
       status: 'failed',
@@ -78,7 +78,7 @@ export function makeIssues(): FigureIssue[] {
       locatable: true,
     },
     {
-      version: 1,
+      version: 2,
       check: 'analysis-comparison',
       severity: 'blocking',
       status: 'failed',
@@ -92,7 +92,7 @@ export function makeIssues(): FigureIssue[] {
 
 export function makeSummary(overrides: Partial<CaseSummary> = {}): CaseSummary {
   return {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     title: '一种弹簧限位装置',
     applicationType: 'utility_model',
@@ -118,7 +118,7 @@ export function makeSummary(overrides: Partial<CaseSummary> = {}): CaseSummary {
 
 export function makeSnapshot(overrides: Partial<FigureCaseSnapshot> = {}): FigureCaseSnapshot {
   const snapshot: FigureCaseSnapshot = {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     figureId: FIGURE_ID,
     figureNumber: 1,
@@ -300,7 +300,7 @@ export function makeEditableSnapshot(overrides: Partial<FigureCaseSnapshot> = {}
 
 export function makeMedia(snapshot: FigureCaseSnapshot): WorkbenchFigureMediaPayload {
   return {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     figureId: snapshot.figureId,
     figureNumber: snapshot.figureNumber,
@@ -316,7 +316,7 @@ export function makeMedia(snapshot: FigureCaseSnapshot): WorkbenchFigureMediaPay
 export function paragraphResult(ref: string): WorkbenchSpecificationParagraph {
   const found = ref === '具体实施方式#1'
   return {
-    version: 1,
+    version: 2,
     caseId: CASE_ID,
     paragraphRef: ref,
     found,
@@ -359,7 +359,7 @@ export function makeApi(options: {
     applyAnnotationPatch: vi.fn(async (_request: AnnotationPatchRequest) => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'patch-test',
         status: 'awaiting-approval' as const,
         approvalRequired: true,
@@ -369,7 +369,7 @@ export function makeApi(options: {
     approveRevision: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'approve-test',
         status: 'applied' as const,
         approvalRequired: false,
@@ -407,7 +407,7 @@ export function makeApi(options: {
     applyProjectAnnotationPatch: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'project-patch-test',
         projectId: project.projectId,
         status: 'awaiting-approval' as const,
@@ -418,7 +418,7 @@ export function makeApi(options: {
     approveProjectRevision: vi.fn(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         requestId: 'project-approve-test',
         projectId: project.projectId,
         status: 'applied' as const,

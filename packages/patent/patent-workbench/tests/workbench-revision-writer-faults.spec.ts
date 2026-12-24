@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
 import type {
   AnnotationPatchOp,
   AnnotationPatchRequest,
@@ -169,7 +169,7 @@ function patchRequest(
   const artifactRef = overrides.artifactRef ?? snapshot.artifactRef
   const artifactDigest = overrides.artifactDigest ?? snapshot.artifactDigest
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     requestId: `fault-req-${String(requestCounter)}`,
     caseId: snapshot.caseId,
     figureId: snapshot.figureId,
@@ -190,7 +190,7 @@ function patchRequest(
 function approvalRequest(snapshot: FigureCaseSnapshot): RevisionApprovalRequest {
   requestCounter += 1
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     requestId: `fault-approve-${String(requestCounter)}`,
     caseId: snapshot.caseId,
     figureId: snapshot.figureId,

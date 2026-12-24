@@ -13,9 +13,12 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import {
   artifactRef,
+  cadGeometryFactDigest,
   cadReviewThreadDigest,
+  parseCadGeometryFactJson,
   parseDrawingArtifactJson,
   parseCadReviewThreadJson,
+  serializeCadReviewThread,
   sha256Hex,
   WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
@@ -29,6 +32,7 @@ import type {
   FigureCaseSnapshot,
   FigureId,
   PdirGeometry,
+  SourceContentRef,
   WorkbenchCurrentVersion,
   WorkbenchFigureChecks,
   WorkbenchSourceDigest,
@@ -40,6 +44,7 @@ import {
   assertGeometryMatchesPdir, buildFeatureCoverageMatrix, buildPdirFigureChecks, parsePdirGeometryJson,
   resolveSpecificationParagraph, reviewFigureVersion,
 } from '@deepseek-ai/dsh-patent-tools/figure/checks'
+import type { FeatureCoverageFeature, FeatureCoverageGeometryFact } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import { WorkbenchReadError } from './errors.ts'
 import { buildFigureIssues } from './figure-issues.ts'
 import type { WorkbenchCaseSource } from './case-source.ts'
@@ -373,6 +378,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     assertFigureId(request.figureId)
     const { caseDir, pointer, artifact } = await this.readCurrentFigure(request.caseId, request.figureId, signal)
     const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
+    const geometryFacts = await this.resolveGeometryFacts(caseDir, artifact, request.features)
     return buildFeatureCoverageMatrix({
       caseId: request.caseId,
       pdir: artifact.pdir,
@@ -380,8 +386,46 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       ...(sources.specification === undefined ? {} : { specification: sources.specification }),
       ...(request.customerFigureNumbers === undefined ? {} : { customerFigureNumbers: request.customerFigureNumbers }),
       ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
-      ...(request.geometryFacts === undefined ? {} : { geometryFacts: request.geometryFacts }),
+      ...(geometryFacts.length === 0 ? {} : { geometryFacts }),
     })
+  }
+
+  /** Load geometry facts only from the artifact's verified immutable document sources. */
+  private async resolveGeometryFacts(
+    caseDir: string,
+    artifact: DrawingArtifact,
+    features: readonly FeatureCoverageFeature[],
+  ): Promise<readonly FeatureCoverageGeometryFact[]> {
+    const refs = new Map<string, SourceContentRef>()
+    for (const feature of features) {
+      for (const candidate of feature.geometryFactRefs ?? []) {
+        const raw: unknown = candidate
+        if (typeof raw !== 'object' || raw === null
+          || typeof candidate.ref !== 'string' || candidate.ref === ''
+          || typeof candidate.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(candidate.sha256)
+          || typeof candidate.mediaType !== 'string') continue
+        refs.set(JSON.stringify([candidate.ref, candidate.sha256, candidate.mediaType]), candidate)
+      }
+    }
+    const resolved: FeatureCoverageGeometryFact[] = []
+    for (const ref of refs.values()) {
+      const source = artifact.pdir.document.sources.find(item => item.ref === ref.ref
+        && item.sha256 === ref.sha256
+        && item.mediaType === ref.mediaType)
+      if (source === undefined) continue
+      const loaded = await this.readVerified(caseDir, source.ref, source.sha256, '几何事实来源', 'missing')
+      if (!loaded.present) continue
+      let fact: ReturnType<typeof parseCadGeometryFactJson>
+      try {
+        fact = parseCadGeometryFactJson(loaded.text)
+      } catch (_error) {
+        // Malformed optional evidence is reported as not_assessed by the matrix.
+        continue
+      }
+      if (cadGeometryFactDigest(fact) !== ref.sha256) continue
+      resolved.push({ ref, fact })
+    }
+    return resolved
   }
 
   /**
@@ -443,18 +487,27 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       loaded.push({ ref, thread: await this.readReviewThread(caseDir, ref) })
     }
     const versions = selectLatestCadReviewThreads(loaded)
+    const byDigest = new Map(loaded.map(({ thread }) => [cadReviewThreadDigest(thread), thread]))
     const availableRefs = new Set(artifact.pdir.document.sources.map(source => source.ref))
     const geometry = sources.geometry
-    const threads = [...versions]
+    const threads = await Promise.all([...versions]
       .sort((left, right) => left.thread.threadId.localeCompare(right.thread.threadId, 'en'))
-      .map(({ ref, thread }): CadSourceReviewThreadView => {
+      .map(async ({ ref, thread }): Promise<CadSourceReviewThreadView> => {
         const sourceStatus = availableRefs.has(thread.sourceBundleRef.ref) ? 'current' : 'stale'
         const mappingStatus = thread.mappingRef === undefined
           ? 'not_applicable'
           : availableRefs.has(thread.mappingRef.ref) ? 'current' : 'stale'
+        const stateStatus = thread.stateRef === undefined
+          ? 'not_applicable'
+          : availableRefs.has(thread.stateRef.ref) ? 'current' : 'stale'
+        const resolutionStatus = thread.status === 'closed'
+          ? await this.verifyClosedThreadResolution(thread, byDigest, caseDir, request.caseId)
+          : 'not_applicable'
         const invalidatedScopes = [
           ...(sourceStatus === 'stale' ? ['cad-source'] : []),
           ...(mappingStatus === 'stale' ? ['cad-mapping'] : []),
+          ...(stateStatus === 'stale' ? ['cad-state'] : []),
+          ...(resolutionStatus === 'unverified' ? ['resolution-receipt'] : []),
         ]
         const projections = geometry === undefined
           ? []
@@ -472,11 +525,50 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
           thread,
           sourceStatus,
           mappingStatus,
+          stateStatus,
+          resolutionStatus,
           invalidatedScopes,
           projections,
         }
-      })
+      }))
     return { version: WORKBENCH_DTO_V2, caseId: request.caseId, threads }
+  }
+
+  /** Verify that a closed thread is unchanged from its receipt-bound parent and has a trusted receipt. */
+  private async verifyClosedThreadResolution(
+    thread: CadReviewThread,
+    byDigest: ReadonlyMap<string, CadReviewThread>,
+    caseDir: string,
+    caseId: CaseId,
+  ): Promise<'verified' | 'unverified'> {
+    if (thread.resolutionReceiptRef === undefined || thread.parentRevisionSha256 === undefined) return 'unverified'
+    const parent = byDigest.get(thread.parentRevisionSha256)
+    if (parent === undefined) return 'unverified'
+    const { resolutionReceiptRef: _parentReceipt, ...parentBase } = parent
+    const expected: CadReviewThread = {
+      ...parentBase,
+      status: 'closed',
+      resolutionReceiptRef: thread.resolutionReceiptRef,
+      parentRevisionSha256: thread.parentRevisionSha256,
+    }
+    try {
+      if (serializeCadReviewThread(expected) !== serializeCadReviewThread(thread)) return 'unverified'
+    } catch {
+      return 'unverified'
+    }
+    const approvals = this.approvalVerifier()
+    if (approvals === undefined) return 'unverified'
+    try {
+      const verified = await approvals.verify({
+        caseDir,
+        receiptRef: thread.resolutionReceiptRef,
+        caseId,
+        expected: { scope: 'evidence-confirmation', evidenceDigest: thread.parentRevisionSha256 },
+      })
+      return verified.decision === 'approved' ? 'verified' : 'unverified'
+    } catch {
+      return 'unverified'
+    }
   }
 
   /**

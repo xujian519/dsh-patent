@@ -563,6 +563,8 @@ export function capabilityLabelKey(name: WorkbenchCapabilityName): PatentWorkben
   switch (name) {
     case 'read-only':
       return 'capability.read-only'
+    case 'cad-source-review-threads':
+      return 'capability.cad-source-review-threads'
     case 'restricted-edit':
       return 'capability.restricted-edit'
     case 'b3-reduced-copy-review':

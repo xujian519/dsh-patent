@@ -551,15 +551,24 @@ describe('projectized managed workbench reader', () => {
       version: WORKBENCH_DTO_V2,
       figureId: snapshotA.figureId,
       features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2', geometryFactRefs: [geometryFactRef] }],
-      geometryFacts: [{ ref: geometryFactRef, fact: geometryFact }],
       customerFigureNumbers: [1],
       originalRegions: [],
     }, signal)
     expect(detailedCoverage.projectId).toBe(projectA.projectId)
     expect(detailedCoverage.rows[0]?.geometryFacts).toEqual([expect.objectContaining({
       ref: geometryFactRef,
-      kind: 'component_present',
-      observation: 'observed',
+      observation: 'not_assessed',
+    })])
+    const forgedCoverage = await service.readProjectCoverageMatrix({
+      project: refA,
+      version: WORKBENCH_DTO_V2,
+      figureId: snapshotA.figureId,
+      features: [{ claimId: 'claim_1', feature: '壳体1支撑弹簧2', geometryFactRefs: [geometryFactRef] }],
+      geometryFacts: [{ ref: geometryFactRef, fact: geometryFact }],
+    } as never, signal)
+    expect(forgedCoverage.rows[0]?.geometryFacts).toEqual([expect.objectContaining({
+      ref: geometryFactRef,
+      observation: 'not_assessed',
     })])
     const reviewThreads = await service.listProjectCadSourceReviewThreads({
       project: refA,

@@ -273,12 +273,6 @@ export type FigureCoverageFeature = {
   readonly geometryFactRefs?: readonly SourceContentRef[]
 }
 
-/** Resolved immutable geometry fact supplied alongside a feature's reference. */
-export type FigureCoverageGeometryFact = {
-  readonly ref: SourceContentRef
-  readonly fact: CadGeometryFact
-}
-
 /** Geometry fact observation summary returned on one coverage row. */
 export type FigureCoverageGeometryFactSummary = {
   readonly ref: SourceContentRef
@@ -310,7 +304,6 @@ export type FigureCoverageMatrixRequest = {
   readonly features: readonly FigureCoverageFeature[]
   readonly customerFigureNumbers?: readonly number[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
-  readonly geometryFacts?: readonly FigureCoverageGeometryFact[]
 }
 
 /** Coverage-matrix request bound to one explicit project selection. */
@@ -321,7 +314,6 @@ export type ProjectFigureCoverageMatrixRequest = {
   readonly features: readonly FigureCoverageFeature[]
   readonly customerFigureNumbers?: readonly number[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
-  readonly geometryFacts?: readonly FigureCoverageGeometryFact[]
 }
 
 /** One issue reported by the coverage matrix. */
@@ -416,6 +408,8 @@ export type CadSourceReviewThreadView = {
   readonly thread: CadReviewThread
   readonly sourceStatus: 'current' | 'stale' | 'not_assessed'
   readonly mappingStatus: 'current' | 'stale' | 'not_applicable' | 'not_assessed'
+  readonly stateStatus: 'current' | 'stale' | 'not_applicable'
+  readonly resolutionStatus: 'verified' | 'unverified' | 'not_applicable'
   readonly invalidatedScopes: readonly string[]
   readonly projections: readonly CadSourceReviewProjection[]
 }

@@ -38,6 +38,8 @@ export type CadReviewVisibilityEvidence = {
   readonly ruleId: string
   readonly viewId: ViewId
   readonly visibility: Visibility
+  /** 精确到该视图中某个锚点的可见性证据；缺省时只允许单锚点回退。 */
+  readonly anchorId?: string
 }
 
 /** 一条意见在一个视图中的投影。 */
@@ -99,7 +101,20 @@ export function projectCadReviewThreads(input: {
         && item.ruleId === opinion.ruleId
         && item.viewId === viewId)
       const anchors = ownAnchors.filter(anchor => anchor.viewId === viewId)
-      const anchor = anchors.find(item => item.visibility === 'visible') ?? anchors[0]
+      const exactAnchor = script?.anchorId === undefined
+        ? undefined
+        : anchors.find(anchor => String(anchor.id) === script.anchorId)
+      if (script?.anchorId !== undefined && exactAnchor === undefined) {
+        return {
+          viewId,
+          ...(view?.viewName === undefined ? {} : { viewName: view.viewName }),
+          visibility: script.visibility,
+          coordinateSpace: 'unlocalized',
+          canvasConversion: 'unavailable',
+          reason: '可见性证据指定的锚点不属于该部件与视图',
+        }
+      }
+      const anchor = exactAnchor ?? (anchors.length === 1 ? anchors[0] : undefined)
       if (anchor !== undefined) {
         return {
           viewId,
@@ -108,6 +123,16 @@ export function projectCadReviewThreads(input: {
           visibility: script?.visibility ?? anchor.visibility,
           coordinateSpace: 'pdir-shared-mm',
           canvasConversion: 'not-required',
+        }
+      }
+      if (anchors.length > 1) {
+        return {
+          viewId,
+          ...(view?.viewName === undefined ? {} : { viewName: view.viewName }),
+          visibility: script?.visibility ?? 'not_assessed',
+          coordinateSpace: 'unlocalized',
+          canvasConversion: 'unavailable',
+          reason: '同一视图中该部件有多个锚点，需要锚点级可见性证据',
         }
       }
       const hint = opinion.locationHint?.pointMm

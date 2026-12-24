@@ -430,6 +430,7 @@ describe('workbench model pure helpers', () => {
 
     const capabilityNames: readonly WorkbenchCapabilityName[] = [
       'read-only',
+      'cad-source-review-threads',
       'restricted-edit',
       'b3-reduced-copy-review',
       'b4-finished-document-review',
@@ -443,6 +444,7 @@ describe('workbench model pure helpers', () => {
       expect(capabilityLabelKey(name)).toMatch(/^capability\./u)
       expect(capabilityReasonKey(name)).toMatch(/^capability\./u)
     }
+    expect(capabilityLabelKey('cad-source-review-threads')).toBe('capability.cad-source-review-threads')
     expect(capabilityLabelKey('unknown' as WorkbenchCapabilityName)).toBe('capability.reason.other')
     expect(capabilityReasonKey('read-only')).toBe('capability.reason.other')
     expect(capabilityReasonKey('electronic-delivery')).toBe('capability.reason.other')

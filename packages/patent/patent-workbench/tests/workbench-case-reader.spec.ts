@@ -5,19 +5,27 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
   WORKBENCH_DTO_V2,
+  approvalCaseId,
   cadReviewThreadDigest,
   serializeCadReviewThread,
+  type ApprovalReceipt,
   type CadReviewThread,
   type CaseId,
   type FigureId,
 } from '@deepseek-ai/dsh-patent-core'
 import type { ComponentId, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
-import { putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
+import { createApprovalReceiptVerifier, putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
 import { buildFigureIssues } from '../src/figure-issues.ts'
 import { PatentWorkbenchService } from '../src/rpc.ts'
-import { buildFixtureFigure, prepareWorkbenchCaseRoot, readWorkbenchFixture } from '../../patent-tools/tests/workbench-fixture-cases.ts'
+import {
+  FIXTURE_APPROVAL_ISSUER,
+  FIXTURE_APPROVAL_KEY,
+  buildFixtureFigure,
+  prepareWorkbenchCaseRoot,
+  readWorkbenchFixture,
+} from '../../patent-tools/tests/workbench-fixture-cases.ts'
 
 const tempRoots: string[] = []
 let baseRoot: string
@@ -314,6 +322,11 @@ describe('WorkbenchCaseReader', () => {
       sha256: 'b'.repeat(64),
       mediaType: 'application/json' as const,
     }
+    const staleState = {
+      ref: `cad_state_manifest@${'d'.repeat(64)}`,
+      sha256: 'd'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
     const first: CadReviewThread = {
       schemaVersion: 1,
       threadId: 'thread-1',
@@ -348,6 +361,7 @@ describe('WorkbenchCaseReader', () => {
       threadId: 'thread-2',
       componentId: String(anchor.componentId),
       mappingRef: staleMapping,
+      stateRef: staleState,
       messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '检查映射失效', at: '2026-12-24T08:00:00.000Z' }],
     }
     const refs = new Map<string, string>()
@@ -371,6 +385,8 @@ describe('WorkbenchCaseReader', () => {
     expect(thread1?.thread.status).toBe('addressed')
     expect(thread1?.sourceStatus).toBe('stale')
     expect(thread1?.mappingStatus).toBe('not_applicable')
+    expect(thread1?.stateStatus).toBe('not_applicable')
+    expect(thread1?.resolutionStatus).toBe('not_applicable')
     expect(thread1?.invalidatedScopes).toEqual(['cad-source'])
     expect(thread1?.projections[0]).toMatchObject({
       threadId: 'thread-1',
@@ -389,7 +405,73 @@ describe('WorkbenchCaseReader', () => {
     const thread2 = result.threads[1]
     expect(thread2?.sourceStatus).toBe('stale')
     expect(thread2?.mappingStatus).toBe('stale')
-    expect(thread2?.invalidatedScopes).toEqual(['cad-source', 'cad-mapping'])
+    expect(thread2?.stateStatus).toBe('stale')
+    expect(thread2?.invalidatedScopes).toEqual(['cad-source', 'cad-mapping', 'cad-state'])
+  })
+
+  it('verifies closed thread receipts against the bound parent and marks unverified closures', async () => {
+    const root = tempRoot('dsh-workbench-review-closures-')
+    const caseId = 'utility-model-shell-spring'
+    const caseDir = join(root, caseId)
+    cpSync(join(baseRoot, caseId), caseDir, { recursive: true })
+    const parent: CadReviewThread = {
+      schemaVersion: 1,
+      threadId: 'thread-verified',
+      scope: { scopeType: 'case', caseId },
+      componentId: 'section_part_fig-1_0',
+      ruleId: 'feature-position',
+      sourceBundleRef: {
+        ref: `cad_source_bundle@${'a'.repeat(64)}`,
+        sha256: 'a'.repeat(64),
+        mediaType: 'application/json',
+      },
+      status: 'open',
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '请核对孔位', at: '2026-12-24T10:00:00.000Z' }],
+      attachments: [],
+    }
+    const parentDigest = cadReviewThreadDigest(parent)
+    const receipt: ApprovalReceipt = {
+      version: 1,
+      caseId: approvalCaseId(caseId),
+      scope: 'evidence-confirmation',
+      decision: 'approved',
+      reviewer: '代理师',
+      reviewedAt: '2026-12-24T11:00:00.000Z',
+      issuer: FIXTURE_APPROVAL_ISSUER,
+      evidenceDigest: parentDigest,
+    }
+    const storedReceipt = await putApprovalReceipt(caseDir, receipt, FIXTURE_APPROVAL_KEY)
+    const closed: CadReviewThread = {
+      ...parent,
+      status: 'closed',
+      resolutionReceiptRef: storedReceipt.receiptRef,
+      parentRevisionSha256: parentDigest,
+    }
+    await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(parent))
+    await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(closed))
+    const forged: CadReviewThread = {
+      ...closed,
+      threadId: 'thread-forged',
+    }
+    await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(forged))
+
+    const reader = new WorkbenchCaseReader(root, {
+      approvals: createApprovalReceiptVerifier({
+        trustedIssuers: [FIXTURE_APPROVAL_ISSUER],
+        signatureKey: FIXTURE_APPROVAL_KEY,
+      }),
+    })
+    const result = await reader.listCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      caseId: caseId as CaseId,
+      figureId: 'fig-1' as FigureId,
+    })
+    const verified = result.threads.find(item => item.thread.threadId === 'thread-verified')
+    expect(verified).toMatchObject({ resolutionStatus: 'verified', stateStatus: 'not_applicable' })
+    expect(verified?.invalidatedScopes).not.toContain('resolution-receipt')
+    const unverified = result.threads.find(item => item.thread.threadId === 'thread-forged')
+    expect(unverified).toMatchObject({ resolutionStatus: 'unverified' })
+    expect(unverified?.invalidatedScopes).toContain('resolution-receipt')
   })
 
   it('exposes the reader through the typed Remote service and maps failures to stable codes', async () => {

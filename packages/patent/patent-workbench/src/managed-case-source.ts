@@ -263,7 +263,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   private readonly approvalOptions: { readonly trustedIssuers: readonly string[]; readonly signatureKey?: string } | undefined
   private readonly projections = new Map<string, Promise<ResolvedProjection>>()
   private readonly revisionTexts = new Map<string, Promise<string>>()
-  private reviewThreadCache: Promise<ReadonlyMap<string, CadReviewThread>> | undefined
+  private readonly reviewThreadCache = new Map<string, Promise<ReadonlyMap<string, CadReviewThread>>>()
 
   /**
    * @param options - Call-scoped case service proxy, workspace root, and read-only capabilities.
@@ -289,7 +289,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   invalidate(): void {
     this.projections.clear()
     this.revisionTexts.clear()
-    this.reviewThreadCache = undefined
+    this.reviewThreadCache.clear()
   }
 
   /** @inheritdoc */
@@ -392,8 +392,9 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
   }
 
   private reviewThreads(caseDir: string): Promise<ReadonlyMap<string, CadReviewThread>> {
-    if (this.reviewThreadCache !== undefined) return this.reviewThreadCache
-    this.reviewThreadCache = (async () => {
+    const cached = this.reviewThreadCache.get(caseDir)
+    if (cached !== undefined) return cached
+    const pending = (async () => {
       const projection = await this.projectionFor(caseDir)
       const committed = committedCaseRecords(projection.caseProjection)
       const matterId = brandString<MatterId>(caseDir)
@@ -432,7 +433,8 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       }
       return threads
     })()
-    return this.reviewThreadCache
+    this.reviewThreadCache.set(caseDir, pending)
+    return pending
   }
 
   /** Read and verify one immutable artifact from its managed revision bytes. */

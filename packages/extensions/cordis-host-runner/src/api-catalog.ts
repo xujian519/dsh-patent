@@ -9680,7 +9680,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CadSourceReviewThreadView',
-    declaration: 'export type CadSourceReviewThreadView = {\n    readonly ref: string;\n    readonly thread: CadReviewThread;\n    readonly sourceStatus: \'current\' | \'stale\' | \'not_assessed\';\n    readonly mappingStatus: \'current\' | \'stale\' | \'not_applicable\' | \'not_assessed\';\n    readonly invalidatedScopes: readonly string[];\n    readonly projections: readonly CadSourceReviewProjection[];\n};',
+    declaration: 'export type CadSourceReviewThreadView = {\n    readonly ref: string;\n    readonly thread: CadReviewThread;\n    readonly sourceStatus: \'current\' | \'stale\' | \'not_assessed\';\n    readonly mappingStatus: \'current\' | \'stale\' | \'not_applicable\' | \'not_assessed\';\n    readonly stateStatus: \'current\' | \'stale\' | \'not_applicable\';\n    readonly resolutionStatus: \'verified\' | \'unverified\' | \'not_applicable\';\n    readonly invalidatedScopes: readonly string[];\n    readonly projections: readonly CadSourceReviewProjection[];\n};',
   },
   {
     name: 'CadSourceScope',
@@ -11403,10 +11403,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type FigureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n    readonly geometryFactRefs?: readonly SourceContentRef[];\n};',
   },
   {
-    name: 'FigureCoverageGeometryFact',
-    declaration: 'export type FigureCoverageGeometryFact = {\n    readonly ref: SourceContentRef;\n    readonly fact: CadGeometryFact;\n};',
-  },
-  {
     name: 'FigureCoverageGeometryFactSummary',
     declaration: 'export type FigureCoverageGeometryFactSummary = {\n    readonly ref: SourceContentRef;\n    readonly factSha256: string;\n    readonly kind?: CadGeometryFact[\'kind\'];\n    readonly observation: CadGeometryObservation;\n    readonly providerId?: string;\n};',
   },
@@ -11416,7 +11412,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageMatrixRequest',
-    declaration: 'export type FigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFact[];\n};',
+    declaration: 'export type FigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly caseId: CaseId;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n};',
   },
   {
     name: 'FigureCoverageMatrixResult',
@@ -14232,7 +14228,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectFigureCoverageMatrixRequest',
-    declaration: 'export type ProjectFigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFact[];\n};',
+    declaration: 'export type ProjectFigureCoverageMatrixRequest = {\n    readonly version: WorkbenchDtoVersion;\n    readonly project: ProjectRef;\n    readonly figureId: FigureId;\n    readonly features: readonly FigureCoverageFeature[];\n    readonly customerFigureNumbers?: readonly number[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n};',
   },
   {
     name: 'ProjectFigureCoverageMatrixResult',

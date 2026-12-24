@@ -91,6 +91,62 @@ describe('CAD review projection', () => {
     expect(result[0]).toMatchObject({ views: [], unlocatedReason: 'component-not-in-pdir' })
   })
 
+  it('does not choose another rule anchor when one component has multiple anchors in a view', () => {
+    const multiAnchorGeometry: PdirGeometry = {
+      ...geometry,
+      anchors: [
+        {
+          id: 'anchor:a0' as AnchorId,
+          viewId: VIEW_A,
+          componentId: 'cmp-a' as ComponentId,
+          point: { xMm: 10, yMm: 20 },
+          visibility: 'occluded',
+          source: 'explicit',
+        },
+        {
+          id: 'anchor:a1' as AnchorId,
+          viewId: VIEW_A,
+          componentId: 'cmp-a' as ComponentId,
+          point: { xMm: 30, yMm: 40 },
+          visibility: 'visible',
+          source: 'explicit',
+        },
+      ],
+    }
+    const ambiguous = projectCadReviewThreads({
+      pdir: multiAnchorGeometry,
+      opinions: [{ threadId: 'thread-a', componentId: 'cmp-a', ruleId: 'rule-a' }],
+    })
+    expect(ambiguous[0]?.views[0]).toMatchObject({
+      viewId: VIEW_A,
+      visibility: 'not_assessed',
+      coordinateSpace: 'unlocalized',
+      canvasConversion: 'unavailable',
+    })
+    expect(ambiguous[0]?.views[0]?.pointSharedMm).toBeUndefined()
+    expect(ambiguous[0]?.views[0]?.reason).toContain('多个锚点')
+
+    const exact = projectCadReviewThreads({
+      pdir: multiAnchorGeometry,
+      opinions: [{ threadId: 'thread-a', componentId: 'cmp-a', ruleId: 'rule-a' }],
+      visibility: [{
+        threadId: 'thread-a',
+        componentId: 'cmp-a',
+        ruleId: 'rule-a',
+        viewId: VIEW_A,
+        visibility: 'occluded',
+        anchorId: 'anchor:a0',
+      }],
+    })
+    expect(exact[0]?.views[0]).toMatchObject({
+      viewId: VIEW_A,
+      pointSharedMm: { xMm: 10, yMm: 20 },
+      visibility: 'occluded',
+      coordinateSpace: 'pdir-shared-mm',
+      canvasConversion: 'not-required',
+    })
+  })
+
   it('applies caller ray evidence only to the exact thread/component/rule/view and converts hinted view mm with offsets', () => {
     const result = projectCadReviewThreads({
       pdir: geometry,

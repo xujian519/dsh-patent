@@ -296,7 +296,7 @@ export function matterLogDefects(
       })
       continue
     }
-    const normalized = normalizeCasePath(context, path, context.platform === 'win32')
+    const normalized = normalizeCasePath(context, path, true)
     normalizedPaths.set(path, normalized)
     if (!normalized.inside) {
       defects.push({
@@ -749,7 +749,7 @@ const DESCRIPTION = [
   '把本轮作业写进案卷的只追加事件日志 _matter-log.md（案件的唯一事实源），并登记本轮的取代关系。',
   '- 每次撰写、修订、交付、门禁都在这里留档：写清改了什么、为什么、是否影响保护点（changes 字段），并列出本轮产物（artifacts，须已存在）',
   '- 取代关系显式登记：supersedes 列出本轮产物取代的既有文件。交付物一律另存新文件，禁止覆盖上一轮',
-  '- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径',
+  '- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、路径不在案件目录内、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径',
   '- 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行',
   '- 条目只追加，既有行不改写；每条同时记本地时间与 UTC',
   '',
@@ -816,10 +816,6 @@ function normalizeCaseAwarePath(
 ): NormalizedCasePath {
   const trimmed = rawPath.trim()
   const input = foldSeparators || platform === 'win32' ? trimmed.replace(/\\/gu, '/') : trimmed
-  if (platform === 'win32' && (/^[A-Za-z]:\//u.test(input) || input.startsWith('//'))) {
-    const normalized = normalizeLexicalCasePath(input, platform, true)
-    return { display: trimmed, identity: `${OUTSIDE_IDENTITY_PREFIX}${normalized.identity}`, inside: false }
-  }
   const canonicalCase = resolveWorkspaceRoot(caseDir)
   const absolute = isAbsolute(input) ? resolve(input) : resolve(canonicalCase, input)
   const physical = resolveWorkspaceRoot(absolute)

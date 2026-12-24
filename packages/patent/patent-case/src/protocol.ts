@@ -1,7 +1,10 @@
 /**
- * Pure patent-case protocol, canonical encoding, validation, projection,
- * restriction evaluation, and configuration helpers. This library subpath
- * does not mount the Cordis service; import the package root for `ctx.patentCase`.
+ * Patent-case protocol, canonical encoding, validation, projection,
+ * restriction evaluation, configuration, and workspace-identity helpers. This
+ * library subpath does not mount the Cordis service; import the package root
+ * for `ctx.patentCase`. `resolveWorkspaceRoot` reads the filesystem to resolve
+ * an existing ancestor, so this subpath is not side-effect-free with respect to
+ * it.
  * @module @deepseek-ai/dsh-patent-case/protocol
  */
 

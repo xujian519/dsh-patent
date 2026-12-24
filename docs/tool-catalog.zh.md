@@ -3640,7 +3640,7 @@ The media tool selects an image, video, or speech model through the provider sea
 
 ### `add_patent_figure_references`
 
-为已有 SVG 附图追加专利参考标号：按组件文本匹配标注，输出 *_annotated.svg（不改动原图）。默认在匹配文本末尾内嵌「 (标号)」；leader_lines=true 时改用引线模式，标号置于组件外侧并以引线相连（仅 Graphviz/同构节点组 SVG 支持）。用户提供了自绘流程图/框图或已渲染 SVG，需要补标记、与说明书标号对齐时使用。
+为已有 SVG 附图追加专利参考标号：按组件文本匹配标注，默认输出 &lt;原名&gt;_annotated.svg（不改动原图，也不覆盖已存在的输出文件）。默认在匹配文本末尾内嵌「 (标号)」；leader_lines=true 时改用引线模式，标号置于组件外侧并以引线相连（仅 Graphviz/同构节点组 SVG 支持）。用户提供了自绘流程图/框图或已渲染 SVG，需要补标记、与说明书标号对齐时使用。
 
 匹配规则：子串匹配（大小写不敏感）；每个文本元素至多命中一个参考；同名组件出现在多个位置时全部同号标注；未命中的参考列为警告返回。
 
@@ -3650,7 +3650,7 @@ The media tool selects an image, video, or speech model through the provider sea
 
 标号作用域：给出 figure_family 时，用该作用域已有的附图标记表补全 references 未列出的部件（调用方给出的标签优先），并把本次给出的标号登记进表；不给出时行为不变——纯回填，不读写标号表。
 
-可重复执行：对已标注的 SVG 再次标注时，先移除上一次写入的引线组与命中文本尾部的内嵌标号，不会叠加或重复编号。
+不覆盖既有输出：输出文件已存在（含符号链接或悬空链接）时以 file_conflict 拒绝，不改动既有文件；需要对同一输入再次标注时换一个 output_filename。
 
 ```json
 {
@@ -3684,7 +3684,7 @@ The media tool selects an image, video, or speech model through the provider sea
     },
     "output_filename": {
       "type": "string",
-      "description": "输出文件名（不含扩展名，默认 <原名>_annotated）"
+      "description": "输出文件名（不含扩展名，默认 <原名>_annotated；目标已存在时拒绝覆盖）"
     },
     "leader_lines": {
       "type": "boolean",
@@ -7125,7 +7125,7 @@ jpg/png 不是模型，读图用 analyze_patent_figure。用户确认后的零�
 把本轮作业写进案卷的只追加事件日志 _matter-log.md（案件的唯一事实源），并登记本轮的取代关系。
 - 每次撰写、修订、交付、门禁都在这里留档：写清改了什么、为什么、是否影响保护点（changes 字段），并列出本轮产物（artifacts，须已存在）
 - 取代关系显式登记：supersedes 列出本轮产物取代的既有文件。交付物一律另存新文件，禁止覆盖上一轮
-- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径
+- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、路径不在案件目录内、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径
 - 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行
 - 条目只追加，既有行不改写；每条同时记本地时间与 UTC
 
@@ -9778,7 +9778,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
 
 ### `render_patent_document`
 
-从内置的中文 HTML 模板把专利代理交付物（可专利性意见、检索报告、审查意见答复、权利要求书与说明书、无效宣告请求、内部无效分析、无效宣告答辩、补正答复、复审请求、侵权意见、诉讼文书、专利权评价报告或检索报告表）渲染为磁盘文件。选择模板 id 与 outputName；十三个模板都接受受控草案（draft 参数）。claims-spec 申请文件使用 SpecDraft：著录项 meta、不带项号的 claims、多段 abstract、figureFiles、摘要附图号，以及五部分的 paragraph/list/table 块；附图说明部分每幅附图一条列表条目，条数须等于 figureFiles 项数；每条只写图名与描述文字，不含图号前缀与句末标点（渲染器补上「图N为」和 。/；）。figureFiles 校验附图说明条数与摘要附图号，并把每幅图渲染为说明书附图节的一页；可读图片（png、jpg/jpeg、svg、webp、gif）以内嵌 data URI 嵌入，不可读或不支持的格式保留原路径并给出 warning。十个文书模板使用按 id 键控的草案：fields 填叶级文本槽（meta、footer），sections 承载 blocks（paragraph/list/table，表题由渲染器生成）、rows（等宽字符串数组，克隆进模板表体）或 grounds（理由条目：法条、理由名称、争议权项号和四段正文；节标题用模板自己的关系词把争议权项和理由连起来——请求人侧为「权利要求 1 不具备创造性」，专利权人侧为「权利要求 1 的创造性」——四段小标题由渲染器生成，草案不写理由标题）。invalidation-opinion 渲染对外请求；invalidation-analysis 渲染可含引证日志、结果分层和缺口公开的内部意见；invalidation-defense 渲染专利权人答复，其逐条答复复用该生成骨架和模板关系词。两个表单模板使用带文本槽、勾选槽以及 blocks/rows 章节的表单草案。草案驱动的模板从结构生成标题、权项编号、图号、表题和勾选状态，不要撰写标记。每个模板都必填 draft；旧的 sections innerHTML 参数已删除，传入会被参数校验拒绝。claims-spec 模板固定为 review 档并始终显示「审阅稿·非提交件」；正式申请文件只能由 build_patent_filing 的 deliveryProfile=formal 产生。写出 HTML 文件，默认再经 headless Chrome 生成 PDF（format 为 html、pdf 或 both，默认 both），验证后原子发布写出的文件。返回写出的文件路径，以及告警或 PDF 失败原因（PDF 失败时 HTML 仍在）。
+从内置的中文 HTML 模板把专利代理交付物（可专利性意见、检索报告、审查意见答复、权利要求书与说明书、无效宣告请求、内部无效分析、无效宣告答辩、补正答复、复审请求、侵权意见、诉讼文书、专利权评价报告或检索报告表）渲染为磁盘文件。选择模板 id 与 outputName；十三个模板都接受受控草案（draft 参数）。claims-spec 申请文件使用 SpecDraft：著录项 meta、不带项号的 claims、多段 abstract、figureFiles、摘要附图号，以及五部分的 paragraph/list/table 块；附图说明部分每幅附图一条列表条目，条数须等于 figureFiles 项数；每条只写图名与描述文字，不含图号前缀与句末标点（渲染器补上「图N为」和 。/；）。figureFiles 校验附图说明条数与摘要附图号，并把每幅图渲染为说明书附图节的一页；位于允许工作目录内、单图不超过 16 MiB 且合计不超过 32 MiB 的可读图片（png、jpg/jpeg、svg、webp、gif）以内嵌 data URI 嵌入；缺失、越出允许目录、非常规文件、超限、内容与声明格式不符或不支持的格式以占位图替代并告警。十个文书模板使用按 id 键控的草案：fields 填叶级文本槽（meta、footer），sections 承载 blocks（paragraph/list/table，表题由渲染器生成）、rows（等宽字符串数组，克隆进模板表体）或 grounds（理由条目：法条、理由名称、争议权项号和四段正文；节标题用模板自己的关系词把争议权项和理由连起来——请求人侧为「权利要求 1 不具备创造性」，专利权人侧为「权利要求 1 的创造性」——四段小标题由渲染器生成，草案不写理由标题）。invalidation-opinion 渲染对外请求；invalidation-analysis 渲染可含引证日志、结果分层和缺口公开的内部意见；invalidation-defense 渲染专利权人答复，其逐条答复复用该生成骨架和模板关系词。两个表单模板使用带文本槽、勾选槽以及 blocks/rows 章节的表单草案。草案驱动的模板从结构生成标题、权项编号、图号、表题和勾选状态，不要撰写标记。每个模板都必填 draft；旧的 sections innerHTML 参数已删除，传入会被参数校验拒绝。claims-spec 模板固定为 review 档并始终显示「审阅稿·非提交件」；正式申请文件只能由 build_patent_filing 的 deliveryProfile=formal 产生。写出 HTML 文件，默认再经 headless Chrome 生成 PDF（format 为 html、pdf 或 both，默认 both），验证后原子发布写出的文件。返回写出的文件路径，以及告警或 PDF 失败原因（PDF 失败时 HTML 仍在）。
 
 ```json
 {
@@ -10583,7 +10583,7 @@ Sati 专利领域工具集：检索/元数据/法律状态/判例/wiki/知识图
           ]
         }
       ],
-      "description": "Controlled draft. Exactly one branch: SpecDraft when template is claims-spec (meta, claims, abstract, figureFiles, optional abstractFigure, and sections as an object of five JSON arrays of blocks), or a template draft for every other template (optional fields object, sections as a JSON array of blocks, rows, or grounds entries). List fields are JSON arrays. Submit each array itself. If validation reports that the draft matched 0 oneOf branches, remove any object wrapper whose key is item. Claims stay unnumbered. The drawing-description part lists one entry per figure, with no 图N为 prefix and no terminal punctuation. Tables are allowed only in embodiment. For a drawing-free invention pass empty figureFiles and drawingDescriptions arrays and omit abstractFigure. figureFiles also renders the 说明书附图 section with one page per figure; readable image files are embedded as data URIs and unreadable or unsupported files stay as paths with a warning. Unknown or missing slots still fail with the slot list."
+      "description": "Controlled draft. Exactly one branch: SpecDraft when template is claims-spec (meta, claims, abstract, figureFiles, optional abstractFigure, and sections as an object of five JSON arrays of blocks), or a template draft for every other template (optional fields object, sections as a JSON array of blocks, rows, or grounds entries). List fields are JSON arrays. Submit each array itself. If validation reports that the draft matched 0 oneOf branches, remove any object wrapper whose key is item. Claims stay unnumbered. The drawing-description part lists one entry per figure, with no 图N为 prefix and no terminal punctuation. Tables are allowed only in embodiment. For a drawing-free invention pass empty figureFiles and drawingDescriptions arrays and omit abstractFigure. figureFiles also renders the 说明书附图 section with one page per figure; readable image files inside the allowed working directories within 16 MiB per figure and 32 MiB total are embedded as data URIs, and files that are missing, outside the allowed directories, non-regular, over a limit, or of a mismatched or unsupported format are replaced with a placeholder image and reported in warnings. Unknown or missing slots still fail with the slot list."
     },
     "brand": {
       "type": "object",

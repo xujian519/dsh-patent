@@ -245,6 +245,30 @@ describe('matterLogDefects', () => {
 
     const legacy = '2026-08-19T21:15:00+08:00 | 检索 | 04-撰写\\v1.md | 用户 | 命中 D1/D2\n'
     expect(defects(legacy, { artifacts: ['04-撰写/v1.md'] })).toContain('reused_artifact_path')
+    expect(defects(legacy, { artifacts: ['04-撰写\\v1.md'] })).toContain('reused_artifact_path')
+  })
+
+  it('keeps absolute paths inside the case directory case-relative on Windows', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-matter-win-abs-'))
+    try {
+      await writeFile(join(dir, 'v2.md'), 'y', 'utf8')
+      const first = renderMatterEntry(request({ artifacts: ['v1.md'] }), new Date('2026-10-01T00:00:00Z'))
+      expect(matterLogDefects(
+        `${first}\n`,
+        request({ action: '修订', artifacts: [join(dir, 'v2.md')], supersedes: [join(dir, 'v1.md')] }),
+        () => true,
+        { platform: 'win32', caseDir: dir },
+      )).toEqual([])
+      const outside = matterLogDefects(
+        '',
+        request({ artifacts: [join(tmpdir(), 'outside.md')] }),
+        () => true,
+        { platform: 'win32', caseDir: dir },
+      ).map(defect => defect.rule)
+      expect(outside).toContain('outside_case_dir')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('refuses artifact and supersede paths outside the case directory', () => {

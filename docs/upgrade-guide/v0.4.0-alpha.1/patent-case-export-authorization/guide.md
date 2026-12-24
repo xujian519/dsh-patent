@@ -17,13 +17,18 @@ English | [中文](guide.zh.md)
 
 ## Migration
 
-1. In host code that calls `registerAccessAuthorizer`, treat `request.capability === 'export'` separately from `read` and `write`, and allow it only for callers that may copy full case contents.
+1. In host code that calls `registerAccessAuthorizer`, treat `request.capability === 'export'` separately from `read` and `write`, and allow it only for callers that may copy full case contents. `exportCasePackage` sends the case `workspaceRoot` and `matterId`; `exportCaseExchange` sends both as `null` because the exchange directory identifies no workspace or Matter, so authorize exchange exports by principal:
 
    ```ts
    patentCase.registerAccessAuthorizer((request) => {
-     return request.capability === 'export'
-       ? mayExportCase(request.principal, request.workspaceRoot, request.matterId)
-       : mayUseCase(request.principal, request.workspaceRoot, request.matterId, request.capability)
+     if (request.capability !== 'export') {
+       return mayUseCase(request.principal, request.workspaceRoot, request.matterId, request.capability)
+     }
+     if (request.matterId === null && request.workspaceRoot === null) {
+       return mayExportExchange(request.principal)
+     }
+     if (request.matterId === null || request.workspaceRoot === null) return false
+     return mayExportCase(request.principal, request.workspaceRoot, request.matterId)
    })
    ```
 

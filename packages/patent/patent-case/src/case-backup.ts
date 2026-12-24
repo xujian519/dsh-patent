@@ -116,12 +116,17 @@ function isWithin(root: string, candidate: string): boolean {
 
 async function nearestExistingRealPath(path: string): Promise<string> {
   let probe = resolve(path)
-  while (true) {
+  for (;;) {
     try {
       return await realpath(probe)
     } catch (error) {
       if (!isENOENT(error)) throw unavailable('无法核对备份或恢复目录的真实路径', error)
-      probe = dirname(probe)
+      const parent = dirname(probe)
+      // 未挂载的 Windows 盘符与离线 UNC 共享的 dirname 等于自身，不校验会原地循环。
+      if (parent === probe) {
+        throw unavailable(`上溯到文件系统根（${probe}）后仍未找到备份或恢复目录的真实路径`, error)
+      }
+      probe = parent
     }
   }
 }

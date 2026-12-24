@@ -10,6 +10,7 @@
 
 import { existsSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 
 /**
@@ -26,10 +27,17 @@ export function resolveWorkspaceRoot(workspaceRoot: string): string {
   if (existsSync(absolute)) return realpathSync(absolute)
   let dir = dirname(absolute)
   let suffix = basename(absolute)
-  // 每轮上移一层，必然终止于存在的根目录。
   while (!existsSync(dir)) {
+    const parent = dirname(dir)
+    // 未挂载的 Windows 盘符与离线 UNC 共享的 dirname 等于自身，不校验会原地循环。
+    if (parent === dir) {
+      throw new HarnessError(
+        `无法解析工作区路径 ${workspaceRoot}：上溯到文件系统根（${dir}）后仍未找到存在的目录`,
+        'INVALID_CONFIG',
+      )
+    }
     suffix = join(basename(dir), suffix)
-    dir = dirname(dir)
+    dir = parent
   }
   return join(realpathSync(dir), suffix)
 }

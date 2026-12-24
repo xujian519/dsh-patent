@@ -3632,7 +3632,7 @@ The media tool selects an image, video, or speech model through the provider sea
 
 ### `add_patent_figure_references`
 
-为已有 SVG 附图追加专利参考标号：按组件文本匹配标注，输出 *_annotated.svg（不改动原图）。默认在匹配文本末尾内嵌「 (标号)」；leader_lines=true 时改用引线模式，标号置于组件外侧并以引线相连（仅 Graphviz/同构节点组 SVG 支持）。用户提供了自绘流程图/框图或已渲染 SVG，需要补标记、与说明书标号对齐时使用。
+为已有 SVG 附图追加专利参考标号：按组件文本匹配标注，默认输出 &lt;原名&gt;_annotated.svg（不改动原图，也不覆盖已存在的输出文件）。默认在匹配文本末尾内嵌「 (标号)」；leader_lines=true 时改用引线模式，标号置于组件外侧并以引线相连（仅 Graphviz/同构节点组 SVG 支持）。用户提供了自绘流程图/框图或已渲染 SVG，需要补标记、与说明书标号对齐时使用。
 
 匹配规则：子串匹配（大小写不敏感）；每个文本元素至多命中一个参考；同名组件出现在多个位置时全部同号标注；未命中的参考列为警告返回。
 
@@ -3642,7 +3642,7 @@ The media tool selects an image, video, or speech model through the provider sea
 
 标号作用域：给出 figure_family 时，用该作用域已有的附图标记表补全 references 未列出的部件（调用方给出的标签优先），并把本次给出的标号登记进表；不给出时行为不变——纯回填，不读写标号表。
 
-可重复执行：对已标注的 SVG 再次标注时，先移除上一次写入的引线组与命中文本尾部的内嵌标号，不会叠加或重复编号。
+不覆盖既有输出：输出文件已存在（含符号链接或悬空链接）时以 file_conflict 拒绝，不改动既有文件；需要对同一输入再次标注时换一个 output_filename。
 
 ```json
 {
@@ -3676,7 +3676,7 @@ The media tool selects an image, video, or speech model through the provider sea
     },
     "output_filename": {
       "type": "string",
-      "description": "输出文件名（不含扩展名，默认 <原名>_annotated）"
+      "description": "输出文件名（不含扩展名，默认 <原名>_annotated；目标已存在时拒绝覆盖）"
     },
     "leader_lines": {
       "type": "boolean",
@@ -7117,7 +7117,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 把本轮作业写进案卷的只追加事件日志 _matter-log.md（案件的唯一事实源），并登记本轮的取代关系。
 - 每次撰写、修订、交付、门禁都在这里留档：写清改了什么、为什么、是否影响保护点（changes 字段），并列出本轮产物（artifacts，须已存在）
 - 取代关系显式登记：supersedes 列出本轮产物取代的既有文件。交付物一律另存新文件，禁止覆盖上一轮
-- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径
+- 确定性判定，拒绝：产物或取代路径为空或为占位符「—」、路径不在案件目录内、产物不存在、产物路径与取代路径相同（原地覆盖）、supersedes 指向日志中没有的路径（凭空的取代链）、同一旧版被取代两次（取代链分叉）、撰写/修订轮复用已有产物路径
 - 条目为单行格式：changes 与 note 不得含换行；artifacts 与 supersedes 的路径不得含 | 或 、；approver 不得含 | 或换行
 - 条目只追加，既有行不改写；每条同时记本地时间与 UTC
 
@@ -9770,7 +9770,7 @@ The Sati patent domain tool set: search/metadata/legal-status/case/wiki/kg knowl
 
 ### `render_patent_document`
 
-Render a patent-attorney deliverable (patentability opinion, search report, OA response, claims-spec chart, invalidation request, internal invalidation analysis, invalidation defense, rectification response, re-examination request, infringement opinion, litigation pleading, right-evaluation report, or search report form) from a shipped Chinese HTML template into files on disk. Pick a template id and an outputName; all thirteen templates accept a controlled draft (the draft parameter). The claims-spec filing document takes the SpecDraft structure: bibliographic meta, unnumbered claims, multi-paragraph abstract, figureFiles, the abstract figure number, and the five specification parts as paragraph/list/table blocks; the drawing-description part lists one entry per figure, and that entry count must equal the figureFiles count; each entry carries only the figure name and description text, with no figure number prefix or terminal punctuation (the renderer adds 「图N为」 and 。/；). The figureFiles list also renders as the 说明书附图 section with one page per figure; readable image files (png, jpg/jpeg, svg, webp, gif) are embedded as data URIs and unreadable or unsupported files stay as paths with a warning. The ten document templates take id-keyed drafts: fields fill leaf text slots (meta, footer), and sections carry blocks (paragraph/list/table, table captions generated), rows (equal-width string arrays cloned into the template table body), or grounds (reason entries: article, ground name, contested claim numbers, and the four-part body; the section heading joins the contested claims and the reason with the template's own relation word — the requester side reads "权利要求 1 不具备创造性", the patentee side "权利要求 1 的创造性" — and the four-part sub-headings are generated, so the draft never authors a reason heading). invalidation-opinion renders the external request; invalidation-analysis renders the internal opinion that may carry the citation log, outcome tiers, and gap disclosure; invalidation-defense renders the patentee-side reply, whose per-reason answers reuse that generated section skeleton with the template's relation word. The two form templates take form drafts with text and checkbox choice slots plus blocks/rows sections. Draft-driven templates generate headings, claim numbers, figure numbers, table captions, and checkbox states from the structure — never author markup. draft is required for every template; the legacy sections innerHTML parameter is gone, and callers passing it are rejected at the argument gate. The claims-spec template is fixed to the review profile and always shows 「审阅稿·非提交件」; formal filing documents come only from build_patent_filing deliveryProfile=formal. Writes an HTML file, and by default also a PDF through headless Chrome (format: html, pdf, or both; default both), then atomically publishes the verified files. Returns the written file paths plus any warnings or the PDF failure reason (the HTML still exists when the PDF fails).
+Render a patent-attorney deliverable (patentability opinion, search report, OA response, claims-spec chart, invalidation request, internal invalidation analysis, invalidation defense, rectification response, re-examination request, infringement opinion, litigation pleading, right-evaluation report, or search report form) from a shipped Chinese HTML template into files on disk. Pick a template id and an outputName; all thirteen templates accept a controlled draft (the draft parameter). The claims-spec filing document takes the SpecDraft structure: bibliographic meta, unnumbered claims, multi-paragraph abstract, figureFiles, the abstract figure number, and the five specification parts as paragraph/list/table blocks; the drawing-description part lists one entry per figure, and that entry count must equal the figureFiles count; each entry carries only the figure name and description text, with no figure number prefix or terminal punctuation (the renderer adds 「图N为」 and 。/；). The figureFiles list also renders as the 说明书附图 section with one page per figure; readable image files (png, jpg/jpeg, svg, webp, gif) inside the allowed working directories, within 16 MiB per figure and 32 MiB total, are embedded as data URIs, and files that are missing, outside the allowed directories, non-regular, over a limit, or of a mismatched or unsupported format are replaced with a placeholder image and reported in warnings. The ten document templates take id-keyed drafts: fields fill leaf text slots (meta, footer), and sections carry blocks (paragraph/list/table, table captions generated), rows (equal-width string arrays cloned into the template table body), or grounds (reason entries: article, ground name, contested claim numbers, and the four-part body; the section heading joins the contested claims and the reason with the template's own relation word — the requester side reads "权利要求 1 不具备创造性", the patentee side "权利要求 1 的创造性" — and the four-part sub-headings are generated, so the draft never authors a reason heading). invalidation-opinion renders the external request; invalidation-analysis renders the internal opinion that may carry the citation log, outcome tiers, and gap disclosure; invalidation-defense renders the patentee-side reply, whose per-reason answers reuse that generated section skeleton with the template's relation word. The two form templates take form drafts with text and checkbox choice slots plus blocks/rows sections. Draft-driven templates generate headings, claim numbers, figure numbers, table captions, and checkbox states from the structure — never author markup. draft is required for every template; the legacy sections innerHTML parameter is gone, and callers passing it are rejected at the argument gate. The claims-spec template is fixed to the review profile and always shows 「审阅稿·非提交件」; formal filing documents come only from build_patent_filing deliveryProfile=formal. Writes an HTML file, and by default also a PDF through headless Chrome (format: html, pdf, or both; default both), then atomically publishes the verified files. Returns the written file paths plus any warnings or the PDF failure reason (the HTML still exists when the PDF fails).
 
 ```json
 {
@@ -10575,7 +10575,7 @@ Render a patent-attorney deliverable (patentability opinion, search report, OA r
           ]
         }
       ],
-      "description": "Controlled draft. Exactly one branch: SpecDraft when template is claims-spec (meta, claims, abstract, figureFiles, optional abstractFigure, and sections as an object of five JSON arrays of blocks), or a template draft for every other template (optional fields object, sections as a JSON array of blocks, rows, or grounds entries). List fields are JSON arrays. Submit each array itself. If validation reports that the draft matched 0 oneOf branches, remove any object wrapper whose key is item. Claims stay unnumbered. The drawing-description part lists one entry per figure, with no 图N为 prefix and no terminal punctuation. Tables are allowed only in embodiment. For a drawing-free invention pass empty figureFiles and drawingDescriptions arrays and omit abstractFigure. figureFiles also renders the 说明书附图 section with one page per figure; readable image files are embedded as data URIs and unreadable or unsupported files stay as paths with a warning. Unknown or missing slots still fail with the slot list."
+      "description": "Controlled draft. Exactly one branch: SpecDraft when template is claims-spec (meta, claims, abstract, figureFiles, optional abstractFigure, and sections as an object of five JSON arrays of blocks), or a template draft for every other template (optional fields object, sections as a JSON array of blocks, rows, or grounds entries). List fields are JSON arrays. Submit each array itself. If validation reports that the draft matched 0 oneOf branches, remove any object wrapper whose key is item. Claims stay unnumbered. The drawing-description part lists one entry per figure, with no 图N为 prefix and no terminal punctuation. Tables are allowed only in embodiment. For a drawing-free invention pass empty figureFiles and drawingDescriptions arrays and omit abstractFigure. figureFiles also renders the 说明书附图 section with one page per figure; readable image files inside the allowed working directories within 16 MiB per figure and 32 MiB total are embedded as data URIs, and files that are missing, outside the allowed directories, non-regular, over a limit, or of a mismatched or unsupported format are replaced with a placeholder image and reported in warnings. Unknown or missing slots still fail with the slot list."
     },
     "brand": {
       "type": "object",

@@ -91,7 +91,7 @@ export type AddPatentFigureReferencesOutput = {
 }
 
 const DESCRIPTION = [
-  '为已有 SVG 附图追加专利参考标号：按组件文本匹配标注，输出 *_annotated.svg（不改动原图）。默认在匹配文本末尾内嵌「 (标号)」；leader_lines=true 时改用引线模式，标号置于组件外侧并以引线相连（仅 Graphviz/同构节点组 SVG 支持）。用户提供了自绘流程图/框图或已渲染 SVG，需要补标记、与说明书标号对齐时使用。',
+  '为已有 SVG 附图追加专利参考标号：按组件文本匹配标注，默认输出 <原名>_annotated.svg（不改动原图，也不覆盖已存在的输出文件）。默认在匹配文本末尾内嵌「 (标号)」；leader_lines=true 时改用引线模式，标号置于组件外侧并以引线相连（仅 Graphviz/同构节点组 SVG 支持）。用户提供了自绘流程图/框图或已渲染 SVG，需要补标记、与说明书标号对齐时使用。',
   '',
   '匹配规则：子串匹配（大小写不敏感）；每个文本元素至多命中一个参考；同名组件出现在多个位置时全部同号标注；未命中的参考列为警告返回。',
   '',
@@ -101,7 +101,7 @@ const DESCRIPTION = [
   '',
   '标号作用域：给出 figure_family 时，用该作用域已有的附图标记表补全 references 未列出的部件（调用方给出的标签优先），并把本次给出的标号登记进表；不给出时行为不变——纯回填，不读写标号表。',
   '',
-  '可重复执行：对已标注的 SVG 再次标注时，先移除上一次写入的引线组与命中文本尾部的内嵌标号，不会叠加或重复编号。',
+  '不覆盖既有输出：输出文件已存在（含符号链接或悬空链接）时以 file_conflict 拒绝，不改动既有文件；需要对同一输入再次标注时换一个 output_filename。',
 ].join('\n')
 
 /**
@@ -128,7 +128,7 @@ export function createAddPatentFigureReferencesTool(deps: AddPatentFigureReferen
         },
         description: '参考标号表',
       },
-      output_filename: { type: 'string', description: '输出文件名（不含扩展名，默认 <原名>_annotated）' },
+      output_filename: { type: 'string', description: '输出文件名（不含扩展名，默认 <原名>_annotated；目标已存在时拒绝覆盖）' },
       leader_lines: { type: 'boolean', description: 'true 时改用引线模式（标号置于组件外侧并以引线相连）；默认 false 内嵌「 (标号)」' },
       figure_family: {
         type: 'string',
@@ -315,11 +315,11 @@ async function writeNewSvg(outPath: string, svg: string, fileName: string): Prom
   }
   try {
     await handle.writeFile(svg, 'utf8')
+    await handle.close()
   } catch (error) {
     await cleanupFailedNewFile(handle, outPath)
     throw new PatentToolError('tool_execution_failed', `无法写入标注 SVG：${fileName}（${errorMessage(error)}）`, { tool: TOOL_NAME })
   }
-  await handle.close()
 }
 
 /**

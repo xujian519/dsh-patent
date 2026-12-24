@@ -420,8 +420,8 @@
   en: 8eb7d5b8022ad7df
   zh: 8eb7d5b8022ad7df
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/add-patent-figure-references:
-  en: d769b983a4b45f12
-  zh: d94515b5451292bd
+  en: 511a2e3c13d8d026
+  zh: b99151031dcbb166
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/analyze-patent-figure:
   en: 887e454d782111e2
   zh: 0509832ee138b19d
@@ -474,8 +474,8 @@
   en: d7e1892d0db7852f
   zh: a32eb7c1f65705f2
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/matter-log-append:
-  en: 5b6eae15cb159ce7
-  zh: f5ecf9ad2eaa354a
+  en: f7b3bd1f94dc0264
+  zh: 7facc1ecea95f567
 /tool-schema-catalog/deepseek-ai-dsh-patent-tools/parse-office-action:
   en: cb3b8c8c7892b020
   zh: 152ebee78da9ed89
@@ -555,8 +555,8 @@
   en: 5ad102b013042c68
   zh: 5ad102b013042c68
 /tool-schema-catalog/deepseek-ai-dsh-patent-document/render-patent-document:
-  en: 47e9d5f3b997ed4a
-  zh: 1f24281a3f99314b
+  en: aa45b0bdf4dc8a4d
+  zh: ad03e03eacbfb0e5
 /tool-schema-catalog/deepseek-ai-dsh-patent-document/verify-deliverable:
   en: 29e25efb3b6090d4
   zh: 06ea185b81ff4c99

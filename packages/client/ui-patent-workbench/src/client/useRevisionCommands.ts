@@ -93,6 +93,20 @@ function settleCommand<T>(
   return result.value
 }
 
+/** Build feedback state for one settled revision command. */
+function feedbackOutcome(
+  figureKey: string,
+  value: { readonly status: RevisionFeedback['status']; readonly artifactDigest?: string },
+): RevisionOutcome {
+  return {
+    figureKey,
+    feedback: {
+      status: value.status,
+      ...(value.artifactDigest === undefined ? {} : { artifactDigest: value.artifactDigest }),
+    },
+  }
+}
+
 /**
  * Manage restricted edit and approval commands for the selected snapshot.
  * @param options - API, snapshot, capability, version selection, and refresh callback.
@@ -128,87 +142,87 @@ export function useRevisionCommands(options: RevisionCommandsOptions): RevisionC
     if (outcome === undefined || outcome.figureKey === figureKey) return
     setOutcome(undefined)
   }, [figureKey, outcome])
+  const runCommand = useCallback(
+    <T>(
+      invoke: (current: FigureCaseSnapshot, controller: AbortController) => Promise<WorkbenchApiResult<T>>,
+      handleValue: (value: T, started: RevisionScope, current: FigureCaseSnapshot) => void,
+    ): void => {
+      if (snapshot === undefined || busy || !restrictedEditAvailable) return
+      const controller = new AbortController()
+      const started: RevisionScope = {
+        figureKey: activeFigureKey.current,
+        versionKey: activeVersionKey.current,
+      }
+      setActive({ ...started, controller })
+      setOutcome(undefined)
+      void invoke(snapshot, controller).then((result) => {
+        const value = settleActiveCommand(
+          activeFigureKey.current, activeVersionKey.current, started.figureKey, started.versionKey,
+          controller,
+          () => { setActive(undefined) },
+          (error) => { setOutcome({ figureKey: started.figureKey, error }) },
+          result,
+        )
+        if (value === undefined) return
+        handleValue(value, started, snapshot)
+      })
+    },
+    [busy, restrictedEditAvailable, snapshot],
+  )
   const selectCompareVersion = useCallback((artifactRef: string | undefined) => {
     setComparedArtifactRef(artifactRef)
   }, [])
   const apply = useCallback((ops: readonly AnnotationPatchOp[]) => {
-    if (snapshot === undefined || busy || !restrictedEditAvailable) return
-    const controller = new AbortController()
-    const startedFigure = activeFigureKey.current
-    const startedVersion = activeVersionKey.current
-    setActive({ controller, figureKey: startedFigure, versionKey: startedVersion })
-    setOutcome(undefined)
-    const previousRef = snapshot.artifactRef
-    const requestId = nextRevisionRequestId('patch')
-    const pending = project === undefined
-      ? api.applyAnnotationPatch(buildAnnotationPatchRequest(snapshot, ops, requestId), controller.signal)
-      : api.applyProjectAnnotationPatch(
-        buildProjectAnnotationPatchRequest(project, snapshot, ops, requestId), controller.signal,
-      )
-    void pending.then((result) => {
-      const value = settleActiveCommand(
-        activeFigureKey.current, activeVersionKey.current, startedFigure, startedVersion,
-        controller, () => { setActive(undefined) }, (error) => { setOutcome({ figureKey: startedFigure, error }) }, result,
-      )
-      if (value === undefined) return
-      if (value.status === 'rejected' || value.status === 'stale' || value.status === 'conflict') {
-        setOutcome({ figureKey: startedFigure, error: revisionResultError(value) })
-        if (value.status !== 'rejected') {
-          selectVersion(undefined)
-          onRefresh()
+    runCommand(
+      (current, controller) => {
+        const requestId = nextRevisionRequestId('patch')
+        return project === undefined
+          ? api.applyAnnotationPatch(buildAnnotationPatchRequest(current, ops, requestId), controller.signal)
+          : api.applyProjectAnnotationPatch(
+            buildProjectAnnotationPatchRequest(project, current, ops, requestId), controller.signal,
+          )
+      },
+      (value, started, current) => {
+        if (value.status === 'rejected' || value.status === 'stale' || value.status === 'conflict') {
+          setOutcome({ figureKey: started.figureKey, error: revisionResultError(value) })
+          if (value.status !== 'rejected') {
+            selectVersion(undefined)
+            onRefresh()
+          }
+          return
         }
-        return
-      }
-      setOutcome({
-        figureKey: startedFigure,
-        feedback: {
-          status: value.status,
-          ...(value.artifactDigest === undefined ? {} : { artifactDigest: value.artifactDigest }),
-        },
-      })
-      selectVersion(undefined)
-      setComparedArtifactRef(previousRef)
-      onRefresh()
-    })
-  }, [api, busy, onRefresh, project, restrictedEditAvailable, selectVersion, snapshot])
+        setOutcome(feedbackOutcome(started.figureKey, value))
+        selectVersion(undefined)
+        setComparedArtifactRef(current.artifactRef)
+        onRefresh()
+      },
+    )
+  }, [api, onRefresh, project, runCommand, selectVersion])
   const approve = useCallback(() => {
-    if (snapshot === undefined || busy || !restrictedEditAvailable) return
-    const controller = new AbortController()
-    const startedFigure = activeFigureKey.current
-    const startedVersion = activeVersionKey.current
-    setActive({ controller, figureKey: startedFigure, versionKey: startedVersion })
-    setOutcome(undefined)
-    const requestId = nextRevisionRequestId('approve')
-    const pending = project === undefined
-      ? api.approveRevision(buildRevisionApprovalRequest(snapshot, requestId), controller.signal)
-      : api.approveProjectRevision(
-        buildProjectRevisionApprovalRequest(project, snapshot, requestId), controller.signal,
-      )
-    void pending.then((result) => {
-      const value = settleActiveCommand(
-        activeFigureKey.current, activeVersionKey.current, startedFigure, startedVersion,
-        controller, () => { setActive(undefined) }, (error) => { setOutcome({ figureKey: startedFigure, error }) }, result,
-      )
-      if (value === undefined) return
-      if (value.status !== 'applied' && value.status !== 'awaiting-approval') {
-        setOutcome({ figureKey: startedFigure, error: revisionResultError(value) })
-        if (value.status === 'stale' || value.status === 'conflict') {
-          selectVersion(undefined)
-          onRefresh()
+    runCommand(
+      (current, controller) => {
+        const requestId = nextRevisionRequestId('approve')
+        return project === undefined
+          ? api.approveRevision(buildRevisionApprovalRequest(current, requestId), controller.signal)
+          : api.approveProjectRevision(
+            buildProjectRevisionApprovalRequest(project, current, requestId), controller.signal,
+          )
+      },
+      (value, started) => {
+        if (value.status !== 'applied' && value.status !== 'awaiting-approval') {
+          setOutcome({ figureKey: started.figureKey, error: revisionResultError(value) })
+          if (value.status === 'stale' || value.status === 'conflict') {
+            selectVersion(undefined)
+            onRefresh()
+          }
+          return
         }
-        return
-      }
-      setOutcome({
-        figureKey: startedFigure,
-        feedback: {
-          status: value.status,
-          ...(value.artifactDigest === undefined ? {} : { artifactDigest: value.artifactDigest }),
-        },
-      })
-      selectVersion(undefined)
-      onRefresh()
-    })
-  }, [api, busy, onRefresh, project, restrictedEditAvailable, selectVersion, snapshot])
+        setOutcome(feedbackOutcome(started.figureKey, value))
+        selectVersion(undefined)
+        onRefresh()
+      },
+    )
+  }, [api, onRefresh, project, runCommand, selectVersion])
   return {
     ...(comparedArtifactRef === undefined ? {} : { comparedArtifactRef }),
     selectCompareVersion,

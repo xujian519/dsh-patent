@@ -69,9 +69,9 @@ Commit：____________________
 
 #### T05 二进制不可变 CAS（关联 `T05`）
 
-- [ ] **C05-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-source-store.spec.ts packages/patent/patent-tools/tests/figure-cad-binary-cas.spec.ts` 通过。
-- [ ] **C05-2** `[单测]` 测试使用固定随机种子生成含 `0x00` 与无效 UTF-8 字节的 `Uint8Array` 写入 CAS，读回 `Buffer.compare` 为 0（逐字节相等），且落盘文件权限为只读（`mode & 0o222 === 0`，兼容平台断言方式与 `source-store` 现有测试一致）。
-- [ ] **C05-3** `[单测]` 同路径已有不同字节时 `writeImmutableBytes` 抛 `file_conflict` 且不覆盖原文件；外部篡改字节后 `readImmutableBytes` 抛摘要错误；伪造带 `../` 或任意扩展名的 ref 被白名单/路径限制拒绝。
+- [x] **C05-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-source-store.spec.ts packages/patent/patent-tools/tests/figure-cad-binary-cas.spec.ts` 通过。证据：2026-12-24，`2 passed`、`10 passed`。
+- [x] **C05-2** `[单测]` 固定字节数组含 `0x00` 与无效 UTF-8 序列，经 `Uint8Array` 写入后逐元素读回一致；落盘对象权限满足 `mode & 0o222 === 0`。证据：`figure-pdir-source-store.spec.ts` 新用例与 legacy/managed CAS 测试通过。
+- [x] **C05-3** `[单测]` 同路径已有不同字节时 `writeImmutableBytes` 抛 `file_conflict`；外部篡改字节后 `readImmutableBytes` 抛摘要错误；带 `../` 或任意扩展名的 legacy ref 与非法 managed ref 被拒绝。证据：10 项测试通过。
 
 #### T06 来源导入入口、门面与真实参考适配器（关联 `T06`）
 

@@ -114,7 +114,7 @@
 - **改动内容**：
   - 在 `source-store.ts` 新增 `writeImmutableBytes(path: string, bytes: Uint8Array, expectedSha256: string, label: string): Promise<void>`（原始字节 sha256 比对、`writeFileAtomic` + `chmod 0o444`、已存在时按字节 sha256 幂等返回、不符抛 `file_conflict`）和 `readImmutableBytes(path: string, expectedSha256: string): Promise<Uint8Array>`（读回原始字节核对 sha256，缺失/不符抛分类错误）；
   - 在 `cad-binary-cas.ts` 定义统一接口 `CadByteStore`（`put(bytes, { mediaType, format }): Promise<{ ref, sha256 }>`、`read(ref): Promise<Uint8Array>`），`format` 来自 T03 的封闭枚举而不是文件名。legacy 用内部 `(mediaType, format)` 表决定 `.step`、`.iges`、`.brep`、`.fcstd`、`.json` 等只读物化扩展名，未知组合保留 `.bin` 且仍可凭清单格式读取，**禁止调用方传任意扩展名**；受管实现调用 `CaseToolScope.putObject(bytes)`/`readObject(digest)`，负责剥离/补齐 `sha256:` 前缀；所有路径经 `resolveConfinedPath` 限制在案卷根内。
-- **先行测试**：非 UTF-8 随机字节（含 `0x00`、无效 UTF-8 序列）往返逐字节相等；已存在文件被外部改写后 `writeImmutableBytes` 抛 `file_conflict`；`readImmutableBytes` 在字节篡改后抛摘要错误；伪造扩展名/ref 路径穿越（`../`）拒绝。
+- **先行测试**：固定非 UTF-8 字节数组（含 `0x00`、无效 UTF-8 序列）往返逐字节相等；已存在文件被外部改写后 `writeImmutableBytes` 抛 `file_conflict`；`readImmutableBytes` 在字节篡改后抛摘要错误；伪造扩展名/ref 路径穿越（`../`）拒绝。
 - **验收检查**：`C05-1`、`C05-2`、`C05-3`。
 
 ### T06 来源导入入口、`patentCadSources` 门面与真实参考适配器

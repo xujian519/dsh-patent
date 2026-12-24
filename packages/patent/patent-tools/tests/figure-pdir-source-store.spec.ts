@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core'
 import {
   publishCurrentPointer,
+  readImmutableBytes,
   readCurrentFigurePointer,
   readCurrentFigurePointerFile,
   readCurrentPointer,
   writeImmutableSource,
+  writeImmutableBytes,
 } from '../src/figure/pdir/source-store.ts'
 import type { FigureSourceCurrentPointer } from '../src/figure/pdir/source-store.ts'
 
@@ -181,4 +184,28 @@ describe('current pointer publishing', () => {
     await expect(publishCurrentPointer(path, pointer(`drawing_artifact@${'3'.repeat(64)}`), undefined))
       .rejects.toMatchObject({ code: 'file_conflict' })
   }, 10_000)
+
+  it('round-trips arbitrary bytes, keeps them read-only, and rejects conflicts or tampering', async () => {
+    const dir = makeTempDir()
+    const path = join(dir, 'binary.fcstd')
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xc3, 0x28])
+    const digest = createHash('sha256').update(bytes).digest('hex')
+
+    await writeImmutableBytes(path, bytes, digest, '二进制来源')
+    await writeImmutableBytes(path, bytes, digest, '二进制来源')
+    expect(Array.from(await readImmutableBytes(path, digest))).toEqual(Array.from(bytes))
+    expect(statSync(path).mode & 0o222).toBe(0)
+
+    const other = new Uint8Array([0x00, 0xff, 0x01])
+    await expect(writeImmutableBytes(path, other, createHash('sha256').update(other).digest('hex'), '二进制来源'))
+      .rejects.toMatchObject({ code: 'file_conflict' })
+    await expect(writeImmutableBytes(join(dir, 'bad-digest.bin'), bytes, 'sha256:bad', '二进制来源'))
+      .rejects.toMatchObject({ code: 'invalid_tool_input' })
+    await expect(readImmutableBytes(join(dir, 'missing.bin'), digest))
+      .rejects.toMatchObject({ code: 'file_not_found' })
+
+    chmodSync(path, 0o644)
+    writeFileSync(path, new Uint8Array([0x00, 0x01]))
+    await expect(readImmutableBytes(path, digest)).rejects.toMatchObject({ code: 'tool_execution_failed' })
+  })
 })

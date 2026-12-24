@@ -120,6 +120,15 @@ export {
   type PdirCompileErrorCode,
 } from './shared.ts'
 export {
+  createLegacyCadByteStore,
+  createManagedCadByteStore,
+} from './cad-binary-cas.ts'
+export type {
+  CadBinaryDescriptor,
+  CadBinaryFormat,
+  CadByteStore,
+} from './cad-binary-cas.ts'
+export {
   attachSpecificationEvidence,
 } from './evidence-supply.ts'
 export type {

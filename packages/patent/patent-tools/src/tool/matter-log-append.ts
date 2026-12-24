@@ -821,7 +821,12 @@ function normalizeCaseAwarePath(
   const physical = resolveWorkspaceRoot(absolute)
   const rel = relative(canonicalCase, physical)
   const outside = rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
-  const display = outside ? trimmed : (rel.length === 0 ? trimmed : rel.split(sep).join('/'))
+  let display: string
+  if (outside || rel.length === 0) {
+    display = trimmed
+  } else {
+    display = rel.split(sep).join('/')
+  }
   const identity = workspaceIdentityKey(physical, platform)
   return {
     display,

@@ -274,7 +274,7 @@ async cleanupCaseStaging(): Promise<CaseStagingCleanupResult>
  * Export one case package as a complete, independently verifiable backup.
  * @param workspaceRoot - Configured local workspace root containing the case package.
  * @param matterId - Stable matter identity.
- * @param destinationDirectory - New backup directory; existing paths are never overwritten.
+ * @param destinationDirectory - New backup directory within a configured export root; existing paths are never overwritten.
  * @returns Backup root and manifest written last.
  */
 async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>
@@ -297,7 +297,7 @@ async inspectCaseExchange( exchangeRoot: string, options: CasePackageReadOptions
 /**
  * Export a complete exchange or isolated review copy to a new directory.
  * @param exchangeRoot - Exchange or pending-review directory to verify before copying.
- * @param destinationDirectory - New directory receiving the package; it must not exist.
+ * @param destinationDirectory - New directory within a configured export root receiving the package; it must not exist.
  * @returns New export root and manifest.
  */
 async exportCaseExchange( exchangeRoot: string, destinationDirectory: string, ): Promise<CaseBackupExportResult>

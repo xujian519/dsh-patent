@@ -4060,7 +4060,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async exportCasePackage( workspaceRoot: string, matterId: MatterId, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
         description: 'Export one case package as a complete, independently verifiable backup.',
-        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory; existing paths are never overwritten.' }],
+        parameters: [{ name: 'workspaceRoot', description: 'Configured local workspace root containing the case package.' }, { name: 'matterId', description: 'Stable matter identity.' }, { name: 'destinationDirectory', description: 'New backup directory within a configured export root; existing paths are never overwritten.' }],
         returns: 'Backup root and manifest written last.',
       },
       {
@@ -4078,7 +4078,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async exportCaseExchange( exchangeRoot: string, destinationDirectory: string, ): Promise<CaseBackupExportResult>',
         description: 'Export a complete exchange or isolated review copy to a new directory.',
-        parameters: [{ name: 'exchangeRoot', description: 'Exchange or pending-review directory to verify before copying.' }, { name: 'destinationDirectory', description: 'New directory receiving the package; it must not exist.' }],
+        parameters: [{ name: 'exchangeRoot', description: 'Exchange or pending-review directory to verify before copying.' }, { name: 'destinationDirectory', description: 'New directory within a configured export root receiving the package; it must not exist.' }],
         returns: 'New export root and manifest.',
       },
       {
@@ -9656,7 +9656,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CaseAccessCapability',
-    declaration: 'export type CaseAccessCapability = \'read\' | \'write\';',
+    declaration: 'export type CaseAccessCapability = \'read\' | \'write\' | \'export\';',
   },
   {
     name: 'CaseAccessRequest',

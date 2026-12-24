@@ -6,10 +6,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
 import {
   DEFAULT_OUTPUT_DIR,
-  MAX_SPEC_FIGURE_BYTES,
-  MAX_SPEC_FIGURE_TOTAL_BYTES,
   renderPatentDocument,
 } from '@deepseek-ai/dsh-patent-document'
+import {
+  MAX_SPEC_FIGURE_BYTES,
+  MAX_SPEC_FIGURE_TOTAL_BYTES,
+} from '../src/document/renderPatentDocument.ts'
 import { validateTemplateDraft, type SpecDraft, type TemplateDraft } from '@deepseek-ai/dsh-patent-core'
 import { FORM_TEMPLATE_SCHEMAS } from '../src/document/draftSchema/index.ts'
 import { fakeSubprocess, successHandle, unusedSubprocess } from './helpers.ts'

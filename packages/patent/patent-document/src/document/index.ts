@@ -18,8 +18,6 @@ export type { ComplianceIssue, ComplianceRule, ComplianceScope } from './documen
 export {
   renderPatentDocument,
   DEFAULT_OUTPUT_DIR,
-  MAX_SPEC_FIGURE_BYTES,
-  MAX_SPEC_FIGURE_TOTAL_BYTES,
 } from './renderPatentDocument.ts'
 export type { RenderPatentDocumentOptions } from './renderPatentDocument.ts'
 export { escapeHtmlText, renderBlocks, renderSpecDraftSections } from './draftConverter/index.ts'

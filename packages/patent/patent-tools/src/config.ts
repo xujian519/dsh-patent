@@ -226,6 +226,11 @@ export interface Config {
    * 报 `setup_required` 或提示。默认不发布，与只注册工具的部署保持兼容。
    */
   provideFigureCapabilities?: boolean
+  /**
+   * 注册 `import_cad_source` 并在当前插件服务领域发布 `patentCadSources` 门面。
+   * 默认 false；启用后同域桥接插件可注册 CAD provider，工具只写入当前授权工作区。
+   */
+  cadSourcesEnabled?: boolean
   /** 个人工作台 API 基址覆盖；缺省在 web 组合内自动取本进程 webServer 端口。 */
   workbenchBaseUrl?: string
   /**
@@ -358,6 +363,7 @@ export const Config: z<Config> = z.object({
   figureApprovalIssuer: z.string(),
   figureApprovalKey: z.string(),
   provideFigureCapabilities: z.boolean().default(false),
+  cadSourcesEnabled: z.boolean().default(false),
   workbenchBaseUrl: z.string(),
   workbenchCaseRoot: z.string(),
   allowCasePath: z.boolean().default(false),

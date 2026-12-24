@@ -247,6 +247,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   patentRuleManagedGate: 'not a service: patent-tools-provided optional managed gate port (PatentRuleManagedGate | undefined) consumed by patent-rule — packages/patent/patent-tools/README.md owns the contract',
   patentDeadline: 'not a service: patent-deadline-provided optional deadline evaluator (PatentDeadlineService | undefined), published only when a deployment mounts the package with provideService: true — packages/patent/patent-deadline/README.md owns the contract',
   patentFigureCapabilities: 'not a service: patent-tools-provided optional capability bundle (FigureCapabilityProviders | undefined), published only when a deployment sets provideFigureCapabilities: true — packages/patent/patent-tools/README.md owns the contract',
+  patentCadSources: 'not a service: patent-tools-provided optional CAD source provider facade (PatentCadSources | undefined), published only when a deployment sets cadSourcesEnabled: true — packages/patent/patent-tools/README.md owns the contract',
   patentFilingManaged: 'not a service: patent-tools-provided optional managed filing host bridge (PatentFilingManagedHost | undefined) consumed by patent-filing — packages/patent/patent-tools/README.md owns the contract',
   pluginPackages: 'profile-boot-owned package resolver service used by optional consumers — packages/boot/app-boot/README.md owns this internal API',
   fileUpload: 'client-side browser upload service — packages/client/file-upload/README.md owns the API',

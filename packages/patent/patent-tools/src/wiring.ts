@@ -84,6 +84,8 @@ import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
 import { createPreviewPatentFigureTool } from './tool/preview-patent-figure.ts'
+import { createImportCadSourceTool } from './tool/import-cad-source.ts'
+import { createPatentCadSourceFacade } from './figure/cad-source-service.ts'
 import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
 import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
@@ -765,6 +767,11 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
  * @param wiring - services and paths resolved by {@link registerPatentTools}.
  */
 function registerFigureTools(wiring: PatentToolWiring): void {
+  if (wiring.config.cadSourcesEnabled === true) {
+    wiring.ctx.tools.register(createImportCadSourceTool(
+      wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot },
+    ))
+  }
   wiring.ctx.tools.register(createAnalyzePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     get imageModel() { return buildFigureModelPort(wiring.ctx, wiring.config) },
@@ -1226,6 +1233,10 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
+  }
+  if (config.cadSourcesEnabled === true) {
+    const facade = createPatentCadSourceFacade()
+    ctx.effect(() => ctx.provide('patentCadSources', facade), 'patent-tools: CAD source facade')
   }
   ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))

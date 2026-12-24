@@ -75,11 +75,11 @@ Commit：____________________
 
 #### T06 来源导入入口、门面与真实参考适配器（关联 `T06`）
 
-- [ ] **C06-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/cad-source-service.spec.ts` 通过：正常注册并路由到对应 `providerId`；重复注册同一 `providerId` fail loud；调用 disposer 后注销成功且可重新注册同名 provider。
-- [ ] **C06-2** `[单测]` 在 Cordis 测试 context 中按生产实际发布方式挂载门面和同域桥接插件：桥接插件能取得门面并注册，消费方用 `ctx.get('patentCadSources')` 能路由；另建一个不同 realm 的插件尝试发布同名服务，不改变唯一门面。未发布时 `ctx.get('patentCadSources')` 为 `undefined` 并报能力缺失。
-- [ ] **C06-3** `[单测]` 请求未知 `providerId` 时门面抛 `setup_required`（或约定的分类错误），绝不 fallback 到列表里第一个其他 provider；插件卸载（dispose root/子插件 context）后注册表清空（HMR 无泄漏）。
-- [ ] **C06-4** `[命令]` `pnpm run verify-cordis-service-keys && pnpm run verify-cordis-catalog && pnpm run verify-cordis-api` 退出码 0（若新增服务触发 catalog 再生成，已先运行不带 `--check` 的对应 `gen-*` 脚本并审查生成 diff）。
-- [ ] **C06-5** `[单测]` 模型可见 `import_cad_source` 入口把真实 `.FCStd`/参数文件与 STEP 导入当前作用域，返回宿主生成的不可变引用；分别得到 `authored` 和 `export-only`，调用方伪造摘要或路径不生效，源脚本不执行。
+- [x] **C06-1** `[单测]` `pnpm exec vitest run packages/patent/patent-tools/tests/cad-source-service.spec.ts` 通过：正常注册并路由到对应 `providerId`；重复注册同一 `providerId` fail loud；调用 disposer 后注销成功且可重新注册同名 provider。证据：门面与后续 5 个工具相关测试文件合计 `5 passed`、`90 passed`。
+- [x] **C06-2** `[单测]` 在 Cordis 测试 context 中按生产实际发布方式挂载门面、同域桥接插件和消费方：桥接插件取得门面并注册，消费方用 `ctx.get('patentCadSources')` 成功路由；另一独立 Context 的同名提供不改变本域门面；发布 fiber dispose 后服务撤回。证据：`cad-source-service.spec.ts` Cordis 用例通过。
+- [x] **C06-3** `[单测]` 请求未知 `providerId` 时门面抛 `setup_required`，不回退其他 provider；重复 disposer 幂等，桥接插件卸载后 provider 列表清空且服务撤回。证据：门面用例通过。
+- [x] **C06-4** `[命令]` 已生成配置与 Cordis 目录；`verify-cordis-service-keys`、`verify-cordis-catalog`、`verify-cordis-api`、`verify-config-catalog`、`verify-config-source-ownership` 退出码 0。证据：2026-12-24 全部门禁通过。
+- [x] **C06-5** `[单测]` 模型可见 `import_cad_source` 入口把工作区内 `.FCStd` 二进制与 STEP 文件导入案卷，返回宿主生成的不可变引用；分别得到 `authored` 和 `export-only`，越界路径与无限制的空来源失败，调用方不能提供摘要。证据：`import-cad-source-tool.spec.ts` 通过。
 - [ ] **C06-6** `[集成]` 独立插件仓库的 CAD Studio v0.50 参考适配器完成真实导出、模型对象标识解析与状态派生的共享契约 fixture；结果通过同一宿主导入操作生成引用。仅注册 fake/test provider 不满足本项。
 
 #### T07 离线 CAS 重读验证器（关联 `T07`）

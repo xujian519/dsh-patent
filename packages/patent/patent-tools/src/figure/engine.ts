@@ -114,6 +114,26 @@ export type { FigureRendererMode } from './render-selector.ts'
 export type * from './pdir.ts'
 export * from './pdir/index.ts'
 export { renderFigureCapabilityReport, reportFigureCapabilities } from './capability-preflight.ts'
+export {
+  createLegacyCadSourceImportPort,
+  createManagedCadSourceImport,
+  createPatentCadSourceFacade,
+  importCadSource,
+} from './cad-source-service.ts'
+export type {
+  CadExportImportInput,
+  CadObjectAnchorRule,
+  CadObjectResolution,
+  CadObjectResolutionRequest,
+  CadSourceImportInput,
+  CadSourceImportPort,
+  CadSourceImportRequest,
+  CadSourceImportResult,
+  CadSourceProviderCapability,
+  ManagedCadSourceImport,
+  PatentCadSourceProvider,
+  PatentCadSources,
+} from './cad-source-service.ts'
 export type {
   FigureCapabilityBlocker,
   FigureCapabilityBlockerId,

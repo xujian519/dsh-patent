@@ -48,9 +48,9 @@ Commit：____________________
 
 #### T02 契约与摘要矩阵 spike（关联 `T02`）
 
-- [ ] **C02-1** `[单测]` 执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-cad-source-contract.spec.ts`，退出码 0。测试覆盖 `mechanical.structure` 和 `mechanical.assembly` 两种图型。
-- [ ] **C02-2** `[单测]` 上述测试内断言了现有基线事实：写入 `document.sources` / `view.sourceContent` 后来源引用出现在 `pdir` 快照中；`assertDrawingArtifact` 与 `assertDrawingArtifactV2` 对构造出的 v2 制品均不抛错；二进制占位字节（含非 UTF-8 字节）的裸 hex sha256 配 `application/octet-stream` 通过 `SourceContentRef` 校验。
-- [ ] **C02-3** `[单测]` 测试断言 `supportingEvidence` 单独变化时 `artifactDigest` 不变，并在注释中写明“因此禁止只以 supportingEvidence 绑定来源”。
+- [x] **C02-1** `[单测]` 执行 `pnpm exec vitest run packages/patent/patent-tools/tests/figure-pdir-cad-source-contract.spec.ts`，退出码 0。测试覆盖 `mechanical.structure` 和 `mechanical.assembly` 两种图型。证据：2026-12-24，`1 passed`、`6 passed`。
+- [x] **C02-2** `[单测]` 上述测试内断言了现有基线事实：写入 `document.sources` / `view.sourceContent` 后来源引用出现在 `pdir` 快照中；`assertDrawingArtifact` 与 `assertDrawingArtifactV2` 对构造出的 v2 制品均不抛错；二进制占位字节（含非 UTF-8 字节）的裸 hex sha256 配 `application/octet-stream` 通过 `SourceContentRef` 校验。证据：同一测试文件通过，覆盖 shadow 与 approved v2 构造。
+- [x] **C02-3** `[单测]` 测试断言 `supportingEvidence` 单独变化时 `artifactDigest` 不变，并在注释中写明“因此禁止只以 supportingEvidence 绑定来源”。证据：同一测试同时断言 `artifactRef` 变化而 `artifactDigest` 不变。
 
 ### M1：来源完整性（阶段 1）
 

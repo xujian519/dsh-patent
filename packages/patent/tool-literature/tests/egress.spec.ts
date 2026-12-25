@@ -30,18 +30,32 @@ function proxyEnv(): { get(name: string): { value: string } | undefined } {
 }
 
 describe('paper_download pinned transport egress', () => {
-  it('routes a proxied hop through the installed proxy policy', async () => {
+  it('routes a proxied IP literal through the installed proxy policy', async () => {
+    seen = []
+    const pinned = await createPinnedFetch(new Map())
+    const dispose = await installProxyFromEnvironment(proxyEnv(), () => undefined)
+    try {
+      await pinned.fetch('http://93.184.216.34/paper.pdf', { redirect: 'manual' }).catch(() => undefined)
+    } finally {
+      await dispose()
+      await pinned.close()
+    }
+    expect(seen).toEqual(['REQ http://93.184.216.34/paper.pdf'])
+  })
+
+  it('refuses a proxied hostname before the proxy can resolve it', async () => {
     seen = []
     const pins: AddressPins = new Map([['proxied.example.org', [{ address: '93.184.216.34', family: 4 }]]])
     const pinned = await createPinnedFetch(pins)
     const dispose = await installProxyFromEnvironment(proxyEnv(), () => undefined)
     try {
-      await pinned.fetch('http://proxied.example.org/paper.pdf', { redirect: 'manual' }).catch(() => undefined)
+      await expect(pinned.fetch('http://proxied.example.org/paper.pdf', { redirect: 'manual' }))
+        .rejects.toThrow('拒绝通过代理下载未经地址固定的主机')
     } finally {
       await dispose()
       await pinned.close()
     }
-    expect(seen).toEqual(['REQ http://proxied.example.org/paper.pdf'])
+    expect(seen).toEqual([])
   })
 
   it('connects a direct hop only to the pinned address instead of system DNS', async () => {

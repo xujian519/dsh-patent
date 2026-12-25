@@ -154,6 +154,7 @@ async function mount(options: MountOptions = {}) {
   ctx.provide('remote:desktopFiles', remoteDesktopFiles as never)
   ctx.provide('remote:workspaceFiles', remoteWorkspaceFiles as never)
   ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
+  ctx.provide('documentStaticHtml', { sanitize: (source: string) => `prepared:${source}` } as never)
   const locale = await import('@deepseek-ai/dsh-client-locale/client')
   // The plugin injects `locale`; the locale plugin publishes the service on its
   // own activation turn, so wait for it before mounting or that mount stays pending.
@@ -181,6 +182,12 @@ describe('document studio plugin body', () => {
     expect(ctx.uiConversation.events.entries().map(event => event.kind)).toContain('documentDeliverables')
     await fiber.dispose()
     expect(slots.entries('conversation.view')).toHaveLength(0)
+  })
+
+  it('prepares browser print documents through the documentStaticHtml service', async () => {
+    const { face, fiber } = await mount()
+    expect(face.sanitizeHtml('<p>report</p>')).toBe('prepared:<p>report</p>')
+    await fiber.dispose()
   })
 
   it('opens and reveals one produced path through the session remote', async () => {

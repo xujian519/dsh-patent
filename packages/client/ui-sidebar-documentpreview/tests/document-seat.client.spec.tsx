@@ -53,6 +53,7 @@ async function boot() {
     useContextMenu: contextMenuHook((target, point) => { rt.ctx.contextMenus.open(target, point) }),
   } })
   rt.ctx.provide('configForms', unservedConfigForms())
+  rt.ctx.provide('documentStaticHtml', { sanitize: (source: string) => source } as never)
   rt.ctx.provide('layout', { openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: rt.panelInfo } as never)
   rt.ctx.provide('shortcuts', { register: () => () => {}, catalog: { getSnapshot: () => SHORTCUT_CATALOG, subscribe: () => () => {} } } as never)
   const locale = new LocaleRuntime(rt.ctx)

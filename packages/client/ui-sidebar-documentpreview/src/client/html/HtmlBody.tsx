@@ -19,6 +19,8 @@ export type HtmlBodyProps = DocumentPreviewProps & PropsLocale<'documentHtml'> &
 /** Related-file reader and accepted preview mode supplied by the plugin. */
 export interface HtmlBodyInjected {
   hooks: { interactivePreview: ObservableSnapshot<boolean> }
+  /** Shared static HTML preparation supplied by the documentStaticHtml service. */
+  readonly sanitizeHtml: (source: string) => string
   /** Ordinary Remote callback bound by this renderer's Slot inject. */
   readonly readRelated: ReadHtmlRelated
 }
@@ -74,7 +76,7 @@ function HtmlFrame({ data, resourceAddress, readRelated, addResource, setResourc
  * @returns an isolated HTML document, or nothing for text delivery.
  */
 export function HtmlBody({
-  content, resourceAddress, readRelated, useTabInfo, useInteractivePreview, addResource, setResources, t,
+  content, resourceAddress, readRelated, sanitizeHtml, useTabInfo, useInteractivePreview, addResource, setResources, t,
 }: HtmlBodyProps): ReactNode {
   const interactivePreview = useInteractivePreview(value => value)
   const { tab } = useTabInfo()
@@ -83,21 +85,26 @@ export function HtmlBody({
   }, [interactivePreview, setResources])
   if (content.kind !== 'bytes') return null
   const frameName = `dsh-sidebar-html-${tab.id}`
-  if (!interactivePreview) return <BasicHtmlFrame data={content.data} frameName={frameName} t={t} />
+  if (!interactivePreview) return <BasicHtmlFrame data={content.data} frameName={frameName} sanitizeHtml={sanitizeHtml} t={t} />
   return <HtmlFrame key={resourceAddress} data={content.data} resourceAddress={resourceAddress}
     readRelated={readRelated} signal={tab.signal} frameName={frameName} addResource={addResource} setResources={setResources} t={t} />
 }
 
 /** Static preview mounts a separate browsing context so a mode change retires running scripts. */
-function BasicHtmlFrame({ data, frameName, t }: Pick<FrameInput, 'data' | 'frameName'> & { t: HtmlBodyProps['t'] }): ReactNode {
+function BasicHtmlFrame({ data, frameName, sanitizeHtml, t }: {
+  readonly data: Uint8Array<ArrayBuffer>
+  readonly frameName: string
+  readonly sanitizeHtml: (source: string) => string
+  readonly t: HtmlBodyProps['t']
+}): ReactNode {
   const html = useMemo(() => {
     try {
-      return createBasicHtmlDocument(data)
+      return createBasicHtmlDocument(data, sanitizeHtml)
     } catch {
       // Malformed UTF-8 files cannot produce a document.
       return undefined
     }
-  }, [data])
+  }, [data, sanitizeHtml])
   if (html === undefined) return <p className={css.status} role="alert">{t('failed')}</p>
   return <iframe name={frameName} className={css.frame} srcDoc={html} sandbox="" title={t('frame')} data-html-preview />
 }

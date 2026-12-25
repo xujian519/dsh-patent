@@ -70,7 +70,7 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
-    "@deepseek-ai/dsh-util-static-html": "workspace:*",
+    "@deepseek-ai/dsh-client-document-static-html": "workspace:*",
     "@deepseek-ai/dsh-value": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

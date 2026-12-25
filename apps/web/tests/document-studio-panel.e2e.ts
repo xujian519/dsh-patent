@@ -54,6 +54,8 @@ const BIG_HTML = `<!doctype html><html lang="en"><head>
 <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="chart">
 <form action="https://example.invalid/submit"><input name="secret" value="x"><button>Send</button></form>
 <iframe src="https://example.invalid/frame"></iframe><object data="https://example.invalid/object"></object>
+<svg fill="url('http://127.0.0.1:9/paint.svg#g')"><style>@import url('http://127.0.0.1:9/svg-import.css');</style></svg>
+<template><img src="http://127.0.0.1:9/template.png"></template>
 <p>${'x'.repeat(1600)}</p>
 </body></html>`
 
@@ -191,7 +193,7 @@ describe.skipIf(MODE === 'record')('web e2e: document studio Deliverables view',
       expect(await popup.locator('h1').textContent()).toBe('BIG_FIXTURE')
       // The script canary would rename the application page if it executed.
       expect(await page.title()).toBe(titleBefore)
-      expect(await popup.locator('script, iframe, object, form, input, button').count()).toBe(0)
+      expect(await popup.locator('script, iframe, object, form, input, button, template').count()).toBe(0)
       expect(await popup.locator('[onload], [onerror], [onclick]').count()).toBe(0)
       expect(await popup.locator('img[src^="http"]').count()).toBe(0)
       const policy = await popup.locator('head meta[http-equiv="Content-Security-Policy"]').first().getAttribute('content')
@@ -206,6 +208,8 @@ describe.skipIf(MODE === 'record')('web e2e: document studio Deliverables view',
       const styleText = await popup.locator('style').first().textContent()
       expect(styleText).not.toContain('127.0.0.1:9')
       expect(styleText).toContain('color: rgb(7, 8, 9)')
+      expect(await popup.locator('svg').getAttribute('fill')).toBe('none')
+      expect((await popup.locator('style').allTextContents()).join('\n')).not.toContain('127.0.0.1:9')
       expect(requests.filter(url => url.includes('127.0.0.1:9') || url.includes('example.invalid'))).toEqual([])
       expect(tripwire.pageErrors).toEqual([])
     } finally {

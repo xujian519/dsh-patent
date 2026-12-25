@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/document-static-html/README.md
+/:
+  en: d0f583651855d13d
+  zh: 980d3e922bcf3d9f
+/deepseek-ai-dsh-client-document-static-html:
+  en: 5bf859091bf652b7
+  zh: 798b09907700bea0
+/deepseek-ai-dsh-client-document-static-html/summary:
+  en: cdbcebec42c3035e
+  zh: 63633a5627bfddcb
+/deepseek-ai-dsh-client-document-static-html/table-of-contents:
+  en: 4e53164159b5ce41
+  zh: ed30ccbdf432afe6
+/deepseek-ai-dsh-client-document-static-html/use-this-package:
+  en: eb775cd71eb4a238
+  zh: 4ad9819511584166
+/deepseek-ai-dsh-client-document-static-html/model-experience:
+  en: bd3c50920a21ef24
+  zh: 09539669ec42828f
+/deepseek-ai-dsh-client-document-static-html/model-experience/kv-cache-effect:
+  en: ca75c51c89c2c9b0
+  zh: f57cc48a1b5cbfa9
+/deepseek-ai-dsh-client-document-static-html/known-limitations-and-deferred-work:
+  en: eee7471b231ba741
+  zh: 78186a727fc53b29
+/deepseek-ai-dsh-client-document-static-html/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

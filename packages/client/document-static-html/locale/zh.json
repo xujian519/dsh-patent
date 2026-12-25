@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "文档 HTML 安全",
+    "description": "将不可信 HTML 准备为用于预览与打印的惰性静态文档。"
+  }
+}

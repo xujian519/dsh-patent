@@ -45,6 +45,7 @@ afterEach(() => {
 function props(text = '<p>hello</p>'): HtmlBodyProps {
   const signal = new AbortController().signal
   return {
+    sanitizeHtml: (source: string) => `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head><body>${source.replace(/<script[\s\S]*?<\/script>/gi, '')}</body></html>`,
     useInteractivePreview: select => select(true),
     resourceAddress: 'dsh-resource://file/session/html/index.html',
     content: { kind: 'bytes', data: utf8(text), version: 'v1', absolutePath: '/w/a.html' },

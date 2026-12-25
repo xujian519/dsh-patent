@@ -393,6 +393,10 @@
     - id: ui-code-viewer
       name: '@deepseek-ai/dsh-client-ui-code-viewer'
 
+    # Shared static HTML preparation for document previews and browser printing.
+    - id: document-static-html
+      name: '@deepseek-ai/dsh-client-document-static-html'
+
     # The right Sidebar's document tab: bounded file reads with selectable
     # Markdown, code, HTML, PDF, Office, and plain-text renderers.
     - id: ui-sidebar-documentpreview

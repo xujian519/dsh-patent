@@ -6,13 +6,13 @@
  */
 import DOMPurify from 'dompurify'
 
-/** Policy that permits only inline styles and data: images to render. */
+/** Policy that permits only inline styles and data: fonts, media and images to render. */
 export const STATIC_HTML_POLICY =
   "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
 
-/** Active documents, external loaders, forms, frames and media elements removed before parsing. */
+/** Active documents, external loaders, forms, frames, media and inert templates removed before parsing. */
 const FORBIDDEN_TAGS = [
-  'noscript', 'base', 'link', 'meta',
+  'noscript', 'base', 'link', 'meta', 'template',
   'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'portal',
   'form', 'input', 'button', 'select', 'option', 'optgroup', 'textarea', 'fieldset', 'legend', 'label', 'output', 'datalist',
   'audio', 'video', 'source', 'track',
@@ -47,7 +47,11 @@ export function createStaticHtmlDocument(source: string): string {
     }
     const style = element.getAttribute('style')
     if (style !== null) element.setAttribute('style', keepLocalCssResources(style))
-    if (element.tagName === 'STYLE') element.textContent = keepLocalCssResources(element.textContent)
+    for (const name of ['fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'marker', 'cursor']) {
+      const value = element.getAttribute(name)
+      if (value !== null && /url\s*\(/i.test(value)) element.setAttribute(name, keepLocalCssResources(value))
+    }
+    if (element.localName === 'style') element.textContent = keepLocalCssResources(element.textContent)
   }
   const policy = parsed.createElement('meta')
   policy.setAttribute('http-equiv', 'Content-Security-Policy')

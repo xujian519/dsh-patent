@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-tool-literature/tool/internal/pinned-transport
  */
 
-import type { LookupFunction } from 'node:net'
+import { isIP, type LookupFunction } from 'node:net'
 import type { RequestInit as UndiciRequestInit } from 'undici'
 import { proxyRouteFor } from '@deepseek-ai/dsh-http-proxy'
 import type { DownloadTarget, ResolvedAddress } from './url-guard.ts'
@@ -77,10 +77,15 @@ export async function createPinnedFetch(pins: AddressPins): Promise<PinnedFetch>
     if (typeof input === 'string') href = input
     else if (input instanceof URL) href = input.href
     else href = input.url
-    const route = proxyRouteFor(new URL(href))
+    const url = new URL(href)
+    const route = proxyRouteFor(url)
     const request = init as UndiciRequestInit | undefined
     if (route.proxied) {
-      // proxy-exempt: proxied hops use the policy-installed route dispatcher, not the direct pinned agent.
+      // A proxy resolves a hostname independently of the addresses pinned here.
+      if (isIP(url.hostname.replace(/^\[|\]$/g, '')) === 0) {
+        throw /* plain-error: transport rejects a hostname whose destination cannot be pinned through a proxy */ new Error(`拒绝通过代理下载未经地址固定的主机：${url.hostname}`)
+      }
+      // proxy-exempt: proxied IP-literal hops use the policy-installed route dispatcher, not the direct pinned agent.
       return await undiciFetch(href, { ...request, dispatcher: route.dispatcher }) as Response
     }
     // proxy-exempt: direct hops must connect only to the validated addresses through the pinned agent.

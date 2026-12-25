@@ -106,6 +106,7 @@ function injected(overrides: Partial<StudioViewInjected> = {}): StudioViewInject
     )),
     probeUnregistered: vi.fn(() => Promise.resolve([])),
     insertDraft: vi.fn(() => true),
+    sanitizeHtml: (source: string) => source,
     ...overrides,
   }
 }
@@ -821,11 +822,11 @@ describe('StudioView', () => {
     )
     await screen.findByTitle('big.html')
     fireEvent.click(screen.getByText(t('studio.action.print')))
-    await vi.waitFor(() => { expect(write).toHaveBeenCalledWith(expect.stringContaining('<body>full</body>')) })
+    await vi.waitFor(() => { expect(write).toHaveBeenCalledWith('<html>full</html>') })
     open.mockRestore()
   })
 
-  it('prints a sanitized static document without scripts, handlers, forms, frames or network resources', async () => {
+  it('passes the complete file through the injected static sanitizer before writing the print document', async () => {
     const write = vi.fn()
     const print = vi.fn()
     const open = vi.spyOn(window, 'open').mockReturnValue({
@@ -833,35 +834,22 @@ describe('StudioView', () => {
       focus: vi.fn(),
       print,
     } as never)
-    const malicious = `<!doctype html><html><head><style>.sheet { color: rgb(7, 8, 9) }</style></head>
-      <body onload="window.opener.document.title='ONLOAD_RAN'"><h1>report</h1>
-      <script>window.opener.document.title='SCRIPT_RAN'</script>
-      <p onclick="window.opener.document.title='CLICK_RAN'" style="font-weight: 700">Styled</p>
-      <form action="https://example.invalid/collect"><input value="secret"><button>Send</button></form>
-      <iframe src="https://example.invalid/frame"></iframe><object data="https://example.invalid/obj"></object>
-      <img src="https://example.invalid/tracker.png" onerror="window.opener.document.title='IMG_RAN'">
-      <img src="data:image/png;base64,AA==" alt="chart"></body></html>`
+    const malicious = `<!doctype html><html><body onload="window.opener.document.title='ONLOAD_RAN'"><h1>report</h1>
+      <script>window.opener.document.title='SCRIPT_RAN'</script><form action="https://example.invalid/collect"><input value="secret"></form></body></html>`
+    const sanitizeHtml = vi.fn((source: string) => `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head><body>sanitized:${source.length}</body></html>`)
     const readFileTextComplete = vi.fn((): Promise<CompleteReadText> =>
       Promise.resolve({ truncated: false, content: malicious }))
     document.title = 'Application'
     try {
       render(
-        <StudioView {...studioProps([{ seq: 1, path: 'out/report.html' }], { readFileTextComplete })} />,
+        <StudioView {...studioProps([{ seq: 1, path: 'out/report.html' }], { readFileTextComplete, sanitizeHtml })} />,
       )
       await screen.findByTitle('report.html')
       fireEvent.click(screen.getByText(t('studio.action.print')))
       await vi.waitFor(() => { expect(write).toHaveBeenCalledTimes(1) })
       expect(print).toHaveBeenCalledTimes(1)
-      const printed = String(write.mock.calls[0]?.[0])
-      const parsed = new DOMParser().parseFromString(printed, 'text/html')
-      expect(parsed.head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy')
-      expect(parsed.head.firstElementChild?.getAttribute('content')).toContain("default-src 'none'")
-      expect(parsed.querySelectorAll('script, iframe, object, form, input, button')).toHaveLength(0)
-      expect(parsed.querySelectorAll('[onclick], [onload], [onerror]')).toHaveLength(0)
-      expect(parsed.querySelector('img[alt="chart"]')?.getAttribute('src')).toBe('data:image/png;base64,AA==')
-      expect(parsed.querySelector('img[src^="https:"]')).toBeNull()
-      expect(parsed.querySelector('p')?.getAttribute('style')).toContain('font-weight: 700')
-      expect(parsed.querySelector('style')?.textContent).toContain('color: rgb(7, 8, 9)')
+      expect(sanitizeHtml).toHaveBeenCalledWith(malicious)
+      expect(write).toHaveBeenCalledWith(sanitizeHtml.mock.results[0]?.value)
       expect(document.title).toBe('Application')
     } finally {
       open.mockRestore()

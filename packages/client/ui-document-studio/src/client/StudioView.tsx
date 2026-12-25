@@ -10,7 +10,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { fileSizeText, pathBasename } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { createStaticHtmlDocument } from '@deepseek-ai/dsh-util-static-html'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { DocumentDeliverable } from './document-deliverables.ts'
@@ -57,6 +56,8 @@ export interface StudioViewInjected {
   probeUnregistered: (known: readonly KnownPath[]) => Promise<readonly string[]>
   /** Append text to the session's composer draft without sending it. */
   insertDraft: (text: string) => boolean
+  /** Prepare one complete HTML file as an inert static document for browser printing. */
+  sanitizeHtml: (content: string) => string
 }
 
 /** The empty state's workspace probe; a failure carries the message it reports. */
@@ -128,11 +129,11 @@ declare global {
  * @param content - the complete standalone HTML document.
  * @returns false when the browser blocked the print window.
  */
-function printHtmlDocument(content: string): boolean {
+function printHtmlDocument(content: string, sanitizeHtml: (content: string) => string): boolean {
   // The popup keeps the application origin, so the written document must be
   // static: no scripts, event handlers, forms, frames, or network resources,
   // plus a restrictive CSP ahead of the parsed content.
-  const printable = createStaticHtmlDocument(content)
+  const printable = sanitizeHtml(content)
   const win = window.open('', '_blank')
   if (win === null) return false
   win.document.open()
@@ -299,6 +300,7 @@ export function StudioView({
   statVersions,
   probeUnregistered,
   insertDraft,
+  sanitizeHtml,
   t,
 }: StudioViewProps): ReactNode {
   const produced = useConversation(snapshot => snapshot.views.get(DOCUMENT_DELIVERABLES_TARGET)?.produced ?? EMPTY_PRODUCED)
@@ -458,7 +460,7 @@ export function StudioView({
       }
       return
     }
-    if (!printHtmlDocument(html)) {
+    if (!printHtmlDocument(html, sanitizeHtml)) {
       setPrintOutcome({ path, kind: 'failed', message: t('studio.print.blocked') })
     }
   }

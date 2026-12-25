@@ -51,6 +51,7 @@ kind: "package-group"
 | [`ui-code-viewer/`](ui-code-viewer/README.zh.md) | `code.viewer` Factory 的提供者：带语法高亮、查找与复制的只读 CodeMirror 查看器 | — |
 | [`ui-attachment/`](ui-attachment/README.zh.md) | 注册输入框与消息图片的附件呈现 | — |
 | [`ui-layout/`](ui-layout/README.zh.md) | 排列应用的主要区域 | — |
+| [`document-static-html/`](document-static-html/README.zh.md) | 将不可信 HTML 准备为用于预览与打印的惰性静态文档 | `ctx.documentStaticHtml` |
 | [`ui-device-info/`](ui-device-info/README.zh.md) | 按需读取当前页面的浏览器和设备信息 | `ctx.deviceInfo` |
 | [`ui-responsive/`](ui-responsive/README.zh.md) | 以 `useMediaQuery` 与 `useMobile` 向每个 Slot 组件提供页面的媒体查询结果和设备类别 | — |
 | [`ui-dockkit/`](ui-dockkit/README.zh.md) | 提供停靠布局操作与 React 组件 | — |

@@ -14,7 +14,7 @@ type Registration = {
   name: string
   key: string
   locale: string
-  inject: () => Pick<HtmlBodyProps, 'readRelated'>
+  inject: () => Pick<HtmlBodyProps, 'readRelated' | 'sanitizeHtml'>
 }
 
 let dispose: (() => Promise<void>) | undefined
@@ -33,6 +33,7 @@ describe('HTML registration', () => {
   it('registers its dictionary and matching keyed body, and removes all contributions on disposal', async () => {
     const ctx = new Context()
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) } } as never)
+    ctx.provide('documentStaticHtml', { sanitize: (source: string) => source } as never)
     // No Session or Tab services are mounted; the global callback must use its file address.
     const registry = new DocumentPreviewRegistry()
     const dictionaries = new Map<string, unknown>()
@@ -49,7 +50,7 @@ describe('HTML registration', () => {
       bind: () => (key: keyof typeof en) => en[key],
       register: (name: string, value: unknown) => { dictionaries.set(name, value); return () => { dictionaries.delete(name) } },
     } as never)
-    const fiber = ctx.plugin({ inject: ['configForms'], apply })
+    const fiber = ctx.plugin({ inject: ['configForms', 'documentStaticHtml'], apply })
     dispose = async () => { await fiber.dispose() }
     await fiber.await()
     expect(registry.candidates('INDEX.HTM').map(entry => entry.id)).toEqual([HTML_BODY_ID])
@@ -61,6 +62,8 @@ describe('HTML registration', () => {
     expect(register.mock.calls[0]?.[1]).toBe(HtmlBody)
     const injected = registration?.inject()
     expect(typeof injected?.readRelated).toBe('function')
+    expect(typeof injected?.sanitizeHtml).toBe('function')
+    expect(injected?.sanitizeHtml('<p>x</p>')).toBe('<p>x</p>')
     const signal = new AbortController().signal
     await injected?.readRelated('dsh-resource://file/session/explicit-session/sub/index.html', '../app.js', signal)
     expect(readRelated).toHaveBeenLastCalledWith('explicit-session', '../app.js', { baseFile: 'sub/index.html' }, signal)

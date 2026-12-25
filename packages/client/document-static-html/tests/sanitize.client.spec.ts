@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Shared static HTML preparation: inert markup, restrictive CSP first, data images kept. */
 import { describe, expect, it } from 'vitest'
-import { STATIC_HTML_POLICY, createStaticHtmlDocument } from '@deepseek-ai/dsh-util-static-html'
+import { STATIC_HTML_POLICY, createStaticHtmlDocument } from '../src/client/sanitize.ts'
 
 describe('createStaticHtmlDocument', () => {
   it('removes executable, form, frame and external content while keeping inline styles and data images', () => {
@@ -54,5 +54,22 @@ describe('createStaticHtmlDocument', () => {
     expect(parsed.querySelector('blockquote')?.hasAttribute('cite')).toBe(false)
     expect(parsed.querySelectorAll('blockquote')[1]?.getAttribute('cite')).toBe('#note')
     expect(parsed.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AA==')
+  })
+
+  it('cleans CSS in SVG style elements and removes template content', () => {
+    const html = createStaticHtmlDocument(`<svg fill="url(https://example.invalid/paint.svg#g)"><defs><linearGradient id="g"/></defs><style>@import url("https://example.invalid/svg.css");
+      .a { background-image: url('https://example.invalid/svg.png') }
+      .b { background-image: url("data:image/png;base64,AA==") }</style></svg>
+      <template shadowrootmode="open"><img src="https://example.invalid/template.png"><style>.t { background: url(https://example.invalid/t.css) }</style></template>`)
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
+    expect(parsed.querySelector('template')).toBeNull()
+    const svg = parsed.querySelector('svg')!
+    expect(svg.getAttribute('fill')).toBe('none')
+    const style = parsed.querySelector('svg style')?.textContent ?? ''
+    expect(style).not.toContain('example.invalid')
+    expect(style).not.toContain('@import')
+    expect(style).toContain('url("data:image/png;base64,AA==")')
+    const local = new DOMParser().parseFromString(createStaticHtmlDocument('<svg fill="url(#grad)"></svg>'), 'text/html')
+    expect(local.querySelector('svg')?.getAttribute('fill')).toBe('url(#grad)')
   })
 })

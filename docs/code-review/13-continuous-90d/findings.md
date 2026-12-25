@@ -54,6 +54,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+
 ## F-DOC-043 XLSX 预览只限制压缩输入与单元格数，归档在预算检查前同步解压全部条目
 
 - 位置：`packages/client/ui-sidebar-documentpreview/src/client/excel/xlsx-archive.ts` 的 `XlsxPreviewArchive` 构造器直接 `unzipSync(bytes)`；`parse.ts` 仅检查压缩 `bytes.byteLength <= limits.maxBytes`，`xlsx.ts` 的 `maxCells` 在解包与工作簿解析之后生效。
@@ -276,6 +278,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-PAT-161 受管 delivery gate 把零引用或含未识别片段的 law_verify 记为无条件通过
 
@@ -772,6 +776,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+
 ## F-PAT-195 assemble_patent_figures 重新拼版只覆盖当前页，旧页和旧摘要附图仍留在交付目录
 
 - 位置：`packages/patent/patent-tools/src/tool/assemble-patent-figures.ts` 的 `runAssemble` 只按当前 `pageCount` 覆盖 `figure-sheet-1.svg…`，只在请求 `abstract_figure` 时覆盖 `abstract-figure.svg`；没有清理该工具此前生成但本次结果不再包含的固定命名文件。
@@ -1267,6 +1273,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+
 ## F-PAT-225 受管留档事件已提交但派生日志写入失败后，重放成功却不再修复 `_matter-log.md`
 
 - 位置：`packages/patent/patent-tools/src/tool/matter-log-append.ts` 的 `executeManagedMatterLogAppend`：`putCaseRecord` 后读取投影并 `writeFileAtomic(logPath, view)`；入口重放分支在找到相同 operationId 后直接返回。
@@ -1319,6 +1327,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接、浏览器兜底显式私网策略声明与共享静态打印清理的测试、门禁与真实浏览器证据见该 PR。
+
 ## F-PAT-229 URL 守卫解析 DNS 后按主机名再次 fetch，存在 DNS 重绑定窗口
 
 - 位置：`packages/patent/tool-literature/src/tool/internal/url-guard.ts` 的 `assertDownloadUrl`、`fetchFollowingSafeRedirects`；`paper-download.ts` 将 `networkFetch` 作为重新解析主机名的 fetch。
@@ -1332,6 +1342,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接、浏览器兜底显式私网策略声明与共享静态打印清理的测试、门禁与真实浏览器证据见该 PR。
+
 ## F-PAT-230 `paper_download` 的浏览器兜底直接打开记录页，绕过 URL 私网防护
 
 - 位置：`packages/patent/tool-literature/src/tool/paper-download.ts` 的 `downloadPdf` 浏览器分支：`recordPageUrl(input.record)` 后直接调用 `input.extractor.extract(pageUrl, …)`；生产默认 `EgoExtractor` 没有同源网络守卫。
@@ -1344,6 +1356,8 @@
 - 预估工作量：M–L。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接、浏览器兜底显式私网策略声明与共享静态打印清理的测试、门禁与真实浏览器证据见该 PR。
 
 ## F-PAT-231 文献元数据响应完整读入内存且最多缓存 500 份，没有字节预算
 
@@ -1527,6 +1541,8 @@
 - 预估工作量：S–M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接、浏览器兜底显式私网策略声明与共享静态打印清理的测试、门禁与真实浏览器证据见该 PR。
 
 ## F-DOC-038 HTML 预览只加空 sandbox，成品仍会自动请求外部和本机地址
 
@@ -1801,6 +1817,8 @@
 - 预估工作量：S–M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-PAT-249 HTML/PDF 两个目标文件按先后覆盖发布，第二步失败会留下新旧版本混配
 

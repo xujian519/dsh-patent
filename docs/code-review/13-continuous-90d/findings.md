@@ -3474,7 +3474,7 @@
 - 可能性：High；改图型、改视图比例、加标注/约束或调整图号都是常见版本修改，不一定同时改变组件/关系/payload/几何元素。
 - 证据：真实 `reviewFigureVersion` 探针以相同几何和组件/关系为基准，两侧 `semanticDigest` 分别为全 1 与全 2。分别只修改 `figures[0].typeId`、`views[0].scale`、向 `annotations` 加一条说明、向 `constraints` 加一条约束、修改组件 `evidence`、把图号从 1 改为 2、把图的 `components` 成员减一项，七种语义变化都返回 `status:'unchanged'`、`technicalChanged:false`、`differences:[]`。另一组几何探针只把元素的 `viewId` 从 `v1` 改为 `v2`，或只把 `hatchGroup` 从 1 改为 9，也同样返回 `unchanged`、零差异。现有测试覆盖组件/关系/payload/几何形状、翻译等价和缺 geometry，但没有逐字段覆盖这些被忽略的语义与几何字段。
 - 影响：已经发生图型、视图表达、标注、约束、图号、图的组成或剖面线分组变化的版本，会被确定性复核报告成“两版无差异”，既不计技术变化也不需要专业复核；依赖版本对照的人会以为新版本等同旧版本，掩盖需要说明或审查的修改。
-- 最小修复建议：按 PDIR-S 与 PDIR-G 的完整规范投影逐字段比较，为每个字段明确归入 layout、numerals、component/relation/geometry-changed 或单独的 metadata/provenance 差异，不能用少量白名单后把其余字段默认为无变化。组件 `evidence` 变化至少报告依据变化；图型、视图、图号、组成/关系成员、标注、约束、问题、画布尺寸、anchors、元素 `viewId`/`hatchGroup` 都应有稳定 code 与 `requiresProfessionalReview` 规则。若两侧摘要不同却未产生任何分类差异，禁止返回 `unchanged`，应报告未分类语义变化并要求人工复核，直到证明只是可忽略序列化差异。新增上述每字段单独变化、组合变化、仅摘要变化的合法等价对照、真实摘要相同且字段相同、geometry 缺失/存在和无差异测试，断言真实变化不会得到 `unchanged` 或 `layoutOnly:true`。批准语句：`批准 PAT-HN`。
+- 最小修复建议：按 PDIR-S 与 PDIR-G 的完整规范投影逐字段比较，为每个字段明确归入 layout、numerals、component/relation/geometry-changed 或单独的 metadata/来源差异，不能用少量白名单后把其余字段默认为无变化。组件 `evidence` 变化至少报告依据变化；图型、视图、图号、组成/关系成员、标注、约束、问题、画布尺寸、anchors、元素 `viewId`/`hatchGroup` 都应有稳定 code 与 `requiresProfessionalReview` 规则。若两侧摘要不同却未产生任何分类差异，禁止返回 `unchanged`，应报告未分类语义变化并要求人工复核，直到证明只是可忽略序列化差异。新增上述每字段单独变化、组合变化、仅摘要变化的合法等价对照、真实摘要相同且字段相同、geometry 缺失/存在和无差异测试，断言真实变化不会得到 `unchanged` 或 `layoutOnly:true`。批准语句：`批准 PAT-HN`。
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
@@ -5400,9 +5400,7 @@
 - 维度：E（外部渲染器产物完整性、PNG/PDF 交付物校验与错误成功判定）。
 - 严重度：Medium。
 - 可能性：Medium；Graphviz 通常写完整文件，但退出码 0 下的截断产物、只写头部后中断或目标路径上旧产物被当成本次结果时，当前校验都会放行；现有测试恰好把截断形态当作成功夹具。
-- 证据：临时 `tsx` 探针调用真实 `renderWithGraphviz` 与退出码 0 的最小假子进程：`f.png` 仅含 8 字节 PNG 签名 `[89 50 4e 47 0d 0a 1a 0a]` 时返回 `{ok:true,path:".../f.png"}`；`g.pdf` 仅含 9 字节 `%PDF-1.5
-` 时返回 `{ok:true,path:".../g.pdf"}`，无需 IHDR/IEND/startxref/%%EOF。现有 `figure-graphviz-renderer.spec.ts` 也明确把 8 字节 PNG 签名与仅 `%PDF-1.5
-%%EOF` 的文件断言为成功。
+- 证据：临时 `tsx` 探针调用真实 `renderWithGraphviz` 与退出码 0 的最小假子进程：`f.png` 仅含 8 字节 PNG 签名 `[89 50 4e 47 0d 0a 1a 0a]` 时返回 `{ok:true,path:".../f.png"}`；`g.pdf` 仅含 9 字节 `%PDF-1.5\n` 时返回 `{ok:true,path:".../g.pdf"}`，无需 IHDR/IEND/startxref/%%EOF。现有 `figure-graphviz-renderer.spec.ts` 也明确把 8 字节 PNG 签名与仅 `%PDF-1.5\n%%EOF` 的文件断言为成功。
 - 影响：Graphviz 以 PNG/PDF 输出时，截断、空壳或无法打开的产物会被 `generate_patent_figure` 记为成功并进入交付/附件，调用方直到打开文件才发现缺内容；若目标路径已有旧文件而本次 dot 退出 0 未写出新文件，旧文件还可能被当成新结果再次通过。记 Medium。
 - 最小修复建议：对渲染产物做完整结构校验：PNG 要求完整 8 字节签名、首块为长度 13 的 IHDR、宽高为正且有界、逐块长度和 CRC 完整并以长度 0 的 IEND 结束；PDF 要求 `%PDF-` 头、尾部窗口内存在 `startxref` 且偏移合法并以 `%%EOF` 结束，优先复用/抽取共享的受损产物校验器（如 office-kit 的 PNG/PDF 校验演进方向）。同时确保结果是本次调用新写出的文件（启动前移除目标或校验新产物身份），不能仅凭 existsSync 接受旧文件。新增仅签名 PNG、签名+截断 IHDR、缺 IEND、坏 CRC、0×0/超限尺寸 PDF 仅版本头、缺 xref/EOF、截断尾部与合法最小 PNG/PDF，以及旧目标文件存在但本次未写入的测试。批准语句：`批准 PAT-NF`。
 - 预估工作量：S。
@@ -5467,11 +5465,7 @@
 - 维度：E（外部渲染器产物新鲜度、PNG/PDF 导出结果身份与陈旧交付物防护）。
 - 严重度：Medium。
 - 可能性：Low–Medium；需要目标路径已有完整 PNG/PDF 且本次 Inkscape 退出码 0 却未写出新文件（版本差异、脚本/环境异常或无声提前结束）；重复导出到同一路径是正常使用方式。
-- 证据：临时 `tsx` 探针预写一个能通过 `isCompletePng` 的 24 字节 PNG（完整签名 + 4 字节占位 + IEND）与一个含 `%PDF-1.5
-startxref
-9
-%%EOF
-` 的 PDF，使用退出码 0 且不写任何文件的最小假 Inkscape 调用真实 `exportWithInkscape`：PNG 与 PDF 两次都返回 `{ok:true}`；目标完全不存在时同一调用返回 `{ok:false,code:'render_failed',error:"Inkscape 未生成有效的 png 产物..."}`，证明成功来自旧文件。
+- 证据：临时 `tsx` 探针预写一个能通过 `isCompletePng` 的 24 字节 PNG（完整签名 + 4 字节占位 + IEND）与一个含 `%PDF-1.5\nstartxref\n9\n%%EOF\n` 的 PDF，使用退出码 0 且不写任何文件的最小假 Inkscape 调用真实 `exportWithInkscape`：PNG 与 PDF 两次都返回 `{ok:true}`；目标完全不存在时同一调用返回 `{ok:false,code:'render_failed',error:"Inkscape 未生成有效的 png 产物..."}`，证明成功来自旧文件。
 - 影响：源 SVG、DPI 或导出参数变化后重新导出时，只要 Inkscape 退出码 0 却未覆盖目标，工具会把上次的 PNG/PDF 当成本次成功产物交付，实际图像可能仍是旧图或旧分辨率且无任何警告；后续交付/成文流程据此认为新格式已经生成。记 Medium。
 - 最小修复建议：导出先写入目标同目录的唯一临时文件（或启动前移除/改名旧目标），退出码 0 后对临时文件完成完整性校验再原子 rename 到 `outcomePath`；失败时返回 `render_failed` 且不把旧目标报告为本次成功。至少记录目标不存在或使用唯一临时文件名，不能只凭路径可读就认定本次写入。新增旧 PNG/PDF 存在但本次未写、空写、截断写、成功覆盖、失败退出与临时文件清理测试。批准语句：`批准 PAT-NK`。
 - 预估工作量：XS–S。
@@ -5575,9 +5569,7 @@ startxref
 - 维度：E（SVG 根元素定位、图号/身份 metadata 与文档标题写入、XML 结构保真）。
 - 严重度：Low。
 - 可能性：Medium；合法 SVG 可在根元素前含注释（工具/模板常把示例或说明放在注释中），根属性值中的 `>` 也是合法 XML；普通无注释根属性不受影响，但触发时 metadata/title 直接失效或输出损坏。
-- 证据：临时 `tsx` 探针直接调用真实 `insertRootElement`/`insertSvgDocumentTitle`：输入 `'<!-- <svg> comment --><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>'` 时，`insertRootElement` 把 metadata 写进第一条注释内（`<!-- <svg>
-  <metadata .../> comment -->`），`insertSvgDocumentTitle` 也把 `<title>标题</title>` 写进注释，真实根元素下没有 metadata/title；输入 `'<svg xmlns="... " data-note="a>b"><rect/></svg>'` 时，`insertRootElement` 输出 `data-note="a>
-  <metadata/>b"...`，把标签插进属性值并破坏 XML 结构。
+- 证据：临时 `tsx` 探针直接调用真实 `insertRootElement`/`insertSvgDocumentTitle`：输入 `'<!-- <svg> comment --><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>'` 时，`insertRootElement` 把 metadata 写进第一条注释内（`<!-- <svg>\n  <metadata .../> comment -->`），`insertSvgDocumentTitle` 也把 `<title>标题</title>` 写进注释，真实根元素下没有 metadata/title；输入 `'<svg xmlns="... " data-note="a>b"><rect/></svg>'` 时，`insertRootElement` 输出 `data-note="a>\n  <metadata/>b"...`，把标签插进属性值并破坏 XML 结构。
 - 影响：带前导注释的 SVG 经文字转路径/身份回写或落版标题盖章后，图号追踪 metadata 与身份映射表实际不存在于根元素，后续成文门禁/身份回读看不到它们，或文档标题缺失；根属性含 `>` 时 metadata 强行插入属性内部，生成非法 SVG。它需要合法但特殊的根前置注释或属性内容，记 Low。
 - 最小修复建议：抽出共享的根 SVG 开标签定位器：先跳过 XML 注释/声明/处理指令，再按单双引号感知扫描真正的根开标签，返回其结束位置；`insertRootElement` 与 `rootSvgOpenTagEnd`/`insertSvgDocumentTitle` 共用该定位器，未找到真实根元素时抛 `SvgAnnotateError('invalid_svg')`。新增无注释正常根、前导注释含 `<svg>`、注释与根之间空白、根属性双/单引号含 `>`、根属性含转义引号、缺少根元素与真实 `insertCaptionMetadata`/`insertSvgIdentityMetadata`/`insertSvgDocumentTitle` 输出测试。批准语句：`批准 PAT-NS`。
 - 预估工作量：XS。
@@ -5734,6 +5726,7 @@ startxref
 - 严重度：Low。
 - 可能性：Medium；知识库锁死、磁盘读取/损坏、图谱表结构异常或判例锚点索引载入失败都会从适配器抛出异常，正常命中路径不受影响。
 - 证据：临时 `tsx` 探针用真实 `createPatentKgQueryTool` 注入所有方法都抛 `new Error('database is locked')` 的 adapter，并调用 `execute({query:'创造性'})`；又用真实 `createPatentCaseAnchorsTool` 注入抛 `new Error('anchor index corrupt')` 的 search 并调用 `execute({topic:'创造性'})`。两者均直接以普通 `Error` 拒绝：`isPatentToolError:false`、无 `code`、无 `details.tool`；对照两个检索工具会把同类错误包装为带 `tool_execution_failed` 与 `cause` 的 `PatentToolError`。
+
 扩展证据（2026-12-24 横向复核）：临时 `tsx` 探针用真实 `createPatentWikiSearchTool` 分别注入抛 `new Error('wiki dir read failed')` 的 `searchIn`，或返回一条卡片但 `formatAsContext` 抛 `new Error('body read failed')`；两次 `execute` 均直接以普通 `Error` 拒绝，`isPatentToolError:false`、无 `code`，与图谱/锚点结果一致。
 - 影响：知识图谱或判例锚点查询遇到数据层故障时，模型、轨迹与自动恢复无法取得稳定错误码、工具归属和原始原因，只会看到未分类异常，可能被误判成内部程序缺陷；错误仍然响亮终止且不会伪造命中，记 Low。
 - 最小修复建议：在三个工具的 `execute` 中用单一 try/catch 包住全部适配器/索引/卡片读取调用，保留 `KnowledgeDbVersionError` 等需要特殊处理的类型，其余异常统一抛 `PatentToolError('tool_execution_failed', `知识图谱查询失败：${errorMessage(error)}`, {tool:'patent_kg_query', cause:errorMessage(error)})` 与对应 `patent_case_anchors`/`patent_wiki_search` 文案，覆盖 Error 与非 Error 抛出值。新增 keyword/id/node_type 三种模式、anchors 与 wiki（`searchIn`/`formatAsContext` 分别抛错）的 Error/字符串异常、无命中正常路径与版本错误保留测试，断言 `error.info.code/details.tool/details.cause` 稳定且不泄漏堆栈。批准语句：`批准 PAT-OE`。
@@ -9636,16 +9629,8 @@ startxref
 - 位置：`packages/document/docx-kit/src/markdown.ts` 的 `parseMarkdown` 只在当前行调用 `parseHeading` 识别 `#` 开头的 ATX 标题，没有把紧随段落行的 `===`/`---` 下划线行配对为 Setext H1/H2；两条下划线因此作为普通文本行并入 paragraph，`renderDocx` 不会写出标题 `outlineLvl`。HTML renderer 使用 Marked，会按 CommonMark 生成对应 heading。
 - 维度：E（Markdown 块级标题词法、DOCX 标题大纲与跨格式成稿一致性）。
 - 严重度：Low。
-- 可能性：Medium；手写报告、法律/专利说明和外部转换器常用 Setext 主副标题，常见 `标题
-===` 或 `标题
----` 直接触发；ATX `#` 标题不受影响。
-- 证据：临时 `mts` 探针把 `总标题
-===
-
-副标题
----
-
-正文。` 同调真实 `parseMarkdown`、`renderDocx`、`extractDocxText` 与 `htmlRenderer.render`。HTML 正文依次为 `<h1>总标题</h1>`、`<h2>副标题</h2>`、`<p>正文。</p>`；DOCX 块模型却返回三个 `kind:'paragraph'`，文本分别为 `总标题 ===`、`副标题 ---`、`正文。`。真实 DOCX 投影的三个 section 也只有纯文本、没有 `headingLevel`，且 `problems:[]`。
+- 可能性：Medium；手写报告、法律/专利说明和外部转换器常用 Setext 主副标题，常见 `标题\n===` 或 `标题\n---` 直接触发；ATX `#` 标题不受影响。
+- 证据：临时 `mts` 探针把 `总标题\n===\n\n副标题\n---\n\n正文。` 同调真实 `parseMarkdown`、`renderDocx`、`extractDocxText` 与 `htmlRenderer.render`。HTML 正文依次为 `<h1>总标题</h1>`、`<h2>副标题</h2>`、`<p>正文。</p>`；DOCX 块模型却返回三个 `kind:'paragraph'`，文本分别为 `总标题 ===`、`副标题 ---`、`正文。`。真实 DOCX 投影的三个 section 也只有纯文本、没有 `headingLevel`，且 `problems:[]`。
 - 影响：标准 H1/H2 在 Word 成稿中被压平为普通段落，还泄露装饰下划线字符，导致标题样式、导航窗格、目录和按标题层级消费的结构信息缺失；正文文字仍完整，按 Low 记录。F-PAT-432 是模板是否重复注入 metadata H1 的判定，F-PAT-439 是交付锚点收集，本项是 DOCX 块解析器本身没有建立 Setext heading。
 - 最小修复建议：在块扫描中当已有段落后紧跟仅由 `=`+ 或 `-`+（允许 CommonMark 规定的至多三个前导空格与行尾空白）组成的 underline 时，消费该 underline 并把前一段落转换为 H1 或 H2；空行之外的普通段落、围栏代码、表格、引用或列表不可误配对，单独的 `---` 在无紧邻段落时仍是 thematic break/普通分隔而非标题。更稳妥的是复用维护中的 Markdown 块解析器并将 heading token 映射为现有 `headingXml`，同时确定 Setext 标题内联标记的投影语义。新增 `===`/`---`、不同长度、一到三个前导空格、tab/尾随空白、标题前后空行、多行段落、单独分隔线、普通正文 `人 ---`、围栏内示例、表格管线及真实 `parseMarkdown`、DOCX 写出/投影、HTML 对拍，断言 H1/H2 的 `headingLevel`、可见标题文本和块边界一致且装饰 underline 不外泄。批准语句：`批准 PAT-ZP`。
 - 预估工作量：S。
@@ -9999,8 +9984,7 @@ startxref
 - 维度：E（Markdown 缩进代码块语法、DOCX 等宽样式、换行/空白保真）。
 - 严重度：Low。
 - 可能性：Medium；手写模板、邮件/技术文档和外部转换器常用四空格或 tab 缩进代码，源码示例、配置片段与公式排版会受影响；围栏代码不受本项影响。
-- 证据：`pnpm exec tsx -e` 把两行输入 `    const x = 1;
-    console.log(x);` 同调真实 `parseMarkdown`、`renderDocx`、`extractDocxText` 与 `htmlRenderer.render`。HTML 生成一个 `<pre><code>`，内容保留两行与末尾换行；DOCX 块模型只有一个普通 paragraph/run，文本为 `const x = 1; console.log(x);`，真实投影同一空格分隔句子且没有 code run，`problems:[]`。
+- 证据：`pnpm exec tsx -e` 把两行输入 `    const x = 1;\n    console.log(x);` 同调真实 `parseMarkdown`、`renderDocx`、`extractDocxText` 与 `htmlRenderer.render`。HTML 生成一个 `<pre><code>`，内容保留两行与末尾换行；DOCX 块模型只有一个普通 paragraph/run，文本为 `const x = 1; console.log(x);`，真实投影同一空格分隔句子且没有 code run，`problems:[]`。
 - 影响：缩进代码在 Word 中丢失等宽字体、缩进和行边界，两行程序语句可能被读成连续自然语言，复制或审阅时容易出错；字符仍在，按 Low 记录。F-PAT/PAT-KA 只覆盖缩进的 `#` 被误提升为标题，F-DOC-065 是 tab 缩进中的围栏被误识别，F-DOC-094 是模板首行 trim，本项是普通缩进代码块整体没有块类型。
 - 最小修复建议：按 CommonMark 列宽规则识别行首四空格或 tab（tab 推进到 4 列 tab stop）开启的缩进代码块，连续缩进行以及内部空行归属同一代码块，遇到非缩进非空行结束；剥除规定的四列/容器缩进后，每个逻辑源码行输出独立等宽段落或真正的代码块样式，保留内部额外缩进、空行、尾随空格与制表符。不要把四空格文本误判为 heading/list/table/Setext，也不要继续依赖 line.trim。优先复用成熟 Markdown block parser。新增四空格、1–3/空格+tab/双 tab、混合缩进、空行夹在代码中、末尾空行、内部额外缩进、代码内含 `#`/列表符/围栏/表格、普通段落后缩进代码、列表内缩进代码、首尾缩进、真实 parse/render/OOXML run code/投影与 HTML pre/code 对拍，断言行数、空白和等宽样式一致，普通缩进文本不误判。批准语句：`批准 PAT-AAO`。
 - 预估工作量：S。
@@ -10013,9 +9997,7 @@ startxref
 - 维度：E（GFM 表格正文行列语义、常见 Markdown 渲染兼容与 DOCX 表格结构）。
 - 严重度：Low。
 - 可能性：Medium；人工编辑表格、复制数据时某行多写一个未转义管道很常见，GFM 渲染器会忽略多余单元，当前 Word 却新增空表头列并保留错位值。
-- 证据：`pnpm exec tsx -e` 对 `| A | B |
-| --- | --- |
-| 1 | 2 | 3 |` 同调真实 `parseMarkdown`、`renderDocx`、`extractDocxText` 与 `htmlRenderer.render`。Marked HTML 的表格明确只有 A/B 两列表头，正文只显示 1、2，多余 3 被忽略；真实 DOCX 投影却是表头 `| A | B |  |`、数据 `| 1 | 2 | 3 |`，第三列被提升为真实表格列。模型 rows 保留 header 2列与 body 3列的不一致。
+- 证据：`pnpm exec tsx -e` 对 `| A | B |\n| --- | --- |\n| 1 | 2 | 3 |` 同调真实 `parseMarkdown`、`renderDocx`、`extractDocxText` 与 `htmlRenderer.render`。Marked HTML 的表格明确只有 A/B 两列表头，正文只显示 1、2，多余 3 被忽略；真实 DOCX 投影却是表头 `| A | B |  |`、数据 `| 1 | 2 | 3 |`，第三列被提升为真实表格列。模型 rows 保留 header 2列与 body 3列的不一致。
 - 影响：GFM 中应被忽略的单元格在 Word 中被显示，并制造一个只有部分行有值的幽灵列；人工编辑残留的尾随管道/额外内容看似隐藏，却在交付件中进入表格。原始行文字仍存在，按结构语义记 Low。F-DOC-139 是无分隔行误建表，F-DOC-070 是分隔行列数匹配，本项是表格已成立后的 body 行列裁剪规则。
 - 最小修复建议：在表头与 delimiter row 确认时固定 `columnCount`，后续解析正文行时按该宽度归一：不足补空单元、超出部分按 GFM 忽略，或若产品选择保留则必须给可见 warning 且在所有格式一致声明；`tableXml` 只使用模型明确列宽，不能重新从所有正文行求最大值。保留行内转义管道、代码里的管道与已记录反斜杠奇偶规则，不要让裁剪发生在错误的文本单元。新增正文少于/等于/多于列、多行混合、多一个尾随管道、额外非空值、转义管道、错列分隔、header/body 行宽变化，经真实 parse/tableXml/ DOCX raw `w:tc` 数与投影、HTML table 对拍，断言 Word 列数与 GFM table 完全一致、缺失补空、多余不泄漏。批准语句：`批准 PAT-AAP`。
 - 预估工作量：XS。
@@ -10252,8 +10234,7 @@ startxref
 - 可能性：Medium；HTML 文本或代码展示中可能合法出现带空格的小于号示例，如 `< code>`；攻击者也可刻意添加一个空格把 HTML `code` 样式伪装成可见正文从而规避门禁。普通无空格 `<code>` 不受影响。
 - 证据：真实 Chrome Headless `--dump-dom` 对 `<div>< code>{{secret}}</ code></div><p>TODO</p>` 的 DOM 为 `<div>&lt; code&gt;{{secret}}<!-- code--></div><p>TODO</p>`：`< code>` 显示为字面文本，`{{secret}}` 是正文，`</ code>` 被当作 bogus comment 而非 closing tag。真实 `checkDocumentText('<div>< code>{{secret}}</ code></div>',{format:'html'})` 却只返回 `placeholder warn`“第 1 行仍有残余占位符”；正常 `<code>{{secret}}</code>` 返回 warn 可理解，但普通 `<div>{{secret}}</div>` 返回 `block`。因此只插入 `<` 后一个空格，就使可见阻断占位符从 block 降为 warn 并允许登记；同类 quoted 规则也用于 HTML `pre/kbd/samp/code` 与 `script/style` 非文本跳过。
 - 影响：读者在浏览器中清楚看到的未填变量、占位符或禁用词，会被扫描器误当代码示例/特殊元素，交付门禁从阻断降为警告，`document_deliver` 可成功登记本应拒绝的成品。它不执行脚本，但属于确定性的阻断绕过，按 Medium 记录。F-DOC-130 是合法标签尾 `/` 被误当自闭合，本项是元素名前的非法空白被误当标签开头。
-- 最小修复建议：按 HTML tokenizer 的 tag open 规则收紧：start tag 必须 `<` 后立刻为 ASCII alpha，end tag 必须 `</` 后立刻为 ASCII alpha；`< code>`、`< /code>`、`</ code>`、`<\tcode>`、`<
-code>` 都按文本/浏览器恢复处理，不能开启 quoted/non-text range，也不能从 closing stack 弹出。最好直接采用维护中的 HTML tokenizer 并保留 source span，替代手写 `TAG_OPENING`/`HTML_TAG`。新增 Chrome DOM 对拍的 start/end 标签前后空格、tab、换行、大小写、合法 `<pre>`/`<code>`/`<script>` 对照、`< code>{{secret}}</ code>`、`< pre>绝对</ pre>` 的 placeholder/anti_pattern 级别、空节与预算，再经真实 `checkDocumentText` 与 `document_deliver` 断言浏览器可见阻断内容始终 block、真正代码示例仍 warn。批准语句：`批准 PAT-ABG`。
+- 最小修复建议：按 HTML tokenizer 的 tag open 规则收紧：start tag 必须 `<` 后立刻为 ASCII alpha，end tag 必须 `</` 后立刻为 ASCII alpha；`< code>`、`< /code>`、`</ code>`、`<\tcode>`、`<\ncode>` 都按文本/浏览器恢复处理，不能开启 quoted/non-text range，也不能从 closing stack 弹出。最好直接采用维护中的 HTML tokenizer 并保留 source span，替代手写 `TAG_OPENING`/`HTML_TAG`。新增 Chrome DOM 对拍的 start/end 标签前后空格、tab、换行、大小写、合法 `<pre>`/`<code>`/`<script>` 对照、`< code>{{secret}}</ code>`、`< pre>绝对</ pre>` 的 placeholder/anti_pattern 级别、空节与预算，再经真实 `checkDocumentText` 与 `document_deliver` 断言浏览器可见阻断内容始终 block、真正代码示例仍 warn。批准语句：`批准 PAT-ABG`。
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。

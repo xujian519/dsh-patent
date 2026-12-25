@@ -79,17 +79,13 @@ function isDomainRecord(record: CaseRecord): record is DomainCaseRecord {
   return !record.kind.startsWith('case.')
 }
 
-function producerVersion(producer: RecordProducer): string | undefined {
-  return producer.kind === 'service' ? producer.version : undefined
-}
-
 function sameProducer(left: RecordProducer, right: RecordProducer): boolean {
   return left.kind === right.kind
     && left.id === right.id
     && left.actorName === right.actorName
     && left.actorId === right.actorId
     && left.deviceId === right.deviceId
-    && producerVersion(left) === producerVersion(right)
+    && left.version === right.version
 }
 
 function summaryMatchesRequest(summary: JsonObject, request: AdoptLegacyCandidateRequest): boolean {
@@ -129,11 +125,20 @@ async function readProjectionIfPresent(
   }
 }
 
-function assertProjectionReadable(projection: PatentCaseProjection): void {
-  const unreadable = projection.records.find(item => item.status === 'invalid' || item.status === 'unsupported')
-  if (unreadable !== undefined) {
-    throw new PatentCaseProtocolError(unreadable.code, `案件包已有无法读取的记录：${unreadable.message}`)
+interface ProjectedRecord {
+  readonly id: Digest
+  readonly record: CaseRecord
+}
+
+function assertProjectionReadable(projection: PatentCaseProjection): readonly ProjectedRecord[] {
+  const records: ProjectedRecord[] = []
+  for (const item of projection.records) {
+    if (item.status !== 'valid') {
+      throw new PatentCaseProtocolError(item.code, `案件包已有无法读取的记录：${item.message}`)
+    }
+    records.push({ id: item.id as Digest, record: item.record })
   }
+  return records
 }
 
 async function inspectExistingInitialization(
@@ -143,11 +148,12 @@ async function inspectExistingInitialization(
 ): Promise<ExistingInitialization | undefined> {
   const projection = await readProjectionIfPresent(service, request.workspaceRoot, request.matterId)
   if (projection === undefined) return undefined
-  assertProjectionReadable(projection)
-  const bootstraps = projection.records.flatMap((item) => {
-    if (item.status !== 'valid' || item.record.kind !== 'case.bootstrap') return []
-    return [{ id: item.id as Digest, record: item.record }]
-  })
+  const records = assertProjectionReadable(projection)
+  const bootstraps: BootstrapEntry[] = []
+  for (const item of records) {
+    if (item.record.kind !== 'case.bootstrap') continue
+    bootstraps.push({ id: item.id, record: item.record })
+  }
   if (bootstraps.length === 0) return undefined
   let selected: BootstrapEntry | undefined
   if (bootstraps.length === 1) {
@@ -190,10 +196,11 @@ async function inspectExistingInitialization(
     throw initializationConflict('案件包初始化记录与本次接管请求的完整摘要不一致，未选内容不能自动并入')
   }
   const summaries: { readonly id: Digest; readonly record: DomainCaseRecord }[] = []
-  for (const item of projection.records) {
-    if (item.status !== 'valid' || !isDomainRecord(item.record) || item.record.kind !== 'patent.adoption.summary') continue
-    if (item.record.body['operationId'] !== request.operationId) continue
-    summaries.push({ id: item.id as Digest, record: item.record })
+  for (const item of records) {
+    const record = item.record
+    if (!isDomainRecord(record) || record.kind !== 'patent.adoption.summary') continue
+    if (record.body['operationId'] !== request.operationId) continue
+    summaries.push({ id: item.id, record })
   }
   if (summaries.length > 1) {
     throw initializationConflict('案件包包含多份同一接管操作的汇总记录，不能自动合并')
@@ -206,10 +213,11 @@ async function inspectExistingInitialization(
     throw initializationConflict('案件包已有同一接管操作的不同请求记录，未选内容不能自动并入')
   }
   const commits: { readonly id: Digest; readonly record: CommitRecord }[] = []
-  for (const item of projection.records) {
-    if (item.status !== 'valid' || item.record.kind !== 'case.commit') continue
-    if (item.record.body.operationId !== request.operationId) continue
-    commits.push({ id: item.id as Digest, record: item.record })
+  for (const item of records) {
+    const record = item.record
+    if (record.kind !== 'case.commit') continue
+    if (record.body.operationId !== request.operationId) continue
+    commits.push({ id: item.id, record })
   }
   if (commits.length > 1) {
     throw initializationConflict('案件包包含多份同一接管操作的提交，不能自动合并')
@@ -333,14 +341,14 @@ async function expectedAdoptionRecords(
 async function assertExistingCommitMatchesPlan(
   plan: ConfirmedAdoptionPlan,
   existing: ExistingInitialization,
+  commitId: Digest,
   producer: RecordProducer,
 ): Promise<void> {
-  if (existing.commitId === undefined) return
   const expected = await expectedAdoptionRecords(plan, existing.createdAt, producer)
   if (existing.summaryId !== expected.summary) {
     throw initializationConflict('案件包既有接管汇总记录与本次接管计划不一致，不能重放')
   }
-  if (existing.commitId !== expected.commit) {
+  if (commitId !== expected.commit) {
     throw initializationConflict('案件包既有接管提交与本次接管计划不一致，不能重放')
   }
 }
@@ -354,11 +362,10 @@ async function assertNoAdoptionRecordConflicts(
 ): Promise<void> {
   const projection = await readProjectionIfPresent(service, request.workspaceRoot, request.matterId)
   if (projection === undefined) return
-  assertProjectionReadable(projection)
-  if (projection.records.length === 0) return
+  const records = assertProjectionReadable(projection)
+  if (records.length === 0) return
   const expected = await expectedAdoptionRecords(plan, createdAt, producer)
-  for (const item of projection.records) {
-    if (item.status !== 'valid') continue
+  for (const item of records) {
     const record = item.record
     if (record.kind === 'case.bootstrap') {
       if (record.body.operationId === plan.operationId && item.id !== expected.bootstrap) {
@@ -405,7 +412,7 @@ async function assertNoAdoptionRecordConflicts(
         && item.id !== expected.summary) {
         throw initializationConflict('案件包已有同一接管操作的不同汇总记录，不能追加记录')
       }
-      if (bodyOperationId === plan.operationId && !expected.all.has(item.id as Digest)) {
+      if (bodyOperationId === plan.operationId && !expected.all.has(item.id)) {
         throw initializationConflict('案件包已有同一接管操作的其他记录，不能追加记录')
       }
     }
@@ -537,22 +544,24 @@ export async function adoptLegacyCandidate(
     const scan = await scanLegacyWorkspacesDetailed(request.roots, scanOptions)
     const plan = resolveConfirmedAdoptionPlan(scan, request)
     if (existing?.commitId !== undefined) {
+      const commitId = existing.commitId
       await assertExistingCommitMatchesPlan(
         plan,
         existing,
+        commitId,
         adoptionProducer(started.context, request.producer),
       )
       if (recordedCommitId === undefined) {
         await createCaseHostWriter(service).recordOperationResult(started.context, {
           kind: 'commit',
-          recordId: existing.commitId,
+          recordId: commitId,
         })
       }
       return {
         status: 'replayed',
         matterId: request.matterId,
         operationId: request.operationId,
-        commitId: existing.commitId,
+        commitId,
       }
     }
     const createdAt = existing === undefined ? new Date().toISOString() : existing.createdAt

@@ -101,7 +101,6 @@ export interface RuleCheckGateOutcome {
 
 function dualInputAffectsFiling(skippedRuleIds: readonly string[], noticeIssue: boolean): boolean {
   if (skippedRuleIds.length === 0) return noticeIssue
-  if (FILING_DRAFTING_DOMAINS === undefined) return true
   return patentRulesApplyToDomains(skippedRuleIds, FILING_DRAFTING_DOMAINS)
 }
 

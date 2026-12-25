@@ -242,6 +242,39 @@ describe('domain record body __proto__ preservation', () => {
     expectInvalidRecord(() => validateRecord(withBadNested))
   })
 
+  it('rejects non-JSON array and object shapes with RECORD_INVALID', () => {
+    const extraProperty = [1] as unknown[] & { extra?: number }
+    extraProperty.extra = 2
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: extraProperty })))
+    const symbolKeyed = [1] as unknown[]
+    Object.defineProperty(symbolKeyed, Symbol('extra'), { value: 2, enumerable: true })
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: symbolKeyed })))
+    const accessorElement: unknown[] = []
+    Object.defineProperty(accessorElement, '0', { get: () => 1, enumerable: true })
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: accessorElement })))
+    const hiddenElement: unknown[] = []
+    Object.defineProperty(hiddenElement, '0', { value: 1, enumerable: false, writable: true })
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: hiddenElement })))
+    const sparse = new Array<unknown>(1)
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: sparse })))
+    const hiddenKey = { visible: 1 } as Record<string, unknown>
+    Object.defineProperty(hiddenKey, 'hidden', { value: 2, enumerable: false })
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: hiddenKey })))
+    const symbolObject = { visible: 1 } as Record<string, unknown>
+    Object.defineProperty(symbolObject, Symbol('hidden'), { value: 2, enumerable: true })
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: symbolObject })))
+    const accessorObject: Record<string, unknown> = {}
+    Object.defineProperty(accessorObject, 'value', { get: () => 1, enumerable: true })
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody({ value: accessorObject })))
+    const cyclic: Record<string, unknown> = {}
+    cyclic['self'] = cyclic
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody(cyclic)))
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody(new Date('2026-12-20T00:00:00.000Z'))))
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody(null)))
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody(['array-body'])))
+    expectInvalidRecord(() => validateRecord(domainRecordWithBody('string-body')))
+  })
+
   it('rejects a deeply nested domain body with RECORD_INVALID instead of overflowing the stack', () => {
     expectNestingRejection(domainRecordWithBody(nestedObject(300)))
   })

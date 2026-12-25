@@ -55,6 +55,9 @@ describe('rule scope coverage metadata', () => {
     expect(patentRuleScopeCovers('patent', 'patent-drafting')).toBe(false)
     expect(patentRuleScopeCovers('pack', 'patent-drafting')).toBe(false)
     expect(patentRuleScopeCovers('bogus', 'patent-drafting')).toBe(false)
+    expect(patentRuleScopeCovers('patent', 'patent')).toBe(true)
+    expect(patentRuleScopeCovers('patent-full', 'patent')).toBe(false)
+    expect(patentRuleScopeCovers('bogus', 'bogus')).toBe(true)
   })
 
   it('classifies rule ids by whether their declared domain applies to the target domains', () => {
@@ -65,5 +68,7 @@ describe('rule scope coverage metadata', () => {
     expect(patentRulesApplyToDomains(['NO-SUCH-RULE'], drafting)).toBe(true)
     expect(patentRulesApplyToDomains([], drafting)).toBe(false)
     expect(patentRulesApplyToDomains(['PR-OA-008'], PATENT_CASE_DOMAINS['patent-oa-response'])).toBe(true)
+    expect(patentRulesApplyToDomains(['PR-OA-008'], undefined)).toBe(true)
+    expect(patentRulesApplyToDomains([], undefined)).toBe(false)
   })
 })

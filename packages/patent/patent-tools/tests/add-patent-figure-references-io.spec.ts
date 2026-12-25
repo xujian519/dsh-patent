@@ -115,6 +115,20 @@ describe('add_patent_figure_references output IO failures', () => {
     expect(existsSync(outPath)).toBe(false)
   })
 
+  it('maps a racing EEXIST open failure to file_conflict', async () => {
+    const dir = makeDir()
+    const outPath = join(dir, 'race.svg')
+    io.openError.set(outPath, Object.assign(new Error('模拟并发创建'), { code: 'EEXIST' }))
+    const tool = createAddPatentFigureReferencesTool({ cwd: dir })
+
+    await expectFailure(
+      tool.execute({ svg_path: 'fig.svg', references: [{ label: 'Sensor', numeral: '10' }], output_filename: 'race' }, exec),
+      'file_conflict',
+      /输出文件已存在，拒绝覆盖：race\.svg/,
+    )
+    expect(existsSync(outPath)).toBe(false)
+  })
+
   it('removes the exclusive new file when writing the annotated SVG fails', async () => {
     const dir = makeDir()
     const outPath = join(dir, 'writefail.svg')

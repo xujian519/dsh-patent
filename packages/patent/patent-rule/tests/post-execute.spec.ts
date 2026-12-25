@@ -156,6 +156,15 @@ describe('tools/post-execute output gate', () => {
     expect(result.isError).toBe(false)
   })
 
+  it('falls back to the tool result when a draft argument carries no text leaves', async () => {
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.tools.register(deliveryTool('render_patent_document', 'HTML written: /tmp/out.html'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document', {
+      draft: { count: 1, empty: '' },
+    }))
+    expect(result.isError).toBe(false)
+  })
+
   it('accepts a review-level result when approval allows', async () => {
     const ctx = await mount({ rulesDir: makeRulesFixture() })
     let requested: unknown

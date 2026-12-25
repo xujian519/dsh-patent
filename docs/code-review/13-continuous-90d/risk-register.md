@@ -1126,7 +1126,7 @@ PAT-DL 是验收摘要层与记录层的集合一致性，不得依赖调用方�
 
 `PAT-AAF` 要先按 HTML 属性上下文解码一次 href/src/id/name，再做片段分类、百分号解码与锚点比较；`&amp;#35;` 不得二次解释为片段，detail 显示真实片段。 还必须按 URL 解析规则裁剪属性值边缘 ASCII 空白/C0，`href=" #missing "` 不能漏过。 URL 规范化还要移除片段任意位置的 ASCII tab/CR/LF，不能只做 trim。
 
-`PAT-AAG` 要给图片独立 AST/受限资源解析与 DOCX media relationship，或至少显示 alt 和稳定 unsupported；不能与链接共用外链，也不能让 ![alt](path) 原样作为 Word 正文。
+`PAT-AAG` 要给图片独立 AST/受限资源解析与 DOCX media relationship，或至少显示 alt 和稳定 unsupported；不能与链接共用外链，也不能让 `![alt](path)` 原样作为 Word 正文。
 
 `PAT-AAH` 要给中文禁用词可配置的词边界/术语豁免，不能裸子串误伤法定词；仍须基于 PAT-AAE 的可见文本并保留真正夸大结论的阻断。
 

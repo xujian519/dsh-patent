@@ -84,12 +84,17 @@ export function patentRuleScopeCovers(scope: string, required: string): boolean 
 /**
  * 判定命名规则中是否有规则适用于评估 `domains` 的 scope。规则域取自内置全量规则集：
  * 未声明域的规则适用于每个 scope；内置资产中没有的规则 id 按适用处理，避免自定义规则包绕过检查。
+ * 目标规则域未知（例如所需 scope 未注册）时按适用处理，避免跳过无法证明不适用的规则。
  * @param ruleIds - 待查规则 id（例如 `rule_check` 结果的 `dualInputSkipped`）。
- * @param domains - 目标 scope 评估的规则域。
+ * @param domains - 目标 scope 评估的规则域；undefined 表示域未知。
  * @returns 至少一条规则未声明域、声明域在 `domains` 内或 id 未知时为 true。
  */
-export function patentRulesApplyToDomains(ruleIds: readonly string[], domains: readonly string[]): boolean {
+export function patentRulesApplyToDomains(
+  ruleIds: readonly string[],
+  domains: readonly string[] | undefined,
+): boolean {
   if (ruleIds.length === 0) return false
+  if (domains === undefined) return true
   const rulesById = new Map(loadPatentFullRuleSet().ruleSet.rules.map(rule => [rule.id, rule]))
   return ruleIds.some((ruleId) => {
     const rule = rulesById.get(ruleId)

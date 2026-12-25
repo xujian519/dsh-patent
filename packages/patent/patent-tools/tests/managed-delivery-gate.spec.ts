@@ -296,6 +296,8 @@ describe('managed delivery gate', () => {
       text: '本案占位号为 CN20XX。',
       scope: 'patent-full',
     }, bound, 'bound-block')).toMatchObject({ isError: false, value: { blocked: true } })
+    expect(await call(ctx, 'law_verify', { text: 'BLOCK' }, bound, 'bound-law-block'))
+      .toMatchObject({ isError: false, value: { blocked: true } })
     expect(await call(ctx, 'law_verify', { references: ['专利法第22条'] }, bound, 'bound-law-refs'))
       .toMatchObject({ isError: false })
     const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
@@ -303,7 +305,12 @@ describe('managed delivery gate', () => {
       state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
     const blocked = validations.find(item => item.capability === 'patent.rule_check')
     expect(blocked).toMatchObject({ outcome: 'failed', conditions: ['blocked'] })
-    const refs = validations.find(item => item.capability === 'patent.law_verify')
+    const lawBlocked = validations.find(item =>
+      item.capability === 'patent.law_verify' && item.inputRefs.includes(textGateInputRef('text', 'BLOCK')))
+    expect(lawBlocked).toMatchObject({ outcome: 'failed', conditions: ['blocked'] })
+    const refs = validations.find(item =>
+      item.capability === 'patent.law_verify'
+      && item.inputRefs.includes(canonicalGateInputRef('references', ['专利法第22条'])))
     expect(refs?.inputRefs).toContain(canonicalGateInputRef('references', ['专利法第22条']))
 
     const legacyDenied = await call(ctx, 'build_patent_filing', {}, legacy, 'legacy-build-denied')

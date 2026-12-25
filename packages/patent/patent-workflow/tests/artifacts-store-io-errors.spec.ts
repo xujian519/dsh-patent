@@ -6,7 +6,7 @@ import { createArtifactStore, type ArtifactName } from '@deepseek-ai/dsh-patent-
 
 // 确定性注入 realpath/lstat 异常，覆盖受限制品存储的不可达路径与文件系统错误传播。
 const io = vi.hoisted(() => ({
-  realpathAllError: undefined as unknown,
+  realpathAllError: undefined as Error | undefined,
   realpathErrors: new Map<string, unknown>(),
   lstatErrors: new Map<string, unknown>(),
 }))

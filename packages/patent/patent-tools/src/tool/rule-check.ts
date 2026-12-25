@@ -21,7 +21,6 @@ import {
   loadSynonymsAsset,
   mergeRuleSets,
   patentCaseDomains,
-  patentRuleScopeSpec,
   summarizeRulePackLayers,
 } from '@deepseek-ai/dsh-patent-rule'
 import type { RulePackLoadResult } from '@deepseek-ai/dsh-patent-rule'
@@ -29,6 +28,7 @@ import { parseOfficeAction } from '@deepseek-ai/dsh-patent-core'
 import type { RuleAction, RuleSet, RuleSetValidationIssue, RuleSeverity, RuleViolation } from '@deepseek-ai/dsh-patent-core'
 import type { SynonymMap, SynonymsLoadResult } from '@deepseek-ai/dsh-patent-rule'
 import { PatentToolError } from '../error.ts'
+import { patentRuleScopeSpec } from '../rule-scope.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
 import { evaluatedTexts, EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'
 import type { EvaluatedText } from '../internal/evaluated-input.ts'

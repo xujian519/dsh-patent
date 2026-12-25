@@ -156,10 +156,6 @@ export {
   loadPatentElectricalRuleSet,
   loadPatentFullRuleSet,
   patentCaseDomains,
-  patentRuleScopeCovers,
-  patentRuleScopeDomains,
-  patentRuleScopeSpec,
-  patentRulesApplyToDomains,
   selectGateRules,
   PATENT_CASE_DOMAINS,
   PatentRuleAssetError,
@@ -167,9 +163,6 @@ export {
   type GateCheckType,
   type PatentCaseScope,
   type PatentComplianceLoadResult,
-  type PatentDomainPack,
-  type PatentRuleScopeDomains,
-  type PatentRuleScopeSpec,
 } from './runtime/patent-compliance.ts'
 export {
   renderStructuralGateDenial,

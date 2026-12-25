@@ -9,8 +9,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-patent-case'
 import type {} from '@deepseek-ai/dsh-patent-case-policy'
-import { patentCaseDomains, patentRuleScopeCovers, patentRulesApplyToDomains } from '@deepseek-ai/dsh-patent-rule'
+import { patentCaseDomains } from '@deepseek-ai/dsh-patent-rule'
 import type { PatentRuleManagedGate } from '@deepseek-ai/dsh-patent-rule'
+import { patentRuleScopeCovers, patentRulesApplyToDomains } from './rule-scope.ts'
 import {
   canonicalGateInputRef,
   createCaseToolScope,

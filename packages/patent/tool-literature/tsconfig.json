@@ -21,6 +21,9 @@
       "path": "../patent-core"
     },
     {
+      "path": "../../util/http-proxy"
+    },
+    {
       "path": "../../browser/browser-backend"
     }
   ]

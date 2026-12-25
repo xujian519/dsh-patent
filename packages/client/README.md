@@ -51,6 +51,7 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 | [`ui-code-viewer/`](ui-code-viewer/README.md) | Provider of the `code.viewer` Factory: read-only CodeMirror viewer with syntax highlighting, search, and copy | — |
 | [`ui-attachment/`](ui-attachment/README.md) | Registers composer and message-image attachment presentation | — |
 | [`ui-layout/`](ui-layout/README.md) | Arranges the main application regions | — |
+| [`document-static-html/`](document-static-html/README.md) | Prepares untrusted HTML as inert static documents for previews and printing | `ctx.documentStaticHtml` |
 | [`ui-device-info/`](ui-device-info/README.md) | Reads the current page’s browser and device information on demand | `ctx.deviceInfo` |
 | [`ui-responsive/`](ui-responsive/README.md) | Gives every Slot component the page's media-query answers and device class as `useMediaQuery` and `useMobile` | — |
 | [`ui-dockkit/`](ui-dockkit/README.md) | Provides docking layout operations and React components | — |

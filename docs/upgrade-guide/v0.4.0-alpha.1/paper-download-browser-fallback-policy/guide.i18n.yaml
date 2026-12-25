@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/paper-download-browser-fallback-policy/guide.md
+/:
+  en: fbff71e61b9acd70
+  zh: 4261b6bd9aa3e583
+/paper-download-browser-fallback-requires-a-policy-enforcing-extractor:
+  en: a645fa09c1730589
+  zh: a9f2428b03d4d068
+/paper-download-browser-fallback-requires-a-policy-enforcing-extractor/change:
+  en: ae8a0919f5d35cef
+  zh: 607e3dd3e369c57a
+/paper-download-browser-fallback-requires-a-policy-enforcing-extractor/migration:
+  en: b82771933cea32ff
+  zh: 166faecadb3bf596

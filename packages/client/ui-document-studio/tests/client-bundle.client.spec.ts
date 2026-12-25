@@ -117,6 +117,7 @@ describe('tsdown client artifact', () => {
     ctx.provide('remote:session', remoteSession as never)
     ctx.provide('remote:workspaceFiles', remoteWorkspaceFiles as never)
     ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
+    ctx.provide('documentStaticHtml', { sanitize: (source: string) => source } as never)
     const locale = await import('@deepseek-ai/dsh-client-locale/client')
     // The plugin under test injects `locale`; the locale plugin publishes the service on
     // its own activation turn, so wait for it before mounting or that mount stays pending.
@@ -131,7 +132,7 @@ describe('tsdown client artifact', () => {
     expect(exports.apply).toBeTypeOf('function')
     expect(exports.inject).toEqual([
       'slots', 'locale', 'uiConversation', 'conversation', 'sessions', 'connection', 'remote', 'remote:session',
-      'remote:workspaceFiles',
+      'remote:workspaceFiles', 'documentStaticHtml',
     ])
   })
 
@@ -204,6 +205,7 @@ describe('tsdown client artifact', () => {
       ctx.provide('remote:session', remoteSession as never)
       ctx.provide('remote:workspaceFiles', remoteWorkspaceFiles as never)
       ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
+      ctx.provide('documentStaticHtml', { sanitize: (source: string) => source } as never)
       const locale = await import('@deepseek-ai/dsh-client-locale/client')
       // The plugin under test injects `locale`; the locale plugin publishes the service on
       // its own activation turn, so wait for it before mounting or that mount stays pending.

@@ -27,6 +27,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 // Type-only: pulls the optional `sidebarRight` service (the file preview handoff).
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+// Type-only: pulls the documentStaticHtml service contract into this program.
+import type {} from '@deepseek-ai/dsh-client-document-static-html/client'
 // Type-only: pulls the agentPreset Session-projection key (summary.projectionValues).
 /* jscpd:ignore-end */
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
@@ -50,7 +52,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export { DOCUMENT_PRESET_ID }
 
 /** Required services for the view registration, the targets, and the auto-switch. */
-export const inject = ['slots', 'locale', 'uiConversation', 'conversation', 'sessions', 'connection', 'remote', 'remote:session', 'remote:workspaceFiles']
+export const inject = ['slots', 'locale', 'uiConversation', 'conversation', 'sessions', 'connection', 'remote', 'remote:session', 'remote:workspaceFiles', 'documentStaticHtml']
 
 /** Auto-switch retry window and cadence (the view setter mounts with the session seat). */
 const SWITCH_RETRY_MS = 150
@@ -112,6 +114,7 @@ async function openPath(
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-document-studio: dictionaries')
+  const sanitizeHtml = (content: string): string => ctx.documentStaticHtml.sanitize(content)
   /* jscpd:ignore-end */
   const config = Config((globalThis as { __DSH_DOCUMENT_STUDIO_CONFIG__?: unknown }).__DSH_DOCUMENT_STUDIO_CONFIG__ ?? {})
 
@@ -156,6 +159,7 @@ export function apply(ctx: ClientContext): void {
         statVersions: probe.statVersions,
         probeUnregistered: probe.unregisteredDeliverables,
         insertDraft: (text: string) => insertDraft(ctx, sessionId, text),
+        sanitizeHtml,
       }
     },
   }, StudioView))

@@ -54,6 +54,9 @@
       "path": "../../util/workspace-path"
     },
     {
+      "path": "../document-static-html/tsconfig.client.json"
+    },
+    {
       "path": "../../client/connection/tsconfig.client.json"
     },
     {

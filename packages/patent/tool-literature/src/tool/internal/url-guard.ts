@@ -34,13 +34,41 @@ const MAX_REDIRECTS = 5
 const RESERVED_HOST_SUFFIX = /(?:^|\.)(?:example|test|invalid)$/i
 
 /**
- * The four octets of a dotted quad. Callers only pass strings `isIP` already
- * accepted as IPv4, so the split always yields four numeric parts.
- * @param address - a validated IPv4 literal.
- * @returns the octets.
+ * Split a dotted IPv4 literal that `isIP` accepted into its four octets.
+ * @param address - an IPv4 literal that `isIP` accepted as version 4.
+ * @returns the four octets.
  */
-function ipv4Parts(address: string): number[] {
+function ipv4Octets(address: string): readonly number[] {
   return address.split('.').map(Number)
+}
+
+/**
+ * Parse an IPv6 literal that `isIP` accepted into eight 16-bit groups,
+ * expanding `::` and the dotted-quad tail. Browser URL normalization rewrites
+ * IPv4-mapped literals to hex groups, so classification cannot inspect the
+ * original spelling.
+ * @param address - an IPv6 literal that `isIP` accepted as version 6.
+ * @returns the eight groups.
+ */
+function ipv6Groups(address: string): readonly number[] {
+  let text = address.toLowerCase()
+  const lastColon = text.lastIndexOf(':')
+  const tail = text.slice(lastColon + 1)
+  if (tail.includes('.')) {
+    const octets = tail.split('.').map(Number)
+    const high = (Number(octets[0]) << 8) | Number(octets[1])
+    const low = (Number(octets[2]) << 8) | Number(octets[3])
+    text = `${text.slice(0, lastColon)}:${high.toString(16)}:${low.toString(16)}`
+  }
+  const compressed = text.split('::')
+  const leftText = String(compressed[0])
+  const left = leftText === '' ? [] : leftText.split(':')
+  const right = compressed.length === 2 && compressed[1] !== ''
+    ? String(compressed[1]).split(':')
+    : []
+  const fill = compressed.length === 2 ? 8 - left.length - right.length : 0
+  const parts = [...left, ...Array.from({ length: fill }, () => '0'), ...right]
+  return parts.map(part => Number.parseInt(part, 16))
 }
 
 /** Whether an IPv4 address is loopback, private, link-local, CGNAT or otherwise non-public. */
@@ -52,41 +80,81 @@ function isPrivateIpv4(parts: readonly number[]): boolean {
   if (a === 192 && b === 168) return true
   if (a === 100 && b >= 64 && b <= 127) return true
   if (a === 198 && (b === 18 || b === 19)) return true
-  // Documentation and benchmark blocks (TEST-NET-1/2/3, 192.0.0.0/24) are not public destinations.
+  // Documentation, benchmark and deprecated relay blocks are not public destinations.
   if (a === 192 && b === 0) return true
+  if (a === 192 && b === 88 && c === 99) return true
   if (a === 198 && b === 51 && c === 100) return true
   if (a === 203 && b === 0 && c === 113) return true
   if (a >= 224) return true
   return false
 }
 
+/** Rebuild an IPv4 address from its two high and low 16-bit groups. */
+function ipv4FromGroups(high: number, low: number): readonly number[] {
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff]
+}
+
+/** Whether a parsed IPv6 address belongs to any non-public or translation range. */
+function isPrivateIpv6(groups: readonly number[]): boolean {
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups
+  // Unspecified :: and loopback ::1, plus the deprecated IPv4-compatible ::/96 block.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true
+  // IPv4-mapped ::ffff:0:0/96 is classified by the embedded IPv4 destination.
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    return isPrivateIpv4(ipv4FromGroups(g6, g7))
+  }
+  // NAT64 well-known 64:ff9b::/96 maps its embedded IPv4; local-use and unknown layouts fail closed.
+  if (g0 === 0x64 && g1 === 0xff9b) {
+    if (g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return isPrivateIpv4(ipv4FromGroups(g6, g7))
+    return true
+  }
+  // 6to4 2002::/16 embeds the IPv4 destination in groups 1 and 2.
+  if (g0 === 0x2002) return isPrivateIpv4(ipv4FromGroups(g1, g2))
+  // IETF protocol assignments 2001::/23 (Teredo, benchmarking, ORCHID and related) and documentation 2001:db8::/32.
+  if (g0 === 0x2001 && (g1 <= 0x01ff || g1 === 0x0db8)) return true
+  // Discard-only 100::/64 and documentation 3fff::/20.
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true
+  if (g0 === 0x3fff && (g1 & 0xf000) === 0) return true
+  // Unique-local fc00::/7, link-local fe80::/10, deprecated site-local fec0::/10 and multicast ff00::/8.
+  if ((g0 & 0xfe00) === 0xfc00) return true
+  if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0) return true
+  if ((g0 & 0xff00) === 0xff00) return true
+  // Only global unicast 2000::/3 is a public destination; reserved prefixes fail closed.
+  return (g0 & 0xe000) !== 0x2000
+}
+
 /**
  * Whether a resolved address (IPv4 or IPv6) is not a public destination.
- * @param address - an IP literal.
- * @returns true for loopback, private, link-local, documentation and multicast ranges.
+ * @param address - an IP literal, optionally bracketed or with a zone id.
+ * @returns true for loopback, private, link-local, documentation, translation, multicast and unparseable addresses.
  */
 export function isPrivateAddress(address: string): boolean {
   /* v8 ignore next -- split always yields at least one element. */
   const bare = address.replace(/^\[|\]$/g, '').split('%')[0] ?? ''
   const version = isIP(bare)
-  if (version === 4) return isPrivateIpv4(ipv4Parts(bare))
-  if (version !== 6) return true
-  const value = bare.toLowerCase()
-  if (value === '::' || value === '::1') return true
-  if (value.startsWith('fc') || value.startsWith('fd')) return true
-  if (/^fe[89ab]/.test(value)) return true
-  if (value.startsWith('::ffff:')) return isPrivateIpv4(ipv4Parts(value.slice('::ffff:'.length)))
-  return false
+  if (version === 4) return isPrivateIpv4(ipv4Octets(bare))
+  if (version === 6) return isPrivateIpv6(ipv6Groups(bare))
+  return true
 }
 
 /**
- * Validate one URL before it is fetched.
+ * A validated URL plus the addresses a connection may use for it. Hostnames
+ * carry every approved resolution so the transport can pin its socket to them;
+ * IP literals and reserved test hosts skip resolution and carry none.
+ */
+export type DownloadTarget = {
+  readonly url: URL
+  readonly addresses: readonly ResolvedAddress[]
+}
+
+/**
+ * Validate one URL and retain the addresses approved for its connection.
  * @param raw - the candidate URL.
  * @param resolveHost - host resolver (injected for tests).
- * @returns the parsed URL.
+ * @returns the parsed URL and its validated addresses.
  * @throws Error when the scheme, host or resolved address is not allowed.
  */
-export async function assertDownloadUrl(raw: string, resolveHost: DownloadHostResolver): Promise<URL> {
+export async function resolveDownloadTarget(raw: string, resolveHost: DownloadHostResolver): Promise<DownloadTarget> {
   let url: URL
   try {
     url = new URL(raw)
@@ -107,9 +175,9 @@ export async function assertDownloadUrl(raw: string, resolveHost: DownloadHostRe
   }
   if (isIP(hostname) !== 0) {
     if (isPrivateAddress(hostname)) throw new Error(`拒绝访问私网地址：${hostname}`)
-    return url
+    return { url, addresses: [] }
   }
-  if (RESERVED_HOST_SUFFIX.test(hostname)) return url
+  if (RESERVED_HOST_SUFFIX.test(hostname)) return { url, addresses: [] }
   let addresses: readonly ResolvedAddress[]
   try {
     addresses = await resolveHost(hostname)
@@ -121,7 +189,18 @@ export async function assertDownloadUrl(raw: string, resolveHost: DownloadHostRe
   if (blocked !== undefined) {
     throw new Error(`主机 ${hostname} 解析到私网地址 ${blocked.address}`)
   }
-  return url
+  return { url, addresses: [...addresses] }
+}
+
+/**
+ * Validate one URL before it is fetched.
+ * @param raw - the candidate URL.
+ * @param resolveHost - host resolver (injected for tests).
+ * @returns the parsed URL.
+ * @throws Error when the scheme, host or resolved address is not allowed.
+ */
+export async function assertDownloadUrl(raw: string, resolveHost: DownloadHostResolver): Promise<URL> {
+  return (await resolveDownloadTarget(raw, resolveHost)).url
 }
 
 /**
@@ -130,6 +209,8 @@ export async function assertDownloadUrl(raw: string, resolveHost: DownloadHostRe
  * @param init - fetch options (the guard overrides `redirect`).
  * @param resolveHost - host resolver.
  * @param fetchImpl - fetch implementation.
+ * @param onTarget - receives each validated hop before its fetch starts so
+ *   the transport can pin the connection to the addresses just approved.
  * @returns the final non-redirect response.
  * @throws Error when a hop is refused or the chain exceeds {@link MAX_REDIRECTS}.
  */
@@ -138,10 +219,13 @@ export async function fetchFollowingSafeRedirects(
   init: RequestInit,
   resolveHost: DownloadHostResolver,
   fetchImpl: typeof fetch = globalThis.fetch,
+  onTarget?: (target: DownloadTarget) => void,
 ): Promise<Response> {
   let current = url
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const checked = await assertDownloadUrl(current, resolveHost)
+    const target = await resolveDownloadTarget(current, resolveHost)
+    onTarget?.(target)
+    const checked = target.url
     const response = await fetchImpl(checked.toString(), { ...init, redirect: 'manual' })
     if (response.status < 300 || response.status >= 400) return response
     const location = response.headers.get('location')

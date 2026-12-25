@@ -600,7 +600,7 @@ export async function composeManagedFilingReview(
       ...(preflight.summary === undefined ? {} : { preflight: preflight.summary }),
       preflightWarnings: preflight.warnings,
       manifestCaseId: String(scope.matterId),
-    }, options, cwd, signal)
+    }, { ...options, figureRoots: [work] }, cwd, signal)
     const docxBytes = await readFile(composed.stagedDocxPath)
     const manifestBytes = encoder.encode(composed.manifestText)
     signal.throwIfAborted()

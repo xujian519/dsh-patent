@@ -184,6 +184,7 @@ describe('build_patent_filing tool', () => {
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
         chromePath: '/usr/bin/chrome',
+        resolveCwd: async () => work,
       })
       const value = await tool.execute({
         draft: draftFixture(figure),
@@ -214,6 +215,7 @@ describe('build_patent_filing tool', () => {
         figureScale: 3,
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       await expect(tool.execute({
         draft: draftFixture(figure),
@@ -273,6 +275,7 @@ describe('build_patent_filing tool', () => {
         figureScale: 3,
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       const pdfPath = join(work, 'with-pdf（待确认稿，非提交件）.pdf')
       writeFileSync(pdfPath, 'pdf')
@@ -307,6 +310,7 @@ describe('build_patent_filing tool', () => {
         figureScale: 3,
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       const value = await tool.execute({
         draft: { ...draftFixture(figure), patentType: 'invention' },
@@ -373,6 +377,7 @@ describe('build_patent_filing tool', () => {
         figureScale: 3,
         figureEvidenceGate: 'off',
         timeoutMs: 1_000,
+        resolveCwd: async () => work,
       })
       // 无案号、无 outputDir：显式 outputRoot 是这次写入的目录。
       const value = await tool.execute({

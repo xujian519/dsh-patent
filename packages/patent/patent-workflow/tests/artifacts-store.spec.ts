@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -389,6 +389,259 @@ describe('confined artifact store', () => {
         .rejects.toMatchObject({ code: 'case-outside-root' })
     } finally {
       await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a case artifacts symlink that points at another case inside the root', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const store = createArtifactStore(root)
+    const caseA = join(root, '2026-UM-006')
+    const caseB = join(root, '2026-UM-007')
+    const existing = await store.putArtifact(caseB, write('claims_draft', '他案权项'))
+    const indexBefore = await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')
+    await mkdir(caseA, { recursive: true })
+    await symlink(join(caseB, 'artifacts'), join(caseA, 'artifacts'), 'dir')
+
+    await expect(store.putArtifact(caseA, write('spec_draft', '侵入正文')))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putContentAddressed(caseA, 'claims_draft', '侵入证据'))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.getArtifact(caseA, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.listArtifacts(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+
+    expect(await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')).toBe(indexBefore)
+    expect(await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')).toBe('他案权项')
+    await expect(readFile(join(caseB, 'artifacts', `spec_draft@${artifactDigest('侵入正文')}.md`), 'utf8'))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(store.listArtifacts(caseB)).resolves.toEqual([existing])
+  })
+
+  it('rejects a case artifacts symlink that points outside the root without changing the target', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const outside = await mkdtemp(join(tmpdir(), 'dsh-artifact-target-'))
+    try {
+      const sentinel = JSON.stringify({ version: 1, caseId: 'outside', artifacts: [] })
+      await writeFile(join(outside, 'index.json'), sentinel)
+      const caseDir = join(root, '2026-UM-006')
+      await mkdir(caseDir, { recursive: true })
+      await symlink(outside, join(caseDir, 'artifacts'), 'dir')
+      const store = createArtifactStore(root)
+
+      await expect(store.putArtifact(caseDir, write())).rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(store.putContentAddressed(caseDir, 'claims_draft', '权利要求 1'))
+        .rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(store.getArtifact(caseDir, `claims_draft@${artifactDigest('权利要求 1')}`))
+        .rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(store.listArtifacts(caseDir)).rejects.toMatchObject({ code: 'case-outside-root' })
+
+      expect(await readFile(join(outside, 'index.json'), 'utf8')).toBe(sentinel)
+      expect(await readdir(outside)).toEqual(['index.json'])
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a dangling case artifacts symlink', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const caseDir = join(root, '2026-UM-006')
+    await mkdir(caseDir, { recursive: true })
+    await symlink(join(root, 'missing-artifacts-target'), join(caseDir, 'artifacts'), 'dir')
+    const store = createArtifactStore(root)
+
+    await expect(store.putArtifact(caseDir, write())).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putContentAddressed(caseDir, 'claims_draft', '权利要求 1'))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.getArtifact(caseDir, `claims_draft@${artifactDigest('权利要求 1')}`))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.listArtifacts(caseDir)).rejects.toMatchObject({ code: 'case-outside-root' })
+  })
+
+  it('rejects a case artifacts symlink through the free functions', async () => {
+    const dir = await makeCase()
+    const target = await mkdtemp(join(tmpdir(), 'dsh-artifact-target-'))
+    try {
+      await symlink(target, join(dir, 'artifacts'), 'dir')
+      await expect(putArtifact(dir, write())).rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(putContentAddressed(dir, 'claims_draft', '权利要求 1'))
+        .rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(getArtifact(dir, `claims_draft@${artifactDigest('权利要求 1')}`))
+        .rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(listArtifacts(dir)).rejects.toMatchObject({ code: 'case-outside-root' })
+      expect(await readdir(target)).toEqual([])
+    } finally {
+      await rm(target, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a case directory symlink that points at another case inside the root', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const store = createArtifactStore(root)
+    const caseA = join(root, '2026-UM-006')
+    const caseB = join(root, '2026-UM-007')
+    const existing = await store.putArtifact(caseB, write('claims_draft', '他案权项'))
+    const indexBefore = await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')
+    const contentBefore = await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')
+    await symlink(caseB, caseA, 'dir')
+
+    await expect(store.putArtifact(caseA, write('spec_draft', '侵入正文')))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putContentAddressed(caseA, 'claims_draft', '侵入证据'))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.getArtifact(caseA, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.listArtifacts(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+
+    expect(await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')).toBe(indexBefore)
+    expect(await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')).toBe(contentBefore)
+    await expect(readFile(join(caseB, 'artifacts', `spec_draft@${artifactDigest('侵入正文')}.md`), 'utf8'))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(store.listArtifacts(caseB)).resolves.toEqual([existing])
+  })
+
+  it('rejects a symlinked directory component between the root and the case', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const store = createArtifactStore(root)
+    const realDir = join(root, 'real')
+    const caseB = join(realDir, '2026-UM-007')
+    const existing = await store.putArtifact(caseB, write('claims_draft', '他案权项'))
+    const indexBefore = await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')
+    const contentBefore = await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')
+    const linkedDir = join(root, 'linked')
+    await symlink(realDir, linkedDir, 'dir')
+    const caseA = join(linkedDir, '2026-UM-007')
+
+    await expect(store.putArtifact(caseA, write('spec_draft', '侵入正文')))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putContentAddressed(caseA, 'claims_draft', '侵入证据'))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.getArtifact(caseA, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.listArtifacts(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+
+    expect(await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')).toBe(indexBefore)
+    expect(await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')).toBe(contentBefore)
+    await expect(readFile(join(caseB, 'artifacts', `spec_draft@${artifactDigest('侵入正文')}.md`), 'utf8'))
+      .rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(store.listArtifacts(caseB)).resolves.toEqual([existing])
+  })
+
+  it('rejects a symlinked index.json on read and write', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const store = createArtifactStore(root)
+    const caseB = join(root, '2026-UM-007')
+    const existing = await store.putArtifact(caseB, write('claims_draft', '他案权项'))
+    const indexBefore = await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')
+    const caseA = join(root, '2026-UM-006')
+    await mkdir(join(caseA, 'artifacts'), { recursive: true })
+    await writeFile(join(caseA, 'artifacts', `${existing.ref}.md`), '他案权项')
+    await symlink(join(caseB, 'artifacts', 'index.json'), join(caseA, 'artifacts', 'index.json'))
+
+    await expect(store.listArtifacts(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.getArtifact(caseA, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putArtifact(caseA, write('spec_draft', '侵入正文')))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    expect(await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')).toBe(indexBefore)
+  })
+
+  it('rejects a symlinked artifact body on read and write', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const store = createArtifactStore(root)
+    const caseB = join(root, '2026-UM-007')
+    const existing = await store.putArtifact(caseB, write('claims_draft', '他案权项'))
+    const contentBefore = await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')
+    const specText = '他案说明书'
+    const spec = await store.putContentAddressed(caseB, 'spec_draft', specText)
+    const specBefore = await readFile(join(caseB, 'artifacts', `${spec.ref}.md`), 'utf8')
+    const caseA = join(root, '2026-UM-006')
+    await mkdir(join(caseA, 'artifacts'), { recursive: true })
+    await symlink(join(caseB, 'artifacts', `${existing.ref}.md`), join(caseA, 'artifacts', `${existing.ref}.md`))
+    await symlink(join(caseB, 'artifacts', `${spec.ref}.md`), join(caseA, 'artifacts', `${spec.ref}.md`))
+
+    await expect(store.getArtifact(caseA, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putArtifact(caseA, write('spec_draft', specText)))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(store.putContentAddressed(caseA, 'spec_draft', specText))
+      .rejects.toMatchObject({ code: 'case-outside-root' })
+    expect(await readFile(join(caseB, 'artifacts', `${existing.ref}.md`), 'utf8')).toBe(contentBefore)
+    expect(await readFile(join(caseB, 'artifacts', `${spec.ref}.md`), 'utf8')).toBe(specBefore)
+  })
+
+  it('rejects symlinked case directories, indexes, and bodies through free functions and the unconfined store', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const caseB = join(root, '2026-UM-007')
+    const existing = await putArtifact(caseB, write('claims_draft', '他案权项'))
+    const indexBefore = await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')
+    const caseA = join(root, '2026-UM-006')
+    await symlink(caseB, caseA, 'dir')
+    const unconfined = createUnconfinedArtifactStore()
+
+    for (const ops of [
+      {
+        putArtifact: (dir: string) => putArtifact(dir, write('spec_draft', '侵入正文')),
+        putContentAddressed: (dir: string) => putContentAddressed(dir, 'claims_draft', '侵入证据'),
+        getArtifact: (dir: string) => getArtifact(dir, existing.ref),
+        listArtifacts: (dir: string) => listArtifacts(dir),
+      },
+      {
+        putArtifact: (dir: string) => unconfined.putArtifact(dir, write('spec_draft', '侵入正文')),
+        putContentAddressed: (dir: string) => unconfined.putContentAddressed(dir, 'claims_draft', '侵入证据'),
+        getArtifact: (dir: string) => unconfined.getArtifact(dir, existing.ref),
+        listArtifacts: (dir: string) => unconfined.listArtifacts(dir),
+      },
+    ]) {
+      await expect(ops.putArtifact(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(ops.putContentAddressed(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(ops.getArtifact(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(ops.listArtifacts(caseA)).rejects.toMatchObject({ code: 'case-outside-root' })
+    }
+    expect(await readFile(join(caseB, 'artifacts', 'index.json'), 'utf8')).toBe(indexBefore)
+
+    const plainCase = join(root, '2026-UM-008')
+    await mkdir(join(plainCase, 'artifacts'), { recursive: true })
+    const outside = join(root, 'outside-target')
+    await writeFile(outside, '他案内容')
+    await symlink(outside, join(plainCase, 'artifacts', 'index.json'))
+    await expect(listArtifacts(plainCase)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(unconfined.listArtifacts(plainCase)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await rm(join(plainCase, 'artifacts', 'index.json'))
+    await symlink(outside, join(plainCase, 'artifacts', `${existing.ref}.md`))
+    await expect(getArtifact(plainCase, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+    await expect(unconfined.getArtifact(plainCase, existing.ref)).rejects.toMatchObject({ code: 'case-outside-root' })
+  })
+
+  it('allows ordinary nested cases and a root reached through an aliased directory', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-artifact-root-'))
+    const nested = join(root, 'nested', '2026-UM-006')
+    const store = createArtifactStore(root)
+    const meta = await store.putArtifact(nested, write())
+    expect((await store.getArtifact(nested, meta.ref)).text).toBe('权利要求 1')
+    const rootCase = await store.putArtifact(root, write('claims_draft', '根目录案卷'))
+    await expect(store.listArtifacts(root)).resolves.toEqual([rootCase])
+
+    const container = await mkdtemp(join(tmpdir(), 'dsh-artifact-alias-'))
+    try {
+      const realRoot = join(container, 'real-root')
+      await mkdir(realRoot, { recursive: true })
+      const aliasRoot = join(container, 'alias-root')
+      await symlink(realRoot, aliasRoot, 'dir')
+      const aliasStore = createArtifactStore(aliasRoot)
+      const caseDir = join(aliasRoot, '2026-UM-009')
+      const aliased = await aliasStore.putArtifact(caseDir, write())
+      await expect(aliasStore.getArtifact(caseDir, aliased.ref)).resolves.toEqual({ text: '权利要求 1', meta: aliased })
+      await expect(aliasStore.listArtifacts(caseDir)).resolves.toEqual([aliased])
+      expect(await readFile(join(realRoot, '2026-UM-009', 'artifacts', 'index.json'), 'utf8')).toContain(aliased.ref)
+
+      const realStore = createArtifactStore(realRoot)
+      const spelledViaAlias = join(aliasRoot, '2026-UM-010')
+      const viaAlias = await realStore.putArtifact(spelledViaAlias, write('claims_draft', '别名案卷'))
+      await expect(realStore.listArtifacts(spelledViaAlias)).resolves.toMatchObject([{ ref: viaAlias.ref }])
+      const caseB = join(realRoot, '2026-UM-011')
+      const existing = await realStore.putArtifact(caseB, write('claims_draft', '他案权项'))
+      const linkedCase = join(aliasRoot, '2026-UM-012')
+      await symlink(caseB, linkedCase, 'dir')
+      await expect(realStore.putArtifact(linkedCase, write('spec_draft', '侵入正文')))
+        .rejects.toMatchObject({ code: 'case-outside-root' })
+      await expect(realStore.listArtifacts(caseB)).resolves.toEqual([existing])
+    } finally {
+      await rm(container, { recursive: true, force: true })
     }
   })
 

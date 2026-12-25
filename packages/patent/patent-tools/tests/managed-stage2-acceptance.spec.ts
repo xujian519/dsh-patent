@@ -414,7 +414,7 @@ describe('stage 2 managed filing acceptance', () => {
     expect(existsSync(join(workspace, '_matter-log.md'))).toBe(false)
 
     const draftText = filingTextsFromDraft(draftFixture()).text
-    expect(await call(ctx, agent, 'rule_check', { text: draftText }, 'acceptance-rule-v1'))
+    expect(await call(ctx, agent, 'rule_check', { text: draftText, scope: 'patent-drafting' }, 'acceptance-rule-v1'))
       .toMatchObject({ isError: false })
     expect(await call(ctx, agent, 'law_verify', { text: draftText }, 'acceptance-law-v1'))
       .toMatchObject({ isError: false })
@@ -479,7 +479,7 @@ describe('stage 2 managed filing acceptance', () => {
     expect(stale).toMatchObject({ isError: true, error: { info: { code: 'DEPENDENCY_STALE' } } })
 
     const updatedText = filingTextsFromDraft(draftFixture('一种改进的检测装置', '实施例1：包括壳体与传感器，检测精度进一步提高。')).text
-    expect(await call(ctx, agent, 'rule_check', { text: updatedText }, 'acceptance-rule-v2'))
+    expect(await call(ctx, agent, 'rule_check', { text: updatedText, scope: 'patent-drafting' }, 'acceptance-rule-v2'))
       .toMatchObject({ isError: false })
     expect(await call(ctx, agent, 'law_verify', { text: updatedText }, 'acceptance-law-v2'))
       .toMatchObject({ isError: false })
@@ -560,7 +560,7 @@ describe('stage 2 managed filing acceptance', () => {
       outputName: 'review-doc-restricted',
     }, 'acceptance-review-restricted')
     expect(restricted).toMatchObject({ isError: true, error: { info: { code: 'DEPENDENCY_STALE' } } })
-    expect(await call(ctx, agent, 'rule_check', { text: updatedText }, 'acceptance-rule-restricted'))
+    expect(await call(ctx, agent, 'rule_check', { text: updatedText, scope: 'patent-drafting' }, 'acceptance-rule-restricted'))
       .toMatchObject({ isError: false })
     expect(await call(ctx, agent, 'law_verify', { text: updatedText }, 'acceptance-law-restricted'))
       .toMatchObject({ isError: false })
@@ -568,5 +568,29 @@ describe('stage 2 managed filing acceptance', () => {
       outputName: 'review-doc-restricted',
     }, 'acceptance-review-recovered'))
     expect(objectOf(recovered.validation).restrictionGeneration).toBe(1)
+  }, 60_000)
+
+  it('rejects a default-scope rule_check for managed filing until a drafting scope covers the draft', async () => {
+    const { ctx, agent } = await fixture()
+    successfulValue(await call(ctx, agent, 'save_patent_filing_draft', {
+      caseId: String(matterId),
+      draft: draftFixture(),
+    }, 'scope-save-draft'))
+    const draftText = filingTextsFromDraft(draftFixture()).text
+    expect(await call(ctx, agent, 'rule_check', { text: draftText }, 'scope-default-rule'))
+      .toMatchObject({ isError: false })
+    expect(await call(ctx, agent, 'law_verify', { text: draftText }, 'scope-law'))
+      .toMatchObject({ isError: false })
+    const denied = await call(ctx, agent, 'build_patent_filing', {
+      outputName: 'scope-denied',
+    }, 'scope-build-denied')
+    expect(denied).toMatchObject({ isError: true, error: { info: { code: 'DEPENDENCY_STALE' } } })
+    expect(JSON.stringify(denied)).toContain('rule_check 记录已失效')
+    expect(JSON.stringify(denied)).toContain('input-refs')
+    expect(await call(ctx, agent, 'rule_check', { text: draftText, scope: 'patent-drafting' }, 'scope-drafting-rule'))
+      .toMatchObject({ isError: false })
+    successfulValue(await call(ctx, agent, 'build_patent_filing', {
+      outputName: 'scope-allowed',
+    }, 'scope-build-allowed'))
   }, 60_000)
 })

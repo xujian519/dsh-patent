@@ -28,7 +28,7 @@ kind: "package-reference"
 
 `adoptLegacyCandidate(service, request, scanOptions?)` 执行明确的确认步骤。调用方提供新的 `MatterId`、作为幂等键的新 `OperationId`、已确认的 `previewId` 与 `fingerprint`、已授权工作目录和宿主生产者身份。函数重新扫描根目录，预览缺失或变化时以 `REVISION_STALE` 拒绝；它通过禁止跟随符号链接的描述符重新读取每个确认文件，写入前核对准确摘要和字节长度。随后创建一份 bootstrap、一份接管汇总、每个已确认非共享项目提示的一份 `patent.adoption.project` 记录、每个文件的一份 `patent.adoption.file` 快照及各自资源与初始版本、`_matter-log.md` 和旧 `artifacts/index.json` 的非权威 `patent.adoption.legacy-clue` 记录，以及一个初始提交。相同字节共享一个内容寻址对象，但每个文件保留自己的资源和版本。未确认的项目提示把文件保留为共享资源；所有候选之外的未归属文件不会包含在内。旧文件只被读取，不会改名、移动或修改。既有案件检查与接管提交共同声明案件应用能力集，使重放能够遍历项目、兼容身份与交接记录。
 
-使用同一 `operationId` 和完整请求重试会返回已有提交及 `status: 'replayed'`。对已初始化案件使用另一操作会以 `WORKSPACE_CONFLICT` 失败，不追加记录。案件包包含多份初始化记录时，只有在用户通过 `ctx.patentCase.selectPrimaryBootstrap` 选择了主 bootstrap 并使其匹配本次接管操作与证据指纹后，操作才会继续；未选择或不匹配的主记录都会以 `WORKSPACE_CONFLICT` 失败关闭且不新增记录，未选 bootstrap 原样保留、不会自动并入。使用同一旧材料另建案件时必须提供新的 `MatterId`。同一设备的确认初始化由 `CaseInitializationLock` 串行化，首个提交仍通过正常的案件写入锁发布。
+使用同一 `operationId`、完整请求和生产者主体对既有案件包重试会重新扫描已确认的根目录，按计划的准确记录摘要核对既有汇总与提交，并返回已有提交及 `status: 'replayed'`，不重写任何记录；设备本地缺少操作结果时从既有的就绪提交恢复。对已初始化案件使用另一操作、不同请求、不同生产者身份或不同设备主体，或既有汇总、提交与确认计划不一致时，会在写入任何记录前以 `WORKSPACE_CONFLICT` 失败；原提交保持就绪，其资源版本保持可读。判定在写入前比较完整 bootstrap 摘要、生产者、预览身份、项目与既有提交；恢复写入前还会核对计划的资源、版本、项目和汇总身份。案件包包含多份初始化记录时，只有在用户通过 `ctx.patentCase.selectPrimaryBootstrap` 选择了主 bootstrap 并使其匹配本次接管操作与证据指纹后，操作才会继续；未选择或不匹配的主记录都会以 `WORKSPACE_CONFLICT` 失败关闭且不新增记录，未选 bootstrap 原样保留、不会自动并入。使用同一旧材料另建案件时必须提供新的 `MatterId`。同一设备的确认初始化由 `CaseInitializationLock` 串行化，首个提交仍通过正常的案件写入锁发布。
 
 旧 `artifacts/index.json` 只作发现线索，不用来确定当前版本、证明日志引用存在或生成候选与决定状态。确认接管时，其解析条目和案卷日志条目保存在标记 `authoritative: false` 的 `patent.adoption.legacy-clue` 记录中。
 

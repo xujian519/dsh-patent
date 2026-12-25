@@ -311,9 +311,10 @@ async function boot(options: BootOptions = {}): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-loader-'))
   outDir = await mkdtemp(join(tmpdir(), 'dsh-patent-filing-out-'))
   const interpreter = join(root, 'python3')
-  const figure = join(outDir, 'fig1.png')
+  const figure = join(root, 'fig1.png')
   await writeFile(interpreter, '#!/bin/sh\nexit 0\n')
   await writeFile(figure, 'png')
+  await writeFile(join(outDir, 'fig1.png'), 'png')
   const configPath = join(root, 'cordis.yml')
   const rows = [
     "- name: '@deepseek-ai/dsh-session-projection'",
@@ -418,7 +419,7 @@ describe('patent-filing real Loader composition through cordis.yml', () => {
 
   it('builds through the tool runtime and answers with model-facing prose', async () => {
     const ctx = await boot()
-    const figure = join(outDir ?? '', 'fig1.png')
+    const figure = join(root ?? '', 'fig1.png')
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,
       callId: ToolCallId('patent-filing-build'),
@@ -524,7 +525,7 @@ describe('patent-filing figure capability composition', () => {
       callId: ToolCallId('patent-filing-evidence'),
       name: 'build_patent_filing',
       arguments: {
-        draft: evidenceDraft(join(outDir ?? '', 'fig1.png')),
+        draft: evidenceDraft(join(root ?? '', 'fig1.png')),
         outputName: '证据成文',
         caseId: 'case-1',
         acceptance_ref: `figure_acceptance@${hex('7')}`,

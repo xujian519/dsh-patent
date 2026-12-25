@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/cad-mapping-resolver
  */
 
-import { assertCadSourceScope, canonicalJson, requireCadObjectFields, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import { assertCadSourceScope, canonicalJson, requireCadObjectFields } from '@deepseek-ai/dsh-patent-core'
 import type {
   CadComponentRegistry,
   CadSourceScope,
@@ -343,9 +343,6 @@ export async function loadCadMappingResolution(
       `CAD 映射解析快照重读失败：${error instanceof Error ? error.message : String(error)}`,
       { tool: TOOL },
     )
-  }
-  if (sha256Hex(text) !== normalized.sha256) {
-    throw new PatentToolError('tool_execution_failed', `${normalized.ref} 的正文摘要不符`, { tool: TOOL })
   }
   const resolution = parseCadMappingResolutionJson(text)
   if (canonicalJson(resolution.scope) !== canonicalJson(scope)) {

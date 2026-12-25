@@ -55,10 +55,54 @@ type ReductionContext = {
   blocked: string | null
 }
 
-/** A priced line, with its payable amount kept in 分 for the total. */
-type ComputedLine = {
-  line: FeeLine
+/** One line's payable after reduction, the display label, and the structured outcome behind it. */
+type ReducedPayable = {
   payableFen: number | null
+  label: string | null
+  /** False only when a reduced payable was computed from a reduction rule with no verification date. */
+  ruleVerified: boolean
+  /** True when the item's reduction scope is not recorded (`reducible: null`). */
+  scopeUnrecorded: boolean
+  /** The reduction's year cap when this line's year falls beyond it, otherwise null. */
+  yearCappedAt: number | null
+}
+
+/** A priced line, with its payable amount kept in 分 for the total. */
+type ComputedLine = ReducedPayable & {
+  line: FeeLine
+}
+
+/** Line label used when an item's reduction scope is not recorded. */
+const UNRECORDED_SCOPE_LABEL = '未减缴（适用范围未登记）'
+
+/**
+ * Record a line priced without a reduction, stating why when a reduction was requested.
+ * @param payableFen - The line's payable amount in 分, or null when unrecorded.
+ * @param label - Display label stating why the reduction did not apply, or null.
+ * @param flags - Structured line facts the outcome reads instead of matching labels.
+ * @returns The line's reduction record.
+ */
+function unreducedPayable(
+  payableFen: number | null,
+  label: string | null,
+  flags: { scopeUnrecorded?: boolean; yearCappedAt?: number } = {},
+): ReducedPayable {
+  return {
+    payableFen,
+    label,
+    ruleVerified: true,
+    scopeUnrecorded: flags.scopeUnrecorded === true,
+    yearCappedAt: flags.yearCappedAt ?? null,
+  }
+}
+
+/**
+ * Note that a reduced payable was computed from a reduction rule without a verification date.
+ * @param percent - Applied reduction percentage.
+ * @returns The shared unverified-reduction note.
+ */
+function unverifiedRuleNote(percent: number): string {
+  return `减缴比例未核验：减缴 ${String(percent)}% 未记录核验日期，减缴后金额未核验。`
 }
 
 /**
@@ -268,6 +312,7 @@ function pricedLine(
     ...(year === undefined ? {} : { year }),
   })
   return {
+    ...reduced,
     line: {
       id,
       name,
@@ -277,13 +322,12 @@ function pricedLine(
       unitAmount: amount,
       subtotal: subtotalFen === null ? null : formatFen(subtotalFen),
       payable: reduced.payableFen === null ? null : formatFen(reduced.payableFen),
-      status: statusOf(amount !== null, item.verifiedOn !== null),
+      status: statusOf(amount !== null, item.verifiedOn !== null && reduced.ruleVerified),
       reduction: reduced.label,
       legalBasis: item.legalBasis,
       valueSource: valueSourceOf(item),
       notes,
     },
-    payableFen: reduced.payableFen,
   }
 }
 
@@ -339,6 +383,7 @@ function latePaymentLine(item: FeeItem, year: number, lateMonths: number | undef
   // the line without a figure so the total is withheld rather than omitting it.
   if (rule === undefined) {
     return [{
+      ...unreducedPayable(null, null),
       line: {
         ...latePaymentBase(item, year, lateMonths, `超期 ${String(lateMonths)} 个月，每月加收比例未登记`),
         unitAmount: null,
@@ -350,7 +395,6 @@ function latePaymentLine(item: FeeItem, year: number, lateMonths: number | undef
         valueSource: valueSourceOf(item),
         notes: ['费用索引未登记该年费条目的滞纳金规则：每月加收比例未知，本次不给滞纳金金额。'],
       },
-      payableFen: null,
     }]
   }
   const notes: string[] = []
@@ -362,6 +406,7 @@ function latePaymentLine(item: FeeItem, year: number, lateMonths: number | undef
   const withinWindow = lateMonths <= rule.maxMonths
   const surchargeFen = monthly === null || !withinWindow ? null : checkedMultiply(monthly, lateMonths)
   return [{
+    ...unreducedPayable(surchargeFen, null),
     line: {
       ...latePaymentBase(item, year, lateMonths, `超期 ${String(lateMonths)} 个月，每月加收当年全额年费的 ${String(rule.monthlyPercent)}%`),
       unitAmount: monthly === null ? null : formatFen(monthly),
@@ -377,7 +422,6 @@ function latePaymentLine(item: FeeItem, year: number, lateMonths: number | undef
       },
       notes,
     },
-    payableFen: surchargeFen,
   }]
 }
 
@@ -416,38 +460,46 @@ function applyReduction(args: {
   notes: string[]
   reduction: ReductionContext | null
   year?: number
-}): { payableFen: number | null; label: string | null } {
+}): ReducedPayable {
   const { item, subtotalFen, notes, reduction, year } = args
-  if (reduction === null) return { payableFen: subtotalFen, label: null }
+  if (reduction === null) return unreducedPayable(subtotalFen, null)
   const { request, rule } = reduction
   if (item.reducible === false) {
     notes.push('本项不属于费用减缴范围：按全额计。')
-    return { payableFen: subtotalFen, label: '未减缴（不适用）' }
+    return unreducedPayable(subtotalFen, '未减缴（不适用）')
   }
   if (item.reducible !== true) {
     notes.push('减缴适用范围未登记：本项按全额计。')
-    return { payableFen: subtotalFen, label: '未减缴（适用范围未登记）' }
+    return unreducedPayable(subtotalFen, UNRECORDED_SCOPE_LABEL, { scopeUnrecorded: true })
   }
-  if (year !== undefined && item.reductionMaxYears !== undefined && year > item.reductionMaxYears) {
-    notes.push(`减缴只覆盖第 ${String(item.reductionMaxYears)} 年度及以前：本年度按全额计。`)
-    return { payableFen: subtotalFen, label: `未减缴（仅前 ${String(item.reductionMaxYears)} 年适用）` }
+  const maxYears = item.reductionMaxYears
+  if (year !== undefined && maxYears !== undefined && year > maxYears) {
+    notes.push(`减缴只覆盖第 ${String(maxYears)} 年度及以前：本年度按全额计。`)
+    return unreducedPayable(subtotalFen, `未减缴（仅前 ${String(maxYears)} 年适用）`, { yearCappedAt: maxYears })
   }
   if (rule === undefined) {
     notes.push('费用索引没有登记该减缴：无法给出减缴后金额。')
-    return { payableFen: null, label: '减缴未登记' }
+    return unreducedPayable(null, '减缴未登记')
   }
   if (rule.reductionPercent === null) {
     notes.push('减缴比例未转录：无法给出减缴后金额。')
-    return { payableFen: null, label: '减缴比例未转录' }
+    return unreducedPayable(null, '减缴比例未转录')
   }
   if (rule.requiresFiling && !request.filed) {
     notes.push('未办理费减备案：不得按减缴计算，本项按全额计。')
-    return { payableFen: subtotalFen, label: '未减缴（未备案）' }
+    return unreducedPayable(subtotalFen, '未减缴（未备案）')
   }
-  if (subtotalFen === null) return { payableFen: null, label: `减缴 ${String(rule.reductionPercent)}%` }
+  const percent = rule.reductionPercent
+  const label = `减缴 ${String(percent)}%`
+  if (subtotalFen === null) return unreducedPayable(null, label)
+  const ruleVerified = rule.verifiedOn !== null
+  if (!ruleVerified) notes.push(unverifiedRuleNote(percent))
   return {
-    payableFen: applyPercent(subtotalFen, 100 - rule.reductionPercent),
-    label: `减缴 ${String(rule.reductionPercent)}%`,
+    payableFen: applyPercent(subtotalFen, 100 - percent),
+    label,
+    ruleVerified,
+    scopeUnrecorded: false,
+    yearCappedAt: null,
   }
 }
 
@@ -468,6 +520,14 @@ function resolveReduction(
   return { request, rule, blocked: rule === undefined ? `未登记 ${request.kind} 减缴` : null }
 }
 
+/** What the priced lines show about the requested reduction. */
+type ReductionLineSummary = {
+  applied: boolean
+  pendingAmount: boolean
+  scopeUnrecorded: boolean
+  yearCappedAt: number | null
+}
+
 /** Summarize how the reduction request was handled. */
 function reductionOutcome(reduction: ReductionContext, lines: ComputedLine[]): ReductionOutcome {
   // 标签是「减缴 X%」但 payable 为 null 时并没有给出减缴后金额，不能报 applied。
@@ -475,18 +535,25 @@ function reductionOutcome(reduction: ReductionContext, lines: ComputedLine[]): R
     line.line.reduction?.startsWith('减缴 ') === true && line.payableFen !== null)
   const pendingAmount = lines.some(line =>
     line.line.reduction?.startsWith('减缴 ') === true && line.payableFen === null)
+  const scopeUnrecorded = lines.some(line => line.scopeUnrecorded)
+  const capped = lines.find(line => line.yearCappedAt !== null)
   const percent = reduction.rule?.reductionPercent
   return {
     kind: reduction.request.kind,
     filed: reduction.request.filed,
     reductionPercent: percent === undefined || percent === null ? null : String(percent),
     applied,
-    reason: reductionReason(reduction, applied, pendingAmount),
+    reason: reductionReason(reduction, {
+      applied,
+      pendingAmount,
+      scopeUnrecorded,
+      yearCappedAt: capped?.yearCappedAt ?? null,
+    }),
   }
 }
 
 /** State why the reduction was or was not applied. */
-function reductionReason(reduction: ReductionContext, applied: boolean, pendingAmount: boolean): string {
+function reductionReason(reduction: ReductionContext, summary: ReductionLineSummary): string {
   if (reduction.blocked !== null) return reduction.blocked
   if (reduction.rule?.reductionPercent === null || reduction.rule?.reductionPercent === undefined) {
     return '减缴比例未转录：本次不给减缴后金额。'
@@ -494,10 +561,16 @@ function reductionReason(reduction: ReductionContext, applied: boolean, pendingA
   if (!reduction.request.filed && reduction.rule.requiresFiling) {
     return '未办理费减备案：仅对不以此为前提的费种适用。'
   }
-  if (pendingAmount) return '减缴适用费种缺少金额：本次不给减缴后金额。'
-  return applied
-    ? `已按减缴 ${String(reduction.rule.reductionPercent)}% 计算适用费种。`
-    : '本案没有落在减缴范围内的费用项。'
+  if (summary.pendingAmount) return '减缴适用费种缺少金额：本次不给减缴后金额。'
+  if (summary.applied) {
+    if (reduction.rule.verifiedOn === null) return unverifiedRuleNote(reduction.rule.reductionPercent)
+    return `已按减缴 ${String(reduction.rule.reductionPercent)}% 计算适用费种。`
+  }
+  if (summary.scopeUnrecorded) return '减缴适用范围未登记：本次不按减缴计算。'
+  if (summary.yearCappedAt !== null) {
+    return `减缴仅覆盖前 ${String(summary.yearCappedAt)} 年，本年度不按减缴计算。`
+  }
+  return '本案没有落在减缴范围内的费用项。'
 }
 
 /**

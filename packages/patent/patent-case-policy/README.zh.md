@@ -50,7 +50,7 @@ ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 A
 
 tools/pre-execute、单调 ctx.tools.guard() 与 tools/execute 构成一条执行链。工具访问类别取自各注册工具的 `access` 元数据（`file`、`network` 或 `interactive`），而不是硬编码工具名，因此改名或新增的内置工具会保持其分类。文件系统解析、补丁解析、Agent 查找与模型请求准入通过 `src/ports.ts` 的窄端口访问宿主，并由 `src/adapters.ts` 绑定到 Cordis 服务；策略服务自身只依赖这些端口契约。read、read_image、write、edit 和 apply_patch 等文件访问工具的目标通过文件系统端口（由 ctx.fs 支撑）解析，包容性检查前会跟随符号链接。读取或写入受管工作区中的 _patent-case 会以 TOOL_NOT_ADAPTED 拒绝。apply_patch 在工具体执行前解析并检查每个新增、更新、删除和移动目标。尚未绑定的旧式文件写入或已适配工具调用会在整个派发期间持有工作目录模式写入屏障，运行时取得屏障后再次核对模式：模式激活先完成时以 `CASE_NOT_ADOPTED` 拒绝旧式写入，旧式写入仍在进行时激活以 `CONCURRENT_WRITE` 失败。
 
-对绑定工作区中可读文件的写入只作为外部变更放行。成功分派后，会话记录包含调用 ID、工具和后端显示路径的 patent-case/external-change。该标记是审计记录，永远不是公共候选或提交。写入另一个受配置管理的工作区返回 WORKSPACE_CONFLICT。绑定会话中，或工作目录位于含已锚定案件的工作区中的会话中，未适配工具返回 TOOL_NOT_ADAPTED；ask_user_question 仍可使用。
+对绑定工作区中可读文件的写入只作为外部变更放行。已派发调用的工具体可能改动任一获准目标时，会话记录包含调用 ID、工具和后端显示路径的 patent-case/external-change：成功结果（含 apply_patch 的结构化部分完成结果）、派发后取消产生的 `ABORTED` 结果或文件系统 `FS_ABORTED` 失败，以及上述结果被下游 tools/post-execute 监听器拦截或下游监听器抛错的情形。记录会在下游监听器错误传播前完成，因此最终工具结果以错误结束时标记仍会写入。派发前被拒绝（策略拒绝、审批不可用、被拒绝或被取消、派发前取消）以及工具体失败但未改动任何文件的调用（edit 失配、patch 预检拒绝、写入失败）不记录任何内容。该标记是审计记录，永远不是公共候选或提交。写入另一个受配置管理的工作区返回 WORKSPACE_CONFLICT。绑定会话中，或工作目录位于含已锚定案件的工作区中的会话中，未适配工具返回 TOOL_NOT_ADAPTED；ask_user_question 仍可使用。
 
 web_fetch 和 web_search 在绑定会话中评估 network.fetch 限制，可用时携带目标主机名和用途标签。缺少 URL、目标无效或案件状态不可读时失败关闭。未绑定的旧目录保持现有工具行为。
 

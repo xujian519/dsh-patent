@@ -22,6 +22,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { createPatentRuleManagedGate } from '../src/managed-rule-gate.ts'
+import { createRuleCheckTool } from '../src/tool/rule-check.ts'
 
 const matterId = 'matter_11111111111111111111111111111111' as MatterId
 const producerRecord = {
@@ -114,7 +115,7 @@ async function fixture() {
     deliveryGate: [{ tool: 'build_patent_filing', requires: ['rule_check', 'law_verify'] }],
   })
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))
-  ctx.tools.register(booleanTool('rule_check'))
+  ctx.tools.register(createRuleCheckTool())
   ctx.tools.register(booleanTool('law_verify'))
   ctx.tools.register(buildTool())
   ctx.patentCasePolicy.registerManagedPureComputeTool('rule_check')
@@ -169,10 +170,18 @@ async function call(
   return result
 }
 
+async function ruleValidations(ctx: Context, workspace: string) {
+  const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+  return projection.records.flatMap(state =>
+    state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
+    .filter(item => item.capability === 'patent.rule_check')
+}
+
 describe('managed delivery gate', () => {
   it('binds check results to managed validation records and bypasses the legacy session ledger', async () => {
     const { ctx, workspace, bound } = await fixture()
-    expect(await call(ctx, 'rule_check', { text: 'draft text', notice: '驳回理由' }, bound, 'bound-rule')).toMatchObject({ isError: false })
+    expect(await call(ctx, 'rule_check', { text: 'draft text', scope: 'patent-drafting' }, bound, 'bound-rule'))
+      .toMatchObject({ isError: false })
     expect(await call(ctx, 'law_verify', { text: 'draft text', proposition: '创造性' }, bound, 'bound-law'))
       .toMatchObject({ isError: false })
     const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
@@ -182,7 +191,10 @@ describe('managed delivery gate', () => {
     expect(validations.find(item => item.capability === 'patent.rule_check')).toMatchObject({
       outcome: 'passed',
       conditions: [],
-      inputRefs: [textGateInputRef('text', 'draft text'), textGateInputRef('notice', '驳回理由')].sort(),
+      inputRefs: [
+        textGateInputRef('text', 'draft text'),
+        textGateInputRef('scope', 'patent-drafting'),
+      ].sort(),
     })
     const law = validations.find(item => item.capability === 'patent.law_verify')
     expect(law).toMatchObject({ outcome: 'passed', conditions: [] })
@@ -193,9 +205,98 @@ describe('managed delivery gate', () => {
     expect(built.isError, JSON.stringify(built)).toBe(false)
   })
 
+  it('records a default-scope rule_check as not assessed for the filing gate', async () => {
+    const { ctx, workspace, bound } = await fixture()
+    expect(await call(ctx, 'rule_check', { text: 'draft text' }, bound, 'bound-default-scope'))
+      .toMatchObject({ isError: false, value: { scope: 'patent', blocked: false } })
+    const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    const validations = projection.records.flatMap(state =>
+      state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
+    const rule = validations.find(item => item.capability === 'patent.rule_check')
+    expect(rule).toMatchObject({ outcome: 'not_assessed', conditions: ['insufficient-scope'] })
+    expect(rule?.inputRefs).toContain(textGateInputRef('scope', 'patent'))
+    expect(rule?.inputRefs).not.toContain(textGateInputRef('scope', 'patent-drafting'))
+  })
+
+  it('marks rule_check results passed for every scope that covers the filing-drafting domains', async () => {
+    const { ctx, workspace, bound } = await fixture()
+    const scopes = [
+      'patent-drafting',
+      'patent-full',
+      'patent-electrical',
+      'patent-mechanical',
+      'patent-software',
+      'patent-chemical',
+      'patent-medical',
+      'patent-legal',
+    ] as const
+    for (const [index, scope] of scopes.entries()) {
+      const callId = `scope-pass-${String(index)}`
+      const result = await call(ctx, 'rule_check', { text: 'draft text', scope }, bound, callId)
+      expect(result, scope).toMatchObject({ isError: false, value: { scope, blocked: false } })
+      if (scope !== 'patent-drafting') {
+        // Full-asset scopes evaluate the office-action response pack, so its dual-input
+        // rules are listed as skipped; their domain is outside the drafting domains.
+        expect(result, scope).toMatchObject({
+          value: { dualInputSkipped: ['PR-OA-008', 'PR-OA-009'] },
+        })
+      }
+      const rule = (await ruleValidations(ctx, workspace))
+        .filter(item => item.inputRefs.includes(textGateInputRef('scope', scope)))
+        .at(-1)
+      expect(rule, scope).toMatchObject({ outcome: 'passed', conditions: [] })
+      expect(rule?.inputRefs, scope).toEqual(expect.arrayContaining([
+        textGateInputRef('text', 'draft text'),
+        textGateInputRef('scope', 'patent-drafting'),
+      ]))
+    }
+  })
+
+  it('keeps a full-scope rule_check passed when the notice yields no rejection grounds', async () => {
+    const { ctx, workspace, bound } = await fixture()
+    const result = await call(ctx, 'rule_check', {
+      text: 'draft text',
+      scope: 'patent-full',
+      notice: '驳回理由',
+    }, bound, 'bound-full-bad-notice')
+    expect(result).toMatchObject({ isError: false })
+    expect(result).toMatchObject({
+      value: { dualInputSkipped: ['PR-OA-008', 'PR-OA-009'], dualInputNoticeIssue: '通知书未识别到驳回理由' },
+    })
+    const rule = (await ruleValidations(ctx, workspace))
+      .filter(item => item.inputRefs.includes(textGateInputRef('scope', 'patent-full')))
+      .at(-1)
+    expect(rule).toMatchObject({ outcome: 'passed', conditions: [] })
+  })
+
+  it('marks a full-scope rule_check with an assessed notice as passed', async () => {
+    const { ctx, workspace, bound } = await fixture()
+    const result = await call(ctx, 'rule_check', {
+      text: 'draft text',
+      scope: 'patent-full',
+      notice: '权利要求1不具备创造性',
+    }, bound, 'bound-full-notice')
+    expect(result).toMatchObject({ isError: false })
+    const value = (result as { value?: Record<string, unknown> }).value
+    expect(value?.['dualInputSkipped']).toBeUndefined()
+    const rule = (await ruleValidations(ctx, workspace))
+      .filter(item => item.inputRefs.includes(textGateInputRef('scope', 'patent-full')))
+      .at(-1)
+    expect(rule).toMatchObject({ outcome: 'passed', conditions: [] })
+    expect(rule?.inputRefs).toEqual(expect.arrayContaining([
+      textGateInputRef('text', 'draft text'),
+      textGateInputRef('scope', 'patent-full'),
+      textGateInputRef('scope', 'patent-drafting'),
+    ]))
+  })
+
   it('stores blocked checks without letting them satisfy a delivery and keeps the legacy gate for unbound sessions', async () => {
     const { ctx, workspace, bound, legacy } = await fixture()
-    expect(await call(ctx, 'rule_check', { text: 'BLOCK text' }, bound, 'bound-block'))
+    expect(await call(ctx, 'rule_check', {
+      text: '本案占位号为 CN20XX。',
+      scope: 'patent-full',
+    }, bound, 'bound-block')).toMatchObject({ isError: false, value: { blocked: true } })
+    expect(await call(ctx, 'law_verify', { text: 'BLOCK' }, bound, 'bound-law-block'))
       .toMatchObject({ isError: false, value: { blocked: true } })
     expect(await call(ctx, 'law_verify', { references: ['专利法第22条'] }, bound, 'bound-law-refs'))
       .toMatchObject({ isError: false })
@@ -204,13 +305,18 @@ describe('managed delivery gate', () => {
       state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
     const blocked = validations.find(item => item.capability === 'patent.rule_check')
     expect(blocked).toMatchObject({ outcome: 'failed', conditions: ['blocked'] })
-    const refs = validations.find(item => item.capability === 'patent.law_verify')
+    const lawBlocked = validations.find(item =>
+      item.capability === 'patent.law_verify' && item.inputRefs.includes(textGateInputRef('text', 'BLOCK')))
+    expect(lawBlocked).toMatchObject({ outcome: 'failed', conditions: ['blocked'] })
+    const refs = validations.find(item =>
+      item.capability === 'patent.law_verify'
+      && item.inputRefs.includes(canonicalGateInputRef('references', ['专利法第22条'])))
     expect(refs?.inputRefs).toContain(canonicalGateInputRef('references', ['专利法第22条']))
 
     const legacyDenied = await call(ctx, 'build_patent_filing', {}, legacy, 'legacy-build-denied')
     expect(legacyDenied).toMatchObject({ isError: true })
     expect(JSON.stringify(legacyDenied)).toContain('rule_check')
-    expect(await call(ctx, 'rule_check', { text: 'draft text' }, legacy, 'legacy-rule'))
+    expect(await call(ctx, 'rule_check', { text: 'draft text', scope: 'patent-drafting' }, legacy, 'legacy-rule'))
       .toMatchObject({ isError: false })
     expect(await call(ctx, 'law_verify', { references: ['专利法第22条'] }, legacy, 'legacy-law'))
       .toMatchObject({ isError: false })

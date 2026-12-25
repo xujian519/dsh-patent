@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/patent-managed-filing-rule-check-scope/guide.md
+/:
+  en: 8ad4a2e69f5e36cd
+  zh: ce318f1d4b149edd
+/managed-filing-requires-a-rule-check-with-a-drafting-covering-scope:
+  en: e7f3bbcfcbff48f7
+  zh: 8b603dfe307ff617
+/managed-filing-requires-a-rule-check-with-a-drafting-covering-scope/change:
+  en: 2b5d2092ae086a3b
+  zh: 33d68a5f3ed13051
+/managed-filing-requires-a-rule-check-with-a-drafting-covering-scope/migration:
+  en: b6e6e3a6b3d4e095
+  zh: 8eaf618fa1e23bf2

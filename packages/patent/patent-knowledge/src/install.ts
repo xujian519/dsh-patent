@@ -203,8 +203,8 @@ export async function installKnowledgeDb(options: InstallKnowledgeDbOptions = {}
   if (!existsSync(input)) {
     throw new Error(`输入库不存在（${input}）。请用 --from 指定 knowledge.db 路径。`)
   }
-  // 同文件守卫用真实路径比较：文本相等会漏掉 /x/./k.db、symlink 别名等写法，
-  // 一旦误判为不同路径，先删后建会把源库不可逆删除。
+  // 同文件守卫用真实路径比较：文本相等会漏掉 /x/./k.db、symlink 别名与
+  // 大小写不敏感文件系统上的大小写变体，一旦误判为不同路径，先删后建会把源库不可逆删除。
   if (resolveRealPath(input) === resolveRealPath(output)) {
     throw new Error('--output 与 --input 指向同一文件（含路径别名），会破坏源库，请指定不同输出路径。')
   }

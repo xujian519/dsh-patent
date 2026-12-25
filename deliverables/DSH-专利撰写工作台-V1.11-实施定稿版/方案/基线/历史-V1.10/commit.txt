@@ -1,0 +1,4 @@
+commit: 6c092dd03cc6e54ba410a35fd2bc124ff708ef6d
+branch: feat/patent-figures-cnipa
+captured: 2026-12-19T02:38:00+08:00
+worktree: git diff HEAD (tracked files only)

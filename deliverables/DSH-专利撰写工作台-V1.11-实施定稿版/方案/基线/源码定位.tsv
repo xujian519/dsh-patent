@@ -1,0 +1,33 @@
+path	line	file_sha256	source_excerpt
+packages/api/remote-access/src/index.ts	199	fdbd14722dcecb20311aa9feb84b3046a231ecab4431271d7ab1363f14eda09c	decide(request: RemoteAccessRequest<Principal>): RemoteAccessDecision {
+packages/host/authentication-desktop/src/index.ts	25	297872098b0146a9d73a932b658125c8e0134f84958876351f4d9b69415101ef	const peer = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+packages/host/authentication-token/src/login-peers.ts	187	47ef158a2c2b335e9bc344b28a3b6f306611afdd079ebe0ce8791152205bcfb4	const peer = this.ctx.connection.createPeer({ principal: { kind: 'owner' } })
+packages/api/workspace-files/src/index.ts	319	2a614d5b0bd828c15adfb864621956ff068810e9f6c04481a46a743a0ee88e05	/**
+packages/fs/fs/src/types.ts	118	50160048d22e249f9f548d94ccdd03c773775975d697a207c6b32dd48aebb1f4	* Guarded write intent. `createIfAbsent` rejects an existing target with
+packages/util/file-operations/src/index.ts	733	95ca50f10bc3d4e143303c96356ba5ea8655f7a09ec6ce438e988040547bf293	case 'write': {
+packages/util/atomic-write/src/index.ts	277	647641192af1baebeb0f00babebedd57d98ad0d9cfb32cc505d2650bab439389	* Hold the cross-process writer lock for `filename` around one operation. The
+packages/session/session-persistence-sqlite/src/lease.ts	1	fb2f9c1ce5e222e011b443098b1d0da297bf2629c5bbe18c3393b8e76126843e	/**
+packages/patent/patent-workbench/src/case-reader.ts	128	1c9fdf5ff52210cb3fb0db4d95d4a96f0ce6feafb0712ca2e6ad2cc3efdd406c	* @returns case summaries; directories without a case manifest are ignored.
+packages/patent/patent-workbench/src/rpc.ts	51	20180086fef2842cc544e41cc2c2415755e2305ebdf9e05d1977a9cb9f790615	export class PatentWorkbenchService extends TypertRemoteService {
+packages/patent/patent-core/src/paths.ts	162	e050cf7ae94fd53be06ef9b9ec44f98c48b99b5c9129c9d61dfb58f45df63795	export function lookupCaseRoot(input: CaseRootLookupInput): CaseRootLookup {
+packages/patent/patent-tools/src/tool/workbench-link-patent-case.ts	302	a5444731dbbd8770a90d5c27652ae33eb4899b4ac7b4636483e1c33af110a14c	const root = tasks.find(t => t.parentId === null && t.title === run.input.caseNumber && t.source === 'patent') ?? null
+packages/patent/patent-rule/src/runtime/delivery-gate.ts	153	4c00e2f4300d670fa7fd6f34ddb3c9ef10711a3f4d81f594ed139828770477db	* Canonical case key of one declared case value: the leading case number when the
+packages/client/ui-dockkit/src/client/components/DockSurface.tsx	317	d030e69cdd306827618a809ca724c230faf3f2e4fe45a36c11ac4846ae2add27	/** Recursive docked layout; floating content is rendered separately by FloatLayer. */
+packages/client/ui-dockkit/src/client/components/TabLayout.tsx	136	c959b6261b45bc357dc2690cb07ede831191dc50ba8b443c1435a168a9b6a687	throw new Error('DockLayout requires one pane or two horizontally split panes')
+packages/client/ui-dockkit/src/client/components/TabPanel.tsx	448	8170a95680ae94901c0773e5901d7c13f310dc1af24e260ab1cc36d816f00923	const active = pane.activeTabId === undefined ? undefined : getTab(state, pane.activeTabId)
+packages/client/ui-sidebar-documentpreview/src/client/source/editor.ts	75	520e818155936ef44c2cc1dd33ff1e74859343f39d67e3e42689be4df7440bff	EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.allowMultipleSelections.of(true),
+packages/client/ui-sidebar-documentpreview/src/client/rich/reconcile.ts	17	962c4dcc1a3d096d1121ada4df547e0f85782a95869d9acf3aa371cf27dca77e	export interface ReconcileBodyInput {
+packages/client/ui-sidebar-documentpreview/src/client/rich/store.ts	19	7c159e42c805ff53561cbe2bd444962cc306b46f8c7ebfa761e08cb6ef2e9af7	export interface RichTabState {
+packages/client/ui-sidebar-documentpreview/src/client/pdf/text.ts	13	653f1b21b660a9c92b0ac64030c1315c9e619c9a0ea24161e9f027376c6bd35e	export function pdfTextRenderer(host: HTMLDivElement): RenderPdfText {
+packages/document/docx-kit/src/index.ts	8	eb569c07c6b63f7ae3e845e5aa3bf4702c6765dec88825072113f748e0d192cc	export { extractDocxText } from './docx-read.ts'
+packages/core/tools/src/contracts.ts	510	01e6def392a223b1f14ed7930621812139ddba290a435fbb78a0bf14659eb86a	* A monotonic execution guard evaluated after every `tools/pre-execute`
+packages/core/agent/src/runtime-types.ts	372	b4a3794911c198fe91d083adacec36b2185f8440e6fc78b6893014feac80985a	* this runs after assembly and `step/start`, before the system prompt and
+packages/patent/patent-core/src/index.ts	273	62f69fc9d79a34dcdbe89872e58f79fd159aa3909ff4e8b9a1249010aab0d024	// Claim-set formal lint: numbering, references, antecedent basis, subject names, wording.
+packages/patent/patent-core/src/draft/sections.ts	63	3b7f177124f36ac2f9c7ffea3b0b3832bcee2e8469d1878c280d695197bba511	function headingOf(line: string, levels: readonly number[]): { level: number; title: string } | undefined {
+packages/patent/patent-core/src/atoms/handlers/builtin/pfe.ts	77	6a6a88bbac64849c5862b1c5e3bfa041c5152f04bd16e21877b85db7088d103d	export function checkPfeConsistency(triples: readonly PFETriple[]): PfeConsistencyViolation[] {
+packages/patent/patent-core/src/atoms/handlers/builtin/chart.ts	9	e9bac16124669efce3a2761421ff379d46f7aef2b71d4ce50bb6c5bf1269165e	* 覆盖判定 fail-closed：计入覆盖的 mapping 必须给出非空 quote，且目标须有可核对
+packages/patent/patent-core/src/claim-chart/runtime/pin-cite-validator.ts	65	816fa66b97836ab873bd642e599f962d5adee4c2853b15643fe777d95797f7d7	export function validatePinCite(pinCite: string, sourceText: string): PinCiteCheckResult {
+packages/patent/patent-tools/src/tool/validate-specification.ts	80	260588771b5bd050beb5e433cf2b06d1d54ce71bb2890504f5d4bf30813b39e6	return new Set(sectionBodies(text).map(section => section.name))
+packages/patent/patent-workflow/src/workflow/manifests.ts	596	29296e25203db90ecfc5d89c390f95c1d1edd1c63462d466d19280351a286b6f	description: '权利要求要素级映射到审查员引用对比文件（mode=oa-response；目标由解析产出自动派生，无正文，只能判 not-found/needs-evidence）',
+packages/patent/patent-filing/src/tool/build-patent-filing.ts	29	a780ed2fdeb06db7b38b9436833c46f231044fbba023e07f99ca8d77ee6b71f3	'给出 filing_review_ref（`filing_review@<64 位摘要>`，来自 patent_filing_review_v1 运行）时，成文前按内容寻址引用重读 receipt，校验案件、投影版本、当前 draft 摘要与内部自洽性，结果在 fil
+packages/bundle/web-app/presets/patent.patch.yml	430	cca5efa4899695b2543f00814bfdcc8ad9c4956733cbd1e100cbe57441288bc9	- tool: build_patent_filing

@@ -7,7 +7,6 @@
  */
 
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import {
   aggregateFigureStatus,
@@ -31,6 +30,7 @@ import { PatentFilingError } from '../types.ts'
 import type { FigureEvidenceGate, FigureEvidenceSummary } from '../types.ts'
 import { resolveCaseDir } from './case-dir.ts'
 import type { BuildEngineOptions, BuildFilingInput } from './engine.ts'
+import { readFigureFileBounded } from './figure-source.ts'
 
 /** 草案附图与 artifact 的绑定；成文交付记录用它记录源图摘要。 */
 export type FigureEvidenceBinding = {
@@ -464,13 +464,13 @@ async function bindSourceFigure(
   }
   let sourceSha256: string
   try {
-    sourceSha256 = createHash('sha256').update(await readFile(sourcePath)).digest('hex')
+    sourceSha256 = createHash('sha256').update(await readFigureFileBounded(sourcePath)).digest('hex')
   } catch (error) {
     return {
       issue: {
         code: 'content-mismatch',
         check: 'figure-source',
-        message: `无法读取草案附图 ${sourcePath}：${error instanceof Error ? error.message : /* v8 ignore next -- readFile 只以 Error 拒绝 */ String(error)}`,
+        message: `无法读取草案附图 ${sourcePath}：${error instanceof Error ? error.message : /* v8 ignore next -- readFigureFileBounded 只以 Error 拒绝 */ String(error)}`,
       },
     }
   }

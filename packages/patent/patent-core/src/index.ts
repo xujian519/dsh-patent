@@ -824,7 +824,6 @@ export {
   CadGeometryFactError,
   cadGeometryFactDigest,
   parseCadGeometryFactJson,
-  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
   serializeCadGeometryFact,
 } from './figure/cad-geometry-fact.ts'
 export type {

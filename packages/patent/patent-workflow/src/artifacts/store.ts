@@ -16,8 +16,8 @@
  */
 
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, readFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { chmod, lstat, mkdir, readFile, realpath } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
 
@@ -217,15 +217,25 @@ export function parseArtifactRef(ref: string): { name: ArtifactName; digest: str
  * @param write - 制品名、正文与来源元数据。
  * @returns 写入后的元数据。
  * @throws ArtifactError 名字不在白名单、正文为空、同 digest 文件内容不一致，
- *   或现有索引损坏/不可读。
+ *   现有索引损坏/不可读，或制品目录是符号链接。
  */
 export async function putArtifact(caseDir: string, write: ArtifactWrite): Promise<ArtifactMeta> {
+  return putArtifactAt(caseDir, write, undefined)
+}
+
+/** 写入实现；`rootDir` 由受限存储传入，自由函数不设根。 */
+async function putArtifactAt(
+  caseDir: string,
+  write: ArtifactWrite,
+  rootDir: string | undefined,
+): Promise<ArtifactMeta> {
   if (!ARTIFACT_NAME_SET.has(write.name)) {
     throw new ArtifactError('invalid-name', `制品名 "${write.name}" 不在白名单：${ARTIFACT_NAMES.join('、')}`)
   }
   if (write.text.trim().length === 0) {
     throw new ArtifactError('empty-artifact', `制品 "${write.name}" 正文为空，未写入`)
   }
+  await assertArtifactDir(caseDir, rootDir)
   const spec = ARTIFACT_SPECS[write.name]
   const digest = spec.digestLength === 64 ? artifactDigestFull(write.text) : artifactDigest(write.text)
   const ref = artifactRef(write.name, write.text)
@@ -263,12 +273,23 @@ export async function putArtifact(caseDir: string, write: ArtifactWrite): Promis
  * @param name - 白名单内的制品名。
  * @param text - 制品正文。
  * @returns 内容引用与完整摘要。
- * @throws ArtifactError 名字不在白名单、正文为空，或同 digest 文件内容不一致。
+ * @throws ArtifactError 名字不在白名单、正文为空、同 digest 文件内容不一致，
+ *   或制品目录是符号链接。
  */
 export async function putContentAddressed(
   caseDir: string,
   name: ArtifactName,
   text: string,
+): Promise<{ ref: string; digest: string }> {
+  return putContentAddressedAt(caseDir, name, text, undefined)
+}
+
+/** 内容寻址写入实现；`rootDir` 由受限存储传入，自由函数不设根。 */
+async function putContentAddressedAt(
+  caseDir: string,
+  name: ArtifactName,
+  text: string,
+  rootDir: string | undefined,
 ): Promise<{ ref: string; digest: string }> {
   if (!ARTIFACT_NAME_SET.has(name)) {
     throw new ArtifactError('invalid-name', `制品名 "${name}" 不在白名单：${ARTIFACT_NAMES.join('、')}`)
@@ -276,6 +297,7 @@ export async function putContentAddressed(
   if (text.trim().length === 0) {
     throw new ArtifactError('empty-artifact', `制品 "${name}" 正文为空，未写入`)
   }
+  await assertArtifactDir(caseDir, rootDir)
   const spec = ARTIFACT_SPECS[name]
   const digest = spec.digestLength === 64 ? artifactDigestFull(text) : artifactDigest(text)
   const ref = `${name}@${digest}`
@@ -289,19 +311,32 @@ export async function putContentAddressed(
  * @param caseDir - 案件根目录（绝对路径）。
  * @param ref - `<name>@<12 位十六进制>`。
  * @returns 正文与索引中的元数据（索引不可读时 `meta` 缺席）。
- * @throws ArtifactError ref 无效、文件不存在，或文件内容与 ref 的 digest 不符。
+ * @throws ArtifactError ref 无效、文件不存在、文件内容与 ref 的 digest 不符，
+ *   或制品目录是符号链接。
  */
 export async function getArtifact(caseDir: string, ref: string): Promise<LoadedArtifact> {
-  const { name, digest } = parseArtifactRef(ref)
-  const path = artifactPath(caseDir, name, digest)
-  let text: string
+  return getArtifactAt(caseDir, ref, undefined)
+}
+
+/** 拒绝符号链接后读取文本；文件不存在返回 undefined，其余读取错误原样抛出。 */
+async function rejectSymlinkAndReadText(path: string, label: string): Promise<string | undefined> {
+  await rejectSymlink(path, label)
   try {
-    text = await readFile(path, 'utf8')
+    return await readFile(path, 'utf8')
   } catch (error) {
-    if (isErrno(error, 'ENOENT')) {
-      throw new ArtifactError('missing-artifact', `制品 ${ref} 不存在于 ${artifactDir(caseDir)}`)
-    }
+    if (isErrno(error, 'ENOENT')) return undefined
     throw error
+  }
+}
+
+/** 按 ref 读取实现；`rootDir` 由受限存储传入，自由函数不设根。 */
+async function getArtifactAt(caseDir: string, ref: string, rootDir: string | undefined): Promise<LoadedArtifact> {
+  const { name, digest } = parseArtifactRef(ref)
+  await assertArtifactDir(caseDir, rootDir)
+  const path = artifactPath(caseDir, name, digest)
+  const text = await rejectSymlinkAndReadText(path, '制品文件')
+  if (text === undefined) {
+    throw new ArtifactError('missing-artifact', `制品 ${ref} 不存在于 ${artifactDir(caseDir)}`)
   }
   const actual = ARTIFACT_SPECS[name].digestLength === 64 ? artifactDigestFull(text) : artifactDigest(text)
   if (actual !== digest) {
@@ -316,12 +351,19 @@ export async function getArtifact(caseDir: string, ref: string): Promise<LoadedA
  * 列出案件索引中的制品；索引缺失或损坏时返回空数组。
  * @param caseDir - 案件根目录（绝对路径）。
  * @returns 元数据列表。
+ * @throws ArtifactError 制品目录是符号链接。
  */
 export async function listArtifacts(caseDir: string): Promise<ArtifactMeta[]> {
+  return listArtifactsAt(caseDir, undefined)
+}
+
+/** 列出实现；`rootDir` 由受限存储传入，自由函数不设根。 */
+async function listArtifactsAt(caseDir: string, rootDir: string | undefined): Promise<ArtifactMeta[]> {
+  await assertArtifactDir(caseDir, rootDir)
   return (await readIndex(caseDir)).artifacts
 }
 
-/** 制品读写入口；受限实例在每次读写前复核 `caseDir` 的真实位置在根内。 */
+/** 制品读写入口；受限实例在每次读写前复核 `caseDir` 与 `artifactDir` 的真实位置在根内，并拒绝符号链接形式的制品目录。 */
 export type ArtifactStore = {
   /**
    * 写入一份制品。
@@ -392,14 +434,15 @@ export type ScopedArtifactStore = {
  * 构造绑定案卷根的制品存储。
  *
  * 调用方持有实例后，制品读写的 `caseDir` 不再被无条件信任：越出 `rootDir` 的目录
- * 在解析阶段就被拒绝。生产调用点应持有实例；只想校验一次而不传播实例的库函数
- * 仍可用同名自由函数。相对 `caseDir` 按 `rootDir` 解析并返回绝对路径；自由函数
- * 则按进程工作目录解析。
+ * 在解析阶段就被拒绝；`<caseDir>/artifacts` 同样必须真实位于根内且不是符号链接，
+ * 以防指向根外目录或根内另一案卷。生产调用点应持有实例；只想校验一次而不传播实例
+ * 的库函数仍可用同名自由函数。相对 `caseDir` 按 `rootDir` 解析并返回绝对路径；
+ * 自由函数则按进程工作目录解析。
  * @param rootDir - 允许的案卷根目录；必须是绝对路径。
  * @returns 受限存储。
  */
 export function createArtifactStore(rootDir: string): ArtifactStore {
-  return makeStore(caseDir => resolveConfinedPath(
+  return makeStore(rootDir, caseDir => resolveConfinedPath(
     caseDir,
     rootDir,
     '案卷目录',
@@ -412,11 +455,12 @@ export function createArtifactStore(rootDir: string): ArtifactStore {
  *
  * 只供无法确定案卷根的调用方使用：部署显式允许路径形式案号（`allowCasePath`），
  * 或在插件加载期构造、没有会话工作目录的能力提供方。`caseDir` 的根内约束由这些
- * 调用方的入口解析器负责。
+ * 调用方的入口解析器负责；符号链接检查仍然生效，案卷目录、制品目录、索引与正文
+ * 路径为符号链接时照常拒绝。
  * @returns 不设根的存储。
  */
 export function createUnconfinedArtifactStore(): ArtifactStore {
-  return makeStore(caseDir => caseDir)
+  return makeStore(undefined, caseDir => caseDir)
 }
 
 /**
@@ -435,18 +479,144 @@ export function bindArtifactStore(store: ArtifactStore, caseDir: string): Scoped
 }
 
 /** 用给定的案卷目录归一化函数装配四个读写操作。 */
-function makeStore(confine: (caseDir: string) => string): ArtifactStore {
+function makeStore(rootDir: string | undefined, confine: (caseDir: string) => string): ArtifactStore {
   return {
-    putArtifact: async (caseDir, write) => putArtifact(confine(caseDir), write),
-    putContentAddressed: async (caseDir, name, text) => putContentAddressed(confine(caseDir), name, text),
-    getArtifact: async (caseDir, ref) => getArtifact(confine(caseDir), ref),
-    listArtifacts: async caseDir => listArtifacts(confine(caseDir)),
+    putArtifact: async (caseDir, write) => putArtifactAt(confine(caseDir), write, rootDir),
+    putContentAddressed: async (caseDir, name, text) => putContentAddressedAt(confine(caseDir), name, text, rootDir),
+    getArtifact: async (caseDir, ref) => getArtifactAt(confine(caseDir), ref, rootDir),
+    listArtifacts: async caseDir => listArtifactsAt(confine(caseDir), rootDir),
   }
 }
 
 /** 制品目录。 */
 function artifactDir(caseDir: string): string {
   return join(caseDir, 'artifacts')
+}
+
+/**
+ * 校验制品目录：真实位置留在根内，且案卷目录、根内路径组件与制品目录都不是符号链接。
+ *
+ * 仅校验案卷目录不足以约束制品读写：`<caseDir>/artifacts` 为符号链接时，指向根外
+ * 目录会写出根目录，指向根内另一案卷则会混写他案索引与正文；`<caseDir>` 本身或
+ * 根内中间目录组件为符号链接时，`lstat(<caseDir>/artifacts)` 会跟随中间组件看到普通
+ * 目录而放行。根内链接的规范化真实位置仍在根内，因此要用 `lstat` 逐段拒绝链接本身。
+ * `rootDir` 自身及其祖先不在检查范围内，避免误拒 `/tmp` 这类系统别名；尚不存在的
+ * 目录交由调用方创建。`lstat` 与随后的读写在并发篡改下仍存在 TOCTOU 窗口，这里只做
+ * 逐操作前置复核。
+ * @param caseDir - 案卷根目录。
+ * @param rootDir - 允许的根目录；自由函数不设根时只拒绝案卷目录与制品目录的符号链接。
+ * @throws ArtifactError 案卷目录或制品目录越出根目录，或任一被检查路径是符号链接时。
+ */
+async function assertArtifactDir(caseDir: string, rootDir: string | undefined): Promise<void> {
+  const dir = artifactDir(caseDir)
+  if (rootDir !== undefined) {
+    resolveConfinedPath(dir, rootDir, '制品目录', message => new ArtifactError('case-outside-root', message))
+    await assertConfinedPathComponents(caseDir, rootDir)
+  } else {
+    await rejectSymlink(caseDir, '案卷目录')
+  }
+  await rejectSymlink(dir, '制品目录')
+}
+
+/**
+ * 逐段检查根内到案卷目录的路径组件：任意组件为符号链接即拒绝。
+ * @param caseDir - 案卷根目录。
+ * @param rootDir - 允许的根目录；其自身不检查。
+ * @throws ArtifactError 路径组件是符号链接时。
+ */
+async function assertConfinedPathComponents(caseDir: string, rootDir: string): Promise<void> {
+  const target = resolve(caseDir)
+  await rejectSymlink(target, '案卷目录')
+  const located = await locateWithinRoot(caseDir, rootDir)
+  if (located === undefined) return
+  let current = located.base
+  for (const component of located.components) {
+    current = join(current, component)
+    if (current === target) continue
+    if (await rejectSymlink(current, '案卷路径组件') === 'missing') return
+  }
+}
+
+/**
+ * 定位案卷目录相对根目录的组件列表；兼容案卷目录与根目录使用 `/var` 与
+ * `/private/var` 不同字面拼写的情况，均以真实路径归一化后比较。
+ * @param caseDir - 案卷根目录。
+ * @param rootDir - 允许的根目录。
+ * @returns 起点与组件列表；不在根内时返回 undefined。
+ */
+async function locateWithinRoot(
+  caseDir: string,
+  rootDir: string,
+): Promise<{ base: string; components: string[] } | undefined> {
+  const target = resolve(caseDir)
+  const literalRoot = resolve(rootDir)
+  const realRoot = await realPathOfExisting(literalRoot)
+  const bases = realRoot === literalRoot ? [literalRoot] : [literalRoot, realRoot]
+  for (const base of bases) {
+    const located = componentsUnder(base, target)
+    if (located !== undefined) return { base, components: located }
+  }
+  const realTarget = await realPathOfExisting(target)
+  const located = componentsUnder(realRoot, realTarget)
+  return located === undefined ? undefined : { base: realRoot, components: located }
+}
+
+/** 计算 `target` 在 `base` 下的相对组件；越出或等于 `base` 时按语义返回。 */
+function componentsUnder(base: string, target: string): string[] | undefined {
+  const rel = relative(base, target)
+  if (rel === '') return []
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
+  return rel.split(sep)
+}
+
+/**
+ * 解析路径中最近已存在祖先的真实路径，并接回尚未创建的尾部组件。
+ * @param path - 待解析路径。
+ * @returns 规范化的真实路径。
+ */
+async function realPathOfExisting(path: string): Promise<string> {
+  const resolved = resolve(path)
+  const missing: string[] = []
+  let current = resolved
+  for (;;) {
+    try {
+      const real = await realpath(current)
+      return missing.length === 0 ? real : join(real, ...missing.reverse())
+    } catch (error) {
+      if (!isErrno(error, 'ENOENT') && !isErrno(error, 'ENOTDIR')) {
+        /* v8 ignore next -- unexpected realpath failures propagate to the caller. */
+        throw error
+      }
+      const parent = dirname(current)
+      if (parent === current) return resolved
+      missing.push(basename(current))
+      current = parent
+    }
+  }
+}
+
+/** `lstat` 结果：路径存在且不是符号链接，或路径尚不存在。 */
+type SymlinkCheck = 'present' | 'missing'
+
+/**
+ * 拒绝指定路径为符号链接；路径不存在视为通过，由调用方按原有语义处理。
+ * @param path - 待检查路径。
+ * @param label - 错误消息中的路径角色。
+ * @returns 路径存在与否。
+ * @throws ArtifactError 路径是符号链接时。
+ */
+async function rejectSymlink(path: string, label: string): Promise<SymlinkCheck> {
+  try {
+    const stats = await lstat(path)
+    if (stats.isSymbolicLink()) {
+      throw new ArtifactError('case-outside-root', `${label} ${path} 是符号链接，拒绝读写`)
+    }
+    return 'present'
+  } catch (error) {
+    if (error instanceof ArtifactError) throw error
+    if (isErrno(error, 'ENOENT')) return 'missing'
+    throw error
+  }
 }
 
 /**
@@ -489,13 +659,15 @@ type IndexRead = { index: ArtifactIndex; usable: boolean }
  * @returns 索引与是否可安全改写。
  */
 async function readIndexState(caseDir: string): Promise<IndexRead> {
-  let text: string
+  const path = indexFile(caseDir)
+  let text: string | undefined
   try {
-    text = await readFile(indexFile(caseDir), 'utf8')
+    text = await rejectSymlinkAndReadText(path, '制品索引')
   } catch (error) {
-    if (isErrno(error, 'ENOENT')) return { index: emptyIndex(caseDir), usable: true }
+    if (error instanceof ArtifactError) throw error
     throw new ArtifactError('index-unreadable', `制品索引 ${indexFile(caseDir)} 不可读: ${errorMessage(error)}`)
   }
+  if (text === undefined) return { index: emptyIndex(caseDir), usable: true }
   try {
     const parsed: unknown = JSON.parse(text)
     if (!isArtifactIndex(parsed)) return { index: emptyIndex(caseDir), usable: false }
@@ -533,7 +705,9 @@ async function readWritableIndex(caseDir: string): Promise<ArtifactIndex> {
 
 /** 写入索引；调用方已持有案件锁。 */
 async function writeIndex(caseDir: string, index: ArtifactIndex): Promise<void> {
-  await writeFileAtomic(indexFile(caseDir), `${JSON.stringify(index, null, 2)}\n`, { mode: 0o644 })
+  const path = indexFile(caseDir)
+  await rejectSymlink(path, '制品索引')
+  await writeFileAtomic(path, `${JSON.stringify(index, null, 2)}\n`, { mode: 0o644 })
 }
 
 /**
@@ -544,6 +718,7 @@ async function writeIndex(caseDir: string, index: ArtifactIndex): Promise<void> 
  * @throws ArtifactError 同 digest 文件内容不一致。
  */
 async function ensureContent(path: string, ref: string, text: string): Promise<void> {
+  await rejectSymlink(path, '制品文件')
   try {
     const existing = await readFile(path, 'utf8')
     if (existing === text) return

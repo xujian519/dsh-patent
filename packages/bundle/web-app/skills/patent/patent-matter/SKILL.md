@@ -69,7 +69,7 @@ description: 专利案件管理：可配置工作根目录下的案卷文件夹�
 - 受管会话适配的工具：`verify_patent_figure`、`record_figure_review`、`save_patent_filing_draft`、`build_patent_filing`、`patent_workflow_run`（仅前台 `patent_filing_review_v1`）与 `matter_log_append`；`patent_teams_*` 作为编排工具可用。
 - 未适配工具在该会话执行主体前以 `TOOL_NOT_ADAPTED` 拒绝，包括 `render_patent_document`、`verify_patent_filing`、`generate_patent_figure`、`preview_patent_figure`、`analyze_patent_figure`、`patent_search`、`patent_metadata`、`patent_legal_status`、`patent_pdf_download`、`claim_chart_build`、`patent_analysis_report`、`flexible_plan`、`triz_contradiction_analysis` 与 `workbench_link_patent_case`；其他 manifest 与 graph 在 `patent_workflow_run` 中以 unsupported_tool 拒绝。不要在受管会话声称执行过这些工具，也不要把未接管案件的路由套到受管会话上。
 - 受管成文链：`save_patent_filing_draft` 把受控草案提交为 `patent.filing.draft` 资源并返回资源与版本标识；`patent_workflow_run(manifestId=patent_filing_review_v1)` 不传内联 `draft`，从当前已提交草案读取并登记 `filing_review@<digest>` receipt；`build_patent_filing` 不传 `draft`，按 draft_resource_id / draft_revision_id（省略取当前头）读取已提交草案，review 档出「待确认稿，非提交件」，formal 档还要求 `filing_review_ref`、`signing_receipt_ref`（`record_figure_review` scope=`filing-formal`）与 strict 预检通过。
-- `rule_check` 与 `law_verify` 的结果须绑定当前草案全文投影；输入、规则版本或限制代次变化后旧记录失效，`build_patent_filing` 以 `DEPENDENCY_STALE` 拒绝，须对当前草案重跑。图面验收用 `verify_patent_figure` 写作用域制品；候选被采纳并提交后，`matter_log_append` 登记已核实事件，产物路径须对应已提交且物化一致的版本。受管会话中的未适配工具拒绝不是环境故障，不要反复重试或改走等价脚本绕过。
+- `rule_check` 与 `law_verify` 的结果须绑定当前草案全文投影；`rule_check` 须以覆盖成文规则域的 scope 对当前草案全文运行（`patent-drafting`、`patent-full` 或领域 scope；默认 `patent` 与 `pack` 不满足），输入、规则版本或限制代次变化后旧记录失效，`build_patent_filing` 以 `DEPENDENCY_STALE` 拒绝，须对当前草案重跑。图面验收用 `verify_patent_figure` 写作用域制品；候选被采纳并提交后，`matter_log_append` 登记已核实事件，产物路径须对应已提交且物化一致的版本。受管会话中的未适配工具拒绝不是环境故障，不要反复重试或改走等价脚本绕过。
 
 ## 审计链
 

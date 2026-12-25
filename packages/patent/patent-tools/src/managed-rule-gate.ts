@@ -9,7 +9,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-patent-case'
 import type {} from '@deepseek-ai/dsh-patent-case-policy'
+import { patentCaseDomains } from '@deepseek-ai/dsh-patent-rule'
 import type { PatentRuleManagedGate } from '@deepseek-ai/dsh-patent-rule'
+import { patentRuleScopeCovers, patentRulesApplyToDomains } from './rule-scope.ts'
 import {
   canonicalGateInputRef,
   createCaseToolScope,
@@ -48,10 +50,34 @@ export async function isManagedExecution(ctx: Context, exec: Readonly<ToolExecut
   }
 }
 
+/** Rule_check scope whose evaluated rule domains cover a managed filing draft. */
+export const MANAGED_FILING_RULE_CHECK_SCOPE = 'patent-drafting'
+
+/** Rule domains the filing-drafting scope evaluates; undefined when the scope is not registered. */
+const FILING_DRAFTING_DOMAINS = patentCaseDomains(MANAGED_FILING_RULE_CHECK_SCOPE)
+
+function ruleCheckScope(args: Record<string, unknown>): string {
+  return typeof args['scope'] === 'string' ? args['scope'] : 'patent'
+}
+
+/**
+ * Determine whether a rule_check scope evaluates every domain in the filing-drafting scope.
+ * Full-asset scopes (`patent-full` and every domain-pack scope) and case scopes whose
+ * evaluated domains include the drafting domains qualify; the default `patent` scope,
+ * `pack`, and unknown names do not.
+ * @param scope - Effective rule_check scope name (argument value or the `patent` default).
+ * @returns True when the scope's rule domains cover the drafting rule set.
+ */
+export function ruleCheckScopeCoversFilingDrafting(scope: string): boolean {
+  return patentRuleScopeCovers(scope, MANAGED_FILING_RULE_CHECK_SCOPE)
+}
+
 /**
  * Build input tokens for one managed rule_check call.
+ * The effective scope token is always recorded; scopes that cover the filing-drafting
+ * rule domains also record the drafting scope token so they can satisfy a filing gate.
  * @param args - Parsed rule_check arguments.
- * @returns Gate input tokens for the evaluated text and optional notice.
+ * @returns Gate input tokens for the evaluated text, optional notice, and rule scope.
  */
 export function ruleCheckInputRefs(args: Record<string, unknown>): readonly string[] {
   if (typeof args['text'] !== 'string') return []
@@ -59,7 +85,59 @@ export function ruleCheckInputRefs(args: Record<string, unknown>): readonly stri
   if (typeof args['notice'] === 'string' && args['notice'].trim().length > 0) {
     refs.push(textGateInputRef('notice', args['notice']))
   }
+  const scope = ruleCheckScope(args)
+  refs.push(textGateInputRef('scope', scope))
+  if (scope !== MANAGED_FILING_RULE_CHECK_SCOPE && ruleCheckScopeCoversFilingDrafting(scope)) {
+    refs.push(textGateInputRef('scope', MANAGED_FILING_RULE_CHECK_SCOPE))
+  }
   return refs
+}
+
+/** Classification of one managed rule_check result against the filing gate. */
+export interface RuleCheckGateOutcome {
+  readonly outcome: 'passed' | 'failed' | 'not_assessed'
+  readonly conditions: readonly string[]
+}
+
+function dualInputAffectsFiling(skippedRuleIds: readonly string[], noticeIssue: boolean): boolean {
+  if (skippedRuleIds.length === 0) return noticeIssue
+  return patentRulesApplyToDomains(skippedRuleIds, FILING_DRAFTING_DOMAINS)
+}
+
+/**
+ * Classify one rule_check result for the managed filing gate.
+ * A blocked result is failed. An unblocked result is passed only when its scope covers the
+ * filing-drafting rule domains and no dual-input rule that applies to those domains is
+ * unassessed; skipping dual-input rules whose declared domain is outside the drafting domains
+ * leaves a covering scope passed. A notice issue without skipped rule ids counts as unassessed
+ * because no skipped rule id can place it outside the drafting domains.
+ * @param value - Canonical rule_check result value.
+ * @param scope - Effective rule_check scope name.
+ * @returns Gate outcome and the conditions that prevented a pass.
+ */
+export function ruleCheckGateOutcome(value: Record<string, unknown>, scope: string): RuleCheckGateOutcome {
+  if (value['blocked'] === true) return { outcome: 'failed', conditions: ['blocked'] }
+  const skippedRuleIds = Array.isArray(value['dualInputSkipped'])
+    ? value['dualInputSkipped'].filter((item): item is string => typeof item === 'string')
+    : []
+  const noticeIssue = typeof value['dualInputNoticeIssue'] === 'string'
+    && value['dualInputNoticeIssue'].trim().length > 0
+  const conditions: string[] = []
+  if (dualInputAffectsFiling(skippedRuleIds, noticeIssue)) conditions.push('dual-input-unassessed')
+  if (!ruleCheckScopeCoversFilingDrafting(scope)) conditions.push('insufficient-scope')
+  if (conditions.length === 0) return { outcome: 'passed', conditions: [] }
+  return { outcome: 'not_assessed', conditions }
+}
+
+/** Resolve the stored validation outcome for one managed prerequisite tool result. */
+function gateValidationOutcome(
+  toolName: string,
+  args: Record<string, unknown>,
+  value: Record<string, unknown>,
+): RuleCheckGateOutcome {
+  if (toolName === 'rule_check') return ruleCheckGateOutcome(value, ruleCheckScope(args))
+  if (value['blocked'] === true) return { outcome: 'failed', conditions: ['blocked'] }
+  return { outcome: 'passed', conditions: [] }
 }
 
 /**
@@ -83,8 +161,12 @@ export function lawVerifyInputRefs(args: Record<string, unknown>): readonly stri
 
 /**
  * Record one managed prerequisite check result as an input-bound case validation.
- * A successful, unblocked result is stored as passed; a blocked result is stored
- * as failed with a condition so it cannot satisfy a delivery gate.
+ * An unblocked rule_check result is stored as passed only when its scope covers the
+ * filing-drafting rule domains and every dual-input rule that applies to those domains was
+ * assessed; skipped dual-input rules in domains outside the drafting set (such as the
+ * office-action response rules) do not prevent a pass. Blocked results are stored as failed
+ * and unassessed results as not_assessed with conditions so neither can satisfy a delivery
+ * gate. A law_verify result is stored as failed when blocked and passed otherwise.
  * @param ctx - Context carrying live policy and case services.
  * @param exec - Completed tool execution naming a managed prerequisite tool.
  * @param value - Canonical tool result value.
@@ -132,12 +214,12 @@ export async function recordManagedGateValidation(
   const requirement = exec.name === 'rule_check'
     ? MANAGED_RULE_CHECK_VALIDATION
     : MANAGED_LAW_VERIFY_VALIDATION
-  const blocked = value['blocked'] === true
+  const outcome = gateValidationOutcome(exec.name, exec.arguments, value)
   await putGateValidation(scope, {
     ...requirement,
     inputRefs,
-    outcome: blocked ? 'failed' : 'passed',
-    conditions: blocked ? ['blocked'] : [],
+    outcome: outcome.outcome,
+    conditions: outcome.conditions,
   })
 }
 

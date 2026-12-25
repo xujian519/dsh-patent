@@ -303,6 +303,20 @@ describe('patent preset composition', () => {
     expect(patentRealmKeys(rows)).toContain('patentFigureCapabilities')
   })
 
+  it('isolates every service patent-tools publishes', async () => {
+    const rows = await patentRows()
+    const provider = rows.find(row => row.id === 'patent-tools')
+
+    expect(provider?.name).toBe('@deepseek-ai/dsh-patent-tools')
+    // `wiring.ts` calls ctx.provide for these unconditionally; without a realm
+    // key the registry refuses the whole preset (`Preset services require
+    // isolate realms`) and 专利模式 shows the failed-to-load badge.
+    expect(patentRealmKeys(rows)).toEqual(expect.arrayContaining([
+      'patentFilingManaged',
+      'patentRuleManagedGate',
+    ]))
+  })
+
   it('keeps the patent-data provider and its consumer enabled in one realm', async () => {
     const rows = await patentRows() as Array<PresetRow & { config?: { nuoRequestChannel?: unknown; cniprEnabled?: unknown } }>
     const provider = rows.find(row => row.id === 'patent-data')

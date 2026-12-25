@@ -150,6 +150,8 @@ export type ReductionRule = {
   /**
    * Percentage of the fee that is waived: the payable amount is
    * `amount × (1 − reductionPercent / 100)`, so 85 means 15% is still paid.
+   * A rule without a verification date still yields its reduced figure, marked
+   * `unverified` on the lines it discounts.
    */
   reductionPercent: number | null
   /** Whether the reduction requires a filed reduction record beforehand. */
@@ -208,11 +210,11 @@ export type FeeQuery = {
   reduction?: ReductionRequest
 }
 
-/** How well an amount is supported. */
+/** How well a line's figures are supported. */
 export type AmountStatus =
-  /** The item's amount and verification date are both recorded. */
+  /** The item's amount (and any applied reduction ratio) and its verification date are recorded. */
   | 'verified'
-  /** The amount is recorded but its verification date is not. */
+  /** The amount is recorded, but the item's or an applied reduction rule's verification date is not. */
   | 'unverified'
   /** The amount is not recorded at all. */
   | 'unrecorded'
@@ -259,8 +261,12 @@ export type ReductionOutcome = {
   filed: boolean
   /** The waived percentage, or null while it is not recorded. */
   reductionPercent: string | null
-  /** Whether the ratio was applied to any line. */
+  /**
+   * Whether the ratio produced a payable amount on any line. A rule without a
+   * verification date still applies its ratio, with those lines marked unverified.
+   */
   applied: boolean
+  /** Why the reduction was or was not applied, in the model's language. */
   reason: string
 }
 

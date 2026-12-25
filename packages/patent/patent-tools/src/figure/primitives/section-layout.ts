@@ -1084,7 +1084,7 @@ export function layoutSectionDiagram(
   const solidFills: {
     readonly outline: readonly (readonly [number, number])[]
     readonly holes: readonly (readonly (readonly [number, number])[])[]
-    readonly hatchGroup: number | undefined
+    readonly hatchGroup: number
     readonly owner?: LayoutOwnerKey
   }[] = []
   const hatches: SectionSegment[] = []
@@ -1162,7 +1162,12 @@ export function layoutSectionDiagram(
       if (part.hatchSegments !== undefined) {
         throw new VectorFigureError('invalid_input', `${subject}涂黑 hatch 不能再给 hatchSegments`)
       }
-      solidFills.push({ outline: part.outline, holes, hatchGroup, ...(owner.owner === undefined ? {} : { owner: owner.owner }) })
+      solidFills.push({
+        outline: part.outline,
+        holes,
+        hatchGroup: hatchGroup as number,
+        ...(owner.owner === undefined ? {} : { owner: owner.owner }),
+      })
     } else if (provided !== undefined) hatches.push(...provided.map(segment => ({ ...segment, ...owner })))
     else if (hatch !== undefined) {
       if (holes.length > 0) {
@@ -1300,7 +1305,7 @@ export function layoutSectionDiagram(
     fillRule: 'evenodd',
     lineStyle: 'none',
     role: 'hatch',
-    ...(draw.hatchGroup === undefined ? {} : { hatchGroup: draw.hatchGroup }),
+    hatchGroup: draw.hatchGroup,
     ...(draw.owner === undefined ? {} : { owner: draw.owner }),
   }))
   const primitives: VectorPrimitive[] = [

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { hasPlainPrototype, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { canonicalizeJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { issuesOf } from './schema-helpers.ts'
@@ -23,6 +23,8 @@ import type {
 
 const DOMAIN_KIND = /^(?!case\.)[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){2,}$/
 const UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/
+const ARRAY_INDEX = /^(?:0|[1-9]\d*)$/
+const MAX_JSON_DEPTH = 256
 
 function brandedId<T extends Branded<string>>(prefix: string, message: string): z.ZodType<T> {
   return z.string().regex(new RegExp(`^${prefix}_[0-9a-f]{32}$`), message).transform(value => value as T)
@@ -43,14 +45,103 @@ const operationIdSchema = brandedId<OperationId>('operation', 'operationId 必�
 const deviceIdSchema = brandedId<DeviceId>('device', 'deviceId 必须为 device_<32 位小写十六进制>')
 const actorIdSchema = brandedId<ActorId>('actor', 'actorId 必须为 actor_<32 位小写十六进制>')
 
-const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() => z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-  z.array(jsonValueSchema),
-  z.record(z.string(), jsonValueSchema),
-]))
+function invalidJson(ctx: z.RefinementCtx, path: PropertyKey[], message: string): never {
+  ctx.addIssue({ code: 'custom', path: [...path], message })
+  return z.NEVER
+}
+
+function restoreJsonArray(
+  value: unknown[],
+  path: PropertyKey[],
+  ctx: z.RefinementCtx,
+  active: Set<object>,
+  depth: number,
+): JsonValue[] {
+  const elements = new Map<string, unknown>()
+  for (const key of Reflect.ownKeys(value)) {
+    if (key === 'length') continue
+    if (typeof key !== 'string' || !ARRAY_INDEX.test(key)) {
+      return invalidJson(ctx, [...path, String(key)], 'JSON 数组只允许标准索引和 length')
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || !descriptor.enumerable || !('value' in descriptor)) {
+      return invalidJson(ctx, [...path, key], 'JSON 数组元素必须是可枚举数据属性')
+    }
+    elements.set(key, descriptor.value)
+  }
+  if (elements.size !== value.length) return invalidJson(ctx, path, 'JSON 数组不允许稀疏槽位')
+  const result: JsonValue[] = []
+  for (let index = 0; index < value.length; index += 1) {
+    result.push(restoreJsonValue(elements.get(String(index)), [...path, index], ctx, active, depth + 1))
+  }
+  return result
+}
+
+function restoreJsonObject(
+  value: object,
+  path: PropertyKey[],
+  ctx: z.RefinementCtx,
+  active: Set<object>,
+  depth: number,
+): { [key: string]: JsonValue } {
+  const entries: { key: string; value: unknown }[] = []
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || !Object.prototype.propertyIsEnumerable.call(value, key)) {
+      return invalidJson(ctx, path, 'JSON 对象只允许可枚举数据属性')
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || !('value' in descriptor)) {
+      return invalidJson(ctx, [...path, key], `JSON 属性 ${key} 必须是数据属性`)
+    }
+    entries.push({ key, value: descriptor.value })
+  }
+  const result: { [key: string]: JsonValue } = {}
+  for (const entry of entries) {
+    const restored = restoreJsonValue(entry.value, [...path, entry.key], ctx, active, depth + 1)
+    // defineProperty keeps own __proto__ entries as data instead of invoking the prototype setter.
+    Object.defineProperty(result, entry.key, {
+      value: restored,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+  }
+  return result
+}
+
+function restoreJsonValue(
+  value: unknown,
+  path: PropertyKey[],
+  ctx: z.RefinementCtx,
+  active: Set<object>,
+  depth: number,
+): JsonValue {
+  if (depth >= MAX_JSON_DEPTH) return invalidJson(ctx, path, 'JSON 嵌套层数超过 256')
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return invalidJson(ctx, path, 'JSON 数值必须是有限 IEEE 754 数')
+    return value
+  }
+  if (typeof value !== 'object') return invalidJson(ctx, path, `不支持的值类型：${typeof value}`)
+  if (!hasPlainPrototype(value)) return invalidJson(ctx, path, 'JSON 对象只允许普通对象或数组')
+  if (active.has(value)) return invalidJson(ctx, path, 'JSON 值包含循环引用')
+  active.add(value)
+  try {
+    if (Array.isArray(value)) return restoreJsonArray(value, path, ctx, active, depth)
+    return restoreJsonObject(value, path, ctx, active, depth)
+  } finally {
+    active.delete(value)
+  }
+}
+
+const jsonObjectSchema: z.ZodType<{ [key: string]: JsonValue }> = z.unknown().transform((value, ctx) => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return invalidJson(ctx, [], 'JSON 对象必须是普通对象')
+  }
+  if (!hasPlainPrototype(value)) return invalidJson(ctx, [], 'JSON 对象只允许普通对象或数组')
+  // The body is the record root's direct child, so it starts at depth 1 as in parseCaseJson.
+  return restoreJsonObject(value, [], ctx, new Set<object>([value]), 1)
+})
 
 function isValidUtcTimestamp(value: string): boolean {
   const match = UTC_TIMESTAMP.exec(value)
@@ -293,11 +384,17 @@ const domainRecordSchema: z.ZodType<CaseRecord> = z.object({
   createdAt: timestampSchema,
   producer: producerSchema,
   requires: requiresSchema,
-  body: z.record(z.string(), jsonValueSchema),
+  body: jsonObjectSchema,
 }).strict()
 
 /**
  * Validate one untrusted or in-memory value as a format-version-1 case record.
+ *
+ * A domain record body must be a losslessly representable plain JSON object:
+ * arrays, non-plain prototypes, cycles, non-finite numbers, sparse arrays, and
+ * accessor or non-enumerable properties are rejected with `RECORD_INVALID`, while
+ * own `__proto__` data keys are preserved. Nesting deeper than 256 levels is
+ * rejected with `RECORD_INVALID`, matching {@link parseCaseJson}.
  * @param input - Parsed JSON value or in-memory record candidate.
  * @returns A record whose immutable envelope and known body fields were validated.
  */

@@ -315,17 +315,16 @@ export class DeliveryAttemptLedger {
     return keys
   }
 
-  /** 一次查询可见的记录：本案卷与会话级，或未声明案卷时的全部记录。 */
+  /** 一次查询可见的记录：案卷已有该工具记录时只用案卷桶，否则回退会话级；未声明案卷时取全部记录。 */
   #records(agent: object, tool: string, caseKey: string | undefined): readonly DeliveryRecord[] {
     const scopes = this.#byAgent.get(agent)
     if (scopes === undefined) return []
     if (caseKey !== undefined) {
-      // A case-named delivery reads its own case and the session-level bucket;
-      // another case's records never satisfy it.
-      return [
-        ...scopes.get(caseKey)?.get(tool) ?? [],
-        ...scopes.get(undefined)?.get(tool) ?? [],
-      ]
+      const caseRecords = scopes.get(caseKey)?.get(tool) ?? []
+      if (caseRecords.length > 0) return caseRecords
+      // Session-level records are adopted only when the case has no record of
+      // this tool; another case's records never satisfy the delivery.
+      return scopes.get(undefined)?.get(tool) ?? []
     }
     // A delivery that names no case cannot be isolated, so any record made in
     // this session (including one that named a case) is valid evidence.

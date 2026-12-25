@@ -82,19 +82,37 @@ export function validateAdoptionIdentity(producer: AdoptionProducer): void {
   }
 }
 
+/** One confirmed project as compared between a request and a stored summary. */
+export interface RequestProjectSummary {
+  readonly previewId: string
+  readonly kind: string
+  readonly title?: string
+}
+
 /**
- * Hash the user-confirmed adoption request into the operation intent's stable request digest.
- * @param request - Confirmed candidate identity, roots, workspace, projects, and producer.
- * @returns Canonical digest used to replay or reject an operation id.
+ * Project a confirmed request's projects into the comparable summary form.
+ * @param projects - Confirmed project choices from the request.
+ * @returns Projects sorted by preview id.
  */
-export function adoptionRequestDigest(request: AdoptLegacyCandidateRequest): Digest {
-  const projects = (request.projects ?? [])
+export function requestProjectSummaries(
+  projects: readonly AdoptionProjectConfirmation[] | undefined,
+): readonly RequestProjectSummary[] {
+  return (projects ?? [])
     .map(project => ({
       previewId: project.previewId,
       kind: project.kind,
       ...(project.title === undefined ? {} : { title: project.title }),
     }))
     .sort((left, right) => compareText(left.previewId, right.previewId))
+}
+
+/**
+ * Hash the user-confirmed adoption request into the operation intent's stable request digest.
+ * @param request - Confirmed candidate identity, roots, workspace, projects, and producer.
+ * @returns Canonical digest used to replay or reject an operation id.
+ */
+export function adoptionRequestDigest(request: AdoptLegacyCandidateRequest): Digest {
+  const projects = requestProjectSummaries(request.projects)
   return canonicalDigest({
     schemaVersion: 1,
     action: 'adopt-legacy-candidate',

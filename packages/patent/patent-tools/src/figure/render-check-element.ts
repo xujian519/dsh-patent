@@ -187,8 +187,7 @@ function regionPaint(raw: string): boolean {
  * @param raw - `fill` 属性原文（行内 `style` 优先，调用方已取值）。
  * @returns 纯黑填充时 true。
  */
-function solidInkFill(raw: string | undefined): boolean {
-  if (raw === undefined) return false
+function solidInkFill(raw: string): boolean {
   const value = raw.trim().toLowerCase().replace(/\s+/g, '')
   return value === '#000000' || value === '#000' || value === 'black'
     || value === 'rgb(0,0,0)' || value === 'rgb(0%,0%,0%)'

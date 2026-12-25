@@ -402,12 +402,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
       for (const state of projection.caseProjection.records) {
         if (state.status !== 'valid' || !committed.recordIds.has(state.id)
           || state.record.kind !== ARTIFACT_RECORD_KIND) continue
-        let body: ReturnType<typeof parseArtifactBody>
-        try {
-          body = parseArtifactBody(state.record.body)
-        } catch (error) {
-          throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `受管制品记录 ${state.id} 无效：${errorMessage(error)}`)
-        }
+        const body = parseArtifactBody(state.record.body)
         if (body.artifactName !== 'cad_review_thread' || body.registration !== 'evidence') continue
         const object = await this.caseCall(
           () => this.patentCase.readCaseObject(this.workspaceRoot, matterId, body.contentDigest, MANAGED_CASE_READ_OPTIONS),

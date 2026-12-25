@@ -199,12 +199,13 @@ function addMeasuredCheck(
 
 function evaluateGeometry(
   input: CadAdmissionInput,
+  source: NonNullable<CadAdmissionInput['source']>,
   config: ResolvedCadAdmissionConfig,
   outcomes: FigureCheckOutcome[],
   findings: CadAdmissionFinding[],
   issues: FigureAssessmentIssue[],
 ): boolean {
-  const expected = input.source?.exportFiles.map(file => file.source) ?? []
+  const expected = source.exportFiles.map(file => file.source)
   const evidence = input.geometry ?? []
   let integrityFailed = false
   const expectedDigests = new Set(expected.map(source => source.sha256))
@@ -377,7 +378,7 @@ export function evaluateCadAdmission(input: CadAdmissionInput): CadAdmissionRepo
   const findings: CadAdmissionFinding[] = []
   const assessmentIssues: FigureAssessmentIssue[] = []
   const outcomes: FigureCheckOutcome[] = [{ check: 'cad-source-binding', status: 'passed' }]
-  const integrityFailed = evaluateGeometry(input, config, outcomes, findings, assessmentIssues)
+  const integrityFailed = evaluateGeometry(input, input.source, config, outcomes, findings, assessmentIssues)
   evaluateMapping(input, outcomes, findings, assessmentIssues)
   const status = aggregateFigureStatus(outcomes, findings)
   let summary: string
@@ -385,10 +386,8 @@ export function evaluateCadAdmission(input: CadAdmissionInput): CadAdmissionRepo
     summary = 'CAD 几何准入检查通过'
   } else if (status === 'failed') {
     summary = 'CAD 几何准入检查发现阻断项'
-  } else if (status === 'not_assessed') {
-    summary = 'CAD 几何准入尚未完成评估'
   } else {
-    summary = 'CAD 几何准入不适用'
+    summary = 'CAD 几何准入尚未完成评估'
   }
   return {
     status,

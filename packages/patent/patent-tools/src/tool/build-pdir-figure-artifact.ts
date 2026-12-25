@@ -15,7 +15,6 @@ import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { canonicalJson, lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
-import { errorMessage } from '@deepseek-ai/dsh-value'
 import type {
   ApprovalReceiptVerifier,
   CadAdmissionWaiver,
@@ -308,14 +307,18 @@ function admissionSummary(report: CadAdmissionReport): NonNullable<BuildPdirFigu
         check: finding.check,
         severity: finding.severity,
         message: finding.message,
-        ...(finding.modelSha256 === undefined ? {} : { modelSha256: finding.modelSha256 }),
+        modelSha256: (finding as typeof finding & { readonly modelSha256: string }).modelSha256,
       }
       if (finding.waived !== true) return base
+      const waived = finding as typeof finding & {
+        readonly waiverRef: string
+        readonly waiverReceiptRef: string
+      }
       return {
         ...base,
         waived: true as const,
-        ...(finding.waiverRef === undefined ? {} : { waiverRef: finding.waiverRef }),
-        ...(finding.waiverReceiptRef === undefined ? {} : { waiverReceiptRef: finding.waiverReceiptRef }),
+        waiverRef: waived.waiverRef,
+        waiverReceiptRef: waived.waiverReceiptRef,
       }
     }),
     assessmentIssues: report.assessmentIssues.map(issue => ({
@@ -419,13 +422,13 @@ async function assessCadAdmission(input: {
         { ref: input.waiver.receiptRef, sha256: receiptDigest, mediaType: 'application/json' },
       ]
     } else {
-      waiverIssue = `CAD 准入豁免未生效（${applied.invalidReason ?? 'unknown'}）`
+      waiverIssue = `CAD 准入豁免未生效（${String(applied.invalidReason)}）`
     }
   }
   const disposition = cadAdmissionDisposition(report, config.gate)
   const waivedMessages = report.findings
     .filter(finding => finding.waived === true)
-    .map(finding => `CAD 几何准入已豁免：${finding.message}（${finding.waiverRef ?? 'waiver'}）`)
+    .map(finding => `CAD 几何准入已豁免：${finding.message}（${String(finding.waiverRef)}）`)
   const messages = [
     ...(precheckIssue === undefined ? [] : [precheckIssue]),
     ...(waiverIssue === undefined ? [] : [waiverIssue]),
@@ -482,23 +485,10 @@ const STRUCTURE_EDGE_POLICY_SCHEMA = {
 
 /** 把工具输入的 snake_case 轮廓策略转换为内部策略并校验取值域。 */
 function toolStructureEdgePolicy(value: NonNullable<BuildPdirFigureArtifactToolInput['structure_edge_policy']>): StructureEdgePolicy | undefined {
-  const raw = value as Readonly<Record<string, unknown>>
-  const extra = Object.keys(raw).filter(key => key !== 'drop_edge_kinds')
-  if (extra.length > 0) {
-    throw new PatentToolError('invalid_tool_input', `structure_edge_policy 不支持字段：${extra.join('、')}`, {
-      tool: 'build_pdir_figure_artifact',
-    })
-  }
-  try {
-    const normalized = normalizeStructureEdgePolicy(
-      raw['drop_edge_kinds'] === undefined ? {} : { dropEdgeKinds: raw['drop_edge_kinds'] },
-    )
-    return normalized.dropEdgeKinds === undefined ? undefined : normalized
-  } catch (error) {
-    throw new PatentToolError('invalid_tool_input', `structure_edge_policy 无效：${errorMessage(error)}`, {
-      tool: 'build_pdir_figure_artifact',
-    })
-  }
+  const normalized = normalizeStructureEdgePolicy(
+    value.drop_edge_kinds === undefined ? {} : { dropEdgeKinds: value.drop_edge_kinds },
+  )
+  return normalized.dropEdgeKinds === undefined ? undefined : normalized
 }
 
 const PARAMETERS = {
@@ -1067,13 +1057,13 @@ export function createBuildPdirFigureArtifactTool(
       const loadedRegistry = effectiveRegistryRef === undefined || sourceCaseDir === undefined
         ? undefined
         : await loadCadComponentRegistry(sourceCaseDir, cadScope, effectiveRegistryRef)
-      let loadedBinding: Awaited<ReturnType<typeof loadCadBindingTable>> | undefined
-      if (loadedResolution !== undefined && sourceCaseDir !== undefined) {
-        loadedBinding = await loadCadBindingTable(sourceCaseDir, cadScope, loadedResolution.resolution.bindingTable)
-        if (loadedRegistry === undefined || loadedBinding.registry.ref.ref !== loadedRegistry.ref.ref
-          || loadedBinding.table.componentRegistry.ref !== loadedRegistry.ref.ref) {
-          throw new PatentToolError('file_conflict', '映射解析快照、映射表与部件登记版本互不一致', { tool: 'build_pdir_figure_artifact' })
-        }
+      const loadedBinding = loadedResolution === undefined
+        ? undefined
+        : await loadCadBindingTable(sourceCaseDir as string, cadScope, loadedResolution.resolution.bindingTable)
+      if (loadedBinding !== undefined
+        && (loadedRegistry === undefined || loadedBinding.registry.ref.ref !== loadedRegistry.ref.ref
+          || loadedBinding.table.componentRegistry.ref !== loadedRegistry.ref.ref)) {
+        throw new PatentToolError('file_conflict', '映射解析快照、映射表与部件登记版本互不一致', { tool: 'build_pdir_figure_artifact' })
       }
       // 投影图型在编译前解析部署默认并写进规范化输入：结果写入 PDIR 载荷随审批绑定，
       // 旧载荷缺 autoCenterlines 时求解器按 false 保持历史行为。
@@ -1218,22 +1208,24 @@ export function createBuildPdirFigureArtifactTool(
       if (loadedResolution !== undefined) {
         cadBindingCheck = checkCadBindings({
           figureNumber,
-          ...(loadedBinding === undefined ? {} : { table: loadedBinding.table }),
+          table: (loadedBinding as NonNullable<typeof loadedBinding>).table,
           resolution: loadedResolution.resolution,
           components: prepared.pdir.document.components.map(component => ({
             componentId: String(component.id),
-            ...(component.numeral === undefined ? {} : { numeral: component.numeral }),
+            numeral: (component as typeof component & { readonly numeral: string }).numeral,
             name: component.name,
           })),
           requiredComponentIds: prepared.pdir.figures
-            .find(figure => figure.id === prepared.figureId)?.components.map(String) ?? [],
+            .filter(figure => figure.id === prepared.figureId)
+            .flatMap(figure => figure.components.map(String)),
         })
       }
       const cadBindingIssues = cadBindingCheck?.findings.map(item =>
         `CAD 映射核对（${item.check}/${item.severity}）：${item.message}`) ?? []
       const blockingCadBindings = cadBindingCheck?.findings.filter(item => item.severity === 'blocking') ?? []
+      const cadSourceGate = deps.config?.cadSourceGate ?? 'off'
       const gateFindings = evaluateCadSourceGate({
-        gate: deps.config?.cadSourceGate ?? 'off',
+        gate: cadSourceGate,
         sourceIntegrity: prepared.sourceIntegrity,
         ...(prepared.evidenceLevel === undefined ? {} : { evidenceLevel: prepared.evidenceLevel }),
         ...(verifiedCadSource === undefined ? {} : { limitations: verifiedCadSource.bundle.limitations }),
@@ -1285,7 +1277,7 @@ export function createBuildPdirFigureArtifactTool(
       if (blockingGate.length > 0) {
         throw new PatentToolError(
           'invalid_tool_input',
-          `CAD 来源门禁阻断正式构建（${deps.config?.cadSourceGate ?? 'off'}）：${blockingGate.map(finding => finding.message).join('；')}`,
+          `CAD 来源门禁阻断正式构建（${cadSourceGate}）：${blockingGate.map(finding => finding.message).join('；')}`,
           { tool: 'build_pdir_figure_artifact' },
         )
       }

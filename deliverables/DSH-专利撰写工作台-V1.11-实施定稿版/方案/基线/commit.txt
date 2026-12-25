@@ -1,0 +1,8 @@
+commit: e0fc2f47c2f524af430f78ad63102afe25b7b13d
+branch: feat/patent-figures-cnipa
+subject: feat(patent): implement B3 reduced-copy samples and manual review
+captured: 2026-12-19T03:39:14+08:00
+tracked diff: worktree.diff (observed separately, NOT part of the design baseline)
+untracked sources: hashes only in 在制差异索引.tsv; no untracked source contents included
+excluded: deliverables/ and review-inputs/ (design and review files)
+V1.10 ZIP SHA256: fa0dd14be346ee3841f7974b42600bdb8754150636e6f0529f26decb0a11da8e

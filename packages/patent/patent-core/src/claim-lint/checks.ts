@@ -13,6 +13,7 @@
 import { extractNameNumeralPairs } from '../figure-marks.ts'
 import { findAntecedentGaps } from './antecedent.ts'
 import { parseClaimDocument, type ParsedClaimDocument } from './parse.ts'
+import type { ClaimReferenceDefect } from './references.ts'
 import type { ClaimLintFinding, ClaimLintOptions, ClaimLintReport, ClaimLintRuleId, ParsedClaim } from './types.ts'
 
 /** 规范依据（报告逐条携带）。指南节号只取随包索引已登记的节。 */
@@ -165,6 +166,21 @@ function lintNumbering(claim: ParsedClaim, index: number, head: string): ClaimLi
 }
 
 /**
+ * 把引用编号缺陷转成面向用户的说明。
+ * @param defect - 引用编号缺陷。
+ * @returns 说明文本。
+ */
+function referenceDefectMessage(defect: ClaimReferenceDefect): string {
+  if (defect.kind === 'descending-range') {
+    return `引用区间「${defect.raw}」的编号为倒序；从属权利要求只能引用在前的权利要求，请按升序改写。`
+  }
+  if (defect.kind === 'oversized-range') {
+    return `引用区间「${defect.raw}」的跨度超限，已只保留端点；请核对引用号。`
+  }
+  return `引用编号写法「${defect.raw}」包含超出可安全表示范围的数字，未展开；请核对引用号。`
+}
+
+/**
  * 引用规则：引用方向、引用区间缺陷与多项从属限制。
  * @param claim - 解析后的权利要求。
  * @param number - 权项号。
@@ -203,15 +219,7 @@ function lintReferences(
   }
 
   for (const defect of claim.referenceDefects ?? []) {
-    findings.push(finding(
-      'reference-direction',
-      number,
-      'error',
-      defect.kind === 'descending-range'
-        ? `引用区间「${defect.raw}」的编号为倒序；从属权利要求只能引用在前的权利要求，请按升序改写。`
-        : `引用区间「${defect.raw}」的跨度超限，已只保留端点；请核对引用号。`,
-      clause,
-    ))
+    findings.push(finding('reference-direction', number, 'error', referenceDefectMessage(defect), clause))
   }
 
   // 多项从属必须以择一方式引用。判断依据是引用部分的措辞：出现「或」「任一」才是择一；

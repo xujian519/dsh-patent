@@ -1,16 +1,17 @@
 /**
  * legal-knowledge:install — the legal knowledge database bootstrap.
  *
- * Copies a source legal.db into the runtime data directory, optionally
- * trimming FTS5 indexes for a compact deployment. The source database is
- * opened read-only and never modified.
+ * Builds a consistent SQLite snapshot of a source legal.db into the runtime
+ * data directory, including committed WAL records, optionally trimming FTS5
+ * indexes for a compact deployment. The source database is opened read-only
+ * and never modified.
  *
  * The install logic never runs on plugin load; it is exported for programmatic
  * use and wrapped by the legal-knowledge-install bin.
  * @module @deepseek-ai/dsh-legal-knowledge/install
  */
 
-import { copyFileSync, existsSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
@@ -47,9 +48,15 @@ function dropFtsTables(db: DatabaseSync): string[] {
   return dropped
 }
 
+/** Escape a single quote for a SQLite string literal. */
+function sqlQuote(path: string): string {
+  return path.replace(/'/g, "''")
+}
+
 /**
- * Initialise the legal knowledge database by copying (and optionally trimming)
- * a source database into the runtime data directory.
+ * Initialise the legal knowledge database by creating a consistent SQLite
+ * snapshot (and optionally trimming it) from a source database into the
+ * runtime data directory.
  *
  * @param options - input/output paths, trimming toggles, and a log sink.
  * @returns the install summary (paths and sizes).
@@ -77,11 +84,20 @@ export async function installLegalKnowledgeDb(options: InstallLegalKnowledgeOpti
 
   const sourceBytes = statSync(input).size
 
-  // 1. Copy source to a temporary file, then atomically replace the output.
+  // 1. VACUUM INTO a fresh temporary snapshot: SQLite reads the main database
+  // and committed WAL together without waiting for the writer to checkpoint,
+  // and uncommitted transactions stay out of the output.
   const tmpOutput = prepareTempSibling(output)
 
-  log('[1/3] 复制源数据库…')
-  copyFileSync(input, tmpOutput)
+  log('[1/3] VACUUM INTO 生成一致副本…')
+  {
+    const source = new DatabaseSync(input, { readOnly: true })
+    try {
+      source.exec(`VACUUM INTO '${sqlQuote(tmpOutput)}'`)
+    } finally {
+      source.close()
+    }
+  }
 
   // 2. Optionally trim FTS5 tables and VACUUM.
   const dropped: string[] = []

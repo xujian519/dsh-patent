@@ -104,6 +104,14 @@ const CLAIM_REFERENCE_DEFECT_SCHEMA = {
         raw: { type: 'string', required: true },
       },
     },
+    {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        kind: { type: 'string', required: true, const: 'unsafe-range' },
+        raw: { type: 'string', required: true },
+      },
+    },
   ],
 } as const
 
@@ -190,7 +198,7 @@ const CLAIM_REF_ISSUE_SCHEMA = {
         kind: { type: 'string', required: true, const: 'reference-range' },
         claimNo: { type: 'integer', required: true },
         raw: { type: 'string', required: true },
-        problem: { type: 'string', required: true, enum: ['descending-range', 'oversized-range'] },
+        problem: { type: 'string', required: true, enum: ['descending-range', 'oversized-range', 'unsafe-range'] },
       },
     },
   ],

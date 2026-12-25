@@ -13,7 +13,7 @@
  * 折行切断的能力损失由此换来，起诉状需要时再按语言分支处理。
  */
 
-import { findClaimReference, toHalfWidth } from './references.ts'
+import { findClaimReference, parseSafeClaimNumber, toHalfWidth } from './references.ts'
 import type { ParsedClaim } from './types.ts'
 
 /** 权利要求行首：`1.` / `2、` / `3．`，分隔符后不能紧跟数字（`2.1` 是子项编号），且必须还有正文。 */
@@ -63,8 +63,9 @@ function buildClaim(number: number, text: string, earlierClaimNos: readonly numb
   const references = reference?.refersTo ?? []
   const cross = new Set<number>()
   for (const match of toHalfWidth(text).matchAll(CROSS_REFERENCE)) {
-    const target = Number(match[0].replace(/\D/g, ''))
-    if (target !== number && !references.includes(target)) cross.add(target)
+    const target = parseSafeClaimNumber(match[0].replace(/\D/g, ''))
+    if (target === undefined || target === number || references.includes(target)) continue
+    cross.add(target)
   }
   return {
     number,
@@ -98,7 +99,12 @@ export function parseClaimDocument(source: string): ParsedClaimDocument {
     const start = CLAIM_START.exec(line)
     if (start !== null) {
       flush()
-      current = { number: Number.parseInt(line, 10), lines: [line.slice(start[0].length)] }
+      const number = parseSafeClaimNumber(line.slice(0, start[0].length).replace(/\D/g, ''))
+      if (number === undefined) {
+        extraneous.push({ line: index + 1, text: line })
+        continue
+      }
+      current = { number, lines: [line.slice(start[0].length)] }
       continue
     }
     if (EXTRANEOUS_LINE.test(line)) {

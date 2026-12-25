@@ -570,8 +570,9 @@ async function compareDrawings(
  */
 export async function verifyElectronicFilingPackage(
   input: ElectronicFilingComparisonInput,
+  signal?: AbortSignal,
 ): Promise<ElectronicFilingComparisonResult> {
-  const parsed = await parseElectronicPackage(input.packagePath)
+  const parsed = await parseElectronicPackage(input.packagePath, signal)
   const issues = [...parsed.issues]
   compareClaims(input.draft, parsed, issues)
   compareDescription(input.draft, parsed, issues)

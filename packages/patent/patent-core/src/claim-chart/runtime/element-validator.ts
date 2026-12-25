@@ -4,6 +4,7 @@
  * 编号（数字+小写字母）唯一且连续无跳号 —— 防幻觉拆分。
  */
 
+import { parseSafeClaimNumber } from '../../claim-lint/references.ts'
 import type { ClaimElement } from '../protocol/types.ts'
 
 /** 要素校验结果：成功时返回元素列表，失败时返回错误列表。 */
@@ -27,7 +28,11 @@ export function validateClaimTextStructure(claimText: string): string[] {
   for (const line of claimText.split(/\n/)) {
     const m = CLAIM_NUMBER_RE.exec(line)
     if (!m) continue
-    const no = Number(m[1])
+    const no = parseSafeClaimNumber(m[1] as string)
+    if (no === undefined) {
+      errors.push(`权项号 ${m[1] as string} 超出可安全表示范围`)
+      continue
+    }
     if (seen.has(no)) errors.push(`权项号 ${no} 重复出现`)
     seen.add(no)
     firstNo ??= no
@@ -109,7 +114,8 @@ export function splitClaimSegments(claimText: string): Map<number, string> {
     const m = CLAIM_NUMBER_RE.exec(line)
     if (m) {
       flush()
-      current = { no: Number(m[1]), lines: [line] }
+      const no = parseSafeClaimNumber(m[1] as string)
+      current = no === undefined ? null : { no, lines: [line] }
     } else if (current) {
       current.lines.push(line)
     }

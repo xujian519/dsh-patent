@@ -24,6 +24,7 @@ import {
   deriveNoveltyCoverageByClaim,
   isElementCovered,
 } from './mapping-machine.ts'
+import type { ClaimReferenceDefect } from '../../claim-lint/references.ts'
 import { referenceAlternatives, referencedClosure, validateClaimRefs } from './claim-refs.ts'
 
 /** 从属权项法条路径问题与确定性结论的契约见协议层。 */
@@ -172,6 +173,17 @@ const CLAIM_REF_ISSUE_LABELS: Record<ClaimRefIssue['kind'], string> = {
   'reference-range': '引用区间的写法需要核对',
 }
 
+/**
+ * 把引用编号缺陷渲染成括号说明。
+ * @param problem - 缺陷种类。
+ * @returns 中文说明。
+ */
+function rangeProblemText(problem: ClaimReferenceDefect['kind']): string {
+  if (problem === 'descending-range') return '为倒序写法，已按升序展开'
+  if (problem === 'oversized-range') return '跨度超限，只保留端点'
+  return '编号超出可安全表示范围，未展开'
+}
+
 /** 渲染一条引用关系缺陷。 */
 function claimRefIssueLine(issue: ClaimRefIssue): string {
   switch (issue.kind) {
@@ -184,9 +196,7 @@ function claimRefIssueLine(issue: ClaimRefIssue): string {
     case 'reference-cycle':
       return `- ${CLAIM_REF_ISSUE_LABELS[issue.kind]}：${issue.claimNos.join(' → ')}`
     case 'reference-range':
-      return `- 权利要求 ${issue.claimNo}：引用区间「${issue.raw}」${
-        issue.problem === 'descending-range' ? '为倒序写法，已按升序展开' : '跨度超限，只保留端点'
-      }`
+      return `- 权利要求 ${issue.claimNo}：引用区间「${issue.raw}」${rangeProblemText(issue.problem)}`
     /* v8 ignore next -- closed union: all five kinds are handled above. */
     default:
       return assertNever(issue)

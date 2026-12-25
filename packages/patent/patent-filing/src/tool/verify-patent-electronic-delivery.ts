@@ -339,7 +339,7 @@ export function createVerifyPatentElectronicDeliveryTool(
           cwd,
           signal: exec.signal,
         }),
-      })
+      }, exec.signal)
       return toToolReport(report)
     },
   })

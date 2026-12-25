@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/filing-input-size-caps/guide.md
+/:
+  en: b7949f7cfecbb36c
+  zh: ded10533aa7614ce
+/filing-inputs-enforce-bounded-file-and-decompression-caps:
+  en: cb0b1ac0f0c58f75
+  zh: 322f51894f86454f
+/filing-inputs-enforce-bounded-file-and-decompression-caps/change:
+  en: d1357c52918d2c71
+  zh: d0dc3ebfb4000102
+/filing-inputs-enforce-bounded-file-and-decompression-caps/migration:
+  en: 99f1dcbc422bf00b
+  zh: 1e6852f883949442

@@ -9,6 +9,7 @@
  */
 
 import type { TechDomain } from '../../../claim-draft/index.ts'
+import { parseSafeClaimNumber } from '../../../claim-lint/references.ts'
 
 /**
  * Read a claim number from model JSON.
@@ -22,11 +23,9 @@ import type { TechDomain } from '../../../claim-draft/index.ts'
  * @returns the integer claim number, or undefined when the value is unusable.
  */
 export function readClaimNumber(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isInteger(value) ? value : undefined
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? value : undefined
   if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  if (!/^\d+$/u.test(trimmed)) return undefined
-  return Number(trimmed)
+  return parseSafeClaimNumber(value.trim())
 }
 
 /**

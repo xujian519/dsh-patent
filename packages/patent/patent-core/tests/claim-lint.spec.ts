@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   lintClaimText,
@@ -6,7 +8,7 @@ import {
   type ClaimLintReport,
 } from '@deepseek-ai/dsh-patent-core'
 import { findAntecedentGaps, referencedTerms } from '../src/claim-lint/antecedent.ts'
-import { maskClaimReferences } from '../src/claim-lint/references.ts'
+import { maskClaimReferences, parseReferenceNumbers, parseSafeClaimNumber } from '../src/claim-lint/references.ts'
 
 /** 按权项号与规则排序的摘要，规避同一项内规则执行顺序对断言的影响。 */
 function summary(report: ClaimLintReport): Array<[string, number | null, string]> {
@@ -468,6 +470,92 @@ describe('导出面', () => {
 
   it('每条发现都带法条依据', () => {
     expect(lintClaimText(CASE_CLAIMS).findings.every(entry => entry.basis.length > 0)).toBe(true)
+  })
+})
+
+describe('claim reference numeric safety', () => {
+  it('accepts the safe integer boundary and the maximum expansion span', () => {
+    expect(parseReferenceNumbers('9007199254740991-9007199254740991')).toEqual([9007199254740991])
+    expect(parseReferenceNumbers('1-1001')).toHaveLength(1001)
+    expect(parseReferenceNumbers('1-1002')).toEqual([1, 1002])
+    expect(parseReferenceNumbers('10000000000000000a')).toEqual([])
+  })
+
+  it('keeps unsafe values out of reference numbers and reports unsafe-range defects', () => {
+    expect(parseReferenceNumbers('9007199254740992-9007199254740992')).toEqual([])
+    expect(parseReferenceNumbers('10000000000000000-10000000000000000')).toEqual([])
+    expect(parseReferenceNumbers(`${'1'.repeat(400)}-${'1'.repeat(400)}`)).toEqual([])
+    expect(parseReferenceNumbers('10000000000000000')).toEqual([])
+    expect(parseReferenceNumbers('1-10000000000000000')).toEqual([1])
+    expect(parseReferenceNumbers('10000000000000000-1')).toEqual([1])
+    const source = '1. 一种装置，包括壳体。\n2. 根据权利要求10000000000000000-10000000000000000所述的装置，其特征在于，所述壳体为金属。'
+    const document = parseClaimDocument(source)
+    expect(document.claims[1]?.references).toEqual([])
+    expect(document.claims[1]?.referenceDefects)
+      .toEqual([{ kind: 'unsafe-range', raw: '10000000000000000-10000000000000000' }])
+    const report = lintClaimText(source)
+    expect(report.findings.some(entry =>
+      entry.rule === 'reference-direction' && entry.claim === 2 && entry.message.includes('安全表示'))).toBe(true)
+  })
+
+  it('parses only safe positive decimal claim numbers', () => {
+    expect(parseSafeClaimNumber('1')).toBe(1)
+    expect(parseSafeClaimNumber('0')).toBeUndefined()
+    expect(parseSafeClaimNumber('9007199254740992')).toBeUndefined()
+    expect(parseSafeClaimNumber('x')).toBeUndefined()
+  })
+
+  it('does not round unsafe claim numbers or cross references', () => {
+    const document = parseClaimDocument('1. 一种装置，包括壳体。\n10000000000000000. 一种装置。')
+    expect(document.claims.map(claim => claim.number)).toEqual([1])
+    expect(document.extraneous.map(entry => entry.line)).toEqual([2])
+    const [crossed] = parseClaimDocument('9. 一种电机，所述转子为权利要求10000000000000000所述的转子。').claims
+    expect(crossed?.crossReferences).toEqual([])
+  })
+
+  it('terminates on unsafe endpoints in a child process and reports an unsafe-range defect', () => {
+    const root = resolve(import.meta.dirname, '../../../..')
+    const script = `
+      import { parseReferenceNumbers } from './packages/patent/patent-core/src/claim-lint/references.ts'
+      import { parseClaimDocument } from './packages/patent/patent-core/src/claim-lint/parse.ts'
+      import { lintClaimText } from './packages/patent/patent-core/src/claim-lint/index.ts'
+      const inputs = [
+        '9007199254740992-9007199254740992',
+        '10000000000000000-10000000000000000',
+        '${'1'.repeat(400)}-${'1'.repeat(400)}',
+        '10000000000000000',
+        '1-10000000000000000',
+        '10000000000000000-1',
+      ]
+      const parsed = inputs.map(raw => ({ raw, numbers: parseReferenceNumbers(raw) }))
+      const source = ['1. 一种装置，包括壳体。', '2. 根据权利要求10000000000000000-10000000000000000所述的装置，其特征在于，所述壳体为金属。'].join(String.fromCharCode(10))
+      const document = parseClaimDocument(source)
+      const report = lintClaimText(source)
+      console.log(JSON.stringify({
+        parsed,
+        references: document.claims[1]?.references,
+        defects: document.claims[1]?.referenceDefects,
+        findings: report.findings.filter(entry => entry.rule === 'reference-direction'),
+      }))
+    `
+    const result = spawnSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '-e', script], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 15000,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.status, result.stderr).toBe(0)
+    const probe = JSON.parse(result.stdout) as {
+      parsed: Array<{ raw: string; numbers: number[] }>
+      references: number[]
+      defects: Array<{ kind: string; raw: string }>
+      findings: Array<{ rule: string; claim: number | null; severity: string; message: string }>
+    }
+    expect(probe.parsed.map(entry => entry.numbers)).toEqual([[], [], [], [], [1], [1]])
+    expect(probe.references).toEqual([])
+    expect(probe.defects).toEqual([{ kind: 'unsafe-range', raw: '10000000000000000-10000000000000000' }])
+    expect(probe.findings).toEqual([expect.objectContaining({ rule: 'reference-direction', claim: 2, severity: 'error' })])
+    expect(probe.findings[0]?.message).toContain('安全表示')
   })
 })
 

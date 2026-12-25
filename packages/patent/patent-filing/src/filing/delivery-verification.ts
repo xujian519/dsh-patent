@@ -7,8 +7,6 @@
  * @module @deepseek-ai/dsh-patent-filing/filing/delivery-verification
  */
 
-import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   artifactRef,
@@ -34,10 +32,14 @@ import {
   type FigureDeliveryManifest,
   type FigureDeliveryManifestV1,
 } from './delivery-manifest.ts'
+import { hashFileBounded } from './bounded-read.ts'
 import { readDocxDelivery, type DocxDelivery } from './docx-media.ts'
 import { validateDocxFigures } from './docx-figures.ts'
 import { expectationsFromManifest } from './document-expectations.ts'
 import { sameImagePixels } from './image-digest.ts'
+
+/** Maximum size of the delivered PDF that is hashed for verification (64 MiB). */
+const MAX_DELIVERY_PDF_BYTES = 64 * 1024 * 1024
 
 /** 最终交付核验的输入。 */
 export type FigureDeliveryVerificationInput = {
@@ -153,7 +155,7 @@ export async function verifyFigureDelivery(
         const declaredGrade = figureAcceptanceEvidenceGrade(read.record)
         const grade = declaredGrade ?? 'pdir'
         if (declaredGrade !== undefined) evidenceGrade = declaredGrade
-        const loaded = await loadManifest(input.docxPath, issues)
+        const loaded = await loadManifest(input.docxPath, issues, signal)
         const binding = loaded === undefined ? undefined : selectDeliveryBinding(loaded.manifest, input.figureNumber)
         if (loaded !== undefined && binding === undefined) {
           // v1 记录图号固定、v2 记录至少一张图，寻不到绑定必然带显式图号。
@@ -179,10 +181,10 @@ export async function verifyFigureDelivery(
             pdfSha256 = recorded.pdfSha256
           }
           if (binding.pdfSha256 !== undefined) {
-            await comparePdf(input.docxPath, binding.pdfSha256, issues)
+            await comparePdf(input.docxPath, binding.pdfSha256, issues, signal)
           }
         }
-        const delivery = await loadDelivery(input.docxPath, issues)
+        const delivery = await loadDelivery(input.docxPath, issues, signal)
         if (delivery !== undefined) {
           docxSha256 = delivery.docxSha256
           mediaCount = delivery.media.length
@@ -301,15 +303,18 @@ async function appendManualReviewIssues(input: {
  * 读取交付记录；失败时记一条问题并继续核验实际 DOCX。
  * @param docxPath - 成品路径，用于派生记录路径。
  * @param issues - 收集问题的列表。
+ * @param signal - 调用方取消信号。
  * @returns 记录；读取失败时为 undefined。
  */
 async function loadManifest(
   docxPath: string,
   issues: FigureDeliveryIssue[],
+  signal: AbortSignal,
 ): Promise<{ readonly manifest: FigureDeliveryManifest; readonly text: string } | undefined> {
   try {
-    return await readFigureDeliveryManifestWithText(figureDeliveryManifestPath(docxPath))
+    return await readFigureDeliveryManifestWithText(figureDeliveryManifestPath(docxPath), signal)
   } catch (error) {
+    signal.throwIfAborted()
     issues.push({
       code: manifestFailureCode(error),
       message: reasonOf(error),
@@ -384,19 +389,22 @@ function previewDelivery(
  * @param docxPath - 成品 DOCX 路径。
  * @param expected - 交付记录声明的 PDF 摘要。
  * @param issues - 收集问题的列表。
+ * @param signal - 调用方取消信号。
  */
 async function comparePdf(
   docxPath: string,
   expected: string,
   issues: FigureDeliveryIssue[],
+  signal: AbortSignal,
 ): Promise<void> {
   const name = basename(docxPath)
   const stem = name.toLowerCase().endsWith('.docx') ? name.slice(0, -5) : name
   const pdfPath = join(dirname(docxPath), `${stem}.pdf`)
   let actual: string
   try {
-    actual = createHash('sha256').update(await readFile(pdfPath)).digest('hex')
+    actual = (await hashFileBounded(pdfPath, MAX_DELIVERY_PDF_BYTES, signal)).sha256
   } catch (error) {
+    signal.throwIfAborted()
     issues.push({
       code: 'filing_pdf_unreadable',
       message: `交付记录声明了 PDF ${expected}，但同目录 PDF 不可读：${pdfPath}：${reasonOf(error)}`,
@@ -427,15 +435,18 @@ function manifestFailureCode(error: unknown): string {
  * 读回实际 DOCX；失败时记一条问题并继续。
  * @param docxPath - 成品路径。
  * @param issues - 收集问题的列表。
+ * @param signal - 调用方取消信号。
  * @returns 读回结果；失败时为 undefined。
  */
 async function loadDelivery(
   docxPath: string,
   issues: FigureDeliveryIssue[],
+  signal: AbortSignal,
 ): Promise<DocxDelivery | undefined> {
   try {
-    return await readDocxDelivery(docxPath)
+    return await readDocxDelivery(docxPath, signal)
   } catch (error) {
+    signal.throwIfAborted()
     issues.push({ code: 'filing_docx_unreadable', message: reasonOf(error) })
     return undefined
   }

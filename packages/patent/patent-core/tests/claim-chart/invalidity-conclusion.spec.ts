@@ -299,10 +299,17 @@ it('渲染引用区间缺陷：倒序与跨度超限分别说明', () => {
       refersTo: [1, 2000],
       referenceDefects: [{ kind: 'oversized-range', raw: '1-2000' }],
     },
+    {
+      claimNo: 4,
+      claimType: 'dependent',
+      refersTo: [],
+      referenceDefects: [{ kind: 'unsafe-range', raw: '1-10000000000000000' }],
+    },
   ]
   const rendered = renderInvalidityConclusion(deriveInvalidityConclusion(ranged), ranged)
   expect(rendered).toContain('引用区间「2-1」为倒序写法，已按升序展开')
   expect(rendered).toContain('引用区间「1-2000」跨度超限，只保留端点')
+  expect(rendered).toContain('引用区间「1-10000000000000000」编号超出可安全表示范围，未展开')
 })
 
 it('渲染：逐权项结论、区别特征、路径问题与引用关系未知三分支', () => {

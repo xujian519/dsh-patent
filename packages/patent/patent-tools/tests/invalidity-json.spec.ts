@@ -66,6 +66,18 @@ describe('readInvalidityConclusion', () => {
     expect(defects).toHaveLength(3)
   })
 
+  it('accepts an unsafe-range reference-range problem', () => {
+    const { conclusion, defects } = readInvalidityConclusion({
+      claimRefIssues: [
+        { kind: 'reference-range', claimNo: 5, raw: '1-10000000000000000', problem: 'unsafe-range' },
+      ],
+    })
+    expect(defects).toEqual([])
+    expect(conclusion.claimRefIssues).toEqual([
+      { kind: 'reference-range', claimNo: 5, raw: '1-10000000000000000', problem: 'unsafe-range' },
+    ])
+  })
+
   it('drops optional groups that are absent or not objects', () => {
     expect(readInvalidityConclusion('nope')).toEqual({
       conclusion: {

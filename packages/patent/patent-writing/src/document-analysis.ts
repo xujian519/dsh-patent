@@ -88,6 +88,19 @@ function sectionsOf(content: string, lines: readonly LineRange[]): DocumentSecti
   return sections
 }
 
+// Callers pass digits captured by the reference/heading patterns; Number('')
+// is zero, which the positive helper rejects and the heading helper only sees
+// after the heading regex has matched digits.
+function parseSafeClaimNumber(text: string): number | undefined {
+  const value = Number(text)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+function parseClaimHeadingNumber(text: string): number | undefined {
+  const value = Number(text)
+  return Number.isSafeInteger(value) ? value : undefined
+}
+
 const REFERENCE_EXPRESSION = /权利要求\s*(\d+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*\d+)*)/gu
 const LIST_SEPARATOR = /\s*(?:或者|或|、|和|及)\s*/u
 const RANGE_VALUE = /^(\d+)\s*(?:至|到|-|~|～)\s*(\d+)$/u
@@ -100,13 +113,17 @@ function claimReferences(text: string): number[] {
     for (const part of expression.split(LIST_SEPARATOR)) {
       const range = RANGE_VALUE.exec(part)
       if (range === null) {
-        references.add(Number(part))
+        const value = parseSafeClaimNumber(part)
+        if (value !== undefined) references.add(value)
         continue
       }
-      const from = Number(range[1])
-      const to = Number(range[2])
-      if (from <= to && to - from < MAX_REFERENCE_RANGE_SPAN) {
-        for (let value = from; value <= to; value += 1) references.add(value)
+      const from = parseSafeClaimNumber(range[1] as string)
+      const to = parseSafeClaimNumber(range[2] as string)
+      if (from !== undefined && to !== undefined && from <= to) {
+        const span = to - from
+        if (span < MAX_REFERENCE_RANGE_SPAN) {
+          for (let offset = 0; offset <= span; offset += 1) references.add(from + offset)
+        }
       }
     }
   }
@@ -143,7 +160,9 @@ function claimsOf(content: string, sections: readonly DocumentSection[], lines: 
       const match = claimPattern.exec(line.text)
       if (match === null) continue
       close(line.start)
-      open = { number: Number(match[1]), start: line.start }
+      const number = parseClaimHeadingNumber(match[1] as string)
+      if (number === undefined) continue
+      open = { number, start: line.start }
     }
     close(section.end)
   }

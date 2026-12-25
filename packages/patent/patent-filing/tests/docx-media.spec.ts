@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -13,7 +13,7 @@ import {
 } from '../src/filing/docx-media.ts'
 import { fixtureDocx } from './docx-fixture.ts'
 
-const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+const sha = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
 
 describe('readDocxDelivery', () => {
   it('reads the whole-file digest and sorts word/media entries', async () => {
@@ -33,6 +33,57 @@ describe('readDocxDelivery', () => {
         { name: 'word/media/image1.png', sha256: sha('first') },
         { name: 'word/media/image2.png', sha256: sha('second') },
       ])
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('propagates cancellation from the read signal', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-docx-media-'))
+    const docx = join(work, 'a.docx')
+    try {
+      writeFileSync(docx, 'x')
+      const controller = new AbortController()
+      controller.abort()
+      await expect(readDocxDelivery(docx, controller.signal)).rejects.toThrow()
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a DOCX whose file itself exceeds the archive size cap', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-docx-media-'))
+    const docx = join(work, 'huge.docx')
+    try {
+      writeFileSync(docx, '')
+      truncateSync(docx, 64 * 1024 * 1024 + 1)
+      const error = await readDocxDelivery(docx).catch((caught: unknown) => caught)
+      expect(error).toMatchObject({ code: 'filing_docx_unreadable' })
+      expect(String(error)).toContain('文件大小上限')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('reads the actual decompressed bytes when a ZIP header declares a smaller size', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-docx-media-'))
+    const docx = join(work, 'forged.docx')
+    try {
+      const content = new Uint8Array(64 * 1024)
+      for (let index = 0; index < content.length; index += 1) content[index] = index % 251
+      const archive = zipSync({ 'word/media/image1.png': content })
+      const forged = new Uint8Array(archive)
+      const view = new DataView(forged.buffer, forged.byteOffset, forged.byteLength)
+      view.setUint32(22, 16, true)
+      for (let index = 0; index < forged.length - 4; index += 1) {
+        if (view.getUint32(index, true) === 0x02014b50) {
+          view.setUint32(index + 24, 16, true)
+          break
+        }
+      }
+      writeFileSync(docx, forged)
+      const delivery = await readDocxDelivery(docx)
+      expect(delivery.media).toEqual([{ name: 'word/media/image1.png', sha256: sha(content) }])
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

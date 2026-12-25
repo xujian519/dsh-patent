@@ -168,6 +168,24 @@ it('R-41: 编号不从 1 开始被拒绝', () => {
   expect(errors[0]!.includes('从 1 开始')).toBeTruthy()
 })
 
+it('unsafe line claim numbers are reported and do not become segments', () => {
+  const source = '1. 一种装置，包括壳体。\n10000000000000000. 一种装置。\n2. 根据权利要求1所述的装置，还包括滤芯。'
+  const errors = validateClaimTextStructure(source)
+  expect(errors.some(error => error.includes('安全表示'))).toBe(true)
+  expect([...splitClaimSegments(source).keys()]).toEqual([1, 2])
+})
+
+it('rejects an element id prefix outside safe integers', () => {
+  const res = validateElements(
+    [{ id: '9007199254740993a', claimNo: 9007199254740992, text: '包括壳体', kind: 'limitation' }],
+    CLAIM,
+  )
+  expect(res.ok).toBe(false)
+  if (!res.ok) {
+    expect(res.errors.some(error => error.includes('安全表示'))).toBeTruthy()
+  }
+})
+
 it('R-41: 正常连续编号全部通过', () => {
   const ok = '1. 一种装置，包括壳体。\n2. 根据权利要求1所述的装置，还包括滤芯。'
   const errors = validateClaimTextStructure(ok)

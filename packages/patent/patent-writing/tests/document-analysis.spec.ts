@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { analyzeDocumentText } from '../src/document-analysis.ts'
 
@@ -123,5 +125,47 @@ describe('analyzeDocumentText', () => {
     const claims = analyzeDocumentText(content).claims
     expect(claims.map(claim => claim.text)).toEqual(['1. 第一项', '2. 第二项'])
     expect(analyzeDocumentText('权利要求书').claims).toEqual([])
+  })
+})
+
+describe('analyzeDocumentText: 安全引用编号', () => {
+  it('ignores unsafe claim reference values and ranges', () => {
+    const content = [
+      '权利要求书',
+      '1. 一种装置。',
+      '2. 根据权利要求10000000000000000-10000000000000000所述的装置。',
+      '3. 根据权利要求10000000000000000所述的装置。',
+      '4. 根据权利要求1至3所述的装置。',
+      '5. 根据权利要求1-10000000000000000所述的装置。',
+      '6. 根据权利要求10000000000000000-1所述的装置。',
+    ].join('\n')
+    const analysis = analyzeDocumentText(content)
+    expect(analysis.claims.map(claim => claim.number)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(analysis.claims.map(claim => claim.references)).toEqual([[], [], [], [1, 2, 3], [], []])
+  })
+
+  it('does not round unsafe claim line numbers into rounded identities', () => {
+    const content = [
+      '权利要求书',
+      '1. 一种装置。',
+      '10000000000000000. 一种方法。',
+      '2. 根据权利要求1所述的装置。',
+    ].join('\n')
+    const analysis = analyzeDocumentText(content)
+    expect(analysis.claims.map(claim => claim.number)).toEqual([1, 2])
+    expect(analysis.claims[0]?.text).toBe('1. 一种装置。')
+  })
+
+  it('terminates on unsafe equal endpoints in a child process', () => {
+    const root = resolve(import.meta.dirname, '../../../..')
+    const script = 'import { analyzeDocumentText } from \'./packages/patent/patent-writing/src/document-analysis.ts\'; const sep = String.fromCharCode(10); const content = [\'权利要求书\', \'1. 一种装置。\', \'2. 根据权利要求10000000000000000-10000000000000000所述的装置。\'].join(sep); const analysis = analyzeDocumentText(content); console.log(JSON.stringify({ numbers: analysis.claims.map(claim => claim.number), references: analysis.claims.map(claim => claim.references) }))'
+    const result = spawnSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '-e', script], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 15000,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({ numbers: [1, 2], references: [[], []] })
   })
 })

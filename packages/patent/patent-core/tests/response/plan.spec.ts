@@ -227,6 +227,11 @@ describe('detectIndependentClaims', () => {
     expect(detectIndependentClaims('0. 一种装置。\n1. 一种方法。')).toEqual([1])
   })
 
+  it('ignores unsafe claim numbers that cannot be represented exactly', () => {
+    expect(detectIndependentClaims('9007199254740992. 一种装置。')).toEqual([])
+    expect(detectIndependentClaims('1. 一种装置。\n9007199254740992. 一种方法。')).toEqual([1])
+  })
+
   it('无法切分时不作判定（返回空数组，由缺口提示人工确认）', () => {
     expect(detectIndependentClaims('')).toEqual([])
     expect(detectIndependentClaims('权利要求1不具备创造性。')).toEqual([])

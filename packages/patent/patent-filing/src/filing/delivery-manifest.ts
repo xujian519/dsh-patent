@@ -8,7 +8,6 @@
  * @module @deepseek-ai/dsh-patent-filing/filing/delivery-manifest
  */
 
-import { readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { asRecord } from '@deepseek-ai/dsh-value'
@@ -20,7 +19,11 @@ import type {
   FigureImageIdentity,
   PendingBibliographicField,
 } from '../types.ts'
+import { readFileBounded } from './bounded-read.ts'
 import type { DocxDelivery } from './docx-media.ts'
+
+/** Maximum size of a delivery manifest file read from disk (16 MiB). */
+export const MAX_DELIVERY_MANIFEST_BYTES = 16 * 1024 * 1024
 
 /** 交付记录文件名后缀；与 `.docx` 同目录。 */
 export const FIGURE_DELIVERY_SUFFIX = '.figure-delivery.json'
@@ -341,25 +344,28 @@ export async function writeFigureDeliveryManifest(path: string, manifest: Figure
  * @returns 已校验的记录。
  * @throws PatentFilingError 文件缺失、JSON 非法或字段不合法时。
  */
-export async function readFigureDeliveryManifest(path: string): Promise<FigureDeliveryManifest> {
-  return (await readFigureDeliveryManifestWithText(path)).manifest
+export async function readFigureDeliveryManifest(path: string, signal?: AbortSignal): Promise<FigureDeliveryManifest> {
+  return (await readFigureDeliveryManifestWithText(path, signal)).manifest
 }
 
 /**
  * 读取交付记录并保留原始正文；最终核验需要正文摘要。
  * @param path - 记录路径。
+ * @param signal - 可选的取消信号。
  * @returns 已校验的记录与磁盘正文。
- * @throws PatentFilingError 文件缺失、JSON 非法或字段不合法时。
+ * @throws PatentFilingError 文件缺失、超限、JSON 非法或字段不合法时。
  */
 export async function readFigureDeliveryManifestWithText(
   path: string,
+  signal?: AbortSignal,
 ): Promise<{ readonly manifest: FigureDeliveryManifest; readonly text: string }> {
   let text: string
   try {
-    text = await readFile(path, 'utf8')
+    text = (await readFileBounded(path, MAX_DELIVERY_MANIFEST_BYTES, signal)).toString('utf8')
   } catch (error) {
+    signal?.throwIfAborted()
     throw new PatentFilingError(
-      `交付记录不可读：${path}：${error instanceof Error ? error.message : /* v8 ignore next -- readFile 只以 Error 拒绝 */ String(error)}`,
+      `交付记录不可读：${path}：${error instanceof Error ? error.message : /* v8 ignore next -- bounded read only rejects with Error */ String(error)}`,
       'filing_delivery_manifest_unreadable',
       { cause: error },
     )

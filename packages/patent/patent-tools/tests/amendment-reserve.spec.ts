@@ -165,6 +165,20 @@ describe('buildAmendmentReserve', () => {
     expect(result.indexText).not.toContain('后写的一句不采用')
   })
 
+  it('ignores unsafe claim and embodiment numbers instead of rounding them', () => {
+    const source = [
+      `权利要求9007199254740993 结构等同：${STRUCTURAL}`,
+      `权利要求1 结构等同：${STRUCTURAL}`,
+      `权利要求1 步骤替换：${STEP}`,
+      `权利要求1 数值上下界：${BOUNDS}`,
+      `实施例9007199254740993：${STRUCTURAL}`,
+    ].join('\n')
+    const result = buildAmendmentReserve({ sourceText: source, claimsText: CLAIMS })
+    expect(result.status).toBe('passed')
+    expect(result.entries.every(entry => entry.claim_no === 1)).toBe(true)
+    expect(result.entries.find(entry => entry.kind === '结构等同')?.embodiment_index).toBeUndefined()
+  })
+
   it('leaves the check unassessed when every numbered claim is dependent', () => {
     const result = buildAmendmentReserve({
       sourceText: `权利要求2 结构等同：${STRUCTURAL}`,

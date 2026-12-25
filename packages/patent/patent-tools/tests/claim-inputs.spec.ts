@@ -44,6 +44,18 @@ describe('splitClaims', () => {
     expect(segments[0]?.text).toContain('2）壳体；')
   })
 
+  it('相邻超大权项编号不会被舍入后合并成同一编号', () => {
+    const text = [
+      '9007199254740992. 一种装置。',
+      '9007199254740993. 一种方法。',
+    ].join('\n')
+    const segments = splitClaims(text)
+    expect(segments).toHaveLength(1)
+    expect(segments[0]?.number).toBe(1)
+    expect(segments[0]?.text).toContain('9007199254740993')
+    expect(hasClaimNumbering(text)).toBe(false)
+  })
+
   it('编号后不是权项开头时留在当前权项', () => {
     const segments = splitClaims([
       '1. 一种装置，其特征在于，包括：',

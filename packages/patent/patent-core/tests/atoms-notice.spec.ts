@@ -167,6 +167,17 @@ describe('response-plan 原子', () => {
     expect(String(invalid._error)).toContain('不是合法 JSON')
   })
 
+  it('rejects unsafe affectedClaims values in parsed notice JSON', async () => {
+    const out = await run('response-plan', {
+      office_action: JSON.stringify({
+        rejectionType: 'inventiveness',
+        rejectionTypes: ['inventiveness'],
+        affectedClaims: [9007199254740992],
+      }),
+    })
+    expect(String(out._error)).toContain('不是正整数')
+  })
+
   it('缺少解析产出时降级（不猜计划）', async () => {
     const out = await run('response-plan', { claims: '1. 一种装置。' })
     expect(String(out._error)).toContain('[response-plan]')

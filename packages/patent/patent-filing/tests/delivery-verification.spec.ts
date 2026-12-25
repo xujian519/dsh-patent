@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -601,6 +601,22 @@ describe('verifyFigureDelivery', () => {
       const result = await verifyFigureDelivery(value.input, signal)
       expect(result.status).toBe('mismatch')
       expect(result.issues).toContainEqual(expect.objectContaining({ code: 'filing_pdf_unreadable' }))
+    } finally {
+      rmSync(value.work, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a PDF above the delivery file size cap without hashing its contents', async () => {
+    const value = await setup({ manifest: { pdfSha256: sha('pdf') } })
+    try {
+      const pdfPath = join(value.work, 'a.pdf')
+      writeFileSync(pdfPath, '')
+      truncateSync(pdfPath, 64 * 1024 * 1024 + 1)
+      const result = await verifyFigureDelivery(value.input, signal)
+      expect(result.status).toBe('mismatch')
+      const unreadable = result.issues.find(issue => issue.code === 'filing_pdf_unreadable')
+      expect(unreadable).toBeDefined()
+      expect(unreadable?.message).toContain('上限')
     } finally {
       rmSync(value.work, { recursive: true, force: true })
     }

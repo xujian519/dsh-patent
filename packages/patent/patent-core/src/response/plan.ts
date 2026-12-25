@@ -20,6 +20,7 @@
  */
 
 import { REJECTION_SHORT_LABELS, type NoticeRejectionGround, type ParsedOfficeAction } from '../notice/index.ts'
+import { parseSafeClaimNumber } from '../claim-lint/references.ts'
 import type { ClaimKind } from '../claim-coverage/index.ts'
 import { diffClaims, formatClaimDiffReport, type ClaimDiffReport } from '../claim-diff/index.ts'
 import {
@@ -252,8 +253,8 @@ export function detectIndependentClaims(claimsText: string): number[] {
   const entries: { claim: number; headingStart: number; bodyStart: number }[] = []
   const heading = /(?:^|\n)\s*(\d+)\s*[.．、]\s*/g
   for (const match of claimsText.matchAll(heading)) {
-    const claim = Number.parseInt(match[1] as string, 10)
-    if (!Number.isInteger(claim) || claim < 1) continue
+    const claim = parseSafeClaimNumber(match[1] as string)
+    if (claim === undefined) continue
     const start = match.index
     entries.push({ claim, headingStart: start, bodyStart: start + match[0].length })
   }

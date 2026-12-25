@@ -9,10 +9,10 @@
  */
 
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { unzipSync } from 'fflate'
 import { PatentFilingError } from '../types.ts'
 import type { FigureImageIdentity } from '../types.ts'
+import { readFileBounded, BoundedReadTooLargeError } from './bounded-read.ts'
+import { unzipBounded, BoundedZipLimitError } from './bounded-zip.ts'
 import { inspectImageBytes } from './image-digest.ts'
 import {
   docxFigurePreviews,
@@ -23,6 +23,8 @@ import {
   type DocxStructureIssue,
 } from './docx-figures.ts'
 
+/** 单份成品 DOCX 自身（压缩文件）的字节上限（64 MiB）。 */
+export const MAX_DOCX_ARCHIVE_BYTES = 64 * 1024 * 1024
 /** 单份成品 DOCX 允许的 ZIP 条目数上限。 */
 export const MAX_DOCX_ENTRIES = 2048
 /** 单个 ZIP 条目解压后的字节上限（8 MiB）。 */
@@ -203,19 +205,41 @@ export function parseDocxFigureCaptions(xml: string): {
 }
 
 /**
+ * Describe one exceeded decompression limit.
+ * @param error - limit failure from the streaming ZIP reader.
+ * @returns the limit text included in the stable DOCX error.
+ */
+function zipLimitText(error: BoundedZipLimitError): string {
+  if (error.kind === 'entries') return `条目数 ${String(error.actual)} 超过上限 ${String(error.limit)}`
+  if (error.kind === 'entry-size') {
+    return `条目 ${error.entryName} 解压后 ${String(error.actual)} 字节超过单条上限 ${String(error.limit)}`
+  }
+  return `解压后总大小 ${String(error.actual)} 字节超过上限 ${String(error.limit)}`
+}
+
+/**
  * 读取并限流解压 DOCX 归档。
  * @param path - 待读回的 .docx 路径。
+ * @param signal - 可选的取消信号；读取与解压期间中断。
  * @returns 原始字节与全部 ZIP 条目。
  * @throws PatentFilingError 文件不可读、不是 ZIP 或超出解压安全上限时。
  */
-async function readDocxArchive(path: string): Promise<{
+async function readDocxArchive(path: string, signal?: AbortSignal): Promise<{
   readonly bytes: Buffer
   readonly entries: Record<string, Uint8Array>
 }> {
   let bytes: Buffer
   try {
-    bytes = await readFile(path)
+    bytes = await readFileBounded(path, MAX_DOCX_ARCHIVE_BYTES, signal)
   } catch (error) {
+    signal?.throwIfAborted()
+    if (error instanceof BoundedReadTooLargeError) {
+      throw new PatentFilingError(
+        `成品 DOCX 超过文件大小上限（${String(MAX_DOCX_ARCHIVE_BYTES)} 字节）：${path}`,
+        'filing_docx_unreadable',
+        { cause: error },
+      )
+    }
     throw new PatentFilingError(
       `无法读取成品 DOCX：${path}：${reasonOf(error)}`,
       'filing_docx_unreadable',
@@ -223,36 +247,29 @@ async function readDocxArchive(path: string): Promise<{
     )
   }
   let entries: Record<string, Uint8Array>
-  let overLimit: string | undefined
-  let entryCount = 0
-  let totalBytes = 0
   try {
-    entries = unzipSync(new Uint8Array(bytes), {
-      filter: (file) => {
-        entryCount += 1
-        totalBytes += file.originalSize
-        const problem = limitProblem(entryCount, file.name, file.originalSize, totalBytes)
-        if (problem === undefined) return true
-        overLimit ??= problem
-        return false
-      },
-    })
+    entries = unzipBounded(bytes, {
+      maxEntries: MAX_DOCX_ENTRIES,
+      maxEntryBytes: MAX_DOCX_ENTRY_BYTES,
+      maxTotalBytes: MAX_DOCX_TOTAL_BYTES,
+    }, signal)
   } catch (error) {
+    signal?.throwIfAborted()
+    if (error instanceof BoundedZipLimitError) {
+      throw new PatentFilingError(
+        `成品 DOCX 超出解压安全上限（${zipLimitText(error)}）：${path}`,
+        'filing_docx_unreadable',
+        { cause: error },
+      )
+    }
     throw new PatentFilingError(
       `成品 DOCX 不是可解析的 ZIP 容器：${path}：${reasonOf(error)}`,
       'filing_docx_unreadable',
       { cause: error },
     )
   }
-  if (overLimit !== undefined) {
-    throw new PatentFilingError(
-      `成品 DOCX 超出解压安全上限（${overLimit}）：${path}`,
-      'filing_docx_unreadable',
-    )
-  }
   return { bytes, entries }
 }
-
 /** 一个内嵌媒体的字节、摘要与内容身份。 */
 type CollectedMedia = {
   readonly name: string
@@ -283,11 +300,12 @@ function collectMediaMaps(entries: Record<string, Uint8Array>): {
  * 重新打开 DOCX，读出整份文件、内嵌媒体、正文图号与正文附图结构。
  * 解压前按条目数、单条解压大小与总解压大小限流，防止畸形 ZIP 炸弹耗尽内存。
  * @param path - 待读回的 .docx 路径。
+ * @param signal - 可选的取消信号；读取与解压期间中断。
  * @returns 文件摘要、媒体条目、正文图号位置与实际附图结构。
  * @throws PatentFilingError 文件不是可解析的 ZIP、超出解压安全上限或读取失败时。
  */
-export async function readDocxDelivery(path: string): Promise<DocxDelivery> {
-  const { bytes, entries } = await readDocxArchive(path)
+export async function readDocxDelivery(path: string, signal?: AbortSignal): Promise<DocxDelivery> {
+  const { bytes, entries } = await readDocxArchive(path, signal)
   const { mediaBytes, mediaDigests, collected } = collectMediaMaps(entries)
   const media = [...collected]
     .sort((left, right) => left.name.localeCompare(right.name))
@@ -329,11 +347,12 @@ export async function readDocxDelivery(path: string): Promise<DocxDelivery> {
  * 用成品 DOCX 而非源文件生成附图复核预览：返回每个正文绘制对象实际嵌入的
  * 媒体字节、内容身份、显示尺寸与所在节，按正文顺序排列。
  * @param path - 成品 .docx 路径。
+ * @param signal - 可选的取消信号；读取与解压期间中断。
  * @returns 可解析到嵌入媒体的正文附图预览。
  * @throws PatentFilingError 文件不可读、不是 ZIP 或超出解压安全上限时。
  */
-export async function readDocxFigurePreviews(path: string): Promise<readonly DocxFigurePreview[]> {
-  const { entries } = await readDocxArchive(path)
+export async function readDocxFigurePreviews(path: string, signal?: AbortSignal): Promise<readonly DocxFigurePreview[]> {
+  const { entries } = await readDocxArchive(path, signal)
   const { mediaBytes, mediaDigests } = collectMediaMaps(entries)
   const documentXml = entries['word/document.xml'] === undefined
     ? ''
@@ -411,21 +430,6 @@ export function validateDocxFigureCaptions(
 }
 
 /**
- * 判断单个条目是否突破解压安全上限。
- * @param entryCount - 已计入当前条目的条目总数。
- * @param name - 当前条目名。
- * @param size - 当前条目解压后字节数。
- * @param totalBytes - 已计入当前条目的解压总字节数。
- * @returns 超限说明；未超限时为 undefined。
- */
-function limitProblem(entryCount: number, name: string, size: number, totalBytes: number): string | undefined {
-  if (entryCount > MAX_DOCX_ENTRIES) return `条目数 ${entryCount} 超过上限 ${MAX_DOCX_ENTRIES}`
-  if (size > MAX_DOCX_ENTRY_BYTES) return `条目 ${name} 解压后 ${size} 字节超过单条上限 ${MAX_DOCX_ENTRY_BYTES}`
-  if (totalBytes > MAX_DOCX_TOTAL_BYTES) return `解压后总大小 ${totalBytes} 字节超过上限 ${MAX_DOCX_TOTAL_BYTES}`
-  return undefined
-}
-
-/**
  * 把字节摘要成小写十六进制 SHA-256。
  * @param bytes - 任意字节。
  * @returns 64 位小写十六进制摘要。
@@ -440,6 +444,6 @@ export function sha256Bytes(bytes: Uint8Array): string {
  * @returns Error 的 message，其余值转字符串。
  */
 function reasonOf(error: unknown): string {
-  /* v8 ignore next -- readFile 与之上的 ZIP 解析只以 Error 拒绝；其余分支是防御性文案。 */
+  /* v8 ignore next -- bounded reads and ZIP parsing only reject with Error; other values are defensive text. */
   return error instanceof Error ? error.message : String(error)
 }

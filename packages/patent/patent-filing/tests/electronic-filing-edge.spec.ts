@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -9,6 +9,7 @@ import type { ElectronicDeliveryReport } from '@deepseek-ai/dsh-patent-filing'
 import { validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import { childElements, decodeXmlBytes, elementText, firstChildElement, inlineText, parseXmlDocument } from '../src/filing/electronic/xml.ts'
 import { verifyElectronicFilingPackage } from '../src/filing/electronic/compare.ts'
+import { ELECTRONIC_PACKAGE_LIMITS, readPackageEntryFile } from '../src/filing/electronic/package.ts'
 import {
   buildElectronicDeliveryReport,
   renderElectronicDeliveryReport,
@@ -363,6 +364,61 @@ describe('package reading, zip limits and List.xml branches', () => {
     await expect(verifyElectronicFilingPackage({ draft: draftOf(), packagePath: duplicate })).rejects.toThrow(/重复路径/)
   })
 
+  it.skipIf(process.platform === 'win32')('reports unreadable package files and directory entries as invalid', async () => {
+    const files = figurelessFiles()
+    const zipPath = join(tempDir(), 'locked.zip')
+    const archive: Record<string, Uint8Array> = {}
+    for (const [name, content] of Object.entries(files)) archive[name] = Buffer.from(content)
+    writeFileSync(zipPath, zipSync(archive))
+    chmodSync(zipPath, 0o000)
+    try {
+      await expect(verifyElectronicFilingPackage({ draft: draftOf(), packagePath: zipPath }))
+        .rejects.toMatchObject({ code: 'filing_electronic_package_invalid' })
+    } finally {
+      chmodSync(zipPath, 0o644)
+    }
+
+    const dir = writePackage(files)
+    const entry = join(dir, '100001', '100001.xml')
+    chmodSync(entry, 0o000)
+    try {
+      await expect(verifyElectronicFilingPackage({ draft: draftOf(), packagePath: dir }))
+        .rejects.toMatchObject({ code: 'filing_electronic_package_invalid' })
+    } finally {
+      chmodSync(entry, 0o644)
+    }
+  })
+
+  it('propagates cancellation from package reads and delivery reports', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const dir = writePackage(figurelessFiles())
+    await expect(verifyElectronicFilingPackage({ draft: draftOf(), packagePath: dir }, controller.signal)).rejects.toThrow()
+
+    const base = await formalSetup()
+    const common = {
+      draft: base.draft,
+      docxPath: base.docxPath,
+      packagePath: base.packagePath,
+      conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
+    }
+    await expect(buildElectronicDeliveryReport(common, controller.signal)).rejects.toThrow()
+    const nonAborted = new AbortController().signal
+    const viewError = await buildElectronicDeliveryReport({
+      ...common,
+      verificationView: { path: join(base.dir, 'missing-view.txt'), toolVersion: 'v1' },
+    }, nonAborted)
+    expect(viewError.issues.some(item => item.code === 'verification-view-unreadable')).toBe(true)
+  })
+
+  it('maps an oversized directory entry read to the package size error', async () => {
+    const entry = join(tempDir(), 'oversized.xml')
+    writeFileSync(entry, '')
+    truncateSync(entry, ELECTRONIC_PACKAGE_LIMITS.maxEntryBytes + 1)
+    await expect(readPackageEntryFile(entry, '100001/100001.xml', ELECTRONIC_PACKAGE_LIMITS.maxEntryBytes))
+      .rejects.toMatchObject({ code: 'filing_electronic_package_too_large' })
+  })
+
   it('enforces zip entry count and entry size limits and ignores directory entries', async () => {
     const many: Record<string, Uint8Array> = { '100001/100001.xml': new Uint8Array([1]) }
     for (let index = 0; index < 4100; index += 1) many[`x${String(index)}`] = new Uint8Array([1])
@@ -381,6 +437,38 @@ describe('package reading, zip limits and List.xml branches', () => {
     for (const [name, content] of Object.entries(files)) entries[name] = Buffer.from(content)
     writeFileSync(withDir, zipSync(entries))
     expect((await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: withDir })).status).toBe('passed')
+  })
+
+  it('uses actual decompressed bytes when a package zip header declares a smaller size', async () => {
+    const files = figurelessFiles()
+    const archive: Record<string, Uint8Array> = {}
+    for (const [name, content] of Object.entries(files)) archive[name] = Buffer.from(content)
+    const normal = new Uint8Array(zipSync(archive))
+    const forged = new Uint8Array(normal)
+    const view = new DataView(forged.buffer, forged.byteOffset, forged.byteLength)
+    view.setUint32(22, 1, true)
+    for (let index = 0; index < forged.length - 4; index += 1) {
+      if (view.getUint32(index, true) === 0x02014b50) {
+        view.setUint32(index + 24, 1, true)
+        break
+      }
+    }
+    const normalPath = join(tempDir(), 'normal.zip')
+    const forgedPath = join(tempDir(), 'forged.zip')
+    writeFileSync(normalPath, normal)
+    writeFileSync(forgedPath, forged)
+    const expected = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: normalPath })
+    const actual = await verifyElectronicFilingPackage({ draft: draftOf(), packagePath: forgedPath })
+    expect(actual.packageDigest).toBe(expected.packageDigest)
+    expect(actual.issues).toEqual(expected.issues)
+  })
+
+  it('rejects an archive larger than the compressed archive cap', async () => {
+    const hugeZip = join(tempDir(), 'huge.zip')
+    writeFileSync(hugeZip, '')
+    truncateSync(hugeZip, ELECTRONIC_PACKAGE_LIMITS.maxArchiveBytes + 1)
+    await expect(verifyElectronicFilingPackage({ draft: draftOf(), packagePath: hugeZip }))
+      .rejects.toMatchObject({ code: 'filing_electronic_package_too_large' })
   })
 
   it('reports List.xml structural errors', async () => {
@@ -703,6 +791,18 @@ describe('comparison branches', () => {
     expect(extra.issues.some(item => item.code === 'figure-image-count')).toBe(true)
   })
 
+  it.skipIf(process.platform === 'win32')('bounds reference image reads and stops streaming sources at the cap', async () => {
+    const dir = writePackage(fullFiles())
+    const signal = new AbortController().signal
+    const result = await verifyElectronicFilingPackage({
+      draft: fullDraft({ figureFiles: ['/dev/zero'] }),
+      packagePath: dir,
+      referenceImages: [{ figureNumber: 1, path: '/dev/zero' }],
+    }, signal)
+    expect(result.status).toBe('not_assessed')
+    expect(result.issues.some(item => item.code === 'reference-figure-missing')).toBe(true)
+  })
+
   it('covers reference image resolution and pixel/comparator branches', async () => {
     const dir = writePackage(fullFiles())
     const referenceDir = tempDir()
@@ -936,7 +1036,7 @@ describe('electronic delivery report edge branches', () => {
       conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
       verificationView: { path: absentManifest.viewPath, toolVersion: 'v1' },
       manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: absentManifest.digest },
-    })
+    }, new AbortController().signal)
     expect(noManifest.issues.some(item => item.code === 'delivery-manifest-unreadable')).toBe(true)
     expect(noManifest.stages.formalDocument.manifestSha256).toBeUndefined()
 
@@ -1053,6 +1153,37 @@ describe('electronic delivery report edge branches', () => {
       conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
     })
     expect(badDocx.issues.some(item => item.code === 'docx-figures-unreadable')).toBe(true)
+  })
+
+  it('reports a DOCX and verification view that exceed their file size caps', async () => {
+    const base = await formalSetup()
+    const dir = tempDir()
+    const hugeDocx = join(dir, 'huge.docx')
+    writeFileSync(hugeDocx, '')
+    truncateSync(hugeDocx, 64 * 1024 * 1024 + 1)
+    const hugeDocxReport = await buildElectronicDeliveryReport({
+      draft: base.draft,
+      docxPath: hugeDocx,
+      packagePath: base.packagePath,
+      conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
+    })
+    expect(hugeDocxReport.stages.formalDocument.status).toBe('incomplete')
+    const docxIssue = hugeDocxReport.issues.find(item => item.code === 'docx-unreadable')
+    expect(docxIssue).toBeDefined()
+    expect(docxIssue?.message).toContain('文件大小上限')
+
+    const hugeView = join(dir, 'huge-view.bin')
+    writeFileSync(hugeView, '')
+    truncateSync(hugeView, 64 * 1024 * 1024 + 1)
+    const hugeViewReport = await buildElectronicDeliveryReport({
+      draft: base.draft,
+      docxPath: base.docxPath,
+      packagePath: base.packagePath,
+      conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
+      verificationView: { path: hugeView, toolVersion: 'v1' },
+    })
+    expect(hugeViewReport.issues).toContainEqual(expect.objectContaining({ code: 'verification-view-too-large' }))
+    expect(hugeViewReport.verificationView).toBeUndefined()
   })
 
   it('binds formal delivery manifest draft digest and embedded figures to the finished document', async () => {

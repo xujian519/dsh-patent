@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * legal-knowledge-install — copies a source legal.db into the dsh legal
- * knowledge data directory, optionally dropping the FTS5 indexes. Usage:
+ * legal-knowledge-install — builds a consistent snapshot of a source legal.db
+ * in the dsh legal knowledge data directory, optionally dropping the FTS5
+ * indexes. Usage:
  *   legal-knowledge-install --from <source> [--output <path>] [--no-fts]
  *
  * `--from` is required: the default source path resolves to the installer's

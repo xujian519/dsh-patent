@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { installLegalKnowledgeDb } from '@deepseek-ai/dsh-legal-knowledge'
@@ -217,6 +217,73 @@ describe('installLegalKnowledgeDb', () => {
         log: () => {},
       }),
     ).rejects.toThrow(/同一文件/)
+  })
+
+  it('installs committed WAL records while a write connection keeps the WAL open', async () => {
+    const sourcePath = join(tempDir, 'source', 'legal.db')
+    mkdirSync(join(sourcePath, '..'), { recursive: true })
+    const db = new DatabaseSync(sourcePath)
+    try {
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;')
+      db.exec(`
+        CREATE TABLE case_law (id INTEGER PRIMARY KEY, case_name TEXT);
+        INSERT INTO case_law VALUES (1, '基线记录');
+      `)
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+      db.exec(`
+        CREATE TABLE wal_only (id INTEGER PRIMARY KEY, value TEXT);
+        INSERT INTO wal_only VALUES (1, '已提交于 WAL');
+        INSERT INTO case_law VALUES (2, '新提交于 WAL');
+      `)
+      expect(existsSync(`${sourcePath}-wal`)).toBe(true)
+      expect(statSync(`${sourcePath}-wal`).size).toBeGreaterThan(0)
+      db.exec("BEGIN IMMEDIATE; INSERT INTO case_law VALUES (99, '未提交事务');")
+
+      const result = await installLegalKnowledgeDb({
+        sourceDbPath: sourcePath,
+        knowledgeDir: join(tempDir, 'runtime'),
+        log: () => {},
+      })
+
+      const output = new DatabaseSync(result.output, { readOnly: true })
+      try {
+        expect(output.prepare('SELECT COUNT(*) AS c FROM case_law').get()).toEqual({ c: 2 })
+        expect(output.prepare('SELECT value FROM wal_only WHERE id = 1').get()).toEqual({ value: '已提交于 WAL' })
+        expect(output.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+      } finally {
+        output.close()
+      }
+      db.exec('ROLLBACK')
+    } finally {
+      db.close()
+    }
+  })
+
+  it('keeps the existing output when the source cannot be vacuumed into a snapshot', async () => {
+    const knowledgeDir = join(tempDir, 'runtime')
+    const outputPath = join(knowledgeDir, 'legal.db')
+    mkdirSync(knowledgeDir, { recursive: true })
+    const existing = new DatabaseSync(outputPath)
+    try {
+      existing.exec('CREATE TABLE marker (id INTEGER PRIMARY KEY); INSERT INTO marker VALUES (7);')
+    } finally {
+      existing.close()
+    }
+    const corruptSource = join(tempDir, 'corrupt.db')
+    writeFileSync(corruptSource, 'not a sqlite database')
+
+    await expect(installLegalKnowledgeDb({
+      sourceDbPath: corruptSource,
+      output: outputPath,
+      log: () => {},
+    })).rejects.toThrow()
+
+    const output = new DatabaseSync(outputPath, { readOnly: true })
+    try {
+      expect(output.prepare('SELECT id FROM marker').get()).toEqual({ id: 7 })
+    } finally {
+      output.close()
+    }
   })
 
   it('uses explicit output path when provided', async () => {

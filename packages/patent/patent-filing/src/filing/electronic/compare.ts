@@ -5,7 +5,6 @@
  */
 
 import { errorMessage } from '@deepseek-ai/dsh-value'
-import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { SPEC_PART_HEADINGS, SPEC_PART_ORDER, type SpecPartId } from '@deepseek-ai/dsh-patent-core'
 import type {
@@ -17,6 +16,7 @@ import type {
   ElectronicImageReference,
   ElectronicReferenceImage,
 } from '../../types.ts'
+import { readFileBounded } from '../bounded-read.ts'
 import { contentFromDraft } from '../fromDraft.ts'
 import { inspectImageBytes, sameImagePixels } from '../image-digest.ts'
 import { normalizeText } from './parse-books.ts'
@@ -25,6 +25,7 @@ import {
   ELECTRONIC_ALLOWED_DIFFERENCES,
   ELECTRONIC_FILING_BOOKS,
   ELECTRONIC_FILING_REQUEST_BOOKS,
+  ELECTRONIC_FILING_STANDARD,
   ELECTRONIC_FILING_STANDARD_ID,
 } from './standard.ts'
 
@@ -375,6 +376,7 @@ async function referenceForFigure(
   input: ElectronicFilingComparisonInput,
   figureNumber: number,
   draftPath: string,
+  signal?: AbortSignal,
 ): Promise<{ reference: ElectronicReferenceImage & { bytes: Uint8Array }; source: string } | undefined> {
   const explicit = input.referenceImages?.find(item => item.figureNumber === figureNumber)
   const base = input.cwd ?? process.cwd()
@@ -384,18 +386,28 @@ async function referenceForFigure(
     }
     if (explicit.path !== undefined) {
       try {
-        const bytes = new Uint8Array(await readFile(resolve(base, explicit.path)))
+        const bytes = new Uint8Array(await readFileBounded(
+          resolve(base, explicit.path),
+          ELECTRONIC_FILING_STANDARD.images.maxBytes,
+          signal,
+        ))
         return { reference: { ...explicit, bytes }, source: explicit.source ?? explicit.path }
       } catch {
+        signal?.throwIfAborted()
         return undefined
       }
     }
   }
   if (extname(draftPath).toLowerCase() === '.svg') return undefined
   try {
-    const bytes = new Uint8Array(await readFile(resolve(base, draftPath)))
+    const bytes = new Uint8Array(await readFileBounded(
+      resolve(base, draftPath),
+      ELECTRONIC_FILING_STANDARD.images.maxBytes,
+      signal,
+    ))
     return { reference: { figureNumber, bytes, source: draftPath }, source: draftPath }
   } catch {
+    signal?.throwIfAborted()
     return undefined
   }
 }
@@ -409,12 +421,13 @@ async function compareFigureImage(
   officialBytes: Uint8Array | undefined,
   issues: ElectronicFilingIssue[],
   mapping: ElectronicFigureMapping,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (officialBytes === undefined || official.sha256 === undefined || official.image === undefined) {
     mapping.contentStatus = 'missing'
     return
   }
-  const reference = await referenceForFigure(input, figureNumber, draftPath)
+  const reference = await referenceForFigure(input, figureNumber, draftPath, signal)
   if (reference === undefined) {
     mapping.contentStatus = 'unmeasured'
     mapping.contentReason = 'reference-figure-missing'
@@ -487,6 +500,7 @@ async function compareDrawings(
   input: ElectronicFilingComparisonInput,
   parsed: Awaited<ReturnType<typeof parseElectronicPackage>>,
   issues: ElectronicFilingIssue[],
+  signal?: AbortSignal,
 ): Promise<ElectronicFigureMapping[]> {
   const draftFigures = input.draft.figureFiles
   const drawings = parsed.drawings
@@ -536,7 +550,7 @@ async function compareDrawings(
     if (image.sha256 !== undefined) mapping.officialSha256 = image.sha256
     if (draftPath !== undefined && parsedFigure.number === figureNumber) {
       const bytes = parsed.entries.get(image.entryPath)
-      await compareFigureImage(input, figureNumber, draftPath, image, bytes, issues, mapping)
+      await compareFigureImage(input, figureNumber, draftPath, image, bytes, issues, mapping, signal)
       const identity = image.image
       if (
         identity?.widthPx !== undefined && identity.heightPx !== undefined
@@ -570,14 +584,15 @@ async function compareDrawings(
  */
 export async function verifyElectronicFilingPackage(
   input: ElectronicFilingComparisonInput,
+  signal?: AbortSignal,
 ): Promise<ElectronicFilingComparisonResult> {
-  const parsed = await parseElectronicPackage(input.packagePath)
+  const parsed = await parseElectronicPackage(input.packagePath, signal)
   const issues = [...parsed.issues]
   compareClaims(input.draft, parsed, issues)
   compareDescription(input.draft, parsed, issues)
   compareAbstract(input.draft, parsed, issues)
   const abstractFigure = compareAbstractFigure(input.draft, parsed, issues)
-  const figures = await compareDrawings(input, parsed, issues)
+  const figures = await compareDrawings(input, parsed, issues, signal)
   const blockingIssues = issues.filter(item => item.blocking)
   const definite = blockingIssues.filter(item => !UNMEASURED_CODES.has(item.code))
   const unmeasured = issues.some(item => UNMEASURED_CODES.has(item.code))

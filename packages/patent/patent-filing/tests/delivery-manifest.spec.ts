@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -206,6 +206,33 @@ describe('write and read', () => {
     try {
       await writeFigureDeliveryManifest(path, manifest())
       await expect(readFigureDeliveryManifest(path)).resolves.toEqual(manifest())
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a manifest above the bounded read cap with a stable code', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-manifest-'))
+    const path = join(work, 'huge.figure-delivery.json')
+    try {
+      writeFileSync(path, '')
+      truncateSync(path, 16 * 1024 * 1024 + 1)
+      const error = await readFigureDeliveryManifest(path, new AbortController().signal).catch((caught: unknown) => caught)
+      expect(error).toMatchObject({ code: 'filing_delivery_manifest_unreadable' })
+      expect(String(error)).toContain('文件大小上限')
+    } finally {
+      rmSync(work, { recursive: true, force: true })
+    }
+  })
+
+  it('propagates cancellation from the manifest read signal', async () => {
+    const work = mkdtempSync(join(tmpdir(), 'dsh-delivery-manifest-'))
+    const path = join(work, 'a.figure-delivery.json')
+    try {
+      await writeFigureDeliveryManifest(path, manifest())
+      const controller = new AbortController()
+      controller.abort()
+      await expect(readFigureDeliveryManifest(path, controller.signal)).rejects.toThrow()
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

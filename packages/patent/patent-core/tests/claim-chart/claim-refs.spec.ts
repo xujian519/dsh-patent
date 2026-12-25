@@ -82,6 +82,26 @@ it('倒序与超限区间既展开又记入缺陷，不静默变成独立权项'
   })
 })
 
+it('不安全区间保持 dependent 并产出 unsafe-range 缺陷', () => {
+  const text = [
+    '1. 一种装置，包括壳体。',
+    '2. 根据权利要求10000000000000000-10000000000000000所述的装置，其特征在于，所述壳体为金属。',
+  ].join('\n')
+  const refs = deriveClaimRefs(text)
+  expect(refs[1]).toEqual({
+    claimNo: 2,
+    claimType: 'dependent',
+    refersTo: [],
+    referenceDefects: [{ kind: 'unsafe-range', raw: '10000000000000000-10000000000000000' }],
+  })
+  expect(validateClaimRefs(refs)).toContainEqual({
+    kind: 'reference-range',
+    claimNo: 2,
+    raw: '10000000000000000-10000000000000000',
+    problem: 'unsafe-range',
+  })
+})
+
 it('全角数字与「依」前缀在引用关系推导里同样识别', () => {
   const text = [
     '1. 一种装置，其特征在于，包括壳体。',

@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   DisputeFramingHandler,
@@ -272,5 +274,41 @@ describe('争议定位修正', () => {
 
   it('修正原子声明执行器实际读取的粗定位来源键', () => {
     expect(disputeFramingRefineAtom.inputSchema).toContain('dispute_framing_source')
+  })
+})
+
+describe('争议粗定位：安全权项号', () => {
+  it('保留安全边界的权项号并过滤结构化不安全值', () => {
+    expect(scanClaimNumbers('权利要求20-20')).toEqual([20])
+    expect(scanClaimNumbers('权利要求1-50')).toHaveLength(50)
+    expect(scanClaimNumbers('权利要求9007199254740991')).toEqual([9007199254740991])
+    const framed = frameDispute({
+      office_action: JSON.stringify({
+        rejectionTypes: ['novelty'],
+        affectedClaims: [1, 9007199254740991, 9007199254740992],
+      }),
+    })
+    expect(framed?.claims).toEqual([1, 9007199254740991])
+  })
+
+  it('在子进程中快速终止超大相等端点与超大单值', () => {
+    const inputs = [
+      '权利要求10000000000000000-10000000000000000',
+      '权利要求9007199254740992-9007199254740992',
+      `权利要求${'1'.repeat(400)}-${'1'.repeat(400)}`,
+      '权利要求10000000000000000',
+      '权利要求9007199254740992',
+      '权利要求1-10000000000000000',
+    ]
+    const root = resolve(import.meta.dirname, '../../../..')
+    const script = `import { scanClaimNumbers } from './packages/patent/patent-core/src/atoms/handlers/builtin/dispute-framing.ts'; const inputs = ${JSON.stringify(inputs)}; console.log(JSON.stringify(inputs.map(raw => scanClaimNumbers(raw))))`
+    const result = spawnSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '-e', script], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 15000,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual([[], [], [], [], [], []])
   })
 })

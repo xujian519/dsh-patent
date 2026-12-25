@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/claim-inputs
  */
 
-import { sectionBodies } from '@deepseek-ai/dsh-patent-core'
+import { parseSafeClaimNumber, sectionBodies } from '@deepseek-ai/dsh-patent-core'
 import type { ClaimUnitInput, CoverageEntryInput } from './spec-types.ts'
 import { extractClaimFeatures } from './spec-claim-coverage.ts'
 
@@ -55,10 +55,10 @@ function segmentClaims(claims: string): ClaimSplit {
     const marker = CLAIM_MARKER.exec(line)
     if (marker !== null) {
       /* v8 ignore next -- CLAIM_MARKER always captures the claim number. */
-      const number = Number(marker[1] ?? '0')
+      const number = parseSafeClaimNumber(marker[1] as string)
       const text = line.slice(marker[0].length)
       // 编号递增且正文像权项开头才开新段；列举子项与小数的正文不满足。
-      if (number > (current?.number ?? 0) && CLAIM_PREAMBLE.test(text)) {
+      if (number !== undefined && number > (current?.number ?? 0) && CLAIM_PREAMBLE.test(text)) {
         if (current !== undefined) {
           segments.push({ number: current.number, text: current.lines.join('\n').trim() })
         }

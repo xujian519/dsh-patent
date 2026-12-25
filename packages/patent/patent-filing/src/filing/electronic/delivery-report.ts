@@ -7,7 +7,6 @@
 
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type {
   ElectronicDeliveryReport,
@@ -21,7 +20,8 @@ import {
   type FigureDeliveryManifest,
   type FigureDeliveryManifestV3,
 } from '../delivery-manifest.ts'
-import { readDocxFigurePreviews } from '../docx-media.ts'
+import { MAX_DOCX_ARCHIVE_BYTES, readDocxFigurePreviews } from '../docx-media.ts'
+import { hashFileBounded, BoundedReadTooLargeError } from '../bounded-read.ts'
 import { sameImagePixels } from '../image-digest.ts'
 import { verifyElectronicFilingPackage } from './compare.ts'
 import { ELECTRONIC_FILING_STANDARD } from './standard.ts'
@@ -36,6 +36,9 @@ const UNMEASURED_CODES = new Set([
   'manual-review-missing',
   'manual-review-pending',
 ])
+
+/** Maximum size of one official verification view file (64 MiB). */
+const MAX_VERIFICATION_VIEW_BYTES = 64 * 1024 * 1024
 
 /** 构造问题。 */
 function issue(
@@ -69,6 +72,7 @@ interface DocumentReference {
 /** 判定正式成文阶段与读取 DOCX 参考图。 */
 async function inspectFormalDocument(
   input: ElectronicDeliveryReportInput,
+  signal?: AbortSignal,
 ): Promise<{
   issues: ElectronicFilingIssue[]
   docxSha256?: string
@@ -80,8 +84,9 @@ async function inspectFormalDocument(
   const references: DocumentReference[] = []
   let docxSha256: string | undefined
   try {
-    docxSha256 = sha256Of(new Uint8Array(await readFile(input.docxPath)))
+    docxSha256 = (await hashFileBounded(input.docxPath, MAX_DOCX_ARCHIVE_BYTES, signal)).sha256
   } catch (error) {
+    signal?.throwIfAborted()
     issues.push(issue('docx-unreadable', `正式成品 DOCX 不可读：${errorMessage(error)}`, input.docxPath))
     return { issues, references }
   }
@@ -89,10 +94,11 @@ async function inspectFormalDocument(
   let manifest: FigureDeliveryManifest | undefined
   let manifestSha256: string | undefined
   try {
-    const loaded = await readFigureDeliveryManifestWithText(manifestPath)
+    const loaded = await readFigureDeliveryManifestWithText(manifestPath, signal)
     manifest = loaded.manifest
     manifestSha256 = sha256Of(Buffer.from(loaded.text, 'utf8'))
   } catch (error) {
+    signal?.throwIfAborted()
     issues.push(issue('delivery-manifest-unreadable', `成文交付记录不可读：${errorMessage(error)}`, manifestPath))
   }
   if (manifest !== undefined) {
@@ -118,7 +124,7 @@ async function inspectFormalDocument(
     }
   }
   try {
-    const previews = await readDocxFigurePreviews(input.docxPath)
+    const previews = await readDocxFigurePreviews(input.docxPath, signal)
     if (manifest?.version === 3 && manifest.placements !== undefined) {
       for (const placement of manifest.placements) {
         if (placement.role !== 'main-page') continue
@@ -162,6 +168,7 @@ async function inspectFormalDocument(
       issues.push(issue('document-placements-missing', '正式交付记录缺少 placements，无法把成品内嵌图绑定到图号', manifestPath))
     }
   } catch (error) {
+    signal?.throwIfAborted()
     issues.push(issue('docx-figures-unreadable', `DOCX 附图参考不可读：${errorMessage(error)}`, input.docxPath))
   }
   return {
@@ -177,6 +184,7 @@ async function inspectFormalDocument(
 async function inspectVerificationView(
   input: ElectronicDeliveryReportInput,
   issues: ElectronicFilingIssue[],
+  signal?: AbortSignal,
 ): Promise<ElectronicDeliveryReport['verificationView'] | undefined> {
   const view = input.verificationView
   if (view === undefined) {
@@ -184,18 +192,23 @@ async function inspectVerificationView(
     return undefined
   }
   const path = resolve(input.cwd ?? process.cwd(), view.path)
-  let bytes: Uint8Array
+  let digest: { readonly sha256: string; readonly bytes: number }
   try {
-    bytes = new Uint8Array(await readFile(path))
+    digest = await hashFileBounded(path, MAX_VERIFICATION_VIEW_BYTES, signal)
   } catch (error) {
-    issues.push(issue('verification-view-unreadable', `官方核对视图不可读：${errorMessage(error)}`, path))
+    signal?.throwIfAborted()
+    if (error instanceof BoundedReadTooLargeError) {
+      issues.push(issue('verification-view-too-large', `官方核对视图超过 ${String(MAX_VERIFICATION_VIEW_BYTES)} 字节上限：${path}`, path))
+    } else {
+      issues.push(issue('verification-view-unreadable', `官方核对视图不可读：${errorMessage(error)}`, path))
+    }
     return undefined
   }
-  if (bytes.byteLength === 0) {
+  if (digest.bytes === 0) {
     issues.push(issue('verification-view-empty', '官方核对视图为空文件', path))
     return undefined
   }
-  const sha256 = sha256Of(bytes)
+  const sha256 = digest.sha256
   if (view.ref !== undefined && view.ref !== `official_view@${sha256}`) {
     issues.push(issue('verification-view-digest-mismatch', `官方核对视图摘要与引用不一致：实际 official_view@${sha256}`, path))
   }
@@ -322,12 +335,14 @@ function bindFigureMappings(
 /**
  * 生成电子交付报告；不执行任何真实提交。
  * @param input - 草案、成品、案卷包、转换工具、核对视图、人工结论与可选回执。
+ * @param signal - 可选的取消信号；读取期间中断。
  * @returns 三阶段状态、摘要绑定、逐图映射与问题列表。
  */
 export async function buildElectronicDeliveryReport(
   input: ElectronicDeliveryReportInput,
+  signal?: AbortSignal,
 ): Promise<ElectronicDeliveryReport> {
-  const document = await inspectFormalDocument(input)
+  const document = await inspectFormalDocument(input, signal)
   const comparison = await verifyElectronicFilingPackage({
     draft: input.draft,
     packagePath: input.packagePath,
@@ -337,7 +352,7 @@ export async function buildElectronicDeliveryReport(
       ...(input.referenceImages ?? []),
       ...document.references,
     ],
-  })
+  }, signal)
   const manualIssues: ElectronicFilingIssue[] = []
   const manualAttestationMatches = evaluateManualAbstractFigure(input, manualIssues)
   const reviewAcceptedBound = input.manualReview?.decision === 'accepted'
@@ -354,7 +369,7 @@ export async function buildElectronicDeliveryReport(
   const comparisonIssues = comparison.issues.filter(item =>
     !(designationResolved && item.code === 'abstract-figure-designation-unmeasured'))
   const electronicIssues: ElectronicFilingIssue[] = [...comparisonIssues, ...manualIssues]
-  const view = await inspectVerificationView(input, electronicIssues)
+  const view = await inspectVerificationView(input, electronicIssues, signal)
   const stage = evaluateElectronicStage(
     input,
     comparisonStatus,

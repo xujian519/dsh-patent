@@ -10,10 +10,11 @@
  * （长引言的实务写法），并把无前缀的引用语限制在引言内。窗口由调用方显式传入。
  */
 
-/** 引用区间的写法缺陷。 */
+/** 引用编号表达式的写法缺陷。 */
 export type ClaimReferenceDefect =
   | { kind: 'descending-range'; raw: string }
   | { kind: 'oversized-range'; raw: string }
+  | { kind: 'unsafe-range'; raw: string }
 
 /**
  * 引用语的搜索窗口。
@@ -89,6 +90,18 @@ export function toHalfWidth(value: string): string {
 }
 
 /**
+ * 把一段十进制数字文本解析为安全正整数；超过安全整数范围、非十进制数字或 0 均拒绝。
+ * @param text - 十进制数字文本。
+ * @returns 安全的权项号；无法安全表示时返回 undefined。
+ */
+export function parseSafeClaimNumber(text: string): number | undefined {
+  if (!/^\d+$/.test(text)) return undefined
+  const value = Number(text)
+  if (!Number.isSafeInteger(value) || value < 1) return undefined
+  return value
+}
+
+/**
  * 把权项引用语整段替换为占位符 `权利要求#所述`。
  *
  * 供按正文比对两轮权项的调用方使用：引用编号不同（`根据权利要求1` 与
@@ -127,29 +140,44 @@ function parseReferenceNumbersWithDefects(raw: string): {
     if (trimmed.length === 0) continue
     const range = RANGE_RE.exec(trimmed)
     if (range !== null) {
-      const from = Number(range[1])
-      const to = Number(range[2])
+      const from = parseSafeClaimNumber(range[1] as string)
+      const to = parseSafeClaimNumber(range[2] as string)
+      if (from === undefined || to === undefined) {
+        defects.push({ kind: 'unsafe-range', raw: trimmed })
+        if (from !== undefined) numbers.add(from)
+        if (to !== undefined) numbers.add(to)
+        continue
+      }
       if (from > to) defects.push({ kind: 'descending-range', raw: trimmed })
       const low = Math.min(from, to)
       const high = Math.max(from, to)
-      if (high - low > RANGE_EXPANSION_LIMIT) {
+      const span = high - low
+      if (span > RANGE_EXPANSION_LIMIT) {
         defects.push({ kind: 'oversized-range', raw: trimmed })
         numbers.add(low)
         numbers.add(high)
         continue
       }
-      for (let n = low; n <= high; n += 1) numbers.add(n)
+      for (let offset = 0; offset <= span; offset += 1) numbers.add(low + offset)
       continue
     }
     if (/^\d+$/.test(trimmed)) {
-      numbers.add(Number(trimmed))
+      const value = parseSafeClaimNumber(trimmed)
+      if (value === undefined) {
+        defects.push({ kind: 'unsafe-range', raw: trimmed })
+        continue
+      }
+      numbers.add(value)
       continue
     }
-    for (const match of trimmed.matchAll(/\d+/g)) numbers.add(Number(match[0]))
+    for (const match of trimmed.matchAll(/\d+/g)) {
+      const value = parseSafeClaimNumber(match[0])
+      if (value === undefined) defects.push({ kind: 'unsafe-range', raw: trimmed })
+      else numbers.add(value)
+    }
   }
   return { numbers: [...numbers].sort((a, b) => a - b), defects }
 }
-
 /**
  * 在一条权项正文中找引用语：取最早出现且落在搜索窗口内的可识别写法。
  * @param body - 已剥离行首编号的权项正文。

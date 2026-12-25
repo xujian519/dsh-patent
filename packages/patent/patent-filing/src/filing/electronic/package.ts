@@ -6,11 +6,12 @@
 
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { createHash } from 'node:crypto'
-import { lstat, readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
-import { unzipSync } from 'fflate'
 import { PatentFilingError } from '../../types.ts'
 import type { ElectronicFilingIssue, ElectronicImageReference } from '../../types.ts'
+import { readFileBounded, BoundedReadTooLargeError } from '../bounded-read.ts'
+import { unzipBounded, BoundedZipLimitError } from '../bounded-zip.ts'
 import { inspectImageBytes } from '../image-digest.ts'
 import {
   parseAbstractBook,
@@ -76,36 +77,18 @@ function stripCommonRoot(entries: Map<string, Uint8Array>): Map<string, Uint8Arr
 
 /** 从 zip 字节读取案卷包条目并执行大小限制。 */
 function readZipEntries(bytes: Uint8Array): Map<string, Uint8Array> {
-  if (bytes.byteLength > ELECTRONIC_PACKAGE_LIMITS.maxArchiveBytes) {
-    throw new PatentFilingError(
-      `案卷包压缩文件超过 ${String(ELECTRONIC_PACKAGE_LIMITS.maxArchiveBytes)} 字节上限`,
-      'filing_electronic_package_too_large',
-    )
-  }
-  let count = 0
-  let total = 0
-  const rejected: string[] = []
-  const raw = unzipSync(bytes, {
-    filter: (file) => {
-      if (file.name.endsWith('/')) return false
-      if (
-        count >= ELECTRONIC_PACKAGE_LIMITS.maxEntries
-        || file.originalSize > ELECTRONIC_PACKAGE_LIMITS.maxEntryBytes
-        || total + file.originalSize > ELECTRONIC_PACKAGE_LIMITS.maxTotalBytes
-      ) {
-        rejected.push(file.name)
-        return false
-      }
-      count += 1
-      total += file.originalSize
-      return true
-    },
-  })
-  if (rejected.length > 0) {
-    throw new PatentFilingError(
-      `案卷包超过读取限制（${ELECTRONIC_PACKAGE_LIMITS.maxEntries} 项/${String(ELECTRONIC_PACKAGE_LIMITS.maxTotalBytes)} 字节）：${rejected.slice(0, 5).join('、')}`,
-      'filing_electronic_package_too_large',
-    )
+  let raw: Record<string, Uint8Array>
+  try {
+    raw = unzipBounded(bytes, ELECTRONIC_PACKAGE_LIMITS)
+  } catch (error) {
+    if (error instanceof BoundedZipLimitError) {
+      throw new PatentFilingError(
+        `案卷包超过读取限制（${error.entryName}，${String(error.actual)} > ${String(error.limit)}）`,
+        'filing_electronic_package_too_large',
+        { cause: error },
+      )
+    }
+    throw error
   }
   const entries = new Map<string, Uint8Array>()
   for (const [name, content] of Object.entries(raw)) {
@@ -117,9 +100,34 @@ function readZipEntries(bytes: Uint8Array): Map<string, Uint8Array> {
   }
   return stripCommonRoot(entries)
 }
+/**
+ * Read one directory package entry through the bounded reader, mapping limit
+ * and I/O failures to stable package error codes.
+ * @param path - entry path.
+ * @param rel - package-relative entry name for messages.
+ * @param limit - maximum entry bytes allowed for this read.
+ * @param signal - optional cancellation signal.
+ * @returns the entry bytes.
+ */
+export async function readPackageEntryFile(
+  path: string,
+  rel: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  try {
+    return new Uint8Array(await readFileBounded(path, limit, signal))
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (error instanceof BoundedReadTooLargeError) {
+      throw new PatentFilingError(`案卷包超过读取限制：${rel}`, 'filing_electronic_package_too_large', { cause: error })
+    }
+    throw new PatentFilingError(`无法读取案卷包条目 ${rel}：${errorMessage(error)}`, 'filing_electronic_package_invalid', { cause: error })
+  }
+}
 
 /** 从目录递归读取案卷包条目；拒绝符号链接与越界路径。 */
-async function readDirectoryEntries(root: string): Promise<Map<string, Uint8Array>> {
+async function readDirectoryEntries(root: string, signal?: AbortSignal): Promise<Map<string, Uint8Array>> {
   const entries = new Map<string, Uint8Array>()
   let count = 0
   let total = 0
@@ -142,17 +150,21 @@ async function readDirectoryEntries(root: string): Promise<Map<string, Uint8Arra
         || total + info.size > ELECTRONIC_PACKAGE_LIMITS.maxTotalBytes) {
         throw new PatentFilingError(`案卷包超过读取限制：${rel}`, 'filing_electronic_package_too_large')
       }
+      const limit = Math.min(
+        ELECTRONIC_PACKAGE_LIMITS.maxEntryBytes,
+        ELECTRONIC_PACKAGE_LIMITS.maxTotalBytes - total,
+      )
+      const bytes = await readPackageEntryFile(full, rel, limit, signal)
       count += 1
-      total += info.size
-      entries.set(normalizeEntryName(rel), new Uint8Array(await readFile(full)))
+      total += bytes.byteLength
+      entries.set(normalizeEntryName(rel), bytes)
     }
   }
   await walk(root, '')
   return stripCommonRoot(entries)
 }
-
 /** 读取案卷包（目录或 zip）为路径到字节的映射。 */
-async function readEntries(packagePath: string): Promise<Map<string, Uint8Array>> {
+async function readEntries(packagePath: string, signal?: AbortSignal): Promise<Map<string, Uint8Array>> {
   let info
   try {
     info = await stat(packagePath)
@@ -163,11 +175,28 @@ async function readEntries(packagePath: string): Promise<Map<string, Uint8Array>
       { cause: error },
     )
   }
-  if (info.isDirectory()) return readDirectoryEntries(packagePath)
+  if (info.isDirectory()) return readDirectoryEntries(packagePath, signal)
   if (!info.isFile()) {
     throw new PatentFilingError(`案卷包路径既不是文件也不是目录：${packagePath}`, 'filing_electronic_package_invalid')
   }
-  const bytes = new Uint8Array(await readFile(packagePath))
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await readFileBounded(packagePath, ELECTRONIC_PACKAGE_LIMITS.maxArchiveBytes, signal))
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (error instanceof BoundedReadTooLargeError) {
+      throw new PatentFilingError(
+        `案卷包压缩文件超过 ${String(ELECTRONIC_PACKAGE_LIMITS.maxArchiveBytes)} 字节上限`,
+        'filing_electronic_package_too_large',
+        { cause: error },
+      )
+    }
+    throw new PatentFilingError(
+      `无法读取官方转换案卷包 ${packagePath}：${errorMessage(error)}`,
+      'filing_electronic_package_invalid',
+      { cause: error },
+    )
+  }
   try {
     return readZipEntries(bytes)
   } catch (error) {
@@ -179,7 +208,6 @@ async function readEntries(packagePath: string): Promise<Map<string, Uint8Array>
     )
   }
 }
-
 /** 计算规范包摘要：按路径排序，覆盖每个路径与文件原始字节。 */
 function packageDigestOf(entries: ReadonlyMap<string, Uint8Array>): string {
   const hash = createHash('sha256')
@@ -553,10 +581,11 @@ function parseBooks(
 /**
  * 解析案卷包全部内容。
  * @param packagePath - 案卷包目录或 zip 路径。
+ * @param signal - 可选的取消信号；读取与解压期间中断。
  * @returns 解析后的四书、图片引用、包摘要与问题列表。
  */
-export async function parseElectronicPackage(packagePath: string): Promise<ParsedElectronicPackage> {
-  const entries = await readEntries(packagePath)
+export async function parseElectronicPackage(packagePath: string, signal?: AbortSignal): Promise<ParsedElectronicPackage> {
+  const entries = await readEntries(packagePath, signal)
   const issues: ElectronicFilingIssue[] = []
   const listResult = parseListXml(entries, issues)
   const parsedImages: ElectronicImageReference[] = []

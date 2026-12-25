@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/claim-reference-safe-integers/guide.md
+/:
+  en: 1b94274e79f20a95
+  zh: d8c32f03db0bb520
+/claim-references-require-safe-positive-integers:
+  en: 5fea1aafc4c94de5
+  zh: dffdb9374fe31014
+/claim-references-require-safe-positive-integers/change:
+  en: 8730336c15934283
+  zh: 6af2e92778d47ae7
+/claim-references-require-safe-positive-integers/migration:
+  en: 71a094ab567bb54d
+  zh: 3d92dab37a811079

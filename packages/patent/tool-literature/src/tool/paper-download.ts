@@ -30,7 +30,8 @@ import type { ConnectorRegistry } from '../runtime/connector-registry.ts'
 import { abortReason } from '../runtime/http.ts'
 import { LiteratureToolError } from '../error.ts'
 import { describeSourceError, unknownDatabaseError } from './source-error.ts'
-import { defaultResolveHost, fetchFollowingSafeRedirects, type DownloadHostResolver } from './internal/url-guard.ts'
+import { createPinnedFetch, pinTarget, type AddressPins, type PinnedFetch } from './internal/pinned-transport.ts'
+import { defaultResolveHost, fetchFollowingSafeRedirects, resolveDownloadTarget, type DownloadHostResolver } from './internal/url-guard.ts'
 
 /** Browser UA for sources that reject non-browser clients. */
 const PAPER_DOWNLOAD_USER_AGENT =
@@ -85,7 +86,7 @@ export type PaperDownloadOutput = {
 export type PaperDownloadDeps = {
   /** The literature connector registry (resolves the db's fetch + record url). */
   registry: ConnectorRegistry
-  /** fetch implementation for the PDF download (defaults to globalThis.fetch). */
+  /** fetch for PDF downloads (defaults to a pinned transport reaching only addresses validated for the current hop). */
   fetchImpl?: typeof fetch
   /** Host resolver used before each download (defaults to dns.lookup); tests inject a fake. */
   resolveHost?: DownloadHostResolver
@@ -163,24 +164,36 @@ async function fetchPdfBody(
   },
 ): Promise<FetchedPdf | { ok: false; error: string; errorCode?: string; durationMs: number }> {
   const start = Date.now()
+  const pins: AddressPins = new Map()
+  let pinned: PinnedFetch | undefined
   try {
+    let effectiveFetch = options.fetchImpl
+    if (effectiveFetch === undefined) {
+      pinned = await createPinnedFetch(pins)
+      effectiveFetch = pinned.fetch
+    }
     const retryingFetch: typeof fetch = (input, init) => networkFetch(input, init, {
       timeoutMs: options.timeoutMs,
       signal: options.signal,
-      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      fetchImpl: effectiveFetch,
       retry: PDF_FETCH_RETRY,
     })
     const res = await fetchFollowingSafeRedirects(url, {
       headers: { 'User-Agent': PAPER_DOWNLOAD_USER_AGENT, Accept: 'application/pdf' },
       signal: options.signal,
-    }, options.resolveHost ?? defaultResolveHost, retryingFetch)
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
-    const contentType = res.headers.get('content-type') ?? ''
-    if (isHtmlContentType(contentType)) throw new Error(`unexpected Content-Type: ${contentType}`)
-    const buf = await readPdfBody(res, options.maxPdfBytes)
-    const fault = inspectPdfBody(buf)
-    if (fault !== undefined) throw new Error(pdfBodyFaultMessage(fault))
-    return { ok: true, body: buf, durationMs: Date.now() - start }
+    }, options.resolveHost ?? defaultResolveHost, retryingFetch, (target) => { pinTarget(pins, target) })
+    try {
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
+      const contentType = res.headers.get('content-type') ?? ''
+      if (isHtmlContentType(contentType)) throw new Error(`unexpected Content-Type: ${contentType}`)
+      const buf = await readPdfBody(res, options.maxPdfBytes)
+      const fault = inspectPdfBody(buf)
+      if (fault !== undefined) throw new Error(pdfBodyFaultMessage(fault))
+      return { ok: true, body: buf, durationMs: Date.now() - start }
+    } catch (error) {
+      await res.body?.cancel().catch(() => undefined)
+      throw error
+    }
   } catch (error) {
     // A caller cancellation is not a download fault; the whole-call deadline is.
     if (isAborted(options.callerSignal)) throw abortReason(options.callerSignal.reason)
@@ -191,6 +204,8 @@ async function fetchPdfBody(
       ...(error instanceof NetworkFetchError ? { errorCode: error.code } : {}),
       durationMs: Date.now() - start,
     }
+  } finally {
+    await pinned?.close().catch(() => undefined)
   }
 }
 
@@ -275,7 +290,7 @@ function renderDownload(value: PaperDownloadOutput): string {
 const DESCRIPTION = [
   '- Downloads one academic paper PDF identified by `db` + `id` (from `paper_search`)',
   "- Prefers the source's direct PDF link (`extra.pdf_url` / `pdf_url` / `pdf`, OpenAlex location links, Semantic Scholar `openAccessPdf`), verified by PDF magic and minimum size",
-  '- When the direct link is missing or fails (403/404/HTML shell), falls back to ego opening the record page and extracting the PDF link',
+  '- When the direct link is missing or fails (403/404/HTML shell), can fall back to an extractor that enforces a private-network policy opening the record page and extracting the PDF link',
   '- Saves as `<outputDir>/<id>.pdf` (default `<cwd>/论文原文/YYYY-MM-DD/<id>.pdf`)',
   '',
   'Usage notes:',
@@ -382,7 +397,19 @@ async function downloadPdf(input: DownloadInput): Promise<DownloadOutcome> {
       : 'no record page for browser extraction'
     return failed(`${directError}; ${fallback}`, directPdfUrl, directErrorCode)
   }
-  const extracted = await input.extractor.extract(pageUrl, PDF_LINK_EXPR, {
+  let checkedPageUrl: URL
+  try {
+    checkedPageUrl = (await resolveDownloadTarget(pageUrl, input.resolveHost ?? defaultResolveHost)).url
+  } catch (error) {
+    return failed(`${directError}; browser extraction refused record page: ${errorMessage(error)}`, directPdfUrl)
+  }
+  if (input.extractor.enforcesPrivateNetworkPolicy !== true) {
+    return failed(
+      `${directError}; browser extraction disabled: the configured extractor does not enforce a private-network policy for the record page, subresources and redirects`,
+      directPdfUrl,
+    )
+  }
+  const extracted = await input.extractor.extract(checkedPageUrl.toString(), PDF_LINK_EXPR, {
     timeoutMs: input.timeoutMs,
     signal: input.signal,
   })

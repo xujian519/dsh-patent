@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { fileSizeText, pathBasename } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { createStaticHtmlDocument } from '@deepseek-ai/dsh-util-static-html'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { DocumentDeliverable } from './document-deliverables.ts'
@@ -128,13 +129,17 @@ declare global {
  * @returns false when the browser blocked the print window.
  */
 function printHtmlDocument(content: string): boolean {
+  // The popup keeps the application origin, so the written document must be
+  // static: no scripts, event handlers, forms, frames, or network resources,
+  // plus a restrictive CSP ahead of the parsed content.
+  const printable = createStaticHtmlDocument(content)
   const win = window.open('', '_blank')
   if (win === null) return false
   win.document.open()
   // document.write is the only way to print a complete standalone HTML
   // document from a popup window.
   // oxlint-disable-next-line typescript/no-deprecated
-  win.document.write(content)
+  win.document.write(printable)
   win.document.close()
   win.focus()
   win.print()

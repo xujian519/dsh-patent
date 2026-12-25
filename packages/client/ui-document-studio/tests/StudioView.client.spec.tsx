@@ -453,8 +453,10 @@ describe('StudioView', () => {
     expect(screen.getByText(t('studio.print.note'))).toBeTruthy()
     fireEvent.click(screen.getByText(t('studio.action.print')))
     // The print action always re-reads the complete file, so the write lands
-    // after that read settles.
-    await vi.waitFor(() => { expect(write).toHaveBeenCalledWith('<h1>out/index.html</h1>') })
+    // after that read settles and carries the standalone static document.
+    await vi.waitFor(() => {
+      expect(write).toHaveBeenCalledWith(expect.stringContaining('<h1>out/index.html</h1>'))
+    })
     await vi.waitFor(() => { expect(print).toHaveBeenCalled() })
     // Blocked popup: window.open returns null and the view says so.
     open.mockReturnValueOnce(null)
@@ -819,8 +821,52 @@ describe('StudioView', () => {
     )
     await screen.findByTitle('big.html')
     fireEvent.click(screen.getByText(t('studio.action.print')))
-    await vi.waitFor(() => { expect(write).toHaveBeenCalledWith('<html>full</html>') })
+    await vi.waitFor(() => { expect(write).toHaveBeenCalledWith(expect.stringContaining('<body>full</body>')) })
     open.mockRestore()
+  })
+
+  it('prints a sanitized static document without scripts, handlers, forms, frames or network resources', async () => {
+    const write = vi.fn()
+    const print = vi.fn()
+    const open = vi.spyOn(window, 'open').mockReturnValue({
+      document: { open: vi.fn(), write, close: vi.fn() },
+      focus: vi.fn(),
+      print,
+    } as never)
+    const malicious = `<!doctype html><html><head><style>.sheet { color: rgb(7, 8, 9) }</style></head>
+      <body onload="window.opener.document.title='ONLOAD_RAN'"><h1>report</h1>
+      <script>window.opener.document.title='SCRIPT_RAN'</script>
+      <p onclick="window.opener.document.title='CLICK_RAN'" style="font-weight: 700">Styled</p>
+      <form action="https://example.invalid/collect"><input value="secret"><button>Send</button></form>
+      <iframe src="https://example.invalid/frame"></iframe><object data="https://example.invalid/obj"></object>
+      <img src="https://example.invalid/tracker.png" onerror="window.opener.document.title='IMG_RAN'">
+      <img src="data:image/png;base64,AA==" alt="chart"></body></html>`
+    const readFileTextComplete = vi.fn((): Promise<CompleteReadText> =>
+      Promise.resolve({ truncated: false, content: malicious }))
+    document.title = 'Application'
+    try {
+      render(
+        <StudioView {...studioProps([{ seq: 1, path: 'out/report.html' }], { readFileTextComplete })} />,
+      )
+      await screen.findByTitle('report.html')
+      fireEvent.click(screen.getByText(t('studio.action.print')))
+      await vi.waitFor(() => { expect(write).toHaveBeenCalledTimes(1) })
+      expect(print).toHaveBeenCalledTimes(1)
+      const printed = String(write.mock.calls[0]?.[0])
+      const parsed = new DOMParser().parseFromString(printed, 'text/html')
+      expect(parsed.head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy')
+      expect(parsed.head.firstElementChild?.getAttribute('content')).toContain("default-src 'none'")
+      expect(parsed.querySelectorAll('script, iframe, object, form, input, button')).toHaveLength(0)
+      expect(parsed.querySelectorAll('[onclick], [onload], [onerror]')).toHaveLength(0)
+      expect(parsed.querySelector('img[alt="chart"]')?.getAttribute('src')).toBe('data:image/png;base64,AA==')
+      expect(parsed.querySelector('img[src^="https:"]')).toBeNull()
+      expect(parsed.querySelector('p')?.getAttribute('style')).toContain('font-weight: 700')
+      expect(parsed.querySelector('style')?.textContent).toContain('color: rgb(7, 8, 9)')
+      expect(document.title).toBe('Application')
+    } finally {
+      open.mockRestore()
+      document.title = ''
+    }
   })
 
   it('reports a failed complete read beside the file it could not print', async () => {

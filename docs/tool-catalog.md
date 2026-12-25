@@ -3100,7 +3100,7 @@ triz lists the 40 inventive principles and the 39 engineering parameters with no
 
 - Downloads one academic paper PDF identified by `db` + `id` (from `paper_search`)
 - Prefers the source's direct PDF link (`extra.pdf_url` / `pdf_url` / `pdf`, OpenAlex location links, Semantic Scholar `openAccessPdf`), verified by PDF magic and minimum size
-- When the direct link is missing or fails (403/404/HTML shell), falls back to ego opening the record page and extracting the PDF link
+- When the direct link is missing or fails (403/404/HTML shell), can fall back to an extractor that enforces a private-network policy opening the record page and extracting the PDF link
 - Saves as `<outputDir>/<id>.pdf` (default `<cwd>/论文原文/YYYY-MM-DD/<id>.pdf`)
 
 Usage notes:

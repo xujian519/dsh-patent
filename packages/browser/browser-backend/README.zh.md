@@ -46,7 +46,7 @@ ego 的命令查找与执行会话一致（先 `~/.local/bin` 再各 PATH 段，
 - `BrowserUseExtractor` 运行 browser-harness 的 `browser-use` CLI（heredoc Python 脚本，helpers 预导入）打开页面并用 `js(...)` 表达式提取值，stdout 打印 `BU_EXTRACT:<值>` 标记。
 - `EgoExtractor` 运行 `ego-browser` CLI 打开页面并用 `js(...)` 表达式提取值，经浏览器任务空间/登录态以 `EGO_EXTRACT:<值>` cliLog 标记输出。`paper_download` 将其作为 ego 兜底通道。
 
-两者都是 `PageExtractor` 实现；下载工具任选其一并 fetch 提取到的链接。
+两者都是 `PageExtractor` 实现；下载工具任选其一并 fetch 提取到的链接。`PageExtractor` 带有可选的 `enforcesPrivateNetworkPolicy` 能力位：只有将其设为 `true` 的提取器才能打开模型可控的记录页，因为它必须在初始页面、每次重定向、每个子资源与每次已解析连接上拒绝非公网目标。随包发布的 CLI 提取器（`BrowserUseExtractor` 与 `EgoExtractor`）未声明该能力，因此除非部署注入满足要求的提取器，`paper_download` 会用它们拒绝浏览器提取。
 
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知局限与后续工作
@@ -55,5 +55,6 @@ ego 的命令查找与执行会话一致（先 `~/.local/bin` 再各 PATH 段，
 - **下载只认 ego**：统一 ego 栈下，`patent_pdf_download` 与 `paper_download` 只解析 ego 后端；browseros-neo / playwright / browser-use 从不承担下载。
 - **browser-use 无下载拦截**：按 Sati POC 映射，其下载走链接提取 + fetch；录屏与人机交接能力位同样为关。
 - **browser-use 是本机 CLI 而非 npm 依赖**：CLI 缺失时探测给出安装引导；本包从不假设其已安装。
+- **随包提取器未声明私网策略**：`BrowserUseExtractor` 与 `EgoExtractor` 均未设置 `enforcesPrivateNetworkPolicy`，因此除非调用方注入声明该能力的提取器，`paper_download` 的记录页兜底保持禁用。
 
 ### 开发备注

@@ -118,6 +118,7 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'packages/util/value': 'Unknown-value classification utility re-exporting the shared deep freeze.',
   'packages/util/values': 'Stateless lossless-JSON and immutable-value helpers.',
   'packages/util/workspace-path': 'Zero-dependency Workspace path formatter.',
+  'packages/util/static-html': 'Browser-safe static HTML document sanitization library without a plugin entry.',
 }
 
 function readFrontmatter(file: string): Record<string, unknown> {

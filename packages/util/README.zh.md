@@ -47,6 +47,7 @@ kind: "package-group"
 | [`file-drag/`](file-drag/README.zh.md) | Web 与 Desktop 共用的导出文件名辅助函数及原生文件拖放传递请求 |
 | [`ripgrep/`](ripgrep/README.zh.md) | 解析打包的 ripgrep 二进制，通过调用方的子进程服务启动它，并流式读取输出记录 |
 | [`workspace-path/`](workspace-path/README.zh.md) | 提供浏览器安全的 Workspace 路径与显示辅助函数 |
+| [`static-html/`](static-html/README.zh.md) | 供预览与打印共享的浏览器安全静态 HTML 文档清理与 CSP 策略 |
 | [`text-search/`](text-search/README.zh.md) | 过滤内存搜索列表并排序：名称按模糊匹配，较长文本按子串匹配，覆盖值所带的每种语言 |
 | [`code-language/`](code-language/README.zh.md) | 把文件名后缀映射为 Code 预览、diff 审阅与 read 卡片所渲染的语法高亮语言 |
 | [`file-drag/`](file-drag/README.zh.md) | 为 Web 与 Desktop 提供共享的导出文件名与原生文件拖拽请求 |

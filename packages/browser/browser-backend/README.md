@@ -43,7 +43,7 @@ The ego lookup matches the execution session (`~/.local/bin` then each PATH segm
 - `BrowserUseExtractor` runs the browser-harness `browser-use` CLI (heredoc Python script, helpers pre-imported) to open a page and extract a value with a `js(...)` expression, printing a `BU_EXTRACT:<value>` marker on stdout.
 - `EgoExtractor` runs the `ego-browser` CLI to open a page and extract a value with a `js(...)` expression, emitting an `EGO_EXTRACT:<value>` cliLog marker over the browser's task-space/login state. `paper_download` uses it as the ego fallback channel.
 
-Both extractors are `PageExtractor` implementations; download tools pick one and fetch the extracted link.
+Both extractors are `PageExtractor` implementations; download tools pick one and fetch the extracted link. `PageExtractor` carries an optional `enforcesPrivateNetworkPolicy` capability: only an extractor that sets it to `true` may open a model-controlled record page, because it must reject non-public destinations on the initial page, every redirect, every subresource and every resolved connection. The shipped CLI extractors (`BrowserUseExtractor` and `EgoExtractor`) do not declare the capability, so `paper_download` refuses browser extraction with them unless a deployment supplies an enforcing extractor.
 
 ## Known Limitations and Deferred Work
 
@@ -51,5 +51,6 @@ Both extractors are `PageExtractor` implementations; download tools pick one and
 - **Downloads route to ego only**: with the unified ego stack, `patent_pdf_download` and `paper_download` resolve the ego backend; browseros-neo / playwright / browser-use never take a download.
 - **browser-use has no download interception**: per the Sati POC mapping, its downloads go through link extraction + fetch; screencast and handoff capabilities are also off.
 - **browser-use is a local CLI, not an npm dependency**: the probe fails with an install hint when the CLI is absent; the package never assumes it is installed.
+- **Shipped extractors declare no private-network policy**: `BrowserUseExtractor` and `EgoExtractor` leave `enforcesPrivateNetworkPolicy` unset, so `paper_download`'s record-page fallback stays disabled unless a caller injects an extractor that declares the capability.
 
 ### Dev Note

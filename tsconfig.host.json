@@ -195,6 +195,7 @@
     { "path": "./packages/util/chunked-list" },
     { "path": "./packages/util/values" },
     { "path": "./packages/util/workspace-path" },
+    { "path": "./packages/util/static-html" },
     { "path": "./packages/util/file-drag" },
     { "path": "./packages/util/code-language" },
     { "path": "./packages/util/output-retention" },

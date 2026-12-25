@@ -289,10 +289,7 @@ export type {
   ClaimLintFinding,
   ClaimLintReport,
 } from './claim-lint/index.ts'
-export {
-  lintClaimText,
-  parseClaimDocument,
-} from './claim-lint/index.ts'
+export { lintClaimText, parseClaimDocument, parseSafeClaimNumber } from './claim-lint/index.ts'
 
 // Claim-set diff across response rounds: added / removed / amended / renumbered / unchanged.
 export {

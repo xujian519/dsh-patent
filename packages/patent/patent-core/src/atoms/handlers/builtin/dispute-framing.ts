@@ -12,6 +12,7 @@ import { type PipelineState, type StageExecuteInput, type StageHandler, getState
 import { readStateJson, readStateObject } from './state-json.ts'
 import { degraded } from './llm.ts'
 import { GROUND_TO_STATUTE } from '../../../statute-grounds.ts'
+import { parseSafeClaimNumber } from '../../../claim-lint/references.ts'
 
 /** 争议定位结果中的一条法条候选。 */
 export type DisputeCandidate = {
@@ -108,7 +109,7 @@ function chineseNumber(value: string | undefined): number | undefined {
 /** 权项号去重、升序并限长；非正整数被丢弃。 */
 function toClaims(claims: Iterable<number>): number[] {
   return [...new Set(claims)]
-    .filter(value => Number.isInteger(value) && value > 0)
+    .filter(value => Number.isSafeInteger(value) && value > 0)
     .sort((a, b) => a - b)
     .slice(0, MAX_CLAIMS)
 }
@@ -156,15 +157,18 @@ export function scanClaimNumbers(text: string): number[] {
     for (const part of captured.split(/[\s、,，和及]+/u)) {
       const range = /^(\d+)\s*[-–~至]\s*(\d+)$/u.exec(part)
       if (range !== null) {
-        const start = Number(range[1])
-        const end = Number(range[2])
-        if (end >= start && end - start <= MAX_CLAIMS) {
-          for (let n = start; n <= end; n += 1) claims.add(n)
+        const start = parseSafeClaimNumber(range[1] as string)
+        const end = parseSafeClaimNumber(range[2] as string)
+        if (start !== undefined && end !== undefined && end >= start) {
+          const span = end - start
+          if (span <= MAX_CLAIMS) {
+            for (let offset = 0; offset <= span; offset += 1) claims.add(start + offset)
+          }
         }
         continue
       }
-      // 非区间片段只可能是数字（分隔符已被 split 去掉）；空片段会得到 0 并在下方过滤。
-      claims.add(Number(part))
+      const claim = parseSafeClaimNumber(part)
+      if (claim !== undefined) claims.add(claim)
     }
   }
   return toClaims(claims)
@@ -224,7 +228,7 @@ function fromOfficeAction(state: PipelineState): DisputeFraming | undefined {
     if (statute !== undefined) statutes.add(statute)
   }
   const affected = Array.isArray(officeAction['affectedClaims']) ? officeAction['affectedClaims'] : []
-  const claims = affected.filter((value): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0)
+  const claims = affected.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0)
   if (statutes.size === 0 && claims.length === 0) return undefined
   return toFraming(statutes, claims, 'office-action')
 }

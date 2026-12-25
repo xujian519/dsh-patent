@@ -155,7 +155,7 @@ export async function verifyFigureDelivery(
         const declaredGrade = figureAcceptanceEvidenceGrade(read.record)
         const grade = declaredGrade ?? 'pdir'
         if (declaredGrade !== undefined) evidenceGrade = declaredGrade
-        const loaded = await loadManifest(input.docxPath, issues)
+        const loaded = await loadManifest(input.docxPath, issues, signal)
         const binding = loaded === undefined ? undefined : selectDeliveryBinding(loaded.manifest, input.figureNumber)
         if (loaded !== undefined && binding === undefined) {
           // v1 记录图号固定、v2 记录至少一张图，寻不到绑定必然带显式图号。
@@ -303,15 +303,18 @@ async function appendManualReviewIssues(input: {
  * 读取交付记录；失败时记一条问题并继续核验实际 DOCX。
  * @param docxPath - 成品路径，用于派生记录路径。
  * @param issues - 收集问题的列表。
+ * @param signal - 调用方取消信号。
  * @returns 记录；读取失败时为 undefined。
  */
 async function loadManifest(
   docxPath: string,
   issues: FigureDeliveryIssue[],
+  signal: AbortSignal,
 ): Promise<{ readonly manifest: FigureDeliveryManifest; readonly text: string } | undefined> {
   try {
-    return await readFigureDeliveryManifestWithText(figureDeliveryManifestPath(docxPath))
+    return await readFigureDeliveryManifestWithText(figureDeliveryManifestPath(docxPath), signal)
   } catch (error) {
+    signal.throwIfAborted()
     issues.push({
       code: manifestFailureCode(error),
       message: reasonOf(error),

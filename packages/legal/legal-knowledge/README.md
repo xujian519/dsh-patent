@@ -51,7 +51,7 @@ npx legal-knowledge-install --from /path/to/legal.db
 # --no-fts          drop the FTS5 indexes; full-text search degrades to LIKE
 ```
 
-`--from` is required: the installer's default source path is the file it writes, so a run without it would replace the source with itself. The run opens the source read-only and runs SQLite `VACUUM INTO` into a fresh temporary file beside the output, so committed records from an active WAL are included while uncommitted transactions stay out; it then trims that temporary snapshot and atomically replaces the output. The service is configured by `knowledgeDir`, `sourceDbPath`, and `useFts5`; an absent default database is the pre-install state, so the service starts in memory rather than failing a read-only open of a file that was never installed.
+`--from` is required: the installer's default source path is the file it writes, so a run without it would replace the source with itself. The run opens the source read-only and runs SQLite `VACUUM INTO` into a fresh temporary file beside the output, so committed records from an active WAL are included while uncommitted transactions stay out; it then trims that temporary snapshot and atomically replaces the output. If a WAL source sits on a read-only filesystem without an accessible `-shm` file, SQLite fails the snapshot and the installer reports the error instead of copying an incomplete main database. The service is configured by `knowledgeDir`, `sourceDbPath`, and `useFts5`; an absent default database is the pre-install state, so the service starts in memory rather than failing a read-only open of a file that was never installed.
 
 ## Known Limitations and Deferred Work
 

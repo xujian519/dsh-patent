@@ -791,6 +791,18 @@ describe('comparison branches', () => {
     expect(extra.issues.some(item => item.code === 'figure-image-count')).toBe(true)
   })
 
+  it.skipIf(process.platform === 'win32')('bounds reference image reads and stops streaming sources at the cap', async () => {
+    const dir = writePackage(fullFiles())
+    const signal = new AbortController().signal
+    const result = await verifyElectronicFilingPackage({
+      draft: fullDraft({ figureFiles: ['/dev/zero'] }),
+      packagePath: dir,
+      referenceImages: [{ figureNumber: 1, path: '/dev/zero' }],
+    }, signal)
+    expect(result.status).toBe('not_assessed')
+    expect(result.issues.some(item => item.code === 'reference-figure-missing')).toBe(true)
+  })
+
   it('covers reference image resolution and pixel/comparator branches', async () => {
     const dir = writePackage(fullFiles())
     const referenceDir = tempDir()

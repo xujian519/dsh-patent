@@ -94,7 +94,7 @@ async function inspectFormalDocument(
   let manifest: FigureDeliveryManifest | undefined
   let manifestSha256: string | undefined
   try {
-    const loaded = await readFigureDeliveryManifestWithText(manifestPath)
+    const loaded = await readFigureDeliveryManifestWithText(manifestPath, signal)
     manifest = loaded.manifest
     manifestSha256 = sha256Of(Buffer.from(loaded.text, 'utf8'))
   } catch (error) {

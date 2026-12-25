@@ -51,7 +51,7 @@ npx legal-knowledge-install --from /path/to/legal.db
 # --no-fts          drop the FTS5 indexes; full-text search degrades to LIKE
 ```
 
-`--from` 为必填项：安装器的默认源路径就是它要写入的文件，不带该参数会以源库覆盖自身。运行时只读打开源库，并在输出旁的新临时文件上执行 SQLite `VACUUM INTO`，因此会包含活跃 WAL 中已提交的记录而排除未提交事务；随后裁剪该临时快照并原子替换输出。服务由 `knowledgeDir`、`sourceDbPath` 与 `useFts5` 配置；默认数据库缺失属于安装前状态，服务以内存模式启动，而不是对从未安装的文件做只读打开并失败。
+`--from` 为必填项：安装器的默认源路径就是它要写入的文件，不带该参数会以源库覆盖自身。运行时只读打开源库，并在输出旁的新临时文件上执行 SQLite `VACUUM INTO`，因此会包含活跃 WAL 中已提交的记录而排除未提交事务；随后裁剪该临时快照并原子替换输出。如果带 WAL 的源库位于只读文件系统且没有可访问的 `-shm` 文件，SQLite 会使快照失败，安装器报告该错误，而不是复制不完整的主库。服务由 `knowledgeDir`、`sourceDbPath` 与 `useFts5` 配置；默认数据库缺失属于安装前状态，服务以内存模式启动，而不是对从未安装的文件做只读打开并失败。
 
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与暂缓事项

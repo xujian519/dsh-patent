@@ -160,7 +160,11 @@ export function validateElements(elements: ClaimElement[], claimText: string): E
       errors.push(`要素编号格式非法（应为 数字+小写字母，如 1a）: ${el.id}`)
       continue
     }
-    const claimNo = Number(claimNoRaw)
+    const claimNo = parseSafeClaimNumber(claimNoRaw)
+    if (claimNo === undefined) {
+      errors.push(`要素 ${el.id} 的编号前缀(${claimNoRaw})超出可安全表示范围`)
+      continue
+    }
     if (claimNo !== el.claimNo) {
       errors.push(`要素 ${el.id} 的 claimNo(${el.claimNo}) 与编号前缀(${claimNo})不一致`)
     }

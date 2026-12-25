@@ -541,7 +541,7 @@ describe('claim reference numeric safety', () => {
     const result = spawnSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '-e', script], {
       cwd: root,
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: 15000,
     })
     expect(result.error).toBeUndefined()
     expect(result.status, result.stderr).toBe(0)

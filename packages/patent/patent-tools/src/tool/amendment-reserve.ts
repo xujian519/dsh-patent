@@ -15,7 +15,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/amendment-reserve
  */
 
-import { deriveClaimRefs, locateQuote } from '@deepseek-ai/dsh-patent-core'
+import { deriveClaimRefs, locateQuote, parseSafeClaimNumber } from '@deepseek-ai/dsh-patent-core'
 
 /** 三条替代的固定标签，顺序即索引顺序。 */
 export const AMENDMENT_RESERVE_KINDS = ['结构等同', '步骤替换', '数值上下界'] as const
@@ -118,7 +118,9 @@ function scanCandidates(sourceText: string): AmendmentReserveCandidate[] {
       const kind = reserveKind(sameLine[2])
       /* v8 ignore next -- 同行正则只捕获三种标签 */
       if (kind === undefined) continue
-      currentClaim = Number(sameLine[1])
+      const claimNo = parseSafeClaimNumber(sameLine[1] as string)
+      if (claimNo === undefined) continue
+      currentClaim = claimNo
       /* v8 ignore next -- 同行正则的正文捕获组总在 */
       const sameLineQuote = sameLine[3] ?? ''
       found.push({ claim_no: currentClaim, kind, quote: sameLineQuote.trim() })
@@ -126,7 +128,7 @@ function scanCandidates(sourceText: string): AmendmentReserveCandidate[] {
     }
     const heading = CLAIM_HEAD_RE.exec(line)
     if (heading !== null) {
-      currentClaim = Number(heading[1])
+      currentClaim = parseSafeClaimNumber(heading[1] as string)
       continue
     }
     const kindLine = KIND_LINE_RE.exec(line)
@@ -161,7 +163,7 @@ function embodimentIndex(sourceText: string, quote: string): number | undefined 
     const rawNumber = match[1]
     /* v8 ignore next -- 实施例标题的捕获组必有数字 */
     if (rawNumber === undefined) continue
-    return Number(rawNumber)
+    return parseSafeClaimNumber(rawNumber)
   }
   return undefined
 }

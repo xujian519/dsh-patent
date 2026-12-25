@@ -11363,6 +11363,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type FailurePatternId = Branded<\'FailurePatternId\'>;',
   },
   {
+    name: 'FeatureCoverageFeature',
+    declaration: 'export type FeatureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n    readonly geometryFactRefs?: readonly SourceContentRef[];\n};',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
@@ -11400,7 +11404,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageFeature',
-    declaration: 'export type FigureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n    readonly geometryFactRefs?: readonly SourceContentRef[];\n};',
+    declaration: 'export type FigureCoverageFeature = FeatureCoverageFeature;',
   },
   {
     name: 'FigureCoverageGeometryFactSummary',

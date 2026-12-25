@@ -93,11 +93,16 @@ describe('CAD claim evidence confirmation', () => {
       const payload = confirmation()
       const { caseDir, receiptRef } = await signedConfirmation(payload)
       const current = currentOf(payload)
-      const changed = field === 'fact'
-        ? { ...current, conclusions: current.conclusions.map(item => ({ ...item, factSha256: 'e'.repeat(64) })) }
-        : field === 'bundle' ? { ...current, bundleSha256: 'e'.repeat(64) }
-          : field === 'mapping' ? { ...current, mappingSha256: 'e'.repeat(64) }
-            : { ...current, stateSha256: 'e'.repeat(64) }
+      let changed = current
+      if (field === 'fact') {
+        changed = { ...current, conclusions: current.conclusions.map(item => ({ ...item, factSha256: 'e'.repeat(64) })) }
+      } else if (field === 'bundle') {
+        changed = { ...current, bundleSha256: 'e'.repeat(64) }
+      } else if (field === 'mapping') {
+        changed = { ...current, mappingSha256: 'e'.repeat(64) }
+      } else {
+        changed = { ...current, stateSha256: 'e'.repeat(64) }
+      }
       const result = await verifyCadClaimConfirmation({
         caseDir,
         expectedCaseId: CASE_ID,

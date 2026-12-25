@@ -145,9 +145,22 @@ export async function verifyCadClaimConfirmation(input: {
   }
   const anyUnsupported = input.confirmation.conclusions.some(conclusion => conclusion.decision === 'unsupported')
   const anyPending = input.confirmation.conclusions.some(conclusion => conclusion.decision === 'pending')
-  const status: CadClaimConfirmationStatus = anyUnsupported
-    ? 'unsupported'
-    : anyPending ? 'pending' : 'confirmed'
+  let status: CadClaimConfirmationStatus
+  if (anyUnsupported) {
+    status = 'unsupported'
+  } else if (anyPending) {
+    status = 'pending'
+  } else {
+    status = 'confirmed'
+  }
+  let summary: string
+  if (status === 'confirmed') {
+    summary = '专业确认有效，全部结论为 supported'
+  } else if (status === 'unsupported') {
+    summary = '专业确认有效，但至少一项结论为 unsupported'
+  } else {
+    summary = '专业确认有效，但至少一项结论仍为 pending'
+  }
   return {
     status,
     evidenceDigest,
@@ -158,10 +171,6 @@ export async function verifyCadClaimConfirmation(input: {
       ...conclusion,
       confirmed: status === 'confirmed' && conclusion.decision === 'supported',
     })),
-    summary: status === 'confirmed'
-      ? '专业确认有效，全部结论为 supported'
-      : status === 'unsupported'
-        ? '专业确认有效，但至少一项结论为 unsupported'
-        : '专业确认有效，但至少一项结论仍为 pending',
+    summary,
   }
 }

@@ -168,7 +168,14 @@ function assertDerivedExport(value: unknown): asserts value is SourceContentRef 
     if (legacy === null || legacy[1] !== sha256) {
       fail('CAD_STATE_INVALID_REFERENCE', 'state.derivedExport.ref 必须按 sha256: 摘要或 figure-sources/<摘要>.<格式> 寻址')
     }
-    const expectedMedia = legacy[2] === 'step' ? 'model/step' : legacy[2] === 'iges' ? 'model/iges' : 'application/octet-stream'
+    let expectedMedia: SourceMediaType
+    if (legacy[2] === 'step') {
+      expectedMedia = 'model/step'
+    } else if (legacy[2] === 'iges') {
+      expectedMedia = 'model/iges'
+    } else {
+      expectedMedia = 'application/octet-stream'
+    }
     if (mediaType !== expectedMedia) {
       fail('CAD_STATE_INVALID_REFERENCE', `state.derivedExport.${String(legacy[2])} 的媒体类型必须是 ${expectedMedia}`)
     }

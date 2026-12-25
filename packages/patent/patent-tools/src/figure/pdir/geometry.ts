@@ -13,6 +13,7 @@ import type {
   Geometry,
   GeometryAnchor,
   GeometryFill,
+  GeometryFillRule,
   GeometryLineStyle,
   GeometryOwner,
   GeometryTextAnchor,
@@ -60,6 +61,7 @@ const ROLES: ReadonlySet<string> = new Set([
 const VISIBILITIES: ReadonlySet<string> = new Set(['visible', 'occluded', 'not_assessed'])
 const ANCHOR_SOURCES: ReadonlySet<string> = new Set(['auto', 'explicit'])
 const FILLS: ReadonlySet<GeometryFill> = new Set(['solid', 'none'])
+const FILL_RULES: ReadonlySet<GeometryFillRule> = new Set(['evenodd'])
 const LINE_STYLES: ReadonlySet<GeometryLineStyle> = new Set(['solid', 'dashed', 'dotted', 'dash-dot', 'none'])
 const TEXT_ANCHORS: ReadonlySet<GeometryTextAnchor> = new Set(['start', 'middle', 'end'])
 const TEXT_DIRECTIONS: ReadonlySet<GeometryTextDirection> = new Set(['horizontal', 'vertical-up'])
@@ -194,7 +196,7 @@ function requireShape(value: unknown, path: string): Shape {
 /** 图元呈现属性字段；旧版缺省时不写回任何默认值。 */
 type GeometryPresentationFields = Pick<
   Geometry,
-  'fill' | 'lineStyle' | 'textAnchor' | 'textDirection' | 'visibility'
+  'fill' | 'fillRule' | 'lineStyle' | 'textAnchor' | 'textDirection' | 'visibility'
 >
 
 /**
@@ -210,6 +212,7 @@ function requirePresentation(
   version: PdirGeometryVersion | undefined,
 ): GeometryPresentationFields {
   const fill = optionalEnum(value['fill'], FILLS, `${path}.fill`)
+  const fillRule = optionalEnum(value['fillRule'], FILL_RULES, `${path}.fillRule`)
   const lineStyle = optionalEnum(value['lineStyle'], LINE_STYLES, `${path}.lineStyle`)
   const textAnchor = optionalEnum(value['textAnchor'], TEXT_ANCHORS, `${path}.textAnchor`)
   const textDirection = optionalEnum(value['textDirection'], TEXT_DIRECTIONS, `${path}.textDirection`)
@@ -224,6 +227,9 @@ function requirePresentation(
   } else if (textAnchor !== undefined || textDirection !== undefined) {
     throw new PdirGeometryError('shape-invalid', `${path} 只有文字图元可以声明 textAnchor 与 textDirection`)
   }
+  if (fillRule !== undefined && shape.kind !== 'path') {
+    throw new PdirGeometryError('shape-invalid', `${path} 只有 path 图元可以声明 fillRule`)
+  }
   if (version === 2) {
     if (shape.kind !== 'raw' && (fill === undefined || lineStyle === undefined)) {
       throw new PdirGeometryError('shape-invalid', `${path} 在 version 2 必须声明 fill 与 lineStyle`)
@@ -234,6 +240,7 @@ function requirePresentation(
   }
   return {
     ...(fill === undefined ? {} : { fill }),
+    ...(fillRule === undefined ? {} : { fillRule }),
     ...(lineStyle === undefined ? {} : { lineStyle }),
     ...(textAnchor === undefined ? {} : { textAnchor }),
     ...(textDirection === undefined ? {} : { textDirection }),

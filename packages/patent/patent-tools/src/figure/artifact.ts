@@ -31,7 +31,7 @@ import type {
   SourceContentRef,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
-import { caseSemanticDigest, caseSourceDigest, figureSourceDigest, figureTypeRef } from './pdir/expectation.ts'
+import { caseSemanticDigest, caseSourceDigest, figureSourceDigest, figureTypeRef, figureTypeRefForVersion } from './pdir/expectation.ts'
 import { approveSemanticPdir } from './semantics/approval.ts'
 import type { SemanticApprovalRequest } from './semantics/approval.ts'
 
@@ -304,7 +304,8 @@ export function assertDrawingArtifactV2(artifact: VersionedDrawingArtifact): ass
   if (figure.number !== artifact.figureNumber) {
     throw new FigureArtifactError('unsupported-shape', 'artifact.figureNumber 与 PDIR 图节点不一致')
   }
-  if (canonicalJson(artifact.typeRef) !== canonicalJson(figureTypeRef(figure.typeId))) {
+  const expectedTypeRef = figureTypeRefForVersion(figure.typeId, artifact.typeRef.version)
+  if (expectedTypeRef === undefined || canonicalJson(artifact.typeRef) !== canonicalJson(expectedTypeRef)) {
     throw new FigureArtifactError('digest-mismatch', 'artifact.typeRef 与图型注册表不符')
   }
   assertV2Sha256(artifact.digests.caseSourceDigest, 'caseSourceDigest')

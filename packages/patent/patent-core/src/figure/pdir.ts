@@ -304,6 +304,9 @@ export type PdirGeometryVersion = 1 | 2
 /** 图元填充：`solid` 为黑色实心，`none` 为空心。 */
 export type GeometryFill = 'solid' | 'none'
 
+/** 闭合路径的填充规则；剖视涂黑用 even-odd 排除孔洞。 */
+export type GeometryFillRule = 'evenodd'
+
 /** 图元线型：实线、虚线、点线、点划线或不描边。 */
 export type GeometryLineStyle = 'solid' | 'dashed' | 'dotted' | 'dash-dot' | 'none'
 
@@ -412,6 +415,8 @@ export type Geometry = {
    * 旧版 PDIR-G 缺省这些字段，读取方不得用默认值冒充已记录样式。
    */
   readonly fill?: GeometryFill
+  /** 仅对闭合 `path` 有意义；省略时按 SVG 默认 nonzero 处理。 */
+  readonly fillRule?: GeometryFillRule
   readonly lineStyle?: GeometryLineStyle
   readonly textAnchor?: GeometryTextAnchor
   readonly textDirection?: GeometryTextDirection

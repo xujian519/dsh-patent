@@ -29,8 +29,10 @@ export type {
 export {
   caseSemanticDigest,
   caseSourceDigest,
+  figurePayloadSchemaForVersion,
   figureSourceDigest,
   figureTypeRef,
+  figureTypeRefForVersion,
   projectExpectation,
 } from './expectation.ts'
 export {
@@ -60,6 +62,7 @@ export {
   SECTION_BREAK_STYLES,
   SECTION_HATCH_DIRECTIONS,
   SECTION_PAYLOAD_SCHEMA,
+  SECTION_PAYLOAD_SCHEMA_V1,
   SECTION_SOURCE_MEDIA_TYPES,
   STRUCTURE_HIDDEN_LINE_STYLES,
   STRUCTURE_PAYLOAD_SCHEMA,

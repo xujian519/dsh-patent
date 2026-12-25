@@ -173,6 +173,10 @@ CAD 来源统一经宿主导入操作进入（`import_cad_source`、`importCadSo
 
 `listCadSourceReviewThreads` 与显式 `ProjectRef` 的 `listProjectCadSourceReviewThreads` 是只读工作台端点：每个 `threadId` 先按 `parentRevisionSha256` 链排除父版本选出头版本，分叉时再按消息时间与引用确定性挑选，返回来源、映射、状态与关闭回执校验状态、失效范围与逐视图投影；关闭线程只有在其未改动版本把受信 `evidence-confirmation` 回执绑定到父摘要时才标记为已验证。受管模式只读取经 `ctx.patentCase` 已提交的 `cad_review_thread` 证据记录，共享读取只收 `case` 作用域，项目读取只收匹配 `matterId` 与 `projectId` 的 `project` 作用域线程，缺项目、错项目或跨 Matter 的引用返回 `PROJECT_REQUIRED` 或 `PROJECT_NOT_FOUND`；两个端点对分享查看者保持 owner-only，默认能力表把只读的 `cad-source-review-threads` 与 `read-only` 一并标为可用，编辑与正式交付能力保持不可用。浏览器面板尚未接入这些只读端点。
 
+当前 `mechanical.section` schema（图型/typeRef 版本 2，载荷版本 1）的 `SectionHatch` 接受 `'solid'`，同时保留旧 v1 schema 供历史制品使用。`assertDrawingArtifactV2` 按 artifact 声明的版本解析 typeRef，不削弱篡改拒绝；`figurePayloadSchemaForVersion` 向需要显式载荷校验的调用方提供保留的 schema。涂黑零件用一条带 `fill-rule="evenodd"` 的黑色填充路径绘制外轮廓与孔环（`Geometry.fillRule`），孔洞保持不填充；渲染复核把黑色实心填充纳入文字压盖判定，文字框落在实心涂黑上时报告 `text-clearance`。未开启涂黑的旧 hatch payload 与 SVG 输出保持不变。
+
+提供非空 `structureEdgePolicy` 时，FreeCAD 脚本按模型边几何为每个投影 path 写入 `data-dsh-edge-kind`：直线边界为 `outline`，圆角/样条曲线为 `curve`，模型接缝为 `seam`；FreeCAD TechDraw 自身只按线宽区分可见/隐藏线组，不输出这些语义类别。FreeCAD 26.3.0 实测中，圆角 fixture 得到 16 条 `outline` 与 8 条 `curve` path，闭合样条拉伸得到 1 条 `seam` 与 2 条 `curve` path。策略只允许删除非技术类别 `seam`，`outline` 与 `curve` 默认保留。每个受影响视图把原投影与处理后 SVG 分别写入 `figure-sources/<sha>.original.svg` 与 `figure-sources/<sha>.processed.svg`（列入 artifact `supportingEvidence`），按视图报告删除类别与数量；未提供非空策略的构建逐字节不变。未知边类别、标签或非 translate 变换仍 fail loud。
+
 `generateCadSourceImpactReport` 写入 canonical `cad_source_impact` 资源，不改变指针或审批。legacy 反查扫描 `figure-sources/current/*.json`，按 `artifactRef` 读取制品并检查 `PdirDocument.sources`，因此经 `putContentAddressed` 写入而 `index.json` 未登记的制品仍可找到。`ManagedCadSourceImpactReader` 只使用一个显式 `ProjectRef` 及其项目概要与快照，保持同案不同项目隔离。每张受影响图记录旧/预期语义与来源摘要、当前制品身份、失效的 `figure-semantic` 与 `figure-delivery` 范围、`requiresProfessionalReview`，以及提供说明书时的 `SpecLinkFinding` 建议。几何指纹只解释差异，绝不延续审批；即使摘要相同的字节伴随冲突指纹，也要求新的专业决定。
 
 ## 逐视图锚点可见性

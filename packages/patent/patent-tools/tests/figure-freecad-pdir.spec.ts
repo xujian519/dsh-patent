@@ -1245,4 +1245,48 @@ describe('FreeCAD PDIR solve units', () => {
     expect(captured.at(-1)?.autoCenterlines).toBe(false)
     expect(captured.at(-1)?.detectCylinders).toBe(true)
   })
+  it('maps explicit edge kinds and applies seam-only contour policy with original/processed SVG', async () => {
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g fill="none" stroke-width="0.7">',
+      '<path d="M 0 0 L 10 0" stroke-width="0.7" data-dsh-edge-kind="outline"/>',
+      '<path d="M 0 1 L 10 1" stroke-width="0.7" data-dsh-edge-kind="curve"/>',
+      '<path d="M 0 2 L 10 2" stroke-width="0.7" data-dsh-edge-kind="seam"/>',
+      '</g>',
+      '</svg>',
+    ].join('')
+    const manifest = baseManifest()
+    const manifestView = (manifest['views'] as Record<string, unknown>[])[0] as Record<string, unknown>
+    manifestView['pathOwners'] = [0, 0, 0]
+    const port = portOf({ manifest, files: { 'fig1_front.svg': svg } })
+    const pdir = structurePdir()
+    const base = await solveFreeCadProjection(solveInput(pdir, port))
+    expect(base.geometry.elements.filter(element => element.owner.kind === 'component').map(element => element.role))
+      .toEqual(['outline', 'outline', 'edge'])
+    const filtered = await solveFreeCadProjection(solveInput(pdir, port, { edgePolicy: { dropEdgeKinds: ['seam'] } }))
+    expect(filtered.geometry.elements.filter(element => element.owner.kind === 'component')).toHaveLength(2)
+    expect(filtered.projectionSvgs).toHaveLength(1)
+    expect(filtered.projectionSvgs?.[0]?.removed).toEqual([{ kind: 'seam', count: 1 }])
+    expect(filtered.projectionSvgs?.[0]?.originalText).toContain('data-dsh-edge-kind="seam"')
+    expect(filtered.projectionSvgs?.[0]?.processedText).not.toContain('data-dsh-edge-kind="seam"')
+    expect(filtered.projectionSvgs?.[0]?.processedText).toContain('data-dsh-edge-kind="curve"')
+
+    let emptyPolicySent: unknown = 'not-rendered'
+    const empty = await solveFreeCadProjection(solveInput(pdir, portOf({
+      manifest,
+      files: { 'fig1_front.svg': svg },
+      onRender: (spec) => { emptyPolicySent = spec.edgePolicy },
+    }), { edgePolicy: {} }))
+    expect(emptyPolicySent).toBeUndefined()
+    expect(empty.projectionSvgs).toBeUndefined()
+    expect(empty.geometry).toEqual(base.geometry)
+
+    await expect(solveFreeCadProjection(solveInput(pdir, portOf({
+      manifest,
+      files: { 'fig1_front.svg': svg.replace('data-dsh-edge-kind="seam"', 'data-dsh-edge-kind="future"') },
+    })))).rejects.toThrow(/未知 data-dsh-edge-kind/u)
+    await expect(solveFreeCadProjection(solveInput(pdir, port, { edgePolicy: { dropEdgeKinds: ['curve' as never] } })))
+      .rejects.toThrow(/只能删除非技术边类别/u)
+  })
+
 })

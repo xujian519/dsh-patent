@@ -380,17 +380,21 @@ export function evaluateCadAdmission(input: CadAdmissionInput): CadAdmissionRepo
   const integrityFailed = evaluateGeometry(input, config, outcomes, findings, assessmentIssues)
   evaluateMapping(input, outcomes, findings, assessmentIssues)
   const status = aggregateFigureStatus(outcomes, findings)
+  let summary: string
+  if (status === 'passed') {
+    summary = 'CAD 几何准入检查通过'
+  } else if (status === 'failed') {
+    summary = 'CAD 几何准入检查发现阻断项'
+  } else if (status === 'not_assessed') {
+    summary = 'CAD 几何准入尚未完成评估'
+  } else {
+    summary = 'CAD 几何准入不适用'
+  }
   return {
     status,
     findings,
     assessmentIssues,
-    summary: status === 'passed'
-      ? 'CAD 几何准入检查通过'
-      : status === 'failed'
-        ? 'CAD 几何准入检查发现阻断项'
-        : status === 'not_assessed'
-          ? 'CAD 几何准入尚未完成评估'
-          : 'CAD 几何准入不适用',
+    summary,
     purpose: input.purpose,
     rulesVersion: config.rulesVersion,
     outcomes,

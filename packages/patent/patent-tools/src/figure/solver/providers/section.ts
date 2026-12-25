@@ -10,13 +10,23 @@ import type { Annotation } from '@deepseek-ai/dsh-patent-core'
 import type { FigureLayoutProvider } from '../contracts.ts'
 import { FigureSolverError } from '../contracts.ts'
 import { componentIndex, requireComponent } from '../../pdir/shared.ts'
-import type { SectionPayload } from '../../pdir/payload-electrical-mechanical.ts'
+import type { SectionHatch, SectionPayload } from '../../pdir/payload-electrical-mechanical.ts'
 import { layoutSectionDiagram } from '../../primitives/section-layout.ts'
 import type { SectionDiagramInput } from '../../primitives/section-layout.ts'
 import { primaryViewId, toFigureLayout } from './common.ts'
 
 /** 剖视图规范图型 id。 */
 export const SECTION_TYPE_ID = 'mechanical.section'
+
+/** 把剖视载荷 hatch 映射为布局提供方输入。 */
+function layoutHatch(hatch: SectionHatch): NonNullable<SectionDiagramInput['parts'][number]['hatch']> {
+  if (hatch === 'none' || hatch === 'solid') return hatch
+  return {
+    angleDeg: hatch.angleDeg,
+    spacingMm: hatch.spacingMm,
+    direction: hatch.direction,
+  }
+}
 
 /** 按 kind 与文本取尚未配对的标注；标注被删除时不返回。 */
 function takeAnnotation(
@@ -68,13 +78,7 @@ export const SECTION_LAYOUT_PROVIDER: FigureLayoutProvider = {
                 to: segment.to,
               })),
             }),
-          hatch: part.hatch === 'none'
-            ? 'none' as const
-            : {
-              angleDeg: part.hatch.angleDeg,
-              spacingMm: part.hatch.spacingMm,
-              direction: part.hatch.direction,
-            },
+          hatch: layoutHatch(part.hatch),
           ...(part.strokeWidthMm === undefined ? {} : { strokeWidthMm: part.strokeWidthMm }),
         }
       }),

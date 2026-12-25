@@ -727,6 +727,7 @@ export type {
   Geometry,
   GeometryAnchor,
   GeometryFill,
+  GeometryFillRule,
   GeometryLineStyle,
   GeometryOwner,
   GeometryTextAnchor,
@@ -759,29 +760,38 @@ export {
 } from './figure/cad-source.ts'
 export {
   assertCadComponentRegistry,
+  /** @public error, code, and migration field of the imported CAD component registry API; expires 2027-06-30 */
   CadComponentRegistryError,
   createEmptyCadComponentRegistry,
   parseCadComponentRegistryJson,
   serializeCadComponentRegistry,
 } from './figure/cad-component-registry.ts'
 export type {
+  /** @public error, code, and migration field of the imported CAD component registry API; expires 2027-06-30 */
   CadComponentMigration,
   CadComponentRecord,
   CadComponentRegistry,
+  /** @public error, code, and migration field of the imported CAD component registry API; expires 2027-06-30 */
   CadComponentRegistryErrorCode,
   CadComponentStatus,
 } from './figure/cad-component-registry.ts'
 export {
   assertCadBindingTable,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
   CadBindingError,
   parseCadBindingTableJson,
   serializeCadBindingTable,
 } from './figure/cad-binding.ts'
 export type {
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
   CadAnchorRule,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
   CadBindingErrorCode,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
   CadBindingResolution,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
   CadBindingResolutionStatus,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
   CadBindingRole,
   CadBindingRow,
   CadBindingTable,
@@ -798,43 +808,54 @@ export type {
   CadGeometryIdentity,
 } from './figure/cad-source.ts'
 export {
+  /** @public guard, error, and code of the imported CAD state-manifest API; expires 2027-06-30 */
   assertCadStateManifest,
+  /** @public guard, error, and code of the imported CAD state-manifest API; expires 2027-06-30 */
   CadStateError,
   parseCadStateManifestJson,
   serializeCadStateManifest,
 } from './figure/cad-state.ts'
 export type {
+  /** @public guard, error, and code of the imported CAD state-manifest API; expires 2027-06-30 */
   CadStateErrorCode,
   CadStateManifest,
   CadStateType,
 } from './figure/cad-state.ts'
 export {
   assertCadGeometryFact,
+  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
   CadGeometryFactError,
   cadGeometryFactDigest,
   parseCadGeometryFactJson,
+  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
   serializeCadGeometryFact,
 } from './figure/cad-geometry-fact.ts'
 export type {
   CadGeometryFact,
+  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
   CadGeometryFactErrorCode,
   CadGeometryObservation,
 } from './figure/cad-geometry-fact.ts'
 export {
   assertCadClaimConfirmation,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
   CadClaimConfirmationError,
   cadClaimConfirmationDigest,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
   parseCadClaimConfirmationJson,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
   serializeCadClaimConfirmation,
 } from './figure/cad-geometry-confirmation.ts'
 export type {
   CadClaimConclusion,
   CadClaimConfirmation,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
   CadClaimConfirmationErrorCode,
   CadClaimDecision,
 } from './figure/cad-geometry-confirmation.ts'
 export {
   assertCadReviewThread,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
   CadReviewThreadError,
   cadReviewThreadDigest,
   parseCadReviewThreadJson,
@@ -842,14 +863,19 @@ export {
 } from './figure/cad-review-thread.ts'
 export type {
   CadReviewLocationHint,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
   CadReviewMessage,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
   CadReviewMessageRole,
   CadReviewThread,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
   CadReviewThreadErrorCode,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
   CadReviewThreadStatus,
 } from './figure/cad-review-thread.ts'
 export {
   assertCadAdmissionWaiver,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
   CadWaiverError,
   cadAdmissionWaiverDigest,
   cadAdmissionWaiverRef,
@@ -858,8 +884,11 @@ export {
 } from './figure/cad-waiver.ts'
 export type {
   CadAdmissionWaiver,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
   CadAdmissionWaiverEntry,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
   CadAdmissionWaiverTarget,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
   CadWaiverErrorCode,
 } from './figure/cad-waiver.ts'
 
@@ -1089,7 +1118,9 @@ export type {
 } from './figure/status.ts'
 
 // 专利制图工作台的版本化 DTO：只读快照与受限补丁命令。
-export { WORKBENCH_DTO_V1, WORKBENCH_DTO_V2 } from './workbench/version.ts'
+/** @public historical vocabulary retained by the released workbench DTO v2 guide; expires 2027-06-30 */
+export { WORKBENCH_DTO_V1 } from './workbench/version.ts'
+export { WORKBENCH_DTO_V2 } from './workbench/version.ts'
 export type {
   /** @public published workbench DTO version contract; expires 2027-06-30 */
   WorkbenchDtoVersion,

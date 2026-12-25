@@ -55,6 +55,7 @@ STROKE_WIDTH = float(PARAMS["strokeWidth"])
 THIN_STROKE_WIDTH = float(PARAMS.get("thinStrokeWidth", PARAMS["strokeWidth"]))
 EDGE_SAMPLES = int(PARAMS["edgeSamples"])
 DETECT_CYLINDERS = bool(PARAMS.get("detectCylinders", False))
+EDGE_POLICY = PARAMS.get("edgePolicy", None)
 CYLINDER_DETECTION_VERSION = 2
 CYLINDER_FULL_AREA_TOLERANCE = 1e-3
 CYLINDER_AXIS_VIEW_PARALLEL = 0.999
@@ -859,6 +860,85 @@ def projected_part_segments(shape, view, center_x, center_y):
     return segments
 
 
+def _edge_kind(edge, shape):
+    """按模型边几何归类：seam 为接缝，curve 为圆/样条/其他曲线，其余为直线轮廓。"""
+    try:
+        for face in shape.Faces:
+            try:
+                if any(candidate.isSame(edge) for candidate in face.Edges) and edge.isSeam(face):
+                    return "seam"
+            except Exception:
+                continue
+    except Exception:
+        pass
+    try:
+        if edge.Curve.TypeId != "Part::GeomLine":
+            return "curve"
+    except Exception:
+        pass
+    return "outline"
+
+
+def projected_part_edge_segments(shape, view, center_x, center_y):
+    """带模型边类别的投影采样段，用于给 HLR 片段路径标注实测类别。"""
+    segments = []
+    for edge in shape.Edges:
+        kind = _edge_kind(edge, shape)
+        points = []
+        try:
+            samples = edge.discretize(Number=EDGE_SAMPLES)
+        except Exception:
+            continue
+        for point in samples:
+            projected = view.projectPoint(point)
+            points.append((projected.x - center_x, -(projected.y - center_y)))
+        for index in range(len(points) - 1):
+            first = points[index]
+            second = points[index + 1]
+            segments.append((first[0], first[1], second[0], second[1], kind))
+    return segments
+
+
+def annotate_edge_kinds(fragment, shapes, view, center):
+    """给每个 path 写入模型边类别；只在显式轮廓策略开启时调用。"""
+    segments_by_part = [
+        projected_part_edge_segments(shape, view, center[0], center[1]) for shape in shapes
+    ]
+    path_pattern = re.compile(r"<path\b[^>]*?/>")
+
+    def replace(match):
+        tag = match.group(0)
+        if "data-dsh-edge-kind=" in tag:
+            return tag
+        d_match = re.search(r'\bd\s*=\s*"([^"]*)"', tag)
+        if d_match is None:
+            return tag
+        points = path_points(d_match.group(1))
+        if not points:
+            return tag
+        sample = points if len(points) <= 12 else [
+            points[int(index * (len(points) - 1) / 11)] for index in range(12)
+        ]
+        best_kind = "outline"
+        best_distance = float("inf")
+        for segments in segments_by_part:
+            for px, py in sample:
+                for ax, ay, bx, by, kind in segments:
+                    distance = point_segment_distance(px, py, (ax, ay, bx, by))
+                    if distance < best_distance:
+                        best_distance = distance
+                        best_kind = kind
+                    if best_distance <= 0.05:
+                        break
+                if best_distance <= 0.05:
+                    break
+        if best_distance > EDGE_OWNER_TOLERANCE:
+            best_kind = "outline"
+        return re.sub(r"\s*/>$", ' data-dsh-edge-kind="%s"/>' % best_kind, tag)
+
+    return path_pattern.sub(replace, fragment)
+
+
 def attribute_path_owners(fragment, shapes, view, center):
     """
     把合并 HLR 片段的每个 `<path>` 归属到投影它的零件。
@@ -1045,6 +1125,11 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
         project_point, (min_x, max_x, min_y, max_y), rects, view_name, shapes, True
     )
     apply_anchor_visibility(anchors, shapes, view_name, True)
+    if EDGE_POLICY is not None:
+        for part_index, fragment in enumerate(fragments):
+            fragments[part_index] = annotate_edge_kinds(
+                fragment, [shapes[part_index]], views[part_index], centers[part_index]
+            )
     path_owners = []
     for part_index, fragment in enumerate(fragments):
         path_owners.extend([part_index] * len(PATH_OPEN_TAG.findall(fragment)))
@@ -1511,6 +1596,8 @@ def build_view_svg(view, shapes, view_name):
     )
     apply_anchor_visibility(anchors, shapes, view_name, False)
     path_owners = attribute_path_owners(fragment, shapes, view, center)
+    if EDGE_POLICY is not None:
+        fragment = annotate_edge_kinds(fragment, shapes, view, center)
     marker_svg, marker_extent = detail_marking_fragments(view, center, view_name)
     if marker_extent is not None:
         extent = (

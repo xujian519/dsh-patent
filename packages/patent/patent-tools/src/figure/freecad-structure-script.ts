@@ -36,6 +36,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_TERMINAL_METRICS } from './drawing-style.ts'
 import { MECHANICAL_TERMINAL_RULE } from './drawing-type.ts'
+import type { StructureEdgePolicy } from './structure-edge-policy.ts'
 
 /** 支持的标准投影视图（顺序无关；每个视图映射一组 TechDraw Direction/XDirection）。 */
 export const STRUCTURE_VIEWS = ['iso', 'front', 'rear', 'top', 'bottom', 'left', 'right'] as const
@@ -136,6 +137,8 @@ export type StructureScriptParams = {
   detectCylinders?: boolean | undefined
   /** 解析后的自动中心线开关；首版由 TS 后处理决定画线，脚本只接收留作后续扩展。 */
   autoCenterlines?: boolean | undefined
+  /** 显式轮廓策略；提供时脚本按模型边几何写入 data-dsh-edge-kind，TS 再按策略过滤。 */
+  edgePolicy?: StructureEdgePolicy | undefined
 }
 
 /** 单个视图的 [Direction(x,y,z), XDirection(x,y,z)] 朝向对。 */
@@ -255,6 +258,7 @@ type ScriptPayload = {
   edgeSamples: number
   detectCylinders: boolean
   autoCenterlines: boolean
+  edgePolicy?: StructureEdgePolicy
   terminal: {
     style: 'none' | 'dot' | 'arrow'
     dotDiameterMm: number
@@ -359,6 +363,7 @@ export function buildStructureScript(params: StructureScriptParams): string {
     edgeSamples: STRUCTURE_EDGE_SAMPLES,
     detectCylinders: params.detectCylinders === true,
     autoCenterlines: params.autoCenterlines === true,
+    ...(params.edgePolicy === undefined ? {} : { edgePolicy: params.edgePolicy }),
     terminal: {
       // 结构线稿是三维投影，没有材料区域；只有图型的 default 规则适用。
       style: MECHANICAL_TERMINAL_RULE.default,

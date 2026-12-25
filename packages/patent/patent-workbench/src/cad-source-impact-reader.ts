@@ -14,7 +14,7 @@ import type { ProjectRef } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type {
   CadSourceImpactCurrentArtifact,
   CadSourceImpactReader,
-} from '@deepseek-ai/dsh-patent-tools/figure'
+} from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import type { ManagedWorkbenchProjectReader } from './project-workbench-reader.ts'
 
 type ProjectImpactReads = Pick<

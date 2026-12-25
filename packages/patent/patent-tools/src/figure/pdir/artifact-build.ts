@@ -58,9 +58,11 @@ import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { solveFreeCadProjection } from '../freecad-pdir.ts'
+import type { StructureProjectionSvg } from '../freecad-pdir.ts'
+import type { StructureEdgePolicy } from '../structure-edge-policy.ts'
 import type { StructureRenderPort } from '../freecad-renderer.ts'
 import type { StructureAnchorCandidate } from '../freecad-structure-script.ts'
-import { resolveCadSourceProjection, resolveProjectionModelSources } from './projection-sources.ts'
+import { resolveCadSourceProjection, resolveProjectionModelSources, type ProjectionModelSources } from './projection-sources.ts'
 import { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
 import type { CadJsonSourceRef, VerifiedCadSource } from './cad-source-store.ts'
 import {
@@ -333,11 +335,20 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       { tool: 'build_pdir_figure_artifact' },
     )
   }
-  const withSources = input.verifiedCadSource === undefined
-    ? mergeModelSources(supplied.pdir, input.modelSources)
-    : input.verifiedCadState === undefined
-      ? mergeCadSourceIntoPdir(supplied.pdir, figureId, input.verifiedCadSource, input.additionalSources)
-      : mergeCadStateIntoPdir(supplied.pdir, figureId, input.verifiedCadSource, input.verifiedCadState, input.additionalSources)
+  let withSources: PdirSemantic
+  if (input.verifiedCadSource === undefined) {
+    withSources = mergeModelSources(supplied.pdir, input.modelSources)
+  } else if (input.verifiedCadState === undefined) {
+    withSources = mergeCadSourceIntoPdir(supplied.pdir, figureId, input.verifiedCadSource, input.additionalSources)
+  } else {
+    withSources = mergeCadStateIntoPdir(
+      supplied.pdir,
+      figureId,
+      input.verifiedCadSource,
+      input.verifiedCadState,
+      input.additionalSources,
+    )
+  }
   if (input.verifiedCadState !== undefined) {
     resolveCadStateProjection(
       input.verifiedCadState,
@@ -354,11 +365,17 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     )
   }
   const bundleRef = input.verifiedCadSource?.bundleRef
-  const cadSourceRef: CadJsonSourceRef | undefined = bundleRef === undefined
-    ? undefined
-    : bundleRef.mediaType === 'application/json'
-      ? { ref: bundleRef.ref, sha256: bundleRef.sha256, mediaType: 'application/json' }
-      : (() => { throw new PatentToolError('invalid_tool_input', 'CAD 来源清单引用必须是 application/json', { tool: 'build_pdir_figure_artifact' }) })()
+  let cadSourceRef: CadJsonSourceRef | undefined
+  if (bundleRef !== undefined) {
+    if (bundleRef.mediaType !== 'application/json') {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        'CAD 来源清单引用必须是 application/json',
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
+    cadSourceRef = { ref: bundleRef.ref, sha256: bundleRef.sha256, mediaType: 'application/json' }
+  }
   return {
     pdir: withSources,
     figureId,
@@ -489,6 +506,8 @@ export type BuildPdirFigureArtifactInput = PreparePdirFigureInput & {
   readonly cwd?: string
   /** 调用方取消信号；传给 FreeCAD 投影。 */
   readonly signal?: AbortSignal
+  /** 结构线稿轮廓策略；缺省保持旧 SVG 与几何逐字节不变。 */
+  readonly structureEdgePolicy?: StructureEdgePolicy
   /** 制品存储；缺省不设根。生产调用点应传入绑定案卷根的受限实例。 */
   readonly store?: ArtifactStore
 }
@@ -521,6 +540,13 @@ export type BuiltPdirFigureArtifact = {
   readonly cadStateRef?: CadJsonSourceRef
   /** 作者选择的派生状态类别；未绑定状态时省略。 */
   readonly cadStateType?: CadStateType
+  /** 轮廓策略开启时的逐视图原投影/处理后 SVG CAS 引用与删除报告。 */
+  readonly projectionSvgs?: readonly {
+    readonly viewName: string
+    readonly originalRef: SourceContentRef
+    readonly processedRef: SourceContentRef
+    readonly removed: readonly { readonly kind: string; readonly count: number }[]
+  }[]
 }
 
 /** 构建侧的只读/写入工具标识。 */
@@ -552,24 +578,40 @@ export async function buildPdirFigureArtifact(
   const projectionFigureInput = input.verifiedCadState === undefined
     ? input.figureInput
     : bindCadStateFigureInput(input.figureInput, input.verifiedCadState)
-  const projectionSources = isProjectionDrawingType(canonicalTypeId(input.typeId))
-    ? input.verifiedCadState !== undefined
-      ? resolveCadStateProjection(
+  let projectionSources: ProjectionModelSources
+  if (isProjectionDrawingType(canonicalTypeId(input.typeId))) {
+    if (input.verifiedCadState !== undefined) {
+      projectionSources = resolveCadStateProjection(
         input.verifiedCadState,
         projectionFigureInput,
         BUILD_TOOL,
         input.resolvedModelPaths,
       )
-      : input.verifiedCadSource === undefined
-        ? await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
-        : resolveCadSourceProjection(input.verifiedCadSource, input.figureInput, BUILD_TOOL, input.resolvedModelPaths)
-    : { resolvedPaths: [], sources: [] }
+    } else if (input.verifiedCadSource === undefined) {
+      projectionSources = await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
+    } else {
+      projectionSources = resolveCadSourceProjection(input.verifiedCadSource, input.figureInput, BUILD_TOOL, input.resolvedModelPaths)
+    }
+  } else {
+    projectionSources = { resolvedPaths: [], sources: [] }
+  }
+  let projectionSourceFields: {
+    readonly modelSources?: readonly SourceContentRef[]
+    readonly verifiedCadSource?: VerifiedCadSource
+    readonly resolvedModelPaths?: readonly string[]
+  } = {}
+  if (input.verifiedCadSource !== undefined) {
+    projectionSourceFields = {
+      verifiedCadSource: input.verifiedCadSource,
+      resolvedModelPaths: projectionSources.resolvedPaths,
+    }
+  } else if (projectionSources.sources.length > 0) {
+    projectionSourceFields = { modelSources: projectionSources.sources }
+  }
   const prepared = preparePdirFigure({
     ...input,
     figureInput: projectionFigureInput,
-    ...(input.verifiedCadSource !== undefined
-      ? { resolvedModelPaths: projectionSources.resolvedPaths }
-      : projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
+    ...projectionSourceFields,
   })
   const pointerPath = currentPointerPath(input.caseDir, input.figureNumber, panelSuffix)
   const basePointer = await readCurrentPointer(pointerPath, input.caseId, prepared.figureId)
@@ -614,7 +656,11 @@ export async function buildPdirFigureArtifact(
     await mkdir(input.outputDir, { recursive: true })
     freecadDir = await mkdtemp(join(input.outputDir, '.freecad-solve-'))
   }
-  let solved: { readonly geometry: PdirGeometry; readonly warnings: readonly string[] }
+  let solved: {
+    readonly geometry: PdirGeometry
+    readonly warnings: readonly string[]
+    readonly projectionSvgs?: readonly StructureProjectionSvg[]
+  }
   try {
     solved = await solvePdirGeometry(
       approvedPdir,
@@ -630,6 +676,9 @@ export async function buildPdirFigureArtifact(
         ...(input.anchorCandidatesByCallout === undefined
           ? {}
           : { anchorCandidatesByCallout: input.anchorCandidatesByCallout }),
+        ...(input.structureEdgePolicy === undefined
+          ? {}
+          : { structureEdgePolicy: input.structureEdgePolicy }),
       },
     )
   } finally {
@@ -637,7 +686,7 @@ export async function buildPdirFigureArtifact(
       await rm(freecadDir, { recursive: true, force: true })
     }
   }
-  const { geometry, warnings: solverWarnings } = solved
+  const { geometry, warnings: solverWarnings, projectionSvgs } = solved
 
   const svgText = renderPdirGeometry(geometry, figure, effectiveStyle.style)
   const svgSha256 = sha256Hex(svgText)
@@ -655,6 +704,7 @@ export async function buildPdirFigureArtifact(
     geometrySha256,
     svgText,
     svgSha256,
+    ...(projectionSvgs === undefined ? {} : { projectionSvgs }),
   })
   try {
     const engine: DrawingArtifactEngine = {
@@ -676,6 +726,7 @@ export async function buildPdirFigureArtifact(
     const supportingEvidence: SourceContentRef[] = [
       { ref: sources.inputRef, sha256: sources.inputSha256, mediaType: 'application/json' },
       { ref: sources.svgRef, sha256: svgSha256, mediaType: 'image/svg+xml' },
+      ...sources.projectionSvgRefs,
     ]
     const buildInput: DrawingArtifactV2BuildInput = {
       pdir: approvedPdir,
@@ -747,6 +798,7 @@ export async function buildPdirFigureArtifact(
       ...(prepared.cadSourceRef === undefined ? {} : { cadSourceRef: prepared.cadSourceRef }),
       ...(prepared.cadStateRef === undefined ? {} : { cadStateRef: prepared.cadStateRef }),
       ...(prepared.cadStateType === undefined ? {} : { cadStateType: prepared.cadStateType }),
+      ...(sources.projectionSvgs.length === 0 ? {} : { projectionSvgs: sources.projectionSvgs }),
     }
   } finally {
     await rm(sources.stagedSvgPath, { force: true })
@@ -790,6 +842,13 @@ type PersistedFigureSources = {
   readonly svgPath: string
   readonly stagedSvgPath: string
   readonly specificationPointer: FigureSourcePointerRef
+  readonly projectionSvgRefs: readonly SourceContentRef[]
+  readonly projectionSvgs: readonly {
+    readonly viewName: string
+    readonly originalRef: SourceContentRef
+    readonly processedRef: SourceContentRef
+    readonly removed: readonly { readonly kind: string; readonly count: number }[]
+  }[]
 }
 
 /**
@@ -805,6 +864,7 @@ async function persistFigureSources(args: {
   readonly geometrySha256: string
   readonly svgText: string
   readonly svgSha256: string
+  readonly projectionSvgs?: readonly StructureProjectionSvg[]
 }): Promise<PersistedFigureSources> {
   const { input, panelSuffix } = args
   const inputText = canonicalJson({
@@ -821,6 +881,20 @@ async function persistFigureSources(args: {
   const svgSourcePath = confinedPath(svgRef, input.caseDir, 'SVG 来源')
   const svgPath = confinedPath(`${input.filename}.pdir.svg`, input.outputDir, '交付文件名')
   const specPath = confinedPath(args.specification.sourceRef, input.caseDir, '说明书来源')
+  const projectionSvgRefs: SourceContentRef[] = []
+  const projectionSvgs: NonNullable<BuiltPdirFigureArtifact['projectionSvgs']>[number][] = []
+  for (const projection of args.projectionSvgs ?? []) {
+    const originalSha256 = sha256Hex(projection.originalText)
+    const processedSha256 = sha256Hex(projection.processedText)
+    const originalRefName = `figure-sources/${originalSha256}.original.svg`
+    const processedRefName = `figure-sources/${processedSha256}.processed.svg`
+    await writeImmutableSource(confinedPath(originalRefName, input.caseDir, '原投影 SVG 来源'), projection.originalText, originalSha256, '原投影 SVG 来源')
+    await writeImmutableSource(confinedPath(processedRefName, input.caseDir, '处理后 SVG 来源'), projection.processedText, processedSha256, '处理后 SVG 来源')
+    const originalRef: SourceContentRef = { ref: originalRefName, sha256: originalSha256, mediaType: 'image/svg+xml' }
+    const processedRef: SourceContentRef = { ref: processedRefName, sha256: processedSha256, mediaType: 'image/svg+xml' }
+    projectionSvgRefs.push(originalRef, processedRef)
+    projectionSvgs.push({ viewName: projection.viewName, originalRef, processedRef, removed: projection.removed })
+  }
   await Promise.all([
     writeImmutableSource(inputPath, inputText, inputSha256, '输入来源'),
     writeImmutableSource(geometryPath, args.geometryText, args.geometrySha256, '几何来源'),
@@ -842,6 +916,8 @@ async function persistFigureSources(args: {
     svgPath,
     stagedSvgPath,
     specificationPointer,
+    projectionSvgRefs,
+    projectionSvgs,
   }
 }
 
@@ -919,6 +995,8 @@ type SolvePdirOptions = {
   readonly signal?: AbortSignal
   /** 仅来源绑定路径传入的逐 callout 候选。 */
   readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
+  /** 结构线稿轮廓策略。 */
+  readonly structureEdgePolicy?: StructureEdgePolicy
 }
 
 /**
@@ -935,7 +1013,11 @@ async function solvePdirGeometry(
   figureId: FigureId,
   solver: PdirSolver,
   options: SolvePdirOptions,
-): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
+): Promise<{
+  readonly geometry: PdirGeometry
+  readonly warnings: readonly string[]
+  readonly projectionSvgs?: readonly StructureProjectionSvg[]
+}> {
   try {
     if (solver.kind === 'builtin') {
       const solved = solveFigure(pdir, figureId, solver.provider, options.style)
@@ -956,8 +1038,15 @@ async function solvePdirGeometry(
         ...(options.anchorCandidatesByCallout === undefined
           ? {}
           : { anchorCandidatesByCallout: options.anchorCandidatesByCallout }),
+        ...(options.structureEdgePolicy === undefined
+          ? {}
+          : { edgePolicy: options.structureEdgePolicy }),
       })
-      return { geometry: solved.geometry, warnings: solved.warnings }
+      return {
+        geometry: solved.geometry,
+        warnings: solved.warnings,
+        ...(solved.projectionSvgs === undefined ? {} : { projectionSvgs: solved.projectionSvgs }),
+      }
     }
     const geometry = await solveGraphvizFigure(
       pdir,

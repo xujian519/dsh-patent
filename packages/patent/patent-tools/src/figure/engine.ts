@@ -115,6 +115,19 @@ export {
   STRUCTURE_MANIFEST_FILENAME,
 } from './freecad-structure-script.ts'
 export type { StructureViewName, StructureCallout, StructureScriptParams } from './freecad-structure-script.ts'
+export {
+  applyStructureEdgePolicy,
+  normalizeStructureEdgePolicy,
+  STRUCTURE_EDGE_KINDS,
+  STRUCTURE_NON_TECHNICAL_EDGE_KINDS,
+  StructureEdgePolicyError,
+} from './structure-edge-policy.ts'
+export type {
+  StructureEdgeKind,
+  StructureEdgePolicy,
+  StructureEdgePolicyResult,
+  StructureNonTechnicalEdgeKind,
+} from './structure-edge-policy.ts'
 export { figureIndexStore, FIGURE_INDEX_VERSION, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './index-store.ts'
 export type { FigureIndexEntry, LoadFigureIndexResult } from './index-store.ts'
 export { findDot, probeGraphviz, renderWithGraphviz, sanitizeDotFilename, graphvizInstallMessage, DOT_CANDIDATES } from './graphviz-renderer.ts'

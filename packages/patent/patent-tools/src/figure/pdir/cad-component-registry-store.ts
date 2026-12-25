@@ -182,15 +182,18 @@ export async function registerCadComponents(
 ): Promise<RegisterCadComponentsResult> {
   const pointerPath = cadPointerPath(caseDir, request.scope, 'cad_component_registry')
   const currentPointer = await readCadResourcePointer(pointerPath, 'cad_component_registry', request.scope)
-  const base = request.baseRegistryRef === undefined
-    ? currentPointer === undefined
-      ? { registry: createEmptyCadComponentRegistry(request.scope), ref: undefined }
-      : await loadCadComponentRegistry(caseDir, request.scope, {
-        ref: currentPointer.ref,
-        sha256: currentPointer.sha256,
-        mediaType: 'application/json',
-      })
-    : await loadCadComponentRegistry(caseDir, request.scope, request.baseRegistryRef)
+  let base: { readonly registry: CadComponentRegistry; readonly ref?: CadJsonSourceRef }
+  if (request.baseRegistryRef !== undefined) {
+    base = await loadCadComponentRegistry(caseDir, request.scope, request.baseRegistryRef)
+  } else if (currentPointer === undefined) {
+    base = { registry: createEmptyCadComponentRegistry(request.scope) }
+  } else {
+    base = await loadCadComponentRegistry(caseDir, request.scope, {
+      ref: currentPointer.ref,
+      sha256: currentPointer.sha256,
+      mediaType: 'application/json',
+    })
+  }
 
   const components: CadComponentRecord[] = base.registry.components.map(component => ({
     componentId: component.componentId,

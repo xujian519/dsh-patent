@@ -49,6 +49,7 @@ import {
 import {
   resolveCadSourceProjection,
   resolveProjectionModelSources,
+  type ProjectionModelSources,
 } from '../figure/pdir/projection-sources.ts'
 import {
   loadLegacyVerifiedCadSource,
@@ -283,17 +284,21 @@ function admissionSummary(report: CadAdmissionReport): NonNullable<BuildPdirFigu
     status: report.status,
     rulesVersion: report.rulesVersion,
     summary: report.summary,
-    findings: report.findings.map(finding => ({
-      check: finding.check,
-      severity: finding.severity,
-      message: finding.message,
-      ...(finding.modelSha256 === undefined ? {} : { modelSha256: finding.modelSha256 }),
-      ...(finding.waived === true ? {
+    findings: report.findings.map((finding) => {
+      const base = {
+        check: finding.check,
+        severity: finding.severity,
+        message: finding.message,
+        ...(finding.modelSha256 === undefined ? {} : { modelSha256: finding.modelSha256 }),
+      }
+      if (finding.waived !== true) return base
+      return {
+        ...base,
         waived: true as const,
         ...(finding.waiverRef === undefined ? {} : { waiverRef: finding.waiverRef }),
         ...(finding.waiverReceiptRef === undefined ? {} : { waiverReceiptRef: finding.waiverReceiptRef }),
-      } : {}),
-    })),
+      }
+    }),
     assessmentIssues: report.assessmentIssues.map(issue => ({
       code: issue.code,
       check: issue.check,
@@ -1062,13 +1067,18 @@ export function createBuildPdirFigureArtifactTool(
       const figureNumber = figureNumberFromInput(resolvedFigureInput)
       const panelSuffix = panelSuffixFromInput(resolvedFigureInput)
       const capabilities = capabilitiesFor(typeId, deps)
-      const projectionSources = isProjectionDrawingType(typeId)
-        ? loadedState !== undefined
-          ? resolveCadStateProjection(loadedState, resolvedFigureInput, 'build_pdir_figure_artifact')
-          : verifiedCadSource === undefined
-            ? await resolveProjectionModelSources(resolvedFigureInput, cwd, 'build_pdir_figure_artifact')
-            : resolveCadSourceProjection(verifiedCadSource, resolvedFigureInput, 'build_pdir_figure_artifact')
-        : { resolvedPaths: [], sources: [] }
+      let projectionSources: ProjectionModelSources
+      if (isProjectionDrawingType(typeId)) {
+        if (loadedState !== undefined) {
+          projectionSources = resolveCadStateProjection(loadedState, resolvedFigureInput, 'build_pdir_figure_artifact')
+        } else if (verifiedCadSource === undefined) {
+          projectionSources = await resolveProjectionModelSources(resolvedFigureInput, cwd, 'build_pdir_figure_artifact')
+        } else {
+          projectionSources = resolveCadSourceProjection(verifiedCadSource, resolvedFigureInput, 'build_pdir_figure_artifact')
+        }
+      } else {
+        projectionSources = { resolvedPaths: [], sources: [] }
+      }
       const specification = await readSpecification(args.specification, cwd)
       const caseStyleFile = args.case_style_file === undefined
         ? undefined
@@ -1077,6 +1087,19 @@ export function createBuildPdirFigureArtifactTool(
           message,
           { tool: 'build_pdir_figure_artifact' },
         ))
+      let projectionSourceFields: {
+        readonly modelSources?: readonly SourceContentRef[]
+        readonly verifiedCadSource?: VerifiedCadSource
+        readonly resolvedModelPaths?: readonly string[]
+      } = {}
+      if (verifiedCadSource !== undefined) {
+        projectionSourceFields = {
+          verifiedCadSource,
+          resolvedModelPaths: projectionSources.resolvedPaths,
+        }
+      } else if (projectionSources.sources.length > 0) {
+        projectionSourceFields = { modelSources: projectionSources.sources }
+      }
       const prepared = preparePdirFigure({
         caseId: args.case_id as CaseId,
         figureNumber,
@@ -1085,9 +1108,7 @@ export function createBuildPdirFigureArtifactTool(
         typeId,
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         ...(specification === undefined ? {} : { specification }),
-        ...(verifiedCadSource === undefined
-          ? projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }
-          : { verifiedCadSource, resolvedModelPaths: projectionSources.resolvedPaths }),
+        ...projectionSourceFields,
         ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
         ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
         ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
@@ -1096,9 +1117,9 @@ export function createBuildPdirFigureArtifactTool(
       })
       const missingEvidence = prepared.missing.map(item => item.label)
       const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
-      const cadBindingCheck = loadedResolution === undefined
-        ? undefined
-        : checkCadBindings({
+      let cadBindingCheck: ReturnType<typeof checkCadBindings> | undefined
+      if (loadedResolution !== undefined) {
+        cadBindingCheck = checkCadBindings({
           figureNumber,
           ...(loadedBinding === undefined ? {} : { table: loadedBinding.table }),
           resolution: loadedResolution.resolution,
@@ -1110,6 +1131,7 @@ export function createBuildPdirFigureArtifactTool(
           requiredComponentIds: prepared.pdir.figures
             .find(figure => figure.id === prepared.figureId)?.components.map(String) ?? [],
         })
+      }
       const cadBindingIssues = cadBindingCheck?.findings.map(item =>
         `CAD 映射核对（${item.check}/${item.severity}）：${item.message}`) ?? []
       const blockingCadBindings = cadBindingCheck?.findings.filter(item => item.severity === 'blocking') ?? []

@@ -254,29 +254,31 @@ M5 实现证据（2026-12-24）：核心与存储定向测试 `10 passed`（cano
 
 #### T30 `typeRef` 历史版本解析（若执行 `T30`）
 
-- [ ] **C30-1** `[单测]` 在 `T30` 改造前保存的 `mechanical.structure`、`mechanical.assembly`、`mechanical.section` v1 `typeRef` 制品 fixture，在新 schema/插件版本注册后仍通过 `assertDrawingArtifact` 和 `assertDrawingArtifactV2`。
-- [ ] **C30-2** `[单测]` 篡改校验仍有效：修改旧制品 `pdir` 载荷字段或伪造 `typeRef.digest`/`version` 时仍抛 `FigureArtifactError`（历史兼容不变成不校验）。
+- [x] **C30-1** `[单测]` 在 `T30` 改造前保存的 `mechanical.structure`、`mechanical.assembly`、`mechanical.section` v1 `typeRef` 制品 fixture，在新 schema/插件版本注册后仍通过 `assertDrawingArtifact` 和 `assertDrawingArtifactV2`。
+- [x] **C30-2** `[单测]` 篡改校验仍有效：修改旧制品 `pdir` 载荷字段或伪造 `typeRef.digest`/`version` 时仍抛 `FigureArtifactError`（历史兼容不变成不校验）。
 
 #### T31 可见边类别与轮廓策略（关联 `T31`）
 
-- [ ] **C31-1** `[单测]` 无策略参数时 `parseViewSvg` / `toGeometryElement` 输出与基线一致（仍按线宽区分 `outline`/`edge`）；带显式边类别属性的 SVG 映射到预期角色，非白名单 SVG 标签/非 `translate` transform 仍 fail loud。
-- [ ] **C31-2** `[需 FreeCAD]` 真实含圆角/样条零件测试：FreeCAD 输出能区分的类别已验证，默认策略不删除技术边界；开启明确列出的非技术边删除策略后，原投影 SVG 与处理后 SVG 均已存 CAS（两份 `SourceContentRef` 可读回），按视图报告准确列出删除的边类别与数量。
+- [x] **C31-1** `[单测]` 无策略参数时 `parseViewSvg` / `toGeometryElement` 输出与基线一致（仍按线宽区分 `outline`/`edge`）；带显式边类别属性的 SVG 映射到预期角色，非白名单 SVG 标签/非 `translate` transform 仍 fail loud。
+- [x] **C31-2** `[需 FreeCAD]` 真实含圆角/样条零件测试：FreeCAD 输出能区分的类别已验证，默认策略不删除技术边界；开启明确列出的非技术边删除策略后，原投影 SVG 与处理后 SVG 均已存 CAS（两份 `SourceContentRef` 可读回），按视图报告准确列出删除的边类别与数量。
 
 #### T32 剖视涂黑（关联 `T32`）
 
-- [ ] **C32-1** `[单测]` 剖视 schema/roundtrip 测试通过（若改 `SECTION_HATCH_SCHEMA`，`T30` 已完成且 `C30-1`/`C30-2` 勾选）；未开启涂黑的旧剖视图 payload、SVG 与基线逐字节一致。
-- [ ] **C32-2** `[单测]` **孔洞不被填死**：带圆孔的涂黑零件经 `renderPdirGeometry` 生成 SVG 后，用点包含/几何采样或明确 `fill-rule` 断言证明圆孔中心不被实心覆盖（不能只是 `fill="black"` 把整个外多边形涂死）。
-- [ ] **C32-3** `[单测]` 复核联动：引线文字或数字落在涂黑实心区域上时，现有渲染检查产生对应遮挡/压盖 finding；`fill: 'solid'` 实心区域遮挡逻辑正常触发而非被跳过。
+- [x] **C32-1** `[单测]` 剖视 schema/roundtrip 测试通过（若改 `SECTION_HATCH_SCHEMA`，`T30` 已完成且 `C30-1`/`C30-2` 勾选）；未开启涂黑的旧剖视图 payload、SVG 与基线逐字节一致。
+- [x] **C32-2** `[单测]` **孔洞不被填死**：带圆孔的涂黑零件经 `renderPdirGeometry` 生成 SVG 后，用点包含/几何采样或明确 `fill-rule` 断言证明圆孔中心不被实心覆盖（不能只是 `fill="black"` 把整个外多边形涂死）。
+- [x] **C32-3** `[单测]` 复核联动：引线文字或数字落在涂黑实心区域上时，现有渲染检查产生对应遮挡/压盖 finding；`fill: 'solid'` 实心区域遮挡逻辑正常触发而非被跳过。
 
 #### T33 目录、技能引用与双语文档同步（关联 `T33`）
 
-- [ ] **C33-1** `[命令]` 按本次触及面运行工具/配置/Cordis 生成器并审查 diff，随后对应 `verify-tool-catalog`、`verify-config-catalog`、`verify-cordis-*` 均退出 0。
-- [ ] **C33-2** `[命令]` `verify-patent-core-exports`、`verify-export-jsdoc`、`verify-repository-references` 与 `test:docs` 退出 0；受影响中英 README、子系统文档和技能引用已同步，生成文档未手改。
+- [x] **C33-1** `[命令]` 按本次触及面运行工具/配置/Cordis 生成器并审查 diff，随后对应 `verify-tool-catalog`、`verify-config-catalog`、`verify-cordis-*` 均退出 0。
+- [x] **C33-2** `[命令]` `verify-patent-core-exports`、`verify-export-jsdoc`、`verify-repository-references` 与 `test:docs` 退出 0；受影响中英 README、子系统文档和技能引用已同步，生成文档未手改。
 
 #### T34 升级指南与推送前检查（关联 `T34`）
 
-- [ ] **C34-1** `[命令]` 若默认门禁、默认图面行为或公开 API 有外部可感知变化，升级指南存在且 `verify-upgrade-guides` 退出 0；回退配置和受影响调用写清。
-- [ ] **C34-2** `[命令]` 按实际改动面完成 `build:artifacts`、目标测试与相关门禁、`build:check`、`typecheck`、`lint`、`verify-persistence-changes`、必要快照及 `git diff --check`；所有执行结果与未本机执行项的 CI 证据记入证据模板。
+- [x] **C34-1** `[命令]` 若默认门禁、默认图面行为或公开 API 有外部可感知变化，升级指南存在且 `verify-upgrade-guides` 退出 0；回退配置和受影响调用写清。
+- [x] **C34-2** `[命令]` 按实际改动面完成 `build:artifacts`、目标测试与相关门禁、`build:check`、`typecheck`、`lint`、`verify-persistence-changes`、必要快照及 `git diff --check`；所有执行结果与未本机执行项的 CI 证据记入证据模板。
+
+M6 实现证据（2026-12-25）：`figure-artifact-v2.spec.ts` 通过升级前保存的 `mechanical.structure`、`mechanical.assembly`、`mechanical.section` v1 `typeRef` fixture，经 `assertDrawingArtifact` 与 `assertDrawingArtifactV2` 均可读，篡改 payload、摘要或版本仍抛 `FigureArtifactError`；旧 `typeRef` digest 保持不变。全部附图测试 `138 passed / 2 skipped`（`2775 passed / 6 skipped`），其中真实 FreeCAD 9 项在本机 FreeCAD 26.3.0 通过：无策略及显式空策略保持原几何且不写边标注；圆角 fixture 实测得到 `outline` 与 `curve` 并全部保留；闭合样条 fixture 删除 `seam` 后，原投影/处理后 SVG 两份 CAS 引用均可读回，分解装配视图同样产出两类引用。剖视 `solid` 用例验证 schema/roundtrip、`fill-rule="evenodd"` 孔心不填充、材料区填充与文字落涂黑区域的 `text-clearance` finding；既有 `figure-baseline` 用例继续验证旧剖视 SVG 逐字节不变。目录生成器更新 Cordis API 的 `GeometryFillRule` 签名，工具/配置目录无漂移；`verify-tool-catalog`、`verify-config-catalog`、`verify-cordis-catalog`、`verify-cordis-api`、`verify-patent-core-exports`、`verify-export-jsdoc`、`verify-patent-figure-renderers`、`verify-typed-errors`、`verify-no-unknown-casts`、`verify-no-nested-ternary`、`verify-empty-catch`、`verify-concrete-terms`、`verify-package-dependencies`、`verify-persistence-changes`、`verify-upgrade-guides` 与 `test:docs`（31/31）均退出 0。`typecheck` 5/5、`lint`、`build` 11/11 与 `git diff --check` 通过；`duplication` 仍报告历史基线 21 对，M6 新增文件无克隆且未增加基线。随包专利预设启用 `cadSourcesEnabled`，技能中的四个 CAD 来源工具引用经 `verify-preset-tool-refs` 与预设测试确认可用；未挂 CAD 提供方时解析工具返回明确 `setup_required`。`test:snapshot` 未录制新会话场景，本次没有 Session 事件或回放格式变更。
 
 ---
 
@@ -460,4 +462,4 @@ pnpm run lint
 - [x] M3：正式来源准入在 `error` 档下阻断无效/过期模型（完整性错误在任意档阻断）；`Config` 准入阈值全部可配；作者指定工作/爆炸状态可直接出图且与启发式 `exploded` 区分；每次来源/映射变更可产出基于正确反查的影响报告。
 - [x] M4：权项特征到几何事实的引用可展示但不被当成法律结论；专业确认 100% 经宿主签名 `evidence-confirmation` 回执校验；几何/映射/状态变化自动使旧确认失效。
 - [x] M5：代理只能追加处理说明、只有授权回执能关闭；重定位失败标失效并保留历史不可变版本；工作台只读接口 owner-only 与 `ProjectRef` 隔离测试通过。
-- [ ] M6：若改 payload schema，`T30` 历史兼容测试已通过且所有历史 v2 制品仍可读；可见边类别与涂黑均有“未开启时旧输出不变”和“孔洞/技术边界不被误删或填死”的实证。
+- [x] M6：若改 payload schema，`T30` 历史兼容测试已通过且所有历史 v2 制品仍可读；可见边类别与涂黑均有“未开启时旧输出不变”和“孔洞/技术边界不被误删或填死”的实证。

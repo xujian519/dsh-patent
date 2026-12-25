@@ -276,6 +276,10 @@ export interface ConfigGatedToolReference {
  * the preset's switch instead of exempting the names for every preset.
  */
 const CONFIG_GATED_REFERENCES: ReadonlyMap<string, ConfigGatedToolReference> = new Map([
+  ['import_cad_source', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'cadSourcesEnabled' }],
+  ['register_cad_component', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'cadSourcesEnabled' }],
+  ['resolve_cad_mapping', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'cadSourcesEnabled' }],
+  ['save_cad_binding_table', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'cadSourcesEnabled' }],
   ['pfie_relation_review', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieRelationReviewEnabled' }],
   ['pfie_core_summary', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieCoreSummaryEnabled' }],
   ['pfie_explore', { package: '@deepseek-ai/dsh-patent-tools', configKey: 'pfieExplorationEnabled' }],

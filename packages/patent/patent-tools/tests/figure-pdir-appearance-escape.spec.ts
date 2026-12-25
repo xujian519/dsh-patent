@@ -501,7 +501,7 @@ describe('escape hatch 图型', () => {
     expectSchemaError(TEMPLATE_GENERIC_PAYLOAD_SCHEMA, {
       version: 1,
       template: 'system_block',
-      sourceContent: { ref: 'store/template.dot', sha256: '0'.repeat(64), mediaType: 'image/png' },
+      sourceContent: { ref: 'store/template.dot', sha256: '0'.repeat(64), mediaType: 'image/gif' },
     }, 'template.generic')
     expectSchemaError(TEMPLATE_GENERIC_PAYLOAD_SCHEMA, {
       version: 1,

@@ -11964,7 +11964,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Geometry',
-    declaration: 'export type Geometry = {\n    readonly id: string;\n    readonly owner: GeometryOwner;\n    readonly viewId?: ViewId;\n    readonly role: \'outline\' | \'hatch\' | \'centerline\' | \'leader\' | \'numeral\' | \'symbol\' | \'edge\' | \'caption\' | \'view-name\' | \'axis\' | \'data\' | \'decoration\';\n    readonly hatchGroup?: number;\n    readonly shape: Shape;\n    readonly appearance: AppearanceRef;\n    readonly fill?: GeometryFill;\n    readonly lineStyle?: GeometryLineStyle;\n    readonly textAnchor?: GeometryTextAnchor;\n    readonly textDirection?: GeometryTextDirection;\n    readonly visibility?: GeometryVisibility;\n};',
+    declaration: 'export type Geometry = {\n    readonly id: string;\n    readonly owner: GeometryOwner;\n    readonly viewId?: ViewId;\n    readonly role: \'outline\' | \'hatch\' | \'centerline\' | \'leader\' | \'numeral\' | \'symbol\' | \'edge\' | \'caption\' | \'view-name\' | \'axis\' | \'data\' | \'decoration\';\n    readonly hatchGroup?: number;\n    readonly shape: Shape;\n    readonly appearance: AppearanceRef;\n    readonly fill?: GeometryFill;\n    readonly fillRule?: GeometryFillRule;\n    readonly lineStyle?: GeometryLineStyle;\n    readonly textAnchor?: GeometryTextAnchor;\n    readonly textDirection?: GeometryTextDirection;\n    readonly visibility?: GeometryVisibility;\n};',
   },
   {
     name: 'GeometryAnchor',
@@ -11973,6 +11973,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GeometryFill',
     declaration: 'export type GeometryFill = \'solid\' | \'none\';',
+  },
+  {
+    name: 'GeometryFillRule',
+    declaration: 'export type GeometryFillRule = \'evenodd\';',
   },
   {
     name: 'GeometryLineStyle',

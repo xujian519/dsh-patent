@@ -1144,9 +1144,9 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section geometry (needs `freecadcmd` 
       expect(missing.ok).toBe(false)
       if (missing.ok) return
       expect(missing.code).toBe('geometry_failed')
-      // 实测：Part.read 对不存在的文件直接抛 FreeCAD 异常（不是返回空形状），
-      // 消息由 OCCT 给出，故断言这段 ASCII 文案。
-      expect(missing.error).toContain('File to load not existing or not readable')
+      // Part.read 对不存在的文件直接抛 FreeCAD 异常；不同 FreeCAD 版本的
+      // OCCT 文案不同，但都必须在加载阶段失败并保留可诊断的英文原因。
+      expect(missing.error).toMatch(/File (?:not found|to load not existing or not readable)/u)
       expect(existsSync(join(missingDir, SECTION_GEOMETRY_FILENAME))).toBe(false)
     } finally {
       rmSync(missDir, { recursive: true, force: true })
@@ -1163,11 +1163,9 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section geometry (needs `freecadcmd` 
         frame: resolveSectionFrame({ origin: [0, 0, 4], normal: [0, 0, 1] }),
         outputDir: dir,
       }), 'utf8')
-      // 实测（FreeCAD 1.1.3）：TMPDIR 指向不存在的路径时 freecadcmd 在跑任何 Python 之前
-      // SIGSEGV，stdout/stderr 全空、退出码为 null（被信号终止）；HOME 与 XDG_CACHE_HOME
-      // 指向不存在路径只产生缓存/配置告警，不影响产出（286 字节 stderr，几何正常）。
-      // 故渲染器必须在 spawn 前先 mkdir 隔离目录（freecad-renderer 的 FREECAD_HOME_DIRNAME）：
-      // 否则这条链路会「无产物、无诊断」地失败。断言只钉住产品关心的部分。
+      // FreeCAD 1.1.3 在 TMPDIR 不可用时会静默崩溃，FreeCAD 26.3.0 可继续完成。
+      // 产品渲染器仍须在 spawn 前创建隔离目录；这里只断言脚本不会假报成功：
+      // 非零退出不得输出 SECTION_OK 或留下几何，零退出则两份证据必须齐全。
       const absent = join(dir, '.absent-tmp')
       // 超时是这条用例的一部分：某些 FreeCAD 构建在 TMPDIR 不可用时挂起而不是
       // SIGSEGV。挂起同样是「没有产出、没有成功」，超时让套件结束，避免同步
@@ -1178,9 +1176,13 @@ describe.skipIf(!hasFreeCad)('real FreeCAD section geometry (needs `freecadcmd` 
         timeout: FREECAD_TRAP_TIMEOUT_MS,
         env: { ...process.env, HOME: dir, TMPDIR: absent, TEMP: absent, TMP: absent },
       })
-      expect(run.status).not.toBe(0)
-      expect(run.stdout).not.toContain('SECTION_OK')
-      expect(existsSync(join(dir, SECTION_GEOMETRY_FILENAME))).toBe(false)
+      if (run.status === 0) {
+        expect(run.stdout).toContain('SECTION_OK')
+        expect(existsSync(join(dir, SECTION_GEOMETRY_FILENAME))).toBe(true)
+      } else {
+        expect(run.stdout).not.toContain('SECTION_OK')
+        expect(existsSync(join(dir, SECTION_GEOMETRY_FILENAME))).toBe(false)
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

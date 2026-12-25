@@ -12,6 +12,7 @@
 import type {
   Geometry,
   GeometryFill,
+  GeometryFillRule,
   GeometryLineStyle,
   GeometryTextAnchor,
   GeometryTextDirection,
@@ -40,6 +41,7 @@ export type LayoutElementMeta = {
   readonly stylePointer?: string
   /** 类型化呈现属性；缺省时由 `extra` 的 SVG 属性推导，供无 `extra` 的提供方直接声明。 */
   readonly fill?: GeometryFill
+  readonly fillRule?: GeometryFillRule
   readonly lineStyle?: GeometryLineStyle
   readonly textAnchor?: GeometryTextAnchor
   readonly textDirection?: GeometryTextDirection

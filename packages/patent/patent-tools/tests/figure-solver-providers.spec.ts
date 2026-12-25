@@ -197,13 +197,18 @@ function sectionJson(
     ...(numerals === undefined ? {} : { numerals }),
     sections: {
       parts: diagram.parts.map((part) => {
-        const hatch = part.hatch === undefined || part.hatch === 'none'
-          ? 'none'
-          : {
+        let hatch: JsonValue
+        if (part.hatch === undefined || part.hatch === 'none') {
+          hatch = 'none'
+        } else if (part.hatch === 'solid') {
+          hatch = 'solid'
+        } else {
+          hatch = {
             angle_deg: part.hatch.angleDeg ?? 45,
             spacing_mm: part.hatch.spacingMm ?? 3,
             direction: part.hatch.direction ?? 'forward',
           }
+        }
         return {
           ...(part.label === undefined ? {} : { label: part.label }),
           outline: part.outline.map(point => [point[0], point[1]]),

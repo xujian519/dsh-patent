@@ -12,6 +12,7 @@ import type {
   CadExportFile,
   CadGeometryIdentity,
   CadSourceBundle,
+  CadSourceEvidenceLevel,
   CadSourceFile,
   CadSourceProvider,
   CadSourceScope,
@@ -195,9 +196,14 @@ export async function importCadSource(
   request: CadSourceImportRequest,
   port: CadSourceImportPort,
 ): Promise<CadSourceImportResult> {
-  const evidenceLevel = request.sourceFiles.length > 0
-    ? 'authored'
-    : request.exportFiles.length > 0 ? 'export-only' : 'reference-only'
+  let evidenceLevel: CadSourceEvidenceLevel
+  if (request.sourceFiles.length > 0) {
+    evidenceLevel = 'authored'
+  } else if (request.exportFiles.length > 0) {
+    evidenceLevel = 'export-only'
+  } else {
+    evidenceLevel = 'reference-only'
+  }
   if (evidenceLevel === 'reference-only' && (request.limitations?.length ?? 0) === 0) {
     throw new PatentToolError('invalid_tool_input', 'reference-only 导入必须声明来源限制', { tool: 'import_cad_source' })
   }

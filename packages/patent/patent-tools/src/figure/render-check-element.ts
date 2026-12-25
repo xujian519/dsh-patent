@@ -48,6 +48,10 @@ export type Frame = {
   readonly occludes: boolean
   /** 继承来的区域填充（非 none、非白）。根元素未声明填充时为 false。 */
   readonly regionFill: boolean
+  /** 继承来的填充规则；仅识别 `evenodd`，其余按 SVG 默认 nonzero。 */
+  readonly fillRule?: 'evenodd'
+  /** 继承来的黑色实心填充（涂黑剖视）；用于文字压盖判定。 */
+  readonly solidInk: boolean
   /** 字号（用户单位；绘制时按帧矩阵换算到毫米）。 */
   readonly fontSizeUser: number
   /** `text-anchor`（自祖先继承，取值经白名单校验）。 */
@@ -176,6 +180,27 @@ function regionPaint(raw: string): boolean {
   if (value === 'none' || value === 'transparent') return false
   if (value === 'white' || value === '#fff' || value === '#ffffff' || value === 'rgb(255,255,255)' || value === 'rgb(100%,100%,100%)') return false
   return true
+}
+
+/**
+ * `fill` 是否是纯黑实心填充：只用于识别涂黑区域对文字的覆盖。
+ * @param raw - `fill` 属性原文（行内 `style` 优先，调用方已取值）。
+ * @returns 纯黑填充时 true。
+ */
+function solidInkFill(raw: string | undefined): boolean {
+  if (raw === undefined) return false
+  const value = raw.trim().toLowerCase().replace(/\s+/g, '')
+  return value === '#000000' || value === '#000' || value === 'black'
+    || value === 'rgb(0,0,0)' || value === 'rgb(0%,0%,0%)'
+}
+
+/** 元素声明的填充规则；缺省时继承父帧，只识别 `evenodd`。 */
+function inheritedFillRule(
+  raw: string | undefined,
+  parent: 'evenodd' | undefined,
+): 'evenodd' | undefined {
+  if (raw === undefined) return parent
+  return raw.trim().toLowerCase() === 'evenodd' ? 'evenodd' : undefined
 }
 
 /**
@@ -756,6 +781,9 @@ export function childFrame(
   const stroke = styled(tag, 'stroke')
   const fill = styled(tag, 'fill')
   const regionFill = fill === undefined ? parent.regionFill : regionPaint(fill)
+  const fillRuleRaw = styled(tag, 'fill-rule')
+  const fillRule = inheritedFillRule(fillRuleRaw, parent.fillRule)
+  const solidInk = fill === undefined ? parent.solidInk : solidInkFill(fill)
   const rawFontSize = styled(tag, 'font-size')
   let fontSize = parent.fontSizeUser
   if (rawFontSize !== undefined) {
@@ -772,6 +800,8 @@ export function childFrame(
     stroked: stroke === undefined ? parent.stroked : stroke !== 'none',
     occludes: fill === undefined ? parent.occludes : occludingFill(fill),
     regionFill,
+    ...(fillRule === undefined ? {} : { fillRule }),
+    solidInk,
     fontSizeUser: fontSize,
     textAnchor: textAnchorValue(styled(tag, 'text-anchor')) ?? parent.textAnchor,
     // `display: none` 的子树不渲染：既不算墨迹，也不再逐元素记为未量测。

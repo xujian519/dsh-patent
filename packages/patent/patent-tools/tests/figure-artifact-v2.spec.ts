@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type {
   CaseId,
@@ -10,6 +11,7 @@ import type {
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
 import {
+  assertDrawingArtifact,
   environmentDigest,
   FigureArtifactError,
   recomputeDrawingArtifactDigest,
@@ -312,6 +314,29 @@ describe('v2 校验', () => {
     expect(() => {
       assertDrawingArtifactV2({ ...value, digests: { ...value.digests, artifactDigest: hex('9') } })
     }).toThrow(/artifactDigest/)
+  })
+
+  it('keeps retained v1 typeRef artifacts valid and rejects payload or typeRef tampering', () => {
+    for (const typeId of ['mechanical.structure', 'mechanical.assembly', 'mechanical.section']) {
+      const fixture = JSON.parse(readFileSync(
+        new URL(`./fixtures/type-ref-v1/${typeId}.json`, import.meta.url),
+        'utf8',
+      )) as DrawingArtifact
+      expect(fixture.typeRef).toMatchObject({ id: typeId, version: 1, registryVersion: 2 })
+      expect(() => { assertDrawingArtifact(fixture) }).not.toThrow()
+      expect(() => { assertDrawingArtifactV2(fixture) }).not.toThrow()
+      const payloadTampered = structuredClone(fixture)
+      const figure = payloadTampered.pdir.figures[0]!
+      Reflect.set(figure, 'payload', { ...figure.payload, version: 999 })
+      expect(() => { assertDrawingArtifact(payloadTampered) }).toThrow(FigureArtifactError)
+      expect(() => { assertDrawingArtifactV2(payloadTampered) }).toThrow(FigureArtifactError)
+      expect(() => {
+        assertDrawingArtifactV2({ ...fixture, typeRef: { ...fixture.typeRef, digest: hex('9') } })
+      }).toThrow(FigureArtifactError)
+      expect(() => {
+        assertDrawingArtifactV2({ ...fixture, typeRef: { ...fixture.typeRef, version: 9 } })
+      }).toThrow(FigureArtifactError)
+    }
   })
 
   it('rejects malformed hashes at construction and validation', () => {

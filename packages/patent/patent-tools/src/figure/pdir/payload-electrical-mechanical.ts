@@ -96,6 +96,7 @@ export type SectionHatch =
     readonly direction: SectionHatchDirection
   }
   | 'none'
+  | 'solid'
 
 /** 一个被剖切轮廓；`componentId` 指向案件级零件。 */
 export type SectionPartPayload = {
@@ -316,21 +317,23 @@ export const PLOT_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
   },
 }
 
-/** 剖面线 schema：参数对象或 `none`。 */
-const SECTION_HATCH_SCHEMA: FigureTypePayloadSchema = {
-  oneOf: [
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['angleDeg', 'spacingMm', 'direction'],
-      properties: {
-        angleDeg: { type: 'number' },
-        spacingMm: { type: 'number', exclusiveMinimum: 0 },
-        direction: { enum: [...SECTION_HATCH_DIRECTIONS] },
+/** 剖面线 schema：参数对象、`none` 或涂黑 `solid`。 */
+function sectionHatchSchema(kinds: readonly ('none' | 'solid')[]): FigureTypePayloadSchema {
+  return {
+    oneOf: [
+      {
+        type: 'object',
+        additionalProperties: false,
+        required: ['angleDeg', 'spacingMm', 'direction'],
+        properties: {
+          angleDeg: { type: 'number' },
+          spacingMm: { type: 'number', exclusiveMinimum: 0 },
+          direction: { enum: [...SECTION_HATCH_DIRECTIONS] },
+        },
       },
-    },
-    { enum: ['none'] },
-  ],
+      { enum: [...kinds] },
+    ],
+  }
 }
 
 /** 线段 schema。 */
@@ -348,109 +351,117 @@ const POLYGON_SCHEMA: FigureTypePayloadSchema = {
   items: POINT_SCHEMA,
 }
 
-/** 剖视图 payload schema。 */
-export const SECTION_PAYLOAD_SCHEMA: FigureTypePayloadSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['version', 'cross_section'],
-  properties: {
-    version: { const: 1 },
-    cross_section: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['parts', 'labels', 'centerlines', 'cuttingMarks', 'breakLines', 'strokeWidthMm', 'thinStrokeWidthMm'],
-      properties: {
-        outline: POLYGON_SCHEMA,
-        parts: {
-          type: 'array',
-          minItems: 1,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['componentId', 'hatch'],
-            properties: {
-              componentId: { type: 'string', minLength: 1 },
-              partGroup: { type: 'string', minLength: 1 },
-              outline: POLYGON_SCHEMA,
-              anchor: POINT_SCHEMA,
-              holes: { type: 'array', items: POLYGON_SCHEMA },
-              hatchSegments: { type: 'array', items: SEGMENT_SCHEMA },
-              hatch: SECTION_HATCH_SCHEMA,
-              strokeWidthMm: { type: 'number', exclusiveMinimum: 0 },
-            },
-          },
-        },
-        source: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['modelPath', 'mediaType', 'plane', 'scale'],
-          properties: {
-            modelPath: { type: 'string', minLength: 1 },
-            mediaType: { enum: [...SECTION_SOURCE_MEDIA_TYPES] },
-            plane: {
+/** 剖视图 payload schema 构造器；历史 schema 与当前 schema 共用同一份字段结构。 */
+function sectionPayloadSchema(hatchSchema: FigureTypePayloadSchema): FigureTypePayloadSchema {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['version', 'cross_section'],
+    properties: {
+      version: { const: 1 },
+      cross_section: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['parts', 'labels', 'centerlines', 'cuttingMarks', 'breakLines', 'strokeWidthMm', 'thinStrokeWidthMm'],
+        properties: {
+          outline: POLYGON_SCHEMA,
+          parts: {
+            type: 'array',
+            minItems: 1,
+            items: {
               type: 'object',
               additionalProperties: false,
-              required: ['origin', 'normal'],
+              required: ['componentId', 'hatch'],
               properties: {
-                origin: VEC3_SCHEMA,
-                normal: VEC3_SCHEMA,
-                reference: VEC3_SCHEMA,
+                componentId: { type: 'string', minLength: 1 },
+                partGroup: { type: 'string', minLength: 1 },
+                outline: POLYGON_SCHEMA,
+                anchor: POINT_SCHEMA,
+                holes: { type: 'array', items: POLYGON_SCHEMA },
+                hatchSegments: { type: 'array', items: SEGMENT_SCHEMA },
+                hatch: hatchSchema,
+                strokeWidthMm: { type: 'number', exclusiveMinimum: 0 },
               },
             },
-            scale: { type: 'number', exclusiveMinimum: 0 },
-            partSizeMm: VEC3_SCHEMA,
           },
-        },
-        labels: {
-          type: 'array',
-          items: {
+          source: {
             type: 'object',
             additionalProperties: false,
-            required: ['text', 'at'],
+            required: ['modelPath', 'mediaType', 'plane', 'scale'],
             properties: {
-              text: { type: 'string' },
-              at: POINT_SCHEMA,
-              from: POINT_SCHEMA,
+              modelPath: { type: 'string', minLength: 1 },
+              mediaType: { enum: [...SECTION_SOURCE_MEDIA_TYPES] },
+              plane: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['origin', 'normal'],
+                properties: {
+                  origin: VEC3_SCHEMA,
+                  normal: VEC3_SCHEMA,
+                  reference: VEC3_SCHEMA,
+                },
+              },
+              scale: { type: 'number', exclusiveMinimum: 0 },
+              partSizeMm: VEC3_SCHEMA,
             },
           },
-        },
-        centerlines: { type: 'array', items: SEGMENT_SCHEMA },
-        cuttingMarks: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['id', 'from', 'to', 'arrow'],
-            properties: {
-              id: { type: 'string', minLength: 1 },
-              from: POINT_SCHEMA,
-              to: POINT_SCHEMA,
-              arrow: { enum: [...CUTTING_MARK_ARROWS] },
+          labels: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['text', 'at'],
+              properties: {
+                text: { type: 'string' },
+                at: POINT_SCHEMA,
+                from: POINT_SCHEMA,
+              },
             },
           },
-        },
-        breakLines: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['from', 'to'],
-            properties: {
-              from: POINT_SCHEMA,
-              to: POINT_SCHEMA,
-              style: { enum: [...SECTION_BREAK_STYLES] },
-              amplitudeMm: { type: 'number', exclusiveMinimum: 0 },
-              teeth: { type: 'integer', minimum: SECTION_TEETH_MIN },
+          centerlines: { type: 'array', items: SEGMENT_SCHEMA },
+          cuttingMarks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'from', 'to', 'arrow'],
+              properties: {
+                id: { type: 'string', minLength: 1 },
+                from: POINT_SCHEMA,
+                to: POINT_SCHEMA,
+                arrow: { enum: [...CUTTING_MARK_ARROWS] },
+              },
             },
           },
+          breakLines: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['from', 'to'],
+              properties: {
+                from: POINT_SCHEMA,
+                to: POINT_SCHEMA,
+                style: { enum: [...SECTION_BREAK_STYLES] },
+                amplitudeMm: { type: 'number', exclusiveMinimum: 0 },
+                teeth: { type: 'integer', minimum: SECTION_TEETH_MIN },
+              },
+            },
+          },
+          labelFontSizeMm: { type: 'number', exclusiveMinimum: 0 },
+          strokeWidthMm: { type: 'number', exclusiveMinimum: 0 },
+          thinStrokeWidthMm: { type: 'number', exclusiveMinimum: 0 },
         },
-        labelFontSizeMm: { type: 'number', exclusiveMinimum: 0 },
-        strokeWidthMm: { type: 'number', exclusiveMinimum: 0 },
-        thinStrokeWidthMm: { type: 'number', exclusiveMinimum: 0 },
       },
     },
-  },
+  }
 }
+
+/** 历史 v1 剖视图 payload schema（无涂黑变体），用于校验旧 typeRef 制品。 */
+export const SECTION_PAYLOAD_SCHEMA_V1: FigureTypePayloadSchema = sectionPayloadSchema(sectionHatchSchema(['none']))
+
+/** 当前剖视图 payload schema。 */
+export const SECTION_PAYLOAD_SCHEMA: FigureTypePayloadSchema = sectionPayloadSchema(sectionHatchSchema(['none', 'solid']))
 
 /**
  * 构造结构线稿/装配图的 payload schema。

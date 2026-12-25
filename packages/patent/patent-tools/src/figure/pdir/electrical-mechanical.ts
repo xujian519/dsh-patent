@@ -408,7 +408,7 @@ function readHatch(value: unknown, subject: string): SectionHatch {
   if (value === undefined) {
     return { angleDeg: DEFAULT_HATCH.angleDeg, spacingMm: DEFAULT_HATCH.spacingMm, direction: 'forward' }
   }
-  if (value === 'none') return 'none'
+  if (value === 'none' || value === 'solid') return value
   const hatch = requireRecord(value, SECTION_TYPE, `${subject}的 hatch`)
   return {
     angleDeg: optionalNumber(hatch, 'angle_deg', SECTION_TYPE) ?? DEFAULT_HATCH.angleDeg,
@@ -735,6 +735,16 @@ function polygonJson(polygon: readonly SectionPoint[]): number[][] {
   return polygon.map(pointJson)
 }
 
+/** 把剖视载荷的 hatch 投影为旧工具 JSON。 */
+function hatchJson(hatch: SectionHatch): JsonValue {
+  if (hatch === 'none' || hatch === 'solid') return hatch
+  return {
+    angle_deg: hatch.angleDeg,
+    spacing_mm: hatch.spacingMm,
+    direction: hatch.direction,
+  }
+}
+
 /** 把 PDIR-S 剖视节点投影回旧工具输入。 */
 function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
   assertPayloadMatchesSchema(SECTION_PAYLOAD_SCHEMA, figure.payload, SECTION_TYPE)
@@ -757,13 +767,7 @@ function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
           to: pointJson(segment.to),
         })),
       }),
-      hatch: part.hatch === 'none'
-        ? 'none' as const
-        : {
-          angle_deg: part.hatch.angleDeg,
-          spacing_mm: part.hatch.spacingMm,
-          direction: part.hatch.direction,
-        },
+      hatch: hatchJson(part.hatch),
       ...(part.strokeWidthMm === undefined ? {} : { stroke_width_mm: part.strokeWidthMm }),
     }
   })
@@ -1270,7 +1274,7 @@ export const MECHANICAL_PLOT_PLUGIN: FigureTypePlugin<typeof PLOT_TYPE> = {
 /** 剖视图插件。 */
 export const MECHANICAL_SECTION_PLUGIN: FigureTypePlugin<typeof SECTION_TYPE> = {
   typeId: SECTION_TYPE,
-  version: 1,
+  version: 2,
   payloadSchema: SECTION_PAYLOAD_SCHEMA,
   compile: compileSection,
   projectLegacy: projectSection,

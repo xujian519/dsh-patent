@@ -494,12 +494,14 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       .sort((left, right) => left.thread.threadId.localeCompare(right.thread.threadId, 'en'))
       .map(async ({ ref, thread }): Promise<CadSourceReviewThreadView> => {
         const sourceStatus = availableRefs.has(thread.sourceBundleRef.ref) ? 'current' : 'stale'
-        const mappingStatus = thread.mappingRef === undefined
-          ? 'not_applicable'
-          : availableRefs.has(thread.mappingRef.ref) ? 'current' : 'stale'
-        const stateStatus = thread.stateRef === undefined
-          ? 'not_applicable'
-          : availableRefs.has(thread.stateRef.ref) ? 'current' : 'stale'
+        let mappingStatus: 'current' | 'stale' | 'not_applicable' = 'not_applicable'
+        if (thread.mappingRef !== undefined) {
+          mappingStatus = availableRefs.has(thread.mappingRef.ref) ? 'current' : 'stale'
+        }
+        let stateStatus: 'current' | 'stale' | 'not_applicable' = 'not_applicable'
+        if (thread.stateRef !== undefined) {
+          stateStatus = availableRefs.has(thread.stateRef.ref) ? 'current' : 'stale'
+        }
         const resolutionStatus = thread.status === 'closed'
           ? await this.verifyClosedThreadResolution(thread, byDigest, caseDir, request.caseId)
           : 'not_applicable'
@@ -509,9 +511,11 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
           ...(stateStatus === 'stale' ? ['cad-state'] : []),
           ...(resolutionStatus === 'unverified' ? ['resolution-receipt'] : []),
         ]
-        const projections = geometry === undefined
-          ? []
-          : projectCadReviewThreads({
+        let projections: ReturnType<typeof projectCadReviewThreads>
+        if (geometry === undefined) {
+          projections = []
+        } else {
+          projections = projectCadReviewThreads({
             pdir: geometry,
             opinions: [{
               threadId: thread.threadId,
@@ -520,6 +524,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
               ...(thread.locationHint === undefined ? {} : { locationHint: thread.locationHint }),
             }],
           })
+        }
         return {
           ref,
           thread,

@@ -146,16 +146,20 @@ export async function relocateThreadsForSource(input: {
   const uniquelyResolved = resolution.status === 'resolved' && matches.length === 1
   const selected = uniquelyResolved ? matches[0] : undefined
   const { resolutionReceiptRef: _oldResolution, ...base } = input.thread
+  let status: CadReviewThread['status']
+  if (selected === undefined) {
+    status = 'invalidated'
+  } else if (input.thread.status === 'closed' || input.thread.status === 'invalidated') {
+    status = 'open'
+  } else {
+    status = input.thread.status
+  }
   const next: CadReviewThread = {
     ...base,
     sourceBundleRef: input.newBundleRef,
     ...(input.newMappingRef === undefined ? {} : { mappingRef: input.newMappingRef }),
     ...(input.newStateRef === undefined ? {} : { stateRef: input.newStateRef }),
-    status: selected === undefined
-      ? 'invalidated'
-      : input.thread.status === 'closed' || input.thread.status === 'invalidated'
-        ? 'open'
-        : input.thread.status,
+    status,
     ...(selected === undefined
       ? {}
       : { locationHint: { ...input.thread.locationHint, point3d: selected.point3d } }),

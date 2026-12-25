@@ -262,6 +262,8 @@
               patentCasePolicy: true
               writingPatterns: true
               patentFigureCapabilities: true
+              patentFilingManaged: true
+              patentRuleManagedGate: true
             config:
               - id: patent-data
                 name: '@deepseek-ai/dsh-patent-data'

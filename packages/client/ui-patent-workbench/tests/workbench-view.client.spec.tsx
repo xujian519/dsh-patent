@@ -750,6 +750,10 @@ describe('WorkbenchView', () => {
     expect(screen.getByTestId('approval-pending')).toBeTruthy()
     expect(screen.getByTestId<HTMLSelectElement>('edit-annotation').value).toBe(String(ANNOTATION_1))
     expect(screen.getByTestId<HTMLSelectElement>('edit-anchor').value).toBe(ANCHOR_1)
+    await waitFor(() => {
+      expect(screen.getByTestId<HTMLInputElement>('edit-x').value).toBe('10')
+      expect(screen.getByTestId<HTMLInputElement>('edit-y').value).toBe('50')
+    })
 
     fireEvent.change(screen.getByTestId('edit-x'), { target: { value: '20' } })
     fireEvent.change(screen.getByTestId('edit-y'), { target: { value: '62' } })

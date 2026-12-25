@@ -244,18 +244,26 @@ async function existingCommitResult(
   return existing.recordId
 }
 
-async function expectedAdoptionRecords(
+function adoptionBootstrapRecord(
   plan: ConfirmedAdoptionPlan,
   createdAt: string,
   producer: RecordProducer,
-): Promise<ExpectedAdoptionRecords> {
-  const bootstrap = canonicalDigest(buildBootstrapRecord({
+): BootstrapRecord {
+  return buildBootstrapRecord({
     matterId: plan.matterId,
     operationId: plan.operationId,
     fingerprint: plan.candidate.preview.fingerprint,
     createdAt,
     producer,
-  }))
+  })
+}
+
+async function expectedAdoptionRecords(
+  plan: ConfirmedAdoptionPlan,
+  createdAt: string,
+  producer: RecordProducer,
+): Promise<ExpectedAdoptionRecords> {
+  const bootstrap = canonicalDigest(adoptionBootstrapRecord(plan, createdAt, producer))
   const all = new Set<Digest>([bootstrap])
   const projects = new Map<string, Digest>()
   const resources = new Map<string, Digest>()
@@ -417,13 +425,7 @@ async function writeConfirmedSnapshot(
   await writer.initializeCasePackage(
     context,
     request.workspaceRoot,
-    buildBootstrapRecord({
-      matterId: plan.matterId,
-      operationId: plan.operationId,
-      fingerprint: plan.candidate.preview.fingerprint,
-      createdAt,
-      producer,
-    }),
+    adoptionBootstrapRecord(plan, createdAt, producer),
   )
   const recordRefs: Digest[] = []
   for (const project of plan.projects) {

@@ -318,20 +318,25 @@ export async function getArtifact(caseDir: string, ref: string): Promise<LoadedA
   return getArtifactAt(caseDir, ref, undefined)
 }
 
+/** 拒绝符号链接后读取文本；文件不存在返回 undefined，其余读取错误原样抛出。 */
+async function rejectSymlinkAndReadText(path: string, label: string): Promise<string | undefined> {
+  await rejectSymlink(path, label)
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if (isErrno(error, 'ENOENT')) return undefined
+    throw error
+  }
+}
+
 /** 按 ref 读取实现；`rootDir` 由受限存储传入，自由函数不设根。 */
 async function getArtifactAt(caseDir: string, ref: string, rootDir: string | undefined): Promise<LoadedArtifact> {
   const { name, digest } = parseArtifactRef(ref)
   await assertArtifactDir(caseDir, rootDir)
   const path = artifactPath(caseDir, name, digest)
-  await rejectSymlink(path, '制品文件')
-  let text: string
-  try {
-    text = await readFile(path, 'utf8')
-  } catch (error) {
-    if (isErrno(error, 'ENOENT')) {
-      throw new ArtifactError('missing-artifact', `制品 ${ref} 不存在于 ${artifactDir(caseDir)}`)
-    }
-    throw error
+  const text = await rejectSymlinkAndReadText(path, '制品文件')
+  if (text === undefined) {
+    throw new ArtifactError('missing-artifact', `制品 ${ref} 不存在于 ${artifactDir(caseDir)}`)
   }
   const actual = ARTIFACT_SPECS[name].digestLength === 64 ? artifactDigestFull(text) : artifactDigest(text)
   if (actual !== digest) {
@@ -655,14 +660,14 @@ type IndexRead = { index: ArtifactIndex; usable: boolean }
  */
 async function readIndexState(caseDir: string): Promise<IndexRead> {
   const path = indexFile(caseDir)
-  await rejectSymlink(path, '制品索引')
-  let text: string
+  let text: string | undefined
   try {
-    text = await readFile(path, 'utf8')
+    text = await rejectSymlinkAndReadText(path, '制品索引')
   } catch (error) {
-    if (isErrno(error, 'ENOENT')) return { index: emptyIndex(caseDir), usable: true }
+    if (error instanceof ArtifactError) throw error
     throw new ArtifactError('index-unreadable', `制品索引 ${indexFile(caseDir)} 不可读: ${errorMessage(error)}`)
   }
+  if (text === undefined) return { index: emptyIndex(caseDir), usable: true }
   try {
     const parsed: unknown = JSON.parse(text)
     if (!isArtifactIndex(parsed)) return { index: emptyIndex(caseDir), usable: false }

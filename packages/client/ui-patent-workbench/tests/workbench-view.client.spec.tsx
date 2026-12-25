@@ -763,7 +763,7 @@ describe('WorkbenchView', () => {
       artifactDigest: snapshot.artifactDigest,
       svgSha256: snapshot.svgSha256,
       patch: {
-        version: 2,
+        version: 1,
         artifactRef: snapshot.artifactRef,
         artifactDigest: snapshot.artifactDigest,
         unresolved: [],

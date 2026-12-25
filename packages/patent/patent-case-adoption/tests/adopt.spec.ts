@@ -463,10 +463,13 @@ describe('confirmed legacy adoption commit', () => {
     const commitBody = commitRecord['body'] as JsonObject
     const recordRefs = commitBody['recordRefs'] as string[]
     expect(recordRefs.length).toBeGreaterThan(1)
-    commitBody['recordRefs'] = recordRefs.slice(1)
-    const tamperedCommitId = canonicalDigest(commitRecord)
+    const tamperedCommit = {
+      ...commitRecord,
+      body: { ...commitBody, recordRefs: recordRefs.slice(1) },
+    }
+    const tamperedCommitId = canonicalDigest(tamperedCommit)
     await rm(commitPath)
-    await put(packageRoot, `commits/${tamperedCommitId.slice(7)}.json`, canonicalizeJson(commitRecord))
+    await put(packageRoot, `commits/${tamperedCommitId.slice(7)}.json`, canonicalizeJson(tamperedCommit))
     const afterTamper = await snapshotTree(packageRoot)
 
     await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
@@ -495,14 +498,20 @@ describe('confirmed legacy adoption commit', () => {
     const summaryPath = join(summaryDir, summaryName)
     const summaryRecord = JSON.parse(await readFile(summaryPath, 'utf8')) as JsonObject
     const summaryBody = summaryRecord['body'] as JsonObject
-    summaryBody['files'] = (summaryBody['files'] as number) + 1
-    summaryBody['uniqueObjects'] = (summaryBody['uniqueObjects'] as number) + 1
-    const tamperedSummaryId = canonicalDigest(summaryRecord)
+    const tamperedSummary = {
+      ...summaryRecord,
+      body: {
+        ...summaryBody,
+        files: (summaryBody['files'] as number) + 1,
+        uniqueObjects: (summaryBody['uniqueObjects'] as number) + 1,
+      },
+    }
+    const tamperedSummaryId = canonicalDigest(tamperedSummary)
     await rm(summaryPath)
     await put(
       packageRoot,
       `records/patent.adoption.summary/${tamperedSummaryId.slice(7)}.json`,
-      canonicalizeJson(summaryRecord),
+      canonicalizeJson(tamperedSummary),
     )
 
     const oldSummaryId = `sha256:${summaryName.slice(0, -'.json'.length)}`
@@ -511,11 +520,17 @@ describe('confirmed legacy adoption commit', () => {
     const commitPath = join(packageRoot, 'commits', commitNames[0] as string)
     const commitRecord = JSON.parse(await readFile(commitPath, 'utf8')) as JsonObject
     const commitBody = commitRecord['body'] as JsonObject
-    commitBody['recordRefs'] = (commitBody['recordRefs'] as string[])
-      .map(ref => (ref === oldSummaryId ? tamperedSummaryId : ref))
-    const tamperedCommitId = canonicalDigest(commitRecord)
+    const tamperedCommit = {
+      ...commitRecord,
+      body: {
+        ...commitBody,
+        recordRefs: (commitBody['recordRefs'] as string[])
+          .map(ref => (ref === oldSummaryId ? tamperedSummaryId : ref)),
+      },
+    }
+    const tamperedCommitId = canonicalDigest(tamperedCommit)
     await rm(commitPath)
-    await put(packageRoot, `commits/${tamperedCommitId.slice(7)}.json`, canonicalizeJson(commitRecord))
+    await put(packageRoot, `commits/${tamperedCommitId.slice(7)}.json`, canonicalizeJson(tamperedCommit))
     const afterTamper = await snapshotTree(packageRoot)
     await dropOperationJournal(deviceRoot)
 

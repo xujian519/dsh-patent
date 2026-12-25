@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/cad-mapping-resolver
  */
 
-import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import { assertCadSourceScope, canonicalJson, requireCadObjectFields, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type {
   CadComponentRegistry,
   CadSourceScope,
@@ -14,6 +14,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { putCadResource, readCadResource } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../../error.ts'
 import type { StructureAnchorCandidate } from '../freecad-structure-script.ts'
 import type { PatentCadSources } from '../cad-source-service.ts'
@@ -89,16 +90,8 @@ function fail(code: 'invalid_tool_input' | 'tool_execution_failed', message: str
   throw new PatentToolError(code, message, { tool: TOOL })
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  for (const key of required) if (!Object.hasOwn(value, key)) fail('invalid_tool_input', `${path}.${key} 缺失`)
-  const allowed = new Set([...required, ...optional])
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail('invalid_tool_input', `${path}.${key} 不是已支持字段`)
-  }
+  requireCadObjectFields(value, path, required, optional, message => fail('invalid_tool_input', message))
 }
 
 function assertPoint3d(value: unknown, path: string): asserts value is readonly [number, number, number] {
@@ -120,26 +113,7 @@ function assertRef(value: unknown, prefix: 'cad_source_bundle' | 'cad_component_
 }
 
 function assertScope(value: unknown, path: string): asserts value is CadSourceScope {
-  if (!isRecord(value)) fail('invalid_tool_input', `${path} 必须是对象`)
-  if (value['scopeType'] === 'case') {
-    if (Object.keys(value).length !== 2 || typeof value['caseId'] !== 'string' || value['caseId'].trim() === '' || CONTROL.test(value['caseId'])) {
-      fail('invalid_tool_input', `${path} 的 case 作用域必须且只能含非空 caseId`)
-    }
-    return
-  }
-  if (value['scopeType'] === 'project') {
-    if (
-      Object.keys(value).length !== 3
-      || typeof value['matterId'] !== 'string'
-      || value['matterId'].trim() === ''
-      || typeof value['projectId'] !== 'string'
-      || value['projectId'].trim() === ''
-      || CONTROL.test(value['matterId'])
-      || CONTROL.test(value['projectId'])
-    ) fail('invalid_tool_input', `${path} 的 project 作用域必须且只能含非空 matterId 与 projectId`)
-    return
-  }
-  fail('invalid_tool_input', `${path}.scopeType 必须是 case 或 project`)
+  assertCadSourceScope(value, path, message => fail('invalid_tool_input', message))
 }
 
 function assertAnchor(value: unknown, path: string): asserts value is CadMappingAnchorCandidate {

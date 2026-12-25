@@ -10,10 +10,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { startSpawnDeadline } from '@deepseek-ai/dsh-patent-core'
+import { requireCadObjectFields, startSpawnDeadline } from '@deepseek-ai/dsh-patent-core'
 import type { SourceContentRef } from '@deepseek-ai/dsh-patent-core'
 import type { CadExportFormat } from '@deepseek-ai/dsh-patent-core'
-import { errorMessage } from '@deepseek-ai/dsh-value'
+import { errorMessage, isRecord } from '@deepseek-ai/dsh-value'
 import type { SubprocessSpawner } from './subprocess-render.ts'
 import {
   describeRenderFailure,
@@ -23,6 +23,7 @@ import {
   spawnRenderProcess,
 } from './subprocess-render.ts'
 import { findFreeCadCmd, freecadInstallMessage } from './freecad-renderer.ts'
+import { freeCadIsolationEnvironment } from './freecad-isolation.ts'
 import { PatentToolError, type PatentToolErrorCode } from '../error.ts'
 import type { CadGeometryEvidence, CadGeometryEvidenceSource } from './cad-admission.ts'
 import type { CadByteStore } from './pdir/cad-binary-cas.ts'
@@ -140,18 +141,8 @@ function fail(code: PatentToolErrorCode, message: string): never {
   throw new PatentToolError(code, message, { tool: TOOL })
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  for (const key of required) {
-    if (!Object.hasOwn(value, key)) fail('tool_output_schema_mismatch', `${path}.${key} 缺失`)
-  }
-  const allowed = new Set([...required, ...optional])
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail('tool_output_schema_mismatch', `${path}.${key} 不是已支持字段`)
-  }
+  requireCadObjectFields(value, path, required, optional, message => fail('tool_output_schema_mismatch', message))
 }
 
 function requireFiniteNumber(value: unknown, path: string, minimum = 0): number {
@@ -335,15 +326,7 @@ export async function precheckCadModels(input: CadPrecheckInput): Promise<CadPre
         argv: [executable, scriptPath],
         cwd: workDir,
         stdio: quietStdio(),
-        env: {
-          HOME: homeDir,
-          XDG_CONFIG_HOME: join(homeDir, '.config'),
-          XDG_CACHE_HOME: join(homeDir, '.cache'),
-          XDG_DATA_HOME: join(homeDir, '.local'),
-          TEMP: homeDir,
-          TMP: homeDir,
-          TMPDIR: homeDir,
-        },
+        env: freeCadIsolationEnvironment(homeDir),
       })
       if (outcome.exitCode !== 0) {
         const message = toolErrorForRun(input, deadline.timedOut(), outcome.exitCode, renderStderr(handle))

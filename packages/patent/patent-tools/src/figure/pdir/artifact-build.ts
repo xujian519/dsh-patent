@@ -63,6 +63,7 @@ import type { StructureEdgePolicy, StructureNonTechnicalEdgeKind } from '../stru
 import type { StructureRenderPort } from '../freecad-renderer.ts'
 import type { StructureAnchorCandidate } from '../freecad-structure-script.ts'
 import { resolveCadSourceProjection, resolveProjectionModelSources, type ProjectionModelSources } from './projection-sources.ts'
+import { preparedCadEvidenceFields } from './cad-evidence-fields.ts'
 import { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
 import type { CadJsonSourceRef, VerifiedCadSource } from './cad-source-store.ts'
 import {
@@ -793,11 +794,7 @@ export async function buildPdirFigureArtifact(
       currentPointerPath: pointerPath,
       renderCheck,
       warnings: solverWarnings,
-      sourceIntegrity: prepared.sourceIntegrity,
-      ...(prepared.evidenceLevel === undefined ? {} : { evidenceLevel: prepared.evidenceLevel }),
-      ...(prepared.cadSourceRef === undefined ? {} : { cadSourceRef: prepared.cadSourceRef }),
-      ...(prepared.cadStateRef === undefined ? {} : { cadStateRef: prepared.cadStateRef }),
-      ...(prepared.cadStateType === undefined ? {} : { cadStateType: prepared.cadStateType }),
+      ...preparedCadEvidenceFields(prepared),
       ...(sources.projectionSvgs.length === 0 ? {} : { projectionSvgs: sources.projectionSvgs }),
     }
   } finally {

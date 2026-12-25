@@ -17,6 +17,7 @@ import {
   importCadSource,
 } from '../figure/cad-source-service.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { resolveCadCaseDirectory } from './internal/cad-case-directory.ts'
 
 const TOOL = 'import_cad_source'
 const MAX_IMPORT_BYTES = 512 * 1024 * 1024
@@ -134,13 +135,7 @@ export function createImportCadSourceTool(deps: ImportCadSourceDeps = {}): ToolD
       const cwd = await callCwd(deps, exec)
       const root = resolve(deps.workspaceRoot ?? cwd)
       if (args.case_id.trim() === '') throw inputError('case_id 不能为空')
-      const caseDir = resolveConfinedPath(resolve(cwd, args.case_dir), root, 'case_dir', () => inputError(`case_dir 越出授权工作区：${args.case_dir}`))
-      try {
-        if (!(await stat(caseDir)).isDirectory()) throw inputError(`case_dir 不是目录：${args.case_dir}`)
-      } catch (error) {
-        if (error instanceof PatentToolError) throw error
-        throw new PatentToolError('file_not_found', `case_dir 不可读：${args.case_dir}：${errorMessage(error)}`, { tool: TOOL })
-      }
+      const caseDir = await resolveCadCaseDirectory(cwd, deps.workspaceRoot ?? cwd, args.case_dir, TOOL)
       const sourceFiles = []
       for (const file of args.source_files ?? []) {
         const path = await confinedExistingPath(file.path, cwd, root, 'source_files[].path')

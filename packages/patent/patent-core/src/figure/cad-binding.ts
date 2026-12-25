@@ -7,7 +7,9 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { assertCadSourceScope, requireCadObjectFields } from './cad-field-validation.ts'
 import type { CadComponentRegistry } from './cad-component-registry.ts'
 import { assertCadComponentRegistry } from './cad-component-registry.ts'
 import type { CadSourceScope } from './cad-source.ts'
@@ -86,16 +88,8 @@ function fail(code: CadBindingErrorCode, message: string): never {
   throw new CadBindingError(code, message)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  for (const key of required) if (!Object.hasOwn(value, key)) fail('CAD_BINDING_INVALID_FIELD', `${path}.${key} 缺失`)
-  const allowed = new Set([...required, ...optional])
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail('CAD_BINDING_INVALID_FIELD', `${path}.${key} 不是已支持字段`)
-  }
+  requireCadObjectFields(value, path, required, optional, message => fail('CAD_BINDING_INVALID_FIELD', message))
 }
 
 function assertJsonValue(value: unknown, path: string, depth: number): asserts value is JsonValue {
@@ -119,26 +113,7 @@ function assertJsonValue(value: unknown, path: string, depth: number): asserts v
 }
 
 function assertScope(value: unknown): asserts value is CadSourceScope {
-  if (!isRecord(value)) fail('CAD_BINDING_INVALID_SCOPE', 'binding.scope 必须是对象')
-  if (value['scopeType'] === 'case') {
-    if (Object.keys(value).length !== 2 || typeof value['caseId'] !== 'string' || value['caseId'].trim() === '' || CONTROL.test(value['caseId'])) {
-      fail('CAD_BINDING_INVALID_SCOPE', 'binding.scope 的 case 作用域必须且只能含非空 caseId')
-    }
-    return
-  }
-  if (value['scopeType'] === 'project') {
-    if (
-      Object.keys(value).length !== 3
-      || typeof value['matterId'] !== 'string'
-      || value['matterId'].trim() === ''
-      || typeof value['projectId'] !== 'string'
-      || value['projectId'].trim() === ''
-      || CONTROL.test(value['matterId'])
-      || CONTROL.test(value['projectId'])
-    ) fail('CAD_BINDING_INVALID_SCOPE', 'binding.scope 的 project 作用域必须且只能含非空 matterId 与 projectId')
-    return
-  }
-  fail('CAD_BINDING_INVALID_SCOPE', 'binding.scope.scopeType 必须是 case 或 project')
+  assertCadSourceScope(value, 'binding.scope', message => fail('CAD_BINDING_INVALID_SCOPE', message))
 }
 
 function assertReference(value: unknown, prefix: string, path: string): asserts value is SourceContentRef {

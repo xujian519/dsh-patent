@@ -59,6 +59,7 @@ import {
   spawnRenderProcess,
   spawnVersionProbe,
 } from './subprocess-render.ts'
+import { freeCadIsolationEnvironment } from './freecad-isolation.ts'
 
 /**
  * FreeCAD `Part.read` 可读的三维模型格式（两个工具共用：结构线稿投影与剖切几何）。
@@ -285,15 +286,7 @@ async function runFreeCadScript(
       cwd: request.outputDir,
       stdio: quietStdio(),
       // 隔离 FreeCAD 副作用：HOME/临时/缓存指向 outputDir 内子目录（best-effort）。
-      env: {
-        HOME: homeDir,
-        XDG_CONFIG_HOME: join(homeDir, '.config'),
-        XDG_CACHE_HOME: join(homeDir, '.cache'),
-        XDG_DATA_HOME: join(homeDir, '.local'),
-        TEMP: homeDir,
-        TMP: homeDir,
-        TMPDIR: homeDir,
-      },
+      env: freeCadIsolationEnvironment(homeDir),
     })
     if (outcome.exitCode !== 0) {
       const cause = describeRenderFailure(outcome, deadline.timedOut(), request.signal)

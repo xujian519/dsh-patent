@@ -6,15 +6,12 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/register-cad-component
  */
 
-import { stat } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
-import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { registerCadComponents } from '../figure/pdir/cad-component-registry-store.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { resolveCadCaseDirectory } from './internal/cad-case-directory.ts'
 
 const TOOL = 'register_cad_component'
 
@@ -116,15 +113,7 @@ export function createRegisterCadComponentTool(deps: RegisterCadComponentToolDep
     },
     async execute(args, exec) {
       const cwd = await callCwd(deps, exec)
-      const root = resolve(deps.workspaceRoot ?? cwd)
-      const caseDir = resolveConfinedPath(resolve(cwd, args.case_dir), root, 'case_dir', () =>
-        inputError(`case_dir 越出授权工作区：${args.case_dir}`))
-      try {
-        if (!(await stat(caseDir)).isDirectory()) throw inputError(`case_dir 不是目录：${args.case_dir}`)
-      } catch (error) {
-        if (error instanceof PatentToolError) throw error
-        throw new PatentToolError('file_not_found', `case_dir 不可读：${args.case_dir}：${errorMessage(error)}`, { tool: TOOL })
-      }
+      const caseDir = await resolveCadCaseDirectory(cwd, deps.workspaceRoot ?? cwd, args.case_dir, TOOL)
       const create = args.create ?? []
       const update = args.update ?? []
       const migrate = args.migrate ?? []

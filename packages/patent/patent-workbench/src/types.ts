@@ -16,6 +16,7 @@ import type {
   CadReviewThread,
   CaseId,
   CaseSummary,
+  FeatureCoverageFeature,
   FigureCaseSnapshot,
   FigureId,
   ProjectId,
@@ -259,19 +260,7 @@ export type ProjectFigureVersionReviewResult = FigureVersionReviewResult & {
 }
 
 /** Coverage-matrix feature input accepted by the workbench API. */
-export type FigureCoverageFeature = {
-  readonly claimId: string
-  readonly feature: string
-  readonly figureNeeded?: boolean
-  readonly refNumbers?: readonly string[]
-  readonly relation?: {
-    readonly source: string
-    readonly target: string
-    readonly kind?: string
-    readonly direction?: 'directed' | 'undirected'
-  }
-  readonly geometryFactRefs?: readonly SourceContentRef[]
-}
+export type FigureCoverageFeature = FeatureCoverageFeature
 
 /** Geometry fact observation summary returned on one coverage row. */
 export type FigureCoverageGeometryFactSummary = {

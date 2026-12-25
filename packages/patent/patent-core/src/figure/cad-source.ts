@@ -8,6 +8,8 @@
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { isRecord } from '@deepseek-ai/dsh-value'
+import { requireCadObjectFields } from './cad-field-validation.ts'
 import { canonicalJson } from './digest.ts'
 import { SOURCE_MEDIA_TYPES } from './pdir.ts'
 import type { SourceContentRef, SourceMediaType } from './pdir.ts'
@@ -111,10 +113,6 @@ function fail(code: CadSourceErrorCode, message: string): never {
   throw new CadSourceError(code, message)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function requireRecord(value: unknown, path: string, code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): Record<string, unknown> {
   if (!isRecord(value)) fail(code, `${path} 必须是对象`)
   return value
@@ -126,13 +124,7 @@ function requireKeys(
   required: readonly string[],
   optional: readonly string[] = [],
 ): void {
-  for (const key of required) {
-    if (!Object.hasOwn(value, key)) fail('CAD_SOURCE_INVALID_FIELD', `${path}.${key} 缺失`)
-  }
-  const allowed = new Set([...required, ...optional])
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail('CAD_SOURCE_INVALID_FIELD', `${path}.${key} 不是已支持字段`)
-  }
+  requireCadObjectFields(value, path, required, optional, message => fail('CAD_SOURCE_INVALID_FIELD', message))
 }
 
 function requireString(value: unknown, path: string, code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): string {

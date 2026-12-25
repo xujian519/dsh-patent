@@ -6,13 +6,9 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/save-cad-binding-table
  */
 
-import { stat } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { CadBindingRow } from '@deepseek-ai/dsh-patent-core'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
-import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { readCurrentCadComponentRegistry } from '../figure/pdir/cad-component-registry-store.ts'
 import {
@@ -21,6 +17,7 @@ import {
 } from '../figure/pdir/cad-binding-store.ts'
 import { cadPointerPath, readCadResourcePointer } from '../figure/pdir/cad-pointer-store.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { resolveCadCaseDirectory } from './internal/cad-case-directory.ts'
 
 const TOOL = 'save_cad_binding_table'
 
@@ -99,15 +96,7 @@ export function createSaveCadBindingTableTool(deps: SaveCadBindingTableToolDeps 
         if (!allowedArgs.has(key)) throw inputError(`不接受调用方字段 ${key}；摘要和路径只能由宿主生成`)
       }
       const cwd = await callCwd(deps, exec)
-      const root = resolve(deps.workspaceRoot ?? cwd)
-      const caseDir = resolveConfinedPath(resolve(cwd, args.case_dir), root, 'case_dir', () =>
-        inputError(`case_dir 越出授权工作区：${args.case_dir}`))
-      try {
-        if (!(await stat(caseDir)).isDirectory()) throw inputError(`case_dir 不是目录：${args.case_dir}`)
-      } catch (error) {
-        if (error instanceof PatentToolError) throw error
-        throw new PatentToolError('file_not_found', `case_dir 不可读：${args.case_dir}：${errorMessage(error)}`, { tool: TOOL })
-      }
+      const caseDir = await resolveCadCaseDirectory(cwd, deps.workspaceRoot ?? cwd, args.case_dir, TOOL)
       if (args.case_id.trim() === '') throw inputError('case_id 不能为空')
       const scope = { scopeType: 'case' as const, caseId: args.case_id }
       const registry = await readCurrentCadComponentRegistry(caseDir, scope)

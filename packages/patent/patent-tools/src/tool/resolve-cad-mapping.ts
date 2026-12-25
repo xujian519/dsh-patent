@@ -5,28 +5,18 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/resolve-cad-mapping
  */
 
-import { stat } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
-import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import type { PatentCadSources } from '../figure/cad-source-service.ts'
 import { resolveCadMappingSnapshot } from '../figure/pdir/cad-mapping-resolver.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { resolveCadCaseDirectory } from './internal/cad-case-directory.ts'
+import { IMMUTABLE_CAD_REF_SCHEMA } from './internal/cad-schema.ts'
 
 const TOOL = 'resolve_cad_mapping'
 
-const CAD_REF_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    ref: { type: 'string', required: true },
-    sha256: { type: 'string', required: true },
-    mediaType: { type: 'string', enum: ['application/json'], required: true },
-  },
-} as const
+const CAD_REF_SCHEMA = IMMUTABLE_CAD_REF_SCHEMA
 
 /** 解析工具依赖。 */
 export type ResolveCadMappingToolDeps = {
@@ -95,15 +85,7 @@ export function createResolveCadMappingTool(deps: ResolveCadMappingToolDeps = {}
         if (!allowed.has(key)) throw inputError(`不接受调用方字段 ${key}`)
       }
       const cwd = await callCwd(deps, exec)
-      const root = resolve(deps.workspaceRoot ?? cwd)
-      const caseDir = resolveConfinedPath(resolve(cwd, args.case_dir), root, 'case_dir', () =>
-        inputError(`case_dir 越出授权工作区：${args.case_dir}`))
-      try {
-        if (!(await stat(caseDir)).isDirectory()) throw inputError(`case_dir 不是目录：${args.case_dir}`)
-      } catch (error) {
-        if (error instanceof PatentToolError) throw error
-        throw new PatentToolError('file_not_found', `case_dir 不可读：${args.case_dir}：${errorMessage(error)}`, { tool: TOOL })
-      }
+      const caseDir = await resolveCadCaseDirectory(cwd, deps.workspaceRoot ?? cwd, args.case_dir, TOOL)
       if (args.case_id.trim() === '') throw inputError('case_id 不能为空')
       const facade = deps.getFacade?.()
       if (facade === undefined) {

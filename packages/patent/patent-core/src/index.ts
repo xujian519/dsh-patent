@@ -490,7 +490,6 @@ export type { ArticleJudgment } from './reasoning/index.ts'
 export {
   FactBlackboard,
 } from './reasoning/index.ts'
-
 // Persistence + path helpers (single home). dsh-patent-data re-exports the four
 // symbols its historical public surface carried (JsonFileStore, SAFE_ID_PATTERN,
 // assertSafeId, atomicWriteJson); everything else is imported from here.
@@ -501,10 +500,11 @@ export {
   assertSafeId,
   atomicWriteJson,
   parseStoredJsonRecord,
+  writeImmutableText,
 } from './persist-utils.ts'
-
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
+export { assertCadSourceScope, requireCadObjectFields } from './figure/cad-field-validation.ts'
 export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix, isNumeralMeasurementSuffix } from './figure-marks.ts'
 /** @public return types of the imported extractNameNumeralPairs and extractNameNumeralPairMatches; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'

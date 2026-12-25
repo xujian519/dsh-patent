@@ -11,7 +11,7 @@ import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import { canonicalJson, sha256Hex, writeImmutableText } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../../error.ts'
 
@@ -99,14 +99,7 @@ export async function writeImmutableSource(
   expectedSha256: string,
   label: string,
 ): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  let existing: string | undefined
-  try {
-    existing = await readFile(path, 'utf8')
-  } catch (error) {
-    if (!isMissingFile(error)) throw error
-  }
-  if (existing !== undefined) {
+  const written = await writeImmutableText(path, text, (existing) => {
     if (sha256Hex(existing) !== expectedSha256) {
       throw new PatentToolError(
         'file_conflict',
@@ -114,12 +107,10 @@ export async function writeImmutableSource(
         { tool: SOURCE_TOOL },
       )
     }
-    return
-  }
-  await writeFileAtomic(path, text, { mode: 0o644 })
-  await chmod(path, 0o444)
-  const written = await readFile(path, 'utf8')
-  if (sha256Hex(written) !== expectedSha256) {
+  })
+  if (!written) return
+  const readback = await readFile(path, 'utf8')
+  if (sha256Hex(readback) !== expectedSha256) {
     throw new PatentToolError(
       'tool_execution_failed',
       `${label} 写入后摘要校验失败：期望 ${expectedSha256}`,

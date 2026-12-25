@@ -31,6 +31,8 @@ import { resolveDrawingStyle } from '../figure/style.ts'
 import { resolveConfiguredFigureStyle } from '../figure/style-io.ts'
 import { resolveFigureWriteDir } from './figure-write-dir.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
+import { IMMUTABLE_CAD_REF_SCHEMA } from './internal/cad-schema.ts'
+import { preparedCadEvidenceFields } from '../figure/pdir/cad-evidence-fields.ts'
 import { artifactStore } from './internal/workflow-helpers.ts'
 import { resolveFontPt } from './figure-run.ts'
 import { DOT_ENGINES } from '../figure/dot-builder.ts'
@@ -455,16 +457,6 @@ const DESCRIPTION = [
   '',
   '结构线稿与装配图可传 structure_edge_policy.drop_edge_kinds=["seam"] 删除模型接缝；策略只允许删除 seam，outline 与 curve 技术边界始终保留。开启后逐视图把原投影与处理后 SVG 写入 CAS，并在结果 projectionSvgs 中返回引用和删除统计；省略策略时保持旧输出逐字节不变。',
 ].join('\n')
-
-const IMMUTABLE_CAD_REF_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    ref: { type: 'string', required: true },
-    sha256: { type: 'string', required: true },
-    mediaType: { type: 'string', enum: ['application/json'], required: true },
-  },
-} as const
 
 const PROJECTION_SVG_REF_SCHEMA = {
   type: 'object',
@@ -1202,6 +1194,13 @@ export function createBuildPdirFigureArtifactTool(
       } else if (projectionSources.sources.length > 0) {
         projectionSourceFields = { modelSources: projectionSources.sources }
       }
+      const sharedResolvedCadInputs = {
+        ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
+        ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
+        ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
+        ...(effectiveAdditionalSources.length === 0 ? {} : { additionalSources: effectiveAdditionalSources }),
+        ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
+      }
       const prepared = preparePdirFigure({
         caseId: args.case_id as CaseId,
         figureNumber,
@@ -1211,11 +1210,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(args.application_type === undefined ? {} : { applicationType: args.application_type }),
         ...(specification === undefined ? {} : { specification }),
         ...projectionSourceFields,
-        ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
-        ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
-        ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
-        ...(effectiveAdditionalSources.length === 0 ? {} : { additionalSources: effectiveAdditionalSources }),
-        ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
+        ...sharedResolvedCadInputs,
       })
       const missingEvidence = prepared.missing.map(item => item.label)
       const blockingIssues = prepared.issues.filter(issue => issue.severity === 'blocking')
@@ -1274,11 +1269,7 @@ export function createBuildPdirFigureArtifactTool(
           missingEvidence,
           issues: solverIssues,
           capabilities,
-          sourceIntegrity: prepared.sourceIntegrity,
-          ...(prepared.evidenceLevel === undefined ? {} : { evidenceLevel: prepared.evidenceLevel }),
-          ...(prepared.cadSourceRef === undefined ? {} : { cadSourceRef: prepared.cadSourceRef }),
-          ...(prepared.cadStateRef === undefined ? {} : { cadStateRef: prepared.cadStateRef }),
-          ...(prepared.cadStateType === undefined ? {} : { cadStateType: prepared.cadStateType }),
+          ...preparedCadEvidenceFields(prepared),
           ...(loadedRegistry === undefined ? {} : { cadComponentRegistryRef: loadedRegistry.ref }),
           ...(loadedResolution === undefined ? {} : { cadMappingResolutionRef: loadedResolution.ref }),
           ...(cadAdmission.report === undefined ? {} : { cadAdmission: admissionSummary(cadAdmission.report) }),
@@ -1357,11 +1348,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(verifiedCadSource === undefined
           ? {}
           : { verifiedCadSource, resolvedModelPaths: projectionSources.resolvedPaths }),
-        ...(loadedState === undefined ? {} : { verifiedCadState: loadedState }),
-        ...(loadedRegistry === undefined ? {} : { componentRegistry: loadedRegistry.registry }),
-        ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
-        ...(effectiveAdditionalSources.length === 0 ? {} : { additionalSources: effectiveAdditionalSources }),
-        ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
+        ...sharedResolvedCadInputs,
         ...(structureEdgePolicy === undefined ? {} : { structureEdgePolicy }),
       })
       return {

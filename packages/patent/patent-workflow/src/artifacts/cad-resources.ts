@@ -7,14 +7,16 @@
  * @module @deepseek-ai/dsh-patent-workflow/artifacts/cad-resources
  */
 
-import { chmod, mkdir, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
+  assertCadSourceScope,
   canonicalJson,
   resolveConfinedPath,
   sha256Hex,
+  writeImmutableText,
 } from '@deepseek-ai/dsh-patent-core'
 import type { CadSourceScope } from '@deepseek-ai/dsh-patent-core'
 
@@ -128,24 +130,7 @@ function assertResourceName(value: unknown): asserts value is CadResourceName {
 }
 
 function assertScope(value: unknown): asserts value is CadSourceScope {
-  if (!isRecord(value)) fail('CAD_RESOURCE_INVALID_SCOPE', 'CAD 资源作用域必须是对象')
-  if (value['scopeType'] === 'case') {
-    if (Object.keys(value).length !== 2 || typeof value['caseId'] !== 'string' || value['caseId'].trim() === '') {
-      fail('CAD_RESOURCE_INVALID_SCOPE', 'case 作用域必须且只能包含非空 caseId')
-    }
-    return
-  }
-  if (value['scopeType'] === 'project') {
-    if (
-      Object.keys(value).length !== 3
-      || typeof value['matterId'] !== 'string'
-      || value['matterId'].trim() === ''
-      || typeof value['projectId'] !== 'string'
-      || value['projectId'].trim() === ''
-    ) fail('CAD_RESOURCE_INVALID_SCOPE', 'project 作用域必须且只能包含非空 matterId 和 projectId')
-    return
-  }
-  fail('CAD_RESOURCE_INVALID_SCOPE', 'scopeType 必须是 case 或 project')
+  assertCadSourceScope(value, 'CAD 资源作用域', message => fail('CAD_RESOURCE_INVALID_SCOPE', message))
 }
 
 function scopeKey(scope: CadSourceScope): string {
@@ -273,21 +258,9 @@ async function readIndex(caseDir: string, scope: CadSourceScope): Promise<IndexS
 }
 
 async function writeObject(path: string, text: string, ref: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  let existing: string | undefined
-  try {
-    existing = await readFile(path, 'utf8')
-  } catch (error) {
-    if (!isMissingFile(error)) throw error
-  }
-  if (existing !== undefined) {
+  await writeImmutableText(path, text, (existing) => {
     if (existing !== text) fail('CAD_RESOURCE_DIGEST_MISMATCH', `CAD 资源 ${ref} 的已存正文与引用摘要冲突，拒绝覆盖`)
-    // A failed prior chmod must not become permanently skipped by an idempotent retry.
-    await chmod(path, 0o444)
-    return
-  }
-  await writeFileAtomic(path, text, { mode: 0o644 })
-  await chmod(path, 0o444)
+  })
 }
 
 /**

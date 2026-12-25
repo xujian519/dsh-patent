@@ -30,6 +30,7 @@ import type {
   ViewId,
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
+import type { FeatureCoverageFeature } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 import type { FigurePlan } from './plan.ts'
 import { specificationParagraphs } from './semantics/paragraphs.ts'
@@ -42,29 +43,7 @@ export type FeatureCoverageStatus =
   | 'pending_verification'
   | 'contradiction'
 
-/** 一个权项特征的输入。 */
-export type FeatureCoverageFeature = {
-  /** 权利要求标识（如 `claim_1`）。 */
-  readonly claimId: string
-  /** 技术特征原文。 */
-  readonly feature: string
-  /**
-   * 该特征是否必须由图面表达；`false` 表示无需图示（不会被强行配图）。
-   * 缺省按待核实处理：只有找到图面关联时才算已图示。
-   */
-  readonly figureNeeded?: boolean
-  /** 显式声明该特征对应的附图标记号；给出时缺号记矛盾。 */
-  readonly refNumbers?: readonly string[]
-  /** 显式声明该特征在图中的关系；给出时核对方向、类型与存在性。 */
-  readonly relation?: {
-    readonly source: string
-    readonly target: string
-    readonly kind?: string
-    readonly direction?: 'directed' | 'undirected'
-  }
-  /** 可选的不可变几何事实引用；事实只补充观察证据，不改变原五态判定。 */
-  readonly geometryFactRefs?: readonly SourceContentRef[]
-}
+export type { FeatureCoverageFeature }
 
 /** 调用方已解析的几何事实及其不可变引用。 */
 export type FeatureCoverageGeometryFact = {

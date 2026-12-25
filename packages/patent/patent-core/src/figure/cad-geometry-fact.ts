@@ -8,6 +8,8 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { isRecord } from '@deepseek-ai/dsh-value'
+import { requireCadObjectFields } from './cad-field-validation.ts'
 import { canonicalJson, sha256Hex } from './digest.ts'
 import type { SourceContentRef } from './pdir.ts'
 
@@ -81,23 +83,13 @@ function fail(code: CadGeometryFactErrorCode, message: string): never {
   throw new CadGeometryFactError(code, message)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function record(value: unknown, path: string): Record<string, unknown> {
   if (!isRecord(value)) fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path} 必须是对象`)
   return value
 }
 
 function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  for (const key of required) {
-    if (!Object.hasOwn(value, key)) fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path}.${key} 缺失`)
-  }
-  const allowed = new Set([...required, ...optional])
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path}.${key} 不是已支持字段`)
-  }
+  requireCadObjectFields(value, path, required, optional, message => fail('CAD_GEOMETRY_FACT_INVALID_FIELD', message))
 }
 
 function text(value: unknown, path: string): string {

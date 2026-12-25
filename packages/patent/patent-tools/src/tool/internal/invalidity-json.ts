@@ -48,7 +48,7 @@ export function renderInvalidityReadDefects(defects: readonly InvalidityReadDefe
 /** 权利要求序号：从 1 开始的整数。 */
 function claimNumber(value: unknown, key: string): number | undefined {
   const raw = recordValue(value, key)
-  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 ? raw : undefined
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 1 ? raw : undefined
 }
 
 /** 记下一条 claimNo 非法（调用方随后丢弃该条目）。 */

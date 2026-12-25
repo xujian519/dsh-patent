@@ -1036,7 +1036,7 @@ describe('electronic delivery report edge branches', () => {
       conversion: { tool: 'WORD转XML编辑器', version: 'v1' },
       verificationView: { path: absentManifest.viewPath, toolVersion: 'v1' },
       manualReview: { reviewer: 'r', decision: 'accepted', packageDigest: absentManifest.digest },
-    })
+    }, new AbortController().signal)
     expect(noManifest.issues.some(item => item.code === 'delivery-manifest-unreadable')).toBe(true)
     expect(noManifest.stages.formalDocument.manifestSha256).toBeUndefined()
 

@@ -42,7 +42,7 @@ export function locateDisputesIndependent(
 
   const disputes: AdversaryDispute[] = []
   const rejectionTypes = officeAction.rejectionTypes ?? []
-  const affectedClaims = officeAction.affectedClaims ?? []
+  const affectedClaims = (officeAction.affectedClaims ?? []).filter(claim => Number.isSafeInteger(claim) && claim > 0)
 
   // 从 rejectionTypes 独立识别法条
   const seenStatutes = new Set<string>()

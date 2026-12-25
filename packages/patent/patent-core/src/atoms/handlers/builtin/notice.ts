@@ -225,7 +225,7 @@ function readResponsePlanNotice(parsed: Record<string, unknown>): ResponsePlanNo
   }
   const affectedClaims: number[] = []
   for (const [index, claim] of claimsRaw.entries()) {
-    if (typeof claim !== 'number' || !Number.isInteger(claim) || claim < 1) {
+    if (typeof claim !== 'number' || !Number.isSafeInteger(claim) || claim < 1) {
       return { ok: false, reason: `解析结果的 affectedClaims[${index}] 不是正整数: ${JSON.stringify(claim)}` }
     }
     affectedClaims.push(claim)

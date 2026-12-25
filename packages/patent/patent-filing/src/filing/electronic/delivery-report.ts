@@ -98,6 +98,7 @@ async function inspectFormalDocument(
     manifest = loaded.manifest
     manifestSha256 = sha256Of(Buffer.from(loaded.text, 'utf8'))
   } catch (error) {
+    signal?.throwIfAborted()
     issues.push(issue('delivery-manifest-unreadable', `成文交付记录不可读：${errorMessage(error)}`, manifestPath))
   }
   if (manifest !== undefined) {

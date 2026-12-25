@@ -88,6 +88,9 @@ function sectionsOf(content: string, lines: readonly LineRange[]): DocumentSecti
   return sections
 }
 
+// Callers pass digits captured by the reference/heading patterns; Number('')
+// is zero, which the positive helper rejects and the heading helper only sees
+// after the heading regex has matched digits.
 function parseSafeClaimNumber(text: string): number | undefined {
   const value = Number(text)
   return Number.isSafeInteger(value) && value > 0 ? value : undefined

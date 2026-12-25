@@ -83,6 +83,14 @@ describe('locateDisputesIndependent branches', () => {
     expect(disputes[0]).toMatchObject({ statute: 'A22.2', claims: [1] })
   })
 
+  it('filters unsafe or non-positive affected claims', () => {
+    const disputes = locateDisputesIndependent(
+      officeAction({ rejectionTypes: ['inventiveness'], affectedClaims: [1, 0, 9007199254740992] }),
+      '专利法第22条第3款',
+    )
+    expect(disputes[0]).toMatchObject({ statute: 'A22.3', claims: [1] })
+  })
+
   it('uses affected claims for a text-only statute', () => {
     const disputes = locateDisputesIndependent(
       { rejectionTypes: [], affectedClaims: [2] },

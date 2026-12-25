@@ -43,8 +43,11 @@ function registryWith(record: unknown): ConnectorRegistry {
   return registry
 }
 
-function extractorWith(run: ScriptRun): EgoExtractor {
-  return new EgoExtractor({ run })
+function extractorWith(run: ScriptRun, options: { guarded?: boolean } = {}): EgoExtractor {
+  const extractor = new EgoExtractor({ run })
+  return options.guarded === false
+    ? extractor
+    : Object.assign(extractor, { enforcesPrivateNetworkPolicy: true })
 }
 
 /**
@@ -70,6 +73,8 @@ type ExecuteToolDeps = {
   callSignal?: AbortSignal
   /** Host resolver; defaults to a public address so tests never depend on DNS. */
   resolveHost?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
+  /** Leave the production resolver in place instead of injecting a fake. */
+  omitResolveHost?: boolean
   /** Override the PDF body cap for tests. */
   maxPdfBytes?: number
 }
@@ -85,9 +90,12 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
+  const resolveHost = deps.omitResolveHost === true
+    ? undefined
+    : deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }])
   ctx.tools.register(createPaperDownloadTool({
     ...deps,
-    resolveHost: deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }]),
+    ...(resolveHost === undefined ? {} : { resolveHost }),
     ...(cwd === undefined ? {} : { cwd }),
   }))
   return executeToolFixture(ctx, {
@@ -148,6 +156,131 @@ describe('paper_download', () => {
       expect(value.result.status).toBe('ok')
       expect(value.result.method).toBe('browser')
       expect(value.result.pdfUrl).toBe('https://cdn.example/w123.pdf')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a loopback record page before starting browser extraction', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const run = vi.fn<ScriptRun>()
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        { registry: registryWith({ url: 'http://127.0.0.1:18080/record' }), extractor: extractorWith(run) },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected failure result')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('browser extraction refused record page')
+      expect(value.result.error).toContain('拒绝访问私网地址')
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a record page whose hostname resolves to a private address before browser extraction', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const run = vi.fn<ScriptRun>()
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        {
+          registry: registryWith({ url: 'https://intranet.example.org/record' }),
+          resolveHost: async () => [{ address: '10.0.0.7', family: 4 }],
+          extractor: extractorWith(run),
+        },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected failure result')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('解析到私网地址')
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('disables browser extraction when the configured extractor lacks a private-network policy', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const run = vi.fn<ScriptRun>()
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        {
+          registry: registryWith({ extra: { pdf_url: 'https://pdf.example/w123.pdf' }, url: 'https://page.example/x' }),
+          fetchImpl: failingFetch(403),
+          extractor: extractorWith(run, { guarded: false }),
+          omitResolveHost: true,
+        },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected failure result')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('browser extraction disabled')
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('validates a public record page hostname before handing it to a guarded extractor', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      let script = ''
+      const resolveHost = vi.fn(async () => [{ address: '93.184.216.34', family: 4 }])
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        {
+          registry: registryWith({ url: 'https://record.example.org/paper' }),
+          resolveHost,
+          fetchImpl: pdfFetch(),
+          extractor: extractorWith(async (input) => {
+            script = input
+            return { exitCode: 0, stdout: 'EGO_EXTRACT:https://cdn.example.org/w123.pdf\n', stderr: '', timedOut: false }
+          }),
+        },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected success')
+      const value = result.value as { result: { status: string; method?: string } }
+      expect(value.result.status).toBe('ok')
+      expect(value.result.method).toBe('browser')
+      expect(script).toContain(JSON.stringify('https://record.example.org/paper'))
+      expect(resolveHost).toHaveBeenCalledWith('record.example.org')
+      expect(resolveHost).toHaveBeenCalledWith('cdn.example.org')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a private link extracted from the browser channel before fetching it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
+    try {
+      const fetchImpl = vi.fn<typeof fetch>(pdfFetch())
+      const result = await executeTool(
+        { db: 'fake', id: 'W123', outputDir: dir },
+        {
+          registry: registryWith({ url: 'https://record.example.org/paper' }),
+          fetchImpl,
+          extractor: extractorWith(async () => ({
+            exitCode: 0,
+            stdout: 'EGO_EXTRACT:http://169.254.169.254/latest/meta-data\n',
+            stderr: '',
+            timedOut: false,
+          })),
+        },
+      )
+      expect(result.isError).toBe(false)
+      if (result.isError) throw new Error('expected failure result')
+      const value = result.value as { result: { status: string; error?: string } }
+      expect(value.result.status).toBe('failed')
+      expect(value.result.error).toContain('拒绝访问私网地址')
+      expect(fetchImpl).not.toHaveBeenCalled()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -632,19 +765,21 @@ describe('paper_download', () => {
     }
   })
 
-  it('uses the global fetch when no fetchImpl is injected', async () => {
+  it('does not fall back to the process-global fetch when no fetchImpl is injected', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     const globalFetch = globalThis.fetch
+    const spy = vi.fn<typeof fetch>(pdfFetch())
     try {
-      globalThis.fetch = pdfFetch()
+      globalThis.fetch = spy
       const result = await executeTool(
         { db: 'fake', id: 'W123', outputDir: dir },
         { registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }) },
       )
       expect(result.isError).toBe(false)
-      if (result.isError) throw new Error('expected success')
+      if (result.isError) throw new Error('expected failure result')
       const value = result.value as { result: { status: string } }
-      expect(value.result.status).toBe('ok')
+      expect(value.result.status).toBe('failed')
+      expect(spy).not.toHaveBeenCalled()
     } finally {
       globalThis.fetch = globalFetch
       await rm(dir, { recursive: true, force: true })

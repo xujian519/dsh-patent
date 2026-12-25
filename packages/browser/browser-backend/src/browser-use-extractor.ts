@@ -43,6 +43,13 @@ export type ExtractResult =
 /** Browser page-value extraction channel (browser-use, ego, and so on). */
 export interface PageExtractor {
   /**
+   * Declares that this extractor rejects non-public destinations at its own
+   * network boundary for the initial page, every redirect, every subresource
+   * and every resolved connection. Callers that open untrusted page URLs
+   * refuse an extractor that does not set this to `true`.
+   */
+  readonly enforcesPrivateNetworkPolicy?: boolean
+  /**
    * Open a URL and extract one js-expression value.
    * @param url - the page to open.
    * @param jsExpr - the JavaScript expression whose string value is extracted.

@@ -106,6 +106,7 @@ function injected(overrides: Partial<StudioViewInjected> = {}): StudioViewInject
     )),
     probeUnregistered: vi.fn(() => Promise.resolve([])),
     insertDraft: vi.fn(() => true),
+    sanitizeHtml: (source: string) => source,
     ...overrides,
   }
 }
@@ -453,8 +454,10 @@ describe('StudioView', () => {
     expect(screen.getByText(t('studio.print.note'))).toBeTruthy()
     fireEvent.click(screen.getByText(t('studio.action.print')))
     // The print action always re-reads the complete file, so the write lands
-    // after that read settles.
-    await vi.waitFor(() => { expect(write).toHaveBeenCalledWith('<h1>out/index.html</h1>') })
+    // after that read settles and carries the standalone static document.
+    await vi.waitFor(() => {
+      expect(write).toHaveBeenCalledWith(expect.stringContaining('<h1>out/index.html</h1>'))
+    })
     await vi.waitFor(() => { expect(print).toHaveBeenCalled() })
     // Blocked popup: window.open returns null and the view says so.
     open.mockReturnValueOnce(null)
@@ -821,6 +824,37 @@ describe('StudioView', () => {
     fireEvent.click(screen.getByText(t('studio.action.print')))
     await vi.waitFor(() => { expect(write).toHaveBeenCalledWith('<html>full</html>') })
     open.mockRestore()
+  })
+
+  it('passes the complete file through the injected static sanitizer before writing the print document', async () => {
+    const write = vi.fn()
+    const print = vi.fn()
+    const open = vi.spyOn(window, 'open').mockReturnValue({
+      document: { open: vi.fn(), write, close: vi.fn() },
+      focus: vi.fn(),
+      print,
+    } as never)
+    const malicious = `<!doctype html><html><body onload="window.opener.document.title='ONLOAD_RAN'"><h1>report</h1>
+      <script>window.opener.document.title='SCRIPT_RAN'</script><form action="https://example.invalid/collect"><input value="secret"></form></body></html>`
+    const sanitizeHtml = vi.fn((source: string) => `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'"></head><body>sanitized:${source.length}</body></html>`)
+    const readFileTextComplete = vi.fn((): Promise<CompleteReadText> =>
+      Promise.resolve({ truncated: false, content: malicious }))
+    document.title = 'Application'
+    try {
+      render(
+        <StudioView {...studioProps([{ seq: 1, path: 'out/report.html' }], { readFileTextComplete, sanitizeHtml })} />,
+      )
+      await screen.findByTitle('report.html')
+      fireEvent.click(screen.getByText(t('studio.action.print')))
+      await vi.waitFor(() => { expect(write).toHaveBeenCalledTimes(1) })
+      expect(print).toHaveBeenCalledTimes(1)
+      expect(sanitizeHtml).toHaveBeenCalledWith(malicious)
+      expect(write).toHaveBeenCalledWith(sanitizeHtml.mock.results[0]?.value)
+      expect(document.title).toBe('Application')
+    } finally {
+      open.mockRestore()
+      document.title = ''
+    }
   })
 
   it('reports a failed complete read beside the file it could not print', async () => {

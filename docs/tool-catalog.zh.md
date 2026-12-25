@@ -3106,7 +3106,7 @@ triz 在无参数时列出 40 条发明原理与 39 个工程参数，并在给�
 
 - 按 `db` + `id`（来自 `paper_search`）下载一篇学术论文的 PDF
 - 优先使用源的直链（arXiv extra.pdf / OpenAlex pdf_url / Semantic Scholar openAccessPdf），经 PDF 魔数与最小字节数校验
-- 直链失败（403/404/HTML 壳页）时，回退为 browser-use 打开记录页并提取 PDF 链接
+- 直链缺失或失败（403/404/HTML 壳页）时，可由声明强制私网策略的提取器打开记录页并提取 PDF 链接
 - 保存为 `<outputDir>/<id>.pdf`（默认 `<cwd>/论文原文/YYYY-MM-DD/<id>.pdf`）
 
 使用说明：

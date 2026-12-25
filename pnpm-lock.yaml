@@ -4396,6 +4396,9 @@ importers:
       '@deepseek-ai/dsh-client-connection':
         specifier: workspace:*
         version: link:../../client/connection
+      '@deepseek-ai/dsh-client-document-static-html':
+        specifier: workspace:*
+        version: link:../../client/document-static-html
       '@deepseek-ai/dsh-client-file-upload':
         specifier: workspace:*
         version: link:../../client/file-upload
@@ -5032,6 +5035,15 @@ importers:
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+
+  packages/client/document-static-html:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      dompurify:
+        specifier: ^3.4.16
+        version: 3.4.16
 
   packages/client/file-upload:
     dependencies:
@@ -6680,6 +6692,9 @@ importers:
       '@deepseek-ai/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@deepseek-ai/dsh-client-document-static-html':
+        specifier: workspace:*
+        version: link:../document-static-html
       '@deepseek-ai/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -8949,6 +8964,9 @@ importers:
       '@deepseek-ai/dsh-client-connection':
         specifier: workspace:*
         version: link:../connection
+      '@deepseek-ai/dsh-client-document-static-html':
+        specifier: workspace:*
+        version: link:../document-static-html
       '@deepseek-ai/dsh-client-locale':
         specifier: workspace:*
         version: link:../locale
@@ -9075,9 +9093,6 @@ importers:
       diff:
         specifier: ^9.0.0
         version: 9.0.0
-      dompurify:
-        specifier: ^3.4.16
-        version: 3.4.16
       exceljs:
         specifier: 4.4.0
         version: 4.4.0(patch_hash=c1bf8ac8f319dab382f08e3a669b715e691d46c703ac5a4163eb383fbedd1d48)
@@ -22033,6 +22048,9 @@ importers:
       '@deepseek-ai/dsh-browser-backend':
         specifier: workspace:*
         version: link:../../browser/browser-backend
+      '@deepseek-ai/dsh-http-proxy':
+        specifier: workspace:*
+        version: link:../../util/http-proxy
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
@@ -22042,6 +22060,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      undici:
+        specifier: 8.12.4
+        version: 8.12.4
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

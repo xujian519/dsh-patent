@@ -16,7 +16,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Page, Request } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import {
@@ -41,7 +41,23 @@ const BRIEF_MD = '# Brief\n\nGoal: a delivery fixture.\n'
 const OUTLINE_MD = '# Outline\n\n## Intro\n\n## Body\n'
 const CHAPTER_ONE = '## Intro\n\nOpening chapter.\n'
 const CHAPTER_TWO = '## Body\n\nSecond chapter.\n'
-const BIG_HTML = `<!doctype html><h1>BIG_FIXTURE</h1>${'x'.repeat(2000)}`
+// The large printable document carries active and external content; it sits
+// above the inline preview cap, so only the print path renders it. The print
+// popup must drop scripts, handlers, forms, frames and network resources while
+// keeping inline styling and data images.
+const BIG_HTML = `<!doctype html><html lang="en"><head>
+<style>@import url('http://127.0.0.1:9/import.css'); .claim { color: rgb(7, 8, 9); font-weight: 700; background-image: url('http://127.0.0.1:9/bg.png'); }</style>
+<script>window.opener && (window.opener.document.title = 'SCRIPT_RAN')</script>
+</head><body onload="window.opener && (window.opener.document.title = 'ONLOAD_RAN')">
+<h1 class="claim">BIG_FIXTURE</h1>
+<img src="http://127.0.0.1:9/tracker.png" onerror="window.opener && (window.opener.document.title = 'IMG_RAN')">
+<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="chart">
+<form action="https://example.invalid/submit"><input name="secret" value="x"><button>Send</button></form>
+<iframe src="https://example.invalid/frame"></iframe><object data="https://example.invalid/object"></object>
+<svg fill="url('http://127.0.0.1:9/paint.svg#g')"><style>@import url('http://127.0.0.1:9/svg-import.css');</style></svg>
+<template><img src="http://127.0.0.1:9/template.png"></template>
+<p>${'x'.repeat(1600)}</p>
+</body></html>`
 
 describe.skipIf(MODE === 'record')('web e2e: document studio Deliverables view', () => {
   let scaffold: WebScaffold
@@ -157,6 +173,48 @@ describe.skipIf(MODE === 'record')('web e2e: document studio Deliverables view',
     await page.getByRole('button', { name: 'Reload' }).click()
     await page.getByText('written while paused', { exact: false }).waitFor({ timeout: 15_000 })
     expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('prints a static document without application-origin script privileges or network requests', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-document-studio-print'))
+    await openStudio()
+    await page.locator('[data-document-deliverable="big.html"]').click()
+    await page.getByText('File exceeds 1.0KB', { exact: false }).waitFor({ timeout: 15_000 })
+    const titleBefore = await page.title()
+    const context = page.context()
+    const requests: string[] = []
+    const onRequest = (request: Request): void => { requests.push(request.url()) }
+    context.on('request', onRequest)
+    try {
+      const popupPromise = page.waitForEvent('popup')
+      await page.getByRole('button', { name: 'Print / Export PDF' }).click()
+      const popup = await popupPromise
+      await popup.locator('h1').waitFor({ timeout: 15_000 })
+      expect(await popup.locator('h1').textContent()).toBe('BIG_FIXTURE')
+      // The script canary would rename the application page if it executed.
+      expect(await page.title()).toBe(titleBefore)
+      expect(await popup.locator('script, iframe, object, form, input, button, template').count()).toBe(0)
+      expect(await popup.locator('[onload], [onerror], [onclick]').count()).toBe(0)
+      expect(await popup.locator('img[src^="http"]').count()).toBe(0)
+      const policy = await popup.locator('head meta[http-equiv="Content-Security-Policy"]').first().getAttribute('content')
+      expect(policy).toContain("default-src 'none'")
+      expect(policy).toContain("script-src 'none'")
+      expect(policy).toContain("connect-src 'none'")
+      const chart = popup.locator('img[alt="chart"]')
+      expect(await chart.getAttribute('src')).toMatch(/^data:image\/gif;base64,/)
+      expect(await chart.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1)
+      const color = await popup.locator('h1').evaluate(el => getComputedStyle(el).color)
+      expect(color).toBe('rgb(7, 8, 9)')
+      const styleText = await popup.locator('style').first().textContent()
+      expect(styleText).not.toContain('127.0.0.1:9')
+      expect(styleText).toContain('color: rgb(7, 8, 9)')
+      expect(await popup.locator('svg').getAttribute('fill')).toBe('none')
+      expect((await popup.locator('style').allTextContents()).join('\n')).not.toContain('127.0.0.1:9')
+      expect(requests.filter(url => url.includes('127.0.0.1:9') || url.includes('example.invalid'))).toEqual([])
+      expect(tripwire.pageErrors).toEqual([])
+    } finally {
+      context.off('request', onRequest)
+    }
   }, 60_000)
 
   it('hands an HTML file above the configured cap to the sidebar instead of a frame', async () => {

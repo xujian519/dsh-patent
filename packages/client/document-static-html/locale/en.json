@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Document HTML safety",
+    "description": "Prepare untrusted HTML as inert static documents for previews and printing."
+  }
+}

@@ -151,6 +151,7 @@
     { "path": "./packages/computer-use/cua-windows" },
     { "path": "./packages/client/ui-document-studio/tsconfig.host.json" },
     { "path": "./packages/client/ui-sidebar-documentpreview/tsconfig.host.json" },
+    { "path": "./packages/client/document-static-html/tsconfig.host.json" },
     { "path": "./packages/client/ui-sidebar-browser/tsconfig.host.json" },
     { "path": "./packages/client/ui-settings-general/tsconfig.host.json" },
     { "path": "./packages/document/office-kit" },

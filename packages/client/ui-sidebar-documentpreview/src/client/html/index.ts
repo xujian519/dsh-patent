@@ -1,5 +1,6 @@
 /** Builtin HTML metadata and keyed body registration; assembly belongs to the package entry. */
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-document-static-html/client'
 import type {} from '../index.ts'
 import type { DocumentPreviewDefinition } from '../contract/registry.ts'
 import { hostFileOf } from '../rpc.ts'
@@ -26,6 +27,7 @@ export function htmlBodyDefinition(title: () => string): DocumentPreviewDefiniti
  */
 export function apply(ctx: Context): void {
   const t = ctx.locale.bind('documentHtml')
+  const sanitizeHtml = (source: string): string => ctx.documentStaticHtml.sanitize(source)
   ctx.effect(() => ctx.locale.register('documentHtml', { zh, en, ja, es, fr, de, ru, pt }))
   ctx.effect(() => ctx.documentPreviews.register(htmlBodyDefinition(() => t('title'))))
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
@@ -33,6 +35,7 @@ export function apply(ctx: Context): void {
       name: 'sidebar.right.tab.document', key: HTML_BODY_ID, locale: 'documentHtml',
       inject: (): HtmlBodyInjected => ({
         hooks: { interactivePreview: ctx.configForms.developerTools.enabled },
+        sanitizeHtml,
         readRelated: (address, relativePath, signal) => {
           const file = hostFileOf(address)
           return ctx.remote.workspaceFiles.readBytes(file.sessionId, relativePath, { baseFile: file.path }, signal)

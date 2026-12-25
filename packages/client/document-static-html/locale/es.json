@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Seguridad HTML de documentos",
+    "description": "Prepara HTML no confiable como documentos estáticos inertes para vistas previas e impresión."
+  }
+}

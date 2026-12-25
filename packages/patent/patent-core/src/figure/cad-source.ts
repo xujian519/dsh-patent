@@ -147,7 +147,6 @@ function requireOneOf<T extends string>(value: unknown, path: string, values: re
 
 function isSafeReference(value: string): boolean {
   if (value.startsWith('/') || value.startsWith('\\') || WINDOWS_ABSOLUTE_PATTERN.test(value)) return false
-  if (CONTROL_PATTERN.test(value)) return false
   return !value.split(/[\\/]/u).includes('..')
 }
 

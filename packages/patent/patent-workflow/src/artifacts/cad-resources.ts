@@ -204,9 +204,9 @@ function isResourceMeta(value: unknown): value is CadResourceMeta {
   let parsed: { readonly name: CadResourceName; readonly digest: string }
   try {
     parsed = parseCadResourceRef(value['ref'])
-  } catch (error) {
-    if (error instanceof CadResourceError) return false
-    throw error
+  } catch {
+    // parseCadResourceRef reports every malformed ref as CAD_RESOURCE_INVALID_REF or CAD_RESOURCE_INVALID_NAME.
+    return false
   }
   return parsed.name === value['name']
     && parsed.digest === value['digest']
@@ -238,12 +238,8 @@ async function readIndex(caseDir: string, scope: CadSourceScope): Promise<IndexS
     fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', 'CAD 资源目录的 resources 损坏')
   }
   const recordedScope: unknown = value['scope']
-  try {
-    assertScope(recordedScope)
-  } catch (error) {
-    if (error instanceof CadResourceError) fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', `CAD 资源目录作用域损坏：${error.message}`)
-    throw error
-  }
+  assertCadSourceScope(recordedScope, 'CAD 资源作用域', message =>
+    fail('CAD_RESOURCE_DIRECTORY_UNREADABLE', `CAD 资源目录作用域损坏：${message}`))
   if (scopeKey(recordedScope) !== scopeKey(scope)) {
     fail('CAD_RESOURCE_SCOPE_MISMATCH', 'CAD 资源目录记录的作用域与请求不符')
   }

@@ -16,7 +16,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     realpath: vi.fn(async (path: string) => {
-      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- 注入的失败值是测试构造的 Error
       if (io.realpathAllError !== undefined) return Promise.reject(io.realpathAllError)
       const failure = io.realpathErrors.get(path)
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- 注入的失败值是测试构造的 Error

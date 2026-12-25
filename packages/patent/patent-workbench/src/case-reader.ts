@@ -556,11 +556,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       resolutionReceiptRef: thread.resolutionReceiptRef,
       parentRevisionSha256: thread.parentRevisionSha256,
     }
-    try {
-      if (serializeCadReviewThread(expected) !== serializeCadReviewThread(thread)) return 'unverified'
-    } catch {
-      return 'unverified'
-    }
+    if (serializeCadReviewThread(expected) !== serializeCadReviewThread(thread)) return 'unverified'
     const approvals = this.approvalVerifier()
     if (approvals === undefined) return 'unverified'
     try {
@@ -1203,9 +1199,7 @@ function selectLatestCadReviewThreads(
     const referencedParents = new Set(group.flatMap(entry => entry.thread.parentRevisionSha256 === undefined
       ? []
       : [entry.thread.parentRevisionSha256]))
-    const heads = group.filter(entry => !referencedParents.has(entry.digest))
-    const candidates = heads.length > 0 ? heads : group
-    const latest = candidates.reduce((left, right) => {
+    const latest = group.filter(entry => !referencedParents.has(entry.digest)).reduce((left, right) => {
       if (right.at !== left.at) return right.at > left.at ? right : left
       return right.ref > left.ref ? right : left
     })

@@ -75,7 +75,7 @@ export function createLegacyCadStateStore(caseDir: string, scope: CadSourceScope
       const meta = await putCadResource(caseDir, scope, 'cad_state_manifest', text)
       return { ref: meta.ref, digest: meta.digest }
     },
-    ...(reader.localPath === undefined ? {} : { localPath: ref => reader.localPath?.(ref) }),
+    localPath: ref => reader.localPath?.(ref),
   }
 }
 
@@ -154,15 +154,33 @@ function fail(code: 'invalid_tool_input' | 'file_conflict' | 'file_not_found' | 
   throw new PatentToolError(code, message, { tool: TOOL })
 }
 
+type BinaryMediaType = 'model/step' | 'model/iges' | 'application/octet-stream'
+
+const DERIVED_DESCRIPTOR_BY_MEDIA = {
+  'model/step': { format: 'STEP', mediaType: 'model/step' },
+  'model/iges': { format: 'IGES', mediaType: 'model/iges' },
+  'application/octet-stream': { format: 'BREP', mediaType: 'application/octet-stream' },
+} as const satisfies Record<BinaryMediaType, CadBinaryDescriptor>
+
 function descriptorFor(mediaType: SourceContentRef['mediaType']): CadBinaryDescriptor {
-  if (mediaType === 'model/step') return { format: 'STEP', mediaType }
-  if (mediaType === 'model/iges') return { format: 'IGES', mediaType }
-  if (mediaType === 'application/octet-stream') return { format: 'BREP', mediaType }
-  fail('invalid_tool_input', `派生状态导出模型媒体类型不受支持：${mediaType}`)
+  return DERIVED_DESCRIPTOR_BY_MEDIA[mediaType as BinaryMediaType]
 }
 
 function sha256Bytes(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
+}
+
+async function verifyParentBundleSource(
+  store: CadStateStore,
+  manifest: CadStateManifest,
+  failureMessage: string,
+): Promise<void> {
+  try {
+    await loadVerifiedCadSource(asSourceReader(store), manifest.parentBundle.ref, manifest.parentBundle.sha256)
+  } catch (error) {
+    if (error instanceof PatentToolError) throw error
+    fail('file_conflict', `${failureMessage}：${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /**
@@ -190,12 +208,7 @@ export async function persistCadState(input: PersistCadStateInput): Promise<Pers
   if (derivedSha256 !== manifest.derivedExport.sha256) {
     fail('file_conflict', `派生模型实际摘要 ${derivedSha256} 与状态清单声明 ${manifest.derivedExport.sha256} 不符`)
   }
-  try {
-    await loadVerifiedCadSource(asSourceReader(store), manifest.parentBundle.ref, manifest.parentBundle.sha256)
-  } catch (error) {
-    if (error instanceof PatentToolError) throw error
-    fail('file_conflict', `父来源无法通过离线核验：${error instanceof Error ? error.message : String(error)}`)
-  }
+  await verifyParentBundleSource(store, manifest, '父来源无法通过离线核验')
   let stored: { readonly ref: string; readonly sha256: string }
   try {
     stored = await store.putBytes(input.derivedBytes, descriptorFor(manifest.derivedExport.mediaType))
@@ -267,13 +280,7 @@ export async function loadVerifiedCadState(input: {
   if (canonicalJson(manifest.scope) !== canonicalJson(input.scope)) {
     fail('invalid_tool_input', 'CAD 派生状态清单的作用域与当前请求不符')
   }
-  try {
-    const parent = await loadVerifiedCadSource(asSourceReader(store), manifest.parentBundle.ref, manifest.parentBundle.sha256)
-    if (parent.bundleRef.ref !== manifest.parentBundle.ref) fail('file_conflict', '派生状态的父来源引用不一致')
-  } catch (error) {
-    if (error instanceof PatentToolError) throw error
-    fail('file_conflict', `派生状态的父来源无法核验：${error instanceof Error ? error.message : String(error)}`)
-  }
+  await verifyParentBundleSource(store, manifest, '派生状态的父来源无法核验')
   let bytes: Uint8Array
   try {
     bytes = await store.readBytes(manifest.derivedExport.ref)

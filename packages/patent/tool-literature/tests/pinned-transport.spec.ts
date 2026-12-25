@@ -86,8 +86,16 @@ describe('pinned download transport', () => {
       await response.arrayBuffer()
       expect(seenHost).toBe(`rebind.test:${port}`)
 
+      const viaUrl = await pinned.fetch(new URL(`http://rebind.test:${port}/paper.pdf`), { redirect: 'manual' })
+      expect(viaUrl.status).toBe(200)
+      await viaUrl.arrayBuffer()
+      const viaRequest = await pinned.fetch(new Request(`http://rebind.test:${port}/paper.pdf`), { redirect: 'manual' })
+      expect(viaRequest.status).toBe(200)
+      await viaRequest.arrayBuffer()
+      expect(requests).toBe(3)
+
       await expect(pinned.fetch(`http://unpinned.test:${port}/paper.pdf`, { redirect: 'manual' })).rejects.toThrow()
-      expect(requests).toBe(1)
+      expect(requests).toBe(3)
     } finally {
       await pinned.close()
       await new Promise<void>((resolve) => { server.close(() => { resolve() }) })

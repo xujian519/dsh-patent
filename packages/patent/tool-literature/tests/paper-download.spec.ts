@@ -73,6 +73,8 @@ type ExecuteToolDeps = {
   callSignal?: AbortSignal
   /** Host resolver; defaults to a public address so tests never depend on DNS. */
   resolveHost?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
+  /** Leave the production resolver in place instead of injecting a fake. */
+  omitResolveHost?: boolean
   /** Override the PDF body cap for tests. */
   maxPdfBytes?: number
 }
@@ -88,9 +90,12 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
+  const resolveHost = deps.omitResolveHost === true
+    ? undefined
+    : deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }])
   ctx.tools.register(createPaperDownloadTool({
     ...deps,
-    resolveHost: deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }]),
+    ...(resolveHost === undefined ? {} : { resolveHost }),
     ...(cwd === undefined ? {} : { cwd }),
   }))
   return executeToolFixture(ctx, {
@@ -209,6 +214,7 @@ describe('paper_download', () => {
           registry: registryWith({ extra: { pdf_url: 'https://pdf.example/w123.pdf' }, url: 'https://page.example/x' }),
           fetchImpl: failingFetch(403),
           extractor: extractorWith(run, { guarded: false }),
+          omitResolveHost: true,
         },
       )
       expect(result.isError).toBe(false)

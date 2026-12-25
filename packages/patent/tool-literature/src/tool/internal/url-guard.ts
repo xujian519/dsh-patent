@@ -34,54 +34,41 @@ const MAX_REDIRECTS = 5
 const RESERVED_HOST_SUFFIX = /(?:^|\.)(?:example|test|invalid)$/i
 
 /**
- * Parse a validated IPv4 literal into its four octets.
- * @param address - an IPv4 literal that `isIP` accepted.
- * @returns the octets, or `undefined` when the text does not parse.
+ * Split a dotted IPv4 literal that `isIP` accepted into its four octets.
+ * @param address - an IPv4 literal that `isIP` accepted as version 4.
+ * @returns the four octets.
  */
-function parseIpv4(address: string): readonly number[] | undefined {
-  if (isIP(address) !== 4) return undefined
-  const parts = address.split('.').map(Number)
-  return parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255)
-    ? parts
-    : undefined
+function ipv4Octets(address: string): readonly number[] {
+  return address.split('.').map(Number)
 }
 
 /**
- * Parse an IPv6 literal into eight 16-bit groups, expanding `::` and the
- * dotted-quad tail. Browser URL normalization rewrites IPv4-mapped literals to
- * hex groups, so classification cannot inspect the original spelling.
- * @param address - an IPv6 literal that `isIP` accepted.
- * @returns the eight groups, or `undefined` when the text does not parse.
+ * Parse an IPv6 literal that `isIP` accepted into eight 16-bit groups,
+ * expanding `::` and the dotted-quad tail. Browser URL normalization rewrites
+ * IPv4-mapped literals to hex groups, so classification cannot inspect the
+ * original spelling.
+ * @param address - an IPv6 literal that `isIP` accepted as version 6.
+ * @returns the eight groups.
  */
-function parseIpv6(address: string): readonly number[] | undefined {
-  if (isIP(address) !== 6) return undefined
+function ipv6Groups(address: string): readonly number[] {
   let text = address.toLowerCase()
   const lastColon = text.lastIndexOf(':')
   const tail = text.slice(lastColon + 1)
   if (tail.includes('.')) {
     const octets = tail.split('.').map(Number)
-    if (octets.length !== 4) return undefined
-    const high = ((octets[0] ?? 0) << 8) | (octets[1] ?? 0)
-    const low = ((octets[2] ?? 0) << 8) | (octets[3] ?? 0)
+    const high = (Number(octets[0]) << 8) | Number(octets[1])
+    const low = (Number(octets[2]) << 8) | Number(octets[3])
     text = `${text.slice(0, lastColon)}:${high.toString(16)}:${low.toString(16)}`
   }
   const compressed = text.split('::')
-  if (compressed.length > 2) return undefined
-  const left = compressed[0] === '' || compressed[0] === undefined ? [] : compressed[0].split(':')
-  const right = compressed.length === 2 && compressed[1] !== undefined && compressed[1] !== ''
-    ? compressed[1].split(':')
+  const leftText = String(compressed[0])
+  const left = leftText === '' ? [] : leftText.split(':')
+  const right = compressed.length === 2 && compressed[1] !== ''
+    ? String(compressed[1]).split(':')
     : []
-  if (compressed.length === 1 && left.length !== 8) return undefined
-  if (compressed.length === 2 && left.length + right.length > 7) return undefined
   const fill = compressed.length === 2 ? 8 - left.length - right.length : 0
   const parts = [...left, ...Array.from({ length: fill }, () => '0'), ...right]
-  if (parts.length !== 8) return undefined
-  const groups: number[] = []
-  for (const part of parts) {
-    if (!/^[0-9a-f]{1,4}$/.test(part)) return undefined
-    groups.push(Number.parseInt(part, 16))
-  }
-  return groups
+  return parts.map(part => Number.parseInt(part, 16))
 }
 
 /** Whether an IPv4 address is loopback, private, link-local, CGNAT or otherwise non-public. */
@@ -145,14 +132,8 @@ export function isPrivateAddress(address: string): boolean {
   /* v8 ignore next -- split always yields at least one element. */
   const bare = address.replace(/^\[|\]$/g, '').split('%')[0] ?? ''
   const version = isIP(bare)
-  if (version === 4) {
-    const octets = parseIpv4(bare)
-    return octets === undefined || isPrivateIpv4(octets)
-  }
-  if (version === 6) {
-    const groups = parseIpv6(bare)
-    return groups === undefined || isPrivateIpv6(groups)
-  }
+  if (version === 4) return isPrivateIpv4(ipv4Octets(bare))
+  if (version === 6) return isPrivateIpv6(ipv6Groups(bare))
   return true
 }
 

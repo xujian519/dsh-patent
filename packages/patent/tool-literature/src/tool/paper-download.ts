@@ -205,7 +205,7 @@ async function fetchPdfBody(
       durationMs: Date.now() - start,
     }
   } finally {
-    await pinned?.close().catch(() => undefined)
+    await Promise.allSettled([pinned?.close()])
   }
 }
 

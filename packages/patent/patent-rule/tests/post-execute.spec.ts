@@ -65,6 +65,11 @@ function makeRulesFixture(): string {
       '    severity: minor',
       '    action: log',
       '    check: { type: keyword_blocklist, keywords: ["LOGWORD"] }',
+      '  - id: TEST-NEG',
+      '    name: 测试否定语境',
+      '    severity: critical',
+      '    action: block',
+      '    check: { type: keyword_blocklist, negationContext: true, keywords: ["NEGWORD"] }',
     ].join('\n'),
     'utf8',
   )
@@ -99,6 +104,47 @@ describe('tools/post-execute output gate', () => {
     }))
     expect(result.isError).toBe(true)
     expect(result.error?.message).toMatch(/TEST-BLOCK/)
+  })
+
+  it('judges a real newline in a draft field as a sentence boundary like plain text', async () => {
+    const plain = await mount({ rulesDir: makeRulesFixture() })
+    plain.tools.register(deliveryTool('draft_claims', '不得编造\nNEGWORD'))
+    const plainResult = await executeToolFixture(plain, exec('draft_claims', {}))
+    expect(plainResult.isError).toBe(true)
+    expect(plainResult.error?.message).toMatch(/TEST-NEG/)
+
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.tools.register(deliveryTool('render_patent_document', 'HTML written: /tmp/out.html'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document', {
+      draft: { body: '不得编造\nNEGWORD' },
+    }))
+    expect(result.isError).toBe(true)
+    expect(result.error?.message).toMatch(/TEST-NEG/)
+  })
+
+  it('judges adjacent draft fields as separate lines, not one JSON object', async () => {
+    const plain = await mount({ rulesDir: makeRulesFixture() })
+    plain.tools.register(deliveryTool('draft_claims', '本方案不得编造\nNEGWORD'))
+    const plainResult = await executeToolFixture(plain, exec('draft_claims', {}))
+    expect(plainResult.isError).toBe(true)
+    expect(plainResult.error?.message).toMatch(/TEST-NEG/)
+
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.tools.register(deliveryTool('render_patent_document', 'HTML written: /tmp/out.html'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document', {
+      draft: { footer: '本方案不得编造', title: 'NEGWORD' },
+    }))
+    expect(result.isError).toBe(true)
+    expect(result.error?.message).toMatch(/TEST-NEG/)
+  })
+
+  it('keeps same-line negation context exempt for a draft field', async () => {
+    const ctx = await mount({ rulesDir: makeRulesFixture() })
+    ctx.tools.register(deliveryTool('render_patent_document', 'HTML written: /tmp/out.html'))
+    const result = await executeToolFixture(ctx, exec('render_patent_document', {
+      draft: { body: '本方案不得编造 NEGWORD' },
+    }))
+    expect(result.isError).toBe(false)
   })
 
   it('accepts a render result whose draft argument is clean', async () => {

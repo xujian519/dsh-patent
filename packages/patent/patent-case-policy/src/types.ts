@@ -43,11 +43,18 @@ export type SessionCaseBindingState =
   | { readonly kind: 'bound'; readonly binding: SessionCaseBinding }
   | { readonly kind: 'invalid'; readonly reason: string }
 
-/** Durable audit marker that an ordinary file tool changed a case workspace file outside public commits. */
+/**
+ * Durable audit marker that a dispatched ordinary file tool may have changed a case
+ * workspace file outside public commits. Successful results (including structured
+ * partial apply_patch outcomes), post-dispatch cancellations (`ABORTED` or `FS_ABORTED`),
+ * and those outcomes when a downstream tools/post-execute listener blocks or throws all
+ * record it; calls refused before dispatch and tool-body failures that changed nothing
+ * record none.
+ */
 export interface SessionExternalChange {
   /** Version of the durable marker payload. */
   readonly schemaVersion: 1
-  /** Tool call that performed the modification. */
+  /** Tool call that may have modified the file. */
   readonly callId: ToolCallId
   /** File tool name. */
   readonly tool: string
@@ -149,7 +156,7 @@ declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /** One immutable binding of this Session's model and tool activity to a managed matter. */
     'patent-case/session-binding': SessionCaseBinding
-    /** One successful ordinary file-tool change that awaits explicit case adoption as a candidate. */
+    /** One dispatched ordinary file-tool change that may have modified workspace files and awaits explicit case adoption as a candidate. */
     'patent-case/external-change': SessionExternalChange
   }
 }

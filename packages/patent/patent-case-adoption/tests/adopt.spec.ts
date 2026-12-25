@@ -198,6 +198,42 @@ async function writeOtherBootstrap(
   return writeStartingBootstrap(service, otherRequest, candidate, createdAt)
 }
 
+async function dropOperationJournal(deviceRoot: string): Promise<void> {
+  await rm(join(deviceRoot, 'operations'), { recursive: true, force: true })
+}
+
+async function switchDeviceIdentity(deviceRoot: string, hex: string): Promise<void> {
+  await dropOperationJournal(deviceRoot)
+  await writeFile(join(deviceRoot, 'device.json'), JSON.stringify({
+    schemaVersion: 1,
+    deviceId: `device_${hex.repeat(32)}`,
+    actorId: `actor_${hex.repeat(32)}`,
+    actorName: producer.actorName,
+  }))
+}
+
+async function expectIntactAdoption(
+  service: Context['patentCase'],
+  workspace: string,
+  matterId: AdoptLegacyCandidateRequest['matterId'],
+  commitId: Digest,
+): Promise<void> {
+  const projection = await service.readCaseProjection(workspace, matterId)
+  expect(projection.commits).toEqual([{ recordId: commitId, status: 'ready', issues: [] }])
+  expect(projection.resources).toHaveLength(11)
+  expect(projection.records.some(item => item.status === 'invalid' || item.status === 'unsupported')).toBe(false)
+  const files = domainBodies(projection, 'patent.adoption.file')
+  expect(files).toHaveLength(11)
+  const claims = files.find(file => file['relativePath'] === '04-撰写/claims.md') as JsonObject
+  const revision = await service.readCaseRevision(
+    workspace,
+    matterId,
+    claims['resourceId'] as ResourceId,
+    claims['revisionId'] as RevisionId,
+  )
+  expect(Buffer.from(revision.bytes).toString('utf8')).toBe('claims-body\n')
+}
+
 describe('confirmed legacy adoption commit', () => {
   it('adopts the exact confirmed candidate without changing legacy files', async () => {
     const { legacyRoot, workspace, deviceRoot, support } = await createFixture()
@@ -402,6 +438,193 @@ describe('confirmed legacy adoption commit', () => {
     const beforeThird = await snapshotTree(packageRoot)
     await expect(adoptLegacyCandidate(service, thirdRequest)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
     expect(await snapshotTree(packageRoot)).toEqual(beforeThird)
+  })
+
+  it('refuses replay when an existing commit recordRefs differ from the confirmed plan', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+
+    await expect(adoptLegacyCandidate(service, request)).resolves.toEqual({
+      status: 'replayed',
+      matterId: request.matterId,
+      operationId: request.operationId,
+      commitId: first.commitId,
+    })
+
+    const commitNames = await readdir(join(packageRoot, 'commits'))
+    expect(commitNames).toHaveLength(1)
+    const commitPath = join(packageRoot, 'commits', commitNames[0] as string)
+    const commitRecord = JSON.parse(await readFile(commitPath, 'utf8')) as JsonObject
+    const commitBody = commitRecord['body'] as JsonObject
+    const recordRefs = commitBody['recordRefs'] as string[]
+    expect(recordRefs.length).toBeGreaterThan(1)
+    commitBody['recordRefs'] = recordRefs.slice(1)
+    const tamperedCommitId = canonicalDigest(commitRecord)
+    await rm(commitPath)
+    await put(packageRoot, `commits/${tamperedCommitId.slice(7)}.json`, canonicalizeJson(commitRecord))
+    const afterTamper = await snapshotTree(packageRoot)
+
+    await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterTamper)
+    await expectIntactAdoption(service, workspace, request.matterId, tamperedCommitId)
+
+    await dropOperationJournal(deviceRoot)
+    await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterTamper)
+    await expectIntactAdoption(service, workspace, request.matterId, tamperedCommitId)
+  })
+
+  it('refuses replay when an existing summary record fields differ from the confirmed plan', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+
+    const summaryDir = join(packageRoot, 'records', 'patent.adoption.summary')
+    const summaryNames = await readdir(summaryDir)
+    expect(summaryNames).toHaveLength(1)
+    const summaryName = summaryNames[0] as string
+    const summaryPath = join(summaryDir, summaryName)
+    const summaryRecord = JSON.parse(await readFile(summaryPath, 'utf8')) as JsonObject
+    const summaryBody = summaryRecord['body'] as JsonObject
+    summaryBody['files'] = (summaryBody['files'] as number) + 1
+    summaryBody['uniqueObjects'] = (summaryBody['uniqueObjects'] as number) + 1
+    const tamperedSummaryId = canonicalDigest(summaryRecord)
+    await rm(summaryPath)
+    await put(
+      packageRoot,
+      `records/patent.adoption.summary/${tamperedSummaryId.slice(7)}.json`,
+      canonicalizeJson(summaryRecord),
+    )
+
+    const oldSummaryId = `sha256:${summaryName.slice(0, -'.json'.length)}`
+    const commitNames = await readdir(join(packageRoot, 'commits'))
+    expect(commitNames).toHaveLength(1)
+    const commitPath = join(packageRoot, 'commits', commitNames[0] as string)
+    const commitRecord = JSON.parse(await readFile(commitPath, 'utf8')) as JsonObject
+    const commitBody = commitRecord['body'] as JsonObject
+    commitBody['recordRefs'] = (commitBody['recordRefs'] as string[])
+      .map(ref => (ref === oldSummaryId ? tamperedSummaryId : ref))
+    const tamperedCommitId = canonicalDigest(commitRecord)
+    await rm(commitPath)
+    await put(packageRoot, `commits/${tamperedCommitId.slice(7)}.json`, canonicalizeJson(commitRecord))
+    const afterTamper = await snapshotTree(packageRoot)
+    await dropOperationJournal(deviceRoot)
+
+    await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterTamper)
+    await expectIntactAdoption(service, workspace, request.matterId, tamperedCommitId)
+  })
+
+  it('refuses a different producer principal replaying the same operation without writing records', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    const afterFirst = await snapshotTree(packageRoot)
+
+    await switchDeviceIdentity(deviceRoot, 'b')
+    await expect(adoptLegacyCandidate(service, request)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterFirst)
+    await expectIntactAdoption(service, workspace, request.matterId, first.commitId)
+  })
+
+  it('replays an existing adoption commit without rewriting when the operation journal is missing', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    const afterFirst = await snapshotTree(packageRoot)
+
+    await dropOperationJournal(deviceRoot)
+    const replay = await adoptLegacyCandidate(service, request)
+    expect(replay).toEqual({
+      status: 'replayed',
+      matterId: request.matterId,
+      operationId: request.operationId,
+      commitId: first.commitId,
+    })
+    expect(await snapshotTree(packageRoot)).toEqual(afterFirst)
+    await expectIntactAdoption(service, workspace, request.matterId, first.commitId)
+  })
+
+  it('refuses the same operation with a different request producer identity before writing', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    const afterFirst = await snapshotTree(packageRoot)
+
+    await dropOperationJournal(deviceRoot)
+    const changed = { ...request, producer: { ...producer, version: '9.9.9' } }
+    await expect(adoptLegacyCandidate(service, changed)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterFirst)
+    await expectIntactAdoption(service, workspace, request.matterId, first.commitId)
+  })
+
+  it('refuses a different preview replay with the same operation and producer before writing', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const otherFixture = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const otherCandidate = caseAOf((await scanLegacyWorkspace(otherFixture.legacyRoot)).preview)
+    expect(otherCandidate.fingerprint).toBe(candidate.fingerprint)
+    expect(otherCandidate.previewId).not.toBe(candidate.previewId)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    const afterFirst = await snapshotTree(packageRoot)
+
+    await dropOperationJournal(deviceRoot)
+    const otherRequest = {
+      ...requestFor(service, otherCandidate, otherFixture.legacyRoot, workspace),
+      matterId: request.matterId,
+      operationId: request.operationId,
+    }
+    await expect(adoptLegacyCandidate(service, otherRequest)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterFirst)
+    await expectIntactAdoption(service, workspace, request.matterId, first.commitId)
+  })
+
+  it('refuses a different producer and preview replay without writing records', async () => {
+    const { legacyRoot, workspace, deviceRoot } = await createFixture()
+    const otherFixture = await createFixture()
+    const context = await mount(deviceRoot, [workspace])
+    const service = context.patentCase
+    const candidate = caseAOf((await scanLegacyWorkspace(legacyRoot)).preview)
+    const otherCandidate = caseAOf((await scanLegacyWorkspace(otherFixture.legacyRoot)).preview)
+    const request = requestFor(service, candidate, legacyRoot, workspace)
+    const first = await adoptLegacyCandidate(service, request)
+    const packageRoot = join(workspace, '_patent-case', 'packages', request.matterId)
+    const afterFirst = await snapshotTree(packageRoot)
+
+    await switchDeviceIdentity(deviceRoot, 'c')
+    const otherRequest = {
+      ...requestFor(service, otherCandidate, otherFixture.legacyRoot, workspace),
+      matterId: request.matterId,
+      operationId: request.operationId,
+    }
+    await expect(adoptLegacyCandidate(service, otherRequest)).rejects.toMatchObject({ code: 'WORKSPACE_CONFLICT' })
+    expect(await snapshotTree(packageRoot)).toEqual(afterFirst)
+    await expectIntactAdoption(service, workspace, request.matterId, first.commitId)
   })
 
   it('resumes adoption inspection after a capability-bearing application commit', async () => {

@@ -61,8 +61,11 @@ const RATIO_85: ReductionRule = {
   requiresFiling: true,
   sourceDoc: null,
   effectiveFrom: null,
-  verifiedOn: null,
+  verifiedOn: '2026-01-01',
 }
+
+/** The same ratio without a verification date: any reduced figure is unverified. */
+const UNVERIFIED_RATIO_85: ReductionRule = { ...RATIO_85, verifiedOn: null }
 
 describe('pricing a case', () => {
   it('reports an untranscribed amount as the item and its count, with no figure', () => {
@@ -476,6 +479,88 @@ describe('pricing a case', () => {
     })
   })
 
+  it('does not mark a reduced figure verified when the reduction rule has no verification date', () => {
+    const report = computeFees(
+      table([transcribed], [UNVERIFIED_RATIO_85]),
+      query({ reduction: { kind: 'individual', filed: true } }),
+      POLICY,
+    )
+    expect(report.lines[0]).toMatchObject({
+      subtotal: '900.00',
+      payable: '135.00',
+      status: 'unverified',
+      reduction: '减缴 85%',
+    })
+    expect(report.lines[0]?.notes).toContain('减缴比例未核验：减缴 85% 未记录核验日期，减缴后金额未核验。')
+    expect(report.total).toEqual({ amount: null, complete: false, unverifiedIds: ['application-fee'] })
+    expect(report.reduction).toEqual({
+      kind: 'individual',
+      filed: true,
+      reductionPercent: '85',
+      applied: true,
+      reason: '减缴比例未核验：减缴 85% 未记录核验日期，减缴后金额未核验。',
+    })
+  })
+
+  it('reports only the verified lines when an unverified reduction rule applies under the permissive policy', () => {
+    const fixed = item({
+      id: 'record-copy-fee',
+      name: '专利文件副本证明费',
+      trigger: 'filing',
+      basis: 'per-case',
+      amount: '100',
+      reducible: false,
+      verifiedOn: '2026-01-01',
+    })
+    const report = computeFees(
+      table([transcribed, fixed], [UNVERIFIED_RATIO_85]),
+      query({ reduction: { kind: 'individual', filed: true } }),
+      PERMISSIVE,
+    )
+    expect(report.lines.map(line => [line.id, line.status, line.payable])).toEqual([
+      ['application-fee', 'unverified', '135.00'],
+      ['record-copy-fee', 'verified', '100.00'],
+    ])
+    expect(report.total).toEqual({ amount: '100.00', complete: false, unverifiedIds: ['application-fee'] })
+  })
+
+  it('keeps a line verified when an unverified reduction rule was not applied', () => {
+    const notFiled = computeFees(
+      table([transcribed], [UNVERIFIED_RATIO_85]),
+      query({ reduction: { kind: 'individual', filed: false } }),
+      POLICY,
+    )
+    expect(notFiled.lines[0]).toMatchObject({ payable: '900.00', status: 'verified', reduction: '未减缴（未备案）' })
+    expect(notFiled.total).toEqual({ amount: '900.00', complete: true, unverifiedIds: [] })
+
+    const outOfScope = computeFees(
+      table([item({ ...transcribed, reducible: false })], [UNVERIFIED_RATIO_85]),
+      query({ reduction: { kind: 'individual', filed: true } }),
+      POLICY,
+    )
+    expect(outOfScope.lines[0]).toMatchObject({ payable: '900.00', status: 'verified', reduction: '未减缴（不适用）' })
+    expect(outOfScope.total).toEqual({ amount: '900.00', complete: true, unverifiedIds: [] })
+  })
+
+  it('contrasts a verified reduction rule with an unverified one', () => {
+    const verified = computeFees(
+      table([transcribed], [RATIO_85]),
+      query({ reduction: { kind: 'individual', filed: true } }),
+      POLICY,
+    )
+    const unverified = computeFees(
+      table([transcribed], [UNVERIFIED_RATIO_85]),
+      query({ reduction: { kind: 'individual', filed: true } }),
+      POLICY,
+    )
+    expect(verified.lines[0]).toMatchObject({ payable: '135.00', status: 'verified' })
+    expect(verified.total).toEqual({ amount: '135.00', complete: true, unverifiedIds: [] })
+    expect(verified.reduction?.reason).toBe('已按减缴 85% 计算适用费种。')
+    expect(unverified.lines[0]).toMatchObject({ payable: '135.00', status: 'unverified' })
+    expect(unverified.total).toEqual({ amount: null, complete: false, unverifiedIds: ['application-fee'] })
+    expect(unverified.reduction?.reason).not.toBe('已按减缴 85% 计算适用费种。')
+  })
+
   it('keeps the full amount when the reduction record was not filed', () => {
     const report = computeFees(
       table([transcribed], [RATIO_85]),
@@ -504,7 +589,30 @@ describe('pricing a case', () => {
     const report = computeFees(table([fee], [{ ...RATIO_85, requiresFiling: false }]), query({ reduction: { kind: 'individual', filed: true } }), POLICY)
     expect(report.lines[0]).toMatchObject({ payable: '900.00', reduction: '未减缴（适用范围未登记）' })
     expect(report.lines[0]?.notes).toEqual(['减缴适用范围未登记：本项按全额计。'])
-    expect(report.reduction?.reason).toBe('本案没有落在减缴范围内的费用项。')
+    expect(report.reduction).toEqual({
+      kind: 'individual',
+      filed: true,
+      reductionPercent: '85',
+      applied: false,
+      reason: '减缴适用范围未登记：本次不按减缴计算。',
+    })
+  })
+
+  it('does not report an unrecorded scope when every item is outside the reduction', () => {
+    const fee = item({ ...transcribed, reducible: false })
+    const report = computeFees(
+      table([fee], [{ ...RATIO_85, requiresFiling: false }]),
+      query({ reduction: { kind: 'individual', filed: true } }),
+      POLICY,
+    )
+    expect(report.lines[0]).toMatchObject({ payable: '900.00', reduction: '未减缴（不适用）' })
+    expect(report.reduction).toEqual({
+      kind: 'individual',
+      filed: true,
+      reductionPercent: '85',
+      applied: false,
+      reason: '本案没有落在减缴范围内的费用项。',
+    })
   })
 
   it('refuses a reduced figure while the ratio is untranscribed', () => {
@@ -549,6 +657,35 @@ describe('pricing a case', () => {
     )
     expect(report.lines[0]).toMatchObject({ payable: '900.00', reduction: '未减缴（仅前 6 年适用）' })
     expect(report.lines[0]?.notes).toEqual(['减缴只覆盖第 6 年度及以前：本年度按全额计。'])
+    expect(report.reduction).toEqual({
+      kind: 'individual',
+      filed: true,
+      reductionPercent: '85',
+      applied: false,
+      reason: '减缴仅覆盖前 6 年，本年度不按减缴计算。',
+    })
+  })
+
+  it('reports the year cap of a shipped annual fee instead of saying no item is in scope', () => {
+    const report = computeFees(
+      loadFeeTable(),
+      query({ triggers: ['annual-fee'], annuityYears: [11], reduction: { kind: 'individual', filed: true } }),
+      POLICY,
+    )
+    expect(report.lines).toHaveLength(1)
+    expect(report.lines[0]).toMatchObject({
+      id: 'annual-fee-11',
+      payable: '4000.00',
+      status: 'verified',
+      reduction: '未减缴（仅前 10 年适用）',
+    })
+    expect(report.reduction).toEqual({
+      kind: 'individual',
+      filed: true,
+      reductionPercent: '85',
+      applied: false,
+      reason: '减缴仅覆盖前 10 年，本年度不按减缴计算。',
+    })
   })
 
   it('records a reduction of an untranscribed amount without inventing the figure', () => {

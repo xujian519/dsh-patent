@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -35,5 +35,13 @@ describe('resolveRealPath', () => {
     const target = tempDir('dsh-realpath-target-')
     symlinkSync(target, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
     expect(resolveRealPath(join(root, 'link'))).toBe(resolveRealPath(target))
+  })
+
+  it('folds case variants on case-insensitive filesystems to the on-disk spelling', () => {
+    const root = tempDir('dsh-realpath-')
+    writeFileSync(join(root, 'knowledge.db'), 'x')
+    writeFileSync(join(root, 'case-probe.txt'), 'x')
+    if (!existsSync(join(root, 'CASE-PROBE.TXT'))) return
+    expect(resolveRealPath(join(root, 'KNOWLEDGE.DB'))).toBe(join(resolveRealPath(root), 'knowledge.db'))
   })
 })

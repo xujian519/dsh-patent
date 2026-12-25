@@ -13,18 +13,21 @@ import {
   type CaseToolScope,
   type GateValidationRequirement,
 } from '@deepseek-ai/dsh-patent-case-tools'
+import { MANAGED_FILING_RULE_CHECK_SCOPE } from './managed-rule-gate.ts'
 
 /**
  * Build the required input-bound checks for one managed filing draft.
  * Both checks must have evaluated the exact filing-text projection the engine
- * will use, under the current restriction generation.
+ * will use, under the current restriction generation; the rule check must also
+ * cover the filing-drafting rule scope.
  * @param draft - Validated managed filing draft.
- * @returns Required gate validations bound to the draft's full-text projection.
+ * @returns Required gate validations bound to the draft's full-text projection and rule scope.
  */
 export function managedFilingInputRequirements(draft: SpecDraft): readonly GateValidationRequirement[] {
   const textRef = textGateInputRef('text', filingTextsFromDraft(draft).text)
+  const scopeRef = textGateInputRef('scope', MANAGED_FILING_RULE_CHECK_SCOPE)
   return [
-    { ...MANAGED_RULE_CHECK_VALIDATION, inputRefs: [textRef] },
+    { ...MANAGED_RULE_CHECK_VALIDATION, inputRefs: [textRef, scopeRef] },
     { ...MANAGED_LAW_VERIFY_VALIDATION, inputRefs: [textRef] },
   ]
 }
@@ -56,6 +59,8 @@ export async function assertManagedFilingInputChecks(
     })
   throw new PatentCaseProtocolError(
     'DEPENDENCY_STALE',
-    `受管成文缺少当前草案的有效检查记录：${problems.join('；')}。请对当前草案全文重新运行 rule_check 与 law_verify 后再成文。`,
+    `受管成文缺少当前草案的有效检查记录：${problems.join('；')}。`
+      + `请对当前草案全文以 scope=${MANAGED_FILING_RULE_CHECK_SCOPE}`
+      + '（或 patent-full、领域 scope 等覆盖成文规则域的 scope）重新运行 rule_check，并重新运行 law_verify 后再成文。',
   )
 }

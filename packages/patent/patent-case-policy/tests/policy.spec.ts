@@ -6,6 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { FsError } from '@deepseek-ai/dsh-fs'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LlmRuntime, {
   createUserMessage,
@@ -30,7 +31,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import ToolRuntime, { defineTool, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { defineTool, type PostToolDecision, type PreToolDecision, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import PatentCasePolicy, {
   type Config as PolicyConfig,
@@ -114,6 +115,7 @@ async function fixture(options: {
   workspace?: string
   withWorkingDirectory?: boolean
   inheritPolicyWorkspaces?: boolean
+  toolFailure?: (name: string, args: unknown) => Error | undefined
 } = {}): Promise<Fixture> {
   const workspace = options.workspace ?? await realpath(await mkdtemp(join(tmpdir(), 'dsh-case-policy-workspace-')))
   const deviceRoot = await realpath(await mkdtemp(join(tmpdir(), 'dsh-case-policy-device-')))
@@ -145,7 +147,7 @@ async function fixture(options: {
     localProviders: options.localProviders ?? [],
   })
   ctx.llm.registerAdapter(['mock', 'external'], adapter)
-  const bodies = await registerTools(ctx)
+  const bodies = await registerTools(ctx, options.toolFailure)
   if ((options.initializeCase ?? true) && (options.mountPatentCase ?? true)) {
     await initializeCase(ctx, workspace, matterId)
   }
@@ -408,10 +410,18 @@ async function send(agent: Agent): Promise<void> {
   await agent.whenIdle()
 }
 
-async function registerTools(ctx: Context): Promise<Map<string, number>> {
+async function registerTools(
+  ctx: Context,
+  toolFailure?: (name: string, args: unknown) => Error | undefined,
+): Promise<Map<string, number>> {
   const bodies = new Map<string, number>()
   const recordBody = (name: string): void => {
     bodies.set(name, (bodies.get(name) ?? 0) + 1)
+  }
+  const runBody = (name: string, args: unknown): void => {
+    recordBody(name)
+    const failure = toolFailure?.(name, args)
+    if (failure !== undefined) throw failure
   }
   for (const name of ['write', 'edit']) {
     ctx.tools.register(defineTool({
@@ -428,8 +438,8 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
         schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
         render: () => [{ type: 'text', text: 'ok' }],
       },
-      execute: async () => {
-        recordBody(name)
+      execute: async (args) => {
+        runBody(name, args)
         return { ok: true }
       },
     }))
@@ -454,11 +464,38 @@ async function registerTools(ctx: Context): Promise<Map<string, number>> {
     description: 'patch',
     parameters: { input: { type: 'string', required: true } },
     output: {
-      schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+      schema: { type: 'json' },
       render: () => [{ type: 'text', text: 'ok' }],
     },
-    execute: async () => {
-      recordBody('apply_patch')
+    execute: async (args) => {
+      runBody('apply_patch', args)
+      if (args.input.includes('+partial')) {
+        return {
+          phase: 'commit',
+          cancelled: false,
+          affectedPaths: ['04-撰写/a.md'],
+          operations: [
+            {
+              index: 0,
+              kind: 'add',
+              path: '04-撰写/a.md',
+              patchLine: 1,
+              status: 'completed',
+              changes: [{ path: '04-撰写/a.md', before: null, after: 'partial\n' }],
+            },
+            {
+              index: 1,
+              kind: 'update',
+              path: '04-撰写/b.md',
+              patchLine: 4,
+              status: 'failed',
+              code: 'FS_PATCH_MISMATCH',
+              message: 'hunk does not match',
+            },
+            { index: 2, kind: 'delete', path: '04-撰写/c.md', patchLine: 7, status: 'skipped' },
+          ],
+        }
+      }
       return { ok: true }
     },
   }))
@@ -1295,6 +1332,276 @@ describe('managed patent-case tool policy', () => {
     listCases.mockRejectedValueOnce('damaged session record')
     expect(await call(ctx, agent, 'read', { file_path: 'c.md' }))
       .toMatchObject({ isError: true, error: { info: { code: 'SERVICE_UNAVAILABLE' } } })
+  })
+})
+
+describe('managed patent-case external-change recording', () => {
+  const externalChanges = (agent: Agent) =>
+    agent.session.snapshotEvents().filter(event => event.type === 'patent-case/external-change')
+
+  async function boundAgent(ctx: Context, workspace: string, id: string): Promise<Agent> {
+    const agent = await makeAgent(ctx, workspace, id)
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    return agent
+  }
+
+  it('records one durable external change for a successful write', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'successful-write')
+    const result = await call(ctx, agent, 'write', {
+      file_path: '04-撰写/a.md',
+      content: 'x',
+    }, 'successful-write-call')
+    expect(result.isError).toBe(false)
+    expect(externalChanges(agent)).toMatchObject([{
+      data: {
+        schemaVersion: 1,
+        callId: 'successful-write-call',
+        tool: 'write',
+        paths: [join(workspace, '04-撰写/a.md')],
+      },
+    }])
+  })
+
+  it('does not record a downstream pre-execute denial', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'downstream-denial')
+    ctx.on('tools/pre-execute', async (): Promise<PreToolDecision> => ({ kind: 'deny', reason: 'downstream policy denied' }))
+    const result = await call(ctx, agent, 'write', {
+      file_path: 'a.md',
+      content: 'x',
+    }, 'downstream-denied')
+    expect(result).toMatchObject({ isError: true, error: { message: 'downstream policy denied' } })
+    expect(bodies.get('write') ?? 0).toBe(0)
+    expect(externalChanges(agent)).toHaveLength(0)
+  })
+
+  it('does not record an approval denial or rejection', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'approval-denial')
+    let decision: PreToolDecision = { kind: 'ask', reason: 'confirm write' }
+    ctx.on('tools/pre-execute', async (): Promise<PreToolDecision> => decision)
+
+    const unavailable = await call(ctx, agent, 'write', { file_path: 'a.md', content: 'x' }, 'approval-unavailable')
+    expect(unavailable).toMatchObject({
+      isError: true,
+      error: { info: { name: 'ApprovalError', code: 'APPROVAL_UNAVAILABLE' } },
+    })
+
+    decision = {
+      kind: 'deny',
+      reason: 'the user rejected tool "write"',
+      info: { name: 'ApprovalError', code: 'APPROVAL_REJECTED' },
+    }
+    const rejected = await call(ctx, agent, 'write', { file_path: 'a.md', content: 'x' }, 'approval-rejected')
+    expect(rejected).toMatchObject({
+      isError: true,
+      error: { info: { name: 'ApprovalError', code: 'APPROVAL_REJECTED' } },
+    })
+
+    expect(bodies.get('write') ?? 0).toBe(0)
+    expect(externalChanges(agent)).toHaveLength(0)
+  })
+
+  it('does not record cancellation before dispatch', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'cancelled-before-dispatch')
+    let mode: 'cancel' | 'abort' = 'cancel'
+    const controller = new AbortController()
+    ctx.on('tools/pre-execute', async (): Promise<PreToolDecision> => {
+      if (mode === 'abort') controller.abort('caller cancelled')
+      return mode === 'cancel' ? { kind: 'cancel' } : { kind: 'allow' }
+    })
+
+    const cancelled = await call(ctx, agent, 'write', { file_path: 'a.md', content: 'x' }, 'cancelled-decision')
+    expect(cancelled).toMatchObject({ isError: true, error: { info: { code: 'ABORTED_BEFORE_DISPATCH' } } })
+
+    mode = 'abort'
+    const batch = await ctx.tools.execute({
+      calls: [{
+        type: 'tool-call',
+        id: brandString<ToolCallId>('aborted-call'),
+        name: 'write',
+        arguments: JSON.stringify({ file_path: 'b.md', content: 'x' }),
+      }],
+      agent,
+      signal: controller.signal,
+    })
+    expect(batch.results[0]?.result).toMatchObject({
+      isError: true,
+      error: { info: { code: 'ABORTED_BEFORE_DISPATCH' } },
+    })
+
+    expect(bodies.get('write') ?? 0).toBe(0)
+    expect(externalChanges(agent)).toHaveLength(0)
+  })
+
+  it('does not record failed edit, apply_patch, or write bodies', async () => {
+    const { ctx, workspace, bodies } = await fixture({
+      toolFailure: (name, args) => {
+        if (typeof args !== 'object' || args === null) return undefined
+        if (name === 'edit' && 'old_string' in args && args.old_string === 'missing') {
+          return new Error('old_string not found')
+        }
+        if (name === 'apply_patch' && 'input' in args && typeof args.input === 'string'
+          && args.input.includes('+Rejected')) {
+          return new Error('Patch rejected before any change')
+        }
+        if (name === 'write' && 'file_path' in args && args.file_path === 'existing-directory') {
+          return new Error('EISDIR: file_path is a directory')
+        }
+        return undefined
+      },
+    })
+    const agent = await boundAgent(ctx, workspace, 'tool-body-failures')
+    await mkdir(join(workspace, '04-撰写'), { recursive: true })
+
+    const edit = await call(ctx, agent, 'edit', {
+      file_path: '04-撰写/a.md',
+      old_string: 'missing',
+      new_string: 'replacement',
+    }, 'failed-edit')
+    expect(edit).toMatchObject({ isError: true, error: { message: 'old_string not found' } })
+
+    const patch = await call(ctx, agent, 'apply_patch', {
+      input: '*** Begin Patch\n*** Update File: 04-撰写/a.md\n@@\n-x\n+Rejected\n*** End Patch\n',
+    }, 'failed-patch')
+    expect(patch).toMatchObject({ isError: true, error: { message: 'Patch rejected before any change' } })
+
+    const write = await call(ctx, agent, 'write', {
+      file_path: 'existing-directory',
+      content: 'x',
+    }, 'failed-write')
+    expect(write).toMatchObject({ isError: true, error: { message: 'EISDIR: file_path is a directory' } })
+
+    expect(bodies.get('edit')).toBe(1)
+    expect(bodies.get('apply_patch')).toBe(1)
+    expect(bodies.get('write')).toBe(1)
+    expect(externalChanges(agent)).toHaveLength(0)
+  })
+
+  it('records a successful structured partial apply_patch outcome', async () => {
+    const { ctx, workspace } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'partial-patch')
+    const result = await call(ctx, agent, 'apply_patch', {
+      input: '*** Begin Patch\n*** Add File: 04-撰写/a.md\n+partial\n*** Update File: 04-撰写/b.md\n@@\n-x\n+y\n*** Delete File: 04-撰写/c.md\n*** End Patch\n',
+    }, 'partial-patch-call')
+    expect(result.isError).toBe(false)
+    expect(externalChanges(agent)).toMatchObject([{
+      data: {
+        callId: 'partial-patch-call',
+        tool: 'apply_patch',
+        paths: [
+          join(workspace, '04-撰写/a.md'),
+          join(workspace, '04-撰写/b.md'),
+          join(workspace, '04-撰写/c.md'),
+        ],
+      },
+    }])
+  })
+
+  it('records post-dispatch cancellation and filesystem aborts', async () => {
+    const { ctx, workspace, bodies } = await fixture({
+      toolFailure: (name, args) => {
+        if (name === 'edit' && typeof args === 'object' && args !== null
+          && 'file_path' in args && args.file_path === '04-撰写/aborted.md') {
+          return new FsError('edit aborted', 'FS_ABORTED')
+        }
+        return undefined
+      },
+    })
+    const agent = await boundAgent(ctx, workspace, 'post-dispatch-abort')
+    const controller = new AbortController()
+    ctx.on('tools/execute', async (_exec, next) => {
+      const result = await next()
+      controller.abort('caller cancelled after write')
+      return result
+    })
+    const batch = await ctx.tools.execute({
+      calls: [{
+        type: 'tool-call',
+        id: brandString<ToolCallId>('aborted-after-write'),
+        name: 'write',
+        arguments: JSON.stringify({ file_path: '04-撰写/after-write.md', content: 'x' }),
+      }],
+      agent,
+      signal: controller.signal,
+    })
+    expect(batch.results[0]?.result).toMatchObject({
+      isError: true,
+      error: { info: { name: 'AbortError', code: 'ABORTED' } },
+    })
+    const aborted = await call(ctx, agent, 'edit', {
+      file_path: '04-撰写/aborted.md',
+      old_string: 'a',
+      new_string: 'b',
+    }, 'fs-aborted-edit')
+    expect(aborted).toMatchObject({
+      isError: true,
+      error: { info: { name: 'FsError', code: 'FS_ABORTED' } },
+    })
+    expect(bodies.get('write')).toBe(1)
+    expect(bodies.get('edit')).toBe(1)
+    expect(externalChanges(agent)).toMatchObject([
+      {
+        data: {
+          callId: 'aborted-after-write',
+          tool: 'write',
+          paths: [join(workspace, '04-撰写/after-write.md')],
+        },
+      },
+      {
+        data: {
+          callId: 'fs-aborted-edit',
+          tool: 'edit',
+          paths: [join(workspace, '04-撰写/aborted.md')],
+        },
+      },
+    ])
+  })
+
+  it('records a successful write blocked by a downstream post-execute listener', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'post-execute-block')
+    ctx.on('tools/post-execute', async (): Promise<PostToolDecision> => ({
+      kind: 'block',
+      feedback: [{ type: 'text', text: 'blocked after file write' }],
+      info: { name: 'PolicyError', code: 'POST_EXECUTE_BLOCKED' },
+    }))
+    const result = await call(ctx, agent, 'write', {
+      file_path: '04-撰写/blocked.md',
+      content: 'x',
+    }, 'blocked-write')
+    expect(result).toMatchObject({ isError: true, error: { message: 'blocked after file write' } })
+    expect(bodies.get('write')).toBe(1)
+    expect(externalChanges(agent)).toMatchObject([{
+      data: {
+        callId: 'blocked-write',
+        tool: 'write',
+        paths: [join(workspace, '04-撰写/blocked.md')],
+      },
+    }])
+  })
+
+  it('records before propagating a failing downstream post-execute listener', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await boundAgent(ctx, workspace, 'post-execute-failure')
+    ctx.on('tools/post-execute', async (): Promise<PostToolDecision> => {
+      throw new Error('post-execute listener failed')
+    })
+    const result = await call(ctx, agent, 'write', {
+      file_path: '04-撰写/failure.md',
+      content: 'x',
+    }, 'post-execute-failure-write')
+    expect(result).toMatchObject({ isError: true, error: { message: 'post-execute listener failed' } })
+    expect(bodies.get('write')).toBe(1)
+    expect(externalChanges(agent)).toMatchObject([{
+      data: {
+        callId: 'post-execute-failure-write',
+        tool: 'write',
+        paths: [join(workspace, '04-撰写/failure.md')],
+      },
+    }])
   })
 })
 

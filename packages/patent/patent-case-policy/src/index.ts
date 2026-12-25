@@ -23,7 +23,7 @@ import type {
 } from '@deepseek-ai/dsh-patent-case'
 import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import type { PostToolDecision, PreToolDecision, ToolExecution, ToolGuardDenial } from '@deepseek-ai/dsh-tools'
+import { TOOL_ABORTED, type PostToolDecision, type PreToolDecision, type ToolExecution, type ToolExecutionResult, type ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { createPolicyPorts } from './adapters.ts'
 import { buildManagedToolAdmission, resolveManagedBaseRevisions } from './managed-targets.ts'
@@ -141,7 +141,7 @@ export class PatentCasePolicyService extends Service {
       return createCaseHostWriter(this.requirePatentCase())
         .withLegacyWorkspaceWrite(pending.legacyWorkspace, () => next())
     })
-    ctx.on('tools/post-execute', (exec, _result, next) => this.postExecute(exec, next))
+    ctx.on('tools/post-execute', (exec, result, next) => this.postExecute(exec, result, next), { prepend: true })
   }
 
   /**
@@ -460,11 +460,22 @@ export class PatentCasePolicyService extends Service {
 
   private async postExecute(
     exec: ToolExecution,
+    result: ToolExecutionResult,
     next: () => Promise<PostToolDecision>,
   ): Promise<PostToolDecision> {
-    const decision = await next()
+    let decision: PostToolDecision
+    try {
+      decision = await next()
+    } catch (error: unknown) {
+      this.recordExternalChange(exec, result)
+      throw error
+    }
+    return this.recordExternalChange(exec, result) ?? decision
+  }
+
+  private recordExternalChange(exec: ToolExecution, result: ToolExecutionResult): PostToolDecision | undefined {
     const change = this.pending.get(exec)?.externalChange
-    if (change === undefined || exec.agent === undefined) return decision
+    if (change === undefined || exec.agent === undefined || !mayHaveChangedWorkspaceFiles(result)) return undefined
     try {
       exec.agent.session.append('patent-case/external-change', {
         schemaVersion: 1,
@@ -472,7 +483,7 @@ export class PatentCasePolicyService extends Service {
         tool: change.tool,
         paths: [...change.paths],
       })
-      return decision
+      return undefined
     } catch (error: unknown) {
       /* v8 ignore start -- disposed Session logs are the only expected append failure after dispatch. */
       const detail = error instanceof Error ? error.message : '会话无法写入登记记录'
@@ -1005,6 +1016,13 @@ function deny(code: string, reason: string): PreToolDecision {
 
 function errorCode(error: unknown): string {
   return error instanceof PatentCaseProtocolError ? error.code : 'SERVICE_UNAVAILABLE'
+}
+
+/** Whether a dispatched file-tool result may have changed its admitted targets. */
+function mayHaveChangedWorkspaceFiles(result: ToolExecutionResult): boolean {
+  if (!result.isError) return true
+  const code = result.error.info?.code
+  return code === TOOL_ABORTED || code === 'FS_ABORTED'
 }
 
 export { PatentCasePolicyService as default }

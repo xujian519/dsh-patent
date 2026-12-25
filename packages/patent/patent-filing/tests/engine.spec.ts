@@ -317,7 +317,10 @@ describe('buildFiling', () => {
         new AbortController().signal,
       )
       expect(buildArgv[buildArgv.indexOf('--abstract-min-font-size-mm') + 1]).toBe('1.25')
-      expect(capturedContent?.['source_figures']).toEqual([figure])
+      expect(capturedContent?.['source_figures']).toEqual([
+        expect.stringMatching(/figure-inputs[\\/]figure-1\.png$/u),
+      ])
+      expect(capturedContent?.['figures']).toEqual(capturedContent?.['source_figures'])
       expect(result.figureMetrics).toEqual([{
         section: 'abstract_figure',
         figureIndex: 0,
@@ -536,9 +539,10 @@ describe('buildFiling', () => {
 
   it('rasterizes .svg figures first and keeps the caller figure order', async () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-filing-svg-'))
-    const first = join(work, 'fig1.svg')
-    const second = join(work, 'fig2.svg')
-    const png = join(work, 'fig3.png')
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-out-'))
+    const first = join(outDir, 'fig1.svg')
+    const second = join(outDir, 'fig2.svg')
+    const png = join(outDir, 'fig3.png')
     for (const path of [first, second, png]) writeFileSync(path, '<svg width="10" height="10"/>')
     const firstRaster = join(work, 'fig1-raster.png')
     const secondRaster = join(work, 'fig2-raster.png')
@@ -548,7 +552,6 @@ describe('buildFiling', () => {
       'render_figures.py': () => JSON.stringify({ status: 'ok', figures: [firstRaster, secondRaster] }),
       'build.py': buildReport(),
     })
-    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-out-'))
     const input = { content: { ...CONTENT, figures: [second, png, first] }, outputName: 'ordered', outputDir: outDir }
     try {
       const result = await buildFiling(input, buildOptions(spawner), outDir, new AbortController().signal)
@@ -597,10 +600,16 @@ describe('buildFiling', () => {
 
   it('reports a missing figure source before reaching the engine', async () => {
     const { spawner, calls } = answering({ 'build.py': buildReport() })
-    const input = { content: { ...CONTENT, figures: ['/nope/missing.png'] }, outputName: 'x', outputDir: '/tmp' }
-    await expect(buildFiling(input, buildOptions(spawner), '/tmp', new AbortController().signal))
-      .rejects.toThrow(/附图源件不存在：\/nope\/missing\.png/)
-    expect(calls).toHaveLength(0)
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-filing-missing-'))
+    const missing = join(cwd, 'missing.png')
+    try {
+      const input = { content: { ...CONTENT, figures: [missing] }, outputName: 'x', outputDir: cwd }
+      await expect(buildFiling(input, buildOptions(spawner), cwd, new AbortController().signal))
+        .rejects.toThrow(new RegExp(`附图源件不存在：${missing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+      expect(calls).toHaveLength(0)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 
   it('rejects a figure extension it cannot ingest', async () => {
@@ -1191,7 +1200,8 @@ describe('engine invocation edge branches', () => {
 
   it('passes an explicit chrome path to the rasterizer', async () => {
     const work = mkdtempSync(join(tmpdir(), 'dsh-filing-chrome-'))
-    const svg = join(work, 'a.svg')
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-out-'))
+    const svg = join(outDir, 'a.svg')
     writeFileSync(svg, '<svg width="10" height="10"/>')
     const raster = join(work, 'figures', 'fig1.png')
     mkdirSync(join(work, 'figures'), { recursive: true })
@@ -1200,7 +1210,6 @@ describe('engine invocation edge branches', () => {
       'render_figures.py': JSON.stringify({ status: 'ok', figures: [raster] }),
       'build.py': buildReport(),
     })
-    const outDir = mkdtempSync(join(tmpdir(), 'dsh-filing-out-'))
     try {
       await buildFiling({ content: { ...CONTENT, figures: [svg] }, outputName: 'x', outputDir: outDir },
         { ...buildOptions(spawner), chromePath: '/opt/chrome' }, outDir, new AbortController().signal)
@@ -1808,7 +1817,7 @@ describe('utility model photo gate', () => {
   })
 
   it('treats an svg with embedded <image> as a raster container, not automatically a photo', async () => {
-    const imageSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><image href="a.png" width="10" height="10"/><text data-dsh-role="caption">图1</text></svg>'
+    const imageSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><image href="data:image/png;base64,iVBORw0KGgo=" width="10" height="10"/><text data-dsh-role="caption">图1</text></svg>'
     const { dir, figure } = figureFile(imageSvg, 'fig.svg')
     const raster = join(dir, 'out.png')
     writeFileSync(raster, 'raster')

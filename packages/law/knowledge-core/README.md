@@ -56,7 +56,7 @@ Both knowledge-database install commands copy a source database into the runtime
 <a id="real-paths"></a>
 ## Real paths
 
-`resolveRealPath` normalizes a path to its real form and tolerates a file that does not exist yet: the first existing ancestor is resolved and the missing segments are appended. This is what makes the "source file and target file are the same" check and the working-directory containment check reliable across `./`, `../`, and symlink aliases.
+`resolveRealPath` normalizes a path to its real form and tolerates a file that does not exist yet: the first existing ancestor is resolved and the missing segments are appended. This is what makes the "source file and target file are the same" check and the working-directory containment check reliable across `./`, `../`, symlink aliases, and case variants on case-insensitive filesystems.
 
 <a id="consumers"></a>
 ## Consumers

@@ -93,6 +93,7 @@ import {
   renderGateUnavailableDenial,
   renderStructuralGateDenial,
   resolveStructuralGate,
+  structuralGateText,
   structuralGateUnresolved,
   structuralGateViolations,
   textArgDeclarationIssues,
@@ -155,6 +156,10 @@ export {
   loadPatentElectricalRuleSet,
   loadPatentFullRuleSet,
   patentCaseDomains,
+  patentRuleScopeCovers,
+  patentRuleScopeDomains,
+  patentRuleScopeSpec,
+  patentRulesApplyToDomains,
   selectGateRules,
   PATENT_CASE_DOMAINS,
   PatentRuleAssetError,
@@ -162,6 +167,9 @@ export {
   type GateCheckType,
   type PatentCaseScope,
   type PatentComplianceLoadResult,
+  type PatentDomainPack,
+  type PatentRuleScopeDomains,
+  type PatentRuleScopeSpec,
 } from './runtime/patent-compliance.ts'
 export {
   renderStructuralGateDenial,
@@ -418,16 +426,22 @@ function resultText(result: Readonly<ToolExecutionResult>): string {
  * Text the output gate judges for one call: the tool result plus the draft the
  * call asked a rendering tool to produce. A rendering tool's result carries only
  * paths and counts, so judging the result alone would never see the document body.
+ * Draft leaf strings are joined with newlines so both real line breaks and field
+ * boundaries stay sentence boundaries instead of being escaped or hidden in JSON
+ * punctuation.
  * @param exec - the finished tool call.
  * @param result - its execution result.
- * @returns The result text and, when present, the serialized draft argument.
+ * @returns The result text and, when present, the draft's leaf strings joined by newlines.
  */
 function gateText(exec: ToolExecution, result: Readonly<ToolExecutionResult>): string {
   const text = resultText(result)
   // Tool arguments arrive as a JSON object; `draft` carries the body a rendering
   // tool was asked to produce. Reflect.get keeps the read total for a missing bag.
   const draft: unknown = Reflect.get(Object(exec.arguments) as object, 'draft')
-  return draft === undefined ? text : `${text}\n${JSON.stringify(draft)}`
+  if (draft === undefined) return text
+  const draftText = structuralGateText({ draft }, ['draft'])
+  if (draftText.length === 0) return text
+  return `${text}\n${draftText}`
 }
 
 /** A model-visible one-line summary of the review/block rule ids that fired. */

@@ -26,7 +26,7 @@ Function plugin pricing a Chinese patent case's official fees from the fee index
 <a id="fee-tool"></a>
 ## patent_fees tool
 
-patent_fees prices one case: it takes the patent type and the steps the case is at, counts each indexed fee item by its basis, applies the case's fee reduction where the index records one, and reports every line with the statutory basis it came from. Each line states whether its amount is verified, and the total is withheld while any applicable line is not verified or any applicable item still needs a case fact; a trigger whose only items are excluded by patent type withholds it too, because that zero comes from the index's type list rather than a confirmed no-fee conclusion.
+patent_fees prices one case: it takes the patent type and the steps the case is at, counts each indexed fee item by its basis, applies the case's fee reduction where the index records one, and reports every line with the statutory basis it came from. Each line states whether its amount is verified (a reduced payable also requires the applied reduction rule's verification date), and the total is withheld while any applicable line is not verified or any applicable item still needs a case fact; a trigger whose only items are excluded by patent type withholds it too, because that zero comes from the index's type list rather than a confirmed no-fee conclusion.
 
 The tool exists because the patent discipline required fee amounts to be computed by a tool while no tool owned them: the persona and the quality gate both said 费用用工具计算, and the model had nothing to call. It also exists to make a refusal usable: an amount that has not been transcribed is unknown, so the tool hands back the item checklist and names what withholds the sum instead of returning a partial figure that reads as the price.
 
@@ -55,8 +55,8 @@ An item's amount and the dates that support it are transcription content: `amoun
 
 | Status | Meaning |
 | --- | --- |
-| `verified` | The amount is recorded and so is the date a person checked it against `sourceDoc`. |
-| `unverified` | The amount is recorded, its verification date is not. The line shows the figure and says it is unverified. |
+| `verified` | The amount (and any reduction ratio applied to it) is recorded and so is the date a person checked it against `sourceDoc`. |
+| `unverified` | The amount is recorded, its (or an applied reduction rule's) verification date is not. The line shows the figure and says it is unverified. |
 | `unrecorded` | No amount is recorded. The line carries applicability and counts and no figure. |
 
 An applicable item whose quantity needs a case fact the call omitted is not a line; it is reported under `pending`, and it keeps the total incomplete just like an unverified line, because summing without it would read as the price of the case.
@@ -68,7 +68,7 @@ Two items ship without an amount because the item model cannot state their price
 <a id="fee-reduction"></a>
 ## Fee reduction
 
-`reductions` carries one entry per programme (`individual`, `enterprise`) with `reductionPercent` — the **waived** share, so 85 means 15% is still payable — and `requiresFiling`, which marks a reduction that needs a filed reduction record beforehand. An item joins a reduction only through its own `reducible` flag: `true` joins it, `false` reports that the item is outside the reduction's scope and stays at the full amount, and `null` reports that the scope is not recorded. A year-indexed item also passes `reductionMaxYears`, because a reduction that covers the annual fees from the granted year must not discount the twentieth; a ratio that is not recorded yields no reduced figure at all, and `applied` is true only when a reduced payable amount was actually produced.
+`reductions` carries one entry per programme (`individual`, `enterprise`) with `reductionPercent` — the **waived** share, so 85 means 15% is still payable — and `requiresFiling`, which marks a reduction that needs a filed reduction record beforehand. An item joins a reduction only through its own `reducible` flag: `true` joins it, `false` reports that the item is outside the reduction's scope and stays at the full amount, and `null` reports that the scope is not recorded. A year-indexed item also passes `reductionMaxYears`, because a reduction that covers the annual fees from the granted year must not discount the twentieth; a ratio that is not recorded yields no reduced figure at all, and `applied` is true only when a reduced payable amount was actually produced. A rule without a verification date still yields its reduced figure, but the line is marked `unverified` and withholds the total, and the outcome says the ratio is unverified.
 
 <a id="annual-fees-and-the-surcharge"></a>
 ## Annual fees and the surcharge

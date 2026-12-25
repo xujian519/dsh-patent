@@ -96,26 +96,76 @@ async function gateFailure(
 }
 
 describe('managed filing input gate', () => {
-  it('binds rule and law requirements to the exact filing text projection', () => {
+  const filingScopeRef = textGateInputRef('scope', 'patent-drafting')
+
+  it('binds rule and law requirements to the exact filing text projection and drafting scope', () => {
     const input = draft()
     const textRef = textGateInputRef('text', filingTextsFromDraft(input).text)
     expect(managedFilingInputRequirements(input)).toEqual([
-      { ...MANAGED_RULE_CHECK_VALIDATION, inputRefs: [textRef] },
+      { ...MANAGED_RULE_CHECK_VALIDATION, inputRefs: [textRef, filingScopeRef] },
       { ...MANAGED_LAW_VERIFY_VALIDATION, inputRefs: [textRef] },
     ])
     expect(textRef).toMatch(/^text:sha256:[0-9a-f]{64}$/u)
+    expect(filingScopeRef).toMatch(/^scope:sha256:[0-9a-f]{64}$/u)
   })
 
-  it('passes when both current validations cover the draft text', async () => {
+  it('passes when both current validations cover the draft text and a full rule scope', async () => {
     const input = draft()
     const textRef = textGateInputRef('text', filingTextsFromDraft(input).text)
     await expect(assertManagedFilingInputChecks(
       scopeWith([
-        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1),
+        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, {
+          inputRefs: [textRef, filingScopeRef],
+        }),
         validValidation(MANAGED_LAW_VERIFY_VALIDATION, textRef, 2),
       ]),
       input,
     )).resolves.toBeUndefined()
+    await expect(assertManagedFilingInputChecks(
+      scopeWith([
+        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, {
+          inputRefs: [textRef, textGateInputRef('scope', 'patent-full'), filingScopeRef],
+        }),
+        validValidation(MANAGED_LAW_VERIFY_VALIDATION, textRef, 2),
+      ]),
+      input,
+    )).resolves.toBeUndefined()
+  })
+
+  it('rejects a default-scope rule_check record that covers only general compliance rules', async () => {
+    const input = draft()
+    const textRef = textGateInputRef('text', filingTextsFromDraft(input).text)
+    const defaultScope = await gateFailure(
+      scopeWith([
+        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, {
+          inputRefs: [textRef, textGateInputRef('scope', 'patent')],
+        }),
+        validValidation(MANAGED_LAW_VERIFY_VALIDATION, textRef, 2),
+      ]),
+      input,
+    )
+    expect(defaultScope).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(defaultScope.message).toContain('rule_check 记录已失效')
+    expect(defaultScope.message).toContain('input-refs')
+  })
+
+  it('rejects a not-assessed rule_check record with unassessed dual-input conditions', async () => {
+    const input = draft()
+    const textRef = textGateInputRef('text', filingTextsFromDraft(input).text)
+    const unassessed = await gateFailure(
+      scopeWith([
+        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, {
+          inputRefs: [textRef, textGateInputRef('scope', 'patent-full'), filingScopeRef],
+          outcome: 'not_assessed',
+          conditions: ['dual-input-unassessed'],
+        }),
+        validValidation(MANAGED_LAW_VERIFY_VALIDATION, textRef, 2),
+      ]),
+      input,
+    )
+    expect(unassessed).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(unassessed.message).toContain('outcome')
+    expect(unassessed.message).toContain('conditions')
   })
 
   it('reports missing and stale checks for the current draft', async () => {
@@ -126,7 +176,9 @@ describe('managed filing input gate', () => {
     expect(missing.message).toContain('缺少 rule_check')
     const staleLaw = await gateFailure(
       scopeWith([
-        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1),
+        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, {
+          inputRefs: [textRef, filingScopeRef],
+        }),
         validValidation(MANAGED_LAW_VERIFY_VALIDATION, textRef, 2, {
           inputRefs: [textGateInputRef('text', '旧稿')],
         }),
@@ -137,7 +189,11 @@ describe('managed filing input gate', () => {
     expect(staleLaw.message).toContain('law_verify 记录已失效')
     const failed = await gateFailure(
       scopeWith([
-        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, { outcome: 'failed', conditions: [] }),
+        validValidation(MANAGED_RULE_CHECK_VALIDATION, textRef, 1, {
+          inputRefs: [textRef, filingScopeRef],
+          outcome: 'failed',
+          conditions: [],
+        }),
         validValidation(MANAGED_LAW_VERIFY_VALIDATION, textRef, 2),
       ]),
       input,

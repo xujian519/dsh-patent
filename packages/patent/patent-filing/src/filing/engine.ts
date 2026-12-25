@@ -42,6 +42,8 @@ import type {
   FigureDeliveryIssue,
   FigureDeliveryVerification,
   FigureEvidenceGate,
+  FigureImageIdentity,
+  FigurePlacementMetric,
   FilingPreflightGate,
   FilingPreflightSummary,
   PendingBibliographicField,
@@ -72,6 +74,14 @@ import {
 } from './document-expectations.ts'
 import { resolveFigureEvidence } from './figure-evidence.ts'
 import type { FigureEvidenceOutcome } from './figure-evidence.ts'
+import {
+  filingFigureRoots,
+  inspectFigurePaths,
+  loadFigureSources,
+  readPreparedRasterFileBounded,
+  stageFigureSources,
+} from './figure-source.ts'
+import type { FigureSourceEntry } from './figure-source.ts'
 import {
   assertFormalFilingReview,
   filingDraftDigestForReview,
@@ -160,6 +170,8 @@ export interface BuildEngineOptions extends EngineInvocation {
   figureAbstractMinFontSizeMm?: number
   /** 已解析的内容卫生策略；缺省读随包默认清单。 */
   contentHygienePolicy?: ResolvedContentHygienePolicy
+  /** 附图输入允许的工作根；缺省为 cwd 与已解析的 `workRoot`。 */
+  figureRoots?: readonly string[]
 }
 
 /** 验收需要的引擎设置。 */
@@ -311,6 +323,43 @@ export function resolveOutputDir(
  */
 export async function fileFingerprint(path: string): Promise<string> {
   return createHash('sha256').update(await readFile(path)).digest('hex')
+}
+
+/**
+ * 有界读取附图位图并计算字节摘要与图像身份。
+ * @param path - 附图路径，通常为本次调用临时目录里的暂存拷贝。
+ * @returns 小写十六进制 sha256 与解析出的图像身份。
+ */
+async function inspectFigureRaster(path: string): Promise<{ readonly sha256: string; readonly image: FigureImageIdentity }> {
+  const bytes = await readPreparedRasterFileBounded(path)
+  return {
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    image: inspectImageBytes(new Uint8Array(bytes)),
+  }
+}
+
+/**
+ * 把引擎报告里的暂存源件路径映射回调用方传入的原始附图路径，保持诊断文案与度量中的源路径可读。
+ * @param metrics - 引擎报告解析后的落版度量。
+ * @param stagedSources - 本次传给引擎的暂存源件路径，按图序。
+ * @param originalFigures - 调用方提供的原始附图路径，按图序。
+ * @returns 源件路径已映射为原始路径的度量。
+ */
+function restoreFigureMetricSourcePaths(
+  metrics: readonly FigurePlacementMetric[],
+  stagedSources: readonly string[],
+  originalFigures: readonly string[],
+): FigurePlacementMetric[] {
+  const displayByStaged = new Map<string, string>()
+  for (const [index, staged] of stagedSources.entries()) {
+    displayByStaged.set(staged, originalFigures[index] as string)
+  }
+  return metrics.map((metric) => {
+    const original = displayByStaged.get(metric.source.path)
+    return original === undefined
+      ? metric
+      : { ...metric, source: { ...metric.source, path: original } }
+  })
 }
 
 /**
@@ -727,6 +776,8 @@ export interface ComposeFilingOptions extends EngineInvocation {
   figureAbstractMinFontSizeMm?: number
   /** Resolved content-hygiene policy; defaults to the packaged policy. */
   contentHygienePolicy?: ResolvedContentHygienePolicy
+  /** Working roots allowed for figure inputs; defaults to cwd. */
+  figureRoots?: readonly string[]
 }
 
 /** Output of the professional composition core: staged DOCX, delivery manifest, and result fields before publication. */
@@ -766,14 +817,15 @@ async function prepareComposedDelivery(
     captionInImage,
     effectivePatentType,
     cwd,
+    filingFigureRoots(cwd, options),
     content.figureContents,
     captionBindings,
   )
   const contentPath = join(work, 'content.json')
   await writeFile(contentPath, JSON.stringify({
     ...content,
-    figures: prepared.figures,
-    source_figures: content.figures.map(path => resolve(cwd, path)),
+    figures: prepared.engineFigures,
+    source_figures: prepared.engineSourceFigures,
   }, null, 2), 'utf8')
   const report = obj(await runEngine(options, join(getEngineDir(), 'build.py'), [
     '--spec', options.specPath,
@@ -784,7 +836,14 @@ async function prepareComposedDelivery(
     '--delivery-profile', profile,
     ...(draftDigest === undefined ? [] : ['--draft-digest', draftDigest]),
   ], cwd, signal), 'build 报告')
-  const figureMetrics = report.figure_metrics === undefined ? undefined : parseFigureMetrics(report.figure_metrics)
+  const parsedFigureMetrics = report.figure_metrics === undefined ? undefined : parseFigureMetrics(report.figure_metrics)
+  const figureMetrics = parsedFigureMetrics === undefined
+    ? undefined
+    : restoreFigureMetricSourcePaths(
+      parsedFigureMetrics,
+      prepared.engineSourceFigures,
+      content.figures.map(path => resolve(cwd, path)),
+    )
   if (figureMetrics !== undefined) {
     const layoutIssues = figureLayoutIssues(figureMetrics)
     if (layoutIssues.length > 0) {
@@ -804,11 +863,14 @@ async function prepareComposedDelivery(
     && (fontEvaluation.status === 'below-minimum' || fontEvaluation.status === 'not-measured')) {
     fontWarnings.push(`摘要附图字号（review 待确认稿）：${fontEvaluation.message}`)
   }
-  const preparedBindings = await Promise.all(prepared.figures.map(async (path, index) => ({
-    figureNumber: index + 1,
-    preparedRasterSha256: await fileFingerprint(path),
-    preparedImage: inspectImageBytes(new Uint8Array(await readFile(path))),
-  })))
+  const preparedBindings = await Promise.all(prepared.engineFigures.map(async (path, index) => {
+    const raster = await inspectFigureRaster(path)
+    return {
+      figureNumber: index + 1,
+      preparedRasterSha256: raster.sha256,
+      preparedImage: raster.image,
+    }
+  }))
   const abstractFigureNumber = content.figures.length > 0
     ? (content.abstractFigureIndex ?? 0) + 1
     : undefined
@@ -826,12 +888,12 @@ async function prepareComposedDelivery(
     ...(figureMetrics === undefined ? {} : { metrics: figureMetrics }),
     ...(unmeasured.length === 0 ? {} : { unmeasured }),
   })
-  const stagedDelivery = await readBackDelivery(stagedDocx, prepared.figures, {
-    expectedFigureNumbers: prepared.figures.map((_, index) => index + 1),
+  const stagedDelivery = await readBackDelivery(stagedDocx, prepared.engineFigures, {
+    expectedFigureNumbers: prepared.engineFigures.map((_, index) => index + 1),
     imageCaptionFigureNumbers: prepared.captions
       .filter(caption => caption.status === 'passed')
       .map(caption => caption.figureNumber),
-    precedingFigureOffset: prepared.figures.length > 0 ? 1 : 0,
+    precedingFigureOffset: prepared.engineFigures.length > 0 ? 1 : 0,
     documentExpectations,
   })
   return {
@@ -930,6 +992,7 @@ async function composeManifestFigures(
         'filing_figure_binding_failed',
       )
     }
+    const raster = await inspectFigureRaster(preparedFigure)
     figures.push({
       figureNumber: binding.artifact.figureNumber,
       acceptanceRef: binding.acceptanceRef,
@@ -937,8 +1000,8 @@ async function composeManifestFigures(
       artifactDigest: binding.artifact.digests.artifactDigest,
       sourceFigureSha256: binding.sourceSha256,
       sourceFigureKind: binding.sourceKind,
-      preparedRasterSha256: await fileFingerprint(preparedFigure),
-      preparedImage: inspectImageBytes(new Uint8Array(await readFile(preparedFigure))),
+      preparedRasterSha256: raster.sha256,
+      preparedImage: raster.image,
       ...(binding.evidenceGrade === undefined ? {} : { evidenceGrade: binding.evidenceGrade }),
     })
   }
@@ -1019,7 +1082,7 @@ export async function composeFiling(
       policy,
       deliveryPdf,
     )
-    const figures = await composeManifestFigures(evidence, prepared.figures)
+    const figures = await composeManifestFigures(evidence, prepared.engineFigures)
     const bindings = evidence.bindings ?? []
     let engineVersion: string | undefined
     const engineVersionRaw = report.engine_version
@@ -1114,19 +1177,22 @@ export async function buildFiling(
   signal: AbortSignal,
 ): Promise<FilingBuildResult> {
   const profile: DeliveryProfile = input.deliveryProfile ?? 'review'
-  const content = validateContent(input.content)
+  const validated = validateContent(input.content)
   assertSafeOutputName(input.outputName)
-  if (input.captionInImage !== undefined && input.captionInImage.length !== content.figures.length) {
+  if (input.captionInImage !== undefined && input.captionInImage.length !== validated.figures.length) {
     throw new PatentFilingError(
-      `captionInImage 有 ${String(input.captionInImage.length)} 项，附图有 ${String(content.figures.length)} 张：两数组长度必须一致`,
+      `captionInImage 有 ${String(input.captionInImage.length)} 项，附图有 ${String(validated.figures.length)} 张：两数组长度必须一致`,
       'filing_figure_caption_mismatch',
     )
   }
+  const figureRoots = filingFigureRoots(cwd, options)
+  const figureEntries = await inspectFigurePaths(validated.figures, figureRoots)
+  const content: FilingContent = { ...validated, figures: figureEntries.map(entry => entry.path) }
   const formalInput = profile === 'formal' ? requireFormalBuildInput(input) : undefined
   const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
   const figureGate: FigureEvidenceGate = profile === 'formal' ? 'error' : (options.figureEvidenceGate ?? 'error')
   const preflightGate: FilingPreflightGate = profile === 'formal' ? 'error' : (options.filingPreflightGate ?? 'warning')
-  const evidence = await resolveFigureEvidence(input, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
+  const evidence = await resolveFigureEvidence({ ...input, content }, { ...options, figureEvidenceGate: figureGate }, cwd, signal)
   assertEvidenceBindings(evidence)
   let preflight: FilingPreflightSummary | undefined
   let preflightWarnings: readonly string[] = []
@@ -1134,7 +1200,7 @@ export async function buildFiling(
   if (input.draft !== undefined) {
     const run = await resolveFilingPreflightForDraft({
       draft: input.draft,
-      figureCount: input.content.figures.length,
+      figureCount: content.figures.length,
       ...filingPreflightEvidenceInput(evidence),
       resolveCaseDir: () => resolveCaseDir(
         { caseId: input.caseId },
@@ -1228,6 +1294,7 @@ export async function buildFiling(
       figureScale: options.figureScale,
       ...(options.captionGate === undefined ? {} : { captionGate: options.captionGate }),
       ...(options.chromePath === undefined ? {} : { chromePath: options.chromePath }),
+      figureRoots,
       ...(options.figureAbstractMinFontSizeMm === undefined ? {} : { figureAbstractMinFontSizeMm: options.figureAbstractMinFontSizeMm }),
       timeoutMs: options.timeoutMs,
       contentHygienePolicy: policy,
@@ -1348,10 +1415,9 @@ async function readBackDelivery(
   const mediaImages = delivery.mediaImages
   const missing: string[] = []
   for (const path of prepared) {
-    const digest = await fileFingerprint(path)
-    if (embedded.has(digest)) continue
-    const identity = inspectImageBytes(new Uint8Array(await readFile(path)))
-    if (!mediaImages.some(entry => sameImagePixels(identity, entry.image))) missing.push(path)
+    const raster = await inspectFigureRaster(path)
+    if (embedded.has(raster.sha256)) continue
+    if (!mediaImages.some(entry => sameImagePixels(raster.image, entry.image))) missing.push(path)
   }
   if (missing.length > 0) {
     throw new PatentFilingError(
@@ -1377,16 +1443,40 @@ async function readBackDelivery(
   return delivery
 }
 
+/** 已读取并校验的附图输入视图：位图或携带文本的 SVG 源件。 */
+type FigureInputView =
+  | { readonly path: string; readonly kind: 'raster' }
+  | { readonly path: string; readonly kind: 'svg'; readonly text: string }
+
+/**
+ * 把已读取的附图源件转换成图号核验与容器判定所用的输入视图。
+ * @param source - 已通过有界读取与静态校验的源件。
+ * @returns SVG 视图携带解码后的文本，位图视图只携带路径。
+ */
+function figureInputView(source: FigureSourceEntry): FigureInputView {
+  if (SVG_EXTENSIONS.has(source.extension)) {
+    return { path: source.path, kind: 'svg', text: source.bytes.toString('utf8') }
+  }
+  return { path: source.path, kind: 'raster' }
+}
+
 /**
  * 把附图源件准备成可入文的位图：`.svg` 先栅格化，其余按原位图使用。
+ *
+ * 输入路径先约束到允许的工作根并做真实路径复核，再以有界读取校验常规文件与体积；
+ * 送进 Chrome 与成文引擎的是本次临时目录里的已校验拷贝。
  * @param figures - 内容模型里的附图路径，按图序。
  * @param work - 本次调用的临时目录。
  * @param options - 引擎依赖与覆盖。
  * @param signal - 调用方取消信号。
  * @param captionInImage - 逐图图号声明；见 {@link BuildFilingInput.captionInImage}。
  * @param patentType - 专利类型；实用新型遇位图/照片直接拒绝。
- * @returns 入文用的位图路径（顺序与输入一致）与图号核验提示。
- * @throws PatentFilingError 附图缺失、扩展名不支持、实用新型用了位图，或图号门禁在 error 档拒收时。
+ * @param cwd - 调用方工作目录。
+ * @param figureRoots - 附图输入允许的工作根。
+ * @param figureContents - 逐图内容、来源与用途标识。
+ * @param captionBindings - 图号到验收绑定/最终复核状态的映射。
+ * @returns 展示用位图路径、引擎实际读取的位图路径与已校验暂存源件路径（顺序均与输入一致）、提示与图号核验结果。
+ * @throws PatentFilingError 附图越界或缺失、扩展名不支持、非常规或超限、SVG 含可执行/外链内容、实用新型用了位图，或图号门禁在 error 档拒收时。
  */
 async function prepareFigures(
   figures: readonly string[],
@@ -1396,16 +1486,19 @@ async function prepareFigures(
   captionInImage: readonly boolean[] | undefined,
   patentType: PatentType | undefined,
   cwd: string,
+  figureRoots: readonly string[],
   figureContents?: readonly FigureContentIdentity[],
   captionBindings: ReadonlyMap<number, SvgCaptionBinding> = new Map(),
-): Promise<{ figures: string[]; warnings: string[]; captions: readonly FigureCaptionEvidence[] }> {
-  const rasters = figures.map(path => resolve(cwd, path))
-  const missing = rasters.filter(path => !existsSync(path))
-  if (missing.length > 0) {
-    throw new PatentFilingError(`附图源件不存在：${missing.join('、')}`)
-  }
-  const svgs = rasters.filter(path => SVG_EXTENSIONS.has(extname(path).toLowerCase()))
-  const unknown = rasters.filter((path) => {
+): Promise<{
+  figures: string[]
+  engineFigures: string[]
+  engineSourceFigures: string[]
+  warnings: string[]
+  captions: readonly FigureCaptionEvidence[]
+}> {
+  const entries = await inspectFigurePaths(figures, figureRoots)
+  const paths = entries.map(entry => entry.path)
+  const unknown = paths.filter((path) => {
     const ext = extname(path).toLowerCase()
     return !SVG_EXTENSIONS.has(ext) && !RASTER_EXTENSIONS.has(ext)
   })
@@ -1414,21 +1507,34 @@ async function prepareFigures(
       `附图只接受 .svg 源件或 .png/.jpg/.jpeg 位图；无法处理：${unknown.join('、')}`,
     )
   }
+  const sources = await loadFigureSources(entries)
+  const views = sources.map(figureInputView)
   // 容器/照片门禁早于栅格化：容器不等同照片，实用新型缺线稿证据或照片例外在入文前拒绝。
-  const warnings = await figureContainerWarnings(rasters, patentType, figureContents)
+  const warnings = figureContainerWarnings(views, patentType, figureContents)
   // 单幅、全位图与多幅一视同仁：缺图号在这里暴露，早于一次栅格化与成文。
-  const captionResult = await checkFigureCaptions(
-    rasters,
+  const captionResult = checkFigureCaptions(
+    views,
     captionInImage,
     options.captionGate ?? 'warning',
     captionBindings,
   )
   warnings.push(...captionResult.warnings)
-  if (svgs.length === 0) return { figures: rasters, warnings, captions: captionResult.captions }
+  const staged = await stageFigureSources(sources, work)
+  if (!views.some(view => view.kind === 'svg')) {
+    return {
+      figures: paths,
+      engineFigures: staged.map(figure => figure.stagedPath),
+      engineSourceFigures: staged.map(figure => figure.stagedPath),
+      warnings,
+      captions: captionResult.captions,
+    }
+  }
 
   const outDir = join(work, 'figures')
   const argv: string[] = []
-  for (const svg of svgs) argv.push('--svg-file', svg)
+  for (const figure of staged) {
+    if (SVG_EXTENSIONS.has(figure.extension)) argv.push('--svg-file', figure.stagedPath)
+  }
   argv.push('--out-dir', outDir, '--scale', String(options.figureScale))
   if (options.chromePath !== undefined) argv.push('--chrome', options.chromePath)
   const report = obj(
@@ -1437,18 +1543,26 @@ async function prepareFigures(
   )
   const written = report.figures
   if (!Array.isArray(written)) throw new PatentFilingError('render_figures 报告缺少 figures')
-  // 栅格化按 .svg 的出现顺序出件；把结果按原图序插回，非 .svg 的原样保留。
+  // 栅格化按 .svg 的出现顺序出件；把结果按原图序插回，非 .svg 用已校验的暂存拷贝。
   let next = 0
-  const prepared = rasters.map((path) => {
-    if (!SVG_EXTENSIONS.has(extname(path).toLowerCase())) return path
+  const prepared = staged.map((figure) => {
+    if (!SVG_EXTENSIONS.has(figure.extension)) {
+      return { display: figure.path, engine: figure.stagedPath, source: figure.stagedPath }
+    }
     const replacement = written[next]
     next += 1
     if (typeof replacement !== 'string') {
       throw new PatentFilingError('render_figures 报告的 figures 少于输入的 .svg 张数')
     }
-    return replacement
+    return { display: replacement, engine: replacement, source: figure.stagedPath }
   })
-  return { figures: prepared, warnings, captions: captionResult.captions }
+  return {
+    figures: prepared.map(item => item.display),
+    engineFigures: prepared.map(item => item.engine),
+    engineSourceFigures: prepared.map(item => item.source),
+    warnings,
+    captions: captionResult.captions,
+  }
 }
 
 /**
@@ -1508,23 +1622,23 @@ function resolveFilingApplicationType(
  * 容器，不等同照片；必须有 `figureContents` 的来源证据。`source=photo` 按申请类型
  * 处理（实用新型阻断，经确认的照片例外放行；发明只提示）；`source=line-art` 确认
  * 线稿；容器未确认时，实用新型因缺少线稿来源证据被拒，不伪称其为照片。
- * @param figures - 已解析的附图路径，按图序。
+ * @param figures - 已读取的附图输入视图，按图序。
  * @param patentType - 专利类型；缺省时无法判断照片例外。
  * @param figureContents - 逐图内容、来源与用途标识。
  * @returns 提示文案。
  * @throws PatentFilingError 实用新型附图只有未确认容器或未获例外的照片时。
  */
-async function figureContainerWarnings(
-  figures: readonly string[],
+function figureContainerWarnings(
+  figures: readonly FigureInputView[],
   patentType: PatentType | undefined,
   figureContents: readonly FigureContentIdentity[] | undefined,
-): Promise<string[]> {
+): string[] {
   const warnings: string[] = []
-  for (const [index, path] of figures.entries()) {
+  for (const [index, figure] of figures.entries()) {
     const declaration = figureContents?.[index]
+    const path = figure.path
     const label = `图 ${String(index + 1)}（${path}）`
-    const extension = extname(path).toLowerCase()
-    const svgText = RASTER_EXTENSIONS.has(extension) ? undefined : await readFigureSvg(path)
+    const svgText = figure.kind === 'svg' ? figure.text : undefined
     const container = svgText === undefined ? true : /<image\b/i.test(svgText.replace(/<!--[\s\S]*?-->/g, ''))
     if (svgText !== undefined && /<!--\s*(?:附图落版页|附图集拼版页|摘要附图：40×60 毫米版心)/.test(svgText)) {
       warnings.push(
@@ -1616,51 +1730,32 @@ function captionBindingsFromEvidence(evidence: FigureEvidenceOutcome): Map<numbe
 }
 
 /**
- * 读取一张 SVG 并判断图号证据；读取失败按成文错误报告。
- * @param path - SVG 路径。
- * @returns SVG 文本。
- * @throws PatentFilingError 读取失败时。
- */
-async function readFigureSvg(path: string): Promise<string> {
-  try {
-    return await readFile(path, 'utf8')
-  } catch (error) {
-    /* v8 ignore next -- readFile 只以 Error 拒绝；非 Error 分支是防御性文案。 */
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new PatentFilingError(
-      `读取附图失败：${path}：${reason}`,
-      'filing_figure_caption_unreadable',
-      { cause: error },
-    )
-  }
-}
-
-/**
  * 核验每幅附图的图号证据与期望图号。
  *
  * `.svg` 检查可见图号、隐藏/裁切/重复与 metadata 转路径线索；位图与 `captionInImage` 只作
  * 来源声明，必须有绑定与最终图面复核才能放行。`captionGate` 为 `error` 时拒绝缺证据、
  * 不符或未评估的图；`warning` 记入提示；`off` 不检查。
- * @param figures - 已解析的附图路径，按图序。
+ * @param figures - 已读取的附图输入视图，按图序。
  * @param declared - 逐图 `captionInImage` 来源声明。
  * @param gate - 核验档位。
  * @param bindings - 图号到验收绑定/最终复核状态的映射。
  * @returns 提示文案与逐图核验结果。
  * @throws PatentFilingError `gate` 为 `error` 且存在缺证据、不符或未评估的图时。
  */
-async function checkFigureCaptions(
-  figures: readonly string[],
+function checkFigureCaptions(
+  figures: readonly FigureInputView[],
   declared: readonly boolean[] | undefined,
   gate: FigureCaptionGate,
   bindings: ReadonlyMap<number, SvgCaptionBinding>,
-): Promise<{ warnings: string[]; captions: FigureCaptionEvidence[] }> {
+): { warnings: string[]; captions: FigureCaptionEvidence[] } {
   if (gate === 'off') return { warnings: [], captions: [] }
   const warnings: string[] = []
   const captions: FigureCaptionEvidence[] = []
   const missingEvidence: string[] = []
   const invalid: string[] = []
   const unverified: string[] = []
-  for (const [index, path] of figures.entries()) {
+  for (const [index, figure] of figures.entries()) {
+    const path = figure.path
     const figureNumber = index + 1
     const expectedCaption = `图${String(figureNumber)}`
     const declaration = declared?.[index] === true
@@ -1671,10 +1766,10 @@ async function checkFigureCaptions(
       ...(binding === undefined ? {} : { captionBinding: binding }),
     }
     let checked: SvgCaptionCheckResult
-    if (RASTER_EXTENSIONS.has(extname(path).toLowerCase())) {
+    if (figure.kind === 'raster') {
       checked = checkDeclaredCaptionEvidence(common)
     } else {
-      checked = checkSvgCaptionEvidence(await readFigureSvg(path), common)
+      checked = checkSvgCaptionEvidence(figure.text, common)
     }
     const evidence: FigureCaptionEvidence = { ...checked, figureNumber, expectedCaption, path }
     captions.push(evidence)

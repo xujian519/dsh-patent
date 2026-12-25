@@ -21,6 +21,7 @@ import {
   loadSynonymsAsset,
   mergeRuleSets,
   patentCaseDomains,
+  patentRuleScopeSpec,
   summarizeRulePackLayers,
 } from '@deepseek-ai/dsh-patent-rule'
 import type { RulePackLoadResult } from '@deepseek-ai/dsh-patent-rule'
@@ -104,15 +105,6 @@ export type RuleCheckDeps = {
 
 /** rule_check supported scopes (shared by the description and the runtime error). */
 const AVAILABLE_SCOPES = 'patent, patent-electrical, patent-full, patent-mechanical, patent-chemical, patent-software, patent-medical, patent-legal, patent-drafting, patent-analysis, patent-oa-response, patent-invalidation, patent-invalidation-defense, patent-reexamination, patent-infringement, pack'
-
-/** Domain pack a `patent-<domain>` scope adds on top of the full assets. */
-const DOMAIN_SCOPES: Readonly<Record<string, string>> = {
-  'patent-mechanical': 'mechanical',
-  'patent-chemical': 'chemical',
-  'patent-software': 'software',
-  'patent-medical': 'medical',
-  'patent-legal': 'legal',
-}
 
 const DESCRIPTION = [
   'Run deterministic constitutional rule checks (keyword blocklist / pattern / structural / citation range / synonym match / quote repetition)',
@@ -249,7 +241,7 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
     warnings: readonly string[]
   } => {
     const isPack = scope === 'pack' && deps.loader === undefined
-    const domainScope = DOMAIN_SCOPES[scope]
+    const scopeSpec = patentRuleScopeSpec(scope)
     const cached = cache.get(scope)
     if (cached !== undefined) return { ruleSet: cached.ruleSet, pack: cached.pack, warnings: cached.warnings }
     let ruleSet: RuleSet
@@ -267,26 +259,28 @@ export function createRuleCheckTool(deps: RuleCheckDeps = {}): ToolDefinition {
       } else {
         ruleSet = loaded
       }
-    } else if (scope === 'patent') {
+    } else if (scopeSpec?.kind === 'compliance') {
       const loaded = loadPatentComplianceRuleSet()
       ruleSet = loaded.ruleSet
       warnings = loaded.warnings
-    } else if (scope === 'patent-electrical') {
-      // 域 scope 的统一语义：全量资产 + 该领域规则包。电学同样叠加在全量之后，
-      // 而不是只取 base + 电学（那会让同一名义的 scope 给出两种规则覆盖）。
+    } else if (scopeSpec?.kind === 'full') {
+      // 全量资产 scope 共用一条加载路径：patent-full 只取全量资产，领域 scope 再叠加
+      // 该领域规则包（电学单文件或其他领域目录）；域包不在 loadPatentFullRuleSet 里。
       const full = loadPatentFullRuleSet()
-      const electrical = loadElectricalRuleSet()
-      ruleSet = mergeRuleSets([full.ruleSet, electrical.ruleSet])
-      warnings = [...full.warnings, ...electrical.warnings]
-    } else if (domainScope !== undefined) {
-      // 专利全量 + 该领域规则包：域包不在 loadPatentFullRuleSet 里，插件层的
-      // additionalRuleDomains 只影响输出门禁（默认仅 keyword_blocklist），够不到本工具。
-      const domainDir = join(assetRulesRoot(), 'domains', domainScope)
-      const full = loadPatentFullRuleSet()
-      const domain = loadRuleSetDir(domainDir)
-      ruleSet = mergeRuleSets([full.ruleSet, ...domain.ruleSets])
-      warnings = [...full.warnings, ...ruleWarningMessages(domain.warnings)]
-    } else if (scope === 'patent-full' || patentCaseDomains(scope) !== undefined) {
+      if (scopeSpec.pack === null) {
+        ruleSet = full.ruleSet
+        warnings = full.warnings
+      } else if (scopeSpec.pack.kind === 'electrical') {
+        const electrical = loadElectricalRuleSet()
+        ruleSet = mergeRuleSets([full.ruleSet, electrical.ruleSet])
+        warnings = [...full.warnings, ...electrical.warnings]
+      } else {
+        const domainDir = join(assetRulesRoot(), 'domains', scopeSpec.pack.directory)
+        const domain = loadRuleSetDir(domainDir)
+        ruleSet = mergeRuleSets([full.ruleSet, ...domain.ruleSets])
+        warnings = [...full.warnings, ...ruleWarningMessages(domain.warnings)]
+      }
+    } else if (scopeSpec?.kind === 'case') {
       const loaded = loadPatentFullRuleSet()
       ruleSet = loaded.ruleSet
       warnings = loaded.warnings

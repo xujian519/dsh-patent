@@ -1,6 +1,6 @@
 // installKnowledgeDb test: trims a fixture source db (compress chunks + drop
 // embeddings) and verifies the output database structure.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync, StatementSync } from 'node:sqlite'
@@ -369,6 +369,13 @@ describe('installKnowledgeDb search_prefix', () => {
   })
 })
 
+/** 探测临时目录所在文件系统是否大小写不敏感（macOS APFS 默认 / Windows NTFS）。 */
+function isCaseInsensitiveFs(dir: string): boolean {
+  const probe = join(dir, 'case-probe')
+  writeFileSync(probe, '')
+  return existsSync(join(dir, 'CASE-PROBE'))
+}
+
 it('rejects an output path that aliases the source (symlink/./ forms) before touching it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-install-alias-'))
   cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
@@ -377,9 +384,35 @@ it('rejects an output path that aliases the source (symlink/./ forms) before tou
   const aliased = join(dir, '.', 'knowledge.db')
   await expect(installKnowledgeDb({ sourceDbPath: input, output: aliased, skipVerify: true }))
     .rejects.toThrow(/指向同一文件/)
-    // 源库完好。
+  if (process.platform !== 'win32') {
+    const link = join(dir, 'alias.db')
+    symlinkSync(input, link)
+    await expect(installKnowledgeDb({ sourceDbPath: input, output: link, skipVerify: true }))
+      .rejects.toThrow(/指向同一文件/)
+  }
+  // 源库完好。
   const check = new DatabaseSync(input, { readOnly: true })
   check.close()
+})
+
+it('rejects a case-variant output path on a case-insensitive filesystem and leaves the source unchanged', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-patent-knowledge-install-case-'))
+  cleanups.push(() => { rmSync(dir, { recursive: true, force: true }) })
+  if (!isCaseInsensitiveFs(dir)) return
+  const input = makeSourceDb(dir)
+  const sourceBytes = readFileSync(input)
+  const sourceMtime = statSync(input).mtimeMs
+  // 大小写不敏感文件系统上文本不同、目录项相同：守卫必须拦下而不是 rename 覆盖源库。
+  const variant = join(dir, 'KNOWLEDGE.DB')
+  await expect(installKnowledgeDb({ sourceDbPath: input, output: variant, skipVerify: true }))
+    .rejects.toThrow(/指向同一文件/)
+  expect(readFileSync(input)).toEqual(sourceBytes)
+  expect(statSync(input).mtimeMs).toBe(sourceMtime)
+  // 不同路径仍可正常安装。
+  const distinct = join(dir, 'knowledge-lite.db')
+  const result = await installKnowledgeDb({ sourceDbPath: input, output: distinct, skipVerify: true })
+  expect(result.output).toBe(distinct)
+  expect(existsSync(distinct)).toBe(true)
 })
 
 /** Full-schema source db so verifyComponents can open KgStore and both search engines. */

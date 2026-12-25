@@ -8,7 +8,9 @@ import {
   isManagedExecution,
   lawVerifyInputRefs,
   recordManagedGateValidation,
+  ruleCheckGateOutcome,
   ruleCheckInputRefs,
+  ruleCheckScopeCoversFilingDrafting,
 } from '../src/managed-rule-gate.ts'
 
 function execution(name: string, args: unknown, value?: unknown): Parameters<typeof recordManagedGateValidation>[1] {
@@ -27,12 +29,46 @@ function execution(name: string, args: unknown, value?: unknown): Parameters<typ
 describe('managed gate runtime helpers', () => {
   it('builds input tokens for rule_check and law_verify arguments', () => {
     expect(ruleCheckInputRefs({})).toEqual([])
-    expect(ruleCheckInputRefs({ text: '正文' })).toEqual([textGateInputRef('text', '正文')])
+    expect(ruleCheckInputRefs({ text: '正文' })).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('scope', 'patent'),
+    ])
     expect(ruleCheckInputRefs({ text: '正文', notice: '通知书' })).toEqual([
       textGateInputRef('text', '正文'),
       textGateInputRef('notice', '通知书'),
+      textGateInputRef('scope', 'patent'),
     ])
-    expect(ruleCheckInputRefs({ text: '正文', notice: ' ' })).toEqual([textGateInputRef('text', '正文')])
+    expect(ruleCheckInputRefs({ text: '正文', notice: ' ' })).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('scope', 'patent'),
+    ])
+    expect(ruleCheckInputRefs({ text: '正文', scope: 'patent-drafting', notice: '通知书' })).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('notice', '通知书'),
+      textGateInputRef('scope', 'patent-drafting'),
+    ])
+    const full = ruleCheckInputRefs({ text: '正文', scope: 'patent-full' })
+    expect(full).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('scope', 'patent-full'),
+      textGateInputRef('scope', 'patent-drafting'),
+    ])
+    // patent-analysis omits the claim-drafting domains and cannot cover a filing draft.
+    expect(ruleCheckInputRefs({ text: '正文', scope: 'patent-analysis' })).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('scope', 'patent-analysis'),
+    ])
+    // Domain scopes evaluate the full assets plus a domain pack.
+    expect(ruleCheckInputRefs({ text: '正文', scope: 'patent-mechanical' })).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('scope', 'patent-mechanical'),
+      textGateInputRef('scope', 'patent-drafting'),
+    ])
+    expect(ruleCheckInputRefs({ text: '正文', scope: 'patent-electrical' })).toEqual([
+      textGateInputRef('text', '正文'),
+      textGateInputRef('scope', 'patent-electrical'),
+      textGateInputRef('scope', 'patent-drafting'),
+    ])
 
     expect(lawVerifyInputRefs({})).toEqual([])
     expect(lawVerifyInputRefs({ text: ' ', proposition: ' ' })).toEqual([])
@@ -46,6 +82,63 @@ describe('managed gate runtime helpers', () => {
       textGateInputRef('proposition', '创造性'),
     ])
     expect(lawVerifyInputRefs({ references: [1] })).toEqual([])
+  })
+
+  it('decides which rule_check scopes cover the filing-drafting rule domains', () => {
+    for (const scope of [
+      'patent-drafting',
+      'patent-full',
+      'patent-electrical',
+      'patent-mechanical',
+      'patent-chemical',
+      'patent-software',
+      'patent-medical',
+      'patent-legal',
+      'patent-oa-response',
+      'patent-invalidation',
+      'patent-invalidation-defense',
+      'patent-reexamination',
+    ]) {
+      expect(ruleCheckScopeCoversFilingDrafting(scope), scope).toBe(true)
+    }
+    for (const scope of ['patent', 'patent-analysis', 'pack', 'bogus', '', 'toString', 'constructor']) {
+      expect(ruleCheckScopeCoversFilingDrafting(scope), scope).toBe(false)
+    }
+  })
+
+  it('classifies dual-input skips by whether the skipped rule domain applies to drafting', () => {
+    // Built-in office-action response dual rules belong to patent_oa_response, outside the drafting domains.
+    expect(ruleCheckGateOutcome({
+      blocked: false,
+      dualInputSkipped: ['PR-OA-008', 'PR-OA-009'],
+    }, 'patent-full')).toEqual({ outcome: 'passed', conditions: [] })
+    expect(ruleCheckGateOutcome({
+      blocked: false,
+      dualInputSkipped: ['PR-OA-008'],
+      dualInputNoticeIssue: '通知书未识别到驳回理由',
+    }, 'patent-electrical')).toEqual({ outcome: 'passed', conditions: [] })
+    // A skipped rule whose domain is in the drafting set leaves the check unassessed.
+    expect(ruleCheckGateOutcome({
+      blocked: false,
+      dualInputSkipped: ['PR-CLM-001'],
+    }, 'patent-full')).toEqual({ outcome: 'not_assessed', conditions: ['dual-input-unassessed'] })
+    // An unknown rule id cannot be shown to be outside the drafting domains, so it fails closed.
+    expect(ruleCheckGateOutcome({
+      blocked: false,
+      dualInputSkipped: ['NO-SUCH-RULE'],
+    }, 'patent-drafting')).toEqual({ outcome: 'not_assessed', conditions: ['dual-input-unassessed'] })
+    // A notice issue without skipped rule ids cannot be cleared by domain.
+    expect(ruleCheckGateOutcome({
+      blocked: false,
+      dualInputNoticeIssue: '通知书未识别到驳回理由',
+    }, 'patent-drafting')).toEqual({ outcome: 'not_assessed', conditions: ['dual-input-unassessed'] })
+    // The default patent scope and pack never cover the drafting domains even without dual-input issues.
+    expect(ruleCheckGateOutcome({ blocked: false }, 'patent'))
+      .toEqual({ outcome: 'not_assessed', conditions: ['insufficient-scope'] })
+    expect(ruleCheckGateOutcome({ blocked: false }, 'pack'))
+      .toEqual({ outcome: 'not_assessed', conditions: ['insufficient-scope'] })
+    expect(ruleCheckGateOutcome({ blocked: true, dualInputSkipped: ['PR-CLM-001'] }, 'patent-full'))
+      .toEqual({ outcome: 'failed', conditions: ['blocked'] })
   })
 
   it('treats only bound managed executions as managed', async () => {

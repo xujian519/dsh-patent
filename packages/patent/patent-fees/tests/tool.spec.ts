@@ -257,6 +257,44 @@ describe('patent_fees tool', () => {
       .toBeUndefined()
   })
 
+  it('reports an unverified reduction rule as unverified instead of a complete reduced total', async () => {
+    const unverifiedRatio = tableOf(
+      'application-fee',
+      '申请费',
+      'filing',
+      { reducible: true },
+      [{
+        kind: 'individual',
+        label: '个人',
+        reductionPercent: 85,
+        requiresFiling: true,
+        sourceDoc: '公告第 2 号',
+        effectiveFrom: null,
+        verifiedOn: null,
+      }],
+    )
+    const result = await execute(await host(unverifiedRatio), {
+      patentType: 'invention',
+      triggers: ['filing'],
+      reduction: { kind: 'individual', filed: true },
+    })
+    expect(result.isError).toBe(false)
+    const text = rendered(result)
+    expect(text).toContain('| 申请费 | 每件 | 1 | 900 | 900.00 | 135.00 | 未核验 |')
+    expect(text).toContain('**本次未给出合计**')
+    expect(text).toContain('**费用减缴**：减缴比例未核验：减缴 85% 未记录核验日期，减缴后金额未核验。')
+    expect(text).not.toContain('已按减缴 85% 计算')
+    expect(text).not.toContain('合计（全部已核验）')
+    expect(result.value).toMatchObject({
+      total: { complete: false, unverifiedIds: ['application-fee'] },
+      reduction: {
+        applied: true,
+        reductionPercent: '85',
+        reason: '减缴比例未核验：减缴 85% 未记录核验日期，减缴后金额未核验。',
+      },
+    })
+  })
+
   it('renders the notice for a case whose triggers match no indexed item', async () => {
     const result = await execute(await host(tableOf('application-fee', '申请费', 'filing')), {
       patentType: 'design',

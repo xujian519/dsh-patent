@@ -232,6 +232,49 @@ describe('DeliveryAttemptLedger', () => {
     expect(ledger.has(AGENT, 'law_verify', 'case-A')).toBe(false)
   })
 
+  it('案卷桶已有记录时，会话级通过记录不能掩盖案卷级证据不符', () => {
+    const requirement = [{ field: 'manifestId', equals: 'patent_oa_response_v1' }] as const
+    for (const reverse of [false, true]) {
+      const ledger = new PatentRule.DeliveryAttemptLedger()
+      const session = (): void => { ledger.record(AGENT, 'patent_workflow_run', undefined, { manifestId: 'patent_oa_response_v1' }) }
+      const caseRecord = (): void => { ledger.record(AGENT, 'patent_workflow_run', 'case-X', { manifestId: 'other_manifest' }) }
+      if (reverse) {
+        caseRecord()
+        session()
+      } else {
+        session()
+        caseRecord()
+      }
+      expect(ledger.has(AGENT, 'patent_workflow_run', 'case-X')).toBe(true)
+      const failure = ledger.evidenceFailure(AGENT, 'patent_workflow_run', 'case-X', requirement)
+      expect(failure).toContain('manifestId')
+      expect(failure).toContain('需要 patent_oa_response_v1')
+    }
+  })
+
+  it('案卷桶通过而会话级不符时只认案卷记录', () => {
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'patent_workflow_run', undefined, { manifestId: 'other_manifest' })
+    ledger.record(AGENT, 'patent_workflow_run', 'case-X', { manifestId: 'patent_oa_response_v1' })
+    expect(ledger.evidenceFailure(
+      AGENT,
+      'patent_workflow_run',
+      'case-X',
+      [{ field: 'manifestId', equals: 'patent_oa_response_v1' }],
+    )).toBeUndefined()
+  })
+
+  it('案卷没有专属记录时证据判定回退到会话级记录', () => {
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'patent_workflow_run', undefined, { manifestId: 'patent_oa_response_v1' })
+    expect(ledger.evidenceFailure(
+      AGENT,
+      'patent_workflow_run',
+      'case-X',
+      [{ field: 'manifestId', equals: 'patent_oa_response_v1' }],
+    )).toBeUndefined()
+  })
+
   it('records result evidence and reports which condition a call failed', () => {
     const ledger = new PatentRule.DeliveryAttemptLedger()
     const findings = [{ field: 'findings', minItems: 1 }] as const
@@ -324,6 +367,21 @@ describe('deliveryGateMissing', () => {
     const ledger = new PatentRule.DeliveryAttemptLedger()
     expect(PatentRule.deliveryGateMissing(plan, ledger, undefined, 'render_patent_document', { template: 'oa-response' }))
       .toEqual(['rule_check', 'law_verify', 'patent_workflow_run'])
+  })
+
+  it('案卷级失败记录不会被会话级通过记录掩盖', () => {
+    const withClosure = PatentRule.resolveDeliveryGate([{
+      tool: 'build_patent_filing',
+      requires: ['patent_workflow_run'],
+      evidence: { patent_workflow_run: [{ field: 'manifestId', equals: 'patent_oa_response_v1' }] },
+    }])
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'patent_workflow_run', undefined, { manifestId: 'patent_oa_response_v1' })
+    ledger.record(AGENT, 'patent_workflow_run', 'case-X', { manifestId: 'other_manifest' })
+    const missing = PatentRule.deliveryGateMissing(withClosure, ledger, AGENT, 'build_patent_filing', { caseId: 'case-X' })
+    expect(missing).toHaveLength(1)
+    expect(missing[0]).toContain('manifestId')
+    expect(missing[0]).toContain('需要 patent_oa_response_v1')
   })
 })
 

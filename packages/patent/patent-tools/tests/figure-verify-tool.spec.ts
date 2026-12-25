@@ -1227,7 +1227,15 @@ describe('verify_patent_figure acceptance_out', () => {
           views: [],
           components: ['c1' as ComponentId, 'c2' as ComponentId],
           relations: ['r1' as RelationId],
-          payload: { version: 1, dot: 'digraph {}' },
+          payload: {
+            version: 1,
+            flowchart: {
+              steps: [
+                { componentId: 'c1' as ComponentId, shape: 'box' },
+                { componentId: 'c2' as ComponentId, shape: 'box' },
+              ],
+            },
+          },
           annotations: [],
           constraints: [],
           issues: [],

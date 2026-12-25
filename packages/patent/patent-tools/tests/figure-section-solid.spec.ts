@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { CaseId, FigureId, PdirGeometry } from '@deepseek-ai/dsh-patent-core'
+import { validateArgs } from '@deepseek-ai/dsh-tools'
 import { compilePdir } from '../src/figure/pdir/compile.ts'
 import { MECHANICAL_SECTION_PLUGIN } from '../src/figure/pdir/electrical-mechanical.ts'
 import { renderPdirGeometry } from '../src/figure/annotation/render.ts'
 import { resolveDrawingStyle } from '../src/figure/style.ts'
 import { SECTION_LAYOUT_PROVIDER } from '../src/figure/solver/providers/section.ts'
 import { checkFigureRendering } from '../src/figure/render-check.ts'
+import { buildVectorFigure } from '../src/figure/vector-figure-build.ts'
+import { SECTION_INPUT_SCHEMA } from '../src/tool/figure-tool-schemas.ts'
 
 const CASE_ID = 'case-section-solid' as CaseId
 const FIGURE_ID = 'fig-1' as FigureId
@@ -91,6 +94,18 @@ function evenOddContains(d: string, point: Point2): boolean {
 }
 
 describe('solid section hatch', () => {
+  it('accepts solid through the public section schema and vector renderer', () => {
+    const sections = {
+      parts: [{
+        outline: [[0, 0], [20, 0], [20, 20], [0, 20]],
+        hatch: 'solid' as const,
+      }],
+    }
+    expect(validateArgs({ sections: SECTION_INPUT_SCHEMA }, { sections })).toEqual([])
+    const build = buildVectorFigure('cross_section', { sections })
+    expect(build.spec.body).toContain('fill="#000000" stroke="none" fill-rule="evenodd"')
+  })
+
   it('round-trips solid hatch and keeps legacy hatch variants unchanged', () => {
     const solid = sectionPdir('solid')
     const figure = solid.figures[0]!

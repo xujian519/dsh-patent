@@ -84,6 +84,8 @@ kind: "package-reference"
 
 1. `analyze_patent_figure` 读取既有附图，得到组件与连接；调用方给出的图型输入经 `compilePdir` 编译为案件级 PDIR-S。`record_figure_review` 以 `figure-plan` 或 `figure-semantic` scope 绑定计划摘要或 `caseSemanticDigest`；两者都不覆盖交付。
 2. `build_pdir_figure_artifact` 先回答 `prepare`：解析图型求解器，图型没有 PDIR 求解器或宿主缺布局渲染器时返回 `ready: false` 并说明原因，把说明书来源与输出文件名限制在各自根目录内，并解析输出目标。`capabilities` 动作与 `prepare` 输出分开报告可求解、可正式构建和可最终交付三层能力，按请求检查求解器与 Graphviz 布局端口、`Config.figureFontFiles` 实际字体、语义审批提供方、签发配置是否已配置（不输出密钥值）、审批服务和正式成文提供方，并为每项阻塞给出具体补救；省略 `figure_input` 时按无图案件检查，不要求求解器、字体或 CAD。panels 写出的每个面板输入带 `panel_suffix`，同一通路使用 `fig-N<suffix>` 图 id 与 `figN<suffix>` 文件主干，无需放宽 PDIR 图号唯一性；每个面板单独 prepare/build，各得一份 artifact 与语义 receipt。`build` 再按标号与关系端点挂回说明书证据、校验语义 receipt、求解 PDIR-G、只从 PDIR-G 渲染、对实际交付的字节跑渲染复核，先写出只读的内容寻址来源并读回校验，再写出带检查所需链哈希的内容寻址 v2 artifact；只有制品存储成功后才发布当前图版本指针，基于不同旧版本的并发构建以 `file_conflict` 拒绝。
+
+   `generate_patent_figure` 对手工剖视与 `sections.source` CAD 切剖均接受 `sections.parts[].hatch: "solid"`，来源路径跳过剖面线线段生成。结构图和装配图构建接受 `structure_edge_policy.drop_edge_kinds: ["seam"]`，始终保留 `outline` 与 `curve`，并在 `projectionSvgs` 返回逐视图原投影/处理后 SVG 引用及删除统计；省略策略时保持旧输出。
 3. `verify_patent_figure` 量测交付 SVG，并把 `figure-acceptance.json` 写入案卷内容寻址存储：渲染、标注、分析比对、可复现与证据五项检查，外加交付复核与形式合规报告。运行未评估的报告写为 `not_assessed`；这些字段出现之前写下的记录同样按未评估读取，不按通过。
 4. `record_figure_review` 以 `figure-delivery` scope 绑定 `artifact_digest`、`semantic_digest` 与 `delivered_svg_sha256`，再把 receipt 引用写入该图的 `manualReview.approvalReceiptRef`。
 5. `createFigureDeliveryRecorder` 把 DOCX、交付记录与可选 PDF 的摘要追加到同一链；`Config.figureFontFiles` 记录可复现性检查要比对的部署字体。

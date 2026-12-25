@@ -635,6 +635,28 @@ describe('E2 version review', () => {
     expect(identical.summary).toContain('无差异')
   })
 
+  it('treats a fill-rule change on a compound path as a technical geometry change', () => {
+    const solid = {
+      role: 'hatch' as const,
+      shape: {
+        kind: 'path' as const,
+        d: 'M 0 0 L 20 0 L 20 20 L 0 20 Z M 6 6 L 14 6 L 14 14 L 6 14 Z',
+      },
+      fill: 'solid' as const,
+      lineStyle: 'none' as const,
+    }
+    const result = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), geometryOf([element('solid-fill', solid)]), 'a'),
+      current: snapshot(pdirOf(), geometryOf([element('solid-fill', { ...solid, fillRule: 'evenodd' })]), 'b'),
+    })
+    expect(result.technicalChanged).toBe(true)
+    expect(result.differences).toEqual([
+      expect.objectContaining({ code: 'geometry-element-changed', subjectId: 'solid-fill' }),
+    ])
+  })
+
   it('detects rotation, polyline/path shape changes and raw dimension changes while ignoring pure translation', () => {
     const rotatedLine = reviewFigureVersion({
       caseId: CASE_ID,

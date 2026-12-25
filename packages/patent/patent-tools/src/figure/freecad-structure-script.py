@@ -823,6 +823,7 @@ PATH_TAGS = re.compile(r'<path\b[^>]*\bd\s*=\s*"([^"]*)"')
 PATH_OPEN_TAG = re.compile(r"<path\b")
 EDGE_OWNER_TOLERANCE = 0.5
 EDGE_OWNER_TIE_MM = 0.05
+EDGE_KIND_MATCH_TOLERANCE = 0.05
 RAY_START_OFFSET = 0.02
 RAY_MAX_DISTANCE = 1e5
 
@@ -899,11 +900,113 @@ def projected_part_edge_segments(shape, view, center_x, center_y):
     return segments
 
 
+def _path_midpoint_samples(d):
+    """解析 FreeCAD path 的直线/三次曲线并取段内采样点，避开共享顶点。"""
+    tokens = re.findall(r"[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", d)
+    samples = []
+    index = 0
+    command = None
+    current = (0.0, 0.0)
+    subpath_start = current
+    first_move_pair = False
+
+    def number(offset):
+        value = float(tokens[index + offset])
+        return value
+
+    def add_line(first, second):
+        if math.hypot(second[0] - first[0], second[1] - first[1]) > 1e-12:
+            samples.append(((first[0] + second[0]) / 2.0, (first[1] + second[1]) / 2.0))
+
+    while index < len(tokens):
+        token = tokens[index]
+        if token.isalpha():
+            command = token
+            first_move_pair = True
+            index += 1
+            if command in ("Z", "z"):
+                add_line(current, subpath_start)
+                current = subpath_start
+            continue
+        if command in ("M", "m"):
+            x = number(0)
+            y = number(1)
+            index += 2
+            target = (current[0] + x, current[1] + y) if command == "m" else (x, y)
+            if first_move_pair:
+                current = target
+                subpath_start = current
+                first_move_pair = False
+            else:
+                add_line(current, target)
+                current = target
+            continue
+        if command in ("L", "l"):
+            x = number(0)
+            y = number(1)
+            index += 2
+            target = (current[0] + x, current[1] + y) if command == "l" else (x, y)
+            add_line(current, target)
+            current = target
+            continue
+        if command in ("C", "c"):
+            control1 = (number(0), number(1))
+            control2 = (number(2), number(3))
+            end = (number(4), number(5))
+            index += 6
+            if command == "c":
+                control1 = (current[0] + control1[0], current[1] + control1[1])
+                control2 = (current[0] + control2[0], current[1] + control2[1])
+                end = (current[0] + end[0], current[1] + end[1])
+            for step in (0.25, 0.5, 0.75):
+                inverse = 1.0 - step
+                samples.append((
+                    inverse ** 3 * current[0]
+                    + 3 * inverse ** 2 * step * control1[0]
+                    + 3 * inverse * step ** 2 * control2[0]
+                    + step ** 3 * end[0],
+                    inverse ** 3 * current[1]
+                    + 3 * inverse ** 2 * step * control1[1]
+                    + 3 * inverse * step ** 2 * control2[1]
+                    + step ** 3 * end[1],
+                ))
+            current = end
+            continue
+        return []
+    if len(samples) <= 12 or not samples:
+        return samples
+    return [samples[int(index * (len(samples) - 1) / 11)] for index in range(12)]
+
+
+def _classify_path_edge(d, segments):
+    """按路径内部采样点投票；接缝只有在没有技术边命中时才作为类别。"""
+    votes = {"outline": 0, "curve": 0, "seam": 0}
+    for px, py in _path_midpoint_samples(d):
+        best_kind = None
+        best_distance = float("inf")
+        for ax, ay, bx, by, kind in segments:
+            distance = point_segment_distance(px, py, (ax, ay, bx, by))
+            if distance < best_distance or (
+                best_kind == "seam" and kind != "seam" and distance <= best_distance + 1e-9
+            ):
+                best_distance = distance
+                best_kind = kind
+        if best_kind is not None and best_distance <= EDGE_KIND_MATCH_TOLERANCE:
+            votes[best_kind] += 1
+    technical_votes = votes["outline"] + votes["curve"]
+    if votes["seam"] > 0 and technical_votes == 0:
+        return "seam"
+    if votes["curve"] > votes["outline"]:
+        return "curve"
+    return "outline"
+
+
 def annotate_edge_kinds(fragment, shapes, view, center):
     """给每个 path 写入模型边类别；只在显式轮廓策略开启时调用。"""
     segments_by_part = [
         projected_part_edge_segments(shape, view, center[0], center[1]) for shape in shapes
     ]
+    segments = [segment for part_segments in segments_by_part for segment in part_segments]
     path_pattern = re.compile(r"<path\b[^>]*?/>")
 
     def replace(match):
@@ -913,27 +1016,7 @@ def annotate_edge_kinds(fragment, shapes, view, center):
         d_match = re.search(r'\bd\s*=\s*"([^"]*)"', tag)
         if d_match is None:
             return tag
-        points = path_points(d_match.group(1))
-        if not points:
-            return tag
-        sample = points if len(points) <= 12 else [
-            points[int(index * (len(points) - 1) / 11)] for index in range(12)
-        ]
-        best_kind = "outline"
-        best_distance = float("inf")
-        for segments in segments_by_part:
-            for px, py in sample:
-                for ax, ay, bx, by, kind in segments:
-                    distance = point_segment_distance(px, py, (ax, ay, bx, by))
-                    if distance < best_distance:
-                        best_distance = distance
-                        best_kind = kind
-                    if best_distance <= 0.05:
-                        break
-                if best_distance <= 0.05:
-                    break
-        if best_distance > EDGE_OWNER_TOLERANCE:
-            best_kind = "outline"
+        best_kind = _classify_path_edge(d_match.group(1), segments)
         return re.sub(r"\s*/>$", ' data-dsh-edge-kind="%s"/>' % best_kind, tag)
 
     return path_pattern.sub(replace, fragment)

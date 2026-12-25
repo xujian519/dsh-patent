@@ -188,6 +188,7 @@ function technicalSignature(element: Geometry): string {
     `${element.owner.kind}:${String(element.owner.id)}`,
     shape.kind,
     element.fill ?? '',
+    element.fillRule ?? '',
     element.lineStyle ?? '',
     element.visibility ?? '',
     element.textAnchor ?? '',

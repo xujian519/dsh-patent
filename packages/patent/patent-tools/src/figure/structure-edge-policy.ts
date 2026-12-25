@@ -41,7 +41,7 @@ export class StructureEdgePolicyError extends /* plain-error: 独立纯函数策
 /** 一个策略应用结果。 */
 export type StructureEdgePolicyResult = {
   readonly svg: string
-  readonly removed: readonly { readonly kind: StructureEdgeKind; readonly count: number }[]
+  readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
   readonly keptPathIndices: readonly number[]
   readonly warnings: readonly string[]
 }
@@ -102,7 +102,7 @@ export function applyStructureEdgePolicy(
     }
     return { svg, removed: [], keptPathIndices, warnings: [] }
   }
-  const counts = new Map<StructureEdgeKind, number>()
+  const counts = new Map<StructureNonTechnicalEdgeKind, number>()
   const keptPathIndices: number[] = []
   const warnings: string[] = []
   let index = 0
@@ -117,7 +117,8 @@ export function applyStructureEdgePolicy(
       return tag
     }
     if (drop.has(kind as StructureNonTechnicalEdgeKind)) {
-      counts.set(kind as StructureEdgeKind, (counts.get(kind as StructureEdgeKind) ?? 0) + 1)
+      const dropped = kind as StructureNonTechnicalEdgeKind
+      counts.set(dropped, (counts.get(dropped) ?? 0) + 1)
       return ''
     }
     keptPathIndices.push(current)

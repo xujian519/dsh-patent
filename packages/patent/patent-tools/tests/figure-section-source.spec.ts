@@ -428,6 +428,14 @@ describe('expandSectionSource 剖面线', () => {
     expect(result.sections.parts[0]?.hatch_segments).toBeUndefined()
   })
 
+  it("hatch: 'solid' 不生成剖面线、也不给 hatch_segments", async () => {
+    const { ports, hatchSpecs } = fakePorts()
+    const result = await expand(sourceSections({ parts: [{ anchor: [0, 0], hatch: 'solid' }] }), ports)
+    expect(hatchSpecs).toHaveLength(0)
+    expect(result.sections.parts[0]?.hatch).toBe('solid')
+    expect(result.sections.parts[0]?.hatch_segments).toBeUndefined()
+  })
+
   it('scale 缩放轮廓与孔环，间距按图面毫米原样请求', async () => {
     const { ports, hatchSpecs } = fakePorts()
     const result = await expand(sourceSections({

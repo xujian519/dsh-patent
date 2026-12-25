@@ -26,7 +26,13 @@ import {
   serializeDrawingArtifactV2,
 } from '../src/figure/artifact.ts'
 import type { DrawingArtifactV2BuildInput } from '../src/figure/artifact.ts'
-import { caseSourceDigest, compilePdir, PdirCompileError } from '../src/figure/pdir/index.ts'
+import {
+  caseSemanticDigest,
+  caseSourceDigest,
+  compilePdir,
+  figureSourceDigest,
+  PdirCompileError,
+} from '../src/figure/pdir/index.ts'
 
 /** M1-7：v2 影子 artifact 的构造、三份摘要与完整 artifactRef。 */
 
@@ -337,6 +343,24 @@ describe('v2 校验', () => {
         assertDrawingArtifactV2({ ...fixture, typeRef: { ...fixture.typeRef, version: 9 } })
       }).toThrow(FigureArtifactError)
     }
+  })
+
+  it('rejects a self-consistent v1 artifact whose payload only satisfies the current schema', () => {
+    const fixture = JSON.parse(readFileSync(
+      new URL('./fixtures/type-ref-v1/mechanical.section.json', import.meta.url),
+      'utf8',
+    )) as DrawingArtifact
+    const forged = structuredClone(fixture)
+    const figure = forged.pdir.figures[0]!
+    if (!('cross_section' in figure.payload)) throw new Error('section fixture missing payload')
+    Reflect.set(figure.payload.cross_section.parts[0]!, 'hatch', 'solid')
+    Reflect.set(forged.digests, 'caseSourceDigest', caseSourceDigest(forged.pdir))
+    Reflect.set(forged.digests, 'caseSemanticDigest', caseSemanticDigest(forged.pdir))
+    Reflect.set(forged.digests, 'figureSourceDigest', figureSourceDigest(forged.pdir, figure))
+    Reflect.set(forged.digests, 'artifactDigest', recomputeDrawingArtifactDigest(forged))
+    expect(() => { assertDrawingArtifact(forged) }).not.toThrow()
+    expect(() => { assertDrawingArtifactV2(forged) }).toThrow(FigureArtifactError)
+    expect(() => { assertDrawingArtifactV2(forged) }).toThrow(/v1.*schema|schema.*v1/u)
   })
 
   it('rejects malformed hashes at construction and validation', () => {

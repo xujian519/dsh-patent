@@ -39,6 +39,7 @@ import {
   normalizeStructureEdgePolicy,
   type StructureEdgeKind,
   type StructureEdgePolicy,
+  type StructureNonTechnicalEdgeKind,
 } from './structure-edge-policy.ts'
 import { assertFigureLayout } from './solver/validate.ts'
 import type {
@@ -117,7 +118,7 @@ export type StructureProjectionSvg = {
   readonly viewName: string
   readonly originalText: string
   readonly processedText: string
-  readonly removed: readonly { readonly kind: StructureEdgeKind; readonly count: number }[]
+  readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
 }
 
 /** FreeCAD 投影求解生成的 PDIR-G、告警、来源清单与可选轮廓处理证据。 */

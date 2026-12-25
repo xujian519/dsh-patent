@@ -3865,6 +3865,8 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
 
 机械图的 cad_source_ref 使用 `{ ref, sha256, mediaType }` 不可变引用。prepare/build 只离线重读 CAS 清单与原始模型字节，不调用 CAD 提供方，也不读取已被替换的外部 model_path 字节；sourceIntegrity=verified 只表示来源核验完成，不代表几何或整图检查通过。
 
+结构线稿与装配图可传 structure_edge_policy.drop_edge_kinds=["seam"] 删除模型接缝；策略只允许删除 seam，outline 与 curve 技术边界始终保留。开启后逐视图把原投影与处理后 SVG 写入 CAS，并在结果 projectionSvgs 中返回引用和删除统计；省略策略时保持旧输出逐字节不变。
+
 ```json
 {
   "type": "object",
@@ -4050,6 +4052,23 @@ panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工�
     "cad_admission_waiver_receipt_ref": {
       "type": "string",
       "description": "独立 cad-admission-waiver scope 的 figure_review@<64 位摘要>；必须与豁免记录引用成对给出"
+    },
+    "structure_edge_policy": {
+      "type": "object",
+      "description": "结构线稿或装配图 build 时应用的轮廓策略；提供后原投影与处理后 SVG 入 CAS。缺省保持旧输出",
+      "additionalProperties": false,
+      "properties": {
+        "drop_edge_kinds": {
+          "type": "array",
+          "description": "只允许删除模型接缝 seam；技术轮廓 outline 与曲线 curve 不得删除",
+          "items": {
+            "type": "string",
+            "enum": [
+              "seam"
+            ]
+          }
+        }
+      }
     }
   },
   "required": [
@@ -5465,7 +5484,7 @@ Source: [`packages/patent/patent-tools/src/index.ts`](../packages/patent/patent-
 
 引线标号：框图/层级图 SVG 默认以「数字+引线指向部件」标注（leader_lines 可关闭），流程图默认保留步骤内嵌 NNN. 前缀；png/pdf 走导出全链时引线随中间 SVG 一起进最终产物，否则不支持并返回警告、保持内嵌标号；直绘图型（电路/曲线/剖视/时序/外观）的标号由输入决定，对它们传 leader_lines 会返回「不生效」警告——剖视图用 sections.labels 给出标号落点与引线起点。引线与标号随图面一起落在画布内，并避开图内已绘的边线与箭头；无引线空间时退化为内嵌标号。
 
-剖视图要素：sections 直接给出零件轮廓与剖面线，并可给 labels（数字在轮廓外、引线自零件引出且止于数字外框）、centerlines（细点划线，不要用细长多边形伪造）、break_lines（断裂线：长零件省略中段时在被断开的两端各画一条细实线，零件拆成两段轮廓给出）、label_font_size_mm（图面字号）与 hatch: "none"（该轮廓不是被剖切实体，只画轮廓）。线宽按 GB/T 4457.4 指定：stroke_width_mm 与 thin_stroke_width_mm 给出图级的粗实线（轮廓、剖切位置线，默认 0.5）与细实线（剖面线、中心线、引线，默认 0.25），零件自己的 parts[].stroke_width_mm 覆盖图级粗线宽（薄壁件加粗时用）；取值不得低于 0.18 毫米。sections 也可传 JSON 文件路径。生成后按渲染复核量测图面（标号是否被线条贯穿或与图线净距不足、点划线是否被实线覆盖、相邻零件剖面线是否可区分、内容是否越出画布）；标号净距只对剖视图开启（1.5 毫米），电路图、曲线图这类「文字贴着符号放」的图型不套用。
+剖视图要素：sections 直接给出零件轮廓与剖面线，并可给 labels（数字在轮廓外、引线自零件引出且止于数字外框）、centerlines（细点划线，不要用细长多边形伪造）、break_lines（断裂线：长零件省略中段时在被断开的两端各画一条细实线，零件拆成两段轮廓给出）、label_font_size_mm（图面字号）与 hatch: "none"（该轮廓不是被剖切实体，只画轮廓）或 hatch: "solid"（黑色涂黑并以偶奇规则保留孔洞）。线宽按 GB/T 4457.4 指定：stroke_width_mm 与 thin_stroke_width_mm 给出图级的粗实线（轮廓、剖切位置线，默认 0.5）与细实线（剖面线、中心线、引线，默认 0.25），零件自己的 parts[].stroke_width_mm 覆盖图级粗线宽（薄壁件加粗时用）；取值不得低于 0.18 毫米。sections 也可传 JSON 文件路径。生成后按渲染复核量测图面（标号是否被线条贯穿或与图线净距不足、点划线是否被实线覆盖、相邻零件剖面线是否可区分、内容是否越出画布）；标号净距只对剖视图开启（1.5 毫米），电路图、曲线图这类「文字贴着符号放」的图型不套用。
 
 CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_path（STEP/IGES/BREP）与剖切平面 plane（origin 平面内一点、normal 法向、可选 reference 图面「向右」基准）即由本机 FreeCAD 切出闭合轮廓与剖面线；返回的提示里给出切出的材料区域清单（净面积与图面范围），parts 仍按区域逐个给 label、hatch 与 stroke_width_mm，并用 anchor（落在该区域内的一个图面坐标点）把它与区域对上——区域顺序由 OCCT 决定，不能用序号对。剖面线由模型按区域（含孔）精确裁出，孔里不会被打上；source.scale 缩放图面（默认 1），labels/centerlines/cutting_marks 请给同一比例下的图面坐标。给 part_size_mm 会与模型包围盒比对，不符即报错（挡住模型单位读错导致的整体比例错误）。需要本机安装 FreeCAD 1.1+。
 
@@ -5865,11 +5884,12 @@ CAD 剖视（sections.source）：复杂件不必手算轮廓——给 model_pat
                       {
                         "type": "string",
                         "enum": [
-                          "none"
+                          "none",
+                          "solid"
                         ]
                       }
                     ],
-                    "description": "剖面线参数；\"none\" 表示该轮廓不是被剖切实体（轴线、引出线、非剖切件），只画轮廓。缺省按 45°/3mm 打剖面线"
+                    "description": "剖面线参数；\"none\" 表示该轮廓不是被剖切实体（轴线、引出线、非剖切件），只画轮廓，\"solid\" 表示黑色涂黑并用偶奇规则保留孔洞。缺省按 45°/3mm 打剖面线"
                   },
                   "stroke_width_mm": {
                     "type": "number",

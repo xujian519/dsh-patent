@@ -610,8 +610,16 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
     const processed = readFileSync(join(result.caseDir, report.processedRef.ref), 'utf8')
     expect(original).toContain('data-dsh-edge-kind="outline"')
     expect(original).toContain('data-dsh-edge-kind="curve"')
+    expect(original).not.toContain('data-dsh-edge-kind="seam"')
     expect(processed).toContain('data-dsh-edge-kind="outline"')
     expect(processed).toContain('data-dsh-edge-kind="curve"')
+    expect(processed).not.toContain('data-dsh-edge-kind="seam"')
+    expect(processed.match(/data-dsh-edge-kind="outline"/g)).toHaveLength(
+      original.match(/data-dsh-edge-kind="outline"/g)?.length ?? 0,
+    )
+    expect(processed.match(/data-dsh-edge-kind="curve"/g)).toHaveLength(
+      original.match(/data-dsh-edge-kind="curve"/g)?.length ?? 0,
+    )
     expect(report.removed.every(item => item.kind === 'seam')).toBe(true)
   }, TIMEOUT)
   it('persists original and processed projection SVG while dropping only explicit seam edges', async () => {
@@ -626,6 +634,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
         figure_number: 1,
         model_path: SPLINE_FIXTURE,
         views: ['front', 'top'],
+        show_hidden: true,
         callouts: [{ numeral: '1', label: '样条件', point3d: [10, 0, 10], model: 0 }],
       },
       structureEdgePolicy: { dropEdgeKinds: ['seam'] },
@@ -639,6 +648,14 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
         const text = readFileSync(join(result.caseDir, ref.ref), 'utf8')
         expect(sha256Hex(text)).toBe(ref.sha256)
       }
+      const original = readFileSync(join(result.caseDir, report.originalRef.ref), 'utf8')
+      const processed = readFileSync(join(result.caseDir, report.processedRef.ref), 'utf8')
+      const curves = original.match(/data-dsh-edge-kind="curve"/g)?.length ?? 0
+      expect(processed.match(/data-dsh-edge-kind="curve"/g)?.length ?? 0).toBe(curves)
+      expect(processed.match(/data-dsh-edge-kind="outline"/g)?.length ?? 0).toBe(
+        original.match(/data-dsh-edge-kind="outline"/g)?.length ?? 0,
+      )
+      expect(processed).not.toContain('data-dsh-edge-kind="seam"')
     }
     expect(result.artifact.supportingEvidence.filter(ref => ref.ref.endsWith('.original.svg'))).toHaveLength(reports.length)
     expect(result.artifact.supportingEvidence.filter(ref => ref.ref.endsWith('.processed.svg'))).toHaveLength(reports.length)

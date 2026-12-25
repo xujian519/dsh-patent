@@ -59,7 +59,7 @@ import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { solveFreeCadProjection } from '../freecad-pdir.ts'
 import type { StructureProjectionSvg } from '../freecad-pdir.ts'
-import type { StructureEdgePolicy } from '../structure-edge-policy.ts'
+import type { StructureEdgePolicy, StructureNonTechnicalEdgeKind } from '../structure-edge-policy.ts'
 import type { StructureRenderPort } from '../freecad-renderer.ts'
 import type { StructureAnchorCandidate } from '../freecad-structure-script.ts'
 import { resolveCadSourceProjection, resolveProjectionModelSources, type ProjectionModelSources } from './projection-sources.ts'
@@ -545,7 +545,7 @@ export type BuiltPdirFigureArtifact = {
     readonly viewName: string
     readonly originalRef: SourceContentRef
     readonly processedRef: SourceContentRef
-    readonly removed: readonly { readonly kind: string; readonly count: number }[]
+    readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
   }[]
 }
 
@@ -847,7 +847,7 @@ type PersistedFigureSources = {
     readonly viewName: string
     readonly originalRef: SourceContentRef
     readonly processedRef: SourceContentRef
-    readonly removed: readonly { readonly kind: string; readonly count: number }[]
+    readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
   }[]
 }
 

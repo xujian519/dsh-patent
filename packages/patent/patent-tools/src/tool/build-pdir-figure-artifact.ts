@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { canonicalJson, lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import type {
   ApprovalReceiptVerifier,
   CadAdmissionWaiver,
@@ -46,6 +47,10 @@ import {
   resolveFigureInputType,
   specificationSourceRef,
 } from '../figure/pdir/artifact-build.ts'
+import {
+  normalizeStructureEdgePolicy,
+  type StructureEdgePolicy,
+} from '../figure/structure-edge-policy.ts'
 import {
   resolveCadSourceProjection,
   resolveProjectionModelSources,
@@ -172,6 +177,11 @@ export type BuildPdirFigureArtifactToolInput = {
   readonly cad_admission_waiver_ref?: SourceContentRef
   /** 独立 cad-admission-waiver scope 的审批 receipt 引用。 */
   readonly cad_admission_waiver_receipt_ref?: string
+  /** 结构/装配线稿轮廓策略；只在 build 应用，prepare 仅校验，缺省保留原投影与几何。 */
+  readonly structure_edge_policy?: {
+    /** 允许删除的非技术边类别；目前只接受 `seam`。 */
+    readonly drop_edge_kinds?: readonly 'seam'[]
+  }
 }
 
 /** 工具输出：prepare/build。 */
@@ -190,6 +200,13 @@ export type BuildPdirFigureArtifactToolOutput = {
   readonly svgSha256?: string
   readonly inputPath?: string
   readonly geometryPath?: string
+  /** 轮廓策略启用时，逐视图返回原投影、处理后 SVG 的 CAS 引用与删除统计。 */
+  readonly projectionSvgs?: {
+    readonly viewName: string
+    readonly originalRef: { readonly ref: string; readonly sha256: string; readonly mediaType: 'image/svg+xml' }
+    readonly processedRef: { readonly ref: string; readonly sha256: string; readonly mediaType: 'image/svg+xml' }
+    readonly removed: { readonly kind: 'seam'; readonly count: number }[]
+  }[]
   /** 三层能力预检报告；在 prepare 阶段提前暴露可求解、可正式构建与可最终交付。 */
   readonly capabilities?: FigureCapabilityReport
   /** 来源完整性结论；只说明清单与文件可核验，不代表整图检查通过。 */
@@ -435,6 +452,8 @@ const DESCRIPTION = [
   'panels 模式写出的每个面板输入带 panel_suffix（如 "A"）：本工具按 `figN<suffix>` 命名交付物与源文件，图 id 为 `fig-N<suffix>`；每个面板单独 prepare/build（共享图号，各自一份 artifact 与语义 receipt）。',
   '',
   '机械图的 cad_source_ref 使用 `{ ref, sha256, mediaType }` 不可变引用。prepare/build 只离线重读 CAS 清单与原始模型字节，不调用 CAD 提供方，也不读取已被替换的外部 model_path 字节；sourceIntegrity=verified 只表示来源核验完成，不代表几何或整图检查通过。',
+  '',
+  '结构线稿与装配图可传 structure_edge_policy.drop_edge_kinds=["seam"] 删除模型接缝；策略只允许删除 seam，outline 与 curve 技术边界始终保留。开启后逐视图把原投影与处理后 SVG 写入 CAS，并在结果 projectionSvgs 中返回引用和删除统计；省略策略时保持旧输出逐字节不变。',
 ].join('\n')
 
 const IMMUTABLE_CAD_REF_SCHEMA = {
@@ -446,6 +465,49 @@ const IMMUTABLE_CAD_REF_SCHEMA = {
     mediaType: { type: 'string', enum: ['application/json'], required: true },
   },
 } as const
+
+const PROJECTION_SVG_REF_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ref: { type: 'string', required: true },
+    sha256: { type: 'string', required: true },
+    mediaType: { type: 'string', enum: ['image/svg+xml'], required: true },
+  },
+} as const
+
+const STRUCTURE_EDGE_POLICY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    drop_edge_kinds: {
+      type: 'array',
+      items: { type: 'string', enum: ['seam'] },
+      description: '只允许删除模型接缝 seam；技术轮廓 outline 与曲线 curve 不得删除',
+    },
+  },
+} as const
+
+/** 把工具输入的 snake_case 轮廓策略转换为内部策略并校验取值域。 */
+function toolStructureEdgePolicy(value: NonNullable<BuildPdirFigureArtifactToolInput['structure_edge_policy']>): StructureEdgePolicy | undefined {
+  const raw = value as Readonly<Record<string, unknown>>
+  const extra = Object.keys(raw).filter(key => key !== 'drop_edge_kinds')
+  if (extra.length > 0) {
+    throw new PatentToolError('invalid_tool_input', `structure_edge_policy 不支持字段：${extra.join('、')}`, {
+      tool: 'build_pdir_figure_artifact',
+    })
+  }
+  try {
+    const normalized = normalizeStructureEdgePolicy(
+      raw['drop_edge_kinds'] === undefined ? {} : { dropEdgeKinds: raw['drop_edge_kinds'] },
+    )
+    return normalized.dropEdgeKinds === undefined ? undefined : normalized
+  } catch (error) {
+    throw new PatentToolError('invalid_tool_input', `structure_edge_policy 无效：${errorMessage(error)}`, {
+      tool: 'build_pdir_figure_artifact',
+    })
+  }
+}
 
 const PARAMETERS = {
   action: {
@@ -520,6 +582,10 @@ const PARAMETERS = {
   cad_admission_waiver_receipt_ref: {
     type: 'string',
     description: '独立 cad-admission-waiver scope 的 figure_review@<64 位摘要>；必须与豁免记录引用成对给出',
+  },
+  structure_edge_policy: {
+    ...STRUCTURE_EDGE_POLICY_SCHEMA,
+    description: '结构线稿或装配图 build 时应用的轮廓策略；提供后原投影与处理后 SVG 入 CAS。缺省保持旧输出',
   },
 } as const
 
@@ -766,6 +832,30 @@ export function createBuildPdirFigureArtifactTool(
               svgSha256: { type: 'string' },
               inputPath: { type: 'string' },
               geometryPath: { type: 'string' },
+              projectionSvgs: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    viewName: { type: 'string', required: true },
+                    originalRef: { ...PROJECTION_SVG_REF_SCHEMA, required: true },
+                    processedRef: { ...PROJECTION_SVG_REF_SCHEMA, required: true },
+                    removed: {
+                      type: 'array',
+                      required: true,
+                      items: {
+                        type: 'object',
+                        additionalProperties: false,
+                        properties: {
+                          kind: { type: 'string', enum: ['seam'], required: true },
+                          count: { type: 'integer', required: true },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
               capabilities: CAPABILITY_REPORT_SCHEMA,
               sourceIntegrity: {
                 type: 'string',
@@ -850,6 +940,8 @@ export function createBuildPdirFigureArtifactTool(
             ...value.missingEvidence.map(item => `  - 缺证据：${item}`),
             ...value.issues.map(issue => `  - 提示：${issue}`),
             ...(value.evidenceLevel === undefined ? [] : [`来源证据水平：${value.evidenceLevel}`]),
+            ...(value.projectionSvgs ?? []).map(view =>
+              `轮廓处理 ${view.viewName}：删除 ${view.removed.map(item => `${item.kind}×${String(item.count)}`).join('、') || '无'}；原投影 ${view.originalRef.ref}；处理后 ${view.processedRef.ref}`),
             ...(value.capabilities === undefined ? [] : [capabilitySummary(value.capabilities)]),
           ].join('\n'),
         }]
@@ -883,6 +975,16 @@ export function createBuildPdirFigureArtifactTool(
       }
       const figureInput = await readFigureInputJson(resolve(cwd, args.figure_input), args.figure_input_sha256)
       const typeId = resolveFigureInputType(figureInput)
+      if (args.structure_edge_policy !== undefined && !isProjectionDrawingType(typeId)) {
+        throw new PatentToolError(
+          'invalid_tool_input',
+          'structure_edge_policy 只适用于 mechanical.structure 或 mechanical.assembly',
+          { tool: 'build_pdir_figure_artifact' },
+        )
+      }
+      const structureEdgePolicy = args.structure_edge_policy === undefined
+        ? undefined
+        : toolStructureEdgePolicy(args.structure_edge_policy)
       const requestedSourceRef = args.cad_source_ref === undefined
         ? undefined
         : normalizeImmutableCadRef(args.cad_source_ref, 'cad_source_bundle', 'build_pdir_figure_artifact')
@@ -1260,6 +1362,7 @@ export function createBuildPdirFigureArtifactTool(
         ...(compileNumerals === undefined ? {} : { numerals: compileNumerals }),
         ...(effectiveAdditionalSources.length === 0 ? {} : { additionalSources: effectiveAdditionalSources }),
         ...(anchorCandidatesByCallout === undefined ? {} : { anchorCandidatesByCallout }),
+        ...(structureEdgePolicy === undefined ? {} : { structureEdgePolicy }),
       })
       return {
         action: 'build',
@@ -1284,6 +1387,24 @@ export function createBuildPdirFigureArtifactTool(
         ...(loadedRegistry === undefined ? {} : { cadComponentRegistryRef: loadedRegistry.ref }),
         ...(loadedResolution === undefined ? {} : { cadMappingResolutionRef: loadedResolution.ref }),
         ...(cadAdmission.report === undefined ? {} : { cadAdmission: admissionSummary(cadAdmission.report) }),
+        ...(built.projectionSvgs === undefined
+          ? {}
+          : {
+            projectionSvgs: built.projectionSvgs.map(view => ({
+              viewName: view.viewName,
+              originalRef: {
+                ref: view.originalRef.ref,
+                sha256: view.originalRef.sha256,
+                mediaType: 'image/svg+xml' as const,
+              },
+              processedRef: {
+                ref: view.processedRef.ref,
+                sha256: view.processedRef.sha256,
+                mediaType: 'image/svg+xml' as const,
+              },
+              removed: view.removed.map(item => ({ kind: item.kind, count: item.count })),
+            })),
+          }),
       }
     },
   })

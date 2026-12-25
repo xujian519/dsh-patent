@@ -2,11 +2,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type {
-  ApprovalReceiptVerifier,
-  CaseId,
-  DrawingArtifact,
-  PdirGeometry,
+import {
+  sha256Hex,
+  type ApprovalReceiptVerifier,
+  type CaseId,
+  type DrawingArtifact,
+  type PdirGeometry,
 } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
@@ -21,7 +22,9 @@ import {
   specificationSourceRef,
 } from '../src/figure/engine.ts'
 import { findFreeCadCmd, renderStructureViews } from '../src/figure/freecad-renderer.ts'
+import type { StructureAnchorCandidate } from '../src/figure/freecad-structure-script.ts'
 import { resolveProjectionModelSources } from '../src/figure/pdir/projection-sources.ts'
+import type { StructureEdgePolicy } from '../src/figure/structure-edge-policy.ts'
 import { realSubprocess } from './freecad-real-subprocess.ts'
 
 /**
@@ -36,6 +39,8 @@ const APPROVAL_KEY = 'fixture-approval-key'
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-bracket.step')
 const PIN_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-pin.step')
 const BLOCKER_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-blocker.step')
+const FILLET_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-fillet.step')
+const SPLINE_FIXTURE = join(import.meta.dirname, 'fixtures', 'structure-spline.step')
 const TIMEOUT = 180_000
 
 const tempDirs: string[] = []
@@ -76,10 +81,13 @@ async function buildProjection(args: {
   readonly typeId: string
   readonly specification: string
   readonly signal?: AbortSignal
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
+  readonly structureEdgePolicy?: StructureEdgePolicy
 }): Promise<{
   readonly built: Awaited<ReturnType<typeof buildPdirFigureArtifact>>
   readonly artifact: DrawingArtifact
   readonly geometry: PdirGeometry
+  readonly caseDir: string
 }> {
   const caseId = 'case-freecad-1' as CaseId
   const caseDir = join(args.dir, 'case')
@@ -124,13 +132,17 @@ async function buildProjection(args: {
     }),
     renderStructure: renderPort(),
     cwd: args.dir,
+    ...(args.anchorCandidatesByCallout === undefined
+      ? {}
+      : { anchorCandidatesByCallout: args.anchorCandidatesByCallout }),
+    ...(args.structureEdgePolicy === undefined ? {} : { structureEdgePolicy: args.structureEdgePolicy }),
     ...(args.signal === undefined ? {} : { signal: args.signal }),
     specification,
   })
   const stored = await getArtifact(caseDir, built.artifactRef)
   const artifact = JSON.parse(stored.text) as DrawingArtifact
   const geometry = JSON.parse(readFileSync(built.geometryPath, 'utf8')) as PdirGeometry
-  return { built, artifact, geometry }
+  return { built, artifact, geometry, caseDir }
 }
 
 /** 提取 path 的所有坐标点。 */
@@ -313,6 +325,63 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
     })).rejects.toThrow(/digest|摘要|拒绝/u)
   }, TIMEOUT)
 
+  it('uses per-view candidates for source-bound builds: front occlusion omits elements while rear coverage satisfies the required part', async () => {
+    const dir = tempDir()
+    const bracket = join(dir, 'bracket.step')
+    const blocker = join(dir, 'blocker.step')
+    writeFileSync(bracket, readFileSync(FIXTURE))
+    writeFileSync(blocker, readFileSync(BLOCKER_FIXTURE))
+    const figureInput: Record<string, JsonValue> = {
+      figure_type: 'mechanical.assembly',
+      figure_number: 1,
+      model_paths: [bracket, blocker],
+      views: ['front', 'rear'],
+      callouts: [
+        { numeral: '1', label: '底板', point3d: [0, 12, 2], model: 0 },
+        { numeral: '2', label: '挡块', point3d: [0, -20, 5], model: 1 },
+      ],
+    }
+    const specification = ['## 具体实施方式', '', '底板1与挡块2相邻。'].join('\n')
+    const candidates: readonly (readonly StructureAnchorCandidate[])[] = [
+      [{ ruleId: 'base-surface', priority: 0, point3d: [0, 12, 2] }],
+      [{ ruleId: 'blocker-surface', priority: 0, point3d: [0, -20, 5] }],
+    ]
+    const { artifact, geometry } = await buildProjection({
+      dir,
+      figureNumber: 1,
+      figureInput,
+      typeId: 'mechanical.assembly',
+      specification,
+      anchorCandidatesByCallout: candidates,
+    })
+    const figure = artifact.pdir.figures[0]!
+    const frontId = figure.views.find(view => view.name === 'front')!.id
+    const rearId = figure.views.find(view => view.name === 'rear')!.id
+    const base = figure.components[0]!
+    const blockerComponent = figure.components[1]!
+    expect(geometry.anchors.find(anchor => anchor.viewId === frontId && anchor.componentId === base)?.visibility).toBe('occluded')
+    expect(geometry.anchors.find(anchor => anchor.viewId === rearId && anchor.componentId === base)?.visibility).toBe('visible')
+    expect(geometry.elements.filter(element =>
+      element.viewId === frontId
+      && element.owner.kind === 'component'
+      && element.owner.id === base
+      && (element.role === 'leader' || element.role === 'numeral'))).toHaveLength(0)
+    expect(geometry.elements.filter(element =>
+      element.viewId === frontId
+      && element.owner.kind === 'component'
+      && element.owner.id === blockerComponent
+      && (element.role === 'leader' || element.role === 'numeral')).length).toBeGreaterThan(0)
+
+    await expect(buildProjection({
+      dir: join(dir, 'front-only'),
+      figureNumber: 1,
+      figureInput: { ...figureInput, views: ['front'] },
+      typeId: 'mechanical.assembly',
+      specification,
+      anchorCandidatesByCallout: candidates,
+    })).rejects.toThrow(/必需部件/u)
+  }, TIMEOUT)
+
   it('records per-view visibility, exploded part ownership, details, centerlines and hidden lines', async () => {
     const dir = tempDir()
     const bracket = join(dir, 'bracket.step')
@@ -365,6 +434,7 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
       },
       typeId: 'mechanical.assembly',
       specification: ['## 具体实施方式', '', '底板1与圆柱销2分离展示。'].join('\n'),
+      structureEdgePolicy: { dropEdgeKinds: ['seam'] },
     })
     const explodedComplex = exploded.artifact.pdir.figures[0]!.components
     const explodedOwners = new Set(
@@ -379,6 +449,13 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
       [String(explodedComplex[0]), String(explodedComplex[1])].sort(),
     )
     expect(explodedAnchors.every(anchor => anchor.visibility === 'visible')).toBe(true)
+    const explodedProjection = exploded.built.projectionSvgs?.[0]
+    expect(explodedProjection).toBeDefined()
+    if (explodedProjection === undefined) return
+    expect(readFileSync(join(exploded.caseDir, explodedProjection.originalRef.ref), 'utf8'))
+      .toContain('data-dsh-edge-kind=')
+    expect(readFileSync(join(exploded.caseDir, explodedProjection.processedRef.ref), 'utf8'))
+      .not.toContain('data-dsh-edge-kind="seam"')
 
     // 局部放大、中心线与虚线隐藏线：放大视图有独立 view id 与 view 归属，基视图画窗口标记。
     const detailed = await buildProjection({
@@ -511,4 +588,77 @@ describe.skipIf(!hasFreeCad)('real FreeCAD formal PDIR structure solve (D1)', ()
       expect(readdirSync(outDir).filter(name => name.startsWith('.freecad-solve-'))).toEqual([])
     }
   }, TIMEOUT)
+  it('classifies fillet curves while retaining technical outline and curve boundaries', async () => {
+    const result = await buildProjection({
+      dir: tempDir(),
+      figureNumber: 1,
+      typeId: 'mechanical.structure',
+      specification: ['## 具体实施方式', '', '圆角轮廓的零件1。'].join('\n'),
+      figureInput: {
+        figure_type: 'mechanical.structure',
+        figure_number: 1,
+        model_path: FILLET_FIXTURE,
+        views: ['front'],
+        callouts: [{ numeral: '1', label: '圆角板', point3d: [0, 0, 10], model: 0 }],
+      },
+      structureEdgePolicy: { dropEdgeKinds: ['seam'] },
+    })
+    const report = result.built.projectionSvgs?.[0]
+    expect(report).toBeDefined()
+    if (report === undefined) return
+    const original = readFileSync(join(result.caseDir, report.originalRef.ref), 'utf8')
+    const processed = readFileSync(join(result.caseDir, report.processedRef.ref), 'utf8')
+    expect(original).toContain('data-dsh-edge-kind="outline"')
+    expect(original).toContain('data-dsh-edge-kind="curve"')
+    expect(original).not.toContain('data-dsh-edge-kind="seam"')
+    expect(processed).toContain('data-dsh-edge-kind="outline"')
+    expect(processed).toContain('data-dsh-edge-kind="curve"')
+    expect(processed).not.toContain('data-dsh-edge-kind="seam"')
+    expect(processed.match(/data-dsh-edge-kind="outline"/g)).toHaveLength(
+      original.match(/data-dsh-edge-kind="outline"/g)?.length ?? 0,
+    )
+    expect(processed.match(/data-dsh-edge-kind="curve"/g)).toHaveLength(
+      original.match(/data-dsh-edge-kind="curve"/g)?.length ?? 0,
+    )
+    expect(report.removed.every(item => item.kind === 'seam')).toBe(true)
+  }, TIMEOUT)
+  it('persists original and processed projection SVG while dropping only explicit seam edges', async () => {
+    const dir = tempDir()
+    const result = await buildProjection({
+      dir,
+      figureNumber: 1,
+      typeId: 'mechanical.structure',
+      specification: ['## 具体实施方式', '', '样条轮廓的零件1。'].join('\n'),
+      figureInput: {
+        figure_type: 'mechanical.structure',
+        figure_number: 1,
+        model_path: SPLINE_FIXTURE,
+        views: ['front', 'top'],
+        show_hidden: true,
+        callouts: [{ numeral: '1', label: '样条件', point3d: [10, 0, 10], model: 0 }],
+      },
+      structureEdgePolicy: { dropEdgeKinds: ['seam'] },
+    })
+    const reports = result.built.projectionSvgs ?? []
+    expect(reports.length).toBeGreaterThan(0)
+    expect(reports.some(report => report.removed.some(item => item.kind === 'seam' && item.count > 0))).toBe(true)
+    for (const report of reports) {
+      expect(report.originalRef.ref).not.toBe(report.processedRef.ref)
+      for (const ref of [report.originalRef, report.processedRef]) {
+        const text = readFileSync(join(result.caseDir, ref.ref), 'utf8')
+        expect(sha256Hex(text)).toBe(ref.sha256)
+      }
+      const original = readFileSync(join(result.caseDir, report.originalRef.ref), 'utf8')
+      const processed = readFileSync(join(result.caseDir, report.processedRef.ref), 'utf8')
+      const curves = original.match(/data-dsh-edge-kind="curve"/g)?.length ?? 0
+      expect(processed.match(/data-dsh-edge-kind="curve"/g)?.length ?? 0).toBe(curves)
+      expect(processed.match(/data-dsh-edge-kind="outline"/g)?.length ?? 0).toBe(
+        original.match(/data-dsh-edge-kind="outline"/g)?.length ?? 0,
+      )
+      expect(processed).not.toContain('data-dsh-edge-kind="seam"')
+    }
+    expect(result.artifact.supportingEvidence.filter(ref => ref.ref.endsWith('.original.svg'))).toHaveLength(reports.length)
+    expect(result.artifact.supportingEvidence.filter(ref => ref.ref.endsWith('.processed.svg'))).toHaveLength(reports.length)
+  }, TIMEOUT)
+
 })

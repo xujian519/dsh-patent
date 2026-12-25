@@ -53,6 +53,60 @@ export type {
 } from './freecad-renderer.ts'
 export { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_FREECAD_PROBE_TIMEOUT_MS } from './freecad-renderer.ts'
 export {
+  cadAdmissionDisposition,
+  DEFAULT_CAD_ADMISSION_CONFIG,
+  evaluateCadAdmission,
+  resolveCadAdmissionConfig,
+} from './cad-admission.ts'
+export type {
+  CadAdmissionAnchorEvidence,
+  CadAdmissionConfig,
+  CadAdmissionDisposition,
+  CadAdmissionGateMode,
+  CadAdmissionInput,
+  CadAdmissionMappingEvidence,
+  CadAdmissionPurpose,
+  CadAdmissionReport,
+  CadGeometryEvidence,
+  CadGeometryEvidenceSource,
+  ResolvedCadAdmissionConfig,
+} from './cad-admission.ts'
+export { verifyAndApplyCadAdmissionWaiver } from './cad-waiver.ts'
+export type {
+  CadAdmissionWaivedReport,
+  CadAdmissionWaiverApplication,
+  CadWaiverCurrentIdentity,
+  CadWaiverFinding,
+  CadWaiverInvalidReason,
+} from './cad-waiver.ts'
+export {
+  buildCadSourceImpactReport,
+  createLegacyCadSourceImpactReader,
+  generateCadSourceImpactReport,
+} from './cad-source-impact.ts'
+export type {
+  CadSourceImpactChange,
+  CadSourceImpactCurrentArtifact,
+  CadSourceImpactFigure,
+  CadSourceImpactReader,
+  CadSourceImpactReport,
+  GeneratedCadSourceImpactReport,
+} from './cad-source-impact.ts'
+export {
+  CAD_PRECHECK_ALGORITHM_NAME,
+  CAD_PRECHECK_ALGORITHM_VERSION,
+  CAD_PRECHECK_FILENAME,
+  buildCadPrecheckScript,
+} from './freecad-cad-precheck-script.ts'
+export { parseCadPrecheckReportJson, precheckCadModels } from './cad-precheck.ts'
+export type {
+  CadPrecheckInput,
+  CadPrecheckModel,
+  CadPrecheckModelResult,
+  CadPrecheckReport,
+  CadPrecheckResult,
+} from './cad-precheck.ts'
+export {
   buildStructureScript,
   STRUCTURE_VIEWS,
   DEFAULT_STRUCTURE_VIEWS,
@@ -61,6 +115,19 @@ export {
   STRUCTURE_MANIFEST_FILENAME,
 } from './freecad-structure-script.ts'
 export type { StructureViewName, StructureCallout, StructureScriptParams } from './freecad-structure-script.ts'
+export {
+  applyStructureEdgePolicy,
+  normalizeStructureEdgePolicy,
+  STRUCTURE_EDGE_KINDS,
+  STRUCTURE_NON_TECHNICAL_EDGE_KINDS,
+  StructureEdgePolicyError,
+} from './structure-edge-policy.ts'
+export type {
+  StructureEdgeKind,
+  StructureEdgePolicy,
+  StructureEdgePolicyResult,
+  StructureNonTechnicalEdgeKind,
+} from './structure-edge-policy.ts'
 export { figureIndexStore, FIGURE_INDEX_VERSION, DEFAULT_FIGURE_INDEX_RELATIVE_PATH } from './index-store.ts'
 export type { FigureIndexEntry, LoadFigureIndexResult } from './index-store.ts'
 export { findDot, probeGraphviz, renderWithGraphviz, sanitizeDotFilename, graphvizInstallMessage, DOT_CANDIDATES } from './graphviz-renderer.ts'
@@ -114,6 +181,26 @@ export type { FigureRendererMode } from './render-selector.ts'
 export type * from './pdir.ts'
 export * from './pdir/index.ts'
 export { renderFigureCapabilityReport, reportFigureCapabilities } from './capability-preflight.ts'
+export {
+  createLegacyCadSourceImportPort,
+  createManagedCadSourceImport,
+  createPatentCadSourceFacade,
+  importCadSource,
+} from './cad-source-service.ts'
+export type {
+  CadExportImportInput,
+  CadObjectAnchorRule,
+  CadObjectResolution,
+  CadObjectResolutionRequest,
+  CadSourceImportInput,
+  CadSourceImportPort,
+  CadSourceImportRequest,
+  CadSourceImportResult,
+  CadSourceProviderCapability,
+  ManagedCadSourceImport,
+  PatentCadSourceProvider,
+  PatentCadSources,
+} from './cad-source-service.ts'
 export type {
   FigureCapabilityBlocker,
   FigureCapabilityBlockerId,
@@ -123,6 +210,31 @@ export type {
   FigureDeploymentCapability,
 } from './capability-preflight.ts'
 export * from './annotation/index.ts'
+export {
+  loadCadReviewThread,
+  loadScopedCadReviewThread,
+  saveCadReviewThread,
+  saveScopedCadReviewThread,
+  verifyCadReviewThreadAttachments,
+} from './cad-review-thread-store.ts'
+export type { StoredCadReviewThread } from './cad-review-thread-store.ts'
+export {
+  appendAgentNote,
+  closeReviewThread,
+  relocateThreadsForSource,
+} from './cad-review-thread-service.ts'
+export type {
+  CadReviewAgentNoteInput,
+  CadReviewRelocationResult,
+} from './cad-review-thread-service.ts'
+export { projectCadReviewThreads } from './cad-review-projection.ts'
+export type {
+  CadReviewProjection,
+  CadReviewProjectionOpinion,
+  CadReviewViewMapping,
+  CadReviewViewProjection,
+  CadReviewVisibilityEvidence,
+} from './cad-review-projection.ts'
 export { extractFigureSemantics } from './semantics/extract.ts'
 export type { FigureSemanticsExtraction, FigureSemanticsSource } from './semantics/extract.ts'
 export {

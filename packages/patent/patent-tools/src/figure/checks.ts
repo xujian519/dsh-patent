@@ -105,6 +105,8 @@ export type {
   FeatureCoverageEvidence,
   FeatureCoverageFeature,
   FeatureCoverageFigureLink,
+  FeatureCoverageGeometryFact,
+  FeatureCoverageGeometryFactSummary,
   FeatureCoverageIssue,
   FeatureCoverageMatrix,
   FeatureCoverageMatrixInput,
@@ -113,6 +115,13 @@ export type {
   FeatureCoverageStatus,
 } from './feature-coverage-matrix.ts'
 export { reviewFigureVersion } from './version-review.ts'
+export { verifyCadClaimConfirmation } from './cad-claim-confirmation.ts'
+export type {
+  CadClaimConfirmationCurrent,
+  CadClaimConfirmationResult,
+  CadClaimConfirmationStatus,
+  CadClaimConclusionResult,
+} from './cad-claim-confirmation.ts'
 export type {
   ClaimedOriginalBasis,
   ClaimedOriginalFinding,

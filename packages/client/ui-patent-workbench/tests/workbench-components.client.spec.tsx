@@ -544,7 +544,7 @@ describe('IssuePanel branches', () => {
 
     const snapshot = makeSnapshot()
     const noProblemIssue: FigureIssue = {
-      version: 1,
+      version: 2,
       check: 'no-problem',
       severity: 'advisory',
       status: 'not_assessed',
@@ -553,7 +553,7 @@ describe('IssuePanel branches', () => {
       locatable: false,
     }
     const fallbackIssue: FigureIssue = {
-      version: 1,
+      version: 2,
       check: 'fallback-check',
       severity: 'blocking',
       status: 'failed',
@@ -677,7 +677,7 @@ describe('EditPanel branches', () => {
 describe('WorkbenchView interaction branches', () => {
   it('selects components from the PDIR tree and toggles expansion', async () => {
     const componentIssue: FigureIssue = {
-      version: 1,
+      version: 2,
       check: 'component-only',
       severity: 'advisory',
       status: 'failed',

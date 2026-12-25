@@ -339,6 +339,7 @@ describe('patent preset composition', () => {
     const teams = rows.find(row => row.id === 'patent-teams')
     expect(tools?.config).toMatchObject({
       approveStageGates: true,
+      cadSourcesEnabled: true,
       coverageThreshold: 2,
       structureFigureEnabled: true,
       figureFontMm: 4.25,

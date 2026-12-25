@@ -12,6 +12,7 @@ import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type {
   AcceptanceArtifactReader,
+  ApprovalScope,
   FigureAcceptanceFile,
   FigureCapabilityProviders,
   FigureDeliveryRecord,
@@ -41,10 +42,27 @@ import { createFigureVerification } from './verification.ts'
 export type FigureCapabilityProviderOptions = {
   /** 可信审批签发方；不在其中的 receipt 一律拒绝。 */
   readonly trustedIssuers: readonly string[]
+  /** 按审批 scope 覆盖可信签发方。 */
+  readonly trustedIssuersByScope?: Readonly<Partial<Record<ApprovalScope, readonly string[]>>>
   /** 部署签名密钥；给出时审批信封必须带有效 HMAC 签名。 */
   readonly signatureKey?: string
+  /** 按审批 scope 覆盖验签密钥。 */
+  readonly signatureKeysByScope?: Readonly<Partial<Record<ApprovalScope, string>>>
   /** 部署内控的字高下限（毫米）；复核必须与验收写盘使用同一判据。 */
   readonly minFontMm?: number
+}
+
+function approvalVerifierOptions(options: FigureCapabilityProviderOptions) {
+  return {
+    trustedIssuers: options.trustedIssuers,
+    ...(options.trustedIssuersByScope === undefined
+      ? {}
+      : { trustedIssuersByScope: options.trustedIssuersByScope }),
+    ...(options.signatureKey === undefined ? {} : { signatureKey: options.signatureKey }),
+    ...(options.signatureKeysByScope === undefined
+      ? {}
+      : { signatureKeysByScope: options.signatureKeysByScope }),
+  }
 }
 
 /**
@@ -216,10 +234,7 @@ export function createScopedFigureCapabilityProviders(
 ): FigureCapabilityProviders {
   const readManaged = readManagedFigureSource(scope)
   const readSource: FigureSourceReader = (_ref, source) => readManaged(source)
-  const approvals = createScopedApprovalReceiptVerifier(scope.artifacts, {
-    trustedIssuers: options.trustedIssuers,
-    ...(options.signatureKey === undefined ? {} : { signatureKey: options.signatureKey }),
-  })
+  const approvals = createScopedApprovalReceiptVerifier(scope.artifacts, approvalVerifierOptions(options))
   const artifacts = createScopedAcceptanceArtifactReader(scope.artifacts, source => readManaged(source))
   return {
     verification: createFigureVerification({
@@ -261,10 +276,7 @@ export function createScopedFigureCapabilityProviders(
 export function createFigureCapabilityProviders(
   options: FigureCapabilityProviderOptions,
 ): FigureCapabilityProviders {
-  const approvals = createApprovalReceiptVerifier({
-    trustedIssuers: options.trustedIssuers,
-    ...(options.signatureKey === undefined ? {} : { signatureKey: options.signatureKey }),
-  })
+  const approvals = createApprovalReceiptVerifier(approvalVerifierOptions(options))
   const artifacts = createAcceptanceArtifactReader()
   return {
     verification: createFigureVerification({

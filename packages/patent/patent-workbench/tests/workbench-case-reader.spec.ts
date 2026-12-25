@@ -3,13 +3,29 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import {
+  WORKBENCH_DTO_V2,
+  approvalCaseId,
+  cadReviewThreadDigest,
+  serializeCadReviewThread,
+  type ApprovalReceipt,
+  type CadReviewThread,
+  type CaseId,
+  type FigureId,
+} from '@deepseek-ai/dsh-patent-core'
 import type { ComponentId, PdirSemantic } from '@deepseek-ai/dsh-patent-core'
+import { createApprovalReceiptVerifier, putApprovalReceipt, putContentAddressed } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
 import { buildFigureIssues } from '../src/figure-issues.ts'
 import { PatentWorkbenchService } from '../src/rpc.ts'
-import { buildFixtureFigure, prepareWorkbenchCaseRoot, readWorkbenchFixture } from '../../patent-tools/tests/workbench-fixture-cases.ts'
+import {
+  FIXTURE_APPROVAL_ISSUER,
+  FIXTURE_APPROVAL_KEY,
+  buildFixtureFigure,
+  prepareWorkbenchCaseRoot,
+  readWorkbenchFixture,
+} from '../../patent-tools/tests/workbench-fixture-cases.ts'
 
 const tempRoots: string[] = []
 let baseRoot: string
@@ -40,7 +56,7 @@ describe('WorkbenchCaseReader', () => {
     ])
     const utility = cases.find(item => item.caseId === 'utility-model-shell-spring')
     expect(utility).toMatchObject({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       title: '一种弹簧限位装置',
       applicationType: 'utility_model',
       figureNumbers: [1, 2],
@@ -63,7 +79,7 @@ describe('WorkbenchCaseReader', () => {
   it('reads the utility model snapshot with PDIR tree, checks, measured issues, and evidence sources', async () => {
     const reader = new WorkbenchCaseReader(baseRoot)
     const snapshot = await reader.readFigureSnapshot('utility-model-shell-spring', 'fig-1')
-    expect(snapshot.version).toBe(WORKBENCH_DTO_V1)
+    expect(snapshot.version).toBe(WORKBENCH_DTO_V2)
     expect(snapshot.caseId).toBe('utility-model-shell-spring')
     expect(snapshot.figureId).toBe('fig-1')
     expect(snapshot.figureNumber).toBe(1)
@@ -127,7 +143,7 @@ describe('WorkbenchCaseReader', () => {
     expect(media.svgSha256).toBe(snapshot.svgSha256)
     expect(media.bytes).toBeGreaterThan(0)
     const paragraph = await reader.readSpecificationParagraph('utility-model-shell-spring', '具体实施方式#1')
-    expect(paragraph).toMatchObject({ version: WORKBENCH_DTO_V1, caseId: 'utility-model-shell-spring', found: true })
+    expect(paragraph).toMatchObject({ version: WORKBENCH_DTO_V2, caseId: 'utility-model-shell-spring', found: true })
     expect(paragraph.text).toContain('壳体1支撑所述弹簧2')
     const absent = await reader.readSpecificationParagraph('utility-model-shell-spring', '具体实施方式#99')
     expect(absent.found).toBe(false)
@@ -282,6 +298,180 @@ describe('WorkbenchCaseReader', () => {
       locationProblem: '部件已删除，问题可能过期',
       location: { componentId: 'deleted-component' },
     })
+  })
+
+  it('lists CAD review thread heads with projections and source/mapping invalidation', async () => {
+    const root = tempRoot('dsh-workbench-review-threads-')
+    const caseId = 'utility-model-shell-spring'
+    const caseDir = join(root, caseId)
+    cpSync(join(baseRoot, caseId), caseDir, { recursive: true })
+    const reader = new WorkbenchCaseReader(root)
+    const snapshot = await reader.readFigureSnapshot(caseId, 'fig-1')
+    const geometry = snapshot.pdir.geometry
+    const anchor = geometry?.anchors[0]
+    expect(anchor).toBeDefined()
+    if (geometry === undefined || anchor === undefined) return
+
+    const staleBundle = {
+      ref: `cad_source_bundle@${'a'.repeat(64)}`,
+      sha256: 'a'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const staleMapping = {
+      ref: `cad_mapping_resolution@${'b'.repeat(64)}`,
+      sha256: 'b'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const staleState = {
+      ref: `cad_state_manifest@${'d'.repeat(64)}`,
+      sha256: 'd'.repeat(64),
+      mediaType: 'application/json' as const,
+    }
+    const first: CadReviewThread = {
+      schemaVersion: 1,
+      threadId: 'thread-1',
+      scope: { scopeType: 'case', caseId },
+      componentId: String(anchor.componentId),
+      ruleId: 'feature-position',
+      sourceBundleRef: staleBundle,
+      status: 'open',
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '请核对孔位', at: '2026-12-24T10:00:00.000Z' }],
+      attachments: [{ ref: `figure-sources/${'c'.repeat(64)}.png`, sha256: 'c'.repeat(64), mediaType: 'image/png' }],
+      locationHint: { point3d: [1, 2, 3], view: 'front' },
+    }
+    const second: CadReviewThread = {
+      ...first,
+      status: 'addressed',
+      messages: [
+        ...first.messages,
+        { authorRole: 'agent', authorLabel: '绘图代理', text: '已调整', at: '2026-12-24T09:00:00.000Z' },
+      ],
+      parentRevisionSha256: cadReviewThreadDigest(first),
+    }
+    const third: CadReviewThread = {
+      ...second,
+      messages: [
+        ...second.messages,
+        { authorRole: 'agent', authorLabel: '绘图代理', text: '补充证据', at: '2026-12-24T09:30:00.000Z' },
+      ],
+      parentRevisionSha256: cadReviewThreadDigest(second),
+    }
+    const other: CadReviewThread = {
+      ...first,
+      threadId: 'thread-2',
+      componentId: String(anchor.componentId),
+      mappingRef: staleMapping,
+      stateRef: staleState,
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '检查映射失效', at: '2026-12-24T08:00:00.000Z' }],
+    }
+    const refs = new Map<string, string>()
+    for (const thread of [first, second, third, other]) {
+      const stored = await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(thread))
+      expect(stored.ref).toBe(`cad_review_thread@${cadReviewThreadDigest(thread)}`)
+      refs.set(`${thread.threadId}:${thread.status}:${String(thread.messages.length)}`, stored.ref)
+    }
+
+    const result = await reader.listCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      caseId: caseId as CaseId,
+      figureId: 'fig-1' as FigureId,
+    })
+    expect(result.version).toBe(WORKBENCH_DTO_V2)
+    expect(result.caseId).toBe(caseId)
+    expect(result.threads.map(item => item.thread.threadId)).toEqual(['thread-1', 'thread-2'])
+
+    const thread1 = result.threads[0]
+    expect(thread1?.ref).toBe(refs.get('thread-1:addressed:3'))
+    expect(thread1?.thread.status).toBe('addressed')
+    expect(thread1?.sourceStatus).toBe('stale')
+    expect(thread1?.mappingStatus).toBe('not_applicable')
+    expect(thread1?.stateStatus).toBe('not_applicable')
+    expect(thread1?.resolutionStatus).toBe('not_applicable')
+    expect(thread1?.invalidatedScopes).toEqual(['cad-source'])
+    expect(thread1?.projections[0]).toMatchObject({
+      threadId: 'thread-1',
+      componentId: String(anchor.componentId),
+      ruleId: 'feature-position',
+    })
+    const viewProjection = thread1?.projections[0]?.views.find(view => view.viewId === anchor.viewId)
+    expect(viewProjection).toMatchObject({
+      viewId: anchor.viewId,
+      pointSharedMm: anchor.point,
+      visibility: anchor.visibility,
+      coordinateSpace: 'pdir-shared-mm',
+      canvasConversion: 'not-required',
+    })
+
+    const thread2 = result.threads[1]
+    expect(thread2?.sourceStatus).toBe('stale')
+    expect(thread2?.mappingStatus).toBe('stale')
+    expect(thread2?.stateStatus).toBe('stale')
+    expect(thread2?.invalidatedScopes).toEqual(['cad-source', 'cad-mapping', 'cad-state'])
+  })
+
+  it('verifies closed thread receipts against the bound parent and marks unverified closures', async () => {
+    const root = tempRoot('dsh-workbench-review-closures-')
+    const caseId = 'utility-model-shell-spring'
+    const caseDir = join(root, caseId)
+    cpSync(join(baseRoot, caseId), caseDir, { recursive: true })
+    const parent: CadReviewThread = {
+      schemaVersion: 1,
+      threadId: 'thread-verified',
+      scope: { scopeType: 'case', caseId },
+      componentId: 'section_part_fig-1_0',
+      ruleId: 'feature-position',
+      sourceBundleRef: {
+        ref: `cad_source_bundle@${'a'.repeat(64)}`,
+        sha256: 'a'.repeat(64),
+        mediaType: 'application/json',
+      },
+      status: 'open',
+      messages: [{ authorRole: 'reviewer', authorLabel: '代理师', text: '请核对孔位', at: '2026-12-24T10:00:00.000Z' }],
+      attachments: [],
+    }
+    const parentDigest = cadReviewThreadDigest(parent)
+    const receipt: ApprovalReceipt = {
+      version: 1,
+      caseId: approvalCaseId(caseId),
+      scope: 'evidence-confirmation',
+      decision: 'approved',
+      reviewer: '代理师',
+      reviewedAt: '2026-12-24T11:00:00.000Z',
+      issuer: FIXTURE_APPROVAL_ISSUER,
+      evidenceDigest: parentDigest,
+    }
+    const storedReceipt = await putApprovalReceipt(caseDir, receipt, FIXTURE_APPROVAL_KEY)
+    const closed: CadReviewThread = {
+      ...parent,
+      status: 'closed',
+      resolutionReceiptRef: storedReceipt.receiptRef,
+      parentRevisionSha256: parentDigest,
+    }
+    await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(parent))
+    await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(closed))
+    const forged: CadReviewThread = {
+      ...closed,
+      threadId: 'thread-forged',
+    }
+    await putContentAddressed(caseDir, 'cad_review_thread', serializeCadReviewThread(forged))
+
+    const reader = new WorkbenchCaseReader(root, {
+      approvals: createApprovalReceiptVerifier({
+        trustedIssuers: [FIXTURE_APPROVAL_ISSUER],
+        signatureKey: FIXTURE_APPROVAL_KEY,
+      }),
+    })
+    const result = await reader.listCadSourceReviewThreads({
+      version: WORKBENCH_DTO_V2,
+      caseId: caseId as CaseId,
+      figureId: 'fig-1' as FigureId,
+    })
+    const verified = result.threads.find(item => item.thread.threadId === 'thread-verified')
+    expect(verified).toMatchObject({ resolutionStatus: 'verified', stateStatus: 'not_applicable' })
+    expect(verified?.invalidatedScopes).not.toContain('resolution-receipt')
+    const unverified = result.threads.find(item => item.thread.threadId === 'thread-forged')
+    expect(unverified).toMatchObject({ resolutionStatus: 'unverified' })
+    expect(unverified?.invalidatedScopes).toContain('resolution-receipt')
   })
 
   it('exposes the reader through the typed Remote service and maps failures to stable codes', async () => {

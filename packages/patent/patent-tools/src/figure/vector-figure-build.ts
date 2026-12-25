@@ -140,8 +140,8 @@ export type SectionFigureJson = {
       readonly from: readonly number[]
       readonly to: readonly number[]
     }[]
-    /** `'none'` 表示该轮廓不是被剖切实体（轴线、引出线、非剖切件），只画轮廓。 */
-    hatch?: { angle_deg?: number; spacing_mm?: number; direction?: 'forward' | 'backward' } | 'none'
+    /** `'none'` 表示只画轮廓；`'solid'` 表示黑色涂黑并保留孔洞。 */
+    hatch?: { angle_deg?: number; spacing_mm?: number; direction?: 'forward' | 'backward' } | 'none' | 'solid'
     /** 该零件轮廓的粗实线线宽（毫米）；缺省用顶层 `stroke_width_mm`。 */
     stroke_width_mm?: number
   }[]
@@ -255,6 +255,17 @@ function partNumbers(indexes: readonly number[]): string {
  */
 function missingHatchIndexes(section: SectionFigureJson): number[] {
   return section.parts.flatMap((part, index) => (part.hatch === undefined ? [index] : []))
+}
+
+/** 把工具输入的剖面线参数映射为布局层参数。 */
+function sectionLayoutHatch(hatch: SectionFigureJson['parts'][number]['hatch']) {
+  if (hatch === undefined) return undefined
+  if (hatch === 'none' || hatch === 'solid') return hatch
+  return {
+    ...defined('angleDeg', hatch.angle_deg),
+    ...defined('spacingMm', hatch.spacing_mm),
+    ...defined('direction', hatch.direction),
+  }
 }
 
 /**
@@ -398,6 +409,7 @@ function buildSectionSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): 
       if (part.part_group !== undefined && part.part_group.trim() === '') {
         throw new VectorFigureError('invalid_input', `零件 #${index + 1} 的 part_group 不能为空字符串`)
       }
+      const hatch = sectionLayoutHatch(part.hatch)
       return {
         ...defined('label', part.label),
         ...defined('partGroup', part.part_group),
@@ -410,17 +422,7 @@ function buildSectionSpec(input: VectorFigureJsonInput, style?: ResolvedStyle): 
           })),
         }),
         ...defined('strokeWidthMm', part.stroke_width_mm),
-        ...(part.hatch === undefined
-          ? {}
-          : part.hatch === 'none'
-            ? { hatch: 'none' as const }
-            : {
-              hatch: {
-                ...defined('angleDeg', part.hatch.angle_deg),
-                ...defined('spacingMm', part.hatch.spacing_mm),
-                ...defined('direction', part.hatch.direction),
-              },
-            }),
+        ...(hatch === undefined ? {} : { hatch }),
       }
     }),
     ...(sections.outline === undefined ? {} : { outline: requireRing(sections.outline, 'outline') }),

@@ -543,7 +543,7 @@ async function hatchRegions(
   const groups = new Map<string, { request: { angleDeg: number; spacingMm: number; direction: HatchDirection }; parts: number[] }>()
   sections.parts.forEach((part, index) => {
     const hatch = part.hatch
-    if (hatch === 'none') return
+    if (hatch === 'none' || hatch === 'solid') return
     const defaults = options.hatch ?? DEFAULT_HATCH
     const angleDeg = hatch?.angle_deg ?? defaults.angleDeg
     const spacingMm = hatch?.spacing_mm ?? defaults.spacingMm

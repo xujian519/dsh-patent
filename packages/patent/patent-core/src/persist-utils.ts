@@ -8,7 +8,8 @@
  *   save/load/list 三接口 + ENOENT 映射，parse 回调注入反序列化/校验
  */
 
-import { mkdir, readFile, readdir } from 'node:fs/promises'
+import { chmod, mkdir, readFile, readdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isJsonRecord } from './llm-json.ts'
 
@@ -84,6 +85,39 @@ export function assertSafeId(id: string, what: string): void {
  */
 export async function atomicWriteJson(file: string, content: string): Promise<void> {
   await writeFileAtomic(file, content, { mode: 0o644 })
+}
+
+/**
+ * 写入只读文本对象；同路径已有内容时交给调用方核对，不覆盖旧版本。
+ * @param path - 目标文件路径。
+ * @param text - 待写入正文。
+ * @param onExisting - 已有正文的领域校验；拒绝时抛出调用方定义的结构化错误。
+ * @returns 本次是否新写入；已有同路径文件时为 false。
+ */
+export async function writeImmutableText(
+  path: string,
+  text: string,
+  onExisting: (existing: string) => void,
+): Promise<boolean> {
+  await mkdir(dirname(path), { recursive: true })
+  let existing: string | undefined
+  try {
+    existing = await readFile(path, 'utf8')
+  } catch (error) {
+    if (!isMissingFile(error)) throw error
+  }
+  if (existing !== undefined) {
+    onExisting(existing)
+    await chmod(path, 0o444)
+    return false
+  }
+  await writeFileAtomic(path, text, { mode: 0o644 })
+  await chmod(path, 0o444)
+  return true
+}
+
+function isMissingFile(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
 /**

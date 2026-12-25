@@ -490,7 +490,6 @@ export type { ArticleJudgment } from './reasoning/index.ts'
 export {
   FactBlackboard,
 } from './reasoning/index.ts'
-
 // Persistence + path helpers (single home). dsh-patent-data re-exports the four
 // symbols its historical public surface carried (JsonFileStore, SAFE_ID_PATTERN,
 // assertSafeId, atomicWriteJson); everything else is imported from here.
@@ -501,10 +500,11 @@ export {
   assertSafeId,
   atomicWriteJson,
   parseStoredJsonRecord,
+  writeImmutableText,
 } from './persist-utils.ts'
-
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
+export { assertCadSourceScope, requireCadObjectFields } from './figure/cad-field-validation.ts'
 export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix, isNumeralMeasurementSuffix } from './figure-marks.ts'
 /** @public return types of the imported extractNameNumeralPairs and extractNameNumeralPairMatches; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
@@ -727,6 +727,7 @@ export type {
   Geometry,
   GeometryAnchor,
   GeometryFill,
+  GeometryFillRule,
   GeometryLineStyle,
   GeometryOwner,
   GeometryTextAnchor,
@@ -749,6 +750,147 @@ export type {
   ViewId,
 } from './figure/pdir.ts'
 export { SOURCE_MEDIA_TYPES } from './figure/pdir.ts'
+
+// CAD 建模源清单：纯字段校验与规范化序列化，不读写文件或调用 CAD。
+export {
+  assertCadSourceBundle,
+  CadSourceError,
+  parseCadSourceBundleJson,
+  serializeCadSourceBundle,
+} from './figure/cad-source.ts'
+export {
+  assertCadComponentRegistry,
+  /** @public error, code, and migration field of the imported CAD component registry API; expires 2027-06-30 */
+  CadComponentRegistryError,
+  createEmptyCadComponentRegistry,
+  parseCadComponentRegistryJson,
+  serializeCadComponentRegistry,
+} from './figure/cad-component-registry.ts'
+export type {
+  /** @public error, code, and migration field of the imported CAD component registry API; expires 2027-06-30 */
+  CadComponentMigration,
+  CadComponentRecord,
+  CadComponentRegistry,
+  /** @public error, code, and migration field of the imported CAD component registry API; expires 2027-06-30 */
+  CadComponentRegistryErrorCode,
+  CadComponentStatus,
+} from './figure/cad-component-registry.ts'
+export {
+  assertCadBindingTable,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
+  CadBindingError,
+  parseCadBindingTableJson,
+  serializeCadBindingTable,
+} from './figure/cad-binding.ts'
+export type {
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
+  CadAnchorRule,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
+  CadBindingErrorCode,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
+  CadBindingResolution,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
+  CadBindingResolutionStatus,
+  /** @public error, code, and row fields of the imported CAD binding-table API; expires 2027-06-30 */
+  CadBindingRole,
+  CadBindingRow,
+  CadBindingTable,
+} from './figure/cad-binding.ts'
+export type {
+  CadSourceErrorCode,
+  CadSourceBundle,
+  CadSourceEvidenceLevel,
+  CadSourceScope,
+  CadSourceProvider,
+  CadSourceFile,
+  CadExportFormat,
+  CadExportFile,
+  CadGeometryIdentity,
+} from './figure/cad-source.ts'
+export {
+  /** @public guard, error, and code of the imported CAD state-manifest API; expires 2027-06-30 */
+  assertCadStateManifest,
+  /** @public guard, error, and code of the imported CAD state-manifest API; expires 2027-06-30 */
+  CadStateError,
+  parseCadStateManifestJson,
+  serializeCadStateManifest,
+} from './figure/cad-state.ts'
+export type {
+  /** @public guard, error, and code of the imported CAD state-manifest API; expires 2027-06-30 */
+  CadStateErrorCode,
+  CadStateManifest,
+  CadStateType,
+} from './figure/cad-state.ts'
+export {
+  assertCadGeometryFact,
+  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
+  CadGeometryFactError,
+  cadGeometryFactDigest,
+  parseCadGeometryFactJson,
+  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
+  serializeCadGeometryFact,
+} from './figure/cad-geometry-fact.ts'
+export type {
+  CadGeometryFact,
+  /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
+  CadGeometryFactErrorCode,
+  CadGeometryObservation,
+} from './figure/cad-geometry-fact.ts'
+export {
+  assertCadClaimConfirmation,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
+  CadClaimConfirmationError,
+  cadClaimConfirmationDigest,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
+  parseCadClaimConfirmationJson,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
+  serializeCadClaimConfirmation,
+} from './figure/cad-geometry-confirmation.ts'
+export type {
+  CadClaimConclusion,
+  CadClaimConfirmation,
+  /** @public error, code, and JSON helpers completing the imported CAD confirmation API; expires 2027-06-30 */
+  CadClaimConfirmationErrorCode,
+  CadClaimDecision,
+} from './figure/cad-geometry-confirmation.ts'
+export {
+  assertCadReviewThread,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
+  CadReviewThreadError,
+  cadReviewThreadDigest,
+  parseCadReviewThreadJson,
+  serializeCadReviewThread,
+} from './figure/cad-review-thread.ts'
+export type {
+  CadReviewLocationHint,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
+  CadReviewMessage,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
+  CadReviewMessageRole,
+  CadReviewThread,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
+  CadReviewThreadErrorCode,
+  /** @public error, code, and record fields of the imported CAD review-thread API; expires 2027-06-30 */
+  CadReviewThreadStatus,
+} from './figure/cad-review-thread.ts'
+export {
+  assertCadAdmissionWaiver,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
+  CadWaiverError,
+  cadAdmissionWaiverDigest,
+  cadAdmissionWaiverRef,
+  parseCadAdmissionWaiverJson,
+  serializeCadAdmissionWaiver,
+} from './figure/cad-waiver.ts'
+export type {
+  CadAdmissionWaiver,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
+  CadAdmissionWaiverEntry,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
+  CadAdmissionWaiverTarget,
+  /** @public error, code, and record fields of the imported CAD waiver API; expires 2027-06-30 */
+  CadWaiverErrorCode,
+} from './figure/cad-waiver.ts'
 
 // 标注桥的受限补丁与说明书联动建议；只描述操作，不包含正文改写。
 export type {
@@ -976,7 +1118,9 @@ export type {
 } from './figure/status.ts'
 
 // 专利制图工作台的版本化 DTO：只读快照与受限补丁命令。
+/** @public historical vocabulary retained by the released workbench DTO v2 guide; expires 2027-06-30 */
 export { WORKBENCH_DTO_V1 } from './workbench/version.ts'
+export { WORKBENCH_DTO_V2 } from './workbench/version.ts'
 export type {
   /** @public published workbench DTO version contract; expires 2027-06-30 */
   WorkbenchDtoVersion,

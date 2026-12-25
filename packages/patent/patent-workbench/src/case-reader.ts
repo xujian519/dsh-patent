@@ -13,9 +13,14 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import {
   artifactRef,
+  cadGeometryFactDigest,
+  cadReviewThreadDigest,
+  parseCadGeometryFactJson,
   parseDrawingArtifactJson,
+  parseCadReviewThreadJson,
+  serializeCadReviewThread,
   sha256Hex,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
@@ -23,20 +28,23 @@ import type {
   CaseId,
   CaseSummary,
   DrawingArtifact,
+  CadReviewThread,
   FigureCaseSnapshot,
   FigureId,
   PdirGeometry,
+  SourceContentRef,
   WorkbenchCurrentVersion,
   WorkbenchFigureChecks,
   WorkbenchSourceDigest,
 } from '@deepseek-ai/dsh-patent-core'
 import { getArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import { readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { projectCadReviewThreads, readCurrentFigurePointerFile } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import type { FigureSourceCurrentPointer } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import {
   assertGeometryMatchesPdir, buildFeatureCoverageMatrix, buildPdirFigureChecks, parsePdirGeometryJson,
   resolveSpecificationParagraph, reviewFigureVersion,
 } from '@deepseek-ai/dsh-patent-tools/figure/checks'
+import type { FeatureCoverageFeature, FeatureCoverageGeometryFact } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import { WorkbenchReadError } from './errors.ts'
 import { buildFigureIssues } from './figure-issues.ts'
 import type { WorkbenchCaseSource } from './case-source.ts'
@@ -53,6 +61,9 @@ import {
   type WorkbenchCapabilityOptions,
 } from './validation.ts'
 import type {
+  CadSourceReviewThreadView,
+  CadSourceReviewThreadsRequest,
+  CadSourceReviewThreadsResult,
   FigureCoverageMatrixRequest,
   FigureCoverageMatrixResult,
   FigureVersionReviewResult,
@@ -191,7 +202,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     }))
     const capabilities = capabilitiesFor(this.restrictedEdit, this.capabilityOptions)
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: caseId as CaseId,
       ...(manifest.title === undefined ? {} : { title: manifest.title }),
       applicationType: manifest.applicationType,
@@ -367,6 +378,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     assertFigureId(request.figureId)
     const { caseDir, pointer, artifact } = await this.readCurrentFigure(request.caseId, request.figureId, signal)
     const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
+    const geometryFacts = await this.resolveGeometryFacts(caseDir, artifact, request.features)
     return buildFeatureCoverageMatrix({
       caseId: request.caseId,
       pdir: artifact.pdir,
@@ -374,7 +386,194 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       ...(sources.specification === undefined ? {} : { specification: sources.specification }),
       ...(request.customerFigureNumbers === undefined ? {} : { customerFigureNumbers: request.customerFigureNumbers }),
       ...(request.originalRegions === undefined ? {} : { originalRegions: request.originalRegions }),
+      ...(geometryFacts.length === 0 ? {} : { geometryFacts }),
     })
+  }
+
+  /** Load geometry facts only from the artifact's verified immutable document sources. */
+  private async resolveGeometryFacts(
+    caseDir: string,
+    artifact: DrawingArtifact,
+    features: readonly FeatureCoverageFeature[],
+  ): Promise<readonly FeatureCoverageGeometryFact[]> {
+    const refs = new Map<string, SourceContentRef>()
+    for (const feature of features) {
+      for (const candidate of feature.geometryFactRefs ?? []) {
+        const raw: unknown = candidate
+        if (typeof raw !== 'object' || raw === null
+          || typeof candidate.ref !== 'string' || candidate.ref === ''
+          || typeof candidate.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(candidate.sha256)
+          || typeof candidate.mediaType !== 'string') continue
+        refs.set(JSON.stringify([candidate.ref, candidate.sha256, candidate.mediaType]), candidate)
+      }
+    }
+    const resolved: FeatureCoverageGeometryFact[] = []
+    for (const ref of refs.values()) {
+      const source = artifact.pdir.document.sources.find(item => item.ref === ref.ref
+        && item.sha256 === ref.sha256
+        && item.mediaType === ref.mediaType)
+      if (source === undefined) continue
+      const loaded = await this.readVerified(caseDir, source.ref, source.sha256, '几何事实来源', 'missing')
+      if (!loaded.present) continue
+      let fact: ReturnType<typeof parseCadGeometryFactJson>
+      try {
+        fact = parseCadGeometryFactJson(loaded.text)
+      } catch (_error) {
+        // Malformed optional evidence is reported as not_assessed by the matrix.
+        continue
+      }
+      if (cadGeometryFactDigest(fact) !== ref.sha256) continue
+      resolved.push({ ref, fact })
+    }
+    return resolved
+  }
+
+  /**
+   * List legacy review-thread refs. Managed readers override this with committed projection records.
+   * @param caseDir - Resolved case root or managed identity.
+   * @returns Immutable `cad_review_thread@` refs.
+   */
+  protected async listReviewThreadRefs(caseDir: string): Promise<readonly string[]> {
+    const directory = confinedPath('artifacts', caseDir, '复核线程制品目录')
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch (error) {
+      if (isMissing(error)) return []
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `复核线程制品目录不可读：${errorMessage(error)}`)
+    }
+    return entries.filter(entry => entry.isFile() && /^cad_review_thread@[0-9a-f]{64}\.json$/u.test(entry.name))
+      .map(entry => entry.name.slice(0, -'.json'.length))
+      .sort()
+  }
+
+  /**
+   * Read and verify one legacy review-thread artifact.
+   * @param caseDir - Resolved case root.
+   * @param ref - Immutable thread ref.
+   * @returns Parsed thread.
+   */
+  protected async readReviewThread(caseDir: string, ref: string): Promise<CadReviewThread> {
+    const loaded = await getArtifact(caseDir, ref)
+    const match = /^cad_review_thread@([0-9a-f]{64})$/u.exec(ref)
+    if (match === null || sha256Hex(loaded.text) !== match[1]) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `复核线程 ${ref} 的摘要与正文不符`)
+    }
+    try {
+      return parseCadReviewThreadJson(loaded.text)
+    } catch (error) {
+      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `复核线程 ${ref} 无效：${errorMessage(error)}`)
+    }
+  }
+
+  /**
+   * List immutable CAD review threads with current source/mapping status and figure projection.
+   * @param request - Case, current figure and DTO version.
+   * @param signal - Optional cancellation signal.
+   * @returns Current head per thread with projection into the requested figure.
+   */
+  async listCadSourceReviewThreads(
+    request: CadSourceReviewThreadsRequest,
+    signal?: AbortSignal,
+  ): Promise<CadSourceReviewThreadsResult> {
+    assertCaseId(request.caseId)
+    assertFigureId(request.figureId)
+    const { caseDir, pointer, artifact } = await this.readCurrentFigure(request.caseId, request.figureId, signal)
+    const { sources } = await this.readSnapshotSources(caseDir, artifact, pointer)
+    const refs = await this.listReviewThreadRefs(caseDir)
+    const loaded: { readonly ref: string; readonly thread: CadReviewThread }[] = []
+    for (const ref of refs) {
+      signal?.throwIfAborted()
+      loaded.push({ ref, thread: await this.readReviewThread(caseDir, ref) })
+    }
+    const versions = selectLatestCadReviewThreads(loaded)
+    const byDigest = new Map(loaded.map(({ thread }) => [cadReviewThreadDigest(thread), thread]))
+    const availableRefs = new Set(artifact.pdir.document.sources.map(source => source.ref))
+    const geometry = sources.geometry
+    const threads = await Promise.all([...versions]
+      .sort((left, right) => left.thread.threadId.localeCompare(right.thread.threadId, 'en'))
+      .map(async ({ ref, thread }): Promise<CadSourceReviewThreadView> => {
+        const sourceStatus = availableRefs.has(thread.sourceBundleRef.ref) ? 'current' : 'stale'
+        let mappingStatus: 'current' | 'stale' | 'not_applicable' = 'not_applicable'
+        if (thread.mappingRef !== undefined) {
+          mappingStatus = availableRefs.has(thread.mappingRef.ref) ? 'current' : 'stale'
+        }
+        let stateStatus: 'current' | 'stale' | 'not_applicable' = 'not_applicable'
+        if (thread.stateRef !== undefined) {
+          stateStatus = availableRefs.has(thread.stateRef.ref) ? 'current' : 'stale'
+        }
+        const resolutionStatus = thread.status === 'closed'
+          ? await this.verifyClosedThreadResolution(thread, byDigest, caseDir, request.caseId)
+          : 'not_applicable'
+        const invalidatedScopes = [
+          ...(sourceStatus === 'stale' ? ['cad-source'] : []),
+          ...(mappingStatus === 'stale' ? ['cad-mapping'] : []),
+          ...(stateStatus === 'stale' ? ['cad-state'] : []),
+          ...(resolutionStatus === 'unverified' ? ['resolution-receipt'] : []),
+        ]
+        let projections: ReturnType<typeof projectCadReviewThreads>
+        if (geometry === undefined) {
+          projections = []
+        } else {
+          projections = projectCadReviewThreads({
+            pdir: geometry,
+            opinions: [{
+              threadId: thread.threadId,
+              componentId: thread.componentId,
+              ruleId: thread.ruleId,
+              ...(thread.locationHint === undefined ? {} : { locationHint: thread.locationHint }),
+            }],
+          })
+        }
+        return {
+          ref,
+          thread,
+          sourceStatus,
+          mappingStatus,
+          stateStatus,
+          resolutionStatus,
+          invalidatedScopes,
+          projections,
+        }
+      }))
+    return { version: WORKBENCH_DTO_V2, caseId: request.caseId, threads }
+  }
+
+  /** Verify that a closed thread is unchanged from its receipt-bound parent and has a trusted receipt. */
+  private async verifyClosedThreadResolution(
+    thread: CadReviewThread,
+    byDigest: ReadonlyMap<string, CadReviewThread>,
+    caseDir: string,
+    caseId: CaseId,
+  ): Promise<'verified' | 'unverified'> {
+    if (thread.resolutionReceiptRef === undefined || thread.parentRevisionSha256 === undefined) return 'unverified'
+    const parent = byDigest.get(thread.parentRevisionSha256)
+    if (parent === undefined) return 'unverified'
+    const { resolutionReceiptRef: _parentReceipt, ...parentBase } = parent
+    const expected: CadReviewThread = {
+      ...parentBase,
+      status: 'closed',
+      resolutionReceiptRef: thread.resolutionReceiptRef,
+      parentRevisionSha256: thread.parentRevisionSha256,
+    }
+    try {
+      if (serializeCadReviewThread(expected) !== serializeCadReviewThread(thread)) return 'unverified'
+    } catch {
+      return 'unverified'
+    }
+    const approvals = this.approvalVerifier()
+    if (approvals === undefined) return 'unverified'
+    try {
+      const verified = await approvals.verify({
+        caseDir,
+        receiptRef: thread.resolutionReceiptRef,
+        caseId,
+        expected: { scope: 'evidence-confirmation', evidenceDigest: thread.parentRevisionSha256 },
+      })
+      return verified.decision === 'approved' ? 'verified' : 'unverified'
+    } catch {
+      return 'unverified'
+    }
   }
 
   /**
@@ -592,10 +791,10 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       if (!source.present) continue
       const text = resolveSpecificationParagraph(source.text, paragraphRef)
       if (text !== undefined) {
-        return { version: WORKBENCH_DTO_V1, caseId: caseId as CaseId, paragraphRef, found: true, text }
+        return { version: WORKBENCH_DTO_V2, caseId: caseId as CaseId, paragraphRef, found: true, text }
       }
     }
-    return { version: WORKBENCH_DTO_V1, caseId: caseId as CaseId, paragraphRef, found: false }
+    return { version: WORKBENCH_DTO_V2, caseId: caseId as CaseId, paragraphRef, found: false }
   }
 
   /** Resolve the case directory inside the confined root. */
@@ -922,7 +1121,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       ...(sources.specification === undefined ? {} : { specificationText: sources.specification.text }),
     })
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: caseId as CaseId,
       figureId: artifact.figureId,
       figureNumber: artifact.figureNumber,
@@ -968,7 +1167,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       throw new WorkbenchReadError('SVG_HASH_MISMATCH', `图 ${artifact.figureId} 的 SVG 与交付链摘要不符`)
     }
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       caseId: caseId as CaseId,
       figureId: artifact.figureId,
       figureNumber: artifact.figureNumber,
@@ -980,6 +1179,39 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       bytes: svg.bytes,
     }
   }
+}
+
+/** Pick one current version per thread from parent-revision links before falling back to timestamps. */
+function selectLatestCadReviewThreads(
+  loaded: readonly { readonly ref: string; readonly thread: CadReviewThread }[],
+): readonly { readonly ref: string; readonly thread: CadReviewThread }[] {
+  const byThread = new Map<string, {
+    readonly ref: string
+    readonly thread: CadReviewThread
+    readonly digest: string
+    readonly at: number
+  }[]>()
+  for (const entry of loaded) {
+    const digest = cadReviewThreadDigest(entry.thread)
+    const at = Math.max(...entry.thread.messages.map(message => Date.parse(message.at)))
+    const group = byThread.get(entry.thread.threadId) ?? []
+    group.push({ ref: entry.ref, thread: entry.thread, digest, at })
+    byThread.set(entry.thread.threadId, group)
+  }
+  const selected: { readonly ref: string; readonly thread: CadReviewThread }[] = []
+  for (const group of byThread.values()) {
+    const referencedParents = new Set(group.flatMap(entry => entry.thread.parentRevisionSha256 === undefined
+      ? []
+      : [entry.thread.parentRevisionSha256]))
+    const heads = group.filter(entry => !referencedParents.has(entry.digest))
+    const candidates = heads.length > 0 ? heads : group
+    const latest = candidates.reduce((left, right) => {
+      if (right.at !== left.at) return right.at > left.at ? right : left
+      return right.ref > left.ref ? right : left
+    })
+    selected.push({ ref: latest.ref, thread: latest.thread })
+  }
+  return selected
 }
 
 /** Derive a panel suffix from the stable figure id when no pointer is present. */

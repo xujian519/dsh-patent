@@ -85,6 +85,10 @@ type Shape = {
   readonly annotationId?: string
   /** 该元素的不透明填充是否遮挡其下已绘制的图元（白填充）。 */
   readonly occludes: boolean
+  /** 该元素的填充规则；涂黑路径用 even-odd 排除孔洞。 */
+  readonly fillRule?: 'evenodd'
+  /** 该元素是否使用黑色实心填充（剖视涂黑）。 */
+  readonly solidInk: boolean
   /**
    * 填充既不是 `none`/`transparent`，也不是白。DXF 只写轮廓，并据此警告一次。
    * 文字的黑填充不算：文字不是 shape。
@@ -294,6 +298,7 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
     textAnchor: 'start',
     skip: false,
     regionFill: false,
+    solidInk: false,
   }
   const minScale = Math.min(Math.abs(viewport.scaleX), Math.abs(viewport.scaleY))
   const toleranceUser = options?.curveToleranceMm === undefined ? undefined : options.curveToleranceMm / minScale
@@ -383,6 +388,8 @@ export function scanSvg(svg: string, options?: ScanOptions): Scan {
       strokeWidthMm: frame.strokeWidthMm * scale,
       stroked: frame.stroked,
       regionFill: frame.regionFill,
+      ...(frame.fillRule === undefined ? {} : { fillRule: frame.fillRule }),
+      solidInk: frame.solidInk,
       ...(dashPattern === undefined ? {} : { dashPatternMm: dashPattern.map(value => value * scale) }),
       ...(hatchGroup === undefined ? {} : { hatchGroup }),
       ...(role === undefined ? {} : { role }),

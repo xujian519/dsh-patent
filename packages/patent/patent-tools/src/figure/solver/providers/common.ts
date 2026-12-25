@@ -449,12 +449,15 @@ function filledPrimitiveContains(primitive: VectorPrimitive, point: LayoutPoint)
     case 'polygon':
       return primitivePresentation(primitive).fill === 'solid'
         && pointInPolygon(primitive.points, point)
+    case 'path':
+      return primitivePresentation(primitive).fill === 'solid'
+        && primitive.fillRule === 'evenodd'
+        && pointInEvenOddPath(primitive.d, point)
     case 'group':
     case 'inline':
       return primitive.children.some(child => !hiddenPrimitive(child) && filledPrimitiveContains(child, point))
     case 'line':
     case 'polyline':
-    case 'path':
     case 'text':
     case 'raw':
       return false
@@ -486,6 +489,52 @@ function pointInPolygon(points: readonly LayoutPoint[], point: LayoutPoint): boo
 
 /** 绝对坐标的路径命令与其坐标参数个数。 */
 const ABSOLUTE_PATH_ARITY: Readonly<Record<string, number>> = { M: 2, L: 2, C: 6, Q: 4 }
+
+/**
+ * 把只含 M/L/Z 的闭合路径拆成环，供 even-odd 点包含判定使用。
+ * @param d - 路径数据。
+ * @returns 闭合子路径列表；遇到其他命令时返回空列表。
+ */
+function closedPathRings(d: string): readonly (readonly LayoutPoint[])[] {
+  const tokens = d.trim().match(/[A-Za-z]|-?\d*\.?\d+(?:[eE][-+]?\d+)?/g) ?? []
+  const rings: LayoutPoint[][] = []
+  let ring: LayoutPoint[] = []
+  let index = 0
+  let command = ''
+  while (index < tokens.length) {
+    const token = tokens[index] as string
+    if (/^[A-Za-z]$/u.test(token)) {
+      command = token
+      index += 1
+      if (command === 'Z' || command === 'z') {
+        if (ring.length >= 3) rings.push(ring)
+        ring = []
+      } else if (command !== 'M' && command !== 'L') {
+        return []
+      }
+      continue
+    }
+    if (command !== 'M' && command !== 'L') return []
+    const x = Number(tokens[index])
+    const y = Number(tokens[index + 1])
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return []
+    ring.push({ x, y })
+    index += 2
+  }
+  if (ring.length >= 3) rings.push(ring)
+  return rings
+}
+
+/** 判断点是否在 even-odd 闭合路径内。 */
+function pointInEvenOddPath(d: string, point: LayoutPoint): boolean {
+  const rings = closedPathRings(d)
+  if (rings.length === 0) return false
+  let inside = false
+  for (const ring of rings) {
+    if (pointInPolygon(ring, point)) inside = !inside
+  }
+  return inside
+}
 
 /**
  * 平移一段路径：绝对命令 M/L/C/Q 的坐标逐对加偏移，相对圆弧 `a` 只随起点移动。

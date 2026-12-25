@@ -11,12 +11,17 @@ import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
   ApplicationType,
+  CadGeometryFact,
+  CadGeometryObservation,
+  CadReviewThread,
   CaseId,
   CaseSummary,
+  FeatureCoverageFeature,
   FigureCaseSnapshot,
   FigureId,
   ProjectId,
   ProjectRef,
+  SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type {
   WorkbenchDtoVersion,
@@ -255,17 +260,15 @@ export type ProjectFigureVersionReviewResult = FigureVersionReviewResult & {
 }
 
 /** Coverage-matrix feature input accepted by the workbench API. */
-export type FigureCoverageFeature = {
-  readonly claimId: string
-  readonly feature: string
-  readonly figureNeeded?: boolean
-  readonly refNumbers?: readonly string[]
-  readonly relation?: {
-    readonly source: string
-    readonly target: string
-    readonly kind?: string
-    readonly direction?: 'directed' | 'undirected'
-  }
+export type FigureCoverageFeature = FeatureCoverageFeature
+
+/** Geometry fact observation summary returned on one coverage row. */
+export type FigureCoverageGeometryFactSummary = {
+  readonly ref: SourceContentRef
+  readonly factSha256: string
+  readonly kind?: CadGeometryFact['kind']
+  readonly observation: CadGeometryObservation
+  readonly providerId?: string
 }
 
 /** Customer-drawing original region input accepted by the workbench API. */
@@ -332,6 +335,7 @@ export type FigureCoverageRow = {
     readonly locator?: string
   }[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
+  readonly geometryFacts?: readonly FigureCoverageGeometryFactSummary[]
   readonly issues: readonly FigureCoverageIssue[]
 }
 
@@ -350,6 +354,64 @@ export type FigureCoverageMatrixResult = {
 
 /** Coverage-matrix result carrying the selected project identity. */
 export type ProjectFigureCoverageMatrixResult = FigureCoverageMatrixResult & {
+  readonly projectId: ProjectId
+}
+
+/** Read-only CAD review-thread request for one current figure. */
+export type CadSourceReviewThreadsRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly caseId: CaseId
+  readonly figureId: FigureId
+}
+
+/** Project-scoped CAD review-thread request. */
+export type ProjectCadSourceReviewThreadsRequest = {
+  readonly version: WorkbenchDtoVersion
+  readonly project: ProjectRef
+  readonly figureId: FigureId
+}
+
+/** One projected review location in PDIR shared millimetres. */
+export type CadSourceReviewProjectionView = {
+  readonly viewId: ViewId
+  readonly viewName?: string
+  readonly pointSharedMm?: { readonly xMm: number; readonly yMm: number }
+  readonly visibility: 'visible' | 'occluded' | 'not_assessed'
+  readonly coordinateSpace: 'pdir-shared-mm' | 'unlocalized'
+  readonly canvasConversion: 'not-required' | 'view-offset-applied' | 'offset-required' | 'unavailable'
+  readonly reason?: string
+}
+
+/** Projected thread locations for one figure. */
+export type CadSourceReviewProjection = {
+  readonly threadId: string
+  readonly componentId: string
+  readonly ruleId: string
+  readonly views: readonly CadSourceReviewProjectionView[]
+  readonly unlocatedReason?: 'component-not-in-pdir' | 'component-anchor-missing'
+}
+
+/** One immutable review-thread version with current source/mapping status and figure projection. */
+export type CadSourceReviewThreadView = {
+  readonly ref: string
+  readonly thread: CadReviewThread
+  readonly sourceStatus: 'current' | 'stale' | 'not_assessed'
+  readonly mappingStatus: 'current' | 'stale' | 'not_applicable' | 'not_assessed'
+  readonly stateStatus: 'current' | 'stale' | 'not_applicable'
+  readonly resolutionStatus: 'verified' | 'unverified' | 'not_applicable'
+  readonly invalidatedScopes: readonly string[]
+  readonly projections: readonly CadSourceReviewProjection[]
+}
+
+/** Read-only CAD review-thread list for one current figure. */
+export type CadSourceReviewThreadsResult = {
+  readonly version: WorkbenchDtoVersion
+  readonly caseId: CaseId
+  readonly threads: readonly CadSourceReviewThreadView[]
+}
+
+/** Project-scoped review-thread result carrying the selected project identity. */
+export type ProjectCadSourceReviewThreadsResult = CadSourceReviewThreadsResult & {
   readonly projectId: ProjectId
 }
 

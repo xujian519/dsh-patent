@@ -14,7 +14,7 @@ import PatentCase, {
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import {
   APPLICATION_CASE_CAPABILITIES,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
   type AnnotationId,
   type FigureId,
   type ProjectRef,
@@ -98,7 +98,7 @@ function moveLabelRequest(
   requestId: string,
 ): ProjectAnnotationPatchRequest {
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     requestId,
     project,
     figureId: brandString<FigureId>('fig-1'),
@@ -233,7 +233,7 @@ describe('projectized handoff and workbench integration', () => {
     expect(untouchedB.svgSha256).toBe(snapshotB.svgSha256)
 
     const approved = await service.approveProjectRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'integration-approve-a',
       project: refA,
       figureId: brandString<FigureId>('fig-1'),
@@ -513,7 +513,7 @@ describe('projectized handoff and workbench integration', () => {
     expect(patched).toMatchObject({ status: 'awaiting-approval', projectId: project.projectId })
     if (patched.snapshot === undefined) throw new Error('missing shared-compat shadow snapshot')
     const approved = await service.approveProjectRevision({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'integration-shared-approve',
       project: ref,
       figureId: brandString<FigureId>('fig-1'),

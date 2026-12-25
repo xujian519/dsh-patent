@@ -1,5 +1,7 @@
 import type { CaseSummary, FigureCaseSnapshot } from '@deepseek-ai/dsh-patent-core'
 import type {
+  CadSourceReviewThreadsRequest,
+  CadSourceReviewThreadsResult,
   FigureCoverageMatrixRequest,
   FigureCoverageMatrixResult,
   FigureVersionReviewResult,
@@ -77,6 +79,16 @@ export interface WorkbenchCaseSource {
    * @returns Coverage rows with explicit degraded reasons.
    */
   readCoverageMatrix(request: FigureCoverageMatrixRequest, signal?: AbortSignal): Promise<FigureCoverageMatrixResult>
+  /**
+   * List immutable CAD review threads with current source/mapping status and figure projection.
+   * @param request - Case, current figure and DTO version.
+   * @param signal - Optional cancellation signal.
+   * @returns Read-only review thread views.
+   */
+  listCadSourceReviewThreads(
+    request: CadSourceReviewThreadsRequest,
+    signal?: AbortSignal,
+  ): Promise<CadSourceReviewThreadsResult>
   /**
    * Compare two immutable figure versions.
    * @param caseId - Stable case identifier for this source.

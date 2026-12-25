@@ -62,6 +62,12 @@ type StructureRun = {
   /** 视图中心线（已归一：视图落在 views 内、两端为有限且不重合）。 */
   centerlines: StructureCenterlineInput[]
   modelPaths: string[]
+  /** 已验证 CAD 来源；未传来源为 null。模型路径只取该来源在 CAS 中的物化文件。 */
+  cadSource: {
+    ref: string
+    sha256: string
+    evidenceLevel: 'authored' | 'export-only' | 'reference-only'
+  } | null
   /** 是否装配体（`model_paths`）：所有模型投影成一张图，否则逐模型一图。 */
   assembly: boolean
   /** 分解图：逐件投影并沿装配轴排布（仅装配体有效）。 */
@@ -78,6 +84,7 @@ type StructureRun = {
  * @param args - the model-supplied arguments.
  * @param deps - the injected renderer, gate, defaults, and index writer.
  * @param resolvedCwd - the resolved session working directory.
+ * @param modelPathsOverride - 来源绑定时由宿主提供并已核验的模型路径与单图/装配判定。
  * @returns the resolved run parameters.
  * @throws PatentToolError when a value is out of range or batch mode meets callouts.
  */
@@ -85,6 +92,7 @@ export async function resolveStructureRun(
   args: unknown,
   deps: GenerateStructureFigureDeps,
   resolvedCwd: string,
+  modelPathsOverride?: { readonly modelPaths: readonly string[]; readonly assembly: boolean },
 ): Promise<StructureRun> {
   // schema 校验后的模型 JSON 边界：调用方传来的实参在这里窄化为领域类型。
   const input = args as GenerateStructureFigureInput
@@ -117,7 +125,9 @@ export async function resolveStructureRun(
   }))
   const details = normalizeDetails(input.details, views)
   const centerlines = normalizeCenterlines(input.centerlines, views)
-  const { modelPaths, assembly } = await resolveStructureModels(input, cwd)
+  const resolvedModels = modelPathsOverride ?? await resolveStructureModels(input, cwd)
+  const modelPaths = [...resolvedModels.modelPaths]
+  const { assembly } = resolvedModels
   for (const [index, callout] of callouts.entries()) {
     // 装配体的判据是「件号锚点落在所声明的零件上」，归属不明就无从核对；而目录批量
     // 是「一个模型一张图」，件号必然属于该图唯一的模型，故只对装配体收口。
@@ -175,6 +185,7 @@ export async function resolveStructureRun(
     details,
     centerlines,
     modelPaths,
+    cadSource: null,
     assembly,
     exploded,
     rotateDeg: readRotation(input.rotate_deg, 'generate_structure_figure'),

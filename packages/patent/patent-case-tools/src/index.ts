@@ -12,7 +12,13 @@ export type {
   StoredArtifactBody,
   WorkflowArtifactBody,
 } from './artifact-records.ts'
-export { ManagedScopedArtifactStore } from './managed-artifacts.ts'
+export {
+  ManagedScopedArtifactStore,
+  putManagedCadResource,
+  readManagedCadResource,
+  registerManagedCadResources,
+} from './managed-artifacts.ts'
+export type { ManagedCadResourceWrite } from './managed-artifacts.ts'
 export { createCaseToolScope } from './scope.ts'
 export {
   createJointValidationBody,

@@ -7,8 +7,11 @@
 
 export type * from '../figure/annotation-patch.ts'
 export type * from '../figure/acceptance.ts'
+export type * from '../figure/cad-geometry-fact.ts'
+export type * from '../figure/cad-review-thread.ts'
 export type * from '../figure/pdir.ts'
 export type * from '../figure/status.ts'
 export type * from '../application/handoff.ts'
 export type * from './dto.ts'
+export type { FeatureCoverageFeature } from './feature-coverage.ts'
 export type { WorkbenchDtoVersion } from './version.ts'

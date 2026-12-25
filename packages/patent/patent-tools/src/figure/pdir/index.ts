@@ -29,8 +29,10 @@ export type {
 export {
   caseSemanticDigest,
   caseSourceDigest,
+  figurePayloadSchemaForVersion,
   figureSourceDigest,
   figureTypeRef,
+  figureTypeRefForVersion,
   projectExpectation,
 } from './expectation.ts'
 export {
@@ -60,6 +62,7 @@ export {
   SECTION_BREAK_STYLES,
   SECTION_HATCH_DIRECTIONS,
   SECTION_PAYLOAD_SCHEMA,
+  SECTION_PAYLOAD_SCHEMA_V1,
   SECTION_SOURCE_MEDIA_TYPES,
   STRUCTURE_HIDDEN_LINE_STYLES,
   STRUCTURE_PAYLOAD_SCHEMA,
@@ -119,6 +122,45 @@ export {
   PdirCompileError,
   type PdirCompileErrorCode,
 } from './shared.ts'
+export {
+  createLegacyCadByteStore,
+  createManagedCadByteStore,
+} from './cad-binary-cas.ts'
+export type {
+  CadBinaryDescriptor,
+  CadBinaryFormat,
+  CadByteStore,
+} from './cad-binary-cas.ts'
+export {
+  createLegacyCadSourceCasReader,
+  createManagedCadSourceCasReader,
+  loadVerifiedCadSource,
+} from './cad-source-store.ts'
+export type {
+  CadSourceCasReader,
+  VerifiedCadSource,
+} from './cad-source-store.ts'
+export {
+  bindCadStateFigureInput,
+  createLegacyCadStateStore,
+  createManagedCadStateStore,
+  loadVerifiedCadState,
+  mergeCadStateIntoPdir,
+  persistCadState,
+  resolveCadStateProjection,
+} from './cad-state-store.ts'
+export type {
+  CadStateBinding,
+  CadStateStore,
+  PersistCadStateInput,
+  PersistedCadState,
+  VerifiedCadState,
+} from './cad-state-store.ts'
+export {
+  loadCadAdmissionWaiver,
+  persistCadAdmissionWaiver,
+} from './cad-waiver-store.ts'
+export { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
 export {
   attachSpecificationEvidence,
 } from './evidence-supply.ts'

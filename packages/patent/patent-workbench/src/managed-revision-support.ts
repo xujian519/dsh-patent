@@ -5,7 +5,7 @@ import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   canonicalJson,
   sha256Hex,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   AnnotationPatchRequest,
@@ -89,7 +89,7 @@ export function awaitingResult(
   snapshot: AnnotationPatchResult['snapshot'],
 ): AnnotationPatchResult {
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     requestId,
     status: 'awaiting-approval',
     artifactRef: ref,
@@ -115,7 +115,7 @@ export function appliedResult(
   snapshot: AnnotationPatchResult['snapshot'],
 ): AnnotationPatchResult {
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     requestId,
     status: 'applied',
     artifactRef: ref,

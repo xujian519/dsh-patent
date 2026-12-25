@@ -246,7 +246,7 @@ describe('useMoveEditor and useRenameEditor', () => {
 })
 
 function patchResult(overrides: Partial<AnnotationPatchResult> = {}): AnnotationPatchResult {
-  return { version: 1, requestId: 'r', status: 'awaiting-approval', ...overrides }
+  return { version: 2, requestId: 'r', status: 'awaiting-approval', ...overrides }
 }
 
 describe('useRevisionCommands', () => {
@@ -259,7 +259,7 @@ describe('useRevisionCommands', () => {
     const applyProject = vi.fn<WorkbenchApi['applyProjectAnnotationPatch']>(async () => ({
       ok: true,
       value: {
-        version: 1,
+        version: 2,
         requestId: 'project-patch',
         projectId: project.projectId,
         status: 'awaiting-approval',
@@ -269,7 +269,7 @@ describe('useRevisionCommands', () => {
     const approveProject = vi.fn<WorkbenchApi['approveProjectRevision']>(async () => ({
       ok: true,
       value: {
-        version: 1,
+        version: 2,
         requestId: 'project-approve',
         projectId: project.projectId,
         status: 'applied',
@@ -940,7 +940,7 @@ describe('useWorkbenchData hooks', () => {
     readSpecificationParagraph.mockReturnValueOnce(pending.promise)
     rerender({ caseId: CASE_ID, ref: 'p1' })
     expect(result.current.loading).toBe(true)
-    pending.resolve({ ok: true, value: { version: 1, caseId: CASE_ID, paragraphRef: 'p1', found: true, text: 't' } })
+    pending.resolve({ ok: true, value: { version: 2, caseId: CASE_ID, paragraphRef: 'p1', found: true, text: 't' } })
     await waitFor(() => { expect(result.current.paragraph?.text).toBe('t') })
     readSpecificationParagraph.mockResolvedValueOnce({ ok: false, error: { code: 'INVALID_INPUT', message: 'bad' } })
     rerender({ caseId: CASE_ID, ref: 'p2' })
@@ -950,7 +950,7 @@ describe('useWorkbenchData hooks', () => {
     readSpecificationParagraph.mockReturnValueOnce(stale.promise)
     rerender({ caseId: CASE_ID, ref: 'p3' })
     unmount()
-    stale.resolve({ ok: true, value: { version: 1, caseId: CASE_ID, paragraphRef: 'p3', found: true, text: 'late' } })
+    stale.resolve({ ok: true, value: { version: 2, caseId: CASE_ID, paragraphRef: 'p3', found: true, text: 'late' } })
     await act(async () => { await Promise.resolve() })
   })
 
@@ -972,7 +972,7 @@ describe('useWorkbenchData hooks', () => {
     const readProjectSpecificationParagraph = vi.fn<WorkbenchApi['readProjectSpecificationParagraph']>(async () => ({
       ok: true as const,
       value: {
-        version: 1 as const,
+        version: 2 as const,
         caseId: CASE_ID,
         paragraphRef: 'p1',
         found: true,

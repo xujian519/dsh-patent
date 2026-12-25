@@ -9,6 +9,7 @@
 
 import type {
   GeometryFill,
+  GeometryFillRule,
   GeometryLineStyle,
   GeometryTextAnchor,
   GeometryTextDirection,
@@ -20,6 +21,7 @@ import { FigureSolverError } from '../contracts.ts'
 /** PDIR-G 图元的类型化呈现属性；`raw` 只记录可见性。 */
 export type PrimitivePresentation = {
   readonly fill?: GeometryFill
+  readonly fillRule?: GeometryFillRule
   readonly lineStyle?: GeometryLineStyle
   readonly textAnchor?: GeometryTextAnchor
   readonly textDirection?: GeometryTextDirection
@@ -105,6 +107,7 @@ export function primitivePresentation(primitive: LeafPrimitive): PrimitivePresen
   const textDirection = textDirectionOf(primitive)
   return {
     fill: fillOf(primitive),
+    ...(primitive.fillRule === undefined ? {} : { fillRule: primitive.fillRule }),
     lineStyle: lineStyleOf(primitive),
     visibility,
     ...(textAnchor === undefined ? {} : { textAnchor }),

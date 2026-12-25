@@ -1245,4 +1245,141 @@ describe('FreeCAD PDIR solve units', () => {
     expect(captured.at(-1)?.autoCenterlines).toBe(false)
     expect(captured.at(-1)?.detectCylinders).toBe(true)
   })
+
+  it('accepts structure_edge_policy on the formal build tool and returns projection evidence', async () => {
+    const root = tempDir()
+    const model = join(root, 'a.step')
+    writeFileSync(model, 'step-a')
+    const caseDir = join(root, 'edge-policy-case')
+    mkdirSync(caseDir, { recursive: true })
+    const figureInput = {
+      figure_type: 'mechanical.structure',
+      figure_number: 1,
+      model_path: model,
+      views: ['front'],
+      callouts: [{ numeral: '1', label: '壳体', model: 0 }],
+    }
+    const inputPath = join(root, 'structure.json')
+    writeFileSync(inputPath, JSON.stringify(figureInput), 'utf8')
+    const specificationText = '## 具体实施方式\n\n壳体1与弹簧2连接。'
+    const specPath = join(root, 'spec.md')
+    writeFileSync(specPath, specificationText, 'utf8')
+    const approvals = {
+      verify: async (request: { receiptRef: string }) => ({
+        receiptRef: request.receiptRef,
+        issuer: 'host',
+        decision: 'approved' as const,
+      }),
+    }
+    const receiptRef = `figure_review@${'e'.repeat(64)}`
+    const captured: StructureRenderSpec[] = []
+    const port: StructureRenderPort = async (spec) => {
+      captured.push(spec)
+      mkdirSync(spec.outputDir, { recursive: true })
+      const manifestPath = join(spec.outputDir, 'manifest.json')
+      const views = spec.views.map(name => ({ name, kind: 'view', bbox: [0, 0, 20, 20], anchors: [], pathOwners: [0, 0, 0] }))
+      writeFileSync(manifestPath, JSON.stringify({
+        figureNumber: spec.figureNumber,
+        modelPaths: [...spec.modelPaths],
+        generator: 'freecad-structure',
+        views,
+      }), 'utf8')
+      for (const view of views) {
+        writeFileSync(join(spec.outputDir, `fig${String(spec.figureNumber)}_${view.name}.svg`), [
+          '<svg xmlns="http://www.w3.org/2000/svg">',
+          '<g fill="none" stroke-width="0.7">',
+          '<path d="M 0 0 L 10 0" data-dsh-edge-kind="outline"/>',
+          '<path d="M 0 1 L 10 1" data-dsh-edge-kind="curve"/>',
+          '<path d="M 0 2 L 10 2" data-dsh-edge-kind="seam"/>',
+          '</g>',
+          '</svg>',
+        ].join(''), 'utf8')
+      }
+      return { ok: true, manifestPath }
+    }
+    const tool = createBuildPdirFigureArtifactTool({
+      cwd: root,
+      workRoot: root,
+      outputDir: join(root, 'out'),
+      approvals: () => approvals,
+      fontFiles: [{ family: 'Helvetica', sha256: 'a'.repeat(64) }],
+      mechanicalStructureEnabled: true,
+      mechanicalReady: () => true,
+      renderStructure: port,
+    })
+    const args = {
+      action: 'build',
+      case_id: 'edge-policy-case',
+      figure_input: inputPath,
+      specification: specPath,
+      semantic_receipt_ref: receiptRef,
+      structure_edge_policy: { drop_edge_kinds: ['seam'] },
+    }
+    const result = await tool.execute(args, { signal: new AbortController().signal } as never) as {
+      projectionSvgs?: readonly {
+        viewName: string
+        originalRef: { mediaType: string }
+        processedRef: { mediaType: string }
+        removed: readonly { kind: string; count: number }[]
+      }[]
+    }
+    expect(captured.at(-1)?.edgePolicy).toEqual({ dropEdgeKinds: ['seam'] })
+    expect(result.projectionSvgs).toHaveLength(1)
+    expect(result.projectionSvgs?.[0]?.viewName).toBe('front')
+    expect(result.projectionSvgs?.[0]?.originalRef.mediaType).toBe('image/svg+xml')
+    expect(result.projectionSvgs?.[0]?.processedRef.mediaType).toBe('image/svg+xml')
+    expect(result.projectionSvgs?.[0]?.removed).toEqual([{ kind: 'seam', count: 1 }])
+    await expect(tool.execute({
+      ...args,
+      case_id: 'edge-policy-invalid',
+      structure_edge_policy: { drop_edge_kinds: ['curve'] },
+    }, { signal: new AbortController().signal } as never)).rejects.toMatchObject({
+      name: 'ToolArgsError',
+      code: 'INVALID_ARGS',
+    })
+  })
+  it('maps explicit edge kinds and applies seam-only contour policy with original/processed SVG', async () => {
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g fill="none" stroke-width="0.7">',
+      '<path d="M 0 0 L 10 0" stroke-width="0.7" data-dsh-edge-kind="outline"/>',
+      '<path d="M 0 1 L 10 1" stroke-width="0.7" data-dsh-edge-kind="curve"/>',
+      '<path d="M 0 2 L 10 2" stroke-width="0.7" data-dsh-edge-kind="seam"/>',
+      '</g>',
+      '</svg>',
+    ].join('')
+    const manifest = baseManifest()
+    const manifestView = (manifest['views'] as Record<string, unknown>[])[0] as Record<string, unknown>
+    manifestView['pathOwners'] = [0, 0, 0]
+    const port = portOf({ manifest, files: { 'fig1_front.svg': svg } })
+    const pdir = structurePdir()
+    const base = await solveFreeCadProjection(solveInput(pdir, port))
+    expect(base.geometry.elements.filter(element => element.owner.kind === 'component').map(element => element.role))
+      .toEqual(['outline', 'outline', 'edge'])
+    const filtered = await solveFreeCadProjection(solveInput(pdir, port, { edgePolicy: { dropEdgeKinds: ['seam'] } }))
+    expect(filtered.geometry.elements.filter(element => element.owner.kind === 'component')).toHaveLength(2)
+    expect(filtered.projectionSvgs).toHaveLength(1)
+    expect(filtered.projectionSvgs?.[0]?.removed).toEqual([{ kind: 'seam', count: 1 }])
+    expect(filtered.projectionSvgs?.[0]?.originalText).toContain('data-dsh-edge-kind="seam"')
+    expect(filtered.projectionSvgs?.[0]?.processedText).not.toContain('data-dsh-edge-kind="seam"')
+    expect(filtered.projectionSvgs?.[0]?.processedText).toContain('data-dsh-edge-kind="curve"')
+
+    let emptyPolicySent: unknown = 'not-rendered'
+    const empty = await solveFreeCadProjection(solveInput(pdir, portOf({
+      manifest,
+      files: { 'fig1_front.svg': svg },
+      onRender: (spec) => { emptyPolicySent = spec.edgePolicy },
+    }), { edgePolicy: {} }))
+    expect(emptyPolicySent).toBeUndefined()
+    expect(empty.projectionSvgs).toBeUndefined()
+    expect(empty.geometry).toEqual(base.geometry)
+
+    await expect(solveFreeCadProjection(solveInput(pdir, portOf({
+      manifest,
+      files: { 'fig1_front.svg': svg.replace('data-dsh-edge-kind="seam"', 'data-dsh-edge-kind="future"') },
+    })))).rejects.toThrow(/未知 data-dsh-edge-kind/u)
+    await expect(solveFreeCadProjection(solveInput(pdir, port, { edgePolicy: { dropEdgeKinds: ['curve' as never] } })))
+      .rejects.toThrow(/只能删除非技术边类别/u)
+  })
+
 })

@@ -125,18 +125,18 @@ function geometryWith(elements: readonly Geometry['elements'][number][], anchors
 
 describe('workbench model pure helpers', () => {
   it('maps revision results and errors without losing codes', () => {
-    expect(revisionResultError({ version: 1, requestId: 'r', status: 'applied' })).toEqual({
+    expect(revisionResultError({ version: 2, requestId: 'r', status: 'applied' })).toEqual({
       code: 'INVALID_INPUT',
       message: '',
     })
     expect(revisionResultError({
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'conflict',
       error: { code: 'INVALID_INPUT', message: '' },
     })).toEqual({ code: 'INVALID_INPUT', message: '' })
     const result: AnnotationPatchResult = {
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'rejected',
       error: { code: 'EMPTY_NAME', message: 'empty' },
@@ -236,7 +236,7 @@ describe('workbench model pure helpers', () => {
 
   it('preserves managed error details and maps them to actionable copy keys', () => {
     const result: AnnotationPatchResult = {
-      version: 1,
+      version: 2,
       requestId: 'r',
       status: 'rejected',
       error: {
@@ -430,6 +430,7 @@ describe('workbench model pure helpers', () => {
 
     const capabilityNames: readonly WorkbenchCapabilityName[] = [
       'read-only',
+      'cad-source-review-threads',
       'restricted-edit',
       'b3-reduced-copy-review',
       'b4-finished-document-review',
@@ -443,6 +444,7 @@ describe('workbench model pure helpers', () => {
       expect(capabilityLabelKey(name)).toMatch(/^capability\./u)
       expect(capabilityReasonKey(name)).toMatch(/^capability\./u)
     }
+    expect(capabilityLabelKey('cad-source-review-threads')).toBe('capability.cad-source-review-threads')
     expect(capabilityLabelKey('unknown' as WorkbenchCapabilityName)).toBe('capability.reason.other')
     expect(capabilityReasonKey('read-only')).toBe('capability.reason.other')
     expect(capabilityReasonKey('electronic-delivery')).toBe('capability.reason.other')

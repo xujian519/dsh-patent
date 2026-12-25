@@ -27,27 +27,27 @@ id: 2026-12-21-response-identifiers
 baseline: false
 changes:
   - root: "event:assistant/attempt"
-    previous: "2026-09-16-session-format-v4"
-    after: "23d537089d6cc315bd5ee0ee532a99072cb6a4f8728a7d4abead9e0e7e4880c1"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "fef957e516c4e189121d5ffafb038ddea72d2f24f4cd825220e35b81fa855f1a"
     decision: same-version
   - root: "event:assistant/message"
-    previous: "2026-09-16-session-format-v4"
-    after: "a764f7e0d1ec4f5976d823f10586589b3333a58106895baab7b2df00a562b318"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "5cfe9ce25b727fe9f914ed1f4370faa00b6377e27aa4c514289ab7aa2f98aadb"
     decision: same-version
   - root: "event:llm/retry"
-    previous: "2026-09-14-image-offload"
-    after: "1855eaeee43a00e9b1a410e91a535e7ec29109ff18326a790afb60054effdfb1"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "9745ef069f4436d205cf987a3b0cfdcb99617f4103893351e0fe2cdcdcc0a953"
     decision: same-version
   - root: "event:turn/end"
-    previous: "2026-09-16-session-format-v4"
-    after: "ef3b6ebfc589a99b177cb7f396e4c71ebcb7387afb773699f65301713507e191"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "7504d17cea407156e6ae0e3ff83920abf72de7cdfb0b50082ed999599fcb00dc"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## 兼容性
 
-已有记录仍然有效。缺少某个标识表示日志没有记录它：响应没有携带，或写入该记录的版本不为这类响应记录标识。两个标识可以只出现一个。没有读者依据这些字段改变行为：请求组装、回放、恢复、重试决策和投影都不读取它们。旧版本读者把它们当作不透明数据保留：`expandAssistantStream` 只检查原始 `chunk` 记录的键，不检查其中流块的键；`BlockAssembler` 只从 finish 流块读取 `reason` 和 `replayState`；当前格式没有读者检查 failure 的键。旧版本的 `LlmError.fromFailure` 在重新抛出的运行时错误里丢掉不认识的 `traceId`，已存储的记录不变。本次变更没有修改这些读者。
+已有记录仍然有效。缺少某个标识表示日志没有记录它：响应没有携带，或写入该记录的版本不为这类响应记录标识。两个标识可以只出现一个。没有读者依据这些字段改变行为：请求组装、回放、恢复、重试决策和投影都不读取它们。旧版本读者把它们当作不透明数据保留：`expandAssistantStream` 只检查原始 `chunk` 记录的键，不检查其中流块的键；`BlockAssembler` 只从 finish 流块读取 `reason` 和 `replayState`；当前格式没有读者检查 failure 的键。旧版本的 `LlmError.fromFailure` 在重新抛出的运行时错误里丢掉不认识的 `traceId`，已存储的记录不变。本次变更没有修改这些读者。在合并后的历史里，本记录排在 `2026-09-26-transport-cause-diagnostic` 之后；合并后的 schema 同时保留可选的传输 `diagnostic` 与响应标识。
 
 <a id="verification"></a>
 ## 验证

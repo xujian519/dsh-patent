@@ -13,6 +13,7 @@ import type {
   Annotation,
   AnnotationGroupId,
   AnnotationId,
+  CadComponentRegistry,
   ComponentId,
   DrawingView,
   FigureId,
@@ -407,7 +408,7 @@ function readHatch(value: unknown, subject: string): SectionHatch {
   if (value === undefined) {
     return { angleDeg: DEFAULT_HATCH.angleDeg, spacingMm: DEFAULT_HATCH.spacingMm, direction: 'forward' }
   }
-  if (value === 'none') return 'none'
+  if (value === 'none' || value === 'solid') return value
   const hatch = requireRecord(value, SECTION_TYPE, `${subject}的 hatch`)
   return {
     angleDeg: optionalNumber(hatch, 'angle_deg', SECTION_TYPE) ?? DEFAULT_HATCH.angleDeg,
@@ -734,6 +735,16 @@ function polygonJson(polygon: readonly SectionPoint[]): number[][] {
   return polygon.map(pointJson)
 }
 
+/** 把剖视载荷的 hatch 投影为旧工具 JSON。 */
+function hatchJson(hatch: SectionHatch): JsonValue {
+  if (hatch === 'none' || hatch === 'solid') return hatch
+  return {
+    angle_deg: hatch.angleDeg,
+    spacing_mm: hatch.spacingMm,
+    direction: hatch.direction,
+  }
+}
+
 /** 把 PDIR-S 剖视节点投影回旧工具输入。 */
 function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
   assertPayloadMatchesSchema(SECTION_PAYLOAD_SCHEMA, figure.payload, SECTION_TYPE)
@@ -756,13 +767,7 @@ function projectSection(figure: PdirFigure, document: PdirDocument): JsonValue {
           to: pointJson(segment.to),
         })),
       }),
-      hatch: part.hatch === 'none'
-        ? 'none' as const
-        : {
-          angle_deg: part.hatch.angleDeg,
-          spacing_mm: part.hatch.spacingMm,
-          direction: part.hatch.direction,
-        },
+      hatch: hatchJson(part.hatch),
       ...(part.strokeWidthMm === undefined ? {} : { stroke_width_mm: part.strokeWidthMm }),
     }
   })
@@ -874,6 +879,7 @@ function readProjection(
   record: Record<string, unknown>,
   typeId: ProjectionTypeId,
   assembly: boolean,
+  allowSingleModel = false,
 ): ProjectionInput {
   const single = optionalString(record, 'model_path', typeId)
   const many = optionalArray(record, 'model_paths', typeId)
@@ -883,7 +889,7 @@ function readProjection(
   if (single !== undefined && single.trim() === '') {
     throw new PdirCompileError('invalid-input', `${typeId} 的 model_path 必须是非空字符串`)
   }
-  if (assembly && single !== undefined) {
+  if (assembly && single !== undefined && !allowSingleModel) {
     throw new PdirCompileError('invalid-input', `${typeId} 只接受 model_paths：装配图需要多个零件模型`)
   }
   const modelPaths = single === undefined
@@ -894,7 +900,7 @@ function readProjection(
       return entry
     })
     : [single]
-  if (assembly && modelPaths.length < 2) {
+  if (assembly && modelPaths.length < 2 && !(allowSingleModel && modelPaths.length === 1)) {
     throw new PdirCompileError('invalid-input', `${typeId} 需要 model_paths 传至少两个零件`)
   }
   if (modelPaths.length === 0) throw new PdirCompileError('invalid-input', `${typeId} 需要 model_path 或 model_paths`)
@@ -1006,7 +1012,7 @@ function compileProjection(
   assembly: boolean,
 ): FigureTypeCompileResult {
   const record = inputRecord(request.input, typeId)
-  const structure = readProjection(record, typeId, assembly)
+  const structure = readProjection(record, typeId, assembly, request.cadStateBound === true)
   const effectiveViews = structure.views ?? DEFAULT_STRUCTURE_VIEWS
   if (structure.exploded === true && structure.details.length > 0) {
     throw new PdirCompileError('invalid-input', `${typeId} 的 exploded 与 details 不能同时使用`)
@@ -1016,7 +1022,54 @@ function compileProjection(
   }
   const prefix = `${assembly ? 'assembly' : 'structure'}_part_${sanitizedId(String(request.figureId), typeId)}`
   const numerals = new Map<string, string>()
+  const registered = request.componentRegistry
+  let byNumeral: ReadonlyMap<string, CadComponentRegistry['components'][number]> | undefined
+  if (registered !== undefined) {
+    const assignments = request.numeralAssignments ?? []
+    const componentById = new Map(registered.components.map(component => [component.componentId, component]))
+    const assignedNumerals = new Map<string, string>()
+    const map = new Map<string, CadComponentRegistry['components'][number]>()
+    for (const assignment of assignments) {
+      const component = componentById.get(assignment.componentId)
+      if (component === undefined) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的标号分配引用了登记中不存在的部件：${assignment.componentId}`)
+      }
+      if (component.status !== 'active') {
+        throw new PdirCompileError('invalid-input', `${typeId} 的停用部件不能进入附图：${assignment.componentId}`)
+      }
+      const existingOwner = map.get(assignment.numeral)
+      if (existingOwner !== undefined && existingOwner.componentId !== component.componentId) {
+        throw new PdirCompileError(
+          'invalid-input',
+          `${typeId} 的标号 ${assignment.numeral} 同时分配给 ${existingOwner.componentId} 与 ${component.componentId}`,
+        )
+      }
+      const existingNumeral = assignedNumerals.get(component.componentId)
+      if (existingNumeral !== undefined && existingNumeral !== assignment.numeral) {
+        throw new PdirCompileError(
+          'invalid-input',
+          `${typeId} 的部件 ${component.componentId} 同时分配了两个标号：${existingNumeral} 与 ${assignment.numeral}`,
+        )
+      }
+      map.set(assignment.numeral, component)
+      assignedNumerals.set(component.componentId, assignment.numeral)
+    }
+    byNumeral = map
+  }
+  const seenRegistered = new Set<string>()
   const calloutInputs = structure.callouts.map((callout, index) => {
+    if (byNumeral !== undefined) {
+      const component = byNumeral.get(callout.numeral)
+      if (component === undefined) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的件号 ${callout.numeral} 未分配到指定登记版本中的稳定部件`)
+      }
+      if (seenRegistered.has(component.componentId)) {
+        throw new PdirCompileError('invalid-input', `${typeId} 的稳定部件 ${component.componentId} 被多个件号重复引用`)
+      }
+      seenRegistered.add(component.componentId)
+      numerals.set(component.componentId, callout.numeral)
+      return { id: component.componentId, name: component.name, kind: 'structure' as const }
+    }
     const id = `${prefix}_${String(index)}`
     numerals.set(id, callout.numeral)
     return { id, name: callout.label ?? '', kind: 'structure' as const }
@@ -1221,7 +1274,7 @@ export const MECHANICAL_PLOT_PLUGIN: FigureTypePlugin<typeof PLOT_TYPE> = {
 /** 剖视图插件。 */
 export const MECHANICAL_SECTION_PLUGIN: FigureTypePlugin<typeof SECTION_TYPE> = {
   typeId: SECTION_TYPE,
-  version: 1,
+  version: 2,
   payloadSchema: SECTION_PAYLOAD_SCHEMA,
   compile: compileSection,
   projectLegacy: projectSection,

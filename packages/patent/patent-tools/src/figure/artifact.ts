@@ -31,7 +31,15 @@ import type {
   SourceContentRef,
   VersionedDrawingArtifact,
 } from '@deepseek-ai/dsh-patent-core'
-import { caseSemanticDigest, caseSourceDigest, figureSourceDigest, figureTypeRef } from './pdir/expectation.ts'
+import {
+  caseSemanticDigest,
+  caseSourceDigest,
+  figurePayloadSchemaForVersion,
+  figureSourceDigest,
+  figureTypeRef,
+  figureTypeRefForVersion,
+} from './pdir/expectation.ts'
+import { assertPayloadMatchesSchema, PdirPayloadSchemaError } from './pdir/schema.ts'
 import { approveSemanticPdir } from './semantics/approval.ts'
 import type { SemanticApprovalRequest } from './semantics/approval.ts'
 
@@ -304,8 +312,22 @@ export function assertDrawingArtifactV2(artifact: VersionedDrawingArtifact): ass
   if (figure.number !== artifact.figureNumber) {
     throw new FigureArtifactError('unsupported-shape', 'artifact.figureNumber 与 PDIR 图节点不一致')
   }
-  if (canonicalJson(artifact.typeRef) !== canonicalJson(figureTypeRef(figure.typeId))) {
+  const expectedTypeRef = figureTypeRefForVersion(figure.typeId, artifact.typeRef.version)
+  if (expectedTypeRef === undefined || canonicalJson(artifact.typeRef) !== canonicalJson(expectedTypeRef)) {
     throw new FigureArtifactError('digest-mismatch', 'artifact.typeRef 与图型注册表不符')
+  }
+  const payloadSchema = figurePayloadSchemaForVersion(figure.typeId, artifact.typeRef.version)
+  if (payloadSchema === undefined) {
+    throw new FigureArtifactError('digest-mismatch', 'artifact.typeRef 没有对应的图型载荷 schema')
+  }
+  try {
+    assertPayloadMatchesSchema(payloadSchema, figure.payload, figure.typeId)
+  } catch (error) {
+    if (!(error instanceof PdirPayloadSchemaError)) throw error
+    throw new FigureArtifactError(
+      'unsupported-shape',
+      `artifact 的 PDIR 载荷不符合 ${figure.typeId} typeRef v${String(artifact.typeRef.version)} 的 schema：${error.message}`,
+    )
   }
   assertV2Sha256(artifact.digests.caseSourceDigest, 'caseSourceDigest')
   assertV2Sha256(artifact.digests.caseSemanticDigest, 'caseSemanticDigest')

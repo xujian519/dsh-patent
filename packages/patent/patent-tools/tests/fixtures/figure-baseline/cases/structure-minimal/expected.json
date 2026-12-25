@@ -103,7 +103,8 @@
         "path": "<tmp>/out/fig1/fig1_front.svg",
         "checkedSvgSha256": "4778adab6ee4fe5313c7151700ca99382e201f99f5b69f3f12bbab45b53f9e3b"
       }
-    ]
+    ],
+    "sourceIntegrity": "not_assessed"
   },
   "files": [
     {

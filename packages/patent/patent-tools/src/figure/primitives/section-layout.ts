@@ -98,7 +98,7 @@ type SectionPart = {
    * 剖面线参数；`'none'` 表示该轮廓不是被剖切的实体（引线、轴线、非剖切件），只画轮廓。
    * 缺省时按 45°/3 毫米打剖面线 —— 调用方若只想画轮廓必须显式写 `'none'`。
    */
-  hatch?: HatchSpec | 'none'
+  hatch?: HatchSpec | 'none' | 'solid'
   /**
    * 该零件轮廓的粗实线线宽（毫米）；缺省用 {@link SectionDiagramInput.strokeWidthMm}。
    * 同一张图里薄壁件加粗、或让某一零件轮廓更醒目时用它。
@@ -453,17 +453,17 @@ function resolveStrokeWidth(strokeMm: number | undefined, fallbackMm: number, su
 
 /**
  * 解析剖面线参数并校验取值域（缺省 45°、3 毫米、forward）。
- * @param hatch - 传入的剖面线参数；`'none'` 表示该轮廓不打剖面线。
+ * @param hatch - 传入的剖面线参数；`'none'` 表示该轮廓不打剖面线，`'solid'` 由涂黑路径另行处理。
  * @param subject - 报错用主体名前缀。
- * @returns 缺省值已填入的参数；`'none'` 时为 undefined。
+ * @returns 缺省值已填入的参数；`'none'` 或 `'solid'` 时为 undefined。
  * @throws VectorFigureError('invalid_input') 角度、间距或方向非法时。
  */
 function resolveHatch(
-  hatch: HatchSpec | 'none' | undefined,
+  hatch: HatchSpec | 'none' | 'solid' | undefined,
   subject: string,
   defaults: DrawingStyle['hatch'],
 ): ResolvedHatch | undefined {
-  if (hatch === 'none') return undefined
+  if (hatch === 'none' || hatch === 'solid') return undefined
   const angleDeg = hatch?.angleDeg ?? defaults.angleDeg
   const spacingMm = hatch?.spacingMm ?? defaults.spacingMm
   const direction = hatch?.direction ?? 'forward'
@@ -1081,6 +1081,12 @@ export function layoutSectionDiagram(
   }
 
   const polygons: PolygonDraw[] = []
+  const solidFills: {
+    readonly outline: readonly (readonly [number, number])[]
+    readonly holes: readonly (readonly (readonly [number, number])[])[]
+    readonly hatchGroup: number | undefined
+    readonly owner?: LayoutOwnerKey
+  }[] = []
   const hatches: SectionSegment[] = []
   const centerlines: SectionSegment[] = []
   const breakLines: (readonly Point[])[] = []
@@ -1113,7 +1119,7 @@ export function layoutSectionDiagram(
   // 未给 hatch 的空组保持不标记，避免漏写 hatch 时掩盖相邻零件的剖面线缺陷。
   const namedGroups = new Map<string, number>()
   let nextGroupId = 0
-  const hatchGroupOf = (partGroup: string | undefined, hatch: HatchSpec | 'none' | undefined): number | undefined => {
+  const hatchGroupOf = (partGroup: string | undefined, hatch: HatchSpec | 'none' | 'solid' | undefined): number | undefined => {
     if (partGroup !== undefined) {
       const known = namedGroups.get(partGroup)
       if (known !== undefined) return known
@@ -1152,7 +1158,12 @@ export function layoutSectionDiagram(
     // 孔环与轮廓同一线宽、同一剖面线分组：它们是同一个零件的边界，不是另一个件。
     for (const hole of holes) polygons.push({ points: hole, strokeMm, hatchGroup, ...owner })
     extents.push(...part.outline, ...holes.flat())
-    if (provided !== undefined) hatches.push(...provided.map(segment => ({ ...segment, ...owner })))
+    if (part.hatch === 'solid') {
+      if (part.hatchSegments !== undefined) {
+        throw new VectorFigureError('invalid_input', `${subject}涂黑 hatch 不能再给 hatchSegments`)
+      }
+      solidFills.push({ outline: part.outline, holes, hatchGroup, ...(owner.owner === undefined ? {} : { owner: owner.owner }) })
+    } else if (provided !== undefined) hatches.push(...provided.map(segment => ({ ...segment, ...owner })))
     else if (hatch !== undefined) {
       if (holes.length > 0) {
         throw new VectorFigureError(
@@ -1273,7 +1284,27 @@ export function layoutSectionDiagram(
   // 文字在全部线条之后绘制：剖面线不得妨碍附图标记线和主线条的识别。
   // 引线带 `data-dsh-role="leader"`：复核的「标号净距」判据只针对非引线图元，
   // 引线自己止于文字外框（见 glyph-box 的 leaderEnd），不该被判成贴线。
+  const solidFillPath = (
+    outline: readonly (readonly [number, number])[],
+    holes: readonly (readonly (readonly [number, number])[])[],
+  ): string => [outline, ...holes].map((points) => {
+    const commands = points.map((point, index) =>
+      `${index === 0 ? 'M' : 'L'} ${fmt(point[0] + offset[0])} ${fmt(point[1] + offset[1])}`)
+    return `${commands.join(' ')} Z`
+  }).join(' ')
+  const solidFillPrimitives: VectorPrimitive[] = solidFills.map(draw => ({
+    kind: 'path',
+    d: solidFillPath(draw.outline, draw.holes),
+    extra: 'fill="#000000" stroke="none" fill-rule="evenodd"',
+    fill: 'solid',
+    fillRule: 'evenodd',
+    lineStyle: 'none',
+    role: 'hatch',
+    ...(draw.hatchGroup === undefined ? {} : { hatchGroup: draw.hatchGroup }),
+    ...(draw.owner === undefined ? {} : { owner: draw.owner }),
+  }))
   const primitives: VectorPrimitive[] = [
+    ...solidFillPrimitives,
     ...polygons.map(draw => polygonElement(draw, offset)),
     ...drawnHatches.map(segment => segmentElement(segment, offset, thinMm, 'hatch')),
     ...centerlines.map(segment => segmentElement(segment, offset, thinMm, 'centerline')),

@@ -23,6 +23,7 @@ import type {
   ApprovalReceiptVerifier,
   ApprovalVerificationRequest,
   ApprovalVerificationResult,
+  ApprovalScope,
   CaseId,
   SignedApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
@@ -39,6 +40,8 @@ import {
 export type ApprovalReceiptVerifierOptions = {
   /** 可信签发方标识；不在其中的 receipt 一律拒绝。 */
   readonly trustedIssuers: readonly string[]
+  /** 按 scope 覆盖可信签发方；给出空数组时该 scope 不接受任何签发方。 */
+  readonly trustedIssuersByScope?: Partial<Record<ApprovalScope, readonly string[]>>
   /**
    * 部署签名密钥；给出时 receipt 必须带有效 HMAC 签名。
    *
@@ -46,6 +49,8 @@ export type ApprovalReceiptVerifierOptions = {
    * 阻止模型手写 `figure_review@<摘要>` 冒充审批。
    */
   readonly signatureKey?: string
+  /** 按 scope 覆盖验签密钥；未给出的 scope 继续使用全局密钥。 */
+  readonly signatureKeysByScope?: Partial<Record<ApprovalScope, string>>
 }
 
 /**
@@ -230,13 +235,16 @@ export function verifyApprovalReceipt(
   request: StoredApprovalVerification,
 ): ApprovalVerificationResult {
   const envelope = request.envelope
+  const scopedKey = options.signatureKeysByScope?.[envelope.receipt.scope]
+  const signatureKey = scopedKey ?? options.signatureKey
   try {
-    assertApprovalReceiptEnvelope(envelope, options.signatureKey)
+    assertApprovalReceiptEnvelope(envelope, signatureKey)
   } catch (error) {
     throw receiptFailure(error)
   }
   const receipt = envelope.receipt
-  if (!options.trustedIssuers.includes(receipt.issuer)) {
+  const trustedIssuers = options.trustedIssuersByScope?.[receipt.scope] ?? options.trustedIssuers
+  if (!trustedIssuers.includes(receipt.issuer)) {
     throw new FigureCapabilityError(
       'receipt-untrusted-issuer',
       `审批 receipt 的签发方 "${receipt.issuer}" 不在可信名单内`,
@@ -304,6 +312,8 @@ function digestsMatch(receipt: ApprovalReceipt, expected: ApprovalExpectation): 
         && receipt.deliveredSvgSha256 === expected.deliveredSvgSha256
     case 'evidence-confirmation':
       return receipt.scope === 'evidence-confirmation' && receipt.evidenceDigest === expected.evidenceDigest
+    case 'cad-admission-waiver':
+      return receipt.scope === 'cad-admission-waiver' && receipt.waiverDigest === expected.waiverDigest
     case 'filing-formal':
       return receipt.scope === 'filing-formal'
         && receipt.draftDigest === expected.draftDigest

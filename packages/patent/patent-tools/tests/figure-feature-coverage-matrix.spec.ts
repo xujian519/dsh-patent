@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type {
+  CadGeometryFact,
   CaseId,
   Component,
   ComponentId,
@@ -12,6 +13,7 @@ import type {
   SourceContentRef,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
+import { cadGeometryFactDigest } from '@deepseek-ai/dsh-patent-core'
 import { buildFeatureCoverageMatrix } from '../src/figure/feature-coverage-matrix.ts'
 import type { FeatureCoverageFeature } from '../src/figure/feature-coverage-matrix.ts'
 import { createFigurePlan } from '../src/figure/plan.ts'
@@ -160,6 +162,57 @@ function build(
 }
 
 describe('D4 feature coverage matrix', () => {
+  it('keeps the legacy row byte-for-byte when geometry fact refs are absent', () => {
+    const matrix = build([{ claimId: 'claim_1', feature: '壳体1支撑弹簧2' }])
+    expect(matrix.rows[0]).not.toHaveProperty('geometryFacts')
+  })
+
+  it('reports geometry fact observations without promoting or changing the original five-state status', () => {
+    const fact: CadGeometryFact = {
+      schemaVersion: 1,
+      kind: 'component_present',
+      providerId: 'cad-studio',
+      algorithm: { name: 'geometry-query', version: '1' },
+      bundleRef: { ref: `cad_source_bundle@${'1'.repeat(64)}`, sha256: '1'.repeat(64), mediaType: 'application/json' },
+      unit: 'mm',
+      evidenceContent: { ref: `figure-sources/${'2'.repeat(64)}.json`, sha256: '2'.repeat(64), mediaType: 'application/json' },
+      observation: 'observed',
+      componentId: 'cmp_bracket',
+    }
+    const factSha256 = cadGeometryFactDigest(fact)
+    const ref: SourceContentRef = { ref: `sha256:${factSha256}`, sha256: factSha256, mediaType: 'application/json' }
+    const matrix = build([{
+      claimId: 'claim_1',
+      feature: '不存在部件9',
+      refNumbers: ['9'],
+      figureNeeded: true,
+      geometryFactRefs: [ref],
+    }], { geometryFacts: [{ ref, fact }] })
+    expect(matrix.rows[0]?.status).toBe('contradiction')
+    expect(matrix.rows[0]?.geometryFacts).toEqual([{
+      ref,
+      factSha256,
+      kind: 'component_present',
+      observation: 'observed',
+      providerId: 'cad-studio',
+    }])
+  })
+
+  it('keeps unresolved and not_assessed facts out of any supported summary', () => {
+    const ref: SourceContentRef = { ref: `sha256:${'3'.repeat(64)}`, sha256: '3'.repeat(64), mediaType: 'application/json' }
+    const matrix = build([{
+      claimId: 'claim_1',
+      feature: '壳体1支撑弹簧2',
+      geometryFactRefs: [ref],
+    }])
+    expect(matrix.rows[0]?.status).toBe('shown')
+    expect(matrix.rows[0]?.geometryFacts).toEqual([{
+      ref,
+      factSha256: ref.sha256,
+      observation: 'not_assessed',
+    }])
+  })
+
   it('maps claim features to specification paragraphs, figures, components/relations and evidence', () => {
     const matrix = build([
       {

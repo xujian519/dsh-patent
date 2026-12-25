@@ -298,7 +298,7 @@ export function buildAnnotationPatchRequest(
   mode?: 'full' | 'narrow',
 ): AnnotationPatchRequest {
   return {
-    version: 1,
+    version: snapshot.version,
     requestId,
     caseId: snapshot.caseId,
     ...annotationPatchFields(snapshot, ops, mode),
@@ -316,7 +316,7 @@ export function buildRevisionApprovalRequest(
   requestId: string,
 ): RevisionApprovalRequest {
   return {
-    version: 1,
+    version: snapshot.version,
     requestId,
     caseId: snapshot.caseId,
     figureId: snapshot.figureId,
@@ -563,6 +563,8 @@ export function capabilityLabelKey(name: WorkbenchCapabilityName): PatentWorkben
   switch (name) {
     case 'read-only':
       return 'capability.read-only'
+    case 'cad-source-review-threads':
+      return 'capability.cad-source-review-threads'
     case 'restricted-edit':
       return 'capability.restricted-edit'
     case 'b3-reduced-copy-review':

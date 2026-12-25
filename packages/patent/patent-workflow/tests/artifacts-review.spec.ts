@@ -233,6 +233,66 @@ describe('approval receipt verifier', () => {
         caseId,
         expected: { scope: 'evidence-confirmation', evidenceDigest: digest('d') },
       })).rejects.toMatchObject({ code: 'digest-mismatch' })
+
+      const waiver: ApprovalReceipt = {
+        version: 1,
+        caseId,
+        scope: 'cad-admission-waiver',
+        decision: 'approved',
+        reviewer: 'user',
+        reviewedAt: '2026-12-05T00:00:00.000Z',
+        issuer: 'dsh-host',
+        waiverDigest: digest('e'),
+      }
+      const waiverEnvelope = await putApprovalReceipt(caseDir, waiver)
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: waiverEnvelope.receiptRef,
+        caseId,
+        expected: { scope: 'cad-admission-waiver', waiverDigest: digest('e') },
+      })).resolves.toMatchObject({ decision: 'approved' })
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: waiverEnvelope.receiptRef,
+        caseId,
+        expected: { scope: 'cad-admission-waiver', waiverDigest: digest('f') },
+      })).rejects.toMatchObject({ code: 'digest-mismatch' })
+    })
+  })
+
+  it('enforces an independent waiver issuer instead of reusing the general approval issuer', async () => {
+    await withCase(async (caseDir) => {
+      const verifier = createApprovalReceiptVerifier({
+        trustedIssuers: ['general-authority'],
+        trustedIssuersByScope: { 'cad-admission-waiver': ['waiver-authority'] },
+        signatureKey: 'shared-deployment-key',
+      })
+      const forgedWaiver: ApprovalReceipt = {
+        version: 1,
+        caseId,
+        scope: 'cad-admission-waiver',
+        decision: 'approved',
+        reviewer: 'user',
+        reviewedAt: '2026-12-05T00:00:00.000Z',
+        issuer: 'general-authority',
+        waiverDigest: digest('a'),
+      }
+      const forged = await putApprovalReceipt(caseDir, forgedWaiver, 'shared-deployment-key')
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: forged.receiptRef,
+        caseId,
+        expected: { scope: 'cad-admission-waiver', waiverDigest: digest('a') },
+      })).rejects.toMatchObject({ code: 'receipt-untrusted-issuer' })
+
+      const genuineWaiver = { ...forgedWaiver, issuer: 'waiver-authority' }
+      const genuine = await putApprovalReceipt(caseDir, genuineWaiver, 'shared-deployment-key')
+      await expect(verifier.verify({
+        caseDir,
+        receiptRef: genuine.receiptRef,
+        caseId,
+        expected: { scope: 'cad-admission-waiver', waiverDigest: digest('a') },
+      })).resolves.toMatchObject({ issuer: 'waiver-authority', decision: 'approved' })
     })
   })
 

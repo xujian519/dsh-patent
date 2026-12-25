@@ -27,11 +27,18 @@ import type {
 } from '@deepseek-ai/dsh-patent-core'
 import { requirePdirPlugin } from './compile.ts'
 import { DRAWING_TYPE_REGISTRY_VERSION } from '../registry.ts'
+import { SECTION_PAYLOAD_SCHEMA_V1 } from './payload-electrical-mechanical.ts'
+import type { FigureTypePayloadSchema } from '../pdir.ts'
 import { relationDataStatus } from '../relations.ts'
 import { addSourceRef, componentIndex, PdirCompileError, relationIndex } from './shared.ts'
 
 /** 期望清单评估事项的稳定检查标识。 */
 const EXPECTATION_CHECK = 'expectation'
+const CAD_SOURCE_NAMESPACE = new RegExp(
+  '^cad_(source_bundle|component_registry|binding_table|mapping_resolution|state_manifest|admission_waiver)'
+  + '@[0-9a-f]{64}$',
+  'u',
+)
 
 /** 使期望提取不完整的问题类别；`not-assessed` 属于证据状态，不影响结构完整性。 */
 const STRUCTURAL_ISSUES: ReadonlySet<PdirIssue['code']> = new Set([
@@ -73,28 +80,86 @@ export function projectExpectation(pdir: PdirSemantic, figureNumber: number): Fi
   }
 }
 
-/**
- * 构造图型注册表引用。
- *
- * 规范 id 由注册表解析；摘要覆盖载荷契约与注册表版本，任一变化都使旧
- * artifact 的图型解释失效。
- * @param typeId - 规范 id 或旧工具名。
- * @returns 图型引用。
- * @throws PdirCompileError 图型未登记或没有编译插件时。
- */
-export function figureTypeRef(typeId: DrawingTypeId): DrawingTypeRef {
+/** 已保留的历史图型版本与当时的载荷 schema。 */
+type HistoricalFigureType = {
+  readonly version: number
+  readonly registryVersion: number
+  readonly payloadSchema: FigureTypePayloadSchema
+}
+
+/** 历史载荷 schema，用来让旧 `typeRef` 制品继续复算原摘要。 */
+const HISTORICAL_FIGURE_TYPES: Readonly<Record<string, readonly HistoricalFigureType[]>> = {
+  'mechanical.section': [
+    { version: 1, registryVersion: 2, payloadSchema: SECTION_PAYLOAD_SCHEMA_V1 },
+  ],
+}
+
+/** 按当前或保留的历史版本解析图型定义。 */
+function figureTypeDefinition(typeId: DrawingTypeId, version?: number): {
+  readonly id: DrawingTypeId
+  readonly version: number
+  readonly registryVersion: number
+  readonly payloadSchema: FigureTypePayloadSchema
+} | undefined {
   const plugin = requirePdirPlugin(typeId)
-  return {
-    id: plugin.typeId,
-    version: plugin.version,
-    registryVersion: DRAWING_TYPE_REGISTRY_VERSION,
-    digest: contentDigest({
+  if (version === undefined || version === plugin.version) {
+    return {
       id: plugin.typeId,
       version: plugin.version,
       registryVersion: DRAWING_TYPE_REGISTRY_VERSION,
       payloadSchema: plugin.payloadSchema,
+    }
+  }
+  const historical = HISTORICAL_FIGURE_TYPES[plugin.typeId]?.find(entry => entry.version === version)
+  return historical === undefined ? undefined : { id: plugin.typeId, ...historical }
+}
+
+function typeRefOf(definition: NonNullable<ReturnType<typeof figureTypeDefinition>>): DrawingTypeRef {
+  return {
+    id: definition.id,
+    version: definition.version,
+    registryVersion: definition.registryVersion,
+    digest: contentDigest({
+      id: definition.id,
+      version: definition.version,
+      registryVersion: definition.registryVersion,
+      payloadSchema: definition.payloadSchema,
     }),
   }
+}
+
+/**
+ * 解析制品所声明的 `typeRef` 版本对应的载荷 schema。
+ * @param typeId - 规范图型 id 或兼容别名。
+ * @param version - 制品声明的 `typeRef` 版本。
+ * @returns 对应版本的载荷 schema；版本未保留时返回 `undefined`。
+ */
+export function figurePayloadSchemaForVersion(
+  typeId: DrawingTypeId,
+  version: number,
+): FigureTypePayloadSchema | undefined {
+  return figureTypeDefinition(typeId, version)?.payloadSchema
+}
+
+/**
+ * 解析当前版本或已保留历史版本的图型引用。
+ * @param typeId - 规范图型 id 或兼容别名。
+ * @param version - 要解析的 `typeRef` 版本。
+ * @returns 对应版本的完整图型引用；版本未保留时返回 `undefined`。
+ */
+export function figureTypeRefForVersion(typeId: DrawingTypeId, version: number): DrawingTypeRef | undefined {
+  const definition = figureTypeDefinition(typeId, version)
+  return definition === undefined ? undefined : typeRefOf(definition)
+}
+
+/**
+ * 构造当前版本的图型引用，其摘要覆盖图型版本、注册表版本与载荷 schema。
+ * @param typeId - 规范图型 id 或兼容别名。
+ * @returns 当前版本的图型引用。
+ * @throws PdirCompileError 图型未登记或没有编译插件时。
+ */
+export function figureTypeRef(typeId: DrawingTypeId): DrawingTypeRef {
+  return typeRefOf(figureTypeDefinition(typeId) as NonNullable<ReturnType<typeof figureTypeDefinition>>)
 }
 
 /**
@@ -284,6 +349,10 @@ function collectFigureSources(figure: PdirFigure, document: PdirDocument): reado
   const modelPaths = new Set(figureModelPaths(figure))
   for (const source of document.sources) {
     if (modelPaths.has(source.ref)) add(source)
+    // CAD 清单和后续登记/映射/状态引用进入单图来源摘要；无来源旧图不含这些命名空间。
+    if (CAD_SOURCE_NAMESPACE.test(source.ref)) {
+      add(source)
+    }
   }
   return [...sources.values()].sort((left, right) => left.ref.localeCompare(right.ref, 'en'))
 }

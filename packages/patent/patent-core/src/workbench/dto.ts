@@ -26,6 +26,7 @@ import type { WorkbenchDtoVersion } from './version.ts'
 /** 工作台能力项；不可用的能力必须带具体原因。 */
 export type WorkbenchCapabilityName =
   | 'read-only'
+  | 'cad-source-review-threads'
   | 'restricted-edit'
   | 'b3-reduced-copy-review'
   | 'b4-finished-document-review'

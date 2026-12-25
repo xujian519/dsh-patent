@@ -253,6 +253,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'patentWorkbench/readProjectCaseSummary': 'owner-only', // owner project case reading; not offered to share viewers
   'patentWorkbench/readCoverageMatrix': 'owner-only', // owner case-root coverage matrix; not offered to share viewers
   'patentWorkbench/readProjectCoverageMatrix': 'owner-only', // owner project coverage matrix; not offered to share viewers
+  'patentWorkbench/listCadSourceReviewThreads': 'owner-only', // owner CAD review evidence and projections; not offered to share viewers
+  'patentWorkbench/listProjectCadSourceReviewThreads': 'owner-only', // owner project CAD review evidence and projections; not offered to share viewers
   'patentWorkbench/readFigureMedia': 'owner-only', // owner case-root media; not offered to share viewers
   'patentWorkbench/readProjectFigureMedia': 'owner-only', // owner project figure media; not offered to share viewers
   'patentWorkbench/readFigureSnapshot': 'owner-only', // owner case-root snapshots; not offered to share viewers

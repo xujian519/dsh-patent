@@ -55,6 +55,7 @@ STROKE_WIDTH = float(PARAMS["strokeWidth"])
 THIN_STROKE_WIDTH = float(PARAMS.get("thinStrokeWidth", PARAMS["strokeWidth"]))
 EDGE_SAMPLES = int(PARAMS["edgeSamples"])
 DETECT_CYLINDERS = bool(PARAMS.get("detectCylinders", False))
+EDGE_POLICY = PARAMS.get("edgePolicy", None)
 CYLINDER_DETECTION_VERSION = 2
 CYLINDER_FULL_AREA_TOLERANCE = 1e-3
 CYLINDER_AXIS_VIEW_PARALLEL = 0.999
@@ -390,7 +391,7 @@ def terminal_fragment(anchor_x, anchor_y, unit_x, unit_y, callout_index):
     raise RuntimeError("未知端子样式：%s" % TERMINAL_STYLE)
 
 
-def callout_fragments(project_point, canvas_extent, part_rects, view_name):
+def callout_fragments(project_point, canvas_extent, part_rects, view_name, shapes=None, exploded=False):
     """
     把件号投影到画布并为每个标号选位置、画引线与数字（y-down 画布帧）。
 
@@ -420,11 +421,65 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
     min_x, max_x, min_y, max_y = canvas_extent
     placed = []
     for callout_index, callout in enumerate(CALLOUTS):
-        px, py, pz = callout["point3d"]
         owner = callout["model"]
         # 未声明归属时按单模型处理：目录批量已由工具层拒绝，走到这里必然是单模型。
         own_part = 0 if owner is None else owner
-        anchor_x, anchor_y = project_point(own_part, App.Vector(px, py, pz))
+        candidates = callout.get("anchorCandidates")
+        locked_visibility = None
+        if candidates is not None:
+            ordered = [
+                candidate for _, candidate in sorted(
+                    enumerate(candidates),
+                    key=lambda pair: (pair[1].get("priority", pair[0]), pair[0]),
+                )
+            ]
+            selected = None
+            fallback = None
+            unresolved_status = "occluded"
+            own_rect = part_rects[own_part] if 0 <= own_part < len(part_rects) else None
+            for candidate in ordered:
+                cpx, cpy, cpz = candidate["point3d"]
+                candidate_x, candidate_y = project_point(own_part, App.Vector(cpx, cpy, cpz))
+                if fallback is None:
+                    fallback = (cpx, cpy, cpz, candidate_x, candidate_y)
+                if own_rect is not None and not (
+                    own_rect[0] - ANCHOR_TOLERANCE <= candidate_x <= own_rect[2] + ANCHOR_TOLERANCE
+                    and own_rect[1] - ANCHOR_TOLERANCE <= candidate_y <= own_rect[3] + ANCHOR_TOLERANCE
+                ):
+                    unresolved_status = "not_assessed"
+                    continue
+                visibility = anchor_visibility(
+                    [cpx, cpy, cpz], own_part, shapes or [], view_name, exploded
+                )
+                if visibility == "visible":
+                    selected = (cpx, cpy, cpz, candidate_x, candidate_y)
+                    break
+                if visibility == "not_assessed":
+                    unresolved_status = "not_assessed"
+            if selected is None:
+                if fallback is None:
+                    continue
+                px, py, pz, anchor_x, anchor_y = fallback
+                anchors.append(
+                    {
+                        "numeral": callout["numeral"],
+                        "label": callout["label"],
+                        "callout": callout_index,
+                        "model": owner,
+                        "modelPath": None if owner is None else MODEL_PATHS[owner],
+                        "point3d": [px, py, pz],
+                        "point2d": [round(anchor_x, 4), round(anchor_y, 4)],
+                        "view": view_name,
+                        "visibility": unresolved_status,
+                        "_visibilityResolved": True,
+                    }
+                )
+                continue
+            px, py, pz, anchor_x, anchor_y = selected
+            locked_visibility = "visible"
+        else:
+            px, py, pz = callout["point3d"]
+            anchor_x, anchor_y = project_point(own_part, App.Vector(px, py, pz))
         # 首选方向：所属零件投影中心 → 锚点。锚点与零件中心重合（退化）时退回 +x。
         unit_x, unit_y = 1.0, 0.0
         own_rect = part_rects[own_part] if 0 <= own_part < len(part_rects) else None
@@ -480,7 +535,8 @@ def callout_fragments(project_point, canvas_extent, part_rects, view_name):
                 "point3d": [px, py, pz],
                 "point2d": [round(anchor_x, 4), round(anchor_y, 4)],
                 "view": view_name,
-                "visibility": "not_assessed",
+                "visibility": locked_visibility if locked_visibility is not None else "not_assessed",
+                **({"_visibilityResolved": True} if locked_visibility is not None else {}),
             }
         )
     return fragments, anchors, (min_x, max_x, min_y, max_y), warnings
@@ -767,6 +823,7 @@ PATH_TAGS = re.compile(r'<path\b[^>]*\bd\s*=\s*"([^"]*)"')
 PATH_OPEN_TAG = re.compile(r"<path\b")
 EDGE_OWNER_TOLERANCE = 0.5
 EDGE_OWNER_TIE_MM = 0.05
+EDGE_KIND_MATCH_TOLERANCE = 0.05
 RAY_START_OFFSET = 0.02
 RAY_MAX_DISTANCE = 1e5
 
@@ -802,6 +859,167 @@ def projected_part_segments(shape, view, center_x, center_y):
             second = points[index + 1]
             segments.append((first[0], first[1], second[0], second[1]))
     return segments
+
+
+def _edge_kind(edge, shape):
+    """按模型边几何归类：seam 为接缝，curve 为圆/样条/其他曲线，其余为直线轮廓。"""
+    try:
+        for face in shape.Faces:
+            try:
+                if any(candidate.isSame(edge) for candidate in face.Edges) and edge.isSeam(face):
+                    return "seam"
+            except Exception:
+                continue
+    except Exception:
+        pass
+    try:
+        if edge.Curve.TypeId != "Part::GeomLine":
+            return "curve"
+    except Exception:
+        pass
+    return "outline"
+
+
+def projected_part_edge_segments(shape, view, center_x, center_y):
+    """带模型边类别的投影采样段，用于给 HLR 片段路径标注实测类别。"""
+    segments = []
+    for edge in shape.Edges:
+        kind = _edge_kind(edge, shape)
+        points = []
+        try:
+            samples = edge.discretize(Number=EDGE_SAMPLES)
+        except Exception:
+            continue
+        for point in samples:
+            projected = view.projectPoint(point)
+            points.append((projected.x - center_x, -(projected.y - center_y)))
+        for index in range(len(points) - 1):
+            first = points[index]
+            second = points[index + 1]
+            segments.append((first[0], first[1], second[0], second[1], kind))
+    return segments
+
+
+def _path_midpoint_samples(d):
+    """解析 FreeCAD path 的直线/三次曲线并取段内采样点，避开共享顶点。"""
+    tokens = re.findall(r"[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", d)
+    samples = []
+    index = 0
+    command = None
+    current = (0.0, 0.0)
+    subpath_start = current
+    first_move_pair = False
+
+    def number(offset):
+        value = float(tokens[index + offset])
+        return value
+
+    def add_line(first, second):
+        if math.hypot(second[0] - first[0], second[1] - first[1]) > 1e-12:
+            samples.append(((first[0] + second[0]) / 2.0, (first[1] + second[1]) / 2.0))
+
+    while index < len(tokens):
+        token = tokens[index]
+        if token.isalpha():
+            command = token
+            first_move_pair = True
+            index += 1
+            if command in ("Z", "z"):
+                add_line(current, subpath_start)
+                current = subpath_start
+            continue
+        if command in ("M", "m"):
+            x = number(0)
+            y = number(1)
+            index += 2
+            target = (current[0] + x, current[1] + y) if command == "m" else (x, y)
+            if first_move_pair:
+                current = target
+                subpath_start = current
+                first_move_pair = False
+            else:
+                add_line(current, target)
+                current = target
+            continue
+        if command in ("L", "l"):
+            x = number(0)
+            y = number(1)
+            index += 2
+            target = (current[0] + x, current[1] + y) if command == "l" else (x, y)
+            add_line(current, target)
+            current = target
+            continue
+        if command in ("C", "c"):
+            control1 = (number(0), number(1))
+            control2 = (number(2), number(3))
+            end = (number(4), number(5))
+            index += 6
+            if command == "c":
+                control1 = (current[0] + control1[0], current[1] + control1[1])
+                control2 = (current[0] + control2[0], current[1] + control2[1])
+                end = (current[0] + end[0], current[1] + end[1])
+            for step in (0.25, 0.5, 0.75):
+                inverse = 1.0 - step
+                samples.append((
+                    inverse ** 3 * current[0]
+                    + 3 * inverse ** 2 * step * control1[0]
+                    + 3 * inverse * step ** 2 * control2[0]
+                    + step ** 3 * end[0],
+                    inverse ** 3 * current[1]
+                    + 3 * inverse ** 2 * step * control1[1]
+                    + 3 * inverse * step ** 2 * control2[1]
+                    + step ** 3 * end[1],
+                ))
+            current = end
+            continue
+        return []
+    if len(samples) <= 12 or not samples:
+        return samples
+    return [samples[int(index * (len(samples) - 1) / 11)] for index in range(12)]
+
+
+def _classify_path_edge(d, segments):
+    """按路径内部采样点投票；接缝只有在没有技术边命中时才作为类别。"""
+    votes = {"outline": 0, "curve": 0, "seam": 0}
+    for px, py in _path_midpoint_samples(d):
+        best_kind = None
+        best_distance = float("inf")
+        for ax, ay, bx, by, kind in segments:
+            distance = point_segment_distance(px, py, (ax, ay, bx, by))
+            if distance < best_distance or (
+                best_kind == "seam" and kind != "seam" and distance <= best_distance + 1e-9
+            ):
+                best_distance = distance
+                best_kind = kind
+        if best_kind is not None and best_distance <= EDGE_KIND_MATCH_TOLERANCE:
+            votes[best_kind] += 1
+    technical_votes = votes["outline"] + votes["curve"]
+    if votes["seam"] > 0 and technical_votes == 0:
+        return "seam"
+    if votes["curve"] > votes["outline"]:
+        return "curve"
+    return "outline"
+
+
+def annotate_edge_kinds(fragment, shapes, view, center):
+    """给每个 path 写入模型边类别；只在显式轮廓策略开启时调用。"""
+    segments_by_part = [
+        projected_part_edge_segments(shape, view, center[0], center[1]) for shape in shapes
+    ]
+    segments = [segment for part_segments in segments_by_part for segment in part_segments]
+    path_pattern = re.compile(r"<path\b[^>]*?/>")
+
+    def replace(match):
+        tag = match.group(0)
+        if "data-dsh-edge-kind=" in tag:
+            return tag
+        d_match = re.search(r'\bd\s*=\s*"([^"]*)"', tag)
+        if d_match is None:
+            return tag
+        best_kind = _classify_path_edge(d_match.group(1), segments)
+        return re.sub(r"\s*/>$", ' data-dsh-edge-kind="%s"/>' % best_kind, tag)
+
+    return path_pattern.sub(replace, fragment)
 
 
 def attribute_path_owners(fragment, shapes, view, center):
@@ -921,6 +1139,8 @@ def anchor_visibility(point3d, owner_index, shapes, view_name, exploded):
 def apply_anchor_visibility(anchors, shapes, view_name, exploded):
     """把脚本算出的逐视图可见性写回锚点，供渲染器与 PDIR-G 消费。"""
     for anchor in anchors:
+        if anchor.pop("_visibilityResolved", False):
+            continue
         owner = anchor["model"]
         owner_index = 0 if owner is None else owner
         anchor["visibility"] = anchor_visibility(
@@ -985,9 +1205,14 @@ def build_exploded_view_svg(doc, page, shape_objs, shapes, view_name, index):
         return projected.x - c_x + dx, -(projected.y - c_y) + dy
 
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
-        project_point, (min_x, max_x, min_y, max_y), rects, view_name
+        project_point, (min_x, max_x, min_y, max_y), rects, view_name, shapes, True
     )
     apply_anchor_visibility(anchors, shapes, view_name, True)
+    if EDGE_POLICY is not None:
+        for part_index, fragment in enumerate(fragments):
+            fragments[part_index] = annotate_edge_kinds(
+                fragment, [shapes[part_index]], views[part_index], centers[part_index]
+            )
     path_owners = []
     for part_index, fragment in enumerate(fragments):
         path_owners.extend([part_index] * len(PATH_OPEN_TAG.findall(fragment)))
@@ -1450,10 +1675,12 @@ def build_view_svg(view, shapes, view_name):
             cylinder_warnings.append("圆柱识别失败：%s" % exc)
     canvas_extent = (bbox[0] - c_x, bbox[1] - c_x, -(bbox[3] - c_y), -(bbox[2] - c_y))
     callout_svg, anchors, extent, callout_warnings = callout_fragments(
-        project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name
+        project_point, canvas_extent, part_rects_in_canvas(part_bounds, center), view_name, shapes, False
     )
     apply_anchor_visibility(anchors, shapes, view_name, False)
     path_owners = attribute_path_owners(fragment, shapes, view, center)
+    if EDGE_POLICY is not None:
+        fragment = annotate_edge_kinds(fragment, shapes, view, center)
     marker_svg, marker_extent = detail_marking_fragments(view, center, view_name)
     if marker_extent is not None:
         extent = (

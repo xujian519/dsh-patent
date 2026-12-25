@@ -23,6 +23,7 @@ const WEB_HOST_PATCH = join(REPO_ROOT, 'packages/bundle/web-app/cordis.patch.yml
 
 const CAPABILITY_ORDER = [
   'read-only',
+  'cad-source-review-threads',
   'restricted-edit',
   'b3-reduced-copy-review',
   'b4-finished-document-review',
@@ -86,7 +87,7 @@ describe('workbench capability contract', () => {
     const readOnly = capabilitiesFor(false)
     expect(readOnly.map(capability => capability.name)).toEqual([...CAPABILITY_ORDER])
     for (const capability of readOnly) {
-      if (capability.name === 'read-only') {
+      if (capability.name === 'read-only' || capability.name === 'cad-source-review-threads') {
         expect(capability.available).toBe(true)
         expect(capability.reason).toBeUndefined()
       } else {
@@ -95,17 +96,17 @@ describe('workbench capability contract', () => {
       }
     }
     expect(readOnly.filter(capability => capability.available).map(capability => capability.name))
-      .toEqual(['read-only'])
-    expect(limitationsFor(readOnly)).toHaveLength(CAPABILITY_ORDER.length - 1)
+      .toEqual(['read-only', 'cad-source-review-threads'])
+    expect(limitationsFor(readOnly)).toHaveLength(CAPABILITY_ORDER.length - 2)
 
     const editable = capabilitiesFor(true)
     expect(editable.filter(capability => capability.available).map(capability => capability.name))
-      .toEqual(['read-only', 'restricted-edit'])
+      .toEqual(['read-only', 'cad-source-review-threads', 'restricted-edit'])
     expect(editable.find(capability => capability.name === 'electronic-delivery')?.available).toBe(false)
     expect(editable.find(capability => capability.name === 'native-xml-delivery')?.available).toBe(false)
     expect(editable.find(capability => capability.name === 'mechanical-structure')?.available).toBe(false)
     expect(editable.find(capability => capability.name === 'mechanical-assembly')?.available).toBe(false)
-    expect(limitationsFor(editable)).toHaveLength(CAPABILITY_ORDER.length - 2)
+    expect(limitationsFor(editable)).toHaveLength(CAPABILITY_ORDER.length - 3)
   })
 
   it('reads the three baseline cases to their expected endpoints with read-only capabilities', async () => {
@@ -119,7 +120,7 @@ describe('workbench capability contract', () => {
     for (const summary of summaries) {
       expect(summary.capabilities).toEqual(capabilitiesFor(false))
       expect(summary.capabilities.filter(capability => capability.available).map(capability => capability.name))
-        .toEqual(['read-only'])
+        .toEqual(['read-only', 'cad-source-review-threads'])
     }
 
     const utility = summaries.find(summary => summary.caseId === 'utility-model-shell-spring')
@@ -129,13 +130,13 @@ describe('workbench capability contract', () => {
     })
     const utilitySnapshot = await reader.readFigureSnapshot('utility-model-shell-spring', 'fig-1')
     expect(utilitySnapshot.capabilities.filter(capability => capability.available).map(capability => capability.name))
-      .toEqual(['read-only'])
+      .toEqual(['read-only', 'cad-source-review-threads'])
     expect(utilitySnapshot.checks.annotationCheck.status).toBe('passed')
 
     const flowchart = await reader.readFigureSnapshot('invention-method-flowchart', 'fig-1')
     expect(flowchart.pdir.semantic.figures[0]?.typeId).toBe('software.flow')
     expect(flowchart.capabilities.filter(capability => capability.available).map(capability => capability.name))
-      .toEqual(['read-only'])
+      .toEqual(['read-only', 'cad-source-review-threads'])
 
     const figureless = summaries.find(summary => summary.caseId === 'invention-figureless')
     expect(figureless).toMatchObject({ figureNumbers: [], currentVersions: [] })
@@ -213,7 +214,7 @@ describe('workbench capability contract', () => {
       const readOnlyService = readOnlyCtx.get('patentWorkbench') as PatentWorkbenchService
       const summary = await readOnlyService.readCaseSummary('utility-model-shell-spring', new AbortController().signal)
       expect(summary.capabilities.filter(capability => capability.available).map(capability => capability.name))
-        .toEqual(['read-only'])
+        .toEqual(['read-only', 'cad-source-review-threads'])
     } finally {
       await readOnlyCtx.fiber.dispose()
     }
@@ -230,7 +231,7 @@ describe('workbench capability contract', () => {
       const signal = new AbortController().signal
       const summary = await editableService.readCaseSummary('utility-model-shell-spring', signal)
       expect(summary.capabilities.filter(capability => capability.available).map(capability => capability.name))
-        .toEqual(['read-only', 'restricted-edit'])
+        .toEqual(['read-only', 'cad-source-review-threads', 'restricted-edit'])
       const snapshot = await editableService.readFigureSnapshot('utility-model-shell-spring', 'fig-1', signal)
       expect(JSON.stringify(summary)).not.toContain(FIXTURE_APPROVAL_KEY)
       expect(JSON.stringify(snapshot)).not.toContain(FIXTURE_APPROVAL_KEY)

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type {
   CaseId,
@@ -10,6 +11,7 @@ import type {
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
 import {
+  assertDrawingArtifact,
   environmentDigest,
   FigureArtifactError,
   recomputeDrawingArtifactDigest,
@@ -24,7 +26,13 @@ import {
   serializeDrawingArtifactV2,
 } from '../src/figure/artifact.ts'
 import type { DrawingArtifactV2BuildInput } from '../src/figure/artifact.ts'
-import { caseSourceDigest, compilePdir, PdirCompileError } from '../src/figure/pdir/index.ts'
+import {
+  caseSemanticDigest,
+  caseSourceDigest,
+  compilePdir,
+  figureSourceDigest,
+  PdirCompileError,
+} from '../src/figure/pdir/index.ts'
 
 /** M1-7：v2 影子 artifact 的构造、三份摘要与完整 artifactRef。 */
 
@@ -312,6 +320,47 @@ describe('v2 校验', () => {
     expect(() => {
       assertDrawingArtifactV2({ ...value, digests: { ...value.digests, artifactDigest: hex('9') } })
     }).toThrow(/artifactDigest/)
+  })
+
+  it('keeps retained v1 typeRef artifacts valid and rejects payload or typeRef tampering', () => {
+    for (const typeId of ['mechanical.structure', 'mechanical.assembly', 'mechanical.section']) {
+      const fixture = JSON.parse(readFileSync(
+        new URL(`./fixtures/type-ref-v1/${typeId}.json`, import.meta.url),
+        'utf8',
+      )) as DrawingArtifact
+      expect(fixture.typeRef).toMatchObject({ id: typeId, version: 1, registryVersion: 2 })
+      expect(() => { assertDrawingArtifact(fixture) }).not.toThrow()
+      expect(() => { assertDrawingArtifactV2(fixture) }).not.toThrow()
+      const payloadTampered = structuredClone(fixture)
+      const figure = payloadTampered.pdir.figures[0]!
+      Reflect.set(figure, 'payload', { ...figure.payload, version: 999 })
+      expect(() => { assertDrawingArtifact(payloadTampered) }).toThrow(FigureArtifactError)
+      expect(() => { assertDrawingArtifactV2(payloadTampered) }).toThrow(FigureArtifactError)
+      expect(() => {
+        assertDrawingArtifactV2({ ...fixture, typeRef: { ...fixture.typeRef, digest: hex('9') } })
+      }).toThrow(FigureArtifactError)
+      expect(() => {
+        assertDrawingArtifactV2({ ...fixture, typeRef: { ...fixture.typeRef, version: 9 } })
+      }).toThrow(FigureArtifactError)
+    }
+  })
+
+  it('rejects a self-consistent v1 artifact whose payload only satisfies the current schema', () => {
+    const fixture = JSON.parse(readFileSync(
+      new URL('./fixtures/type-ref-v1/mechanical.section.json', import.meta.url),
+      'utf8',
+    )) as DrawingArtifact
+    const forged = structuredClone(fixture)
+    const figure = forged.pdir.figures[0]!
+    if (!('cross_section' in figure.payload)) throw new Error('section fixture missing payload')
+    Reflect.set(figure.payload.cross_section.parts[0]!, 'hatch', 'solid')
+    Reflect.set(forged.digests, 'caseSourceDigest', caseSourceDigest(forged.pdir))
+    Reflect.set(forged.digests, 'caseSemanticDigest', caseSemanticDigest(forged.pdir))
+    Reflect.set(forged.digests, 'figureSourceDigest', figureSourceDigest(forged.pdir, figure))
+    Reflect.set(forged.digests, 'artifactDigest', recomputeDrawingArtifactDigest(forged))
+    expect(() => { assertDrawingArtifact(forged) }).not.toThrow()
+    expect(() => { assertDrawingArtifactV2(forged) }).toThrow(FigureArtifactError)
+    expect(() => { assertDrawingArtifactV2(forged) }).toThrow(/v1.*schema|schema.*v1/u)
   })
 
   it('rejects malformed hashes at construction and validation', () => {

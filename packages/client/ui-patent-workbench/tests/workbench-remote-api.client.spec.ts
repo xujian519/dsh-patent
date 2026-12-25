@@ -64,9 +64,9 @@ function makeSuccessRemote(): {
     readSpecificationParagraph: vi.fn((_caseId: string, paragraphRef: string, _signal?: AbortSignal) =>
       ok(paragraphResult(paragraphRef))),
     applyAnnotationPatch: vi.fn((_request: AnnotationPatchRequest, _signal?: AbortSignal) =>
-      ok<AnnotationPatchResult>({ version: 1, requestId: 'patch', status: 'awaiting-approval' })),
+      ok<AnnotationPatchResult>({ version: 2, requestId: 'patch', status: 'awaiting-approval' })),
     approveRevision: vi.fn((_request: RevisionApprovalRequest, _signal?: AbortSignal) =>
-      ok<AnnotationPatchResult>({ version: 1, requestId: 'approve', status: 'applied' })),
+      ok<AnnotationPatchResult>({ version: 2, requestId: 'approve', status: 'applied' })),
     readProjectCaseSummary: vi.fn((_ref: ProjectRef, _signal?: AbortSignal) =>
       ok({ ...summary, projectId: project.projectId })),
     listProjectFigureVersions: vi.fn((_ref: ProjectRef, _figureId: string, _signal?: AbortSignal) =>
@@ -92,7 +92,7 @@ function makeSuccessRemote(): {
     applyProjectAnnotationPatch: vi.fn((
       _request: ProjectAnnotationPatchRequest, _signal?: AbortSignal,
     ) => ok<ProjectAnnotationPatchResult>({
-      version: 1,
+      version: 2,
       requestId: 'project-patch',
       projectId: project.projectId,
       status: 'awaiting-approval',
@@ -100,7 +100,7 @@ function makeSuccessRemote(): {
     approveProjectRevision: vi.fn((
       _request: ProjectRevisionApprovalRequest, _signal?: AbortSignal,
     ) => ok<ProjectAnnotationPatchResult>({
-      version: 1,
+      version: 2,
       requestId: 'project-approve',
       projectId: project.projectId,
       status: 'applied',

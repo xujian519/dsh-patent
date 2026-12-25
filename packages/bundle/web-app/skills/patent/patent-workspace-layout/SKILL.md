@@ -16,7 +16,7 @@ description: 专利案卷目录内的文档组织：可配置工作根目录下�
 - `02-对比文件/`：精选对比文件 D1/D2/…，命名规范 `D1_<公开号>.pdf`。
 - `03-分析/`：交底书理解、新颖性/创造性/侵权/无效分析报告。
 - `04-撰写/`：权利要求书、说明书、摘要（.md 起草 → render_patent_document 出 html/pdf）。
-- `04-撰写/cad-models/`：三维建模源与导出模型：外部 dsh-cad-studio 的建模源副本（`*.json`）与经 `cad_studio_export` 导出的 STEP/BREP；`generate_structure_figure` 的 `model_path` / `model_paths` 与正式结构线稿从这个目录取模型。
+- `04-撰写/cad-models/`：三维建模源与导出模型：外部 dsh-cad-studio 的建模源副本（`*.json`）与经 `cad_studio_export` 导出的 STEP/BREP；`generate_structure_figure` 的 `model_path` / `model_paths` 与正式结构线稿从这个目录取模型。；正式结构/装配证据链可在宿主工具内依次调用 `import_cad_source` → `register_cad_component` → `save_cad_binding_table` → `resolve_cad_mapping` 取得不可变来源、登记与解析快照，再走 `build_pdir_figure_artifact` 的 `prepare`/审批/`build`；`generate_structure_figure` 只报告来源完整性，不强制开启 `cadSourceGate`，也不破坏旧人工 `model_path` 流程
 - `05-答复/`：审查意见通知书、答复意见。
 - `99-知识库/`：项目级沉淀：判例摘录、法条速查、检索技巧（随作业积累）。
 - `_case-registry.md`：案子清单：案号、状态、阶段产物索引。

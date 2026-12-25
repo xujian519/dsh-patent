@@ -344,6 +344,10 @@
                   # host FreeCAD 1.1+ discoverable as freecadcmd (auto-probe covers the
                   # standard install paths).
                   structureFigureEnabled: true
+                  # 人工 CAD 来源导入、部件登记、绑定表与独立映射解析在随包专利
+                  # 流程中可用；未安装 CAD 提供方桥接时，解析工具明确报 setup_required，
+                  # 不影响旧 model_path 出图。
+                  cadSourcesEnabled: true
                   # A cross-section must carry its cutting-plane marks: GB/T 4458.6 only
                   # waives them when the cutting plane coincides with a plane of symmetry
                   # and the view sits in its standard position, and a delivered section

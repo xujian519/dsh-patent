@@ -12,14 +12,19 @@ import {
   type ValidationBody,
 } from '@deepseek-ai/dsh-patent-case'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import { sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import {
   ARTIFACT_NAMES,
   ArtifactError,
   artifactRef,
+  CadResourceError,
+  cadResourceRef,
   parseArtifactRef,
+  parseCadResourceRef,
   type ArtifactMeta,
   type ArtifactName,
   type ArtifactWrite,
+  type CadResourceName,
   type LoadedArtifact,
   type ScopedArtifactStore,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
@@ -35,6 +40,7 @@ import {
 import type {
   CandidateRegistration,
   CandidateValidationRequirement,
+  CaseToolScope,
   CaseToolProducer,
   CaseValidationRecord,
   CaseValidationWrite,
@@ -44,6 +50,92 @@ import { readBoundCaseRevision } from './revision-binding.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
+const fatalDecoder = new TextDecoder('utf-8', { fatal: true })
+
+/** 受管 CAD JSON 资源的不可变对象引用。 */
+export type ManagedCadResourceWrite = {
+  readonly name: CadResourceName
+  readonly ref: string
+  readonly digest: string
+  /** 需要由候选提交显式引用的受管对象摘要。 */
+  readonly objectDigest: Digest
+  readonly byteLength: number
+}
+
+/**
+ * 把 CAD JSON 资源写入当前受管操作的对象存储。
+ *
+ * 此函数不写旧 run 制品索引；调用方须把返回的 `objectDigest` 交给
+ * {@link registerManagedCadResources} 或等价候选提交，否则对象不会成为可见修订。
+ * @param scope - 当前受管操作提供的对象写入端口。
+ * @param name - 白名单 CAD 资源名。
+ * @param text - UTF-8 JSON 正文。
+ * @returns 资源引用、完整摘要和受管对象摘要。
+ * @throws CadResourceError 名称非法、正文为空或对象存储返回的摘要不符时。
+ */
+export async function putManagedCadResource(
+  scope: Pick<CaseToolScope, 'putObject'>,
+  name: CadResourceName,
+  text: string,
+): Promise<ManagedCadResourceWrite> {
+  const ref = cadResourceRef(name, text)
+  const { digest } = parseCadResourceRef(ref)
+  const bytes = encoder.encode(text)
+  const written = await scope.putObject(bytes)
+  const expected = `sha256:${digest}` as Digest
+  if (written.digest !== expected || written.byteLength !== bytes.byteLength) {
+    throw new CadResourceError('CAD_RESOURCE_DIGEST_MISMATCH', `受管 CAD 资源 ${ref} 的写入回执与正文摘要不符`)
+  }
+  return { name, ref, digest, objectDigest: written.digest, byteLength: written.byteLength }
+}
+
+/**
+ * 按显式引用读取受管 CAD JSON 资源并验证 UTF-8 与完整摘要。
+ * @param scope - 当前受管操作提供的对象读取端口。
+ * @param ref - 先前写入的 CAD 资源引用。
+ * @returns 资源名、正文与对象摘要。
+ * @throws CadResourceError 引用非法、对象缺失、UTF-8 或摘要不符时。
+ */
+export async function readManagedCadResource(
+  scope: Pick<CaseToolScope, 'readObject'>,
+  ref: string,
+): Promise<{ readonly name: CadResourceName; readonly text: string; readonly objectDigest: Digest }> {
+  const { name, digest } = parseCadResourceRef(ref)
+  const objectDigest = `sha256:${digest}` as Digest
+  const object = await scope.readObject(objectDigest)
+  if (object.digest !== objectDigest) {
+    throw new CadResourceError('CAD_RESOURCE_DIGEST_MISMATCH', `受管 CAD 资源 ${ref} 返回了错误的对象摘要`)
+  }
+  let text: string
+  try {
+    text = fatalDecoder.decode(object.bytes)
+  } catch {
+    throw new CadResourceError('CAD_RESOURCE_INVALID_TEXT', `受管 CAD 资源 ${ref} 不是合法 UTF-8 JSON 文本`)
+  }
+  if (text.trim().length === 0) throw new CadResourceError('CAD_RESOURCE_EMPTY', `受管 CAD 资源 ${ref} 正文为空`)
+  if (sha256Hex(text) !== digest) {
+    throw new CadResourceError('CAD_RESOURCE_DIGEST_MISMATCH', `受管 CAD 资源 ${ref} 的正文摘要与引用不符`)
+  }
+  return { name, text, objectDigest }
+}
+
+/**
+ * 把一次操作写入的 CAD 资源对象纳入同一个不可变候选。
+ * @param scope - 当前受管操作的候选注册端口。
+ * @param writes - 已通过受管对象写入返回的资源记录。
+ * @returns 候选注册结果。
+ * @throws CadResourceError 没有给出任何资源对象时。
+ */
+export function registerManagedCadResources(
+  scope: Pick<CaseToolScope, 'registerCandidate'>,
+  writes: readonly ManagedCadResourceWrite[],
+): Promise<CandidateRegistration> {
+  const artifactDigests = [...new Set(writes.map(write => write.objectDigest))]
+  if (artifactDigests.length === 0) {
+    return Promise.reject(new CadResourceError('CAD_RESOURCE_EMPTY', '至少需要一个 CAD 资源对象才能注册候选'))
+  }
+  return scope.registerCandidate({ artifactDigests })
+}
 
 interface PreparedArtifact {
   readonly name: ArtifactName

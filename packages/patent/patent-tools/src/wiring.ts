@@ -84,6 +84,11 @@ import type { SectionSourcePorts } from './figure/section-source.ts'
 import { createAddPatentFigureReferencesTool } from './tool/add-patent-figure-references.ts'
 import { createVerifyPatentFigureTool } from './tool/verify-patent-figure.ts'
 import { createPreviewPatentFigureTool } from './tool/preview-patent-figure.ts'
+import { createImportCadSourceTool } from './tool/import-cad-source.ts'
+import { createRegisterCadComponentTool } from './tool/register-cad-component.ts'
+import { createSaveCadBindingTableTool } from './tool/save-cad-binding-table.ts'
+import { createResolveCadMappingTool } from './tool/resolve-cad-mapping.ts'
+import { createPatentCadSourceFacade, type PatentCadSources } from './figure/cad-source-service.ts'
 import { createRecordFigureReviewTool } from './tool/record-figure-review.ts'
 import { createFigureCapabilityProviders } from './figure/capabilities.ts'
 import { createAssemblePatentFiguresTool } from './tool/assemble-patent-figures.ts'
@@ -764,7 +769,25 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
  * registration order is unchanged.
  * @param wiring - services and paths resolved by {@link registerPatentTools}.
  */
-function registerFigureTools(wiring: PatentToolWiring): void {
+function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentCadSources): void {
+  if (wiring.config.cadSourcesEnabled === true) {
+    wiring.ctx.tools.register(createImportCadSourceTool(
+      wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot },
+    ))
+    wiring.ctx.tools.register(createRegisterCadComponentTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+    }))
+    wiring.ctx.tools.register(createSaveCadBindingTableTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+    }))
+    wiring.ctx.tools.register(createResolveCadMappingTool({
+      resolveCwd: toolCwdResolver(wiring.ctx),
+      ...(wiring.workspaceRoot === undefined ? {} : { workspaceRoot: wiring.workspaceRoot }),
+      getFacade: () => cadSourceFacade,
+    }))
+  }
   wiring.ctx.tools.register(createAnalyzePatentFigureTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     get imageModel() { return buildFigureModelPort(wiring.ctx, wiring.config) },
@@ -1002,6 +1025,7 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     fontFiles: resolveFigureFontFiles(wiring.config.figureFontFiles),
     approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
     deployment: figureDeploymentCapability(wiring),
+    subprocess: subprocessOf,
     renderLayout: renderVizLayout,
     renderStructure: structureRender,
     mechanicalStructureEnabled: wiring.config.mechanicalStructureEnabled === true,
@@ -1022,6 +1046,8 @@ function registerFigureTools(wiring: PatentToolWiring): void {
     allowCasePath: wiring.config.allowCasePath === true,
     ...defined('issuer', wiring.config.figureApprovalIssuer),
     ...defined('approvalKey', wiring.config.figureApprovalKey),
+    ...defined('waiverIssuer', wiring.config.figureWaiverApprovalIssuer),
+    ...defined('waiverApprovalKey', wiring.config.figureWaiverApprovalKey),
     approval: () => wiring.ctx.get('approval'),
     resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
       action: 'figure.review',
@@ -1219,13 +1245,17 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   }
   registerKnowledgeTools(wiring)
   registerWorkflowTools(wiring)
-  registerFigureTools(wiring)
+  const cadSourceFacade = config.cadSourcesEnabled === true ? createPatentCadSourceFacade() : undefined
+  registerFigureTools(wiring, cadSourceFacade)
   registerFilingTools(wiring)
   const providerOptions = figureCapabilityProviderOptions(config)
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
     ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
+  }
+  if (cadSourceFacade !== undefined) {
+    ctx.effect(() => ctx.provide('patentCadSources', cadSourceFacade), 'patent-tools: CAD source facade')
   }
   ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))

@@ -8,7 +8,7 @@
  */
 
 /** Version of the artifact subpath API; bump when its exported names or semantics change. */
-export const ARTIFACT_API_VERSION = 8
+export const ARTIFACT_API_VERSION = 9
 
 export {
   ARTIFACT_NAMES,
@@ -34,6 +34,22 @@ export type {
   LoadedArtifact,
   ScopedArtifactStore,
 } from './store.ts'
+export {
+  CAD_RESOURCE_MEDIA_TYPE,
+  CAD_RESOURCE_NAMES,
+  CadResourceError,
+  cadResourceRef,
+  listCadResources,
+  parseCadResourceRef,
+  putCadResource,
+  readCadResource,
+} from './cad-resources.ts'
+export type {
+  CadResourceErrorCode,
+  CadResourceMeta,
+  CadResourceName,
+  LoadedCadResource,
+} from './cad-resources.ts'
 export {
   backfillArtifacts,
   collectStageArtifacts,

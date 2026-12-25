@@ -31,8 +31,16 @@ import {
   DEFAULT_STRUCTURE_VIEWS,
   structureDetailSvgFilename,
   structureSvgFilename,
+  type StructureAnchorCandidate,
   type StructureViewName,
 } from './freecad-structure-script.ts'
+import {
+  applyStructureEdgePolicy,
+  normalizeStructureEdgePolicy,
+  type StructureEdgeKind,
+  type StructureEdgePolicy,
+  type StructureNonTechnicalEdgeKind,
+} from './structure-edge-policy.ts'
 import { assertFigureLayout } from './solver/validate.ts'
 import type {
   StructureRenderPort,
@@ -91,6 +99,8 @@ export type FreeCadProjectionSolveInput = {
   readonly figure: PdirFigure
   /** 模型文件绝对路径，顺序与载荷 `modelPaths` 一致。 */
   readonly resolvedModelPaths: readonly string[]
+  /** 仅来源绑定解析路径传入的逐 callout 候选；缺省保持旧锚点行为。 */
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
   /** FreeCAD 中间产物目录（由调用方创建/清理）。 */
   readonly outputDir: string
   /** 解析后的体例；端子/引线使用其线宽。 */
@@ -99,13 +109,25 @@ export type FreeCadProjectionSolveInput = {
   readonly render: StructureRenderPort
   /** 调用方取消信号。 */
   readonly signal?: AbortSignal
+  /** 可选轮廓策略；缺省不标注边类别并保持原始 SVG 字节。 */
+  readonly edgePolicy?: StructureEdgePolicy
 }
 
-/** 正式求解结果。 */
+/** 单视图原投影与处理后 SVG，以及按类别统计的删除结果。 */
+export type StructureProjectionSvg = {
+  readonly viewName: string
+  readonly originalText: string
+  readonly processedText: string
+  readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
+}
+
+/** FreeCAD 投影求解生成的 PDIR-G、告警、来源清单与可选轮廓处理证据。 */
 export type FreeCadProjectionSolveResult = {
   readonly geometry: PdirGeometry
   readonly warnings: readonly string[]
   readonly manifest: FreeCadStructureManifest
+  /** 仅在显式轮廓策略下记录；保留原投影与处理后 SVG 供 CAS 存档。 */
+  readonly projectionSvgs?: readonly StructureProjectionSvg[]
 }
 
 /** 投影图型 id 联合。 */
@@ -121,6 +143,7 @@ type ViewPlacement = {
 type ParsedPrimitive = {
   readonly kind: 'path' | 'line' | 'circle' | 'polyline' | 'text'
   readonly roleAttr?: string
+  readonly edgeKind?: StructureEdgeKind
   readonly callout?: number
   readonly detail?: number
   readonly strokeWidth?: number
@@ -536,6 +559,15 @@ function parseViewSvg(
     const ownStroke = attributes.get('stroke-width')
     const strokeWidth = ownStroke === undefined ? context.strokeWidth : Number(ownStroke)
     const roleAttr = attributes.get('data-dsh-role')
+    const edgeKindRaw = attributes.get('data-dsh-edge-kind')
+    let edgeKind: StructureEdgeKind | undefined
+    if (edgeKindRaw !== undefined) {
+      if (edgeKindRaw === 'outline' || edgeKindRaw === 'curve' || edgeKindRaw === 'seam') {
+        edgeKind = edgeKindRaw
+      } else {
+        throw new FigureSolverError('render-failed', `FreeCAD SVG 含未知 data-dsh-edge-kind：${edgeKindRaw}`)
+      }
+    }
     const calloutRaw = attributes.get('data-dsh-callout')
     const detailRaw = attributes.get('data-dsh-detail')
     const callout = calloutRaw === undefined ? undefined : Number(calloutRaw)
@@ -555,25 +587,26 @@ function parseViewSvg(
       tokenIndex = nextIndex
       continue
     }
+    const geometryAttributes = {
+      ...(roleAttr === undefined ? {} : { roleAttr }),
+      ...(edgeKind === undefined ? {} : { edgeKind }),
+      ...(callout === undefined ? {} : { callout }),
+      ...(detail === undefined ? {} : { detail }),
+      ...(strokeWidth === undefined || !Number.isFinite(strokeWidth) ? {} : { strokeWidth }),
+    }
     if (tag === 'path') {
       const d = attributes.get('d')
       if (d === undefined) throw new FigureSolverError('render-failed', 'FreeCAD SVG 的 <path> 缺少 d')
       const translated = translateSvgPathData(d, context.dx, context.dy)
       primitives.push({
         kind: 'path',
-        ...(roleAttr === undefined ? {} : { roleAttr }),
-        ...(callout === undefined ? {} : { callout }),
-        ...(detail === undefined ? {} : { detail }),
-        ...(strokeWidth === undefined || !Number.isFinite(strokeWidth) ? {} : { strokeWidth }),
+        ...geometryAttributes,
         shape: { kind: 'path', d: translated },
       })
     } else if (tag === 'line') {
       primitives.push({
         kind: 'line',
-        ...(roleAttr === undefined ? {} : { roleAttr }),
-        ...(callout === undefined ? {} : { callout }),
-        ...(detail === undefined ? {} : { detail }),
-        ...(strokeWidth === undefined || !Number.isFinite(strokeWidth) ? {} : { strokeWidth }),
+        ...geometryAttributes,
         shape: {
           kind: 'line',
           from: {
@@ -589,10 +622,7 @@ function parseViewSvg(
     } else if (tag === 'circle') {
       primitives.push({
         kind: 'circle',
-        ...(roleAttr === undefined ? {} : { roleAttr }),
-        ...(callout === undefined ? {} : { callout }),
-        ...(detail === undefined ? {} : { detail }),
-        ...(strokeWidth === undefined || !Number.isFinite(strokeWidth) ? {} : { strokeWidth }),
+        ...geometryAttributes,
         shape: {
           kind: 'circle',
           center: {
@@ -607,10 +637,7 @@ function parseViewSvg(
       if (rawPoints === undefined) throw new FigureSolverError('render-failed', `FreeCAD SVG 的 <${tag}> 缺少 points`)
       primitives.push({
         kind: 'polyline',
-        ...(roleAttr === undefined ? {} : { roleAttr }),
-        ...(callout === undefined ? {} : { callout }),
-        ...(detail === undefined ? {} : { detail }),
-        ...(strokeWidth === undefined || !Number.isFinite(strokeWidth) ? {} : { strokeWidth }),
+        ...geometryAttributes,
         shape: {
           kind: 'polyline',
           points: parsePoints(rawPoints, context.dx, context.dy),
@@ -681,7 +708,18 @@ export async function solveFreeCadProjection(
   if (figure.typeId !== 'mechanical.structure' && figure.typeId !== 'mechanical.assembly') {
     throw new FigureSolverError('layout-invalid', `图 ${figure.id} 的图型 ${figure.typeId} 不是结构/装配投影`)
   }
+  let edgePolicy: StructureEdgePolicy | undefined
+  try {
+    const normalized = input.edgePolicy === undefined ? undefined : normalizeStructureEdgePolicy(input.edgePolicy)
+    edgePolicy = normalized?.dropEdgeKinds === undefined ? undefined : normalized
+  } catch (error) {
+    throw new FigureSolverError('layout-invalid', `结构线稿轮廓策略无效：${errorMessage(error)}`)
+  }
   const payload = readProjectionPayload(figure)
+  if (input.anchorCandidatesByCallout !== undefined
+    && input.anchorCandidatesByCallout.length !== payload.callouts.length) {
+    throw new FigureSolverError('layout-invalid', '逐 callout 候选数量与投影件号数量不一致')
+  }
   if (payload.modelPaths.length !== input.resolvedModelPaths.length) {
     throw new FigureSolverError(
       'layout-invalid',
@@ -764,6 +802,10 @@ export async function solveFreeCadProjection(
       reference: detail.reference ?? '',
     })),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.anchorCandidatesByCallout === undefined
+      ? {}
+      : { anchorCandidatesByCallout: input.anchorCandidatesByCallout }),
+    ...(edgePolicy === undefined ? {} : { edgePolicy }),
   }
   let outcome
   try {
@@ -822,6 +864,7 @@ export async function solveFreeCadProjection(
   const layout = layoutViews(manifest.views)
   const elements: Geometry[] = []
   const warnings: string[] = []
+  const projectionSvgs: StructureProjectionSvg[] = []
   for (const warning of manifest.modelWarnings ?? []) {
     warnings.push(`图${String(figure.number)} 模型：${warning}`)
   }
@@ -854,9 +897,28 @@ export async function solveFreeCadProjection(
     for (const warning of manifestView.warnings ?? []) {
       warnings.push(`图${String(figure.number)} ${manifestView.name}：${warning}`)
     }
-    const svgText = await readFile(svgPath, 'utf8').catch((error: unknown) => {
+    const rawSvgText = await readFile(svgPath, 'utf8').catch((error: unknown) => {
       throw new FigureSolverError('render-failed', `FreeCAD 视图 SVG 不可读（${svgPath}）：${errorMessage(error)}`)
     })
+    let svgText = rawSvgText
+    let keptPathIndices: readonly number[] | undefined
+    if (edgePolicy !== undefined) {
+      let policyResult
+      try {
+        policyResult = applyStructureEdgePolicy(rawSvgText, edgePolicy)
+      } catch (error) {
+        throw new FigureSolverError('render-failed', `轮廓策略处理视图 ${manifestView.name} 失败：${errorMessage(error)}`)
+      }
+      svgText = policyResult.svg
+      keptPathIndices = policyResult.keptPathIndices
+      warnings.push(...policyResult.warnings.map(warning => `图${String(figure.number)} ${manifestView.name}：${warning}`))
+      projectionSvgs.push({
+        viewName: manifestView.name,
+        originalText: rawSvgText,
+        processedText: policyResult.svg,
+        removed: policyResult.removed,
+      })
+    }
     const manualCenterlines: StructureCenterline[] = manifestView.kind !== 'view'
       ? []
       : payload.centerlines
@@ -886,7 +948,10 @@ export async function solveFreeCadProjection(
     const offsetX = -manifestView.bbox[0] + placement.x
     const offsetY = -manifestView.bbox[1] + placement.y
     const primitives = parseViewSvg(svgText, offsetX, offsetY)
-    const pathOwners = manifestView.pathOwners
+    const rawPathOwners = manifestView.pathOwners
+    const pathOwners = rawPathOwners === undefined || keptPathIndices === undefined
+      ? rawPathOwners
+      : keptPathIndices.map(index => rawPathOwners[index] ?? null)
     const pathCount = primitives.filter(primitive => primitive.kind === 'path').length
     if (pathOwners !== undefined && pathOwners.length !== pathCount) {
       throw new FigureSolverError(
@@ -973,7 +1038,30 @@ export async function solveFreeCadProjection(
     anchors,
   }
   assertFigureLayout(figure, geometry, { requirePresentation: true })
-  return { geometry, warnings, manifest }
+  if (input.anchorCandidatesByCallout !== undefined) {
+    assertRequiredAnchorCoverage(geometry, payload.callouts.map(callout => callout.componentId))
+  }
+  return {
+    geometry,
+    warnings,
+    manifest,
+    ...(projectionSvgs.length === 0 ? {} : { projectionSvgs }),
+  }
+}
+
+/** 来源绑定路径的必需部件覆盖：每个部件至少在一个指定视图取得可见锚点。 */
+function assertRequiredAnchorCoverage(
+  geometry: PdirGeometry,
+  componentIds: readonly ComponentId[],
+): void {
+  for (const componentId of new Set(componentIds)) {
+    if (!geometry.anchors.some(anchor => anchor.componentId === componentId && anchor.visibility === 'visible')) {
+      throw new FigureSolverError(
+        'layout-invalid',
+        `必需部件 ${componentId} 在所有指定视图均无可见锚点（遮挡或未评估），来源绑定正式构建阻断`,
+      )
+    }
+  }
 }
 
 /** 单个 SVG 图元到 PDIR-G 图元的转换参数。 */
@@ -1077,11 +1165,15 @@ function toGeometryElement(input: ToGeometryInput): Geometry {
   const hidden = input.maxStroke > 0
     && primitive.strokeWidth !== undefined
     && primitive.strokeWidth < input.maxStroke - 1e-9
+  let explicitRole: 'edge' | 'outline' | undefined
+  if (primitive.edgeKind !== undefined) {
+    explicitRole = primitive.edgeKind === 'seam' ? 'edge' : 'outline'
+  }
   return {
     id: elementId,
     owner: elementOwner(viewId, componentId),
     viewId,
-    role: hidden ? 'edge' : 'outline',
+    role: hidden ? 'edge' : explicitRole ?? 'outline',
     shape: primitive.shape,
     appearance: { stylePointer: hidden ? '/lineWidthsMm/thin' : '/lineWidthsMm/outline' },
     fill: 'none',

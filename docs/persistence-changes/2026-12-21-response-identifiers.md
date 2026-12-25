@@ -27,27 +27,27 @@ id: 2026-12-21-response-identifiers
 baseline: false
 changes:
   - root: "event:assistant/attempt"
-    previous: "2026-09-16-session-format-v4"
-    after: "23d537089d6cc315bd5ee0ee532a99072cb6a4f8728a7d4abead9e0e7e4880c1"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "fef957e516c4e189121d5ffafb038ddea72d2f24f4cd825220e35b81fa855f1a"
     decision: same-version
   - root: "event:assistant/message"
-    previous: "2026-09-16-session-format-v4"
-    after: "a764f7e0d1ec4f5976d823f10586589b3333a58106895baab7b2df00a562b318"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "5cfe9ce25b727fe9f914ed1f4370faa00b6377e27aa4c514289ab7aa2f98aadb"
     decision: same-version
   - root: "event:llm/retry"
-    previous: "2026-09-14-image-offload"
-    after: "1855eaeee43a00e9b1a410e91a535e7ec29109ff18326a790afb60054effdfb1"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "9745ef069f4436d205cf987a3b0cfdcb99617f4103893351e0fe2cdcdcc0a953"
     decision: same-version
   - root: "event:turn/end"
-    previous: "2026-09-16-session-format-v4"
-    after: "ef3b6ebfc589a99b177cb7f396e4c71ebcb7387afb773699f65301713507e191"
+    previous: "2026-09-26-transport-cause-diagnostic"
+    after: "7504d17cea407156e6ae0e3ff83920abf72de7cdfb0b50082ed999599fcb00dc"
     decision: same-version
 ```
 
 <a id="compatibility"></a>
 ## Compatibility
 
-Existing records remain valid. An absent identifier means the log did not record one: the response carried none, or the version that wrote the record did not record identifiers for that kind of response. Either identifier can appear without the other. No reader derives behavior from the fields: request assembly, replay, recovery, retry decisions, and projections do not read them. Older readers keep them as opaque data. `expandAssistantStream` checks the keys of a raw `chunk` record and not the keys of the chunk inside it, `BlockAssembler` reads only `reason` and `replayState` from a finish chunk, and no current-format reader checks the keys of a failure. An older `LlmError.fromFailure` drops an unknown `traceId` from the live error it raises and leaves the stored record unchanged. This change modifies none of those readers.
+Existing records remain valid. An absent identifier means the log did not record one: the response carried none, or the version that wrote the record did not record identifiers for that kind of response. Either identifier can appear without the other. No reader derives behavior from the fields: request assembly, replay, recovery, retry decisions, and projections do not read them. Older readers keep them as opaque data. `expandAssistantStream` checks the keys of a raw `chunk` record and not the keys of the chunk inside it, `BlockAssembler` reads only `reason` and `replayState` from a finish chunk, and no current-format reader checks the keys of a failure. An older `LlmError.fromFailure` drops an unknown `traceId` from the live error it raises and leaves the stored record unchanged. This change modifies none of those readers. This acknowledgement is ordered after `2026-09-26-transport-cause-diagnostic` in the integrated history; the combined schema retains the optional transport `diagnostic` alongside the response identifiers.
 
 <a id="verification"></a>
 ## Verification

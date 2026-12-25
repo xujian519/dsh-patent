@@ -31,11 +31,13 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-patent-core": "workspace:*",
     "@deepseek-ai/dsh-patent-case": "workspace:*",
     "@deepseek-ai/dsh-patent-workflow": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-patent-core": "workspace:*",
     "@deepseek-ai/dsh-patent-case": "workspace:*",
     "@deepseek-ai/dsh-patent-workflow": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*"

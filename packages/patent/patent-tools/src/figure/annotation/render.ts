@@ -185,6 +185,7 @@ function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyl
   }
   const strokeWidth = resolveNumber(style, element.appearance.stylePointer)
   const fill = element.fill === 'solid' ? '#000000' : 'none'
+  const fillRule = element.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''
   const lineStyle = element.lineStyle ?? 'solid'
   const dash = DASH_PATTERNS[lineStyle]
   let stroke: string
@@ -195,7 +196,7 @@ function renderElement(element: Geometry, figure: PdirFigure, style: DrawingStyl
     stroke = ` stroke="#000000"${dashAttr} stroke-width="${fmt(strokeWidth)}"`
   }
   const hatch = element.hatchGroup === undefined ? '' : ` data-dsh-hatch-group="${String(element.hatchGroup)}"`
-  const attrs = ` fill="${fill}"${stroke}`
+  const attrs = ` fill="${fill}"${fillRule}${stroke}`
     + ` data-dsh-role="${element.role}"${hatch}${identity}`
   switch (shape.kind) {
     case 'line':

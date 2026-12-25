@@ -528,6 +528,35 @@ function textClearanceFindings(
   return findings
 }
 
+/** 一块涂黑实心区域：闭合环与填充规则。 */
+type SolidFillRegion = {
+  readonly rings: readonly Poly[]
+  readonly evenOdd: boolean
+}
+
+/** 点是否落在一块涂黑实心区域内（even-odd 或任一闭合环）。 */
+function insideSolidFill(point: Point, region: SolidFillRegion): boolean {
+  if (region.evenOdd) {
+    let inside = false
+    for (const ring of region.rings) {
+      if (insidePolygon(point, ring)) inside = !inside
+    }
+    return inside
+  }
+  return region.rings.some(ring => insidePolygon(point, ring))
+}
+
+/** 文字占位框是否被涂黑实心区域覆盖。 */
+function textCoveredBySolid(text: ScannedText, regions: readonly SolidFillRegion[]): boolean {
+  if (regions.length === 0) return false
+  const corners = quadCorners(textQuad(text))
+  const center: Point = [
+    corners.reduce((sum, point) => sum + point[0], 0) / 4,
+    corners.reduce((sum, point) => sum + point[1], 0) / 4,
+  ]
+  return regions.some(region => [center, ...corners].some(point => insideSolidFill(point, region)))
+}
+
 /**
  * 两多边形是否为镜像（关于某条水平线或竖直线对称，且尺寸相同）：同一零件的上下或
  * 左右两半用同一剖面线取向，不应被判成「相邻零件取向过近」。
@@ -1342,6 +1371,7 @@ export function checkFigureRendering(
   const openNonLeader: Segment[] = []
   const drawn: DrawnSegment[] = []
   const occluders: Occluder[] = []
+  const solidFills: SolidFillRegion[] = []
   // 点划线判定用的片段：虚线元素按虚线段展开，其余按整段——`stroke-dasharray` 画出的
   // 中心线不展开就只是一条长线段，点划签名与「被实线覆盖」都看不出来。
   const pieces: Segment[] = []
@@ -1394,6 +1424,11 @@ export function checkFigureRendering(
     }
   }
 
+  for (const shape of scan.shapes) {
+    if (!shape.solidInk || !shape.regionFill) continue
+    const rings = shape.subpaths.filter(subpath => subpath.closed).map(subpath => subpath.points)
+    if (rings.length > 0) solidFills.push({ rings, evenOdd: shape.fillRule === 'evenodd' })
+  }
   // 端子是实心圆点或箭头：它的折线轮廓不是图线，不能参与引线角度、净距与贯穿判定。
   const lineDrawn = drawn.filter(item => !item.terminal)
   const labelGaps = labelGapMeasurements(scan.texts, lineDrawn)
@@ -1417,7 +1452,17 @@ export function checkFigureRendering(
     findings.push(...labelGapFindings(labelGaps, labelGapMm, toleranceMm))
   }
   const crossed = new Set<number>()
+  const solidCovered = new Set<number>()
   scan.texts.forEach((text, index) => {
+    if (!textCoveredBySolid(text, solidFills)) return
+    solidCovered.add(index)
+    findings.push({
+      check: 'text-clearance',
+      message: `图面文字「${text.content}」落在涂黑实心区域内：黑底覆盖文字，无法清楚识别；应将文字移到空白区域或缩小涂黑区域`,
+    })
+  })
+  scan.texts.forEach((text, index) => {
+    if (solidCovered.has(index)) return
     const quad = textQuad(text)
     // 边标签与它自己的边同组：Graphviz 把边标签放在边旁，二者共用一段文字框，
     // 这不是「标签压到别的线」的缺陷。跨组仍判——那才是真正的压线。
@@ -1436,7 +1481,7 @@ export function checkFigureRendering(
     lineDrawn,
     occluders,
     options.textClearanceMm ?? DEFAULT_TEXT_CLEARANCE_MM,
-    crossed,
+    new Set([...crossed, ...solidCovered]),
   ))
   findings.push(...coveredCenterlines(pieces))
   const centerlineCrossing = centerlineCrossesLeaderFinding(

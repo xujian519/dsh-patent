@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Config } from '@deepseek-ai/dsh-patent-tools'
 import { DEFAULT_FREECAD_RENDER_TIMEOUT_MS, DEFAULT_GRAPHVIZ_RENDER_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { figureCapabilityProviderOptions } from '../src/managed-filing-host.ts'
 
 describe('Config 检索覆盖度', () => {
   it('缺省关闭：单轮、不判定覆盖度、不覆盖单轮条数', () => {
@@ -91,5 +92,88 @@ describe('Config 结构线稿自动中心线', () => {
     expect(Config({}).structureFigureAutoCenterlines).toBe(true)
     expect(Config({ structureFigureAutoCenterlines: false }).structureFigureAutoCenterlines).toBe(false)
     expect(Config({ structureFigureAutoCenterlines: true }).structureFigureAutoCenterlines).toBe(true)
+  })
+})
+
+describe('Config CAD 来源门禁', () => {
+  it('默认 off，并接受 warning/error', () => {
+    expect(Config({}).cadSourceGate).toBe('off')
+    expect(Config({ cadSourceGate: 'warning' }).cadSourceGate).toBe('warning')
+    expect(Config({ cadSourceGate: 'error' }).cadSourceGate).toBe('error')
+  })
+
+  it('拒绝未知档位', () => {
+    expect(() => Config({ cadSourceGate: 'block' } as never)).toThrow()
+  })
+})
+
+describe('Config CAD 几何准入', () => {
+  it('提供完整缺省值，并允许逐项覆盖阈值', () => {
+    expect(Config({}).cadAdmission).toEqual({
+      rulesVersion: 1,
+      gate: 'off',
+      requireValidShape: true,
+      requireClosedShell: true,
+      requireManifold: true,
+      requireInterferenceCheck: true,
+      maxInterferenceMm3: 0,
+      requireWallThicknessCheck: true,
+      minWallThicknessMm: 1,
+    })
+    const configured = Config({
+      cadAdmission: {
+        gate: 'error',
+        maxInterferenceMm3: 2.5,
+        minWallThicknessMm: 0.8,
+        requireManifold: false,
+      },
+    })
+    expect(configured.cadAdmission).toMatchObject({
+      gate: 'error',
+      maxInterferenceMm3: 2.5,
+      minWallThicknessMm: 0.8,
+      requireManifold: false,
+      rulesVersion: 1,
+    })
+  })
+
+  it('拒绝未知档位、规则版本和负阈值', () => {
+    expect(() => Config({ cadAdmission: { gate: 'block' } } as never)).toThrow()
+    expect(() => Config({ cadAdmission: { rulesVersion: 2 } } as never)).toThrow()
+    expect(() => Config({ cadAdmission: { maxInterferenceMm3: -1 } })).toThrow()
+    expect(() => Config({ cadAdmission: { minWallThicknessMm: -1 } })).toThrow()
+  })
+})
+
+describe('Config CAD 豁免独立授权', () => {
+  it('keeps waiver signing unset by default and accepts a dedicated issuer/key pair', () => {
+    expect(Config({}).figureWaiverApprovalIssuer).toBeUndefined()
+    expect(Config({}).figureWaiverApprovalKey).toBeUndefined()
+    const configured = Config({
+      figureApprovalIssuer: 'figure-authority',
+      figureApprovalKey: 'figure-key',
+      figureWaiverApprovalIssuer: 'waiver-authority',
+      figureWaiverApprovalKey: 'waiver-key',
+    })
+    expect(configured.figureWaiverApprovalIssuer).toBe('waiver-authority')
+    expect(configured.figureWaiverApprovalKey).toBe('waiver-key')
+  })
+
+  it('does not trust a waiver issuer reused from the general figure approval identity', () => {
+    const reused = figureCapabilityProviderOptions(Config({
+      figureApprovalIssuer: 'shared-authority',
+      figureApprovalKey: 'figure-key',
+      figureWaiverApprovalIssuer: 'shared-authority',
+      figureWaiverApprovalKey: 'waiver-key',
+    }))
+    expect(reused.trustedIssuersByScope?.['cad-admission-waiver']).toEqual([])
+    const separate = figureCapabilityProviderOptions(Config({
+      figureApprovalIssuer: 'figure-authority',
+      figureApprovalKey: 'figure-key',
+      figureWaiverApprovalIssuer: 'waiver-authority',
+      figureWaiverApprovalKey: 'waiver-key',
+    }))
+    expect(separate.trustedIssuersByScope?.['cad-admission-waiver']).toEqual(['waiver-authority'])
+    expect(separate.signatureKeysByScope?.['cad-admission-waiver']).toBe('waiver-key')
   })
 })

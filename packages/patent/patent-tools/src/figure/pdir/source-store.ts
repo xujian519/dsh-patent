@@ -8,9 +8,10 @@
  */
 
 import { chmod, mkdir, readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import { canonicalJson, sha256Hex, writeImmutableText } from '@deepseek-ai/dsh-patent-core'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../../error.ts'
 
@@ -98,14 +99,7 @@ export async function writeImmutableSource(
   expectedSha256: string,
   label: string,
 ): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  let existing: string | undefined
-  try {
-    existing = await readFile(path, 'utf8')
-  } catch (error) {
-    if (!isMissingFile(error)) throw error
-  }
-  if (existing !== undefined) {
+  const written = await writeImmutableText(path, text, (existing) => {
     if (sha256Hex(existing) !== expectedSha256) {
       throw new PatentToolError(
         'file_conflict',
@@ -113,18 +107,114 @@ export async function writeImmutableSource(
         { tool: SOURCE_TOOL },
       )
     }
-    return
-  }
-  await writeFileAtomic(path, text, { mode: 0o644 })
-  await chmod(path, 0o444)
-  const written = await readFile(path, 'utf8')
-  if (sha256Hex(written) !== expectedSha256) {
+  })
+  if (!written) return
+  const readback = await readFile(path, 'utf8')
+  if (sha256Hex(readback) !== expectedSha256) {
     throw new PatentToolError(
       'tool_execution_failed',
       `${label} 写入后摘要校验失败：期望 ${expectedSha256}`,
       { tool: SOURCE_TOOL },
     )
   }
+}
+
+/** 计算原始字节的完整 SHA-256。 */
+function sha256Bytes(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+/** 校验调用方给出的完整摘要语法。 */
+function assertExpectedSha256(expectedSha256: string, label: string): void {
+  if (!/^[0-9a-f]{64}$/u.test(expectedSha256)) {
+    throw new PatentToolError('invalid_tool_input', `${label} 的期望摘要必须是 64 位小写十六进制`, { tool: SOURCE_TOOL })
+  }
+}
+
+/**
+ * 写入一份不可变原始字节并读回校验；同摘要同字节幂等，不同内容拒绝覆盖。
+ * @param path - 内容寻址路径。
+ * @param bytes - 原始字节；不经过 UTF-8 编解码。
+ * @param expectedSha256 - 期望的完整 SHA-256。
+ * @param label - 面向诊断的来源名称。
+ * @throws PatentToolError 期望摘要非法、同路径已有不同字节或写入后校验失败时。
+ */
+export async function writeImmutableBytes(
+  path: string,
+  bytes: Uint8Array,
+  expectedSha256: string,
+  label: string,
+): Promise<void> {
+  assertExpectedSha256(expectedSha256, label)
+  if (sha256Bytes(bytes) !== expectedSha256) {
+    throw new PatentToolError(
+      'file_conflict',
+      `${label} 的输入字节与期望摘要 ${expectedSha256} 不符，未写入`,
+      { tool: SOURCE_TOOL },
+    )
+  }
+  await mkdir(dirname(path), { recursive: true })
+  let existing: Uint8Array | undefined
+  try {
+    existing = await readFile(path)
+  } catch (error) {
+    if (!isMissingFile(error)) throw error
+  }
+  if (existing !== undefined) {
+    if (sha256Bytes(existing) !== expectedSha256) {
+      throw new PatentToolError(
+        'file_conflict',
+        `${label} ${path} 已存在且摘要不符；源文件保持只读，拒绝覆盖旧版本`,
+        { tool: SOURCE_TOOL },
+      )
+    }
+    // A prior writer may have stopped after the atomic rename but before narrowing
+    // permissions. Re-assert immutability on the successful idempotent path too.
+    await chmod(path, 0o444)
+    return
+  }
+  await writeFileAtomic(path, bytes, { mode: 0o644 })
+  await chmod(path, 0o444)
+  const written = await readFile(path)
+  if (sha256Bytes(written) !== expectedSha256) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `${label} 写入后摘要校验失败：期望 ${expectedSha256}`,
+      { tool: SOURCE_TOOL },
+    )
+  }
+}
+
+/**
+ * 读取不可变原始字节并核对完整摘要。
+ * @param path - 内容寻址路径。
+ * @param expectedSha256 - 引用的完整 SHA-256。
+ * @returns 已核对的原始字节。
+ * @throws PatentToolError 摘要语法非法、文件缺失或内容摘要不符时。
+ */
+export async function readImmutableBytes(path: string, expectedSha256: string): Promise<Uint8Array> {
+  assertExpectedSha256(expectedSha256, '原始字节来源')
+  let bytes: Uint8Array
+  try {
+    bytes = await readFile(path)
+  } catch (error) {
+    if (isMissingFile(error)) {
+      throw new PatentToolError('file_not_found', `原始字节来源不存在：${path}`, { tool: SOURCE_TOOL })
+    }
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `原始字节来源不可读：${path}：${error instanceof Error ? error.message : String(error)}`,
+      { tool: SOURCE_TOOL },
+    )
+  }
+  if (sha256Bytes(bytes) !== expectedSha256) {
+    throw new PatentToolError(
+      'tool_execution_failed',
+      `原始字节来源摘要不符：期望 ${expectedSha256}，实际 ${sha256Bytes(bytes)}`,
+      { tool: SOURCE_TOOL },
+    )
+  }
+  return new Uint8Array(bytes)
 }
 
 /**

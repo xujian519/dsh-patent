@@ -20,6 +20,9 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApprovalReceiptVerifier,
+  CadComponentRegistry,
+  CadSourceEvidenceLevel,
+  CadStateType,
   CaseId,
   DrawingArtifact,
   DrawingArtifactEngine,
@@ -40,7 +43,7 @@ import { buildApprovedDrawingArtifactV2 } from '../artifact.ts'
 import type { DrawingArtifactV2BuildInput } from '../artifact.ts'
 import { approveSemanticPdir } from '../semantics/approval.ts'
 import { caseSemanticDigest } from './expectation.ts'
-import { compilePdir, requirePdirPlugin } from './compile.ts'
+import { compilePdir, requirePdirPlugin, type PdirNumeralAssignment } from './compile.ts'
 import { attachSpecificationEvidence } from './evidence-supply.ts'
 import type { MissingEvidenceObject } from './evidence-supply.ts'
 import { renderPdirGeometry } from '../annotation/render.ts'
@@ -55,8 +58,20 @@ import { solveGraphvizFigure } from '../solver/graphviz.ts'
 import { graphvizLayoutSourceFor } from '../solver/providers/graphviz.ts'
 import { layoutProviderFor } from '../solver/providers/index.ts'
 import { solveFreeCadProjection } from '../freecad-pdir.ts'
+import type { StructureProjectionSvg } from '../freecad-pdir.ts'
+import type { StructureEdgePolicy, StructureNonTechnicalEdgeKind } from '../structure-edge-policy.ts'
 import type { StructureRenderPort } from '../freecad-renderer.ts'
-import { resolveProjectionModelSources } from './projection-sources.ts'
+import type { StructureAnchorCandidate } from '../freecad-structure-script.ts'
+import { resolveCadSourceProjection, resolveProjectionModelSources, type ProjectionModelSources } from './projection-sources.ts'
+import { preparedCadEvidenceFields } from './cad-evidence-fields.ts'
+import { mergeCadSourceIntoPdir } from './cad-source-merge.ts'
+import type { CadJsonSourceRef, VerifiedCadSource } from './cad-source-store.ts'
+import {
+  bindCadStateFigureInput,
+  mergeCadStateIntoPdir,
+  resolveCadStateProjection,
+} from './cad-state-store.ts'
+import type { VerifiedCadState } from './cad-state-store.ts'
 import { PatentToolError } from '../../error.ts'
 import type { PatentToolErrorCode } from '../../error.ts'
 import {
@@ -69,6 +84,9 @@ import type { FigureSourceCurrentPointer, FigureSourcePointerRef } from './sourc
 
 /** 生成侧正式制品的渲染环境版本；渲染器或序化规则变化时递增。 */
 export const PDIR_ARTIFACT_ENGINE_VERSION = '2'
+
+/** CAD 来源完整性结论；只说明清单与文件可核验，不代表几何或整图通过。 */
+export type CadSourceIntegrity = 'verified' | 'not_assessed' | 'failed'
 
 /** 图型能否进入正式求解；`reason` 说明缺什么。 */
 export type PdirSolverReadiness = {
@@ -177,6 +195,20 @@ export type PreparePdirFigureInput = {
   }
   /** 已解析的 CAD 模型来源摘要（投影图型）；缺省时由调用方在异步准备阶段补充。 */
   readonly modelSources?: readonly SourceContentRef[]
+  /** 已由宿主离线重读核验的 CAD 来源；给出时只从 CAS 导出字节绑定图源。 */
+  readonly verifiedCadSource?: VerifiedCadSource
+  /** 已由宿主重读核验的作者派生状态；必须绑定在同一来源版本上。 */
+  readonly verifiedCadState?: VerifiedCadState
+  /** 已解析的投影模型路径；来源绑定时必须与 CAS 物化路径逐项一致。 */
+  readonly resolvedModelPaths?: readonly string[]
+  /** 指定版本部件登记；给出时机械投影按稳定 componentId 编译。 */
+  readonly componentRegistry?: CadComponentRegistry
+  /** 登记 componentId 到标号的独立分配；与指定登记版本一同用于关联 callout。 */
+  readonly numerals?: readonly PdirNumeralAssignment[]
+  /** 同一来源链上的登记、映射与解析快照引用；一并进入 PDIR 文档来源。 */
+  readonly additionalSources?: readonly SourceContentRef[]
+  /** 仅来源绑定路径传入的逐 callout 锚点候选；用于 FreeCAD 逐视图选择。 */
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
 }
 
 /** 准备阶段的结果；不写盘、不审批。 */
@@ -187,6 +219,16 @@ export type PreparedPdirFigure = {
   readonly semanticDigest: string
   readonly missing: readonly MissingEvidenceObject[]
   readonly issues: readonly PdirIssue[]
+  /** 来源完整性；未绑定来源为 `not_assessed`，核验成功为 `verified`。 */
+  readonly sourceIntegrity: CadSourceIntegrity
+  /** 来源清单声明的证据水平；未绑定来源时省略。 */
+  readonly evidenceLevel?: CadSourceEvidenceLevel
+  /** 规范化后的不可变来源清单引用；未绑定来源时省略。 */
+  readonly cadSourceRef?: CadJsonSourceRef
+  /** 作者派生状态清单引用；未绑定状态时省略。 */
+  readonly cadStateRef?: CadJsonSourceRef
+  /** 作者选择的派生状态类别；未绑定状态时省略。 */
+  readonly cadStateType?: CadStateType
 }
 
 /**
@@ -242,19 +284,32 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
   const typeId = canonicalTypeId(input.typeId)
   const panelSuffix = assertPanelSuffix(input.panelSuffix)
   const figureId = pdirFigureId(input.figureNumber, panelSuffix)
+  if (input.verifiedCadState !== undefined && input.verifiedCadSource === undefined) {
+    throw new PatentToolError('invalid_tool_input', 'CAD 派生状态必须与父 CAD 来源一同使用', { tool: 'build_pdir_figure_artifact' })
+  }
+  if (input.verifiedCadState !== undefined && input.verifiedCadSource !== undefined
+    && canonicalJson(input.verifiedCadState.manifest.parentBundle) !== canonicalJson(input.verifiedCadSource.bundleRef)) {
+    throw new PatentToolError('file_conflict', 'CAD 派生状态的父来源与当前来源版本不一致', { tool: 'build_pdir_figure_artifact' })
+  }
+  const figureInput = input.verifiedCadState === undefined
+    ? input.figureInput
+    : bindCadStateFigureInput(input.figureInput, input.verifiedCadState)
   let pdir: PdirSemantic
   try {
     pdir = compilePdir({
       caseId: input.caseId,
       applicationType: input.applicationType ?? 'invention',
+      ...(input.componentRegistry === undefined ? {} : { componentRegistry: input.componentRegistry }),
+      ...(input.numerals === undefined ? {} : { numerals: input.numerals }),
       figures: [{
         figureId,
         figureNumber: input.figureNumber,
         typeId,
-        input: input.figureInput,
+        input: figureInput,
+        ...(input.verifiedCadState === undefined ? {} : { cadStateBound: true }),
       }],
     })
-    const content = input.figureContent ?? deriveFigureContent(typeId, input.figureInput)
+    const content = input.figureContent ?? deriveFigureContent(typeId, figureInput)
     pdir = {
       ...pdir,
       // 单图编译只产出一张刚命名的图。
@@ -274,7 +329,54 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
       specification: input.specification.text,
       sourceRef: input.specification.sourceRef,
     })
-  const withSources = mergeModelSources(supplied.pdir, input.modelSources)
+  if (input.verifiedCadSource !== undefined && (input.modelSources?.length ?? 0) > 0) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      '同一请求不能同时给出已验证 CAD 来源与外部模型来源摘要',
+      { tool: 'build_pdir_figure_artifact' },
+    )
+  }
+  let withSources: PdirSemantic
+  if (input.verifiedCadSource === undefined) {
+    withSources = mergeModelSources(supplied.pdir, input.modelSources)
+  } else if (input.verifiedCadState === undefined) {
+    withSources = mergeCadSourceIntoPdir(supplied.pdir, figureId, input.verifiedCadSource, input.additionalSources)
+  } else {
+    withSources = mergeCadStateIntoPdir(
+      supplied.pdir,
+      figureId,
+      input.verifiedCadSource,
+      input.verifiedCadState,
+      input.additionalSources,
+    )
+  }
+  if (input.verifiedCadState !== undefined) {
+    resolveCadStateProjection(
+      input.verifiedCadState,
+      figureInput,
+      'build_pdir_figure_artifact',
+      input.resolvedModelPaths,
+    )
+  } else if (input.verifiedCadSource !== undefined) {
+    resolveCadSourceProjection(
+      input.verifiedCadSource,
+      figureInput,
+      'build_pdir_figure_artifact',
+      input.resolvedModelPaths,
+    )
+  }
+  const bundleRef = input.verifiedCadSource?.bundleRef
+  let cadSourceRef: CadJsonSourceRef | undefined
+  if (bundleRef !== undefined) {
+    if (bundleRef.mediaType !== 'application/json') {
+      throw new PatentToolError(
+        'invalid_tool_input',
+        'CAD 来源清单引用必须是 application/json',
+        { tool: 'build_pdir_figure_artifact' },
+      )
+    }
+    cadSourceRef = { ref: bundleRef.ref, sha256: bundleRef.sha256, mediaType: 'application/json' }
+  }
   return {
     pdir: withSources,
     figureId,
@@ -282,6 +384,16 @@ export function preparePdirFigure(input: PreparePdirFigureInput): PreparedPdirFi
     semanticDigest: caseSemanticDigest(withSources),
     missing: supplied.missing,
     issues: supplied.issues,
+    sourceIntegrity: input.verifiedCadSource === undefined ? 'not_assessed' : 'verified',
+    ...(input.verifiedCadSource === undefined || cadSourceRef === undefined
+      ? {}
+      : { evidenceLevel: input.verifiedCadSource.evidenceLevel, cadSourceRef }),
+    ...(input.verifiedCadState === undefined
+      ? {}
+      : {
+        cadStateRef: input.verifiedCadState.ref,
+        cadStateType: input.verifiedCadState.manifest.stateType,
+      }),
   }
 }
 
@@ -395,6 +507,8 @@ export type BuildPdirFigureArtifactInput = PreparePdirFigureInput & {
   readonly cwd?: string
   /** 调用方取消信号；传给 FreeCAD 投影。 */
   readonly signal?: AbortSignal
+  /** 结构线稿轮廓策略；缺省保持旧 SVG 与几何逐字节不变。 */
+  readonly structureEdgePolicy?: StructureEdgePolicy
   /** 制品存储；缺省不设根。生产调用点应传入绑定案卷根的受限实例。 */
   readonly store?: ArtifactStore
 }
@@ -417,6 +531,23 @@ export type BuiltPdirFigureArtifact = {
   readonly renderCheck: RenderCheckReport
   /** 布局阶段不进入几何的诊断（如端子检查失败项）。 */
   readonly warnings: readonly string[]
+  /** 来源完整性；只说明清单与文件可核验，不代表整图检查通过。 */
+  readonly sourceIntegrity: CadSourceIntegrity
+  /** 来源清单声明的证据水平；未绑定来源时省略。 */
+  readonly evidenceLevel?: CadSourceEvidenceLevel
+  /** 规范化后的不可变来源清单引用；未绑定来源时省略。 */
+  readonly cadSourceRef?: CadJsonSourceRef
+  /** 作者派生状态清单引用；未绑定状态时省略。 */
+  readonly cadStateRef?: CadJsonSourceRef
+  /** 作者选择的派生状态类别；未绑定状态时省略。 */
+  readonly cadStateType?: CadStateType
+  /** 轮廓策略开启时的逐视图原投影/处理后 SVG CAS 引用与删除报告。 */
+  readonly projectionSvgs?: readonly {
+    readonly viewName: string
+    readonly originalRef: SourceContentRef
+    readonly processedRef: SourceContentRef
+    readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
+  }[]
 }
 
 /** 构建侧的只读/写入工具标识。 */
@@ -445,12 +576,43 @@ export async function buildPdirFigureArtifact(
   input: BuildPdirFigureArtifactInput,
 ): Promise<BuiltPdirFigureArtifact> {
   const panelSuffix = assertPanelSuffix(input.panelSuffix)
-  const projectionSources = isProjectionDrawingType(canonicalTypeId(input.typeId))
-    ? await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
-    : { resolvedPaths: [], sources: [] }
+  const projectionFigureInput = input.verifiedCadState === undefined
+    ? input.figureInput
+    : bindCadStateFigureInput(input.figureInput, input.verifiedCadState)
+  let projectionSources: ProjectionModelSources
+  if (isProjectionDrawingType(canonicalTypeId(input.typeId))) {
+    if (input.verifiedCadState !== undefined) {
+      projectionSources = resolveCadStateProjection(
+        input.verifiedCadState,
+        projectionFigureInput,
+        BUILD_TOOL,
+        input.resolvedModelPaths,
+      )
+    } else if (input.verifiedCadSource === undefined) {
+      projectionSources = await resolveProjectionModelSources(input.figureInput, input.cwd ?? process.cwd(), BUILD_TOOL)
+    } else {
+      projectionSources = resolveCadSourceProjection(input.verifiedCadSource, input.figureInput, BUILD_TOOL, input.resolvedModelPaths)
+    }
+  } else {
+    projectionSources = { resolvedPaths: [], sources: [] }
+  }
+  let projectionSourceFields: {
+    readonly modelSources?: readonly SourceContentRef[]
+    readonly verifiedCadSource?: VerifiedCadSource
+    readonly resolvedModelPaths?: readonly string[]
+  } = {}
+  if (input.verifiedCadSource !== undefined) {
+    projectionSourceFields = {
+      verifiedCadSource: input.verifiedCadSource,
+      resolvedModelPaths: projectionSources.resolvedPaths,
+    }
+  } else if (projectionSources.sources.length > 0) {
+    projectionSourceFields = { modelSources: projectionSources.sources }
+  }
   const prepared = preparePdirFigure({
     ...input,
-    ...(projectionSources.sources.length === 0 ? {} : { modelSources: projectionSources.sources }),
+    figureInput: projectionFigureInput,
+    ...projectionSourceFields,
   })
   const pointerPath = currentPointerPath(input.caseDir, input.figureNumber, panelSuffix)
   const basePointer = await readCurrentPointer(pointerPath, input.caseId, prepared.figureId)
@@ -495,7 +657,11 @@ export async function buildPdirFigureArtifact(
     await mkdir(input.outputDir, { recursive: true })
     freecadDir = await mkdtemp(join(input.outputDir, '.freecad-solve-'))
   }
-  let solved: { readonly geometry: PdirGeometry; readonly warnings: readonly string[] }
+  let solved: {
+    readonly geometry: PdirGeometry
+    readonly warnings: readonly string[]
+    readonly projectionSvgs?: readonly StructureProjectionSvg[]
+  }
   try {
     solved = await solvePdirGeometry(
       approvedPdir,
@@ -508,6 +674,12 @@ export async function buildPdirFigureArtifact(
         style: effectiveStyle,
         ...(freecadDir === undefined ? {} : { freecadDir }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
+        ...(input.anchorCandidatesByCallout === undefined
+          ? {}
+          : { anchorCandidatesByCallout: input.anchorCandidatesByCallout }),
+        ...(input.structureEdgePolicy === undefined
+          ? {}
+          : { structureEdgePolicy: input.structureEdgePolicy }),
       },
     )
   } finally {
@@ -515,7 +687,7 @@ export async function buildPdirFigureArtifact(
       await rm(freecadDir, { recursive: true, force: true })
     }
   }
-  const { geometry, warnings: solverWarnings } = solved
+  const { geometry, warnings: solverWarnings, projectionSvgs } = solved
 
   const svgText = renderPdirGeometry(geometry, figure, effectiveStyle.style)
   const svgSha256 = sha256Hex(svgText)
@@ -533,6 +705,7 @@ export async function buildPdirFigureArtifact(
     geometrySha256,
     svgText,
     svgSha256,
+    ...(projectionSvgs === undefined ? {} : { projectionSvgs }),
   })
   try {
     const engine: DrawingArtifactEngine = {
@@ -554,6 +727,7 @@ export async function buildPdirFigureArtifact(
     const supportingEvidence: SourceContentRef[] = [
       { ref: sources.inputRef, sha256: sources.inputSha256, mediaType: 'application/json' },
       { ref: sources.svgRef, sha256: svgSha256, mediaType: 'image/svg+xml' },
+      ...sources.projectionSvgRefs,
     ]
     const buildInput: DrawingArtifactV2BuildInput = {
       pdir: approvedPdir,
@@ -620,6 +794,8 @@ export async function buildPdirFigureArtifact(
       currentPointerPath: pointerPath,
       renderCheck,
       warnings: solverWarnings,
+      ...preparedCadEvidenceFields(prepared),
+      ...(sources.projectionSvgs.length === 0 ? {} : { projectionSvgs: sources.projectionSvgs }),
     }
   } finally {
     await rm(sources.stagedSvgPath, { force: true })
@@ -663,6 +839,13 @@ type PersistedFigureSources = {
   readonly svgPath: string
   readonly stagedSvgPath: string
   readonly specificationPointer: FigureSourcePointerRef
+  readonly projectionSvgRefs: readonly SourceContentRef[]
+  readonly projectionSvgs: readonly {
+    readonly viewName: string
+    readonly originalRef: SourceContentRef
+    readonly processedRef: SourceContentRef
+    readonly removed: readonly { readonly kind: StructureNonTechnicalEdgeKind; readonly count: number }[]
+  }[]
 }
 
 /**
@@ -678,6 +861,7 @@ async function persistFigureSources(args: {
   readonly geometrySha256: string
   readonly svgText: string
   readonly svgSha256: string
+  readonly projectionSvgs?: readonly StructureProjectionSvg[]
 }): Promise<PersistedFigureSources> {
   const { input, panelSuffix } = args
   const inputText = canonicalJson({
@@ -694,6 +878,20 @@ async function persistFigureSources(args: {
   const svgSourcePath = confinedPath(svgRef, input.caseDir, 'SVG 来源')
   const svgPath = confinedPath(`${input.filename}.pdir.svg`, input.outputDir, '交付文件名')
   const specPath = confinedPath(args.specification.sourceRef, input.caseDir, '说明书来源')
+  const projectionSvgRefs: SourceContentRef[] = []
+  const projectionSvgs: NonNullable<BuiltPdirFigureArtifact['projectionSvgs']>[number][] = []
+  for (const projection of args.projectionSvgs ?? []) {
+    const originalSha256 = sha256Hex(projection.originalText)
+    const processedSha256 = sha256Hex(projection.processedText)
+    const originalRefName = `figure-sources/${originalSha256}.original.svg`
+    const processedRefName = `figure-sources/${processedSha256}.processed.svg`
+    await writeImmutableSource(confinedPath(originalRefName, input.caseDir, '原投影 SVG 来源'), projection.originalText, originalSha256, '原投影 SVG 来源')
+    await writeImmutableSource(confinedPath(processedRefName, input.caseDir, '处理后 SVG 来源'), projection.processedText, processedSha256, '处理后 SVG 来源')
+    const originalRef: SourceContentRef = { ref: originalRefName, sha256: originalSha256, mediaType: 'image/svg+xml' }
+    const processedRef: SourceContentRef = { ref: processedRefName, sha256: processedSha256, mediaType: 'image/svg+xml' }
+    projectionSvgRefs.push(originalRef, processedRef)
+    projectionSvgs.push({ viewName: projection.viewName, originalRef, processedRef, removed: projection.removed })
+  }
   await Promise.all([
     writeImmutableSource(inputPath, inputText, inputSha256, '输入来源'),
     writeImmutableSource(geometryPath, args.geometryText, args.geometrySha256, '几何来源'),
@@ -715,6 +913,8 @@ async function persistFigureSources(args: {
     svgPath,
     stagedSvgPath,
     specificationPointer,
+    projectionSvgRefs,
+    projectionSvgs,
   }
 }
 
@@ -790,6 +990,10 @@ type SolvePdirOptions = {
   readonly freecadDir?: string
   /** 调用方取消信号。 */
   readonly signal?: AbortSignal
+  /** 仅来源绑定路径传入的逐 callout 候选。 */
+  readonly anchorCandidatesByCallout?: readonly (readonly StructureAnchorCandidate[])[]
+  /** 结构线稿轮廓策略。 */
+  readonly structureEdgePolicy?: StructureEdgePolicy
 }
 
 /**
@@ -806,7 +1010,11 @@ async function solvePdirGeometry(
   figureId: FigureId,
   solver: PdirSolver,
   options: SolvePdirOptions,
-): Promise<{ readonly geometry: PdirGeometry; readonly warnings: readonly string[] }> {
+): Promise<{
+  readonly geometry: PdirGeometry
+  readonly warnings: readonly string[]
+  readonly projectionSvgs?: readonly StructureProjectionSvg[]
+}> {
   try {
     if (solver.kind === 'builtin') {
       const solved = solveFigure(pdir, figureId, solver.provider, options.style)
@@ -824,8 +1032,18 @@ async function solvePdirGeometry(
         style: options.style,
         render: solver.render,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.anchorCandidatesByCallout === undefined
+          ? {}
+          : { anchorCandidatesByCallout: options.anchorCandidatesByCallout }),
+        ...(options.structureEdgePolicy === undefined
+          ? {}
+          : { edgePolicy: options.structureEdgePolicy }),
       })
-      return { geometry: solved.geometry, warnings: solved.warnings }
+      return {
+        geometry: solved.geometry,
+        warnings: solved.warnings,
+        ...(solved.projectionSvgs === undefined ? {} : { projectionSvgs: solved.projectionSvgs }),
+      }
     }
     const geometry = await solveGraphvizFigure(
       pdir,

@@ -17,7 +17,7 @@ import {
   sha256Hex,
   signApprovalReceipt,
   receiptRef,
-  WORKBENCH_DTO_V1,
+  WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   AnnotationPatchRequest,
@@ -397,7 +397,7 @@ export class WorkbenchRevisionWriter {
     }
     const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: request.requestId,
       status: 'awaiting-approval',
       artifactRef: shadowRef,
@@ -442,7 +442,7 @@ export class WorkbenchRevisionWriter {
       }
       const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
       return {
-        version: WORKBENCH_DTO_V1,
+        version: WORKBENCH_DTO_V2,
         requestId: request.requestId,
         status: 'applied',
         artifactRef: pointer.artifactRef,
@@ -533,7 +533,7 @@ export class WorkbenchRevisionWriter {
     }
     const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
     return {
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: request.requestId,
       status: 'applied',
       artifactRef: approvedRef,
@@ -592,7 +592,7 @@ export { officeForStyle } from './revision-plan.ts'
  */
 export function rejectedResult(requestId: string, error: WorkbenchError): AnnotationPatchResult {
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     requestId,
     status: statusForError(error.code),
     error,

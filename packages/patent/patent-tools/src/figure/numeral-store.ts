@@ -13,6 +13,7 @@
  */
 
 import { contentDigest } from '@deepseek-ai/dsh-patent-core'
+import type { CadComponentRegistry } from '@deepseek-ai/dsh-patent-core'
 import { createIndexStore } from '../internal/index-store.ts'
 import { assignNumerals } from './dot-builder.ts'
 import type { NumeralAssignment } from './dot-builder.ts'
@@ -100,6 +101,8 @@ export type NumeralAllocationOptions = {
    * 显式标号占用时失败；`preferred` 候选占用时改派空闲号。
    */
   readonly reserved?: readonly string[]
+  /** 给出时每条请求必须引用该登记版本中启用的稳定 componentId。 */
+  readonly componentRegistry?: CadComponentRegistry
 }
 
 /** 一次已提交的原子标号分配。 */
@@ -113,7 +116,7 @@ export type NumeralAllocation = {
 }
 
 /** 标号分配的失败类别。 */
-export type NumeralAllocationErrorCode = 'numeral_conflict'
+export type NumeralAllocationErrorCode = 'numeral_conflict' | 'component_not_registered'
 
 /** 标号分配失败：显式标号为空、重复，或与其他部件已提交的号冲突。 */
 export class NumeralAllocationError extends Error {
@@ -243,6 +246,18 @@ export async function allocateNumerals(
   requests: readonly NumeralAllocationRequest[],
   options: NumeralAllocationOptions = {},
 ): Promise<NumeralAllocation> {
+  if (options.componentRegistry !== undefined) {
+    const registered = new Map(options.componentRegistry.components.map(component => [component.componentId, component]))
+    for (const request of requests) {
+      const component = registered.get(request.componentId)
+      if (component === undefined || component.status !== 'active') {
+        throw new NumeralAllocationError(
+          'component_not_registered',
+          `标号分配引用了登记版本中不存在或已停用的部件：${request.componentId}`,
+        )
+      }
+    }
+  }
   let assignments: NumeralAssignment[] = []
   let committed: FigureNumeralItem[] = []
   await figureNumeralStore.update(filePath, (entries) => {

@@ -9,6 +9,7 @@
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
+  CadComponentRegistry,
   Component,
   DrawingTypeId,
   FigureId,
@@ -50,6 +51,12 @@ export type FigureTypeCompileRequest = {
   readonly figureId: FigureId
   readonly figureNumber: number
   readonly input: JsonValue
+  /** 提供时按稳定登记身份编译机械图；缺省保持旧 `figureId + 下标` 规则。 */
+  readonly componentRegistry?: CadComponentRegistry
+  /** 登记 `componentId` 到当前标号的独立分配；给出登记时用于关联 callout。 */
+  readonly numeralAssignments?: readonly { readonly componentId: string; readonly numeral: string }[]
+  /** 宿主已绑定单一作者派生状态；允许装配图用一份组合导出模型表达整个状态。 */
+  readonly cadStateBound?: boolean
 }
 
 /** 图型编译结果：图节点、提升到案件级的组件与关系，以及本次编译发现的事项。 */

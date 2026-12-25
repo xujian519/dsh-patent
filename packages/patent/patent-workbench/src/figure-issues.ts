@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-patent-workbench/figure-issues
  */
 
-import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
 import { resolveSpecificationParagraph } from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import type {
   Annotation,
@@ -132,7 +132,7 @@ function issueFromFinding(
   const measured = extractMeasurement(finding.message)
   const citation = extractCitation(finding.message)
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     check: finding.check === '' ? reportName : finding.check,
     severity,
     status,
@@ -154,7 +154,7 @@ function issueFromAssessment(
 ): FigureIssue {
   const resolved = resolveLocation(context, { message })
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     check: reportName === 'evidenceCheck' ? 'evidence-check' : reportName,
     severity: 'manual',
     status: 'not_assessed',
@@ -175,7 +175,7 @@ function issueFromPdir(context: IssueContext, issue: PdirIssue): FigureIssue {
   const severity: FigureSeverity = issue.severity === 'blocking' ? 'blocking' : 'advisory'
   const status: FigureCheckStatus = issue.severity === 'blocking' ? 'failed' : 'not_assessed'
   return {
-    version: WORKBENCH_DTO_V1,
+    version: WORKBENCH_DTO_V2,
     check: issue.code,
     severity,
     status,

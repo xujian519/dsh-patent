@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WORKBENCH_DTO_V1 } from '@deepseek-ai/dsh-patent-core'
+import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
 import type { MatterId, ProjectId } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Digest, OperationId, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
@@ -19,7 +19,7 @@ import {
 describe('managed revision result and error mapping', () => {
   it('omits an absent snapshot from awaiting and applied results', () => {
     expect(awaitingResult('awaiting', 'drawing_artifact@a', 'b', undefined)).toEqual({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'awaiting',
       status: 'awaiting-approval',
       artifactRef: 'drawing_artifact@a',
@@ -28,7 +28,7 @@ describe('managed revision result and error mapping', () => {
       invalidatesApproval: true,
     })
     expect(appliedResult('applied', 'drawing_artifact@a', 'b', undefined)).toEqual({
-      version: WORKBENCH_DTO_V1,
+      version: WORKBENCH_DTO_V2,
       requestId: 'applied',
       status: 'applied',
       artifactRef: 'drawing_artifact@a',

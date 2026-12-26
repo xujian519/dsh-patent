@@ -56,6 +56,7 @@ export type EvalProbe = {
   role: ProbeRole
   expect: ProbeExpect
   article?: number
+  amendment?: number
   paragraph?: number
   item?: number
   path?: string
@@ -66,6 +67,7 @@ export type RankClaim = {
   raw: string
   proposition: string
   article?: number
+  amendment?: number
   paragraph?: number
   item?: number
   path?: string
@@ -187,11 +189,12 @@ function readOptionalInt(value: unknown, where: string): number | undefined {
  * @param where - the field path used in the error.
  * @returns the optional locator and proposition fields.
  */
-function readLocator(record: Record<string, unknown>, where: string): Pick<EvalProbe, 'proposition' | 'revision' | 'article' | 'paragraph' | 'item' | 'path'> {
+function readLocator(record: Record<string, unknown>, where: string): Pick<EvalProbe, 'proposition' | 'revision' | 'article' | 'amendment' | 'paragraph' | 'item' | 'path'> {
   const proposition = record.proposition === undefined ? undefined : readString(record.proposition, `${where}.proposition`)
   const revision = record.revision === undefined ? undefined : readString(record.revision, `${where}.revision`)
   const path = record.path === undefined ? undefined : readString(record.path, `${where}.path`)
   const article = readOptionalInt(record.article, `${where}.article`)
+  const amendment = readOptionalInt(record.amendment, `${where}.amendment`)
   const paragraph = readOptionalInt(record.paragraph, `${where}.paragraph`)
   const item = readOptionalInt(record.item, `${where}.item`)
   return {
@@ -199,6 +202,7 @@ function readLocator(record: Record<string, unknown>, where: string): Pick<EvalP
     ...(revision === undefined ? {} : { revision }),
     ...(path === undefined ? {} : { path }),
     ...(article === undefined ? {} : { article }),
+    ...(amendment === undefined ? {} : { amendment }),
     ...(paragraph === undefined ? {} : { paragraph }),
     ...(item === undefined ? {} : { item }),
   }
@@ -322,6 +326,7 @@ export function loadEvalContext(repositoryRoot: string = ROOT): EvalContext {
 type Located = {
   kind: 'law-article' | 'guideline-section'
   article?: number
+  amendment?: number
   paragraph?: number
   item?: number
   path?: string
@@ -334,13 +339,11 @@ type Located = {
  */
 function locate(reference: LawReference | LegalLawReference): Located {
   if (reference.kind === 'guideline-section') return { kind: 'guideline-section', path: reference.path, law: reference.law }
-  return {
-    kind: 'law-article',
-    law: reference.law,
-    article: reference.article,
-    ...(reference.paragraph === undefined ? {} : { paragraph: reference.paragraph }),
-    ...(reference.item === undefined ? {} : { item: reference.item }),
-  }
+  const located: Located = { kind: 'law-article', law: reference.law, article: reference.article }
+  if (reference.amendment !== undefined) located.amendment = reference.amendment
+  if (reference.paragraph !== undefined) located.paragraph = reference.paragraph
+  if (reference.item !== undefined) located.item = reference.item
+  return located
 }
 
 /**
@@ -348,7 +351,8 @@ function locate(reference: LawReference | LegalLawReference): Located {
  * @param located - the parsed citation.
  * @returns whether every recorded field matches.
  */
-function locatorMatches(probe: Pick<EvalProbe, 'article' | 'paragraph' | 'item' | 'path'>, located: Located): boolean {
+function locatorMatches(probe: Pick<EvalProbe, 'article' | 'amendment' | 'paragraph' | 'item' | 'path'>, located: Located): boolean {
+  if ((probe.amendment ?? undefined) !== located.amendment) return false
   if (probe.path !== undefined && located.path !== probe.path) return false
   if (probe.article !== undefined && located.article !== probe.article) return false
   if (probe.paragraph !== undefined && located.paragraph !== probe.paragraph) return false

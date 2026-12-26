@@ -315,7 +315,7 @@ describe('extractLawReferences', () => {
     const references = extractLawReferences(text)
     expect(references).toHaveLength(1)
     expect(references[0]).toMatchObject({ law: '专利法', article: 22 })
-    expect(references[0]?.amendment).toBeUndefined()
+    expect(references[0]).not.toHaveProperty('amendment')
     expect(scanUnrecognizedCitations(text, references)).toEqual([])
   })
 

@@ -80,7 +80,7 @@ law_verify 读取一段文本中的法条引用（或直接传入的引用），
 <a id="library-api"></a>
 ## 库 API
 
-- `parseLawReference(text)` / `extractLawReferences(text)` / `formatLawReference(reference)` —— 引用形式：`专利法第22条第3款`、`《专利法》第二十二条第三款`、`A22.3`、`细则第112条`、`审查指南第二部分第四章3.2.1.1`、`《专利代理管理办法》第八条`。中文与数字之间的空格、全角数字、外层引号、修正条后缀（`第 N 条之 M` 读作带修正序号的基础条）与并列续引（`专利法第22条、第23条`、`第22条第2款、第3款`）都会归一；续引的 `raw` 只记该 token（`第23条`），因为承继的法律名并未写在那里。
+- `parseLawReference(text)` / `extractLawReferences(text)` / `formatLawReference(reference)` —— 引用形式：`专利法第22条第3款`、`《专利法》第二十二条第三款`、`A22.3`、`细则第112条`、`审查指南第二部分第四章3.2.1.1`、`《专利代理管理办法》第八条`。中文与数字之间的空格、全角数字、外层引号、修正条后缀（`第 N 条之 M` 读作带修正序号的基础条）与并列续引（`专利法第22条、第23条`、`第22条第2款、第3款`）都会归一；续引的 `raw` 只记该 token（`第23条`），因为承继的法律名并未写在那里。悬空或被结构截断的 `之` 后缀不会折叠成基础条；`第22条之规定` 这类所有格表述仍解析为基础条。
 - `scanUnrecognizedCitations(text, references)` —— 解析器未能识别的、形如法条引用的片段；部分抽取因此可见，不会读成一次完整核验。
 - `parseCnNumber(text)` / `formatCnNumber(value)` —— 中文数字与阿拉伯数字互换（`一百一十二` ↔ `112`）。解析器接受 `〇` 与 `千`；畸形数字（如 `一百零十` 或 `十零`）返回 null，而不是读成另一个数。
 - `loadLawBaselines(dir?)` / `parseLawBaseline(source, origin)` / `findArticle` / `findSection` —— 索引加载与校验，缺失即 fail-loud；`findArticle` 接受可选的修正条序号，用于选择修正条条目。

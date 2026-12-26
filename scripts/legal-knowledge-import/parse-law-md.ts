@@ -20,6 +20,7 @@
 
 import { readFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
+import { ARTICLE_NUMBER_SOURCE, parseCnNumber } from '@deepseek-ai/dsh-law-core'
 
 /** One recorded amendment from the metadata block. */
 export type Amendment = {
@@ -77,53 +78,14 @@ export type ParsedLaw = {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/** Chinese number → Arabic value base map for single-digit and unit characters. */
-const CN_BASE: Record<string, number> = {
-  '〇': 0, '零': 0,
-  '一': 1, '二': 2, '三': 3, '四': 4, '五': 5,
-  '六': 6, '七': 7, '八': 8, '九': 9,
-  '十': 10, '百': 100, '千': 1000, '万': 10000,
-}
-
-/**
- * Convert a Chinese numeral string to its Arabic value.
- * Uses recursive decomposition over 万/千/百/十 units; handles values up to
- * 十万 and beyond without a lookup table.
- */
-function cnToArabic(cn: string): number {
-  if (cn === '') return 0
-  if (/^[0-9]+$/.test(cn)) return Number.parseInt(cn, 10)
-  // A leading 零/〇 is a positional placeholder ("一百零一"), not a value.
-  if (cn.startsWith('零') || cn.startsWith('〇')) return cnToArabic(cn.slice(1))
-
-  // Single-character base case
-  const cnValue = CN_BASE[cn]
-  if (cnValue !== undefined && cnValue < 10) return cnValue
-
-  // Decompose by the largest unit present (万 > 千 > 百 > 十)
-  const units: Array<[string, number]> = [['万', 10000], ['千', 1000], ['百', 100], ['十', 10]]
-  for (const [unitChar, unitValue] of units) {
-    const idx = cn.indexOf(unitChar)
-    if (idx !== -1) {
-      const before = cn.slice(0, idx)
-      const after = cn.slice(idx + 1)
-      const multiplier = before ? cnToArabic(before) : 1
-      const remainder = after ? cnToArabic(after) : 0
-      return multiplier * unitValue + remainder
-    }
-  }
-
-  return 0
-}
-
-/** Match `第N条` or `第N条之M` where N/M are Chinese numerals or digits. */
-const ARTICLE_RE = /^第([一二三四五六七八九十百千万零〇0-9]+)条(?:之([一二三四五六七八九十百千万零〇0-9]+))?\s/
+/** Match `第N条` or `第N条之M` where N/M use the shared article-number grammar. */
+const ARTICLE_RE = new RegExp(`^第(${ARTICLE_NUMBER_SOURCE})条(?:之(${ARTICLE_NUMBER_SOURCE}))?\\s`)
 
 /** Match `第N章` heading. */
-const CHAPTER_RE = /^##\s+第([一二三四五六七八九十百千万零]+)章\s+(.*)/
+const CHAPTER_RE = new RegExp(`^##\\s+第(${ARTICLE_NUMBER_SOURCE})章\\s+(.*)`)
 
 /** Match `第N节` sub-heading. */
-const SECTION_RE = /^###\s+第([一二三四五六七八九十百千万零]+)节\s/
+const SECTION_RE = new RegExp(`^###\\s+第(${ARTICLE_NUMBER_SOURCE})节\\s`)
 
 /** Match a date line: `YYYY年MM月DD日`. */
 const DATE_CN_RE = /(\d{4})年(\d{1,2})月(\d{1,2})日/
@@ -254,8 +216,8 @@ function parseBody(body: string): { chapters: Chapter[]; articles: Article[] } {
     // Chapter heading
     const chapterMatch = CHAPTER_RE.exec(line)
     if (chapterMatch) {
-      const num = cnToArabic(chapterMatch[1] ?? '')
-      if (num > 0) {
+      const num = parseCnNumber(chapterMatch[1] ?? '')
+      if (num !== null && num > 0) {
         currentChapter = num
         chapters.push({ number: num, title: (chapterMatch[2] ?? '').trim(), articles: [] })
       }
@@ -271,11 +233,15 @@ function parseBody(body: string): { chapters: Chapter[]; articles: Article[] } {
     // Article start
     const articleMatch = ARTICLE_RE.exec(line)
     if (articleMatch) {
-      const num = cnToArabic(articleMatch[1] ?? '')
+      const num = parseCnNumber(articleMatch[1] ?? '')
       const amendmentText = articleMatch[2]
-      const amendment = amendmentText === undefined ? undefined : cnToArabic(amendmentText)
-      // Skip unrecognized numerals (num === 0) or a malformed amendment ordinal
-      if (num === 0 || (amendmentText !== undefined && !(amendment && amendment > 0))) continue
+      if (num === null || num === 0) continue
+      let amendment: number | undefined
+      if (amendmentText !== undefined) {
+        const parsedAmendment = parseCnNumber(amendmentText)
+        if (parsedAmendment === null || parsedAmendment === 0) continue
+        amendment = parsedAmendment
+      }
 
       // Flush previous article
       if (currentArticle) articles.push(currentArticle)

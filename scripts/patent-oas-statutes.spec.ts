@@ -109,6 +109,14 @@ describe('observeStatutes 引用口径', () => {
     expect(observed.unasserted).toEqual(['A26.4'])
   })
 
+  it('修正条不折算成基础条款', () => {
+    const observed = observeStatutes({
+      deliverable: '依据专利法第二十二条之一。',
+      officeActionText: roundOfficeActionText(INVENTIVENESS_CASE, 1),
+    })
+    expect(observed.cited).toEqual([])
+  })
+
   it('“专利法第二十二条第三款”与“A22.3”归一为同一 canonical id', () => {
     const observed = observeStatutes({
       deliverable: '参见专利法第二十二条第三款;另见 A22.3。',

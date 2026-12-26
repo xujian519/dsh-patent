@@ -499,7 +499,7 @@ export function findUnresolved(
           unresolved.push({ file, line: locateLine(text, reference.raw), raw: reference.raw, reason: 'document-not-indexed' })
           continue
         }
-        const article = findArticle(document, reference.article)
+        const article = findArticle(document, reference.article, reference.amendment)
         if (article === undefined) {
           unresolved.push({ file, line: locateLine(text, reference.raw), raw: reference.raw, reason: 'not-indexed' })
         } else if (article.text === null) {

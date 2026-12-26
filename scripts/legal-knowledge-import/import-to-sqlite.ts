@@ -71,11 +71,16 @@ export function createSchema(db: DatabaseSync): void {
       expiry_date TEXT,
       expired INTEGER DEFAULT 0,
       article_number INTEGER NOT NULL,
+      amendment INTEGER,
       article_text TEXT NOT NULL,
       chapter_title TEXT DEFAULT '',
       source_file TEXT
     )
   `)
+  const regulationColumns = db.prepare('PRAGMA table_info(regulations)').all() as Array<{ name: string }>
+  if (!regulationColumns.some(column => column.name === 'amendment')) {
+    db.exec('ALTER TABLE regulations ADD COLUMN amendment INTEGER')
+  }
 
   db.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS regulations_fts USING fts5(
@@ -143,11 +148,12 @@ function scanMdFiles(dir: string): string[] {
 }
 
 /**
- * Generate a unique regulation ID from name + article number.
+ * Generate a unique regulation ID from name, article number, and correction ordinal.
  */
-function regulationId(name: string, articleNumber: number, level: string): string {
+function regulationId(name: string, articleNumber: number, amendment: number | undefined, level: string): string {
   const slug = name.replace(/\s+/g, '_').slice(0, 60)
-  return `${level}_${slug}_art${articleNumber}`
+  const suffix = amendment === undefined ? '' : `_a${amendment}`
+  return `${level}_${slug}_art${articleNumber}${suffix}`
 }
 
 /**
@@ -236,8 +242,8 @@ export function importRegulations(
   let articlesInserted = 0
   const insertReg = db.prepare(`
     INSERT OR REPLACE INTO regulations
-      (id, name, level, publish_date, effective_date, expiry_date, expired, article_number, article_text, chapter_title, source_file)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, name, level, publish_date, effective_date, expiry_date, expired, article_number, amendment, article_text, chapter_title, source_file)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const insertFts = db.prepare(`
     INSERT INTO regulations_fts (rowid, name, article_text, chapter_title)
@@ -249,7 +255,7 @@ export function importRegulations(
     for (const law of deduped) {
       const level = (law as ParsedLaw & { level: string }).level
       for (const article of law.articles) {
-        const id = regulationId(law.name, article.number, level)
+        const id = regulationId(law.name, article.number, article.amendment, level)
         const chapterTitle = resolveChapterTitle(law, article.chapter)
         insertReg.run(
           id,
@@ -260,6 +266,7 @@ export function importRegulations(
           (law as ParsedLaw & { expiryDate?: string }).expiryDate || null,
           (law as ParsedLaw & { expired?: boolean }).expired ? 1 : 0,
           article.number,
+          article.amendment ?? null,
           article.text,
           chapterTitle,
           law.sourceFile,

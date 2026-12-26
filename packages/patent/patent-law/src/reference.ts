@@ -70,6 +70,12 @@ const STATUTE_NAME_PATTERN = Object.keys(STATUTE_ALIASES)
 /** Number written in Chinese numerals or Arabic digits. */
 const NUMBER = ARTICLE_NUMBER_SOURCE
 
+/** A malformed 之 suffix: dangling, interrupted by structure, or a stray list form. */
+const MALFORMED_AMENDMENT_TAIL = '(?:\\s*(?:之|[、，,]\\s*之)\\s*(?:$|[^\\u4e00-\\u9fff]|第|[〇零一二三四五六七八九十百千]))'
+
+/** The suffix form the unrecognized scan reports when no valid reference covers it. */
+const UNRECOGNIZED_AMENDMENT_TAIL = `(?:\\s*(?:之|[、，,]\\s*之)\\s*(?:${NUMBER}|(?=$|[^\\u4e00-\\u9fff]|第|[〇零一二三四五六七八九十百千])))`
+
 // The house style separates Chinese text from digits with spaces (专利法第 22 条第 3
 // 款), and a source copied out of a PDF may use full-width digits. Both are
 // normalized before matching, so the grammar below allows whitespace at every
@@ -83,6 +89,7 @@ const STATUTE_PATTERN = new RegExp(
   + NUMBER
   + ')\\s*条'
   + `(?:\\s*之\\s*(?<amendment>${NUMBER}))?`
+  + `(?!${MALFORMED_AMENDMENT_TAIL})`
   + `(?:\\s*第\\s*(?<paragraph>${NUMBER})\\s*款)?`
   // 项 is written 第二项 or 第（二）项; the parenthesized form is the one a
   // formal citation uses.
@@ -244,7 +251,7 @@ function referenceIdentity(reference: LawReference): string {
  * paragraph, or item number, or the compact examination form.
  */
 const UNRECOGNIZED_PATTERN = new RegExp(
-  `第\\s*${NUMBER}\\s*(?:条(?:\\s*之\\s*${NUMBER})?|[款项])`
+  `第\\s*${NUMBER}\\s*(?:条${UNRECOGNIZED_AMENDMENT_TAIL}*|[款项])`
   + `|第\\s*[（(]\\s*${NUMBER}\\s*[）)]\\s*项`
   + '|(?<![0-9A-Za-z])A[0-9]{1,3}(?:\\.[0-9]{1,2})?(?![0-9A-Za-z\\u4e00-\\u9fff])',
   'g',

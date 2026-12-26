@@ -54,6 +54,7 @@ function supplementaryFixtures(): Record<string, string> {
       'articles:',
       '  - article: 1',
       '    topics: [测试]',
+      '    paragraphs: [1]',
       "    text: '测试条文。'",
       "    sourceDoc: '测试'",
       '    verifiedOn: 2026-01-01',
@@ -425,6 +426,18 @@ describe('parseLawBaseline', () => {
     expect(parseFailing('law: 专利法\ndocument: x\narticles:\n  - article: 1\n    topics: []').message).toContain('topics')
     expect(parseFailing('law: 专利法\ndocument: x\narticles:\n  - article: 1\n    topics: [""]').message)
       .toContain('非空字符串')
+  })
+
+  it('rejects an unknown root key with its field path', () => {
+    const error = parseFailing('law: 专利法\ndocument: x\ntopic: y\narticles:\n  - article: 1\n    topics: [a]')
+    expect(error.message).toContain('法条索引根对象')
+    expect(error.message).toContain('topic')
+  })
+
+  it('rejects an unknown article key with its field path', () => {
+    const error = parseFailing('law: 专利法\ndocument: x\narticles:\n  - article: 1\n    topics: [a]\n    paragraph: [1]')
+    expect(error.message).toContain('articles[0]')
+    expect(error.message).toContain('paragraph')
   })
 
   it('rejects a malformed paragraph list', () => {

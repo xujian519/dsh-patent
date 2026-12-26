@@ -45,7 +45,7 @@ kind: "package-reference"
 <a id="article-decision"></a>
 ## 逐条判定
 
-`decideArticleCitation` 把一条引用对法条基线判定为 `valid`、`mismatch`、`unmatched`、`out-of-range`、`not-indexed` 或 `unverified`，理由文案使用模型语言；`articleComparableEntries`、`findCompetingEntries`、`PropositionCarrier`、`supportMismatchReason`、`transcribedText`、`truncateProposition` 与 `formatPercent` 是各领域 verify 路径围绕它组装的助手。`mismatch` 的理由点出承载命题的条目，并引用承载它的原文或主题词。
+`decideArticleCitation` 把一条引用对法条基线判定为 `valid`、`mismatch`、`unmatched`、`out-of-range`、`not-indexed` 或 `unverified`，理由文案使用模型语言；`articleCitationFocus` 把点名款或项的引用窄化到对应文本：被点的款须在 `paragraphs` 的 1..N 列表内并与正文分段一一对齐；被点的项须匹配正文中的项标记（行首 `（一）…` 或 `1.`，以及段内标点后的 `（一）…`）；无法定位所引款或项的引用报 `unverified` 或 `mismatch`，绝不回退整条；`articleParagraphNumbers` 返回同一套分段得到的款号，供生成器登记 `paragraphs`；`articleComparableEntries`、`findCompetingEntries`、`PropositionCarrier`、`supportMismatchReason`、`transcribedText`、`truncateProposition` 与 `formatPercent` 是各领域 verify 路径围绕它组装的助手。`mismatch` 的理由点出承载命题的条目，并引用承载它的原文或主题词。
 
 <a id="tool-scaffolding"></a>
 ## 工具脚手架
@@ -62,7 +62,7 @@ kind: "package-reference"
 
 - **本包不分发法条数据。** 基线、条目与法名是各领域索引包拥有的领域数据，本包只对调用方给定的条目求值。
 - **重合度信号是词面的。** 围绕同义词改写的命题够不到主题词与转录文本两路信号，按设计报 `unmatched`；需要语义匹配的部署应在自己的 verify 路径中扩展，而不是在这里。
-- **款号窄化需要已登记的款列表。** 条目省略 `paragraphs` 时，`decideArticleCitation` 跳过款号检查。必须拒绝未知款号的调用方要自己提供列表；缺列表不会报成 `unverified`。
+- **款与项窄化失败关闭。** `articleCitationFocus` 只在条目的 `paragraphs` 列表为 1..N 且与转录正文分段一致时隔离所引款，只在所引款正文带有匹配项标记时隔离所引项。缺少 `paragraphs`、元数据与正文不对齐、项标记无法解析或无法定位、同一项号在多款重复出现，都会报 `unverified` 或 `mismatch`；只有既不点名款也不点名项的引用才按整条正文匹配。
 - **语法留在各领域。** legal-law 与 patent-law 的 reference 文件保留各自的引用语法、索引、工具名与判定表之后的说明。逐条判定、判定表与 `tests/fixtures/citation-samples.ts` 中的一致性样例是共享的；`CONFORMANCE_POLICIES` 记下两套默认策略，二者在 `not-indexed` 与 `unverified` 上不同。
 
 ### 开发备注

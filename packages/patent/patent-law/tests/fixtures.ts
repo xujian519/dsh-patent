@@ -11,7 +11,7 @@ export const VERIFIED_ARTICLE_22: ArticleEntry = {
   article: 22,
   paragraphs: [1, 2, 3],
   topics: ['新颖性', '创造性'],
-  text: '授予专利权的发明，应当具备新颖性、创造性和实用性。',
+  text: '授予专利权的发明，应当具备新颖性、创造性和实用性。\n新颖性，是指该发明或者实用新型不属于现有技术。\n创造性，是指与现有技术相比，该发明具有突出的实质性特点和显著的进步。',
   sourceDoc: '主席令第五十五号',
   verifiedOn: '2026-01-01',
 }

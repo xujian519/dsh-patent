@@ -35,6 +35,7 @@ export type { ComparableEntry, OverlapIndex } from './text-overlap.ts'
 export {
   articleCitationFocus,
   articleComparableEntries,
+  articleParagraphNumbers,
   decideArticleCitation,
   findCompetingEntries,
   formatPercent,

@@ -372,11 +372,13 @@ function carrierExcerpt(index: OverlapIndex, proposition: string, text: string):
   return truncateProposition(bestScore > 0 ? best : text.replace(/\s+/gu, ' '))
 }
 
-/** One paragraph of an article, with the item lines that belong to it. */
+/** One item marker inside a paragraph, with the text from its marker to the next. */
+type ParagraphItem = { item: number; text: string }
+
+/** One paragraph of an article. */
 type ParagraphSpan = {
   paragraph: number
   text: string
-  items: { item: number; text: string }[]
 }
 
 /** A proposition match limited to the cited paragraph or item. */
@@ -389,30 +391,102 @@ export type ArticleCitationFocus = {
   siblings: { label: string; text: string }[]
   /** Set when the citation names an item the transcribed text does not contain. */
   missingItem: string | null
+  /** Set when the named paragraph or item cannot be located from the transcribed text and metadata. */
+  unverified: string | null
 }
 
+/** A parenthesized item marker at the start of a line: `（一）` or `(1)`. */
 const ITEM_LINE = /^[（(]\s*([〇零一二三四五六七八九十百0-9]+)\s*[）)]/
 
+/** A numbered item marker at the start of a line: `1.`, `1、`, or `1．`. */
+const NUMBERED_ITEM_LINE = /^(\d+)\s*[.、．]/
+
+/** A parenthesized item marker anywhere in a paragraph's text. */
+const ITEM_MARKER = /[（(]\s*([〇零一二三四五六七八九十百0-9]+)\s*[）)]/gu
+
+/** First character of a numeral that may follow `第` in a statute division heading. */
+const DIVISION_NUMBER = /^[〇零一二三四五六七八九十百千0-9]/
+
+/** A statute division heading leaked into a transcribed article text: `第二编`, `第一章`, `第三节`. */
+const DIVISION_HEADING = /^第[〇零一二三四五六七八九十百千0-9]+(?:分?编|章|节|目)(?:[\s\u3000]|$)/
+
+/** A closing or annex heading leaked into a transcribed article text. */
+const ANNEX_HEADING = /^(?:附[\s\u3000]*则|附件[〇零一二三四五六七八九十0-9]+)$/
+
 /**
- * Read the item number at the start of a line, or null when the line is not an item.
+ * Whether a line is a markdown or statute-structure heading rather than article text.
  * @param line - one trimmed line of an article.
- * @returns the item, or null.
+ * @returns true when the line is a leaked heading.
  */
-function readItemLine(line: string): { item: number; text: string } | null {
-  const match = ITEM_LINE.exec(line)
-  const raw = match?.[1]
-  if (raw === undefined) return null
-  const item = parseCnNumber(raw)
-  if (item === null) return null
-  return { item, text: line }
+function isStructuralHeading(line: string): boolean {
+  const first = line.charAt(0)
+  if (first === '#') return /^#{1,6}\s/u.test(line)
+  if (first === '第') return DIVISION_NUMBER.test(line.charAt(1)) && DIVISION_HEADING.test(line)
+  if (first === '附') return ANNEX_HEADING.test(line)
+  return false
+}
+
+/**
+ * Read an item marker at the start of a line, or null when the line is not an item.
+ * @param line - one trimmed line of an article.
+ * @returns the item number, or null.
+ */
+function readItemLine(line: string): number | null {
+  const parenthesized = ITEM_LINE.exec(line)
+  if (parenthesized !== null) return parseCnNumber(parenthesized[1] as string)
+  const numbered = NUMBERED_ITEM_LINE.exec(line)
+  if (numbered !== null) return parseCnNumber(numbered[1] as string)
+  return null
+}
+
+/**
+ * Read every item marker a paragraph's text carries.
+ *
+ * Parenthesized markers count when they start a line or follow punctuation, so a
+ * cross-reference such as `第（四）项` inside a sentence is not an item marker.
+ * Numbered markers count only at the start of a line.
+ * @param text - the paragraph text.
+ * @returns the items in order, with the text from each marker to the next, and whether a marker could not be parsed.
+ */
+function parseItems(text: string): { items: ParagraphItem[]; hasUnparseableMarker: boolean } {
+  const markers: { start: number; end: number; item: number | null }[] = []
+  for (const match of text.matchAll(ITEM_MARKER)) {
+    const start = match.index
+    const before = start === 0 ? '' : text.charAt(start - 1)
+    if (/[\u4e00-\u9fff0-9A-Za-z]/.test(before)) continue
+    markers.push({ start, end: start + match[0].length, item: parseCnNumber(match[1] as string) })
+  }
+  let lineStart = 0
+  for (const line of text.split('\n')) {
+    const trimmed = line.trimStart()
+    const numbered = NUMBERED_ITEM_LINE.exec(trimmed)
+    if (numbered !== null) {
+      const start = lineStart + line.length - trimmed.length
+      markers.push({ start, end: start + numbered[0].length, item: parseCnNumber(numbered[1] as string) })
+    }
+    lineStart += line.length + 1
+  }
+  markers.sort((left, right) => left.start - right.start)
+  const items: ParagraphItem[] = []
+  let hasUnparseableMarker = false
+  for (const [index, marker] of markers.entries()) {
+    if (marker.item === null) {
+      hasUnparseableMarker = true
+      continue
+    }
+    const nextStart = markers[index + 1]?.start ?? text.length
+    items.push({ item: marker.item, text: text.slice(marker.start, nextStart).trim() })
+  }
+  return { items, hasUnparseableMarker }
 }
 
 /**
  * Split transcribed article text into paragraphs.
  *
- * A line that does not open with an item marker starts a paragraph. An item
- * line belongs to the paragraph before it; an article that opens with an item
- * keeps that item on the first paragraph.
+ * A line that is neither an item marker nor a leaked structural heading starts
+ * a paragraph. An item line belongs to the paragraph before it; an article that
+ * opens with an item keeps that item on the first paragraph. Markdown headings
+ * and chapter/section headers the source carried are not article paragraphs.
  * @param text - the article text.
  * @returns the paragraphs, in order.
  */
@@ -421,81 +495,176 @@ function paragraphSpans(text: string): ParagraphSpan[] {
   let current: ParagraphSpan | null = null
   for (const raw of text.split('\n')) {
     const line = raw.trim()
-    if (line === '') continue
-    const item = readItemLine(line)
-    if (item !== null) {
+    if (line === '' || isStructuralHeading(line)) continue
+    if (readItemLine(line) !== null) {
       if (current === null) {
-        current = { paragraph: spans.length + 1, text: line, items: [item] }
+        current = { paragraph: 1, text: line }
         spans.push(current)
       } else {
-        current.items.push(item)
         current.text = `${current.text}\n${line}`
       }
       continue
     }
-    current = { paragraph: spans.length + 1, text: line, items: [] }
+    current = { paragraph: spans.length + 1, text: line }
     spans.push(current)
   }
   return spans
 }
 
 /**
+ * List the paragraph numbers an article's transcribed text breaks into.
+ *
+ * The generator records this list as an entry's `paragraphs`, and the runtime
+ * narrowing reads the same paragraph breaks from the text.
+ * @param text - the transcribed article text.
+ * @returns the paragraph numbers in order (`[1, 2, ...]`), empty for an empty text.
+ */
+export function articleParagraphNumbers(text: string): number[] {
+  return paragraphSpans(text).map(span => span.paragraph)
+}
+
+/** A paragraph span with its parsed items and marker status. */
+type ParsedSpan = { span: ParagraphSpan; items: ParagraphItem[]; hasUnparseableMarker: boolean }
+
+/** Paragraph spans of one article text, with its parsed items once an item is cited. */
+type ArticleTextStructure = {
+  spans: ParagraphSpan[]
+  parsed: ParsedSpan[] | null
+}
+
+/** Text structures kept for repeated citations of the same article text. */
+const articleTextStructures = new Map<string, ArticleTextStructure>()
+
+/** How many article texts keep their parsed paragraph and item structure cached. */
+const ARTICLE_TEXT_CACHE_LIMIT = 16
+
+/**
+ * Paragraph and item structure of an article text, parsed once and reused.
+ *
+ * The cache is keyed by the text and holds a bounded window, so one-off texts
+ * do not stay retained.
+ * @param text - the transcribed article text.
+ * @returns the structure, built on first use.
+ */
+function articleTextStructure(text: string): ArticleTextStructure {
+  const cached = articleTextStructures.get(text)
+  if (cached !== undefined) return cached
+  const structure: ArticleTextStructure = { spans: paragraphSpans(text), parsed: null }
+  articleTextStructures.set(text, structure)
+  if (articleTextStructures.size > ARTICLE_TEXT_CACHE_LIMIT) {
+    articleTextStructures.delete(articleTextStructures.keys().next().value as string)
+  }
+  return structure
+}
+
+/**
+ * Parse the item markers of every paragraph span, reusing the cached result.
+ * @param structure - the article's cached paragraph structure.
+ * @returns the spans with their parsed items and marker status.
+ */
+function parsedSpans(structure: ArticleTextStructure): ParsedSpan[] {
+  if (structure.parsed !== null) return structure.parsed
+  const parsed = structure.spans.map(span => ({ span, ...parseItems(span.text) }))
+  structure.parsed = parsed
+  return parsed
+}
+
+/**
  * The text a paragraph- or item-level citation is decided against.
  *
- * Paragraph existence still comes from the entry's `paragraphs` list: a listed
- * paragraph is isolated only when the text has one span per listed paragraph,
- * in order. An item is isolated only when the host paragraph's text marks items.
- * Otherwise the whole article stays the match text, which is the behavior of an
- * entry that has not recorded its paragraphs.
+ * Paragraph existence comes from the entry's `paragraphs` list: a cited
+ * paragraph is isolated only when the list is 1..N and the text has one
+ * paragraph span per listed paragraph, in order. An item is isolated only when
+ * its host paragraph's text carries a matching item marker. A citation that
+ * names a paragraph or item the structure cannot locate fails closed with
+ * `unverified` or `missingItem`; it never falls back to the whole article.
  * @param entry - the indexed article.
  * @param reference - the cited paragraph and item, when the citation names them.
- * @returns the match text, the sibling spans, and a missing-item reason.
+ * @returns the match text, the sibling spans, and the missing or unverified reason.
  */
 export function articleCitationFocus(
   entry: { article: number; amendment?: number; paragraphs?: number[]; text: string },
   reference: { amendment?: number; paragraph?: number; item?: number },
 ): ArticleCitationFocus {
-  const spans = paragraphSpans(entry.text)
+  const structure = articleTextStructure(entry.text)
+  const spans = structure.spans
   const listed = entry.paragraphs
   const aligned = listed !== undefined
     && spans.length === listed.length
     && listed.every((number, index) => number === index + 1)
   const citedParagraph = reference.paragraph
-  const span = citedParagraph !== undefined && aligned ? spans[citedParagraph - 1] : undefined
-  const host = span ?? (reference.item !== undefined && spans.length === 1 ? spans[0] : undefined)
-  const whole = { text: entry.text, narrowed: false, siblings: [], missingItem: null }
-  if (host === undefined) return whole
+  const citedItem = reference.item
   const label = articleLabel({ article: entry.article, ...(reference.amendment === undefined ? {} : { amendment: reference.amendment }) })
   const paragraphLabel = citedParagraph === undefined ? '' : `第 ${citedParagraph} 款`
-  if (reference.item !== undefined && host.items.length > 0) {
-    const item = host.items.find(candidate => candidate.item === reference.item)
-    if (item === undefined) {
-      return {
-        text: host.text,
-        narrowed: false,
-        siblings: [],
-        missingItem: `${label}${paragraphLabel}的正文不含第 ${reference.item} 项`,
-      }
+  const whole = { text: entry.text, narrowed: false, siblings: [], missingItem: null, unverified: null }
+  if (citedParagraph !== undefined) {
+    if (listed === undefined) {
+      return { ...whole, unverified: `${label}未登记款数（paragraphs），尚未核验第 ${citedParagraph} 款` }
     }
-    const siblings = host.items
-      .filter(candidate => candidate.item !== item.item)
-      .map(candidate => ({
-        label: `${label}${paragraphLabel}第 ${candidate.item} 项`,
-        text: candidate.text,
-      }))
-    return { text: item.text, narrowed: true, siblings, missingItem: null }
+    if (!listed.includes(citedParagraph)) {
+      return { ...whole, unverified: `${label}索引载明共 ${listed.length} 款，不含第 ${citedParagraph} 款` }
+    }
+    if (!aligned) {
+      return { ...whole, unverified: `${label}的正文分段与索引登记的 ${listed.length} 款无法对齐，尚未核验第 ${citedParagraph} 款` }
+    }
+  } else if (citedItem !== undefined && listed !== undefined && !aligned) {
+    return { ...whole, unverified: `${label}的正文分段与索引登记的 ${listed.length} 款无法对齐，尚未核验所引项` }
   }
-  if (span === undefined) return whole
+
+  const host = citedParagraph === undefined ? undefined : spans[citedParagraph - 1]
+  if (citedItem === undefined) {
+    if (host === undefined) return whole
+    return {
+      text: host.text,
+      narrowed: true,
+      siblings: spans
+        .filter(candidate => candidate.paragraph !== host.paragraph)
+        .map(candidate => ({
+          label: `${label}第 ${candidate.paragraph} 款`,
+          text: candidate.text,
+        })),
+      missingItem: null,
+      unverified: null,
+    }
+  }
+
+  const candidates = host === undefined
+    ? parsedSpans(structure)
+    : [{ span: host, ...parseItems(host.text) }]
+  const scopeLabel = host === undefined ? label : `${label}${paragraphLabel}`
+  const matches = candidates.flatMap(candidate => candidate.items
+    .filter(item => item.item === citedItem)
+    .map(item => ({ span: candidate.span, item })))
+  const [match] = matches
+  if (match !== undefined && matches.length === 1) {
+    const siblings = candidates.flatMap(candidate => candidate.items
+      .filter(item => !(candidate.span.paragraph === match.span.paragraph && item.item === match.item.item))
+      .map(item => ({
+        label: host === undefined
+          ? `${label}第 ${candidate.span.paragraph} 款第 ${item.item} 项`
+          : `${label}${paragraphLabel}第 ${item.item} 项`,
+        text: item.text,
+      })))
+    return { text: match.item.text, narrowed: true, siblings, missingItem: null, unverified: null }
+  }
+  if (matches.length > 1) {
+    const paragraphs = [...new Set(matches.map(match => match.span.paragraph))].join('、')
+    return {
+      ...whole,
+      unverified: host === undefined
+        ? `${label}第 ${citedItem} 项在第 ${paragraphs} 款重复出现，请写明款号`
+        : `${scopeLabel}的第 ${citedItem} 项重复出现，无法确定对应文本`,
+    }
+  }
+  if (candidates.some(candidate => candidate.hasUnparseableMarker)) {
+    return { ...whole, unverified: `${scopeLabel}的项标记无法解析，无法核验第 ${citedItem} 项` }
+  }
+  if (candidates.every(candidate => candidate.items.length === 0)) {
+    return { ...whole, unverified: `${scopeLabel}的转录文本未保留项结构，无法核验第 ${citedItem} 项` }
+  }
   return {
-    text: span.text,
-    narrowed: true,
-    siblings: spans
-      .filter(candidate => candidate.paragraph !== span.paragraph)
-      .map(candidate => ({
-        label: `${label}第 ${candidate.paragraph} 款`,
-        text: candidate.text,
-      })),
-    missingItem: null,
+    ...whole,
+    missingItem: `${scopeLabel}的正文不含第 ${citedItem} 项`,
   }
 }
 
@@ -640,6 +809,7 @@ export function decideArticleCitation<TEntry extends DecisionArticle>(
     ...(entry.paragraphs === undefined ? {} : { paragraphs: entry.paragraphs }),
     text,
   }, reference)
+  if (focus.unverified !== null) return { decision: 'unverified', reason: focus.unverified, entry }
   if (focus.missingItem !== null) return { decision: 'mismatch', reason: focus.missingItem, entry }
   return decideTranscribed(reference, entry, focus.text, entry.sourceDoc, baseline, options, focus)
 }

@@ -15,7 +15,7 @@ const VERIFIED_ARTICLE: ArticleEntry = {
   article: 22,
   paragraphs: [1, 2, 3],
   topics: ['新颖性', '创造性'],
-  text: '现行条文',
+  text: '第一款现行条文。\n第二款现行条文。\n第三款现行条文。',
   sourceDoc: '主席令第五十五号',
   verifiedOn: '2026-01-01',
 }
@@ -153,11 +153,13 @@ describe('verifyCitation on statutes', () => {
     expect(finding.reason).toContain('共 3 款')
   })
 
-  it('skips the paragraph check when the entry does not list its paragraphs', () => {
+  it('reports an unverified decision when the entry does not list its paragraphs', () => {
     const index = new Map<LawName, LawBaseline>([['专利法', statute({
       articles: [withoutParagraphs(VERIFIED_ARTICLE)],
     })]])
-    expect(verifyCitation(articleRef(22, 9), index).decision).toBe('valid')
+    const finding = verifyCitation(articleRef(22, 9), index)
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('未登记款数')
   })
 
   it('matches a proposition against the named paragraph and names a sibling paragraph', () => {
@@ -177,7 +179,7 @@ describe('verifyCitation on statutes', () => {
     expect(sibling.reason).toContain('第 1 款')
   })
 
-  it('keeps the whole article when the paragraph list does not line up with the text', () => {
+  it('reports an unverified decision when the paragraph list does not line up with the text', () => {
     const index = new Map<LawName, LawBaseline>([['专利法', statute({
       articles: [{
         ...VERIFIED_ARTICLE,
@@ -187,13 +189,14 @@ describe('verifyCitation on statutes', () => {
       }],
     })]])
     const finding = verifyCitation(articleRef(22, 1), index, { proposition: '整条主题' })
-    expect(finding.decision).toBe('valid')
-    expect(finding.reason).not.toContain('第 1 款')
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('无法对齐')
   })
 
   it('matches a proposition against the named item and rejects an absent item', () => {
     const entry = {
       ...VERIFIED_ARTICLE,
+      paragraphs: [1],
       text: '申请人应当写明下列事项：\n（一）名称。\n（二）地址。',
     }
     const index = new Map<LawName, LawBaseline>([['专利法', statute({ articles: [entry] })]])
@@ -252,7 +255,7 @@ describe('verifyCitation on statutes', () => {
     expect(sibling.reason).toContain('第 1 款第 2 项')
   })
 
-  it('keeps the whole article when a named item has no item markers to isolate', () => {
+  it('reports unverified when a named item has no item markers to isolate', () => {
     const itemRef: LawReference = {
       kind: 'law-article',
       law: '专利法',
@@ -264,8 +267,8 @@ describe('verifyCitation on statutes', () => {
       articles: [{ ...withoutParagraphs(VERIFIED_ARTICLE), topics: ['整条主题'], text: '只有一段正文。' }],
     })]])
     const whole = verifyCitation(itemRef, single, { proposition: '整条主题' })
-    expect(whole.decision).toBe('valid')
-    expect(whole.reason).not.toContain('第 2 项')
+    expect(whole.decision).toBe('unverified')
+    expect(whole.reason).toContain('未保留项结构')
     const several = new Map<LawName, LawBaseline>([['专利法', statute({
       articles: [{
         ...withoutParagraphs(VERIFIED_ARTICLE),
@@ -274,11 +277,11 @@ describe('verifyCitation on statutes', () => {
       }],
     })]])
     const unsplit = verifyCitation(itemRef, several, { proposition: '整条主题' })
-    expect(unsplit.decision).toBe('valid')
-    expect(unsplit.reason).not.toContain('第 2 项')
+    expect(unsplit.decision).toBe('unverified')
+    expect(unsplit.reason).toContain('未保留项结构')
   })
 
-  it('does not narrow when the paragraph list is not 1..N in order', () => {
+  it('reports unverified when the paragraph list is not 1..N in order', () => {
     const index = new Map<LawName, LawBaseline>([['专利法', statute({
       articles: [{
         ...VERIFIED_ARTICLE,
@@ -288,8 +291,8 @@ describe('verifyCitation on statutes', () => {
       }],
     })]])
     const finding = verifyCitation(articleRef(22, 1), index, { proposition: '整条主题' })
-    expect(finding.decision).toBe('valid')
-    expect(finding.reason).not.toContain('第 1 款')
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('无法对齐')
   })
 
   it('does not let an article topic stand in for the named paragraph', () => {

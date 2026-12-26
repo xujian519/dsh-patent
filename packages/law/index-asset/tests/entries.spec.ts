@@ -92,7 +92,7 @@ describe('reading the paragraph list', () => {
 describe('the transcription record of an entry', () => {
   it('accepts an entry whose text, source, and verification date agree', () => {
     const [entry] = readArticleEntries([
-      article({ article: 22, text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' }),
+      article({ article: 22, paragraphs: [1], text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' }),
     ], fail)
     expect(entry).toMatchObject({ text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' })
   })
@@ -198,5 +198,37 @@ describe('reading the asset file', () => {
 
   it('rejects a file holding more than one document', () => {
     expect(() => parseYamlMapping('law: 专利法\n---\nlaw: 专利法实施细则\n', '法条索引', fail)).toThrow(/YAML 解析失败/)
+  })
+})
+
+describe('closed article schema and transcribed paragraph metadata', () => {
+  it.each([
+    ['paragraph', [1]],
+    ['topic', ['新颖性']],
+    ['verifedOn', '2026-01-01'],
+    ['extra', true],
+  ])('rejects the unknown or misspelled key %s with its field path', (field, value) => {
+    const entry = article({ article: 22 })
+    entry[field] = value
+    expect(() => readArticleEntries([entry], fail))
+      .toThrow(new RegExp(`articles\\[0\\]\\.${field}.*未知字段|articles\\[0\\].*未知字段.*${field}`))
+  })
+
+  it('rejects a transcribed entry that does not record its paragraph list', () => {
+    expect(() => readArticleEntries([
+      article({ article: 22, text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' }),
+    ], fail)).toThrow(/articles\[0\].*paragraphs/)
+  })
+
+  it('accepts a transcribed entry that records its paragraph list', () => {
+    const [entry] = readArticleEntries([
+      article({ article: 22, paragraphs: [1], text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' }),
+    ], fail)
+    expect(entry).toMatchObject({ paragraphs: [1], text: '条文' })
+  })
+
+  it('accepts an untranscribed entry without a paragraph list', () => {
+    const [entry] = readArticleEntries([article({ article: 22 })], fail)
+    expect(entry).not.toHaveProperty('paragraphs')
   })
 })

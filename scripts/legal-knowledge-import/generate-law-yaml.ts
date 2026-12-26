@@ -11,6 +11,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, relative } from 'node:path'
 import { dump as yamlDump } from 'js-yaml'
+import { articleParagraphNumbers } from '@deepseek-ai/dsh-law-core'
 import { LEGAL_LAW_MANIFEST_FILE } from '../../packages/legal/legal-law/src/asset-location.ts'
 import { writeLawManifest } from './generate-law-manifest.ts'
 import { parseLawMarkdown, type ParsedLaw } from './parse-law-md.ts'
@@ -204,14 +205,18 @@ export function generateYamlIndex(parsed: ParsedLaw, options: GenerateIndexOptio
     }
   }
 
-  const articles = uniqueArticles.map(article => ({
-    article: article.number,
-    ...(article.amendment === undefined ? {} : { amendment: article.amendment }),
-    topics: extractTopicsFromText(article.text, parsed.shortName),
-    text: transcribe && article.text.trim() !== '' ? article.text : null,
-    sourceDoc,
-    verifiedOn,
-  }))
+  const articles = uniqueArticles.map((article) => {
+    const text = transcribe && article.text.trim() !== '' ? article.text : null
+    return {
+      article: article.number,
+      ...(article.amendment === undefined ? {} : { amendment: article.amendment }),
+      topics: extractTopicsFromText(article.text, parsed.shortName),
+      ...(text === null ? {} : { paragraphs: articleParagraphNumbers(text) }),
+      text,
+      sourceDoc,
+      verifiedOn,
+    }
+  })
 
   const header = `# ${parsed.name}法条索引 — 自动生成。${parsed.subtitle ? `（${parsed.subtitle}）` : ''}\n#\n# 源文件：${basename(parsed.sourceFile)}\n`
 
@@ -226,11 +231,19 @@ export function generateYamlIndex(parsed: ParsedLaw, options: GenerateIndexOptio
     articles,
   }
 
-  return header + yamlDump(data, {
+  return header + inlineParagraphLists(yamlDump(data, {
     lineWidth: -1,
     noRefs: true,
     quotingType: "'",
     sortKeys: false,
+  }))
+}
+
+/** Render each article's paragraph list on one line, the way the shipped index records it. */
+function inlineParagraphLists(yaml: string): string {
+  return yaml.replace(/^(    paragraphs:\n(?:      - \d+\n)+)/gm, (block) => {
+    const numbers = [...block.matchAll(/^      - (?<number>\d+)$/gm)].map(match => (match.groups as { number: string }).number)
+    return `    paragraphs: [${numbers.join(', ')}]\n`
   })
 }
 

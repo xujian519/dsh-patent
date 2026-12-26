@@ -61,6 +61,7 @@ const INDEX_YAML = [
   'articles:',
   '  - article: 143',
   '    topics: [民事法律行为]',
+  '    paragraphs: [1]',
   '    text: 具备下列条件的民事法律行为有效。',
   '    sourceDoc: 官方全文',
   '    verifiedOn: 2026-10-23',
@@ -76,6 +77,7 @@ const MINIMAL_INDEX: Map<LegalLawName, LegalLawBaseline> = new Map([['民法典'
   articles: [{
     article: 143,
     topics: ['民事法律行为'],
+    paragraphs: [1],
     text: '具备下列条件的民事法律行为有效。',
     sourceDoc: '官方全文',
     verifiedOn: '2026-10-23',

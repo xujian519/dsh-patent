@@ -45,7 +45,7 @@ A legal-domain citation of 《民法典》第 143 条 and a patent-domain citati
 <a id="article-decision"></a>
 ## Article decision
 
-`decideArticleCitation` resolves one citation against a law's baseline to `valid`, `mismatch`, `unmatched`, `out-of-range`, `not-indexed`, or `unverified`, with a reason line in the model's language; `articleComparableEntries`, `findCompetingEntries`, `PropositionCarrier`, `supportMismatchReason`, `transcribedText`, `truncateProposition`, and `formatPercent` are the helpers a domain verify path assembles around it. A mismatch reason names the carrying entries and quotes the text or topic that carries the proposition.
+`decideArticleCitation` resolves one citation against a law's baseline to `valid`, `mismatch`, `unmatched`, `out-of-range`, `not-indexed`, or `unverified`, with a reason line in the model's language; `articleCitationFocus` narrows a citation naming a 款 or 项 to that text: a cited 款 must be listed in `paragraphs` as 1..N and line up with the text's paragraph spans, and a cited 项 must match an item marker (`（一）…` or `1.` at line start, or `（一）…` after punctuation inside a paragraph); a citation whose 款 or 项 cannot be located is `unverified` or `mismatch` and never falls back to the whole article; `articleParagraphNumbers` reports the paragraph numbers the same split yields so generators can record `paragraphs`; `articleComparableEntries`, `findCompetingEntries`, `PropositionCarrier`, `supportMismatchReason`, `transcribedText`, `truncateProposition`, and `formatPercent` are the helpers a domain verify path assembles around it. A mismatch reason names the carrying entries and quotes the text or topic that carries the proposition.
 
 <a id="tool-scaffolding"></a>
 ## Tool scaffolding
@@ -61,7 +61,7 @@ A legal-domain citation of 《民法典》第 143 条 and a patent-domain citati
 
 - **No statute data ships here.** Baselines, article entries, and law names are domain data owned by each domain's index packages; this package only computes over the entries a caller hands it.
 - **The overlap signals are lexical.** A proposition reworded around a synonym neither the topics nor the transcribed text lists reaches no signal and is reported `unmatched` by design, so a deployment that needs semantic matching must add it in its own verify path rather than here.
-- **Paragraph narrowing needs a recorded paragraph list.** `decideArticleCitation` skips the 款 check when an entry omits `paragraphs`. A caller that must reject an unknown 款 supplies the list; a missing list is not reported as `unverified`.
+- **Paragraph and item narrowing fail closed.** `articleCitationFocus` isolates a cited 款 only when the entry's `paragraphs` list is 1..N and matches the paragraph breaks in its transcribed text, and a cited 项 only when the cited paragraph's text carries a matching item marker. Missing or misaligned `paragraphs`, an item marker that cannot be parsed or cannot be located, and a repeated item number across paragraphs report `unverified` or `mismatch`; only a citation naming neither a 款 nor a 项 matches the whole article.
 - **Grammars stay per domain.** The legal-law and patent-law reference files keep their own citation grammars, indexes, tool names, and the notes after the decision table. The article decision, the decision table, and the conformance samples in `tests/fixtures/citation-samples.ts` are shared; `CONFORMANCE_POLICIES` records the two default policy sets, which differ on `not-indexed` and `unverified`.
 
 ### Dev Note

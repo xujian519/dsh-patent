@@ -244,3 +244,130 @@ describe('LegalArticleEntry', () => {
     expect(Object.keys(indexed).sort()).toEqual(Object.keys(VERIFIED_ARTICLE).sort())
   })
 })
+
+describe('paragraph and item narrowing — F-LEG-034/035/036', () => {
+  const MULTI: LegalArticleEntry = {
+    article: 22,
+    paragraphs: [1, 2],
+    topics: ['创造性'],
+    text: '第一款内容。\n第二款内容：\n（一）第一项内容\n（二）第二项内容',
+    sourceDoc: 'fixture',
+    verifiedOn: '2026-10-23',
+  }
+  const PLAIN: LegalArticleEntry = {
+    article: 10,
+    paragraphs: [1],
+    topics: ['诚信原则'],
+    text: '民事主体从事民事活动，应当遵循诚信原则。',
+    sourceDoc: 'fixture',
+    verifiedOn: '2026-10-23',
+  }
+  const UNLISTED: LegalArticleEntry = {
+    article: 11,
+    topics: ['行政复议'],
+    text: '第一段内容。\n第二段内容。',
+    sourceDoc: 'fixture',
+    verifiedOn: '2026-10-23',
+  }
+  const indexOf = (articles: LegalArticleEntry[]): Map<LegalLawName, LegalLawBaseline> => new Map([
+    ['民法典', civilCodeBaseline({ articles })],
+  ])
+  const ref = (article: number, fields: { paragraph?: number; item?: number }): LegalLawReference => ({
+    kind: 'law-article',
+    law: '民法典',
+    article,
+    ...fields,
+    raw: `民法典第${article}条`,
+  })
+
+  it('never marks a paragraph valid when the entry records no paragraphs', () => {
+    const index = indexOf([UNLISTED])
+    for (const paragraph of [1, 2, 99]) {
+      const finding = verifyLegalCitation(ref(11, { paragraph }), index)
+      expect(finding.decision, `paragraph ${paragraph}`).toBe('unverified')
+      expect(finding.reason).toContain('未登记款数')
+      expect(finding.reason).toContain(String(paragraph))
+    }
+  })
+
+  it('fails closed when paragraph metadata does not align with the transcribed text', () => {
+    const misaligned: LegalArticleEntry = {
+      ...UNLISTED,
+      paragraphs: [1, 2],
+      text: '只有一段内容。',
+    }
+    const finding = verifyLegalCitation(ref(11, { paragraph: 1 }), indexOf([misaligned]))
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('无法对齐')
+  })
+
+  it('rejects a paragraph number the entry does not have', () => {
+    const finding = verifyLegalCitation(ref(22, { paragraph: 99 }), indexOf([MULTI]))
+    expect(finding.decision).toBe('mismatch')
+    expect(finding.reason).toContain('共 2 款')
+    expect(finding.reason).toContain('不含第 99 款')
+  })
+
+  it('validates a paragraph only by its own text', () => {
+    const index = indexOf([MULTI])
+    const supported = verifyLegalCitation(ref(22, { paragraph: 1 }), index, { proposition: '第一款内容' })
+    expect(supported.decision).toBe('valid')
+    expect(supported.reason).toContain('第 1 款')
+    const sibling = verifyLegalCitation(ref(22, { paragraph: 1 }), index, { proposition: '第二款内容' })
+    expect(sibling.decision).toBe('mismatch')
+    expect(sibling.reason).toContain('第 2 款')
+  })
+
+  it('narrows an item-only citation to a unique item and rejects a missing one', () => {
+    const index = indexOf([MULTI])
+    const supported = verifyLegalCitation(ref(22, { item: 2 }), index, { proposition: '第二项内容' })
+    expect(supported.decision).toBe('valid')
+    expect(supported.reason).toContain('第 2 项')
+    const absent = verifyLegalCitation(ref(22, { item: 9 }), index)
+    expect(absent.decision).toBe('mismatch')
+    expect(absent.reason).toBe('第 22 条的正文不含第 9 项')
+  })
+
+  it('fails closed when an item-only citation is ambiguous across paragraphs', () => {
+    const duplicated: LegalArticleEntry = {
+      ...MULTI,
+      text: '前款内容：\n（一）甲项\n后款内容：\n（一）乙项',
+    }
+    const finding = verifyLegalCitation(ref(22, { item: 1 }), indexOf([duplicated]))
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('重复')
+  })
+
+  it('rejects a missing item inside an explicit paragraph', () => {
+    const finding = verifyLegalCitation(ref(22, { paragraph: 2, item: 9 }), indexOf([MULTI]))
+    expect(finding.decision).toBe('mismatch')
+    expect(finding.reason).toBe('第 22 条第 2 款的正文不含第 9 项')
+  })
+
+  it('rejects an item when the cited paragraph has no item structure', () => {
+    const finding = verifyLegalCitation(ref(10, { paragraph: 1, item: 9 }), indexOf([PLAIN]))
+    expect(finding.decision).toBe('unverified')
+    expect(finding.reason).toContain('未保留项结构')
+  })
+
+  it('parses inline item markers and fails closed on unparseable ones', () => {
+    const inline: LegalArticleEntry = {
+      ...PLAIN,
+      text: '具备下列条件的民事法律行为有效：（一）行为能力；（二）意思表示真实。',
+    }
+    const index = indexOf([inline])
+    const supported = verifyLegalCitation(ref(10, { item: 2 }), index, { proposition: '意思表示真实' })
+    expect(supported.decision).toBe('valid')
+    expect(supported.reason).toContain('第 2 项')
+    expect(verifyLegalCitation(ref(10, { item: 9 }), index).decision).toBe('mismatch')
+    const malformed: LegalArticleEntry = {
+      ...PLAIN,
+      text: '具备下列条件的有效：（十十）无法解析的项；（二）意思表示真实。',
+    }
+    expect(verifyLegalCitation(ref(10, { item: 1 }), indexOf([malformed])).decision).toBe('unverified')
+  })
+
+  it('still validates a whole-article citation without paragraph or item narrowing', () => {
+    expect(verifyLegalCitation(ref(11, {}), indexOf([UNLISTED])).decision).toBe('valid')
+  })
+})

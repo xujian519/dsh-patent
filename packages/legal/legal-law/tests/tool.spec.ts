@@ -323,3 +323,75 @@ describe('legal_law_verify tool', () => {
     expect(seen).toBeInstanceOf(AbortSignal)
   }, HOST_TIMEOUT)
 })
+
+describe('legal_law_verify — shipped assets paragraph and item narrowing', () => {
+  const HOST_TIMEOUT = 15_000
+
+  it('narrows a shipped article to its paragraph and items, and never validates an absent one', async () => {
+    const ctx = await host()
+    const absentParagraph = await run(ctx, { references: ['民法典第143条第2款'] })
+    expect(absentParagraph.findings[0]!.decision).toBe('mismatch')
+    expect(absentParagraph.findings[0]!.reason).toContain('共 1 款')
+    expect(absentParagraph.blocked).toBe(true)
+
+    const absentItem = await run(ctx, { references: ['民法典第143条第9项'] })
+    expect(absentItem.findings[0]!.decision).toBe('mismatch')
+    expect(absentItem.findings[0]!.reason).toContain('不含第 9 项')
+    expect(absentItem.blocked).toBe(true)
+
+    const absentExplicitItem = await run(ctx, { references: ['民法典第143条第1款第9项'] })
+    expect(absentExplicitItem.findings[0]!.decision).toBe('mismatch')
+    expect(absentExplicitItem.findings[0]!.reason).toContain('第 143 条第 1 款')
+  }, HOST_TIMEOUT)
+
+  it('validates a shipped item only when its own text carries the proposition', async () => {
+    const ctx = await host()
+    const supported = await run(ctx, {
+      references: ['民法典第143条第1款第2项'],
+      proposition: '意思表示真实',
+    })
+    expect(supported.findings[0]).toMatchObject({ decision: 'valid', policy: 'allow' })
+    expect(supported.findings[0]!.reason).toContain('第 2 项')
+    const sibling = await run(ctx, {
+      references: ['民法典第143条第1款第2项'],
+      proposition: '行为人具有相应的民事行为能力',
+    })
+    expect(sibling.findings[0]).toMatchObject({ decision: 'mismatch', policy: 'block' })
+    expect(sibling.findings[0]!.reason).toContain('第 1 项')
+  }, HOST_TIMEOUT)
+
+  it('rejects a missing item and paragraph on a shipped multi-item article', async () => {
+    const ctx = await host()
+    const absentParagraph = await run(ctx, { references: ['行政复议法第11条第99款'] })
+    expect(absentParagraph.findings[0]!.decision).toBe('mismatch')
+    expect(absentParagraph.findings[0]!.reason).toContain('不含第 99 款')
+    const absentItem = await run(ctx, { references: ['行政复议法第11条第99项'] })
+    expect(absentItem.findings[0]!.decision).toBe('mismatch')
+    expect(absentItem.findings[0]!.reason).toContain('不含第 99 项')
+    const supportedItem = await run(ctx, {
+      references: ['行政复议法第11条第（十五）项'],
+      proposition: '认为行政机关的其他行政行为侵犯其合法权益',
+    })
+    expect(supportedItem.findings[0]!.decision).toBe('valid')
+  }, HOST_TIMEOUT)
+
+  it('reports unverified, never valid, for a paragraph when the entry has no paragraphs', async () => {
+    const blockAll: LegalCitationPolicySet = {
+      mismatch: 'block',
+      unmatched: 'warn',
+      outOfRange: 'block',
+      notIndexed: 'block',
+      unverified: 'block',
+    }
+    const ctx = await host(verifiedIndex, blockAll)
+    for (const reference of ['民法典第143条第1款', '民法典第143条第2款', '民法典第143条第99款']) {
+      const value = await run(ctx, { references: [reference] })
+      expect(value.findings[0]!.decision, reference).toBe('unverified')
+      expect(value.findings[0]!.reason).toContain('未登记款数')
+      expect(value.blocked, reference).toBe(true)
+    }
+    const unknownItem = await run(ctx, { references: ['民法典第143条第9项'] })
+    expect(unknownItem.findings[0]!.decision).toBe('mismatch')
+    expect(unknownItem.blocked).toBe(true)
+  }, HOST_TIMEOUT)
+})

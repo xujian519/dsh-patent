@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  articleCitationFocus,
   articleComparableEntries,
+  articleParagraphNumbers,
   createOverlapIndex,
   decideArticleCitation,
   findCompetingEntries,
@@ -233,5 +235,320 @@ describe('law-name topics', () => {
       proposition: '民法典规定，民事主体在民事活动中的法律地位一律平等。',
     })
     expect(verdict.decision).toBe('valid')
+  })
+})
+
+/** Call the focus helper on a transcribed fixture entry. */
+function focusOn(
+  entry: DecisionArticle,
+  reference: { article: number; amendment?: number; paragraph?: number; item?: number },
+) {
+  if (entry.text === null) throw new Error('fixture article must carry transcribed text')
+  return articleCitationFocus({ ...entry, text: entry.text }, reference)
+}
+
+describe('articleCitationFocus — 条/款/项 narrowing truth table', () => {
+  const multiParagraph: DecisionArticle = {
+    article: 22,
+    paragraphs: [1, 2],
+    topics: [],
+    text: '第一款内容。\n第二款内容：\n（一）第一项内容\n（二）第二项内容',
+    sourceDoc: 'fixture',
+    verifiedOn: '2026-01-01',
+  }
+  const baseline = { law: '专利法', maxArticle: 100, maxVerifiedOn: '2026-01-01', articles: [multiParagraph] }
+
+  it('keeps the whole article when no paragraph or item is named', () => {
+    const focus = focusOn(multiParagraph, { article: 22 })
+    expect(focus).toMatchObject({ text: multiParagraph.text, narrowed: false, missingItem: null, unverified: null })
+  })
+
+  it('narrows to a listed and aligned paragraph and lists its siblings', () => {
+    const focus = focusOn(multiParagraph, { article: 22, paragraph: 1 })
+    expect(focus.text).toBe('第一款内容。')
+    expect(focus.narrowed).toBe(true)
+    expect(focus.unverified).toBeNull()
+    expect(focus.siblings).toEqual([{ label: '第 22 条第 2 款', text: '第二款内容：\n（一）第一项内容\n（二）第二项内容' }])
+  })
+
+  it('narrows an item-only citation to its unique item across paragraphs', () => {
+    const focus = focusOn(multiParagraph, { article: 22, item: 2 })
+    expect(focus).toMatchObject({ text: '（二）第二项内容', narrowed: true, missingItem: null, unverified: null })
+    expect(focus.siblings).toEqual([{ label: '第 22 条第 2 款第 1 项', text: '（一）第一项内容' }])
+  })
+
+  it('reports an item-only citation whose item is absent while the article has items', () => {
+    const focus = focusOn(multiParagraph, { article: 22, item: 9 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.missingItem).toBe('第 22 条的正文不含第 9 项')
+    expect(focus.unverified).toBeNull()
+  })
+
+  it('fails closed when the same item number repeats across paragraphs', () => {
+    const duplicated: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1, 2],
+      text: '前款内容：\n（一）甲项\n后款内容：\n（一）乙项',
+    }
+    const focus = focusOn(duplicated, { article: 22, item: 1 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.missingItem).toBeNull()
+    expect(focus.unverified).toContain('重复')
+    expect(decideArticleCitation({ article: 22, item: 1 }, { ...baseline, articles: [duplicated] }, duplicated, {}).decision)
+      .toBe('unverified')
+  })
+
+  it('reports an explicit paragraph and a missing item as a mismatch', () => {
+    const focus = focusOn(multiParagraph, { article: 22, paragraph: 2, item: 9 })
+    expect(focus.missingItem).toBe('第 22 条第 2 款的正文不含第 9 项')
+    expect(focus.unverified).toBeNull()
+    const verdict = decideArticleCitation({ article: 22, paragraph: 2, item: 9 }, baseline, multiParagraph, {})
+    expect(verdict.decision).toBe('mismatch')
+    expect(verdict.reason).toBe('第 22 条第 2 款的正文不含第 9 项')
+  })
+
+  it('narrows an explicit paragraph and item to the item text', () => {
+    const focus = focusOn(multiParagraph, { article: 22, paragraph: 2, item: 2 })
+    expect(focus).toMatchObject({ text: '（二）第二项内容', narrowed: true, missingItem: null, unverified: null })
+    expect(focus.siblings).toEqual([{ label: '第 22 条第 2 款第 1 项', text: '（一）第一项内容' }])
+  })
+
+  it('fails closed when the cited paragraph has no item structure to locate', () => {
+    const plain: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1],
+      text: '民事主体从事民事活动，应当遵循诚信原则。',
+    }
+    const focus = focusOn(plain, { article: 22, paragraph: 1, item: 9 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.missingItem).toBeNull()
+    expect(focus.unverified).toContain('未保留项结构')
+    expect(focus.unverified).toContain('第 9 项')
+    const verdict = decideArticleCitation({ article: 22, paragraph: 1, item: 9 }, { ...baseline, articles: [plain] }, plain, {})
+    expect(verdict.decision).toBe('unverified')
+    expect(verdict.reason).toContain('未保留项结构')
+  })
+
+  it('parses inline item markers in a single-line paragraph', () => {
+    const inline: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1],
+      text: '具备下列条件的民事法律行为有效：（一）行为人具有相应的民事行为能力；（二）意思表示真实。',
+    }
+    const focus = focusOn(inline, { article: 22, item: 2 })
+    expect(focus).toMatchObject({ text: '（二）意思表示真实。', narrowed: true, missingItem: null, unverified: null })
+    const verdict = decideArticleCitation({ article: 22, item: 2 }, { ...baseline, articles: [inline] }, inline, { proposition: '意思表示真实' })
+    expect(verdict.decision).toBe('valid')
+    expect(verdict.reason).toContain('第 2 项')
+    expect(decideArticleCitation({ article: 22, item: 9 }, { ...baseline, articles: [inline] }, inline, {}).decision).toBe('mismatch')
+  })
+
+  it('fails closed when inline item markers cannot be parsed', () => {
+    const malformed: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1],
+      text: '具备下列条件的有效：（十十）无法解析的项；（二）意思表示真实。',
+    }
+    const focus = focusOn(malformed, { article: 22, item: 1 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.missingItem).toBeNull()
+    expect(focus.unverified).toContain('无法解析')
+    expect(decideArticleCitation({ article: 22, item: 1 }, { ...baseline, articles: [malformed] }, malformed, {}).decision)
+      .toBe('unverified')
+  })
+
+  it('parses numbered items on their own lines', () => {
+    const numbered: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1],
+      text: '有下列情形之一：\n1.第一项内容；\n2.第二项内容。',
+    }
+    const focus = focusOn(numbered, { article: 22, item: 2 })
+    expect(focus.text).toBe('2.第二项内容。')
+    expect(focus.narrowed).toBe(true)
+    expect(focus.unverified).toBeNull()
+  })
+
+  it('ignores cross-references that are not list item markers', () => {
+    const crossRef: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1],
+      text: '对前款第（四）项所列产品的生产方法，可以依照本法规定授予专利权。',
+    }
+    const focus = focusOn(crossRef, { article: 22, item: 4 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.missingItem).toBeNull()
+    expect(focus.unverified).toContain('未保留项结构')
+  })
+
+  it('returns unverified for a paragraph when the entry records no paragraphs', () => {
+    const unlisted: DecisionArticle = {
+      article: 22,
+      topics: [],
+      text: '第一段。\n第二段。',
+      sourceDoc: 'fixture',
+      verifiedOn: '2026-01-01',
+    }
+    for (const paragraph of [1, 2, 99]) {
+      const focus = focusOn(unlisted, { article: 22, paragraph })
+      expect(focus.narrowed).toBe(false)
+      expect(focus.unverified).toContain('未登记款数')
+      expect(focus.unverified).toContain(`第 ${paragraph} 款`)
+      const verdict = decideArticleCitation({ article: 22, paragraph }, { ...baseline, articles: [unlisted] }, unlisted, {})
+      expect(verdict.decision).toBe('unverified')
+    }
+  })
+
+  it('fails closed when paragraph metadata does not line up with the text', () => {
+    for (const misaligned of [
+      { paragraphs: [1, 2], text: '只有一段。' },
+      { paragraphs: [1, 3], text: '第一段。\n第二段。' },
+      { paragraphs: [1, 2], text: '第一段。\n第二段。\n第三段。' },
+    ]) {
+      const entry: DecisionArticle = {
+        article: 22,
+        topics: [],
+        text: misaligned.text,
+        paragraphs: misaligned.paragraphs,
+        sourceDoc: 'fixture',
+        verifiedOn: '2026-01-01',
+      }
+      const focus = focusOn(entry, { article: 22, paragraph: 1 })
+      expect(focus.narrowed).toBe(false)
+      expect(focus.unverified).toContain('无法对齐')
+      const verdict = decideArticleCitation({ article: 22, paragraph: 1 }, { ...baseline, articles: [entry] }, entry, {})
+      expect(verdict.decision).toBe('unverified')
+    }
+  })
+
+  it('fails closed for an item-only citation when paragraph metadata is misaligned', () => {
+    const misaligned: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1, 2],
+      text: '一款正文：（一）第一项；（二）第二项。',
+    }
+    const focus = focusOn(misaligned, { article: 22, item: 1 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.unverified).toContain('无法对齐')
+  })
+
+  it('reports a listed-but-absent paragraph as a mismatch through the decider', () => {
+    const verdict = decideArticleCitation({ article: 22, paragraph: 99 }, baseline, multiParagraph, {})
+    expect(verdict.decision).toBe('mismatch')
+    expect(verdict.reason).toBe('第 22 条索引载明共 2 款，不含第 99 款')
+  })
+
+  it('decides paragraph-level propositions only on the cited paragraph text', () => {
+    const supported = decideArticleCitation({ article: 22, paragraph: 1 }, baseline, multiParagraph, { proposition: '第一款内容' })
+    expect(supported.decision).toBe('valid')
+    expect(supported.reason).toContain('第 1 款')
+    const sibling = decideArticleCitation({ article: 22, paragraph: 1 }, baseline, multiParagraph, { proposition: '第二款内容' })
+    expect(sibling.decision).toBe('mismatch')
+    expect(sibling.reason).toContain('第 2 款')
+  })
+
+  it('decides item-level propositions only on the cited item text', () => {
+    const supported = decideArticleCitation({ article: 22, item: 2 }, baseline, multiParagraph, { proposition: '第二项内容' })
+    expect(supported.decision).toBe('valid')
+    expect(supported.reason).toContain('第 2 项')
+    expect(supported.reason).not.toContain('第 1 项')
+    const other = decideArticleCitation({ article: 22, item: 2 }, baseline, multiParagraph, { proposition: '第一项内容' })
+    expect(other.decision).toBe('mismatch')
+    expect(other.reason).toContain('第 1 项')
+  })
+
+  it('never judges a nonexistent item valid without proposition', () => {
+    expect(decideArticleCitation({ article: 22, item: 9 }, baseline, multiParagraph, {}).decision).toBe('mismatch')
+    expect(decideArticleCitation({ article: 22, paragraph: 2, item: 9 }, baseline, multiParagraph, {}).decision).toBe('mismatch')
+    expect(decideArticleCitation({ article: 22, paragraph: 1, item: 9 }, baseline, multiParagraph, {}).decision).toBe('unverified')
+  })
+
+  it('ignores markdown and structural headings when aligning paragraphs', () => {
+    const withHeadings: DecisionArticle = {
+      ...multiParagraph,
+      paragraphs: [1],
+      text: '民事主体从事民事活动，应当遵循诚信原则。\n## 第一节　一般规定\n第二编　物权',
+    }
+    const focus = focusOn(withHeadings, { article: 22, paragraph: 1 })
+    expect(focus.narrowed).toBe(true)
+    expect(focus.text).toBe('民事主体从事民事活动，应当遵循诚信原则。')
+    expect(focus.unverified).toBeNull()
+    const verdict = decideArticleCitation({ article: 22, paragraph: 1 }, { ...baseline, articles: [withHeadings] }, withHeadings, { proposition: '遵循诚信原则' })
+    expect(verdict.decision).toBe('valid')
+    expect(verdict.reason).toContain('第 1 款')
+  })
+})
+
+describe('articleParagraphNumbers', () => {
+  it('counts the paragraph breaks the runtime narrowing reads', () => {
+    expect(articleParagraphNumbers('')).toEqual([])
+    expect(articleParagraphNumbers('条文内容。\n## 第一节　标题\n第二款内容。')).toEqual([1, 2])
+    expect(articleParagraphNumbers('条文内容。\n第二编　物权\n第一分编　通则\n第二款内容。')).toEqual([1, 2])
+    expect(articleParagraphNumbers('条文内容。\n附　则\n附件一\n附件二')).toEqual([1])
+    expect(articleParagraphNumbers('条文内容。\n（一）项一\n（二）项二')).toEqual([1])
+    expect(articleParagraphNumbers('条文内容。\n1.项一\n2.项二')).toEqual([1])
+  })
+})
+
+describe('articleCitationFocus text structure reuse', () => {
+  it('reuses cached paragraph and item structure for a repeated text', () => {
+    const entry: DecisionArticle = {
+      article: 22,
+      paragraphs: [1, 2],
+      topics: [],
+      text: '第一款的指引：（一）甲项；（二）乙项。\n第二款正文。',
+      sourceDoc: 'fixture',
+      verifiedOn: '2026-01-01',
+    }
+    const first = focusOn(entry, { article: 22, item: 2 })
+    expect(first).toMatchObject({ text: '（二）乙项。', narrowed: true, missingItem: null, unverified: null })
+    expect(focusOn(entry, { article: 22, item: 2 })).toEqual(first)
+    const paragraph = focusOn(entry, { article: 22, paragraph: 1 })
+    expect(paragraph.text).toBe('第一款的指引：（一）甲项；（二）乙项。')
+    expect(paragraph.narrowed).toBe(true)
+  })
+
+  it('keeps distinct texts apart when the cache window turns over', () => {
+    for (let index = 0; index < 17; index++) {
+      const entry: DecisionArticle = {
+        article: index + 1,
+        paragraphs: [1],
+        topics: [],
+        text: `第${index + 1}条：（一）条文甲${index}；（二）条文乙${index}。`,
+        sourceDoc: 'fixture',
+        verifiedOn: '2026-01-01',
+      }
+      const focus = focusOn(entry, { article: index + 1, item: 2 })
+      expect(focus.narrowed).toBe(true)
+      expect(focus.text).toBe(`（二）条文乙${index}。`)
+    }
+  })
+})
+
+describe('articleCitationFocus direct fail-closed paths', () => {
+  const entry: DecisionArticle = {
+    article: 22,
+    paragraphs: [1, 2],
+    topics: [],
+    text: '第一款内容。\n第二款内容：\n（一）第一项内容\n（二）第二项内容',
+    sourceDoc: 'fixture',
+    verifiedOn: '2026-01-01',
+  }
+
+  it('reports a listed-but-absent paragraph as unverified to direct callers', () => {
+    const focus = focusOn(entry, { article: 22, paragraph: 99 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.unverified).toBe('第 22 条索引载明共 2 款，不含第 99 款')
+  })
+
+  it('fails closed when an item number repeats inside the cited paragraph', () => {
+    const repeated: DecisionArticle = {
+      ...entry,
+      paragraphs: [1],
+      text: '（一）甲项\n（一）乙项',
+    }
+    const focus = focusOn(repeated, { article: 22, paragraph: 1, item: 1 })
+    expect(focus.narrowed).toBe(false)
+    expect(focus.unverified).toContain('重复出现，无法确定对应文本')
   })
 })

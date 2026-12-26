@@ -35,8 +35,9 @@ const verifiedIndex = new Map<LawName, LawBaseline>([['专利法', {
   maxSource: 'fixture',
   articles: [{
     article: 22,
+    paragraphs: [1, 2, 3],
     topics: ['新颖性', '创造性'],
-    text: '现行条文',
+    text: '第一款现行条文。\n第二款现行条文。\n第三款现行条文。',
     sourceDoc: '主席令第五十五号',
     verifiedOn: '2026-01-01',
   }],
@@ -51,7 +52,7 @@ const twoArticleIndex = new Map<LawName, LawBaseline>([['专利法', {
     {
       article: 26,
       topics: ['说明书充分公开'],
-      text: '说明书应当对发明或者实用新型作出清楚、完整的说明。',
+      text: '说明书应当对发明或者实用新型作出清楚、完整的说明；说明书充分公开是授权条件。',
       sourceDoc: 'fixture',
       verifiedOn: '2026-01-01',
     },

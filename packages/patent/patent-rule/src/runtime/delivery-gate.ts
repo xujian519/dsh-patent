@@ -508,7 +508,7 @@ function digestMismatch(
  * 自包含配置错误；它会让门禁永远等不到那条证据，故在加载期直接失败。
  * @param entries - 部署声明的门禁条目。
  * @returns 运行计划（生效条目、告警、证据字段）。
- * @throws Error when an entry declares evidence for a tool it does not require.
+ * @throws Error when an entry declares invalid evidence conditions or evidence for a tool it does not require.
  */
 export function resolveDeliveryGate(entries: readonly DeliveryGateEntry[]): DeliveryGatePlan {
   const warnings: string[] = []
@@ -530,7 +530,7 @@ export function resolveDeliveryGate(entries: readonly DeliveryGateEntry[]): Deli
       }
       for (const requirement of requirements) {
         if ((requirement.itemField === undefined) !== (requirement.itemEquals === undefined)) {
-          throw new Error(
+          throw /* plain-error: 交付门禁配置错误在加载期失败，不生成运行计划。 */ new Error(
             `交付前置门禁 ${entry.tool}: evidence ${tool}.${requirement.field} 的 itemField 与 itemEquals 必须成对声明`,
           )
         }

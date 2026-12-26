@@ -73,12 +73,12 @@ async function freshFileDigest(path: string): Promise<{ readonly fileIdentity: M
     const handle = await open(path, 'r')
     try {
       const before = await handle.stat({ bigint: true })
-      if (!before.isFile()) throw new Error('目标不是普通文件')
+      if (!before.isFile()) throw /* plain-error: 非普通文件由外层 catch 统一转换为 PatentCaseProtocolError。 */ new Error('目标不是普通文件')
       const bytes = await handle.readFile()
       const after = await handle.stat({ bigint: true })
       if (before.dev !== after.dev || before.ino !== after.ino || before.birthtimeNs !== after.birthtimeNs
         || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) {
-        throw new Error('读取期间文件发生变化')
+        throw /* plain-error: 读取期间文件变化由外层 catch 统一转换为 PatentCaseProtocolError。 */ new Error('读取期间文件发生变化')
       }
       return { fileIdentity: fileIdentityFromStats(after), digest: contentDigest(bytes) }
     } finally {

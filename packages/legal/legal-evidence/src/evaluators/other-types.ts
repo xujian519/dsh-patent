@@ -5,7 +5,15 @@
  */
 
 import type { LegalEvidenceFinding, LegalEvidenceInput } from '../types.ts'
-import { createEvaluator, dimensionJudgment, hasText, TRIPLE_ATTRIBUTE_BASE, type LegalEvidenceEvaluator } from './base.ts'
+import {
+  createEvaluator,
+  dimensionJudgment,
+  hasText,
+  originalPresenceFinding,
+  TRIPLE_ATTRIBUTE_BASE,
+  triStateFinding,
+  type LegalEvidenceEvaluator,
+} from './base.ts'
 
 /** 当事人陈述判定器。 */
 export const partyStatementEvaluator: LegalEvidenceEvaluator = createEvaluator({
@@ -32,14 +40,15 @@ export const partyStatementEvaluator: LegalEvidenceEvaluator = createEvaluator({
 
   checkFindings(input: LegalEvidenceInput): LegalEvidenceFinding[] {
     const findings: LegalEvidenceFinding[] = []
-    if (input.corroborated !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-012',
-        passed: false,
-        reason: '当事人陈述缺乏其他证据佐证',
-        severity: 'warning',
-      })
-    }
+    const corroboration = triStateFinding({
+      value: input.corroborated,
+      ruleId: 'LEGAL-EVI-012',
+      severity: 'warning',
+      passedReason: '当事人陈述有其他证据佐证',
+      failedReason: '当事人陈述缺乏其他证据佐证',
+      unassessedReason: '当事人陈述是否有其他证据佐证未核实（corroborated 未填写）',
+    })
+    if (corroboration !== null) findings.push(corroboration)
     return findings
   },
 })
@@ -72,16 +81,13 @@ export const physicalEvaluator: LegalEvidenceEvaluator = createEvaluator({
   },
 
   checkFindings(input: LegalEvidenceInput): LegalEvidenceFinding[] {
-    const findings: LegalEvidenceFinding[] = []
-    if (input.hasOriginal !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-013',
-        passed: false,
-        reason: '物证应提供原物，未提供且未说明原因',
-        severity: 'warning',
-      })
-    }
-    return findings
+    return [originalPresenceFinding({
+      hasOriginal: input.hasOriginal,
+      absenceReason: input.originalAbsenceReason,
+      ruleId: 'LEGAL-EVI-013',
+      missingSeverity: 'warning',
+      subject: '原物',
+    })]
   },
 })
 
@@ -154,22 +160,24 @@ export const inspectionRecordEvaluator: LegalEvidenceEvaluator = createEvaluator
 
   checkFindings(input: LegalEvidenceInput): LegalEvidenceFinding[] {
     const findings: LegalEvidenceFinding[] = []
-    if (input.inspectionHasWitness !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-015',
-        passed: false,
-        reason: '勘验无见证人在场',
-        severity: 'warning',
-      })
-    }
-    if (input.inspectionRecordComplete !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-016',
-        passed: false,
-        reason: '勘验记录不完整',
-        severity: 'warning',
-      })
-    }
+    const witness = triStateFinding({
+      value: input.inspectionHasWitness,
+      ruleId: 'LEGAL-EVI-015',
+      severity: 'warning',
+      passedReason: '勘验有见证人在场',
+      failedReason: '勘验无见证人在场',
+      unassessedReason: '勘验是否有见证人在场未核实（inspectionHasWitness 未填写）',
+    })
+    if (witness !== null) findings.push(witness)
+    const completeness = triStateFinding({
+      value: input.inspectionRecordComplete,
+      ruleId: 'LEGAL-EVI-016',
+      severity: 'warning',
+      passedReason: '勘验记录完整',
+      failedReason: '勘验记录不完整',
+      unassessedReason: '勘验记录是否完整未核实（inspectionRecordComplete 未填写）',
+    })
+    if (completeness !== null) findings.push(completeness)
     return findings
   },
 })

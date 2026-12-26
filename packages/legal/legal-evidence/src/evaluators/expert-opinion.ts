@@ -8,7 +8,14 @@
  */
 
 import type { LegalEvidenceFinding, LegalEvidenceInput } from '../types.ts'
-import { createEvaluator, dimensionJudgment, hasText, TRIPLE_ATTRIBUTE_BASE, type LegalEvidenceEvaluator } from './base.ts'
+import {
+  createEvaluator,
+  dimensionJudgment,
+  hasText,
+  TRIPLE_ATTRIBUTE_BASE,
+  triStateFinding,
+  type LegalEvidenceEvaluator,
+} from './base.ts'
 
 /** 鉴定意见判定器实现。 */
 export const expertOpinionEvaluator: LegalEvidenceEvaluator = createEvaluator({
@@ -69,41 +76,39 @@ export const expertOpinionEvaluator: LegalEvidenceEvaluator = createEvaluator({
     const findings: LegalEvidenceFinding[] = []
 
     // LEGAL-EVI-009: 鉴定机构/鉴定人应具备相应资质
-    if (input.expertQualified !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-009',
-        passed: false,
-        reason: '鉴定机构/鉴定人资质未核验',
-        severity: 'critical',
-      })
-    } else {
-      findings.push({
-        ruleId: 'LEGAL-EVI-009',
-        passed: true,
-        reason: '鉴定机构/鉴定人资质已核验',
-        severity: 'info',
-      })
-    }
+    const qualification = triStateFinding({
+      value: input.expertQualified,
+      ruleId: 'LEGAL-EVI-009',
+      severity: 'critical',
+      passedReason: '鉴定机构/鉴定人资质已核验',
+      failedReason: '鉴定机构/鉴定人资质未核验',
+      unassessedReason: '鉴定机构/鉴定人资质核验情况未核实（expertQualified 未填写）',
+      emitPassed: true,
+    })
+    /* v8 ignore next -- emitPassed is true, so triStateFinding always returns a finding */
+    if (qualification !== null) findings.push(qualification)
 
     // LEGAL-EVI-010: 鉴定程序应合法
-    if (input.expertProcedureLegal !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-010',
-        passed: false,
-        reason: '鉴定程序合法性未确认',
-        severity: 'critical',
-      })
-    }
+    const procedure = triStateFinding({
+      value: input.expertProcedureLegal,
+      ruleId: 'LEGAL-EVI-010',
+      severity: 'critical',
+      passedReason: '鉴定程序合法',
+      failedReason: '鉴定程序合法性存疑',
+      unassessedReason: '鉴定程序合法性未核实（expertProcedureLegal 未填写）',
+    })
+    if (procedure !== null) findings.push(procedure)
 
     // LEGAL-EVI-011: 鉴定结论应明确
-    if (input.expertConclusionClear !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-011',
-        passed: false,
-        reason: '鉴定结论不明确',
-        severity: 'warning',
-      })
-    }
+    const conclusion = triStateFinding({
+      value: input.expertConclusionClear,
+      ruleId: 'LEGAL-EVI-011',
+      severity: 'warning',
+      passedReason: '鉴定结论明确',
+      failedReason: '鉴定结论不明确',
+      unassessedReason: '鉴定结论是否明确未核实（expertConclusionClear 未填写）',
+    })
+    if (conclusion !== null) findings.push(conclusion)
 
     return findings
   },

@@ -168,3 +168,17 @@ function maximallyFailing(evidenceType: LegalEvidenceType): LegalEvidenceInput {
       return { ...base, inspectionHasWitness: false, inspectionRecordComplete: false }
   }
 }
+
+
+describe('parseLegalRuleSet warning formatting', () => {
+  it('falls back to a kind label for cyclic anchor values', () => {
+    const result = parseLegalRuleSet('weights: &w {relevance: *w}\nrules: []\n', 'fixture.yaml')
+    expect(result.ruleSet).not.toBeNull()
+    expect(result.warnings.some(warning => warning.includes('[object]'))).toBe(true)
+  })
+
+  it('serializes structured invalid weight values in warnings', () => {
+    const result = parseLegalRuleSet('weights: {relevance: {nested: true}}\nrules: []\n', 'fixture.yaml')
+    expect(result.warnings.some(warning => warning.includes('{"nested":true}'))).toBe(true)
+  })
+})

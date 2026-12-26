@@ -83,18 +83,22 @@ function readNarrowedField(raw: string | undefined): number | null | undefined {
  * dropping the field would leave a broader reference that still looks checked.
  * @param paragraph - the paragraph text, when the reference names one.
  * @param item - the item text, when the reference names one.
+ * @param subitem - the subitem text, when the reference names one.
  * @returns the parsed fields, or null when a named field is not a positive integer.
  */
-export function narrowed(paragraph: string | undefined, item: string | undefined): {
+export function narrowed(paragraph: string | undefined, item: string | undefined, subitem?: string): {
   paragraph?: number
   item?: number
+  subitem?: number
 } | null {
   const paragraphValue = readNarrowedField(paragraph)
   const itemValue = readNarrowedField(item)
-  if (paragraphValue === null || itemValue === null) return null
+  const subitemValue = readNarrowedField(subitem)
+  if (paragraphValue === null || itemValue === null || subitemValue === null) return null
   return {
     ...(paragraphValue === undefined ? {} : { paragraph: paragraphValue }),
     ...(itemValue === undefined ? {} : { item: itemValue }),
+    ...(subitemValue === undefined ? {} : { subitem: subitemValue }),
   }
 }
 
@@ -141,11 +145,13 @@ export function formatArticleCitation(reference: {
   amendment?: number
   paragraph?: number
   item?: number
+  subitem?: number
 }): string {
   const amendment = reference.amendment === undefined ? '' : `之${formatCitationNumber(reference.amendment)}`
   const paragraph = reference.paragraph === undefined ? '' : `第${formatCitationNumber(reference.paragraph)}款`
   const item = reference.item === undefined ? '' : `第${formatCitationNumber(reference.item)}项`
-  return `《${reference.law}》第${formatCitationNumber(reference.article)}条${amendment}${paragraph}${item}`
+  const subitem = reference.subitem === undefined ? '' : `第${formatCitationNumber(reference.subitem)}目`
+  return `《${reference.law}》第${formatCitationNumber(reference.article)}条${amendment}${paragraph}${item}${subitem}`
 }
 
 /**
@@ -155,6 +161,7 @@ export function formatArticleCitation(reference: {
  * @param paragraph - the paragraph number, when the reference names one.
  * @param item - the item number, when the reference names one.
  * @param amendment - the correction-article ordinal (条之一/之二), when the reference names one.
+ * @param subitem - the subitem (目) number, when the reference names one.
  * @returns a string equal for two references to the same provision.
  */
 export function articleReferenceIdentity(
@@ -163,7 +170,9 @@ export function articleReferenceIdentity(
   paragraph: number | undefined,
   item: number | undefined,
   amendment?: number,
+  subitem?: number,
 ): string {
   const articlePart = amendment === undefined ? String(article) : `${article}之${amendment}`
-  return `article:${law}:${articlePart}:${paragraph ?? ''}:${item ?? ''}`
+  const base = `article:${law}:${articlePart}:${paragraph ?? ''}:${item ?? ''}`
+  return subitem === undefined ? base : `${base}:${subitem}`
 }

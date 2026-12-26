@@ -142,9 +142,9 @@ export {
   citationVerifyReport,
   citationVerifyToolOptions,
   countCitationDecisions,
-  collectReferences,
   createOverlapIndex,
   decideArticleCitation,
+  expandReferenceCandidates,
   findCompetingEntries,
   formatArticleCitation,
   formatCitationNumber,
@@ -156,10 +156,12 @@ export {
   parseCnNumber,
   PROPOSITION_SUPPORT_DEFAULT,
   readArticleContinuations,
-  readStatuteArticleCandidate,
+  readStatuteArticleCandidates,
   renderCitationDecisionRows,
   resolveCitationDecisionPolicy,
-  scanUnrecognizedReferences,
+  resolveSupportThreshold,
+  scanUnrecognizedReferenceCandidates,
+  STATUTE_ARTICLE_SUFFIX,
   stripBookMarks,
   supportMismatchReason,
   textOverlap,
@@ -167,11 +169,14 @@ export {
   transcribedText,
   trimPunctuation,
   truncateProposition,
+  UNRECOGNIZED_ARTICLE_TOKEN_SOURCE,
 } from '@deepseek-ai/dsh-law-core'
 export type {
   ComparableEntry,
   DecisionArticle,
   OverlapIndex,
+  UnrecognizedReferenceSummary,
+  UnrecognizedReportSummary,
 } from '@deepseek-ai/dsh-law-core'
 
 // Atoms: the StageProvider/StageHandler vocabulary and the builtin handlers.

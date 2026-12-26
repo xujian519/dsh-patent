@@ -1,6 +1,6 @@
 # 持续审阅风险台账
 
-本页按影响与修复依赖汇总当前 812 项新发现、一项仍成立的文档历史测试缺口，以及三项历史专利纯测试缺口，共 816 项，不替代各发现的证据正文。状态更新于 2026-12-26：P0-1A 的 5 项已由 PR #1293 修复并合并，P0-1B 的 4 项已由 PR #1295 修复并合并，P0-2 的 3 项已由 PR #1296 修复并合并；其余批次仍等待用户明确批准。
+本页按影响与修复依赖汇总当前 812 项新发现、一项仍成立的文档历史测试缺口，以及三项历史专利纯测试缺口，共 816 项，不替代各发现的证据正文。状态更新于 2026-12-26：P0-1A 的 5 项已由 PR #1293 修复并合并，P0-1B 的 4 项已由 PR #1295 修复并合并，P0-2 的 3 项已由 PR #1296 修复并合并；P2-LEG 的 21 项与 P3-LEG 的 35 项已在分支 `fix/review-90d-legal-p2-p3` 实施并通过聚焦检查，PR #1304 待合并；其余批次仍等待用户明确批准。
 
 ## 总体队列
 
@@ -19,13 +19,13 @@
 | 11 | F-DOC-024 | DOC-C | Medium | 会话释放与输出保存并发时，释放可先结束并留下该会话的转换文件 | 待批准 |
 | 12 | F-PAT-168 | PAT-J | Medium | 编辑中的正文暂存重命名候选并采纳后，恢复稿被清除，未提交修改静默丢失 | 待批准 |
 | 13 | F-DOC-021 | B3 | Medium | volatile 资源上限不作用于既有 Office、Excel、Rich 会话 | 待批准，需确认现有会话生效时机 |
-| 14 | F-LEG-017 | LEG-B | Medium | 负权重、`NaN`、无穷或未归一化总和导致反向、恒值或非有限综合分 | 待批准，需确认非 1 总和归一化或拒绝 |
-| 15 | F-LEG-020 | LK-A | Medium | 效力过滤把 `limit=1` 变成逐行 SQL 分页，实测 5,000 条失效前缀约 1.05 秒 | 待批准 |
+| 14 | F-LEG-017 | LEG-B | Medium | 负权重、`NaN`、无穷或未归一化总和导致反向、恒值或非有限综合分 | 已修复（PR #1304，待合并） |
+| 15 | F-LEG-020 | LK-A | Medium | 效力过滤把 `limit=1` 变成逐行 SQL 分页，实测 5,000 条失效前缀约 1.05 秒 | 已修复（PR #1304，待合并） |
 | 16 | F-PAT-159 | PAT-A | Medium | PFIE 空白特征被当成有效 Solution，问题/认知缺方案的违规被漏报 | 待批准 |
-| 17 | F-LEG-023 | LK-C | Medium | 指导案例多词查询在 SQLite 为空、在内存命中 | 待批准 |
+| 17 | F-LEG-023 | LK-C | Medium | 指导案例多词查询在 SQLite 为空、在内存命中 | 已修复（PR #1304，待合并） |
 | 18 | F-DOC-019、F-DOC-020 | B2 | Low–Medium | 浏览器可执行的 legacy 脚本未打包；嵌套或缩进代码示例被 Rich 门禁误拒绝 | 待批准 |
-| 19 | F-LEG-021、F-LEG-022 | LK-B | Medium | 工具对精确过滤和相关度方向说明错误；非法日期缺少稳定错误码 | 待批准 |
-| 20 | F-LEG-016 | LEG-A | Medium | 物证缺失已说明原因时，评分承认说明但规则发现声称未说明 | 待批准，需确认有说明是否算通过 |
+| 19 | F-LEG-021、F-LEG-022 | LK-B | Medium | 工具对精确过滤和相关度方向说明错误；非法日期缺少稳定错误码 | 已修复（PR #1304，待合并） |
+| 20 | F-LEG-016 | LEG-A | Medium | 物证缺失已说明原因时，评分承认说明但规则发现声称未说明 | 已修复（PR #1304，待合并） |
 | 21 | F-DOC-007 | B1 | Medium | Office 成功路径删掉监听清理仍可能不被测试发现 | 待批准，纯测试 |
 | 22 | F-PAT-169 | PAT-K | Low | 改写大小写后的小写下标直接用于原文选区，部分 Unicode 文本的查找会落到错误位置 | 待批准 |
 | 23 | F-PAT-170 | PAT-L | Low | 慢候选采纳完成后不核对原选择，可能把用户拉回旧文稿或在新案件下显示旧成功提示 | 待批准 |
@@ -39,14 +39,14 @@
 | 31 | F-PAT-173 | PAT-O | Low | README 承诺公开导出 `validateTrizAssets`，实际根入口不可导入 | 待批准，需确认保留公开导出或收窄文档 |
 | 32 | F-PAT-174 | PAT-P | Low | 法律索引或沿革单文件读取失败以普通 `Error` 逃逸，绕过文档承诺的类型化资产错误 | 待批准 |
 | 33 | F-PAT-175 | PAT-Q | Low–Medium | `rule-lock` 遇到混合数组会静默丢弃非字符串项，报告仍像完整检查 | 待批准，需确认整批拒绝或逐项未判定 |
-| 34 | F-LEG-024 | LEG-D | Medium | 多个 `legal-law` 索引实例共用全局法律名表，后加载实例会让先加载实例的引文无法解析 | 待批准 |
-| 35 | F-LEG-025 | LEG-E | Low | `legal-law` 整库同步/异步加载把单文件读取错误直接抛成普通 `Error` | 待批准 |
-| 36 | F-LEG-026 | LEG-F | Medium | 已识别续指会在未识别扫描中遮住别处同名的未解析片段，报告可能漏报未核验文本 | 待批准 |
-| 37 | F-LEG-027 | LEG-G | Low | 引文判定表的单元格含换行时会拆开 Markdown 行，模型可见表格可被重排 | 待批准 |
-| 38 | F-LEG-028 | LEG-H | Medium | 法律证据规则缺少合法 `rules` 数组时插件仍启动，两条关键通用检查静默消失 | 待批准 |
-| 39 | F-LEG-029 | LEG-I | Low | 法律证据规则不检查重复 id，同一评估可产出多条同 id 发现 | 待批准 |
+| 34 | F-LEG-024 | LEG-D | Medium | 多个 `legal-law` 索引实例共用全局法律名表，后加载实例会让先加载实例的引文无法解析 | 已修复（PR #1304，待合并） |
+| 35 | F-LEG-025 | LEG-E | Low | `legal-law` 整库同步/异步加载把单文件读取错误直接抛成普通 `Error` | 已修复（PR #1304，待合并） |
+| 36 | F-LEG-026 | LEG-F | Medium | 已识别续指会在未识别扫描中遮住别处同名的未解析片段，报告可能漏报未核验文本 | 已修复（PR #1304，待合并） |
+| 37 | F-LEG-027 | LEG-G | Low | 引文判定表的单元格含换行时会拆开 Markdown 行，模型可见表格可被重排 | 已修复（PR #1304，待合并） |
+| 38 | F-LEG-028 | LEG-H | Medium | 法律证据规则缺少合法 `rules` 数组时插件仍启动，两条关键通用检查静默消失 | 已修复（PR #1304，待合并） |
+| 39 | F-LEG-029 | LEG-I | Low | 法律证据规则不检查重复 id，同一评估可产出多条同 id 发现 | 已修复（PR #1304，待合并） |
 | 40 | F-LEG-030 | LK-D | High | 法律知识库安装只复制主 `.db`，活跃 WAL 中已提交的 schema 和记录静默丢失 | 已修复（PR #1296） |
-| 41 | F-LEG-031 | LK-E | Low | 指导性案例 `related_laws` 中 null、对象和数字被转成伪法名展示 | 待批准 |
+| 41 | F-LEG-031 | LK-E | Low | 指导性案例 `related_laws` 中 null、对象和数字被转成伪法名展示 | 已修复（PR #1304，待合并） |
 | 42 | F-PAT-176 | PAT-R | Medium | 费用资产接受小数百分数，计价时却按安全整数检查并抛伪溢出错误 | 待批准，需确认官方费率是否允许小数 |
 | 43 | F-PAT-177 | PAT-S | Medium | 文件工具自动绑定与显式/父会话绑定并发时，已绑定他案的会话仍可继续访问先前推断的案件目录 | 待批准 |
 | 44 | F-PAT-178 | PAT-U | Low | 自定义 ego `pathEntries` 时，可用性探测能看到 home local bin，而实际 spawn PATH 看不到 | 待批准，需确认 pathEntries 是追加还是覆盖语义 |
@@ -450,14 +450,14 @@
 | 442 | F-PAT-555 | PAT-OH | Low | 共享索引存储对符号链接路径原子写入时替换链接本身，不更新真实索引目标并按别名分裂缓存 | 待批准 |
 | 443 | F-PAT-556 | PAT-OI | Medium | 内置说明书模板的 ### 小节被 sectionBodies 当章节边界，填满模板仍被判发明内容为空且语义抽取零部件 | 待批准 |
 | 444 | F-PAT-557 | PAT-OJ | Low | evaluate_evidence 接受空或纯空白 snippet 并返回中等相关性/合法性评分，缺失证据原文仍获得成功判定 | 待批准 |
-| 445 | F-LEG-032 | PAT-OK | Low | 电子数据 hashVerified:false 仍因记录内容哈希获得净真实性加分，真实性 0.80/综合 0.775 仍为中等偏高 | 待批准 |
-| 446 | F-LEG-033 | PAT-OL | Medium | 法律证据判定器把未提供的可选布尔字段当作明确 false，多个证据类型对“未核实”和“否”输出同一负面事实 | 待批准 |
+| 445 | F-LEG-032 | PAT-OK | Low | 电子数据 hashVerified:false 仍因记录内容哈希获得净真实性加分，真实性 0.80/综合 0.775 仍为中等偏高 | 已修复（PR #1304，待合并） |
+| 446 | F-LEG-033 | PAT-OL | Medium | 法律证据判定器把未提供的可选布尔字段当作明确 false，多个证据类型对“未核实”和“否”输出同一负面事实 | 已修复（PR #1304，待合并） |
 | 447 | F-LEG-034 | PAT-OM | High | 只写项不写款的法条引用在多款转录文本中放弃项定位，不存在的第 9 项仍被判 valid | 待批准，建议优先 |
 | 448 | F-LEG-035 | PAT-ON | High | 显式款号的正文没有可解析项标记时 item 被静默忽略，不存在的第 9 项仍被理由声称一致而判 valid | 待批准，建议优先 |
 | 449 | F-LEG-036 | PAT-OO | High | 法规索引缺失或拼错 paragraphs 时款级引用回退整条并被判 valid，未知键未被拒绝 | 待批准，建议优先 |
 | 450 | F-PAT-558 | PAT-OP | Medium | patent-workflow 制品索引只用进程内 Map 锁，多进程并发写同一案卷时 24 次成功写入仅保留 3 条索引 | 待批准 |
-| 451 | F-LEG-037 | PAT-OQ | Medium | legal_knowledge_search 的模型可见 render 只返回计数摘要，命中 id 与正文对模型完全不可见 | 待批准 |
-| 452 | F-LEG-038 | PAT-OR | Low | legal-evidence 插件对已存在但不可读的规则路径抛裸 EISDIR/EACCES，与声明的 LegalEvidenceRuleAssetError 不一致 | 待批准 |
+| 451 | F-LEG-037 | PAT-OQ | Medium | legal_knowledge_search 的模型可见 render 只返回计数摘要，命中 id 与正文对模型完全不可见 | 已修复（PR #1304，待合并） |
+| 452 | F-LEG-038 | PAT-OR | Low | legal-evidence 插件对已存在但不可读的规则路径抛裸 EISDIR/EACCES，与声明的 LegalEvidenceRuleAssetError 不一致 | 已修复（PR #1304，待合并） |
 | 453 | F-PAT-559 | PAT-OS | Low | 审批回执 reviewedAt 只用 Date.parse 验证，年份简写、英文日期与不存在的 2 月 30 日都通过 ISO 8601 校验 | 待批准 |
 | 454 | F-PAT-560 | PAT-OT | Medium | allowCasePath 开启后 flexible_plan 仍拒绝路径形式案号，相关操作全部报 tool_execution_failed | 待批准 |
 | 455 | F-PAT-561 | PAT-OU | Low | FlexiblePlan.fromJSON 遇到合法 JSON null 时泄漏原生 TypeError，缺少声明错误与文件诊断 | 待批准 |
@@ -466,7 +466,7 @@
 | 458 | F-PAT-564 | PAT-OX | Low | generate_structure_figure 复用只检查 DXF 非空与 SVG mtime，内容已变文件仍返回缓存成功及旧复核摘要 | 待批准 |
 | 459 | F-PAT-565 | PAT-OY | Low | readCurrentFigurePointerFile 浅层校验放过错误后缀、伪摘要与 specification:null，工作台查询抛裸 TypeError | 待批准 |
 | 460 | F-PAT-566 | PAT-OZ | Medium | publishCurrentPointer 在交付 SVG 替换前先推进指针，commit 失败后新旧版本分叉且不回滚 | 待批准 |
-| 461 | F-LEG-039 | PAT-PA | Low | SQLite LIKE 与法院包含过滤只对 ASCII 忽略大小写，非 ASCII 查询和 court 筛选与内存后端结果相反 | 待批准 |
+| 461 | F-LEG-039 | PAT-PA | Low | SQLite LIKE 与法院包含过滤只对 ASCII 忽略大小写，非 ASCII 查询和 court 筛选与内存后端结果相反 | 已修复（PR #1304，待合并） |
 | 462 | F-PAT-567 | PAT-PB | Medium | evaluate_evidence 把月级申请日/优先权日按月初比较，精度不足仍输出确定的 isPriorArt:false | 待批准 |
 | 463 | F-PAT-568 | PAT-PC | Medium | public_use 对同一月级公开日期同时给出 dateDetermination.isPriorArt:true 与四要件 timeElement.met:false | 待批准 |
 | 464 | F-PAT-569 | PAT-PD | Medium | extractLawKeywords 先按“是”切分使“是否”失效，长查询变成带伪前缀关键词并漏检 | 待批准 |
@@ -499,9 +499,9 @@
 | 491 | F-DOC-048 | PAT-QE | Low | document 工具族文件扩展名表用普通对象，`.constructor`/`.proto__` 取到原型成员并绕过校验或泄漏 TypeError | 待批准 |
 | 492 | F-PAT-596 | PAT-QF | Low | 电子申请说明书章节映射用普通对象，`<constructor>`/`<__proto__>` 被当作合法章节且 partId 违反类型契约 | 待批准 |
 | 493 | F-DOC-049 | PAT-QG | Low | 文档交付可见文本解码把 `&constructor;` 取成对象构造函数源码，字符预算被错误放大 | 待批准 |
-| 494 | F-LEG-040 | PAT-QH | Low | 法律知识检索把条号列宽松 Number 化为负数、小数、0 或 NaN，损坏行仍作为正常命中返回 | 待批准 |
-| 495 | F-LEG-041 | PAT-QI | Low | 共享索引解析只按形状接受日期，非闰年 2 月 30 日与 13 月仍被记为已核验日期 | 待批准 |
-| 496 | F-LEG-042 | PAT-QJ | Low | 共享索引导入接受超出安全整数范围的条号、款号与年度，精度丢失后不同输入无法区分 | 待批准 |
+| 494 | F-LEG-040 | PAT-QH | Low | 法律知识检索把条号列宽松 Number 化为负数、小数、0 或 NaN，损坏行仍作为正常命中返回 | 已修复（PR #1304，待合并） |
+| 495 | F-LEG-041 | PAT-QI | Low | 共享索引解析只按形状接受日期，非闰年 2 月 30 日与 13 月仍被记为已核验日期 | 已修复（PR #1304，待合并） |
+| 496 | F-LEG-042 | PAT-QJ | Low | 共享索引导入接受超出安全整数范围的条号、款号与年度，精度丢失后不同输入无法区分 | 已修复（PR #1304，待合并） |
 | 497 | F-PAT-597 | PAT-QK | Low | patent_fees 计数与年度入口接受不安全整数，超大年度成功产出失真行、超大权项数延迟为金额溢出 | 待批准 |
 | 498 | F-PAT-598 | PAT-QL | Medium | patent-case-policy 单案工作区把任意文件操作自动绑定到该案，无关会话被持久套用案件限制 | 待批准 |
 | 499 | F-PAT-599 | PAT-QM | Low | registerManagedTool 不拒绝同类重复注册且 disposer 无归属守卫，释放旧注册会撤销仍生效声明 | 待批准 |
@@ -511,7 +511,7 @@
 | 503 | F-PAT-603 | PAT-QQ | High | 权利要求超大相等引用区间使 `n += 1` 无法推进，展开循环永久阻塞 Host 事件循环 | 已修复（PR #1296） |
 | 504 | F-PAT-604 | PAT-QR | Low | 模板理由项 claimNos 接受不安全整数，超安全权项号被舍入或虚构后写入交付标题 | 待批准 |
 | 505 | F-PAT-605 | PAT-QS | Low | 模板字段校验按原型链查 schema 并以普通对象承接，constructor/__proto__ 绕过未知槽位拒绝或静默丢失 | 待批准 |
-| 506 | F-LEG-043 | PAT-QT | Low | 法条命题按 UTF-16 截断到 40 单元可拆开代理对，法核理由返回孤立高代理项 | 待批准 |
+| 506 | F-LEG-043 | PAT-QT | Low | 法条命题按 UTF-16 截断到 40 单元可拆开代理对，法核理由返回孤立高代理项 | 已修复（PR #1304，待合并） |
 | 507 | F-PAT-606 | PAT-QU | Low | 电子申请解析用 Number 宽松接受十六进制/科学计数法权项号、图号和图片尺寸 | 待批准 |
 | 508 | F-PAT-607 | PAT-QV | Low | DOCX 图号解析不解 XML 数字字符引用，实体编码图号可隐藏并绕过重复绘制门禁 | 待批准 |
 | 509 | F-PAT-608 | PAT-QW | Medium | DOCX 附图扫描把 mc:AlternateContent 的 Choice 与 Fallback 都计数，合法单图被判重图和错位 | 待批准 |
@@ -522,19 +522,19 @@
 | 514 | F-PAT-613 | PAT-RB | Medium | 已确认阶段被 toManifest 过滤但下游 consumes 仍引用它，正常确认后依赖计划无法运行 | 待批准 |
 | 515 | F-PAT-614 | PAT-RC | Low | 交付记录 placements 不限制每图主图/摘要落版唯一性，单图清单可声明两次主图并零问题验证 | 待批准 |
 | 516 | F-PAT-615 | PAT-RD | Low | writeZip 不限制 16 位条目计数，65535 读成 ZIP64、65536 回绕为零并成功读成空归档 | 待批准 |
-| 517 | F-LEG-044 | PAT-RE | Low | 法规索引 paragraphs 只查重复不验证连续升序，倒序款号可回退整条并误判款级引用 valid | 待批准 |
+| 517 | F-LEG-044 | PAT-RE | Low | 法规索引 paragraphs 只查重复不验证连续升序，倒序款号可回退整条并误判款级引用 valid | 已修复（PR #1304，待合并） |
 | 518 | F-PAT-616 | PAT-RF | Low | ZIP 读取只用中央目录元数据，本地头名称/方法/校验值与之矛盾仍零问题返回 | 待批准 |
 | 519 | F-PAT-617 | PAT-RG | Low | DOCX 文本投影丢弃 w:tab、位置 w:ptab、w:br、w:cr 与 w:t 前导空白，分隔粘连且代码缩进消失 | 待批准 |
 | 520 | F-PAT-618 | PAT-RH | Low | 电子申请 XML 数值实体接受代理区与 XML 禁用控制字符，非法字符进入解析结果 | 待批准 |
 | 521 | F-DOC-050 | PAT-RI | Low | 模板变量默认值不按声明类型校验，number/bool 非法默认值零告警填入成品 | 待批准 |
-| 522 | F-LEG-045 | PAT-RJ | Low | 法律引用名表用普通对象查自定义法名，constructor/__proto__ 被解析成函数或对象 | 待批准 |
+| 522 | F-LEG-045 | PAT-RJ | Low | 法律引用名表用普通对象查自定义法名，constructor/__proto__ 被解析成函数或对象 | 已修复（PR #1304，待合并） |
 | 523 | F-PAT-619 | PAT-RK | Low | 电子申请 XML 属性表用普通对象赋值，合法 __proto__ 属性被吞掉且重复不报错 | 待批准 |
 | 524 | F-PAT-620 | PAT-RL | Medium | DOCX 表格投影只读直接 w:tr/w:tc，内容控件包裹的数据行与单元格被静默丢弃 | 待批准 |
 | 525 | F-PAT-621 | PAT-RM | Low | 电子申请标准版本用 DOCTYPE 子串识别，非官方相似 DTD 被认作标准 1.0 | 待批准 |
 | 526 | F-PAT-622 | PAT-RN | Medium | 电子申请参考图回退直接读取草案 figureFiles 路径，可越出会话目录读任意大小文件 | 待批准 |
 | 527 | F-PAT-623 | PAT-RO | Low | 电子交付提交回执 receivedAt 只检查非空，任意日期垃圾仍把阶段标为 submitted | 待批准 |
 | 528 | F-DOC-051 | PAT-RP | Low | document_deliver 的 char_budget 只验正整数不限制安全范围，超大模型值直接进入预算核验 | 待批准 |
-| 529 | F-LEG-046 | PAT-RQ | Low | 公共 resolveLawValidity 不验证 asOf，非法日历日期按字符串序判成 in-force 或 expired | 待批准 |
+| 529 | F-LEG-046 | PAT-RQ | Low | 公共 resolveLawValidity 不验证 asOf，非法日历日期按字符串序判成 in-force 或 expired | 已修复（PR #1304，待合并） |
 | 530 | F-PAT-624 | PAT-RR | Low | 草案项号/图号/表题前缀只匹配 ASCII 数字，全角数字绕过校验并在 HTML 与 DOCX 通道渲染成重复编号 | 待批准 |
 | 531 | F-PAT-625 | PAT-RS | Low | 合规检查正文阶段先剥掉标题，仅在正文词表中的内部用语在模型可控标题中漏检且零告警 | 待批准 |
 | 532 | F-PAT-626 | PAT-RT | Low | 合规检查用 Number 解析证据/权项编号，超安全整数舍入后不同编号互相匹配并漏报 | 待批准 |
@@ -634,37 +634,37 @@
 | 626 | F-PAT-717 | PAT-VJ | Low | findChrome 把目录和不可执行空文件当作可用 Chrome，缺失或坏配置被延迟成打印失败 | 待批准 |
 | 627 | F-PAT-718 | PAT-VK | Low | renderPdf 在异常边界外删除旧目标，同名目录或清理失败以原生 SystemError 拒绝调用 | 待批准 |
 | 628 | F-PAT-719 | PAT-VL | Low | verify_deliverable 逐条核对直接拼多行要求，可通过结果可伪造“证据齐备”项和违规章节 | 待批准 |
-| 629 | F-LEG-047 | PAT-VM | Low | legal-law 整库异步加载在最后一次事件循环让出期间收到中止仍成功返回完整索引 | 待批准 |
-| 630 | F-LEG-048 | PAT-VN | Medium | SQLite 法规与司法解释行丢弃文本型 expired='1'，已废止记录在检索与按 ID 读取时被判现行有效 | 待批准 |
+| 629 | F-LEG-047 | PAT-VM | Low | legal-law 整库异步加载在最后一次事件循环让出期间收到中止仍成功返回完整索引 | 已修复（PR #1304，待合并） |
+| 630 | F-LEG-048 | PAT-VN | Medium | SQLite 法规与司法解释行丢弃文本型 expired='1'，已废止记录在检索与按 ID 读取时被判现行有效 | 已修复（PR #1304，待合并） |
 | 631 | F-PAT-720 | PAT-VO | Medium | 专利法紧凑引用 A22.x 回退截断超长款号与后续点段，law_verify 把畸形引用判成有效或更宽条文 | 待批准 |
 | 632 | F-PAT-721 | PAT-VP | Low | 紧凑引用 A0/A00 跳过条号正数校验，嵌入句中的零条号引用完全从 findings 与 unrecognized 消失 | 待批准 |
-| 633 | F-LEG-049 | PAT-VQ | Low | assertLegalLawIndexReadable 仅用 statSync，manifest 同名目录可通过插件启动并在首次核验才报 EISDIR | 待批准 |
+| 633 | F-LEG-049 | PAT-VQ | Low | assertLegalLawIndexReadable 仅用 statSync，manifest 同名目录可通过插件启动并在首次核验才报 EISDIR | 已修复（PR #1304，待合并） |
 | 634 | F-PAT-722 | PAT-VR | Low | 未识别引用回退成《专利审查指南》节，lockProvisions 对任意文本输出 level:'section' | 待批准 |
 | 635 | F-PAT-723 | PAT-VS | Low | renderRuleLockReport 直接插入多行法条原文，可伪造独立“现行有效”锁定行与未判定项 | 待批准 |
-| 636 | F-LEG-050 | PAT-VT | Low | legal_knowledge_search 摘要把多行 query 原样嵌入，空结果仍可生成伪造命中数与效力结论行 | 待批准 |
+| 636 | F-LEG-050 | PAT-VT | Low | legal_knowledge_search 摘要把多行 query 原样嵌入，空结果仍可生成伪造命中数与效力结论行 | 已修复（PR #1304，待合并） |
 | 637 | F-PAT-724 | PAT-VU | Low | 沿革加载器只按形状接受生效日，2026-02-30 可进入时点查询与 RuleLock effectiveDate | 待批准 |
-| 638 | F-LEG-051 | PAT-VV | Low | 法律证据中英文 README 把证人利害关系未评估发现写成不存在的 LEGAL-EVI-GEN-007 | 待批准 |
+| 638 | F-LEG-051 | PAT-VV | Low | 法律证据中英文 README 把证人利害关系未评估发现写成不存在的 LEGAL-EVI-GEN-007 | 已修复（PR #1304，待合并） |
 | 639 | F-PAT-725 | PAT-VW | Medium | 指南节正则缺少右侧词边界，4.2A/4.2abc 被截成有效节 4.2 并由 law_verify 判为已核验 | 待批准 |
 | 640 | F-PAT-726 | PAT-VX | Low | cnlaw 端点配置只验字符串，空地址与含换行地址可进入系统提示并伪造部署指令 | 待批准 |
-| 641 | F-LEG-052 | PAT-VY | Low | SQLite 法规层级与司法解释类型直接断言闭集，BOGUS 等任意字符串穿透 search 与 getById | 待批准 |
-| 642 | F-LEG-053 | PAT-VZ | Low | 法律证据规则把非映射 weights 静默当作未配置，标量、数组与字符串权重配置无告警失效 | 待批准 |
-| 643 | F-LEG-054 | PAT-WA | Low | legal-knowledge 安装器在裁剪或 VACUUM 失败后遗留整份 PID 临时库，正式输出未生成也不清理 | 待批准 |
-| 644 | F-LEG-055 | PAT-WB | Low | 内存法律检索把重复查询词重复计分，一词重复可与两个不同词命中打平并改变 limit 截断结果 | 待批准 |
+| 641 | F-LEG-052 | PAT-VY | Low | SQLite 法规层级与司法解释类型直接断言闭集，BOGUS 等任意字符串穿透 search 与 getById | 已修复（PR #1304，待合并） |
+| 642 | F-LEG-053 | PAT-VZ | Low | 法律证据规则把非映射 weights 静默当作未配置，标量、数组与字符串权重配置无告警失效 | 已修复（PR #1304，待合并） |
+| 643 | F-LEG-054 | PAT-WA | Low | legal-knowledge 安装器在裁剪或 VACUUM 失败后遗留整份 PID 临时库，正式输出未生成也不清理 | 已修复（PR #1304，待合并） |
+| 644 | F-LEG-055 | PAT-WB | Low | 内存法律检索把重复查询词重复计分，一词重复可与两个不同词命中打平并改变 limit 截断结果 | 已修复（PR #1304，待合并） |
 | 645 | F-PAT-727 | PAT-WC | Medium | 完整法条正则没有右侧词边界，第22条A/第3款abc 被截成有效引用并逃避未识别 | 待批准 |
-| 646 | F-LEG-056 | PAT-WD | Medium | 法律域正式条文正则同样缺少右侧终点，民法典第143条A/第2款abc 被截成有效引用 | 待批准 |
-| 647 | F-LEG-057 | PAT-WE | Medium | 共享续指正则缺少右侧终点，第23条A/第3款abc 被截成有效续指并在两域逃避未识别 | 待批准 |
+| 646 | F-LEG-056 | PAT-WD | Medium | 法律域正式条文正则同样缺少右侧终点，民法典第143条A/第2款abc 被截成有效引用 | 已修复（PR #1304，待合并） |
+| 647 | F-LEG-057 | PAT-WE | Medium | 共享续指正则缺少右侧终点，第23条A/第3款abc 被截成有效续指并在两域逃避未识别 | 已修复（PR #1304，待合并） |
 | 648 | F-LEG-058 | PAT-WF | High | 刑法第133条之一/之二被折叠成第133条并判 valid，独立修正条无法表达 | 待批准 |
-| 649 | F-LEG-059 | PAT-WG | Medium | 法律引用第四层“目”完全未建模，第143条第一款第一目/第一项第一目被截成款/项并判 valid | 待批准 |
-| 650 | F-LEG-060 | PAT-WH | Medium | LegalKnowledge 生产服务不向 SQLite 引擎传 logger，缺表或查询损坏被静默折成空结果 | 待批准 |
-| 651 | F-LEG-061 | PAT-WI | Low | 法律证据引擎无资产时执行内置通用规则，却不在 getRules/getRulesByType 中暴露 | 待批准 |
-| 652 | F-LEG-062 | PAT-WJ | Low | getRules/getRulesByType 只复制数组不隔离规则对象，读取方修改返回项会改写引擎后续评估 | 待批准 |
+| 649 | F-LEG-059 | PAT-WG | Medium | 法律引用第四层“目”完全未建模，第143条第一款第一目/第一项第一目被截成款/项并判 valid | 已修复（PR #1304，待合并） |
+| 650 | F-LEG-060 | PAT-WH | Medium | LegalKnowledge 生产服务不向 SQLite 引擎传 logger，缺表或查询损坏被静默折成空结果 | 已修复（PR #1304，待合并） |
+| 651 | F-LEG-061 | PAT-WI | Low | 法律证据引擎无资产时执行内置通用规则，却不在 getRules/getRulesByType 中暴露 | 已修复（PR #1304，待合并） |
+| 652 | F-LEG-062 | PAT-WJ | Low | getRules/getRulesByType 只复制数组不隔离规则对象，读取方修改返回项会改写引擎后续评估 | 已修复（PR #1304，待合并） |
 | 653 | F-DOC-055 | PAT-WK | Low | TemplateStore 先把显式变量转义再交给 Marked，HTML 链接/图片 URL 中的 & 被二次编码并改变查询值 | 待批准 |
 | 654 | F-DOC-056 | PAT-WL | Low | DOCX Markdown 解析只按 LF 切行，合法 CR-only 文稿的标题、列表、表格和代码围栏全部失真 | 待批准 |
 | 655 | F-DOC-057 | PAT-WM | Low | DOCX 行内解析从更长星号串切出 **，不支持的 ***x*** 与 ****x**** 丢星号并部分加粗 | 待批准 |
 | 656 | F-DOC-058 | PAT-WN | Low | DOCX 行内代码只认单反引号，合法双反引号代码被降为普通文本并丢分隔符 | 待批准 |
 | 657 | F-DOC-059 | PAT-WO | Low | DOCX 粗体解析不递归识别内部单反引号代码，粗体中的代码反引号原样写入 Word | 待批准 |
 | 658 | F-DOC-060 | PAT-WP | Low | DOCX 单反引号代码未做 CommonMark 首尾空格归一，比 HTML 多保留空格 | 待批准 |
-| 659 | F-LEG-063 | PAT-WQ | Low | 法律证据规则把纯空白 id/description 当有效规则，critical finding 携带不可对应规则的空白编号 | 待批准 |
+| 659 | F-LEG-063 | PAT-WQ | Low | 法律证据规则把纯空白 id/description 当有效规则，critical finding 携带不可对应规则的空白编号 | 已修复（PR #1304，待合并） |
 | 660 | F-DOC-061 | PAT-WR | Medium | 法律与现有技术免责声明键不在选择映射内，legal-standard 全部渲染类别返回空免责声明 | 待批准 |
 | 661 | F-DOC-062 | PAT-WS | Low | DOCX ATX 标题不剥离可选闭合井号序列，# Title # 在 Word 中保留井号且与 HTML 不一致 | 待批准 |
 | 662 | F-DOC-063 | PAT-WT | Low | DOCX ATX 标题只接受普通空格分隔，合法 tab 分隔的 #\tTitle 被降为含井号普通段落 | 待批准 |
@@ -672,7 +672,7 @@
 | 664 | F-DOC-065 | PAT-WV | Low | DOCX 围栏缩进把 tab 当一列，四列缩进代码示例中的三个反引号被误当真实 fence 并吞掉原文 | 待批准 |
 | 665 | F-DOC-066 | PAT-WW | Low | DOCX 列表解析先 trim 缩进，嵌套子列表被全部扁平化为同级项 | 待批准 |
 | 666 | F-DOC-067 | PAT-WX | Low | render_doc_template 不核对 output_path 扩展名与 format，HTML 正文可成功写入 .docx 路径 | 待批准 |
-| 667 | F-LEG-064 | PAT-WY | Medium | 法律 manifest 允许不同法名共用正式标题，后者覆盖别名并把全称引用核验成另一部法 | 待批准 |
+| 667 | F-LEG-064 | PAT-WY | Medium | 法律 manifest 允许不同法名共用正式标题，后者覆盖别名并把全称引用核验成另一部法 | 已修复（PR #1304，待合并） |
 | 668 | F-DOC-068 | PAT-WZ | Low | DOCX Markdown 非代码文本不解码字符引用，`&amp;` 与数字引用作为字面实体写入 Word | 待批准 |
 | 669 | F-DOC-069 | PAT-XA | Low | DOCX 粗体分隔符不校验左右贴合规则，`** text **` 被误加粗并删掉星号 | 待批准 |
 | 670 | F-DOC-070 | PAT-XB | Low | DOCX 表格分隔行语法不完整：冒号对齐行被当数据，列数与表头不匹配时又错误建表并删掉可见分隔行 | 待批准 |
@@ -702,8 +702,8 @@
 | 694 | F-DOC-094 | PAT-XZ | Low | parseTemplate 对正文执行全面 trim，首行缩进代码被截掉缩进并变成标题 | 待批准 |
 | 695 | F-DOC-095 | PAT-YA | Low | 专利工作日历用宽松 UTF-8 读取，损坏字节静默污染 source 出处后仍成功加载 | 待批准 |
 | 696 | F-DOC-096 | PAT-YB | Medium | 工作日历资产静默忽略 holiday/workday 等未知键，拼写错误会把节假日与调休日全部反转 | 待批准 |
-| 697 | F-LEG-065 | PAT-YC | Medium | 法律证据规则资产静默忽略未知键，severty 拼错会把 critical 规则降为 warning 且零警告 | 待批准 |
-| 698 | F-LEG-066 | PAT-YD | Low | 法律证据规则把畸形 conditions 当缺席并静默过滤非字符串项及非字符串 legalBasis | 待批准 |
+| 697 | F-LEG-065 | PAT-YC | Medium | 法律证据规则资产静默忽略未知键，severty 拼错会把 critical 规则降为 warning 且零警告 | 已修复（PR #1304，待合并） |
+| 698 | F-LEG-066 | PAT-YD | Low | 法律证据规则把畸形 conditions 当缺席并静默过滤非字符串项及非字符串 legalBasis | 已修复（PR #1304，待合并） |
 | 699 | F-PAT-728 | PAT-YE | Low | 费用 applyPercent 用 Math.round 实现 half-up，负数半分向零偏置造成正负金额相差一分 | 待批准 |
 | 700 | F-PAT-729 | PAT-YF | Medium | 费用索引静默忽略未知键，patenttypes/reducable/reduction/tier/latePayement 拼错会扩大类型或丢失减免/年费/滞纳规则 | 待批准 |
 | 701 | F-DOC-097 | PAT-YG | Low | DOCX Markdown 不解释反斜杠标点转义，Word 显示多余反斜杠且与 HTML 可见文本不同 | 待批准 |
@@ -727,16 +727,16 @@
 | 719 | F-DOC-115 | PAT-YY | Low | 模板变量定义不 trim 首尾空白，默认值与按声明名传入的值都永远无法替换占位符 | 待批准 |
 | 720 | F-DOC-116 | PAT-YZ | Low | list_doc_templates 把模板元数据换行原样拼入列表，可伪造额外模板和模型指令 | 待批准 |
 | 721 | F-DOC-117 | PAT-ZA | Low | document_deliver 状态报告直接嵌入路径/原因换行，模型文本可伪造“已通过”核验行 | 待批准 |
-| 722 | F-LEG-067 | PAT-ZB | Low | 法律检索同分结果的内存后端按输入顺序、SQLite 按 id 排序，limit=1 时两后端返回不同首条 | 待批准 |
-| 723 | F-LEG-068 | PAT-ZC | Low | 法律检索空字符串过滤在内存与 SQLite 口径相反，`caseType:""` 一后端全命中另一后端为零 | 待批准 |
+| 722 | F-LEG-067 | PAT-ZB | Low | 法律检索同分结果的内存后端按输入顺序、SQLite 按 id 排序，limit=1 时两后端返回不同首条 | 已修复（PR #1304，待合并） |
+| 723 | F-LEG-068 | PAT-ZC | Low | 法律检索空字符串过滤在内存与 SQLite 口径相反，`caseType:""` 一后端全命中另一后端为零 | 已修复（PR #1304，待合并） |
 | 724 | F-DOC-118 | PAT-ZD | Low | 同一文件不同路径拼写的 unreadable_ack 未规范去重，第二条原因被静默忽略且零警告 | 待批准 |
 | 725 | F-DOC-119 | PAT-ZE | Low | render_doc_template 成功状态与缺变量错误直接拼接路径/变量名换行，可伪造状态或指令行 | 待批准 |
 | 726 | F-DOC-120 | PAT-ZF | Low | 同一规范文件以不同格式重复声明时只保留首次拼写，`other` 在前会静默丢弃后续格式声明并跳过核验 | 待批准 |
 | 727 | F-DOC-121 | PAT-ZG | Low | DOCX 写出链对未配对 UTF-16 代理项静默替换为 U+FFFD，成稿内容与输入不一致 | 待批准 |
 | 728 | F-DOC-122 | PAT-ZH | Low | list_doc_templates 模型文本丢弃结构化摘要中的变量 description、模板 domain 与 version | 待批准 |
-| 729 | F-LEG-069 | PAT-ZI | Low | legal_knowledge_search 静默忽略与 scope 不匹配的过滤参数和非法 asOf，调用方会把未筛选或参数错误结果误当有效检索 | 待批准 |
-| 730 | F-LEG-070 | PAT-ZJ | Low | 法律检索分词把中英文终止标点并入词项，带标点的查询零命中并丢失多词排序权重 | 待批准 |
-| 731 | F-LEG-071 | PAT-ZK | Low | 法律检索分词丢弃全部单字符词项，真实存在的单字中文查询在内存与 SQLite 均返回零命中 | 待批准 |
+| 729 | F-LEG-069 | PAT-ZI | Low | legal_knowledge_search 静默忽略与 scope 不匹配的过滤参数和非法 asOf，调用方会把未筛选或参数错误结果误当有效检索 | 已修复（PR #1304，待合并） |
+| 730 | F-LEG-070 | PAT-ZJ | Low | 法律检索分词把中英文终止标点并入词项，带标点的查询零命中并丢失多词排序权重 | 已修复（PR #1304，待合并） |
+| 731 | F-LEG-071 | PAT-ZK | Low | 法律检索分词丢弃全部单字符词项，真实存在的单字中文查询在内存与 SQLite 均返回零命中 | 已修复（PR #1304，待合并） |
 | 732 | F-DOC-123 | PAT-ZL | Low | XLSX 单向冻结把缺失轴写成 -1，FortuneSheet 用负下标取宽高后丢失向上或向左滚动定位 | 待批准 |
 | 733 | F-DOC-124 | PAT-ZM | Low | XLSX 预览忽略 indexed 调色板颜色，索引字体与填充消失，索引边框被误画成黑色 | 待批准 |
 | 734 | F-DOC-125 | PAT-ZN | Low | DOCX Markdown 不识别加号无序列表，标准列表被合并成保留字面加号的普通段落 | 待批准 |
@@ -762,7 +762,7 @@
 | 754 | F-DOC-145 | PAT-AAH | Low | anti_pattern 裸子串误阻断“完全民事行为能力”“绝对值”等固定术语并建议错误替换 | 待批准 |
 | 755 | F-DOC-146 | PAT-AAI | Low | XLSX 缺少可选 sheetFormatPr 时输出 defaultRowHeight:NaN，正常默认行高和数值契约失真 | 待批准 |
 | 756 | F-DOC-147 | PAT-AAJ | Low | DOCX Markdown 不识别 thematic break，`---`/`***`/`___` 分隔符作为普通段落进入 Word | 待批准 |
-| 757 | F-LEG-072 | PAT-AAK | Low | 法律检索未做 Unicode 规范/宽度/不可见格式归一，全角 `ＡＢＣ`、组合重音或含零宽字符的“合同”在双后端漏召回 | 待批准 |
+| 757 | F-LEG-072 | PAT-AAK | Low | 法律检索未做 Unicode 规范/宽度/不可见格式归一，全角 `ＡＢＣ`、组合重音或含零宽字符的“合同”在双后端漏召回 | 已修复（PR #1304，待合并） |
 | 758 | F-DOC-148 | PAT-AAL | Low | XLSX 字体与富文本 run 的上下标设置全部丢失，化学式和脚注标记退化为普通基线字符 | 待批准 |
 | 759 | F-DOC-149 | PAT-AAM | Medium | 零宽、软连字符、方向控制与不可见分隔符可拆分阻断级禁用词与占位符，解码可见文本后仍逃过匹配 | 待批准 |
 | 760 | F-DOC-150 | PAT-AAN | Low | length_budget 对 Markdown 直接统计源码，粗体、标题和链接 URL 膨胀可见字数并误报超预算 | 待批准 |
@@ -771,16 +771,16 @@
 | 763 | F-DOC-153 | PAT-AAQ | Low | DOCX 行内解析不处理原始 HTML 标签，`<b>`/`<br>` 等源码原样进入 Word 且无降级提示 | 待批准 |
 | 764 | F-DOC-154 | PAT-AAR | Low | document_deliver 的 unreadable_ack 可登记目录，brief_ref 目录也静默通过存在性检查 | 待批准 |
 | 765 | F-DOC-155 | PAT-AAS | Medium | DOCX altChunk 嵌入正文未进入投影，含禁用词或占位符的可见内容仍可被报告为 checked 且零 findings | 待批准 |
-| 766 | F-LEG-073 | PAT-AAT | Low | 共享续指只认单字连词，“或者/以及”使后续全部条号漏解析并落入未识别 | 待批准 |
+| 766 | F-LEG-073 | PAT-AAT | Low | 共享续指只认单字连词，“或者/以及”使后续全部条号漏解析并落入未识别 | 已修复（PR #1304，待合并） |
 | 767 | F-DOC-156 | PAT-AAU | Low | 重复 P0 项被计为“6 项通过”，同一结果又警告缺少五项 | 待批准 |
-| 768 | F-LEG-074 | PAT-AAV | Low | 未识别引文截断为前 10 种，报告却声称全文恰有“10 处”并隐藏其余项 | 待批准 |
+| 768 | F-LEG-074 | PAT-AAV | Low | 未识别引文截断为前 10 种，报告却声称全文恰有“10 处”并隐藏其余项 | 已修复（PR #1304，待合并） |
 | 769 | F-DOC-157 | PAT-AAW | Low | Markdown 标题下划线强调被当作 slug 字符，合法 `#emphasis` 锚点误报断链 | 待批准 |
 | 770 | F-DOC-158 | PAT-AAX | Low | checkDocumentText 在显示截断前全量构造匹配对象，4 MiB 密集输入约 298 ms、83 MB 堆 | 待批准 |
-| 771 | F-LEG-075 | PAT-AAY | Medium | 法条范围“第143条至第145条/第143—145条”不展开也不识别，中间或整段引用消失 | 待批准 |
+| 771 | F-LEG-075 | PAT-AAY | Medium | 法条范围“第143条至第145条/第143—145条”不展开也不识别，中间或整段引用消失 | 已修复（PR #1304，待合并） |
 | 772 | F-DOC-159 | PAT-AAZ | Low | 同一样式重复声明同一禁用词可给出冲突 severity 与替换建议，并重复计数 | 待批准 |
 | 773 | F-DOC-160 | PAT-ABA | Low | HTML 模板不生成标题 id，门禁却把标题 slug 当已声明锚点并放行死链 | 待批准 |
 | 774 | F-DOC-161 | PAT-ABB | Low | broken_anchor 不解析 Markdown 引用式链接，`[go][target]` 的坏片段链接完全漏报 | 待批准 |
-| 775 | F-LEG-076 | PAT-ABC | Medium | 压缩并列条号“第143、144条/第143、144、145条”整体不可见，既漏解析也漏未识别 | 待批准 |
+| 775 | F-LEG-076 | PAT-ABC | Medium | 压缩并列条号“第143、144条/第143、144、145条”整体不可见，既漏解析也漏未识别 | 已修复（PR #1304，待合并） |
 | 776 | F-DOC-162 | PAT-ABD | Low | DOCX Markdown 不解析 GFM 删除线，`~~旧表述~~` 在 Word 中保留波浪线且丢失删除语义 | 待批准 |
 | 777 | F-DOC-163 | PAT-ABE | Low | DOCX Markdown 不解析 GFM 任务列表，已勾选与待办状态退化为字面 `[x]`/`[ ]` | 待批准 |
 | 778 | F-DOC-164 | PAT-ABF | Low | HTML 裸 URL 自动链接吞入中文句读与后续正文，href 和链接文字同时错误 | 待批准 |
@@ -793,8 +793,8 @@
 | 785 | F-DOC-171 | PAT-ABM | Low | SVG/MathML CDATA 可见文本被 visibleText 当声明整体跳过，预算少计并误报空节 | 待批准 |
 | 786 | F-DOC-172 | PAT-ABN | Low | HTML 处理指令被 visibleText 当可见正文，预算虚增、空节漏报并阻断隐藏占位符 | 待批准 |
 | 787 | F-DOC-173 | PAT-ABO | Low | HTML 空/非字母结束标签被当正文，预算虚增、空节漏报并阻断隐藏占位符 | 待批准 |
-| 788 | F-LEG-077 | PAT-ABP | Medium | 全角 PCT/DNA 命题漏掉主题竞争，默认 blocking mismatch 被降为 unmatched warning | 待批准 |
-| 789 | F-LEG-078 | PAT-ABQ | Low | 公开 core/工具 options 不验证 supportThreshold，零或负阈值把无关条文判 valid 并使 blocked 变 false | 待批准 |
+| 788 | F-LEG-077 | PAT-ABP | Medium | 全角 PCT/DNA 命题漏掉主题竞争，默认 blocking mismatch 被降为 unmatched warning | 已修复（PR #1304，待合并） |
+| 789 | F-LEG-078 | PAT-ABQ | Low | 公开 core/工具 options 不验证 supportThreshold，零或负阈值把无关条文判 valid 并使 blocked 变 false | 已修复（PR #1304，待合并） |
 | 790 | F-PAT-730 | PAT-ABR | Medium | workflow manifest maxRetries 只验非负整数，1e20 通过校验并驱动实际无界重试循环 | 待批准 |
 | 791 | F-PAT-731 | PAT-ABS | Low | prompt_char_limit 无业务上限，1e20 使 10 万字符原文完整进入模型提示词并放大费用 | 待批准 |
 | 792 | F-PAT-732 | PAT-ABT | Low | 共享 callLlm 在 provider abort 后仍 resolve 时返回成功，GroundednessHandler 等 atom 忽略取消 | 待批准 |

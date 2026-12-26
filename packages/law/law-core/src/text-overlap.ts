@@ -93,9 +93,23 @@ export function textOverlap(index: OverlapIndex, proposition: string, text: stri
  * @returns true when a topic appears in the proposition or the proposition in a topic.
  */
 export function topicOverlap(topics: readonly string[], proposition: string): boolean {
-  const needle = proposition.trim()
+  const needle = normalizeTopic(proposition)
   if (needle === '') return false
-  return topics.some(topic => needle.includes(topic) || topic.includes(needle))
+  return topics.some((topic) => {
+    const haystack = normalizeTopic(topic)
+    return haystack !== '' && (haystack.includes(needle) || needle.includes(haystack))
+  })
+}
+
+/**
+ * Normalize a topic or proposition for containment checks: compatibility width
+ * folds to NFKC, Latin case folds, and whitespace/punctuation are removed. The
+ * display strings keep their original form.
+ * @param value - the topic or proposition text.
+ * @returns the comparable text.
+ */
+export function normalizeTopic(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu, '')
 }
 
 /**

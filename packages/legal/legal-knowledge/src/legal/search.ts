@@ -17,7 +17,15 @@
 import { type DatabaseSync } from 'node:sqlite'
 import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
 import { searchInMemory, filterRecords, toVisibleMemoryHits } from '../shared/memory-store.ts'
-import { columnText, articleRowColumns, assignDatedColumns } from '../shared/row-text.ts'
+import {
+  articleRowColumns,
+  assignDatedColumns,
+  columnText,
+  isValidLegalLevel,
+  LegalRowError,
+  normalizeLegalLevel,
+} from '../shared/row-text.ts'
+import { normalizeFilterValue, normalizeSearchText } from '../shared/search-normalize.ts'
 import { filterByValidity, isVisible, resolveAsOf, resolveValidity, withVisibility } from '../shared/validity.ts'
 import { prepareSearchText, SqliteBackedEngine, type SqliteSearchShape } from '../shared/sqlite-search.ts'
 import type { LegalRegulationHit, LegalRegulationRecord, LegalSearchOptions } from '../types.ts'
@@ -32,13 +40,13 @@ function rowToHit(row: Record<string, unknown>, via: LegalRegulationHit['via']):
   const base: LegalRegulationHit = {
     regulationId: columnText(row.regulation_id ?? row.regulationId),
     regulationName: columnText(row.regulation_name ?? row.regulationName),
-    level: (row.level ?? '其他') as LegalRegulationHit['level'],
+    level: normalizeLegalLevel(row.level, 'legal_regulations'),
     validity: 'unverified' as const, // Will be resolved by filterByValidity.
-    ...articleRowColumns(row),
+    ...articleRowColumns(row, 'legal_regulations'),
     relevanceScore: typeof row.fts_rank === 'number' ? row.fts_rank : 0,
     via,
   }
-  return assignDatedColumns(base, row)
+  return assignDatedColumns(base, row, 'legal_regulations')
 }
 
 /** Map one SQLite row to a regulation record. */
@@ -47,11 +55,11 @@ function rowToRecord(row: Record<string, unknown>): LegalRegulationRecord {
     // findRow matches this column, so a row handed to this mapper always carries it.
     regulationId: columnText(row.regulation_id),
     regulationName: columnText(row.regulation_name ?? row.regulationName),
-    level: (row.level ?? '其他') as LegalRegulationRecord['level'],
+    level: normalizeLegalLevel(row.level, 'legal_regulations'),
     validity: 'unverified' as const,
-    ...articleRowColumns(row),
+    ...articleRowColumns(row, 'legal_regulations'),
   }
-  return assignDatedColumns(base, row)
+  return assignDatedColumns(base, row, 'legal_regulations')
 }
 
 /** Build the regulation filter clause. */
@@ -59,8 +67,9 @@ function filterClause(
   options: LegalSearchOptions,
   alias: string,
 ): { sql: string; params: Array<string | number> } {
-  if (!options.level) return { sql: '', params: [] }
-  return { sql: ` AND ${alias}.level = ?`, params: [options.level] }
+  const level = normalizeFilterValue(options.level)
+  if (level === undefined) return { sql: '', params: [] }
+  return { sql: ` AND ${alias}.level = ?`, params: [level] }
 }
 
 /**
@@ -79,6 +88,7 @@ const REGULATION_TABLE: SqliteSearchShape<LegalSearchOptions, LegalRegulationHit
   ftsTable: 'legal_regulations_fts',
   likeColumns: ['regulation_name', 'article_text'],
   label: '法规',
+  tieColumn: 'regulation_id',
   toHit: rowToHit,
   filterClause,
   postFilter: (hits, options) => filterByValidity(hits, options),
@@ -132,15 +142,17 @@ export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchO
   findByName(name: string, limit = 10, options: LegalSearchOptions = {}): LegalRegulationRecord[] {
     const trimmed = prepareSearchText(name)
     if (!trimmed) return []
+    const normalizedName = normalizeSearchText(trimmed)
+    if (normalizedName === '') return []
     const capped = resolveResultLimit(limit, 10, Number.MAX_SAFE_INTEGER)
     const asOf = resolveAsOf(options.asOf)
     const includeUnverified = options.includeUnverified ?? true
     if (this.sqlite.connected) {
       return this.findByNameFromSqlite(trimmed, capped, asOf, includeUnverified)
     }
-    const lower = trimmed.toLowerCase()
     const matches = this.records
-      .filter(r => r.regulationName.toLowerCase().includes(lower))
+      .filter(record => isValidLegalLevel(record.level))
+      .filter(r => normalizeSearchText(r.regulationName).includes(normalizedName))
       .filter((r) => {
         const validity = resolveValidity(
           { effectiveDate: r.effectiveDate, expiryDate: r.expiryDate, expired: r.expired },
@@ -165,10 +177,12 @@ export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchO
    * @returns the record, or undefined when not found or not visible.
    */
   getById(regulationId: string, options: LegalSearchOptions = {}): LegalRegulationRecord | undefined {
-    const row = this.sqlite.findRow('regulation_id', regulationId)
-    const record = row !== undefined
-      ? rowToRecord(row)
-      : this.sqlite.connected ? undefined : this.records.find(r => r.regulationId === regulationId)
+    const record = this.readRecord(
+      'regulation_id',
+      regulationId,
+      rowToRecord,
+      () => this.records.find(r => r.regulationId === regulationId),
+    )
     return withVisibility(record, options)
   }
 
@@ -206,11 +220,21 @@ export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchO
       const rows = this.sqlite.findRowsLikePage('regulation_name', name, pageSize, offset)
       if (rows.length === 0) break
       for (const row of rows) {
-        const record = rowToRecord(row)
-        const validity = resolveValidity(record, asOf)
-        if (!isVisible(validity, includeUnverified)) continue
-        results.push({ ...record, validity })
-        if (results.length >= limit) return results
+        try {
+          const record = rowToRecord(row)
+          const validity = resolveValidity(record, asOf)
+          if (!isVisible(validity, includeUnverified)) continue
+          results.push({ ...record, validity })
+          if (results.length >= limit) return results
+        } catch (error) {
+          /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
+          if (error instanceof LegalRowError) {
+            this.sqlite.reportRowValidation(error)
+            continue
+          }
+          /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
+          throw error
+        }
       }
       if (rows.length < pageSize) break
     }
@@ -220,10 +244,11 @@ export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchO
   // --- Private: In-memory search path ---
 
   protected override searchInMemory(query: string, options: LegalSearchOptions, limit: number): LegalRegulationHit[] {
-    const filtered = filterRecords(this.records, r => r.level, options.level, 'exact')
+    const validRecords = this.records.filter(record => isValidLegalLevel(record.level))
+    const filtered = filterRecords(validRecords, r => r.level, options.level, 'exact')
     // 效力过滤在前、截断在后：取满命中记录再过滤，失效记录占满整页时
     // 现行版本才会被丢掉，与 SQLite 后端的分页口径一致。
-    const hits = searchInMemory(filtered, query, extractSearchableText, filtered.length)
+    const hits = searchInMemory(filtered, query, extractSearchableText, filtered.length, record => record.regulationId)
     return toVisibleMemoryHits(hits, options, limit)
   }
 }

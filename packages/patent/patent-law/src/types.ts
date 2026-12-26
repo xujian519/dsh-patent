@@ -53,6 +53,8 @@ export type LawArticleReference = {
   paragraph?: number
   /** Item (项) number when the reference names one. */
   item?: number
+  /** Subitem (目) number when the reference names one. */
+  subitem?: number
   /** The reference exactly as it appeared in the source text. */
   raw: string
 }

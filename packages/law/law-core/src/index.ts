@@ -20,13 +20,35 @@ export {
 export { ARTICLE_CONTINUATION_PATTERN, readArticleContinuations } from './continuation.ts'
 export type { ArticleCandidate, ArticleReferenceLike } from './continuation.ts'
 export {
+  collectReferenceCandidates,
   collectReferences,
+  expandReferenceCandidates,
   readStatuteArticleCandidate,
+  readStatuteArticleCandidates,
+  scanUnrecognizedReferenceCandidates,
+  scanUnrecognizedReferenceSummary,
   scanUnrecognizedReferences,
+  UNRECOGNIZED_DISPLAY_LIMIT,
 } from './citation-extract.ts'
-export type { StatuteArticleGroups } from './citation-extract.ts'
+export type {
+  StatuteArticleGroups,
+  TextSpan,
+  UnrecognizedReferenceSummary,
+} from './citation-extract.ts'
+export {
+  ARTICLE_LIST_CONNECTORS,
+  ARTICLE_RANGE_CONNECTORS,
+  ARTICLE_RANGE_LIMIT,
+  ARTICLE_RIGHT_BOUNDARY,
+  MALFORMED_AMENDMENT_TAIL,
+  malformedCitationTail,
+  STATUTE_ARTICLE_SUFFIX,
+  UNRECOGNIZED_AMENDMENT_TAIL,
+  UNRECOGNIZED_ARTICLE_TOKEN_SOURCE,
+} from './statute-grammar.ts'
 export {
   createOverlapIndex,
+  normalizeTopic,
   PROPOSITION_SUPPORT_DEFAULT,
   textOverlap,
   topicOverlap,
@@ -39,6 +61,9 @@ export {
   decideArticleCitation,
   findCompetingEntries,
   formatPercent,
+  resolveSupportThreshold,
+  SUPPORT_THRESHOLD_MAX,
+  SUPPORT_THRESHOLD_MIN,
   supportMismatchReason,
   transcribedText,
   truncateProposition,
@@ -75,4 +100,5 @@ export type {
   CitationReportRow,
   CitationTreatment,
   CitationVerifyArgs,
+  UnrecognizedReportSummary,
 } from './citation-tool.ts'

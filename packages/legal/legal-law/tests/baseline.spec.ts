@@ -398,27 +398,34 @@ describe('createLegalLawIndex', () => {
         ['会计法', '中华人民共和国会计法', 'accounting.yaml'],
       ]),
     })
-    const names = await createLegalLawIndex(dir).loadNames()
+    const index = createLegalLawIndex(dir)
+    const names = await index.loadNames()
     expect(names).toEqual(['民法典', '会计法'])
     expect(Object.isFrozen(names)).toBe(true)
-    expect(legalLawNames()).toContain('会计法')
+    expect(index.references?.parse('会计法第9条')?.law).toBe('会计法')
   })
 
-  it('forgets names from an index whose manifest was read earlier', async () => {
+  it('keeps each index reference parser isolated from another index', async () => {
     const accounting = fixtureDir({
       'accounting.yaml': lawIndex('会计法', '中华人民共和国会计法'),
       'manifest.json': manifestText([['会计法', '中华人民共和国会计法', 'accounting.yaml']]),
     })
-    await createLegalLawIndex(accounting).loadNames()
-    expect(legalLawNames()).toContain('会计法')
+    const indexA = createLegalLawIndex(accounting)
+    const namesA = await indexA.loadNames()
+    expect(indexA.references?.parse('会计法第9条')?.law).toBe('会计法')
 
     const securities = fixtureDir({
       'securities.yaml': lawIndex('证券法', '中华人民共和国证券法'),
       'manifest.json': manifestText([['证券法', '中华人民共和国证券法', 'securities.yaml']]),
     })
-    await createLegalLawIndex(securities).loadNames()
-    expect(legalLawNames()).not.toContain('会计法')
-    expect(legalLawNames()).toContain('证券法')
+    const indexB = createLegalLawIndex(securities)
+    await indexB.loadNames()
+    expect(indexA.references?.parse('会计法第9条')?.law).toBe('会计法')
+    expect(indexA.references?.parse('证券法第9条')).toBeNull()
+    expect(indexB.references?.parse('证券法第9条')?.law).toBe('证券法')
+    expect(indexB.references?.parse('会计法第9条')).toBeNull()
+    expect(await indexA.loadNames()).toEqual(namesA)
+    expect(indexA.references?.parse('会计法第9条')?.law).toBe('会计法')
   })
 
   it('parses only the laws a call names', async () => {

@@ -119,7 +119,11 @@ export class LegalKnowledge extends Service {
     // instead of failing a read-only open of a file that was never installed.
     const dbPath = this.useFts5 && existsSync(this.paths.queryDbPath) ? this.paths.queryDbPath : undefined
 
-    const engineOptions = dbPath !== undefined ? { dbPath } : {}
+    const logger = { warn: (message: string): void => { ctx.logger.warn(message) } }
+    const engineOptions = {
+      ...(dbPath !== undefined ? { dbPath } : {}),
+      logger,
+    }
     // Register the cleanup first: a constructor that throws halfway through
     // still leaves its already-opened connections in `engines`, and the fiber
     // disposal runs this effect.

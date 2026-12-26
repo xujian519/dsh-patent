@@ -178,7 +178,7 @@ function unresolvedClaimCoverage(
 ): ClaimCoverage {
   return {
     claimNo,
-    elementCount: elementsByClaim.get(claimNo)?.length ?? 0,
+    elementCount: (elementsByClaim.get(claimNo) as readonly ClaimElementRef[]).length,
     outcome: 'undetermined',
     literalElements: [],
     constructionDependentElements: [],
@@ -201,11 +201,9 @@ function referencePathsFor(
   }
   if (self.refersTo.length === 0) return `从属权利要求 ${String(claimNo)} 未说明所引用的权利要求`
   const alternatives = referenceAlternatives(claimRefs, claimNo)
-  if (alternatives.length === 0) return `无法展开权利要求 ${String(claimNo)} 的引用链`
   for (const path of alternatives) {
     for (const part of path) {
-      const ref = byClaim.get(part)
-      if (ref === undefined) return `权利要求 ${String(claimNo)} 引用了不存在的权利要求 ${String(part)}`
+      const ref = byClaim.get(part) as ClaimRef
       if (ref.claimType === 'dependent' && ref.refersTo.length === 0) {
         return `权利要求 ${String(claimNo)} 的引用链中权利要求 ${String(part)} 未说明所引用权项`
       }
@@ -226,14 +224,18 @@ function deriveClaimCoverage(
   // starting claim; its parent chain is evaluated together with this claim's
   // own elements. Multiple dependent claims pick the path with the best outcome.
   const paths = pathsOrIssue.length > 0 ? pathsOrIssue.map(path => [claimNo, ...path]) : [[claimNo]]
-  let best: ClaimCoverage | undefined
-  for (const path of paths) {
+  const firstPath = paths[0] as number[]
+  let best = deriveElementsCoverage(
+    targetRows,
+    claimNo,
+    firstPath.flatMap(part => elementsByClaim.get(part) ?? []),
+  )
+  for (const path of paths.slice(1)) {
     const elements = path.flatMap(part => elementsByClaim.get(part) ?? [])
     const coverage = deriveElementsCoverage(targetRows, claimNo, elements)
-    if (best === undefined || OUTCOME_RANK[coverage.outcome] > OUTCOME_RANK[best.outcome]) best = coverage
+    if (OUTCOME_RANK[coverage.outcome] > OUTCOME_RANK[best.outcome]) best = coverage
   }
-  if (best !== undefined) return best
-  return unresolvedClaimCoverage(claimNo, elementsByClaim, `无法判定权利要求 ${String(claimNo)} 的引用链`)
+  return best
 }
 
 /**

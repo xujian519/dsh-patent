@@ -89,6 +89,19 @@ describe('FigureAnalysisHandler', () => {
     expect(trimmed.figure_analysis).toEqual([{ figureNumber: 1, usable: true, components: [{ refNumber: '10' }] }])
   })
 
+  it('组件列表在校验后不可见时归一化为空数组', async () => {
+    let componentReads = 0
+    const entry = {
+      usable: true,
+      get components() {
+        componentReads += 1
+        return componentReads === 1 ? [{ refNumber: '10' }] : undefined
+      },
+    }
+    const out = await run({ figure_files: ['fig1.svg'], figure_analysis: [entry] })
+    expect(out.figure_analysis).toEqual([{ usable: true, components: [] }])
+  })
+
   it('未登记字段与空标号按 schema 漂移拒绝', async () => {
     const cases: [unknown, string][] = [
       [[{ usable: true, components: [], reason: '额外说明' }], 'reason'],

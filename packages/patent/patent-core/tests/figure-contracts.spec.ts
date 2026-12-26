@@ -651,4 +651,115 @@ describe('figure acceptance validation', () => {
     expect(() => { assertFigureAcceptanceChain(parent, child) })
       .toThrow(/不存在的验收记录/)
   })
+
+  it('rejects duplicate figure record digests before summary cross-checks', () => {
+    const base = acceptanceFixture()
+    const duplicatedBase = {
+      ...base,
+      figures: [base.figures[0]!, { ...base.figures[0]! }],
+    }
+    expect(() => {
+      assertFigureAcceptanceFile({ ...duplicatedBase, recordDigest: recordDigest(duplicatedBase) })
+    }).toThrow(/验收记录摘要重复/)
+  })
+
+  it('rejects non-positive or non-integer case figure numbers', () => {
+    const base = acceptanceFixture()
+    const rewrite = (figureNumber: number): FigureAcceptanceFile => {
+      const body = {
+        ...base,
+        case: {
+          ...base.case,
+          figures: [{ ...base.case.figures[0]!, figureNumber }],
+        },
+      }
+      return { ...body, recordDigest: recordDigest(body) }
+    }
+    expect(() => { assertFigureAcceptanceFile(rewrite(0)) }).toThrow(/figureNumber 必须是正整数/)
+    expect(() => { assertFigureAcceptanceFile(rewrite(1.5)) }).toThrow(/figureNumber 必须是正整数/)
+  })
+
+  it('rejects duplicate record digests in case.figures', () => {
+    const base = acceptanceFixture()
+    const secondBase = { ...recordBase, artifactDigest: 'c'.repeat(64) }
+    const second: FigureAcceptanceRecordV1 = { ...secondBase, recordDigest: recordDigest(secondBase) }
+    const duplicatedBase = {
+      ...base,
+      figures: [base.figures[0]!, second],
+      case: {
+        ...base.case,
+        figures: [
+          {
+            figureNumber: 1,
+            artifactDigest: base.figures[0]!.artifactDigest,
+            recordDigest: base.figures[0]!.recordDigest,
+          },
+          {
+            figureNumber: 2,
+            artifactDigest: second.artifactDigest,
+            recordDigest: base.figures[0]!.recordDigest,
+          },
+        ],
+      },
+    }
+    expect(() => {
+      assertFigureAcceptanceFile({ ...duplicatedBase, recordDigest: recordDigest(duplicatedBase) })
+    }).toThrow(/case\.figures recordDigest 重复/)
+  })
+
+  it('rejects a rewritten figure whose parent pointer disagrees with the prior digest', () => {
+    const base = acceptanceFixture()
+    const first = base.figures[0]!
+    const secondBase = { ...recordBase, artifactDigest: 'c'.repeat(64) }
+    const second: FigureAcceptanceRecordV1 = { ...secondBase, recordDigest: recordDigest(secondBase) }
+    const parentBase = {
+      ...base,
+      figures: [first, second],
+      case: {
+        ...base.case,
+        figures: [
+          { figureNumber: 1, artifactDigest: first.artifactDigest, recordDigest: first.recordDigest },
+          { figureNumber: 2, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
+        ],
+      },
+    }
+    const parent: FigureAcceptanceFile = { ...parentBase, recordDigest: recordDigest(parentBase) }
+    // 子文件原样带入两条记录，却把两个图号交换指向：逐条记录摘要检查通过，
+    // 但图 1 的新记录不是上一版图 1 的父记录，必须在追加关系校验时拒绝。
+    const childBase = {
+      ...parent,
+      parentRecordDigest: parent.recordDigest,
+      case: {
+        ...parent.case,
+        figures: [
+          { figureNumber: 1, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
+          { figureNumber: 2, artifactDigest: first.artifactDigest, recordDigest: first.recordDigest },
+        ],
+      },
+    }
+    const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
+    expect(() => { assertFigureAcceptanceChain(parent, child) })
+      .toThrow(/图 1 的新记录未指向上一版记录/)
+  })
+
+  it('accepts a child that keeps an existing figure unchanged and adds a new figure number', () => {
+    const base = acceptanceFixture()
+    const first = base.figures[0]!
+    const extraBase = { ...recordBase, artifactDigest: 'c'.repeat(64) }
+    const extra: FigureAcceptanceRecordV1 = { ...extraBase, recordDigest: recordDigest(extraBase) }
+    const childBase = {
+      ...base,
+      parentRecordDigest: base.recordDigest,
+      figures: [first, extra],
+      case: {
+        ...base.case,
+        figures: [
+          { figureNumber: 1, artifactDigest: first.artifactDigest, recordDigest: first.recordDigest },
+          { figureNumber: 2, artifactDigest: extra.artifactDigest, recordDigest: extra.recordDigest },
+        ],
+      },
+    }
+    const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
+    expect(() => { assertFigureAcceptanceChain(base, child) }).not.toThrow()
+  })
 })

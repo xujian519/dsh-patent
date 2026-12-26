@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { WORKBENCH_DTO_V2 } from '@deepseek-ai/dsh-patent-core'
+import type { DrawingArtifact } from '@deepseek-ai/dsh-patent-core'
 import { WorkbenchCaseReader } from '../src/case-reader.ts'
 import { PatentWorkbenchService } from '../src/rpc.ts'
 import { capabilitiesFor } from '../src/validation.ts'
@@ -204,6 +205,150 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
     expect(review.current.semanticDigest).not.toBe(review.original.semanticDigest)
     expect(review.previousReceipt).toMatchObject({ status: 'stale', verified: true, boundToCurrent: false })
     await buildFixtureFigure(join(root, caseId), fixture, figure, figure.input)
+  })
+
+  it('accepts a verified figure-delivery receipt when the semantic scope throws', async () => {
+    const caseId = 'utility-model-shell-spring'
+    const receiptRef = `figure_review@${'a'.repeat(64)}`
+    const snapshot = await new WorkbenchCaseReader(root).readFigureSnapshot(caseId, 'fig-1')
+    const scopes: string[] = []
+    const reader = new WorkbenchCaseReader(root, {
+      approvals: {
+        verify: async (request) => {
+          if (request.receiptRef === receiptRef) scopes.push(request.expected.scope)
+          if (request.receiptRef === receiptRef && request.expected.scope === 'figure-semantic') {
+            throw new Error('semantic verification failed')
+          }
+          return { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' as const }
+        },
+      },
+    })
+    const review = await reader.compareFigureVersions(
+      caseId,
+      'fig-1',
+      snapshot.artifactRef,
+      undefined,
+      undefined,
+      { previousReceipt: { receiptRef } },
+    )
+    expect(scopes).toEqual(['figure-semantic', 'figure-delivery'])
+    expect(review.previousReceipt).toMatchObject({
+      status: 'verified',
+      verified: true,
+      boundToCurrent: true,
+    })
+  })
+
+  it('leaves a previous receipt unverified when verification rejects, mismatches, or omits the issuer', async () => {
+    const caseId = 'utility-model-shell-spring'
+    const receiptRef = `figure_review@${'c'.repeat(64)}`
+    const snapshot = await new WorkbenchCaseReader(root).readFigureSnapshot(caseId, 'fig-1')
+    const variants = [
+      () => ({ receiptRef: `figure_review@${'f'.repeat(64)}`, issuer: 'host', decision: 'approved' as const }),
+      (request: { readonly receiptRef: string }) => ({ receiptRef: request.receiptRef, issuer: 'host', decision: 'rejected' as const }),
+      (request: { readonly receiptRef: string }) => ({ receiptRef: request.receiptRef, issuer: '   ', decision: 'approved' as const }),
+    ]
+    for (const variant of variants) {
+      const reader = new WorkbenchCaseReader(root, {
+        approvals: {
+          verify: async request => request.receiptRef === receiptRef
+            ? variant(request)
+            : { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' as const },
+        },
+      })
+      const review = await reader.compareFigureVersions(
+        caseId,
+        'fig-1',
+        snapshot.artifactRef,
+        undefined,
+        undefined,
+        { previousReceipt: { receiptRef } },
+      )
+      expect(review.previousReceipt).toMatchObject({
+        status: 'unverified',
+        verified: false,
+        boundToCurrent: false,
+      })
+    }
+    const throwing = new WorkbenchCaseReader(root, {
+      approvals: {
+        verify: async (request) => {
+          if (request.receiptRef === receiptRef) throw new Error('verification exploded')
+          return { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' as const }
+        },
+      },
+    })
+    const review = await throwing.compareFigureVersions(
+      caseId,
+      'fig-1',
+      snapshot.artifactRef,
+      undefined,
+      undefined,
+      { previousReceipt: { receiptRef } },
+    )
+    expect(review.previousReceipt).toMatchObject({
+      status: 'unverified',
+      verified: false,
+      boundToCurrent: false,
+    })
+  })
+
+  it('omits the figure-delivery scope when the current snapshot has no SVG digest', async () => {
+    const caseId = 'utility-model-shell-spring'
+    const receiptRef = `figure_review@${'d'.repeat(64)}`
+    const states: Array<{ stripped: boolean }> = []
+    class NoSvgDigestReader extends WorkbenchCaseReader {
+      protected override async readArtifact(
+        caseDir: string,
+        caseId: string,
+        figureId: string,
+        ref: string,
+      ): Promise<DrawingArtifact> {
+        const artifact = await super.readArtifact(caseDir, caseId, figureId, ref)
+        const state = { stripped: false }
+        states.push(state)
+        const chain = artifact.chain
+        const copy = { ...artifact } as DrawingArtifact
+        Object.defineProperty(copy, 'chain', {
+          enumerable: true,
+          configurable: true,
+          get: () => state.stripped
+            ? { ...chain, deliveredSvgSha256: undefined as never }
+            : chain,
+        })
+        return copy
+      }
+    }
+    const scopes: string[] = []
+    const reader = new NoSvgDigestReader(root, {
+      approvals: {
+        verify: async (request) => {
+          scopes.push(request.expected.scope)
+          if (request.expected.scope === 'figure-semantic') {
+            for (const state of states) state.stripped = true
+          }
+          return { receiptRef: request.receiptRef, issuer: 'host', decision: 'approved' as const }
+        },
+      },
+    })
+    const snapshot = await new WorkbenchCaseReader(root).readFigureSnapshot(caseId, 'fig-1')
+    const review = await reader.compareFigureVersions(
+      caseId,
+      'fig-1',
+      snapshot.artifactRef,
+      undefined,
+      undefined,
+      { previousReceipt: { receiptRef } },
+    )
+    expect(scopes).toContain('figure-semantic')
+    expect(scopes).not.toContain('figure-delivery')
+    expect(review.original.svgSha256).toBeUndefined()
+    expect(review.current.svgSha256).toBeUndefined()
+    expect(review.previousReceipt).toMatchObject({
+      status: 'verified',
+      verified: true,
+      boundToCurrent: true,
+    })
   })
 
   it('reports opt-in D4 and mechanical capabilities and exposes both Remote methods', async () => {

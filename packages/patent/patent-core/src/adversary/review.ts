@@ -225,7 +225,7 @@ export function detectClaimsCoverage(finalDraft: string, claims: string): string
   // Read standard numbered claims first, then keep inline "权利要求 N/权 N"
   // markers so both numbered claim documents and prose references are covered.
   const structured = deriveClaimRefs(claims).map(ref => ref.claimNo)
-  const markers = [...claims.matchAll(/(?:权利要求|权)\s*(\d+)/gu)].map(match => Number(match[1] ?? ''))
+  const markers = [...claims.matchAll(/(?:权利要求|权)\s*(\d+)/gu)].map(match => Number(match[1]))
   const numbers = [...new Set([...structured, ...markers])].filter(value => Number.isSafeInteger(value) && value > 0)
   if (numbers.length === 0) return gaps
   const normalizedDraft = finalDraft.normalize('NFKC').replace(/\s+/gu, '')

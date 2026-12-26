@@ -98,6 +98,19 @@ async function gateFailure(
   throw new Error('expected gate failure')
 }
 
+async function rejection(operation: Promise<unknown>): Promise<unknown> {
+  try {
+    await operation
+  } catch (error: unknown) {
+    return error
+  }
+  throw new Error('expected rejection')
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 describe('managed filing input gate', () => {
   const filingScopeRef = textGateInputRef('scope', 'patent-drafting')
 
@@ -481,5 +494,233 @@ describe('managed filing figure-return gate', () => {
     const result = await checkManagedFilingReturnGate(contextWithProjection(both), scope, 'formal')
     expect(result.warnings).toEqual([])
     expect(result.inputRefs).toContain(`patent.figure.return:${secondBody.returnId}:sha256:${'8'.repeat(64)}`)
+  })
+
+  it('fails closed when a return record body is invalid or throws a non-Error value', async () => {
+    const invalid = structuredClone(projection)
+    ;(invalid.records[0]!.record as { body: unknown }).body = {}
+    const invalidError = await rejection(checkManagedFilingReturnGate(contextWithProjection(invalid), scope, 'review'))
+    expect(invalidError).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(errorMessage(invalidError)).toContain('无效')
+
+    const throwing = structuredClone(projection)
+    ;(throwing.records[0]!.record as { body: unknown }).body = {
+      get schemaVersion(): never { throw 'raw validation failure' },
+    }
+    const throwingError = await rejection(checkManagedFilingReturnGate(contextWithProjection(throwing), scope, 'review'))
+    expect(throwingError).toMatchObject({ code: 'RECORD_INVALID' })
+    expect(errorMessage(throwingError)).toContain('raw validation failure')
+  })
+
+  it('ignores return records for another matter or project and returns no gate when none apply', async () => {
+    const otherMatter = structuredClone(projection)
+    otherMatter.records[0]!.record.body.matterId = brandString<MatterId>(`matter_${'9'.repeat(32)}`)
+    await expect(checkManagedFilingReturnGate(contextWithProjection(otherMatter), scope, 'review'))
+      .resolves.toEqual({ warnings: [], inputRefs: [] })
+
+    const otherProject = structuredClone(projection)
+    otherProject.records[0]!.record.body.projectId = brandString<ProjectId>(`project_${'3'.repeat(32)}`)
+    await expect(checkManagedFilingReturnGate(contextWithProjection(otherProject), scope, 'review'))
+      .resolves.toEqual({ warnings: [], inputRefs: [] })
+
+    const noReturns = { ...structuredClone(projection), records: [] }
+    await expect(checkManagedFilingReturnGate(contextWithProjection(noReturns), scope, 'review'))
+      .resolves.toEqual({ warnings: [], inputRefs: [] })
+  })
+
+  it('rejects ambiguous return projects and returns that belong to another project resource', async () => {
+    const multiReturns = structuredClone(projection)
+    const secondReturn = structuredClone(multiReturns.records[0]!)
+    secondReturn.id = `sha256:${'8'.repeat(64)}`
+    secondReturn.record.body.returnId = `return_${'e'.repeat(32)}`
+    secondReturn.record.body.projectId = brandString<ProjectId>(`project_${'3'.repeat(32)}`)
+    secondReturn.record.body.returnedAt = '2026-12-21T09:00:00.000Z'
+    multiReturns.records.push(secondReturn)
+    const multiError = await rejection(checkManagedFilingReturnGate(
+      contextWithProjection(multiReturns),
+      { ...scope, projectId: null },
+      'review',
+    ))
+    expect(multiError).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(errorMessage(multiError)).toContain('多个项目的图面返回记录')
+
+    const otherResource = structuredClone(projection)
+    for (const resource of otherResource.resources) {
+      resource.projectId = brandString<ProjectId>(`project_${'3'.repeat(32)}`)
+    }
+    const otherResourceError = await rejection(checkManagedFilingReturnGate(
+      contextWithProjection(otherResource),
+      { ...scope, projectId: null },
+      'review',
+    ))
+    expect(otherResourceError).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(errorMessage(otherResourceError)).toContain('另一项目')
+
+    const sharedResource = structuredClone(projection)
+    sharedResource.resources.push({
+      resourceId: ref('d').resourceId,
+      domainType: 'patent.test.shared',
+      scope: 'shared' as never,
+      heads: [],
+      requiresResolution: false,
+    } as never)
+    const sharedResult = await checkManagedFilingReturnGate(
+      contextWithProjection(sharedResource),
+      { ...scope, projectId: null },
+      'review',
+    )
+    expect(sharedResult.inputRefs).toContain(`patent.figure.return:${returnBody.returnId}:sha256:${'9'.repeat(64)}`)
+  })
+
+  it('breaks ties between equal return timestamps by record id', async () => {
+    const tie = structuredClone(projection)
+    tie.records[0]!.record.body.requiresDraftReview = false
+    const other = structuredClone(tie.records[0]!)
+    other.id = `sha256:${'8'.repeat(64)}`
+    other.record.body.returnId = `return_${'e'.repeat(32)}`
+    other.record.body.returnedAt = tie.records[0]!.record.body.returnedAt
+    tie.records.push(other)
+    const result = await checkManagedFilingReturnGate(contextWithProjection(tie), scope, 'formal')
+    expect(result.warnings).toEqual([])
+    expect(result.inputRefs).toContain(`patent.figure.return:${returnBody.returnId}:sha256:${'9'.repeat(64)}`)
+  })
+
+  it('reports base revision problems and omits filing draft input refs when the base is unusable', async () => {
+    const allowed = structuredClone(projection)
+    allowed.records[0]!.record.body.requiresDraftReview = false
+
+    const noBase = await checkManagedFilingReturnGate(
+      contextWithProjection(allowed),
+      { ...scope, baseRevisions: [] },
+      'review',
+    )
+    expect(noBase.warnings?.[0]).toContain('必须且只能包含一个草案资源版本')
+    expect(noBase.inputRefs?.some(item => item.startsWith('patent.filing.draft'))).toBe(false)
+
+    const uncommitted = await checkManagedFilingReturnGate(
+      contextWithProjection(allowed),
+      { ...scope, baseRevisions: [{ resourceId: ref('5').resourceId, revisionId: null }] },
+      'review',
+    )
+    expect(uncommitted.warnings?.[0]).toContain('尚未提交')
+
+    const missingResource = await checkManagedFilingReturnGate(
+      contextWithProjection(allowed),
+      { ...scope, baseRevisions: [{ resourceId: ref('6').resourceId, revisionId: ref('6').revisionId }] },
+      'review',
+    )
+    expect(missingResource.warnings?.[0]).toContain('不在当前案件投影中')
+
+    const noHead = structuredClone(allowed)
+    const filingResource = noHead.resources.find(resource => resource.domainType === 'patent.filing.draft')
+    if (filingResource === undefined) throw new Error('fixture missing filing draft resource')
+    filingResource.heads = []
+    const noHeadResult = await checkManagedFilingReturnGate(contextWithProjection(noHead), scope, 'review')
+    expect(noHeadResult.warnings?.[0]).toContain('存在 0 个当前版本')
+  })
+
+  it('fails closed on duplicate or unavailable draft heads and missing or duplicate workbench projections', async () => {
+    const duplicateDraftHead = structuredClone(projection)
+    const abstractResource = duplicateDraftHead.resources.find(
+      resource => resource.domainType === 'patent.application.abstract',
+    )
+    if (abstractResource === undefined) throw new Error('fixture missing abstract resource')
+    abstractResource.heads = [abstractResource.heads[0]!, abstractResource.heads[0]!]
+    const duplicateDraftError = await rejection(
+      checkManagedFilingReturnGate(contextWithProjection(duplicateDraftHead), scope, 'review'),
+    )
+    expect(duplicateDraftError).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(errorMessage(duplicateDraftError)).toContain('申请稿 abstract 资源存在 2 个当前版本')
+
+    const waitingDraftHead = structuredClone(projection)
+    const waitingAbstract = waitingDraftHead.resources.find(
+      resource => resource.domainType === 'patent.application.abstract',
+    )
+    if (waitingAbstract === undefined) throw new Error('fixture missing abstract resource')
+    waitingAbstract.heads[0] = { ...waitingAbstract.heads[0]!, status: 'waiting' as never }
+    const waitingDraftError = await rejection(
+      checkManagedFilingReturnGate(contextWithProjection(waitingDraftHead), scope, 'review'),
+    )
+    expect(waitingDraftError).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(errorMessage(waitingDraftError)).toContain('内容状态为 waiting')
+
+    const noWorkbench = structuredClone(projection)
+    noWorkbench.records[0]!.record.body.requiresDraftReview = false
+    noWorkbench.resources = noWorkbench.resources.filter(
+      resource => resource.domainType !== 'patent.figure.workbench',
+    )
+    const withoutProjection = await checkManagedFilingReturnGate(
+      contextWithProjection(noWorkbench),
+      scope,
+      'review',
+    )
+    expect(withoutProjection.warnings?.[0]).toContain('return-projection-mismatch')
+    expect(withoutProjection.inputRefs?.some(item => item.startsWith('patent.figure.projection:'))).toBe(false)
+
+    const duplicateWorkbench = structuredClone(projection)
+    const workbenchResource = duplicateWorkbench.resources.find(
+      resource => resource.domainType === 'patent.figure.workbench',
+    )
+    if (workbenchResource === undefined) throw new Error('fixture missing workbench resource')
+    duplicateWorkbench.resources.push({
+      ...structuredClone(workbenchResource),
+      resourceId: ref('d').resourceId,
+    })
+    const duplicateWorkbenchError = await rejection(
+      checkManagedFilingReturnGate(contextWithProjection(duplicateWorkbench), scope, 'review'),
+    )
+    expect(duplicateWorkbenchError).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(errorMessage(duplicateWorkbenchError)).toContain('存在 2 个图面工作台投影资源')
+
+    const duplicateWorkbenchHead = structuredClone(projection)
+    const workbenchWithHeads = duplicateWorkbenchHead.resources.find(
+      resource => resource.domainType === 'patent.figure.workbench',
+    )
+    if (workbenchWithHeads === undefined) throw new Error('fixture missing workbench resource')
+    workbenchWithHeads.heads = [workbenchWithHeads.heads[0]!, workbenchWithHeads.heads[0]!]
+    const duplicateWorkbenchHeadError = await rejection(
+      checkManagedFilingReturnGate(contextWithProjection(duplicateWorkbenchHead), scope, 'review'),
+    )
+    expect(duplicateWorkbenchHeadError).toMatchObject({ code: 'DEPENDENCY_STALE' })
+    expect(errorMessage(duplicateWorkbenchHeadError)).toContain('图面工作台投影存在 2 个当前版本')
+  })
+
+  it('fails closed when the case restriction generation changed', async () => {
+    const changed = structuredClone(projection)
+    changed.restrictionGeneration = 1
+    await expect(checkManagedFilingReturnGate(contextWithProjection(changed), scope, 'review'))
+      .rejects.toMatchObject({ code: 'RESTRICTION_CHANGED' })
+  })
+
+  it('falls back to base drafts or skips absent roles while checking draft binding', async () => {
+    const base = structuredClone(returnBody.baseDrafts)
+    const withoutAbstract = {
+      claimsDraft: base.claimsDraft,
+      specificationDraft: base.specificationDraft,
+    }
+
+    const fallback = structuredClone(projection)
+    fallback.records[0]!.record.body.requiresDraftReview = false
+    fallback.records[0]!.record.body.returnedDrafts = withoutAbstract as never
+    fallback.records[0]!.record.body.baseDrafts = base
+    const fallbackResult = await checkManagedFilingReturnGate(contextWithProjection(fallback), scope, 'formal')
+    expect(fallbackResult.warnings).toEqual([])
+
+    const skipped = structuredClone(projection)
+    skipped.records[0]!.record.body.requiresDraftReview = false
+    skipped.records[0]!.record.body.returnedDrafts = withoutAbstract as never
+    skipped.records[0]!.record.body.baseDrafts = withoutAbstract as never
+    const skippedResult = await checkManagedFilingReturnGate(contextWithProjection(skipped), scope, 'formal')
+    expect(skippedResult.warnings).toEqual([])
+  })
+
+  it('rejects draft updates when commit ancestry cannot traverse missing or repeated parents', async () => {
+    const broken = updatedDraftProjection({ order: 'filing-after' })
+    const missingParent = `sha256:${'d'.repeat(64)}`
+    Object.assign(broken.records[2]!.record.body, {
+      parentCommitIds: [missingParent, missingParent],
+    })
+    await expect(checkManagedFilingReturnGate(contextWithProjection(broken), scope, 'formal', draft()))
+      .rejects.toMatchObject({ code: 'DRAFT_STALE' })
   })
 })

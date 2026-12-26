@@ -162,6 +162,40 @@ async function addFigureProjection(
   }))
 }
 
+async function addProjectScopedResource(ctx: Context, workspace: string, projectId: string): Promise<void> {
+  const host = createCaseHostWriter(ctx.patentCase)
+  const caseResourceId = ctx.patentCase.createId('resource')
+  const resource = await ctx.patentCase.beginOperation(operation(matterId))
+  await host.putCaseRecord(resource.context, workspace, record('case.resource', {
+    resourceId: caseResourceId,
+    scope: 'project',
+    projectId,
+    domainType: 'patent.test.project',
+    operationId: resource.context.operationId,
+  }))
+  const revision = await ctx.patentCase.beginOperation(operation(matterId))
+  const bytes = new TextEncoder().encode('{}')
+  const object = await host.putCaseObject(revision.context, workspace, bytes)
+  const caseRevisionId = ctx.patentCase.createId('revision')
+  await host.putCaseRecord(revision.context, workspace, record('case.revision', {
+    revisionId: caseRevisionId,
+    resourceId: caseResourceId,
+    parentRevisionIds: [],
+    snapshotDigest: object.digest,
+    mediaType: 'application/json',
+    byteLength: bytes.byteLength,
+    domainRecordIds: [],
+  }))
+  const commit = await ctx.patentCase.beginOperation(operation(matterId))
+  await host.publishCaseCommit(commit.context, workspace, record('case.commit', {
+    operationId: commit.context.operationId,
+    parentCommitIds: [],
+    revisions: [{ resourceId: caseResourceId, revisionId: caseRevisionId }],
+    recordRefs: [],
+    restrictionGeneration: 0,
+  }))
+}
+
 async function addProjectMetadata(ctx: Context, workspace: string): Promise<string> {
   const service = new ApplicationProjectService({
     patentCase: ctx.patentCase,
@@ -224,6 +258,7 @@ function installScopeProbe(
     readonly explicit?: { readonly resourceId: ResourceId; readonly revisionId: RevisionId }
     readonly newResources?: readonly { readonly domainType: string }[]
     readonly operationKey?: string
+    readonly projectId?: string
   } = {},
 ) {
   let script: (scope: CaseToolScope | undefined, exec: ToolRunContext) => Promise<void> = async () => undefined
@@ -240,6 +275,7 @@ function installScopeProbe(
       const scope = await resolveManagedToolScope(ctx, exec, {
         action: 'figure.verify',
         ...(caseId === undefined ? {} : { caseId }),
+        ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         ...(options.newResources !== undefined ? { newResources: options.newResources } : {}),
         ...(options.newResources === undefined && options.explicit !== undefined
           ? { baseRevisions: [options.explicit] }
@@ -427,6 +463,36 @@ describe('managed tool scope host wiring', () => {
     }, { signal: controller.signal })
 
     expect(result).toMatchObject({ isError: true })
+    probe.dispose()
+  })
+
+  it('rejects a malformed explicit project id before reading the case', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-malformed-project')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    const probe = installScopeProbe(ctx, { projectId: 'not-a-project-id' })
+    const rejected = await probe.run(agent, async () => undefined)
+    expect(rejected).toMatchObject({ isError: true, error: { info: { code: 'RECORD_INVALID' } } })
+    probe.dispose()
+  })
+
+  it('accepts an explicit project id backed by a project-scoped resource', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-project-resource')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    const projectId = String(ctx.patentCase.createId('project'))
+    await addProjectScopedResource(ctx, workspace, projectId)
+    const probe = installScopeProbe(ctx, { projectId })
+    let observed: CaseToolScope | undefined
+    const accepted = await probe.run(agent, async (scope) => { observed = scope })
+    expect(accepted.isError, JSON.stringify(accepted)).toBe(false)
+    expect(String(observed?.projectId)).toBe(projectId)
     probe.dispose()
   })
 

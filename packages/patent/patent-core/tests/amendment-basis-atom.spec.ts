@@ -536,3 +536,39 @@ describe('extractClaimsSection', () => {
     expect(parseClaimDocument(section ?? '').claims).toHaveLength(0)
   })
 })
+
+describe('amendment-basis candidate selection edges', () => {
+  it('claims_draft 带“修改后权利要求书”标题时按正文段参与比对', async () => {
+    const out = await handler.execute({
+      state: {
+        claims_draft: amendedDraft(ORIGINAL_CLAIMS.replace('散热孔。', '散热孔和过滤网。')),
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out.amendment_basis_passed).toBe(false)
+    expect(violations(out)[0]?.addedSpan).toBe('过滤网')
+  })
+
+  it('同优先级的多个正文候选内容不一致时降级，不任选其一', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: amendedDraft(ORIGINAL_CLAIMS),
+        response: amendedDraft(ORIGINAL_CLAIMS.replace('散热孔。', '散热孔和过滤网。')),
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out._error).toContain('[amendment-basis]')
+    expect(out._error).toContain('多个修改后权利要求候选内容不一致或类型错误（draft）')
+  })
+
+  it('可读正文之外存在类型错误的候选时整体降级', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: '意见陈述：本申请具备创造性。',
+        response: 42,
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out._error).toContain('多个修改后权利要求候选内容不一致或类型错误（response）')
+  })
+})

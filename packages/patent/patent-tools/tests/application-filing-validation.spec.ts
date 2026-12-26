@@ -141,12 +141,16 @@ function baseFigure(formal: boolean): FilingJointValidationFigure {
 
 function returnRecord(options: {
   readonly drafts?: FilingJointValidationDrafts
+  readonly baseDraftsSnapshot?: FigureDraftSnapshot
+  readonly returnedDraftsSnapshot?: FigureDraftSnapshot
   readonly requiresDraftReview?: boolean
   readonly draftStale?: boolean
   readonly returnedAt?: string
   readonly changes?: readonly FigureWorkbenchReturn['changes'][number][]
 } = {}): FigureWorkbenchReturn {
   const drafts = asDraftSnapshot(options.drafts ?? baseDrafts())
+  const baseSnapshot = options.baseDraftsSnapshot ?? drafts
+  const returnedSnapshot = options.returnedDraftsSnapshot ?? drafts
   return {
     schemaVersion: 1,
     returnId: brandString<FigureReturnId>(`return_${'f'.repeat(32)}`),
@@ -155,8 +159,8 @@ function returnRecord(options: {
     projectId: brandString<ProjectId>(`project_${'2'.repeat(32)}`),
     baseProjection: revisionRef('4'),
     returnProjection: revisionRef('4'),
-    baseDrafts: drafts,
-    returnedDrafts: drafts,
+    baseDrafts: baseSnapshot,
+    returnedDrafts: returnedSnapshot,
     changes: [...(options.changes ?? [])],
     requiresDraftReview: options.requiresDraftReview ?? false,
     draftStale: options.draftStale ?? false,
@@ -608,6 +612,104 @@ describe('managed filing joint validation boundary', () => {
       outcome: 'passed',
       conditions: ['unresolved'],
     })).toThrow(expect.objectContaining({ code: 'RECORD_INVALID' }))
+  })
+
+  it('accepts a newer abstract draft when the return baseline omitted that role', () => {
+    const snapshot = asDraftSnapshot(baseDrafts())
+    const withoutAbstract: FigureDraftSnapshot = {
+      claimsDraft: snapshot.claimsDraft,
+      specificationDraft: snapshot.specificationDraft,
+    }
+    const updated = {
+      ...input({
+        formal: true,
+        withReturn: true,
+        returnOptions: {
+          requiresDraftReview: true,
+          changes: [semanticChange(['abstract'])],
+          baseDraftsSnapshot: withoutAbstract,
+          returnedDraftsSnapshot: snapshot,
+        },
+      }),
+      drafts: updateRoles('abstract'),
+    }
+    expect(filingJointValidationBlockers(updated)).toEqual([])
+    expect(createFilingJointValidationBody(updated, validationId, { outcome: 'passed' }).outcome).toBe('passed')
+  })
+
+  it('rejects missing, reassigned, and reverted draft roles in return review checks', () => {
+    const snapshot = asDraftSnapshot(baseDrafts())
+    const withoutAbstract: FigureDraftSnapshot = {
+      claimsDraft: snapshot.claimsDraft,
+      specificationDraft: snapshot.specificationDraft,
+    }
+
+    const missingReturned = input({
+      formal: true,
+      withReturn: true,
+      returnOptions: {
+        requiresDraftReview: true,
+        changes: [semanticChange(['abstract'])],
+        baseDraftsSnapshot: withoutAbstract,
+        returnedDraftsSnapshot: withoutAbstract,
+      },
+    })
+    expect(filingJointValidationBlockers(missingReturned)).toContainEqual(expect.objectContaining({
+      code: 'DRAFT_STALE',
+      reason: 'draft-review-required',
+    }))
+
+    const reassignedClaims: CaseResourceRevisionRef = {
+      ...updatedDrafts().claimsDraft,
+      resourceId: brandString<ResourceId>(`resource_${'d'.repeat(32)}`),
+    }
+    const reassigned = {
+      ...input({
+        formal: true,
+        withReturn: true,
+        returnOptions: {
+          requiresDraftReview: true,
+          changes: [semanticChange(['claims'])],
+        },
+      }),
+      drafts: { ...baseDrafts(), claimsDraft: reassignedClaims },
+    }
+    expect(filingJointValidationBlockers(reassigned)).toContainEqual(expect.objectContaining({
+      code: 'DRAFT_STALE',
+      reason: 'draft-review-required',
+    }))
+
+    const reverted = {
+      ...input({
+        formal: true,
+        withReturn: true,
+        returnOptions: {
+          requiresDraftReview: true,
+          changes: [semanticChange(['claims'])],
+          baseDraftsSnapshot: asDraftSnapshot(baseDrafts()),
+          returnedDraftsSnapshot: asDraftSnapshot(updatedDrafts()),
+        },
+      }),
+      drafts: baseDrafts(),
+    }
+    expect(filingJointValidationBlockers(reverted)).toContainEqual(expect.objectContaining({
+      code: 'DRAFT_STALE',
+      reason: 'draft-review-required',
+    }))
+
+    const baseOnlyAbstract = input({
+      formal: true,
+      withReturn: true,
+      returnOptions: {
+        draftStale: true,
+        baseDraftsSnapshot: asDraftSnapshot(baseDrafts()),
+        returnedDraftsSnapshot: withoutAbstract,
+      },
+    })
+    expect(filingJointValidationBlockers(baseOnlyAbstract)).toContainEqual(expect.objectContaining({
+      code: 'DRAFT_STALE',
+      reason: 'draft-stale',
+    }))
   })
 
   it('keeps patent-filing independent of the case store', async () => {

@@ -458,6 +458,49 @@ describe('E2 version review', () => {
       previousReceipt: verifiedReceipt(current.semanticDigest, 'a'.repeat(64)),
     })
     expect(staleArtifact.previousReceipt?.status).toBe('stale')
+
+    const artifactOnly = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: current,
+      current,
+      previousReceipt: {
+        receiptRef,
+        verification: {
+          receiptRef,
+          scope: 'figure-delivery',
+          issuer: 'host',
+          decision: 'approved',
+          artifactDigest: current.artifactDigest,
+        },
+      },
+    })
+    expect(artifactOnly.previousReceipt).toMatchObject({
+      status: 'verified',
+      verified: true,
+      boundToCurrent: true,
+    })
+
+    const noBinding = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: current,
+      current,
+      previousReceipt: {
+        receiptRef,
+        verification: {
+          receiptRef,
+          scope: 'figure-delivery',
+          issuer: 'host',
+          decision: 'approved',
+        },
+      },
+    })
+    expect(noBinding.previousReceipt).toMatchObject({
+      status: 'stale',
+      verified: true,
+      boundToCurrent: false,
+    })
   })
 
   it('reports every PDIR figure/component/geometry field change and flags unclassified digest drift', () => {
@@ -511,6 +554,9 @@ describe('E2 version review', () => {
       }))],
       ['figure-components-changed', review(withFigure({ components: ['shell' as never] }))],
       ['figure-relations-changed', review(withFigure({ relations: [] }))],
+      ['figure-content-changed', review(withFigure({
+        content: { content: 'structure', source: 'vector', purpose: '附图1' },
+      }))],
       ['component-evidence-changed', review(withComponent({
         evidence: [{
           source: 'specification' as const,
@@ -738,6 +784,28 @@ describe('E2 version review', () => {
       current: snapshot(pdirOf(), geometryOf([element('line-1')]), 'b'),
     })
     expect(removedGeometry.differences.some(diff => diff.code === 'layout-element-removed')).toBe(true)
+  })
+
+  it('records ownership changes when view ids are absent on both sides', () => {
+    const before = geometryOf([
+      element('line-1', { viewId: undefined as never }),
+    ])
+    const after = geometryOf([
+      element('line-1', { viewId: undefined as never, hatchGroup: 9 }),
+    ])
+    const result = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdirOf(), before, 'a'),
+      current: snapshot(pdirOf(), after, 'b'),
+    })
+    expect(result.differences).toEqual([
+      expect.objectContaining({
+        code: 'geometry-element-ownership-changed',
+        originalValue: '|',
+        currentValue: '|9',
+      }),
+    ])
   })
 
   it('does not claim layout-only when geometry is unavailable, and reports unchanged cases', () => {

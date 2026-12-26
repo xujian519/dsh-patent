@@ -241,4 +241,77 @@ describe('deriveAllElementsCoverage', () => {
     expect(missingClaim.outcome).toBe('undetermined')
     expect(missingClaim.unassessedReason).toContain('缺少权利要求 2')
   })
+
+  it('独立权利要求带引用关系时判 undetermined 并说明原因', () => {
+    const result = deriveAllElementsCoverage(
+      [row('2a', 'literal')],
+      '产品A',
+      [element('2a', 2)],
+      [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'independent', refersTo: [1] },
+      ],
+    )
+    expect(result.outcome).toBe('undetermined')
+    expect(result.unassessedReason).toContain('独立权利要求 2 不应包含引用关系')
+  })
+
+  it('引用链中的从属权项未说明引用关系时判 undetermined', () => {
+    const result = deriveAllElementsCoverage(
+      [row('2a', 'literal')],
+      '产品A',
+      [element('2a', 2)],
+      [
+        { claimNo: 1, claimType: 'dependent', refersTo: [] },
+        { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+      ],
+    )
+    expect(result.outcome).toBe('undetermined')
+    expect(result.unassessedReason).toContain('引用链中权利要求 1 未说明所引用权项')
+  })
+
+  it('多项从属按最佳路径取结论，引用权项无要素时按空集处理', () => {
+    const result = deriveAllElementsCoverage(
+      [row('1a', 'literal'), row('3a', 'literal')],
+      '产品A',
+      [element('1a', 1), element('3a', 3)],
+      [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'independent', refersTo: [] },
+        { claimNo: 3, claimType: 'dependent', refersTo: [1, 2] },
+      ],
+    )
+    const claimThree = result.claims.find(claim => claim.claimNo === 3)
+    expect(claimThree?.outcome).toBe('literal')
+    expect(claimThree?.elementCount).toBe(2)
+    expect(result.outcome).toBe('literal')
+
+    const swapped = deriveAllElementsCoverage(
+      [row('1a', 'literal'), row('3a', 'literal')],
+      '产品A',
+      [element('1a', 1), element('3a', 3)],
+      [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'independent', refersTo: [] },
+        { claimNo: 3, claimType: 'dependent', refersTo: [2, 1] },
+      ],
+    )
+    const swappedThree = swapped.claims.find(claim => claim.claimNo === 3)
+    expect(swappedThree?.outcome).toBe('literal')
+    expect(swappedThree?.elementCount).toBe(1)
+
+    const betterSecondPath = deriveAllElementsCoverage(
+      [row('1a', 'doe'), row('2a', 'literal'), row('3a', 'literal')],
+      '产品A',
+      [element('1a', 1), element('2a', 2), element('3a', 3)],
+      [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'independent', refersTo: [] },
+        { claimNo: 3, claimType: 'dependent', refersTo: [1, 2] },
+      ],
+    )
+    const betterThree = betterSecondPath.claims.find(claim => claim.claimNo === 3)
+    expect(betterThree?.outcome).toBe('literal')
+    expect(betterThree?.elementCount).toBe(2)
+  })
 })

@@ -100,7 +100,7 @@ export function addedSpans(amended: string, source: string): AddedSpan[] {
   const width = amendedTokens.length + 1
   const cells = new Uint32Array((sourceTokens.length + 1) * width)
   // 下标全部落在已分配的 (sourceTokens.length + 1) × width 表内。
-  const cellAt = (index: number): number => cells[index] ?? 0
+  const cellAt = (index: number): number => cells[index] as number
   for (let i = sourceTokens.length - 1; i >= 0; i -= 1) {
     const rowBase = i * width
     const nextBase = rowBase + width

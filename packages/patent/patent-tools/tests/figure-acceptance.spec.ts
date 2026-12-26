@@ -876,4 +876,20 @@ describe('figure acceptance file', () => {
     expect(child.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2, 3, 4])
   })
 
+  it('sorts orphan parent records before rejecting the inconsistent case table', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const parent = multiFigureAcceptance()
+    const orphanBase = {
+      ...parent,
+      case: { ...parent.case, figures: [] },
+    }
+    const orphan = { ...orphanBase, recordDigest: recordDigest(orphanBase) }
+    expect(() => buildFigureAcceptanceFile({
+      artifact: artifact(),
+      renderReport: cleanReport,
+      generatedBy,
+      parent: orphan,
+    })).toThrow(/case.figures 与 figures 数量不一致/)
+  })
+
 })

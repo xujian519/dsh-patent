@@ -160,6 +160,19 @@ describe('managed gate runtime helpers', () => {
       findings: [{ raw: '专利法第22条' }],
       unrecognized: [],
     })).toEqual({ outcome: 'not_assessed', conditions: ['non-valid-citations'] })
+    expect(lawVerifyGateOutcome({ blocked: true })).toEqual({ outcome: 'failed', conditions: ['blocked'] })
+    expect(lawVerifyGateOutcome({ blocked: false })).toEqual({
+      outcome: 'not_assessed',
+      conditions: ['no-verified-citations', 'unrecognized-citations'],
+    })
+    expect(lawVerifyGateOutcome({
+      blocked: false,
+      findings: [],
+      unrecognized: ['专利法第22条'],
+    })).toEqual({
+      outcome: 'not_assessed',
+      conditions: ['no-verified-citations', 'unrecognized-citations'],
+    })
   })
 
   it('treats only bound managed executions as managed', async () => {

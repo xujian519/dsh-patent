@@ -272,12 +272,12 @@ function priorityGreater(
   left: readonly number[],
   right: readonly number[],
 ): boolean {
-  for (let index = 0; index < left.length; index += 1) {
-    const a = left[index] ?? 0
-    const b = right[index] ?? 0
+  for (let index = 0; index < left.length - 1; index += 1) {
+    const a = left[index] as number
+    const b = right[index] as number
     if (a !== b) return a > b
   }
-  return false
+  return (left[left.length - 1] as number) > (right[right.length - 1] as number)
 }
 
 function computedVisibilityDeclarations(
@@ -368,8 +368,8 @@ function transformState(raw: string | undefined): { readonly hidden: boolean; re
   for (const match of normalized.matchAll(/([a-z0-9]+)\(([^)]*)\)/g)) {
     if (normalized.slice(cursor, match.index).trim() !== '') return { hidden: false, unverified: true }
     cursor = match.index + match[0].length
-    const name = match[1] ?? ''
-    const args = numericArgs(match[2] ?? '')
+    const name = group(match, 1)
+    const args = numericArgs(group(match, 2))
     if (args === undefined) return { hidden: false, unverified: true }
     if (name === 'scale' || name === 'scalex' || name === 'scaley' || name === 'scale3d') {
       if (args.some(value => value <= 0)) hidden = true

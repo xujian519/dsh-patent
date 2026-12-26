@@ -417,12 +417,6 @@ function assertCaseFigureSummaries(
       )
     }
   }
-  if (recordDigests.size !== recordsByDigest.size) {
-    throw new FigureAcceptanceRecordError(
-      'shape-invalid',
-      'case.figures 未完整覆盖 figures 中的每条验收记录',
-    )
-  }
 }
 
 /**

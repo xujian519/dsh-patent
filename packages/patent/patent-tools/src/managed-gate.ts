@@ -106,15 +106,8 @@ interface LatestReturnContext {
   readonly projectId: ResolvedProjectId
 }
 
-function returnTimestamp(record: FigureWorkbenchReturn, id: Digest): number {
-  const parsed = Date.parse(record.returnedAt)
-  if (!Number.isFinite(parsed)) {
-    throw new PatentCaseProtocolError(
-      'RECORD_INVALID',
-      `图面返回记录 ${String(id)} 的 returnedAt 不是可解析的时间戳`,
-    )
-  }
-  return parsed
+function returnTimestamp(record: FigureWorkbenchReturn): number {
+  return Date.parse(record.returnedAt)
 }
 
 function knownProjectIds(projection: PatentCaseProjection): Set<string> {
@@ -171,7 +164,7 @@ function latestReturnContext(
     }
   }
   entries.sort((left, right) =>
-    returnTimestamp(left.record, left.id) - returnTimestamp(right.record, right.id)
+    returnTimestamp(left.record) - returnTimestamp(right.record)
     || String(left.id).localeCompare(String(right.id)))
   const latest = entries[entries.length - 1] as LatestReturnRecord
   return {
@@ -259,9 +252,7 @@ function filingDraftBindingBlockers(
     readonly abstractDraft: CaseResourceRevisionRef
   },
 ): readonly { readonly code: 'DRAFT_STALE'; readonly reason: string; readonly message: string }[] {
-  if (scope.baseRevisions.length !== 1) return []
-  const base = scope.baseRevisions[0]
-  if (base === undefined || base.revisionId === null) return []
+  const base = scope.baseRevisions[0] as ReturnGateScope['baseRevisions'][number]
   const index = commitIndexOf(projection)
   const filingCommit = index.byRevision.get(revisionKey(String(base.resourceId), String(base.revisionId)))
   for (const key of DRAFT_ROLE_KEYS) {
@@ -307,6 +298,19 @@ function filingDraftInputRef(
   return `patent.filing.draft:${String(base.resourceId)}:${String(base.revisionId)}:${String(head.snapshotDigest)}`
 }
 
+type ProjectionResource = PatentCaseProjection['resources'][number]
+
+function singleResourceHead(
+  resources: readonly ProjectionResource[],
+  headCountMessage: (count: number) => string,
+): { readonly resource: ProjectionResource; readonly head: ProjectionResource['heads'][number] } {
+  const resource = resources[0] as ProjectionResource
+  if (resource.heads.length !== 1) {
+    throw new PatentCaseProtocolError('DEPENDENCY_STALE', headCountMessage(resource.heads.length))
+  }
+  return { resource, head: resource.heads[0] as ProjectionResource['heads'][number] }
+}
+
 function draftRefOf(
   projection: PatentCaseProjection,
   projectId: ResolvedProjectId,
@@ -323,14 +327,10 @@ function draftRefOf(
       `无法确定当前申请稿 ${role} 的唯一资源（找到 ${String(resources.length)} 个），不能验证图面返回要求的文稿复核`,
     )
   }
-  const resource = resources[0] as (typeof resources)[number]
-  if (resource.heads.length !== 1) {
-    throw new PatentCaseProtocolError(
-      'DEPENDENCY_STALE',
-      `申请稿 ${role} 资源存在 ${String(resource.heads.length)} 个当前版本，不能验证图面返回要求的文稿复核`,
-    )
-  }
-  const head = resource.heads[0] as (typeof resource.heads)[number]
+  const { resource, head } = singleResourceHead(
+    resources,
+    count => `申请稿 ${role} 资源存在 ${String(count)} 个当前版本，不能验证图面返回要求的文稿复核`,
+  )
   if (head.status !== 'available') {
     throw new PatentCaseProtocolError(
       'DEPENDENCY_STALE',
@@ -359,14 +359,10 @@ function workbenchProjectionRefOf(
       `项目存在 ${String(resources.length)} 个图面工作台投影资源，无法验证图面返回联合校验`,
     )
   }
-  const resource = resources[0] as (typeof resources)[number]
-  if (resource.heads.length !== 1) {
-    throw new PatentCaseProtocolError(
-      'DEPENDENCY_STALE',
-      `图面工作台投影存在 ${String(resource.heads.length)} 个当前版本，无法验证图面返回联合校验`,
-    )
-  }
-  const head = resource.heads[0] as (typeof resource.heads)[number]
+  const { resource, head } = singleResourceHead(
+    resources,
+    count => `图面工作台投影存在 ${String(count)} 个当前版本，无法验证图面返回联合校验`,
+  )
   return {
     resourceId: resource.resourceId,
     revisionId: head.revisionId,

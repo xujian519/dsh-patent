@@ -1719,6 +1719,10 @@ describe('build_patent_filing managed branch', () => {
       draft_resource_id: String(resourceId),
       draft_revision_id: String(revisionId),
     }, { signal } as never)).rejects.toMatchObject({ code: 'invalid_tool_input' })
+    await expect(unmanaged.execute({
+      outputName: 'unmanaged-project',
+      project_id: `project_${'2'.repeat(32)}`,
+    }, { signal } as never)).rejects.toMatchObject({ code: 'invalid_tool_input' })
 
     const root = mkdtempSync(join(tmpdir(), 'dsh-managed-tool-legacy-'))
     try {

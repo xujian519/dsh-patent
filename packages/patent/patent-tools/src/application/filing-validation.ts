@@ -345,13 +345,11 @@ function draftReturnBlockers(
       snapshotRefForRole(record.returnedDrafts, role) !== undefined
       || snapshotRefForRole(record.baseDrafts, role) !== undefined)
     const missing = requiredRoles.filter(role => !draftRoleUpdated(input, record, role))
-    if (requiredRoles.length === 0 || missing.length > 0) {
+    if (missing.length > 0) {
       blockers.push({
         code: 'DRAFT_STALE',
         reason: 'draft-stale',
-        message: missing.length === 0
-          ? '返回记录基于旧申请稿但未列出可更新的申请稿角色，无法重新执行联合校验'
-          : `返回记录基于旧申请稿，必须更新全部受影响申请稿（${missing.join('、')}）后重新执行联合校验`,
+        message: `返回记录基于旧申请稿，必须更新全部受影响申请稿（${missing.join('、')}）后重新执行联合校验`,
       })
     }
   }

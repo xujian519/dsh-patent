@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DraftedClaim, PipelineState, StageProvider } from '@deepseek-ai/dsh-patent-core'
 import { resolveDomain, validateClaims } from '@deepseek-ai/dsh-patent-core'
+import { ClaimDraftError, draftClaims } from '../src/claim-draft/index.ts'
 import { DraftClaimsHandler } from '../src/atoms/handlers/builtin/draft.ts'
 
 /** 一份可渲染的策略表 JSON。 */
@@ -477,5 +478,27 @@ describe('resolveDomain', () => {
 
   it('falls back to general without a hint or keyword', () => {
     expect(resolveDomain(undefined, '装置', ['连接关系'])).toBe('general')
+  })
+})
+
+describe('draftClaims subject group local dependent tree numbering', () => {
+  const draftWithLocalNumber = (number: number) => draftClaims({
+    invention_name: '灌溉装置',
+    subject_groups: [{
+      subject: 'product',
+      claim_name: '一种灌溉装置',
+      technical_features: ['控制模块'],
+      dependent_tree: [{ number, parent: 1, text: '还包括过滤网' }],
+    }],
+  })
+
+  it('rejects a non-integer local claim number', () => {
+    expect(() => draftWithLocalNumber(2.5)).toThrow(ClaimDraftError)
+    expect(() => draftWithLocalNumber(2.5)).toThrow(/局部编号 2\.5 非法/)
+  })
+
+  it('rejects a local claim number below 2', () => {
+    expect(() => draftWithLocalNumber(1)).toThrow(ClaimDraftError)
+    expect(() => draftWithLocalNumber(1)).toThrow(/局部编号 1 非法（应从 2 开始）/)
   })
 })

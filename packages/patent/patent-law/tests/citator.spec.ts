@@ -4,7 +4,8 @@ import { lawLineageFile } from '../src/asset-location.ts'
 import { loadLawBaselines } from '../src/baseline.ts'
 import { loadLawLineageFile } from '../src/lineage.ts'
 import { verifyCitation } from '../src/verify.ts'
-import type { LawBaseline, LawLineageSnapshot, LawName } from '../src/types.ts'
+import { lockProvisions } from '../src/rule-lock.ts'
+import type { ArticleEntry, LawBaseline, LawLineageSnapshot, LawName } from '../src/types.ts'
 import {
   UNVERIFIED_ARTICLE_5,
   VERIFIED_ARTICLE_22,
@@ -169,6 +170,19 @@ describe('queryValidity — correction articles', () => {
   })
 })
 
+const NARROWING_ARTICLE: ArticleEntry = {
+  article: 22,
+  paragraphs: [1, 2],
+  topics: ['新颖性'],
+  text: '第一款内容：\n（一）第一项内容\n（二）第二项内容\n第二款内容。',
+  sourceDoc: '主席令第五十五号',
+  verifiedOn: '2026-01-01',
+}
+
+function narrowingBaselines(): Map<LawName, LawBaseline> {
+  return new Map<LawName, LawBaseline>([['专利法', statute({ articles: [NARROWING_ARTICLE] })]])
+}
+
 describe('queryValidity — unverified', () => {
   it('returns unverified for an article beyond a verified ceiling', () => {
     const result = queryValidity({ provision: '专利法第99条' }, baselines())
@@ -199,13 +213,59 @@ describe('queryValidity — unverified', () => {
     expect(result.reason).toContain('不含第 2 项')
   })
 
-  it('keeps an article verifiable when the entry does not list its paragraphs', () => {
+  it('returns unverified for a paragraph when the entry does not list its paragraphs', () => {
     const withoutParagraphs = { ...VERIFIED_ARTICLE_22 }
     delete withoutParagraphs.paragraphs
     const index = new Map<LawName, LawBaseline>([['专利法', statute({
       articles: [withoutParagraphs],
     })]])
-    expect(queryValidity({ provision: '专利法第22条第9款' }, index).state).toBe('active')
+    const result = queryValidity({ provision: '专利法第22条第9款' }, index)
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('未登记款数')
+  })
+
+  it('returns unverified for an item the cited paragraph does not contain', () => {
+    const result = queryValidity({ provision: '专利法第22条第1款第9项' }, narrowingBaselines())
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('不含第 9 项')
+  })
+
+  it('returns unverified for an item-only citation whose item is absent', () => {
+    const result = queryValidity({ provision: '专利法第22条第99项' }, narrowingBaselines())
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('不含第 99 项')
+  })
+
+  it('returns unverified for an item when the text has no item structure', () => {
+    const plain: ArticleEntry = {
+      ...NARROWING_ARTICLE,
+      paragraphs: [1, 2],
+      text: '第一款内容。\n第二款内容。',
+    }
+    const index = new Map<LawName, LawBaseline>([['专利法', statute({ articles: [plain] })]])
+    const result = queryValidity({ provision: '专利法第22条第1款第9项' }, index)
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('未保留项结构')
+  })
+
+  it('keeps a listed paragraph and item active', () => {
+    expect(queryValidity({ provision: '专利法第22条第1款' }, narrowingBaselines()).state).toBe('active')
+    expect(queryValidity({ provision: '专利法第22条第1款第2项' }, narrowingBaselines()).state).toBe('active')
+    expect(queryValidity({ provision: '专利法第22条第2项' }, narrowingBaselines()).state).toBe('active')
+  })
+
+  it('fails closed through the shipped patent-law index and lockProvisions', () => {
+    const shipped = loadLawBaselines()
+    expect(queryValidity({ provision: '专利法第22条第1款第9项' }, shipped).state).toBe('unverified')
+    expect(queryValidity({ provision: '专利法第22条第99项' }, shipped).state).toBe('unverified')
+    expect(queryValidity({ provision: '专利法第22条第1款' }, shipped).state).toBe('active')
+    expect(queryValidity({ provision: '专利法第24条第（二）项' }, shipped).state).toBe('active')
+    const locked = lockProvisions(
+      ['专利法第22条第1款第9项', '专利法第22条第99项', '专利法第22条第1款', '专利法第24条第（二）项'],
+      shipped,
+    )
+    expect(locked.locked.map(entry => entry.validityStatus)).toEqual(['unverified', 'unverified', 'active', 'active'])
+    expect(locked.unverified).toEqual(['专利法第22条第1款第9项', '专利法第22条第99项'])
   })
 
   it('returns unverified for a named revision the index does not carry', () => {

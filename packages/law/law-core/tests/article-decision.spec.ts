@@ -490,6 +490,41 @@ describe('articleParagraphNumbers', () => {
   })
 })
 
+describe('articleCitationFocus text structure reuse', () => {
+  it('reuses cached paragraph and item structure for a repeated text', () => {
+    const entry: DecisionArticle = {
+      article: 22,
+      paragraphs: [1, 2],
+      topics: [],
+      text: '第一款的指引：（一）甲项；（二）乙项。\n第二款正文。',
+      sourceDoc: 'fixture',
+      verifiedOn: '2026-01-01',
+    }
+    const first = focusOn(entry, { article: 22, item: 2 })
+    expect(first).toMatchObject({ text: '（二）乙项。', narrowed: true, missingItem: null, unverified: null })
+    expect(focusOn(entry, { article: 22, item: 2 })).toEqual(first)
+    const paragraph = focusOn(entry, { article: 22, paragraph: 1 })
+    expect(paragraph.text).toBe('第一款的指引：（一）甲项；（二）乙项。')
+    expect(paragraph.narrowed).toBe(true)
+  })
+
+  it('keeps distinct texts apart when the cache window turns over', () => {
+    for (let index = 0; index < 17; index++) {
+      const entry: DecisionArticle = {
+        article: index + 1,
+        paragraphs: [1],
+        topics: [],
+        text: `第${index + 1}条：（一）条文甲${index}；（二）条文乙${index}。`,
+        sourceDoc: 'fixture',
+        verifiedOn: '2026-01-01',
+      }
+      const focus = focusOn(entry, { article: index + 1, item: 2 })
+      expect(focus.narrowed).toBe(true)
+      expect(focus.text).toBe(`（二）条文乙${index}。`)
+    }
+  })
+})
+
 describe('articleCitationFocus direct fail-closed paths', () => {
   const entry: DecisionArticle = {
     article: 22,

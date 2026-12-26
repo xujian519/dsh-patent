@@ -162,7 +162,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；统一原件/原物缺失说明判定 helper；有说明时规则发现区分“已解释缺失”与“未说明原因”，评分与规则理由一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；统一原件/原物缺失说明判定 helper；有说明时规则发现区分“已解释缺失”与“未说明原因”，评分与规则理由一致。
 
 ## F-LEG-017 法律证据权重接受负数、NaN 与无穷值，综合分可能变成 NaN
 
@@ -177,7 +177,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；解析权重时拒绝告警负值、NaN 与无穷，总和 <= 0 回退默认权重，非 1 总和归一化并记录警告。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；解析权重时拒绝告警负值、NaN 与无穷，总和 <= 0 回退默认权重，非 1 总和归一化并记录警告。
 
 ## F-LEG-018 中文数字解析接受零位置畸形并把它读成另一条有效条号
 
@@ -218,7 +218,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；SQLite 后过滤分页与结果上限解耦为固定 50 行窗口，累计可见结果到 limit 即停止。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；SQLite 后过滤分页与结果上限解耦为固定 50 行窗口，累计可见结果到 limit 即停止。
 
 ## F-LEG-021 法律知识工具对案件类型过滤和相关度方向的说明与实际后端相反
 
@@ -233,7 +233,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；工具描述改为与后端一致的精确过滤和评分方向说明，并写明 caseType 精确值。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；工具描述改为与后端一致的精确过滤和评分方向说明，并写明 caseType 精确值。
 
 ## F-LEG-022 法律知识工具收到非法 asOf 时抛出无错误码的普通 Error
 
@@ -248,7 +248,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；工具对非法 asOf 返回稳定错误码 invalid-as-of，而非裸 Error。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；工具对非法 asOf 返回稳定错误码 invalid-as-of，而非裸 Error。
 
 ## F-LEG-023 指导案例 SQLite 多词查询未拆词 OR，与内存后端返回不同集合
 
@@ -263,7 +263,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；指导案例 SQLite 多词查询拆词 OR，与内存后端命中集合对齐。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；指导案例 SQLite 多词查询拆词 OR，与内存后端命中集合对齐。
 
 ## F-PAT-159 PFIE 空字符串被当作有效特征，结构一致性门禁因此误判为已有方案承接
 
@@ -921,7 +921,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；每个 legal-law 索引实例持有隔离解析器与名称表，按需核验工具绑定自身索引解析器。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；每个 legal-law 索引实例持有隔离解析器与名称表，按需核验工具绑定自身索引解析器。
 
 ## F-LEG-025 `legal-law` 整库同步和异步加载把单文件读取错误直接抛成普通 `Error`
 
@@ -936,7 +936,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；整库同步/异步加载把文件读取失败包装为 LegalLawBaselineError 并保留 cause，取消语义保留。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；整库同步/异步加载把文件读取失败包装为 LegalLawBaselineError 并保留 cause，取消语义保留。
 
 ## F-LEG-026 未识别引文扫描按 `raw` 全文重搜，续指命中会遮住别处的同名漏检
 
@@ -951,7 +951,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；未识别扫描保留每个已识别候选的精确跨度，仅覆盖对应片段，续指不再遮蔽别处同名片段。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；未识别扫描保留每个已识别候选的精确跨度，仅覆盖对应片段，续指不再遮蔽别处同名片段。
 
 ## F-LEG-027 引文判定表只转义竖线，命题换行会拆开 Markdown 行
 
@@ -966,7 +966,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；判定表单元格转义竖线、反斜线与换行/CRLF 为单行，避免原因字段拆行。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；判定表单元格转义竖线、反斜线与换行/CRLF 为单行，避免原因字段拆行。
 
 ## F-LEG-028 规则文件缺少合法 `rules` 数组时插件仍启动，两条关键通用检查静默消失
 
@@ -981,7 +981,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；规则资产缺少合法 rules 数组时解析失败/告警，插件不静默丢失关键通用规则；显式空 rules 保留。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；规则资产缺少合法 rules 数组时解析失败/告警，插件不静默丢失关键通用规则；显式空 rules 保留。
 
 ## F-LEG-029 法律证据规则不检查重复 id，同一评估可产出多条同 id 发现
 
@@ -996,7 +996,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；规则解析检测重复 id 并告警跳过重复项，发现不再出现重复 ruleId。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；规则解析检测重复 id 并告警跳过重复项，发现不再出现重复 ruleId。
 
 ## F-LEG-030 法律知识库安装直接复制主 `.db`，活跃 WAL 中已提交的数据不会进入输出库
 
@@ -1026,7 +1026,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；related_laws JSON 数组仅保留非空白字符串并 trim，丢弃 null、对象与数字，纯非 JSON 回退逗号文本。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；related_laws JSON 数组仅保留非空白字符串并 trim，丢弃 null、对象与数字，纯非 JSON 回退逗号文本。
 
 ## F-PAT-204 显式选择的规则层缺失或损坏时，门禁以较少规则继续运行
 
@@ -5842,7 +5842,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；电子数据 hashVerified:false 不再获得净真实性加分，评分与“未独立核验”发现一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；电子数据 hashVerified:false 不再获得净真实性加分，评分与“未独立核验”发现一致。
 
 ## F-LEG-033 法律证据判定器把未提供的可选布尔字段当作明确 false，多个证据类型对“未核实”和“否”输出同一负面事实
 
@@ -5857,7 +5857,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；可选布尔字段按三态处理，未提供报未核实而非否；电子数据、书证、物证等评估器统一。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；可选布尔字段按三态处理，未提供报未核实而非否；电子数据、书证、物证等评估器统一。
 
 ## F-LEG-034 只写项不写款的法条引用在多款转录文本中放弃项定位，不存在的第 9 项仍被判 valid
 
@@ -5925,7 +5925,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；legal_knowledge_search render 输出可读命中列表，含身份、名称、条号或案号、效力、via、评分与有界摘要。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；legal_knowledge_search render 输出可读命中列表，含身份、名称、条号或案号、效力、via、评分与有界摘要。
 
 ## F-LEG-038 legal-evidence 插件对已存在但不可读的规则路径抛裸 EISDIR/EACCES，与声明的 LegalEvidenceRuleAssetError 不一致
 
@@ -5940,7 +5940,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；legal-evidence 规则路径读取失败包装为 LegalEvidenceRuleAssetError（含 cause），不抛裸 fs 错误。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；legal-evidence 规则路径读取失败包装为 LegalEvidenceRuleAssetError（含 cause），不抛裸 fs 错误。
 
 ## F-PAT-559 审批回执 reviewedAt 只用 Date.parse 验证，年份简写、英文日期与不存在的 2 月 30 日都通过 ISO 8601 校验
 
@@ -6060,7 +6060,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；SQLite LIKE 与 court 包含过滤使用共享归一化函数，非 ASCII 查询结果与内存后端一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；SQLite LIKE 与 court 包含过滤使用共享归一化函数，非 ASCII 查询结果与内存后端一致。
 
 ## F-PAT-567 evaluate_evidence 把仅精确到月的申请日/优先权日按月初参与现有技术比较，输出确定的 isPriorArt:false
 
@@ -6492,7 +6492,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；SQLite 条号列按严格正安全整数解析，非法行跳过告警而不是宽容 Number 化。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；SQLite 条号列按严格正安全整数解析，非法行跳过告警而不是宽容 Number 化。
 
 ## F-LEG-041 共享索引解析只按形状接受日期，非闰年 2 月 30 日与 13 月仍被记为已核验日期
 
@@ -6507,7 +6507,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；共享日期字段按真实公历日历校验（含闰日），非法日期加载失败。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；共享日期字段按真实公历日历校验（含闰日），非法日期加载失败。
 
 ## F-LEG-042 共享索引导入接受超出安全整数范围的条号、款号与年度，精度丢失后不同输入无法区分
 
@@ -6522,7 +6522,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；共享整数读取限制安全正整数上限，超安全整数与非有限值拒绝。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；共享整数读取限制安全正整数上限，超安全整数与非有限值拒绝。
 
 ## F-PAT-597 patent_fees 计数与年度入口接受不安全整数，超大年度成功产出失真行、超大权项数延迟为金额溢出
 
@@ -6657,7 +6657,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；命题截断按字素簇计数，代理对与组合字符保持完整。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；命题截断按字素簇计数，代理对与组合字符保持完整。
 
 ## F-PAT-606 电子申请解析用 Number 宽松接受十六进制和科学计数法权项号、图号与图片尺寸
 
@@ -6802,7 +6802,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；paragraphs 必须为从 1 开始连续递增的 1..N，倒序或跳号加载失败且引用 fail-closed。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；paragraphs 必须为从 1 开始连续递增的 1..N，倒序或跳号加载失败且引用 fail-closed。
 
 ## F-PAT-616 ZIP 读取只使用中央目录元数据，不与本地头核对名称、方法或校验值
 
@@ -6870,7 +6870,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；法律名表改用 Map 查表，constructor 与 __proto__ 等原型键不再被解析为函数或对象。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；法律名表改用 Map 查表，constructor 与 __proto__ 等原型键不再被解析为函数或对象。
 
 ## F-PAT-619 电子申请 XML 属性表用普通对象赋值，合法 `__proto__` 属性被吞掉且重复不报错
 
@@ -6964,7 +6964,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；公共 resolveLawValidity 校验 asOf 为合法 YYYY-MM-DD，非法日期抛错而非按字符串比较。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；公共 resolveLawValidity 校验 asOf 为合法 YYYY-MM-DD，非法日期抛错而非按字符串比较。
 
 ## F-PAT-624 草案自带项号、附图号和表题前缀只匹配 ASCII 数字，全角数字绕过校验并在 HTML 与 DOCX 通道生成重复编号
 
@@ -8272,7 +8272,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；异步整库加载在每次事件循环让出（含最后一次）后检查中止，取消不提交名称。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；异步整库加载在每次事件循环让出（含最后一次）后检查中止，取消不提交名称。
 
 ## F-LEG-048 SQLite 法规与司法解释行把文本型 expired='1' 丢弃，明确废止记录在检索和按 ID 读取时被判现行有效
 
@@ -8287,7 +8287,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；SQLite 行接受文本型 expired=1 并按失效处理，检索与按 ID 读取一致过滤。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；SQLite 行接受文本型 expired=1 并按失效处理，检索与按 ID 读取一致过滤。
 
 ## F-PAT-720 专利法紧凑引用 A22.x 回退截断超长款号与后续点段，law_verify 把畸形引用判成有效或更宽条文
 
@@ -8328,7 +8328,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；manifest 可读性检查拒绝同名目录，仅接受普通文件并在加载阶段失败。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；manifest 可读性检查拒绝同名目录，仅接受普通文件并在加载阶段失败。
 
 ## F-PAT-722 未识别引用回退成《专利审查指南》节，lockProvisions 对任意文本输出 level:'section' 并可被格式化成伪指南引用
 
@@ -8369,7 +8369,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；legal_knowledge_search 摘要转义多行与控制字符 query 并单行化，空结果不再伪造命中与效力行。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；legal_knowledge_search 摘要转义多行与控制字符 query 并单行化，空结果不再伪造命中与效力行。
 
 ## F-PAT-724 沿革加载器只按形状接受生效日，不存在的 2026-02-30 可进入时点查询与 RuleLock effectiveDate
 
@@ -8397,7 +8397,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；法律证据中英文 README 更正未评估证人利害关系发现为真实规则编号。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；法律证据中英文 README 更正未评估证人利害关系发现为真实规则编号。
 
 ## F-PAT-725 指南节正则没有右侧词边界，4.2A/4.2abc 被截成有效节 4.2 并由 law_verify 判为已核验
 
@@ -8438,7 +8438,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；SQLite 法规 level 与司法解释类型按闭集校验，非法枚举行跳过告警而非穿透 search 与 getById。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；SQLite 法规 level 与司法解释类型按闭集校验，非法枚举行跳过告警而非穿透 search 与 getById。
 
 ## F-LEG-053 法律证据规则把非映射 weights 静默当作未配置，标量、数组与字符串权重配置无告警失效
 
@@ -8453,7 +8453,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；规则 weights 非映射容器告警并使用默认权重，不再静默当作未配置。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；规则 weights 非映射容器告警并使用默认权重，不再静默当作未配置。
 
 ## F-LEG-054 legal-knowledge 安装器在裁剪或 VACUUM 失败后遗留整份 PID 临时库，正式输出未生成也不清理
 
@@ -8468,7 +8468,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；legal-knowledge 安装器在裁剪、VACUUM 或快照失败路径删除本次临时库并保留旧输出，记录清理失败。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；legal-knowledge 安装器在裁剪、VACUUM 或快照失败路径删除本次临时库并保留旧输出，记录清理失败。
 
 ## F-LEG-055 内存法律检索把重复查询词重复计分，一词重复可与两个不同词命中打平并改变 limit 截断结果
 
@@ -8483,7 +8483,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；内存检索按去重后查询词计分，重复词不再重复加分或改变 limit 截断。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；内存检索按去重后查询词计分，重复词不再重复加分或改变 limit 截断。
 
 ## F-PAT-727 完整法条正则没有右侧词边界，专利法第22条A 与第3款abc 被截成有效引用并逃避未识别
 
@@ -8555,7 +8555,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；法律正式条文正则添加右侧词法边界，拒绝 ASCII 字母、数字、下划线与畸形窄化尾并进入未识别。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；法律正式条文正则添加右侧词法边界，拒绝 ASCII 字母、数字、下划线与畸形窄化尾并进入未识别。
 
 ## F-LEG-057 共享续指正则缺少右侧终点，第23条A 与第3款abc 被截成有效续指并在两域逃避未识别
 
@@ -8570,7 +8570,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；共享续指添加右边界并拒绝畸形续指，两域不截断有效引用且保留前序引用。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；共享续指添加右边界并拒绝畸形续指，两域不截断有效引用且保留前序引用。
 
 ## F-LEG-058 刑法第133条之一/之二被折叠成第133条并判 valid，独立修正条在引用与索引中均不可表达
 
@@ -8598,7 +8598,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；解析第四层“目”到 subitem，格式化与 finding 保留；索引无目结构时报 unverified 且不回退。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；解析第四层“目”到 subitem，格式化与 finding 保留；索引无目结构时报 unverified 且不回退。
 
 ## F-LEG-060 LegalKnowledge 生产服务不向 SQLite 引擎传 logger，缺表或查询损坏被静默折成空结果
 
@@ -8613,7 +8613,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；LegalKnowledge 服务构造引擎时传递 logger，缺表、损坏查询、FTS 降级与跳过坏行写入宿主机日志。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；LegalKnowledge 服务构造引擎时传递 logger，缺表、损坏查询、FTS 降级与跳过坏行写入宿主机日志。
 
 ## F-LEG-061 法律证据引擎无资产时执行内置通用规则却不通过 getRules/getRulesByType 暴露，规则目录与 findings 自相矛盾
 
@@ -8628,7 +8628,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；引擎无资产时内置通用规则也通过 getRules 与 getRulesByType 暴露，规则目录与 findings 一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；引擎无资产时内置通用规则也通过 getRules 与 getRulesByType 暴露，规则目录与 findings 一致。
 
 ## F-LEG-062 getRules/getRulesByType 只复制数组不隔离规则对象，读取方修改返回项会直接改写引擎后续评估
 
@@ -8643,7 +8643,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；getRules 与 getRulesByType 返回冻结规则对象，读取方修改不污染引擎状态。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；getRules 与 getRulesByType 返回冻结规则对象，读取方修改不污染引擎状态。
 
 ## F-DOC-055 TemplateStore 先把显式变量转义再交给 Marked，HTML 链接/图片 URL 中的 & 被二次编码并改变查询值
 
@@ -8736,7 +8736,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；规则解析拒绝纯空白 id 与 description，发现不携带空白规则编号。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；规则解析拒绝纯空白 id 与 description，发现不携带空白规则编号。
 
 ## F-DOC-061 法律与现有技术免责声明键不在选择映射内，legal-standard 全部渲染类别返回空免责声明
 
@@ -8842,7 +8842,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；manifest 解析拒绝重复法名、文件、正式标题与归一化别名，避免全称引用被后项覆盖。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；manifest 解析拒绝重复法名、文件、正式标题与归一化别名，避免全称引用被后项覆盖。
 
 ## F-LEG-065 法律证据规则资产静默忽略未知键，severty 拼错会把 critical 规则降为 warning 且零警告
 
@@ -8858,7 +8858,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；规则资产封闭 schema 拒绝未知键并带字段路径告警/失败，severity 拼错不再静默降级。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；规则资产封闭 schema 拒绝未知键并带字段路径告警/失败，severity 拼错不再静默降级。
 
 ## F-LEG-066 法律证据规则把畸形 conditions 当缺席并静默过滤非字符串项及 legalBasis
 
@@ -8874,7 +8874,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；畸形 conditions 与非字符串项或 legalBasis 在解析期验证并告警，跳过无效字段与规则而非静默过滤。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；畸形 conditions 与非字符串项或 legalBasis 在解析期验证并告警，跳过无效字段与规则而非静默过滤。
 
 ## F-DOC-068 DOCX Markdown 非代码文本不解码字符引用，`&amp;` 与数字引用以字面实体写入 Word
 
@@ -9538,7 +9538,7 @@
 
 扩展证据（2026-12-24）：同一根因还覆盖 `JudicialInterpretationSearch.searchGuidingCases` 的 SQLite 路径。临时 `tsx -e` 建立真实 `node:sqlite` 内存库与 `guiding_cases` 表，先插入 B 再插入 A；两条记录都含“合同”且唯一词命中数相同。内存引擎按 `[A,B]` 输入查询“合同”、limit=1 返回 `caseId:A`、score=1、via=memory；SQLite 引擎经 `findRowsLikeAny` 返回 `caseId:B`、score=0、via=like。`shared/sqlite-search.ts` 的 `findRowsLikeAny` SQL 只有 `WHERE … LIMIT ?`，没有 `ORDER BY`；而旧条目只逐项列出了 FTS 与普通 LIKE 的 id 排序。修复 PAT-ZB 时必须把这条多列 LIKE 路径也接入共享决胜键（优先领域 `case_id`，与指导性案例的真实分数语义一致），并补内存/SQLite 反序插入、limit=1/2 与同分排序测试；否则切换后端仍会改变模型看到的首条指导案例。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；内存与 SQLite 检索同分排序统一按领域记录 id 稳定排序，limit=1 首条一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；内存与 SQLite 检索同分排序统一按领域记录 id 稳定排序，limit=1 首条一致。
 
 ## F-LEG-068 法律检索空字符串过滤在内存与 SQLite 口径相反，`caseType:""` 一后端全命中另一后端为零
 
@@ -9553,7 +9553,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；空字符串过滤（court、caseType、level）按未提供处理，双后端一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；空字符串过滤（court、caseType、level）按未提供处理，双后端一致。
 
 ## F-DOC-118 同一文件不同路径拼写的 unreadable_ack 未规范去重，第二条原因被静默忽略且零警告
 
@@ -9636,7 +9636,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；legal_knowledge_search 校验过滤参数属于所选 scope，不匹配参数以 invalid_tool_input 拒绝。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；legal_knowledge_search 校验过滤参数属于所选 scope，不匹配参数以 invalid_tool_input 拒绝。
 
 ## F-LEG-070 法律检索分词把中英文终止标点留在词项内，带问号的查询零命中并丢失多词排序权重
 
@@ -9651,7 +9651,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；检索分词按空白与标点分隔并保留小数、日期、百分比、C++、.NET 与案件编号等内部标点。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；检索分词按空白与标点分隔并保留小数、日期、百分比、C++、.NET 与案件编号等内部标点。
 
 ## F-LEG-071 法律检索分词丢弃所有单字符词项，真实存在的单字中文查询在内存与 SQLite 均返回零命中
 
@@ -9666,7 +9666,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；检索分词保留单字符中文词项并去重，单字查询双后端可命中。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；检索分词保留单字符中文词项并去重，单字查询双后端可命中。
 
 ## F-DOC-123 XLSX 单向冻结窗格把缺失轴写成 -1，FortuneSheet 滚动定位用负下标取宽高后丢失向上或向左滚动
 
@@ -10040,7 +10040,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；检索对查询与存储文本做 NFKC、去零宽与格式控制、去 NUL 并折叠大小写，SQLite 与内存一致。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；检索对查询与存储文本做 NFKC、去零宽与格式控制、去 NUL 并折叠大小写，SQLite 与内存一致。
 
 ## F-DOC-148 XLSX 字体与富文本 run 的上下标设置全部丢失，`m²`/化学式脚标退化成普通基线字符
 
@@ -10163,7 +10163,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；共享续指支持多字连词（以及、或者、并且、还有、和或、及或）并保持句界。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；共享续指支持多字连词（以及、或者、并且、还有、和或、及或）并保持句界。
 
 ## F-DOC-156 document_deliver 接受重复 P0 项并显示“P0 6 项通过”，同一结果又警告缺少五项
 
@@ -10195,7 +10195,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；未识别扫描返回 distinct、occurrences 与 truncated 摘要，报告打印出现总次数而非截断展示长度。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；未识别扫描返回 distinct、occurrences 与 truncated 摘要，报告打印出现总次数而非截断展示长度。
 
 ## F-DOC-157 Markdown 标题下划线强调未按行内语法还原，`# _emphasis_` 的合法锚点被报成断链
 
@@ -10236,7 +10236,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；共享语法展开完整条号区间（至/到/—/~/全角），悬空、倒序或过长区间进入未识别。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；共享语法展开完整条号区间（至/到/—/~/全角），悬空、倒序或过长区间进入未识别。
 
 ## F-DOC-159 同一禁用词可重复声明为不同严重度与替换词，样式提示和交付检查同时给出冲突指令
 
@@ -10294,7 +10294,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；共享语法展开压缩并列条号列表（、，,和及与），畸形或未结束列表整体进入未识别。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；共享语法展开压缩并列条号列表（、，,和及与），畸形或未结束列表整体进入未识别。
 
 ## F-DOC-162 DOCX Markdown 不解析 GFM 删除线，`~~旧表述~~` 在 Word 中保留波浪线源码且没有删除语义
 
@@ -10473,7 +10473,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；主题匹配使用 NFKC、小写与去标点归一化，全角 PCT 等按 ASCII 主题得到相同判定与策略。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；主题匹配使用 NFKC、小写与去标点归一化，全角 PCT 等按 ASCII 主题得到相同判定与策略。
 
 ## F-LEG-078 公开法条判定 API 不验证 supportThreshold，零/负阈值把无关条文判 valid 且越界值生成不可能百分比
 
@@ -10489,7 +10489,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（分支 `fix/review-90d-legal-p2-p3`，未提交）；resolveSupportThreshold 校验阈值有限且位于 [0.0001,1]，公开判定 API 与工具 options 统一失败消息与错误码。
+- 修复：已实施（PR #1304，分支 `fix/review-90d-legal-p2-p3`）；resolveSupportThreshold 校验阈值有限且位于 [0.0001,1]，公开判定 API 与工具 options 统一失败消息与错误码。
 
 ## F-PAT-730 workflow manifest 的 maxRetries 只验非负整数，1e20 通过 fail-fast 校验并驱动实际无界重试
 

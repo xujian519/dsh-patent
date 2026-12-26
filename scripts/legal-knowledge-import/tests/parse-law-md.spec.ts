@@ -283,6 +283,19 @@ describe('parseLawMarkdown — edge cases', () => {
     expect(parsed.articles.map(article => article.number)).toEqual([1, 100, 101, 102, 509, 1001])
   })
 
+  it('does not read a malformed zero-place numeral as another article', () => {
+    const content = `# 测试法
+
+<!-- INFO END -->
+
+第一百零十条 畸形条号。
+
+第一百零八条 合法条号。
+`
+    const parsed = parseLawMarkdown(content, '测试.md')
+    expect(parsed.articles.map(article => article.number)).toEqual([108])
+  })
+
   it('splits correction articles into their own entries with an amendment number', () => {
     const content = `# 中华人民共和国刑法
 

@@ -84,6 +84,30 @@ describe('correction article references', () => {
     expect(scanUnrecognizedLegalCitations(text, [])).toEqual(['第133条之十十'])
   })
 
+  it('never folds a dangling or interrupted amendment suffix into the base article', () => {
+    for (const text of [
+      '刑法第133条之',
+      '刑法第133条之，',
+      '刑法第133条之第2款',
+      '刑法第133条之（一）',
+      '刑法第133条之一之二',
+      '刑法第133条、之一',
+    ]) {
+      const references = extractLegalLawReferences(text)
+      expect(references, text).toEqual([])
+      expect(scanUnrecognizedLegalCitations(text, references), text).not.toEqual([])
+    }
+  })
+
+  it('keeps a possessive 之 phrase on the base article', () => {
+    const text = '依照刑法第133条之规定处理'
+    const references = extractLegalLawReferences(text)
+    expect(references).toHaveLength(1)
+    expect(references[0]).toMatchObject({ law: '刑法', article: 133 })
+    expect(references[0]?.amendment).toBeUndefined()
+    expect(scanUnrecognizedLegalCitations(text, references)).toEqual([])
+  })
+
   it('formats the correction suffix', () => {
     expect(formatLegalLawReference({
       kind: 'law-article',

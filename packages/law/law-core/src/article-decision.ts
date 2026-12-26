@@ -523,6 +523,52 @@ export function articleParagraphNumbers(text: string): number[] {
   return paragraphSpans(text).map(span => span.paragraph)
 }
 
+/** A paragraph span with its parsed items and marker status. */
+type ParsedSpan = { span: ParagraphSpan; items: ParagraphItem[]; hasUnparseableMarker: boolean }
+
+/** Paragraph spans of one article text, with its parsed items once an item is cited. */
+type ArticleTextStructure = {
+  spans: ParagraphSpan[]
+  parsed: ParsedSpan[] | null
+}
+
+/** Text structures kept for repeated citations of the same article text. */
+const articleTextStructures = new Map<string, ArticleTextStructure>()
+
+/** How many article texts keep their parsed paragraph and item structure cached. */
+const ARTICLE_TEXT_CACHE_LIMIT = 16
+
+/**
+ * Paragraph and item structure of an article text, parsed once and reused.
+ *
+ * The cache is keyed by the text and holds a bounded window, so one-off texts
+ * do not stay retained.
+ * @param text - the transcribed article text.
+ * @returns the structure, built on first use.
+ */
+function articleTextStructure(text: string): ArticleTextStructure {
+  const cached = articleTextStructures.get(text)
+  if (cached !== undefined) return cached
+  const structure: ArticleTextStructure = { spans: paragraphSpans(text), parsed: null }
+  articleTextStructures.set(text, structure)
+  if (articleTextStructures.size > ARTICLE_TEXT_CACHE_LIMIT) {
+    articleTextStructures.delete(articleTextStructures.keys().next().value as string)
+  }
+  return structure
+}
+
+/**
+ * Parse the item markers of every paragraph span, reusing the cached result.
+ * @param structure - the article's cached paragraph structure.
+ * @returns the spans with their parsed items and marker status.
+ */
+function parsedSpans(structure: ArticleTextStructure): ParsedSpan[] {
+  if (structure.parsed !== null) return structure.parsed
+  const parsed = structure.spans.map(span => ({ span, ...parseItems(span.text) }))
+  structure.parsed = parsed
+  return parsed
+}
+
 /**
  * The text a paragraph- or item-level citation is decided against.
  *
@@ -540,7 +586,8 @@ export function articleCitationFocus(
   entry: { article: number; amendment?: number; paragraphs?: number[]; text: string },
   reference: { amendment?: number; paragraph?: number; item?: number },
 ): ArticleCitationFocus {
-  const spans = paragraphSpans(entry.text)
+  const structure = articleTextStructure(entry.text)
+  const spans = structure.spans
   const listed = entry.paragraphs
   const aligned = listed !== undefined
     && spans.length === listed.length
@@ -581,7 +628,9 @@ export function articleCitationFocus(
     }
   }
 
-  const candidates = (host === undefined ? spans : [host]).map(span => ({ span, ...parseItems(span.text) }))
+  const candidates = host === undefined
+    ? parsedSpans(structure)
+    : [{ span: host, ...parseItems(host.text) }]
   const scopeLabel = host === undefined ? label : `${label}${paragraphLabel}`
   const matches = candidates.flatMap(candidate => candidate.items
     .filter(item => item.item === citedItem)

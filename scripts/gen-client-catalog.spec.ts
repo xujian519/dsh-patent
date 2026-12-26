@@ -257,7 +257,9 @@ describe('the per-slot report budget', () => {
 })
 
 describe('the real workspace surface', () => {
-  it('collects every declared slot with a teachable contract', { timeout: 30_000 }, () => {
+  // The workspace scan compiles the client package graph under shared CI load;
+  // match the coverage lane's 90s test budget instead of pinning 30s.
+  it('collects every declared slot with a teachable contract', { timeout: 90_000 }, () => {
     const entries = collectSlotEntries(process.cwd())
     expect(entries.length).toBeGreaterThan(30)
     for (const entry of entries) {

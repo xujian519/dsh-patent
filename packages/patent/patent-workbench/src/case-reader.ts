@@ -307,10 +307,8 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
         }
       }
     }
-    versions.sort((left, right) => {
-      if (left.current !== right.current) return left.current ? -1 : 1
-      return left.artifactRef.localeCompare(right.artifactRef)
-    })
+    versions.sort((left, right) => Number(right.current) - Number(left.current)
+      || left.artifactRef.localeCompare(right.artifactRef))
     if (!versions.some(version => version.current)) {
       versions.unshift({
         artifactRef: current.artifactRef,

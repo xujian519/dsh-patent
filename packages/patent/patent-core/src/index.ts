@@ -51,6 +51,7 @@ export {
   SPEC_PART_HEADINGS,
   SPEC_PART_ORDER,
   TEMPLATE_DRAFT_SCHEMA,
+  findRawMarkup,
   formatTableCaption,
   numberedFigureDescriptions,
   specPartOfHeading,
@@ -60,6 +61,7 @@ export {
   draftTextsDigest,
   filingTextsFromDraft,
 } from './draft/index.ts'
+export type { RawMarkupFinding } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
 /** @public element type of the imported sectionBodies reader; expires 2027-06-30 */

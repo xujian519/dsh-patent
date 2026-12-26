@@ -329,6 +329,7 @@ export type CitationReportRow<TDecision extends string, TPolicy extends string> 
  * @param unrecognized - citation-like fragments the parser did not resolve.
  * @param labelOf - renders one finding's citation label.
  * @param renderRows - renders the decision table.
+ * @param summary - distinct and occurrence totals for unrecognized fragments.
  * @returns the report lines, before the domain's own trailing notes.
  */
 export function citationReportLines<

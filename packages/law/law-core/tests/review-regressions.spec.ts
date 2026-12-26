@@ -4,13 +4,18 @@ import {
   citationReportLines,
   createOverlapIndex,
   decideArticleCitation,
+  findCompetingEntries,
+  formatPercent,
+  malformedCitationTail,
   normalizeTopic,
+  readArticleContinuations,
   PROPOSITION_SUPPORT_DEFAULT,
   renderCitationDecisionRows,
   resolveSupportThreshold,
   textOverlap,
   topicOverlap,
   truncateProposition,
+  type ArticleCandidate,
   type ArticleDecision,
   type CitationReportRow,
   type CitationTreatment,
@@ -55,6 +60,64 @@ describe('review regressions in law-core', () => {
     }, { paragraph: 1 })
     expect(gapped.unverified).toContain('无法对齐')
     expect(gapped.narrowed).toBe(false)
+  })
+
+  it('reports a legacy unrecognized note when no summary is supplied', () => {
+    const text = citationReportLines<
+      CitationReportRow<ArticleDecision, CitationTreatment>,
+      ArticleDecision,
+      CitationTreatment
+    >(
+      [],
+      ['第1条'],
+      () => '',
+      rows => renderCitationDecisionRows(rows),
+    ).join('\n')
+    expect(text).toContain('至少 1 种')
+  })
+
+  it('validates formatPercent input', () => {
+    expect(formatPercent(0.57)).toBe('57%')
+    for (const bad of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => formatPercent(bad)).toThrow(RangeError)
+    }
+  })
+
+  it('skips a competing-topic lookup for a proposition with no normalized characters', () => {
+    const entries = [
+      { label: '第 1 条', topics: [], text: null },
+      { label: '第 2 条', topics: ['目标'], text: '无关正文' },
+    ]
+    expect(findCompetingEntries(entries, createOverlapIndex(entries), '。', 0.75, '第 1 条', 0)).toEqual([])
+  })
+
+  it('detects malformed ASCII tails after a citation token', () => {
+    expect(malformedCitationTail('第22条A', 4)).toBe('A')
+    expect(malformedCitationTail('第22条.2', 4)).toBe('.2')
+    expect(malformedCitationTail('第22条正文', 4)).toBeNull()
+  })
+
+  it('skips a malformed continuation tail and resolves a subitem continuation', () => {
+    const baseText = '专利法第22条'
+    const base: ArticleCandidate = {
+      start: 0,
+      end: baseText.length,
+      reference: { kind: 'law-article', law: '专利法', article: 22, raw: baseText },
+    }
+    const malformed = `${baseText}、第23条至`
+    expect(readArticleContinuations(malformed, base, malformed.length)).toEqual([])
+    const withSubitem = `${baseText}、第2款第3项第4目`
+    const continuations = readArticleContinuations(withSubitem, base, withSubitem.length)
+    expect(continuations).toHaveLength(1)
+    expect(continuations[0]!.reference).toMatchObject({
+      kind: 'law-article',
+      law: '专利法',
+      article: 22,
+      paragraph: 2,
+      item: 3,
+      subitem: 4,
+      raw: '第2款第3项第4目',
+    })
   })
 
   it('F-LEG-074 reports occurrence and distinct counts rather than the capped list length', () => {

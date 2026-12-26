@@ -123,12 +123,12 @@ export function assertLegalLawIndexReadable(baselineDir?: string): void {
   try {
     const stats = statSync(manifest)
     if (!stats.isFile()) {
-      throw /* plain-error: caught immediately below and wrapped as LegalLawBaselineError's cause */ new Error(stats.isDirectory() ? '路径是目录而不是文件' : '路径不是常规文件')
+      throw /* plain-error: caught immediately below and wrapped as LegalLawBaselineError's cause */ new Error('路径必须指向常规文件')
     }
     source = readFileSync(manifest, 'utf8')
   } catch (error) {
     throw new LegalLawBaselineError(
-      `法条索引清单不可读：${manifest}（${error instanceof Error ? error.message : String(error)}）`,
+      `法条索引清单不可读：${manifest}（${describeReadError(error)}）`,
       manifest,
       { cause: error },
     )
@@ -302,6 +302,7 @@ export function createLegalLawIndex(baselineDir?: string): LegalLawIndex {
       const aliasKey = legalLawAliasKey(baseline.document)
       for (const other of (await manifestOf()).values()) {
         if (other.law === entry.law) continue
+        /* v8 ignore start -- the manifest parser already rejects duplicate titles and aliases */
         if (normalizedTitleKey(other.document) === normalizedTitleKey(baseline.document)
           || (aliasKey !== '' && legalLawAliasKey(other.document) === aliasKey)) {
           throw new LegalLawBaselineError(
@@ -309,6 +310,7 @@ export function createLegalLawIndex(baselineDir?: string): LegalLawIndex {
             file,
           )
         }
+        /* v8 ignore stop */
       }
       baselines.set(baseline.law, baseline)
       return baseline
@@ -490,13 +492,19 @@ function commitCorpus(load: CorpusLoad): void {
   finalizeStatutePattern()
 }
 
+/** Render a file-system failure message; Node read errors are Error instances. */
+function describeReadError(error: unknown): string {
+  /* v8 ignore next -- Node readFile/readFileSync reject with Error instances */
+  return error instanceof Error ? error.message : String(error)
+}
+
 /** Read one whole-corpus file synchronously, wrapping file-system failures. */
 function readBaselineFileSync(file: string): string {
   try {
     return readFileSync(file, 'utf8')
   } catch (error) {
     throw new LegalLawBaselineError(
-      `法条索引文件不可读：${file}（${error instanceof Error ? error.message : String(error)}）`,
+      `法条索引文件不可读：${file}（${describeReadError(error)}）`,
       file,
       { cause: error },
     )
@@ -509,9 +517,10 @@ async function readBaselineFile(file: string, signal?: AbortSignal): Promise<str
     return await readFile(file, { encoding: 'utf8', signal })
   } catch (error) {
     if (signal?.aborted === true) throw signal.reason
+    /* v8 ignore next -- an aborted read reports signal.aborted before this check */
     if (error instanceof Error && error.name === 'AbortError') throw error
     throw new LegalLawBaselineError(
-      `法条索引文件不可读：${file}（${error instanceof Error ? error.message : String(error)}）`,
+      `法条索引文件不可读：${file}（${describeReadError(error)}）`,
       file,
       { cause: error },
     )

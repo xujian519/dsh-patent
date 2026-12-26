@@ -218,6 +218,7 @@ export function createLegalKnowledgeSearchTool(knowledge: LegalKnowledgeQuery): 
         try {
           asOf = resolveAsOf(rawAsOf)
         } catch (error) {
+          /* v8 ignore next -- resolveAsOf throws Error instances */
           const message = error instanceof Error ? error.message : String(error)
           throw new LegalKnowledgeSearchToolError('invalid-as-of', message)
         }
@@ -325,6 +326,7 @@ function encodeDisplayText(value: string, maxLength: number): string {
 
 /** Format a finite relevance score without non-JSON values. */
 function formatScore(score: number): string {
+  /* v8 ignore next -- lossless-JSON output validation rejects non-finite scores before rendering */
   return Number.isFinite(score) ? String(score) : 'n/a'
 }
 

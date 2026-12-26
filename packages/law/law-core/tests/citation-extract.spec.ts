@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { readStatuteArticleCandidate, scanUnrecognizedReferences } from '@deepseek-ai/dsh-law-core'
+import {
+  collectReferenceCandidates,
+  collectReferences,
+  readStatuteArticleCandidate,
+  readStatuteArticleCandidates,
+  scanUnrecognizedReferences,
+} from '@deepseek-ai/dsh-law-core'
 
 function matchOf(text: string): RegExpExecArray {
   const match = /[\s\S]+/.exec(text)
@@ -79,5 +85,48 @@ describe('scanUnrecognizedReferences', () => {
 
   it('只由空白组成的片段不列入', () => {
     expect(scanUnrecognizedReferences('  第99条', [], /第\d+条|\s+/g)).toEqual(['第99条'])
+  })
+})
+
+
+describe('readStatuteArticleCandidates', () => {
+  const plain = /第\d+条/.exec('第22条')
+  if (plain === null) throw new Error('expected a match')
+  const withTail = /第\d+条/.exec('第22条A')
+  if (withTail === null) throw new Error('expected a match')
+
+  it('rejects malformed tails, bad endpoints, empty lists, and overlong lists', () => {
+    expect(readStatuteArticleCandidates(withTail, { article: '22' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { rangeStart: '22' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { rangeStart: '十十', rangeEnd: '24' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { rangeStart: '24', rangeEnd: '22' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { rangeStart: '1', rangeEnd: '999' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { list: '1、十十' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { list: '零、1' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { list: '' }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, {
+      list: Array.from({ length: 201 }, (_, index) => String(index + 1)).join('、'),
+    }, '专利法')).toEqual([])
+    expect(readStatuteArticleCandidates(plain, { article: '十十' }, '专利法')).toEqual([])
+  })
+
+  it('rejects a malformed tail and a missing article in the single-candidate path', () => {
+    expect(readStatuteArticleCandidate(withTail, { article: '22' }, '专利法')).toBeNull()
+    expect(readStatuteArticleCandidate(matchOf('第条'), {}, '专利法')).toBeNull()
+  })
+
+  it('deduplicates by reference identity while keeping first spans', () => {
+    const candidate = (start: number, article: number) => ({
+      start,
+      end: start + 4,
+      reference: { kind: 'law-article' as const, law: '专利法', article, raw: `第${article}条` },
+    })
+    const candidates = [candidate(0, 1), candidate(5, 1), candidate(10, 2)]
+    const continuation = () => []
+    const identity = (reference: { article: number }) => String(reference.article)
+    expect(collectReferences(candidates, 20, continuation, identity))
+      .toEqual([candidates[0]!.reference, candidates[2]!.reference])
+    expect(collectReferenceCandidates(candidates, 20, continuation, identity))
+      .toEqual([candidates[0], candidates[2]])
   })
 })

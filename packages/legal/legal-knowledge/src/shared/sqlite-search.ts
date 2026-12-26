@@ -329,7 +329,7 @@ export class SqliteFtsTable<TOptions, THit> {
           throw error
         }
       }
-      const filtered = hasPostFilter ? this.mapHits(pageHits, options) : pageHits
+      const filtered = this.shape.postFilter === undefined ? pageHits : this.shape.postFilter(pageHits, options)
       const remaining = limit - visible.length
       if (filtered.length > 0 && remaining > 0) visible.push(...filtered.slice(0, remaining))
       if (visible.length >= limit) return visible
@@ -409,10 +409,6 @@ export class SqliteFtsTable<TOptions, THit> {
       this.warnQueryFailure('searchLike', error)
       return []
     }
-  }
-
-  private mapHits(hits: THit[], options: TOptions): THit[] {
-    return this.shape.postFilter === undefined ? hits : this.shape.postFilter(hits, options)
   }
 }
 

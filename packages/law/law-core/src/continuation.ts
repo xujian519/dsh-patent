@@ -81,7 +81,7 @@ export type ArticleCandidate<TLaw extends string = string> = {
 }
 
 /** One unit of a continuation reference: its kind and parsed number. */
-type ContinuationUnit = { unit: string; value: number; amendment?: number }
+type ContinuationUnit = { unit: '条' | '款' | '项' | '目'; value: number; amendment?: number }
 
 /**
  * Parse one unit of a continuation reference.
@@ -102,10 +102,11 @@ function readContinuationUnit(
   if (amendment !== undefined && unit !== '条') return null
   const parsed = parseCnNumber(value)
   if (parsed === null || parsed < 1) return null
-  if (amendment === undefined) return { unit, value: parsed }
+  const unitKind = unit as ContinuationUnit['unit']
+  if (amendment === undefined) return { unit: unitKind, value: parsed }
   const parsedAmendment = parseCnNumber(amendment)
   if (parsedAmendment === null || parsedAmendment < 1) return null
-  return { unit, value: parsed, amendment: parsedAmendment }
+  return { unit: unitKind, value: parsed, amendment: parsedAmendment }
 }
 
 /**
@@ -115,12 +116,12 @@ function readContinuationUnit(
  * @returns true when the order is 条 → 款 → 项 → 目 without repeats.
  */
 /** Rank of each narrowing unit in the only allowed order: 条 → 款 → 项 → 目. */
-const UNIT_RANK: Readonly<Record<string, number>> = { '条': 0, '款': 1, '项': 2, '目': 3 }
+const UNIT_RANK: Readonly<Record<ContinuationUnit['unit'], number>> = { '条': 0, '款': 1, '项': 2, '目': 3 }
 
 function narrowingUnits(units: readonly ContinuationUnit[]): boolean {
   let previous = -1
   for (const { unit } of units) {
-    const rank = UNIT_RANK[unit] ?? 3
+    const rank = UNIT_RANK[unit]
     if (rank <= previous) return false
     previous = rank
   }

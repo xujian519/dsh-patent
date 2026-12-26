@@ -220,6 +220,16 @@ describe('F-LEG-037 and F-LEG-050 model-visible rendering and single-line encodi
   })
 })
 
+describe('legal_knowledge_search score and validity rendering', () => {
+  it('renders explicit expired flags', async () => {
+    const { knowledge, result } = fakeKnowledge()
+    result.regulations = [{ ...REG_HIT, expired: 0 }]
+    const ctx = await host(knowledge)
+    const text = renderedText(await execute(ctx, { query: '合同' }))
+    expect(text).toContain('expired=0')
+  })
+})
+
 describe('F-LEG-021 descriptions match backend behavior', () => {
   it('documents exact caseType filtering and per-channel relevance direction', () => {
     const { knowledge } = fakeKnowledge()

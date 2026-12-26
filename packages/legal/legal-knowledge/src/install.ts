@@ -130,6 +130,7 @@ export async function installLegalKnowledgeDb(options: InstallLegalKnowledgeOpti
     try {
       rmSync(tmpOutput, { force: true })
     } catch (cleanupError) {
+      /* v8 ignore next -- temporary removal fails only on unexpected filesystem loss */
       log(`清理临时文件失败（${tmpOutput}）：${errorMessage(cleanupError)}`)
     }
     throw error

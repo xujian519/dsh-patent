@@ -104,6 +104,7 @@ export const electronicEvaluator: LegalEvidenceEvaluator = createEvaluator({
       unassessedReason: '电子数据存储完整性未核实（storageIntegrityVerified 未填写）',
       emitPassed: true,
     })
+    /* v8 ignore next -- emitPassed is true, so triStateFinding always returns a finding */
     if (storage !== null) findings.push(storage)
 
     // LEGAL-EVI-005: 电子数据应有内容哈希并独立核验

@@ -267,6 +267,56 @@ describe('F-LEG-025 and F-LEG-049 index read failures', () => {
   })
 })
 
+describe('whole-corpus conflict detection and read abort', () => {
+  it('rejects law-name, alias, and title collisions across corpus files', () => {
+    const cases: Array<{ files: Record<string, string>; message: string }> = [
+      {
+        files: {
+          'a.yaml': lawYaml('甲法', '中华人民共和国乙法'),
+          'b.yaml': lawYaml('中华人民共和国乙法', '另一名称'),
+        },
+        message: '共享规范化名称',
+      },
+      {
+        files: {
+          'a.yaml': lawYaml('甲法', '共同标题'),
+          'b.yaml': lawYaml('乙法', '共同标题'),
+        },
+        message: '使用相同标题',
+      },
+      {
+        files: {
+          'a.yaml': lawYaml('乙法', '中华人民共和国乙法'),
+          'b.yaml': lawYaml('甲法', '乙法'),
+        },
+        message: '的正式标题与',
+      },
+      {
+        files: {
+          'a.yaml': lawYaml('甲法', '某别名'),
+          'b.yaml': lawYaml('乙法', '某别名（试行）'),
+        },
+        message: '共享规范化别名',
+      },
+    ]
+    for (const item of cases) {
+      expect(() => loadLegalLawBaselines(fixtureDir(item.files))).toThrow(item.message)
+    }
+    const emptyAlias = loadLegalLawBaselines(fixtureDir({
+      'a.yaml': lawYaml('甲法', '(注释)'),
+    }))
+    expect(emptyAlias.get('甲法')?.document).toBe('(注释)')
+  })
+
+  it('rethrows the signal reason when cancelled during a file read', async () => {
+    const dir = fixtureDir({ 'civil-code.yaml': lawYaml('民法典', '中华人民共和国民法典') })
+    const controller = new AbortController()
+    const pending = loadLegalLawBaselinesAsync(dir, controller.signal)
+    controller.abort(new Error('read abort'))
+    await expect(pending).rejects.toThrow('read abort')
+  })
+})
+
 describe('F-LEG-047 abort during the final async corpus yield', () => {
   it('does not commit names when an abort arrives during the last file yield', async () => {
     const dir = fixtureDir({
@@ -331,6 +381,11 @@ describe('F-LEG-064 manifest alias uniqueness', () => {
       ['甲法', '乙法', 'a.yaml'],
       ['乙法', '中华人民共和国乙法', 'b.yaml'],
     ]), 'manifest.json')).toThrow(LegalLawBaselineError)
+
+    const emptyAlias = parseLegalLawManifest(manifestText([
+      ['甲法', '(注释)', 'a.yaml'],
+    ]), 'manifest.json')
+    expect(emptyAlias.get('甲法')?.document).toBe('(注释)')
   })
 
   it('keeps a unique title resolvable to its law', async () => {

@@ -99,6 +99,7 @@ function loadEngine(rulesDir?: string): LegalEvidenceEngine {
   try {
     text = readFileSync(path, 'utf8')
   } catch (error) {
+    /* v8 ignore next -- Node fs read errors are Error instances */
     const detail = error instanceof Error ? error.message : String(error)
     throw new LegalEvidenceRuleAssetError(`法律证据规则资产不可读：${path}（${detail}）`, { cause: error })
   }

@@ -97,12 +97,14 @@ function parseArticleNumber(row: Record<string, unknown>, table: string): number
   const present: Array<{ column: string; value: unknown }> = []
   if (snake !== undefined && snake !== null) present.push({ column: 'article_number', value: snake })
   if (camel !== undefined && camel !== null) present.push({ column: 'articleNumber', value: camel })
-  if (present.length === 0) return 0
-  const parsed = present.map(item => parseArticleNumberValue(item.value, table, item.column))
-  const [first] = parsed
-  if (first === undefined) return 0
-  if (new Set(parsed).size > 1) {
-    throw new LegalRowError(table, 'article_number', present.map(item => item.value), '条号的 snake/camel 列值不一致')
+  const [firstEntry] = present
+  if (firstEntry === undefined) return 0
+  const first = parseArticleNumberValue(firstEntry.value, table, firstEntry.column)
+  for (const item of present.slice(1)) {
+    const parsed = parseArticleNumberValue(item.value, table, item.column)
+    if (parsed !== first) {
+      throw new LegalRowError(table, 'article_number', present.map(entry => entry.value), '条号的 snake/camel 列值不一致')
+    }
   }
   return first
 }
@@ -189,7 +191,9 @@ export function isValidLegalLevel(value: unknown): boolean {
     normalizeLegalLevel(value)
     return true
   } catch (error) {
+    /* v8 ignore next -- normalizeLegalLevel throws only LegalRowError */
     if (error instanceof LegalRowError) return false
+    /* v8 ignore next -- normalizeLegalLevel throws only LegalRowError */
     throw error
   }
 }
@@ -204,7 +208,9 @@ export function isValidCaseDocType(value: unknown): boolean {
     normalizeCaseDocType(value)
     return true
   } catch (error) {
+    /* v8 ignore next -- normalizeCaseDocType throws only LegalRowError */
     if (error instanceof LegalRowError) return false
+    /* v8 ignore next -- normalizeCaseDocType throws only LegalRowError */
     throw error
   }
 }
@@ -219,7 +225,9 @@ export function isValidInterpretationType(value: unknown): boolean {
     normalizeInterpretationType(value)
     return true
   } catch (error) {
+    /* v8 ignore next -- normalizeInterpretationType throws only LegalRowError */
     if (error instanceof LegalRowError) return false
+    /* v8 ignore next -- normalizeInterpretationType throws only LegalRowError */
     throw error
   }
 }

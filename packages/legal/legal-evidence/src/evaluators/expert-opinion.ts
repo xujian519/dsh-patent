@@ -85,6 +85,7 @@ export const expertOpinionEvaluator: LegalEvidenceEvaluator = createEvaluator({
       unassessedReason: '鉴定机构/鉴定人资质核验情况未核实（expertQualified 未填写）',
       emitPassed: true,
     })
+    /* v8 ignore next -- emitPassed is true, so triStateFinding always returns a finding */
     if (qualification !== null) findings.push(qualification)
 
     // LEGAL-EVI-010: 鉴定程序应合法

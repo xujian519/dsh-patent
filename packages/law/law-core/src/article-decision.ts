@@ -352,7 +352,6 @@ function matchingTopic(topics: readonly string[], proposition: string): string |
 function topicShare(topic: string, proposition: string): number {
   const normalizedTopic = normalizeTopic(topic)
   const normalizedProposition = normalizeTopic(proposition)
-  if (normalizedTopic === '' || normalizedProposition === '') return 0
   return normalizedTopic.length / Math.max(normalizedTopic.length, normalizedProposition.length)
 }
 
@@ -755,8 +754,7 @@ function decideTranscribed<TEntry extends DecisionArticle>(
 ): ArticleVerdict<TEntry> {
   const paragraph = focus.narrowed && reference.paragraph !== undefined ? `第 ${reference.paragraph} 款` : ''
   const item = focus.narrowed && reference.item !== undefined ? `第 ${reference.item} 项` : ''
-  const subitem = focus.narrowed && reference.subitem !== undefined ? `第 ${reference.subitem} 目` : ''
-  const validReason = `与《${baseline.law}》${articleLabel(reference)}${paragraph}${item}${subitem}一致（来源：${sourceDoc}）`
+  const validReason = `与《${baseline.law}》${articleLabel(reference)}${paragraph}${item}一致（来源：${sourceDoc}）`
   const proposition = options.proposition?.trim()
   if (proposition === undefined || proposition === '') return { decision: 'valid', reason: validReason, entry }
   const entries = comparableEntriesForLaw(baseline.articles, baseline.law)

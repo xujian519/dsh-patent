@@ -83,6 +83,7 @@ function readNarrowedField(raw: string | undefined): number | null | undefined {
  * dropping the field would leave a broader reference that still looks checked.
  * @param paragraph - the paragraph text, when the reference names one.
  * @param item - the item text, when the reference names one.
+ * @param subitem - the subitem text, when the reference names one.
  * @returns the parsed fields, or null when a named field is not a positive integer.
  */
 export function narrowed(paragraph: string | undefined, item: string | undefined, subitem?: string): {

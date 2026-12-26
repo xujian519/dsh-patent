@@ -47,6 +47,7 @@ function formatValue(value: unknown): string {
   if (typeof value === 'number' && !Number.isFinite(value)) return String(value)
   try {
     const serialized: unknown = JSON.stringify(value)
+    /* v8 ignore next -- YAML values serialize unless cyclic, which the catch handles */
     return typeof serialized === 'string' ? serialized : `[${valueKind(value)}]`
   } catch (error) {
     // YAML anchors can create cyclic values; fall back to the type without hiding the warning.

@@ -148,10 +148,9 @@ function validateThreshold(value: number | undefined): void {
   try {
     resolveSupportThreshold(value)
   } catch (error) {
-    throw new LawVerifyToolError(
-      'invalid_support_threshold',
-      error instanceof Error ? error.message : String(error),
-    )
+    /* v8 ignore next -- resolveSupportThreshold throws RangeError instances */
+    const message = error instanceof Error ? error.message : String(error)
+    throw new LawVerifyToolError('invalid_support_threshold', message)
   }
 }
 

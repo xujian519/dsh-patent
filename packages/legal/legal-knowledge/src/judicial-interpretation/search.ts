@@ -280,11 +280,13 @@ export class JudicialInterpretationSearch extends SqliteBackedEngine<JudicialInt
       try {
         hits.push(rowToGuidingCaseHit(row, 'like'))
       } catch (error) {
+        /* v8 ignore start -- guiding-case row mapping reads scalar columns and does not throw LegalRowError */
         if (error instanceof LegalRowError) {
           this.sqlite.reportRowValidation(error)
           continue
         }
         throw error
+        /* v8 ignore stop */
       }
     }
     return hits

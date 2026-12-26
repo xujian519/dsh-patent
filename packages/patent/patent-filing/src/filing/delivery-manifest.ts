@@ -341,6 +341,7 @@ export async function writeFigureDeliveryManifest(path: string, manifest: Figure
 /**
  * 读取并校验交付记录。
  * @param path - 记录路径。
+ * @param signal - 可选的取消信号。
  * @returns 已校验的记录。
  * @throws PatentFilingError 文件缺失、JSON 非法或字段不合法时。
  */

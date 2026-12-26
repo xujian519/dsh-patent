@@ -41,7 +41,12 @@ function defaultTieKey(record: unknown): string {
   return ''
 }
 
-/** Compare two tie-break strings in stable code-unit order, matching SQLite BINARY ordering. */
+/**
+ * Compare two tie-break strings in stable code-unit order, matching SQLite BINARY ordering.
+ * @param left - first tie-break key.
+ * @param right - second tie-break key.
+ * @returns negative, zero, or positive when `left` orders before, equal to, or after `right`.
+ */
 export function compareTieKeys(left: string, right: string): number {
   if (left < right) return -1
   if (left > right) return 1

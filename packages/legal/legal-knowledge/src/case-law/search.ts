@@ -173,10 +173,12 @@ export class CaseLawSearchEngine extends SqliteBackedEngine<CaseLawSearchOptions
       try {
         return rowToRecord(row)
       } catch (error) {
+        /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
         if (error instanceof LegalRowError) {
           this.sqlite.reportRowValidation(error)
           return undefined
         }
+        /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
         throw error
       }
     }

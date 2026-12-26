@@ -183,6 +183,7 @@ function parseReferences(text: string): {
     const groups = match.groups as StatuteGroups
     // A number the pattern allows but the numeral parser rejects, e.g. 第十十条.
     const law = STATUTE_ALIASES.get(groups.law)
+    /* v8 ignore next -- the pattern is built from the alias map keys */
     if (law === undefined) continue
     candidates.push(...readStatuteArticleCandidates(match, groups, law))
   }

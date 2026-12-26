@@ -460,6 +460,28 @@ describe('F-LEG-040, F-LEG-048, F-LEG-052, F-LEG-031 strict row validation', () 
     }
   })
 
+  it('skips corrupt regulation rows during findByName and drops whitespace related-laws text', () => {
+    const warnings: string[] = []
+    const db = createRegulationDb([
+      { regulation_id: 'bad', regulation_name: '坏法', level: 'BOGUS', article_number: 1, article_text: '合同' },
+    ])
+    const engine = new LegalRegulationSearchEngine({ db, logger: { warn: (message) => { warnings.push(message) } } })
+    try {
+      expect(engine.findByName('坏法')).toEqual([])
+      expect(warnings.join('\n')).toContain('BOGUS')
+    } finally {
+      engine.close()
+    }
+    const guidingDb = createGuidingDb([guidingRecord({ caseId: 'blank', relatedLaws: [] })])
+    guidingDb.prepare('UPDATE guiding_cases SET related_laws = ? WHERE case_id = ?').run('   ', 'blank')
+    const interpretations = new JudicialInterpretationSearch({ db: guidingDb })
+    try {
+      expect(interpretations.getGuidingCaseById('blank')?.relatedLaws).toEqual([])
+    } finally {
+      interpretations.close()
+    }
+  })
+
   it('filters related-laws JSON arrays to non-blank strings and falls back to comma text', () => {
     const db = createGuidingDb([
       guidingRecord({ caseId: 'mixed', relatedLaws: [] }),

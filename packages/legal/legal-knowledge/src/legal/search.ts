@@ -227,10 +227,12 @@ export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchO
           results.push({ ...record, validity })
           if (results.length >= limit) return results
         } catch (error) {
+          /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
           if (error instanceof LegalRowError) {
             this.sqlite.reportRowValidation(error)
             continue
           }
+          /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
           throw error
         }
       }

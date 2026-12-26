@@ -4572,15 +4572,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the final plantask state plus tasks and the approval outcome.',
       },
       {
-        signature: 'async approve(agent: PatentAgent, caseId: string): Promise<PlantaskRunResult>',
+        signature: 'async approve(agent: PatentAgent, caseId: string, decision: PlantaskApprovalDecision): Promise<PlantaskRunResult>',
         description: 'Decide a durable plantask owned by the supplied Session. Only the owner Session that recorded the recovery event may approve it.',
-        parameters: [{ name: 'agent', description: 'the owner Session\'s agent.' }, { name: 'caseId', description: 'matter identity recorded in the recovery event.' }],
+        parameters: [{ name: 'agent', description: 'the owner Session\'s agent.' }, { name: 'caseId', description: 'matter identity recorded in the recovery event.' }, { name: 'decision', description: 'expected generation and optional canonical workspace identity.' }],
         returns: 'the final plantask state, tasks, and approval outcome.',
       },
       {
-        signature: 'async reject(agent: PatentAgent, caseId: string, feedback?: string): Promise<PlantaskRunResult>',
+        signature: 'async reject(agent: PatentAgent, caseId: string, decision: PlantaskRejectionDecision): Promise<PlantaskRunResult>',
         description: 'Reject a durable plantask owned by the supplied Session and roll back to replanning unless the recorded round cap is already exhausted.',
-        parameters: [{ name: 'agent', description: 'the owner Session\'s agent.' }, { name: 'caseId', description: 'matter identity recorded in the recovery event.' }, { name: 'feedback', description: 'optional rejection feedback driving the replanning transition.' }],
+        parameters: [{ name: 'agent', description: 'the owner Session\'s agent.' }, { name: 'caseId', description: 'matter identity recorded in the recovery event.' }, { name: 'decision', description: 'expected generation, optional workspace identity, and rejection feedback.' }],
         returns: 'the final plantask state, tasks, and approval outcome.',
       },
     ],
@@ -14077,6 +14077,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PlanTask',
     declaration: 'export type PlanTask = {\n    id: string;\n    description: string;\n    hash: string;\n    status: PlanTaskStatus;\n    blockedBy?: string[] | undefined;\n};',
+  },
+  {
+    name: 'PlantaskApprovalDecision',
+    declaration: 'export interface PlantaskApprovalDecision {\n    expectedGeneration: number;\n    workspaceId?: string;\n}',
+  },
+  {
+    name: 'PlantaskRejectionDecision',
+    declaration: 'export interface PlantaskRejectionDecision extends PlantaskApprovalDecision {\n    feedback?: string;\n}',
   },
   {
     name: 'PlantaskRunOptions',

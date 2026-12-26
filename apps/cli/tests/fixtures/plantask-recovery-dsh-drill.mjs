@@ -161,16 +161,22 @@ export function apply(ctx) {
           }
           result = { ok: true, parked }
         } else if (args.action === 'approve') {
-          result = summary(await ctx.patentWorkflow.approve(agent, args.caseId))
+          result = summary(await ctx.patentWorkflow.approve(agent, args.caseId, { expectedGeneration: 1 }))
         } else if (args.action === 'reject') {
-          result = summary(await ctx.patentWorkflow.reject(agent, args.caseId, '补证'))
+          result = summary(await ctx.patentWorkflow.reject(agent, args.caseId, {
+            expectedGeneration: 1,
+            feedback: '补证',
+          }))
         } else if (args.action === 'replan-cap') {
-          await ctx.patentWorkflow.runPlantask(agent, args.caseId, ['步骤D'], {
+          const parked = await ctx.patentWorkflow.runPlantask(agent, args.caseId, ['步骤D'], {
             autoApprove: false,
           })
-          result = summary(await ctx.patentWorkflow.reject(agent, args.caseId, '仍不足'))
+          result = summary(await ctx.patentWorkflow.reject(agent, args.caseId, {
+            expectedGeneration: parked.recovery.generation,
+            feedback: '仍不足',
+          }))
         } else if (args.action === 'impersonate') {
-          result = summary(await ctx.patentWorkflow.approve(agent, args.caseId))
+          result = summary(await ctx.patentWorkflow.approve(agent, args.caseId, { expectedGeneration: 1 }))
         } else if (args.action === 'external-kill' || args.action === 'external-stop' || args.action === 'external-retry') {
           result = await externalRun(ctx, agent, args.action, {
             markerPath: environment('DSH_PLANTASK_DRILL_MARKER'),

@@ -150,7 +150,9 @@ describe('PatentWorkflow service', () => {
       const pending = await ctx.patentWorkflow.runPlantask(agent, 'case-3', ['步骤A', '步骤B'], { autoApprove: false })
       expect(pending.state).toBe('awaiting_approval')
 
-      const approved = await ctx.patentWorkflow.approve(agent, 'case-3')
+      const approved = await ctx.patentWorkflow.approve(agent, 'case-3', {
+        expectedGeneration: pending.recovery!.generation,
+      })
       expect(approved.state).toBe('executing')
       expect(approved.approvalOutcome).toBe('allowed-once')
 
@@ -158,7 +160,10 @@ describe('PatentWorkflow service', () => {
       const pendingReject = await ctx.patentWorkflow.runPlantask(rejectAgent, 'case-4', ['步骤A'], { autoApprove: false })
       expect(pendingReject.state).toBe('awaiting_approval')
 
-      const rejected = await ctx.patentWorkflow.reject(rejectAgent, 'case-4', '补证')
+      const rejected = await ctx.patentWorkflow.reject(rejectAgent, 'case-4', {
+        expectedGeneration: pendingReject.recovery!.generation,
+        feedback: '补证',
+      })
       expect(rejected.state).toBe('replanning')
       expect(rejected.approvalOutcome).toBe('rejected')
       expect(rejected.feedback).toBe('补证')
@@ -214,10 +219,14 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-double-decision')
-      await ctx.patentWorkflow.runPlantask(agent, 'case-double', ['步骤A'], { autoApprove: false })
-      expect((await ctx.patentWorkflow.approve(agent, 'case-double')).state).toBe('executing')
-      await expect(ctx.patentWorkflow.approve(agent, 'case-double')).rejects.toThrow(/no pending plantask/)
-      await expect(ctx.patentWorkflow.reject(agent, 'case-double')).rejects.toThrow(/no pending plantask/)
+      const parked = await ctx.patentWorkflow.runPlantask(agent, 'case-double', ['步骤A'], { autoApprove: false })
+      const approved = await ctx.patentWorkflow.approve(agent, 'case-double', {
+        expectedGeneration: parked.recovery!.generation,
+      })
+      expect(approved.state).toBe('executing')
+      const decided = { expectedGeneration: approved.recovery!.generation }
+      await expect(ctx.patentWorkflow.approve(agent, 'case-double', decided)).rejects.toThrow(/no pending plantask/)
+      await expect(ctx.patentWorkflow.reject(agent, 'case-double', decided)).rejects.toThrow(/no pending plantask/)
     } finally {
       await ctx.fiber.dispose()
     }
@@ -228,8 +237,10 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-reinvoke')
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reinvoke', ['步骤A'], { autoApprove: false })
-      await ctx.patentWorkflow.approve(agent, 'case-reinvoke')
+      const parked = await ctx.patentWorkflow.runPlantask(agent, 'case-reinvoke', ['步骤A'], { autoApprove: false })
+      await ctx.patentWorkflow.approve(agent, 'case-reinvoke', {
+        expectedGeneration: parked.recovery!.generation,
+      })
 
       // executing 之后没有服务端状态可查；同一 caseId 再次发起等于新计划，而不是被旧计划锁死。
       const again = await ctx.patentWorkflow.runPlantask(agent, 'case-reinvoke', ['步骤B'], { autoApprove: false })
@@ -441,21 +452,29 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-reject')
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reject', ['步骤A'], { autoApprove: false })
+      const parkedBlank = await ctx.patentWorkflow.runPlantask(agent, 'case-reject', ['步骤A'], { autoApprove: false })
 
-      const blank = await ctx.patentWorkflow.reject(agent, 'case-reject', '   ')
+      const blank = await ctx.patentWorkflow.reject(agent, 'case-reject', {
+        expectedGeneration: parkedBlank.recovery!.generation,
+        feedback: '   ',
+      })
       expect(blank.state).toBe('replanning')
       expect(blank.approvalOutcome).toBe('rejected')
       // 空白反馈原样透传（驱动迁移的反馈由 rejectionFeedback 兜底为默认文案）。
       expect(blank.feedback).toBe('   ')
 
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reject-2', ['步骤A'], { autoApprove: false })
-      const withFeedback = await ctx.patentWorkflow.reject(agent, 'case-reject-2', '对比文件不足')
+      const parkedFeedback = await ctx.patentWorkflow.runPlantask(agent, 'case-reject-2', ['步骤A'], { autoApprove: false })
+      const withFeedback = await ctx.patentWorkflow.reject(agent, 'case-reject-2', {
+        expectedGeneration: parkedFeedback.recovery!.generation,
+        feedback: '对比文件不足',
+      })
       expect(withFeedback.state).toBe('replanning')
       expect(withFeedback.feedback).toBe('对比文件不足')
 
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reject-3', ['步骤A'], { autoApprove: false })
-      const silent = await ctx.patentWorkflow.reject(agent, 'case-reject-3')
+      const parkedSilent = await ctx.patentWorkflow.runPlantask(agent, 'case-reject-3', ['步骤A'], { autoApprove: false })
+      const silent = await ctx.patentWorkflow.reject(agent, 'case-reject-3', {
+        expectedGeneration: parkedSilent.recovery!.generation,
+      })
       expect(silent.state).toBe('replanning')
       expect(silent.feedback).toBeUndefined()
       expect(silent.approvalOutcome).toBe('rejected')
@@ -470,14 +489,20 @@ describe('PatentWorkflow service', () => {
     try {
       const agent = makeAgent('plantask-cap')
       for (const [idx, feedback] of ['第1次', '第2次', '第3次'].entries()) {
-        await ctx.patentWorkflow.runPlantask(agent, 'case-cap', [`步骤${idx + 1}`], { autoApprove: false })
-        const rejected = await ctx.patentWorkflow.reject(agent, 'case-cap', feedback)
+        const parked = await ctx.patentWorkflow.runPlantask(agent, 'case-cap', [`步骤${idx + 1}`], { autoApprove: false })
+        const rejected = await ctx.patentWorkflow.reject(agent, 'case-cap', {
+          expectedGeneration: parked.recovery!.generation,
+          feedback,
+        })
         expect(rejected.state).toBe('replanning')
         expect(rejected.roundCapExhausted).toBeUndefined()
       }
 
-      await ctx.patentWorkflow.runPlantask(agent, 'case-cap', ['步骤4'], { autoApprove: false })
-      const capped = await ctx.patentWorkflow.reject(agent, 'case-cap', '第4次')
+      const parkedCap = await ctx.patentWorkflow.runPlantask(agent, 'case-cap', ['步骤4'], { autoApprove: false })
+      const capped = await ctx.patentWorkflow.reject(agent, 'case-cap', {
+        expectedGeneration: parkedCap.recovery!.generation,
+        feedback: '第4次',
+      })
       expect(capped.state).toBe('finished')
       expect(capped.roundCapExhausted).toBe(true)
       expect(capped.approvalOutcome).toBe('rejected')
@@ -495,8 +520,11 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx, { maxRounds: 0 })
     try {
       const agent = makeAgent('plantask-cap-zero')
-      await ctx.patentWorkflow.runPlantask(agent, 'case-zero', ['步骤A'], { autoApprove: false })
-      const capped = await ctx.patentWorkflow.reject(agent, 'case-zero', '不批')
+      const parked = await ctx.patentWorkflow.runPlantask(agent, 'case-zero', ['步骤A'], { autoApprove: false })
+      const capped = await ctx.patentWorkflow.reject(agent, 'case-zero', {
+        expectedGeneration: parked.recovery!.generation,
+        feedback: '不批',
+      })
       expect(capped.state).toBe('finished')
       expect(capped.roundCapExhausted).toBe(true)
     } finally {
@@ -509,17 +537,25 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx, { maxRounds: 1 })
     try {
       const agent = makeAgent('plantask-round-reset')
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤A'], { autoApprove: false })
-      const firstReject = await ctx.patentWorkflow.reject(agent, 'case-reset', '先改一版')
+      const parkedFirst = await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤A'], { autoApprove: false })
+      const firstReject = await ctx.patentWorkflow.reject(agent, 'case-reset', {
+        expectedGeneration: parkedFirst.recovery!.generation,
+        feedback: '先改一版',
+      })
       expect(firstReject.state).toBe('replanning')
 
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤B'], { autoApprove: false })
-      const approved = await ctx.patentWorkflow.approve(agent, 'case-reset')
+      const parkedSecond = await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤B'], { autoApprove: false })
+      const approved = await ctx.patentWorkflow.approve(agent, 'case-reset', {
+        expectedGeneration: parkedSecond.recovery!.generation,
+      })
       expect(approved.state).toBe('executing')
 
       // 新计划从 0 轮开始：拒绝一次仍可重规划，而不是继承上一计划的已用轮次。
-      await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤C'], { autoApprove: false })
-      const secondReject = await ctx.patentWorkflow.reject(agent, 'case-reset', '新计划再改')
+      const parkedThird = await ctx.patentWorkflow.runPlantask(agent, 'case-reset', ['步骤C'], { autoApprove: false })
+      const secondReject = await ctx.patentWorkflow.reject(agent, 'case-reset', {
+        expectedGeneration: parkedThird.recovery!.generation,
+        feedback: '新计划再改',
+      })
       expect(secondReject.state).toBe('replanning')
       expect(secondReject.roundCapExhausted).toBeUndefined()
     } finally {
@@ -532,8 +568,10 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx, { maxRounds: 0 })
     try {
       const agent = makeAgent('plantask-cap-approve')
-      await ctx.patentWorkflow.runPlantask(agent, 'case-approve', ['步骤A'], { autoApprove: false })
-      const approved = await ctx.patentWorkflow.approve(agent, 'case-approve')
+      const parked = await ctx.patentWorkflow.runPlantask(agent, 'case-approve', ['步骤A'], { autoApprove: false })
+      const approved = await ctx.patentWorkflow.approve(agent, 'case-approve', {
+        expectedGeneration: parked.recovery!.generation,
+      })
       expect(approved.state).toBe('executing')
       expect(approved.roundCapExhausted).toBeUndefined()
     } finally {
@@ -546,8 +584,10 @@ describe('PatentWorkflow service', () => {
     await mountWorkflow(ctx)
     try {
       const agent = makeAgent('plantask-ghost')
-      await expect(ctx.patentWorkflow.approve(agent, 'ghost-case')).rejects.toThrow(/no pending plantask/)
-      await expect(ctx.patentWorkflow.reject(agent, 'ghost-case')).rejects.toThrow(/no pending plantask/)
+      await expect(ctx.patentWorkflow.approve(agent, 'ghost-case', { expectedGeneration: 1 }))
+        .rejects.toThrow(/no pending plantask/)
+      await expect(ctx.patentWorkflow.reject(agent, 'ghost-case', { expectedGeneration: 1 }))
+        .rejects.toThrow(/no pending plantask/)
     } finally {
       await ctx.fiber.dispose()
     }

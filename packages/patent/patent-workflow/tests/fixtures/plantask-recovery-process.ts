@@ -46,7 +46,7 @@ async function main(): Promise<void> {
         const result = await ctx.patentWorkflow.runPlantask(agent, caseId!, ['步骤A', '步骤B'], { autoApprove: false })
         console.log(JSON.stringify({ ok: true, state: result.state, events: await agent.session.readEvents() }))
       } else {
-        const result = await ctx.patentWorkflow.approve(agent, caseId!)
+        const result = await ctx.patentWorkflow.approve(agent, caseId!, { expectedGeneration: 1 })
         console.log(JSON.stringify({ ok: true, state: result.state, generation: result.recovery?.generation }))
       }
     } catch (error) {

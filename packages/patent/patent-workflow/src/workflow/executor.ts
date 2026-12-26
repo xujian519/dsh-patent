@@ -2,7 +2,8 @@
  * src/patent/workflow — 单阶段执行器（参数化）。
  *
  * 副作用时序契约（勿改）：
- * - Object.assign(state, segment) 在 handler 产出后立即合并（state 引用共享）；
+ * - Object.assign(state, segment) 在 handler 产出后立即合并到本阶段持有的执行态；串行阶段直接
+ *   使用共享 state，并行阶段先写隔离副本，完成后再合并改动的顶层键；
  * - 主输出键 = atom.outputSchema[0]，兜底 state[stage.id]；executor 阶段的输出同样写入
  *   state[stage.id]（图适配器亦然），使下游阶段能按 consumes 取到它；
  * - handler 的降级诊断键只作为阶段局部输入，不写入共享 state；终态失败输出
@@ -94,6 +95,24 @@ function stateJson(value: unknown): string {
   return JSON.stringify(value)
 }
 
+/** Planned action stored with an operation receipt. */
+function operationPlannedAction(stage: WorkflowStage): string {
+  return stage.atom === undefined ? 'executor' : `atom:${stage.atom}`
+}
+
+/** Digest of the stage declaration and pre-operation state. */
+function operationInputDigest(stage: WorkflowStage, state: PipelineState): string {
+  return digestText(stateJson({ stage, state }))
+}
+
+/** Restore a state object to the snapshot taken before an unconfirmed operation. */
+function restoreState(state: PipelineState, before: PipelineState): void {
+  for (const key of Object.keys(state)) {
+    if (!Object.hasOwn(before, key)) Reflect.deleteProperty(state, key)
+  }
+  for (const [key, value] of Object.entries(before)) state[key] = structuredClone(value)
+}
+
 /** Wrap a model port so each external invocation receives the stable idempotency key. */
 function withOperationId(port: PatentModelPort, idempotencyKey: string): PatentModelPort {
   const wrapped: PatentModelPort = {
@@ -157,7 +176,7 @@ function outputText(value: unknown): string {
  * 主循环与重试、降级、审批门标记剥离和结构化信号共享模块头声明的副作用时序，
  * 保持为单一函数；可独立抽出的只有 {@link outputText} 这类纯字符串构造。
  * @param stage - 待执行阶段。
- * @param state - 调用方持有的共享执行态（原地合并）。
+ * @param state - 本次阶段持有的执行态（串行共享、并行隔离；原地合并）。
  * @param options - 执行配置（handlers/atoms/provider/executor/maxRetries 等）。
  * @returns 阶段输出、重试次数与可选中断信号。
  */
@@ -187,11 +206,21 @@ export async function runStageOnce(
   )) {
     throw new WorkflowError('operationJournal 需要同时提供 runId、manifestId 与 operationBaseId')
   }
+  const plannedAction = operationPlannedAction(stage)
+  const currentInputDigest = operationInputDigest(stage, state)
   let attemptOffset = 0
   if (journal !== undefined && baseOperationId !== undefined) {
     const prior = await journal.lookup(baseOperationId)
+    if (prior !== undefined && (prior.plannedAction !== plannedAction || prior.inputDigest !== currentInputDigest)) {
+      throw new WorkflowError(
+        `operation ${baseOperationId} was recorded for different stage inputs; refusing to replay stale output`,
+      )
+    }
     if (prior?.status === 'completed') {
-      if (prior.stateChanges !== undefined) applyStateChanges(state, prior.stateChanges)
+      if (prior.stateChanges === undefined) {
+        throw new WorkflowError(`completed operation ${prior.operationId} has no recorded state changes`)
+      }
+      applyStateChanges(state, prior.stateChanges)
       return {
         output: prior.output ?? '',
         retries: prior.retries ?? 0,
@@ -234,24 +263,53 @@ export async function runStageOnce(
         manifestId: options.manifestId,
         stageId: stage.id,
         attempt: attemptNumber,
-        inputDigest: digestText(stateJson({ stageId: stage.id, atom: stage.atom, params: stage.params, state: before })),
-        plannedAction: stage.atom === undefined ? 'executor' : `atom:${stage.atom}`,
+        inputDigest: operationInputDigest(stage, before),
+        plannedAction,
         status: 'started',
       }
       await journal.begin(operation)
     }
     const stageProvider = providerForOperation(options.provider, operation?.baseOperationId)
+    type ReceiptFailure = {
+      status: 'completed' | 'failed'
+      baseOperationId: string
+      operationId: string
+      before: PipelineState
+    }
     const finish = async (
       status: 'completed' | 'failed',
       details: Partial<Pick<WorkflowOperationRecord, 'output' | 'degraded' | 'retries' | 'errorDigest' | 'revisionSignals'>> = {},
-    ): Promise<void> => {
-      if (journal === undefined || operation === undefined || before === undefined) return
-      await journal.complete({
-        ...operation,
-        status,
-        ...details,
-        ...(status === 'completed' ? { stateChanges: diffState(before, state) } : {}),
-      })
+    ): Promise<ReceiptFailure | undefined> => {
+      if (journal === undefined || operation === undefined || before === undefined) return undefined
+      try {
+        await journal.complete({
+          ...operation,
+          status,
+          ...details,
+          ...(status === 'completed' ? { stateChanges: diffState(before, state) } : {}),
+        })
+        return undefined
+      } catch (_receiptFailed) {
+        // The operation may already have executed. Returning unknown prevents this
+        // catch from turning a storage failure into an implicit adapter retry.
+        return {
+          status,
+          baseOperationId: operation.baseOperationId,
+          operationId: operation.operationId,
+          before,
+        }
+      }
+    }
+    const receiptFailure = (failure: ReceiptFailure) => {
+      restoreState(state, failure.before)
+      return {
+        output: '',
+        retries,
+        outcomeUnknown: {
+          operationId: failure.baseOperationId,
+          message: `workflow operation ${failure.operationId} could not persist its ${failure.status} receipt; verify its external effect before retrying`,
+        },
+      }
     }
     try {
       if (handler) {
@@ -294,14 +352,16 @@ export async function runStageOnce(
         if (typeof diagnostic === 'string' && diagnostic.trim().length > 0) {
           const message = diagnostic.trim()
           if (retryable && attempt < options.maxRetries) {
-            await finish('failed', { retries: attempt, errorDigest: digestText(message) })
+            const failedReceipt = await finish('failed', { retries: attempt, errorDigest: digestText(message) })
+            if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
             lastError = new Error(message)
             revisionSignals = []
             continue
           }
           output = `[WORKFLOW_DEGRADED] ${message}`
           state[stage.id] = output
-          await finish('completed', { output, retries: attempt, degraded: true })
+          const failedReceipt = await finish('completed', { output, retries: attempt, degraded: true })
+          if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
           return { output, retries: attempt, degraded: true }
         }
         output = outputText(raw)
@@ -318,12 +378,13 @@ export async function runStageOnce(
         // 内部重试吞掉（否则 handler 会原地再跑一次并丢掉信号）。
         if (revisionSignals.length > 0) {
           const degraded = output.trim().length === 0 || output.startsWith('[WORKFLOW_DEGRADED]')
-          await finish('completed', {
+          const recorded = await finish('completed', {
             output,
             retries: attempt,
             revisionSignals,
             ...(degraded ? { degraded: true } : {}),
           })
+          if (recorded !== undefined) return receiptFailure(recorded)
           return { output, retries: attempt, revisionSignals, ...(degraded ? { degraded: true } : {}) }
         }
       } else if (options.executor) {
@@ -346,45 +407,54 @@ export async function runStageOnce(
       }
       if (output.trim().length > 0) {
         const degraded = output.startsWith('[WORKFLOW_DEGRADED]')
-        await finish('completed', { output, retries: attempt, ...(degraded ? { degraded: true } : {}) })
+        const failedReceipt = await finish('completed', { output, retries: attempt, ...(degraded ? { degraded: true } : {}) })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         break
       }
       // 保留前一次可重试失败的真实原因；空输出本身不是更有价值的诊断。
       lastError ??= new Error('阶段执行未产生输出')
       if (attempt < options.maxRetries) {
-        await finish('failed', { retries: attempt, errorDigest: digestText('阶段执行未产生输出') })
+        const failedReceipt = await finish('failed', { retries: attempt, errorDigest: digestText('阶段执行未产生输出') })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
       } else {
-        await finish('completed', { output: '', retries: attempt, degraded: true })
+        const failedReceipt = await finish('completed', { output: '', retries: attempt, degraded: true })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
       }
     } catch (err) {
       // 调用方取消：立即中止，不重试也不产出降级结果。executor 可能以任意错误
       // （如 AbortError）结束，信号已中止时统一转成取消，避免被当作可重试失败。
       const errorDigest = digestText(err instanceof Error ? err.message : String(err))
       if (isStageCancelledError(err)) {
-        await finish('failed', { retries: attempt, errorDigest })
+        const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         throw err
       }
       if (isSignalAborted(options.signal)) {
-        await finish('failed', { retries: attempt, errorDigest })
+        const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         throw new StageCancelledError(stage.id)
       }
       if (isInterruptStageError(err)) {
-        await finish('failed', { retries: attempt, errorDigest })
+        const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         return { output: '', retries: attempt, interrupted: { stageId: stage.id, message: err.message, data: err.data } }
       }
       // 配置类错误（fail-loud LLM stub 的 setup_required）向上传播，不重试不降级。
       if (err instanceof Error && (err as { code?: unknown }).code === 'setup_required') {
-        await finish('failed', { retries: attempt, errorDigest })
+        const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         throw err
       }
       lastError = err
       if (attempt >= options.maxRetries) {
         const detail = err instanceof Error ? err.message : typeof err === 'string' ? err : JSON.stringify(err)
         output = `[WORKFLOW_DEGRADED] ${stage.id}: ${detail}`
-        await finish('completed', { output, retries: attempt, degraded: true })
+        const failedReceipt = await finish('completed', { output, retries: attempt, degraded: true })
+        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         break
       }
-      await finish('failed', { retries: attempt, errorDigest })
+      const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
+      if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
     }
   }
 

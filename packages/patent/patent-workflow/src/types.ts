@@ -250,6 +250,20 @@ export interface PlantaskRunOptions {
   workspaceId?: string
 }
 
+/** Expected durable state when approving one parked plantask. */
+export interface PlantaskApprovalDecision {
+  /** Generation returned when the caller reviewed the parked plan; stale values fail with a conflict. */
+  expectedGeneration: number
+  /** Canonical workspace identity when the owner Session has the same case in multiple workspaces. */
+  workspaceId?: string
+}
+
+/** Expected durable state and optional feedback when rejecting one parked plantask. */
+export interface PlantaskRejectionDecision extends PlantaskApprovalDecision {
+  /** Human feedback that drives the next planning round. */
+  feedback?: string
+}
+
 /** Result of driving a plantask plan through its HITL gate. */
 export interface PlantaskRunResult {
   caseId: string

@@ -130,7 +130,9 @@ describe('persisted plantask recovery', () => {
     await first.fiber.dispose()
     contexts.splice(contexts.indexOf(first), 1)
     const second = await boot(root)
-    const approved = await second.patentWorkflow.approve(owner, 'case-restart')
+    const approved = await second.patentWorkflow.approve(owner, 'case-restart', {
+      expectedGeneration: paused.recovery!.generation,
+    })
 
     expect(approved).toMatchObject({
       state: 'executing',
@@ -146,7 +148,7 @@ describe('persisted plantask recovery', () => {
     const first = await bootPersistent(root)
     const original = await createLiveSession(first, { id: sessionId, meta: { cwd: '/workspace/persisted' } })
     const firstAgent: PatentAgent = { session: original }
-    await first.patentWorkflow.runPlantask(firstAgent, 'case-persisted', ['持久化步骤'], { autoApprove: false })
+    const parked = await first.patentWorkflow.runPlantask(firstAgent, 'case-persisted', ['持久化步骤'], { autoApprove: false })
     await first.fiber.dispose()
     contexts.splice(contexts.indexOf(first), 1)
 
@@ -157,7 +159,9 @@ describe('persisted plantask recovery', () => {
     const detach = second.sessions.enter(restored)
     second.sessions.announce(restored)
     try {
-      const approved = await second.patentWorkflow.approve({ session: restored }, 'case-persisted')
+      const approved = await second.patentWorkflow.approve({ session: restored }, 'case-persisted', {
+        expectedGeneration: parked.recovery!.generation,
+      })
       expect(approved).toMatchObject({ state: 'executing', recovery: { generation: 2 } })
       await second.sessions.flush(restored)
       expect((await restored.readEvents()).filter(event => event.type === 'patent/plantask-recovery'))
@@ -173,24 +177,33 @@ describe('persisted plantask recovery', () => {
     const owner = agent('owner-rounds')
 
     const first = await boot(root, { maxRounds: 2 })
-    await first.patentWorkflow.runPlantask(owner, 'case-rounds', ['步骤1'], { autoApprove: false })
-    const firstReject = await first.patentWorkflow.reject(owner, 'case-rounds', '第一轮反馈')
+    const parkedFirst = await first.patentWorkflow.runPlantask(owner, 'case-rounds', ['步骤1'], { autoApprove: false })
+    const firstReject = await first.patentWorkflow.reject(owner, 'case-rounds', {
+      expectedGeneration: parkedFirst.recovery!.generation,
+      feedback: '第一轮反馈',
+    })
     expect(firstReject.state).toBe('replanning')
     expect((await latestRecovery(owner)).rounds).toBe(1)
     await first.fiber.dispose()
     contexts.splice(contexts.indexOf(first), 1)
 
     const second = await boot(root, { maxRounds: 2 })
-    await second.patentWorkflow.runPlantask(owner, 'case-rounds', ['步骤2'], { autoApprove: false })
-    const secondReject = await second.patentWorkflow.reject(owner, 'case-rounds', '第二轮反馈')
+    const parkedSecond = await second.patentWorkflow.runPlantask(owner, 'case-rounds', ['步骤2'], { autoApprove: false })
+    const secondReject = await second.patentWorkflow.reject(owner, 'case-rounds', {
+      expectedGeneration: parkedSecond.recovery!.generation,
+      feedback: '第二轮反馈',
+    })
     expect(secondReject.state).toBe('replanning')
     expect((await latestRecovery(owner)).rounds).toBe(2)
     await second.fiber.dispose()
     contexts.splice(contexts.indexOf(second), 1)
 
     const third = await boot(root, { maxRounds: 2 })
-    await third.patentWorkflow.runPlantask(owner, 'case-rounds', ['步骤3'], { autoApprove: false })
-    const capped = await third.patentWorkflow.reject(owner, 'case-rounds', '第三轮反馈')
+    const parkedThird = await third.patentWorkflow.runPlantask(owner, 'case-rounds', ['步骤3'], { autoApprove: false })
+    const capped = await third.patentWorkflow.reject(owner, 'case-rounds', {
+      expectedGeneration: parkedThird.recovery!.generation,
+      feedback: '第三轮反馈',
+    })
     expect(capped).toMatchObject({ state: 'finished', roundCapExhausted: true })
     expect((await latestRecovery(owner)).rounds).toBe(0)
   })
@@ -199,12 +212,14 @@ describe('persisted plantask recovery', () => {
     const root = await makeRoot()
     const owner = agent('owner-sqlite')
     const first = await boot(root, {}, 'sqlite')
-    await first.patentWorkflow.runPlantask(owner, 'case-sqlite', ['步骤A'], { autoApprove: false })
+    const parked = await first.patentWorkflow.runPlantask(owner, 'case-sqlite', ['步骤A'], { autoApprove: false })
     await first.fiber.dispose()
     contexts.splice(contexts.indexOf(first), 1)
 
     const second = await boot(root, {}, 'sqlite')
-    const approved = await second.patentWorkflow.approve(owner, 'case-sqlite')
+    const approved = await second.patentWorkflow.approve(owner, 'case-sqlite', {
+      expectedGeneration: parked.recovery!.generation,
+    })
     expect(approved).toMatchObject({ state: 'executing', recovery: { generation: 2 } })
   })
 
@@ -215,7 +230,7 @@ describe('persisted plantask recovery', () => {
     const intruder = agent('intruder-same-workspace')
     await ctx.patentWorkflow.runPlantask(owner, 'case-owned', ['步骤A'], { autoApprove: false })
 
-    await expect(ctx.patentWorkflow.approve(intruder, 'case-owned')).rejects.toMatchObject({
+    await expect(ctx.patentWorkflow.approve(intruder, 'case-owned', { expectedGeneration: 1 })).rejects.toMatchObject({
       code: 'PLANTASK_RECOVERY_OWNER_MISMATCH',
     })
     await expect(ctx.patentWorkflow.runPlantask(intruder, 'case-owned', ['覆盖步骤'], { autoApprove: false }))
@@ -233,7 +248,7 @@ describe('persisted plantask recovery', () => {
     await deleting.table('records').delete(persisted.matterKey)
     await deleting.close()
 
-    const approved = await ctx.patentWorkflow.approve(owner, 'case-index')
+    const approved = await ctx.patentWorkflow.approve(owner, 'case-index', { expectedGeneration: persisted.generation })
     expect(approved.state).toBe('executing')
     const rebuilt = await ctx.storageDomain.open(plantaskRecoveryDomainSpec)
     expect(rebuilt.table('records').get(persisted.matterKey)).toMatchObject({
@@ -279,7 +294,9 @@ describe('persisted plantask recovery', () => {
     expect(await latestRecovery(owner)).toMatchObject({ state: 'awaiting_approval', generation: 1 })
     opening.mockRestore()
 
-    const approved = await ctx.patentWorkflow.approve(owner, 'case-index-failure')
+    const approved = await ctx.patentWorkflow.approve(owner, 'case-index-failure', {
+      expectedGeneration: parked.recovery!.generation,
+    })
     expect(approved.recovery?.indexWarning).toBeUndefined()
     expect(approved).toMatchObject({ state: 'executing', recovery: { generation: 2 } })
     const rebuilt = await ctx.storageDomain.open(plantaskRecoveryDomainSpec)
@@ -295,27 +312,97 @@ describe('persisted plantask recovery', () => {
     const ctx = await boot(root)
     const left = agent('owner-left', '/workspace/left')
     const right = agent('owner-right', '/workspace/right')
-    await ctx.patentWorkflow.runPlantask(left, 'shared-case', ['左侧步骤'], { autoApprove: false })
+    const leftPlan = await ctx.patentWorkflow.runPlantask(left, 'shared-case', ['左侧步骤'], { autoApprove: false })
     await ctx.patentWorkflow.runPlantask(right, 'shared-case', ['右侧步骤'], { autoApprove: false })
 
     expect((await latestRecovery(left)).workspaceId).toBe('/workspace/left')
     expect((await latestRecovery(right)).workspaceId).toBe('/workspace/right')
-    expect((await ctx.patentWorkflow.approve(left, 'shared-case')).state).toBe('executing')
+    expect((await ctx.patentWorkflow.approve(left, 'shared-case', {
+      expectedGeneration: leftPlan.recovery!.generation,
+    })).state).toBe('executing')
     expect(await latestRecovery(right)).toMatchObject({ state: 'awaiting_approval', sessionId: right.session.id })
+  })
+
+  it('requires an explicit workspace when one Session holds the same caseId in multiple workspaces', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-multiple-workspaces')
+    await ctx.patentWorkflow.runPlantask(owner, 'ambiguous-case', ['左侧步骤'], {
+      autoApprove: false,
+      workspaceId: '/workspace/left',
+    })
+    const right = await ctx.patentWorkflow.runPlantask(owner, 'ambiguous-case', ['右侧步骤'], {
+      autoApprove: false,
+      workspaceId: '/workspace/right',
+    })
+
+    await expect(ctx.patentWorkflow.approve(owner, 'ambiguous-case', {
+      expectedGeneration: right.recovery!.generation,
+    })).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_CONFLICT' })
+
+    const approved = await ctx.patentWorkflow.approve(owner, 'ambiguous-case', {
+      expectedGeneration: right.recovery!.generation,
+      workspaceId: '/workspace/right',
+    })
+    expect(approved.state).toBe('executing')
+    const records = await recoveryEvents(owner)
+    expect(records.filter(record => record.workspaceId === '/workspace/left')).toEqual([
+      expect.objectContaining({ state: 'awaiting_approval' }),
+    ])
+    expect(records.filter(record => record.workspaceId === '/workspace/right').at(-1))
+      .toMatchObject({ state: 'executing', generation: 2 })
+  })
+
+  it('rejects stale generations for both approval decisions', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-stale-decision')
+    const parked = await ctx.patentWorkflow.runPlantask(owner, 'case-stale', ['步骤A'], { autoApprove: false })
+    await ctx.patentWorkflow.reject(owner, 'case-stale', {
+      expectedGeneration: parked.recovery!.generation,
+      feedback: '先修订',
+    })
+    const current = await ctx.patentWorkflow.runPlantask(owner, 'case-stale', ['步骤B'], { autoApprove: false })
+    const stale = { expectedGeneration: parked.recovery!.generation }
+
+    await expect(ctx.patentWorkflow.approve(owner, 'case-stale', stale)).rejects.toMatchObject({
+      code: 'PLANTASK_RECOVERY_CONFLICT',
+    })
+    await expect(ctx.patentWorkflow.reject(owner, 'case-stale', stale)).rejects.toMatchObject({
+      code: 'PLANTASK_RECOVERY_CONFLICT',
+    })
+    expect((await latestRecovery(owner)).generation).toBe(current.recovery!.generation)
+  })
+
+  it('rejects invalid decision metadata before consulting recovery state', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-invalid-decision')
+
+    await expect(ctx.patentWorkflow.approve(owner, 'missing-case', { expectedGeneration: 0 }))
+      .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_INVALID' })
+    await expect(ctx.patentWorkflow.reject(owner, 'missing-case', { expectedGeneration: 1.5 }))
+      .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_INVALID' })
+    await expect(ctx.patentWorkflow.reject(owner, 'missing-case', {
+      expectedGeneration: 1,
+      workspaceId: '   ',
+    })).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_INVALID' })
   })
 
   it('uses a host-supplied canonical workspace identity and finds it on later decisions', async () => {
     const root = await makeRoot()
     const ctx = await boot(root)
     const owner = agent('owner-stable-workspace', '/tmp/ephemeral-session-path')
-    await ctx.patentWorkflow.runPlantask(owner, 'case-stable', ['步骤A'], {
+    const parked = await ctx.patentWorkflow.runPlantask(owner, 'case-stable', ['步骤A'], {
       autoApprove: false,
       workspaceId: 'workspace:canonical-id',
     })
 
     const record = await latestRecovery(owner)
     expect(record.workspaceId).toBe('workspace:canonical-id')
-    expect((await ctx.patentWorkflow.approve(owner, 'case-stable')).state).toBe('executing')
+    expect((await ctx.patentWorkflow.approve(owner, 'case-stable', {
+      expectedGeneration: parked.recovery!.generation,
+    })).state).toBe('executing')
     expect((await latestRecovery(owner)).matterKey).toBe(record.matterKey)
   })
 
@@ -331,7 +418,7 @@ describe('persisted plantask recovery', () => {
     await domain.close()
     const before = (await recoveryEvents(owner)).length
 
-    await expect(ctx.patentWorkflow.approve(owner, 'case-ahead')).rejects.toMatchObject({
+    await expect(ctx.patentWorkflow.approve(owner, 'case-ahead', { expectedGeneration: current.generation })).rejects.toMatchObject({
       code: 'PLANTASK_RECOVERY_CONFLICT',
     })
     expect((await recoveryEvents(owner)).length).toBe(before)
@@ -345,7 +432,7 @@ describe('persisted plantask recovery', () => {
     const current = await latestRecovery(owner)
     owner.session.append('patent/plantask-recovery', { ...current, unexpected: true } as never)
 
-    await expect(ctx.patentWorkflow.approve(owner, 'case-corrupt')).rejects.toMatchObject({
+    await expect(ctx.patentWorkflow.approve(owner, 'case-corrupt', { expectedGeneration: current.generation })).rejects.toMatchObject({
       code: 'PLANTASK_RECOVERY_CORRUPT',
     })
   })
@@ -364,17 +451,17 @@ describe('persisted plantask recovery', () => {
     const owner = agent('owner-race')
     const first = await boot(root)
     const second = await boot(root)
-    await first.patentWorkflow.runPlantask(owner, 'case-race', ['步骤A'], { autoApprove: false })
+    const parked = await first.patentWorkflow.runPlantask(owner, 'case-race', ['步骤A'], { autoApprove: false })
 
     const outcomes = await Promise.allSettled([
-      first.patentWorkflow.approve(owner, 'case-race'),
-      second.patentWorkflow.approve(owner, 'case-race'),
+      first.patentWorkflow.approve(owner, 'case-race', { expectedGeneration: parked.recovery!.generation }),
+      second.patentWorkflow.approve(owner, 'case-race', { expectedGeneration: parked.recovery!.generation }),
     ])
     expect(outcomes.filter(outcome => outcome.status === 'fulfilled')).toHaveLength(1)
     const rejected = outcomes.find(outcome => outcome.status === 'rejected')
     expect(rejected?.status).toBe('rejected')
     if (rejected?.status === 'rejected') {
-      expect(rejected.reason).toMatchObject({ code: 'PLANTASK_RECOVERY_NOT_FOUND' })
+      expect(rejected.reason).toMatchObject({ code: 'PLANTASK_RECOVERY_CONFLICT' })
     }
     expect((await recoveryEvents(owner)).filter(record => record.state === 'executing')).toHaveLength(1)
   })
@@ -388,7 +475,7 @@ describe('persisted plantask recovery', () => {
       state: 'awaiting_approval',
       tasks: [{ id: 'task-1', description: '旧步骤', hash: 'abc', status: 'pending' }],
     })
-    await expect(ctx.patentWorkflow.approve(owner, 'legacy-case')).rejects.toMatchObject({
+    await expect(ctx.patentWorkflow.approve(owner, 'legacy-case', { expectedGeneration: 1 })).rejects.toMatchObject({
       code: 'PLANTASK_RECOVERY_NOT_FOUND',
     })
     expect(await recoveryEvents(owner)).toEqual([])
@@ -431,7 +518,7 @@ describe('persisted plantask recovery', () => {
       operation: { kind: 'approval-request', status: 'started' },
     })
 
-    const manual = await ctx.patentWorkflow.approve(owner, 'case-unknown')
+    const manual = await ctx.patentWorkflow.approve(owner, 'case-unknown', { expectedGeneration: 1 })
     expect(manual).toMatchObject({ state: 'executing', recovery: { recoveredOutcomeUnknown: true } })
     answer.resolve('rejected')
     await expect(running).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_CONFLICT' })

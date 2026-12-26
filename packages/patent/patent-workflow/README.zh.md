@@ -47,9 +47,9 @@ kind: "package-reference"
 
 驱动 plantask 计划经过 planning → awaiting_approval → executing。awaiting_approval 门经 `ctx.get('approval')` 解决；无审批服务时计划 fail-closed（replanning）而非自动放行。`options.autoApprove: false` 让计划停在 awaiting_approval 等待带外决策。空计划步骤在取审批前被拒绝，案卷不会在无任务时挂起。挂起计划向所有者会话写入不可忽略、带 schema 版本的 `patent/plantask-recovery` 事件，并以规范化工作区和案卷为键把最新记录索引到 `patent_workflow_recovery` 存储域。宿主有稳定工作区身份时可传 `options.workspaceId`；省略时从会话 cwd 推导。后续决定从所有者会话日志找到已保存身份。`patent/plantask` 只保留为兼容观察事件，不再是恢复权威。该路径要求 `ctx.storageDomain`；会话日志 durability 失败会在更新索引前拒绝。
 
-### approve(agent, caseId) / reject(agent, caseId, feedback?)
+### approve(agent, caseId, decision) / reject(agent, caseId, decision)
 
-针对停在 awaiting_approval 的 plantask 的异步决策入口：`approve` 续接至 executing，`reject` 带反馈回退至 replanning，已达持久化轮次上限时直接收在 finished。调用必须给出所有者会话；没有挂起计划、由其他会话调用，或日志与可重建索引出现更新的 generation 冲突时抛 `PlantaskRecoveryError`。两条路径都追加完整恢复快照、刷写所有者会话，再更新索引；索引过期或缺失时从会话日志重建。
+针对停在 awaiting_approval 的 plantask 的异步决策入口：`approve` 续接至 executing，`reject` 带可选 `decision.feedback` 回退至 replanning，已达持久化轮次上限时直接收在 finished。`decision.expectedGeneration` 必须等于调用者审阅时的挂起 generation；当同一所有者会话在多个工作区记录了相同 caseId 时，必须用可选的 `decision.workspaceId` 指定规范化工作区，否则以 `PLANTASK_RECOVERY_CONFLICT` 拒绝猜测。调用必须给出所有者会话；没有挂起计划、由其他会话调用、generation 已陈旧，或日志与可重建索引冲突时抛 `PlantaskRecoveryError`。两条路径都追加完整恢复快照、刷写所有者会话，再更新索引；索引过期或缺失时从会话日志重建。
 
 ### loggedPatentModel(port, agent, context)
 
@@ -66,7 +66,7 @@ kind: "package-reference"
 
 `runWorkflow` 新增只读回调 `options.onStageOutput(stageId, state)`，在阶段输出合并进共享 state 后调用。回调抛错写入结果的 `warnings`，不改变阶段成败或完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。没有 `caseId` 的运行不写制品。
 
-服务挂载 `ctx.storageDomain` 时，`runWorkflow` 还会在每个非审批门阶段尝试执行前，把操作写入 `patent_workflow_operations` 域。每条记录携带稳定 operation id、输入摘要与计划动作；完成记录保存输出和顶层状态变化，使恢复时可以不再次调用外部适配器。只有已开始或失败记录而没有完成记录时，运行以未完成状态停在 `outcomeUnknown` 并返回阶段和 operation id。调用者在核对外部效果后，必须把该基础 id 传入 `retryUnknownOperations` 续跑，否则恢复会继续停在该操作。`callLLM`、`search`、`PatentModelRequest` 以及可选的 executor 第五参数会在适配器支持时收到稳定的基础 operation id 作为幂等键；具体尝试仍以带后缀的 operation id 记账。库直接调用 `runWorkflow` 时，只有显式提供 `options.operationJournal` 才启用相同行为。
+服务挂载 `ctx.storageDomain` 时，`runWorkflow` 还会在每个非审批门阶段尝试执行前，把操作写入 `patent_workflow_operations` 域。新的记账运行未传 `runId` 时会生成独立的内部 operation run 身份；续跑继承 `recovery.operationRunId`，因此同一 manifest 的两次独立运行不会互相回放旧回执。执行器在回放完成回执或显式重试未知尝试前会核对计划动作与输入摘要，拒绝阶段输入不匹配的记录。每条记录携带稳定 operation id、输入摘要与计划动作；完成记录保存输出和顶层状态变化，使恢复时可以不再次调用外部适配器。已开始或失败记录没有完成记录、完成记录缺少状态变化，或回执写入失败时，运行都以未完成状态停在 `outcomeUnknown` 并返回阶段和 operation id，不会把存储失败当成适配器失败而自动重试。并行阶段使用共享状态的隔离副本执行，只按清单顺序合并各自改动的顶层键，因此每条回执只包含本阶段变化。调用者在核对外部效果后，必须把未知操作的基础 id 传入 `retryUnknownOperations` 续跑，否则恢复会继续停在未知操作。`callLLM`、`search`、`PatentModelRequest` 以及可选的 executor 第五参数会在适配器支持时收到稳定的基础 operation id 作为幂等键；具体尝试仍以带后缀的 operation id 记账。库直接调用 `runWorkflow` 时，只有显式提供 `options.operationJournal` 才启用相同行为。
 
 完成的 `oa_response` 运行把本轮权项写回 `oa_previous_claims`、把权项策略写回 `oa_previous_claim_strategy`，下一轮答复可按 digest 引用。收口写入优先取 `claims_draft`，答复链没有独立权项阶段时回退到 `claims`（本轮在案权项）；策略依次回退 `claim_strategy`、`claim_strategy_report`、已注入的 `previous_claim_strategy`。答复正文修改了权项的调用方应把修改后的权项作为 `claims` 传入，因为正文没有可直接复制的结构化权项输出。在审批门暂停的运行两者都不写。
 

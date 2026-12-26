@@ -53,6 +53,8 @@ import type {
   PatentApprovalOutcome,
   PatentApprovalSeam,
   PatentWorkflowRunEvent,
+  PlantaskApprovalDecision,
+  PlantaskRejectionDecision,
   PlantaskRunOptions,
   PlantaskRunResult,
 } from './types.ts'
@@ -367,10 +369,11 @@ export class PatentWorkflow extends Service {
    * Session that recorded the recovery event may approve it.
    * @param agent - the owner Session's agent.
    * @param caseId - matter identity recorded in the recovery event.
+   * @param decision - expected generation and optional canonical workspace identity.
    * @returns the final plantask state, tasks, and approval outcome.
    */
-  async approve(agent: PatentAgent, caseId: string): Promise<PlantaskRunResult> {
-    return await this.decideFromOwner(agent, caseId, 'allowed-once')
+  async approve(agent: PatentAgent, caseId: string, decision: PlantaskApprovalDecision): Promise<PlantaskRunResult> {
+    return await this.decideFromOwner(agent, caseId, 'allowed-once', decision)
   }
 
   /**
@@ -378,22 +381,33 @@ export class PatentWorkflow extends Service {
    * replanning unless the recorded round cap is already exhausted.
    * @param agent - the owner Session's agent.
    * @param caseId - matter identity recorded in the recovery event.
-   * @param feedback - optional rejection feedback driving the replanning transition.
+   * @param decision - expected generation, optional workspace identity, and rejection feedback.
    * @returns the final plantask state, tasks, and approval outcome.
    */
-  async reject(agent: PatentAgent, caseId: string, feedback?: string): Promise<PlantaskRunResult> {
-    return await this.decideFromOwner(agent, caseId, 'rejected', feedback)
+  async reject(agent: PatentAgent, caseId: string, decision: PlantaskRejectionDecision): Promise<PlantaskRunResult> {
+    return await this.decideFromOwner(agent, caseId, 'rejected', decision, decision.feedback)
   }
 
   private async decideFromOwner(
     agent: PatentAgent,
     caseId: string,
     outcome: PatentApprovalOutcome,
+    decision: PlantaskApprovalDecision,
     feedback?: string,
   ): Promise<PlantaskRunResult> {
-    const matterKey = await this.matterKeyForDecision(agent, caseId)
+    if (!Number.isSafeInteger(decision.expectedGeneration) || decision.expectedGeneration < 1) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_INVALID',
+        'patentWorkflow: decision.expectedGeneration must be a positive safe integer',
+      )
+    }
+    const workspaceId = decision.workspaceId?.trim()
+    if (workspaceId !== undefined && workspaceId.length === 0) {
+      throw new PlantaskRecoveryError('PLANTASK_RECOVERY_INVALID', 'patentWorkflow: decision.workspaceId must not be empty')
+    }
+    const matterKey = await this.matterKeyForDecision(agent, caseId, workspaceId)
     return await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(table =>
-      this.decideUnderLock(agent, matterKey, caseId, outcome, feedback, undefined, true, table))))
+      this.decideUnderLock(agent, matterKey, caseId, outcome, feedback, decision.expectedGeneration, true, table))))
   }
 
   private async decideUnderLock(
@@ -653,13 +667,20 @@ export class PatentWorkflow extends Service {
     return (await this.recoveryRecordsForSession(session)).get(matterKey)
   }
 
-  private async matterKeyForDecision(agent: PatentAgent, caseId: string): Promise<string> {
-    let ownerRecord: PlantaskRecoveryRecord | undefined
+  private async matterKeyForDecision(agent: PatentAgent, caseId: string, workspaceId?: string): Promise<string> {
+    if (workspaceId !== undefined) return plantaskMatterKey(workspaceId, caseId)
+    const ownerRecords: PlantaskRecoveryRecord[] = []
     for (const record of (await this.recoveryRecordsForSession(agent.session)).values()) {
       if (record.matterId !== caseId || record.sessionId !== agent.session.id) continue
-      if (ownerRecord === undefined || record.generation > ownerRecord.generation) ownerRecord = record
+      ownerRecords.push(record)
     }
-    return ownerRecord?.matterKey ?? plantaskMatterKey(plantaskWorkspaceId(agent.session), caseId)
+    if (ownerRecords.length > 1) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_CONFLICT',
+        `patentWorkflow: caseId "${caseId}" exists in multiple workspaces (${ownerRecords.map(record => JSON.stringify(record.workspaceId)).join(', ')}); pass decision.workspaceId`,
+      )
+    }
+    return ownerRecords[0]?.matterKey ?? plantaskMatterKey(plantaskWorkspaceId(agent.session), caseId)
   }
 
   private async recoveryRecordsForSession(session: Session): Promise<Map<string, PlantaskRecoveryRecord>> {

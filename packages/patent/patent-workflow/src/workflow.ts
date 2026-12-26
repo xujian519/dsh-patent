@@ -12,6 +12,7 @@
  * - 审批门等 handler 抛 InterruptStageError 时，runWorkflow 暂停并返回 interrupted。
  */
 
+import { randomUUID } from 'node:crypto'
 import {
   WorkflowError,
   buildWorkflowEvidenceLedger,
@@ -118,7 +119,9 @@ export async function runWorkflow(
   const materials = resumed === undefined
     ? currentMaterials
     : recordedMaterials
-  const operationRunId = resumed?.operationRunId ?? options.runId ?? manifest.id
+  const operationRunId = resumed?.operationRunId
+    ?? options.runId
+    ?? (options.operationJournal === undefined ? manifest.id : `workflow-${randomUUID()}`)
   const run: StageRun = {
     manifest,
     options,
@@ -509,9 +512,13 @@ async function runParallelGroup(
     if (groupStage === undefined) break
     run.options.onStage?.(groupStage.id, startIndex + gi, run.manifest.stages.length)
   }
-  const outcomes = await Promise.all(group.map((stage) => {
+  const baseState = structuredClone(run.state)
+  const isolatedStates: Array<PipelineState | undefined> = []
+  const outcomes = await Promise.all(group.map((stage, index) => {
     const operationBaseId = stageOperationBaseId(run, stage)
-    return runStageOnce(stage, run.state, {
+    const isolatedState = structuredClone(baseState)
+    isolatedStates[index] = isolatedState
+    return runStageOnce(stage, isolatedState, {
       ...run.stageOptions,
       isolateMainKey: true,
       ...(operationBaseId === undefined ? {} : { operationBaseId }),
@@ -534,9 +541,28 @@ async function runParallelGroup(
       run.resumeIndex = startIndex + gi
       return outcome.interrupted
     }
+    const isolatedState = isolatedStates[gi]
+    if (isolatedState !== undefined) mergeIsolatedState(run.state, baseState, isolatedState)
     pushStageResult(run, groupStage, outcome)
   }
   return undefined
+}
+
+/** Test two state values by the same deterministic JSON representation used by operation receipts. */
+function comparableStateValue(value: unknown): string {
+  return JSON.stringify([value])
+}
+
+/** Merge only the keys changed by one isolated parallel stage back into the shared state. */
+function mergeIsolatedState(target: PipelineState, before: PipelineState, after: PipelineState): void {
+  for (const key of Object.keys(before)) {
+    if (!Object.hasOwn(after, key)) Reflect.deleteProperty(target, key)
+  }
+  for (const [key, value] of Object.entries(after)) {
+    if (!Object.hasOwn(before, key) || comparableStateValue(before[key]) !== comparableStateValue(value)) {
+      target[key] = structuredClone(value)
+    }
+  }
 }
 
 /**

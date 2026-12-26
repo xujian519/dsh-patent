@@ -29,14 +29,22 @@ export function apply(ctx) {
           autoApprove: false,
           workspaceId,
         })
-        const approved = await ctx.patentWorkflow.approve(agent, 'snapshot-approve')
+        const approved = await ctx.patentWorkflow.approve(agent, 'snapshot-approve', {
+          expectedGeneration: parked.recovery.generation,
+        })
         return { text: `parked=${parked.state} approved=${approved.state}` }
       }
       if (mode === 'round-cap') {
-        await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤C'], { autoApprove: false, workspaceId })
-        const replanned = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', '补证')
-        await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤D'], { autoApprove: false, workspaceId })
-        const capped = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', '仍不足')
+        const first = await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤C'], { autoApprove: false, workspaceId })
+        const replanned = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', {
+          expectedGeneration: first.recovery.generation,
+          feedback: '补证',
+        })
+        const second = await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤D'], { autoApprove: false, workspaceId })
+        const capped = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', {
+          expectedGeneration: second.recovery.generation,
+          feedback: '仍不足',
+        })
         return { text: `replanned=${replanned.state} capped=${capped.state} cap_exhausted=${String(capped.roundCapExhausted === true)}` }
       }
       if (mode === 'owner-mismatch') {
@@ -46,7 +54,9 @@ export function apply(ctx) {
           session: createDetachedSessionSync(sessionId, undefined, buildSessionHeader(sessionId, { cwd: workspaceId })),
         }
         try {
-          await ctx.patentWorkflow.approve(intruder, 'snapshot-owner')
+          await ctx.patentWorkflow.approve(intruder, 'snapshot-owner', {
+            expectedGeneration: parked.recovery.generation,
+          })
           return { text: `parked=${parked.state} owner_rejected=false` }
         } catch (error) {
           return { text: `parked=${parked.state} owner_rejected=true code=${error?.code ?? 'UNKNOWN'}` }
@@ -65,21 +75,9 @@ export function apply(ctx) {
       }
 
       const journal = {
-        async lookup(baseOperationId) {
-          return {
-            operationId: `${baseOperationId}:a0`,
-            baseOperationId,
-            runId: 'snapshot-unknown',
-            manifestId: 'snapshot_unknown_v1',
-            stageId: 'external',
-            attempt: 0,
-            inputDigest: 'digest',
-            plannedAction: 'executor',
-            status: 'started',
-          }
-        },
+        async lookup() {},
         async begin() {},
-        async complete() {},
+        async complete() { throw new Error('snapshot simulated receipt write failure') },
       }
       const unknown = await ctx.patentWorkflow.runWorkflow({
         id: 'snapshot_unknown_v1',
@@ -99,11 +97,19 @@ export function apply(ctx) {
         autoApprove: false,
         workspaceId,
       })
-      const approved = await ctx.patentWorkflow.approve(agent, 'snapshot-approve')
-      await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤C'], { autoApprove: false, workspaceId })
-      const replanned = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', '补证')
-      await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤D'], { autoApprove: false, workspaceId })
-      const capped = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', '仍不足')
+      const approved = await ctx.patentWorkflow.approve(agent, 'snapshot-approve', {
+        expectedGeneration: parked.recovery.generation,
+      })
+      const first = await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤C'], { autoApprove: false, workspaceId })
+      const replanned = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', {
+        expectedGeneration: first.recovery.generation,
+        feedback: '补证',
+      })
+      const second = await ctx.patentWorkflow.runPlantask(agent, 'snapshot-cap', ['步骤D'], { autoApprove: false, workspaceId })
+      const capped = await ctx.patentWorkflow.reject(agent, 'snapshot-cap', {
+        expectedGeneration: second.recovery.generation,
+        feedback: '仍不足',
+      })
 
       return {
         text: `parked=${parked.state} approved=${approved.state} replanned=${replanned.state} capped=${capped.state} cap_exhausted=${String(capped.roundCapExhausted === true)} outcome_unknown=${String(unknown.outcomeUnknown !== undefined)}`,

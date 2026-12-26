@@ -1052,19 +1052,20 @@ async runPlantask( agent: PatentAgent, caseId: string, planSteps: string[], opti
  * Session that recorded the recovery event may approve it.
  * @param agent - the owner Session's agent.
  * @param caseId - matter identity recorded in the recovery event.
+ * @param decision - expected generation and optional canonical workspace identity.
  * @returns the final plantask state, tasks, and approval outcome.
  */
-async approve(agent: PatentAgent, caseId: string): Promise<PlantaskRunResult>
+async approve(agent: PatentAgent, caseId: string, decision: PlantaskApprovalDecision): Promise<PlantaskRunResult>
 
 /**
  * Reject a durable plantask owned by the supplied Session and roll back to
  * replanning unless the recorded round cap is already exhausted.
  * @param agent - the owner Session's agent.
  * @param caseId - matter identity recorded in the recovery event.
- * @param feedback - optional rejection feedback driving the replanning transition.
+ * @param decision - expected generation, optional workspace identity, and rejection feedback.
  * @returns the final plantask state, tasks, and approval outcome.
  */
-async reject(agent: PatentAgent, caseId: string, feedback?: string): Promise<PlantaskRunResult>
+async reject(agent: PatentAgent, caseId: string, decision: PlantaskRejectionDecision): Promise<PlantaskRunResult>
 ```
 
 Source: [`packages/patent/patent-workflow/src/index.ts`](../../packages/patent/patent-workflow/src/index.ts)

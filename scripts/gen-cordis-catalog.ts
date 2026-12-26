@@ -1680,6 +1680,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   CniprChannelOverrides: 'service-local CNIPR channel overrides are owned by packages/patent/patent-data/src/types.ts',
   StageProvider: 'patent workflow search-stage contract is owned by packages/patent/patent-core/src/types.ts',
   PatentAgent: 'patent workflow agent face is owned by packages/patent/patent-workflow/src/types.ts',
+  PlantaskApprovalDecision: 'patent workflow plantask approval decision is owned by packages/patent/patent-workflow/src/types.ts',
+  PlantaskRejectionDecision: 'patent workflow plantask rejection decision is owned by packages/patent/patent-workflow/src/types.ts',
   PlantaskRunOptions: 'patent workflow plantask-run options are owned by packages/patent/patent-workflow/src/types.ts',
   PlantaskRunResult: 'patent workflow plantask-run result is owned by packages/patent/patent-workflow/src/types.ts',
   StageExecutor: 'patent workflow stage executor contract is owned by packages/patent/patent-core/src/workflow/types.ts',

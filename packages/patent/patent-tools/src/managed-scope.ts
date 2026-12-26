@@ -107,6 +107,27 @@ export async function resolveManagedToolAccess(
   if (patentCase === undefined) {
     throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法执行受管工具调用')
   }
+  let resolvedProjectId: ProjectId | null = null
+  if (input.projectId !== undefined) {
+    if (!/^project_[0-9a-f]{32}$/u.test(input.projectId)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '受管调用的项目 ID 格式不合法')
+    }
+    const requested = brandString<ProjectId>(input.projectId)
+    const projection = await patentCase.readCaseProjection(prepared.workspaceRoot, prepared.operation.matterId, {
+      capabilities: [...APPLICATION_CASE_CAPABILITIES],
+    })
+    const known = projection.resources.some(resource =>
+      resource.scope === 'project' && String(resource.projectId) === String(requested))
+      || projection.records.some(state =>
+        state.status === 'valid'
+        && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE
+        && typeof state.record.body.projectId === 'string'
+        && state.record.body.projectId === String(requested))
+    if (!known) {
+      throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在项目 ${String(requested)}`)
+    }
+    resolvedProjectId = requested
+  }
   const scope = await createCaseToolScope(patentCase, {
     operation: prepared.operation,
     workspaceRoot: prepared.workspaceRoot,
@@ -130,27 +151,7 @@ export async function resolveManagedToolAccess(
     })
   }
   await ensureCurrent()
-  let resolvedProjectId = scope.projectId
-  if (input.projectId !== undefined) {
-    if (!/^project_[0-9a-f]{32}$/u.test(input.projectId)) {
-      throw new PatentCaseProtocolError('RECORD_INVALID', '受管调用的项目 ID 格式不合法')
-    }
-    const requested = brandString<ProjectId>(input.projectId)
-    const projection = await patentCase.readCaseProjection(prepared.workspaceRoot, prepared.operation.matterId, {
-      capabilities: [...APPLICATION_CASE_CAPABILITIES],
-    })
-    const known = projection.resources.some(resource =>
-      resource.scope === 'project' && String(resource.projectId) === String(requested))
-      || projection.records.some(state =>
-        state.status === 'valid'
-        && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE
-        && typeof state.record.body.projectId === 'string'
-        && state.record.body.projectId === String(requested))
-    if (!known) {
-      throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在项目 ${String(requested)}`)
-    }
-    resolvedProjectId = requested
-  }
+  const effectiveProjectId = resolvedProjectId ?? scope.projectId
   const artifacts: ScopedArtifactStore = {
     async putArtifact(write) {
       await ensureCurrent()
@@ -172,7 +173,7 @@ export async function resolveManagedToolAccess(
   const guarded: CaseToolScope = {
     context: scope.context,
     matterId: scope.matterId,
-    projectId: resolvedProjectId,
+    projectId: effectiveProjectId,
     workspaceRoot: scope.workspaceRoot,
     baseRevisions: scope.baseRevisions,
     restrictionGeneration: scope.restrictionGeneration,

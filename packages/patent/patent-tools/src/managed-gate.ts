@@ -265,7 +265,7 @@ function filingDraftBindingBlockers(
   const index = commitIndexOf(projection)
   const filingCommit = index.byRevision.get(revisionKey(String(base.resourceId), String(base.revisionId)))
   for (const key of DRAFT_ROLE_KEYS) {
-    const returned = latest.record.returnedDrafts[key]
+    const returned = latest.record.returnedDrafts[key] ?? latest.record.baseDrafts[key]
     const current = drafts[key]
     if (returned === undefined) continue
     if (String(current.resourceId) === String(returned.resourceId)

@@ -738,7 +738,12 @@ describe('managed tool scope host wiring', () => {
       expect(unknownProject.isError).toBe(true)
       expect(JSON.stringify(unknownProject)).toContain('不存在项目')
       expect(observed).toBeUndefined()
+      payload = { request: { probe: 'retry-after-invalid-project' } }
+      const retry = await callTool(ctx, agent, 'managed_filing_probe', 'managed-filing-unknown-project', signal)
+      expect(retry.isError, JSON.stringify(retry)).toBe(false)
+      expect(observed).toMatchObject({ action: 'filing.review', projectId: null })
 
+      observed = undefined
       payload = { request: { probe: 'legacy' } }
       const legacy = await callTool(ctx, undefined, 'managed_filing_probe', 'managed-filing-legacy', signal)
       expect(legacy.isError).toBe(false)

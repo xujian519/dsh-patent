@@ -4,6 +4,7 @@ import {
   parseYamlMapping,
   readArticleEntries,
   readEntryTopics,
+  sortArticleEntries,
   type RecordedSource,
 } from '../src/index.ts'
 import { fail } from './fixture.ts'
@@ -123,6 +124,58 @@ describe('the transcription record of an entry', () => {
       .toThrow(/第1条 的 text 已转录，但 sourceDoc 与 verifiedOn 必须同时记录/)
     expect(() => { checkRecordedSource(null, { sourceDoc: 'a', verifiedOn: null }, fail, '第1条') })
       .toThrow(/第1条 尚未转录 text，不能单独记录 sourceDoc 或 verifiedOn/)
+  })
+})
+
+describe('reading correction article amendments', () => {
+  it('keeps the amendment field and offers it beside the base article', () => {
+    const entries = readArticleEntries([
+      article({ article: 133 }),
+      article({ article: 133, amendment: 1 }),
+      article({ article: 133, amendment: 2 }),
+    ], fail)
+    expect(entries.map(entry => [entry.article, entry.amendment])).toEqual([
+      [133, undefined],
+      [133, 1],
+      [133, 2],
+    ])
+    expect(entries[0]).not.toHaveProperty('amendment')
+  })
+
+  it.each([
+    ['a zero amendment', 0],
+    ['a fractional amendment', 2.5],
+    ['a textual amendment', '一'],
+  ])('rejects %s', (_case, amendment) => {
+    expect(() => readArticleEntries([article({ article: 133, amendment })], fail))
+      .toThrow(/字段 amendment 必须是正整数/)
+  })
+
+  it('rejects a duplicate composite key but not a base article beside its amendment', () => {
+    expect(() => readArticleEntries([
+      article({ article: 133, amendment: 1 }),
+      article({ article: 133, amendment: 1 }),
+    ], fail)).toThrow(/重复/)
+    expect(() => readArticleEntries([article({ article: 133 }), article({ article: 133, amendment: 1 })], fail))
+      .not.toThrow()
+  })
+})
+
+describe('sorting article entries', () => {
+  it('orders by article number and then correction-article ordinal', () => {
+    const entries = [
+      { article: 134 },
+      { article: 133, amendment: 2 },
+      { article: 133, amendment: 1 },
+      { article: 133 },
+    ]
+    expect(sortArticleEntries(entries)).toEqual([
+      { article: 133 },
+      { article: 133, amendment: 1 },
+      { article: 133, amendment: 2 },
+      { article: 134 },
+    ])
+    expect(entries[0]).toEqual({ article: 134 })
   })
 })
 

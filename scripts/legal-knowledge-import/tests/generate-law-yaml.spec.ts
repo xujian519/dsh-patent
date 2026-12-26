@@ -51,6 +51,20 @@ describe('generateYamlIndex', () => {
     const parsed = parseLawMarkdown(LAW, '/tmp/测试法(2020-01-01).md')
     expect(() => generateYamlIndex(parsed, { transcribe: true })).toThrow()
   })
+
+  it('writes correction articles as separate entries with their amendment number', () => {
+    const withCorrection = `${LAW}第一百三十三条之一 条文之一。
+
+第一百三十三条之二 条文之二。
+`
+    const parsed = parseLawMarkdown(withCorrection, '/tmp/测试法(2020-01-01).md')
+    const yaml = generateYamlIndex(parsed, { transcribe: true, verifiedOn: '2026-10-26' })
+    expect(yaml).toContain('  - article: 133')
+    expect(yaml).toContain('    amendment: 1')
+    expect(yaml).toContain('    amendment: 2')
+    expect(yaml).toContain('条文之一。')
+    expect(yaml).toContain('条文之二。')
+  })
 })
 
 describe('batchGenerate', () => {

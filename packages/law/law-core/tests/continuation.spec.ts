@@ -61,4 +61,50 @@ describe('readArticleContinuations', () => {
     const text = '专利法第22条、第〇条'
     expect(readArticleContinuations(text, base(text), text.length)).toEqual([])
   })
+
+  it('续指支持千位条号与修正条后缀', () => {
+    const thousand = '民法典第一千二百五十九条、第一千二百六十条'
+    const baseThousand: ArticleCandidate<'民法典'> = {
+      start: 0,
+      end: thousand.indexOf('、'),
+      reference: { kind: 'law-article', law: '民法典', article: 1259, raw: '民法典第一千二百五十九条' },
+    }
+    const refs = readArticleContinuations(thousand, baseThousand, thousand.length)
+    expect(refs).toHaveLength(1)
+    expect(refs[0]?.reference).toMatchObject({ law: '民法典', article: 1260 })
+    expect(refs[0]?.reference.raw).toBe('第一千二百六十条')
+
+    const text = '刑法第133条之一、第133条之二'
+    const amendmentBase: ArticleCandidate<'刑法'> = {
+      start: 0,
+      end: text.indexOf('、'),
+      reference: { kind: 'law-article', law: '刑法', article: 133, amendment: 1, raw: '刑法第133条之一' },
+    }
+    const amendments = readArticleContinuations(text, amendmentBase, text.length)
+    expect(amendments).toHaveLength(1)
+    expect(amendments[0]?.reference).toMatchObject({ law: '刑法', article: 133, amendment: 2 })
+    expect(amendments[0]?.reference.raw).toBe('第133条之二')
+
+    const inherits = '刑法第133条之一、第2款'
+    const inheritBase: ArticleCandidate<'刑法'> = {
+      start: 0,
+      end: inherits.indexOf('、'),
+      reference: { kind: 'law-article', law: '刑法', article: 133, amendment: 1, raw: '刑法第133条之一' },
+    }
+    const narrowed = readArticleContinuations(inherits, inheritBase, inherits.length)
+    expect(narrowed[0]?.reference).toMatchObject({ law: '刑法', article: 133, amendment: 1, paragraph: 2 })
+  })
+
+  it('修正条后缀只允许出现在条且必须是合法数字', () => {
+    const badUnit = '专利法第22条、第2款之一'
+    expect(readArticleContinuations(badUnit, base(badUnit), badUnit.length)).toEqual([])
+
+    const badSuffix = '刑法第133条、第133条之十十'
+    const criminalBase: ArticleCandidate<'刑法'> = {
+      start: 0,
+      end: badSuffix.indexOf('、'),
+      reference: { kind: 'law-article', law: '刑法', article: 133, raw: '刑法第133条' },
+    }
+    expect(readArticleContinuations(badSuffix, criminalBase, badSuffix.length)).toEqual([])
+  })
 })

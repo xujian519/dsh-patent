@@ -36,6 +36,21 @@ describe('readStatuteArticleCandidate', () => {
       itemParen: '十十',
     }, '专利法')).toBeNull()
   })
+
+  it('解析修正条后缀，畸形后缀拒绝整条引用', () => {
+    expect(readStatuteArticleCandidate(matchOf('刑法第133条之一'), {
+      article: '133',
+      amendment: '一',
+    }, '刑法')?.reference).toMatchObject({ article: 133, amendment: 1 })
+    expect(readStatuteArticleCandidate(matchOf('刑法第133条之十十'), {
+      article: '133',
+      amendment: '十十',
+    }, '刑法')).toBeNull()
+    expect(readStatuteArticleCandidate(matchOf('刑法第133条之〇'), {
+      article: '133',
+      amendment: '〇',
+    }, '刑法')).toBeNull()
+  })
 })
 
 describe('scanUnrecognizedReferences', () => {

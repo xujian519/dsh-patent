@@ -290,6 +290,20 @@ describe('law_verify tool', () => {
     expect(value.unrecognized).toEqual([])
   })
 
+  it('parses thousand-place citations and does not fold a correction suffix into the base article', async () => {
+    const ctx = await host()
+    const thousand = await run(ctx, { text: '专利法第一千条。' })
+    expect(thousand.findings).toHaveLength(1)
+    expect(thousand.findings[0]).toMatchObject({ article: 1000, decision: 'out-of-range' })
+
+    const correction = await run(ctx, { text: '专利法第22条之一。' })
+    expect(correction.findings).toHaveLength(1)
+    expect(correction.findings[0]).toMatchObject({ article: 22, amendment: 1, decision: 'not-indexed' })
+    expect(correction.unrecognized).toEqual([])
+    const checked = await execute(ctx, { references: ['专利法第22条之一'] })
+    expect(JSON.stringify(checked.content)).toContain('第二十二条之一')
+  })
+
   it('renders the unresolved-fragment warning', async () => {
     const ctx = await host()
     const result = await execute(ctx, { text: '专利法第22条，另见第99条。' })

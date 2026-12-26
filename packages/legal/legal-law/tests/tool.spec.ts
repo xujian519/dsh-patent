@@ -105,6 +105,33 @@ describe('legal_law_verify tool', () => {
     expect(value.findings[0]!.article).toBe(143)
   }, HOST_TIMEOUT)
 
+  it('reports and verifies correction articles from the shipped criminal-law index', async () => {
+    const value = await run(await host(), {
+      text: '刑法第133条之一和刑法第133条之二',
+    })
+    expect(value.findings).toHaveLength(2)
+    expect(value.findings[0]).toMatchObject({ law: '刑法', article: 133, amendment: 1, decision: 'valid' })
+    expect(value.findings[1]).toMatchObject({ law: '刑法', article: 133, amendment: 2, decision: 'valid' })
+    expect(JSON.stringify(await host().then(ctx => execute(ctx, { references: ['刑法第133条之一'] })).then(result => result.content)))
+      .toContain('第一百三十三条之一')
+  }, HOST_TIMEOUT)
+
+  it('verifies thousand-place citations and keeps an unindexed correction article distinct from its base article', async () => {
+    const value = await run(await host(), { text: '《中华人民共和国民法典》第一千零一条；刑法第133条之三。' })
+    expect(value.findings).toHaveLength(2)
+    expect(value.findings[0]).toMatchObject({ law: '民法典', article: 1001, decision: 'valid' })
+    expect(value.findings[1]).toMatchObject({ law: '刑法', article: 133, amendment: 3, decision: 'not-indexed' })
+    expect(value.unrecognized).toEqual([])
+    const checked = await execute(await host(), { references: ['刑法第133条之三'] })
+    expect(JSON.stringify(checked.content)).toContain('第一百三十三条之三')
+  }, HOST_TIMEOUT)
+
+  it('does not treat a correction article as the base article when the law name is only known from the manifest', async () => {
+    const value = await run(await host(), { text: '刑法第133条之十十' })
+    expect(value.findings).toEqual([])
+    expect(value.unrecognized).toEqual(['第133条之十十'])
+  }, HOST_TIMEOUT)
+
   it('reports unverified for an indexed entry whose text is missing', async () => {
     const untranscribed = new Map<LegalLawName, LegalLawBaseline>([['民法典', {
       ...verifiedIndex.get('民法典')!,

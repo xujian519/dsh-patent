@@ -33,6 +33,22 @@ describe('parseCnNumber', () => {
   it('千位组合', () => {
     expect(parseCnNumber('一千二百三十四')).toBe(1234)
     expect(parseCnNumber('一千零一')).toBe(1001)
+    expect(parseCnNumber('一千二百六十')).toBe(1260)
+    expect(parseCnNumber('一千零一十')).toBe(1010)
+    expect(parseCnNumber('二千零二十')).toBe(2020)
+  })
+
+  it('零位置失败的畸形写法不会被读成另一个条号', () => {
+    expect(parseCnNumber('一百零十')).toBeNull()
+    expect(parseCnNumber('十零')).toBeNull()
+    expect(parseCnNumber('一百零')).toBeNull()
+    expect(parseCnNumber('一百零零五')).toBeNull()
+    expect(parseCnNumber('零十')).toBeNull()
+    expect(parseCnNumber('零五')).toBeNull()
+    expect(parseCnNumber('一百零一十')).toBeNull()
+    expect(parseCnNumber('一千零十')).toBeNull()
+    expect(parseCnNumber('一千一')).toBeNull()
+    expect(parseCnNumber('一百一')).toBeNull()
   })
 
   it('非法输入返回 null', () => {

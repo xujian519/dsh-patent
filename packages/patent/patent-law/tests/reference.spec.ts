@@ -271,6 +271,30 @@ describe('extractLawReferences', () => {
     expect(extractLawReferences('依据专利法第十二三条')).toHaveLength(0)
   })
 
+  it('parses thousand-place article numbers and keeps correction suffixes distinct', () => {
+    expect(parseLawReference('专利法第一千二百六十条')).toMatchObject({
+      law: '专利法',
+      article: 1260,
+      raw: '专利法第一千二百六十条',
+    })
+    expect(parseLawReference('专利法第22条之一')).toMatchObject({
+      law: '专利法',
+      article: 22,
+      amendment: 1,
+      raw: '专利法第22条之一',
+    })
+    expect(formatLawReference({
+      kind: 'law-article',
+      law: '专利法',
+      article: 22,
+      amendment: 1,
+      raw: '专利法第22条之一',
+    })).toBe('《专利法》第二十二条之一')
+    const malformed = '专利法第22条之十十'
+    expect(extractLawReferences(malformed)).toEqual([])
+    expect(scanUnrecognizedCitations(malformed, [])).toEqual(['第22条之十十'])
+  })
+
   it('rejects a citation whose paragraph or item numeral cannot be read', () => {
     for (const text of [
       '专利法第22条第十十款',

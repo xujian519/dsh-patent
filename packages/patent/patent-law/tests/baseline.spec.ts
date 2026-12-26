@@ -576,3 +576,46 @@ describe('index lookups', () => {
     expect(findSection(guide!, '第九部分第九章9.9')).toBeUndefined()
   })
 })
+
+describe('parseLawBaseline correction articles', () => {
+  it('sorts amendments by ordinal and finds them by composite key', () => {
+    const baseline = parseLawBaseline([
+      'law: 专利法',
+      'document: 中华人民共和国专利法',
+      'revision: null',
+      'maxArticle: 82',
+      'maxVerifiedOn: null',
+      'articles:',
+      '  - article: 22',
+      '    amendment: 2',
+      '    topics: [修正二]',
+      '    text: null',
+      '    sourceDoc: null',
+      '    verifiedOn: null',
+      '  - article: 22',
+      '    amendment: 1',
+      '    topics: [修正一]',
+      '    text: null',
+      '    sourceDoc: null',
+      '    verifiedOn: null',
+      '  - article: 22',
+      '    topics: [基础]',
+      '    text: null',
+      '    sourceDoc: null',
+      '    verifiedOn: null',
+      '  - article: 23',
+      '    topics: [下一条]',
+      '    text: null',
+      '    sourceDoc: null',
+      '    verifiedOn: null',
+    ].join('\n'), 'patent-law.yaml')
+    expect(baseline.articles.map(entry => [entry.article, entry.amendment])).toEqual([
+      [22, undefined],
+      [22, 1],
+      [22, 2],
+      [23, undefined],
+    ])
+    expect(findArticle(baseline, 22, 1)?.topics).toEqual(['修正一'])
+    expect(findArticle(baseline, 22)?.topics).toEqual(['基础'])
+  })
+})

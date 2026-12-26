@@ -43,6 +43,8 @@ export type Chapter = {
 export type Article = {
   /** Article number (1-based). */
   number: number
+  /** Correction-article ordinal (条之一/之二), when this is a correction article. */
+  amendment?: number
   /** Full article text, including all paragraphs (款). */
   text: string
   /** Chapter number this article belongs to; absent or undefined when not determinable. */
@@ -90,6 +92,7 @@ const CN_BASE: Record<string, number> = {
  */
 function cnToArabic(cn: string): number {
   if (cn === '') return 0
+  if (/^[0-9]+$/.test(cn)) return Number.parseInt(cn, 10)
   // A leading 零/〇 is a positional placeholder ("一百零一"), not a value.
   if (cn.startsWith('零') || cn.startsWith('〇')) return cnToArabic(cn.slice(1))
 
@@ -113,8 +116,8 @@ function cnToArabic(cn: string): number {
   return 0
 }
 
-/** Match `第N条` where N is Chinese numerals. */
-const ARTICLE_RE = /^第([一二三四五六七八九十百千万零]+)条\s/
+/** Match `第N条` or `第N条之M` where N/M are Chinese numerals or digits. */
+const ARTICLE_RE = /^第([一二三四五六七八九十百千万零〇0-9]+)条(?:之([一二三四五六七八九十百千万零〇0-9]+))?\s/
 
 /** Match `第N章` heading. */
 const CHAPTER_RE = /^##\s+第([一二三四五六七八九十百千万零]+)章\s+(.*)/
@@ -269,16 +272,19 @@ function parseBody(body: string): { chapters: Chapter[]; articles: Article[] } {
     const articleMatch = ARTICLE_RE.exec(line)
     if (articleMatch) {
       const num = cnToArabic(articleMatch[1] ?? '')
-      // Skip unrecognized Chinese numerals (num === 0)
-      if (num === 0) continue
+      const amendmentText = articleMatch[2]
+      const amendment = amendmentText === undefined ? undefined : cnToArabic(amendmentText)
+      // Skip unrecognized numerals (num === 0) or a malformed amendment ordinal
+      if (num === 0 || (amendmentText !== undefined && !(amendment && amendment > 0))) continue
 
       // Flush previous article
       if (currentArticle) articles.push(currentArticle)
-      // Article text starts after `第N条 `
+      // Article text starts after `第N条 ` or `第N条之M `
       const textStart = line.indexOf(articleMatch[0])
       const articleText = line.slice(textStart + articleMatch[0].length).trim()
       currentArticle = {
         number: num,
+        ...(amendment === undefined ? {} : { amendment }),
         text: articleText,
         chapter: currentChapter,
       }

@@ -26,6 +26,8 @@ export type LegalLawArticleReference = {
   law: LegalLawName
   /** Article number, as an integer. */
   article: number
+  /** Correction-article ordinal (条之一/之二), when the reference names one. */
+  amendment?: number
   /** Paragraph (款) number when the reference names one. */
   paragraph?: number
   /** Item (项) number when the reference names one. */

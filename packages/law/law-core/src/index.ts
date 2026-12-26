@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-law-core
  */
 
-export { parseCnNumber } from './cn-number.ts'
+export { ARTICLE_NUMBER_SOURCE, parseCnNumber } from './cn-number.ts'
 export {
   articleReferenceIdentity,
   compactCitation,

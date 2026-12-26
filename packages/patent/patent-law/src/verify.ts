@@ -240,7 +240,7 @@ function verifyArticle(
   const verdict = decideArticleCitation(
     reference,
     baseline,
-    findArticle(baseline, reference.article),
+    findArticle(baseline, reference.article, reference.amendment),
     options,
   )
   return finding(reference, verdict.decision, verdict.reason, verdict.entry)

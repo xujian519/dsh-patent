@@ -7,10 +7,10 @@
  * @module @deepseek-ai/dsh-law-core/continuation
  */
 
-import { parseCnNumber } from './cn-number.ts'
+import { ARTICLE_NUMBER_SOURCE, parseCnNumber } from './cn-number.ts'
 
 /** Number written in Chinese numerals or Arabic digits. */
-const NUMBER = '[〇零一二三四五六七八九十百0-9]{1,6}'
+const NUMBER = ARTICLE_NUMBER_SOURCE
 
 /**
  * One reference that follows another in the same sentence and inherits its
@@ -20,7 +20,7 @@ const NUMBER = '[〇零一二三四五六七八九十百0-9]{1,6}'
 export const ARTICLE_CONTINUATION_PATTERN = new RegExp(
   '\\s*[、，,和及与或]\\s*第\\s*'
   + `(?:[（(]\\s*(?<n1p>${NUMBER})\\s*[）)]|(?<n1>${NUMBER}))`
-  + '\\s*(?<u1>条|款|项)'
+  + `\\s*(?<u1>条|款|项)(?:\\s*之\\s*(?<amend1>${NUMBER}))?`
   + `(?:\\s*第\\s*(?:[（(]\\s*(?<n2p>${NUMBER})\\s*[）)]|(?<n2>${NUMBER}))\\s*(?<u2>款|项))?`
   + `(?:\\s*第\\s*(?:[（(]\\s*(?<n3p>${NUMBER})\\s*[）)]|(?<n3>${NUMBER}))\\s*项)?`,
   'y',
@@ -31,6 +31,7 @@ type ContinuationGroups = {
   n1: string
   n1p?: string
   u1: string
+  amend1?: string
   n2?: string
   n2p?: string
   u2?: string
@@ -43,6 +44,7 @@ export type ArticleReferenceLike<TLaw extends string = string> = {
   kind: 'law-article'
   law: TLaw
   article: number
+  amendment?: number
   paragraph?: number
   item?: number
   raw: string
@@ -56,21 +58,31 @@ export type ArticleCandidate<TLaw extends string = string> = {
 }
 
 /** One unit of a continuation reference: its kind and parsed number. */
-type ContinuationUnit = { unit: string; value: number }
+type ContinuationUnit = { unit: string; value: number; amendment?: number }
 
 /**
  * Parse one unit of a continuation reference.
  * @param value - the number text.
  * @param unit - 条, 款, or 项.
  * @param parenthesized - whether the number was written as 第（二）项.
+ * @param amendment - the 之 suffix numeral, when the unit is a correction article.
  * @returns the unit, or null when the number or the wrapping is invalid.
  */
-function readContinuationUnit(value: string, unit: string, parenthesized: boolean): ContinuationUnit | null {
+function readContinuationUnit(
+  value: string,
+  unit: string,
+  parenthesized: boolean,
+  amendment?: string,
+): ContinuationUnit | null {
   // A parenthesized number is an item (第（二）项), never a 条 or 款.
   if (parenthesized && unit !== '项') return null
+  if (amendment !== undefined && unit !== '条') return null
   const parsed = parseCnNumber(value)
   if (parsed === null || parsed < 1) return null
-  return { unit, value: parsed }
+  if (amendment === undefined) return { unit, value: parsed }
+  const parsedAmendment = parseCnNumber(amendment)
+  if (parsedAmendment === null || parsedAmendment < 1) return null
+  return { unit, value: parsed, amendment: parsedAmendment }
 }
 
 /**
@@ -116,6 +128,7 @@ export function readArticleContinuations<TLaw extends string>(
   // Each continuation inherits from the previous one, not from the base: in
   // 专利法第22条、第23条第2款、第3款 the last 款 belongs to 第23条.
   let article = reference.article
+  let amendment = reference.amendment
   let paragraph = reference.paragraph
   let item = reference.item
   while (cursor < gap.length) {
@@ -124,7 +137,7 @@ export function readArticleContinuations<TLaw extends string>(
     if (match === null) break
     const groups = match.groups as ContinuationGroups
     const units: ContinuationUnit[] = []
-    const first = readContinuationUnit(groups.n1p ?? groups.n1, groups.u1, groups.n1p !== undefined)
+    const first = readContinuationUnit(groups.n1p ?? groups.n1, groups.u1, groups.n1p !== undefined, groups.amend1)
     if (first === null) break
     units.push(first)
     if (groups.u2 !== undefined) {
@@ -148,9 +161,10 @@ export function readArticleContinuations<TLaw extends string>(
     // 条 → 款 → 项 is the only narrowing order; a 款 after an item, or a
     // repeated unit, is not a reference this parser can attribute.
     if (!narrowingUnits(units)) break
-    for (const { unit, value } of units) {
+    for (const { unit, value, amendment: amendmentValue } of units) {
       if (unit === '条') {
         article = value
+        amendment = amendmentValue
         paragraph = undefined
         item = undefined
       } else if (unit === '款') {
@@ -171,6 +185,7 @@ export function readArticleContinuations<TLaw extends string>(
         kind: 'law-article',
         law: reference.law,
         article,
+        ...(amendment === undefined ? {} : { amendment }),
         ...(paragraph === undefined ? {} : { paragraph }),
         ...(item === undefined ? {} : { item }),
         raw: gap.slice(startInGap, endInGap),

@@ -157,7 +157,7 @@ function verifyArticle(
   const verdict = decideArticleCitation(
     reference,
     baseline,
-    findLegalArticle(baseline, reference.article),
+    findLegalArticle(baseline, reference.article, reference.amendment),
     options,
   )
   return finding(reference, verdict.decision, verdict.reason, verdict.entry)

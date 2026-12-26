@@ -191,18 +191,22 @@ export function generateYamlIndex(parsed: ParsedLaw, options: GenerateIndexOptio
   // Use the latest amendment date as revision label, or the adopt date
   const revision = buildRevisionLabel(parsed)
 
-  // Deduplicate articles by number, keeping the first occurrence
-  const seenArticles = new Set<number>()
+  // Deduplicate articles by composite number, keeping the first occurrence
+  const seenArticles = new Set<string>()
   const uniqueArticles = []
   for (const article of parsed.articles) {
-    if (!seenArticles.has(article.number)) {
-      seenArticles.add(article.number)
+    const key = article.amendment === undefined
+      ? String(article.number)
+      : `${article.number}之${article.amendment}`
+    if (!seenArticles.has(key)) {
+      seenArticles.add(key)
       uniqueArticles.push(article)
     }
   }
 
   const articles = uniqueArticles.map(article => ({
     article: article.number,
+    ...(article.amendment === undefined ? {} : { amendment: article.amendment }),
     topics: extractTopicsFromText(article.text, parsed.shortName),
     text: transcribe && article.text.trim() !== '' ? article.text : null,
     sourceDoc,

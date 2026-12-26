@@ -12,7 +12,7 @@
  * @module @deepseek-ai/dsh-patent-law/citator
  */
 
-import { articleCitationFocus } from '@deepseek-ai/dsh-patent-core'
+import { articleCitationFocus, formatCitationNumber } from '@deepseek-ai/dsh-patent-core'
 import { findArticle } from './baseline.ts'
 import { lookUpGuidelineSection, resolveGuidelineView } from './guideline-view.ts'
 import { parseLawReference } from './reference.ts'
@@ -109,12 +109,17 @@ export function decideValidity(
  * When a lineage snapshot of this statute is provided, the article's status is
  * overridden from the lineage record and the revision history is reported.
  */
+function articleLabel(article: number, amendment?: number): string {
+  return `第 ${article} 条${amendment === undefined ? '' : `之${formatCitationNumber(amendment)}`}`
+}
+
 function decideArticleValidity(
   reference: Extract<LawReference, { kind: 'law-article' }>,
   baseline: LawBaseline,
   lineage?: LawLineageSnapshot,
 ): ValidityResult {
-  const entry = findArticle(baseline, reference.article)
+  const entry = findArticle(baseline, reference.article, reference.amendment)
+  const label = articleLabel(reference.article, reference.amendment)
   if (entry === undefined) {
     // A ceiling (verified or not) proves the article is out of range;
     // a verified ceiling gives a stronger reason.
@@ -123,19 +128,19 @@ function decideArticleValidity(
         return {
           reference,
           state: 'unverified',
-          reason: `《${baseline.law}》共 ${baseline.maxArticle} 条，第 ${reference.article} 条不存在`,
+          reason: `《${baseline.law}》共 ${baseline.maxArticle} 条，${label}不存在`,
         }
       }
       return {
         reference,
         state: 'unverified',
-        reason: `第 ${reference.article} 条超出索引声明的上限 ${baseline.maxArticle} 条，但该上限本身尚未核验`,
+        reason: `${label}超出索引声明的上限 ${baseline.maxArticle} 条，但该上限本身尚未核验`,
       }
     }
     return {
       reference,
       state: 'unverified',
-      reason: `《${baseline.law}》第 ${reference.article} 条不在索引中`,
+      reason: `《${baseline.law}》${label}不在索引中`,
     }
   }
   // A snapshot answers only for the statute it was recorded from: article
@@ -144,7 +149,7 @@ function decideArticleValidity(
   // Checked before the transcription gate so that a lineage record can override
   // the unverified state from missing transcription (e.g. a repealed article
   // that was never transcribed).
-  if (lineage !== undefined && lineage.law === reference.law) {
+  if (lineage !== undefined && lineage.law === reference.law && reference.amendment === undefined) {
     const articleLineage = queryArticleLineage(lineage, reference.article)
     // `unverified` 说的是沿革链里的历史版本不可考，不是现行条文不可核验：
     // 回落到 baseline 的转录判定，否则已转录并核验的条文（如第 71 条损害赔偿）
@@ -171,7 +176,7 @@ function decideArticleValidity(
     return {
       reference,
       state: 'unverified',
-      reason: `《${baseline.law}》第 ${reference.article} 条已索引，但条文尚未转录核验`,
+      reason: `《${baseline.law}》${label}已索引，但条文尚未转录核验`,
       entry,
     }
   }
@@ -181,7 +186,7 @@ function decideArticleValidity(
   return {
     reference,
     state: 'active',
-    reason: `《${baseline.law}》第 ${reference.article} 条现行有效（来源：${entry.sourceDoc}）`,
+    reason: `《${baseline.law}》${label}现行有效（来源：${entry.sourceDoc}）`,
     entry,
   }
 }
@@ -195,14 +200,15 @@ function decideArticleValidity(
  * @returns the reason, or null.
  */
 function narrowingGap(
-  reference: { paragraph?: number; item?: number },
-  entry: { article: number; paragraphs?: number[]; text: string | null },
+  reference: { amendment?: number; paragraph?: number; item?: number },
+  entry: { article: number; amendment?: number; paragraphs?: number[]; text: string | null },
   law: string,
 ): string | null {
   const gap = paragraphGap(reference, entry, law)
   if (gap !== null || entry.text === null || reference.item === undefined) return gap
   return articleCitationFocus({
     article: entry.article,
+    ...(entry.amendment === undefined ? {} : { amendment: entry.amendment }),
     ...(entry.paragraphs === undefined ? {} : { paragraphs: entry.paragraphs }),
     text: entry.text,
   }, reference).missingItem
@@ -210,12 +216,12 @@ function narrowingGap(
 
 function paragraphGap(
   reference: { paragraph?: number },
-  entry: { article: number; paragraphs?: number[] },
+  entry: { article: number; amendment?: number; paragraphs?: number[] },
   law: string,
 ): string | null {
   if (reference.paragraph === undefined || entry.paragraphs === undefined) return null
   if (entry.paragraphs.includes(reference.paragraph)) return null
-  return `《${law}》第 ${entry.article} 条索引载明共 ${String(entry.paragraphs.length)} 款，不含第 ${String(reference.paragraph)} 款`
+  return `《${law}》${articleLabel(entry.article, entry.amendment)}索引载明共 ${String(entry.paragraphs.length)} 款，不含第 ${String(reference.paragraph)} 款`
 }
 
 /**

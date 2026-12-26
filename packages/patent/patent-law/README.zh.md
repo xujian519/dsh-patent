@@ -80,10 +80,10 @@ law_verify 读取一段文本中的法条引用（或直接传入的引用），
 <a id="library-api"></a>
 ## 库 API
 
-- `parseLawReference(text)` / `extractLawReferences(text)` / `formatLawReference(reference)` —— 引用形式：`专利法第22条第3款`、`《专利法》第二十二条第三款`、`A22.3`、`细则第112条`、`审查指南第二部分第四章3.2.1.1`、`《专利代理管理办法》第八条`。中文与数字之间的空格、全角数字、外层引号与并列续引（`专利法第22条、第23条`、`第22条第2款、第3款`）都会归一；续引的 `raw` 只记该 token（`第23条`），因为承继的法律名并未写在那里。
+- `parseLawReference(text)` / `extractLawReferences(text)` / `formatLawReference(reference)` —— 引用形式：`专利法第22条第3款`、`《专利法》第二十二条第三款`、`A22.3`、`细则第112条`、`审查指南第二部分第四章3.2.1.1`、`《专利代理管理办法》第八条`。中文与数字之间的空格、全角数字、外层引号、修正条后缀（`第 N 条之 M` 读作带修正序号的基础条）与并列续引（`专利法第22条、第23条`、`第22条第2款、第3款`）都会归一；续引的 `raw` 只记该 token（`第23条`），因为承继的法律名并未写在那里。
 - `scanUnrecognizedCitations(text, references)` —— 解析器未能识别的、形如法条引用的片段；部分抽取因此可见，不会读成一次完整核验。
-- `parseCnNumber(text)` / `formatCnNumber(value)` —— 中文数字与阿拉伯数字互换（`一百一十二` ↔ `112`）。解析器接受 `〇` 与 `千`；畸形数字返回 null，而不是读成另一个数。
-- `loadLawBaselines(dir?)` / `parseLawBaseline(source, origin)` / `findArticle` / `findSection` —— 索引加载与校验，缺失即 fail-loud。
+- `parseCnNumber(text)` / `formatCnNumber(value)` —— 中文数字与阿拉伯数字互换（`一百一十二` ↔ `112`）。解析器接受 `〇` 与 `千`；畸形数字（如 `一百零十` 或 `十零`）返回 null，而不是读成另一个数。
+- `loadLawBaselines(dir?)` / `parseLawBaseline(source, origin)` / `findArticle` / `findSection` —— 索引加载与校验，缺失即 fail-loud；`findArticle` 接受可选的修正条序号，用于选择修正条条目。
 - `verifyCitation(reference, baselines, options)` / `verifyCitations(text, baselines, options)` —— 判定。
 - `queryValidity(query, baselines, lineage?)` / `decideValidity(reference, baselines, query, lineage?)` —— 四态有效性判定；沿革快照登记的是被引用的那部法律时，以沿革记录为准，覆盖索引按转录状态得出的结论。条号跨法重复，因此别部法律的快照被忽略，不会把同号条文的日期与状态借过来。
 - `loadLawLineageFile(path)` / `parseLawLineage(source, origin)` / `queryArticleLineage` / `queryArticleAtDate` / `queryDiffBetween` / `queryStatusSnapshot` —— 随包沿革快照及其时点查询。加载期拒绝未登记在修订目录里的历史修订、与目录不一致的生效日，以及目录或单条历史中违反日期升序的记录。

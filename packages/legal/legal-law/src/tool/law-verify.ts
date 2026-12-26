@@ -17,8 +17,9 @@ import {
   citationVerifyReport,
   citationVerifyToolOptions,
   countCitationDecisions,
+  formatArticleCitation,
 } from '@deepseek-ai/dsh-law-core'
-import { extractLegalLawReferences, formatLegalLawReference, parseLegalLawReference, scanUnrecognizedLegalCitations } from '../reference.ts'
+import { extractLegalLawReferences, parseLegalLawReference, scanUnrecognizedLegalCitations } from '../reference.ts'
 import { renderLegalCitationRows, resolveLegalCitationPolicy, verifyLegalCitation } from '../verify.ts'
 import type { LegalVerifyOptions } from '../verify.ts'
 import type {
@@ -64,6 +65,8 @@ export type LegalLawVerifyFinding = {
   law: string
   /** Article number. */
   article: number
+  /** Correction-article ordinal (条之一/之二), when the reference names one. */
+  amendment?: number
   /** Paragraph number, when the reference names one. */
   paragraph?: number
   /** Item number, when the reference names one. */
@@ -146,6 +149,7 @@ const FINDING_SCHEMA = citationFindingSchema({
   raw: { type: 'string', required: true },
   law: { type: 'string', required: true },
   article: { type: 'number', required: true },
+  amendment: { type: 'number' },
   paragraph: { type: 'number' },
   item: { type: 'number' },
   ...CITATION_FINDING_DECISION_PROPERTIES,
@@ -203,6 +207,7 @@ function toFinding(finding: LegalCitationFinding, policies: LegalCitationPolicyS
     raw: finding.raw,
     law: reference.law,
     article: reference.article,
+    ...(reference.amendment === undefined ? {} : { amendment: reference.amendment }),
     ...(reference.paragraph === undefined ? {} : { paragraph: reference.paragraph }),
     ...(reference.item === undefined ? {} : { item: reference.item }),
     decision: finding.decision,
@@ -218,14 +223,7 @@ function countDecisions(findings: LegalLawVerifyFinding[]): Record<LegalCitation
 
 /** Render one finding as the canonical reference the table shows. */
 function findingLabel(finding: LegalLawVerifyFinding): string {
-  return formatLegalLawReference({
-    kind: 'law-article',
-    law: finding.law,
-    article: finding.article,
-    ...(finding.paragraph === undefined ? {} : { paragraph: finding.paragraph }),
-    ...(finding.item === undefined ? {} : { item: finding.item }),
-    raw: finding.raw,
-  })
+  return formatArticleCitation(finding)
 }
 
 /** Render the tool report: the decision table plus what a block or a gap means. */

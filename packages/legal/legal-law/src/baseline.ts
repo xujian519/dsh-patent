@@ -21,6 +21,7 @@ import {
   IndexAssetError,
   parseYamlMapping,
   readArticleEntries,
+  sortArticleEntries,
   readOptionalCount,
   readOptionalDate,
   readOptionalString,
@@ -459,7 +460,7 @@ export function parseLegalLawBaseline(source: string, origin: string): LegalLawB
     maxArticle,
     maxVerifiedOn,
     maxSource,
-    articles: [...articles].sort((a, b) => a.article - b.article),
+    articles: sortArticleEntries(articles),
   }
 }
 
@@ -467,8 +468,13 @@ export function parseLegalLawBaseline(source: string, origin: string): LegalLawB
  * Find one article in a baseline.
  * @param baseline - the law's baseline.
  * @param article - the article number.
- * @returns the entry, or undefined when the article is not indexed.
+ * @param amendment - correction-article ordinal (条之一/之二), when looking for an amendment entry.
+ * @returns the entry, or undefined when the article or its amendment is not indexed.
  */
-export function findLegalArticle(baseline: LegalLawBaseline, article: number): LegalArticleEntry | undefined {
-  return baseline.articles.find(entry => entry.article === article)
+export function findLegalArticle(
+  baseline: LegalLawBaseline,
+  article: number,
+  amendment?: number,
+): LegalArticleEntry | undefined {
+  return baseline.articles.find(entry => entry.article === article && entry.amendment === amendment)
 }

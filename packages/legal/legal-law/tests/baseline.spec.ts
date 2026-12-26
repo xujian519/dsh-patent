@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { articleCitationFocus } from '@deepseek-ai/dsh-law-core'
 import {
   assertLegalLawIndexReadable,
   createLegalLawIndex,
@@ -299,6 +300,22 @@ describe('loadLegalLawBaselines', () => {
     expect(baselines.has('民事诉讼法')).toBe(true)
     expect(baselines.has('劳动合同法')).toBe(true)
     expect(baselines.has('公司法')).toBe(true)
+    let transcribed = 0
+    for (const [law, baseline] of baselines) {
+      for (const entry of baseline.articles) {
+        if (entry.text === null) {
+          expect(entry.paragraphs, `《${law}》第 ${entry.article} 条未转录时不应登记款数`).toBeUndefined()
+          continue
+        }
+        transcribed += 1
+        expect(entry.paragraphs, `《${law}》第 ${entry.article} 条缺少 paragraphs`).toBeDefined()
+        expect(
+          articleCitationFocus(entry, { article: entry.article, paragraph: 1 }).narrowed,
+          `《${law}》第 ${entry.article} 条的 paragraphs 与正文对齐`,
+        ).toBe(true)
+      }
+    }
+    expect(transcribed).toBeGreaterThan(3000)
   }, 180_000)
 })
 
@@ -598,5 +615,48 @@ describe('findLegalArticle', () => {
   it('returns undefined for an unindexed article', () => {
     const baseline = parseLegalLawBaseline(CIVIL_CODE, 'test.yaml')
     expect(findLegalArticle(baseline, 999)).toBeUndefined()
+  })
+})
+
+describe('closed law index schema', () => {
+  it('rejects an unknown root key with its field path', () => {
+    const error = parseFailing([
+      'law: 民法典',
+      'document: 中华人民共和国民法典',
+      'topic: 未知根字段',
+      'articles:',
+      '  - article: 1',
+      '    topics: [test]',
+    ].join('\n'))
+    expect(error.message).toContain('法条索引根对象')
+    expect(error.message).toContain('topic')
+  })
+
+  it('rejects a misspelled entry key with its field path', () => {
+    const error = parseFailing([
+      'law: 民法典',
+      'document: 中华人民共和国民法典',
+      'articles:',
+      '  - article: 1',
+      '    topics: [test]',
+      '    paragraph: [1]',
+    ].join('\n'))
+    expect(error.message).toContain('articles[0]')
+    expect(error.message).toContain('paragraph')
+  })
+
+  it('rejects a transcribed entry without paragraphs', () => {
+    const error = parseFailing([
+      'law: 民法典',
+      'document: 中华人民共和国民法典',
+      'articles:',
+      '  - article: 1',
+      '    topics: [test]',
+      '    text: 条文',
+      '    sourceDoc: 官方全文',
+      '    verifiedOn: 2026-10-23',
+    ].join('\n'))
+    expect(error.message).toContain('articles[0]')
+    expect(error.message).toContain('paragraphs')
   })
 })

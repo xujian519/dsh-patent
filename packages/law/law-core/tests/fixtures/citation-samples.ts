@@ -197,12 +197,12 @@ export const CONFORMANCE_SAMPLES: ConformanceSample[] = [
     note: '条目在索引中但文本未转录核验。',
   },
   {
-    name: 'valid: named paragraph while the entry lists no paragraphs',
+    name: 'unverified: named paragraph while the entry lists no paragraphs',
     article: 1,
     paragraph: 9,
     ceiling: 'verified',
-    expected: 'valid',
-    note: '条目未登记款数时两域都跳过款号窄化。缺列表是数据缺口，不把判定改成 unverified。',
+    expected: 'unverified',
+    note: '条目未登记款数时不能核对款号，两域都报告未核验，不回退整条。',
   },
   {
     name: 'not-indexed: the deployment has no baseline for the law',

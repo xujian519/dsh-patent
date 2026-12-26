@@ -13,12 +13,14 @@ import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as StorageSqlite from '@deepseek-ai/dsh-storage-sqlite'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import PatentWorkflow, {
-  PLANTASK_RECOVERY_SCHEMA_VERSION,
-  plantaskRecoveryDomainSpec,
   type Config,
   type PatentAgent,
-  type PlantaskRecoveryRecord,
 } from '@deepseek-ai/dsh-patent-workflow'
+import {
+  PLANTASK_RECOVERY_SCHEMA_VERSION,
+  plantaskRecoveryDomainSpec,
+  type PlantaskRecoveryRecord,
+} from '../src/plantask-recovery.ts'
 
 const contexts: Context[] = []
 const roots: string[] = []

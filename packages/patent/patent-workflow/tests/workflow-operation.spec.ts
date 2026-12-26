@@ -22,13 +22,15 @@ import {
   type WorkflowOperationRecord,
 } from '@deepseek-ai/dsh-patent-core'
 import PatentWorkflow, {
-  DomainWorkflowOperationJournal,
   JsonFileWorkflowRunStore,
   runStageOnce,
   runWorkflow,
+} from '@deepseek-ai/dsh-patent-workflow'
+import {
+  DomainWorkflowOperationJournal,
   workflowOperationBaseId,
   workflowOperationDomainSpec,
-} from '@deepseek-ai/dsh-patent-workflow'
+} from '../src/workflow-operation.ts'
 
 class MemoryOperationJournal implements WorkflowOperationJournal {
   readonly records = new Map<string, WorkflowOperationRecord>()
@@ -621,6 +623,41 @@ describe('workflow operation journal', () => {
       set: { b: 'B', only_b: 'b' },
       delete: [],
     })
+  })
+
+  it('merges an undefined-to-null change from isolated parallel state', async () => {
+    const handlers = new StageHandlerRegistry()
+    const atoms = new AtomRegistry()
+    let invocation = 0
+    handlers.register({
+      name: 'probe',
+      category: 'extract',
+      execute: async ({ state }) => {
+        if (invocation++ === 0) state['nullable'] = null
+        return { out: 'ok' }
+      },
+    })
+    atoms.register({ name: 'probe', description: 'probe', category: 'extract', inputSchema: [], outputSchema: ['out'] })
+    let completedState: Readonly<Record<string, unknown>> | undefined
+
+    await runWorkflow({
+      id: 'parallel_null_change_v1',
+      name: 'parallel null change',
+      caseType: 'review',
+      stages: [
+        { id: 'a', strategy: 'chain', description: 'first', atom: 'probe' },
+        { id: 'b', strategy: 'chain', description: 'second', atom: 'probe' },
+      ],
+    }, { nullable: undefined }, undefined, {
+      handlers,
+      atoms,
+      maxParallelStages: 2,
+      onComplete: ({ state }) => {
+        completedState = state
+      },
+    })
+
+    expect(completedState).toHaveProperty('nullable', null)
   })
 
   it('persists operation receipts through the shared storage domain across journal instances', async () => {

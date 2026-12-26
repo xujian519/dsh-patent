@@ -1,5 +1,3 @@
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { createDetachedSessionSync } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 export const inject = ['tools', 'patentWorkflow']
@@ -10,8 +8,13 @@ const summarySchema = {
   properties: { text: { type: 'string', required: true } },
 }
 
-export function apply(ctx) {
-  ctx.tools.register(defineTool({
+export async function apply(ctx) {
+  const entry = process.env.DSH_EXAMPLE_MODE === 'lib' ? 'lib/index.js' : 'src/index.ts'
+  const [{ defineTool }, { buildSessionHeader, SessionId }] = await Promise.all([
+    import(new URL(`../../../packages/core/tools/${entry}`, import.meta.url).href),
+    import(new URL(`../../../packages/core/session/${entry}`, import.meta.url).href),
+  ])
+  ctx.effect(() => ctx.tools.register(defineTool({
     name: 'patent_plantask_recovery_probe',
     description: 'Exercise durable plantask recovery, round cap, and unknown external operation handling.',
     parameters: {},
@@ -115,5 +118,5 @@ export function apply(ctx) {
         text: `parked=${parked.state} approved=${approved.state} replanned=${replanned.state} capped=${capped.state} cap_exhausted=${String(capped.roundCapExhausted === true)} outcome_unknown=${String(unknown.outcomeUnknown !== undefined)}`,
       }
     },
-  }))
+  })))
 }

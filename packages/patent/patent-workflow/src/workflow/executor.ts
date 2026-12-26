@@ -95,6 +95,13 @@ function stateJson(value: unknown): string {
   return JSON.stringify(value)
 }
 
+function errorDetail(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'string') return error
+  const serialized: unknown = JSON.stringify(error)
+  return typeof serialized === 'string' ? serialized : String(error)
+}
+
 /** Planned action stored with an operation receipt. */
 function operationPlannedAction(stage: WorkflowStage): string {
   return stage.atom === undefined ? 'executor' : `atom:${stage.atom}`
@@ -207,14 +214,16 @@ export async function runStageOnce(
     throw new WorkflowError('operationJournal 需要同时提供 runId、manifestId 与 operationBaseId')
   }
   const plannedAction = operationPlannedAction(stage)
-  const currentInputDigest = operationInputDigest(stage, state)
   let attemptOffset = 0
   if (journal !== undefined && baseOperationId !== undefined) {
     const prior = await journal.lookup(baseOperationId)
-    if (prior !== undefined && (prior.plannedAction !== plannedAction || prior.inputDigest !== currentInputDigest)) {
-      throw new WorkflowError(
-        `operation ${baseOperationId} was recorded for different stage inputs; refusing to replay stale output`,
-      )
+    if (prior !== undefined) {
+      const currentInputDigest = operationInputDigest(stage, state)
+      if (prior.plannedAction !== plannedAction || prior.inputDigest !== currentInputDigest) {
+        throw new WorkflowError(
+          `operation ${baseOperationId} was recorded for different stage inputs; refusing to replay stale output`,
+        )
+      }
     }
     if (prior?.status === 'completed') {
       if (prior.stateChanges === undefined) {
@@ -424,15 +433,16 @@ export async function runStageOnce(
       // 调用方取消：立即中止，不重试也不产出降级结果。executor 可能以任意错误
       // （如 AbortError）结束，信号已中止时统一转成取消，避免被当作可重试失败。
       const errorDigest = digestText(err instanceof Error ? err.message : String(err))
-      if (isStageCancelledError(err)) {
+      const failAndThrow = async (toThrow: unknown) => {
         const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
         if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
-        throw err
+        throw toThrow
+      }
+      if (isStageCancelledError(err)) {
+        return failAndThrow(err)
       }
       if (isSignalAborted(options.signal)) {
-        const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
-        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
-        throw new StageCancelledError(stage.id)
+        return failAndThrow(new StageCancelledError(stage.id))
       }
       if (isInterruptStageError(err)) {
         const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
@@ -441,13 +451,11 @@ export async function runStageOnce(
       }
       // 配置类错误（fail-loud LLM stub 的 setup_required）向上传播，不重试不降级。
       if (err instanceof Error && (err as { code?: unknown }).code === 'setup_required') {
-        const failedReceipt = await finish('failed', { retries: attempt, errorDigest })
-        if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
-        throw err
+        return failAndThrow(err)
       }
       lastError = err
       if (attempt >= options.maxRetries) {
-        const detail = err instanceof Error ? err.message : typeof err === 'string' ? err : JSON.stringify(err)
+        const detail = errorDetail(err)
         output = `[WORKFLOW_DEGRADED] ${stage.id}: ${detail}`
         const failedReceipt = await finish('completed', { output, retries: attempt, degraded: true })
         if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
@@ -464,7 +472,7 @@ export async function runStageOnce(
     !(lastError instanceof Error && lastError.message === '阶段执行未产生输出')
   ) {
     // 保留错误信息到输出，便于诊断；仍标记 degraded。
-    const detail = lastError instanceof Error ? lastError.message : typeof lastError === 'string' ? lastError : JSON.stringify(lastError)
+    const detail = errorDetail(lastError)
     output = `[WORKFLOW_DEGRADED] ${stage.id}: ${detail}`
   }
   // 有结构化信号的路径在上面提前返回；这里只剩无信号的终结结果。

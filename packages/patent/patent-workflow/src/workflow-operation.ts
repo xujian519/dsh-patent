@@ -80,6 +80,11 @@ export class DomainWorkflowOperationJournal implements WorkflowOperationJournal 
     return this.opened
   }
 
+  /** Write one receipt under its stable base operation id. */
+  private async persist(record: WorkflowOperationRecord): Promise<void> {
+    await (await this.open()).table.put(workflowOperationStorageKey(record.baseOperationId), record)
+  }
+
   /** Read the latest receipt for one stable operation base id. */
   async lookup(baseOperationId: string): Promise<WorkflowOperationRecord | undefined> {
     return (await this.open()).table.get(workflowOperationStorageKey(baseOperationId))
@@ -87,12 +92,12 @@ export class DomainWorkflowOperationJournal implements WorkflowOperationJournal 
 
   /** Persist a started operation before its external action runs. */
   async begin(record: WorkflowOperationRecord): Promise<void> {
-    await (await this.open()).table.put(workflowOperationStorageKey(record.baseOperationId), record)
+    await this.persist(record)
   }
 
   /** Persist the known result of one operation attempt. */
   async complete(record: WorkflowOperationRecord): Promise<void> {
-    await (await this.open()).table.put(workflowOperationStorageKey(record.baseOperationId), record)
+    await this.persist(record)
   }
 
   /** Close the domain handle after the run; idempotent. */

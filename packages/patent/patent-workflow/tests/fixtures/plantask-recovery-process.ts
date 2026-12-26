@@ -50,11 +50,10 @@ async function main(): Promise<void> {
         console.log(JSON.stringify({ ok: true, state: result.state, generation: result.recovery?.generation }))
       }
     } catch (error) {
-      const code = error instanceof Error && 'code' in error && typeof error.code === 'string'
-        ? error.code
-        : error instanceof Error
-          ? error.name
-          : 'UNKNOWN'
+      let code = 'UNKNOWN'
+      if (error instanceof Error) {
+        code = 'code' in error && typeof error.code === 'string' ? error.code : error.name
+      }
       console.log(JSON.stringify({ ok: false, code }))
     }
   } finally {

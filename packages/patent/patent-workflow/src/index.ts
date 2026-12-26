@@ -62,8 +62,8 @@ import type {
 // ---- pipeline API re-exports ----
 export * from './workflow.ts'
 export * from './plantask.ts'
-export * from './plantask-recovery.ts'
-export * from './workflow-operation.ts'
+export { PlantaskRecoveryError } from './plantask-recovery.ts'
+export type { PlantaskRecoveryErrorCode, PlantaskRecoveryRecord } from './plantask-recovery.ts'
 export * from './docket-issue.ts'
 export * from './flexible-plan.ts'
 export * from './flexible-plan-store.ts'

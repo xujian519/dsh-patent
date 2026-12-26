@@ -275,4 +275,13 @@ describe('runStageOnce', () => {
     expect(outcome.output).toContain('"code":7')
     expect(outcome.output).toContain('"detail":"对象错误"')
   })
+
+  it('a non-JSON error value falls back to its string form in the degraded prefix', async () => {
+    const outcome = await runStageOnce(
+      stage(),
+      {},
+      { ...emptyOptions, executor: async () => { throw undefined } },
+    )
+    expect(outcome.output).toBe('[WORKFLOW_DEGRADED] s1: undefined')
+  })
 })

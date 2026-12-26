@@ -548,9 +548,9 @@ async function runParallelGroup(
   return undefined
 }
 
-/** Test two state values by the same deterministic JSON representation used by operation receipts. */
+/** Compare JSON state values without collapsing distinct primitive types. */
 function comparableStateValue(value: unknown): string {
-  return JSON.stringify([value])
+  return `${typeof value}:${JSON.stringify(value)}`
 }
 
 /** Merge only the keys changed by one isolated parallel stage back into the shared state. */
@@ -807,6 +807,20 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
   const unknownOperationId = interrupted?.data['outcomeUnknown'] === true
     ? interrupted.data['operationId']
     : undefined
+  let interruptedFields: Pick<WorkflowRunResult, 'interrupted' | 'recovery'> = {}
+  if (interrupted !== undefined) {
+    const recovery: NonNullable<WorkflowRunResult['recovery']> = {
+      nextStageIndex: run.resumeIndex,
+      state: run.state,
+      rewindCounts: Object.fromEntries(run.rewindCounts),
+      pendingRevisions: run.pendingRevisions,
+    }
+    if (run.materials !== undefined) recovery.materials = run.materials
+    if (run.options.operationJournal !== undefined) {
+      recovery.operationRunId = run.stageOptions.runId ?? run.manifest.id
+    }
+    interruptedFields = { interrupted, recovery }
+  }
   const result: WorkflowRunResult = {
     manifestId: run.manifest.id,
     ...(run.options.planId !== undefined ? { planId: run.options.planId } : {}),
@@ -820,21 +834,7 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
     ...(evidenceLedger.receipts.length > 0 ? { evidenceLedger } : {}),
     ...(run.revisions.length > 0 ? { revisions: run.revisions } : {}),
     ...(run.revisionsTruncated ? { revisionsTruncated: true } : {}),
-    ...(interrupted
-      ? {
-        interrupted,
-        recovery: {
-          nextStageIndex: run.resumeIndex,
-          state: run.state,
-          rewindCounts: Object.fromEntries(run.rewindCounts),
-          pendingRevisions: run.pendingRevisions,
-          ...(run.materials !== undefined ? { materials: run.materials } : {}),
-          ...(run.options.operationJournal !== undefined
-            ? { operationRunId: run.stageOptions.runId ?? run.manifest.id }
-            : {}),
-        },
-      }
-      : {}),
+    ...interruptedFields,
     ...(interrupted !== undefined && typeof unknownOperationId === 'string'
       ? {
         outcomeUnknown: {

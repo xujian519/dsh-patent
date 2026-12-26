@@ -16,6 +16,7 @@ import {
   missingIndexReason,
   renderCitationDecisionRows,
   resolveCitationDecisionPolicy,
+  resolveSupportThreshold,
   supportMismatchReason,
   transcribedText,
   truncateProposition,
@@ -26,7 +27,6 @@ import { coversSection } from './section-path.ts'
 import { extractLawReferences, formatLawReference } from './reference.ts'
 import {
   createOverlapIndex,
-  PROPOSITION_SUPPORT_DEFAULT,
   textOverlap,
   topicOverlap,
   type ComparableEntry,
@@ -88,6 +88,7 @@ export function verifyCitation(
   baselines: Map<LawName, LawBaseline>,
   options: VerifyOptions = {},
 ): CitationFinding {
+  resolveSupportThreshold(options.supportThreshold)
   const baseline = baselines.get(reference.law)
   if (baseline === undefined) {
     return {
@@ -113,6 +114,7 @@ export function verifyCitations(
   baselines: Map<LawName, LawBaseline>,
   options: VerifyOptions = {},
 ): CitationFinding[] {
+  resolveSupportThreshold(options.supportThreshold)
   return extractLawReferences(text).map(reference => verifyCitation(reference, baselines, options))
 }
 
@@ -350,7 +352,7 @@ function decideSection(
       entry,
     )
   }
-  const threshold = options.supportThreshold ?? PROPOSITION_SUPPORT_DEFAULT
+  const threshold = resolveSupportThreshold(options.supportThreshold)
   const index = overlapIndex(baseline)
   const scored = candidates.map(candidate => ({
     candidate,

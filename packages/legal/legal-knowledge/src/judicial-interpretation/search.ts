@@ -17,7 +17,15 @@
 import { type DatabaseSync } from 'node:sqlite'
 import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
 import { searchInMemory, filterRecords, toVisibleMemoryHits } from '../shared/memory-store.ts'
-import { columnText, articleRowColumns, assignDatedColumns } from '../shared/row-text.ts'
+import {
+  articleRowColumns,
+  assignDatedColumns,
+  columnText,
+  isValidInterpretationType,
+  LegalRowError,
+  normalizeInterpretationType,
+} from '../shared/row-text.ts'
+import { normalizeFilterValue } from '../shared/search-normalize.ts'
 import { filterByValidity, withVisibility } from '../shared/validity.ts'
 import { prepareSearchText, SqliteBackedEngine, type SqliteSearchShape } from '../shared/sqlite-search.ts'
 import type {
@@ -38,17 +46,25 @@ function extractGuidingCaseText(record: GuidingCaseRecord): string {
   return [record.caseName, record.guidingCaseNumber, record.keyPoints, record.fullText].join(' ')
 }
 
-/** Parse the related-laws column, which may be a JSON array, comma text, or an unrecognized value. */
+/** Parse the related-laws column, which may be a JSON string array, comma text, or an unrecognized value. */
 function parseRelatedLaws(value: unknown): string[] {
-  if (typeof value === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (Array.isArray(parsed)) return parsed.map(String)
-    } catch {
-      return value.split(',').map(s => s.trim()).filter(Boolean)
+  if (typeof value !== 'string') return []
+  const trimmed = value.trim()
+  if (trimmed === '') return []
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((item): item is string => typeof item === 'string')
+        .map(item => item.trim())
+        .filter(item => item !== '')
     }
+    return []
+  } catch (error) {
+    // Non-JSON text is treated as comma-separated law names.
+    void error
+    return trimmed.split(',').map(item => item.trim()).filter(item => item !== '')
   }
-  return []
 }
 
 /** Map one SQLite row to a judicial interpretation record. */
@@ -56,13 +72,16 @@ function rowToRecord(row: Record<string, unknown>): JudicialInterpretationRecord
   const base: JudicialInterpretationRecord = {
     interpretationId: columnText(row.interpretation_id ?? row.interpretationId),
     interpretationName: columnText(row.interpretation_name ?? row.interpretationName),
-    interpretationType: (row.interpretation_type ?? row.interpretationType ?? 'judicial-interpretation') as JudicialInterpretationRecord['interpretationType'],
+    interpretationType: normalizeInterpretationType(
+      row.interpretation_type ?? row.interpretationType,
+      'judicial_interpretations',
+    ),
     issuingBody: columnText(row.issuing_body ?? row.issuingBody),
     documentNumber: columnText(row.document_number ?? row.documentNumber),
     validity: 'unverified' as const,
-    ...articleRowColumns(row),
+    ...articleRowColumns(row, 'judicial_interpretations'),
   }
-  return assignDatedColumns(base, row)
+  return assignDatedColumns(base, row, 'judicial_interpretations')
 }
 
 /** Map one SQLite row to a judicial interpretation hit. */
@@ -103,8 +122,9 @@ function filterClause(
   options: JudicialInterpretationSearchOptions,
   alias: string,
 ): { sql: string; params: Array<string | number> } {
-  if (!options.interpretationType) return { sql: '', params: [] }
-  return { sql: ` AND ${alias}.interpretation_type = ?`, params: [options.interpretationType] }
+  const interpretationType = normalizeFilterValue(options.interpretationType)
+  if (interpretationType === undefined) return { sql: '', params: [] }
+  return { sql: ` AND ${alias}.interpretation_type = ?`, params: [interpretationType] }
 }
 
 /** The judicial interpretation table's SQL shape. */
@@ -114,6 +134,7 @@ const INTERPRETATION_TABLE: SqliteSearchShape<JudicialInterpretationSearchOption
   ftsTable: 'judicial_interpretations_fts',
   likeColumns: ['interpretation_name', 'article_text', 'document_number'],
   label: '司法解释',
+  tieColumn: 'interpretation_id',
   toHit: rowToHit,
   filterClause,
   postFilter: (hits, options) => filterByValidity(hits, options),
@@ -185,10 +206,12 @@ export class JudicialInterpretationSearch extends SqliteBackedEngine<JudicialInt
     interpretationId: string,
     options: JudicialInterpretationSearchOptions = {},
   ): JudicialInterpretationRecord | undefined {
-    const row = this.sqlite.findRow('interpretation_id', interpretationId)
-    const record = row !== undefined
-      ? rowToRecord(row)
-      : this.sqlite.connected ? undefined : this.interpretations.find(r => r.interpretationId === interpretationId)
+    const record = this.readRecord(
+      'interpretation_id',
+      interpretationId,
+      rowToRecord,
+      () => this.interpretations.find(r => r.interpretationId === interpretationId),
+    )
     return withVisibility(record, options)
   }
 
@@ -198,11 +221,13 @@ export class JudicialInterpretationSearch extends SqliteBackedEngine<JudicialInt
    * @returns the record, or undefined when not found.
    */
   getGuidingCaseById(caseId: string): GuidingCaseRecord | undefined {
-    if (this.sqlite.connected) {
-      const row = this.sqlite.findRow('case_id', caseId, 'guiding_cases')
-      return row === undefined ? undefined : rowToGuidingCaseRecord(row)
-    }
-    return this.guidingCases.find(r => r.caseId === caseId)
+    return this.readRecord(
+      'case_id',
+      caseId,
+      rowToGuidingCaseRecord,
+      () => this.guidingCases.find(r => r.caseId === caseId),
+      'guiding_cases',
+    )
   }
 
   /**
@@ -249,8 +274,20 @@ export class JudicialInterpretationSearch extends SqliteBackedEngine<JudicialInt
   // --- Private: SQLite search path (guiding cases) ---
 
   private searchGuidingCasesFromSqlite(keyword: string, limit: number): GuidingCaseHit[] {
-    const rows = this.sqlite.findRowsLikeAny(GUIDING_CASE_COLUMNS, keyword, limit, 'guiding_cases')
-    return rows.map(row => rowToGuidingCaseHit(row, 'like'))
+    const rows = this.sqlite.findRowsLikeAny(GUIDING_CASE_COLUMNS, keyword, limit, 'guiding_cases', 'case_id')
+    const hits: GuidingCaseHit[] = []
+    for (const row of rows) {
+      try {
+        hits.push(rowToGuidingCaseHit(row, 'like'))
+      } catch (error) {
+        if (error instanceof LegalRowError) {
+          this.sqlite.reportRowValidation(error)
+          continue
+        }
+        throw error
+      }
+    }
+    return hits
   }
 
   // --- Private: In-memory search path ---
@@ -260,15 +297,16 @@ export class JudicialInterpretationSearch extends SqliteBackedEngine<JudicialInt
     options: JudicialInterpretationSearchOptions,
     limit: number,
   ): JudicialInterpretationHit[] {
-    const filtered = filterRecords(this.interpretations, r => r.interpretationType, options.interpretationType, 'exact')
+    const validRecords = this.interpretations.filter(record => isValidInterpretationType(record.interpretationType))
+    const filtered = filterRecords(validRecords, r => r.interpretationType, options.interpretationType, 'exact')
     // 效力过滤在前、截断在后：取满命中记录再过滤，失效记录占满整页时
     // 现行版本才会被丢掉，与 SQLite 后端的分页口径一致。
-    const hits = searchInMemory(filtered, query, extractInterpretationText, filtered.length)
+    const hits = searchInMemory(filtered, query, extractInterpretationText, filtered.length, record => record.interpretationId)
     return toVisibleMemoryHits(hits, options, limit)
   }
 
   private searchGuidingCasesInMemory(query: string, limit: number): GuidingCaseHit[] {
-    const hits = searchInMemory(this.guidingCases, query, extractGuidingCaseText, limit)
+    const hits = searchInMemory(this.guidingCases, query, extractGuidingCaseText, limit, record => record.caseId)
     return hits.map(hit => ({
       ...hit.record,
       relevanceScore: hit.score,

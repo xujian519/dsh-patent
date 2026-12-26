@@ -11,6 +11,7 @@ import { formatCitationNumber } from './citation-text.ts'
 import { parseCnNumber } from './cn-number.ts'
 import {
   createOverlapIndex,
+  normalizeTopic,
   PROPOSITION_SUPPORT_DEFAULT,
   textOverlap,
   topicOverlap,
@@ -131,16 +132,48 @@ export function transcribedText(entry: {
  * @returns the rounded percentage.
  */
 export function formatPercent(value: number): string {
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new RangeError(`formatPercent expects a finite value in 0..1, received ${String(value)}`)
+  }
   return `${String(Math.round(value * 100))}%`
 }
+
+/** Smallest support threshold accepted by the public verification APIs. */
+export const SUPPORT_THRESHOLD_MIN = 0.0001
+
+/** Largest support threshold accepted by the public verification APIs. */
+export const SUPPORT_THRESHOLD_MAX = 1
+
+/**
+ * Validate and resolve the proposition support threshold.
+ *
+ * An absent value uses {@link PROPOSITION_SUPPORT_DEFAULT}. A provided value
+ * must be a finite number in the same range the plugin Config declares, so a
+ * miscomputed zero, negative, NaN, or infinite threshold cannot turn an
+ * unrelated citation into `valid` or format an impossible percentage.
+ * @param value - the caller-provided threshold, when present.
+ * @returns the threshold to compare overlaps against.
+ * @throws RangeError when a provided value is not a finite number in `(0.0001, 1]`.
+ */
+export function resolveSupportThreshold(value: number | undefined): number {
+  if (value === undefined) return PROPOSITION_SUPPORT_DEFAULT
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < SUPPORT_THRESHOLD_MIN || value > SUPPORT_THRESHOLD_MAX) {
+    throw new RangeError(`supportThreshold 必须是 ${SUPPORT_THRESHOLD_MIN} 到 ${SUPPORT_THRESHOLD_MAX} 之间的有限数值，收到 ${String(value)}`)
+  }
+  return value
+}
+
+/** Grapheme segmenter used for report truncation, so surrogate pairs and combining marks stay whole. */
+const GRAPHEME_SEGMENTS = new Intl.Segmenter('zh', { granularity: 'grapheme' })
 
 /**
  * Truncate a proposition for a report line.
  * @param value - the proposition text.
- * @returns the text, truncated at 40 characters.
+ * @returns the text, truncated at 40 graphemes.
  */
 export function truncateProposition(value: string): string {
-  return value.length <= 40 ? value : `${value.slice(0, 40)}…`
+  const graphemes = Array.from(GRAPHEME_SEGMENTS.segment(value), part => part.segment)
+  return graphemes.length <= 40 ? value : `${graphemes.slice(0, 40).join('')}…`
 }
 
 /**
@@ -299,9 +332,14 @@ export function findCompetingEntries(
  * @returns the matching topic, or null when none names the proposition.
  */
 function matchingTopic(topics: readonly string[], proposition: string): string | null {
+  const needle = normalizeTopic(proposition)
+  if (needle === '') return null
   return topics
-    .filter(topic => proposition.includes(topic) || topic.includes(proposition))
-    .sort((left, right) => right.length - left.length)
+    .filter((topic) => {
+      const haystack = normalizeTopic(topic)
+      return haystack !== '' && (haystack.includes(needle) || needle.includes(haystack))
+    })
+    .sort((left, right) => normalizeTopic(right).length - normalizeTopic(left).length)
     .at(0) ?? null
 }
 
@@ -309,10 +347,13 @@ function matchingTopic(topics: readonly string[], proposition: string): string |
  * The share of a proposition a topic names.
  * @param topic - a declared topic that matches the proposition.
  * @param proposition - the claim the citation is offered in support of.
- * @returns the topic length over the longer of the two, so a topic containing the whole proposition counts as one.
+ * @returns the normalized topic length over the longer normalized text, so a topic containing the whole proposition counts as one.
  */
 function topicShare(topic: string, proposition: string): number {
-  return topic.length / Math.max(topic.length, proposition.length)
+  const normalizedTopic = normalizeTopic(topic)
+  const normalizedProposition = normalizeTopic(proposition)
+  if (normalizedTopic === '' || normalizedProposition === '') return 0
+  return normalizedTopic.length / Math.max(normalizedTopic.length, normalizedProposition.length)
 }
 
 /**
@@ -584,7 +625,7 @@ function parsedSpans(structure: ArticleTextStructure): ParsedSpan[] {
  */
 export function articleCitationFocus(
   entry: { article: number; amendment?: number; paragraphs?: number[]; text: string },
-  reference: { amendment?: number; paragraph?: number; item?: number },
+  reference: { amendment?: number; paragraph?: number; item?: number; subitem?: number },
 ): ArticleCitationFocus {
   const structure = articleTextStructure(entry.text)
   const spans = structure.spans
@@ -594,18 +635,22 @@ export function articleCitationFocus(
     && listed.every((number, index) => number === index + 1)
   const citedParagraph = reference.paragraph
   const citedItem = reference.item
+  const citedSubitem = reference.subitem
   const label = articleLabel({ article: entry.article, ...(reference.amendment === undefined ? {} : { amendment: reference.amendment }) })
   const paragraphLabel = citedParagraph === undefined ? '' : `第 ${citedParagraph} 款`
   const whole = { text: entry.text, narrowed: false, siblings: [], missingItem: null, unverified: null }
+  if (citedSubitem !== undefined) {
+    return { ...whole, unverified: `${label}的索引未转录目（subitem）结构，无法核验第 ${citedSubitem} 目` }
+  }
   if (citedParagraph !== undefined) {
     if (listed === undefined) {
       return { ...whole, unverified: `${label}未登记款数（paragraphs），尚未核验第 ${citedParagraph} 款` }
     }
-    if (!listed.includes(citedParagraph)) {
-      return { ...whole, unverified: `${label}索引载明共 ${listed.length} 款，不含第 ${citedParagraph} 款` }
-    }
     if (!aligned) {
       return { ...whole, unverified: `${label}的正文分段与索引登记的 ${listed.length} 款无法对齐，尚未核验第 ${citedParagraph} 款` }
+    }
+    if (!listed.includes(citedParagraph)) {
+      return { ...whole, unverified: `${label}索引载明共 ${listed.length} 款，不含第 ${citedParagraph} 款` }
     }
   } else if (citedItem !== undefined && listed !== undefined && !aligned) {
     return { ...whole, unverified: `${label}的正文分段与索引登记的 ${listed.length} 款无法对齐，尚未核验所引项` }
@@ -671,6 +716,7 @@ export function articleCitationFocus(
 /** Report a cited paragraph the entry knows to be absent, or null when it is consistent. */
 function checkNarrowing(reference: { article: number; amendment?: number; paragraph?: number }, entry: DecisionArticle): string | null {
   if (reference.paragraph === undefined || entry.paragraphs === undefined) return null
+  if (!entry.paragraphs.every((number, index) => number === index + 1)) return null
   if (entry.paragraphs.includes(reference.paragraph)) return null
   return `${articleLabel(reference)}索引载明共 ${entry.paragraphs.length} 款，不含第 ${reference.paragraph} 款`
 }
@@ -698,20 +744,21 @@ function checkNarrowing(reference: { article: number; amendment?: number; paragr
  * @returns the verdict, with the reason and the entry it used.
  */
 function decideTranscribed<TEntry extends DecisionArticle>(
-  reference: { article: number; amendment?: number; paragraph?: number; item?: number },
+  reference: { article: number; amendment?: number; paragraph?: number; item?: number; subitem?: number },
   entry: TEntry,
   text: string,
   sourceDoc: string,
   baseline: ArticleBaseline & { articles: readonly TEntry[] },
   options: ArticleProposition,
   focus: ArticleCitationFocus,
+  threshold: number,
 ): ArticleVerdict<TEntry> {
   const paragraph = focus.narrowed && reference.paragraph !== undefined ? `第 ${reference.paragraph} 款` : ''
   const item = focus.narrowed && reference.item !== undefined ? `第 ${reference.item} 项` : ''
-  const validReason = `与《${baseline.law}》${articleLabel(reference)}${paragraph}${item}一致（来源：${sourceDoc}）`
+  const subitem = focus.narrowed && reference.subitem !== undefined ? `第 ${reference.subitem} 目` : ''
+  const validReason = `与《${baseline.law}》${articleLabel(reference)}${paragraph}${item}${subitem}一致（来源：${sourceDoc}）`
   const proposition = options.proposition?.trim()
   if (proposition === undefined || proposition === '') return { decision: 'valid', reason: validReason, entry }
-  const threshold = options.supportThreshold ?? PROPOSITION_SUPPORT_DEFAULT
   const entries = comparableEntriesForLaw(baseline.articles, baseline.law)
   const index = articleIndex(baseline, entries)
   const overlap = textOverlap(index, proposition, text)
@@ -787,11 +834,12 @@ function articleGap(
  * @returns the verdict, with the entry it used when one was found.
  */
 export function decideArticleCitation<TEntry extends DecisionArticle>(
-  reference: { article: number; amendment?: number; paragraph?: number; item?: number },
+  reference: { article: number; amendment?: number; paragraph?: number; item?: number; subitem?: number },
   baseline: ArticleBaseline & { articles: readonly TEntry[] },
   entry: TEntry | undefined,
   options: ArticleProposition,
 ): ArticleVerdict<TEntry> {
+  const threshold = resolveSupportThreshold(options.supportThreshold)
   if (entry === undefined) return articleGap(reference, baseline)
   if (entry.verifiedOn === null || entry.text === null || entry.sourceDoc === null) {
     return {
@@ -811,5 +859,5 @@ export function decideArticleCitation<TEntry extends DecisionArticle>(
   }, reference)
   if (focus.unverified !== null) return { decision: 'unverified', reason: focus.unverified, entry }
   if (focus.missingItem !== null) return { decision: 'mismatch', reason: focus.missingItem, entry }
-  return decideTranscribed(reference, entry, focus.text, entry.sourceDoc, baseline, options, focus)
+  return decideTranscribed(reference, entry, focus.text, entry.sourceDoc, baseline, options, focus, threshold)
 }

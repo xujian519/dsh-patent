@@ -5,12 +5,17 @@
  * for search. It serves as the fallback backend for legal-knowledge engines
  * when no SQLite database is configured or when useFts5 is false.
  *
- * Search scoring uses term frequency (TF) — the number of query terms that
- * appear in the record's searchable fields — normalized by field count.
+ * Search scoring uses term frequency (TF) — the number of distinct query terms
+ * that appear in the record's searchable fields — normalized by field count.
  * @module @deepseek-ai/dsh-legal-knowledge/shared/memory-store
  */
 
 import type { LegalRegulationValidity } from '../types.ts'
+import {
+  extractNormalizedSearchTerms,
+  normalizeFilterValue,
+  normalizeSearchText,
+} from './search-normalize.ts'
 import { filterByValidity, type ValidityDated } from './validity.ts'
 
 /** One in-memory search hit. */
@@ -21,26 +26,51 @@ export type MemoryHit<T> = {
   score: number
 }
 
+/** Extract the domain identifier used as the deterministic tie-break key. */
+function defaultTieKey(record: unknown): string {
+  if (typeof record !== 'object' || record === null) return ''
+  const candidate = record as {
+    id?: unknown
+    caseId?: unknown
+    regulationId?: unknown
+    interpretationId?: unknown
+  }
+  for (const value of [candidate.id, candidate.caseId, candidate.regulationId, candidate.interpretationId]) {
+    if (typeof value === 'string') return value
+  }
+  return ''
+}
+
+/** Compare two tie-break strings in stable code-unit order, matching SQLite BINARY ordering. */
+export function compareTieKeys(left: string, right: string): number {
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
+}
+
 /**
  * Search records in memory by keyword matching across text extracted from each record.
  * @param records - the record array to search.
- * @param query - the search query (split into terms).
+ * @param query - the search query (split into distinct normalized terms).
  * @param extractText - function to extract searchable text from a record.
  * @param limit - result cap.
- * @returns matching records sorted by score descending, capped at limit.
+ * @param tieKey - optional domain-identifier extractor used to order equal scores.
+ * @returns matching records sorted by score descending then tie key ascending, capped at limit.
  */
 export function searchInMemory<T>(
   records: T[],
   query: string,
   extractText: (record: T) => string,
   limit: number,
+  tieKey?: (record: T) => string,
 ): MemoryHit<T>[] {
   const terms = extractSearchTerms(query)
   if (terms.length === 0) return []
+  const keyOf = tieKey ?? defaultTieKey
 
   const hits: MemoryHit<T>[] = []
   for (const record of records) {
-    const text = extractText(record).toLowerCase()
+    const text = normalizeSearchText(extractText(record))
     let score = 0
     for (const term of terms) {
       if (text.includes(term)) score += 1
@@ -48,36 +78,32 @@ export function searchInMemory<T>(
     if (score > 0) hits.push({ record, score })
   }
 
-  hits.sort((a, b) => b.score - a.score)
+  hits.sort((left, right) => right.score - left.score || compareTieKeys(keyOf(left.record), keyOf(right.record)))
   return hits.slice(0, limit)
 }
 
 /**
- * Extract search terms from a query string (CJK-aware splitting).
+ * Extract distinct search terms from a query string (CJK-aware and Unicode-normalized).
  *
  * The in-memory backend and the SQLite `LIKE` rung share these terms so both
  * backends apply the same multi-term OR semantics to one query.
  * @param query - raw query string.
- * @returns lowercased terms of 2+ characters.
+ * @returns unique lowercased normalized terms, including supported single-character terms.
  */
 export function extractSearchTerms(query: string): string[] {
-  return query
-    .trim()
-    .split(/[\s,，。、；;：:"'（）()【】\[\]]+/)
-    .map(t => t.toLowerCase())
-    .filter(t => t.length >= 2)
+  return extractNormalizedSearchTerms(query)
 }
 
 /**
  * Filter records by a field value.
  *
- * `contains` mirrors the SQL `LIKE '%值%'` the `court` filter uses; `exact`
- * mirrors the SQL `=` the enum-like filters (`docType`, `caseType`, `level`,
- * `interpretationType`) use, so the in-memory backend matches the same records
- * as the SQLite backend.
+ * `contains` mirrors the SQL `__dsh_legal_norm(col) LIKE '%值%'` the `court` filter
+ * uses; `exact` mirrors the SQL `=` the enum-like filters (`docType`, `caseType`,
+ * `level`, `interpretationType`) use, so the in-memory backend matches the same
+ * records as the SQLite backend. Blank filter values mean no filter on both backends.
  * @param records - the record array.
  * @param extractField - function to extract the filterable text from a record.
- * @param value - the filter value; undefined means no filtering.
+ * @param value - the filter value; undefined or blank means no filtering.
  * @param match - `contains` for substring matching (default), `exact` for equality.
  * @returns filtered records.
  */
@@ -87,12 +113,13 @@ export function filterRecords<T>(
   value: string | undefined,
   match: 'contains' | 'exact' = 'contains',
 ): T[] {
-  if (value === undefined) return records
-  if (match === 'exact') return records.filter(record => extractField(record) === value)
-  const lower = value.toLowerCase()
+  const normalizedFilter = normalizeFilterValue(value)
+  if (normalizedFilter === undefined) return records
+  if (match === 'exact') return records.filter(record => extractField(record) === normalizedFilter)
+  const needle = normalizeSearchText(normalizedFilter)
   return records.filter((record) => {
     const fieldVal = extractField(record)
-    return fieldVal !== undefined && fieldVal.toLowerCase().includes(lower)
+    return fieldVal !== undefined && normalizeSearchText(fieldVal).includes(needle)
   })
 }
 

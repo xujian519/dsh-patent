@@ -14,9 +14,21 @@ import { errorMessage } from '@deepseek-ai/dsh-value'
 import { escapeFtsPhrase, joinFtsOrTerms, prepareSearchText, sqliteHasFts5 } from './fts.ts'
 import { runFtsSearch } from './fts-search.ts'
 import { extractSearchTerms } from './memory-store.ts'
+import { LegalRowError } from './row-text.ts'
+import {
+  normalizeSearchText,
+  normalizeSqlColumnValue,
+  normalizedLikePattern,
+} from './search-normalize.ts'
 
 /** 没有更紧家族上限的引擎所用的最大结果条数。 */
 const OPEN_RESULT_MAX = Number.MAX_SAFE_INTEGER
+
+/** 后过滤形状的固定分页窗口：与调用方要求的结果条数解耦。 */
+const POST_FILTER_PAGE_SIZE = 50
+
+/** SQLite 侧注册的共享规范化函数名。 */
+export const SQL_NORMALIZE_FUNCTION = '__dsh_legal_norm'
 
 export { prepareSearchText }
 
@@ -42,6 +54,8 @@ export type SqliteSearchShape<TOptions, THit> = {
   likeColumns: readonly string[]
   /** 索引引擎在降级日志中的标签。 */
   label: string
+  /** 同分排序使用的领域 id 列；缺省为 `id`。 */
+  tieColumn?: string
   /** 行到命中的映射。 */
   toHit: (row: Record<string, unknown>, via: 'fts' | 'like') => THit
   /** 选项到额外 WHERE 子句的映射。 */
@@ -61,7 +75,7 @@ export type SqliteSearchShape<TOptions, THit> = {
  * @returns 可直接绑定到 `LIKE ... ESCAPE '\'` 的模式。
  */
 function likePattern(keyword: string): string {
-  return `%${keyword.replace(/[%_\\]/g, m => `\\${m}`)}%`
+  return normalizedLikePattern(keyword)
 }
 
 /** 一个表的 SQLite 检索器。 */
@@ -102,6 +116,7 @@ export class SqliteFtsTable<TOptions, THit> {
       }
       // 双重条件才启用 FTS：FTS 表存在 + 运行时 SQLite 编译了 FTS5。
       if (db) {
+        db.function(SQL_NORMALIZE_FUNCTION, (value: unknown) => normalizeSqlColumnValue(value))
         const row = db
           .prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name=? LIMIT 1")
           .get(shape.ftsTable) as { present: number } | undefined
@@ -136,8 +151,10 @@ export class SqliteFtsTable<TOptions, THit> {
    */
   search(keyword: string, options: TOptions, limit: number): THit[] {
     if (!this.db) return []
+    const normalizedKeyword = normalizeSearchText(keyword).trim()
+    if (normalizedKeyword === '') return []
     return runFtsSearch(createFtsLadder(
-      { keyword, hasFts: this.hasFts, ftsDegraded: this.ftsDegraded },
+      { keyword: normalizedKeyword, hasFts: this.hasFts, ftsDegraded: this.ftsDegraded },
       options,
       limit,
       this.ops,
@@ -177,9 +194,10 @@ export class SqliteFtsTable<TOptions, THit> {
    */
   findRowsLikePage(column: string, value: string, limit: number, offset: number): Array<Record<string, unknown>> {
     if (!this.db) return []
+    if (normalizeSearchText(value) === '') return []
     try {
       return this.db
-        .prepare(`SELECT * FROM ${this.shape.table} WHERE ${column} LIKE ? ESCAPE '\\' ORDER BY id LIMIT ? OFFSET ?`)
+        .prepare(`SELECT * FROM ${this.shape.table} WHERE ${SQL_NORMALIZE_FUNCTION}(${column}) LIKE ? ESCAPE '\\' ORDER BY id LIMIT ? OFFSET ?`)
         .all(likePattern(value), limit, offset)
     } catch (error) {
       this.warnQueryFailure('findRowsLike', error)
@@ -189,10 +207,15 @@ export class SqliteFtsTable<TOptions, THit> {
 
   /**
    * 按多列中任一列的包含匹配读取多行。
+   *
+   * 查询按共享分词器拆成归一化词项并逐词 OR；每词在任一列命中即返回，
+   * 与内存后端的多词 OR 口径一致。结果按稳定的排序键升序，翻页与限条
+   * 不依赖 SQLite 的输入顺序。
    * @param columns - 参与匹配的列名。
-   * @param value - 包含匹配的文本。
+   * @param value - 包含匹配的查询文本。
    * @param limit - 返回行数上限。
    * @param table - 表名；缺省为本形状的主表。
+   * @param orderBy - 同分排序的领域 id 列名；缺省为 `id`。
    * @returns 原始行列表；未连接或查询失败时为空。
    */
   findRowsLikeAny(
@@ -200,14 +223,20 @@ export class SqliteFtsTable<TOptions, THit> {
     value: string,
     limit: number,
     table: string = this.shape.table,
+    orderBy: string = 'id',
   ): Array<Record<string, unknown>> {
     if (!this.db) return []
-    const pattern = likePattern(value)
-    const where = columns.map(column => `${column} LIKE ? ESCAPE '\\'`).join(' OR ')
+    const terms = extractSearchTerms(value)
+    if (terms.length === 0) return []
+    const columnClause = columns
+      .map(column => `${SQL_NORMALIZE_FUNCTION}(${column}) LIKE ? ESCAPE '\\'`)
+      .join(' OR ')
+    const where = terms.map(() => `(${columnClause})`).join(' OR ')
+    const order = orderBy === 'id' ? 'id' : `${orderBy}, id`
     try {
       return this.db
-        .prepare(`SELECT * FROM ${table} WHERE ${where} LIMIT ?`)
-        .all(...columns.map(() => pattern), limit)
+        .prepare(`SELECT * FROM ${table} WHERE ${where} ORDER BY ${order} LIMIT ?`)
+        .all(...terms.flatMap(term => columns.map(() => likePattern(term))), limit)
     } catch (error) {
       this.warnQueryFailure('findRowsLikeAny', error)
       return []
@@ -233,6 +262,20 @@ export class SqliteFtsTable<TOptions, THit> {
   /** 关闭底层数据库连接（未连接时无操作）。 */
   close(): void {
     this.db?.close()
+  }
+
+  /**
+   * 记录一行损坏数据并让调用方跳过该行。
+   * @param error - 行校验失败错误。
+   */
+  reportRowValidation(error: LegalRowError): void {
+    this.logger?.warn(`[legal-knowledge] ${this.shape.label} 跳过损坏行: ${error.message}`)
+  }
+
+  /** 同分排序键：领域 id 列升序，再以主键兜底。 */
+  private orderByColumns(alias: string): string {
+    const tieColumn = this.shape.tieColumn ?? 'id'
+    return tieColumn === 'id' ? `${alias}.id` : `${alias}.${tieColumn}, ${alias}.id`
   }
 
   private degradeFts(reason: string): void {
@@ -267,18 +310,33 @@ export class SqliteFtsTable<TOptions, THit> {
     via: 'fts' | 'like',
     readPage: (pageSize: number, offset: number) => Array<Record<string, unknown>>,
   ): THit[] {
-    const pageSize = this.shape.postFilter === undefined ? limit : Math.max(limit, 1)
-    const collected: THit[] = []
-    for (let offset = 0; ; offset += pageSize) {
+    const hasPostFilter = this.shape.postFilter !== undefined
+    const pageSize = hasPostFilter ? POST_FILTER_PAGE_SIZE : Math.max(limit, 1)
+    const visible: THit[] = []
+    let offset = 0
+    for (;;) {
       const rows = readPage(pageSize, offset)
       if (rows.length === 0) break
-      collected.push(...rows.map(row => this.shape.toHit(row, via)))
-      if (this.shape.postFilter === undefined) break
-      const visible = this.mapHits(collected, options)
+      const pageHits: THit[] = []
+      for (const row of rows) {
+        try {
+          pageHits.push(this.shape.toHit(row, via))
+        } catch (error) {
+          if (error instanceof LegalRowError) {
+            this.reportRowValidation(error)
+            continue
+          }
+          throw error
+        }
+      }
+      const filtered = hasPostFilter ? this.mapHits(pageHits, options) : pageHits
+      const remaining = limit - visible.length
+      if (filtered.length > 0 && remaining > 0) visible.push(...filtered.slice(0, remaining))
       if (visible.length >= limit) return visible
       if (rows.length < pageSize) break
+      offset += rows.length
     }
-    return this.mapHits(collected, options)
+    return visible
   }
 
   private searchFtsWithQuery(matchQuery: string, options: TOptions, limit: number): THit[] {
@@ -304,7 +362,7 @@ export class SqliteFtsTable<TOptions, THit> {
       JOIN ${this.shape.table} ${alias} ON ${alias}.id = ${ftsTable}.rowid
       WHERE ${ftsTable} MATCH ?
       ${filterSql}
-      ORDER BY bm25(${ftsTable}), ${alias}.id LIMIT ? OFFSET ?
+      ORDER BY bm25(${ftsTable}), ${this.orderByColumns(alias)} LIMIT ? OFFSET ?
     `,
       params,
     }
@@ -324,14 +382,14 @@ export class SqliteFtsTable<TOptions, THit> {
     const { alias, table } = this.shape
     const { sql: filterSql, params: filterParams } = this.shape.filterClause(options, alias)
     const columnClause = this.shape.likeColumns
-      .map(column => `${alias}.${column} LIKE ? ESCAPE '\\'`)
+      .map(column => `${SQL_NORMALIZE_FUNCTION}(${alias}.${column}) LIKE ? ESCAPE '\\'`)
       .join(' OR ')
     const sql = `
       SELECT ${alias}.*
       FROM ${table} ${alias}
       WHERE ${terms.map(() => `(${columnClause})`).join(' OR ')}
       ${filterSql}
-      ORDER BY ${alias}.id
+      ORDER BY ${this.orderByColumns(alias)}
       LIMIT ? OFFSET ?
     `
     try {
@@ -397,6 +455,39 @@ export abstract class SqliteBackedEngine<
 
   /** 内存后端检索；只在没有数据库连接时调用。 */
   protected abstract searchInMemory(query: string, options: TOptions, limit: number): THit[]
+
+  /**
+   * 按主键或领域 id 读取一条记录，跳过校验失败的 SQLite 行。
+   * @param column - 查询列名。
+   * @param value - 列值。
+   * @param mapRow - SQLite 行到记录的映射。
+   * @param fromMemory - 无数据库连接时的内存查找。
+   * @param table - 查询表名；缺省为引擎主表。
+   * @returns 记录，缺失、损坏或不可见时为 undefined。
+   */
+  protected readRecord<TRecord>(
+    column: string,
+    value: string,
+    mapRow: (row: Record<string, unknown>) => TRecord,
+    fromMemory: () => TRecord | undefined,
+    table?: string,
+  ): TRecord | undefined {
+    const row = table === undefined
+      ? this.sqlite.findRow(column, value)
+      : this.sqlite.findRow(column, value, table)
+    if (row !== undefined) {
+      try {
+        return mapRow(row)
+      } catch (error) {
+        if (error instanceof LegalRowError) {
+          this.sqlite.reportRowValidation(error)
+          return undefined
+        }
+        throw error
+      }
+    }
+    return this.sqlite.connected ? undefined : fromMemory()
+  }
 
   /** 关闭底层数据库连接（内存模式无操作）。 */
   close(): void {

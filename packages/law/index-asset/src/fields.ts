@@ -96,6 +96,10 @@ export function readOptionalDate(root: Record<string, unknown>, field: string, f
   if (typeof value !== 'string' || !ISO_DATE.test(value)) {
     throw fail(`字段 ${field} 必须是 null 或 YYYY-MM-DD`)
   }
+  const parsed = new Date(`${value}T00:00:00Z`)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw fail(`字段 ${field} 必须是 null 或 YYYY-MM-DD（日历中不存在该日期：${value}）`)
+  }
   return value
 }
 
@@ -107,7 +111,7 @@ export function readOptionalDate(root: Record<string, unknown>, field: string, f
  * @returns the integer.
  */
 export function readCount(value: unknown, where: string, fail: AssetFail): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
     throw fail(`${where} 必须是正整数`)
   }
   return value

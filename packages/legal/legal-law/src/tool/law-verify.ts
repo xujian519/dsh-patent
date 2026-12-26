@@ -18,8 +18,13 @@ import {
   citationVerifyToolOptions,
   countCitationDecisions,
   formatArticleCitation,
+  resolveSupportThreshold,
+  type UnrecognizedReportSummary,
 } from '@deepseek-ai/dsh-law-core'
-import { extractLegalLawReferences, parseLegalLawReference, scanUnrecognizedLegalCitations } from '../reference.ts'
+import {
+  legalLawReferenceParser,
+  type LegalLawReferenceParser,
+} from '../reference.ts'
 import { renderLegalCitationRows, resolveLegalCitationPolicy, verifyLegalCitation } from '../verify.ts'
 import type { LegalVerifyOptions } from '../verify.ts'
 import type {
@@ -71,6 +76,8 @@ export type LegalLawVerifyFinding = {
   paragraph?: number
   /** Item number, when the reference names one. */
   item?: number
+  /** Subitem (目) number, when the reference names one; reported, not checked. */
+  subitem?: number
   decision: LegalCitationDecision
   /** How this deployment treats the decision. */
   policy: LegalCitationPolicy
@@ -87,6 +94,8 @@ export type LegalLawVerifyOutput = {
    * Citation-like fragments in the input text that the parser did not resolve.
    */
   unrecognized: string[]
+  /** Counts of unrecognized fragments before the display list was capped. */
+  unrecognizedSummary?: UnrecognizedReportSummary
 }
 
 /** Injected collaborators: the index and the deployment's policy. */
@@ -122,6 +131,7 @@ const DESCRIPTION = [
  */
 export function createLegalLawVerifyTool(options: LegalLawVerifyToolOptions): ToolDefinition {
   const { baselines: index, policies, supportThreshold } = options
+  validateThreshold(supportThreshold)
   return defineTool(citationVerifyToolOptions({
     name: 'legal_law_verify',
     description: DESCRIPTION,
@@ -134,15 +144,29 @@ export function createLegalLawVerifyTool(options: LegalLawVerifyToolOptions): To
       // The parser must know every law the index carries before it can read a
       // citation, so an on-demand index reads its manifest before extraction.
       // Only the laws the references name are parsed.
+      const parser = index instanceof Map ? legalLawReferenceParser : index.references ?? legalLawReferenceParser
       if (!(index instanceof Map)) await index.loadNames(signal)
       signal.throwIfAborted()
-      const references = referencesToCheck(args)
+      const references = referencesToCheck(args, parser)
       const baselines = index instanceof Map
         ? index
         : await index.load(references.map(reference => reference.law), signal)
-      return runVerify(args, references, baselines, policies, supportThreshold)
+      return runVerify(args, references, baselines, policies, supportThreshold, parser)
     },
   }))
+}
+
+/** Validate the tool-level threshold before any run can decide a citation. */
+function validateThreshold(value: number | undefined): void {
+  if (value === undefined) return
+  try {
+    resolveSupportThreshold(value)
+  } catch (error) {
+    throw new LegalLawVerifyToolError(
+      'invalid_support_threshold',
+      error instanceof Error ? error.message : String(error),
+    )
+  }
 }
 
 const FINDING_SCHEMA = citationFindingSchema({
@@ -152,6 +176,7 @@ const FINDING_SCHEMA = citationFindingSchema({
   amendment: { type: 'number' },
   paragraph: { type: 'number' },
   item: { type: 'number' },
+  subitem: { type: 'number' },
   ...CITATION_FINDING_DECISION_PROPERTIES,
 })
 
@@ -162,13 +187,14 @@ const FINDING_SCHEMA = citationFindingSchema({
  * Reference parsing needs the index's law names but none of its article data,
  * so this runs after the manifest read and before any law file is parsed.
  * @param args - the tool input.
+ * @param parser - the reference parser bound to this tool's index.
  * @returns the parsed references, in the order their findings are reported.
  * @throws LegalLawVerifyToolError when a requested reference is not exactly one reference.
  */
-function referencesToCheck(args: LegalLawVerifyInput): LegalLawReference[] {
-  const references = args.text === undefined ? [] : extractLegalLawReferences(args.text)
+function referencesToCheck(args: LegalLawVerifyInput, parser: LegalLawReferenceParser): LegalLawReference[] {
+  const references = args.text === undefined ? [] : parser.extract(args.text)
   for (const raw of args.references ?? []) {
-    const reference = parseLegalLawReference(raw)
+    const reference = parser.parse(raw)
     if (reference === null) {
       throw new LegalLawVerifyToolError('unparsable_reference', `无法把「${raw}」解析为单条法条引用：请给出条号（如 民法典第143条）`)
     }
@@ -184,6 +210,7 @@ function runVerify(
   baselines: Map<LegalLawName, LegalLawBaseline>,
   policies: LegalCitationPolicySet,
   supportThreshold: number | undefined,
+  parser: LegalLawReferenceParser,
 ): LegalLawVerifyOutput {
   const options: LegalVerifyOptions = {
     ...(args.proposition === undefined ? {} : { proposition: args.proposition }),
@@ -196,7 +223,7 @@ function runVerify(
     count: countDecisions,
     unrecognized: () => args.text === undefined
       ? []
-      : scanUnrecognizedLegalCitations(args.text, findings.map(finding => finding.reference)),
+      : parser.scanUnrecognizedSummary(args.text, findings.map(finding => finding.reference)),
   })
 }
 
@@ -210,6 +237,7 @@ function toFinding(finding: LegalCitationFinding, policies: LegalCitationPolicyS
     ...(reference.amendment === undefined ? {} : { amendment: reference.amendment }),
     ...(reference.paragraph === undefined ? {} : { paragraph: reference.paragraph }),
     ...(reference.item === undefined ? {} : { item: reference.item }),
+    ...(reference.subitem === undefined ? {} : { subitem: reference.subitem }),
     decision: finding.decision,
     policy: resolveLegalCitationPolicy(finding, policies),
     reason: finding.reason,
@@ -227,8 +255,13 @@ function findingLabel(finding: LegalLawVerifyFinding): string {
 }
 
 /** Render the tool report: the decision table plus what a block or a gap means. */
-function renderToolReport(findings: LegalLawVerifyFinding[], blocked: boolean, unrecognized: string[]): string {
-  const lines = citationReportLines(findings, unrecognized, findingLabel, renderLegalCitationRows)
+function renderToolReport(
+  findings: LegalLawVerifyFinding[],
+  blocked: boolean,
+  unrecognized: string[],
+  summary?: UnrecognizedReportSummary,
+): string {
+  const lines = citationReportLines(findings, unrecognized, findingLabel, renderLegalCitationRows, summary)
   if (blocked) {
     lines.push('', '**存在被拦截的引用**：先补证或改写该断言，再交付。')
   }

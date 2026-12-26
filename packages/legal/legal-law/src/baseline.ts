@@ -30,7 +30,12 @@ import {
   type AssetFail,
 } from '@deepseek-ai/dsh-index-asset'
 import { LEGAL_LAW_MANIFEST_FILE, legalLawBaselineDir, listLegalLawFiles } from './asset-location.ts'
-import { rebuildStatutePattern, INITIAL_LAW_NAMES } from './reference.ts'
+import {
+  createLegalLawReferenceParser,
+  legalLawAliasKey,
+  INITIAL_LAW_NAMES,
+  rebuildStatutePattern,
+} from './reference.ts'
 import type {
   LegalArticleEntry,
   LegalLawBaseline,
@@ -55,9 +60,10 @@ export class LegalLawBaselineError extends IndexAssetError {
   /**
    * @param message - what is wrong with the asset.
    * @param origin - the file the error came from.
+   * @param options - underlying cause, when one exists.
    */
-  constructor(message: string, origin: string | null) {
-    super(message, origin)
+  constructor(message: string, origin: string | null, options?: ErrorOptions) {
+    super(message, origin, options)
     this.name = 'LegalLawBaselineError'
   }
 }
@@ -96,7 +102,7 @@ function legalLawIndexFiles(baselineDir?: string): string[] {
   try {
     files = listLegalLawFiles(dir)
   } catch (error) {
-    throw new LegalLawBaselineError(`法条索引目录不可读：${dir}（${(error as Error).message}）`, dir)
+    throw new LegalLawBaselineError(`法条索引目录不可读：${dir}（${(error as Error).message}）`, dir, { cause: error })
   }
   if (files.length === 0) throw new LegalLawBaselineError(`法条索引目录下没有 .yaml 文件：${dir}`, dir)
   return files
@@ -113,11 +119,21 @@ function legalLawIndexFiles(baselineDir?: string): string[] {
 export function assertLegalLawIndexReadable(baselineDir?: string): void {
   legalLawIndexFiles(baselineDir)
   const manifest = join(legalLawBaselineDir(baselineDir), LEGAL_LAW_MANIFEST_FILE)
+  let source: string
   try {
-    statSync(manifest)
+    const stats = statSync(manifest)
+    if (!stats.isFile()) {
+      throw new Error(stats.isDirectory() ? '路径是目录而不是文件' : '路径不是常规文件')
+    }
+    source = readFileSync(manifest, 'utf8')
   } catch (error) {
-    throw new LegalLawBaselineError(`法条索引清单不可读：${manifest}（${(error as Error).message}）`, manifest)
+    throw new LegalLawBaselineError(
+      `法条索引清单不可读：${manifest}（${error instanceof Error ? error.message : String(error)}）`,
+      manifest,
+      { cause: error },
+    )
   }
+  parseLegalLawManifest(source, manifest)
 }
 
 /**
@@ -151,7 +167,53 @@ export function parseLegalLawManifest(source: string, origin: string): LegalLawM
     files.add(entry.file)
   }
   if (manifest.size === 0) throw fail('法条索引清单没有登记任何法律')
+  assertUniqueManifestAliases([...manifest.values()], fail)
   return manifest
+}
+
+/** Normalize a law or document title for duplicate detection. */
+function normalizedTitleKey(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
+}
+
+/** Reject formal titles or canonical aliases that map to different laws. */
+function assertUniqueManifestAliases(
+  entries: readonly LegalLawIndexEntry[],
+  fail: AssetFail,
+): void {
+  const lawsByKey = new Map<string, LegalLawIndexEntry>()
+  const titles = new Map<string, LegalLawIndexEntry>()
+  const aliases = new Map<string, LegalLawIndexEntry>()
+  for (const entry of entries) {
+    lawsByKey.set(normalizedTitleKey(entry.law), entry)
+  }
+  for (const entry of entries) {
+    const titleKey = normalizedTitleKey(entry.document)
+    const titleOwner = titles.get(titleKey)
+    if (titleOwner !== undefined && titleOwner.law !== entry.law) {
+      throw fail(
+        `正式标题冲突：「${entry.document}」同时登记给 ${titleOwner.law}（${titleOwner.file}）与 ${entry.law}（${entry.file}）`,
+      )
+    }
+    titles.set(titleKey, entry)
+
+    const aliasKey = legalLawAliasKey(entry.document)
+    if (aliasKey === '') continue
+    const lawOwner = lawsByKey.get(aliasKey)
+    if (lawOwner !== undefined && lawOwner.law !== entry.law) {
+      throw fail(
+        `别名冲突：「${entry.document}」的规范化别名 ${aliasKey} 与法律 ${lawOwner.law}（${lawOwner.file}）冲突`,
+      )
+    }
+    if (aliasKey === normalizedTitleKey(entry.law)) continue
+    const aliasOwner = aliases.get(aliasKey)
+    if (aliasOwner !== undefined && aliasOwner.law !== entry.law) {
+      throw fail(
+        `别名冲突：${aliasOwner.law}（${aliasOwner.file}）与 ${entry.law}（${entry.file}）共享规范化别名 ${aliasKey}`,
+      )
+    }
+    aliases.set(aliasKey, entry)
+  }
 }
 
 /** Read one manifest row, rejecting anything that is not three non-empty strings. */
@@ -185,13 +247,24 @@ export function createLegalLawIndex(baselineDir?: string): LegalLawIndex {
   const dir = legalLawBaselineDir(baselineDir)
   const baselines = new Map<LegalLawName, LegalLawBaseline>()
   const loading = new Map<LegalLawName, Promise<LegalLawBaseline>>()
+  const references = createLegalLawReferenceParser(INITIAL_LAW_NAMES)
   let manifest: Promise<LegalLawManifest> | undefined
+
+  const applyManifestToParser = (loaded: LegalLawManifest): void => {
+    const names = new Set<LegalLawName>(INITIAL_LAW_NAMES)
+    const aliases = new Map<string, LegalLawName>()
+    for (const entry of loaded.values()) {
+      names.add(entry.law)
+      const aliasKey = legalLawAliasKey(entry.document)
+      if (aliasKey !== '' && aliasKey !== normalizedTitleKey(entry.law)) aliases.set(aliasKey, entry.law)
+    }
+    references.rebuild([...names], aliases)
+  }
 
   const manifestOf = (): Promise<LegalLawManifest> => {
     manifest ??= readLegalLawManifest(dir).then(
       (loaded) => {
-        resetLegalLawIndex()
-        registerManifestNames(loaded)
+        applyManifestToParser(loaded)
         return loaded
       },
       (error: unknown) => {
@@ -217,7 +290,7 @@ export function createLegalLawIndex(baselineDir?: string): LegalLawIndex {
     const file = join(dir, entry.file)
     const pending = (async () => {
       const source = await readIndexFile(file).catch((error: unknown) => {
-        throw new LegalLawBaselineError(`法条索引文件不可读：${file}（${(error as Error).message}）`, file)
+        throw new LegalLawBaselineError(`法条索引文件不可读：${file}（${(error as Error).message}）`, file, { cause: error })
       })
       const baseline = parseLegalLawBaseline(source, file)
       if (baseline.law !== entry.law || baseline.document !== entry.document) {
@@ -225,6 +298,17 @@ export function createLegalLawIndex(baselineDir?: string): LegalLawIndex {
           `法条索引清单与文件不一致：清单登记 ${entry.law}/《${entry.document}》，文件声明 ${baseline.law}/《${baseline.document}》`,
           file,
         )
+      }
+      const aliasKey = legalLawAliasKey(baseline.document)
+      for (const other of (await manifestOf()).values()) {
+        if (other.law === entry.law) continue
+        if (normalizedTitleKey(other.document) === normalizedTitleKey(baseline.document)
+          || (aliasKey !== '' && legalLawAliasKey(other.document) === aliasKey)) {
+          throw new LegalLawBaselineError(
+            `别名冲突：${baseline.law}（${file}）与 ${other.law}（${other.file}）共享正式标题或别名`,
+            file,
+          )
+        }
       }
       baselines.set(baseline.law, baseline)
       return baseline
@@ -238,12 +322,15 @@ export function createLegalLawIndex(baselineDir?: string): LegalLawIndex {
   }
 
   return {
+    references,
     async loadNames(signal) {
       const loaded = await manifestFor(signal)
+      applyManifestToParser(loaded)
       return Object.freeze([...loaded.keys()])
     },
     async load(laws, signal) {
       const loaded = await manifestFor(signal)
+      applyManifestToParser(loaded)
       const found = new Map<LegalLawName, LegalLawBaseline>()
       for (const law of new Set(laws)) {
         throwIfStopped(signal)
@@ -308,25 +395,127 @@ async function readLegalLawManifest(dir: string): Promise<LegalLawManifest> {
   try {
     source = await readIndexFile(file)
   } catch (error) {
-    throw new LegalLawBaselineError(`法条索引清单不可读：${file}（${(error as Error).message}）`, file)
+    throw new LegalLawBaselineError(`法条索引清单不可读：${file}（${(error as Error).message}）`, file, { cause: error })
   }
   return parseLegalLawManifest(source, file)
 }
 
-/**
- * Start one whole-corpus load: list the index files and reset the parser's
- * name tables, so names from a previously loaded directory cannot leak in.
- * @param baselineDir - directory override; defaults to the packaged assets.
- * @returns the files to parse and the empty baseline map to fill.
- * @throws LegalLawBaselineError when the directory is unreadable or empty.
- */
-function beginLoad(baselineDir?: string): {
+/** One alias or title owner observed while loading a corpus. */
+type AliasOwner = { law: LegalLawName; file: string }
+
+/** Local corpus state filled before any global parser state changes. */
+type CorpusLoad = {
   files: string[]
   baselines: Map<LegalLawName, LegalLawBaseline>
-} {
-  const files = legalLawIndexFiles(baselineDir)
-  resetLegalLawIndex()
-  return { files, baselines: new Map() }
+  titles: Map<string, AliasOwner>
+  aliases: Map<string, AliasOwner>
+  laws: Map<string, AliasOwner>
+}
+
+/**
+ * Start one whole-corpus load: list the index files without mutating the
+ * parser's name tables, so a failed or cancelled load publishes nothing.
+ * @param baselineDir - directory override; defaults to the packaged assets.
+ * @returns the files to parse and the empty corpus state to fill.
+ * @throws LegalLawBaselineError when the directory is unreadable or empty.
+ */
+function beginLoad(baselineDir?: string): CorpusLoad {
+  return {
+    files: legalLawIndexFiles(baselineDir),
+    baselines: new Map(),
+    titles: new Map(),
+    aliases: new Map(),
+    laws: new Map(),
+  }
+}
+
+/** Add one parsed baseline to a corpus load, rejecting duplicate identities and alias conflicts. */
+function registerLoadedBaseline(load: CorpusLoad, baseline: LegalLawBaseline, file: string): void {
+  if (load.baselines.has(baseline.law)) {
+    throw new LegalLawBaselineError(`同一部法律被索引了两次：${baseline.law}`, file)
+  }
+  const lawKey = normalizedTitleKey(baseline.law)
+  const aliasOwner = load.aliases.get(lawKey)
+  if (aliasOwner !== undefined && aliasOwner.law !== baseline.law) {
+    throw new LegalLawBaselineError(
+      `别名冲突：${baseline.law}（${file}）与 ${aliasOwner.law}（${aliasOwner.file}）共享规范化名称`,
+      file,
+    )
+  }
+  const titleKey = normalizedTitleKey(baseline.document)
+  const titleOwner = load.titles.get(titleKey)
+  if (titleOwner !== undefined && titleOwner.law !== baseline.law) {
+    throw new LegalLawBaselineError(
+      `正式标题冲突：${baseline.law}（${file}）与 ${titleOwner.law}（${titleOwner.file}）使用相同标题`,
+      file,
+    )
+  }
+  const aliasKey = legalLawAliasKey(baseline.document)
+  if (aliasKey !== '') {
+    const lawOwner = load.laws.get(aliasKey)
+    if (lawOwner !== undefined && lawOwner.law !== baseline.law) {
+      throw new LegalLawBaselineError(
+        `别名冲突：${baseline.law}（${file}）的正式标题与 ${lawOwner.law}（${lawOwner.file}）冲突`,
+        file,
+      )
+    }
+    if (aliasKey !== lawKey) {
+      const existingAlias = load.aliases.get(aliasKey)
+      if (existingAlias !== undefined && existingAlias.law !== baseline.law) {
+        throw new LegalLawBaselineError(
+          `别名冲突：${baseline.law}（${file}）与 ${existingAlias.law}（${existingAlias.file}）共享规范化别名`,
+          file,
+        )
+      }
+      load.aliases.set(aliasKey, { law: baseline.law, file })
+    }
+  }
+  load.titles.set(titleKey, { law: baseline.law, file })
+  load.laws.set(lawKey, { law: baseline.law, file })
+  load.baselines.set(baseline.law, baseline)
+}
+
+/** Publish a fully loaded corpus to the module-level reference parser. */
+function commitCorpus(load: CorpusLoad): void {
+  _knownNames.clear()
+  for (const name of INITIAL_LAW_NAMES) _knownNames.add(name)
+  _knownAliases.clear()
+  for (const baseline of load.baselines.values()) {
+    _knownNames.add(baseline.law)
+    const aliasKey = legalLawAliasKey(baseline.document)
+    if (aliasKey !== '' && aliasKey !== normalizedTitleKey(baseline.law)) {
+      _knownAliases.set(aliasKey, baseline.law)
+    }
+  }
+  finalizeStatutePattern()
+}
+
+/** Read one whole-corpus file synchronously, wrapping file-system failures. */
+function readBaselineFileSync(file: string): string {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch (error) {
+    throw new LegalLawBaselineError(
+      `法条索引文件不可读：${file}（${error instanceof Error ? error.message : String(error)}）`,
+      file,
+      { cause: error },
+    )
+  }
+}
+
+/** Read one whole-corpus file asynchronously, keeping caller cancellation intact. */
+async function readBaselineFile(file: string, signal?: AbortSignal): Promise<string> {
+  try {
+    return await readFile(file, { encoding: 'utf8', signal })
+  } catch (error) {
+    if (signal?.aborted === true) throw signal.reason
+    if (error instanceof Error && error.name === 'AbortError') throw error
+    throw new LegalLawBaselineError(
+      `法条索引文件不可读：${file}（${error instanceof Error ? error.message : String(error)}）`,
+      file,
+      { cause: error },
+    )
+  }
 }
 
 /**
@@ -336,13 +525,12 @@ function beginLoad(baselineDir?: string): {
  * @throws LegalLawBaselineError when the directory is unreadable, empty, or holds a malformed file.
  */
 export function loadLegalLawBaselines(baselineDir?: string): Map<LegalLawName, LegalLawBaseline> {
-  const { files, baselines } = beginLoad(baselineDir)
-
-  for (const file of files) {
-    registerBaseline(baselines, parseLegalLawBaseline(readFileSync(file, 'utf8'), file), file)
+  const load = beginLoad(baselineDir)
+  for (const file of load.files) {
+    registerLoadedBaseline(load, parseLegalLawBaseline(readBaselineFileSync(file), file), file)
   }
-  finalizeStatutePattern()
-  return baselines
+  commitCorpus(load)
+  return load.baselines
 }
 
 /**
@@ -362,64 +550,20 @@ export async function loadLegalLawBaselinesAsync(
   baselineDir?: string,
   signal?: AbortSignal,
 ): Promise<Map<LegalLawName, LegalLawBaseline>> {
-  const { files, baselines } = beginLoad(baselineDir)
-  for (const file of files) {
+  const load = beginLoad(baselineDir)
+  for (const file of load.files) {
     signal?.throwIfAborted()
-    const baseline = parseLegalLawBaseline(await readFile(file, { encoding: 'utf8', signal }), file)
-    registerBaseline(baselines, baseline, file)
+    const source = await readBaselineFile(file, signal)
+    signal?.throwIfAborted()
+    registerLoadedBaseline(load, parseLegalLawBaseline(source, file), file)
     // Parsing one file is synchronous; yield so other sessions run between files.
     await new Promise<void>(resolve => setImmediate(resolve))
+    signal?.throwIfAborted()
   }
-  finalizeStatutePattern()
-  return baselines
-}
-
-/**
- * Drop the names and aliases a previous load registered, restoring the
- * hand-indexed set before another index directory is read.
- *
- * The reference pattern is process-wide, so names left over from a previously
- * loaded directory would still be recognized against an index that does not
- * carry them, and their citations would be reported `not-indexed` — a block
- * that depends on load history rather than on the current index.
- */
-function resetLegalLawIndex(): void {
-  _knownNames.clear()
-  for (const name of INITIAL_LAW_NAMES) _knownNames.add(name)
-  _knownAliases.clear()
-  finalizeStatutePattern()
-}
-
-/** Register every law a manifest declares, so the parser recognizes it before any file is parsed. */
-function registerManifestNames(manifest: LegalLawManifest): void {
-  for (const entry of manifest.values()) {
-    _knownNames.add(entry.law)
-    registerAlias(entry.law, entry.document)
-  }
-  finalizeStatutePattern()
-}
-
-/** Add one parsed baseline, rejecting duplicate law names and tracking its alias. */
-function registerBaseline(
-  baselines: Map<LegalLawName, LegalLawBaseline>,
-  baseline: LegalLawBaseline,
-  file: string,
-): void {
-  if (baselines.has(baseline.law)) {
-    throw new LegalLawBaselineError(`同一部法律被索引了两次：${baseline.law}`, file)
-  }
-  baselines.set(baseline.law, baseline)
-  // Track known law names for discoverability
-  _knownNames.add(baseline.law)
-  registerAlias(baseline.law, baseline.document)
-}
-
-/** Map a document title to its short law name; a formal citation writes the title. */
-function registerAlias(law: LegalLawName, document: string): void {
-  // The index keys the entry by the short name (会计法) while the title carries
-  // the formal one (中华人民共和国会计法), so both forms must resolve.
-  const title = document.replace(/（[^）]*）$/u, '').trim()
-  if (title !== '' && title !== law) _knownAliases.set(title, law)
+  signal?.throwIfAborted()
+  commitCorpus(load)
+  signal?.throwIfAborted()
+  return load.baselines
 }
 
 /** Rebuild the statute-matching regex after a load added names or aliases. */

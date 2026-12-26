@@ -26,7 +26,7 @@ export interface RawMarkupFinding {
 
 /** 原始标记检测选项。 */
 export interface RawMarkupOptions {
-  /** 是否放行 Markdown 语法（说明书全文输入自带 Markdown 标题/强调时用）；缺省不放行。 */
+  /** 是否放行 Markdown 语法（标题行与强调/代码/删除线，说明书全文输入自带 Markdown 时用）；缺省不放行。 */
   readonly allowMarkdown?: boolean
 }
 
@@ -43,7 +43,7 @@ const INLINE_MARKDOWN = /\*\*[^*\n]+\*\*|`[^`\n]+`|~~[^~\n]+~~/u
 
 const SCRIPT_BRACES = /[_^]\{[^{}\n]*\}/u
 
-const SCRIPT_CARET = /[\p{L}\p{N})\]]\^[\p{L}\p{N}({\[]/u
+const SCRIPT_CARET = /[\p{L}\p{N})\]]\^[+-]?[\p{L}\p{N}({\[]/u
 
 const SCRIPT_UNDERSCORE = /[\p{L}\p{N})\]]_[\p{L}\p{N}({\[]/gu
 
@@ -58,7 +58,8 @@ interface MarkupMatch {
 /**
  * 查找 `_`/`^` 上下标标记。
  * 下划线同时出现在 snake_case 标识符里（如 `technical_field`），所以只把短下标当公式标记：
- * 花括号形式、数字下标、单字母下标，或含大写字母的短变量名（如 `RH_ref`、`Q10^`）。
+ * 花括号形式、数字下标、单字母下标，或含大写字母的短变量名（如 `RH_ref`、`Q10^`）；
+ * 全大写多字母标识符（如 `API_KEY`、`UTF_8`）按标识符放行。
  * @param text - 待检查的文本。
  * @returns 最早命中；没有时 undefined。
  */
@@ -79,6 +80,10 @@ function findScriptMarkup(text: string): MarkupMatch | undefined {
     let baseStart = underscore
     while (baseStart > 0 && /[\p{L}\p{N}]/u.test(text.charAt(baseStart - 1))) baseStart -= 1
     const base = text.slice(baseStart, underscore)
+    const followingToken = /^[\p{L}\p{N}]+/u.exec(text.slice(underscore + 1))?.[0] ?? ''
+    const uppercaseIdentifier = base.length > 1 && /^\p{Lu}+$/u.test(base)
+      && (/^\p{N}/u.test(followingToken) || /^\p{Lu}+$/u.test(followingToken))
+    if (uppercaseIdentifier) continue
     const numericSubscript = /^\p{N}/u.test(following)
     const letterSubscript = /^\p{L}/u.test(following)
       && (base.length === 1 || (base.length <= 4 && /\p{Lu}/u.test(base)))
@@ -125,7 +130,7 @@ function clipExcerpt(match: string): string {
 /**
  * 查找文本中最早出现的一处原始标记。
  * @param text - 待检查的文本。
- * @param options - 检测选项（是否放行 Markdown 标题行）。
+ * @param options - 检测选项（是否放行 Markdown 语法）。
  * @returns 最早命中；没有原始标记时 undefined。
  */
 export function findRawMarkup(text: string, options: RawMarkupOptions = {}): RawMarkupFinding | undefined {

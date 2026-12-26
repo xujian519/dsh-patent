@@ -13,6 +13,8 @@ describe('findRawMarkup', () => {
     expect(findRawMarkup('温度 T_i')).toMatchObject({ kind: 'script-markup' })
     expect(findRawMarkup('E=Σ_i[Δt_i]')).toMatchObject({ kind: 'script-markup' })
     expect(findRawMarkup('f(T_i)=Q10^((T_i−T_ref)/10)')).toMatchObject({ kind: 'script-markup' })
+    expect(findRawMarkup('10^-3')).toMatchObject({ kind: 'script-markup' })
+    expect(findRawMarkup('x^-1')).toMatchObject({ kind: 'script-markup' })
     expect(findRawMarkup('m^{2}')).toMatchObject({ kind: 'script-markup' })
     expect(findRawMarkup('x_{i}')).toMatchObject({ kind: 'script-markup' })
   })
@@ -38,6 +40,7 @@ describe('findRawMarkup', () => {
       '待补录项以 ____ 表示。',
       '参数 technical_field 与 main_use 由调用方显式给出。',
       '代码标识符 snake_case_identifier 不属于公式。',
+      '环境变量 API_KEY、编码 UTF_8 与案号 CN_2026 都是标识符。',
     ]) {
       expect(findRawMarkup(text), text).toBeUndefined()
     }

@@ -24,6 +24,17 @@ describe('checkRawMarkup', () => {
     })).toEqual([])
   })
 
+  it('rejects Markdown markers in claims, abstract and title', () => {
+    const violations = checkRawMarkup({
+      claims: '一种 **增强** 装置。',
+      abstract: '本发明公开一种装置，使用 `code` 变量。',
+      title: '一种检测装置',
+    })
+    expect(violations).toHaveLength(2)
+    expect(violations[0]?.message).toContain('权利要求书')
+    expect(violations[1]?.message).toContain('说明书摘要')
+  })
+
   it('reports LaTeX and script markup in the specification text with its location', () => {
     const text = `${PLAIN_SPEC}\n\n其中 E=Σ_i[Δt_i×f(T_i)]。`
     const violations = checkRawMarkup({ text })
@@ -43,7 +54,7 @@ describe('checkRawMarkup', () => {
     const violations = checkRawMarkup({
       claims: '一种装置，满足 $R=R_0-E$。',
       abstract: '本发明公开一种装置，温度 T<sub>i</sub> 随时间变化。',
-      title: '一种 \\frac 增强装置',
+      title: '一种 **增强** 装置',
     })
     expect(violations.map(violation => violation.rule)).toEqual(['raw_markup', 'raw_markup', 'raw_markup'])
     expect(violations.map(violation => violation.message)).toEqual([

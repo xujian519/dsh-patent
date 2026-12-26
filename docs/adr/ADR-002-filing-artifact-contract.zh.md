@@ -14,7 +14,7 @@
 
 `packages/patent/patent-workflow/src/workflow/manifests.ts` 中的 `patent_disclosure_v1` 保留 `claims_draft`、`specification` 等文本键。这些键不是 `SpecDraft`。`SpecDraft` 与 `validateSpecDraft` 在 `packages/patent/patent-core/src/draft/`。把装配留到事后手组，或交给模型再写，出件可以通不过 `validateSpecDraft`，也可以在不点名缺口的情况下补上缺字段。
 
-HTML 与 PDF 在 `packages/patent/patent-document/`。DOCX 在 `packages/patent/patent-filing/`。两者在既不传输出目录也不传案号时使用 `DEFAULT_OUTPUT_DIR`，其值为 `<cwd>/.dsh/documents`。传入案号时，`packages/patent/patent-core/src/paths.ts` 的 `resolvePatentOutputDir` 写到 `<cwd>/data/cases/<案号>/outputs`。`packages/patent/patent-tools/src/tool/generate-patent-figure.ts` 的附图使用相对目录 `patent/figures`。`packages/patent/patent-tools/src/config.ts` 的 `figureOutputDir` 缺省为同一相对目录，并相对工作区根解析。案卷根的配置字段是 `workbenchCaseRoot`。[ADR-001](ADR-001-matter-folder-index.zh.md) 已把案卷目录定为真源。在案卷旁边再长一棵目录，会把同一个案卷的文件拆开。下文的决定写明这些缺省的替换。
+HTML 与 PDF 在 `packages/patent/patent-document/`。DOCX 在 `packages/patent/patent-filing/`。两者在既不传输出目录也不传案号时使用 `DEFAULT_OUTPUT_DIR`，其值为 `<cwd>/.dsh/documents`。传入案号时，`packages/patent/patent-core-host/src/paths.ts` 的 `resolvePatentOutputDir` 写到 `<cwd>/data/cases/<案号>/outputs`。`packages/patent/patent-tools/src/tool/generate-patent-figure.ts` 的附图使用相对目录 `patent/figures`。`packages/patent/patent-tools/src/config.ts` 的 `figureOutputDir` 缺省为同一相对目录，并相对工作区根解析。案卷根的配置字段是 `workbenchCaseRoot`。[ADR-001](ADR-001-matter-folder-index.zh.md) 已把案卷目录定为真源。在案卷旁边再长一棵目录，会把同一个案卷的文件拆开。下文的决定写明这些缺省的替换。
 
 ## 决定
 

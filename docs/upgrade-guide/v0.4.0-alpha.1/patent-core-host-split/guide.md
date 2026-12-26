@@ -31,7 +31,11 @@ The `patentFigureCapabilities` Cordis `Context` augmentation moved from `patent-
 2. Where a host builds a `StageProvider` for the `claim-chart` atom, bind the ports:
 
    ```ts
+   import type { PatentModelPort, StageProvider } from '@deepseek-ai/dsh-patent-core'
    import { chartSourcePort, claimChartStore } from '@deepseek-ai/dsh-patent-core-host'
+
+   declare const model: PatentModelPort
+   declare const caseId: string
 
    const provider: StageProvider = {
      llm: model,
@@ -42,5 +46,5 @@ The `patentFigureCapabilities` Cordis `Context` augmentation moved from `patent-
    ```
 
 3. A package that reads or publishes `ctx.patentFigureCapabilities` now gets its typed `Context` key from `@deepseek-ai/dsh-patent-core-host`, which carries the augmentation; add that package's types to the program (import it) if it was previously in scope only through `patent-core`.
-4. `JsonFileStore` and `JsonFileCheckpointStore` keep their persisted file formats; existing records remain readable under the host package.
+4. `JsonFileStore` keeps its persisted file format. `JsonFileCheckpointStore` reads unversioned top-level records as legacy inputs and writes new `schemaVersion: 2` records under `v2/`; it does not move or overwrite the legacy files.
 5. Run `pnpm run typecheck` and the affected package tests.

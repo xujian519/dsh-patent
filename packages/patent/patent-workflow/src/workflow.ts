@@ -12,6 +12,7 @@
  * - 审批门等 handler 抛 InterruptStageError 时，runWorkflow 暂停并返回 interrupted。
  */
 
+import { randomUUID } from 'node:crypto'
 import {
   WorkflowError,
   buildWorkflowEvidenceLedger,
@@ -36,6 +37,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { signalFor, signalMatches } from './workflow/signal.ts'
 import { runStageOnce, type RunStageOnceOptions } from './workflow/executor.ts'
+import { workflowOperationBaseId } from './workflow-operation.ts'
 
 // ---- 门面再导出（保持消费面不变） ----
 export { WorkflowError, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
@@ -47,6 +49,9 @@ export type {
   WorkflowInterrupt,
   WorkflowManifest,
   WorkflowMaterialSummary,
+  WorkflowOperationJournal,
+  WorkflowOperationRecord,
+  WorkflowOperationStateChanges,
   WorkflowRunOptions,
   WorkflowRunRecovery,
   WorkflowRunResult,
@@ -114,9 +119,13 @@ export async function runWorkflow(
   const materials = resumed === undefined
     ? currentMaterials
     : recordedMaterials
+  const operationRunId = resumed?.operationRunId
+    ?? options.runId
+    ?? (options.operationJournal === undefined ? manifest.id : `workflow-${randomUUID()}`)
   const run: StageRun = {
     manifest,
     options,
+    operationRunId,
     state: resumed === undefined ? { ...ctx } : mergeResumeState(resumed, ctx),
     stageOptions: {
       handlers,
@@ -126,6 +135,10 @@ export async function runWorkflow(
       maxRetries: manifest.validation?.maxRetries ?? 2,
       approvalGrants: options.approvalGrants,
       ctx,
+      runId: operationRunId,
+      manifestId: manifest.id,
+      ...(options.operationJournal !== undefined ? { operationJournal: options.operationJournal } : {}),
+      ...(options.retryUnknownOperations !== undefined ? { retryUnknownOperations: options.retryUnknownOperations } : {}),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
     },
     atoms,
@@ -167,6 +180,7 @@ function restoreRun(manifest: WorkflowManifest, resume: WorkflowRunResult): {
   revisionsTruncated: boolean
   rewindCounts: Map<string, number>
   materials: WorkflowMaterialSummary | undefined
+  operationRunId: string | undefined
 } {
   const recovery = resume.recovery
   if (recovery === undefined) {
@@ -202,6 +216,7 @@ function restoreRun(manifest: WorkflowManifest, resume: WorkflowRunResult): {
     revisionsTruncated: resume.revisionsTruncated ?? false,
     rewindCounts: new Map(Object.entries(recovery.rewindCounts)),
     materials: recovery.materials,
+    operationRunId: recovery.operationRunId,
   }
 }
 
@@ -251,6 +266,8 @@ type StageAtoms = NonNullable<WorkflowRunOptions['atoms']>
 type StageRun = {
   manifest: WorkflowManifest
   options: WorkflowRunOptions
+  /** Stable run identity used by operation receipts and interrupted recovery records. */
+  operationRunId: string
   /** 累积的执行态；阶段输出合并进该对象，回退时按阶段清除。 */
   state: PipelineState
   stageOptions: RunStageOnceOptions
@@ -473,6 +490,13 @@ function stageWindow(manifest: WorkflowManifest, index: number, maxParallelStage
   return window
 }
 
+/** Stable operation base for the current stage invocation and rewind epoch. */
+function stageOperationBaseId(run: StageRun, stage: WorkflowStage): string | undefined {
+  if (run.options.operationJournal === undefined) return undefined
+  const epoch = [...run.rewindCounts.values()].reduce((sum, count) => sum + count, 0)
+  return workflowOperationBaseId(run.operationRunId, run.manifest.id, stage.id, epoch)
+}
+
 /**
  * 并行组：各阶段独立执行，组内出现中断即停止本组。
  * @param run - 执行态。
@@ -491,20 +515,57 @@ async function runParallelGroup(
     if (groupStage === undefined) break
     run.options.onStage?.(groupStage.id, startIndex + gi, run.manifest.stages.length)
   }
-  const outcomes = await Promise.all(group.map(stage =>
-    runStageOnce(stage, run.state, { ...run.stageOptions, isolateMainKey: true })))
+  const baseState = structuredClone(run.state)
+  const isolatedStates: Array<PipelineState | undefined> = []
+  const outcomes = await Promise.all(group.map((stage, index) => {
+    const operationBaseId = stageOperationBaseId(run, stage)
+    const isolatedState = structuredClone(baseState)
+    isolatedStates[index] = isolatedState
+    return runStageOnce(stage, isolatedState, {
+      ...run.stageOptions,
+      isolateMainKey: true,
+      ...(operationBaseId === undefined ? {} : { operationBaseId }),
+    })
+  }))
   for (let gi = 0; gi < outcomes.length; gi += 1) {
     const outcome = outcomes[gi]
     const groupStage = group[gi]
     if (outcome === undefined || groupStage === undefined) break
+    if (outcome.outcomeUnknown !== undefined) {
+      run.resumeIndex = startIndex + gi
+      return {
+        stageId: groupStage.id,
+        message: outcome.outcomeUnknown.message,
+        data: { outcomeUnknown: true, operationId: outcome.outcomeUnknown.operationId },
+      }
+    }
     if (outcome.interrupted) {
       // 并行窗口内已落地的结果前缀即恢复点游标：中断阶段自身不产生结果。
       run.resumeIndex = startIndex + gi
       return outcome.interrupted
     }
+    const isolatedState = isolatedStates[gi]
+    if (isolatedState !== undefined) mergeIsolatedState(run.state, baseState, isolatedState)
     pushStageResult(run, groupStage, outcome)
   }
   return undefined
+}
+
+/** Compare JSON state values without collapsing distinct primitive types. */
+function comparableStateValue(value: unknown): string {
+  return `${typeof value}:${JSON.stringify(value)}`
+}
+
+/** Merge only the keys changed by one isolated parallel stage back into the shared state. */
+function mergeIsolatedState(target: PipelineState, before: PipelineState, after: PipelineState): void {
+  for (const key of Object.keys(before)) {
+    if (!Object.hasOwn(after, key)) Reflect.deleteProperty(target, key)
+  }
+  for (const [key, value] of Object.entries(after)) {
+    if (!Object.hasOwn(before, key) || comparableStateValue(before[key]) !== comparableStateValue(value)) {
+      target[key] = structuredClone(value)
+    }
+  }
 }
 
 /**
@@ -518,7 +579,21 @@ async function runSingleStage(run: StageRun, index: number): Promise<StageStep> 
   const stage = run.manifest.stages[index]
   if (stage === undefined) return { nextIndex: null }
   run.options.onStage?.(stage.id, index, run.manifest.stages.length)
-  const outcome = await runStageOnce(stage, run.state, run.stageOptions)
+  const operationBaseId = stageOperationBaseId(run, stage)
+  const outcome = await runStageOnce(stage, run.state, {
+    ...run.stageOptions,
+    ...(operationBaseId === undefined ? {} : { operationBaseId }),
+  })
+  if (outcome.outcomeUnknown !== undefined) {
+    return {
+      nextIndex: null,
+      interrupted: {
+        stageId: stage.id,
+        message: outcome.outcomeUnknown.message,
+        data: { outcomeUnknown: true, operationId: outcome.outcomeUnknown.operationId },
+      },
+    }
+  }
   if (outcome.interrupted) return { nextIndex: null, interrupted: outcome.interrupted }
   const { output, retries, revisionSignals = [] } = outcome
 
@@ -732,6 +807,23 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
     manifestId: run.manifest.id,
     ...(run.options.runId !== undefined ? { runId: run.options.runId } : {}),
   })
+  const unknownOperationId = interrupted?.data['outcomeUnknown'] === true
+    ? interrupted.data['operationId']
+    : undefined
+  let interruptedFields: Pick<WorkflowRunResult, 'interrupted' | 'recovery'> = {}
+  if (interrupted !== undefined) {
+    const recovery: NonNullable<WorkflowRunResult['recovery']> = {
+      nextStageIndex: run.resumeIndex,
+      state: run.state,
+      rewindCounts: Object.fromEntries(run.rewindCounts),
+      pendingRevisions: run.pendingRevisions,
+    }
+    if (run.materials !== undefined) recovery.materials = run.materials
+    if (run.options.operationJournal !== undefined) {
+      recovery.operationRunId = run.operationRunId
+    }
+    interruptedFields = { interrupted, recovery }
+  }
   const result: WorkflowRunResult = {
     manifestId: run.manifest.id,
     ...(run.options.planId !== undefined ? { planId: run.options.planId } : {}),
@@ -745,15 +837,13 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
     ...(evidenceLedger.receipts.length > 0 ? { evidenceLedger } : {}),
     ...(run.revisions.length > 0 ? { revisions: run.revisions } : {}),
     ...(run.revisionsTruncated ? { revisionsTruncated: true } : {}),
-    ...(interrupted
+    ...interruptedFields,
+    ...(interrupted !== undefined && typeof unknownOperationId === 'string'
       ? {
-        interrupted,
-        recovery: {
-          nextStageIndex: run.resumeIndex,
-          state: run.state,
-          rewindCounts: Object.fromEntries(run.rewindCounts),
-          pendingRevisions: run.pendingRevisions,
-          ...(run.materials !== undefined ? { materials: run.materials } : {}),
+        outcomeUnknown: {
+          stageId: interrupted.stageId,
+          operationId: unknownOperationId,
+          message: interrupted.message,
         },
       }
       : {}),

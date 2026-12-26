@@ -1,5 +1,5 @@
 ---
-description: "专利执行管线（`ctx.patentWorkflow`）的 Service Definition：声明式工作流执行器、灵活计划层、plantask 人机协作状态机与案卷问题条目 schema，移植自 Sati。本包把持久的 `patent/plantask`、`patent/workflow-run`、`patent/evidence-ledger`、`patent/legal-gaps`、`patent/filing-review` 与 `patent/model-call` 事件写入调用代理的会话日志，并经可选的 `ctx.approval` 接缝解决 plantask 审批。"
+description: "专利执行管线（`ctx.patentWorkflow`）的 Service Definition：声明式工作流执行器、灵活计划层、plantask 人机协作状态机与案卷问题条目 schema，移植自 Sati。本包把持久的 `patent/plantask`、`patent/plantask-recovery`、`patent/workflow-run`、`patent/evidence-ledger`、`patent/legal-gaps`、`patent/filing-review` 与 `patent/model-call` 事件写入调用代理的会话日志，并经可选的 `ctx.approval` 接缝解决 plantask 审批。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-专利执行管线（`ctx.patentWorkflow`）的 Service Definition：声明式工作流执行器、灵活计划层、plantask 人机协作状态机与案卷问题条目 schema，移植自 Sati。本包把持久的 `patent/plantask`、`patent/workflow-run`、`patent/evidence-ledger`、`patent/legal-gaps`、`patent/filing-review` 与 `patent/model-call` 事件写入调用代理的会话日志，并经可选的 `ctx.approval` 接缝解决 plantask 审批。
+专利执行管线（`ctx.patentWorkflow`）的 Service Definition：声明式工作流执行器、灵活计划层、plantask 人机协作状态机与案卷问题条目 schema，移植自 Sati。本包把持久的 `patent/plantask`、`patent/plantask-recovery`、`patent/workflow-run`、`patent/evidence-ledger`、`patent/legal-gaps`、`patent/filing-review` 与 `patent/model-call` 事件写入调用代理的会话日志，并经可选的 `ctx.approval` 接缝解决 plantask 审批。
 
 ## 目录
 
@@ -45,11 +45,11 @@ kind: "package-reference"
 
 ### runPlantask(agent, caseId, planSteps, options?)
 
-驱动 plantask 计划经过 planning → awaiting_approval → executing。awaiting_approval 门经 `ctx.get('approval')` 解决；无审批服务时计划 fail-closed（replanning）而非自动放行。`options.autoApprove: false` 让计划停在 awaiting_approval 等待带外决策。空计划步骤在取审批前被拒绝，案卷不会在无任务时挂起。
+驱动 plantask 计划经过 planning → awaiting_approval → executing。awaiting_approval 门经 `ctx.get('approval')` 解决；无审批服务时计划 fail-closed（replanning）而非自动放行。`options.autoApprove: false` 让计划停在 awaiting_approval 等待带外决策。空计划步骤在取审批前被拒绝，案卷不会在无任务时挂起。挂起计划向所有者会话写入不可忽略、带 schema 版本的 `patent/plantask-recovery` 事件，并以规范化工作区和案卷为键把最新记录索引到 `patent_workflow_recovery` 存储域。宿主有稳定工作区身份时可传 `options.workspaceId`；省略时从会话 cwd 推导。后续决定从所有者会话日志找到已保存身份。`patent/plantask` 只保留为兼容观察事件，不再是恢复权威。该路径要求 `ctx.storageDomain`；会话日志 durability 失败会在更新索引前拒绝。
 
-### approve(caseId) / reject(caseId, feedback?)
+### approve(agent, caseId, decision) / reject(agent, caseId, decision)
 
-针对停在 awaiting_approval 的 plantask 的决策入口：`approve` 续接至 executing，`reject` 带反馈回退至 replanning。以 `caseId` 为键；无匹配的挂起 plantask 时抛错。
+针对停在 awaiting_approval 的 plantask 的异步决策入口：`approve` 续接至 executing，`reject` 带可选 `decision.feedback` 回退至 replanning，已达持久化轮次上限时直接收在 finished。`decision.expectedGeneration` 必须等于调用者审阅时的挂起 generation；当同一所有者会话在多个工作区记录了相同 caseId 时，必须用可选的 `decision.workspaceId` 指定规范化工作区，否则以 `PLANTASK_RECOVERY_CONFLICT` 拒绝猜测。调用必须给出所有者会话；没有挂起计划、由其他会话调用、generation 已陈旧，或日志与可重建索引冲突时抛 `PlantaskRecoveryError`。两条路径都追加完整恢复快照、刷写所有者会话，再更新索引；索引过期或缺失时从会话日志重建。
 
 ### loggedPatentModel(port, agent, context)
 
@@ -65,6 +65,8 @@ kind: "package-reference"
 `putCadResource`、`readCadResource` 与 `listCadResources` 在 `<caseDir>/cad-resources/scopes/<作用域摘要>/` 下维护独立、版本化的 CAD JSON 目录；七个资源名覆盖来源包、部件登记、映射表、映射解析、状态清单、准入豁免和来源影响报告。`case` 与 `project` 作用域使用不同目录；引用包含资源名与完整 SHA-256，读取校验完整 UTF-8 字节，写入不改变 `artifacts/index.json`、其白名单或 run 元数据。这些增量导出使 API 版本升为 9。
 
 `runWorkflow` 新增只读回调 `options.onStageOutput(stageId, state)`，在阶段输出合并进共享 state 后调用。回调抛错写入结果的 `warnings`，不改变阶段成败或完成判定。续跑时，恢复点之前被跳过的阶段从记录的 `stages[].output` 补采，并标记 `recoveredFromRun`；无法由主输出还原的结构化键保持部分状态。没有 `caseId` 的运行不写制品。
+
+服务挂载 `ctx.storageDomain` 时，`runWorkflow` 还会在每个非审批门阶段尝试执行前，把操作写入 `patent_workflow_operations` 域。新的记账运行未传 `runId` 时会生成独立的内部 operation run 身份；续跑继承 `recovery.operationRunId`，因此同一 manifest 的两次独立运行不会互相回放旧回执。执行器在回放完成回执或显式重试未知尝试前会核对计划动作与输入摘要，拒绝阶段输入不匹配的记录。每条记录携带稳定 operation id、输入摘要与计划动作；完成记录保存输出和顶层状态变化，使恢复时可以不再次调用外部适配器。已开始或失败记录没有完成记录、完成记录缺少状态变化，或回执写入失败时，运行都以未完成状态停在 `outcomeUnknown` 并返回阶段和 operation id，不会把存储失败当成适配器失败而自动重试。并行阶段使用共享状态的隔离副本执行，只按清单顺序合并各自改动的顶层键，因此每条回执只包含本阶段变化。调用者在核对外部效果后，必须把未知操作的基础 id 传入 `retryUnknownOperations` 续跑，否则恢复会继续停在未知操作。`callLLM`、`search`、`PatentModelRequest` 以及可选的 executor 第五参数会在适配器支持时收到稳定的基础 operation id 作为幂等键；具体尝试仍以带后缀的 operation id 记账。库直接调用 `runWorkflow` 时，只有显式提供 `options.operationJournal` 才启用相同行为。
 
 完成的 `oa_response` 运行把本轮权项写回 `oa_previous_claims`、把权项策略写回 `oa_previous_claim_strategy`，下一轮答复可按 digest 引用。收口写入优先取 `claims_draft`，答复链没有独立权项阶段时回退到 `claims`（本轮在案权项）；策略依次回退 `claim_strategy`、`claim_strategy_report`、已注入的 `previous_claim_strategy`。答复正文修改了权项的调用方应把修改后的权项作为 `claims` 传入，因为正文没有可直接复制的结构化权项输出。在审批门暂停的运行两者都不写。
 
@@ -93,13 +95,15 @@ Sati 的 `approval_pending` 事件加 `approvalDecide` 命令映射为 `approval
 | --- | --- | --- |
 | `maxRounds` | `3` | 一个案卷可用于重规划的规划轮次。达上限后，拒绝反馈不再能驱动 `replanning`：计划转至 `finished`，结果带 `roundCapExhausted: true`。`0` 表示一次重规划都不允许。 |
 | `planCompilation` | `'off'` | `off` 执行基础 manifest；`shadow` 编译并记录计划但不生效；`enforce` 执行编译后的 manifest。 |
+| `recoveryDir` | `<DSH_HOME>/patent-workflow` | 围绕恢复日志与索引更新使用的、按案卷隔离的跨进程写锁目录。 |
 
-轮次按 `caseId` 累计，计划获批进入 `executing` 或达上限进入 `finished` 时该登记清零，故同一案卷可从头再规划一轮。计数器在服务里，不入库，进程重启即重新计数。
+轮次按规范化工作区和案卷累计。计数写入版本化恢复事件，跨服务和进程重启保留；计划获批进入 `executing` 或在封顶时进入 `finished` 后清零。同一工作区中的新会话会看到同一个活动计划，不能覆盖或决定它。
 
 | 方法 | 键 | 默认 | 含义 |
 | --- | --- | --- | --- |
 | `runPlantask` | `autoApprove` | `true` | 为 false 时让计划挂起，等待带外 `approve`/`reject`。 |
 | `runPlantask` | `approvalReason` | （无） | 传给审批答案者的人类可读理由。 |
+| `runPlantask` | `workspaceId` | 会话 cwd | 部署持有稳定工作区 id 时传入的规范化身份，可替代 cwd 推导。 |
 
 <a id="plan-compilation"></a>
 ## 计划编译
@@ -120,12 +124,14 @@ Independent; the pipeline registers no prompt, tool schema, or result of its own
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知局限与延期工作
 
-- **存储经 `ctx.get('storage')` 可选** — 文件产物（workflow-run 与 flexible-plan 存储）使用调用方提供的 `JsonFileStore` 后端；服务不接线 storage-domain 接缝，ctx.storage 集成延期。
+- **不同路径的存储要求不同** — workflow-run 与 flexible-plan 文件产物仍使用调用方提供的存储；plantask 恢复必须挂载 `ctx.storageDomain` 作为可重建索引，权威仍为会话日志；由服务执行的 workflow 阶段还使用 `patent_workflow_operations` 域保存持久操作回执。
 - **运行记录只校验、不带版本号** — `JsonFileWorkflowRunStore` 对字段不符合 `WorkflowRunResult` 的记录（含阶段、中断、证据账本、回退留痕等嵌套字段）抛带文件路径的 `StoredRecordError`；`listRuns` 只列文件名、不解析内容。格式没有版本字段，不兼容的旧形状按非法记录拒绝，不做迁移。`JsonFileFlexiblePlanStore` 同样拒绝 `caseId` 与文件名不一致的计划。
 - **无答案者时审批 fail-closed** — 无审批服务挂载（或未组合答案者）时，`runPlantask` 拒绝计划转至 replanning 而非自动放行。
 - **库调用方须显式传入恢复点** — `runWorkflow` 仅在 `options.resumeFrom` 提供中断结果，且其 `recovery` 与 manifest、案件类型、阶段前缀和中断阶段相符时才续跑。只传 `approvalGrants` 仍从第一阶段开始；自动恢复与续跑 runId 由工具层负责。
-- **挂起的 plantask 决策只在内存** — 停等的计划与轮次计数器都在服务实例里；重启即丢失，`patent/plantask` 会话事件不会回读进服务。
-- **轮次计数器按进程** — `maxRounds` 计在服务里而非会话日志里：重启即清零，计划获批进入 `executing` 或收到 `finished` 也清零该登记。
+- **旧 plantask 观察记录不参与恢复** — 只有 `patent/plantask-recovery` 是权威；只含旧 `patent/plantask` 事件的会话无法通过带外入口恢复挂起计划。
+- **跨进程恢复限于本机文件系统** — 按案卷串行化使用 `withFileLock`，只在同一主机文件系统上证明写者所有权；不支持网络文件系统或跨主机共享 home。
+- **外部操作日志需要显式日志端口或服务存储** — 库直接调用 `runWorkflow` 而不传 `options.operationJournal` 时仍采用显式 `resumeFrom` 行为。不支持 `idempotencyKey` 的适配器无法自动去重重试；操作停在 `outcomeUnknown` 时，仍须调用者核对外部状态并显式传入 `retryUnknownOperations` 后再续跑。
+- **混合版本工作区须先停旧写者** — 旧读者会拒绝含必需恢复事件的会话，但仍在运行的旧进程不会检查新的工作区索引；升级部署在共享工作区启用恢复前须停止旧写者。
 
 ### 开发备注
 

@@ -21,3 +21,17 @@ ea5a7f87013cf7ab571d7ccbbc8afe38befc0b89:packages/host/device-hub/tests/apply.cl
 1f43548d37d590ddc6da7cc1f93eff3c2198a6a4:.agents/notes/archived/testing/2026-06-19-real-api-e2e-ci.i18n.yaml:generic-api-key:5
 1f43548d37d590ddc6da7cc1f93eff3c2198a6a4:.agents/notes/archived/testing/2026-06-19-real-api-e2e-ci.i18n.yaml:generic-api-key:6
 a2cd11596a4d9abea8ed63ff0318d05d71a017c6:packages/credentials/credentials-local/tests/document-recovery.spec.ts:generic-api-key:95
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery/session.v4.jsonl:generic-api-key:18
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery/session.v4.jsonl:generic-api-key:20
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery/session.v4.jsonl:generic-api-key:22
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery/session.v4.jsonl:generic-api-key:24
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery/session.v4.jsonl:generic-api-key:26
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery/session.v4.jsonl:generic-api-key:28
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-approve/session.v4.jsonl:generic-api-key:17
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-approve/session.v4.jsonl:generic-api-key:19
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-old-reader/session.v4.jsonl:generic-api-key:17
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-owner-mismatch/session.v4.jsonl:generic-api-key:17
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-round-cap/session.v4.jsonl:generic-api-key:17
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-round-cap/session.v4.jsonl:generic-api-key:19
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-round-cap/session.v4.jsonl:generic-api-key:21
+e69dcd4d4a577f5a04fc0680ce6b77db192999ea:snapshots/session/patent-plantask-recovery-round-cap/session.v4.jsonl:generic-api-key:23

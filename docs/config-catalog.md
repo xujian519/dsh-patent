@@ -5196,6 +5196,10 @@ export interface Config {
    * 缺省 off；部署可在预设里逐级开启。
    */
   planCompilation?: 'off' | 'shadow' | 'enforce'
+  /**
+   * Directory holding cross-process plantask locks. Omission uses the Harness home under `patent-workflow`.
+   */
+  recoveryDir?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-workflow -->

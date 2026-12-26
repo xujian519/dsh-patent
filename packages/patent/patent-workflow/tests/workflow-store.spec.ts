@@ -279,6 +279,11 @@ describe('JsonFileWorkflowRunStore：磁盘记录结构校验', () => {
         ['recovery.materials 非对象', 'materials', { recovery: { ...recovery, materials: 'sha256:aa' } }],
         ['recovery.materials.input 为空串', 'materials.input', { recovery: { ...recovery, materials: { input: '' } } }],
         ['recovery.materials.claims 非字符串', 'materials.claims', { recovery: { ...recovery, materials: { claims: 1 } } }],
+        ['recovery.operationRunId 为空串', 'operationRunId', { recovery: { ...recovery, operationRunId: '' } }],
+        ['outcomeUnknown 非对象', 'outcomeUnknown', { outcomeUnknown: 'pending' }],
+        ['outcomeUnknown 缺 stageId', 'stageId', { outcomeUnknown: { operationId: 'op-1', message: '待确认' } }],
+        ['outcomeUnknown 缺 operationId', 'operationId', { outcomeUnknown: { stageId: 's1', message: '待确认' } }],
+        ['outcomeUnknown 缺 message', 'message', { outcomeUnknown: { stageId: 's1', operationId: 'op-1' } }],
       ]
       for (const [index, [label, field, patch]] of cases.entries()) {
         const runId = `bad-${index}`

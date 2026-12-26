@@ -23,7 +23,7 @@ kind: "package-reference"
 - 会话工作目录（`session-cwd.ts`）：`toolCwdResolver(ctx)` 与 `callCwd(deps, exec)` 依次按 `workingDirectory` 服务、会话头 cwd、`process.cwd()` 解析工具调用的路径基准。
 - 案卷路径（`paths.ts`）：`CASE_ROOT_REL` 等目录约定、`caseRootDir`/`caseOutputsDir`/`caseWorkflowRunsDir`、`lookupCaseRoot`、`resolveConfinedPath` 与 `resolvePatentOutputDir`。
 - 持久化（`persist-utils.ts`）：`assertSafeId`、`atomicWriteJson`、`writeImmutableText`、`StoredRecordError`、`parseStoredJsonRecord` 与 `JsonFileStore`。
-- 文件图检查点（`checkpoint-store.ts`）：`JsonFileCheckpointStore` 逐字段校验记录，并要求记录 `id` 与文件名一致。
+- 文件图检查点（`checkpoint-store.ts`）：`JsonFileCheckpointStore` 在 `v2/` 下写入 `schemaVersion: 2` 记录，只把顶层无版本文件作为旧记录读取；未知版本、未知字段或 `id` 与文件名不一致都会被拒绝。
 - claim-chart 持久化（`claim-chart-store.ts`）：`saveClaimChart`、`loadClaimChart` 与 `chartFileBase` 读写 `data/cases/<caseId>/outputs/claim-chart-<chartId>.{json,md}`；`claimChartStore` 将它们暴露为 `StageProvider.claimCharts` 端口。
 - 证据规则加载器（`evidence-rule-loader.ts`）：`loadEvidenceRulesEngine(ruleDirs)` 从给定目录读取 `evidence-rules.yaml`，全部目录都找不到时回退默认权重并记警告。
 - IPC 审查标准查表（`ipc-standards-loader.ts`）：加载随包的 `assets/ipc-standards.yaml` 索引，提供按部、按明细、按法条查询与 `formatStandardsAsContext`。
@@ -43,6 +43,7 @@ kind: "package-reference"
 ## 已知限制与延后工作
 
 - **仅提供文件存储** — `JsonFileStore` 与 `JsonFileCheckpointStore` 在调用方给出的目录里按 id 各存一个 JSON 文件；`ctx.storage` 接缝尚未在此接线。
+- **旧检查点原地保留** — `JsonFileCheckpointStore` 将顶层无版本检查点作为旧记录读取，下一次保存写到 `v2/`，不移动、覆盖或删除旧文件。
 - **IPC 标准资产随本包发布** — `assets/ipc-standards.yaml` 相对本包解析，`scripts/verify-ipc-standards-source.ts` 也按本包路径核对资产。
 
 ### 开发备注

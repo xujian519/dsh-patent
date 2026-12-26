@@ -88,6 +88,8 @@ export interface PatentModelRequest {
    * instead of silently claiming wire enforcement.
    */
   schema?: unknown
+  /** Stable key for an adapter that can deduplicate a retried external call. */
+  idempotencyKey?: string
 }
 
 /** One patent-domain canonical message. */
@@ -177,7 +179,7 @@ export interface StageProvider {
    */
   callLLM?: (
     prompt: string,
-    opts?: { jsonSchema?: unknown; temperature?: number },
+    opts?: { jsonSchema?: unknown; temperature?: number; idempotencyKey?: string },
     signal?: AbortSignal,
   ) => Promise<string>
   /**
@@ -191,7 +193,7 @@ export interface StageProvider {
    * @param opts - optional stage options; currently only the hit cap.
    * @returns the mapped hits in source order.
    */
-  search?: (query: string, opts?: { maxResults?: number }) => Promise<StageSearchHit[]>
+  search?: (query: string, opts?: { maxResults?: number; idempotencyKey?: string }) => Promise<StageSearchHit[]>
   /**
    * Compiled writing skills for one workflow stage id (`stagePatterns` key).
    * The host returns the stage's `<writing_skills>` block, or `undefined` when

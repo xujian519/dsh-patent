@@ -54,7 +54,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+- 修复：已由 PR #1293 实施并合并；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-DOC-043 XLSX 预览只限制压缩输入与单元格数，归档在预算检查前同步解压全部条目
 
@@ -279,7 +279,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+- 修复：已由 PR #1293 实施并合并；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-PAT-161 受管 delivery gate 把零引用或含未识别片段的 law_verify 记为无条件通过
 
@@ -776,7 +776,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+- 修复：已由 PR #1293 实施并合并；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-PAT-195 assemble_patent_figures 重新拼版只覆盖当前页，旧页和旧摘要附图仍留在交付目录
 
@@ -987,7 +987,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1296，提交 `98cd70a943c`）；法律知识库安装改为从只读源库执行 SQLite `VACUUM INTO` 生成一致快照，包含活跃 WAL 已提交记录并排除未提交事务，保留 `noFts`/空源/输出保护流程；WAL 活跃连接、未提交事务、损坏源保留旧输出与空源测试证据见该 PR。
+- 修复：已实施（PR #1296）；法律知识库安装改为从只读源库执行 SQLite `VACUUM INTO` 生成一致快照，包含活跃 WAL 已提交记录并排除未提交事务，保留 `noFts`/空源/输出保护流程；WAL 活跃连接、未提交事务、损坏源保留旧输出与空源测试证据见该 PR。
 
 ## F-LEG-031 `related_laws` JSON 数组中的非字符串元素被渲染成伪法名
 
@@ -1275,7 +1275,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+- 修复：已由 PR #1293 实施并合并；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-PAT-225 受管留档事件已提交但派生日志写入失败后，重放成功却不再修复 `_matter-log.md`
 
@@ -1329,7 +1329,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1295，提交 `e857426847f`、`8c016974963`）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
 
 ## F-PAT-229 URL 守卫解析 DNS 后按主机名再次 fetch，存在 DNS 重绑定窗口
 
@@ -1344,7 +1344,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1295，提交 `e857426847f`、`8c016974963`）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
 
 ## F-PAT-230 `paper_download` 的浏览器兜底直接打开记录页，绕过 URL 私网防护
 
@@ -1359,7 +1359,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1295，提交 `e857426847f`、`8c016974963`）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
 
 ## F-PAT-231 文献元数据响应完整读入内存且最多缓存 500 份，没有字节预算
 
@@ -1544,7 +1544,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1295，提交 `e857426847f`、`8c016974963`）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
+- 修复：已实施（PR #1295）；IPv4/IPv6 规范化分类、DNS 固定连接与代理主机名拒绝、浏览器兜底显式私网策略声明，以及客户端 `documentStaticHtml` 服务提供的共享静态打印清理（含 SVG 样式与模板处理）的测试、门禁与真实浏览器证据见该 PR。
 
 ## F-DOC-038 HTML 预览只加空 sandbox，成品仍会自动请求外部和本机地址
 
@@ -1820,7 +1820,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已由 PR #1293 实施并合并（合并提交 `4e82bfe5d56`）；行为矩阵、测试与门禁结果见该 PR。
+- 修复：已由 PR #1293 实施并合并；行为矩阵、测试与门禁结果见该 PR。
 
 ## F-PAT-249 HTML/PDF 两个目标文件按先后覆盖发布，第二步失败会留下新旧版本混配
 
@@ -2030,7 +2030,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1296，提交 `98cd70a943c`）；新增有界描述符读取与流式 ZIP 实际解压字节计数，案卷包 zip、DOCX、交付 PDF 摘要与官方核对视图按 64 MiB、交付清单 16 MiB、比对参考图 30 MiB 封顶并传播取消信号；伪造 ZIP 头、压缩炸弹、大文件、特殊文件与取消测试证据见该 PR。
+- 修复：已实施（PR #1296）；新增有界描述符读取与流式 ZIP 实际解压字节计数，案卷包 zip、DOCX、交付 PDF 摘要与官方核对视图按 64 MiB、交付清单 16 MiB、比对参考图 30 MiB 封顶并传播取消信号；伪造 ZIP 头、压缩炸弹、大文件、特殊文件与取消测试证据见该 PR。
 
 ## F-PAT-265 目录案卷包先 lstat 再按路径 readFile，检查后换成符号链接会绕过拒绝并读入包外内容
 
@@ -3889,7 +3889,7 @@
 
 ## F-PAT-411 loadClaimChart 只验证 rows/elements 是数组，损坏图表仍被当作有效对象并在下次渲染或重跑时抛 TypeError
 
-- 位置：`packages/patent/patent-core/src/claim-chart/runtime/store.ts` 的 `loadClaimChart`：JSON 解析后只检查 `parsed.rows` 与 `parsed.elements` 是数组，随后补 `claims/gaps` 缺失值并直接 `return parsed as ClaimChart`；没有校验数组项、`targets`、模式、行字段、目标字段或缺口字段。
+- 位置：`packages/patent/patent-core-host/src/claim-chart-store.ts` 的 `loadClaimChart`：JSON 解析后只检查 `parsed.rows` 与 `parsed.elements` 是数组，随后补 `claims/gaps` 缺失值并直接 `return parsed as ClaimChart`；没有校验数组项、`targets`、模式、行字段、目标字段或缺口字段。
 - 维度：E（持久化 JSON 读取、损坏隔离与 chart 生命周期）。
 - 严重度：Low。
 - 可能性：Medium；磁盘文件可能由旧版本、人工编辑、部分写恢复或外部同步产生，模块注释明确承诺损坏文件返回 null、不崩溃。
@@ -4399,7 +4399,7 @@
 
 ## F-PAT-450 工作根内的案卷目录符号链接可让默认产出目录越出 workRoot，生成工具会写到链接目标
 
-- 位置：`packages/patent/patent-core/src/paths.ts` 的 `hasCaseEvidence`、`caseDirectoryIn`、`lookupCaseRoot`、`resolveMatterDirectory` 与 `resolvePatentOutputDir`。解析工作根下案卷时只对目录名做单段校验和 `existsSync` 证据检查，找到的 `workRoot/caseId` 或前缀匹配目录没有核对真实路径仍位于工作根；默认产出路径 `join(matter, layoutDir)` 也没有经过 `resolveConfinedPath`。
+- 位置：`packages/patent/patent-core-host/src/paths.ts` 的 `hasCaseEvidence`、`caseDirectoryIn`、`lookupCaseRoot`、`resolveMatterDirectory` 与 `resolvePatentOutputDir`。解析工作根下案卷时只对目录名做单段校验和 `existsSync` 证据检查，找到的 `workRoot/caseId` 或前缀匹配目录没有核对真实路径仍位于工作根；默认产出路径 `join(matter, layoutDir)` 也没有经过 `resolveConfinedPath`。
 - 维度：S / E（案卷目录身份、工作根约束与生成文件落盘位置）。
 - 严重度：Medium。
 - 可能性：Medium；同步盘、手工建立的案卷别名或恶意模型在已有工作区中指定的单段目录名都可能是一个链接，且目录只需带有案卷日志、`outputs` 或 `workflow-runs` 作为证据。
@@ -4412,7 +4412,7 @@
 
 ## F-PAT-451 resolveRealPath 把悬空符号链接当成不存在路径，resolveConfinedPath 因此接受并写出工作区
 
-- 位置：`packages/law/knowledge-core/src/real-path.ts` 的 `resolveRealPath` 用 `existsSync` 判断路径是否存在，而 `existsSync` 会跟随链接并把悬空链接（目标尚不存在）报告为 false；它随后回退到最近存在祖先再拼回叶子名。`packages/patent/patent-core/src/paths.ts` 的 `resolveConfinedPath` 信任该规范化结果执行包含性判定。
+- 位置：`packages/law/knowledge-core/src/real-path.ts` 的 `resolveRealPath` 用 `existsSync` 判断路径是否存在，而 `existsSync` 会跟随链接并把悬空链接（目标尚不存在）报告为 false；它随后回退到最近存在祖先再拼回叶子名。`packages/patent/patent-core-host/src/paths.ts` 的 `resolveConfinedPath` 信任该规范化结果执行包含性判定。
 - 维度：S / E（共享真实路径内核、悬空链接与工作区写入约束）。
 - 严重度：Medium。
 - 可能性：Medium；工作区可包含先创建的悬空文件链接，路径解析 API 明确承诺拒绝指向根外的最终符号链接，而目标尚不存在是常见创建阶段。
@@ -4425,7 +4425,7 @@
 
 ## F-PAT-452 JsonFileStore.listIds 把目录名为 `.json` 的条目当作记录 id，检查点列表随即以 EISDIR 失败
 
-- 位置：`packages/patent/patent-core/src/persist-utils.ts` 的 `JsonFileStore.listIds` 使用 `readdir(this.dir)` 仅按字符串后缀与 `SAFE_ID_PATTERN` 过滤，没有检查目录项是普通文件；类契约称每 id 对应一个 JSON 文件，返回 id 应由 `load(id)` 读取。
+- 位置：`packages/patent/patent-core-host/src/persist-utils.ts` 的 `JsonFileStore.listIds` 使用 `readdir(this.dir)` 仅按字符串后缀与 `SAFE_ID_PATTERN` 过滤，没有检查目录项是普通文件；类契约称每 id 对应一个 JSON 文件，返回 id 应由 `load(id)` 读取。
 - 维度：E（持久化目录列举、文件类型识别与检查点恢复可用性）。
 - 严重度：Low。
 - 可能性：Medium；工具目录、用户复制残留或损坏归档可在存储目录留下与合法 id 同形的目录，不需要恶意构造合法 JSON。
@@ -4438,7 +4438,7 @@
 
 ## F-PAT-453 JsonFileStore.load 按路径读取并跟随最终符号链接，存储目录内链接可返回根外 JSON 文件
 
-- 位置：`packages/patent/patent-core/src/persist-utils.ts` 的 `JsonFileStore.fileFor`/`load`：在安全 id 校验后直接 `readFile(dir/id.json)`，没有 `lstat` 或 no-follow 打开，也不要求目标为存储拥有的普通文件。
+- 位置：`packages/patent/patent-core-host/src/persist-utils.ts` 的 `JsonFileStore.fileFor`/`load`：在安全 id 校验后直接 `readFile(dir/id.json)`，没有 `lstat` 或 no-follow 打开，也不要求目标为存储拥有的普通文件。
 - 维度：S / E（持久化记录身份、链接跟随与数据隔离）。
 - 严重度：Medium。
 - 可能性：Low–Medium；需要存储目录中存在与安全 id 同名的文件链接，可由同工作区进程、同步或手工残留放置；`listIds` 当前还会把它列为可迭代 id。
@@ -4477,7 +4477,7 @@
 
 ## F-PAT-456 formatStandardsAsContext 无条件拼接 section 与 ipcDetail，随包实际卡片被格式化成 AA61/GG02 等无效 IPC 码
 
-- 位置：`packages/patent/patent-core/src/ipc/ipc-standards-loader.ts` 的 `formatStandardsAsContext` 使用 `[${card.ipcSection}${card.ipcDetail ?? ''}]`；随包 `assets/ipc-standards.yaml` 的 `ipcDetail` 实际已是完整代码（`A61`、`F24`、`G02`），只有测试手工构造的卡片把 `ipcDetail` 写成 `06`，掩盖了重复前缀。
+- 位置：`packages/patent/patent-core-host/src/ipc-standards-loader.ts` 的 `formatStandardsAsContext` 使用 `[${card.ipcSection}${card.ipcDetail ?? ''}]`；随包 `assets/ipc-standards.yaml` 的 `ipcDetail` 实际已是完整代码（`A61`、`F24`、`G02`），只有测试手工构造的卡片把 `ipcDetail` 写成 `06`，掩盖了重复前缀。
 - 维度：E（IPC 标准资产投影、代码归一与模型上下文正确性）。
 - 严重度：Low。
 - 可能性：High；使用随包资产的任意带明细卡片都会触发，不需要异常输入。
@@ -4490,7 +4490,7 @@
 
 ## F-PAT-457 ipc-standards 覆盖 YAML 的 standards 不是数组时直接抛原生 TypeError，畸形配置没有可定位错误
 
-- 位置：`packages/patent/patent-core/src/ipc/ipc-standards-loader.ts` 的 `parseStandards`：`parseDocument(yamlText)` 后把 `root` 直接断言为含 `standards?: unknown[]` 的对象，并执行 `const standards = root?.standards ?? []; standards.map(...)`；没有检查 `standards` 实际为数组，也没有检查 YAML 解析诊断。
+- 位置：`packages/patent/patent-core-host/src/ipc-standards-loader.ts` 的 `parseStandards`：`parseDocument(yamlText)` 后把 `root` 直接断言为含 `standards?: unknown[]` 的对象，并执行 `const standards = root?.standards ?? []; standards.map(...)`；没有检查 `standards` 实际为数组，也没有检查 YAML 解析诊断。
 - 维度：E（配置/资产文件输入校验、错误可诊断性）。
 - 严重度：Low。
 - 可能性：Low–Medium；`loadIpcStandards(overridePath)` 是公共覆盖入口，部署自定义或半写入的 YAML 可能把 `standards` 写成对象、标量或错缩进结构。
@@ -4542,7 +4542,7 @@
 
 ## F-PAT-461 searchStandards 把负 limit 直接交给 slice，-1 反而返回除最后一条外的全部标准卡片
 
-- 位置：`packages/patent/patent-core/src/ipc/ipc-standards-loader.ts` 的 `searchStandards(keyword, limit = 10)`：只 trim/校验关键词，随后直接 `.slice(0, limit)`；JSDoc 约定 `limit` 为最大返回条数，但未把负数/非有限数归一为拒绝或空结果。
+- 位置：`packages/patent/patent-core-host/src/ipc-standards-loader.ts` 的 `searchStandards(keyword, limit = 10)`：只 trim/校验关键词，随后直接 `.slice(0, limit)`；JSDoc 约定 `limit` 为最大返回条数，但未把负数/非有限数归一为拒绝或空结果。
 - 维度：E（公共查询上限、调用边界与返回预算）。
 - 严重度：Low。
 - 可能性：Low；需要直接调用公共 API 时传入负数，当前树内主要经导出暴露，未发现生产调用方传模型可控 limit。
@@ -6574,7 +6574,7 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
-- 修复：已实施（PR #1296，提交 `98cd70a943c`）；引用解析、claim-lint、claim-chart、争议定位、文档分析、权项切分、模型 JSON/通知书权项号、答复计划与替代索引收敛为安全整数并有界展开，新增 `unsafe-range` 缺陷并同步 claim-chart schema/渲染；超大相等端点子进程测试与跨层测试证据见该 PR。
+- 修复：已实施（PR #1296）；引用解析、claim-lint、claim-chart、争议定位、文档分析、权项切分、模型 JSON/通知书权项号、答复计划与替代索引收敛为安全整数并有界展开，新增 `unsafe-range` 缺陷并同步 claim-chart schema/渲染；超大相等端点子进程测试与跨层测试证据见该 PR。
 
 ## F-PAT-604 文书模板权项号列表只验整数，不安全数字被舍入成另一权项号并写入成品
 
@@ -7257,7 +7257,7 @@
 
 ## F-PAT-647 renderChartMarkdown 只清洗 LF 而未处理 CR/CRLF，且 Gap List 未转义换行，Windows 引文或模型文本会拆坏 Markdown 表格并注入伪行
 
-- 位置：`packages/patent/patent-core/src/claim-chart/runtime/store.ts` 的 `escapeCell` 仅执行 `.replace(/\|/g, '\\|').replace(/\n/g, ' ')`，把裸 `\r` 和 CRLF 中的 `\r` 留在表格单元内；`renderChartMarkdown` 的验证行只对 `el.text`、`r.quote`、`r.pinCite` 调用该 helper，而 Gap List 行直接拼接 `g.elementId`、`el.text`、`g.targetId`、`g.kind`、`g.suggestion`，不清洗任何换行。CommonMark 将 LF、CR 与 CRLF 都视为行结束符。
+- 位置：`packages/patent/patent-core-host/src/claim-chart-store.ts` 的 `escapeCell` 仅执行 `.replace(/\|/g, '\\|').replace(/\n/g, ' ')`，把裸 `\r` 和 CRLF 中的 `\r` 留在表格单元内；`renderChartMarkdown` 的验证行只对 `el.text`、`r.quote`、`r.pinCite` 调用该 helper，而 Gap List 行直接拼接 `g.elementId`、`el.text`、`g.targetId`、`g.kind`、`g.suggestion`，不清洗任何换行。CommonMark 将 LF、CR 与 CRLF 都视为行结束符。
 - 维度：E（Markdown 交付物渲染、Windows 换行兼容与动态文本转义）。
 - 严重度：Low。
 - 可能性：Medium；证据原文与 Windows 编辑的文稿常含 CRLF，`verifyQuoteInSource` 又按去空白方式接受换行引文，因此合法引文即可触发；模型或旧持久化 JSON 也可包含裸 CR。现有 `store.spec.ts` 的特殊字符用例只覆盖 `|` 与 `\n`。
@@ -7270,7 +7270,7 @@
 
 ## F-PAT-648 saveClaimChart 依次写 JSON 与 Markdown 无回滚，第二步失败时调用报错但结构化图表已被替换并与旧交付物不一致
 
-- 位置：`packages/patent/patent-core/src/claim-chart/runtime/store.ts` 的 `saveClaimChart` 在 `mkdirSync(caseOutputsDir)` 后依次 `await atomicWriteJson(jsonPath, ...)` 与 `await atomicWriteJson(mdPath, ...)`，两条发布语句之间没有暂存代次、备份、补偿或可恢复状态；第二个 `atomicWriteJson` 抛出时第一个文件的替换已经落定。
+- 位置：`packages/patent/patent-core-host/src/claim-chart-store.ts` 的 `saveClaimChart` 在 `mkdirSync(caseOutputsDir)` 后依次 `await atomicWriteJson(jsonPath, ...)` 与 `await atomicWriteJson(mdPath, ...)`，两条发布语句之间没有暂存代次、备份、补偿或可恢复状态；第二个 `atomicWriteJson` 抛出时第一个文件的替换已经落定。
 - 维度：E / C（成对交付物一致性、失败原子性与错误结果对应的磁盘状态）。
 - 严重度：Low。
 - 可能性：Low–Medium；磁盘满、配额、权限变化、I/O 错误或 Markdown 目标被目录/锁定文件占用，只要故障落在第一次 rename 之后、第二次 rename 之前即可触发；现有 `store.spec.ts` 与 `chart-atom.spec.ts` 只覆盖两次写入均成功的保存。

@@ -4567,20 +4567,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async runPlantask( agent: PatentAgent, caseId: string, planSteps: string[], options?: PlantaskRunOptions, ): Promise<PlantaskRunResult>',
-        description: 'Drive a plantask plan through planning → awaiting_approval → executing. The awaiting_approval gate resolves through ctx.get(\'approval\'); without an approval service the plan fails closed (replanning with a feedback) rather than auto-approving. Set options.autoApprove to false to leave the plan pending for an out-of-band approve/reject.',
-        parameters: [{ name: 'agent', description: 'the agent whose session records the patent/plantask events.' }, { name: 'caseId', description: 'case identity keying the tracked pending plantask.' }, { name: 'planSteps', description: 'the ordered plan steps to sync into tasks (non-empty).' }, { name: 'options', description: 'autoApprove and approvalReason.' }],
+        description: 'Drive a plantask plan through planning → awaiting_approval → executing. A versioned `patent/plantask-recovery` event is the authority; a storage domain indexes the latest record by normalized workspace and matter. The awaiting_approval gate resolves through ctx.get(\'approval\'); without an approval service the plan fails closed (replanning with a feedback) rather than auto-approving. Set options.autoApprove to false to leave the plan pending for an out-of-band approve/reject.',
+        parameters: [{ name: 'agent', description: 'the owner whose Session records the durable recovery event.' }, { name: 'caseId', description: 'matter identity within the owner\'s workspace.' }, { name: 'planSteps', description: 'the ordered plan steps to sync into tasks (non-empty).' }, { name: 'options', description: 'autoApprove and approvalReason.' }],
         returns: 'the final plantask state plus tasks and the approval outcome.',
       },
       {
-        signature: 'approve(caseId: string): PlantaskRunResult',
-        description: 'Decision entry: approve a pending plantask (resume to executing). Single-session single-case semantics: one pending plantask per caseId; concurrent runs of the same caseId are rejected by runPlantask. The parked plan lives in this service instance, so a restart loses it and this call then reports the ordinary "no pending plantask" failure.',
-        parameters: [{ name: 'caseId', description: 'the case keying the parked plantask.' }],
+        signature: 'async approve(agent: PatentAgent, caseId: string, decision: PlantaskApprovalDecision): Promise<PlantaskRunResult>',
+        description: 'Decide a durable plantask owned by the supplied Session. Only the owner Session that recorded the recovery event may approve it.',
+        parameters: [{ name: 'agent', description: 'the owner Session\'s agent.' }, { name: 'caseId', description: 'matter identity recorded in the recovery event.' }, { name: 'decision', description: 'expected generation and optional canonical workspace identity.' }],
         returns: 'the final plantask state, tasks, and approval outcome.',
       },
       {
-        signature: 'reject(caseId: string, feedback?: string): PlantaskRunResult',
-        description: 'Decision entry: reject a pending plantask and roll back to replanning. Like approve, the parked plan is process-local: a restart loses it and this call reports "no pending plantask".',
-        parameters: [{ name: 'caseId', description: 'the case keying the parked plantask.' }, { name: 'feedback', description: 'optional rejection feedback driving the replanning transition.' }],
+        signature: 'async reject(agent: PatentAgent, caseId: string, decision: PlantaskRejectionDecision): Promise<PlantaskRunResult>',
+        description: 'Reject a durable plantask owned by the supplied Session and roll back to replanning unless the recorded round cap is already exhausted.',
+        parameters: [{ name: 'agent', description: 'the owner Session\'s agent.' }, { name: 'caseId', description: 'matter identity recorded in the recovery event.' }, { name: 'decision', description: 'expected generation, optional workspace identity, and rejection feedback.' }],
         returns: 'the final plantask state, tasks, and approval outcome.',
       },
     ],
@@ -13840,7 +13840,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PatentModelRequest',
-    declaration: 'export interface PatentModelRequest {\n    messages: PatentModelMessage[];\n    temperature?: number;\n    schema?: unknown;\n}',
+    declaration: 'export interface PatentModelRequest {\n    messages: PatentModelMessage[];\n    temperature?: number;\n    schema?: unknown;\n    idempotencyKey?: string;\n}',
   },
   {
     name: 'PatentModelUsage',
@@ -14079,12 +14079,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PlanTask = {\n    id: string;\n    description: string;\n    hash: string;\n    status: PlanTaskStatus;\n    blockedBy?: string[] | undefined;\n};',
   },
   {
+    name: 'PlantaskApprovalDecision',
+    declaration: 'export interface PlantaskApprovalDecision {\n    expectedGeneration: number;\n    workspaceId?: string;\n}',
+  },
+  {
+    name: 'PlantaskRejectionDecision',
+    declaration: 'export interface PlantaskRejectionDecision extends PlantaskApprovalDecision {\n    feedback?: string;\n}',
+  },
+  {
     name: 'PlantaskRunOptions',
-    declaration: 'export interface PlantaskRunOptions {\n    autoApprove?: boolean;\n    approvalReason?: string;\n}',
+    declaration: 'export interface PlantaskRunOptions {\n    autoApprove?: boolean;\n    approvalReason?: string;\n    workspaceId?: string;\n}',
   },
   {
     name: 'PlantaskRunResult',
-    declaration: 'export interface PlantaskRunResult {\n    caseId: string;\n    state: PlanTaskState;\n    tasks: PlanTask[];\n    toRun: string[];\n    approvalOutcome?: PatentApprovalOutcome;\n    feedback?: string;\n    roundCapExhausted?: boolean;\n}',
+    declaration: 'export interface PlantaskRunResult {\n    caseId: string;\n    state: PlanTaskState;\n    tasks: PlanTask[];\n    toRun: string[];\n    approvalOutcome?: PatentApprovalOutcome;\n    feedback?: string;\n    roundCapExhausted?: boolean;\n    recovery?: {\n        generation: number;\n        checkpointId: string;\n        recoveredOutcomeUnknown?: true;\n        indexWarning?: string;\n    };\n}',
   },
   {
     name: 'PlanTaskState',
@@ -14945,6 +14953,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RetryPolicyConfig',
     declaration: 'export type RetryPolicyConfig = NormalRetryPolicyConfig | AlwaysRetryPolicyConfig;',
+  },
+  {
+    name: 'RetrySignal',
+    declaration: 'export type RetrySignal = {\n    gapId: string;\n    rationale: string;\n    evidence?: string | undefined;\n};',
   },
   {
     name: 'ReviewDecision',
@@ -16416,7 +16428,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StageExecutor',
-    declaration: 'export type StageExecutor = (stage: WorkflowStage, ctx: WorkflowContext, state: PipelineState, signal?: AbortSignal) => Promise<string>;',
+    declaration: 'export type StageExecutor = (stage: WorkflowStage, ctx: WorkflowContext, state: PipelineState, signal?: AbortSignal, operation?: {\n    readonly operationId: string;\n    readonly baseOperationId: string;\n    readonly idempotencyKey: string;\n}) => Promise<string>;',
   },
   {
     name: 'StageHandler',
@@ -16428,7 +16440,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StageProvider',
-    declaration: 'export interface StageProvider {\n    caseId?: string;\n    callLLM?: (prompt: string, opts?: {\n        jsonSchema?: unknown;\n        temperature?: number;\n    }, signal?: AbortSignal) => Promise<string>;\n    llm?: PatentModelPort;\n    search?: (query: string, opts?: {\n        maxResults?: number;\n    }) => Promise<StageSearchHit[]>;\n    writingSkillsForStage?: (stageId: string) => string | undefined;\n    claimCharts?: StageClaimChartStore;\n    chartSources?: StageChartSourcePort;\n}',
+    declaration: 'export interface StageProvider {\n    caseId?: string;\n    callLLM?: (prompt: string, opts?: {\n        jsonSchema?: unknown;\n        temperature?: number;\n        idempotencyKey?: string;\n    }, signal?: AbortSignal) => Promise<string>;\n    llm?: PatentModelPort;\n    search?: (query: string, opts?: {\n        maxResults?: number;\n        idempotencyKey?: string;\n    }) => Promise<StageSearchHit[]>;\n    writingSkillsForStage?: (stageId: string) => string | undefined;\n    claimCharts?: StageClaimChartStore;\n    chartSources?: StageChartSourcePort;\n}',
   },
   {
     name: 'StageSearchHit',
@@ -17711,16 +17723,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkflowMaterialSummary = {\n    input?: string;\n    claims?: string;\n};',
   },
   {
+    name: 'WorkflowOperationJournal',
+    declaration: 'export interface WorkflowOperationJournal {\n    lookup(baseOperationId: string): Promise<WorkflowOperationRecord | undefined>;\n    begin(record: WorkflowOperationRecord): Promise<void>;\n    complete(record: WorkflowOperationRecord): Promise<void>;\n}',
+  },
+  {
+    name: 'WorkflowOperationRecord',
+    declaration: 'export type WorkflowOperationRecord = {\n    operationId: string;\n    baseOperationId: string;\n    runId: string;\n    manifestId: string;\n    stageId: string;\n    attempt: number;\n    inputDigest: string;\n    plannedAction: string;\n    status: \'started\' | \'completed\' | \'failed\';\n    stateChanges?: WorkflowOperationStateChanges | undefined;\n    output?: string | undefined;\n    degraded?: boolean | undefined;\n    revisionSignals?: RetrySignal[] | undefined;\n    retries?: number | undefined;\n    errorDigest?: string | undefined;\n};',
+  },
+  {
+    name: 'WorkflowOperationStateChanges',
+    declaration: 'export type WorkflowOperationStateChanges = {\n    set: Record<string, unknown>;\n    delete: string[];\n};',
+  },
+  {
     name: 'WorkflowRunOptions',
-    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void;\n    onComplete?: (context: {\n        result: WorkflowRunResult;\n        state: Readonly<PipelineState>;\n    }) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
+    declaration: 'export type WorkflowRunOptions = {\n    handlers?: StageHandlerRegistry;\n    atoms?: AtomRegistry;\n    provider?: StageProvider;\n    approvalGrants?: string[];\n    resumeFrom?: WorkflowRunResult;\n    persist?: WorkflowRunStore;\n    runId?: string;\n    planId?: PatentPlanId;\n    operationJournal?: WorkflowOperationJournal | undefined;\n    retryUnknownOperations?: readonly string[] | undefined;\n    maxParallelStages?: number;\n    onStage?: (stageId: string, index: number, total: number) => void;\n    onStageOutput?: (stageId: string, state: Readonly<PipelineState>) => void;\n    onComplete?: (context: {\n        result: WorkflowRunResult;\n        state: Readonly<PipelineState>;\n    }) => void;\n    signal?: AbortSignal;\n    now?: () => string;\n    guidelineRevision?: string;\n    atomStagesMayUseExecutor?: boolean;\n};',
   },
   {
     name: 'WorkflowRunRecovery',
-    declaration: 'export type WorkflowRunRecovery = {\n    nextStageIndex: number;\n    state: PipelineState;\n    rewindCounts: Record<string, number>;\n    pendingRevisions: RevisionRecord[];\n    materials?: WorkflowMaterialSummary;\n};',
+    declaration: 'export type WorkflowRunRecovery = {\n    nextStageIndex: number;\n    state: PipelineState;\n    rewindCounts: Record<string, number>;\n    pendingRevisions: RevisionRecord[];\n    materials?: WorkflowMaterialSummary;\n    operationRunId?: string;\n};',
   },
   {
     name: 'WorkflowRunResult',
-    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    warnings?: string[];\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n};',
+    declaration: 'export type WorkflowRunResult = {\n    manifestId: string;\n    planId?: PatentPlanId;\n    caseType: string;\n    completed: boolean;\n    stages: WorkflowStageResult[];\n    degradedSteps: string[];\n    summary: string;\n    interrupted?: WorkflowInterrupt;\n    persistWarning?: string;\n    warnings?: string[];\n    evidenceLedger?: WorkflowEvidenceLedger;\n    revisions?: RevisionRecord[];\n    revisionsTruncated?: boolean;\n    recovery?: WorkflowRunRecovery;\n    outcomeUnknown?: {\n        stageId: string;\n        operationId: string;\n        message: string;\n    };\n};',
   },
   {
     name: 'WorkflowRunStore',

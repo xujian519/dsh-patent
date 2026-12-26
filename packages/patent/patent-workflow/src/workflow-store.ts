@@ -195,12 +195,15 @@ function parseRecovery(value: unknown, invalid: Invalid): WorkflowRunRecovery {
     }
     if (Object.keys(summary).length > 0) materials = summary
   }
+  const operationRunId = readOptionalNonEmptyString(value, 'operationRunId')
+  if (operationRunId === null) throw invalid('recovery.operationRunId must be a non-empty string')
   return {
     nextStageIndex,
     state,
     rewindCounts,
     pendingRevisions: pending.value,
     ...(materials !== undefined ? { materials } : {}),
+    ...(operationRunId !== undefined ? { operationRunId } : {}),
   }
 }
 
@@ -236,6 +239,18 @@ export function parseWorkflowRunResult(raw: string, file: string): WorkflowRunRe
 
   const rawInterrupted = record['interrupted']
   const interrupted = rawInterrupted === undefined ? undefined : parseInterrupt(rawInterrupted, invalid)
+  const rawOutcomeUnknown = record['outcomeUnknown']
+  let outcomeUnknown: WorkflowRunResult['outcomeUnknown']
+  if (rawOutcomeUnknown !== undefined) {
+    if (!isJsonRecord(rawOutcomeUnknown)) throw invalid('outcomeUnknown must be a JSON object')
+    const stageId = readNonEmptyString(rawOutcomeUnknown, 'stageId')
+    const operationId = readNonEmptyString(rawOutcomeUnknown, 'operationId')
+    const message = readNonEmptyString(rawOutcomeUnknown, 'message')
+    if (stageId === undefined) throw invalid('outcomeUnknown.stageId must be a non-empty string')
+    if (operationId === undefined) throw invalid('outcomeUnknown.operationId must be a non-empty string')
+    if (message === undefined) throw invalid('outcomeUnknown.message must be a non-empty string')
+    outcomeUnknown = { stageId, operationId, message }
+  }
   const rawRecovery = record['recovery']
   const recovery = rawRecovery === undefined ? undefined : parseRecovery(rawRecovery, invalid)
 
@@ -279,6 +294,7 @@ export function parseWorkflowRunResult(raw: string, file: string): WorkflowRunRe
     summary,
     ...(planId !== undefined ? { planId } : {}),
     ...(interrupted !== undefined ? { interrupted } : {}),
+    ...(outcomeUnknown !== undefined ? { outcomeUnknown } : {}),
     ...(recovery !== undefined ? { recovery } : {}),
     ...(persistWarning !== undefined ? { persistWarning } : {}),
     ...(warnings !== undefined ? { warnings } : {}),

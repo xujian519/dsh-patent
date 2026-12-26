@@ -7,7 +7,7 @@ import {
   type StageHandler,
 } from '@deepseek-ai/dsh-patent-core'
 import { runStageOnce } from '@deepseek-ai/dsh-patent-workflow'
-import type { WorkflowStage } from '@deepseek-ai/dsh-patent-core'
+import type { WorkflowOperationJournal, WorkflowStage } from '@deepseek-ai/dsh-patent-core'
 
 function makeRegistry(handler?: StageHandler): { handlers: StageHandlerRegistry; atoms: AtomRegistry } {
   const handlers = new StageHandlerRegistry()
@@ -274,5 +274,28 @@ describe('runStageOnce', () => {
     expect(outcome.output).toContain('[WORKFLOW_DEGRADED] s1:')
     expect(outcome.output).toContain('"code":7')
     expect(outcome.output).toContain('"detail":"对象错误"')
+  })
+
+  it('a non-JSON error value falls back to its string form in the degraded prefix', async () => {
+    const outcome = await runStageOnce(
+      stage(),
+      {},
+      { ...emptyOptions, executor: async () => { throw undefined } },
+    )
+    expect(outcome.output).toBe('[WORKFLOW_DEGRADED] s1: undefined')
+  })
+
+  it('rejects a partial durable-operation journal configuration', async () => {
+    const journal: WorkflowOperationJournal = {
+      lookup: async () => undefined,
+      begin: async () => {},
+      complete: async () => {},
+    }
+    await expect(runStageOnce(stage(), {}, {
+      ...emptyOptions,
+      operationJournal: journal,
+      runId: 'run-1',
+      manifestId: 'manifest-1',
+    })).rejects.toThrow(/operationJournal/)
   })
 })

@@ -31,7 +31,11 @@ IPC 审查标准资产迁至 `@deepseek-ai/dsh-patent-core-host/assets/ipc-stand
 2. 为 `claim-chart` 原子构造 `StageProvider` 的宿主需要绑定端口：
 
    ```ts
+   import type { PatentModelPort, StageProvider } from '@deepseek-ai/dsh-patent-core'
    import { chartSourcePort, claimChartStore } from '@deepseek-ai/dsh-patent-core-host'
+
+   declare const model: PatentModelPort
+   declare const caseId: string
 
    const provider: StageProvider = {
      llm: model,
@@ -42,5 +46,5 @@ IPC 审查标准资产迁至 `@deepseek-ai/dsh-patent-core-host/assets/ipc-stand
    ```
 
 3. 读写 `ctx.patentFigureCapabilities` 的包现在从 `@deepseek-ai/dsh-patent-core-host` 获得带类型的 `Context` 键；若此前仅通过 `patent-core` 获得声明，请在程序中导入该宿主包（或其类型）。
-4. `JsonFileStore` 与 `JsonFileCheckpointStore` 的落盘格式不变，已有记录在宿主包下仍可读取。
+4. `JsonFileStore` 的落盘格式不变。`JsonFileCheckpointStore` 将顶层无版本记录作为旧输入读取，新写入落到 `v2/` 下的 `schemaVersion: 2` 记录，不移动或覆盖旧文件。
 5. 运行 `pnpm run typecheck` 与受影响包的测试。

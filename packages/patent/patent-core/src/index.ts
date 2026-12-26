@@ -538,6 +538,7 @@ export type {
 export {
   CompiledGraph,
   DOMAIN_GRAPHS,
+  GRAPH_CHECKPOINT_SCHEMA_VERSION,
   InMemoryCheckpointStore,
   grantApproval,
   manifestToGraph,
@@ -670,6 +671,9 @@ export type {
   WorkflowInterrupt,
   WorkflowManifest,
   WorkflowMaterialSummary,
+  WorkflowOperationJournal,
+  WorkflowOperationRecord,
+  WorkflowOperationStateChanges,
   WorkflowRunOptions,
   WorkflowRunRecovery,
   WorkflowRunResult,

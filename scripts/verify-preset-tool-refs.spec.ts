@@ -452,6 +452,18 @@ describe('findSkillRouteViolations', () => {
     }
     expect(findSkillRouteViolations([patent, legal])).toEqual([])
   })
+
+  it('does not treat a longer skill name as routing its prefix', () => {
+    const corpus: PresetCorpus = {
+      preset: 'patent',
+      presetFile: { path: 'packages/bundle/web-app/presets/patent.patch.yml', source: presetSource('route patent-quality-gate') },
+      readmeFiles: [],
+      skillFiles: [skillFile('patent-quality-gate'), skillFile('patent-quality')],
+    }
+    expect(findSkillRouteViolations([corpus])).toEqual([
+      'packages/bundle/web-app/presets/patent.patch.yml: persona does not route shipped skill `patent-quality` (skills/patent/patent-quality)',
+    ])
+  })
 })
 
 describe('findToolRefViolations', () => {

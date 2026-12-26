@@ -464,6 +464,8 @@
                         law_verify:
                           - field: findings
                             minItems: 1
+                            itemField: decision
+                            itemEquals: valid
                           - field: unrecognized
                             maxItems: 0
                     # 成文类交付（意见、答复、报告）以法条论证为主体：law_verify 必须真的
@@ -485,6 +487,8 @@
                         law_verify:
                           - field: findings
                             minItems: 1
+                            itemField: decision
+                            itemEquals: valid
                           - field: unrecognized
                             maxItems: 0
                     # 分析类与撰写类产物另须收口，且收口必须来自该模板对应的 manifest；

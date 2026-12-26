@@ -79,6 +79,9 @@ function booleanTool(name: string) {
       const blocked = text.includes('BLOCK')
       if (text.includes('EMPTY_LAW')) return { blocked, findings: [], unrecognized: [] }
       if (text.includes('UNRECOGNIZED_LAW')) return { blocked, findings: [], unrecognized: ['第22条'] }
+      if (text.includes('UNVERIFIED_LAW')) {
+        return { blocked, findings: [{ raw: '专利法第22条', decision: 'unverified' }], unrecognized: [] }
+      }
       return {
         blocked,
         findings: blocked ? [] : [{ raw: '专利法第22条', decision: 'valid' }],
@@ -238,6 +241,17 @@ describe('managed delivery gate', () => {
     expect(unrecognized).toMatchObject({
       outcome: 'not_assessed',
       conditions: ['no-verified-citations', 'unrecognized-citations'],
+    })
+    expect(await call(ctx, 'law_verify', { text: 'UNVERIFIED_LAW' }, bound, 'bound-law-unverified'))
+      .toMatchObject({ isError: false })
+    const after = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    const afterValidations = after.records.flatMap(state =>
+      state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
+    const nonValid = afterValidations.find(item =>
+      item.capability === 'patent.law_verify' && item.inputRefs.includes(textGateInputRef('text', 'UNVERIFIED_LAW')))
+    expect(nonValid).toMatchObject({
+      outcome: 'not_assessed',
+      conditions: ['non-valid-citations'],
     })
   })
 

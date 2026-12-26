@@ -131,18 +131,25 @@ export function ruleCheckGateOutcome(value: Record<string, unknown>, scope: stri
 
 /**
  * Resolve a managed `law_verify` result. Zero verified citations, unrecognized
- * citation fragments, or missing fields are not an assessment and cannot
- * satisfy the managed filing gate.
+ * citation fragments, missing fields, or any finding whose decision is not
+ * `valid` (unverified, not-indexed, unmatched, mismatch, out-of-range) are not
+ * an assessment and cannot satisfy the managed filing gate.
  * @param value - Canonicalized law_verify tool result value.
  * @returns passed, failed, or not_assessed with the conditions that prevented a pass.
  */
-function lawVerifyGateOutcome(value: Record<string, unknown>): RuleCheckGateOutcome {
+export function lawVerifyGateOutcome(value: Record<string, unknown>): RuleCheckGateOutcome {
   if (value['blocked'] === true) return { outcome: 'failed', conditions: ['blocked'] }
   const findings = Array.isArray(value['findings']) ? value['findings'] : undefined
   const unrecognized = Array.isArray(value['unrecognized']) ? value['unrecognized'] : undefined
   const conditions: string[] = []
   if (findings === undefined || findings.length === 0) conditions.push('no-verified-citations')
   if (unrecognized === undefined || unrecognized.length > 0) conditions.push('unrecognized-citations')
+  if (findings !== undefined && findings.some((finding) => {
+    if (!isRecord(finding) || typeof finding['decision'] !== 'string') return true
+    return finding['decision'] !== 'valid'
+  })) {
+    conditions.push('non-valid-citations')
+  }
   if (conditions.length === 0) return { outcome: 'passed', conditions: [] }
   return { outcome: 'not_assessed', conditions }
 }
@@ -183,7 +190,9 @@ export function lawVerifyInputRefs(args: Record<string, unknown>): readonly stri
  * assessed; skipped dual-input rules in domains outside the drafting set (such as the
  * office-action response rules) do not prevent a pass. Blocked results are stored as failed
  * and unassessed results as not_assessed with conditions so neither can satisfy a delivery
- * gate. A law_verify result is stored as failed when blocked and passed otherwise.
+ * gate. A law_verify result is stored as failed when blocked, not_assessed for
+ * zero findings, unrecognized fragments, missing fields, or any non-valid
+ * finding decision, and passed otherwise.
  * @param ctx - Context carrying live policy and case services.
  * @param exec - Completed tool execution naming a managed prerequisite tool.
  * @param value - Canonical tool result value.

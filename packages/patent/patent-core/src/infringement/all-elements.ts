@@ -26,10 +26,10 @@
  */
 
 import type { ChartRowMatch, ClaimElementRef, ClaimRef, Mapping } from '../claim-chart/protocol/types.ts'
-import { referenceAlternatives } from '../claim-chart/runtime/claim-refs.ts'
+import { referenceAlternatives, validateClaimRefs } from '../claim-chart/runtime/claim-refs.ts'
 
 /** 单条权利要求的全面覆盖结论。 */
-type ClaimCoverageOutcome = 'literal' | 'construction-dependent' | 'equivalence-required' | 'not-covered'
+type ClaimCoverageOutcome = 'literal' | 'construction-dependent' | 'equivalence-required' | 'undetermined' | 'not-covered'
 
 /** 全面覆盖的判定结果；`undetermined` 表示要素表为空，没有可判定的要素。 */
 export type AllElementsOutcome = ClaimCoverageOutcome | 'undetermined'
@@ -48,6 +48,8 @@ type ClaimCoverage = {
   equivalenceCandidates: string[]
   /** 既无字面覆盖也无等同行的要素 id——该权项的缺项。 */
   missingElements: string[]
+  /** 因权利要求引用关系未知或畸形而无法判定时的原因。 */
+  unassessedReason?: string
 }
 
 /** 全面覆盖判定结果：整体结论与要素明细取覆盖最佳的权项。 */
@@ -73,13 +75,16 @@ export type AllElementsCoverage = {
   missingElements: string[]
   /** 逐权项判定，按权项号升序；要素表为空时为空数组。 */
   claims: ClaimCoverage[]
+  /** 因权利要求引用关系未知或畸形而无法判定时的原因。 */
+  unassessedReason?: string
 }
 
 /** 结论优劣次序：覆盖越充分越靠前，整体结论取次序最高的权项。 */
 const OUTCOME_RANK: Record<ClaimCoverageOutcome, number> = {
-  literal: 3,
-  'construction-dependent': 2,
-  'equivalence-required': 1,
+  literal: 4,
+  'construction-dependent': 3,
+  'equivalence-required': 2,
+  undetermined: 1,
   'not-covered': 0,
 }
 
@@ -97,7 +102,7 @@ const CONSTRUCTION_MAPPINGS = new Set<Mapping>(['literal-construction-dependent'
  * @param rows - claim-chart 的行级映射。
  * @param targetId - 被诉方案（`kind: 'accused-product'`）目标 id。
  * @param elements - 权利要求要素列表（含所属权项号）。
- * @param claimRefs - 图表记录的权利要求引用关系；缺省时按独立权项处理。
+ * @param claimRefs - 图表记录的权利要求引用关系；缺省、畸形或缺少该权项时按 undetermined 处理。
  * @returns 全面覆盖判定结果；要素表为空时 `outcome` 为 `undetermined`。
  */
 export function deriveAllElementsCoverage(
@@ -108,8 +113,11 @@ export function deriveAllElementsCoverage(
 ): AllElementsCoverage {
   const targetRows = rows.filter(row => row.targetId === targetId)
   const elementsByClaim = new Map(groupByClaim(elements))
+  const usableRefs = claimRefs !== undefined && claimRefs.length > 0 && validateClaimRefs(claimRefs).length === 0
+    ? claimRefs
+    : undefined
   const claims = groupByClaim(elements).map(([claimNo]) =>
-    deriveClaimCoverage(targetRows, claimNo, elementsByClaim, claimRefs))
+    deriveClaimCoverage(targetRows, claimNo, elementsByClaim, usableRefs))
   const best = claims.reduce<ClaimCoverage | undefined>(
     (left, right) => left === undefined || OUTCOME_RANK[right.outcome] > OUTCOME_RANK[left.outcome] ? right : left,
     undefined,
@@ -135,6 +143,7 @@ export function deriveAllElementsCoverage(
     constructionDependentElements: best.constructionDependentElements,
     equivalenceCandidates: best.equivalenceCandidates,
     missingElements: best.missingElements,
+    ...(best.unassessedReason === undefined ? {} : { unassessedReason: best.unassessedReason }),
     claims,
   }
 }
@@ -159,20 +168,64 @@ function groupByClaim(elements: readonly ClaimElementRef[]): [number, ClaimEleme
  * @param targetRows - 该目标的映射行。
  * @param claimNo - 权利要求序号。
  * @param elementsByClaim - 各权项的要素列表。
- * @param claimRefs - 权利要求引用关系；缺省时按独立权项处理。
+ * @param claimRefs - 权利要求引用关系；缺省、畸形或缺少该权项时按 undetermined 处理。
  * @returns 该权项的覆盖判定结果。
  */
+function unresolvedClaimCoverage(
+  claimNo: number,
+  elementsByClaim: ReadonlyMap<number, readonly ClaimElementRef[]>,
+  reason: string,
+): ClaimCoverage {
+  return {
+    claimNo,
+    elementCount: elementsByClaim.get(claimNo)?.length ?? 0,
+    outcome: 'undetermined',
+    literalElements: [],
+    constructionDependentElements: [],
+    equivalenceCandidates: [],
+    missingElements: [],
+    unassessedReason: reason,
+  }
+}
+
+function referencePathsFor(
+  claimRefs: readonly ClaimRef[] | undefined,
+  claimNo: number,
+): number[][] | string {
+  if (claimRefs === undefined) return '缺少有效的权利要求引用关系，无法证明该权项的引用链'
+  const byClaim = new Map(claimRefs.map(ref => [ref.claimNo, ref]))
+  const self = byClaim.get(claimNo)
+  if (self === undefined) return `缺少权利要求 ${String(claimNo)} 的引用关系记录`
+  if (self.claimType === 'independent') {
+    return self.refersTo.length === 0 ? [] : `独立权利要求 ${String(claimNo)} 不应包含引用关系`
+  }
+  if (self.refersTo.length === 0) return `从属权利要求 ${String(claimNo)} 未说明所引用的权利要求`
+  const alternatives = referenceAlternatives(claimRefs, claimNo)
+  if (alternatives.length === 0) return `无法展开权利要求 ${String(claimNo)} 的引用链`
+  for (const path of alternatives) {
+    for (const part of path) {
+      const ref = byClaim.get(part)
+      if (ref === undefined) return `权利要求 ${String(claimNo)} 引用了不存在的权利要求 ${String(part)}`
+      if (ref.claimType === 'dependent' && ref.refersTo.length === 0) {
+        return `权利要求 ${String(claimNo)} 的引用链中权利要求 ${String(part)} 未说明所引用权项`
+      }
+    }
+  }
+  return alternatives
+}
+
 function deriveClaimCoverage(
   targetRows: readonly ChartRowMatch[],
   claimNo: number,
   elementsByClaim: ReadonlyMap<number, readonly ClaimElementRef[]>,
   claimRefs?: readonly ClaimRef[],
 ): ClaimCoverage {
+  const pathsOrIssue = referencePathsFor(claimRefs, claimNo)
+  if (typeof pathsOrIssue === 'string') return unresolvedClaimCoverage(claimNo, elementsByClaim, pathsOrIssue)
   // referenceAlternatives returns each exclusive referenced chain excluding the
   // starting claim; its parent chain is evaluated together with this claim's
   // own elements. Multiple dependent claims pick the path with the best outcome.
-  const alternatives = claimRefs === undefined ? [] : referenceAlternatives(claimRefs, claimNo)
-  const paths = alternatives.length > 0 ? alternatives.map(path => [claimNo, ...path]) : [[claimNo]]
+  const paths = pathsOrIssue.length > 0 ? pathsOrIssue.map(path => [claimNo, ...path]) : [[claimNo]]
   let best: ClaimCoverage | undefined
   for (const path of paths) {
     const elements = path.flatMap(part => elementsByClaim.get(part) ?? [])
@@ -180,15 +233,7 @@ function deriveClaimCoverage(
     if (best === undefined || OUTCOME_RANK[coverage.outcome] > OUTCOME_RANK[best.outcome]) best = coverage
   }
   if (best !== undefined) return best
-  return {
-    claimNo,
-    elementCount: 0,
-    outcome: 'not-covered',
-    literalElements: [],
-    constructionDependentElements: [],
-    equivalenceCandidates: [],
-    missingElements: [],
-  }
+  return unresolvedClaimCoverage(claimNo, elementsByClaim, `无法判定权利要求 ${String(claimNo)} 的引用链`)
 }
 
 /**

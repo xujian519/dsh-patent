@@ -67,7 +67,9 @@ async function assertCase(entry: LegalCorpusCase): Promise<void> {
       return
     }
     case 'all-elements': {
-      const coverage = deriveAllElementsCoverage(entry.rows, entry.targetId, entry.elements)
+      const claimNos = [...new Set(entry.elements.map(element => element.claimNo))].sort((left, right) => left - right)
+      const claimRefs = claimNos.map(claimNo => ({ claimNo, claimType: 'independent' as const, refersTo: [] }))
+      const coverage = deriveAllElementsCoverage(entry.rows, entry.targetId, entry.elements, claimRefs)
       expect(coverage.outcome).toBe(entry.expected.outcome)
       expect(coverage.literalElements).toEqual(entry.expected.literal)
       expect(coverage.missingElements).toEqual(entry.expected.missing)

@@ -154,6 +154,16 @@ describe('amendment-basis atom', () => {
     })
     expect(equivalent.amendment_basis_passed).toBe(true)
     expect(violations(equivalent)).toEqual([])
+    for (const [original, amended] of [
+      ['1. 一种装置，其特征在于，包括 LED 灯。', '1. 一种装置，其特征在于，包括 led 灯。'],
+      ['1. 一种组合物，其特征在于，PH 为 7.5。', '1. 一种组合物，其特征在于，pH 为 7.5。'],
+    ] as const) {
+      const caseOnly = await handler.execute({
+        state: { draft: amendedDraft(amended), claims: original, description: original },
+      })
+      expect(caseOnly.amendment_basis_passed, amended).toBe(true)
+      expect(violations(caseOnly), amended).toEqual([])
+    }
   })
 
   it('纯编号的 amended_claims / claims_draft 也执行 A33，且正文修改段优先于旧 claims_draft', async () => {

@@ -381,6 +381,7 @@ function assertCaseFigureSummaries(
     )
   }
   const recordDigests = new Set<string>()
+  const figureNumbers = new Set<number>()
   for (const [index, entry] of file.case.figures.entries()) {
     if (!Number.isSafeInteger(entry.figureNumber) || entry.figureNumber <= 0) {
       throw new FigureAcceptanceRecordError(
@@ -388,6 +389,13 @@ function assertCaseFigureSummaries(
         `case.figures[${String(index)}].figureNumber 必须是正整数`,
       )
     }
+    if (figureNumbers.has(entry.figureNumber)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `case.figures figureNumber 重复：${String(entry.figureNumber)}`,
+      )
+    }
+    figureNumbers.add(entry.figureNumber)
     if (recordDigests.has(entry.recordDigest)) {
       throw new FigureAcceptanceRecordError(
         'shape-invalid',

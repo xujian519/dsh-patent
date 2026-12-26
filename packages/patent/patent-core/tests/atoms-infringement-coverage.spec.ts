@@ -36,13 +36,17 @@ const chartDoc = (
   rows: ChartRow[],
   targets: ChartTarget[] = [{ id: '产品A', kind: 'accused-product' }],
   mode: ChartMode = 'infringement',
+  claims: { claimNo: number; claimType: 'independent' | 'dependent'; refersTo: number[] }[] = [
+    { claimNo: 1, claimType: 'independent', refersTo: [] },
+  ],
 ): string =>
   JSON.stringify({
     chartId: `chart-${mode}`,
     mode,
     caseId: '',
     elements: ELEMENTS,
-    claimNos: [1],
+    claimNos: [...new Set(ELEMENTS.map(element => element.claimNo))].sort((left, right) => left - right),
+    claims,
     targets,
     rows,
     gaps: [],
@@ -153,6 +157,10 @@ describe('coverage 原子', () => {
         caseId: '',
         elements,
         claimNos: [1, 2],
+        claims: [
+          { claimNo: 1, claimType: 'independent', refersTo: [] },
+          { claimNo: 2, claimType: 'independent', refersTo: [] },
+        ],
         targets: [{ id: '产品A', kind: 'accused-product' }],
         rows: [row('1a', 'not-found'), row('2a', 'literal')],
         gaps: [],
@@ -194,5 +202,37 @@ describe('coverage 原子', () => {
       claim_chart_doc: chartDoc([row('1a', 'literal')], [{ id: 'D1', kind: 'prior-art' }]),
     })
     expect(String(priorArtOnly._error)).toContain('没有被控产品目标')
+  })
+
+  it('缺少 claims 或引用关系畸形的图表降级，不按独立权项判 literal', async () => {
+    const missing = await run({
+      claim_chart_doc: JSON.stringify({
+        chartId: 'chart-infringement',
+        mode: 'infringement',
+        caseId: '',
+        elements: ELEMENTS,
+        claimNos: [1],
+        targets: [{ id: '产品A', kind: 'accused-product' }],
+        rows: [row('1a', 'literal'), row('1b', 'literal')],
+        gaps: [],
+        draftNotice: DRAFT_NOTICE,
+      }),
+    })
+    expect(String(missing._error)).toContain('claims 缺失或为空')
+    const malformed = await run({
+      claim_chart_doc: chartDoc([row('1a', 'literal')], undefined, 'infringement', [
+        { claimNo: 1, claimType: 'dependent', refersTo: [] },
+      ]),
+    })
+    expect(String(malformed._error)).toContain('未引用任何在前权项')
+    const missingElementClaim = await run({
+      claim_chart_doc: chartDoc(
+        [row('1a', 'literal')],
+        undefined,
+        'infringement',
+        [],
+      ),
+    })
+    expect(String(missingElementClaim._error)).toContain('claims 缺失或为空')
   })
 })

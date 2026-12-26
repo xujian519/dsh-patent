@@ -39,11 +39,17 @@ describe('patent quality truth eval baseline', () => {
     const baseline = JSON.parse(readFileSync(resolve(BASELINE_PATH), 'utf8')) as TruthBaseline
     expect(results.map(result => result.id)).toEqual([
       'law-verify-gate-truth',
+      'law-verify-decision-gate-truth',
       'dependent-claim-parent-features',
       'workflow-quality-verdict-truth',
       'degraded-stage-not-passed',
       'structured-feature-input-truth',
+      'managed-filing-return-gate-truth',
+      'figure-evidence-truth',
+      'tool-scope-gate-truth',
     ])
+    expect(baseline.command).toContain('patent-quality-truth-eval.ts --write')
+    expect(baseline.environment).toContain('node ')
     expect(compareWithBaseline(results, baseline)).toEqual([])
   })
 })

@@ -6,6 +6,7 @@ import {
 } from '@deepseek-ai/dsh-patent-case-tools'
 import {
   isManagedExecution,
+  lawVerifyGateOutcome,
   lawVerifyInputRefs,
   recordManagedGateValidation,
   ruleCheckGateOutcome,
@@ -139,6 +140,26 @@ describe('managed gate runtime helpers', () => {
       .toEqual({ outcome: 'not_assessed', conditions: ['insufficient-scope'] })
     expect(ruleCheckGateOutcome({ blocked: true, dualInputSkipped: ['PR-CLM-001'] }, 'patent-full'))
       .toEqual({ outcome: 'failed', conditions: ['blocked'] })
+  })
+
+  it('classifies law_verify findings without a valid decision as not assessed', () => {
+    expect(lawVerifyGateOutcome({
+      blocked: false,
+      findings: [{ decision: 'valid' }, { decision: 'valid' }],
+      unrecognized: [],
+    })).toEqual({ outcome: 'passed', conditions: [] })
+    for (const decision of ['unverified', 'not-indexed', 'unmatched', 'mismatch', 'out-of-range']) {
+      expect(lawVerifyGateOutcome({
+        blocked: false,
+        findings: [{ decision: 'valid' }, { decision }],
+        unrecognized: [],
+      }), decision).toEqual({ outcome: 'not_assessed', conditions: ['non-valid-citations'] })
+    }
+    expect(lawVerifyGateOutcome({
+      blocked: false,
+      findings: [{ raw: '专利法第22条' }],
+      unrecognized: [],
+    })).toEqual({ outcome: 'not_assessed', conditions: ['non-valid-citations'] })
   })
 
   it('treats only bound managed executions as managed', async () => {

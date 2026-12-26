@@ -4723,6 +4723,13 @@ export type DeliveryEvidenceRequirement = {
   /** 字段为数组时要求的最大长度。 */
   maxItems?: number
   /**
+   * 数组字段内每条记录必须满足的字段条件：例如 `findings` 中每条目标记录的
+   * `decision` 都必须等于指定值。须与 `itemField` 成对声明。
+   */
+  itemField?: string
+  /** 数组字段内每条记录 `itemField` 必须精确命中的值；字符串数组表示取值集合。 */
+  itemEquals?: string | boolean | string[]
+  /**
    * 要求该字段（`evaluated` 形态的 `{ digest }` 条目数组）里为每个列出的草案投影
    * 找到 digest 相同的条目：前置检查读过的文本与本次交付的 draft 必须一致。
    * 按 digest 值匹配，不看条目的 `field` 名——`rule_check` 的字段名只有 `text`，

@@ -494,7 +494,9 @@ export function findSkillRouteViolations(corpus: readonly PresetCorpus[]): strin
       directories.add(rest.slice(0, slash))
     }
     for (const directory of [...directories].sort()) {
-      if (!persona.includes(directory)) {
+      const escaped = directory.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+      const token = new RegExp(`(^|[^\\w-])${escaped}(?![\\w-])`, 'u')
+      if (!token.test(persona)) {
         violations.push(`${entry.presetFile.path}: persona does not route shipped skill \`${directory}\` (skills/patent/${directory})`)
       }
     }

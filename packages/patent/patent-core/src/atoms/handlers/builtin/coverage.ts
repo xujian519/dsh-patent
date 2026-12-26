@@ -21,6 +21,7 @@ import {
   type ClaimRef,
 } from '../../../claim-chart/protocol/types.ts'
 import { asJsonRecord, readJsonNumber, readJsonString, tryParseJson } from '../../../llm-json.ts'
+import { validateClaimRefs } from '../../../claim-chart/runtime/claim-refs.ts'
 import {
   deriveInfringementConclusion,
   type InfringementConclusionChart,
@@ -105,35 +106,60 @@ function readCoverageChart(parsed: Record<string, unknown>): CoverageChartResult
     rows.push({ elementId, targetId, mapping: record.mapping })
   }
   const claims = parsed.claims
-  let claimRefs: InfringementConclusionChart['claims']
-  if (claims !== undefined) {
-    if (!Array.isArray(claims)) {
-      return { ok: false, reason: 'claim_chart_doc.claims 不是数组（应为权项引用关系）' }
+  if (!Array.isArray(claims) || claims.length === 0) {
+    return {
+      ok: false,
+      reason: 'claim_chart_doc.claims 缺失或为空（需要权利要求引用关系；旧图表不得按全部独立权项判 literal）',
     }
-    const parsedClaims: ClaimRef[] = []
-    for (const [index, entry] of claims.entries()) {
-      const claim = asJsonRecord(entry)
-      if (claim === undefined) return { ok: false, reason: `claim_chart_doc.claims[${index}] 不是对象` }
-      const claimNo = readJsonNumber(claim.claimNo)
-      const claimType = claim.claimType
-      const refersTo = claim.refersTo
-      if ((claimType !== 'independent' && claimType !== 'dependent')
-        || claimNo === undefined || !Number.isSafeInteger(claimNo) || claimNo <= 0
-        || !Array.isArray(refersTo)) {
-        return { ok: false, reason: `claim_chart_doc.claims[${index}] 的 claimNo/claimType/refersTo 非法` }
-      }
-      const references: number[] = []
-      for (const item of refersTo) {
-        if (typeof item !== 'number' || !Number.isSafeInteger(item)) {
-          return { ok: false, reason: `claim_chart_doc.claims[${index}] 的 refersTo 含非法权项号` }
-        }
-        references.push(item)
-      }
-      parsedClaims.push({ claimNo, claimType, refersTo: references })
-    }
-    claimRefs = parsedClaims
   }
-  return { ok: true, chart: { targets, rows, elements, ...(claimRefs === undefined ? {} : { claims: claimRefs }) } }
+  const parsedClaims: ClaimRef[] = []
+  const seenClaimNos = new Set<number>()
+  for (const [index, entry] of claims.entries()) {
+    const claim = asJsonRecord(entry)
+    if (claim === undefined) return { ok: false, reason: `claim_chart_doc.claims[${index}] 不是对象` }
+    const claimNo = readJsonNumber(claim.claimNo)
+    const claimType = claim.claimType
+    const refersTo = claim.refersTo
+    if ((claimType !== 'independent' && claimType !== 'dependent')
+      || claimNo === undefined || !Number.isSafeInteger(claimNo) || claimNo <= 0
+      || !Array.isArray(refersTo)) {
+      return { ok: false, reason: `claim_chart_doc.claims[${index}] 的 claimNo/claimType/refersTo 非法` }
+    }
+    if (seenClaimNos.has(claimNo)) {
+      return { ok: false, reason: `claim_chart_doc.claims 存在重复 claimNo ${String(claimNo)}` }
+    }
+    seenClaimNos.add(claimNo)
+    const references: number[] = []
+    for (const item of refersTo) {
+      if (typeof item !== 'number' || !Number.isSafeInteger(item) || item <= 0) {
+        return { ok: false, reason: `claim_chart_doc.claims[${index}] 的 refersTo 含非法权项号` }
+      }
+      references.push(item)
+    }
+    if (claimType === 'dependent' && references.length === 0) {
+      return { ok: false, reason: `claim_chart_doc.claims[${index}] 为从属权利要求但未引用任何在前权项` }
+    }
+    if (claimType === 'independent' && references.length > 0) {
+      return { ok: false, reason: `claim_chart_doc.claims[${index}] 为独立权利要求却包含引用关系` }
+    }
+    parsedClaims.push({ claimNo, claimType, refersTo: references })
+  }
+  for (const element of elements) {
+    if (!seenClaimNos.has(element.claimNo)) {
+      return {
+        ok: false,
+        reason: `claim_chart_doc.claims 缺少要素 ${element.id} 所属权项 ${String(element.claimNo)} 的引用关系`,
+      }
+    }
+  }
+  const claimIssues = validateClaimRefs(parsedClaims)
+  if (claimIssues.length > 0) {
+    return {
+      ok: false,
+      reason: `claim_chart_doc.claims 引用关系非法：${claimIssues.map(issue => issue.kind).join('、')}`,
+    }
+  }
+  return { ok: true, chart: { targets, rows, elements, claims: parsedClaims } }
 }
 
 /** coverage 执行器：读 claim-chart 文档，输出覆盖结论与等同矛盾。 */

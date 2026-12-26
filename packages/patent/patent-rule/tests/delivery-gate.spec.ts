@@ -283,6 +283,13 @@ describe('DeliveryAttemptLedger', () => {
     // A later record that carries the evidence satisfies the same prerequisite.
     ledger.record(AGENT, 'law_verify', undefined, { findings: [{ raw: '专利法第22条' }] })
     expect(ledger.evidenceFailure(AGENT, 'law_verify', undefined, findings)).toBeUndefined()
+    const validFindings = [{ field: 'findings', minItems: 1, itemField: 'decision', itemEquals: 'valid' }]
+    const itemLedger = new PatentRule.DeliveryAttemptLedger()
+    itemLedger.record(AGENT, 'law_verify', undefined, { findings: [{ raw: '专利法第22条', decision: 'unverified' }] })
+    expect(itemLedger.evidenceFailure(AGENT, 'law_verify', undefined, validFindings))
+      .toContain('decision=valid')
+    itemLedger.record(AGENT, 'law_verify', undefined, { findings: [{ raw: '专利法第22条', decision: 'valid' }] })
+    expect(itemLedger.evidenceFailure(AGENT, 'law_verify', undefined, validFindings)).toBeUndefined()
   })
 })
 

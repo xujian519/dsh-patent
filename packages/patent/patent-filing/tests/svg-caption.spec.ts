@@ -65,7 +65,6 @@ describe('checkSvgCaptionEvidence', () => {
       '<text x="50" y="90" font-size="4" data-dsh-role="caption" stroke="black" fill="none">图1</text>',
       '<text x="50" y="90" font-size="4" data-dsh-role="caption" fill="transparent">图1</text>',
       '<text x="50" font-size="4" data-dsh-role="caption">图1</text>',
-      '<text x="50" y="90" font-size="bad" data-dsh-role="caption">图1</text>',
     ]) {
       expect(checkSvgCaptionEvidence(svg(body), { expectedFigureNumber: 1 }).status, body).not.toBe('not_assessed')
     }
@@ -126,6 +125,10 @@ describe('checkSvgCaptionEvidence', () => {
       '<text x="50" y="90" data-dsh-role="caption" fill-opacity="0.0">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" fill="none">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" font-size="0">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" font-size="0%">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" font-size="0em">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" transform="scale(0)">图1</text>',
+      '<g transform="scale(0, 1)">' + caption('图1') + '</g>',
       '<text x="50" y="90" data-dsh-role="caption" visibility="collapse">图1</text>',
     ]
     for (const body of hidden) {
@@ -173,6 +176,7 @@ describe('checkSvgCaptionEvidence', () => {
     for (const complexBody of [
       `<style>@media print{.cap{display:none}}</style>${caption('图1', ' class="cap"')}`,
       `<style>text[data-dsh-role=caption]{opacity:0}</style>${caption('图1')}`,
+      '<text x="50" y="90" font-size="4" transform="scale(bad)" data-dsh-role="caption">图1</text>',
     ]) {
       const complex = checkSvgCaptionEvidence(svg(complexBody), { expectedFigureNumber: 1 })
       expect(complex.status, complexBody).toBe('not_assessed')

@@ -290,6 +290,21 @@ describe('figure acceptance validation', () => {
       file.case.figures[0]!,
       { ...file.case.figures[0]!, recordDigest: 'e'.repeat(64) },
     ])) }).toThrow(/数量不一致/)
+    const secondBase = { ...recordBase, artifactDigest: 'c'.repeat(64) }
+    const second: FigureAcceptanceRecordV1 = { ...secondBase, recordDigest: recordDigest(secondBase) }
+    const duplicateBase = {
+      ...file,
+      figures: [file.figures[0]!, second],
+      case: {
+        ...file.case,
+        figures: [
+          file.case.figures[0]!,
+          { figureNumber: 1, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
+        ],
+      },
+    }
+    expect(() => { assertFigureAcceptanceFile({ ...duplicateBase, recordDigest: recordDigest(duplicateBase) }) })
+      .toThrow(/figureNumber 重复/)
   })
 
   it('accepts delivery and compliance reports and includes them in the record digest', () => {
@@ -510,13 +525,12 @@ describe('figure acceptance validation', () => {
     const childBase = {
       ...parent,
       parentRecordDigest: parent.recordDigest,
-      figures: [parentRecord, extra, rewrite],
+      figures: [extra, rewrite],
       case: {
         ...parent.case,
         figures: [
-          ...parent.case.figures,
-          { figureNumber: 2, artifactDigest: extra.artifactDigest, recordDigest: extra.recordDigest },
           { figureNumber: 1, artifactDigest: rewrite.artifactDigest, recordDigest: rewrite.recordDigest },
+          { figureNumber: 2, artifactDigest: extra.artifactDigest, recordDigest: extra.recordDigest },
         ],
       },
     }
@@ -547,7 +561,6 @@ describe('figure acceptance validation', () => {
 
   it('rejects chain mismatches: parent digest, case, and record figure number', () => {
     const parent = acceptanceFixture()
-    const parentRecord = parent.figures[0]!
 
     const wrongParentBase = { ...parent, parentRecordDigest: '0'.repeat(64) }
     const wrongParent: FigureAcceptanceFile = {
@@ -582,13 +595,12 @@ describe('figure acceptance validation', () => {
     const mismatchBase = {
       ...parent,
       parentRecordDigest: parent.recordDigest,
-      figures: [parentRecord, second, wrongFigure],
+      figures: [second, wrongFigure],
       case: {
         ...parent.case,
         figures: [
-          ...parent.case.figures,
-          { figureNumber: 2, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
           { figureNumber: 1, artifactDigest: wrongFigure.artifactDigest, recordDigest: wrongFigure.recordDigest },
+          { figureNumber: 2, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
         ],
       },
     }

@@ -484,7 +484,7 @@ describe('patent preset composition', () => {
     // at least one citation; an application document or form may legitimately cite none.
     const citation = gate.find(entry => entry.requires?.length === 1 && entry.requires[0] === 'law_verify')
     expect(citation?.evidence?.law_verify).toEqual([
-      { field: 'findings', minItems: 1 },
+      { field: 'findings', minItems: 1, itemField: 'decision', itemEquals: 'valid' },
       { field: 'unrecognized', maxItems: 0 },
     ])
     expect(citation?.whenArgs?.template).toContain('oa-response')

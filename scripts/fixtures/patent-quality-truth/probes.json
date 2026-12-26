@@ -2,7 +2,8 @@
   "law": {
     "emptyCitationText": "本申请涉及《民法典》第一千二百六十条规定的期限。",
     "unrecognizedCitationText": "根据《专利法》第22条第3款和《专利法》第22条第十十款，创造性判断采用三步法。",
-    "cleanText": "根据《专利法》第22条第3款，创造性判断采用三步法。"
+    "cleanText": "根据《专利法》第22条第3款，创造性判断采用三步法。",
+    "unindexedGuidelineText": "根据《专利审查指南》第一部分第一章2.1节，申请人应当提交请求书。"
   },
   "dependentClaim": {
     "claims": [

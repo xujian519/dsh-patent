@@ -11,10 +11,13 @@
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
 import {
+  assertFigureAcceptanceFile,
   contentHash,
   deriveInfringementConclusion,
   filingTextsFromDraft,
+  recordDigest,
   type SpecDraft,
 } from '@deepseek-ai/dsh-patent-core'
 import {
@@ -35,6 +38,9 @@ import {
 import { presetRowRecords } from './verify-preset-tool-refs.ts'
 import { DraftQualityLedgerHandler } from '../packages/patent/patent-core/src/atoms/handlers/builtin/draft-quality-ledger.ts'
 import { ProblemCheckHandler } from '../packages/patent/patent-core/src/atoms/handlers/builtin/problem-check.ts'
+import { lawVerifyGateOutcome, ruleCheckGateOutcome, ruleCheckScopeCoversFilingDrafting } from '../packages/patent/patent-tools/src/managed-rule-gate.ts'
+import { checkManagedFilingReturnGate } from '../packages/patent/patent-tools/src/managed-gate.ts'
+import { checkSvgCaptionEvidence } from '../packages/patent/patent-filing/src/filing/svg-caption.ts'
 
 /** 评测夹具路径（相对仓库根）。 */
 export const PROBES_PATH = 'scripts/fixtures/patent-quality-truth/probes.json'
@@ -61,8 +67,20 @@ export interface TruthProbeResult {
 export interface TruthBaseline {
   readonly schemaVersion: 1
   readonly recordedAt: string
+  /** 生成该基线的实测命令。 */
+  readonly command: string
+  /** 生成该基线时的 Node 与平台环境。 */
+  readonly environment: string
   readonly knownFailures: readonly string[]
   readonly results: readonly { readonly id: string; readonly status: 'passed' | 'failed'; readonly detail: string }[]
+}
+
+/** 基线记录使用的标准命令。 */
+export const TRUTH_EVAL_COMMAND = 'pnpm exec tsx scripts/patent-quality-truth-eval.ts --write'
+
+/** 当前运行环境摘要。 */
+export function truthEvalEnvironment(): string {
+  return `node ${process.version}; ${process.platform}/${process.arch}`
 }
 
 /** 夹具中从属权项图表的最小结构。 */
@@ -78,6 +96,7 @@ interface TruthFixtures {
     readonly emptyCitationText: string
     readonly unrecognizedCitationText: string
     readonly cleanText: string
+    readonly unindexedGuidelineText: string
   }
   readonly dependentClaim: {
     readonly claims: readonly {
@@ -99,6 +118,7 @@ function loadFixtures(): TruthFixtures {
       emptyCitationText?: unknown
       unrecognizedCitationText?: unknown
       cleanText?: unknown
+      unindexedGuidelineText?: unknown
     }
     dependentClaim?: {
       claims?: unknown
@@ -110,6 +130,7 @@ function loadFixtures(): TruthFixtures {
     typeof parsed.law?.emptyCitationText !== 'string'
     || typeof parsed.law.unrecognizedCitationText !== 'string'
     || typeof parsed.law.cleanText !== 'string'
+    || typeof parsed.law.unindexedGuidelineText !== 'string'
     || !Array.isArray(parsed.dependentClaim?.claims)
     || parsed.dependentClaim.badChart === undefined
     || parsed.dependentClaim.cleanChart === undefined
@@ -242,30 +263,77 @@ export async function runTruthProbes(fixtures: TruthFixtures = loadFixtures()): 
   const unrecognizedRenderMissing = gateMissingFor(plan, 'render_patent_document', { template: 'oa-response' }, unrecognizedLaw)
   const cleanFilingMissing = gateMissingFor(plan, 'build_patent_filing', {}, cleanLaw)
   const cleanRenderMissing = gateMissingFor(plan, 'render_patent_document', { template: 'oa-response' }, cleanLaw)
+  const unindexedLaw = verifyLawText(fixtures.law.unindexedGuidelineText)
+  const unindexedFilingMissing = gateMissingFor(plan, 'build_patent_filing', {}, unindexedLaw)
+  const unverifiedLaw: LawFact = {
+    findings: [{ raw: '专利法第22条', decision: 'unverified', policy: 'warn' }],
+    blocked: false,
+    unrecognized: [],
+  }
+  const unverifiedFilingMissing = gateMissingFor(plan, 'build_patent_filing', {}, unverifiedLaw)
   const lawPassed = emptyFilingMissing.length > 0
     && unrecognizedRenderMissing.length > 0
+    && unindexedFilingMissing.length > 0
+    && unverifiedFilingMissing.length > 0
     && cleanFilingMissing.length === 0
     && cleanRenderMissing.length === 0
   results.push({
     id: 'law-verify-gate-truth',
-    description: '零引用或含未识别片段的 law_verify 结果不得满足交付门禁；干净引用必须通过',
+    description: '零引用、未识别片段、未索引或未核验的 law_verify 结果不得满足交付门禁；干净引用必须通过',
     passed: lawPassed,
     detail: `空引用 findings=${String(emptyLaw.findings.length)} unrecognized=${String(emptyLaw.unrecognized.length)} buildMissing=${String(emptyFilingMissing.length)}; `
       + `部分未识别 findings=${String(unrecognizedLaw.findings.length)} unrecognized=${String(unrecognizedLaw.unrecognized.length)} renderMissing=${String(unrecognizedRenderMissing.length)}; `
+      + `未索引 findings=${String(unindexedLaw.findings.length)} blocked=${String(unindexedLaw.blocked)} buildMissing=${String(unindexedFilingMissing.length)}; `
+      + `未核验 buildMissing=${String(unverifiedFilingMissing.length)}; `
       + `干净引用 findings=${String(cleanLaw.findings.length)} buildMissing=${String(cleanFilingMissing.length)} renderMissing=${String(cleanRenderMissing.length)}`,
+  })
+
+  const lawManagedPassed = lawVerifyGateOutcome({
+    blocked: false,
+    findings: [{ decision: 'valid' }],
+    unrecognized: [],
+  }).outcome === 'passed'
+    && ['unverified', 'not-indexed', 'unmatched', 'mismatch', 'out-of-range'].every(decision =>
+      lawVerifyGateOutcome({
+        blocked: false,
+        findings: [{ decision }],
+        unrecognized: [],
+      }).outcome === 'not_assessed')
+  results.push({
+    id: 'law-verify-decision-gate-truth',
+    description: '受管门禁只把每条 finding 的 decision 均为 valid 的 law_verify 结果记为通过',
+    passed: lawManagedPassed,
+    detail: `valid passed=${String(lawVerifyGateOutcome({ blocked: false, findings: [{ decision: 'valid' }], unrecognized: [] }).outcome === 'passed')}; `
+      + `non-valid decisions classified=${String(['unverified', 'not-indexed', 'unmatched', 'mismatch', 'out-of-range'].filter(decision => lawVerifyGateOutcome({ blocked: false, findings: [{ decision }], unrecognized: [] }).outcome === 'not_assessed').length)}/5`,
   })
 
   const badChart = { ...fixtures.dependentClaim.badChart, claims: fixtures.dependentClaim.claims }
   const cleanChart = { ...fixtures.dependentClaim.cleanChart, claims: fixtures.dependentClaim.claims }
   const badCoverage = deriveInfringementConclusion(badChart).coverage[0]
   const cleanCoverage = deriveInfringementConclusion(cleanChart).coverage[0]
-  const dependentPassed = badCoverage?.outcome === 'not-covered' && cleanCoverage?.outcome === 'literal'
+  const missingClaimsChart = { ...fixtures.dependentClaim.badChart }
+  delete (missingClaimsChart as { claims?: unknown }).claims
+  const missingClaimsCoverage = deriveInfringementConclusion(missingClaimsChart).coverage[0]
+  const malformedClaimsChart = {
+    ...badChart,
+    claims: [
+      { claimNo: 1, claimType: 'independent' as const, refersTo: [] },
+      { claimNo: 2, claimType: 'dependent' as const, refersTo: [] },
+    ],
+  }
+  const malformedClaimsCoverage = deriveInfringementConclusion(malformedClaimsChart).coverage[0]
+  const dependentPassed = badCoverage?.outcome === 'not-covered'
+    && cleanCoverage?.outcome === 'literal'
+    && missingClaimsCoverage?.outcome === 'undetermined'
+    && malformedClaimsCoverage?.outcome === 'undetermined'
   results.push({
     id: 'dependent-claim-parent-features',
-    description: '从属权项必须并入引用链特征；缺独立权项特征不得判 literal',
+    description: '从属权项必须并入引用链特征；缺独立权项特征不得判 literal；缺 claims 或引用畸形不得假通过',
     passed: dependentPassed,
     detail: `坏例 outcome=${badCoverage?.outcome ?? 'missing'} claimNo=${String(badCoverage?.claimNo ?? '-')}; `
-      + `干净对照 outcome=${cleanCoverage?.outcome ?? 'missing'}`,
+      + `干净对照 outcome=${cleanCoverage?.outcome ?? 'missing'}; `
+      + `缺 claims outcome=${missingClaimsCoverage?.outcome ?? 'missing'}; `
+      + `畸形 claims outcome=${malformedClaimsCoverage?.outcome ?? 'missing'}`,
   })
 
   const workflowClean = {
@@ -334,17 +402,228 @@ export async function runTruthProbes(fixtures: TruthFixtures = loadFixtures()): 
     detail: `畸形特征 passed=${String(malformedPassed)}; 干净对照 passed=${String(cleanProblemPassed)}`,
   })
 
+  const managedGate = await runManagedReturnGateProbe()
+  results.push(managedGate)
+
+  const figureTruth = runFigureEvidenceProbe()
+  results.push(figureTruth)
+
+  const scopeTruth = runToolScopeGateProbe()
+  results.push(scopeTruth)
+
   return results
+}
+
+/** 构造受管成文返回门禁探针的投影与调用作用域。 */
+function managedReturnFixtures() {
+  const ref = (seed: string) => ({
+    resourceId: `resource_${seed.repeat(32)}`,
+    revisionId: `revision_${seed.repeat(32)}`,
+    snapshotDigest: `sha256:${seed.repeat(64)}`,
+  })
+  const matterId = `matter_${'1'.repeat(32)}`
+  const projectId = `project_${'2'.repeat(32)}`
+  const drafts = { claimsDraft: ref('1'), specificationDraft: ref('2'), abstractDraft: ref('3') }
+  const returnBody = {
+    schemaVersion: 1,
+    returnId: `return_${'f'.repeat(32)}`,
+    handoffId: `handoff_${'e'.repeat(32)}`,
+    matterId,
+    projectId,
+    baseProjection: ref('4'),
+    returnProjection: ref('4'),
+    baseDrafts: drafts,
+    returnedDrafts: drafts,
+    changes: [],
+    requiresDraftReview: true,
+    draftStale: false,
+    operationId: `operation_${'a'.repeat(32)}`,
+    returnedAt: '2026-12-21T08:00:00.000Z',
+    returnedBy: `actor_${'b'.repeat(32)}`,
+    requestDigest: `sha256:${'c'.repeat(64)}`,
+  }
+  const projection = {
+    records: [{
+      id: `sha256:${'9'.repeat(64)}`,
+      kind: 'patent.figure.return',
+      status: 'valid',
+      record: {
+        schemaVersion: 1,
+        kind: 'patent.figure.return',
+        createdAt: '2026-12-21T08:00:00.000Z',
+        producer: { kind: 'host', id: 'host', version: '1', actorName: '测试' },
+        body: returnBody,
+      },
+    }],
+    resources: [
+      ['patent.application.claims', ref('1')],
+      ['patent.application.specification', ref('2')],
+      ['patent.application.abstract', ref('3')],
+      ['patent.figure.workbench', ref('4')],
+      ['patent.filing.draft', ref('5')],
+    ].map(([domainType, resource]) => ({
+      resourceId: (resource as ReturnType<typeof ref>).resourceId,
+      domainType,
+      scope: 'project',
+      projectId,
+      heads: [{
+        revisionId: (resource as ReturnType<typeof ref>).revisionId,
+        snapshotDigest: (resource as ReturnType<typeof ref>).snapshotDigest,
+        status: 'available',
+      }],
+      requiresResolution: false,
+    })),
+    restrictionGeneration: 0,
+  }
+  const scope = {
+    matterId,
+    projectId,
+    workspaceRoot: '/workspace',
+    restrictionGeneration: 0,
+    baseRevisions: [{ resourceId: ref('5').resourceId, revisionId: ref('5').revisionId }],
+  }
+  const contextWith = (value: unknown): Context => {
+    const ctx = new Context()
+    ctx.provide('patentCase', { readCaseProjection: () => Promise.resolve(value) } as never)
+    return ctx
+  }
+  return { ref, matterId, projectId, projection, scope, contextWith }
+}
+
+async function errorCodeOf(operation: () => Promise<unknown>): Promise<string | undefined> {
+  try {
+    await operation()
+    return undefined
+  } catch (error: unknown) {
+    return typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : undefined
+  }
+}
+
+/** 受管成文返回门禁：无项目作用域可从返回记录解析、旧草案版本与缺服务均失败关闭。 */
+async function runManagedReturnGateProbe(): Promise<TruthProbeResult> {
+  const { ref, projection, scope, contextWith } = managedReturnFixtures()
+  const blockedFormal = await errorCodeOf(() => checkManagedFilingReturnGate(
+    contextWith(projection), scope as never, 'formal'))
+  const review = await checkManagedFilingReturnGate(contextWith(projection), scope as never, 'review')
+  const allowed = structuredClone(projection)
+  const allowedRecord = allowed.records[0]
+  if (allowedRecord === undefined) throw new Error('managed return probe fixture is missing a return record')
+  allowedRecord.record.body.requiresDraftReview = false
+  const resolvedProject = await checkManagedFilingReturnGate(
+    contextWith(allowed),
+    { ...scope, projectId: null } as never,
+    'formal',
+  )
+  const staleScope = {
+    ...scope,
+    baseRevisions: [{ resourceId: ref('5').resourceId, revisionId: ref('6').revisionId }],
+  }
+  const staleFormal = await errorCodeOf(() => checkManagedFilingReturnGate(
+    contextWith(allowed), staleScope as never, 'formal'))
+  const staleReview = await checkManagedFilingReturnGate(contextWith(allowed), staleScope as never, 'review')
+  const missingService = await errorCodeOf(() => checkManagedFilingReturnGate(
+    new Context(), scope as never, 'review'))
+  const passed = blockedFormal === 'DRAFT_STALE'
+    && (review.warnings?.length ?? 0) > 0
+    && (resolvedProject.warnings ?? []).length === 0
+    && resolvedProject.inputRefs?.some(item => item.startsWith('patent.figure.return:')) === true
+    && staleFormal === 'REVISION_STALE'
+    && staleReview.warnings?.[0]?.includes('不是当前头部版本') === true
+    && missingService === 'SERVICE_UNAVAILABLE'
+  return {
+    id: 'managed-filing-return-gate-truth',
+    description: '受管成文返回联合校验在生产作用域生效；旧草案版本、缺服务与返回阻断不得被绕过或误判',
+    passed,
+    detail: `正式阻断=${String(blockedFormal)} review警告=${String(review.warnings?.length ?? 0)}; `
+      + `无项目作用域放行警告=${String((resolvedProject.warnings ?? []).length)}; `
+      + `旧草案 formal=${String(staleFormal)} review警告=${String(staleReview.warnings?.length ?? 0)}; `
+      + `缺服务=${String(missingService)}`,
+  }
+}
+
+/** 图面可见性与验收重复图号真值。 */
+function runFigureEvidenceProbe(): TruthProbeResult {
+  const capture = (body: string): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg"><text x="50" y="90" font-size="4" data-dsh-role="caption" ${body}>图1</text><path d="M0 0h1v1H0z"/></svg>`
+  const clean = checkSvgCaptionEvidence(capture(''), { expectedFigureNumber: 1 })
+  const hiddenCases = [
+    capture('display="none"'),
+    capture('font-size="0%"'),
+    capture('transform="scale(0)"'),
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>.cap{opacity:0}</style><text x="50" y="90" font-size="4" class="cap" data-dsh-role="caption">图1</text><path d="M0 0h1v1H0z"/></svg>',
+  ]
+  const hiddenRejected = hiddenCases.every(svg =>
+    checkSvgCaptionEvidence(svg, { expectedFigureNumber: 1 }).status === 'failed')
+  const recordBase = { version: 1, artifactRef: `drawing_artifact@${'7'.repeat(64)}`, artifactDigest: 'b'.repeat(64) }
+  const first = { ...recordBase, recordDigest: recordDigest(recordBase) }
+  const secondBase = { ...recordBase, artifactDigest: 'c'.repeat(64) }
+  const second = { ...secondBase, recordDigest: recordDigest(secondBase) }
+  const duplicateBase = {
+    version: 1,
+    figures: [first, second],
+    case: {
+      version: 1,
+      scope: 'case',
+      caseId: 'case-1',
+      figures: [
+        { figureNumber: 1, artifactDigest: first.artifactDigest, recordDigest: first.recordDigest },
+        { figureNumber: 1, artifactDigest: second.artifactDigest, recordDigest: second.recordDigest },
+      ],
+      checks: {},
+      summary: '验收',
+    },
+  }
+  const duplicateRejected = (() => {
+    try {
+      assertFigureAcceptanceFile({ ...duplicateBase, recordDigest: recordDigest(duplicateBase) } as never)
+      return false
+    } catch (error: unknown) {
+      return error instanceof Error && error.message.includes('figureNumber 重复')
+    }
+  })()
+  return {
+    id: 'figure-evidence-truth',
+    description: '隐藏图号不得作为可见证据；验收文件不得含重复 figureNumber',
+    passed: clean.status === 'passed' && hiddenRejected && duplicateRejected,
+    detail: `干净图号=${clean.status}; 隐藏图号拒绝=${String(hiddenRejected)} (${String(hiddenCases.length)} 例); 重复图号拒绝=${String(duplicateRejected)}`,
+  }
+}
+
+/** 工具范围与权限门禁真值。 */
+function runToolScopeGateProbe(): TruthProbeResult {
+  const defaultScope = ruleCheckGateOutcome({ blocked: false }, 'patent')
+  const drafting = ruleCheckGateOutcome({ blocked: false }, 'patent-drafting')
+  const blocked = ruleCheckGateOutcome({ blocked: true }, 'patent-drafting')
+  const passed = defaultScope.outcome === 'not_assessed'
+    && defaultScope.conditions.includes('insufficient-scope')
+    && drafting.outcome === 'passed'
+    && blocked.outcome === 'failed'
+    && !ruleCheckScopeCoversFilingDrafting('patent')
+    && ruleCheckScopeCoversFilingDrafting('patent-drafting')
+  return {
+    id: 'tool-scope-gate-truth',
+    description: '默认 rule_check scope 不得覆盖成文规则域；成文 scope 通过、阻断结果为失败',
+    passed,
+    detail: `默认 scope=${defaultScope.outcome}(${defaultScope.conditions.join(',')}); `
+      + `成文 scope=${drafting.outcome}; 阻断=${blocked.outcome}`,
+  }
 }
 
 /** 读取已记录的基线；缺失或形状不符时抛错。 */
 function readBaseline(): TruthBaseline {
   const parsed = JSON.parse(readFileSync(resolve(BASELINE_PATH), 'utf8')) as {
     schemaVersion?: unknown
+    recordedAt?: unknown
+    command?: unknown
+    environment?: unknown
     knownFailures?: unknown
     results?: unknown
   }
-  if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.knownFailures) || !Array.isArray(parsed.results)) {
+  if (parsed.schemaVersion !== 1 || typeof parsed.recordedAt !== 'string'
+    || typeof parsed.command !== 'string' || typeof parsed.environment !== 'string'
+    || !Array.isArray(parsed.knownFailures) || !Array.isArray(parsed.results)) {
     throw new Error(`patent-quality-truth-eval: ${BASELINE_PATH} 形状非法`)
   }
   return parsed as TruthBaseline
@@ -381,10 +660,13 @@ export function compareWithBaseline(results: readonly TruthProbeResult[], baseli
 export function createBaseline(
   results: readonly TruthProbeResult[],
   recordedAt: string = new Date().toISOString(),
+  metadata: { readonly command?: string; readonly environment?: string } = {},
 ): TruthBaseline {
   return {
     schemaVersion: 1,
     recordedAt,
+    command: metadata.command ?? TRUTH_EVAL_COMMAND,
+    environment: metadata.environment ?? truthEvalEnvironment(),
     knownFailures: results.filter(result => !result.passed).map(result => result.id).sort(),
     results: results.map(result => ({
       id: result.id,
@@ -396,7 +678,10 @@ export function createBaseline(
 
 /** 把当前结果写为冻结基线。 */
 function writeBaseline(results: readonly TruthProbeResult[]): TruthBaseline {
-  const baseline = createBaseline(results)
+  const baseline = createBaseline(results, new Date().toISOString(), {
+    command: TRUTH_EVAL_COMMAND,
+    environment: truthEvalEnvironment(),
+  })
   writeFileSync(resolve(BASELINE_PATH), `${JSON.stringify(baseline, null, 2)}\n`, 'utf8')
   return baseline
 }

@@ -44,6 +44,7 @@ export function normalize(text: string): string {
     .replace(/−/gu, '-')
     .replace(/\s+/gu, '')
     .replace(/[^\p{L}\p{N}.+\-%‰°℃/±≤≥<>~]/gu, '')
+    .toLowerCase()
 }
 
 /** One atomic comparison token with its start offset in the normalized text. */

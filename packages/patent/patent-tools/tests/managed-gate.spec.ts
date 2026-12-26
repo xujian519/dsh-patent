@@ -272,6 +272,7 @@ describe('managed filing figure-return gate', () => {
       ['patent.application.specification', ref('2')],
       ['patent.application.abstract', ref('3')],
       ['patent.figure.workbench', ref('4')],
+      ['patent.filing.draft', ref('5')],
     ].map(([domainType, resource]) => ({
       resourceId: (resource as ReturnType<typeof ref>).resourceId,
       domainType,
@@ -291,6 +292,10 @@ describe('managed filing figure-return gate', () => {
     projectId,
     workspaceRoot: '/workspace',
     restrictionGeneration: 0,
+    baseRevisions: [{
+      resourceId: ref('5').resourceId,
+      revisionId: ref('5').revisionId,
+    }],
   }
 
   function contextWithProjection(value: unknown): Context {
@@ -323,5 +328,52 @@ describe('managed filing figure-return gate', () => {
     missingDraft.resources = missingDraft.resources.filter(resource => resource.domainType !== 'patent.application.abstract')
     await expect(checkManagedFilingReturnGate(contextWithProjection(missingDraft), scope, 'review'))
       .rejects.toMatchObject({ code: 'DEPENDENCY_STALE' })
+  })
+
+  it('resolves the project from the latest return when the managed filling scope has no project id', async () => {
+    const allowed = structuredClone(projection)
+    allowed.records[0]!.record.body.requiresDraftReview = false
+    const result = await checkManagedFilingReturnGate(
+      contextWithProjection(allowed),
+      { ...scope, projectId: null },
+      'formal',
+    )
+    expect(result.warnings).toEqual([])
+    expect(result.inputRefs).toContain(`patent.figure.return:${returnBody.returnId}:sha256:${'9'.repeat(64)}`)
+  })
+
+  it('rejects a locked filing draft revision that is not the current head for formal composition', async () => {
+    const allowed = structuredClone(projection)
+    allowed.records[0]!.record.body.requiresDraftReview = false
+    const staleScope = {
+      ...scope,
+      baseRevisions: [{ resourceId: ref('5').resourceId, revisionId: ref('6').revisionId }],
+    }
+    await expect(checkManagedFilingReturnGate(contextWithProjection(allowed), staleScope, 'formal'))
+      .rejects.toMatchObject({ code: 'REVISION_STALE' })
+    const review = await checkManagedFilingReturnGate(contextWithProjection(allowed), staleScope, 'review')
+    expect(review.warnings?.[0]).toContain('不是当前头部版本')
+  })
+
+  it('fails closed when the patent-case service is unavailable', async () => {
+    await expect(checkManagedFilingReturnGate(new Context(), scope, 'review'))
+      .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('orders return records by parsed time rather than timezone string order', async () => {
+    const first = structuredClone(projection)
+    const firstBody = first.records[0]!.record.body
+    firstBody.returnedAt = '2026-12-21T10:00:00+08:00'
+    firstBody.requiresDraftReview = true
+    const second = structuredClone(first)
+    const secondBody = second.records[0]!.record.body
+    secondBody.returnId = `return_${'e'.repeat(32)}`
+    secondBody.returnedAt = '2026-12-21T03:00:00.000Z'
+    secondBody.requiresDraftReview = false
+    second.records[0]!.id = `sha256:${'8'.repeat(64)}`
+    const both = { ...first, records: [...first.records, ...second.records] }
+    const result = await checkManagedFilingReturnGate(contextWithProjection(both), scope, 'formal')
+    expect(result.warnings).toEqual([])
+    expect(result.inputRefs).toContain(`patent.figure.return:${secondBody.returnId}:sha256:${'8'.repeat(64)}`)
   })
 })

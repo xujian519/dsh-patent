@@ -88,17 +88,38 @@ const RETURN_READ_OPTIONS = {
   capabilities: [...APPLICATION_CASE_CAPABILITIES, FIGURE_RETURN_CAPABILITY],
 }
 
-type ReturnGateScope = Pick<CaseToolScope, 'matterId' | 'projectId' | 'workspaceRoot' | 'restrictionGeneration'>
+type ReturnGateScope = Pick<
+  CaseToolScope,
+  'matterId' | 'projectId' | 'workspaceRoot' | 'restrictionGeneration' | 'baseRevisions'
+>
+
+type ResolvedProjectId = FigureWorkbenchReturn['projectId']
 
 interface LatestReturnRecord {
   readonly id: Digest
   readonly record: FigureWorkbenchReturn
 }
 
-function latestReturnRecord(
+interface LatestReturnContext {
+  readonly latest: LatestReturnRecord
+  readonly projectId: ResolvedProjectId
+}
+
+function returnTimestamp(record: FigureWorkbenchReturn, id: Digest): number {
+  const parsed = Date.parse(record.returnedAt)
+  if (!Number.isFinite(parsed)) {
+    throw new PatentCaseProtocolError(
+      'RECORD_INVALID',
+      `图面返回记录 ${String(id)} 的 returnedAt 不是可解析的时间戳`,
+    )
+  }
+  return parsed
+}
+
+function latestReturnContext(
   projection: PatentCaseProjection,
   scope: ReturnGateScope,
-): LatestReturnRecord | undefined {
+): LatestReturnContext | undefined {
   const entries: LatestReturnRecord[] = []
   for (const state of projection.records) {
     if (state.status !== 'valid' || state.record.kind !== FIGURE_RETURN_RECORD_TYPE) continue
@@ -113,29 +134,55 @@ function latestReturnRecord(
       )
     }
     if (String(record.matterId) !== String(scope.matterId)) continue
-    if (scope.projectId === null) {
-      entries.push({ id: state.id as Digest, record })
-      continue
-    }
-    if (String(record.projectId) !== String(scope.projectId)) continue
+    if (scope.projectId !== null && String(record.projectId) !== String(scope.projectId)) continue
     entries.push({ id: state.id as Digest, record })
   }
   if (entries.length === 0) return undefined
-  if (scope.projectId === null) {
+  const projectIds = new Set(entries.map(entry => String(entry.record.projectId)))
+  if (scope.projectId === null && projectIds.size > 1) {
     throw new PatentCaseProtocolError(
       'DEPENDENCY_STALE',
-      '案件存在图面返回记录，但受管成文缺少项目身份，无法验证图面返回联合校验',
+      `案件存在多个项目的图面返回记录（${[...projectIds].sort().join('、')}），受管成文无法确定应校验的项目`,
     )
   }
   entries.sort((left, right) =>
-    left.record.returnedAt.localeCompare(right.record.returnedAt)
+    returnTimestamp(left.record, left.id) - returnTimestamp(right.record, right.id)
     || String(left.id).localeCompare(String(right.id)))
-  return entries[entries.length - 1]
+  const latest = entries[entries.length - 1] as LatestReturnRecord
+  return {
+    latest,
+    projectId: scope.projectId ?? latest.record.projectId,
+  }
+}
+
+function baseRevisionProblem(
+  projection: PatentCaseProjection,
+  scope: ReturnGateScope,
+): string | undefined {
+  if (scope.baseRevisions.length !== 1) {
+    return `受管成文基准必须且只能包含一个草案资源版本（实际 ${String(scope.baseRevisions.length)} 个），无法验证图面返回联合校验`
+  }
+  const base = scope.baseRevisions[0] as (typeof scope.baseRevisions)[number]
+  if (base.revisionId === null) {
+    return '受管成文基准尚未提交，无法验证图面返回联合校验'
+  }
+  const resource = projection.resources.find(item => String(item.resourceId) === String(base.resourceId))
+  if (resource === undefined) {
+    return `受管成文基准资源 ${String(base.resourceId)} 不在当前案件投影中，无法验证图面返回联合校验`
+  }
+  if (resource.heads.length !== 1) {
+    return `受管成文基准资源存在 ${String(resource.heads.length)} 个当前版本，无法验证图面返回联合校验`
+  }
+  const head = resource.heads[0] as (typeof resource.heads)[number]
+  if (String(head.revisionId) !== String(base.revisionId)) {
+    return '受管成文锁定的草案版本不是当前头部版本，不能沿用图面返回联合校验'
+  }
+  return undefined
 }
 
 function draftRefOf(
   projection: PatentCaseProjection,
-  projectId: NonNullable<ReturnGateScope['projectId']>,
+  projectId: ResolvedProjectId,
   role: keyof typeof APPLICATION_DRAFT_DOMAIN_TYPES,
 ): CaseResourceRevisionRef {
   const domainType = APPLICATION_DRAFT_DOMAIN_TYPES[role]
@@ -172,7 +219,7 @@ function draftRefOf(
 
 function workbenchProjectionRefOf(
   projection: PatentCaseProjection,
-  projectId: NonNullable<ReturnGateScope['projectId']>,
+  projectId: ResolvedProjectId,
 ): CaseResourceRevisionRef | null {
   const resources = projection.resources.filter(resource =>
     resource.scope === 'project'
@@ -216,45 +263,58 @@ export async function checkManagedFilingReturnGate(
   profile: DeliveryProfile,
 ): Promise<ManagedFilingInputCheckResult> {
   const service = ctx.get('patentCase')
-  if (service === undefined) return { warnings: [], inputRefs: [] }
+  if (service === undefined) {
+    throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法验证图面返回联合校验')
+  }
   const projection = await service.readCaseProjection(scope.workspaceRoot, scope.matterId, RETURN_READ_OPTIONS)
   if (projection.restrictionGeneration !== scope.restrictionGeneration) {
     throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，当前受管成文不能继续')
   }
-  const latest = latestReturnRecord(projection, scope)
-  if (latest === undefined) return { warnings: [], inputRefs: [] }
-  const projectId = scope.projectId as NonNullable<ReturnGateScope['projectId']>
+  const context = latestReturnContext(projection, scope)
+  if (context === undefined) return { warnings: [], inputRefs: [] }
+  const { latest, projectId } = context
+  const baseProblem = baseRevisionProblem(projection, scope)
   const projectionRef = workbenchProjectionRefOf(projection, projectId)
   const drafts = {
     claimsDraft: draftRefOf(projection, projectId, 'claims'),
     specificationDraft: draftRefOf(projection, projectId, 'specification'),
     abstractDraft: draftRefOf(projection, projectId, 'abstract'),
   }
-  const blockers = filingJointValidationBlockers({
-    schemaVersion: 1,
-    matterId: scope.matterId,
-    projectId,
-    deliveryProfile: profile,
-    drafts,
-    projection: projectionRef,
-    figures: [],
-    latestReturn: { recordId: latest.id, returnRecord: latest.record },
-    ruleVersion: 'managed-filing-return-gate',
-    implementationVersion: '1.0.0',
-    restrictionGeneration: scope.restrictionGeneration,
-    outputDigests: [],
-  })
+  const blockers = baseProblem === undefined
+    ? filingJointValidationBlockers({
+      schemaVersion: 1,
+      matterId: scope.matterId,
+      projectId,
+      deliveryProfile: profile,
+      drafts,
+      projection: projectionRef,
+      figures: [],
+      latestReturn: { recordId: latest.id, returnRecord: latest.record },
+      ruleVersion: 'managed-filing-return-gate',
+      implementationVersion: '1.0.0',
+      restrictionGeneration: scope.restrictionGeneration,
+      outputDigests: [],
+    })
+    : []
   const inputRefs = [
     `patent.figure.return:${String(latest.record.returnId)}:${String(latest.id)}`,
     ...(projectionRef === null
       ? []
       : [`patent.figure.projection:${String(projectionRef.resourceId)}:${String(projectionRef.revisionId)}:${String(projectionRef.snapshotDigest)}`]),
   ]
-  if (blockers.length === 0) return { warnings: [], inputRefs }
-  const detail = blockers.map(blocker => `${blocker.code}(${blocker.reason})：${blocker.message}`).join('；')
+  const warningDetails: string[] = []
+  if (baseProblem !== undefined) warningDetails.push(baseProblem)
+  if (blockers.length > 0) {
+    warningDetails.push(blockers.map(blocker => `${blocker.code}(${blocker.reason})：${blocker.message}`).join('；'))
+  }
+  if (warningDetails.length === 0) return { warnings: [], inputRefs }
+  const detail = warningDetails.join('；')
   if (profile === 'formal') {
-    const blocker = blockers[0] as (typeof blockers)[number]
-    throw new FigureHandoffError(blocker.code, `图面返回联合校验阻断正式成文：${detail}`)
+    const blocker = blockers[0]
+    if (blocker !== undefined) {
+      throw new FigureHandoffError(blocker.code, `图面返回联合校验阻断正式成文：${detail}`)
+    }
+    throw new FigureHandoffError('REVISION_STALE', `图面返回联合校验阻断正式成文：${detail}`)
   }
   return {
     warnings: [`图面返回联合校验警告（待确认稿仍生成）：${detail}`],

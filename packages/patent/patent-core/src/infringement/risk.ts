@@ -130,7 +130,7 @@ export function scoreInfringement(
   const weightSum = checkWeights(weights)
   checkRatio(input.remedyExposureRatio)
   if (input.coverage.outcome === 'undetermined') {
-    throw new RangeError('全面覆盖结论为 undetermined（要素表为空），无法评分')
+    throw new RangeError('全面覆盖结论为 undetermined（要素表为空或权利要求引用关系未知），无法评分')
   }
 
   const equivalentElements = verifiedEquivalentElements(input)

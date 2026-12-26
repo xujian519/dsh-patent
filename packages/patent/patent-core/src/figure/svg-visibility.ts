@@ -45,7 +45,7 @@ const TAG = /<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^"'>])*?)(\/?)>/g
 const ATTRIBUTE = /([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 
 const VISIBILITY_PROPERTIES: ReadonlySet<string> = new Set([
-  'display', 'visibility', 'opacity', 'fill', 'stroke', 'fill-opacity', 'font-size',
+  'display', 'visibility', 'opacity', 'fill', 'stroke', 'fill-opacity', 'font-size', 'transform',
 ])
 const NON_RENDERED_CONTAINERS: ReadonlySet<string> = new Set([
   'defs', 'symbol', 'mask', 'pattern', 'marker', 'clippath', 'metadata', 'title',
@@ -91,6 +91,7 @@ type WalkState = {
   readonly inherited: InheritedStyle
   readonly hardHidden: boolean
   readonly visible: boolean
+  readonly unverified: boolean
 }
 
 function group(match: ArrayLike<string | undefined>, index: number): string {
@@ -331,10 +332,38 @@ function numericAtMostZero(raw: string | undefined): boolean {
   return Number.isFinite(value) && value <= 0
 }
 
-function lengthIsZero(raw: string | undefined): boolean {
-  if (raw === undefined) return false
-  const match = /^\s*([+-]?(?:\d+\.\d+|\d+\.?|\.\d+))((?:mm|cm|in|pt|pc|px)?)\s*$/i.exec(raw)
-  return match !== null && Number(group(match, 1)) === 0
+const FONT_SIZE_KEYWORDS: ReadonlySet<string> = new Set([
+  'xx-small', 'x-small', 'small', 'medium', 'large', 'x-large', 'xx-large',
+  'smaller', 'larger', 'inherit', 'initial', 'unset', 'revert',
+])
+
+function fontSizeState(raw: string | undefined): { readonly hidden: boolean; readonly unverified: boolean } {
+  if (raw === undefined) return { hidden: false, unverified: false }
+  const normalized = raw.trim().toLowerCase()
+  if (FONT_SIZE_KEYWORDS.has(normalized)) return { hidden: false, unverified: false }
+  const match = /^([+-]?(?:\d+\.\d+|\d+\.?|\.\d+))(?:[a-z%]+)?$/i.exec(normalized)
+  if (match === null) return { hidden: false, unverified: true }
+  return { hidden: Number(group(match, 1)) <= 0, unverified: false }
+}
+
+function transformState(raw: string | undefined): { readonly hidden: boolean; readonly unverified: boolean } {
+  if (raw === undefined) return { hidden: false, unverified: false }
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === '' || normalized === 'none') return { hidden: false, unverified: false }
+  const scale = /\b(?:scale|scaleX|scaleY)\(([^)]*)\)/gi
+  let hidden = false
+  let found = false
+  for (const match of normalized.matchAll(scale)) {
+    found = true
+    const args = (match[1] ?? '').split(',').map(part => Number.parseFloat(part.trim()))
+    if (args.length === 0 || args.some(value => !Number.isFinite(value))) {
+      return { hidden: false, unverified: true }
+    }
+    if (args.some(value => value <= 0)) hidden = true
+  }
+  if (found) return { hidden, unverified: false }
+  // Other transform functions do not by themselves hide text; defer to geometry checks.
+  return { hidden: false, unverified: false }
 }
 
 function resolveNode(node: ParsedNode, parent: WalkState, stylesheet: Stylesheet): WalkState {
@@ -354,10 +383,14 @@ function resolveNode(node: ParsedNode, parent: WalkState, stylesheet: Stylesheet
     ...(fontSize === undefined ? {} : { fontSize }),
   }
   const display = declarations['display']?.toLowerCase()
+  const fontState = fontSizeState(inherited.fontSize)
+  const transformStateValue = transformState(declarations['transform'])
   const hardHidden = parent.hardHidden
     || NON_RENDERED_CONTAINERS.has(node.name)
     || display === 'none'
     || numericAtMostZero(inherited.opacity)
+    || fontState.hidden
+    || transformStateValue.hidden
   const computedFill = inherited.fill?.toLowerCase()
   const computedStroke = inherited.stroke?.toLowerCase()
   const invisibleFill = (computedFill === 'none' || computedFill === 'transparent')
@@ -367,8 +400,12 @@ function resolveNode(node: ParsedNode, parent: WalkState, stylesheet: Stylesheet
     && inherited.visibility !== 'collapse'
     && !invisibleFill
     && !numericAtMostZero(inherited.fillOpacity)
-    && !lengthIsZero(inherited.fontSize)
-  return { inherited, hardHidden, visible }
+  return {
+    inherited,
+    hardHidden,
+    visible,
+    unverified: parent.unverified || fontState.unverified || transformStateValue.unverified,
+  }
 }
 
 function normalizeText(raw: string): string {
@@ -378,6 +415,7 @@ function normalizeText(raw: string): string {
 type Collector = {
   raw: string
   visible: string
+  unverified: boolean
 }
 
 function walkElement(
@@ -391,7 +429,8 @@ function walkElement(
 ): void {
   const state = resolveNode(node, parent, stylesheet)
   if (collector !== undefined || node.name === 'text') {
-    const active = collector ?? { raw: '', visible: '' }
+    const active = collector ?? { raw: '', visible: '', unverified: state.unverified }
+    if (collector !== undefined) active.unverified ||= state.unverified
     for (const child of node.children) {
       if (typeof child === 'string') {
         active.raw += child
@@ -412,7 +451,7 @@ function walkElement(
         visibleText,
         hidden,
         partiallyHidden,
-        visibilityUnverified: styleUnverified,
+        visibilityUnverified: styleUnverified || active.unverified,
       })
     }
     return
@@ -438,7 +477,7 @@ export function scanSvgVisibleTexts(svg: string): SvgTextScanResult {
   const styleUnverified = stylesheet.unverified
   const root = parseTree(extracted.markup)
   const texts: SvgScannedText[] = []
-  const initial: WalkState = { inherited: {}, hardHidden: false, visible: true }
+  const initial: WalkState = { inherited: {}, hardHidden: false, visible: true, unverified: false }
   for (const child of root.children) {
     if (typeof child === 'string') continue
     walkElement(child, initial, [], stylesheet, styleUnverified, texts)

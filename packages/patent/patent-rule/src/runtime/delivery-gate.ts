@@ -48,6 +48,13 @@ export type DeliveryEvidenceRequirement = {
   /** 字段为数组时要求的最大长度。 */
   maxItems?: number
   /**
+   * 数组字段内每条记录必须满足的字段条件：例如 `findings` 中每条目标记录的
+   * `decision` 都必须等于指定值。须与 `itemField` 成对声明。
+   */
+  itemField?: string
+  /** 数组字段内每条记录 `itemField` 必须精确命中的值；字符串数组表示取值集合。 */
+  itemEquals?: string | boolean | string[]
+  /**
    * 要求该字段（`evaluated` 形态的 `{ digest }` 条目数组）里为每个列出的草案投影
    * 找到 digest 相同的条目：前置检查读过的文本与本次交付的 draft 必须一致。
    * 按 digest 值匹配，不看条目的 `field` 名——`rule_check` 的字段名只有 `text`，
@@ -442,6 +449,26 @@ function evidenceFailureReason(
       : String(requirement.equals)
     return `结果的 ${requirement.field} 为 ${JSON.stringify(actual)}，需要 ${expectedValue}`
   }
+  if (requirement.itemField !== undefined || requirement.itemEquals !== undefined) {
+    if (requirement.itemField === undefined || requirement.itemEquals === undefined) {
+      return `结果的 ${requirement.field} 证据条件缺少成对的 itemField/itemEquals`
+    }
+    if (!Array.isArray(actual) || actual.length === 0) {
+      return `结果的 ${requirement.field} 不是非空数组，无法核对 ${requirement.itemField}`
+    }
+    const itemField = requirement.itemField
+    const itemEquals = requirement.itemEquals
+    const invalid = actual.some((item) => {
+      const record = jsonRecord(item)
+      return record === null || !matchesEquals(record[itemField], itemEquals)
+    })
+    if (invalid) {
+      const expectedValue = Array.isArray(requirement.itemEquals)
+        ? requirement.itemEquals.join(' / ')
+        : String(requirement.itemEquals)
+      return `结果的 ${requirement.field} 含不满足 ${requirement.itemField}=${expectedValue} 的条目`
+    }
+  }
   if (requirement.matchesDraftTexts !== undefined && expected !== undefined) {
     const mismatched = unmatchedProjections(actual, requirement.matchesDraftTexts, expected)
     if (mismatched.length > 0) {
@@ -502,6 +529,11 @@ export function resolveDeliveryGate(entries: readonly DeliveryGateEntry[]): Deli
         evidenceFields.set(tool, fields)
       }
       for (const requirement of requirements) {
+        if ((requirement.itemField === undefined) !== (requirement.itemEquals === undefined)) {
+          throw new Error(
+            `交付前置门禁 ${entry.tool}: evidence ${tool}.${requirement.field} 的 itemField 与 itemEquals 必须成对声明`,
+          )
+        }
         fields.add(requirement.field)
         for (const name of requirement.matchesDraftTexts ?? []) {
           if (!(DRAFT_TEXT_PROJECTIONS as readonly string[]).includes(name)) {

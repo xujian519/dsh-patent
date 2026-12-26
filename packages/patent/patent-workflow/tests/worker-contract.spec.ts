@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caseOutputsDir } from '@deepseek-ai/dsh-patent-core'
+import { caseOutputsDir } from '@deepseek-ai/dsh-patent-core-host'
 import {
   WorkerRegistry,
   WorkerRegistryError,

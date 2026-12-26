@@ -23,7 +23,7 @@ import type { FigureNumeralItem, NumeralMergeConflict } from '../figure/numeral-
 import type { LeaderGeometry } from '../figure/leader-line.ts'
 import { resolveOfficeLeaderStyle, StyleError } from '../figure/style.ts'
 import { styleErrorToolError } from '../figure/style-io.ts'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import type { DrawingStyle } from '../figure/drawing-style.ts'
 import type { TargetOffice } from '../figure/office-profile.ts'
 import { registerFigureNumerals } from './figure-output.ts'

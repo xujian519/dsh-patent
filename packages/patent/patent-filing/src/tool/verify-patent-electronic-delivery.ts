@@ -4,7 +4,11 @@
  * @module @deepseek-ai/dsh-patent-filing/tool/verify-patent-electronic-delivery
  */
 
-import { SPEC_DRAFT_SCHEMA, resolveConfinedPath, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
+import {
+  SPEC_DRAFT_SCHEMA,
+  validateSpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'

@@ -22,7 +22,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import yaml from 'js-yaml'
 
-const ASSET_PATH = 'packages/patent/patent-core/assets/ipc-standards.yaml'
+const ASSET_PATH = 'packages/patent/patent-core-host/assets/ipc-standards.yaml'
 
 /** source 字段必须落在此前缀下;漏掉 Wiki/ 这一层时按注释字面定位会 404。 */
 const SOURCE_PREFIX = '宝宸知识库/Wiki/'

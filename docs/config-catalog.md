@@ -8772,6 +8772,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-patent-case-policy` | — | [`packages/patent/patent-case-policy/src/index.ts`](../packages/patent/patent-case-policy/src/index.ts) |
 | `@deepseek-ai/dsh-patent-case-tools` | — | [`packages/patent/patent-case-tools/src/index.ts`](../packages/patent/patent-case-tools/src/index.ts) |
 | `@deepseek-ai/dsh-patent-core` | — | [`packages/patent/patent-core/src/index.ts`](../packages/patent/patent-core/src/index.ts) |
+| `@deepseek-ai/dsh-patent-core-host` | — | [`packages/patent/patent-core-host/src/index.ts`](../packages/patent/patent-core-host/src/index.ts) |
 | `@deepseek-ai/dsh-patent-workbench` | — | [`packages/patent/patent-workbench/src/index.ts`](../packages/patent/patent-workbench/src/index.ts) |
 | `@deepseek-ai/dsh-patent-writing` | — | [`packages/patent/patent-writing/src/index.ts`](../packages/patent/patent-writing/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-detail` | — | [`packages/util/plugin-detail/src/index.ts`](../packages/util/plugin-detail/src/index.ts) |

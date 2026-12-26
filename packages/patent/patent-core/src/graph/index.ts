@@ -22,7 +22,6 @@ export { runNodeWithPolicy } from './node-policy.ts'
 export { GraphBuilder, CompiledGraph, type CompiledGraphDef, type ResumePoint } from './engine.ts'
 export {
   InMemoryCheckpointStore,
-  JsonFileCheckpointStore,
   runGraphWithCheckpoints,
   grantApproval,
   type CheckpointedRunOptions,

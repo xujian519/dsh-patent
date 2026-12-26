@@ -5,7 +5,7 @@
 
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../../error.ts'
 

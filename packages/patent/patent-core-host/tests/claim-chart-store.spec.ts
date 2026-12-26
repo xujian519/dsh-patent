@@ -2,14 +2,8 @@ import { expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import {
-  chartFileBase,
-  loadClaimChart,
-  renderChartMarkdown,
-  saveClaimChart,
-} from '../../src/claim-chart/runtime/store.ts'
-import { DRAFT_NOTICE } from '../../src/claim-chart/protocol/types.ts'
-import type { ClaimChart } from '@deepseek-ai/dsh-patent-core'
+import { DRAFT_NOTICE, renderChartMarkdown, type ClaimChart } from '@deepseek-ai/dsh-patent-core'
+import { chartFileBase, loadClaimChart, saveClaimChart } from '../src/claim-chart-store.ts'
 
 function makeChart(): ClaimChart {
   return {
@@ -196,6 +190,26 @@ it('loadClaimChart 为缺 claims 字段的旧文件补空数组（引用关系�
     writeFileSync(`${base}.json`, JSON.stringify(withoutClaims))
     const loaded = loadClaimChart('case-1', 'legacy')
     expect(loaded?.claims).toEqual([])
+  } finally {
+    process.chdir(prevCwd)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('loadClaimChart 缺失/损坏/无形状返回 null', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cc-store-bad-'))
+  const prevCwd = process.cwd()
+  process.chdir(dir)
+  try {
+    expect(loadClaimChart('case-1', 'missing')).toBeNull()
+    const outputs = join(dir, 'data', 'cases', 'case-1', 'outputs')
+    mkdirSync(outputs, { recursive: true })
+    writeFileSync(join(outputs, 'claim-chart-bad.json'), '{oops')
+    expect(loadClaimChart('case-1', 'bad')).toBeNull()
+    writeFileSync(join(outputs, 'claim-chart-noshape.json'), '{"rows":[]}')
+    expect(loadClaimChart('case-1', 'noshape')).toBeNull()
+    writeFileSync(join(outputs, 'claim-chart-nogaps.json'), '{"rows":[],"elements":[],"claims":[]}')
+    expect(loadClaimChart('case-1', 'nogaps')?.gaps).toEqual([])
   } finally {
     process.chdir(prevCwd)
     rmSync(dir, { recursive: true, force: true })

@@ -14,10 +14,12 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   assertCadSourceScope,
   canonicalJson,
-  resolveConfinedPath,
   sha256Hex,
-  writeImmutableText,
 } from '@deepseek-ai/dsh-patent-core'
+import {
+  resolveConfinedPath,
+  writeImmutableText,
+} from '@deepseek-ai/dsh-patent-core-host'
 import type { CadSourceScope } from '@deepseek-ai/dsh-patent-core'
 
 /** 可以写入独立目录的 CAD JSON 资源名。 */

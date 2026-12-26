@@ -37,7 +37,6 @@ import {
   FILING_REVIEW_MANIFEST_ID,
   FILING_REVIEW_REPORT_SCHEMA,
   InMemoryCheckpointStore,
-  JsonFileCheckpointStore,
   SPEC_DRAFT_SCHEMA,
   StageHandlerRegistry,
   buildFilingReviewReceipt,
@@ -73,6 +72,7 @@ import {
   type WorkflowManifest,
   type WorkflowRunResult,
 } from '@deepseek-ai/dsh-patent-core'
+import { JsonFileCheckpointStore } from '@deepseek-ai/dsh-patent-core-host'
 import { filingTextsFromDraft, serializeManagedFilingDraft } from '@deepseek-ai/dsh-patent-filing'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {

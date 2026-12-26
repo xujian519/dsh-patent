@@ -7,7 +7,7 @@
 
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
+import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core-host'
 
 /**
  * Find the case directory containing `cwd`.

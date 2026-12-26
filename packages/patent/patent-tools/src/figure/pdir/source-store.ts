@@ -11,7 +11,11 @@ import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { canonicalJson, sha256Hex, writeImmutableText } from '@deepseek-ai/dsh-patent-core'
+import {
+  canonicalJson,
+  sha256Hex,
+} from '@deepseek-ai/dsh-patent-core'
+import { writeImmutableText } from '@deepseek-ai/dsh-patent-core-host'
 import type { CaseId, FigureId } from '@deepseek-ai/dsh-patent-core'
 import { PatentToolError } from '../../error.ts'
 

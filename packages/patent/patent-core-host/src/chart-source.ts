@@ -6,11 +6,17 @@
  * 仍可读取。读取失败返回原因，由调用方在进入模型循环前中止；读取成功的正文作为
  * 证据数据块进入提示词（受 `evidence_char_limit` 约束），并用于逐字引用校验。
  *
- * @module @deepseek-ai/dsh-patent-core/atoms/handlers/builtin/chart-source
+ * @module @deepseek-ai/dsh-patent-core-host/chart-source
  */
 
 import { realpath, readFile, stat } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import type {
+  ChartSourcePolicy,
+  ChartSourcePolicyResult,
+  ChartSourceReadResult,
+  StageChartSourcePort,
+} from '@deepseek-ai/dsh-patent-core'
 
 /**
  * 允许读取的源文件扩展名（小写）。证据源文通常是抽取后的纯文本；PDF、DOCX 等
@@ -34,26 +40,6 @@ const TEXT_SOURCE_EXTENSIONS = new Set([
   '.rst',
   '.tex',
 ])
-
-/** claim-chart 源文件读取策略；根与路径均已按真实路径比较。 */
-export type ChartSourcePolicy = {
-  /** 允许读取的真实根目录；空数组拒绝所有源文件。 */
-  roots: readonly string[]
-  /** 单个文件的 UTF-8 字节上限。 */
-  maxBytes: number
-  /** 相对 `sourcePath` 的解析基准。 */
-  cwd: string
-}
-
-/** 解析允许根的结果。 */
-type ChartSourcePolicyResult =
-  | { ok: true; policy: ChartSourcePolicy }
-  | { ok: false; reason: string }
-
-/** 读取一个源文件的结果；失败原因可归因到引用该源的行。 */
-export type ChartSourceReadResult =
-  | { ok: true; text: string }
-  | { ok: false; reason: string }
 
 /**
  * 解析并校验允许根：每个根必须存在且是目录，返回其真实路径。
@@ -124,4 +110,10 @@ export async function readChartSource(
 function isWithinRoot(root: string, target: string): boolean {
   const nested = relative(root, target)
   return nested === '' || (nested !== '..' && !nested.startsWith(`..${sep}`) && !isAbsolute(nested))
+}
+
+/** File-backed claim-chart source reader a host binds as `StageProvider.chartSources`. */
+export const chartSourcePort: StageChartSourcePort = {
+  resolvePolicy: resolveChartSourcePolicy,
+  read: readChartSource,
 }

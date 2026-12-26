@@ -59,16 +59,16 @@ export {
 } from './cnipr-receipt.ts'
 export type { CniprNumberKind } from './cnipr-receipt.ts'
 export { CNIPR_FAILURE_CODES, NUO_REQUEST_CHANNELS } from './types.ts'
-// Persistence/path helpers live in dsh-patent-core (single home); re-exported
+// Persistence/path helpers live in dsh-patent-core-host (single home); re-exported
 // here so the data seam keeps its historical public surface.
-export { JsonFileStore, SAFE_ID_PATTERN, assertSafeId, atomicWriteJson } from '@deepseek-ai/dsh-patent-core'
+export { JsonFileStore, SAFE_ID_PATTERN, assertSafeId, atomicWriteJson } from '@deepseek-ai/dsh-patent-core-host'
 export {
   CASE_OUTPUTS_REL,
   CASE_ROOT_REL,
   CASE_WORKFLOW_RUNS_REL,
   caseOutputsDir,
   caseWorkflowRunsDir,
-} from '@deepseek-ai/dsh-patent-core'
+} from '@deepseek-ai/dsh-patent-core-host'
 export type {
   CachedLookup,
   CniprCallOptions,

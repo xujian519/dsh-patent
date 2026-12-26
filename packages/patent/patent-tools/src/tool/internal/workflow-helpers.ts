@@ -26,7 +26,6 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   assertDeliverableName,
-  caseWorkflowRunsDir,
   collectPortText,
   dataBlock,
   getStateString,
@@ -47,6 +46,7 @@ import {
   type WorkflowStage,
   type WorkflowStageResult,
 } from '@deepseek-ai/dsh-patent-core'
+import { caseWorkflowRunsDir, chartSourcePort, claimChartStore } from '@deepseek-ai/dsh-patent-core-host'
 import { JsonFileWorkflowRunStore, runWorkflow, workflowManifestToMermaid } from '@deepseek-ai/dsh-patent-workflow'
 import {
   backfillArtifacts,
@@ -843,6 +843,8 @@ export function buildWorkflowProvider(
     /* v8 ignore next -- deps.search ?? createNuoSearchProvider().search is never undefined. */
     ...(search === undefined ? {} : { search }),
     caseId: context.caseId ?? '',
+    claimCharts: claimChartStore,
+    chartSources: chartSourcePort,
     ...(deps.writingSkillsForStage !== undefined ? { writingSkillsForStage: deps.writingSkillsForStage } : {}),
   }
 }

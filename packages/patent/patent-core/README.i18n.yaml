@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-core/README.md
 /:
-  en: 1f2a946ee2c02731
-  zh: cb1ec8967a6894be
+  en: 3fb6f035bae363e0
+  zh: 0aed8d9db4447326
 /deepseek-ai-dsh-patent-core:
   en: 40a881446449f10b
   zh: d9595659c5bbaf76
 /deepseek-ai-dsh-patent-core/summary:
-  en: 530368bed8c2fa71
-  zh: 1f5e99a2196c7977
+  en: 90576f51ce4c5724
+  zh: 0976796d1630e119
 /deepseek-ai-dsh-patent-core/package-surface:
   en: ee1f0f7c11380cbb
   zh: e57b0b2726210cb9
@@ -18,8 +18,8 @@
   en: a4103e2d2a855a8d
   zh: 2ea0fe0715eacd59
 /deepseek-ai-dsh-patent-core/atoms-engines:
-  en: 8ad7b56989d1024c
-  zh: 7bd9a013cbfbbdf8
+  en: 26700f80d0af02f4
+  zh: ddb8f687aba3ab55
 /deepseek-ai-dsh-patent-core/pfie-analysis-sidecars:
   en: 37e267553a70ead2
   zh: 910c6dfaafe5ad28
@@ -42,8 +42,8 @@
   en: f815870735c65ef5
   zh: a1dd1e65bd8bf5e9
 /deepseek-ai-dsh-patent-core/claim-chart-runtime:
-  en: ea1a71984116b6b7
-  zh: 5ef8aae51cef0a0a
+  en: 8e573d7ef9c424a3
+  zh: af948ee5ccb38ab5
 /deepseek-ai-dsh-patent-core/claim-coverage-checks:
   en: 9b87b0cb3eec012d
   zh: 2e5db2b98a2ce494
@@ -66,11 +66,11 @@
   en: 18a0078de4811733
   zh: 97bb00654fdfed78
 /deepseek-ai-dsh-patent-core/graph-engine:
-  en: 086f2031f8698800
-  zh: 5221d13464d5b913
+  en: f126aef2ad5446b8
+  zh: 0026b34e4ab4d694
 /deepseek-ai-dsh-patent-core/rule-protocol-ipc:
-  en: d81f3f38791237cf
-  zh: 2f31ddeba6bc1110
+  en: 94b85418fd463d2f
+  zh: ab521ddcbb9ce303
 /deepseek-ai-dsh-patent-core/draft-model-controlled-drafts:
   en: d8f0124f9968978c
   zh: e90a0269453bdd25
@@ -90,8 +90,8 @@
   en: 55b14a07a52f1e74
   zh: ee2b162778f6fc5b
 /deepseek-ai-dsh-patent-core/known-limitations-and-deferred-work:
-  en: 422eb444015d9f06
-  zh: ccdc21aa9e3ba025
+  en: da700383fbf03dd8
+  zh: 51c519de887a57d9
 /deepseek-ai-dsh-patent-core/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 8b287223fbe17bcd

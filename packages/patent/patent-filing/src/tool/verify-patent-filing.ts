@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-patent-filing/tool/verify-patent-filing
  */
 
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { callCwd, type ToolCwdResolver } from '../cwd.ts'

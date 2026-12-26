@@ -11,7 +11,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { resolveRealPath } from '@deepseek-ai/dsh-knowledge-core'
-import { assertDeliverableName } from './safe-path.ts'
+import { assertDeliverableName } from '@deepseek-ai/dsh-patent-core'
 
 /** 案例根目录（相对 cwd）。 */
 export const CASE_ROOT_REL = 'data/cases'

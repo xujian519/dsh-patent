@@ -10,7 +10,7 @@ import {
   queryIpcDetail,
   queryIpcStandards,
   searchStandards,
-} from '../src/ipc/ipc-standards-loader.ts'
+} from '../src/ipc-standards-loader.ts'
 
 const STANDARDS_PATH = fileURLToPath(new URL('../assets/ipc-standards.yaml', import.meta.url))
 
@@ -141,7 +141,7 @@ describe('loadIpcStandards 与 overridePath', () => {
 
   it('覆盖路径即时生效，且既不写入单例也不被后续默认调用读到', async () => {
     vi.resetModules()
-    const { loadIpcStandards: freshLoad } = await import('../src/ipc/ipc-standards-loader.ts')
+    const { loadIpcStandards: freshLoad } = await import('../src/ipc-standards-loader.ts')
     const dir = mkdtempSync(join(tmpdir(), 'ipc-override-'))
     const first = writeOverride(dir, 'first.yaml', 'OVERRIDE-1')
     const second = writeOverride(dir, 'second.yaml', 'OVERRIDE-2')
@@ -160,7 +160,7 @@ describe('loadIpcStandards 与 overridePath', () => {
 
   it('先覆盖后默认：默认调用仍读随包资产', async () => {
     vi.resetModules()
-    const { loadIpcStandards: freshLoad } = await import('../src/ipc/ipc-standards-loader.ts')
+    const { loadIpcStandards: freshLoad } = await import('../src/ipc-standards-loader.ts')
     const dir = mkdtempSync(join(tmpdir(), 'ipc-override-'))
     try {
       expect(freshLoad(writeOverride(dir, 'first.yaml', 'OVERRIDE-1')).all.map(card => card.id)).toEqual(['OVERRIDE-1'])

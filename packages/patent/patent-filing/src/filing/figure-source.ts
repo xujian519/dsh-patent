@@ -11,7 +11,7 @@ import { constants } from 'node:fs'
 import { mkdir, open, realpath, stat, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { PatentFilingError } from '../types.ts'
 import { assertStaticSvgFigure } from './figure-svg-safety.ts'
 

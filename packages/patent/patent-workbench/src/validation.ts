@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-patent-workbench/validation
  */
 
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import type { WorkbenchCapability } from '@deepseek-ai/dsh-patent-core'
 import { WorkbenchReadError } from './errors.ts'
 

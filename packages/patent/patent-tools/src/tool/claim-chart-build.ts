@@ -37,6 +37,7 @@ import {
   type PatentModelPort,
   type StageProvider,
 } from '@deepseek-ai/dsh-patent-core'
+import { chartSourcePort, claimChartStore } from '@deepseek-ai/dsh-patent-core-host'
 import { PatentToolError } from '../error.ts'
 import { createToolInputReader } from './internal/tool-input.ts'
 import { loggedToolModel } from './internal/model-call-log.ts'
@@ -351,7 +352,12 @@ export function createClaimChartBuildTool(deps: ClaimChartBuildDeps = {}): ToolD
         ...(t.source_path !== undefined ? { sourcePath: t.source_path } : {}),
         ...(t.text !== undefined ? { text: t.text } : {}),
       }))
-      const provider: StageProvider = { ...(args.case_id !== undefined ? { caseId: args.case_id } : {}), llm: model }
+      const provider: StageProvider = {
+        ...(args.case_id !== undefined ? { caseId: args.case_id } : {}),
+        llm: model,
+        claimCharts: claimChartStore,
+        chartSources: chartSourcePort,
+      }
       const handler = new ClaimChartHandler()
       const state = await handler.execute({
         state: {

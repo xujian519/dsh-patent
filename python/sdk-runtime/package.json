@@ -184,6 +184,7 @@
     "@deepseek-ai/dsh-patent-case-policy": "workspace:*",
     "@deepseek-ai/dsh-patent-case-tools": "workspace:*",
     "@deepseek-ai/dsh-patent-core": "workspace:*",
+    "@deepseek-ai/dsh-patent-core-host": "workspace:*",
     "@deepseek-ai/dsh-patent-data": "workspace:*",
     "@deepseek-ai/dsh-patent-deadline": "workspace:*",
     "@deepseek-ai/dsh-patent-document": "workspace:*",

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { globalAtomRegistry, makePlanId, registerBuiltinAtoms, StoredRecordError } from '@deepseek-ai/dsh-patent-core'
+import {
+  globalAtomRegistry,
+  makePlanId,
+  registerBuiltinAtoms,
+} from '@deepseek-ai/dsh-patent-core'
+import { StoredRecordError } from '@deepseek-ai/dsh-patent-core-host'
 import type { StageProvider, WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
 import {
   InMemoryWorkflowRunStore,

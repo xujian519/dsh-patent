@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { StoredRecordError } from '@deepseek-ai/dsh-patent-core'
+import { StoredRecordError } from '@deepseek-ai/dsh-patent-core-host'
 import { FlexiblePlanError, createFlexiblePlan, JsonFileFlexiblePlanStore } from '@deepseek-ai/dsh-patent-workflow'
 
 async function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {

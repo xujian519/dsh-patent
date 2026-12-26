@@ -15,8 +15,8 @@ import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
 import {
   createSpan,
-  loadEvidenceRulesEngine,
 } from '@deepseek-ai/dsh-patent-core'
+import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core-host'
 import type { EvidenceDirection, EvidenceType } from '@deepseek-ai/dsh-patent-core'
 import { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
 

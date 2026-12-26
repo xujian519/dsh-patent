@@ -16,10 +16,10 @@ import { basename, extname, join, resolve } from 'node:path'
 import {
   assertDeliverableName,
   isJsonRecord,
-  resolvePatentOutputDir,
   sha256Hex,
   startSpawnDeadline,
 } from '@deepseek-ai/dsh-patent-core'
+import { resolvePatentOutputDir } from '@deepseek-ai/dsh-patent-core-host'
 import { FigureCapabilityError } from '@deepseek-ai/dsh-patent-core'
 import type {
   FigureCapabilityProviders,

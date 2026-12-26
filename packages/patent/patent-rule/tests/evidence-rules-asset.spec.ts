@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createSpan, loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core'
+import { createSpan } from '@deepseek-ai/dsh-patent-core'
+import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core-host'
 import type { EvidenceExternalInputs } from '@deepseek-ai/dsh-patent-core'
 import { patentAssetDir } from '@deepseek-ai/dsh-patent-rule'
 

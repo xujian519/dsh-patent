@@ -2,7 +2,9 @@ import { expect, it } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { JsonFileStore, assertSafeId, atomicWriteJson, caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core'
+import { statSync } from 'node:fs'
+import { JsonFileStore, assertSafeId, atomicWriteJson, writeImmutableText } from '../src/persist-utils.ts'
+import { caseWorkflowRunsDir } from '../src/paths.ts'
 
 it('caseWorkflowRunsDir：拼接工作流运行目录', () => {
   expect(caseWorkflowRunsDir('case-1')).toBe('data/cases/case-1/workflow-runs')
@@ -73,6 +75,23 @@ it('JsonFileStore：load 缺失返回 undefined / 目录文件抛错 / listIds �
     const missingDir = join(dir, 'not-created')
     const missingStore = new JsonFileStore<string>(missingDir, raw => raw)
     expect(await missingStore.listIds()).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('writeImmutableText：首次写入只读，已存在时交给回调且不覆盖，非 ENOENT 读错误重抛', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'immutable-text-'))
+  try {
+    const path = join(dir, 'nested', 'artifact.txt')
+    expect(await writeImmutableText(path, 'v1', () => { throw new Error('unexpected existing') })).toBe(true)
+    expect(statSync(path).mode & 0o222).toBe(0)
+    let seen = ''
+    expect(await writeImmutableText(path, 'v2', (existing) => { seen = existing })).toBe(false)
+    expect(seen).toBe('v1')
+    const asDir = join(dir, 'dir-as-file')
+    mkdirSync(asDir)
+    await expect(writeImmutableText(asDir, 'x', () => {})).rejects.toThrow()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -12,7 +12,6 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  caseWorkflowRunsDir,
   globalAtomRegistry,
   globalStageHandlerRegistry,
   registerBuiltinAtoms,
@@ -23,6 +22,7 @@ import {
   type RuleEvaluator,
   type WorkflowStageResult,
 } from '@deepseek-ai/dsh-patent-core'
+import { caseWorkflowRunsDir } from '@deepseek-ai/dsh-patent-core-host'
 import { appendWorkflowRunEvents, JsonFileWorkflowRunStore, runWorkflow } from '@deepseek-ai/dsh-patent-workflow'
 import { putArtifact } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { JobId } from '@deepseek-ai/dsh-jobs'

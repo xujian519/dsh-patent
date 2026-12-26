@@ -34,9 +34,4 @@ export {
   verifyQuoteInSource,
   type PinCiteCheckResult,
 } from './runtime/pin-cite-validator.ts'
-export {
-  saveClaimChart,
-  loadClaimChart,
-  renderChartMarkdown,
-  chartFileBase,
-} from './runtime/store.ts'
+export { renderChartMarkdown } from './runtime/render.ts'

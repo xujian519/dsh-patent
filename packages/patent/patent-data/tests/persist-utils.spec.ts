@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { JsonFileStore, SAFE_ID_PATTERN, assertSafeId, atomicWriteJson } from '@deepseek-ai/dsh-patent-data'
-import { StoredRecordError, parseStoredJsonRecord } from '@deepseek-ai/dsh-patent-core'
+import { StoredRecordError, parseStoredJsonRecord } from '@deepseek-ai/dsh-patent-core-host'
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'persist-utils-test-'))

@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClaimChartHandler, DEGRADED_CODE_KEY } from '@deepseek-ai/dsh-patent-core'
-import { claimChartAtom } from '../../src/atoms/handlers/builtin/chart.ts'
 import type { StageProvider } from '@deepseek-ai/dsh-patent-core'
 import type { ClaimChart } from '@deepseek-ai/dsh-patent-core'
-import { loadClaimChart } from '../../src/claim-chart/runtime/store.ts'
+import { chartSourcePort, claimChartStore, loadClaimChart, saveClaimChart } from '../src/index.ts'
+
+const hostPorts = { claimCharts: claimChartStore, chartSources: chartSourcePort }
 
 const CLAIM = '1. 一种过滤装置，包括壳体和滤芯，所述滤芯含有活性炭。'
 
@@ -69,13 +70,10 @@ const SOURCE_TEXT = '[0032]\n壳体与滤芯。\n[0033]\n活性炭滤芯。\n'
 /** 带内联正文的 D1 目标：goodChart 的 literal 行引用 SOURCE_TEXT 中的片段。 */
 const D1_TARGET = { id: 'D1', kind: 'prior-art', title: '对比文件1', text: SOURCE_TEXT }
 
-it('atom 契约声明按模式派生目标所读的输入键', () => {
-  expect(claimChartAtom.inputSchema).toEqual(['claim', 'chart_targets', 'chart_mode', 'office_action', 'prior_art'])
-})
-
 it('合法 chart 产出 claim_chart_doc + gap_list', async () => {
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async () => {
       calls += 1
       return JSON.stringify(goodChart())
@@ -102,6 +100,7 @@ it('合法 chart 产出 claim_chart_doc + gap_list', async () => {
 it('拆分要求含 MTU 原子性与方法/结构权利要求注意项', async () => {
   const prompts: string[] = []
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       prompts.push(prompt)
       return JSON.stringify(goodChart())
@@ -125,6 +124,7 @@ it('非法要素打回重做：第一次坏输出 + 第二次好输出 = 成功�
   const prompts: string[] = []
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -147,6 +147,7 @@ it('非法要素打回重做：第一次坏输出 + 第二次好输出 = 成功�
 
 it('重做超过 2 次仍失败 → 降级输出', async () => {
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async () => JSON.stringify(badChart()),
   }
   const handler = new ClaimChartHandler()
@@ -161,6 +162,7 @@ it('重做超过 2 次仍失败 → 降级输出', async () => {
 it('权利要求原文编号重复或跳号 → 不调用 LLM，直接降级', async () => {
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async () => {
       calls += 1
       return JSON.stringify(goodChart())
@@ -194,6 +196,7 @@ it('字段级 malformed 输出（缺 text/null 项）→ 打回重做而非崩�
   // 元素模式（targets 空）下好输出 = elements-only（rows 空数组，M2 语义）。
   const elementsOnly = { elements: (goodChart() as { elements: unknown[] }).elements, rows: [] }
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -221,6 +224,7 @@ it('协议外字段、kind、mapping 与可选字段类型错误 → 打回重�
   const prompts: string[] = []
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -253,6 +257,7 @@ it('pin-cite 段号错误（sourcePath 提供）→ 打回重做 → 第二次�
     const prompts: string[] = []
     let calls = 0
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async (prompt: string) => {
         calls += 1
         prompts.push(prompt)
@@ -285,6 +290,7 @@ it('quote 不在源文（sourcePath 提供）→ 打回重做 → 第二次好�
     const prompts: string[] = []
     let calls = 0
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async (prompt: string) => {
         calls += 1
         prompts.push(prompt)
@@ -319,6 +325,7 @@ it('源文可读时计入覆盖的行留空 quote → 打回重做', async () =>
     const chart = goodChart() as { rows: Array<Record<string, unknown>> }
     chart.rows[0]!.quote = ''
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async (prompt: string) => {
         calls += 1
         prompts.push(prompt)
@@ -349,6 +356,7 @@ it('同一要素与目标重复出现 → 打回重做', async () => {
   const chart = goodChart() as { rows: Array<Record<string, unknown>> }
   chart.rows.push({ elementId: '1a', targetId: 'D1', quote: '', pinCite: '', mapping: 'not-found' })
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -378,6 +386,7 @@ it('源文可读时 not-found 行留空 pin-cite 不触发格式拒绝', async (
     chart.rows[2]!.pinCite = ''
     let calls = 0
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async () => {
         calls += 1
         return JSON.stringify(chart)
@@ -409,6 +418,7 @@ it('parseTargets 归一化：source_path（snake_case）target 触发 pin-cite �
   let calls = 0
   try {
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async (prompt) => {
         prompts.push(prompt)
         calls += 1
@@ -439,6 +449,7 @@ it('parseTargets 归一化：kind=product → accused-product（doe 行合法，
   const prompts: string[] = []
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt) => {
       prompts.push(prompt)
       calls += 1
@@ -485,6 +496,7 @@ it('引用完整性：行引用了不存在的 elementId/targetId → 打回重�
   const prompts: string[] = []
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt) => {
       prompts.push(prompt)
       calls += 1
@@ -519,6 +531,7 @@ it('sourcePath 文件不存在 → 调用模型前中止（不消耗重做），
   let calls = 0
   try {
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async () => {
         calls += 1
         return JSON.stringify(goodChart())
@@ -562,6 +575,7 @@ it('多个目标中一个源文不可读 → 整次中止，不产出部分图�
         chart_mode: 'invalidity',
       },
       provider: {
+        ...hostPorts,
         callLLM: async () => {
           calls += 1
           return JSON.stringify(goodChart())
@@ -584,6 +598,7 @@ it('多个目标共享同一 sourcePath 时只读取一次源文件', async () =
   readFilePaths.length = 0
   try {
     const provider: StageProvider = {
+      ...hostPorts,
       callLLM: async () => JSON.stringify({
         elements: [{ id: '1a', claimNo: 1, text: '包括壳体', kind: 'limitation' }],
         rows: [
@@ -630,6 +645,7 @@ it('sourcePath 不在 chart_source_roots → 调用模型前中止（不构造�
         chart_mode: 'invalidity',
       },
       provider: {
+        ...hostPorts,
         callLLM: async (prompt) => {
           prompts.push(prompt)
           return JSON.stringify(goodChart())
@@ -658,7 +674,7 @@ it('空 chart_source_roots 拒绝所有源文件，不表示任意路径', async
         chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', sourcePath }]),
         chart_mode: 'invalidity',
       },
-      provider: { callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, callLLM: async () => JSON.stringify(goodChart()) },
     })
     expect(typeof state._error).toBe('string')
     expect(state._error as string).toContain('不在允许目录')
@@ -682,6 +698,7 @@ it('未配置根时只读取 cwd 内的相对源路径', async () => {
         chart_mode: 'invalidity',
       },
       provider: {
+        ...hostPorts,
         callLLM: async (prompt) => {
           prompts.push(prompt)
           return JSON.stringify(goodChart())
@@ -710,7 +727,7 @@ it('chart_source_cwd 让相对 sourcePath 按工作根解析，而不是进程 c
         chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', sourcePath: 'd1.txt' }]),
         chart_mode: 'invalidity',
       },
-      provider: { callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, callLLM: async () => JSON.stringify(goodChart()) },
     })
     expect(state._error).toBeUndefined()
     expect(typeof state.claim_chart_doc).toBe('string')
@@ -733,7 +750,7 @@ it('设置工作根不会放宽已配置的允许根', async () => {
         chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', sourcePath: 'outside.txt' }]),
         chart_mode: 'invalidity',
       },
-      provider: { callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, callLLM: async () => JSON.stringify(goodChart()) },
     })
     expect(state._error as string).toContain('不在允许目录')
   } finally {
@@ -746,6 +763,7 @@ it('非法 chart_source_cwd 在读取源文前降级', async () => {
   const state = await new ClaimChartHandler().execute({
     state: { claim: CLAIM, chart_source_cwd: '  ', chart_mode: 'invalidity' },
     provider: {
+      ...hostPorts,
       callLLM: async () => {
         calls += 1
         return JSON.stringify(goodChart())
@@ -769,7 +787,7 @@ it('chart_source_max_bytes 生效：超过上限的源文件在调用模型前�
         chart_targets: JSON.stringify([{ id: 'D1', kind: 'prior-art', sourcePath }]),
         chart_mode: 'invalidity',
       },
-      provider: { callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, callLLM: async () => JSON.stringify(goodChart()) },
     })
     expect(typeof state._error).toBe('string')
     expect(state._error as string).toContain('超过大小上限（5 字节）')
@@ -782,6 +800,7 @@ it('chart_source_max_bytes 生效：超过上限的源文件在调用模型前�
 it('非法源文件配置在模型调用前降级', async () => {
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async () => {
       calls += 1
       return JSON.stringify(goodChart())
@@ -818,7 +837,7 @@ it('caseId 提供时落盘 json，verified 行在重跑时保留', async () => {
     const chartId = 'chart-invalidity' // 按 mode 命名（M1 修复）
     const handler = new ClaimChartHandler()
     // 第一次运行：caseId 提供 → 落盘
-    const p1: StageProvider = { caseId, callLLM: async () => JSON.stringify(goodChart()) }
+    const p1: StageProvider = { ...hostPorts, caseId, callLLM: async () => JSON.stringify(goodChart()) }
     await handler.execute({
       state: {
         claim: CLAIM,
@@ -831,12 +850,11 @@ it('caseId 提供时落盘 json，verified 行在重跑时保留', async () => {
     const saved = loadClaimChart(caseId, chartId)
     expect(saved).toBeTruthy()
     saved!.rows[0]!.verified = true
-    const { saveClaimChart } = await import('../../src/claim-chart/runtime/store.ts')
     await saveClaimChart(saved!, caseId)
     const again = loadClaimChart(caseId, chartId)
     expect(again?.rows[0]?.verified).toBe(true) // verified 行可持久化往返
     // 第二次运行 handler（同 caseId）：loadClaimChart 合并 verified —— 已验证行保留、未验证行仍 false
-    const p2: StageProvider = { caseId, callLLM: async () => JSON.stringify(goodChart()) }
+    const p2: StageProvider = { ...hostPorts, caseId, callLLM: async () => JSON.stringify(goodChart()) }
     await handler.execute({
       state: {
         claim: CLAIM,
@@ -869,11 +887,10 @@ it('重跑产出内容变化的行，verified 不迁移（M1 内容指纹）', a
         chart_targets: JSON.stringify([D1_TARGET]),
         chart_mode: 'invalidity',
       },
-      provider: { caseId, callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, caseId, callLLM: async () => JSON.stringify(goodChart()) },
     })
     const saved = loadClaimChart(caseId, chartId)!
     saved.rows[0]!.verified = true
-    const { saveClaimChart } = await import('../../src/claim-chart/runtime/store.ts')
     await saveClaimChart(saved, caseId)
     // 重跑：1a 行 mapping 从 literal 变为 not-found（内容变化，人工核验应作废）
     const changed = goodChart() as { rows: Array<Record<string, unknown>> }
@@ -885,7 +902,7 @@ it('重跑产出内容变化的行，verified 不迁移（M1 内容指纹）', a
         chart_targets: JSON.stringify([D1_TARGET]),
         chart_mode: 'invalidity',
       },
-      provider: { caseId, callLLM: async () => JSON.stringify(changed) },
+      provider: { ...hostPorts, caseId, callLLM: async () => JSON.stringify(changed) },
     })
     const merged = loadClaimChart(caseId, chartId)
     expect(merged?.rows[0]?.verified).toBe(false) // 内容变化 → 旧核验作废
@@ -909,7 +926,7 @@ it('同 caseId 不同 mode 落盘互不覆盖（chartId 按 mode 区分）', asy
         chart_targets: JSON.stringify([D1_TARGET]),
         chart_mode: 'invalidity',
       },
-      provider: { caseId, callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, caseId, callLLM: async () => JSON.stringify(goodChart()) },
     })
     await handler.execute({
       state: {
@@ -917,7 +934,7 @@ it('同 caseId 不同 mode 落盘互不覆盖（chartId 按 mode 区分）', asy
         chart_targets: JSON.stringify([D1_TARGET]),
         chart_mode: 'patentability',
       },
-      provider: { caseId, callLLM: async () => JSON.stringify(goodChart()) },
+      provider: { ...hostPorts, caseId, callLLM: async () => JSON.stringify(goodChart()) },
     })
     const invalidity = loadClaimChart(caseId, 'chart-invalidity')
     const patentability = loadClaimChart(caseId, 'chart-patentability')
@@ -938,6 +955,7 @@ it('元素模式（chart_targets 为空）产出幻影 rows → 打回重做（M
   // 第一次输出带 rows（targetId D1 无对应目标），第二次好输出 rows 为空数组
   const goodElementsOnly = { elements: (goodChart() as { elements: unknown[] }).elements, rows: [] }
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -961,6 +979,7 @@ it('无 sourcePath 时 pin-cite 格式非法仍打回重做（m4 格式校验无
   const badFormatChart = goodChart() as { rows: Array<Record<string, unknown>> }
   badFormatChart.rows[0]!.pinCite = '[D1 段[0032]' // 缺右括号：格式非法
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -997,6 +1016,7 @@ it('未提供正文的目标不能判覆盖：literal 留空 quote → 打回重
     })),
   }
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -1024,6 +1044,7 @@ it('内联 text 作为目标正文进入提示词，并按逐字引用核对', a
   const prompts: string[] = []
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -1049,6 +1070,7 @@ it('未提供正文的目标给出 quote 但判覆盖 → 打回重做（引用�
   const prompts: string[] = []
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -1078,6 +1100,7 @@ it('未提供正文的目标给出 quote 但判覆盖 → 打回重做（引用�
 it('evidence_char_limit 截断正文，并在数据块内标注 truncated', async () => {
   let prompt = ''
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (p: string) => {
       prompt = p
       return JSON.stringify({
@@ -1114,6 +1137,7 @@ it('截断片段外的 quote 不能判覆盖（校验与提示词用同一片段
     })),
   }
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -1153,6 +1177,7 @@ it('未提供正文的目标不能判 construction-dependent（依赖解释的�
     })),
   }
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -1189,6 +1214,7 @@ it('未提供正文的被控产品目标不能判 doe（等同结论必须有可
     })),
   }
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (prompt: string) => {
       calls += 1
       prompts.push(prompt)
@@ -1225,6 +1251,7 @@ it('source_path 与内联 text 同时给出时文件优先', async () => {
         chart_mode: 'invalidity',
       },
       provider: {
+        ...hostPorts,
         callLLM: async (prompt) => {
           prompts.push(prompt)
           return JSON.stringify(goodChart())
@@ -1251,6 +1278,7 @@ it('内联正文超过 chart_source_max_bytes → 调用模型前中止', async 
       chart_mode: 'invalidity',
     },
     provider: {
+      ...hostPorts,
       callLLM: async () => {
         calls += 1
         return JSON.stringify(goodChart())
@@ -1273,6 +1301,7 @@ it('evidence_char_limit 非法值 → 调用模型前降级', async () => {
         evidence_char_limit: value,
       },
       provider: {
+        ...hostPorts,
         callLLM: async () => {
           calls += 1
           return JSON.stringify(goodChart())
@@ -1293,6 +1322,7 @@ it('chart_targets 的 text 非字符串 → 调用模型前降级', async () => 
       chart_mode: 'invalidity',
     },
     provider: {
+      ...hostPorts,
       callLLM: async () => {
         calls += 1
         return JSON.stringify(goodChart())
@@ -1306,6 +1336,7 @@ it('chart_targets 的 text 非字符串 → 调用模型前降级', async () => 
 it('oa-response 模式：未手传 chart_targets 时由 office_action 派生对比文件目标', async () => {
   let prompt = ''
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (p: string) => {
       prompt = p
       // 派生目标只有文件号、没有正文：覆盖型 mapping 无法核对，只能落 not-found。
@@ -1339,6 +1370,7 @@ it('oa-response 模式：未手传 chart_targets 时由 office_action 派生对�
 it('patentability 模式：未手传 chart_targets 时由过滤后的 prior_art 派生目标', async () => {
   let prompt = ''
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (p: string) => {
       prompt = p
       return JSON.stringify({ elements: (goodChart() as { elements: unknown[] }).elements, rows: [] })
@@ -1378,6 +1410,7 @@ it('patentability 模式：未手传 chart_targets 时由过滤后的 prior_art 
 it('patentability 模式：prior_art 不是数组时不造目标', async () => {
   let prompt = ''
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (p: string) => {
       prompt = p
       return JSON.stringify({ elements: (goodChart() as { elements: unknown[] }).elements, rows: [] })
@@ -1394,7 +1427,7 @@ it('patentability 模式：prior_art 不是数组时不造目标', async () => {
 })
 
 it('oa-response 模式：手传 chart_targets 优先（派生不覆盖显式输入）', async () => {
-  const provider: StageProvider = { callLLM: async () => JSON.stringify(goodChart()) }
+  const provider: StageProvider = { ...hostPorts, callLLM: async () => JSON.stringify(goodChart()) }
   const handler = new ClaimChartHandler()
   const state = await handler.execute({
     state: {
@@ -1418,6 +1451,7 @@ it('oa-response 模式：手传 chart_targets 优先（派生不覆盖显式输�
 it('oa-response 模式：无解析产出时回落"只拆要素"（不造目标）', async () => {
   let prompt = ''
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async (p: string) => {
       prompt = p
       return JSON.stringify({ elements: (goodChart() as { elements: unknown[] }).elements, rows: [] })
@@ -1436,6 +1470,7 @@ it('oa-response 模式：无解析产出时回落"只拆要素"（不造目标�
 it('非法 chart_mode 降级并列出取值域，且不调用模型', async () => {
   let calls = 0
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async () => {
       calls += 1
       throw new Error('非法 mode 应在调用模型前降级')
@@ -1453,6 +1488,7 @@ it('非法 chart_mode 降级并列出取值域，且不调用模型', async () =
 
 it('空白 chart_mode 使用缺省 invalidity', async () => {
   const provider: StageProvider = {
+    ...hostPorts,
     callLLM: async () => JSON.stringify({ elements: (goodChart() as { elements: unknown[] }).elements, rows: [] }),
   }
   const state = await new ClaimChartHandler().execute({

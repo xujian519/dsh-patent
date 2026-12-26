@@ -11,7 +11,7 @@
 import { chmod, mkdir, readFile, readdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { isJsonRecord } from './llm-json.ts'
+import { isJsonRecord } from '@deepseek-ai/dsh-patent-core'
 
 /**
  * 持久化记录的结构错误：磁盘内容不满足当前格式时抛出。
@@ -19,7 +19,7 @@ import { isJsonRecord } from './llm-json.ts'
  * durable/file 边界必须逐字段校验；错误携带来源文件与记录类型，让调用方能直接
  * 定位损坏的那份记录，而不是把解析失败混同成「记录不存在」或静默回落到默认值。
  */
-export class StoredRecordError extends Error {
+export class StoredRecordError extends /* plain-error: 磁盘记录结构错误携带 file/recordKind/detail，调用方按类型捕获而非错误码 */ Error {
   /**
    * @param file - 记录所在文件路径。
    * @param recordKind - 记录类型名（如 "checkpoint" / "run"）。

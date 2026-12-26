@@ -6,7 +6,69 @@
  */
 
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ClaimChart } from './claim-chart/protocol/types.ts'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+
+/** Resolved claim-chart source reading policy: allowed roots, byte cap and base directory. */
+export type ChartSourcePolicy = {
+  /** Real paths of the allowed source roots; an empty list denies every source file. */
+  readonly roots: readonly string[]
+  /** Maximum UTF-8 byte length of one source file. */
+  readonly maxBytes: number
+  /** Base directory relative source paths resolve against. */
+  readonly cwd: string
+}
+
+/** Outcome of resolving claim-chart source roots into a {@link ChartSourcePolicy}. */
+export type ChartSourcePolicyResult =
+  | { readonly ok: true; readonly policy: ChartSourcePolicy }
+  | { readonly ok: false; readonly reason: string }
+
+/** Outcome of reading one claim-chart source file. */
+export type ChartSourceReadResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly reason: string }
+
+/** Host claim-chart persistence the claim-chart atom uses when a case id is present. */
+export interface StageClaimChartStore {
+  /**
+   * Load the chart previously persisted for one case, or null when absent or unreadable.
+   * @param caseId - Case identity.
+   * @param chartId - Chart identity within the case.
+   * @returns The stored chart, or null.
+   */
+  load(caseId: string, chartId: string): ClaimChart | null
+  /**
+   * Persist one chart and its Markdown rendering under the case directory.
+   * @param chart - Chart to persist.
+   * @param caseId - Case identity.
+   * @returns Paths of the written JSON and Markdown files.
+   */
+  save(chart: ClaimChart, caseId: string): Promise<{ readonly jsonPath: string; readonly mdPath: string }>
+}
+
+/** Host file-backed claim-chart target source reader bound on {@link StageProvider}. */
+export interface StageChartSourcePort {
+  /**
+   * Resolve configured roots into a reading policy whose roots are real paths.
+   * @param roots - Configured roots; undefined resolves the working directory.
+   * @param maxBytes - Byte cap for one source file.
+   * @param cwd - Resolution base for relative roots and paths.
+   * @returns The resolved policy, or the first invalid root's reason.
+   */
+  resolvePolicy(
+    roots: readonly string[] | undefined,
+    maxBytes: number,
+    cwd: string,
+  ): Promise<ChartSourcePolicyResult>
+  /**
+   * Read one source file under the policy's confinement, extension and size rules.
+   * @param sourcePath - Source path from a chart target.
+   * @param policy - Policy from {@link resolvePolicy}.
+   * @returns The file text, or the reason it is unreadable.
+   */
+  read(sourcePath: string, policy: ChartSourcePolicy): Promise<ChartSourceReadResult>
+}
 
 /** One canonical model request the patent engines issue. */
 export interface PatentModelRequest {
@@ -139,4 +201,15 @@ export interface StageProvider {
    * @returns the compiled block, or undefined when the stage has no map.
    */
   writingSkillsForStage?: (stageId: string) => string | undefined
+  /**
+   * Case-directory claim-chart persistence for the claim-chart atom. A host that
+   * sets a non-empty `caseId` binds this; when it is absent the atom degrades
+   * instead of silently dropping the write.
+   */
+  claimCharts?: StageClaimChartStore
+  /**
+   * File-backed reader for claim-chart target `sourcePath` files. Absent leaves
+   * inline-text targets working and degrades targets that name a source file.
+   */
+  chartSources?: StageChartSourcePort
 }

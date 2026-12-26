@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../util/atomic-write"
-    },
-    {
       "path": "../../util/brand"
     },
     {
@@ -25,15 +22,6 @@
     },
     {
       "path": "../../util/value"
-    },
-    {
-      "path": "../../../vendor/cordis"
-    },
-    {
-      "path": "../../core/tools"
-    },
-    {
-      "path": "../../session/working-directory"
     },
     {
       "path": "../../llm/llm"

@@ -13,7 +13,6 @@
 
 import {
   HIGH_CONFIDENCE_THRESHOLD,
-  SAFE_ID_PATTERN,
   classifyIpcTop,
   digestText,
   getIpcDomain,
@@ -28,6 +27,7 @@ import {
   type WorkflowManifest,
   type WorkflowStage,
 } from '@deepseek-ai/dsh-patent-core'
+import { SAFE_ID_PATTERN } from '@deepseek-ai/dsh-patent-core-host'
 
 /** 阶段状态：pending 未执行 / confirmed 已确认 / rolled_back 曾确认后作废（审计保留）。 */
 export type FlexibleStageStatus = 'pending' | 'confirmed' | 'rolled_back'

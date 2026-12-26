@@ -14,7 +14,11 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { canonicalJson, lookupCaseRoot, resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { canonicalJson } from '@deepseek-ai/dsh-patent-core'
+import {
+  lookupCaseRoot,
+  resolveConfinedPath,
+} from '@deepseek-ai/dsh-patent-core-host'
 import type {
   ApprovalReceiptVerifier,
   CadAdmissionWaiver,

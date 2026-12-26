@@ -1324,7 +1324,7 @@ Source: [`packages/patent/writing-patterns/src/index.ts`](../../packages/patent/
 
 ## The ModelPort contract
 
-`@deepseek-ai/dsh-patent-core` is a pure TypeScript library (no `ctx` dependency) holding the patent-domain engines ported from Sati: the atoms `StageProvider`/`StageHandler` vocabulary, the claim-chart engine, the constitutional rule protocol types and text utilities, and the IPC classifier/standards lookup. Its settled ModelPort contract is the canonical LLM-call vocabulary:
+`@deepseek-ai/dsh-patent-core` is a pure TypeScript library (no `ctx` dependency, no `node:fs` imports) holding the patent-domain engines ported from Sati: the atoms `StageProvider`/`StageHandler` vocabulary, the claim-chart engine, the constitutional rule protocol types and text utilities, and the IPC classifier; host and persistence adapters (session cwd, case paths, JSON stores, checkpoints, claim-chart persistence, evidence-rule loading, IPC standards lookup) live in `@deepseek-ai/dsh-patent-core-host`. Its settled ModelPort contract is the canonical LLM-call vocabulary:
 
 ```ts type-equiv
 /**

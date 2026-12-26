@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core'
+import { MATTER_LOG_FILENAME } from '@deepseek-ai/dsh-patent-core-host'
 import { resolveCaseDir } from '../src/filing/case-dir.ts'
 
 describe('resolveCaseDir', () => {

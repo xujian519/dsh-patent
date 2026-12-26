@@ -9,7 +9,7 @@ import {
   queryIpcDetail,
   queryIpcStandards,
   searchStandards,
-} from '../src/ipc/ipc-standards-loader.ts'
+} from '../src/ipc-standards-loader.ts'
 
 it('loadIpcStandards：缺省资产路径经候选位置解析并缓存', () => {
   const index = loadIpcStandards()
@@ -28,7 +28,7 @@ it('loadIpcStandards：缺省资产路径经候选位置解析并缓存', () => 
 it('loadIpcStandards：fixture 畸形卡片字段兜底（模块重置后走 overridePath）', async () => {
   vi.resetModules()
   const { loadIpcStandards: freshLoad, formatStandardsAsContext: freshFormat } =
-    await import('../src/ipc/ipc-standards-loader.ts')
+    await import('../src/ipc-standards-loader.ts')
   const dir = mkdtempSync(join(tmpdir(), 'ipc-fixture-'))
   writeFileSync(join(dir, 'standards.yaml'), [
     'standards:',
@@ -80,7 +80,7 @@ it('loadIpcStandards：fixture 畸形卡片字段兜底（模块重置后走 ove
 
     // 无 standards 键的 YAML → 空卡片列表（再次模块重置）
     vi.resetModules()
-    const { loadIpcStandards: freshLoad2 } = await import('../src/ipc/ipc-standards-loader.ts')
+    const { loadIpcStandards: freshLoad2 } = await import('../src/ipc-standards-loader.ts')
     const bare = mkdtempSync(join(tmpdir(), 'ipc-bare-'))
     writeFileSync(join(bare, 'bare.yaml'), 'other: 1\n')
     try {

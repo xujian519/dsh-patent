@@ -7,7 +7,7 @@
  */
 
 import { basename } from 'node:path'
-import { JsonFileStore, StoredRecordError } from '@deepseek-ai/dsh-patent-core'
+import { JsonFileStore, StoredRecordError } from '@deepseek-ai/dsh-patent-core-host'
 import { fromJSON, type FlexiblePlanState } from './flexible-plan.ts'
 
 /** FlexiblePlan 持久化后端接口（save/load/list 三接口）。 */

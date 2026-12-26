@@ -15,9 +15,9 @@ import {
   artifactRef,
   canonicalJson,
   contentDigest,
-  resolveConfinedPath,
   sha256Hex,
 } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import type {
   ApprovalReceiptVerifier,
   CadComponentRegistry,

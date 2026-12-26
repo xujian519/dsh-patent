@@ -4,14 +4,13 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   caseOutputsDir,
+  caseRootDir,
   caseWorkflowRunsDir,
   lookupCaseRoot,
   MATTER_LOG_FILENAME,
   resolveConfinedPath,
   resolvePatentOutputDir,
-} from '@deepseek-ai/dsh-patent-core'
-// 包内测试直接从定义模块取助手（包入口只发布有外部消费者的名字）。
-import { caseRootDir } from '../src/paths.ts'
+} from '../src/paths.ts'
 
 const created: string[] = []
 

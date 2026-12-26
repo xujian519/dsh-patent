@@ -16,7 +16,8 @@
  */
 
 import type { ToolGuard } from '@deepseek-ai/dsh-tools'
-import { isChineseEvidenceLanguage, loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core'
+import { isChineseEvidenceLanguage } from '@deepseek-ai/dsh-patent-core'
+import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core-host'
 
 /** 适用工具名（与 evaluate_evidence 工具注册名一致）。 */
 export const EVIDENCE_COMPLIANCE_TOOL = 'evaluate_evidence'

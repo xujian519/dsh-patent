@@ -68,7 +68,6 @@ export {
   extractWaybackMachineDate,
   cleanEvidenceURI,
 } from './date.ts'
-export { loadEvidenceRulesEngine } from './rule-loader.ts'
 export type { PriorArtReference } from './date.ts'
 
 /**

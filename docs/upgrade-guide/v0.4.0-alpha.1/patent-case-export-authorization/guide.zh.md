@@ -20,6 +20,15 @@ description: "专利申请案件包与交换导出现在要求 `export` 访问�
 1. 在使用 `registerAccessAuthorizer` 的宿主代码中，把 `request.capability === 'export'` 与 `read`、`write` 分开判断，并只允许确可复制完整案件内容的调用者通过。`exportCasePackage` 会传入案件的工作目录与 Matter；`exportCaseExchange` 两者都传 `null`，因为交换目录不标识任何工作目录或 Matter，因此交换导出按调用者主体放行：
 
    ```ts
+   import type { CaseAccessAuthorizer } from '@deepseek-ai/dsh-patent-case'
+
+   declare const patentCase: {
+     registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void
+   }
+   declare function mayUseCase(principal: unknown, workspaceRoot: string | null, matterId: string | null, capability: 'read' | 'write'): boolean
+   declare function mayExportExchange(principal: unknown): boolean
+   declare function mayExportCase(principal: unknown, workspaceRoot: string, matterId: string): boolean
+
    patentCase.registerAccessAuthorizer((request) => {
      if (request.capability !== 'export') {
        return mayUseCase(request.principal, request.workspaceRoot, request.matterId, request.capability)

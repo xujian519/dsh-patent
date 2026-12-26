@@ -10,10 +10,10 @@ const PREFIXED_ID_IN_TEXT_RE = new RegExp(
 )
 const SHORT_JOB_ID_RE = /-[0-9a-f]{16}$/i
 const LEGACY_TOKEN_RE = /^\{\{(?:sessionId|messageId)\}\}$/
-const CANONICAL_TOKEN_RE = /^\{\{(session|message|approval|workflow|command|rpc|retry|id):([1-9]\d*)\}\}$/
+const CANONICAL_TOKEN_RE = /^\{\{(session|message|approval|workflow|command|rpc|retry|matter|id):([1-9]\d*)\}\}$/
 const ID_KEY_RE = /(?:^id$|Id$|Ids$)/
 
-type IdentityKind = 'session' | 'message' | 'approval' | 'workflow' | 'command' | 'rpc' | 'retry' | 'id'
+type IdentityKind = 'session' | 'message' | 'approval' | 'workflow' | 'command' | 'rpc' | 'retry' | 'matter' | 'id'
 
 interface ParsedLog {
   readonly records: Record<string, unknown>[]
@@ -95,6 +95,8 @@ export function redactSessionSnapshotIds(logs: readonly string[]): string[] {
     for (const [childKey, item] of Object.entries(value)) {
       if (recordType === 'approval/asked' || recordType === 'approval/decided') {
         if (childKey === 'id') claim(item, 'approval')
+      } else if (recordType === 'patent/plantask-recovery' && childKey === 'matterKey') {
+        claim(item, 'matter', true)
       } else if (childKey === 'commandId') {
         claim(item, 'command', true)
       } else if (childKey === 'rpcId') {

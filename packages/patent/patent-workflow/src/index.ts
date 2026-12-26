@@ -8,7 +8,15 @@
  * @module @deepseek-ai/dsh-patent-workflow
  */
 
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-session-store'
+import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import z from '@deepseek-ai/schemastery'
 import type {
   PlanSelection,
@@ -21,13 +29,32 @@ import type {
 import { registerBuiltinAtoms } from '@deepseek-ai/dsh-patent-core'
 import { runWorkflow as runWorkflowPipeline } from './workflow.ts'
 import { PlanTaskSemanticError, PlanTaskStateMachine, syncPlanToTasks, type PlanTask, type PlanTaskState } from './plantask.ts'
+import {
+  PLANTASK_RECOVERY_SCHEMA_VERSION,
+  PlantaskRecoveryError,
+  hasOutcomeUnknown,
+  isPendingPlantask,
+  latestPlantaskRecoveryRecord,
+  parsePlantaskRecoveryRecord,
+  plantaskCheckpointId,
+  plantaskMatterKey,
+  plantaskOperationDigest,
+  plantaskOperationId,
+  plantaskRecoveryDomainSpec,
+  plantaskWorkspaceId,
+  recoveryTasks,
+  type PlantaskRecoveryRecord,
+} from './plantask-recovery.ts'
 import { roundCapReached } from './docket-issue.ts'
 import { appendPlanCompiledEvent as appendPlanEvent } from './plan/event.ts'
+import { DomainWorkflowOperationJournal } from './workflow-operation.ts'
 import type {
   PatentAgent,
   PatentApprovalOutcome,
   PatentApprovalSeam,
   PatentWorkflowRunEvent,
+  PlantaskApprovalDecision,
+  PlantaskRejectionDecision,
   PlantaskRunOptions,
   PlantaskRunResult,
 } from './types.ts'
@@ -35,6 +62,8 @@ import type {
 // ---- pipeline API re-exports ----
 export * from './workflow.ts'
 export * from './plantask.ts'
+export { PlantaskRecoveryError } from './plantask-recovery.ts'
+export type { PlantaskRecoveryErrorCode, PlantaskRecoveryRecord } from './plantask-recovery.ts'
 export * from './docket-issue.ts'
 export * from './flexible-plan.ts'
 export * from './flexible-plan-store.ts'
@@ -59,18 +88,24 @@ export interface Config {
    * 缺省 off；部署可在预设里逐级开启。
    */
   planCompilation?: 'off' | 'shadow' | 'enforce'
+  /**
+   * Directory holding cross-process plantask locks. Omission uses the Harness home under `patent-workflow`.
+   */
+  recoveryDir?: string
 }
 
 /** 插件配置的解析结果：每个字段都已定值。 */
 export type ResolvedConfig = {
   maxRounds: number
   planCompilation: 'off' | 'shadow' | 'enforce'
+  recoveryDir: string
 }
 
 /** 校验插件配置：字段级类型与取值下界，缺省值不在这里落定。 */
 export const Config: z<Config> = z.object({
   maxRounds: z.natural(),
   planCompilation: z.union(['off', 'shadow', 'enforce']),
+  recoveryDir: z.string(),
 })
 
 /**
@@ -82,16 +117,8 @@ export function resolveWorkflowConfig(config: Config = {}): ResolvedConfig {
   return {
     maxRounds: config.maxRounds ?? 3,
     planCompilation: config.planCompilation ?? 'off',
+    recoveryDir: config.recoveryDir ?? join(resolveDshHome(), 'patent-workflow'),
   }
-}
-
-/** A plantask parked at its awaiting_approval gate, awaiting the approve/reject decision. */
-interface PendingPlantask {
-  agent: PatentAgent
-  caseId: string
-  machine: PlanTaskStateMachine
-  tasks: PlanTask[]
-  toRun: string[]
 }
 
 /** Turn a closed approval outcome into the feedback that drives a replanning transition. */
@@ -171,13 +198,24 @@ export class PatentWorkflow extends Service {
   /** 已解析的插件配置。 */
   readonly config: ResolvedConfig
 
-  private readonly pending = new Map<string, PendingPlantask>()
-  /** 案卷 → 已完成的规划轮次；计划获批进入 executing 或封顶进入 finished 时删除登记。 */
-  private readonly rounds = new Map<string, number>()
+  /** Serialize one service instance's recovery-domain opens; cross-process writers use the matter lock. */
+  private recoveryTail: Promise<void> = Promise.resolve()
+  /** Discardable fold of the authoritative recovery events, invalidated whenever the Session grows elsewhere. */
+  private readonly recoverySessionCache = new WeakMap<Session, {
+    seq: number
+    records: Map<string, PlantaskRecoveryRecord>
+  }>()
+  /** Shared operation domain for this service lifetime; injected only when storageDomain is composed. */
+  private operationJournal: DomainWorkflowOperationJournal | undefined
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'patentWorkflow')
     this.config = resolveWorkflowConfig(config)
+    this.ctx.inject(['storageDomain'], (scope) => {
+      const journal = new DomainWorkflowOperationJournal(scope.storageDomain)
+      this.operationJournal = journal
+      scope.effect(() => () => journal.close(), 'patentWorkflow.operationJournal')
+    })
     // 内置原子注册进全局注册表（幂等）：服务路径的 runWorkflow 与工具路径共用，
     // 不注册则 atom-bearing manifest 在 fail-fast 处抛错。
     registerBuiltinAtoms()
@@ -200,7 +238,11 @@ export class PatentWorkflow extends Service {
     options?: WorkflowRunOptions,
     agent?: PatentAgent,
   ): Promise<WorkflowRunResult> {
-    const result = await runWorkflowPipeline(manifest, wctx, executor, options)
+    const operationJournal = options?.operationJournal ?? this.operationJournal
+    const effectiveOptions = operationJournal === undefined
+      ? options
+      : { ...(options ?? {}), operationJournal }
+    const result = await runWorkflowPipeline(manifest, wctx, executor, effectiveOptions)
     appendWorkflowRunEvents(agent, result, options?.runId)
     return result
   }
@@ -221,12 +263,14 @@ export class PatentWorkflow extends Service {
 
   /**
    * Drive a plantask plan through planning → awaiting_approval → executing.
+   * A versioned `patent/plantask-recovery` event is the authority; a storage
+   * domain indexes the latest record by normalized workspace and matter.
    * The awaiting_approval gate resolves through ctx.get('approval'); without an
    * approval service the plan fails closed (replanning with a feedback) rather
    * than auto-approving. Set options.autoApprove to false to leave the plan
    * pending for an out-of-band approve/reject.
-   * @param agent - the agent whose session records the patent/plantask events.
-   * @param caseId - case identity keying the tracked pending plantask.
+   * @param agent - the owner whose Session records the durable recovery event.
+   * @param caseId - matter identity within the owner's workspace.
    * @param planSteps - the ordered plan steps to sync into tasks (non-empty).
    * @param options - autoApprove and approvalReason.
    * @returns the final plantask state plus tasks and the approval outcome.
@@ -237,98 +281,480 @@ export class PatentWorkflow extends Service {
     planSteps: string[],
     options?: PlantaskRunOptions,
   ): Promise<PlantaskRunResult> {
-    const machine = new PlanTaskStateMachine()
     const { tasks, toRun } = syncPlanToTasks(planSteps)
-    // 空计划没有可审的任务：先取审批再在 executing 守卫失败，会把已作出的批准
-    // 丢弃，并把 caseId 留在"已有挂起 plantask"的锁里直到进程重启。
     if (tasks.length === 0) {
       throw new PlanTaskSemanticError('plantask 计划步骤不能为空：没有任务可取审批')
     }
-    if (this.pending.has(caseId)) {
-      throw new Error(
-        `patentWorkflow: caseId "${caseId}" 已有挂起的 plantask，拒绝覆盖（先 approve/reject 或等待其完成）`,
-      )
+    const workspaceId = (options?.workspaceId ?? plantaskWorkspaceId(agent.session)).trim()
+    if (workspaceId.length === 0) {
+      throw new PlantaskRecoveryError('PLANTASK_RECOVERY_INVALID', 'patentWorkflow: workspaceId must not be empty')
     }
-    machine.transition('awaiting_approval')
-    this.appendPlantask(agent, caseId, machine.state, tasks)
-    this.pending.set(caseId, { agent, caseId, machine, tasks, toRun })
+    const matterKey = plantaskMatterKey(workspaceId, caseId)
+    const reserved = await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(async (table) => {
+      const local = await this.readSessionRecord(agent.session, matterKey)
+      const index = table.get(matterKey)
+      const previous = await this.previousRecordForRun(agent, matterKey, local, index)
+      const generation = (previous?.generation ?? 0) + 1
+      const runId = `plantask-${matterKey}-g${String(generation)}`
+      const checkpointId = plantaskCheckpointId(runId, generation)
+      const autoApprove = options?.autoApprove !== false
+      const operation = autoApprove
+        ? {
+          operationId: plantaskOperationId(runId, 'approval-request', generation),
+          kind: 'approval-request' as const,
+          inputDigest: plantaskOperationDigest({
+            workspaceId,
+            matterId: caseId,
+            plantaskRunId: runId,
+            generation,
+            tasks,
+            approvalReason: options?.approvalReason ?? null,
+          }),
+          status: 'started' as const,
+        }
+        : undefined
+      const machine = new PlanTaskStateMachine()
+      machine.transition('awaiting_approval')
+      const record: PlantaskRecoveryRecord = {
+        schemaVersion: PLANTASK_RECOVERY_SCHEMA_VERSION,
+        matterKey,
+        workspaceId,
+        matterId: caseId,
+        sessionId: SessionId(agent.session.id),
+        plantaskRunId: runId,
+        state: machine.state,
+        tasks,
+        toRun,
+        rounds: previous?.rounds ?? 0,
+        maxRounds: this.config.maxRounds,
+        checkpointId,
+        generation,
+        ...(operation === undefined ? {} : { operation }),
+      }
+      this.appendRecovery(agent, record)
+      await this.flushSession(agent.session)
+      const indexWarning = await this.updateRecoveryIndex(table, matterKey, record)
+      return { record, ...(indexWarning === undefined ? {} : { indexWarning }) }
+    })))
+    const reservedRecord = reserved.record
 
     if (options?.autoApprove === false) {
-      return { caseId, state: machine.state, tasks, toRun }
+      return this.plantaskResult(reservedRecord, undefined, undefined, undefined, reserved.indexWarning)
     }
 
+    let outcome: PatentApprovalOutcome
     try {
       const approval = this.ctx.get('approval') as PatentApprovalSeam | undefined
-      const outcome: PatentApprovalOutcome = approval !== undefined
+      outcome = approval !== undefined
         ? await approval.request({ agent, toolName: 'patent_plantask', reason: options?.approvalReason })
         : 'unavailable'
-      return this.applyDecision(caseId, outcome)
     } catch (error) {
-      // 审批请求或决策迁移抛错时不留僵尸 pending：caseId 必须可重试，
-      // 否则该 case 会被"已有挂起 plantask"永久锁死到进程重启。
-      this.pending.delete(caseId)
+      try {
+        await this.recordApprovalFailure(agent, matterKey, reservedRecord.generation)
+      } catch (recoveryError) {
+        this.ctx.logger.warn('patentWorkflow: failed to record failed approval request: %s', String(recoveryError))
+      }
       throw error
     }
+    return await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(table =>
+      this.decideUnderLock(agent, matterKey, caseId, outcome, undefined, reservedRecord.generation, false, table))))
   }
 
   /**
-   * Decision entry: approve a pending plantask (resume to executing).
-   * Single-session single-case semantics: one pending plantask per caseId;
-   * concurrent runs of the same caseId are rejected by runPlantask. The parked
-   * plan lives in this service instance, so a restart loses it and this call
-   * then reports the ordinary "no pending plantask" failure.
-   * @param caseId - the case keying the parked plantask.
+   * Decide a durable plantask owned by the supplied Session. Only the owner
+   * Session that recorded the recovery event may approve it.
+   * @param agent - the owner Session's agent.
+   * @param caseId - matter identity recorded in the recovery event.
+   * @param decision - expected generation and optional canonical workspace identity.
    * @returns the final plantask state, tasks, and approval outcome.
    */
-  approve(caseId: string): PlantaskRunResult {
-    return this.applyDecision(caseId, 'allowed-once')
+  async approve(agent: PatentAgent, caseId: string, decision: PlantaskApprovalDecision): Promise<PlantaskRunResult> {
+    return await this.decideFromOwner(agent, caseId, 'allowed-once', decision)
   }
 
   /**
-   * Decision entry: reject a pending plantask and roll back to replanning.
-   * Like {@link approve}, the parked plan is process-local: a restart loses it
-   * and this call reports "no pending plantask".
-   * @param caseId - the case keying the parked plantask.
-   * @param feedback - optional rejection feedback driving the replanning transition.
+   * Reject a durable plantask owned by the supplied Session and roll back to
+   * replanning unless the recorded round cap is already exhausted.
+   * @param agent - the owner Session's agent.
+   * @param caseId - matter identity recorded in the recovery event.
+   * @param decision - expected generation, optional workspace identity, and rejection feedback.
    * @returns the final plantask state, tasks, and approval outcome.
    */
-  reject(caseId: string, feedback?: string): PlantaskRunResult {
-    return this.applyDecision(caseId, 'rejected', feedback)
+  async reject(agent: PatentAgent, caseId: string, decision: PlantaskRejectionDecision): Promise<PlantaskRunResult> {
+    return await this.decideFromOwner(agent, caseId, 'rejected', decision, decision.feedback)
   }
 
-  private applyDecision(caseId: string, outcome: PatentApprovalOutcome, feedback?: string): PlantaskRunResult {
-    const pending = this.pending.get(caseId)
-    if (pending === undefined) {
-      throw new Error(`patentWorkflow: no pending plantask for caseId "${caseId}"`)
+  private async decideFromOwner(
+    agent: PatentAgent,
+    caseId: string,
+    outcome: PatentApprovalOutcome,
+    decision: PlantaskApprovalDecision,
+    feedback?: string,
+  ): Promise<PlantaskRunResult> {
+    if (!Number.isSafeInteger(decision.expectedGeneration) || decision.expectedGeneration < 1) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_INVALID',
+        'patentWorkflow: decision.expectedGeneration must be a positive safe integer',
+      )
     }
-    const rounds = this.rounds.get(caseId) ?? 0
-    const { maxRounds } = this.config
+    const workspaceId = decision.workspaceId?.trim()
+    if (workspaceId !== undefined && workspaceId.length === 0) {
+      throw new PlantaskRecoveryError('PLANTASK_RECOVERY_INVALID', 'patentWorkflow: decision.workspaceId must not be empty')
+    }
+    const matterKey = await this.matterKeyForDecision(agent, caseId, workspaceId)
+    return await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(table =>
+      this.decideUnderLock(agent, matterKey, caseId, outcome, feedback, decision.expectedGeneration, true, table))))
+  }
+
+  private async decideUnderLock(
+    agent: PatentAgent,
+    matterKey: string,
+    caseId: string,
+    outcome: PatentApprovalOutcome,
+    feedback: string | undefined,
+    expectedGeneration: number | undefined,
+    explicitOwnerDecision: boolean,
+    table: KvTable<string, PlantaskRecoveryRecord>,
+  ): Promise<PlantaskRunResult> {
+    const local = await this.readSessionRecord(agent.session, matterKey)
+    const index = table.get(matterKey)
+    if (local === undefined) {
+      if (index !== undefined && index.sessionId !== agent.session.id && isPendingPlantask(index)) {
+        throw new PlantaskRecoveryError(
+          'PLANTASK_RECOVERY_OWNER_MISMATCH',
+          `patentWorkflow: caseId "${caseId}" 的挂起计划属于会话 ${index.sessionId}，当前会话 ${agent.session.id} 不能批准或拒绝`,
+        )
+      }
+      throw new PlantaskRecoveryError('PLANTASK_RECOVERY_NOT_FOUND', `patentWorkflow: no pending plantask for caseId "${caseId}"`)
+    }
+    if (local.sessionId !== agent.session.id) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_OWNER_MISMATCH',
+        `patentWorkflow: caseId "${caseId}" 的记录属于会话 ${local.sessionId}，当前会话 ${agent.session.id} 不能批准或拒绝`,
+      )
+    }
+    if (index !== undefined) {
+      if (index.sessionId !== local.sessionId && isPendingPlantask(index)) {
+        throw new PlantaskRecoveryError(
+          'PLANTASK_RECOVERY_OWNER_MISMATCH',
+          `patentWorkflow: caseId "${caseId}" 的索引指向另一会话 ${index.sessionId}，拒绝覆盖`,
+        )
+      }
+      if (index.generation > local.generation) {
+        throw new PlantaskRecoveryError(
+          'PLANTASK_RECOVERY_CONFLICT',
+          `patentWorkflow: caseId "${caseId}" 的恢复索引领先于当前会话日志，请重新加载会话后重试`,
+        )
+      }
+    }
+    if (expectedGeneration !== undefined && local.generation !== expectedGeneration) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_CONFLICT',
+        `patentWorkflow: caseId "${caseId}" 已被其他决策推进（期望 generation ${expectedGeneration}，当前 ${local.generation}）`,
+      )
+    }
+    if (!isPendingPlantask(local)) {
+      throw new PlantaskRecoveryError('PLANTASK_RECOVERY_NOT_FOUND', `patentWorkflow: no pending plantask for caseId "${caseId}"`)
+    }
+    const recoveredOutcomeUnknown = explicitOwnerDecision && hasOutcomeUnknown(local)
+    const machine = new PlanTaskStateMachine(local.state)
+    const tasks = recoveryTasks(local)
+    const rounds = local.rounds
+    let nextRounds = rounds
     let roundCapExhausted = false
     if (outcome === 'allowed-once') {
-      pending.machine.transition('executing', { tasks: pending.tasks })
-      // 获批进入执行即本计划规划周期的终点：后续同案新计划从头计轮次。
-      this.rounds.delete(caseId)
-    } else if (roundCapReached(rounds, maxRounds)) {
-      // 轮次封顶：反馈不再驱动重规划，计划直接收在终态；耗尽事实随结果回报。
-      pending.machine.transition('finished')
+      machine.transition('executing', { tasks })
+      nextRounds = 0
+    } else if (roundCapReached(rounds, local.maxRounds)) {
+      machine.transition('finished')
       roundCapExhausted = true
-      this.rounds.delete(caseId)
+      nextRounds = 0
     } else {
-      pending.machine.transition('replanning', { feedback: rejectionFeedback(outcome, feedback), rounds, maxRounds })
-      this.rounds.set(caseId, rounds + 1)
+      machine.transition('replanning', {
+        feedback: rejectionFeedback(outcome, feedback),
+        rounds,
+        maxRounds: local.maxRounds,
+      })
+      nextRounds = rounds + 1
     }
-    const state = pending.machine.state
-    this.appendPlantask(pending.agent, caseId, state, pending.tasks, feedback)
-    this.pending.delete(caseId)
-    return {
-      caseId,
-      state,
-      tasks: pending.tasks,
-      toRun: pending.toRun,
+    const generation = local.generation + 1
+    const checkpointId = plantaskCheckpointId(local.plantaskRunId, generation)
+    const operation = expectedGeneration !== undefined && local.operation?.kind === 'approval-request'
+      ? { ...local.operation, status: 'completed' as const, outcome }
+      : {
+        operationId: plantaskOperationId(local.plantaskRunId, 'manual-decision', local.generation),
+        kind: 'manual-decision' as const,
+        inputDigest: plantaskOperationDigest({
+          workspaceId: local.workspaceId,
+          matterId: caseId,
+          plantaskRunId: local.plantaskRunId,
+          generation: local.generation,
+          outcome,
+          feedback: feedback ?? null,
+        }),
+        status: 'completed' as const,
+        outcome,
+      }
+    const next: PlantaskRecoveryRecord = {
+      ...local,
+      state: machine.state,
+      tasks,
+      rounds: nextRounds,
+      checkpointId,
+      generation,
+      operation,
       approvalOutcome: outcome,
-      ...(roundCapExhausted ? { roundCapExhausted } : {}),
-      ...(feedback !== undefined ? { feedback } : {}),
+      ...(feedback === undefined ? {} : { feedback }),
     }
+    this.appendRecovery(agent, next)
+    await this.flushSession(agent.session)
+    const indexWarning = await this.updateRecoveryIndex(table, matterKey, next)
+    return this.plantaskResult(next, outcome, feedback, roundCapExhausted, indexWarning, recoveredOutcomeUnknown)
+  }
+
+  private plantaskResult(
+    record: PlantaskRecoveryRecord,
+    outcome: PatentApprovalOutcome | undefined,
+    feedback: string | undefined,
+    roundCapExhausted: boolean | undefined,
+    indexWarning: string | undefined,
+    recoveredOutcomeUnknown = false,
+  ): PlantaskRunResult {
+    return {
+      caseId: record.matterId,
+      state: record.state,
+      tasks: recoveryTasks(record),
+      toRun: [...record.toRun],
+      ...(outcome === undefined ? {} : { approvalOutcome: outcome }),
+      ...(feedback === undefined ? {} : { feedback }),
+      ...(roundCapExhausted === true ? { roundCapExhausted: true } : {}),
+      recovery: {
+        generation: record.generation,
+        checkpointId: record.checkpointId,
+        ...(recoveredOutcomeUnknown ? { recoveredOutcomeUnknown: true as const } : {}),
+        ...(indexWarning === undefined ? {} : { indexWarning }),
+      },
+    }
+  }
+
+  private async previousRecordForRun(
+    agent: PatentAgent,
+    matterKey: string,
+    local: PlantaskRecoveryRecord | undefined,
+    index: PlantaskRecoveryRecord | undefined,
+  ): Promise<PlantaskRecoveryRecord | undefined> {
+    let previous = local
+    if (local !== undefined && isPendingPlantask(local) && (index === undefined || index.sessionId !== local.sessionId)) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_PENDING',
+        `patentWorkflow: caseId "${local.matterId}" 已有挂起的 plantask，拒绝覆盖（先 approve/reject 或等待其完成）`,
+      )
+    }
+    if (index !== undefined && local !== undefined && index.sessionId === local.sessionId) {
+      if (index.generation > local.generation) {
+        throw new PlantaskRecoveryError(
+          'PLANTASK_RECOVERY_CONFLICT',
+          `patentWorkflow: caseId "${local.matterId}" 的恢复索引领先于当前会话日志，请重新加载会话`,
+        )
+      }
+      previous = local
+      if (isPendingPlantask(local)) {
+        throw new PlantaskRecoveryError(
+          'PLANTASK_RECOVERY_PENDING',
+          `patentWorkflow: caseId "${local.matterId}" 已有挂起的 plantask，拒绝覆盖（先 approve/reject 或等待其完成）`,
+        )
+      }
+    } else if (index !== undefined) {
+      if (isPendingPlantask(index)) {
+        if (index.sessionId !== agent.session.id) {
+          const owner = await this.readRecordForSession(index.sessionId, matterKey)
+          if (owner === undefined) {
+            throw new PlantaskRecoveryError(
+              'PLANTASK_RECOVERY_PENDING',
+              `patentWorkflow: caseId "${index.matterId}" 已有挂起的 plantask（所有者会话 ${index.sessionId} 当前不可读），拒绝覆盖`,
+            )
+          }
+          if (isPendingPlantask(owner)) {
+            throw new PlantaskRecoveryError(
+              'PLANTASK_RECOVERY_PENDING',
+              `patentWorkflow: caseId "${index.matterId}" 已有挂起的 plantask，拒绝覆盖（先 approve/reject 或等待其完成）`,
+            )
+          }
+          if (owner.generation < index.generation) {
+            throw new PlantaskRecoveryError(
+              'PLANTASK_RECOVERY_CONFLICT',
+              `patentWorkflow: caseId "${index.matterId}" 的所有者日志落后于恢复索引，拒绝覆盖`,
+            )
+          }
+          previous = owner
+        } else {
+          throw new PlantaskRecoveryError(
+            'PLANTASK_RECOVERY_PENDING',
+            `patentWorkflow: caseId "${index.matterId}" 已有挂起的 plantask，拒绝覆盖（先 approve/reject 或等待其完成）`,
+          )
+        }
+      } else if (previous === undefined || index.generation > previous.generation) {
+        previous = index
+      }
+    }
+    return previous
+  }
+
+  private async recordApprovalFailure(agent: PatentAgent, matterKey: string, expectedGeneration: number): Promise<void> {
+    await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(async (table) => {
+      const local = await this.readSessionRecord(agent.session, matterKey)
+      if (local === undefined || local.generation !== expectedGeneration || !isPendingPlantask(local)) return
+      const machine = new PlanTaskStateMachine(local.state)
+      machine.transition('finished')
+      const generation = local.generation + 1
+      const next: PlantaskRecoveryRecord = {
+        ...local,
+        state: machine.state,
+        rounds: 0,
+        generation,
+        checkpointId: plantaskCheckpointId(local.plantaskRunId, generation),
+        ...(local.operation === undefined
+          ? {}
+          : { operation: { ...local.operation, status: 'failed' as const } }),
+      }
+      this.appendRecovery(agent, next)
+      await this.flushSession(agent.session)
+      await this.updateRecoveryIndex(table, matterKey, next)
+    })))
+  }
+
+  private async serializeRecovery<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.recoveryTail.then(operation, operation)
+    this.recoveryTail = run.then(() => undefined, () => undefined)
+    return await run
+  }
+
+  private async withMatterLock<T>(matterKey: string, operation: () => Promise<T>): Promise<T> {
+    const locks = join(this.config.recoveryDir, 'locks')
+    await mkdir(locks, { recursive: true, mode: 0o700 })
+    return await withFileLock(join(locks, matterKey), operation)
+  }
+
+  private async withRecoveryTable<T>(
+    operation: (table: KvTable<string, PlantaskRecoveryRecord>) => Promise<T>,
+  ): Promise<T> {
+    const facility = this.ctx.get('storageDomain')
+    if (facility === undefined) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_UNAVAILABLE',
+        'patentWorkflow: plantask recovery requires ctx.storageDomain with a durable KV backend',
+      )
+    }
+    const domain = await facility.open(plantaskRecoveryDomainSpec)
+    try {
+      return await operation(domain.table('records'))
+    } finally {
+      await domain.close()
+    }
+  }
+
+  private async readSessionRecord(session: Session, matterKey: string): Promise<PlantaskRecoveryRecord | undefined> {
+    return (await this.recoveryRecordsForSession(session)).get(matterKey)
+  }
+
+  private async matterKeyForDecision(agent: PatentAgent, caseId: string, workspaceId?: string): Promise<string> {
+    if (workspaceId !== undefined) return plantaskMatterKey(workspaceId, caseId)
+    const ownerRecords: PlantaskRecoveryRecord[] = []
+    for (const record of (await this.recoveryRecordsForSession(agent.session)).values()) {
+      if (record.matterId !== caseId || record.sessionId !== agent.session.id) continue
+      ownerRecords.push(record)
+    }
+    if (ownerRecords.length > 1) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_CONFLICT',
+        `patentWorkflow: caseId "${caseId}" exists in multiple workspaces (${ownerRecords.map(record => JSON.stringify(record.workspaceId)).join(', ')}); pass decision.workspaceId`,
+      )
+    }
+    return ownerRecords[0]?.matterKey ?? plantaskMatterKey(plantaskWorkspaceId(agent.session), caseId)
+  }
+
+  private async recoveryRecordsForSession(session: Session): Promise<Map<string, PlantaskRecoveryRecord>> {
+    const cached = this.recoveryCacheFor(session)
+    if (cached.seq === Number(session.seq)) return cached.records
+    const events = await session.readEvents()
+    const records = new Map<string, PlantaskRecoveryRecord>()
+    for (const event of events) {
+      if (event.type !== 'patent/plantask-recovery') continue
+      const record = parsePlantaskRecoveryRecord(event.data)
+      records.set(record.matterKey, record)
+    }
+    cached.records = records
+    cached.seq = Number(session.seq)
+    return records
+  }
+
+  private recoveryCacheFor(session: Session): { seq: number; records: Map<string, PlantaskRecoveryRecord> } {
+    let cached = this.recoverySessionCache.get(session)
+    if (cached === undefined) {
+      cached = { seq: -1, records: new Map() }
+      this.recoverySessionCache.set(session, cached)
+    }
+    return cached
+  }
+
+  private async readRecordForSession(sessionId: SessionId, matterKey: string): Promise<PlantaskRecoveryRecord | undefined> {
+    const live = this.ctx.get('sessions')?.get(sessionId)
+    if (live !== undefined) return await this.readSessionRecord(live, matterKey)
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) return undefined
+    try {
+      const handle = await persistence.open(sessionId, 'read')
+      try {
+        const stored = await handle.read()
+        return latestPlantaskRecoveryRecord(stored.events, matterKey)
+      } finally {
+        await handle.close()
+      }
+    } catch (error) {
+      if (error instanceof SessionPersistenceNotFoundError) return undefined
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_CONFLICT',
+        `patentWorkflow: cannot reconcile recovery owner session "${sessionId}"`,
+        { cause: error },
+      )
+    }
+  }
+
+  private async flushSession(session: Session): Promise<void> {
+    const sessions = this.ctx.get('sessions')
+    if (sessions?.get(session.id) !== session) return
+    try {
+      await sessions.flush(session)
+    } catch (error) {
+      throw new PlantaskRecoveryError(
+        'PLANTASK_RECOVERY_UNAVAILABLE',
+        'patentWorkflow: plantask recovery event was appended but Session durability failed',
+        { cause: error },
+      )
+    }
+  }
+
+  private async updateRecoveryIndex(
+    table: KvTable<string, PlantaskRecoveryRecord>,
+    matterKey: string,
+    record: PlantaskRecoveryRecord,
+  ): Promise<string | undefined> {
+    try {
+      await table.put(matterKey, record)
+      return undefined
+    } catch (error) {
+      const warning = `plantask recovery index write failed after durable Session append: ${error instanceof Error ? error.message : String(error)}`
+      this.ctx.logger.warn('patentWorkflow: %s', warning)
+      return warning
+    }
+  }
+
+  private appendRecovery(agent: PatentAgent, record: PlantaskRecoveryRecord): void {
+    agent.session.append('patent/plantask-recovery', record)
+    this.appendPlantask(agent, record.matterId, record.state, recoveryTasks(record), record.feedback)
+    const cached = this.recoveryCacheFor(agent.session)
+    cached.records.set(record.matterKey, record)
+    cached.seq = Number(agent.session.seq)
   }
 
   private appendPlantask(

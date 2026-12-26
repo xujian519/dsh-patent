@@ -1,12 +1,13 @@
 /**
  * File-backed graph checkpoint store: one JSON file per checkpoint id, reusing
- * {@link JsonFileStore} for atomic writes. Records are validated field by field
- * and their `id` must match the file name; a non-conforming record raises
- * {@link StoredRecordError} instead of being returned as a checkpoint.
+ * {@link JsonFileStore} for atomic writes. Current records require
+ * `schemaVersion: 2` and live under `v2/`; unversioned legacy records remain
+ * readable from the top-level directory without being moved or overwritten.
  */
 
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import {
+  GRAPH_CHECKPOINT_SCHEMA_VERSION,
   isFiniteNumber,
   isJsonRecord,
   isNonEmptyStringArray,
@@ -24,13 +25,26 @@ const CHECKPOINT_RECORD_KIND = 'checkpoint'
  * Parse and validate one persisted checkpoint record.
  * @param raw - File text.
  * @param file - Record file path.
- * @returns The validated checkpoint.
- * @throws StoredRecordError when the record does not satisfy the GraphCheckpoint contract.
+ * @param legacy - Whether the record came from the unversioned top-level namespace.
+ * @returns The validated checkpoint normalized to the current protocol.
+ * @throws StoredRecordError when the record does not satisfy the selected format.
  */
-function parseGraphCheckpoint(raw: string, file: string): GraphCheckpoint {
+function parseGraphCheckpoint(raw: string, file: string, legacy: boolean): GraphCheckpoint {
   const record = parseStoredJsonRecord(raw, file, CHECKPOINT_RECORD_KIND)
   const invalid = (detail: string): StoredRecordError =>
     new StoredRecordError(file, CHECKPOINT_RECORD_KIND, detail)
+  if (legacy && record['schemaVersion'] !== undefined) {
+    throw invalid('schemaVersion is not allowed in the legacy checkpoint namespace')
+  }
+  const allowed = legacy
+    ? ['id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt']
+    : ['schemaVersion', 'id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt']
+  for (const key of Object.keys(record)) {
+    if (!allowed.includes(key)) throw invalid(`unknown field ${JSON.stringify(key)}`)
+  }
+  if (!legacy && record['schemaVersion'] !== GRAPH_CHECKPOINT_SCHEMA_VERSION) {
+    throw invalid(`schemaVersion must be ${String(GRAPH_CHECKPOINT_SCHEMA_VERSION)}`)
+  }
   const id = readNonEmptyString(record, 'id')
   if (id === undefined) throw invalid('id must be a non-empty string')
   const graphId = readNonEmptyString(record, 'graphId')
@@ -45,42 +59,53 @@ function parseGraphCheckpoint(raw: string, file: string): GraphCheckpoint {
   if (!isFiniteNumber(createdAt)) throw invalid('createdAt must be a finite number')
   const fileId = basename(file, '.json')
   if (id !== fileId) throw invalid(`id ${JSON.stringify(id)} does not match file name ${JSON.stringify(fileId)}`)
-  return { id, graphId, stepIndex, state, activeNodes, createdAt }
+  return { schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id, graphId, stepIndex, state, activeNodes, createdAt }
 }
 
 /**
- * 每 id 一个 JSON 文件的检查点存储（复用 JsonFileStore 原子写）。
- *
- * 读取时逐字段校验并核对 `id` 与文件名；不满足契约的记录抛
- * {@link StoredRecordError}，不会作为有效检查点返回。
+ * Per-id JSON file checkpoint store. Current writes go to `v2/`; legacy files
+ * at the top level are read-only inputs and stay intact after a later save.
  */
 export class JsonFileCheckpointStore implements CheckpointStore {
-  private readonly store: JsonFileStore<GraphCheckpoint>
+  private readonly current: JsonFileStore<GraphCheckpoint>
+  private readonly legacy: JsonFileStore<GraphCheckpoint>
 
   constructor(dir: string) {
-    this.store = new JsonFileStore<GraphCheckpoint>(dir, parseGraphCheckpoint, 'checkpointId')
+    this.current = new JsonFileStore<GraphCheckpoint>(
+      join(dir, 'v2'),
+      (raw, file) => parseGraphCheckpoint(raw, file, false),
+      'checkpointId',
+    )
+    this.legacy = new JsonFileStore<GraphCheckpoint>(
+      dir,
+      (raw, file) => parseGraphCheckpoint(raw, file, true),
+      'checkpointId',
+    )
   }
 
   async save(checkpoint: GraphCheckpoint): Promise<void> {
-    await this.store.save(checkpoint.id, checkpoint)
+    await this.current.save(checkpoint.id, checkpoint)
   }
 
   async load(id: string): Promise<GraphCheckpoint | undefined> {
-    return this.store.load(id)
+    return await this.current.load(id) ?? await this.legacy.load(id)
   }
 
   async loadLatest(graphId: string): Promise<GraphCheckpoint | undefined> {
     const ids = await this.list(graphId)
     const last = ids.at(-1)
     if (last === undefined) return undefined
-    return this.store.load(last)
+    return this.load(last)
   }
 
   async list(graphId: string): Promise<string[]> {
-    const ids = await this.store.listIds()
+    const ids = [...new Set([
+      ...await this.current.listIds(),
+      ...await this.legacy.listIds(),
+    ])]
     const matches: Array<{ id: string; stepIndex: number; createdAt: number }> = []
     for (const id of ids) {
-      const cp = await this.store.load(id)
+      const cp = await this.load(id)
       if (cp?.graphId === graphId) matches.push({ id, stepIndex: cp.stepIndex, createdAt: cp.createdAt })
     }
     return matches.sort((a, b) => a.stepIndex - b.stepIndex || a.createdAt - b.createdAt).map(m => m.id)

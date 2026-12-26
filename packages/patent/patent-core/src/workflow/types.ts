@@ -119,7 +119,7 @@ export type RetrySignal = {
   /** 为什么需要重做；进入 RevisionRecord，供人工复核。 */
   rationale: string
   /** 可选证据引用（状态键、条文号或原文 span 标识）。 */
-  evidence?: string
+  evidence?: string | undefined
 }
 
 /**
@@ -199,7 +199,62 @@ export type StageExecutor = (
   ctx: WorkflowContext,
   state: PipelineState,
   signal?: AbortSignal,
+  operation?: {
+    /** Identity of this concrete attempt for receipts and diagnostics. */
+    readonly operationId: string
+    /** Identity shared by all attempts of this stage invocation. */
+    readonly baseOperationId: string
+    /** Stable key that an idempotent external adapter can pass to its downstream system. */
+    readonly idempotencyKey: string
+  },
 ) => Promise<string>
+
+/** Durable state changes produced by one recorded workflow operation. */
+export type WorkflowOperationStateChanges = {
+  /** Top-level state keys written or replaced by the completed operation. */
+  set: Record<string, unknown>
+  /** Top-level state keys removed by the completed operation. */
+  delete: string[]
+}
+
+/** Durable record of one potentially external workflow-stage operation. */
+export type WorkflowOperationRecord = {
+  /** Stable identity for this concrete attempt. */
+  operationId: string
+  /** Stable identity shared by retries/resumptions of this stage invocation. */
+  baseOperationId: string
+  runId: string
+  manifestId: string
+  stageId: string
+  attempt: number
+  /** Digest of the stage declaration and pre-operation state. */
+  inputDigest: string
+  /** Declared action category, such as `atom:draft-claims` or `executor`. */
+  plannedAction: string
+  status: 'started' | 'completed' | 'failed'
+  /** Present on completed operations; enough to replay without calling the adapter again. */
+  stateChanges?: WorkflowOperationStateChanges | undefined
+  /** Completed stage output, when the operation completed. */
+  output?: string | undefined
+  /** Whether the completed output is a degraded result. */
+  degraded?: boolean | undefined
+  /** Structured rewind requests returned by the completed operation. */
+  revisionSignals?: RetrySignal[] | undefined
+  /** Internal retry count recorded with a completed or failed attempt. */
+  retries?: number | undefined
+  /** Digest of the failure, never the raw exception text. */
+  errorDigest?: string | undefined
+}
+
+/** Persistence port consumed by the workflow executor around external actions. */
+export interface WorkflowOperationJournal {
+  /** Latest record for one base operation, or undefined before its first attempt. */
+  lookup(baseOperationId: string): Promise<WorkflowOperationRecord | undefined>
+  /** Durably record a started attempt before the external call. */
+  begin(record: WorkflowOperationRecord): Promise<void>
+  /** Durably record the known result of an attempt. */
+  complete(record: WorkflowOperationRecord): Promise<void>
+}
 
 /** 工作流运行选项：处理器/原子注册表、提供方、审批授权、持久化与运行 id。 */
 export type WorkflowRunOptions = {
@@ -234,6 +289,10 @@ export type WorkflowRunOptions = {
   runId?: string
   /** 本次运行使用的计划标识；计划编译启用时由调用方传入并写入运行结果。 */
   planId?: PatentPlanId
+  /** Durable journal used to make external stage actions recoverable. */
+  operationJournal?: WorkflowOperationJournal | undefined
+  /** Base operation ids the caller explicitly allows to retry after verifying an unknown outcome. */
+  retryUnknownOperations?: readonly string[] | undefined
   /** 并行窗口上限（连续、同 atom、无 retry 的阶段并行数）；缺省 4。 */
   maxParallelStages?: number
   /**
@@ -333,6 +392,8 @@ export type WorkflowRunRecovery = {
    * 续跑时从恢复态的执行态回退提取。
    */
   materials?: WorkflowMaterialSummary
+  /** Stable operation-journal identity inherited across resumptions with a new storage runId. */
+  operationRunId?: string
 }
 
 /** 一次工作流运行结果：完成状态、各阶段结果、降级步骤、摘要与可选中断/告警。 */
@@ -374,6 +435,12 @@ export type WorkflowRunResult = {
    * 从暂停阶段继续。持久化专用，渲染与模型可见输出不读它。
    */
   recovery?: WorkflowRunRecovery
+  /** A started external operation whose outcome must be verified before advancing. */
+  outcomeUnknown?: {
+    stageId: string
+    operationId: string
+    message: string
+  }
 }
 
 /**

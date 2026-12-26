@@ -14,18 +14,26 @@ import type {
   WorkflowRunResult,
 } from '@deepseek-ai/dsh-patent-core'
 import type { PlanTask, PlanTaskState } from './plantask.ts'
+import type { PlantaskRecoveryRecord } from './plantask-recovery.ts'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /**
-     * A plantask plan entered a new state. The full task list travels with
-     * every append, so the plan's machine state (pending/in_progress/completed
-     * per task, plus the current PlanTaskState) is reconstructable from the
-     * log alone; replaying the log IS the plan state. Log-only — never derived
-     * model history.
+     * Historical observation of a plantask state change. New recovery reads
+     * use `patent/plantask-recovery`; this event remains so existing readers
+     * and recordings can still display the transition. Log-only.
      * @param event - the plantask state snapshot appended to the session log.
      */
     'patent/plantask': PatentPlantaskEvent
+    /**
+     * Authoritative, required plantask recovery checkpoint. Carries the full
+     * post-transition state, owner Session, generation, rounds, and operation
+     * receipt so a restarted owner can resume without trusting a process-local
+     * map. Deliberately non-ignorable: an older reader must refuse a Session it
+     * cannot safely interpret instead of continuing from stale approval state.
+     * @param event - the versioned plantask recovery record appended to the log.
+     */
+    'patent/plantask-recovery': PlantaskRecoveryRecord
     /**
      * A workflow run finished (completed, degraded, or interrupted). Carries
      * the per-stage results and summary the run reports to the model, so a
@@ -149,6 +157,9 @@ export interface PatentPlantaskEvent {
   feedback?: string
 }
 
+/** Versioned plantask recovery facts persisted as a required Session event. */
+export type PatentPlantaskRecoveryEvent = PlantaskRecoveryRecord
+
 /** Durable workflow-run result appended to the session log (runId distinguishes repeated runs). */
 export interface PatentWorkflowRunEvent extends WorkflowRunResult {
   runId?: string
@@ -235,6 +246,22 @@ export interface PlantaskRunOptions {
   autoApprove?: boolean
   /** Human-readable reason given to the approval answerer. */
   approvalReason?: string
+  /** Canonical workspace identity supplied by a host; omission derives it from the Session cwd. */
+  workspaceId?: string
+}
+
+/** Expected durable state when approving one parked plantask. */
+export interface PlantaskApprovalDecision {
+  /** Generation returned when the caller reviewed the parked plan; stale values fail with a conflict. */
+  expectedGeneration: number
+  /** Canonical workspace identity when the owner Session has the same case in multiple workspaces. */
+  workspaceId?: string
+}
+
+/** Expected durable state and optional feedback when rejecting one parked plantask. */
+export interface PlantaskRejectionDecision extends PlantaskApprovalDecision {
+  /** Human feedback that drives the next planning round. */
+  feedback?: string
 }
 
 /** Result of driving a plantask plan through its HITL gate. */
@@ -251,4 +278,15 @@ export interface PlantaskRunResult {
    * Absent on every other outcome.
    */
   roundCapExhausted?: boolean
+  /** Durable recovery identity and any non-fatal rebuildable-index lag. */
+  recovery?: {
+    /** Monotonic per-matter generation written by this operation. */
+    generation: number
+    /** Versioned plantask checkpoint identity written by this operation. */
+    checkpointId: string
+    /** True when a prior started approval request had no durable outcome before this explicit decision. */
+    recoveredOutcomeUnknown?: true
+    /** Present when the Session log committed but rebuilding its storage index failed. */
+    indexWarning?: string
+  }
 }

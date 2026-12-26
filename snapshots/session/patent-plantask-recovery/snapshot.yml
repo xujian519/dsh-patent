@@ -1,0 +1,13 @@
+version: 1
+scenario: patent-plantask-recovery
+profile: headless
+composition: patent-plantask-recovery
+recording: authored
+header:
+  class: patent-plantask-recovery
+  pin: true
+  systemPromptSource: text-turn
+replay:
+  override: true
+environment:
+  DSH_SNAPSHOT_PLANTASK_SCENARIO: all

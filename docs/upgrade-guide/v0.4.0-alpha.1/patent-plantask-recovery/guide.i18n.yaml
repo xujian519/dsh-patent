@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/patent-plantask-recovery/guide.md
+/:
+  en: 6285d1dcf8dc9710
+  zh: c6fdc244d72750e1
+/patent-plantask-recovery-becomes-durable:
+  en: 7817123dd3ccc882
+  zh: 2d2318073341cb36
+/patent-plantask-recovery-becomes-durable/change:
+  en: 5621c19dbd85769c
+  zh: e6dd076ac7a3a57e
+/patent-plantask-recovery-becomes-durable/migration:
+  en: 2c37c4c0169ab703
+  zh: 66fb80e615fa7ca9

@@ -1,0 +1,43 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:patent/plantask-recovery","kind":"event","event":"patent/plantask-recovery","surface":false,"digest":"1b2f06ca93f70c7dfe8aa2f55f9bd366eeeeae1acd1145b064839f43b44eac98"}
+  ],
+  "types": [],
+  "nodes": {
+    "00d6bc972a699d18": {"kind":"literal","value":"executing"},
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "0937b9915f1a3f26": {"kind":"literal","value":"manual-decision"},
+    "13d496d270151542": {"kind":"literal","value":"replanning"},
+    "1b2f06ca93f70c7d": {"kind":"object","properties":[{"name":"data","type":"cb9024d5d6f29233","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"e2955a6aa87f8247","optional":false}],"indices":[]},
+    "1ebc6f9ff3aa9e3a": {"kind":"literal","value":"completed"},
+    "2142e391b9ccb60d": {"kind":"literal","value":"cancelled"},
+    "2204bf63636b9b27": {"kind":"literal","value":"awaiting_feedback"},
+    "234142ee4f996f38": {"kind":"literal","value":"pending"},
+    "2c4c21f19f426a58": {"kind":"literal","value":"unavailable"},
+    "36928de08cf25028": {"kind":"literal","value":"planning"},
+    "3f48a37aef36e9de": {"kind":"literal","value":"approval-request"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "524135ad11967d92": {"kind":"array","element":"f59c1e3332495311"},
+    "53aba7f4dd3eaad1": {"kind":"union","types":["0937b9915f1a3f26","3f48a37aef36e9de"]},
+    "69b756fbf59cd89c": {"kind":"union","types":["1ebc6f9ff3aa9e3a","b57a2889408de36e","c1e1622166f57c10","c2807aecb4e510e5"]},
+    "811229eedcec5797": {"kind":"literal","value":"allowed-once"},
+    "82ce317bbb7e868a": {"kind":"literal","value":"finished"},
+    "930c1cd289def119": {"kind":"union","types":["2142e391b9ccb60d","2c4c21f19f426a58","811229eedcec5797","fab35c4520883c0d"]},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "94c56aeb1564ad73": {"kind":"literal","value":"in_progress"},
+    "a0f906856fc06f1c": {"kind":"literal","value":2},
+    "a5a1cc5190b05df5": {"kind":"object","properties":[{"name":"inputDigest","type":"4cd48f3e5108bd6e","optional":false},{"name":"kind","type":"53aba7f4dd3eaad1","optional":false},{"name":"operationId","type":"4cd48f3e5108bd6e","optional":false},{"name":"outcome","type":"930c1cd289def119","optional":true},{"name":"status","type":"69b756fbf59cd89c","optional":false}],"indices":[]},
+    "b57a2889408de36e": {"kind":"literal","value":"failed"},
+    "c1e1622166f57c10": {"kind":"literal","value":"started"},
+    "c2807aecb4e510e5": {"kind":"literal","value":"outcome-unknown"},
+    "c565de97ddd2fbe6": {"kind":"union","types":["00d6bc972a699d18","13d496d270151542","2204bf63636b9b27","36928de08cf25028","82ce317bbb7e868a","f5ce6088e28f8e91"]},
+    "cb9024d5d6f29233": {"kind":"object","properties":[{"name":"approvalOutcome","type":"930c1cd289def119","optional":true},{"name":"checkpointId","type":"4cd48f3e5108bd6e","optional":false},{"name":"feedback","type":"4cd48f3e5108bd6e","optional":true},{"name":"generation","type":"0657d3ca5ac4e7bf","optional":false},{"name":"matterId","type":"4cd48f3e5108bd6e","optional":false},{"name":"matterKey","type":"4cd48f3e5108bd6e","optional":false},{"name":"maxRounds","type":"0657d3ca5ac4e7bf","optional":false},{"name":"operation","type":"a5a1cc5190b05df5","optional":true},{"name":"plantaskRunId","type":"4cd48f3e5108bd6e","optional":false},{"name":"rounds","type":"0657d3ca5ac4e7bf","optional":false},{"name":"schemaVersion","type":"a0f906856fc06f1c","optional":false},{"name":"sessionId","type":"4cd48f3e5108bd6e","optional":false},{"name":"state","type":"c565de97ddd2fbe6","optional":false},{"name":"tasks","type":"524135ad11967d92","optional":false},{"name":"toRun","type":"93c33d9687613293","optional":false},{"name":"workspaceId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "e2955a6aa87f8247": {"kind":"literal","value":"patent/plantask-recovery"},
+    "f59c1e3332495311": {"kind":"object","properties":[{"name":"blockedBy","type":"93c33d9687613293","optional":true},{"name":"description","type":"4cd48f3e5108bd6e","optional":false},{"name":"hash","type":"4cd48f3e5108bd6e","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"status","type":"fd0d91a1f9dd2efb","optional":false}],"indices":[]},
+    "f5ce6088e28f8e91": {"kind":"literal","value":"awaiting_approval"},
+    "fab35c4520883c0d": {"kind":"literal","value":"rejected"},
+    "fd0d91a1f9dd2efb": {"kind":"union","types":["1ebc6f9ff3aa9e3a","234142ee4f996f38","94c56aeb1564ad73"]}
+  }
+}

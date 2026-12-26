@@ -71,7 +71,8 @@
 | `event:patent/model-call` | event | `c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec` | [`{ type: "patent/model-call" }`](#persistence-type-sha256-c53e3ced83c58e024f03a2d8aeb314be89a5cd76477737ce55d9a3e45eac46ec) |
 | `event:patent/plan-compiled` | event | `5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8` | [`{ type: "patent/plan-compiled" }`](#persistence-type-sha256-5a1423df01edd3a15f473c0f3a8a984961949d7c43e21636773ec9fa7cd164c8) |
 | `event:patent/plantask` | event | `21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5` | [`{ type: "patent/plantask" }`](#persistence-type-sha256-21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5) |
-| `event:patent/workflow-run` | event | `9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71` | [`{ type: "patent/workflow-run" }`](#persistence-type-sha256-9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71) |
+| `event:patent/plantask-recovery` | event | `1b2f06ca93f70c7dfe8aa2f55f9bd366eeeeae1acd1145b064839f43b44eac98` | [`{ type: "patent/plantask-recovery" }`](#persistence-type-sha256-1b2f06ca93f70c7dfe8aa2f55f9bd366eeeeae1acd1145b064839f43b44eac98) |
+| `event:patent/workflow-run` | event | `8d82c4e6a9a67fc6ff0197b12a81997c192d740a891220c4c815cfa83fe2f674` | [`{ type: "patent/workflow-run" }`](#persistence-type-sha256-8d82c4e6a9a67fc6ff0197b12a81997c192d740a891220c4c815cfa83fe2f674) |
 | `event:permission/preset` | event | `5c45bf4c544a7211dcd8ba6ba7e5f1bc39b49e7a9df9d5cbdc8e87c22771b37b` | [`{ type: "permission/preset" }`](#persistence-type-sha256-5c45bf4c544a7211dcd8ba6ba7e5f1bc39b49e7a9df9d5cbdc8e87c22771b37b) |
 | `event:plan/mode` | event | `a7cf43ce7c2a4c038feed1885cd7a00d5c6ee2d90a7e0d56b46f78a3e1ca327f` | [`{ type: "plan/mode" }`](#persistence-type-sha256-a7cf43ce7c2a4c038feed1885cd7a00d5c6ee2d90a7e0d56b46f78a3e1ca327f) |
 | `event:request/context` | event | `37cbc9cf06d494cfe5c67f078af1605eacb8e4c2c853e9e26455b73de0ee7ccf` | [`{ type: "request/context" }`](#persistence-type-sha256-37cbc9cf06d494cfe5c67f078af1605eacb8e4c2c853e9e26455b73de0ee7ccf) |
@@ -894,14 +895,30 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ```ts persistence-catalog
 /**
- * A plantask plan entered a new state. The full task list travels with
- * every append, so the plan's machine state (pending/in_progress/completed
- * per task, plus the current PlanTaskState) is reconstructable from the
- * log alone; replaying the log IS the plan state. Log-only — never derived
- * model history.
+ * Historical observation of a plantask state change. New recovery reads
+ * use `patent/plantask-recovery`; this event remains so existing readers
+ * and recordings can still display the transition. Log-only.
  * @param event - the plantask state snapshot appended to the session log.
  */
 'patent/plantask': PatentPlantaskEvent
+```
+
+来源：[`packages/patent/patent-workflow/src/types.ts`](../packages/patent/patent-workflow/src/types.ts)
+
+<a id="patentplantask-recovery--log-only"></a>
+
+#### `patent/plantask-recovery` — log-only
+
+```ts persistence-catalog
+/**
+ * Authoritative, required plantask recovery checkpoint. Carries the full
+ * post-transition state, owner Session, generation, rounds, and operation
+ * receipt so a restarted owner can resume without trusting a process-local
+ * map. Deliberately non-ignorable: an older reader must refuse a Session it
+ * cannot safely interpret instead of continuing from stale approval state.
+ * @param event - the versioned plantask recovery record appended to the log.
+ */
+'patent/plantask-recovery': PlantaskRecoveryRecord
 ```
 
 来源：[`packages/patent/patent-workflow/src/types.ts`](../packages/patent/patent-workflow/src/types.ts)
@@ -929,7 +946,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 #### `patent-case/external-change` — log-only
 
 ```ts persistence-catalog
-/** One successful ordinary file-tool change that awaits explicit case adoption as a candidate. */
+/** One dispatched ordinary file-tool change that may have modified workspace files and awaits explicit case adoption as a candidate. */
 'patent-case/external-change': SessionExternalChange
 ```
 
@@ -2113,6 +2130,14 @@ SHA-256: `4b6b5c86dc56012d304fc00d741ac513625bf4fa2f56578f0184d9387f23fd19`
 
 `"approval-denied"`
 
+<a id="persistence-type-sha256-3f48a37aef36e9de7c8b30a3490a497260878347f5819f64ee2dd30588f4fffa"></a>
+
+### `"approval-request"`
+
+SHA-256: `3f48a37aef36e9de7c8b30a3490a497260878347f5819f64ee2dd30588f4fffa`
+
+`"approval-request"`
+
 <a id="persistence-type-sha256-cd186c309e2bef305705e1d324139240f5e681f4f6a957d6a25b0225f65560df"></a>
 
 ### `"approval/asked"`
@@ -3111,6 +3136,14 @@ SHA-256: `7323b652385626ddcc2507d8309bcf7db97854bae245ce5bc6837659dc56dfe2`
 
 `"low-confidence"`
 
+<a id="persistence-type-sha256-0937b9915f1a3f26a525e43f535eef0f6fa56b0e47ba46f56ab5b237b955f67d"></a>
+
+### `"manual-decision"`
+
+SHA-256: `0937b9915f1a3f26a525e43f535eef0f6fa56b0e47ba46f56ab5b237b955f67d`
+
+`"manual-decision"`
+
 <a id="persistence-type-sha256-f8398e341cabbdaeb97dd2503cc033ec2234d273b1ccf4f927a5d116ca11700a"></a>
 
 ### `"material"`
@@ -3246,6 +3279,14 @@ SHA-256: `d28765f87d6b6ab408e0b2f3e7e297791b004b806d8e302c49903ebae815feb2`
 SHA-256: `9d80129e13edfb6feb03ed327e6085c6ef60b97ad074244b2f5fd4667424a6a4`
 
 `"other"`
+
+<a id="persistence-type-sha256-c2807aecb4e510e5447ebaefe9c4d45aecbb25b70b06cef9618d2b82e84a6c84"></a>
+
+### `"outcome-unknown"`
+
+SHA-256: `c2807aecb4e510e5447ebaefe9c4d45aecbb25b70b06cef9618d2b82e84a6c84`
+
+`"outcome-unknown"`
 
 <a id="persistence-type-sha256-95a3ffccbf3c8afcf9a2f3b355f724da8e07e98dc47ee741166dde7f9ea058bd"></a>
 
@@ -3422,6 +3463,14 @@ SHA-256: `9b78513844169346ce169c724261a3f532005ae9906cbca8acc15d2d89f1c28f`
 SHA-256: `27c8fa27539201d15c709277dc89f8222a391ffea22a4c87d19e015347857305`
 
 `"patent/plantask"`
+
+<a id="persistence-type-sha256-e2955a6aa87f82477240b8c9282912a4b01659f6e21662bdbcaad4ce9b697eac"></a>
+
+### `"patent/plantask-recovery"`
+
+SHA-256: `e2955a6aa87f82477240b8c9282912a4b01659f6e21662bdbcaad4ce9b697eac`
+
+`"patent/plantask-recovery"`
 
 <a id="persistence-type-sha256-1c55afb7b8951923314f70a6ce170dfbe7192c2057c41598e6036a2a5ef740ef"></a>
 
@@ -4006,6 +4055,14 @@ SHA-256: `6f9e00383836275e46c0a9915767f9bb561be5fc30aae490174908a93e99a912`
 SHA-256: `735990c04a9b2bcafd1d296f8ec725648842b46fbdfda6960295bccf27514d14`
 
 `"spec_check"`
+
+<a id="persistence-type-sha256-c1e1622166f57c10c79f9f47b5f300a3b2f42e4fd198ebb4a2290f223c0cf4ac"></a>
+
+### `"started"`
+
+SHA-256: `c1e1622166f57c10c79f9f47b5f300a3b2f42e4fd198ebb4a2290f223c0cf4ac`
+
+`"started"`
 
 <a id="persistence-type-sha256-c219efbdfd53b836786202ab4532913d555798f0a8615a4e9629736e3799fb70"></a>
 
@@ -6646,7 +6703,7 @@ SHA-256: `b06f51954320d247853fa68296e3cc8cf6edc4e70d6a911f8885f5c67ae64532`
 |---|---|---|
 | `teamId` | 必需 | `string` |
 
-<a id="persistence-type-sha256-09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf"></a>
+<a id="persistence-type-sha256-06637b1d2ebe9302a7fc6ebd452374eb16078755ca389617714385e6012d5dc3"></a>
 
 <a id="persistence-type-packagespatentpatent-workflowsrctypestspatentworkflowrunevent"></a>
 
@@ -6654,7 +6711,7 @@ SHA-256: `b06f51954320d247853fa68296e3cc8cf6edc4e70d6a911f8885f5c67ae64532`
 
 ### `PatentWorkflowRunEvent`
 
-SHA-256: `09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf`
+SHA-256: `06637b1d2ebe9302a7fc6ebd452374eb16078755ca389617714385e6012d5dc3`
 
 来源：[`packages/patent/patent-workflow/src/types.ts`](../packages/patent/patent-workflow/src/types.ts)
 
@@ -6666,9 +6723,10 @@ SHA-256: `09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf`
 | `evidenceLedger` | 可选 | [`WorkflowEvidenceLedger`](#persistence-type-sha256-477ba18223a8de055a2dc9e7d6017c84361b7b85f40532ce2d95df205d269445) |
 | `interrupted` | 可选 | [`WorkflowInterrupt`](#persistence-type-sha256-89d84109019586a2c7cc4c04dea68041f9bc22c21fce3853e1d7392d3cde938a) |
 | `manifestId` | 必需 | `string` |
+| `outcomeUnknown` | 可选 | [`{ message, operationId, stageId }`](#persistence-type-sha256-dc07214386c03c249f7ed9b119816f67ec16b255a6eb4acbc840a7ad6eeecb3b) |
 | `persistWarning` | 可选 | `string` |
 | `planId` | 可选 | `string` |
-| `recovery` | 可选 | [`WorkflowRunRecovery`](#persistence-type-sha256-d241ece19d940531ed4491e7a373244e615e355ad8b0f415c8cf38073eeb81e4) |
+| `recovery` | 可选 | [`WorkflowRunRecovery`](#persistence-type-sha256-d01b20cab9fe15af49a9e0e13dbbb6b555fb12b13e81c8014490b7e048045b51) |
 | `revisions` | 可选 | [`RevisionRecord[]`](#persistence-type-sha256-a683c8eeaf41bda2cb461c716081565a5129d9722fdaf46988feffe08d31f3f6) |
 | `revisionsTruncated` | 可选 | `boolean` |
 | `runId` | 可选 | `string` |
@@ -6868,6 +6926,37 @@ SHA-256: `fd0d91a1f9dd2efb8959bdf5e07f8f0a98b1cdfa38ce8d4732ebde0b44c3abd4`
 SHA-256: `524135ad11967d92a9bee55b8604b3d7b43de8f0218702f454d8fd75b3ba2814`
 
 [`PlanTask`](#persistence-type-sha256-f59c1e33324953110f56de223edff931ff9e653776014a2eeb31755c7b54d1a6) 的数组。
+
+<a id="persistence-type-sha256-cb9024d5d6f29233732180fb4be80a0f36e3e8870dcaa3c7ec9af24a6db82de5"></a>
+
+<a id="persistence-type-packagespatentpatent-workflowsrcplantask-recoverytsplantaskrecoveryrecord"></a>
+
+<a id="persistence-type-plantaskrecoveryrecord"></a>
+
+### `PlantaskRecoveryRecord`
+
+SHA-256: `cb9024d5d6f29233732180fb4be80a0f36e3e8870dcaa3c7ec9af24a6db82de5`
+
+来源：[`packages/patent/patent-workflow/src/plantask-recovery.ts`](../packages/patent/patent-workflow/src/plantask-recovery.ts)
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `approvalOutcome` | 可选 | [`ApprovalOutcome`](#persistence-type-sha256-930c1cd289def119d443e19dd90008916bf035f0a4d23e07241e7f050f2b89b7) |
+| `checkpointId` | 必需 | `string` |
+| `feedback` | 可选 | `string` |
+| `generation` | 必需 | `number` |
+| `matterId` | 必需 | `string` |
+| `matterKey` | 必需 | `string` |
+| `maxRounds` | 必需 | `number` |
+| `operation` | 可选 | [`{ inputDigest, kind, operationId, outcome?, … }`](#persistence-type-sha256-a5a1cc5190b05df5427f51cc018aeeb4a157444b60b7ae5ea30b20615b7adc59) |
+| `plantaskRunId` | 必需 | `string` |
+| `rounds` | 必需 | `number` |
+| `schemaVersion` | 必需 | `2` |
+| `sessionId` | 必需 | `string` |
+| `state` | 必需 | [`PlanTaskState`](#persistence-type-sha256-c565de97ddd2fbe66da28c566d7daba0b95bba42f23bd0c5be3fa93090f64f8c) |
+| `tasks` | 必需 | [`PlanTask[]`](#persistence-type-sha256-524135ad11967d92a9bee55b8604b3d7b43de8f0218702f454d8fd75b3ba2814) |
+| `toRun` | 必需 | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `workspaceId` | 必需 | `string` |
 
 <a id="persistence-type-sha256-c3d334fed2811d7264ea32af2d527b3e48acc7e99cac9eb63f2a829d4e0b256e"></a>
 
@@ -8114,7 +8203,7 @@ SHA-256: `1a986cca03a2af8f9330dfbc48659c26012a560a1ed40f80e4ad4671db97027b`
 | `claims` | 可选 | `string` |
 | `input` | 可选 | `string` |
 
-<a id="persistence-type-sha256-d241ece19d940531ed4491e7a373244e615e355ad8b0f415c8cf38073eeb81e4"></a>
+<a id="persistence-type-sha256-d01b20cab9fe15af49a9e0e13dbbb6b555fb12b13e81c8014490b7e048045b51"></a>
 
 <a id="persistence-type-packagespatentpatent-coresrcworkflowtypestsworkflowrunrecovery"></a>
 
@@ -8122,7 +8211,7 @@ SHA-256: `1a986cca03a2af8f9330dfbc48659c26012a560a1ed40f80e4ad4671db97027b`
 
 ### `WorkflowRunRecovery`
 
-SHA-256: `d241ece19d940531ed4491e7a373244e615e355ad8b0f415c8cf38073eeb81e4`
+SHA-256: `d01b20cab9fe15af49a9e0e13dbbb6b555fb12b13e81c8014490b7e048045b51`
 
 来源：[`packages/patent/patent-core/src/workflow/types.ts`](../packages/patent/patent-core/src/workflow/types.ts)
 
@@ -8130,6 +8219,7 @@ SHA-256: `d241ece19d940531ed4491e7a373244e615e355ad8b0f415c8cf38073eeb81e4`
 |---|---|---|
 | `materials` | 可选 | [`WorkflowMaterialSummary`](#persistence-type-sha256-1a986cca03a2af8f9330dfbc48659c26012a560a1ed40f80e4ad4671db97027b) |
 | `nextStageIndex` | 必需 | `number` |
+| `operationRunId` | 可选 | `string` |
 | `pendingRevisions` | 必需 | [`RevisionRecord[]`](#persistence-type-sha256-a683c8eeaf41bda2cb461c716081565a5129d9722fdaf46988feffe08d31f3f6) |
 | `rewindCounts` | 必需 | [`{}`](#persistence-type-sha256-51418d209d3ad7c6f8a841c0927ca89d93d3780afbcc83500045bcdaf5d25b7e) |
 | `state` | 必需 | [`PipelineState`](#persistence-type-sha256-0aa62ab51b36c0e64b134bd03ba8725d758744180a1a447da49beaad194f219f) |
@@ -8470,6 +8560,17 @@ SHA-256: `50cf02d875f8a1f1411f4a6fbcffab9120ccef5f74a47331fbf29480e5f68f48`
 - `"fork"`
 - `"fresh"`
 
+<a id="persistence-type-sha256-53aba7f4dd3eaad1529db137c2c79e738d9d4eb58f7e786fea505f0dc6b31d87"></a>
+
+### `union (2 variants)`
+
+SHA-256: `53aba7f4dd3eaad1529db137c2c79e738d9d4eb58f7e786fea505f0dc6b31d87`
+
+以下类型之一：
+
+- `"approval-request"`
+- `"manual-decision"`
+
 <a id="persistence-type-sha256-824a4aad44a54e245c67196817d67946734a2dc0eee0b0b6834a5b2a6ef352ce"></a>
 
 ### `union (2 variants)`
@@ -8610,6 +8711,19 @@ SHA-256: `cbf849f745d2f3451698dcefc20ae62f9b596a1842657c3c5d5247a4c7bd0a5c`
 - `"cleared"`
 - `"unassessed"`
 - `"uncleared"`
+
+<a id="persistence-type-sha256-69b756fbf59cd89c27045c98244ad413772c39db4730302f14452ccbe554f2c2"></a>
+
+### `union (4 variants)`
+
+SHA-256: `69b756fbf59cd89c27045c98244ad413772c39db4730302f14452ccbe554f2c2`
+
+以下类型之一：
+
+- `"completed"`
+- `"failed"`
+- `"outcome-unknown"`
+- `"started"`
 
 <a id="persistence-type-sha256-93d17ec35aa41dec5a21d3241739827d36e03ab13bcfea78cafbb6745db830ca"></a>
 
@@ -9566,6 +9680,20 @@ SHA-256: `17d1afb770d9941936130996da00dc86782cfef731d8d6526162c301256a4ac3`
 | 属性 | 存在性 | 类型 |
 |---|---|---|
 | `inherited` | 可选 | `true` |
+
+<a id="persistence-type-sha256-a5a1cc5190b05df5427f51cc018aeeb4a157444b60b7ae5ea30b20615b7adc59"></a>
+
+### `{ inputDigest, kind, operationId, outcome?, … }`
+
+SHA-256: `a5a1cc5190b05df5427f51cc018aeeb4a157444b60b7ae5ea30b20615b7adc59`
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `inputDigest` | 必需 | `string` |
+| `kind` | 必需 | [`union (2 variants)`](#persistence-type-sha256-53aba7f4dd3eaad1529db137c2c79e738d9d4eb58f7e786fea505f0dc6b31d87) |
+| `operationId` | 必需 | `string` |
+| `outcome` | 可选 | [`ApprovalOutcome`](#persistence-type-sha256-930c1cd289def119d443e19dd90008916bf035f0a4d23e07241e7f050f2b89b7) |
+| `status` | 必需 | [`union (4 variants)`](#persistence-type-sha256-69b756fbf59cd89c27045c98244ad413772c39db4730302f14452ccbe554f2c2) |
 
 <a id="persistence-type-sha256-d26c1a56ec6fd6c1edbbe0d704b39fdbd48acf7ba003418e730765fa3a78dbdd"></a>
 
@@ -11547,6 +11675,20 @@ SHA-256: `b1ebd5cda47d90d980bb05bffc3f970c51537b9aff15b3bc3d639811727741b1`
 | `teamId` | 必需 | `string` |
 | `version` | 必需 | `2` |
 
+<a id="persistence-type-sha256-dc07214386c03c249f7ed9b119816f67ec16b255a6eb4acbc840a7ad6eeecb3b"></a>
+
+### `{ message, operationId, stageId }`
+
+SHA-256: `dc07214386c03c249f7ed9b119816f67ec16b255a6eb4acbc840a7ad6eeecb3b`
+
+来源：[`packages/patent/patent-core/src/workflow/types.ts`](../packages/patent/patent-core/src/workflow/types.ts)
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `message` | 必需 | `string` |
+| `operationId` | 必需 | `string` |
+| `stageId` | 必需 | `string` |
+
 <a id="persistence-type-sha256-c460ea99c4124f01e9893c8febbcbd783cadb2d5b11f073ddcd8a9d7e5bf545d"></a>
 
 ### `{ message, step, turn }`
@@ -12677,17 +12819,33 @@ SHA-256: `21031fbcbdff405ad47179a7acc9fb7bcf70e838ee106d70f7aa26604fb61ce5`
 | `time` | 必需 | `number` |
 | `type` | 必需 | `"patent/plantask"` |
 
-<a id="persistence-type-sha256-9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71"></a>
+<a id="persistence-type-sha256-1b2f06ca93f70c7dfe8aa2f55f9bd366eeeeae1acd1145b064839f43b44eac98"></a>
+
+<a id="persistence-type-eventpatentplantask-recovery"></a>
+
+### `{ type: "patent/plantask-recovery" }`
+
+SHA-256: `1b2f06ca93f70c7dfe8aa2f55f9bd366eeeeae1acd1145b064839f43b44eac98`
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `data` | 必需 | [`PlantaskRecoveryRecord`](#persistence-type-sha256-cb9024d5d6f29233732180fb4be80a0f36e3e8870dcaa3c7ec9af24a6db82de5) |
+| `ignorable` | 可选 | `true` |
+| `seq` | 必需 | `number` |
+| `time` | 必需 | `number` |
+| `type` | 必需 | `"patent/plantask-recovery"` |
+
+<a id="persistence-type-sha256-8d82c4e6a9a67fc6ff0197b12a81997c192d740a891220c4c815cfa83fe2f674"></a>
 
 <a id="persistence-type-eventpatentworkflow-run"></a>
 
 ### `{ type: "patent/workflow-run" }`
 
-SHA-256: `9cfb1c32327ff10268db2c4a3ebdf32999117b308678f53c022a43583c833b71`
+SHA-256: `8d82c4e6a9a67fc6ff0197b12a81997c192d740a891220c4c815cfa83fe2f674`
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
-| `data` | 必需 | [`PatentWorkflowRunEvent`](#persistence-type-sha256-09c52eb1c2f423f5078e161542f52162e07bd24e378f7a947f6183d5a492bdbf) |
+| `data` | 必需 | [`PatentWorkflowRunEvent`](#persistence-type-sha256-06637b1d2ebe9302a7fc6ebd452374eb16078755ca389617714385e6012d5dc3) |
 | `ignorable` | 可选 | `true` |
 | `seq` | 必需 | `number` |
 | `time` | 必需 | `number` |

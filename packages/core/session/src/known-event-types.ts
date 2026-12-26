@@ -67,6 +67,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'patent/model-call',
   'patent/plan-compiled',
   'patent/plantask',
+  'patent/plantask-recovery',
   'patent/workflow-run',
   'permission/preset',
   'plan/mode',

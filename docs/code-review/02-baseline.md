@@ -65,7 +65,7 @@ Day 1 初始未执行：`pnpm run typecheck`、`pnpm run lint`、`pnpm run test`
 | `apps/plugin-market-generator/tests/git.spec.ts` | 1 | Git/网络环境（假设） | 断言期望的 git 输出与实际不同 |
 | `packages/boot/hmr/tests/watch-config.spec.ts` | 1 | watch 竞态或 fork 分歧（假设，待复核） | 失败信息为 `refresh observed []` |
 | `packages/experimental/client-ui-forge/tests/controller.host.spec.ts` | 1 | Git 错误消息本地化 | 中文“致命错误”与英文正则不符 |
-| `packages/experimental/client-ui-forge/tests/worktree.host.spec.ts` | 2 | Git 错误消息本地化 | 同上 |
+| client-ui-forge 旧工作树 host 用例（文件已移除） | 2 | Git 错误消息本地化 | 同上 |
 | `packages/experimental/liveshare/tests/host-relay-checks.spec.ts` | 1 | 网络环境（假设） | `.test` 域名无应答 |
 | `packages/experimental/worktree/tests/checkout-safety.spec.ts` | 1 | Git 配置/本地化 | 错误消息与断言不符 |
 | `packages/experimental/worktree/tests/removal.spec.ts` | 2 | Git 错误消息本地化 | 中文错误消息与英文断言不符 |

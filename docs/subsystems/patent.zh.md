@@ -1033,12 +1033,14 @@ appendPlanCompiledEvent( agent: PatentAgent | undefined, selection: PlanSelectio
 
 /**
  * Drive a plantask plan through planning → awaiting_approval → executing.
+ * A versioned `patent/plantask-recovery` event is the authority; a storage
+ * domain indexes the latest record by normalized workspace and matter.
  * The awaiting_approval gate resolves through ctx.get('approval'); without an
  * approval service the plan fails closed (replanning with a feedback) rather
  * than auto-approving. Set options.autoApprove to false to leave the plan
  * pending for an out-of-band approve/reject.
- * @param agent - the agent whose session records the patent/plantask events.
- * @param caseId - case identity keying the tracked pending plantask.
+ * @param agent - the owner whose Session records the durable recovery event.
+ * @param caseId - matter identity within the owner's workspace.
  * @param planSteps - the ordered plan steps to sync into tasks (non-empty).
  * @param options - autoApprove and approvalReason.
  * @returns the final plantask state plus tasks and the approval outcome.
@@ -1046,25 +1048,24 @@ appendPlanCompiledEvent( agent: PatentAgent | undefined, selection: PlanSelectio
 async runPlantask( agent: PatentAgent, caseId: string, planSteps: string[], options?: PlantaskRunOptions, ): Promise<PlantaskRunResult>
 
 /**
- * Decision entry: approve a pending plantask (resume to executing).
- * Single-session single-case semantics: one pending plantask per caseId;
- * concurrent runs of the same caseId are rejected by runPlantask. The parked
- * plan lives in this service instance, so a restart loses it and this call
- * then reports the ordinary "no pending plantask" failure.
- * @param caseId - the case keying the parked plantask.
+ * Decide a durable plantask owned by the supplied Session. Only the owner
+ * Session that recorded the recovery event may approve it.
+ * @param agent - the owner Session's agent.
+ * @param caseId - matter identity recorded in the recovery event.
+ * @param decision - expected generation and optional canonical workspace identity.
  * @returns the final plantask state, tasks, and approval outcome.
  */
-approve(caseId: string): PlantaskRunResult
+async approve(agent: PatentAgent, caseId: string, decision: PlantaskApprovalDecision): Promise<PlantaskRunResult>
 
 /**
- * Decision entry: reject a pending plantask and roll back to replanning.
- * Like {@link approve}, the parked plan is process-local: a restart loses it
- * and this call reports "no pending plantask".
- * @param caseId - the case keying the parked plantask.
- * @param feedback - optional rejection feedback driving the replanning transition.
+ * Reject a durable plantask owned by the supplied Session and roll back to
+ * replanning unless the recorded round cap is already exhausted.
+ * @param agent - the owner Session's agent.
+ * @param caseId - matter identity recorded in the recovery event.
+ * @param decision - expected generation, optional workspace identity, and rejection feedback.
  * @returns the final plantask state, tasks, and approval outcome.
  */
-reject(caseId: string, feedback?: string): PlantaskRunResult
+async reject(agent: PatentAgent, caseId: string, decision: PlantaskRejectionDecision): Promise<PlantaskRunResult>
 ```
 
 Source: [`packages/patent/patent-workflow/src/index.ts`](../../packages/patent/patent-workflow/src/index.ts)

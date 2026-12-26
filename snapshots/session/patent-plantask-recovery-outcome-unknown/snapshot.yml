@@ -1,0 +1,11 @@
+version: 1
+scenario: patent-plantask-recovery-outcome-unknown
+profile: headless
+composition: patent-plantask-recovery
+recording: authored
+header:
+  class: patent-plantask-recovery
+replay:
+  override: true
+environment:
+  DSH_SNAPSHOT_PLANTASK_SCENARIO: outcome-unknown

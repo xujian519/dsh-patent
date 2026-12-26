@@ -153,7 +153,7 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 <a id="graph-engine"></a>
 ## Graph 引擎
 
-`GraphBuilder`/`CompiledGraph` 运行 Pregel 风格超步（BSP）引擎：节点读取深拷贝 state 快照并返回增量片段，按 `Reducer`（last-write-wins/append/union/merge-map/fail-on-conflict）确定性合并。`NodePolicy` 提供重试、超时与副作用处理；`GraphInterruptError` 暂停以等待审批门；handler 通过 `_error`/`_retryable` 报告的预期失败会在图节点边界转换为 `<node>__degradation` 标记，进入运行的 `degraded` 汇总并由工具层判定为未完成，内部诊断键不进入图状态；`runGraphWithCheckpoints`/`grantApproval` 经调用方提供的 `CheckpointStore` 持久化每超步检查点并续跑；文件版 `JsonFileCheckpointStore` 位于 `@deepseek-ai/dsh-patent-core-host`。`buildNoveltyGraph`/`buildInventivenessGraph`/`buildEnablementGraph` 组装三性子图（新颖性/创造性/充分公开），含确定性节点、LLM 节点与 checker `rule_gate` 收口；新颖性子图的 `numeric_range` 节点在 LLM 轨旁并行运行数值范围确定性轨；`buildCitationCheckGraph` 为确定性纯函数图，校验结论文本中的每个引用（专利号或 D<id>/对比文件N 标识）均出现在 `prior_art` 状态中；`manifestToGraph` 将 `WorkflowManifest` 桥接为图。
+`GraphBuilder`/`CompiledGraph` 运行 Pregel 风格超步（BSP）引擎：节点读取深拷贝 state 快照并返回增量片段，按 `Reducer`（last-write-wins/append/union/merge-map/fail-on-conflict）确定性合并。`NodePolicy` 提供重试、超时与副作用处理；`GraphInterruptError` 暂停以等待审批门；handler 通过 `_error`/`_retryable` 报告的预期失败会在图节点边界转换为 `<node>__degradation` 标记，进入运行的 `degraded` 汇总并由工具层判定为未完成，内部诊断键不进入图状态；`runGraphWithCheckpoints`/`grantApproval` 经调用方提供的 `CheckpointStore` 持久化 `schemaVersion: 2` 检查点并续跑；文件版 `JsonFileCheckpointStore` 位于 `@deepseek-ai/dsh-patent-core-host`，旧无版本文件只读兼容，新写入进入 `v2/`。`buildNoveltyGraph`/`buildInventivenessGraph`/`buildEnablementGraph` 组装三性子图（新颖性/创造性/充分公开），含确定性节点、LLM 节点与 checker `rule_gate` 收口；新颖性子图的 `numeric_range` 节点在 LLM 轨旁并行运行数值范围确定性轨；`buildCitationCheckGraph` 为确定性纯函数图，校验结论文本中的每个引用（专利号或 D<id>/对比文件N 标识）均出现在 `prior_art` 状态中；`manifestToGraph` 将 `WorkflowManifest` 桥接为图。
 
 <a id="rule-protocol--ipc"></a>
 ## 规则协议 + IPC
@@ -209,7 +209,7 @@ Independent; the draft schema is submitted per call inside tool arguments and ne
 - **证据规则加载位于宿主包** — `@deepseek-ai/dsh-patent-core-host` 的 `loadEvidenceRulesEngine(ruleDirs?)` 接受显式目录，未传时返回默认权重引擎；真实规则包由 `dsh-patent-rule`（P4.1）解析。
 - **IPC 审查标准查表位于宿主包** — `ipc-standards.yaml` 随包发布在 `patent-core-host/assets/`，经 `import.meta.url` 从源码与构建后 lib 均可解析。
 - **检查点文件存储位于宿主包** — `@deepseek-ai/dsh-patent-core-host` 的 `JsonFileCheckpointStore` 经共享的 `JsonFileStore` 持久化每超步检查点；记录 id 接受 Unicode 字母与数字（中文案号与运行名），仍拒绝路径分隔符、点开头与 `..`。`ctx.storage` 接缝随工作流集成（P3.1）落地。
-- **持久化记录只校验、不带版本号** — 宿主包的 `JsonFileCheckpointStore` 对字段不符合 `GraphCheckpoint` 的记录（含 `id` 与文件名不一致）抛带文件路径的 `StoredRecordError`，`list`/`loadLatest` 遇损坏文件直接失败而不是跳过。格式没有版本字段，不兼容的旧形状按非法记录拒绝，不做迁移。
+- **检查点版本严格校验** — 宿主包的 `JsonFileCheckpointStore` 只接受顶层旧命名空间的无版本文件与 `v2/` 下的 `schemaVersion: 2` 文件；未知版本、未知字段、损坏 JSON 与 `id`/文件名不一致均抛 `StoredRecordError`。旧文件被读后，新写入生成版本化后继，旧文件保持不变。
 - **图引擎为纯计算** — 超步引擎与各域子图在进程内运行、无 `ctx`；LLM 与检索能力经注入的 `StageProvider` 提供。
 - **单一性是相似度指标** — 评分与评级来自对清洗后权利要求文本的加权词法相似度；本模块不给出法律结论，`fair` 或 `poor` 表示该组权利要求需要代理师复核，而不是直接判定为不满足单一性。
 - **程序文书解析是词法判定** — 理由表沿用上游的宽词（清楚、支持），命中只表示文书写到了该条款，不表示该理由已被实质论证；相关性与逐篇权项取自文献号周围的文本，不是审查员的权威对应。

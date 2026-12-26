@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   APPROVAL_GRANTED_KEY,
+  GRAPH_CHECKPOINT_SCHEMA_VERSION,
   InMemoryCheckpointStore,
   grantApproval,
   runGraphWithCheckpoints,
@@ -16,6 +17,7 @@ const node = (key: string, value: unknown) => async (): Promise<GraphState> => (
 it('InMemoryCheckpointStore: save/load/loadLatest/list', async () => {
   const store = new InMemoryCheckpointStore()
   const cp1: GraphCheckpoint = {
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
     id: 'g-0',
     graphId: 'g',
     stepIndex: 0,
@@ -24,6 +26,7 @@ it('InMemoryCheckpointStore: save/load/loadLatest/list', async () => {
     createdAt: 1,
   }
   const cp2: GraphCheckpoint = {
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
     id: 'g-1',
     graphId: 'g',
     stepIndex: 1,
@@ -79,6 +82,7 @@ it('runGraphWithCheckpoints: 拒绝跨图恢复', async () => {
   const graph = new GraphBuilder().addNode('a', node('a', 1)).compile('a')
   const store = new InMemoryCheckpointStore()
   await store.save({
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
     id: 'other-0',
     graphId: 'other',
     stepIndex: 0,
@@ -95,6 +99,7 @@ it('runGraphWithCheckpoints: 同一图的第二次运行不覆盖既有检查点
   const graph = new GraphBuilder().addNode('a', node('a', 1)).compile('a')
   const store = new InMemoryCheckpointStore()
   await store.save({
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
     id: 'g-0',
     graphId: 'g',
     stepIndex: 0,
@@ -241,7 +246,7 @@ it('runGraphWithCheckpoints: 完成路径亦保存最终态检查点', async () 
 
 it('InMemoryCheckpointStore.loadLatest 返回克隆：外部修改不污染存储', async () => {
   const store = new InMemoryCheckpointStore()
-  await store.save({ id: 'c1', graphId: 'g', stepIndex: 1, state: { a: 1 }, activeNodes: ['x'], createdAt: 1 })
+  await store.save({ schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'c1', graphId: 'g', stepIndex: 1, state: { a: 1 }, activeNodes: ['x'], createdAt: 1 })
   const latest = await store.loadLatest('g')
   expect(latest).toBeDefined()
   if (latest !== undefined) {

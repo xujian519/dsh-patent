@@ -176,7 +176,7 @@
 
 ### F-PAT-003 原子写四份手写实现，未复用仓库共享 `atomic-write` 包
 
-- 位置：`packages/patent/patent-core/src/persist-utils.ts:103`、`packages/patent/patent-document/src/document/renderPatentDocument.ts:114`、`packages/patent/patent-tools/src/tool/internal/workflow-helpers.ts:122`、`packages/patent/patent-teams/src/team-lock.ts:223`
+- 位置：`packages/patent/patent-core-host/src/persist-utils.ts:103`、`packages/patent/patent-document/src/document/renderPatentDocument.ts:114`、`packages/patent/patent-tools/src/tool/internal/workflow-helpers.ts:122`、`packages/patent/patent-teams/src/team-lock.ts:223`
 - 维度：A、B
 - 严重度：High
 - 可能性：高

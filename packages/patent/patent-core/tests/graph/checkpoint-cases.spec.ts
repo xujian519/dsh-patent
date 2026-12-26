@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { InMemoryCheckpointStore, registerBuiltinAtoms, runGraphWithCheckpoints, type GraphCheckpoint } from '@deepseek-ai/dsh-patent-core'
+import { GRAPH_CHECKPOINT_SCHEMA_VERSION, InMemoryCheckpointStore, registerBuiltinAtoms, runGraphWithCheckpoints, type GraphCheckpoint } from '@deepseek-ai/dsh-patent-core'
 import type { GraphRunResult, GraphState, RunOptions } from '../../src/graph/types.ts'
 
 registerBuiltinAtoms()
@@ -7,7 +7,7 @@ registerBuiltinAtoms()
 it('InMemoryCheckpointStore：同 stepIndex 按 createdAt 排序 + loadLatest 空', async () => {
   const store = new InMemoryCheckpointStore()
   const mk = (id: string, stepIndex: number, createdAt: number): GraphCheckpoint =>
-    ({ id, graphId: 'g', stepIndex, state: {}, activeNodes: [], createdAt })
+    ({ schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id, graphId: 'g', stepIndex, state: {}, activeNodes: [], createdAt })
   await store.save(mk('c1', 1, 10))
   await store.save(mk('c2', 1, 20))
   await store.save(mk('c3', 2, 5))

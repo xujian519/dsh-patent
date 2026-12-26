@@ -1,5 +1,5 @@
 ---
-description: "Service Definition for the patent execution pipeline (`ctx.patentWorkflow`): the declarative workflow executor, the flexible-plan layer, the plantask human-in-the-loop state machine, and the case-docket issue schema, ported from Sati. The package appends durable `patent/plantask`, `patent/workflow-run`, `patent/evidence-ledger`, `patent/legal-gaps`, `patent/filing-review`, and `patent/model-call` events to the calling agent's session log and resolves plantask approval through the optional `ctx.approval` seam."
+description: "Service Definition for the patent execution pipeline (`ctx.patentWorkflow`): the declarative workflow executor, the flexible-plan layer, the plantask human-in-the-loop state machine, and the case-docket issue schema, ported from Sati. The package appends durable `patent/plantask`, `patent/plantask-recovery`, `patent/workflow-run`, `patent/evidence-ledger`, `patent/legal-gaps`, `patent/filing-review`, and `patent/model-call` events to the calling agent's session log and resolves plantask approval through the optional `ctx.approval` seam."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Service Definition for the patent execution pipeline (`ctx.patentWorkflow`): the declarative workflow executor, the flexible-plan layer, the plantask human-in-the-loop state machine, and the case-docket issue schema, ported from Sati. The package appends durable `patent/plantask`, `patent/workflow-run`, `patent/evidence-ledger`, `patent/legal-gaps`, `patent/filing-review`, and `patent/model-call` events to the calling agent's session log and resolves plantask approval through the optional `ctx.approval` seam.
+Service Definition for the patent execution pipeline (`ctx.patentWorkflow`): the declarative workflow executor, the flexible-plan layer, the plantask human-in-the-loop state machine, and the case-docket issue schema, ported from Sati. The package appends durable `patent/plantask`, `patent/plantask-recovery`, `patent/workflow-run`, `patent/evidence-ledger`, `patent/legal-gaps`, `patent/filing-review`, and `patent/model-call` events to the calling agent's session log and resolves plantask approval through the optional `ctx.approval` seam.
 
 ## Table of Contents
 
@@ -44,11 +44,11 @@ The manifests declare 44 distinct atoms. `registerBuiltinAtoms()` — called by 
 
 ### runPlantask(agent, caseId, planSteps, options?)
 
-Drives a plantask plan through planning → awaiting_approval → executing. The awaiting_approval gate resolves through `ctx.get('approval')`; without an approval service the plan fails closed (replanning) rather than auto-approving. `options.autoApprove: false` parks the plan at awaiting_approval for an out-of-band decision. An empty plan-step list is rejected before the approval request, so a case never parks without tasks.
+Drives a plantask plan through planning → awaiting_approval → executing. The awaiting_approval gate resolves through `ctx.get('approval')`; without an approval service the plan fails closed (replanning) rather than auto-approving. `options.autoApprove: false` parks the plan at awaiting_approval for an out-of-band decision. An empty plan-step list is rejected before the approval request, so a case never parks without tasks. A parked plan writes a non-ignorable, schema-versioned `patent/plantask-recovery` event to the owner Session and indexes it in the `patent_workflow_recovery` storage domain by normalized workspace and matter. A host with a stable workspace identity can pass `options.workspaceId`; omission derives the identity from the Session cwd. Later decisions find the stored identity from the owner Session log. `patent/plantask` remains an observational compatibility event and is not recovery authority. The operation requires `ctx.storageDomain`; a Session durability failure rejects before the index is updated.
 
-### approve(caseId) / reject(caseId, feedback?)
+### approve(agent, caseId, decision) / reject(agent, caseId, decision)
 
-Decision entries for a plantask parked at awaiting_approval: `approve` resumes to executing, `reject` rolls back to replanning with feedback. They key on `caseId` and throw when no pending plantask matches.
+Async decision entries for a plantask parked at awaiting_approval: `approve` resumes to executing and `reject` rolls back to replanning with optional `decision.feedback` unless the persisted round cap is exhausted. `decision.expectedGeneration` must equal the reviewed pending generation, and an optional `decision.workspaceId` selects the canonical workspace when one owner Session records the same caseId in multiple workspaces. Without that selector, an ambiguous case fails with `PLANTASK_RECOVERY_CONFLICT`. They require the owner Session and throw `PlantaskRecoveryError` when no pending plan exists, the caller is another Session, the reviewed generation is stale, or the log and rebuildable index disagree. Both append a complete recovery snapshot, flush the owner Session, then update the index; a stale or missing index is rebuilt from the Session log.
 
 ### loggedPatentModel(port, agent, context)
 
@@ -64,6 +64,8 @@ A manifest run with a `caseId` collects named intermediate products under `<case
 `putCadResource`, `readCadResource`, and `listCadResources` maintain a separate versioned CAD JSON catalog under `<caseDir>/cad-resources/scopes/<scope-digest>/`; the seven names cover source bundles, component registries, binding tables, mapping resolutions, state manifests, admission waivers, and source impact reports. `case` and `project` scopes have separate directories; refs contain the resource name and full SHA-256, reads verify the complete UTF-8 bytes, and writes leave `artifacts/index.json`, its allowlist, and run metadata untouched. The API version advances to 9 for these additive exports.
 
 `runWorkflow` accepts the read-only `options.onStageOutput(stageId, state)` callback after a stage output merges into shared state. A callback error is captured in the result's `warnings` and does not change stage success or completion. On a resume, stages skipped before the recovery point are backfilled from the recorded `stages[].output` and marked `recoveredFromRun`; structured keys that cannot be reconstructed from the main output remain partial. A run without a `caseId` writes no artifacts.
+
+When the service has `ctx.storageDomain`, `runWorkflow` also records every non-approval-gate stage attempt in the `patent_workflow_operations` domain before the adapter runs. A new journaled run without a caller `runId` receives a fresh internal operation run identity; a resumption inherits `recovery.operationRunId`, so separate runs of the same manifest cannot replay each other's receipts. Before replaying a completed receipt or retrying an unknown attempt, the executor verifies the planned action and input digest and refuses different stage inputs. Each receipt carries a stable operation id, input digest, and planned action; completion stores the output and top-level state changes so recovery can replay without another external call. A started or failed record without a completion, a completed record without state changes, or a receipt write failure makes the run stop as incomplete with `outcomeUnknown` and the stage/operation ids without retrying the adapter automatically. Parallel stages execute against isolated clones of the shared state and merge only their changed top-level keys in manifest order, so each receipt contains its own changes. A resumed run stops at an unknown operation unless the caller passes its base id in `retryUnknownOperations` after verifying the external effect. `callLLM`, `search`, `PatentModelRequest`, and the optional fifth executor argument receive the stable base operation id as their idempotency key where the adapter supports one; each concrete attempt remains recorded under its suffixed operation id. Direct library `runWorkflow` uses the same behavior only when `options.operationJournal` is supplied.
 
 A completed `oa_response` run writes the round's claims back as `oa_previous_claims` and its claim strategy as `oa_previous_claim_strategy`, so the next response round can reference them by digest. The closeout prefers `claims_draft` and falls back to `claims` (the claims under review when the response chain has no separate claims stage); the strategy falls back from `claim_strategy` to `claim_strategy_report` to an injected `previous_claim_strategy`. A caller whose response amends the claims should pass the amended claims as `claims`, because the response body carries no structured claims output to copy. A run that paused at an approval gate writes neither.
 
@@ -89,13 +91,15 @@ Sati's `approval_pending` event plus `approvalDecide` command maps to the `appro
 | --- | --- | --- |
 | `maxRounds` | `3` | Planning rounds one case may spend on replanning. At the cap, rejection feedback can no longer drive `replanning`: the plan goes to `finished` and the result carries `roundCapExhausted: true`. `0` allows no replanning at all. |
 | `planCompilation` | `'off'` | `off` runs the base manifest; `shadow` compiles and records a plan without applying it; `enforce` runs the compiled manifest. |
+| `recoveryDir` | `<DSH_HOME>/patent-workflow` | Directory for per-matter cross-process writer locks used around recovery log and index updates. |
 
-Rounds count per `caseId`, and the registration clears once a plan is approved into `executing` or reaches `finished` at the cap, so a case can be planned again from scratch. The counter lives in the service and is not persisted, so a process restart starts the count over.
+Rounds count per normalized workspace and matter. The count is part of the versioned recovery event, survives service and process restarts, and clears to zero once the plan enters `executing` or reaches `finished` at the cap. A new Session in the same workspace sees the same active plan and cannot overwrite it or decide it.
 
 | Method | Key | Default | Meaning |
 | --- | --- | --- | --- |
 | `runPlantask` | `autoApprove` | `true` | When false, leave the plan pending for out-of-band `approve`/`reject`. |
 | `runPlantask` | `approvalReason` | (none) | Human-readable reason given to the approval answerer. |
+| `runPlantask` | `workspaceId` | Session cwd | Canonical host workspace identity when the deployment owns a stable id beyond the cwd. |
 
 ## Plan compilation
 
@@ -113,12 +117,14 @@ Independent for the service; an enforced plan changes the draft prompt's upstrea
 
 ## Known Limitations and Deferred Work
 
-- **Storage optional via `ctx.get('storage')`** — file products (workflow-run and flexible-plan stores) use the caller-provided `JsonFileStore` backends; the service does not wire the storage-domain seam, so ctx.storage integration is deferred.
+- **Storage requirements differ by path** — workflow-run and flexible-plan file products still use caller-provided stores; plantask recovery requires `ctx.storageDomain` as a rebuildable index whose authority remains the Session log, and service-run workflow stages use the `patent_workflow_operations` domain for durable operation receipts.
 - **Persisted run records are validated, not versioned** — `JsonFileWorkflowRunStore` rejects a record whose fields do not match `WorkflowRunResult` (including nested stage, interrupt, evidence-ledger, and revision fields) with a `StoredRecordError` naming the file; `listRuns` only lists file names and never parses. The format carries no version field, so an incompatible older shape is rejected as invalid rather than migrated. `JsonFileFlexiblePlanStore` likewise rejects a plan whose `caseId` differs from its file name.
 - **Approval fails closed without an answerer** — with no approval service mounted (or no answerer composed), `runPlantask` rejects the plan to replanning instead of auto-approving.
 - **Recovery is explicit for library callers** — `runWorkflow` resumes only when `options.resumeFrom` supplies an interrupted result whose `recovery` point matches the manifest, case type, stage prefix, and interrupted stage. `approvalGrants` alone still starts at the first stage; the tool layer owns automatic recovery and continuation run ids.
-- **Pending plantask decisions are in memory** — the parked plan and the round counter live in the service; a restart loses both, and `patent/plantask` session events are not replayed into the service.
-- **The round counter is per process** — `maxRounds` is counted in the service, not in the session log: a restart clears it, and a plan that is approved into `executing` or reaches `finished` clears its registration.
+- **Legacy plantask observations do not restore** — only `patent/plantask-recovery` is authoritative; a Session containing only old `patent/plantask` events reports no pending plantask for out-of-band decisions.
+- **Cross-process recovery is local-filesystem scope** — per-matter writers serialize through `withFileLock`, which proves ownership only for processes on the same host filesystem. Network filesystems and shared homes across hosts are unsupported.
+- **Operation journaling needs an injected journal or service storage** — direct library `runWorkflow` without `options.operationJournal` retains explicit `resumeFrom` behavior. Adapters that ignore `idempotencyKey` cannot deduplicate a retry, so an operation left as `outcomeUnknown` still requires the caller to verify the external state and explicitly pass `retryUnknownOperations` before resuming.
+- **Mixed-version workspaces require stopping old writers** — an older reader refuses a Session containing the required recovery event, but a still-running older process does not check the new workspace index. Upgrade deployments stop old writers before enabling recovery in a shared workspace.
 
 ### Dev Note
 

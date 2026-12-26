@@ -9,8 +9,15 @@
  */
 
 import { APPROVAL_GRANTED_NODES_KEY } from '../atoms/index.ts'
-import { GraphEngineError } from './types.ts'
-import type { CheckpointStore, GraphCheckpoint, GraphRunResult, GraphState, RunOptions } from './types.ts'
+import {
+  GRAPH_CHECKPOINT_SCHEMA_VERSION,
+  GraphEngineError,
+  type CheckpointStore,
+  type GraphCheckpoint,
+  type GraphRunResult,
+  type GraphState,
+  type RunOptions,
+} from './types.ts'
 import { cloneState } from './state.ts'
 
 /** 内存检查点存储（默认；单进程内可用）。 */
@@ -131,6 +138,7 @@ export async function runGraphWithCheckpoints(
         id = `${idPrefix}-${step}`
       }
       const checkpoint: GraphCheckpoint = {
+        schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
         id,
         graphId: opts.graphId,
         stepIndex: step,

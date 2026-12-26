@@ -20,6 +20,15 @@ English | [中文](guide.zh.md)
 1. In host code that calls `registerAccessAuthorizer`, treat `request.capability === 'export'` separately from `read` and `write`, and allow it only for callers that may copy full case contents. `exportCasePackage` sends the case `workspaceRoot` and `matterId`; `exportCaseExchange` sends both as `null` because the exchange directory identifies no workspace or Matter, so authorize exchange exports by principal:
 
    ```ts
+   import type { CaseAccessAuthorizer } from '@deepseek-ai/dsh-patent-case'
+
+   declare const patentCase: {
+     registerAccessAuthorizer(authorizer: CaseAccessAuthorizer): () => void
+   }
+   declare function mayUseCase(principal: unknown, workspaceRoot: string | null, matterId: string | null, capability: 'read' | 'write'): boolean
+   declare function mayExportExchange(principal: unknown): boolean
+   declare function mayExportCase(principal: unknown, workspaceRoot: string, matterId: string): boolean
+
    patentCase.registerAccessAuthorizer((request) => {
      if (request.capability !== 'export') {
        return mayUseCase(request.principal, request.workspaceRoot, request.matterId, request.capability)

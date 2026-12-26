@@ -10,12 +10,25 @@
   "references": [
     {
       "path": "../../../vendor/cordis"
-    },    {
+    },
+    {
       "path": "../../patent/patent-core"
     },
     { "path": "../../patent/patent-core-host" },
     {
       "path": "../../core/session"
+    },
+    {
+      "path": "../../session/session-persistence"
+    },
+    {
+      "path": "../../core/session-store"
+    },
+    {
+      "path": "../../storage/storage-domain"
+    },
+    {
+      "path": "../../util/home-paths"
     }
   ]
 }

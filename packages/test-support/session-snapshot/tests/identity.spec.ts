@@ -139,4 +139,30 @@ describe('session snapshot identity redaction', () => {
     expect(redacted).toContain('"id":"{{message:8}}"')
     expect(redacted).not.toContain('{{id:')
   })
+
+  it('tokenizes patent matter keys and every derived recovery id without redacting other hashes', () => {
+    const matterKey = 'a'.repeat(64)
+    const unrelatedHash = 'b'.repeat(64)
+    const source = [
+      JSON.stringify({
+        type: 'patent/plantask-recovery',
+        data: {
+          matterKey,
+          plantaskRunId: `plantask-${matterKey}-g1`,
+          checkpointId: `plantask:plantask-${matterKey}-g1:g1`,
+          operationId: `plantask-${matterKey}-g1:manual-decision:g1`,
+        },
+      }),
+      JSON.stringify({ type: 'example', data: { matterKey: unrelatedHash } }),
+      '',
+    ].join('\n')
+
+    const [redacted] = redactSessionSnapshotIds([source])
+    expect(redacted).toContain('"matterKey":"{{matter:1}}"')
+    expect(redacted).toContain('"plantaskRunId":"plantask-{{matter:1}}-g1"')
+    expect(redacted).toContain('"checkpointId":"plantask:plantask-{{matter:1}}-g1:g1"')
+    expect(redacted).toContain('"operationId":"plantask-{{matter:1}}-g1:manual-decision:g1"')
+    expect(redacted).toContain(unrelatedHash)
+    expect(redactSessionSnapshotIds([redacted!])).toEqual([redacted])
+  })
 })

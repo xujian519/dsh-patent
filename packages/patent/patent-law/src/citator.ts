@@ -194,6 +194,9 @@ function decideArticleValidity(
 /**
  * The reason a cited paragraph or item cannot be accepted, or null when the
  * citation stays inside the entry.
+ *
+ * Both a missing item and an unverified paragraph or item fail closed: an
+ * entry that cannot locate the cited provision does not make it active.
  * @param reference - the parsed article reference.
  * @param entry - the indexed article.
  * @param law - the law name, as the reason states it.
@@ -205,13 +208,15 @@ function narrowingGap(
   law: string,
 ): string | null {
   const gap = paragraphGap(reference, entry, law)
-  if (gap !== null || entry.text === null || reference.item === undefined) return gap
-  return articleCitationFocus({
+  if (gap !== null || entry.text === null) return gap
+  if (reference.paragraph === undefined && reference.item === undefined) return null
+  const focus = articleCitationFocus({
     article: entry.article,
     ...(entry.amendment === undefined ? {} : { amendment: entry.amendment }),
     ...(entry.paragraphs === undefined ? {} : { paragraphs: entry.paragraphs }),
     text: entry.text,
-  }, reference).missingItem
+  }, reference)
+  return focus.unverified ?? focus.missingItem
 }
 
 function paragraphGap(

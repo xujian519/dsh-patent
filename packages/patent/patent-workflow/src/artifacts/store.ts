@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto'
 import { chmod, lstat, mkdir, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 
 /** 允许写入与引用的具名制品。 */
 export type ArtifactName =

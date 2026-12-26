@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/patent/patent-core-host/README.md
+/:
+  en: 3800971f47363631
+  zh: dc3e13480ec3a2cd
+/deepseek-ai-dsh-patent-core-host:
+  en: 7cbad79f1ac140e1
+  zh: 4f7bc23cff4252b1
+/deepseek-ai-dsh-patent-core-host/summary:
+  en: ff9d9a55599c61a4
+  zh: 07279772f111681c
+/deepseek-ai-dsh-patent-core-host/table-of-contents:
+  en: b75b7c131cba9247
+  zh: b73faf3e9b5c3136
+/deepseek-ai-dsh-patent-core-host/modules:
+  en: ba45941d34d30b7d
+  zh: 14971c39a47cad40
+/deepseek-ai-dsh-patent-core-host/model-experience:
+  en: 889928c42277f2b7
+  zh: c5b468b80f1697b3
+/deepseek-ai-dsh-patent-core-host/model-experience/kv-cache-effect:
+  en: c38a9a13cdecab79
+  zh: 1fa87d136b6140f7
+/deepseek-ai-dsh-patent-core-host/known-limitations-and-deferred-work:
+  en: e77e39072bba6c48
+  zh: 162a0256aeb958f5
+/deepseek-ai-dsh-patent-core-host/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

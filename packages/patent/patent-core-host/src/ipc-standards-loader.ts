@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseDocument } from 'yaml'
-import type { IpcStandardCard } from './types.ts'
+import type { IpcStandardCard } from '@deepseek-ai/dsh-patent-core'
 
 /**
  * IPC examination-standard loader (data source: assets/ipc-standards.yaml).
@@ -11,23 +11,12 @@ import type { IpcStandardCard } from './types.ts'
  * both the source tree and the bundled lib resolve it.
  */
 
-/**
- * 随包资产的两个候选深度：打包单文件（`lib/index.js`）与源树（`src/ipc/`）到包根
- * 的相对深度不同，各一个候选，两者互斥且都指向 `assets/ipc-standards.yaml`。
- */
-const STANDARDS_CANDIDATES = [
-  new URL('../assets/ipc-standards.yaml', import.meta.url),
-  new URL('../../assets/ipc-standards.yaml', import.meta.url),
-]
-
 /** Resolve the YAML asset at the shipped package-root assets location. */
 function resolveStandardsPath(): string {
-  for (const url of STANDARDS_CANDIDATES) {
-    const path = fileURLToPath(url)
-    if (existsSync(path)) return path
-  }
-  /* v8 ignore next -- 资产随包签入：源码与打包布局各命中一个候选 */
-  throw new Error('ipc-standards.yaml not found in the shipped asset locations')
+  const path = fileURLToPath(new URL('../assets/ipc-standards.yaml', import.meta.url))
+  /* v8 ignore next -- 资产随包签入，源码与打包布局都指向同一包根 assets/ */
+  if (!existsSync(path)) throw new Error('ipc-standards.yaml not found in the shipped asset location')
+  return path
 }
 
 /** IPC 标准索引：全量卡片、按部与按法条的分组映射。 */

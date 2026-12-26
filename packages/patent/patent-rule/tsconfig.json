@@ -26,6 +26,7 @@
     {
       "path": "../patent-core"
     },
+    { "path": "../patent-core-host" },
     {
       "path": "../patent-law"
     },

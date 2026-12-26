@@ -8,26 +8,32 @@
  * and the claim-to-embodiment coverage matrix), the quote-anchor verifier for
  * model-authored specification excerpts, the controlled draft model
  * (SpecDraft/TemplateDraft) with its validators for the patent deliverable tools,
- * the IPC classifier/standards
- * lookup, and the persistence/path helpers.
+ * and the IPC classifier. Host and persistence adapters (session cwd, case
+ * paths, JSON stores, claim-chart persistence, evidence-rule loading, IPC
+ * standards lookup) live in `@deepseek-ai/dsh-patent-core-host`.
  * @module @deepseek-ai/dsh-patent-core
  */
 
 // Patent-domain model port contract + adapter.
 export type {
+  ChartSourcePolicy,
+  ChartSourcePolicyResult,
+  ChartSourceReadResult,
   PatentModelEvent,
   PatentModelPort,
   PatentModelRequest,
   PatentModelUsage,
+  StageChartSourcePort,
+  StageClaimChartStore,
   StageProvider,
 } from './types.ts'
 export { collectPortText, createLlmModelPort } from './model-port.ts'
-export { callCwd, toolCwdResolver, type ToolCwdResolver } from './session-cwd.ts'
 
 // LLM JSON tolerant parsing + the shared JSON-value narrowing guards.
 export {
   asJsonArray,
   asJsonRecord,
+  isFiniteNumber,
   isJsonRecord,
   isNonEmptyStringArray,
   isNonNegativeInteger,
@@ -223,12 +229,13 @@ export {
 export { requestPfieCandidates } from './pfie/candidates.ts'
 export type { PfeCoreField } from './pfie/types.ts'
 
-// Claim-chart engine (element validation / mapping / gap / pin-cite / store).
+// Claim-chart engine (element validation / mapping / gap / pin-cite / rendering).
 export type {
   InvalidityConclusion,
   ChartMode,
   ChartTarget,
   ClaimChart,
+  GapKind,
   // patent-tools invalidity JSON readback consumes these protocol types.
   ClaimAlternative,
   ClaimNoveltyCoverage,
@@ -238,11 +245,13 @@ export type {
 export {
   CHART_MODES,
   CLAIM_TYPES,
+  DRAFT_NOTICE,
   ELEMENT_KINDS,
   GAP_KINDS,
   MAPPINGS,
   TARGET_KINDS,
   deriveClaimRefs,
+  renderChartMarkdown,
   renderInvalidityConclusion,
   splitClaimSegments,
 } from './claim-chart/index.ts'
@@ -478,7 +487,6 @@ export {
   isChineseEvidenceLanguage,
   isMonthOnlyDate,
   isWorkflowEvidenceSource,
-  loadEvidenceRulesEngine,
   parseDateFlexible,
 } from './evidence/index.ts'
 
@@ -487,37 +495,12 @@ export type { ArticleJudgment } from './reasoning/index.ts'
 export {
   FactBlackboard,
 } from './reasoning/index.ts'
-// Persistence + path helpers (single home). dsh-patent-data re-exports the four
-// symbols its historical public surface carried (JsonFileStore, SAFE_ID_PATTERN,
-// assertSafeId, atomicWriteJson); everything else is imported from here.
-export {
-  JsonFileStore,
-  SAFE_ID_PATTERN,
-  StoredRecordError,
-  assertSafeId,
-  atomicWriteJson,
-  parseStoredJsonRecord,
-  writeImmutableText,
-} from './persist-utils.ts'
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
 export { assertCadSourceScope, requireCadObjectFields } from './figure/cad-field-validation.ts'
 export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix, isNumeralMeasurementSuffix } from './figure-marks.ts'
 /** @public return types of the imported extractNameNumeralPairs and extractNameNumeralPairMatches; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
-
-export {
-  CASE_OUTPUTS_REL,
-  CASE_ROOT_REL,
-  CASE_WORKFLOW_RUNS_REL,
-  MATTER_LOG_FILENAME,
-  caseOutputsDir,
-  caseWorkflowRunsDir,
-  lookupCaseRoot,
-  resolveConfinedPath,
-  resolvePatentOutputDir,
-} from './paths.ts'
-export type { MatterLayoutDir } from './paths.ts'
 
 // Subprocess deadline shared by the domain's four spawn sites.
 export { startSpawnDeadline } from './subprocess-deadline.ts'
@@ -531,14 +514,14 @@ export {
 } from './pdf-download.ts'
 export type { PdfBodyFault } from './pdf-download.ts'
 
-// IPC classification; the standards loader stays internal until a patent package imports it.
+// IPC classification; the standards loader lives in dsh-patent-core-host.
 export {
   HIGH_CONFIDENCE_THRESHOLD,
   classifyIpc,
   classifyIpcTop,
   getIpcDomain,
 } from './ipc/ipc-classifier.ts'
-export type { IpcClassification } from './ipc/types.ts'
+export type { IpcClassification, IpcStandardCard } from './ipc/types.ts'
 // Graph engine (Pregel-style superstep) + the three patentability subgraphs.
 export type {
   ManifestToGraphDeps,
@@ -552,7 +535,6 @@ export {
   CompiledGraph,
   DOMAIN_GRAPHS,
   InMemoryCheckpointStore,
-  JsonFileCheckpointStore,
   grantApproval,
   manifestToGraph,
   ruleGateNode,

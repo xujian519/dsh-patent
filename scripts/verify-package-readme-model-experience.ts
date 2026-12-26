@@ -341,6 +341,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/patent/patent-data': { kind: 'none', reason: 'The data seam resolves and serves patent data to the tool layer; dsh-patent-tools owns every model-facing schema and result.' },
   'packages/patent/patent-knowledge': { kind: 'none', reason: 'The knowledge seam answers read-only queries for the tool layer; dsh-patent-tools owns every model-facing schema and result.' },
   'packages/patent/patent-core': { kind: 'none', reason: 'The library is pure computation for the workflow and tool layer; every model-facing schema and result is owned by its consumers.' },
+  'packages/patent/patent-core-host': { kind: 'none', reason: 'The library only supplies host and persistence helpers for the workflow and tool layer; every model-facing schema and result is owned by its consumers.' },
   'packages/law/index-asset': { kind: 'none', reason: 'The library validates shipped index assets at load; every model-facing schema and result is owned by the indexes that consume it.' },
   'packages/patent/patent-case-tools': { kind: 'none', reason: 'The per-call case adapter writes managed artifacts and candidates for the tool layer; model-facing schemas and results are owned by its callers.' },
   'packages/patent/patent-workflow': { kind: 'none', reason: 'The pipeline executes work for the tool layer; tool schemas, results, and approval prompts are owned by dsh-patent-tools and the interaction seam.' },

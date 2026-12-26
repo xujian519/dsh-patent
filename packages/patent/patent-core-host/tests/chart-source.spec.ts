@@ -2,11 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  readChartSource,
-  resolveChartSourcePolicy,
-  type ChartSourcePolicy,
-} from '../../src/atoms/handlers/builtin/chart-source.ts'
+import type { ChartSourcePolicy } from '@deepseek-ai/dsh-patent-core'
+import { readChartSource, resolveChartSourcePolicy } from '../src/chart-source.ts'
 
 const fsMock = vi.hoisted(() => ({ oversizedRead: false }))
 

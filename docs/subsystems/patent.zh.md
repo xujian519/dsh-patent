@@ -1324,7 +1324,7 @@ Source: [`packages/patent/writing-patterns/src/index.ts`](../../packages/patent/
 
 ## ModelPort 契约
 
-`@deepseek-ai/dsh-patent-core` 是纯 TypeScript 库（无 `ctx` 依赖），承载自 Sati 移植的专利域引擎：atoms `StageProvider`/`StageHandler` 词汇、claim-chart 引擎、宪法规则引擎协议类型与文本工具、以及 IPC 分类器/审查标准查表。其定稿的 ModelPort 契约是 canonical LLM 调用词汇：
+`@deepseek-ai/dsh-patent-core` 是纯 TypeScript 库（无 `ctx` 依赖、不导入 `node:fs`），承载自 Sati 移植的专利域引擎：atoms `StageProvider`/`StageHandler` 词汇、claim-chart 引擎、宪法规则引擎协议类型与文本工具以及 IPC 分类器；主机与持久化适配（会话工作目录、案卷路径、JSON 存储、检查点、claim-chart 持久化、证据规则加载、IPC 标准查表）位于 `@deepseek-ai/dsh-patent-core-host`。其定稿的 ModelPort 契约是 canonical LLM 调用词汇：
 
 ```ts type-equiv
 /**

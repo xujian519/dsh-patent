@@ -282,13 +282,3 @@ export type FigureCapabilityProviders = {
   /** 申请文件提交前审核 receipt 校验能力；给出时 buildFiling 可按引用重读并核对 digest。 */
   readonly filingReview?: import('../filing-review/verification.ts').FilingReviewReceiptVerifier
 }
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /**
-     * 成文复核的三项能力；由宿主组合在成文插件的同一服务领域内发布。
-     * 未接线时为 `undefined`，成文门禁按 `figureEvidenceGate` 报 `setup_required` 或提示。
-     */
-    patentFigureCapabilities?: FigureCapabilityProviders
-  }
-}

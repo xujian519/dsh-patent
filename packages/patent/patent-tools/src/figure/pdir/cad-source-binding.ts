@@ -7,9 +7,9 @@
  */
 
 import { resolve } from 'node:path'
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import type { CadSourceScope, SourceContentRef } from '@deepseek-ai/dsh-patent-core'
-import { lookupCaseRoot } from '@deepseek-ai/dsh-patent-core'
+import { lookupCaseRoot } from '@deepseek-ai/dsh-patent-core-host'
 import type { CadResourceName } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { PatentToolError } from '../../error.ts'
 import {

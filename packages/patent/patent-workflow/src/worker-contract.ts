@@ -9,7 +9,7 @@
  *   - Registry 注册完备性校验 + 懒激活
  */
 
-import { CASE_ROOT_REL, caseOutputsDir } from '@deepseek-ai/dsh-patent-core'
+import { CASE_ROOT_REL, caseOutputsDir } from '@deepseek-ai/dsh-patent-core-host'
 
 /** Worker 分层：work 工序 / provision 条款 / reasoning 推理 / domain 领域 / checker 复核。 */
 export type WorkerTier = 'work' | 'provision' | 'reasoning' | 'domain' | 'checker'

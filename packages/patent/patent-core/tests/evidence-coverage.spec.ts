@@ -1,11 +1,7 @@
 import { expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import {
   EvidenceEngine,
   createSpan,
-  loadEvidenceRulesEngine,
   parseDateFlexible,
 } from '@deepseek-ai/dsh-patent-core'
 import { ClaimBinding } from '../src/evidence/claimBinding.ts'
@@ -911,28 +907,4 @@ rules: []
 `)
   const j = engine.judge(span({ snippet: 'x' }))
   expect(j.overallScore).toBe(0.5)
-})
-
-it('loadEvidenceRulesEngine：证据规则路径为目录时读文件失败', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'evidence-rules-dir-'))
-  mkdirSync(join(dir, 'evidence-rules.yaml'))
-  try {
-    const { engine, source, warnings } = loadEvidenceRulesEngine([dir])
-    expect(source).toBeNull()
-    expect(engine.getRules().length).toBe(0)
-    expect(warnings.some(w => w.includes('加载失败'))).toBe(true)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-it('loadEvidenceRulesEngine：规则文件不存在时继续下一个目录', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'evidence-rules-empty-'))
-  try {
-    const { source, warnings } = loadEvidenceRulesEngine([dir])
-    expect(source).toBeNull()
-    expect(warnings.some(w => w.includes('未找到证据规则资产'))).toBe(true)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
 })

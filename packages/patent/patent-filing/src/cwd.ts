@@ -6,4 +6,4 @@
  * @module @deepseek-ai/dsh-patent-filing/cwd
  */
 
-export { callCwd, toolCwdResolver, type ToolCwdResolver } from '@deepseek-ai/dsh-patent-core'
+export { callCwd, toolCwdResolver, type ToolCwdResolver } from '@deepseek-ai/dsh-patent-core-host'

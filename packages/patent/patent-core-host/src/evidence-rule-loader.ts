@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { EvidenceEngine } from './engine.ts'
+import { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
 
 const EVIDENCE_RULES_FILE = 'evidence-rules.yaml'
 

@@ -8,7 +8,15 @@ import { mkdir, mkdtemp, open, readFile, realpath, rm, stat } from 'node:fs/prom
 import type { FileHandle } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { assertDeliverableName, resolveConfinedPath, resolvePatentOutputDir, type MatterLayoutDir, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import {
+  assertDeliverableName,
+  type SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  resolveConfinedPath,
+  resolvePatentOutputDir,
+  type MatterLayoutDir,
+} from '@deepseek-ai/dsh-patent-core-host'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { buildBrandStyle, loadBrandFromPath, mergeBrand } from './brandInjector.ts'
 import { checkDocumentCompliance } from './documentCompliance.ts'

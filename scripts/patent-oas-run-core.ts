@@ -45,6 +45,8 @@ import {
   CASE_ROOT_REL,
   caseOutputsDir,
   caseWorkflowRunsDir,
+} from '@deepseek-ai/dsh-patent-core-host'
+import {
   extractClaimsSection,
   parseClaimDocument,
 } from '@deepseek-ai/dsh-patent-core'

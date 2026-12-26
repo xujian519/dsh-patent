@@ -20,8 +20,8 @@ import {
   parseFigureAcceptanceJson,
   parseLegacyArtifactJson,
   readDrawingArtifactVersion,
-  resolveConfinedPath,
 } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import type {
   AcceptanceArtifactReader,
   AcceptanceArtifactRequest,

@@ -11,19 +11,21 @@
  */
 
 import {
-  JsonFileStore,
-  StoredRecordError,
   isJsonRecord,
   isNonEmptyStringArray,
   isNonNegativeInteger,
   isWorkflowEvidenceSource,
   isWorkflowStrategy,
   parsePlanId,
-  parseStoredJsonRecord,
   readNonEmptyString,
   readOptionalNonEmptyString,
   validateRevisionLog,
 } from '@deepseek-ai/dsh-patent-core'
+import {
+  JsonFileStore,
+  StoredRecordError,
+  parseStoredJsonRecord,
+} from '@deepseek-ai/dsh-patent-core-host'
 import type {
   RevisionRecord,
   WorkflowEvidenceLedger,

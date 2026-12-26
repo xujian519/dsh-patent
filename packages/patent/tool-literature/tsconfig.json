@@ -20,6 +20,7 @@
     {
       "path": "../patent-core"
     },
+    { "path": "../patent-core-host" },
     {
       "path": "../../util/http-proxy"
     },

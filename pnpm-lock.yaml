@@ -21326,9 +21326,6 @@ importers:
 
   packages/patent/patent-core:
     dependencies:
-      '@deepseek-ai/dsh-atomic-write':
-        specifier: workspace:*
-        version: link:../../util/atomic-write
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -21363,6 +21360,25 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+
+  packages/patent/patent-core-host:
+    dependencies:
+      '@deepseek-ai/dsh-atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
+      '@deepseek-ai/dsh-knowledge-core':
+        specifier: workspace:*
+        version: link:../../law/knowledge-core
+      '@deepseek-ai/dsh-patent-core':
+        specifier: workspace:*
+        version: link:../patent-core
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
@@ -21391,6 +21407,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -21465,6 +21484,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -21560,6 +21582,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-patent-document':
         specifier: workspace:*
         version: link:../patent-document
@@ -21680,6 +21705,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -21862,6 +21890,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-patent-data':
         specifier: workspace:*
         version: link:../patent-data
@@ -21947,6 +21978,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-patent-tools':
         specifier: workspace:*
         version: link:../patent-tools
@@ -21990,6 +22024,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -22054,6 +22091,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../patent-core-host
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -28086,6 +28126,9 @@ importers:
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../../packages/patent/patent-core
+      '@deepseek-ai/dsh-patent-core-host':
+        specifier: workspace:*
+        version: link:../../packages/patent/patent-core-host
       '@deepseek-ai/dsh-patent-data':
         specifier: workspace:*
         version: link:../../packages/patent/patent-data

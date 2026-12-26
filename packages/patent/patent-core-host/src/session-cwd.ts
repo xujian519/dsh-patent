@@ -7,7 +7,7 @@
  *
  * 有 Agent 时读取 `workingDirectory`（与文件工具同一服务，支持会话内切换目录）；
  * 服务缺失时回退会话头的 cwd；没有 Agent 的库调用才用进程目录。
- * @module @deepseek-ai/dsh-patent-core/session-cwd
+ * @module @deepseek-ai/dsh-patent-core-host/session-cwd
  */
 
 import type { Context } from '@deepseek-ai/cordis'

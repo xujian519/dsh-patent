@@ -306,7 +306,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-skill-badge': ['assets'],
   '@deepseek-ai/dsh-skill-office': ['assets'],
   // ipc-standards.yaml ships as a package-root asset resolved via import.meta.url.
-  '@deepseek-ai/dsh-patent-core': ['assets'],
+  '@deepseek-ai/dsh-patent-core-host': ['assets'],
   // The case-anchor index ships as a package-root asset resolved via import.meta.url.
   '@deepseek-ai/dsh-patent-knowledge': ['assets'],
   // The Sati rule packs (base/domains/patent YAML + pack.schema.json) ship as

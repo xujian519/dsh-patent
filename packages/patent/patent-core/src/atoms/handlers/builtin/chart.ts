@@ -33,7 +33,6 @@ import {
 import { deriveClaimRefs } from '../../../claim-chart/runtime/claim-refs.ts'
 import { deriveInvalidityConclusion } from '../../../claim-chart/runtime/invalidity-conclusion.ts'
 import { detectGaps } from '../../../claim-chart/runtime/gap-detector.ts'
-import { loadClaimChart, saveClaimChart } from '../../../claim-chart/runtime/store.ts'
 import { dataBlock } from '../../../prompt-hygiene.ts'
 import { readAtomTunables, readEvidenceCharLimit } from '../../tunables.ts'
 import { callLlm, degraded, parseLlmJson, requireLlm, resolveInputText } from './llm.ts'
@@ -89,7 +88,7 @@ export class ClaimChartHandler implements StageHandler {
     const { temperature, promptLimit, maxRetries } = tuned.tunables
     const evidenceLimit = readEvidenceCharLimit(state)
     if (!evidenceLimit.ok) return degraded('claim-chart', evidenceLimit.reason)
-    const policyResult = await resolveSourcePolicy(state)
+    const policyResult = await resolveSourcePolicy(state, provider?.chartSources)
     if (!policyResult.ok) return degraded('claim-chart', policyResult.reason)
     const missing = requireLlm(provider, 'claim-chart')
     if (missing) return missing
@@ -111,7 +110,7 @@ export class ClaimChartHandler implements StageHandler {
     // 显式传入的目标优先；OA 答复由解析产出派生，可专利性由过滤后的检索命中派生。
     const targets = targetsRes.targets.length > 0 ? targetsRes.targets : deriveModeTargets(mode, state)
 
-    const sourcesResult = await readTargetSources(targets, policyResult.policy)
+    const sourcesResult = await readTargetSources(targets, policyResult.policy, provider?.chartSources)
     if (!sourcesResult.ok) return unreadableSources(sourcesResult.failures, policyResult.policy.cwd)
     const sources = sourcesResult.sources
     const targetLines = renderTargetLines(sources)
@@ -207,10 +206,16 @@ export class ClaimChartHandler implements StageHandler {
     targets: ChartTarget[],
   ): Promise<PipelineState> {
     const gaps = detectGaps(rows, elements, targets)
+    const caseId = provider?.caseId ?? ''
     // 落盘/核验按 mode 区分 chartId：同一 caseId 下不同场景（invalidity /
     // patentability / oa-response…）互不覆盖，verified 标记也不跨 mode 串扰。
     const chartId = `chart-${mode}`
-    const existing = provider?.caseId ? loadClaimChart(provider.caseId, chartId) : null
+    if (caseId !== '' && provider?.claimCharts === undefined) {
+      return degraded('claim-chart', '部署未提供 claim-chart 存储端口（StageProvider.claimCharts），无法落盘')
+    }
+    const existing = caseId !== '' && provider?.claimCharts !== undefined
+      ? provider.claimCharts.load(caseId, chartId)
+      : null
     // HITL 核验标记只迁移到内容完全一致的行（mapping/quote/pinCite 指纹）：
     // 重跑产出变化后旧核验作废，不得静默迁移到未复核的新内容上。
     const verifiedByContent = new Map(
@@ -227,7 +232,7 @@ export class ClaimChartHandler implements StageHandler {
     const chart: ClaimChart = {
       chartId,
       mode,
-      caseId: provider?.caseId ?? '',
+      caseId,
       elements,
       claimNos: [...new Set(elements.map(el => el.claimNo))].sort((a, b) => a - b),
       // 引用关系由权利要求原文推出（不由模型填报）：从属权项的比对对象是所引用权项的
@@ -248,10 +253,10 @@ export class ClaimChartHandler implements StageHandler {
       claim_chart_doc: JSON.stringify(chart, null, 2),
       gap_list: JSON.stringify(chart.gaps),
     }
-    // 落盘路径透出：saveClaimChart 返回 { jsonPath, mdPath }，供工具层
+    // 落盘路径透出：claimCharts.save 返回 { jsonPath, mdPath }，供工具层
     // 透传给用户（无 caseId 时不写该键，避免空路径噪音）。
-    if (provider?.caseId) {
-      state.claim_chart_paths = JSON.stringify(await saveClaimChart(chart, provider.caseId))
+    if (caseId !== '' && provider?.claimCharts !== undefined) {
+      state.claim_chart_paths = JSON.stringify(await provider.claimCharts.save(chart, caseId))
     }
     return state
   }

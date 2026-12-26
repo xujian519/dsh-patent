@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/figure-write-dir
  */
 
-import { resolvePatentOutputDir } from '@deepseek-ai/dsh-patent-core'
+import { resolvePatentOutputDir } from '@deepseek-ai/dsh-patent-core-host'
 import { PatentToolError } from '../error.ts'
 
 /** 附图随申请文件落在 patent-workspace-layout 已有的 `04-撰写/`。 */

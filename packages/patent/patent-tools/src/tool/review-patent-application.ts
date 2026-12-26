@@ -9,7 +9,14 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { callCwd, type PatentType, type TechDomain, type ToolCwdResolver } from '@deepseek-ai/dsh-patent-core'
+import {
+  type PatentType,
+  type TechDomain,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  callCwd,
+  type ToolCwdResolver,
+} from '@deepseek-ai/dsh-patent-core-host'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'

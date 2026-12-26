@@ -11,7 +11,7 @@
 import { chmod, mkdir, readFile, readdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { isJsonRecord } from './llm-json.ts'
+import { isJsonRecord } from '@deepseek-ai/dsh-patent-core'
 
 /**
  * 持久化记录的结构错误：磁盘内容不满足当前格式时抛出。

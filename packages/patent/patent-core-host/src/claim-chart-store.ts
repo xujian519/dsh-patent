@@ -6,10 +6,15 @@
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { atomicWriteJson, assertSafeId } from '../../persist-utils.ts'
-import { caseOutputsDir } from '../../paths.ts'
-import { assertPathSegment } from '../../safe-path.ts'
-import type { ClaimChart, GapKind } from '../protocol/types.ts'
+import {
+  assertPathSegment,
+  renderChartMarkdown,
+  type ClaimChart,
+  type GapKind,
+  type StageClaimChartStore,
+} from '@deepseek-ai/dsh-patent-core'
+import { atomicWriteJson, assertSafeId } from './persist-utils.ts'
+import { caseOutputsDir } from './paths.ts'
 
 /**
  * 计算 chart 文件路径基名（防御路径注入：chartId 仅允许安全字符集）。
@@ -67,46 +72,8 @@ export function loadClaimChart(caseId: string, chartId: string): ClaimChart | nu
   }
 }
 
-function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\n/g, ' ')
-}
-
-/**
- * 渲染 claim chart 的 Markdown 交付物（gap list + 免责声明 + 逐要素映射表）。
- * @param chart - 待渲染的 ClaimChart。
- * @returns Markdown 文本。
- */
-export function renderChartMarkdown(chart: ClaimChart): string {
-  const byId = new Map(chart.elements.map(el => [el.id, el]))
-  const lines: string[] = []
-  lines.push(`# 权利要求对照表（Claim Chart）— ${chart.mode}`, '')
-  lines.push(`> ${chart.draftNotice}`, '')
-  lines.push('## Gap List（优先处理）', '')
-  if (chart.gaps.length === 0) {
-    lines.push('（无缺口：全部要素均有证据映射）', '')
-  } else {
-    for (const g of chart.gaps) {
-      const el = byId.get(g.elementId)
-      lines.push(`- [ ] \`${g.elementId}\` ${el?.text ?? ''} → ${g.targetId}（${g.kind}）：${g.suggestion}`)
-    }
-    lines.push('')
-  }
-  lines.push('## 逐要素映射表', '')
-  lines.push('| # | Element | 目标特征/证据 | Evidence (pin-cite) | Mapping | Verified |', '|---|---|---|---|---|---|')
-  for (const r of chart.rows) {
-    const el = byId.get(r.elementId)
-    lines.push(
-      `| ${r.elementId} | ${escapeCell(el?.text ?? '')} | ${escapeCell(r.quote)} | ${escapeCell(r.pinCite)} | ${r.mapping} | ${r.verified ? '✓' : '☐'} |`,
-    )
-  }
-  if (chart.claims.length > 0) {
-    lines.push('', '## 权利要求引用关系', '')
-    lines.push('| 权利要求 | 类型 | 引用 |', '|---|---|---|')
-    for (const claim of chart.claims) {
-      lines.push(
-        `| ${claim.claimNo} | ${claim.claimType === 'dependent' ? '从属' : '独立'} | ${claim.refersTo.join('、') || '—'} |`,
-      )
-    }
-  }
-  return lines.join('\n')
+/** File-backed claim-chart store a host binds as `StageProvider.claimCharts`. */
+export const claimChartStore: StageClaimChartStore = {
+  load: loadClaimChart,
+  save: saveClaimChart,
 }

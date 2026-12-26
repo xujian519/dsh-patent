@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-patent-filing/filing/case-dir
  */
 
-import { lookupCaseRoot } from '@deepseek-ai/dsh-patent-core'
+import { lookupCaseRoot } from '@deepseek-ai/dsh-patent-core-host'
 import { PatentFilingError } from '../types.ts'
 
 /**

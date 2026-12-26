@@ -23,6 +23,7 @@
     {
       "path": "../patent-core"
     },
+    { "path": "../patent-core-host" },
     {
       "path": "../../util/atomic-write"
     },

@@ -13,6 +13,7 @@
     },    {
       "path": "../../patent/patent-core"
     },
+    { "path": "../../patent/patent-core-host" },
     {
       "path": "../../core/session"
     }

@@ -21,9 +21,9 @@ import {
   isHtmlContentType,
   networkFetch,
   NetworkFetchError,
-  resolveConfinedPath,
   type PdfBodyFault,
 } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { EgoExtractor, type PageExtractor } from '@deepseek-ai/dsh-browser-backend'
 import type { Connector } from '../protocol/types.ts'
 import type { ConnectorRegistry } from '../runtime/connector-registry.ts'

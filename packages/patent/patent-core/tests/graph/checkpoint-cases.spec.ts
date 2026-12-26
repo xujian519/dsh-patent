@@ -1,8 +1,5 @@
 import { expect, it } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { InMemoryCheckpointStore, JsonFileCheckpointStore, registerBuiltinAtoms, runGraphWithCheckpoints, type GraphCheckpoint } from '@deepseek-ai/dsh-patent-core'
+import { InMemoryCheckpointStore, registerBuiltinAtoms, runGraphWithCheckpoints, type GraphCheckpoint } from '@deepseek-ai/dsh-patent-core'
 import type { GraphRunResult, GraphState, RunOptions } from '../../src/graph/types.ts'
 
 registerBuiltinAtoms()
@@ -19,20 +16,6 @@ it('InMemoryCheckpointStore：同 stepIndex 按 createdAt 排序 + loadLatest �
   expect(await store.loadLatest('other')).toBeUndefined()
 })
 
-it('JsonFileCheckpointStore：多检查点排序与空存储 loadLatest', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sati-cp-cov-'))
-  try {
-    const store = new JsonFileCheckpointStore(dir)
-    await store.save({ id: 'j1', graphId: 'g', stepIndex: 1, state: { a: 1 }, activeNodes: [], createdAt: 1 })
-    await store.save({ id: 'j2', graphId: 'g', stepIndex: 1, state: { b: 2 }, activeNodes: [], createdAt: 2 })
-    await store.save({ id: 'x1', graphId: 'other', stepIndex: 0, state: {}, activeNodes: [], createdAt: 0 })
-    expect(await store.list('g')).toEqual(['j1', 'j2'])
-    expect((await store.loadLatest('g'))?.id).toBe('j2')
-    expect(await store.loadLatest('zzz')).toBeUndefined()
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-})
 
 it('runGraphWithCheckpoints：选项透传、超步检查点与同名运行前缀切换', async () => {
   const seen: Array<{ provider?: unknown; failFast?: unknown; signal?: AbortSignal | undefined }> = []

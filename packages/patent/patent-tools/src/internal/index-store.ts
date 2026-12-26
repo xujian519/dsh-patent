@@ -15,7 +15,7 @@
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import { atomicWriteJson } from '@deepseek-ai/dsh-patent-core'
+import { atomicWriteJson } from '@deepseek-ai/dsh-patent-core-host'
 
 /** 索引加载结果：条目列表 + 非致命异常提示。 */
 type IndexStoreLoadResult<TEntry> = {

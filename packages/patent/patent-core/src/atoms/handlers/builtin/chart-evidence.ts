@@ -17,13 +17,8 @@ import {
   readChartSourceRoots,
 } from '../../tunables.ts'
 import { type PipelineState } from '../../handler.ts'
+import type { ChartSourcePolicy, ChartSourceReadResult, StageChartSourcePort } from '../../../types.ts'
 import { degraded } from './llm.ts'
-import {
-  readChartSource,
-  resolveChartSourcePolicy,
-  type ChartSourcePolicy,
-  type ChartSourceReadResult,
-} from './chart-source.ts'
 
 /** 目标及其可核对正文：来自 sourcePath 文件（优先）或内联 `text`。 */
 export type SourcedTarget = {
@@ -48,6 +43,7 @@ export type TargetSourcesResult =
 export async function readTargetSources(
   targets: readonly ChartTarget[],
   policy: ChartSourcePolicy,
+  reader: StageChartSourcePort | undefined,
 ): Promise<TargetSourcesResult> {
   const reads = new Map<string, Promise<ChartSourceReadResult>>()
   const entries = await Promise.all(targets.map(async (target) => {
@@ -62,9 +58,15 @@ export async function readTargetSources(
       }
       return { target, evidenceText: target.text } as const
     }
+    if (reader === undefined) {
+      return {
+        target,
+        failure: { path: target.sourcePath, reason: '部署未提供 chart-source 读取端口' },
+      } as const
+    }
     let read = reads.get(target.sourcePath)
     if (read === undefined) {
-      read = readChartSource(target.sourcePath, policy)
+      read = reader.read(target.sourcePath, policy)
       reads.set(target.sourcePath, read)
     }
     const result = await read
@@ -109,6 +111,7 @@ export function unreadableSources(
  */
 export async function resolveSourcePolicy(
   state: PipelineState,
+  reader: StageChartSourcePort | undefined,
 ): Promise<{ ok: true; policy: ChartSourcePolicy } | { ok: false; reason: string }> {
   const rootsResult = readChartSourceRoots(state)
   if (!rootsResult.ok) return { ok: false, reason: rootsResult.reason }
@@ -116,7 +119,17 @@ export async function resolveSourcePolicy(
   if (!maxBytes.ok) return { ok: false, reason: maxBytes.reason }
   const cwdResult = readChartSourceCwd(state)
   if (!cwdResult.ok) return { ok: false, reason: cwdResult.reason }
-  return resolveChartSourcePolicy(rootsResult.roots, maxBytes.value, cwdResult.cwd)
+  if (reader === undefined) {
+    return {
+      ok: true,
+      policy: {
+        roots: rootsResult.roots ?? [cwdResult.cwd],
+        maxBytes: maxBytes.value,
+        cwd: cwdResult.cwd,
+      },
+    }
+  }
+  return reader.resolvePolicy(rootsResult.roots, maxBytes.value, cwdResult.cwd)
 }
 
 /** 渲染提示词中的目标清单；标注正文是否随附。 */

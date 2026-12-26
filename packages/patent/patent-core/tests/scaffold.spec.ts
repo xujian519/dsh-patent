@@ -38,11 +38,11 @@ describe('@deepseek-ai/dsh-patent-core surface', () => {
     expect(typeof Pkg.HIGH_CONFIDENCE_THRESHOLD).toBe('number')
   })
 
-  it('exports the claim-chart + persistence helpers', () => {
+  it('exports the claim-chart engine without host persistence helpers', () => {
     expect(typeof Pkg.deriveClaimRefs).toBe('function')
     expect(typeof Pkg.renderInvalidityConclusion).toBe('function')
-    expect(typeof Pkg.JsonFileStore).toBe('function')
-    expect(typeof Pkg.atomicWriteJson).toBe('function')
-    expect(typeof Pkg.caseOutputsDir).toBe('function')
+    expect(typeof Pkg.renderChartMarkdown).toBe('function')
+    expect(Reflect.get(Pkg, 'JsonFileStore')).toBeUndefined()
+    expect(Reflect.get(Pkg, 'caseOutputsDir')).toBeUndefined()
   })
 })

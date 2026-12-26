@@ -488,6 +488,7 @@
     { "path": "./packages/patent/patent-case-policy" },
     { "path": "./packages/patent/patent-case-tools" },
     { "path": "./packages/patent/patent-core" },
+    { "path": "./packages/patent/patent-core-host" },
     { "path": "./packages/patent/patent-data" },
     { "path": "./packages/patent/patent-knowledge" },
     { "path": "./packages/patent/patent-law" },

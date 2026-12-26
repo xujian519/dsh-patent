@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/acceptance-path
  */
 
-import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core'
+import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { PatentToolError } from '../../error.ts'
 
 /**

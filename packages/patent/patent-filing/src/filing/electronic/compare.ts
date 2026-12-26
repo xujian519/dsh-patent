@@ -580,6 +580,7 @@ async function compareDrawings(
 /**
  * 回读官方转换案卷包并与已批准草案对照。
  * @param input - 草案、案卷包、参考图与可选图片比较器。
+ * @param signal - 可选的取消信号。
  * @returns 三态结果、逐图映射与节点级问题。
  */
 export async function verifyElectronicFilingPackage(

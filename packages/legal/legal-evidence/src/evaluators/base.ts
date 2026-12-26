@@ -55,6 +55,116 @@ export function hasText(value: string | undefined | null): boolean {
   return value !== undefined && value !== null && value.trim() !== ''
 }
 
+/** 可选布尔字段的三态规则投影参数。 */
+export type TriStateFindingSpec = {
+  /** 调用方声明的布尔值；undefined 表示未提供。 */
+  value: boolean | undefined
+  /** 规则 id。 */
+  ruleId: string
+  /** 失败或未评估时写入的严重度。 */
+  severity: 'critical' | 'warning' | 'info'
+  /** 显式为 true 时的理由。 */
+  passedReason: string
+  /** 显式为 false 时的理由。 */
+  failedReason: string
+  /** 未提供时的理由。 */
+  unassessedReason: string
+  /** 为 true 时通过态也产出 finding；默认通过态不产出发现。 */
+  emitPassed?: boolean
+  /** 通过态的严重度，默认 info。 */
+  passedSeverity?: 'critical' | 'warning' | 'info'
+}
+
+/**
+ * 把可选布尔字段投影成三态规则发现。
+ *
+ * `undefined` 不得写成否定事实，而是 `passed:false, notAssessed:true`；`false` 才是
+ * 明确失败；`true` 仅有声明 `emitPassed` 的规则产出通过发现。
+ * @param spec - 三态投影参数。
+ * @returns 规则发现，或通过态不产出时返回 null。
+ */
+export function triStateFinding(spec: TriStateFindingSpec): LegalEvidenceFinding | null {
+  if (spec.value === undefined) {
+    return {
+      ruleId: spec.ruleId,
+      passed: false,
+      notAssessed: true,
+      reason: spec.unassessedReason,
+      severity: spec.severity,
+    }
+  }
+  if (!spec.value) {
+    return {
+      ruleId: spec.ruleId,
+      passed: false,
+      reason: spec.failedReason,
+      severity: spec.severity,
+    }
+  }
+  if (spec.emitPassed !== true) return null
+  return {
+    ruleId: spec.ruleId,
+    passed: true,
+    reason: spec.passedReason,
+    severity: spec.passedSeverity ?? 'info',
+  }
+}
+
+/** 原件/原物与其缺失说明的统一规则发现参数。 */
+export type OriginalPresenceFindingSpec = {
+  /** 是否提供原件/原物；undefined 表示未评估。 */
+  hasOriginal: boolean | undefined
+  /** 未提供时的说明。 */
+  absenceReason: string | undefined
+  /** 规则 id。 */
+  ruleId: string
+  /** 未提供且未说明原因时的严重度。 */
+  missingSeverity: 'critical' | 'warning' | 'info'
+  /** 原件或原物的名称。 */
+  subject: '原件' | '原物'
+}
+
+/**
+ * 原件/原物规则发现：区分已提供、已解释缺失、未解释缺失与未核实四种状态。
+ *
+ * 已说明缺失原因时保留说明并给出已解释状态，不把“已解释”写成“未说明原因”。
+ * @param spec - 原始件状态与文案参数。
+ * @returns 对应规则发现。
+ */
+export function originalPresenceFinding(spec: OriginalPresenceFindingSpec): LegalEvidenceFinding {
+  if (spec.hasOriginal === undefined) {
+    return {
+      ruleId: spec.ruleId,
+      passed: false,
+      notAssessed: true,
+      reason: `是否提供${spec.subject}未核实（hasOriginal 未填写）`,
+      severity: spec.missingSeverity,
+    }
+  }
+  if (spec.hasOriginal) {
+    return {
+      ruleId: spec.ruleId,
+      passed: true,
+      reason: `已提供${spec.subject}`,
+      severity: 'info',
+    }
+  }
+  if (hasText(spec.absenceReason)) {
+    return {
+      ruleId: spec.ruleId,
+      passed: true,
+      reason: `未提供${spec.subject}，但已说明原因：${spec.absenceReason}`,
+      severity: 'info',
+    }
+  }
+  return {
+    ruleId: spec.ruleId,
+    passed: false,
+    reason: `未提供${spec.subject}且未说明原因`,
+    severity: spec.missingSeverity,
+  }
+}
+
 /**
  * 评分等级映射。
  * @param score - 0–1 的评分。

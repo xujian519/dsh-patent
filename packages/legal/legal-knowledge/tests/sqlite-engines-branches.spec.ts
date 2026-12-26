@@ -820,13 +820,15 @@ describe('row-text helpers', () => {
     const empty = assignDatedColumns({ publishDate: 'keep' }, {
       publish_date: null, expiry_date: null, expired: '0', source_path: null,
     })
-    expect(empty).toEqual({ publishDate: 'keep' })
+    expect(empty).toEqual({ publishDate: 'keep', expired: 0 })
   })
 })
 
 describe('memory-store and validity helpers', () => {
-  it('returns nothing for a query with no usable terms', () => {
-    expect(searchInMemory([{ name: 'alpha' }], 'a', record => record.name, 10)).toEqual([])
+  it('supports single-character terms and returns nothing for punctuation-only queries', () => {
+    expect(searchInMemory([{ name: 'alpha' }], 'a', record => record.name, 10)).toEqual([
+      { record: { name: 'alpha' }, score: 1 },
+    ])
     expect(searchInMemory([{ name: 'alpha' }], '，。', record => record.name, 10)).toEqual([])
   })
 

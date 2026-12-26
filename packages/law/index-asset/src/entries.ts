@@ -52,6 +52,9 @@ function readParagraphs(value: unknown, fail: AssetFail, article: number): { par
   if (new Set(paragraphs).size !== paragraphs.length) {
     throw fail(`第${article}条的 paragraphs 有重复款号`)
   }
+  if (!paragraphs.every((number, index) => number === index + 1)) {
+    throw fail(`第${article}条的 paragraphs 必须是从 1 开始连续递增的款号`)
+  }
   return { paragraphs }
 }
 

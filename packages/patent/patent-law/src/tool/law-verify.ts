@@ -18,8 +18,14 @@ import {
   citationVerifyReport,
   citationVerifyToolOptions,
   countCitationDecisions,
+  resolveSupportThreshold,
+  type UnrecognizedReportSummary,
 } from '@deepseek-ai/dsh-patent-core'
-import { formatLawReference, parseLawReference, scanUnrecognizedCitations } from '../reference.ts'
+import {
+  formatLawReference,
+  parseLawReference,
+  scanUnrecognizedCitationsSummary,
+} from '../reference.ts'
 import { renderCitationRows, resolveCitationPolicy, verifyCitation, verifyCitations } from '../verify.ts'
 import type { VerifyOptions } from '../verify.ts'
 import type {
@@ -70,6 +76,8 @@ export type LawVerifyFinding = {
   paragraph?: number
   /** Item number, when the reference names one; reported, not checked. */
   item?: number
+  /** Subitem (目) number, when the reference names one; reported, not checked. */
+  subitem?: number
   /** Normalized guideline section path, for a guideline reference. */
   sectionPath?: string
   decision: CitationDecision
@@ -90,6 +98,8 @@ export type LawVerifyOutput = {
    * when this list is non-empty.
    */
   unrecognized: string[]
+  /** Counts of unrecognized fragments before the display list was capped. */
+  unrecognizedSummary?: UnrecognizedReportSummary
 }
 
 /** Injected collaborators: the loaded index and the deployment's policy. */
@@ -121,6 +131,7 @@ const DESCRIPTION = [
  */
 export function createLawVerifyTool(options: LawVerifyToolOptions): ToolDefinition {
   const { baselines, policies, supportThreshold } = options
+  validateThreshold(supportThreshold)
   return defineTool(citationVerifyToolOptions({
     name: 'law_verify',
     description: DESCRIPTION,
@@ -131,6 +142,18 @@ export function createLawVerifyTool(options: LawVerifyToolOptions): ToolDefiniti
   }))
 }
 
+/** Validate the tool-level threshold before any run can decide a citation. */
+function validateThreshold(value: number | undefined): void {
+  if (value === undefined) return
+  try {
+    resolveSupportThreshold(value)
+  } catch (error) {
+    /* v8 ignore next -- resolveSupportThreshold throws RangeError instances */
+    const message = error instanceof Error ? error.message : String(error)
+    throw new LawVerifyToolError('invalid_support_threshold', message)
+  }
+}
+
 const FINDING_SCHEMA = citationFindingSchema({
   raw: { type: 'string', required: true },
   law: { type: 'string' },
@@ -138,6 +161,7 @@ const FINDING_SCHEMA = citationFindingSchema({
   amendment: { type: 'number' },
   paragraph: { type: 'number' },
   item: { type: 'number' },
+  subitem: { type: 'number' },
   sectionPath: { type: 'string' },
   ...CITATION_FINDING_DECISION_PROPERTIES,
 })
@@ -158,7 +182,7 @@ function runVerify(
     count: countDecisions,
     unrecognized: () => args.text === undefined
       ? []
-      : scanUnrecognizedCitations(args.text, findings.map(finding => finding.reference)),
+      : scanUnrecognizedCitationsSummary(args.text, findings.map(finding => finding.reference)),
   })
 }
 
@@ -200,6 +224,9 @@ function toFinding(finding: CitationFinding, policies: CitationPolicySet): LawVe
     ...(reference.kind === 'law-article' && reference.item !== undefined
       ? { item: reference.item }
       : {}),
+    ...(reference.kind === 'law-article' && reference.subitem !== undefined
+      ? { subitem: reference.subitem }
+      : {}),
     ...(reference.kind === 'guideline-section' ? { sectionPath: reference.path } : {}),
     decision: finding.decision,
     policy: resolveCitationPolicy(finding, policies),
@@ -229,13 +256,19 @@ function findingLabel(finding: LawVerifyFinding): string {
     ...(finding.amendment === undefined ? {} : { amendment: finding.amendment }),
     ...(finding.paragraph === undefined ? {} : { paragraph: finding.paragraph }),
     ...(finding.item === undefined ? {} : { item: finding.item }),
+    ...(finding.subitem === undefined ? {} : { subitem: finding.subitem }),
     raw: finding.raw,
   })
 }
 
 /** Render the tool report: the decision table plus what a block or a gap means. */
-function renderToolReport(findings: LawVerifyFinding[], blocked: boolean, unrecognized: string[]): string {
-  const lines = citationReportLines(findings, unrecognized, findingLabel, renderCitationRows)
+function renderToolReport(
+  findings: LawVerifyFinding[],
+  blocked: boolean,
+  unrecognized: string[],
+  summary?: UnrecognizedReportSummary,
+): string {
+  const lines = citationReportLines(findings, unrecognized, findingLabel, renderCitationRows, summary)
   if (blocked) {
     lines.push('', '**存在被拦截的引用**：先补证或改写该断言，再交付。')
   }

@@ -441,7 +441,9 @@ describe('other evidence types', () => {
 
   it('reports a missing physical original', () => {
     expect(physicalEvaluator.checkFindings(input({ hasOriginal: false }))).toHaveLength(1)
-    expect(physicalEvaluator.checkFindings(input({ hasOriginal: true }))).toEqual([])
+    expect(physicalEvaluator.checkFindings(input({ hasOriginal: true }))).toEqual([
+      { ruleId: 'LEGAL-EVI-013', passed: true, reason: '已提供原物', severity: 'info' },
+    ])
   })
 
   it('scores an audio-visual record with hash, storage, and time', () => {
@@ -513,9 +515,9 @@ describe('rule-set parser branches', () => {
     expect(parsed.warnings[0]).toContain('顶层必须是对象')
   })
 
-  it('falls back per weight and warns when rules are absent', () => {
+  it('falls back per weight and rejects missing rules', () => {
     const parsed = parseLegalRuleSet('weights:\n  relevance: high\n', 'weights.yaml')
-    expect(parsed.ruleSet?.weights).toEqual({ relevance: 0.35, legality: 0.3, authenticity: 0.35 })
+    expect(parsed.ruleSet).toBeNull()
     expect(parsed.warnings.some(warning => warning.includes('缺少 rules 数组'))).toBe(true)
     expect(parsed.warnings.some(warning => warning.includes('权重 relevance 必须为数值'))).toBe(true)
   })
@@ -535,7 +537,7 @@ describe('rule-set parser branches', () => {
       '    legalBasis: 民诉法',
       '    conditions:',
       '      - hasOriginal',
-      '      - 42',
+      '      - another',
       '',
     ].join('\n'), 'camel.yaml')
     expect(parsed.ruleSet?.weights).toEqual({ relevance: 0.5, legality: 0.25, authenticity: 0.25 })
@@ -546,7 +548,7 @@ describe('rule-set parser branches', () => {
       check: 'hasOriginal',
       severity: 'critical',
       legalBasis: '民诉法',
-      conditions: ['hasOriginal'],
+      conditions: ['hasOriginal', 'another'],
     })
   })
 
@@ -576,7 +578,7 @@ describe('rule-set parser branches', () => {
     expect(parsed.warnings.some(warning => warning.includes('severity "fatal" 非法'))).toBe(true)
   })
 
-  it('treats a non-array conditions field as absent', () => {
+  it('skips a rule whose conditions field is not an array of non-blank strings', () => {
     const parsed = parseLegalRuleSet([
       'rules:',
       '  - id: RULE-2',
@@ -587,17 +589,20 @@ describe('rule-set parser branches', () => {
       '    conditions: not-a-list',
       '',
     ].join('\n'), 'conditions.yaml')
-    expect(parsed.ruleSet?.rules[0]).not.toHaveProperty('conditions')
+    expect(parsed.ruleSet?.rules).toEqual([])
+    expect(parsed.warnings.some(warning => warning.includes('RULE-2') && warning.includes('conditions'))).toBe(true)
   })
 })
 
 describe('engine branches', () => {
-  it('returns no rules and default weights before an asset loads', () => {
+  it('exposes and executes the built-in general rules before an asset loads', () => {
     const engine = new LegalEvidenceEngine()
-    expect(engine.getRules()).toEqual([])
-    expect(engine.getRulesByType('documentary')).toEqual([])
+    expect(engine.getRules().map(rule => rule.id)).toEqual(['LEGAL-EVI-GEN-001', 'LEGAL-EVI-GEN-002'])
+    expect(engine.getRulesByType('documentary').map(rule => rule.id)).toEqual(['LEGAL-EVI-GEN-001', 'LEGAL-EVI-GEN-002'])
     const result = engine.assess(input({ evidenceType: 'party_statement', corroborated: true }))
     expect(result.score.overall).toBeCloseTo(0.35 * 0.5 + 0.3 * 0.5 + 0.35 * 0.7)
+    expect(result.findings.filter(finding => finding.ruleId.startsWith('LEGAL-EVI-GEN')).map(finding => finding.ruleId))
+      .toEqual(['LEGAL-EVI-GEN-001', 'LEGAL-EVI-GEN-002'])
   })
 
   it('accumulates warnings across loads', () => {
@@ -639,7 +644,7 @@ describe('plugin entry', () => {
 
   it('loads an explicit rules directory', async () => {
     const dir = tempDir()
-    writeFileSync(join(dir, 'legal-evidence-rules.yaml'), 'weights:\n  relevance: 1\n  legality: 0\n  authenticity: 0\n')
+    writeFileSync(join(dir, 'legal-evidence-rules.yaml'), 'weights:\n  relevance: 1\n  legality: 0\n  authenticity: 0\nrules: []\n')
     const ctx = await hostWith({ rulesDir: dir })
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,

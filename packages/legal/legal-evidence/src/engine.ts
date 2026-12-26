@@ -16,7 +16,6 @@ import type {
   LegalEvidenceFinding,
   LegalEvidenceInput,
   LegalEvidenceRule,
-  LegalEvidenceRuleSet,
   LegalEvidenceScore,
   LegalEvidenceType,
 } from './types.ts'
@@ -47,27 +46,48 @@ const GENERAL_CHECKS: Record<string, GeneralCheck> = {
 }
 
 /** 未加载资产时的通用规则；与随包资产的两条 `general` 规则一致。 */
-const DEFAULT_GENERAL_RULES: readonly LegalEvidenceRule[] = [
-  {
+const DEFAULT_GENERAL_RULES: readonly LegalEvidenceRule[] = Object.freeze([
+  Object.freeze({
     id: 'LEGAL-EVI-GEN-001',
     description: '证据应与待证事实具有关联性',
     evidenceType: 'general',
     check: 'hasFactToProve',
     severity: 'critical',
-  },
-  {
+  }),
+  Object.freeze({
     id: 'LEGAL-EVI-GEN-002',
     description: '证据收集应合法',
     evidenceType: 'general',
     check: 'collectionLegal',
     severity: 'critical',
-  },
-]
+  }),
+])
+
+/** 冻结一份内部权威规则，避免共享状态被外部读取方改写。 */
+function freezeRule(rule: LegalEvidenceRule): LegalEvidenceRule {
+  const frozen: LegalEvidenceRule = rule.conditions === undefined
+    ? { ...rule }
+    : { ...rule, conditions: Object.freeze([...rule.conditions]) as string[] }
+  return Object.freeze(frozen)
+}
+
+/** 返回规则及条件数组的独立快照。 */
+function cloneRule(rule: LegalEvidenceRule): LegalEvidenceRule {
+  return rule.conditions === undefined
+    ? { ...rule }
+    : { ...rule, conditions: [...rule.conditions] }
+}
+
+/** 当前生效的规则集视图（内部对象冻结，读取方只拿副本）。 */
+type EffectiveRuleSet = {
+  readonly weights: Readonly<{ relevance: number; legality: number; authenticity: number }>
+  readonly rules: readonly LegalEvidenceRule[]
+}
 
 /** 法律域证据判断引擎。 */
 export class LegalEvidenceEngine implements LegalEvidenceEngineInterface {
-  /** 已加载的规则资产；资产缺失或不可解析时保持 null，评分回退默认权重。 */
-  private ruleSet: LegalEvidenceRuleSet | null = null
+  /** 已加载的规则资产；资产缺失或不可解析时保持 null，评分回退默认权重与内置通用规则。 */
+  private ruleSet: EffectiveRuleSet | null = null
   private readonly warnings: string[] = []
 
   constructor(yamlText?: string, source = '<inline>') {
@@ -78,7 +98,12 @@ export class LegalEvidenceEngine implements LegalEvidenceEngineInterface {
   loadRules(yamlText: string, source = '<inline>'): void {
     const parsed = parseLegalRuleSet(yamlText, source)
     this.warnings.push(...parsed.warnings)
-    this.ruleSet = parsed.ruleSet
+    this.ruleSet = parsed.ruleSet === null
+      ? null
+      : {
+        weights: Object.freeze({ ...parsed.ruleSet.weights }),
+        rules: Object.freeze(parsed.ruleSet.rules.map(freezeRule)),
+      }
     for (const rule of this.generalRules()) {
       if (GENERAL_CHECKS[rule.check] === undefined) {
         this.warnings.push(`法律证据通用规则 ${rule.id} 的 check "${rule.check}" 没有可执行判定，该规则不产生发现`)
@@ -96,17 +121,24 @@ export class LegalEvidenceEngine implements LegalEvidenceEngineInterface {
 
   /** 获取全部规则。 */
   getRules(): LegalEvidenceRule[] {
-    return [...(this.ruleSet?.rules ?? [])]
+    return this.effectiveRules().map(cloneRule)
   }
 
   /** 按证据类型获取规则。 */
   getRulesByType(evidenceType: LegalEvidenceType): LegalEvidenceRule[] {
-    return (this.ruleSet?.rules ?? []).filter(r => r.evidenceType === evidenceType || r.evidenceType === 'general')
+    return this.effectiveRules()
+      .filter(r => r.evidenceType === evidenceType || r.evidenceType === 'general')
+      .map(cloneRule)
   }
 
-  /** 通用规则：资产声明的条目；未加载资产时为内置默认。 */
+  /** 生效规则：未加载资产或资产无效时为内置默认；显式 rules 数组以资产声明为准。 */
+  private effectiveRules(): readonly LegalEvidenceRule[] {
+    return this.ruleSet === null ? DEFAULT_GENERAL_RULES : this.ruleSet.rules
+  }
+
+  /** 通用规则：从生效规则集中筛选。 */
   private generalRules(): readonly LegalEvidenceRule[] {
-    return this.ruleSet?.rules.filter(rule => rule.evidenceType === 'general') ?? DEFAULT_GENERAL_RULES
+    return this.effectiveRules().filter(rule => rule.evidenceType === 'general')
   }
 
   /** 三性权重；未加载资产时使用默认权重。 */

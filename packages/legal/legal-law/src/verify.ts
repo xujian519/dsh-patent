@@ -12,6 +12,7 @@ import {
   missingIndexReason,
   renderCitationDecisionRows,
   resolveCitationDecisionPolicy,
+  resolveSupportThreshold,
 } from '@deepseek-ai/dsh-law-core'
 import { findLegalArticle } from './baseline.ts'
 import { extractLegalLawReferences, formatLegalLawReference } from './reference.ts'
@@ -62,6 +63,7 @@ export function verifyLegalCitation(
   baselines: Map<LegalLawName, LegalLawBaseline>,
   options: LegalVerifyOptions = {},
 ): LegalCitationFinding {
+  resolveSupportThreshold(options.supportThreshold)
   const baseline = baselines.get(reference.law)
   if (baseline === undefined) {
     return {
@@ -86,6 +88,7 @@ export function verifyLegalCitations(
   baselines: Map<LegalLawName, LegalLawBaseline>,
   options: LegalVerifyOptions = {},
 ): LegalCitationFinding[] {
+  resolveSupportThreshold(options.supportThreshold)
   return extractLegalLawReferences(text).map(reference => verifyLegalCitation(reference, baselines, options))
 }
 

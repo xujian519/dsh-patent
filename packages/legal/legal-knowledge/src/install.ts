@@ -11,7 +11,7 @@
  * @module @deepseek-ai/dsh-legal-knowledge/install
  */
 
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
@@ -21,6 +21,7 @@ import {
   prepareTempSibling,
   resolveRealPath,
 } from '@deepseek-ai/dsh-knowledge-core'
+import { errorMessage } from '@deepseek-ai/dsh-value'
 import { DEFAULT_LEGAL_KNOWLEDGE_DIR, DEFAULT_LEGAL_SOURCE_DB_PATH } from './config.ts'
 import type { InstallLegalKnowledgeOptions, InstallResult } from './types.ts'
 
@@ -89,41 +90,51 @@ export async function installLegalKnowledgeDb(options: InstallLegalKnowledgeOpti
   // and uncommitted transactions stay out of the output.
   const tmpOutput = prepareTempSibling(output)
 
-  log('[1/3] VACUUM INTO 生成一致副本…')
-  {
-    const source = new DatabaseSync(input, { readOnly: true })
-    try {
-      source.exec(`VACUUM INTO '${sqlQuote(tmpOutput)}'`)
-    } finally {
-      source.close()
-    }
-  }
-
-  // 2. Optionally trim FTS5 tables and VACUUM.
-  const dropped: string[] = []
-  {
-    const db = new DatabaseSync(tmpOutput)
-    try {
-      if (noFts) {
-        log('[2/3] 删除 FTS5 索引…')
-        const result = dropFtsTables(db)
-        dropped.push(...result)
-        if (dropped.length > 0) {
-          log(`    已删除: ${dropped.join(', ')}`)
-        } else {
-          log('    无 FTS5 表可删除')
-        }
-      } else {
-        log('[2/3] 保留 FTS5 索引（未启用 noFts）')
+  try {
+    log('[1/3] VACUUM INTO 生成一致副本…')
+    {
+      const source = new DatabaseSync(input, { readOnly: true })
+      try {
+        source.exec(`VACUUM INTO '${sqlQuote(tmpOutput)}'`)
+      } finally {
+        source.close()
       }
-      log('[3/3] VACUUM 释放碎片空间…')
-      db.exec('VACUUM')
-    } finally {
-      db.close()
     }
-  }
 
-  commitTempSibling(tmpOutput, output, log)
+    // 2. Optionally trim FTS5 tables and VACUUM.
+    const dropped: string[] = []
+    {
+      const db = new DatabaseSync(tmpOutput)
+      try {
+        if (noFts) {
+          log('[2/3] 删除 FTS5 索引…')
+          const result = dropFtsTables(db)
+          dropped.push(...result)
+          if (dropped.length > 0) {
+            log(`    已删除: ${dropped.join(', ')}`)
+          } else {
+            log('    无 FTS5 表可删除')
+          }
+        } else {
+          log('[2/3] 保留 FTS5 索引（未启用 noFts）')
+        }
+        log('[3/3] VACUUM 释放碎片空间…')
+        db.exec('VACUUM')
+      } finally {
+        db.close()
+      }
+    }
+
+    commitTempSibling(tmpOutput, output, log)
+  } catch (error) {
+    try {
+      rmSync(tmpOutput, { force: true })
+    } catch (cleanupError) {
+      /* v8 ignore next -- temporary removal fails only on unexpected filesystem loss */
+      log(`清理临时文件失败（${tmpOutput}）：${errorMessage(cleanupError)}`)
+    }
+    throw error
+  }
 
   const outputBytes = statSync(output).size
   log('')

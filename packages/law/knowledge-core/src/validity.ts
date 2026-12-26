@@ -82,6 +82,9 @@ export function resolveAsOf(value: string | undefined): string {
  * @returns 效力状态。
  */
 export function resolveLawValidity(input: LawValidityInput, asOf: string): LawValidity {
+  if (!isIsoDate(asOf)) {
+    throw /* plain-error: asOf is a caller argument validated before lookup; no machine code is needed */ new Error(`asOf 必须是 YYYY-MM-DD 格式的合法日期（收到 ${JSON.stringify(asOf)}）`)
+  }
   if (input.expired === 1) return 'expired'
   // 只有规范的 ISO 日期参与比较：拼错或越界的日期不能被字符串序当成「在效」。
   const validFrom = isoDateOrUndefined(input.validFrom)

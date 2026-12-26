@@ -8,7 +8,14 @@
  */
 
 import type { LegalEvidenceFinding, LegalEvidenceInput } from '../types.ts'
-import { createEvaluator, dimensionJudgment, hasText, TRIPLE_ATTRIBUTE_BASE, type LegalEvidenceEvaluator } from './base.ts'
+import {
+  createEvaluator,
+  dimensionJudgment,
+  hasText,
+  TRIPLE_ATTRIBUTE_BASE,
+  triStateFinding,
+  type LegalEvidenceEvaluator,
+} from './base.ts'
 
 /** 证人证言判定器实现。 */
 export const witnessTestimonyEvaluator: LegalEvidenceEvaluator = createEvaluator({
@@ -49,9 +56,11 @@ export const witnessTestimonyEvaluator: LegalEvidenceEvaluator = createEvaluator
       if (input.conflictDisclosed === true) {
         score += 0.05
         reasons.push('证人有利害关系但已披露')
-      } else {
+      } else if (input.conflictDisclosed === false) {
         score -= 0.2
         reasons.push('证人有利害关系且未披露')
+      } else {
+        reasons.push('证人有利害关系但披露情况未核实')
       }
     } else if (input.witnessHasConflict === false) {
       score += 0.15
@@ -89,6 +98,14 @@ export const witnessTestimonyEvaluator: LegalEvidenceEvaluator = createEvaluator
         reason: '证人利害关系未核实（witnessHasConflict 未填写）',
         severity: 'critical',
       })
+    } else if (input.witnessHasConflict && input.conflictDisclosed === undefined) {
+      findings.push({
+        ruleId: 'LEGAL-EVI-007',
+        passed: false,
+        notAssessed: true,
+        reason: '证人利害关系披露情况未核实（conflictDisclosed 未填写）',
+        severity: 'critical',
+      })
     } else if (input.witnessHasConflict && input.conflictDisclosed !== true) {
       findings.push({
         ruleId: 'LEGAL-EVI-007',
@@ -113,14 +130,15 @@ export const witnessTestimonyEvaluator: LegalEvidenceEvaluator = createEvaluator
     }
 
     // LEGAL-EVI-008: 证人证言应有佐证
-    if (input.corroborated !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-008',
-        passed: false,
-        reason: '证人证言缺乏其他证据佐证',
-        severity: 'warning',
-      })
-    }
+    const corroboration = triStateFinding({
+      value: input.corroborated,
+      ruleId: 'LEGAL-EVI-008',
+      severity: 'warning',
+      passedReason: '证人证言有其他证据佐证',
+      failedReason: '证人证言缺乏其他证据佐证',
+      unassessedReason: '证人证言是否有佐证未核实（corroborated 未填写）',
+    })
+    if (corroboration !== null) findings.push(corroboration)
 
     return findings
   },

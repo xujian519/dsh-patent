@@ -8,7 +8,15 @@
  */
 
 import type { LegalEvidenceFinding, LegalEvidenceInput } from '../types.ts'
-import { createEvaluator, dimensionJudgment, hasText, TRIPLE_ATTRIBUTE_BASE, type LegalEvidenceEvaluator } from './base.ts'
+import {
+  createEvaluator,
+  dimensionJudgment,
+  hasText,
+  originalPresenceFinding,
+  TRIPLE_ATTRIBUTE_BASE,
+  triStateFinding,
+  type LegalEvidenceEvaluator,
+} from './base.ts'
 
 /** 书证判定器实现。 */
 export const documentaryEvaluator: LegalEvidenceEvaluator = createEvaluator({
@@ -53,45 +61,33 @@ export const documentaryEvaluator: LegalEvidenceEvaluator = createEvaluator({
 
   checkFindings(input: LegalEvidenceInput): LegalEvidenceFinding[] {
     const findings: LegalEvidenceFinding[] = []
+    findings.push(originalPresenceFinding({
+      hasOriginal: input.hasOriginal,
+      absenceReason: input.originalAbsenceReason,
+      ruleId: 'LEGAL-EVI-001',
+      missingSeverity: 'critical',
+      subject: '原件',
+    }))
 
-    // LEGAL-EVI-001: 书证应提供原件
-    if (input.hasOriginal !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-001',
-        passed: false,
-        reason: hasText(input.originalAbsenceReason)
-          ? `未提供原件，但已说明原因：${input.originalAbsenceReason}`
-          : '书证应提供原件，未提供且未说明原因',
-        severity: 'critical',
-      })
-    } else {
-      findings.push({
-        ruleId: 'LEGAL-EVI-001',
-        passed: true,
-        reason: '已提供原件',
-        severity: 'info',
-      })
-    }
+    const signature = triStateFinding({
+      value: input.signatureVerified,
+      ruleId: 'LEGAL-EVI-002',
+      severity: 'warning',
+      passedReason: '书证签章已核验',
+      failedReason: '书证签章真实性未核验',
+      unassessedReason: '书证签章核验情况未核实（signatureVerified 未填写）',
+    })
+    if (signature !== null) findings.push(signature)
 
-    // LEGAL-EVI-002: 书证签章应核验
-    if (input.signatureVerified !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-002',
-        passed: false,
-        reason: '书证签章真实性未核验',
-        severity: 'warning',
-      })
-    }
-
-    // LEGAL-EVI-003: 书证形成时间应明确
-    if (input.formationTimeClear !== true) {
-      findings.push({
-        ruleId: 'LEGAL-EVI-003',
-        passed: false,
-        reason: '书证形成时间不明确，可能影响证据效力',
-        severity: 'warning',
-      })
-    }
+    const formationTime = triStateFinding({
+      value: input.formationTimeClear,
+      ruleId: 'LEGAL-EVI-003',
+      severity: 'warning',
+      passedReason: '书证形成时间明确',
+      failedReason: '书证形成时间不明确，可能影响证据效力',
+      unassessedReason: '书证形成时间是否明确未核实（formationTimeClear 未填写）',
+    })
+    if (formationTime !== null) findings.push(formationTime)
 
     return findings
   },

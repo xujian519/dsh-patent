@@ -75,6 +75,7 @@ interface DeliveryEvidenceDeclaration {
   field?: string
   equals?: string | boolean | string[]
   minItems?: number
+  maxItems?: number
   matchesDraftTexts?: string[]
 }
 
@@ -305,16 +306,20 @@ describe('patent preset composition', () => {
 
   it('isolates every service patent-tools publishes', async () => {
     const rows = await patentRows()
-    const provider = rows.find(row => row.id === 'patent-tools')
+    const provider = rows.find(row => row.id === 'patent-tools') as
+      | (PresetRow & { config?: { provideFigureCapabilities?: unknown; cadSourcesEnabled?: unknown } })
+      | undefined
 
     expect(provider?.name).toBe('@deepseek-ai/dsh-patent-tools')
-    // `wiring.ts` calls ctx.provide for these unconditionally; without a realm
-    // key the registry refuses the whole preset (`Preset services require
-    // isolate realms`) and 专利模式 shows the failed-to-load badge.
-    expect(patentRealmKeys(rows)).toEqual(expect.arrayContaining([
-      'patentFilingManaged',
-      'patentRuleManagedGate',
-    ]))
+    // `wiring.ts` calls ctx.provide for the managed services unconditionally,
+    // while the figure capability and CAD source facades publish only when the
+    // preset turns them on; without a realm key the registry refuses the whole
+    // preset (`Preset services require isolate realms`) and 专利模式 shows the
+    // failed-to-load badge.
+    const expected = ['patentFilingManaged', 'patentRuleManagedGate']
+    if (provider?.config?.provideFigureCapabilities === true) expected.push('patentFigureCapabilities')
+    if (provider?.config?.cadSourcesEnabled === true) expected.push('patentCadSources')
+    expect(patentRealmKeys(rows)).toEqual(expect.arrayContaining(expected))
   })
 
   it('keeps the patent-data provider and its consumer enabled in one realm', async () => {
@@ -341,10 +346,31 @@ describe('patent preset composition', () => {
     expect(provider?.config?.cniprEnabled).toBe(true)
   })
 
-  it('enables the model-facing web tool with its fetch channel', async () => {
-    const rows = await patentRows() as Array<PresetRow & { config?: { fetch?: unknown } }>
+  it('enables the model-facing web tool with its fetch channel and 60s evidence budget', async () => {
+    const rows = await patentRows() as Array<PresetRow & {
+      config?: { search?: unknown; fetch?: unknown; fetchTimeoutMs?: unknown; searchTimeoutMs?: unknown; fetchMaxOutputChars?: unknown }
+    }>
     const toolWeb = rows.find(row => row.id === 'tool-web')
-    expect(toolWeb?.config?.fetch).toBe(true)
+    expect(toolWeb?.config).toMatchObject({
+      search: true,
+      fetch: true,
+      searchTimeoutMs: 60000,
+      fetchTimeoutMs: 60000,
+      fetchMaxOutputChars: 200000,
+    })
+  })
+
+  it('aligns the delegation tool switches with the standard and patent-flow presets', async () => {
+    const rows = await patentRows() as Array<PresetRow & { config?: Record<string, unknown> }>
+    const control = rows.find(row => row.id === 'tool-subagent-control')
+    const subagent = rows.find(row => row.id === 'tool-subagent')
+    expect(control?.config).toMatchObject({ interrupt: false })
+    expect(subagent?.config).toMatchObject({
+      provider: 'spawn',
+      toolName: 'subagent',
+      modelSelection: true,
+      modelDiscovery: true,
+    })
   })
 
   it('keeps the quality-gate and figure configuration keys the shipped skills cite', async () => {
@@ -457,7 +483,10 @@ describe('patent preset composition', () => {
     // Citation-bearing deliverables require a law_verify run that actually recognized
     // at least one citation; an application document or form may legitimately cite none.
     const citation = gate.find(entry => entry.requires?.length === 1 && entry.requires[0] === 'law_verify')
-    expect(citation?.evidence?.law_verify).toEqual([{ field: 'findings', minItems: 1 }])
+    expect(citation?.evidence?.law_verify).toEqual([
+      { field: 'findings', minItems: 1 },
+      { field: 'unrecognized', maxItems: 0 },
+    ])
     expect(citation?.whenArgs?.template).toContain('oa-response')
     expect(citation?.whenArgs?.template).not.toContain('claims-spec')
     expect(citation?.whenArgs?.template).not.toContain('search-report-form')
@@ -470,11 +499,17 @@ describe('patent preset composition', () => {
       { field: 'ok', equals: true },
       { field: 'completed', equals: true },
       { field: 'manifestId', equals: 'patent_oa_response_v1' },
+      { field: 'degradedSteps', maxItems: 0 },
+      { field: 'legalGapsPassed', equals: true },
     ])
     expect(closure('claims-spec')?.evidence?.patent_workflow_run).toEqual([
       { field: 'ok', equals: true },
       { field: 'completed', equals: true },
       { field: 'manifestId', equals: 'patent_disclosure_v1' },
+      { field: 'degradedSteps', maxItems: 0 },
+      { field: 'legalGapsPassed', equals: true },
+      { field: 'draftQualityPassed', equals: true },
+      { field: 'draftQualityReadiness', equals: 'checks-clear' },
     ])
     for (const entry of closures) {
       expect(entry.tool).toBe('render_patent_document')
@@ -482,6 +517,8 @@ describe('patent preset composition', () => {
       expect(entry.evidence?.patent_workflow_run).toContainEqual({ field: 'ok', equals: true })
       // 暂停/被拒/提前收尾的运行 ok 仍为 true，交付前置必须同时要求 completed。
       expect(entry.evidence?.patent_workflow_run).toContainEqual({ field: 'completed', equals: true })
+      expect(entry.evidence?.patent_workflow_run).toContainEqual({ field: 'degradedSteps', maxItems: 0 })
+      expect(entry.evidence?.patent_workflow_run).toContainEqual({ field: 'legalGapsPassed', equals: true })
       expect(entry.evidence?.patent_workflow_run?.some(requirement => requirement.field === 'manifestId'))
         .toBe(true)
     }
@@ -735,6 +772,35 @@ function missingDisciplines(text: string): string[] {
   return PATENT_DISCIPLINES.filter(([, anchor]) => !text.includes(anchor)).map(([name]) => name)
 }
 
+const BUILTIN_MANIFEST_IDS = [
+  'patent_novelty_v1',
+  'patent_disclosure_v1',
+  'patent_inventiveness_v1',
+  'patent_patentability_v1',
+  'patent_oa_response_v1',
+  'patent_invalidation_v1',
+  'patent_reexamination_v1',
+  'patent_infringement_v1',
+  'patent_filing_review_v1',
+] as const
+
+describe('patent persona manifest closure', () => {
+  it('lists the builtin manifests by full id and count', async () => {
+    const persona = await patentPersona()
+    const match = /（9 个内置：([^）]+)）/.exec(persona)
+    expect(match).not.toBeNull()
+    expect((match?.[1] ?? '').split('、').map(part => part.trim())).toEqual([...BUILTIN_MANIFEST_IDS])
+  })
+
+  it('routes every shipped skill through the persona', async () => {
+    const persona = await patentPersona()
+    const shipped = globSync('*/SKILL.md', { cwd: PATENT_SKILLS })
+      .map(relative => relative.replace(/[\\/]SKILL\.md$/u, ''))
+    const missing = shipped.filter(name => !persona.includes(name))
+    expect(missing).toEqual([])
+  })
+})
+
 describe('patent persona disciplines', () => {
   it('keeps every work discipline the persona states', async () => {
     expect(missingDisciplines(await patentPersona())).toEqual([])
@@ -942,5 +1008,39 @@ describe('patent preset skill list', () => {
     expect(parsed
       .filter(entry => typeof entry.description !== 'string' || entry.description.trim() === '')
       .map(entry => entry.skill)).toEqual([])
+  })
+})
+
+/**
+ * The guide's template catalogue and isolate list describe what the preset
+ * actually mounts. Keep both guide languages tied to the shipped template
+ * manifest and the preset's isolate realm so neither prose list can lag behind
+ * a template or service addition.
+ */
+describe('patent preset guide facts', () => {
+  it('names every shipped template id in both guides', () => {
+    const catalog = JSON.parse(readFileSync(
+      join(REPO_ROOT, 'packages/patent/patent-document/assets/templates/patent/manifest.json'),
+      'utf8',
+    )) as { templates?: string[] }
+    const ids = catalog.templates ?? []
+    expect(ids.length).toBe(13)
+    for (const guide of ['patent.md', 'patent.zh.md']) {
+      const text = readFileSync(join(REPO_ROOT, 'packages/bundle/web-app/presets', guide), 'utf8')
+      for (const id of ids) {
+        expect(text, `${guide} must name template ${id}`).toContain(`\`${id}\``)
+      }
+    }
+  })
+
+  it('names every isolate realm key in both guides', async () => {
+    const keys = patentRealmKeys(await patentRows())
+    expect(keys).toContain('patentCadSources')
+    for (const guide of ['patent.md', 'patent.zh.md']) {
+      const text = readFileSync(join(REPO_ROOT, 'packages/bundle/web-app/presets', guide), 'utf8')
+      for (const key of keys) {
+        expect(text, `${guide} must name isolate key ${key}`).toContain(`\`${key}\``)
+      }
+    }
   })
 })

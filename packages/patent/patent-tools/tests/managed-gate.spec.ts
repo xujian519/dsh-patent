@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Digest } from '@deepseek-ai/dsh-patent-case/protocol'
+import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { Digest, MatterId, ProjectId } from '@deepseek-ai/dsh-patent-case/protocol'
 import { canonicalDigest } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { ValidationBody } from '@deepseek-ai/dsh-patent-case/protocol'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
@@ -12,6 +14,7 @@ import type { CaseToolScope, CaseValidationView } from '@deepseek-ai/dsh-patent-
 import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import {
   assertManagedFilingInputChecks,
+  checkManagedFilingReturnGate,
   managedFilingInputRequirements,
 } from '../src/managed-gate.ts'
 
@@ -217,5 +220,108 @@ describe('managed filing input gate', () => {
       input,
     )
     expect(unknown).toMatchObject({ code: 'DEPENDENCY_STALE' })
+  })
+})
+
+describe('managed filing figure-return gate', () => {
+  const matterId = brandString<MatterId>(`matter_${'1'.repeat(32)}`)
+  const projectId = brandString<ProjectId>(`project_${'2'.repeat(32)}`)
+  const ref = (seed: string) => ({
+    resourceId: brandString<never>(`resource_${seed.repeat(32)}`),
+    revisionId: brandString<never>(`revision_${seed.repeat(32)}`),
+    snapshotDigest: `sha256:${seed.repeat(64)}`,
+  })
+  const baseDrafts = {
+    claimsDraft: ref('1'),
+    specificationDraft: ref('2'),
+    abstractDraft: ref('3'),
+  }
+  const returnBody = {
+    schemaVersion: 1,
+    returnId: `return_${'f'.repeat(32)}`,
+    handoffId: `handoff_${'e'.repeat(32)}`,
+    matterId,
+    projectId,
+    baseProjection: ref('4'),
+    returnProjection: ref('4'),
+    baseDrafts,
+    returnedDrafts: baseDrafts,
+    changes: [],
+    requiresDraftReview: true,
+    draftStale: false,
+    operationId: `operation_${'a'.repeat(32)}`,
+    returnedAt: '2026-12-21T08:00:00.000Z',
+    returnedBy: `actor_${'b'.repeat(32)}`,
+    requestDigest: `sha256:${'c'.repeat(64)}`,
+  }
+  const projection = {
+    records: [{
+      id: `sha256:${'9'.repeat(64)}`,
+      kind: 'patent.figure.return',
+      status: 'valid' as const,
+      record: {
+        schemaVersion: 1,
+        kind: 'patent.figure.return',
+        createdAt: '2026-12-21T08:00:00.000Z',
+        producer: { kind: 'host', id: 'host', version: '1', actorName: '测试' },
+        body: returnBody,
+      },
+    }],
+    resources: [
+      ['patent.application.claims', ref('1')],
+      ['patent.application.specification', ref('2')],
+      ['patent.application.abstract', ref('3')],
+      ['patent.figure.workbench', ref('4')],
+    ].map(([domainType, resource]) => ({
+      resourceId: (resource as ReturnType<typeof ref>).resourceId,
+      domainType,
+      scope: 'project' as const,
+      projectId,
+      heads: [{
+        revisionId: (resource as ReturnType<typeof ref>).revisionId,
+        snapshotDigest: (resource as ReturnType<typeof ref>).snapshotDigest,
+        status: 'available' as const,
+      }],
+      requiresResolution: false,
+    })),
+    restrictionGeneration: 0,
+  }
+  const scope = {
+    matterId,
+    projectId,
+    workspaceRoot: '/workspace',
+    restrictionGeneration: 0,
+  }
+
+  function contextWithProjection(value: unknown): Context {
+    const ctx = new Context()
+    ctx.provide('patentCase', { readCaseProjection: async () => value } as never)
+    return ctx
+  }
+
+  it('blocks formal composition on a stale/required draft review and warns on review composition', async () => {
+    const ctx = contextWithProjection(projection)
+    await expect(checkManagedFilingReturnGate(ctx, scope, 'formal')).rejects.toMatchObject({
+      code: 'DRAFT_STALE',
+    })
+    const review = await checkManagedFilingReturnGate(ctx, scope, 'review')
+    expect(review.warnings?.[0]).toContain('图面返回联合校验警告')
+    expect(review.inputRefs).toContain(`patent.figure.return:${returnBody.returnId}:sha256:${'9'.repeat(64)}`)
+    expect(review.inputRefs?.some(ref => ref.startsWith('patent.figure.projection:'))).toBe(true)
+  })
+
+  it('allows composition when the latest return has no blockers and binds its input refs', async () => {
+    const allowed = structuredClone(projection)
+    allowed.records[0]!.record.body.requiresDraftReview = false
+    const result = await checkManagedFilingReturnGate(contextWithProjection(allowed), scope, 'formal')
+    expect(result.warnings).toEqual([])
+    expect(result.inputRefs).toContain(`patent.figure.return:${returnBody.returnId}:sha256:${'9'.repeat(64)}`)
+  })
+
+  it('fails closed when current application draft resources cannot be determined', async () => {
+    const missingDraft = structuredClone(projection)
+    missingDraft.resources = missingDraft.resources.filter(resource => resource.domainType !== 'patent.application.abstract')
+    await expect(checkManagedFilingReturnGate(contextWithProjection(missingDraft), scope, 'review'))
+      .rejects.toMatchObject({ code: 'DEPENDENCY_STALE' })
   })
 })

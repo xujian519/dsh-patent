@@ -133,6 +133,55 @@ describe('amendment-basis atom', () => {
     expect(out.amendment_basis_report).toContain('未在原申请文件中记载')
   })
 
+  it('数值标点变化不被规范化吞掉（7.5→75、0.5%→5%、10-20→1020）', async () => {
+    const cases = [
+      ['1. 一种组合物，其特征在于，pH 为 7.5。', '1. 一种组合物，其特征在于，pH 为 75。'],
+      ['1. 一种组合物，其特征在于，质量分数为 0.5%。', '1. 一种组合物，其特征在于，质量分数为 5%。'],
+      ['1. 一种装置，其特征在于，温度范围为 10-20。', '1. 一种装置，其特征在于，温度范围为 1020。'],
+    ] as const
+    for (const [original, amended] of cases) {
+      const out = await handler.execute({
+        state: { draft: amendedDraft(amended), claims: original, description: original },
+      })
+      expect(out.amendment_basis_passed, amended).toBe(false)
+      expect(violations(out).length, amended).toBeGreaterThan(0)
+    }
+    const equivalent = await handler.execute({
+      state: {
+        draft: amendedDraft('1. 一种组合物，其特征在于，ｐＨ 为 7.5。'),
+        claims: '1. 一种组合物，其特征在于，pH 为 7.5。',
+      },
+    })
+    expect(equivalent.amendment_basis_passed).toBe(true)
+    expect(violations(equivalent)).toEqual([])
+  })
+
+  it('纯编号的 amended_claims / claims_draft 也执行 A33，且正文修改段优先于旧 claims_draft', async () => {
+    const original = '1. 一种装置，包括壳体。'
+    const amended = '1. 一种装置，包括壳体和太阳能板。'
+    const rawAmended = await handler.execute({
+      state: { amended_claims: amended, claims: original },
+    })
+    expect(rawAmended.amendment_basis_passed).toBe(false)
+    expect(violations(rawAmended)[0]?.addedSpan).toBe('太阳能板')
+
+    const rawClaimsDraft = await handler.execute({
+      state: { claims_draft: amended, claims: original },
+    })
+    expect(rawClaimsDraft.amendment_basis_passed).toBe(false)
+    expect(violations(rawClaimsDraft)[0]?.addedSpan).toBe('太阳能板')
+
+    const oldDraftWithResponse = await handler.execute({
+      state: {
+        claims_draft: original,
+        draft: amendedDraft(amended),
+        claims: original,
+      },
+    })
+    expect(oldDraftWithResponse.amendment_basis_passed).toBe(false)
+    expect(violations(oldDraftWithResponse)[0]?.addedSpan).toBe('太阳能板')
+  })
+
   it('单字新增连同相邻上下文有记载 → 通过', async () => {
     const out = await handler.execute({
       state: {

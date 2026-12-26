@@ -25,7 +25,8 @@
  * 的输入列）。
  */
 
-import type { ChartRowMatch, ClaimElementRef, Mapping } from '../claim-chart/protocol/types.ts'
+import type { ChartRowMatch, ClaimElementRef, ClaimRef, Mapping } from '../claim-chart/protocol/types.ts'
+import { referenceAlternatives } from '../claim-chart/runtime/claim-refs.ts'
 
 /** 单条权利要求的全面覆盖结论。 */
 type ClaimCoverageOutcome = 'literal' | 'construction-dependent' | 'equivalence-required' | 'not-covered'
@@ -96,16 +97,19 @@ const CONSTRUCTION_MAPPINGS = new Set<Mapping>(['literal-construction-dependent'
  * @param rows - claim-chart 的行级映射。
  * @param targetId - 被诉方案（`kind: 'accused-product'`）目标 id。
  * @param elements - 权利要求要素列表（含所属权项号）。
+ * @param claimRefs - 图表记录的权利要求引用关系；缺省时按独立权项处理。
  * @returns 全面覆盖判定结果；要素表为空时 `outcome` 为 `undetermined`。
  */
 export function deriveAllElementsCoverage(
   rows: readonly ChartRowMatch[],
   targetId: string,
   elements: readonly ClaimElementRef[],
+  claimRefs?: readonly ClaimRef[],
 ): AllElementsCoverage {
   const targetRows = rows.filter(row => row.targetId === targetId)
-  const claims = groupByClaim(elements).map(([claimNo, claimElements]) =>
-    deriveClaimCoverage(targetRows, claimNo, claimElements))
+  const elementsByClaim = new Map(groupByClaim(elements))
+  const claims = groupByClaim(elements).map(([claimNo]) =>
+    deriveClaimCoverage(targetRows, claimNo, elementsByClaim, claimRefs))
   const best = claims.reduce<ClaimCoverage | undefined>(
     (left, right) => left === undefined || OUTCOME_RANK[right.outcome] > OUTCOME_RANK[left.outcome] ? right : left,
     undefined,
@@ -154,10 +158,47 @@ function groupByClaim(elements: readonly ClaimElementRef[]): [number, ClaimEleme
  * 判定单条权利要求的全部要素是否被目标覆盖。
  * @param targetRows - 该目标的映射行。
  * @param claimNo - 权利要求序号。
- * @param elements - 该权项的要素列表。
+ * @param elementsByClaim - 各权项的要素列表。
+ * @param claimRefs - 权利要求引用关系；缺省时按独立权项处理。
  * @returns 该权项的覆盖判定结果。
  */
 function deriveClaimCoverage(
+  targetRows: readonly ChartRowMatch[],
+  claimNo: number,
+  elementsByClaim: ReadonlyMap<number, readonly ClaimElementRef[]>,
+  claimRefs?: readonly ClaimRef[],
+): ClaimCoverage {
+  // referenceAlternatives returns each exclusive referenced chain excluding the
+  // starting claim; its parent chain is evaluated together with this claim's
+  // own elements. Multiple dependent claims pick the path with the best outcome.
+  const alternatives = claimRefs === undefined ? [] : referenceAlternatives(claimRefs, claimNo)
+  const paths = alternatives.length > 0 ? alternatives.map(path => [claimNo, ...path]) : [[claimNo]]
+  let best: ClaimCoverage | undefined
+  for (const path of paths) {
+    const elements = path.flatMap(part => elementsByClaim.get(part) ?? [])
+    const coverage = deriveElementsCoverage(targetRows, claimNo, elements)
+    if (best === undefined || OUTCOME_RANK[coverage.outcome] > OUTCOME_RANK[best.outcome]) best = coverage
+  }
+  if (best !== undefined) return best
+  return {
+    claimNo,
+    elementCount: 0,
+    outcome: 'not-covered',
+    literalElements: [],
+    constructionDependentElements: [],
+    equivalenceCandidates: [],
+    missingElements: [],
+  }
+}
+
+/**
+ * Judge one element set against its target rows.
+ * @param targetRows - Rows matching the accused target.
+ * @param claimNo - Claim number reported on the coverage.
+ * @param elements - Elements that this claim chain requires.
+ * @returns Coverage for that element set.
+ */
+function deriveElementsCoverage(
   targetRows: readonly ChartRowMatch[],
   claimNo: number,
   elements: readonly ClaimElementRef[],

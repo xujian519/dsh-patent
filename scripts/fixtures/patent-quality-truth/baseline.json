@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-26T15:23:08.596Z",
+  "knownFailures": [],
+  "results": [
+    {
+      "id": "law-verify-gate-truth",
+      "status": "passed",
+      "detail": "空引用 findings=0 unrecognized=1 buildMissing=1; 部分未识别 findings=1 unrecognized=2 renderMissing=1; 干净引用 findings=1 buildMissing=0 renderMissing=0"
+    },
+    {
+      "id": "dependent-claim-parent-features",
+      "status": "passed",
+      "detail": "坏例 outcome=not-covered claimNo=1; 干净对照 outcome=literal"
+    },
+    {
+      "id": "workflow-quality-verdict-truth",
+      "status": "passed",
+      "detail": "干净缺失=0; 质量失败缺失=1; 未评估缺失=1; 法条门失败缺失=1"
+    },
+    {
+      "id": "degraded-stage-not-passed",
+      "status": "passed",
+      "detail": "含降级 spec_check passedAll=false readiness=undetermined; 干净对照 passedAll=true readiness=checks-clear"
+    },
+    {
+      "id": "structured-feature-input-truth",
+      "status": "passed",
+      "detail": "畸形特征 passed=undefined; 干净对照 passed=true"
+    }
+  ]
+}

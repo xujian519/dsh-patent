@@ -485,6 +485,47 @@ export function inferClaimSubjects(inventionName: string): ClaimSubject[] {
 }
 
 /**
+ * Validate one group's dependent tree in group-local coordinates before any
+ * global offset is applied. Local numbering starts at 2 (the independent claim
+ * is 1), and every parent must name an earlier local claim in this group.
+ * @param groupNumber - 1-based group number for the error message.
+ * @param tree - Group-local dependent tree nodes.
+ * @throws ClaimDraftError when a local number or parent reference is invalid.
+ */
+function validateLocalDependentTree(
+  groupNumber: number,
+  tree: readonly { readonly number: number; readonly parent: number | readonly number[] }[],
+): void {
+  const localNumbers = new Set<number>()
+  for (const node of tree) {
+    if (!Number.isInteger(node.number) || node.number < 2) {
+      throw new ClaimDraftError(`第 ${groupNumber} 组从属权利要求局部编号 ${String(node.number)} 非法（应从 2 开始）`)
+    }
+    if (localNumbers.has(node.number)) {
+      throw new ClaimDraftError(`第 ${groupNumber} 组从属权利要求局部编号 ${String(node.number)} 重复`)
+    }
+    localNumbers.add(node.number)
+  }
+  const known = new Set<number>([1, ...localNumbers])
+  for (const node of tree) {
+    const parents = typeof node.parent === 'number' ? [node.parent] : [...node.parent]
+    if (parents.length === 0) {
+      throw new ClaimDraftError(`第 ${groupNumber} 组从属权利要求 ${String(node.number)} 未引用任何在先权利要求`)
+    }
+    if (new Set(parents).size !== parents.length) {
+      throw new ClaimDraftError(`第 ${groupNumber} 组从属权利要求 ${String(node.number)} 重复引用了同一在先权利要求`)
+    }
+    for (const parent of parents) {
+      if (!Number.isInteger(parent) || parent < 1 || parent >= node.number || !known.has(parent)) {
+        throw new ClaimDraftError(
+          `第 ${groupNumber} 组从属权利要求 ${String(node.number)} 的父项 ${String(parent)} 非法（必须是本组在先权项）`,
+        )
+      }
+    }
+  }
+}
+
+/**
  * Render one independent claim and its dependents per subject group, numbering
  * claims globally while remapping each group's local parent references.
  * @param groups - protection-subject groups in claim order.
@@ -517,6 +558,7 @@ function renderSubjectGroups(
       throw new ClaimDraftError(`${CLAIM_SOURCE_EXCLUSIVE_MESSAGE}（第 ${index + 1} 组）`)
     }
     if (tree !== undefined && tree.length > 0) {
+      validateLocalDependentTree(index + 1, tree)
       for (const node of [...tree].sort((left, right) => left.number - right.number)) {
         const number = start + (node.number - 1)
         const parent = typeof node.parent === 'number'

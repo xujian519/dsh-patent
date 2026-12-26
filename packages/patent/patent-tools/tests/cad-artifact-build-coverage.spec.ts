@@ -619,6 +619,7 @@ describe('build_pdir_figure_artifact CAD coverage', () => {
       cwd: source.root,
       workRoot: source.root,
       config: {
+        freecadExecutable: join(source.root, 'missing-freecadcmd'),
         cadAdmission: { gate: 'warning', requireInterferenceCheck: false, requireWallThicknessCheck: false },
       },
       approvals: () => approvals,
@@ -643,6 +644,7 @@ describe('build_pdir_figure_artifact CAD coverage', () => {
       cwd: source.root,
       workRoot: source.root,
       config: {
+        freecadExecutable: join(source.root, 'missing-freecadcmd'),
         cadAdmission: { gate: 'error', requireInterferenceCheck: false, requireWallThicknessCheck: false },
       },
       approvals: () => approvals,

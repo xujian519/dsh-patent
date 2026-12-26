@@ -3,8 +3,25 @@
  * @module @deepseek-ai/dsh-patent-tools/managed-gate
  */
 
-import { filingTextsFromDraft, type SpecDraft } from '@deepseek-ai/dsh-patent-core'
-import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import type { Context } from '@deepseek-ai/cordis'
+import {
+  APPLICATION_CASE_CAPABILITIES,
+  APPLICATION_DRAFT_DOMAIN_TYPES,
+  FIGURE_RETURN_CAPABILITY,
+  FIGURE_RETURN_RECORD_TYPE,
+  FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
+  FigureHandoffError,
+  filingTextsFromDraft,
+  validateFigureWorkbenchReturn,
+  type CaseResourceRevisionRef,
+  type FigureWorkbenchReturn,
+  type SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
+import {
+  PatentCaseProtocolError,
+  type Digest,
+  type PatentCaseProjection,
+} from '@deepseek-ai/dsh-patent-case/protocol'
 import {
   checkGateValidations,
   MANAGED_LAW_VERIFY_VALIDATION,
@@ -13,6 +30,8 @@ import {
   type CaseToolScope,
   type GateValidationRequirement,
 } from '@deepseek-ai/dsh-patent-case-tools'
+import type { DeliveryProfile, ManagedFilingInputCheckResult } from '@deepseek-ai/dsh-patent-filing'
+import { filingJointValidationBlockers } from './application/filing-validation.ts'
 import { MANAGED_FILING_RULE_CHECK_SCOPE } from './managed-rule-gate.ts'
 
 /**
@@ -63,4 +82,182 @@ export async function assertManagedFilingInputChecks(
       + `请对当前草案全文以 scope=${MANAGED_FILING_RULE_CHECK_SCOPE}`
       + '（或 patent-full、领域 scope 等覆盖成文规则域的 scope）重新运行 rule_check，并重新运行 law_verify 后再成文。',
   )
+}
+
+const RETURN_READ_OPTIONS = {
+  capabilities: [...APPLICATION_CASE_CAPABILITIES, FIGURE_RETURN_CAPABILITY],
+}
+
+type ReturnGateScope = Pick<CaseToolScope, 'matterId' | 'projectId' | 'workspaceRoot' | 'restrictionGeneration'>
+
+interface LatestReturnRecord {
+  readonly id: Digest
+  readonly record: FigureWorkbenchReturn
+}
+
+function latestReturnRecord(
+  projection: PatentCaseProjection,
+  scope: ReturnGateScope,
+): LatestReturnRecord | undefined {
+  const entries: LatestReturnRecord[] = []
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== FIGURE_RETURN_RECORD_TYPE) continue
+    let record: FigureWorkbenchReturn
+    try {
+      record = validateFigureWorkbenchReturn(state.record.body)
+    } catch (error: unknown) {
+      throw new PatentCaseProtocolError(
+        'RECORD_INVALID',
+        `图面返回记录 ${state.id} 无效：${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      )
+    }
+    if (String(record.matterId) !== String(scope.matterId)) continue
+    if (scope.projectId === null) {
+      entries.push({ id: state.id as Digest, record })
+      continue
+    }
+    if (String(record.projectId) !== String(scope.projectId)) continue
+    entries.push({ id: state.id as Digest, record })
+  }
+  if (entries.length === 0) return undefined
+  if (scope.projectId === null) {
+    throw new PatentCaseProtocolError(
+      'DEPENDENCY_STALE',
+      '案件存在图面返回记录，但受管成文缺少项目身份，无法验证图面返回联合校验',
+    )
+  }
+  entries.sort((left, right) =>
+    left.record.returnedAt.localeCompare(right.record.returnedAt)
+    || String(left.id).localeCompare(String(right.id)))
+  return entries[entries.length - 1]
+}
+
+function draftRefOf(
+  projection: PatentCaseProjection,
+  projectId: NonNullable<ReturnGateScope['projectId']>,
+  role: keyof typeof APPLICATION_DRAFT_DOMAIN_TYPES,
+): CaseResourceRevisionRef {
+  const domainType = APPLICATION_DRAFT_DOMAIN_TYPES[role]
+  const resources = projection.resources.filter(resource =>
+    resource.scope === 'project'
+    && String(resource.projectId) === String(projectId)
+    && resource.domainType === domainType)
+  if (resources.length !== 1) {
+    throw new PatentCaseProtocolError(
+      'DEPENDENCY_STALE',
+      `无法确定当前申请稿 ${role} 的唯一资源（找到 ${String(resources.length)} 个），不能验证图面返回要求的文稿复核`,
+    )
+  }
+  const resource = resources[0] as (typeof resources)[number]
+  if (resource.heads.length !== 1) {
+    throw new PatentCaseProtocolError(
+      'DEPENDENCY_STALE',
+      `申请稿 ${role} 资源存在 ${String(resource.heads.length)} 个当前版本，不能验证图面返回要求的文稿复核`,
+    )
+  }
+  const head = resource.heads[0] as (typeof resource.heads)[number]
+  if (head.status !== 'available') {
+    throw new PatentCaseProtocolError(
+      'DEPENDENCY_STALE',
+      `申请稿 ${role} 当前版本内容状态为 ${head.status}，不能验证图面返回要求的文稿复核`,
+    )
+  }
+  return {
+    resourceId: resource.resourceId,
+    revisionId: head.revisionId,
+    snapshotDigest: head.snapshotDigest,
+  }
+}
+
+function workbenchProjectionRefOf(
+  projection: PatentCaseProjection,
+  projectId: NonNullable<ReturnGateScope['projectId']>,
+): CaseResourceRevisionRef | null {
+  const resources = projection.resources.filter(resource =>
+    resource.scope === 'project'
+    && String(resource.projectId) === String(projectId)
+    && resource.domainType === FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE)
+  if (resources.length === 0) return null
+  if (resources.length > 1) {
+    throw new PatentCaseProtocolError(
+      'DEPENDENCY_STALE',
+      `项目存在 ${String(resources.length)} 个图面工作台投影资源，无法验证图面返回联合校验`,
+    )
+  }
+  const resource = resources[0] as (typeof resources)[number]
+  if (resource.heads.length !== 1) {
+    throw new PatentCaseProtocolError(
+      'DEPENDENCY_STALE',
+      `图面工作台投影存在 ${String(resource.heads.length)} 个当前版本，无法验证图面返回联合校验`,
+    )
+  }
+  const head = resource.heads[0] as (typeof resource.heads)[number]
+  return {
+    resourceId: resource.resourceId,
+    revisionId: head.revisionId,
+    snapshotDigest: head.snapshotDigest,
+  }
+}
+
+/**
+ * Evaluate the authoritative figure-return joint validation for one managed filing call.
+ * Formal composition rejects any blocker; review composition still runs and carries warning text.
+ * @param ctx - Current patent-tools plugin context carrying the live case service.
+ * @param scope - Guarded managed operation scope for the filing call.
+ * @param profile - Requested delivery profile.
+ * @returns Extra review warnings and validation input refs binding the latest return/projection.
+ * @throws FigureHandoffError when formal composition has return/draft blockers.
+ * @throws PatentCaseProtocolError when the case projection cannot prove current application drafts.
+ */
+export async function checkManagedFilingReturnGate(
+  ctx: Context,
+  scope: ReturnGateScope,
+  profile: DeliveryProfile,
+): Promise<ManagedFilingInputCheckResult> {
+  const service = ctx.get('patentCase')
+  if (service === undefined) return { warnings: [], inputRefs: [] }
+  const projection = await service.readCaseProjection(scope.workspaceRoot, scope.matterId, RETURN_READ_OPTIONS)
+  if (projection.restrictionGeneration !== scope.restrictionGeneration) {
+    throw new PatentCaseProtocolError('RESTRICTION_CHANGED', '案件限制已变化，当前受管成文不能继续')
+  }
+  const latest = latestReturnRecord(projection, scope)
+  if (latest === undefined) return { warnings: [], inputRefs: [] }
+  const projectId = scope.projectId as NonNullable<ReturnGateScope['projectId']>
+  const projectionRef = workbenchProjectionRefOf(projection, projectId)
+  const drafts = {
+    claimsDraft: draftRefOf(projection, projectId, 'claims'),
+    specificationDraft: draftRefOf(projection, projectId, 'specification'),
+    abstractDraft: draftRefOf(projection, projectId, 'abstract'),
+  }
+  const blockers = filingJointValidationBlockers({
+    schemaVersion: 1,
+    matterId: scope.matterId,
+    projectId,
+    deliveryProfile: profile,
+    drafts,
+    projection: projectionRef,
+    figures: [],
+    latestReturn: { recordId: latest.id, returnRecord: latest.record },
+    ruleVersion: 'managed-filing-return-gate',
+    implementationVersion: '1.0.0',
+    restrictionGeneration: scope.restrictionGeneration,
+    outputDigests: [],
+  })
+  const inputRefs = [
+    `patent.figure.return:${String(latest.record.returnId)}:${String(latest.id)}`,
+    ...(projectionRef === null
+      ? []
+      : [`patent.figure.projection:${String(projectionRef.resourceId)}:${String(projectionRef.revisionId)}:${String(projectionRef.snapshotDigest)}`]),
+  ]
+  if (blockers.length === 0) return { warnings: [], inputRefs }
+  const detail = blockers.map(blocker => `${blocker.code}(${blocker.reason})：${blocker.message}`).join('；')
+  if (profile === 'formal') {
+    const blocker = blockers[0] as (typeof blockers)[number]
+    throw new FigureHandoffError(blocker.code, `图面返回联合校验阻断正式成文：${detail}`)
+  }
+  return {
+    warnings: [`图面返回联合校验警告（待确认稿仍生成）：${detail}`],
+    inputRefs,
+  }
 }

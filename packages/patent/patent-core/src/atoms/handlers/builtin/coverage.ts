@@ -18,6 +18,7 @@ import {
   type ChartRowMatch,
   type ChartTargetRef,
   type ClaimElementRef,
+  type ClaimRef,
 } from '../../../claim-chart/protocol/types.ts'
 import { asJsonRecord, readJsonNumber, readJsonString, tryParseJson } from '../../../llm-json.ts'
 import {
@@ -103,7 +104,36 @@ function readCoverageChart(parsed: Record<string, unknown>): CoverageChartResult
     }
     rows.push({ elementId, targetId, mapping: record.mapping })
   }
-  return { ok: true, chart: { targets, rows, elements } }
+  const claims = parsed.claims
+  let claimRefs: InfringementConclusionChart['claims']
+  if (claims !== undefined) {
+    if (!Array.isArray(claims)) {
+      return { ok: false, reason: 'claim_chart_doc.claims 不是数组（应为权项引用关系）' }
+    }
+    const parsedClaims: ClaimRef[] = []
+    for (const [index, entry] of claims.entries()) {
+      const claim = asJsonRecord(entry)
+      if (claim === undefined) return { ok: false, reason: `claim_chart_doc.claims[${index}] 不是对象` }
+      const claimNo = readJsonNumber(claim.claimNo)
+      const claimType = claim.claimType
+      const refersTo = claim.refersTo
+      if ((claimType !== 'independent' && claimType !== 'dependent')
+        || claimNo === undefined || !Number.isSafeInteger(claimNo) || claimNo <= 0
+        || !Array.isArray(refersTo)) {
+        return { ok: false, reason: `claim_chart_doc.claims[${index}] 的 claimNo/claimType/refersTo 非法` }
+      }
+      const references: number[] = []
+      for (const item of refersTo) {
+        if (typeof item !== 'number' || !Number.isSafeInteger(item)) {
+          return { ok: false, reason: `claim_chart_doc.claims[${index}] 的 refersTo 含非法权项号` }
+        }
+        references.push(item)
+      }
+      parsedClaims.push({ claimNo, claimType, refersTo: references })
+    }
+    claimRefs = parsedClaims
+  }
+  return { ok: true, chart: { targets, rows, elements, ...(claimRefs === undefined ? {} : { claims: claimRefs }) } }
 }
 
 /** coverage 执行器：读 claim-chart 文档，输出覆盖结论与等同矛盾。 */

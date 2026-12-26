@@ -316,7 +316,7 @@ describe('validateSpecification 正式提交阻断口径', () => {
       title: input.title,
     })
     expect(out.draftDigest).toBe(expected)
-    expect(out.evaluated.at(-1)).toEqual({
+    expect(out.evaluated.find(entry => entry.field === 'draft')).toEqual({
       field: 'draft',
       chars: draftTextsChars(input),
       digest: expected,

@@ -225,7 +225,8 @@ export type VersionReviewClaimedOriginalFinding = {
 /** Whether an old receipt can approve the current version. */
 export type VersionReviewPreviousReceipt = {
   readonly receiptRef: string
-  readonly status: 'valid' | 'stale'
+  readonly status: 'verified' | 'stale' | 'unverified'
+  readonly verified: boolean
   readonly boundToCurrent: boolean
   readonly reason: string
 }

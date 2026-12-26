@@ -20,6 +20,9 @@ export const PROBED_SERVICES = [
   'patentCasePolicy',
   'writingPatterns',
   'patentFigureCapabilities',
+  'patentFilingManaged',
+  'patentRuleManagedGate',
+  'patentCadSources',
 ] as const
 
 /** Filled by {@link apply}; read by the driver after boot. */

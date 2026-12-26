@@ -6,10 +6,12 @@ import {
   declaredCountTotal,
   declaredToolCounts,
   findGatePrerequisiteDocViolations,
+  findSkillRouteViolations,
   findTemplateCountViolations,
   findTemplateStatementViolations,
   findToolCountViolations,
   findToolRefViolations,
+  findWorkflowManifestRefViolations,
   loadPresetCorpus,
   mountedToolNames,
   mountedToolsByPackage,
@@ -357,6 +359,101 @@ describe('toolReferences', () => {
   })
 })
 
+describe('findWorkflowManifestRefViolations', () => {
+  const sourceOf = (source: string): PresetCorpus => corpusOf('a', FS_PRESET, source)
+
+  it('reports short names in manifestId clauses, prose, and the builtin list', () => {
+    const source = [
+      'use patent_workflow_run（manifestId=oa_response）',
+      'manifestId: novelty',
+      'manifestId 为 patent_novelty_v1 或 patent_inventiveness_v1',
+      '（9 个内置：novelty、patent_disclosure_v1、patent_inventiveness_v1、patent_patentability_v1、patent_oa_response_v1、patent_invalidation_v1、patent_reexamination_v1、patent_infringement_v1、patent_filing_review_v1）',
+    ].join('\n')
+    expect(findWorkflowManifestRefViolations([sourceOf(source)])).toEqual([
+      'skills/a/probe/SKILL.md:1: manifest `oa_response` is not a builtin workflow manifest id (manifestId=<id>)',
+      'skills/a/probe/SKILL.md:2: manifest `novelty` is not a builtin workflow manifest id (manifestId: <id>)',
+      'skills/a/probe/SKILL.md:4: manifest `novelty` is not a builtin workflow manifest id (builtin manifest list)',
+    ])
+  })
+
+  it('checks field manifestId equals in preset YAML and accepts full ids', () => {
+    const yaml = [
+      '- insert:',
+      '    - id: patent-rule',
+      '      config:',
+      '        deliveryGate:',
+      '          - tool: render_patent_document',
+      '            evidence:',
+      '              patent_workflow_run:',
+      '                - field: manifestId',
+      '                  equals: [patent_oa_response_v1, oa_response]',
+    ].join('\n')
+    expect(findWorkflowManifestRefViolations([corpusOf('a', yaml)])).toEqual([
+      'presets/a.patch.yml:9: manifest `oa_response` is not a builtin workflow manifest id (field: manifestId equals)',
+    ])
+  })
+
+  it('reports a builtin list count that differs from the registry', () => {
+    const source = '（8 个内置：patent_novelty_v1）'
+    expect(findWorkflowManifestRefViolations([sourceOf(source)])).toEqual([
+      'skills/a/probe/SKILL.md:1: builtin manifest list states 8 entries, registry carries 9',
+      'skills/a/probe/SKILL.md:1: builtin manifest list states 8 entries but lists 1',
+    ])
+  })
+
+  it('accepts full ids and ignores stage ids, mode values, and hyphenated skill names', () => {
+    const source = [
+      'manifestId=patent_oa_response_v1',
+      'manifestId: patent_novelty_v1',
+      'manifestId 为 patent_novelty_v1 或 patent_inventiveness_v1',
+      '（9 个内置：patent_novelty_v1、patent_disclosure_v1、patent_inventiveness_v1、patent_patentability_v1、patent_oa_response_v1、patent_invalidation_v1、patent_reexamination_v1、patent_infringement_v1、patent_filing_review_v1）',
+      '`novelty` 阶段，mode=infringement，技能 patent-novelty-inventiveness',
+    ].join('\n')
+    expect(findWorkflowManifestRefViolations([sourceOf(source)])).toEqual([])
+  })
+})
+
+describe('findSkillRouteViolations', () => {
+  const presetSource = (prefix: string): string => [
+    '- insert:',
+    '    - id: persona',
+    '      config:',
+    '        prefix: |-',
+    `          ${prefix}`,
+  ].join('\n')
+
+  const skillFile = (name: string) => ({
+    path: `packages/bundle/web-app/skills/patent/${name}/SKILL.md`,
+    source: 'skill',
+  })
+
+  it('reports a shipped patent skill the persona never names', () => {
+    const corpus: PresetCorpus = {
+      preset: 'patent',
+      presetFile: { path: 'packages/bundle/web-app/presets/patent.patch.yml', source: presetSource('route patent-invalidation-defense') },
+      readmeFiles: [],
+      skillFiles: [skillFile('patent-invalidation-defense'), skillFile('patent-other')],
+    }
+    expect(findSkillRouteViolations([corpus])).toEqual([
+      'packages/bundle/web-app/presets/patent.patch.yml: persona does not route shipped skill `patent-other` (skills/patent/patent-other)',
+    ])
+  })
+
+  it('accepts a persona that names every shipped patent skill and ignores other presets', () => {
+    const patent: PresetCorpus = {
+      preset: 'patent',
+      presetFile: { path: 'packages/bundle/web-app/presets/patent.patch.yml', source: presetSource('route patent-invalidation-defense patent-other') },
+      readmeFiles: [],
+      skillFiles: [skillFile('patent-invalidation-defense'), skillFile('patent-other')],
+    }
+    const legal: PresetCorpus = {
+      ...corpusOf('legal', FS_PRESET, 'skill', ''),
+      skillFiles: [{ path: 'packages/bundle/web-app/skills/legal/ip/legal-ip/SKILL.md', source: 'skill' }],
+    }
+    expect(findSkillRouteViolations([patent, legal])).toEqual([])
+  })
+})
+
 describe('findToolRefViolations', () => {
   it('accepts a reference the preset mounts and a cataloged alias', () => {
     const preset = [FS_PRESET, "    - name: '@deepseek-ai/dsh-tool-subagent'", ''].join('\n')
@@ -621,6 +718,8 @@ describe('shipped preset corpus', () => {
     const catalogSource = readFileSync(resolve(root, 'docs/tool-catalog.md'), 'utf8')
     expect([
       ...findToolRefViolations(catalogSource, corpus),
+      ...findWorkflowManifestRefViolations(corpus),
+      ...findSkillRouteViolations(corpus),
       ...findToolCountViolations(catalogSource, corpus),
       ...findTemplateCountViolations(catalogSource),
     ]).toEqual([])

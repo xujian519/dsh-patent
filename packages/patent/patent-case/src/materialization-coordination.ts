@@ -1,5 +1,5 @@
 import type { BigIntStats } from 'node:fs'
-import { lstat, readdir, readFile } from 'node:fs/promises'
+import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { canonicalDigest, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
@@ -59,6 +59,33 @@ export async function observeFileIdentity(path: string): Promise<Materialization
   } catch (error) {
     /* v8 ignore next -- Only external replacement between publication and lstat reaches this OS failure. */
     throw unavailable('无法读取可读文件身份', error)
+  }
+}
+
+/**
+ * Reopen one file and read its full contents from the same descriptor used to
+ * inspect identity, bypassing candidate-scan caches for pre-publication proof.
+ * @param path - Absolute path of the continuation target.
+ * @returns Fresh identity and content digest verified from one descriptor.
+ */
+async function freshFileDigest(path: string): Promise<{ readonly fileIdentity: MaterializationFileIdentity; readonly digest: Digest }> {
+  try {
+    const handle = await open(path, 'r')
+    try {
+      const before = await handle.stat({ bigint: true })
+      if (!before.isFile()) throw new Error('目标不是普通文件')
+      const bytes = await handle.readFile()
+      const after = await handle.stat({ bigint: true })
+      if (before.dev !== after.dev || before.ino !== after.ino || before.birthtimeNs !== after.birthtimeNs
+        || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) {
+        throw new Error('读取期间文件发生变化')
+      }
+      return { fileIdentity: fileIdentityFromStats(after), digest: contentDigest(bytes) }
+    } finally {
+      await handle.close()
+    }
+  } catch (error) {
+    throw unavailable('无法重新读取生效候选文件', error)
   }
 }
 
@@ -234,8 +261,9 @@ export async function reconcileMaterializationBindings(
       continue
     }
     const candidate = [...distinct.values()][0] as (typeof candidates)[number]
-    const freshIdentity = await observeFileIdentity(candidate.target.absolutePath)
-    const freshDigest = await digestOf(candidate.target)
+    const fresh = await freshFileDigest(candidate.target.absolutePath)
+    const freshIdentity = fresh.fileIdentity
+    const freshDigest = fresh.digest
     /* v8 ignore next 7 -- The target was verified above; only external replacement before publication reaches this conflict. */
     if (!sameFileIdentity(candidate.source.fileIdentity as MaterializationFileIdentity, freshIdentity)
       || freshDigest !== candidate.source.snapshotDigest) {

@@ -74,6 +74,21 @@ describe('FigureAnalysisHandler', () => {
     }
   })
 
+  it('纯空白标号降级，合法标号去首尾空白', async () => {
+    for (const blank of ['   ', '\t\n']) {
+      const out = await run({
+        figure_files: ['fig1.svg'],
+        figure_analysis: JSON.stringify([{ figureNumber: 1, usable: true, components: [{ refNumber: blank }] }]),
+      })
+      expect(String(out._error)).toContain('refNumber 不能为空白')
+    }
+    const trimmed = await run({
+      figure_files: ['fig1.svg'],
+      figure_analysis: JSON.stringify([{ figureNumber: 1, usable: true, components: [{ refNumber: ' 10 ' }] }]),
+    })
+    expect(trimmed.figure_analysis).toEqual([{ figureNumber: 1, usable: true, components: [{ refNumber: '10' }] }])
+  })
+
   it('未登记字段与空标号按 schema 漂移拒绝', async () => {
     const cases: [unknown, string][] = [
       [[{ usable: true, components: [], reason: '额外说明' }], 'reason'],

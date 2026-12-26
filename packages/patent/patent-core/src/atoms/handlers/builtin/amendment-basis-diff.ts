@@ -29,17 +29,51 @@ export type AddedSpan = {
 }
 
 /**
- * 规范化文本：去空白、标点与权利要求连接词，统一小写。
+ * 规范化文本：去空白、非语义标点与权利要求连接词；保留数字内部的语义符号
+ * （小数点、正负号、范围符、百分号、温度符号、单位斜线等），避免 7.5 与 75
+ * 被读成同一串字符。
  * @param text - 原始文本。
- * @returns 只保留字符与数字的规范化文本。
+ * @returns 保留字母、数字及其语义符号的规范化文本。
  */
 export function normalize(text: string): string {
   return text
+    .normalize('NFKC')
     .replace(/^根据权利要求\s*\d+(?:\s*或\s*\d+)*\s*所述的?/u, '')
     .replace(CLAIM_BOILERPLATE, '')
     .replace(/^一种/u, '')
-    .replace(/[^\p{L}\p{N}]/gu, '')
-    .toLowerCase()
+    .replace(/−/gu, '-')
+    .replace(/\s+/gu, '')
+    .replace(/[^\p{L}\p{N}.+\-%‰°℃/±≤≥<>~]/gu, '')
+}
+
+/** One atomic comparison token with its start offset in the normalized text. */
+type ComparisonToken = { readonly text: string; readonly start: number }
+
+/**
+ * Split normalized text into atomic numeric/unit tokens and single characters so
+ * numeric punctuation cannot be skipped by character-level matching.
+ * @param text - Normalized text.
+ * @returns Tokens in source order with their character offsets.
+ */
+function comparisonTokens(text: string): ComparisonToken[] {
+  const tokens: ComparisonToken[] = []
+  const numeric = /[+-]?\d+(?:\.\d+)?(?:[%‰°℃]|(?:[A-Za-zµμ]+(?:\/[A-Za-zµμ]+)*))?/gu
+  let cursor = 0
+  const pushChars = (slice: string, offset: number): void => {
+    let position = offset
+    for (const ch of slice) {
+      tokens.push({ text: ch, start: position })
+      position += ch.length
+    }
+  }
+  for (const match of text.matchAll(numeric)) {
+    const index = match.index
+    pushChars(text.slice(cursor, index), cursor)
+    tokens.push({ text: match[0], start: index })
+    cursor = index + match[0].length
+  }
+  pushChars(text.slice(cursor), cursor)
+  return tokens
 }
 
 /**
@@ -56,19 +90,21 @@ export function addedSpans(amended: string, source: string): AddedSpan[] {
   if (amended.length === 0 || source.length === 0) {
     return amended.length > 0 ? [{ text: amended, start: 0 }] : []
   }
-  if ((amended.length + 1) * (source.length + 1) > MAX_DIFF_CELLS) {
-    return prefixAddedSpans(amended, source)
+  const amendedTokens = comparisonTokens(amended)
+  const sourceTokens = comparisonTokens(source)
+  if ((amendedTokens.length + 1) * (sourceTokens.length + 1) > MAX_DIFF_CELLS) {
+    return prefixAddedSpans(amendedTokens, sourceTokens)
   }
 
-  const width = amended.length + 1
-  const cells = new Uint16Array((source.length + 1) * width)
-  // 下标全部落在已分配的 (source.length + 1) × width 表内。
-  const cellAt = (index: number): number => Number(cells[index])
-  for (let i = source.length - 1; i >= 0; i -= 1) {
+  const width = amendedTokens.length + 1
+  const cells = new Uint32Array((sourceTokens.length + 1) * width)
+  // 下标全部落在已分配的 (sourceTokens.length + 1) × width 表内。
+  const cellAt = (index: number): number => cells[index] ?? 0
+  for (let i = sourceTokens.length - 1; i >= 0; i -= 1) {
     const rowBase = i * width
     const nextBase = rowBase + width
-    for (let j = amended.length - 1; j >= 0; j -= 1) {
-      cells[rowBase + j] = source.charCodeAt(i) === amended.charCodeAt(j)
+    for (let j = amendedTokens.length - 1; j >= 0; j -= 1) {
+      cells[rowBase + j] = sourceTokens[i]?.text === amendedTokens[j]?.text
         ? cellAt(nextBase + j + 1) + 1
         : Math.max(cellAt(nextBase + j), cellAt(rowBase + j + 1))
     }
@@ -79,8 +115,9 @@ export function addedSpans(amended: string, source: string): AddedSpan[] {
   let currentStart = 0
   let i = 0
   let j = 0
-  while (j < amended.length) {
-    if (i < source.length && source.charCodeAt(i) === amended.charCodeAt(j)) {
+  while (j < amendedTokens.length) {
+    const amendedToken = amendedTokens[j] as ComparisonToken
+    if (i < sourceTokens.length && sourceTokens[i]?.text === amendedToken.text) {
       if (current.length > 0) {
         spans.push({ text: current, start: currentStart })
         current = ''
@@ -89,12 +126,12 @@ export function addedSpans(amended: string, source: string): AddedSpan[] {
       j += 1
       continue
     }
-    if (i < source.length && cellAt((i + 1) * width + j) >= cellAt(i * width + j + 1)) {
+    if (i < sourceTokens.length && cellAt((i + 1) * width + j) >= cellAt(i * width + j + 1)) {
       i += 1
       continue
     }
-    if (current.length === 0) currentStart = j
-    current += amended.charAt(j)
+    if (current.length === 0) currentStart = amendedToken.start
+    current += amendedToken.text
     j += 1
   }
   if (current.length > 0) spans.push({ text: current, start: currentStart })
@@ -102,21 +139,26 @@ export function addedSpans(amended: string, source: string): AddedSpan[] {
 }
 
 /**
- * 线性前缀匹配：LCS 超限时的保守兜底。
- * @param amended - 规范化后的修改文本。
- * @param source - 规范化后的对照文本。
- * @returns 原文中不存在的连续片段及其起点。
+ * Linear token matching fallback when the LCS table exceeds its budget.
+ * @param amendedTokens - Tokens of the amended text.
+ * @param sourceTokens - Tokens of the source text.
+ * @returns Added token spans and their character offsets.
  */
-function prefixAddedSpans(amended: string, source: string): AddedSpan[] {
+function prefixAddedSpans(
+  amendedTokens: readonly ComparisonToken[],
+  sourceTokens: readonly ComparisonToken[],
+): AddedSpan[] {
   const spans: AddedSpan[] = []
+  const sourceKey = `\u0000${sourceTokens.map(token => token.text).join('\u0000')}\u0000`
   let current = ''
   let currentStart = 0
   let index = 0
-  while (index < amended.length) {
+  while (index < amendedTokens.length) {
     let matched = 0
-    const maxLength = Math.min(MAX_MATCH_LENGTH, amended.length - index)
-    for (let length = maxLength; length >= 2; length -= 1) {
-      if (source.includes(amended.slice(index, index + length))) {
+    const maxLength = Math.min(MAX_MATCH_LENGTH, amendedTokens.length - index)
+    for (let length = maxLength; length >= 1; length -= 1) {
+      const key = `\u0000${amendedTokens.slice(index, index + length).map(token => token.text).join('\u0000')}\u0000`
+      if (sourceKey.includes(key)) {
         matched = length
         break
       }
@@ -129,8 +171,9 @@ function prefixAddedSpans(amended: string, source: string): AddedSpan[] {
       index += matched
       continue
     }
-    if (current.length === 0) currentStart = index
-    current += amended.charAt(index)
+    const token = amendedTokens[index] as ComparisonToken
+    if (current.length === 0) currentStart = token.start
+    current += token.text
     index += 1
   }
   if (current.length > 0) spans.push({ text: current, start: currentStart })
@@ -164,8 +207,25 @@ function trimFunctionEdges(span: string): string {
 export function findBasisGap(span: AddedSpan, amended: string, basis: string): string | undefined {
   const trimmed = trimFunctionEdges(span.text)
   if (trimmed.length === 0) return undefined
-  if (trimmed.length > 1) return basis.includes(trimmed) ? undefined : trimmed
+  if (trimmed.length > 1) return containsTokenSequence(basis, trimmed) ? undefined : trimmed
   const start = span.start + span.text.indexOf(trimmed)
   const context = amended.slice(Math.max(0, start - 1), start + 2)
   return basis.includes(context) ? undefined : trimmed
+}
+
+/**
+ * Find a token sequence at token boundaries so `5%` does not match inside the
+ * different numeric token `0.5%`.
+ * @param basis - Normalized source text.
+ * @param needle - Added normalized span.
+ * @returns True when the span's tokens occur contiguously in the basis tokens.
+ */
+function containsTokenSequence(basis: string, needle: string): boolean {
+  const haystack = comparisonTokens(basis).map(token => token.text)
+  const wanted = comparisonTokens(needle).map(token => token.text)
+  if (wanted.length === 0 || wanted.length > haystack.length) return false
+  for (let start = 0; start <= haystack.length - wanted.length; start += 1) {
+    if (wanted.every((token, offset) => haystack[start + offset] === token)) return true
+  }
+  return false
 }

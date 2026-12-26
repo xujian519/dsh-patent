@@ -12,6 +12,7 @@
 
 import type { AdversaryDispute } from './types.ts'
 import { GROUND_TO_STATUTE } from './types.ts'
+import { deriveClaimRefs } from '../claim-chart/runtime/claim-refs.ts'
 
 /**
  * 换位审查报告：评估最终意见陈述书的论证强度。
@@ -221,13 +222,16 @@ export function detectEvidenceGaps(
  */
 export function detectClaimsCoverage(finalDraft: string, claims: string): string[] {
   const gaps: string[] = []
-  // 提取权利要求中的编号权项标记（“权利要求 1”“权 1”等）
-  const claimMarkers = claims.match(/(?:权利要求|权)\s*\d+/g) ?? []
-  if (claimMarkers.length === 0) return gaps
-  const uniqueMarkers = [...new Set(claimMarkers)]
-  const citedMarkers = uniqueMarkers.filter(m => finalDraft.includes(m))
-  if (citedMarkers.length === 0 && uniqueMarkers.length > 0) {
-    gaps.push(`最终产物未引用任何权利要求编号（共 ${uniqueMarkers.length} 项权项标记未覆盖）`)
+  // Read standard numbered claims first, then keep inline "权利要求 N/权 N"
+  // markers so both numbered claim documents and prose references are covered.
+  const structured = deriveClaimRefs(claims).map(ref => ref.claimNo)
+  const markers = [...claims.matchAll(/(?:权利要求|权)\s*(\d+)/gu)].map(match => Number(match[1] ?? ''))
+  const numbers = [...new Set([...structured, ...markers])].filter(value => Number.isSafeInteger(value) && value > 0)
+  if (numbers.length === 0) return gaps
+  const normalizedDraft = finalDraft.normalize('NFKC').replace(/\s+/gu, '')
+  const cited = numbers.filter(number => new RegExp(`(?:权利要求|权)${String(number)}(?!\\d)|第${String(number)}项`, 'u').test(normalizedDraft))
+  if (cited.length === 0) {
+    gaps.push(`最终产物未引用任何权利要求编号（共 ${String(numbers.length)} 项权项标记未覆盖）`)
   }
   return gaps
 }

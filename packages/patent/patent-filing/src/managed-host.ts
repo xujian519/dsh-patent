@@ -6,7 +6,7 @@
 import type { FigureCapabilityProviders, SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { DeliveryProfile } from './types.ts'
-import type { ManagedFilingScope } from './filing/managed-review.ts'
+import type { ManagedFilingInputCheckResult, ManagedFilingScope } from './filing/managed-review.ts'
 
 /** Exact draft revision selected for a managed filing tool call. */
 export interface ManagedFilingDraftRevision {
@@ -70,7 +70,7 @@ export interface ManagedFilingScopeResolution {
   readonly inputChecks: (input: {
     readonly draft: SpecDraft
     readonly profile: DeliveryProfile
-  }) => Promise<void>
+  }) => Promise<ManagedFilingInputCheckResult | void>
 }
 
 /** Host bridge resolving managed filing scopes and scoped figure providers. */

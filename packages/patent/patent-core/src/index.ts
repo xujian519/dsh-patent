@@ -977,6 +977,14 @@ export type {
   FigureReviewCriteria,
 } from './figure/acceptance.ts'
 
+// SVG 文本可见性扫描：图号证据与落版检查共用同一可见性事实源。
+export { parseSvgAttributes, scanSvgVisibleTexts } from './figure/svg-visibility.ts'
+export type {
+  SvgAttributeMap,
+  SvgScannedText,
+  SvgTextScanResult,
+} from './figure/svg-visibility.ts'
+
 // 审批凭证：由宿主签发，普通 JSON 字段不能替代；解析与校验拒绝未发布版本与伪造引用。
 export {
   approvalCaseId,
@@ -1076,6 +1084,8 @@ export {
   FIGURE_COMPATIBILITY_RECORD_TYPE,
   FIGURE_HANDOFF_CAPABILITY,
   FIGURE_HANDOFF_RECORD_TYPE,
+  FIGURE_RETURN_CAPABILITY,
+  FIGURE_RETURN_RECORD_TYPE,
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   FigureHandoffError,
   FigureHandoffContractError,

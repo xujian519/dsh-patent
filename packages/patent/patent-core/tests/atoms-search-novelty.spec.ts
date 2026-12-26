@@ -436,3 +436,26 @@ it('novelty：无 LLM / 缺 assessments / 缺 conclusion', async () => {
   const failing = await h.execute({ state: { features: ['F1'] }, provider: { callLLM: async () => { throw new Error('x') } } })
   expect(String(failing._error)).toMatch(/LLM 调用失败/)
 })
+
+it('novelty：空、无关、遗漏和冲突的 assessments 降级，完整覆盖才成功', async () => {
+  const h = new NoveltyHandler()
+  const state = { features: ['A', 'B'], prior_art: [] }
+  const run = (assessments: unknown[]) => h.execute({
+    state,
+    provider: { callLLM: async () => JSON.stringify({ assessments, conclusion: 'c' }) },
+  })
+  expect(String((await run([]))._error)).toMatch(/assessments 为空/)
+  expect(String((await run([{ feature: '无关特征', disclosed: false }]))._error)).toMatch(/不是输入特征/)
+  expect(String((await run([{ feature: 'A', disclosed: false }]))._error)).toMatch(/未覆盖输入特征：B/)
+  expect(String((await run([
+    { feature: 'A', disclosed: false },
+    { feature: 'A', disclosed: true },
+    { feature: 'B', disclosed: false },
+  ]))._error)).toMatch(/互相冲突/)
+  const ok = await run([
+    { feature: 'A', disclosed: false },
+    { feature: 'B', disclosed: true },
+  ])
+  expect(ok._error).toBeUndefined()
+  expect(ok.novelty_conclusion).toBe('c')
+})

@@ -54,11 +54,52 @@ function baseDrafts(): FilingJointValidationDrafts {
   }
 }
 
-function updatedDrafts(): FilingJointValidationDrafts {
+function updatedRole(ref: CaseResourceRevisionRef, seed: string): CaseResourceRevisionRef {
   return {
-    claimsDraft: revisionRef('a'),
-    specificationDraft: revisionRef('b'),
-    abstractDraft: revisionRef('c'),
+    ...ref,
+    revisionId: brandString<RevisionId>(`revision_${seed.repeat(32)}`),
+    snapshotDigest: digest(seed),
+  }
+}
+
+function updatedDrafts(): FilingJointValidationDrafts {
+  const base = baseDrafts()
+  return {
+    claimsDraft: updatedRole(base.claimsDraft, 'a'),
+    specificationDraft: updatedRole(base.specificationDraft, 'b'),
+    abstractDraft: updatedRole(base.abstractDraft, 'c'),
+  }
+}
+
+function updateRoles(...roles: readonly ('claims' | 'specification' | 'abstract')[]): FilingJointValidationDrafts {
+  const base = baseDrafts()
+  const next = updatedDrafts()
+  return {
+    claimsDraft: roles.includes('claims') ? next.claimsDraft : base.claimsDraft,
+    specificationDraft: roles.includes('specification') ? next.specificationDraft : base.specificationDraft,
+    abstractDraft: roles.includes('abstract') ? next.abstractDraft : base.abstractDraft,
+  }
+}
+
+function semanticChange(
+  requiredDraftReviews: readonly ('claims' | 'specification' | 'abstract')[],
+): FigureWorkbenchReturn['changes'][number] {
+  return {
+    figureId: brandString<FigureId>('figure-1'),
+    figureNumber: 1,
+    kinds: ['semantic'],
+    before: {
+      artifactRef: `drawing_artifact@${'4'.repeat(64)}`,
+      artifactDigest: '4'.repeat(64),
+      receiptRef: null,
+    },
+    after: {
+      artifactRef: `drawing_artifact@${'5'.repeat(64)}`,
+      artifactDigest: '5'.repeat(64),
+      receiptRef: null,
+    },
+    requiredDraftReviews,
+    unclassifiedFields: [],
   }
 }
 
@@ -103,6 +144,7 @@ function returnRecord(options: {
   readonly requiresDraftReview?: boolean
   readonly draftStale?: boolean
   readonly returnedAt?: string
+  readonly changes?: readonly FigureWorkbenchReturn['changes'][number][]
 } = {}): FigureWorkbenchReturn {
   const drafts = asDraftSnapshot(options.drafts ?? baseDrafts())
   return {
@@ -115,7 +157,7 @@ function returnRecord(options: {
     returnProjection: revisionRef('4'),
     baseDrafts: drafts,
     returnedDrafts: drafts,
-    changes: [],
+    changes: [...(options.changes ?? [])],
     requiresDraftReview: options.requiresDraftReview ?? false,
     draftStale: options.draftStale ?? false,
     operationId: brandString<OperationId>(`operation_${'a'.repeat(32)}`),
@@ -418,12 +460,86 @@ describe('managed filing joint validation boundary', () => {
   })
 
   it('requires a draft revision after a semantic return requests draft review', () => {
-    const review = input({ formal: true, withReturn: true, returnOptions: { requiresDraftReview: true } })
+    const review = input({
+      formal: true,
+      withReturn: true,
+      returnOptions: {
+        requiresDraftReview: true,
+        changes: [semanticChange(['claims'])],
+      },
+    })
     expect(filingJointValidationBlockers(review)).toContainEqual(expect.objectContaining({
       code: 'DRAFT_STALE',
       reason: 'draft-review-required',
     }))
-    expect(filingJointValidationBlockers({ ...review, drafts: updatedDrafts() })).toEqual([])
+    expect(filingJointValidationBlockers({ ...review, drafts: updateRoles('claims') })).toEqual([])
+  })
+
+  it('requires every role named by requiredDraftReviews and fails closed when roles are missing', () => {
+    const review = (required: readonly ('claims' | 'specification' | 'abstract')[], requiresDraftReview = true) =>
+      input({
+        formal: true,
+        withReturn: true,
+        returnOptions: {
+          requiresDraftReview,
+          changes: [semanticChange(required)],
+        },
+      })
+    const multi = review(['claims', 'specification'])
+    expect(filingJointValidationBlockers({ ...multi, drafts: updateRoles('abstract') }))
+      .toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-review-required' }))
+    expect(filingJointValidationBlockers({ ...multi, drafts: updateRoles('claims') }))
+      .toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-review-required' }))
+    expect(filingJointValidationBlockers({ ...multi, drafts: updateRoles('claims', 'specification') })).toEqual([])
+
+    const unspecified = review([])
+    expect(filingJointValidationBlockers(unspecified))
+      .toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-review-required' }))
+    expect(filingJointValidationBlockers({ ...unspecified, drafts: updatedDrafts() }))
+      .toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-review-required' }))
+
+    const revisionOnly = review(['claims'])
+    const sameDigest = { ...baseDrafts().claimsDraft, revisionId: brandString<RevisionId>(`revision_${'d'.repeat(32)}`) }
+    expect(filingJointValidationBlockers({
+      ...revisionOnly,
+      drafts: { ...baseDrafts(), claimsDraft: sameDigest },
+    })).toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-review-required' }))
+  })
+
+  it('requires all baseline roles to be updated for a stale returned draft and rejects reversion', () => {
+    const stale = input({
+      formal: true,
+      withReturn: true,
+      returnOptions: { draftStale: true },
+    })
+    expect(filingJointValidationBlockers(stale)).toContainEqual(expect.objectContaining({
+      code: 'DRAFT_STALE',
+      reason: 'draft-stale',
+    }))
+    expect(filingJointValidationBlockers({ ...stale, drafts: updateRoles('claims', 'specification') }))
+      .toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-stale' }))
+    expect(filingJointValidationBlockers({ ...stale, drafts: updatedDrafts() })).toEqual([])
+
+    const reverted = input({
+      formal: true,
+      withReturn: true,
+      returnOptions: {
+        draftStale: true,
+        changes: [semanticChange(['claims'])],
+      },
+    })
+    const base = baseDrafts()
+    const revertedClaims: CaseResourceRevisionRef = {
+      ...base.claimsDraft,
+      snapshotDigest: digest('d'),
+    }
+    expect(filingJointValidationBlockers({
+      ...reverted,
+      drafts: {
+        ...reverted.drafts,
+        claimsDraft: revertedClaims,
+      },
+    })).toContainEqual(expect.objectContaining({ code: 'DRAFT_STALE', reason: 'draft-stale' }))
   })
 
   it('requires current acceptance and signing receipts for formal filing only', () => {

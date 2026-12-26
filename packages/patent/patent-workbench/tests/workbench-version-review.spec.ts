@@ -67,7 +67,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
     expect(review.status).toBe('requires-professional-review')
     expect(review.differences.some(diff => diff.code === 'geometry-element-changed')).toBe(true)
     expect(review.differences.some(diff => diff.code === 'figure-payload-changed')).toBe(true)
-    expect(review.previousReceipt).toMatchObject({ status: 'stale', boundToCurrent: false })
+    expect(review.previousReceipt).toMatchObject({ status: 'unverified', verified: false, boundToCurrent: false })
     await expect(reader.compareFigureVersions(caseId, 'fig-1', 'bad-ref')).rejects.toMatchObject({
       workbenchError: { code: 'INVALID_INPUT' },
     })
@@ -83,7 +83,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
     })
     expect(claimed.claimedOriginalFindings[0]?.status).toBe('not-found')
     expect(claimed.claimedOriginalFindings[1]?.status).not.toBe('unverified')
-    expect(claimed.previousReceipt).toMatchObject({ status: 'stale', boundToCurrent: false })
+    expect(claimed.previousReceipt).toMatchObject({ status: 'unverified', verified: false, boundToCurrent: false })
     await expect(reader.compareFigureVersions(caseId, 'fig-1', oldSnapshot.artifactRef, undefined, undefined, {
       claimedOriginal: [{ subject: 'component', id: '', quote: 'x' }],
     })).rejects.toMatchObject({ workbenchError: { code: 'INVALID_INPUT' } })
@@ -137,7 +137,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
       undefined,
       options(undefined, { receiptRef }),
     )
-    expect(noDigest.previousReceipt?.status).toBe('stale')
+    expect(noDigest.previousReceipt?.status).toBe('unverified')
     const artifactBound = await reader.compareFigureVersions(
       caseId,
       'fig-1',
@@ -146,7 +146,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
       undefined,
       options(undefined, { receiptRef, artifactDigest: snapshot.artifactDigest }),
     )
-    expect(artifactBound.previousReceipt?.status).toBe('valid')
+    expect(artifactBound.previousReceipt).toMatchObject({ status: 'unverified', verified: false })
     await expect(reader.compareFigureVersions(
       caseId,
       'fig-1',
@@ -155,6 +155,55 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
       undefined,
       options(undefined, { receiptRef, artifactDigest: 'bad' }),
     )).rejects.toMatchObject({ workbenchError: { code: 'INVALID_INPUT' } })
+    const verifiedReader = new WorkbenchCaseReader(root, {
+      approvals: {
+        verify: async request => ({
+          receiptRef: request.receiptRef,
+          issuer: 'host',
+          decision: 'approved' as const,
+        }),
+      },
+    })
+    const verified = await verifiedReader.compareFigureVersions(
+      caseId,
+      'fig-1',
+      snapshot.artifactRef,
+      undefined,
+      undefined,
+      options(undefined, { receiptRef }),
+    )
+    expect(verified.previousReceipt).toMatchObject({ status: 'verified', verified: true, boundToCurrent: true })
+  })
+
+  it('reports a verified old receipt as stale when its digest differs from the current version', async () => {
+    const caseId = 'utility-model-shell-spring'
+    const reader = new WorkbenchCaseReader(root, {
+      approvals: {
+        verify: async request => ({
+          receiptRef: request.receiptRef,
+          issuer: 'host',
+          decision: 'approved' as const,
+        }),
+      },
+    })
+    const oldSnapshot = await reader.readFigureSnapshot(caseId, 'fig-1')
+    const fixture = readWorkbenchFixture('utility-model-shell-spring.json')
+    const figure = fixture.figures[0]!
+    const modified = structuredClone(figure.input)
+    const sections = modified['sections'] as {
+      parts: Array<{ label: string }>
+      relations: Array<{ from: string; to: string }>
+    }
+    sections.parts[0]!.label = '外壳'
+    for (const relation of sections.relations) {
+      if (relation.from === '壳体') relation.from = '外壳'
+      if (relation.to === '壳体') relation.to = '外壳'
+    }
+    await buildFixtureFigure(join(root, caseId), fixture, figure, modified)
+    const review = await reader.compareFigureVersions(caseId, 'fig-1', oldSnapshot.artifactRef)
+    expect(review.current.semanticDigest).not.toBe(review.original.semanticDigest)
+    expect(review.previousReceipt).toMatchObject({ status: 'stale', verified: true, boundToCurrent: false })
+    await buildFixtureFigure(join(root, caseId), fixture, figure, figure.input)
   })
 
   it('reports opt-in D4 and mechanical capabilities and exposes both Remote methods', async () => {

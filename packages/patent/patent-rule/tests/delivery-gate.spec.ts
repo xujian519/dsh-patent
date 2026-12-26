@@ -408,6 +408,9 @@ describe('evidence matching', () => {
       .toBeUndefined()
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'ok', equals: true }])).toBeUndefined()
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'findings', minItems: 1 }])).toBeUndefined()
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'findings', maxItems: 1 }])).toBeUndefined()
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'unrecognized', maxItems: 0 }]))
+      .toContain('未携带 unrecognized')
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'scope' }])).toBeUndefined()
 
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'manifestId', equals: 'other' }]))

@@ -29,6 +29,14 @@
  * checked; that is the form a tool reference takes here, and it keeps prose
  * values such as status words or field names out of the corpus unless they
  * need an explicit exemption.
+ *
+ * Workflow manifest references and the patent persona's skill routing are
+ * checked separately. `manifestId=<id>`, `manifestId: <id>`, a `field:
+ * manifestId` delivery-gate condition's `equals` value(s), and the persona's
+ * builtin manifest list must name shipped manifest ids; the patent persona must
+ * also name every shipped skill directory so a newly added skill cannot stay
+ * unreachable. Stage ids, `mode=` values, and hyphenated skill names remain
+ * outside those checks.
  * @module scripts/verify-preset-tool-refs
  */
 
@@ -356,6 +364,142 @@ export function presetRowRecords(presetSource: string): Record<string, unknown>[
   }
   visit(loadCordisYaml(presetSource))
   return records
+}
+
+/**
+ * Read the persona prefix a preset YAML declares.
+ * @param presetSource - the preset YAML text.
+ * @returns the persona prefix, or an empty string when no persona row carries one.
+ */
+function presetPersonaText(presetSource: string): string {
+  return presetRowRecords(presetSource)
+    .filter(record => record.id === 'persona')
+    .map((record) => {
+      const config = record.config
+      return typeof config === 'object' && config !== null && typeof (config as { prefix?: unknown }).prefix === 'string'
+        ? (config as { prefix: string }).prefix
+        : ''
+    })
+    .join('\n')
+}
+
+/** The id of every builtin patent workflow manifest, derived from the shipped registry. */
+const BUILTIN_MANIFEST_IDS: readonly string[] = builtinPatentManifests.map(manifest => manifest.id)
+const BUILTIN_MANIFEST_ID_SET: ReadonlySet<string> = new Set(BUILTIN_MANIFEST_IDS)
+
+/**
+ * Extract identifier-shaped tokens from one manifest-reference fragment.
+ * @param text - the fragment after a `manifestId` clause or `equals` key.
+ * @returns the identifier tokens in order.
+ */
+function manifestReferenceTokens(text: string): string[] {
+  return [...text.matchAll(/[A-Za-z][A-Za-z0-9_]*/gu)].map(match => match[0])
+}
+
+/**
+ * Check every workflow manifest reference in the shipped preset corpus.
+ *
+ * Explicit `manifestId=<id>` / `manifestId: <id>` clauses, `field: manifestId`
+ * delivery-gate `equals` values (scalar or list), and the persona's builtin
+ * manifest list must name ids declared by `builtinPatentManifests`; a bare
+ * short name, unknown id, or stale list count is reported with its file and
+ * line. Prose words such as a stage id, a `mode=` value, or a hyphenated skill
+ * name are not manifest references and are ignored.
+ * @param corpus - one entry per shipped preset.
+ * @returns one diagnostic per unknown manifest reference, in path and line order.
+ */
+export function findWorkflowManifestRefViolations(corpus: readonly PresetCorpus[]): string[] {
+  const violations: string[] = []
+  const reportUnknown = (file: PresetFile, line: number, token: string, context: string): void => {
+    violations.push(`${file.path}:${String(line)}: manifest \`${token}\` is not a builtin workflow manifest id (${context})`)
+  }
+  for (const entry of corpus) {
+    for (const file of [entry.presetFile, ...entry.readmeFiles, ...entry.skillFiles]) {
+      const lines = file.source.split('\n')
+      for (const [index, line] of lines.entries()) {
+        const lineNumber = index + 1
+        for (const match of line.matchAll(/manifestId\s*=\s*([A-Za-z0-9_.-]+)/gu)) {
+          const token = match[1] as string
+          if (!BUILTIN_MANIFEST_ID_SET.has(token)) reportUnknown(file, lineNumber, token, 'manifestId=<id>')
+        }
+        for (const match of line.matchAll(/manifestId\s*:\s*([A-Za-z0-9_.-]+)/gu)) {
+          const token = match[1] as string
+          if (!BUILTIN_MANIFEST_ID_SET.has(token)) reportUnknown(file, lineNumber, token, 'manifestId: <id>')
+        }
+        for (const match of line.matchAll(/manifestId\s*(?:为|是)\s*([^）)\n]+)/gu)) {
+          for (const token of manifestReferenceTokens(match[1] as string)) {
+            if (!BUILTIN_MANIFEST_ID_SET.has(token)) reportUnknown(file, lineNumber, token, 'manifestId 为/是')
+          }
+        }
+        for (const match of line.matchAll(/（\s*(\d+)\s*个内置[：:]\s*([^）]+)）/gu)) {
+          const statedCount = Number(match[1])
+          const items = (match[2] as string)
+            .split(/[、,，]/u)
+            .map(item => item.trim().replace(/^`+|`+$/gu, ''))
+            .filter(item => item !== '')
+          if (statedCount !== BUILTIN_MANIFEST_IDS.length) {
+            violations.push(
+              `${file.path}:${String(lineNumber)}: builtin manifest list states ${String(statedCount)} entries, registry carries ${String(BUILTIN_MANIFEST_IDS.length)}`,
+            )
+          }
+          if (items.length !== statedCount) {
+            violations.push(
+              `${file.path}:${String(lineNumber)}: builtin manifest list states ${String(statedCount)} entries but lists ${String(items.length)}`,
+            )
+          }
+          for (const item of items) {
+            if (!BUILTIN_MANIFEST_ID_SET.has(item)) reportUnknown(file, lineNumber, item, 'builtin manifest list')
+          }
+        }
+      }
+      for (let index = 0; index < lines.length; index++) {
+        if (!/^\s*-\s+field:\s*manifestId\s*$/u.test(lines[index] as string)) continue
+        for (let next = index + 1; next < Math.min(lines.length, index + 6); next++) {
+          const candidate = lines[next] as string
+          if (/^\s*-\s+field:/u.test(candidate)) break
+          const equals = /^\s*equals:\s*(.+?)\s*$/u.exec(candidate)
+          if (equals === null) continue
+          for (const token of manifestReferenceTokens(equals[1] as string)) {
+            if (!BUILTIN_MANIFEST_ID_SET.has(token)) {
+              reportUnknown(file, next + 1, token, 'field: manifestId equals')
+            }
+          }
+          break
+        }
+      }
+    }
+  }
+  return violations
+}
+
+/**
+ * Check that the patent preset's persona routes every skill directory it ships.
+ * @param corpus - one entry per shipped preset.
+ * @returns one diagnostic per shipped skill directory the patent persona never names.
+ */
+export function findSkillRouteViolations(corpus: readonly PresetCorpus[]): string[] {
+  const violations: string[] = []
+  for (const entry of corpus) {
+    if (entry.preset !== 'patent') continue
+    const persona = presetPersonaText(entry.presetFile.source)
+    const directories = new Set<string>()
+    for (const file of entry.skillFiles) {
+      const normalized = file.path.replaceAll('\\', '/')
+      const marker = 'skills/patent/'
+      const at = normalized.indexOf(marker)
+      if (at === -1) continue
+      const rest = normalized.slice(at + marker.length)
+      const slash = rest.indexOf('/')
+      if (slash <= 0) continue
+      directories.add(rest.slice(0, slash))
+    }
+    for (const directory of [...directories].sort()) {
+      if (!persona.includes(directory)) {
+        violations.push(`${entry.presetFile.path}: persona does not route shipped skill \`${directory}\` (skills/patent/${directory})`)
+      }
+    }
+  }
+  return violations
 }
 
 /** The cataloged tools one preset mounts through one package. */
@@ -782,15 +926,7 @@ export function findGatePrerequisiteDocViolations(corpus: readonly PresetCorpus[
   for (const entry of corpus) {
     // The gate declaration itself names the tool, so only the persona and the
     // written corpus count as routing the model to it.
-    const persona = presetRowRecords(entry.presetFile.source)
-      .filter(record => record.id === 'persona')
-      .map((record) => {
-        const config = record.config
-        return typeof config === 'object' && config !== null && typeof (config as { prefix?: unknown }).prefix === 'string'
-          ? (config as { prefix: string }).prefix
-          : ''
-      })
-      .join('\n')
+    const persona = presetPersonaText(entry.presetFile.source)
     const text = [
       persona,
       ...entry.readmeFiles.map(file => file.source),
@@ -906,6 +1042,8 @@ if (process.argv[1] !== undefined && import.meta.filename === resolve(process.ar
   const violations = [
     ...findToolRefViolations(catalogSource, corpus),
     ...findGatePrerequisiteDocViolations(corpus),
+    ...findWorkflowManifestRefViolations(corpus),
+    ...findSkillRouteViolations(corpus),
     ...findToolCountViolations(catalogSource, corpus),
     ...findTemplateCountViolations(catalogSource, TEMPLATE_IDS),
     ...findTemplateStatementViolations(descriptionSource, TEMPLATE_IDS.length, `${TEMPLATE_DESCRIPTION_PATH}:`),

@@ -66,11 +66,25 @@ function booleanTool(name: string) {
       schema: {
         type: 'object',
         additionalProperties: false,
-        properties: { blocked: { type: 'boolean', required: true } },
+        properties: {
+          blocked: { type: 'boolean', required: true },
+          findings: { type: 'array' },
+          unrecognized: { type: 'array' },
+        },
       },
       render: () => [{ type: 'text', text: 'checked' }],
     },
-    execute: async args => ({ blocked: typeof args.text === 'string' && args.text.includes('BLOCK') }),
+    execute: async (args) => {
+      const text = typeof args.text === 'string' ? args.text : ''
+      const blocked = text.includes('BLOCK')
+      if (text.includes('EMPTY_LAW')) return { blocked, findings: [], unrecognized: [] }
+      if (text.includes('UNRECOGNIZED_LAW')) return { blocked, findings: [], unrecognized: ['第22条'] }
+      return {
+        blocked,
+        findings: blocked ? [] : [{ raw: '专利法第22条', decision: 'valid' }],
+        unrecognized: [],
+      }
+    },
   })
 }
 
@@ -203,6 +217,28 @@ describe('managed delivery gate', () => {
 
     const built = await call(ctx, 'build_patent_filing', {}, bound, 'bound-build')
     expect(built.isError, JSON.stringify(built)).toBe(false)
+  })
+
+  it('records zero-citation or unrecognized law_verify results as not assessed', async () => {
+    const { ctx, workspace, bound } = await fixture()
+    expect(await call(ctx, 'law_verify', { text: 'EMPTY_LAW' }, bound, 'bound-law-empty')).toMatchObject({ isError: false })
+    expect(await call(ctx, 'law_verify', { text: 'UNRECOGNIZED_LAW' }, bound, 'bound-law-unrecognized'))
+      .toMatchObject({ isError: false })
+    const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    const validations = projection.records.flatMap(state =>
+      state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
+    const empty = validations.find(item =>
+      item.capability === 'patent.law_verify' && item.inputRefs.includes(textGateInputRef('text', 'EMPTY_LAW')))
+    expect(empty).toMatchObject({
+      outcome: 'not_assessed',
+      conditions: ['no-verified-citations'],
+    })
+    const unrecognized = validations.find(item =>
+      item.capability === 'patent.law_verify' && item.inputRefs.includes(textGateInputRef('text', 'UNRECOGNIZED_LAW')))
+    expect(unrecognized).toMatchObject({
+      outcome: 'not_assessed',
+      conditions: ['no-verified-citations', 'unrecognized-citations'],
+    })
   })
 
   it('records a default-scope rule_check as not assessed for the filing gate', async () => {

@@ -1,6 +1,6 @@
 /**
  * Mounts the seventeen patent rows the `patent` preset declares and asserts what
- * the composition published: the eight seam services resolve from inside the
+ * the composition published: the eleven seam services resolve from inside the
  * isolate realm, and each package's tools reached the host registry.
  *
  * `patent-preset.spec.ts` reads the preset declaration statically — it proves
@@ -16,12 +16,16 @@
  * suites exercise it through the executor.
  */
 
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { describe, expect, it } from 'vitest'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
+import { PROBED_SERVICES } from './fixtures/patent-mount-probe.ts'
 
 const driver = fileURLToPath(new URL('./fixtures/patent-mount-driver.ts', import.meta.url))
 const configPath = fileURLToPath(new URL('./fixtures/patent-mount.patch.yml', import.meta.url))
+const presetPath = fileURLToPath(new URL('../presets/patent.patch.yml', import.meta.url))
 const repoTsconfig = fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url))
 
 const MARKER = '{"type":"patent-mount-observation"'
@@ -36,7 +40,34 @@ const SEAM_SERVICES = [
   'patentCasePolicy',
   'writingPatterns',
   'patentFigureCapabilities',
+  'patentFilingManaged',
+  'patentRuleManagedGate',
+  'patentCadSources',
 ] as const
+
+/** The isolate realm keys a preset or mount-patch file declares for its patent group. */
+function patentRealmKeys(source: string): string[] {
+  const visit = (value: unknown): string[] | undefined => {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = visit(item)
+        if (found !== undefined) return found
+      }
+      return undefined
+    }
+    if (typeof value !== 'object' || value === null) return undefined
+    const record = value as Record<string, unknown>
+    if (record.id === 'patent' && typeof record.isolate === 'object' && record.isolate !== null) {
+      return Object.keys(record.isolate)
+    }
+    for (const child of Object.values(record)) {
+      const found = visit(child)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  return visit(parseEntryYaml(source)) ?? []
+}
 
 /** One representative tool per package the patent preset mounts. */
 const REPRESENTATIVE_TOOLS: Readonly<Record<string, string>> = {
@@ -46,6 +77,8 @@ const REPRESENTATIVE_TOOLS: Readonly<Record<string, string>> = {
   'patent-tools (validation)': 'validate_specification',
   'patent-tools (review)': 'review_patent_application',
   'patent-tools (workflow)': 'patent_workflow_run',
+  'patent-tools (cad import)': 'import_cad_source',
+  'patent-tools (cad mapping)': 'resolve_cad_mapping',
   'patent-teams': 'patent_teams_create',
   'patent-document': 'render_patent_document',
   'patent-filing': 'build_patent_filing',
@@ -82,6 +115,15 @@ async function observe(env: Record<string, string> = {}): Promise<MountObservati
 }
 
 describe('patent rows mount over the shipped headless profile', () => {
+  it('keeps the fixture isolate, probe services, and assertions in sync with the preset', () => {
+    const presetKeys = patentRealmKeys(readFileSync(presetPath, 'utf8'))
+    const fixtureKeys = patentRealmKeys(readFileSync(configPath, 'utf8'))
+    expect(fixtureKeys).toEqual(presetKeys)
+    expect([...PROBED_SERVICES]).toEqual([...SEAM_SERVICES])
+    expect([...SEAM_SERVICES].sort()).toEqual([...presetKeys].sort())
+    expect(new Set(presetKeys).size).toBe(presetKeys.length)
+  })
+
   it('resolves every seam service and registers each package\'s tools', async () => {
     const observation = await observe()
 
@@ -111,6 +153,9 @@ describe('patent rows mount over the shipped headless profile', () => {
       patentRuleGate: true,
       writingPatterns: true,
       patentFigureCapabilities: true,
+      patentFilingManaged: true,
+      patentRuleManagedGate: true,
+      patentCadSources: true,
     })
     expect(observation.awaiting).toEqual(['patentTeams'])
     expect(observation.tools).not.toContain('patent_teams_create')

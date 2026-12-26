@@ -213,6 +213,18 @@ it('matchKeyword: 前一处否定不毒化后一处肯定（D1 缺少 X；D2 公
   expect(matchKeyword('对比文件1缺少技术特征A；对比文件2也缺少技术特征A', '技术特征')).toBe(false)
 })
 
+it('matchKeyword: 未公开/未提供/未披露动词否定与逗号分句边界', () => {
+  expect(matchKeyword('D1未提供技术启示', '技术启示')).toBe(false)
+  expect(matchKeyword('D1未公开技术启示', '技术启示')).toBe(false)
+  expect(matchKeyword('D1未披露技术启示', '技术启示')).toBe(false)
+  expect(matchKeyword('甲未记载创造性，乙认为具备创造性', '创造性')).toBe(true)
+  expect(matchKeyword('甲未记载创造性，乙认为具备创造性', '具备创造性')).toBe(true)
+  expect(matchKeyword('甲未记载，乙认为具备创造性', '创造性')).toBe(true)
+  expect(matchKeyword('甲未记载创造性；乙认为具备创造性', '创造性')).toBe(true)
+  expect(matchKeyword('未公开A，B', 'B')).toBe(false)
+  expect(matchKeyword('未公开A，甲认为B', 'B')).toBe(true)
+})
+
 it('matchKeyword: 双重否定不误判（并非没有/并不缺乏 = 肯定语义）', () => {
   // 窗口含命中词后，嵌目标词的否定模式会命中"并非没有新颖性"——
   // 反否定前缀守卫应将其翻转为肯定（典型紧邻形式）

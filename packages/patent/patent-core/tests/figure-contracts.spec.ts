@@ -270,6 +270,28 @@ describe('figure acceptance validation', () => {
       .toThrow(/recordDigest 与内容不符/)
   })
 
+  it('rejects case.figures that do not match figure records one-to-one', () => {
+    const file = acceptanceFixture()
+    const rewrite = (caseFigures: FigureAcceptanceFile['case']['figures']) => {
+      const base = { ...file, case: { ...file.case, figures: caseFigures } }
+      return { ...base, recordDigest: recordDigest(base) }
+    }
+    expect(() => { assertFigureAcceptanceFile(rewrite([
+      { ...file.case.figures[0]!, artifactDigest: 'c'.repeat(64) },
+    ])) }).toThrow(/artifactDigest 与验收记录不一致/)
+    expect(() => { assertFigureAcceptanceFile(rewrite([
+      { ...file.case.figures[0]!, recordDigest: 'd'.repeat(64) },
+    ])) }).toThrow(/不存在的验收记录/)
+    expect(() => { assertFigureAcceptanceFile(rewrite([
+      file.case.figures[0]!,
+      { ...file.case.figures[0]!, figureNumber: 2 },
+    ])) }).toThrow(/数量不一致/)
+    expect(() => { assertFigureAcceptanceFile(rewrite([
+      file.case.figures[0]!,
+      { ...file.case.figures[0]!, recordDigest: 'e'.repeat(64) },
+    ])) }).toThrow(/数量不一致/)
+  })
+
   it('accepts delivery and compliance reports and includes them in the record digest', () => {
     const withForm: FigureChecks = {
       ...checks,
@@ -615,6 +637,6 @@ describe('figure acceptance validation', () => {
     }
     const child: FigureAcceptanceFile = { ...childBase, recordDigest: recordDigest(childBase) }
     expect(() => { assertFigureAcceptanceChain(parent, child) })
-      .toThrow(/新记录未指向上一版记录/)
+      .toThrow(/不存在的验收记录/)
   })
 })

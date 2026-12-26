@@ -4718,6 +4718,8 @@ export type DeliveryEvidenceRequirement = {
   equals?: string | boolean | string[]
   /** 字段为数组时要求的最小长度。 */
   minItems?: number
+  /** 字段为数组时要求的最大长度。 */
+  maxItems?: number
   /**
    * 要求该字段（`evaluated` 形态的 `{ digest }` 条目数组）里为每个列出的草案投影
    * 找到 digest 相同的条目：前置检查读过的文本与本次交付的 draft 必须一致。

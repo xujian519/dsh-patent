@@ -64,12 +64,6 @@ type OriginalBasis =
   | { kind: 'malformed'; key: string }
   | { kind: 'missing' }
 
-/** 修改后文本读取结果。 */
-type AmendedText =
-  | { kind: 'text'; text: string }
-  | { kind: 'malformed'; key: string }
-  | { kind: 'missing' }
-
 /** 疑似超范围项：修改后新增片段在原申请文件中无记载。 */
 export type AmendmentBasisViolation = {
   /** 修改后权项编号。 */
@@ -110,18 +104,66 @@ function missingOrMalformed(
   return malformed === undefined ? { kind: 'missing' } : { kind: 'malformed', key: malformed }
 }
 
+/** Whether a configured amended-text key carries a complete claim document rather than prose. */
+function isClaimDocumentKey(key: string): boolean {
+  return key === 'amended_claims'
+    || key === 'claims_draft'
+    || key.endsWith('_claims')
+    || key.endsWith('_claims_draft')
+}
+
+/** One readable amended-claims candidate and its precedence. */
+type AmendedCandidate = {
+  readonly key: string
+  readonly text: string
+  readonly priority: number
+}
+
 /**
- * 读取修改后权利要求文本。
- * @param state - 阶段执行态。
- * @param keys - 候选键，按优先级排列。
- * @returns 第一个可读文本；全部缺失或类型错误时说明原因。
+ * Select the authoritative amended-claims section from configured keys.
+ * Complete claim-document keys may supply claims without a heading; prose draft
+ * keys need an explicit amended-claims section. A prose section takes priority
+ * over a raw legacy `claims_draft`, while explicit `amended_claims` wins over
+ * both. Conflicting candidates at the winning level fail closed.
+ * @param state - Stage execution state.
+ * @param keys - Candidate keys in configured order.
+ * @returns The selected section, or the reason no section was selected.
  */
-function readAmendedText(state: PipelineState, keys: readonly string[]): AmendedText {
+function selectAmendedClaims(
+  state: PipelineState,
+  keys: readonly string[],
+): { kind: 'section'; text: string } | { kind: 'none'; readable: string[]; malformedKey?: string } {
+  const candidates: AmendedCandidate[] = []
+  const readable: string[] = []
+  let malformedKey: string | undefined
   for (const key of keys) {
     const text = readStateText(state, key)
-    if (text !== undefined) return { kind: 'text', text }
+    if (text === undefined) {
+      if (state[key] !== undefined && typeof state[key] !== 'string' && malformedKey === undefined) malformedKey = key
+      continue
+    }
+    readable.push(text)
+    const claimDocument = isClaimDocumentKey(key)
+    const section = extractClaimsSection(text)
+    if (claimDocument) {
+      let priority = 1
+      if (key === 'amended_claims') priority = 0
+      else if (section === undefined) priority = 2
+      candidates.push({ key, text: section ?? text, priority })
+    } else if (section !== undefined) {
+      candidates.push({ key, text: section, priority: 1 })
+    }
   }
-  return missingOrMalformed(state, keys)
+  if (candidates.length === 0) {
+    return { kind: 'none', readable, ...(malformedKey === undefined ? {} : { malformedKey }) }
+  }
+  const priority = Math.min(...candidates.map(candidate => candidate.priority))
+  const winners = candidates.filter(candidate => candidate.priority === priority)
+  const chosen = winners[0] as AmendedCandidate
+  if (winners.some(candidate => candidate.text.trim() !== chosen.text.trim())) {
+    return { kind: 'none', readable, malformedKey: chosen.key }
+  }
+  return { kind: 'section', text: chosen.text }
 }
 
 /**
@@ -177,17 +219,19 @@ export class AmendmentBasisHandler implements StageHandler {
       return degraded('amendment-basis', 'params.original_text_keys 必须是非空字符串数组')
     }
 
-    const amended = readAmendedText(state, amendedKeys)
-    if (amended.kind === 'missing') {
-      return degraded('amendment-basis', '缺少答复正文（draft/response/amended_claims 均未提供）')
-    }
-    if (amended.kind === 'malformed') {
-      return degraded('amendment-basis', `${amended.key} 必须是字符串或字符串数组`)
-    }
-
-    const section = extractClaimsSection(amended.text)
-    if (section === undefined) {
-      if (mentionsAmendment(amended.text)) {
+    const selection = selectAmendedClaims(state, amendedKeys)
+    if (selection.kind === 'none') {
+      if (selection.readable.length === 0) {
+        if (selection.malformedKey !== undefined) {
+          return degraded('amendment-basis', `${selection.malformedKey} 必须是字符串或字符串数组`)
+        }
+        return degraded('amendment-basis', '缺少答复正文（draft/response/amended_claims 均未提供）')
+      }
+      if (selection.malformedKey !== undefined) {
+        return degraded('amendment-basis', `多个修改后权利要求候选内容不一致或类型错误（${selection.malformedKey}）`)
+      }
+      const amendedText = selection.readable.join('\n')
+      if (mentionsAmendment(amendedText)) {
         return {
           amendment_basis_report:
             '修改依据检查（A33）：未执行（答复正文提到修改，但未找到“修改后权利要求”段，无法核对修改是否超范围；请补出修改后权利要求全文）',
@@ -209,6 +253,7 @@ export class AmendmentBasisHandler implements StageHandler {
         amendment_basis_scope: '未检测到修改后权利要求',
       }
     }
+    const section = selection.text
 
     const original = readOriginalBasis(state, originalKeys)
     if (original.kind === 'malformed') {

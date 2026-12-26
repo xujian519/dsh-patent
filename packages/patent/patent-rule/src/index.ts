@@ -369,6 +369,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
       field: z.string().required(),
       equals: z.union([z.string(), z.boolean(), z.array(z.string())]),
       minItems: z.number(),
+      maxItems: z.number(),
       matchesDraftTexts: z.array(z.string()),
     }))),
   })).default([]),

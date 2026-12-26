@@ -377,53 +377,188 @@ describe('E2 version review', () => {
     expect(unverified.status).toBe('requires-professional-review')
   })
 
-  it('marks old receipts stale when bound digests differ from the current version', () => {
+  it('separates receipt verification from digest binding and treats unverified receipts as unverified', () => {
     const pdir = pdirOf()
     const geometry = geometryOf([element('line-1')])
     const current = snapshot(pdir, geometry, 'b')
+    const receiptRef = `figure_review@${'c'.repeat(64)}`
+    const verifiedReceipt = (semanticDigest: string, artifactDigest: string) => ({
+      receiptRef,
+      verification: {
+        receiptRef,
+        scope: 'figure-delivery',
+        issuer: 'host',
+        decision: 'approved' as const,
+        semanticDigest,
+        artifactDigest,
+      },
+    })
     const valid = reviewFigureVersion({
       caseId: CASE_ID,
       figureId: FIGURE_ID,
       original: current,
       current,
+      previousReceipt: verifiedReceipt(current.semanticDigest, current.artifactDigest),
+    })
+    expect(valid.previousReceipt).toMatchObject({ status: 'verified', verified: true, boundToCurrent: true })
+
+    const forged = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: current,
+      current,
       previousReceipt: {
-        receiptRef: `figure_review@${'c'.repeat(64)}`,
+        receiptRef,
         semanticDigest: current.semanticDigest,
         artifactDigest: current.artifactDigest,
       },
     })
-    expect(valid.previousReceipt).toMatchObject({ status: 'valid', boundToCurrent: true })
-    const staleSemantic = reviewFigureVersion({
-      caseId: CASE_ID,
-      figureId: FIGURE_ID,
-      original: snapshot(pdir, geometry, 'a'),
-      current,
-      previousReceipt: {
-        receiptRef: `figure_review@${'c'.repeat(64)}`,
-        semanticDigest: '1'.repeat(64),
-      },
-    })
-    expect(staleSemantic.previousReceipt).toMatchObject({ status: 'stale', boundToCurrent: false })
-    const staleArtifact = reviewFigureVersion({
-      caseId: CASE_ID,
-      figureId: FIGURE_ID,
-      original: snapshot(pdir, geometry, 'a'),
-      current,
-      previousReceipt: {
-        receiptRef: `figure_review@${'c'.repeat(64)}`,
-        artifactDigest: 'a'.repeat(64),
-        scope: 'figure-delivery',
-      },
-    })
-    expect(staleArtifact.previousReceipt?.status).toBe('stale')
+    expect(forged.previousReceipt).toMatchObject({ status: 'unverified', verified: false, boundToCurrent: false })
+
     const unbound = reviewFigureVersion({
       caseId: CASE_ID,
       figureId: FIGURE_ID,
       original: current,
       current,
-      previousReceipt: { receiptRef: `figure_review@${'c'.repeat(64)}` },
+      previousReceipt: { receiptRef },
     })
-    expect(unbound.previousReceipt).toMatchObject({ status: 'stale', boundToCurrent: false })
+    expect(unbound.previousReceipt).toMatchObject({ status: 'unverified', verified: false, boundToCurrent: false })
+
+    const rejected = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: current,
+      current,
+      previousReceipt: {
+        receiptRef,
+        verification: {
+          receiptRef,
+          scope: 'figure-semantic',
+          issuer: 'host',
+          decision: 'rejected',
+          semanticDigest: current.semanticDigest,
+        },
+      },
+    })
+    expect(rejected.previousReceipt).toMatchObject({ status: 'unverified', verified: false })
+
+    const staleSemantic = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdir, geometry, 'a'),
+      current,
+      previousReceipt: verifiedReceipt('1'.repeat(64), current.artifactDigest),
+    })
+    expect(staleSemantic.previousReceipt).toMatchObject({ status: 'stale', verified: true, boundToCurrent: false })
+    const staleArtifact = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(pdir, geometry, 'a'),
+      current,
+      previousReceipt: verifiedReceipt(current.semanticDigest, 'a'.repeat(64)),
+    })
+    expect(staleArtifact.previousReceipt?.status).toBe('stale')
+  })
+
+  it('reports every PDIR figure/component/geometry field change and flags unclassified digest drift', () => {
+    const basePdir = pdirOf()
+    const geometry = geometryOf([element('line-1')])
+    const review = (mutated: PdirSemantic, afterGeometry = geometry, textMatch = false) => reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(basePdir, geometry, 'a'),
+      current: snapshot(mutated, afterGeometry, textMatch ? 'a' : 'b'),
+    })
+    const withFigure = (overrides: Partial<PdirSemantic['figures'][number]>): PdirSemantic => ({
+      ...basePdir,
+      figures: [{ ...basePdir.figures[0]!, ...overrides }],
+    })
+    const withComponent = (overrides: Partial<PdirSemantic['document']['components'][number]>): PdirSemantic => ({
+      ...basePdir,
+      document: {
+        ...basePdir.document,
+        components: [{
+          ...basePdir.document.components[0]!,
+          ...overrides,
+        }, ...basePdir.document.components.slice(1)],
+      },
+    })
+    const cases = [
+      ['figure-type-changed', review(withFigure({ typeId: 'template.generic' }))],
+      ['figure-views-changed', review(withFigure({
+        views: [{ ...basePdir.figures[0]!.views[0]!, scale: 2 }],
+      }))],
+      ['figure-annotations-changed', review(withFigure({
+        annotations: [{
+          id: 'ann-1' as never,
+          groupId: 'group-1' as never,
+          kind: 'text' as const,
+          target: { kind: 'figure' as const, figureId: FIGURE_ID },
+          text: '说明',
+          evidence: [],
+        }],
+      }))],
+      ['figure-constraints-changed', review(withFigure({
+        constraints: [{
+          id: 'c-1',
+          kind: 'parallel' as const,
+          subjects: ['shell' as never],
+          enforcement: 'check-only' as const,
+        }],
+      }))],
+      ['figure-issues-changed', review(withFigure({
+        issues: [{ code: 'not-assessed' as const, message: '未评估', severity: 'advisory' as const }],
+      }))],
+      ['figure-components-changed', review(withFigure({ components: ['shell' as never] }))],
+      ['figure-relations-changed', review(withFigure({ relations: [] }))],
+      ['component-evidence-changed', review(withComponent({
+        evidence: [{
+          source: 'specification' as const,
+          paragraph: '[0001]',
+          quote: '壳体',
+          documentDigest: 'a'.repeat(64),
+          sourceContent: { ref: 'spec.md', sha256: 'b'.repeat(64), mediaType: 'text/plain' as const },
+        }],
+      }))],
+      ['figure-number-changed', review(withFigure({ number: 2 }))],
+      ['figure-canvas-changed', review(basePdir, { ...geometry, widthMm: 120 })],
+      ['figure-anchors-changed', review(basePdir, {
+        ...geometry,
+        anchors: [{
+          id: 'anchor-1' as never,
+          viewId: 'view:fig-1' as never,
+          componentId: 'shell' as never,
+          point: { xMm: 1, yMm: 2 },
+          visibility: 'visible' as const,
+          source: 'auto' as const,
+        }],
+      })],
+      ['geometry-element-ownership-changed', review(basePdir, geometryOf([
+        element('line-1', { viewId: 'view:fig-2' as never }),
+      ]))],
+      ['geometry-element-ownership-changed', review(basePdir, geometryOf([
+        element('line-1', { hatchGroup: 9 }),
+      ]))],
+    ] as const
+    for (const [code, result] of cases) {
+      expect(result.differences.map(diff => diff.code), code).toContain(code)
+      expect(result.technicalChanged, code).toBe(true)
+      expect(result.requiresProfessionalReview, code).toBe(true)
+      expect(result.status, code).not.toBe('unchanged')
+    }
+    const drifted = reviewFigureVersion({
+      caseId: CASE_ID,
+      figureId: FIGURE_ID,
+      original: snapshot(basePdir, geometry, 'a'),
+      current: snapshot(basePdir, geometry, 'b'),
+    })
+    expect(drifted.differences.map(diff => diff.code)).toEqual(['unclassified-semantic-change'])
+    expect(drifted.status).toBe('requires-professional-review')
+    expect(drifted.layoutOnly).toBe(false)
+    const equivalent = review(basePdir, geometry, true)
+    expect(equivalent.status).toBe('unchanged')
+    expect(equivalent.technicalChanged).toBe(false)
+    expect(equivalent.differences).toEqual([])
   })
 
   it('covers snapshots without optional fields, nameless components, relation labels and missing figures', () => {
@@ -760,7 +895,7 @@ describe('E2 version review', () => {
       ]), 'a'),
       current: snapshot(pdirOf(), geometryOf([
         element('path-1', { shape: { kind: 'path', d: 'M 0 0 X 1 1' } }),
-      ]), 'b'),
+      ]), 'a'),
     })
     expect(invalidPath.technicalChanged).toBe(false)
     expect(invalidPath.differences).toEqual([])

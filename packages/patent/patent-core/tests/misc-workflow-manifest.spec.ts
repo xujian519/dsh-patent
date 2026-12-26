@@ -174,13 +174,20 @@ it('validateWorkflowManifest：guidelineRevision 校验', () => {
 })
 
 it('signalMatches：否定语境/句界/零宽匹配与 compileSignal', () => {
-  expect(signalMatches('；不匹配', /不/g)).toBe(false) // 句界分隔
   expect(signalMatches('尚未匹配', /匹配/g)).toBe(false) // 否定语境
   expect(signalMatches('已不匹配', /不/g)).toBe(true) // 直接命中
   expect(signalMatches('不', /(?<=不)/g)).toBe(false) // 零宽匹配回退
   const compiled = compileSignal('回退')
   expect(compiled.flags).toBe('gi')
   expect(signalMatches('需要回退', compiled)).toBe(true)
+  // A sentence boundary ends the previous clause, so a positive new sentence
+  // is not blocked by a negation before the boundary.
+  for (const text of ['结论。需要回退', '上一阶段完成。需要立即回退', '前句否定。需要回退', '无需处理；需要回退', '完成\n需要回退']) {
+    expect(signalMatches(text, compiled), text).toBe(true)
+  }
+  expect(signalMatches('不需要回退。需要回退', compiled)).toBe(true)
+  expect(signalMatches('需要回退，未发现后续？', compiled)).toBe(false)
+  expect(signalMatches('阶段完成。无需回退。', compiled)).toBe(false)
 })
 
 it('validateWorkflowManifest：计划选择标注', () => {

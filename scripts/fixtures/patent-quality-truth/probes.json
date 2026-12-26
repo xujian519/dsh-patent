@@ -1,0 +1,71 @@
+{
+  "law": {
+    "emptyCitationText": "本申请涉及《民法典》第一千二百六十条规定的期限。",
+    "unrecognizedCitationText": "根据《专利法》第22条第3款和《专利法》第22条第十十款，创造性判断采用三步法。",
+    "cleanText": "根据《专利法》第22条第3款，创造性判断采用三步法。"
+  },
+  "dependentClaim": {
+    "claims": [
+      { "claimNo": 1, "claimType": "independent", "refersTo": [] },
+      { "claimNo": 2, "claimType": "dependent", "refersTo": [1] }
+    ],
+    "badChart": {
+      "targets": [
+        { "id": "accused", "kind": "accused-product" }
+      ],
+      "elements": [
+        { "id": "e1", "claimNo": 1 },
+        { "id": "e2", "claimNo": 1 },
+        { "id": "e3", "claimNo": 2 }
+      ],
+      "rows": [
+        { "elementId": "e3", "targetId": "accused", "mapping": "literal" }
+      ]
+    },
+    "cleanChart": {
+      "targets": [
+        { "id": "accused", "kind": "accused-product" }
+      ],
+      "elements": [
+        { "id": "e1", "claimNo": 1 },
+        { "id": "e2", "claimNo": 1 },
+        { "id": "e3", "claimNo": 2 }
+      ],
+      "rows": [
+        { "elementId": "e1", "targetId": "accused", "mapping": "literal" },
+        { "elementId": "e2", "targetId": "accused", "mapping": "literal" },
+        { "elementId": "e3", "targetId": "accused", "mapping": "literal" }
+      ]
+    }
+  },
+  "ledgerDegraded": {
+    "state": {
+      "spec_check_passed": true,
+      "enablement_passed": true,
+      "claim_breadth_passed": true,
+      "legal_gaps_passed": true,
+      "revision_ledger_reconciliation": {
+        "persisting": 0,
+        "roundCount": 1,
+        "dismissed": 0,
+        "unclassified": 0
+      },
+      "spec_check": "[WORKFLOW_DEGRADED] 空输出",
+      "slop_score": 100
+    }
+  },
+  "problemMalformed": {
+    "malformed": {
+      "diff": "{\"actual_technical_problem\":\"提高散热效率\",\"distinguishing_features\":[{\"bad\":\"feature\"}]}",
+      "distinguishing_features": [
+        { "bad": "feature" }
+      ]
+    },
+    "clean": {
+      "diff": "{\"actual_technical_problem\":\"提高散热效率\",\"distinguishing_features\":[\"设置散热孔\"]}",
+      "distinguishing_features": [
+        "设置散热孔"
+      ]
+    }
+  }
+}

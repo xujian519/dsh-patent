@@ -138,6 +138,48 @@ describe('checkSvgCaptionEvidence', () => {
     expect(checkSvgCaptionEvidence(svg('<text x="50" y="90" data-dsh-role="caption" style="invalid">图1</text>'), { expectedFigureNumber: 1 }).status).toBe('passed')
   })
 
+  it('拒绝隐藏 tspan、祖先与嵌入样式表隐藏的图号，并对复杂样式报未评估', () => {
+    for (const body of [
+      '<text x="50" y="90" font-size="4" data-dsh-role="caption"><tspan display="none">图1</tspan></text>',
+      '<text x="50" y="90" font-size="4" data-dsh-role="caption"><tspan style="visibility:hidden">图1</tspan></text>',
+      `<g display="none">${caption('图1')}</g>`,
+      `<style>.hide{display:none}</style>${caption('图1', ' class="hide"')}`,
+      `<style>#cap{font-size:0}</style>${caption('图1', ' id="cap"')}`,
+      `<style>.cap{opacity:0}</style>${caption('图1', ' class="cap"')}`,
+    ]) {
+      const result = checkSvgCaptionEvidence(svg(body), { expectedFigureNumber: 1 })
+      expect(result.status, body).toBe('failed')
+      expect(result.visibleCaptions, body).toEqual([])
+    }
+    const partial = checkSvgCaptionEvidence(
+      svg('<text x="50" y="90" font-size="4" data-dsh-role="caption"><tspan>图</tspan><tspan display="none">1</tspan></text>'),
+      { expectedFigureNumber: 1 },
+    )
+    expect(partial.status).toBe('failed')
+    expect(partial.visibleCaptions).toEqual([])
+    expect(partial.issues.map(issue => issue.code)).toContain('caption-hidden')
+
+    const visibleStyle = checkSvgCaptionEvidence(
+      svg(`<style>.cap{display:block;fill:black}</style>${caption('图1', ' class="cap"')}`),
+      { expectedFigureNumber: 1 },
+    )
+    expect(visibleStyle).toMatchObject({ status: 'passed', visibleCaptions: ['图1'] })
+    const overrideStyle = checkSvgCaptionEvidence(
+      svg(`<style>.group{fill:none;visibility:hidden}text{fill:black;visibility:visible}</style><g class="group">${caption('图1')}</g>`),
+      { expectedFigureNumber: 1 },
+    )
+    expect(overrideStyle.status).toBe('passed')
+
+    for (const complexBody of [
+      `<style>@media print{.cap{display:none}}</style>${caption('图1', ' class="cap"')}`,
+      `<style>text[data-dsh-role=caption]{opacity:0}</style>${caption('图1')}`,
+    ]) {
+      const complex = checkSvgCaptionEvidence(svg(complexBody), { expectedFigureNumber: 1 })
+      expect(complex.status, complexBody).toBe('not_assessed')
+      expect(complex.issues.map(issue => issue.code), complexBody).toContain('caption-visibility-unverified')
+    }
+  })
+
   it('不认空白、自闭合、注释与不参与渲染的定义块', () => {
     expect(svgHasCaptionEvidence(svg('<text data-dsh-role="caption">   </text>'))).toBe(false)
     expect(svgHasCaptionEvidence(svg('<text data-dsh-role="caption"/>'))).toBe(false)

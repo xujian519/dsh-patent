@@ -129,6 +129,24 @@ export function ruleCheckGateOutcome(value: Record<string, unknown>, scope: stri
   return { outcome: 'not_assessed', conditions }
 }
 
+/**
+ * Resolve a managed `law_verify` result. Zero verified citations, unrecognized
+ * citation fragments, or missing fields are not an assessment and cannot
+ * satisfy the managed filing gate.
+ * @param value - Canonicalized law_verify tool result value.
+ * @returns passed, failed, or not_assessed with the conditions that prevented a pass.
+ */
+function lawVerifyGateOutcome(value: Record<string, unknown>): RuleCheckGateOutcome {
+  if (value['blocked'] === true) return { outcome: 'failed', conditions: ['blocked'] }
+  const findings = Array.isArray(value['findings']) ? value['findings'] : undefined
+  const unrecognized = Array.isArray(value['unrecognized']) ? value['unrecognized'] : undefined
+  const conditions: string[] = []
+  if (findings === undefined || findings.length === 0) conditions.push('no-verified-citations')
+  if (unrecognized === undefined || unrecognized.length > 0) conditions.push('unrecognized-citations')
+  if (conditions.length === 0) return { outcome: 'passed', conditions: [] }
+  return { outcome: 'not_assessed', conditions }
+}
+
 /** Resolve the stored validation outcome for one managed prerequisite tool result. */
 function gateValidationOutcome(
   toolName: string,
@@ -136,8 +154,7 @@ function gateValidationOutcome(
   value: Record<string, unknown>,
 ): RuleCheckGateOutcome {
   if (toolName === 'rule_check') return ruleCheckGateOutcome(value, ruleCheckScope(args))
-  if (value['blocked'] === true) return { outcome: 'failed', conditions: ['blocked'] }
-  return { outcome: 'passed', conditions: [] }
+  return lawVerifyGateOutcome(value)
 }
 
 /**

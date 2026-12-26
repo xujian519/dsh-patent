@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/patent/patent-workflow/README.md
 /:
-  en: 781e07a3dabee9c9
-  zh: b048432836ab683d
+  en: 5658f5986c4287b3
+  zh: 962224597d46eded
 /deepseek-ai-dsh-patent-workflow:
   en: 1604867365a987ea
   zh: 1725d2f928b9e833
 /deepseek-ai-dsh-patent-workflow/summary:
-  en: 276217802df31081
-  zh: 9e7559b7095f4c33
+  en: 802228555b0bd97d
+  zh: b96e31d32fdb9dbb
 /deepseek-ai-dsh-patent-workflow/table-of-contents:
   en: 3b362772151cc7e3
   zh: c3782581ee2ff595
@@ -21,17 +21,17 @@
   en: 739e126961519cca
   zh: 89d5a63ae3f4c94c
 /deepseek-ai-dsh-patent-workflow/service/runplantask-agent-caseid-plansteps-options:
-  en: e0d65265e6b5a595
-  zh: 2cdb558419a2dca6
-/deepseek-ai-dsh-patent-workflow/service/approve-caseid-reject-caseid-feedback:
-  en: e9a489c94af71736
-  zh: 54d477f5593547ce
+  en: 09c734c894c2eb6a
+  zh: 57f791227f1dd3aa
+/deepseek-ai-dsh-patent-workflow/service/approve-agent-caseid-reject-agent-caseid-feedback:
+  en: d272103426620bdd
+  zh: 4e13a3d5c9f3de1b
 /deepseek-ai-dsh-patent-workflow/service/loggedpatentmodel-port-agent-context:
   en: 498addfbfbcd59f8
   zh: 26260c3d5ea4b5ea
 /deepseek-ai-dsh-patent-workflow/artifacts:
-  en: eff067f1251e86dc
-  zh: 8a8288cc7f42c9a9
+  en: 19baf2237da98447
+  zh: 5f8df8c9274b253d
 /deepseek-ai-dsh-patent-workflow/case-docket-issues:
   en: c17e2c2294269b90
   zh: 75425f3e2fd24a31
@@ -39,8 +39,8 @@
   en: 7229f5a3c71f85b6
   zh: 443203dcdf140442
 /deepseek-ai-dsh-patent-workflow/configuration:
-  en: 7a0d00866e5733be
-  zh: b91400846127f8b0
+  en: 5039583c8d3e7f75
+  zh: f365b869faa6979e
 /deepseek-ai-dsh-patent-workflow/plan-compilation:
   en: c7c9cb95d30cc80b
   zh: 34eae1a1820c51b8
@@ -51,8 +51,8 @@
   en: 5e36cb6f22845d1d
   zh: 716f137005d9d04a
 /deepseek-ai-dsh-patent-workflow/known-limitations-and-deferred-work:
-  en: 6d9d19c46aa84213
-  zh: 610a285906264fe5
+  en: f1648af6315a1474
+  zh: b22f3c116879cfbb
 /deepseek-ai-dsh-patent-workflow/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

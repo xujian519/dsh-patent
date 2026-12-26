@@ -23,7 +23,7 @@ Host and persistence adapters for `@deepseek-ai/dsh-patent-core`: session workin
 - Session working directory (`session-cwd.ts`): `toolCwdResolver(ctx)` and `callCwd(deps, exec)` resolve a tool call's path base from the `workingDirectory` service, the session header cwd, then `process.cwd()`.
 - Case paths (`paths.ts`): `CASE_ROOT_REL` and the sibling directory conventions, `caseRootDir`/`caseOutputsDir`/`caseWorkflowRunsDir`, `lookupCaseRoot`, `resolveConfinedPath`, and `resolvePatentOutputDir`.
 - Persistence (`persist-utils.ts`): `assertSafeId`, `atomicWriteJson`, `writeImmutableText`, `StoredRecordError`, `parseStoredJsonRecord`, and `JsonFileStore`.
-- File-backed graph checkpoints (`checkpoint-store.ts`): `JsonFileCheckpointStore` validates every field and requires the record `id` to match its file name.
+- File-backed graph checkpoints (`checkpoint-store.ts`): `JsonFileCheckpointStore` writes `schemaVersion: 2` records under `v2/`, reads unversioned top-level files only as legacy inputs, rejects unknown versions and fields, and requires the record `id` to match its file name.
 - Claim-chart persistence (`claim-chart-store.ts`): `saveClaimChart`, `loadClaimChart`, and `chartFileBase` write and read `data/cases/<caseId>/outputs/claim-chart-<chartId>.{json,md}`; `claimChartStore` exposes them as the `StageProvider.claimCharts` port.
 - Evidence rule loader (`evidence-rule-loader.ts`): `loadEvidenceRulesEngine(ruleDirs)` reads `evidence-rules.yaml` from the given directories and falls back to default weights with a warning when none is found.
 - IPC standards lookup (`ipc-standards-loader.ts`): loads the shipped `assets/ipc-standards.yaml` index and exposes section, detail, and article queries plus `formatStandardsAsContext`.
@@ -42,6 +42,7 @@ Independent; the library contributes no model-visible content, so it never popul
 ## Known Limitations and Deferred Work
 
 - **File-backed stores only** — `JsonFileStore` and `JsonFileCheckpointStore` persist one JSON file per id under the caller's directory; the `ctx.storage` seam is not wired here.
+- **Legacy checkpoints stay in place** — `JsonFileCheckpointStore` reads an unversioned top-level checkpoint as a legacy input and writes its next save under `v2/`; it never moves, overwrites, or deletes the legacy file.
 - **IPC standards asset ships here** — `assets/ipc-standards.yaml` resolves relative to this package, and `scripts/verify-ipc-standards-source.ts` checks the asset at this package's path.
 
 ### Dev Note

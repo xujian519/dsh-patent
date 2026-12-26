@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-26-workflow-run-recovery.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-26-workflow-run-recovery.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-26-workflow-run-recovery:
+  en: 111281c03b413308
+  zh: 2d9cdbf5015816b9
+/2026-12-26-workflow-run-recovery/summary:
+  en: 1115bb04705709aa
+  zh: 0351e57d94ca0305
+/2026-12-26-workflow-run-recovery/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-26-workflow-run-recovery/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-26-workflow-run-recovery/compatibility:
+  en: cf29284c8823b0a7
+  zh: bb06a9638097eba0
+/2026-12-26-workflow-run-recovery/verification:
+  en: 10bd6ec1b7d6a7c5
+  zh: 596f2d98ef57520f
+/2026-12-26-workflow-run-recovery/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

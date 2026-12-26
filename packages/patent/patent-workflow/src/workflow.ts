@@ -36,6 +36,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import { signalFor, signalMatches } from './workflow/signal.ts'
 import { runStageOnce, type RunStageOnceOptions } from './workflow/executor.ts'
+import { workflowOperationBaseId } from './workflow-operation.ts'
 
 // ---- 门面再导出（保持消费面不变） ----
 export { WorkflowError, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
@@ -47,6 +48,9 @@ export type {
   WorkflowInterrupt,
   WorkflowManifest,
   WorkflowMaterialSummary,
+  WorkflowOperationJournal,
+  WorkflowOperationRecord,
+  WorkflowOperationStateChanges,
   WorkflowRunOptions,
   WorkflowRunRecovery,
   WorkflowRunResult,
@@ -114,6 +118,7 @@ export async function runWorkflow(
   const materials = resumed === undefined
     ? currentMaterials
     : recordedMaterials
+  const operationRunId = resumed?.operationRunId ?? options.runId ?? manifest.id
   const run: StageRun = {
     manifest,
     options,
@@ -126,6 +131,10 @@ export async function runWorkflow(
       maxRetries: manifest.validation?.maxRetries ?? 2,
       approvalGrants: options.approvalGrants,
       ctx,
+      runId: operationRunId,
+      manifestId: manifest.id,
+      ...(options.operationJournal !== undefined ? { operationJournal: options.operationJournal } : {}),
+      ...(options.retryUnknownOperations !== undefined ? { retryUnknownOperations: options.retryUnknownOperations } : {}),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
     },
     atoms,
@@ -167,6 +176,7 @@ function restoreRun(manifest: WorkflowManifest, resume: WorkflowRunResult): {
   revisionsTruncated: boolean
   rewindCounts: Map<string, number>
   materials: WorkflowMaterialSummary | undefined
+  operationRunId: string | undefined
 } {
   const recovery = resume.recovery
   if (recovery === undefined) {
@@ -202,6 +212,7 @@ function restoreRun(manifest: WorkflowManifest, resume: WorkflowRunResult): {
     revisionsTruncated: resume.revisionsTruncated ?? false,
     rewindCounts: new Map(Object.entries(recovery.rewindCounts)),
     materials: recovery.materials,
+    operationRunId: recovery.operationRunId,
   }
 }
 
@@ -473,6 +484,13 @@ function stageWindow(manifest: WorkflowManifest, index: number, maxParallelStage
   return window
 }
 
+/** Stable operation base for the current stage invocation and rewind epoch. */
+function stageOperationBaseId(run: StageRun, stage: WorkflowStage): string | undefined {
+  if (run.options.operationJournal === undefined) return undefined
+  const epoch = [...run.rewindCounts.values()].reduce((sum, count) => sum + count, 0)
+  return workflowOperationBaseId(run.stageOptions.runId ?? run.options.runId ?? run.manifest.id, run.manifest.id, stage.id, epoch)
+}
+
 /**
  * 并行组：各阶段独立执行，组内出现中断即停止本组。
  * @param run - 执行态。
@@ -491,12 +509,26 @@ async function runParallelGroup(
     if (groupStage === undefined) break
     run.options.onStage?.(groupStage.id, startIndex + gi, run.manifest.stages.length)
   }
-  const outcomes = await Promise.all(group.map(stage =>
-    runStageOnce(stage, run.state, { ...run.stageOptions, isolateMainKey: true })))
+  const outcomes = await Promise.all(group.map((stage) => {
+    const operationBaseId = stageOperationBaseId(run, stage)
+    return runStageOnce(stage, run.state, {
+      ...run.stageOptions,
+      isolateMainKey: true,
+      ...(operationBaseId === undefined ? {} : { operationBaseId }),
+    })
+  }))
   for (let gi = 0; gi < outcomes.length; gi += 1) {
     const outcome = outcomes[gi]
     const groupStage = group[gi]
     if (outcome === undefined || groupStage === undefined) break
+    if (outcome.outcomeUnknown !== undefined) {
+      run.resumeIndex = startIndex + gi
+      return {
+        stageId: groupStage.id,
+        message: outcome.outcomeUnknown.message,
+        data: { outcomeUnknown: true, operationId: outcome.outcomeUnknown.operationId },
+      }
+    }
     if (outcome.interrupted) {
       // 并行窗口内已落地的结果前缀即恢复点游标：中断阶段自身不产生结果。
       run.resumeIndex = startIndex + gi
@@ -518,7 +550,21 @@ async function runSingleStage(run: StageRun, index: number): Promise<StageStep> 
   const stage = run.manifest.stages[index]
   if (stage === undefined) return { nextIndex: null }
   run.options.onStage?.(stage.id, index, run.manifest.stages.length)
-  const outcome = await runStageOnce(stage, run.state, run.stageOptions)
+  const operationBaseId = stageOperationBaseId(run, stage)
+  const outcome = await runStageOnce(stage, run.state, {
+    ...run.stageOptions,
+    ...(operationBaseId === undefined ? {} : { operationBaseId }),
+  })
+  if (outcome.outcomeUnknown !== undefined) {
+    return {
+      nextIndex: null,
+      interrupted: {
+        stageId: stage.id,
+        message: outcome.outcomeUnknown.message,
+        data: { outcomeUnknown: true, operationId: outcome.outcomeUnknown.operationId },
+      },
+    }
+  }
   if (outcome.interrupted) return { nextIndex: null, interrupted: outcome.interrupted }
   const { output, retries, revisionSignals = [] } = outcome
 
@@ -732,6 +778,9 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
     manifestId: run.manifest.id,
     ...(run.options.runId !== undefined ? { runId: run.options.runId } : {}),
   })
+  const unknownOperationId = interrupted?.data['outcomeUnknown'] === true
+    ? interrupted.data['operationId']
+    : undefined
   const result: WorkflowRunResult = {
     manifestId: run.manifest.id,
     ...(run.options.planId !== undefined ? { planId: run.options.planId } : {}),
@@ -754,6 +803,18 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
           rewindCounts: Object.fromEntries(run.rewindCounts),
           pendingRevisions: run.pendingRevisions,
           ...(run.materials !== undefined ? { materials: run.materials } : {}),
+          ...(run.options.operationJournal !== undefined
+            ? { operationRunId: run.stageOptions.runId ?? run.manifest.id }
+            : {}),
+        },
+      }
+      : {}),
+    ...(interrupted !== undefined && typeof unknownOperationId === 'string'
+      ? {
+        outcomeUnknown: {
+          stageId: interrupted.stageId,
+          operationId: unknownOperationId,
+          message: interrupted.message,
         },
       }
       : {}),

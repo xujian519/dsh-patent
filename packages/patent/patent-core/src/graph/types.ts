@@ -157,8 +157,13 @@ export class GraphEngineError extends Error {
   }
 }
 
-/** 检查点（每超步开始前持久化：state + activeNodes + stepIndex）。 */
+/** Current persisted graph checkpoint schema version. */
+export const GRAPH_CHECKPOINT_SCHEMA_VERSION = 2 as const
+
+/** Versioned graph checkpoint saved before a superstep starts. */
 export type GraphCheckpoint = {
+  /** Persisted record version; readers accept unversioned legacy files only as read-only input. */
+  schemaVersion: typeof GRAPH_CHECKPOINT_SCHEMA_VERSION
   id: string
   graphId: string
   /** 保存该检查点的超步序号（resume 时从该超步继续）。 */

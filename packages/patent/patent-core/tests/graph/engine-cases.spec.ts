@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { StageHandlerRegistry, manifestToGraph, registerBuiltinAtoms, type GraphCheckpoint, type StageProvider, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
+import { GRAPH_CHECKPOINT_SCHEMA_VERSION, StageHandlerRegistry, manifestToGraph, registerBuiltinAtoms, type GraphCheckpoint, type StageProvider, type WorkflowManifest } from '@deepseek-ai/dsh-patent-core'
 import { GraphBuilder } from '../../src/graph/engine.ts'
 import { GraphEngineError } from '../../src/graph/types.ts'
 import { KeywordsHandler } from '../../src/atoms/handlers/builtin/search.ts'
@@ -68,7 +68,7 @@ it('engine：maxSteps 耗尽触发护栏（completed=false）', async () => {
 
 it('engine：resume 时 active 引用缺失节点 → 节点级降级而非崩溃', async () => {
   const g = new GraphBuilder().addNode('a', async () => ({ x: 1 })).addEdge('a', '__end__').compile('a')
-  const cp: GraphCheckpoint = { id: 'c', graphId: 'g', stepIndex: 0, state: {}, activeNodes: ['ghost'], createdAt: 1 }
+  const cp: GraphCheckpoint = { schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'c', graphId: 'g', stepIndex: 0, state: {}, activeNodes: ['ghost'], createdAt: 1 }
   const r = await g.resume(cp)
   expect(r.completed).toBe(true)
   expect(String((r.state.ghost__degradation as { message?: unknown })?.message)).toMatch(/未注册/)

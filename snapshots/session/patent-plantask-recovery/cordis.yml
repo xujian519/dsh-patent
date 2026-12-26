@@ -1,0 +1,14 @@
+- insert:
+    - id: patent-plantask-recovery
+      name: '@deepseek-ai/dsh-patent-workflow'
+      config:
+        maxRounds: 1
+    - id: patent-rule-owner-only
+      name: '@deepseek-ai/dsh-patent-rule'
+    - id: patent-deadline-owner-only
+      name: '@deepseek-ai/dsh-patent-deadline'
+      config:
+        provideService: true
+        exposeTool: false
+    - id: patent-plantask-recovery-fixture
+      name: './patent-plantask-recovery-fixture.mjs'

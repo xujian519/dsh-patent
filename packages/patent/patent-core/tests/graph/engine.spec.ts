@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import {
+  GRAPH_CHECKPOINT_SCHEMA_VERSION,
   GRAPH_END,
   GraphEngineError,
   GraphInterruptError,
@@ -280,6 +281,7 @@ it('engine: resume 需要 GraphCheckpoint（未接线时行为由 checkpoint 层
   const graph = builder.compile('a')
   // resume 接受 GraphCheckpoint；传最小合法对象可恢复执行。
   const result = await graph.resume({
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
     id: 'cp-1',
     graphId: 'g',
     stepIndex: 0,

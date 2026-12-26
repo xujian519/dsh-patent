@@ -221,10 +221,21 @@
       config:
         root: !!js dshHomePath('storages')
 
+    # Durable control-plane index for plantask recovery. Only its named domain
+    # routes to SQLite; the remaining domains stay on the JSON backend.
+    - id: storage-sqlite
+      name: '@deepseek-ai/dsh-storage-sqlite'
+      config:
+        path: !!js dshHomePath('storages/patent-workflow.sqlite')
+        journalMode: wal
+
     - id: storage-domain
       name: '@deepseek-ai/dsh-storage-domain'
       config:
         backend: json
+        routes:
+          patent_workflow_recovery: sqlite
+          patent_workflow_operations: sqlite
 
     # Persisted projection cache: throttled write-behind over the
     # session_projcache domain (per-record layout — one version-stamped

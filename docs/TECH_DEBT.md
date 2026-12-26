@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 260 |
 | `structure.large-files` | 145 |
 | `structure.patent-large-files` | 32 |
-| `lint.v8-ignore` | 1639 |
-| `lint.patent-v8-ignore` | 599 |
+| `lint.v8-ignore` | 1665 |
+| `lint.patent-v8-ignore` | 601 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 266 |
 | `packages.patent-directories` | 22 |
@@ -433,6 +433,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `packages/client/ui-patent-workbench/src/client/locales.ts` | 1175 | 接受 | 1175 | 八种随包语言的 `patentWorkbench` 字典共用同一份 zh 键集真源，全部是文案数据而非逻辑；2026-12-18 W2 增加受限编辑、审批、对比与错误文案后越过 800 行；2026-12-20 T1F-3 增加受管案件授权、未接管、内容等待、格式不支持与未适配工具的恢复提示后到 1127 行。拆分会把键集真源与各语言字典分离，削弱 `Record<keyof typeof zh, string>` 的编译期完整性检查；2026-12-21 项目选择与受管提示增至 1175 行 |
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
+- **2026-12-27 法律域审阅覆盖补齐计入抑制计数**:为覆盖率门禁补充分支测试与带理由的不可达分支抑制，新增 26 条 `v8 ignore`（含专利域 2 条），`lint.v8-ignore`/`lint.patent-v8-ignore` 1639/599 → **1665/601**；结构与其余计数不变。
 - **2026-12-26 P0-3A-2 引用定位与失败关闭计入结构债**:`packages/law/law-core/src/article-decision.ts` 新增段落与项引用定位、未核验失败关闭及章节标题过滤，由 645 增至 **815** 行，越过 800 行使 `structure.large-files` 144 → **145**；该文件属于 `packages/law`，不在专利/法律/文书逐文件裁定审计域内，其余计数不变。
 - **2026-12-24 M5 审阅修复计入结构债**:工作台读取器新增几何事实重读、关闭回执与状态失效校验，受限案件读取器计为 **1220** 行并按上表重定接受上限；其余结构计数不变。
 - **2026-12-25 M6 复杂线稿与涂黑计入结构债**:新增轮廓策略模块低于 800 行；`freecad-pdir.ts`、`artifact-build.ts`、`render-check-findings.ts`、`render-check-element.ts`、`solver/providers/common.ts`、`section-layout.ts`、`electrical-mechanical.ts` 与 `patent-core/src/index.ts` 因边类别过滤、原处理 SVG 证据、涂黑孔洞保护及文字压盖判定增长，按上表新增或重定接受上限；`structure.large-files`/`structure.patent-large-files` 142/30 → **144/32**；同时将 23 处既有嵌套条件改成显式分支，使 `verify-no-nested-ternary` 通过，其余计数不变。

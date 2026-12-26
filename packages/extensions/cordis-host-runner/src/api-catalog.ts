@@ -9967,6 +9967,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ChangeResult {\n    changed: boolean;\n    application: \'applied\' | \'restart-required\' | \'overridden\' | \'failed\' | \'cancelled\';\n    restartReason?: RestartReason;\n    stage: \'install\' | \'enable\' | \'remove\';\n    target: string;\n    enabled?: boolean;\n    error?: ManagementError;\n    warnings?: string[];\n    packageResult?: PackageResult;\n    bundle?: string;\n    version?: string;\n    pendingBuilds?: string[];\n    approvedBuilds?: string[];\n    registries?: Registry[];\n    failedAt?: \'registry\' | \'spec-host\';\n}',
   },
   {
+    name: 'ChartMode',
+    declaration: 'export type ChartMode = (typeof CHART_MODES)[number];',
+  },
+  {
+    name: 'ChartRow',
+    declaration: 'export interface ChartRow {\n    elementId: string;\n    targetId: string;\n    quote: string;\n    pinCite: string;\n    mapping: Mapping;\n    state: RowState;\n    verified: boolean;\n    note?: string;\n}',
+  },
+  {
+    name: 'ChartSourcePolicy',
+    declaration: 'export type ChartSourcePolicy = {\n    readonly roots: readonly string[];\n    readonly maxBytes: number;\n    readonly cwd: string;\n};',
+  },
+  {
+    name: 'ChartSourcePolicyResult',
+    declaration: 'export type ChartSourcePolicyResult = {\n    readonly ok: true;\n    readonly policy: ChartSourcePolicy;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n};',
+  },
+  {
+    name: 'ChartSourceReadResult',
+    declaration: 'export type ChartSourceReadResult = {\n    readonly ok: true;\n    readonly text: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n};',
+  },
+  {
+    name: 'ChartTarget',
+    declaration: 'export interface ChartTarget {\n    id: string;\n    kind: TargetKind;\n    sourcePath?: string;\n    text?: string;\n    title?: string;\n}',
+  },
+  {
     name: 'ChatHistoryExport',
     declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
   },
@@ -9991,8 +10015,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CheckState = \'pending\' | \'success\' | \'failure\' | \'neutral\' | \'skipped\' | \'cancelled\';',
   },
   {
+    name: 'ClaimAlternative',
+    declaration: 'export type ClaimAlternative = {\n    referredClaimNos: number[];\n    covered: boolean;\n    missing: string[];\n    missingReferredClaims?: number[];\n};',
+  },
+  {
+    name: 'ClaimChart',
+    declaration: 'export interface ClaimChart {\n    chartId: string;\n    mode: ChartMode;\n    invalidityConclusion?: InvalidityConclusion;\n    caseId: string;\n    elements: ClaimElement[];\n    claimNos: number[];\n    claims: ClaimRef[];\n    targets: ChartTarget[];\n    rows: ChartRow[];\n    gaps: GapEntry[];\n    draftNotice: string;\n}',
+  },
+  {
+    name: 'ClaimElement',
+    declaration: 'export interface ClaimElement {\n    id: string;\n    claimNo: number;\n    text: string;\n    kind: ElementKind;\n    disputedTerm?: string;\n}',
+  },
+  {
+    name: 'ClaimNoveltyCoverage',
+    declaration: 'export type ClaimNoveltyCoverage = {\n    claimNo: number;\n    covered: boolean;\n    missing: string[];\n    includesReferredClaims: boolean;\n    referredClaimNos: number[];\n    missingReferredClaims?: number[];\n    alternatives?: ClaimAlternative[];\n};',
+  },
+  {
     name: 'ClaimOutcome',
     declaration: 'export interface ClaimOutcome {\n    readonly claimed: number;\n    readonly skipped: number;\n}',
+  },
+  {
+    name: 'ClaimRef',
+    declaration: 'export interface ClaimRef {\n    claimNo: number;\n    claimType: ClaimType;\n    refersTo: number[];\n    referenceDefects?: ClaimReferenceDefect[];\n}',
+  },
+  {
+    name: 'ClaimReferenceDefect',
+    declaration: 'export type ClaimReferenceDefect = {\n    kind: \'descending-range\';\n    raw: string;\n} | {\n    kind: \'oversized-range\';\n    raw: string;\n} | {\n    kind: \'unsafe-range\';\n    raw: string;\n};',
+  },
+  {
+    name: 'ClaimRefIssue',
+    declaration: 'export type ClaimRefIssue = {\n    kind: \'self-reference\';\n    claimNo: number;\n} | {\n    kind: \'missing-reference\';\n    claimNo: number;\n    refersTo: number[];\n} | {\n    kind: \'later-reference\';\n    claimNo: number;\n    refersTo: number[];\n} | {\n    kind: \'reference-cycle\';\n    claimNos: number[];\n} | {\n    kind: \'reference-range\';\n    claimNo: number;\n    raw: string;\n    problem: ClaimReferenceDefect[\'kind\'];\n};',
   },
   {
     name: 'ClaimTaskArgs',
@@ -10001,6 +10053,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ClaimTaskResult',
     declaration: 'export interface ClaimTaskResult {\n    task_id: string;\n    status: string;\n    assignee: string;\n    attempt: number;\n    attempt_id?: string;\n}',
+  },
+  {
+    name: 'ClaimType',
+    declaration: 'export type ClaimType = (typeof CLAIM_TYPES)[number];',
   },
   {
     name: 'ClearCaseObjectsResult',
@@ -10719,6 +10775,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeliveryRetentionBounds {\n    readonly days: number;\n    readonly records: number;\n}',
   },
   {
+    name: 'DependentClaimPathIssue',
+    declaration: 'export type DependentClaimPathIssue = {\n    kind: \'additional-features-only\';\n    claimNo: number;\n    referredClaimNo: number;\n    targetId: string;\n    detail: string;\n};',
+  },
+  {
     name: 'DesktopFileOpenRequest',
     declaration: 'export interface DesktopFileOpenRequest {\n    readonly action?: \'reveal\';\n    readonly application?: string;\n    readonly path: string;\n}',
   },
@@ -11061,6 +11121,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EgoSpawnSpec',
     declaration: 'export interface EgoSpawnSpec {\n    argv: readonly string[];\n    stdinData?: string;\n    cwd: string;\n    env?: NodeJS.ProcessEnv;\n    timeoutMs: number;\n    signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'ElementKind',
+    declaration: 'export type ElementKind = (typeof ELEMENT_KINDS)[number];',
   },
   {
     name: 'EncodedFileAttachment',
@@ -11955,6 +12019,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface FsWriteOutcome {\n    operation: \'create\' | \'update\';\n    version: FsVersion;\n    before: string | null;\n    after: string | null;\n}',
   },
   {
+    name: 'GapEntry',
+    declaration: 'export interface GapEntry {\n    elementId: string;\n    targetId: string;\n    kind: GapKind;\n    reason: string;\n    suggestion: string;\n}',
+  },
+  {
+    name: 'GapKind',
+    declaration: 'export type GapKind = (typeof GAP_KINDS)[number];',
+  },
+  {
     name: 'GenerateOptions',
     declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
   },
@@ -12603,6 +12675,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface IntegrationValidation {\n    readonly mode: \'independent\' | \'joint\';\n    readonly revisionRefs: readonly ValidationRevisionRef[];\n}',
   },
   {
+    name: 'InvalidityConclusion',
+    declaration: 'export type InvalidityConclusion = {\n    primaryTargetId?: string;\n    novelty: {\n        targetId: string;\n        title?: string;\n        claims: ClaimNoveltyCoverage[];\n    }[];\n    distinguishing: {\n        claimNo: number;\n        elementIds: string[];\n        alternatives?: {\n            referredClaimNos: number[];\n            elementIds: string[];\n        }[];\n    }[];\n    dependentClaimIssues: DependentClaimPathIssue[];\n    claimRefIssues: ClaimRefIssue[];\n};',
+  },
+  {
     name: 'InvocationDescriptor',
     declaration: 'export interface InvocationDescriptor {\n    readonly id: string;\n    readonly service: string;\n    readonly namespace: string;\n    readonly method: string;\n    readonly implementation?: string;\n    readonly mode?: \'stream\';\n    readonly invocation: {\n        readonly kind: \'direct\';\n    } | {\n        readonly kind: \'context\';\n        readonly context: string;\n        readonly wire: string;\n        readonly codec: TypertCodec;\n    };\n    readonly scope?: {\n        readonly context: string;\n        readonly wire: string;\n    };\n    readonly parameters: readonly InvocationParameterDescriptor[];\n    readonly uplink?: {\n        readonly codec: TypertCodec;\n    };\n    readonly cancellation?: {\n        readonly parameter: \'signal\';\n    };\n    readonly result: TypertCodec;\n    readonly description?: string;\n    readonly sourceLocation?: InvocationSourceLocation;\n}',
   },
@@ -13029,6 +13105,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ManualCompactAgentContext',
     declaration: 'export interface ManualCompactAgentContext extends CompactionAgentContext {\n    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;\n}',
+  },
+  {
+    name: 'Mapping',
+    declaration: 'export type Mapping = (typeof MAPPINGS)[number];',
   },
   {
     name: 'MarketCompatibility',
@@ -14891,6 +14971,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type RevisionRecord = {\n    gapId: string;\n    rewindTo: string;\n    requestedBy: string;\n    round: number;\n    before: string;\n    after?: string;\n    rationale: string;\n    evidence?: string;\n    outcome: \'applied\' | \'exhausted\';\n    at?: string;\n};',
   },
   {
+    name: 'RowState',
+    declaration: 'export type RowState = Mapping;',
+  },
+  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -16315,6 +16399,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SshStreamEndpoint = z.infer<typeof streamEndpointSchema>;',
   },
   {
+    name: 'StageChartSourcePort',
+    declaration: 'export interface StageChartSourcePort {\n    resolvePolicy(roots: readonly string[] | undefined, maxBytes: number, cwd: string): Promise<ChartSourcePolicyResult>;\n    read(sourcePath: string, policy: ChartSourcePolicy): Promise<ChartSourceReadResult>;\n}',
+  },
+  {
+    name: 'StageClaimChartStore',
+    declaration: 'export interface StageClaimChartStore {\n    load(caseId: string, chartId: string): ClaimChart | null;\n    save(chart: ClaimChart, caseId: string): Promise<{\n        readonly jsonPath: string;\n        readonly mdPath: string;\n    }>;\n}',
+  },
+  {
     name: 'StagedAttachment',
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
   },
@@ -16336,7 +16428,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StageProvider',
-    declaration: 'export interface StageProvider {\n    caseId?: string;\n    callLLM?: (prompt: string, opts?: {\n        jsonSchema?: unknown;\n        temperature?: number;\n    }, signal?: AbortSignal) => Promise<string>;\n    llm?: PatentModelPort;\n    search?: (query: string, opts?: {\n        maxResults?: number;\n    }) => Promise<StageSearchHit[]>;\n    writingSkillsForStage?: (stageId: string) => string | undefined;\n}',
+    declaration: 'export interface StageProvider {\n    caseId?: string;\n    callLLM?: (prompt: string, opts?: {\n        jsonSchema?: unknown;\n        temperature?: number;\n    }, signal?: AbortSignal) => Promise<string>;\n    llm?: PatentModelPort;\n    search?: (query: string, opts?: {\n        maxResults?: number;\n    }) => Promise<StageSearchHit[]>;\n    writingSkillsForStage?: (stageId: string) => string | undefined;\n    claimCharts?: StageClaimChartStore;\n    chartSources?: StageChartSourcePort;\n}',
   },
   {
     name: 'StageSearchHit',
@@ -16681,6 +16773,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TableValueOf',
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
+  },
+  {
+    name: 'TargetKind',
+    declaration: 'export type TargetKind = (typeof TARGET_KINDS)[number];',
   },
   {
     name: 'TeamTaskAction',

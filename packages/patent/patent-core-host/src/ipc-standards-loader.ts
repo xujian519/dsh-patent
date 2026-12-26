@@ -15,7 +15,7 @@ import type { IpcStandardCard } from '@deepseek-ai/dsh-patent-core'
 function resolveStandardsPath(): string {
   const path = fileURLToPath(new URL('../assets/ipc-standards.yaml', import.meta.url))
   /* v8 ignore next -- 资产随包签入，源码与打包布局都指向同一包根 assets/ */
-  if (!existsSync(path)) throw new Error('ipc-standards.yaml not found in the shipped asset location')
+  if (!existsSync(path)) throw /* plain-error: 随包资产缺失属于安装损坏，直接报错终止加载 */ new Error('ipc-standards.yaml not found in the shipped asset location')
   return path
 }
 

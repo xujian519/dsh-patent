@@ -24,7 +24,7 @@ import { caseOutputsDir } from './paths.ts'
  */
 export function chartFileBase(caseId: string, chartId: string): string {
   // 防御路径注入：caseId 与 chartId 都直接拼入路径，必须各自校验。
-  assertPathSegment(caseId, 'caseId', message => new RangeError(message))
+  assertPathSegment(caseId, 'caseId', message => /* plain-error: 非法案卷号按调用组合约定抛 RangeError，与 Node 路径 API 的报错方式一致 */ new RangeError(message))
   assertSafeId(chartId, 'chartId')
   return join(caseOutputsDir(caseId), `claim-chart-${chartId}`)
 }

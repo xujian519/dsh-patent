@@ -143,6 +143,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends graphviz fonts-noto-cjk fontconfig
 
       - name: Unit tests
+        env:
+          # The inline Vitest projects read the lane budget from this variable;
+          # CLI --testTimeout does not propagate hook or expect.poll budgets.
+          DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
         # The free 2-core runner executes the native systemd containment path
         # (probe + scope launch + settle chains) and host boots far slower than
         # upstream's pools, so this lane grants the 90s per-case budget that

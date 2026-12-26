@@ -1501,17 +1501,20 @@ describe('build_patent_filing managed branch', () => {
     const tool = createBuildPatentFilingTool(
       buildToolOptions(spawner, () => managedHostFor(fixture.scope, seen)),
     )
+    const projectId = `project_${'2'.repeat(32)}`
     const result = await tool.execute({
       outputName: 'managed-review',
       draft_resource_id: String(resourceId),
       draft_revision_id: String(revisionId),
+      project_id: projectId,
       caseId: String(matterId),
     }, { signal: new AbortController().signal } as never)
     expect(seen).toHaveLength(1)
     expect(seen[0]).toMatchObject({
       caseId: String(matterId),
+      projectId,
       draftRevision: { resourceId: String(resourceId), revisionId: String(revisionId) },
-      request: { outputName: 'managed-review' },
+      request: { outputName: 'managed-review', project_id: projectId },
     })
     expect(fixture.writes.revisions).toEqual([{ resourceId, revisionId }])
     expect(fixture.writes.candidates).toHaveLength(1)

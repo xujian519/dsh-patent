@@ -22,6 +22,8 @@ export interface ManagedFilingScopeRequest {
   readonly caseId?: string
   /** Explicit committed draft revision; omitted selects the unique current draft head. */
   readonly draftRevision?: ManagedFilingDraftRevision
+  /** Explicit target project for a matter that contains more than one project. */
+  readonly projectId?: string
   /** Exact parsed tool arguments bound to operation replay identity. */
   readonly request: unknown
 }

@@ -11,6 +11,7 @@ import {
   FIGURE_RETURN_RECORD_TYPE,
   FIGURE_WORKBENCH_PROJECTION_DOMAIN_TYPE,
   FigureHandoffError,
+  contentHash,
   filingTextsFromDraft,
   validateFigureWorkbenchReturn,
   type CaseResourceRevisionRef,
@@ -116,6 +117,14 @@ function returnTimestamp(record: FigureWorkbenchReturn, id: Digest): number {
   return parsed
 }
 
+function knownProjectIds(projection: PatentCaseProjection): Set<string> {
+  const ids = new Set<string>()
+  for (const resource of projection.resources) {
+    if (resource.scope === 'project' && resource.projectId !== undefined) ids.add(String(resource.projectId))
+  }
+  return ids
+}
+
 function latestReturnContext(
   projection: PatentCaseProjection,
   scope: ReturnGateScope,
@@ -144,6 +153,22 @@ function latestReturnContext(
       'DEPENDENCY_STALE',
       `案件存在多个项目的图面返回记录（${[...projectIds].sort().join('、')}），受管成文无法确定应校验的项目`,
     )
+  }
+  if (scope.projectId === null) {
+    const known = knownProjectIds(projection)
+    if (known.size > 1) {
+      throw new PatentCaseProtocolError(
+        'DEPENDENCY_STALE',
+        `案件存在多个项目（${[...known].sort().join('、')}），受管成文缺少显式项目绑定，无法确定应校验的项目`,
+      )
+    }
+    const returnProjectId = [...projectIds][0]
+    if (returnProjectId !== undefined && known.size === 1 && !known.has(returnProjectId)) {
+      throw new PatentCaseProtocolError(
+        'DEPENDENCY_STALE',
+        `图面返回记录属于项目 ${returnProjectId}，但案件申请稿属于另一项目，受管成文无法确定应校验的项目`,
+      )
+    }
   }
   entries.sort((left, right) =>
     returnTimestamp(left.record, left.id) - returnTimestamp(right.record, right.id)
@@ -178,6 +203,108 @@ function baseRevisionProblem(
     return '受管成文锁定的草案版本不是当前头部版本，不能沿用图面返回联合校验'
   }
   return undefined
+}
+
+interface CommitIndex {
+  readonly byRevision: ReadonlyMap<string, Digest>
+  readonly parents: ReadonlyMap<Digest, readonly Digest[]>
+}
+
+function revisionKey(resourceId: string, revisionId: string): string {
+  return `${resourceId}\u0000${revisionId}`
+}
+
+function commitIndexOf(projection: PatentCaseProjection): CommitIndex {
+  const byRevision = new Map<string, Digest>()
+  const parents = new Map<Digest, readonly Digest[]>()
+  for (const state of projection.records) {
+    if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    const commitId = state.id as Digest
+    parents.set(commitId, state.record.body.parentCommitIds)
+    for (const revision of state.record.body.revisions) {
+      byRevision.set(revisionKey(String(revision.resourceId), String(revision.revisionId)), commitId)
+    }
+  }
+  return { byRevision, parents }
+}
+
+function isAncestorOrSame(ancestor: Digest, descendant: Digest, index: CommitIndex): boolean {
+  const stack: Digest[] = [descendant]
+  const visited = new Set<string>()
+  while (stack.length > 0) {
+    const current = stack.pop() as Digest
+    if (current === ancestor) return true
+    if (visited.has(String(current))) continue
+    visited.add(String(current))
+    for (const parent of index.parents.get(current) ?? []) stack.push(parent)
+  }
+  return false
+}
+
+const DRAFT_ROLE_LABELS: Readonly<Record<keyof typeof APPLICATION_DRAFT_DOMAIN_TYPES, string>> = {
+  claims: '权利要求',
+  specification: '说明书',
+  abstract: '摘要',
+}
+
+const DRAFT_ROLE_KEYS = ['claimsDraft', 'specificationDraft', 'abstractDraft'] as const
+
+function filingDraftBindingBlockers(
+  projection: PatentCaseProjection,
+  scope: ReturnGateScope,
+  latest: LatestReturnRecord,
+  drafts: {
+    readonly claimsDraft: CaseResourceRevisionRef
+    readonly specificationDraft: CaseResourceRevisionRef
+    readonly abstractDraft: CaseResourceRevisionRef
+  },
+): readonly { readonly code: 'DRAFT_STALE'; readonly reason: string; readonly message: string }[] {
+  if (scope.baseRevisions.length !== 1) return []
+  const base = scope.baseRevisions[0]
+  if (base === undefined || base.revisionId === null) return []
+  const index = commitIndexOf(projection)
+  const filingCommit = index.byRevision.get(revisionKey(String(base.resourceId), String(base.revisionId)))
+  for (const key of DRAFT_ROLE_KEYS) {
+    const returned = latest.record.returnedDrafts[key]
+    const current = drafts[key]
+    if (returned === undefined) continue
+    if (String(current.resourceId) === String(returned.resourceId)
+      && String(current.revisionId) === String(returned.revisionId)
+      && String(current.snapshotDigest) === String(returned.snapshotDigest)) {
+      continue
+    }
+    const role = key.replace(/Draft$/u, '') as keyof typeof APPLICATION_DRAFT_DOMAIN_TYPES
+    const roleLabel = DRAFT_ROLE_LABELS[role]
+    const applicationCommit = index.byRevision.get(revisionKey(String(current.resourceId), String(current.revisionId)))
+    if (filingCommit === undefined || applicationCommit === undefined) {
+      return [{
+        code: 'DRAFT_STALE',
+        reason: 'filing-draft-binding-unverified',
+        message: `无法证明专利成文草案是在${roleLabel}申请稿更新后重新保存的（缺少提交记录）`,
+      }]
+    }
+    if (!isAncestorOrSame(applicationCommit, filingCommit, index)) {
+      return [{
+        code: 'DRAFT_STALE',
+        reason: 'filing-draft-before-draft-update',
+        message: `${roleLabel}申请稿在专利成文草案保存后已更新；请先复核并重新保存专利成文草案，再成文`,
+      }]
+    }
+  }
+  return []
+}
+
+function filingDraftInputRef(
+  projection: PatentCaseProjection,
+  scope: ReturnGateScope,
+): string | undefined {
+  if (scope.baseRevisions.length !== 1) return undefined
+  const base = scope.baseRevisions[0]
+  if (base === undefined || base.revisionId === null) return undefined
+  const resource = projection.resources.find(item => String(item.resourceId) === String(base.resourceId))
+  const head = resource?.heads.find(item => String(item.revisionId) === String(base.revisionId))
+  if (head === undefined) return undefined
+  return `patent.filing.draft:${String(base.resourceId)}:${String(base.revisionId)}:${String(head.snapshotDigest)}`
 }
 
 function draftRefOf(
@@ -253,7 +380,8 @@ function workbenchProjectionRefOf(
  * @param ctx - Current patent-tools plugin context carrying the live case service.
  * @param scope - Guarded managed operation scope for the filing call.
  * @param profile - Requested delivery profile.
- * @returns Extra review warnings and validation input refs binding the latest return/projection.
+ * @param draft - Actual validated filing draft about to be composed, when available.
+ * @returns Extra review warnings and validation input refs binding the latest return/projection/draft.
  * @throws FigureHandoffError when formal composition has return/draft blockers.
  * @throws PatentCaseProtocolError when the case projection cannot prove current application drafts.
  */
@@ -261,6 +389,7 @@ export async function checkManagedFilingReturnGate(
   ctx: Context,
   scope: ReturnGateScope,
   profile: DeliveryProfile,
+  draft?: SpecDraft,
 ): Promise<ManagedFilingInputCheckResult> {
   const service = ctx.get('patentCase')
   if (service === undefined) {
@@ -280,7 +409,7 @@ export async function checkManagedFilingReturnGate(
     specificationDraft: draftRefOf(projection, projectId, 'specification'),
     abstractDraft: draftRefOf(projection, projectId, 'abstract'),
   }
-  const blockers = baseProblem === undefined
+  const jointBlockers = baseProblem === undefined
     ? filingJointValidationBlockers({
       schemaVersion: 1,
       matterId: scope.matterId,
@@ -296,11 +425,20 @@ export async function checkManagedFilingReturnGate(
       outputDigests: [],
     })
     : []
+  const bindingBlockers = baseProblem === undefined
+    ? filingDraftBindingBlockers(projection, scope, latest, drafts)
+    : []
+  const blockers = [...jointBlockers, ...bindingBlockers]
+  const filingRef = filingDraftInputRef(projection, scope)
   const inputRefs = [
     `patent.figure.return:${String(latest.record.returnId)}:${String(latest.id)}`,
     ...(projectionRef === null
       ? []
       : [`patent.figure.projection:${String(projectionRef.resourceId)}:${String(projectionRef.revisionId)}:${String(projectionRef.snapshotDigest)}`]),
+    ...(filingRef === undefined ? [] : [filingRef]),
+    ...(draft === undefined
+      ? []
+      : [`patent.filing.draft.content:${contentHash(filingTextsFromDraft(draft).text)}`]),
   ]
   const warningDetails: string[] = []
   if (baseProblem !== undefined) warningDetails.push(baseProblem)

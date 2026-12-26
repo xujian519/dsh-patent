@@ -360,6 +360,112 @@ describe('managed filing figure-return gate', () => {
       .rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
   })
 
+  function updatedDraftProjection(options: { readonly order: 'filing-after' | 'filing-before' | 'missing-commits' }) {
+    const updated = structuredClone(projection)
+    updated.records[0]!.record.body.requiresDraftReview = false
+    updated.records[0]!.record.body.draftStale = true
+    const updatedRefs: { resourceId: unknown; revisionId: unknown; snapshotDigest: string }[] = []
+    for (const resource of updated.resources) {
+      let seed: string | undefined
+      if (resource.domainType === 'patent.application.claims') seed = 'a'
+      else if (resource.domainType === 'patent.application.specification') seed = 'b'
+      else if (resource.domainType === 'patent.application.abstract') seed = 'c'
+      if (seed === undefined) continue
+      const next = {
+        resourceId: resource.resourceId,
+        revisionId: brandString<never>(`revision_${seed.repeat(32)}`),
+        snapshotDigest: `sha256:${seed.repeat(64)}`,
+      }
+      resource.heads = [{
+        revisionId: next.revisionId,
+        snapshotDigest: next.snapshotDigest,
+        status: 'available',
+      }]
+      updatedRefs.push(next)
+    }
+    if (options.order !== 'missing-commits') {
+      const filingCommitId = `sha256:${'7'.repeat(64)}`
+      const applicationCommitId = `sha256:${'8'.repeat(64)}`
+      const commit = (id: string, parents: readonly string[], revisions: readonly { resourceId: unknown; revisionId: unknown }[]) => ({
+        id,
+        kind: 'case.commit',
+        status: 'valid' as const,
+        record: {
+          schemaVersion: 1,
+          kind: 'case.commit',
+          createdAt: '2026-12-22T00:00:00.000Z',
+          producer: { kind: 'host', id: 'host', version: '1', actorName: '测试' },
+          body: {
+            operationId: `operation_${id.slice(7, 39)}`,
+            parentCommitIds: parents,
+            revisions,
+            recordRefs: [],
+            restrictionGeneration: 0,
+          },
+        },
+      })
+      const filingRevision = [{
+        resourceId: ref('5').resourceId,
+        revisionId: ref('5').revisionId,
+      }]
+      const applicationRevisions = updatedRefs.map(item => ({
+        resourceId: item.resourceId,
+        revisionId: item.revisionId,
+      }))
+      if (options.order === 'filing-after') {
+        updated.records.push(
+          commit(applicationCommitId, [], applicationRevisions) as never,
+          commit(filingCommitId, [applicationCommitId], filingRevision) as never,
+        )
+      } else {
+        updated.records.push(
+          commit(filingCommitId, [], filingRevision) as never,
+          commit(applicationCommitId, [filingCommitId], applicationRevisions) as never,
+        )
+      }
+    }
+    return updated
+  }
+
+  it('fails closed when multiple projects exist and the managed filing scope has no project id', async () => {
+    const multi = structuredClone(projection)
+    multi.resources.push({
+      resourceId: ref('d').resourceId,
+      domainType: 'patent.application.claims',
+      scope: 'project' as const,
+      projectId: brandString<ProjectId>(`project_${'3'.repeat(32)}`),
+      heads: [{
+        revisionId: ref('d').revisionId,
+        snapshotDigest: ref('d').snapshotDigest,
+        status: 'available' as const,
+      }],
+      requiresResolution: false,
+    })
+    await expect(checkManagedFilingReturnGate(
+      contextWithProjection(multi),
+      { ...scope, projectId: null },
+      'review',
+    )).rejects.toMatchObject({ code: 'DEPENDENCY_STALE' })
+  })
+
+  it('requires the filing draft to be re-saved after required application draft updates', async () => {
+    const clean = updatedDraftProjection({ order: 'filing-after' })
+    const passed = await checkManagedFilingReturnGate(contextWithProjection(clean), scope, 'formal', draft())
+    expect(passed.warnings).toEqual([])
+    expect(passed.inputRefs?.some(item => item.startsWith('patent.filing.draft:resource_'))).toBe(true)
+    expect(passed.inputRefs?.some(item => item.startsWith('patent.filing.draft.content:sha256:'))).toBe(true)
+
+    const stale = updatedDraftProjection({ order: 'filing-before' })
+    await expect(checkManagedFilingReturnGate(contextWithProjection(stale), scope, 'formal', draft()))
+      .rejects.toMatchObject({ code: 'DRAFT_STALE' })
+    const reviewed = await checkManagedFilingReturnGate(contextWithProjection(stale), scope, 'review', draft())
+    expect(reviewed.warnings?.[0]).toContain('重新保存专利成文草案')
+
+    const unbound = updatedDraftProjection({ order: 'missing-commits' })
+    await expect(checkManagedFilingReturnGate(contextWithProjection(unbound), scope, 'formal', draft()))
+      .rejects.toMatchObject({ code: 'DRAFT_STALE' })
+  })
+
   it('orders return records by parsed time rather than timezone string order', async () => {
     const first = structuredClone(projection)
     const firstBody = first.records[0]!.record.body

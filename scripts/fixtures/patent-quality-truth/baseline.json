@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-12-26T16:21:05.784Z",
+  "recordedAt": "2026-12-26T17:07:43.324Z",
   "command": "pnpm exec tsx scripts/patent-quality-truth-eval.ts --write",
   "environment": "node v24.22.3; darwin/arm64",
   "knownFailures": [],
@@ -43,7 +43,7 @@
     {
       "id": "figure-evidence-truth",
       "status": "passed",
-      "detail": "干净图号=passed; 隐藏图号拒绝=true (4 例); 重复图号拒绝=true"
+      "detail": "干净图号=passed; 隐藏图号拒绝=true (6 例); 重复图号拒绝=true"
     },
     {
       "id": "tool-scope-gate-truth",

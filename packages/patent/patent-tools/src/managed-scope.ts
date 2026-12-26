@@ -3,9 +3,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
-import type { Digest, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
+import type { Digest, ProjectId, ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
 import {
   APPLICATION_CASE_CAPABILITIES,
+  APPLICATION_PROJECT_RECORD_TYPE,
   type ApprovalReceiptVerifier,
 } from '@deepseek-ai/dsh-patent-core'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
@@ -37,6 +38,8 @@ export interface ResolveManagedToolScopeInput {
   readonly caseId?: string | undefined
   /** Domain type of the current projection resource that anchors one candidate base. */
   readonly targetDomainType?: string
+  /** Explicit project scope validated against the matter's project resources or metadata. */
+  readonly projectId?: string
   /** Explicit resource revisions supplied by the adapted tool call. */
   readonly baseRevisions?: readonly ManagedToolBaseRevision[]
   /** True for a case-level operation without resource bases. */
@@ -127,6 +130,27 @@ export async function resolveManagedToolAccess(
     })
   }
   await ensureCurrent()
+  let resolvedProjectId = scope.projectId
+  if (input.projectId !== undefined) {
+    if (!/^project_[0-9a-f]{32}$/u.test(input.projectId)) {
+      throw new PatentCaseProtocolError('RECORD_INVALID', '受管调用的项目 ID 格式不合法')
+    }
+    const requested = brandString<ProjectId>(input.projectId)
+    const projection = await patentCase.readCaseProjection(prepared.workspaceRoot, prepared.operation.matterId, {
+      capabilities: [...APPLICATION_CASE_CAPABILITIES],
+    })
+    const known = projection.resources.some(resource =>
+      resource.scope === 'project' && String(resource.projectId) === String(requested))
+      || projection.records.some(state =>
+        state.status === 'valid'
+        && state.record.kind === APPLICATION_PROJECT_RECORD_TYPE
+        && typeof state.record.body.projectId === 'string'
+        && state.record.body.projectId === String(requested))
+    if (!known) {
+      throw new PatentCaseProtocolError('REFERENCE_MISSING', `受管案件不存在项目 ${String(requested)}`)
+    }
+    resolvedProjectId = requested
+  }
   const artifacts: ScopedArtifactStore = {
     async putArtifact(write) {
       await ensureCurrent()
@@ -148,7 +172,7 @@ export async function resolveManagedToolAccess(
   const guarded: CaseToolScope = {
     context: scope.context,
     matterId: scope.matterId,
-    projectId: scope.projectId,
+    projectId: resolvedProjectId,
     workspaceRoot: scope.workspaceRoot,
     baseRevisions: scope.baseRevisions,
     restrictionGeneration: scope.restrictionGeneration,
@@ -221,6 +245,7 @@ export async function resolveManagedFilingReviewScope(
   exec: ManagedToolExecution,
   request: {
     readonly caseId?: string | undefined
+    readonly projectId?: string | undefined
     readonly draftResourceId?: string | undefined
     readonly draftRevisionId?: string | undefined
     readonly request: unknown
@@ -238,6 +263,7 @@ export async function resolveManagedFilingReviewScope(
     action: 'filing.review',
     targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
     ...(request.caseId === undefined ? {} : { caseId: request.caseId }),
+    ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
     ...(baseRevisions === undefined ? {} : { baseRevisions }),
     request: request.request,
     producer,

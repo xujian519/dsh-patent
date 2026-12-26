@@ -552,6 +552,8 @@ function runFigureEvidenceProbe(): TruthProbeResult {
     capture('display="none"'),
     capture('font-size="0%"'),
     capture('transform="scale(0)"'),
+    capture('transform="matrix(0,0,0,0,0,0)"'),
+    '<svg xmlns="http://www.w3.org/2000/svg"><g font-size="0"><text x="50" y="90" style="font-size:inherit" data-dsh-role="caption">图1</text></g><path d="M0 0h1v1H0z"/></svg>',
     '<svg xmlns="http://www.w3.org/2000/svg"><style>.cap{opacity:0}</style><text x="50" y="90" font-size="4" class="cap" data-dsh-role="caption">图1</text><path d="M0 0h1v1H0z"/></svg>',
   ]
   const hiddenRejected = hiddenCases.every(svg =>

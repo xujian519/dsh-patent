@@ -346,24 +346,63 @@ function fontSizeState(raw: string | undefined): { readonly hidden: boolean; rea
   return { hidden: Number(group(match, 1)) <= 0, unverified: false }
 }
 
+const NON_HIDING_TRANSFORM = new RegExp(
+  '^(?:translate|translatex|translatey|translatez|translate3d|rotate|rotatex|'
+  + 'rotatey|rotatez|rotate3d|skew|skewx|skewy|perspective)$',
+  'u',
+)
+
+function numericArgs(raw: string): number[] | undefined {
+  const parts = raw.trim().split(/[\s,]+/u).filter(part => part !== '')
+  if (parts.length === 0) return undefined
+  const values = parts.map(part => Number.parseFloat(part))
+  return values.some(value => !Number.isFinite(value)) ? undefined : values
+}
+
 function transformState(raw: string | undefined): { readonly hidden: boolean; readonly unverified: boolean } {
   if (raw === undefined) return { hidden: false, unverified: false }
   const normalized = raw.trim().toLowerCase()
   if (normalized === '' || normalized === 'none') return { hidden: false, unverified: false }
-  const scale = /\b(?:scale|scaleX|scaleY)\(([^)]*)\)/gi
   let hidden = false
-  let found = false
-  for (const match of normalized.matchAll(scale)) {
-    found = true
-    const args = (match[1] ?? '').split(',').map(part => Number.parseFloat(part.trim()))
-    if (args.length === 0 || args.some(value => !Number.isFinite(value))) {
-      return { hidden: false, unverified: true }
+  let cursor = 0
+  for (const match of normalized.matchAll(/([a-z0-9]+)\(([^)]*)\)/g)) {
+    if (normalized.slice(cursor, match.index).trim() !== '') return { hidden: false, unverified: true }
+    cursor = match.index + match[0].length
+    const name = match[1] ?? ''
+    const args = numericArgs(match[2] ?? '')
+    if (args === undefined) return { hidden: false, unverified: true }
+    if (name === 'scale' || name === 'scalex' || name === 'scaley' || name === 'scale3d') {
+      if (args.some(value => value <= 0)) hidden = true
+      continue
     }
-    if (args.some(value => value <= 0)) hidden = true
+    if (name === 'matrix') {
+      if (args.length !== 6) return { hidden: false, unverified: true }
+      const [a, b, c, d] = args as [number, number, number, number, number, number]
+      if (Math.abs(a * d - b * c) === 0) hidden = true
+      continue
+    }
+    if (name === 'matrix3d') {
+      if (args.length !== 16) return { hidden: false, unverified: true }
+      const [a1, b1, , , a2, b2] = args as [
+        number, number, number, number, number, number, number, number,
+        number, number, number, number, number, number, number, number,
+      ]
+      if (Math.abs(a1 * b2 - a2 * b1) === 0) hidden = true
+      continue
+    }
+    if (NON_HIDING_TRANSFORM.test(name)) continue
+    return { hidden: false, unverified: true }
   }
-  if (found) return { hidden, unverified: false }
-  // Other transform functions do not by themselves hide text; defer to geometry checks.
-  return { hidden: false, unverified: false }
+  if (normalized.slice(cursor).trim() !== '') return { hidden: false, unverified: true }
+  return { hidden, unverified: false }
+}
+
+function resolveFontSizeDeclaration(raw: string | undefined, parentFontSize: string | undefined): string | undefined {
+  if (raw === undefined) return parentFontSize
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'inherit' || normalized === 'unset' || normalized === 'revert') return parentFontSize
+  if (normalized === 'initial') return 'medium'
+  return raw
 }
 
 function resolveNode(node: ParsedNode, parent: WalkState, stylesheet: Stylesheet): WalkState {
@@ -373,7 +412,7 @@ function resolveNode(node: ParsedNode, parent: WalkState, stylesheet: Stylesheet
   const fill = declarations['fill'] ?? parent.inherited.fill
   const stroke = declarations['stroke'] ?? parent.inherited.stroke
   const fillOpacity = declarations['fill-opacity'] ?? parent.inherited.fillOpacity
-  const fontSize = declarations['font-size'] ?? parent.inherited.fontSize
+  const fontSize = resolveFontSizeDeclaration(declarations['font-size'], parent.inherited.fontSize)
   const inherited: InheritedStyle = {
     ...(visibility === undefined ? {} : { visibility }),
     ...(opacity === undefined ? {} : { opacity }),

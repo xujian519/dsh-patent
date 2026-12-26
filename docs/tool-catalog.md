@@ -11439,6 +11439,10 @@ render_patent_document renders patent deliverables (claims/specification/search 
       "type": "string",
       "description": "受管成文可选：与 draft_resource_id 配套的已提交草案版本 ID。"
     },
+    "project_id": {
+      "type": "string",
+      "description": "受管成文可选：目标项目 ID（project_<32 位小写十六进制>）；案件含多个项目时用于选定申请稿与图面返回校验的项目。非受管调用不接受。"
+    },
     "outputName": {
       "type": "string",
       "description": "输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白。实际文件名按交付档派生：review 附「（待确认稿，非提交件）」，formal 附 .formal-<draftDigest>"

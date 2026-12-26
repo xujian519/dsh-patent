@@ -55,6 +55,7 @@ export function createManagedFilingHost(
     async resolveManagedFilingScope(exec, request) {
       const scope = await resolveManagedFilingReviewScope(ctx, exec, {
         caseId: request.caseId,
+        ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
         draftResourceId: request.draftRevision?.resourceId,
         draftRevisionId: request.draftRevision?.revisionId,
         request: request.request,
@@ -65,7 +66,7 @@ export function createManagedFilingHost(
         figureCapabilities: createScopedFigureCapabilityProviders(scope, providerOptions),
         inputChecks: async (input): Promise<ManagedFilingInputCheckResult> => {
           await assertManagedFilingInputChecks(scope, input.draft)
-          return checkManagedFilingReturnGate(ctx, scope, input.profile)
+          return checkManagedFilingReturnGate(ctx, scope, input.profile, input.draft)
         },
       }
     },

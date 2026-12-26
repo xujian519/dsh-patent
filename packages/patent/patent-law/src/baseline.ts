@@ -15,6 +15,7 @@ import {
   checkRecordedSource,
   parseYamlMapping,
   readArticleEntries,
+  sortArticleEntries,
   readEntryTopics,
   readMapping,
   readOptionalCount,
@@ -154,7 +155,7 @@ export function parseLawBaseline(source: string, origin: string): LawBaseline {
     maxArticle,
     maxVerifiedOn,
     maxSource,
-    articles: [...articles].sort((a, b) => a.article - b.article),
+    articles: sortArticleEntries(articles),
     sections: [...sections].sort((a, b) => a.path.localeCompare(b.path)),
   }
 }
@@ -163,10 +164,11 @@ export function parseLawBaseline(source: string, origin: string): LawBaseline {
  * Find one article in a baseline.
  * @param baseline - the law's baseline.
  * @param article - the article number.
- * @returns the entry, or undefined when the article is not indexed.
+ * @param amendment - correction-article ordinal (条之一/之二), when looking for an amendment entry.
+ * @returns the entry, or undefined when the article or its amendment is not indexed.
  */
-export function findArticle(baseline: LawBaseline, article: number): ArticleEntry | undefined {
-  return baseline.articles.find(entry => entry.article === article)
+export function findArticle(baseline: LawBaseline, article: number, amendment?: number): ArticleEntry | undefined {
+  return baseline.articles.find(entry => entry.article === article && entry.amendment === amendment)
 }
 
 /**

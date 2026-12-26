@@ -576,6 +576,46 @@ describe('end-to-end import', () => {
     }
   })
 
+  it('keeps a base article and its correction article as separate rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-legal-import-correction-'))
+    const output = join(dir, 'out.db')
+    const lawDir = join(dir, '法律')
+    mkdirSync(lawDir)
+    writeFileSync(join(lawDir, '刑法(2020-12-26).md'), `# 中华人民共和国刑法
+
+2020年12月26日 通过
+
+<!-- INFO END -->
+
+第一百三十三条 基础条文。
+
+第一百三十三条之一 修正条文。
+`, 'utf-8')
+    try {
+      const result = importRegulations(dir, output, { skipCases: true })
+      expect(result.articlesInserted).toBe(2)
+      const db = new DatabaseSync(output)
+      try {
+        const rows = db.prepare('SELECT id, article_number, amendment, article_text FROM regulations ORDER BY id').all() as Array<{
+          id: string
+          article_number: number
+          amendment: number | null
+          article_text: string
+        }>
+        expect(rows).toHaveLength(2)
+        expect(new Set(rows.map(row => row.id)).size).toBe(2)
+        expect(rows.map(row => [row.article_number, row.amendment, row.article_text])).toEqual([
+          [133, null, '基础条文。'],
+          [133, 1, '修正条文。'],
+        ])
+      } finally {
+        db.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('imports cases into SQLite', () => {
     const result = importCases(tempDir, dbPath)
     expect(result.filesScanned).toBe(1)

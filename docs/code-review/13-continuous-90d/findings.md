@@ -987,6 +987,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已实施（PR #1296，提交 `98cd70a943c`）；法律知识库安装改为从只读源库执行 SQLite `VACUUM INTO` 生成一致快照，包含活跃 WAL 已提交记录并排除未提交事务，保留 `noFts`/空源/输出保护流程；WAL 活跃连接、未提交事务、损坏源保留旧输出与空源测试证据见该 PR。
+
 ## F-LEG-031 `related_laws` JSON 数组中的非字符串元素被渲染成伪法名
 
 - 位置：`packages/legal/legal-knowledge/src/judicial-interpretation/search.ts` 的 `parseRelatedLaws`。
@@ -2027,6 +2029,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施（PR #1296，提交 `98cd70a943c`）；新增有界描述符读取与流式 ZIP 实际解压字节计数，案卷包 zip、DOCX、交付 PDF 摘要与官方核对视图按 64 MiB、交付清单 16 MiB、比对参考图 30 MiB 封顶并传播取消信号；伪造 ZIP 头、压缩炸弹、大文件、特殊文件与取消测试证据见该 PR。
 
 ## F-PAT-265 目录案卷包先 lstat 再按路径 readFile，检查后换成符号链接会绕过拒绝并读入包外内容
 
@@ -6569,6 +6573,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已实施（PR #1296，提交 `98cd70a943c`）；引用解析、claim-lint、claim-chart、争议定位、文档分析、权项切分、模型 JSON/通知书权项号、答复计划与替代索引收敛为安全整数并有界展开，新增 `unsafe-range` 缺陷并同步 claim-chart schema/渲染；超大相等端点子进程测试与跨层测试证据见该 PR。
 
 ## F-PAT-604 文书模板权项号列表只验整数，不安全数字被舍入成另一权项号并写入成品
 

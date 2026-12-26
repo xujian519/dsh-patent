@@ -16,6 +16,7 @@ export {
   checkRecordedSource,
   readArticleEntries,
   readEntryTopics,
+  sortArticleEntries,
   type IndexedArticle,
 } from './entries.ts'
 export {

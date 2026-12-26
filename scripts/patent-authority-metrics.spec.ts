@@ -250,6 +250,12 @@ describe('findUnresolved', () => {
   it('覆盖数量表述不当作引用', () => {
     expect(findUnresolved([{ file: 'README.md', text: '《专利法》82 条中的 38 条' }], baselines)).toEqual([])
   })
+
+  it('未索引的修正条按缺口报告，不借基础条判为已解析', () => {
+    expect(findUnresolved([{ file: 'a.md', text: '依据《专利法》第二十二条之一。' }], baselines)).toEqual([
+      { file: 'a.md', line: 1, raw: '专利法第二十二条之一', reason: 'not-indexed' },
+    ])
+  })
 })
 
 describe('findUnstructuredBasis', () => {

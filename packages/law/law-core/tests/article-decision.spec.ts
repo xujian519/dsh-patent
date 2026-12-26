@@ -170,6 +170,26 @@ describe('narrowed citations', () => {
     expect(verdict.decision).toBe('mismatch')
     expect(verdict.reason).toContain('第 3 条')
   })
+
+  it('keeps the correction-article suffix on narrowed focus labels', () => {
+    const amendment: DecisionArticle = {
+      article: 1,
+      amendment: 1,
+      paragraphs: [1],
+      topics: [],
+      text: '申请人应当写明下列事项：\n（一）名称。',
+      sourceDoc: 'fixture',
+      verifiedOn: '2026-01-01',
+    }
+    const verdict = decideArticleCitation(
+      { article: 1, amendment: 1, paragraph: 1, item: 2 },
+      { law: '专利法', maxArticle: 1, maxVerifiedOn: '2026-01-01', articles: [amendment] },
+      amendment,
+      {},
+    )
+    expect(verdict.decision).toBe('mismatch')
+    expect(verdict.reason).toContain('第 1 条之一第 1 款')
+  })
 })
 
 describe('law-name topics', () => {

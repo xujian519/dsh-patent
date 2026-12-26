@@ -30,7 +30,7 @@ kind: "package-reference"
 <a id="citation-text"></a>
 ## 引用文本
 
-`normalizeCitationText`、`stripBookMarks`、`trimPunctuation`、`compactCitation` 与 `narrowed` 在解析前归一化被引字符串；`parseCnNumber` 读取中文数字（`一百一十二` → `112`，接受 `〇` 与 `千`，畸形数字返回 null），`formatCnNumber`/`formatCitationNumber`/`formatArticleCitation` 渲染 finding 打印的规范形式；`articleReferenceIdentity` 是同法同条引用的去重键。被点名的款或项不是正整数时，`narrowed` 返回 null，调用方拒绝整条引用，而不是丢掉该字段。
+`normalizeCitationText`、`stripBookMarks`、`trimPunctuation`、`compactCitation` 与 `narrowed` 在解析前归一化被引字符串；`ARTICLE_NUMBER_SOURCE` 是两个域的引用、续指与未识别扫描共用的数字 token 文法；`parseCnNumber` 读取中文数字（`一百一十二` → `112`，接受 `〇` 与 `千`，畸形数字如 `一百零十` 或 `十零` 返回 null），`formatCnNumber`/`formatCitationNumber`/`formatArticleCitation` 渲染 finding 打印的规范形式，包括 `第一百三十三条之一` 这类修正条后缀；`articleReferenceIdentity` 是同法同条引用的去重键，区分基础条与各修正条。被点名的款或项不是正整数时，`narrowed` 返回 null，调用方拒绝整条引用，而不是丢掉该字段。
 
 <a id="reference-extraction"></a>
 ## 引用抽取

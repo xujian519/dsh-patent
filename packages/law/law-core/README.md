@@ -30,7 +30,7 @@ A legal-domain citation of 《民法典》第 143 条 and a patent-domain citati
 <a id="citation-text"></a>
 ## Citation text
 
-`normalizeCitationText`, `stripBookMarks`, `trimPunctuation`, `compactCitation`, and `narrowed` normalize a cited string before parsing; `parseCnNumber` reads a Chinese numeral (`一百一十二` → `112`, accepting `〇` and `千`, returning null for a malformed numeral) and `formatCnNumber`/`formatCitationNumber`/`formatArticleCitation` render the canonical forms a finding prints; `articleReferenceIdentity` is the dedupe key one cited article carries per law. `narrowed` returns null when a named 款 or 项 is not a positive integer, so the caller rejects the citation instead of dropping the field.
+`normalizeCitationText`, `stripBookMarks`, `trimPunctuation`, `compactCitation`, and `narrowed` normalize a cited string before parsing; `ARTICLE_NUMBER_SOURCE` is the numeral token grammar both domains use for citations, continuations, and unrecognized scans; `parseCnNumber` reads a Chinese numeral (`一百一十二` → `112`, accepting `〇` and `千`, returning null for a malformed numeral such as `一百零十` or `十零`) and `formatCnNumber`/`formatCitationNumber`/`formatArticleCitation` render the canonical forms a finding prints, including a correction-article suffix such as `第一百三十三条之一`; `articleReferenceIdentity` is the dedupe key one cited article carries per law, distinguishing a base article from each of its amendments. `narrowed` returns null when a named 款 or 项 is not a positive integer, so the caller rejects the citation instead of dropping the field.
 
 <a id="reference-extraction"></a>
 ## Reference extraction

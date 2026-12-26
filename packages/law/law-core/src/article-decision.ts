@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-law-core/article-decision
  */
 
+import { formatCitationNumber } from './citation-text.ts'
 import { parseCnNumber } from './cn-number.ts'
 import {
   createOverlapIndex,
@@ -21,6 +22,8 @@ import {
 export type DecisionArticle = {
   /** Article number. */
   article: number
+  /** Correction-article ordinal (条之一/之二), when the entry is an amendment of the base article. */
+  amendment?: number
   /** Paragraph numbers the entry knows to exist; omitted when not yet verified. */
   paragraphs?: number[]
   /** Topic keywords a proposition can name. */
@@ -172,6 +175,12 @@ function propositionTopics(topics: readonly string[], law: string): string[] {
   return topics.filter(topic => topic !== name)
 }
 
+/** Render an entry's article label, including a correction-article suffix. */
+function articleLabel(article: { article: number; amendment?: number }): string {
+  const amendment = article.amendment === undefined ? '' : `之${formatCitationNumber(article.amendment)}`
+  return `第 ${article.article} 条${amendment}`
+}
+
 /**
  * List every article of a law as a proposition candidate.
  * @param articles - the law's indexed articles.
@@ -179,7 +188,7 @@ function propositionTopics(topics: readonly string[], law: string): string[] {
  */
 export function articleComparableEntries(articles: readonly DecisionArticle[]): ComparableEntry[] {
   return articles.map(article => ({
-    label: `第 ${article.article} 条`,
+    label: articleLabel(article),
     topics: article.topics,
     text: transcribedText(article),
   }))
@@ -443,8 +452,8 @@ function paragraphSpans(text: string): ParagraphSpan[] {
  * @returns the match text, the sibling spans, and a missing-item reason.
  */
 export function articleCitationFocus(
-  entry: { article: number; paragraphs?: number[]; text: string },
-  reference: { paragraph?: number; item?: number },
+  entry: { article: number; amendment?: number; paragraphs?: number[]; text: string },
+  reference: { amendment?: number; paragraph?: number; item?: number },
 ): ArticleCitationFocus {
   const spans = paragraphSpans(entry.text)
   const listed = entry.paragraphs
@@ -456,6 +465,7 @@ export function articleCitationFocus(
   const host = span ?? (reference.item !== undefined && spans.length === 1 ? spans[0] : undefined)
   const whole = { text: entry.text, narrowed: false, siblings: [], missingItem: null }
   if (host === undefined) return whole
+  const label = articleLabel({ article: entry.article, ...(reference.amendment === undefined ? {} : { amendment: reference.amendment }) })
   const paragraphLabel = citedParagraph === undefined ? '' : `第 ${citedParagraph} 款`
   if (reference.item !== undefined && host.items.length > 0) {
     const item = host.items.find(candidate => candidate.item === reference.item)
@@ -464,13 +474,13 @@ export function articleCitationFocus(
         text: host.text,
         narrowed: false,
         siblings: [],
-        missingItem: `第 ${entry.article} 条${paragraphLabel}的正文不含第 ${reference.item} 项`,
+        missingItem: `${label}${paragraphLabel}的正文不含第 ${reference.item} 项`,
       }
     }
     const siblings = host.items
       .filter(candidate => candidate.item !== item.item)
       .map(candidate => ({
-        label: `第 ${entry.article} 条${paragraphLabel}第 ${candidate.item} 项`,
+        label: `${label}${paragraphLabel}第 ${candidate.item} 项`,
         text: candidate.text,
       }))
     return { text: item.text, narrowed: true, siblings, missingItem: null }
@@ -482,7 +492,7 @@ export function articleCitationFocus(
     siblings: spans
       .filter(candidate => candidate.paragraph !== span.paragraph)
       .map(candidate => ({
-        label: `第 ${entry.article} 条第 ${candidate.paragraph} 款`,
+        label: `${label}第 ${candidate.paragraph} 款`,
         text: candidate.text,
       })),
     missingItem: null,
@@ -490,10 +500,10 @@ export function articleCitationFocus(
 }
 
 /** Report a cited paragraph the entry knows to be absent, or null when it is consistent. */
-function checkNarrowing(reference: { article: number; paragraph?: number }, entry: DecisionArticle): string | null {
+function checkNarrowing(reference: { article: number; amendment?: number; paragraph?: number }, entry: DecisionArticle): string | null {
   if (reference.paragraph === undefined || entry.paragraphs === undefined) return null
   if (entry.paragraphs.includes(reference.paragraph)) return null
-  return `第 ${entry.article} 条索引载明共 ${entry.paragraphs.length} 款，不含第 ${reference.paragraph} 款`
+  return `${articleLabel(reference)}索引载明共 ${entry.paragraphs.length} 款，不含第 ${reference.paragraph} 款`
 }
 
 /**
@@ -519,7 +529,7 @@ function checkNarrowing(reference: { article: number; paragraph?: number }, entr
  * @returns the verdict, with the reason and the entry it used.
  */
 function decideTranscribed<TEntry extends DecisionArticle>(
-  reference: { article: number; paragraph?: number; item?: number },
+  reference: { article: number; amendment?: number; paragraph?: number; item?: number },
   entry: TEntry,
   text: string,
   sourceDoc: string,
@@ -529,7 +539,7 @@ function decideTranscribed<TEntry extends DecisionArticle>(
 ): ArticleVerdict<TEntry> {
   const paragraph = focus.narrowed && reference.paragraph !== undefined ? `第 ${reference.paragraph} 款` : ''
   const item = focus.narrowed && reference.item !== undefined ? `第 ${reference.item} 项` : ''
-  const validReason = `与《${baseline.law}》第 ${reference.article} 条${paragraph}${item}一致（来源：${sourceDoc}）`
+  const validReason = `与《${baseline.law}》${articleLabel(reference)}${paragraph}${item}一致（来源：${sourceDoc}）`
   const proposition = options.proposition?.trim()
   if (proposition === undefined || proposition === '') return { decision: 'valid', reason: validReason, entry }
   const threshold = options.supportThreshold ?? PROPOSITION_SUPPORT_DEFAULT
@@ -557,7 +567,7 @@ function decideTranscribed<TEntry extends DecisionArticle>(
       entry,
     }
   }
-  const elsewhere = findCompetingEntries(entries, index, proposition, threshold, `第 ${entry.article} 条`, overlap)
+  const elsewhere = findCompetingEntries(entries, index, proposition, threshold, articleLabel(entry), overlap)
   // A paragraph- or item-level citation is decided by that text alone; an
   // entry's topic keywords describe its whole article, so they cannot prove
   // another paragraph or article is the intended home.
@@ -581,22 +591,22 @@ function decideTranscribed<TEntry extends DecisionArticle>(
  * @returns the verdict, without an entry.
  */
 function articleGap(
-  reference: { article: number },
+  reference: { article: number; amendment?: number },
   baseline: ArticleBaseline,
 ): ArticleVerdict<never> {
   if (baseline.maxArticle !== null && baseline.maxVerifiedOn !== null && reference.article > baseline.maxArticle) {
     return {
       decision: 'out-of-range',
-      reason: `《${baseline.law}》共 ${baseline.maxArticle} 条，第 ${reference.article} 条不存在`,
+      reason: `《${baseline.law}》共 ${baseline.maxArticle} 条，${articleLabel(reference)}不存在`,
     }
   }
   if (baseline.maxArticle !== null && reference.article > baseline.maxArticle) {
     return {
       decision: 'unverified',
-      reason: `第 ${reference.article} 条超出索引声明的上限 ${baseline.maxArticle} 条，但该上限本身尚未核验`,
+      reason: `${articleLabel(reference)}超出索引声明的上限 ${baseline.maxArticle} 条，但该上限本身尚未核验`,
     }
   }
-  return { decision: 'not-indexed', reason: `《${baseline.law}》第 ${reference.article} 条不在索引中` }
+  return { decision: 'not-indexed', reason: `《${baseline.law}》${articleLabel(reference)}不在索引中` }
 }
 
 /**
@@ -608,7 +618,7 @@ function articleGap(
  * @returns the verdict, with the entry it used when one was found.
  */
 export function decideArticleCitation<TEntry extends DecisionArticle>(
-  reference: { article: number; paragraph?: number; item?: number },
+  reference: { article: number; amendment?: number; paragraph?: number; item?: number },
   baseline: ArticleBaseline & { articles: readonly TEntry[] },
   entry: TEntry | undefined,
   options: ArticleProposition,
@@ -617,7 +627,7 @@ export function decideArticleCitation<TEntry extends DecisionArticle>(
   if (entry.verifiedOn === null || entry.text === null || entry.sourceDoc === null) {
     return {
       decision: 'unverified',
-      reason: `《${baseline.law}》第 ${reference.article} 条已索引，但条文尚未转录核验（条目主题：${entry.topics.join('、')}）`,
+      reason: `《${baseline.law}》${articleLabel(reference)}已索引，但条文尚未转录核验（条目主题：${entry.topics.join('、')}）`,
       entry,
     }
   }
@@ -626,6 +636,7 @@ export function decideArticleCitation<TEntry extends DecisionArticle>(
   const text = entry.text
   const focus = articleCitationFocus({
     article: entry.article,
+    ...(entry.amendment === undefined ? {} : { amendment: entry.amendment }),
     ...(entry.paragraphs === undefined ? {} : { paragraphs: entry.paragraphs }),
     text,
   }, reference)

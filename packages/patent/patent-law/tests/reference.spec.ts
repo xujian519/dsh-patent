@@ -271,6 +271,54 @@ describe('extractLawReferences', () => {
     expect(extractLawReferences('依据专利法第十二三条')).toHaveLength(0)
   })
 
+  it('parses thousand-place article numbers and keeps correction suffixes distinct', () => {
+    expect(parseLawReference('专利法第一千二百六十条')).toMatchObject({
+      law: '专利法',
+      article: 1260,
+      raw: '专利法第一千二百六十条',
+    })
+    expect(parseLawReference('专利法第22条之一')).toMatchObject({
+      law: '专利法',
+      article: 22,
+      amendment: 1,
+      raw: '专利法第22条之一',
+    })
+    expect(formatLawReference({
+      kind: 'law-article',
+      law: '专利法',
+      article: 22,
+      amendment: 1,
+      raw: '专利法第22条之一',
+    })).toBe('《专利法》第二十二条之一')
+    const malformed = '专利法第22条之十十'
+    expect(extractLawReferences(malformed)).toEqual([])
+    expect(scanUnrecognizedCitations(malformed, [])).toEqual(['第22条之十十'])
+  })
+
+  it('never folds a dangling or interrupted amendment suffix into the base article', () => {
+    for (const text of [
+      '专利法第22条之',
+      '专利法第22条之，',
+      '专利法第22条之第2款',
+      '专利法第22条之（一）',
+      '专利法第22条之一之二',
+      '专利法第22条、之一',
+    ]) {
+      const references = extractLawReferences(text)
+      expect(references, text).toEqual([])
+      expect(scanUnrecognizedCitations(text, references), text).not.toEqual([])
+    }
+  })
+
+  it('keeps a possessive 之 phrase on the base article', () => {
+    const text = '依据专利法第22条之规定处理'
+    const references = extractLawReferences(text)
+    expect(references).toHaveLength(1)
+    expect(references[0]).toMatchObject({ law: '专利法', article: 22 })
+    expect(references[0]).not.toHaveProperty('amendment')
+    expect(scanUnrecognizedCitations(text, references)).toEqual([])
+  })
+
   it('rejects a citation whose paragraph or item numeral cannot be read', () => {
     for (const text of [
       '专利法第22条第十十款',

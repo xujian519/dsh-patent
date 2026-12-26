@@ -183,6 +183,26 @@ describe('extractLegalLawReferences', () => {
     const refs = extractLegalLawReferences(text)
     expect(refs.length).toBeGreaterThanOrEqual(2)
   })
+
+  it('parses thousand-place article numbers in formal citations', () => {
+    expect(parseLegalLawReference('《中华人民共和国民法典》第一千二百六十条')).toMatchObject({
+      law: '民法典',
+      article: 1260,
+      raw: '中华人民共和国民法典第一千二百六十条',
+    })
+    expect(parseLegalLawReference('民法典第一千零一条')?.article).toBe(1001)
+  })
+
+  it('extracts thousand-place references, continuations, and unrecognized fragments', () => {
+    const text = '根据《民法典》第一千二百五十九条、第一千二百六十条与《民法典》第一千零一条。'
+    const refs = extractLegalLawReferences(text)
+    expect(refs.map(reference => reference.article)).toEqual([1259, 1260, 1001])
+    expect(scanUnrecognizedLegalCitations(text, refs)).toEqual([])
+
+    const malformed = '民法典第一千零十条规定了相关内容。'
+    expect(extractLegalLawReferences(malformed)).toEqual([])
+    expect(scanUnrecognizedLegalCitations(malformed, [])).toEqual(['第一千零十条'])
+  })
 })
 
 describe('formatLegalLawReference', () => {

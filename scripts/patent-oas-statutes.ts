@@ -110,7 +110,7 @@ function firstRoundNotice(statement: string): string {
  * @returns `A<article>[.<paragraph>]`;不属于本口径时为 `undefined`。
  */
 function canonicalStatute(reference: LawReference): string | undefined {
-  if (reference.kind !== 'law-article' || reference.law !== '专利法') return undefined
+  if (reference.kind !== 'law-article' || reference.law !== '专利法' || reference.amendment !== undefined) return undefined
   return reference.paragraph === undefined
     ? `A${reference.article}`
     : `A${reference.article}.${reference.paragraph}`

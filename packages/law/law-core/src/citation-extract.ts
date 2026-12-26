@@ -19,6 +19,7 @@ import {
 /** The statute-pattern groups one law-article match captures. */
 export type StatuteArticleGroups = {
   article: string
+  amendment?: string
   paragraph?: string
   item?: string
   itemParen?: string
@@ -29,7 +30,7 @@ export type StatuteArticleGroups = {
  * @param match - the pattern match, which supplies the span and the raw text.
  * @param groups - the match groups the statute pattern captures.
  * @param law - the statute the citation names.
- * @returns the candidate, or null when the numeral parser rejects the article, paragraph, or item number.
+ * @returns the candidate, or null when the numeral parser rejects the article, amendment, paragraph, or item number.
  */
 export function readStatuteArticleCandidate<TLaw extends string>(
   match: RegExpExecArray,
@@ -40,6 +41,12 @@ export function readStatuteArticleCandidate<TLaw extends string>(
   // A number the pattern allows but the numeral parser rejects, e.g. 第十十条
   // or 第十十款. A rejected 款 or 项 rejects the whole citation.
   if (article === null || article < 1) return null
+  let amendment: number | undefined
+  if (groups.amendment !== undefined) {
+    const parsed = parseCnNumber(groups.amendment)
+    if (parsed === null || parsed < 1) return null
+    amendment = parsed
+  }
   const fields = narrowed(groups.paragraph, groups.itemParen ?? groups.item)
   if (fields === null) return null
   return {
@@ -49,6 +56,7 @@ export function readStatuteArticleCandidate<TLaw extends string>(
       kind: 'law-article',
       law,
       article,
+      ...(amendment === undefined ? {} : { amendment }),
       ...fields,
       raw: stripBookMarks(match[0]),
     },

@@ -17,6 +17,8 @@ import { readRecordedSource, type RecordedSource } from './source.ts'
 export type IndexedArticle = {
   /** Article number. */
   article: number
+  /** Correction-article ordinal (条之一/之二), when the entry is an amendment of the base article. */
+  amendment?: number
   /** Paragraph numbers the entry knows to exist; omitted when not yet verified. */
   paragraphs?: number[]
   /**
@@ -93,6 +95,18 @@ export function checkRecordedSource(
 }
 
 /**
+ * Sort article entries by article number, then correction-article ordinal.
+ * @param entries - the article entries to order.
+ * @returns a new array in ascending composite order, leaving the input untouched.
+ */
+export function sortArticleEntries<T extends { article: number; amendment?: number }>(entries: readonly T[]): T[] {
+  return [...entries]
+    .map(entry => ({ entry, amendment: entry.amendment ?? 0 }))
+    .sort((left, right) => left.entry.article - right.entry.article || left.amendment - right.amendment)
+    .map(({ entry }) => entry)
+}
+
+/**
  * Read the article list, rejecting duplicate numbers.
  * @param value - the raw `articles` field.
  * @param fail - the caller's error factory.
@@ -101,20 +115,24 @@ export function checkRecordedSource(
 export function readArticleEntries(value: unknown, fail: AssetFail): IndexedArticle[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw fail('字段 articles 必须是数组')
-  const seen = new Set<number>()
+  const seen = new Set<string>()
   return value.map((item) => {
     const entry = readMapping(item, 'articles 的每一项', fail)
     const article = readOptionalCount(entry, 'article', fail)
     if (article === null) throw fail('字段 article 必须是正整数')
-    if (seen.has(article)) throw fail(`article 重复：${article}`)
-    seen.add(article)
+    const amendment = readOptionalCount(entry, 'amendment', fail)
+    const label = amendment === null ? `${article}` : `${article}之${amendment}`
+    if (seen.has(label)) throw fail(`article 重复：${label}`)
+    seen.add(label)
+    const where = amendment === null ? `第${article}条` : `第${article}条之${amendment}`
     const text = readOptionalString(entry, 'text', fail)
-    const source = readRecordedSource(entry, fail, `第${article}条`)
-    checkRecordedSource(text, source, fail, `第${article}条`)
+    const source = readRecordedSource(entry, fail, where)
+    checkRecordedSource(text, source, fail, where)
     return {
       article,
+      ...(amendment === null ? {} : { amendment }),
       ...readParagraphs(entry['paragraphs'], fail, article),
-      topics: readEntryTopics(entry['topics'], fail, `第${article}条`),
+      topics: readEntryTopics(entry['topics'], fail, where),
       text,
       ...source,
     }

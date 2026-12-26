@@ -64,6 +64,8 @@ export type LawVerifyFinding = {
   law?: string
   /** Article number, for a statute reference. */
   article?: number
+  /** Correction-article ordinal (条之一/之二), when the reference names one. */
+  amendment?: number
   /** Paragraph number, when the reference names one. */
   paragraph?: number
   /** Item number, when the reference names one; reported, not checked. */
@@ -133,6 +135,7 @@ const FINDING_SCHEMA = citationFindingSchema({
   raw: { type: 'string', required: true },
   law: { type: 'string' },
   article: { type: 'number' },
+  amendment: { type: 'number' },
   paragraph: { type: 'number' },
   item: { type: 'number' },
   sectionPath: { type: 'string' },
@@ -188,6 +191,9 @@ function toFinding(finding: CitationFinding, policies: CitationPolicySet): LawVe
     raw: finding.raw,
     law: reference.law,
     ...(reference.kind === 'law-article' ? { article: reference.article } : {}),
+    ...(reference.kind === 'law-article' && reference.amendment !== undefined
+      ? { amendment: reference.amendment }
+      : {}),
     ...(reference.kind === 'law-article' && reference.paragraph !== undefined
       ? { paragraph: reference.paragraph }
       : {}),
@@ -220,6 +226,7 @@ function findingLabel(finding: LawVerifyFinding): string {
     kind: 'law-article',
     law: finding.law as StatuteName,
     article: finding.article as number,
+    ...(finding.amendment === undefined ? {} : { amendment: finding.amendment }),
     ...(finding.paragraph === undefined ? {} : { paragraph: finding.paragraph }),
     ...(finding.item === undefined ? {} : { item: finding.item }),
     raw: finding.raw,

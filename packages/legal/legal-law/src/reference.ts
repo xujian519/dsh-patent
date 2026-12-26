@@ -11,6 +11,7 @@
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 
 import {
+  ARTICLE_NUMBER_SOURCE,
   articleReferenceIdentity,
   collectReferences,
   formatArticleCitation,
@@ -28,7 +29,13 @@ import type { LegalLawName, LegalLawReference } from './types.ts'
 export { formatCnNumber, parseCnNumber }
 
 /** Number written in Chinese numerals or Arabic digits. */
-const NUMBER = '[〇零一二三四五六七八九十百0-9]{1,6}'
+const NUMBER = ARTICLE_NUMBER_SOURCE
+
+/** A malformed 之 suffix: dangling, interrupted by structure, or a stray list form. */
+const MALFORMED_AMENDMENT_TAIL = '(?:\\s*(?:之|[、，,]\\s*之)\\s*(?:$|[^\\u4e00-\\u9fff]|第|[〇零一二三四五六七八九十百千]))'
+
+/** The suffix form the unrecognized scan reports when no valid reference covers it. */
+const UNRECOGNIZED_AMENDMENT_TAIL = `(?:\\s*(?:之|[、，,]\\s*之)\\s*(?:${NUMBER}|(?=$|[^\\u4e00-\\u9fff]|第|[〇零一二三四五六七八九十百千])))`
 
 // The house style separates Chinese text from digits with spaces (民法典第 143 条),
 // and a source copied out of a PDF may use full-width digits. Both are
@@ -65,6 +72,8 @@ const NAMES_PER_PATTERN = 500
 
 /** The article grammar every name alternative is followed by. */
 const STATUTE_SUFFIX = '\\s*》?\\s*第?\\s*(?<article>' + NUMBER + ')\\s*条'
+  + `(?:\\s*之\\s*(?<amendment>${NUMBER}))?`
+  + `(?!${MALFORMED_AMENDMENT_TAIL})`
   + `(?:\\s*第\\s*(?<paragraph>${NUMBER})\\s*款)?`
   + `(?:\\s*第\\s*(?:[（(]\\s*(?<itemParen>${NUMBER})\\s*[）)]|(?<item>${NUMBER}))\\s*项)?`
 
@@ -143,6 +152,7 @@ export function rebuildStatutePattern(
 type StatuteGroups = {
   law: string
   article: string
+  amendment?: string
   paragraph?: string
   item?: string
   itemParen?: string
@@ -213,14 +223,14 @@ export function extractLegalLawReferences(text: string): LegalLawReference[] {
  * @returns a string equal for two references to the same provision.
  */
 function referenceIdentity(reference: LegalLawReference): string {
-  return articleReferenceIdentity(reference.law, reference.article, reference.paragraph, reference.item)
+  return articleReferenceIdentity(reference.law, reference.article, reference.paragraph, reference.item, reference.amendment)
 }
 
 /**
  * A fragment that looks like a citation but was not resolved.
  */
 const UNRECOGNIZED_PATTERN = new RegExp(
-  `第\\s*${NUMBER}\\s*[条款项]|第\\s*[（(]\\s*${NUMBER}\\s*[）)]\\s*项`,
+  `第\\s*${NUMBER}\\s*(?:条${UNRECOGNIZED_AMENDMENT_TAIL}*|[款项])|第\\s*[（(]\\s*${NUMBER}\\s*[）)]\\s*项`,
   'g',
 )
 

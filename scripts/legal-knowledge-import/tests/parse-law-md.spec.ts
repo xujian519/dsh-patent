@@ -282,6 +282,48 @@ describe('parseLawMarkdown — edge cases', () => {
     const parsed = parseLawMarkdown(content, '测试.md')
     expect(parsed.articles.map(article => article.number)).toEqual([1, 100, 101, 102, 509, 1001])
   })
+
+  it('does not read a malformed zero-place numeral as another article', () => {
+    const content = `# 测试法
+
+<!-- INFO END -->
+
+第一百零十条 畸形条号。
+
+第一百零八条 合法条号。
+`
+    const parsed = parseLawMarkdown(content, '测试.md')
+    expect(parsed.articles.map(article => article.number)).toEqual([108])
+  })
+
+  it('splits correction articles into their own entries with an amendment number', () => {
+    const content = `# 中华人民共和国刑法
+
+2020年12月26日 通过
+
+<!-- INFO END -->
+
+第一百三十三条 违反交通运输管理法规的，处三年以下有期徒刑或者拘役。
+
+第一百三十三条之一　在道路上驾驶机动车，有下列情形之一的，处拘役，并处罚金。
+
+（一）追逐竞驶，情节恶劣的；
+
+第一百三十三条之二　对行驶中的公共交通工具的驾驶人员使用暴力，危及公共安全的，处一年以下有期徒刑、拘役或者管制。
+
+第一百三十四条 在生产、作业中违反有关安全管理的规定，因而发生重大伤亡事故的。
+`
+    const parsed = parseLawMarkdown(content, '刑法(2020-12-26).md')
+    expect(parsed.articles.map(article => [article.number, article.amendment])).toEqual([
+      [133, undefined],
+      [133, 1],
+      [133, 2],
+      [134, undefined],
+    ])
+    expect(parsed.articles[0]!.text).not.toContain('之一')
+    expect(parsed.articles[1]!.text).toContain('追逐竞驶')
+    expect(parsed.articles[2]!.text).toContain('公共交通工具')
+  })
 })
 
 // ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@
  */
 
 import {
+  ARTICLE_NUMBER_SOURCE,
   collectReferences,
   formatArticleCitation,
   formatCnNumber,
@@ -67,7 +68,13 @@ const STATUTE_NAME_PATTERN = Object.keys(STATUTE_ALIASES)
   .join('|')
 
 /** Number written in Chinese numerals or Arabic digits. */
-const NUMBER = '[〇零一二三四五六七八九十百0-9]{1,6}'
+const NUMBER = ARTICLE_NUMBER_SOURCE
+
+/** A malformed 之 suffix: dangling, interrupted by structure, or a stray list form. */
+const MALFORMED_AMENDMENT_TAIL = '(?:\\s*(?:之|[、，,]\\s*之)\\s*(?:$|[^\\u4e00-\\u9fff]|第|[〇零一二三四五六七八九十百千]))'
+
+/** The suffix form the unrecognized scan reports when no valid reference covers it. */
+const UNRECOGNIZED_AMENDMENT_TAIL = `(?:\\s*(?:之|[、，,]\\s*之)\\s*(?:${NUMBER}|(?=$|[^\\u4e00-\\u9fff]|第|[〇零一二三四五六七八九十百千])))`
 
 // The house style separates Chinese text from digits with spaces (专利法第 22 条第 3
 // 款), and a source copied out of a PDF may use full-width digits. Both are
@@ -81,6 +88,8 @@ const STATUTE_PATTERN = new RegExp(
   + '\\s*》?\\s*第?\\s*(?<article>'
   + NUMBER
   + ')\\s*条'
+  + `(?:\\s*之\\s*(?<amendment>${NUMBER}))?`
+  + `(?!${MALFORMED_AMENDMENT_TAIL})`
   + `(?:\\s*第\\s*(?<paragraph>${NUMBER})\\s*款)?`
   // 项 is written 第二项 or 第（二）项; the parenthesized form is the one a
   // formal citation uses.
@@ -108,6 +117,7 @@ const COMPACT_PATTERN = /(?<![0-9A-Za-z])A(?<article>[0-9]{1,3})(?:\.(?<paragrap
 type StatuteGroups = {
   law: string
   article: string
+  amendment?: string
   paragraph?: string
   item?: string
   itemParen?: string
@@ -232,7 +242,8 @@ export function extractLawReferences(text: string): LawReference[] {
  */
 function referenceIdentity(reference: LawReference): string {
   if (reference.kind === 'guideline-section') return `guideline:${reference.path}`
-  return `article:${reference.law}:${reference.article}:${reference.paragraph ?? ''}:${reference.item ?? ''}`
+  const article = reference.amendment === undefined ? String(reference.article) : `${reference.article}之${reference.amendment}`
+  return `article:${reference.law}:${article}:${reference.paragraph ?? ''}:${reference.item ?? ''}`
 }
 
 /**
@@ -240,7 +251,7 @@ function referenceIdentity(reference: LawReference): string {
  * paragraph, or item number, or the compact examination form.
  */
 const UNRECOGNIZED_PATTERN = new RegExp(
-  `第\\s*${NUMBER}\\s*[条款项]`
+  `第\\s*${NUMBER}\\s*(?:条${UNRECOGNIZED_AMENDMENT_TAIL}*|[款项])`
   + `|第\\s*[（(]\\s*${NUMBER}\\s*[）)]\\s*项`
   + '|(?<![0-9A-Za-z])A[0-9]{1,3}(?:\\.[0-9]{1,2})?(?![0-9A-Za-z\\u4e00-\\u9fff])',
   'g',

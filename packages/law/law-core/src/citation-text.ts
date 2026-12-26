@@ -131,19 +131,21 @@ export function compactCitation(value: string): string {
 
 /**
  * Render one statute-article reference the way a formal Chinese document writes
- * it, e.g. `《专利法》第二十二条第三款`.
+ * it, e.g. `《专利法》第二十二条第三款` or `《刑法》第一百三十三条之一`.
  * @param reference - the reference to render.
  * @returns the rendered text.
  */
 export function formatArticleCitation(reference: {
   law: string
   article: number
+  amendment?: number
   paragraph?: number
   item?: number
 }): string {
+  const amendment = reference.amendment === undefined ? '' : `之${formatCitationNumber(reference.amendment)}`
   const paragraph = reference.paragraph === undefined ? '' : `第${formatCitationNumber(reference.paragraph)}款`
   const item = reference.item === undefined ? '' : `第${formatCitationNumber(reference.item)}项`
-  return `《${reference.law}》第${formatCitationNumber(reference.article)}条${paragraph}${item}`
+  return `《${reference.law}》第${formatCitationNumber(reference.article)}条${amendment}${paragraph}${item}`
 }
 
 /**
@@ -152,6 +154,7 @@ export function formatArticleCitation(reference: {
  * @param article - the article number.
  * @param paragraph - the paragraph number, when the reference names one.
  * @param item - the item number, when the reference names one.
+ * @param amendment - the correction-article ordinal (条之一/之二), when the reference names one.
  * @returns a string equal for two references to the same provision.
  */
 export function articleReferenceIdentity(
@@ -159,6 +162,8 @@ export function articleReferenceIdentity(
   article: number,
   paragraph: number | undefined,
   item: number | undefined,
+  amendment?: number,
 ): string {
-  return `article:${law}:${article}:${paragraph ?? ''}:${item ?? ''}`
+  const articlePart = amendment === undefined ? String(article) : `${article}之${amendment}`
+  return `article:${law}:${articlePart}:${paragraph ?? ''}:${item ?? ''}`
 }

@@ -116,6 +116,12 @@ describe('formatArticleCitation', () => {
   it('超出中文数字范围时保留阿拉伯数字', () => {
     expect(formatArticleCitation({ law: '专利法', article: 1000 })).toBe('《专利法》第1000条')
   })
+
+  it('渲染修正条后缀', () => {
+    expect(formatArticleCitation({ law: '刑法', article: 133, amendment: 1 })).toBe('《刑法》第一百三十三条之一')
+    expect(formatArticleCitation({ law: '刑法', article: 133, amendment: 2, paragraph: 1, item: 3 }))
+      .toBe('《刑法》第一百三十三条之二第一款第三项')
+  })
 })
 
 describe('articleReferenceIdentity', () => {
@@ -127,6 +133,15 @@ describe('articleReferenceIdentity', () => {
     expect(articleReferenceIdentity('专利法', 22, undefined, undefined)).toBe('article:专利法:22::')
     expect(articleReferenceIdentity('专利法', 22, 3, undefined)).not.toBe(
       articleReferenceIdentity('专利法', 22, undefined, 3),
+    )
+  })
+
+  it('基础条与修正条拥有不同身份', () => {
+    expect(articleReferenceIdentity('刑法', 133, undefined, undefined, 1)).not.toBe(
+      articleReferenceIdentity('刑法', 133, undefined, undefined),
+    )
+    expect(articleReferenceIdentity('刑法', 133, undefined, undefined, 1)).not.toBe(
+      articleReferenceIdentity('刑法', 133, undefined, undefined, 2),
     )
   })
 })

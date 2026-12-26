@@ -131,6 +131,7 @@ export type {
 // Statute-citation machinery lives in dsh-law-core. This entry re-exports only
 // the names a patent package imports.
 export {
+  ARTICLE_NUMBER_SOURCE,
   articleCitationFocus,
   CITATION_FINDING_DECISION_PROPERTIES,
   citationFindingSchema,
@@ -144,6 +145,7 @@ export {
   decideArticleCitation,
   findCompetingEntries,
   formatArticleCitation,
+  formatCitationNumber,
   formatCnNumber,
   formatPercent,
   missingIndexReason,

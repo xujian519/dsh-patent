@@ -140,6 +140,34 @@ describe('queryValidity — stale old paths', () => {
   })
 })
 
+describe('queryValidity — correction articles', () => {
+  const amendment = {
+    ...VERIFIED_ARTICLE_22,
+    amendment: 1,
+    topics: ['修正条'],
+    text: '申请人应当写明下列事项：\n（一）名称。',
+  }
+  const index = new Map<LawName, LawBaseline>([['专利法', statute({ articles: [amendment] })]])
+
+  it('reports an amendment entry as active with its suffix', () => {
+    const result = queryValidity({ provision: '专利法第22条之一' }, index)
+    expect(result.state).toBe('active')
+    expect(result.reason).toContain('第 22 条之一现行有效')
+  })
+
+  it('keeps the suffix on narrowed item reasons and does not attach base article lineage', () => {
+    const result = queryValidity({ provision: '专利法第22条之一第（二）项' }, index)
+    expect(result.state).toBe('unverified')
+    expect(result.reason).toContain('第 22 条之一')
+    expect(result.reason).toContain('不含第 2 项')
+
+    const lineage = loadLawLineageFile(lawLineageFile())
+    const withLineage = queryValidity({ provision: '专利法第22条之一' }, index, lineage)
+    expect(withLineage.state).toBe('active')
+    expect(withLineage.revisionHistory).toBeUndefined()
+  })
+})
+
 describe('queryValidity — unverified', () => {
   it('returns unverified for an article beyond a verified ceiling', () => {
     const result = queryValidity({ provision: '专利法第99条' }, baselines())

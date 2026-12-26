@@ -81,7 +81,7 @@ law_verify 读取一段文本中的法条引用（或直接传入的引用），
 ## 库 API
 
 - `parseLawReference(text)` / `extractLawReferences(text)` / `formatLawReference(reference)` —— 引用形式：`专利法第22条第3款`、`《专利法》第二十二条第三款`、`A22.3`、`细则第112条`、`审查指南第二部分第四章3.2.1.1`、`《专利代理管理办法》第八条`，以及 `专利法第22条第一款第一目` 这类第四级目引用。中文与数字之间的空格、全角数字、外层引号、修正条后缀（`第 N 条之 M` 读作带修正序号的基础条）、多字连接词、完整区间（`第22条至第24条`、`第22—24条`）、压缩列表（`第22、23条`、`第22和23条`）与并列续引（`专利法第22条、第23条`、`第22条第2款、第3款`）都会归一；续引的 `raw` 只记该 token（`第23条`），因为承继的法律名并未写在那里。引用右边界必须落在词法边界，畸形后缀、悬空或倒序区间、未结束列表会保持未解析，而不会被截断成更宽的条号。悬空或被结构截断的 `之` 后缀不会折叠成基础条；`第22条之规定` 这类所有格表述仍解析为基础条。目引用会被解析并保留在 finding 与格式化输出中，但因索引不记录目结构而报告 `unverified`。
-- `scanUnrecognizedCitations(text, references)` / `scanUnrecognizedCitationsSummary(text, references)` —— 解析器未能识别的、形如法条引用的片段；摘要形式同时在有上限的展示列表旁返回不同片段数与出现总次数。已识别出现只排除各自的精确跨度，因此后续未解析片段仍会显示。
+- `scanUnrecognizedCitations(text, references)` —— 解析器未能识别的、形如法条引用的片段；已识别出现只排除各自的精确跨度，因此后续未解析片段仍会显示。
 - `parseCnNumber(text)` / `formatCnNumber(value)` —— 中文数字与阿拉伯数字互换（`一百一十二` ↔ `112`）。解析器接受 `〇` 与 `千`；畸形数字（如 `一百零十` 或 `十零`）返回 null，而不是读成另一个数。
 - `loadLawBaselines(dir?)` / `parseLawBaseline(source, origin)` / `findArticle` / `findSection` —— 索引加载与校验，缺失即 fail-loud；`findArticle` 接受可选的修正条序号，用于选择修正条条目。
 - `verifyCitation(reference, baselines, options)` / `verifyCitations(text, baselines, options)` —— 判定；`supportThreshold` 必须是 `[0.0001, 1]` 内的有限数，否则抛 `RangeError`，工具构造以同样的值抛出 `LawVerifyToolError` 代码 `invalid_support_threshold`。

@@ -33,18 +33,12 @@ export {
 } from './baseline.ts'
 export { LEGAL_LAW_MANIFEST_FILE, legalLawBaselineDir, listLegalLawFiles } from './asset-location.ts'
 export {
-  createLegalLawReferenceParser,
   extractLegalLawReferences,
   formatCnNumber,
   formatLegalLawReference,
-  legalLawAliasKey,
-  legalLawReferenceParser,
   parseCnNumber,
   parseLegalLawReference,
-  rebuildStatutePattern,
   scanUnrecognizedLegalCitations,
-  scanUnrecognizedLegalCitationsSummary,
-  type LegalLawReferenceParser,
 } from './reference.ts'
 export {
   createLegalOverlapIndex,

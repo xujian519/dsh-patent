@@ -133,7 +133,7 @@ export function transcribedText(entry: {
  */
 export function formatPercent(value: number): string {
   if (!Number.isFinite(value) || value < 0 || value > 1) {
-    throw new RangeError(`formatPercent expects a finite value in 0..1, received ${String(value)}`)
+    throw /* plain-error: formatPercent rejects non-finite or out-of-range scores with RangeError by public contract */ new RangeError(`formatPercent expects a finite value in 0..1, received ${String(value)}`)
   }
   return `${String(Math.round(value * 100))}%`
 }
@@ -158,7 +158,7 @@ export const SUPPORT_THRESHOLD_MAX = 1
 export function resolveSupportThreshold(value: number | undefined): number {
   if (value === undefined) return PROPOSITION_SUPPORT_DEFAULT
   if (typeof value !== 'number' || !Number.isFinite(value) || value < SUPPORT_THRESHOLD_MIN || value > SUPPORT_THRESHOLD_MAX) {
-    throw new RangeError(`supportThreshold 必须是 ${SUPPORT_THRESHOLD_MIN} 到 ${SUPPORT_THRESHOLD_MAX} 之间的有限数值，收到 ${String(value)}`)
+    throw /* plain-error: resolveSupportThreshold validates a caller-provided threshold with RangeError by public contract */ new RangeError(`supportThreshold 必须是 ${SUPPORT_THRESHOLD_MIN} 到 ${SUPPORT_THRESHOLD_MAX} 之间的有限数值，收到 ${String(value)}`)
   }
   return value
 }

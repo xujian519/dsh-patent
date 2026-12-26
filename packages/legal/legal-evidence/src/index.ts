@@ -61,7 +61,7 @@ export interface Config {
 }
 
 /** Thrown when the configured legal-evidence rules asset is missing, unreadable, or unparseable. */
-export class LegalEvidenceRuleAssetError extends Error {
+export class LegalEvidenceRuleAssetError extends /* plain-error: plugin-load asset error; carries no machine code */ Error {
   /**
    * @param message - what is wrong with the asset.
    * @param options - optional error options carrying the underlying read failure.

@@ -114,10 +114,13 @@ function readContinuationUnit(
  * @param units - the units of one continuation.
  * @returns true when the order is 条 → 款 → 项 → 目 without repeats.
  */
+/** Rank of each narrowing unit in the only allowed order: 条 → 款 → 项 → 目. */
+const UNIT_RANK: Readonly<Record<string, number>> = { '条': 0, '款': 1, '项': 2, '目': 3 }
+
 function narrowingUnits(units: readonly ContinuationUnit[]): boolean {
   let previous = -1
   for (const { unit } of units) {
-    const rank = unit === '条' ? 0 : unit === '款' ? 1 : unit === '项' ? 2 : 3
+    const rank = UNIT_RANK[unit] ?? 3
     if (rank <= previous) return false
     previous = rank
   }

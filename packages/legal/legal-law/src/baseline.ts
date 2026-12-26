@@ -123,7 +123,7 @@ export function assertLegalLawIndexReadable(baselineDir?: string): void {
   try {
     const stats = statSync(manifest)
     if (!stats.isFile()) {
-      throw new Error(stats.isDirectory() ? '路径是目录而不是文件' : '路径不是常规文件')
+      throw /* plain-error: caught immediately below and wrapped as LegalLawBaselineError's cause */ new Error(stats.isDirectory() ? '路径是目录而不是文件' : '路径不是常规文件')
     }
     source = readFileSync(manifest, 'utf8')
   } catch (error) {

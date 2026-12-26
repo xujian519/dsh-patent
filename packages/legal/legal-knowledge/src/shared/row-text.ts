@@ -10,7 +10,7 @@
 import type { CaseLawDocType, JudicialInterpretationRecord, LegalLevel } from '../types.ts'
 
 /** 持久化数据库行列损坏：携带表名、列名与原始值，供调用方告警并跳过该行。 */
-export class LegalRowError extends Error {
+export class LegalRowError extends /* plain-error: row-corruption sentinel handled by callers; no machine code */ Error {
   /** 表名。 */
   readonly table: string
   /** 列名。 */

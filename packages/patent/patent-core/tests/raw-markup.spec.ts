@@ -27,6 +27,16 @@ describe('findRawMarkup', () => {
     expect(findRawMarkup('**加粗**\n## 技术领域\n本发明属于检测领域。', { allowMarkdown: true })).toBeUndefined()
   })
 
+  it('keeps the earliest markup candidate across brace, caret, and heading forms', () => {
+    expect(findRawMarkup('x_{i} + y^2')).toMatchObject({ kind: 'script-markup' })
+    expect(findRawMarkup('公式 $x$ 在前\n## 小标题')).toMatchObject({ kind: 'latex-delimiter' })
+    const long = `$${'x'.repeat(50)}$$`
+    const clipped = findRawMarkup(long)
+    expect(clipped).toMatchObject({ kind: 'latex-delimiter' })
+    expect(clipped?.excerpt).toHaveLength(41)
+    expect(clipped?.excerpt.endsWith('…')).toBe(true)
+  })
+
   it('detects formatting HTML tags', () => {
     expect(findRawMarkup('温度 T<sub>i</sub>')).toMatchObject({ kind: 'html-tag', excerpt: '<sub>' })
   })

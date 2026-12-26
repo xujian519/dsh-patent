@@ -15,7 +15,7 @@ function message(label: string, finding: RawMarkupFinding): string {
   return `${label}含原始标记（${finding.reason}，命中 ${JSON.stringify(finding.excerpt)}）：${finding.suggestion}`
 }
 
-function violation(label: string, finding: RawMarkupFinding, location?: { line: number; matchedSentence: string }): SpecViolation {
+function rawMarkupViolation(label: string, finding: RawMarkupFinding, location?: { line: number; matchedSentence: string }): SpecViolation {
   return {
     rule: 'raw_markup',
     family: 'structure',
@@ -38,7 +38,7 @@ export function checkRawMarkup(
   const text = input.text ?? ''
   const textFinding = findRawMarkup(text, { allowMarkdown: true })
   if (textFinding !== undefined) {
-    violations.push(violation('说明书正文', textFinding, locationAt(text, textFinding.index)))
+    violations.push(rawMarkupViolation('说明书正文', textFinding, locationAt(text, textFinding.index)))
   }
   const fields: readonly [string, string | undefined][] = [
     ['权利要求书', input.claims],
@@ -48,7 +48,7 @@ export function checkRawMarkup(
   for (const [label, value] of fields) {
     if (value === undefined) continue
     const finding = findRawMarkup(value)
-    if (finding !== undefined) violations.push(violation(label, finding))
+    if (finding !== undefined) violations.push(rawMarkupViolation(label, finding))
   }
   return violations
 }

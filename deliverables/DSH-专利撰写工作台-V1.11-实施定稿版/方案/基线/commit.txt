@@ -1,4 +1,4 @@
-commit: e0fc2f47c2f524af430f78ad63102afe25b7b13d
+baseline: archived-v1.11-2026-12-19
 branch: feat/patent-figures-cnipa
 subject: feat(patent): implement B3 reduced-copy samples and manual review
 captured: 2026-12-19T03:39:14+08:00

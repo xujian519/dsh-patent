@@ -234,6 +234,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   workflowEngine: 'optional L3 workflow smoke seam declared locally by self-evolve-basic — packages/self-evolve/self-evolve-basic/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   deviceRecognition: 'client-side evidence request for the active device recognizer — packages/host/device-hub/README.md owns the API',
+  documentStaticHtml: 'client-side browser service preparing untrusted HTML as inert static documents for previews and printing — packages/client/document-static-html/README.md owns the API',
   fileActions: 'client-side interface-typed file actions — packages/client/ui-file-actions/README.md owns the API',
   invocation: 'not a service: per-call accessor (RemoteInvocation | undefined) the Gateway derives for each Remote call — packages/api/gateway/README.md owns the contract',
   webTerminals: 'client-side terminal view models — packages/api/terminal-controller/README.md owns the API',

@@ -6,7 +6,7 @@ Status: implemented
 
 ## Problem
 
-`packages/patent/patent-core/assets/ipc-standards.yaml` 的 138 张 IPC 审查标准卡片中，21 张既无 `keyPoints` 也无 `tips`，另有 3 张只有 `keyPoints` 而无 `tips`。空卡片并非无害：`formatStandardsAsContext` 对两个数组都回落到空串，却仍把裸标题行 `- [A61] 创造性-三步法-A61医药 (patent-law-a22.3)` 拼进 `<memory-context>`。卡片声称提供其 IPC 部的创造性审查标准，实际提供零字，既占上下文预算，又让模型把这条记录读成"该部已有标准覆盖"。`ipcStandardsByArticle('patent-law-a22.3')` 一次返回 56 张卡，其中 24 张为空。
+`packages/patent/patent-core-host/assets/ipc-standards.yaml` 的 138 张 IPC 审查标准卡片中，21 张既无 `keyPoints` 也无 `tips`，另有 3 张只有 `keyPoints` 而无 `tips`。空卡片并非无害：`formatStandardsAsContext` 对两个数组都回落到空串，却仍把裸标题行 `- [A61] 创造性-三步法-A61医药 (patent-law-a22.3)` 拼进 `<memory-context>`。卡片声称提供其 IPC 部的创造性审查标准，实际提供零字，既占上下文预算，又让模型把这条记录读成"该部已有标准覆盖"。`ipcStandardsByArticle('patent-law-a22.3')` 一次返回 56 张卡，其中 24 张为空。
 
 源素材一直都在。提取只读了每个源文件的主页面，而主页面已被拆分到子页：`创造性-审查标准-门窗.md` 只有 1894 字节，完全不含任何 `###` 要点段，内容搬到了 `创造性-审查标准-门窗-拆分-01-决定要点.md`。载荷就在提取器没有看的那一层目录里。
 

@@ -12,6 +12,7 @@
 import { readFileSync } from 'node:fs'
 import {
   IndexAssetError,
+  assertKnownFields,
   checkRecordedSource,
   parseYamlMapping,
   readArticleEntries,
@@ -34,6 +35,20 @@ import type {
   SectionEntry,
   StaleSection,
 } from './types.ts'
+
+const LAW_ROOT_FIELDS: readonly string[] = [
+  'law',
+  'document',
+  'revision',
+  'supersededBy',
+  'maxArticle',
+  'maxVerifiedOn',
+  'maxSource',
+  'articles',
+  'sections',
+  'staleSections',
+  'versions',
+]
 
 /** Thrown when a law-index asset is missing, unreadable, or malformed. */
 export class LawBaselineError extends IndexAssetError {
@@ -112,6 +127,7 @@ export function loadLawBaselines(baselineDir?: string): Map<LawName, LawBaseline
 export function parseLawBaseline(source: string, origin: string): LawBaseline {
   const fail: AssetFail = message => new LawBaselineError(message, origin)
   const root = parseYamlMapping(source, '法条索引', fail)
+  assertKnownFields(root, LAW_ROOT_FIELDS, '法条索引根对象', fail)
   const law = readString(root, 'law', fail)
   if (!isLawName(law)) throw fail(`未知的法律名称：${law}`)
   const document = readString(root, 'document', fail)

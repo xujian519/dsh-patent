@@ -144,6 +144,7 @@ describe('queryValidity — correction articles', () => {
   const amendment = {
     ...VERIFIED_ARTICLE_22,
     amendment: 1,
+    paragraphs: [1],
     topics: ['修正条'],
     text: '申请人应当写明下列事项：\n（一）名称。',
   }

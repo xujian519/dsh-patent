@@ -92,7 +92,7 @@ describe('reading the paragraph list', () => {
 describe('the transcription record of an entry', () => {
   it('accepts an entry whose text, source, and verification date agree', () => {
     const [entry] = readArticleEntries([
-      article({ article: 22, text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' }),
+      article({ article: 22, paragraphs: [1], text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' }),
     ], fail)
     expect(entry).toMatchObject({ text: '条文', sourceDoc: '公告第 1 号', verifiedOn: '2026-01-01' })
   })

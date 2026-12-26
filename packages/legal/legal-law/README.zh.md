@@ -28,7 +28,7 @@ DeepSeek Harness 的随包中国法条索引：法条引用解析、逐法记录
 <a id="shipped-index"></a>
 ## 随包索引
 
-每部法律是 `assets/legal-law` 下的一个 YAML 文件，`manifest.json` 以 `[law, document, file]` 登记全部文件。文件声明 `law`、`document`、`revision`、`maxArticle`、`maxVerifiedOn`、`maxSource` 与 `articles` 列表；每个条目携带 `article`、可选的 `amendment`（修正条序号，例如 `第 133 条之一` 的条号为 133、`amendment` 为 1）、可选的 `paragraphs`、`topics`、`text`、`sourceDoc` 与 `verifiedOn`。转录记录是全有或全无：有 `text` 就必须同时有 `sourceDoc` 与 `verifiedOn`，只有来源没有正文同样是加载错误，因此手改索引无法制造核验器要避免的“静默放行”状态。
+每部法律是 `assets/legal-law` 下的一个 YAML 文件，`manifest.json` 以 `[law, document, file]` 登记全部文件。文件声明 `law`、`document`、`revision`、`maxArticle`、`maxVerifiedOn`、`maxSource` 与 `articles` 列表；每个条目携带 `article`、可选的 `amendment`（修正条序号，例如 `第 133 条之一` 的条号为 133、`amendment` 为 1）、可选的 `paragraphs`、`topics`、`text`、`sourceDoc` 与 `verifiedOn`。转录记录是全有或全无：有 `text` 就必须同时有 `sourceDoc` 与 `verifiedOn`，只有来源没有正文同样是加载错误，因此手改索引无法制造核验器要避免的“静默放行”状态。法律根对象与每个条文条目都是封闭 schema：未知或拼错的键会带字段路径使加载失败（例如把 `paragraphs` 拼成 `paragraph`）；已转录 `text` 的条目必须登记 `paragraphs`，即该条目正文自身分段得到的 1..N 款号。
 
 插件加载时检查目录可读、非空并带有清单，否则让部署失败。`maxArticle` 小于索引中的最大条号、或 `maxVerifiedOn` 早于条目的 `verifiedOn` 的文件同样被拒绝，因此文件头与正文不可能描述两个版本的索引。第一次核验通过 `createLegalLawIndex().loadNames` 读取清单，把清单里的法律名与文件标题注册进解析器，随后只解析引用点名的法律；每部法律解析一次并缓存，读取失败后下一次调用可重试。两步都接受 `AbortSignal`；取消只结束该调用方的等待，与其他调用方共享的读取继续完成。需要整个语料的调用方仍可使用 `loadLegalLawBaselinesAsync`（逐文件让出事件循环），`loadLegalLawBaselines` 是它的同步版本；`parseLegalLawBaseline` 解析单个文件；`findLegalArticle` 查一个条号，也可按修正条序号查询。资产声明的任何法律名都会成为引用形式，资产的文件标题同时作为正式全名别名；每次加载会替换上一次加载加入的法律名，解析器只识别本次索引声明的法律，`legalLawNames` 返回当前集合。`baselineDir` 覆盖会替换随包目录，因此该目录必须在 YAML 文件之外一并提供 `manifest.json`。
 
@@ -65,7 +65,7 @@ DeepSeek Harness 的随包中国法条索引：法条引用解析、逐法记录
 - **只转录了十七部核心法律。** 民法典、刑法、公司法、劳动法、劳动合同法、民事诉讼法、刑事诉讼法、行政诉讼法、专利法、商标法、著作权法、反不正当竞争法、个人信息保护法、行政处罚法、行政许可法、行政复议法与仲裁法带有条文正文、来源文件与转录日期；其余自动生成的文件仍是 `text: null`，引用它们会返回 `unverified`。转录日期记录的是从该来源文件的机械抄录，不代表有资质的人读过回稿。默认策略拦截 `unverified` 与 `not-indexed` 引用；语料更窄的部署可通过 `Config` 放宽。
 - **覆盖范围是生成语料，不是经审阅的纲要。** `assets/legal-law` 持有数千个按法拆分的文件，主题词由脚本推导；生成器漏掉的法律或条文会报告 `not-indexed`，即使该规定确实存在。一个已知的源语料缺口影响已转录集合：语料缺刑事诉讼法第 128 条。以 `第 N 条之一` 写成的修正条按 `amendment` 序号单独索引（刑法中 53 条），不并入基础条。因此 `unverified` 或 `not-indexed` 只说明本索引收了什么，不说明中国法律有什么。
 - **命题比对是字面的。** 主题词与加权字符对只比较字符；换用同义表述的命题会报告 `unmatched`，必须由人工阅读；多部条文共有的套话会降低但不能消除错误匹配。只与所引条文共享一个主语词的释义不会变成 mismatch：只有转录文本或点到命题实质部分的主题词才能把另一条指认为命题的归宿。一条引用应配一条贴该条原文措辞的命题。
-- **项号只回显、不核验，缺款列表也不做窄化。** 随包法律索引不登记任何 `paragraphs` 列表，因此点名某一款的引用不会按款数核对。点名某一项的引用按条判定，项号只随结果回显。共享判定器在 `paragraphs` 缺失时跳过窄化，不报 `unverified`，因为本部署的默认策略会拦截该判定。
+- **款与项窄化失败关闭。** 每条已转录条文都登记 `paragraphs` 款列表，由其正文自身分段得出（混入正文的 markdown 或章标题不算段落）。引用列表之外的款报 `mismatch`；条目缺少 `paragraphs` 或元数据与正文分段无法对齐时，点名款的引用报 `unverified`，不回退整条。点名项的引用只在所引款正文带有匹配项标记（`（一）…`，或行首 `1.`）时窄化；项标记无法解析或正文未保留项结构报 `unverified`，正文有项但缺少该项报 `mismatch`；同一项号在多款重复出现时必须补写款号，报 `unverified`。段内项标记只在标点之后识别，因此像 `第（四）项` 这样的句中交叉引用不是项标记。
 - **未识别的片段是警告，不是拦截。** `unrecognized` 列出未参与判定的片段，本身不会置 `blocked`。解析器读不了的款或项（`第十十款`、`第十十项`、`第（十十）项`）会拒绝整条引用：写在 `text` 里时片段列在这里，写在 `references` 里时改为输入错误。片段只有落在已解析引用的跨度内，才会从列表去掉。
 - **基线正确性由内容负责。** 任何运行时观察都无法证明某个条目的正文就是现行官方文本；只有记录的来源与日期可以，门禁检查引用与索引成员关系，不检查法律正确性。
 

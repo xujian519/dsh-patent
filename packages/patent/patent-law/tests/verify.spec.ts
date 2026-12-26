@@ -15,7 +15,7 @@ const VERIFIED_ARTICLE: ArticleEntry = {
   article: 22,
   paragraphs: [1, 2, 3],
   topics: ['新颖性', '创造性'],
-  text: '现行条文',
+  text: '第一款现行条文。\n第二款现行条文。\n第三款现行条文。',
   sourceDoc: '主席令第五十五号',
   verifiedOn: '2026-01-01',
 }

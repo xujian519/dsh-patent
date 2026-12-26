@@ -10,8 +10,19 @@
  */
 
 import type { AssetFail } from './errors.ts'
-import { readCount, readMapping, readOptionalCount, readOptionalString } from './fields.ts'
+import { assertKnownFields, readCount, readMapping, readOptionalCount, readOptionalString } from './fields.ts'
 import { readRecordedSource, type RecordedSource } from './source.ts'
+
+/** The fields an article entry may declare; any other key fails the load. */
+const ARTICLE_FIELDS: readonly string[] = [
+  'article',
+  'amendment',
+  'paragraphs',
+  'topics',
+  'text',
+  'sourceDoc',
+  'verifiedOn',
+]
 
 /** One indexed article, with its topics and transcription record. */
 export type IndexedArticle = {
@@ -116,8 +127,10 @@ export function readArticleEntries(value: unknown, fail: AssetFail): IndexedArti
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw fail('字段 articles 必须是数组')
   const seen = new Set<string>()
-  return value.map((item) => {
+  return value.map((item, index) => {
+    const path = `articles[${index}]`
     const entry = readMapping(item, 'articles 的每一项', fail)
+    assertKnownFields(entry, ARTICLE_FIELDS, path, fail)
     const article = readOptionalCount(entry, 'article', fail)
     if (article === null) throw fail('字段 article 必须是正整数')
     const amendment = readOptionalCount(entry, 'amendment', fail)
@@ -128,10 +141,14 @@ export function readArticleEntries(value: unknown, fail: AssetFail): IndexedArti
     const text = readOptionalString(entry, 'text', fail)
     const source = readRecordedSource(entry, fail, where)
     checkRecordedSource(text, source, fail, where)
+    const paragraphs = readParagraphs(entry['paragraphs'], fail, article)
+    if (text !== null && paragraphs.paragraphs === undefined) {
+      throw fail(`${path} 的 text 已转录，必须记录 paragraphs（款号列表）`)
+    }
     return {
       article,
       ...(amendment === null ? {} : { amendment }),
-      ...readParagraphs(entry['paragraphs'], fail, article),
+      ...paragraphs,
       topics: readEntryTopics(entry['topics'], fail, where),
       text,
       ...source,

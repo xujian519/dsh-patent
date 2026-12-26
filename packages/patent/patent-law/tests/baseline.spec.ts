@@ -54,6 +54,7 @@ function supplementaryFixtures(): Record<string, string> {
       'articles:',
       '  - article: 1',
       '    topics: [测试]',
+      '    paragraphs: [1]',
       "    text: '测试条文。'",
       "    sourceDoc: '测试'",
       '    verifiedOn: 2026-01-01',

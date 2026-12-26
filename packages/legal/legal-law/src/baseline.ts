@@ -19,6 +19,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   IndexAssetError,
+  assertKnownFields,
   parseYamlMapping,
   readArticleEntries,
   sortArticleEntries,
@@ -38,6 +39,16 @@ import type {
   LegalLawManifest,
   LegalLawName,
 } from './types.ts'
+
+const LAW_ROOT_FIELDS: readonly string[] = [
+  'law',
+  'document',
+  'revision',
+  'maxArticle',
+  'maxVerifiedOn',
+  'maxSource',
+  'articles',
+]
 
 /** Thrown when a legal-law index asset is missing, unreadable, or malformed. */
 export class LegalLawBaselineError extends IndexAssetError {
@@ -426,6 +437,7 @@ function finalizeStatutePattern(): void {
 export function parseLegalLawBaseline(source: string, origin: string): LegalLawBaseline {
   const fail: AssetFail = message => new LegalLawBaselineError(message, origin)
   const root = parseYamlMapping(source, '法条索引', fail)
+  assertKnownFields(root, LAW_ROOT_FIELDS, '法条索引根对象', fail)
   const law = readString(root, 'law', fail)
   const document = readString(root, 'document', fail)
   const revision = readOptionalString(root, 'revision', fail)

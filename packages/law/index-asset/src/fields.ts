@@ -141,6 +141,28 @@ export function readOptionalBoolean(root: Record<string, unknown>, field: string
 }
 
 /**
+ * Reject any key in a mapping outside the field set its reader accepts.
+ *
+ * A mistyped key such as `paragraph` for `paragraphs` would otherwise read as
+ * an absent field and leave the entry in a fail-open state, so the reader fails
+ * the load with the field path and the key it does not recognize.
+ * @param root - the mapping to check.
+ * @param allowed - the field names the mapping may carry.
+ * @param where - the field path for the message.
+ * @param fail - the caller's error factory.
+ */
+export function assertKnownFields(
+  root: Record<string, unknown>,
+  allowed: readonly string[],
+  where: string,
+  fail: AssetFail,
+): void {
+  const unknown = Object.keys(root).filter(key => !allowed.includes(key))
+  if (unknown.length === 0) return
+  throw fail(`${where} 含未知字段：${unknown.join('、')}（允许：${allowed.join('、')}）`)
+}
+
+/**
  * Read a required value from a closed set.
  * @param value - the value to check.
  * @param allowed - the accepted values.

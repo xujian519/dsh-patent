@@ -53,6 +53,7 @@ const CIVIL_CODE = [
   'articles:',
   '  - article: 143',
   '    topics: [民事法律行为, 有效条件]',
+  '    paragraphs: [1]',
   '    text: 具备下列条件的民事法律行为有效：（一）行为人具有相应的民事行为能力；',
   '    sourceDoc: 官方全文',
   '    verifiedOn: 2026-10-23',
@@ -196,6 +197,7 @@ describe('parseLegalLawBaseline', () => {
       'articles:',
       '  - article: 143',
       '    topics: [test]',
+      '    paragraphs: [1]',
       '    text: 条文',
       '    sourceDoc: 官方全文',
       '    verifiedOn: 2026-10-23',
@@ -211,6 +213,7 @@ describe('parseLegalLawBaseline', () => {
       'articles:',
       '  - article: 143',
       '    topics: [test]',
+      '    paragraphs: [1]',
       '    text: 条文',
       '    sourceDoc: 官方全文',
       '    verifiedOn: 2026-10-23',
@@ -303,14 +306,15 @@ describe('loadLegalLawBaselines', () => {
     let transcribed = 0
     for (const [law, baseline] of baselines) {
       for (const entry of baseline.articles) {
-        if (entry.text === null) {
+        const text = entry.text
+        if (text === null) {
           expect(entry.paragraphs, `《${law}》第 ${entry.article} 条未转录时不应登记款数`).toBeUndefined()
           continue
         }
         transcribed += 1
         expect(entry.paragraphs, `《${law}》第 ${entry.article} 条缺少 paragraphs`).toBeDefined()
         expect(
-          articleCitationFocus(entry, { article: entry.article, paragraph: 1 }).narrowed,
+          articleCitationFocus({ ...entry, text }, { paragraph: 1 }).narrowed,
           `《${law}》第 ${entry.article} 条的 paragraphs 与正文对齐`,
         ).toBe(true)
       }

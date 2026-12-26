@@ -20,6 +20,7 @@ export {
   type IndexedArticle,
 } from './entries.ts'
 export {
+  assertKnownFields,
   parseYamlMapping,
   readCount,
   readEnum,

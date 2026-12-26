@@ -28,6 +28,7 @@ export {
 } from './figureDescriptions.ts'
 export { formatTableCaption } from './tableCaption.ts'
 export { SPEC_DRAFT_SCHEMA, TEMPLATE_DRAFT_SCHEMA } from './schema.ts'
+export { findRawMarkup, type RawMarkupFinding } from './raw-markup.ts'
 export { sectionBodies, specPartOfHeading, type SpecSectionBody } from './sections.ts'
 export { DraftValidationError, validateSpecDraft, validateTemplateDraft } from './validate.ts'
 export { draftTextsChars, draftTextsDigest, type DraftTextsForDigest } from './digest.ts'

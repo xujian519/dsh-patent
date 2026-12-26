@@ -7,7 +7,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { LegalEvidenceEngine } from './engine.ts'
 import { parseLegalRuleSet } from './rule-set.ts'
@@ -60,13 +60,14 @@ export interface Config {
   rulesDir?: string
 }
 
-/** Thrown when the configured legal-evidence rules asset is missing or unparseable. */
-export class LegalEvidenceRuleAssetError extends Error {
+/** Thrown when the configured legal-evidence rules asset is missing, unreadable, or unparseable. */
+export class LegalEvidenceRuleAssetError extends /* plain-error: plugin-load asset error; carries no machine code */ Error {
   /**
    * @param message - what is wrong with the asset.
+   * @param options - optional error options carrying the underlying read failure.
    */
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'LegalEvidenceRuleAssetError'
   }
 }
@@ -94,10 +95,14 @@ export function apply(ctx: Context, config: Config = {}): void {
  */
 function loadEngine(rulesDir?: string): LegalEvidenceEngine {
   const path = join(rulesDir ?? defaultRulesDir(), 'legal-evidence-rules.yaml')
-  if (!existsSync(path)) {
-    throw new LegalEvidenceRuleAssetError(`法律证据规则资产不存在：${path}`)
+  let text: string
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch (error) {
+    /* v8 ignore next -- Node fs read errors are Error instances */
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new LegalEvidenceRuleAssetError(`法律证据规则资产不可读：${path}（${detail}）`, { cause: error })
   }
-  const text = readFileSync(path, 'utf8')
   const parsed = parseLegalRuleSet(text, path)
   if (parsed.ruleSet === null) {
     throw new LegalEvidenceRuleAssetError(`法律证据规则资产无法解析：${path}（${parsed.warnings.join('；')}）`)

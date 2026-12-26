@@ -6,6 +6,7 @@
  */
 
 import type { IndexedArticle } from '@deepseek-ai/dsh-index-asset'
+import type { LegalLawReferenceParser } from './reference.ts'
 
 /**
  * Law documents the index covers.
@@ -32,6 +33,8 @@ export type LegalLawArticleReference = {
   paragraph?: number
   /** Item (项) number when the reference names one. */
   item?: number
+  /** Subitem (目) number when the reference names one. */
+  subitem?: number
   /** The reference exactly as it appeared in the source text. */
   raw: string
 }
@@ -90,8 +93,15 @@ export type LegalLawManifest = ReadonlyMap<LegalLawName, LegalLawIndexEntry>
  */
 export type LegalLawIndex = {
   /**
-   * Read the manifest and teach the reference parser every law name and
-   * document title it declares. The first call reads the manifest; a failed
+   * The reference parser bound to this index's manifest. Its name table and
+   * compiled patterns belong to this instance and do not change when another
+   * index loads. Hand-built test doubles may omit it; the tool then uses the
+   * process-wide default parser.
+   */
+  readonly references?: LegalLawReferenceParser
+  /**
+   * Read the manifest and teach this index's reference parser every law name
+   * and document title it declares. The first call reads the manifest; a failed
    * read leaves the next call free to retry.
    * @param signal - caller cancellation.
    * @returns the law names the index carries, frozen in manifest order.

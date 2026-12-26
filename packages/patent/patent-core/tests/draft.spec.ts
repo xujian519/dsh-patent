@@ -461,6 +461,56 @@ describe('validateSpecDraft', () => {
     expectSpecViolation(withSpecDraft({ sections }), 'sections.summary', 'embodiment')
   })
 
+  it('拒绝正文中的 LaTeX 与 Markdown 原始标记并指出改法', () => {
+    expectSpecViolation(
+      withSpecDraft({ claims: ['一种装置，其累积量为 $E=\\sum_i x_i$。'] }),
+      'claims[0] 含原始标记',
+      '公式定界符',
+      'Unicode',
+    )
+    expectSpecViolation(
+      withSpecDraft({ abstract: ['本发明公开一种装置，满足 R=R_0+E。'] }),
+      'abstract[0] 含原始标记',
+      '上下标标记',
+    )
+    const sections = {
+      ...validSpecDraft().sections,
+      background: [{ kind: 'paragraph', text: '现有技术的等效时间累计量为 f(T_i)=Q10^((T_i−T_ref)/10)。' }],
+    }
+    expectSpecViolation(
+      withSpecDraft({ sections }),
+      'sections.background[0].text 含原始标记',
+      '上下标标记',
+    )
+    expectSpecViolation(
+      withSpecDraft({ meta: { ...validSpecDraft().meta, title: '一种 **增强** 装置' } }),
+      'meta.title 含原始标记',
+      'Markdown',
+    )
+    const tableSections = {
+      ...validSpecDraft().sections,
+      embodiment: [
+        {
+          kind: 'table',
+          name: '参数表',
+          header: ['参数', '取值'],
+          rows: [['长度', '$10mm$']],
+        },
+      ],
+    }
+    expectSpecViolation(
+      withSpecDraft({ sections: tableSections }),
+      'sections.embodiment[0].rows[0][1] 含原始标记',
+    )
+  })
+
+  it('接受 Unicode 符号与普通文字书写的公式', () => {
+    const draft = withSpecDraft({
+      claims: ['一种装置，其修正后的剩余有效期为 R=R₀−E，其中 E 为等效时间累积量 Σ Δtᵢ×f(Tᵢ)。'],
+    })
+    expect(() => validateSpecDraft(draft)).not.toThrow()
+  })
+
   it('聚合多项违规并给出总数', () => {
     let caught: unknown
     try {

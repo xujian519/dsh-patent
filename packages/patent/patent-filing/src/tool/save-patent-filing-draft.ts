@@ -12,6 +12,7 @@ import { PatentFilingError } from '../types.ts'
 const DESCRIPTION = [
   '受管案件专用：校验一份受控申请文件草案（SpecDraft），把规范 JSON 字节保存为绑定案件的 patent.filing.draft 资源版本，供 build_patent_filing 从明确版本读取并生成 review 成文候选。',
   'draft 与 build_patent_filing 的 draft 同一份 SpecDraft；受管草案的 figureFiles 每项必须是 drawing_artifact@<64 位摘要> 引用，不能引用本地路径。',
+  '草案文本字段是纯文本：不得含 LaTeX（$…$、\\frac、_/^ 上下标）、Markdown（**、反引号、# 标题）或 HTML 标签，校验会以「含原始标记」拒绝；公式用 Unicode 符号与普通文字书写。',
   '同时省略 draft_resource_id 与 draft_revision_id 创建新的草案资源；两者同时给出时，以指定已提交版本为基准提交新版本，基准已不是当前头时拒绝并要求基于最新版本重试。',
   '本工具只保存草案，不成文、不生成官方提交件、不写本地文件；不支持的旧案件会话会被拒绝。返回的 resource_id 与 revision_id 可传给 build_patent_filing 锁定本次草案版本。',
 ].join(' ')

@@ -51,6 +51,7 @@ export {
   SPEC_PART_HEADINGS,
   SPEC_PART_ORDER,
   TEMPLATE_DRAFT_SCHEMA,
+  findRawMarkup,
   formatTableCaption,
   numberedFigureDescriptions,
   specPartOfHeading,
@@ -60,6 +61,7 @@ export {
   draftTextsDigest,
   filingTextsFromDraft,
 } from './draft/index.ts'
+export type { RawMarkupFinding } from './draft/index.ts'
 export { DraftValidationError } from './draft/index.ts'
 export { sectionBodies } from './draft/index.ts'
 /** @public element type of the imported sectionBodies reader; expires 2027-06-30 */
@@ -140,9 +142,9 @@ export {
   citationVerifyReport,
   citationVerifyToolOptions,
   countCitationDecisions,
-  collectReferences,
   createOverlapIndex,
   decideArticleCitation,
+  expandReferenceCandidates,
   findCompetingEntries,
   formatArticleCitation,
   formatCitationNumber,
@@ -154,10 +156,12 @@ export {
   parseCnNumber,
   PROPOSITION_SUPPORT_DEFAULT,
   readArticleContinuations,
-  readStatuteArticleCandidate,
+  readStatuteArticleCandidates,
   renderCitationDecisionRows,
   resolveCitationDecisionPolicy,
-  scanUnrecognizedReferences,
+  resolveSupportThreshold,
+  scanUnrecognizedReferenceCandidates,
+  STATUTE_ARTICLE_SUFFIX,
   stripBookMarks,
   supportMismatchReason,
   textOverlap,
@@ -165,11 +169,14 @@ export {
   transcribedText,
   trimPunctuation,
   truncateProposition,
+  UNRECOGNIZED_ARTICLE_TOKEN_SOURCE,
 } from '@deepseek-ai/dsh-law-core'
 export type {
   ComparableEntry,
   DecisionArticle,
   OverlapIndex,
+  UnrecognizedReferenceSummary,
+  UnrecognizedReportSummary,
 } from '@deepseek-ai/dsh-law-core'
 
 // Atoms: the StageProvider/StageHandler vocabulary and the builtin handlers.

@@ -31,6 +31,7 @@ export const FORMAL_BLOCKING_RULES: readonly FormalBlockingRule[] = [
   { rule: 'heading_duplicate' },
   { rule: 'section_order' },
   { rule: 'placeholder_content' },
+  { rule: 'raw_markup' },
   { rule: 'declared_no_drawings_with_refs' },
   { rule: 'drawing_section_without_drawings' },
   { rule: 'utility_model_drawings' },

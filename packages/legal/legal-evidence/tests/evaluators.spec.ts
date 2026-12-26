@@ -162,3 +162,35 @@ describe('inspectionRecordEvaluator', () => {
     expect(result.score).toBeGreaterThan(0.6)
   })
 })
+
+
+describe('tri-state evaluator branches', () => {
+  it('reports an unassessed storage finding when the flag is omitted', () => {
+    const findings = electronicEvaluator.checkFindings({
+      evidenceId: 'elec-3',
+      evidenceType: 'electronic',
+    })
+    const finding = findings.find(item => item.ruleId === 'LEGAL-EVI-004')
+    expect(finding).toMatchObject({ ruleId: 'LEGAL-EVI-004', notAssessed: true })
+    expect(finding?.reason).toContain('未核实')
+  })
+
+  it('reports an unassessed qualification finding when the flag is omitted', () => {
+    const findings = expertOpinionEvaluator.checkFindings({
+      evidenceId: 'expert-1',
+      evidenceType: 'expert_opinion',
+    })
+    const finding = findings.find(item => item.ruleId === 'LEGAL-EVI-009')
+    expect(finding).toMatchObject({ ruleId: 'LEGAL-EVI-009', notAssessed: true })
+    expect(finding?.reason).toContain('未核实')
+  })
+
+  it('scores a witness with undisclosed conflict status as unverified', () => {
+    const result = witnessTestimonyEvaluator.evaluateAuthenticity({
+      evidenceId: 'wit-3',
+      evidenceType: 'witness_testimony',
+      witnessHasConflict: true,
+    })
+    expect(result.reasoning).toContain('证人有利害关系但披露情况未核实')
+  })
+})

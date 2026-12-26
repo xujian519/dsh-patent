@@ -8,6 +8,10 @@
  */
 
 import type { ArticleDecision } from './article-decision.ts'
+import type { UnrecognizedReferenceSummary } from './citation-extract.ts'
+
+/** The summary fields the tool output carries alongside the displayed items. */
+export type UnrecognizedReportSummary = Omit<UnrecognizedReferenceSummary, 'items'>
 
 /** How a deployment treats one citation decision. */
 export type CitationTreatment = 'block' | 'warn' | 'allow'
@@ -118,6 +122,15 @@ export const CITATION_REPORT_PROPERTIES = {
     },
   },
   unrecognized: { type: 'array', required: true, items: { type: 'string' } },
+  unrecognizedSummary: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      distinct: { type: 'number', required: true },
+      occurrences: { type: 'number', required: true },
+      truncated: { type: 'boolean', required: true },
+    },
+  },
 } as const
 
 /**
@@ -150,6 +163,7 @@ export function citationVerifyOutputSchema<const TSchema>(findingSchema: TSchema
     readonly blocked: (typeof CITATION_REPORT_PROPERTIES)['blocked']
     readonly counts: (typeof CITATION_REPORT_PROPERTIES)['counts']
     readonly unrecognized: (typeof CITATION_REPORT_PROPERTIES)['unrecognized']
+    readonly unrecognizedSummary: (typeof CITATION_REPORT_PROPERTIES)['unrecognizedSummary']
   }
 } {
   return {
@@ -168,9 +182,25 @@ export function citationVerifyOutputSchema<const TSchema>(findingSchema: TSchema
  * @returns the render callback.
  */
 export function citationVerifyRender<TFinding>(
-  report: (findings: TFinding[], blocked: boolean, unrecognized: string[]) => string,
-): (args: unknown, value: { findings: TFinding[]; blocked: boolean; unrecognized: string[] }) => Array<{ type: 'text'; text: string }> {
-  return (_args, value) => [{ type: 'text', text: report(value.findings, value.blocked, value.unrecognized) }]
+  report: (
+    findings: TFinding[],
+    blocked: boolean,
+    unrecognized: string[],
+    summary?: UnrecognizedReportSummary,
+  ) => string,
+): (
+  args: unknown,
+  value: {
+    findings: TFinding[]
+    blocked: boolean
+    unrecognized: string[]
+    unrecognizedSummary?: UnrecognizedReportSummary
+  },
+) => Array<{ type: 'text'; text: string }> {
+  return (_args, value) => [{
+    type: 'text',
+    text: report(value.findings, value.blocked, value.unrecognized, value.unrecognizedSummary),
+  }]
 }
 
 /**
@@ -193,14 +223,31 @@ export function citationVerifyReport<TFinding extends { decision: string }, TPro
   findings: readonly TFinding[]
   project: (finding: TFinding) => TProjected
   count: (findings: TProjected[]) => TCounts
-  unrecognized: () => string[]
-}): { findings: TProjected[]; blocked: boolean; counts: TCounts; unrecognized: string[] } {
+  unrecognized: () => UnrecognizedReferenceSummary | string[]
+}): {
+  findings: TProjected[]
+  blocked: boolean
+  counts: TCounts
+  unrecognized: string[]
+  unrecognizedSummary?: UnrecognizedReportSummary
+} {
   const projected = input.findings.map(finding => input.project(finding))
+  const scanned = input.unrecognized()
+  const summary = Array.isArray(scanned) ? undefined : scanned
   return {
     findings: projected,
     blocked: projected.some(finding => finding.policy === 'block'),
     counts: input.count(projected),
-    unrecognized: input.unrecognized(),
+    unrecognized: summary === undefined ? scanned as string[] : summary.items,
+    ...(summary === undefined
+      ? {}
+      : {
+        unrecognizedSummary: {
+          distinct: summary.distinct,
+          occurrences: summary.occurrences,
+          truncated: summary.truncated,
+        },
+      }),
   }
 }
 
@@ -210,7 +257,12 @@ export function citationVerifyReport<TFinding extends { decision: string }, TPro
  * @returns the tool options, ready for `defineTool`.
  */
 export function citationVerifyToolOptions<
-  TValue extends { findings: TFinding[]; blocked: boolean; unrecognized: string[] },
+  TValue extends {
+    findings: TFinding[]
+    blocked: boolean
+    unrecognized: string[]
+    unrecognizedSummary?: UnrecognizedReportSummary
+  },
   TFinding,
   TFindingSchema,
   TArgs,
@@ -224,7 +276,12 @@ export function citationVerifyToolOptions<
   /** The domain's finding schema. */
   findingSchema: TFindingSchema
   /** Renders the domain's full report from the tool output. */
-  report: (findings: TFinding[], blocked: boolean, unrecognized: string[]) => string
+  report: (
+    findings: TFinding[],
+    blocked: boolean,
+    unrecognized: string[],
+    summary?: UnrecognizedReportSummary,
+  ) => string
   /** Runs the domain's verification against the caller's cancellation signal. */
   run: (args: TArgs, signal: AbortSignal) => TValue | Promise<TValue>
 }): {
@@ -233,7 +290,12 @@ export function citationVerifyToolOptions<
   parameters: ReturnType<typeof citationVerifyParameters>
   output: {
     schema: ReturnType<typeof citationVerifyOutputSchema<TFindingSchema>>
-    render: (args: unknown, value: { findings: TFinding[]; blocked: boolean; unrecognized: string[] }) => { type: 'text'; text: string }[]
+    render: (args: unknown, value: {
+      findings: TFinding[]
+      blocked: boolean
+      unrecognized: string[]
+      unrecognizedSummary?: UnrecognizedReportSummary
+    }) => { type: 'text'; text: string }[]
   }
   execute: (args: TArgs, exec: { readonly signal: AbortSignal }) => Promise<TValue>
 } {
@@ -267,6 +329,7 @@ export type CitationReportRow<TDecision extends string, TPolicy extends string> 
  * @param unrecognized - citation-like fragments the parser did not resolve.
  * @param labelOf - renders one finding's citation label.
  * @param renderRows - renders the decision table.
+ * @param summary - distinct and occurrence totals for unrecognized fragments.
  * @returns the report lines, before the domain's own trailing notes.
  */
 export function citationReportLines<
@@ -278,6 +341,7 @@ export function citationReportLines<
   unrecognized: readonly string[],
   labelOf: (finding: TFinding) => string,
   renderRows: (rows: CitationReportRow<TDecision, TPolicy>[]) => string,
+  summary?: UnrecognizedReportSummary,
 ): string[] {
   const lines = [renderRows(findings.map(finding => ({
     label: labelOf(finding),
@@ -286,7 +350,12 @@ export function citationReportLines<
     reason: finding.reason,
   })))]
   if (unrecognized.length > 0) {
-    lines.push('', `文本中仍有 ${unrecognized.length} 处形如法条引用的片段未被识别，未参与判定：${unrecognized.join('、')}。请改写为完整引用或另行核验。`)
+    if (summary === undefined) {
+      lines.push('', `文本中仍有至少 ${unrecognized.length} 种形如法条引用的片段未被识别，未参与判定：${unrecognized.join('、')}。请改写为完整引用或另行核验。`)
+    } else {
+      const truncated = summary.truncated ? `，仅列出前 ${unrecognized.length} 种` : ''
+      lines.push('', `文本中仍有 ${summary.occurrences} 处形如法条引用的片段未被识别（${summary.distinct} 种不同片段${truncated}），未参与判定：${unrecognized.join('、')}。请改写为完整引用或另行核验。`)
+    }
   }
   return lines
 }
@@ -334,9 +403,14 @@ export function resolveCitationDecisionPolicy(
   return policies[DECISION_POLICY_KEYS[decision]]
 }
 
-/** Escape a table cell so a proposition containing `|` cannot split the row. */
+/** Escape a table cell so pipes, backslashes, and newlines cannot split the row. */
 function cell(value: string): string {
-  return value.replaceAll('|', '\\|')
+  return value
+    .replaceAll('\r\n', ' ')
+    .replaceAll('\r', ' ')
+    .replaceAll('\n', ' ')
+    .replaceAll('\\', '\\\\')
+    .replaceAll('|', '\\|')
 }
 
 /**

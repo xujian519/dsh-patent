@@ -46,12 +46,12 @@ kind: "package-reference"
 <a id="statute-validity"></a>
 ## 法规效力
 
-`resolveLawValidity` 回答法规在给定时点是否可见，读取 `expired` 标记、施行日与失效日三列。`expired=1` 或失效日早于时点为 `expired`；施行日晚于时点为 `not-yet-effective`；任一时间列存在且未命中上述情形为 `in-force`；三列全缺失为 `unverified`，未核验不等于在效。畸形日期按时间列缺失处理，不会被当成在效。`isLawVisible` 隐藏已废止与尚未生效的记录，未核验记录由调用方决定是否返回；`resolveAsOf` 读取调用方给的时点（缺省为今天，非法日期直接抛错而不当作今天）；`todayIsoDate` 渲染当前中国法域日期（`Asia/Shanghai`），默认判定时点因此按大陆自然日而不是 UTC 日。
+`resolveLawValidity` 回答法规在给定时点是否可见，读取 `expired` 标记、施行日与失效日三列。`expired=1` 或失效日早于时点为 `expired`；施行日晚于时点为 `not-yet-effective`；任一时间列存在且未命中上述情形为 `in-force`；三列全缺失为 `unverified`，未核验不等于在效。畸形日期按时间列缺失处理，不会被当成在效；畸形 `asOf` 参数直接抛错，不会按文本比较。`isLawVisible` 隐藏已废止与尚未生效的记录，未核验记录由调用方决定是否返回；`resolveAsOf` 读取调用方给的时点（缺省为今天，非法日期直接抛错而不当作今天）；`todayIsoDate` 渲染当前中国法域日期（`Asia/Shanghai`），默认判定时点因此按大陆自然日而不是 UTC 日。
 
 <a id="install-file-operations"></a>
 ## 安装文件操作
 
-两个知识库安装命令都要把源库复制进运行时目录，因此共用文件机制：`prepareTempSibling` 建好输出目录并返回同目录的临时文件路径，让随后的 rename 不跨文件系统，同时清掉上次中断留下的同名临时文件；`commitTempSibling` 直接把临时文件 rename 覆盖输出，不先删除已安装的库，且只在 rename 成功后记录覆盖，因此 rename 失败时上一份库与临时文件都还在；`countTableRows` 统计表行数，表缺失时为 -1；`formatGigabytes` 渲染源库体积。
+两个知识库安装命令都要把源库复制进运行时目录，因此共用文件机制：`prepareTempSibling` 建好输出目录并返回同目录的临时文件路径，让随后的 rename 不跨文件系统，同时清掉上次中断留下的同名临时文件；`commitTempSibling` 直接把临时文件 rename 覆盖输出，不先删除已安装的库，且只在 rename 成功后记录覆盖，因此 rename 失败时上一份库与临时文件都还在；调用方拥有整个安装事务，并在 rename 成功前的任何失败路径清理自己创建的临时文件。`countTableRows` 统计表行数，表缺失时为 -1；`formatGigabytes` 渲染源库体积。
 
 <a id="real-paths"></a>
 ## 真实路径

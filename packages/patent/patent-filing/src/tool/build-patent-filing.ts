@@ -28,6 +28,7 @@ const DESCRIPTION = [
   '草案走 draft 参数（非受管调用必填），与 render_patent_document 的 claims-spec 同一份 SpecDraft。claims、abstract、figureFiles 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明每幅附图一条列表条目，条数须等于 figureFiles 项数，条目只写图名与描述文字。权项项号、附图说明的「图N为……」与表题「表 N · 名称」由本工具按与 HTML 通道相同的算法生成。旧的 content 参数已删除：非受管调用传 content 会被参数校验以「missing required property draft」拒绝。',
   '受管案件会话中的调用不传 draft：草案从绑定案件的已提交 patent.filing.draft 资源版本读取，默认使用唯一当前头，也可用 draft_resource_id 与 draft_revision_id 锁定已提交的历史版本。受管调用支持 review 与 formal：review 生成待确认稿候选项，formal 强制正式预检与附图证据并通过作用域校验 filing_review_ref、signing_receipt_ref 与交付记录；两者都把 DOCX 与交付记录写入案件不可变对象并登记校验与候选。受管调用不接受内联 draft、outputDir、delivery_pdf 或 figure_number，草案 figureFiles 必须引用 drawing_artifact@<64 位摘要>。',
   '正文体例（字体、字号、行距、首行缩进、分节与页眉）由模板决定，调用方只提供内容，不要自己排格式。',
+  '正文是纯文本：草案的文本字段（claims、abstract、段落/列表/表格文本与 meta.title）不得含 LaTeX（$…$、\\frac、_/^ 上下标）、Markdown（**、反引号、# 标题）或 HTML 标签，草案校验会以「含原始标记」拒绝；公式用 Unicode 符号（Σ、Δ、×、≤、₀、ᵢ、²）与普通文字书写，例如「R=R₀−E」。',
   '说明书是否写 `[NNNN]` 段落编号由 spec 的 numbering 声明决定：声明 paragraph 时按 spec 顺序写入，正文里已带编号的先剥后写、与段落顺序不一致会报错而不是静默覆盖；随包 spec 声明 none，说明书不写段落编号——没有法条要求它。',
   '附图按图序传入 draft.figureFiles，其中 draft.abstractFigure 指定的那张（缺省第 1 张）进「摘要附图」节，全部进「说明书附图」节且每图独占一页；`.svg` 源件先栅格化为位图再入文。无附图发明（指南第二部分第二章 2.3）传 figureFiles: []、drawingDescriptions: []，且不要给 abstractFigure。',
   '成文前按图序逐图核验图号：可见「图N」文本（data-dsh-role="caption"）必须唯一、未隐藏、未被裁切且与期望图号一致，拒绝图1位置出现图99、重复图号、图1A/1B 静默改号与非图号文字。data-dsh-caption 只辅助文字转路径追踪：纯 metadata 无图形证据失败，带图形证据的转路径图需验收绑定图号一致且最终图面复核通过才放行。captionInImage 只表达图号在图内的来源声明，位图或仅声明来源时记未评估，需绑定与最终图面复核确认，按 figureCaptionGate 提示或拒绝。图号由文档承载时核对文档图号位置并禁止图内重复绘制。',
@@ -324,6 +325,7 @@ const BUILD_OUTPUT_SCHEMA = {
 /** 受控草案参数。JSON 类型在 SPEC_DRAFT_SCHEMA；体例由 validateSpecDraft 补足。 */
 const DRAFT_DESCRIPTION = [
   '申请文件受控草案。结构以 schema 为准：claims、abstract、figureFiles、可选的 figureContents 和五个 sections 部分都是 JSON 数组，不要写成带 item 键的对象。权项不带项号。附图说明只写图名与描述文字，不写「图N为」和句末标点。无附图时 figureFiles 与 drawingDescriptions 传空数组，且不要给 abstractFigure。表格只出现在 embodiment。figureContents 与 figureFiles 等长，逐图给出 content、source、purpose；source=line-art 确认线稿，source=photo 确认照片，照片例外用 photoExceptionConfirmed 标明。',
+  '文本字段是纯文本：禁止 $…$、\\frac 等 LaTeX 语法、_/^ 上下标记法、**/反引号等 Markdown 标记与 HTML 标签；公式用 Unicode 符号（Σ、Δ、×、≤、₀、ᵢ、²）与普通文字书写。',
   '交付前置门禁按这份草案的文本投影核对 rule_check / validate_specification 的 evaluated 哈希：投影 = 每节「### 节名」+ 空行 + 该节段落以空行连接；权项逐条换行；摘要逐条换行。前置工具必须对同一投影跑过，否则门禁拒绝。',
   '若 sections 的块校验报 matched 0 oneOf branch：去掉包着数组的 item 对象，每个块是 {kind:"paragraph",text}、{kind:"list",items:[...]} 或 {kind:"table",name,header,rows} 之一。',
 ].join(' ')

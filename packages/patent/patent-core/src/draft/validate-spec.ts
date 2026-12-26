@@ -8,6 +8,7 @@
 import type { PatentType } from '../claim-draft/index.ts'
 import type { FigureContentIdentity, FigureContentKind, FigureSourceKind } from '../figure/pdir.ts'
 import { asJsonRecord } from '../llm-json.ts'
+import { findRawMarkup } from './raw-markup.ts'
 import {
   SPEC_PART_HEADINGS,
   SPEC_PART_ORDER,
@@ -126,6 +127,43 @@ function validateSpecSections(value: unknown, violations: string[]): Record<Spec
 }
 
 /**
+ * 拒绝原始 LaTeX/Markdown/HTML 标记：两条成文通道都按纯文本落版，标记会原样写入正文。
+ * @param text - 待检查的正文文本。
+ * @param path - 违规消息中的位置路径。
+ * @param violations - 违规收集器。
+ */
+function reportRawMarkup(text: string, path: string, violations: string[]): void {
+  const finding = findRawMarkup(text)
+  if (finding === undefined) return
+  violations.push(`${path} 含原始标记（${finding.reason}，命中 ${JSON.stringify(finding.excerpt)}）：${finding.suggestion}`)
+}
+
+function reportSectionRawMarkup(sections: Record<SpecPartId, DraftBlock[]>, violations: string[]): void {
+  for (const partId of SPEC_PART_ORDER) {
+    sections[partId].forEach((block, blockIndex) => {
+      const path = `sections.${partId}[${blockIndex}]`
+      if (block.kind === 'paragraph') {
+        reportRawMarkup(block.text, `${path}.text`, violations)
+      } else if (block.kind === 'list') {
+        block.items.forEach((item, itemIndex) => {
+          reportRawMarkup(item, `${path}.items[${itemIndex}]`, violations)
+        })
+      } else {
+        reportRawMarkup(block.name, `${path}.name`, violations)
+        block.header.forEach((cell, cellIndex) => {
+          reportRawMarkup(cell, `${path}.header[${cellIndex}]`, violations)
+        })
+        block.rows.forEach((row, rowIndex) => {
+          row.forEach((cell, cellIndex) => {
+            reportRawMarkup(cell, `${path}.rows[${rowIndex}][${cellIndex}]`, violations)
+          })
+        })
+      }
+    })
+  }
+}
+
+/**
  * 附图说明的列表项只承载描述文字：图号（「图N为」）与句末标点由渲染器生成。
  * 列表项自带其中任何一项都会在成文时重复，因此在校验边界直接拒绝。
  * @param blocks - 附图说明部分的块序列。
@@ -166,15 +204,20 @@ export function validateSpecDraft(input: unknown): SpecDraft {
   reportUnknownKeys(root, SPEC_DRAFT_KEYS, '', violations)
 
   const meta = validateMeta(root.meta, violations)
+  if (meta !== undefined) reportRawMarkup(meta.title, 'meta.title', violations)
   const claims = readStringList(root.claims, 'claims', violations)
   if (claims !== undefined) {
     claims.forEach((claim, index) => {
       if (CLAIM_NUMBER_PREFIX.test(claim)) {
         violations.push(`claims[${index}] 自带项号（${JSON.stringify(claim.slice(0, 12))}…）：请去掉项号，由渲染器自动编号`)
       }
+      reportRawMarkup(claim, `claims[${index}]`, violations)
     })
   }
   const abstractParagraphs = readStringList(root.abstract, 'abstract', violations, '至少一段')
+  abstractParagraphs?.forEach((paragraph, index) => {
+    reportRawMarkup(paragraph, `abstract[${index}]`, violations)
+  })
   // 无附图发明的 figureFiles 可以是空数组；逐项仍要求非空。空数组策略必须在这里
   // 显式跳过：readStringList 的 emptyMessage 传 undefined 会触发默认值「至少一项」。
   const figureFiles = readStringListWith('figureFiles', violations, readArray(root.figureFiles, 'figureFiles', violations))
@@ -189,6 +232,7 @@ export function validateSpecDraft(input: unknown): SpecDraft {
     )
   }
   const sections = validateSpecSections(root.sections, violations)
+  if (sections !== undefined) reportSectionRawMarkup(sections, violations)
   if (figureFiles !== undefined && sections !== undefined) {
     const entries = figureEntryCount(sections.drawingDescriptions)
     if (entries !== figureFiles.length) {

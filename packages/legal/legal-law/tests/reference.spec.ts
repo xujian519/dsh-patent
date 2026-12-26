@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  createLegalLawReferenceParser,
   extractLegalLawReferences,
   formatCnNumber,
   formatLegalLawReference,
@@ -123,6 +124,24 @@ describe('parseLegalLawReference', () => {
         raw: `${name}第12条`,
       })
     }
+  })
+
+  it('skips empty aliases and aliases equal to their law name', () => {
+    const parser = createLegalLawReferenceParser(
+      ['甲法'],
+      new Map([['(注释)', '甲法'], ['甲法', '甲法']]),
+    )
+    expect(parser.parse('甲法第1条')).toMatchObject({ law: '甲法', article: 1 })
+  })
+
+  it('prefers the longer name when different chunks match at the same index', () => {
+    const short = '测试法'
+    const long = `${short}第2条${short}`
+    const filler = Array.from({ length: 500 }, (_, index) => `填充法律${index}`)
+    rebuildStatutePattern([long, ...filler, short])
+    const references = extractLegalLawReferences(`${long}第3条`)
+    expect(references).toHaveLength(1)
+    expect(references[0]).toMatchObject({ law: long, article: 3 })
   })
 
   it('keeps one reference when a nested name falls in a later chunk', () => {

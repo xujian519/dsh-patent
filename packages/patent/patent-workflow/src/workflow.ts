@@ -125,6 +125,7 @@ export async function runWorkflow(
   const run: StageRun = {
     manifest,
     options,
+    operationRunId,
     state: resumed === undefined ? { ...ctx } : mergeResumeState(resumed, ctx),
     stageOptions: {
       handlers,
@@ -265,6 +266,8 @@ type StageAtoms = NonNullable<WorkflowRunOptions['atoms']>
 type StageRun = {
   manifest: WorkflowManifest
   options: WorkflowRunOptions
+  /** Stable run identity used by operation receipts and interrupted recovery records. */
+  operationRunId: string
   /** 累积的执行态；阶段输出合并进该对象，回退时按阶段清除。 */
   state: PipelineState
   stageOptions: RunStageOnceOptions
@@ -491,7 +494,7 @@ function stageWindow(manifest: WorkflowManifest, index: number, maxParallelStage
 function stageOperationBaseId(run: StageRun, stage: WorkflowStage): string | undefined {
   if (run.options.operationJournal === undefined) return undefined
   const epoch = [...run.rewindCounts.values()].reduce((sum, count) => sum + count, 0)
-  return workflowOperationBaseId(run.stageOptions.runId ?? run.options.runId ?? run.manifest.id, run.manifest.id, stage.id, epoch)
+  return workflowOperationBaseId(run.operationRunId, run.manifest.id, stage.id, epoch)
 }
 
 /**
@@ -817,7 +820,7 @@ async function assembleRunResult(run: StageRun, interrupted: WorkflowInterrupt |
     }
     if (run.materials !== undefined) recovery.materials = run.materials
     if (run.options.operationJournal !== undefined) {
-      recovery.operationRunId = run.stageOptions.runId ?? run.manifest.id
+      recovery.operationRunId = run.operationRunId
     }
     interruptedFields = { interrupted, recovery }
   }

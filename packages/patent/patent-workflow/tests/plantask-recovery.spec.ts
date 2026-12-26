@@ -15,9 +15,11 @@ import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import PatentWorkflow, {
   type Config,
   type PatentAgent,
+  type PatentApprovalSeam,
 } from '@deepseek-ai/dsh-patent-workflow'
 import {
   PLANTASK_RECOVERY_SCHEMA_VERSION,
+  latestPlantaskRecoveryRecord,
   plantaskRecoveryDomainSpec,
   type PlantaskRecoveryRecord,
 } from '../src/plantask-recovery.ts'
@@ -114,7 +116,52 @@ async function latestRecovery(owner: PatentAgent): Promise<PlantaskRecoveryRecor
   return latest
 }
 
+async function putRecoveryIndex(ctx: Context, record: PlantaskRecoveryRecord): Promise<void> {
+  const domain = await ctx.storageDomain.open(plantaskRecoveryDomainSpec)
+  try {
+    await domain.table('records').put(record.matterKey, record)
+  } finally {
+    await domain.close()
+  }
+}
+
+async function deleteRecoveryIndex(ctx: Context, record: PlantaskRecoveryRecord): Promise<void> {
+  const domain = await ctx.storageDomain.open(plantaskRecoveryDomainSpec)
+  try {
+    await domain.table('records').delete(record.matterKey)
+  } finally {
+    await domain.close()
+  }
+}
+
 describe('persisted plantask recovery', () => {
+  it('returns the last recovery record for the requested matter from Session events', async () => {
+    const first: PlantaskRecoveryRecord = {
+      schemaVersion: PLANTASK_RECOVERY_SCHEMA_VERSION,
+      matterKey: 'a'.repeat(64),
+      workspaceId: '/workspace/events',
+      matterId: 'case-events',
+      sessionId: SessionId('owner-events'),
+      plantaskRunId: 'run-1',
+      state: 'awaiting_approval',
+      tasks: [{ id: 't1', description: '步骤', hash: 'h1', status: 'pending' }],
+      toRun: ['t1'],
+      rounds: 0,
+      maxRounds: 2,
+      checkpointId: 'cp-1',
+      generation: 1,
+    }
+    const other = { ...first, matterKey: 'b'.repeat(64), generation: 2 }
+    const updated = { ...first, generation: 3, state: 'finished' as const }
+    expect(latestPlantaskRecoveryRecord([
+      { type: 'session/other', data: first },
+      { type: 'patent/plantask-recovery', data: first },
+      { type: 'patent/plantask-recovery', data: other },
+      { type: 'patent/plantask-recovery', data: updated },
+    ], first.matterKey)).toEqual(updated)
+    expect(latestPlantaskRecoveryRecord([], first.matterKey)).toBeUndefined()
+  })
+
   it('recovers a parked plan in its owner Session after a service restart', async () => {
     const root = await makeRoot()
     const owner = agent('owner-restart')
@@ -225,6 +272,251 @@ describe('persisted plantask recovery', () => {
     expect(approved).toMatchObject({ state: 'executing', recovery: { generation: 2 } })
   })
 
+  it('rejects an explicitly empty workspace identity', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    await expect(ctx.patentWorkflow.runPlantask(agent('owner-empty-workspace'), 'case-empty-workspace', ['步骤A'], {
+      autoApprove: false,
+      workspaceId: '   ',
+    })).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_INVALID' })
+  })
+
+  it('rejects decisions whose persisted event belongs to another Session', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-record-session')
+    await ctx.patentWorkflow.runPlantask(owner, 'case-record-session', ['步骤A'], { autoApprove: false })
+    const current = await latestRecovery(owner)
+    const forged = agent('forged-record-session')
+    forged.session.append('patent/plantask-recovery', { ...current, sessionId: SessionId('other-session') })
+
+    await expect(ctx.patentWorkflow.approve(forged, 'case-record-session', { expectedGeneration: 1 }))
+      .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_OWNER_MISMATCH' })
+  })
+
+  it('rejects an owner decision when the pending index identifies another Session', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-index-other')
+    await ctx.patentWorkflow.runPlantask(owner, 'case-index-other', ['步骤A'], { autoApprove: false })
+    const current = await latestRecovery(owner)
+    await putRecoveryIndex(ctx, { ...current, sessionId: SessionId('indexed-other-session') })
+
+    await expect(ctx.patentWorkflow.approve(owner, 'case-index-other', { expectedGeneration: 1 }))
+      .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_OWNER_MISMATCH' })
+  })
+
+  it('rejects a new plan when the local pending record has no matching index', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-local-pending')
+    await ctx.patentWorkflow.runPlantask(owner, 'case-local-pending', ['步骤A'], { autoApprove: false })
+    await deleteRecoveryIndex(ctx, await latestRecovery(owner))
+
+    await expect(ctx.patentWorkflow.runPlantask(owner, 'case-local-pending', ['步骤B'], { autoApprove: false }))
+      .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_PENDING' })
+  })
+
+  it('rejects a new plan when the same Session has an index ahead of its log', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-local-index-ahead')
+    await ctx.patentWorkflow.runPlantask(owner, 'case-local-index-ahead', ['步骤A'], { autoApprove: false })
+    const current = await latestRecovery(owner)
+    await putRecoveryIndex(ctx, { ...current, generation: current.generation + 1 })
+
+    await expect(ctx.patentWorkflow.runPlantask(owner, 'case-local-index-ahead', ['步骤B'], { autoApprove: false }))
+      .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_CONFLICT' })
+  })
+
+  it('rejects a new plan when the pending index names the current Session whose log is missing', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const original = agent('owner-index-without-log')
+    await ctx.patentWorkflow.runPlantask(original, 'case-index-without-log', ['步骤A'], { autoApprove: false })
+    const record = await latestRecovery(original)
+    const reopenedWithoutLog = agent(String(record.sessionId))
+
+    await expect(ctx.patentWorkflow.runPlantask(reopenedWithoutLog, 'case-index-without-log', ['步骤B'], {
+      autoApprove: false,
+    })).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_PENDING' })
+  })
+
+  it('uses a non-pending indexed record to advance generations from a fresh Session', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-index-fresh')
+    const parked = await ctx.patentWorkflow.runPlantask(owner, 'case-index-fresh', ['步骤A'], { autoApprove: false })
+    await ctx.patentWorkflow.approve(owner, 'case-index-fresh', { expectedGeneration: parked.recovery!.generation })
+    const current = await latestRecovery(owner)
+    const fresh = agent('fresh-session-index')
+
+    const next = await ctx.patentWorkflow.runPlantask(fresh, 'case-index-fresh', ['步骤B'], { autoApprove: false })
+    expect(next.recovery?.generation).toBe(current.generation + 1)
+  })
+
+  it('uses a newer non-pending index owned by another Session when the local log is older', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-local-older')
+    const first = await ctx.patentWorkflow.runPlantask(owner, 'case-local-older', ['步骤A'], { autoApprove: false })
+    await ctx.patentWorkflow.approve(owner, 'case-local-older', { expectedGeneration: first.recovery!.generation })
+    const local = await latestRecovery(owner)
+    await putRecoveryIndex(ctx, {
+      ...local,
+      sessionId: SessionId('newer-other-session'),
+      generation: local.generation + 2,
+    })
+
+    const next = await ctx.patentWorkflow.runPlantask(owner, 'case-local-older', ['步骤B'], { autoApprove: false })
+    expect(next.recovery?.generation).toBe(local.generation + 3)
+  })
+
+  it('keeps the newer local generation when another Session has an older non-pending index', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-local-newer')
+    const first = await ctx.patentWorkflow.runPlantask(owner, 'case-local-newer', ['步骤A'], { autoApprove: false })
+    await ctx.patentWorkflow.approve(owner, 'case-local-newer', { expectedGeneration: first.recovery!.generation })
+    const local = await latestRecovery(owner)
+    await putRecoveryIndex(ctx, {
+      ...local,
+      sessionId: SessionId('older-other-session'),
+      generation: local.generation - 1,
+    })
+
+    const next = await ctx.patentWorkflow.runPlantask(owner, 'case-local-newer', ['步骤B'], { autoApprove: false })
+    expect(next.recovery?.generation).toBe(local.generation + 1)
+  })
+
+  it('rejects a new plan when another owner Session persists a pending record', async () => {
+    const root = await makeRoot()
+    const sessionId = SessionId('owner-read-persisted')
+    const first = await bootPersistent(root)
+    const original = await createLiveSession(first, { id: sessionId, meta: { cwd: '/workspace/persisted-owner' } })
+    await first.patentWorkflow.runPlantask({ session: original }, 'case-read-persisted', ['步骤A'], { autoApprove: false })
+    await first.sessions.flush(original)
+    await first.fiber.dispose()
+    contexts.splice(contexts.indexOf(first), 1)
+
+    const second = await bootPersistent(root)
+    const contender = agent('contender-persisted', '/workspace/persisted-owner')
+    await expect(second.patentWorkflow.runPlantask(contender, 'case-read-persisted', ['步骤B'], {
+      autoApprove: false,
+    })).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_PENDING' })
+  })
+
+  it('rejects a new plan when a persisted owner log is behind a pending index', async () => {
+    const root = await makeRoot()
+    const sessionId = SessionId('owner-behind-index')
+    const first = await bootPersistent(root)
+    const original = await createLiveSession(first, { id: sessionId, meta: { cwd: '/workspace/behind-index' } })
+    const parked = await first.patentWorkflow.runPlantask({ session: original }, 'case-behind-index', ['步骤A'], { autoApprove: false })
+    const pending = await latestRecovery({ session: original })
+    await first.patentWorkflow.approve({ session: original }, 'case-behind-index', {
+      expectedGeneration: parked.recovery!.generation,
+    })
+    const executing = await latestRecovery({ session: original })
+    await first.sessions.flush(original)
+    await first.fiber.dispose()
+    contexts.splice(contexts.indexOf(first), 1)
+
+    const second = await bootPersistent(root)
+    await putRecoveryIndex(second, { ...pending, generation: executing.generation + 1 })
+    await expect(second.patentWorkflow.runPlantask(
+      agent('contender-behind-index', '/workspace/behind-index'),
+      'case-behind-index',
+      ['步骤B'],
+      { autoApprove: false },
+    )).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_CONFLICT' })
+  })
+
+  it('continues from a persisted non-pending owner log behind a pending index', async () => {
+    const root = await makeRoot()
+    const sessionId = SessionId('owner-persisted-executing')
+    const first = await bootPersistent(root)
+    const original = await createLiveSession(first, { id: sessionId, meta: { cwd: '/workspace/persisted-executing' } })
+    const parked = await first.patentWorkflow.runPlantask({ session: original }, 'case-persisted-executing', ['步骤A'], {
+      autoApprove: false,
+    })
+    const pending = await latestRecovery({ session: original })
+    await first.patentWorkflow.approve({ session: original }, 'case-persisted-executing', {
+      expectedGeneration: parked.recovery!.generation,
+    })
+    const executing = await latestRecovery({ session: original })
+    await first.sessions.flush(original)
+    await first.fiber.dispose()
+    contexts.splice(contexts.indexOf(first), 1)
+
+    const second = await bootPersistent(root)
+    await putRecoveryIndex(second, { ...pending, generation: executing.generation })
+    const next = await second.patentWorkflow.runPlantask(
+      agent('contender-persisted-executing', '/workspace/persisted-executing'),
+      'case-persisted-executing',
+      ['步骤B'],
+      { autoApprove: false },
+    )
+    expect(next.recovery?.generation).toBe(executing.generation + 1)
+  })
+
+  it('reports a pending owner as unavailable when Session persistence is absent or cannot find it', async () => {
+    const root = await makeRoot()
+    const sessionId = SessionId('owner-missing-persisted')
+    const first = await bootPersistent(root)
+    const original = await createLiveSession(first, { id: sessionId, meta: { cwd: '/workspace/missing-persisted' } })
+    await first.patentWorkflow.runPlantask({ session: original }, 'case-missing-persisted', ['步骤A'], {
+      autoApprove: false,
+    })
+    const record = await latestRecovery({ session: original })
+    await first.sessions.flush(original)
+    await first.fiber.dispose()
+    contexts.splice(contexts.indexOf(first), 1)
+
+    const second = await bootPersistent(root)
+    await putRecoveryIndex(second, { ...record, sessionId: SessionId('unknown-session') })
+    await expect(second.patentWorkflow.runPlantask(
+      agent('contender-missing-persisted', '/workspace/missing-persisted'),
+      'case-missing-persisted',
+      ['步骤B'],
+      { autoApprove: false },
+    )).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_PENDING' })
+  })
+
+  it('wraps a non-not-found persistence read failure as a recovery conflict', async () => {
+    const root = await makeRoot()
+    const ctx = await bootPersistent(root)
+    const owner = agent('owner-persistence-error', '/workspace/persistence-error')
+    await ctx.patentWorkflow.runPlantask(owner, 'case-persistence-error', ['步骤A'], { autoApprove: false })
+    const record = await latestRecovery(owner)
+    await putRecoveryIndex(ctx, { ...record, sessionId: SessionId('other-session-persistence-error') })
+    vi.spyOn(ctx.sessionPersistence, 'open').mockRejectedValueOnce(new Error('disk read failed'))
+
+    await expect(ctx.patentWorkflow.runPlantask(
+      agent('contender-persistence-error', '/workspace/persistence-error'),
+      'case-persistence-error',
+      ['步骤B'],
+      { autoApprove: false },
+    )).rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_CONFLICT' })
+  })
+
+  it('uses a live owner Session to reconcile a pending recovery index', async () => {
+    const root = await makeRoot()
+    const ctx = await bootPersistent(root)
+    const sessionId = SessionId('owner-live-reconcile')
+    const live = await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/workspace/live-reconcile' } })
+    await ctx.patentWorkflow.runPlantask({ session: live }, 'case-live-reconcile', ['步骤A'], { autoApprove: false })
+    const record = await latestRecovery({ session: live })
+    live.append('patent/plantask-recovery', { ...record, state: 'finished', generation: 2 })
+
+    const next = await ctx.patentWorkflow.runPlantask(
+      agent('contender-live-reconcile', '/workspace/live-reconcile'),
+      'case-live-reconcile',
+      ['步骤B'],
+      { autoApprove: false },
+    )
+    expect(next.recovery?.generation).toBe(3)
+  })
+
   it('rejects another Session that tries to decide the owner plan', async () => {
     const root = await makeRoot()
     const ctx = await boot(root)
@@ -266,6 +558,7 @@ describe('persisted plantask recovery', () => {
     const ctx = await boot(root)
     const owner = agent('owner-index-failure')
     const originalOpen = ctx.storageDomain.open.bind(ctx.storageDomain)
+    let indexFailure: unknown = new Error('simulated index write failure')
     const opening = vi.spyOn(ctx.storageDomain, 'open').mockImplementation(async (spec) => {
       const domain = await originalOpen(spec)
       if (spec.name !== plantaskRecoveryDomainSpec.name) return domain
@@ -278,7 +571,7 @@ describe('persisted plantask recovery', () => {
                 get(tableTarget, tableProperty, tableReceiver): unknown {
                   if (tableProperty === 'put') {
                     return async (): Promise<void> => {
-                      throw new Error('simulated index write failure')
+                      throw indexFailure
                     }
                   }
                   return Reflect.get(tableTarget, tableProperty, tableReceiver)
@@ -294,6 +587,11 @@ describe('persisted plantask recovery', () => {
     const parked = await ctx.patentWorkflow.runPlantask(owner, 'case-index-failure', ['步骤A'], { autoApprove: false })
     expect(parked.recovery?.indexWarning).toContain('simulated index write failure')
     expect(await latestRecovery(owner)).toMatchObject({ state: 'awaiting_approval', generation: 1 })
+    indexFailure = 'simulated string index failure'
+    const second = await ctx.patentWorkflow.runPlantask(owner, 'case-index-string-failure', ['步骤A'], {
+      autoApprove: false,
+    })
+    expect(second.recovery?.indexWarning).toContain('simulated string index failure')
     opening.mockRestore()
 
     const approved = await ctx.patentWorkflow.approve(owner, 'case-index-failure', {
@@ -498,6 +796,78 @@ describe('persisted plantask recovery', () => {
     })
     const retry = await ctx.patentWorkflow.runPlantask(owner, 'case-failure', ['步骤B'], { autoApprove: false })
     expect(retry.state).toBe('awaiting_approval')
+  })
+
+  it('records a failed approval request without inventing an operation field', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-approval-without-operation')
+    const approval: PatentApprovalSeam = {
+      request: async ({ agent: requestingAgent }) => {
+        const events = await requestingAgent.session.readEvents()
+        const current = events
+          .filter(event => event.type === 'patent/plantask-recovery')
+          .at(-1)?.data
+        if (current === undefined) throw new Error('missing recovery event')
+        const withoutOperation = { ...current }
+        delete withoutOperation.operation
+        requestingAgent.session.append('patent/plantask-recovery', withoutOperation)
+        throw new Error('approval failed after history rewrite')
+      },
+    }
+    ctx.provide('approval', approval)
+
+    await expect(ctx.patentWorkflow.runPlantask(owner, 'case-without-operation', ['步骤A']))
+      .rejects.toThrow('approval failed after history rewrite')
+    const finished = await latestRecovery(owner)
+    expect(finished.state).toBe('finished')
+    expect(finished).not.toHaveProperty('operation')
+  })
+
+  it('keeps the original approval failure when recording that failure cannot flush', async () => {
+    const root = await makeRoot()
+    const ctx = await bootPersistent(root)
+    const owner = await createLiveSession(ctx, {
+      id: SessionId('owner-approval-flush-failure'),
+      meta: { cwd: '/workspace/approval-flush-failure' },
+    })
+    let failFlush = false
+    const originalFlush = ctx.sessions.flush.bind(ctx.sessions)
+    vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
+      if (failFlush) throw new Error('persistence unavailable')
+      return await originalFlush(session)
+    })
+    ctx.provide('approval', {
+      request: async () => {
+        failFlush = true
+        throw new Error('approval provider rejected')
+      },
+    })
+
+    await expect(ctx.patentWorkflow.runPlantask({ session: owner }, 'case-approval-flush-failure', ['步骤A']))
+      .rejects.toThrow('approval provider rejected')
+    expect(await latestRecovery({ session: owner })).toMatchObject({ state: 'finished' })
+  })
+
+  it('does not rewrite a pending request after the owner already decided', async () => {
+    const root = await makeRoot()
+    const ctx = await boot(root)
+    const owner = agent('owner-approval-race')
+    const asked = Promise.withResolvers<undefined>()
+    const failure = Promise.withResolvers<never>()
+    ctx.provide('approval', {
+      request: async () => {
+        asked.resolve(undefined)
+        return await failure.promise
+      },
+    })
+    const running = ctx.patentWorkflow.runPlantask(owner, 'case-approval-race', ['步骤A'])
+    await asked.promise
+    await ctx.patentWorkflow.approve(owner, 'case-approval-race', { expectedGeneration: 1 })
+    failure.reject(new Error('approval transport failed'))
+
+    await expect(running).rejects.toThrow('approval transport failed')
+    expect(await latestRecovery(owner)).toMatchObject({ state: 'executing', generation: 2 })
   })
 
   it('does not overwrite a decision made while an approval request was pending', async () => {

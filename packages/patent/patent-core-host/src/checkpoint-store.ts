@@ -33,17 +33,16 @@ function parseGraphCheckpoint(raw: string, file: string, legacy: boolean): Graph
   const record = parseStoredJsonRecord(raw, file, CHECKPOINT_RECORD_KIND)
   const invalid = (detail: string): StoredRecordError =>
     new StoredRecordError(file, CHECKPOINT_RECORD_KIND, detail)
+  if (legacy && record['schemaVersion'] !== undefined) {
+    throw invalid('schemaVersion is not allowed in the legacy checkpoint namespace')
+  }
   const allowed = legacy
     ? ['id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt']
     : ['schemaVersion', 'id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt']
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) throw invalid(`unknown field ${JSON.stringify(key)}`)
   }
-  if (legacy) {
-    if (record['schemaVersion'] !== undefined) {
-      throw invalid('schemaVersion is not allowed in the legacy checkpoint namespace')
-    }
-  } else if (record['schemaVersion'] !== GRAPH_CHECKPOINT_SCHEMA_VERSION) {
+  if (!legacy && record['schemaVersion'] !== GRAPH_CHECKPOINT_SCHEMA_VERSION) {
     throw invalid(`schemaVersion must be ${String(GRAPH_CHECKPOINT_SCHEMA_VERSION)}`)
   }
   const id = readNonEmptyString(record, 'id')

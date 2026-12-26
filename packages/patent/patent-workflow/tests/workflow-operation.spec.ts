@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
@@ -164,6 +165,52 @@ describe('workflow operation journal', () => {
     expect(observedMarker).toBe(7)
   })
 
+  it('replays optional completed-receipt fields and deletes stale state entries', async () => {
+    const journal = new MemoryOperationJournal()
+    const oneStage: WorkflowManifest = { ...manifest, id: 'receipt_defaults_v1', stages: [manifest.stages[0]!] }
+    const base = workflowOperationBaseId('run-defaults', oneStage.id, 'a', 0)
+    const handlers = new StageHandlerRegistry()
+    const atoms = new AtomRegistry()
+    handlers.register({
+      name: 'probe',
+      category: 'extract',
+      execute: async ({ state }) => {
+        delete state['obsolete']
+        return { result: '[WORKFLOW_DEGRADED] cached output' }
+      },
+    })
+    atoms.register({ name: 'probe', description: 'probe', category: 'extract', inputSchema: [], outputSchema: ['result'] })
+    const options = {
+      handlers,
+      atoms,
+      maxRetries: 0,
+      ctx: {},
+      runId: 'run-defaults',
+      manifestId: oneStage.id,
+      operationBaseId: base,
+      operationJournal: journal,
+    }
+    await runStageOnce({ id: 'a', strategy: 'chain', description: 'a', atom: 'probe' }, { obsolete: 'old' }, options)
+    const receipt = journal.records.get(base)!
+    delete receipt.output
+    delete receipt.retries
+    receipt.revisionSignals = [{ gapId: 'gap-1', rationale: '需要复核' }]
+
+    const state: Record<string, unknown> = { obsolete: 'old' }
+    const replayed = await runStageOnce(
+      { id: 'a', strategy: 'chain', description: 'a', atom: 'probe' },
+      state,
+      options,
+    )
+    expect(replayed).toMatchObject({
+      output: '',
+      retries: 0,
+      degraded: true,
+      revisionSignals: [{ gapId: 'gap-1', rationale: '需要复核' }],
+    })
+    expect(state).not.toHaveProperty('obsolete')
+  })
+
   it('persists an outcome-unknown interruption with its stable operation run identity', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-workflow-operation-store-'))
     roots.push(root)
@@ -263,6 +310,73 @@ describe('workflow operation journal', () => {
       baseOperationId: executorBase,
       idempotencyKey: executorBase,
     }])
+  })
+
+  it('preserves model-port controls and stage context while adding invocation keys', async () => {
+    const journal = new MemoryOperationJournal()
+    const base = workflowOperationBaseId('run-provider', 'm', 's1', 0)
+    const seen: Array<{ label: string; key: string | undefined }> = []
+    type ModelPort = NonNullable<StageProvider['llm']>
+    const port = (label: string): ModelPort => ({
+      route: { provider: 'primary', model: 'base' },
+      async *stream(request) {
+        seen.push({ label, key: request.idempotencyKey })
+        yield { type: 'done' }
+      },
+      bindSession: (sessionId) => {
+        seen.push({ label: `bind:${sessionId}`, key: undefined })
+        return port(`${label}/bound`)
+      },
+      withRoute: (route) => {
+        seen.push({ label: `route:${route.model}`, key: undefined })
+        return port(`${label}/routed`)
+      },
+    })
+    let skillsStage: string | undefined
+    const handlers = new StageHandlerRegistry()
+    const atoms = new AtomRegistry()
+    handlers.register({
+      name: 'probe',
+      category: 'extract',
+      execute: async ({ provider }) => {
+        skillsStage = 's1'
+        const bound = provider!.llm!.bindSession!(SessionId('s1'))
+        for await (const _event of bound.stream({ messages: [] })) { /* drain */ }
+        const routed = provider!.llm!.withRoute!({ provider: 'fallback', model: 'next' })
+        for await (const _event of routed.stream({ messages: [] })) { /* drain */ }
+        provider!.writingSkillsForStage?.('s1')
+        return { result: 'ok' }
+      },
+    })
+    atoms.register({ name: 'probe', description: 'probe', category: 'extract', inputSchema: [], outputSchema: ['result'] })
+    const provider: StageProvider = {
+      caseId: 'case-1',
+      llm: port('base'),
+      writingSkillsForStage: stageId => pathFor(stageId),
+    }
+    const pathFor = (stageId: string): string => `skills:${stageId}`
+    await runStageOnce(
+      { id: 's1', strategy: 'chain', description: 'probe', atom: 'probe' },
+      {},
+      {
+        handlers,
+        atoms,
+        maxRetries: 0,
+        ctx: {},
+        runId: 'run-provider',
+        manifestId: 'm',
+        operationBaseId: base,
+        operationJournal: journal,
+        provider,
+      },
+    )
+    expect(seen).toEqual([
+      { label: 'bind:s1', key: undefined },
+      { label: 'base/bound', key: base },
+      { label: 'route:next', key: undefined },
+      { label: 'base/routed', key: base },
+    ])
+    expect(skillsStage).toBe('s1')
   })
 
   it('keeps the idempotency key stable across an explicit unknown-operation retry', async () => {
@@ -537,6 +651,42 @@ describe('workflow operation journal', () => {
     expect(runIds.every(id => id.startsWith('workflow-') && id !== oneStage.id)).toBe(true)
   })
 
+  it('persists the generated operation run identity when a journaled run is interrupted', async () => {
+    const journal = new FailReceiptJournal()
+    const oneStage: WorkflowManifest = { ...manifest, id: 'implicit_interrupt_v1', stages: [manifest.stages[0]!] }
+    const result = await runWorkflow(oneStage, {}, async () => 'done', { operationJournal: journal })
+    expect(result.outcomeUnknown?.operationId).toBeDefined()
+    const receipt = [...journal.records.values()][0]
+    expect(result.recovery?.operationRunId).toBe(receipt?.runId)
+    expect(receipt?.runId).toMatch(/^workflow-/)
+  })
+
+  it('uses the accumulated rewind count as the next operation epoch', async () => {
+    const journal = new MemoryOperationJournal()
+    const oneStage: WorkflowManifest = { ...manifest, id: 'rewind_epoch_v1', stages: [manifest.stages[0]!] }
+    const operations: Array<string | undefined> = []
+    const result = await runWorkflow(oneStage, {}, async (stage) => {
+      operations.push(stage.id)
+      return 'resumed'
+    }, {
+      runId: 'rewind-run',
+      operationJournal: journal,
+      resumeFrom: {
+        manifestId: oneStage.id,
+        caseType: oneStage.caseType,
+        completed: false,
+        stages: [],
+        degradedSteps: [],
+        summary: 'paused',
+        interrupted: { stageId: 'a', message: 'paused', data: {} },
+        recovery: { nextStageIndex: 0, state: {}, rewindCounts: { a: 1 }, pendingRevisions: [] },
+      },
+    })
+    expect(result.completed).toBe(true)
+    expect(operations).toEqual(['a'])
+    expect(journal.records.has(workflowOperationBaseId('rewind-run', oneStage.id, 'a', 1))).toBe(true)
+  })
+
   it('fails closed when a completed operation has no replayable state changes', async () => {
     const journal = new MemoryOperationJournal()
     const oneStage: WorkflowManifest = { ...manifest, id: 'missing_changes_v1', stages: [manifest.stages[0]!] }
@@ -623,6 +773,40 @@ describe('workflow operation journal', () => {
       set: { b: 'B', only_b: 'b' },
       delete: [],
     })
+  })
+
+  it('stops a parallel window at the first outcome-unknown stage', async () => {
+    const journal = new FailReceiptJournal()
+    const parallelManifest: WorkflowManifest = {
+      ...manifest,
+      id: 'parallel_unknown_v1',
+      stages: [
+        { id: 'a', strategy: 'chain', description: 'first', atom: 'probe' },
+        { id: 'b', strategy: 'chain', description: 'second', atom: 'probe' },
+      ],
+    }
+    const handlers = new StageHandlerRegistry()
+    const atoms = new AtomRegistry()
+    handlers.register({
+      name: 'probe',
+      category: 'extract',
+      execute: async ({ state }) => ({ result: `done:${String(state['input'])}` }),
+    })
+    atoms.register({ name: 'probe', description: 'probe', category: 'extract', inputSchema: [], outputSchema: ['result'] })
+    const result = await runWorkflow(parallelManifest, { input: 'x' }, undefined, {
+      runId: 'parallel-unknown',
+      operationJournal: journal,
+      handlers,
+      atoms,
+      maxParallelStages: 2,
+    })
+    expect(result.completed).toBe(false)
+    expect(result.interrupted).toMatchObject({
+      stageId: 'a',
+      data: { outcomeUnknown: true, operationId: workflowOperationBaseId('parallel-unknown', parallelManifest.id, 'a', 0) },
+    })
+    expect(result.outcomeUnknown?.stageId).toBe('a')
+    expect(result.recovery?.nextStageIndex).toBe(0)
   })
 
   it('merges an undefined-to-null change from isolated parallel state', async () => {

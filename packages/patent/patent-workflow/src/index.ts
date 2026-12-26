@@ -290,8 +290,7 @@ export class PatentWorkflow extends Service {
       throw new PlantaskRecoveryError('PLANTASK_RECOVERY_INVALID', 'patentWorkflow: workspaceId must not be empty')
     }
     const matterKey = plantaskMatterKey(workspaceId, caseId)
-    let reserved: { record: PlantaskRecoveryRecord; indexWarning?: string } | undefined
-    await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(async (table) => {
+    const reserved = await this.serializeRecovery(() => this.withMatterLock(matterKey, () => this.withRecoveryTable(async (table) => {
       const local = await this.readSessionRecord(agent.session, matterKey)
       const index = table.get(matterKey)
       const previous = await this.previousRecordForRun(agent, matterKey, local, index)
@@ -335,11 +334,8 @@ export class PatentWorkflow extends Service {
       this.appendRecovery(agent, record)
       await this.flushSession(agent.session)
       const indexWarning = await this.updateRecoveryIndex(table, matterKey, record)
-      reserved = { record, ...(indexWarning === undefined ? {} : { indexWarning }) }
+      return { record, ...(indexWarning === undefined ? {} : { indexWarning }) }
     })))
-    if (reserved === undefined) {
-      throw new PlantaskRecoveryError('PLANTASK_RECOVERY_CORRUPT', `plantask recovery for "${caseId}" was not recorded`)
-    }
     const reservedRecord = reserved.record
 
     if (options?.autoApprove === false) {
@@ -601,12 +597,6 @@ export class PatentWorkflow extends Service {
         previous = index
       }
     }
-    if (previous !== undefined && isPendingPlantask(previous)) {
-      throw new PlantaskRecoveryError(
-        'PLANTASK_RECOVERY_PENDING',
-        `patentWorkflow: caseId "${previous.matterId}" 已有挂起的 plantask，拒绝覆盖（先 approve/reject 或等待其完成）`,
-      )
-    }
     return previous
   }
 
@@ -684,8 +674,8 @@ export class PatentWorkflow extends Service {
   }
 
   private async recoveryRecordsForSession(session: Session): Promise<Map<string, PlantaskRecoveryRecord>> {
-    const cached = this.recoverySessionCache.get(session)
-    if (cached !== undefined && cached.seq === Number(session.seq)) return cached.records
+    const cached = this.recoveryCacheFor(session)
+    if (cached.seq === Number(session.seq)) return cached.records
     const events = await session.readEvents()
     const records = new Map<string, PlantaskRecoveryRecord>()
     for (const event of events) {
@@ -693,8 +683,18 @@ export class PatentWorkflow extends Service {
       const record = parsePlantaskRecoveryRecord(event.data)
       records.set(record.matterKey, record)
     }
-    this.recoverySessionCache.set(session, { seq: Number(session.seq), records })
+    cached.records = records
+    cached.seq = Number(session.seq)
     return records
+  }
+
+  private recoveryCacheFor(session: Session): { seq: number; records: Map<string, PlantaskRecoveryRecord> } {
+    let cached = this.recoverySessionCache.get(session)
+    if (cached === undefined) {
+      cached = { seq: -1, records: new Map() }
+      this.recoverySessionCache.set(session, cached)
+    }
+    return cached
   }
 
   private async readRecordForSession(sessionId: SessionId, matterKey: string): Promise<PlantaskRecoveryRecord | undefined> {
@@ -752,11 +752,9 @@ export class PatentWorkflow extends Service {
   private appendRecovery(agent: PatentAgent, record: PlantaskRecoveryRecord): void {
     agent.session.append('patent/plantask-recovery', record)
     this.appendPlantask(agent, record.matterId, record.state, recoveryTasks(record), record.feedback)
-    const cached = this.recoverySessionCache.get(agent.session)
-    if (cached !== undefined) {
-      cached.records.set(record.matterKey, record)
-      cached.seq = Number(agent.session.seq)
-    }
+    const cached = this.recoveryCacheFor(agent.session)
+    cached.records.set(record.matterKey, record)
+    cached.seq = Number(agent.session.seq)
   }
 
   private appendPlantask(

@@ -56,6 +56,7 @@ import {
 import { checkInventionContent } from './spec-invention-content.ts'
 import { checkNumericRangeCoverage, formatRange } from './spec-numeric.ts'
 import { checkEmptySections, checkPlaceholderContent, sectionBodies } from './spec-placeholder.ts'
+import { checkRawMarkup } from './spec-markup.ts'
 import { checkSpecProhibitions, checkTitle } from './spec-prohibitions.ts'
 import { checkSoftwareClaimSubjectMatter, checkSoftwareDisclosure, looksLikeComputerProgram } from './spec-software.ts'
 import { checkSpecStyle } from './spec-style.ts'
@@ -114,6 +115,7 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
     ...checkSpecStyle(text, input.abstract, required),
     ...checkInventionContent(text),
     ...checkPlaceholderContent(text),
+    ...checkRawMarkup(input),
     ...checkEmptySections(text),
     ...checkSpecProhibitions(text),
     ...checkAbstract(input, structure.hasDrawings),
@@ -477,6 +479,7 @@ const DESCRIPTION = [
   '- 附图引用形式：说明书记载标记不加括号（指南第二部分第二章 §2.2.6）、图号写作图1、图号连续且不重复、附图说明有图名、正文引用可解析、段落编号提示',
   '- 发明名称长度（>40 字 error、26–40 字 warning）与摘要长度（≤300 字）、摘要关键词行（行首命中报 error）、摘要五要素（名称、所属技术领域、技术问题、方案要点、主要用途；首期 warning，显式 technical_field/main_use 优先，缺少来源时提示不推断）、摘要附图号、摘要不得引用权利要求或使用宣传语',
   '- 禁止性条款：说明书不得引用权利要求编号，不得使用商业宣传用语或残留内部流程标记（细则第二十条第三款）',
+  '- 正文原始标记：说明书正文、权利要求书、摘要与发明名称不得含 LaTeX（`$…$`、`\\frac`、`_`/`^` 上下标）或 HTML 标签，命中报阻断的 error（raw_markup）；公式用 Unicode 符号与普通文字书写',
   '- 模糊表述（按上下文匹配「约 10%」「10% 左右」，不误伤「约束」「左右两侧」）、附图说明与图引用一致性、实施例存在性',
   '- 权利要求-说明书特征覆盖（A26.4）、数值范围端点与中间值实施例',
   '- 独立权利要求之间的单一性（A31.1，传 claim_units 时）',

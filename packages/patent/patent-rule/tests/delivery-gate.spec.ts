@@ -195,6 +195,19 @@ describe('resolveDeliveryGate', () => {
     }])).toThrow(/matchesDraftTexts.*未知投影 body/)
   })
 
+  it('rejects unpaired itemField/itemEquals declarations', () => {
+    for (const requirement of [
+      { field: 'findings', itemField: 'decision' },
+      { field: 'findings', itemEquals: ['valid'] },
+    ]) {
+      expect(() => PatentRule.resolveDeliveryGate([{
+        tool: 'render_patent_document',
+        requires: ['rule_check'],
+        evidence: { rule_check: [requirement] },
+      }])).toThrow(/itemField 与 itemEquals 必须成对声明/)
+    }
+  })
+
   it('collects every declared field across entries that share a prerequisite', () => {
     const plan = PatentRule.resolveDeliveryGate([
       { tool: 'render_patent_document', requires: ['rule_check'], evidence: { rule_check: [{ field: 'evaluated', minItems: 1 }] } },
@@ -283,6 +296,13 @@ describe('DeliveryAttemptLedger', () => {
     // A later record that carries the evidence satisfies the same prerequisite.
     ledger.record(AGENT, 'law_verify', undefined, { findings: [{ raw: '专利法第22条' }] })
     expect(ledger.evidenceFailure(AGENT, 'law_verify', undefined, findings)).toBeUndefined()
+    const validFindings = [{ field: 'findings', minItems: 1, itemField: 'decision', itemEquals: 'valid' }]
+    const itemLedger = new PatentRule.DeliveryAttemptLedger()
+    itemLedger.record(AGENT, 'law_verify', undefined, { findings: [{ raw: '专利法第22条', decision: 'unverified' }] })
+    expect(itemLedger.evidenceFailure(AGENT, 'law_verify', undefined, validFindings))
+      .toContain('decision=valid')
+    itemLedger.record(AGENT, 'law_verify', undefined, { findings: [{ raw: '专利法第22条', decision: 'valid' }] })
+    expect(itemLedger.evidenceFailure(AGENT, 'law_verify', undefined, validFindings)).toBeUndefined()
   })
 })
 
@@ -408,6 +428,9 @@ describe('evidence matching', () => {
       .toBeUndefined()
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'ok', equals: true }])).toBeUndefined()
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'findings', minItems: 1 }])).toBeUndefined()
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'findings', maxItems: 1 }])).toBeUndefined()
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'unrecognized', maxItems: 0 }]))
+      .toContain('未携带 unrecognized')
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'scope' }])).toBeUndefined()
 
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'manifestId', equals: 'other' }]))
@@ -424,6 +447,35 @@ describe('evidence matching', () => {
       .toContain('不足 1 项')
     expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'ok', equals: ['true'] }]))
       .toContain('ok')
+  })
+
+  it('reports maxItems overflow for arrays and non-array values', () => {
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'probe', undefined, { findings: [{}, {}], manifestId: 'm' })
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'findings', maxItems: 1 }]))
+      .toContain('超过 1 项')
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [{ field: 'manifestId', maxItems: 1 }]))
+      .toContain('超过 1 项')
+  })
+
+  it('rejects unpaired item conditions and empty or non-array item fields', () => {
+    const ledger = new PatentRule.DeliveryAttemptLedger()
+    ledger.record(AGENT, 'probe', undefined, { findings: [{ decision: 'other' }], empty: [], text: 'value' })
+    for (const requirement of [
+      { field: 'findings', itemField: 'decision' },
+      { field: 'findings', itemEquals: 'valid' },
+    ]) {
+      expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [requirement]))
+        .toContain('缺少成对的 itemField/itemEquals')
+    }
+    for (const field of ['empty', 'text']) {
+      expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [
+        { field, itemField: 'decision', itemEquals: 'valid' },
+      ])).toContain('不是非空数组')
+    }
+    expect(ledger.evidenceFailure(AGENT, 'probe', undefined, [
+      { field: 'findings', itemField: 'decision', itemEquals: ['valid', 'approved'] },
+    ])).toContain('decision=valid / approved')
   })
 
   it('requires one record to satisfy every condition', () => {

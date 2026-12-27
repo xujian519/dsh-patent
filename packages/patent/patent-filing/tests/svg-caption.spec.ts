@@ -65,7 +65,6 @@ describe('checkSvgCaptionEvidence', () => {
       '<text x="50" y="90" font-size="4" data-dsh-role="caption" stroke="black" fill="none">图1</text>',
       '<text x="50" y="90" font-size="4" data-dsh-role="caption" fill="transparent">图1</text>',
       '<text x="50" font-size="4" data-dsh-role="caption">图1</text>',
-      '<text x="50" y="90" font-size="bad" data-dsh-role="caption">图1</text>',
     ]) {
       expect(checkSvgCaptionEvidence(svg(body), { expectedFigureNumber: 1 }).status, body).not.toBe('not_assessed')
     }
@@ -126,6 +125,14 @@ describe('checkSvgCaptionEvidence', () => {
       '<text x="50" y="90" data-dsh-role="caption" fill-opacity="0.0">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" fill="none">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" font-size="0">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" font-size="0%">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" font-size="0em">图1</text>',
+      '<g font-size="0"><text x="50" y="90" data-dsh-role="caption" style="font-size:inherit">图1</text></g>',
+      '<text x="50" y="90" data-dsh-role="caption" transform="scale(0)">图1</text>',
+      '<g transform="scale(0, 1)">' + caption('图1') + '</g>',
+      '<text x="50" y="90" data-dsh-role="caption" transform="matrix(0,0,0,0,0,0)">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" transform="scale3d(0,1,1)">图1</text>',
+      '<text x="50" y="90" data-dsh-role="caption" transform="matrix3d(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1)">图1</text>',
       '<text x="50" y="90" data-dsh-role="caption" visibility="collapse">图1</text>',
     ]
     for (const body of hidden) {
@@ -136,6 +143,53 @@ describe('checkSvgCaptionEvidence', () => {
     expect(checkSvgCaptionEvidence(svg('<text x="50" y="90" data-dsh-role="caption" style="display:block">图1</text>'), { expectedFigureNumber: 1 }).status).toBe('passed')
     expect(checkSvgCaptionEvidence(svg(`<g fill="none" stroke="black">${caption('图1')}</g>`), { expectedFigureNumber: 1 }).status).toBe('passed')
     expect(checkSvgCaptionEvidence(svg('<text x="50" y="90" data-dsh-role="caption" style="invalid">图1</text>'), { expectedFigureNumber: 1 }).status).toBe('passed')
+  })
+
+  it('拒绝隐藏 tspan、祖先与嵌入样式表隐藏的图号，并对复杂样式报未评估', () => {
+    for (const body of [
+      '<text x="50" y="90" font-size="4" data-dsh-role="caption"><tspan display="none">图1</tspan></text>',
+      '<text x="50" y="90" font-size="4" data-dsh-role="caption"><tspan style="visibility:hidden">图1</tspan></text>',
+      `<g display="none">${caption('图1')}</g>`,
+      `<style>.hide{display:none}</style>${caption('图1', ' class="hide"')}`,
+      `<style>#cap{font-size:0}</style>${caption('图1', ' id="cap"')}`,
+      `<style>.cap{opacity:0}</style>${caption('图1', ' class="cap"')}`,
+    ]) {
+      const result = checkSvgCaptionEvidence(svg(body), { expectedFigureNumber: 1 })
+      expect(result.status, body).toBe('failed')
+      expect(result.visibleCaptions, body).toEqual([])
+    }
+    const partial = checkSvgCaptionEvidence(
+      svg('<text x="50" y="90" font-size="4" data-dsh-role="caption"><tspan>图</tspan><tspan display="none">1</tspan></text>'),
+      { expectedFigureNumber: 1 },
+    )
+    expect(partial.status).toBe('failed')
+    expect(partial.visibleCaptions).toEqual([])
+    expect(partial.issues.map(issue => issue.code)).toContain('caption-hidden')
+
+    const visibleStyle = checkSvgCaptionEvidence(
+      svg(`<style>.cap{display:block;fill:black}</style>${caption('图1', ' class="cap"')}`),
+      { expectedFigureNumber: 1 },
+    )
+    expect(visibleStyle).toMatchObject({ status: 'passed', visibleCaptions: ['图1'] })
+    const overrideStyle = checkSvgCaptionEvidence(
+      svg(`<style>.group{fill:none;visibility:hidden}text{fill:black;visibility:visible}</style><g class="group">${caption('图1')}</g>`),
+      { expectedFigureNumber: 1 },
+    )
+    expect(overrideStyle.status).toBe('passed')
+
+    for (const complexBody of [
+      `<style>@media print{.cap{display:none}}</style>${caption('图1', ' class="cap"')}`,
+      `<style>text[data-dsh-role=caption]{opacity:0}</style>${caption('图1')}`,
+      '<text x="50" y="90" font-size="4" transform="scale(bad)" data-dsh-role="caption">图1</text>',
+      '<text x="50" y="90" font-size="bad" data-dsh-role="caption">图1</text>',
+      '<text x="50" y="90" font-size="4" transform="matrix(1,2)" data-dsh-role="caption">图1</text>',
+      '<text x="50" y="90" font-size="4" transform="unknown(1)" data-dsh-role="caption">图1</text>',
+      `<g transform="translate(bad)">${caption('图1')}</g>`,
+    ]) {
+      const complex = checkSvgCaptionEvidence(svg(complexBody), { expectedFigureNumber: 1 })
+      expect(complex.status, complexBody).toBe('not_assessed')
+      expect(complex.issues.map(issue => issue.code), complexBody).toContain('caption-visibility-unverified')
+    }
   })
 
   it('不认空白、自闭合、注释与不参与渲染的定义块', () => {
@@ -198,7 +252,6 @@ describe('checkSvgCaptionEvidence', () => {
       `<g transform="rotate(0)">${caption('图1')}</g>`,
       `<g transform="scale(1)">${caption('图1')}</g>`,
       `<g transform="translate(0)">${caption('图1')}</g>`,
-      `<g transform="translate(bad)">${caption('图1')}</g>`,
     ]
     for (const body of transforms) {
       expect(checkSvgCaptionEvidence(svg(body), { expectedFigureNumber: 1 }).status, body).toBe('passed')
@@ -208,13 +261,16 @@ describe('checkSvgCaptionEvidence', () => {
     // 无 width/height 的 viewBox、短矩阵参数、scale 双参、未知坐标单位。
     expect(checkSvgCaptionEvidence('<svg viewBox="0 0 100 100"><text x="50" y="50" data-dsh-role="caption">图1</text></svg>', { expectedFigureNumber: 1 }).status).toBe('passed')
     for (const body of [
-      `<g transform="matrix(1 0 0 1)">${caption('图1')}</g>`,
       `<g transform="scale(1,1)">${caption('图1')}</g>`,
       `<g transform="translate(0,0)"><g></g><g/></g>${caption('图1')}`,
       `<g transform="scale(0.5)"><g clip-path="none">${caption('图1')}</g></g>`,
     ]) {
       expect(checkSvgCaptionEvidence(svg(body, 'width="100mm" height="100mm" viewBox="0 0 100 100"'), { expectedFigureNumber: 1 }).status, body).toBe('passed')
     }
+    expect(checkSvgCaptionEvidence(
+      svg(`<g transform="matrix(1 0 0 1)">${caption('图1')}</g>`, 'width="100mm" height="100mm" viewBox="0 0 100 100"'),
+      { expectedFigureNumber: 1 },
+    ).status).toBe('not_assessed')
   })
 
   it('拒绝非图号文字与图1A/1B 静默改号', () => {

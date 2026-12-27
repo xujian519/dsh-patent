@@ -51,7 +51,7 @@ function triplet(elementId: string): EquivalenceTriplet {
 /** 无抗辩、无补救风险的基础输入。 */
 function baseInput(rows: readonly ChartRow[], elements: readonly ClaimElement[]): InfringementScoreInput {
   return {
-    coverage: deriveAllElementsCoverage(rows, '产品A', elements),
+    coverage: deriveAllElementsCoverage(rows, '产品A', elements, [{ claimNo: 1, claimType: 'independent', refersTo: [] }]),
     triplets: [],
     contradictions: [],
     estoppelApplied: false,

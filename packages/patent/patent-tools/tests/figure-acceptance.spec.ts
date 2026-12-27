@@ -856,6 +856,14 @@ describe('figure acceptance file', () => {
     const orphanBase = {
       ...first,
       figures: [first.figures[0]!, second.figures[0]!, third.figures[0]!],
+      case: {
+        ...first.case,
+        figures: [
+          ...first.case.figures,
+          ...second.case.figures,
+          ...third.case.figures,
+        ],
+      },
     }
     const orphanParent = { ...orphanBase, recordDigest: recordDigest(orphanBase) }
     const child = buildFigureAcceptanceFile({
@@ -865,7 +873,23 @@ describe('figure acceptance file', () => {
       parent: orphanParent,
     })
     expect(child.figures).toHaveLength(4)
-    expect(child.case.figures.map(entry => entry.figureNumber)).toEqual([1, 4])
+    expect(child.case.figures.map(entry => entry.figureNumber)).toEqual([1, 2, 3, 4])
+  })
+
+  it('sorts orphan parent records before rejecting the inconsistent case table', () => {
+    const generatedBy = { tool: 'verify_patent_figure', version: '1' }
+    const parent = multiFigureAcceptance()
+    const orphanBase = {
+      ...parent,
+      case: { ...parent.case, figures: [] },
+    }
+    const orphan = { ...orphanBase, recordDigest: recordDigest(orphanBase) }
+    expect(() => buildFigureAcceptanceFile({
+      artifact: artifact(),
+      renderReport: cleanReport,
+      generatedBy,
+      parent: orphan,
+    })).toThrow(/case.figures 与 figures 数量不一致/)
   })
 
 })

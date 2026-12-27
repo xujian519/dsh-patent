@@ -17448,7 +17448,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'VersionReviewPreviousReceipt',
-    declaration: 'export type VersionReviewPreviousReceipt = {\n    readonly receiptRef: string;\n    readonly status: \'valid\' | \'stale\';\n    readonly boundToCurrent: boolean;\n    readonly reason: string;\n};',
+    declaration: 'export type VersionReviewPreviousReceipt = {\n    readonly receiptRef: string;\n    readonly status: \'verified\' | \'stale\' | \'unverified\';\n    readonly verified: boolean;\n    readonly boundToCurrent: boolean;\n    readonly reason: string;\n};',
   },
   {
     name: 'VersionReviewPreviousReceiptInput',

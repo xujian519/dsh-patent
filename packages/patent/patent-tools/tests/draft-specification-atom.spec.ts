@@ -145,6 +145,8 @@ describe('DraftSpecificationHandler', () => {
         text_key: 'specification',
         claims_key: 'claims_draft',
         claims_draft: '1. 一种检测装置，其特征在于，包括壳体和弹簧。',
+        figure_analysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '1' }] }],
+        numeral_table: [{ numeral: '1' }],
       },
     })
     expect(checked.spec_check_passed).toBe(true)

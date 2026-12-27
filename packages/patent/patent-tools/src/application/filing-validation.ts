@@ -288,11 +288,91 @@ function sameRevision(left: CaseResourceRevisionRef | null, right: CaseResourceR
     && String(left.snapshotDigest) === String(right.snapshotDigest)
 }
 
-function sameDraft(left: FigureDraftSnapshot, right: FilingJointValidationDrafts): boolean {
-  return sameRevision(left.claimsDraft, right.claimsDraft)
-    && sameRevision(left.specificationDraft, right.specificationDraft)
-    && left.abstractDraft !== undefined
-    && sameRevision(left.abstractDraft, right.abstractDraft)
+type DraftRole = 'claims' | 'specification' | 'abstract'
+const DRAFT_ROLES: readonly DraftRole[] = ['claims', 'specification', 'abstract']
+
+function draftRefForRole(
+  drafts: FilingJointValidationDrafts,
+  role: DraftRole,
+): CaseResourceRevisionRef {
+  switch (role) {
+    case 'claims': return drafts.claimsDraft
+    case 'specification': return drafts.specificationDraft
+    case 'abstract': return drafts.abstractDraft
+  }
+}
+
+function snapshotRefForRole(
+  snapshot: FigureDraftSnapshot,
+  role: DraftRole,
+): CaseResourceRevisionRef | undefined {
+  switch (role) {
+    case 'claims': return snapshot.claimsDraft
+    case 'specification': return snapshot.specificationDraft
+    case 'abstract': return snapshot.abstractDraft
+  }
+}
+
+/**
+ * Decide whether one draft role was explicitly revised after the returned version.
+ * A new revision must stay on the same draft resource, change both revision and
+ * snapshot digest, and must not revert to the handoff baseline revision.
+ */
+function draftRoleUpdated(
+  input: NormalizedFilingJointValidationInput,
+  record: FigureWorkbenchReturn,
+  role: DraftRole,
+): boolean {
+  const current = draftRefForRole(input.drafts, role)
+  const returned = snapshotRefForRole(record.returnedDrafts, role)
+  const baseline = snapshotRefForRole(record.baseDrafts, role) ?? returned
+  if (returned === undefined || baseline === undefined) return false
+  if (String(current.resourceId) !== String(returned.resourceId)) return false
+  if (String(current.revisionId) === String(returned.revisionId)) return false
+  if (String(current.snapshotDigest) === String(returned.snapshotDigest)) return false
+  if (String(current.revisionId) === String(baseline.revisionId)
+    && String(current.snapshotDigest) === String(baseline.snapshotDigest)) return false
+  return true
+}
+
+function draftReturnBlockers(
+  input: NormalizedFilingJointValidationInput,
+  record: FigureWorkbenchReturn,
+): readonly FilingJointValidationBlocker[] {
+  const blockers: FilingJointValidationBlocker[] = []
+  if (record.draftStale) {
+    const requiredRoles = DRAFT_ROLES.filter(role =>
+      snapshotRefForRole(record.returnedDrafts, role) !== undefined
+      || snapshotRefForRole(record.baseDrafts, role) !== undefined)
+    const missing = requiredRoles.filter(role => !draftRoleUpdated(input, record, role))
+    if (missing.length > 0) {
+      blockers.push({
+        code: 'DRAFT_STALE',
+        reason: 'draft-stale',
+        message: `返回记录基于旧申请稿，必须更新全部受影响申请稿（${missing.join('、')}）后重新执行联合校验`,
+      })
+    }
+  }
+  if (record.requiresDraftReview) {
+    const requiredRoles = [...new Set(record.changes.flatMap(change => change.requiredDraftReviews))]
+    if (requiredRoles.length === 0) {
+      blockers.push({
+        code: 'DRAFT_STALE',
+        reason: 'draft-review-required',
+        message: '返回记录要求复核申请稿但未指明需要复核的文稿角色，无法确认复核已完成',
+      })
+    } else {
+      const missing = requiredRoles.filter(role => !draftRoleUpdated(input, record, role))
+      if (missing.length > 0) {
+        blockers.push({
+          code: 'DRAFT_STALE',
+          reason: 'draft-review-required',
+          message: `图面语义变化要求先复核或修改申请稿（${missing.join('、')}），再重新执行联合校验`,
+        })
+      }
+    }
+  }
+  return blockers
 }
 
 function blockersOf(input: NormalizedFilingJointValidationInput): readonly FilingJointValidationBlocker[] {
@@ -305,21 +385,8 @@ function blockersOf(input: NormalizedFilingJointValidationInput): readonly Filin
         reason: 'return-projection-mismatch',
         message: '当前图面投影已不再是该返回记录的版本，不能沿用旧成文校验',
       })
-    } else if (!sameDraft(record.returnedDrafts, input.drafts)) {
-      // A new draft revision after return is the explicit input for revalidation.
-    } else if (record.draftStale) {
-      blockers.push({
-        code: 'DRAFT_STALE',
-        reason: 'draft-stale',
-        message: '返回记录基于旧申请稿，必须更新申请稿后重新执行联合校验',
-      })
-    } else if (record.requiresDraftReview) {
-      blockers.push({
-        code: 'DRAFT_STALE',
-        reason: 'draft-review-required',
-        message: '图面语义变化要求先复核或修改申请稿，再重新执行联合校验',
-      })
     }
+    blockers.push(...draftReturnBlockers(input, record))
   }
   if (input.deliveryProfile === 'formal') {
     for (const figure of input.figures) {

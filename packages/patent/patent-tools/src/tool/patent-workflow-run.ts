@@ -311,6 +311,12 @@ export type PatentWorkflowRunOutput = {
   evaluated?: boolean
   /** Content-addressed filing-review receipt report (`patent_filing_review_v1` only). */
   filingReview?: FilingReviewReport
+  /** Whether the legal-gaps stage reported no blocking failure or blocking unassessed item. */
+  legalGapsPassed?: boolean
+  /** Whether the draft-quality ledger cleared every gate with zero failed and zero unassessed. */
+  draftQualityPassed?: boolean
+  /** Draft-quality ledger readiness level (`checks-clear`, revision-required, blocking-follow-up, undetermined). */
+  draftQualityReadiness?: string
 }
 
 /** Tool dependencies: model port + search (inherited) plus cwd and handlers. */
@@ -730,6 +736,9 @@ export function createPatentWorkflowRunTool(deps: PatentWorkflowRunDeps = {}): T
           planNote: { type: 'string' },
           evaluated: { type: 'boolean' },
           filingReview: FILING_REVIEW_REPORT_SCHEMA,
+          legalGapsPassed: { type: 'boolean' },
+          draftQualityPassed: { type: 'boolean' },
+          draftQualityReadiness: { type: 'string' },
         },
       },
       render: (_args, value) => [{ type: 'text', text: renderWorkflowRun(value) }],
@@ -1332,6 +1341,20 @@ async function runManifest(
   const filingReview = await persistFilingReviewReceipt(run, result, finalState, persistTarget)
   if (filingReview !== undefined) appendFilingReviewEvent(run.agent, filingReview, eventRunId)
   const persistedRunId = run.managed !== undefined ? run.managed.runId : persistTarget?.runId
+  const legalGapsPassed = typeof finalState.legal_gaps_passed === 'boolean' ? finalState.legal_gaps_passed : undefined
+  const rawQuality = finalState.draft_quality_matrix
+  const quality = typeof rawQuality === 'object' && rawQuality !== null
+    ? rawQuality as Record<string, unknown>
+    : undefined
+  const draftQualityReadiness = typeof quality?.['readiness'] === 'string'
+    ? quality['readiness']
+    : undefined
+  const draftQualityPassed = quality === undefined
+    ? undefined
+    : quality['passedAll'] === true
+      && quality['failed'] === 0
+      && quality['unassessed'] === 0
+      && draftQualityReadiness === 'checks-clear'
 
   return {
     ok: true,
@@ -1363,6 +1386,9 @@ async function runManifest(
       }
       : {}),
     ...(filingReview === undefined ? {} : { evaluated: filingReview.receipt.evaluated, filingReview }),
+    ...(legalGapsPassed === undefined ? {} : { legalGapsPassed }),
+    ...(draftQualityPassed === undefined ? {} : { draftQualityPassed }),
+    ...(draftQualityReadiness === undefined ? {} : { draftQualityReadiness }),
   }
 }
 

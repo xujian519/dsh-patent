@@ -1305,6 +1305,39 @@ describe('verify final delivery path', () => {
         figureNumber: 1,
         ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
       }, { ...options, figureCapabilities: () => failing }, SIGNAL)).rejects.toMatchObject({ code: 'check-failed' })
+
+      const inconsistent = {
+        ...providers(drawing),
+        caseChecks: {
+          verify: () => Promise.resolve({
+            checks: caseChecks(),
+            consistent: false,
+            issues: [],
+          }),
+        },
+      }
+      await expect(verifyFiling({
+        docxPath: built.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureNumber: 1,
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
+      }, { ...options, figureCapabilities: () => inconsistent }, SIGNAL))
+        .rejects.toMatchObject({ code: 'content-mismatch' })
+      const warned = await verifyFiling({
+        docxPath: built.docxPath,
+        acceptanceRef,
+        caseId: 'case-1',
+        figureNumber: 1,
+        ...(built.figureDeliveryRef === undefined ? {} : { figureDeliveryRef: built.figureDeliveryRef }),
+      }, {
+        ...options,
+        figureEvidenceGate: 'warning',
+        figureCapabilities: () => inconsistent,
+      }, SIGNAL)
+      expect(warned.figureDelivery?.status).toBe('mismatch')
+      const mismatchIssue = warned.figureDelivery?.issues.find(item => item.code === 'content-mismatch')
+      expect(mismatchIssue?.message).toContain('重算的案级检查与验收记录不一致')
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

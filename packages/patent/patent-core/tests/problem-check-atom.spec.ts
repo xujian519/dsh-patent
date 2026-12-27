@@ -123,6 +123,27 @@ describe('problem-check atom', () => {
     expect(out.problem_check_report).toContain('未提取到实际解决的技术问题')
   })
 
+  it('非字符串或空白的结构化区别特征 → 降级而不是静默丢弃', async () => {
+    const fromState = await handler.execute({
+      state: {
+        distinguishing_features: [{ bad: 'feature' }],
+        diff: JSON.stringify({ actual_technical_problem: '提高散热效率' }),
+      },
+    })
+    expect(fromState.problem_check_passed).toBeUndefined()
+    expect(String(fromState._error)).toContain('非字符串或空白区别特征')
+    const fromJson = await handler.execute({
+      state: {
+        diff: JSON.stringify({
+          actual_technical_problem: '提高散热效率',
+          distinguishing_features: ['设置散热孔', { bad: 'feature' }],
+        }),
+      },
+    })
+    expect(fromJson.problem_check_passed).toBeUndefined()
+    expect(String(fromJson._error)).toContain('diff.distinguishing_features')
+  })
+
   it('结构化特征状态与 JSON 问题组合使用', async () => {
     const out = await handler.execute({
       state: {

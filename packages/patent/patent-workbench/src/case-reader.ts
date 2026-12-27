@@ -24,6 +24,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   ApplicationType,
+  ApprovalExpectation,
   ApprovalReceiptVerifier,
   CaseId,
   CaseSummary,
@@ -44,7 +45,12 @@ import {
   assertGeometryMatchesPdir, buildFeatureCoverageMatrix, buildPdirFigureChecks, parsePdirGeometryJson,
   resolveSpecificationParagraph, reviewFigureVersion,
 } from '@deepseek-ai/dsh-patent-tools/figure/checks'
-import type { FeatureCoverageFeature, FeatureCoverageGeometryFact } from '@deepseek-ai/dsh-patent-tools/figure/checks'
+import type {
+  FeatureCoverageFeature,
+  FeatureCoverageGeometryFact,
+  PreviousReceipt,
+  PreviousReceiptVerification,
+} from '@deepseek-ai/dsh-patent-tools/figure/checks'
 import { WorkbenchReadError } from './errors.ts'
 import { buildFigureIssues } from './figure-issues.ts'
 import type { WorkbenchCaseSource } from './case-source.ts'
@@ -653,14 +659,33 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     signal?.throwIfAborted()
     const current = await load(currentRef)
     const confirmation = original.semanticConfirmation
-    const derivedReceipt = confirmation === undefined
-      ? undefined
-      : {
-        receiptRef: confirmation.approvalReceiptRef,
-        scope: 'figure-semantic',
-        semanticDigest: confirmation.semanticDigest,
+    let previousReceipt: PreviousReceipt | undefined
+    if (options?.previousReceipt !== undefined) {
+      const receipt = options.previousReceipt
+      const verification = await this.verifyStoredPreviousReceipt(caseDir, caseId, receipt.receiptRef, [
+        { scope: 'figure-semantic', semanticDigest: current.snapshot.semanticDigest },
+        ...(current.snapshot.svgSha256 === undefined
+          ? []
+          : [{
+            scope: 'figure-delivery' as const,
+            artifactDigest: current.snapshot.artifactDigest,
+            semanticDigest: current.snapshot.semanticDigest,
+            deliveredSvgSha256: current.snapshot.svgSha256,
+          }]),
+      ])
+      previousReceipt = {
+        receiptRef: receipt.receiptRef,
+        ...(verification === undefined ? {} : { verification }),
       }
-    const previousReceipt = options?.previousReceipt ?? derivedReceipt
+    } else if (confirmation !== undefined) {
+      const verification = await this.verifyStoredPreviousReceipt(caseDir, caseId, confirmation.approvalReceiptRef, [
+        { scope: 'figure-semantic', semanticDigest: confirmation.semanticDigest },
+      ])
+      previousReceipt = {
+        receiptRef: confirmation.approvalReceiptRef,
+        ...(verification === undefined ? {} : { verification }),
+      }
+    }
     return reviewFigureVersion({
       caseId: caseId as CaseId,
       figureId: figureId as FigureId,
@@ -1022,6 +1047,53 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
   /** Resolve the verifier used when recomputing semantic evidence checks. */
   protected approvalVerifier(): ApprovalReceiptVerifier | undefined {
     return this.approvals
+  }
+
+  /**
+   * Read and verify one stored previous receipt against candidate current expectations.
+   * Unconfigured verification, missing envelope, bad signature or digest mismatch all
+   * leave the receipt unverified; only a verified approved receipt yields digests.
+   * @param caseDir - Case root directory holding the trusted artifact store.
+   * @param caseId - Case identity bound to the receipt.
+   * @param receiptRef - `figure_review@<64 hex>` to read from the trusted store.
+   * @param expectations - Candidate scope and digest expectations in try order.
+   * @returns Verified receipt facts, or undefined when verification does not succeed.
+   */
+  private async verifyStoredPreviousReceipt(
+    caseDir: string,
+    caseId: string,
+    receiptRef: string,
+    expectations: readonly ApprovalExpectation[],
+  ): Promise<PreviousReceiptVerification | undefined> {
+    const approvals = this.approvalVerifier()
+    if (approvals === undefined) return undefined
+    for (const expected of expectations) {
+      let result
+      try {
+        result = await approvals.verify({
+          caseDir,
+          receiptRef,
+          caseId: caseId as CaseId,
+          expected,
+        })
+      } catch (error: unknown) {
+        void error
+        // 未验签、非可信签发者、引用不可读或该 scope 摘要不符：继续尝试其他合法 scope，最终仍按未验证处理。
+        continue
+      }
+      if (result.receiptRef !== receiptRef || result.decision !== 'approved' || result.issuer.trim() === '') continue
+      return {
+        receiptRef,
+        scope: expected.scope,
+        issuer: result.issuer,
+        decision: result.decision,
+        ...(expected.scope === 'figure-semantic' ? { semanticDigest: expected.semanticDigest } : {}),
+        ...(expected.scope === 'figure-delivery'
+          ? { semanticDigest: expected.semanticDigest, artifactDigest: expected.artifactDigest }
+          : {}),
+      }
+    }
+    return undefined
   }
 
   /** Read all snapshot sources and recomputed checks with no approval shortcut. */

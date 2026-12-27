@@ -45,6 +45,15 @@ export type DeliveryEvidenceRequirement = {
   equals?: string | boolean | string[]
   /** 字段为数组时要求的最小长度。 */
   minItems?: number
+  /** 字段为数组时要求的最大长度。 */
+  maxItems?: number
+  /**
+   * 数组字段内每条记录必须满足的字段条件：例如 `findings` 中每条目标记录的
+   * `decision` 都必须等于指定值。须与 `itemField` 成对声明。
+   */
+  itemField?: string
+  /** 数组字段内每条记录 `itemField` 必须精确命中的值；字符串数组表示取值集合。 */
+  itemEquals?: string | boolean | string[]
   /**
    * 要求该字段（`evaluated` 形态的 `{ digest }` 条目数组）里为每个列出的草案投影
    * 找到 digest 相同的条目：前置检查读过的文本与本次交付的 draft 必须一致。
@@ -431,11 +440,34 @@ function evidenceFailureReason(
   if (requirement.minItems !== undefined && (!Array.isArray(actual) || actual.length < requirement.minItems)) {
     return `结果的 ${requirement.field} 不足 ${requirement.minItems} 项`
   }
+  if (requirement.maxItems !== undefined && (!Array.isArray(actual) || actual.length > requirement.maxItems)) {
+    return `结果的 ${requirement.field} 超过 ${requirement.maxItems} 项`
+  }
   if (requirement.equals !== undefined && !matchesEquals(actual, requirement.equals)) {
     const expectedValue = Array.isArray(requirement.equals)
       ? requirement.equals.join(' / ')
       : String(requirement.equals)
     return `结果的 ${requirement.field} 为 ${JSON.stringify(actual)}，需要 ${expectedValue}`
+  }
+  if (requirement.itemField !== undefined || requirement.itemEquals !== undefined) {
+    if (requirement.itemField === undefined || requirement.itemEquals === undefined) {
+      return `结果的 ${requirement.field} 证据条件缺少成对的 itemField/itemEquals`
+    }
+    if (!Array.isArray(actual) || actual.length === 0) {
+      return `结果的 ${requirement.field} 不是非空数组，无法核对 ${requirement.itemField}`
+    }
+    const itemField = requirement.itemField
+    const itemEquals = requirement.itemEquals
+    const invalid = actual.some((item) => {
+      const record = jsonRecord(item)
+      return record === null || !matchesEquals(record[itemField], itemEquals)
+    })
+    if (invalid) {
+      const expectedValue = Array.isArray(requirement.itemEquals)
+        ? requirement.itemEquals.join(' / ')
+        : String(requirement.itemEquals)
+      return `结果的 ${requirement.field} 含不满足 ${requirement.itemField}=${expectedValue} 的条目`
+    }
   }
   if (requirement.matchesDraftTexts !== undefined && expected !== undefined) {
     const mismatched = unmatchedProjections(actual, requirement.matchesDraftTexts, expected)
@@ -476,7 +508,7 @@ function digestMismatch(
  * 自包含配置错误；它会让门禁永远等不到那条证据，故在加载期直接失败。
  * @param entries - 部署声明的门禁条目。
  * @returns 运行计划（生效条目、告警、证据字段）。
- * @throws Error when an entry declares evidence for a tool it does not require.
+ * @throws Error when an entry declares invalid evidence conditions or evidence for a tool it does not require.
  */
 export function resolveDeliveryGate(entries: readonly DeliveryGateEntry[]): DeliveryGatePlan {
   const warnings: string[] = []
@@ -497,6 +529,11 @@ export function resolveDeliveryGate(entries: readonly DeliveryGateEntry[]): Deli
         evidenceFields.set(tool, fields)
       }
       for (const requirement of requirements) {
+        if ((requirement.itemField === undefined) !== (requirement.itemEquals === undefined)) {
+          throw /* plain-error: 交付门禁配置错误在加载期失败，不生成运行计划。 */ new Error(
+            `交付前置门禁 ${entry.tool}: evidence ${tool}.${requirement.field} 的 itemField 与 itemEquals 必须成对声明`,
+          )
+        }
         fields.add(requirement.field)
         for (const name of requirement.matchesDraftTexts ?? []) {
           if (!(DRAFT_TEXT_PROJECTIONS as readonly string[]).includes(name)) {

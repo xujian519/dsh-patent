@@ -100,4 +100,47 @@ describe('deriveInfringementConclusion', () => {
     expect(conclusion.coverage).toEqual([])
     expect(conclusion.scores).toEqual([])
   })
+
+  it('重复等同记录只按首条计分，不会被后续肯定项抬高覆盖度', () => {
+    const base = chart([row('1a', 'literal'), row('1b', 'doe')], [ACCUSED])
+    const firstDenies: EquivalenceTriplet = {
+      elementId: '1b',
+      targetId: '产品A',
+      sameMeans: false,
+      sameFunction: false,
+      sameEffect: false,
+      inventiveEffortRequired: false,
+      isEquivalent: false,
+    }
+    const secondAffirms: EquivalenceTriplet = { ...affirmative, elementId: '1b' }
+    const conclusion = deriveInfringementConclusion(base, {
+      triplets: [firstDenies, secondAffirms],
+      scoring: { remedyExposureRatio: 0 },
+    })
+    expect(conclusion.contradictions.map(item => item.kind)).toContain('duplicate-triplet')
+    expect(conclusion.scores?.[0]?.equivalentElements).toEqual([])
+    expect(conclusion.scores?.[0]?.dimensions.elementsCovered).toBe(0.5)
+  })
+
+  it('从属权项并入所引用权项的要素，缺独立权项特征时不判 literal', () => {
+    const base = chart([row('2a', 'literal')], [ACCUSED])
+    const dependent: ClaimChart = {
+      ...base,
+      elements: [
+        { ...element('1a', 1) },
+        { ...element('2a', 2) },
+      ],
+      claimNos: [1, 2],
+      claims: [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+      ],
+      rows: [
+        { ...row('2a', 'literal'), elementId: '2a' },
+      ],
+    }
+    const conclusion = deriveInfringementConclusion(dependent)
+    expect(conclusion.coverage[0]?.outcome).toBe('not-covered')
+    expect(conclusion.coverage[0]?.claims.find(item => item.claimNo === 2)?.missingElements).toEqual(['1a'])
+  })
 })

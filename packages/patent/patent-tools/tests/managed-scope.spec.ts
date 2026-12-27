@@ -41,6 +41,7 @@ import {
 } from '../src/managed-scope.ts'
 import { registerPatentTools } from '../src/wiring.ts'
 import { createMemoryFigurePort } from './managed-scope-fixture.ts'
+import { ApplicationProjectService } from '../src/application/project-service.ts'
 
 const matterId = 'matter_11111111111111111111111111111111' as MatterId
 const secondMatterId = 'matter_22222222222222222222222222222222' as MatterId
@@ -161,6 +162,57 @@ async function addFigureProjection(
   }))
 }
 
+async function addProjectScopedResource(ctx: Context, workspace: string, projectId: string): Promise<void> {
+  const host = createCaseHostWriter(ctx.patentCase)
+  const caseResourceId = ctx.patentCase.createId('resource')
+  const resource = await ctx.patentCase.beginOperation(operation(matterId))
+  await host.putCaseRecord(resource.context, workspace, record('case.resource', {
+    resourceId: caseResourceId,
+    scope: 'project',
+    projectId,
+    domainType: 'patent.test.project',
+    operationId: resource.context.operationId,
+  }))
+  const revision = await ctx.patentCase.beginOperation(operation(matterId))
+  const bytes = new TextEncoder().encode('{}')
+  const object = await host.putCaseObject(revision.context, workspace, bytes)
+  const caseRevisionId = ctx.patentCase.createId('revision')
+  await host.putCaseRecord(revision.context, workspace, record('case.revision', {
+    revisionId: caseRevisionId,
+    resourceId: caseResourceId,
+    parentRevisionIds: [],
+    snapshotDigest: object.digest,
+    mediaType: 'application/json',
+    byteLength: bytes.byteLength,
+    domainRecordIds: [],
+  }))
+  const commit = await ctx.patentCase.beginOperation(operation(matterId))
+  await host.publishCaseCommit(commit.context, workspace, record('case.commit', {
+    operationId: commit.context.operationId,
+    parentCommitIds: [],
+    revisions: [{ resourceId: caseResourceId, revisionId: caseRevisionId }],
+    recordRefs: [],
+    restrictionGeneration: 0,
+  }))
+}
+
+async function addProjectMetadata(ctx: Context, workspace: string): Promise<string> {
+  const service = new ApplicationProjectService({
+    patentCase: ctx.patentCase,
+    workspaceRoot: workspace,
+    producer,
+  })
+  const projectId = service.newProjectId()
+  await service.createProject({
+    operationId: ctx.patentCase.createId('operation'),
+    matterId,
+    projectId,
+    title: '项目',
+    applicationType: 'invention',
+  })
+  return String(projectId)
+}
+
 async function addRestriction(ctx: Context, workspace: string, generation: number): Promise<void> {
   const host = createCaseHostWriter(ctx.patentCase)
   const opened = await ctx.patentCase.beginOperation(operation(matterId, 'case.restriction', generation - 1))
@@ -206,6 +258,7 @@ function installScopeProbe(
     readonly explicit?: { readonly resourceId: ResourceId; readonly revisionId: RevisionId }
     readonly newResources?: readonly { readonly domainType: string }[]
     readonly operationKey?: string
+    readonly projectId?: string
   } = {},
 ) {
   let script: (scope: CaseToolScope | undefined, exec: ToolRunContext) => Promise<void> = async () => undefined
@@ -222,6 +275,7 @@ function installScopeProbe(
       const scope = await resolveManagedToolScope(ctx, exec, {
         action: 'figure.verify',
         ...(caseId === undefined ? {} : { caseId }),
+        ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         ...(options.newResources !== undefined ? { newResources: options.newResources } : {}),
         ...(options.newResources === undefined && options.explicit !== undefined
           ? { baseRevisions: [options.explicit] }
@@ -409,6 +463,36 @@ describe('managed tool scope host wiring', () => {
     }, { signal: controller.signal })
 
     expect(result).toMatchObject({ isError: true })
+    probe.dispose()
+  })
+
+  it('rejects a malformed explicit project id before reading the case', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-malformed-project')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    const probe = installScopeProbe(ctx, { projectId: 'not-a-project-id' })
+    const rejected = await probe.run(agent, async () => undefined)
+    expect(rejected).toMatchObject({ isError: true, error: { info: { code: 'RECORD_INVALID' } } })
+    probe.dispose()
+  })
+
+  it('accepts an explicit project id backed by a project-scoped resource', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    await addFigureProjection(ctx, workspace)
+    const agent = await makeAgent(ctx, workspace, 'managed-scope-project-resource')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+
+    const projectId = String(ctx.patentCase.createId('project'))
+    await addProjectScopedResource(ctx, workspace, projectId)
+    const probe = installScopeProbe(ctx, { projectId })
+    let observed: CaseToolScope | undefined
+    const accepted = await probe.run(agent, async (scope) => { observed = scope })
+    expect(accepted.isError, JSON.stringify(accepted)).toBe(false)
+    expect(String(observed?.projectId)).toBe(projectId)
     probe.dispose()
   })
 
@@ -627,6 +711,7 @@ describe('managed tool scope host wiring', () => {
     const { ctx, workspace } = await fixture()
     await initializeCase(ctx, workspace)
     await addFigureProjection(ctx, workspace, matterId, MANAGED_FILING_DRAFT_DOMAIN_TYPE)
+    const explicitProjectId = await addProjectMetadata(ctx, workspace)
     const sandboxKey: string = 'sandboxPolicy'
     ctx.provide(sandboxKey, { workspaceRoot: workspace })
     registerPatentTools(ctx, {
@@ -642,6 +727,7 @@ describe('managed tool scope host wiring', () => {
     let observed: {
       readonly baseRevisions: unknown
       readonly action: string
+      readonly projectId: unknown
       readonly providerKeys: string[]
       readonly bytes: string
     } | undefined
@@ -664,6 +750,7 @@ describe('managed tool scope host wiring', () => {
         observed = {
           baseRevisions: resolved.scope.baseRevisions,
           action: resolved.scope.action,
+          projectId: (resolved.scope as CaseToolScope).projectId,
           providerKeys: Object.keys(resolved.figureCapabilities).sort(),
           bytes: new TextDecoder().decode(revision.bytes),
         }
@@ -676,14 +763,16 @@ describe('managed tool scope host wiring', () => {
       const signal = new AbortController().signal
       payload = {
         caseId: String(matterId),
+        projectId: explicitProjectId,
         draftRevision: { resourceId: String(resourceId), revisionId: String(revisionId) },
         request: { probe: 'explicit' },
       }
       const explicit = await callTool(ctx, agent, 'managed_filing_probe', 'managed-filing-explicit', signal)
-      expect(explicit.isError).toBe(false)
+      expect(explicit.isError, JSON.stringify(explicit)).toBe(false)
       expect(observed).toEqual({
         baseRevisions: [{ resourceId, revisionId }],
         action: 'filing.review',
+        projectId: explicitProjectId,
         providerKeys: [
           'approvals',
           'artifacts',
@@ -703,7 +792,22 @@ describe('managed tool scope host wiring', () => {
       expect(observed).toMatchObject({
         baseRevisions: [{ resourceId, revisionId }],
         action: 'filing.review',
+        projectId: null,
       })
+
+      observed = undefined
+      payload = {
+        projectId: `project_${'f'.repeat(32)}`,
+        request: { probe: 'unknown-project' },
+      }
+      const unknownProject = await callTool(ctx, agent, 'managed_filing_probe', 'managed-filing-unknown-project', signal)
+      expect(unknownProject.isError).toBe(true)
+      expect(JSON.stringify(unknownProject)).toContain('不存在项目')
+      expect(observed).toBeUndefined()
+      payload = { request: { probe: 'retry-after-invalid-project' } }
+      const retry = await callTool(ctx, agent, 'managed_filing_probe', 'managed-filing-unknown-project', signal)
+      expect(retry.isError, JSON.stringify(retry)).toBe(false)
+      expect(observed).toMatchObject({ action: 'filing.review', projectId: null })
 
       observed = undefined
       payload = { request: { probe: 'legacy' } }

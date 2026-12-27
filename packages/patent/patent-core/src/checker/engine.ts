@@ -44,8 +44,12 @@ const REVERSE_NEGATION_PREFIXES = ['并非', '并不', '不能说', '不能认�
 /** 分句符：否定只作用于当前分句，不跨句、跨分号或跨行污染后文。 */
 const CLAUSE_DELIMITER = /[。；;！？!?\n]/g
 
+/** 逗号后的新主谓/转折分句标记：区分分句逗号与列举停顿。 */
+const COMMA_CLAUSE_SIGNAL = /(?:认为|具备|具有|公开|提供|披露|给出|记载|显示|表明|说明|满足|符合|因此|所以|但|然而|而|且|不过)/u
+
 /**
- * 只保留窗口内最后一个分句符之后的部分。
+ * 只保留窗口内最后一个分句符之后的部分；逗号仅在后面出现新的主谓/转折
+ * 标记时切断，避免把列举停顿误当成新的肯定分句。
  * @param windowText - 命中词及其前文窗口。
  * @returns 当前分句的文本。
  */
@@ -54,7 +58,13 @@ function currentClause(windowText: string): string {
   for (const match of windowText.matchAll(CLAUSE_DELIMITER)) {
     start = match.index + match[0].length
   }
-  return windowText.slice(start)
+  const clause = windowText.slice(start)
+  let commaBoundary = 0
+  for (const match of clause.matchAll(/[，,]/gu)) {
+    const end = match.index + match[0].length
+    if (COMMA_CLAUSE_SIGNAL.test(clause.slice(end))) commaBoundary = Math.max(commaBoundary, end)
+  }
+  return clause.slice(commaBoundary)
 }
 
 /**

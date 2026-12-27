@@ -338,6 +338,9 @@ export class SpecCheckHandler implements StageHandler {
       const output = validateSpecification(validationInput)
       const formViolations = output.violations.filter(v => FORM_FAMILIES.includes(v.family))
       const claimsViolations = output.violations.filter(v => v.family === 'claims')
+      const blockingFormNotAssessed = output.not_assessed.filter(item => item.blocking === true)
+      const formCheckPassed = !formViolations.some(v => v.blocking === true)
+        && blockingFormNotAssessed.length === 0
       return {
         spec_check_report: renderSpecification(output, '说明书合规检查（A26.3/A26.4）'),
         spec_check_passed: output.passed,
@@ -346,10 +349,15 @@ export class SpecCheckHandler implements StageHandler {
         specification_check_report: renderSpecification(output, '说明书合规检查（A26.3/A26.4）'),
         specification_check_passed: output.passed,
         spec_form_check_report: renderSpecification(
-          { ...output, violations: formViolations, not_assessed: [] },
+          {
+            ...output,
+            violations: formViolations,
+            not_assessed: blockingFormNotAssessed,
+            formalBlockingPassed: formCheckPassed,
+          },
           '说明书形式检查（细则第20/21条、指南第二部分第二章）',
         ),
-        spec_form_check_passed: !formViolations.some(v => v.severity === 'error'),
+        spec_form_check_passed: formCheckPassed,
         ...(claims.trim().length > 0
           ? {
             spec_claims_check_report: renderSpecification(

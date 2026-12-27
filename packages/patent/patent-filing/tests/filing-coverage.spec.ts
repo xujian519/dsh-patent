@@ -447,6 +447,57 @@ describe('verifyFiling figure delivery gate branches', () => {
     }
   })
 
+  it('adds a synthetic content-mismatch issue when inconsistent case checks omit it', async () => {
+    const value = await fixture()
+    const base = providers()
+    try {
+      const inconsistent = await verifyFiling(
+        verifyInput(value.docx),
+        verifyOptions(value.work, {
+          figureEvidenceGate: 'warning',
+          figureCapabilities: () => ({
+            ...base,
+            caseChecks: {
+              verify: () => Promise.resolve({
+                checks: caseCheckReports(),
+                consistent: false,
+                issues: [{ code: 'check-failed', check: 'setConsistency', message: '跨图不一致' }],
+              }),
+            },
+          }),
+        }),
+        signal,
+        value.work,
+      )
+      expect(inconsistent.figureDelivery?.issues).toContainEqual(expect.objectContaining({
+        code: 'content-mismatch',
+        message: '案级检查：按全部图 artifact 与权项输入重算的案级检查与验收记录不一致',
+      }))
+
+      const alreadyMismatch = await verifyFiling(
+        verifyInput(value.docx),
+        verifyOptions(value.work, {
+          figureEvidenceGate: 'warning',
+          figureCapabilities: () => ({
+            ...base,
+            caseChecks: {
+              verify: () => Promise.resolve({
+                checks: caseCheckReports(),
+                consistent: false,
+                issues: [{ code: 'content-mismatch', check: 'setConsistency', message: '已有摘要不符' }],
+              }),
+            },
+          }),
+        }),
+        signal,
+        value.work,
+      )
+      expect(alreadyMismatch.figureDelivery?.issues.filter(issue => issue.code === 'content-mismatch')).toHaveLength(1)
+    } finally {
+      value.cleanup()
+    }
+  })
+
   it('merges case-check issues into the delivery status', async () => {
     const value = await fixture()
     const base = providers()

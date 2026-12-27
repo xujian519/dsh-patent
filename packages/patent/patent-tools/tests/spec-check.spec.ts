@@ -23,7 +23,17 @@ const run = (state: Record<string, unknown>) => handler.execute({ state })
 
 describe('SpecCheckHandler', () => {
   it('spec mode passes a complete specification and reports the spec rule set', async () => {
-    const out = await run({ mode: 'spec', text: VALID_SPEC, patent_type: 'invention' })
+    const text = VALID_SPEC
+      .replace('图1是本发明实施例的结构示意图。', '图1是本发明实施例的结构示意图；图中：1-壳体。')
+      .replace('实施例1：如图1所示，本实施例提供一种检测装置，包括壳体。', '实施例1：如图1所示，本实施例提供一种检测装置，包括壳体1。')
+    const out = await run({
+      mode: 'spec',
+      text,
+      patent_type: 'invention',
+      has_drawings: true,
+      figure_analysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '1', name: '壳体' }] }],
+      numeral_table: [{ numeral: '1' }],
+    })
     expect(out.spec_check_passed).toBe(true)
     expect(out.spec_check_score).toBe(1)
     expect(out.spec_check_violations).toEqual([])
@@ -133,6 +143,28 @@ describe('SpecCheckHandler', () => {
     const violations = out.spec_check_violations as SpecViolation[]
     expect(violations.find(v => v.rule === 'utility_model_drawings')?.severity).toBe('error')
     expect(out.spec_form_check_passed).toBe(false)
+  })
+
+  it('spec mode keeps blocking not-assessed figure evidence and formal blockers in spec_form_check', async () => {
+    const out = await run({
+      mode: 'spec',
+      text: VALID_SPEC,
+      patent_type: 'invention',
+      has_drawings: true,
+    })
+    expect(out.spec_form_check_passed).toBe(false)
+    expect(String(out.spec_form_check_report)).toContain('正式提交阻断')
+    expect(String(out.spec_form_check_report)).toContain('未通过')
+    expect(String(out.spec_form_check_report)).toContain('figure-analysis')
+    const warningBlocked = await run({
+      mode: 'spec',
+      text: `${VALID_SPEC}\n图2中包括标号2。`,
+      patent_type: 'invention',
+      has_drawings: true,
+      figure_analysis: [{ figureNumber: 1, usable: true, components: [{ refNumber: '1' }] }, { figureNumber: 2, usable: true, components: [{ refNumber: '2' }] }],
+      numeral_table: [{ numeral: '1' }],
+    })
+    expect(warningBlocked.spec_form_check_passed).toBe(false)
   })
 
   it('spec mode does not report a claims verdict when no claims are supplied', async () => {

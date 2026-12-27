@@ -4,8 +4,8 @@
  *
  * 差异按两个不可变版本的 PDIR-S、PDIR-G 与摘要计算：仅坐标移动/重排记为排版变化，
  * 不改写 `technicalChanged`；零件/关系/几何本体变化要求专业复核；后补材料宣称的
- * 原始引文必须在原始披露中逐字定位，定位不到记矛盾。旧回执只在其绑定摘要与当前
- * 版本一致时有效，不能批准新图。
+ * 原始引文必须在原始披露中逐字定位，定位不到记矛盾。旧回执只有在宿主从受信存储
+ * 读取并验签、且绑定摘要与当前版本一致时才有效，调用方声明摘要不能替代验签。
  * @module @deepseek-ai/dsh-patent-tools/figure/version-review
  */
 
@@ -44,12 +44,27 @@ export type ClaimedOriginalBasis = {
   readonly quote: string
 }
 
-/** 旧回执（语义或交付）；绑定摘要与当前版本不一致即失效。 */
+/**
+ * 受信存储与验签后的旧回执事实；只有宿主从权威存储读取信封并校验签发者、
+ * 签名、案件、scope 与结论后才可提供。
+ */
+export type PreviousReceiptVerification = {
+  readonly receiptRef: string
+  readonly scope: string
+  readonly issuer: string
+  readonly decision: 'approved' | 'rejected'
+  readonly semanticDigest?: string
+  readonly artifactDigest?: string
+}
+
+/** 旧回执（语义或交付）；调用方声明的摘要不能替代受信存储读取与验签。 */
 export type PreviousReceipt = {
   readonly receiptRef: string
   readonly scope?: string
   readonly semanticDigest?: string
   readonly artifactDigest?: string
+  /** 宿主验签结果；缺省时旧回执一律视为未验证。 */
+  readonly verification?: PreviousReceiptVerification
 }
 
 /** 版本与补正复核输入。 */
@@ -112,10 +127,12 @@ export type ClaimedOriginalFinding = {
   readonly message: string
 }
 
-/** 旧回执有效性。 */
+/** 旧回执有效性；密码学校验与摘要绑定分开报告，只有两者同时成立才算有效。 */
 export type PreviousReceiptStatus = {
   readonly receiptRef: string
-  readonly status: 'valid' | 'stale'
+  readonly status: 'verified' | 'stale' | 'unverified'
+  /** 受信存储读取与签发者/签名/决定校验是否通过。 */
+  readonly verified: boolean
   readonly boundToCurrent: boolean
   readonly reason: string
 }
@@ -181,6 +198,11 @@ function rawTechnicalSignature(svg: string): string {
 }
 
 /** 图元的主体技术签名：忽略绝对坐标位置，保留方向、形状、文字与呈现属性。 */
+/** 序列化可缺省字段：顶层 `undefined` 单独编码，避免 canonicalJson 拒绝可选字段缺省。 */
+function canonicalValue(value: unknown): string {
+  return value === undefined ? 'undefined' : canonicalJson(value)
+}
+
 function technicalSignature(element: Geometry): string {
   const shape = element.shape
   const head = [
@@ -370,6 +392,19 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
         requiresProfessionalReview: true,
       })
     }
+    if (canonicalJson(before.evidence) !== canonicalJson(after.evidence)) {
+      differences.push({
+        category: 'component-changed',
+        code: 'component-evidence-changed',
+        message: `部件 ${id} 的依据发生变化`,
+        subjectKind: 'component',
+        subjectId: id,
+        originalValue: canonicalJson(before.evidence),
+        currentValue: canonicalJson(after.evidence),
+        originalDisclosure: locator.locate([after.name, before.name]),
+        requiresProfessionalReview: true,
+      })
+    }
   }
   for (const [id, before] of beforeComponents) {
     if (afterComponents.has(id)) continue
@@ -435,20 +470,73 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
   for (const [figureId, afterFigure] of afterFigures) {
     const beforeFigure = beforeFigures.get(figureId)
     if (beforeFigure === undefined) continue
-    if (canonicalJson(beforeFigure.payload) !== canonicalJson(afterFigure.payload)) {
+    const pushFigureChange = (
+      category: VersionReviewDifference['category'],
+      code: string,
+      message: string,
+      subjectKind: VersionReviewDifference['subjectKind'] = 'geometry',
+    ): void => {
       differences.push({
-        category: 'geometry-changed',
-        code: 'figure-payload-changed',
-        message: `图 ${String(afterFigure.number)} 的图型语义载荷发生变化`,
-        subjectKind: 'geometry',
+        category,
+        code,
+        message,
+        subjectKind,
         subjectId: figureId,
         requiresProfessionalReview: true,
       })
+    }
+    if (beforeFigure.number !== afterFigure.number) {
+      pushFigureChange('numerals', 'figure-number-changed', `图号由 ${String(beforeFigure.number)} 改为 ${String(afterFigure.number)}`, 'numeral')
+    }
+    if (beforeFigure.typeId !== afterFigure.typeId) {
+      pushFigureChange('geometry-changed', 'figure-type-changed', `图 ${String(afterFigure.number)} 的图型由 ${beforeFigure.typeId} 改为 ${afterFigure.typeId}`)
+    }
+    if (canonicalJson(beforeFigure.views) !== canonicalJson(afterFigure.views)) {
+      pushFigureChange('geometry-changed', 'figure-views-changed', `图 ${String(afterFigure.number)} 的视图定义发生变化`)
+    }
+    if (canonicalJson(beforeFigure.annotations) !== canonicalJson(afterFigure.annotations)) {
+      pushFigureChange('geometry-changed', 'figure-annotations-changed', `图 ${String(afterFigure.number)} 的标注定义发生变化`)
+    }
+    if (canonicalJson(beforeFigure.constraints) !== canonicalJson(afterFigure.constraints)) {
+      pushFigureChange('geometry-changed', 'figure-constraints-changed', `图 ${String(afterFigure.number)} 的约束定义发生变化`)
+    }
+    if (canonicalJson(beforeFigure.issues) !== canonicalJson(afterFigure.issues)) {
+      pushFigureChange('geometry-changed', 'figure-issues-changed', `图 ${String(afterFigure.number)} 的问题记录发生变化`)
+    }
+    if (canonicalJson(beforeFigure.components) !== canonicalJson(afterFigure.components)) {
+      pushFigureChange('component-changed', 'figure-components-changed', `图 ${String(afterFigure.number)} 的组件成员发生变化`, 'component')
+    }
+    if (canonicalJson(beforeFigure.relations) !== canonicalJson(afterFigure.relations)) {
+      pushFigureChange('relation-changed', 'figure-relations-changed', `图 ${String(afterFigure.number)} 的关系成员发生变化`, 'relation')
+    }
+    if (canonicalValue(beforeFigure.content) !== canonicalValue(afterFigure.content)) {
+      pushFigureChange('geometry-changed', 'figure-content-changed', `图 ${String(afterFigure.number)} 的内容/来源标识发生变化`)
+    }
+    if (canonicalValue(beforeFigure.payload) !== canonicalValue(afterFigure.payload)) {
+      pushFigureChange('geometry-changed', 'figure-payload-changed', `图 ${String(afterFigure.number)} 的图型语义载荷发生变化`)
     }
   }
   const beforeGeometry = input.original.geometry
   const afterGeometry = input.current.geometry
   if (beforeGeometry !== undefined && afterGeometry !== undefined) {
+    if (beforeGeometry.widthMm !== afterGeometry.widthMm || beforeGeometry.heightMm !== afterGeometry.heightMm) {
+      differences.push({
+        category: 'geometry-changed',
+        code: 'figure-canvas-changed',
+        message: '图面画布尺寸发生变化',
+        subjectKind: 'geometry',
+        requiresProfessionalReview: true,
+      })
+    }
+    if (canonicalJson(beforeGeometry.anchors) !== canonicalJson(afterGeometry.anchors)) {
+      differences.push({
+        category: 'geometry-changed',
+        code: 'figure-anchors-changed',
+        message: '图面锚点发生变化',
+        subjectKind: 'geometry',
+        requiresProfessionalReview: true,
+      })
+    }
     const beforeElements = new Map(beforeGeometry.elements.map(element => [element.id, element]))
     const afterElements = new Map(afterGeometry.elements.map(element => [element.id, element]))
     for (const [id, after] of afterElements) {
@@ -484,6 +572,17 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
           subjectId: id,
           originalValue: technicalSignature(before),
           currentValue: technicalSignature(after),
+          requiresProfessionalReview: true,
+        })
+      } else if (before.viewId !== after.viewId || before.hatchGroup !== after.hatchGroup) {
+        differences.push({
+          category: 'geometry-changed',
+          code: 'geometry-element-ownership-changed',
+          message: `几何图元 ${id} 的视图或剖面线分组发生变化`,
+          subjectKind: 'geometry',
+          subjectId: id,
+          originalValue: `${String(before.viewId ?? '')}|${String(before.hatchGroup ?? '')}`,
+          currentValue: `${String(after.viewId ?? '')}|${String(after.hatchGroup ?? '')}`,
           requiresProfessionalReview: true,
         })
       } else if (canonicalJson(before.shape) !== canonicalJson(after.shape)) {
@@ -529,6 +628,17 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
       requiresProfessionalReview: true,
     })
   }
+  if (differences.length === 0
+    && (input.original.semanticDigest !== input.current.semanticDigest
+      || input.original.artifactDigest !== input.current.artifactDigest)) {
+    differences.push({
+      category: 'geometry-changed',
+      code: 'unclassified-semantic-change',
+      message: '两版摘要不同但未定位到已知字段差异，需人工复核是否存在未分类变化',
+      subjectKind: 'geometry',
+      requiresProfessionalReview: true,
+    })
+  }
   const claimedOriginalFindings: ClaimedOriginalFinding[] = (input.claimedOriginal ?? []).map((claim) => {
     if (input.originalDisclosure === undefined) {
       return {
@@ -561,19 +671,38 @@ export function reviewFigureVersion(input: VersionReviewInput): VersionReviewRes
   let previousReceipt: PreviousReceiptStatus | undefined
   if (input.previousReceipt !== undefined) {
     const receipt = input.previousReceipt
-    const semanticMatches = receipt.semanticDigest === undefined
-      || receipt.semanticDigest === input.current.semanticDigest
-    const artifactMatches = receipt.artifactDigest === undefined
-      || receipt.artifactDigest === input.current.artifactDigest
-    const boundToCurrent = semanticMatches && artifactMatches
-      && (receipt.semanticDigest !== undefined || receipt.artifactDigest !== undefined)
-    previousReceipt = {
-      receiptRef: receipt.receiptRef,
-      status: boundToCurrent ? 'valid' : 'stale',
-      boundToCurrent,
-      reason: boundToCurrent
-        ? '回执绑定的摘要与当前版本一致'
-        : '回执绑定的是旧版本摘要，不能批准当前版本',
+    const verification = receipt.verification
+    const verified = verification !== undefined
+      && verification.receiptRef === receipt.receiptRef
+      && verification.issuer.trim() !== ''
+      && verification.decision === 'approved'
+    if (verification === undefined || !verified) {
+      previousReceipt = {
+        receiptRef: receipt.receiptRef,
+        status: 'unverified',
+        verified: false,
+        boundToCurrent: false,
+        reason: verification === undefined
+          ? '回执未从受信存储读取并验签，不能凭调用方声明的摘要判定有效'
+          : '回执验签结果与引用不一致、签发者缺失或结论不是 approved',
+      }
+    } else {
+      const semanticBound = verification.semanticDigest !== undefined
+      const artifactBound = verification.artifactDigest !== undefined
+      const semanticMatches = verification.semanticDigest === undefined
+        || verification.semanticDigest === input.current.semanticDigest
+      const artifactMatches = verification.artifactDigest === undefined
+        || verification.artifactDigest === input.current.artifactDigest
+      const boundToCurrent = (semanticBound || artifactBound) && semanticMatches && artifactMatches
+      previousReceipt = {
+        receiptRef: receipt.receiptRef,
+        status: boundToCurrent ? 'verified' : 'stale',
+        verified: true,
+        boundToCurrent,
+        reason: boundToCurrent
+          ? '受信回执已验签且绑定的摘要与当前版本一致'
+          : '受信回执已验签但绑定的是旧版本摘要，不能批准当前版本',
+      }
     }
   }
   const contradiction = claimedOriginalFindings.some(finding => finding.status === 'not-found')

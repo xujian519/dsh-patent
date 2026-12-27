@@ -133,6 +133,65 @@ describe('amendment-basis atom', () => {
     expect(out.amendment_basis_report).toContain('未在原申请文件中记载')
   })
 
+  it('数值标点变化不被规范化吞掉（7.5→75、0.5%→5%、10-20→1020）', async () => {
+    const cases = [
+      ['1. 一种组合物，其特征在于，pH 为 7.5。', '1. 一种组合物，其特征在于，pH 为 75。'],
+      ['1. 一种组合物，其特征在于，质量分数为 0.5%。', '1. 一种组合物，其特征在于，质量分数为 5%。'],
+      ['1. 一种装置，其特征在于，温度范围为 10-20。', '1. 一种装置，其特征在于，温度范围为 1020。'],
+    ] as const
+    for (const [original, amended] of cases) {
+      const out = await handler.execute({
+        state: { draft: amendedDraft(amended), claims: original, description: original },
+      })
+      expect(out.amendment_basis_passed, amended).toBe(false)
+      expect(violations(out).length, amended).toBeGreaterThan(0)
+    }
+    const equivalent = await handler.execute({
+      state: {
+        draft: amendedDraft('1. 一种组合物，其特征在于，ｐＨ 为 7.5。'),
+        claims: '1. 一种组合物，其特征在于，pH 为 7.5。',
+      },
+    })
+    expect(equivalent.amendment_basis_passed).toBe(true)
+    expect(violations(equivalent)).toEqual([])
+    for (const [original, amended] of [
+      ['1. 一种装置，其特征在于，包括 LED 灯。', '1. 一种装置，其特征在于，包括 led 灯。'],
+      ['1. 一种组合物，其特征在于，PH 为 7.5。', '1. 一种组合物，其特征在于，pH 为 7.5。'],
+    ] as const) {
+      const caseOnly = await handler.execute({
+        state: { draft: amendedDraft(amended), claims: original, description: original },
+      })
+      expect(caseOnly.amendment_basis_passed, amended).toBe(true)
+      expect(violations(caseOnly), amended).toEqual([])
+    }
+  })
+
+  it('纯编号的 amended_claims / claims_draft 也执行 A33，且正文修改段优先于旧 claims_draft', async () => {
+    const original = '1. 一种装置，包括壳体。'
+    const amended = '1. 一种装置，包括壳体和太阳能板。'
+    const rawAmended = await handler.execute({
+      state: { amended_claims: amended, claims: original },
+    })
+    expect(rawAmended.amendment_basis_passed).toBe(false)
+    expect(violations(rawAmended)[0]?.addedSpan).toBe('太阳能板')
+
+    const rawClaimsDraft = await handler.execute({
+      state: { claims_draft: amended, claims: original },
+    })
+    expect(rawClaimsDraft.amendment_basis_passed).toBe(false)
+    expect(violations(rawClaimsDraft)[0]?.addedSpan).toBe('太阳能板')
+
+    const oldDraftWithResponse = await handler.execute({
+      state: {
+        claims_draft: original,
+        draft: amendedDraft(amended),
+        claims: original,
+      },
+    })
+    expect(oldDraftWithResponse.amendment_basis_passed).toBe(false)
+    expect(violations(oldDraftWithResponse)[0]?.addedSpan).toBe('太阳能板')
+  })
+
   it('单字新增连同相邻上下文有记载 → 通过', async () => {
     const out = await handler.execute({
       state: {
@@ -475,5 +534,41 @@ describe('extractClaimsSection', () => {
     const section = extractClaimsSection('修改后权利要求书：\n| 权项 | 修改前 | 修改后 |')
     expect(section).toBe('| 权项 | 修改前 | 修改后 |')
     expect(parseClaimDocument(section ?? '').claims).toHaveLength(0)
+  })
+})
+
+describe('amendment-basis candidate selection edges', () => {
+  it('claims_draft 带“修改后权利要求书”标题时按正文段参与比对', async () => {
+    const out = await handler.execute({
+      state: {
+        claims_draft: amendedDraft(ORIGINAL_CLAIMS.replace('散热孔。', '散热孔和过滤网。')),
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out.amendment_basis_passed).toBe(false)
+    expect(violations(out)[0]?.addedSpan).toBe('过滤网')
+  })
+
+  it('同优先级的多个正文候选内容不一致时降级，不任选其一', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: amendedDraft(ORIGINAL_CLAIMS),
+        response: amendedDraft(ORIGINAL_CLAIMS.replace('散热孔。', '散热孔和过滤网。')),
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out._error).toContain('[amendment-basis]')
+    expect(out._error).toContain('多个修改后权利要求候选内容不一致或类型错误（draft）')
+  })
+
+  it('可读正文之外存在类型错误的候选时整体降级', async () => {
+    const out = await handler.execute({
+      state: {
+        draft: '意见陈述：本申请具备创造性。',
+        response: 42,
+        claims: ORIGINAL_CLAIMS,
+      },
+    })
+    expect(out._error).toContain('多个修改后权利要求候选内容不一致或类型错误（response）')
   })
 })

@@ -167,6 +167,14 @@ export interface ManagedFilingReviewRequest {
   readonly signingReceiptRef?: string
 }
 
+/** Host checks run before composing one managed filing draft. */
+export interface ManagedFilingInputCheckResult {
+  /** Non-blocking review warnings to carry on the composed result. */
+  readonly warnings?: readonly string[]
+  /** Extra input references bound into the written validation record. */
+  readonly inputRefs?: readonly string[]
+}
+
 /** Engine options plus the scoped figure capabilities supplied by the host. */
 export interface ManagedFilingReviewOptions extends ComposeFilingOptions {
   /** Figure capability providers bound to the same managed operation scope. */
@@ -175,7 +183,7 @@ export interface ManagedFilingReviewOptions extends ComposeFilingOptions {
   readonly inputChecks?: (input: {
     readonly draft: SpecDraft
     readonly profile: DeliveryProfile
-  }) => Promise<void>
+  }) => Promise<ManagedFilingInputCheckResult | void>
   /** Figure evidence gate for review; formal always uses `error`. */
   readonly figureEvidenceGate?: FigureEvidenceGate
   /** Filing preflight gate for review; formal always uses `error`. */
@@ -455,13 +463,15 @@ function buildReviewValidation(input: {
   readonly request: ManagedFilingReviewRequest
   readonly acceptanceRef: string | undefined
   readonly outputDigests: readonly ManagedFilingDigest[]
+  readonly extraInputRefs: readonly string[]
 }): ManagedValidationParts {
-  const { baseRef, stagedRefs, request, acceptanceRef, outputDigests } = input
+  const { baseRef, stagedRefs, request, acceptanceRef, outputDigests, extraInputRefs } = input
   const inputRefs = [
     `filing-draft:${baseRef.resourceId}@${baseRef.revisionId}:${baseRef.snapshotDigest}`,
     ...stagedRefs,
     ...(acceptanceRef === undefined ? [] : [`figure-acceptance:${acceptanceRef}`]),
     ...(request.filingReviewRef === undefined ? [] : [`filing-review:${request.filingReviewRef}`]),
+    ...extraInputRefs,
   ]
   return {
     inputRefs,
@@ -491,8 +501,9 @@ function buildFormalValidation(input: {
   readonly formalRefs: NonNullable<ReturnType<typeof requireFormalRefs>>
   readonly deliveryRefs: readonly string[]
   readonly outputDigests: readonly ManagedFilingDigest[]
+  readonly extraInputRefs: readonly string[]
 }): ManagedValidationParts {
-  const { baseRef, draftDigest, stagedRefs, acceptanceRef, formalRefs, deliveryRefs, outputDigests } = input
+  const { baseRef, draftDigest, stagedRefs, acceptanceRef, formalRefs, deliveryRefs, outputDigests, extraInputRefs } = input
   const inputRefs = [
     'filing-profile:formal',
     `filing-draft:${baseRef.resourceId}@${baseRef.revisionId}:${baseRef.snapshotDigest}`,
@@ -503,6 +514,7 @@ function buildFormalValidation(input: {
     `filing-review:${formalRefs.filingReviewRef}`,
     `signing-receipt:${formalRefs.signingReceiptRef}`,
     ...deliveryRefs.map(ref => `figure-delivery:${ref}`),
+    ...extraInputRefs,
   ]
   return {
     inputRefs,
@@ -567,7 +579,9 @@ export async function composeManagedFilingReview(
   }
   signal.throwIfAborted()
   const draft = parseManagedFilingDraft(revision.bytes)
-  await options.inputChecks?.({ draft, profile })
+  const inputCheck = await options.inputChecks?.({ draft, profile })
+  const extraInputRefs = [...new Set(inputCheck?.inputRefs ?? [])]
+  const jointWarnings = [...(inputCheck?.warnings ?? [])]
   const policy = options.contentHygienePolicy ?? resolveContentHygienePolicy()
   const work = await mkdtemp(join(tmpdir(), 'dsh-filing-managed-'))
   try {
@@ -612,7 +626,7 @@ export async function composeManagedFilingReview(
     const manifestObject = await scope.putObject(manifestBytes)
     const outputDigests: readonly ManagedFilingDigest[] = [docxObject.digest, manifestObject.digest]
     const validationParts = formalRefs === undefined
-      ? buildReviewValidation({ baseRef, stagedRefs: staged.refs, request, acceptanceRef, outputDigests })
+      ? buildReviewValidation({ baseRef, stagedRefs: staged.refs, request, acceptanceRef, outputDigests, extraInputRefs })
       : buildFormalValidation({
         baseRef,
         draftDigest,
@@ -622,6 +636,7 @@ export async function composeManagedFilingReview(
         formalRefs,
         deliveryRefs,
         outputDigests,
+        extraInputRefs,
       })
     const validation = await scope.putValidation(validationParts.write)
     const candidate = await scope.registerCandidate({
@@ -646,6 +661,7 @@ export async function composeManagedFilingReview(
       result: {
         ...composed.result,
         figures: [...draft.figureFiles],
+        warnings: [...composed.result.warnings, ...jointWarnings],
         verification,
         ...(deliveryRefs.length === 0
           ? {}

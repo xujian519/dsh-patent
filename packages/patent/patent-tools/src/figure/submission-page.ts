@@ -15,6 +15,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/submission-page
  */
 
+import { scanSvgVisibleTexts } from '@deepseek-ai/dsh-patent-core'
 import { formatMm as fmtMm } from './mm-primitives.ts'
 import { assertSafeSvg, DEFAULT_SVG_MAX_BYTES, SvgAnnotateError } from './svg-annotate.ts'
 import { captionMetadataElement, stripCaptionEvidence } from './svg-caption-metadata.ts'
@@ -159,26 +160,6 @@ export function resolveCaptionSizes(input: { captionFontMm?: number | undefined;
   return { captionFontMm, captionGapMm }
 }
 
-/** 落版页内可见图号文本的轻量扫描：注释与不参与渲染的定义块先剥离。 */
-const CAPTION_COMMENT = /<!--[\s\S]*?-->/g
-const CAPTION_NON_VISIBLE = /<(defs|symbol|clipPath|mask)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
-const CAPTION_TEXT_ELEMENT = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi
-const CAPTION_ROLE_ATTRIBUTE = /\bdata-dsh-role\s*=\s*(["'])([^"']*)\1/i
-const CAPTION_HIDDEN_ATTRIBUTE = new RegExp(
-  '(?:\\bdisplay\\s*=\\s*["\']none["\']'
-  + '|\\bvisibility\\s*=\\s*["\'](?:hidden|collapse)["\']'
-  + '|\\bopacity\\s*=\\s*["\']0(?:\\.0+)?["\']'
-  + '|\\bfill-opacity\\s*=\\s*["\']0(?:\\.0+)?["\'])',
-  'i',
-)
-const CAPTION_HIDDEN_STYLE = new RegExp(
-  '(?:display\\s*:\\s*none'
-  + '|visibility\\s*:\\s*(?:hidden|collapse)'
-  + '|(?:fill-)?opacity\\s*:\\s*0(?:\\.0+)?)'
-  + '(?:\\s*!important)?\\s*(?:;|["\']|$)',
-  'i',
-)
-
 /** 一个法域的图号写法解析式。 */
 const CAPTION_FORMAT_PATTERNS: Readonly<Record<TargetOffice, RegExp>> = {
   cnipa: /^图([1-9]\d*)$/,
@@ -195,32 +176,18 @@ export type VisibleCaptionRange = {
 }
 
 /**
- * 取正则捕获组文本；分组由调用方正则的必选分组保证存在。
- * @param match - 正则匹配结果或数组。
- * @param index - 捕获组序号。
- * @returns 捕获组文本。
- */
-function group(match: ArrayLike<string | undefined>, index: number): string {
-  /* v8 ignore next -- 捕获组由调用方正则的必选分组保证存在。 */
-  return match[index] ?? ''
-}
-
-/**
  * 扫描 SVG 中带 caption 角色且未被隐藏的图号文本。
  * @param svg - SVG 或落版页文本。
- * @returns 可见图号文本列表。
+ * @returns 可见图号文本列表；存在无法解析的样式规则时不返回不可信图号。
  */
 export function visibleCaptionTexts(svg: string): string[] {
-  const source = svg.replace(CAPTION_COMMENT, '').replace(CAPTION_NON_VISIBLE, '')
+  const scan = scanSvgVisibleTexts(svg)
+  if (scan.styleUnverified) return []
   const captions: string[] = []
-  CAPTION_TEXT_ELEMENT.lastIndex = 0
-  for (const match of source.matchAll(CAPTION_TEXT_ELEMENT)) {
-    const attributes = group(match, 1)
-    const role = CAPTION_ROLE_ATTRIBUTE.exec(attributes)
-    if (role === null || !group(role, 2).split(/\s+/).includes('caption')) continue
-    if (CAPTION_HIDDEN_ATTRIBUTE.test(attributes) || CAPTION_HIDDEN_STYLE.test(attributes)) continue
-    const text = group(match, 2).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()
-    if (text !== '') captions.push(text)
+  for (const text of scan.texts) {
+    if (text.attributes['data-dsh-role']?.split(/\s+/).includes('caption') !== true) continue
+    if (text.hidden || text.partiallyHidden || text.visibilityUnverified) continue
+    if (text.visibleText !== '') captions.push(text.visibleText)
   }
   return captions
 }

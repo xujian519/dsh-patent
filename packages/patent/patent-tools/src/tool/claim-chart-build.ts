@@ -114,7 +114,7 @@ const OUTCOME_LABELS: Record<AllElementsOutcome, string> = {
   'construction-dependent': '全部要素字面覆盖，但依赖权利要求解释',
   'equivalence-required': '全部要素已覆盖，其中部分需按等同认定',
   'not-covered': '存在未覆盖要素（缺项）',
-  undetermined: '要素表为空，无法判定',
+  undetermined: '要素表为空或权利要求引用关系未知，无法判定',
 }
 
 /** 等同认定矛盾的中文说明（类型码保留英文，便于与图表/记录对照）。 */

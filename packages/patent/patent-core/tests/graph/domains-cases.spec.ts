@@ -94,7 +94,7 @@ it('inventiveness：无 search/approval 与 extractResult 兜底', async () => {
   const builder = buildInventivenessGraph({ handlers: registry, includeApproval: false, ruleGate: false })
   const graph = builder.compile('parse')
   // 声明 schema 的结论节点要求结构化输出，夹具返回合法 JSON。
-  const provider: StageProvider = { callLLM: async () => '{"inventive":true,"confidence":"low","report":"结果"}' }
+  const provider: StageProvider = { callLLM: async () => '{"inventive":true,"confidence":"low","key_rationale":"区别特征带来技术启示","report":"结果"}' }
   const r = await graph.run({}, { provider })
   expect(r.completed).toBe(true)
   expect(r.state.inventiveness_conclusion).toContain('结果')

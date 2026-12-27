@@ -36,13 +36,17 @@ const chartDoc = (
   rows: ChartRow[],
   targets: ChartTarget[] = [{ id: '产品A', kind: 'accused-product' }],
   mode: ChartMode = 'infringement',
+  claims: { claimNo: number; claimType: 'independent' | 'dependent'; refersTo: number[] }[] = [
+    { claimNo: 1, claimType: 'independent', refersTo: [] },
+  ],
 ): string =>
   JSON.stringify({
     chartId: `chart-${mode}`,
     mode,
     caseId: '',
     elements: ELEMENTS,
-    claimNos: [1],
+    claimNos: [...new Set(ELEMENTS.map(element => element.claimNo))].sort((left, right) => left - right),
+    claims,
     targets,
     rows,
     gaps: [],
@@ -153,6 +157,10 @@ describe('coverage 原子', () => {
         caseId: '',
         elements,
         claimNos: [1, 2],
+        claims: [
+          { claimNo: 1, claimType: 'independent', refersTo: [] },
+          { claimNo: 2, claimType: 'independent', refersTo: [] },
+        ],
         targets: [{ id: '产品A', kind: 'accused-product' }],
         rows: [row('1a', 'not-found'), row('2a', 'literal')],
         gaps: [],
@@ -194,5 +202,151 @@ describe('coverage 原子', () => {
       claim_chart_doc: chartDoc([row('1a', 'literal')], [{ id: 'D1', kind: 'prior-art' }]),
     })
     expect(String(priorArtOnly._error)).toContain('没有被控产品目标')
+  })
+
+  it('缺少 claims 或引用关系畸形的图表降级，不按独立权项判 literal', async () => {
+    const missing = await run({
+      claim_chart_doc: JSON.stringify({
+        chartId: 'chart-infringement',
+        mode: 'infringement',
+        caseId: '',
+        elements: ELEMENTS,
+        claimNos: [1],
+        targets: [{ id: '产品A', kind: 'accused-product' }],
+        rows: [row('1a', 'literal'), row('1b', 'literal')],
+        gaps: [],
+        draftNotice: DRAFT_NOTICE,
+      }),
+    })
+    expect(String(missing._error)).toContain('claims 缺失或为空')
+    const malformed = await run({
+      claim_chart_doc: chartDoc([row('1a', 'literal')], undefined, 'infringement', [
+        { claimNo: 1, claimType: 'dependent', refersTo: [] },
+      ]),
+    })
+    expect(String(malformed._error)).toContain('未引用任何在前权项')
+    const missingElementClaim = await run({
+      claim_chart_doc: chartDoc(
+        [row('1a', 'literal')],
+        undefined,
+        'infringement',
+        [],
+      ),
+    })
+    expect(String(missingElementClaim._error)).toContain('claims 缺失或为空')
+  })
+
+  it('claims 条目不是对象、类型非法、重复 claimNo 时降级并指明下标', async () => {
+    const build = (claims: unknown): string => JSON.stringify({
+      chartId: 'chart-infringement',
+      mode: 'infringement',
+      caseId: '',
+      elements: ELEMENTS,
+      claimNos: [1],
+      claims,
+      targets: [{ id: '产品A', kind: 'accused-product' }],
+      rows: [row('1a', 'literal')],
+      gaps: [],
+      draftNotice: DRAFT_NOTICE,
+    })
+    const notObject = await run({ claim_chart_doc: build([null]) })
+    expect(String(notObject._error)).toContain('claims[0] 不是对象')
+
+    for (const invalid of [
+      { claimNo: 1, claimType: 'unknown', refersTo: [] },
+      { claimNo: 0, claimType: 'independent', refersTo: [] },
+      { claimNo: 1.5, claimType: 'independent', refersTo: [] },
+      { claimNo: 1, claimType: 'independent', refersTo: 'x' },
+      { claimType: 'independent', refersTo: [] },
+    ]) {
+      const out = await run({ claim_chart_doc: build([invalid]) })
+      expect(String(out._error), JSON.stringify(invalid)).toContain('claimNo/claimType/refersTo 非法')
+    }
+
+    const duplicate = await run({
+      claim_chart_doc: build([
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+      ]),
+    })
+    expect(String(duplicate._error)).toContain('claims 存在重复 claimNo 1')
+  })
+
+  it('refersTo 元素必须是正安全整数，独立权项不得带引用关系', async () => {
+    const build = (
+      claims: unknown,
+      elements: unknown = ELEMENTS,
+    ): string => JSON.stringify({
+      chartId: 'chart-infringement',
+      mode: 'infringement',
+      caseId: '',
+      elements,
+      claimNos: [1],
+      claims,
+      targets: [{ id: '产品A', kind: 'accused-product' }],
+      rows: [row('1a', 'literal')],
+      gaps: [],
+      draftNotice: DRAFT_NOTICE,
+    })
+    const dependent = (refersTo: unknown[]): string => build([
+      { claimNo: 1, claimType: 'independent', refersTo: [] },
+      { claimNo: 2, claimType: 'dependent', refersTo },
+    ], [
+      ...ELEMENTS,
+      { id: '2a', claimNo: 2, text: '从属特征', kind: 'limitation' },
+    ])
+    for (const refersTo of [['1'], [1.5], [0]]) {
+      const out = await run({ claim_chart_doc: dependent(refersTo) })
+      expect(String(out._error), JSON.stringify(refersTo)).toContain('refersTo 含非法权项号')
+    }
+
+    const validDependent = await run({
+      claim_chart_doc: dependent([1]),
+    })
+    expect(validDependent._error).toBeUndefined()
+    expect(reportOf(validDependent)[0]?.claimNo).toBe(1)
+
+    const independentWithReference = await run({
+      claim_chart_doc: build([
+        { claimNo: 1, claimType: 'independent', refersTo: [1] },
+      ]),
+    })
+    expect(String(independentWithReference._error)).toContain('为独立权利要求却包含引用关系')
+  })
+
+  it('要素所属权项缺少引用关系记录时降级', async () => {
+    const out = await run({
+      claim_chart_doc: JSON.stringify({
+        chartId: 'chart-infringement',
+        mode: 'infringement',
+        caseId: '',
+        elements: [{ id: '2a', claimNo: 2, text: '从属特征', kind: 'limitation' }],
+        claimNos: [2],
+        claims: [{ claimNo: 1, claimType: 'independent', refersTo: [] }],
+        targets: [{ id: '产品A', kind: 'accused-product' }],
+        rows: [row('2a', 'literal')],
+        gaps: [],
+        draftNotice: DRAFT_NOTICE,
+      }),
+    })
+    expect(String(out._error)).toContain('claims 缺少要素 2a 所属权项 2 的引用关系')
+  })
+
+  it('claims 通过逐条检查后仍由 validateClaimRefs 报出的引用缺陷降级', async () => {
+    const out = await run({
+      claim_chart_doc: JSON.stringify({
+        chartId: 'chart-infringement',
+        mode: 'infringement',
+        caseId: '',
+        elements: ELEMENTS,
+        claimNos: [1],
+        claims: [{ claimNo: 1, claimType: 'dependent', refersTo: [1] }],
+        targets: [{ id: '产品A', kind: 'accused-product' }],
+        rows: [row('1a', 'literal')],
+        gaps: [],
+        draftNotice: DRAFT_NOTICE,
+      }),
+    })
+    expect(String(out._error)).toContain('claims 引用关系非法：self-reference')
   })
 })

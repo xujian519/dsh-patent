@@ -93,6 +93,7 @@ const noveltyProvider = (): StageProvider => ({
     }
     if (prompt.includes('数值范围')) {
       return JSON.stringify({
+        verdict: 'no_overlap',
         assessments: [{ range: '50-80', category: '重叠区间', disclosed: false, reasoning: '端点未公开' }],
       })
     }
@@ -104,7 +105,10 @@ const noveltyProvider = (): StageProvider => ({
     }
     if (prompt.includes('新颖性分析专家')) {
       return JSON.stringify({
-        assessments: [{ feature: '传送带', prior_art: 'D1', disclosed: false, reasoning: '未公开' }],
+        assessments: [
+          { feature: '传送带', prior_art: 'D1', disclosed: false, reasoning: '未公开' },
+          { feature: '识别传感器', prior_art: 'D1', disclosed: false, reasoning: '未公开' },
+        ],
         conclusion: '具备新颖性（置信度 0.8）',
       })
     }
@@ -473,9 +477,10 @@ it('enablement: 提示词带上确定性缺失章节与领域特殊要求', asyn
 // citation-check：引用真实性校验子图（纯函数 + 确定性图）
 // ---------------------------------------------------------------------------
 
-it('extractCitationIds: 专利号优先提取并去重', () => {
+it('extractCitationIds: 同时保留专利号与文档标识并去重', () => {
   expect(extractCitationIds('对比文件 US11452699B2 与 US11452699B2 公开了该特征')).toEqual(['US11452699B2'])
   expect(extractCitationIds('无任何引用标识')).toEqual([])
+  expect(extractCitationIds('D9 公开了 CN123456789A')).toEqual(['CN123456789A', 'D9'])
 })
 
 it('extractCitationIds: 无专利号时回退归一文档标识（对比文件N/证据N/D<N>）', () => {
@@ -523,6 +528,19 @@ it('checkCitations: 台账收据存在但检索命中无标识时，专利号列
   expect(result.uncited).toEqual([])
   expect(result.report).toContain('无法校验的引用已放行')
   expect(result.report).toContain('US11111111')
+})
+
+it('checkCitations: 专利号与文档标号同时提取并分别接地', () => {
+  const fabricated = checkCitations({
+    refTexts: ['D9 公开了 CN123456789A'],
+    docs: [{ title: '一种装置', patent: 'CN123456789A' }],
+  })
+  expect(fabricated).toMatchObject({ grounded: false, status: 'failed', uncited: ['D9'] })
+  const grounded = checkCitations({
+    refTexts: ['D1 公开了 CN123456789A'],
+    docs: [{ title: '一种装置', patent: 'CN123456789A' }],
+  })
+  expect(grounded).toMatchObject({ grounded: true, status: 'passed', uncited: [] })
 })
 
 it('checkCitations: 非对象检索条目不参与标号推导', () => {
@@ -846,6 +864,43 @@ it('llmNode: 声明 schema 时校验结构化输出，不可解析即降级为 l
   expect(mark.reason).toBe('llm_invalid_output')
   expect(String(mark.message)).toContain('JSON')
   expect(delta['inventiveness_parse']).toBe('')
+})
+
+it('llmNode: 声明 schema 时校验必填、类型、枚举和额外字段', async () => {
+  const node = llmNode({
+    outputKey: 'structured',
+    buildPrompt: () => 'prompt',
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        ok: { type: 'boolean' },
+        level: { type: 'string', enum: ['high', 'low'] },
+        items: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['ok', 'level'],
+    },
+  })
+  const invalid = [
+    ['{}', '缺少必填字段 ok'],
+    ['{"ok":"yes","level":"high"}', 'ok 类型不符'],
+    ['{"ok":true,"level":"middle"}', '不在允许取值内'],
+    ['{"ok":true,"level":"high","extra":1}', '不允许额外字段 extra'],
+    ['{"ok":true,"level":"high","items":[1]}', 'items[0] 类型不符'],
+  ] as const
+  for (const [raw, message] of invalid) {
+    const delta = await node({ state: {}, provider: { callLLM: async () => raw } })
+    const mark = delta[`structured${DEGRADATION_SUFFIX}`] as { reason?: unknown; message?: unknown }
+    expect(mark.reason, raw).toBe('llm_invalid_output')
+    expect(String(mark.message), raw).toContain(message)
+    expect(delta['structured'], raw).toBe('')
+  }
+  const valid = await node({
+    state: {},
+    provider: { callLLM: async () => JSON.stringify({ ok: true, level: 'high', items: ['x'] }) },
+  })
+  expect(valid['structured']).toContain('"ok":true')
+  expect(valid[`structured${DEGRADATION_SUFFIX}`]).toBeUndefined()
 })
 
 it('llmNode: 声明 schema 时接受代码围栏包裹的 JSON；未声明 schema 的文本不校验', async () => {

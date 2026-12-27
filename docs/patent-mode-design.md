@@ -1,5 +1,7 @@
 # 专利模式（patent）设计文档
 
+> **文档定位（2026-12-26）**：本文是设计蓝图与历史设计记录，不作为现行实现或操作说明。现行事实以 `packages/bundle/web-app/presets/patent.patch.yml`、`packages/bundle/web-app/presets/patent.md`、`packages/bundle/web-app/skills/patent/` 与 `docs/tool-catalog.md` 为准；下文出现的旧预设路径、旧工具行、旧配置字段和早期目录写法均属设计史，仅用于说明当时的取舍。
+
 > 目标：在 DeepSeek Harness 中构建一个**专业的专利 Agent 模式**（agent preset），面向专利工程师 / 代理人 / 律师的日常作业：交底书理解 → 现有技术检索 → 新颖性 / 创造性分析 → 权利要求与说明书撰写 → 审查意见答复 → 侵权比对 → 无效宣告。
 >
 > 决策（已与用户确认）：
@@ -19,7 +21,7 @@
 
 ## 1. 核心结论
 
-专利模式 = **一个 agent preset**（`~/.dsh/.agent-presets/patent/`），由五层组成：
+专利模式 = **一个 agent preset**（现行声明位于 `packages/bundle/web-app/presets/patent.patch.yml`；早期设计曾写作 `~/.dsh/.agent-presets/patent/`），由五层组成：
 
 | 层 | 内容 | 来源 |
 |---|---|---|
@@ -40,6 +42,8 @@
 
 ### 2.1 Harness 骨架能力（patent 预设直接选用）
 
+本节保留设计期的能力盘点；现行挂载行以 `patent.patch.yml` 为准。表中的 `tool-str-replace-editor`、`workflow-ptc`、`tool-workflow` 等旧行已不再由现行专利预设挂载，仅作设计史参考。
+
 | 工具 / 能力 | 插件行 | 在专利作业中的用途 |
 |---|---|---|
 | Web 检索 | `tool-web`（`dsh-tool-web`） | Google Patents / CNIPA / 论文检索的首要入口 |
@@ -57,6 +61,8 @@
 | 人设 / 指令 | `dsh-persona`、`dsh-agent-instructions` | 见 §6 |
 
 ### 2.2 用户级技能（`~/.agents/skills/`，任何会话自动发现，**直接复用**）
+
+本节是早期复用设想：现行随包技能位于 `packages/bundle/web-app/skills/patent/`（16 个），用户级技能只是部署可选补充；文中的 `_shared/patent-law-baseline-2024.md` 等路径属于历史引用，现行法条核验链路以 `@deepseek-ai/dsh-patent-law`、`law_verify` 与 `patent.patch.yml` 为准。
 
 - **`patent-legal/`**（专利法律技能包，核心资产）：
   - `patent-drafting-general`（撰写通用规则：七要素、说明书五部分、26.3 充分公开、31 单一性、33 修改超范围、缺陷检查清单、法条映射表、典型案例）
@@ -85,6 +91,8 @@
 
 ## 3. 预设目录结构（目标形态）
 
+这是历史目标形态；现行预设是 `packages/bundle/web-app/presets/patent.patch.yml` 中的单一声明，随包技能位于 `packages/bundle/web-app/skills/patent/`。
+
 ```
 ~/.dsh/.agent-presets/patent/
 ├── agent.cordis.yml          # 组合文件（工具行，见 §4）
@@ -106,7 +114,7 @@
 
 ## 4. `agent.cordis.yml` 组合设计（草案）
 
-以 `standard` 为蓝本，删减 / 调整如下。**所有发布服务的行必须在 `cordis:group` + `isolate` 领域内**（否则 mount 拒绝，规则见 standard 文件头注释）。
+以下是设计期草案，旧字段（如 `text`、`backgroundMode`、旧工具行与旧 isolate 列表）不代表现行配置；现行写法以 `packages/bundle/web-app/presets/patent.patch.yml` 为准。以 `standard` 为蓝本，删减 / 调整如下。**所有发布服务的行必须在 `cordis:group` + `isolate` 领域内**（否则 mount 拒绝，规则见 standard 文件头注释）。
 
 ```yaml
 # patent preset：以 standard 为底，面向专利作业的裁剪与定制

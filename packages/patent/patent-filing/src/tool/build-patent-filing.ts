@@ -561,6 +561,10 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
         type: 'string',
         description: '受管成文可选：与 draft_resource_id 配套的已提交草案版本 ID。',
       },
+      project_id: {
+        type: 'string',
+        description: '受管成文可选：目标项目 ID（project_<32 位小写十六进制>）；案件含多个项目时用于选定申请稿与图面返回校验的项目。非受管调用不接受。',
+      },
       outputName: {
         type: 'string',
         required: true,
@@ -620,8 +624,10 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       if ((draftResourceId === undefined) !== (draftRevisionId === undefined)) {
         throw new PatentFilingError('draft_resource_id 与 draft_revision_id 必须同时给出', 'invalid_tool_input')
       }
+      const projectId = args.project_id
       const managed = await options.managedHost?.()?.resolveManagedFilingScope(exec, {
         ...(args.caseId === undefined ? {} : { caseId: args.caseId }),
+        ...(projectId === undefined ? {} : { projectId }),
         ...(draftResourceId === undefined || draftRevisionId === undefined
           ? {}
           : { draftRevision: { resourceId: draftResourceId, revisionId: draftRevisionId } }),
@@ -669,6 +675,9 @@ export function createBuildPatentFilingTool(options: BuildPatentFilingToolOption
       }
       if (draftResourceId !== undefined) {
         throw new PatentFilingError('draft_resource_id/draft_revision_id 仅用于受管案件成文；当前调用不是受管案件', 'invalid_tool_input')
+      }
+      if (projectId !== undefined) {
+        throw new PatentFilingError('project_id 仅用于受管案件成文；当前调用不是受管案件', 'invalid_tool_input')
       }
       if (args.draft === undefined) throw new ToolArgsError(['missing required property "draft"'])
       const draft = validateSpecDraft(args.draft)

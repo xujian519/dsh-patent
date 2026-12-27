@@ -59,13 +59,109 @@ export type LlmNodeOptions = {
   temperature?: number
 }
 
+/** A JSON-schema-like object used by domain LLM nodes. */
+type DomainSchema = {
+  readonly type?: unknown
+  readonly properties?: Readonly<Record<string, unknown>>
+  readonly required?: readonly unknown[]
+  readonly items?: unknown
+  readonly enum?: readonly unknown[]
+  readonly const?: unknown
+  readonly additionalProperties?: unknown
+  readonly minimum?: number
+  readonly maximum?: number
+  readonly minLength?: number
+  readonly maxLength?: number
+}
+
+const TYPE_LABELS: Readonly<Record<string, string>> = {
+  string: '字符串',
+  number: '数字',
+  integer: '整数',
+  boolean: '布尔值',
+  array: '数组',
+  object: '对象',
+  null: 'null',
+}
+
+/** Check one schema type name against a JSON value. */
+function matchesType(typeName: string, value: unknown): boolean {
+  switch (typeName) {
+    case 'string': return typeof value === 'string'
+    case 'number': return typeof value === 'number' && Number.isFinite(value)
+    case 'integer': return typeof value === 'number' && Number.isInteger(value)
+    case 'boolean': return typeof value === 'boolean'
+    case 'array': return Array.isArray(value)
+    case 'object': return typeof value === 'object' && value !== null && !Array.isArray(value)
+    case 'null': return value === null
+    default: return false
+  }
+}
+
+/** Validate a JSON value against the subset of JSON Schema used by domain nodes. */
+function validateDomainSchema(schema: unknown, value: unknown, path: string): string | undefined {
+  if (typeof schema !== 'object' || schema === null) return undefined
+  const node = schema as DomainSchema
+  const label = path === '' ? '根' : path
+  if (node.type !== undefined) {
+    const allowed = Array.isArray(node.type) ? node.type : [node.type]
+    const matched = allowed.some(candidate => typeof candidate === 'string' && matchesType(candidate, value))
+    if (!matched) {
+      const wanted = allowed.filter((item): item is string => typeof item === 'string').map(item => TYPE_LABELS[item] ?? item).join('|')
+      let actual: string = typeof value
+      if (value === null) actual = 'null'
+      else if (Array.isArray(value)) actual = 'array'
+      return `${label} 类型不符：需要${wanted || '指定类型'}，实际为 ${actual}`
+    }
+  }
+  if (node.const !== undefined && value !== node.const) return `${label} 必须等于 ${JSON.stringify(node.const)}`
+  if (node.enum !== undefined && !node.enum.includes(value)) {
+    return `${label} 不在允许取值内：${JSON.stringify(value)}`
+  }
+  if (typeof value === 'string') {
+    if (node.minLength !== undefined && value.length < node.minLength) return `${label} 至少需要 ${String(node.minLength)} 个字符`
+    if (node.maxLength !== undefined && value.length > node.maxLength) return `${label} 不得超过 ${String(node.maxLength)} 个字符`
+  }
+  if (typeof value === 'number') {
+    if (node.minimum !== undefined && value < node.minimum) return `${label} 不得小于 ${String(node.minimum)}`
+    if (node.maximum !== undefined && value > node.maximum) return `${label} 不得大于 ${String(node.maximum)}`
+  }
+  if (Array.isArray(value)) {
+    if (node.items !== undefined) {
+      for (const [index, item] of value.entries()) {
+        const error = validateDomainSchema(node.items, item, `${label}[${String(index)}]`)
+        if (error !== undefined) return error
+      }
+    }
+    return undefined
+  }
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>
+    for (const key of node.required ?? []) {
+      if (typeof key === 'string' && !(key in record)) return `${label} 缺少必填字段 ${key}`
+    }
+    const properties = node.properties
+    for (const [key, fieldValue] of Object.entries(record)) {
+      const propertySchema = properties?.[key]
+      if (propertySchema === undefined) {
+        if (node.additionalProperties === false) return `${label} 不允许额外字段 ${key}`
+        continue
+      }
+      const error = validateDomainSchema(propertySchema, fieldValue, path === '' ? key : `${path}.${key}`)
+      if (error !== undefined) return error
+    }
+  }
+  return undefined
+}
+
 /** 基于 LlmNodeOptions 构造 LLM 图节点：调用 provider.callLLM，缺失/失败时写降级标记。
  *
  * 取消不是阶段失败：`RunOptions.signal` 契约要求节点内取消以 {@link StageCancelledError}
  * 拒绝，故 `StageCancelledError`、abort 与已中止信号都向上抛出，不写降级标记。
  *
- * 声明 `schema` 的节点要求结构化输出：原文不是可解析的 JSON 对象时写
- * `llm_invalid_output` 降级标记，值键置空，避免下游把无法解析的文本当作已解析结果。
+ * 声明 `schema` 的节点要求结构化输出：原文不是可解析的 JSON 对象或不符合声明
+ * schema 的 type/required/properties/enum/items 约束时写 `llm_invalid_output` 降级标记，
+ * 值键置空，避免下游把不完整或类型漂移的输出当作已解析结果。
  * @param input - LlmNodeOptions。
  * @returns 图节点。
  */
@@ -83,10 +179,19 @@ export function llmNode(input: LlmNodeOptions): GraphNode {
         ...(schema !== undefined ? { jsonSchema: schema } : {}),
         temperature,
       }, signal)
-      if (schema !== undefined && tryParseJson(raw) === undefined) {
-        const delta: StateDelta = {}
-        markDegraded(delta, outputKey, '', 'llm_invalid_output', `${outputKey} 的结构化输出不是可解析的 JSON 对象`)
-        return delta
+      if (schema !== undefined) {
+        const parsed = tryParseJson(raw)
+        if (parsed === undefined) {
+          const delta: StateDelta = {}
+          markDegraded(delta, outputKey, '', 'llm_invalid_output', `${outputKey} 的结构化输出不是可解析的 JSON 对象`)
+          return delta
+        }
+        const schemaError = validateDomainSchema(schema, parsed, '')
+        if (schemaError !== undefined) {
+          const delta: StateDelta = {}
+          markDegraded(delta, outputKey, '', 'llm_invalid_output', `${outputKey} 的结构化输出不符合 schema：${schemaError}`)
+          return delta
+        }
       }
       return { [outputKey]: raw }
     } catch (err) {

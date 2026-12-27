@@ -928,7 +928,7 @@ describe('verify_patent_figure acceptance_out', () => {
         },
       })
       expect(result.isError).toBe(true)
-      expect(text(result)).toContain('上一版验收文件缺少图 2 的记录')
+      expect(text(result)).toContain('case.figures 与 figures 数量不一致')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

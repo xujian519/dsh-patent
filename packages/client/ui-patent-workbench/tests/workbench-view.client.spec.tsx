@@ -1149,7 +1149,7 @@ describe('WorkbenchView', () => {
     const error = await screen.findByTestId('edit-error', undefined, { timeout: 5_000 })
     expect(error.getAttribute('data-code')).toBe('STALE_VERSION')
     expect(error.textContent).toContain('当前版本已变化')
-    expect(staleApi.readCaseSummary).toHaveBeenCalledTimes(2)
+    await waitFor(() => { expect(staleApi.readCaseSummary).toHaveBeenCalledTimes(2) })
   })
 
   it('shows a historical version side by side with the current version', async () => {

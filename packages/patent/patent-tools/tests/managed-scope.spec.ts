@@ -24,7 +24,8 @@ import {
   signApprovalReceipt,
   type ApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
-import { MANAGED_FILING_DRAFT_DOMAIN_TYPE, type ManagedFilingScopeRequest } from '@deepseek-ai/dsh-patent-filing'
+import type { ManagedFilingScopeRequest } from '@deepseek-ai/dsh-patent-capabilities'
+import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
 import * as PatentDocument from '@deepseek-ai/dsh-patent-document'
 import { putApprovalReceiptInStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { SessionId } from '@deepseek-ai/dsh-session'

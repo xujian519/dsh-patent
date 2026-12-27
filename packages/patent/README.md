@@ -25,6 +25,7 @@ Native port of the Sati patent domain into harness plugins per the [historical m
 | [`patent-case-adoption/`](patent-case-adoption/README.md) | Read-only discovery, classification, adoption preview, and confirmed immutable adoption commits for legacy patent case directories. | — |
 | [`patent-case-policy/`](patent-case-policy/README.md) | Managed case Session binding, model and network admission, ordinary file-tool guards, and external-change records. | `patentCasePolicy` |
 | [`patent-case-tools/`](patent-case-tools/README.md) | Per-call managed case adapters: scoped workflow artifacts, candidate registration, and host-only writes. | — |
+| [`patent-capabilities/`](patent-capabilities/README.md) | Neutral service keys, structural contracts, proof levels, and presentation keys shared by filing, tools, and proof-reporting consumers. | — |
 | [`patent-workflow/`](patent-workflow/README.md) | Execution pipeline: workflow/flexible-plan/plantask state machines + HITL approval. | `patentWorkflow` |
 | [`patent-tools/`](patent-tools/README.md) | Model-facing patent tool set (search/metadata/legal-status/case-search/draft/render/rule-check/triz-analysis). | (registers on `ctx.tools`) |
 | [`patent-teams/`](patent-teams/README.md) | Durable multi-agent teams: captain-led members, dependency-aware tasks, mailbox messaging, shared-task scheduler. | `patentTeams` |

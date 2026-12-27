@@ -8,6 +8,10 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import {
+  PATENT_FIGURE_CAPABILITIES_SERVICE,
+  PATENT_FILING_MANAGED_SERVICE,
+} from '@deepseek-ai/dsh-patent-capabilities'
 import z from '@deepseek-ai/schemastery'
 import { toolCwdResolver } from './cwd.ts'
 import { DEFAULT_ENGINE_TIMEOUT_MS } from './filing/engine.ts'
@@ -205,8 +209,8 @@ export function apply(ctx: Context, config: Config): void {
   const timeoutMs = config.timeoutMs
   const contentHygienePolicy = resolveContentHygienePolicy(config.contentHygienePolicy)
   // 两个工具共用同一查取函数：提供方行可能在本插件 apply 之后才激活。
-  const figureCapabilities = () => ctx.get('patentFigureCapabilities')
-  const managedHost = () => ctx.get('patentFilingManaged')
+  const figureCapabilities = () => ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE)
+  const managedHost = () => ctx.get(PATENT_FILING_MANAGED_SERVICE)
   const resolveCwd = toolCwdResolver(ctx)
   // 两个工具共用同一份引擎依赖；差异只在成文侧的输出与图注参数。
   const engineOptions = {

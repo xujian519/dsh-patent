@@ -1367,3 +1367,7 @@ interface PatentModelPort {
 ```
 
 P2.1 适配器 `createLlmModelPort(stream, { provider, model })` 将 dsh `LlmRuntime.stream(options: GenerateOptions): AsyncIterable<StreamChunk>` 词汇映射为 `PatentModelRequest`/`PatentModelEvent` canonical 形态，`collectPortText` 再把端口桥接回依赖 LLM 的 atoms 所用的字符串；provider 选择保留在 harness `ctx.llm` 适配器与 `agent/request` 瀑布（Sati router 不移植）。工具在函数体内调用模型时，先用 `bindSession(agent.session.id)` 绑定端口，调用才带会话身份，`patent/model-call` 才能记录它（见 [patent-workflow](../../packages/patent/patent-workflow/README.zh.md)）。解析部署默认路由的端口则实现 `withRoute`，`loggedPatentModel` 据此刻把调用移到调用方 Agent 下一步要用的模型上；默认路由本身在每次调用开始时读取。
+
+## 能力契约与证明呈现
+
+`@deepseek-ai/dsh-patent-capabilities` 由 `patent-tools` 与 `patent-filing` 共享。它拥有 `patentFilingManaged` 与 `patentFigureCapabilities` 服务键及结构记录、闭合的 `TrustMode`（`minimal`、`strong`）与 `ProofLevel`（`internal-recorded`、`release-reviewed`、`externally-verifiable`）字段，以及证明呈现键。`projectProofPresentation()` 把信任模式、证明等级、场景（`legal-authority`、`delivery-approval` 或 `page-count`）以及可选的证据支持等级映射为稳定语义键、是否允许的判定与必须展示的限制键，不返回本地化文案；`minimal` 绝不允许 `externally-verifiable`，且 `minimal` 下 `delivery-approval` 只允许 `internal-recorded`。本包不注册服务、工具、提示词段落或 Session 事件。相关记录、限制键、场景上限与宿主规则以[包 README](../../packages/patent/patent-capabilities/README.zh.md)为准。

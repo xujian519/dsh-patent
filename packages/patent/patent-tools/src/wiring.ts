@@ -17,6 +17,10 @@ import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
 import type { Atom, FigureCapabilityProviders, PatentModelPort, StageHandler, StageProvider } from '@deepseek-ai/dsh-patent-core'
+import {
+  PATENT_FIGURE_CAPABILITIES_SERVICE,
+  PATENT_FILING_MANAGED_SERVICE,
+} from '@deepseek-ai/dsh-patent-capabilities'
 import { builtinPatentManifests, SHIPPED_GUIDELINE_REVISION } from '@deepseek-ai/dsh-patent-workflow'
 import { candidateRuleDirs, createCheckerRuleEvaluator } from '@deepseek-ai/dsh-patent-rule'
 import type { GenerateOptions, LlmResolvedModelInfo, ModelModality, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -211,7 +215,7 @@ function figureDeploymentCapability(wiring: PatentToolWiring): () => FigureDeplo
   const signingIssuer = (wiring.config.figureApprovalIssuer ?? '').trim() !== ''
   const signingKey = (wiring.config.figureApprovalKey ?? '') !== ''
   return () => {
-    const providers = wiring.ctx.get('patentFigureCapabilities')
+    const providers = wiring.ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE)
     return {
       approvalVerifier: providers?.approvals !== undefined,
       filingProviders: publishesFilingProviders(providers),
@@ -980,7 +984,7 @@ function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentC
     ...defined('labelGapToleranceMm', wiring.config.figureLeaderLabelGapToleranceMm),
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
-    approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+    approvals: () => wiring.ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE)?.approvals,
     resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
       action: 'figure.verify',
       caseId: args.case_id,
@@ -1023,7 +1027,7 @@ function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentC
     targetOffice: resolveSheetOffice(wiring.config.figureTargetOffice),
     config: wiring.config,
     fontFiles: resolveFigureFontFiles(wiring.config.figureFontFiles),
-    approvals: () => wiring.ctx.get('patentFigureCapabilities')?.approvals,
+    approvals: () => wiring.ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE)?.approvals,
     deployment: figureDeploymentCapability(wiring),
     subprocess: subprocessOf,
     renderLayout: renderVizLayout,
@@ -1074,7 +1078,7 @@ function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentC
     ...defined('defaultOutputDir', wiring.figureOutputDir),
     ...defined('minCharHeightMm', wiring.config.figureMinCharHeightMm),
     ...defined('figureAssembleGate', wiring.config.figureAssembleGate),
-    figureCapabilities: () => wiring.ctx.get('patentFigureCapabilities'),
+    figureCapabilities: () => wiring.ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE),
     ...(wiring.workspaceRoot === undefined ? {} : { workRoot: wiring.workspaceRoot }),
     // 所级 leader.paperGapMinMm 由体例文件提供；拼版时按目标法域解析，缺省不判定。
     resolvePaperGapMinMm: office => resolveConfiguredPaperGapMinMm({
@@ -1252,11 +1256,11 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   // 成文复核能力：只有部署显式开启时才发布。发布值落在本插件的服务领域内，
   // 同领域的 patent-filing 才能按引用重算；根领域的成文不得降级为字段检查。
   if (config.provideFigureCapabilities) {
-    ctx.provide('patentFigureCapabilities', createFigureCapabilityProviders(providerOptions))
+    ctx.provide(PATENT_FIGURE_CAPABILITIES_SERVICE, createFigureCapabilityProviders(providerOptions))
   }
   if (cadSourceFacade !== undefined) {
     ctx.effect(() => ctx.provide('patentCadSources', cadSourceFacade), 'patent-tools: CAD source facade')
   }
-  ctx.provide('patentFilingManaged', createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
+  ctx.provide(PATENT_FILING_MANAGED_SERVICE, createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))
 }

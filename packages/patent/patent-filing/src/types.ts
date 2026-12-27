@@ -4,6 +4,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { DeliveryProfile } from '@deepseek-ai/dsh-patent-capabilities'
 import type {
   FigureCheckStatus,
   FigureContentIdentity,
@@ -15,6 +16,8 @@ import type {
   PatentType,
 } from '@deepseek-ai/dsh-patent-core'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+
+export type { DeliveryProfile } from '@deepseek-ai/dsh-patent-capabilities'
 
 /**
  * 本包用到的 subprocess 能力：起一个受管子进程并取回它的退出事实。
@@ -41,9 +44,6 @@ export type FigureEvidenceGate = 'off' | 'warning' | 'error'
 
 /** 成文预检档位：review 记提示继续成文，strict 拒绝成文。 */
 export type FilingPreflightGate = 'warning' | 'error'
-
-/** 成文交付档：review 输出待确认稿，formal 只由 build_patent_filing 产生正式提交件。 */
-export type DeliveryProfile = 'review' | 'formal'
 
 /** 成品验收读回的内容卫生扫描结果。 */
 export interface ContentHygieneReport {

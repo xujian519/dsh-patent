@@ -46,6 +46,23 @@ describe('CI workflow', () => {
     }
   })
 
+  it('serializes fork build and typecheck gates below the hosted runner memory ceiling', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
+    const lanes = [
+      ['node-checks', 'Typecheck'],
+      ['node-built-suites', 'Build'],
+      ['node-snapshots', 'Build'],
+      ['node-web-snapshots', 'Build'],
+      ['node-hygiene', 'Build'],
+    ] as const
+    for (const [jobName, stepName] of lanes) {
+      const job = workflowJob(workflow, jobName)
+      if (!Array.isArray(job.steps)) throw new TypeError(`${jobName} must define steps`)
+      const step: unknown = job.steps.find(value => isRecord(value) && value.name === stepName)
+      expect(step, `${jobName} › ${stepName}`).toMatchObject({ env: { DSH_GATE_CONCURRENCY: '1' } })
+    }
+  })
+
   it('runs the patent teams panel web e2e in the fork Web snapshot lane', () => {
     const workflow = loadWorkflow('.github/workflows/ci-fork.yml')
     const job = workflowJob(workflow, 'node-web-snapshots')

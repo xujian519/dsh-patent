@@ -44,6 +44,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
+        # The native TypeScript 7 host and client aggregate checks peak near 9 GB
+        # and 6 GB; running them together exceeds the 16 GB ubuntu-latest runner
+        # and the runner is shut down. One gate at a time stays within memory.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run typecheck
 
       - name: Lint

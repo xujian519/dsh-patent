@@ -28,7 +28,6 @@ kind: "package-reference"
 - 证据规则加载器（`evidence-rule-loader.ts`）：`loadEvidenceRulesEngine(ruleDirs)` 从给定目录读取 `evidence-rules.yaml`，全部目录都找不到时回退默认权重并记警告。
 - IPC 审查标准查表（`ipc-standards-loader.ts`）：加载随包的 `assets/ipc-standards.yaml` 索引，提供按部、按明细、按法条查询与 `formatStandardsAsContext`。
 - 图表源文读取（`chart-source.ts`）：`resolveChartSourcePolicy` 与 `readChartSource` 执行允许根、文本扩展名、普通文件与字节上限规则；`chartSourcePort` 将它们暴露为 `StageProvider.chartSources` 端口。
-- 宿主上下文（`index.ts`）：声明带类型的 Cordis `Context` 键 `patentFigureCapabilities`，其值为核心库的 `FigureCapabilityProviders`。
 
 <a id="model-experience"></a>
 ## 模型体验

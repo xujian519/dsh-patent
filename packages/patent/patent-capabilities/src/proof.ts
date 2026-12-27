@@ -18,33 +18,33 @@ export interface ProofMetadata {
 }
 
 /** Stable semantic identifiers rendered through caller-owned locale dictionaries. */
-export const PROOF_PRESENTATION_KEYS = {
-  trustMode: {
+export const PROOF_PRESENTATION_KEYS = Object.freeze({
+  trustMode: Object.freeze({
     minimal: 'patent.proof.trust-mode.minimal',
     strong: 'patent.proof.trust-mode.strong',
-  },
-  proofLevel: {
+  }),
+  proofLevel: Object.freeze({
     'internal-recorded': 'patent.proof.level.internal-recorded',
     'release-reviewed': 'patent.proof.level.release-reviewed',
     'externally-verifiable': 'patent.proof.level.externally-verifiable',
-  },
-  scenario: {
+  }),
+  scenario: Object.freeze({
     'legal-authority': 'patent.proof.scenario.legal-authority',
     'delivery-approval': 'patent.proof.scenario.delivery-approval',
     'page-count': 'patent.proof.scenario.page-count',
-  },
-  limitation: {
+  }),
+  limitation: Object.freeze({
     internalRecordOnly: 'patent.proof.limitation.internal-record-only',
     noTamperResistance: 'patent.proof.limitation.no-tamper-resistance',
     noOfflineVerification: 'patent.proof.limitation.no-offline-verification',
     scopeBoundToContent: 'patent.proof.limitation.scope-bound-to-content',
-  },
-  rejection: {
+  }),
+  rejection: Object.freeze({
     exceedsTrustMode: 'patent.proof.rejection.exceeds-trust-mode',
     exceedsScenario: 'patent.proof.rejection.exceeds-scenario',
     outsideAllowedScope: 'patent.proof.rejection.outside-allowed-scope',
-  },
-} as const
+  }),
+} as const)
 
 const LEVELS_BY_TRUST_MODE: Readonly<Record<TrustMode, readonly ProofLevel[]>> = {
   minimal: ['internal-recorded', 'release-reviewed'],
@@ -64,22 +64,22 @@ const LEVELS_BY_SCENARIO: Readonly<Record<TrustMode, Readonly<Record<ProofScenar
   },
 }
 
-const LIMITATION_KEYS_BY_LEVEL: Readonly<Record<ProofLevel, readonly string[]>> = {
-  'internal-recorded': [
+const LIMITATION_KEYS_BY_LEVEL: Readonly<Record<ProofLevel, readonly string[]>> = Object.freeze({
+  'internal-recorded': Object.freeze([
     PROOF_PRESENTATION_KEYS.limitation.internalRecordOnly,
     PROOF_PRESENTATION_KEYS.limitation.noTamperResistance,
     PROOF_PRESENTATION_KEYS.limitation.noOfflineVerification,
     PROOF_PRESENTATION_KEYS.limitation.scopeBoundToContent,
-  ],
-  'release-reviewed': [
+  ]),
+  'release-reviewed': Object.freeze([
     PROOF_PRESENTATION_KEYS.limitation.noTamperResistance,
     PROOF_PRESENTATION_KEYS.limitation.noOfflineVerification,
     PROOF_PRESENTATION_KEYS.limitation.scopeBoundToContent,
-  ],
-  'externally-verifiable': [
+  ]),
+  'externally-verifiable': Object.freeze([
     PROOF_PRESENTATION_KEYS.limitation.scopeBoundToContent,
-  ],
-}
+  ]),
+})
 
 /** Input for projecting one proof claim into stable semantic keys. */
 export interface ProofPresentationInput {

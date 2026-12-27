@@ -28,7 +28,6 @@ Host and persistence adapters for `@deepseek-ai/dsh-patent-core`: session workin
 - Evidence rule loader (`evidence-rule-loader.ts`): `loadEvidenceRulesEngine(ruleDirs)` reads `evidence-rules.yaml` from the given directories and falls back to default weights with a warning when none is found.
 - IPC standards lookup (`ipc-standards-loader.ts`): loads the shipped `assets/ipc-standards.yaml` index and exposes section, detail, and article queries plus `formatStandardsAsContext`.
 - Chart-source reader (`chart-source.ts`): `resolveChartSourcePolicy` and `readChartSource` enforce allowed roots, text extensions, regular files, and byte caps; `chartSourcePort` exposes them as the `StageProvider.chartSources` port.
-- Host context (`index.ts`): declares the typed Cordis `Context` key `patentFigureCapabilities` whose value is `FigureCapabilityProviders` from the core library.
 
 <a id="model-experience"></a>
 ## Model Experience

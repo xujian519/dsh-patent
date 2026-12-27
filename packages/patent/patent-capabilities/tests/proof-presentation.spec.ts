@@ -91,6 +91,14 @@ describe('proof presentation projection', () => {
     expect(empty.allowed).toBe(false)
     if (empty.allowed) throw new Error('unreachable')
     expect(empty.rejectionKey).toBe(PROOF_PRESENTATION_KEYS.rejection.outsideAllowedScope)
+
+    const permitted = projectProofPresentation({
+      trustMode: 'minimal',
+      proofLevel: 'internal-recorded',
+      scenario: 'delivery-approval',
+      allowedLevels: ['internal-recorded'],
+    })
+    expect(permitted.allowed).toBe(true)
   })
 
   it('returns stable semantic keys without localized copy', () => {

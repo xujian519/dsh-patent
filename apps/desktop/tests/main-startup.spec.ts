@@ -1874,6 +1874,21 @@ describe('desktop main startup', () => {
     expect(bridge.start.mock.invocationCallOrder[0]).toBeLessThan(host.start.mock.invocationCallOrder[0]!)
   })
 
+  it.each(['stable', 'develop', 'nightly'] as const)('hands the packaged %s channel to the Host environment', async (channel) => {
+    harness.packageChannel = channel
+    const host = await readyForUpdate()
+    expect(host.options.environment?.DSH_DISTRIBUTION_CHANNEL).toBe(channel)
+    expect(host.options.environment?.DSH_TRUSTED_RELEASE_CHANNELS).toBe(channel)
+  })
+
+  it('keeps an operator-supplied distribution channel over the packaged marker', async () => {
+    harness.packageChannel = 'stable'
+    vi.stubEnv('DSH_DISTRIBUTION_CHANNEL', 'self-deployed')
+    const host = await readyForUpdate()
+    expect(host.options.environment?.DSH_DISTRIBUTION_CHANNEL).toBe('self-deployed')
+    expect(host.options.environment?.DSH_TRUSTED_RELEASE_CHANNELS).toBeUndefined()
+  })
+
   it('gives the bridge the shell menu base and the tray it must customize', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
     await readyForUpdate()

@@ -27,8 +27,11 @@ import {
   reportSkippedBundles,
   reportBundlePluginWarnings,
   PluginPackages,
+  PackageOrigins,
   PROFILE_PATCH_FILENAME,
   resolveProfileDir,
+  resolveDistributionPolicy,
+  type HostDistributionPolicy,
   type ProfileContext,
   type Profile,
   type RuntimeResolution,
@@ -313,6 +316,8 @@ export interface RunProfileOptions {
   args: readonly string[]
   /** Application-owned package runtime, scoped to plugin package operations. */
   packageManager?: ProfileContext['packageManager']
+  /** Host distribution policy from the operator or an application-owned profile. */
+  distributionPolicy?: HostDistributionPolicy | undefined
 }
 
 /**
@@ -378,15 +383,22 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     })
 
     const rootConfig = join(composed.profile.dir, PROFILE_ROOT_FILENAME)
+    const installAnchor = options.resolvedProfile?.installAnchor ?? INSTALL_ANCHOR
+    const distributionPolicy = resolveDistributionPolicy({
+      explicit: options.distributionPolicy,
+      environment: options.environment,
+      installAnchor,
+    })
     const profileContext: ProfileContext = {
       name: options.profile, runtimeVersion: getDshRuntimeVersion(),
       ...(options.packageManager === undefined ? {} : { packageManager: options.packageManager }),
       dir: composed.profile.dir, patchPath: composed.profile.patchPath,
-      installAnchor: options.resolvedProfile?.installAnchor ?? INSTALL_ANCHOR,
+      installAnchor,
       startedBundles: composed.profile.layers.map(layer => layer.packageName),
       cwd: process.cwd(), home: resolveDshHome(),
       overlayPaths: composed.overlayPaths,
       telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: process.env.DSH_TELEMETRY_MODE,
+      distributionPolicy,
     }
     const patches = readProfilePatches(NAME, profileContext, composed.profile, console.warn)
     const ctx = await boot(NAME, rootConfig, patches, async (hostCtx) => {
@@ -397,6 +409,9 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       hostCtx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, options.environment)
       await hostCtx.plugin(PluginPackages, {
         resolution: composed.resolution,
+      })
+      await hostCtx.plugin(PackageOrigins, {
+        policy: distributionPolicy,
       })
       // The command line and bounded exit request are launcher facts available
       // to every app plugin that injects the argument snapshot.

@@ -3869,6 +3869,43 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'packageOrigins',
+    summary: 'Host-owned package origin index and read-only review eligibility service.',
+    description: 'Host-owned package origin index and read-only review eligibility service. The service rebuilds synchronously when the resolved package table is replaced, bumps a monotonic generation on every origin change, persists the host state, and emits `package-origins/changed`. Plugins and business packages only read frozen snapshots and records; there is no write entry.',
+    methods: [
+      {
+        signature: 'snapshot(): PackageOriginSnapshot',
+        description: 'Read the current origin snapshot from the loaded index without scanning package directories.',
+        parameters: [],
+        returns: 'The frozen current snapshot.',
+      },
+      {
+        signature: 'recordOf(packageId: string): PackageOriginRecord | undefined',
+        description: 'Look up one package\'s record in the current generation.',
+        parameters: [{ name: 'packageId', description: 'Installed package name.' }],
+        returns: 'The current frozen record, or undefined when the host has no record.',
+      },
+      {
+        signature: 'historyOf(packageId: string): readonly PackageOriginRecord[]',
+        description: 'List earlier generations\' records for one package, oldest first.',
+        parameters: [{ name: 'packageId', description: 'Installed package name.' }],
+        returns: 'Frozen historical records retained by the host.',
+      },
+      {
+        signature: 'isCurrent(generation: number): boolean',
+        description: 'Whether a generation supplied by a caller is still the current host generation.',
+        parameters: [{ name: 'generation', description: 'Generation recorded when a caller cached eligibility or a digest.' }],
+        returns: 'True only while the host still publishes that generation.',
+      },
+      {
+        signature: 'reviewEligibility(packageId: string): PackageReviewEligibility',
+        description: 'Evaluate `release-reviewed` eligibility from current host facts. Callers must not cache the result across generation changes; compare `record.generation` with currentGeneration or call this again before granting.',
+        parameters: [{ name: 'packageId', description: 'Installed package name.' }],
+        returns: 'The current eligibility and its reason.',
+      },
+    ],
+  },
+  {
     key: 'patentCase',
     summary: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`.',
     description: 'Host service exposing the case protocol, device-local operation journal, and authorized case-package queries at `ctx.patentCase`. Immutable package writes stay behind the host-only CaseHostWriter capability.',
@@ -5078,6 +5115,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'readonly telemetryModeEnv?: string | undefined',
         description: 'Explicit DSH_TELEMETRY_MODE at launch, before Session defaults apply.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly distributionPolicy?: HostDistributionPolicy | undefined',
+        description: 'Host distribution policy supplied by the operator or an application-owned profile.',
         parameters: [],
       },
     ],
@@ -8635,6 +8677,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'name', description: 'the configured `servers` key or registered name.' }, { name: 'status', description: 'the status now current for that server.' }],
   },
   {
+    name: 'package-origins/changed',
+    mode: 'emit',
+    signature: '\'package-origins/changed\'(change: PackageOriginChange): void',
+    summary: 'The host package origin index replaced an earlier generation after install, update, or uninstall.',
+    description: 'The host package origin index replaced an earlier generation after install, update, or uninstall.',
+    parameters: [{ name: 'change', description: 'generations and package ids affected by the replacement.' }],
+  },
+  {
     name: 'permission-presets/catalog-changed',
     mode: 'emit',
     signature: '\'permission-presets/catalog-changed\'(): void',
@@ -8689,6 +8739,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'The configured index sources changed.',
     description: 'The configured index sources changed.',
     parameters: [],
+  },
+  {
+    name: 'plugin-packages/replaced',
+    mode: 'emit',
+    signature: '\'plugin-packages/replaced\'(resolution: RuntimeResolution): void',
+    summary: 'The published runtime resolution was replaced by a new generation.',
+    description: 'The published runtime resolution was replaced by a new generation.',
+    parameters: [{ name: 'resolution', description: 'The successor generation now published to this process.' }],
   },
   {
     name: 'ptc-runtime/state-lost',
@@ -9617,6 +9675,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BundleInfo',
     declaration: 'export interface BundleInfo {\n    name: string;\n    official: boolean;\n    availability: \'installation\' | \'profile\' | \'missing\';\n    installTarget?: {\n        spec: string;\n        version: string;\n    };\n    version?: string;\n    meta?: PluginLocalizedMeta;\n    description?: string;\n    listedByDefault?: boolean;\n    enabled: boolean;\n    installed: boolean;\n    source?: string;\n    optional: boolean;\n    removable: boolean;\n    update?: \'registry\' | \'git\';\n    readOnlyReason?: ReadOnlyReason;\n    error?: ManagementError;\n    rows: BundleRowInfo[];\n    overrides: string[];\n}',
+  },
+  {
+    name: 'BundlePlugin',
+    declaration: 'export interface BundlePlugin {\n    readonly name: string;\n    readonly bundleDir: string;\n}',
   },
   {
     name: 'BundleRowInfo',
@@ -12163,6 +12225,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface HostConnectionRpc {\n    handle(channel: string, handler: ConnectionRpcHandler): () => Promise<void>;\n    intercept(channel: \'/api\', matches: ConnectionRpcEndpointMatcher, handler: ConnectionRpcHandler): () => Promise<void>;\n}',
   },
   {
+    name: 'HostDistributionPolicy',
+    declaration: 'export interface HostDistributionPolicy {\n    readonly distributionChannel: string;\n    readonly trustedReleaseChannels: readonly string[];\n}',
+  },
+  {
     name: 'HostResolver',
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
@@ -12905,6 +12971,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LegalSearchOptions',
     declaration: 'export type LegalSearchOptions = {\n    limit?: number;\n    level?: LegalLevel;\n    asOf?: string;\n    includeUnverified?: boolean;\n};',
+  },
+  {
+    name: 'LinkedRoot',
+    declaration: 'export interface LinkedRoot {\n    readonly name: string;\n    readonly realPath: string;\n}',
   },
   {
     name: 'ListBundlesOptions',
@@ -13767,8 +13837,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface OwnerShareView {\n    readonly shareId: string;\n    readonly sessionId: string;\n    readonly sessionIds: readonly string[];\n    readonly sessionTitle: string;\n    readonly link: string;\n    readonly createdAt: string;\n    readonly expiresAt?: string;\n    readonly allowsFork: boolean;\n    readonly sessionMode: \'view\' | \'write\';\n    readonly viewerPluginAccess?: ViewerPluginAccess;\n    readonly viewerPlugins: readonly ViewerPluginPolicy[];\n    readonly online: boolean;\n    readonly reconnectStopped?: boolean;\n    readonly access?: ShareAccess;\n}',
   },
   {
+    name: 'PackageDigestSource',
+    declaration: 'export type PackageDigestSource = \'lockfile-integrity\' | \'package-manifest\' | \'unavailable\';',
+  },
+  {
+    name: 'PackageOriginChange',
+    declaration: 'export interface PackageOriginChange {\n    readonly previousGeneration: number;\n    readonly generation: number;\n    readonly added: readonly string[];\n    readonly updated: readonly string[];\n    readonly removed: readonly string[];\n}',
+  },
+  {
+    name: 'PackageOriginRecord',
+    declaration: 'export interface PackageOriginRecord {\n    readonly packageId: string;\n    readonly version: string | undefined;\n    readonly installRoot: string;\n    readonly originType: PackageOriginType;\n    readonly distributionChannel: string;\n    readonly trustClass: PluginTrustClass;\n    readonly installDigest: string;\n    readonly digestSource: PackageDigestSource;\n    readonly releaseEvidenceRef?: string;\n    readonly releaseEvidencePackageIntegrity?: string;\n    readonly releaseEvidenceChannel?: string;\n    readonly generation: number;\n}',
+  },
+  {
+    name: 'PackageOriginSnapshot',
+    declaration: 'export interface PackageOriginSnapshot {\n    readonly generation: number;\n    readonly policy: HostDistributionPolicy;\n    readonly tainted: boolean;\n    readonly reviewPolicyReady: boolean;\n    readonly evidenceCoveredPackages: readonly string[];\n    readonly missingReleaseEvidencePackages: readonly string[];\n    readonly records: readonly PackageOriginRecord[];\n}',
+  },
+  {
+    name: 'PackageOriginType',
+    declaration: 'export type PackageOriginType = \'official-release\' | \'local-build\' | \'third-party\';',
+  },
+  {
     name: 'PackageResult',
     declaration: 'export interface PackageResult {\n    exitCode: number;\n    output: string;\n    truncated: boolean;\n    logPath: string;\n    kind?: PluginInstallFailureKind;\n    timedOut?: boolean;\n    incompatible?: IncompatiblePlugin[];\n    unmet?: \'unexpected-package\' | \'not-bundle\';\n}',
+  },
+  {
+    name: 'PackageReviewEligibility',
+    declaration: 'export interface PackageReviewEligibility {\n    readonly eligible: boolean;\n    readonly reason?: PackageReviewIneligibleReason;\n    readonly record?: PackageOriginRecord;\n}',
+  },
+  {
+    name: 'PackageReviewIneligibleReason',
+    declaration: 'export type PackageReviewIneligibleReason = \'no-record\' | \'no-policy\' | \'untrusted-channel\' | \'untrusted-record\' | \'tainted\' | \'no-release-evidence\';',
   },
   {
     name: 'PairingDecision',
@@ -14189,6 +14287,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PluginSpecInspection',
     declaration: 'export type PluginSpecInspection = {\n    readonly status: \'accepted\';\n    readonly kind: InstallSpecKind;\n    readonly name?: string;\n    readonly version?: string;\n    readonly description?: string;\n    readonly bundle: boolean | null;\n    readonly registry: Registry;\n    readonly host?: string;\n} | {\n    readonly status: \'refused\';\n    readonly problem: PluginInspectProblem;\n    readonly reason: string;\n    readonly registries?: Registry[];\n};',
+  },
+  {
+    name: 'PluginTrustClass',
+    declaration: 'export type PluginTrustClass = \'trusted-release\' | \'untrusted-release\' | \'local\' | \'third-party\' | \'unknown\';',
   },
   {
     name: 'PluginUpdateProgress',
@@ -15001,6 +15103,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RunnerFailureRule',
     declaration: 'export interface RunnerFailureRule {\n    allowedExitCodes?: readonly number[];\n    fatalSignatures: readonly string[];\n    informationalLines?: readonly string[];\n}',
+  },
+  {
+    name: 'RuntimeResolution',
+    declaration: 'export interface RuntimeResolution {\n    readonly profilesDir: string;\n    readonly profileDir: string | undefined;\n    readonly localPackageNames: readonly string[];\n    readonly entries: readonly RuntimeResolutionEntry[];\n    readonly bundlePlugins?: readonly BundlePlugin[];\n    readonly linkedRoots: readonly LinkedRoot[];\n}',
+  },
+  {
+    name: 'RuntimeResolutionEntry',
+    declaration: 'export interface RuntimeResolutionEntry {\n    readonly name: string;\n    readonly packageDir: string;\n    readonly version: string | undefined;\n    readonly declarer: string;\n    readonly scope: \'installation\' | \'profile\';\n}',
   },
   {
     name: 'SampleRequest',

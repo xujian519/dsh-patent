@@ -19,6 +19,15 @@ declare module '@deepseek-ai/cordis' {
     /** Deterministic package lookup for configured plugin specifiers. */
     pluginPackages: PluginPackages
   }
+
+  interface Events {
+    /**
+     * The published runtime resolution was replaced by a new generation.
+     * @mode emit
+     * @param resolution - The successor generation now published to this process.
+     */
+    'plugin-packages/replaced'(resolution: RuntimeResolution): void
+  }
 }
 
 /** The package that owns a resolved module. */
@@ -64,6 +73,7 @@ export class PluginPackages extends Service {
   /** Profile-installed package names of the current resolution generation. */
   private profilePackages: ReadonlySet<string>
   private current: RuntimeResolution | undefined
+  private refreshQueue: Promise<void> = Promise.resolve()
 
   constructor(ctx: Context, config: PluginPackagesConfig = {}) {
     super(ctx, 'pluginPackages')
@@ -99,6 +109,7 @@ export class PluginPackages extends Service {
     this.profilePackages = new Set(successor.localPackageNames)
     this.disposeWorkerResolution?.()
     this.disposeWorkerResolution = registerWorkerResolution(successor)
+    this.ctx.emit('plugin-packages/replaced', successor)
   }
 
   /**
@@ -119,10 +130,15 @@ export class PluginPackages extends Service {
    * reading the latest files fails, or the successor is rejected. A computed resolution without a profile can refresh.
    */
   async refresh(): Promise<void> {
-    if (!(this.current instanceof ProfileRuntimeResolution)) {
-      throw new Error('plugin-packages: the installed runtime resolution cannot be recomputed')
+    const run = async (): Promise<void> => {
+      if (!(this.current instanceof ProfileRuntimeResolution)) {
+        throw new Error('plugin-packages: the installed runtime resolution cannot be recomputed')
+      }
+      this.replace(await this.current.computeLatestResolution())
     }
-    this.replace(await this.current.computeLatestResolution())
+    const next = this.refreshQueue.then(run, run)
+    this.refreshQueue = next.then(() => undefined, () => undefined)
+    await next
   }
 
   /**

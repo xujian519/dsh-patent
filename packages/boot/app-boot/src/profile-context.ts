@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { composeEntries, loadProfileDirectory, PROFILE_PATCH_FILENAME, type Profile } from './profile.ts'
 import { loadOptionalPatches, loadOverlayPatches } from './index.ts'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
+import type { HostDistributionPolicy } from './package-origin.ts'
 
 /** Application-owned package manager executable; environment applies only to package operations. */
 export interface ProfilePnpmInvocation {
@@ -31,6 +32,8 @@ export interface ProfileContext {
   readonly telemetryDisabledEnv: string | undefined
   /** Explicit DSH_TELEMETRY_MODE at launch, before Session defaults apply. */
   readonly telemetryModeEnv?: string | undefined
+  /** Host distribution policy supplied by the operator or an application-owned profile. */
+  readonly distributionPolicy?: HostDistributionPolicy | undefined
 }
 
 declare module '@deepseek-ai/cordis' {

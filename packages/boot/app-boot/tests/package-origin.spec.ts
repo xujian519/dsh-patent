@@ -1,14 +1,16 @@
 /** Host package origin records, trust policy, and generation tracking. */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PluginPackages } from '../src/profile-resolution/service.ts'
 import {
   PackageOrigins,
+  isSourceInstallation,
+  readPackageOrigins,
   resolveDistributionPolicy,
   validateDistributionPolicy,
   type HostDistributionPolicy,
@@ -119,6 +121,135 @@ describe('distribution policy', () => {
     })).toThrow('requires DSH_DISTRIBUTION_CHANNEL')
     expect(() => validateDistributionPolicy({ distributionChannel: 'bad channel', trustedReleaseChannels: [] }))
       .toThrow('without whitespace')
+  })
+
+  it('rejects malformed policy fields and inconsistent environment channel pairs', () => {
+    expect(() => validateDistributionPolicy(null)).toThrow('must be an object')
+    expect(() => validateDistributionPolicy({ distributionChannel: 42, trustedReleaseChannels: [] }))
+      .toThrow('must be a string')
+    expect(() => validateDistributionPolicy({ distributionChannel: 'official', trustedReleaseChannels: 'official' }))
+      .toThrow('must be an array')
+    expect(resolveDistributionPolicy({
+      environment: createLaunchEnvironmentSnapshot([{ source: 'process', values: { DSH_DISTRIBUTION_CHANNEL: 'official' } }]),
+    })).toEqual({ distributionChannel: 'official', trustedReleaseChannels: [] })
+    expect(() => resolveDistributionPolicy({
+      environment: createLaunchEnvironmentSnapshot([{
+        source: 'process', values: { DSH_DISTRIBUTION_CHANNEL: 'official', DSH_TRUSTED_RELEASE_CHANNELS: ' , ' },
+      }]),
+    })).toThrow('must name at least one channel')
+  })
+
+  it('recognizes source installations only from a readable dsh manifest with workspace dependencies', () => {
+    const root = tempRoot('anchors')
+    expect(isSourceInstallation(undefined)).toBe(false)
+    expect(isSourceInstallation(join(root, 'missing', 'package.json'))).toBe(false)
+    const malformed = join(root, 'malformed.json')
+    file(malformed, '{')
+    expect(isSourceInstallation(malformed)).toBe(false)
+    const invalidManifests: unknown[] = [
+      [],
+      { name: 'other', dependencies: { plugin: 'workspace:*' } },
+      { name: '@deepseek-ai/dsh', dependencies: [] },
+    ]
+    for (const [index, manifest] of invalidManifests.entries()) {
+      const path = join(root, `invalid-${index}.json`)
+      file(path, JSON.stringify(manifest))
+      expect(isSourceInstallation(path)).toBe(false)
+    }
+  })
+})
+
+describe('package origin input readers', () => {
+  it('ignores malformed lockfile facts and falls back to manifest digests', () => {
+    const root = tempRoot('malformed-lock')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    file(join(profileDir, 'package.json'), JSON.stringify({ name: 'test-profile', private: true, dependencies: { 'plugin-a': '1.0.0' } }))
+    const packageDir = writeDependency(join(root, 'plugin-a'), { name: 'plugin-a', version: '1.0.0' })
+    const value = resolution(root, [{
+      name: 'plugin-a', packageDir, version: '1.0.0', declarer: join(packageDir, 'package.json'), scope: 'profile',
+    }], profileDir)
+    const read = () => readPackageOrigins({ resolution: value, profileDir, installAnchor: anchor, policy: OFFICIAL, generation: 1 })
+    const expectManifestFallback = () => {
+      const records = read()
+      expect(records).toHaveLength(1)
+      expect(records[0]).toMatchObject({ packageId: 'plugin-a', digestSource: 'package-manifest' })
+      expect(records[0]?.installDigest).toMatch(/^sha256-/u)
+    }
+    const lock = join(profileDir, 'pnpm-lock.yaml')
+    for (const text of [
+      'importers: [',
+      '[]',
+      '{importers: []}',
+      '{importers: {".": {dependencies: {}}}, packages: []}',
+      '{importers: {}, packages: {}}',
+      '{importers: {".": {}}, packages: {}}',
+    ]) {
+      file(lock, text)
+      expectManifestFallback()
+    }
+    file(lock, [
+      "lockfileVersion: '9.0'",
+      'importers:',
+      '  .:',
+      '    dependencies:',
+      '      ignored: bare-string',
+      '      plugin-a:',
+      '        specifier: 123',
+      '        version: 1.0.0',
+      '      plugin-b:',
+      '        specifier: 1.0.0',
+      '        version: 123',
+      '      plugin-c:',
+      '        specifier: 1.0.0',
+      '        version: 2.0.0',
+      '      plugin-d:',
+      '        specifier: 1.0.0',
+      '        version: 3.0.0',
+      '      plugin-e:',
+      '        specifier: 1.0.0',
+      '        version: 4.0.0',
+      'packages:',
+      '  plugin-c@2.0.0:',
+      '    resolution: {}',
+      '  plugin-d@3.0.0:',
+      '    resolution: { integrity: 42 }',
+      '  plugin-e@4.0.0:',
+      '    resolution: { integrity: md5-invalid }',
+      '',
+    ].join('\n'))
+    expectManifestFallback()
+  })
+
+  it('records profile-local packages without valid manifests and tolerates a non-object profile manifest', () => {
+    const root = tempRoot('profile-local')
+    const profileDir = join(root, 'profiles', 'test')
+    file(join(profileDir, 'package.json'), '[]')
+    const localDir = join(profileDir, 'node_modules', 'local-bundle')
+    mkdirSync(localDir, { recursive: true })
+    file(join(localDir, 'package.json'), JSON.stringify({ name: 'local-bundle', version: 42 }))
+    const value: RuntimeResolution = {
+      profilesDir: join(root, 'profiles'), profileDir, linkedRoots: [], entries: [],
+      localPackageNames: ['local-bundle', 'missing-bundle'],
+    }
+    const records = readPackageOrigins({
+      resolution: value, profileDir, installAnchor: packagedInstallAnchor(root), policy: OFFICIAL, generation: 1,
+    })
+    expect(records.map(record => ({
+      packageId: record.packageId, version: record.version, originType: record.originType,
+      digestSource: record.digestSource,
+    }))).toEqual([
+      {
+        packageId: 'local-bundle', version: undefined, originType: 'third-party',
+        digestSource: 'package-manifest',
+      },
+      {
+        packageId: 'missing-bundle', version: undefined, originType: 'third-party',
+        digestSource: 'unavailable',
+      },
+    ])
+    expect(records[0]?.installDigest).toMatch(/^sha256-/u)
+    expect(records[1]?.installDigest).toBe('unavailable')
   })
 })
 
@@ -547,5 +678,214 @@ describe('PackageOrigins generations and persistence', () => {
     expect(ctx.pluginPackages.resolution?.entries.some(entry => entry.name === 'extra')).toBe(true)
     expect(ctx.packageOrigins.currentGeneration).toBe(before + 1)
     expect(ctx.packageOrigins.recordOf('extra')).toMatchObject({ originType: 'third-party', generation: before + 1 })
+  })
+
+  it('mounts without a resolved package table and ignores reloads until one exists', async () => {
+    const root = tempRoot('unresolved')
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(PluginPackages)
+    await ctx.plugin(PackageOrigins)
+    expect(ctx.packageOrigins.currentGeneration).toBe(0)
+    expect(ctx.packageOrigins.snapshot()).toMatchObject({
+      generation: 0, records: [], tainted: false, reviewPolicyReady: false,
+      policy: { distributionChannel: 'unknown', trustedReleaseChannels: [] },
+    })
+    expect(ctx.packageOrigins.historyOf('missing-package')).toEqual([])
+    ctx.emit('app-boot/config-reload')
+    expect(ctx.packageOrigins.currentGeneration).toBe(0)
+
+    const source = new Context()
+    contexts.push(source)
+    await source.plugin(PluginPackages)
+    await source.plugin(PackageOrigins, { installAnchor: sourceInstallAnchor(root), stateFile: false })
+    expect(source.packageOrigins.snapshot().policy).toEqual({ distributionChannel: 'local', trustedReleaseChannels: [] })
+  })
+
+  it('uses an explicit state file and restores generation and history without a resolution', async () => {
+    const root = tempRoot('explicit-state')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    const stateFile = join(root, 'state', 'package-origins.json')
+    const entry = installationEntry(root)
+    const value = resolution(root, [entry], profileDir)
+    const first = await mount(value, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    expect(first.origins.currentGeneration).toBe(1)
+    expect(existsSync(stateFile)).toBe(true)
+    writeDependency(entry.packageDir, { name: entry.name, version: entry.version, description: 'changed' })
+    first.ctx.emit('app-boot/config-reload')
+    expect(first.origins.currentGeneration).toBe(2)
+    expect(first.origins.historyOf(entry.name)).toHaveLength(1)
+    await first.ctx.fiber.dispose()
+
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(PluginPackages)
+    await ctx.plugin(PackageOrigins, { profileDir, stateFile })
+    expect(ctx.packageOrigins.currentGeneration).toBe(2)
+    expect(ctx.packageOrigins.snapshot().records).toEqual([])
+    expect(ctx.packageOrigins.historyOf(entry.name)).toHaveLength(1)
+  })
+
+  it('retains at most five earlier records per package across repeated changes', async () => {
+    const root = tempRoot('history-limit')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    const packageDir = writeDependency(join(root, 'plugin-a'), { name: 'plugin-a', version: '1.0.0', description: 'v0' })
+    file(join(profileDir, 'package.json'), JSON.stringify({ name: 'test-profile', private: true, dependencies: { 'plugin-a': '1.0.0' } }))
+    const value = resolution(root, [{
+      name: 'plugin-a', packageDir, version: '1.0.0', declarer: join(packageDir, 'package.json'), scope: 'profile',
+    }], profileDir)
+    const { ctx, origins } = await mount(value, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile: false })
+    expect(origins.currentGeneration).toBe(1)
+    for (let index = 1; index <= 6; index += 1) {
+      writeDependency(packageDir, { name: 'plugin-a', version: '1.0.0', description: `v${index}` })
+      ctx.emit('app-boot/config-reload')
+    }
+    expect(origins.currentGeneration).toBe(7)
+    expect(origins.historyOf('plugin-a').map(record => record.generation)).toEqual([2, 3, 4, 5, 6])
+  })
+
+  it('rejects malformed persisted states and accepts every documented trust and digest classification', async () => {
+    const root = tempRoot('state-validation')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    const entry = installationEntry(root)
+    const value = resolution(root, [entry], profileDir)
+    const stateFile = join(root, 'state', 'package-origins.json')
+    const baseRecord = {
+      packageId: 'persisted-record', version: '1.0.0', installRoot: join(root, 'persisted'),
+      originType: 'official-release', distributionChannel: 'official', trustClass: 'trusted-release',
+      installDigest: 'sha256-AAAA', digestSource: 'package-manifest', generation: 1,
+    }
+    const validRecords = [
+      { ...baseRecord, packageId: 'persisted-trusted', trustClass: 'trusted-release', digestSource: 'lockfile-integrity' },
+      { ...baseRecord, packageId: 'persisted-untrusted', distributionChannel: 'self-deployed', trustClass: 'untrusted-release' },
+      {
+        ...baseRecord, packageId: 'persisted-local', originType: 'local-build', distributionChannel: 'local',
+        trustClass: 'local', digestSource: 'package-manifest',
+      },
+      {
+        ...baseRecord, packageId: 'persisted-third', originType: 'third-party', distributionChannel: 'third-party',
+        trustClass: 'third-party', digestSource: 'unavailable', generation: 1,
+      },
+      {
+        ...baseRecord, packageId: 'persisted-unknown', trustClass: 'unknown', digestSource: 'unavailable',
+        version: undefined,
+      },
+    ]
+    const validState = { schemaVersion: 1, generation: 1, policy: OFFICIAL, records: validRecords, history: [] }
+    file(stateFile, JSON.stringify(validState))
+    const accepted = await mount(value, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    expect(accepted.origins.currentGeneration).toBe(2)
+    for (const record of validRecords) expect(accepted.origins.historyOf(record.packageId)).toHaveLength(1)
+    await accepted.ctx.fiber.dispose()
+
+    const emptyState = { schemaVersion: 1, generation: 1, policy: OFFICIAL, records: [], history: [] }
+    const invalidRecords: unknown[] = [
+      { ...baseRecord, packageId: 42 },
+      { ...baseRecord, version: 42 },
+      { ...baseRecord, installRoot: 42 },
+      { ...baseRecord, originType: 'unknown-origin' },
+      { ...baseRecord, distributionChannel: 42 },
+      { ...baseRecord, trustClass: 'root' },
+      { ...baseRecord, installDigest: 42 },
+      { ...baseRecord, digestSource: 'other' },
+      { ...baseRecord, generation: -1 },
+      { ...baseRecord, generation: 1.5 },
+      { ...baseRecord, generation: '1' },
+      null,
+    ]
+    const invalidStates = [
+      '{',
+      '[]',
+      JSON.stringify({ ...emptyState, schemaVersion: 2 }),
+      ...['1', 1.5, -1].map(generation => JSON.stringify({ ...emptyState, generation })),
+      JSON.stringify({ ...emptyState, records: {} }),
+      ...invalidRecords.map(record => JSON.stringify({ ...emptyState, records: [record] })),
+      JSON.stringify({ ...emptyState, history: {} }),
+      JSON.stringify({ ...emptyState, history: [null] }),
+      JSON.stringify({ ...emptyState, policy: { distributionChannel: 42, trustedReleaseChannels: [] } }),
+    ]
+    for (const text of invalidStates) {
+      file(stateFile, text)
+      const invalid = await mount(value, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+      expect(invalid.origins.currentGeneration).toBe(1)
+      expect(invalid.origins.historyOf('persisted-trusted')).toEqual([])
+      await invalid.ctx.fiber.dispose()
+    }
+  })
+
+  it('warns and removes the temporary state file when persistence fails', async () => {
+    const root = tempRoot('persist-failure')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    const entry = installationEntry(root)
+    const value = resolution(root, [entry], profileDir)
+    const stateFile = join(root, 'state-parent', 'package-origins.json')
+    mkdirSync(stateFile, { recursive: true })
+    file(join(stateFile, 'occupied'), 'keep')
+    const ctx = new Context()
+    contexts.push(ctx)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    await ctx.plugin(PluginPackages, { resolution: value })
+    await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    expect(ctx.packageOrigins.currentGeneration).toBe(1)
+    expect(warn).toHaveBeenCalledWith('package-origins: could not persist %s: %s', stateFile, expect.any(String))
+    expect(readdirSync(dirname(stateFile))).toEqual(['package-origins.json'])
+    expect(readFileSync(join(stateFile, 'occupied'), 'utf8')).toBe('keep')
+  })
+
+  it('preserves the original persistence failure when temporary cleanup also fails', async () => {
+    const root = tempRoot('cleanup-failure')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    const entry = installationEntry(root)
+    const value = resolution(root, [entry], profileDir)
+    const stateFile = join(root, 'state-parent', 'package-origins.json')
+    const fixedNow = 123456789
+    const tempPath = `${stateFile}.${process.pid}.${fixedNow}.tmp`
+    mkdirSync(tempPath, { recursive: true })
+    file(join(tempPath, 'occupied'), 'keep')
+    const ctx = new Context()
+    contexts.push(ctx)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const now = vi.spyOn(Date, 'now').mockReturnValue(fixedNow)
+    try {
+      await ctx.plugin(PluginPackages, { resolution: value })
+      await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    } finally {
+      now.mockRestore()
+    }
+    expect(ctx.packageOrigins.currentGeneration).toBe(1)
+    expect(warn).toHaveBeenCalledWith('package-origins: could not persist %s: %s', stateFile, expect.any(String))
+    expect(existsSync(tempPath)).toBe(true)
+    expect(readFileSync(join(tempPath, 'occupied'), 'utf8')).toBe('keep')
+    expect(existsSync(stateFile)).toBe(false)
+  })
+
+  it('logs non-Error persistence failures by text', async () => {
+    const root = tempRoot('non-error-failure')
+    const anchor = packagedInstallAnchor(root)
+    const profileDir = join(root, 'profiles', 'test')
+    const entry = installationEntry(root)
+    const value = resolution(root, [entry], profileDir)
+    const stateFile = join(root, 'state', 'package-origins.json')
+    const ctx = new Context()
+    contexts.push(ctx)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    await ctx.plugin(PluginPackages, { resolution: value })
+    await ctx.plugin(PackageOrigins, { policy: OFFICIAL, installAnchor: anchor, profileDir, stateFile })
+    warn.mockClear()
+    writeDependency(entry.packageDir, { name: entry.name, version: entry.version, description: 'changed' })
+    const clockFailure = 'clock unavailable'
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => { throw clockFailure })
+    try {
+      ctx.emit('app-boot/config-reload')
+    } finally {
+      now.mockRestore()
+    }
+    expect(ctx.packageOrigins.currentGeneration).toBe(2)
+    expect(warn).toHaveBeenCalledWith('package-origins: could not persist %s: %s', stateFile, 'clock unavailable')
   })
 })

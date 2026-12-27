@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-video-mode/types
  */
 
-import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Media capabilities a provider may serve. */
 export type MediaKind = 'image' | 'video' | 'speech'

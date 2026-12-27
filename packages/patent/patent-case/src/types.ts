@@ -3,6 +3,8 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 import type { PatentCaseProtocolErrorCode } from './error.ts'
 
+export type { PatentCaseProtocolErrorCode } from './error.ts'
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertResourceMap {
     /** One patent matter; Remote calls name the matter they read or stage. */
@@ -430,6 +432,38 @@ export interface CandidateProjection {
   readonly availability: 'ready' | 'stale' | 'waiting' | 'blocked' | 'invalid' | 'unsupported'
   readonly acceptance: 'undecided' | 'accepted' | 'rejected' | 'conflict'
   readonly issues: readonly ProjectionIssue[]
+}
+
+/** One resource entry returned by the derived SQLite catalog. */
+export interface CaseIndexResource {
+  readonly resourceId: ResourceId
+  readonly domainType: string
+  readonly scope: 'shared' | 'project'
+  readonly projectId: ProjectId | null
+  readonly requiresResolution: boolean
+  readonly heads: readonly ResourceHead[]
+}
+
+/** Rebuildable, query-oriented projection cached in `catalog.sqlite`. */
+export interface CaseIndexSnapshot {
+  readonly workspaceRoot: string
+  readonly matterId: MatterId
+  readonly sourceDigest: Digest
+  readonly refreshedAt: string
+  readonly capabilities: readonly string[]
+  readonly counts: {
+    readonly records: number
+    readonly contents: number
+    readonly commits: number
+    readonly resources: number
+    readonly candidates: number
+    readonly decisions: number
+  }
+  readonly resources: readonly CaseIndexResource[]
+  readonly commits: readonly Pick<CommitProjection, 'recordId' | 'status'>[]
+  readonly candidates: readonly Pick<CandidateProjection,
+    'recordId' | 'candidateId' | 'operationId' | 'availability' | 'acceptance'>[]
+  readonly contents: readonly ContentProjection[]
 }
 
 /** One restriction record and its role in the deterministic policy graph. */

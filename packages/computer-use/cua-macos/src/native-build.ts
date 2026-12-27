@@ -56,5 +56,5 @@ export async function resolveNativeExecutable(spec: NativeHelperSpec): Promise<s
       firstMissing ??= error as NodeJS.ErrnoException
     }
   }
-  throw firstMissing ?? new Error(`Computer use helper application is missing from ${directory}`)
+  throw firstMissing ?? /* plain-error: Preserves the missing-application filesystem error from either packaged helper variant. */ new Error(`Computer use helper application is missing from ${directory}`)
 }

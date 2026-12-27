@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionLiveEventEntry, SessionTransientEventEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { LlmAttemptId } from '@deepseek-ai/dsh-llm'
+import { LlmAttemptId } from '@deepseek-ai/dsh-llm/src/brand.ts'
 import { endsAfterTurn, hasDeliverRegistration, hasDocumentProduced } from '../src/client/auto-switch.ts'
 
 function at(seq: number, type: string, data: unknown, surfaceOp?: 'append' | 'replace'): SessionLiveEventEntry {

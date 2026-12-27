@@ -1,7 +1,6 @@
 /** Host and Studio parity for project grammar, store vocabulary, task states, and committed spend. */
 import { describe, expect, it } from 'vitest'
-import { committedBudgetCny, projectSchema } from '@deepseek-ai/dsh-video-mode/src/project.ts'
-import { BUDGET_LEDGER_FILE, TASK_JOURNAL_FILE } from '@deepseek-ai/dsh-video-mode/src/store.ts'
+import { BUDGET_LEDGER_FILE, TASK_JOURNAL_FILE, committedBudgetCny, projectSchema } from '@deepseek-ai/dsh-video-mode/src/grammar.ts'
 import type { MediaTaskStatus, VideoProject, VideoShot } from '@deepseek-ai/dsh-video-mode/src/types.ts'
 import {
   LEDGER_FILE,

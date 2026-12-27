@@ -13,6 +13,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { FsError, type FsTarget, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { withKeyLock } from './lock.ts'
 import { lockToInterface } from './schema-lock.ts'
+import { BUDGET_LEDGER_FILE, TASK_JOURNAL_FILE } from './grammar.ts'
+
+export { BUDGET_LEDGER_FILE, TASK_JOURNAL_FILE } from './grammar.ts'
 import {
   MediaFailure,
   type MediaLedgerEntry,
@@ -20,16 +23,6 @@ import {
   type MediaTaskRecord,
   type MediaTaskRequest,
 } from './types.ts'
-
-/** Journal file name inside a production directory. */
-export const TASK_JOURNAL_FILE = 'tasks.json'
-
-/**
- * Legacy budget file name beside a production directory.
- * The host ledger does not live here. When the host file is absent, this
- * file is imported once and then ignored.
- */
-export const BUDGET_LEDGER_FILE = 'budget.json'
 
 /** Diagnostic name for the host ledger document. */
 const HOST_LEDGER_FILE = 'budget-ledger.json'

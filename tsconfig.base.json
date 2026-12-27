@@ -611,6 +611,7 @@
       "@deepseek-ai/dsh-patent-tools/figure/checks": ["./packages/patent/patent-tools/src/figure/checks.ts"],
       "@deepseek-ai/dsh-patent-case/host": ["./packages/patent/patent-case/src/host.ts"],
       "@deepseek-ai/dsh-patent-case/protocol": ["./packages/patent/patent-case/src/protocol.ts"],
+      "@deepseek-ai/dsh-patent-case/types": ["./packages/patent/patent-case/src/types.ts"],
       "@deepseek-ai/dsh-patent-workflow/artifacts": ["./packages/patent/patent-workflow/src/artifacts/index.ts"],
       "@deepseek-ai/dsh-system-prompt/prompt-cache": ["./packages/core/system-prompt/src/prompt-cache.ts"],
       "@deepseek-ai/dsh-cua-animations/client": ["./packages/computer-use/cua-animations/src/client/index.ts"],

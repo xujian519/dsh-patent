@@ -14,7 +14,7 @@ import type {
   ProjectId,
   ResourceId,
   RevisionId,
-} from '@deepseek-ai/dsh-patent-case'
+} from '@deepseek-ai/dsh-patent-case/types'
 
 /** Stable writing-domain Remote failure codes. */
 export type WritingErrorCode =

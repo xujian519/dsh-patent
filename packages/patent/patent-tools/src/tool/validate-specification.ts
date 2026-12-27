@@ -22,7 +22,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { draftTextsChars, draftTextsDigest, locateMatch } from '@deepseek-ai/dsh-patent-core'
-import { evaluatedTexts, EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'
+import { evaluatedStructured, evaluatedTexts, EVALUATED_TEXT_SCHEMA, renderEvaluatedTexts } from '../internal/evaluated-input.ts'
 import { FIGURE_ANALYSIS_INPUT_SCHEMA } from './internal/figure-schemas.ts'
 import { requireNonBlankText } from './internal/tool-input.ts'
 import { checkClaimMarkReferences } from '../figure/claim-figure-coverage.ts'
@@ -61,7 +61,7 @@ import { checkSpecProhibitions, checkTitle } from './spec-prohibitions.ts'
 import { checkSoftwareClaimSubjectMatter, checkSoftwareDisclosure, looksLikeComputerProgram } from './spec-software.ts'
 import { checkSpecStyle } from './spec-style.ts'
 import { checkStructure, requiredSections } from './spec-structure.ts'
-import { isFormalBlockingViolation } from './spec-blocking.ts'
+import { FORMAL_BLOCKING_RULES, isFormalBlockingViolation } from './spec-blocking.ts'
 import {
   CHEM_CHARACTERIZATION_TERMS,
   checkChemicalCharacterization,
@@ -165,6 +165,18 @@ export function validateSpecification(input: ValidateSpecificationInput): Valida
         claim_breadth_report: input.claim_breadth_report,
       }),
       { field: 'draft', chars: draftTextsChars(draftTexts), digest: draftDigest },
+      ...evaluatedStructured({
+        figure_analysis: input.figure_analysis,
+        numeral_table: input.numeral_table,
+        claim_units: input.claim_units,
+        coverage_entries: input.coverage_entries,
+        tech_domain: input.tech_domain,
+        patent_type: input.patent_type,
+        has_drawings: input.has_drawings,
+        drawing_count: input.drawing_count,
+        abstract_figure_number: input.abstract_figure_number,
+        formal_blocking_rules: FORMAL_BLOCKING_RULES,
+      }),
     ],
   }
 }

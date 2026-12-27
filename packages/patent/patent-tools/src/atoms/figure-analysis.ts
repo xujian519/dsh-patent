@@ -87,7 +87,20 @@ function parseAnalysis(raw: unknown): { entries: FigureAnalysisResult[] } | { er
     /* v8 ignore next -- the validator only throws PdirPayloadSchemaError */
     return { error: error instanceof Error ? error.message : String(error) }
   }
-  return { entries: value as FigureAnalysisResult[] }
+  const entries = value as FigureAnalysisResult[]
+  const normalized: FigureAnalysisResult[] = []
+  for (const [entryIndex, entry] of entries.entries()) {
+    const components: FigureAnalysisResult['components'] = []
+    for (const [componentIndex, component] of (entry.components ?? []).entries()) {
+      const refNumber = component.refNumber.trim()
+      if (refNumber.length === 0) {
+        return { error: `figure_analysis[${String(entryIndex)}].components[${String(componentIndex)}].refNumber 不能为空白` }
+      }
+      components.push({ ...component, refNumber })
+    }
+    normalized.push({ ...entry, components })
+  }
+  return { entries: normalized }
 }
 
 /** figure-analysis 执行器：读取 sub_agent 输出并写入 `figure_analysis`。 */

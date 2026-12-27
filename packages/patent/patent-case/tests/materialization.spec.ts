@@ -11,7 +11,9 @@ import {
 import {
   LocalMaterializationStore,
   validateCaptureCaseExternalChangeRequest,
+  type MaterializationBinding,
 } from '../src/materialization.ts'
+import { observeFileIdentity, reconcileMaterializationBindings } from '../src/materialization-coordination.ts'
 import { resolveWorkspaceRoot } from '../src/workspace-identity.ts'
 
 const encoder = new TextEncoder()
@@ -895,6 +897,66 @@ describe('readable-file materialization', () => {
     expect(second.continued[0]?.to.relativePath).toBe(finalPath)
     expect(second.view.heads[0]).toMatchObject({ state: 'materialized', relativePath: finalPath })
     expect(await readdir(packageRoot)).toEqual(expect.arrayContaining(['bootstrap', 'records', 'commits', 'objects']))
+  })
+
+  it('does not reuse a cached scan digest when publishing a continuation after an in-place rewrite', async () => {
+    const { workspace } = await rootsForTest()
+    const originalPath = 'old.md'
+    const movedPath = 'new.md'
+    const bytes = encoder.encode('claims-v1')
+    await writeFile(join(workspace, movedPath), bytes)
+    const snapshotDigest = contentDigest(bytes)
+    const fileIdentity = await observeFileIdentity(join(workspace, movedPath))
+    const baseBinding = {
+      schemaVersion: 1 as const,
+      matterId,
+      resourceId,
+      revisionId,
+      mediaType: 'text/markdown',
+      byteLength: bytes.byteLength,
+      workspaceRoot: resolveWorkspaceRoot(workspace),
+      operationId: operation().operationId,
+      materializedAt: '2026-12-20T00:00:00.000Z',
+      fileIdentity,
+    }
+    const other: MaterializationBinding = {
+      ...baseBinding,
+      relativePath: 'other.md',
+      snapshotDigest: contentDigest(encoder.encode('claims-0')),
+      fileIdentity: { device: '999', inode: '999', birthtimeNs: '999' },
+    }
+    const binding: MaterializationBinding = {
+      ...baseBinding,
+      relativePath: originalPath,
+      snapshotDigest,
+    }
+    const published: MaterializationBinding[] = []
+    const result = await reconcileMaterializationBindings({
+      workspaceRoot: workspace,
+      bindings: [other, binding],
+      states: [
+        { binding: other, state: 'missing' },
+        { binding, state: 'missing' },
+      ],
+      readChange: async (candidate) => {
+        if (candidate.relativePath === movedPath) {
+          await writeFile(join(workspace, movedPath), encoder.encode('claims-v2'))
+        }
+        return { state: 'unchanged' }
+      },
+      publishBinding: async (candidate) => {
+        published.push(candidate)
+        return true
+      },
+    })
+    expect(result.continued).toEqual([])
+    expect(result.deleted).toEqual([other])
+    expect(result.pending).toEqual([{
+      binding,
+      reason: 'content-mismatch',
+      candidateRelativePaths: [movedPath],
+    }])
+    expect(published).toEqual([])
   })
 
   it('keeps a copy unassociated and reports a missing original with an identical copy as pending', async () => {

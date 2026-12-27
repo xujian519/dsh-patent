@@ -10,10 +10,10 @@
   disabled: true
 
 - insert:
-# The eight service providers and their consumers share one entry-local
-    # realm, exactly as `preset-patent` groups them. Keeping the probe inside
-    # the group is what makes `ctx.get('patentData')` resolve this mount's
-    # instance instead of nothing.
+# The service providers and their consumers share one entry-local realm,
+    # exactly as `preset-patent` groups them. Keeping the probe inside the
+    # group is what makes `ctx.get('patentData')` resolve this mount's instance
+    # instead of nothing.
     - id: patent
       name: cordis:group
       group: true
@@ -26,6 +26,9 @@
         patentCasePolicy: true
         writingPatterns: true
         patentFigureCapabilities: true
+        patentFilingManaged: true
+        patentRuleManagedGate: true
+        patentCadSources: true
       config:
         - id: patent-data
           name: '@deepseek-ai/dsh-patent-data'
@@ -46,6 +49,8 @@
             workflowStageBudget: 32
             # 成文插件在同一领域内读取这三个能力；探针据它验证发布成功。
             provideFigureCapabilities: true
+            # 预设开启了 CAD 来源工具，隔离领域要同时声明条件发布的 patentCadSources。
+            cadSourcesEnabled: true
 
         # Negative control: the spec drops this row to prove the probe reports
         # a missing provider instead of passing vacuously.

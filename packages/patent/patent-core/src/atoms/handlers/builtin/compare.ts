@@ -176,13 +176,22 @@ export function evidenceCoverage(count: number): 'full' | 'partial' | 'none' {
 }
 
 /**
- * 校验 novelty 的 assessments 条目：`feature` 与非布尔 `disclosed` 必填，可选字段给出时类型必须正确。
+ * 校验 novelty 的 assessments 条目并核对输入特征覆盖：`feature` 与非布尔
+ * `disclosed` 必填，可选字段给出时类型必须正确；不得出现无关特征、遗漏特征或
+ * 同一特征相互冲突的 disclosed 结论。
  * @param entries - 已确认是对象数组的条目。
+ * @param features - 本次输入的规范化技术特征。
  * @returns 首个错误的原因；全部合法时为 undefined。
  */
-function checkNoveltyAssessments(entries: readonly Record<string, unknown>[]): string | undefined {
+function checkNoveltyAssessments(
+  entries: readonly Record<string, unknown>[],
+  features: readonly string[],
+): string | undefined {
+  const allowed = new Set(features)
+  const disclosedByFeature = new Map<string, boolean>()
   for (const [index, entry] of entries.entries()) {
-    if (readJsonString(entry.feature) === undefined) return `assessments[${index}] 缺少 feature 字符串`
+    const feature = readJsonString(entry.feature)
+    if (feature === undefined) return `assessments[${index}] 缺少 feature 字符串`
     if (typeof entry.disclosed !== 'boolean') return `assessments[${index}] 的 disclosed 不是布尔值`
     if (entry.prior_art !== undefined && typeof entry.prior_art !== 'string') {
       return `assessments[${index}] 的 prior_art 不是字符串`
@@ -190,7 +199,16 @@ function checkNoveltyAssessments(entries: readonly Record<string, unknown>[]): s
     if (entry.reasoning !== undefined && typeof entry.reasoning !== 'string') {
       return `assessments[${index}] 的 reasoning 不是字符串`
     }
+    if (!allowed.has(feature)) return `assessments[${index}] 的 feature「${feature}」不是输入特征`
+    const previous = disclosedByFeature.get(feature)
+    if (previous !== undefined && previous !== entry.disclosed) {
+      return `assessments 对特征「${feature}」的 disclosed 结论互相冲突`
+    }
+    disclosedByFeature.set(feature, entry.disclosed)
   }
+  if (entries.length === 0) return 'assessments 为空，未评估任何输入特征'
+  const missing = [...allowed].filter(feature => !disclosedByFeature.has(feature))
+  if (missing.length > 0) return `assessments 未覆盖输入特征：${missing.join('、')}`
   return undefined
 }
 
@@ -209,16 +227,23 @@ export class NoveltyHandler implements StageHandler {
     const tuned = readAtomTunables(state, { temperature: 0.1, promptLimit: 6000 })
     if (!tuned.ok) return degraded('novelty', tuned.reason)
     const { temperature, promptLimit } = tuned.tunables
-    const features = getStateArray(state, 'features')
-    if (features.length === 0) {
+    const rawFeatures = getStateArray(state, 'features')
+    if (rawFeatures.length === 0) {
       return degraded('novelty', '无特征可评估（state.features 为空）')
+    }
+    const features: string[] = []
+    for (const [index, raw] of rawFeatures.entries()) {
+      if (typeof raw !== 'string' || raw.trim().length === 0) {
+        return degraded('novelty', `features[${String(index)}] 必须是非空字符串`)
+      }
+      features.push(raw.trim())
     }
     const missing = requireLlm(provider, 'novelty')
     if (missing) return missing
     const priorArt = formatPriorArt(state)
     const coverage = evidenceCoverage(getStateArray(state, 'prior_art').length)
     const scope = getStateString(state, 'novelty_scope') || '单独对比原则（新颖性，专利法 A22.2）'
-    const featureLines = features.map((f, i) => `[${i + 1}] ${String(f)}`).join('\n')
+    const featureLines = features.map((f, i) => `[${i + 1}] ${f}`).join('\n')
     const prompt = [
       `你是专利新颖性分析专家。对比范围：${scope}`,
       '要求：',
@@ -239,7 +264,7 @@ export class NoveltyHandler implements StageHandler {
     if (!res.ok) return res.error
     return parseLlmJson(
       res.raw,
-      parsed => parseNoveltyAssessments(parsed, coverage),
+      parsed => parseNoveltyAssessments(parsed, coverage, features),
       raw => ({ novelty_result: raw, evidence_coverage: coverage }),
     )
   }
@@ -249,10 +274,11 @@ export class NoveltyHandler implements StageHandler {
 function parseNoveltyAssessments(
   parsed: Record<string, unknown>,
   coverage: ReturnType<typeof evidenceCoverage>,
+  features: readonly string[],
 ): PipelineState {
   const assessments = parseJsonRecordArray(parsed.assessments, 'assessments')
   if (!assessments.ok) return degraded('novelty', assessments.reason)
-  const assessmentError = checkNoveltyAssessments(assessments.values)
+  const assessmentError = checkNoveltyAssessments(assessments.values, features)
   if (assessmentError !== undefined) return degraded('novelty', assessmentError)
   return {
     novelty_result: JSON.stringify(parsed),

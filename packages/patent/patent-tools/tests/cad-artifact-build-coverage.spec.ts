@@ -619,6 +619,7 @@ describe('build_pdir_figure_artifact CAD coverage', () => {
       cwd: source.root,
       workRoot: source.root,
       config: {
+        freecadExecutable: join(source.root, 'missing-freecadcmd'),
         cadAdmission: { gate: 'warning', requireInterferenceCheck: false, requireWallThicknessCheck: false },
       },
       approvals: () => approvals,
@@ -638,11 +639,35 @@ describe('build_pdir_figure_artifact CAD coverage', () => {
     expect(warned.issues.join('\n')).toContain('setup_required')
     expect(warned.cadAdmission?.assessmentIssues.length).toBeGreaterThan(0)
 
+    // Omitted freecadExecutable resolves automatically; warning gate still yields a precheck assessment.
+    const omittedExecutableTool = createBuildPdirFigureArtifactTool({
+      cwd: source.root,
+      workRoot: source.root,
+      config: {
+        cadAdmission: { gate: 'warning', requireInterferenceCheck: false, requireWallThicknessCheck: false },
+      },
+      approvals: () => approvals,
+      fontFiles: [],
+      mechanicalStructureEnabled: true,
+      mechanicalReady: () => true,
+      renderStructure: projectionPort([]),
+      subprocess: precheckSubprocess(sha256HexText(source.modelBytes), { valid: true }),
+    })
+    const omittedExecutable = await omittedExecutableTool.execute({
+      action: 'prepare',
+      case_id: 'case-1',
+      figure_input: source.inputPath,
+      specification: source.specPath,
+      cad_source_ref: source.sourceRef,
+    }, exec) as BuildPdirFigureArtifactToolOutput
+    expect(omittedExecutable.cadAdmission).toBeDefined()
+
     // No freecadExecutable configured with error gate rethrows setup_required.
     const errorNoExecutable = createBuildPdirFigureArtifactTool({
       cwd: source.root,
       workRoot: source.root,
       config: {
+        freecadExecutable: join(source.root, 'missing-freecadcmd'),
         cadAdmission: { gate: 'error', requireInterferenceCheck: false, requireWallThicknessCheck: false },
       },
       approvals: () => approvals,

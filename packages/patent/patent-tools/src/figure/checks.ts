@@ -128,6 +128,7 @@ export type {
   OriginalDisclosureLocation,
   PreviousReceipt,
   PreviousReceiptStatus,
+  PreviousReceiptVerification,
   VersionReviewCategory,
   VersionReviewDifference,
   VersionReviewInput,

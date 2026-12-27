@@ -55,7 +55,7 @@ describe('validateSpecification', () => {
     expect(out).toMatchObject({ passed: true, score: 1, violations: [] })
     // vitest asymmetric matcher is typed any; the field holds the matcher object
     const anyDigest = expect.any(String) as string
-    expect(out.evaluated).toEqual([
+    expect(out.evaluated.filter(item => ['text', 'draft'].includes(item.field))).toEqual([
       { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
       { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
     ])
@@ -64,11 +64,27 @@ describe('validateSpecification', () => {
   it('records the identity of every text field it read, so another run can be compared', () => {
     const first = validateSpecification({ text: VALID_SPEC, abstract: '摘要。' })
     const second = validateSpecification({ text: `${VALID_SPEC}约` , abstract: '摘要。' })
-    expect(first.evaluated.map(e => e.field)).toEqual(['text', 'abstract', 'draft'])
+    expect(first.evaluated.filter(e => ['text', 'abstract', 'draft'].includes(e.field)).map(e => e.field))
+      .toEqual(['text', 'abstract', 'draft'])
     expect(second.evaluated[0]?.chars).toBe(first.evaluated[0]!.chars + 1)
     expect(second.evaluated[0]?.digest).not.toBe(first.evaluated[0]!.digest)
     // A field the caller did not supply is not reported at all.
     expect(first.evaluated.map(e => e.field)).not.toContain('claims')
+  })
+
+  it('records structured inputs so changes that can change verdicts alter evaluation identity', () => {
+    const base = {
+      text: VALID_SPEC,
+      figure_analysis: [{ usable: true, components: [{ refNumber: '1' }] }],
+      numeral_table: [{ numeral: '1' }],
+    }
+    const first = validateSpecification(base)
+    const changed = validateSpecification({ ...base, numeral_table: [{ numeral: '99' }] })
+    expect(first.evaluated.find(e => e.field === 'numeral_table')).toBeDefined()
+    expect(changed.evaluated.find(e => e.field === 'numeral_table')?.digest)
+      .not.toBe(first.evaluated.find(e => e.field === 'numeral_table')?.digest)
+    expect(first.evaluated.find(e => e.field === 'figure_analysis')).toBeDefined()
+    expect(first.evaluated.find(e => e.field === 'formal_blocking_rules')).toBeDefined()
   })
 
   it('reports missing required sections', () => {
@@ -642,17 +658,17 @@ describe('createValidateSpecificationTool', () => {
     expect(typeof tool.execute).toBe('function')
     expect(typeof tool.output.render).toBe('function')
     const value = await tool.execute({ text: VALID_SPEC, patent_type: 'invention' }, {} as never)
-    // vitest asymmetric matcher is typed any; the field holds the matcher object
-    const anyDigest = expect.any(String) as string
     expect(value).toMatchObject({
       passed: true,
       score: 1,
       violations: [],
-      evaluated: [
-        { field: 'text', chars: VALID_SPEC.length, digest: anyDigest },
-        { field: 'draft', chars: VALID_SPEC.length, digest: anyDigest },
-      ],
     })
+    const evaluated = (value as { evaluated?: Array<{ field?: string; chars?: number; digest?: string }> }).evaluated ?? []
+    expect(evaluated.map(item => ({ field: item.field, chars: item.chars }))).toEqual(expect.arrayContaining([
+      { field: 'text', chars: VALID_SPEC.length },
+      { field: 'draft', chars: VALID_SPEC.length },
+    ]))
+    expect(evaluated.every(item => typeof item.digest === 'string' && item.digest.startsWith('sha256:'))).toBe(true)
     const output = value as { not_assessed: unknown[] }
     expect(output.not_assessed.length).toBeGreaterThan(0)
   })

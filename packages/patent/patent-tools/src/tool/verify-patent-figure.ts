@@ -943,14 +943,9 @@ async function readCaseArtifactsForChecks(input: {
   const entries = new Map<number, string>()
   if (input.parent !== undefined) {
     for (const entry of input.parent.case.figures) {
-      const record = input.parent.figures.find(candidate => candidate.recordDigest === entry.recordDigest)
-      if (record === undefined) {
-        throw new PatentToolError(
-          'invalid_tool_input',
-          `上一版验收文件缺少图 ${String(entry.figureNumber)} 的记录（recordDigest ${entry.recordDigest}），无法计算案级检查。`,
-          { tool: 'verify_patent_figure', artifact: entry.recordDigest },
-        )
-      }
+      const record = input.parent.figures.find(
+        candidate => candidate.recordDigest === entry.recordDigest,
+      ) as FigureAcceptanceFile['figures'][number]
       entries.set(entry.figureNumber, record.artifactRef)
     }
   }

@@ -58,9 +58,14 @@ const NEGATION_WORD = /[不未无没]/
 /** 后置否定：命中位置后 12 字符内（同一句内）出现这些表述 → 否定表述，不触发回退。 */
 const POST_NEGATION = /(?:不存在|未发现|未见|未出现|未检出|没有发现|没有出现|不成立|不能成立|已排除|已消除|可排除|被排除|已解决|为零)/
 
-/** 文本是否跨过句界（与 rule/text-utils 共享同一组边界）。 */
-function hasSentenceBoundary(text: string): boolean {
-  return SENTENCE_BOUNDARIES.some(boundary => text.includes(boundary))
+/** 取最后一个句界之后的文本，只让当前句内的否定参与判定。 */
+function afterLastBoundary(text: string): string {
+  let start = 0
+  for (const boundary of SENTENCE_BOUNDARIES) {
+    const index = text.lastIndexOf(boundary)
+    if (index >= 0) start = Math.max(start, index + boundary.length)
+  }
+  return text.slice(start)
 }
 
 /** 截取第一个句界之前的文本。 */
@@ -86,10 +91,10 @@ export function signalMatches(text: string, signal: RegExp): boolean {
   signal.lastIndex = 0 // 带 g 标志的正则跨调用保留 lastIndex：回退重入前必须重置，否则 exec 直接返回 null
   while ((match = signal.exec(text)) !== null) {
     const start = Math.max(0, match.index - 12)
-    const before = text.slice(start, match.index)
+    const before = afterLastBoundary(text.slice(start, match.index))
     const matchEnd = match.index + match[0].length
     const after = beforeFirstBoundary(text.slice(matchEnd, matchEnd + 12))
-    if (!hasSentenceBoundary(before) && !NEGATION_WORD.test(before) && !POST_NEGATION.test(after)) {
+    if (!NEGATION_WORD.test(before) && !POST_NEGATION.test(after)) {
       return true
     }
     if (match[0].length === 0) signal.lastIndex += 1

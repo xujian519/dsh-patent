@@ -169,6 +169,8 @@ export interface ManagedFilingScopeRequest {
   readonly caseId?: string
   /** Explicit committed draft revision; omitted selects the unique current draft head. */
   readonly draftRevision?: ManagedFilingDraftRevision
+  /** Explicit target project for a matter that contains more than one project. */
+  readonly projectId?: string
   /** Exact parsed tool arguments bound to operation replay identity. */
   readonly request: unknown
 }
@@ -207,17 +209,25 @@ export interface ManagedFilingDraftSaveResult {
   readonly byteLength: number
 }
 
+/** Host checks run before composing one managed filing draft. */
+export interface ManagedFilingInputCheckResult {
+  /** Non-blocking review warnings to carry on the composed result. */
+  readonly warnings?: readonly string[]
+  /** Extra input references bound into the written validation record. */
+  readonly inputRefs?: readonly string[]
+}
+
 /** Scope and figure providers bound to one managed filing call. */
 export interface ManagedFilingScopeResolution {
   /** Guarded per-call case operation scope. */
   readonly scope: ManagedFilingScope
   /** Figure providers reading only through the same scope. */
   readonly figureCapabilities: FigureCapabilityProviders
-  /** Assert current input-bound validations before composing the draft. */
+  /** Assert current input-bound validations before the engine composes the draft. */
   readonly inputChecks: (input: {
     readonly draft: SpecDraft
     readonly profile: DeliveryProfile
-  }) => Promise<void>
+  }) => Promise<ManagedFilingInputCheckResult | void>
 }
 
 /** Host bridge resolving managed filing scopes and scoped figure providers. */

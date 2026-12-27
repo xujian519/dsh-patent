@@ -20,10 +20,10 @@ describe('workflow retry signal', () => {
 
   it('signalMatches: newline, ellipsis and dash are sentence boundaries like rule/text-utils', () => {
     const signal = compileSignal('不一致')
-    expect(signalMatches('特征完整\n不一致的情况', signal)).toBe(false)
-    expect(signalMatches('特征完整…不一致的情况', signal)).toBe(false)
-    expect(signalMatches('特征完整—不一致的情况', signal)).toBe(false)
-    expect(signalMatches('特征完整！不一致的情况', signal)).toBe(false)
+    expect(signalMatches('特征完整\n不一致的情况', signal)).toBe(true)
+    expect(signalMatches('特征完整…不一致的情况', signal)).toBe(true)
+    expect(signalMatches('特征完整—不一致的情况', signal)).toBe(true)
+    expect(signalMatches('特征完整！不一致的情况', signal)).toBe(true)
   })
 
   it('signalMatches: postposed negation in the same sentence does not trigger', () => {

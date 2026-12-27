@@ -1058,6 +1058,8 @@ function docSyncLeafGates(options: {
     pnpmScript('patent-team-roster', 'verify-patent-team-roster', { label: 'patent team roster', quick: true }),
     pnpmScript('patent-team-stages', 'verify-patent-team-stages', { label: 'patent team scenario stages', quick: true }),
     pnpmScript('patent-document-output', 'verify-patent-document-output', { label: 'patent document output', quick: true }),
+    pnpmScript('patent-defect-eval', 'patent-defect-eval:check', { label: 'patent defect eval', quick: true }),
+    pnpmScript('patent-quality-truth-eval', 'patent-quality-truth-eval:check', { label: 'patent quality truth eval', quick: true }),
     pnpmScript('package-readme-summaries', 'verify-package-readme-summaries', { label: 'package README Summaries', quick: true }),
     pnpmScript('package-readme-model-experience', 'verify-package-readme-model-experience', { label: 'package README model experience', quick: true }),
     pnpmScript('agent-note-classification', 'verify-agent-note-classification', { label: 'agent note classification', quick: true }),

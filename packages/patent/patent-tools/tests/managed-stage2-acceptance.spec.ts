@@ -106,7 +106,7 @@ function draftFixture(title = '一种检测装置', body = '实施例1：包括�
       background: [{ kind: 'paragraph', text: '现有检测装置精度不足。' }],
       summary: [{
         kind: 'paragraph',
-        text: '本发明要解决的技术问题是现有检测装置精度不足。本发明提供一种检测装置，包括壳体。本发明的有益效果是：检测精度提高。',
+        text: '根据《专利法》第26条第3款，本发明要解决的技术问题是现有检测装置精度不足。本发明提供一种检测装置，包括壳体。本发明的有益效果是：检测精度提高。',
       }],
       drawingDescriptions: [],
       embodiment: [{ kind: 'paragraph', text: body }],

@@ -74,12 +74,11 @@ export function findEquivalenceContradictions(
   triplets: readonly EquivalenceTriplet[],
 ): EquivalenceContradiction[] {
   const contradictions: EquivalenceContradiction[] = []
-  const byKey = new Map<string, EquivalenceTriplet>()
-
+  const byKey = firstTripletsByKey(triplets)
+  const seenKeys = new Set<string>()
   for (const triplet of triplets) {
     const key = tripletKey(triplet.elementId, triplet.targetId)
-    const seen = byKey.get(key)
-    if (seen !== undefined) {
+    if (seenKeys.has(key)) {
       contradictions.push({
         elementId: triplet.elementId,
         targetId: triplet.targetId,
@@ -88,7 +87,7 @@ export function findEquivalenceContradictions(
       })
       continue
     }
-    byKey.set(key, triplet)
+    seenKeys.add(key)
   }
 
   for (const row of rows) {
@@ -157,6 +156,22 @@ function checkTripletAgainstDoe(
       detail: '认定构成等同，但同时认定需要创造性劳动才能联想到，等同不成立',
     })
   }
+}
+
+/**
+ * Keep the first triplet per (element, target) key. Contradiction checks and
+ * risk scoring both consume this normalized view so a later conflicting record
+ * can never silently override the first one in scoring.
+ * @param triplets - Raw equivalence records.
+ * @returns First record per key, in first-seen order.
+ */
+export function firstTripletsByKey(triplets: readonly EquivalenceTriplet[]): Map<string, EquivalenceTriplet> {
+  const byKey = new Map<string, EquivalenceTriplet>()
+  for (const triplet of triplets) {
+    const key = tripletKey(triplet.elementId, triplet.targetId)
+    if (!byKey.has(key)) byKey.set(key, triplet)
+  }
+  return byKey
 }
 
 /**

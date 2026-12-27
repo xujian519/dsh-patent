@@ -413,7 +413,10 @@ describe('groundedness / keywords / novelty', () => {
 
   it('NoveltyHandler：无证据降级为 none；无 LLM 降级', async () => {
     const h = LookupStageHandler('novelty')!
-    const noEvidence = await h.execute({ state: { features: ['F1'], prior_art: [] }, provider: groundednessProvider })
+    const noEvidence = await h.execute({
+      state: { features: ['F1'], prior_art: [] },
+      provider: { callLLM: async () => JSON.stringify({ assessments: [{ feature: 'F1', disclosed: false }], conclusion: '' }) },
+    })
     expect(noEvidence.evidence_coverage).toBe('none')
     const noLlm = await h.execute({ state: { features: ['F1'] }, provider: {} })
     expect(String(noLlm._error)).toMatch(/未配置 LLM/)

@@ -668,7 +668,7 @@ describe('acceptance artifact reader', () => {
         caseDir,
         acceptanceRef: brokenRef,
         figureNumber: 1,
-      })).rejects.toMatchObject({ code: 'reference-mismatch' })
+      })).rejects.toMatchObject({ code: 'content-mismatch' })
 
       const empty = resign({
         ...base,
@@ -689,7 +689,7 @@ describe('acceptance artifact reader', () => {
       await expect(createAcceptanceArtifactReader().read({
         caseDir,
         acceptanceRef: unregisteredRef,
-      })).rejects.toMatchObject({ code: 'reference-mismatch' })
+      })).rejects.toMatchObject({ code: 'content-mismatch' })
     } finally {
       rmSync(caseDir, { recursive: true, force: true })
     }

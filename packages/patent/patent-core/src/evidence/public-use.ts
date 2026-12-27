@@ -26,12 +26,20 @@ const NEGATION_MARKERS = ['尚未', '未', '没有', '不存在', '无', '不得
 /** 含「不／无」但不表示否定的常见组合，判定前先从否定窗口剔除。 */
 const NEGATION_EXEMPT = ['不过', '不但', '不仅', '不只', '不单', '不无', '无不', 'not only']
 
-/** 否定作用窗口：中文指示符前 6 字内出现否定标记即视为该处被否定。按窗口判定是近似——
- * 「无锡」「无论」这类词里的「无」也会算作否定，方向是少认定肯定线索，不误认。 */
-const CJK_NEGATION_WINDOW = 6
+/** 分句边界：句读、换行与转折词。否定只作用于当前分句，不跨分句污染肯定线索。 */
+const CLAUSE_BREAK = /[。；;！？!?\n，,]|(?:但是|但|然而|不过)/u
 
-/** 英文否定词与中心词之间常隔冠词（without any nda），窗口相应放宽。 */
-const LATIN_NEGATION_WINDOW = 24
+/** 指示符之后的后置否定：如「保密义务不存在」「协议未签署」。 */
+const POST_NEGATION = /(?:不存在|未发生|未生效|未签署|未约定|没有|并未|尚未|不成立|不具有)/u
+
+/**
+ * Split a snippet into clauses at punctuation and contrast boundaries.
+ * @param snippet - Lower-cased evidence snippet.
+ * @returns Non-empty clauses in source order.
+ */
+function clausesOf(snippet: string): string[] {
+  return snippet.split(CLAUSE_BREAK).map(clause => clause.trim()).filter(clause => clause.length > 0)
+}
 
 /**
  * 指示符匹配：中文指示符按子串，拉丁指示符按词边界，不区分肯定与否定。
@@ -52,7 +60,8 @@ function containsIndicator(snippet: string, keywords: readonly string[]): boolea
  * @returns 是否存在未被否定的命中。
  */
 function containsAffirmed(snippet: string, keywords: readonly string[]): boolean {
-  return keywords.some(kw => hasAffirmedOccurrence(snippet, kw.toLowerCase()))
+  const clauses = clausesOf(snippet)
+  return clauses.some(clause => keywords.some(kw => hasAffirmedOccurrence(clause, kw.toLowerCase())))
 }
 
 /**
@@ -75,26 +84,27 @@ function indicatorPattern(needle: string, flags = ''): RegExp {
  * @param needle - 已小写的指示符。
  * @returns 是否命中且未被否定。
  */
-function hasAffirmedOccurrence(snippet: string, needle: string): boolean {
-  const window = LATIN_INDICATOR_RE.test(needle) ? LATIN_NEGATION_WINDOW : CJK_NEGATION_WINDOW
-  for (const match of snippet.matchAll(indicatorPattern(needle, 'g'))) {
+function hasAffirmedOccurrence(clause: string, needle: string): boolean {
+  for (const match of clause.matchAll(indicatorPattern(needle, 'g'))) {
     const start = match.index + (match[1]?.length ?? 0)
-    if (!isNegatedAt(snippet, start, window)) return true
+    if (!isNegatedAt(clause, start, needle.length)) return true
   }
   return false
 }
 
 /**
- * 指示符起始处之前是否带否定标记。
- * @param snippet - 已小写的待匹配文本。
- * @param start - 指示符起始下标。
- * @param window - 向前回看的字符数。
- * @returns 该处是否被否定。
+ * 指示符所在分句内是否带前置或后置否定。
+ * @param clause - One clause of the evidence snippet.
+ * @param start - Indicator start index in the clause.
+ * @param length - Indicator length.
+ * @returns Whether this occurrence is negated within its clause.
  */
-function isNegatedAt(snippet: string, start: number, window: number): boolean {
-  const before = snippet.slice(Math.max(0, start - window), start)
+function isNegatedAt(clause: string, start: number, length: number): boolean {
+  const before = clause.slice(0, start)
   const stripped = NEGATION_EXEMPT.reduce((text, combo) => text.replaceAll(combo, ''), before)
-  return NEGATION_MARKERS.some(marker => stripped.includes(marker))
+  if (NEGATION_MARKERS.some(marker => stripped.includes(marker))) return true
+  const after = clause.slice(start + length)
+  return POST_NEGATION.test(after)
 }
 
 /**

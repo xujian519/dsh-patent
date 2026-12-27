@@ -41,6 +41,34 @@ function degradedFilingStages(state: Readonly<PipelineState>): string[] {
   })
 }
 
+/** Stage output key -> draft quality signal keys that stage can populate. */
+const STAGE_SIGNAL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  spec_check: ['spec_check_passed'],
+  figure_consistency: ['figure_consistency_status'],
+  enablement_report: ['enablement_passed'],
+  claim_breadth: ['claim_breadth_passed'],
+  draft_review: ['draft_review_passed'],
+  revision_ledger: ['revision_ledger_reconciliation'],
+  legal_gaps: ['legal_gaps_passed'],
+}
+
+/**
+ * Remove signal keys whose source stage explicitly degraded, even when the
+ * stage still wrote a boolean verdict. The generic (non-filing) ledger folds
+ * those as unassessed instead of counting a degraded run as passed.
+ * @param state - Shared execution state.
+ * @returns A detached state with degraded stage signals removed.
+ */
+function stateWithoutDegradedSignals(state: Readonly<PipelineState>): PipelineState {
+  const cleaned: PipelineState = { ...state }
+  for (const [stageId, signalKeys] of Object.entries(STAGE_SIGNAL_KEYS)) {
+    const output = state[stageId]
+    if (typeof output !== 'string' || !output.startsWith('[WORKFLOW_DEGRADED]')) continue
+    for (const key of signalKeys) cleaned[key] = undefined
+  }
+  return cleaned
+}
+
 /** draft-quality-ledger 原子：下游门判定的确定性合成。 */
 export const draftQualityLedgerAtom: Atom = {
   name: 'draft-quality-ledger',
@@ -73,13 +101,14 @@ export class DraftQualityLedgerHandler implements StageHandler {
   // oxlint-disable-next-line typescript/require-await -- StageHandler contract requires async execute
   async execute(input: StageExecuteInput): Promise<PipelineState> {
     const filing = getStateString(input.state, 'profile', '') === 'filing'
+    const foldedState = filing ? input.state : stateWithoutDegradedSignals(input.state)
     const summary = filing
       ? reconcileFilingDraftQuality(input.state, degradedFilingStages(input.state))
-      : reconcileDraftQuality(input.state)
+      : reconcileDraftQuality(foldedState)
     return {
       draft_quality_summary: `${renderDraftQualityHeadline(summary)}\n${renderDraftQualityReadiness(summary)}`,
       draft_quality_report: renderDraftQualityReport(
-        input.state,
+        foldedState,
         summary,
         filing ? '申请文件提交前审核质量账本（确定性汇总，不调用模型）：' : undefined,
       ),

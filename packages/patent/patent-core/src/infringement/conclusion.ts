@@ -9,7 +9,7 @@
  * `all-elements.ts` / `equivalence.ts` / `risk.ts`。
  */
 
-import type { ChartRowMatch, ChartTargetRef, ClaimElementRef } from '../claim-chart/protocol/types.ts'
+import type { ChartRowMatch, ChartTargetRef, ClaimElementRef, ClaimRef } from '../claim-chart/protocol/types.ts'
 import { deriveAllElementsCoverage, type AllElementsCoverage } from './all-elements.ts'
 import { findEquivalenceContradictions, type EquivalenceContradiction, type EquivalenceTriplet } from './equivalence.ts'
 import { scoreInfringement, type DefenseViability, type InfringementScore } from './risk.ts'
@@ -44,6 +44,8 @@ export type InfringementConclusionChart = {
   targets: readonly ChartTargetRef[]
   rows: readonly ChartRowMatch[]
   elements: readonly ClaimElementRef[]
+  /** Claim reference relations from the chart; omitted on legacy charts. */
+  claims?: readonly ClaimRef[]
 }
 
 /** 由图表算出的侵权结论。 */
@@ -72,7 +74,7 @@ export function deriveInfringementConclusion(
   const contradictions = findEquivalenceContradictions(chart.rows, triplets)
   const coverage = chart.targets
     .filter(target => target.kind === 'accused-product')
-    .map(target => deriveAllElementsCoverage(chart.rows, target.id, chart.elements))
+    .map(target => deriveAllElementsCoverage(chart.rows, target.id, chart.elements, chart.claims))
   const scoring = input.scoring
   if (scoring === undefined) return { coverage, contradictions }
   return {

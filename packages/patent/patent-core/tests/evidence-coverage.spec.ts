@@ -624,6 +624,23 @@ it('使用公开四要件：被否定的线索不按肯定认定', () => {
   const concessionAccessibility = concession.typeSpecificJudgment?.fourElementsCheck?.accessibility
   expect(concessionAccessibility?.met).toBe(false)
   expect(concessionAccessibility?.detail).toMatch(/存在保密义务/)
+  // 否定不跨逗号/转折分句；后置否定也被识别
+  const afterComma = engine.judge(
+    span({ sourceUri: 'pub_use:x', snippet: '未销售，展示产品' }),
+  )
+  expect(afterComma.typeSpecificJudgment?.fourElementsCheck?.methodElement.met).toBe(true)
+  const postNegated = engine.judge(
+    span({ sourceUri: 'pub_use:x', snippet: '保密义务不存在，产品已公开销售' }),
+  )
+  const postAccessibility = postNegated.typeSpecificJudgment?.fourElementsCheck?.accessibility
+  expect(postAccessibility?.met).toBe(true)
+  expect(postAccessibility?.detail).toMatch(/对公众开放/)
+  const contrasted = engine.judge(
+    span({ sourceUri: 'pub_use:x', snippet: '未销售但在上海展出' }),
+  )
+  const contrastedElements = contrasted.typeSpecificJudgment?.fourElementsCheck
+  expect(contrastedElements?.placeElement.met).toBe(true)
+  expect(contrastedElements?.methodElement.met).toBe(true)
 })
 
 it('举证责任：别名 caseType / 未知类型 / 自定义 burden_holder', () => {

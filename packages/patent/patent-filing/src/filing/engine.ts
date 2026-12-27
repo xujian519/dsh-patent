@@ -2002,6 +2002,12 @@ async function caseCheckIssuesForVerify(args: {
     code: issue.code,
     message: `案级检查 ${issue.check}：${issue.message}`,
   }))
+  if (!result.consistent && !issues.some(issue => issue.code === 'content-mismatch')) {
+    issues.push({
+      code: 'content-mismatch',
+      message: '案级检查：按全部图 artifact 与权项输入重算的案级检查与验收记录不一致',
+    })
+  }
   const [rejection] = issues
   if (rejection !== undefined && gate === 'error') {
     throw new PatentFilingError(`附图案级检查未通过核验：${issues.map(issue => issue.message).join('；')}`, rejection.code)

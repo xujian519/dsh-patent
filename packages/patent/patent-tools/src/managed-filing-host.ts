@@ -5,11 +5,11 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
-import type { PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-capabilities'
+import type { ManagedFilingInputCheckResult, PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-capabilities'
 import type { Config } from './config.ts'
 import { createScopedFigureCapabilityProviders } from './figure/capabilities.ts'
 import type { FigureCapabilityProviderOptions } from './figure/capabilities.ts'
-import { assertManagedFilingInputChecks } from './managed-gate.ts'
+import { assertManagedFilingInputChecks, checkManagedFilingReturnGate } from './managed-gate.ts'
 import { resolveManagedFilingReviewScope } from './managed-scope.ts'
 import { saveManagedFilingDraft } from './managed-filing-draft.ts'
 
@@ -55,6 +55,7 @@ export function createManagedFilingHost(
     async resolveManagedFilingScope(exec, request) {
       const scope = await resolveManagedFilingReviewScope(ctx, exec, {
         caseId: request.caseId,
+        ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
         draftResourceId: request.draftRevision?.resourceId,
         draftRevisionId: request.draftRevision?.revisionId,
         request: request.request,
@@ -63,7 +64,10 @@ export function createManagedFilingHost(
       return {
         scope,
         figureCapabilities: createScopedFigureCapabilityProviders(scope, providerOptions),
-        inputChecks: input => assertManagedFilingInputChecks(scope, input.draft),
+        inputChecks: async (input): Promise<ManagedFilingInputCheckResult> => {
+          await assertManagedFilingInputChecks(scope, input.draft)
+          return checkManagedFilingReturnGate(ctx, scope, input.profile, input.draft)
+        },
       }
     },
     saveManagedFilingDraft(exec, request) {

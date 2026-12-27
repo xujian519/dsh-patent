@@ -163,6 +163,17 @@ describe('review branches', () => {
     expect(detectClaimsCoverage('最终产物引用权利要求1', '权利要求1')).toEqual([])
   })
 
+  it('reads numbered independent and dependent claims and normalizes whitespace/full-width digits', () => {
+    expect(detectClaimsCoverage('本发明具备创造性。', '1. 一种装置，包括A。')).toEqual([
+      '最终产物未引用任何权利要求编号（共 1 项权项标记未覆盖）',
+    ])
+    expect(detectClaimsCoverage('如权利要求 1 所述，本方案具备创造性。', '1. 一种装置。\n2. 根据权利要求1所述的装置。')).toEqual([])
+    expect(detectClaimsCoverage('参见权利要求１，本方案具备创造性。', '1. 一种装置。\n2. 根据权利要求1所述的装置。')).toEqual([])
+    expect(detectClaimsCoverage('本发明具备创造性。', '1. 一种装置。\n2. 根据权利要求1所述的装置。')).toEqual([
+      '最终产物未引用任何权利要求编号（共 2 项权项标记未覆盖）',
+    ])
+  })
+
   it('labels an unmapped missed rejection and keeps the affected claims', () => {
     const missed = detectMissedRejections('最终产物', { rejectionTypes: ['mystery-ground'] })
     expect(missed).toEqual(['mystery-ground'])

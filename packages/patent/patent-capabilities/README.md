@@ -20,7 +20,7 @@ This package owns the neutral service keys, structural contracts, proof levels, 
 <a id="package-surface"></a>
 ## Package surface
 
-`PATENT_FILING_MANAGED_SERVICE` and `PATENT_FIGURE_CAPABILITIES_SERVICE` are the two Cordis service keys. `PatentFilingManagedHost` and its request, result, validation, and scope records define what a provider must return. `FigureCapabilityProviders` is re-exported from `patent-core`, which owns the figure verification vocabulary. The `DeliveryProfile` type keeps the shared `review` and `formal` values in one place.
+`PATENT_FILING_MANAGED_SERVICE` and `PATENT_FIGURE_CAPABILITIES_SERVICE` are the two Cordis service keys. `PatentFilingManagedHost` and its `ManagedFilingInputCheckResult`, request, validation, and scope records define what a provider must return. `FigureCapabilityProviders` is re-exported from `patent-core`, which owns the figure verification vocabulary. The `DeliveryProfile` type keeps the shared `review` and `formal` values in one place.
 
 Providers, case storage, figure verification, and receipt checks remain with their owning plugins. A consumer may inject an independent provider in tests or compose the tools provider in production.
 

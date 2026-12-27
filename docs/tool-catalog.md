@@ -11439,6 +11439,10 @@ render_patent_document renders patent deliverables (claims/specification/search 
       "type": "string",
       "description": "受管成文可选：与 draft_resource_id 配套的已提交草案版本 ID。"
     },
+    "project_id": {
+      "type": "string",
+      "description": "受管成文可选：目标项目 ID（project_<32 位小写十六进制>）；案件含多个项目时用于选定申请稿与图面返回校验的项目。非受管调用不接受。"
+    },
     "outputName": {
       "type": "string",
       "description": "输出文件名主干（不含扩展名），如「②件_权利要求书与说明书」；不得含路径分隔符、`..` 或首尾空白。实际文件名按交付档派生：review 附「（待确认稿，非提交件）」，formal 附 .formal-<draftDigest>"
@@ -13326,10 +13330,11 @@ evaluate_legal_evidence scores the triple attributes (关联性、合法性、�
 - 检索本部署的法律知识库，覆盖法规条文、裁判文书、司法解释与指导性案例四类记录。
 - 法规与司法解释结果带 `validity`（in-force/expired/not-yet-effective/unverified），可用 `asOf` 按指定日期判断有效性。
 - 检索结果是部署数据：空结果表示本部署的知识库未命中，不证明该规范或案例不存在；引用前仍需回到官方法源核验原文。
-- `via` 说明命中通道（fts 全文、like 降级匹配、memory 内存记录）；`relevanceScore` 越小越相关。
+- `via` 说明命中通道（fts 全文、like 降级匹配、memory 内存记录）；结果已按当前后端从相关到不相关排序，`relevanceScore` 只在同一 `via` 内解释：fts 的 BM25 越小越相关，memory 的匹配词数越大越相关，like 不以分数区分。
 
 Usage notes:
   - 先用法条检索确定现行有效条文，再用案例检索补充适用方式；不要颠倒。
+  - 过滤参数仅适用于对应 scope：case_law 支持 docType/court/caseType，regulation 支持 level/asOf，judicial_interpretation 支持 interpretationType/asOf，guiding_case 不接受过滤；传入不匹配参数会返回错误。
   - 逐条引用时同时给出条目 id（regulationId/caseId/interpretationId）与条文或案号。
   - 单次最多返回 20 条；需要更多时缩小查询范围，而不是重复同一查询。
 
@@ -13385,7 +13390,7 @@ Usage notes:
     },
     "caseType": {
       "type": "string",
-      "description": "案件类型片段（仅 case_law）"
+      "description": "案件类型精确值（仅 case_law）"
     },
     "interpretationType": {
       "type": "string",

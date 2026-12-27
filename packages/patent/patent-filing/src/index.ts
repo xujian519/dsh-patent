@@ -91,6 +91,7 @@ export {
   serializeManagedFilingDraft,
 } from './filing/managed-draft.ts'
 export type {
+  ManagedFilingInputCheckResult,
   ManagedFilingReviewObject,
   ManagedFilingReviewOptions,
   ManagedFilingReviewRequest,

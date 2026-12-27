@@ -337,6 +337,7 @@ export function assertFigureAcceptanceFile(file: FigureAcceptanceFile): void {
   if (recordDigest(file) !== file.recordDigest) {
     throw new FigureAcceptanceRecordError('digest-mismatch', 'figure-acceptance.json 的 recordDigest 与内容不符')
   }
+  const recordsByDigest = new Map<string, FigureAcceptanceRecord>()
   for (const record of file.figures) {
     if (!/^drawing_artifact@[0-9a-f]{64}$/.test(record.artifactRef)) {
       throw new FigureAcceptanceRecordError(
@@ -348,6 +349,71 @@ export function assertFigureAcceptanceFile(file: FigureAcceptanceFile): void {
       throw new FigureAcceptanceRecordError(
         'digest-mismatch',
         `验收记录 ${record.artifactRef} 的 recordDigest 与内容不符`,
+      )
+    }
+    if (recordsByDigest.has(record.recordDigest)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `验收记录摘要重复：${record.recordDigest}`,
+      )
+    }
+    recordsByDigest.set(record.recordDigest, record)
+  }
+  assertCaseFigureSummaries(file, recordsByDigest)
+}
+
+/**
+ * Verify the case-level figure summary is a one-to-one, digest-consistent index
+ * of the figure records: unique figure numbers and record digests, no missing or
+ * extra summary rows, and matching artifact digests.
+ * @param file - Parsed acceptance file.
+ * @param recordsByDigest - Figure records keyed by their record digest.
+ * @throws FigureAcceptanceRecordError when the summary disagrees with the figure records.
+ */
+function assertCaseFigureSummaries(
+  file: FigureAcceptanceFile,
+  recordsByDigest: ReadonlyMap<string, FigureAcceptanceRecord>,
+): void {
+  if (file.case.figures.length !== file.figures.length) {
+    throw new FigureAcceptanceRecordError(
+      'shape-invalid',
+      `case.figures 与 figures 数量不一致：${String(file.case.figures.length)} 对 ${String(file.figures.length)}`,
+    )
+  }
+  const recordDigests = new Set<string>()
+  const figureNumbers = new Set<number>()
+  for (const [index, entry] of file.case.figures.entries()) {
+    if (!Number.isSafeInteger(entry.figureNumber) || entry.figureNumber <= 0) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `case.figures[${String(index)}].figureNumber 必须是正整数`,
+      )
+    }
+    if (figureNumbers.has(entry.figureNumber)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `case.figures figureNumber 重复：${String(entry.figureNumber)}`,
+      )
+    }
+    figureNumbers.add(entry.figureNumber)
+    if (recordDigests.has(entry.recordDigest)) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `case.figures recordDigest 重复：${entry.recordDigest}`,
+      )
+    }
+    recordDigests.add(entry.recordDigest)
+    const record = recordsByDigest.get(entry.recordDigest)
+    if (record === undefined) {
+      throw new FigureAcceptanceRecordError(
+        'shape-invalid',
+        `case.figures 引用了不存在的验收记录 ${entry.recordDigest}`,
+      )
+    }
+    if (entry.artifactDigest !== record.artifactDigest) {
+      throw new FigureAcceptanceRecordError(
+        'digest-mismatch',
+        `case.figures 图 ${String(entry.figureNumber)} 的 artifactDigest 与验收记录不一致`,
       )
     }
   }

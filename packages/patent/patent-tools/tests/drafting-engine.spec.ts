@@ -1588,6 +1588,29 @@ describe('multi-subject claim groups', () => {
     expect(out.claims[2]?.refersTo).toEqual([1, 2])
   })
 
+  it('rejects invalid group-local dependent numbers and parents before global remapping', () => {
+    const renderTree = (nodes: { number: number; parent: number | number[]; text: string }[]) => draftClaims({
+      invention_name: '装置',
+      subject_groups: [{
+        subject: 'product',
+        claim_name: '一种装置',
+        technical_features: ['A'],
+        dependent_tree: nodes,
+      }],
+    })
+    expect(() => renderTree([{ number: 2, parent: 0, text: 'B' }])).toThrow(/父项 0 非法/)
+    expect(() => renderTree([{ number: 2, parent: -1, text: 'B' }])).toThrow(/父项 -1 非法/)
+    expect(() => renderTree([{ number: 2, parent: 3, text: 'B' }])).toThrow(/父项 3 非法/)
+    expect(() => renderTree([{ number: 2, parent: [], text: 'B' }])).toThrow(/未引用任何在先权利要求/)
+    expect(() => renderTree([
+      { number: 2, parent: [1, 1], text: 'B' },
+    ])).toThrow(/重复引用/)
+    expect(() => renderTree([
+      { number: 2, parent: 1, text: 'B' },
+      { number: 2, parent: 1, text: 'C' },
+    ])).toThrow(/局部编号 2 重复/)
+  })
+
   it('drafts without technical features and names the remaining gap', () => {
     const out = draftClaims({ invention_name: '装置' })
     expect(out.warnings.join('\n')).toContain('未提供必要技术特征')

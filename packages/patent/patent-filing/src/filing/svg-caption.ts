@@ -11,6 +11,8 @@
  * @module @deepseek-ai/dsh-patent-filing/filing/svg-caption
  */
 
+import { parseSvgAttributes, scanSvgVisibleTexts } from '@deepseek-ai/dsh-patent-core'
+
 /** XML 注释；注释里的图号不参与渲染，先整段去掉。 */
 const COMMENT = /<!--[\s\S]*?-->/g
 
@@ -20,18 +22,11 @@ const NON_VISIBLE_BLOCK = /<(defs|symbol|mask|pattern|marker)\b[^>]*>[\s\S]*?<\/
 /** 裁切定义块；单独取出供引用它的图元核对裁切范围。 */
 const CLIP_PATH_BLOCK = /<clipPath\b([^>]*)>([\s\S]*?)<\/clipPath\s*>/gi
 
-/** 可见图号文本元素；嵌套 `<tspan>` 随内部内容一并捕获。 */
-const TEXT_ELEMENT = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi
-
 /** metadata 元素（自闭合或成对）。 */
 const METADATA_ELEMENT = /<metadata\b([^>]*)>/gi
 
 /** 图形元素：判定是否存在图形证据时排除纯 metadata 文档。 */
 const GRAPHIC_ELEMENT = /<(path|rect|circle|ellipse|line|polygon|polyline|image|use)\b/gi
-
-/** 标签与属性抓取。 */
-const TAG = /<(\/?)([A-Za-z_][\w:.-]*)([^>]*?)(\/?)>/g
-const ATTRIBUTE = /([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 
 /** 图号文本的字面写法：中文、PCT 与 USPTO 三种整数图号。 */
 const CAPTION_NUMBER = /^(?:图|Fig\.\s|FIG\.\s)([1-9]\d*)$/
@@ -47,20 +42,6 @@ function group(match: ArrayLike<string | undefined>, index: number): string {
 
 /** 一条已解析的属性表；键统一小写。 */
 type Attributes = Readonly<Record<string, string>>
-
-/**
- * 解析标签属性表中的全部键值对。
- * @param raw - 开标签内属性文本。
- * @returns 小写键到值的映射。
- */
-function parseAttributes(raw: string): Attributes {
-  const attributes: Record<string, string> = {}
-  ATTRIBUTE.lastIndex = 0
-  for (const match of raw.matchAll(ATTRIBUTE)) {
-    attributes[group(match, 1).toLowerCase()] = match[2] ?? group(match, 3)
-  }
-  return attributes
-}
 
 /**
  * 解析元素的内联 `style` 声明。
@@ -90,40 +71,6 @@ function styleDeclarations(attributes: Attributes): Readonly<Record<string, stri
 function presentationalValue(attributes: Attributes, name: string): string | undefined {
   const inline = styleDeclarations(attributes)[name]
   return inline ?? attributes[name]
-}
-
-/**
- * 判断元素（含祖先）是否隐藏了图号文本。
- * @param attributes - 文本自身属性。
- * @param ancestors - 祖先属性，由外到内。
- * @returns 隐藏时为 true。
- */
-function isHidden(attributes: Attributes, ancestors: readonly Attributes[]): boolean {
-  for (const candidate of [...ancestors, attributes]) {
-    const display = presentationalValue(candidate, 'display')?.toLowerCase()
-    if (display === 'none') return true
-    const visibility = presentationalValue(candidate, 'visibility')?.toLowerCase()
-    if (visibility === 'hidden' || visibility === 'collapse') return true
-    const opacity = presentationalValue(candidate, 'opacity')
-    if (opacity !== undefined && Number(opacity) <= 0) return true
-    const fillOpacity = presentationalValue(candidate, 'fill-opacity')
-    if (fillOpacity !== undefined && Number(fillOpacity) <= 0) return true
-  }
-  const inherited = (name: string): string | undefined => {
-    const own = presentationalValue(attributes, name)
-    if (own !== undefined) return own
-    for (const ancestor of ancestors.slice().reverse()) {
-      const value = presentationalValue(ancestor, name)
-      if (value !== undefined) return value
-    }
-    return undefined
-  }
-  const fill = inherited('fill')?.toLowerCase()
-  const stroke = inherited('stroke')?.toLowerCase()
-  if ((fill === 'none' || fill === 'transparent') && (stroke === undefined || stroke === 'none')) return true
-  const fontSize = inherited('font-size')
-  if (fontSize !== undefined && parseNumericLength(fontSize) === 0) return true
-  return false
 }
 
 /**
@@ -374,7 +321,7 @@ function estimateTextBounds(
 function clipRectBounds(inner: string, context: LengthContext): ViewportBounds | undefined {
   const rect = /<rect\b([^>]*)\/?>/i.exec(inner)
   if (rect === null) return undefined
-  const attributes = parseAttributes(group(rect, 1))
+  const attributes = parseSvgAttributes(group(rect, 1))
   const width = attributes['width'] === undefined ? undefined : coordinateValue(attributes['width'], context)
   const height = attributes['height'] === undefined ? undefined : coordinateValue(attributes['height'], context)
   if (width === undefined || height === undefined || width <= 0 || height <= 0) return undefined
@@ -401,40 +348,34 @@ type ScannedText = {
   readonly attributes: Attributes
   readonly ancestors: readonly Attributes[]
   readonly text: string
+  readonly rawText: string
   readonly hidden: boolean
+  readonly partiallyHidden: boolean
+  readonly visibilityUnverified: boolean
   readonly cropped: boolean
 }
 
 /**
  * 扫描 SVG 中全部 `<text>` 元素，记录祖先、隐藏与裁切状态。
- * @param source - 去除注释后的 SVG 文本。
+ * @param source - 去除注释与不渲染定义块后的 SVG 文本。
  * @param root - 根视口解析结果。
  * @param clipPaths - 裁切路径定义。
- * @returns 文本扫描结果。
+ * @returns 文本扫描结果与样式表是否无法解析。
  */
 function scanTexts(
   source: string,
   root: RootViewport,
   clipPaths: ReadonlyMap<string, string>,
-): ScannedText[] {
-  const texts: ScannedText[] = []
-  const stack: Attributes[] = []
-  let cursor = 0
-  TEXT_ELEMENT.lastIndex = 0
-  for (const match of source.matchAll(TEXT_ELEMENT)) {
-    const index = match.index
-    scanTagRange(source.slice(cursor, index), stack)
-    const attributes = parseAttributes(group(match, 1))
-    const text = group(match, 2).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()
-    const ancestors = [...stack]
-    const hidden = isHidden(attributes, ancestors)
+): { readonly texts: readonly ScannedText[]; readonly styleUnverified: boolean } {
+  const scanned = scanSvgVisibleTexts(source)
+  const texts = scanned.texts.map((item): ScannedText => {
     let cropped = false
-    if (!hidden && text !== '') {
-      const bounds = estimateTextBounds(text, attributes, ancestors, root.length)
+    if (!item.hidden && !item.partiallyHidden && item.visibleText !== '') {
+      const bounds = estimateTextBounds(item.visibleText, item.attributes, item.ancestors, root.length)
       if (bounds !== undefined) {
         const viewport = root.bounds
         if (viewport !== undefined && !withinBounds(bounds, viewport)) cropped = true
-        const clipReference = [...ancestors, attributes]
+        const clipReference = [...item.ancestors, item.attributes]
           .map(candidate => candidate['clip-path'])
           .find(value => value !== undefined)
         if (!cropped && clipReference !== undefined) {
@@ -447,28 +388,18 @@ function scanTexts(
         }
       }
     }
-    texts.push({ attributes, ancestors, text, hidden, cropped })
-    cursor = index + match[0].length
-  }
-  return texts
-}
-
-/**
- * 用标签扫描维护祖先栈；调用方只传入不包含文本元素开闭标签的区间。
- * @param range - SVG 片段。
- * @param stack - 祖先属性栈（原地更新）。
- */
-function scanTagRange(range: string, stack: Attributes[]): void {
-  TAG.lastIndex = 0
-  for (const match of range.matchAll(TAG)) {
-    const closing = group(match, 1) === '/'
-    const name = group(match, 2).toLowerCase()
-    const selfClosing = group(match, 4) === '/'
-    if (name === 'svg' || name === 'g' || name === 'a' || name === 'switch') {
-      if (closing) stack.pop()
-      else if (!selfClosing) stack.push(parseAttributes(group(match, 3)))
+    return {
+      attributes: item.attributes,
+      ancestors: item.ancestors,
+      text: item.visibleText,
+      rawText: item.rawText,
+      hidden: item.hidden,
+      partiallyHidden: item.partiallyHidden,
+      visibilityUnverified: item.visibilityUnverified,
+      cropped,
     }
-  }
+  })
+  return { texts, styleUnverified: scanned.styleUnverified }
 }
 
 /**
@@ -495,6 +426,7 @@ export type SvgCaptionIssueCode =
   | 'caption-outlined-unverified'
   | 'caption-declaration-unverified'
   | 'caption-declaration-missing'
+  | 'caption-visibility-unverified'
   | 'caption-document-duplicate'
 
 /** 一条图号证据问题。 */
@@ -594,20 +526,20 @@ export function checkSvgCaptionEvidence(
   const clipPaths = new Map<string, string>()
   CLIP_PATH_BLOCK.lastIndex = 0
   for (const match of cleaned.matchAll(CLIP_PATH_BLOCK)) {
-    const id = parseAttributes(group(match, 1))['id']
+    const id = parseSvgAttributes(group(match, 1))['id']
     if (id !== undefined) clipPaths.set(id, group(match, 2))
   }
   CLIP_PATH_BLOCK.lastIndex = 0
   const withoutClips = cleaned.replace(CLIP_PATH_BLOCK, '')
   const visibleSource = withoutClips.replace(NON_VISIBLE_BLOCK, '')
   const rootTag = /<svg\b([^>]*)>/i.exec(visibleSource)
-  const rootAttributes = rootTag === null ? {} : parseAttributes(group(rootTag, 1))
+  const rootAttributes = rootTag === null ? {} : parseSvgAttributes(group(rootTag, 1))
   const root = resolveRootViewport(rootAttributes)
-  const texts = scanTexts(visibleSource, root, clipPaths)
+  const { texts } = scanTexts(visibleSource, root, clipPaths)
   const metadataCaptions: string[] = []
   METADATA_ELEMENT.lastIndex = 0
   for (const match of visibleSource.matchAll(METADATA_ELEMENT)) {
-    const value = parseAttributes(group(match, 1))['data-dsh-caption']?.trim()
+    const value = parseSvgAttributes(group(match, 1))['data-dsh-caption']?.trim()
     if (value !== undefined && value !== '') metadataCaptions.push(value)
   }
   GRAPHIC_ELEMENT.lastIndex = 0
@@ -639,25 +571,34 @@ function evaluateCaptionEvidence(input: {
   const { texts, metadataCaptions, expectedNumber, expectedText, options } = input
   const issues: SvgCaptionIssue[] = []
   const roleTexts = texts.filter(text => text.attributes['data-dsh-role']?.split(/\s+/).includes('caption') === true)
-  const visibleCaptions = roleTexts.filter(text => !text.hidden && !text.cropped && text.text !== '').map(text => text.text)
+  const visibleCaptions = roleTexts
+    .filter(text => !text.hidden && !text.partiallyHidden && !text.cropped && text.text !== '')
+    .map(text => text.text)
   const visibleFigureNumbers = visibleCaptions
     .map(parseCaptionFigureNumber)
     .filter((value): value is number => value !== undefined)
   const add = (code: SvgCaptionIssueCode, message: string): void => {
     issues.push({ code, message })
   }
+  if (texts.some(text => text.visibilityUnverified)) {
+    add('caption-visibility-unverified', '图面含无法解析的样式表或无法证明可见性的文本，不能确认图号是否可见')
+    return result([], [], metadataCaptions, input.hasGraphicContent, 'not_assessed', 'none', issues)
+  }
 
   for (const text of roleTexts) {
-    if (text.text === '') continue
-    if (text.hidden) add('caption-hidden', `图号文本「${text.text}」被隐藏，不能作为可见图号证据`)
-    if (text.cropped) add('caption-cropped', `图号文本「${text.text}」超出画布或被裁切，不能作为完整可见图号`)
-    if (!text.hidden && !text.cropped && parseCaptionFigureNumber(text.text) === undefined) {
+    const displayText = text.rawText !== '' ? text.rawText : text.text
+    if (displayText === '') continue
+    if (text.hidden) add('caption-hidden', `图号文本「${displayText}」被隐藏，不能作为可见图号证据`)
+    else if (text.partiallyHidden) add('caption-hidden', `图号文本「${displayText}」部分被隐藏，不能作为完整可见图号证据`)
+    if (text.cropped) add('caption-cropped', `图号文本「${displayText}」超出画布或被裁切，不能作为完整可见图号`)
+    if (!text.hidden && !text.partiallyHidden && !text.cropped
+      && text.text !== '' && parseCaptionFigureNumber(text.text) === undefined) {
       add('caption-invalid-text', `「${text.text}」不是可绑定的整数图号（如「图1」）；图1A/1B 或带其他文字不得静默改号`)
     }
   }
   for (const text of texts) {
     const isCaptionRole = text.attributes['data-dsh-role']?.split(/\s+/).includes('caption') === true
-    if (isCaptionRole || text.hidden || text.cropped || text.text === '') continue
+    if (isCaptionRole || text.hidden || text.partiallyHidden || text.cropped || text.text === '') continue
     if (FIGURE_TEXT_PREFIX.test(text.text)) {
       add('caption-non-caption-text', `图面文字「${text.text}」缺少 caption 角色，不能作为图号证据`)
     }
@@ -699,7 +640,8 @@ function evaluateCaptionEvidence(input: {
     )
   }
   if (options.documentCarriesCaption === true) {
-    const drawn = visibleCaptions.length > 0 || metadataCaptions.length > 0 || roleTexts.some(text => text.text !== '')
+    const drawn = visibleCaptions.length > 0 || metadataCaptions.length > 0
+      || roleTexts.some(text => text.text !== '' || text.rawText !== '')
       || options.captionInImage === true
     if (drawn) {
       add('caption-document-duplicate', '图号由文档承载时不得在图内重复绘制图号文本或写入图号 metadata')

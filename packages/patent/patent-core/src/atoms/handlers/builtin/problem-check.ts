@@ -146,6 +146,32 @@ function collectFeatures(
 }
 
 /**
+ * Check every structured feature input for non-string or blank entries that the
+ * tolerant readers would otherwise drop silently.
+ * @param state - Stage state.
+ * @param featureKeys - Configured feature keys.
+ * @param texts - Collected diff text segments.
+ * @returns The offending key or JSON field, or undefined when all values are readable.
+ */
+function malformedFeatureInput(
+  state: PipelineState,
+  featureKeys: readonly string[],
+  texts: readonly string[],
+): string | undefined {
+  for (const key of featureKeys) {
+    const raw = state[key]
+    if (Array.isArray(raw) && !raw.every(item => isNonEmptyString(item))) return `state.${key}`
+  }
+  for (const text of texts) {
+    const parsed = readDiffJson(text)
+    const raw = parsed?.['distinguishing_features']
+    if (raw === undefined) continue
+    if (!Array.isArray(raw) || !raw.every(item => isNonEmptyString(item))) return 'diff.distinguishing_features'
+  }
+  return undefined
+}
+
+/**
  * 汇总实际解决的技术问题：JSON 字段优先，其次平面文本句。
  * @param texts - diff 文本分段。
  * @returns 问题文本；全部缺失时 undefined。
@@ -286,6 +312,10 @@ export class ProblemCheckHandler implements StageHandler {
     }
 
     const texts = collectDiffTexts(state, diffKeys)
+    const malformedFeatures = malformedFeatureInput(state, featureKeys, texts)
+    if (malformedFeatures !== undefined) {
+      return degraded('problem-check', `${malformedFeatures} 含非字符串或空白区别特征，无法完成技术问题合规检查`)
+    }
     const problem = collectProblem(texts)
     if (problem === undefined) {
       // 没有技术问题就没有可校验的对象：报告如实写未执行，passed 不能写 true，否则

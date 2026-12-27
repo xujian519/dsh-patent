@@ -20,7 +20,7 @@ kind: "package-reference"
 <a id="package-surface"></a>
 ## 包接口
 
-`PATENT_FILING_MANAGED_SERVICE` 与 `PATENT_FIGURE_CAPABILITIES_SERVICE` 是两个 Cordis 服务键。`PatentFilingManagedHost` 及其请求、结果、校验与 scope 类型定义提供方必须返回的结构。`FigureCapabilityProviders` 从 `patent-core` 重导出，附图校验词汇仍归该包所有。`DeliveryProfile` 统一保存共享的 `review` 与 `formal` 取值。
+`PATENT_FILING_MANAGED_SERVICE` 与 `PATENT_FIGURE_CAPABILITIES_SERVICE` 是两个 Cordis 服务键。`PatentFilingManagedHost` 及其 `ManagedFilingInputCheckResult`、请求、校验与 scope 类型定义提供方必须返回的结构。`FigureCapabilityProviders` 从 `patent-core` 重导出，附图校验词汇仍归该包所有。`DeliveryProfile` 统一保存共享的 `review` 与 `formal` 取值。
 
 提供方、案件存储、附图校验与回执检查仍归各自的插件所有。消费者可以在测试中注入独立提供方，也可以在生产组合中接入 tools 提供方。
 

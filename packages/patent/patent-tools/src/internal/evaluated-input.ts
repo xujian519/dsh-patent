@@ -17,11 +17,11 @@
  * @module @deepseek-ai/dsh-patent-tools/internal/evaluated-input
  */
 
-import { contentHash } from '@deepseek-ai/dsh-patent-core'
+import { canonicalJson, contentHash } from '@deepseek-ai/dsh-patent-core'
 
-/** One text input, as the evaluation that produced a result read it. */
+/** One input identity, as the evaluation that produced a result read it. */
 export type EvaluatedText = {
-  /** Input field name (`text`, `title`, `abstract`, `claims`). */
+  /** Input field name (`text`, `title`, `abstract`, `claims`, or a structured input). */
   field: string
   /** Characters read (UTF-16 units — the count `String.length` reports). */
   chars: number
@@ -58,6 +58,24 @@ export function evaluatedTexts(fields: Record<string, string | undefined>): Eval
   const evaluated: EvaluatedText[] = []
   for (const [field, value] of Object.entries(fields)) {
     if (value !== undefined) evaluated.push({ field, chars: value.length, digest: contentHash(value) })
+  }
+  return evaluated
+}
+
+/**
+ * Describe structured inputs that can change a verdict, blocker, or
+ * not-assessed item. Canonical JSON gives each value a stable digest so two
+ * calls with identical text but different figure/claim structures have
+ * different identities.
+ * @param fields - Input field name → structured value (omit absent fields).
+ * @returns one entry per supplied field.
+ */
+export function evaluatedStructured(fields: Record<string, unknown>): EvaluatedText[] {
+  const evaluated: EvaluatedText[] = []
+  for (const [field, value] of Object.entries(fields)) {
+    if (value === undefined) continue
+    const json = canonicalJson(value)
+    evaluated.push({ field, chars: json.length, digest: contentHash(json) })
   }
   return evaluated
 }

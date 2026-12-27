@@ -1,10 +1,10 @@
 /** Ensure a macOS Desktop payload carries the Computer Use helper its bundled provider requires. */
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { constants, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { execa } from 'execa'
-import { nativeExecutablePath } from '../../../packages/computer-use/cua-macos/src/native-build.ts'
 import { CUA_MANIFEST } from '../../../scripts/cua-helper/payload.ts'
 import { pnpmCommand } from '../../../scripts/release/process.ts'
 
@@ -58,9 +58,17 @@ export function shipsMacOSCuaHelper(manifests: CuaHelperManifests): boolean {
 }
 
 async function installedExecutable(directory: string): Promise<string | undefined> {
+  const receipt = JSON.parse(readFileSync(join(directory, 'current.json'), 'utf8')) as { bundle?: unknown }
+  if (typeof receipt.bundle !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.bundle)) {
+    throw new Error(`desktop CUA helper: ${directory}/current.json has an invalid bundle`)
+  }
   for (const variant of ['release', 'dev'] as const) {
-    try { return await nativeExecutablePath(directory, variant) }
-    catch (error) {
+    const application = variant === 'dev' ? 'DSH Computer Use Dev.app' : 'DSH Computer Use.app'
+    const executable = join(directory, receipt.bundle, application, 'Contents', 'MacOS', 'dsh-cua-native')
+    try {
+      await access(executable, constants.X_OK)
+      return executable
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
   }

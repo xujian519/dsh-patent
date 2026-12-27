@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { InvocationModel, PackageModel, RemoteBoundaryModel } from '../src/model.ts'
-import { validateInvocationIdentity } from '../src/remote-analyzer.ts'
+import type { InvocationModel, PackageModel, RemoteBoundaryModel } from '../src/model/model.ts'
+import { validateInvocationIdentity } from '../src/compiler/analyzer.ts'
 
 /**
  * The cross-package identity check of one face's Remote invocations. Both conflicts it reports — two

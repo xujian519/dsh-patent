@@ -15,8 +15,9 @@ type Files = Readonly<Record<string, readonly WorkspaceDirectoryEntry[]>>
 const sessionId = 's1' as SessionId
 
 function directory(entries: Files): WorkspaceProbeRemote['list'] {
-  return async (_session, path) => {
-    const value = entries[path]
+  return async (_session, location) => {
+    const path = location.path
+    const value = entries[path] ?? entries[path.replace(/^\/ws\//, '')]
     if (value === undefined) {
       throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path })
     }
@@ -26,7 +27,8 @@ function directory(entries: Files): WorkspaceProbeRemote['list'] {
 
 function probe(files: Files, resolve: (path: string) => string = path => path) {
   const remote: WorkspaceProbeRemote = {
-    stat: async (_session, path) => {
+    stat: async (_session, location) => {
+      const path = location.path
       if (path === 'missing.md') {
         return { ok: false, error: new RemoteError('workspace-file/not-found', 'gone', { path }) }
       }
@@ -50,7 +52,7 @@ describe('statVersions', () => {
     const { remote, probe: workspace } = probe({}, path => `/abs/${path}`)
     const stat = vi.spyOn(remote, 'stat')
     await workspace.statVersions(['out/report.md'])
-    expect(stat).toHaveBeenCalledWith(sessionId, '/abs/out/report.md', expect.any(AbortSignal))
+    expect(stat).toHaveBeenCalledWith(sessionId, { path: '/abs/out/report.md' }, expect.any(AbortSignal))
   })
 })
 
@@ -96,7 +98,7 @@ describe('unregisteredDeliverables', () => {
     const { remote, probe: workspace } = probe(files)
     const list = vi.spyOn(remote, 'list')
     await workspace.unregisteredDeliverables([])
-    expect(list).toHaveBeenCalledWith(sessionId, '.', expect.any(AbortSignal))
+    expect(list).toHaveBeenCalledWith(sessionId, { path: '.' }, expect.any(AbortSignal))
   })
 
   it('excludes paths the session already lists, with or without a ./ prefix', async () => {
@@ -167,10 +169,13 @@ describe('unregisteredDeliverables', () => {
   it('fails loudly when the workspace root cannot be listed', async () => {
     const remote: WorkspaceProbeRemote = {
       stat: async () => { throw new Error('unused') },
-      list: async (_session, path) => ({
-        ok: false,
-        error: new RemoteError('workspace-file/outside-workspace', `"${path}" is outside`, { path }),
-      }),
+      list: async (_session, location) => {
+        const path = location.path
+        return {
+          ok: false,
+          error: new RemoteError('workspace-file/outside-workspace', `"${path}" is outside`, { path }),
+        }
+      },
     }
     const workspace = createWorkspaceProbe(remote, sessionId, path => path)
     await expect(workspace.unregisteredDeliverables([])).rejects.toThrow('is outside')

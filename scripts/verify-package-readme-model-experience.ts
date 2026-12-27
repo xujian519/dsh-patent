@@ -30,6 +30,7 @@ interface SentenceContract {
  * so an absent section cannot be mistaken for forgotten documentation.
  */
 const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
+  'packages/typert/api-extractor': 'Private build-time extraction for a human code-review preview; it registers no tools and constructs no model input.',
   'packages/fs/fs-patch': 'The pure library only parses caller-supplied patch text and applies hunks to text; consumers own tools, execution, capture, and model output.',
   'packages/util/file-drag': 'The package resolves export names and declares native file operations; it does not construct model input.',
   'packages/core/scope': 'The package is a model-agnostic registration and lifecycle primitive; model-facing consumers own any context selection.',
@@ -48,6 +49,8 @@ const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
   'packages/legal/legal-knowledge': 'The package is a model-agnostic search service; consumers own tool schemas and result rendering.',
   'packages/law/law-core': 'The package only computes citation text, reference, overlap, and decision values; the legal-law and patent-law tool packages own every model-facing surface.',
   'packages/law/knowledge-core': 'The package only computes search text, result caps, and statute validity values; the legal-knowledge and patent-knowledge engines own every model-facing surface.',
+  'packages/util/text-detection': 'The package only classifies and decodes caller-supplied bytes; consumers own every model-facing use.',
+  'packages/util/text-secrets': 'The package only recognizes credentials in caller-supplied text; consumers own every model-facing use.',
 }
 
 /**
@@ -211,6 +214,8 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/client/ui-patent-teams': { kind: 'none', reason: 'Browser-side UI plugin layer; folds durable patent-teams session events into views without changing model context.' },
   'packages/client/ui-patent-workbench': { kind: 'none', reason: 'Browser-side read-only figure workbench view; renders immutable case evidence without changing model context.' },
   'packages/client/ui-patent-writing': { kind: 'none', reason: 'Browser-side read-only writing workbench view; renders committed case documents and materials without changing model context.' },
+  'packages/client/input-trigger': { kind: 'none', reason: 'Browser-side input trigger routing; registers nothing model-facing.' },
+  'packages/client/commands': { kind: 'none', reason: 'The browser command service definition registers no model-facing tools or messages.' },
   'packages/client/ui-input-trigger': { kind: 'none', reason: 'Browser-side UI plugin layer; registers nothing model-facing.' },
   'packages/client/ui-reference': { kind: 'indirect', reason: 'Browser-side reference selection delegates file guidance and session snapshot preparation to Host-owned providers.' },
   'packages/client/ui-commands': { kind: 'indirect', reason: 'The dispatch paths trigger the host command.execute RPC; each command handler\'s host package owns any model-visible effect.' },
@@ -290,6 +295,8 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/session/session-turn-outline': { kind: 'none', reason: 'The turnOutline unit folds already-logged turn boundaries into a client-facing read model and registers nothing model-facing.' },
   'packages/session-query/session-query': { kind: 'none', reason: 'The trusted query service exposes cloned records only to callers and registers nothing model-facing.' },
   'packages/session-query/session-query-sqlite': { kind: 'none', reason: 'The search backend returns hits only to callers and registers nothing model-facing.' },
+  'packages/session-search/session-search': { kind: 'none', reason: 'The abstract search service definition exposes query contracts to Host callers and registers nothing model-facing.' },
+  'packages/session-search/session-search-sqlite': { kind: 'none', reason: 'The search provider answers Host callers and registers nothing model-facing.' },
   'packages/boot/config-editor': { kind: 'indirect', reason: 'Configuration consumers own model-visible behavior; this service persists profile edits.' },
   'packages/settings/settings': { kind: 'indirect', reason: 'The seam stores and resolves user settings; consumer plugins own any model-facing content fed by a value.' },
   'packages/credentials/credentials': { kind: 'indirect', reason: 'The seam resolves credential references; the consuming adapter owns every model-facing use a value authorizes.' },

@@ -33,6 +33,7 @@ import { StreamFrameGate } from './stream-frame-gate.ts'
  * @param fileMentions - workspace file references the source may resolve, when the owner supplies them.
  * @param pathImages - path images the source may resolve, when the owner supplies them.
  * @param omitHtml - whether raw HTML renders nothing instead of literal text.
+ * @param textInteractionSource - whether settled links support text selection interactions.
  * @returns the settled elements, without the streaming renderer's per-frame caching.
  */
 export function renderSettled(
@@ -41,6 +42,7 @@ export function renderSettled(
   fileMentions: MarkdownFileMentions | undefined,
   pathImages: MarkdownPathImages | undefined,
   omitHtml: boolean,
+  textInteractionSource: boolean,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -51,6 +53,7 @@ export function renderSettled(
     fileMentions,
     pathImages,
     omitHtml,
+    textInteractionSource,
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),

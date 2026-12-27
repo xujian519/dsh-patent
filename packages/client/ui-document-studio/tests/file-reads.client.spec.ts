@@ -6,7 +6,7 @@
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceByteReadOptions, WorkspaceFileBytes } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { WorkspaceByteReadOptions, WorkspaceLocation, WorkspaceFileBytes } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { describe, expect, it, vi } from 'vitest'
 import { createFileReads, decodeByteWindow } from '../src/client/file-reads.ts'
 import type { WorkspaceFilesRemote } from '../src/client/file-reads.ts'
@@ -36,7 +36,7 @@ function remoteFace(
   complete: RemoteResult<WorkspaceFileBytes> = window,
 ): { remote: WorkspaceFilesRemote; readBytes: ReturnType<typeof vi.fn> } {
   const readBytes = vi.fn(
-    (_sessionId: SessionId, _path: string, options: WorkspaceByteReadOptions) =>
+    (_sessionId: SessionId, _location: WorkspaceLocation, options: WorkspaceByteReadOptions) =>
       Promise.resolve(options.range === undefined ? complete : window),
   )
   return { remote: { readBytes }, readBytes }
@@ -88,7 +88,7 @@ describe('createFileReads', () => {
     const reads = createFileReads(remote, SESSION, resolve)
     await expect(reads.readFileText('out/index.html')).resolves.toEqual({ content: 'hi', truncated: true })
     // No window length travels: the Host's configured cap is the budget.
-    expect(readBytes).toHaveBeenCalledWith(SESSION, '/w/out/index.html', { range: {} })
+    expect(readBytes).toHaveBeenCalledWith(SESSION, { path: '/w/out/index.html' }, { range: {} })
     expect(readBytes).toHaveBeenCalledTimes(1)
   })
 
@@ -109,7 +109,7 @@ describe('createFileReads', () => {
     const reads = createFileReads(remote, SESSION, resolve)
     await expect(reads.readFileTextComplete('out/index.html')).resolves.toEqual({ content: 'FULL', truncated: false })
     // An absent range is the complete read: one call, no window request.
-    expect(readBytes).toHaveBeenCalledWith(SESSION, '/w/out/index.html', {})
+    expect(readBytes).toHaveBeenCalledWith(SESSION, { path: '/w/out/index.html' }, {})
     expect(readBytes).toHaveBeenCalledTimes(1)
   })
 

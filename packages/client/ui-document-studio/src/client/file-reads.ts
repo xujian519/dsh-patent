@@ -10,7 +10,7 @@
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceByteReadOptions, WorkspaceFileBytes } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { WorkspaceByteReadOptions, WorkspaceFileBytes, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 
 /** One read's text and whether it is the file's complete text. */
 export interface ReadFileText {
@@ -37,7 +37,7 @@ export interface WorkspaceFilesRemote {
    * Read one byte window of a workspace file, or its complete bytes when no
    * range is given.
    * @param sessionId - the session whose workspace resolves `path`.
-   * @param path - workspace path, absolute or relative to the workspace root.
+   * @param location - target execution host and absolute file path.
    * @param options - the window; an absent `range` reads the complete file
    * under the Host's full-file cap, and a range's absent `length` means the
    * Host's configured window cap.
@@ -46,7 +46,7 @@ export interface WorkspaceFilesRemote {
    */
   readBytes(
     sessionId: SessionId,
-    path: string,
+    location: WorkspaceLocation,
     options: WorkspaceByteReadOptions,
     signal?: AbortSignal,
   ): Promise<RemoteResult<WorkspaceFileBytes>>
@@ -151,12 +151,12 @@ export function createFileReads(
   }
   return {
     readFileText: async (path: string): Promise<ReadFileText> => {
-      const result = await remote.readBytes(sessionId, resolve(path), { range: {} })
+      const result = await remote.readBytes(sessionId, { path: resolve(path) }, { range: {} })
       if (!result.ok) throw new WorkspaceReadError(result.error.message, result.error.code)
       return decode(path, result.value)
     },
     readFileTextComplete: async (path: string): Promise<CompleteReadText> => {
-      const result = await remote.readBytes(sessionId, resolve(path), {})
+      const result = await remote.readBytes(sessionId, { path: resolve(path) }, {})
       // A range-less read reports `eof: true` on every success, so the window is
       // the complete file whenever the Host admits it.
       if (result.ok) return { truncated: false, content: decode(path, result.value).content }

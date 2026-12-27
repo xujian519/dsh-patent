@@ -44,6 +44,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
+        # The native TypeScript 7 host and client aggregate checks peak near 9 GB
+        # and 6 GB; running them together exceeds the 16 GB ubuntu-latest runner
+        # and the runner is shut down. One gate at a time stays within memory.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run typecheck
 
       - name: Lint
@@ -324,6 +329,12 @@ jobs:
         run: pnpm run build:native-system
 
       - name: Build
+        # The native TypeScript 7 host and client aggregate checks peak near 9 GB
+        # and 6 GB; running them with sibling bundle gates exceeds the 16 GB
+        # ubuntu-latest runner and the runner is shut down. One gate at a time
+        # keeps the build within memory.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run build
 
       - name: Prepare bubblewrap
@@ -381,6 +392,10 @@ jobs:
       - name: Build
         # The lane boots the shipped profiles from `lib/`, and `pnpm run build`
         # also builds the native system addon the Session log flocks through.
+        # Serial gates keep the native TypeScript 7 aggregate checks within the
+        # 16 GB ubuntu-latest runner's memory.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run build
 
       - name: Recorded-session snapshots
@@ -446,7 +461,10 @@ jobs:
 
       - name: Build
         # The drivers serve the shipped client bundles from `apps/web/dist`,
-        # which `build:web` writes inside this aggregate.
+        # which `build:web` writes inside this aggregate. Serial gates keep the
+        # native TypeScript 7 aggregate checks within the 16 GB runner's memory.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run build
 
       - name: Assembled Web snapshots
@@ -496,7 +514,10 @@ jobs:
         # view and pass vacuously. A separate job keeps the unbuilt-tree
         # precondition the unit lane runs under, which the lib-consuming
         # suites (webworker-packer image-loadable, client ui-trajectory
-        # client-bundle) depend on to self-skip.
+        # client-bundle) depend on to self-skip. Serial gates keep the native
+        # TypeScript 7 aggregate checks within the 16 GB runner's memory.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run build
 
       - name: Hygiene gates

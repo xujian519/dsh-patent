@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -137,7 +137,7 @@ describe('self-evolve under a real agent loop', () => {
       },
       ...config,
     })
-    const agent = await ctx.agentLoop.create(SessionId('lifecycle-session'), { provider: 'mock', model: 'mock' }, { cwd })
+    const agent = await createTestAgent(ctx, SessionId('lifecycle-session'), { provider: 'mock', model: 'mock' }, { cwd })
     return { ctx, agent }
   }
 

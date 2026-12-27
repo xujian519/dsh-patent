@@ -1,7 +1,7 @@
 /** Chat-owned per-Session view state. */
 
 /** Tool call identity as carried by Chat nodes, owned by the host LLM vocabulary. */
-export type { ToolCallId } from '@deepseek-ai/dsh-llm'
+export type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 
 /** One manual whole-Turn disclosure choice for a Turn answer generation. */
 export interface TurnProcessViewEntry {

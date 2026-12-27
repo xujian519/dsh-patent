@@ -72,9 +72,10 @@ New packages join existing groups; a new group updates its README and this table
 | [`patent/`](patent/README.md) | Patent domain plugins ported from Sati: engines, tools, rule gates, and knowledge access |
 | [`legal/`](legal/README.md) | Legal domain plugins: knowledge-base query seam, citation gate, triple-attribute evidence scorer |
 | [`law/`](law/README.md) | Statute-citation and knowledge-query machinery for the legal and patent domains |
-| [`session/`](session/README.md) | Durable session data: persistence and projection seams, log-backed titles, reporting |
-| [`session-query/`](session-query/README.md) | Session retrieval: bounded reads, lineage, semantic filtering, SQLite full-text search |
-| [`settings/`](settings/README.md) | User-settings seam and file-backed provider |
+| [`session/`](session/README.md) | Durable session data plane: persistence seam + backends, projection seam, log-backed titles, session reporting |
+| [`session-query/`](session-query/README.md) | Session retrieval family: logical corpus, bounded reads, lineage, semantic filtering, SQLite full-text search |
+| [`session-search/`](session-search/README.md) | Standalone session full-text search seam and indexing backends |
+| [`settings/`](settings/README.md) | User-settings seam + file-backed provider |
 | [`credentials/`](credentials/README.md) | Credential-reference and credential-record seam + env-over-`.env` provider + authorization flows that ask a human |
 | [`account/`](account/README.md) | DeepSeek account sign-in and Host-only request credentials |
 | [`storage/`](storage/README.md) | Non-session storage hub + backends + domain form |

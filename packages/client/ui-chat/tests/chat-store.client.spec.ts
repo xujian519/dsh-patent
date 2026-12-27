@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import type { ToolCallId as HostToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolCallId as HostToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { ToolCallId } from '../src/client/contract/store.ts'
 import { createChatStore, storedTurnProcessEntry, turnProcessOpen } from '../src/client/stores.ts'
 

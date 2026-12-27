@@ -79,7 +79,7 @@ export const MarkdownText = memo(function MarkdownText({
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, labels, fileMentions, pathImages, omitHtml)
+      return renderSettled(text, labels, fileMentions, pathImages, omitHtml, textInteractionSource)
     }
     if (streamRef.current === null || streamLabelsRef.current !== labels
       || streamGateRef.current !== frameGate || streamOmitHtmlRef.current !== omitHtml) {
@@ -89,7 +89,7 @@ export const MarkdownText = memo(function MarkdownText({
       streamOmitHtmlRef.current = omitHtml
     }
     return streamRef.current.render(text)
-  }, [text, streaming, labels, fileMentions, pathImages, frameGate, omitHtml, frameTick])
+  }, [text, streaming, labels, fileMentions, pathImages, frameGate, omitHtml, textInteractionSource, frameTick])
   // A frame the streaming renderer held back still has to land when the reply
   // pauses, so its cool-down is awaited here rather than left to the next chunk.
   useEffect(() => {

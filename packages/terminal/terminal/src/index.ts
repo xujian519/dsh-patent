@@ -106,7 +106,7 @@ export class TerminalSessionService extends Service {
    * @returns disposer that removes exactly this contribution.
    */
   registerBackend(backend: TerminalBackend): () => void {
-    if (backend.type.length === 0) throw new TypeError('PTY backend type must be non-empty')
+    if (backend.type.length === 0) throw /* plain-error: caller contract violation; the public service API reports an empty backend type as TypeError. */ new TypeError('PTY backend type must be non-empty')
     if (this.backends.has(backend.type)) {
       throw new TerminalError(`a PTY backend named "${backend.type}" is already registered`, 'DUPLICATE_BACKEND')
     }
@@ -140,7 +140,7 @@ export class TerminalSessionService extends Service {
     this.ensureOwnerCleanup(owner)
     const backend = this.backends.get(request.type)
     if (backend === undefined) throw new TerminalError(`no PTY backend registered for "${request.type}"`, 'NO_BACKEND')
-    if (request.name !== undefined && request.name.length === 0) throw new TypeError('PTY session name must be non-empty')
+    if (request.name !== undefined && request.name.length === 0) throw /* plain-error: caller contract violation; the public service API reports an empty session name as TypeError. */ new TypeError('PTY session name must be non-empty')
     const releaseName = this.reserveName(owner, request.name)
     const spawnReservation = this.reserveSpawn(owner)
     const backendSignal = signal === undefined

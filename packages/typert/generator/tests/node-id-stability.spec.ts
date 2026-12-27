@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { WorkspaceAnalyzer } from '../src/analyzer.ts'
-import type { FaceModel, TypeNodeModel } from '../src/model.ts'
+import { WorkspaceAnalyzer } from '../src/compiler/analyzer.ts'
+import type { FaceModel, TypeNodeModel } from '../src/model/model.ts'
 
 const typeModelRoot = resolve(import.meta.dirname, 'fixtures/type-model')
 const remoteModelRoot = resolve(import.meta.dirname, 'fixtures/remote-model')

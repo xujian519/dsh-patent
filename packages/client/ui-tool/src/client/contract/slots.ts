@@ -148,6 +148,8 @@ export type ToolHostInfoInjected = {
 export interface ToolFileInjected {
   /** Resolve an argument from the live Session directory. @param path - Recorded path. @returns Host path. */
   resolveFilePath: (path: string) => string
+  /** Read the active non-local execution host id at gesture time. */
+  resolveFileHost?: () => string | undefined
 }
 
 /** Full props of the Tool call-tree renderer registered as a tool-call Chat Node. */

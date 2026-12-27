@@ -50,7 +50,9 @@ const RECORDED_CI_MS = {
   listRepeat: 2_636.4,
   // Highest of five hosted CI samples; the reports do not record the runner model.
   searchFirst: 256.7,
-  searchComplete: 36_400,
+  // Highest hosted CI sample: 87.3 s on AMD EPYC 9V74; the earlier 36.4 s
+  // samples did not cover that runner model.
+  searchComplete: 87_400,
   searchRepeat: 27.3,
   forkStratumMedian: 95.5,
   forkP99: 1_066.2,
@@ -62,7 +64,7 @@ const EXPECTED_CI_MS = {
   listFirst: 3_300,
   listRepeat: 2_700,
   searchFirst: 300,
-  searchComplete: 37_000,
+  searchComplete: 88_000,
   searchRepeat: 60,
   forkStratumMedian: 100,
   forkP99: 1_100,

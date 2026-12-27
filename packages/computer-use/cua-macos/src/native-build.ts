@@ -44,17 +44,17 @@ export async function resolveNativeExecutable(spec: NativeHelperSpec): Promise<s
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     throw new Error(`Computer use helper application is missing from ${directory}; this installation does not include the signed helper`, { cause: error })
   }
-  let firstMissing: NodeJS.ErrnoException | undefined
-  for (const variant of ['release', 'dev'] as const) {
-    const application = variant === 'dev' ? 'DSH Computer Use Dev.app' : 'DSH Computer Use.app'
-    const executable = join(directory, receipt.bundle, application, 'Contents', 'MacOS', 'dsh-cua-native')
+  const release = join(directory, receipt.bundle, 'DSH Computer Use.app', 'Contents', 'MacOS', 'dsh-cua-native')
+  try {
+    await access(release, constants.X_OK)
+    return release
+  } catch (releaseError) {
+    const development = join(directory, receipt.bundle, 'DSH Computer Use Dev.app', 'Contents', 'MacOS', 'dsh-cua-native')
     try {
-      await access(executable, constants.X_OK)
-      return executable
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      firstMissing ??= error as NodeJS.ErrnoException
+      await access(development, constants.X_OK)
+      return development
+    } catch {
+      throw releaseError
     }
   }
-  throw firstMissing ?? /* plain-error: Preserves the missing-application filesystem error from either packaged helper variant. */ new Error(`Computer use helper application is missing from ${directory}`)
 }

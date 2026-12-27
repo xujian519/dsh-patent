@@ -4,7 +4,7 @@ import * as yaml from 'js-yaml'
 import { expect, it } from 'vitest'
 
 it('delegates only master push tips and manual refreshes with exactly the two Pages App secrets', () => {
-  const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github/workflows/api-map-master.yml'), 'utf8')) as {
+  const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github/workflows-disabled/api-map-master.yml'), 'utf8')) as {
     on: Record<string, unknown>
     permissions: unknown
     concurrency?: unknown

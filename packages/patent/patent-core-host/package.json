@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-core-host",
   "description": "Host and persistence adapters for the pure patent-core library: session working-directory resolution, case-directory path lookup, JSON file stores, file-backed graph checkpoints, claim-chart persistence, evidence-rule loading, IPC standards lookup, and the file-backed claim-chart source port",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

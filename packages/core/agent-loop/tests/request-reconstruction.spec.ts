@@ -25,7 +25,7 @@ import { createTestAgent, createDetachedSession } from '@deepseek-ai/dsh-agent-l
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'outer-wrapper': { kind: 'outer-wrapper' } & ContextFormed
     'test': { kind: 'test' } & ContextFormed

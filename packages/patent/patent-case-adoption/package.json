@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-case-adoption",
   "description": "Read-only discovery, classification, adoption preview, and confirmed immutable adoption commits for legacy patent case directories",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

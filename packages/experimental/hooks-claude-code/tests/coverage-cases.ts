@@ -20,7 +20,7 @@ import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'policy': { kind: 'policy' } & ContextFormed
   }

@@ -18,7 +18,7 @@ import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } fr
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from './mock-adapter.ts'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'loop-test': { kind: 'loop-test' } & ContextFormed
     'max-tokens-test': { kind: 'max-tokens-test' } & ContextFormed

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-patent-case-tools",
   "description": "Per-call patent-case adapters: scoped workflow artifacts, candidate registration, and host-controlled writes",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

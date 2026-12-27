@@ -5,7 +5,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
-import type { ManagedFilingInputCheckResult, PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-filing'
+import type { ManagedFilingInputCheckResult, PatentFilingManagedHost } from '@deepseek-ai/dsh-patent-capabilities'
 import type { Config } from './config.ts'
 import { createScopedFigureCapabilityProviders } from './figure/capabilities.ts'
 import type { FigureCapabilityProviderOptions } from './figure/capabilities.ts'

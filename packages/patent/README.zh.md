@@ -25,6 +25,7 @@ patent 组按历史迁移计划 `docs/sati-as-dsh-plugins-plan.md` 将 Sati 专�
 | [`patent-case-adoption/`](patent-case-adoption/README.zh.md) | 旧专利案件目录的只读发现、分类、接管预览与经确认的不可变接管提交。 | — |
 | [`patent-case-policy/`](patent-case-policy/README.zh.md) | 受管案件会话绑定、模型与联网准入、普通文件工具保护及外部变更记录。 | `patentCasePolicy` |
 | [`patent-case-tools/`](patent-case-tools/README.zh.md) | 逐调用受管案件适配器：无路径制品、候选登记与仅宿主写入。 | — |
+| [`patent-capabilities/`](patent-capabilities/README.zh.md) | 成文、工具与证明报告消费者共享的中立服务键、结构契约、证明等级和呈现键。 | — |
 | [`patent-workflow/`](patent-workflow/README.zh.md) | 执行管线：workflow/flexible-plan/plantask 状态机 + HITL 审批。 | `patentWorkflow` |
 | [`patent-tools/`](patent-tools/README.zh.md) | 模型可见专利工具集（检索/元数据/法律状态/判例/撰写/渲染/规则检查/TRIZ 分析）。 | （注册于 `ctx.tools`） |
 | [`patent-teams/`](patent-teams/README.zh.md) | 持久多智能体团队：队长领导成员、依赖感知任务、邮箱消息、共享任务调度器。 | `patentTeams` |

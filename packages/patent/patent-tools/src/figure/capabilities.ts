@@ -8,13 +8,13 @@
  */
 
 import { artifactRef, canonicalJson, FigureCapabilityError, sha256Hex } from '@deepseek-ai/dsh-patent-core'
+import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-capabilities'
 import type { CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type {
   AcceptanceArtifactReader,
   ApprovalScope,
   FigureAcceptanceFile,
-  FigureCapabilityProviders,
   FigureDeliveryRecord,
   FigureDeliveryRecordRequest,
   FigureDeliveryRecorder,

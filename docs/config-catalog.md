@@ -8781,6 +8781,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-official-bundles` | — | [`packages/util/official-bundles/src/index.ts`](../packages/util/official-bundles/src/index.ts) |
 | `@deepseek-ai/dsh-output-retention` | — | [`packages/util/output-retention/src/index.ts`](../packages/util/output-retention/src/index.ts) |
 | `@deepseek-ai/dsh-package-manifest` | — | [`packages/util/package-manifest/src/index.ts`](../packages/util/package-manifest/src/index.ts) |
+| `@deepseek-ai/dsh-patent-capabilities` | — | [`packages/patent/patent-capabilities/src/index.ts`](../packages/patent/patent-capabilities/src/index.ts) |
 | `@deepseek-ai/dsh-patent-case-adoption` | — | [`packages/patent/patent-case-adoption/src/index.ts`](../packages/patent/patent-case-adoption/src/index.ts) |
 | `@deepseek-ai/dsh-patent-case-policy` | — | [`packages/patent/patent-case-policy/src/index.ts`](../packages/patent/patent-case-policy/src/index.ts) |
 | `@deepseek-ai/dsh-patent-case-tools` | — | [`packages/patent/patent-case-tools/src/index.ts`](../packages/patent/patent-case-tools/src/index.ts) |

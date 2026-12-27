@@ -14,6 +14,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import type {
+  CandidateValidationRequirement,
+  ManagedFilingCandidateRegistration,
+  ManagedFilingInputCheckResult,
+  ManagedFilingScope,
+  ManagedFilingValidationRecord,
+  ManagedFilingValidationWrite,
+} from '@deepseek-ai/dsh-patent-capabilities'
+export type { ManagedFilingInputCheckResult } from '@deepseek-ai/dsh-patent-capabilities'
 import {
   FigureCapabilityError,
   isJsonRecord,
@@ -62,80 +71,8 @@ import { contentFromDraft } from './fromDraft.ts'
 export { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from './managed-draft.ts'
 
 type ManagedFilingDigest = Branded<'PatentCaseDigest'>
-type ManagedFilingMatterId = Branded<'PatentCaseMatterId'>
 type ManagedFilingResourceId = Branded<'PatentCaseResourceId'>
 type ManagedFilingRevisionId = Branded<'PatentCaseRevisionId'>
-type ManagedFilingCandidateId = Branded<'PatentCaseCandidateId'>
-
-/** Structural validation requirement accepted by the managed filing scope port. */
-export interface CandidateValidationRequirement {
-  readonly capability: string
-  readonly implementationVersion: string
-  readonly ruleVersion: string
-}
-
-/** Immutable professional validation recorded through the managed filing scope port. */
-export interface ManagedFilingValidationRecord {
-  readonly recordId: ManagedFilingDigest
-  readonly validationId: string
-  readonly restrictionGeneration: number
-}
-
-/** Validation input written through the managed filing scope port. */
-export interface ManagedFilingValidationWrite {
-  readonly validationId?: string
-  readonly capability: string
-  readonly implementationVersion: string
-  readonly ruleVersion: string
-  readonly inputRefs: readonly string[]
-  readonly outputDigests: readonly ManagedFilingDigest[]
-  readonly outcome: 'passed' | 'failed' | 'not_assessed'
-  readonly conditions: readonly string[]
-  readonly integration?: {
-    readonly mode: 'independent' | 'joint'
-    readonly revisionRefs: readonly {
-      readonly resourceId: ManagedFilingResourceId
-      readonly revisionId: ManagedFilingRevisionId
-      readonly snapshotDigest: ManagedFilingDigest
-    }[]
-  }
-}
-
-/** Immutable candidate returned by the managed filing scope port. */
-export interface ManagedFilingCandidateRegistration {
-  readonly status: 'recorded' | 'replayed'
-  readonly candidateId: ManagedFilingCandidateId
-  readonly candidateRecordId: ManagedFilingDigest
-  readonly artifactRefs: readonly string[]
-}
-
-/** Managed scope port consumed by the pure filing package without importing the case store. */
-export interface ManagedFilingScope {
-  readonly matterId: ManagedFilingMatterId
-  readonly action: string
-  readonly baseRevisions: readonly {
-    readonly resourceId: ManagedFilingResourceId
-    readonly revisionId: ManagedFilingRevisionId | null
-  }[]
-  readonly artifacts: {
-    getArtifact(ref: string): Promise<{ readonly text: string }>
-  }
-  readObject(digest: ManagedFilingDigest): Promise<{ readonly bytes: Uint8Array }>
-  readRevision(
-    resourceId: ManagedFilingResourceId,
-    revisionId: ManagedFilingRevisionId,
-  ): Promise<{ readonly bytes: Uint8Array; readonly snapshotDigest: ManagedFilingDigest }>
-  putObject(content: string | Uint8Array): Promise<{
-    readonly digest: ManagedFilingDigest
-    readonly byteLength: number
-  }>
-  putValidation(write: ManagedFilingValidationWrite): Promise<ManagedFilingValidationRecord>
-  registerCandidate(options?: {
-    readonly artifactDigests?: readonly ManagedFilingDigest[]
-    readonly inputRefs?: readonly string[]
-    readonly requiredValidations?: readonly CandidateValidationRequirement[]
-  }): Promise<ManagedFilingCandidateRegistration>
-}
 
 /** Professional validation requirement recorded by the managed review composer. */
 export const MANAGED_FILING_REVIEW_VALIDATION_REQUIREMENT: CandidateValidationRequirement = Object.freeze({
@@ -165,14 +102,6 @@ export interface ManagedFilingReviewRequest {
   readonly filingReviewRef?: string
   /** Formal signing receipt reference bound to the calculated draft digest. */
   readonly signingReceiptRef?: string
-}
-
-/** Host checks run before composing one managed filing draft. */
-export interface ManagedFilingInputCheckResult {
-  /** Non-blocking review warnings to carry on the composed result. */
-  readonly warnings?: readonly string[]
-  /** Extra input references bound into the written validation record. */
-  readonly inputRefs?: readonly string[]
 }
 
 /** Engine options plus the scoped figure capabilities supplied by the host. */

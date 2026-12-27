@@ -7,8 +7,12 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
 import * as Pkg from '@deepseek-ai/dsh-patent-filing'
 import { DEFAULT_ENGINE_TIMEOUT_MS } from '@deepseek-ai/dsh-patent-filing'
+import type { ManagedFilingDraftSaveResult } from '@deepseek-ai/dsh-patent-filing'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fakeSubprocess, stdoutHandle } from './helpers.ts'
 
@@ -237,6 +241,169 @@ describe('verify report is a domain result, not an infrastructure failure', () =
       expect(ctx.tools.getAll().some(schema => schema.name === 'verify_patent_filing')).toBe(true)
     } finally {
       python.cleanup()
+    }
+  })
+})
+
+describe('lazy capability service resolution', () => {
+  const draft = {
+    meta: {
+      caseNumber: 'CN2026-0001',
+      title: '一种装置',
+      applicant: '示例申请人',
+      inventor: '示例发明人',
+      agent: '示例代理',
+      date: '2026-12-22',
+    },
+    claims: ['一种装置，其特征在于，包括本体。'],
+    abstract: ['摘要正文。'],
+    figureFiles: [],
+    sections: {
+      technicalField: [{ kind: 'paragraph', text: '本发明属于机械领域。' }],
+      background: [{ kind: 'paragraph', text: '现有技术存在不足。' }],
+      summary: [{ kind: 'paragraph', text: '本发明提供一种装置。' }],
+      drawingDescriptions: [],
+      embodiment: [{ kind: 'paragraph', text: '下面结合附图说明。' }],
+    },
+  }
+  const savedDraft: ManagedFilingDraftSaveResult = {
+    status: 'committed',
+    candidateId: 'candidate_11111111111111111111111111111111',
+    candidateRecordId: `sha256:${'1'.repeat(64)}`,
+    commitId: `sha256:${'2'.repeat(64)}`,
+    resourceId: 'resource_11111111111111111111111111111111',
+    revisionId: 'revision_11111111111111111111111111111111',
+    snapshotDigest: `sha256:${'3'.repeat(64)}`,
+    byteLength: 128,
+  }
+
+  async function filingContext(pythonPath: string, extra: Partial<Pkg.Config> = {}): Promise<Context> {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('subprocess', fakeSubprocess(() => stdoutHandle(BUILD_REPORT)).spawner)
+    Pkg.apply(ctx, Pkg.Config({ pythonPath, ...extra }))
+    return ctx
+  }
+
+  it('resolves patentFilingManaged per call and restores setup_required after withdrawal', async () => {
+    const python = pythonStub()
+    try {
+      const ctx = await filingContext(python.path)
+      const call = () => executeToolFixture(ctx, {
+        signal: new AbortController().signal,
+        callId: ToolCallId('p05-save-draft'),
+        name: 'save_patent_filing_draft',
+        arguments: { draft },
+      })
+
+      const missing = await call()
+      expect(missing.isError).toBe(true)
+      if (!missing.isError) throw new Error('expected missing host failure')
+      expect(missing.error?.info).toMatchObject({ code: 'setup_required' })
+
+      const host = {
+        async resolveManagedFilingScope() {
+          return undefined
+        },
+        async saveManagedFilingDraft() {
+          return savedDraft
+        },
+      }
+      const withdraw = ctx.provide('patentFilingManaged', host)
+      const late = await call()
+      expect(late.isError).toBe(false)
+      if (late.isError) throw new Error('expected late host to resolve')
+      expect(late.value).toEqual(savedDraft)
+
+      withdraw()
+      const withdrawn = await call()
+      expect(withdrawn.isError).toBe(true)
+      if (!withdrawn.isError) throw new Error('expected withdrawn host failure')
+      expect(withdrawn.error?.info).toMatchObject({ code: 'setup_required' })
+
+      const withdrawRemounted = ctx.provide('patentFilingManaged', host)
+      const remounted = await call()
+      expect(remounted.isError).toBe(false)
+      withdrawRemounted()
+    } finally {
+      python.cleanup()
+    }
+  })
+
+  it('resolves patentFigureCapabilities per call and restores setup_required after withdrawal', async () => {
+    const python = pythonStub()
+    const root = mkdtempSync(join(tmpdir(), 'dsh-filing-capabilities-'))
+    try {
+      const figure = join(root, 'fig1.png')
+      writeFileSync(figure, 'png')
+      const ctx = await filingContext(python.path, { workbenchCaseRoot: root, figureEvidenceGate: 'error' })
+      const call = () => executeToolFixture(ctx, {
+        signal: new AbortController().signal,
+        callId: ToolCallId('p05-build-filing'),
+        name: 'build_patent_filing',
+        arguments: {
+          draft: {
+            ...draft,
+            figureFiles: [figure],
+            sections: { ...draft.sections, drawingDescriptions: [{ kind: 'list', items: ['整体结构示意图'] }] },
+          },
+          outputName: '能力晚到',
+          caseId: 'case-1',
+          acceptance_ref: `figure_acceptance@${'7'.repeat(64)}`,
+        },
+        agent: { session: { header: { cwd: root } } } as never,
+      })
+
+      const missing = await call()
+      expect(missing.isError).toBe(true)
+      if (!missing.isError) throw new Error('expected missing capability failure')
+      expect(missing.error?.info).toMatchObject({ code: 'setup_required' })
+
+      const provider: FigureCapabilityProviders = {
+        verification: {
+          async verify() {
+            throw new Error('late-capability-provider-reached')
+          },
+        },
+        artifacts: {
+          async read() {
+            throw new Error('late-capability-provider-reached')
+          },
+        },
+        approvals: {
+          async verify() {
+            throw new Error('late-capability-provider-reached')
+          },
+        },
+      }
+      const withdraw = ctx.provide('patentFigureCapabilities', provider)
+      const late = await call()
+      expect(late.isError).toBe(true)
+      if (!late.isError) throw new Error('expected provided capability to run')
+      const lateText = late.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+      expect(lateText).toContain('late-capability-provider-reached')
+      expect(late.error?.info).toMatchObject({ code: 'figure_evidence_rejected' })
+
+      withdraw()
+      const withdrawn = await call()
+      expect(withdrawn.isError).toBe(true)
+      if (!withdrawn.isError) throw new Error('expected withdrawn capability failure')
+      expect(withdrawn.error?.info).toMatchObject({ code: 'setup_required' })
+
+      const withdrawRemounted = ctx.provide('patentFigureCapabilities', provider)
+      const remounted = await call()
+      expect(remounted.isError).toBe(true)
+      if (!remounted.isError) throw new Error('expected remounted capability to run')
+      const remountedText = remounted.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
+      expect(remountedText).toContain('late-capability-provider-reached')
+      withdrawRemounted()
+    } finally {
+      python.cleanup()
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })

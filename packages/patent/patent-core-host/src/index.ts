@@ -6,8 +6,6 @@
  * @module @deepseek-ai/dsh-patent-core-host
  */
 
-import type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
-
 export { callCwd, toolCwdResolver, type ToolCwdResolver } from './session-cwd.ts'
 
 export {
@@ -52,13 +50,3 @@ export {
 export type { IpcStandardsIndex } from './ipc-standards-loader.ts'
 
 export { chartSourcePort, readChartSource, resolveChartSourcePolicy } from './chart-source.ts'
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /**
-     * 成文复核的三项能力；由宿主组合在成文插件的同一服务领域内发布。
-     * 未接线时为 `undefined`，成文门禁按 `figureEvidenceGate` 报 `setup_required` 或提示。
-     */
-    patentFigureCapabilities?: FigureCapabilityProviders
-  }
-}

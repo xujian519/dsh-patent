@@ -340,6 +340,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/experimental/im-connector-qq': { kind: 'none', reason: 'The platform plugin runs adapters and bot binding; message content reaches models through the IM host.' },
   'packages/patent/patent-data': { kind: 'none', reason: 'The data seam resolves and serves patent data to the tool layer; dsh-patent-tools owns every model-facing schema and result.' },
   'packages/patent/patent-knowledge': { kind: 'none', reason: 'The knowledge seam answers read-only queries for the tool layer; dsh-patent-tools owns every model-facing schema and result.' },
+  'packages/patent/patent-capabilities': { kind: 'none', reason: 'Shared service-key and proof-presentation contracts contribute no model context, tools, or Session events.' },
   'packages/patent/patent-core': { kind: 'none', reason: 'The library is pure computation for the workflow and tool layer; every model-facing schema and result is owned by its consumers.' },
   'packages/patent/patent-core-host': { kind: 'none', reason: 'The library only supplies host and persistence helpers for the workflow and tool layer; every model-facing schema and result is owned by its consumers.' },
   'packages/law/index-asset': { kind: 'none', reason: 'The library validates shipped index assets at load; every model-facing schema and result is owned by the indexes that consume it.' },

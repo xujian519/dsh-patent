@@ -200,6 +200,8 @@
     "@deepseek-ai/dsh-self-evolve-benchmark": "workspace:*",
     "@deepseek-ai/dsh-tool-literature": "workspace:*",
     "@deepseek-ai/dsh-tool-plugin-market": "workspace:*",
-    "@deepseek-ai/dsh-writing-patterns": "workspace:*"
+    "@deepseek-ai/dsh-writing-patterns": "workspace:*",
+    "@deepseek-ai/dsh-session-search-sqlite": "workspace:*",
+    "@deepseek-ai/dsh-session-search": "workspace:*"
   }
 }

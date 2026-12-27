@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -37,7 +38,7 @@ describe('Agent LLM request admission', () => {
   it('blocks an Agent request before the provider adapter receives it', async () => {
     const adapter = new MockAdapter([textResponse('unused')])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('admission-agent'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('admission-agent'), {
       provider: 'mock',
       model: 'mock',
     })
@@ -80,7 +81,7 @@ describe('Agent LLM request admission', () => {
     }]
     const adapter = new MockAdapter([serverFailure, textResponse('unused')])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('admission-retry'), {
+    const agent = await createTestAgent(ctx, brandString<SessionId>('admission-retry'), {
       provider: 'mock',
       model: 'mock',
     })

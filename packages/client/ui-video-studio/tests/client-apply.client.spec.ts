@@ -11,6 +11,7 @@ import { UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply as hostApply } from '../src/index.ts'
@@ -52,8 +53,8 @@ interface MountOptions {
   readonly sidebar?: { openResource(address: string): void }
   readonly isLoopback?: boolean
   readonly openWorkspacePath?: (request: OpenRequest) => Promise<OpenResult>
-  readonly readBytes?: (sessionId: SessionId, path: string) => Promise<unknown>
-  readonly stat?: (sessionId: SessionId, path: string) => Promise<unknown>
+  readonly readBytes?: (sessionId: SessionId, location: WorkspaceLocation) => Promise<unknown>
+  readonly stat?: (sessionId: SessionId, location: WorkspaceLocation) => Promise<unknown>
 }
 
 async function mount(options: MountOptions = {}) {
@@ -109,12 +110,12 @@ describe('video studio plugin body', () => {
   })
 
   it('reads a project through the session workspace and builds versioned media URLs', async () => {
-    const readBytes = vi.fn(async (_session: SessionId, path: string) => path.endsWith('project.json')
+    const readBytes = vi.fn(async (_session: SessionId, location: WorkspaceLocation) => location.path.endsWith('project.json')
       ? { ok: true, value: { data: new TextEncoder().encode(JSON.stringify(PROJECT)), eof: true } }
       : { ok: false, error: { code: 'workspace-file/not-found', message: 'missing' } })
     const { fiber, face } = await mount({ readBytes })
     const project = await face.loadProject('video/ep01/project.json', new AbortController().signal)
-    expect(readBytes).toHaveBeenCalledWith(SESSION, '/tmp/w/video/ep01/project.json', {}, expect.any(AbortSignal))
+    expect(readBytes).toHaveBeenCalledWith(SESSION, { path: '/tmp/w/video/ep01/project.json' }, {}, expect.any(AbortSignal))
     expect(project).toMatchObject({ path: '/tmp/w/video/ep01/project.json', title: 'Episode One' })
     expect(face.mediaUrl('/tmp/w/shots/a.mp4', 'v1'))
       .toBe('http://localhost:3000/api/file?path=%2Ftmp%2Fw%2Fshots%2Fa.mp4&v=v1')

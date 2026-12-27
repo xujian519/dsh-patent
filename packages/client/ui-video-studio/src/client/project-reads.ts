@@ -6,7 +6,7 @@
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceByteReadOptions, WorkspaceFileBytes, WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { WorkspaceByteReadOptions, WorkspaceFileBytes, WorkspaceFileStat, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { isRecord } from '@deepseek-ai/dsh-value'
 
 /** Journal file beside the project document; mirrors `TASK_JOURNAL_FILE` in Host `store.ts`. */
@@ -116,27 +116,27 @@ export interface StudioRemote {
   /**
    * Read one complete workspace file under the Host's full-file cap.
    * @param sessionId - the session whose workspace resolves the path.
-   * @param path - absolute or workspace-relative path.
+   * @param location - authorized host and absolute path.
    * @param options - an empty object reads the complete file.
    * @param signal - cancels the call.
    * @returns the bytes, or the Host's failure.
    */
   readBytes(
     sessionId: SessionId,
-    path: string,
+    location: WorkspaceLocation,
     options: WorkspaceByteReadOptions,
     signal?: AbortSignal,
   ): Promise<RemoteResult<WorkspaceFileBytes>>
   /**
    * Read one file's current metadata.
    * @param sessionId - the session whose workspace resolves the path.
-   * @param path - absolute or workspace-relative path.
+   * @param location - authorized host and absolute path.
    * @param signal - cancels the call.
    * @returns absolute path and version, or the Host's failure.
    */
   stat(
     sessionId: SessionId,
-    path: string,
+    location: WorkspaceLocation,
     signal?: AbortSignal,
   ): Promise<RemoteResult<WorkspaceFileStat>>
 }
@@ -377,7 +377,7 @@ export function spentCnyOf(shots: readonly StudioShot[], ledgerCny: number): num
 async function optionalJson(
   remote: StudioRemote, sessionId: SessionId, path: string, signal?: AbortSignal,
 ): Promise<unknown> {
-  const result = await remote.readBytes(sessionId, path, {}, signal)
+  const result = await remote.readBytes(sessionId, { path }, {}, signal)
   if (!result.ok) {
     if (result.error.code === 'workspace-file/not-found') return undefined
     throw new StudioReadError(result.error.message, 'read')
@@ -407,7 +407,7 @@ export async function readStudioProject(
   resolve: (path: string) => string,
   signal?: AbortSignal,
 ): Promise<StudioProject | undefined> {
-  const document = await remote.readBytes(sessionId, projectPath, {}, signal)
+  const document = await remote.readBytes(sessionId, { path: projectPath }, {}, signal)
   if (!document.ok) {
     if (document.error.code === 'workspace-file/not-found') return undefined
     throw new StudioReadError(document.error.message, 'read')
@@ -427,7 +427,7 @@ export async function readStudioProject(
   for (const path of paths) {
     const kind = mediaKindOf(path)
     if (kind === undefined) continue
-    const stat = await remote.stat(sessionId, resolve(path), signal)
+    const stat = await remote.stat(sessionId, { path: resolve(path) }, signal)
     media.push(stat.ok
       ? { path, kind, absolutePath: stat.value.absolutePath, version: stat.value.version }
       : { path, kind })

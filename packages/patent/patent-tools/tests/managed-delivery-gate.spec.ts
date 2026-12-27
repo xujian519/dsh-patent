@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LlmRuntime, { type ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -154,7 +154,7 @@ async function fixture() {
     source: { kind: 'new' },
     operationId: create.context.operationId,
   }))
-  const makeAgent = (id: string) => ctx.agentLoop.create(
+  const makeAgent = (id: string) => createTestAgent(ctx,
     brandString<SessionId>(id),
     { provider: 'mock', model: 'mock' },
     { cwd: workspace },

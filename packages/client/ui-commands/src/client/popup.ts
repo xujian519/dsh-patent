@@ -5,10 +5,10 @@
  */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { TokenSpan } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { TokenSpan } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { errorMessage } from '@deepseek-ai/dsh-value'
-import type { PopupSearchLabels, PopupSelectSpec, SelectOption } from './contract.ts'
+import type { PopupSearchLabels, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-commands/client'
 import { groupOptions } from './option-groups.ts'
 
 /**

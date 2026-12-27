@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LlmRuntime, { type ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -198,7 +198,7 @@ async function addRootCommit(
 }
 
 async function makeAgent(ctx: Context, workspace: string, id: string): Promise<Agent> {
-  return ctx.agentLoop.create(
+  return createTestAgent(ctx,
     brandString<SessionId>(id),
     { provider: 'mock', model: 'mock' },
     { cwd: workspace },

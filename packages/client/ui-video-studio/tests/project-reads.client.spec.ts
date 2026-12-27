@@ -35,7 +35,8 @@ function remoteOf(files: Readonly<Record<string, unknown>>, options: {
   readonly failRead?: string
   readonly failStat?: ReadonlySet<string>
 } = {}): StudioRemote {
-  const readBytes = vi.fn<StudioRemote['readBytes']>(async (_session, path) => {
+  const readBytes = vi.fn<StudioRemote['readBytes']>(async (_session, location) => {
+    const path = location.path
     if (path === options.failRead) return { ok: false, error: { code: 'workspace-file/io-error', message: 'disk' } } as never
     if (!(path in files)) return { ok: false, error: { code: 'workspace-file/not-found', message: 'missing' } } as never
     const value = files[path]
@@ -44,9 +45,9 @@ function remoteOf(files: Readonly<Record<string, unknown>>, options: {
       eof: true,
     } } as never
   })
-  const stat = vi.fn<StudioRemote['stat']>(async (_session, path) => options.failStat?.has(path) === true
+  const stat = vi.fn<StudioRemote['stat']>(async (_session, location) => options.failStat?.has(location.path) === true
     ? { ok: false, error: { code: 'workspace-file/not-found', message: 'missing' } } as never
-    : { ok: true, value: { absolutePath: path, version: 'v1' } } as never)
+    : { ok: true, value: { absolutePath: location.path, version: 'v1' } } as never)
   return { readBytes, stat }
 }
 

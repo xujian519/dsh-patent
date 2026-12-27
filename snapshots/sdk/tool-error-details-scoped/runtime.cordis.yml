@@ -8,9 +8,8 @@
 # The base bundle already mounts `ptc-runtime`; override its config instead of
 # inserting it again, which the loader rejects as a duplicate entry id.
 - id: ptc-runtime
-  config:
-    executionMode: persistent-in-memory
+  config: {}
 
 - insert:
     - id: structured-denial-fixture
-      name: '../tool-error-details/deny.mjs'
+      name: './deny.mjs'

@@ -10,7 +10,7 @@ import { RICH_MARKDOWN_BODY_ID } from '../contract/ids.ts'
 import { TEXTPREVIEW_KIND } from '../definition.ts'
 import { RICH_MARKDOWN_DEFAULTS } from '../../defaults.ts'
 import type { RichMarkdownLimits } from '../../types.ts'
-import { createWriteBytes } from '../rpc.ts'
+import { createWriteBytes, locationOf } from '../rpc.ts'
 import type { RichSizeLimits } from './gate.ts'
 import { RichController } from './controller.ts'
 import { createRichStore, type RichStore } from './store.ts'
@@ -70,7 +70,7 @@ export function apply(ctx: Context, config: RichRegistrationConfig = {}): void {
       controller = new RichController({
         actions,
         write: createWriteBytes(ctx.remote),
-        stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, file.path, signal),
+        stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, locationOf(file), signal),
         limits: limits(),
       })
       controllers.set(sessionId, controller)

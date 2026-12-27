@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -377,7 +378,7 @@ async function makeAgent(
   id: string,
   provider = 'mock',
 ): Promise<Agent> {
-  return ctx.agentLoop.create(
+  return createTestAgent(ctx,
     brandString<SessionId>(id),
     { provider, model: 'mock' },
     workspace === undefined ? {} : { cwd: workspace },
@@ -1053,7 +1054,7 @@ describe('managed patent-case tool policy', () => {
 
   it('leaves unmanaged legacy directories on their existing tool behavior', async () => {
     const { ctx, workspace, adapter, bodies } = await fixture({ initializeCase: false })
-    const legacy = await ctx.agentLoop.create(
+    const legacy = await createTestAgent(ctx,
       brandString<SessionId>('legacy'),
       { provider: 'mock', model: 'mock' },
       { cwd: workspace },
@@ -1067,7 +1068,7 @@ describe('managed patent-case tool policy', () => {
   it('closes legacy writes and unadapted tools after the workspace enters managed-local mode', async () => {
     const { ctx, workspace, bodies } = await fixture({ initializeCase: false })
     await ctx.patentCase.activateManagedLocalWorkspace(workspace)
-    const legacy = await ctx.agentLoop.create(
+    const legacy = await createTestAgent(ctx,
       brandString<SessionId>('managed-workspace-without-case'),
       { provider: 'mock', model: 'mock' },
       { cwd: workspace },

@@ -48,9 +48,6 @@
     },
     {
       "path": "../../typert/protocol"
-    },
-    {
-      "path": "../../sandbox/sandbox-policy"
     }
   ]
 }

@@ -11,7 +11,7 @@
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  WorkspaceDirectoryListing, WorkspaceFileStat,
+  WorkspaceDirectoryListing, WorkspaceFileStat, WorkspaceLocation,
 } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { isDeliverablePath } from './paths.ts'
 
@@ -35,25 +35,25 @@ export interface WorkspaceProbeRemote {
   /**
    * Stat one workspace file.
    * @param sessionId - Session whose workspace resolves `path`.
-   * @param path - workspace path, absolute or relative to the workspace root.
+   * @param location - target execution host and absolute file path.
    * @param signal - cancels the call.
    * @returns the target's metadata, or the failure the Host declares.
    */
   stat(
     sessionId: SessionId,
-    path: string,
+    location: WorkspaceLocation,
     signal: AbortSignal,
   ): Promise<RemoteResult<WorkspaceFileStat>>
   /**
    * List one workspace directory's direct children.
    * @param sessionId - Session whose workspace resolves `path`.
-   * @param path - workspace directory path; '' is the workspace root.
+   * @param location - target execution host and absolute directory path.
    * @param signal - cancels the call.
    * @returns the listing, or the failure the Host declares.
    */
   list(
     sessionId: SessionId,
-    path: string,
+    location: WorkspaceLocation,
     signal: AbortSignal,
   ): Promise<RemoteResult<WorkspaceDirectoryListing>>
 }
@@ -134,7 +134,7 @@ export function createWorkspaceProbe(
     const signal = new AbortController().signal
     const versions: Record<string, string> = {}
     for (const path of paths) {
-      const result = await remote.stat(sessionId, resolve(path), signal)
+      const result = await remote.stat(sessionId, { path: resolve(path) }, signal)
       if (result.ok) versions[path] = result.value.version
     }
     return versions
@@ -153,7 +153,7 @@ export function createWorkspaceProbe(
     for (const directory of pending) {
       if (listed >= MAX_DIRECTORIES) break
       listed += 1
-      const result = await remote.list(sessionId, directory, signal)
+      const result = await remote.list(sessionId, { path: resolve(directory) }, signal)
       // A workspace root that cannot be listed is a failed probe, not an empty
       // workspace: the view distinguishes the two rather than claiming "none".
       if (!result.ok) throw new Error(result.error.message)

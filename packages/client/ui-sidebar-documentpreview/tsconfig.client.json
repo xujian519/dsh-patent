@@ -70,6 +70,9 @@
       "path": "../document-static-html/tsconfig.client.json"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../connection/tsconfig.client.json"
     },
     {

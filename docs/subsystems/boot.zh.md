@@ -395,6 +395,51 @@ async reconcileProfile(requiredIds: readonly string[] = []): Promise<ProfileReco
 
 Source: [`packages/boot/hmr/src/index.ts`](../../packages/boot/hmr/src/index.ts)
 
+<a id="ctxpackageorigins--packageorigins"></a>
+
+### `ctx.packageOrigins` — `PackageOrigins`
+
+Host-owned package origin index and read-only review eligibility service. The service rebuilds synchronously when the resolved package table is replaced, bumps a monotonic generation on every origin change, persists the host state, and emits `package-origins/changed`. Plugins and business packages only read frozen snapshots and records; there is no write entry.
+
+```ts cordis-catalog
+/**
+ * Read the current origin snapshot from the loaded index without scanning package directories.
+ * @returns The frozen current snapshot.
+ */
+snapshot(): PackageOriginSnapshot
+
+/**
+ * Look up one package's record in the current generation.
+ * @param packageId - Installed package name.
+ * @returns The current frozen record, or undefined when the host has no record.
+ */
+recordOf(packageId: string): PackageOriginRecord | undefined
+
+/**
+ * List earlier generations' records for one package, oldest first.
+ * @param packageId - Installed package name.
+ * @returns Frozen historical records retained by the host.
+ */
+historyOf(packageId: string): readonly PackageOriginRecord[]
+
+/**
+ * Whether a generation supplied by a caller is still the current host generation.
+ * @param generation - Generation recorded when a caller cached eligibility or a digest.
+ * @returns True only while the host still publishes that generation.
+ */
+isCurrent(generation: number): boolean
+
+/**
+ * Evaluate `release-reviewed` eligibility from current host facts. Callers must not cache the result across
+ * generation changes; compare `record.generation` with {@link currentGeneration} or call this again before granting.
+ * @param packageId - Installed package name.
+ * @returns The current eligibility and its reason.
+ */
+reviewEligibility(packageId: string): PackageReviewEligibility
+```
+
+Source: [`packages/boot/app-boot/src/package-origin.ts`](../../packages/boot/app-boot/src/package-origin.ts)
+
 <a id="ctxpluginmanager--pluginmanager"></a>
 
 ### `ctx.pluginManager` — `PluginManager`
@@ -744,6 +789,27 @@ Module replacements have finished loading.
 
 Source: [`packages/boot/hmr/src/index.ts`](../../packages/boot/hmr/src/index.ts)
 
+<a id="package-origins-events"></a>
+
+### `package-origins/*` events
+
+<a id="package-originschanged--emit"></a>
+
+#### `package-origins/changed` — emit
+
+The host package origin index replaced an earlier generation after install, update, or uninstall.
+
+```ts cordis-catalog
+/**
+ * The host package origin index replaced an earlier generation after install, update, or uninstall.
+ * @mode emit
+ * @param change - generations and package ids affected by the replacement.
+ */
+'package-origins/changed'(change: PackageOriginChange): void
+```
+
+Source: [`packages/boot/app-boot/src/package-origin.ts`](../../packages/boot/app-boot/src/package-origin.ts)
+
 <a id="plugin-manager-events"></a>
 
 ### `plugin-manager/*` events
@@ -856,4 +922,25 @@ The configured index sources changed.
 ```
 
 Source: [`packages/boot/plugin-market/src/types.ts`](../../packages/boot/plugin-market/src/types.ts)
+
+<a id="plugin-packages-events"></a>
+
+### `plugin-packages/*` events
+
+<a id="plugin-packagesreplaced--emit"></a>
+
+#### `plugin-packages/replaced` — emit
+
+The published runtime resolution was replaced by a new generation.
+
+```ts cordis-catalog
+/**
+ * The published runtime resolution was replaced by a new generation.
+ * @mode emit
+ * @param resolution - The successor generation now published to this process.
+ */
+'plugin-packages/replaced'(resolution: RuntimeResolution): void
+```
+
+Source: [`packages/boot/app-boot/src/profile-resolution/service.ts`](../../packages/boot/app-boot/src/profile-resolution/service.ts)
 <!-- END GENERATED cordis-surface -->

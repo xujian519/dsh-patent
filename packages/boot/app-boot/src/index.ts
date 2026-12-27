@@ -100,6 +100,26 @@ export {
   type PluginPackage,
   type PluginPackagesConfig,
 } from './profile-resolution/service.ts'
+export {
+  PackageOrigins,
+  readPackageOrigins,
+  validateDistributionPolicy,
+  resolveDistributionPolicy,
+  isSourceInstallation,
+  PACKAGE_ORIGINS_FILENAME,
+  DISTRIBUTION_CHANNEL_ENV,
+  TRUSTED_RELEASE_CHANNELS_ENV,
+  type HostDistributionPolicy,
+  type PackageOriginType,
+  type PluginTrustClass,
+  type PackageDigestSource,
+  type PackageOriginRecord,
+  type PackageOriginSnapshot,
+  type PackageOriginChange,
+  type PackageReviewIneligibleReason,
+  type PackageReviewEligibility,
+  type PackageOriginsConfig,
+} from './package-origin.ts'
 export { ResolutionRestartRequired } from './profile-resolution/resolver.ts'
 
 /**

@@ -431,6 +431,9 @@ async function main(): Promise<void> {
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const defaultChannel = typeof manifest === 'object' && manifest !== null
     && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
+  const packagedDistributionChannel = typeof manifest === 'object' && manifest !== null
+    && 'dshDesktopUpdateChannel' in manifest && typeof manifest.dshDesktopUpdateChannel === 'string'
+    && manifest.dshDesktopUpdateChannel !== '' ? manifest.dshDesktopUpdateChannel : undefined
   const desktopSettings = await readDesktopSettings(app.getPath('userData'), defaultChannel)
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -601,10 +604,19 @@ async function main(): Promise<void> {
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
+  const desktopDistributionChannel = hostEnvironment.DSH_DISTRIBUTION_CHANNEL ?? packagedDistributionChannel
+  const desktopTrustedChannel = hostEnvironment.DSH_TRUSTED_RELEASE_CHANNELS
+    ?? (hostEnvironment.DSH_DISTRIBUTION_CHANNEL === undefined ? packagedDistributionChannel : undefined)
   const backend = new DesktopBackendController((onFailure) => {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
-      environment: { ...hostEnvironment, DSH_DESKTOP_BRIDGE_PATH: bridgePath, DSH_CLIENT_VERSION: desktopClientVersion() },
+      environment: {
+        ...hostEnvironment,
+        ...desktopDistributionChannel === undefined ? {} : { DSH_DISTRIBUTION_CHANNEL: desktopDistributionChannel },
+        ...desktopTrustedChannel === undefined ? {} : { DSH_TRUSTED_RELEASE_CHANNELS: desktopTrustedChannel },
+        DSH_DESKTOP_BRIDGE_PATH: bridgePath,
+        DSH_CLIENT_VERSION: desktopClientVersion(),
+      },
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,

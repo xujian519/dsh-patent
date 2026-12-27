@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import {
   boot, composeEntries, createRuntimeResolution, getDshRuntimeVersion,
-  PluginPackages, type Profile,
+  PackageOrigins, PluginPackages, type Profile,
 } from '@deepseek-ai/dsh-app-boot'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -137,16 +137,19 @@ describe('runProfile with an application-owned profile', () => {
     }
     const environment = createLaunchEnvironmentSnapshot([{ source: 'process', values: { HTTPS_PROXY: 'http://localhost:8080' } }])
     const runtime = { profile, installAnchor: join(home, 'runtime/package.json') }
+    const distributionPolicy = { distributionChannel: 'stable', trustedReleaseChannels: ['stable'] }
     try {
       const { shutdown } = await runProfile({
         environment, profile: 'desktop', resolvedProfile: runtime,
         patchFiles: [relative(process.cwd(), overlay)], args: ['--port', '0', '--no-open'],
+        distributionPolicy,
       })
       expect(installProxyFromEnvironment).toHaveBeenCalledWith(environment, expect.any(Function))
       const resolution = vi.mocked(createRuntimeResolution).mock.settledResults
         .find(result => result.type === 'fulfilled')?.value
       expect(resolution?.profileDir).toBe(home)
       expect(plugin).toHaveBeenCalledWith(PluginPackages, { resolution })
+      expect(plugin).toHaveBeenCalledWith(PackageOrigins, { policy: distributionPolicy })
       expect(lstatSync(localPackageDir).isDirectory()).toBe(true)
       expect(readFileSync(join(localPackageDir, 'package.json'), 'utf8')).toBe(localManifest)
       const requireFromProfile = createRequire(join(home, 'package.json'))
@@ -169,6 +172,7 @@ describe('runProfile with an application-owned profile', () => {
       expect(ctx.profileContext).toMatchObject({
         runtimeVersion: getDshRuntimeVersion(), telemetryModeEnv: 'FEEDBACK_ONLY',
         dir: home, patchPath: profilePatch, installAnchor: runtime.installAnchor, overlayPaths: [overlay],
+        distributionPolicy,
       })
       await shutdown.shutdown(0)
       expect(dispose).toHaveBeenCalledOnce()

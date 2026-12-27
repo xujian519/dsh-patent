@@ -225,6 +225,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Shares profile package operations with the CLI and reports persisted and running state to Web and agent callers.',
   },
   {
+    key: 'packageOrigins',
+    pkg: 'app-boot',
+    title: 'Host package origins and review eligibility',
+    mode: 'service',
+    note: 'Reads host-owned package origin, digest and generation records from the loaded index and evaluates release-reviewed eligibility from the distribution policy.',
+  },
+  {
     key: 'connectorAccounts',
     pkg: 'client-ui-connector-account',
     title: 'Connector accounts on the Plugins page',

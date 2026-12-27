@@ -90,6 +90,12 @@ profile 导入插件前，DSH 会将其声明的 DSH 版本要求与 `getDshRunt
 
 使用 `readPluginMeta(specifier, parentURL)` 或 `ctx.pluginPackages.metaOf(specifier, parentURL)` 读取已安装包的展示文本，无需导入或激活插件。查询使用完整包标识与调用方的解析基准，并遵循 Node exports。文件路径与文件 URL 不解析资源，直接返回无元信息。包根标识缺失的 locale 字段回退到可访问的 `package.json`；子路径标识从不读取 `package.json`。格式错误的元信息返回 `error` 诊断。结果保留翻译，由 Client 选择语言。即使 locale 文本完整，读取器也会加载图片 data URL：包根使用清单 `icon`，省略该字段时使用 `<包名>/icon`；子路径使用 `<标识>/icon`。图标出错时，保留有效文本并附上诊断。作者格式见[插件展示元信息](../../../docs/cookbook/adding-a-package.zh.md#plugin-display-metadata)。
 
+### 包来源与复核资格
+
+`runProfile()` 在 profile 行加载前挂载 `ctx.packageOrigins`。该服务为每个已安装包持有一条冻结记录：包 ID、版本、安装根、来源类型（`official-release`、`local-build` 或 `third-party`）、发行渠道、插件信任类、安装摘要及其来源，以及单调递增的 generation。安装锚点是打包发行安装时，安装范围的包继承宿主安装的渠道；声明 `workspace:` 依赖的源码检出为 `local-build`。profile 依赖使用 `link:`、`file:`、`workspace:` 或本地路径时为 `local-build`；注册表、git 与 URL 依赖（包括 profile 传递依赖）为 `third-party`。包清单不能自行声明渠道、信任类或发布证据。本集成不记录发布证据引用：可选证据字段保持缺省，持久化来源状态中形似证据的值会在加载时丢弃。因此，策略检查通过后 `reviewEligibility()` 仍以 `no-release-evidence` fail closed；在独立的宿主专属验证器提供已认证事实前，`evidenceCoveredPackages` 为空且 `missingReleaseEvidencePackages` 列出当前每个包。
+
+`resolveDistributionPolicy()` 先读取 `RunProfileOptions.distributionPolicy`，再读取冻结启动环境变量 `DSH_DISTRIBUTION_CHANNEL` 与 `DSH_TRUSTED_RELEASE_CHANNELS`，都没有时以空的受信渠道列表 fail closed。`PackageOrigins.recordOf(packageId)` 与 `snapshot()` 返回冻结记录；`reviewEligibility(packageId)` 在记录缺失、受信渠道列表为空、渠道或记录信任类不受信、当前 resolution 含任何非 `trusted-release` 包，或包没有宿主验证的发布证据时拒绝。`isCurrent(generation)` 检查单调 generation。`PluginPackages.replace()` 与 `app-boot/config-reload` 触发索引重建；安装、更新、卸载会推高 generation、每个包保留最多 5 条旧记录、将索引与策略持久化到 `<profile>/package-origins.json`，并发出携带新增、更新与移除包 ID 的 `package-origins/changed`。读取使用已加载索引，不重新扫描包目录。
+
 app-boot 应用的 profile 模板、安装方拥有的 profile 组合包元组和已退役组合包列表位于 [`@deepseek-ai/dsh-official-bundles`](../../util/official-bundles/README.zh.md)，安装方的默认、可选和按需组合包列表也在该包中。
 
 <a id="startup-and-reload-failures"></a>
@@ -133,7 +139,7 @@ Loader 结算后，app-boot 在仅 optional 条目未激活时输出警告。如
 ### 设计说明
 
 - **运行时版本。** `getDshRuntimeVersion()` 通过文件系统路径读取本包清单，也支持可执行文件内的虚拟文件系统；版本缺失或无效时会失败，而不会绕过兼容性检查。
-- **Profile 启动数据。** `ctx.profileContext` 包含 profile 位置、启动器提供的 dsh 运行版本、启动时组合包名称、调用级 overlay 的绝对路径与遥测环境变量。`readProfilePatches()` 组合传入的启动 profile，或读取这些位置上的当前文件，并且总是重新读取 overlay 文件；调用方负责调度和应用结果。所有 overlay 合并后，若 `DSH_TELEMETRY_DISABLED` 非空，就禁用会话遥测、产品埋点及其导出器。否则，`DSH_TELEMETRY_MODE` 用逗号分隔通道，未设置或为空时默认为 `FEEDBACK,PRODUCT`。`FEEDBACK` 允许主动反馈时上传会话，`PRODUCT` 允许产品埋点。顺序、重复项和通道名两侧的空格不影响选择。`FEEDBACK_ONLY` 和 `DISABLED` 只能单独使用，分别表示仅反馈和全部关闭。无效组合按 `DISABLED` 处理，启动器在启动时记录一次警告。禁止反馈上传时，会话插件收到反馈会记录一条警告日志。插件管理器的列表与 Config Editor 的写入无论是否启用 HMR 都调用它，因此会读到当前 overlay 内容，并在 overlay 文件缺失或无效时失败。
+- **Profile 启动数据。** `ctx.profileContext` 包含 profile 位置、启动器提供的 dsh 运行版本、启动时组合包名称、调用级 overlay 的绝对路径、遥测环境变量与解析后的宿主发行策略。`readProfilePatches()` 组合传入的启动 profile，或读取这些位置上的当前文件，并且总是重新读取 overlay 文件；调用方负责调度和应用结果。所有 overlay 合并后，若 `DSH_TELEMETRY_DISABLED` 非空，就禁用会话遥测、产品埋点及其导出器。否则，`DSH_TELEMETRY_MODE` 用逗号分隔通道，未设置或为空时默认为 `FEEDBACK,PRODUCT`。`FEEDBACK` 允许主动反馈时上传会话，`PRODUCT` 允许产品埋点。顺序、重复项和通道名两侧的空格不影响选择。`FEEDBACK_ONLY` 和 `DISABLED` 只能单独使用，分别表示仅反馈和全部关闭。无效组合按 `DISABLED` 处理，启动器在启动时记录一次警告。禁止反馈上传时，会话插件收到反馈会记录一条警告日志。插件管理器的列表与 Config Editor 的写入无论是否启用 HMR 都调用它，因此会读到当前 overlay 内容，并在 overlay 文件缺失或无效时失败。
 - **进程内模块解析。** launcher 在挂载 profile 条目前，将 runtime resolution 安装到 Node 的 ESM 与 CommonJS 内部 resolver。exports、conditions、子路径、模块缓存和错误码仍由 Node 负责；路由后的 ESM 失败报告原始 importer。显式 CommonJS `paths` 始终保留原生查询，包括指向 profile 内的路径。
 - **链接目录。** profile 链接到树外目录时，其下的 importer 参与逐层 peer 查询，即使目标没有自身的 `package.json`。在每个 `D/node_modules` 位置，当前 `D/package.json` 的 peer 包名若存在于运行时表，就使用运行时包；其他包名查询物理候选。更近的物理包先于后续 peer 声明，peer 位置无需物理 `node_modules`。installation 作用域包目录不参与 linked 拦截，重叠 root 不改变 importer 的查询顺序（[规则](../../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)）。
 - **包元数据。** `ctx.pluginPackages.packageOf` 定位所属包，不加载代码，也不要求导出 `package.json`；子路径选择其所属包，不校验该文件。安装 runtime resolution 后，即使查询未命中也以其选包规则为准。仅安装服务而不提供 runtime resolution 的底层嵌入方保留原生查询。展示元数据使用上文另述的入口感知读取器。
@@ -167,6 +173,7 @@ Loader 结算后，app-boot 在仅 optional 条目未激活时输出警告。如
 | [`src/profile-sanitize.ts`](src/profile-sanitize.ts) | profile patch 备份与恢复 bundle 启用状态 |
 | [`src/config-schema/`](src/config-schema/) | Profile schema 生成、发现、原生投影与结果类型 |
 | [`src/profile-resolution/`](src/profile-resolution/) | 运行时 resolver、package metadata 服务与构建后 Worker bootstrap |
+| [`src/package-origin.ts`](src/package-origin.ts) | 宿主包来源记录、信任策略、单调 generation 与只读 `ctx.packageOrigins` 服务 |
 
 </details>
 
@@ -209,6 +216,7 @@ Loader 结算后，app-boot 在仅 optional 条目未激活时输出警告。如
 - **快照回放替换仅识别特定 basename**——只有以 `cordis.yml` 或 `cordis.yaml` 结尾的配置会映射到同级 `cordis.snapshot.yml`；自定义配置名称需要调用方自行选择。
 - **环境发现以启动为界**——`loadLayeredEnv` 只读取一次调用目录与 harness home 中的 `.env`；它不搜索父目录，也不跟随之后选择的 workspace。`loadEnv` 仍是非产品 bin 使用的单目录 helper。
 - **用户 patch 会替换匹配到的整个配置**——按 id 定位的 patch 不做深度合并，因此 profile 覆盖必须重述需要保留的组合包字段。
+- **包来源只保护受支持的安装路径**——已经以宿主权限执行的恶意包可以伪造本地文件；包来源与信任类覆盖受支持的安装路径、声明的发行渠道与进程 taint 规则，不抵抗同权限代码。通过注册表装入 profile 的官方按需组合包报告为 `third-party`；受信发行包在独立的宿主专属验证器提供已认证事实前仍返回 `no-release-evidence`。
 
 <a id="dev-note"></a>
 ### 开发备注

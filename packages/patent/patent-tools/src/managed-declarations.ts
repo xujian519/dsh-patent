@@ -9,7 +9,8 @@ import {
   type ManagedToolDeclarationInput,
   type ManagedToolParsedRequest,
 } from '@deepseek-ai/dsh-patent-case-policy'
-import { MANAGED_FILING_DRAFT_DOMAIN_TYPE, parseFilingReviewRequest } from '@deepseek-ai/dsh-patent-filing'
+import { parseFilingReviewRequest } from '@deepseek-ai/dsh-patent-capabilities'
+import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
 import { MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE } from './managed-scope.ts'
 import type { Config } from './config.ts'
 
@@ -63,7 +64,7 @@ export function parsePatentWorkflowRequest(args: unknown): Extract<ManagedToolPa
   const graph = readNonEmptyString(record, 'graph')
   const manifestId = graph === undefined ? readNonEmptyString(record, 'manifestId') ?? 'patent_disclosure_v1' : undefined
   if (graph === undefined && manifestId === FILING_REVIEW_MANIFEST_ID) {
-    return parseFilingReviewRequest(record)
+    return parseFilingReviewRequest(record, MANAGED_FILING_DRAFT_DOMAIN_TYPE)
   }
   return {
     kind: 'managed-operation',

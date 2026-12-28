@@ -109,7 +109,7 @@ export interface ManagedToolDerivedResource {
 }
 
 /** Resource and identity fields shared by bound operations and their parsed admission records. */
-interface ManagedToolOperationFields {
+export interface ManagedToolOperationFields {
   /** Domain type of the current resource anchoring a current-head operation. */
   readonly targetDomainType?: string
   /** Explicit versions for one or more resources; alternatives to a current-head target. */

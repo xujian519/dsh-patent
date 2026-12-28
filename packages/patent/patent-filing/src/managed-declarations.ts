@@ -8,41 +8,13 @@ import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 import { isJsonRecord, readNonEmptyString } from '@deepseek-ai/dsh-patent-core'
 import {
   type ManagedToolDeclarationInput,
-  type ManagedToolOperationRequest,
   type ManagedToolParsedRequest,
 } from '@deepseek-ai/dsh-patent-case-policy'
+import { parseFilingReviewRequest } from '@deepseek-ai/dsh-patent-capabilities'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from './filing/managed-draft.ts'
 
 type ManagedFilingResourceId = Branded<'PatentCaseResourceId'>
 type ManagedFilingRevisionId = Branded<'PatentCaseRevisionId'>
-
-function explicitDraftRevisions(record: Record<string, unknown>): ManagedToolOperationRequest['baseRevisions'] {
-  const resourceId = readNonEmptyString(record, 'draft_resource_id')
-  const revisionId = readNonEmptyString(record, 'draft_revision_id')
-  if (resourceId === undefined || revisionId === undefined) return undefined
-  return [{
-    resourceId: brandString<ManagedFilingResourceId>(resourceId),
-    revisionId: brandString<ManagedFilingRevisionId>(revisionId),
-  }]
-}
-
-/**
- * Parse the filing-review operation fields shared by filing and workflow tools.
- * @param args - Parsed model arguments for the tool call.
- * @returns Managed operation draft, or undefined for a non-object argument value.
- */
-export function parseFilingReviewRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
-  if (!isJsonRecord(args)) return undefined
-  const caseId = readNonEmptyString(args, 'caseId')
-  const baseRevisions = explicitDraftRevisions(args)
-  return {
-    kind: 'managed-operation',
-    action: 'filing.review',
-    ...(caseId === undefined ? {} : { caseId }),
-    targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
-    ...(baseRevisions === undefined ? {} : { baseRevisions }),
-  }
-}
 
 /**
  * Parse one build_patent_filing call for managed admission.
@@ -50,7 +22,7 @@ export function parseFilingReviewRequest(args: unknown): Extract<ManagedToolPars
  * @returns Managed operation draft, or undefined for a non-object argument value.
  */
 export function parseBuildPatentFilingRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
-  return parseFilingReviewRequest(args)
+  return parseFilingReviewRequest(args, MANAGED_FILING_DRAFT_DOMAIN_TYPE)
 }
 
 /**
@@ -61,6 +33,8 @@ export function parseBuildPatentFilingRequest(args: unknown): Extract<ManagedToo
 export function parseSavePatentFilingDraftRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
   if (!isJsonRecord(args)) return undefined
   const caseId = readNonEmptyString(args, 'caseId')
+  const resourceId = readNonEmptyString(args, 'draft_resource_id')
+  const revisionId = readNonEmptyString(args, 'draft_revision_id')
   const hasResourceId = args.draft_resource_id !== undefined
   const hasRevisionId = args.draft_revision_id !== undefined
   if (!hasResourceId && !hasRevisionId) {
@@ -71,15 +45,16 @@ export function parseSavePatentFilingDraftRequest(args: unknown): Extract<Manage
       newResources: [{ domainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE }],
     }
   }
-  if (!hasResourceId || !hasRevisionId) return undefined
-  const baseRevisions = explicitDraftRevisions(args)
-  if (baseRevisions === undefined) return undefined
+  if (resourceId === undefined || revisionId === undefined) return undefined
   return {
     kind: 'managed-operation',
     action: 'filing.draft.save',
     ...(caseId === undefined ? {} : { caseId }),
     targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
-    baseRevisions,
+    baseRevisions: [{
+      resourceId: brandString<ManagedFilingResourceId>(resourceId),
+      revisionId: brandString<ManagedFilingRevisionId>(revisionId),
+    }],
   }
 }
 

@@ -3,8 +3,13 @@
  * @module @deepseek-ai/dsh-patent-capabilities
  */
 
-import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { FigureCapabilityProviders, SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
+import {
+  isJsonRecord,
+  readNonEmptyString,
+  type FigureCapabilityProviders,
+  type SpecDraft,
+} from '@deepseek-ai/dsh-patent-core'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 export type { FigureCapabilityProviders } from '@deepseek-ai/dsh-patent-core'
@@ -23,6 +28,54 @@ type ManagedFilingMatterId = Branded<'PatentCaseMatterId'>
 type ManagedFilingResourceId = Branded<'PatentCaseResourceId'>
 type ManagedFilingRevisionId = Branded<'PatentCaseRevisionId'>
 type ManagedFilingCandidateId = Branded<'PatentCaseCandidateId'>
+
+/** Parsed managed-operation admission record for a filing review or build request. */
+export interface ParsedFilingReviewRequest {
+  /** The parser selected a managed case operation. */
+  readonly kind: 'managed-operation'
+  /** Governed action recorded on the operation. */
+  readonly action: 'filing.review'
+  /** Optional case identity supplied by the call for binding checks. */
+  readonly caseId?: string
+  /** Domain type of the current filing draft resource selected as the base. */
+  readonly targetDomainType: string
+  /** Exact committed draft revision selected by the call, when both identifiers are present. */
+  readonly baseRevisions?: readonly {
+    /** Draft resource whose revision is the base. */
+    readonly resourceId: ManagedFilingResourceId
+    /** Exact committed draft revision selected by the call. */
+    readonly revisionId: ManagedFilingRevisionId
+  }[]
+}
+
+/**
+ * Parse the filing-review operation fields shared by filing and workflow tools.
+ * @param args - Parsed model arguments for the tool call.
+ * @param targetDomainType - Filing draft resource domain type.
+ * @returns Managed operation draft, or undefined for a non-object argument value.
+ */
+export function parseFilingReviewRequest(
+  args: unknown,
+  targetDomainType: string,
+): ParsedFilingReviewRequest | undefined {
+  if (!isJsonRecord(args)) return undefined
+  const caseId = readNonEmptyString(args, 'caseId')
+  const resourceId = readNonEmptyString(args, 'draft_resource_id')
+  const revisionId = readNonEmptyString(args, 'draft_revision_id')
+  const baseRevisions = resourceId === undefined || revisionId === undefined
+    ? undefined
+    : [{
+      resourceId: brandString<ManagedFilingResourceId>(resourceId),
+      revisionId: brandString<ManagedFilingRevisionId>(revisionId),
+    }]
+  return {
+    kind: 'managed-operation',
+    action: 'filing.review',
+    ...(caseId === undefined ? {} : { caseId }),
+    targetDomainType,
+    ...(baseRevisions === undefined ? {} : { baseRevisions }),
+  }
+}
 
 /** Structural validation requirement accepted by the managed filing scope port. */
 export interface CandidateValidationRequirement {

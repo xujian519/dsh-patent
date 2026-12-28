@@ -13374,12 +13374,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ManagedToolNewResource {\n    readonly domainType: string;\n}',
   },
   {
+    name: 'ManagedToolOperationFields',
+    declaration: 'export interface ManagedToolOperationFields {\n    readonly targetDomainType?: string;\n    readonly baseRevisions?: readonly ManagedToolBaseRevision[];\n    readonly caseLevel?: boolean;\n    readonly newResources?: readonly ManagedToolNewResource[];\n    readonly operationKey?: string;\n}',
+  },
+  {
     name: 'ManagedToolOperationRequest',
-    declaration: 'export interface ManagedToolOperationRequest {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n    readonly targetDomainType?: string;\n    readonly baseRevisions?: readonly ManagedToolBaseRevision[];\n    readonly caseLevel?: boolean;\n    readonly newResources?: readonly ManagedToolNewResource[];\n    readonly operationKey?: string;\n}',
+    declaration: 'export interface ManagedToolOperationRequest extends ManagedToolOperationFields {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n}',
   },
   {
     name: 'ManagedToolParsedRequest',
-    declaration: 'export type ManagedToolParsedRequest = {\n    readonly kind: \'managed-operation\';\n    readonly action: string;\n    readonly caseId?: string;\n    readonly targetDomainType?: string;\n    readonly baseRevisions?: readonly ManagedToolBaseRevision[];\n    readonly caseLevel?: boolean;\n    readonly newResources?: readonly ManagedToolNewResource[];\n    readonly operationKey?: string;\n} | {\n    readonly kind: \'case-restriction\';\n    readonly action: string;\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n};',
+    declaration: 'export type ManagedToolParsedRequest = (ManagedToolOperationFields & {\n    readonly kind: \'managed-operation\';\n    readonly action: string;\n    readonly caseId?: string;\n}) | {\n    readonly kind: \'case-restriction\';\n    readonly action: string;\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n};',
   },
   {
     name: 'ManagementError',

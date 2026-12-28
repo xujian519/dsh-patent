@@ -68,6 +68,7 @@ export type {
   ManagedToolDeclarationView,
   ManagedToolNewResource,
   ManagedToolDerivedResource,
+  ManagedToolOperationFields,
   ManagedToolOperationRequest,
   ManagedToolParsedRequest,
   ManagedToolExecution,

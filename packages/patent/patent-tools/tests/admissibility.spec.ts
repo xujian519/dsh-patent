@@ -341,6 +341,45 @@ describe('admissibility 一事不再理', () => {
     expect(result.violations.map(v => v.code)).toContain('ADM-RES-JUDICATA')
   })
 
+  it('重复理由或证据不改变集合相等，仍按一事不再理阻断', async () => {
+    const cases = [
+      ['当前理由重复', invalidation({
+        grounds: JSON.stringify([NOVELTY_GROUND, NOVELTY_GROUND]),
+        prior_invalidation_decision: { grounds: ['novelty'], evidenceIds: ['D1'] },
+      })],
+      ['在先理由重复', invalidation({
+        prior_invalidation_decision: { grounds: ['novelty', 'novelty'], evidenceIds: ['D1'] },
+      })],
+      ['当前证据重复', invalidation({
+        evidence: [{ id: 'D1' }, { id: 'D1' }],
+        prior_invalidation_decision: { grounds: ['novelty'], evidenceIds: ['D1'] },
+      })],
+      ['在先证据重复', invalidation({
+        prior_invalidation_decision: { grounds: ['novelty'], evidenceIds: ['D1', 'D1'] },
+      })],
+    ] as const
+    for (const [label, state] of cases) {
+      const result = await run(state)
+      expect(result.passed, label).toBe(false)
+      const j = result.violations.filter(v => v.code === 'ADM-RES-JUDICATA')
+      expect(j.map(v => v.severity), label).toEqual(['block'])
+      expect(result.report, label).toContain('理由与证据均相同')
+    }
+  })
+
+  it('重复项与真实缺项并存时仍按实际集合差异降为提示', async () => {
+    const result = await run(
+      invalidation({
+        grounds: JSON.stringify([NOVELTY_GROUND, NOVELTY_GROUND, { ...NOVELTY_GROUND, ground: 'inventiveness' }]),
+        prior_invalidation_decision: { grounds: ['novelty'], evidenceIds: ['D1'] },
+      }),
+    )
+    expect(result.passed).toBe(true)
+    const j = result.violations.filter(v => v.code === 'ADM-RES-JUDICATA')
+    expect(j.map(v => v.severity)).toEqual(['warn'])
+    expect(result.report).toContain('理由部分相同、证据相同')
+  })
+
   it('理由部分相同但证据相同时，报告行按实际差异渲染', async () => {
     const result = await run(
       invalidation({

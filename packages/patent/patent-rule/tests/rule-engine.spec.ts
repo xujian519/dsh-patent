@@ -259,6 +259,29 @@ describe('RuleEngine', () => {
     expect(result.violations[0]?.evidence).toEqual(['X'])
   })
 
+  it('keyword_blocklist scans past 200 exempted hits and still reports a later violation', () => {
+    const set = ruleSet([
+      { id: 'GUARD', name: '豁免预算', severity: 'critical', action: 'block', check: { type: 'keyword_blocklist', keywords: ['禁词|红线'], negationContext: true } },
+    ])
+    for (const count of [199, 200, 201]) {
+      const result = evaluateText(`${'避免禁词。'.repeat(count)}红线。`, set)
+      expect(result.violations.length, String(count)).toBe(1)
+      expect(result.violations[0]?.ruleId).toBe('GUARD')
+      expect(result.violations[0]?.evidence).toContain('红线')
+    }
+    expect(evaluateText('避免禁词。'.repeat(201), set).violations.length).toBe(0)
+  })
+
+  it('keyword_blocklist scans past exempted OR alternatives to the last real hit', () => {
+    const set = ruleSet([
+      { id: 'GUARD-OR', name: '多词预算', severity: 'major', action: 'warn', check: { type: 'keyword_blocklist', keywords: ['甲|乙'], negationContext: true } },
+    ])
+    const text = `${'避免甲。'.repeat(200)}乙。`
+    const result = evaluateText(text, set)
+    expect(result.violations).toHaveLength(1)
+    expect(result.violations[0]?.evidence).toEqual(['乙'])
+  })
+
   it('keyword_blocklist picks the earliest match among multiple alternatives', () => {
     const set = ruleSet([
       { id: 'ALT', name: '多备选', severity: 'minor', action: 'log', check: { type: 'keyword_blocklist', keywords: ['赌博|博彩'] } },

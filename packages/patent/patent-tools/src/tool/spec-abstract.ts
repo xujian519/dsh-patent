@@ -24,6 +24,9 @@ const QUANTITY_WORDS = [
   '频率', '数量', '次数', '直径', '半径', '面积', '体积', '角度', '百分比',
 ] as const
 
+/** 数量谓词后缀：只有名称末尾是「长度为 / 压力为」这类数量表述时才不是组件标记。 */
+const QUANTITY_PREDICATE = new RegExp(`(?:${QUANTITY_WORDS.join('|')})(?:为|是|约为|达到|等于)?$`, 'u')
+
 /** Name-plus-digits that are figure references or procedural labels, not component marks. */
 const NON_MARK_NAME = /^(?:图|附图|权利要求|实施例|步骤|表|式)$|(?:图|权利要求|实施例|步骤|方案|方式)$/
 
@@ -34,7 +37,7 @@ function markPattern(): RegExp {
 
 /** Whether a name-plus-digits phrase names a component rather than a figure or quantity. */
 function isComponentMark(name: string): boolean {
-  return !NON_MARK_NAME.test(name) && !QUANTITY_WORDS.some(word => name.includes(word))
+  return !NON_MARK_NAME.test(name) && !QUANTITY_PREDICATE.test(name)
 }
 
 /**

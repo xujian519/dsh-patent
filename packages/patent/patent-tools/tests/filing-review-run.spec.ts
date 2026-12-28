@@ -353,6 +353,37 @@ describe('patent_filing_review_v1', () => {
     expect(receipt.verdicts.find(verdict => verdict.gate === 'draft_quality')?.status).toBe('unassessed')
   })
 
+  it('records an empty main output as degraded and keeps the receipt consistent', async () => {
+    const handlers = new StageHandlerRegistry()
+    for (const handler of globalStageHandlerRegistry.list()) handlers.register(handler)
+    handlers.register({
+      name: 'spec-check',
+      category: 'gate',
+      async execute() {
+        return { spec_check_passed: true }
+      },
+    })
+    handlers.register({
+      name: 'legal-gaps',
+      category: 'gate',
+      async execute() {
+        return {
+          legal_gaps_report: '通过',
+          legal_gaps_passed: true,
+          legal_gaps_items: [],
+          legal_gaps_unassessed: [],
+        }
+      },
+    })
+    const { value } = await runFiling({}, { handlers })
+    expect(value.ok).toBe(true)
+    expect(value.degradedSteps).toContain('spec_check')
+    const receipt = value.filingReview!.receipt
+    expect(validateFilingReviewReceipt(receipt)).toEqual(receipt)
+    expect(receipt.verdicts.find(verdict => verdict.gate === 'spec_check')?.status).toBe('unassessed')
+    expect(receipt.verdicts.find(verdict => verdict.gate === 'draft_quality')?.status).toBe('unassessed')
+  })
+
   it('rejects a stored receipt whose reference differs from its content digest', async () => {
     artifactControl.mismatchRef = true
     try {

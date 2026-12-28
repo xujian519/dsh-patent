@@ -22,9 +22,18 @@ import type {
  * @returns 16 位十六进制摘要。
  */
 export function digestSignal(signal: PlanSignal): string {
-  const ids = [...new Set(signal.grounds.filter(ground => !ground.negated).map(ground => ground.id))]
-    .sort()
-  return digestText(ids.join('\n'))
+  const asserted = new Set<string>()
+  const negated = new Set<string>()
+  for (const ground of signal.grounds) {
+    if (ground.negated) negated.add(ground.id)
+    else asserted.add(ground.id)
+  }
+  const ids = [...asserted].sort()
+  const conflicts = ids.filter(id => negated.has(id))
+  const payload = conflicts.length === 0
+    ? ids.join('\n')
+    : `${ids.join('\n')}\nconflict:${conflicts.join(',')}`
+  return digestText(payload)
 }
 
 /**

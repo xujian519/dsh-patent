@@ -269,16 +269,24 @@ function evidenceIds(state: PipelineState): string[] | undefined {
 }
 
 /**
- * 两个标识集合是否完全相同（与顺序无关）。
+ * 把标识列表规范化为去空白、去重的集合（排序稳定）。
+ * @param values - 原始标识列表。
+ * @returns 有序唯一标识。
+ */
+function uniqueSet(values: readonly string[]): string[] {
+  return [...new Set(values.map(value => value.trim()))].sort()
+}
+
+/**
+ * 两个标识集合是否完全相同（与顺序和重复项无关）。
  * @param left - 第一个集合。
  * @param right - 第二个集合。
- * @returns 是否相等。
+ * @returns 去重后的集合是否相等。
  */
 function sameSet(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) return false
-  const a = [...left].sort()
-  const b = [...right].sort()
-  return a.every((value, index) => value === b[index])
+  const a = uniqueSet(left)
+  const b = uniqueSet(right)
+  return a.length === b.length && a.every((value, index) => value === b[index])
 }
 
 /** 一次核对的结果。 */
@@ -424,7 +432,9 @@ function checkResJudicata(state: PipelineState, cited: readonly string[], verdic
     return undefined
   }
   if ('unusable' in prior) return prior.unusable
-  const overlap = prior.grounds.filter(ground => cited.includes(ground))
+  const priorGrounds = uniqueSet(prior.grounds)
+  const currentGrounds = uniqueSet(cited)
+  const overlap = priorGrounds.filter(ground => currentGrounds.includes(ground))
   if (overlap.length === 0) {
     verdict.lines.push('- 一事不再理：本次理由与在先决定不同')
     return undefined
@@ -447,7 +457,7 @@ function checkResJudicata(state: PipelineState, cited: readonly string[], verdic
     return undefined
   }
   const evidenceSame = sameSet(prior.evidenceIds, currentEvidence)
-  const groundsSame = sameSet(prior.grounds, cited)
+  const groundsSame = sameSet(priorGrounds, currentGrounds)
   if (evidenceSame && groundsSame) {
     verdict.violations.push({
       code: 'ADM-RES-JUDICATA',

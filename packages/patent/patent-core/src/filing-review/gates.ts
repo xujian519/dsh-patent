@@ -188,6 +188,23 @@ export function readFilingRevisionLedger(state: Readonly<Record<string, unknown>
   return { status: cleared ? 'cleared' : 'uncleared', roundCount, persisting, dismissed, unclassified }
 }
 
+/**
+ * 读取 receipt 与门判定共用的有效修订账本：阶段降级时返回中性未评估账本，
+ * 不沿用 state 中可能陈旧的已清账计数。
+ * @param state - 共享执行态。
+ * @param degradedSteps - 运行结果中的降级阶段 id。
+ * @returns 有效修订账本。
+ */
+export function effectiveFilingRevisionLedger(
+  state: Readonly<Record<string, unknown>>,
+  degradedSteps: readonly string[],
+): FilingReviewRevisionLedger {
+  if (degradedSteps.includes('revision_ledger')) {
+    return { status: 'unassessed', roundCount: 0, persisting: 0, dismissed: 0, unclassified: 0 }
+  }
+  return readFilingRevisionLedger(state)
+}
+
 /** 修订账本门结论。 */
 function revisionLedgerGate(
   degradedSteps: readonly string[],
@@ -219,7 +236,7 @@ export function evaluateFilingGateSignals(
   state: Readonly<Record<string, unknown>>,
   degradedSteps: readonly string[],
 ): FilingReviewGateVerdict[] {
-  const ledger = readFilingRevisionLedger(state)
+  const ledger = effectiveFilingRevisionLedger(state, degradedSteps)
   return [
     booleanGate('spec_check', 'spec_check_passed', state, degradedSteps),
     figureConsistencyGate(state, degradedSteps),
@@ -231,41 +248,39 @@ export function evaluateFilingGateSignals(
   ]
 }
 
-/** 读取质量账本矩阵中的聚合字段。 */
-function readQualityMatrix(state: Readonly<Record<string, unknown>>): {
-  passedAll: boolean
-  failed: number
-  unassessed: number
-} | undefined {
-  const raw = state['draft_quality_matrix']
-  if (!isRecord(raw)) return undefined
-  if (typeof raw['passedAll'] !== 'boolean' || typeof raw['failed'] !== 'number' || typeof raw['unassessed'] !== 'number') {
-    return undefined
-  }
-  return { passedAll: raw['passedAll'], failed: raw['failed'], unassessed: raw['unassessed'] }
-}
-
 /**
- * 计算 `draft_quality` 聚合门判定。
- * @param state - 共享执行态（读 `draft_quality_matrix`）。
+ * 由前七门判定聚合 `draft_quality` 门结论；不信任 state 里的质量矩阵快照。
+ * @param verdicts - 前七门判定。
  * @param degradedSteps - 运行结果中的降级阶段 id。
- * @returns 聚合门判定；矩阵缺失或降级记为未评估。
+ * @returns 聚合门判定。
  */
-export function evaluateDraftQualityGate(
-  state: Readonly<Record<string, unknown>>,
+function aggregateDraftQualityGate(
+  verdicts: readonly FilingReviewGateVerdict[],
   degradedSteps: readonly string[],
 ): FilingReviewGateVerdict {
   if (degradedSteps.includes('draft_quality')) {
     return { gate: 'draft_quality', status: 'unassessed', evidence: '阶段 draft_quality 降级，未产出判定' }
   }
-  const matrix = readQualityMatrix(state)
-  if (matrix === undefined) {
-    return { gate: 'draft_quality', status: 'unassessed', evidence: '缺少可用的 draft_quality_matrix' }
-  }
-  const evidence = `draft_quality_matrix: passedAll=${String(matrix.passedAll)} failed=${String(matrix.failed)} unassessed=${String(matrix.unassessed)}`
-  if (matrix.passedAll) return { gate: 'draft_quality', status: 'passed', evidence }
-  if (matrix.failed > 0) return { gate: 'draft_quality', status: 'failed', evidence }
-  return { gate: 'draft_quality', status: 'unassessed', evidence }
+  const failed = verdicts.filter(verdict => verdict.status === 'failed').length
+  const unassessed = verdicts.filter(verdict => verdict.status === 'unassessed').length
+  const passed = verdicts.filter(verdict => verdict.status === 'passed').length
+  const evidence = `七门聚合：passed=${String(passed)} failed=${String(failed)} unassessed=${String(unassessed)}`
+  if (failed > 0) return { gate: 'draft_quality', status: 'failed', evidence }
+  if (unassessed > 0) return { gate: 'draft_quality', status: 'unassessed', evidence }
+  return { gate: 'draft_quality', status: 'passed', evidence }
+}
+
+/**
+ * 计算 `draft_quality` 聚合门判定：由前七门状态重新聚合，不使用可陈旧或伪造的质量矩阵。
+ * @param state - 共享执行态（读前七门信号）。
+ * @param degradedSteps - 运行结果中的降级阶段 id。
+ * @returns 聚合门判定；前七门有失败则失败，有未评估则未评估，全部通过才通过。
+ */
+export function evaluateDraftQualityGate(
+  state: Readonly<Record<string, unknown>>,
+  degradedSteps: readonly string[],
+): FilingReviewGateVerdict {
+  return aggregateDraftQualityGate(evaluateFilingGateSignals(state, degradedSteps), degradedSteps)
 }
 
 /**
@@ -278,10 +293,8 @@ export function evaluateFilingReviewGates(
   state: Readonly<Record<string, unknown>>,
   degradedSteps: readonly string[],
 ): FilingReviewGateVerdict[] {
-  return [
-    ...evaluateFilingGateSignals(state, degradedSteps),
-    evaluateDraftQualityGate(state, degradedSteps),
-  ]
+  const gates = evaluateFilingGateSignals(state, degradedSteps)
+  return [...gates, aggregateDraftQualityGate(gates, degradedSteps)]
 }
 
 /**

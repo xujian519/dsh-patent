@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkAbstract } from '../src/tool/spec-abstract.ts'
+import { checkAbstract, parenthesizeMarks } from '../src/tool/spec-abstract.ts'
 import { composeAbstract } from '../src/tool/draft-specification.ts'
 
 /** 摘要检查的独立用例：只读摘要与摘要附图号，不依赖说明书全文规则。 */
@@ -114,6 +114,30 @@ describe('checkAbstract', () => {
     ]) {
       const violations = checkAbstract({ abstract }, false)
       expect(violations.some(violation => violation.rule === 'abstract_mark_parentheses')).toBe(false)
+    }
+  })
+
+  it('名称含物理量词的组件仍识别为附图标记', () => {
+    const cases = [
+      ['本发明包括温度传感器1，用于检测温度。', '温度传感器（1）'],
+      ['本发明包括压力传感器2。', '压力传感器（2）'],
+      ['本发明包括速度传感器3。', '速度传感器（3）'],
+      ['本发明包括质量流量计4。', '质量流量计（4）'],
+      ['本发明包括长度测量仪5。', '长度测量仪（5）'],
+    ] as const
+    for (const [abstract, marked] of cases) {
+      expect(checkAbstract({ abstract }, false).some(v => v.rule === 'abstract_mark_parentheses'), abstract).toBe(true)
+      expect(parenthesizeMarks(abstract)).toContain(marked)
+    }
+    const composed = composeAbstract({ title: '温度检测装置', technical_solution: '采用温度传感器1，用于检测温度。' })
+    expect(composed).toContain('温度传感器（1）')
+    expect(checkAbstract({ abstract: composed }, false).some(v => v.rule === 'abstract_mark_parentheses')).toBe(false)
+  })
+
+  it('数量谓词不当作附图标记', () => {
+    for (const abstract of ['本体的长度为2。', '本体的温度为80。', '本体的压力为5。']) {
+      expect(checkAbstract({ abstract }, false).some(v => v.rule === 'abstract_mark_parentheses'), abstract).toBe(false)
+      expect(parenthesizeMarks(abstract), abstract).not.toContain('（')
     }
   })
 

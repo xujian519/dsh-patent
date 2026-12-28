@@ -123,6 +123,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 在验收文件中校验 `case.figures` 与 `file.figures` 一一对应、recordDigest/figureNumber 唯一及 artifactDigest 与记录一致，父链只使用通过校验的映射。
+
 ## F-DOC-020 Rich Markdown 语法门禁把嵌套或缩进代码示例误判为原始 HTML
 
 - 位置：`packages/client/ui-sidebar-documentpreview/src/client/rich/gate.ts` 的 `checkRichSyntax`、`stripMarkdownCode` 与 `hasRawHtml`。
@@ -345,6 +347,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 接入受管成文入口：`managed-filing-host` 的 `inputChecks` 调用 `checkManagedFilingReturnGate` 执行 `filingJointValidationBlockers`，正式成文阻断、评审成文携带警告。
 
 ## F-PAT-165 专利工具与工作台接受空白审批密钥，部分读取选项允许无密钥信任签发方
 
@@ -1822,6 +1826,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 改为只有宿主从受信存储读取并由配置的 approval verifier 验签后才标 `verified`；调用方声明摘要只作绑定信息，缺失权威回执或未配置验签保持 `unverified`。
+
 ## F-PAT-247 托管写错误丢失 patentCaseCode，等待同步、未接管或未知结果会被显示成“制品损坏”
 
 - 位置：`packages/patent/patent-workbench/src/managed-revision-writer.ts` 外围 catch 调用 `managed-revision-support.ts` 的 `managedWorkbenchError`；它只特判 stale/conflict/权限等少数 PatentCaseProtocolError，其余统一返回无 details 的 `ARTIFACT_UNREADABLE`。
@@ -2086,6 +2092,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 抽出共享的 `svg-visibility.ts`，按 SVG 渲染语义处理隐藏 `tspan`、祖先 `display/visibility/opacity`、内嵌 `<style>` 规则与裁剪，`svg-caption` 与 `submission-page` 共用同一可见性事实源。
+
 ## F-PAT-267 最终验收的案级附图复核忽略 consistent=false，重算不一致但没有 issues 时会被当作通过
 
 - 位置：`packages/patent/patent-filing/src/filing/engine.ts` 的 `caseCheckIssuesForVerify`：读取 `verifier.verify` 后只把 `result.issues` 映射为问题并据此抛错；同一能力在 `figure-evidence.ts` 的 `resolveFigureEvidenceWithProviders` 中明确将 `issues=[] && consistent=false` 补为 `content-mismatch`。
@@ -2099,6 +2107,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 让最终验收与成文前共用案级结果归一化，`consistent !== true` 且无细粒度问题时补稳定 `content-mismatch` 事项。
+
 ## F-PAT-268 物化续绑的最终内容复核复用扫描缓存，文件原地改写后仍可用旧摘要登记为新绑定
 
 - 位置：`packages/patent/patent-case/src/materialization-coordination.ts` 的 `reconcileMaterializationBindings`：`digestOf` 以 `absolutePath` 永久缓存本次扫描结果，发布续绑前的 `freshDigest = await digestOf(candidate.target)` 仍走该缓存；文件身份只比较 device、inode 与 birthtime，不含大小、mtime/ctime 或重新读取校验。
@@ -2111,6 +2121,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 让物化续绑在发布前调用 `freshFileDigest` 重新读取并核对文件身份、大小、时间与完整摘要，不再复用扫描缓存。
 
 ## F-PAT-269 云端同步冲突被 isUbiquitous 未知提前降为 unknown，明确冲突不会进入保护状态
 
@@ -2138,6 +2150,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1314 补齐：执行器把空主输出写成显式 `[WORKFLOW_DEGRADED]` 并写回 state；`draft_quality` 聚合门由前七门重新聚合而不读质量矩阵；`revision_ledger` 降级时 receipt 输出中性未评估账本并在构建后立即验证。
 
 扩展证据（2026-12-24）：同一降级/陈旧状态不一致还出现在 `filing-review/receipt.ts` 的 `buildFilingReviewReceipt` 与 `filing-review/gates.ts` 的 `revisionLedgerGate`。真实状态含完整通过信号及 `revision_ledger_reconciliation:{roundCount:1,persisting:0}` 时，以 `degradedSteps:['revision_ledger']` 构建 receipt：第六门 verdict 正确为 `unassessed`，但 `revisionLedger` 仍从原始 state 读成 `{status:'cleared',roundCount:1,persisting:0,...}`。随后 `validateFilingReviewReceipt` 以 `inconsistent: revisionLedger 声明已清账，但与账本计数或 revision_ledger 门不一致` 拒绝同一构建器刚产出的回执。修复 PAT-DM 时应让被降级的 `revision_ledger` 一并输出中性未评估账本，或让构建器在返回前调用验证器并失败，不能只修 `draft_quality` 聚合门；新增 `revision_ledger` 降级但 state 保留旧通过账本、缺账本、未清账账本与真实 workflow 降级收据测试。批准语句：`批准 PAT-DM`。
 
@@ -2180,6 +2194,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 按标点/转折分句并在分句内处理前置与后置否定，明确载明的公开销售与展出不再被相邻分句否定误判。
+
 ## F-PAT-278 三段论校验只检查两个存在引用，空结论、空前提、角色互换与越界置信度仍会标成 validated
 
 - 位置：`packages/patent/patent-core/src/reasoning/syllogism.ts` 的 `ruleAssertion` 与 `SyllogismBuilder.build`：只检查 `factRef/articleRef` 非空及在黑板存在，没有检查结论和前提内容，也没有核对前提角色、`refId` 或置信度。
@@ -2219,6 +2235,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 扩充 `negationPatterns` 的 `未/并未/尚未 + 公开/提供/披露/发现` 动词模式，并把逗号后的新主谓/转折分句纳入 `currentClause` 边界。
+
 ## F-PAT-281 多客体从权树的局部父项 0 被重映射为上一客体组的权项，跨主题引用仍无任何违规
 
 - 位置：`packages/patent/patent-core/src/claim-draft/index.ts` 的 `renderSubjectGroups`：直接用 `start + (node.parent - 1)` 映射局部父项，随后 `validateClaims` 只按映射后的全局编号检查是否小于当前项，未先校验局部编号范围。
@@ -2231,6 +2249,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 在加全局偏移前按组内局部坐标校验从权编号唯一、父项为 `1..node.number-1` 的本组在先权项且非空去重，非法父项直接抛 `ClaimDraftError`。
 
 ## F-PAT-282 权利要求撰写的模糊词检查按子串扫描，“约束件”和“左右两侧”被误报为不清楚
 
@@ -2258,6 +2278,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 改为先用 `deriveClaimRefs` 识别标准编号权项，再与 `权利要求N/权N` 引用比对，标准独立权项不再逃过覆盖并正确计入证据缺口。
+
 ## F-PAT-284 重复等同记录在核验中约定以首条为准，风险评分却采用任意一条肯定记录并计入覆盖
 
 - 位置：`packages/patent/patent-core/src/infringement/equivalence.ts` 的 `findEquivalenceContradictions` 对 `duplicate-triplet` 采用首条；`src/infringement/risk.ts` 的 `verifiedEquivalentElements` 却直接对全部 `input.triplets` 执行 `some(isEquivalent)`，且 `DENYING_CONTRADICTIONS` 不含 `duplicate-triplet`。
@@ -2270,6 +2292,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 让核验与风险评分共用 `firstTripletsByKey` 首条规范化，重复等同记录不再由评分任选肯定项。
 
 ## F-PAT-285 实施例覆盖矩阵允许同一权项重复出现并重复累计，工具对全为 full 的重复条目可不报任何违规
 
@@ -2323,6 +2347,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1314 移除 `checkKeywordEntry` 的 200 次扫描上限，豁免项不再让后续明确红词消失。
+
 ## F-PAT-289 空附图标记字符串会命中任意文本边界，实施例被写入并不存在的“图1”标记引用
 
 - 位置：`packages/patent/patent-tools/src/tool/spec-blocks.ts` 的 `containsReference`：对 `ref_number` 转义后直接嵌入 `(^|[^0-9A-Za-z])${escaped}(?![0-9A-Za-z])`，没有要求非空白。`draft_specification` 的 `figure_marks[].ref_number` schema 只声明 string，没有最小长度，`buildEmbodimentBlocks` 也未过滤。
@@ -2361,6 +2387,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1314 把摘要附图标记排除条件收窄为名称末尾数量谓词，含物理量词的组件名正常识别并补括号。
 
 ## F-PAT-292 规则告警文本只转义 XML 字符而不编码换行，匹配证据可拆出伪造标题和人工放行行
 
@@ -2466,6 +2494,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 在 `evaluated` 中加入 `evaluatedStructured` 规范 JSON 摘要，覆盖 `figure_analysis`、`numeral_table`、`claim_units`、`coverage_entries`、技术域/专利类型/附图输入与正式阻断规则。
+
 ## F-PAT-300 内容充分性按含内部空白的字符串长度计分，两字母加一万空格即可把得分从 0.1 抬高到通过线 0.6
 
 - 位置：`packages/patent/patent-core/src/quality/patent-eval.ts` 的 `scoreContentSufficiency`：去除首尾空白后用 `Array.from(trimmed).length` 计数，未排除内部空格、换行或零宽字符；长度超过 1000 后只检查空行分段数，单段得 0.6。
@@ -2491,6 +2521,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1314 保留两项预览并在审批理由中明确列出未展开 `review_keys`，把无有效文本键与非字符串项分开报告。
 
 ## F-PAT-302 toJsonValue 承诺删除对象中的 undefined，却对共享引用含 undefined 的合法 DAG 抛出不可序列化错误
 
@@ -2700,6 +2732,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1314 让 `uniqueGrounds` 对同 id 否定与肯定按已主张合并（肯定优先、顺序无关），`digestSignal` 将冲突写入摘要。
+
 ## F-PAT-318 图节点总超时不包括完整重试退避，80ms 预算可先睡 500ms 再误报原节点错误
 
 - 位置：`packages/patent/patent-core/src/graph/node-policy.ts` 的 `runNodeWithPolicy`：`deadline` 虽覆盖重试，失败分支却直接 `await sleep(retryDelayMs * 2 ** attempt, ctx.signal)`，未把退避截到 `deadline-Date.now()`；下一轮顶部发现截止已过时又返回 `lastError`，不是超时错误。
@@ -2778,6 +2812,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 在 `signalMatches` 先取 `SENTENCE_BOUNDARIES` 后的当前句再判断否定，并在命中后截到首个句界，前句句界/否定不再阻止后句肯定回退。
 
 ## F-PAT-324 结构化回退信号的 gapId 被截成 80 字后继续用于路由/修订身份，长 ID 前缀相同会串路或合并
 
@@ -2858,6 +2894,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1314 让一事不再理按去空白去重集合比较理由与证据，重复项不再把阻断降为提示；真实缺项仍按差异提示。
+
 ## F-PAT-330 受理条件把空白理由计为有效援引，并把理由或证据标识为空的在先决定判定为理由不同
 
 - 位置：`packages/patent/patent-tools/src/atoms/admissibility.ts` 的 `parseGrounds`、`parsePriorDecision`、`checkGrounds` 与 `evidenceIds`；公开 `patent-workflow-run.ts` 的 `priorInvalidationDecision` 入口同样仅验证数组元素是字符串。
@@ -2883,6 +2921,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 让 `spec-check` 按 `validateSpecification` 的逐项 `blocking` 元数据与阻断未评估项计算 `spec_form_check_passed`，子报告保留阻断未评估项，`legal-gaps` 消费该权威结论。
 
 ## F-PAT-332 response-ledger 的稳定 findingId 省略区分字段，真实多缺陷会共享同一标识而无法独立销账
 
@@ -2923,6 +2963,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 让 `amendment-basis-diff` 的规范化保留数字内部小数点/符号/单位并改按数值 token 比较，`7.5→75`、`0.5%→5%` 等进入新增片段检查。
+
 ## F-PAT-335 amendment-basis 把纯权项文本或旧 claims_draft 当成无修改，跳过真正答复正文中的修改后权利要求
 
 - 位置：`packages/patent/patent-core/src/atoms/handlers/builtin/amendment-basis.ts` 的 `DEFAULT_AMENDMENT_AMENDED_TEXT_KEYS`、`readAmendedText` 与 `execute` 的 `extractClaimsSection` 分支；`amendment-basis-text.ts` 的 `extractClaimsSection`/`mentionsAmendment`。
@@ -2935,6 +2977,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 用 `selectAmendedClaims` 区分完整权项文档键与答复正文键，修改后权利要求段优先于旧 `claims_draft`，同级冲突 fail-closed。
 
 ## F-PAT-336 A24 标注用 in 判断普通对象，toString/constructor 等原型键会绕过校验并让过滤阶段抛出 TypeError
 
@@ -2962,6 +3006,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 在 `ProblemCheckHandler` 入口严格校验特征数组每个元素为 trim 后非空字符串，非法元素返回 `degraded` 并指出首个非法键/字段。
+
 ## F-PAT-338 claim-breadth 把空白字符串计为有效并列下位，空证据记录可被判为概括范围通过
 
 - 位置：`packages/patent/patent-core/src/atoms/handlers/builtin/claim-breadth.ts` 的 `readModelRecord` 与 `checkRecord`：`parallel_lower_levels` 使用只检查元素类型的 `parseJsonStringArray`，随后只按数组长度判断是否存在并列下位。
@@ -2987,6 +3033,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 让 `extractCitationIds` 同时提取专利号与 D 标号，`checkCitations`/`CitationCheckHandler` 分别按检索专利号与证据台账收据校验，任一未接地即失败。
 
 ## F-PAT-340 claim-chart 接受重复的 chart_targets id，后续正文与目标映射静默覆盖为最后一个条目
 
@@ -3027,6 +3075,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 在 `checkNoveltyAssessments` 核对输入特征逐项覆盖、拒绝无关特征/遗漏特征/空数组与冲突 disclosed 结论，空 assessments 降级而非标 full。
+
 ## F-PAT-343 adversary-review 把弱论证的 passed 保持为 true，legal-gaps 将其显示为通过而非弱证据警告
 
 - 位置：`packages/patent/patent-core/src/atoms/handlers/builtin/adversary-review.ts` 的 `adversary_review_passed: report.argumentStrength !== 'insufficient'`；`packages/patent/patent-tools/src/atoms/legal-gaps.ts` 的 `oa-response` 清单把 `adversary_review_passed` 作为唯一失败键。
@@ -3053,6 +3103,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1314 让 `tighten` 对超过 20,000 字提示上限的正文/计划在调用前降级，并比较表格与修改后独权载体内容而非只比数量。
+
 ## F-PAT-345 图领域 llmNode 只检 JSON 可解析不校验声明的 Schema，空对象或类型错误仍写成成功节点
 
 - 位置：`packages/patent/patent-core/src/graph/domains/shared.ts` 的 `llmNode` 仅用 `tryParseJson(raw)` 判断是否有可解析对象；传入的 `schema` 只转发给 `provider.callLLM`，节点边界未验证 required/properties 类型。使用节点包括创造性、充分公开等子图。
@@ -3065,6 +3117,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 在 `llmNode` 对声明 schema 的结构化输出执行 `validateDomainSchema`（type/required/properties/enum/items），不匹配写 `llm_invalid_output` 降级。
 
 ## F-PAT-346 chart 证据预算按目标数均分后强制每目标至少 1 码点，目标多于预算时实际总长度突破 evidence_char_limit
 
@@ -3091,6 +3145,8 @@
 - 预估工作量：XS。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 在 `figure-analysis` 解析后 trim 并拒绝纯空白 `refNumber`，返回首个空白标号下标错误，空白占位不再当作已评估图面证据。
 
 ## F-PAT-348 SVG 路径平移正则忽略非法逗号和符号，畸形 path 被静默清洗后当作合法路径输出
 
@@ -3512,6 +3568,8 @@
 - 预估工作量：M。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 扩展 `reviewFigureVersion` 比较组件 `evidence`、图号/图型/视图/标注/约束/问题/组件与关系成员/内容/载荷、画布、锚点及几何 `viewId`/`hatchGroup`，摘要不同未归类也会要求复核。
 
 ## F-PAT-380 特征覆盖矩阵只取同端点的第一条 PDIR 关系，实际存在的后续关系类型或方向被误判为矛盾
 
@@ -4621,6 +4679,8 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+
+- 修复：已由 PR #1305 在 `draftReturnBlockers` 按 `record.changes[].requiredDraftReviews` 角色判断更新，`draftStale` 要求全部受影响角色更新，required 为空 fail-closed。
 
 ## F-PAT-465 附图导入复用既有审批回执记录时只核元数据，不确认回执对象存在或可读，缺 blob 仍可进入交接
 

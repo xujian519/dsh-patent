@@ -13,6 +13,8 @@ import PatentCase, { type Digest, type MatterId, type OperationId } from '@deeps
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import PatentCasePolicy from '@deepseek-ai/dsh-patent-case-policy'
 import { canonicalGateInputRef, textGateInputRef } from '@deepseek-ai/dsh-patent-case-tools'
+import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
+import { filingTextsFromDraft } from '@deepseek-ai/dsh-patent-filing'
 import * as PatentRule from '@deepseek-ai/dsh-patent-rule'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -21,6 +23,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import { assertManagedFilingInputChecks } from '../src/managed-gate.ts'
 import { createPatentRuleManagedGate } from '../src/managed-rule-gate.ts'
 import { createRuleCheckTool } from '../src/tool/rule-check.ts'
 
@@ -91,7 +94,7 @@ function booleanTool(name: string) {
   })
 }
 
-function buildTool() {
+function buildTool(checkInput?: () => Promise<void>) {
   return defineTool({
     name: 'build_patent_filing',
     description: 'build filing stub',
@@ -104,11 +107,28 @@ function buildTool() {
       },
       render: () => [{ type: 'text', text: 'built' }],
     },
-    execute: async () => ({ ok: true }),
+    execute: async () => {
+      if (checkInput !== undefined) await checkInput()
+      return { ok: true }
+    },
   })
 }
 
-async function fixture() {
+async function gateScope(ctx: Context, workspace: string) {
+  const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+  return {
+    restrictionGeneration: projection.restrictionGeneration,
+    async readGateValidations() {
+      const current = await ctx.patentCase.readCaseProjection(workspace, matterId)
+      return current.records.flatMap(state =>
+        state.status === 'valid' && state.record.kind === 'case.validation'
+          ? [{ recordId: state.id as Digest, createdAt: state.record.createdAt, body: state.record.body }]
+          : [])
+    },
+  }
+}
+
+async function fixture(buildDraft?: SpecDraft) {
   const workspace = await mkdtemp(join(tmpdir(), 'dsh-managed-gate-workspace-'))
   const deviceRoot = await mkdtemp(join(tmpdir(), 'dsh-managed-gate-device-'))
   roots.push(workspace, deviceRoot)
@@ -134,7 +154,11 @@ async function fixture() {
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))
   ctx.tools.register(createRuleCheckTool())
   ctx.tools.register(booleanTool('law_verify'))
-  ctx.tools.register(buildTool())
+  ctx.tools.register(buildTool(
+    buildDraft === undefined
+      ? undefined
+      : async () => assertManagedFilingInputChecks(await gateScope(ctx, workspace), buildDraft),
+  ))
   ctx.patentCasePolicy.registerManagedToolDeclaration({
     name: 'rule_check',
     owner: 'test',
@@ -244,6 +268,49 @@ describe('managed delivery gate', () => {
 
     const built = await call(ctx, 'build_patent_filing', {}, bound, 'bound-build')
     expect(built.isError, JSON.stringify(built)).toBe(false)
+  })
+
+  it('blocks a zero-citation draft at the full managed filing input gate', async () => {
+    const draft: SpecDraft = {
+      meta: {
+        caseNumber: 'CN2026-0001',
+        title: '一种装置',
+        applicant: '示例申请人',
+        inventor: '示例发明人',
+        agent: '示例代理',
+        date: '2026-12-22',
+      },
+      claims: ['一种装置，其特征在于，包括本体。'],
+      abstract: ['摘要正文。'],
+      figureFiles: [],
+      sections: {
+        technicalField: [{ kind: 'paragraph', text: '本发明属于机械领域（EMPTY_LAW）。' }],
+        background: [{ kind: 'paragraph', text: '现有技术存在不足。' }],
+        summary: [{ kind: 'paragraph', text: '本发明提供一种装置。' }],
+        drawingDescriptions: [],
+        embodiment: [{ kind: 'paragraph', text: '下面结合附图说明。' }],
+      },
+    }
+    const { ctx, workspace, bound } = await fixture(draft)
+    const text = filingTextsFromDraft(draft).text
+    expect(text).toContain('EMPTY_LAW')
+    expect(await call(ctx, 'rule_check', { text, scope: 'patent-drafting' }, bound, 'zero-rule'))
+      .toMatchObject({ isError: false })
+    expect(await call(ctx, 'law_verify', { text }, bound, 'zero-law'))
+      .toMatchObject({ isError: false })
+    const projection = await ctx.patentCase.readCaseProjection(workspace, matterId)
+    const validations = projection.records.flatMap(state =>
+      state.status === 'valid' && state.record.kind === 'case.validation' ? [state.record.body] : [])
+    expect(validations.find(item =>
+      item.capability === 'patent.law_verify' && item.inputRefs.includes(textGateInputRef('text', text))))
+      .toMatchObject({ outcome: 'not_assessed', conditions: ['no-verified-citations'] })
+
+    const blocked = await call(ctx, 'build_patent_filing', {}, bound, 'zero-build')
+    expect(blocked).toMatchObject({ isError: true, error: { info: { code: 'DEPENDENCY_STALE' } } })
+    const detail = JSON.stringify(blocked)
+    expect(detail).toContain('law_verify 记录已失效')
+    expect(detail).toContain('outcome')
+    expect(detail).toContain('conditions')
   })
 
   it('records zero-citation or unrecognized law_verify results as not assessed', async () => {

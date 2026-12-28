@@ -80,6 +80,6 @@ describe('F-PAT-205 activation overrides container validation', () => {
       rulesDir: root,
       additionalRuleDomains: [],
       gateToolNames: [],
-    } as never)).rejects.toThrow(/overrides 必须是映射/)
+    })).rejects.toThrow(/overrides 必须是映射/)
   })
 })

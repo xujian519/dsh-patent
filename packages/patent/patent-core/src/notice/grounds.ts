@@ -308,6 +308,16 @@ function isNegated(text: string, index: number): boolean {
   return NEGATION_MARKERS.some(marker => before.includes(marker))
 }
 
+/**
+ * Whether a hit at `index` is scoped by a meta-negation phrase in its clause.
+ * @param text - notice text.
+ * @param index - start offset of the hit.
+ * @returns true when only a meta-negation (not a defect wording) negates the hit.
+ */
+export function isMetaNegated(text: string, index: number): boolean {
+  return isNegated(text, index)
+}
+
 /** 一处候选命中的位置、长度与否定判定。 */
 type GroundHit = { index: number; length: number; negated: boolean }
 

@@ -39,6 +39,14 @@ export const NUMERIC_HAN_UNIT_ALTERNATION =
 /** 拉丁与汉字单位写法的合并备选串；两组之间没有前缀重叠，前者的长优先顺序得以保留。 */
 export const NUMERIC_ANY_UNIT_ALTERNATION = `${NUMERIC_HAN_UNIT_ALTERNATION}|${NUMERIC_UNIT_ALTERNATION}`
 
+/**
+ * 完整单位 token 的备选串：汉字单位按共享表匹配，拉丁与符号单位读取连续 1–8 位完整写法。
+ *
+ * 用于区间与单值正则，避免已知单位前缀截断表外写法（`5mM` 不能读成 `5m`、`5mPa` 不能读成
+ * `5m`），并让 `mM`、`mPa` 等未知写法保留原始大小写交给归一函数判定。
+ */
+export const NUMERIC_UNIT_TOKEN_ALTERNATION = `${NUMERIC_HAN_UNIT_ALTERNATION}|[A-Za-zμ%％℃°]{1,8}`
+
 /** 数值单位所属量纲。 */
 type NumericUnitDimension = 'length' | 'mass' | 'volume' | 'time' | 'temperature' | 'pressure' | 'ratio' | 'amount'
 
@@ -118,13 +126,59 @@ export const NUMERIC_HAN_UNITS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * 单位归一：摄氏度四种写法统一为 `°`，全角百分号 `％` 统一为 `%`，其余原样返回。
+ * 单位归一的展示写法：摄氏度四种写法统一为 `°`，全角百分号统一为 `%`，其余原样返回。
  * @param unit - 待归一的单位文本（大小写均可）。
  * @returns 归一后的单位。
  */
 export function normalizeNumericUnit(unit: string): string {
   if (unit === '℃' || unit.toLowerCase() === '°c') return '°'
   return unit === '％' ? '%' : unit
+}
+
+/**
+ * 单位写法的显式规范映射：只收录无歧义的写法别名，未列出的写法保留原始大小写。
+ *
+ * `mM`、`mPa`、`mS` 等表外多字母写法不能整体折成小写，否则会与 `mm`、`MPa`、`ms`
+ * 发生量纲或量级碰撞；只有同一写法之间才沿用“未登记单位仅在写法相同时可比”的口径。
+ */
+const CANONICAL_UNIT_SPELLINGS: Readonly<Record<string, string>> = {
+  '℃': '°',
+  '°C': '°',
+  '°c': '°',
+  '°': '°',
+  '%': '%',
+  '％': '%',
+  L: 'l',
+  l: 'l',
+  mL: 'ml',
+  ml: 'ml',
+  MPa: 'mpa',
+  mpa: 'mpa',
+  kPa: 'kpa',
+  kpa: 'kpa',
+  Pa: 'pa',
+  pa: 'pa',
+  rpm: 'rpm',
+  min: 'min',
+  mol: 'mol',
+  mm: 'mm',
+  cm: 'cm',
+  kg: 'kg',
+  mg: 'mg',
+  m: 'm',
+  g: 'g',
+  h: 'h',
+  s: 's',
+}
+
+/**
+ * 按显式大小写映射归一单位写法；未列出的写法原样返回。
+ * @param unit - 原文单位写法。
+ * @returns 归一后的单位写法。
+ */
+export function normalizeNumericUnitSpelling(unit: string): string {
+  const trimmed = unit.trim()
+  return CANONICAL_UNIT_SPELLINGS[trimmed] ?? trimmed
 }
 
 /**
@@ -169,11 +223,29 @@ const CANONICAL_UNIT_KEYS: Readonly<Record<string, string>> = {
 }
 
 /**
- * 单位的规范键：先按 {@link normalizeNumericUnit} 归一并统一小写，再映射为跨写法相同的键。
- * @param unit - 原文单位写法（大小写均可）。
- * @returns 规范键；表外写法返回归一后的小写写法。
+ * 单位的规范键：先按 {@link normalizeNumericUnitSpelling} 做大小写敏感的别名归一，
+ * 再映射为跨写法相同的键；未登记写法保留原始大小写，不再统一小写。
+ * @param unit - 原文单位写法。
+ * @returns 规范键；表外写法返回归一后的原样写法。
  */
 export function canonicalNumericUnit(unit: string): string {
-  const normalized = normalizeNumericUnit(unit.trim().toLowerCase())
+  const normalized = normalizeNumericUnitSpelling(unit)
   return CANONICAL_UNIT_KEYS[normalized] ?? normalized
+}
+
+/**
+ * 将带单位数值换算到目标单位。
+ * @param value - 待换算数值。
+ * @param fromUnit - 原单位写法。
+ * @param toUnit - 目标单位写法。
+ * @returns 换算后的数值；表外单位写法不同、量纲不同或无法换算时返回 undefined。
+ */
+export function convertNumericValue(value: number, fromUnit: string, toUnit: string): number | undefined {
+  const fromKey = canonicalNumericUnit(fromUnit)
+  const toKey = canonicalNumericUnit(toUnit)
+  if (fromKey === toKey) return value
+  const from = resolveNumericUnit(fromKey)
+  const to = resolveNumericUnit(toKey)
+  if (from === undefined || to === undefined || from.dimension !== to.dimension) return undefined
+  return value * (from.factor / to.factor)
 }

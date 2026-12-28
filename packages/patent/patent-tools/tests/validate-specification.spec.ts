@@ -366,6 +366,36 @@ describe('numeric range helpers', () => {
     const r = checkNumericRangeCoverage('厚度为20毫米至90毫米，优选20mm、55mm、90mm。')
     expect(r).toEqual({ endpointMissing: [], midpointMissing: [] })
   })
+
+  it('converts mixed-unit ranges before endpoint and midpoint coverage (F-PAT-363)', () => {
+    expect(extractNumericRanges('厚度为5mm至2cm。')).toEqual([{ min: 0.5, max: 2, unit: 'cm' }])
+    expect(extractNumericRanges('质量为500g至1kg。')).toEqual([{ min: 0.5, max: 1, unit: 'kg' }])
+    expect(extractNumericRanges('厚度为5cm至2m。')).toEqual([{ min: 0.05, max: 2, unit: 'm' }])
+    expect(extractNumericRanges('厚度为5毫米至2厘米。')).toEqual([{ min: 0.5, max: 2, unit: '厘米' }])
+    expect(extractNumericRanges('厚度为5cm至20mm。')).toEqual([])
+
+    expect(checkNumericRangeCoverage('厚度为5mm至2cm，优选5mm、12.5mm、2cm。'))
+      .toEqual({ endpointMissing: [], midpointMissing: [] })
+    expect(checkNumericRangeCoverage('厚度为5mm至2cm，优选5mm、2cm。'))
+      .toEqual({ endpointMissing: [], midpointMissing: [{ min: 0.5, max: 2, unit: 'cm' }] })
+    expect(checkNumericRangeCoverage('厚度为20毫米至90毫米，优选2cm、5.5cm、9cm。'))
+      .toEqual({ endpointMissing: [], midpointMissing: [] })
+    expect(checkNumericRangeCoverage('压力为0.1-2MPa，优选100kPa、1000kPa、2MPa。'))
+      .toEqual({ endpointMissing: [], midpointMissing: [] })
+  })
+
+  it('skips mixed-unit ranges that cannot be converted and keeps unknown unit case (F-PAT-363/F-PAT-364)', () => {
+    expect(extractNumericRanges('参数为5mm至2kg。')).toEqual([])
+    expect(extractNumericRanges('参数为5Pa至2mPa。')).toEqual([])
+    expect(extractNumericRanges('浓度为5-10mM。')).toEqual([{ min: 5, max: 10, unit: 'mM' }])
+    expect(extractNumericRanges('黏度为5-10mPa。')).toEqual([{ min: 5, max: 10, unit: 'mPa' }])
+    expect(extractNumericRanges('湿度为50-80％。')).toEqual([{ min: 50, max: 80, unit: '%' }])
+    expect(extractNumericRanges(`${'9'.repeat(400)}-${'9'.repeat(400)}℃。`)).toEqual([])
+    expect(checkNumericRangeCoverage('浓度为5-10mM，优选5mm、7.5mm、10mm。')).toEqual({
+      endpointMissing: [{ min: 5, max: 10, unit: 'mM' }],
+      midpointMissing: [{ min: 5, max: 10, unit: 'mM' }],
+    })
+  })
 })
 
 /**

@@ -48,7 +48,7 @@ type ClaimCoverage = {
   equivalenceCandidates: string[]
   /** 既无字面覆盖也无等同行的要素 id——该权项的缺项。 */
   missingElements: string[]
-  /** 因权利要求引用关系未知或畸形而无法判定时的原因。 */
+  /** 因权利要求引用关系未知、畸形或引用链权项缺少要素记录而无法判定/部分未判定的原因。 */
   unassessedReason?: string
 }
 
@@ -75,7 +75,7 @@ export type AllElementsCoverage = {
   missingElements: string[]
   /** 逐权项判定，按权项号升序；要素表为空时为空数组。 */
   claims: ClaimCoverage[]
-  /** 因权利要求引用关系未知或畸形而无法判定时的原因。 */
+  /** 因权利要求引用关系未知、畸形或引用链权项缺少要素记录而无法判定/部分未判定的原因。 */
   unassessedReason?: string
 }
 
@@ -224,18 +224,40 @@ function deriveClaimCoverage(
   // starting claim; its parent chain is evaluated together with this claim's
   // own elements. Multiple dependent claims pick the path with the best outcome.
   const paths = pathsOrIssue.length > 0 ? pathsOrIssue.map(path => [claimNo, ...path]) : [[claimNo]]
-  const firstPath = paths[0] as number[]
-  let best = deriveElementsCoverage(
-    targetRows,
-    claimNo,
-    firstPath.flatMap(part => elementsByClaim.get(part) ?? []),
-  )
-  for (const path of paths.slice(1)) {
-    const elements = path.flatMap(part => elementsByClaim.get(part) ?? [])
-    const coverage = deriveElementsCoverage(targetRows, claimNo, elements)
+  const validPaths: number[][] = []
+  const missingReasons = new Set<string>()
+  for (const path of paths) {
+    const missing = path.slice(1).find(part => (elementsByClaim.get(part)?.length ?? 0) === 0)
+    if (missing !== undefined) {
+      missingReasons.add(`权利要求 ${String(claimNo)} 的引用链中权利要求 ${String(missing)} 缺少要素记录`)
+      continue
+    }
+    validPaths.push(path)
+  }
+  if (validPaths.length === 0) {
+    return unresolvedClaimCoverage(claimNo, elementsByClaim, [...missingReasons].join('；'))
+  }
+  const firstPath = validPaths[0] as number[]
+  let best = deriveElementsCoverage(targetRows, claimNo, pathElements(firstPath, elementsByClaim))
+  for (const path of validPaths.slice(1)) {
+    const coverage = deriveElementsCoverage(targetRows, claimNo, pathElements(path, elementsByClaim))
     if (OUTCOME_RANK[coverage.outcome] > OUTCOME_RANK[best.outcome]) best = coverage
   }
-  return best
+  if (missingReasons.size === 0) return best
+  return { ...best, unassessedReason: [...missingReasons].join('；') }
+}
+
+/**
+ * 展开一条引用路径的全部要素；调用前已确认路径上每个权项都有要素记录。
+ * @param path - 当前权项与引用链。
+ * @param elementsByClaim - 各权项的要素列表。
+ * @returns 按路径顺序拼接的要素。
+ */
+function pathElements(
+  path: readonly number[],
+  elementsByClaim: ReadonlyMap<number, readonly ClaimElementRef[]>,
+): readonly ClaimElementRef[] {
+  return path.flatMap(part => elementsByClaim.get(part) as readonly ClaimElementRef[])
 }
 
 /**

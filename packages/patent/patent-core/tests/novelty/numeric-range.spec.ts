@@ -122,6 +122,81 @@ describe('extractNumericFindings: 连接符前的单位（词表与 validate_spe
   })
 })
 
+describe('extractNumericFindings: 混合单位区间（F-PAT-363）', () => {
+  it('5mm至2cm 先换算到同一表示，不再改写成 2–5cm', () => {
+    const findings = extractNumericFindings('厚度为5mm至2cm')
+    expect(findings).toEqual([
+      expect.objectContaining({ expression: '5mm至2', lower: 0.5, upper: 2, unit: 'cm', strong: true }),
+    ])
+    const analysis = analyze('厚度为5mm至2cm', '对比文件公开厚度为4cm')
+    expect(analysis.verdict).toBe('no_overlap')
+    expect(analysis.overlaps).toEqual([])
+    expect(analysis.incomparablePairs).toEqual([])
+  })
+
+  it('正序、逆序与跨量纲可换算写法均按物理量换算后取上下界', () => {
+    expect(extractNumericFindings('厚度为5cm至20mm')[0]).toMatchObject({ lower: 20, upper: 50, unit: 'mm', strong: true })
+    expect(extractNumericFindings('质量为500g至1kg')[0]).toMatchObject({ lower: 0.5, upper: 1, unit: 'kg', strong: true })
+    expect(extractNumericFindings('质量为1kg至500g')[0]).toMatchObject({ lower: 500, upper: 1000, unit: 'g', strong: true })
+    expect(extractNumericFindings('长度为30cm至1m')[0]).toMatchObject({ lower: 0.3, upper: 1, unit: 'm', strong: true })
+  })
+
+  it('相同别名单位与中文单位不丢范围', () => {
+    expect(extractNumericFindings('温度为20℃至90度')[0]).toMatchObject({ lower: 20, upper: 90, unit: '度', strong: true })
+    expect(extractNumericFindings('厚度为5毫米至2厘米')[0]).toMatchObject({ lower: 0.5, upper: 2, unit: '厘米', strong: true })
+  })
+
+  it('未知或跨量纲的混合单位不按裸数值比较，降级为非强发现', () => {
+    expect(extractNumericFindings('参数为5mm至2kg')[0]).toMatchObject({ strong: false, unit: '' })
+    expect(extractNumericFindings('参数为5cps至10poise')[0]).toMatchObject({ strong: false, unit: '' })
+    expect(extractNumericFindings('温度为20℃至70°F')[0]).toMatchObject({ strong: false, unit: '' })
+    expect(extractNumericFindings('参数为5Pa至2mPa')[0]).toMatchObject({ strong: false, unit: '' })
+  })
+
+  it('相同表外单位写法仍构成可比范围', () => {
+    expect(extractNumericFindings('浓度为5mM至10mM')[0]).toMatchObject({
+      lower: 5, upper: 10, unit: 'mM', strong: true,
+    })
+    expect(analyze('浓度为7mM', '对比文件公开浓度为5mM至10mM').verdict)
+      .toBe('inside_without_endpoint')
+  })
+})
+
+describe('extractNumericFindings: 单位大小写别名（F-PAT-364）', () => {
+  it('mM 保留为未知单位，不与 mm 重叠', () => {
+    expect(extractNumericFindings('浓度为5mM')[0]).toMatchObject({ unit: 'mM', strong: true })
+    expect(extractNumericFindings('厚度为5mm')[0]).toMatchObject({ unit: 'mm', strong: true })
+    const analysis = analyze('浓度为5mM', '厚度为5mm')
+    expect(analysis.verdict).toBe('inconclusive')
+    expect(analysis.overlaps).toEqual([])
+    expect(analysis.incomparablePairs[0]?.reason).toBe('unknown-unit')
+  })
+
+  it('mPa 保留为未知单位，不与 MPa 重叠', () => {
+    expect(extractNumericFindings('黏度为5mPa')[0]).toMatchObject({ unit: 'mPa', strong: true })
+    expect(extractNumericFindings('压力为5MPa')[0]).toMatchObject({ unit: 'mpa', strong: true })
+    const analysis = analyze('黏度为5mPa', '压力为5MPa')
+    expect(analysis.verdict).toBe('inconclusive')
+    expect(analysis.overlaps).toEqual([])
+  })
+
+  it('表内大小写别名仍按同一单位换算', () => {
+    expect(extractNumericFindings('体积为5mL')[0]?.unit).toBe('ml')
+    expect(extractNumericFindings('体积为5ml')[0]?.unit).toBe('ml')
+    expect(analyze('体积为5mL', '对比文件公开体积为5ml').verdict).toBe('overlapped')
+    expect(analyze('压力为5MPa', '对比文件公开压力为5000kPa').verdict).toBe('overlapped')
+    expect(analyze('压力为5Pa', '对比文件公开压力为5mPa').verdict).toBe('inconclusive')
+  })
+
+  it('表外多字母单位保留原始大小写，仅完全相同写法可比', () => {
+    expect(extractNumericFindings('黏度为5mS')[0]?.unit).toBe('mS')
+    expect(extractNumericFindings('电流为5mA')[0]?.unit).toBe('mA')
+    expect(extractNumericFindings('血压为5mmHg')[0]?.unit).toBe('mmHg')
+    expect(analyze('黏度为5mS', '对比文件公开黏度为5mS').verdict).toBe('overlapped')
+    expect(analyze('黏度为5mS', '对比文件公开黏度为5ms').verdict).toBe('inconclusive')
+  })
+})
+
 describe('extractNumericFindings: 带符号数值与后缀单边表述', () => {
   it('负值区间保留符号并归一上下界', () => {
     const findings = extractNumericFindings('温度为-5至-10℃，厚度-1.5到-2.5mm')

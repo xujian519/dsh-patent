@@ -17,6 +17,7 @@
     - id: patent
       name: cordis:group
       group: true
+      disabled: !!js Boolean(process.env['PATENT_MOUNT_DISABLE_PATENT'])
       isolate:
         patentData: true
         patentKnowledge: true
@@ -50,6 +51,12 @@
             # 成文插件在同一领域内读取这三个能力；探针据它验证发布成功。
             provideFigureCapabilities: true
             # 预设开启了 CAD 来源工具，隔离领域要同时声明条件发布的 patentCadSources。
+            # Mirror the shipped patent preset's tool-affecting switches so the
+            # registered tool set matches the main profile.
+            pfieRelationReviewEnabled: true
+            pfieCoreSummaryEnabled: true
+            pfieExplorationEnabled: true
+            structureFigureEnabled: true
             cadSourcesEnabled: true
 
         # Negative control: the spec drops this row to prove the probe reports
@@ -67,24 +74,23 @@
         - id: patent-filing
           name: '@deepseek-ai/dsh-patent-filing'
 
+        - id: patent-document
+          name: '@deepseek-ai/dsh-patent-document'
+
+        - id: patent-deadline
+          name: '@deepseek-ai/dsh-patent-deadline'
+
+        - id: patent-fees
+          name: '@deepseek-ai/dsh-patent-fees'
+
+        - id: patent-law
+          name: '@deepseek-ai/dsh-patent-law'
+
+        - id: tool-literature
+          name: '@deepseek-ai/dsh-tool-literature'
+
+        - id: methodology
+          name: '@deepseek-ai/dsh-methodology'
+
         - id: patent-mount-probe
           name: './patent-mount-probe.ts'
-
-    # Tool-only rows provide no service, so they need no realm.
-    - id: patent-document
-      name: '@deepseek-ai/dsh-patent-document'
-
-    - id: patent-deadline
-      name: '@deepseek-ai/dsh-patent-deadline'
-
-    - id: patent-fees
-      name: '@deepseek-ai/dsh-patent-fees'
-
-    - id: patent-law
-      name: '@deepseek-ai/dsh-patent-law'
-
-    - id: tool-literature
-      name: '@deepseek-ai/dsh-tool-literature'
-
-    - id: methodology
-      name: '@deepseek-ai/dsh-methodology'

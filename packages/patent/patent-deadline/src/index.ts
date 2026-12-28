@@ -15,6 +15,7 @@ import { createPatentDeadlinesTool, DEFAULT_TIME_ZONE } from './tool/patent-dead
 import { createPatentDeadlineService, type PatentDeadlineService } from './service.ts'
 import { DEFAULT_ANNUITY_HORIZON_YEARS } from './statutes.ts'
 import { loadWorkCalendar } from './work-calendar.ts'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
 // Public library API: pure date and period arithmetic, delivery determination,
 // the deadline evaluator, and the tool factory.
 export {
@@ -153,6 +154,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     await ctx.inject(['tools'], (toolsCtx) => {
       toolsCtx.effect(() =>
         toolsCtx.tools.register(createPatentDeadlinesTool({ ...shared, timeZone: config.timeZone })))
+      toolsCtx.inject(['patentCasePolicy'], scope => scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({
+        name: 'patent_deadlines',
+        owner: 'patent-deadline',
+        category: 'pure-compute',
+        caseAccess: 'none',
+        baseRevisionMode: 'none',
+      }), 'patent-deadline: patent_deadlines'))
     })
   }
 }

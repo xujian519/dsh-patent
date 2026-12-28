@@ -14,6 +14,7 @@ import { loadPatternStore, type PatternStore } from './pattern-store.ts'
 import { renderWritingSkillsSection, WRITING_PATTERNS_SECTION_NAME } from './prompt.ts'
 import { compileWritingPatternIndex, compileWritingSkills } from './skill-compiler.ts'
 import { createQueryWritingPatternsTool } from './tool/query-writing-patterns.ts'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
 import { PATTERN_CATEGORIES, type PatternCategory, type WritingPattern, WritingPatternError } from './types.ts'
 
 // Public library API: the pattern corpus, its lexical selection, the compiled
@@ -202,6 +203,13 @@ export function apply(ctx: Context, config: Config): void {
     store,
     matchLimit: config.matchLimit,
   }))
+  ctx.inject(['patentCasePolicy'], scope => scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'query_writing_patterns',
+    owner: 'writing-patterns',
+    category: 'read-only',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  }), 'writing-patterns: query_writing_patterns'))
   if (!config.registerSection) return
   const patterns = sectionPatterns(store, config.sectionCategories)
   ctx.systemPrompt.section({

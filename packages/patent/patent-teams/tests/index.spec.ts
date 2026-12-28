@@ -96,9 +96,9 @@ describe('apply', () => {
     } as never)
     if (policy !== undefined) {
       ctx.provide('patentCasePolicy', {
-        registerManagedCoordinationTool(name: string) {
-          policy.registered.push(name)
-          return () => { policy.disposed.push(name) }
+        registerManagedToolDeclaration(declaration: { name: string }) {
+          policy.registered.push(declaration.name)
+          return () => { policy.disposed.push(declaration.name) }
         },
       } as never)
     }

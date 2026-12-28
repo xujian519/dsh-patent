@@ -1,0 +1,11 @@
+version: 1
+scenario: patent-case-policy-read-only-admitted
+profile: headless
+composition: patent-case-policy-managed-tools
+recording: authored
+header:
+  class: patent-case-policy-managed-tools
+  pin: true
+  systemPromptSource: text-turn
+replay:
+  override: true

@@ -21,6 +21,7 @@ import { findPython } from './filing/python.ts'
 import { createBuildPatentFilingTool } from './tool/build-patent-filing.ts'
 import { createSavePatentFilingDraftTool } from './tool/save-patent-filing-draft.ts'
 import { createVerifyPatentElectronicDeliveryTool } from './tool/verify-patent-electronic-delivery.ts'
+import { registerPatentFilingManagedDeclarations } from './managed-declarations.ts'
 import { createVerifyPatentFilingTool } from './tool/verify-patent-filing.ts'
 import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
 import type { FigureCaptionGate, FigureEvidenceGate, FilingPreflightGate } from './types.ts'
@@ -245,4 +246,5 @@ export function apply(ctx: Context, config: Config): void {
     ...(pythonPath === undefined ? {} : { pythonPath }),
     timeoutMs,
   }))
+  registerPatentFilingManagedDeclarations(ctx)
 }

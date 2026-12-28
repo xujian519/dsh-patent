@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -26,6 +28,7 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type { ManagedFilingScopeRequest } from '@deepseek-ai/dsh-patent-capabilities'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
+import { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 import * as PatentDocument from '@deepseek-ai/dsh-patent-document'
 import { putApprovalReceiptInStore } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -214,7 +217,7 @@ async function addProjectMetadata(ctx: Context, workspace: string): Promise<stri
   return String(projectId)
 }
 
-async function addRestriction(ctx: Context, workspace: string, generation: number): Promise<void> {
+async function addRestriction(ctx: Context, workspace: string, generation: number, action = 'figure.verify'): Promise<void> {
   const host = createCaseHostWriter(ctx.patentCase)
   const opened = await ctx.patentCase.beginOperation(operation(matterId, 'case.restriction', generation - 1))
   await host.putCaseRecord(opened.context, workspace, record('case.restriction', {
@@ -222,7 +225,7 @@ async function addRestriction(ctx: Context, workspace: string, generation: numbe
     generation,
     parentRestrictionIds: [],
     mode: 'restrict',
-    rules: [{ ruleId: 'managed-scope-guard', effect: 'deny', action: 'figure.verify' }],
+    rules: [{ ruleId: 'managed-scope-guard', effect: 'deny', action }],
     operationId: opened.context.operationId,
   }))
 }
@@ -292,7 +295,14 @@ function installScopeProbe(
       return { ok: true }
     },
   }))
-  const dispose = ctx.get('patentCasePolicy')?.registerManagedTool('managed_scope_probe') ?? (() => undefined)
+  const dispose = ctx.get('patentCasePolicy')?.registerManagedToolDeclaration({
+    name: 'managed_scope_probe',
+    owner: 'test',
+    category: 'managed-write',
+    caseAccess: 'write',
+    baseRevisionMode: 'case-level',
+    parseRequest: () => ({ kind: 'managed-operation', action: 'policy.probe', caseLevel: true }),
+  }) ?? (() => undefined)
   const run = async (
     agent: Agent | undefined,
     next: (scope: CaseToolScope | undefined, exec: ToolRunContext) => Promise<void>,
@@ -542,7 +552,7 @@ describe('managed tool scope host wiring', () => {
         admission: { action: 'figure.verify' },
         newResources: [],
       }),
-      registerManagedTool: () => () => undefined,
+      registerManagedToolDeclaration: () => () => undefined,
     })
     const noCaseProbe = installScopeProbe(noCase.ctx)
     const missingCase = await noCaseProbe.run(agent, async () => undefined)
@@ -684,7 +694,6 @@ describe('managed tool scope host wiring', () => {
       'add_patent_figure_references',
       'preview_patent_figure',
       'analyze_patent_figure',
-      'search_patent_figure',
       'response_diff',
       'review_patent_application',
       'render_patent_document',
@@ -693,9 +702,6 @@ describe('managed tool scope host wiring', () => {
       'knowledge_note_save',
       'workbench_link_patent_case',
       'flexible_plan',
-      'patent_search',
-      'patent_metadata',
-      'patent_legal_status',
       'patent_analysis_report',
       'claim_chart_build',
       'triz_contradiction_analysis',
@@ -706,6 +712,65 @@ describe('managed tool scope host wiring', () => {
       const result = await callTool(ctx, agent, name, `managed-denied-${name}`, signal, {})
       expect(result, name).toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
     }
+    for (const name of ['search_patent_figure', 'patent_search', 'patent_metadata', 'patent_legal_status']) {
+      expect(ctx.tools.get(name), name).toBeDefined()
+      const result = await callTool(ctx, agent, name, `managed-readonly-${name}`, signal, {})
+      expect(result, name).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } })
+    }
+  })
+
+  it('guards search_patent_figure as a case-derived read through production wiring', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    const sandboxKey: string = 'sandboxPolicy'
+    ctx.provide(sandboxKey, { workspaceRoot: workspace })
+    registerPatentTools(ctx, { workbenchCaseRoot: workspace, workflowStageBudget: 32 })
+    const signal = new AbortController().signal
+
+    const unbound = await makeAgent(ctx, workspace, 'managed-figure-search-unbound')
+    expect(await callTool(ctx, unbound, 'search_patent_figure', 'managed-figure-search-unbound', signal, { query: '壳体' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(ctx.patentCasePolicy.readManagedToolDeclarations()).toContainEqual(expect.objectContaining({
+      name: 'search_patent_figure',
+      category: 'read-only',
+      caseAccess: 'read',
+      requestParser: true,
+    }))
+
+    const bound = await makeAgent(ctx, workspace, 'managed-figure-search-bound')
+    await ctx.patentCasePolicy.bindSession(bound, { workspaceRoot: workspace, matterId })
+    await addRestriction(ctx, workspace, 1, 'figure.search')
+    expect(await callTool(ctx, bound, 'search_patent_figure', 'managed-figure-search-denied', signal, { query: '壳体' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+  })
+
+  it('admits real read-only knowledge and evidence tools while rejecting legacy delivery writers', async () => {
+    const { ctx, workspace } = await fixture()
+    await initializeCase(ctx, workspace)
+    const knowledgeDir = join(workspace, 'knowledge-fixture')
+    mkdirSync(knowledgeDir, { recursive: true })
+    const db = new DatabaseSync(join(knowledgeDir, 'knowledge.db'))
+    db.exec('CREATE TABLE kg_nodes (id TEXT, node_type TEXT, name TEXT, title TEXT, content TEXT, law_refs TEXT, source TEXT, full_ref TEXT, chapter TEXT, article_number TEXT)')
+    db.exec('CREATE TABLE kg_edges (source_id TEXT, target_id TEXT, relation TEXT)')
+    db.close()
+    new PatentKnowledge(ctx, { knowledgeDir, sourceDbPath: join(knowledgeDir, 'knowledge.db') })
+    const subprocessKey: string = 'subprocess'
+    ctx.provide(subprocessKey, {})
+    const sandboxKey: string = 'sandboxPolicy'
+    ctx.provide(sandboxKey, { workspaceRoot: workspace })
+    await ctx.plugin(PatentDocument, {})
+    registerPatentTools(ctx, { workbenchCaseRoot: workspace, workflowStageBudget: 32 })
+    const agent = await makeAgent(ctx, workspace, 'managed-real-run')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const signal = new AbortController().signal
+
+    expect(await callTool(ctx, agent, 'patent_kg_query', 'managed-kg-query', signal, { query: '创造性' }))
+      .toMatchObject({ isError: false })
+    expect(await callTool(ctx, agent, 'evaluate_evidence', 'managed-evidence', signal, {
+      snippet: '一份用于证明现有技术的公开出版物。',
+    })).toMatchObject({ isError: false })
+    expect(await callTool(ctx, agent, 'render_patent_document', 'managed-legacy-render', signal, {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
   })
 
   it('resolves managed filing scopes with explicit revisions, current heads, and scoped figure providers', async () => {
@@ -758,7 +823,14 @@ describe('managed tool scope host wiring', () => {
         return { ok: true }
       },
     }))
-    const dispose = ctx.patentCasePolicy.registerManagedTool('managed_filing_probe')
+    const dispose = ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'managed_filing_probe',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      baseRevisionMode: 'case-level',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'policy.probe', caseLevel: true }),
+    })
     try {
       const agent = await makeAgent(ctx, workspace, 'managed-filing-host')
       const signal = new AbortController().signal

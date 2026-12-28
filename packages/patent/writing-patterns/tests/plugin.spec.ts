@@ -1,9 +1,10 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ManagedToolDeclaration } from '@deepseek-ai/dsh-patent-case-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -70,6 +71,34 @@ describe('@deepseek-ai/dsh-writing-patterns plugin surface', () => {
     expect(ctx.tools.getAll().some(schema => schema.name === 'query_writing_patterns')).toBe(false)
     expect((await ctx.systemPrompt.assemble()).sections.map(section => section.name))
       .not.toContain(WRITING_PATTERNS_SECTION_NAME)
+  })
+
+  it('declares query_writing_patterns to the policy service and withdraws it on dispose', async () => {
+    const registered: ManagedToolDeclaration[] = []
+    const disposed: string[] = []
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolExecutor)
+    ctx.provide('patentCasePolicy', {
+      registerManagedToolDeclaration(declaration: ManagedToolDeclaration) {
+        registered.push(declaration)
+        return () => { disposed.push(declaration.name) }
+      },
+    } as never)
+    const fiber = await ctx.plugin(Pkg, {})
+    await vi.waitFor(() => { expect(registered).toHaveLength(1) })
+    expect(registered[0]).toEqual({
+      name: 'query_writing_patterns',
+      owner: 'writing-patterns',
+      category: 'read-only',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })
+    await fiber.dispose()
+    expect(disposed).toEqual(['query_writing_patterns'])
   })
 
   it('indexes the whole library by default and narrows it to the configured categories', async () => {

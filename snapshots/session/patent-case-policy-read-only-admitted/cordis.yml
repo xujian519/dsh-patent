@@ -1,0 +1,7 @@
+- insert:
+    - id: patent-case-policy-fixture
+      name: './patent-case-policy-fixture.mjs'
+    - id: patent-case-policy
+      name: '@deepseek-ai/dsh-patent-case-policy'
+      config:
+        workspaces: !!js "[process.cwd()]"

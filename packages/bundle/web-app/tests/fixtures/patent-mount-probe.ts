@@ -9,6 +9,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { ManagedToolDeclarationView } from '@deepseek-ai/dsh-patent-case-policy'
 
 /** Service names the patent overlay publishes inside its isolate group. */
 export const PROBED_SERVICES = [
@@ -28,8 +29,10 @@ export const PROBED_SERVICES = [
 /** Filled by {@link apply}; read by the driver after boot. */
 export const mountObservation: {
   readonly services: Record<string, boolean>
+  declarations: readonly ManagedToolDeclarationView[]
   settled: boolean
-} = { services: {}, settled: false }
+  capture?: () => void
+} = { services: {}, declarations: [], settled: false }
 
 export const name = 'patent-mount-probe'
 
@@ -46,4 +49,12 @@ export function apply(ctx: Context): void {
       }
     })
   }
+  ctx.inject(['patentCasePolicy'], (scoped) => {
+    mountObservation.capture = () => {
+      const policy = scoped.get('patentCasePolicy') as {
+        readManagedToolDeclarations?: () => readonly ManagedToolDeclarationView[]
+      } | undefined
+      mountObservation.declarations = policy?.readManagedToolDeclarations?.() ?? []
+    }
+  })
 }

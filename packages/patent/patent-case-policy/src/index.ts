@@ -41,8 +41,11 @@ import type {
   OperationAdmissionInput,
   OperationAdmissionRequest,
   ManagedToolBaseRevision,
+  ManagedToolDeclaration,
+  ManagedToolDeclarationView,
   ManagedToolOperationRequest,
   ManagedToolExecution,
+  ManagedToolParsedRequest,
   ResolvedManagedToolOperation,
   ManagedToolDerivedResource,
   SessionCaseBinding,
@@ -57,9 +60,17 @@ export type {
   OperationAdmissionInput,
   OperationAdmissionRequest,
   ManagedToolBaseRevision,
+  ManagedToolBaseRevisionMode,
+  ManagedToolCaseAccess,
+  ManagedToolCategory,
+  ManagedToolDeclaration,
+  ManagedToolDeclarationInput,
+  ManagedToolDeclarationView,
   ManagedToolNewResource,
   ManagedToolDerivedResource,
+  ManagedToolOperationFields,
   ManagedToolOperationRequest,
+  ManagedToolParsedRequest,
   ManagedToolExecution,
   ResolvedManagedToolOperation,
   SessionCaseBinding,
@@ -120,8 +131,7 @@ export class PatentCasePolicyService extends Service {
   private readonly config: ResolvedConfig
   private readonly ports: PolicyPorts
   private readonly pending = new WeakMap<object, PendingTool>()
-  private readonly adaptedTools = new Set<string>()
-  private readonly passiveTools = new Map<string, 'coordination' | 'pure-compute'>()
+  private readonly declarations = new Map<string, ManagedToolDeclaration>()
   private readonly sessionLocks = new Map<string, Promise<void>>()
 
   constructor(ctx: Context, config: Config) {
@@ -381,59 +391,46 @@ export class PatentCasePolicyService extends Service {
   }
 
   /**
-   * Declare a tool as adapted to managed-case operations. Adapted tools are
-   * trusted host plugins and must call {@link assertOperationAllowed} before
-   * their own model, network, or delivery action.
-   * @param name - Registered tool name.
-   * @returns disposer removing the adapted declaration.
+   * Register one owner-declared managed-tool admission record. The declaration
+   * is indexed by exact tool name at registration time; no call-time scanning
+   * or wildcard matching occurs.
+   * @param declaration - Owner, category, case access, resource limits, and parser.
+   * @returns Idempotent disposer removing exactly this declaration.
    */
-  registerManagedTool(name: string): () => void {
-    if (name.trim().length === 0) throw new HarnessError('managed tool name must not be empty', 'INVALID_ARGS')
-    if (this.passiveTools.has(name)) {
-      throw new HarnessError(`tool ${name} is already registered as a managed passive tool`, 'INVALID_ARGS')
+  registerManagedToolDeclaration(declaration: ManagedToolDeclaration): () => void {
+    validateManagedToolDeclaration(declaration)
+    if (this.declarations.has(declaration.name)) {
+      throw new HarnessError(`tool ${declaration.name} is already registered in a managed tool category`, 'INVALID_ARGS')
     }
-    this.adaptedTools.add(name)
-    return () => {
-      this.adaptedTools.delete(name)
+    if (this.ports.tools.accessOf(declaration.name) !== undefined) {
+      throw new HarnessError(`built-in tool ${declaration.name} cannot be registered in a managed tool category`, 'INVALID_ARGS')
     }
-  }
-
-  /**
-   * Declare a coordination-only tool that may run without a case scope.
-   * The owner must have verified that the tool does not read or write `_patent-case`
-   * and that model requests still pass through the case request admission hook.
-   * @param name - Registered tool name.
-   * @returns disposer removing the coordination declaration.
-   */
-  registerManagedCoordinationTool(name: string): () => void {
-    return this.registerPassiveTool(name, 'coordination')
-  }
-
-  /**
-   * Declare a pure deterministic compute tool that may run without a case scope.
-   * The owner must have verified that it performs no case or model I/O.
-   * @param name - Registered tool name.
-   * @returns disposer removing the pure-compute declaration.
-   */
-  registerManagedPureComputeTool(name: string): () => void {
-    return this.registerPassiveTool(name, 'pure-compute')
-  }
-
-  private registerPassiveTool(name: string, category: 'coordination' | 'pure-compute'): () => void {
-    if (name.trim().length === 0) throw new HarnessError('managed passive tool name must not be empty', 'INVALID_ARGS')
-    if (this.ctx.tools.get(name)?.access !== undefined) {
-      throw new HarnessError(`built-in tool ${name} cannot be registered as a passive tool`, 'INVALID_ARGS')
-    }
-    if (this.adaptedTools.has(name) || this.passiveTools.has(name)) {
-      throw new HarnessError(`tool ${name} is already registered in a managed tool category`, 'INVALID_ARGS')
-    }
-    this.passiveTools.set(name, category)
+    this.declarations.set(declaration.name, declaration)
     let active = true
     return () => {
       if (!active) return
       active = false
-      this.passiveTools.delete(name)
+      this.declarations.delete(declaration.name)
     }
+  }
+
+  /**
+   * Read the serializable view of every live managed-tool declaration.
+   * @returns Declarations sorted by exact tool name.
+   */
+  readManagedToolDeclarations(): readonly ManagedToolDeclarationView[] {
+    return [...this.declarations.values()]
+      .sort((left, right) => left.name.localeCompare(right.name))
+      .map(declaration => ({
+        name: declaration.name,
+        owner: declaration.owner,
+        category: declaration.category,
+        caseAccess: declaration.caseAccess,
+        ...(declaration.resourceDomain === undefined ? {} : { resourceDomain: declaration.resourceDomain }),
+        baseRevisionMode: declaration.baseRevisionMode,
+        requestParser: declaration.parseRequest !== undefined,
+        ...(declaration.denyReason === undefined ? {} : { denyReason: declaration.denyReason }),
+      }))
   }
 
   private async preExecute(exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> {
@@ -501,26 +498,81 @@ export class PatentCasePolicyService extends Service {
 
   private async classifyTool(exec: ToolExecution): Promise<PreToolDecision | undefined> {
     try {
+      const declaration = this.declarations.get(exec.name)
+      const access = exec.definition?.access
+      if (declaration !== undefined && access !== undefined) {
+        return deny('POLICY_DENIED', `工具 ${exec.name} 的受管声明与访问类别 ${access} 冲突`)
+      }
       const state = exec.agent === undefined
         ? ({ kind: 'unbound' } as const)
         : await this.effectiveBindingState(exec.agent.session)
       if (state.kind === 'invalid') return deny('POLICY_DENIED', state.reason)
-      const access = exec.definition?.access
       if (access === 'interactive') return undefined
       if (access === 'file') return await this.classifyFileTool(exec, state)
       if (access === 'network') return await this.classifyNetworkTool(exec, state)
-      if (this.adaptedTools.has(exec.name)) return await this.classifyAdaptedTool(exec, state)
-      if (this.passiveTools.has(exec.name)) return undefined
+      if (declaration !== undefined) return await this.classifyDeclaredTool(exec, state, declaration)
       if (state.kind === 'bound') {
-        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 尚未适配受管案件，已拒绝执行；请改用受管专利工具或新的清洁会话`)
+        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 尚未声明受管准入类别，已拒绝执行；请改用受管专利工具或新的清洁会话`)
       }
       if (exec.agent !== undefined && await this.sessionTouchesManagedWorkspace(exec.agent.session)) {
-        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 未适配受管案件，当前会话所在工作目录包含受管案件，已拒绝执行`)
+        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 未声明受管准入类别，当前会话所在工作目录包含受管案件，已拒绝执行`)
       }
       return undefined
     } catch (error: unknown) {
       return deny(errorCode(error), error instanceof Error ? error.message : '无法核验受管案件执行条件')
     }
+  }
+
+  private async classifyDeclaredTool(
+    exec: ToolExecution,
+    state: SessionCaseBindingState,
+    declaration: ManagedToolDeclaration,
+  ): Promise<PreToolDecision | undefined> {
+    if (declaration.category === 'explicit-deny') {
+      if (state.kind === 'bound'
+        || (exec.agent !== undefined && await this.sessionTouchesManagedWorkspace(exec.agent.session))) {
+        return deny('TOOL_NOT_ADAPTED', `工具 ${exec.name} 已在受管声明中明确拒绝：${declaration.denyReason}`)
+      }
+      return undefined
+    }
+    if (declaration.category === 'pure-compute' || declaration.category === 'coordination') return undefined
+    if (declaration.parseRequest === undefined) return undefined
+    let parsed: ManagedToolParsedRequest | undefined
+    try {
+      parsed = declaration.parseRequest(exec.arguments)
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : '未知原因'
+      return deny('POLICY_DENIED', `工具 ${exec.name} 的受管声明无法解析本次参数：${reason}`)
+    }
+    if (parsed === undefined) {
+      return deny('POLICY_DENIED', `工具 ${exec.name} 的受管声明无法解析本次参数`)
+    }
+    if (declaration.category === 'read-only') {
+      if (parsed.kind !== 'case-restriction') {
+        return deny('POLICY_DENIED', `工具 ${exec.name} 的只读声明与实际请求解析不符`)
+      }
+      if (state.kind !== 'bound') {
+        if (exec.agent !== undefined && await this.sessionTouchesManagedWorkspace(exec.agent.session)) {
+          return deny('CASE_NOT_ADOPTED', `受管工作目录中的只读工具 ${exec.name} 需要先绑定案件，才能核对访问限制`)
+        }
+        return undefined
+      }
+      const evaluation = await this.evaluateSessionRequest(state.binding, {
+        action: parsed.action,
+        ...(parsed.purposes === undefined ? {} : { purposes: parsed.purposes }),
+        ...(parsed.recipients === undefined ? {} : { recipients: parsed.recipients }),
+      })
+      if (evaluation.status !== 'allowed') return deny('POLICY_DENIED', evaluationMessage(evaluation))
+      return undefined
+    }
+    if (parsed.kind !== 'managed-operation') {
+      return deny('POLICY_DENIED', `工具 ${exec.name} 的受管写入声明与实际请求解析不符`)
+    }
+    const mismatch = managedOperationDeclarationMismatch(declaration, parsed)
+    if (mismatch !== undefined) {
+      return deny('POLICY_DENIED', `工具 ${exec.name} 的声明与请求解析不一致：${mismatch}`)
+    }
+    return await this.classifyAdaptedTool(exec, state, parsed.caseId)
   }
 
   private async classifyFileTool(
@@ -627,6 +679,7 @@ export class PatentCasePolicyService extends Service {
   private async classifyAdaptedTool(
     exec: ToolExecution,
     state: SessionCaseBindingState,
+    caseId?: string,
   ): Promise<PreToolDecision | undefined> {
     if (state.kind === 'bound' || exec.agent === undefined) return undefined
     const sessionWorkspaces = await this.sessionWorkspaces(exec.agent.session)
@@ -643,11 +696,11 @@ export class PatentCasePolicyService extends Service {
       }
     }
     if (!managedMode) return undefined
-    const caseId = managedCaseIdArgument(exec.arguments)
-    if (caseId === undefined || !MATTER_ID.test(caseId)) {
+    const candidate = caseId ?? managedCaseIdArgument(exec.arguments)
+    if (candidate === undefined || !MATTER_ID.test(candidate)) {
       return deny('CASE_NOT_ADOPTED', '受管工作目录中的适配工具调用必须提供已接管的 MatterId')
     }
-    const matterId = brandString<MatterId>(caseId)
+    const matterId = brandString<MatterId>(candidate)
     for (const workspace of this.managedWorkspaces()) {
       if ((await patentCase.listAuthorizedCases(workspace)).includes(matterId)) return undefined
     }
@@ -658,7 +711,8 @@ export class PatentCasePolicyService extends Service {
     if (exec.agent === undefined) return undefined
     const isWriteFile = exec.definition?.access === 'file'
       && extractFileTargets(this.ports.patch, exec.name, exec.arguments)?.mode === 'write'
-    if (!isWriteFile && !this.adaptedTools.has(exec.name)) return undefined
+    const managedWrite = this.declarations.get(exec.name)?.category === 'managed-write'
+    if (!isWriteFile && !managedWrite) return undefined
     if ((await this.effectiveBindingState(exec.agent.session)).kind !== 'unbound') return undefined
     const patentCase = this.ctx.get('patentCase')
     if (patentCase === undefined) return undefined
@@ -873,6 +927,98 @@ export class PatentCasePolicyService extends Service {
       if (this.sessionLocks.get(sessionId) === settled) this.sessionLocks.delete(sessionId)
     }
   }
+}
+
+function invalidDeclaration(declaration: ManagedToolDeclaration, reason: string): HarnessError {
+  return new HarnessError(`invalid managed tool declaration for ${declaration.name}: ${reason}`, 'INVALID_ARGS')
+}
+
+function validateManagedToolDeclaration(declaration: ManagedToolDeclaration): void {
+  if (declaration.name.trim().length === 0) {
+    throw new HarnessError('managed tool name must not be empty', 'INVALID_ARGS')
+  }
+  if (declaration.owner.trim().length === 0) {
+    throw new HarnessError('managed tool owner must not be empty', 'INVALID_ARGS')
+  }
+  const { category, caseAccess, baseRevisionMode } = declaration
+  if (category === 'pure-compute' || category === 'coordination') {
+    if (caseAccess !== 'none') throw invalidDeclaration(declaration, `${category} tools must use caseAccess none`)
+    if (baseRevisionMode !== 'none') {
+      throw invalidDeclaration(declaration, `${category} tools must use baseRevisionMode none`)
+    }
+    if (declaration.resourceDomain !== undefined
+      || declaration.parseRequest !== undefined
+      || declaration.denyReason !== undefined) {
+      throw invalidDeclaration(declaration, `${category} tools cannot declare a resource domain, parser, or denial reason`)
+    }
+    return
+  }
+  if (category === 'read-only') {
+    if (caseAccess === 'write') throw invalidDeclaration(declaration, 'read-only tools cannot write case content')
+    if (baseRevisionMode !== 'none') throw invalidDeclaration(declaration, 'read-only tools must use baseRevisionMode none')
+    if (declaration.resourceDomain !== undefined) throw invalidDeclaration(declaration, 'read-only tools cannot declare a resource domain')
+    if (declaration.denyReason !== undefined) throw invalidDeclaration(declaration, 'read-only tools cannot carry a denial reason')
+    if (caseAccess === 'read' && declaration.parseRequest === undefined) {
+      throw invalidDeclaration(declaration, 'read-only tools that read case content require a request parser')
+    }
+    return
+  }
+  if (category === 'managed-write') {
+    if (caseAccess !== 'write') throw invalidDeclaration(declaration, 'managed-write tools must use caseAccess write')
+    if (baseRevisionMode === 'none') throw invalidDeclaration(declaration, 'managed-write tools require a base revision mode')
+    if (declaration.parseRequest === undefined) {
+      throw invalidDeclaration(declaration, 'managed-write tools require a request parser')
+    }
+    if (declaration.denyReason !== undefined) throw invalidDeclaration(declaration, 'managed-write tools cannot carry a denial reason')
+    if (baseRevisionMode !== 'case-level' && declaration.resourceDomain === undefined) {
+      throw invalidDeclaration(declaration, 'managed-write tools with base revisions require a resource domain')
+    }
+    return
+  }
+  if (declaration.denyReason === undefined || declaration.denyReason.trim().length === 0) {
+    throw invalidDeclaration(declaration, 'explicit-deny tools require a non-empty denial reason')
+  }
+  if (baseRevisionMode !== 'none' || declaration.parseRequest !== undefined || declaration.resourceDomain !== undefined) {
+    throw invalidDeclaration(declaration, 'explicit-deny tools cannot declare a resource domain, base revision mode, or parser')
+  }
+}
+
+function managedOperationDeclarationMismatch(
+  declaration: ManagedToolDeclaration,
+  parsed: Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }>,
+): string | undefined {
+  if (parsed.action.trim().length === 0) return 'action must not be empty'
+  const hasBaseRevisions = parsed.baseRevisions !== undefined && parsed.baseRevisions.length > 0
+  const hasNewResources = parsed.newResources !== undefined && parsed.newResources.length > 0
+  if (parsed.caseLevel === true && declaration.baseRevisionMode !== 'case-level') {
+    return 'parser returned caseLevel for a resource-based declaration'
+  }
+  if (declaration.baseRevisionMode === 'case-level') {
+    if (parsed.caseLevel !== true) return 'case-level declarations require parsed caseLevel'
+    if (parsed.targetDomainType !== undefined
+      || (parsed.baseRevisions !== undefined && parsed.baseRevisions.length > 0)
+      || (parsed.newResources !== undefined && parsed.newResources.length > 0)) {
+      return 'case-level declarations cannot carry resource bases or new resources'
+    }
+  }
+  if (declaration.baseRevisionMode === 'current-head' && hasNewResources) {
+    return 'current-head declarations cannot initialize new resources'
+  }
+  if (declaration.baseRevisionMode === 'explicit' && !hasBaseRevisions && !hasNewResources) {
+    return 'explicit declarations require base revisions or new resources'
+  }
+  if (declaration.resourceDomain !== undefined
+    && parsed.targetDomainType !== undefined
+    && parsed.targetDomainType !== declaration.resourceDomain) {
+    return `resource domain ${parsed.targetDomainType} does not match declared ${declaration.resourceDomain}`
+  }
+  for (const resource of parsed.newResources ?? []) {
+    if (resource.domainType.trim().length === 0) return 'new resource domain must not be empty'
+    if (declaration.resourceDomain !== undefined && resource.domainType !== declaration.resourceDomain) {
+      return `new resource domain ${resource.domainType} does not match declared ${declaration.resourceDomain}`
+    }
+  }
+  return undefined
 }
 
 function resolveConfig(config: Config): ResolvedConfig {

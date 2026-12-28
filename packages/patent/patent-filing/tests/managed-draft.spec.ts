@@ -9,10 +9,12 @@ import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { canonicalJson, validateSpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import {
+  MANAGED_FILING_DRAFT_DOMAIN_TYPE,
   MANAGED_FILING_DRAFT_MEDIA_TYPE,
   parseManagedFilingDraft,
   serializeManagedFilingDraft,
 } from '../src/filing/managed-draft.ts'
+import { parseSavePatentFilingDraftRequest } from '../src/managed-declarations.ts'
 
 function draftFixture(figureFiles: string[] = []): SpecDraft {
   return {
@@ -153,5 +155,60 @@ describe('save_patent_filing_draft tool', () => {
       .map(block => block.type === 'text' ? block.text : '')
       .join('\n')
     expect(rendered).toContain(`已重放受管专利成文草案：资源 ${resultFixture.resourceId}，版本 ${resultFixture.revisionId}`)
+  })
+})
+
+describe('save_patent_filing_draft managed declaration', () => {
+  it('declares new resources for creation and an explicit base for updates', () => {
+    expect(parseSavePatentFilingDraftRequest(null)).toBeUndefined()
+    expect(parseSavePatentFilingDraftRequest({ draft: {} })).toEqual({
+      kind: 'managed-operation',
+      action: 'filing.draft.save',
+      newResources: [{ domainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE }],
+    })
+    expect(parseSavePatentFilingDraftRequest({
+      draft: {},
+      caseId: 'matter_0123456789abcdef0123456789abcdef',
+    })).toEqual({
+      kind: 'managed-operation',
+      action: 'filing.draft.save',
+      caseId: 'matter_0123456789abcdef0123456789abcdef',
+      newResources: [{ domainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE }],
+    })
+    expect(parseSavePatentFilingDraftRequest({
+      draft: {},
+      draft_resource_id: 'resource_1',
+      draft_revision_id: 'revision_1',
+    })).toEqual({
+      kind: 'managed-operation',
+      action: 'filing.draft.save',
+      targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+      baseRevisions: [{ resourceId: 'resource_1', revisionId: 'revision_1' }],
+    })
+    expect(parseSavePatentFilingDraftRequest({
+      draft: {},
+      draft_resource_id: 'resource_1',
+      draft_revision_id: 'revision_1',
+      caseId: 'matter_0123456789abcdef0123456789abcdef',
+    })).toEqual({
+      kind: 'managed-operation',
+      action: 'filing.draft.save',
+      caseId: 'matter_0123456789abcdef0123456789abcdef',
+      targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
+      baseRevisions: [{ resourceId: 'resource_1', revisionId: 'revision_1' }],
+    })
+    expect(parseSavePatentFilingDraftRequest({
+      draft: {},
+      draft_resource_id: 'resource_1',
+    })).toBeUndefined()
+    expect(parseSavePatentFilingDraftRequest({
+      draft: {},
+      draft_revision_id: 'revision_1',
+    })).toBeUndefined()
+    expect(parseSavePatentFilingDraftRequest({
+      draft: {},
+      draft_resource_id: 'resource_1',
+      draft_revision_id: ' ',
+    })).toBeUndefined()
   })
 })

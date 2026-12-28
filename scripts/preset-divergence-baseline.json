@@ -57,15 +57,15 @@
     },
     "patent-deadline": {
       "patent-flow.patch.yml": "2a2908cc70",
-      "patent.patch.yml": "7fddb7f72d"
+      "patent.patch.yml": "5757b16c71"
     },
     "patent-fees": {
       "patent-flow.patch.yml": "bc0cec5f6f",
-      "patent.patch.yml": "17ec53693a"
+      "patent.patch.yml": "5f45b7579e"
     },
     "patent-law": {
       "patent-flow.patch.yml": "38dfdbd9f6",
-      "patent.patch.yml": "65ec4e6b30"
+      "patent.patch.yml": "c7d555b13b"
     },
     "patent-rule": {
       "legal.patch.yml": "aa0853add4",
@@ -78,7 +78,7 @@
       "legal.patch.yml": "9d1cf094c9",
       "minimal.patch.yml": "cc5f870f42",
       "patent-flow.patch.yml": "a294dfac6f",
-      "patent.patch.yml": "dbbe8afa91",
+      "patent.patch.yml": "009d40d6ae",
       "ptc.patch.yml": "b5a7fe963b",
       "standard.patch.yml": "3255d0a919"
     },

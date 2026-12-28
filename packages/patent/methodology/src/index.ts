@@ -12,6 +12,32 @@ import { createTrizTool } from './tool/triz.ts'
 import { TRIZ_PROMPT_TEXT } from './prompt.ts'
 import { validateTrizAssets } from './data.ts'
 
+/** Closed declaration fields used by the owned triz tool. */
+interface ManagedToolDeclaration {
+  readonly name: 'triz'
+  readonly owner: 'methodology'
+  readonly category: 'pure-compute'
+  readonly caseAccess: 'none'
+  readonly baseRevisionMode: 'none'
+}
+
+/** Minimal policy surface needed to declare the triz tool without a package cycle. */
+interface ManagedDeclarationRegistrar {
+  registerManagedToolDeclaration(declaration: ManagedToolDeclaration): () => void
+}
+
+interface ManagedDeclarationScope extends Context {
+  readonly patentCasePolicy: ManagedDeclarationRegistrar
+}
+
+const TRIZ_MANAGED_TOOL_DECLARATION: ManagedToolDeclaration = Object.freeze({
+  name: 'triz',
+  owner: 'methodology',
+  category: 'pure-compute',
+  caseAccess: 'none',
+  baseRevisionMode: 'none',
+})
+
 export {
   loadMatrix,
   lookupMatrixCell,
@@ -51,4 +77,8 @@ export function apply(ctx: Context, config: Config): void {
     ctx.systemPrompt.section({ name: 'tool:triz', order: 111, text: TRIZ_PROMPT_TEXT })
   }
   ctx.tools.register(createTrizTool())
+  ctx.inject(['patentCasePolicy'], (scope) => {
+    const policy = (scope as ManagedDeclarationScope).patentCasePolicy
+    scope.effect(() => policy.registerManagedToolDeclaration(TRIZ_MANAGED_TOOL_DECLARATION), 'methodology: managed tool declaration')
+  })
 }

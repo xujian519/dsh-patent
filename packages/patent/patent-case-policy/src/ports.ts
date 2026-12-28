@@ -71,6 +71,16 @@ export interface PolicyAgentDirectory {
   sessionOf(sessionId: SessionId): Session | undefined
 }
 
+/** Registered tool facts read when validating a managed-tool declaration. */
+export interface PolicyToolCatalog {
+  /**
+   * Read the access class of the live tool registered under a name.
+   * @param name - Registered tool name.
+   * @returns The tool's access class, or undefined when the tool is absent or unclassified.
+   */
+  accessOf(name: string): 'file' | 'network' | 'interactive' | undefined
+}
+
 /** Model-request attributes evaluated against active case restrictions. */
 export interface PolicyModelRequest {
   /** Session whose model request is being admitted; absent bypasses the policy. */
@@ -107,6 +117,8 @@ export interface PolicyPorts {
   readonly patch: PolicyPatchParser
   /** Live Agent lookup port. */
   readonly agents: PolicyAgentDirectory
+  /** Registered tool facts used to validate managed declarations. */
+  readonly tools: PolicyToolCatalog
   /** Model-request admission port. */
   readonly modelAdmission: PolicyModelAdmission
 }

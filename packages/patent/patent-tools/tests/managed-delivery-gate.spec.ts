@@ -135,9 +135,33 @@ async function fixture() {
   ctx.tools.register(createRuleCheckTool())
   ctx.tools.register(booleanTool('law_verify'))
   ctx.tools.register(buildTool())
-  ctx.patentCasePolicy.registerManagedPureComputeTool('rule_check')
-  ctx.patentCasePolicy.registerManagedPureComputeTool('law_verify')
-  ctx.patentCasePolicy.registerManagedTool('build_patent_filing')
+  ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'rule_check',
+    owner: 'test',
+    category: 'pure-compute',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  })
+  ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'law_verify',
+    owner: 'test',
+    category: 'pure-compute',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  })
+  ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'build_patent_filing',
+    owner: 'test',
+    category: 'managed-write',
+    caseAccess: 'write',
+    resourceDomain: 'patent.filing.draft',
+    baseRevisionMode: 'current-head',
+    parseRequest: () => ({
+      kind: 'managed-operation',
+      action: 'filing.review',
+      targetDomainType: 'patent.filing.draft',
+    }),
+  })
   const host = createCaseHostWriter(ctx.patentCase)
   sequence += 1
   const create = await ctx.patentCase.beginOperation({

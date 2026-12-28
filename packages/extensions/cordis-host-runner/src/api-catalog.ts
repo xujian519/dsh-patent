@@ -4264,22 +4264,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The bound or newly adopted session binding, or `undefined` for a legacy call.',
       },
       {
-        signature: 'registerManagedTool(name: string): () => void',
-        description: 'Declare a tool as adapted to managed-case operations. Adapted tools are trusted host plugins and must call assertOperationAllowed before their own model, network, or delivery action.',
-        parameters: [{ name: 'name', description: 'Registered tool name.' }],
-        returns: 'disposer removing the adapted declaration.',
+        signature: 'registerManagedToolDeclaration(declaration: ManagedToolDeclaration): () => void',
+        description: 'Register one owner-declared managed-tool admission record. The declaration is indexed by exact tool name at registration time; no call-time scanning or wildcard matching occurs.',
+        parameters: [{ name: 'declaration', description: 'Owner, category, case access, resource limits, and parser.' }],
+        returns: 'Idempotent disposer removing exactly this declaration.',
       },
       {
-        signature: 'registerManagedCoordinationTool(name: string): () => void',
-        description: 'Declare a coordination-only tool that may run without a case scope. The owner must have verified that the tool does not read or write `_patent-case` and that model requests still pass through the case request admission hook.',
-        parameters: [{ name: 'name', description: 'Registered tool name.' }],
-        returns: 'disposer removing the coordination declaration.',
-      },
-      {
-        signature: 'registerManagedPureComputeTool(name: string): () => void',
-        description: 'Declare a pure deterministic compute tool that may run without a case scope. The owner must have verified that it performs no case or model I/O.',
-        parameters: [{ name: 'name', description: 'Registered tool name.' }],
-        returns: 'disposer removing the pure-compute declaration.',
+        signature: 'readManagedToolDeclarations(): readonly ManagedToolDeclarationView[]',
+        description: 'Read the serializable view of every live managed-tool declaration.',
+        parameters: [],
+        returns: 'Declarations sorted by exact tool name.',
       },
     ],
   },
@@ -13348,6 +13342,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ManagedToolBaseRevision {\n    readonly resourceId: ResourceId;\n    readonly revisionId: RevisionId | null;\n}',
   },
   {
+    name: 'ManagedToolBaseRevisionMode',
+    declaration: 'export type ManagedToolBaseRevisionMode = \'none\' | \'current-head\' | \'explicit\' | \'case-level\';',
+  },
+  {
+    name: 'ManagedToolCaseAccess',
+    declaration: 'export type ManagedToolCaseAccess = \'none\' | \'read\' | \'write\';',
+  },
+  {
+    name: 'ManagedToolCategory',
+    declaration: 'export type ManagedToolCategory = \'pure-compute\' | \'read-only\' | \'managed-write\' | \'coordination\' | \'explicit-deny\';',
+  },
+  {
+    name: 'ManagedToolDeclaration',
+    declaration: 'export interface ManagedToolDeclaration {\n    readonly name: string;\n    readonly owner: string;\n    readonly category: ManagedToolCategory;\n    readonly caseAccess: ManagedToolCaseAccess;\n    readonly resourceDomain?: string;\n    readonly baseRevisionMode: ManagedToolBaseRevisionMode;\n    readonly parseRequest?: (args: unknown) => ManagedToolParsedRequest | undefined;\n    readonly denyReason?: string;\n}',
+  },
+  {
+    name: 'ManagedToolDeclarationView',
+    declaration: 'export interface ManagedToolDeclarationView {\n    readonly name: string;\n    readonly owner: string;\n    readonly category: ManagedToolCategory;\n    readonly caseAccess: ManagedToolCaseAccess;\n    readonly resourceDomain?: string;\n    readonly baseRevisionMode: ManagedToolBaseRevisionMode;\n    readonly requestParser: boolean;\n    readonly denyReason?: string;\n}',
+  },
+  {
     name: 'ManagedToolDerivedResource',
     declaration: 'export interface ManagedToolDerivedResource {\n    readonly resourceId: ResourceId;\n    readonly domainType: string;\n}',
   },
@@ -13360,8 +13374,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ManagedToolNewResource {\n    readonly domainType: string;\n}',
   },
   {
+    name: 'ManagedToolOperationFields',
+    declaration: 'export interface ManagedToolOperationFields {\n    readonly targetDomainType?: string;\n    readonly baseRevisions?: readonly ManagedToolBaseRevision[];\n    readonly caseLevel?: boolean;\n    readonly newResources?: readonly ManagedToolNewResource[];\n    readonly operationKey?: string;\n}',
+  },
+  {
     name: 'ManagedToolOperationRequest',
-    declaration: 'export interface ManagedToolOperationRequest {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n    readonly targetDomainType?: string;\n    readonly baseRevisions?: readonly ManagedToolBaseRevision[];\n    readonly caseLevel?: boolean;\n    readonly newResources?: readonly ManagedToolNewResource[];\n    readonly operationKey?: string;\n}',
+    declaration: 'export interface ManagedToolOperationRequest extends ManagedToolOperationFields {\n    readonly action: string;\n    readonly request: unknown;\n    readonly caseId?: string;\n}',
+  },
+  {
+    name: 'ManagedToolParsedRequest',
+    declaration: 'export type ManagedToolParsedRequest = (ManagedToolOperationFields & {\n    readonly kind: \'managed-operation\';\n    readonly action: string;\n    readonly caseId?: string;\n}) | {\n    readonly kind: \'case-restriction\';\n    readonly action: string;\n    readonly purposes?: readonly string[];\n    readonly recipients?: readonly string[];\n};',
   },
   {
     name: 'ManagementError',

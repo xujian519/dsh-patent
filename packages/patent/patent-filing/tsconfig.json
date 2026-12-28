@@ -40,6 +40,9 @@
     },
     {
       "path": "../patent-capabilities"
+    },
+    {
+      "path": "../patent-case-policy"
     }
   ]
 }

@@ -9,20 +9,23 @@
   en: 5d6d915a2b5a0666
   zh: abf8e49b6febbf0a
 /deepseek-ai-dsh-patent-case-policy/summary:
-  en: 36935f4304dba6f4
-  zh: b36cf7afd8a789a8
+  en: 2302e50a20b004a9
+  zh: a76ecd06aa18df4c
 /deepseek-ai-dsh-patent-case-policy/table-of-contents:
-  en: a6fb08f304681021
-  zh: c24b8249604aa62d
+  en: 86d01edc1c82f587
+  zh: b5713c5798f1fe11
 /deepseek-ai-dsh-patent-case-policy/configuration-and-session-binding:
-  en: 287ed5218421fda3
-  zh: df41b0d7bd8d3f95
+  en: 2d5527511f213f8e
+  zh: f21b5ee93b808523
 /deepseek-ai-dsh-patent-case-policy/model-and-network-admission:
-  en: ad950cb804c02d57
-  zh: 3dd59391b796403b
+  en: 057e9a4aff41a827
+  zh: 624ee1ba5e03ed0b
+/deepseek-ai-dsh-patent-case-policy/managed-tool-declarations:
+  en: 2078b61c2ecb8637
+  zh: 68308e6633ba6a7c
 /deepseek-ai-dsh-patent-case-policy/tool-execution-policy:
-  en: 59e52bd7aa6e9bc6
-  zh: 97e188f425324a83
+  en: 31d647700ae2cdd0
+  zh: 7820d3abe89fe580
 /deepseek-ai-dsh-patent-case-policy/model-experience:
   en: bfedfdd60c47a237
   zh: 1ca10177ec41dd41
@@ -30,8 +33,8 @@
   en: 518145ad34a6f781
   zh: 06d818d597410c1e
 /deepseek-ai-dsh-patent-case-policy/known-limitations-and-deferred-work:
-  en: 5d6007786d6d1e08
-  zh: f2232c11b2bd7ef8
+  en: 2ff72bb564f93fb5
+  zh: a2b5247daaaa1236
 /deepseek-ai-dsh-patent-case-policy/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

@@ -13,6 +13,7 @@ export {
   canonicalNumericUnit,
   convertNumericValue,
   normalizeNumericUnit,
+  numericValuesApproximatelyEqual,
 } from './numeric-vocabulary.ts'
 
 export {

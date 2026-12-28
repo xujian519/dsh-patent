@@ -560,6 +560,7 @@ export {
   convertNumericValue,
   extractNumericFindings,
   normalizeNumericUnit,
+  numericValuesApproximatelyEqual,
 } from './novelty/index.ts'
 
 // Deterministic parsers for procedure documents (office action, invalidation /

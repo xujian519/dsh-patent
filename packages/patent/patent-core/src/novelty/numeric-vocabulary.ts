@@ -249,3 +249,18 @@ export function convertNumericValue(value: number, fromUnit: string, toUnit: str
   if (from === undefined || to === undefined || from.dimension !== to.dimension) return undefined
   return value * (from.factor / to.factor)
 }
+
+/**
+ * 换算后的两个数值是否可视为同一点。
+ *
+ * 换算因子是十进制小数，数学上相等的两端点（700mg 与 0.7g）可能差一个 ulp。任一值为
+ * ±Infinity 或 NaN 时返回 false，避免把溢出当成共同端点而误报。
+ * @param left - 第一个换算值。
+ * @param right - 第二个换算值。
+ * @returns 相对误差在 1e-9 内且两侧有限时为 true。
+ */
+export function numericValuesApproximatelyEqual(left: number, right: number): boolean {
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return false
+  const scale = Math.max(Math.abs(left), Math.abs(right))
+  return Math.abs(left - right) <= scale * 1e-9
+}

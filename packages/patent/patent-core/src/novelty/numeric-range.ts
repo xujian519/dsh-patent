@@ -32,6 +32,7 @@ import {
   NUMERIC_RANGE_SEPARATOR_CLASS,
   NUMERIC_UNIT_TOKEN_ALTERNATION,
   normalizeNumericUnitSpelling,
+  numericValuesApproximatelyEqual,
   resolveNumericUnit,
 } from './numeric-vocabulary.ts'
 
@@ -490,22 +491,6 @@ function unitConversion(claimUnit: string, priorUnit: string): UnitConversion | 
   return { claimFactor: claimScale.factor, priorFactor: priorScale.factor }
 }
 
-/**
- * 换算后的两个数值是否可视为同一点。
- *
- * 调用点都先经过严格不等式，因此此处只需处理"接近"：换算因子是十进制小数，
- * 数学上相等的两端点（700mg 与 0.7g）可能差一个 ulp。任一换算值溢出为 ±Infinity
- * 时返回 false，避免把溢出当成共同端点而误报破坏性重叠。
- * @param left - 第一个换算值。
- * @param right - 第二个换算值。
- * @returns 相对误差在 1e-9 内且两侧有限时为 true。
- */
-function approximatelyEqual(left: number, right: number): boolean {
-  if (!Number.isFinite(left) || !Number.isFinite(right)) return false
-  const scale = Math.max(Math.abs(left), Math.abs(right))
-  return Math.abs(left - right) <= scale * 1e-9
-}
-
 /** 计算重叠对与不可比对：仅强发现参与。 */
 function findOverlaps(
   claims: readonly NumericRangeFinding[],
@@ -532,14 +517,14 @@ function findOverlaps(
       const priorLower = prior.lower * conversion.priorFactor
       const priorUpper = prior.upper * conversion.priorFactor
       const disjoint =
-        (claimLower > priorUpper && !approximatelyEqual(claimLower, priorUpper))
-        || (priorLower > claimUpper && !approximatelyEqual(priorLower, claimUpper))
+        (claimLower > priorUpper && !numericValuesApproximatelyEqual(claimLower, priorUpper))
+        || (priorLower > claimUpper && !numericValuesApproximatelyEqual(priorLower, claimUpper))
       if (disjoint) continue
       const inside = claim.isPoint
         && claimLower > priorLower
         && claimUpper < priorUpper
-        && !approximatelyEqual(claimLower, priorLower)
-        && !approximatelyEqual(claimUpper, priorUpper)
+        && !numericValuesApproximatelyEqual(claimLower, priorLower)
+        && !numericValuesApproximatelyEqual(claimUpper, priorUpper)
       overlaps.push(
         inside
           ? { claim, prior, kind: 'inside_without_endpoint', note: INSIDE_NOTE }

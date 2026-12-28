@@ -12,6 +12,7 @@ import {
   canonicalNumericUnit,
   convertNumericValue,
   normalizeNumericUnit,
+  numericValuesApproximatelyEqual,
 } from '@deepseek-ai/dsh-patent-core'
 import type { NumericRange } from './spec-types.ts'
 
@@ -94,23 +95,14 @@ export function checkNumericRangeCoverage(text: string): {
       const result = convertNumericValue(value.value, value.unit, range.unit)
       return result === undefined ? [] : [result]
     })
-    const hasEndpoint = converted.some(value => approximatelyEqual(value, range.min) || approximatelyEqual(value, range.max))
+    const hasEndpoint = converted.some(
+      value => numericValuesApproximatelyEqual(value, range.min) || numericValuesApproximatelyEqual(value, range.max),
+    )
     const hasMidpoint = converted.some(value => value > range.min && value < range.max)
     if (!hasEndpoint) endpointMissing.push(range)
     if (!hasMidpoint) midpointMissing.push(range)
   }
   return { endpointMissing, midpointMissing }
-}
-
-/**
- * 换算后的端点比较容差：换算因子是十进制小数，数学相等的两端点可能差一个 ulp。
- * @param left - 第一个数值。
- * @param right - 第二个数值。
- * @returns 相对误差在 1e-9 内时为 true。
- */
-function approximatelyEqual(left: number, right: number): boolean {
-  const scale = Math.max(Math.abs(left), Math.abs(right))
-  return Math.abs(left - right) <= scale * 1e-9
 }
 
 /**

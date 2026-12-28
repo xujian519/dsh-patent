@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/upstream-channel
  */
 
-import { PatentToolError } from '../../error.ts'
+import { PatentToolError, type PatentToolErrorCode } from '../../error.ts'
 
 /** Google Patents 通道的模型可见名称，nuo 引擎是它在本部署的实现。 */
 export const GOOGLE_PATENTS_CHANNEL = 'Google Patents（nuo 引擎）'
@@ -124,4 +124,17 @@ export function throwIfAborted(
 ): void {
   if (signal?.aborted !== true) return
   throw new PatentToolError('tool_aborted', message, { tool, ...details })
+}
+
+/**
+ * Classify an upstream failure into the stable tool error code, preserving a typed
+ * PatentToolError and treating timeout messages as `tool_timeout`.
+ * @param detail - model-visible upstream failure text.
+ * @param error - original rejection or settled failure.
+ * @returns stable error code for the final PatentToolError.
+ */
+export function upstreamFailureCode(detail: string, error: unknown): PatentToolErrorCode {
+  if (/(?:超时|timeout|timed out)/i.test(detail)) return 'tool_timeout'
+  if (error instanceof PatentToolError) return error.code
+  return 'tool_execution_failed'
 }

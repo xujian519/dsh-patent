@@ -13,15 +13,7 @@ import { CNIPR_SEARCH_MAX_HITS, cachedSearchPatents } from '@deepseek-ai/dsh-pat
 import type { CachedLookup, CniprChannel, CniprSearchHit, CniprSearchResult } from '@deepseek-ai/dsh-patent-data'
 import { PatentToolError, type PatentToolErrorCode } from '../error.ts'
 import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
-import {
-  CHANNEL_CONSULT_SCHEMA,
-  CNIPR_CHANNEL,
-  GOOGLE_PATENTS_CHANNEL,
-  appendSecondChannel,
-  renderChannelConsult,
-  renderUpstreamFailure,
-  throwIfAborted,
-} from './internal/upstream-channel.ts'
+import { CHANNEL_CONSULT_SCHEMA, CNIPR_CHANNEL, GOOGLE_PATENTS_CHANNEL, appendSecondChannel, renderChannelConsult, renderUpstreamFailure, throwIfAborted, upstreamFailureCode } from './internal/upstream-channel.ts'
 import type { ChannelConsult } from './internal/upstream-channel.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 
@@ -417,16 +409,8 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
 
       if (!settled.ok) {
         const detail = errorMessage(settled.error)
-        let code: PatentToolErrorCode
-        if (/(?:超时|timeout|timed out)/i.test(detail)) {
-          code = 'tool_timeout'
-        } else if (settled.error instanceof PatentToolError) {
-          code = settled.error.code
-        } else {
-          code = 'tool_execution_failed'
-        }
         throw new PatentToolError(
-          code,
+          upstreamFailureCode(detail, settled.error),
           appendSecondChannel(renderUpstreamFailure(detail, settled.attempts), secondChannel),
           { tool: 'patent_search', query, attempts: settled.attempts, channelsConsulted },
           { cause: settled.error },

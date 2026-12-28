@@ -14,17 +14,9 @@ import { scrapePatent as scrapePatentImpl, validatePatentNumber } from '@deepsee
 import type { ScrapeResult } from '@deepseek-ai/nuo-patent'
 import { CNIPR_SEARCH_PAGE_SIZE, cachedScrapePatent, mapPatentData } from '@deepseek-ai/dsh-patent-data'
 import type { CachedLookup, CniprChannel, CniprSearchHit, CniprSearchResult, StructuredPatentData } from '@deepseek-ai/dsh-patent-data'
-import { PatentToolError, type PatentToolErrorCode } from '../error.ts'
+import { PatentToolError } from '../error.ts'
 import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
-import {
-  CHANNEL_CONSULT_SCHEMA,
-  CNIPR_CHANNEL,
-  GOOGLE_PATENTS_CHANNEL,
-  appendSecondChannel,
-  renderChannelConsult,
-  renderUpstreamFailure,
-  throwIfAborted,
-} from './internal/upstream-channel.ts'
+import { CHANNEL_CONSULT_SCHEMA, CNIPR_CHANNEL, GOOGLE_PATENTS_CHANNEL, appendSecondChannel, renderChannelConsult, renderUpstreamFailure, throwIfAborted, upstreamFailureCode } from './internal/upstream-channel.ts'
 import type { ChannelConsult } from './internal/upstream-channel.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 
@@ -480,16 +472,8 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
 
       if (!settled.ok) {
         const detail = errorMessage(settled.error)
-        let code: PatentToolErrorCode
-        if (/(?:超时|timeout|timed out)/i.test(detail)) {
-          code = 'tool_timeout'
-        } else if (settled.error instanceof PatentToolError) {
-          code = settled.error.code
-        } else {
-          code = 'tool_execution_failed'
-        }
         throw new PatentToolError(
-          code,
+          upstreamFailureCode(detail, settled.error),
           appendSecondChannel(renderUpstreamFailure(detail, settled.attempts), warnings),
           { tool: 'patent_metadata', patent, attempts: settled.attempts, channelsConsulted },
           { cause: settled.error },

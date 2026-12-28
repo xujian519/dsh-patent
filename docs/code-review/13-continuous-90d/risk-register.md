@@ -74,14 +74,14 @@
 | 66 | F-PAT-200 | PAT-AQ | Medium | PDF 响应体无字节上限，快速大流在超时前可耗尽进程内存 | 待批准 |
 | 67 | F-PAT-201 | PAT-AR | Medium | 附图形式缺字高量测时静默略过 PCT/USPTO 法定下限，空 findings 仍可读成通过 | 待批准 |
 | 68 | F-PAT-202 | PAT-AS | Medium | 申请审核附图 finding schema 拒绝 advisory/未评估标记，真实复核输出不能无损传入 | 待批准 |
-| 69 | F-PAT-203 | PAT-AT | Medium | 项目规则包清单静默忽略非法 overrides 并接受空 domain，私有门禁可能少加载 | 待批准 |
+| 69 | F-PAT-203 | PAT-AT | Medium | 项目规则包清单静默忽略非法 overrides 并接受空 domain，私有门禁可能少加载 | 已修复（PR #1319） |
 | 70 | F-PAT-204 | PAT-AU | Medium | 显式规则域、内置规则文件或电学 scope 缺失损坏时，门禁以较少规则继续且可能无反例告警 | 待批准 |
-| 71 | F-PAT-205 | PAT-AV | Medium | 激活覆盖的 overrides 容器类型错误时被静默当成空表，整份评审补丁不生效 | 待批准 |
+| 71 | F-PAT-205 | PAT-AV | Medium | 激活覆盖的 overrides 容器类型错误时被静默当成空表，整份评审补丁不生效 | 已修复（PR #1319） |
 | 72 | F-PAT-206 | PAT-AW | Low | Unicode 大小写折叠改变长度后复用下标，窗口边界的否定命中会被误判为肯定 | 待批准 |
 | 73 | F-PAT-207 | PAT-AX | Medium | “非显而易见”被计为显而易见，创造性反向结论可通过三步法与互斥否定路径 | 待批准 |
 | 74 | F-PAT-208 | PAT-AY | Medium | structural_analysis 忽略否定语境，明确缺少要素的反向文本仍通过关键规则 | 待批准 |
-| 75 | F-PAT-209 | PAT-AZ | Medium | 新颖性四相同规则只要求方案与效果，缺技术领域或技术问题仍通过 | 待批准 |
-| 76 | F-PAT-210 | PAT-BA | Medium | 公知常识证据检查把“没有证据”“无任何教科书”当作已有证据 | 待批准 |
+| 75 | F-PAT-209 | PAT-AZ | Medium | 新颖性四相同规则只要求方案与效果，缺技术领域或技术问题仍通过 | 已修复（PR #1319） |
+| 76 | F-PAT-210 | PAT-BA | Medium | 公知常识证据检查把“没有证据”“无任何教科书”当作已有证据 | 已修复（PR #1319） |
 | 77 | F-PAT-211 | PAT-BB | Medium | 技术问题文本在 120 字符处静默截断，尾部的解决手段逃过原子检查 | 待批准 |
 | 78 | F-PAT-212 | PAT-BC | Medium | rule_check 承诺 pack 读取项目清单，默认生产路径实际只加载六条内置 base 规则 | 待批准；需确认显式注入或收窄口径 |
 | 79 | F-PAT-213 | PAT-BD | Medium | 领域过滤后没有可评估规则时，rule_check 仍返回无违规成功结果 | 待批准 |

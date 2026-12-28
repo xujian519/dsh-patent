@@ -2580,6 +2580,13 @@ describe('Plugin compatibility workflows', () => {
   const NODE_VERSION = '${{ env.PRIMARY_NODE_VERSION }}'
   const ANALYZED_RUN = "github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && !contains(fromJSON('[\"skipped\", \"cancelled\", \"action_required\"]'), github.event.workflow_run.conclusion)"
 
+  it('keeps private upstream action workflows out of active fork triggers', () => {
+    for (const file of ['plugin-compat.yml', 'plugin-compat-publish.yml']) {
+      expect(existsSync(resolve(root, '.github/workflows', file)), file).toBe(false)
+      expect(existsSync(resolve(root, '.github/workflows-disabled', file)), file).toBe(true)
+    }
+  })
+
   /** The one step of a plugin-compat job, which calls the check action with a job command. */
   function onlyStep(workflow: Record<string, unknown>, name: string): unknown {
     const steps = workflowJob(workflow, name).steps

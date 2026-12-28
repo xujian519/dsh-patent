@@ -6,7 +6,9 @@ import { runPnpmCommand } from './compile-referenced-projects.ts'
 /**
  * Cases whose wall-clock endpoints cannot absorb a sibling: they drive a
  * browser page, compare animation frames or paced streams, or spawn fresh
- * children and budget their startup. Corpus cases tolerate a sibling.
+ * children and budget their startup. Cold corpus queries also run alone:
+ * normal corpus work tolerates a sibling, but its first-query latency budgets
+ * include the shared runner's scheduling delay.
  */
 export const SERIAL_BENCH_FILES = [
   'benchmarks/long-session-browser/long-session.bench.ts',
@@ -35,6 +37,10 @@ export const SERIAL_BENCH_FILES = [
   'benchmarks/first-request/first-request.bench.ts',
   // Built-CLI launch case: it budgets the startup difference between two homes.
   'benchmarks/web-startup/web-startup.bench.ts',
+  // These budget cold projection and first-query wall time. A parallel corpus
+  // sibling moved them from 82 ms to 139 ms and from 450 ms to 522 ms.
+  'benchmarks/session-corpus/projection-list.bench.ts',
+  'benchmarks/session-corpus/session-corpus.bench.ts',
 ] as const
 
 const CONFIG = ['--config', 'vitest.bench.config.ts'] as const

@@ -99,7 +99,10 @@ function better(left: MatchRow, right: MatchRow): boolean {
 }
 
 function rank(left: SessionMatches, right: SessionMatches): number {
-  return right.best.score - left.best.score || right.best.time - left.best.time || left.session.session_key - right.session.session_key
+  return right.best.score - left.best.score
+    || right.best.time - left.best.time
+    || right.session.created_at - left.session.created_at
+    || (left.session.session_id < right.session.session_id ? -1 : left.session.session_id > right.session.session_id ? 1 : 0)
 }
 
 /** Executes ranked reads; owns no transaction and never writes. */

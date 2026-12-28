@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ManagedToolDeclaration } from '@deepseek-ai/dsh-patent-case-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -54,6 +55,34 @@ describe('@deepseek-ai/dsh-patent-fees plugin surface', () => {
     expect(ctx.tools.getAll().some(schema => schema.name === 'patent_fees')).toBe(true)
     await fiber.dispose()
     expect(ctx.tools.getAll().some(schema => schema.name === 'patent_fees')).toBe(false)
+  })
+
+  it('declares patent_fees to the policy service and withdraws it on dispose', async () => {
+    const registered: ManagedToolDeclaration[] = []
+    const disposed: string[] = []
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('patentCasePolicy', {
+      registerManagedToolDeclaration(declaration: ManagedToolDeclaration) {
+        registered.push(declaration)
+        return () => { disposed.push(declaration.name) }
+      },
+    } as never)
+    const fiber = await ctx.plugin(Pkg, { failOnUnverified: Pkg.DEFAULT_FEE_POLICY.failOnUnverified })
+    await vi.waitFor(() => { expect(registered).toHaveLength(1) })
+    expect(registered[0]).toEqual({
+      name: 'patent_fees',
+      owner: 'patent-fees',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })
+    await fiber.dispose()
+    expect(disposed).toEqual(['patent_fees'])
   })
 
   it('defaults the total policy to the shipped one', () => {

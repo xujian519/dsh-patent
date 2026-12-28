@@ -4,14 +4,12 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import { FILING_REVIEW_MANIFEST_ID, isJsonRecord } from '@deepseek-ai/dsh-patent-core'
-import type { ResourceId, RevisionId } from '@deepseek-ai/dsh-patent-case'
+import { FILING_REVIEW_MANIFEST_ID, isJsonRecord, readNonEmptyString } from '@deepseek-ai/dsh-patent-core'
 import {
   type ManagedToolDeclarationInput,
   type ManagedToolParsedRequest,
 } from '@deepseek-ai/dsh-patent-case-policy'
-import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
+import { MANAGED_FILING_DRAFT_DOMAIN_TYPE, parseFilingReviewRequest } from '@deepseek-ai/dsh-patent-filing'
 import { MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE } from './managed-scope.ts'
 import type { Config } from './config.ts'
 
@@ -19,9 +17,20 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
   return isJsonRecord(value) ? value : undefined
 }
 
-function stringField(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key]
-  return typeof value === 'string' && value.trim().length > 0 ? value : undefined
+type ManagedFigureOperationRequest = Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> & {
+  readonly targetDomainType: typeof MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE
+}
+
+function parseFigureRequest(args: unknown, action: string): ManagedFigureOperationRequest | undefined {
+  const record = recordOf(args)
+  if (record === undefined) return undefined
+  const caseId = readNonEmptyString(record, 'case_id')
+  return {
+    kind: 'managed-operation',
+    action,
+    ...(caseId === undefined ? {} : { caseId }),
+    targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
+  }
 }
 
 /**
@@ -29,16 +38,8 @@ function stringField(record: Record<string, unknown>, key: string): string | und
  * @param args - Parsed model arguments for the tool call.
  * @returns Managed operation draft, or undefined for a non-object argument value.
  */
-export function parseVerifyFigureRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
-  const record = recordOf(args)
-  if (record === undefined) return undefined
-  const caseId = stringField(record, 'case_id')
-  return {
-    kind: 'managed-operation',
-    action: 'figure.verify',
-    ...(caseId === undefined ? {} : { caseId }),
-    targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
-  }
+export function parseVerifyFigureRequest(args: unknown): ManagedFigureOperationRequest | undefined {
+  return parseFigureRequest(args, 'figure.verify')
 }
 
 /**
@@ -46,16 +47,8 @@ export function parseVerifyFigureRequest(args: unknown): Extract<ManagedToolPars
  * @param args - Parsed model arguments for the tool call.
  * @returns Managed operation draft, or undefined for a non-object argument value.
  */
-export function parseRecordFigureRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
-  const record = recordOf(args)
-  if (record === undefined) return undefined
-  const caseId = stringField(record, 'case_id')
-  return {
-    kind: 'managed-operation',
-    action: 'figure.review',
-    ...(caseId === undefined ? {} : { caseId }),
-    targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
-  }
+export function parseRecordFigureRequest(args: unknown): ManagedFigureOperationRequest | undefined {
+  return parseFigureRequest(args, 'figure.review')
 }
 
 /**
@@ -66,26 +59,11 @@ export function parseRecordFigureRequest(args: unknown): Extract<ManagedToolPars
 export function parsePatentWorkflowRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
   const record = recordOf(args)
   if (record === undefined) return undefined
-  const caseId = stringField(record, 'caseId')
-  const graph = stringField(record, 'graph')
-  const manifestId = graph === undefined ? stringField(record, 'manifestId') ?? 'patent_disclosure_v1' : undefined
+  const caseId = readNonEmptyString(record, 'caseId')
+  const graph = readNonEmptyString(record, 'graph')
+  const manifestId = graph === undefined ? readNonEmptyString(record, 'manifestId') ?? 'patent_disclosure_v1' : undefined
   if (graph === undefined && manifestId === FILING_REVIEW_MANIFEST_ID) {
-    const draftResourceId = stringField(record, 'draft_resource_id')
-    const draftRevisionId = stringField(record, 'draft_revision_id')
-    return {
-      kind: 'managed-operation',
-      action: 'filing.review',
-      ...(caseId === undefined ? {} : { caseId }),
-      targetDomainType: MANAGED_FILING_DRAFT_DOMAIN_TYPE,
-      ...(draftResourceId !== undefined && draftRevisionId !== undefined
-        ? {
-          baseRevisions: [{
-            resourceId: brandString<ResourceId>(draftResourceId),
-            revisionId: brandString<RevisionId>(draftRevisionId),
-          }],
-        }
-        : {}),
-    }
+    return parseFilingReviewRequest(record)
   }
   return {
     kind: 'managed-operation',
@@ -102,7 +80,7 @@ export function parsePatentWorkflowRequest(args: unknown): Extract<ManagedToolPa
 export function parseMatterLogRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
   const record = recordOf(args)
   if (record === undefined) return undefined
-  const caseDir = stringField(record, 'case_dir')
+  const caseDir = readNonEmptyString(record, 'case_dir')
   const caseId = caseDir !== undefined && /^matter_[0-9a-f]{32}$/u.test(caseDir) ? caseDir : undefined
   return {
     kind: 'managed-operation',
@@ -118,16 +96,7 @@ function readOnlyWithNetwork(tool: string, purposes: readonly string[]): Managed
     category: 'read-only',
     caseAccess: 'none',
     baseRevisionMode: 'none',
-    parseRequest: (args) => {
-      const record = recordOf(args)
-      if (record === undefined) return undefined
-      return {
-        kind: 'case-restriction',
-        action: 'network.fetch',
-        purposes,
-        recipients: ['remote', tool],
-      }
-    },
+    parseRequest: caseRestrictionParser('network.fetch', purposes, ['remote', tool]),
   }
 }
 
@@ -141,15 +110,23 @@ function readOnlyCase(name: string, action: string, purposes: readonly string[])
     category: 'read-only',
     caseAccess: 'read',
     baseRevisionMode: 'none',
-    parseRequest: (args) => {
-      const record = recordOf(args)
-      if (record === undefined) return undefined
-      return {
-        kind: 'case-restriction',
-        action,
-        purposes,
-      }
-    },
+    parseRequest: caseRestrictionParser(action, purposes),
+  }
+}
+
+function caseRestrictionParser(
+  action: string,
+  purposes: readonly string[],
+  recipients?: readonly string[],
+): (args: unknown) => Extract<ManagedToolParsedRequest, { readonly kind: 'case-restriction' }> | undefined {
+  return (args) => {
+    if (recordOf(args) === undefined) return undefined
+    return {
+      kind: 'case-restriction',
+      action,
+      purposes,
+      ...(recipients === undefined ? {} : { recipients }),
+    }
   }
 }
 

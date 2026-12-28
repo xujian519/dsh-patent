@@ -198,7 +198,7 @@ function resolveParsedFigureScope(
   return resolveManagedToolScope(ctx, exec, {
     action: parsed.action,
     ...(parsed.caseId === undefined ? {} : { caseId: parsed.caseId }),
-    ...(parsed.targetDomainType === undefined ? {} : { targetDomainType: parsed.targetDomainType }),
+    targetDomainType: parsed.targetDomainType,
     request: args,
     producer: FIGURE_TOOL_PRODUCER,
   })

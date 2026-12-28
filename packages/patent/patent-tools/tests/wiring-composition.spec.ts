@@ -758,6 +758,22 @@ describe('registerPatentTools 显式部署配置', () => {
     })).resolves.toBeUndefined()
   })
 
+  it('受管附图与留档 resolver 对非法参数保持旧路径，并区分是否携带案卷号', async () => {
+    await mount({})
+    const resolveFigureScope = mock.verifyFigure.at(-1)?.resolveManagedScope
+    if (resolveFigureScope === undefined) throw new Error('缺少 verify_patent_figure 受管解析回调')
+    const resolveMatterLog = mock.matterLog.at(-1)?.resolveManagedAccess
+    if (resolveMatterLog === undefined) throw new Error('缺少 matter_log_append 受管解析回调')
+    const exec = { agent: undefined } as never
+    await expect(resolveFigureScope(exec, null as never)).resolves.toBeUndefined()
+    await expect(resolveFigureScope(exec, {} as never)).resolves.toBeUndefined()
+    await expect(resolveFigureScope(exec, {
+      svg_path: 'fig1.svg',
+      case_id: 'matter_11111111111111111111111111111111',
+    })).resolves.toBeUndefined()
+    await expect(resolveMatterLog(exec, null as never)).resolves.toBeUndefined()
+  })
+
   it('显式配置进入各渲染端口，依赖闭包按配置透传', async () => {
     await mount(explicitConfig(), { subprocess: true })
     const figure = mock.figures.at(-1)

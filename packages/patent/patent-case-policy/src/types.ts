@@ -108,15 +108,9 @@ export interface ManagedToolDerivedResource {
   readonly domainType: string
 }
 
-/** One adapted tool call awaiting a trusted bound-session operation. */
-export interface ManagedToolOperationRequest {
-  /** Exact action recorded on the operation intent and restriction evaluation. */
-  readonly action: string
-  /** Lossless JSON request bound to replay; never used to select the case or workspace. */
-  readonly request: unknown
-  /** Optional case identity supplied by the tool; only used to bind or match the Session. */
-  readonly caseId?: string
-  /** Domain type of the single current resource whose committed head is the candidate base. */
+/** Resource and identity fields shared by bound operations and their parsed admission records. */
+interface ManagedToolOperationFields {
+  /** Domain type of the current resource anchoring a current-head operation. */
   readonly targetDomainType?: string
   /** Explicit versions for one or more resources; alternatives to a current-head target. */
   readonly baseRevisions?: readonly ManagedToolBaseRevision[]
@@ -126,6 +120,16 @@ export interface ManagedToolOperationRequest {
   readonly newResources?: readonly ManagedToolNewResource[]
   /** Distinguishes multiple bound operations performed by one tool call. */
   readonly operationKey?: string
+}
+
+/** One adapted tool call awaiting a trusted bound-session operation. */
+export interface ManagedToolOperationRequest extends ManagedToolOperationFields {
+  /** Exact action recorded on the operation intent and restriction evaluation. */
+  readonly action: string
+  /** Lossless JSON request bound to replay; never used to select the case or workspace. */
+  readonly request: unknown
+  /** Optional case identity supplied by the tool; only used to bind or match the Session. */
+  readonly caseId?: string
 }
 
 /** Admission category declared by the plugin that owns one registered tool. */
@@ -144,24 +148,14 @@ export type ManagedToolBaseRevisionMode = 'none' | 'current-head' | 'explicit' |
 
 /** Parsed admission request produced by a declaration's argument parser. */
 export type ManagedToolParsedRequest =
-  | {
+  | (ManagedToolOperationFields & {
     /** The parser selected a managed case operation. */
     readonly kind: 'managed-operation'
     /** Non-empty governed action recorded on the operation. */
     readonly action: string
     /** Optional case identity supplied by the call for binding checks. */
     readonly caseId?: string
-    /** Resource domain anchoring a current-head base revision. */
-    readonly targetDomainType?: string
-    /** Explicit base revisions named by the call. */
-    readonly baseRevisions?: readonly ManagedToolBaseRevision[]
-    /** True for a case-level operation without resource bases. */
-    readonly caseLevel?: boolean
-    /** New resource types initialized by the operation. */
-    readonly newResources?: readonly ManagedToolNewResource[]
-    /** Key distinguishing multiple operations performed by one tool call. */
-    readonly operationKey?: string
-  }
+  })
   | {
     /** The parser selected a restriction-checked read-only action. */
     readonly kind: 'case-restriction'

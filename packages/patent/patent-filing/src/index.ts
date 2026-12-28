@@ -27,6 +27,7 @@ import { DEFAULT_FIGURE_ABSTRACT_MIN_FONT_SIZE_MM } from './types.ts'
 import type { FigureCaptionGate, FigureEvidenceGate, FilingPreflightGate } from './types.ts'
 
 // Public library API: the engine runner, the tool factories, and the asset resolvers.
+export { parseFilingReviewRequest } from './managed-declarations.ts'
 export {
   SPEC_FILENAME,
   TEMPLATE_FILENAME,

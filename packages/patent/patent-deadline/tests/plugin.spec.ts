@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import type { ManagedToolDeclaration } from '@deepseek-ai/dsh-patent-case-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -59,6 +60,34 @@ describe('@deepseek-ai/dsh-patent-deadline plugin surface', () => {
     expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(true)
     await fiber.dispose()
     expect(ctx.tools.getAll().some(schema => schema.name === 'patent_deadlines')).toBe(false)
+  })
+
+  it('declares patent_deadlines to the policy service and withdraws it on dispose', async () => {
+    const registered: ManagedToolDeclaration[] = []
+    const disposed: string[] = []
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    ctx.provide('patentCasePolicy', {
+      registerManagedToolDeclaration(declaration: ManagedToolDeclaration) {
+        registered.push(declaration)
+        return () => { disposed.push(declaration.name) }
+      },
+    } as never)
+    const fiber = await ctx.plugin(Pkg, config())
+    await vi.waitFor(() => { expect(registered).toHaveLength(1) })
+    expect(registered[0]).toEqual({
+      name: 'patent_deadlines',
+      owner: 'patent-deadline',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })
+    await fiber.dispose()
+    expect(disposed).toEqual(['patent_deadlines'])
   })
 
   it('stays tool-only by default: no patentDeadline service is published', async () => {

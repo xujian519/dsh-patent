@@ -1,5 +1,3 @@
-import { defineTool } from '@deepseek-ai/dsh-tools'
-
 const matterId = 'matter_11111111111111111111111111111111'
 
 export const inject = ['tools']
@@ -10,7 +8,7 @@ const resultSchema = {
   properties: { text: { type: 'string', required: true } },
 }
 
-function probeTool(name, run) {
+function probeTool(defineTool, name, run) {
   return defineTool({
     name,
     description: name,
@@ -23,7 +21,11 @@ function probeTool(name, run) {
   })
 }
 
-export function apply(ctx) {
+export async function apply(ctx) {
+  const entry = process.env.DSH_EXAMPLE_MODE === 'lib' ? 'lib/index.js' : 'src/index.ts'
+  const [{ defineTool }] = await Promise.all([
+    import(new URL(`../../../packages/core/tools/${entry}`, import.meta.url).href),
+  ])
   const workspace = process.cwd()
   ctx.provide('patentCase', {
     config: { workspaces: [workspace] },
@@ -34,13 +36,13 @@ export function apply(ctx) {
     },
     async readCaseMaterializations() { return { matterId, heads: [], bindings: [] } },
   })
-  ctx.tools.register(probeTool('case_bind_probe', async (exec) => {
+  ctx.tools.register(probeTool(defineTool, 'case_bind_probe', async (exec) => {
     await ctx.get('patentCasePolicy').bindSession(exec.agent, { workspaceRoot: workspace, matterId })
     return 'bound'
   }))
-  ctx.tools.register(probeTool('patent_readonly_probe', async () => 'read-only admitted'))
-  ctx.tools.register(probeTool('patent_legacy_writer_probe', async () => 'legacy writer executed'))
-  ctx.tools.register(probeTool('patent_undeclared_probe', async () => 'undeclared executed'))
+  ctx.tools.register(probeTool(defineTool, 'patent_readonly_probe', async () => 'read-only admitted'))
+  ctx.tools.register(probeTool(defineTool, 'patent_legacy_writer_probe', async () => 'legacy writer executed'))
+  ctx.tools.register(probeTool(defineTool, 'patent_undeclared_probe', async () => 'undeclared executed'))
   ctx.inject(['patentCasePolicy'], (scope) => {
     scope.effect(() => {
       const policy = scope.get('patentCasePolicy')

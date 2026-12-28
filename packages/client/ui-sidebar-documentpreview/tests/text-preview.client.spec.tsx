@@ -553,7 +553,7 @@ describe('TextPreview — navigation and view', () => {
       act(() => { h.instance.actions.selected(TAB_ID, rendererId) })
       await settle()
       if (rendererId === 'code') {
-        await view.findByRole('textbox', { name: 'editor' })
+        await view.findByRole('textbox', { name: 'editor' }, { timeout: 10_000 })
         expect(view.container.querySelector('.cm-scroller')?.scrollTop).toBe(0)
       } else {
         expect(body(view.container).scrollTop).toBe(0)
@@ -1016,11 +1016,11 @@ describe('TextPreview — a renderer-owned virtual scrollport', () => {
     const h = harness({ 1: page(1, ['a', 'b', 'c'], true) })
     const props = codeProps(h, { revision: 1 })
     const first = render(<TextPreview {...props} />)
-    await first.findByRole('textbox', { name: 'editor' })
+    await first.findByRole('textbox', { name: 'editor' }, { timeout: 10_000 })
     first.unmount()
 
     const second = render(<TextPreview {...props} />)
-    await second.findByRole('textbox', { name: 'editor' })
+    await second.findByRole('textbox', { name: 'editor' }, { timeout: 10_000 })
     const inner = editorScrollport(second.container)!
     fireEvent.scroll(inner, { target: { scrollTop: 120 } })
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(120)

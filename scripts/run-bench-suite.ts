@@ -37,8 +37,8 @@ export const SERIAL_BENCH_FILES = [
   'benchmarks/first-request/first-request.bench.ts',
   // Built-CLI launch case: it budgets the startup difference between two homes.
   'benchmarks/web-startup/web-startup.bench.ts',
-  // These budget cold projection and first-query wall time. A parallel corpus
-  // sibling moved them from 82 ms to 139 ms and from 450 ms to 522 ms.
+  // These budget cold projection and first-query wall time, which includes
+  // scheduling delay when a parallel corpus sibling shares the runner.
   'benchmarks/session-corpus/projection-list.bench.ts',
   'benchmarks/session-corpus/session-corpus.bench.ts',
 ] as const

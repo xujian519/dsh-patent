@@ -125,16 +125,25 @@ function validateBase(base: WorkflowManifest, options: CompilePlanOptions): void
   }
 }
 
-/** 去重理由条目：同一理由保留首条，避免识别表重叠导致重复处置。 */
+/**
+ * 去重理由条目：同一理由同时出现否定与肯定时按已主张处理（保留肯定条目），
+ * 避免数组顺序让否定记录吞掉后面的明确主张；全部否定时保留首条。
+ * @param signal - 案由信号。
+ * @returns 每个理由 id 一条合并后的条目，顺序按首次出现。
+ */
 function uniqueGrounds(signal: PlanSignal): readonly PlanSignal['grounds'][number][] {
-  const seen = new Set<string>()
-  const entries: PlanSignal['grounds'][number][] = []
+  const byId = new Map<string, PlanSignal['grounds'][number]>()
+  const order: string[] = []
   for (const entry of signal.grounds) {
-    if (seen.has(entry.id)) continue
-    seen.add(entry.id)
-    entries.push(entry)
+    const existing = byId.get(entry.id)
+    if (existing === undefined) {
+      byId.set(entry.id, entry)
+      order.push(entry.id)
+      continue
+    }
+    if (existing.negated && !entry.negated) byId.set(entry.id, entry)
   }
-  return entries
+  return order.map(id => byId.get(id) as PlanSignal['grounds'][number])
 }
 
 /** 按 manifest 顺序生成跳过记录，只包含 analysis 与 dependent 两类。 */

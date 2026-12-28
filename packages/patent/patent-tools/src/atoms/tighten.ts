@@ -37,7 +37,7 @@ export const DEFAULT_TIGHTEN_TEXT_KEY = 'draft'
 /** 缺省答复计划键（只读其决策段，用于判断哪些内容属于复述）。 */
 export const DEFAULT_TIGHTEN_PLAN_KEY = 'response-plan'
 
-/** 送进提示的正文上限：再长也只截断一次，避免删减阶段自己撞上下文上限。 */
+/** 送进提示的正文与答复计划上限；超过时在调用前降级，不截断后伪装完整处理。 */
 const TIGHTEN_PROMPT_LIMIT = 20_000
 
 /** 删减项：删了什么、为什么可删。 */
@@ -116,10 +116,10 @@ function buildPrompt(draft: string, plan: string, before: number, budget: number
     '',
     budgetLine,
     ...(plan.trim().length > 0
-      ? ['【答复计划（只读其决策段：哪些理由已定策略、哪些内容属复述）】', plan.slice(0, TIGHTEN_PROMPT_LIMIT), '']
+      ? ['【答复计划（只读其决策段：哪些理由已定策略、哪些内容属复述）】', plan, '']
       : []),
     '【待删减的正文】',
-    draft.slice(0, TIGHTEN_PROMPT_LIMIT),
+    draft,
     '',
     '只输出一个 JSON 对象，不要前言、不要代码围栏：tightened 为删减后的完整正文（Markdown，不省略任何保留段落），removed 为逐条删除项（what 写删了什么，why 写为什么可删）。',
   ].join('\n')
@@ -179,7 +179,7 @@ export class TightenHandler implements StageHandler {
     const draft = getStateString(state, textKey).trim()
     if (draft.length === 0) return degraded('tighten', `输入为空（${textKey}）`)
     const before = visibleChars(draft)
-    const carriersBefore = countCarriers(draft)
+    const carriersBefore = extractCarriers(draft)
     // 已在预算内：无删减目标，原样交付，不花一次模型调用，也不要求配 LLM。
     if (budget.value !== undefined && before <= budget.value) {
       return {
@@ -188,9 +188,22 @@ export class TightenHandler implements StageHandler {
         tighten_violations: '',
       }
     }
+    if (draft.length > TIGHTEN_PROMPT_LIMIT) {
+      return degraded(
+        'tighten',
+        `正文长度 ${String(draft.length)} 字超过提示上限 ${String(TIGHTEN_PROMPT_LIMIT)} 字；未调用模型，请分段删减`,
+      )
+    }
+    const plan = getStateString(state, planKey)
+    if (plan.length > TIGHTEN_PROMPT_LIMIT) {
+      return degraded(
+        'tighten',
+        `答复计划长度 ${String(plan.length)} 字超过提示上限 ${String(TIGHTEN_PROMPT_LIMIT)} 字；未调用模型，请分段处理`,
+      )
+    }
     const missing = requireLlm(provider, 'tighten')
     if (missing !== null) return missing
-    const prompt = buildPrompt(draft, getStateString(state, planKey), before, budget.value)
+    const prompt = buildPrompt(draft, plan, before, budget.value)
     const res = await callLlm(provider, 'tighten', prompt, {
       temperature: 0.1,
       schema: {
@@ -236,7 +249,7 @@ export class TightenHandler implements StageHandler {
     removed: readonly TightenRemoval[],
     before: number,
     budget: number | undefined,
-    carriersBefore: CarrierCount,
+    carriersBefore: CarrierSnapshot,
   ): PipelineState {
     const tightened = typeof rawTightened === 'string' ? stripFence(rawTightened).trim() : ''
     if (tightened.length === 0) return degraded('tighten', '模型返回的 tightened 为空')
@@ -260,20 +273,13 @@ export class TightenHandler implements StageHandler {
       }
     }
     // 载体块不计入字数，删它减不了篇幅；少一张表就是少一份交付载体（表 1 与 2.1 全文
-    // 是 D-1 要求的两份）。删掉载体不是「删得不够」而是交付件缺件，不能当成合格的
-    // 删减结果交出去，一律降级。
-    const carriersAfter = countCarriers(tightened)
-    const lost: string[] = []
-    if (carriersAfter.tables < carriersBefore.tables) {
-      lost.push(`删掉了 ${String(carriersBefore.tables - carriersAfter.tables)} 张表（表 1/2/3 是交付载体）`)
-    }
-    if (carriersAfter.claimText < carriersBefore.claimText) {
-      lost.push('删掉了「修改后的独立权利要求」全文（D-1 要求与对照表同时保留）')
-    }
-    if (lost.length > 0) {
-      const violations = lost.join('；')
+    // 是 D-1 要求的两份）。删掉或改写载体都不是「删得不够」而是交付件缺件/失真，
+    // 不能当成合格的删减结果交出去，一律降级。
+    const problems = carrierProblems(carriersBefore, extractCarriers(tightened))
+    if (problems.length > 0) {
+      const violations = problems.join('；')
       return {
-        ...degraded('tighten', `删减删掉了交付载体：${violations}`),
+        ...degraded('tighten', `删减改动了交付载体：${violations}`),
         tighten_violations: violations,
       }
     }
@@ -285,28 +291,59 @@ export class TightenHandler implements StageHandler {
   }
 }
 
-/** 载体块计数：表格与「修改后的独立权利要求」全文（它们不计入篇幅，也不得被删）。 */
-type CarrierCount = {
-  /** 表格块数（HTML `<table` 与 Markdown 表头分隔行各算一张）。 */
-  tables: number
-  /** 修改后独权全文块数（HTML `claim-text` 元素与 Markdown 对应标题）。 */
-  claimText: number
+/** 交付载体快照：表格与「修改后的独立权利要求」全文，它们不计入篇幅也不得被删改。 */
+type CarrierSnapshot = {
+  /** HTML 与 Markdown 表格块。 */
+  tables: string[]
+  /** HTML `claim-text` 与 Markdown 修改后独权章节。 */
+  claimText: string[]
+}
+
+/** 规范化载体文本的空白，避免纯排版空白差异误报，同时保留内容身份。 */
+function normalizeCarrier(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim()
 }
 
 /**
- * 数出正文里的载体块。
- *
- * 只用于「删减前后是否少了一块」的比对，不判内容：删减阶段无权重写表格与权项全文。
+ * 提取正文里的交付载体块（HTML/Markdown 表格与修改后独权全文）。
  * @param text - 正文（HTML 或 Markdown）。
- * @returns 载体块计数。
+ * @returns 载体块快照。
  */
-function countCarriers(text: string): CarrierCount {
-  const counts = (pattern: RegExp): number => (text.match(pattern) ?? []).length
-  return {
-    tables: counts(/<table\b/gi) + counts(/^\s*\|[\s:|-]+\|\s*$/gm),
-    claimText: counts(/\bclass=["'][^"']*\bclaim-text\b/gi)
-      + counts(/^#{1,6}\s.*(?:修改后的独立权利要求|修改后的权利要求全文)/gm),
+function extractCarriers(text: string): CarrierSnapshot {
+  const tables: string[] = []
+  for (const match of text.matchAll(/<table\b[^>]*>[\s\S]*?<\/table\s*>/gi)) {
+    tables.push(normalizeCarrier(match[0]))
   }
+  const markdownTable = /^[ \t]*\|[^\n]*\|[ \t]*\r?\n[ \t]*\|[ \t:|-]+\|[ \t]*(?:\r?\n[ \t]*\|[^\n]*\|[ \t]*)*/gmu
+  for (const match of text.matchAll(markdownTable)) tables.push(normalizeCarrier(match[0]))
+  const claimText: string[] = []
+  for (const match of text.matchAll(/<([a-z]\w*)\b[^>]*\bclass=["'][^"']*\bclaim-text\b[^"']*["'][^>]*>[\s\S]*?<\/\1\s*>/gi)) {
+    claimText.push(normalizeCarrier(match[0]))
+  }
+  const markdownClaim = /^#{1,6}[ \t]+.*(?:修改后的独立权利要求|修改后的权利要求全文)[^\n]*(?:\r?\n(?!#{1,6}\s)[^\n]*)*/gmu
+  for (const match of text.matchAll(markdownClaim)) claimText.push(normalizeCarrier(match[0]))
+  return { tables, claimText }
+}
+
+/**
+ * 比较删减前后的载体块，报告缺失或内容改写。
+ * @param before - 删减前的载体快照。
+ * @param after - 删减后的载体快照。
+ * @returns 载体问题列表；全部一致时为空。
+ */
+function carrierProblems(before: CarrierSnapshot, after: CarrierSnapshot): string[] {
+  const problems: string[] = []
+  if (after.tables.length < before.tables.length) {
+    problems.push(`删掉了 ${String(before.tables.length - after.tables.length)} 张表（表 1/2/3 是交付载体）`)
+  } else if (after.tables.some((table, index) => table !== before.tables[index])) {
+    problems.push('载体内容发生变化：表格内容已被改写')
+  }
+  if (after.claimText.length < before.claimText.length) {
+    problems.push('删掉了「修改后的独立权利要求」全文（D-1 要求与对照表同时保留）')
+  } else if (after.claimText.some((section, index) => section !== before.claimText[index])) {
+    problems.push('载体内容发生变化：「修改后的独立权利要求」全文已被改写')
+  }
+  return problems
 }
 
 /**

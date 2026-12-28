@@ -276,10 +276,21 @@ describe('filing gates and quality ledger', () => {
   it('evaluates the draft-quality aggregate gate and readiness levels', () => {
     expect(evaluateDraftQualityGate({ ...passingState(), draft_quality_matrix: undefined }, ['draft_quality']).status).toBe('unassessed')
     expect(evaluateDraftQualityGate({}, []).status).toBe('unassessed')
-    expect(evaluateDraftQualityGate({ draft_quality_matrix: { passedAll: 'yes', failed: 0, unassessed: 0 } }, []).status).toBe('unassessed')
-    expect(evaluateDraftQualityGate({ draft_quality_matrix: { passedAll: true, failed: 0, unassessed: 0 } }, []).status).toBe('passed')
-    expect(evaluateDraftQualityGate({ draft_quality_matrix: { passedAll: false, failed: 2, unassessed: 0 } }, []).status).toBe('failed')
-    expect(evaluateDraftQualityGate({ draft_quality_matrix: { passedAll: false, failed: 0, unassessed: 1 } }, []).status).toBe('unassessed')
+    expect(evaluateDraftQualityGate({ ...passingState(), draft_quality_matrix: { passedAll: 'yes', failed: 0, unassessed: 0 } }, []).status).toBe('passed')
+    expect(evaluateDraftQualityGate({
+      ...passingState(),
+      enablement_passed: false,
+      draft_quality_matrix: { passedAll: true, failed: 0, unassessed: 0 },
+    }, []).status).toBe('failed')
+    expect(evaluateDraftQualityGate({
+      ...passingState(),
+      legal_gaps_passed: undefined,
+      draft_quality_matrix: { passedAll: true, failed: 0, unassessed: 0 },
+    }, []).status).toBe('unassessed')
+    expect(evaluateDraftQualityGate({
+      ...passingState(),
+      draft_quality_matrix: { passedAll: false, failed: 2, unassessed: 0 },
+    }, []).status).toBe('passed')
 
     expect(resolveFilingReviewReadiness([])).toBe('undetermined')
     expect(resolveFilingReviewReadiness(evaluateFilingReviewGates({
@@ -336,6 +347,14 @@ describe('filing gates and quality ledger', () => {
 })
 
 describe('filing review receipt', () => {
+  it('builds a self-consistent receipt when revision_ledger is degraded despite a cleared state ledger', () => {
+    const receipt = receiptOf(passingState(), { completed: false, degradedSteps: ['revision_ledger'] })
+    expect(receipt.verdicts[5]?.status).toBe('unassessed')
+    expect(receipt.revisionLedger.status).toBe('unassessed')
+    expect(receipt.verdicts[7]?.status).toBe('unassessed')
+    expect(validateFilingReviewReceipt(receipt)).toEqual(receipt)
+  })
+
   it('builds, refs, validates and renders a passing receipt', () => {
     const receipt = receiptOf(passingState(), { runId: 'run-1' })
     expect(receipt).toMatchObject({

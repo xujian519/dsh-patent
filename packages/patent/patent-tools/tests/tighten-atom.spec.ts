@@ -100,6 +100,42 @@ describe('tighten：删到预算内', () => {
 })
 
 describe('tighten：没减到验收标准就降级', () => {
+  it('正文超过提示上限时在调用前降级，不截断后交给模型', async () => {
+    const tail = '尾部关键事实F9不能删除'
+    const atLimit = '甲'.repeat(20_000 - tail.length) + tail
+    expect(atLimit.length).toBe(20_000)
+    const promptsAtLimit: string[] = []
+    const atLimitOut = await handler.execute({
+      state: { draft: atLimit, char_budget: 1000 },
+      provider: providerOf(replyOf(body(600)), promptsAtLimit),
+    })
+    expect(atLimitOut._error).toBeUndefined()
+    expect(promptsAtLimit[0]).toContain(tail)
+
+    const promptsOver: string[] = []
+    const over = '甲' + atLimit
+    const overOut = await handler.execute({
+      state: { draft: over, char_budget: 1000 },
+      provider: providerOf(replyOf(body(600)), promptsOver),
+    })
+    expect(overOut._error).toContain('超过')
+    expect(overOut._error).toContain('提示上限')
+    expect(overOut.draft_tightened).toBeUndefined()
+    expect(promptsOver).toHaveLength(0)
+  })
+
+  it('答复计划超过提示上限时在调用前降级', async () => {
+    const prompts: string[] = []
+    const out = await handler.execute({
+      state: { draft: body(1200), 'response-plan': '甲'.repeat(20_001), char_budget: 1000 },
+      provider: providerOf(replyOf(body(600)), prompts),
+    })
+    expect(out._error).toContain('答复计划长度')
+    expect(out._error).toContain('提示上限')
+    expect(out.draft_tightened).toBeUndefined()
+    expect(prompts).toHaveLength(0)
+  })
+
   it('删减后仍超预算：降级、给出还需删多少，且不写 draft_tightened', async () => {
     const out = await handler.execute({
       state: { draft: body(1200), char_budget: 1000 },
@@ -236,6 +272,30 @@ describe('tighten：载体块不计入篇幅、也不得被删', () => {
     expect(out.draft_tightened).toBeUndefined()
     expect(out._error).toContain('修改后的独立权利要求')
     expect(out.tighten_violations).toContain('修改后的独立权利要求')
+  })
+
+  it('载体内容被改写时即使数量不变也降级', async () => {
+    const draft = `${body(1200)}\n\n${TABLE}`
+    const tampered = `${body(800)}\n\n${TABLE.replace('原权利要求1', '篡改后的权项')}`
+    const out = await handler.execute({
+      state: { draft, char_budget: 1000 },
+      provider: providerOf(replyOf(tampered)),
+    })
+    expect(out.draft_tightened).toBeUndefined()
+    expect(out._error).toContain('载体内容')
+    expect(out._error).toContain('表格')
+  })
+
+  it('修改后独权全文内容被改写时即使数量不变也降级', async () => {
+    const draft = `${body(1200)}\n\n${TABLE}\n\n## 2.1 修改后的独立权利要求\n权利要求 1：一种装置。`
+    const tampered = `${body(800)}\n\n${TABLE}\n\n## 2.1 修改后的独立权利要求\n权利要求 1：另一种装置。`
+    const out = await handler.execute({
+      state: { draft, char_budget: 1000 },
+      provider: providerOf(replyOf(tampered)),
+    })
+    expect(out.draft_tightened).toBeUndefined()
+    expect(out._error).toContain('载体内容发生变化')
+    expect(out._error).toContain('修改后的独立权利要求')
   })
 
   it('表格与全文都原样保留时没有残留项', async () => {

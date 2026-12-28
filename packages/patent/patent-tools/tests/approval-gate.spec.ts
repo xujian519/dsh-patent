@@ -98,7 +98,7 @@ describe('LiveApprovalGateHandler', () => {
     expect(reason).toContain('待确认产出：draft：第一段正文。 第二段正文。；legal_gaps：缺口：无。')
   })
 
-  it('skips review keys that carry no text', async () => {
+  it('reports review keys without valid text or with wrong types separately', async () => {
     const service = face('allowed-once')
     await runGate(() => service, {
       review_context: '布局需确认',
@@ -108,8 +108,8 @@ describe('LiveApprovalGateHandler', () => {
     })
     const reason = service.requests[0]?.reason ?? ''
     expect(reason).toContain('draft：正文')
-    expect(reason).not.toContain('missing')
-    expect(reason).not.toContain('blank')
+    expect(reason).toContain('无有效文本：missing、blank')
+    expect(reason).toContain('review_keys 含 1 个非字符串项')
   })
 
   it('caps previews at two keys and truncates a long deliverable', async () => {
@@ -125,6 +125,23 @@ describe('LiveApprovalGateHandler', () => {
     expect(reason).toContain(`a：${'x'.repeat(140)}…`)
     expect(reason).toContain('b：y')
     expect(reason).not.toContain('c：z')
+    expect(reason).toContain('另有 1 项未展开：c')
+  })
+
+  it('lists all omitted deliverables when more keys have text than previews', async () => {
+    const service = face('allowed-once')
+    await runGate(() => service, {
+      review_context: '披露需确认',
+      review_keys: ['a', 'b', 'c', 'd', 'a', 7, 'blank'],
+      a: '甲', b: '乙', c: '丙', d: '丁', blank: '  ',
+    })
+    const reason = service.requests[0]?.reason ?? ''
+    expect(reason).toContain('待确认产出：a：甲；b：乙。')
+    expect(reason).toContain('另有 2 项未展开：c、d')
+    expect(reason).not.toContain('c：丙')
+    expect(reason).not.toContain('d：丁')
+    expect(reason).toContain('无有效文本：blank')
+    expect(reason).toContain('review_keys 含 1 个非字符串项')
   })
 
   it('does not ask when the executor already injected the grant marker', async () => {

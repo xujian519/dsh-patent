@@ -140,6 +140,33 @@ it('全部否定视为空信号，并保留信号来源', () => {
   expect(plan.selection.signalSource).toBe('grounds_text')
 })
 
+it('同一理由否定与肯定并存时按已主张处理，且不随顺序变化', () => {
+  const negated = { id: 'novelty', label: '新颖性（否定）', article: '专利法第22条第2款', negated: true, matched: '未主张新颖性' }
+  const asserted = { id: 'novelty', label: '新颖性', article: '专利法第22条第2款', negated: false, matched: '主张新颖性' }
+  const clarity = { id: 'claim-clarity', label: '清楚性', article: '专利法第26条第4款', negated: false, matched: '清楚性' }
+  const first = compilePlan(base(), { source: 'grounds_text', grounds: [negated, asserted, clarity] }, coverage, options())
+  const second = compilePlan(base(), { source: 'grounds_text', grounds: [asserted, negated, clarity] }, coverage, options())
+  for (const plan of [first, second]) {
+    expect(plan.selection.executed).toEqual(['parse', 'novelty', 'citation-check', 'draft'])
+    expect(plan.selection.fallback).toBe('none')
+    expect(plan.selection.grounds).toEqual([
+      { id: 'novelty', label: '新颖性', disposition: 'analyzed' },
+      { id: 'claim-clarity', label: '清楚性', disposition: 'handled-by-draft' },
+    ])
+  }
+  expect(first.selection.planId).toBe(second.selection.planId)
+  expect(first.digest).not.toBe(compilePlan(base(), signal('novelty', 'claim-clarity'), coverage, options()).digest)
+})
+
+it('否定重复仍视为未主张；重复肯定只保留一条处置', () => {
+  const negated = { id: 'novelty', label: '新颖性', article: '专利法第22条第2款', negated: true, matched: '未主张新颖性' }
+  const allNegated = compilePlan(base(), { source: 'grounds_text', grounds: [negated, negated] }, coverage, options())
+  expect(allNegated.selection.fallback).toBe('empty-signal')
+  const asserted = { id: 'novelty', label: '新颖性', article: '专利法第22条第2款', negated: false, matched: '主张新颖性' }
+  const duplicate = compilePlan(base(), { source: 'grounds_text', grounds: [asserted, asserted] }, coverage, options())
+  expect(duplicate.selection.grounds).toEqual([{ id: 'novelty', label: '新颖性', disposition: 'analyzed' }])
+})
+
 it('shadow 只记录不生效，planId 与 enforce 相同', () => {
   const shadow = compilePlan(base(), signal('novelty'), coverage, options('shadow'))
   const enforce = compilePlan(base(), signal('novelty'), coverage, options('enforce'))

@@ -12,7 +12,7 @@ import { isRecord } from '@deepseek-ai/dsh-value'
 import { contentDigest } from '../figure/digest.ts'
 import {
   evaluateFilingReviewGates,
-  readFilingRevisionLedger,
+  effectiveFilingRevisionLedger,
   resolveFilingReviewReadiness,
   FILING_REVIEW_GATES,
   type FilingReviewGate,
@@ -117,8 +117,7 @@ function fail(code: FilingReviewReceiptErrorCode, message: string): never {
 export function buildFilingReviewReceipt(input: FilingReviewReceiptBuildInput): FilingReviewReceipt {
   const degradedSteps = [...new Set(input.degradedSteps)]
   const verdicts = evaluateFilingReviewGates(input.state, degradedSteps)
-  const revisionLedger = readFilingRevisionLedger(input.state)
-  return {
+  const receipt: FilingReviewReceipt = {
     version: FILING_REVIEW_RECEIPT_VERSION,
     manifestId: FILING_REVIEW_MANIFEST_ID,
     caseId: input.caseId,
@@ -131,9 +130,10 @@ export function buildFilingReviewReceipt(input: FilingReviewReceiptBuildInput): 
     verdicts,
     failed: verdicts.filter(verdict => verdict.status === 'failed').length,
     unassessed: verdicts.filter(verdict => verdict.status === 'unassessed').length,
-    revisionLedger,
+    revisionLedger: effectiveFilingRevisionLedger(input.state, degradedSteps),
     readiness: resolveFilingReviewReadiness(verdicts),
   }
+  return validateFilingReviewReceipt(receipt)
 }
 
 /**

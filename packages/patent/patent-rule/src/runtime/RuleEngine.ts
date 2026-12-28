@@ -136,9 +136,7 @@ function checkKeywordEntry(
   // exactOptionalPropertyTypes 下不接受显式 undefined，故按需构造一次（循环不变量）。
   const contextOptions = adjacentWords === undefined ? undefined : { adjacentWords }
   let searchFrom = 0
-  let guard = 0
-  while (searchFrom < text.length && guard < 200) {
-    guard += 1
+  while (searchFrom < text.length) {
     let best: { index: number; word: string } | null = null
     for (const word of alternatives) {
       const index = text.indexOf(word, searchFrom)

@@ -205,7 +205,7 @@ describe('runStageOnce', () => {
     expect(seen).toEqual([{ provider, signal }])
   })
 
-  it('a vanished atom between lookup and output-key derivation falls back silently', async () => {
+  it('a vanished atom between lookup and output-key derivation degrades the empty output', async () => {
     const { handlers, atoms } = makeRegistry({
       name: 'extract',
       category: 'extract',
@@ -214,7 +214,7 @@ describe('runStageOnce', () => {
     const stageObj = stage({ atom: 'extract' })
     let reads = 0
     // 前两次读取（line 54 的条件与 lookup 参数）得到 atom；第三次起（line 80 主输出键）
-    // 返回 undefined：mainKey 走 else 分支，输出为空且不降级。
+    // 返回 undefined：mainKey 走 else 分支，输出为空，按空主输出落成显式降级标记。
     Object.defineProperty(stageObj, 'atom', {
       get() {
         reads += 1
@@ -222,8 +222,11 @@ describe('runStageOnce', () => {
       },
       configurable: true,
     })
-    const outcome = await runStageOnce(stageObj, {}, { ...emptyOptions, handlers, atoms })
-    expect(outcome.output).toBe('')
+    const state: Record<string, unknown> = {}
+    const outcome = await runStageOnce(stageObj, state, { ...emptyOptions, handlers, atoms })
+    expect(outcome.output).toBe('[WORKFLOW_DEGRADED] s1: 阶段执行未产生输出')
+    expect(outcome.degraded).toBe(true)
+    expect(state['s1']).toBe('[WORKFLOW_DEGRADED] s1: 阶段执行未产生输出')
   })
 
   it('a non-string raw output is JSON-serialized as the main output', async () => {
@@ -248,9 +251,12 @@ describe('runStageOnce', () => {
     expect(outcome.output).toContain('"legacy"')
   })
 
-  it('no handler and no executor produce an empty output without a degradation reason', async () => {
-    const outcome = await runStageOnce(stage(), {}, emptyOptions)
-    expect(outcome.output).toBe('')
+  it('no handler and no executor produce a degraded marker for the empty output', async () => {
+    const state: Record<string, unknown> = {}
+    const outcome = await runStageOnce(stage(), state, emptyOptions)
+    expect(outcome.output).toBe('[WORKFLOW_DEGRADED] s1: 阶段执行未产生输出')
+    expect(outcome.degraded).toBe(true)
+    expect(state['s1']).toBe('[WORKFLOW_DEGRADED] s1: 阶段执行未产生输出')
     // retries 统一为「已重试次数」：maxRetries 为 2 时耗尽后返回 2，而非 3 次尝试。
     expect(outcome.retries).toBe(2)
     expect(outcome.interrupted).toBeUndefined()

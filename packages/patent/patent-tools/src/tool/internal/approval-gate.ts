@@ -48,27 +48,53 @@ const REVIEW_PREVIEW_CHARS = 140
 /** Deliverables quoted at most, so the question stays one readable approval headline. */
 const REVIEW_PREVIEW_LIMIT = 2
 
+/** Summary of pending deliverables: shown previews, omitted keys, and unusable keys. */
+type ReviewPreviewSummary = {
+  previews: string[]
+  omitted: string[]
+  emptyKeys: string[]
+  invalidCount: number
+}
+
 /**
  * Read the pending deliverables named by the gate stage's `review_keys` param.
  * @param state - the gate's execution state, with the stage params merged in.
- * @returns one single-line preview per key that carries text, at most
- *   {@link REVIEW_PREVIEW_LIMIT}.
+ * @returns previews for the first {@link REVIEW_PREVIEW_LIMIT} keys with text,
+ *   the remaining keys with text, and keys whose values are missing or blank.
  */
-function reviewPreviews(state: PipelineState): string[] {
+function reviewPreviews(state: PipelineState): ReviewPreviewSummary {
   const keys = state['review_keys']
-  if (!Array.isArray(keys)) return []
+  if (!Array.isArray(keys)) return { previews: [], omitted: [], emptyKeys: [], invalidCount: 0 }
   const previews: string[] = []
+  const omitted: string[] = []
+  const emptyKeys: string[] = []
+  const seen = new Set<string>()
+  let invalidCount = 0
   for (const key of keys) {
-    if (previews.length >= REVIEW_PREVIEW_LIMIT) break
-    if (typeof key !== 'string') continue
+    if (typeof key !== 'string') {
+      invalidCount += 1
+      continue
+    }
+    if (seen.has(key)) continue
+    seen.add(key)
     const value = state[key]
-    if (typeof value !== 'string') continue
+    if (typeof value !== 'string') {
+      emptyKeys.push(key)
+      continue
+    }
     const text = value.replace(/\s+/gu, ' ').trim()
-    if (text === '') continue
-    const excerpt = text.slice(0, REVIEW_PREVIEW_CHARS)
-    previews.push(`${key}：${excerpt}${text.length > REVIEW_PREVIEW_CHARS ? '…' : ''}`)
+    if (text === '') {
+      emptyKeys.push(key)
+      continue
+    }
+    if (previews.length < REVIEW_PREVIEW_LIMIT) {
+      const excerpt = text.slice(0, REVIEW_PREVIEW_CHARS)
+      previews.push(`${key}：${excerpt}${text.length > REVIEW_PREVIEW_CHARS ? '…' : ''}`)
+    } else {
+      omitted.push(key)
+    }
   }
-  return previews
+  return { previews, omitted, emptyKeys, invalidCount }
 }
 
 /**
@@ -76,12 +102,16 @@ function reviewPreviews(state: PipelineState): string[] {
  * @param manifestId - the manifest id named in the question.
  * @param reviewContext - the stage's review context sentence.
  * @param state - the gate's execution state.
- * @returns the approval question with bounded deliverable previews.
+ * @returns the approval question with bounded deliverable previews and omission notices.
  */
 function gateReason(manifestId: string, reviewContext: string, state: PipelineState): string {
-  const previews = reviewPreviews(state)
-  const pending = previews.length === 0 ? '' : `待确认产出：${previews.join('；')}。`
-  return `工作流 ${manifestId} 到达人工审批门：${reviewContext}。${pending}是否放行并继续后续阶段？`
+  const { previews, omitted, emptyKeys, invalidCount } = reviewPreviews(state)
+  const notes: string[] = []
+  if (previews.length > 0) notes.push(`待确认产出：${previews.join('；')}。`)
+  if (omitted.length > 0) notes.push(`另有 ${String(omitted.length)} 项未展开：${omitted.join('、')}，请查看运行产出。`)
+  if (emptyKeys.length > 0) notes.push(`无有效文本：${emptyKeys.join('、')}。`)
+  if (invalidCount > 0) notes.push(`review_keys 含 ${String(invalidCount)} 个非字符串项。`)
+  return `工作流 ${manifestId} 到达人工审批门：${reviewContext}。${notes.join('')}是否放行并继续后续阶段？`
 }
 
 /**

@@ -204,7 +204,7 @@ export async function runStageOnce(
   const handler = stage.atom !== undefined ? options.handlers.lookup(stage.atom) : undefined
   let output = ''
   let retries = 0
-  let lastError: unknown
+  let lastError: unknown = new Error('阶段执行未产生输出')
   let revisionSignals: RetrySignal[] = []
   const journal = stage.atom === 'approval-gate' ? undefined : options.operationJournal
   const baseOperationId = journal === undefined ? undefined : options.operationBaseId
@@ -420,8 +420,7 @@ export async function runStageOnce(
         if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
         break
       }
-      // 保留前一次可重试失败的真实原因；空输出本身不是更有价值的诊断。
-      lastError ??= new Error('阶段执行未产生输出')
+      // 保留前一次可重试失败的真实原因；空输出本身不是更有价值的诊断（默认原因已预置）。
       if (attempt < options.maxRetries) {
         const failedReceipt = await finish('failed', { retries: attempt, errorDigest: digestText('阶段执行未产生输出') })
         if (failedReceipt !== undefined) return receiptFailure(failedReceipt)
@@ -466,19 +465,16 @@ export async function runStageOnce(
     }
   }
 
-  if (
-    output.trim().length === 0 &&
-    lastError !== undefined &&
-    !(lastError instanceof Error && lastError.message === '阶段执行未产生输出')
-  ) {
-    // 保留错误信息到输出，便于诊断；仍标记 degraded。
+  if (output.trim().length === 0) {
+    // 空主输出也必须落成显式降级标记并写回 state，后续阶段与质量账本才能读到同一降级事实。
     const detail = errorDetail(lastError)
     output = `[WORKFLOW_DEGRADED] ${stage.id}: ${detail}`
+    state[stage.id] = output
   }
   // 有结构化信号的路径在上面提前返回；这里只剩无信号的终结结果。
   return {
     output,
     retries,
-    ...(output.trim().length === 0 || output.startsWith('[WORKFLOW_DEGRADED]') ? { degraded: true } : {}),
+    ...(output.startsWith('[WORKFLOW_DEGRADED]') ? { degraded: true } : {}),
   }
 }

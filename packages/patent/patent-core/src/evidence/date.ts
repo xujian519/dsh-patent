@@ -23,6 +23,21 @@ const DATE_FORMATS: readonly string[] = [
   'yyyy年M月',
 ]
 
+/**
+ * Build one UTC calendar date without Date.UTC's 0–99 → 1900–1999 year remap,
+ * and reject calendar overflow (for example February 30 rolling into March).
+ */
+function utcCalendarDate(year: number, month: number, day: number): Date | null {
+  if (!Number.isInteger(year) || year < 1 || year > 9999) return null
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null
+  if (!Number.isInteger(day) || day < 1 || day > 31) return null
+  const date = new Date(0)
+  date.setUTCHours(0, 0, 0, 0)
+  date.setUTCFullYear(year, month - 1, day)
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return date
+}
+
 /** 解析指定格式的日期字符串；失败返回 null。 */
 function parseWithFormat(text: string, format: string): Date | null {
   const match = formatToRegex(format).exec(text)
@@ -32,16 +47,7 @@ function parseWithFormat(text: string, format: string): Date | null {
   if (year === undefined || month === undefined) return null
   const y = Number(year)
   const mo = Number(month)
-  if (!Number.isFinite(y) || y < 1 || !Number.isFinite(mo) || mo < 1 || mo > 12) return null
-  if (day !== undefined) {
-    const d = Number(day)
-    if (!Number.isFinite(d) || d < 1 || d > 31) return null
-    const date = new Date(Date.UTC(y, mo - 1, d))
-    // 溢出校验（如 2 月 30 日 → 回绕到 3 月，视为非法）
-    if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null
-    return date
-  }
-  return new Date(Date.UTC(y, mo - 1, 1))
+  return utcCalendarDate(y, mo, day === undefined ? 1 : Number(day))
 }
 
 /** 把格式模板转成正则（仅支持本项目声明的格式）。 */
@@ -103,10 +109,10 @@ export function priorArtReference(basis: PriorArtBasis): PriorArtReference | und
     : { date: filing, basis: 'filing-date' }
 }
 
-/** 非空且可解析的日期字符串；否则 undefined。 */
+/** 非空且精确到日的日期字符串；月级或不可解析返回 undefined。 */
 function usableDate(value: string | undefined): string | undefined {
   if (value === undefined || value.trim() === '') return undefined
-  return parseDateFlexible(value) === null ? undefined : value
+  return isPreciseDate(value) ? value : undefined
 }
 
 const MONTHS: Record<string, number> = {
@@ -136,6 +142,14 @@ const MONTHS: Record<string, number> = {
   december: 12,
 }
 
+const ENGLISH_MONTH_PATTERN = Object.keys(MONTHS)
+  .sort((left, right) => right.length - left.length)
+  .join('|')
+const ENGLISH_DATE_PATTERN = new RegExp(
+  `\\b(?:${ENGLISH_MONTH_PATTERN})\\s+\\d{1,2},\\s+\\d{4}\\b`,
+  'gi',
+)
+
 /**
  * 多格式日期解析；失败返回 null。
  * @param text - 待解析的日期字符串。
@@ -154,13 +168,8 @@ export function parseDateFlexible(text: string): Date | null {
     const monthName = m[1]
     /* v8 ignore next -- the English-date regex always captures group 1 */
     if (monthName !== undefined) {
-      const month = MONTHS[monthName.toLowerCase()] ?? MONTHS[monthName.toLowerCase().slice(0, 3)]
-      const day = Number(m[2])
-      const year = Number(m[3])
-      if (month !== undefined && day >= 1 && day <= 31 && year >= 1) {
-        const date = new Date(Date.UTC(year, month - 1, day))
-        if (date.getUTCMonth() === month - 1 && date.getUTCDate() === day) return date
-      }
+      const month = MONTHS[monthName.toLowerCase()]
+      if (month !== undefined) return utcCalendarDate(Number(m[3]), month, Number(m[2]))
     }
   }
   return null
@@ -173,11 +182,7 @@ export function parseDateFlexible(text: string): Date | null {
  */
 export function isPreciseDate(dateStr: string): boolean {
   const trimmed = dateStr.trim()
-  return (
-    ['yyyy-MM-dd', 'yyyy/MM/dd', 'yyyy.MM.dd', 'yyyyMMdd', 'yyyy年M月d日', 'yyyy年MM月dd日'].some(
-      format => parseWithFormat(trimmed, format) !== null,
-    ) || /^[A-Za-z]{3,9}\s+\d{1,2},\s+\d{4}$/.test(trimmed)
-  )
+  return parseDateFlexible(trimmed) !== null && !isMonthOnlyDate(trimmed)
 }
 
 /**
@@ -205,7 +210,7 @@ export function inferredMonthEnd(date: Date): string {
  * @returns UTC 日历日。
  */
 export function formatIsoDate(date: Date): string {
-  const y = date.getUTCFullYear()
+  const y = `${date.getUTCFullYear()}`.padStart(4, '0')
   const mo = `${date.getUTCMonth() + 1}`.padStart(2, '0')
   const day = `${date.getUTCDate()}`.padStart(2, '0')
   return `${y}-${mo}-${day}`
@@ -411,31 +416,102 @@ export function normalizeDeterminedDate(determined: string): string {
   return inferredMonthEnd(parsed)
 }
 
+type DateCandidate = {
+  readonly text: string
+  readonly start: number
+  readonly end: number
+  readonly time: number
+  readonly kind: number
+}
+
+const PUBLIC_USE_CUES = [
+  '销售', '出售', '售卖', '购买', '公开', '展出', '展览', '展示', '演示', '使用', '实施', '制造', '生产', '发布', '发表',
+  'sold', 'sale', 'sell', 'offered', 'exhibit', 'display', 'demonstrat', 'used', 'manufactur', 'produc', 'publish', 'release', 'post', 'available',
+]
+
+const NON_PUBLIC_USE_CUES = [
+  '检索报告', '报告', '检索', '取证', '公证', '申请', '提交', '出具', '存档', '登记', '备案', '审查',
+  'report', 'retriev', 'notar', 'filing', 'filed', 'application', 'issued', 'submitted', 'recorded', 'receipt', 'archived',
+]
+
+const CLAUSE_SEPARATORS = /[。；;！？!?\n，,]/u
+
+/** Collect every valid date expression with its source span. */
+function collectDateCandidates(text: string): DateCandidate[] {
+  const candidates: DateCandidate[] = []
+  const add = (match: RegExpMatchArray, kind: number): void => {
+    const raw = match[0]
+    const parsed = parseDateFlexible(raw)
+    if (parsed === null || match.index === undefined) return
+    candidates.push({ text: raw, start: match.index, end: match.index + raw.length, time: parsed.getTime(), kind })
+  }
+  for (const match of text.matchAll(/(\d{4})年(\d{1,2})月(\d{1,2})日/g)) add(match, 0)
+  for (const match of text.matchAll(/(\d{4})年(\d{1,2})月/g)) add(match, 1)
+  for (const match of text.matchAll(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?<!\d)\d{8}(?!\d)/g)) add(match, 2)
+  for (const match of text.matchAll(ENGLISH_DATE_PATTERN)) add(match, 3)
+  const kept: DateCandidate[] = []
+  for (const candidate of candidates.sort((left, right) => left.start - right.start || right.end - left.end)) {
+    if (kept.some(existing => candidate.start < existing.end && candidate.end > existing.start)) continue
+    kept.push(candidate)
+  }
+  return kept
+}
+
+/** Classify a date by the nearest public-use or administrative cue in its clause. */
+function dateCueKind(text: string, candidate: DateCandidate): 'public' | 'other' | undefined {
+  const lower = text.toLowerCase()
+  let clauseStart = 0
+  for (let index = candidate.start - 1; index >= 0; index -= 1) {
+    if (CLAUSE_SEPARATORS.test(lower.charAt(index))) {
+      clauseStart = index + 1
+      break
+    }
+  }
+  let clauseEnd = text.length
+  for (let index = candidate.end; index < text.length; index += 1) {
+    if (CLAUSE_SEPARATORS.test(lower.charAt(index))) {
+      clauseEnd = index
+      break
+    }
+  }
+  const relativeStart = candidate.start - clauseStart
+  const relativeEnd = candidate.end - clauseStart
+  let best: { distance: number; kind: 'public' | 'other' } | undefined
+  for (const [kind, cues] of [['public', PUBLIC_USE_CUES], ['other', NON_PUBLIC_USE_CUES]] as const) {
+    for (const rawCue of cues) {
+      const cue = rawCue.toLowerCase()
+      let from = 0
+      for (;;) {
+        const index = lower.indexOf(cue, clauseStart + from)
+        if (index < 0 || index >= clauseEnd) break
+        const cueEnd = index + cue.length
+        const distance = cueEnd <= candidate.start
+          ? relativeStart - (cueEnd - clauseStart)
+          : index - clauseStart - relativeEnd
+        if (best === undefined || distance < best.distance) best = { distance, kind }
+        from = index - clauseStart + cue.length
+      }
+    }
+  }
+  return best?.kind
+}
+
 /**
- * 从描述文本中提取日期（策略：完整中文日期 > 月级中文日期 > YYYY-MM-DD 模式）。
- * 返回最精确的日期表达；未找到返回空串。
+ * 从描述文本中提取日期；优先选择与公开使用/销售/展出等行为绑定的日期，
+ * 报告、检索、申请、公证等行政角色日期只在没有行为日期时回退。
+ * 返回原文中的日期表达；未找到返回空串。
  * @param text - 待提取日期的描述文本。
- * @returns 提取到的最精确日期表达，未找到返回空串。
+ * @returns 提取到的日期表达，未找到返回空串。
  */
 export function extractDateFromText(text: string): string {
   if (text === '') return ''
-  // 完整中文日期：XXXX年XX月XX日（rune 安全：用 Unicode 正则）
-  const full = text.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)
-  if (full) {
-    const candidate = full[0]
-    if (parseDateFlexible(candidate) !== null) return candidate
+  const candidates = collectDateCandidates(text)
+  if (candidates.length === 0) return ''
+  const publicUses = candidates.filter(candidate => dateCueKind(text, candidate) === 'public')
+  if (publicUses.length > 0) {
+    publicUses.sort((left, right) => left.time - right.time)
+    return (publicUses[0] as DateCandidate).text
   }
-  // 月级中文日期：XXXX年XX月
-  const monthOnly = text.match(/(\d{4})年(\d{1,2})月/)
-  if (monthOnly) {
-    const candidate = monthOnly[0]
-    if (parseDateFlexible(candidate) !== null) return candidate
-  }
-  // ASCII 日期：YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD / YYYYMMDD。
-  // 8 位分支要求两侧非数字：中国申请号是 12 位（202310123456），没有边界时
-  // 会截出前 8 位（20231012）并当作 yyyyMMdd 接受。
-  for (const m of text.matchAll(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?<!\d)\d{8}(?!\d)/g)) {
-    if (parseDateFlexible(m[0]) !== null) return m[0]
-  }
-  return ''
+  candidates.sort((left, right) => left.kind - right.kind || left.start - right.start)
+  return (candidates[0] as DateCandidate).text
 }

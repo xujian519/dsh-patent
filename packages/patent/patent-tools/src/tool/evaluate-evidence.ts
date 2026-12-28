@@ -15,10 +15,13 @@ import type { InferValue, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { toJsonArray, toJsonValue } from './internal/json-value.ts'
 import {
   createSpan,
+  isMonthOnlyDate,
+  parseDateFlexible,
 } from '@deepseek-ai/dsh-patent-core'
 import { loadEvidenceRulesEngine } from '@deepseek-ai/dsh-patent-core-host'
 import type { EvidenceDirection, EvidenceType } from '@deepseek-ai/dsh-patent-core'
 import { EvidenceEngine } from '@deepseek-ai/dsh-patent-core'
+import { PatentToolError } from '../error.ts'
 
 /** Input for the evaluate_evidence tool (triple-attribute evidence judgment). */
 export type EvaluateEvidenceInput = {
@@ -171,6 +174,20 @@ export type EvaluateEvidenceDeps = {
   ruleDirs?: readonly string[]
 }
 
+/** Validate an explicit filing/priority date; month-only values cannot establish a cutoff day. */
+function validateBasisDate(value: string | undefined, label: string): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (trimmed === '' || parseDateFlexible(trimmed) === null || isMonthOnlyDate(trimmed)) {
+    throw new PatentToolError(
+      'invalid_tool_input',
+      `${label} 必须是精确到日的有效日期（如 yyyy-MM-dd 或 yyyy年M月d日）`,
+      { tool: 'evaluate_evidence' },
+    )
+  }
+  return value
+}
+
 const DESCRIPTION = '对专利证据做确定性三性判定（相关性/合法性/真实性）与类型特定检查（电子证据/互联网公开/使用公开四要件/域外证据/公知常识），输出综合评分、举证责任分配与实际适用的证据规则。在 OA 答复、无效宣告论证引用证据前调用，可提前发现证据缺陷。'
 
 /** Render the canonical evidence judgment into model-facing prose. */
@@ -277,9 +294,11 @@ export function createEvaluateEvidenceTool(deps: EvaluateEvidenceDeps = {}): Too
         ...(args.custodyChainTraceable !== undefined ? { custodyChainTraceable: args.custodyChainTraceable } : {}),
         ...(args.integrityVerified !== undefined ? { integrityVerified: args.integrityVerified } : {}),
       }
+      const filingDate = validateBasisDate(args.filingDate, 'filingDate')
+      const priorityDate = validateBasisDate(args.priorityDate, 'priorityDate')
       const basis = {
-        ...(args.filingDate !== undefined ? { filingDate: args.filingDate } : {}),
-        ...(args.priorityDate !== undefined ? { priorityDate: args.priorityDate } : {}),
+        ...(filingDate !== undefined ? { filingDate } : {}),
+        ...(priorityDate !== undefined ? { priorityDate } : {}),
       }
       const judgment = engine.judge(span, basis, args.evidenceType, external)
       const burden = args.caseType !== undefined ? engine.assessBurdenOfProof(args.caseType) : undefined

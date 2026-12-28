@@ -190,7 +190,7 @@ function containsAffirmedPattern(snippet: string, patterns: readonly RegExp[]): 
   for (const clause of clausesOf(snippet)) {
     for (const pattern of patterns) {
       for (const match of clause.matchAll(pattern)) {
-        if (!isNegatedAt(clause, match.index as number, match[0].length)) return true
+        if (!isNegatedAt(clause, match.index, match[0].length)) return true
       }
     }
   }
@@ -255,7 +255,7 @@ function confidentialityState(span: EvidenceSpan): 'none' | 'active' | 'terminat
     }
     if (!terminationFound) {
       for (const match of clause.matchAll(ENGLISH_TERMINATION_PATTERN)) {
-        const before = clause.slice(0, match.index as number)
+        const before = clause.slice(0, match.index)
         const negated = /\b(?:not|never|hasn't|hadn't|wasn't|isn't)\b(?:\s+yet)?\s*$/u.test(before)
         if (!negated) {
           if (/(?:部分|partial|partially)/u.test(clause)) return 'active'

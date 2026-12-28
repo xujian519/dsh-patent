@@ -38,7 +38,6 @@
     "packages/patent/patent-case-tools/src/types.ts|packages/patent/patent-case/src/types.ts",
     "packages/patent/patent-case/src/bootstrap-selection.ts|packages/patent/patent-case/src/local-operations.ts",
     "packages/patent/patent-case/src/case-activation.ts|packages/patent/patent-case/src/case-exchange.ts",
-    "packages/patent/patent-case/src/case-backup.ts|packages/patent/patent-case/src/materialization.ts",
     "packages/patent/patent-case/src/case-lock.ts|packages/patent/patent-case/src/case-lock.ts",
     "packages/patent/patent-case/src/case-maintenance.ts|packages/patent/patent-case/src/local-case-store.ts",
     "packages/patent/patent-case/src/case-query.ts|packages/patent/patent-case/src/case-query.ts",

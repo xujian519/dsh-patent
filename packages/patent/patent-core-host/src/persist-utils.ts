@@ -4,6 +4,7 @@
  * - assertSafeId：文件路径安全字符校验（防 `..` / 路径分隔符 / 隐藏文件写入）
  * - atomicWriteJson：原子写（先写同目录临时文件再 rename，避免中断/并发产生半写 JSON）
  * - StoredRecordError / parseStoredJsonRecord：磁盘记录的结构错误与顶层对象解析
+ * - readOptionalTextFile：只把 ENOENT 映射为缺失，其余读取失败向上抛出
  * - JsonFileStore：每 id 一个 JSON 文件（`<dir>/<id>.json`）的通用单文件存储——
  *   save/load/list 三接口 + ENOENT 映射，parse 回调注入反序列化/校验
  */
@@ -88,6 +89,20 @@ export async function atomicWriteJson(file: string, content: string): Promise<vo
 }
 
 /**
+ * Read a UTF-8 text file, returning undefined only when it does not exist.
+ * @param file - File path to read.
+ * @returns File contents, or undefined for ENOENT.
+ */
+export async function readOptionalTextFile(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch (error) {
+    if (isMissingFile(error)) return undefined
+    throw error
+  }
+}
+
+/**
  * 写入只读文本对象；同路径已有内容时交给调用方核对，不覆盖旧版本。
  * @param path - 目标文件路径。
  * @param text - 待写入正文。
@@ -100,12 +115,7 @@ export async function writeImmutableText(
   onExisting: (existing: string) => void,
 ): Promise<boolean> {
   await mkdir(dirname(path), { recursive: true })
-  let existing: string | undefined
-  try {
-    existing = await readFile(path, 'utf8')
-  } catch (error) {
-    if (!isMissingFile(error)) throw error
-  }
+  const existing = await readOptionalTextFile(path)
   if (existing !== undefined) {
     onExisting(existing)
     await chmod(path, 0o444)

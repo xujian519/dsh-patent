@@ -8,6 +8,7 @@
 import { basename, join } from 'node:path'
 import {
   GRAPH_CHECKPOINT_SCHEMA_VERSION,
+  sortGraphCheckpointsForResume,
   isFiniteNumber,
   isJsonRecord,
   isNonEmptyStringArray,
@@ -38,7 +39,7 @@ function parseGraphCheckpoint(raw: string, file: string, legacy: boolean): Graph
   }
   const allowed = legacy
     ? ['id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt']
-    : ['schemaVersion', 'id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt']
+    : ['schemaVersion', 'id', 'graphId', 'stepIndex', 'state', 'activeNodes', 'createdAt', 'runInstanceId', 'runCreatedAt']
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) throw invalid(`unknown field ${JSON.stringify(key)}`)
   }
@@ -57,9 +58,27 @@ function parseGraphCheckpoint(raw: string, file: string, legacy: boolean): Graph
   if (!isNonEmptyStringArray(activeNodes)) throw invalid('activeNodes must be an array of non-empty strings')
   const createdAt = record['createdAt']
   if (!isFiniteNumber(createdAt)) throw invalid('createdAt must be a finite number')
+  const runInstanceId = record['runInstanceId']
+  if (runInstanceId !== undefined && (typeof runInstanceId !== 'string' || runInstanceId.length === 0)) {
+    throw invalid('runInstanceId must be a non-empty string')
+  }
+  const runCreatedAt = record['runCreatedAt']
+  if (runCreatedAt !== undefined && !isFiniteNumber(runCreatedAt)) {
+    throw invalid('runCreatedAt must be a finite number')
+  }
   const fileId = basename(file, '.json')
   if (id !== fileId) throw invalid(`id ${JSON.stringify(id)} does not match file name ${JSON.stringify(fileId)}`)
-  return { schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id, graphId, stepIndex, state, activeNodes, createdAt }
+  return {
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
+    id,
+    graphId,
+    stepIndex,
+    state,
+    activeNodes,
+    createdAt,
+    ...(runInstanceId === undefined ? {} : { runInstanceId }),
+    ...(runCreatedAt === undefined ? {} : { runCreatedAt }),
+  }
 }
 
 /**
@@ -103,11 +122,11 @@ export class JsonFileCheckpointStore implements CheckpointStore {
       ...await this.current.listIds(),
       ...await this.legacy.listIds(),
     ])]
-    const matches: Array<{ id: string; stepIndex: number; createdAt: number }> = []
+    const matches: GraphCheckpoint[] = []
     for (const id of ids) {
       const cp = await this.load(id)
-      if (cp?.graphId === graphId) matches.push({ id, stepIndex: cp.stepIndex, createdAt: cp.createdAt })
+      if (cp?.graphId === graphId) matches.push(cp)
     }
-    return matches.sort((a, b) => a.stepIndex - b.stepIndex || a.createdAt - b.createdAt).map(m => m.id)
+    return sortGraphCheckpointsForResume(matches).map(cp => cp.id)
   }
 }

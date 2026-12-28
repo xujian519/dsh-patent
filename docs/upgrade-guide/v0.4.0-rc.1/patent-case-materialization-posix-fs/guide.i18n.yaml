@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-rc.1/patent-case-materialization-posix-fs/guide.md
+/:
+  en: 84f9956479b19471
+  zh: 5341e4f018052a03
+/patent-case-materialization-requires-posix-directory-descriptors:
+  en: e839800912da2a05
+  zh: 56e5030f2de580ae
+/patent-case-materialization-requires-posix-directory-descriptors/change:
+  en: d4602271536f9e22
+  zh: 05e6c68280ec39e9
+/patent-case-materialization-requires-posix-directory-descriptors/migration:
+  en: 59efe440feacfc5f
+  zh: 75b166b721695e59

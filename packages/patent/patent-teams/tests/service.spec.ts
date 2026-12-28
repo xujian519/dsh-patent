@@ -2129,6 +2129,28 @@ describe('W4-3b review findings', () => {
     expect(after[0]?.readAt).toBeGreaterThan(0)
   })
 
+  it('enforces task output bounds before the quality gate mutates or saves state', async () => {
+    const h = await makeService({ qualityGate: true, maxTaskOutputChars: 8 })
+    const captain = fakeAgent('captain-1', h.workspace)
+    await createTeam(h, captain)
+    await addMember(h, captain, 'alice')
+    await h.ctx.patentTeams.createTask(captain, { subject: 'search', assignee: 'alice', worker: 'patent-search-commander' })
+    const claimed = await h.ctx.patentTeams.claimTask(captain, { task_id: 't1', assignee: 'alice' })
+    const alice = fakeAgent('member-1', h.workspace)
+    await h.ctx.patentTeams.updateTask(alice, { task_id: 't1', status: 'in_progress', attempt_id: claimed.attempt_id! })
+    await expect(h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1',
+      status: 'completed',
+      output: '123456789',
+      attempt_id: claimed.attempt_id!,
+    })).rejects.toMatchObject({ code: 'OUTPUT_TOO_LARGE' })
+    const stored = await readTeam(join(h.workspace, h.stateDir), 'alpha')
+    expect(stored?.tasks[0]?.status).toBe('in_progress')
+    expect(stored?.tasks[0]?.output).toBeUndefined()
+    expect(stored?.tasks[0]?.gateRejections).toBeUndefined()
+    expect(stored?.tasks[0]?.gateFeedback).toBeUndefined()
+  })
+
   it('enforces task output bounds before writing state', async () => {
     const h = await makeService({ maxTaskOutputChars: 8 })
     const captain = fakeAgent('captain-1', h.workspace)
@@ -2146,6 +2168,13 @@ describe('W4-3b review findings', () => {
     const stored = await readTeam(join(h.workspace, h.stateDir), 'alpha')
     expect(stored?.tasks[0]?.output).toBeUndefined()
     expect(stored?.tasks[0]?.status).toBe('claimed')
+    const boundary = await h.ctx.patentTeams.updateTask(alice, {
+      task_id: 't1',
+      status: 'completed',
+      output: '12345678',
+      attempt_id: claimed.attempt_id!,
+    })
+    expect(boundary.status).toBe('completed')
   })
 
   it('truncates task output in the status payload consistently with renders', async () => {

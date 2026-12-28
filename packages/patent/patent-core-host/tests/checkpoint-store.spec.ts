@@ -83,6 +83,9 @@ describe('JsonFileCheckpointStore：磁盘记录结构校验', () => {
         ['activeNodes 含非字符串', 'activeNodes', { activeNodes: ['b', 2] }],
         ['createdAt 非数字', 'createdAt', { createdAt: 'now' }],
         ['createdAt 为 null', 'createdAt', { createdAt: null }],
+        ['runInstanceId 为空串', 'runInstanceId', { runInstanceId: '' }],
+        ['runInstanceId 非字符串', 'runInstanceId', { runInstanceId: 7 }],
+        ['runCreatedAt 非数字', 'runCreatedAt', { runCreatedAt: 'now' }],
       ]
       for (const [index, [label, field, patch]] of cases.entries()) {
         const id = `bad-${index}`
@@ -204,6 +207,29 @@ describe('JsonFileCheckpointStore：磁盘记录结构校验', () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+})
+
+it('JsonFileCheckpointStore: loadLatest selects newest run and keeps same-run step order on rollback', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sati-cp-runs-'))
+  try {
+    const store = new JsonFileCheckpointStore(dir)
+    await store.save({
+      schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'old-5', graphId: 'g', stepIndex: 5,
+      state: { run: 'old' }, activeNodes: ['a'], createdAt: 100, runInstanceId: 'run-old', runCreatedAt: 100,
+    })
+    await store.save({
+      schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'new-2', graphId: 'g', stepIndex: 2,
+      state: { run: 'new' }, activeNodes: ['a'], createdAt: 50, runInstanceId: 'run-new', runCreatedAt: 200,
+    })
+    await store.save({
+      schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'new-1', graphId: 'g', stepIndex: 1,
+      state: { run: 'new' }, activeNodes: ['a'], createdAt: 900, runInstanceId: 'run-new', runCreatedAt: 200,
+    })
+    expect(await store.list('g')).toEqual(['old-5', 'new-1', 'new-2'])
+    expect((await store.loadLatest('g'))?.id).toBe('new-2')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 it('JsonFileCheckpointStore：多检查点排序与空存储 loadLatest', async () => {

@@ -20,6 +20,14 @@ import { isFiniteNumber } from './value.ts'
 /** Default live-delivery lease before a claimed mailbox message becomes retryable. */
 export const DEFAULT_MAILBOX_DELIVERY_LEASE_MS = 60_000
 
+/** One delivery claim: the message ids leased and the token proving ownership. */
+export type MailboxDeliveryClaim = {
+  /** Message ids that this claim actually leased. */
+  readonly messageIds: readonly string[]
+  /** Unrepeatable token required to settle or release this claim. */
+  readonly token: string
+}
+
 /**
  * Build a message record, stamping its id and time.
  * @param from - sending agent key.
@@ -239,7 +247,8 @@ export async function withMailboxLease(
  * @param teamId - the team id.
  * @param agentKey - `captain` or a member name.
  * @param messageIds - the message ids to lease.
- * @returns the ids actually claimed; an already-read message is skipped because
+ * @param leaseMs - how long an unexpired lease blocks another claim.
+ * @returns the claimed ids and ownership token; an already-read message is skipped because
  * the scheduler's snapshot may predate an acknowledgement from the status path.
  */
 export async function claimMailboxDelivery(
@@ -247,25 +256,34 @@ export async function claimMailboxDelivery(
   teamId: string,
   agentKey: string,
   messageIds: readonly string[],
-): Promise<readonly string[]> {
+  leaseMs = DEFAULT_MAILBOX_DELIVERY_LEASE_MS,
+): Promise<MailboxDeliveryClaim> {
   const now = Date.now()
+  const token = randomUUID()
   const claimed: string[] = []
   await mutateMailbox(stateRoot, teamId, agentKey, messageIds, (message) => {
     if (message.readAt !== undefined) return message
+    if (message.deliveryClaimedAt !== undefined && now - message.deliveryClaimedAt < leaseMs) return message
     claimed.push(message.id)
     return {
       ...message,
       deliveryClaimedAt: now,
+      deliveryClaimToken: token,
     }
   })
-  return claimed
+  return { messageIds: claimed, token }
+}
+
+/** Remove both fields of a delivery lease. */
+function withoutDeliveryLease(message: TeamMessage): TeamMessage {
+  const { deliveryClaimedAt: _claimedAt, deliveryClaimToken: _claimedToken, ...rest } = message
+  return rest
 }
 
 /** Clear a delivery lease while stamping the first delivery time. */
 function markDelivered(message: TeamMessage, now: number): TeamMessage {
-  const { deliveryClaimedAt: _claimed, ...rest } = message
   return {
-    ...rest,
+    ...withoutDeliveryLease(message),
     deliveredAt: message.deliveredAt ?? now,
   }
 }
@@ -283,6 +301,7 @@ function markDelivered(message: TeamMessage, now: number): TeamMessage {
  * @param teamId - the team id.
  * @param agentKey - `captain` or a member name.
  * @param messageIds - the message ids this attempt covered.
+ * @param token - ownership token returned by the matching claim.
  * @param accepted - whether the recipient accepted the messages.
  */
 export async function settleMailboxDelivery(
@@ -290,11 +309,14 @@ export async function settleMailboxDelivery(
   teamId: string,
   agentKey: string,
   messageIds: readonly string[],
+  token: string,
   accepted: boolean,
 ): Promise<void> {
   await withMailboxLease(stateRoot, teamId, agentKey, key => (accepted
-    ? mutateMailbox(stateRoot, teamId, key, messageIds, message => markDelivered(message, Date.now()))
-    : releaseMailboxDelivery(stateRoot, teamId, key, messageIds)))
+    ? mutateMailbox(stateRoot, teamId, key, messageIds, message => (
+      message.deliveryClaimToken === token ? markDelivered(message, Date.now()) : message
+    ))
+    : releaseMailboxDelivery(stateRoot, teamId, key, messageIds, token)))
 }
 
 /**
@@ -303,17 +325,18 @@ export async function settleMailboxDelivery(
  * @param teamId - the team id.
  * @param agentKey - `captain` or a member name.
  * @param messageIds - the message ids whose lease to release.
+ * @param token - ownership token returned by the matching claim.
  */
 export async function releaseMailboxDelivery(
   stateRoot: string,
   teamId: string,
   agentKey: string,
   messageIds: readonly string[],
+  token: string,
 ): Promise<void> {
-  await mutateMailbox(stateRoot, teamId, agentKey, messageIds, (message) => {
-    const { deliveryClaimedAt: _claimed, ...released } = message
-    return released
-  })
+  await mutateMailbox(stateRoot, teamId, agentKey, messageIds, message => (
+    message.deliveryClaimToken === token ? withoutDeliveryLease(message) : message
+  ))
 }
 
 /**
@@ -346,6 +369,7 @@ function isTeamMessage(value: unknown): value is TeamMessage {
     && typeof value['content'] === 'string'
     && isFiniteNumber(value['ts'])
     && (value['deliveryClaimedAt'] === undefined || isFiniteNumber(value['deliveryClaimedAt']))
+    && (value['deliveryClaimToken'] === undefined || typeof value['deliveryClaimToken'] === 'string')
     && (value['deliveredAt'] === undefined || isFiniteNumber(value['deliveredAt']))
     && (value['readAt'] === undefined || isFiniteNumber(value['readAt']))
 }

@@ -8,6 +8,7 @@
  * 假定节点幂等（同输入同输出），审批门场景下 LLM 节点在门之前，重放影响有限。
  */
 
+import { randomUUID } from 'node:crypto'
 import { APPROVAL_GRANTED_NODES_KEY } from '../atoms/index.ts'
 import {
   GRAPH_CHECKPOINT_SCHEMA_VERSION,
@@ -19,6 +20,48 @@ import {
   type RunOptions,
 } from './types.ts'
 import { cloneState } from './state.ts'
+
+/** 同一运行的检查点内排序：超步优先，时间与 id 仅作稳定兜底。 */
+function compareWithinRun(left: GraphCheckpoint, right: GraphCheckpoint): number {
+  return left.stepIndex - right.stepIndex
+    || left.createdAt - right.createdAt
+    || left.id.localeCompare(right.id)
+}
+
+/** 一次运行的创建顺序键：优先运行创建时间，旧记录退回首检查点时间。 */
+function runCreationKey(checkpoints: readonly GraphCheckpoint[]): number {
+  const first = [...checkpoints].sort(compareWithinRun)[0] as GraphCheckpoint
+  return first.runCreatedAt ?? first.createdAt
+}
+
+/**
+ * 将检查点按“最旧运行在前、同运行内超步递增”排序。
+ * @param checkpoints - 同一 graphId 的检查点集合。
+ * @returns 面向 list/loadLatest 的稳定顺序。
+ */
+export function sortGraphCheckpointsForResume(checkpoints: readonly GraphCheckpoint[]): GraphCheckpoint[] {
+  const runs = new Map<string, GraphCheckpoint[]>()
+  for (const checkpoint of checkpoints) {
+    const key = checkpoint.runInstanceId ?? ''
+    const bucket = runs.get(key)
+    if (bucket === undefined) runs.set(key, [checkpoint])
+    else bucket.push(checkpoint)
+  }
+  const orderedRuns = [...runs.entries()].map(([key, entries]) => ({
+    key,
+    createdAt: runCreationKey(entries),
+    entries: [...entries].sort(compareWithinRun),
+  }))
+  orderedRuns.sort((left, right) => left.createdAt - right.createdAt || left.key.localeCompare(right.key))
+  return orderedRuns.flatMap(run => run.entries)
+}
+
+/** 单调运行创建时间：同毫秒或时钟回拨时也保持新运行更晚。 */
+let lastRunCreatedAt = 0
+function nextRunCreatedAt(): number {
+  lastRunCreatedAt = Math.max(Date.now(), lastRunCreatedAt + 1)
+  return lastRunCreatedAt
+}
 
 /** 内存检查点存储（默认；单进程内可用）。 */
 export class InMemoryCheckpointStore implements CheckpointStore {
@@ -42,18 +85,14 @@ export class InMemoryCheckpointStore implements CheckpointStore {
 
   // oxlint-disable-next-line typescript/require-await -- CheckpointStore contract requires Promise methods
   async loadLatest(graphId: string): Promise<GraphCheckpoint | undefined> {
-    const candidates = [...this.checkpoints.values()]
-      .filter(cp => cp.graphId === graphId)
-      .sort((a, b) => a.stepIndex - b.stepIndex || a.createdAt - b.createdAt)
+    const candidates = sortGraphCheckpointsForResume([...this.checkpoints.values()].filter(cp => cp.graphId === graphId))
     const cp = candidates.at(-1)
     return cp === undefined ? undefined : this.cloneCheckpoint(cp)
   }
 
   // oxlint-disable-next-line typescript/require-await -- CheckpointStore contract requires Promise methods
   async list(graphId: string): Promise<string[]> {
-    return [...this.checkpoints.values()]
-      .filter(cp => cp.graphId === graphId)
-      .sort((a, b) => a.stepIndex - b.stepIndex || a.createdAt - b.createdAt)
+    return sortGraphCheckpointsForResume([...this.checkpoints.values()].filter(cp => cp.graphId === graphId))
       .map(cp => cp.id)
   }
 }
@@ -125,6 +164,10 @@ export async function runGraphWithCheckpoints(
   // 已存在时切换到本次运行专属前缀；旧记录保持可寻址，旧 id 恢复不会读到本次状态。
   let idPrefix = opts.graphId
   const runTag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  const runInstanceId = opts.resumeFrom?.runInstanceId
+    ?? (opts.resumeFrom === undefined ? `run-${randomUUID()}` : `legacy-${opts.resumeFrom.id}`)
+  const runCreatedAt = opts.resumeFrom?.runCreatedAt
+    ?? (opts.resumeFrom === undefined ? nextRunCreatedAt() : opts.resumeFrom.createdAt)
 
   const checkpointingOpts: RunOptions = {
     ...(opts.provider !== undefined ? { provider: opts.provider } : {}),
@@ -145,6 +188,8 @@ export async function runGraphWithCheckpoints(
         state: cloneState(state),
         activeNodes: [...activeNodes],
         createdAt: Date.now(),
+        runInstanceId,
+        runCreatedAt,
       }
       await opts.store.save(checkpoint)
       lastCheckpointId = checkpoint.id

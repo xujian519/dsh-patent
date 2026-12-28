@@ -66,10 +66,25 @@ it('engine：maxSteps 耗尽触发护栏（completed=false）', async () => {
   expect(r.steps).toBe(3)
 })
 
-it('engine：resume 时 active 引用缺失节点 → 节点级降级而非崩溃', async () => {
+it('engine：resume 时 active 引用缺失节点直接拒绝，不把未执行报成完成', async () => {
   const g = new GraphBuilder().addNode('a', async () => ({ x: 1 })).addEdge('a', '__end__').compile('a')
   const cp: GraphCheckpoint = { schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'c', graphId: 'g', stepIndex: 0, state: {}, activeNodes: ['ghost'], createdAt: 1 }
-  const r = await g.resume(cp)
-  expect(r.completed).toBe(true)
-  expect(String((r.state.ghost__degradation as { message?: unknown })?.message)).toMatch(/未注册/)
+  await expect(g.resume(cp)).rejects.toThrow(/ghost/)
+  await expect(g.resume(cp, { failFast: false })).rejects.toThrow(GraphEngineError)
+})
+
+it('engine：resume 拒绝重复 activeNodes，避免同一节点并发重复执行', async () => {
+  let calls = 0
+  const g = new GraphBuilder().addNode('a', async () => { calls += 1; return { v: calls } }).addEdge('a', '__end__').compile('a')
+  const cp: GraphCheckpoint = { schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id: 'c', graphId: 'g', stepIndex: 0, state: {}, activeNodes: ['a', 'a'], createdAt: 1 }
+  await expect(g.resume(cp)).rejects.toThrow(/重复/)
+  expect(calls).toBe(0)
+})
+
+it('engine：动态条件边指向未知节点时直接拒绝，即使同时给出结束哨兵', async () => {
+  const g = new GraphBuilder()
+    .addNode('a', async () => ({ x: 1 }))
+    .setConditionalEdge('a', () => ['ghost', '__end__'])
+    .compile('a')
+  await expect(g.run({})).rejects.toThrow(/ghost/)
 })

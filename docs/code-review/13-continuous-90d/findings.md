@@ -306,6 +306,8 @@
 - 是否可自动化：是。
 - 状态：confirmed。
 
+- 修复：已由 PR #1305 实施并合并；受管 `law_verify` 登记显式区分 `passed`、`failed` 与 `not_assessed`，零引用、非空 `unrecognized`、缺失字段与非 valid 判定均不能满足交付门禁；零引用草案经完整受管成文输入门禁被阻断的端到端回归见 `packages/patent/patent-tools/tests/managed-delivery-gate.spec.ts`。
+
 ## F-PAT-162 本机恢复草稿的 editSequence 比较与替换没有跨进程串行化
 
 - 位置：`packages/patent/patent-writing/src/recovery-drafts.ts` 的 `writeRecoveryDraft`，以及 `src/service.ts` 的 `enqueueStaging` 调用范围。

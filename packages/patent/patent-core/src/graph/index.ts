@@ -24,6 +24,7 @@ export {
   InMemoryCheckpointStore,
   runGraphWithCheckpoints,
   grantApproval,
+  sortGraphCheckpointsForResume,
   type CheckpointedRunOptions,
   type CheckpointedRunResult,
 } from './checkpoint.ts'

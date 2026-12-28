@@ -373,6 +373,12 @@ describe('readable-file materialization', () => {
       await expect(patentCase.materializeCaseRevision(secondOp.context, workspace, {
         resourceId, revisionId: second.revisionId, relativePath: 'outside-link/x.md',
       })).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+      await writeFile(join(outside, 'outside.md'), 'outside')
+      await symlink(join(outside, 'outside.md'), join(workspace, 'leaf.md'))
+      await expect(patentCase.materializeCaseRevision(secondOp.context, workspace, {
+        resourceId, revisionId: second.revisionId, relativePath: 'leaf.md',
+      })).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' })
+      expect(await readFile(join(outside, 'outside.md'), 'utf8')).toBe('outside')
     }
   })
 

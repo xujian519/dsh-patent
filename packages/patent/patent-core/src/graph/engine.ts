@@ -193,6 +193,18 @@ function throwIfAborted(signal: AbortSignal | undefined, pending: readonly strin
   throw new StageCancelledError(pending.length > 0 ? pending.join(',') : 'graph')
 }
 
+/** Validate an active set before a superstep: registered nodes only, no duplicates. */
+function assertActiveNodes(def: CompiledGraphDef, active: readonly string[]): void {
+  if (new Set(active).size !== active.length) {
+    throw new GraphEngineError(`activeNodes 不能包含重复节点：${active.join(', ')}`)
+  }
+  for (const name of active) {
+    if (!def.nodes.has(name)) {
+      throw new GraphEngineError(`节点 "${name}" 未注册（图定义不一致）`)
+    }
+  }
+}
+
 /** SuperStep 主循环（resumeFrom 提供时从指定超步继续）。 */
 async function runSuperSteps(
   def: CompiledGraphDef,
@@ -213,14 +225,12 @@ async function runSuperSteps(
       completed = true
       break
     }
+    assertActiveNodes(def, active)
     await opts.onSuperStepStart?.(step, active, state)
 
     const outcomes = await Promise.all(
       active.map(async (name) => {
-        const node = def.nodes.get(name)
-        if (node === undefined) {
-          return { name, error: new GraphEngineError(`节点 "${name}" 未注册（图定义不一致）`) }
-        }
+        const node = def.nodes.get(name) as GraphNode
         const policy = def.nodePolicies.get(name)
         try {
           const outcome = await runNodeWithPolicy(node, policy, {
@@ -293,7 +303,12 @@ async function runSuperSteps(
         if (!Array.isArray(route)) route.apply?.(state)
         for (const target of targets) {
           if (target === GRAPH_END) sawEnd = true
-          else next.add(target)
+          else {
+            if (!def.nodes.has(target)) {
+              throw new GraphEngineError(`节点 "${target}" 未注册（图定义不一致）`)
+            }
+            next.add(target)
+          }
         }
       }
     }

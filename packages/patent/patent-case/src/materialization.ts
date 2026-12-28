@@ -1,16 +1,16 @@
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import type { CaseRevisionContent } from './case-query.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
+import { publishWorkspaceFile, readWorkspaceFile } from './secure-workspace-fs.ts'
 import { brandedId, digestSchema } from './schema-helpers.ts'
 import type { CasePackageSnapshot } from './local-case-store.ts'
 import {
   materializationBindingKey as bindingKey,
-  observeFileIdentity,
   reconcileMaterializationBindings,
 } from './materialization-coordination.ts'
 import { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
@@ -283,33 +283,6 @@ function normalizeRelativePath(value: string): NormalizedMaterializationPath {
   return { relativePath: segments.join('/'), segments }
 }
 
-function isWithin(root: string, candidate: string): boolean {
-  const value = relative(root, candidate)
-  return value === '' || (value !== '..' && !value.startsWith(`..${sep}`) && !isAbsolute(value))
-}
-
-function targetPath(workspaceRoot: string, normalized: NormalizedMaterializationPath): string {
-  const root = resolveWorkspaceRoot(workspaceRoot)
-  return resolve(root, ...normalized.segments)
-}
-
-async function assertRealTargetWithinWorkspace(workspaceRoot: string, target: string): Promise<void> {
-  const root = resolveWorkspaceRoot(workspaceRoot)
-  const realRoot = await realpath(root)
-  let probe = target
-  while (true) {
-    try {
-      const existing = await realpath(probe)
-      if (isWithin(realRoot, existing)) return
-      throw new PatentCaseProtocolError('AUTHORIZATION_DENIED', '物化路径经符号链接指向授权工作目录之外')
-    } catch (error) {
-      if (error instanceof PatentCaseProtocolError) throw error
-      if (!isENOENT(error)) throw unavailable('无法核对物化路径', error)
-      probe = dirname(probe)
-    }
-  }
-}
-
 function bindingSortKey(binding: MaterializationBinding): string {
   return `${binding.resourceId}\u0000${binding.revisionId}\u0000${binding.relativePath}`
 }
@@ -454,7 +427,6 @@ export class LocalMaterializationStore {
   ): Promise<MaterializeCaseRevisionResult> {
     const normalized = normalizeRelativePath(request.relativePath)
     const root = resolveWorkspaceRoot(workspaceRoot)
-    const target = targetPath(root, normalized)
     const existing = await this.readBindingFor(root, source.matterId, source.resourceId, source.revisionId, normalized.relativePath)
     if (existing !== undefined) {
       const observed = await this.inspectBinding(existing)
@@ -467,25 +439,26 @@ export class LocalMaterializationStore {
         throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `路径 ${normalized.relativePath} 已绑定到另一资源版本`)
       }
     }
-    await assertRealTargetWithinWorkspace(root, target)
     let written: boolean
+    let fileIdentity: MaterializationFileIdentity
     try {
-      written = await publishImmutableFile(target, source.bytes, dirname(target))
-      if (!written) {
-        const stat = await lstat(target)
-        if (!stat.isFile()) {
+      const outcome = await publishWorkspaceFile(root, normalized.relativePath, source.bytes)
+      written = outcome.written
+      if (outcome.written) {
+        fileIdentity = outcome.fileIdentity
+      } else {
+        if (outcome.snapshot === undefined) {
           throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `目标路径 ${normalized.relativePath} 不是普通文件`)
         }
-        const existingBytes = await readFile(target)
-        if (contentDigest(existingBytes) !== source.snapshotDigest) {
+        if (contentDigest(outcome.snapshot.bytes) !== source.snapshotDigest) {
           throw new PatentCaseProtocolError('WORKSPACE_CONFLICT', `目标路径 ${normalized.relativePath} 已被其他内容占用`)
         }
+        fileIdentity = outcome.snapshot.fileIdentity
       }
     } catch (error) {
       if (error instanceof PatentCaseProtocolError) throw error
       throw unavailable('无法发布物化文件', error)
     }
-    const fileIdentity = await observeFileIdentity(target)
     const binding: MaterializationBinding = {
       schemaVersion: 1,
       matterId: source.matterId,
@@ -652,15 +625,12 @@ export class LocalMaterializationStore {
    */
   async readChange(binding: MaterializationBinding): Promise<MaterializationChangeObservation> {
     const normalized = normalizeRelativePath(binding.relativePath)
-    const target = targetPath(binding.workspaceRoot, normalized)
     try {
-      await assertRealTargetWithinWorkspace(binding.workspaceRoot, target)
-      const stat = await lstat(target)
-      if (!stat.isFile()) return { state: 'unreadable' }
-      const bytes = await readFile(target)
-      const digest = contentDigest(bytes)
+      const root = resolveWorkspaceRoot(binding.workspaceRoot)
+      const snapshot = await readWorkspaceFile(root, normalized.relativePath)
+      const digest = contentDigest(snapshot.bytes)
       if (digest === binding.snapshotDigest) return { state: 'unchanged' }
-      return { state: 'modified', bytes, digest }
+      return { state: 'modified', bytes: snapshot.bytes, digest }
     } catch (error) {
       if (isENOENT(error)) return { state: 'missing' }
       return { state: 'unreadable' }
@@ -691,13 +661,9 @@ export class LocalMaterializationStore {
   ): Promise<MaterializationExternalSourceObservation> {
     const normalized = normalizeRelativePath(relativePath)
     const root = resolveWorkspaceRoot(workspaceRoot)
-    const target = targetPath(root, normalized)
     try {
-      await assertRealTargetWithinWorkspace(root, target)
-      const stat = await lstat(target)
-      if (!stat.isFile()) return { state: 'unreadable' }
-      const bytes = await readFile(target)
-      return { state: 'present', bytes, digest: contentDigest(bytes) }
+      const snapshot = await readWorkspaceFile(root, normalized.relativePath)
+      return { state: 'present', bytes: snapshot.bytes, digest: contentDigest(snapshot.bytes) }
     } catch (error) {
       if (error instanceof PatentCaseProtocolError) throw error
       if (isENOENT(error)) return { state: 'missing' }

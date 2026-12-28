@@ -22,8 +22,8 @@ kind: "package-reference"
 
 - 会话工作目录（`session-cwd.ts`）：`toolCwdResolver(ctx)` 与 `callCwd(deps, exec)` 依次按 `workingDirectory` 服务、会话头 cwd、`process.cwd()` 解析工具调用的路径基准。
 - 案卷路径（`paths.ts`）：`CASE_ROOT_REL` 等目录约定、`caseRootDir`/`caseOutputsDir`/`caseWorkflowRunsDir`、`lookupCaseRoot`、`resolveConfinedPath` 与 `resolvePatentOutputDir`。
-- 持久化（`persist-utils.ts`）：`assertSafeId`、`atomicWriteJson`、`writeImmutableText`、`StoredRecordError`、`parseStoredJsonRecord` 与 `JsonFileStore`。
-- 文件图检查点（`checkpoint-store.ts`）：`JsonFileCheckpointStore` 在 `v2/` 下写入 `schemaVersion: 2` 记录，只把顶层无版本文件作为旧记录读取；未知版本、未知字段或 `id` 与文件名不一致都会被拒绝。
+- 持久化（`persist-utils.ts`）：`assertSafeId`、`atomicWriteJson`、`readOptionalTextFile`、`writeImmutableText`、`StoredRecordError`、`parseStoredJsonRecord` 与 `JsonFileStore`。
+- 文件图检查点（`checkpoint-store.ts`）：`JsonFileCheckpointStore` 在 `v2/` 下写入 `schemaVersion: 2` 记录，只把顶层无版本文件作为旧记录读取；未知版本、未知字段或 `id` 与文件名不一致都会被拒绝。检查点接受可选的 `runInstanceId` 与 `runCreatedAt` 字段，`list` 经 `sortGraphCheckpointsForResume` 排序，使最新运行排在恢复顺序末尾。
 - claim-chart 持久化（`claim-chart-store.ts`）：`saveClaimChart`、`loadClaimChart` 与 `chartFileBase` 读写 `data/cases/<caseId>/outputs/claim-chart-<chartId>.{json,md}`；`claimChartStore` 将它们暴露为 `StageProvider.claimCharts` 端口。
 - 证据规则加载器（`evidence-rule-loader.ts`）：`loadEvidenceRulesEngine(ruleDirs)` 从给定目录读取 `evidence-rules.yaml`，全部目录都找不到时回退默认权重并记警告。
 - IPC 审查标准查表（`ipc-standards-loader.ts`）：加载随包的 `assets/ipc-standards.yaml` 索引，提供按部、按明细、按法条查询与 `formatStandardsAsContext`。

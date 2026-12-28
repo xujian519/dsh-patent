@@ -224,18 +224,18 @@ async function deliverMailboxFallback(ctx: Context, args: {
   // The caller may hold a pre-removal team snapshot. Revalidate membership
   // under the same lock that claims the lease, so a member removed after the
   // snapshot cannot receive fallback mail from a stale kick.
-  const claimedIds = await withTeamLock(teamLockKey(stateRoot, teamId), async () => {
+  const claim = await withTeamLock(teamLockKey(stateRoot, teamId), async () => {
     const fresh = await readTeam(stateRoot, teamId)
     const current = fresh?.members.find(candidate => candidate.id === member.id
       && candidate.name === member.name
       && candidate.status !== 'removed')
     if (current === undefined) return undefined
-    return claimMailboxDelivery(stateRoot, teamId, member.name, unread.map(message => message.id))
+    return claimMailboxDelivery(stateRoot, teamId, member.name, unread.map(message => message.id), deliveryLeaseMs)
   })
-  if (claimedIds === undefined || claimedIds.length === 0) return true
+  if (claim === undefined || claim.messageIds.length === 0) return true
   // The snapshot may contain messages acknowledged after it was read; deliver
   // only the records the claim actually leased.
-  const claimed = new Set(claimedIds)
+  const claimed = new Set(claim.messageIds)
   const messages = unread.filter(message => claimed.has(message.id))
   const accepted = await deliverToMember(
     ctx,
@@ -244,7 +244,7 @@ async function deliverMailboxFallback(ctx: Context, args: {
     fallbackMailboxPrompt(messages),
     signal,
   )
-  await settleMailboxDelivery(stateRoot, teamId, member.name, claimedIds, accepted)
+  await settleMailboxDelivery(stateRoot, teamId, member.name, claim.messageIds, claim.token, accepted)
   return true
 }
 

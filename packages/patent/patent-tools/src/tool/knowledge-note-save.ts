@@ -6,9 +6,10 @@
  * Sati writes to knowledge.db (documents/chunks/docs_fts via openKnowledgeDb);
  * dsh-patent-knowledge has NO write API. This port therefore delegates the
  * write to an injected \`writeNote\` dep (the integrator wires ctx.storage to
- * a case-dir file). The idempotency key (sha1(project|title|content) → 16 hex)
- * is preserved so duplicate saves are skipped. The knowledge.db write API is
- * deferred — see the Known Limitations note in the report.
+ * a case-dir file). The idempotency key is the SHA-256 of a versioned canonical
+ * JSON tuple, and the writer still recognizes legacy 16-hex ids so duplicate
+ * saves are skipped. The knowledge.db write API is deferred — see the Known
+ * Limitations note in the report.
  * @module @deepseek-ai/dsh-patent-tools/tool/knowledge-note-save
  */
 
@@ -67,13 +68,26 @@ const MAX_TITLE_CHARS = 200
 const MAX_CONTENT_CHARS = 20_000
 
 /**
- * 笔记 id：sha1(project|title|content) 前 16 位（幂等键）。
+ * 笔记 id：对带版本号的规范 JSON 元组做 SHA-256（幂等键）。
  * @param project - 来源项目标签（可选）。
  * @param title - 笔记标题。
  * @param content - 笔记正文。
- * @returns 16 位十六进制幂等 id。
+ * @returns 64 位十六进制幂等 id。
  */
 export function noteDocumentId(project: string | undefined, title: string, content: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify(['v2', project ?? null, title, content]))
+    .digest('hex')
+}
+
+/**
+ * 旧版笔记 id：sha1(project|title|content) 前 16 位，仅用于兼容既有笔记文件读取。
+ * @param project - 来源项目标签（可选）。
+ * @param title - 笔记标题。
+ * @param content - 笔记正文。
+ * @returns 16 位十六进制旧版幂等 id。
+ */
+export function legacyNoteDocumentId(project: string | undefined, title: string, content: string): string {
   return createHash('sha1')
     .update(`${project ?? ''}|${title}|${content}`)
     .digest('hex')

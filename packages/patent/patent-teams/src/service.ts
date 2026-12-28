@@ -17,6 +17,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { requireTeamApproval } from './approval.ts'
 import { appendTeamEvent, captainSessionOf } from './events.ts'
@@ -387,6 +388,7 @@ export class PatentTeamsService extends Service {
   }> {
     const { stateRoot, team } = await participantTeam(agent, this.config.stateDir)
     const to = args.to.trim()
+    const claimToken = randomUUID()
     const prepared = await withParticipant(stateRoot, team.id, agent.id, async (fresh, identity) => {
       const from = identity.name
       // `from` may only be the caller's own identity: impersonating another
@@ -395,14 +397,18 @@ export class PatentTeamsService extends Service {
         throw new Error(`patent_teams_send_message: "from" must be your own identity ("${from}"), not "${args.from}"`)
       }
       if (to === CAPTAIN_KEY) {
-        const message = { ...createMessage(from, CAPTAIN_KEY, args.content), deliveryClaimedAt: Date.now() }
+        const message = { ...createMessage(from, CAPTAIN_KEY, args.content), deliveryClaimedAt: Date.now(), deliveryClaimToken: claimToken }
         await appendMailbox(stateRoot, fresh.id, CAPTAIN_KEY, message)
         recordMessageSent(this.ctx, fresh, agent, message, from, CAPTAIN_KEY)
         this.activity.notify(fresh.id)
         return { kind: 'captain' as const, fresh, identity, message, from }
       }
       const recipient = requireMember(fresh, to)
-      const message = { ...createMessage(from, recipient.name, args.content), deliveryClaimedAt: Date.now() }
+      const message = {
+        ...createMessage(from, recipient.name, args.content),
+        deliveryClaimedAt: Date.now(),
+        deliveryClaimToken: claimToken,
+      }
       await appendMailbox(stateRoot, fresh.id, recipient.name, message)
       recordMessageSent(this.ctx, fresh, agent, message, from, recipient.name)
       this.activity.notify(fresh.id)
@@ -422,6 +428,7 @@ export class PatentTeamsService extends Service {
         prepared.fresh.id,
         CAPTAIN_KEY,
         [prepared.message.id],
+        claimToken,
         delivered === 'live',
       )
       return { message_id: prepared.message.id, from: prepared.from, to: CAPTAIN_KEY, delivered }
@@ -437,7 +444,7 @@ export class PatentTeamsService extends Service {
       accepted = await deliverToMember(this.ctx, captain, prepared.recipient.id, text, signal)
       delivered = accepted ? 'wake' : 'mailbox'
     }
-    await settleMailboxDelivery(stateRoot, prepared.fresh.id, prepared.recipient.name, [prepared.message.id], accepted)
+    await settleMailboxDelivery(stateRoot, prepared.fresh.id, prepared.recipient.name, [prepared.message.id], claimToken, accepted)
     return {
       message_id: prepared.message.id,
       from: prepared.from,

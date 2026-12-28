@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import {
@@ -1341,41 +1341,56 @@ export async function buildFiling(
       }
     }
     const manifestPath = figureDeliveryManifestPath(docxPath)
-    const previousDocx = existsSync(docxPath) ? await readFile(docxPath) : undefined
-    await rename(composed.stagedDocxPath, docxPath)
-    try {
-      await writeFigureDeliveryManifest(manifestPath, composed.manifest)
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)
+    return await withFileLock(docxPath, async () => {
+      const previousDocx = existsSync(docxPath) ? await readFile(docxPath) : undefined
+      await rename(composed.stagedDocxPath, docxPath)
       try {
-        if (previousDocx === undefined) {
-          await rm(docxPath, { force: true })
-        } else {
-          await writeFileAtomic(docxPath, previousDocx, { mode: 0o644 })
+        await writeFigureDeliveryManifest(manifestPath, composed.manifest)
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : /* v8 ignore next -- fs 只以 Error 拒绝 */ String(error)
+        let currentSha: string | undefined
+        try {
+          currentSha = createHash('sha256').update(await readFile(docxPath)).digest('hex')
+        } catch {
+          currentSha = undefined
         }
-      } catch (restoreError) {
+        if (currentSha !== composed.stagedDelivery.docxSha256) {
+          throw new PatentFilingError(
+            `交付记录无法写入 ${manifestPath}，且当前成品已被其他写入者替换（${docxPath}）：${reason}`,
+            'filing_delivery_manifest_write_failed',
+            { cause: error },
+          )
+        }
+        try {
+          if (previousDocx === undefined) {
+            await rm(docxPath, { force: true })
+          } else {
+            await writeFileAtomic(docxPath, previousDocx, { mode: 0o644 })
+          }
+        } catch (restoreError) {
+          throw new PatentFilingError(
+            `交付记录无法写入 ${manifestPath}，且旧成品无法恢复（${docxPath}）：${reason}；恢复失败：${String(restoreError)}`,
+            'filing_delivery_manifest_write_failed',
+            { cause: error },
+          )
+        }
         throw new PatentFilingError(
-          `交付记录无法写入 ${manifestPath}，且旧成品无法恢复（${docxPath}）：${reason}；恢复失败：${String(restoreError)}`,
+          previousDocx === undefined
+            ? `交付记录无法写入 ${manifestPath}，已删除本次成品（${docxPath}）：${reason}`
+            : `交付记录无法写入 ${manifestPath}，已恢复旧成品（${docxPath}）：${reason}`,
           'filing_delivery_manifest_write_failed',
           { cause: error },
         )
       }
-      throw new PatentFilingError(
-        previousDocx === undefined
-          ? `交付记录无法写入 ${manifestPath}，已删除本次成品（${docxPath}）：${reason}`
-          : `交付记录无法写入 ${manifestPath}，已恢复旧成品（${docxPath}）：${reason}`,
-        'filing_delivery_manifest_write_failed',
-        { cause: error },
-      )
-    }
-    return {
-      ...composed.result,
-      docxPath,
-      deliveryManifestPath: manifestPath,
-      ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),
-      ...(figureDeliveryRefs === undefined ? {} : { figureDeliveryRefs }),
-      verification: { ...composed.result.verification, docxPath },
-    }
+      return {
+        ...composed.result,
+        docxPath,
+        deliveryManifestPath: manifestPath,
+        ...(figureDeliveryRef === undefined ? {} : { figureDeliveryRef }),
+        ...(figureDeliveryRefs === undefined ? {} : { figureDeliveryRefs }),
+        verification: { ...composed.result.verification, docxPath },
+      }
+    }, { signal })
   } finally {
     await rm(stageDir, { recursive: true, force: true })
   }

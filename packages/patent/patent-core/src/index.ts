@@ -549,6 +549,7 @@ export {
   manifestToGraph,
   ruleGateNode,
   runGraphWithCheckpoints,
+  sortGraphCheckpointsForResume,
 } from './graph/index.ts'
 
 // Deterministic numeric-range novelty check, run beside the LLM semantic track.

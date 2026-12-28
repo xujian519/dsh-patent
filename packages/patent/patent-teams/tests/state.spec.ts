@@ -15,6 +15,7 @@ import {
   readMailboxSnapshot,
   readUnreadMailbox,
   releaseMailboxDelivery,
+  settleMailboxDelivery,
 } from '../src/mailbox.ts'
 import {
   activateTaskAttempt,
@@ -708,14 +709,17 @@ describe('mailbox persistence', () => {
       [JSON.stringify(m1), 'broken-line', JSON.stringify(m2)].join('\n') + '\n',
     )
 
-    await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'])
+    const claim = await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'])
+    expect(claim.messageIds).toEqual(['m1'])
     let mailbox = await readMailbox(root, 'alpha', 'alice')
     expect(mailbox[0]!.deliveryClaimedAt).toBeGreaterThan(0)
+    expect(mailbox[0]!.deliveryClaimToken).toBe(claim.token)
     expect(mailbox[1]!.deliveryClaimedAt).toBeUndefined()
 
-    await releaseMailboxDelivery(root, 'alpha', 'alice', ['m1'])
+    await releaseMailboxDelivery(root, 'alpha', 'alice', ['m1'], claim.token)
     mailbox = await readMailbox(root, 'alpha', 'alice')
     expect(mailbox[0]!.deliveryClaimedAt).toBeUndefined()
+    expect(mailbox[0]!.deliveryClaimToken).toBeUndefined()
     expect(mailbox[0]).toEqual(m1)
 
     await acknowledgeMailbox(root, 'alpha', 'alice', ['m1', 'm2'])
@@ -737,7 +741,7 @@ describe('mailbox persistence', () => {
       JSON.stringify(message('read-1', { readAt: 1234 })) + '\n',
     )
     const claimed = await claimMailboxDelivery(root, 'alpha', 'alice', ['read-1'])
-    expect(claimed).toEqual([])
+    expect(claimed.messageIds).toEqual([])
     const [kept] = await readMailbox(root, 'alpha', 'alice')
     expect(kept!.readAt).toBe(1234)
     expect(kept!.deliveryClaimedAt).toBeUndefined()
@@ -754,10 +758,57 @@ describe('mailbox persistence', () => {
       ].join('\n') + '\n',
     )
     const claimed = await claimMailboxDelivery(root, 'alpha', 'alice', ['read-1', 'unread-1'])
-    expect(claimed).toEqual(['unread-1'])
+    expect(claimed.messageIds).toEqual(['unread-1'])
     const mailbox = await readMailbox(root, 'alpha', 'alice')
     expect(mailbox[0]!.deliveryClaimedAt).toBeUndefined()
     expect(mailbox[1]!.deliveryClaimedAt).toBeGreaterThan(0)
+    expect(mailbox[1]!.deliveryClaimToken).toBe(claimed.token)
+  })
+
+  it('does not double-claim a live lease and isolates stale settlements from a successor claim', async () => {
+    const root = await tmpRoot()
+    await mkdir(join(root, 'alpha', 'inbox'), { recursive: true })
+    await writeFile(join(root, 'alpha', 'inbox', 'alice.jsonl'), JSON.stringify(message('m1')) + '\n')
+    const now = Date.now()
+    const first = await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'], 60_000)
+    expect(first.messageIds).toEqual(['m1'])
+    const second = await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'], 60_000)
+    expect(second.messageIds).toEqual([])
+    // Simulate lease expiry: a successor claim takes ownership with a new token.
+    const raw = JSON.parse(await readFile(join(root, 'alpha', 'inbox', 'alice.jsonl'), 'utf8')) as Record<string, unknown>
+    raw.deliveryClaimedAt = now - 120_000
+    await writeFile(join(root, 'alpha', 'inbox', 'alice.jsonl'), JSON.stringify(raw) + '\n')
+    const successor = await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'], 60_000)
+    expect(successor.messageIds).toEqual(['m1'])
+    expect(successor.token).not.toBe(first.token)
+    await settleMailboxDelivery(root, 'alpha', 'alice', ['m1'], first.token, true)
+    let [kept] = await readMailbox(root, 'alpha', 'alice')
+    expect(kept!.deliveryClaimToken).toBe(successor.token)
+    expect(kept!.deliveredAt).toBeUndefined()
+    await settleMailboxDelivery(root, 'alpha', 'alice', ['m1'], first.token, false)
+    ;[kept] = await readMailbox(root, 'alpha', 'alice')
+    expect(kept!.deliveryClaimToken).toBe(successor.token)
+    await settleMailboxDelivery(root, 'alpha', 'alice', ['m1'], successor.token, true)
+    ;[kept] = await readMailbox(root, 'alpha', 'alice')
+    expect(kept!.deliveredAt).toBeGreaterThan(0)
+    expect(kept!.deliveryClaimToken).toBeUndefined()
+  })
+
+  it('treats a legacy lease without a token as valid until expiry and assigns a token on claim', async () => {
+    const root = await tmpRoot()
+    await mkdir(join(root, 'alpha', 'inbox'), { recursive: true })
+    const now = Date.now()
+    const legacy = message('m1', { deliveryClaimedAt: now })
+    await writeFile(join(root, 'alpha', 'inbox', 'alice.jsonl'), JSON.stringify(legacy) + '\n')
+    expect((await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'], 60_000)).messageIds).toEqual([])
+    const oldRaw = JSON.parse(await readFile(join(root, 'alpha', 'inbox', 'alice.jsonl'), 'utf8')) as Record<string, unknown>
+    oldRaw.deliveryClaimedAt = now - 120_000
+    await writeFile(join(root, 'alpha', 'inbox', 'alice.jsonl'), JSON.stringify(oldRaw) + '\n')
+    const claim = await claimMailboxDelivery(root, 'alpha', 'alice', ['m1'], 60_000)
+    expect(claim.messageIds).toEqual(['m1'])
+    await releaseMailboxDelivery(root, 'alpha', 'alice', ['m1'], 'unrelated-token')
+    const [kept] = await readMailbox(root, 'alpha', 'alice')
+    expect(kept!.deliveryClaimToken).toBe(claim.token)
   })
 
   it('acknowledge preserves an existing readAt and mutating an empty or missing mailbox is a no-op', async () => {
@@ -770,8 +821,8 @@ describe('mailbox persistence', () => {
     expect(kept!.deliveredAt).toBe(earlier)
     expect(kept!.readAt).toBe(earlier)
 
-    await claimMailboxDelivery(root, 'alpha', 'ghost', ['m1'])
-    await releaseMailboxDelivery(root, 'alpha', 'ghost', ['m1'])
+    const ghostClaim = await claimMailboxDelivery(root, 'alpha', 'ghost', ['m1'])
+    await releaseMailboxDelivery(root, 'alpha', 'ghost', ['m1'], ghostClaim.token)
     await acknowledgeMailbox(root, 'alpha', 'ghost', ['m1'])
     await acknowledgeMailbox(root, 'alpha', 'alice', [])
     // Nothing threw; the mailbox still holds exactly one record.
@@ -803,7 +854,7 @@ describe('mailbox persistence', () => {
     await expect(appendMailbox(root, 'alpha', CAPTAIN_KEY, message('m1'))).rejects.toThrow()
     await expect(readMailbox(root, 'alpha', CAPTAIN_KEY)).rejects.toThrow()
     await expect(claimMailboxDelivery(root, 'alpha', CAPTAIN_KEY, ['m1'])).rejects.toThrow()
-    await expect(releaseMailboxDelivery(root, 'alpha', CAPTAIN_KEY, ['m1'])).rejects.toThrow()
+    await expect(releaseMailboxDelivery(root, 'alpha', CAPTAIN_KEY, ['m1'], 'token')).rejects.toThrow()
     await expect(acknowledgeMailbox(root, 'alpha', CAPTAIN_KEY, ['m1'])).rejects.toThrow()
   })
 

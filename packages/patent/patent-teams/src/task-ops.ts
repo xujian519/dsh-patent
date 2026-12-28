@@ -87,6 +87,20 @@ function transitionFailure(current: TaskStatus, next: TaskStatus): PatentTeamsEr
   return new PatentTeamsError(code, message)
 }
 
+/**
+ * Reject task output that exceeds the configured character budget.
+ * @param output - final output that may be persisted.
+ * @param maxChars - configured maximum length.
+ * @throws {PatentTeamsError} with code OUTPUT_TOO_LARGE when over budget.
+ */
+function assertTaskOutputLimit(output: string | undefined, maxChars: number): void {
+  if (output === undefined || output.length <= maxChars) return
+  throw new PatentTeamsError(
+    'OUTPUT_TOO_LARGE',
+    `patent_teams_update_task: output is ${String(output.length)} characters, exceeding the ${String(maxChars)}-character limit; shorten the result or split the work`,
+  )
+}
+
 /** Arguments of one `patent_teams_create_task` call. */
 export interface CreateTaskArgs {
   subject: string
@@ -622,6 +636,8 @@ export async function updateTask(
         throw new PatentTeamsError('STALE_ATTEMPT', `stale attempt for task ${task.id}: expected the current attempt_id; stop work and request fresh assignment`)
       }
     }
+    const submittedOutput = args.output ?? (args.status === 'completed' ? task.output : undefined)
+    assertTaskOutputLimit(submittedOutput, host.maxTaskOutputChars)
     if (args.status !== undefined) {
       // For a contract-backed task, do not admit `completed` until the
       // composite quality gate passes: a low score / missing contract field /
@@ -629,7 +645,6 @@ export async function updateTask(
       const targetCompleted = args.status === 'completed'
       // A completion may carry its output now or have recorded it in an
       // earlier in_progress update; gate whichever value will be persisted.
-      const submittedOutput = args.output ?? task.output
       if (targetCompleted && host.qualityGate && task.worker !== undefined) {
         if (submittedOutput === undefined) {
           throw new PatentTeamsError('WORKER_OUTPUT_REQUIRED', `task ${task.id} uses worker "${task.worker}" and cannot complete without output; submit the work product as output`)
@@ -678,15 +693,7 @@ export async function updateTask(
       // 事件里，gateRejections 仍记录返工次数。
       if (args.status === 'completed') delete task.gateFeedback
     }
-    if (args.output !== undefined) {
-      if (args.output.length > host.maxTaskOutputChars) {
-        throw new PatentTeamsError(
-          'OUTPUT_TOO_LARGE',
-          `patent_teams_update_task: output is ${args.output.length} characters, exceeding the ${host.maxTaskOutputChars}-character limit; shorten the result or split the work`,
-        )
-      }
-      task.output = args.output
-    }
+    if (args.output !== undefined) task.output = args.output
     let validated: TaskContractValidation | undefined
     if (task.status === 'completed' && task.worker !== undefined && task.output !== undefined) {
       validated = validateTaskContract(task.worker, task.output, task.contractFields)

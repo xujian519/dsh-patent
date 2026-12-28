@@ -19,8 +19,8 @@ import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { workerDeliverables, workerToolList, type RoleContract } from '@deepseek-ai/dsh-patent-workflow'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { join } from 'node:path'
 import { readRetiredMemberIds } from './state.ts'
+import { stateRootOf } from './team-lock.ts'
 import type { TeamMember, TeamState } from './types.ts'
 
 /**
@@ -548,7 +548,7 @@ async function retiredForParent(ctx: Context, parentId: SessionId, stateDir: str
   const parent = ctx.get('agents')?.get(parentId)
   return parent === undefined
     ? new Set()
-    : readRetiredMemberIds(join(parent.session.header.cwd ?? process.cwd(), stateDir))
+    : readRetiredMemberIds(stateRootOf(parent.session.header.cwd ?? process.cwd(), stateDir))
 }
 
 /**
@@ -581,7 +581,7 @@ export function installRetiredMemberGuard(ctx: Context, stateDir: string): void 
       return entries.filter(entry => !retired.has(entry.id))
     }
     const guardedSend: typeof runtime.sendMessage = async (sender, targetId, content, options) => {
-      const retired = await readRetiredMemberIds(join(sender.session.header.cwd ?? process.cwd(), stateDir))
+      const retired = await readRetiredMemberIds(stateRootOf(sender.session.header.cwd ?? process.cwd(), stateDir))
       if (retired.has(targetId)) {
         throw new SubagentError(
           `PatentTeams member "${targetId}" was retired and cannot be resumed`,

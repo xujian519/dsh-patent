@@ -172,6 +172,10 @@ export type GraphCheckpoint = {
   /** 下一超步待执行节点。 */
   activeNodes: string[]
   createdAt: number
+  /** 同一次运行的不可变标识；旧版记录缺省。 */
+  runInstanceId?: string
+  /** 运行创建时记录的单调时间，用于按创建顺序而非单检查点时间选择最新运行。 */
+  runCreatedAt?: number
 }
 
 /** 检查点存储契约（对齐 Mady PregelCheckpointer.CheckpointStore）。 */

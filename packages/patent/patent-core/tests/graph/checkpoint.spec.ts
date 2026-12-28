@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   APPROVAL_GRANTED_KEY,
   GRAPH_CHECKPOINT_SCHEMA_VERSION,
@@ -43,6 +43,54 @@ it('InMemoryCheckpointStore: save/load/loadLatest/list', async () => {
   expect(await store.list('g')).toEqual(['g-0', 'g-1'])
 })
 
+
+it('InMemoryCheckpointStore: loadLatest selects the newest run even when an older run has more steps', async () => {
+  const store = new InMemoryCheckpointStore()
+  await store.save({
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
+    id: 'old-5', graphId: 'g', stepIndex: 5, state: { run: 'old' }, activeNodes: ['a'],
+    createdAt: 100, runInstanceId: 'run-old', runCreatedAt: 100,
+  })
+  await store.save({
+    schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
+    id: 'new-1', graphId: 'g', stepIndex: 1, state: { run: 'new' }, activeNodes: ['a'],
+    createdAt: 200, runInstanceId: 'run-new', runCreatedAt: 200,
+  })
+  expect((await store.loadLatest('g'))?.id).toBe('new-1')
+  expect(await store.list('g')).toEqual(['old-5', 'new-1'])
+})
+
+it('InMemoryCheckpointStore: within one run the highest step wins despite clock rollback', async () => {
+  const store = new InMemoryCheckpointStore()
+  for (const [id, step, createdAt] of [['r-0', 0, 500], ['r-2', 2, 50], ['r-1', 1, 900]] as const) {
+    await store.save({
+      schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION,
+      id, graphId: 'g', stepIndex: step, state: {}, activeNodes: ['a'], createdAt,
+      runInstanceId: 'run-x', runCreatedAt: 100,
+    })
+  }
+  expect((await store.loadLatest('g'))?.id).toBe('r-2')
+})
+
+it('runGraphWithCheckpoints: same-ms and rolled-back clocks still order later runs as latest', async () => {
+  const graph = new GraphBuilder().addNode('a', node('a', 1)).compile('a')
+  const store = new InMemoryCheckpointStore()
+  const now = vi.spyOn(Date, 'now')
+  try {
+    now.mockReturnValue(1000)
+    const first = await runGraphWithCheckpoints(graph, {}, { store, graphId: 'clock' })
+    now.mockReturnValue(1000)
+    const second = await runGraphWithCheckpoints(graph, {}, { store, graphId: 'clock' })
+    now.mockReturnValue(500)
+    const third = await runGraphWithCheckpoints(graph, {}, { store, graphId: 'clock' })
+    expect(first.checkpointId).toBeTruthy()
+    expect((await store.loadLatest('clock'))?.id).toBe(third.checkpointId)
+    expect(await store.list('clock')).toHaveLength(3)
+    expect((await store.load(second.checkpointId!))?.runInstanceId).toBeTruthy()
+  } finally {
+    now.mockRestore()
+  }
+})
 
 it('runGraphWithCheckpoints: 中断后 resume 从正确超步继续', async () => {
   let shouldInterrupt = true

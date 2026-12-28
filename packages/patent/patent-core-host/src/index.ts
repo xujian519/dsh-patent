@@ -30,6 +30,7 @@ export {
   assertSafeId,
   atomicWriteJson,
   parseStoredJsonRecord,
+  readOptionalTextFile,
   writeImmutableText,
 } from './persist-utils.ts'
 

@@ -163,6 +163,8 @@ export interface TeamMessage {
   ts: number
   /** Process-local delivery lease; prevents fallback and direct delivery racing. */
   deliveryClaimedAt?: number
+  /** Unrepeatable token proving which claim owns the active delivery lease. */
+  deliveryClaimToken?: string
   /** Set after the durable message was accepted by the recipient's live Harness inbox. */
   deliveredAt?: number
   /** Set once the recipient has consumed or been shown the durable fallback. */

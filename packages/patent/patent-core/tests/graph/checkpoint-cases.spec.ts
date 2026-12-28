@@ -17,6 +17,17 @@ it('InMemoryCheckpointStore：同 stepIndex 按 createdAt 排序 + loadLatest �
 })
 
 
+it('InMemoryCheckpointStore：同运行同一步同时间按 id 稳定排序，同创建时间运行按 runInstanceId 排序', async () => {
+  const store = new InMemoryCheckpointStore()
+  const mk = (id: string, stepIndex: number, createdAt: number, runInstanceId: string, runCreatedAt: number): GraphCheckpoint =>
+    ({ schemaVersion: GRAPH_CHECKPOINT_SCHEMA_VERSION, id, graphId: 'g', stepIndex, state: {}, activeNodes: [], createdAt, runInstanceId, runCreatedAt })
+  await store.save(mk('b', 1, 1, 'run-a', 5))
+  await store.save(mk('a', 1, 1, 'run-a', 5))
+  await store.save(mk('c', 0, 9, 'run-b', 5))
+  expect(await store.list('g')).toEqual(['a', 'b', 'c'])
+  expect((await store.loadLatest('g'))?.id).toBe('c')
+})
+
 it('runGraphWithCheckpoints：选项透传、超步检查点与同名运行前缀切换', async () => {
   const seen: Array<{ provider?: unknown; failFast?: unknown; signal?: AbortSignal | undefined }> = []
   const fake = {

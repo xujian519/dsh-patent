@@ -3,6 +3,7 @@ import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { canonicalDigest, contentDigest } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
+import { fileIdentityFromStats } from './secure-workspace-fs.ts'
 import type {
   MaterializationBinding,
   MaterializationBindingView,
@@ -38,14 +39,6 @@ interface WorkspaceFileObservation {
 
 function unavailable(message: string, cause: unknown): PatentCaseProtocolError {
   return new PatentCaseProtocolError('SERVICE_UNAVAILABLE', message, { cause })
-}
-
-function fileIdentityFromStats(stats: BigIntStats): MaterializationFileIdentity {
-  return {
-    device: stats.dev.toString(),
-    inode: stats.ino.toString(),
-    birthtimeNs: stats.birthtimeNs.toString(),
-  }
 }
 
 /**

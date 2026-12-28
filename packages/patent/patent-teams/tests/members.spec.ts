@@ -590,13 +590,13 @@ describe('installRetiredMemberGuard', () => {
     sendMessage: (sender: Agent, targetId: SessionId, content: unknown, options?: unknown) => Promise<unknown>
   }
 
-  async function setupGuard(parent?: Agent): Promise<{
+  async function setupGuard(parent?: Agent, configuredStateDir = '.patent-teams-guard'): Promise<{
     ctx: Context
     stateDir: string
     runtime: GuardRuntime
   }> {
     const ctx = new Context()
-    const stateDir = '.patent-teams-guard'
+    const stateDir = configuredStateDir
     const runtime = {
       listDescendants: vi.fn(async () => [
         { kind: 'child', id: 'retired-1', activity: 'inactive', mode: 'continuable', label: 'x', hasChildren: false, parentId: SessionId('root'), depth: 1 },
@@ -637,6 +637,21 @@ describe('installRetiredMemberGuard', () => {
       .rejects.toMatchObject({ code: 'NOT_RESUMABLE' })
 
     await expect(runtime.sendMessage(captain, SessionId('live-1'), [{ type: 'text', text: 'x' }], {})).resolves.toBe('msg')
+  })
+
+  it('resolves an absolute stateDir for both retired filtering and send rejection', async () => {
+    const workspace = await tmpWorkspace()
+    const absoluteStateDir = await tmpWorkspace()
+    const captain = makeCaptain('captain-1', workspace)
+    await recordRetiredMemberIds(absoluteStateDir, ['retired-1'])
+    const { runtime } = await setupGuard(captain, absoluteStateDir)
+
+    const descendants = await runtime.listDescendants(SessionId('captain-1'))
+    expect(descendants.map(entry => entry.id)).toEqual(['live-1'])
+    await expect(runtime.sendMessage(captain, SessionId('retired-1'), [{ type: 'text', text: 'x' }], {}))
+      .rejects.toMatchObject({ code: 'NOT_RESUMABLE' })
+    await expect(runtime.sendMessage(captain, SessionId('live-1'), [{ type: 'text', text: 'x' }], {}))
+      .resolves.toBe('msg')
   })
 
   it('does not filter when the root is offline (no retired index to read)', async () => {

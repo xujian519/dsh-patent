@@ -7691,6 +7691,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 将英文地域识别改为完整国名/地区名与城市表，移除裸 `us` 代词并将 `US`/`U.S.` 在归一化阶段按大写缩写识别，同时支持 China 等完整英文地名；补代词、否定与明确国名回归。
 
 ## F-PAT-670 public-use 使用方式指示符对英文词形边界处理错误，used/manufactured/published/sold 等常见形式被漏认
 
@@ -7704,6 +7705,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 将英文方式指示符改为显式词形表（sold/selling/sales、demonstrated、manufactured、produced、published、exhibited 等），移除泛词 show 并用 trade show/trade fair 限制展示语境，销售优先于展览；补屈折形式与 trade show 回归。
 
 ## F-PAT-671 public-use 可获取性英文指示符无法匹配 publicly/openly 等常见副词，publicly available 被判为未对公众开放
 
@@ -7717,6 +7719,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 扩展可获取性英文词形与短语（publicly/openly/publicly available/accessible/disclosed、available to the public 等）并保留否定与保密优先级；补正面公开、否定与保密语境回归。
 
 ## F-PAT-672 extractDateFromText 只取文本中首个日期，报告日期会覆盖真实公开使用日期并逆转现有技术结论
 
@@ -7758,6 +7761,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 增加中英文受众范围限定判定（仅对员工/会员/受邀/客户/特定人员、only to employees、members only、by invitation、restricted to 等），受限范围优先于裸 open/开放 且尊重否定作用域；补员工/会员/受邀与公众开放对照。
 
 ## F-PAT-675 public-use 英文保密指示符漏认 confidentiality 名词形式，明示保密义务仍被判公众可获取
 
@@ -7771,6 +7775,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 扩展英文保密词形/短语（confidentiality、confidentiality agreement/obligation/terms、confidential information、non-disclosure、NDA、trade secret）并保留否定感知；补名词搭配与否定保密回归。
 
 ## F-PAT-676 public-use 对已解除或到期的保密义务仍按当前保密认定，明示向公众开放也被判不可获取
 
@@ -7784,6 +7789,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 让保密义务识别终止状态（解除、终止、到期、届满、失效、expired/terminated/lifted/ended）并与公开日期比较，公开前终止且另有公众开放线索时不再按当前保密处理，无法确认终止时点保持未满足并说明冲突；补中英文、部分解除与未到期/后到期回归。
 
 ## F-PAT-677 public-use 地点仅识别少数城市且国内词优先，杭州公开销售被判缺失、在华申请加德国销售被误归国内
 
@@ -7797,6 +7803,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1320 扩展国内主要城市与境外地点表，按包含公开行为的分句判定地点并拆分并列行为，境内申请与境外销售不再误归国内，同一行为同时出现境内外地点时返回冲突而非猜测；补杭州/成都/南京/武汉/香港与多种顺序回归。
 
 ## F-PAT-678 public-use 从片段提取到精确日期仍标注“精度不足”并给 0.7，低于同值 docVersion 的 0.9
 

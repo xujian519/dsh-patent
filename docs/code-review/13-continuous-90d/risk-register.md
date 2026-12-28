@@ -583,15 +583,15 @@
 | 575 | F-PAT-666 | PAT-TK | Low | platformCredibility 的后缀匹配把单标签 gov/edu 主机当官方高可信，又漏掉带尾点的合法 FQDN | 待批准 |
 | 576 | F-PAT-667 | PAT-TL | Low | formatSearchCoverage 的逐轮检索日志按 80 单元截断查询串，边界 emoji 生成孤立代理项进入模型覆盖报告 | 待批准 |
 | 577 | F-PAT-668 | PAT-TM | Low | inferEvidenceType 用裸子串 notariz 判定公证证据，普通网页 URL 的路径或查询词会误分类并切换类型专属检查 | 待批准 |
-| 578 | F-PAT-669 | PAT-TN | Medium | public-use 地域认定把英文代词 us 当美国，同时漏认 United States/英文 China 等明确英文地名 | 待批准 |
-| 579 | F-PAT-670 | PAT-TO | Medium | public-use 使用方式指示符对英文词形边界处理错误，used/manufactured/published/sold 等常见形式被漏认 | 待批准 |
-| 580 | F-PAT-671 | PAT-TP | Medium | public-use 可获取性英文指示符无法匹配 publicly/openly 等常见副词，publicly available 被判为未对公众开放 | 待批准 |
+| 578 | F-PAT-669 | PAT-TN | Medium | public-use 地域认定把英文代词 us 当美国，同时漏认 United States/英文 China 等明确英文地名 | 已修复（PR #1320） |
+| 579 | F-PAT-670 | PAT-TO | Medium | public-use 使用方式指示符对英文词形边界处理错误，used/manufactured/published/sold 等常见形式被漏认 | 已修复（PR #1320） |
+| 580 | F-PAT-671 | PAT-TP | Medium | public-use 可获取性英文指示符无法匹配 publicly/openly 等常见副词，publicly available 被判为未对公众开放 | 已修复（PR #1320） |
 | 581 | F-PAT-672 | PAT-TQ | Medium | public-use 日期提取只取首个日期，报告日期覆盖真实公开使用日期并逆转现有技术结论 | 已修复（PR #1317） |
 | 582 | F-PAT-673 | PAT-TR | Medium | public-use 片段回退不识别英文月份名日期，January 15, 2023 被判未提供公开日期 | 已修复（PR #1317） |
-| 583 | F-PAT-674 | PAT-TS | Medium | public-use 可获取性把仅对员工开放、open only to employees 判为对公众开放 | 待批准 |
-| 584 | F-PAT-675 | PAT-TT | Medium | public-use 英文保密指示符漏认 confidentiality agreement/obligation，明示保密仍判公众可获取 | 待批准 |
-| 585 | F-PAT-676 | PAT-TU | Medium | public-use 对已解除或到期的保密义务仍按当前保密认定，覆盖明示公众开放 | 待批准 |
-| 586 | F-PAT-677 | PAT-TV | Medium | public-use 地点仅识别少数城市且国内词优先，杭州公开销售判缺失、在华申请加德国销售误归国内 | 待批准 |
+| 583 | F-PAT-674 | PAT-TS | Medium | public-use 可获取性把仅对员工开放、open only to employees 判为对公众开放 | 已修复（PR #1320） |
+| 584 | F-PAT-675 | PAT-TT | Medium | public-use 英文保密指示符漏认 confidentiality agreement/obligation，明示保密仍判公众可获取 | 已修复（PR #1320） |
+| 585 | F-PAT-676 | PAT-TU | Medium | public-use 对已解除或到期的保密义务仍按当前保密认定，覆盖明示公众开放 | 已修复（PR #1320） |
+| 586 | F-PAT-677 | PAT-TV | Medium | public-use 地点仅识别少数城市且国内词优先，杭州公开销售判缺失、在华申请加德国销售误归国内 | 已修复（PR #1320） |
 | 587 | F-PAT-678 | PAT-TW | Low | public-use 从片段提取精确日期仍称精度不足并给 0.7，低于同值 docVersion 的 0.9 | 待批准 |
 | 588 | F-PAT-679 | PAT-TX | Medium | evaluate_evidence 模型可见文本只给四要件总览，缺失要件、逐项原因和 dateDetermination 不可见 | 待批准 |
 | 589 | F-PAT-680 | PAT-TY | Medium | assessProofStandard 忽略 public_use 四要件缺失，关键要件未满足仍达到优势证据与高度盖然性 | 已修复（PR #1317） |

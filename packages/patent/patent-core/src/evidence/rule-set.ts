@@ -148,6 +148,16 @@ export function parseRuleSet(yamlText: string, source: string): { ruleSet: Evide
         }
         checkConditions = [...rawConditions]
       }
+      let parsedCheck: EvidenceRule['check']
+      if (check !== null) {
+        parsedCheck = {
+          type: typeof check.type === 'string' ? check.type : '',
+          method: typeof check.method === 'string' ? check.method : '',
+          principles: asStringArray(check.principles),
+          rules: asStringArray(check.rules),
+          ...(checkConditions !== undefined ? { conditions: checkConditions } : {}),
+        }
+      }
       rules.push({
         ruleId: record.ruleId,
         name: record.name,
@@ -157,17 +167,7 @@ export function parseRuleSet(yamlText: string, source: string): { ruleSet: Evide
         severity: typeof record.severity === 'string' ? record.severity : 'minor',
         action: typeof record.action === 'string' ? record.action : 'apply',
         evidenceType,
-        ...(check !== null
-          ? {
-            check: {
-              type: typeof check.type === 'string' ? check.type : '',
-              method: typeof check.method === 'string' ? check.method : '',
-              principles: asStringArray(check.principles),
-              rules: asStringArray(check.rules),
-              ...(checkConditions !== undefined ? { conditions: checkConditions } : {}),
-            },
-          }
-          : {}),
+        ...(parsedCheck !== undefined ? { check: parsedCheck } : {}),
         ...(assessment !== null
           ? {
             evidenceAssessment: {

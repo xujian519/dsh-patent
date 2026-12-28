@@ -1,6 +1,6 @@
 # 持续审阅风险台账
 
-本页按影响与修复依赖汇总当前 812 项新发现、一项仍成立的文档历史测试缺口，以及三项历史专利纯测试缺口，共 816 项，不替代各发现的证据正文。状态更新于 2026-12-28：P0-1A 的 5 项已由 PR #1293 修复并合并，P0-1B 的 4 项已由 PR #1295 修复并合并，P0-2 的 3 项已由 PR #1296 修复并合并，P0-3A 的 7 项已由 PR #1299、PR #1300 与 PR #1305 修复并合并，P0-3B 的 3 项已由 PR #1313 修复，P2-LEG 的 21 项与 P3-LEG 的 35 项已由 PR #1304 修复并合并；其余批次仍等待用户明确批准。
+本页按影响与修复依赖汇总当前 812 项新发现、一项仍成立的文档历史测试缺口，以及三项历史专利纯测试缺口，共 816 项，不替代各发现的证据正文。状态更新于 2026-12-28：P0-1A 的 5 项已由 PR #1293 修复并合并，P0-1B 的 4 项已由 PR #1295 修复并合并，P0-2 的 3 项已由 PR #1296 修复并合并，P0-3A 的 7 项已由 PR #1299、PR #1300 与 PR #1305 修复并合并，P0-3B 的 3 项已由 PR #1313 修复并合并，P1-A 的 30 项已由 PR #1305 与 PR #1314 修复，P2-LEG 的 21 项与 P3-LEG 的 35 项已由 PR #1304 修复并合并；其余批次仍等待用户明确批准。
 
 ## 总体队列
 
@@ -11,7 +11,7 @@
 | 3 | F-PAT-161 | PAT-C | High | 零引用或含未识别片段的 law_verify 被登记为无条件通过，可满足成文门禁 | 已修复（PR #1305） |
 | 4 | F-PAT-162 | PAT-D | Medium | 多宿主恢复稿写入可让旧 editSequence 覆盖较新草稿 | 待批准 |
 | 5 | F-PAT-163 | PAT-E | Medium | 提交存在但结果引用缺失时，重放不会修复完成操作日志 | 待批准 |
-| 6 | F-PAT-164 | PAT-F | Medium | 受管成文未执行已声明的返回记录联合校验，相关校验模块在生产路径无消费者 | 待批准；接入图面返回写入后升为 High |
+| 6 | F-PAT-164 | PAT-F | Medium | 受管成文未执行已声明的返回记录联合校验，相关校验模块在生产路径无消费者 | 已修复（PR #1305） |
 | 7 | F-PAT-165 | PAT-G | Medium | 专利工具与工作台接受空白审批密钥，部分直接读取路径还会在无密钥时信任签发方 | 待批准 |
 | 8 | F-PAT-166 | PAT-H | Medium | 共享兼容案件的操作编号未包含案件身份，相同 requestId 可跨案触发全局操作冲突 | 待批准 |
 | 9 | F-PAT-167 | PAT-I | Medium | 权利要求中的畸形或过宽引用被解析为空，整项被误分类为独立权利要求 | 待批准 |
@@ -134,7 +134,7 @@
 | 126 | F-PAT-243 | PAT-CH | Low | Host 问题区域与客户端高亮都并入被遮挡锚点，定位框会跨到无关区域 | 待批准 |
 | 127 | F-PAT-244 | PAT-CI | Low | 客户端、服务端与 API 模块契约仍宣称只读且不写案件 | 待批准 |
 | 128 | F-PAT-245 | PAT-CJ | Medium | 托管提交发布后取消或摘要读取失败仍报命令失败，普通物化失败却完全静默 | 待批准 |
-| 129 | F-PAT-246 | PAT-CK | Medium | 旧审批回执只比调用方摘要就标 valid，未验证回执存在、签发者或签名 | 待批准；若下游用作授权则升为 High |
+| 129 | F-PAT-246 | PAT-CK | Medium | 旧审批回执只比调用方摘要就标 valid，未验证回执存在、签发者或签名 | 已修复（PR #1305） |
 | 130 | F-PAT-247 | PAT-CL | Low–Medium | 托管写错误丢失 patentCaseCode，等待同步、未接管或未知结果会被显示成制品损坏 | 待批准 |
 | 131 | F-PAT-248 | PAT-CM | High | claims-spec figureFiles 可读会话目录外任意图片/符号链接并嵌入交付，且无大小上限 | 已修复（PR #1293） |
 | 132 | F-PAT-249 | PAT-CN | Medium | HTML/PDF 顺序发布，第二步失败会留下新旧版本混配并违背失败保留旧件承诺 | 待批准 |
@@ -154,9 +154,9 @@
 | 146 | F-PAT-263 | PAT-DB | Medium | DOCX 与交付记录分两次发布且无共用锁，并发成文可交叉覆盖并使两次调用都成功 | 待批准，建议优先 |
 | 147 | F-PAT-264 | PAT-DC | High | 案卷包、DOCX、PDF 与核对视图在读入后甚至无上限地整文件加载，声明的内存预算可被绕过 | 已修复（PR #1296） |
 | 148 | F-PAT-265 | PAT-DD | Low–Medium | 目录案卷包 lstat 后按路径重读，替换符号链接可绕过拒绝并纳入包外文件 | 待批准 |
-| 149 | F-PAT-266 | PAT-DE | Medium | SVG 图号的 tspan 与嵌入 CSS 隐藏未识别，不可见图号仍获可见证据并可通过成文门禁 | 待批准，建议优先 |
-| 150 | F-PAT-267 | PAT-DF | Medium | 最终案级附图复核忽略 consistent=false，无 issues 的不一致结果会被错误视为通过 | 待批准，建议优先 |
-| 151 | F-PAT-268 | PAT-DG | Medium | 物化续绑最终复核命中扫描缓存，原地改写文件仍可被绑定为旧快照延续 | 待批准，建议优先 |
+| 149 | F-PAT-266 | PAT-DE | Medium | SVG 图号的 tspan 与嵌入 CSS 隐藏未识别，不可见图号仍获可见证据并可通过成文门禁 | 已修复（PR #1305） |
+| 150 | F-PAT-267 | PAT-DF | Medium | 最终案级附图复核忽略 consistent=false，无 issues 的不一致结果会被错误视为通过 | 已修复（PR #1305） |
+| 151 | F-PAT-268 | PAT-DG | Medium | 物化续绑最终复核命中扫描缓存，原地改写文件仍可被绑定为旧快照延续 | 已修复（PR #1305） |
 | 152 | F-PAT-269 | PAT-DH | Medium | 明确同步冲突在 isUbiquitous 未知时被提前降为 unknown，冲突保护丢失 | 待批准 |
 | 153 | F-PAT-270 | PAT-DI | Medium | 物化边界检查后按路径重新发布/读取，父目录换符号链接可越出工作区 | 待批准，建议优先 |
 | 154 | F-PAT-271 | PAT-DJ | Medium | 案件对象/记录无大小、总量和条目预算，大同步文件会整份进入 Host 内存 | 待批准，建议优先 |
@@ -165,25 +165,25 @@
 | 157 | F-DOC-044 | B22 | Medium | Markdown 预览绕过本地重写直接加载远程图片，打开文件即触发外网与本机 GET | 待批准，建议优先 |
 | 158 | F-DOC-045 | B23 | Low | Rich Markdown 恢复 EOL 按文本首次出现匹配，删除重复行会改写未编辑行的终止符 | 待批准 |
 | 159 | F-DOC-046 | B24 | Low | Rich controller 缓存首次大小阈值，synced 配置变化对既有 Session 不生效 | 待批准 |
-| 160 | F-PAT-273 | PAT-DL | Medium | 验收文件不核对 case.figures 与 records 对应，错误图号/artifact 仍可过校验并误导版本链 | 待批准，建议优先 |
-| 161 | F-PAT-274 | PAT-DM | Medium | 空输出阶段已降级但质量账本仍计通过；修订账本降级也会构建自身无法验证的回执 | 待批准，建议优先 |
+| 160 | F-PAT-273 | PAT-DL | Medium | 验收文件不核对 case.figures 与 records 对应，错误图号/artifact 仍可过校验并误导版本链 | 已修复（PR #1305） |
+| 161 | F-PAT-274 | PAT-DM | Medium | 空输出阶段已降级但质量账本仍计通过；修订账本降级也会构建自身无法验证的回执 | 已修复（PR #1314） |
 | 162 | F-PAT-275 | PAT-DN | Low | 事实黑板恢复不校验确认规则集，损坏 entries 会静默隐藏全部原约束 | 待批准 |
 | 163 | F-PAT-276 | PAT-DO | Low | 公开可写的 locked 字段可解除黑板锁定并继续改写证据与法条结论 | 待批准 |
-| 164 | F-PAT-277 | PAT-DP | Medium | 使用公开否定词跨逗号且漏掉后置否定，明确公开销售/展出被误判未发生 | 待批准，建议优先 |
+| 164 | F-PAT-277 | PAT-DP | Medium | 使用公开否定词跨逗号且漏掉后置否定，明确公开销售/展出被误判未发生 | 已修复（PR #1305） |
 | 165 | F-PAT-278 | PAT-DQ | Low | 三段论只核对存在引用，空结论、空前提和错配来源仍标成 validated | 待批准 |
 | 166 | F-PAT-279 | PAT-DR | Low | 证据定位使用原始真值，纯空白来源/日期/哈希漏报不可定位关键问题 | 待批准 |
-| 167 | F-PAT-280 | PAT-DS | Medium | 共用规则引擎不识别“未提供/未公开”，明确否定仍满足 Must 级规则门 | 待批准，建议优先 |
-| 168 | F-PAT-281 | PAT-DT | Medium | 多客体从权局部父项 0 被映射到上一客体组，跨主题引用无违规 | 待批准，建议优先 |
+| 167 | F-PAT-280 | PAT-DS | Medium | 共用规则引擎不识别“未提供/未公开”，明确否定仍满足 Must 级规则门 | 已修复（PR #1305） |
+| 168 | F-PAT-281 | PAT-DT | Medium | 多客体从权局部父项 0 被映射到上一客体组，跨主题引用无违规 | 已修复（PR #1305） |
 | 169 | F-PAT-282 | PAT-DU | Low | 模糊词按子串检查，“约束件”和“左右两侧”被误报为不清楚 | 待批准 |
-| 170 | F-PAT-283 | PAT-DV | Medium | 标准独立权项不被终稿覆盖检查识别，少算缺口并把 weak 报成 strong | 待批准，建议优先 |
-| 171 | F-PAT-284 | PAT-DW | Medium | 重复等同记录核验取首条，风险评分任选肯定项并抬高覆盖度 | 待批准，建议优先 |
+| 170 | F-PAT-283 | PAT-DV | Medium | 标准独立权项不被终稿覆盖检查识别，少算缺口并把 weak 报成 strong | 已修复（PR #1305） |
+| 171 | F-PAT-284 | PAT-DW | Medium | 重复等同记录核验取首条，风险评分任选肯定项并抬高覆盖度 | 已修复（PR #1305） |
 | 172 | F-PAT-285 | PAT-DX | Low | 实施例覆盖矩阵重复累计同号权项，两条 full 可不报重复违规 | 待批准 |
 | 173 | F-PAT-286 | PAT-DY | Low | 空要素的新颖性覆盖返回 covered=true，把无从判定写成已全部公开 | 待批准 |
 | 174 | F-PAT-287 | PAT-DZ | Low | 引用关系推导覆盖重复权项号，消费者可误判没有独立权利要求 | 待批准 |
-| 175 | F-PAT-288 | PAT-EA | Medium | 禁止词扫描第 200 次后停止，否定豁免项可让后续红词完全消失 | 待批准，建议优先 |
+| 175 | F-PAT-288 | PAT-EA | Medium | 禁止词扫描第 200 次后停止，否定豁免项可让后续红词完全消失 | 已修复（PR #1314） |
 | 176 | F-PAT-289 | PAT-EB | Low | 空附图标记匹配任意边界，实施例被写入不存在的“图1”引用 | 待批准 |
 | 177 | F-PAT-290 | PAT-EC | Low | 空附图说明生成“图1为”并标非占位，完整度检查误认为已提供 | 待批准 |
-| 178 | F-PAT-291 | PAT-ED | Medium | 摘要按名称含物理量词排除，“温度传感器1/压力传感器2”漏报无括号 | 待批准，建议优先 |
+| 178 | F-PAT-291 | PAT-ED | Medium | 摘要按名称含物理量词排除，“温度传感器1/压力传感器2”漏报无括号 | 已修复（PR #1314） |
 | 179 | F-PAT-292 | PAT-EE | Low | 规则告警不编码证据换行，可拆出伪造标题与人工放行行 | 待批准 |
 | 180 | F-PAT-293 | PAT-EF | Low | 同义词表小写归一后直接覆盖，US/us 两组仅保留后组且无告警 | 待批准 |
 | 181 | F-PAT-294 | PAT-EG | Low | 效果定量检查把图号/法条号当数据，并误报中文数量表达 | 待批准 |
@@ -191,9 +191,9 @@
 | 183 | F-PAT-296 | PAT-EI | Low | 结构门禁把已传纯空白制品当无违规，缺失即违规规则未运行 | 待批准 |
 | 184 | F-PAT-297 | PAT-EJ | Low | 表达质量把不同词条数写成“处”，重复八次绝对化仍只报一处并只扣一次 | 待批准 |
 | 185 | F-PAT-298 | PAT-EK | Low | 技术特征重要性只认权1为独立，第二个独立权利要求被降为 medium | 待批准 |
-| 186 | F-PAT-299 | PAT-EL | Medium | 评估身份排除会改变判定的结构化输入，不同校验得到相同 evaluated | 待批准，建议优先 |
+| 186 | F-PAT-299 | PAT-EL | Medium | 评估身份排除会改变判定的结构化输入，不同校验得到相同 evaluated | 已修复（PR #1305） |
 | 187 | F-PAT-300 | PAT-EM | Low | 内容充分性把一万个内部空格计为有效长度，两字母文本跨过通过线 | 待批准 |
-| 188 | F-PAT-301 | PAT-EN | Medium | 审批理由只展示两个 review_keys，第三项静默省略且无遗漏提示 | 待批准，建议优先 |
+| 188 | F-PAT-301 | PAT-EN | Medium | 审批理由只展示两个 review_keys，第三项静默省略且无遗漏提示 | 已修复（PR #1314） |
 | 189 | F-PAT-302 | PAT-EO | Low | toJsonValue 误把含 undefined 的共享对象 DAG 判成不可序列化 | 待批准 |
 | 190 | F-PAT-303 | PAT-EP | Low | 知识摘要按 UTF-16 切开代理对，产生损坏字符并误报字数 | 待批准 |
 | 191 | F-PAT-304 | PAT-EQ | Low | 专利家族去重漏删同号重复行，输出两条却警告称合并为一篇 | 待批准 |
@@ -209,37 +209,37 @@
 | 201 | F-PAT-314 | PAT-FA | Medium | 知识笔记幂等键字段分隔有歧义，不同内容同 ID 后被当重复静默丢失 | 待批准，建议优先 |
 | 202 | F-PAT-315 | PAT-FB | Low | 软件缩写把任意中文括注/采用模型当全称，普通大写标题又被误报 | 待批准 |
 | 203 | F-PAT-316 | PAT-FC | Low | 附图证据多于声明数量被 max 静默吸收，范围不一致无提示 | 待批准 |
-| 204 | F-PAT-317 | PAT-FD | Medium | 计划信号去重只留首条，否定记录会吞掉后续明确主张并跳过分析 | 待批准，建议优先 |
+| 204 | F-PAT-317 | PAT-FD | Medium | 计划信号去重只留首条，否定记录会吞掉后续明确主张并跳过分析 | 已修复（PR #1314） |
 | 205 | F-PAT-318 | PAT-FE | Medium | 图节点总超时未约束重试退避，80ms 预算实际睡 500ms 并误报原错误 | 待批准，建议优先 |
 | 206 | F-PAT-319 | PAT-FF | Medium | 检查点未知节点被降级耗尽后，未执行真实入口却返回 completed=true | 待批准，建议优先 |
 | 207 | F-PAT-320 | PAT-FG | Medium | loadLatest 先比 stepIndex，较旧但更长的运行压过新运行成为最新 | 待批准，建议优先 |
 | 208 | F-PAT-321 | PAT-FH | Low | 一个无关检查点 JSON 损坏会让健康 graphId 的 list/loadLatest 整体失败 | 待批准 |
 | 209 | F-PAT-322 | PAT-FI | Low | 节点降级后重跑成功仍保留旧 critical 标记，完成结果持续报告降级 | 待批准 |
-| 210 | F-PAT-323 | PAT-FJ | Medium | 回退信号因前句句界拒绝后句肯定命中，明确“需要回退”被漏掉 | 待批准，建议优先 |
+| 210 | F-PAT-323 | PAT-FJ | Medium | 回退信号因前句句界拒绝后句肯定命中，明确“需要回退”被漏掉 | 已修复（PR #1305） |
 | 211 | F-PAT-324 | PAT-FK | Low | 回退信号 gapId 截断80后仍用于路由，长ID前缀相同会串路或合并 | 待批准 |
 | 212 | F-PAT-325 | PAT-FL | Low | 回退信号超过32条静默截断，无标志且专用路由可同时消失 | 待批准 |
 | 213 | F-PAT-326 | PAT-FM | Low | flexible-plan 修订截到64后静默淘汰并从数组重算round，产生重复轮次 | 待批准 |
 | 214 | F-PAT-327 | PAT-FN | Low | 持久化运行记录接受 completed=true 与 interrupted 并存，暂停可被读成完成 | 待批准 |
 | 215 | F-PAT-328 | PAT-FO | Medium | 工作流回退正则不检查嵌套量词，病态模式可同步卡住执行器 | 待批准，建议优先 |
-| 216 | F-PAT-329 | PAT-FP | Medium | 一事不再理按数组长度比较重复理由/证据，本应阻断被降为提示并放行 | 待批准，建议优先 |
+| 216 | F-PAT-329 | PAT-FP | Medium | 一事不再理按数组长度比较重复理由/证据，本应阻断被降为提示并放行 | 已修复（PR #1314） |
 | 217 | F-PAT-330 | PAT-FQ | Low | 空白理由被视为有效援引，空在先决定被判定为理由不同 | 待批准 |
-| 218 | F-PAT-331 | PAT-FR | Medium | spec-check 丢弃正式提交阻断未评估项，filing 缺口汇总可把缺图面证据记成通过 | 待批准，建议优先 |
+| 218 | F-PAT-331 | PAT-FR | Medium | spec-check 丢弃正式提交阻断未评估项，filing 缺口汇总可把缺图面证据记成通过 | 已修复（PR #1305） |
 | 219 | F-PAT-332 | PAT-FS | Low | 答复账本 stable findingId 省略区分字段，同权项多缺陷共享 ID 无法独立销账 | 待批准 |
 | 220 | F-PAT-333 | PAT-FT | Low | legal-gaps 输入声明漏掉 revision_coverage、eligibility_verdict 与 problem_check_no_subject | 待批准 |
-| 221 | F-PAT-334 | PAT-FU | Medium | 修改依据规范化删除小数点与数值符号，7.5→75 等数值修改直接零违规通过 | 待批准，建议优先 |
-| 222 | F-PAT-335 | PAT-FV | Medium | amendment-basis 把纯权项文本或旧 claims_draft 当成无修改，跳过答复正文里的修改后权利要求 | 待批准，建议优先 |
+| 221 | F-PAT-334 | PAT-FU | Medium | 修改依据规范化删除小数点与数值符号，7.5→75 等数值修改直接零违规通过 | 已修复（PR #1305） |
+| 222 | F-PAT-335 | PAT-FV | Medium | amendment-basis 把纯权项文本或旧 claims_draft 当成无修改，跳过答复正文里的修改后权利要求 | 已修复（PR #1305） |
 | 223 | F-PAT-336 | PAT-FW | Low | A24 标注原型键绕过校验，prior-art-filter 对 toString 等输入抛 TypeError | 待批准 |
-| 224 | F-PAT-337 | PAT-FX | Low | problem-check 静默丢弃特征数组非法元素，跳过问题复述阻断并误报通过 | 待批准，建议优先 |
+| 224 | F-PAT-337 | PAT-FX | Low | problem-check 静默丢弃特征数组非法元素，跳过问题复述阻断并误报通过 | 已修复（PR #1305） |
 | 225 | F-PAT-338 | PAT-FY | Low | claim-breadth 把空白字符串计为并列下位，空证据记录可被判为通过 | 待批准 |
-| 226 | F-PAT-339 | PAT-FZ | Medium | 混合引用时只校验专利号并忽略 D 标号，虚构 D9 可随真实专利号通过接地检查 | 待批准，建议优先 |
+| 226 | F-PAT-339 | PAT-FZ | Medium | 混合引用时只校验专利号并忽略 D 标号，虚构 D9 可随真实专利号通过接地检查 | 已修复（PR #1305） |
 | 227 | F-PAT-340 | PAT-GA | Low | chart_targets 重复 id 不报错，正文与目标映射静默覆盖为最后一个条目 | 待批准 |
 | 228 | F-PAT-341 | PAT-GB | Low | merge 用 String() 强转提取数组，null/对象被当作真实特征计入 PFIE | 待批准 |
-| 229 | F-PAT-342 | PAT-GC | Low | novelty 接受空/无关/冲突重复 assessments，并仍标记 evidence_coverage=full | 待批准，建议优先 |
+| 229 | F-PAT-342 | PAT-GC | Low | novelty 接受空/无关/冲突重复 assessments，并仍标记 evidence_coverage=full | 已修复（PR #1305） |
 | 230 | F-PAT-343 | PAT-GD | Low | adversary-review 弱论证仍 passed=true，legal-gaps 显示通过而非弱证据警告 | 待批准 |
-| 231 | F-PAT-344 | PAT-GE | Medium | tighten 静默截断超长正文，未送入模型的尾部被删除仍写入 draft_tightened | 待批准，建议优先 |
-| 232 | F-PAT-345 | PAT-GF | Medium | 图领域 llmNode 只检 JSON 可解析不验 Schema，空对象/类型错误仍记节点成功 | 待批准，建议优先 |
+| 231 | F-PAT-344 | PAT-GE | Medium | tighten 静默截断超长正文，未送入模型的尾部被删除仍写入 draft_tightened | 已修复（PR #1314） |
+| 232 | F-PAT-345 | PAT-GF | Medium | 图领域 llmNode 只检 JSON 可解析不验 Schema，空对象/类型错误仍记节点成功 | 已修复（PR #1305） |
 | 233 | F-PAT-346 | PAT-GG | Low | chart 证据总预算因每目标保底 1 码点而被目标数量绕过 | 待批准 |
-| 234 | F-PAT-347 | PAT-GH | Medium | 图面分析 Schema 放行纯空白 refNumber，空白占位被当作已评估图面证据 | 待批准，建议优先 |
+| 234 | F-PAT-347 | PAT-GH | Medium | 图面分析 Schema 放行纯空白 refNumber，空白占位被当作已评估图面证据 | 已修复（PR #1305） |
 | 235 | F-PAT-348 | PAT-GI | Low | SVG 路径平移忽略非法逗号与符号，畸形 path 被静默清洗成合法输出 | 待批准 |
 | 236 | F-PAT-349 | PAT-GJ | Low | 渲染检查元素属性读取只支持双引号，合法单引号 SVG 被当作几何/样式缺失 | 待批准 |
 | 237 | F-PAT-350 | PAT-GK | Low | 渲染检查 parseFloat 放行非法长度后缀，物理单位也未按视口换算 | 待批准 |
@@ -271,7 +271,7 @@
 | 263 | F-PAT-376 | PAT-HK | Medium | 图号空格规则漏掉全角数字，图 １ 与图 1 的正式阻断结果相反 | 待批准 |
 | 264 | F-PAT-377 | PAT-HL | Medium | 共享标号正则在 NFKC 前只认 ASCII，全角括号/裸标号与核心名称标号抽取被漏掉 | 待批准 |
 | 265 | F-PAT-378 | PAT-HM | Low | 图面用语尺寸规则漏掉基本单位米，长度10m 等尺寸标注完全不告警 | 待批准 |
-| 266 | F-PAT-379 | PAT-HN | Medium | 版本复核漏比图型/视图/标注/约束/图号与几何归属，语义已变仍判 unchanged | 待批准 |
+| 266 | F-PAT-379 | PAT-HN | Medium | 版本复核漏比图型/视图/标注/约束/图号与几何归属，语义已变仍判 unchanged | 已修复（PR #1305） |
 | 267 | F-PAT-380 | PAT-HO | Medium | 特征覆盖矩阵只取同端点首条关系，实际存在的关系类型或方向被误判为矛盾 | 待批准 |
 | 268 | F-PAT-381 | PAT-HP | Medium | 必须图示的特征仅有文字支持仍 complete=true，摘要报告待核实/矛盾均为 0 | 待批准 |
 | 269 | F-PAT-382 | PAT-HQ | Medium | 流程图环检测单次 DFS 且按节点集合去重，共享节点的未标注第二环漏报 | 待批准 |
@@ -356,7 +356,7 @@
 | 348 | F-PAT-461 | PAT-KR | Low | searchStandards 负 limit 交给 slice，-1 返回除末条外全部卡片 | 待批准 |
 | 349 | F-PAT-462 | PAT-KS | Medium | 附图与草案在 fstat 后无界 readFile，文件增长会先整份进内存再报超限 | 待批准 |
 | 350 | F-PAT-463 | PAT-KT | Medium | 附图导入非致命 UTF-8 解码按文本算摘要，非法字节可与声明 SHA 脱钩 | 待批准 |
-| 351 | F-PAT-464 | PAT-KU | Medium | 联合成文校验把任意草案更新当完成复核，忽略 requiredDraftReviews 角色 | 待批准 |
+| 351 | F-PAT-464 | PAT-KU | Medium | 联合成文校验把任意草案更新当完成复核，忽略 requiredDraftReviews 角色 | 已修复（PR #1305） |
 | 352 | F-PAT-465 | PAT-KV | Low | 导入复用审批回执记录只核元数据，缺 blob 仍进入交接 | 待批准 |
 | 353 | F-PAT-466 | PAT-KW | Medium | 交付复核用 `<image` 原文正则，注释和未用 defs 也触发照片阻断 | 待批准 |
 | 354 | F-PAT-467 | PAT-KX | Medium | domain_check 宣传语项缺摘要/标题/权项依赖，规则未跑仍报 pass | 待批准 |

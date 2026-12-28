@@ -82,21 +82,20 @@ const STATUTE_PATTERN = new RegExp(
   'g',
 )
 
-const GUIDELINE_PATTERN = new RegExp(
-  '(?:专利审查指南|审查指南)'
-  + '\\s*》?\\s*'
-  + `第\\s*(?<part>${NUMBER})\\s*部分`
-  + `(?:\\s*第\\s*(?<chapter>${NUMBER})\\s*章)?`
-  + '(?:\\s*第?\\s*(?<tail>[0-9]+(?:\\.[0-9]+)*)\\s*节?)?',
-  'g',
-)
+const GUIDELINE_PREFIX_PATTERN = /(?:专利审查指南|审查指南)\s*》?\s*/g
+const GUIDELINE_PART_PATTERN = new RegExp(`^第\\s*(${NUMBER})\\s*部分`)
+const GUIDELINE_CHAPTER_PATTERN = new RegExp(`^\\s*第\\s*(${NUMBER})\\s*章`)
+const GUIDELINE_TAIL_PATTERN = /^\s*第?\s*([0-9]+(?:\.[0-9]+)*)\s*节?/
+const RIGHT_IDENTIFIER_CHAR = /^(?:[A-Za-z0-9_]|[.．][0-9]|[.．][.．])/
+const CJK_OR_IDENTIFIER_AFTER = /^(?:[A-Za-z0-9_\u4e00-\u9fff]|[.．][0-9]|[.．][.．])/
 
 /**
- * Compact examination form, e.g. `A22.3`. A letter, a digit, or a CJK character
- * immediately after the number means it is another token (`A4纸`), not a
- * citation.
+ * Compact examination token, e.g. `A22.3`. Capture the maximal digit/dot token
+ * first and validate the complete shape afterwards, so an invalid suffix can
+ * never backtrack into the bare article prefix.
  */
-const COMPACT_PATTERN = /(?<![0-9A-Za-z])A(?<article>[0-9]{1,3})(?:\.(?<paragraph>[0-9]{1,2}))?(?![0-9A-Za-z\u4e00-\u9fff])/g
+const COMPACT_TOKEN_PATTERN = /(?<![0-9A-Za-z])A[0-9]+(?:\.[0-9]+)*/g
+const COMPACT_VALID_PATTERN = /^A([0-9]{1,3})(?:\.([0-9]{1,2}))?$/
 
 /** The groups {@link STATUTE_PATTERN} always captures, typed for direct use. */
 type StatuteGroups = {
@@ -113,11 +112,8 @@ type StatuteGroups = {
   list?: string
 }
 
-/** The groups {@link GUIDELINE_PATTERN} always captures, typed for direct use. */
-type GuidelineGroups = { part: string; chapter?: string; tail?: string }
-
-/** The groups {@link COMPACT_PATTERN} always captures, typed for direct use. */
-type CompactGroups = { article: string; paragraph?: string }
+/** Parsed guideline section at a prefix match. */
+type GuidelineCandidate = { start: number; end: number; path: string }
 
 /** One parsed candidate with its span in the scanned text. */
 type Candidate = { start: number; end: number; reference: LawReference }
@@ -171,6 +167,35 @@ function readContinuations(text: string, base: Candidate, limit: number): Candid
   return readArticleContinuations(text, articleBase, limit)
 }
 
+/** Parse one guideline section starting at a prefix match, enforcing its right boundary. */
+function guidelineCandidates(normalized: string): GuidelineCandidate[] {
+  const candidates: GuidelineCandidate[] = []
+  for (const match of normalized.matchAll(GUIDELINE_PREFIX_PATTERN)) {
+    const start = match.index
+    let cursor = start + match[0].length
+    const part = GUIDELINE_PART_PATTERN.exec(normalized.slice(cursor))
+    if (part === null || part[1] === undefined) continue
+    cursor += part[0].length
+    let chapter: string | undefined
+    const chapterMatch = GUIDELINE_CHAPTER_PATTERN.exec(normalized.slice(cursor))
+    if (chapterMatch !== null && chapterMatch[1] !== undefined) {
+      chapter = chapterMatch[1]
+      cursor += chapterMatch[0].length
+    }
+    let tail: string | undefined
+    const tailMatch = GUIDELINE_TAIL_PATTERN.exec(normalized.slice(cursor))
+    if (tailMatch !== null && tailMatch[1] !== undefined) {
+      tail = tailMatch[1]
+      cursor += tailMatch[0].length
+    }
+    if (RIGHT_IDENTIFIER_CHAR.test(normalized.slice(cursor))) continue
+    const path = guidelinePath(part[1], chapter, tail)
+    if (path === null) continue
+    candidates.push({ start, end: cursor, path })
+  }
+  return candidates
+}
+
 /** Parsed text with every recognized occurrence span and the deduplicated references. */
 function parseReferences(text: string): {
   expanded: Candidate[]
@@ -188,30 +213,35 @@ function parseReferences(text: string): {
     candidates.push(...readStatuteArticleCandidates(match, groups, law))
   }
 
-  for (const match of normalized.matchAll(GUIDELINE_PATTERN)) {
-    const groups = match.groups as GuidelineGroups
-    const path = guidelinePath(groups.part, groups.chapter, groups.tail)
-    if (path === null) continue
-    addCandidate(candidates, match, {
-      kind: 'guideline-section',
-      law: '专利审查指南',
-      path,
-      raw: stripBookMarks(match[0]),
+  for (const guideline of guidelineCandidates(normalized)) {
+    const rawSpan = normalized.slice(guideline.start, guideline.end)
+    candidates.push({
+      start: guideline.start,
+      end: guideline.end,
+      reference: {
+        kind: 'guideline-section',
+        law: '专利审查指南',
+        path: guideline.path,
+        raw: stripBookMarks(rawSpan),
+      },
     })
   }
 
-  for (const match of normalized.matchAll(COMPACT_PATTERN)) {
-    const groups = match.groups as CompactGroups
-    const fields = narrowed(groups.paragraph, undefined)
-    // A22.0 names a paragraph the numeral reader rejects; do not keep the article alone.
-    if (fields === null) continue
+  for (const match of normalized.matchAll(COMPACT_TOKEN_PATTERN)) {
+    const raw = match[0]
+    const end = match.index + raw.length
+    const shape = COMPACT_VALID_PATTERN.exec(raw)
+    if (shape === null || shape[1] === undefined) continue
+    if (CJK_OR_IDENTIFIER_AFTER.test(normalized.slice(end))) continue
+    const article = Number.parseInt(shape[1], 10)
+    const fields = narrowed(shape[2], undefined)
+    if (article < 1 || fields === null) continue
     addCandidate(candidates, match, {
       kind: 'law-article',
       law: '专利法',
-      // The pattern captures one to three digits, so the parse is always safe.
-      article: Number.parseInt(groups.article, 10),
+      article,
       ...fields,
-      raw: match[0],
+      raw,
     })
   }
 
@@ -261,9 +291,15 @@ function referenceIdentity(reference: LawReference): string {
  * paragraph, item, or subitem number, a malformed range/list, or the compact
  * examination form.
  */
+const COMPACT_UNRECOGNIZED_SOURCE = 'A[0-9]+(?:\\.[0-9]+)*(?:\\.[.0-9]+)?[A-Za-z0-9_]*'
+const GUIDELINE_UNRECOGNIZED_SOURCE = '(?:专利审查指南|审查指南)\\s*》?\\s*'
+  + `第\\s*${NUMBER}\\s*部分`
+  + `(?:\\s*第\\s*${NUMBER}\\s*章)?`
+  + '(?:\\s*第?\\s*[0-9]+(?:\\.[0-9]+)*(?:\\.[.0-9]+)?(?:[A-Za-z0-9_]+)?\\s*节?)?'
 const UNRECOGNIZED_PATTERN = new RegExp(
   UNRECOGNIZED_ARTICLE_TOKEN_SOURCE
-  + '|(?<![0-9A-Za-z])A[0-9]{1,3}(?:\\.[0-9]{1,2})?(?![0-9A-Za-z\\u4e00-\\u9fff])',
+  + `|(?<![0-9A-Za-z])${COMPACT_UNRECOGNIZED_SOURCE}`
+  + `|${GUIDELINE_UNRECOGNIZED_SOURCE}`,
   'g',
 )
 

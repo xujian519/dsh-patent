@@ -12,6 +12,7 @@ import { ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import { DEFAULT_PDF_TIMEOUT_MS } from './document/pdfRenderer.ts'
 import { createRenderPatentDocumentTool } from './tool/render-patent-document.ts'
 import { createVerifyDeliverableTool, deliverableSessionDirectory } from './tool/verify-deliverable.ts'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
 
 // Public library API: the ported document engine and the tool factories.
 export * from './document/index.ts'
@@ -77,4 +78,24 @@ export function apply(ctx: Context, config: Config): void {
     pdfTimeoutMs: config.pdfTimeoutMs,
   }))
   ctx.tools.register(createVerifyDeliverableTool(ctx))
+  ctx.inject(['patentCasePolicy'], (scope) => {
+    for (const declaration of [
+      {
+        name: 'render_patent_document',
+        category: 'explicit-deny',
+        caseAccess: 'write',
+        baseRevisionMode: 'none',
+        denyReason: '旧路径直接渲染交付文件到工作区，未接入受管案件作用域；正式成文请使用受管成文流程',
+      },
+      {
+        name: 'verify_deliverable',
+        category: 'explicit-deny',
+        caseAccess: 'read',
+        baseRevisionMode: 'none',
+        denyReason: '直接读取工作区路径与交付文件，未接入受管案件作用域',
+      },
+    ] as const) {
+      scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({ ...declaration, owner: 'patent-document' }), `patent-document: ${declaration.name}`)
+    }
+  })
 }

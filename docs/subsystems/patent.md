@@ -433,33 +433,22 @@ async resolveManagedToolOperation( exec: ManagedToolExecution, request: ManagedT
 async resolveManagedToolBinding( exec: ManagedToolExecution, caseId?: string, ): Promise<SessionCaseBinding | undefined>
 
 /**
- * Declare a tool as adapted to managed-case operations. Adapted tools are
- * trusted host plugins and must call {@link assertOperationAllowed} before
- * their own model, network, or delivery action.
- * @param name - Registered tool name.
- * @returns disposer removing the adapted declaration.
+ * Register one owner-declared managed-tool admission record. The declaration
+ * is indexed by exact tool name at registration time; no call-time scanning
+ * or wildcard matching occurs.
+ * @param declaration - Owner, category, case access, resource limits, and parser.
+ * @returns Idempotent disposer removing exactly this declaration.
  */
-registerManagedTool(name: string): () => void
+registerManagedToolDeclaration(declaration: ManagedToolDeclaration): () => void
 
 /**
- * Declare a coordination-only tool that may run without a case scope.
- * The owner must have verified that the tool does not read or write `_patent-case`
- * and that model requests still pass through the case request admission hook.
- * @param name - Registered tool name.
- * @returns disposer removing the coordination declaration.
+ * Read the serializable view of every live managed-tool declaration.
+ * @returns Declarations sorted by exact tool name.
  */
-registerManagedCoordinationTool(name: string): () => void
-
-/**
- * Declare a pure deterministic compute tool that may run without a case scope.
- * The owner must have verified that it performs no case or model I/O.
- * @param name - Registered tool name.
- * @returns disposer removing the pure-compute declaration.
- */
-registerManagedPureComputeTool(name: string): () => void
+readManagedToolDeclarations(): readonly ManagedToolDeclarationView[]
 ```
 
-Types: [BindSessionRequest](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [PolicyAgent](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [Session](session.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding)
+Types: [BindSessionRequest](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [ManagedToolDeclaration](../../packages/patent/patent-case-policy/README.md#managed-tool-declarations) · [ManagedToolDeclarationView](../../packages/patent/patent-case-policy/README.md#managed-tool-declarations) · [ManagedToolExecution](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [ManagedToolOperationRequest](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [OperationAdmissionInput](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [PolicyAgent](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [ResolvedManagedToolOperation](../../packages/patent/patent-case-policy/README.md#model-and-network-admission) · [RestrictionEvaluation](../../packages/patent/patent-case/README.md#protocol-behavior) · [Session](session.md) · [SessionCaseBinding](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding) · [SessionCaseBindingState](../../packages/patent/patent-case-policy/README.md#configuration-and-session-binding)
 
 Source: [`packages/patent/patent-case-policy/src/index.ts`](../../packages/patent/patent-case-policy/src/index.ts)
 

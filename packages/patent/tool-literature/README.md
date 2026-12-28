@@ -22,6 +22,8 @@ Function plugin porting the Sati academic-literature layer into the DeepSeek Har
 
 The model discovers available `db` ids through `paper_list_sources`, then queries a specific source through `paper_search` and downloads a paper's PDF through `paper_download`; the tool count stays constant (three) no matter how many sources are wired in. All three are stateless over public sources and need no agent or session.
 
+Under a managed patent-case policy, `paper_search` is declared `read-only` with a `network.fetch` restriction parser. `paper_list_sources` reads only the in-process connector registry and has no network parser, so a `network.fetch` denial does not block it. `paper_download` is explicitly denied until its workspace writes join managed case storage.
+
 ### paper_list_sources
 
 Lists the connector catalog with no network I/O: each source's `id`, `name`, and `description`, plus the set of distinct domains (currently only `literature`). It takes one optional `domain` filter.

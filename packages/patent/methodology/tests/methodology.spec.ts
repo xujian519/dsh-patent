@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -345,7 +345,7 @@ describe('dsh-methodology plugin-registered triz tool', () => {
     expect(validateJsonSchemaValue(tool.output.schema, { mode: 'lookup' }, 'value')).not.toEqual([])
   })
 
-  it('unregisters the tool when its contributing fiber is disposed (HMR-safety)', async () => {
+  it('declares triz to an available patent policy and withdraws it when disposed', async () => {
     const host = new Context()
     await host.plugin(MemorySessionDataService)
     await host.plugin(SessionProjectionRegistry)
@@ -353,11 +353,28 @@ describe('dsh-methodology plugin-registered triz tool', () => {
     await host.plugin(ToolRuntime)
     await host.plugin(NativeToolRegistry)
 
+    const registered: unknown[] = []
+    const disposed: unknown[] = []
+    host.provide('patentCasePolicy', {
+      registerManagedToolDeclaration(declaration: unknown) {
+        registered.push(declaration)
+        return () => { disposed.push(declaration) }
+      },
+    } as never)
     const fiber = await host.plugin(methodology, {})
+    await vi.waitFor(() => { expect(registered).toHaveLength(1) })
+    expect(registered).toEqual([{
+      name: 'triz',
+      owner: 'methodology',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    }])
     expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(true)
     expect((await host.systemPrompt.assemble()).sections.some(section => section.name === 'tool:triz')).toBe(true)
     await fiber.dispose()
     expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(false)
     expect((await host.systemPrompt.assemble()).sections.some(section => section.name === 'tool:triz')).toBe(false)
+    expect(disposed).toEqual(registered)
   })
 })

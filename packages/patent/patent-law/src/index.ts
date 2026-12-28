@@ -26,6 +26,7 @@ import { DEFAULT_CITATION_POLICY } from './verify.ts'
 import { ruleLockAtom, RuleLockHandler } from './rule-lock.ts'
 import type { CitationPolicy, CitationPolicySet } from './types.ts'
 import { globalAtomRegistry, globalStageHandlerRegistry } from '@deepseek-ai/dsh-patent-core'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
 
 // Public library API: the reference parser, the index loader, the verifier, and
 // the tool factory.
@@ -207,6 +208,13 @@ export function apply(ctx: Context, config: Config): void {
     unverified: config.onUnverified,
   }
   ctx.tools.register(createLawVerifyTool({ baselines, policies, supportThreshold: config.propositionSupport }))
+  ctx.inject(['patentCasePolicy'], scope => scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'law_verify',
+    owner: 'patent-law',
+    category: 'pure-compute',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  }), 'patent-law: law_verify'))
   // Register the rule-lock atom and handler as one owned effect: plugin
   // disposal must withdraw both from the shared registries. The shipped
   // manifests do not declare this gate; it stays available to custom manifests

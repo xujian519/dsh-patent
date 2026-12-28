@@ -12,7 +12,8 @@ import { basename, extname, isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PatentKnowledge } from '@deepseek-ai/dsh-patent-knowledge'
 import type {} from '@deepseek-ai/dsh-patent-case-policy'
-import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
+import type { CaseToolProducer, CaseToolScope } from '@deepseek-ai/dsh-patent-case-tools'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 // Declaration merge only: makes ctx.get('approval') resolve to the approval service.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { createLlmModelPort, globalAtomRegistry, globalStageHandlerRegistry, registerBuiltinAtoms, validateWorkflowBudget, validateWorkflowManifest } from '@deepseek-ai/dsh-patent-core'
@@ -38,11 +39,17 @@ import { pickRenderer } from './figure/render-selector.ts'
 import { PatentToolError } from './error.ts'
 import {
   createManagedApprovalVerifier,
-  MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
   resolveManagedToolAccess,
   resolveManagedToolScope,
 } from './managed-scope.ts'
 import { createManagedFilingHost, figureCapabilityProviderOptions } from './managed-filing-host.ts'
+import {
+  parseMatterLogRequest,
+  parseRecordFigureRequest,
+  parseVerifyFigureRequest,
+  registerPatentCaseAnchorsDeclaration,
+  registerPatentToolManagedDeclarations,
+} from './managed-declarations.ts'
 import { createPatentRuleManagedGate } from './managed-rule-gate.ts'
 import { resolveManagedWorkflowScope } from './managed-workflow.ts'
 import { figureRoute, resolveModelRoute } from './model-route.ts'
@@ -172,30 +179,6 @@ const FIGURE_TOOL_PRODUCER: CaseToolProducer = {
   actorName: 'patent-tools',
 }
 
-/** Declare the tools whose managed implementations call the case policy before side effects. */
-function registerManagedToolDeclarations(ctx: Context, names: readonly string[]): void {
-  ctx.inject(['patentCasePolicy'], (scope) => {
-    scope.effect(() => {
-      const disposers = names.map(name => scope.patentCasePolicy.registerManagedTool(name))
-      return () => {
-        for (const dispose of disposers.reverse()) dispose()
-      }
-    }, 'patent-tools: managed tools')
-  })
-}
-
-/** Declare pure deterministic tools that do not read or write case storage. */
-function registerManagedPureComputeToolDeclarations(ctx: Context, names: readonly string[]): void {
-  ctx.inject(['patentCasePolicy'], (scope) => {
-    scope.effect(() => {
-      const disposers = names.map(name => scope.patentCasePolicy.registerManagedPureComputeTool(name))
-      return () => {
-        for (const dispose of disposers.reverse()) dispose()
-      }
-    }, 'patent-tools: managed pure-compute tools')
-  })
-}
-
 /**
  * 判断部署是否完整发布正式成文所需的能力提供方。
  * @param providers - `patentFigureCapabilities` 服务值。
@@ -203,6 +186,22 @@ function registerManagedPureComputeToolDeclarations(ctx: Context, names: readonl
  */
 function publishesFilingProviders(providers: FigureCapabilityProviders | undefined): boolean {
   return providers !== undefined && FILING_PROVIDER_KEYS.every(key => providers[key] !== undefined)
+}
+
+function resolveParsedFigureScope(
+  ctx: Context,
+  exec: ToolRunContext,
+  parsed: ReturnType<typeof parseVerifyFigureRequest>,
+  args: unknown,
+): Promise<CaseToolScope | undefined> {
+  if (parsed === undefined) return Promise.resolve(undefined)
+  return resolveManagedToolScope(ctx, exec, {
+    action: parsed.action,
+    ...(parsed.caseId === undefined ? {} : { caseId: parsed.caseId }),
+    ...(parsed.targetDomainType === undefined ? {} : { targetDomainType: parsed.targetDomainType }),
+    request: args,
+    producer: FIGURE_TOOL_PRODUCER,
+  })
 }
 
 /**
@@ -566,6 +565,7 @@ function registerKnowledgeTools(wiring: PatentToolWiring): void {
     scope.tools.register(createPatentCaseAnchorsTool({
       search: query => knowledge.caseAnchorSearch(query),
     }))
+    registerPatentCaseAnchorsDeclaration(scope)
   })
   // 规范原文检索：法规条文与《专利审查指南》全文同出一库（知识库 documents 的两类文档）。
   wiring.ctx.tools.register(createLawSearchTool({
@@ -638,30 +638,6 @@ function registerWorkflowTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createPatentEvalTool())
   wiring.ctx.tools.register(createDraftClaimsTool())
   wiring.ctx.tools.register(createDraftSpecificationTool())
-  // Audited tools read only inline inputs or global read-only indexes and never case storage or models.
-  registerManagedPureComputeToolDeclarations(wiring.ctx, [
-    'draft_claims',
-    'draft_specification',
-    'validate_specification',
-    'claim_lint',
-    'rule_check',
-    'law_verify',
-    'domain_check',
-    'parse_office_action',
-    'patent_worker_validate',
-    'patent_eval',
-    'patent_plan_task',
-    'evaluate_evidence',
-    'check_claim_figure_coverage',
-    'check_patent_figure_consistency',
-    'compare_patent_figure_analysis',
-    'patent_case_search',
-    'patent_case_anchors',
-    'law_search',
-    'patent_corpus_status',
-    'patent_wiki_search',
-    'patent_kg_query',
-  ])
   wiring.ctx.tools.register(createValidateSpecificationTool())
   wiring.ctx.tools.register(createRuleCheckTool())
   wiring.ctx.tools.register(createClaimLintTool())
@@ -985,13 +961,7 @@ function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentC
     ...defined('workRoot', wiring.caseWorkRoot),
     allowCasePath: wiring.config.allowCasePath === true,
     approvals: () => wiring.ctx.get(PATENT_FIGURE_CAPABILITIES_SERVICE)?.approvals,
-    resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
-      action: 'figure.verify',
-      caseId: args.case_id,
-      targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
-      request: args,
-      producer: FIGURE_TOOL_PRODUCER,
-    }),
+    resolveManagedScope: (exec, args) => resolveParsedFigureScope(wiring.ctx, exec, parseVerifyFigureRequest(args), args),
     approvalsForScope: scope => createManagedApprovalVerifier(scope, {
       issuer: wiring.config.figureApprovalIssuer,
       signingKey: wiring.config.figureApprovalKey,
@@ -1053,22 +1023,8 @@ function registerFigureTools(wiring: PatentToolWiring, cadSourceFacade?: PatentC
     ...defined('waiverIssuer', wiring.config.figureWaiverApprovalIssuer),
     ...defined('waiverApprovalKey', wiring.config.figureWaiverApprovalKey),
     approval: () => wiring.ctx.get('approval'),
-    resolveManagedScope: (exec, args) => resolveManagedToolScope(wiring.ctx, exec, {
-      action: 'figure.review',
-      caseId: args.case_id,
-      targetDomainType: MANAGED_FIGURE_PROJECTION_DOMAIN_TYPE,
-      request: args,
-      producer: FIGURE_TOOL_PRODUCER,
-    }),
+    resolveManagedScope: (exec, args) => resolveParsedFigureScope(wiring.ctx, exec, parseRecordFigureRequest(args), args),
   }))
-  registerManagedToolDeclarations(wiring.ctx, [
-    'verify_patent_figure',
-    'record_figure_review',
-    'save_patent_filing_draft',
-    'build_patent_filing',
-    'patent_workflow_run',
-    'matter_log_append',
-  ])
   // 附图集拼版：把已出图、尚未落版的图形按图号顺序拼成提交附件，并另出摘要附图。
   // 拼版一定落在某法域的幅面上，`none` 在这里没有意义，退回 cnipa。
   wiring.ctx.tools.register(createAssemblePatentFiguresTool({
@@ -1156,10 +1112,11 @@ function registerFilingTools(wiring: PatentToolWiring): void {
   wiring.ctx.tools.register(createMatterLogAppendTool({
     resolveCwd: toolCwdResolver(wiring.ctx),
     resolveManagedAccess: async (exec, args) => {
-      const caseId = /^matter_[0-9a-f]{32}$/u.test(args.case_dir) ? args.case_dir : undefined
+      const parsed = parseMatterLogRequest(args)
+      if (parsed === undefined) return undefined
       return resolveManagedToolAccess(wiring.ctx, exec, {
-        action: 'matter.log.append',
-        ...(caseId === undefined ? {} : { caseId }),
+        action: parsed.action,
+        ...(parsed.caseId === undefined ? {} : { caseId: parsed.caseId }),
         caseLevel: true,
         request: args,
         producer: FIGURE_TOOL_PRODUCER,
@@ -1263,4 +1220,5 @@ export function registerPatentTools(ctx: Context, config: Config): void {
   }
   ctx.provide(PATENT_FILING_MANAGED_SERVICE, createManagedFilingHost(ctx, FIGURE_TOOL_PRODUCER, providerOptions))
   ctx.provide('patentRuleManagedGate', createPatentRuleManagedGate(ctx))
+  registerPatentToolManagedDeclarations(ctx, config)
 }

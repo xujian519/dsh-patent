@@ -83,6 +83,11 @@ export function createPolicyPorts(ctx: Context): PolicyPorts {
         return ctx.get('agents')?.get(sessionId)?.session
       },
     },
+    tools: {
+      accessOf(name) {
+        return ctx.tools.get(name)?.access
+      },
+    },
     modelAdmission,
   }
 }

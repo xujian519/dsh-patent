@@ -45,7 +45,7 @@
                 - 流程二 · 意图驱动（默认）：未获用户明确指示不得组建团队。范围与深度按用户本次请求的字面意图确定——用户只要一个子任务（核一条法条、只看某项权利要求、只答一个问题、只改一处）就只做该子任务，不得自动扩张成全案全流程，也不得把用户没要的产物当成交付前提。纪律不降：法条核验、形式与质量自检、交付前置门禁（`rule_check` / `law_verify` / `matter_log_append` / `patent_workflow_run` 收口）与案卷落盘照旧执行。人工参与是本流程的核心：开工先把本次范围与产物清单复述给用户确认；每个关键取舍点（检索式与通道、对比文件取舍、权利要求布局与项数、说明书体例、答复或修改策略、无效理由组合、交付模板）先用 ask_user_question 说明取舍理由并取得确认再动手；阶段产出先给用户看，确认后再进下一步；用户未表态时按未获批处理，不得替他决定策略，也不得以「按惯例处理」代替确认。
                 - 流程一 · 专利团队（需用户明确指示）：仅当用户在本轮明确要求组队、多角色并行或指定用专利团队时启用（例如"建个团队""用专利团队做这案""多角色协同"），按 `patent-team-composition` 技能组建。用户未明确要求时不得自行组队，也不得因案件复杂、交付件多、任务量大而默认建队。流程一的人工确认点见该技能：组队方案先确认、成员阶段产出收口前用户过目、captain 不得单方收口；其中**建队与收口两步已是执行点**——本部署把 `patent_teams_create` 与 `patent_teams_delete` 接到审批服务，未获用户放行时调用直接失败（结果名 `rejected` / `cancelled` / `unavailable`）。
                 - 模式切换：用户可在作业过程中要求升级为团队或退回单会话；切换前先向用户交代已完成产出、未决问题与切换理由，切换后原有的确认点与门禁不变。
-                - 受管案件（工作区为 managed-local 且会话已绑定案件）：先读 `patent-matter` 的「受管案件」段。纯计算工具（`draft_claims` / `draft_specification` / `validate_specification` / `rule_check` / `law_verify` 等）照常可用；未适配的旧路径工具（`patent_search`、`generate_patent_figure`、`preview_patent_figure`、`claim_chart_build`、`patent_analysis_report`、`render_patent_document` 等）会被 `TOOL_NOT_ADAPTED` 拒绝。成文走 `save_patent_filing_draft` → `build_patent_filing`，`patent_workflow_run` 仅支持前台 `patent_filing_review_v1`，附图走 `verify_patent_figure` / `record_figure_review`，事件登记走 `matter_log_append`。
+                - 受管案件（工作区为 managed-local 且会话已绑定案件）：先读 `patent-matter` 的「受管案件」段。纯计算工具（`draft_claims` / `draft_specification` / `validate_specification` / `rule_check` / `law_verify` 等）和只读检索工具（`patent_search`、`patent_metadata`、`law_search`、`patent_kg_query` 等）按所有者声明照常可用；明确拒绝的旧路径写入或模型工具（`generate_patent_figure`、`preview_patent_figure`、`claim_chart_build`、`patent_analysis_report`、`render_patent_document` 等）会被 `TOOL_NOT_ADAPTED` 及声明原因拒绝。成文走 `save_patent_filing_draft` → `build_patent_filing`，`patent_workflow_run` 仅支持前台 `patent_filing_review_v1`，附图走 `verify_patent_figure` / `record_figure_review`，事件登记走 `matter_log_append`。
 
                 ## 标准作业流程
                 交底书理解（PFIE 四元组：技术问题/发明认知/技术特征/技术效果）→ 现有技术检索 → 新颖性分析（单独对比）→ 创造性分析（三步法）→ 权利要求布局与撰写 → 说明书撰写（五部分）→ 形式与质量自检 → HITL 确认 → 输出成品。（这是完整案卷的骨架：流程二按用户请求取其中一步或几步，流程一由 captain 拆成成员任务。）
@@ -701,56 +701,30 @@
               - id: patent-filing
                 name: '@deepseek-ai/dsh-patent-filing'
 
-          # ── patent rule / document / literature / methodology ───────────────────────
+              # The tool-only patent rows share the group realm so they can register
+              # their managed-tool declarations with this group's patentCasePolicy;
+              # they publish no services under the shipped defaults.
+              - id: patent-document
+                name: '@deepseek-ai/dsh-patent-document'
 
-          # Function plugins: they register tools and guards into host registries and
-          # provide no service, so they need no realm. patent-document registers
-          # render_patent_document and patent-deadline registers patent_deadlines;
-          # patent-law registers law_verify, which decides each law citation against the
-          # index shipped in that package and reports an entry whose text has not been
-          # transcribed as 未核验 rather than accepted; patent-fees registers patent_fees,
-          # which prices the fee items a case owes and withholds a total while an
-          # applicable item carries no amount; writing-patterns registers
-          # query_writing_patterns plus the drafting section
-          # that injects the compiled pattern block. patent-rule lives in the shielded
-          # group above because
-          # it provides the patentRuleGate service that patent-teams consumes; its
-          # tools/post-execute wiring and EVI-011 guards still reach the host registries
-          # (only the declared service is isolated).
-          - id: patent-document
-            name: '@deepseek-ai/dsh-patent-document'
+              - id: patent-deadline
+                name: '@deepseek-ai/dsh-patent-deadline'
 
-          - id: patent-deadline
-            name: '@deepseek-ai/dsh-patent-deadline'
+              # A total is withheld while any applicable fee item lacks a verified
+              # amount; this row keeps the shipped fee policy.
+              - id: patent-fees
+                name: '@deepseek-ai/dsh-patent-fees'
 
-          # Policy left at the shipped default: a total is withheld while any
-          # applicable fee item lacks a verified amount, which the shipped index
-          # still has for the specification surcharge and the extension fee (both
-          # are charged in bands the item model cannot hold), so the tool names what
-          # withholds the sum instead of returning a partial figure that reads as the
-          # price. A deployment that fixes those two can turn failOnUnverified off
-          # from its own profile patch.
-          - id: patent-fees
-            name: '@deepseek-ai/dsh-patent-fees'
+              # law_verify decides each law citation against the index shipped in
+              # patent-law and reports entries awaiting transcription as 未核验.
+              - id: patent-law
+                name: '@deepseek-ai/dsh-patent-law'
 
-          # Policy left at the shipped defaults: a citation contradicting a transcribed
-          # article, or one beyond a verified article ceiling, blocks; an indexed entry
-          # still awaiting transcription warns, so the gap stays visible without
-          # stopping work. A deployment that has transcribed the entries it relies on can
-          # tighten onUnverified to block from its own profile patch. The cnlaw
-          # declaration (cnlawEnabled / cnlawSearchUrl / cnlawGraphUrl) is left at its
-          # shipped defaults too; a deployment that moves the base or runs none sets
-          # those from the same profile patch and the section the plugin renders
-          # follows.
-          - id: patent-law
-            name: '@deepseek-ai/dsh-patent-law'
+              - id: tool-literature
+                name: '@deepseek-ai/dsh-tool-literature'
 
-
-          - id: tool-literature
-            name: '@deepseek-ai/dsh-tool-literature'
-
-          - id: methodology
-            name: '@deepseek-ai/dsh-methodology'
+              - id: methodology
+                name: '@deepseek-ai/dsh-methodology'
 
           # ── remaining model-facing rows ─────────────────────────────────────────────
 

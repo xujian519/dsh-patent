@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ManagedToolDeclaration } from '@deepseek-ai/dsh-patent-case-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -91,6 +92,64 @@ describe('dsh-tool-literature (plugin-registered tools)', () => {
     const names = ctx.tools.getAll().map(s => s.name)
     expect(names).toContain('paper_search')
     expect(names).toContain('paper_list_sources')
+  })
+
+  it('declares literature tools through patentCasePolicy and withdraws them when disposed', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+
+    const registered: ManagedToolDeclaration[] = []
+    const disposed: string[] = []
+    ctx.provide('patentCasePolicy', {
+      registerManagedToolDeclaration(declaration: ManagedToolDeclaration) {
+        registered.push(declaration)
+        return () => { disposed.push(declaration.name) }
+      },
+    } as never)
+    const fiber = await ctx.plugin(tool, {})
+    await vi.waitFor(() => { expect(registered).toHaveLength(3) })
+
+    const search = registered.find(declaration => declaration.name === 'paper_search')
+    const sources = registered.find(declaration => declaration.name === 'paper_list_sources')
+    const download = registered.find(declaration => declaration.name === 'paper_download')
+    expect(search).toMatchObject({
+      name: 'paper_search',
+      owner: 'tool-literature',
+      category: 'read-only',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })
+    expect(sources).toEqual({
+      name: 'paper_list_sources',
+      owner: 'tool-literature',
+      category: 'read-only',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })
+    expect(download).toMatchObject({
+      name: 'paper_download',
+      owner: 'tool-literature',
+      category: 'explicit-deny',
+      caseAccess: 'write',
+      baseRevisionMode: 'none',
+      denyReason: '直接向工作区写下载文件，未接入案件外部变更登记',
+    })
+    expect(search?.parseRequest?.({ db: 'arxiv', query: 'attention' })).toEqual({
+      kind: 'case-restriction',
+      action: 'network.fetch',
+      purposes: ['search', 'paper_search'],
+      recipients: ['remote', 'paper_search'],
+    })
+    for (const args of [null, [], 'attention']) {
+      expect(search?.parseRequest?.(args)).toBeUndefined()
+    }
+
+    await fiber.dispose()
+    expect(disposed.sort()).toEqual(['paper_download', 'paper_list_sources', 'paper_search'])
   })
 
   it('paper_list_sources lists every source with no network', async () => {

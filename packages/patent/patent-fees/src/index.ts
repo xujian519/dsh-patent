@@ -13,6 +13,7 @@ import z from '@deepseek-ai/schemastery'
 import { loadFeeTable } from './fees.ts'
 import { createPatentFeesTool } from './tool/patent-fees.ts'
 import { DEFAULT_FEE_POLICY } from './compute.ts'
+import type {} from '@deepseek-ai/dsh-patent-case-policy'
 
 // Public library API: the index loader, the money arithmetic, the pricing engine,
 // and the tool factory.
@@ -82,4 +83,11 @@ export const Config: z<Config> = z.object({
 export function apply(ctx: Context, config: Config): void {
   const table = loadFeeTable(config.feeTablePath)
   ctx.tools.register(createPatentFeesTool({ table, policy: { failOnUnverified: config.failOnUnverified } }))
+  ctx.inject(['patentCasePolicy'], scope => scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'patent_fees',
+    owner: 'patent-fees',
+    category: 'pure-compute',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  }), 'patent-fees: patent_fees'))
 }

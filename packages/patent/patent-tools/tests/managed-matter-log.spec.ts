@@ -100,7 +100,26 @@ async function fixture() {
   await ctx.plugin(WorkingDirectory, { defaultDirectory: workspace })
   await ctx.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
   await ctx.plugin(PatentCasePolicy, { workspaces: [workspace] })
-  ctx.patentCasePolicy.registerManagedTool('matter_log_append')
+  ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name: 'matter_log_append',
+    owner: 'test',
+    category: 'managed-write',
+    caseAccess: 'write',
+    baseRevisionMode: 'case-level',
+    parseRequest: (args) => {
+      const record = typeof args === 'object' && args !== null && !Array.isArray(args)
+        ? args as Record<string, unknown>
+        : undefined
+      const caseDir = typeof record?.case_dir === 'string' ? record.case_dir : undefined
+      const caseId = caseDir !== undefined && /^matter_[0-9a-f]{32}$/u.test(caseDir) ? caseDir : undefined
+      return {
+        kind: 'managed-operation',
+        action: 'matter.log.append',
+        ...(caseId === undefined ? {} : { caseId }),
+        caseLevel: true,
+      }
+    },
+  })
   const host = createCaseHostWriter(ctx.patentCase)
   const create = await ctx.patentCase.beginOperation(operation('case.create'))
   await host.initializeCasePackage(create.context, workspace, record('case.bootstrap', {

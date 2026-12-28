@@ -21678,6 +21678,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
@@ -21712,6 +21715,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
@@ -21761,6 +21767,9 @@ importers:
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-patent-deadline':
         specifier: workspace:*
         version: link:../patent-deadline
@@ -21813,6 +21822,9 @@ importers:
       '@deepseek-ai/dsh-patent-capabilities':
         specifier: workspace:*
         version: link:../patent-capabilities
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-patent-core':
         specifier: workspace:*
         version: link:../patent-core
@@ -21896,6 +21908,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
@@ -22389,6 +22404,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
@@ -22426,6 +22444,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-patent-case-policy':
+        specifier: workspace:*
+        version: link:../patent-case-policy
       '@deepseek-ai/dsh-patent-law':
         specifier: workspace:*
         version: link:../patent-law

@@ -128,6 +128,94 @@ export interface ManagedToolOperationRequest {
   readonly operationKey?: string
 }
 
+/** Admission category declared by the plugin that owns one registered tool. */
+export type ManagedToolCategory =
+  | 'pure-compute'
+  | 'read-only'
+  | 'managed-write'
+  | 'coordination'
+  | 'explicit-deny'
+
+/** What a declared tool may do with managed case content. */
+export type ManagedToolCaseAccess = 'none' | 'read' | 'write'
+
+/** How a declared managed-write tool selects the base revisions of its operation. */
+export type ManagedToolBaseRevisionMode = 'none' | 'current-head' | 'explicit' | 'case-level'
+
+/** Parsed admission request produced by a declaration's argument parser. */
+export type ManagedToolParsedRequest =
+  | {
+    /** The parser selected a managed case operation. */
+    readonly kind: 'managed-operation'
+    /** Non-empty governed action recorded on the operation. */
+    readonly action: string
+    /** Optional case identity supplied by the call for binding checks. */
+    readonly caseId?: string
+    /** Resource domain anchoring a current-head base revision. */
+    readonly targetDomainType?: string
+    /** Explicit base revisions named by the call. */
+    readonly baseRevisions?: readonly ManagedToolBaseRevision[]
+    /** True for a case-level operation without resource bases. */
+    readonly caseLevel?: boolean
+    /** New resource types initialized by the operation. */
+    readonly newResources?: readonly ManagedToolNewResource[]
+    /** Key distinguishing multiple operations performed by one tool call. */
+    readonly operationKey?: string
+  }
+  | {
+    /** The parser selected a restriction-checked read-only action. */
+    readonly kind: 'case-restriction'
+    /** Non-empty action evaluated against active case restrictions. */
+    readonly action: string
+    /** Purpose labels matched by restriction selectors. */
+    readonly purposes?: readonly string[]
+    /** Recipient labels matched by restriction selectors. */
+    readonly recipients?: readonly string[]
+  }
+
+/** Owner-declared managed-case admission record for one registered tool. */
+export interface ManagedToolDeclaration {
+  /** Exact registered tool name; declarations never match by wildcard. */
+  readonly name: string
+  /** Owning package or plugin id recorded in the managed-tool matrix. */
+  readonly owner: string
+  /** Unique admission category for this tool. */
+  readonly category: ManagedToolCategory
+  /** Whether the tool reads or writes managed case content. */
+  readonly caseAccess: ManagedToolCaseAccess
+  /** Resource domain for a managed-write declaration, when one applies. */
+  readonly resourceDomain?: string
+  /** How the tool selects base revisions for a managed operation. */
+  readonly baseRevisionMode: ManagedToolBaseRevisionMode
+  /** Parses one model-supplied argument value into an admission request. */
+  readonly parseRequest?: (args: unknown) => ManagedToolParsedRequest | undefined
+  /** Why a tool is explicitly denied in managed Sessions; required for explicit-deny. */
+  readonly denyReason?: string
+}
+
+/** Owner-supplied declaration fields before the installer binds the owner id. */
+export type ManagedToolDeclarationInput = Omit<ManagedToolDeclaration, 'owner'>
+
+/** Serializable view of one live managed-tool declaration. */
+export interface ManagedToolDeclarationView {
+  /** Exact registered tool name. */
+  readonly name: string
+  /** Owning package or plugin id. */
+  readonly owner: string
+  /** Unique admission category. */
+  readonly category: ManagedToolCategory
+  /** Whether the tool reads or writes managed case content. */
+  readonly caseAccess: ManagedToolCaseAccess
+  /** Resource domain for a managed-write declaration, when present. */
+  readonly resourceDomain?: string
+  /** How the tool selects base revisions for a managed operation. */
+  readonly baseRevisionMode: ManagedToolBaseRevisionMode
+  /** Whether the declaration binds an argument parser. */
+  readonly requestParser: boolean
+  /** Explicit denial reason for an explicit-deny declaration. */
+  readonly denyReason?: string
+}
+
 /** Host-built operation start input and exact restriction dimensions for one adapted tool call. */
 export interface ResolvedManagedToolOperation {
   /** Configured workspace containing the bound matter. */

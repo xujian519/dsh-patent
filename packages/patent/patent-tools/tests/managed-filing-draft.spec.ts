@@ -24,6 +24,7 @@ import type { SpecDraft } from '@deepseek-ai/dsh-patent-core'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from '@deepseek-ai/dsh-patent-filing'
 import { createSavePatentFilingDraftTool } from '@deepseek-ai/dsh-patent-filing'
+import { parseSavePatentFilingDraftRequest } from '@deepseek-ai/dsh-patent-filing/src/managed-declarations.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -131,7 +132,17 @@ async function fixture(options: { readonly mountPolicy?: boolean } = {}) {
   ctx.tools.register(createSavePatentFilingDraftTool({
     managedHost: () => ctx.get('patentFilingManaged'),
   }))
-  if (options.mountPolicy !== false) ctx.patentCasePolicy.registerManagedTool('save_patent_filing_draft')
+  if (options.mountPolicy !== false) {
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'save_patent_filing_draft',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'patent.filing.draft',
+      baseRevisionMode: 'explicit',
+      parseRequest: parseSavePatentFilingDraftRequest,
+    })
+  }
   return { ctx, workspace }
 }
 
@@ -386,7 +397,7 @@ describe('managed filing draft writer', () => {
       draft_resource_id: 'resource_11111111111111111111111111111111',
       caseId: String(matterId),
     })
-    expect(unmatched).toMatchObject({ isError: true, error: { info: { code: 'invalid_tool_input' } } })
+    expect(unmatched).toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
 
     const legacy = await saveDraft(ctx, undefined, 'save-legacy', { draft: draftFixture() })
     expect(legacy).toMatchObject({ isError: true, error: { info: { code: 'setup_required' } } })

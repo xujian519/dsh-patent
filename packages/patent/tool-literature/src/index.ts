@@ -14,6 +14,21 @@ import { createLiteratureRegistry } from './runtime/create-literature-registry.t
 import { createPaperSearchTool } from './tool/paper-search.ts'
 import { createPaperListSourcesTool } from './tool/paper-list-sources.ts'
 import { createPaperDownloadTool } from './tool/paper-download.ts'
+import {
+  type ManagedToolDeclarationInput,
+} from '@deepseek-ai/dsh-patent-case-policy'
+
+function networkParser(tool: string): NonNullable<ManagedToolDeclarationInput['parseRequest']> {
+  return (args) => {
+    if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
+    return {
+      kind: 'case-restriction',
+      action: 'network.fetch',
+      purposes: ['search', tool],
+      recipients: ['remote', tool],
+    }
+  }
+}
 
 // Re-export the public API surface for consumers.
 export { ConnectorRegistry } from './runtime/connector-registry.ts'
@@ -123,4 +138,30 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(createPaperListSourcesTool(registry))
   // 论文 PDF 下载：直链优先，ego 提取链接兜底（统一 ego 栈）。
   ctx.tools.register(createPaperDownloadTool({ registry, extractor: new EgoExtractor() }))
+  ctx.inject(['patentCasePolicy'], (scope) => {
+    for (const declaration of [
+      {
+        name: 'paper_search',
+        category: 'read-only',
+        caseAccess: 'none',
+        baseRevisionMode: 'none',
+        parseRequest: networkParser('paper_search'),
+      },
+      {
+        name: 'paper_list_sources',
+        category: 'read-only',
+        caseAccess: 'none',
+        baseRevisionMode: 'none',
+      },
+      {
+        name: 'paper_download',
+        category: 'explicit-deny',
+        caseAccess: 'write',
+        baseRevisionMode: 'none',
+        denyReason: '直接向工作区写下载文件，未接入案件外部变更登记',
+      },
+    ] as const) {
+      scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({ ...declaration, owner: 'tool-literature' }), `tool-literature: ${declaration.name}`)
+    }
+  })
 }

@@ -23,6 +23,8 @@ kind: "package-reference"
 
 模型先通过 `paper_list_sources` 发现可用的 `db` id，再通过 `paper_search` 查询具体数据源、用 `paper_download` 下载论文 PDF；无论接入多少个数据源，模型可见的工具数都恒定为三个。三个工具都是对公开数据源的无状态操作，不依赖 agent 或会话。
 
+在受管专利案件策略下，`paper_search` 声明为带 `network.fetch` 限制解析器的 `read-only` 工具。`paper_list_sources` 只读取进程内的连接器注册表，不带联网解析器，因此 `network.fetch` 拒绝不会阻止它。`paper_download` 在写入接入受管案件存储前保持明确拒绝。
+
 ### paper_list_sources
 
 在无网络 I/O 的情况下列出连接器目录：每个数据源的 `id`、`name` 与 `description`，以及去重后的域名集合（目前仅 `literature`）。接受一个可选的 `domain` 过滤参数。

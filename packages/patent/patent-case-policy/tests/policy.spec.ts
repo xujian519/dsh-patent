@@ -36,6 +36,8 @@ import ToolRuntime, { defineTool, type PostToolDecision, type PreToolDecision, t
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import PatentCasePolicy, {
   type Config as PolicyConfig,
+  type ManagedToolDeclaration,
+  type ManagedToolDeclarationInput,
   type ManagedToolExecution,
   type ManagedToolOperationRequest,
   type ResolvedManagedToolOperation,
@@ -333,7 +335,7 @@ function managedToolOperationProbe(ctx: Context): (
       return { ok: true }
     },
   }))
-  ctx.patentCasePolicy.registerManagedTool('managed_tool_operation_probe')
+  declareWrite(ctx, 'managed_tool_operation_probe')
   return async (agent, request, callId = 'scope-call') => {
     next = request
     resolved = undefined
@@ -565,6 +567,83 @@ async function registerTools(
     }))
   }
   return bodies
+}
+
+function declarePure(ctx: Context, name: string): () => void {
+  return ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name,
+    owner: 'policy-test',
+    category: 'pure-compute',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  })
+}
+
+function declareCoordination(ctx: Context, name: string): () => void {
+  return ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name,
+    owner: 'policy-test',
+    category: 'coordination',
+    caseAccess: 'none',
+    baseRevisionMode: 'none',
+  })
+}
+
+function declareReadOnly(
+  ctx: Context,
+  name: string,
+  parseRequest?: ManagedToolDeclaration['parseRequest'],
+  caseAccess: 'none' | 'read' = 'none',
+): () => void {
+  return ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name,
+    owner: 'policy-test',
+    category: 'read-only',
+    caseAccess,
+    baseRevisionMode: 'none',
+    ...(parseRequest === undefined ? {} : { parseRequest }),
+  })
+}
+
+function declareDenied(
+  ctx: Context,
+  name: string,
+  denyReason = '测试声明：该工具不适用于受管会话',
+  caseAccess: ManagedToolDeclaration['caseAccess'] = 'none',
+): () => void {
+  return ctx.patentCasePolicy.registerManagedToolDeclaration({
+    name,
+    owner: 'policy-test',
+    category: 'explicit-deny',
+    caseAccess,
+    baseRevisionMode: 'none',
+    denyReason,
+  })
+}
+
+function declareWrite(ctx: Context, name: string, overrides: Partial<ManagedToolDeclaration> = {}): () => void {
+  const declaration: ManagedToolDeclaration = {
+    name,
+    owner: 'policy-test',
+    category: 'managed-write',
+    caseAccess: 'write',
+    baseRevisionMode: 'case-level',
+    parseRequest: (args) => {
+      const record = typeof args === 'object' && args !== null && !Array.isArray(args)
+        ? args as Record<string, unknown>
+        : undefined
+      const raw = record?.['case_id']
+      const caseId = typeof raw === 'string' ? raw : undefined
+      return {
+        kind: 'managed-operation',
+        action: 'policy.test',
+        ...(caseId === undefined ? {} : { caseId }),
+        caseLevel: true,
+      }
+    },
+    ...overrides,
+  }
+  return ctx.patentCasePolicy.registerManagedToolDeclaration(declaration)
 }
 
 describe('managed patent-case model policy', () => {
@@ -866,7 +945,7 @@ describe('managed patent-case Session binding and configuration', () => {
     await expect(policyConfigContext({ workspaces: [join(workspace, 'nested'), workspace] }))
       .rejects.toThrow(/must not overlap/)
     const ctx = await policyConfigContext({ workspaces: [workspace, workspace], localProviders: ['mock', 'mock'] })
-    ctx.patentCasePolicy.registerManagedTool('config-probe')()
+    declareWrite(ctx, 'config-probe')()
     const empty = await policyConfigContext({})
     await registerTools(empty)
     const unmanaged = await makeAgent(empty, tmpdir(), 'empty-policy')
@@ -944,7 +1023,7 @@ describe('managed patent-case tool policy', () => {
     expect(bodies.get('custom_network_probe') ?? 0).toBe(0)
     expect(bodies.get('custom_file_probe') ?? 0).toBe(0)
     expect(bodies.get('custom_interactive_probe')).toBe(1)
-    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool('custom_file_probe'))
+    expect(() => declarePure(ctx, 'custom_file_probe'))
       .toThrow(/built-in tool/)
   })
 
@@ -1010,8 +1089,8 @@ describe('managed patent-case tool policy', () => {
 
     expect(await call(ctx, agent, 'draft_claims', {}))
       .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
-    const disposePure = ctx.patentCasePolicy.registerManagedPureComputeTool('draft_claims')
-    const disposeCoordination = ctx.patentCasePolicy.registerManagedCoordinationTool('patent_teams_create')
+    const disposePure = declarePure(ctx, 'draft_claims')
+    const disposeCoordination = declareCoordination(ctx, 'patent_teams_create')
 
     expect(await call(ctx, agent, 'draft_claims', {})).toMatchObject({ isError: false })
     expect(await call(ctx, agent, 'patent_teams_create', {})).toMatchObject({ isError: false })
@@ -1033,11 +1112,11 @@ describe('managed patent-case tool policy', () => {
     expect(await call(ctx, agent, 'patent_teams_create', {}))
       .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
 
-    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool(' ')).toThrow(/must not be empty/)
-    const disposeAgain = ctx.patentCasePolicy.registerManagedPureComputeTool('draft_claims')
-    expect(() => ctx.patentCasePolicy.registerManagedCoordinationTool('draft_claims')).toThrow(/already registered/)
-    expect(() => ctx.patentCasePolicy.registerManagedPureComputeTool('write')).toThrow(/built-in tool/)
-    expect(() => ctx.patentCasePolicy.registerManagedTool('draft_claims')).toThrow(/already registered/)
+    expect(() => declarePure(ctx, ' ')).toThrow(/must not be empty/)
+    const disposeAgain = declarePure(ctx, 'draft_claims')
+    expect(() => declareCoordination(ctx, 'draft_claims')).toThrow(/already registered/)
+    expect(() => declarePure(ctx, 'write')).toThrow(/built-in tool/)
+    expect(() => declareWrite(ctx, 'draft_claims')).toThrow(/already registered/)
     disposeAgain()
   })
 
@@ -1104,7 +1183,7 @@ describe('managed patent-case tool policy', () => {
         return { ok: true }
       },
     }))
-    ctx.patentCasePolicy.registerManagedTool('legacy_mode_probe')
+    declareWrite(ctx, 'legacy_mode_probe')
     const agent = await makeAgent(ctx, workspace, 'legacy-mode-barrier')
     const pending = call(ctx, agent, 'legacy_mode_probe', {})
     await entered
@@ -1229,11 +1308,11 @@ describe('managed patent-case tool policy', () => {
     const agent = await makeAgent(ctx, workspace, 'adapted-tool')
     await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
     expect((await call(ctx, agent, 'generate_patent_figure', {})).isError).toBe(true)
-    const dispose = ctx.patentCasePolicy.registerManagedTool('generate_patent_figure')
+    const dispose = declareWrite(ctx, 'generate_patent_figure')
     expect((await call(ctx, agent, 'generate_patent_figure', {})).isError).toBe(false)
     dispose()
     expect((await call(ctx, agent, 'generate_patent_figure', {})).isError).toBe(true)
-    expect(() => ctx.patentCasePolicy.registerManagedTool(' ')).toThrow(/must not be empty/)
+    expect(() => declareWrite(ctx, ' ')).toThrow(/must not be empty/)
   })
 
   it('auto-binds an unbound Session from a unique materialized file and refuses ambiguity', async () => {
@@ -2231,7 +2310,7 @@ describe('managed tool operation resolution', () => {
         return { ok: true }
       },
     }))
-    ctx.patentCasePolicy.registerManagedTool('adapted_case_probe')
+    declareWrite(ctx, 'adapted_case_probe')
     ctx.tools.register(defineTool({
       name: 'adapted_argument_probe',
       description: 'adapted argument probe',
@@ -2245,11 +2324,35 @@ describe('managed tool operation resolution', () => {
         return { ok: true }
       },
     }))
-    ctx.patentCasePolicy.registerManagedTool('adapted_argument_probe')
+    declareWrite(ctx, 'adapted_argument_probe')
+    ctx.tools.register(defineTool({
+      name: 'adapted_fallback_probe',
+      description: 'adapted fallback probe',
+      parameters: { case_id: { type: 'string' } },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'ok' }],
+      },
+      execute: async () => {
+        calls += 1
+        return { ok: true }
+      },
+    }))
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'adapted_fallback_probe',
+      owner: 'policy-test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      baseRevisionMode: 'case-level',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'policy.test', caseLevel: true }),
+    })
     const agent = await makeAgent(ctx, workspace, 'managed-local-adapted-probe')
 
     expect(await call(ctx, agent, 'adapted_case_probe', { case_id: String(matterId) })).toMatchObject({ isError: false })
     expect(calls).toBe(1)
+    expect(await call(ctx, agent, 'adapted_fallback_probe', { case_id: String(matterId) }))
+      .toMatchObject({ isError: false })
+    expect(calls).toBe(2)
     expect(await call(ctx, agent, 'adapted_case_probe', { case_id: String(secondMatterId) }))
       .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
     expect(await call(ctx, agent, 'adapted_case_probe', { case_id: 'legacy-case' }))
@@ -2258,7 +2361,7 @@ describe('managed tool operation resolution', () => {
       .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
     expect(await call(ctx, agent, 'adapted_argument_probe', null))
       .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
-    expect(calls).toBe(1)
+    expect(calls).toBe(2)
   })
 
   it('leaves writes outside configured workspaces on the legacy path without patentCase', async () => {
@@ -2267,5 +2370,604 @@ describe('managed tool operation resolution', () => {
     const agent = await makeAgent(ctx, workspace, 'legacy-write-without-case-service')
     expect(await call(ctx, agent, 'write', { file_path: join(outside, 'outside.md'), content: 'x' }))
       .toMatchObject({ isError: false })
+  })
+})
+
+describe('declarative managed-tool admission', () => {
+  function probeTool(name: string, bodies: Map<string, number>, access?: 'file' | 'network' | 'interactive') {
+    return defineTool({
+      name,
+      ...(access === undefined ? {} : { access }),
+      description: name,
+      parameters: access === 'file' ? { file_path: { type: 'string', required: true } } : {},
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'ok' }],
+      },
+      execute: async () => {
+        bodies.set(name, (bodies.get(name) ?? 0) + 1)
+        return { ok: true }
+      },
+    })
+  }
+
+  it('admits pure-compute and read-only tools, enforces read-only restrictions, and explains explicit denials', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'decl-admitted')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    declarePure(ctx, 'draft_claims')
+    let parserArgs: unknown
+    declareReadOnly(ctx, 'patent_search', (args) => {
+      parserArgs = args
+      return {
+        kind: 'case-restriction',
+        action: 'network.fetch',
+        purposes: ['search', 'patent_search'],
+        recipients: ['remote', 'patent_search'],
+      }
+    })
+    expect(await call(ctx, agent, 'draft_claims', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, agent, 'patent_search', { query: 'x' })).toMatchObject({ isError: false })
+    expect(parserArgs).toEqual({ query: 'x' })
+    expect(bodies.get('draft_claims')).toBe(1)
+    expect(bodies.get('patent_search')).toBe(1)
+
+    await addRestriction(ctx, workspace, [{ ruleId: 'no-network', effect: 'deny', action: 'network.fetch' }])
+    expect(await call(ctx, agent, 'patent_search', { query: 'y' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('patent_search')).toBe(1)
+
+    declareDenied(ctx, 'generate_patent_figure', '旧路径直接写文件')
+    const denied = await call(ctx, agent, 'generate_patent_figure', {})
+    expect(denied).toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    expect(denied.content.map(block => block.type === 'text' ? block.text : '').join('\n'))
+      .toContain('旧路径直接写文件')
+    expect(bodies.get('generate_patent_figure') ?? 0).toBe(0)
+
+    expect(await call(ctx, agent, 'search_patent_figure', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'TOOL_NOT_ADAPTED' } } })
+    expect(bodies.get('search_patent_figure') ?? 0).toBe(0)
+  })
+
+  it('keeps explicit-deny tools on the legacy path when no managed case governs the workspace', async () => {
+    const { ctx, workspace, bodies } = await fixture({ initializeCase: false })
+    declareDenied(ctx, 'generate_patent_figure', '旧路径直接写文件')
+    const agent = await makeAgent(ctx, workspace, 'decl-legacy')
+    expect(await call(ctx, agent, 'generate_patent_figure', {})).toMatchObject({ isError: false })
+    expect(bodies.get('generate_patent_figure')).toBe(1)
+  })
+
+  it('enforces declared case reads and refuses unbound sessions in governed workspaces', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    ctx.tools.register(probeTool('case_read_probe', bodies))
+    ctx.tools.register(probeTool('network_read_probe', bodies))
+    ctx.tools.register(probeTool('local_read_probe', bodies))
+    declareReadOnly(ctx, 'case_read_probe', () => ({
+      kind: 'case-restriction',
+      action: 'figure.search',
+      purposes: ['search', 'case_read_probe'],
+    }), 'read')
+    declareReadOnly(ctx, 'network_read_probe', () => ({
+      kind: 'case-restriction',
+      action: 'network.fetch',
+      purposes: ['search', 'network_read_probe'],
+      recipients: ['remote', 'network_read_probe'],
+    }))
+    declareReadOnly(ctx, 'local_read_probe')
+
+    const unbound = await makeAgent(ctx, workspace, 'decl-unbound-governed')
+    expect(await call(ctx, unbound, 'case_read_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(await call(ctx, unbound, 'network_read_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'CASE_NOT_ADOPTED' } } })
+    expect(bodies.get('case_read_probe') ?? 0).toBe(0)
+    expect(bodies.get('network_read_probe') ?? 0).toBe(0)
+
+    const bound = await makeAgent(ctx, workspace, 'decl-bound-case-read')
+    await ctx.patentCasePolicy.bindSession(bound, { workspaceRoot: workspace, matterId })
+    await addRestriction(ctx, workspace, [
+      { ruleId: 'no-figure-read', effect: 'deny', action: 'figure.search' },
+      { ruleId: 'no-network', effect: 'deny', action: 'network.fetch' },
+    ])
+    expect(await call(ctx, bound, 'case_read_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(await call(ctx, bound, 'network_read_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(await call(ctx, bound, 'local_read_probe', {}))
+      .toMatchObject({ isError: false })
+    expect(bodies.get('case_read_probe') ?? 0).toBe(0)
+    expect(bodies.get('network_read_probe') ?? 0).toBe(0)
+    expect(bodies.get('local_read_probe')).toBe(1)
+  })
+
+  it('rejects malformed and duplicate declarations at registration', async () => {
+    const { ctx } = await fixture()
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: ' ',
+      owner: 'test',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })).toThrow(/must not be empty/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-pure',
+      owner: 'test',
+      category: 'pure-compute',
+      caseAccess: 'write',
+      baseRevisionMode: 'none',
+    })).toThrow(/caseAccess none/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-pure-base',
+      owner: 'test',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      baseRevisionMode: 'current-head',
+    })).toThrow(/baseRevisionMode none/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-pure-extra',
+      owner: 'test',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      resourceDomain: 'domain',
+      baseRevisionMode: 'none',
+    })).toThrow(/cannot declare a resource domain/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-owner',
+      owner: ' ',
+      category: 'pure-compute',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })).toThrow(/owner must not be empty/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-write',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'domain',
+      baseRevisionMode: 'current-head',
+    })).toThrow(/request parser/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-read',
+      owner: 'test',
+      category: 'read-only',
+      caseAccess: 'read',
+      baseRevisionMode: 'none',
+    })).toThrow(/request parser/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-read-write',
+      owner: 'test',
+      category: 'read-only',
+      caseAccess: 'write',
+      baseRevisionMode: 'none',
+    })).toThrow(/cannot write case content/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-read-base',
+      owner: 'test',
+      category: 'read-only',
+      caseAccess: 'none',
+      baseRevisionMode: 'current-head',
+    })).toThrow(/baseRevisionMode none/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-read-domain',
+      owner: 'test',
+      category: 'read-only',
+      caseAccess: 'none',
+      resourceDomain: 'domain',
+      baseRevisionMode: 'none',
+    })).toThrow(/cannot declare a resource domain/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-read-deny',
+      owner: 'test',
+      category: 'read-only',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+      denyReason: 'reason',
+    })).toThrow(/denial reason/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-write-access',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'read',
+      baseRevisionMode: 'case-level',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write', caseLevel: true }),
+    })).toThrow(/caseAccess write/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-write-base',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      baseRevisionMode: 'none',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write', caseLevel: true }),
+    })).toThrow(/base revision mode/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-write-domain',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      baseRevisionMode: 'current-head',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write' }),
+    })).toThrow(/require a resource domain/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-write-deny',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      baseRevisionMode: 'case-level',
+      denyReason: 'reason',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write', caseLevel: true }),
+    })).toThrow(/denial reason/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-deny',
+      owner: 'test',
+      category: 'explicit-deny',
+      caseAccess: 'none',
+      baseRevisionMode: 'none',
+    })).toThrow(/denial reason/)
+    expect(() => ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'bad-deny-domain',
+      owner: 'test',
+      category: 'explicit-deny',
+      caseAccess: 'none',
+      resourceDomain: 'domain',
+      baseRevisionMode: 'none',
+      denyReason: '旧路径',
+    })).toThrow(/cannot declare a resource domain/)
+    expect(() => declareDenied(ctx, 'write')).toThrow(/built-in tool/)
+    declarePure(ctx, 'draft_claims')
+    expect(() => declareCoordination(ctx, 'draft_claims')).toThrow(/already registered/)
+  })
+
+  it('serializes declarations in exact-name order with optional fields', async () => {
+    const { ctx } = await fixture()
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'alpha_write',
+      owner: 'policy-test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'domain-a',
+      baseRevisionMode: 'current-head',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write', targetDomainType: 'domain-a' }),
+    })
+    const disposePure = declarePure(ctx, 'middle_pure')
+    declareDenied(ctx, 'zeta_denied', '旧路径')
+    const names = new Set(['alpha_write', 'middle_pure', 'zeta_denied'])
+    const declarations = ctx.patentCasePolicy.readManagedToolDeclarations()
+      .filter(declaration => names.has(declaration.name))
+    expect(declarations).toEqual([
+      {
+        name: 'alpha_write',
+        owner: 'policy-test',
+        category: 'managed-write',
+        caseAccess: 'write',
+        resourceDomain: 'domain-a',
+        baseRevisionMode: 'current-head',
+        requestParser: true,
+      },
+      {
+        name: 'middle_pure',
+        owner: 'policy-test',
+        category: 'pure-compute',
+        caseAccess: 'none',
+        baseRevisionMode: 'none',
+        requestParser: false,
+      },
+      {
+        name: 'zeta_denied',
+        owner: 'policy-test',
+        category: 'explicit-deny',
+        caseAccess: 'none',
+        baseRevisionMode: 'none',
+        requestParser: false,
+        denyReason: '旧路径',
+      },
+    ])
+    disposePure()
+    disposePure()
+  })
+
+  it('handles parser failures and unbound restriction checks without bypassing them', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    ctx.tools.register(probeTool('throwing_read_probe', bodies))
+    ctx.tools.register(probeTool('non_error_read_probe', bodies))
+    ctx.tools.register(probeTool('empty_read_probe', bodies))
+    ctx.tools.register(probeTool('wrong_kind_write_probe', bodies))
+    ctx.tools.register(probeTool('bare_read_probe', bodies))
+    ctx.tools.register(probeTool('outside_read_probe', bodies))
+    declareReadOnly(ctx, 'throwing_read_probe', () => {
+      throw new Error('解析失败')
+    })
+    declareReadOnly(ctx, 'non_error_read_probe', () => {
+      const failure: unknown = '非 Error 失败'
+      throw failure
+    })
+    declareReadOnly(ctx, 'empty_read_probe', () => undefined)
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'wrong_kind_write_probe',
+      owner: 'policy-test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      baseRevisionMode: 'case-level',
+      parseRequest: () => ({ kind: 'case-restriction', action: 'wrong' }),
+    })
+    declareReadOnly(ctx, 'bare_read_probe', () => ({ kind: 'case-restriction', action: 'bare.read' }))
+    declareReadOnly(ctx, 'outside_read_probe', () => ({ kind: 'case-restriction', action: 'outside.read' }))
+
+    const bound = await makeAgent(ctx, workspace, 'decl-parser-bound')
+    await ctx.patentCasePolicy.bindSession(bound, { workspaceRoot: workspace, matterId })
+    for (const name of ['throwing_read_probe', 'non_error_read_probe', 'empty_read_probe', 'wrong_kind_write_probe']) {
+      const result = await call(ctx, bound, name, {})
+      expect(result, name).toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+      expect(bodies.get(name) ?? 0, name).toBe(0)
+    }
+    expect(await call(ctx, bound, 'bare_read_probe', {})).toMatchObject({ isError: false })
+    expect(bodies.get('bare_read_probe')).toBe(1)
+
+    const outside = await tempDirectory('dsh-case-policy-outside-read-')
+    const unbound = await makeAgent(ctx, outside, 'decl-parser-outside-unbound')
+    expect(await call(ctx, unbound, 'outside_read_probe', {})).toMatchObject({ isError: false })
+    expect(await call(ctx, undefined, 'outside_read_probe', {}, 'outside-read-no-agent'))
+      .toMatchObject({ isError: false })
+    expect(bodies.get('outside_read_probe')).toBe(2)
+  })
+
+  it('rejects base-mode mismatches and accepts matching new resources', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'decl-mismatch-modes')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const mismatches: readonly Omit<ManagedToolDeclaration, 'name' | 'owner'>[] = [
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        resourceDomain: 'domain-a',
+        baseRevisionMode: 'current-head',
+        parseRequest: () => ({ kind: 'managed-operation', action: ' ', targetDomainType: 'domain-a' }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        resourceDomain: 'domain-a',
+        baseRevisionMode: 'current-head',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          targetDomainType: 'domain-a',
+          caseLevel: true,
+        }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        baseRevisionMode: 'case-level',
+        parseRequest: () => ({ kind: 'managed-operation', action: 'write' }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        baseRevisionMode: 'case-level',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          caseLevel: true,
+          targetDomainType: 'domain-a',
+        }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        baseRevisionMode: 'case-level',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          caseLevel: true,
+          baseRevisions: [{
+            resourceId: brandString<ResourceId>('resource_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+            revisionId: brandString<RevisionId>('revision_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+          }],
+        }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        baseRevisionMode: 'case-level',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          caseLevel: true,
+          newResources: [{ domainType: 'domain-a' }],
+        }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        resourceDomain: 'domain-a',
+        baseRevisionMode: 'explicit',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          baseRevisions: [],
+          newResources: [],
+        }),
+      },
+      {
+        category: 'managed-write',
+        caseAccess: 'write',
+        resourceDomain: 'domain-a',
+        baseRevisionMode: 'explicit',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          newResources: [{ domainType: ' ' }],
+        }),
+      },
+    ]
+    for (const [index, declaration] of mismatches.entries()) {
+      const name = `mismatch_mode_probe_${String(index)}`
+      ctx.tools.register(probeTool(name, bodies))
+      ctx.patentCasePolicy.registerManagedToolDeclaration({
+        ...declaration,
+        name,
+        owner: 'policy-test',
+      })
+      expect(await call(ctx, agent, name, {}), name)
+        .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+      expect(bodies.get(name) ?? 0, name).toBe(0)
+    }
+
+    const matchingDeclarations: readonly (readonly [string, Omit<ManagedToolDeclarationInput, 'name'>])[] = [
+      ['matching_new_resource_probe', {
+        category: 'managed-write',
+        caseAccess: 'write',
+        resourceDomain: 'domain-a',
+        baseRevisionMode: 'explicit',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          newResources: [{ domainType: 'domain-a' }],
+        }),
+      }],
+      ['empty_case_level_probe', {
+        category: 'managed-write',
+        caseAccess: 'write',
+        baseRevisionMode: 'case-level',
+        parseRequest: () => ({
+          kind: 'managed-operation',
+          action: 'write',
+          caseLevel: true,
+          baseRevisions: [],
+          newResources: [],
+        }),
+      }],
+    ]
+    for (const [name, declaration] of matchingDeclarations) {
+      ctx.tools.register(probeTool(name, bodies))
+      ctx.patentCasePolicy.registerManagedToolDeclaration({
+        ...declaration,
+        name,
+        owner: 'policy-test',
+      })
+      expect(await call(ctx, agent, name, {}), name).toMatchObject({ isError: false })
+      expect(bodies.get(name), name).toBe(1)
+    }
+  })
+
+  it('fails at the first reachable point when a parser disagrees with its declaration', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'decl-mismatch')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    ctx.tools.register(probeTool('mismatch_probe', bodies))
+    declareReadOnly(ctx, 'mismatch_probe', () => ({ kind: 'managed-operation', action: 'wrong' }))
+    expect(await call(ctx, agent, 'mismatch_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('mismatch_probe') ?? 0).toBe(0)
+
+    ctx.tools.register(probeTool('domain_probe', bodies))
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'domain_probe',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'domain-a',
+      baseRevisionMode: 'current-head',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write', targetDomainType: 'domain-b' }),
+    })
+    expect(await call(ctx, agent, 'domain_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('domain_probe') ?? 0).toBe(0)
+
+    ctx.tools.register(probeTool('explicit_probe', bodies))
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'explicit_probe',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'domain-a',
+      baseRevisionMode: 'explicit',
+      parseRequest: () => ({ kind: 'managed-operation', action: 'write', targetDomainType: 'domain-a' }),
+    })
+    expect(await call(ctx, agent, 'explicit_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('explicit_probe') ?? 0).toBe(0)
+
+    ctx.tools.register(probeTool('new_resource_probe', bodies))
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'new_resource_probe',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'domain-a',
+      baseRevisionMode: 'current-head',
+      parseRequest: () => ({
+        kind: 'managed-operation',
+        action: 'write',
+        newResources: [{ domainType: 'domain-a' }],
+      }),
+    })
+    expect(await call(ctx, agent, 'new_resource_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('new_resource_probe') ?? 0).toBe(0)
+
+    ctx.tools.register(probeTool('new_resource_domain_probe', bodies))
+    ctx.patentCasePolicy.registerManagedToolDeclaration({
+      name: 'new_resource_domain_probe',
+      owner: 'test',
+      category: 'managed-write',
+      caseAccess: 'write',
+      resourceDomain: 'domain-a',
+      baseRevisionMode: 'explicit',
+      parseRequest: () => ({
+        kind: 'managed-operation',
+        action: 'write',
+        newResources: [{ domainType: 'domain-b' }],
+      }),
+    })
+    expect(await call(ctx, agent, 'new_resource_domain_probe', {}))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('new_resource_domain_probe') ?? 0).toBe(0)
+  })
+
+  it('rejects a stale declaration when the same tool later registers with an access class', async () => {
+    const { ctx, workspace, bodies } = await fixture()
+    const agent = await makeAgent(ctx, workspace, 'decl-stale')
+    await ctx.patentCasePolicy.bindSession(agent, { workspaceRoot: workspace, matterId })
+    const disposeTool = ctx.tools.register(probeTool('stale_probe', bodies))
+    const disposeDeclaration = declareWrite(ctx, 'stale_probe')
+    expect(await call(ctx, agent, 'stale_probe', {})).toMatchObject({ isError: false })
+    disposeTool()
+    ctx.tools.register(probeTool('stale_probe', bodies, 'file'))
+    expect(await call(ctx, agent, 'stale_probe', { file_path: 'file.txt' }))
+      .toMatchObject({ isError: true, error: { info: { code: 'POLICY_DENIED' } } })
+    expect(bodies.get('stale_probe')).toBe(1)
+    disposeDeclaration()
+    expect(ctx.patentCasePolicy.readManagedToolDeclarations().some(item => item.name === 'stale_probe')).toBe(false)
+  })
+
+  it('removes installed declarations when the owning plugin unloads', async () => {
+    const { ctx, bodies } = await fixture()
+    const fiber = await ctx.plugin({
+      name: 'declaration-owner-probe',
+      inject: ['tools'],
+      apply(child: Context) {
+        child.tools.register(probeTool('unload_probe', bodies))
+        child.inject(['patentCasePolicy'], (scope) => {
+          scope.effect(() => scope.patentCasePolicy.registerManagedToolDeclaration({
+            name: 'unload_probe',
+            owner: 'probe-owner',
+            category: 'pure-compute',
+            caseAccess: 'none',
+            baseRevisionMode: 'none',
+          }), 'probe-owner: unload_probe')
+        })
+      },
+    })
+    expect(ctx.tools.get('unload_probe')).toBeDefined()
+    expect(ctx.patentCasePolicy.readManagedToolDeclarations()).toContainEqual(expect.objectContaining({
+      name: 'unload_probe',
+      owner: 'probe-owner',
+      category: 'pure-compute',
+      requestParser: false,
+    }))
+    await fiber.dispose()
+    expect(ctx.tools.get('unload_probe')).toBeUndefined()
+    expect(ctx.patentCasePolicy.readManagedToolDeclarations().some(item => item.name === 'unload_probe')).toBe(false)
   })
 })

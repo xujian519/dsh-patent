@@ -26,6 +26,9 @@
     },
     {
       "path": "../../browser/browser-backend"
+    },
+    {
+      "path": "../patent-case-policy"
     }
   ]
 }

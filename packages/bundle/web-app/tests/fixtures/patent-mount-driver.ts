@@ -33,21 +33,36 @@ const ctx = await bootProductionProfile({
 })
 
 try {
-  const deadline = Date.now() + SETTLE_TIMEOUT_MS
-  while (!mountObservation.settled && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, SETTLE_POLL_MS))
+  const withoutPatent = process.env['PATENT_MOUNT_DISABLE_PATENT'] === '1'
+  if (!withoutPatent) {
+    const deadline = Date.now() + SETTLE_TIMEOUT_MS
+    while (!mountObservation.settled && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, SETTLE_POLL_MS))
+    }
+    if (mountObservation.settled) {
+      let previous = ''
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        mountObservation.capture?.()
+        const current = JSON.stringify(mountObservation.declarations)
+        if (current.length > 2 && current === previous) break
+        previous = current
+        await new Promise(resolve => setTimeout(resolve, SETTLE_POLL_MS))
+      }
+    }
   }
   const tools = ctx.get('tools') as { restrictableNames(): ReadonlySet<string> } | undefined
+  const toolNames = tools === undefined ? [] : [...tools.restrictableNames()].sort()
   console.log(JSON.stringify({
     type: 'patent-mount-observation',
     services: mountObservation.services,
-    awaiting: PROBED_SERVICES.filter(service => mountObservation.services[service] === undefined),
+    awaiting: withoutPatent ? [] : PROBED_SERVICES.filter(service => mountObservation.services[service] === undefined),
     hostServices: {
       subagents: ctx.get('subagents') !== undefined,
       tools: tools !== undefined,
       systemPrompt: ctx.get('systemPrompt') !== undefined,
     },
-    tools: tools === undefined ? [] : [...tools.restrictableNames()].sort(),
+    tools: toolNames,
+    declarations: withoutPatent ? [] : mountObservation.declarations,
   }))
 } finally {
   await ctx.fiber.dispose()

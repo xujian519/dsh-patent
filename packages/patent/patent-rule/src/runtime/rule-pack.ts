@@ -74,14 +74,14 @@ export function parseRulePackManifest(yamlText: string): RulePackManifest {
   if (record.domains !== undefined) {
     if (!Array.isArray(record.domains)
       || record.domains.some(d => typeof d !== 'string' || d.trim() === '')) {
-      throw new Error('清单 domains 必须是非空字符串数组')
+      throw /* plain-error: manifest validation failures are load errors without a stable tool code. */ new Error('清单 domains 必须是非空字符串数组')
     }
     domains = (record.domains as string[]).map(domain => domain.trim())
   }
   let overrides: string | undefined
   if (record.overrides !== undefined) {
     if (typeof record.overrides !== 'string' || record.overrides.trim() === '') {
-      throw new Error('清单 overrides 必须是非空字符串')
+      throw /* plain-error: manifest validation failures are load errors without a stable tool code. */ new Error('清单 overrides 必须是非空字符串')
     }
     overrides = record.overrides.trim()
   }

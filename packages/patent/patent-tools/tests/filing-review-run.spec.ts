@@ -350,7 +350,6 @@ describe('patent_filing_review_v1', () => {
     const receipt = value.filingReview!.receipt
     expect(validateFilingReviewReceipt(receipt)).toEqual(receipt)
     expect(receipt.verdicts.find(verdict => verdict.gate === 'legal_gaps')?.status).toBe('unassessed')
-    console.log('VERDICTS', JSON.stringify(receipt.verdicts))
     expect(receipt.verdicts.find(verdict => verdict.gate === 'draft_quality')?.status).toBe('unassessed')
   })
 

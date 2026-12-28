@@ -4019,6 +4019,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 让英文月份只接受显式声明名称/缩写并移除前三字母猜测，用 UTC 日历日构造避免 0001–0099 年映射到 19xx，isPreciseDate 改为解析器校验；补 Janx/Marchy/Septe、早期年份、闰年与 determinePublicationDate 回归。
 
 ## F-PAT-413 evaluate_evidence 把负数和小数证据数量视为“已计数”，无效计数仍使 EVI-030 证明标准规则匹配
 
@@ -6158,6 +6159,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 让 priorArtReference 仅接受精确到日的申请日/优先权日，evaluate_evidence 对显式非法或月级 filingDate/priorityDate 以 invalid_tool_input 拒绝；补月级、非法日历日与优先权组合测试。
 
 ## F-PAT-568 public_use 对同一月级公开日期同时给出 dateDetermination.isPriorArt:true 与四要件 timeElement.met:false
 
@@ -6171,6 +6173,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 在 determinePublicUseDate 的片段回退中先用 normalizeDeterminedDate 归一月级日期到月末再比较 isPriorArt，使日期认定与四要件 timeElement 一致；补月初/月中/次月与 docVersion 对照。
 
 ## F-PAT-569 extractLawKeywords 先按单字“是”切分使“是否”失效，常见长查询被切成带伪前缀关键词并漏检
 
@@ -7727,6 +7730,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 让 extractDateFromText 按分句与公开使用行为线索筛选日期，优先选择销售/展出/公开使用关联日期而非报告/申请/公证日期，determinePublicUseDate 与 timeFromSnippet 共用该选择；补报告前后顺序、多行为日期与申请日混合回归。
 
 ## F-PAT-673 public-use 片段回退不识别英文月份名日期，January 15, 2023 被判未提供公开日期
 
@@ -7740,6 +7744,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 让 extractDateFromText 复用 parseDateFlexible 的月份名表识别英文月份名/缩写日期，保留词边界与非法月份拒绝；补中英混合、报告日期、受支持格式与 evaluate_evidence 回归。
 
 ## F-PAT-674 public-use 可获取性把“仅对员工开放”和 open only to employees 判为对公众开放
 
@@ -7831,6 +7836,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 让 assessProofStandard 排除使用公开四要件未全部满足的判定并在 gaps 中说明，门槛计算不再将其计入支持力；补四要件全缺/部分/满足、优势证据与高度盖然性回归。
 
 ## F-PAT-681 证据规则把畸形 conditions 静默过滤为空数组，坏掉的 block 规则反而被判为全部满足
 
@@ -7844,6 +7850,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1317 让 parseRuleSet 在 check.conditions 存在时严格校验非空字符串数组，畸形配置记录带 ruleId/路径的警告并跳过规则；缺省与显式空数组语义不变。
 
 ## F-PAT-682 evaluate_evidence 丢弃规则加载警告，规则资产缺失或损坏时模型只看到正常成功与空规则列表
 

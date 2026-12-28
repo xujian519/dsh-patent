@@ -100,7 +100,7 @@ const cases: readonly CriterionCase[] = [
   {
     field: 'requiredElements',
     id: 'REASON-NOVELTY-01B',
-    satisfied: '就技术方案与技术效果逐项比对四要素。',
+    satisfied: '就技术领域、技术问题、技术方案与技术效果逐项比对。',
     missing: '就技术方案逐项比对四要素。',
   },
   // 互联网公开认定：声明的「网络公开」是「互联网公开」的同义写法（synonymMap 单向），

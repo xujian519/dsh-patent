@@ -27,6 +27,14 @@ import {
 /** 公知常识性证据的表述（教科书/工具书为审查指南列举的常见形式）。 */
 const COMMON_KNOWLEDGE_EVIDENCE = ['证据', '依据', '证明', '教科书', '工具书', '文献', '调研']
 
+const EVIDENCE_NOUNS = '(?:证据|依据|证明|教科书|工具书|文献|调研)'
+const NEGATED_EVIDENCE = new RegExp(
+  `(?:没有|无|未|尚未|并未|缺少|缺乏|不能提供|无法提供|无法)(?:提供|给出|提交|附|见到|任何|相关|充分|明确)*?${EVIDENCE_NOUNS}`
+  + `(?:[或和与及]?${EVIDENCE_NOUNS})*`,
+  'gu',
+)
+const INSUFFICIENT_EVIDENCE = new RegExp(`${EVIDENCE_NOUNS}(?:不足|不充分|缺失|缺乏|有限|不明确)`, 'gu')
+
 /**
  * 条件式判据：援引公知常识时须同时给出证据或充分论述。
  *
@@ -40,7 +48,8 @@ function commonKnowledgeEvidenceCheck(text: string): { passed: boolean; detail: 
   if (!matchKeyword(text, TERM_COMMON_KNOWLEDGE) && !matchKeyword(text, '本领域常规')) {
     return { passed: true, detail: '' }
   }
-  return COMMON_KNOWLEDGE_EVIDENCE.some(term => matchKeyword(text, term))
+  const affirmative = text.replace(NEGATED_EVIDENCE, ' ').replace(INSUFFICIENT_EVIDENCE, ' ')
+  return COMMON_KNOWLEDGE_EVIDENCE.some(term => matchKeyword(affirmative, term))
     ? { passed: true, detail: '' }
     : { passed: false, detail: '以公知常识为论据，但未给出证据或充分论述' }
 }

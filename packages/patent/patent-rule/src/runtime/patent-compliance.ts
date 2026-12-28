@@ -299,7 +299,19 @@ export function loadActivationOverrides(rulesDir?: string): ActivationOverrides 
         }
       }
       validatePremiseVocab(activationRecord['premise-vocab'], path, warnings)
-      const raw = asRecord(activationRecord['overrides']) ?? {}
+      let raw: Record<string, unknown>
+      if (activationRecord['overrides'] === undefined) {
+        warnings.push(`激活覆盖文件 ${path}: 缺少 overrides 映射，补丁为空`)
+        raw = {}
+      } else {
+        const overridesRecord = asRecord(activationRecord['overrides'])
+        if (overridesRecord === null) {
+          throw new PatentRuleAssetError(
+            `激活覆盖文件 ${path}: overrides 必须是映射（实际为 ${JSON.stringify(activationRecord['overrides'])}）`,
+          )
+        }
+        raw = overridesRecord
+      }
       const byId = new Map<string, ActivationRulePatch>()
       for (const [id, value] of Object.entries(raw)) {
         const record = asRecord(value)
@@ -312,6 +324,7 @@ export function loadActivationOverrides(rulesDir?: string): ActivationOverrides 
       }
       return { byId, source: path, warnings }
     } catch (error) {
+      if (error instanceof PatentRuleAssetError) throw error
       warnings.push(`激活覆盖文件加载失败 ${path}: ${(error as Error).message}`)
     }
   }

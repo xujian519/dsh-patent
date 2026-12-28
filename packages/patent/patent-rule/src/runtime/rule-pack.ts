@@ -72,13 +72,19 @@ export function parseRulePackManifest(yamlText: string): RulePackManifest {
   if (base === null) throw new Error('清单缺少 base 字段（内置包名或绝对路径）')
   let domains: string[] = []
   if (record.domains !== undefined) {
-    if (!Array.isArray(record.domains) || record.domains.some(d => typeof d !== 'string')) {
-      throw new Error('清单 domains 必须是字符串数组')
+    if (!Array.isArray(record.domains)
+      || record.domains.some(d => typeof d !== 'string' || d.trim() === '')) {
+      throw new Error('清单 domains 必须是非空字符串数组')
     }
-    domains = record.domains as string[]
+    domains = (record.domains as string[]).map(domain => domain.trim())
   }
-  const overrides =
-    typeof record.overrides === 'string' && record.overrides.trim() !== '' ? record.overrides.trim() : undefined
+  let overrides: string | undefined
+  if (record.overrides !== undefined) {
+    if (typeof record.overrides !== 'string' || record.overrides.trim() === '') {
+      throw new Error('清单 overrides 必须是非空字符串')
+    }
+    overrides = record.overrides.trim()
+  }
   return { base, domains, ...(overrides !== undefined ? { overrides } : {}) }
 }
 

@@ -84,7 +84,7 @@ kind: "package-reference"
 
 `current-law.yaml` 针对输出文本中已废止的法条口径：两年侵权诉讼时效、以已被替换的司法解释作为等同依据、把实用新型客体写成第 2 条第 2 款。其检查为 `pattern_analysis`，故默认输出门禁不取用（部署在 `gateCheckTypes` 里点名该族则取用）。`mady-gap-rules.yaml` 是上游规则转换到本引擎各类检查的子集——关键词为字面词串的禁令，与要素为字面词串的完整性检查——上游的 `block` 一律评审降为 `warn`（上游 `info` 级降为 `log`）。其中两条禁令是 `keyword_blocklist`，输出门禁与镜像规则一并取用。`oa-response-form.yaml` 是答复文书的**形式**检查：计数式论证 `PR-OA-005`、重复引证 `PR-OA-006`、答复必须论证的充分公开判准 `PR-OA-007`（`block`）、两条双输入规则 `PR-OA-008/009`（`warn`），以及篇幅纪律两条 `PR-OA-010`（空节）与 `PR-OA-011`（结论重复，均 `warn`）。`PR-OA-007` 在 `oa-response` 渲染前由制品结构门禁执行。`activation-overrides.yaml` 作用于合并结果，故评审结论可指向任一族的规则。
 
-`activation-overrides.yaml` 按规则 id 打补丁。`action`、`premise` 与 `validity` 整字段替换；`addKeywords`、`negationContext`、`additionalNegationWords` 为 check 级**增补**，不重声明既有 check——评审结论因此不会造出生成物的第二份副本。`premise-vocab` 以 YAML 锚点集中维护各主题词表，同一主题只有一份。未命中的补丁（未知键、未知 id、空前提或非法正则前提、开了关闭开关却留着放行词、日期格式错误）在加载期告警，而不是静默不生效。
+`activation-overrides.yaml` 按规则 id 打补丁。`action`、`premise` 与 `validity` 整字段替换；`addKeywords`、`negationContext`、`additionalNegationWords` 为 check 级**增补**，不重声明既有 check——评审结论因此不会造出生成物的第二份副本。`premise-vocab` 以 YAML 锚点集中维护各主题词表，同一主题只有一份。未命中的补丁（未知键、未知 id、空前提或非法正则前提、开了关闭开关却留着放行词、日期格式错误）在加载期告警，而不是静默不生效。显式声明的 `overrides` 容器不是映射时抛 `PatentRuleAssetError` 并阻止插件挂载；容器缺省则告警并不加载补丁。项目清单在解析期拒绝空或空白 domain 项，以及非字符串或空白 `overrides` 值。
 
 `patent-electrical` 把 `electrical-section-h.yaml` 叠加在 `loadPatentFullRuleSet` 之上，与 `patent-mechanical` 等域 scope 叠加各自规则包的方式一致；`loadElectricalRuleSet` 只返回该文件，`loadPatentElectricalRuleSet` 仍提供「基础 + 电学」的组合。
 

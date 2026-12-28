@@ -102,7 +102,8 @@ function rank(left: SessionMatches, right: SessionMatches): number {
   return right.best.score - left.best.score
     || right.best.time - left.best.time
     || right.session.created_at - left.session.created_at
-    || (left.session.session_id < right.session.session_id ? -1 : left.session.session_id > right.session.session_id ? 1 : 0)
+    || Number(left.session.session_id > right.session.session_id)
+      - Number(left.session.session_id < right.session.session_id)
 }
 
 /** Executes ranked reads; owns no transaction and never writes. */

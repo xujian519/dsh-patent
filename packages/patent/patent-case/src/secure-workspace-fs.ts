@@ -94,7 +94,7 @@ function errnoError(koffi: KoffiApi, syscall: string): NodeJS.ErrnoException {
   const errno = koffi.errno()
   /* v8 ignore next -- unknown kernel errno falls back to a non-ENOENT code and fails closed. */
   const code = ERRNO_CODES.get(errno) ?? `ERRNO_${String(errno)}`
-  const error = new Error(`${code}: ${syscall} failed`) as NodeJS.ErrnoException
+  const error = /* plain-error: POSIX syscall failures preserve the Node errno contract for callers. */ new Error(`${code}: ${syscall} failed`) as NodeJS.ErrnoException
   error.code = code
   error.errno = errno
   error.syscall = syscall
@@ -106,7 +106,7 @@ function accessDenied(): PatentCaseProtocolError {
 }
 
 function notADirectory(): NodeJS.ErrnoException {
-  const error = new Error('ENOTDIR: workspace path component is not a directory') as NodeJS.ErrnoException
+  const error = /* plain-error: non-directory components preserve the Node ENOTDIR errno contract. */ new Error('ENOTDIR: workspace path component is not a directory') as NodeJS.ErrnoException
   error.code = 'ENOTDIR'
   return error
 }
@@ -171,7 +171,7 @@ function readOpenedFile(fd: number): SecureFileSnapshot | undefined {
     const read = readSync(fd, bytes, offset, bytes.length - offset, null)
     /* v8 ignore next 3 -- The descriptor was fstat'ed as a regular file of this size; only concurrent truncation reaches EOF early. */
     if (read === 0) {
-      throw new Error('物化文件读取提前到达 EOF')
+      throw /* plain-error: concurrent truncation surfaces as a read failure mapped by the materialization boundary. */ new Error('物化文件读取提前到达 EOF')
     }
     offset += read
   }
@@ -198,7 +198,7 @@ export async function readWorkspaceFile(root: string, relativePath: string): Pro
     try {
       const snapshot = readOpenedFile(fd)
       /* v8 ignore next -- non-regular target paths return unreadable at the caller boundary. */
-      if (snapshot === undefined) throw new Error('物化路径不是普通文件')
+      if (snapshot === undefined) throw /* plain-error: non-regular targets are reported as unreadable by the materialization boundary. */ new Error('物化路径不是普通文件')
       return snapshot
     } finally {
       closeSync(fd)
@@ -223,7 +223,7 @@ function createInDirectory(
       while (offset < content.length) {
         const written = writeSync(tempFd, content, offset, content.length - offset)
         /* v8 ignore next -- write to a regular staging descriptor advances unless the filesystem fails. */
-        if (written <= 0) throw new Error('物化文件写入未推进')
+        if (written <= 0) throw /* plain-error: an OS write failure surfaces to the publish boundary. */ new Error('物化文件写入未推进')
         offset += written
       }
       fsyncSync(tempFd)
@@ -240,7 +240,7 @@ function createInDirectory(
       return { written: true, fileIdentity: identity }
     } catch (error) {
       /* v8 ignore start -- close after successful fsync already closed; only write/link failures reach this cleanup. */
-      try { closeSync(tempFd) } catch { /* descriptor already closed */ }
+      try { closeSync(tempFd) } catch (_error) { /* descriptor already closed */ }
       throw error
       /* v8 ignore stop */
     }

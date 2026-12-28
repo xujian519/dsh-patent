@@ -8,7 +8,7 @@ const roots: string[] = []
 
 afterEach(async () => {
   for (const root of roots.splice(0)) {
-    try { await chmod(root, 0o700) } catch { /* some roots are files or missing */ }
+    try { await chmod(root, 0o700) } catch (_error) { /* some roots are files or missing */ }
     await rm(root, { recursive: true, force: true })
   }
 })

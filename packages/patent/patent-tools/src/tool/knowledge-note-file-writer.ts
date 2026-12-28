@@ -28,7 +28,7 @@ export function createNoteFileWriter(noteDir: string): KnowledgeNoteSaveDeps['wr
     const existing = await readStoredNote(file)
     if (existing !== undefined) {
       if (noteMatchesStore(existing, note)) return { saved: false, reason: 'duplicate' }
-      throw new Error(`知识笔记 ${note.documentId} 已存在且内容不一致，拒绝覆盖`)
+      throw /* plain-error: mismatched stored note content is reported to the tool boundary as a failed save. */ new Error(`知识笔记 ${note.documentId} 已存在且内容不一致，拒绝覆盖`)
     }
     const legacyFile = join(noteDir, `${legacyNoteDocumentId(note.project, note.title, note.content)}.json`)
     if (noteMatchesStore(await readStoredNote(legacyFile), note)) {
@@ -53,7 +53,7 @@ async function readStoredNote(file: string): Promise<Record<string, unknown> | u
   if (raw === undefined) return undefined
   const parsed: unknown = JSON.parse(raw)
   if (typeof parsed !== 'object' || parsed === null) {
-    throw new Error(`知识笔记文件 ${file} 不是 JSON 对象`)
+    throw /* plain-error: malformed stored JSON is reported to the tool boundary as a failed save. */ new Error(`知识笔记文件 ${file} 不是 JSON 对象`)
   }
   return parsed as Record<string, unknown>
 }

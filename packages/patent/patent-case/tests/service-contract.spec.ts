@@ -382,7 +382,11 @@ describe('patentCase public contract', () => {
 
     expect(() => createCaseHostWriter((() => {}) as never)).toThrow(/受控写入能力/)
     expect(() => createCaseHostWriter({} as never)).toThrow(/受控写入能力/)
-    const runtime = new PatentCaseRuntime({ deviceRoot, workspaces: [workspace], exportRoots: [workspace] })
+    const runtime = new PatentCaseRuntime({
+      deviceRoot, workspaces: [workspace], exportRoots: [workspace],
+      maxObjectBytes: 64 * 1024 * 1024, maxRecordBytes: 4 * 1024 * 1024,
+      maxSnapshotBytes: 256 * 1024 * 1024, maxSnapshotEntries: 10_000,
+    })
     const runtimeKey = Symbol.for('@deepseek-ai/dsh-patent-case.runtime')
     expect(caseRuntimeOf({ [runtimeKey]: runtime })).toBe(runtime)
     expect(caseRuntimeOf({ [runtimeKey]: null })).toBeUndefined()

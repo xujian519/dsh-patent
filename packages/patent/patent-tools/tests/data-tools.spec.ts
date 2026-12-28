@@ -142,9 +142,22 @@ describe('patent_search', () => {
     expect(out).toContain('（缓存）')
   })
 
-  it('rethrows a non-Error engine failure unchanged', async () => {
+  it('wraps a non-Error engine failure as a typed tool error with cause and channel outcomes', async () => {
     const tool = createPatentSearchTool({ search: async () => { throw 'channel offline' } })
-    await expect(tool.execute({ query: 'q' }, { signal } as never)).rejects.toBe('channel offline')
+    const failure = await tool.execute({ query: 'q' }, { signal } as never).then(() => undefined, (error: unknown) => error)
+    expect(failure).toMatchObject({
+      code: 'tool_execution_failed',
+      cause: 'channel offline',
+      details: {
+        tool: 'patent_search',
+        query: 'q',
+        attempts: 1,
+        channelsConsulted: [
+          { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: 'channel offline' },
+          { name: CNIPR_CHANNEL, outcome: 'skipped' },
+        ],
+      },
+    })
   })
 
   it('clamps limit into [1, 50]', async () => {
@@ -517,9 +530,22 @@ describe('patent_metadata', () => {
     expect(result.isError).toBe(true)
   })
 
-  it('rethrows a non-Error scrape failure unchanged', async () => {
+  it('wraps a non-Error scrape failure as a typed tool error with cause and channel outcomes', async () => {
     const tool = createPatentMetadataTool({ scrape: async () => { throw 'channel offline' } })
-    await expect(tool.execute({ patent: 'CN1A' }, { signal } as never)).rejects.toBe('channel offline')
+    const failure = await tool.execute({ patent: 'CN1A' }, { signal } as never).then(() => undefined, (error: unknown) => error)
+    expect(failure).toMatchObject({
+      code: 'tool_execution_failed',
+      cause: 'channel offline',
+      details: {
+        tool: 'patent_metadata',
+        patent: 'CN1A',
+        attempts: 1,
+        channelsConsulted: [
+          { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: 'channel offline' },
+          { name: CNIPR_CHANNEL, outcome: 'skipped' },
+        ],
+      },
+    })
   })
 
   it('returns success:false for a NOT_FOUND scrape', async () => {

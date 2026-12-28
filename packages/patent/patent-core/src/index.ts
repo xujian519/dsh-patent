@@ -625,6 +625,7 @@ export {
 // builtin manifests land in dsh-patent-workflow and re-import these from here.
 export { validateWorkflowManifest } from './workflow/manifest.ts'
 export { parseConsumeRef } from './workflow/consume-ref.ts'
+export { hasNestedQuantifier } from './workflow/regex-safety.ts'
 export { countWorkflowLlmStages, validateWorkflowBudget } from './workflow/budget.ts'
 export { compileSignal, digestText, parseRetrySignals, signalMatches } from './workflow/signal.ts'
 export { clearStageOutputs } from './workflow/stage-outputs.ts'
@@ -1154,5 +1155,7 @@ export {
   networkFetch,
   normalizeNetworkError,
   parseRetryAfterHeader,
+  resolveNetworkRetryDelay,
+  shouldRetryNetworkStatus,
 } from './network-fetch.ts'
 export type { NetworkErrorCode, NetworkFetchOptions, NetworkRetryOptions } from './network-fetch.ts'

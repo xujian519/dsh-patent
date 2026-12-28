@@ -54,7 +54,7 @@ export type { MarkdownCodeLabels, MarkdownFileMentions, MarkdownLabels, Markdown
  * absolute HTTP(S) images render directly.
  */
 export const MarkdownText = memo(function MarkdownText({
-  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', omitHtml = false, textInteractionSource = false, frameGate,
+  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', omitHtml = false, textInteractionSource = false, allowRemoteImages = true, frameGate,
 }: {
   text: string
   streaming?: boolean
@@ -64,6 +64,8 @@ export const MarkdownText = memo(function MarkdownText({
   variant?: 'body' | 'compact' | 'document'
   omitHtml?: boolean
   textInteractionSource?: boolean
+  /** Whether authored HTTP(S) images may load directly; document previews pass false. */
+  allowRemoteImages?: boolean
   /**
    * Frame admission for a streaming reply's open tail block. Product renders
    * leave it unset; a caller that passes one owns its clock, which lets a test
@@ -75,21 +77,24 @@ export const MarkdownText = memo(function MarkdownText({
   const streamLabelsRef = useRef<MarkdownLabels>(labels)
   const streamGateRef = useRef<StreamFrameGate | undefined>(frameGate)
   const streamOmitHtmlRef = useRef(omitHtml)
+  const streamRemoteImagesRef = useRef(allowRemoteImages)
   const [frameTick, retryFrame] = useReducer((tick: number): number => tick + 1, 0)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, labels, fileMentions, pathImages, omitHtml, textInteractionSource)
+      return renderSettled(text, labels, fileMentions, pathImages, omitHtml, textInteractionSource, allowRemoteImages)
     }
     if (streamRef.current === null || streamLabelsRef.current !== labels
-      || streamGateRef.current !== frameGate || streamOmitHtmlRef.current !== omitHtml) {
-      streamRef.current = new StreamingRenderer(labels, omitHtml, frameGate)
+      || streamGateRef.current !== frameGate || streamOmitHtmlRef.current !== omitHtml
+      || streamRemoteImagesRef.current !== allowRemoteImages) {
+      streamRef.current = new StreamingRenderer(labels, omitHtml, frameGate, allowRemoteImages)
       streamLabelsRef.current = labels
       streamGateRef.current = frameGate
       streamOmitHtmlRef.current = omitHtml
+      streamRemoteImagesRef.current = allowRemoteImages
     }
     return streamRef.current.render(text)
-  }, [text, streaming, labels, fileMentions, pathImages, frameGate, omitHtml, textInteractionSource, frameTick])
+  }, [text, streaming, labels, fileMentions, pathImages, allowRemoteImages, frameGate, omitHtml, textInteractionSource, frameTick])
   // A frame the streaming renderer held back still has to land when the reply
   // pauses, so its cool-down is awaited here rather than left to the next chunk.
   useEffect(() => {

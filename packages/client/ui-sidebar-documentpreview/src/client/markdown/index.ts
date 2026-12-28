@@ -18,12 +18,14 @@ export function markdownDefinition(title: () => string): DocumentPreviewDefiniti
 /**
  * Register locale, metadata, and the document body for the owning plugin lifetime.
  * @param ctx - plugin context carrying locale, document registry, and slots.
+ * @param policy - read-only Markdown preview policy resolved from deployment config.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, policy: { readonly allowRemoteImages: boolean } = { allowRemoteImages: false }): void {
   const t = ctx.locale.bind('documentMarkdown')
   ctx.effect(() => ctx.locale.register('documentMarkdown', { zh, en, ja, es, fr, de, ru, pt }), 'document-markdown: dictionaries')
   ctx.effect(() => ctx.documentPreviews.register(markdownDefinition(() => t('viewer.label'))), 'document-markdown: metadata')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
-    { name: 'sidebar.right.tab.document', key: MARKDOWN_BODY_ID, locale: 'documentMarkdown' }, MarkdownBody,
+    { name: 'sidebar.right.tab.document', key: MARKDOWN_BODY_ID, locale: 'documentMarkdown', inject: () => ({ allowRemoteImages: policy.allowRemoteImages }) },
+    MarkdownBody,
   )), 'document-markdown: body')
 }

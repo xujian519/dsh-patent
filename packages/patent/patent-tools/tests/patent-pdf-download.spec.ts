@@ -97,6 +97,7 @@ describe('patent_pdf_download', () => {
   it('downloads a batch through the ego runner and renders the summary', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
     try {
+      await writeFile(join(dir, 'US1A.pdf'), '%PDF-1.4 ' + 'x'.repeat(600))
       const tool = createPatentPdfDownloadTool({
         runEgo: async () => ({ items: [{ channel: GOOGLE, patent: 'US1A', status: 'ok', path: join(dir, 'US1A.pdf') }] }),
         resolveOutputDir: () => dir,
@@ -182,6 +183,7 @@ describe('patent_pdf_download', () => {
   it('leaves the fallback channel alone when Google delivers', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
     try {
+      await writeFile(join(dir, 'US1A.pdf'), '%PDF-1.4 ' + 'x'.repeat(600))
       const resolveFallback = vi.fn()
       const tool = createPatentPdfDownloadTool({
         runEgo: async () => ({ items: [{ channel: GOOGLE, patent: 'US1A', status: 'ok', path: join(dir, 'US1A.pdf') }] }),
@@ -808,7 +810,7 @@ describe('patent_pdf_download', () => {
     }
   })
 
-  it('renders a browser-ok item without a path', async () => {
+  it('rejects a browser-ok item without a validated file path', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
     try {
       const tool = createPatentPdfDownloadTool({
@@ -819,7 +821,9 @@ describe('patent_pdf_download', () => {
       const result = await execute(ctx, 'patent_pdf_download', { patents: ['US1A'] }, 'p-16')
       expect(result.isError).toBe(false)
       if (result.isError) throw new Error('expected success')
-      expect(text(result)).toContain('- US1A: ok')
+      expect(text(result)).toContain('下载完成：0/1 成功，1 失败')
+      expect(text(result)).toContain('文件校验失败')
+      expect(text(result)).toContain('缺少文件路径')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -1119,17 +1123,39 @@ describe('patent_pdf_download', () => {
     }
   }, 15_000)
 
-  it('keeps a deadline for an absurdly small overall budget (attempt floor)', async () => {
+  it('keeps a deadline for an absurdly small overall budget without inflating it to one second', async () => {
     vi.useFakeTimers()
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-pdf-'))
     try {
-      // timeoutMs=1 均分到 1 次尝试后为 0ms，而 networkFetch 只在正整数时才装计时器：
-      // 无下限时兜底会重新变成无期限（该用例在无下限的实现下永不收敛）。
-      const value = (await runHangingFallback(dir, { patents: ['US1A'], timeoutMs: 1 }, 1_000)) as {
-        results: Array<{ status: string; networkErrorCode?: string }>
+      let fetchCalls = 0
+      let fetchStarted: () => void = () => {}
+      const started = new Promise<void>((resolve) => { fetchStarted = resolve })
+      const hanging: typeof fetch = (_url, init) => {
+        fetchCalls += 1
+        fetchStarted()
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => { reject(new Error('aborted at the attempt deadline')) }, { once: true })
+        })
       }
+      const tool = createPatentPdfDownloadTool({
+        runEgo: async () => ({ items: [{ channel: GOOGLE, patent: 'US1A', status: 'fallback', pdfUrl: 'https://cdn/US1A.pdf' }] }),
+        resolveOutputDir: () => dir,
+        fetchImpl: hanging,
+        fetchFallbackRetry: { maxRetries: 0 },
+      })
+      const start = Date.now()
+      let completedAt = 0
+      const pending = tool.execute({ patents: ['US1A'], timeoutMs: 1 }, { signal } as never)
+        .then((value) => { completedAt = Date.now(); return value })
+      await started
+      await vi.advanceTimersByTimeAsync(2)
+      const value = await pending as { results: Array<{ status: string; networkErrorCode?: string; error?: string }> }
+      expect(fetchCalls).toBe(1)
+      expect(completedAt - start).toBeLessThan(5)
       expect(value.results[0]?.status).toBe('failed')
       expect(value.results[0]?.networkErrorCode).toBe('network_timeout')
+      expect(value.results[0]?.error).toContain('单腿预算 1ms')
+      expect(value.results[0]?.error).toContain('实际分配 1ms/次')
     } finally {
       vi.useRealTimers()
       await rm(dir, { recursive: true, force: true })

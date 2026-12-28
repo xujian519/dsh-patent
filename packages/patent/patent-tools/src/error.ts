@@ -48,9 +48,10 @@ export class PatentToolError extends HarnessError {
    * @param code - stable programmatic error code.
    * @param message - stable, model-visible prose.
    * @param details - structured error context.
+   * @param options - optional error cause chain.
    */
-  constructor(code: PatentToolErrorCode, message: string, details?: Record<string, unknown>) {
-    super(message, code)
+  constructor(code: PatentToolErrorCode, message: string, details?: Record<string, unknown>, options?: ErrorOptions) {
+    super(message, code, options)
     this.details = details
   }
 }

@@ -11,7 +11,11 @@ import { join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { inspectPdfBody, isHtmlContentType, type PdfBodyFault } from '@deepseek-ai/dsh-patent-core'
-import { networkFetch, NetworkFetchError, parseRetryAfterHeader, type NetworkRetryOptions } from '@deepseek-ai/dsh-patent-core'
+import {
+  isRetryableNetworkCode, networkFetch, NetworkFetchError, normalizeNetworkError, parseRetryAfterHeader,
+  resolveNetworkRetryDelay, shouldRetryNetworkStatus, type NetworkRetryOptions,
+} from '@deepseek-ai/dsh-patent-core'
+import { waitForRetryDelay } from './internal/bounded-retry.ts'
 import { GOOGLE_PATENTS_CHANNEL } from './internal/upstream-channel.ts'
 import type { FallbackLink, PatentDownloadItem, PatentPdfDownloadDeps } from './patent-pdf-download.ts'
 
@@ -100,65 +104,136 @@ export type DownloadAttempt =
   | { ok: true; path: string; durationMs: number }
   | { ok: false; error: string; networkErrorCode?: string; retryAfterMs?: number; durationMs: number }
 
+/** Wait for one retry delay only while the shared deadline still has time left. */
+async function waitForRetryWindow(delayMs: number, deadline: number, signal?: AbortSignal): Promise<boolean> {
+  const left = deadline - Date.now()
+  if (left <= 0) return false
+  await waitForRetryDelay(Math.min(delayMs, left), signal)
+  return true
+}
+
+/** Timeout result that names both the leg budget and the per-attempt allocation. */
+function downloadTimeoutResult(
+  budgetMs: number,
+  attemptMs: number | undefined,
+  startedAt: number,
+  detail?: string,
+): DownloadAttempt {
+  const allocation = attemptMs === undefined ? '' : `，实际分配 ${String(attemptMs)}ms/次`
+  const message = detail ?? 'PDF 下载超时'
+  return {
+    ok: false,
+    error: `${message}（单腿预算 ${String(budgetMs)}ms${allocation}）`,
+    networkErrorCode: 'network_timeout',
+    durationMs: Date.now() - startedAt,
+  }
+}
+
 /**
  * 从 URL 取回一个 PDF 并落盘，校验状态码、Content-Type 与 PDF 魔数。
- * 每次尝试都有期限（`options.timeoutMs`），挂起的连接会在期限内收敛；
- * 重试耗尽仍限流时，返回 `network_rate_limited` 与建议等待时长。
+ * 单腿预算按剩余墙钟时间在每次尝试间分配，重试退避与响应体读取都受同一截止期约束。
  * @param url - PDF 地址（Google CDN 或 PatSnap 签名/公开地址）。
  * @param target - 落盘路径。
- * @param options - 取消信号、单次期限、fetch 注入与重试策略。
+ * @param options - 取消信号、单腿预算/绝对截止期、fetch 注入与重试策略。
  * @returns 成功时的路径与耗时，或失败原因与网络层分类。
  */
 export async function downloadPdfFromUrl(
   url: string,
   target: string,
-  options: { signal?: AbortSignal; timeoutMs: number; fetchImpl?: typeof fetch; fetchRetry?: NetworkRetryOptions },
+  options: { signal?: AbortSignal; timeoutMs?: number; deadline?: number; fetchImpl?: typeof fetch; fetchRetry?: NetworkRetryOptions },
 ): Promise<DownloadAttempt> {
   const start = Date.now()
+  const budgetMs = options.timeoutMs ?? Math.max(1, (options.deadline ?? start) - start)
+  const deadline = options.deadline ?? (start + budgetMs)
+  const retry = options.fetchRetry ?? DEFAULT_FETCH_FALLBACK_RETRY
+  const maxRetries = Math.max(0, retry.maxRetries ?? 0)
   const fetchFn = options.fetchImpl ?? globalThis.fetch
   if (typeof fetchFn !== 'function') {
     return { ok: false, error: 'no fetch implementation available', durationMs: Date.now() - start }
   }
-  try {
-    const res = await networkFetch(
-      url,
-      { headers: { 'User-Agent': PATENT_DOWNLOAD_USER_AGENT, Accept: 'application/pdf' } },
-      {
-        /* v8 ignore next -- execute always passes exec.signal through. */
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        timeoutMs: options.timeoutMs,
-        fetchImpl: fetchFn,
-        retry: options.fetchRetry ?? DEFAULT_FETCH_FALLBACK_RETRY,
-      },
-    )
-    if (!res.ok) {
-      if (res.status === 429) {
-        const retryAfterMs = parseRetryAfterHeader(res.headers.get('retry-after'))
-        return {
-          ok: false,
-          error: `HTTP 429 (rate limited)${retryAfterMs === undefined ? '' : rateLimitHint(retryAfterMs)}`,
-          networkErrorCode: 'network_rate_limited',
-          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
-          durationMs: Date.now() - start,
+  let attemptMs: number | undefined
+  for (let attempt = 0; ; attempt += 1) {
+    if (options.signal?.aborted === true) {
+      return { ok: false, error: 'PDF 下载被调用方取消', networkErrorCode: 'network_abort', durationMs: Date.now() - start }
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) return downloadTimeoutResult(budgetMs, attemptMs, start)
+    const attemptsLeft = maxRetries - attempt + 1
+    attemptMs = Math.max(1, Math.floor(remaining / attemptsLeft))
+    const attemptEnd = Date.now() + attemptMs
+    try {
+      const res = await networkFetch(
+        url,
+        { headers: { 'User-Agent': PATENT_DOWNLOAD_USER_AGENT, Accept: 'application/pdf' } },
+        {
+          /* v8 ignore next -- tool execute always passes the caller signal through. */
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          timeoutMs: attemptMs,
+          fetchImpl: fetchFn,
+          retry: { ...retry, maxRetries: 0 },
+        },
+      )
+      if (!res.ok) {
+        if (shouldRetryNetworkStatus(res.status, retry.retryStatuses) && attempt < maxRetries) {
+          await res.body?.cancel()
+          const delay = resolveNetworkRetryDelay(attempt, retry, res.headers.get('retry-after'))
+          if (!(await waitForRetryWindow(delay, deadline, options.signal))) {
+            return downloadTimeoutResult(budgetMs, attemptMs, start)
+          }
+          continue
         }
+        if (res.status === 429) {
+          const retryAfterMs = parseRetryAfterHeader(res.headers.get('retry-after'))
+          return {
+            ok: false,
+            error: `HTTP 429 (rate limited)${retryAfterMs === undefined ? '' : rateLimitHint(retryAfterMs)}`,
+            networkErrorCode: 'network_rate_limited',
+            ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+            durationMs: Date.now() - start,
+          }
+        }
+        return { ok: false, error: `HTTP ${res.status} ${res.statusText}`, durationMs: Date.now() - start }
       }
-      return { ok: false, error: `HTTP ${res.status} ${res.statusText}`, durationMs: Date.now() - start }
-    }
-    const contentType = res.headers.get('content-type') ?? ''
-    if (isHtmlContentType(contentType)) {
-      return { ok: false, error: `unexpected Content-Type: ${contentType}`, durationMs: Date.now() - start }
-    }
-    const buf = await readPdfBody(res, options.timeoutMs, options.signal)
-    const fault = inspectPdfBody(buf)
-    if (fault !== undefined) return { ok: false, error: pdfBodyFaultMessage(fault), durationMs: Date.now() - start }
-    await writeFileAtomic(target, buf, { mode: 0o644 })
-    return { ok: true, path: target, durationMs: Date.now() - start }
-  } catch (fetchErr) {
-    return {
-      ok: false,
-      error: errorMessage(fetchErr),
-      ...(fetchErr instanceof NetworkFetchError ? { networkErrorCode: fetchErr.code } : {}),
-      durationMs: Date.now() - start,
+      const contentType = res.headers.get('content-type') ?? ''
+      if (isHtmlContentType(contentType)) {
+        await res.body?.cancel()
+        return { ok: false, error: `unexpected Content-Type: ${contentType}`, durationMs: Date.now() - start }
+      }
+      const bodyRemaining = Math.max(1, Math.min(deadline, attemptEnd) - Date.now())
+      let buf: Buffer
+      try {
+        buf = await readPdfBody(res, bodyRemaining, options.signal)
+      } catch (error) {
+        if (error instanceof NetworkFetchError && error.code === 'network_timeout') {
+          return downloadTimeoutResult(budgetMs, attemptMs, start, error.message)
+        }
+        throw error
+      }
+      const fault = inspectPdfBody(buf)
+      if (fault !== undefined) return { ok: false, error: pdfBodyFaultMessage(fault), durationMs: Date.now() - start }
+      await writeFileAtomic(target, buf, { mode: 0o644 })
+      return { ok: true, path: target, durationMs: Date.now() - start }
+    } catch (fetchErr) {
+      const normalized = fetchErr instanceof NetworkFetchError ? fetchErr : normalizeNetworkError(fetchErr, undefined, options.signal)
+      if (normalized.code === 'network_abort') {
+        return { ok: false, error: normalized.message, networkErrorCode: 'network_abort', durationMs: Date.now() - start }
+      }
+      if (attempt < maxRetries && isRetryableNetworkCode(normalized.code)) {
+        const delay = resolveNetworkRetryDelay(attempt, retry)
+        if (!(await waitForRetryWindow(delay, deadline, options.signal))) {
+          return downloadTimeoutResult(budgetMs, attemptMs, start, normalized.message)
+        }
+        continue
+      }
+      if (normalized.code === 'network_timeout') {
+        return downloadTimeoutResult(budgetMs, attemptMs, start, normalized.message)
+      }
+      return {
+        ok: false,
+        error: normalized.message,
+        networkErrorCode: normalized.code,
+        durationMs: Date.now() - start,
+      }
     }
   }
 }
@@ -187,23 +262,29 @@ export async function runFallback(
   options: { signal?: AbortSignal; timeoutMs: number; fetchImpl?: typeof fetch; fetchRetry?: NetworkRetryOptions },
 ): Promise<{ items: PatentDownloadItem[]; warnings: string[] }> {
   if (deps.resolveFallback === undefined || failures.length === 0) return { items: [], warnings: [] }
+  const deadline = Date.now() + options.timeoutMs
   let links: readonly FallbackLink[]
   try {
     links = await deps.resolveFallback(
       failures.map(failure => ({ patent: failure.patent, reason: failure.error ?? '未取到 PDF' })),
-      { timeoutMs: options.timeoutMs, ...(options.signal === undefined ? {} : { signal: options.signal }) },
+      { timeoutMs: Math.max(1, deadline - Date.now()), ...(options.signal === undefined ? {} : { signal: options.signal }) },
     )
   } catch (error) {
     const detail = errorMessage(error)
     return { items: [], warnings: [`兜底通道不可用（${detail}），${failures.length} 篇保持失败`] }
   }
+  if (deadline - Date.now() <= 0) {
+    return {
+      items: failures.map(failure => withFallbackFailure(
+        failure,
+        `兜底通道解析链接已耗尽 ${String(options.timeoutMs)}ms 单腿预算，未启动下载`,
+      )),
+      warnings: [`兜底通道解析链接已耗尽 ${String(options.timeoutMs)}ms 单腿预算，${failures.length} 篇未下载`],
+    }
+  }
 
   const byPatent = new Map(links.map(link => [link.patent, link]))
-  // networkFetch applies timeoutMs per attempt and then retries; divide the leg
-  // budget the same way the first fetch pass does, or one URL can consume the
-  // whole budget several times over.
-  const attempts = Math.max(1, 1 + (options.fetchRetry?.maxRetries ?? DEFAULT_FALLBACK_RETRIES))
-  const downloadOptions = { ...options, timeoutMs: Math.max(1, Math.floor(options.timeoutMs / attempts)) }
+  const downloadOptions = { ...options, deadline }
   const outcomes = await Promise.all(failures.map(async (failure): Promise<{
     item: PatentDownloadItem
     warning?: string

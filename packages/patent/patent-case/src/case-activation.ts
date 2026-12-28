@@ -8,6 +8,7 @@ import {
   type CaseBackupActivationResult,
   type VerifiedCaseBackup,
 } from './case-backup.ts'
+import { DEFAULT_CASE_PACKAGE_LIMITS, type CasePackageLimits } from './config.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { casePackageSourceDigest } from './local-case-catalog.ts'
 import { LocalCasePackageStore } from './local-case-store.ts'
@@ -18,6 +19,8 @@ import type { LocalWorkspaceAnchorStore } from './workspace-anchor.ts'
 export interface CaseActivationDependencies {
   readonly deviceRoot: string
   readonly anchors: LocalWorkspaceAnchorStore
+  /** Explicit case-package budgets; omitted callers use the deployment defaults. */
+  readonly limits?: CasePackageLimits
 }
 
 /** Known local placement conflict found while activating a verified package. */
@@ -186,7 +189,9 @@ export async function activateVerifiedCasePackageUnderLock(
   if (anchor === 'other-workspace') {
     return reject('anchored-elsewhere', authorized)
   }
-  const store = new LocalCasePackageStore(authorized, dependencies.deviceRoot)
+  const store = new LocalCasePackageStore(
+    authorized, dependencies.deviceRoot, undefined, dependencies.limits ?? DEFAULT_CASE_PACKAGE_LIMITS,
+  )
   const pkg = store.open(matterId)
   const destination = await inspectDestination(pkg.root)
   if (destination === 'invalid') {

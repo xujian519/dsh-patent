@@ -21,6 +21,12 @@ export interface ExcelLimits {
   maxCells: number
   /** Maximum parser Worker lifetime in milliseconds. */
   timeoutMs: number
+  /** Maximum ZIP entries accepted before extraction. */
+  maxEntries: number
+  /** Maximum uncompressed bytes accepted for one ZIP entry. */
+  maxEntryBytes: number
+  /** Maximum total uncompressed bytes accepted across all ZIP entries. */
+  maxUncompressedBytes: number
 }
 
 /** Rich Markdown editor byte thresholds; separate from the Host write cap. */
@@ -31,12 +37,20 @@ export interface RichMarkdownLimits {
   maxOverrideBytes: number
 }
 
+/** Read-only Markdown preview policy. */
+export interface MarkdownPreviewLimits {
+  /** Whether authored HTTP(S) images may load in documents; off by default. */
+  allowRemoteImages: boolean
+}
+
 /** Preview limits; the browser receives each object through its synced Config and reads it once when the plugin activates. */
 export interface DocumentPreviewConfig {
   /** Transient Office conversion reuse within one Client connection. */
   office: Volatile<OfficeLimits>
   /** Browser spreadsheet parser limits. */
   excel: Volatile<ExcelLimits>
+  /** Read-only Markdown preview network policy. */
+  markdown: Volatile<MarkdownPreviewLimits>
   /** Legacy profile field, accepted for compatibility. Code always opens in the read-only CodeMirror viewer. */
   newFilePreview: Volatile<boolean>
   /** Rich Markdown editor soft and hard byte caps. */

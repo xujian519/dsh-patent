@@ -1,9 +1,10 @@
 import type { Dirent } from 'node:fs'
-import { lstat, readdir, readFile } from 'node:fs/promises'
+import { lstat, open, readdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
+import { DEFAULT_CASE_PACKAGE_LIMITS, type CasePackageLimits } from './config.ts'
 import { PatentCaseProtocolError } from './error.ts'
 import { publishImmutableFile } from './immutable-file.ts'
 import { projectPatentCase, strongestCommitIssue } from './projection.ts'
@@ -107,9 +108,38 @@ function isContentWaiting(error: unknown): boolean {
   return error instanceof PatentCaseProtocolError && error.code === 'CONTENT_WAITING'
 }
 
+function packageLimitError(message: string): PatentCaseProtocolError {
+  return new PatentCaseProtocolError('RECORD_INVALID', `案件包超过显式预算：${message}`)
+}
+
+/** Read a regular file without allocating beyond maxBytes, rechecking the size reported by the open descriptor. */
+async function readNodeFileBounded(path: string, maxBytes: number): Promise<Uint8Array> {
+  const handle = await open(path, 'r')
+  try {
+    const stats = await handle.stat()
+    if (!stats.isFile()) throw packageLimitError(`不是普通文件：${path}`)
+    if (stats.size > maxBytes) throw packageLimitError(`文件 ${path} 大小 ${String(stats.size)} 字节超过上限 ${String(maxBytes)} 字节`)
+    const chunks: Buffer[] = []
+    let total = 0
+    const chunkSize = Math.min(64 * 1024, Math.max(1, maxBytes + 1))
+    for (;;) {
+      const buffer = Buffer.allocUnsafe(chunkSize)
+      const { bytesRead } = await handle.read(buffer, 0, chunkSize, null)
+      if (bytesRead === 0) break
+      total += bytesRead
+      /* v8 ignore next -- fstat sized this descriptor before reading; only a concurrent grow between stat and read reaches this guard. */
+      if (total > maxBytes) throw packageLimitError(`文件 ${path} 读取字节数超过上限 ${String(maxBytes)} 字节`)
+      chunks.push(buffer.subarray(0, bytesRead))
+    }
+    return Buffer.concat(chunks, total)
+  } finally {
+    await handle.close()
+  }
+}
+
 const NODE_CASE_FILE_SYSTEM: CasePackageFileSystem = {
-  async readFile(path) {
-    return readFile(path)
+  async readFile(path, maxBytes) {
+    return readNodeFileBounded(path, maxBytes)
   },
   async readDirectory(path) {
     return (await readdir(path, { withFileTypes: true })).map(entry => ({
@@ -159,6 +189,39 @@ async function assertWorkspaceDirectoryChain(
   }
 }
 
+/** Read through the adapter with its per-file hint and fail closed if an adapter ignores it. */
+async function readAdapterFile(
+  files: CasePackageFileSystem,
+  path: string,
+  maxBytes: number,
+  label: string,
+): Promise<Uint8Array> {
+  const bytes = await files.readFile(path, maxBytes)
+  if (bytes.byteLength > maxBytes) throw packageLimitError(`${label} 超过大小上限 ${String(maxBytes)} 字节`)
+  return bytes
+}
+
+/** Mutable counters enforcing one snapshot's explicit entry and byte budgets. */
+interface SnapshotBudget {
+  readonly limits: CasePackageLimits
+  entries: number
+  bytes: number
+}
+
+function consumeEntries(budget: SnapshotBudget, count: number): void {
+  budget.entries += count
+  if (budget.entries > budget.limits.maxSnapshotEntries) {
+    throw packageLimitError(`案件包条目数超过上限 ${String(budget.limits.maxSnapshotEntries)}`)
+  }
+}
+
+function consumeBytes(budget: SnapshotBudget, count: number, label: string): void {
+  budget.bytes += count
+  if (budget.bytes > budget.limits.maxSnapshotBytes) {
+    throw packageLimitError(`案件包读取 ${label} 时累计字节超过上限 ${String(budget.limits.maxSnapshotBytes)} 字节`)
+  }
+}
+
 /**
  * One matter directory inside a workspace. Immutable writes never replace existing files.
  */
@@ -177,6 +240,7 @@ export class LocalCasePackage {
     private readonly stagingDir: string,
     private readonly files: CasePackageFileSystem = NODE_CASE_FILE_SYSTEM,
     private readonly guard?: DirectoryGuard,
+    private readonly limits: CasePackageLimits = DEFAULT_CASE_PACKAGE_LIMITS,
   ) {
     this.root = root
   }
@@ -187,13 +251,16 @@ export class LocalCasePackage {
    * @returns New or already existing exact object digest.
    */
   async putObject(bytes: Uint8Array): Promise<CasePackageWriteResult> {
+    if (bytes.byteLength > this.limits.maxObjectBytes) {
+      throw packageLimitError(`对象 ${String(bytes.byteLength)} 字节超过上限 ${String(this.limits.maxObjectBytes)} 字节`)
+    }
     const owned = Uint8Array.from(bytes)
     const digest = contentDigest(owned)
     const hex = hexDigest(digest)
     const path = join(this.root, 'objects', 'sha256', hex.slice(0, 2), hex.slice(2))
     await this.guard?.(dirname(path))
     if (await this.files.publishImmutableFile(path, owned, this.stagingDir)) return { status: 'written', digest }
-    const existing = await this.files.readFile(path)
+    const existing = await readAdapterFile(this.files, path, this.limits.maxObjectBytes, '已存对象')
     if (!sameBytes(existing, owned)) {
       throw new PatentCaseProtocolError('CONTENT_CORRUPT', `案件对象 ${digest} 已存在但字节摘要不匹配`)
     }
@@ -213,16 +280,21 @@ export class LocalCasePackage {
     if (record.kind === 'case.bootstrap' && record.body.matterId !== this.matterId) {
       throw new PatentCaseProtocolError('RECORD_INVALID', 'bootstrap 的 matterId 与案件包目录不一致')
     }
+    const text = canonicalizeJson(record)
+    const textBytes = Buffer.byteLength(text, 'utf8')
+    if (textBytes > this.limits.maxRecordBytes) {
+      throw packageLimitError(`记录 ${String(textBytes)} 字节超过上限 ${String(this.limits.maxRecordBytes)} 字节`)
+    }
     const digest = canonicalDigest(record)
     const hex = hexDigest(digest)
     const directory = record.kind === 'case.bootstrap'
       ? join(this.root, 'bootstrap')
       : join(this.root, 'records', record.kind)
     const path = join(directory, `${hex}.json`)
-    const text = canonicalizeJson(record)
     await this.guard?.(dirname(path))
     if (await this.files.publishImmutableFile(path, text, this.stagingDir)) return { status: 'written', digest }
-    const existing = decodeUtf8(await this.files.readFile(path))
+    const existingBytes = await readAdapterFile(this.files, path, this.limits.maxRecordBytes, '已存记录')
+    const existing = decodeUtf8(existingBytes)
     if (existing !== text) {
       throw new PatentCaseProtocolError('DIGEST_MISMATCH', `记录 ${digest} 已存在但内容不匹配`)
     }
@@ -274,7 +346,8 @@ export class LocalCasePackage {
     const path = join(this.root, 'commits', `${hexDigest(digest)}.json`)
     await this.guard?.(dirname(path))
     if (await this.files.publishImmutableFile(path, text, this.stagingDir)) return { status: 'written', digest }
-    const existing = decodeUtf8(await this.files.readFile(path))
+    const existingBytes = await readAdapterFile(this.files, path, this.limits.maxRecordBytes, '已存提交记录')
+    const existing = decodeUtf8(existingBytes)
     /* v8 ignore next 3 -- the commit file is content-addressed; only external mutation after preflight can replace it. */
     if (existing !== text) {
       throw new PatentCaseProtocolError('DIGEST_MISMATCH', `提交 ${digest} 已存在但内容不匹配`)
@@ -297,6 +370,8 @@ export class LocalCasePackage {
       }
       throw error
     }
+    const budget: SnapshotBudget = { limits: this.limits, entries: 0, bytes: 0 }
+    consumeEntries(budget, rootEntries.length)
     const unexpectedEntries: string[] = []
     const misplacedRecordPaths: string[] = []
     const records: ProjectionRecordInput[] = []
@@ -314,16 +389,18 @@ export class LocalCasePackage {
 
     if (directories.has('bootstrap')) {
       await this.collectRecordDirectory(
-        join(this.root, 'bootstrap'), 'case.bootstrap', records, files, unexpectedEntries, misplacedRecordPaths,
+        join(this.root, 'bootstrap'), 'case.bootstrap', records, files, unexpectedEntries, misplacedRecordPaths, budget,
       )
     }
     if (directories.has('commits')) {
       await this.collectRecordDirectory(
-        join(this.root, 'commits'), 'case.commit', records, files, unexpectedEntries, misplacedRecordPaths,
+        join(this.root, 'commits'), 'case.commit', records, files, unexpectedEntries, misplacedRecordPaths, budget,
       )
     }
     if (directories.has('records')) {
-      for (const kind of await this.files.readDirectory(join(this.root, 'records'))) {
+      const kinds = await this.files.readDirectory(join(this.root, 'records'))
+      consumeEntries(budget, kinds.length)
+      for (const kind of kinds) {
         const relative = `records/${kind.name}`
         if (kind.kind !== 'directory') {
           unexpectedEntries.push(relative)
@@ -336,10 +413,11 @@ export class LocalCasePackage {
           files,
           unexpectedEntries,
           misplacedRecordPaths,
+          budget,
         )
       }
     }
-    if (directories.has('objects')) await this.collectObjects(contents, files, unexpectedEntries)
+    if (directories.has('objects')) await this.collectObjects(contents, files, unexpectedEntries, budget)
     records.sort((left, right) => left.id.localeCompare(right.id))
     contents.sort((left, right) => left.digest.localeCompare(right.digest))
     files.sort((left, right) => left.relativePath.localeCompare(right.relativePath))
@@ -402,12 +480,17 @@ export class LocalCasePackage {
     const kind = await this.files.inspectPath(directory)
     if (kind !== 'directory') return []
     const entries = await this.files.readDirectory(directory)
+    const budget: SnapshotBudget = { limits: this.limits, entries: 0, bytes: 0 }
+    consumeEntries(budget, entries.length)
     const ids: Digest[] = []
     for (const entry of entries) {
       if (entry.kind !== 'file') continue
       const match = /^([0-9a-f]{64})\.json$/.exec(entry.name)
       if (match === null) continue
-      const bytes = await this.files.readFile(join(this.root, 'bootstrap', entry.name))
+      const bytes = await readAdapterFile(
+        this.files, join(this.root, 'bootstrap', entry.name), this.limits.maxRecordBytes, '初始化记录',
+      )
+      consumeBytes(budget, bytes.byteLength, 'bootstrap')
       const id = `sha256:${match[1] as string}` as Digest
       let record: ReturnType<typeof validateRecord>
       try {
@@ -431,9 +514,12 @@ export class LocalCasePackage {
     files: CasePackageFile[],
     unexpectedEntries: string[],
     misplacedRecordPaths: string[],
+    budget: SnapshotBudget,
   ): Promise<void> {
     const relativeDirectory = directory.slice(this.root.length + 1).replaceAll('\\', '/')
-    for (const entry of await this.files.readDirectory(directory)) {
+    const entries = await this.files.readDirectory(directory)
+    consumeEntries(budget, entries.length)
+    for (const entry of entries) {
       const relative = `${relativeDirectory}/${entry.name}`
       if (entry.kind !== 'file' || !entry.name.endsWith('.json')) {
         unexpectedEntries.push(relative)
@@ -443,11 +529,14 @@ export class LocalCasePackage {
       const id = DIGEST_HEX.test(stem) ? `sha256:${stem}` : stem
       let bytes: Uint8Array
       try {
-        bytes = await this.files.readFile(join(directory, entry.name))
+        bytes = await readAdapterFile(
+          this.files, join(directory, entry.name), this.limits.maxRecordBytes, `记录 ${relative}`,
+        )
       } catch (error) {
         if (isContentWaiting(error)) continue
         throw error
       }
+      consumeBytes(budget, bytes.byteLength, relative)
       const text = decodeUtf8(bytes)
       const recordKind = recordKindOf(text)
       if (recordKind !== undefined && recordKind !== expectedKind) {
@@ -464,18 +553,25 @@ export class LocalCasePackage {
     contents: CasePackageContent[],
     files: CasePackageFile[],
     unexpectedEntries: string[],
+    budget: SnapshotBudget,
   ): Promise<void> {
-    for (const objectsEntry of await this.files.readDirectory(join(this.root, 'objects'))) {
+    const objectEntries = await this.files.readDirectory(join(this.root, 'objects'))
+    consumeEntries(budget, objectEntries.length)
+    for (const objectsEntry of objectEntries) {
       if (objectsEntry.kind !== 'directory' || objectsEntry.name !== 'sha256') {
         unexpectedEntries.push(`objects/${objectsEntry.name}`)
         continue
       }
-      for (const shard of await this.files.readDirectory(join(this.root, 'objects', 'sha256'))) {
+      const shards = await this.files.readDirectory(join(this.root, 'objects', 'sha256'))
+      consumeEntries(budget, shards.length)
+      for (const shard of shards) {
         if (shard.kind !== 'directory' || !OBJECT_SHARD.test(shard.name)) {
           unexpectedEntries.push(`objects/sha256/${shard.name}`)
           continue
         }
-        for (const object of await this.files.readDirectory(join(this.root, 'objects', 'sha256', shard.name))) {
+        const objects = await this.files.readDirectory(join(this.root, 'objects', 'sha256', shard.name))
+        consumeEntries(budget, objects.length)
+        for (const object of objects) {
           if (object.kind !== 'file' || !OBJECT_NAME.test(object.name)) {
             unexpectedEntries.push(`objects/sha256/${shard.name}/${object.name}`)
             continue
@@ -483,11 +579,17 @@ export class LocalCasePackage {
           const relativePath = `objects/sha256/${shard.name}/${object.name}`
           let bytes: Uint8Array
           try {
-            bytes = await this.files.readFile(join(this.root, 'objects', 'sha256', shard.name, object.name))
+            bytes = await readAdapterFile(
+              this.files,
+              join(this.root, 'objects', 'sha256', shard.name, object.name),
+              this.limits.maxObjectBytes,
+              `对象 objects/sha256/${shard.name}/${object.name}`,
+            )
           } catch (error) {
             if (isContentWaiting(error)) continue
             throw error
           }
+          consumeBytes(budget, bytes.byteLength, `objects/sha256/${shard.name}/${object.name}`)
           const digest = brandString<Digest>(`sha256:${shard.name}${object.name}`)
           contents.push({
             digest,
@@ -518,6 +620,7 @@ export class LocalCasePackageStore {
     workspaceRoot: string,
     deviceRoot: string,
     private readonly files: CasePackageFileSystem = NODE_CASE_FILE_SYSTEM,
+    private readonly limits: CasePackageLimits = DEFAULT_CASE_PACKAGE_LIMITS,
   ) {
     this.workspaceRoot = resolve(workspaceRoot)
     this.packagesRoot = join(this.workspaceRoot, '_patent-case', 'packages')
@@ -539,6 +642,7 @@ export class LocalCasePackageStore {
       this.files === NODE_CASE_FILE_SYSTEM
         ? directory => assertWorkspaceDirectoryChain(this.workspaceRoot, directory, this.files)
         : undefined,
+      this.limits,
     )
   }
 

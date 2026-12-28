@@ -5,6 +5,26 @@ import z from '@deepseek-ai/schemastery'
 import { PatentCaseProtocolError } from './error.ts'
 import { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
 
+/** Explicit byte and entry budgets enforced before case-package reads allocate memory. */
+export interface CasePackageLimits {
+  /** Maximum bytes accepted for one immutable object. */
+  readonly maxObjectBytes: number
+  /** Maximum UTF-8 bytes accepted for one record file. */
+  readonly maxRecordBytes: number
+  /** Maximum total bytes read across one case package snapshot. */
+  readonly maxSnapshotBytes: number
+  /** Maximum directory entries and files observed across one snapshot. */
+  readonly maxSnapshotEntries: number
+}
+
+/** Default case-package limits used when a deployment omits explicit budgets. */
+export const DEFAULT_CASE_PACKAGE_LIMITS: CasePackageLimits = Object.freeze({
+  maxObjectBytes: 64 * 1024 * 1024,
+  maxRecordBytes: 4 * 1024 * 1024,
+  maxSnapshotBytes: 256 * 1024 * 1024,
+  maxSnapshotEntries: 10_000,
+})
+
 /** Deployment configuration for case-package storage and device-local operation state. */
 export interface Config {
   /** Absolute or tilde-expanded application-private root shared by official hosts. */
@@ -13,10 +33,18 @@ export interface Config {
   readonly workspaces: string[]
   /** Parent directories that may receive case and exchange exports; defaults to `workspaces` when omitted or empty. */
   readonly exportRoots?: string[]
+  /** Maximum bytes accepted for one immutable object. */
+  readonly maxObjectBytes?: number
+  /** Maximum UTF-8 bytes accepted for one record file. */
+  readonly maxRecordBytes?: number
+  /** Maximum total bytes read across one case package snapshot. */
+  readonly maxSnapshotBytes?: number
+  /** Maximum directory entries and files observed across one snapshot. */
+  readonly maxSnapshotEntries?: number
 }
 
 /** Configuration with every deployment choice resolved. */
-export interface ResolvedConfig {
+export interface ResolvedConfig extends CasePackageLimits {
   readonly deviceRoot: string
   readonly workspaces: readonly string[]
   readonly exportRoots: readonly string[]
@@ -27,6 +55,10 @@ export const Config: z<Partial<Config>, Config> = z.object({
   deviceRoot: z.string().min(1),
   workspaces: z.array(z.string().min(1)).default([]),
   exportRoots: z.array(z.string().min(1)),
+  maxObjectBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_CASE_PACKAGE_LIMITS.maxObjectBytes),
+  maxRecordBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_CASE_PACKAGE_LIMITS.maxRecordBytes),
+  maxSnapshotBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_CASE_PACKAGE_LIMITS.maxSnapshotBytes),
+  maxSnapshotEntries: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_CASE_PACKAGE_LIMITS.maxSnapshotEntries),
 })
 
 /**
@@ -51,6 +83,12 @@ export function resolvePatentCaseConfig(config: Partial<Config> = {}): ResolvedC
     seen.add(identity)
     workspaces.push(canonical)
   }
+  for (const key of ['maxObjectBytes', 'maxRecordBytes', 'maxSnapshotBytes', 'maxSnapshotEntries'] as const) {
+    const value = config[key]
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) {
+      throw new HarnessError(`${key} 必须为正整数`, 'INVALID_CONFIG')
+    }
+  }
   const configuredExportRoots = config.exportRoots
   if (configuredExportRoots?.some(path => path.trim().length === 0) === true) {
     throw new HarnessError('exportRoots 不能包含空白目录', 'INVALID_CONFIG')
@@ -73,6 +111,10 @@ export function resolvePatentCaseConfig(config: Partial<Config> = {}): ResolvedC
       : resolve(expandHomePath(config.deviceRoot)),
     workspaces,
     exportRoots,
+    maxObjectBytes: config.maxObjectBytes ?? DEFAULT_CASE_PACKAGE_LIMITS.maxObjectBytes,
+    maxRecordBytes: config.maxRecordBytes ?? DEFAULT_CASE_PACKAGE_LIMITS.maxRecordBytes,
+    maxSnapshotBytes: config.maxSnapshotBytes ?? DEFAULT_CASE_PACKAGE_LIMITS.maxSnapshotBytes,
+    maxSnapshotEntries: config.maxSnapshotEntries ?? DEFAULT_CASE_PACKAGE_LIMITS.maxSnapshotEntries,
   }
 }
 

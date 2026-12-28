@@ -97,9 +97,9 @@ export async function networkFetch(
         options.fetchImpl,
       )
 
-      if (canRetryMethod && attempt < maxRetries && shouldRetryStatus(response.status, retry.retryStatuses)) {
+      if (canRetryMethod && attempt < maxRetries && shouldRetryNetworkStatus(response.status, retry.retryStatuses)) {
         await response.body?.cancel().catch(() => undefined)
-        await delay(resolveRetryDelay(attempt, retry, response.headers.get('retry-after')), parentSignal)
+        await delay(resolveNetworkRetryDelay(attempt, retry, response.headers.get('retry-after')), parentSignal)
         continue
       }
 
@@ -111,7 +111,7 @@ export async function networkFetch(
       if (!canRetryMethod || attempt >= maxRetries || !isRetryableNetworkCode(normalized.code)) {
         throw normalized
       }
-      await delay(resolveRetryDelay(attempt, retry), parentSignal)
+      await delay(resolveNetworkRetryDelay(attempt, retry), parentSignal)
     } finally {
       if (!handedOff) cleanup()
     }
@@ -241,12 +241,25 @@ async function performFetch(
   return globalThis.fetch(input, init)
 }
 
-function shouldRetryStatus(status: number, configured?: readonly number[]): boolean {
+/**
+ * Whether an HTTP response status belongs to the configured or default retryable set.
+ * @param status - HTTP response status.
+ * @param configured - explicit status list; omitted uses the shared default set.
+ * @returns true when another attempt is allowed.
+ */
+export function shouldRetryNetworkStatus(status: number, configured?: readonly number[]): boolean {
   if (configured) return configured.includes(status)
   return DEFAULT_RETRY_STATUSES.has(status)
 }
 
-function resolveRetryDelay(attempt: number, retry: NetworkRetryOptions, retryAfterHeader?: string | null): number {
+/**
+ * Resolve one retry delay within the configured cap, honoring Retry-After when present.
+ * @param attempt - zero-based failed attempt number.
+ * @param retry - retry policy controlling base, cap, and jitter.
+ * @param retryAfterHeader - raw Retry-After response header value, when present.
+ * @returns delay in milliseconds before the next attempt.
+ */
+export function resolveNetworkRetryDelay(attempt: number, retry: NetworkRetryOptions, retryAfterHeader?: string | null): number {
   const retryAfter = parseRetryAfterHeader(retryAfterHeader)
   const cap = retry.maxDelayMs ?? DEFAULT_MAX_DELAY_MS
   if (retryAfter !== undefined) return Math.min(cap, retryAfter)

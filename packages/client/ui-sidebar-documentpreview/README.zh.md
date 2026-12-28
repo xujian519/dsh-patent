@@ -46,7 +46,7 @@ kind: "package-reference"
 
 tab 使用 `fileAddressFor` 构造的 Session 地址，携带绝对路径与可选的 `?host=<hostId>`。路由在地址及其内容身份中保留 `.` 与 `..` 路径段。`hostFileOf(address)` 仅从地址读取 `sessionId`、可选 `hostId` 和 `path`，不接收外部 Session 参数，也不做主机反查，不借用当前或 Tab Session。图片菜单保留这些坐标。仅在将目录交给文件树时读取 `workingDirectoryHost`，核对 Session、主机和根目录。Host 通过 `workspaceFileScope` 查找 `sessionId` 对应的授权根目录，读取前据此核验 `location.hostId`。任何 UI（包括 Global 组件）都共享同一完整地址的元数据。[Workspace Files README](../../api/workspace-files/README.zh.md) 定义这些规则；渲染器选择不改变导航地址。
 
-全部文本分页加载完成后，Markdown 图片通过已鉴权的 `/api/file` 路由读取绝对文件路径，以及相对于源文档所在目录的路径。相对图片等待 Host 返回文档绝对路径。URL 转义只解码一次；查询参数与片段后缀不计入文件名。HTTP(S) 图片保留原始 URL，加载失败的图片显示 alt 文本。本地图片要求应用基址为 HTTP(S) URL；图片文件不加入自动刷新依赖。
+全部文本分页加载完成后，Markdown 图片通过已鉴权的 `/api/file` 路由读取绝对文件路径，以及相对于源文档所在目录的路径。相对图片等待 Host 返回文档绝对路径。URL 转义只解码一次；查询参数与片段后缀不计入文件名。作者书写的 `http://`、`https://`、协议相对与 localhost 图片默认保持为惰性 alt 文本，只有部署配置将 `markdown.allowRemoteImages` 设为 true（默认 false）才加载；经 `/api/file` 重写的本地图片与内联 `data:image/...` 图片可加载，加载失败仍显示 alt 文本。本地图片要求应用基址为 HTTP(S) URL；图片文件不加入自动刷新依赖。可在 `ui-sidebar-documentpreview` 上配置 `markdown.allowRemoteImages`（默认 `false`）让文档预览显式加载作者书写的远程图片；自定义宿主可用 `MarkdownBody.allowRemoteImages` 提供同一显式开关。
 
 <a id="how-it-reads"></a>
 ## 怎么读
@@ -110,13 +110,16 @@ XLSX 预览在解析前从内存副本中移除 DrawingML 部件，并忽略工�
 
 CSV 和 TSV 默认使用表格查看器，也可选择纯文本；CSV 还可选择代码预览。两者分别以逗号和制表符分隔字段，支持引号内分隔符、转义引号、多行字段、空字段和不等长行。首行仍作为数据。值保持为字面字符串，包括前导零、日期、布尔值和类似公式的文本。文本文件支持 UTF-8 或带 BOM 的 UTF-16；无效编码会显示转换提示。引号字段格式错误会使表格预览失败，不会静默丢弃数据。
 
-在同一个 `ui-sidebar-documentpreview` 条目上配置 `excel`。这些限制补充 Host 的完整文件读取限制，但不限制浏览器进程内存或解压分配量。浏览器应用这些限制的方式与 [`office`](#office-preview) 相同。
+在同一个 `ui-sidebar-documentpreview` 条目上配置 `excel`。这些限制补充 Host 的完整文件读取限制；XLSX 解包会流式处理 ZIP 条目，并在条目数、单条目字节或总解压字节超过配置预算时立即停止，但仍不限制这些分配之外的浏览器进程内存。浏览器应用这些限制的方式与 [`office`](#office-preview) 相同。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `excel.maxBytes` | `16777216`（16 MiB） | 最大源文件字节数 |
 | `excel.maxCells` | `250000` | 所有工作表矩形区域的最大合计单元格数，包含空单元格 |
 | `excel.timeoutMs` | `15000` | 解析 Worker 的最长存活时间，单位毫秒 |
+| `excel.maxEntries` | `4096` | 流式解包 XLSX 时接受的最大 ZIP 条目数 |
+| `excel.maxEntryBytes` | `67108864`（64 MiB） | 单个 ZIP 条目允许的最大解压字节数 |
+| `excel.maxUncompressedBytes` | `134217728`（128 MiB） | 所有 ZIP 条目累计允许的最大解压字节数 |
 
 惰性 Excel chunk 打包 FortuneSheet、用于 XLSX 的 ExcelJS、用于 XLS 的 SheetJS CE，以及用于 CSV/TSV 的 PapaParse。包内独立于 React 的适配层将解析结果直接映射为 FortuneSheet 单元格，并复用单元格格式化和初始选区。第三方许可证文本保留在发布的 chunk 中；SheetJS CE 保留其 Apache-2.0 条款。每次解析拥有一个独立可释放的 Worker，并传输所保留文件字节的副本；内容替换、卸载、失败或超时都会终止该 Worker。样式表仅作用于 Excel 预览区域。暂不支持图表、绘图/图片、数据透视表、条件格式、编辑、重新计算和导出；字体可用性、Excel 列宽近似和主题色明暗近似会影响保真度。超链接显示为文本，不加载目标地址。ExcelJS 会再次解码 XLSX 字符串公式缓存结果中的实体写法；保存的字面文本 `&lt;` 会显示为 `<`。
 

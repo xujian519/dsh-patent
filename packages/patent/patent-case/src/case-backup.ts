@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { isEEXIST, isENOENT } from '@deepseek-ai/dsh-value'
 import { canonicalDigest, canonicalizeJson, contentDigest, parseCaseJson } from './canonical-json.ts'
 import { PatentCaseProtocolError } from './error.ts'
+import { DEFAULT_CASE_PACKAGE_LIMITS, type CasePackageLimits } from './config.ts'
 import { casePackageSourceDigest } from './local-case-catalog.ts'
 import { LocalCasePackage, type CasePackageSnapshot } from './local-case-store.ts'
 import { publishImmutableFile } from './immutable-file.ts'
@@ -461,9 +462,13 @@ export async function exportCaseBackup(
 /**
  * Verify a backup directory and reconstruct its complete immutable package snapshot.
  * @param backupRoot - Directory containing `manifest.json` and `package/`.
+ * @param limits - Package snapshot byte and entry budgets applied while reading.
  * @returns Verified backup data, manifest, and package snapshot.
  */
-export async function verifyCaseBackup(backupRoot: string): Promise<VerifiedCaseBackup> {
+export async function verifyCaseBackup(
+  backupRoot: string,
+  limits: CasePackageLimits = DEFAULT_CASE_PACKAGE_LIMITS,
+): Promise<VerifiedCaseBackup> {
   const resolved = resolve(backupRoot)
   const manifest = await readManifest(resolved)
   let snapshot: CasePackageSnapshot
@@ -472,6 +477,9 @@ export async function verifyCaseBackup(backupRoot: string): Promise<VerifiedCase
       manifest.matterId,
       join(resolved, 'package'),
       join(resolved, '.staging'),
+      undefined,
+      undefined,
+      limits,
     ).read()
   } catch (error) {
     throw incomplete('备份案件包无法读取或格式无效', error)
@@ -489,17 +497,19 @@ export async function verifyCaseBackup(backupRoot: string): Promise<VerifiedCase
  * @param backupRoot - Backup directory to verify before copying.
  * @param workspaceRoot - Authorized workspace that receives the isolated restore.
  * @param restoreToken - Optional lowercase hex suffix for the isolated restore directory.
+ * @param limits - Package snapshot byte and entry budgets applied while verifying.
  * @returns Matter identity, source digest, and isolated restore directory.
  */
 export async function restoreCaseBackup(
   backupRoot: string,
   workspaceRoot: string,
   restoreToken = randomBytes(16).toString('hex'),
+  limits: CasePackageLimits = DEFAULT_CASE_PACKAGE_LIMITS,
 ): Promise<CaseBackupRestoreResult> {
   if (!RESTORE_TOKEN.test(restoreToken)) {
     throw new PatentCaseProtocolError('RECORD_INVALID', '隔离恢复目录标识必须为 16 至 64 位小写十六进制')
   }
-  const verified: VerifiedCaseBackup = await verifyCaseBackup(backupRoot)
+  const verified: VerifiedCaseBackup = await verifyCaseBackup(backupRoot, limits)
   const restoresRoot = join(resolve(workspaceRoot), '_patent-case', 'restores')
   await assertCaseWorkspaceSubdirectory(workspaceRoot, ['_patent-case', 'restores'])
   const restoreRoot = join(restoresRoot, `${verified.manifest.matterId}-${restoreToken}`)

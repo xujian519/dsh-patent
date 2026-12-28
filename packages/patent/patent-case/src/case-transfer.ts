@@ -14,8 +14,8 @@ export type CaseTransferPathKind = CaseTransferEntryKind | 'missing'
 
 /** File operations required by immutable case-package storage. */
 export interface CasePackageFileSystem {
-  /** Read one complete file after any backend-specific coordination. */
-  readFile(path: string): Promise<Uint8Array>
+  /** Read one complete file after any backend-specific coordination, stopping above maxBytes before allocating more. */
+  readFile(path: string, maxBytes: number): Promise<Uint8Array>
   /** Enumerate one directory without following entries. */
   readDirectory(path: string): Promise<readonly CaseTransferDirectoryEntry[]>
   /** Inspect one path without following a final symbolic link. */

@@ -9,6 +9,8 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/upstream-channel
  */
 
+import { PatentToolError, type PatentToolErrorCode } from '../../error.ts'
+
 /** Google Patents 通道的模型可见名称，nuo 引擎是它在本部署的实现。 */
 export const GOOGLE_PATENTS_CHANNEL = 'Google Patents（nuo 引擎）'
 
@@ -105,4 +107,34 @@ export const CHANNEL_CONSULT_SCHEMA = {
  */
 export function renderChannelConsult(channels: readonly ChannelConsult[]): string {
   return `通道：${channels.map(c => `${c.name}（${c.outcome}${c.reason === undefined ? '' : `：${c.reason}`}）`).join('；')}`
+}
+
+/**
+ * Fail with the stable tool_aborted code when the caller cancelled the call.
+ * @param signal - caller cancellation signal.
+ * @param tool - tool name recorded on the error.
+ * @param message - stable model-visible abort prose.
+ * @param details - extra structured details recorded beside the tool name.
+ */
+export function throwIfAborted(
+  signal: AbortSignal | undefined,
+  tool: string,
+  message: string,
+  details: Record<string, unknown> = {},
+): void {
+  if (signal?.aborted !== true) return
+  throw new PatentToolError('tool_aborted', message, { tool, ...details })
+}
+
+/**
+ * Classify an upstream failure into the stable tool error code, preserving a typed
+ * PatentToolError and treating timeout messages as `tool_timeout`.
+ * @param detail - model-visible upstream failure text.
+ * @param error - original rejection or settled failure.
+ * @returns stable error code for the final PatentToolError.
+ */
+export function upstreamFailureCode(detail: string, error: unknown): PatentToolErrorCode {
+  if (/(?:超时|timeout|timed out)/i.test(detail)) return 'tool_timeout'
+  if (error instanceof PatentToolError) return error.code
+  return 'tool_execution_failed'
 }

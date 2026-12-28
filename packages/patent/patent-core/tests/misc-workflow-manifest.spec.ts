@@ -33,6 +33,15 @@ it('validateWorkflowManifest：各非法分支抛 WorkflowError', () => {
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: ' ' } }] }, /whenOutputMatches 不能为空/)
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: {} }] }, /必须声明 whenOutputMatches 或 whenRevisionRequested/)
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: '[' } }] }, /非法正则/)
+  for (const pattern of ['^(a+)+$', '(a*)*', '(a|aa)+', '(?:a+)+', '(a{2,})+']) {
+    throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: pattern } }] }, /灾难性回溯/)
+  }
+  expect(() => {
+    validateWorkflowManifest({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: '^(回退|重试|修订)$' } }] })
+  }).not.toThrow()
+  expect(() => {
+    validateWorkflowManifest({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: '(a){2}' } }] })
+  }).not.toThrow()
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: 'x', rewindTo: 'ghost' } }] }, /不存在的阶段/)
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: 'x', rewindTo: 's1' } }] }, /不能指向自身/)
   throws({ ...base(), stages: [{ id: 's1', strategy: 'chain', description: 'd', retry: { whenOutputMatches: 'x', maxRetries: -1 } }] }, /maxRetries/)
@@ -188,6 +197,7 @@ it('signalMatches：否定语境/句界/零宽匹配与 compileSignal', () => {
   expect(signalMatches('不需要回退。需要回退', compiled)).toBe(true)
   expect(signalMatches('需要回退，未发现后续？', compiled)).toBe(false)
   expect(signalMatches('阶段完成。无需回退。', compiled)).toBe(false)
+  expect(() => compileSignal('^(a+)+$')).toThrow(/灾难性回溯/)
 })
 
 it('validateWorkflowManifest：计划选择标注', () => {

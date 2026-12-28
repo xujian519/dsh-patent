@@ -1,20 +1,79 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { registerBuiltinAtoms, type GraphState } from '@deepseek-ai/dsh-patent-core'
 import { type GraphNode } from '../../src/graph/types.ts'
 import { runNodeWithPolicy } from '../../src/graph/node-policy.ts'
 
 registerBuiltinAtoms()
 
-it('runNodeWithPolicy：重试间隔越过总时长时第二轮回合即超时', async () => {
-  let calls = 0
-  const fastFail = async (): Promise<GraphState> => {
-    calls += 1
-    throw new Error('fast')
+it('runNodeWithPolicy：退避跨越总时限时在截止时以超时错误结束', async () => {
+  vi.useFakeTimers()
+  try {
+    let calls = 0
+    const fastFail = async (): Promise<GraphState> => {
+      calls += 1
+      throw new Error('fast')
+    }
+    let settled = false
+    const pending = runNodeWithPolicy(fastFail, { maxRetries: 1, retryDelayMs: 100, timeoutMs: 20 }, { state: {} })
+    void pending.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(19)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    const outcome = await pending
+    expect(settled).toBe(true)
+    expect(calls).toBe(1)
+    expect(outcome.ok).toBe(false)
+    expect((outcome as { error: Error }).error.message).toMatch(/超时/)
+    expect(((outcome as { error: Error & { cause?: unknown } }).error.cause as Error).message).toBe('fast')
+  } finally {
+    vi.useRealTimers()
   }
-  const outcome = await runNodeWithPolicy(fastFail, { maxRetries: 1, retryDelayMs: 100, timeoutMs: 20 }, { state: {} })
-  expect(outcome.ok).toBe(false)
-  expect(calls).toBe(1)
-  expect((outcome as { error: Error }).error.message).toMatch(/fast/)
+})
+
+it('runNodeWithPolicy：多次重试退避仍受同一总时限约束', async () => {
+  vi.useFakeTimers()
+  try {
+    let calls = 0
+    const alwaysFail = async (): Promise<GraphState> => {
+      calls += 1
+      throw new Error('attempt-failed')
+    }
+    let settled = false
+    const pending = runNodeWithPolicy(alwaysFail, { maxRetries: 5, retryDelayMs: 30, timeoutMs: 100 }, { state: {} })
+    void pending.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(99)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    const outcome = await pending
+    expect(settled).toBe(true)
+    expect(calls).toBe(3)
+    expect(outcome.ok).toBe(false)
+    expect((outcome as { error: Error }).error.message).toMatch(/超时/)
+    expect(((outcome as { error: Error & { cause?: unknown } }).error.cause as Error).message).toBe('attempt-failed')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('runNodeWithPolicy：退避短于剩余预算时仍可重试成功，零或负延迟不挂起', async () => {
+  let calls = 0
+  const succeedsLater = async (): Promise<GraphState> => {
+    calls += 1
+    if (calls < 3) throw new Error('retry-me')
+    return { ok: true }
+  }
+  const outcome = await runNodeWithPolicy(succeedsLater, { maxRetries: 2, retryDelayMs: 1, timeoutMs: 500 }, { state: {} })
+  expect(outcome).toEqual({ ok: true, delta: { ok: true } })
+  expect(calls).toBe(3)
+
+  let rapidCalls = 0
+  const alwaysFail = async (): Promise<GraphState> => {
+    rapidCalls += 1
+    throw new Error('rapid')
+  }
+  const rapid = await runNodeWithPolicy(alwaysFail, { maxRetries: 2, retryDelayMs: -10 }, { state: {} })
+  expect(rapid.ok).toBe(false)
+  expect(rapidCalls).toBe(3)
 })
 
 it('runNodeWithPolicy：已中止的调用方 signal 联动取消', async () => {

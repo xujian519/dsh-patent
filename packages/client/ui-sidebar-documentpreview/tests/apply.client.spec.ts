@@ -41,7 +41,7 @@ import type { textFace } from '../src/client/face.ts'
 import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextStore } from '../src/client/store.ts'
-import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
+import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
 import type { DocumentPreviewConfig } from '../src/types.ts'
 import { FILE, SESSION, TAB_ID, byteResult, createResources, page, unservedConfigForms } from './fixtures.client.ts'
 
@@ -55,7 +55,7 @@ interface Recorded {
   children?: Record<string, unknown>
 }
 
-async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS }) {
+async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, excel: EXCEL_DEFAULTS, markdown: MARKDOWN_PREVIEW_DEFAULTS }) {
   const ctx = new Context()
   ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   ctx.provide('documentStaticHtml', { sanitize: (source: string) => source } as never)
@@ -157,6 +157,16 @@ describe('ui-sidebar-documentpreview apply', () => {
     const absent = await boot({})
     const fallback = absent.registered.find(entry => entry.key === excel)?.inject as () => unknown
     expect(fallback()).toEqual({ limits: EXCEL_DEFAULTS })
+  })
+
+  it('hands the synced Markdown image policy to the document body, defaulting offline', async () => {
+    const online = await boot({ markdown: { allowRemoteImages: true } })
+    const injected = online.registered.find(entry => entry.key === MARKDOWN_BODY_ID)?.inject as () => unknown
+    expect(injected()).toEqual({ allowRemoteImages: true })
+    await online.fiber.dispose()
+    const absent = await boot({})
+    const fallback = absent.registered.find(entry => entry.key === MARKDOWN_BODY_ID)?.inject as () => unknown
+    expect(fallback()).toEqual({ allowRemoteImages: false })
   })
 
   it('publishes whether the file browser is registered to take a directory', async () => {

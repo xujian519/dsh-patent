@@ -6,6 +6,8 @@
 import { createHash } from 'node:crypto'
 import { SENTENCE_BOUNDARIES } from '../rule/text-utils.ts'
 import type { RetrySignal } from './types.ts'
+import { WorkflowError } from './types.ts'
+import { hasNestedQuantifier } from './regex-safety.ts'
 
 /** 单条 RevisionRecord 字段的长度上限：缺口编号、理由与证据引用。 */
 const MAX_GAP_ID_LENGTH = 80
@@ -108,5 +110,8 @@ export function signalMatches(text: string, signal: RegExp): boolean {
  * @returns 带 gi 标志的编译正则。
  */
 export function compileSignal(pattern: string): RegExp {
+  if (hasNestedQuantifier(pattern)) {
+    throw new WorkflowError(`信号正则 ${pattern} 疑似灾难性回溯（嵌套或歧义量词）`)
+  }
   return new RegExp(pattern, 'gi')
 }

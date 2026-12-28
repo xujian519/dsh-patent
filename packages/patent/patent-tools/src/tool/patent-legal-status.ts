@@ -16,6 +16,7 @@ import {
   CNIPR_CHANNEL,
   GOOGLE_PATENTS_CHANNEL,
   renderChannelConsult,
+  throwIfAborted,
 } from './internal/upstream-channel.ts'
 import type { ChannelConsult } from './internal/upstream-channel.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
@@ -295,15 +296,11 @@ export function createPatentLegalStatusTool(deps: PatentLegalStatusDeps = {}): T
         signal: exec.signal,
         maxConcurrency,
       }).catch((error: unknown) => {
-        if (exec.signal.aborted) {
-          throw new PatentToolError('tool_aborted', 'patent_legal_status aborted', { tool: 'patent_legal_status' })
-        }
+        throwIfAborted(exec.signal, 'patent_legal_status', 'patent_legal_status aborted')
         throw error
       })
       // 取消后 checkBatch 可能返回缺项；缺项不能写成逐篇 UNKNOWN 的成功结果。
-      if (exec.signal.aborted) {
-        throw new PatentToolError('tool_aborted', 'patent_legal_status aborted', { tool: 'patent_legal_status' })
-      }
+      throwIfAborted(exec.signal, 'patent_legal_status', 'patent_legal_status aborted')
       const items: PatentLegalStatusItem[] = patents.map((pn) => {
         const r = results[pn]
         if (!r) {
@@ -332,6 +329,7 @@ export function createPatentLegalStatusTool(deps: PatentLegalStatusDeps = {}): T
       // 第一通道的结局按重查前的条目判定：重查只覆盖没给出状态的号，不能把它的成功算到第一通道头上。
       const googleAnswered = items.some(item => item.error === undefined && item.status !== '' && item.status !== 'UNKNOWN')
       const { warnings, consult } = await retryThroughCnipr(deps, items, exec.signal)
+      throwIfAborted(exec.signal, 'patent_legal_status', 'patent_legal_status aborted')
       const channelsConsulted: ChannelConsult[] = [
         googleAnswered
           ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }

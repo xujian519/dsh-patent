@@ -40,17 +40,43 @@ function props(value: DocumentContent, t: MarkdownBodyProps['t'] = makeTranslate
 }
 
 describe('MarkdownBody', () => {
-  it.each(['http://localhost/', 'dsh-app://app/'])('loads document images and failure text under %s', (base) => {
+  it.each(['http://localhost/', 'dsh-app://app/'])('loads only local document images and failure text under %s', (base) => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue(base)
-    const text = '![relative](images/a.png) ![absolute](/tmp/a.png) ![external](https://example.test/a.png)'
+    const data = 'data:image/png;base64,iVBORw0KGgo='
+    const text = [
+      '![relative](images/a.png) ![absolute](/tmp/a.png)',
+      '![external](https://example.test/a.png) ![protocol](//example.test/b.png)',
+      '![local](http://localhost:1234/a.png) ![inline](' + data + ')',
+    ].join(' ')
     const view = render(<MarkdownBody {...props(content([text], true), undefined, '/work/guide/notes.md')} />)
     expect(new URL(view.getByAltText('relative').getAttribute('src')!).searchParams.get('path'))
       .toBe('/work/guide/images/a.png')
     expect(new URL(view.getByAltText('absolute').getAttribute('src')!).searchParams.get('path')).toBe('/tmp/a.png')
     expect(new URL(view.getByAltText('relative').getAttribute('src')!).protocol).toBe(new URL(base).protocol)
-    expect(view.getByAltText('external').getAttribute('src')).toBe('https://example.test/a.png')
+    expect(view.getByAltText('inline').getAttribute('src')).toBe(data)
+    expect(view.queryByAltText('external')).toBeNull()
+    expect(view.queryByAltText('local')).toBeNull()
+    expect(view.getByText('external').tagName).toBe('SPAN')
+    expect(view.getByText('local').tagName).toBe('SPAN')
+    expect(view.container.querySelector('img[src="https://example.test/a.png"]')).toBeNull()
+    expect(view.container.querySelector('img[src="//example.test/b.png"]')).toBeNull()
     fireEvent.error(view.getByAltText('relative'))
     expect(view.getByText('relative').tagName).toBe('SPAN')
+  })
+
+  it('loads authored remote images only when the document preview explicitly opts in', () => {
+    const text = '![external](https://example.test/a.png) ![protocol](//example.test/b.png)'
+    const view = render(<MarkdownBody {...{ ...props(content([text], true), undefined, '/work/guide/notes.md'), allowRemoteImages: true }} />)
+    expect(view.getByAltText('external').getAttribute('src')).toBe('https://example.test/a.png')
+    expect(view.container.querySelector('img[src="//example.test/b.png"]')).toBeNull()
+  })
+
+  it('applies the offline image policy while streaming', () => {
+    const text = '![external](https://example.test/a.png)'
+    const view = render(<MarkdownBody {...props(content([text], false), undefined, '/work/guide/notes.md')} />)
+    expect(view.queryByAltText('external')).toBeNull()
+    view.rerender(<MarkdownBody {...{ ...props(content([text], true), undefined, '/work/guide/notes.md'), allowRemoteImages: true }} />)
+    expect(view.getByAltText('external').getAttribute('src')).toBe('https://example.test/a.png')
   })
 
   it('resolves reference images at EOF and updates their directory when metadata changes', () => {

@@ -5,6 +5,11 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/internal/bounded-retry
  */
 
+/** Settled result of one bounded retry attempt. */
+export type RetryBoundedOutcome<T> =
+  | { readonly ok: true; readonly result: T; readonly attempts: number }
+  | { readonly ok: false; readonly error: unknown; readonly attempts: number }
+
 /**
  * Wait for the given delay, ending early when the caller aborts.
  *
@@ -14,8 +19,12 @@
  * @param signal - caller cancellation; an already-aborted signal resolves at once.
  * @returns a promise that settles at the deadline or on abort.
  */
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
+export function waitForRetryDelay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
+    if (signal?.aborted === true) {
+      resolve()
+      return
+    }
     const onAbort = (): void => {
       clearTimeout(timer)
       resolve()
@@ -29,31 +38,50 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * Run `attempt` until its result is not retryable, the bounded backoff is
- * exhausted, or the caller aborts.
+ * Run `attempt` until its outcome is not retryable, the bounded backoff is
+ * exhausted, or the caller aborts. Rejections are classified explicitly so a
+ * transient thrown failure gets the same retry budget as a settled retryable
+ * result while a non-retryable failure stops after its first attempt.
  * @param attempt - one attempt at the upstream call.
  * @param retryable - whether a settled result is worth another attempt.
  * @param retryDelaysMs - backoff before each repeat attempt; its length caps the retries.
  * @param signal - aborts the retry loop; omitted means the loop never aborts.
- * @returns the last result and the total attempts made.
+ * @param retryableError - whether a thrown rejection is worth another attempt; defaults to false.
+ * @returns the last settled result or rejection, and the total attempts made.
  */
 export async function retryBounded<T>(
   attempt: () => Promise<T>,
   retryable: (result: T) => boolean,
   retryDelaysMs: readonly number[],
   signal?: AbortSignal,
-): Promise<{ result: T; attempts: number }> {
-  let result = await attempt()
-  let attempts = 1
+  retryableError: (error: unknown) => boolean = () => false,
+): Promise<RetryBoundedOutcome<T>> {
+  const runAttempt = async (): Promise<
+    | { readonly kind: 'result'; readonly result: T }
+    | { readonly kind: 'error'; readonly error: unknown }
+  > => {
+    attempts += 1
+    try {
+      return { kind: 'result', result: await attempt() }
+    } catch (error) {
+      return { kind: 'error', error }
+    }
+  }
+  let attempts = 0
+  let current = await runAttempt()
   for (const delayMs of retryDelaysMs) {
-    if (!retryable(result) || isAborted(signal)) break
-    await delay(delayMs, signal)
+    const shouldRetry = current.kind === 'result'
+      ? retryable(current.result)
+      : retryableError(current.error)
+    if (!shouldRetry || isAborted(signal)) break
+    await waitForRetryDelay(delayMs, signal)
     // 退避期间被取消：不再发起这次尝试。
     if (isAborted(signal)) break
-    result = await attempt()
-    attempts += 1
+    current = await runAttempt()
   }
-  return { result, attempts }
+  return current.kind === 'result'
+    ? { ok: true, result: current.result, attempts }
+    : { ok: false, error: current.error, attempts }
 }
 
 /**

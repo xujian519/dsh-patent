@@ -13,13 +13,13 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/patent-pdf-download
  */
 
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { errorMessage } from '@deepseek-ai/dsh-value'
-import { datedOutputDir } from '@deepseek-ai/dsh-patent-core'
+import { datedOutputDir, inspectPdfBody } from '@deepseek-ai/dsh-patent-core'
 import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { normalizePatentNumber } from '@deepseek-ai/dsh-patent-data'
 import type { NetworkRetryOptions } from '@deepseek-ai/dsh-patent-core'
@@ -27,7 +27,7 @@ import { PatentToolError } from '../error.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
 import { callCwd, type ToolCwdResolver } from './internal/cwd.ts'
 import { GOOGLE_PATENTS_CHANNEL } from './internal/upstream-channel.ts'
-import { DEFAULT_FETCH_FALLBACK_RETRY, downloadPdfFromUrl, runFallback } from './patent-pdf-download-transfer.ts'
+import { downloadPdfFromUrl, runFallback } from './patent-pdf-download-transfer.ts'
 
 const MAX_PATENTS = 50
 /**
@@ -41,11 +41,6 @@ const MIN_DEFAULT_TIMEOUT_MS = 60_000
 const MAX_DEFAULT_TIMEOUT_MS = 300_000
 /** 断点续传 MANIFEST 文件名（`<outputDir>/.MANIFEST.jsonl`，append 追加式）。 */
 const MANIFEST_FILE = '.MANIFEST.jsonl'
-/**
- * fetch 兜底每次尝试的期限下限。整体预算按尝试次数均分后可能小于 1s（调用方显式传很小的
- * `timeoutMs`），而 `networkFetch` 只在正整数时才装计时器——无下限会让兜底重新变成无期限。
- */
-const MIN_FETCH_FALLBACK_TIMEOUT_MS = 1_000
 
 /** Input for the patent_pdf_download tool. */
 export type PatentPdfDownloadInput = {
@@ -373,6 +368,74 @@ async function recordDownloadedFile(outputDir: string, item: PatentDownloadItem 
 }
 
 /**
+ * Normalize an external Google-leg runner payload into exactly one item per pending patent
+ * in request order. Unknown patents are a protocol error; missing or duplicate rows stay as
+ * explicit per-patent failures instead of corrupting summary counts.
+ * @param result - runner payload from the injected channel.
+ * @param pending - patents the runner was asked to fetch.
+ * @returns one item per pending patent, in pending order.
+ */
+function normalizeEgoItems(result: EgoDownloadResult, pending: readonly string[]): EgoDownloadItem[] {
+  const pendingSet = new Set(pending)
+  const grouped = new Map<string, EgoDownloadItem[]>()
+  for (const item of result.items) {
+    if (!pendingSet.has(item.patent)) {
+      throw new PatentToolError('tool_execution_failed', `patent_pdf_download runner 返回未知专利：${item.patent}`, {
+        tool: 'patent_pdf_download',
+        patent: item.patent,
+      })
+    }
+    const group = grouped.get(item.patent)
+    if (group === undefined) grouped.set(item.patent, [item])
+    else group.push(item)
+  }
+  return pending.map((patent): EgoDownloadItem => {
+    const group = grouped.get(patent) ?? []
+    if (group.length === 0) {
+      return { patent, status: 'fallback', channel: GOOGLE_PATENTS_CHANNEL, error: 'runner 未返回该篇结果' }
+    }
+    if (group.length > 1) {
+      return {
+        patent,
+        status: 'fallback',
+        channel: (group[0] as EgoDownloadItem).channel,
+        error: `runner 返回重复结果（${String(group.length)} 条）`,
+      }
+    }
+    return group[0] as EgoDownloadItem
+  })
+}
+
+/** Validate one runner-reported browser download before accepting it as ok. */
+async function validateBrowserDownload(
+  outputDir: string,
+  patent: string,
+  item: EgoDownloadItem,
+): Promise<{ readonly path: string } | { readonly error: string }> {
+  const expected = resolve(outputDir, `${patent}.pdf`)
+  if (item.path === undefined) return { error: '缺少文件路径' }
+  if (resolve(outputDir, item.path) !== expected) {
+    return { error: `文件路径不是输出目录约定的 ${patent}.pdf：${item.path}` }
+  }
+  try {
+    const metadata = await lstat(expected)
+    if (!metadata.isFile()) return { error: `目标不是普通文件：${expected}` }
+    const bytes = await readFile(expected)
+    const fault = inspectPdfBody(bytes)
+    if (fault !== undefined) {
+      return {
+        error: fault.code === 'magic'
+          ? `文件不是 PDF（前缀 ${JSON.stringify(fault.prefix)}）`
+          : `文件过小（${String(fault.bytes)} 字节）`,
+      }
+    }
+    return { path: expected }
+  } catch (error) {
+    return { error: `无法读取下载文件：${errorMessage(error)}` }
+  }
+}
+
+/**
  * 浏览器拦截条目兜底：脚本返回 fallback（已提取 CDN URL）时，用 fetch 直接
  * 下载落盘。成功升格为 ok（method=http）；失败标记 failed（保留 pdfUrl 供重试）。
  *
@@ -385,13 +448,31 @@ async function recordDownloadedFile(outputDir: string, item: PatentDownloadItem 
 async function fetchPdfFallback(
   item: EgoDownloadItem,
   outputDir: string,
-  options: { signal?: AbortSignal; timeoutMs: number; fetchImpl?: typeof fetch; fetchRetry?: NetworkRetryOptions },
+  options: {
+    signal?: AbortSignal
+    timeoutMs: number
+    deadline?: number
+    fetchImpl?: typeof fetch
+    fetchRetry?: NetworkRetryOptions
+  },
 ): Promise<PatentDownloadItem> {
   if (item.status === 'ok') {
+    const checked = await validateBrowserDownload(outputDir, item.patent, item)
+    if ('error' in checked) {
+      return {
+        patent: item.patent,
+        status: 'failed',
+        ...(item.pdfUrl === undefined ? {} : { pdfUrl: item.pdfUrl }),
+        error: item.error === undefined
+          ? `runner 报告成功但文件校验失败：${checked.error}`
+          : `${item.error}；runner 报告成功但文件校验失败：${checked.error}`,
+        channel: item.channel,
+      }
+    }
     return {
       patent: item.patent,
       status: 'ok',
-      ...(item.path === undefined ? {} : { path: item.path }),
+      path: checked.path,
       ...(item.pdfUrl === undefined ? {} : { pdfUrl: item.pdfUrl }),
       method: 'browser',
       channel: item.channel,
@@ -689,16 +770,14 @@ export function createPatentPdfDownloadTool(deps: PatentPdfDownloadDeps): ToolDe
       })
       ensureNotAborted(exec.signal)
 
-      // 兜底：浏览器拦截不可用或失败时，用 fetch 下载 CDN PDF。把整体预算均分到
-      // 各次尝试（含首次），使每次尝试都有期限；总时长最坏为 尝试次数 × 该值 + 退避。
-      const fallbackRetry = deps.fetchFallbackRetry ?? DEFAULT_FETCH_FALLBACK_RETRY
-      const fallbackAttempts = Math.max(1, 1 + (fallbackRetry.maxRetries ?? 0))
-      const fallbackTimeoutMs = Math.max(MIN_FETCH_FALLBACK_TIMEOUT_MS, Math.floor(timeoutMsValue / fallbackAttempts))
+      const normalizedItems = normalizeEgoItems(egoResult, pending)
+      const googleFetchDeadline = Date.now() + timeoutMsValue
       const firstPass = await Promise.all(
-        egoResult.items.map(item =>
+        normalizedItems.map(item =>
           fetchPdfFallback(item, outputDir, {
             signal: exec.signal,
-            timeoutMs: fallbackTimeoutMs,
+            timeoutMs: timeoutMsValue,
+            deadline: googleFetchDeadline,
             ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
             ...(deps.fetchFallbackRetry === undefined ? {} : { fetchRetry: deps.fetchFallbackRetry }),
           }),
@@ -719,15 +798,15 @@ export function createPatentPdfDownloadTool(deps: PatentPdfDownloadDeps): ToolDe
       ensureNotAborted(exec.signal)
       const fallbackByPatent = new Map(fallback.items.map(item => [item.patent, item]))
       const results = firstPass.map(item => fallbackByPatent.get(item.patent) ?? item)
+      const legWarnings = [...(egoResult.warnings ?? []), ...fallback.warnings]
 
-      // 下载成功的条目追加进 MANIFEST；落盘文件不可读时放弃续传记录，不阻断结果。
+      // 下载成功的条目追加进 MANIFEST；写入失败不能静默丢弃，作为告警暴露给调用方。
       for (const r of results) {
         if (r.status === 'ok' && r.path) {
           try {
             await recordDownloadedFile(outputDir, { ...r, path: r.path })
           } catch (error) {
-            // 续传记录失败不影响本次下载结果
-            void error
+            legWarnings.push(`续传记录写入失败（${r.patent}）：${errorMessage(error)}`)
           }
         }
       }
@@ -738,7 +817,7 @@ export function createPatentPdfDownloadTool(deps: PatentPdfDownloadDeps): ToolDe
         results: allResults,
         summary,
         outputDir,
-        warnings: collectRunWarnings(record, allResults, [...(egoResult.warnings ?? []), ...fallback.warnings]),
+        warnings: collectRunWarnings(record, allResults, legWarnings),
         ...(egoResult.recorded === undefined ? {} : { recorded: egoResult.recorded }),
       }
     },

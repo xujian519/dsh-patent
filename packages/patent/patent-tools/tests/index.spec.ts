@@ -407,6 +407,7 @@ describe('patent-tools plugin wiring', () => {
 
   it('wires patent_pdf_download to the ego session when patentData is provided', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-'))
+    await writeFile(join(temp, 'US1A.pdf'), '%PDF-1.4 ' + 'x'.repeat(600))
     const ctx = trackContext(new Context())
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
@@ -431,11 +432,9 @@ describe('patent-tools plugin wiring', () => {
         },
       }),
     })
-    publishWorkspace(ctx)
+    publishWorkspace(ctx, temp)
     await ctx.plugin(tool, { workflowStageBudget: 32 })
-    // 本用例只验证接线：输出目录受限于进程工作目录，传 '.' 解析后就是它本身，
-    // mkdir 无副作用；ego 假实现回报 ok，工具不会落盘到仓库里。
-    const result = await exec(ctx, 'patent_pdf_download', { patents: ['US1A'], outputDir: '.' }, 'w-10')
+    const result = await exec(ctx, 'patent_pdf_download', { patents: ['US1A'], outputDir: '.' }, 'w-10', agentAt(temp))
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
     expect(JSON.stringify(result.content)).toContain('下载完成：1/1 成功')

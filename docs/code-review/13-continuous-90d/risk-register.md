@@ -88,9 +88,9 @@
 | 80 | F-PAT-214 | PAT-BE | Low | effectiveFrom 尚未生效的规则直接参与 block 且没有资产警告，UTC 日期还造成东八区边界漂移 | 待批准；需确认不参与强制判定或仅警告 |
 | 81 | F-PAT-215 | PAT-BF | Medium | 未提条款检查漏掉组合款号、第22条第4款与 A22.3 等常见引用，答复可夹带未提出条款 | 待批准 |
 | 82 | F-PAT-216 | PAT-BG | Medium | 驳回理由覆盖把“未涉及创造性”“未作回应”当作已经回应 | 待批准 |
-| 83 | F-PAT-217 | PAT-BH | Medium | 通知书解析忽略元否定，把明确不涉及的形式或创造性缺陷当成真实驳回 | 待批准 |
-| 84 | F-PAT-218 | PAT-BI | Medium | 通知书解析未隔离专利法实施细则，细则第22/26/33条被误归为专利法驳回理由 | 待批准 |
-| 85 | F-PAT-219 | PAT-BJ | Medium | 引文正则漏掉带空格的 CN 号与 DE、GB、FR、TW 等常用专利文献号 | 待批准 |
+| 83 | F-PAT-217 | PAT-BH | Medium | 通知书解析忽略元否定，把明确不涉及的形式或创造性缺陷当成真实驳回 | 已修复（PR #1318） |
+| 84 | F-PAT-218 | PAT-BI | Medium | 通知书解析未隔离专利法实施细则，细则第22/26/33条被误归为专利法驳回理由 | 已修复（PR #1318） |
+| 85 | F-PAT-219 | PAT-BJ | Medium | 引文正则漏掉带空格的 CN 号与 DE、GB、FR、TW 等常用专利文献号 | 已修复（PR #1318） |
 | 86 | F-PAT-220 | PAT-BK | Low | 同一文献后续出现的同句权项不并入首次文献条目，关联权项丢失 | 待批准 |
 | 87 | F-PAT-221 | PAT-BL | Medium | 笔记 ID 未转义拼接字段，含竖线的不同笔记确定性碰撞并被当作重复丢弃 | 已修复（PR #1315） |
 | 88 | F-PAT-222 | PAT-BM | Medium | 同内容并发首次保存全部报告新增，预检与写入之间无独占幂等提交 | 待批准 |
@@ -636,7 +636,7 @@
 | 628 | F-PAT-719 | PAT-VL | Low | verify_deliverable 逐条核对直接拼多行要求，可通过结果可伪造“证据齐备”项和违规章节 | 待批准 |
 | 629 | F-LEG-047 | PAT-VM | Low | legal-law 整库异步加载在最后一次事件循环让出期间收到中止仍成功返回完整索引 | 已修复（PR #1304） |
 | 630 | F-LEG-048 | PAT-VN | Medium | SQLite 法规与司法解释行丢弃文本型 expired='1'，已废止记录在检索与按 ID 读取时被判现行有效 | 已修复（PR #1304） |
-| 631 | F-PAT-720 | PAT-VO | Medium | 专利法紧凑引用 A22.x 回退截断超长款号与后续点段，law_verify 把畸形引用判成有效或更宽条文 | 待批准 |
+| 631 | F-PAT-720 | PAT-VO | Medium | 专利法紧凑引用 A22.x 回退截断超长款号与后续点段，law_verify 把畸形引用判成有效或更宽条文 | 已修复（PR #1318） |
 | 632 | F-PAT-721 | PAT-VP | Low | 紧凑引用 A0/A00 跳过条号正数校验，嵌入句中的零条号引用完全从 findings 与 unrecognized 消失 | 待批准 |
 | 633 | F-LEG-049 | PAT-VQ | Low | assertLegalLawIndexReadable 仅用 statSync，manifest 同名目录可通过插件启动并在首次核验才报 EISDIR | 已修复（PR #1304） |
 | 634 | F-PAT-722 | PAT-VR | Low | 未识别引用回退成《专利审查指南》节，lockProvisions 对任意文本输出 level:'section' | 待批准 |
@@ -644,13 +644,13 @@
 | 636 | F-LEG-050 | PAT-VT | Low | legal_knowledge_search 摘要把多行 query 原样嵌入，空结果仍可生成伪造命中数与效力结论行 | 已修复（PR #1304） |
 | 637 | F-PAT-724 | PAT-VU | Low | 沿革加载器只按形状接受生效日，2026-02-30 可进入时点查询与 RuleLock effectiveDate | 待批准 |
 | 638 | F-LEG-051 | PAT-VV | Low | 法律证据中英文 README 把证人利害关系未评估发现写成不存在的 LEGAL-EVI-GEN-007 | 已修复（PR #1304） |
-| 639 | F-PAT-725 | PAT-VW | Medium | 指南节正则缺少右侧词边界，4.2A/4.2abc 被截成有效节 4.2 并由 law_verify 判为已核验 | 待批准 |
+| 639 | F-PAT-725 | PAT-VW | Medium | 指南节正则缺少右侧词边界，4.2A/4.2abc 被截成有效节 4.2 并由 law_verify 判为已核验 | 已修复（PR #1318） |
 | 640 | F-PAT-726 | PAT-VX | Low | cnlaw 端点配置只验字符串，空地址与含换行地址可进入系统提示并伪造部署指令 | 待批准 |
 | 641 | F-LEG-052 | PAT-VY | Low | SQLite 法规层级与司法解释类型直接断言闭集，BOGUS 等任意字符串穿透 search 与 getById | 已修复（PR #1304） |
 | 642 | F-LEG-053 | PAT-VZ | Low | 法律证据规则把非映射 weights 静默当作未配置，标量、数组与字符串权重配置无告警失效 | 已修复（PR #1304） |
 | 643 | F-LEG-054 | PAT-WA | Low | legal-knowledge 安装器在裁剪或 VACUUM 失败后遗留整份 PID 临时库，正式输出未生成也不清理 | 已修复（PR #1304） |
 | 644 | F-LEG-055 | PAT-WB | Low | 内存法律检索把重复查询词重复计分，一词重复可与两个不同词命中打平并改变 limit 截断结果 | 已修复（PR #1304） |
-| 645 | F-PAT-727 | PAT-WC | Medium | 完整法条正则没有右侧词边界，第22条A/第3款abc 被截成有效引用并逃避未识别 | 待批准 |
+| 645 | F-PAT-727 | PAT-WC | Medium | 完整法条正则没有右侧词边界，第22条A/第3款abc 被截成有效引用并逃避未识别 | 已修复（PR #1304、#1318） |
 | 646 | F-LEG-056 | PAT-WD | Medium | 法律域正式条文正则同样缺少右侧终点，民法典第143条A/第2款abc 被截成有效引用 | 已修复（PR #1304） |
 | 647 | F-LEG-057 | PAT-WE | Medium | 共享续指正则缺少右侧终点，第23条A/第3款abc 被截成有效续指并在两域逃避未识别 | 已修复（PR #1304） |
 | 648 | F-LEG-058 | PAT-WF | High | 刑法第133条之一/之二被折叠成第133条并判 valid，独立修正条无法表达 | 已修复（PR #1299） |

@@ -48,6 +48,36 @@ export interface ParsedFilingReviewRequest {
   }[]
 }
 
+/** Filing draft identifiers read from tool arguments before operation-specific validation. */
+export interface FilingDraftArguments {
+  /** Optional case identity supplied by the call for binding checks. */
+  readonly caseId: string | undefined
+  /** Non-empty draft resource identifier supplied by the call. */
+  readonly resourceId: string | undefined
+  /** Non-empty draft revision identifier supplied by the call. */
+  readonly revisionId: string | undefined
+  /** Whether the call supplied `draft_resource_id`, including an empty or non-string value. */
+  readonly hasResourceId: boolean
+  /** Whether the call supplied `draft_revision_id`, including an empty or non-string value. */
+  readonly hasRevisionId: boolean
+}
+
+/**
+ * Read the filing draft identifiers shared by review and draft-save admission.
+ * @param args - Parsed model arguments for the tool call.
+ * @returns Draft identifiers and supplied-field flags, or undefined for a non-object argument value.
+ */
+export function readFilingDraftArguments(args: unknown): FilingDraftArguments | undefined {
+  if (!isJsonRecord(args)) return undefined
+  return {
+    caseId: readNonEmptyString(args, 'caseId'),
+    resourceId: readNonEmptyString(args, 'draft_resource_id'),
+    revisionId: readNonEmptyString(args, 'draft_revision_id'),
+    hasResourceId: args.draft_resource_id !== undefined,
+    hasRevisionId: args.draft_revision_id !== undefined,
+  }
+}
+
 /**
  * Parse the filing-review operation fields shared by filing and workflow tools.
  * @param args - Parsed model arguments for the tool call.
@@ -58,10 +88,9 @@ export function parseFilingReviewRequest(
   args: unknown,
   targetDomainType: string,
 ): ParsedFilingReviewRequest | undefined {
-  if (!isJsonRecord(args)) return undefined
-  const caseId = readNonEmptyString(args, 'caseId')
-  const resourceId = readNonEmptyString(args, 'draft_resource_id')
-  const revisionId = readNonEmptyString(args, 'draft_revision_id')
+  const draft = readFilingDraftArguments(args)
+  if (draft === undefined) return undefined
+  const { caseId, resourceId, revisionId } = draft
   const baseRevisions = resourceId === undefined || revisionId === undefined
     ? undefined
     : [{

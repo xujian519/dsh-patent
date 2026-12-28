@@ -5,12 +5,11 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
-import { isJsonRecord, readNonEmptyString } from '@deepseek-ai/dsh-patent-core'
 import {
   type ManagedToolDeclarationInput,
   type ManagedToolParsedRequest,
 } from '@deepseek-ai/dsh-patent-case-policy'
-import { parseFilingReviewRequest } from '@deepseek-ai/dsh-patent-capabilities'
+import { parseFilingReviewRequest, readFilingDraftArguments } from '@deepseek-ai/dsh-patent-capabilities'
 import { MANAGED_FILING_DRAFT_DOMAIN_TYPE } from './filing/managed-draft.ts'
 
 type ManagedFilingResourceId = Branded<'PatentCaseResourceId'>
@@ -31,12 +30,9 @@ export function parseBuildPatentFilingRequest(args: unknown): Extract<ManagedToo
  * @returns Managed operation draft, or undefined for a non-object argument value.
  */
 export function parseSavePatentFilingDraftRequest(args: unknown): Extract<ManagedToolParsedRequest, { readonly kind: 'managed-operation' }> | undefined {
-  if (!isJsonRecord(args)) return undefined
-  const caseId = readNonEmptyString(args, 'caseId')
-  const resourceId = readNonEmptyString(args, 'draft_resource_id')
-  const revisionId = readNonEmptyString(args, 'draft_revision_id')
-  const hasResourceId = args.draft_resource_id !== undefined
-  const hasRevisionId = args.draft_revision_id !== undefined
+  const draft = readFilingDraftArguments(args)
+  if (draft === undefined) return undefined
+  const { caseId, resourceId, revisionId, hasResourceId, hasRevisionId } = draft
   if (!hasResourceId && !hasRevisionId) {
     return {
       kind: 'managed-operation',

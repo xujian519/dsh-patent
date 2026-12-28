@@ -22,7 +22,7 @@ This package owns the neutral service keys, structural contracts, proof levels, 
 
 `PATENT_FILING_MANAGED_SERVICE` and `PATENT_FIGURE_CAPABILITIES_SERVICE` are the two Cordis service keys. `PatentFilingManagedHost` and its `ManagedFilingInputCheckResult`, request, validation, and scope records define what a provider must return. `FigureCapabilityProviders` is re-exported from `patent-core`, which owns the figure verification vocabulary. The `DeliveryProfile` type keeps the shared `review` and `formal` values in one place.
 
-`parseFilingReviewRequest()` converts the shared `caseId`, `draft_resource_id`, and `draft_revision_id` arguments into the admission record for a filing review operation. Filing and workflow tools pass their own draft domain type, so both use the same argument rules without importing each other.
+`readFilingDraftArguments()` extracts the shared `caseId`, `draft_resource_id`, and `draft_revision_id` arguments while preserving whether each draft identifier was supplied. `parseFilingReviewRequest()` converts those identifiers into the admission record for a filing review operation. Filing and workflow tools pass their own draft domain type, so both use the same argument rules without importing each other; draft-save admission uses the same reader to distinguish a new resource from an explicit base revision.
 
 Providers, case storage, figure verification, and receipt checks remain with their owning plugins. A consumer may inject an independent provider in tests or compose the tools provider in production.
 

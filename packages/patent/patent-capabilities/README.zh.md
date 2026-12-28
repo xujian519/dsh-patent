@@ -22,7 +22,7 @@ kind: "package-reference"
 
 `PATENT_FILING_MANAGED_SERVICE` 与 `PATENT_FIGURE_CAPABILITIES_SERVICE` 是两个 Cordis 服务键。`PatentFilingManagedHost` 及其 `ManagedFilingInputCheckResult`、请求、校验与 scope 类型定义提供方必须返回的结构。`FigureCapabilityProviders` 从 `patent-core` 重导出，附图校验词汇仍归该包所有。`DeliveryProfile` 统一保存共享的 `review` 与 `formal` 取值。
 
-`parseFilingReviewRequest()` 把共享的 `caseId`、`draft_resource_id` 与 `draft_revision_id` 参数转换为申请文件审核操作的准入记录。申请文件插件与工作流工具各自传入草稿域类型，因此共用同一套参数规则而无需相互导入。
+`readFilingDraftArguments()` 提取共享的 `caseId`、`draft_resource_id` 与 `draft_revision_id` 参数，并保留每个草稿标识是否由调用方提供。`parseFilingReviewRequest()` 把这些标识转换为申请文件审核操作的准入记录。申请文件插件与工作流工具各自传入草稿域类型，因此共用同一套参数规则而无需相互导入；草稿保存准入也使用同一个读取函数区分新建资源与显式基版本。
 
 提供方、案件存储、附图校验与回执检查仍归各自的插件所有。消费者可以在测试中注入独立提供方，也可以在生产组合中接入 tools 提供方。
 

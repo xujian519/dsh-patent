@@ -360,7 +360,7 @@ async function replayExistingIndependentCase(
   dependencies: CaseActivationDependencies,
   options: CasePackageReadOptions,
 ): Promise<CreateIndependentCaseFromExchangeResult | undefined> {
-  const store = new LocalCasePackageStore(workspaceRoot, dependencies.deviceRoot)
+  const store = new LocalCasePackageStore(workspaceRoot, dependencies.deviceRoot, undefined, dependencies.limits)
   const pkg = store.open(origin.matterId)
   let snapshot: CasePackageSnapshot
   try {

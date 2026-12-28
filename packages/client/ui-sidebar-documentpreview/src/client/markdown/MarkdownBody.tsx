@@ -22,7 +22,10 @@ const FrontmatterFields = lazy(() => import('./frontmatter-fields.tsx').then(
 ))
 
 /** Standard document inputs and this implementation's locale. */
-export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMarkdown'>
+export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMarkdown'> & {
+  /** Explicit opt-in for authored remote images; document previews stay offline by default. */
+  allowRemoteImages?: boolean
+}
 
 /**
  * Render one accumulated document; EOF completes the primitive's full parse.
@@ -31,7 +34,7 @@ export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMark
  * @param props - owner-loaded contents and localized primitive labels.
  * @returns Markdown content, or nothing for a non-text delivery.
  */
-export function MarkdownBody({ content, resourceAddress, useResource, t }: MarkdownBodyProps): ReactNode {
+export function MarkdownBody({ content, resourceAddress, useResource, t, allowRemoteImages = false }: MarkdownBodyProps): ReactNode {
   const absolutePath = useResource<'file'>(resourceAddress).value?.absolutePath
   const pathImages = useMemo<MarkdownPathImages>(() => ({
     resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
@@ -51,7 +54,7 @@ export function MarkdownBody({ content, resourceAddress, useResource, t }: Markd
   return (
     <div className={css.document} data-document-markdown>
       {split === undefined ? null : <FrontmatterBox source={split.source} />}
-      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} variant="document" />
+      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} allowRemoteImages={allowRemoteImages} variant="document" />
     </div>
   )
 }

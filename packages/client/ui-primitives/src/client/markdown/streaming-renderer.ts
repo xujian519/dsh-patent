@@ -34,6 +34,7 @@ import { StreamFrameGate } from './stream-frame-gate.ts'
  * @param pathImages - path images the source may resolve, when the owner supplies them.
  * @param omitHtml - whether raw HTML renders nothing instead of literal text.
  * @param textInteractionSource - whether settled links support text selection interactions.
+ * @param allowRemoteImages - whether authored HTTP(S) images may load directly.
  * @returns the settled elements, without the streaming renderer's per-frame caching.
  */
 export function renderSettled(
@@ -43,6 +44,7 @@ export function renderSettled(
   pathImages: MarkdownPathImages | undefined,
   omitHtml: boolean,
   textInteractionSource: boolean,
+  allowRemoteImages = true,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -52,6 +54,7 @@ export function renderSettled(
     labels,
     fileMentions,
     pathImages,
+    allowRemoteImages,
     omitHtml,
     textInteractionSource,
     targets,
@@ -91,11 +94,13 @@ export class StreamingRenderer {
    * @param labels - Localized Markdown chrome baked into cached elements; the owner replaces the renderer when it changes.
    * @param omitHtml - Whether raw HTML renders nothing; the owner replaces the renderer when it changes.
    * @param gate - Frame admission for replies whose open tail block outgrows {@link StreamFrameGate}'s budget.
+   * @param allowRemoteImages - Whether authored HTTP(S) images may load directly.
    */
   constructor(
     private readonly labels: MarkdownLabels,
     readonly omitHtml: boolean,
     private readonly gate: StreamFrameGate = new StreamFrameGate(),
+    private readonly allowRemoteImages = true,
   ) {}
 
   /**
@@ -153,6 +158,7 @@ export class StreamingRenderer {
         labels: this.labels,
         fileMentions: undefined,
         pathImages: undefined,
+        allowRemoteImages: this.allowRemoteImages,
         omitHtml: this.omitHtml,
         targets: frameTargets,
         footnoteOrder: this.frozenFootnoteOrder,
@@ -173,6 +179,7 @@ export class StreamingRenderer {
       labels: this.labels,
       fileMentions: undefined,
       pathImages: undefined,
+      allowRemoteImages: this.allowRemoteImages,
       omitHtml: this.omitHtml,
       targets: frameTargets,
       footnoteOrder: [...this.frozenFootnoteOrder],

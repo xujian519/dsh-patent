@@ -974,6 +974,8 @@ export interface DocumentPreviewConfig {
   office: Volatile<OfficeLimits>
   /** Browser spreadsheet parser limits. */
   excel: Volatile<ExcelLimits>
+  /** Read-only Markdown preview network policy. */
+  markdown: Volatile<MarkdownPreviewLimits>
   /** Legacy profile field, accepted for compatibility. Code always opens in the read-only CodeMirror viewer. */
   newFilePreview: Volatile<boolean>
   /** Rich Markdown editor soft and hard byte caps. */
@@ -1000,6 +1002,18 @@ export interface ExcelLimits {
   maxCells: number
   /** Maximum parser Worker lifetime in milliseconds. */
   timeoutMs: number
+  /** Maximum ZIP entries accepted before extraction. */
+  maxEntries: number
+  /** Maximum uncompressed bytes accepted for one ZIP entry. */
+  maxEntryBytes: number
+  /** Maximum total uncompressed bytes accepted across all ZIP entries. */
+  maxUncompressedBytes: number
+}
+
+/** Read-only Markdown preview policy. */
+export interface MarkdownPreviewLimits {
+  /** Whether authored HTTP(S) images may load in documents; off by default. */
+  allowRemoteImages: boolean
 }
 
 /** Rich Markdown editor byte thresholds; separate from the Host write cap. */
@@ -4229,6 +4243,14 @@ export interface Config {
   readonly workspaces: string[]
   /** Parent directories that may receive case and exchange exports; defaults to `workspaces` when omitted or empty. */
   readonly exportRoots?: string[]
+  /** Maximum bytes accepted for one immutable object. */
+  readonly maxObjectBytes?: number
+  /** Maximum UTF-8 bytes accepted for one record file. */
+  readonly maxRecordBytes?: number
+  /** Maximum total bytes read across one case package snapshot. */
+  readonly maxSnapshotBytes?: number
+  /** Maximum directory entries and files observed across one snapshot. */
+  readonly maxSnapshotEntries?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-patent-case -->

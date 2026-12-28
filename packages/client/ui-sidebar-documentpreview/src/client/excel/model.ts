@@ -9,6 +9,12 @@ export interface ExcelLimits {
   maxCells: number
   /** Maximum time allowed for one parser Worker. */
   timeoutMs: number
+  /** Maximum ZIP entries accepted before extraction. */
+  maxEntries: number
+  /** Maximum uncompressed bytes accepted for one ZIP entry. */
+  maxEntryBytes: number
+  /** Maximum total uncompressed bytes accepted across all ZIP entries. */
+  maxUncompressedBytes: number
 }
 
 /** Content categories reported in stable order when XLSX preview omits them. */

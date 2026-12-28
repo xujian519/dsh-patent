@@ -1,8 +1,8 @@
 /** Host Loader entry declaring the browser document preview limits; previews belong to the Client. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { EXCEL_DEFAULTS, OFFICE_DEFAULTS, RICH_MARKDOWN_DEFAULTS } from './defaults.ts'
-import type { DocumentPreviewConfig, ExcelLimits, OfficeLimits, RichMarkdownLimits } from './types.ts'
+import { EXCEL_DEFAULTS, MARKDOWN_PREVIEW_DEFAULTS, OFFICE_DEFAULTS, RICH_MARKDOWN_DEFAULTS } from './defaults.ts'
+import type { DocumentPreviewConfig, ExcelLimits, MarkdownPreviewLimits, OfficeLimits, RichMarkdownLimits } from './types.ts'
 
 /** Preview limits synced to the browser. */
 export type Config = DocumentPreviewConfig
@@ -11,6 +11,7 @@ export type Config = DocumentPreviewConfig
 export const Config: z<{
   office?: Partial<OfficeLimits>
   excel?: Partial<ExcelLimits>
+  markdown?: Partial<MarkdownPreviewLimits>
   newFilePreview?: boolean
   richMarkdown?: Partial<RichMarkdownLimits>
 }, Config> = z.object({
@@ -24,6 +25,12 @@ export const Config: z<{
     maxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(EXCEL_DEFAULTS.maxBytes),
     maxCells: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(EXCEL_DEFAULTS.maxCells),
     timeoutMs: z.natural().min(1).max(2_147_483_647).default(EXCEL_DEFAULTS.timeoutMs),
+    maxEntries: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(EXCEL_DEFAULTS.maxEntries),
+    maxEntryBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(EXCEL_DEFAULTS.maxEntryBytes),
+    maxUncompressedBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(EXCEL_DEFAULTS.maxUncompressedBytes),
+  }).default({}).volatile(),
+  markdown: z.object({
+    allowRemoteImages: z.boolean().default(MARKDOWN_PREVIEW_DEFAULTS.allowRemoteImages),
   }).default({}).volatile(),
   newFilePreview: z.boolean().default(false).volatile(),
   richMarkdown: z.object({

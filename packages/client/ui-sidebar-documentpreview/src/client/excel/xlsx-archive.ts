@@ -1,7 +1,11 @@
 /** XLSX preview copies without DrawingML parts; worksheet XML and source bytes remain untouched. */
-import { unzipSync, zipSync, type Unzipped } from 'fflate'
+import { Unzip, UnzipInflate, zipSync, type Unzipped } from 'fflate'
 import { XMLParser } from 'fast-xml-parser'
+import { EXCEL_DEFAULTS } from '../../defaults.ts'
+import { ExcelPreviewError } from './error.ts'
 import type { ExcelUnsupportedFeature } from './model.ts'
+
+type ArchiveLimits = Pick<typeof EXCEL_DEFAULTS, 'maxEntries' | 'maxEntryBytes' | 'maxUncompressedBytes'>
 
 /** Owns the unpacked preview copy and its detected unsupported content. */
 export class XlsxPreviewArchive {
@@ -11,17 +15,57 @@ export class XlsxPreviewArchive {
   private readonly parts = new Map<string, Uint8Array>()
 
   /**
-   * Read an archive without modifying the borrowed source buffer.
+   * Read archive entries through a bounded streaming decompressor without modifying the borrowed source bytes.
    * @param bytes - Complete XLSX source bytes.
+   * @param limits - Entry, single-entry byte, and total uncompressed byte budgets.
+   * @throws {ExcelPreviewError} with code `tooLarge` when extraction exceeds a configured budget.
    * @throws When ZIP entries have ASCII case-equivalent names.
    */
-  constructor(private readonly bytes: Uint8Array<ArrayBuffer>) {
-    this.files = unzipSync(bytes)
-    for (const [path, bytes] of Object.entries(this.files)) {
+  constructor(private readonly bytes: Uint8Array<ArrayBuffer>, limits: ArchiveLimits = EXCEL_DEFAULTS) {
+    const files: Unzipped = {}
+    let entries = 0
+    let totalBytes = 0
+    const unzip = new Unzip((file) => {
+      entries += 1
+      if (entries > limits.maxEntries) throw new ExcelPreviewError('tooLarge')
+      const declared = file.originalSize
+      if (declared !== undefined && (declared > limits.maxEntryBytes || totalBytes + declared > limits.maxUncompressedBytes)) {
+        throw new ExcelPreviewError('tooLarge')
+      }
+      const chunks: Uint8Array[] = []
+      let entryBytes = 0
+      file.ondata = (error, chunk, final) => {
+        if (error !== null) throw error
+        entryBytes += chunk.length
+        totalBytes += chunk.length
+        if (entryBytes > limits.maxEntryBytes || totalBytes > limits.maxUncompressedBytes) {
+          throw new ExcelPreviewError('tooLarge')
+        }
+        chunks.push(chunk)
+        if (!final) return
+        const output = new Uint8Array(entryBytes)
+        let offset = 0
+        for (const part of chunks) {
+          output.set(part, offset)
+          offset += part.length
+        }
+        files[file.name] = output
+      }
+      file.start()
+    })
+    unzip.register(UnzipInflate)
+    const chunkSize = 64 * 1024
+    if (bytes.length === 0) unzip.push(bytes, true)
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const end = Math.min(bytes.length, offset + chunkSize)
+      unzip.push(bytes.subarray(offset, end), end === bytes.length)
+    }
+    this.files = files
+    for (const [path, content] of Object.entries(this.files)) {
       if (path.endsWith('/')) continue
       const key = partKey(path)
       if (this.parts.has(key)) throw new Error(`Ambiguous XLSX part: ${path}`)
-      this.parts.set(key, bytes)
+      this.parts.set(key, content)
     }
   }
 

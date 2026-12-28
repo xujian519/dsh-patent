@@ -8,6 +8,7 @@
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { WorkflowError, isWorkflowStrategy, type StageSelection, type WorkflowManifest, type WorkflowStage } from './types.ts'
 import { parseConsumeRef } from './consume-ref.ts'
+import { hasNestedQuantifier } from './regex-safety.ts'
 
 /**
  * Manifest 校验（轻量守卫，替代 zod）：非法即抛错。
@@ -175,6 +176,9 @@ function validateStageRetry(stage: WorkflowStage, scan: RewindScanState): void {
       new RegExp(stage.retry.whenOutputMatches, 'i')
     } catch {
       throw new WorkflowError(`阶段 ${stage.id} 的 retry.whenOutputMatches 非法正则`)
+    }
+    if (hasNestedQuantifier(stage.retry.whenOutputMatches)) {
+      throw new WorkflowError(`阶段 ${stage.id} 的 retry.whenOutputMatches 疑似灾难性回溯（嵌套或歧义量词）`)
     }
   }
   if (stage.retry.rewindTo !== undefined) {

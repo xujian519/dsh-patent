@@ -12,7 +12,7 @@ import type { PatentSearchHit, PatentSearchResult } from '@deepseek-ai/nuo-paten
 import { CNIPR_SEARCH_MAX_HITS, cachedSearchPatents } from '@deepseek-ai/dsh-patent-data'
 import type { CachedLookup, CniprChannel, CniprSearchHit, CniprSearchResult } from '@deepseek-ai/dsh-patent-data'
 import { PatentToolError } from '../error.ts'
-import { retryBounded } from './internal/bounded-retry.ts'
+import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
 import {
   CHANNEL_CONSULT_SCHEMA,
   CNIPR_CHANNEL,
@@ -20,6 +20,7 @@ import {
   appendSecondChannel,
   renderChannelConsult,
   renderUpstreamFailure,
+  throwIfAborted,
 } from './internal/upstream-channel.ts'
 import type { ChannelConsult } from './internal/upstream-channel.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
@@ -94,6 +95,17 @@ const RETRYABLE_SEARCH_FAILURE_WARNING = /^(检索超时|检索失败)/
 /** The failure-class warning carried by a result, if any. */
 function failureWarning(result: PatentSearchResult): string | undefined {
   return result.warnings.find(w => SEARCH_FAILURE_WARNING.test(w))
+}
+
+const RETRYABLE_ERROR_PATTERN = new RegExp([
+  '检索超时', '检索失败', 'fetch failed', 'socket hang up', 'network', 'ECONN',
+  'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'timeout', 'timed out', 'HTTP (?:429|503)',
+].join('|'), 'i')
+
+/** Direct engine rejections matching transient upstream failure signatures are retried. */
+function retryableSearchError(error: unknown): boolean {
+  if (error instanceof PatentToolError) return false
+  return RETRYABLE_ERROR_PATTERN.test(errorMessage(error))
 }
 
 /**
@@ -349,39 +361,34 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
       const includeAbstract = args.includeAbstract === true
       // 引擎把上游失败写在 warnings 里，但也可能直接抛错（网络栈或引擎自身）。两种都算
       // 「第一通道没有可用答案」，都值得一次第二通道的机会；它也不成时原错误照旧抛出。
-      let settled: { result: CachedLookup<PatentSearchResult>; attempts: number } | undefined
-      let thrown: unknown
-      try {
-        settled = await retryBounded(
-          () => search(query, { limit, signal: exec.signal }),
-          (lookup) => {
-            const warning = failureWarning(lookup.value)
-            return warning !== undefined && RETRYABLE_SEARCH_FAILURE_WARNING.test(warning)
-          },
-          retryDelaysMs,
-          exec.signal,
-        )
-      } catch (error) {
-        thrown = error
-      }
+      const settled: RetryBoundedOutcome<CachedLookup<PatentSearchResult>> = await retryBounded(
+        () => search(query, { limit, signal: exec.signal }),
+        (lookup) => {
+          const warning = failureWarning(lookup.value)
+          return warning !== undefined && RETRYABLE_SEARCH_FAILURE_WARNING.test(warning)
+        },
+        retryDelaysMs,
+        exec.signal,
+        retryableSearchError,
+      )
 
       // 调用方取消不是「第一通道失败」：不触发第二通道，也不把取消当普通失败返回。
-      if (exec.signal.aborted) {
-        throw new PatentToolError('tool_aborted', 'patent_search aborted', { tool: 'patent_search', query })
-      }
+      throwIfAborted(exec.signal, 'patent_search', 'patent_search aborted', { query })
 
-      const failure = settled === undefined ? undefined : failureWarning(settled.result.value)
-      const hasUsableAnswer = settled !== undefined && failure === undefined && settled.result.value.hits.length > 0
+      const result = settled.ok ? settled.result : undefined
+      const failure = result === undefined ? undefined : failureWarning(result.value)
+      const hasUsableAnswer = result !== undefined && failure === undefined && result.value.hits.length > 0
       const attempt = hasUsableAnswer
         ? undefined
         : await searchThroughCnipr(deps.cnipr, query, limit, exec.signal)
+      throwIfAborted(exec.signal, 'patent_search', 'patent_search aborted', { query })
 
       const googleConsult: ChannelConsult = hasUsableAnswer
         ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }
         : failure !== undefined
           ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: failure }
-          : settled === undefined
-            ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(thrown) }
+          : !settled.ok
+            ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(settled.error) }
             : { name: GOOGLE_PATENTS_CHANNEL, outcome: 'empty', reason: '零命中' }
       const cniprConsult: ChannelConsult = attempt === undefined
         ? { name: CNIPR_CHANNEL, outcome: 'skipped', reason: '第一通道已给出可用答案，未咨询' }
@@ -405,15 +412,35 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
       }
       const secondChannel = attempt?.warnings ?? []
 
-      if (settled === undefined) throw thrown
+      if (!settled.ok) {
+        const detail = errorMessage(settled.error)
+        const code = /(?:超时|timeout|timed out)/i.test(detail)
+          ? 'tool_timeout'
+          : settled.error instanceof PatentToolError
+            ? settled.error.code
+            : 'tool_execution_failed'
+        throw new PatentToolError(
+          code,
+          appendSecondChannel(renderUpstreamFailure(detail, settled.attempts), secondChannel),
+          { tool: 'patent_search', query, attempts: settled.attempts, channelsConsulted },
+          { cause: settled.error },
+        )
+      }
       if (failure) {
-        if (failure.startsWith('检索超时')) {
-          throw new PatentToolError('tool_timeout', appendSecondChannel(renderUpstreamFailure(failure, settled.attempts), secondChannel), { tool: 'patent_search', query })
-        }
-        if (failure === '查询条件为空') {
-          throw new PatentToolError('invalid_tool_input', failure, { tool: 'patent_search' })
-        }
-        throw new PatentToolError('tool_execution_failed', appendSecondChannel(renderUpstreamFailure(failure, settled.attempts), secondChannel), { tool: 'patent_search', query })
+        const code = failure.startsWith('检索超时')
+          ? 'tool_timeout'
+          : failure === '查询条件为空'
+            ? 'invalid_tool_input'
+            : 'tool_execution_failed'
+        const message = failure === '查询条件为空'
+          ? appendSecondChannel(failure, secondChannel)
+          : appendSecondChannel(renderUpstreamFailure(failure, settled.attempts), secondChannel)
+        throw new PatentToolError(code, message, {
+          tool: 'patent_search',
+          query,
+          attempts: settled.attempts,
+          channelsConsulted,
+        })
       }
 
       const { hits: dedupedHits, warnings } = dedupeByFamily(settled.result.value.hits, settled.result.value.warnings)

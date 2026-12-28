@@ -94,21 +94,35 @@ function vocabularyImageUrl(url: string): string | undefined {
   }
 }
 
+/** Inline data images are inert bytes and remain available in offline document previews. */
+function dataImageUrl(url: string): string | undefined {
+  return /^data:image\/[a-z0-9.+-]+[;,]/i.test(url) ? url : undefined
+}
+
 /**
  * The displayable source for one image destination: absolute HTTP(S) as
- * authored, otherwise the context's local-path vocabulary when it vouches for
- * the destination. Either miss leaves the authored fallback (alt text) to the
- * caller.
+ * authored when the render pass allows remote images, otherwise the context's
+ * local-path vocabulary when it vouches for the destination or an inline data
+ * image. Either miss leaves the authored fallback (alt text) to the caller.
  * @param url - The authored markdown destination.
  * @param pathImages - Rewriting vocabulary, when the render pass has one.
  * @param load - The mounted image's load number for rewritten URLs.
+ * @param allowRemoteImages - Whether authored HTTP(S) images may load directly.
  * @returns The displayable image URL, or undefined.
  */
-function imageSource(url: string, pathImages: MarkdownPathImages | undefined, load: number): string | undefined {
-  const remote = remoteImageUrl(sanitizeUrl(normalizeUri(url)))
-  if (remote !== undefined) return remote
+function imageSource(
+  url: string,
+  pathImages: MarkdownPathImages | undefined,
+  load: number,
+  allowRemoteImages: boolean,
+): string | undefined {
+  const normalized = normalizeUri(url)
+  const remote = remoteImageUrl(sanitizeUrl(normalized))
+  if (remote !== undefined && allowRemoteImages) return remote
   const rewritten = pathImages?.resolve(url)
-  const allowed = rewritten === undefined ? undefined : vocabularyImageUrl(rewritten)
+  const allowed = rewritten === undefined
+    ? (remote === undefined ? dataImageUrl(normalized) : undefined)
+    : vocabularyImageUrl(rewritten)
   return allowed === undefined ? undefined : freshImageUrl(allowed, load)
 }
 
@@ -227,6 +241,8 @@ export interface MarkdownRenderContext {
   readonly fileMentions: MarkdownFileMentions | undefined
   /** Local-path image vocabulary; absent wherever no rewriting owner exists. */
   readonly pathImages: MarkdownPathImages | undefined
+  /** Whether authored HTTP(S) images may load directly; absent defaults to allowed. */
+  readonly allowRemoteImages?: boolean
   /** Raw HTML renders nothing instead of literal text. */
   readonly omitHtml: boolean
   /** Settled root opted into text selection interactions, retaining off-DOM local-link metadata even without openFile. */
@@ -800,13 +816,15 @@ function inlineCodeHttpUrl(value: string): string | undefined {
 
 function renderImage(url: string, alt: string, key: Key, context: MarkdownRenderContext): ReactNode {
   return <MarkdownImage key={`${key}:${url}`} destination={url} alt={alt}
-    pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true} />
+    pathImages={context.pathImages} allowRemoteImages={context.allowRemoteImages !== false}
+    streaming={context.streaming} inLink={context.inLink === true} />
 }
 
-function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
+function MarkdownImage({ destination, alt, pathImages, allowRemoteImages, streaming, inLink }: {
   destination: string
   alt: string
   pathImages: MarkdownPathImages | undefined
+  allowRemoteImages: boolean
   streaming: boolean
   inLink: boolean
 }): ReactNode {
@@ -816,7 +834,7 @@ function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
   const fallbackRef = useMarkdownNodeRef(imageMeta)
   const file = streaming ? undefined : parseFileLink(destination)
   const resolved = file === undefined ? undefined : fileImages?.resolve(file.path)
-  const src = resolved === undefined ? imageSource(destination, pathImages, load) : freshImageUrl(resolved, load)
+  const src = resolved === undefined ? imageSource(destination, pathImages, load, allowRemoteImages) : freshImageUrl(resolved, load)
   if (src === undefined) return <span ref={fallbackRef} className={css.imageAlt}>{alt}</span>
   return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} preview={inLink ? undefined : fileImages} />
 }

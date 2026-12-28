@@ -15,6 +15,14 @@ import { isStageCancelledError } from '../atoms/handler.ts'
 /** 默认重试间隔基准（ms）。 */
 const DEFAULT_RETRY_DELAY_MS = 100
 
+/** Build the stable node timeout failure while preserving the last attempt error as cause. */
+function nodeTimeoutError(timeoutMs: number, maxRetries: number, cause: unknown): Error {
+  return /* plain-error: graph node failures are returned as NodeOutcome errors rather than thrown across the engine. */ new Error(
+    `节点执行超时（${timeoutMs}ms，含 ${maxRetries} 次重试）`,
+    { cause },
+  )
+}
+
 /** 退避等待：`signal` 中止时提前结束，不必等满整段间隔。 */
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((resolve) => {
   const timer = setTimeout(resolve, ms)
@@ -63,9 +71,9 @@ export async function runNodeWithPolicy(
 
   let lastError: unknown
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    /* v8 ignore next -- backoff checks this deadline before looping; only a synchronous clock jump reaches this guard. */
     if (deadline !== null && Date.now() >= deadline) {
-      /* v8 ignore next -- the first attempt cannot start past its own deadline, so lastError is always set here */
-      return { ok: false, error: lastError ?? new Error(`节点执行超时（${timeoutMs}ms，含 ${maxRetries} 次重试）`) }
+      return { ok: false, error: nodeTimeoutError(timeoutMs, maxRetries, lastError) }
     }
     const controller = new AbortController()
     const remaining = deadline !== null ? Math.max(0, deadline - Date.now()) : 0
@@ -102,9 +110,21 @@ export async function runNodeWithPolicy(
         return { ok: false, error: timedOut ? err : new Error('节点执行已取消') }
       }
       if (attempt < maxRetries) {
-        await sleep(retryDelayMs * 2 ** attempt, ctx.signal)
+        let delayMs = Math.max(0, retryDelayMs * 2 ** attempt)
+        let reachedDeadline = false
+        if (deadline !== null) {
+          const remaining = deadline - Date.now()
+          if (remaining <= delayMs) {
+            delayMs = Math.max(0, remaining)
+            reachedDeadline = true
+          }
+        }
+        await sleep(delayMs, ctx.signal)
         // 退避期间取消：不等下一轮节点调用，直接按取消返回（与停顿前后的取消语义一致）。
         if (ctx.signal?.aborted === true) return { ok: false, error: new Error('节点执行已取消') }
+        if (reachedDeadline || (deadline !== null && Date.now() >= deadline)) {
+          return { ok: false, error: nodeTimeoutError(timeoutMs, maxRetries, lastError) }
+        }
       }
     } finally {
       if (timer !== null) clearTimeout(timer)

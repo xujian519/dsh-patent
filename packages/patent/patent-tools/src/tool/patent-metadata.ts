@@ -15,7 +15,7 @@ import type { ScrapeResult } from '@deepseek-ai/nuo-patent'
 import { CNIPR_SEARCH_PAGE_SIZE, cachedScrapePatent, mapPatentData } from '@deepseek-ai/dsh-patent-data'
 import type { CachedLookup, CniprChannel, CniprSearchHit, CniprSearchResult, StructuredPatentData } from '@deepseek-ai/dsh-patent-data'
 import { PatentToolError } from '../error.ts'
-import { retryBounded } from './internal/bounded-retry.ts'
+import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
 import {
   CHANNEL_CONSULT_SCHEMA,
   CNIPR_CHANNEL,
@@ -23,6 +23,7 @@ import {
   appendSecondChannel,
   renderChannelConsult,
   renderUpstreamFailure,
+  throwIfAborted,
 } from './internal/upstream-channel.ts'
 import type { ChannelConsult } from './internal/upstream-channel.ts'
 import { WARNINGS_SCHEMA, warningSection } from './internal/tool-output.ts'
@@ -97,6 +98,17 @@ export function compactPatentNumber(value: string): string {
 /** Whether a settled scrape is worth another attempt: transient network-layer failures. */
 function scrapeRetryable(result: ScrapeResult): boolean {
   return RETRYABLE_SCRAPE_ERROR_CODES.includes(result.errorCode)
+}
+
+const RETRYABLE_SCRAPE_ERROR_PATTERN = new RegExp([
+  'fetch failed', 'socket hang up', 'network', 'ECONN', 'ETIMEDOUT', 'ENOTFOUND',
+  'EAI_AGAIN', 'timeout', 'timed out', 'HTTP (?:429|503)',
+].join('|'), 'i')
+
+/** Direct scrape rejections matching transient upstream failure signatures are retried. */
+function retryableScrapeError(error: unknown): boolean {
+  if (error instanceof PatentToolError) return false
+  return RETRYABLE_SCRAPE_ERROR_PATTERN.test(errorMessage(error))
 }
 
 /**
@@ -219,11 +231,17 @@ function mapScrapeResult(
       parseWarnings: result.parseWarnings,
     }
   }
+  const failureDetails = {
+    tool: 'patent_metadata',
+    patent: result.patent,
+    attempts,
+    channelsConsulted: retrieval.channelsConsulted,
+  }
   switch (result.errorCode) {
     case 'VALIDATION_ERROR':
-      throw new PatentToolError('invalid_tool_input', result.errorMessage, { tool: 'patent_metadata', patent: result.patent })
+      throw new PatentToolError('invalid_tool_input', result.errorMessage, failureDetails)
     case 'TIMEOUT':
-      throw new PatentToolError('tool_timeout', appendSecondChannel(result.errorMessage, warnings), { tool: 'patent_metadata', patent: result.patent })
+      throw new PatentToolError('tool_timeout', appendSecondChannel(result.errorMessage, warnings), failureDetails)
     case 'NOT_FOUND':
       return {
         success: false,
@@ -241,8 +259,7 @@ function mapScrapeResult(
       }
     default:
       throw new PatentToolError('tool_execution_failed', appendSecondChannel(renderUpstreamFailure(result.errorMessage, attempts), warnings), {
-        tool: 'patent_metadata',
-        patent: result.patent,
+        ...failureDetails,
         errorCode: result.errorCode,
       })
   }
@@ -396,30 +413,23 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
       const patent = validation.normalized ?? compacted
       // 引擎的上游失败写在结果里，但也可能直接抛错（网络栈或引擎自身）。两种都算
       // 「第一通道没有可用答案」，都值得一次第二通道的机会；它也不成时原错误照旧抛出。
-      let settled: { result: CachedLookup<ScrapeResult>; attempts: number } | undefined
-      let thrown: unknown
-      try {
-        settled = await retryBounded(
-          () => scrape(patent, {
-            timeout: args.timeout ?? 30000,
-            returnAbstract: args.returnAbstract ?? true,
-            returnLegal: args.returnLegal ?? true,
-            signal: exec.signal,
-          }),
-          lookup => scrapeRetryable(lookup.value),
-          retryDelaysMs,
-          exec.signal,
-        )
-      } catch (error) {
-        thrown = error
-      }
+      const settled: RetryBoundedOutcome<CachedLookup<ScrapeResult>> = await retryBounded(
+        () => scrape(patent, {
+          timeout: args.timeout ?? 30000,
+          returnAbstract: args.returnAbstract ?? true,
+          returnLegal: args.returnLegal ?? true,
+          signal: exec.signal,
+        }),
+        lookup => scrapeRetryable(lookup.value),
+        retryDelaysMs,
+        exec.signal,
+        retryableScrapeError,
+      )
 
       // 调用方取消不是「第一通道失败」：不触发第二通道，也不把取消当普通失败返回。
-      if (exec.signal.aborted) {
-        throw new PatentToolError('tool_aborted', 'patent_metadata aborted', { tool: 'patent_metadata', patent })
-      }
+      throwIfAborted(exec.signal, 'patent_metadata', 'patent_metadata aborted', { patent })
 
-      const firstResult = settled?.result.value
+      const firstResult = settled.ok ? settled.result.value : undefined
       const answered = firstResult !== undefined && firstChannelAnswered(firstResult)
       let attempt: CniprMetadataAttempt
       if (answered) {
@@ -429,9 +439,10 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
       } else {
         attempt = await lookupThroughCnipr(deps.cnipr, patent, args.returnAbstract ?? true, exec.signal)
       }
+      throwIfAborted(exec.signal, 'patent_metadata', 'patent_metadata aborted', { patent })
 
-      const googleConsult: ChannelConsult = settled === undefined
-        ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(thrown) }
+      const googleConsult: ChannelConsult = !settled.ok
+        ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(settled.error) }
         : firstResult?.success === true && firstResult.data !== null
           ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }
           : firstResult?.errorCode === 'NOT_FOUND'
@@ -460,7 +471,20 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
       }
       const warnings = attempt.warnings
 
-      if (settled === undefined) throw thrown
+      if (!settled.ok) {
+        const detail = errorMessage(settled.error)
+        const code = /(?:超时|timeout|timed out)/i.test(detail)
+          ? 'tool_timeout'
+          : settled.error instanceof PatentToolError
+            ? settled.error.code
+            : 'tool_execution_failed'
+        throw new PatentToolError(
+          code,
+          appendSecondChannel(renderUpstreamFailure(detail, settled.attempts), warnings),
+          { tool: 'patent_metadata', patent, attempts: settled.attempts, channelsConsulted },
+          { cause: settled.error },
+        )
+      }
       return mapScrapeResult(settled.result.value, settled.attempts, {
         warnings,
         retrievedAt: settled.result.retrievedAt,

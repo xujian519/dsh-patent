@@ -207,6 +207,10 @@ export class PatentCaseRuntime {
     this.quarantine = new LocalCaseQuarantineStore(config.deviceRoot)
   }
 
+  private openPackageStore(workspaceRoot: string, fileSystem?: CasePackageFileSystem): LocalCasePackageStore {
+    return new LocalCasePackageStore(workspaceRoot, this.config.deviceRoot, fileSystem, this.config)
+  }
+
   /**
    * Register one per-case authorizer used for non-owner remote callers.
    * @param authorizer - Callback returning whether one principal may use a case.
@@ -343,7 +347,7 @@ export class PatentCaseRuntime {
   ): Promise<readonly MatterId[]> {
     const normalized = normalizeWorkspacePath(workspaceRoot)
     const authorized = this.authorizedWorkspace(normalized)
-    const matterIds = await new LocalCasePackageStore(authorized, this.config.deviceRoot).listMatterIds()
+    const matterIds = await this.openPackageStore(authorized).listMatterIds()
     const visible: MatterId[] = []
     for (const matterId of matterIds) {
       if (!await allowsCaseAccess(invocation, this.authorizers, {
@@ -385,7 +389,7 @@ export class PatentCaseRuntime {
     }
     assertRequiredCapabilities(record, options)
     const authorized = this.authorizedWorkspace(workspaceRoot)
-    const store = new LocalCasePackageStore(authorized, this.config.deviceRoot)
+    const store = this.openPackageStore(authorized)
     let anchored: string
     try {
       anchored = await this.anchors.bind(intent.matterId, authorized, 'require')
@@ -394,7 +398,7 @@ export class PatentCaseRuntime {
       if (await packageHasExistingContent(store.open(intent.matterId))) throw error
       anchored = await this.anchors.bind(intent.matterId, authorized, 'write')
     }
-    const pkg = new LocalCasePackageStore(anchored, this.config.deviceRoot).open(intent.matterId)
+    const pkg = this.openPackageStore(anchored).open(intent.matterId)
     await this.assertPrimaryResolved(pkg)
     return pkg.putRecord(record)
   }
@@ -758,7 +762,7 @@ export class PatentCaseRuntime {
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
     const lock = await CaseIndexRebuildLock.acquire(this.config.deviceRoot, matterId)
     try {
-      const observed = await new LocalCasePackageStore(anchored, this.config.deviceRoot)
+      const observed = await this.openPackageStore(anchored)
         .open(matterId)
         .readObservation(options)
       return await this.catalog.replace(
@@ -1001,7 +1005,7 @@ export class PatentCaseRuntime {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const destination = authorizeExportDestination(this.config, destinationDirectory)
     const anchored = await this.anchors.bind(matterId, authorized, 'read')
-    const pkg = new LocalCasePackageStore(anchored, this.config.deviceRoot).open(matterId)
+    const pkg = this.openPackageStore(anchored).open(matterId)
     return exportCaseBackup(
       await pkg.read(),
       pkg.root,
@@ -1021,7 +1025,7 @@ export class PatentCaseRuntime {
     invocation: RemoteInvocation | undefined,
   ): Promise<CaseBackupManifest> {
     await this.authorize(invocation, 'read', null, null)
-    return (await verifyCaseBackupDirectory(backupRoot)).manifest
+    return (await verifyCaseBackupDirectory(backupRoot, this.config)).manifest
   }
 
   /**
@@ -1077,11 +1081,12 @@ export class PatentCaseRuntime {
   ): Promise<CaseExchangeReceivedResult | CaseExchangeQuarantinedResult> {
     const normalized = normalizeWorkspacePath(workspaceRoot)
     const authorized = this.authorizedWorkspace(normalized)
-    const initial = await verifyCaseBackupDirectory(exchangeRoot)
+    const initial = await verifyCaseBackupDirectory(exchangeRoot, this.config)
     await this.authorize(invocation, 'write', authorized, initial.manifest.matterId)
     return receiveVerifiedExchange(exchangeRoot, authorized, {
       deviceRoot: this.config.deviceRoot,
       anchors: this.anchors,
+      limits: this.config,
     }, options)
   }
 
@@ -1120,7 +1125,7 @@ export class PatentCaseRuntime {
           deviceId: intent.principal.deviceId,
         },
       },
-      { deviceRoot: this.config.deviceRoot, anchors: this.anchors },
+      { deviceRoot: this.config.deviceRoot, anchors: this.anchors, limits: this.config },
       options,
     )
   }
@@ -1138,7 +1143,7 @@ export class PatentCaseRuntime {
     invocation: RemoteInvocation | undefined,
   ): Promise<CaseBackupRestoreResult> {
     await this.authorize(invocation, 'write', normalizeWorkspacePath(workspaceRoot), null)
-    return restoreCaseBackup(backupRoot, this.authorizedWorkspace(workspaceRoot))
+    return restoreCaseBackup(backupRoot, this.authorizedWorkspace(workspaceRoot), undefined, this.config)
   }
 
   /**
@@ -1157,6 +1162,7 @@ export class PatentCaseRuntime {
     return activateBackupPackage(backupRoot, this.authorizedWorkspace(workspaceRoot), {
       deviceRoot: this.config.deviceRoot,
       anchors: this.anchors,
+      limits: this.config,
     })
   }
 
@@ -1612,7 +1618,7 @@ export class PatentCaseRuntime {
   ): Promise<LocalCasePackage> {
     const authorized = this.authorizedWorkspace(workspaceRoot)
     const anchored = await this.anchors.bind(matterId, authorized, mode === 'read' ? 'read' : 'require')
-    return new LocalCasePackageStore(anchored, this.config.deviceRoot, fileSystem).open(matterId)
+    return this.openPackageStore(anchored, fileSystem).open(matterId)
   }
 
   private async assertPrimaryResolved(pkg: LocalCasePackage): Promise<void> {

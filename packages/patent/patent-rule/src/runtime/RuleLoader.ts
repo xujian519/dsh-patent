@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { asRecord } from '@deepseek-ai/dsh-value'
+import { hasNestedQuantifier } from '@deepseek-ai/dsh-patent-core'
 import type {
   ConstitutionalRule,
   KeywordBlocklistCheck,
@@ -231,26 +232,6 @@ function parsePremise(
   }
   if (!validateRegexPatterns(premise, ruleId, issues, '适用前提正则')) return { ok: false }
   return { ok: true, premise }
-}
-
-/**
- * 简易灾难性回溯检测：捕获组内已有量词、组后又跟量词（`(a+)+` / `(a*)*`），
- * 或量化组内的备选互相前缀（`(a|aa)+`）。规则 YAML 来自不可信来源时可致 ReDoS。
- * `(a|b)+` 与固定重复 `(a){2}` 不构成嵌套量词，保持可用。
- */
-function hasNestedQuantifier(pattern: string): boolean {
-  if (/\}[+*]/.test(pattern)) return true
-  const quantifiedGroups = /\(([^()]*)\)[+*{]/g
-  for (const match of pattern.matchAll(quantifiedGroups)) {
-    /* v8 ignore next -- the capture group always participates. */
-    const content = match[1] ?? ''
-    const body = content.startsWith('?:') ? content.slice(2) : content
-    const branches = body.split('|').map(branch => branch.trim()).filter(branch => branch.length > 0)
-    if (branches.some(a => branches.some(b => a !== b && b.startsWith(a)))) return true
-    // `(?:` / `(?=` 等分组前缀不含量词；只看组内实际的重复量词。
-    if (/[+*]|\{\d+,?\d*\}/.test(content)) return true
-  }
-  return false
 }
 
 type SynonymRequirementRaw = {

@@ -143,4 +143,51 @@ describe('deriveInfringementConclusion', () => {
     expect(conclusion.coverage[0]?.outcome).toBe('not-covered')
     expect(conclusion.coverage[0]?.claims.find(item => item.claimNo === 2)?.missingElements).toEqual(['1a'])
   })
+
+  it('从属权项缺独立权项特征时不因附加特征抬高风险等级', () => {
+    const base = chart([row('2a', 'literal')], [ACCUSED])
+    const dependent: ClaimChart = {
+      ...base,
+      elements: [element('1a', 1), element('1b', 1), element('2a', 2)],
+      claimNos: [1, 2],
+      claims: [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+      ],
+      rows: [
+        row('1a', 'literal'),
+        row('1b', 'not-found'),
+        row('2a', 'literal'),
+      ],
+    }
+    const conclusion = deriveInfringementConclusion(dependent, {
+      scoring: { remedyExposureRatio: 0 },
+    })
+    const claimTwo = conclusion.coverage[0]?.claims.find(item => item.claimNo === 2)
+    expect(claimTwo?.outcome).toBe('not-covered')
+    expect(claimTwo?.elementCount).toBe(3)
+    expect(claimTwo?.missingElements).toEqual(['1b'])
+    expect(conclusion.coverage[0]?.outcome).toBe('not-covered')
+    expect(conclusion.scores?.[0]?.riskLevel).toBe('medium')
+  })
+
+  it('从属权项引用的权项没有要素记录时返回 undetermined，评分拒绝出分', () => {
+    const base = chart([row('2a', 'literal')], [ACCUSED])
+    const dependent: ClaimChart = {
+      ...base,
+      elements: [element('2a', 2)],
+      claimNos: [1, 2],
+      claims: [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+      ],
+      rows: [row('2a', 'literal')],
+    }
+    const conclusion = deriveInfringementConclusion(dependent)
+    expect(conclusion.coverage[0]?.outcome).toBe('undetermined')
+    expect(conclusion.coverage[0]?.unassessedReason).toContain('权利要求 1 缺少要素记录')
+    expect(() => deriveInfringementConclusion(dependent, {
+      scoring: { remedyExposureRatio: 0 },
+    })).toThrow(RangeError)
+  })
 })

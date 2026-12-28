@@ -28,11 +28,11 @@
 
 import { tryParseJson } from '../llm-json.ts'
 import {
-  NUMERIC_ANY_UNIT_ALTERNATION,
   NUMERIC_HAN_UNITS,
   NUMERIC_RANGE_SEPARATOR_CLASS,
-  NUMERIC_UNIT_ALTERNATION,
-  normalizeNumericUnit,
+  NUMERIC_UNIT_TOKEN_ALTERNATION,
+  normalizeNumericUnitSpelling,
+  numericValuesApproximatelyEqual,
   resolveNumericUnit,
 } from './numeric-vocabulary.ts'
 
@@ -121,12 +121,13 @@ const SIGNED_NUMBER = '[+\\-−－]?\\d+(?:\\.\\d+)?'
 /**
  * 闭区间式数值范围：5-10、5～10、5~10、5至10、5到10、20–90、-5至-10。
  *
- * 连接符前允许出现单位（20℃至90℃、5mg-10mg、10mm~20mm）：这是专利文本的常见写法。
- * 区间的单位取片段末尾的单位，末尾未写时退回连接符前的那个（`20℃至90`、`70%—75`）。
- * 词表来自 {@link ./numeric-vocabulary.ts}，与规格校验侧共用。
+ * 连接符前后分别允许出现完整单位 token（20℃至90℃、5mm-10mm、10mm~20mm）：这是专利文本
+ * 的常见写法。两侧都写单位时由 {@link resolveRangeBounds} 换算到同一表示；末尾未写单位时
+ * 退回连接符前的那个（`20℃至90`、`70%—75`）。词表来自 {@link ./numeric-vocabulary.ts}，
+ * 与规格校验侧共用。
  */
 const RANGE_PATTERN = new RegExp(
-  `(${SIGNED_NUMBER})\\s*(?:(${NUMERIC_ANY_UNIT_ALTERNATION}))?\\s*(?:[${NUMERIC_RANGE_SEPARATOR_CLASS}])\\s*(${SIGNED_NUMBER})`,
+  `(${SIGNED_NUMBER})\\s*(?:(${NUMERIC_UNIT_TOKEN_ALTERNATION}))?\\s*(?:[${NUMERIC_RANGE_SEPARATOR_CLASS}])\\s*(${SIGNED_NUMBER})`,
   'g',
 )
 
@@ -146,7 +147,7 @@ const BOUNDED_PATTERN = new RegExp(
  * 未消费的「及」并让单位提取落到错误位置。
  */
 const SUFFIX_BOUND_PATTERN = new RegExp(
-  `(${SIGNED_NUMBER})\\s*(?:(${NUMERIC_ANY_UNIT_ALTERNATION}))?\\s*(?:及以上|及以下|或以上|或以下|以上|以下)`,
+  `(${SIGNED_NUMBER})\\s*(?:(${NUMERIC_UNIT_TOKEN_ALTERNATION}))?\\s*(?:及以上|及以下|或以上|或以下|以上|以下)`,
   'g',
 )
 
@@ -251,19 +252,24 @@ export function extractNumericFindings(
     isPoint: boolean
     /** 连接符前写的单位（`20℃至90℃` 的 `℃`）；组不参与匹配时空串。 */
     leadingUnit: string
+    /** 已在匹配时解析的范围单位；单边与数值点留空以在后续补读尾随单位。 */
+    rangeUnit?: string
   }> = []
 
   for (const match of text.matchAll(RANGE_PATTERN)) {
     const first = toNumber(capture(match, 1))
     const second = toNumber(capture(match, 3))
+    const leadingRaw = match[2] ?? ''
+    const trailingUnit = extractUnit(text, match.index + match[0].length)
+    const bounds = resolveRangeBounds(first, second, leadingRaw, trailingUnit)
     raw.push({
       index: match.index,
       expression: match[0],
-      lower: Math.min(first, second),
-      upper: Math.max(first, second),
+      lower: bounds.lower,
+      upper: bounds.upper,
       isPoint: false,
-      // 组 2 是可选的连接符前单位，缺席是正常书写形式（`50-80`），故不按编程错误抛出。
-      leadingUnit: match[2] ?? '',
+      leadingUnit: '',
+      rangeUnit: bounds.unit,
     })
   }
   const pushBounded = (match: RegExpExecArray, value: number, isLowerBound: boolean, leadingUnit: string): void => {
@@ -297,7 +303,7 @@ export function extractNumericFindings(
     // 区间的单位取片段末尾的单位；末尾没写时退回连接符前写的那个（`20℃至90`、`70%—75`），
     // 否则文本已写明的单位会被丢掉，一条本该参与判定的强发现会静默降级为弱发现。
     const trailing = extractUnit(text, finding.index + finding.expression.length)
-    const unit = trailing.length > 0 ? trailing : normalizeWrittenUnit(finding.leadingUnit)
+    const unit = finding.rangeUnit ?? (trailing.length > 0 ? trailing : normalizeWrittenUnit(finding.leadingUnit))
     return {
       expression: finding.expression,
       lower: finding.lower,
@@ -309,6 +315,53 @@ export function extractNumericFindings(
       ...(owner.docId === undefined ? {} : { docId: owner.docId }),
     }
   })
+}
+
+/**
+ * 解析一个区间的上下界与单位：两侧单位同一或仅一侧有单位时沿用原写法；两侧写不同单位
+ * 时先在同一量纲上换算到末尾单位；未知或跨量纲的混合写法降级为非强发现。
+ * @param first - 连接符前数值。
+ * @param second - 连接符后数值。
+ * @param leadingRaw - 连接符前写出的原始单位，可为空。
+ * @param trailingUnit - 连接符后已归一的单位，未写时为空串。
+ * @returns 区间上下界与归一单位；不可换算时单位为空的非强发现。
+ */
+function resolveRangeBounds(
+  first: number,
+  second: number,
+  leadingRaw: string,
+  trailingUnit: string,
+): { lower: number; upper: number; unit: string } {
+  const leading = leadingRaw.length > 0 ? normalizeWrittenUnit(leadingRaw) : ''
+  const lowerRaw = Math.min(first, second)
+  const upperRaw = Math.max(first, second)
+  if (trailingUnit.length === 0) return { lower: lowerRaw, upper: upperRaw, unit: leading }
+  if (leading.length === 0 || leading === trailingUnit) {
+    return { lower: lowerRaw, upper: upperRaw, unit: trailingUnit }
+  }
+  const convertedFirst = convertRangeUnitValue(first, leading, trailingUnit)
+  if (convertedFirst === undefined) return { lower: lowerRaw, upper: upperRaw, unit: '' }
+  return {
+    lower: Math.min(convertedFirst, second),
+    upper: Math.max(convertedFirst, second),
+    unit: trailingUnit,
+  }
+}
+
+/**
+ * 把区间一侧的数值换算到末尾单位。
+ * @param value - 连接符前数值。
+ * @param fromUnit - 连接符前归一单位。
+ * @param toUnit - 连接符后归一单位。
+ * @returns 换算后的数值；量纲不同或单位不在换算表中时返回 undefined。
+ */
+function convertRangeUnitValue(value: number, fromUnit: string, toUnit: string): number | undefined {
+  const fromScale = resolveNumericUnit(fromUnit)
+  const toScale = resolveNumericUnit(toUnit)
+  if (fromScale === undefined || toScale === undefined || fromScale.dimension !== toScale.dimension) {
+    return undefined
+  }
+  return value * (fromScale.factor / toScale.factor)
 }
 
 /**
@@ -375,19 +428,12 @@ function maskMatches(text: string, patterns: readonly RegExp[]): string {
 }
 
 /**
- * 归一化文本里写出的单位：拉丁单位统一小写（本模块的既有行为），摄氏度四种写法统一为 `°`。
+ * 归一化文本里写出的单位：只按显式别名表做大小写敏感映射，未登记写法保留原始大小写。
  * @param written - 原文里写出的单位。
  * @returns 归一后的单位；空文本返回空串。
  */
-/** 共享单位表列出的写法（区分大小写，如 `L` 与 `m`）。 */
-const LISTED_UNIT_SPELLINGS = new Set(NUMERIC_UNIT_ALTERNATION.split('|'))
-
 function normalizeWrittenUnit(written: string): string {
-  const trimmed = written.trim()
-  // 单个大写字母只在共享表明确列出时才归一：5G、3D、3M 一旦被折成 g、d、m，
-  // 就会和克、天、米这些真实单位互相比较。表外写法之间仍按完全相同比较。
-  if (/^[A-Z]$/u.test(trimmed) && !LISTED_UNIT_SPELLINGS.has(trimmed)) return trimmed
-  return normalizeNumericUnit(trimmed.toLowerCase())
+  return normalizeNumericUnitSpelling(written)
 }
 
 /**
@@ -445,22 +491,6 @@ function unitConversion(claimUnit: string, priorUnit: string): UnitConversion | 
   return { claimFactor: claimScale.factor, priorFactor: priorScale.factor }
 }
 
-/**
- * 换算后的两个数值是否可视为同一点。
- *
- * 调用点都先经过严格不等式，因此此处只需处理"接近"：换算因子是十进制小数，
- * 数学上相等的两端点（700mg 与 0.7g）可能差一个 ulp。任一换算值溢出为 ±Infinity
- * 时返回 false，避免把溢出当成共同端点而误报破坏性重叠。
- * @param left - 第一个换算值。
- * @param right - 第二个换算值。
- * @returns 相对误差在 1e-9 内且两侧有限时为 true。
- */
-function approximatelyEqual(left: number, right: number): boolean {
-  if (!Number.isFinite(left) || !Number.isFinite(right)) return false
-  const scale = Math.max(Math.abs(left), Math.abs(right))
-  return Math.abs(left - right) <= scale * 1e-9
-}
-
 /** 计算重叠对与不可比对：仅强发现参与。 */
 function findOverlaps(
   claims: readonly NumericRangeFinding[],
@@ -487,14 +517,14 @@ function findOverlaps(
       const priorLower = prior.lower * conversion.priorFactor
       const priorUpper = prior.upper * conversion.priorFactor
       const disjoint =
-        (claimLower > priorUpper && !approximatelyEqual(claimLower, priorUpper))
-        || (priorLower > claimUpper && !approximatelyEqual(priorLower, claimUpper))
+        (claimLower > priorUpper && !numericValuesApproximatelyEqual(claimLower, priorUpper))
+        || (priorLower > claimUpper && !numericValuesApproximatelyEqual(priorLower, claimUpper))
       if (disjoint) continue
       const inside = claim.isPoint
         && claimLower > priorLower
         && claimUpper < priorUpper
-        && !approximatelyEqual(claimLower, priorLower)
-        && !approximatelyEqual(claimUpper, priorUpper)
+        && !numericValuesApproximatelyEqual(claimLower, priorLower)
+        && !numericValuesApproximatelyEqual(claimUpper, priorUpper)
       overlaps.push(
         inside
           ? { claim, prior, kind: 'inside_without_endpoint', note: INSIDE_NOTE }

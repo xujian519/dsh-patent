@@ -270,7 +270,7 @@ describe('deriveAllElementsCoverage', () => {
     expect(result.unassessedReason).toContain('引用链中权利要求 1 未说明所引用权项')
   })
 
-  it('多项从属按最佳路径取结论，引用权项无要素时按空集处理', () => {
+  it('多项从属按最佳路径取结论，引用权项无要素时不得按空集并入', () => {
     const result = deriveAllElementsCoverage(
       [row('1a', 'literal'), row('3a', 'literal')],
       '产品A',
@@ -284,6 +284,7 @@ describe('deriveAllElementsCoverage', () => {
     const claimThree = result.claims.find(claim => claim.claimNo === 3)
     expect(claimThree?.outcome).toBe('literal')
     expect(claimThree?.elementCount).toBe(2)
+    expect(claimThree?.unassessedReason).toContain('权利要求 2 缺少要素记录')
     expect(result.outcome).toBe('literal')
 
     const swapped = deriveAllElementsCoverage(
@@ -298,7 +299,8 @@ describe('deriveAllElementsCoverage', () => {
     )
     const swappedThree = swapped.claims.find(claim => claim.claimNo === 3)
     expect(swappedThree?.outcome).toBe('literal')
-    expect(swappedThree?.elementCount).toBe(1)
+    expect(swappedThree?.elementCount).toBe(2)
+    expect(swappedThree?.unassessedReason).toContain('权利要求 2 缺少要素记录')
 
     const betterSecondPath = deriveAllElementsCoverage(
       [row('1a', 'doe'), row('2a', 'literal'), row('3a', 'literal')],
@@ -313,5 +315,65 @@ describe('deriveAllElementsCoverage', () => {
     const betterThree = betterSecondPath.claims.find(claim => claim.claimNo === 3)
     expect(betterThree?.outcome).toBe('literal')
     expect(betterThree?.elementCount).toBe(2)
+
+    const equalPaths = deriveAllElementsCoverage(
+      [row('1a', 'literal'), row('2a', 'literal'), row('3a', 'literal')],
+      '产品A',
+      [element('1a', 1), element('2a', 2), element('3a', 3)],
+      [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'independent', refersTo: [] },
+        { claimNo: 3, claimType: 'dependent', refersTo: [1, 2] },
+      ],
+    )
+    expect(equalPaths.claims.find(claim => claim.claimNo === 3)?.elementCount).toBe(2)
+  })
+
+  it('单项从属引用的独立权项没有任何要素记录时判 undetermined，不按附加特征判 literal', () => {
+    const result = deriveAllElementsCoverage(
+      [row('2a', 'literal')],
+      '产品A',
+      [element('2a', 2)],
+      [
+        { claimNo: 1, claimType: 'independent', refersTo: [] },
+        { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+      ],
+    )
+    expect(result.outcome).toBe('undetermined')
+    expect(result.claims.find(claim => claim.claimNo === 2)?.outcome).toBe('undetermined')
+    expect(result.unassessedReason).toContain('引用链中权利要求 1 缺少要素记录')
+    expect(result.missingElements).toEqual([])
+  })
+
+  it('传递闭包并入嵌套从属链的全部要素，并保持待解释与等同的优先级', () => {
+    const refs: ClaimRef[] = [
+      { claimNo: 1, claimType: 'independent', refersTo: [] },
+      { claimNo: 2, claimType: 'dependent', refersTo: [1] },
+      { claimNo: 3, claimType: 'dependent', refersTo: [2] },
+    ]
+    const allLiteral = deriveAllElementsCoverage(
+      [row('1a', 'literal'), row('2a', 'literal'), row('3a', 'literal')],
+      '产品A',
+      [element('1a', 1), element('2a', 2), element('3a', 3)],
+      refs,
+    )
+    expect(allLiteral.outcome).toBe('literal')
+    expect(allLiteral.claimNo).toBe(1)
+    const allThree = allLiteral.claims.find(claim => claim.claimNo === 3)
+    expect(allThree?.outcome).toBe('literal')
+    expect(allThree?.elementCount).toBe(3)
+    expect(allLiteral.claims.find(claim => claim.claimNo === 2)?.elementCount).toBe(2)
+
+    const mixed = deriveAllElementsCoverage(
+      [row('1a', 'literal-construction-dependent'), row('2a', 'doe'), row('3a', 'literal')],
+      '产品A',
+      [element('1a', 1), element('2a', 2), element('3a', 3)],
+      refs,
+    )
+    const three = mixed.claims.find(claim => claim.claimNo === 3)
+    expect(three?.outcome).toBe('construction-dependent')
+    expect(three?.literalElements).toEqual(['3a'])
+    expect(three?.equivalenceCandidates).toEqual(['2a'])
+    expect(three?.constructionDependentElements).toEqual(['1a'])
   })
 })

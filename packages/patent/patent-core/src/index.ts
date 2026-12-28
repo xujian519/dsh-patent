@@ -555,9 +555,12 @@ export {
 export {
   NUMERIC_ANY_UNIT_ALTERNATION,
   NUMERIC_RANGE_SEPARATOR_CLASS,
+  NUMERIC_UNIT_TOKEN_ALTERNATION,
   canonicalNumericUnit,
+  convertNumericValue,
   extractNumericFindings,
   normalizeNumericUnit,
+  numericValuesApproximatelyEqual,
 } from './novelty/index.ts'
 
 // Deterministic parsers for procedure documents (office action, invalidation /

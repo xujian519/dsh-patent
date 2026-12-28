@@ -9,8 +9,11 @@ export {
   NUMERIC_ANY_UNIT_ALTERNATION,
   NUMERIC_RANGE_SEPARATOR_CLASS,
   NUMERIC_UNIT_ALTERNATION,
+  NUMERIC_UNIT_TOKEN_ALTERNATION,
   canonicalNumericUnit,
+  convertNumericValue,
   normalizeNumericUnit,
+  numericValuesApproximatelyEqual,
 } from './numeric-vocabulary.ts'
 
 export {

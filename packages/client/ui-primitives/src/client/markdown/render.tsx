@@ -120,9 +120,12 @@ function imageSource(
   const remote = remoteImageUrl(sanitizeUrl(normalized))
   if (remote !== undefined && allowRemoteImages) return remote
   const rewritten = pathImages?.resolve(url)
-  const allowed = rewritten === undefined
-    ? (remote === undefined ? dataImageUrl(normalized) : undefined)
-    : vocabularyImageUrl(rewritten)
+  let allowed: string | undefined
+  if (rewritten === undefined) {
+    allowed = remote === undefined ? dataImageUrl(normalized) : undefined
+  } else {
+    allowed = vocabularyImageUrl(rewritten)
+  }
   return allowed === undefined ? undefined : freshImageUrl(allowed, load)
 }
 

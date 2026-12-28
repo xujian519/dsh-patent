@@ -11,7 +11,7 @@ import { searchPatents as searchPatentsImpl } from '@deepseek-ai/nuo-patent'
 import type { PatentSearchHit, PatentSearchResult } from '@deepseek-ai/nuo-patent'
 import { CNIPR_SEARCH_MAX_HITS, cachedSearchPatents } from '@deepseek-ai/dsh-patent-data'
 import type { CachedLookup, CniprChannel, CniprSearchHit, CniprSearchResult } from '@deepseek-ai/dsh-patent-data'
-import { PatentToolError } from '../error.ts'
+import { PatentToolError, type PatentToolErrorCode } from '../error.ts'
 import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
 import {
   CHANNEL_CONSULT_SCHEMA,
@@ -383,13 +383,16 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
         : await searchThroughCnipr(deps.cnipr, query, limit, exec.signal)
       throwIfAborted(exec.signal, 'patent_search', 'patent_search aborted', { query })
 
-      const googleConsult: ChannelConsult = hasUsableAnswer
-        ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }
-        : failure !== undefined
-          ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: failure }
-          : !settled.ok
-            ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(settled.error) }
-            : { name: GOOGLE_PATENTS_CHANNEL, outcome: 'empty', reason: '零命中' }
+      let googleConsult: ChannelConsult
+      if (hasUsableAnswer) {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }
+      } else if (failure !== undefined) {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: failure }
+      } else if (!settled.ok) {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(settled.error) }
+      } else {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'empty', reason: '零命中' }
+      }
       const cniprConsult: ChannelConsult = attempt === undefined
         ? { name: CNIPR_CHANNEL, outcome: 'skipped', reason: '第一通道已给出可用答案，未咨询' }
         : attempt.outcome === 'served'
@@ -414,11 +417,14 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
 
       if (!settled.ok) {
         const detail = errorMessage(settled.error)
-        const code = /(?:超时|timeout|timed out)/i.test(detail)
-          ? 'tool_timeout'
-          : settled.error instanceof PatentToolError
-            ? settled.error.code
-            : 'tool_execution_failed'
+        let code: PatentToolErrorCode
+        if (/(?:超时|timeout|timed out)/i.test(detail)) {
+          code = 'tool_timeout'
+        } else if (settled.error instanceof PatentToolError) {
+          code = settled.error.code
+        } else {
+          code = 'tool_execution_failed'
+        }
         throw new PatentToolError(
           code,
           appendSecondChannel(renderUpstreamFailure(detail, settled.attempts), secondChannel),
@@ -427,11 +433,14 @@ export function createPatentSearchTool(deps: PatentSearchDeps = {}): ToolDefinit
         )
       }
       if (failure) {
-        const code = failure.startsWith('检索超时')
-          ? 'tool_timeout'
-          : failure === '查询条件为空'
-            ? 'invalid_tool_input'
-            : 'tool_execution_failed'
+        let code: PatentToolErrorCode
+        if (failure.startsWith('检索超时')) {
+          code = 'tool_timeout'
+        } else if (failure === '查询条件为空') {
+          code = 'invalid_tool_input'
+        } else {
+          code = 'tool_execution_failed'
+        }
         const message = failure === '查询条件为空'
           ? appendSecondChannel(failure, secondChannel)
           : appendSecondChannel(renderUpstreamFailure(failure, settled.attempts), secondChannel)

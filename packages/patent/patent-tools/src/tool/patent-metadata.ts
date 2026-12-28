@@ -14,7 +14,7 @@ import { scrapePatent as scrapePatentImpl, validatePatentNumber } from '@deepsee
 import type { ScrapeResult } from '@deepseek-ai/nuo-patent'
 import { CNIPR_SEARCH_PAGE_SIZE, cachedScrapePatent, mapPatentData } from '@deepseek-ai/dsh-patent-data'
 import type { CachedLookup, CniprChannel, CniprSearchHit, CniprSearchResult, StructuredPatentData } from '@deepseek-ai/dsh-patent-data'
-import { PatentToolError } from '../error.ts'
+import { PatentToolError, type PatentToolErrorCode } from '../error.ts'
 import { retryBounded, type RetryBoundedOutcome } from './internal/bounded-retry.ts'
 import {
   CHANNEL_CONSULT_SCHEMA,
@@ -441,13 +441,20 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
       }
       throwIfAborted(exec.signal, 'patent_metadata', 'patent_metadata aborted', { patent })
 
-      const googleConsult: ChannelConsult = !settled.ok
-        ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(settled.error) }
-        : firstResult?.success === true && firstResult.data !== null
-          ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }
-          : firstResult?.errorCode === 'NOT_FOUND'
-            ? { name: GOOGLE_PATENTS_CHANNEL, outcome: 'empty', reason: '未查到该号' }
-            : { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: firstResult?.errorMessage || firstResult?.errorCode || '未知失败' }
+      let googleConsult: ChannelConsult
+      if (!settled.ok) {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'failed', reason: errorMessage(settled.error) }
+      } else if (firstResult?.success === true && firstResult.data !== null) {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'served' }
+      } else if (firstResult?.errorCode === 'NOT_FOUND') {
+        googleConsult = { name: GOOGLE_PATENTS_CHANNEL, outcome: 'empty', reason: '未查到该号' }
+      } else {
+        googleConsult = {
+          name: GOOGLE_PATENTS_CHANNEL,
+          outcome: 'failed',
+          reason: firstResult?.errorMessage || firstResult?.errorCode || '未知失败',
+        }
+      }
       const cniprConsult: ChannelConsult = attempt.outcome === 'served'
         ? { name: CNIPR_CHANNEL, outcome: 'served' }
         : { name: CNIPR_CHANNEL, outcome: attempt.outcome, reason: attempt.reason }
@@ -473,11 +480,14 @@ export function createPatentMetadataTool(deps: PatentMetadataDeps = {}): ToolDef
 
       if (!settled.ok) {
         const detail = errorMessage(settled.error)
-        const code = /(?:超时|timeout|timed out)/i.test(detail)
-          ? 'tool_timeout'
-          : settled.error instanceof PatentToolError
-            ? settled.error.code
-            : 'tool_execution_failed'
+        let code: PatentToolErrorCode
+        if (/(?:超时|timeout|timed out)/i.test(detail)) {
+          code = 'tool_timeout'
+        } else if (settled.error instanceof PatentToolError) {
+          code = settled.error.code
+        } else {
+          code = 'tool_execution_failed'
+        }
         throw new PatentToolError(
           code,
           appendSecondChannel(renderUpstreamFailure(detail, settled.attempts), warnings),

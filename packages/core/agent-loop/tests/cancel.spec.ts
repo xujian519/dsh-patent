@@ -124,12 +124,13 @@ describe('Agent.cancel()', () => {
     Error.captureStackTrace(cause)
   }
 
-  it.each<AgentCancelCause>([
-    { kind: 'user' },
-    { kind: 'parent' },
-    { kind: 'hook', reason: 'policy stopped this turn' },
-    { kind: 'disposed' },
-  ])('records $kind cancellation without the stack a transport assigned to the abort reason', async (cause) => {
+  it.each([
+    ['user', () => ({ kind: 'user' } as const)],
+    ['parent', () => ({ kind: 'parent' } as const)],
+    ['hook', () => ({ kind: 'hook', reason: 'policy stopped this turn' } as const)],
+    ['disposed', () => ({ kind: 'disposed' } as const)],
+  ] as const)('records %s cancellation without the stack a transport assigned to the abort reason', async (_kind, createCause) => {
+    const cause: AgentCancelCause = createCause()
     const expectedCause = { ...cause }
 
     const { endings, errors, requests } = await endingsAfterMutatingCancel(cause, assignTransportStack)

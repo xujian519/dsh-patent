@@ -6,7 +6,7 @@ English | [中文](2026-09-14-analyzer-module-extraction.zh.md)
 
 ## Problem
 
-`packages/typert/generator/src/analyzer.ts` reached 3235 lines. `WorkspaceAnalyzer` and `FaceAnalyzer` account for the first 2650; the remaining 584 are a tail of module-level helpers the classes call but that share no state with them — every one takes compiler nodes, strings, or paths and returns a string, a boolean, or a plain model value.
+`packages/typert/generator`'s former `src/analyzer.ts` module reached 3235 lines. `WorkspaceAnalyzer` and `FaceAnalyzer` account for the first 2650; the remaining 584 are a tail of module-level helpers the classes call but that share no state with them — every one takes compiler nodes, strings, or paths and returns a string, a boolean, or a plain model value.
 
 The tail is not homogeneous. It is three clusters with no edge between them: reading syntax nodes (declaration and member text, modifiers, JSDoc, literal models), reading `package.json` export maps, and resolving modules and filesystem paths. Each cluster was reachable only through the file that also held the analyzer, so changing how `package.json#exports` maps to source files meant finding that code below 2700 lines of extraction logic.
 

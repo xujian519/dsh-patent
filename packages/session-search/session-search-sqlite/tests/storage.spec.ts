@@ -48,7 +48,7 @@ describe('index file size', () => {
     const persistence = s.ctx.sessionPersistence
     for (const id of all.slice(4)) await (await persistence.reserveDeletion(SessionId(id))).delete()
     await persistence.flush()
-    expect(await ids(search, { query: 'reply', limit: 100 })).toEqual(all.slice(0, 4).reverse())
+    expect(await ids(search, { query: 'reply', limit: 100 })).toEqual(all.slice(0, 4))
     // Paced background passes return freed pages until fewer than 256 remain for reuse.
     await vi.waitFor(() => { expect(pragma(path, 'freelist_count')).toBeLessThan(256) }, { timeout: 10_000 })
     const kept = pragma(path, 'page_count')

@@ -806,7 +806,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | 文件 | 行数 | 承载职责 |
 |---|---|---|
 | `packages/host/apiproxy/src/api-proxy.ts` | 3744(69 方法) | 整个 BFF API 代理单体 |
-| `packages/typert/generator/src/analyzer.ts` | 3113 | TypeScript 项目分析器(53 个顶层符号) |
+| `packages/typert/generator` former `src/analyzer.ts` | 3113 | TypeScript 项目分析器(53 个顶层符号) |
 | `packages/core/tools/src/index.ts` | 1955 | ToolRuntime + registry + 调度器 + 水印 + 守卫 + Config 投影 |
 | `packages/subagent/subagent/src/manager.ts`(探查时为 fork 的 `continuation.ts`,该文件已随上游 v0.2.1-alpha.2 的 manager 重构删除) | 1475 | ChildLock、Activation/Materialization、drain、coldResume、dispose 全挤在一个类 |
 | `packages/extensions/cordis-host-runner/src/index.ts` | 1274 | Dynamic Plugin 服务 |

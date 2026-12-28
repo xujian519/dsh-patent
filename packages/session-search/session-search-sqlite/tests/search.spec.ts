@@ -124,8 +124,8 @@ describe('cross-session search', () => {
     const none: SessionSearchStreamFrame[] = []
     for await (const frame of search.stream({ query: 'beacon', origins: [] })) none.push(frame)
     expect(none).toEqual([{ type: 'done', hasMore: false, complete: true }])
-    // Every window scans newest first, and these texts share one event time, so the scan reaches them in
-    // reverse insertion order.
+    // Every window scans newest first; these texts share one event time, creation time, and score, so
+    // Session id supplies the final order independent of index insertion.
     const exhausted = await search.search({ query: 'be', limit: 5 })
     expect(exhausted.items.map(hit => hit.sessionId)).toEqual(['s0', 's1', 's2', 's3', 's4'])
     expect(exhausted.hasMore).toBe(false)
@@ -196,13 +196,17 @@ describe('cross-session search', () => {
     expect(first.hasMore).toBe(true)
   })
 
-  it('breaks score ties by recency and reports more Sessions found in one short-query window', async () => {
+  it('breaks score ties by match time, Session creation time, and Session id', async () => {
     const s = await sqliteStore()
-    for (const id of ['u', 'v']) await s.store(id, [...opening(), reply(2, 'ok go'), reply(3, 'ok go')])
+    await s.store('same-b', [...opening(), reply(2, 'ok go'), reply(3, 'ok go')])
+    await s.store('same-a', [...opening(), reply(2, 'ok go'), reply(3, 'ok go')])
+    await s.store('newer', [...opening(), reply(2, 'ok go'), reply(3, 'ok go')], { createdAt: 2000 })
     const search = await s.mount()
     const first = await search.search({ query: 'ok', limit: 1 })
-    // Equal scores rank the later match first; equal Sessions rank in the order the build indexed them.
-    expect(first).toMatchObject({ items: [{ sessionId: 'v', match: { seq: 3 } }], hasMore: true })
+    expect(first).toMatchObject({ items: [{ sessionId: 'newer', match: { seq: 3 } }], hasMore: true })
+    expect((await search.search({ query: 'ok', limit: 10 })).items.map(hit => hit.sessionId))
+      .toEqual(['newer', 'same-a', 'same-b'])
+    // Equal scores and Session times prefer the later match.
     expect((await search.search({ query: 'ok go', limit: 1 })).items[0]?.match.seq).toBe(3)
   })
 

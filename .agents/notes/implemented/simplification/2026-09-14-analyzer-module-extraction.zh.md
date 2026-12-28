@@ -6,7 +6,7 @@ Status: implemented
 
 ## Problem
 
-`packages/typert/generator/src/analyzer.ts` 长到 3235 行。`WorkspaceAnalyzer` 与 `FaceAnalyzer` 占去前 2650 行；剩下 584 行是类会调用、却与类不共享任何状态的模块级辅助函数尾部——每一个都接收编译器节点、字符串或路径，返回字符串、布尔值或普通模型值。
+`packages/typert/generator` 曾经的 `src/analyzer.ts` 模块长到 3235 行。`WorkspaceAnalyzer` 与 `FaceAnalyzer` 占去前 2650 行；剩下 584 行是类会调用、却与类不共享任何状态的模块级辅助函数尾部——每一个都接收编译器节点、字符串或路径，返回字符串、布尔值或普通模型值。
 
 这个尾部并不均质。它是三个彼此无边相连的簇：读取语法节点（声明与成员文本、修饰符、JSDoc、字面量模型）、读取 `package.json` 导出映射、解析模块与文件系统路径。每一簇都只能经由同时装着分析器的那个文件抵达，因此想改「`package.json#exports` 如何映射到源码文件」，就得在 2700 行提取逻辑之下先找到它。
 

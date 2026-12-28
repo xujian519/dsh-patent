@@ -87,6 +87,11 @@ export function assessProofStandard(judgments: EvidenceJudgment[], standard: str
   let contradicting = 0
   let neutral = 0
   for (const j of judgments) {
+    const typeSpecific = j.typeSpecificJudgment
+    if (typeSpecific?.evidenceType === 'public_use' && typeSpecific.fourElementsCheck?.allMet !== true) {
+      result.gaps.push(`证据 ${j.spanId} 的使用公开四要件未全部满足，不计入证明标准支持力`)
+      continue
+    }
     validCount += 1
     totalScore += j.overallScore
     switch (j.direction) {

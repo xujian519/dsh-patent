@@ -304,7 +304,7 @@
 | 296 | F-PAT-409 | PAT-IR | Medium | response_diff 在两侧都无法解析时仍宣称权项文本一致、本次未修改 | 待批准 |
 | 297 | F-PAT-410 | PAT-IS | Low | pin-cite 接受倒序段号范围，正序范围也只验两端不查中段缺失 | 待批准 |
 | 298 | F-PAT-411 | PAT-IT | Low | loadClaimChart 只验两个顶层数组，坏行或 targets=null 被接收并在下游抛 TypeError | 待批准 |
-| 299 | F-PAT-412 | PAT-IU | Medium | 英文日期分支把非法月份按首三字母猜值，并把 0001–0099 年错映成 19xx 高可靠现有技术 | 待批准 |
+| 299 | F-PAT-412 | PAT-IU | Medium | 英文日期分支把非法月份按首三字母猜值，并把 0001–0099 年错映成 19xx 高可靠现有技术 | 已修复（PR #1317） |
 | 300 | F-PAT-413 | PAT-IV | Low | evaluate_evidence 把负数/小数证据计数当作已计数并匹配 EVI-030 | 待批准 |
 | 301 | F-PAT-414 | PAT-IW | Medium | evaluate_evidence 的 caseType 不归一/校验，空格或拼错会把侵权举证标准降级且仍匹配 EVI-020 | 待批准 |
 | 302 | F-PAT-415 | PAT-IX | Low | evaluate_evidence 把空串/纯空白 claimRefs 当作已绑定，相关性升到 high 并消除告警 | 待批准 |
@@ -467,8 +467,8 @@
 | 459 | F-PAT-565 | PAT-OY | Low | readCurrentFigurePointerFile 浅层校验放过错误后缀、伪摘要与 specification:null，工作台查询抛裸 TypeError | 待批准 |
 | 460 | F-PAT-566 | PAT-OZ | Medium | publishCurrentPointer 在交付 SVG 替换前先推进指针，commit 失败后新旧版本分叉且不回滚 | 待批准 |
 | 461 | F-LEG-039 | PAT-PA | Low | SQLite LIKE 与法院包含过滤只对 ASCII 忽略大小写，非 ASCII 查询和 court 筛选与内存后端结果相反 | 已修复（PR #1304） |
-| 462 | F-PAT-567 | PAT-PB | Medium | evaluate_evidence 把月级申请日/优先权日按月初比较，精度不足仍输出确定的 isPriorArt:false | 待批准 |
-| 463 | F-PAT-568 | PAT-PC | Medium | public_use 对同一月级公开日期同时给出 dateDetermination.isPriorArt:true 与四要件 timeElement.met:false | 待批准 |
+| 462 | F-PAT-567 | PAT-PB | Medium | evaluate_evidence 把月级申请日/优先权日按月初比较，精度不足仍输出确定的 isPriorArt:false | 已修复（PR #1317） |
+| 463 | F-PAT-568 | PAT-PC | Medium | public_use 对同一月级公开日期同时给出 dateDetermination.isPriorArt:true 与四要件 timeElement.met:false | 已修复（PR #1317） |
 | 464 | F-PAT-569 | PAT-PD | Medium | extractLawKeywords 先按“是”切分使“是否”失效，长查询变成带伪前缀关键词并漏检 | 待批准 |
 | 465 | F-PAT-570 | PAT-PE | Low | patent-case-policy 用 startsWith('..') 判断越界，子目录 ..nested 绕过重叠工作区校验 | 待批准 |
 | 466 | F-PAT-571 | PAT-PF | Low | parseTemplate 不接受合法 UTF-8 BOM，Windows 编辑器保存的模板被判缺少 front matter | 待批准 |
@@ -586,16 +586,16 @@
 | 578 | F-PAT-669 | PAT-TN | Medium | public-use 地域认定把英文代词 us 当美国，同时漏认 United States/英文 China 等明确英文地名 | 待批准 |
 | 579 | F-PAT-670 | PAT-TO | Medium | public-use 使用方式指示符对英文词形边界处理错误，used/manufactured/published/sold 等常见形式被漏认 | 待批准 |
 | 580 | F-PAT-671 | PAT-TP | Medium | public-use 可获取性英文指示符无法匹配 publicly/openly 等常见副词，publicly available 被判为未对公众开放 | 待批准 |
-| 581 | F-PAT-672 | PAT-TQ | Medium | public-use 日期提取只取首个日期，报告日期覆盖真实公开使用日期并逆转现有技术结论 | 待批准 |
-| 582 | F-PAT-673 | PAT-TR | Medium | public-use 片段回退不识别英文月份名日期，January 15, 2023 被判未提供公开日期 | 待批准 |
+| 581 | F-PAT-672 | PAT-TQ | Medium | public-use 日期提取只取首个日期，报告日期覆盖真实公开使用日期并逆转现有技术结论 | 已修复（PR #1317） |
+| 582 | F-PAT-673 | PAT-TR | Medium | public-use 片段回退不识别英文月份名日期，January 15, 2023 被判未提供公开日期 | 已修复（PR #1317） |
 | 583 | F-PAT-674 | PAT-TS | Medium | public-use 可获取性把仅对员工开放、open only to employees 判为对公众开放 | 待批准 |
 | 584 | F-PAT-675 | PAT-TT | Medium | public-use 英文保密指示符漏认 confidentiality agreement/obligation，明示保密仍判公众可获取 | 待批准 |
 | 585 | F-PAT-676 | PAT-TU | Medium | public-use 对已解除或到期的保密义务仍按当前保密认定，覆盖明示公众开放 | 待批准 |
 | 586 | F-PAT-677 | PAT-TV | Medium | public-use 地点仅识别少数城市且国内词优先，杭州公开销售判缺失、在华申请加德国销售误归国内 | 待批准 |
 | 587 | F-PAT-678 | PAT-TW | Low | public-use 从片段提取精确日期仍称精度不足并给 0.7，低于同值 docVersion 的 0.9 | 待批准 |
 | 588 | F-PAT-679 | PAT-TX | Medium | evaluate_evidence 模型可见文本只给四要件总览，缺失要件、逐项原因和 dateDetermination 不可见 | 待批准 |
-| 589 | F-PAT-680 | PAT-TY | Medium | assessProofStandard 忽略 public_use 四要件缺失，关键要件未满足仍达到优势证据与高度盖然性 | 待批准 |
-| 590 | F-PAT-681 | PAT-TZ | Medium | 证据规则把畸形 conditions 静默过滤为空数组，坏掉的 block 规则反而被判为全部满足 | 待批准 |
+| 589 | F-PAT-680 | PAT-TY | Medium | assessProofStandard 忽略 public_use 四要件缺失，关键要件未满足仍达到优势证据与高度盖然性 | 已修复（PR #1317） |
+| 590 | F-PAT-681 | PAT-TZ | Medium | 证据规则把畸形 conditions 静默过滤为空数组，坏掉的 block 规则反而被判为全部满足 | 已修复（PR #1317） |
 | 591 | F-PAT-682 | PAT-UA | Medium | evaluate_evidence 丢弃规则加载警告，规则资产缺失或损坏时模型只看到正常成功与空规则列表 | 待批准 |
 | 592 | F-PAT-683 | PAT-UB | Low | law-core 文本重合按 UTF-16 码元生成二元组，补充平面文字产生伪 gram 并误给仅共享一字的命题非零支撑分 | 待批准 |
 | 593 | F-PAT-684 | PAT-UC | Low | patent-case-policy 自动绑定把同目录物化文件当作整案命中，精确属于 A 的文件因 B 同目录而被判多案歧义 | 待批准 |

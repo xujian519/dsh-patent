@@ -181,11 +181,10 @@ it('parseDateFlexible：空串/非法年月日拒绝', () => {
   expect(parseDateFlexible('2023-01-32')).toBeNull() // 日 > 31
 })
 
-it('parseDateFlexible：英文月份名全名缺失回退与非法日期', () => {
-  // 全名不在 MONTHS（如 Septe）→ 前三字母回退
-  const parsed = parseDateFlexible('Septe 2, 2023')
-  expect(parsed?.getUTCFullYear()).toBe(2023)
-  expect(parsed?.getUTCMonth()).toBe(8) // September
+it('parseDateFlexible：英文月份名非法拼写不再猜月份且晚于合法缩写', () => {
+  expect(parseDateFlexible('Septe 2, 2023')).toBeNull()
+  expect(parseDateFlexible('Janx 2, 2023')).toBeNull()
+  expect(parseDateFlexible('Marchy 2, 2023')).toBeNull()
   expect(parseDateFlexible('Jan 45, 2023')).toBeNull() // 日超界
   expect(parseDateFlexible('Feb 31, 2023')).toBeNull() // 溢出回绕（3 月 3 日）
   expect(parseDateFlexible('Sept 2, 2023')?.getUTCDate()).toBe(2)
@@ -482,7 +481,7 @@ it('使用公开：日期认定各分支', () => {
   expect(monthOnly.typeSpecificJudgment?.fourElementsCheck?.timeElement.detail).toMatch(/精度不足/)
   // 不可解析 docVersion → 从 snippet 提取日期；四要件的时间要件应同步判为满足（S-PAT-007）
   const fromSnippet = engine.judge(span({ sourceUri: 'pub_use:x', docVersion: '未知', snippet: '2023年1月销售' }))
-  expect(fromSnippet.typeSpecificJudgment?.dateDetermination?.determined).toBe('2023年1月')
+  expect(fromSnippet.typeSpecificJudgment?.dateDetermination?.determined).toBe('2023-01-31')
   expect(fromSnippet.typeSpecificJudgment?.dateDetermination?.sourceType).toBe('inferred')
   expect(fromSnippet.typeSpecificJudgment?.fourElementsCheck?.timeElement.met).toBe(true)
   // 无 docVersion 但 snippet 含日期 → 时间要件满足（snippet 回退）

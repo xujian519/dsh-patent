@@ -43,6 +43,10 @@ function asStringArray(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === 'string')
 }
 
+function isNonEmptyStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item): item is string => typeof item === 'string' && item.trim() !== '')
+}
+
 /** 解析规则集维度的分级列表；非数组或非法条目被过滤，返回同构分级数组。 */
 function parseLevels(raw: unknown): AssessmentDimension['levels'] {
   if (!Array.isArray(raw)) return []
@@ -135,6 +139,25 @@ export function parseRuleSet(yamlText: string, source: string): { ruleSet: Evide
         }
       }
       const check = asRecord(record.check)
+      let checkConditions: string[] | undefined
+      if (check !== null && Object.hasOwn(check, 'conditions')) {
+        const rawConditions = check.conditions
+        if (!isNonEmptyStringArray(rawConditions)) {
+          warnings.push(`证据规则 ${record.ruleId} 的 check.conditions 必须是非空字符串数组 ${source}`)
+          continue
+        }
+        checkConditions = [...rawConditions]
+      }
+      let parsedCheck: EvidenceRule['check']
+      if (check !== null) {
+        parsedCheck = {
+          type: typeof check.type === 'string' ? check.type : '',
+          method: typeof check.method === 'string' ? check.method : '',
+          principles: asStringArray(check.principles),
+          rules: asStringArray(check.rules),
+          ...(checkConditions !== undefined ? { conditions: checkConditions } : {}),
+        }
+      }
       rules.push({
         ruleId: record.ruleId,
         name: record.name,
@@ -144,17 +167,7 @@ export function parseRuleSet(yamlText: string, source: string): { ruleSet: Evide
         severity: typeof record.severity === 'string' ? record.severity : 'minor',
         action: typeof record.action === 'string' ? record.action : 'apply',
         evidenceType,
-        ...(check !== null
-          ? {
-            check: {
-              type: typeof check.type === 'string' ? check.type : '',
-              method: typeof check.method === 'string' ? check.method : '',
-              principles: asStringArray(check.principles),
-              rules: asStringArray(check.rules),
-              conditions: asStringArray(check.conditions),
-            },
-          }
-          : {}),
+        ...(parsedCheck !== undefined ? { check: parsedCheck } : {}),
         ...(assessment !== null
           ? {
             evidenceAssessment: {

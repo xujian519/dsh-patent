@@ -9,6 +9,7 @@ import {
   inferredMonthEnd,
   isBeforeReferenceDate,
   isPreciseDate,
+  normalizeDeterminedDate,
   parseDateFlexible,
   type PriorArtReference,
 } from './date.ts'
@@ -234,11 +235,12 @@ function determinePublicUseDate(span: EvidenceSpan, reference?: PriorArtReferenc
   }
   const extracted = extractDateFromText(span.snippet ?? '')
   if (extracted !== '') {
+    const normalized = normalizeDeterminedDate(extracted)
     result.sourceDate = extracted
-    result.determined = extracted
+    result.determined = normalized
     result.reliability = 'low'
     result.sourceType = 'inferred'
-    result.isPriorArt = isBeforeReferenceDate(extracted, reference?.date)
+    result.isPriorArt = isBeforeReferenceDate(normalized, reference?.date)
   }
   return result
 }

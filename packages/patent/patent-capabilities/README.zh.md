@@ -1,5 +1,5 @@
 ---
-description: "patent-filing、patent-tools 与证明报告消费者共享的中立能力契约、证明等级与呈现键。"
+description: "专利消费者共享的中立能力契约、法务资产证明记录、证明等级与呈现键。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包拥有专利成文、专利工具与证明报告消费者共享的中立服务键、结构契约、证明等级与呈现键，使成文环节可以通过注入契约获得托管宿主与附图提供方而无需导入工具插件，也为法务来源、交付审批和页数报告提供统一的确定性证明呈现。本包不注册服务、工具、提示词段落或模型可见文本。
+本包拥有专利消费者共享的中立服务键、结构契约、法务资产来源与维护记录、证明等级与呈现键，使成文环节可以通过注入契约获得托管宿主与附图提供方而无需导入工具插件，也能校验随包法务来源与复核记录，并为法务来源、交付审批和页数报告提供统一的确定性证明呈现。本包不注册服务、工具、提示词段落或模型可见文本。
 
 ## 目录
 
@@ -38,6 +38,10 @@ kind: "package-reference"
 
 `internal-recorded` 必须携带 `patent.proof.limitation.internal-record-only`、`patent.proof.limitation.no-tamper-resistance`、`patent.proof.limitation.no-offline-verification` 与 `patent.proof.limitation.scope-bound-to-content`；`release-reviewed` 必须携带 no-tamper-resistance、no-offline-verification 与 scope-bound-to-content 三个键；`externally-verifiable` 必须携带 `patent.proof.limitation.scope-bound-to-content`。被拒绝的投影保留所声明等级的限制键并附加来自 `PROOF_PRESENTATION_KEYS.rejection` 的稳定 `rejectionKey`；消费者不得把被拒绝的声明渲染为允许的证明等级。
 
+`loadLegalAssetRecords()` 读取包自有的 `assets/source-records.json`，校验精确字段、包内来源文件、SHA-256 摘要、有效区间、具名复核以及复核记录与来源摘要和版本的绑定。`loadLegalAssetMaintenance()` 读取 `assets/maintenance.json`，检查版本化输入、生成输出、发布窗口、官方检查、回执摘要、有效期、维护所有者和复核期限。记录缺失或无效时保留明确问题，使消费者按失败关闭处理。
+
+`resolveLegalAssetProof()` 与 `createLegalAssetProofResolver()` 只评估一次调用实际使用的事实。只有每项事实都受当前具名复核和当前维护状态覆盖，传入的 `PackageOrigins` 记录与包版本、安装摘要、发布证据引用、签名包完整性、渠道及 generation 一致，并且宿主仍认为该包可用时，结果才能达到 `release-reviewed`。解析器每次调用都重新读取宿主资格。宿主证据缺失或任一条件不满足都会产生带稳定原因的 `internal-recorded`，并让 `formalUseAllowed` 保持 false；本模块不实现发布证据验证器。
+
 <a id="model-experience"></a>
 ## 模型体验
 
@@ -50,8 +54,9 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与后续工作
 
+- **没有默认法务数据所有者** — 本包校验法务资产插件提供的清单，不随包携带法律事实、复核人或默认宿主提供方。
 - **服务领域相关** — 提供方必须在消费者所预期的同一 Cordis 服务领域中发布。
-- **只有证明元数据** — 本包描述证明等级与呈现键，不负责签名、建立可信时间、管理密钥、抵抗本机篡改或提供本地化文案。
+- **只有证明元数据** — 本包校验随包摘要、维护窗口与宿主资格，不负责验证签名发布证据、建立可信时间、管理密钥、抵抗本机篡改或提供本地化文案。
 
 ### 开发备注
 

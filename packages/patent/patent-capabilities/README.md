@@ -1,5 +1,5 @@
 ---
-description: "Neutral capability contracts, proof levels, and presentation keys shared by patent-filing, patent-tools, and their proof-reporting consumers."
+description: "Neutral capability contracts, legal-asset proof records, proof levels, and presentation keys shared by patent consumers."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package owns the neutral service keys, structural contracts, proof levels, and presentation keys shared by patent filing, patent tools, and their proof-reporting consumers. It lets filing resolve a managed host and figure providers through injected contracts without importing the tools plugin and gives legal authorities, delivery approvals, and page-count reports one deterministic proof presentation. It registers no service, tool, prompt section, or model-visible text.
+This package owns the neutral service keys, structural contracts, legal-asset source and maintenance records, proof levels, and presentation keys shared by patent consumers. It lets filing resolve a managed host and figure providers through injected contracts without importing the tools plugin, validates packaged legal source and review records, and gives legal authorities, delivery approvals, and page-count reports one deterministic proof presentation. It registers no service, tool, prompt section, or model-visible text.
 
 ## Table of Contents
 
@@ -38,6 +38,10 @@ Providers, case storage, figure verification, and receipt checks remain with the
 
 `internal-recorded` requires `patent.proof.limitation.internal-record-only`, `patent.proof.limitation.no-tamper-resistance`, `patent.proof.limitation.no-offline-verification`, and `patent.proof.limitation.scope-bound-to-content`. `release-reviewed` requires the no-tamper-resistance, no-offline-verification, and scope-bound-to-content keys. `externally-verifiable` requires `patent.proof.limitation.scope-bound-to-content`. A rejected projection keeps the claimed level's limitation keys and adds a stable `rejectionKey` from `PROOF_PRESENTATION_KEYS.rejection`; consumers must not render a rejected claim as a permissible proof level.
 
+`loadLegalAssetRecords()` reads a package-owned `assets/source-records.json` and validates exact fields, package-relative source files, SHA-256 digests, effective intervals, named reviews, and review digest and version bindings. `loadLegalAssetMaintenance()` reads `assets/maintenance.json` and checks versioned inputs, generated outputs, publication windows, official checks, receipt digests, validity periods, maintenance ownership, and review deadlines. Invalid or missing records remain explicit issues so consumers fail closed.
+
+`resolveLegalAssetProof()` and `createLegalAssetProofResolver()` evaluate only the facts used by a call. A result reaches `release-reviewed` only when every used fact is covered by a current named review and current maintenance, the supplied `PackageOrigins` record matches the package version, install digest, release-evidence reference, signed package integrity, channel, and generation, and that host still considers the package eligible. The resolver re-reads host eligibility for each call. Missing host evidence or any failed condition produces `internal-recorded` with stable reasons and keeps `formalUseAllowed` false; this module does not implement the release-evidence verifier.
+
 ## Model Experience
 
 None, as this package registers no tools, prompt sections, or model-visible text.
@@ -48,8 +52,9 @@ Independent; no request content or reusable prefix changes.
 
 ## Known Limitations and Deferred Work
 
+- **No default legal data owner** — this package validates manifests supplied by legal-asset plugins; it ships no legal facts, reviewers, or default host provider.
 - **Service realm matters** — providers must be published in the same Cordis service realm expected by their consumers.
-- **Proof metadata only** — this package describes proof levels and presentation keys; it does not sign records, establish trusted time, manage keys, resist local tampering, or provide localized copy.
+- **Proof metadata only** — this package validates packaged digests, maintenance windows, and host eligibility; it does not verify signed release evidence, establish trusted time, manage keys, resist local tampering, or provide localized copy.
 
 ### Dev Note
 

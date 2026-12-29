@@ -21397,6 +21397,10 @@ importers:
         version: link:../../core/tools
 
   packages/patent/patent-capabilities:
+    dependencies:
+      '@deepseek-ai/dsh-value':
+        specifier: workspace:*
+        version: link:../../util/value
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

@@ -449,7 +449,7 @@ async function layoutSubmissionPage(args: {
     || legacy.sheet_total !== undefined
     || legacy.sheet_font_mm !== undefined
   ) {
-    args.output.warnings.push('弃用：页码已由文档层承载；sheet_number、sheet_index、sheet_total、sheet_font_mm 将在下一版本删除')
+    args.output.warnings.push('弃用：页码已由文档层承载；sheet_number、sheet_index、sheet_total、sheet_font_mm 将在 2027-01-01 之后删除')
   }
   if (args.targetOffice !== undefined && (
     args.deps.pageSize !== undefined

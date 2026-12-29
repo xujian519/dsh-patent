@@ -164,7 +164,7 @@ const DESCRIPTION = [
   '',
   '批量：model_path 传目录时，对目录内每个受支持模型各出一图，图号自 figure_number 起递增；批量模式不支持 callouts、details 与 centerlines（件号锚点、放大窗口是模型专属坐标，中心线是视图坐标，套到目录内每张图都会落错位置），多个零件要合成一张图时改用 model_paths。',
   '',
-  '产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数仅保留一版兼容，传值不生效并给出 warning。落版页另写 `data-dsh-caption` 转路径追踪声明；成文门禁仍核对可见图号、绑定与最终图面复核；fit_to_page=false 不写这枚证据。',
+  '产物为纯几何片段，不含模板边框、标题栏与图号，符合《专利审查指南》第一部分第一章 4.3 对线条与版面的要求；给定 target_office 或取部署默认 figureTargetOffice 时按该法域的 A4 幅面与页边距落版，并在图形正下方落图号（中国单幅也编号；PCT/USPTO 两幅以上才编号）。传 target_office: none 退出落版。页码由成文文档承载，附图图片不画页码；sheet_number 系列参数已弃用，传值不生效并给出 warning，2027-01-01 之后删除。落版页另写 `data-dsh-caption` 转路径追踪声明；成文门禁仍核对可见图号、绑定与最终图面复核；fit_to_page=false 不写这枚证据。',
 ].join('\n')
 
 /**
@@ -199,9 +199,9 @@ export function createGenerateStructureFigureTool(deps: GenerateStructureFigureD
       invention_name: { type: 'string', description: '发明名称（附图说明模板句）' },
       target_office: { type: 'string', enum: [...TARGET_OFFICES, 'none'], description: '目标法域：给定或取部署默认 figureTargetOffice 时，把每个视图 SVG 落版到该法域的 A4 幅面与页边距，并返回落版尺寸（仅 SVG 产物生效）；none 退出落版' },
       figure_count: { type: 'integer', description: '本案附图总数（缺省取图号）：中国单幅也编号，PCT/USPTO 两幅以上才编号' },
-      sheet_index: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
-      sheet_total: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
-      sheet_number: { type: 'boolean', description: '已弃用：页码由文档层承载，传值不生效；下一版本删除' },
+      sheet_index: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；2027-01-01 之后删除' },
+      sheet_total: { type: 'integer', description: '已弃用：页码由文档层承载，传值不生效；2027-01-01 之后删除' },
+      sheet_number: { type: 'boolean', description: '已弃用：页码由文档层承载，传值不生效；2027-01-01 之后删除' },
       caption: { type: 'string', description: '图号文字（如「图1」）；缺省不落图号——多视图如何编号由调用方按整案附图顺序决定' },
       fit_to_page: { type: 'boolean', description: '默认 true：落版到目标法域幅面；false 时只核算尺寸' },
       rotate_deg: { type: 'integer', enum: [0, 90, 180, 270], description: '落版时把每个视图绕绘图区中心顺时针旋转的角度（默认 0）：横长的视图配竖向版心时用 270（= 逆时针 90°，中国要求横放时图顶朝左），落版宽高随之互换；未给 target_office 时不生效' },

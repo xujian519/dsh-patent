@@ -67,17 +67,17 @@ export type SubmissionPlanInput = {
   figure_count?: number | undefined
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_index?: number | undefined
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_total?: number | undefined
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_number?: boolean | undefined
   caption?: string | undefined
@@ -87,7 +87,7 @@ export type SubmissionPlanInput = {
   caption_gap_mm?: number | undefined
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_font_mm?: number | undefined
   rotate_deg?: number | undefined

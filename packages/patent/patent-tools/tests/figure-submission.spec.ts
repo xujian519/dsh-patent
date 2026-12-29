@@ -611,13 +611,13 @@ describe('figure-submission：图号写法与页码', () => {
   })
 
   it('弃用的页序参数不参与解析，也不校验页序', () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住弃用窗口（2027-01-01 之后删除）。
     const plan = resolveSubmission({ target_office: 'cnipa', sheet_number: true, sheet_index: 0, sheet_total: 1 }, '')
     expect(plan).toBeDefined()
     expect('sheetNumber' in (plan as object)).toBe(false)
-    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住弃用窗口（2027-01-01 之后删除）。
     expect(resolveSubmission({ target_office: 'cnipa', sheet_number: false }, '')).toBeDefined()
-    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住弃用窗口（2027-01-01 之后删除）。
     expect(resolveSubmission({ sheet_number: false }, '')).toBeUndefined()
   })
 })
@@ -651,7 +651,7 @@ describe('figure-submission：落版参数解析', () => {
       .toMatchObject({ captionFontMm: 5, captionGapMm: 2, fitToPage: false })
     expect(() => resolveSubmission({ target_office: 'cnipa', caption_font_mm: 0 }, '')).toThrow('caption_font_mm')
     expect(() => resolveSubmission({ target_office: 'cnipa', caption_gap_mm: Number.NaN }, '')).toThrow('caption_gap_mm')
-    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住一版兼容窗口。
+    // oxlint-disable-next-line typescript/no-deprecated -- 本用例钉住弃用窗口（2027-01-01 之后删除）。
     expect(resolveSubmission({ target_office: 'cnipa', sheet_font_mm: -1 }, '')).toBeDefined()
   })
 })

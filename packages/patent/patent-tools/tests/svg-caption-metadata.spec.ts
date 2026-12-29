@@ -58,3 +58,50 @@ describe('svg-caption-metadata', () => {
     )).toBe(`${ROOT}<path d="M1 1"/></svg>`)
   })
 })
+
+describe('svg-caption-metadata · 注释与词法', () => {
+  it('注释里的 metadata 不算图号证据，注释原文保持不变', () => {
+    const svg = `${ROOT}<!-- <metadata data-dsh-caption="图9"/> --><rect width="10" height="10"/></svg>`
+    expect(findCaptionMetadata(svg)).toBeUndefined()
+    expect(captionMetadataValues(svg)).toEqual([])
+    expect(stripCaptionMetadata(svg)).toBe(svg)
+  })
+
+  it('注释与真实证据并存时只认真实元素', () => {
+    const svg = `${ROOT}<!-- <metadata data-dsh-caption="图9"/> --><metadata data-dsh-caption="图1"/></svg>`
+    expect(findCaptionMetadata(svg)).toBe('<metadata data-dsh-caption="图1"/>')
+    expect(captionMetadataValues(svg)).toEqual(['图1'])
+    expect(stripCaptionMetadata(svg)).toBe(`${ROOT}<!-- <metadata data-dsh-caption="图9"/> --></svg>`)
+  })
+
+  it('普通元素上的同名属性不算图号证据', () => {
+    const svg = `${ROOT}<g data-dsh-caption="图9"/></svg>`
+    expect(findCaptionMetadata(svg)).toBeUndefined()
+    expect(captionMetadataValues(svg)).toEqual([])
+    expect(stripCaptionMetadata(svg)).toBe(svg)
+  })
+
+  it('属性值里的 > 与注释样文本不打断标签', () => {
+    const svg = `${ROOT}<metadata data-note="a>b" data-title="<!-- <metadata/>" data-dsh-caption="图1"/></svg>`
+    expect(findCaptionMetadata(svg)).toBe('<metadata data-note="a>b" data-title="<!-- <metadata/>" data-dsh-caption="图1"/>')
+    expect(captionMetadataValues(svg)).toEqual(['图1'])
+  })
+
+  it('成对证据元素的内容按深度配对，注释里的闭标签不算结束', () => {
+    const svg = `${ROOT}<metadata data-dsh-caption="图1"><title>说明<!-- </metadata> --></title></metadata></svg>`
+    expect(captionMetadataValues(svg)).toEqual(['图1'])
+    expect(stripCaptionMetadata(svg)).toBe(`${ROOT}</svg>`)
+  })
+
+  it('未闭合的证据元素不算证据', () => {
+    const svg = `${ROOT}<metadata data-dsh-caption="图9"></svg>`
+    expect(findCaptionMetadata(svg)).toBeUndefined()
+    expect(captionMetadataValues(svg)).toEqual([])
+    expect(stripCaptionMetadata(svg)).toBe(svg)
+  })
+
+  it('嵌套的证据元素随外层一并删除', () => {
+    const svg = `${ROOT}<metadata data-dsh-caption="图1"><metadata data-dsh-caption="图2"/></metadata><rect/></svg>`
+    expect(stripCaptionMetadata(svg)).toBe(`${ROOT}<rect/></svg>`)
+  })
+})

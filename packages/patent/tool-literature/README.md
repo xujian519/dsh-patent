@@ -76,7 +76,7 @@ Prefix-stable while the three definitions and their visibility are unchanged; pl
 
 #### What the model sees
 
-A successful `paper_search` renders one Markdown block per hit — a `## <title>` heading followed by `**id**`, an optional `**url**`, an optional `**pdf**` link when the source reports one, an optional ` · score`, and the summary. A zero-hit query renders `No results for "<query>" in <db>.`; a source failure renders its actionable guidance text.
+A successful `paper_search` renders one Markdown block per hit — a `## <title>` heading followed by `**id**`, an optional `**url**`, an optional `**pdf**` link when the source reports one, an optional ` · score`, and the summary. A zero-hit query renders `No results for "<query>" in <db>.`; a source failure renders its actionable guidance text. Connector text is cleaned lexically: only syntactically valid tags, comments, processing instructions and declarations are stripped, so comparison expressions such as `压力<5MPa且温度>20℃` keep their thresholds, and elements inside XML comments never become a title, summary or PDF link.
 
 #### Token effect
 

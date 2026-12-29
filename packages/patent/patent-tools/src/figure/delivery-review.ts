@@ -18,6 +18,10 @@
  * drawn around the whole sheet, landscape orientation, and non-essential words
  * already measured by {@link figureWordingWarnings}.
  *
+ * `<image>` 按词法与引用判定：注释、CDATA、脚本文本与 `metadata`/`title`/`desc` 里的不算图面内容；
+ * `defs`/`symbol` 里的位图只在被渲染语境中的 `<use>`（直接或间接）实例化时才算绘制；引用无法解析时
+ * 报未评估的位图容器，不给照片阻断。
+ *
  * 照片在实用新型下阻断（附图应表示形状、构造），发明下只提示；级别由
  * `drawingRuleSet` 的 `figure-photo` 结论给出。横向提示的法定依据按目标法域
  * 给出，非中国法域降为提示。
@@ -28,7 +32,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/delivery-review
  */
 
-import type { FigureContentIdentity, PatentType } from '@deepseek-ai/dsh-patent-core'
+import { parseMarkupElements } from '@deepseek-ai/dsh-patent-core'
+import type { FigureContentIdentity, MarkupElement, PatentType } from '@deepseek-ai/dsh-patent-core'
 import { isNumeralToken } from './numeral-token.ts'
 import type { TargetOffice } from './office-profile.ts'
 import { RENDER_CURVE_TOLERANCE_MM, polyBounds } from './render-check-findings.ts'
@@ -75,6 +80,153 @@ const FULL_SHEET_RATIO = 0.9
 /** Landscape tolerance: a square or nearly square drawing is not landscape. */
 const LANDSCAPE_RATIO = 1.05
 
+/** 不渲染的文本容器：其中的 `<image>` 只是说明、样式或脚本文本。 */
+const TEXT_ONLY_CONTAINERS: ReadonlySet<string> = new Set(['metadata', 'title', 'desc', 'style', 'script'])
+
+/** 只能经 `<use>` 实例化的定义容器。 */
+const USE_DEFINITION_CONTAINERS: ReadonlySet<string> = new Set(['defs', 'symbol'])
+
+/** 引用方式不在本检查解析范围内的容器：其中的位图是否绘制无法判定。 */
+const UNRESOLVED_CONTAINERS: ReadonlySet<string> = new Set([
+  'pattern', 'mask', 'marker', 'clippath', 'filter', 'switch', 'foreignobject',
+])
+
+/** 元素所处的渲染语境。 */
+type RenderContext = 'text' | 'definition' | 'unresolved' | 'rendered'
+
+/** 元素的语境，以及引用后会把该元素带进渲染树的 id。 */
+type Placement = { readonly context: RenderContext; readonly ids: ReadonlySet<string> }
+
+/**
+ * 登记元素自身声明的 id。
+ * @param element - 待读的元素。
+ * @param ids - 收集到的 id。
+ */
+function readId(element: MarkupElement, ids: Set<string>): void {
+  const value = element.attributes['id']
+  if (value !== undefined) ids.add(value)
+}
+
+/**
+ * 判定元素所处的渲染语境，并收集引用后会把该元素带进渲染树的 id。
+ *
+ * 定义容器之外的祖先不计入：`defs` 的内容即使随外层被引用也不渲染；`symbol` 自身可被 `<use>`
+ * 引用，它的 id 计入。
+ * @param element - 待判定的元素。
+ * @returns 语境与 id 集合。
+ */
+function placementOf(element: MarkupElement): Placement {
+  let context: RenderContext = 'rendered'
+  let boundaryReached = false
+  const ids = new Set<string>()
+  for (let current: MarkupElement | undefined = element; current !== undefined; current = current.parent) {
+    const name = current.name.toLowerCase()
+    if (TEXT_ONLY_CONTAINERS.has(name)) return { context: 'text', ids }
+    if (boundaryReached) continue
+    if (UNRESOLVED_CONTAINERS.has(name) || USE_DEFINITION_CONTAINERS.has(name)) {
+      boundaryReached = true
+      context = UNRESOLVED_CONTAINERS.has(name) ? 'unresolved' : 'definition'
+      if (name === 'symbol') readId(current, ids)
+      continue
+    }
+    readId(current, ids)
+  }
+  return { context, ids }
+}
+
+/**
+ * 判断一组 id 里是否有已被实例化的。
+ * @param ids - 元素的 id 集合。
+ * @param instantiated - 已实例化的 id。
+ * @returns 有交集时为 true。
+ */
+function hasInstantiated(ids: ReadonlySet<string>, instantiated: ReadonlySet<string>): boolean {
+  for (const id of ids) {
+    if (instantiated.has(id)) return true
+  }
+  return false
+}
+
+/**
+ * 读 `<use>` 指向的本文档 id。
+ * @param use - 一个 `<use>` 元素。
+ * @returns 去掉 `#` 的 id；没有 href 或指向外部文档时 undefined。
+ */
+function useTarget(use: MarkupElement): string | undefined {
+  const href = use.attributes['href'] ?? use.attributes['xlink:href']
+  if (href === undefined || !href.startsWith('#')) return undefined
+  return href.slice(1)
+}
+
+/**
+ * 判断一个 `<use>` 的引用是否本文档解析不了。
+ * @param use - 一个 `<use>` 元素。
+ * @returns 位于未解析容器内或指向外部文档时为 true。
+ */
+function isUnresolvedReference(use: MarkupElement): boolean {
+  if (placementOf(use).context === 'unresolved') return true
+  const href = use.attributes['href'] ?? use.attributes['xlink:href']
+  return href !== undefined && !href.startsWith('#')
+}
+
+/**
+ * 求渲染语境里的 `<use>` 直接或间接实例化的 id 集合。
+ *
+ * 定义容器里的 `<use>` 要等它所在的定义被实例化后才生效：先登记「定义 id → 目标」，再从渲染语境的
+ * 目标出发传播；集合在遍历中增长，被激活的目标又会激活更深一层的定义。
+ * @param uses - 文档里的全部 `<use>` 元素。
+ * @returns 被实例化的 id。
+ */
+function instantiatedIds(uses: readonly MarkupElement[]): ReadonlySet<string> {
+  const instantiated = new Set<string>()
+  const waiting = new Map<string, string[]>()
+  for (const use of uses) {
+    const { context, ids } = placementOf(use)
+    const target = useTarget(use)
+    if (context === 'rendered') {
+      if (target !== undefined) instantiated.add(target)
+      continue
+    }
+    if (context !== 'definition' || target === undefined) continue
+    for (const id of ids) {
+      const targets = waiting.get(id)
+      if (targets === undefined) waiting.set(id, [target])
+      else targets.push(target)
+    }
+  }
+  for (const id of instantiated) {
+    for (const target of waiting.get(id) ?? []) instantiated.add(target)
+  }
+  return instantiated
+}
+
+/** 图面里 `<image>` 的渲染判定。 */
+type ImageVerdict = 'rendered' | 'unresolved' | 'not-rendered'
+
+/**
+ * 判定图面里是否有会绘制的 `<image>`。
+ * @param svg - 完整 SVG 文本。
+ * @returns `rendered` 确有会绘制的位图容器；`unresolved` 引用无法解析；`not-rendered` 没有会绘制的位图容器。
+ */
+function imageVerdict(svg: string): ImageVerdict {
+  const elements = parseMarkupElements(svg)
+  const images = elements.filter(element => element.name.toLowerCase() === 'image')
+  if (images.length === 0) return 'not-rendered'
+  const uses = elements.filter(element => element.name.toLowerCase() === 'use')
+  const unresolvedReference = uses.some(isUnresolvedReference)
+  const instantiated = instantiatedIds(uses)
+  let verdict: ImageVerdict = 'not-rendered'
+  for (const image of images) {
+    const placement = placementOf(image)
+    if (placement.context === 'text') continue
+    if (placement.context === 'unresolved') return 'unresolved'
+    if (placement.context === 'rendered') return 'rendered'
+    if (hasInstantiated(placement.ids, instantiated)) return 'rendered'
+    if (unresolvedReference) verdict = 'unresolved'
+  }
+  return verdict
+}
+
 /**
  * Review a finished SVG drawing at the delivery gate.
  * @param svg - complete SVG text (already validated by the caller's render check).
@@ -86,7 +238,8 @@ export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions 
   // 曲线必须展平后量测：弦近似会低估弧的最低点，让压在弧内的图号被错误豁免。
   const scan = scanSvg(svg, { curveToleranceMm: RENDER_CURVE_TOLERANCE_MM })
 
-  if (/<image\b/i.test(svg)) {
+  const images = imageVerdict(svg)
+  if (images === 'rendered') {
     const declared = options.figureContent?.source
     if (declared === 'photo') {
       const blocking = figureRuleVerdict(options.patentType ?? 'invention', 'figure-photo') === 'blocking'
@@ -116,6 +269,12 @@ export function checkFigureDelivery(svg: string, options: DeliveryReviewOptions 
         message: '图面嵌有位图容器（<image>）：容器不等同照片，需补充线稿或照片内容证据（figure_content）并经人工确认；实用新型的附图应当表示形状、构造（《专利审查指南》第一部分第二章 7.3）',
       })
     }
+  } else if (images === 'unresolved') {
+    findings.push({
+      check: 'figure-raster-container',
+      notAssessed: true,
+      message: '图面定义里含位图容器（<image>），其引用无法解析，无法判定是否绘制：需人工确认图面是否实际含位图；实用新型的附图应当表示形状、构造（《专利审查指南》第一部分第二章 7.3）',
+    })
   }
 
   const { widthMm, heightMm } = scan

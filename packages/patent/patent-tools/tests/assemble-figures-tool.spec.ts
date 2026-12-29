@@ -566,6 +566,32 @@ describe('assemble_patent_figures', () => {
     }
   })
 
+  it('注释里的图号 metadata 不算源图自带图号，按期望图号补标', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
+    const ctx = await ctxWith(cwd)
+    try {
+      const commented = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="150mm" viewBox="0 0 100 150">
+  <!-- <metadata data-dsh-caption="图9"/> -->
+  <text x="10" y="20" font-size="3.5">1</text>
+</svg>`
+      writeFileSync(join(cwd, 'fig1.svg'), commented)
+      const result = await executeToolFixture(ctx, {
+        signal,
+        callId: ToolCallId('af-commented-caption'),
+        name: 'assemble_patent_figures',
+        arguments: { figures: figures(['fig1.svg']), output_dir: 'out' },
+      })
+      expect(result.isError).toBe(false)
+      const value = (result as { value: AssemblePatentFiguresOutput }).value
+      expect(value.pages[0]?.captions).toEqual(['图1'])
+      expect(value.pages[0]?.visibleFigureNumbers).toEqual([1])
+      const sheet = readFileSync(join(cwd, 'out', 'figure-sheet-1.svg'), 'utf8')
+      expect(sheet).toContain('>图1</text>')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('文字转路径的自带图号不重复标注或残留到摘要附图', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'dsh-assemble-'))
     const ctx = await ctxWith(cwd)

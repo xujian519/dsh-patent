@@ -19,6 +19,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AttachmentId, ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock, ModelModality } from '@deepseek-ai/dsh-llm'
 import { errorMessage } from '@deepseek-ai/dsh-value'
+import { scanMarkup } from '@deepseek-ai/dsh-patent-core'
 import { resolveConfinedPath } from '@deepseek-ai/dsh-patent-core-host'
 import { PatentToolError } from '../error.ts'
 import { checkImageCapability } from '../figure/image-capability.ts'
@@ -115,7 +116,23 @@ export function resolvePreviewWidth(value: number | undefined): number {
 }
 
 /**
+ * 取真实根元素的开始标签。
+ * @param svg - SVG 文本。
+ * @returns 第一个元素的开始标签原文；第一个元素不是 `svg` 或文本里没有元素时为空串。
+ */
+function rootOpenTag(svg: string): string {
+  for (const token of scanMarkup(svg)) {
+    if (token.kind !== 'start' && token.kind !== 'empty') continue
+    return token.name.toLowerCase() === 'svg' ? svg.slice(token.start, token.end) : ''
+  }
+  return ''
+}
+
+/**
  * Convert the SVG root's physical width to the raster resolution for a requested pixel width.
+ *
+ * The root open tag is located lexically: comments, declarations and processing instructions before it
+ * are skipped, and a `>` inside a quoted attribute value does not end the tag.
  * @param svg - source SVG text.
  * @param widthPx - requested preview pixel width.
  * @returns dpi = widthPx * 25.4 / widthMm.
@@ -123,7 +140,7 @@ export function resolvePreviewWidth(value: number | undefined): number {
  *   unparsable, non-positive, or the derived raster exceeds the preview height or pixel cap.
  */
 export function resolvePreviewDpi(svg: string, widthPx: number): number {
-  const openTag = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? ''
+  const openTag = rootOpenTag(svg)
   const viewport = resolveSvgViewport(openTag)
   const widthMm = viewport.widthMm
   const heightMm = viewport.heightMm

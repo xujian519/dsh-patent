@@ -103,3 +103,23 @@ describe('text helpers', () => {
     expect(clampLimit(Number.NEGATIVE_INFINITY)).toBe(10)
   })
 })
+
+describe('stripTags · 标记词法', () => {
+  it('比较表达式里的不等号与阈值原样保留', () => {
+    expect(stripTags('当压力<5MPa且温度>20℃时性能提升')).toBe('当压力<5MPa且温度>20℃时性能提升')
+    expect(stripTags('当 a < b > c 时成立')).toBe('当 a < b > c 时成立')
+    expect(stripTags('区间<=10mm')).toBe('区间<=10mm')
+  })
+
+  it('真实标签、属性引号内的 > 与注释仍被剥离', () => {
+    expect(stripTags('<jats:p title="a>b">标签内容</jats:p> 保留')).toBe('标签内容 保留')
+    expect(stripTags('甲<!-- 乙 -->丙')).toBe('甲 丙')
+    expect(stripTags('甲<![CDATA[乙<5MPa]]>丙')).toBe('甲 乙<5MPa 丙')
+  })
+
+  it('未闭合与非法标签按文本保留', () => {
+    expect(stripTags('甲<b')).toBe('甲<b')
+    expect(stripTags('甲<5MPa')).toBe('甲<5MPa')
+    expect(stripTags('a<>b')).toBe('a<>b')
+  })
+})

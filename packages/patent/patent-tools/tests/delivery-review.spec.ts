@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { checkFigureDelivery } from '../src/figure/delivery-review.ts'
+import type { DeliveryReviewOptions } from '../src/figure/delivery-review.ts'
 
 /** 包一张最小 SVG；画布尺寸按用例给出。 */
 function svg(body: string, width = '100mm', height = '100mm', viewBox = '0 0 100 100'): string {
@@ -155,5 +156,77 @@ describe('checkFigureDelivery：申请类型与目标法域口径', () => {
     const pct = checkFigureDelivery(landscape, { office: 'pct' }).find(finding => finding.check === 'figure-orientation')
     expect(pct?.advisory).toBe(true)
     expect(pct?.message).not.toContain('图顶朝左')
+  })
+})
+
+describe('checkFigureDelivery · 位图容器的语法语境', () => {
+  const photo: DeliveryReviewOptions = {
+    patentType: 'utility_model',
+    figureContent: { content: 'structure', source: 'photo', purpose: '整体结构图' },
+  }
+  const rect = '<rect x="10" y="10" width="20" height="20" fill="none" stroke="#000"/>'
+
+  /** 只取位图与照片相关的发现。 */
+  function imageFindings(body: string, options: DeliveryReviewOptions = photo) {
+    return checkFigureDelivery(svg(body), options)
+      .filter(finding => finding.check === 'figure-photo' || finding.check === 'figure-raster-container')
+  }
+
+  it('注释、CDATA 与脚本文本里的 <image> 不触发照片或位图发现', () => {
+    const bodies = [
+      `<!-- <image href="photo.png"/> -->${rect}`,
+      `<![CDATA[<image href="photo.png"/>]]>${rect}`,
+      `<style>a { content: '<image href="photo.png"/>' }</style>${rect}`,
+      `<script>var s = '<image href="photo.png"/>'</script>${rect}`,
+      `<metadata><image href="photo.png"/></metadata>${rect}`,
+      `<title><image href="photo.png"/></title>${rect}`,
+      `<desc><image href="photo.png"/></desc>${rect}`,
+    ]
+    for (const body of bodies) expect(imageFindings(body)).toEqual([])
+  })
+
+  it('defs 里未被 use 引用的 <image> 不触发发现', () => {
+    const bodies = [
+      `<defs><image id="img" href="photo.png"/></defs>${rect}`,
+      `<defs><image href="photo.png"/></defs>${rect}`,
+      `<defs><symbol><image href="photo.png"/></symbol></defs>${rect}`,
+      `<defs><g id="g1"><image id="img" href="photo.png"/></g></defs>${rect}`,
+      `<defs><g id="g2"><use href="#img"/></g><image id="img" href="photo.png"/></defs>${rect}`,
+      `<defs><use href="#img"/><image id="img" href="photo.png"/></defs>${rect}`,
+      `<metadata><use href="#img"/></metadata><defs><image id="img" href="photo.png"/></defs>${rect}`,
+      `<defs><image id="img" href="photo.png"/></defs><use/>${rect}`,
+      `<defs><use/><image id="img" href="photo.png"/></defs>${rect}`,
+      `<defs><g id="g1"><use href="#g2"/><use href="#g3"/></g><g id="g2"/><g id="g3"><image href="photo.png"/></g></defs>${rect}`,
+    ]
+    for (const body of bodies) expect(imageFindings(body)).toEqual([])
+  })
+
+  it('defs 与 symbol 里被 use 引用的 <image> 仍按渲染处理', () => {
+    const bodies = [
+      `<defs><g id="g1"><image href="photo.png"/></g></defs><use href="#g1"/>${rect}`,
+      `<defs><g id="g1"><image href="photo.png"/></g></defs><use href="#g1"/><use href="#g1"/>${rect}`,
+      `<defs><symbol id="s1"><image href="photo.png"/></symbol><g id="g1"><use href="#s1"/></g></defs><use href="#g1"/>${rect}`,
+      `<defs><g id="g1"><IMAGE href="photo.png"/></g></defs><use xlink:href="#g1"/>${rect}`,
+    ]
+    for (const body of bodies) {
+      const findings = imageFindings(body)
+      expect(findings.map(finding => finding.check)).toEqual(['figure-photo'])
+      expect(findings[0]?.advisory).toBeUndefined()
+    }
+  })
+
+  it('引用无法解析时报未评估的位图容器，不给照片阻断', () => {
+    const bodies = [
+      `<pattern id="p1"><image href="photo.png"/></pattern>${rect}`,
+      `<switch><image href="photo.png"/></switch>${rect}`,
+      `<foreignObject><image href="photo.png"/></foreignObject>${rect}`,
+      `<defs><image id="img" href="photo.png"/></defs><use href="other.svg#x"/>${rect}`,
+      `<defs><image id="img" href="photo.png"/></defs><switch><use href="#img"/></switch>${rect}`,
+    ]
+    for (const body of bodies) {
+      const findings = imageFindings(body)
+      expect(findings.map(finding => finding.check)).toEqual(['figure-raster-container'])
+      expect(findings[0]?.notAssessed).toBe(true)
+    }
   })
 })

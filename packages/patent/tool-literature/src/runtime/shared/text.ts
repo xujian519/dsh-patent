@@ -7,6 +7,8 @@
  * @module @deepseek-ai/dsh-tool-literature/runtime/shared/text
  */
 
+import { textWithoutMarkup } from '@deepseek-ai/dsh-patent-core'
+
 const ENTITIES: Record<string, string> = {
   '&amp;': '&',
   '&lt;': '<',
@@ -37,13 +39,16 @@ function safeCodePoint(code: number): string {
 }
 
 /**
- * Strip XML/HTML tags (e.g. JATS `<jats:p>` abstracts) and collapse whitespace.
+ * Strip XML/HTML markup (e.g. JATS `<jats:p>` abstracts) and collapse whitespace.
+ *
+ * Only syntactically valid tags, comments, processing instructions and declarations are removed, each
+ * replaced by a space; comparison expressions such as `压力<5MPa且温度>20℃` keep their angle brackets.
  * @param input - the tagged text (optional).
  * @returns the tag-stripped text, or undefined when empty or absent.
  */
 export function stripTags(input?: string): string | undefined {
   if (!input) return undefined
-  const text = decodeEntities(input.replace(/<[^>]+>/g, ' '))
+  const text = decodeEntities(textWithoutMarkup(input, ' '))
     .replace(/\s+/g, ' ')
     .trim()
   return text.length ? text : undefined

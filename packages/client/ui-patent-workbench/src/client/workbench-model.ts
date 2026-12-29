@@ -33,6 +33,7 @@ import type {
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
 } from '@deepseek-ai/dsh-patent-workbench/types'
+import { componentRegion } from '@deepseek-ai/dsh-patent-workbench/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PatentWorkbenchKey } from './locales.ts'
 
@@ -736,40 +737,6 @@ export function applicationLabelKey(applicationType: CaseSummary['applicationTyp
 export function componentHighlightBox(snapshot: FigureCaseSnapshot, componentId: string): HighlightBox | undefined {
   const geometry = snapshot.pdir.geometry
   if (geometry === undefined) return undefined
-  const points: { readonly xMm: number; readonly yMm: number }[] = []
-  const owned = geometry.elements.filter(element =>
-    element.owner.kind === 'component' && String(element.owner.id) === componentId)
-  const visible = owned.filter(element => element.role !== 'leader' && element.role !== 'numeral')
-  for (const element of visible.length > 0 ? visible : owned) points.push(...shapePoints(element.shape))
-  for (const anchor of geometry.anchors) {
-    if (String(anchor.componentId) === componentId) points.push(anchor.point)
-  }
-  if (points.length === 0) return undefined
-  const bounds = points.reduce((current, point) => ({
-    minX: Math.min(current.minX, point.xMm),
-    minY: Math.min(current.minY, point.yMm),
-    maxX: Math.max(current.maxX, point.xMm),
-    maxY: Math.max(current.maxY, point.yMm),
-  }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity })
-  if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.minY)
-    || !Number.isFinite(bounds.maxX) || !Number.isFinite(bounds.maxY)) return undefined
-  const pad = 1.5
-  return highlightBox({
-    xMm: Math.max(0, bounds.minX - pad),
-    yMm: Math.max(0, bounds.minY - pad),
-    widthMm: Math.max(0.5, Math.min(geometry.widthMm, bounds.maxX + pad) - Math.max(0, bounds.minX - pad)),
-    heightMm: Math.max(0.5, Math.min(geometry.heightMm, bounds.maxY + pad) - Math.max(0, bounds.minY - pad)),
-  }, geometry)
-}
-
-/** Extract points for a geometry shape for bounding boxes. */
-function shapePoints(shape: WorkbenchGeometry['elements'][number]['shape']): { readonly xMm: number; readonly yMm: number }[] {
-  if (shape.kind === 'line') return [shape.from, shape.to]
-  if (shape.kind === 'polyline') return [...shape.points]
-  if (shape.kind === 'text') return [shape.origin]
-  if (shape.kind === 'circle') {
-    const { xMm, yMm } = shape.center
-    return [{ xMm: xMm - shape.radiusMm, yMm: yMm - shape.radiusMm }, { xMm: xMm + shape.radiusMm, yMm: yMm + shape.radiusMm }]
-  }
-  return []
+  const region = componentRegion(geometry, componentId)
+  return region === undefined ? undefined : highlightBox(region, geometry)
 }

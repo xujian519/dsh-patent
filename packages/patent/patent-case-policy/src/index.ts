@@ -12,7 +12,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
-import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
+import { APPLICATION_CASE_CAPABILITIES, KeyedSerialQueue } from '@deepseek-ai/dsh-patent-core'
 import type {
   MatterId,
   OperationId,
@@ -21,7 +21,12 @@ import type {
   RestrictionEvaluation,
   RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
-import { evaluateRestrictions, PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
+import {
+  evaluateRestrictions,
+  isLegacyWorkspaceMode,
+  isManagedLocalWorkspaceMode,
+  PatentCaseProtocolError,
+} from '@deepseek-ai/dsh-patent-case/protocol'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { TOOL_ABORTED, type PostToolDecision, type PreToolDecision, type ToolExecution, type ToolExecutionResult, type ToolGuardDenial } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -132,7 +137,7 @@ export class PatentCasePolicyService extends Service {
   private readonly ports: PolicyPorts
   private readonly pending = new WeakMap<object, PendingTool>()
   private readonly declarations = new Map<string, ManagedToolDeclaration>()
-  private readonly sessionLocks = new Map<string, Promise<void>>()
+  private readonly sessionQueue = new KeyedSerialQueue()
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'patentCasePolicy')
@@ -636,7 +641,7 @@ export class PatentCasePolicyService extends Service {
     }
     const matters = await patentCase.listAuthorizedCases(workspace)
     if (matters.length === 0) {
-      if (extracted.mode === 'write' && await patentCase.readWorkspaceMode(workspace) !== 'legacy') {
+      if (extracted.mode === 'write' && isManagedLocalWorkspaceMode(await patentCase.readWorkspaceMode(workspace))) {
         return deny('CASE_NOT_ADOPTED', '该工作目录已进入受管模式；请先接管案件，再通过受管入口修改文件')
       }
       return undefined
@@ -690,7 +695,7 @@ export class PatentCasePolicyService extends Service {
     }
     let managedMode = false
     for (const workspace of sessionWorkspaces) {
-      if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') {
+      if (isManagedLocalWorkspaceMode(await patentCase.readWorkspaceMode(workspace))) {
         managedMode = true
         break
       }
@@ -717,7 +722,7 @@ export class PatentCasePolicyService extends Service {
     const patentCase = this.ctx.get('patentCase')
     if (patentCase === undefined) return undefined
     for (const workspace of await this.sessionWorkspaces(exec.agent.session)) {
-      if (await patentCase.readWorkspaceMode(workspace) === 'legacy') return workspace
+      if (isLegacyWorkspaceMode(await patentCase.readWorkspaceMode(workspace))) return workspace
     }
     return undefined
   }
@@ -798,7 +803,7 @@ export class PatentCasePolicyService extends Service {
         throw new PatentCaseProtocolError('SERVICE_UNAVAILABLE', '未挂载 patentCase 服务，无法核验工作目录模式')
       }
       for (const workspace of sessionWorkspaces) {
-        if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') {
+        if (isManagedLocalWorkspaceMode(await patentCase.readWorkspaceMode(workspace))) {
           throw new PatentCaseProtocolError('CASE_NOT_ADOPTED', '受管工作目录中的工具调用不能回退到旧案卷')
         }
       }
@@ -868,7 +873,7 @@ export class PatentCasePolicyService extends Service {
       if (!this.ports.fs.contains(root, cwdTarget)) continue
       const patentCase = this.ctx.get('patentCase')
       if (patentCase === undefined) return true
-      if (await patentCase.readWorkspaceMode(workspace) !== 'legacy') return true
+      if (isManagedLocalWorkspaceMode(await patentCase.readWorkspaceMode(workspace))) return true
       if ((await patentCase.listAuthorizedCases(workspace)).length > 0) return true
     }
     return false
@@ -915,17 +920,8 @@ export class PatentCasePolicyService extends Service {
     return Object.freeze({ schemaVersion: 1, workspaceRoot, matterId })
   }
 
-  private async withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.sessionLocks.get(sessionId) ?? Promise.resolve()
-    const running = previous.then(task)
-    const settled = running.then(() => undefined, () => undefined)
-    this.sessionLocks.set(sessionId, settled)
-    try {
-      return await running
-    } finally {
-      /* v8 ignore next -- a newer queued operation replaces the settled marker before an earlier waiter cleans up. */
-      if (this.sessionLocks.get(sessionId) === settled) this.sessionLocks.delete(sessionId)
-    }
+  private withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+    return this.sessionQueue.run(sessionId, task)
   }
 }
 

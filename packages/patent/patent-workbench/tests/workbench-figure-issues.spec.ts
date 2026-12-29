@@ -334,6 +334,30 @@ describe('buildFigureIssues synthetic branches', () => {
     expect(issuesFor({ geometry: pathGeometry }, [componentIssue('path shapes', componentId)])[0]?.location.region).toBeUndefined()
   })
 
+  it('locates component regions when the figure has no view to filter by', () => {
+    const geometry = baseInput.geometry as PdirGeometry
+    const componentId = 'section_part_fig-1_0' as ComponentId
+    const target = geometry.elements.find(element =>
+      element.owner.kind === 'component' && element.owner.id === componentId)
+    if (target === undefined) throw new Error('missing component geometry')
+    const { viewId: _omitted, ...viewlessElement } = target
+    const { document, figures, figure } = cloneSemantic()
+    const viewlessFigure: PdirFigure = {
+      ...figure,
+      views: [],
+      issues: [{ code: 'not-assessed', message: 'viewless component', severity: 'advisory', componentId }],
+    }
+    const built = buildFigureIssues({
+      ...baseInput,
+      geometry: { ...geometry, elements: [viewlessElement], anchors: [] },
+      semantic: { document, figures: figures.map(candidate => candidate.id === FIGURE ? viewlessFigure : candidate) },
+      checks: emptyChecks(),
+    })
+    expect(built[0]?.location.componentId).toBe(componentId)
+    expect(built[0]?.location.viewId).toBeUndefined()
+    expect(built[0]?.location.region).toBeDefined()
+  })
+
   it('resolves specification paragraphs from annotation and view evidence and handles missing views', () => {
     const { document, figure } = cloneSemantic()
     const nonSpecification = {

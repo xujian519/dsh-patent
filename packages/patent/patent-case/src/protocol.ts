@@ -18,8 +18,24 @@ export { evaluateRestrictions } from './restrictions.ts'
 export type * from './types.ts'
 export { validateRecord } from './validate.ts'
 export { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
+export {
+  isLegacyWorkspaceMode,
+  isManagedLocalWorkspaceMode,
+  LEGACY_WORKSPACE_MODE,
+  MANAGED_LOCAL_WORKSPACE_MODE,
+} from './workspace-mode-vocabulary.ts'
+export type { CaseWorkspaceMode } from './workspace-mode-vocabulary.ts'
+export { CaseProjectionIndex, indexCaseProjection } from './case-query.ts'
 export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
-export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
+export type {
+  CaseObjectContent,
+  CaseRecordOfKind,
+  CaseRevisionContent,
+  CaseRevisionRecord,
+  CaseRevisionSummary,
+  ProjectionRecordOfKind,
+  ValidRecordOfKind,
+} from './case-query.ts'
 export type { CaseCandidateDraft, CaseCandidateResult, CaseHostWriter } from './host-writer.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 export type {

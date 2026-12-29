@@ -3,7 +3,8 @@
  *
  * The versioned case, figure, patch, and approval payloads come from patent-core's
  * frozen workbench DTO; this module adds media, version, specification, and
- * revision-approval payloads that the browser renders without filesystem paths.
+ * revision-approval payloads that the browser renders without filesystem paths,
+ * and re-exports the pure highlight-region helpers from `./figure-geometry.ts`.
  * @module @deepseek-ai/dsh-patent-workbench/types
  */
 
@@ -433,6 +434,8 @@ export type RevisionApprovalRequest = {
 export type ProjectRevisionApprovalRequest = Omit<RevisionApprovalRequest, 'caseId'> & {
   readonly project: ProjectRef
 }
+
+export { boundsRegion, componentRegion, shapePoints } from './figure-geometry.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {

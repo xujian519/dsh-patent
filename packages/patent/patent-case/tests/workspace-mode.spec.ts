@@ -8,6 +8,12 @@ import PatentCase from '../src/index.ts'
 import { createCaseHostWriter } from '../src/host.ts'
 import { WorkspaceModeWriteLock } from '../src/case-lock.ts'
 import { resolveWorkspaceRoot, workspaceIdentityKey } from '../src/workspace-identity.ts'
+import {
+  isLegacyWorkspaceMode,
+  isManagedLocalWorkspaceMode,
+  LEGACY_WORKSPACE_MODE,
+  MANAGED_LOCAL_WORKSPACE_MODE,
+} from '../src/workspace-mode.ts'
 
 const roots: string[] = []
 const contexts: Context[] = []
@@ -252,5 +258,16 @@ describe('workspace case mode', () => {
       return 'late'
     })).rejects.toMatchObject({ code: 'CASE_NOT_ADOPTED' })
     expect(ran).toBe(false)
+  })
+})
+
+describe('workspace mode vocabulary', () => {
+  it('classifies legacy and managed-local modes through the shared predicates', () => {
+    expect(LEGACY_WORKSPACE_MODE).toBe('legacy')
+    expect(MANAGED_LOCAL_WORKSPACE_MODE).toBe('managed-local')
+    expect(isLegacyWorkspaceMode('legacy')).toBe(true)
+    expect(isLegacyWorkspaceMode('managed-local')).toBe(false)
+    expect(isManagedLocalWorkspaceMode('legacy')).toBe(false)
+    expect(isManagedLocalWorkspaceMode('managed-local')).toBe(true)
   })
 })

@@ -22321,6 +22321,9 @@ importers:
       '@deepseek-ai/dsh-docx-kit':
         specifier: workspace:*
         version: link:../../document/docx-kit
+      '@deepseek-ai/dsh-patent-core':
+        specifier: workspace:*
+        version: link:../patent-core
       '@deepseek-ai/dsh-value':
         specifier: workspace:*
         version: link:../../util/value

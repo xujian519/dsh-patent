@@ -13,25 +13,36 @@ import { publishImmutableFile } from './immutable-file.ts'
 import { WorkspaceModeWriteLock } from './case-lock.ts'
 import { resolveWorkspaceRoot, workspaceIdentityKey } from './workspace-identity.ts'
 
-/** Storage mode selected for one authorized workspace on this device. */
-export type CaseWorkspaceMode = 'legacy' | 'managed-local'
+import {
+  LEGACY_WORKSPACE_MODE,
+  MANAGED_LOCAL_WORKSPACE_MODE,
+  type CaseWorkspaceMode,
+} from './workspace-mode-vocabulary.ts'
+
+export {
+  isLegacyWorkspaceMode,
+  isManagedLocalWorkspaceMode,
+  LEGACY_WORKSPACE_MODE,
+  MANAGED_LOCAL_WORKSPACE_MODE,
+} from './workspace-mode-vocabulary.ts'
+export type { CaseWorkspaceMode } from './workspace-mode-vocabulary.ts'
 
 /** Device-local confirmation that one workspace uses a managed storage mode. */
 export interface WorkspaceModeBinding {
   readonly workspaceRoot: string
-  readonly mode: 'managed-local'
+  readonly mode: typeof MANAGED_LOCAL_WORKSPACE_MODE
 }
 
 interface WorkspaceModeRecord {
   readonly schemaVersion: 1
   readonly workspaceRoot: string
-  readonly mode: 'managed-local'
+  readonly mode: typeof MANAGED_LOCAL_WORKSPACE_MODE
 }
 
 const modeRecordSchema: z.ZodType<WorkspaceModeRecord> = z.object({
   schemaVersion: z.literal(1),
   workspaceRoot: z.string().min(1),
-  mode: z.literal('managed-local'),
+  mode: z.literal(MANAGED_LOCAL_WORKSPACE_MODE),
 }).strict()
 
 function invalidModeState(message: string, cause: unknown): PatentCaseProtocolError {
@@ -74,7 +85,7 @@ export class LocalWorkspaceModeStore {
     const identity = workspaceIdentityKey(canonical)
     const record = await this.readRecord(this.modePathForIdentity(identity), identity)
       ?? await this.readLegacyRecord([legacyWorkspaceRoot, workspaceRoot, canonical], identity)
-    return record?.mode ?? 'legacy'
+    return record?.mode ?? LEGACY_WORKSPACE_MODE
   }
 
   /**
@@ -93,7 +104,7 @@ export class LocalWorkspaceModeStore {
     const record: WorkspaceModeRecord = {
       schemaVersion: 1,
       workspaceRoot: canonical,
-      mode: 'managed-local',
+      mode: MANAGED_LOCAL_WORKSPACE_MODE,
     }
     const path = this.modePathForIdentity(identity)
     const lock = await WorkspaceModeWriteLock.acquire(this.deviceRoot, canonical)
@@ -102,7 +113,7 @@ export class LocalWorkspaceModeStore {
         await this.readLegacyRecord([legacyWorkspaceRoot, workspaceRoot, canonical], identity)
       }
       const published = await publishImmutableFile(path, canonicalizeJson(record), this.stagingDir)
-      if (published) return Object.freeze({ workspaceRoot: canonical, mode: 'managed-local' })
+      if (published) return Object.freeze({ workspaceRoot: canonical, mode: MANAGED_LOCAL_WORKSPACE_MODE })
       let existingText: string
       try {
         existingText = await readFile(path, 'utf8')
@@ -113,7 +124,7 @@ export class LocalWorkspaceModeStore {
       if (workspaceIdentityKey(existing.workspaceRoot) !== identity) {
         throw new PatentCaseProtocolError('OPERATION_OUTCOME_UNKNOWN', '案件工作目录模式记录与所选目录不一致')
       }
-      return Object.freeze({ workspaceRoot: canonical, mode: 'managed-local' })
+      return Object.freeze({ workspaceRoot: canonical, mode: MANAGED_LOCAL_WORKSPACE_MODE })
     } finally {
       await lock.release()
     }
@@ -150,7 +161,7 @@ export class LocalWorkspaceModeStore {
       const record = await this.readRecord(join(this.modeDir, `${legacyKey}.json`), identity)
       if (record === undefined) continue
       const canonical = resolveWorkspaceRoot(record.workspaceRoot)
-      const migrated: WorkspaceModeRecord = { schemaVersion: 1, workspaceRoot: canonical, mode: 'managed-local' }
+      const migrated: WorkspaceModeRecord = { schemaVersion: 1, workspaceRoot: canonical, mode: MANAGED_LOCAL_WORKSPACE_MODE }
       const published = await publishImmutableFile(
         this.modePathForIdentity(identity),
         canonicalizeJson(migrated),

@@ -61,6 +61,7 @@ import {
   validatePatchRequest,
 } from './revision-writer.ts'
 import { buildShadowFigureArtifact, planFigureAnnotationPatch } from './revision-plan.ts'
+import type { WorkbenchRevisionCommands } from './case-source.ts'
 import type { RevisionApprovalRequest } from './types.ts'
 import {
   appliedResult,
@@ -109,7 +110,7 @@ export interface ManagedWorkbenchRevisionWriterOptions {
  * artifacts are staged through one CaseToolScope, and each accepted revision is
  * published as immutable resource revisions with new readable files.
  */
-export class ManagedWorkbenchRevisionWriter {
+export class ManagedWorkbenchRevisionWriter implements WorkbenchRevisionCommands {
   private readonly patentCase: PatentCase
   private readonly workspaceRoot: string
   private readonly reader: ManagedWorkbenchCaseReader

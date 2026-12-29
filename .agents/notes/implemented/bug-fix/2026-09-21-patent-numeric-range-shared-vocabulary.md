@@ -18,13 +18,14 @@ The severity follows from which consumer is wrong, not from the size of the dive
 
 ## Decision
 
-`packages/patent/patent-core/src/novelty/numeric-vocabulary.ts` owns the vocabulary, which both sides import from `@deepseek-ai/dsh-patent-core`.
+`packages/patent/patent-core/src/novelty/numeric-vocabulary.ts` owns the vocabulary, which both sides import from `@deepseek-ai/dsh-patent-core`; the closed known-unit alternation `NUMERIC_ANY_UNIT_ALTERNATION`, used only inside the package, is not re-exported from the root barrel.
 
 - **`NUMERIC_RANGE_SEPARATOR_CLASS`** — the connector character class `~～至到–—-`, written for embedding in a larger pattern, with the hyphen last so it cannot be read as a range.
-- **`NUMERIC_ANY_UNIT_ALTERNATION`** — the combined Chinese, Latin, and symbol unit alternation, longest spelling first so `5mg` cannot be read as `m` and `0.1-2MPa` cannot be read as `m`. It carries Chinese units such as `毫米` and the temperature spellings `°C`, `℃`, `°c`, and `°`.
+- **`NUMERIC_SIGNED_NUMBER_PATTERN` and `parseNumericValue`** — the signed-number pattern fragment and its parser; a sign counts only when the preceding character is not a digit, so the hyphen in `20-90` stays a connector.
+- **`NUMERIC_UNIT_TOKEN_ALTERNATION`** — the complete unit token alternation: Chinese units match the shared table, Latin and symbol units are read whole, compound spellings such as `mol/L` and `mPa·s` included, so no known unit is accepted as a prefix (`5mg` cannot be read as `m`, `5mol/L` cannot be read as `5mol`). It carries Chinese units such as `毫米` and `摄氏度` and the temperature spellings `°C`, `℃`, `°c`, and `°`.
 - **`normalizeNumericUnit`** — the normalization, folding all four temperature spellings to `°` and returning every other unit unchanged.
 
-Each side keeps its own pattern and its own acceptance rule on top of that vocabulary. The novelty side builds `RANGE_PATTERN` in `numeric-range.ts` from the shared class and combined alternation and stays permissive about the trailing unit, because a unitless range written through the connector is still novelty evidence. The specification side builds its pattern in `packages/patent/patent-tools/src/tool/spec-numeric.ts` and keeps the trailing unit required, because endpoint and midpoint coverage compares single values of the same unit and needs the range unit stated.
+Each side keeps its own pattern and its own acceptance rule on top of that vocabulary. The novelty side builds `RANGE_PATTERN` in `numeric-range.ts` from the shared class, signed numbers, and complete unit tokens, and stays permissive about the trailing unit, because a unitless range written through the connector is still novelty evidence. The specification side builds its pattern in `packages/patent/patent-tools/src/tool/spec-numeric.ts` and keeps the trailing unit required, because endpoint and midpoint coverage compares single values of the same unit and needs the range unit stated.
 
 ## Verification
 

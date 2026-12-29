@@ -18,13 +18,14 @@ Status: implemented
 
 ## Decision
 
-`packages/patent/patent-core/src/novelty/numeric-vocabulary.ts` 持有这份词汇,两侧从 `@deepseek-ai/dsh-patent-core` import。
+`packages/patent/patent-core/src/novelty/numeric-vocabulary.ts` 持有这份词汇,两侧从 `@deepseek-ai/dsh-patent-core` import;只在包内使用的封闭已知单位交替集 `NUMERIC_ANY_UNIT_ALTERNATION` 不从根入口再导出。
 
 - **`NUMERIC_RANGE_SEPARATOR_CLASS`**——连接符字符类 `~～至到–—-`,写法面向嵌入更大的 pattern,连字符放末位以免被读成字符范围。
-- **`NUMERIC_ANY_UNIT_ALTERNATION`**——中文、拉丁与符号单位的合并交替集,长者在前,否则 `5mg` 会被读成 `m`、`0.1-2MPa` 会被读成 `m`。其中含 `毫米` 等中文单位与摄氏度四种写法 `°C`、`℃`、`°c`、`°`。
+- **`NUMERIC_SIGNED_NUMBER_PATTERN` 与 `parseNumericValue`**——带符号数值的正则片段与解析函数,符号只在前一位不是数字时成立,`20-90` 的连字符因此仍是连接符。
+- **`NUMERIC_UNIT_TOKEN_ALTERNATION`**——完整单位 token 的交替集:汉字单位按共享表匹配,拉丁与符号单位读取完整写法,含 `mol/L`、`mPa·s` 一类复合写法,不在已知单位处接受前缀(否则 `5mg` 会被读成 `m`、`5mol/L` 会被读成 `5mol`)。其中含 `毫米` 与 `摄氏度` 等中文单位与摄氏度四种写法 `°C`、`℃`、`°c`、`°`。
 - **`normalizeNumericUnit`**——单位归一,把摄氏度四种写法统一为 `°`,其余单位原样返回。
 
-在这份词汇之上,两侧各自保留自己的 pattern 与接受条件。novelty 侧在 `numeric-range.ts` 里用共享字符类与合并交替集构造 `RANGE_PATTERN`,对尾随单位保持宽松,因为经连接符写出的无单位区间仍是新颖性证据。规格校验侧在 `packages/patent/patent-tools/src/tool/spec-numeric.ts` 里构造自己的 pattern,并保留尾随单位的硬要求,因为端点与中点覆盖要用同单位的单值比对,需要区间单位被写明。
+在这份词汇之上,两侧各自保留自己的 pattern 与接受条件。novelty 侧在 `numeric-range.ts` 里用共享字符类、带符号数值与完整单位 token 构造 `RANGE_PATTERN`,对尾随单位保持宽松,因为经连接符写出的无单位区间仍是新颖性证据。规格校验侧在 `packages/patent/patent-tools/src/tool/spec-numeric.ts` 里构造自己的 pattern,并保留尾随单位的硬要求,因为端点与中点覆盖要用同单位的单值比对,需要区间单位被写明。
 
 ## Verification
 

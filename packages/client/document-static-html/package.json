@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-document-static-html",
   "description": "Browser service preparing untrusted HTML as inert static documents with a restrictive CSP for previews and printing",
-  "version": "0.4.0-rc.1",
+  "version": "0.4.0-rc.2",
   "publishConfig": {
     "access": "public"
   },

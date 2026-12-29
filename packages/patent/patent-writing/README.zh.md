@@ -110,7 +110,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **仅支持受管案件包** — 服务需要 `ctx.patentCase` 与已配置的 `workspaceRoot`；不支持旧目录、本机 SQLite 状态或直接路径访问。
-- **尚无客户端界面** — 该宿主服务已通过 Typert Remote 暴露并由客户端 Remote 装配挂载，但尚无撰写工作台 UI 消费它；下一项界面能力将新增客户端包。
+- **客户端视图需显式开启** — 撰写视图在 `@deepseek-ai/dsh-client-ui-patent-writing` 中，经 `patentWriting` Remote 命名空间读取本服务；随附的 Web 组合把该行置为 disabled 且不挂载本宿主服务，部署需在 profile patch 中挂载服务并开启该行。
 - **仅支持纯 UTF-8 文稿与 PDF 字节** — 文稿读取按严格 UTF-8 解码，分析接受文本；DOCX 提取仅限已提交撰写文稿与接管文件，PDF 文本提取、OCR、渲染与 DOCX 编辑不在本包范围内。
 - **仅支持单一已提交头版本** — 未解决的多头、不可用内容状态与不支持的撰写资源会被直接拒绝，不会选择某个版本或合并分支；存在多个案件提交头时拒绝发布提交。
 - **快照与恢复稿不是备份** — 命名快照在案件包中绑定确切版本，恢复稿保存在设备本机临时区；两者都不替代完整案件包备份。

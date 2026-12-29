@@ -1062,3 +1062,12 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 - **长函数**：`registerFigureTools` 328 行按 CAD 来源、识图与校验、渲染端口、出图、交付、结构线稿拆成六个函数，`structure.long-functions` 265 → **264**；`structure.large-files` 与 `structure.patent-large-files` 144/33 → **143/32**。
 - **重复**：拆分后收紧遍在新模块里报出两对同文件克隆，抽取 `requireAttachments`、`figureStyleResolver`、`figureRenderThresholds` 与知识库语料依赖工厂后消除；`wiring.ts|wiring.ts` 一对随之消失，`duplication-baseline.json` 域内对 248 → **247**（跨域 14 对不变）。
 - **裁定**：`wiring.ts` 行由「接受 1266」改为「拆分 800」；其余裁定与抑制计数不变。
+
+## 2026-12-29 更新（专利域 PR-5 D15–D17 弃用登记、文档漂移与冻结落地）
+
+- **弃用登记**：`generate_patent_figure` 与 `generate_structure_figure` 的 `sheet_number`、`sheet_index`、`sheet_total`、`sheet_font_mm`（11 处 `@deprecated` 声明）由「下一版本删除」改为登记的移除时间 2027-01-01 之后的首个发布；模型可见的参数描述、工具描述与 warning 同步改写，`docs/subsystems/patent-figures.md` 记录迁移方式（页码由文档层承载，调用方去掉这些参数）与移除范围（工具参数、输入类型、提交解析字段、PDIR 旧字段还原键、覆盖矩阵行与已无调用方的 `sheetNumberText`）。工具参数根是开放的，移除后仍然传值的调用保持被接受并被忽略，不会变成失败。
+- **文档漂移**：`patent-writing` README 的「尚无客户端界面」改为客户端视图需显式开启（`dsh-client-ui-patent-writing` 已存在，随附 Web 组合把该行置为 disabled 且不挂载宿主服务）；`2026-08-26-hygiene-gate-debt-and-conflict` 笔记的「6 个专利包保留覆盖率豁免」按 `vitest.config.ts` 的退役声明改写为 6 条豁免已全部删除。
+- **门禁**：`verify-package-readme-limitations` 增加客户端界面时效校验——限制声明仍写「无客户端界面」而已有客户端包声明依赖该包时报错；5 个新用例覆盖拒绝与放行路径。
+- **冻结落地**：`adversary-review` 原子的两处 TODO 与 `adversary/review.ts`、`adversary/assessment.ts`、manifest 阶段描述和 `patent-core` README 的冻结结论不一致，改为同一份设计边界陈述；阶段能力级别不变（确定性骨架，`usesModel: false`）。
+- **计数**：结构计数与抑制计数不变；改动落在声明注释、模型可见文案、文档、一份录制工具 schema 与一份新门禁用例。
+- **待办**：到期删除四个 `sheet_*` 参数（2027-01-01 之后的首个发布），按上面的移除范围执行并附升级指南条目。

@@ -110,7 +110,7 @@ None; the service neither assembles nor alters model requests.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Managed case packages only** — the service requires `ctx.patentCase` and a configured `workspaceRoot`; legacy directories, local SQLite state, and direct path access are not supported.
-- **No client surface yet** — the Host service is exposed through Typert Remote and mounted by the Client Remote assembly, but no writing workbench UI consumes it yet; the next UI capability will add the client package.
+- **Client view is opt-in** — the writing view lives in `@deepseek-ai/dsh-client-ui-patent-writing` and reads this service through the `patentWriting` Remote namespace; the shipped Web composition keeps that row disabled and does not mount this Host service, so a deployment mounts the service and enables the row in a profile patch.
 - **Plain UTF-8 documents and PDF bytes** — document reads decode strict UTF-8 and analysis accepts text; DOCX extraction is limited to committed writing documents and adopted files, while PDF text extraction, OCR, rendering, and DOCX editing are outside this package.
 - **Single committed heads** — unresolved multiple heads, unavailable content states, and unsupported writing resources fail closed instead of selecting a version or merging branches; a commit refuses to publish across multiple case commit heads.
 - **Snapshots and recovery drafts are not backups** — named snapshots bind exact revisions in the case package and recovery drafts stay in device-local temporary storage; neither replaces full case-package backups.

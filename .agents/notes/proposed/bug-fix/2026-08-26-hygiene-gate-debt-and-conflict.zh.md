@@ -43,7 +43,7 @@ Status: proposed
 
    登记时写的理由已过期:上方根因节里的 `patent-core` 75 `src` / 10 spec 现在是全族 286 个 `src` 文件与 214 个 spec,故「GUI and patent-asset code without per-branch specs」已不再描述它。
 
-   仍欠的后续是把家族级 glob 换成按包条目,并逐包判定:补覆盖后删除条目,或保留一条带自身理由与到期条件的显式豁免。2026-09-24 的改动已完成这件事,此后新增的包默认进入测量,除非被显式豁免。6 个包已满足 per-file 100% 门禁并处于测量中:`methodology`(15 个 `src` 文件)、`patent-data`(6)、`patent-document`(9)、`patent-knowledge`(24)、`patent-rule`(9)、`tool-literature`(16)。另 6 个连同实测状态保留豁免:`patent-core`(100 个文件,语句 99.8%)、`patent-tools`(66 个,97.5%)、`patent-workflow`(20 个,99.9%)、`patent-teams`(10 个,99.5%)、`patent-deadline`(9 个,96.7%)、`writing-patterns`(7 个,97.3%)。每条例外在该包达标后即行删除;逐包工作顺序见[2026-09-21 专利域审阅](../../../audits/2026-09-21-patent-domain-review.md)(§PDR-01;tracker #208)。
+   仍欠的后续是把家族级 glob 换成按包条目,并逐包判定:补覆盖后删除条目,或保留一条带自身理由与到期条件的显式豁免。2026-09-24 的改动已完成这件事,此后新增的包默认进入测量,除非被显式豁免。6 个包已满足 per-file 100% 门禁并处于测量中:`methodology`(15 个 `src` 文件)、`patent-data`(6)、`patent-document`(9)、`patent-knowledge`(24)、`patent-rule`(9)、`tool-literature`(16)。另 6 个在 2026-09-24 连同实测状态保留豁免:`patent-core`(100 个文件,语句 99.8%)、`patent-tools`(66 个,97.5%)、`patent-workflow`(20 个,99.9%)、`patent-teams`(10 个,99.5%)、`patent-deadline`(9 个,96.7%)、`writing-patterns`(7 个,97.3%)。每条例外在该包达标后即行删除;逐包工作顺序见[2026-09-21 专利域审阅](../../../audits/2026-09-21-patent-domain-review.md)(§PDR-01;tracker #208)。这 6 条豁免现已全部删除:`vitest.config.ts` 记录 `patent-tools`、`patent-workflow`、`patent-teams` 与 `writing-patterns` 条目于 2026-10-18 退役,其覆盖率 exclude 清单不再豁免任何专利包,随附的每个专利包都按 per-file 门禁测量。
 
 `@xmanrui/dsh-im` / `bundle/im` 的 knip 项归属自由化插件窗口:为 `packages/bundle/im` 补 knip 配置(自己的 `knip.json` 或根 `knip.json` 条目),豁免 `@xmanrui/dsh-im` 并修正 entry/project pattern,使其不再报 hints。此处不修,以免撞车。**待办 — 归属窗口。**
 

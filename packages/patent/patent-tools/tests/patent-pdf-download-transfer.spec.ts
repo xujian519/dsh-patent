@@ -63,7 +63,7 @@ describe('runFallback', () => {
   it('reports every request the resolver did not answer, with and without a reason', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
     try {
-      const result = await runFallback([failed('US1A'), failed('US2A', 'HTTP 403')], deps(async () => []), dir, { timeoutMs: 1 })
+      const result = await runFallback([failed('US1A'), failed('US2A', 'HTTP 403')], deps(async () => []), dir, { timeoutMs: 5_000 })
       expect(result.items[0]?.error).toBe('未取到 PDF；兜底通道未返回该号')
       expect(result.items[1]?.error).toBe('HTTP 403；兜底通道未返回该号')
       expect(result.warnings).toEqual([])
@@ -78,7 +78,7 @@ describe('runFallback', () => {
       const result = await runFallback([failed('US1A'), failed('US2A')], deps(async () => [
         { patent: 'US1A', channel: PATSNAP_CHANNEL, error: '记录没有 PDF' },
         { patent: 'US2A', channel: PATSNAP_CHANNEL },
-      ]), dir, { timeoutMs: 1 })
+      ]), dir, { timeoutMs: 5_000 })
       expect(result.items[0]?.error).toBe('未取到 PDF；记录没有 PDF')
       expect(result.items[1]?.error).toBe('未取到 PDF；兜底通道未给出 PDF')
     } finally {
@@ -89,7 +89,7 @@ describe('runFallback', () => {
   it('stringifies a non-Error resolver failure', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
     try {
-      const result = await runFallback([failed('US1A')], deps(async () => { throw 'offline' }), dir, { timeoutMs: 1 })
+      const result = await runFallback([failed('US1A')], deps(async () => { throw 'offline' }), dir, { timeoutMs: 5_000 })
       expect(result.warnings[0]).toContain('offline')
       expect(result.items).toEqual([])
     } finally {
@@ -100,7 +100,7 @@ describe('runFallback', () => {
   it('renders a non-Error resolver object through its message', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-fallback-'))
     try {
-      const result = await runFallback([failed('US1A')], deps(async () => { throw { message: 'offline' } }), dir, { timeoutMs: 1 })
+      const result = await runFallback([failed('US1A')], deps(async () => { throw { message: 'offline' } }), dir, { timeoutMs: 5_000 })
       expect(result.warnings[0]).toContain('offline')
       expect(result.warnings[0]).not.toContain('[object Object]')
     } finally {

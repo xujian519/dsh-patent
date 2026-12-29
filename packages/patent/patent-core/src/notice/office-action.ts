@@ -19,6 +19,8 @@
  *   按首现标注继续输出，不静默取单一结论。
  */
 
+import { isMetaNegated } from './grounds.ts'
+
 /**
  * 通知书驳回类型。`other` 表示未识别到具体驳回条款。
  */
@@ -114,8 +116,27 @@ const SUFFIXED_RELEVANCY = /([XYAEP])\s*类/i
  */
 const RELEVANCY_WINDOW_CHARS = 8
 
-/** 专利文献号：国家/组织代码 + 至少 6 位数字 + 可选种类代码。 */
-const PATENT_NUMBER = /(?:CN|US|WO|EP|JP|KR)\d{6,}[A-Z]?/g
+/** 常用专利文献国家/组织代码表；增加法域时在此维护并补对应格式化/边界测试。 */
+const PATENT_NUMBER_CODES = [
+  'CN', 'US', 'WO', 'EP', 'JP', 'KR', 'DE', 'GB', 'FR', 'TW', 'CA', 'AU', 'IN', 'RU', 'ES', 'IT',
+  'NL', 'SE', 'CH', 'AT', 'BE', 'DK', 'FI', 'NO', 'BR', 'MX', 'SG', 'HK', 'MO', 'NZ', 'ZA', 'PL',
+  'CZ', 'HU', 'RO', 'BG', 'GR', 'TR', 'IL', 'MY', 'TH', 'VN', 'PH', 'ID', 'AR', 'CL', 'CO', 'PE',
+  'AE', 'SA', 'EG', 'UA', 'BY', 'PT', 'IE', 'LU', 'IS', 'EE', 'LV', 'LT', 'SI', 'SK', 'HR', 'RS',
+] as const
+
+/** 专利文献号：国家/组织代码 + 至少 6 位数字（允许排版空格/连字符）+ 可选种类代码。 */
+const PATENT_NUMBER = new RegExp(
+  `(?<![A-Z0-9])(?<code>${PATENT_NUMBER_CODES.join('|')})`
+  + '(?<digits>[ \t\u3000-]*[0-9](?:[ \t\u3000-]*[0-9]){5,})'
+  + '(?<kind>[ \t\u3000-]*[A-Z](?:[ \t\u3000-]?[0-9])?)?'
+  + '(?![A-Z0-9])',
+  'gi',
+)
+
+/** Canonicalize one matched patent number after the grammar accepted its display spacing/case. */
+function canonicalPatentNumber(raw: string): string {
+  return raw.replace(/[ \t\u3000-]+/g, '').toUpperCase()
+}
 
 /**
  * 本文书自身文献号的指代标记：紧接文献号之前的「本申请/本发明/本专利/本案」
@@ -271,11 +292,53 @@ function eachMatch(text: string, pattern: RegExp): RegExpExecArray[] {
  * @param patterns - 待检查的模式，逐个小写后比较。
  * @returns 最早命中的下标；都未命中时为 -1。
  */
-function earliestPatternIndex(loweredText: string, patterns: readonly string[]): number {
+function clauseSlice(text: string, start: number, end: number): { before: string; after: string } {
+  const boundaries = '。！？；;\n，,'
+  let clauseStart = 0
+  for (let index = start - 1; index >= 0; index -= 1) {
+    if (boundaries.includes(text.charAt(index))) {
+      clauseStart = index + 1
+      break
+    }
+  }
+  let clauseEnd = text.length
+  for (let index = end; index < text.length; index += 1) {
+    if (boundaries.includes(text.charAt(index))) {
+      clauseEnd = index
+      break
+    }
+  }
+  return { before: text.slice(clauseStart, start), after: text.slice(end, clauseEnd) }
+}
+
+const RESOLVED_REJECTION_MARKERS = ['已克服', '已经克服', '已补正', '已修改', '已更正', '已消除', '不再构成', '不再存在']
+const LAW_NAME_BEFORE = /(专利法实施细则|实施细则|细则|专利法)(?=[^，。；;\n]*$)/g
+
+function hasOtherLawBefore(text: string, index: number): boolean {
+  const before = text.slice(Math.max(0, index - 40), index)
+  let last: string | undefined
+  for (const match of before.matchAll(LAW_NAME_BEFORE)) last = match[1]
+  return last !== undefined && last !== '专利法'
+}
+
+function isDerogatedHit(text: string, index: number, length: number): boolean {
+  if (isMetaNegated(text, index)) return true
+  const { before, after } = clauseSlice(text, index, index + length)
+  return RESOLVED_REJECTION_MARKERS.some(marker => before.includes(marker) || after.includes(marker))
+}
+
+function earliestPatternIndex(text: string, patterns: readonly string[]): number {
   let earliest = -1
   for (const pattern of patterns) {
-    const index = loweredText.indexOf(pattern.toLowerCase())
-    if (index >= 0 && (earliest < 0 || index < earliest)) earliest = index
+    const matcher = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+    for (const match of text.matchAll(matcher)) {
+      const index = match.index
+      const hit = text.slice(index, index + match[0].length)
+      if (isDerogatedHit(text, index, hit.length)) continue
+      if (/\d+条/u.test(pattern) && hasOtherLawBefore(text, index)) continue
+      if (earliest < 0 || index < earliest) earliest = index
+      break
+    }
   }
   return earliest
 }
@@ -286,10 +349,9 @@ function earliestPatternIndex(loweredText: string, patterns: readonly string[]):
  * @returns 驳回类型，按首次出现位置排序去重；位置相同时按 `REJECTION_ORDER` 取序。
  */
 export function detectRejectionTypes(text: string): NoticeRejectionGround[] {
-  const loweredText = text.toLowerCase()
   const hits: { position: number; ground: NoticeRejectionGround }[] = []
   for (const ground of REJECTION_ORDER) {
-    const position = earliestPatternIndex(loweredText, REJECTION_PATTERNS[ground])
+    const position = earliestPatternIndex(text, REJECTION_PATTERNS[ground])
     if (position >= 0) hits.push({ position, ground })
   }
   // 位置相同时保持表序：hits 按 REJECTION_ORDER 构造，而 Array.prototype.sort
@@ -401,9 +463,12 @@ export function scanCitations(text: string): CitationScan {
   const citations: CitedReference[] = []
   const occurrences = new Map<string, { first: CitationRelevancy | undefined; candidates: string[] }>()
   for (const match of eachMatch(text, PATENT_NUMBER)) {
-    const documentNumber = capture(match, 0)
+    const rawNumber = capture(match, 0)
+    const after = text.slice(match.index + rawNumber.length)
+    if (/^[ \t\u3000-]+[A-Z0-9]{1,3}(?![A-Za-z])/.test(after)) continue
+    const documentNumber = canonicalPatentNumber(rawNumber)
     if (isSelfReference(text, match)) continue
-    const relevancy = citationRelevancy(text, match.index + documentNumber.length)
+    const relevancy = citationRelevancy(text, match.index + rawNumber.length)
     const display = relevancy === undefined ? '未标注' : `${relevancy} 类`
     const recorded = occurrences.get(documentNumber)
     if (recorded === undefined) {

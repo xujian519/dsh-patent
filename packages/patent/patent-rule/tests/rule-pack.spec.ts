@@ -177,7 +177,7 @@ describe('rule pack', () => {
       .toThrow('显式配置的清单必须可读')
   })
 
-  it('loadRulePack skips missing domain layer with warning', () => {
+  it('loadRulePack fails loud when an explicit domain layer path is missing', () => {
     const root = mkdtempSync(join(tmpdir(), 'sati-rule-pack-missing-'))
     const base = join(root, 'base-pack')
     mkdirSync(base)
@@ -200,9 +200,8 @@ describe('rule pack', () => {
     )
     const manifestPath = join(root, 'rules.yaml')
     writeFileSync(manifestPath, [`base: ${base}`, 'domains:', `  - ${join(root, 'not-exist')}`].join('\n'))
-    const result = loadRulePack({ manifestPath })
-    expect(result.warnings.some(w => w.includes('规则目录不存在'))).toBe(true)
-    expect(result.ruleSet.rules.length).toBe(1)
+    expect(() => loadRulePack({ manifestPath })).toThrow(/规则目录不可读取/u)
+    expect(() => loadRulePack({ manifestPath })).toThrow(/not-exist/u)
   })
 
   it('parseRulePackManifest parses valid manifest and rejects malformed ones', () => {

@@ -4,7 +4,7 @@
  * 资产路径定位（dsh 适配）：包内 assets/rules/patent/，可经 `rulesDir`
  * 覆盖项替换基础资产根（布局镜像 assets/rules/）。基础合规资产缺失或损坏时
  * 抛 {@link PatentRuleAssetError}：空规则集会让门禁静默放行，不能作为安装
- * 故障的降级结果。单个后续规则文件损坏仍只告警并跳过。
+ * 故障的降级结果。任一已存在的规则文件损坏都会抛出 {@link PatentRuleAssetError}，不再静默跳过。
  * @module @deepseek-ai/dsh-patent-rule/runtime/patent-compliance
  */
 
@@ -82,7 +82,6 @@ export type PatentComplianceLoadResult = {
 }
 
 function loadFirstExistingRuleSet(fileName: string, rulesDir?: string): PatentComplianceLoadResult {
-  const warnings: string[] = []
   for (const dir of candidateRuleDirs(rulesDir)) {
     const path = join(dir, fileName)
     if (!existsSync(path)) continue
@@ -91,13 +90,16 @@ function loadFirstExistingRuleSet(fileName: string, rulesDir?: string): PatentCo
       return {
         ruleSet: loaded.ruleSet,
         source: loaded.source,
-        warnings: [...warnings, ...loaded.warnings.map(w => w.message)],
+        warnings: loaded.warnings.map(w => w.message),
       }
     } catch (error) {
-      warnings.push(`规则资产加载失败 ${path}: ${(error as Error).message}`)
+      throw new PatentRuleAssetError(
+        `规则资产加载失败 ${path}: ${(error as Error).message}`,
+        { cause: error },
+      )
     }
   }
-  return { ruleSet: { rules: [] }, source: null, warnings }
+  return { ruleSet: { rules: [] }, source: null, warnings: [] }
 }
 
 /**
@@ -281,14 +283,20 @@ export function loadActivationOverrides(rulesDir?: string): ActivationOverrides 
     const path = join(dir, ACTIVATION_OVERRIDES_FILE)
     if (!existsSync(path)) continue
     try {
-      const parsed = readYamlRecord(readFileSync(path, 'utf8'))
+      let parsed: ReturnType<typeof readYamlRecord>
+      try {
+        parsed = readYamlRecord(readFileSync(path, 'utf8'))
+      } catch (error) {
+        throw new PatentRuleAssetError(
+          `激活覆盖文件无法读取 ${path}: ${(error as Error).message}`,
+          { cause: error },
+        )
+      }
       if (parsed.kind === 'parse-error') {
-        warnings.push(`激活覆盖文件解析失败 ${path}: ${parsed.message}`)
-        continue
+        throw new PatentRuleAssetError(`激活覆盖文件解析失败 ${path}: ${parsed.message}`)
       }
       if (parsed.kind === 'not-record') {
-        warnings.push(`激活覆盖文件 ${path}: 顶层必须是对象`)
-        continue
+        throw new PatentRuleAssetError(`激活覆盖文件 ${path}: 顶层必须是对象`)
       }
       const activationRecord = parsed.record
       for (const key of Object.keys(activationRecord)) {
@@ -325,7 +333,10 @@ export function loadActivationOverrides(rulesDir?: string): ActivationOverrides 
       return { byId, source: path, warnings }
     } catch (error) {
       if (error instanceof PatentRuleAssetError) throw error
-      warnings.push(`激活覆盖文件加载失败 ${path}: ${(error as Error).message}`)
+      throw new PatentRuleAssetError(
+        `激活覆盖文件加载失败 ${path}: ${(error as Error).message}`,
+        { cause: error },
+      )
     }
   }
   warnings.push(

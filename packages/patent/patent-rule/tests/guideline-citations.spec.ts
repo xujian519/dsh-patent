@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assetRulesRoot, loadRuleSetDir, patentAssetDir } from '@deepseek-ai/dsh-patent-rule'
+import { assetRulesRoot, loadElectricalRuleSet, loadPatentFullRuleSet } from '@deepseek-ai/dsh-patent-rule'
 
 /**
  * 《专利审查指南》引用的节号校验。
@@ -38,7 +38,7 @@ function assetTexts(): Array<{ file: string; text: string }> {
  */
 function flatRuleBasis(): Map<string, string> {
   const byId = new Map<string, string>()
-  for (const ruleSet of loadRuleSetDir(patentAssetDir()).ruleSets) {
+  for (const ruleSet of [loadPatentFullRuleSet().ruleSet, loadElectricalRuleSet().ruleSet]) {
     for (const rule of ruleSet.rules) {
       if (rule.legalBasis !== undefined) byId.set(rule.id, rule.legalBasis)
     }

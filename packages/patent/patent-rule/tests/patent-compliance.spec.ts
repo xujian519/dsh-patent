@@ -7,6 +7,7 @@ import {
   loadPatentComplianceRuleSet,
   loadPatentElectricalRuleSet,
   loadPatentFullRuleSet,
+  PatentRuleAssetError,
   selectGateRules,
 } from '@deepseek-ai/dsh-patent-rule'
 
@@ -82,10 +83,10 @@ describe('patent compliance loading', () => {
       .toThrow(/未找到可解析的专利合规规则资产/)
   })
 
-  it('loadActivationOverrides reports parse errors, bad entries, and unreadable files', () => {
+  it('loadActivationOverrides fails loud on broken files and reports bad entries', () => {
     const root = makeFixture({ [OVERRIDES]: 'overrides: [\n' })
-    const broken = loadActivationOverrides(root)
-    expect(broken.warnings.some(w => w.includes('激活覆盖文件解析失败'))).toBe(true)
+    expect(() => loadActivationOverrides(root)).toThrow(PatentRuleAssetError)
+    expect(() => loadActivationOverrides(root)).toThrow(/激活覆盖文件解析失败/u)
 
     writeFileSync(join(root, 'patent', OVERRIDES), 'foo: bar\n', 'utf8')
     const noOverrides = loadActivationOverrides(root)
@@ -154,10 +155,8 @@ describe('patent compliance loading', () => {
     rmSync(join(root, 'patent', OVERRIDES))
     mkdirSync(join(root, 'patent', OVERRIDES))
     try {
-      const unreadable = loadActivationOverrides(root)
-      expect(unreadable.source).toBeNull()
-      expect(unreadable.byId.size).toBe(0)
-      expect(unreadable.warnings.some(w => w.includes('激活覆盖文件加载失败'))).toBe(true)
+      expect(() => loadActivationOverrides(root)).toThrow(PatentRuleAssetError)
+      expect(() => loadActivationOverrides(root)).toThrow(/激活覆盖文件无法读取/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -176,13 +175,22 @@ describe('patent compliance loading', () => {
     }
   })
 
-  // 顶层写成数组或标量时整份覆盖文件被忽略；没有这条告警，补丁会静默消失。
-  it('loadActivationOverrides warns when the overrides file top level is not an object', () => {
+  // 顶层写成数组或标量时整份覆盖文件加载失败，不再静默消失。
+  it('loadActivationOverrides fails loud when the overrides file top level is not an object', () => {
     const root = makeFixture({ [OVERRIDES]: '- 1\n- 2\n' })
     try {
-      const loaded = loadActivationOverrides(root)
-      expect(loaded.byId.size).toBe(0)
-      expect(loaded.warnings.some(w => w.includes('顶层必须是对象'))).toBe(true)
+      expect(() => loadActivationOverrides(root)).toThrow(PatentRuleAssetError)
+      expect(() => loadActivationOverrides(root)).toThrow(/顶层必须是对象/u)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('loadActivationOverrides wraps non-asset file errors as PatentRuleAssetError', () => {
+    const root = makeFixture({ [OVERRIDES]: 'overrides: &a [*a]\n' })
+    try {
+      expect(() => loadActivationOverrides(root)).toThrow(PatentRuleAssetError)
+      expect(() => loadActivationOverrides(root)).toThrow(/激活覆盖文件加载失败/u)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

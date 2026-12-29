@@ -39,13 +39,17 @@ async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
 }
 
 describe('patent-rule apply rule loading', () => {
-  it('loads the default pack plus extra domains and skips a missing domain', async () => {
-    const broken = tempDir()
-    writeFileSync(join(broken, 'broken.yaml'), 'rules: not-an-array\n')
+  it('loads the default pack plus extra domains and skips a missing domain directory', async () => {
     const ctx = await mount({
-      additionalRuleDomains: [MECHANICAL_DOMAIN, broken, join(tempDir(), 'missing')],
+      additionalRuleDomains: [MECHANICAL_DOMAIN, join(tempDir(), 'missing')],
     })
     expect(ctx.get('patentRuleGate')).toBeDefined()
+  })
+
+  it('fails load when an explicit additional domain contains a broken rule file', async () => {
+    const broken = tempDir()
+    writeFileSync(join(broken, 'broken.yaml'), 'rules: not-an-array\n')
+    await expect(mount({ additionalRuleDomains: [broken] })).rejects.toThrow(/规则文件加载失败/u)
   })
 
   it('loads a manifest without a rules directory', async () => {

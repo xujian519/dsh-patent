@@ -124,6 +124,7 @@ export {
   loadRuleSetDir,
   loadRuleSetFromFile,
   mergeRuleSets,
+  RuleSetLoadError,
   parseRuleSetFromYaml,
   validateRuleSet,
 } from './runtime/RuleLoader.ts'

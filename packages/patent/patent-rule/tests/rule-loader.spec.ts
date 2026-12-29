@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import {
   loadRuleSetFromFile,
   mergeRuleSets,
   parseRuleSetFromYaml,
+  RuleSetLoadError,
   validateRuleSet,
 } from '@deepseek-ai/dsh-patent-rule'
 
@@ -404,21 +405,38 @@ rules:
     expect(ruleLevel.issues.some(i => i.fatal === true)).toBe(false)
   })
 
-  it('loadRuleSetDir skips broken files with warnings', () => {
+  it('loadRuleSetDir fails loud on a broken file while ignoring non-rule entries', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rule-test-'))
     writeFileSync(join(dir, 'a.yaml'), ARRAY_YAML, 'utf8')
     writeFileSync(join(dir, 'broken.yaml'), 'rules: {', 'utf8')
     writeFileSync(join(dir, 'notes.md'), 'not a rule file', 'utf8')
-    const { ruleSets, warnings } = loadRuleSetDir(dir)
-    expect(ruleSets.length).toBe(1)
-    expect(warnings.some(w => w.source?.endsWith('broken.yaml'))).toBe(true)
-    expect(warnings.some(w => w.source?.endsWith('notes.md'))).toBe(false)
+    expect(() => loadRuleSetDir(dir)).toThrow(RuleSetLoadError)
+    expect(() => loadRuleSetDir(dir)).toThrow(/broken\.yaml/u)
   })
 
-  it('loadRuleSetDir returns warning when directory missing', () => {
-    const { ruleSets, warnings } = loadRuleSetDir('/nonexistent/rules')
-    expect(ruleSets.length).toBe(0)
-    expect(warnings.length).toBeGreaterThan(0)
+  it('loadRuleSetDir ignores pack manifests and non-rule entries and accepts yml files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rule-test-'))
+    writeFileSync(join(dir, 'a.yaml'), ARRAY_YAML, 'utf8')
+    writeFileSync(join(dir, 'b.yml'), MAP_YAML, 'utf8')
+    writeFileSync(join(dir, 'pack.yaml'), 'id: sati-rules-test\n', 'utf8')
+    writeFileSync(join(dir, 'notes.md'), 'not a rule file', 'utf8')
+    const { ruleSets, sources, warnings } = loadRuleSetDir(dir)
+    expect(ruleSets.map(ruleSet => ruleSet.rules.map(rule => rule.id))).toEqual([['CON-101'], ['CON-102']])
+    expect(sources.map(source => source.split('/').at(-1))).toEqual(['a.yaml', 'b.yml'])
+    expect(warnings).toEqual([])
+  })
+
+  it('loadRuleSetDir fails loud when the directory is missing', () => {
+    expect(() => loadRuleSetDir('/nonexistent/rules')).toThrow(RuleSetLoadError)
+    expect(() => loadRuleSetDir('/nonexistent/rules')).toThrow(/规则目录不可读取/u)
+  })
+
+  it('loadRuleSetFromFile wraps unreadable paths in RuleSetLoadError', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rule-test-'))
+    const unreadableDir = join(dir, 'nested')
+    mkdirSync(unreadableDir)
+    expect(() => loadRuleSetFromFile(unreadableDir)).toThrow(RuleSetLoadError)
+    expect(() => loadRuleSetFromFile(unreadableDir)).toThrow(/无法读取规则文件/u)
   })
 
   it('mergeRuleSets overrides by id with later wins', () => {

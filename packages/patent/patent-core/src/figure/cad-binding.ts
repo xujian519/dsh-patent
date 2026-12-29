@@ -9,7 +9,7 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { isRecord } from '@deepseek-ai/dsh-value'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { assertCadSourceScope, requireCadObjectFields } from './cad-field-validation.ts'
+import { assertCadSourceScope, assertImmutableJsonRef, requireCadObjectFields } from './cad-field-validation.ts'
 import type { CadComponentRegistry } from './cad-component-registry.ts'
 import { assertCadComponentRegistry } from './cad-component-registry.ts'
 import type { CadSourceScope } from './cad-source.ts'
@@ -80,7 +80,6 @@ export class CadBindingError extends HarnessError {
 
 const CONTROL = /[\u0000-\u001f\u007f]/u
 const SAFE_TOKEN = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/u
-const SHA256 = /^[0-9a-f]{64}$/u
 const STATUSES: readonly CadBindingResolutionStatus[] = ['resolved', 'ambiguous', 'missing', 'not_assessed']
 const ROLES: readonly CadBindingRole[] = ['part', 'subassembly', 'feature']
 
@@ -117,15 +116,7 @@ function assertScope(value: unknown): asserts value is CadSourceScope {
 }
 
 function assertReference(value: unknown, prefix: string, path: string): asserts value is SourceContentRef {
-  if (!isRecord(value)) fail('CAD_BINDING_INVALID_FIELD', `${path} 必须是不可变引用对象`)
-  requireKeys(value, path, ['ref', 'sha256', 'mediaType'])
-  const sha256 = value['sha256']
-  if (
-    typeof sha256 !== 'string'
-    || !SHA256.test(sha256)
-    || value['ref'] !== `${prefix}@${sha256}`
-    || value['mediaType'] !== 'application/json'
-  ) fail('CAD_BINDING_INVALID_FIELD', `${path} 必须是 ${prefix}@<64 位摘要> 与 application/json`)
+  assertImmutableJsonRef(value, prefix, path, message => fail('CAD_BINDING_INVALID_FIELD', message))
 }
 
 /**

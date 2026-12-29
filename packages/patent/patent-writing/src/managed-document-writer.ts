@@ -11,6 +11,7 @@ import type {
   MatterId,
   OperationContext,
   OperationId,
+  ProjectId,
   RecordProducer,
   ResourceId,
   RevisionId,
@@ -219,6 +220,51 @@ export class ManagedDocumentWriter {
     return { context: started.context, snapshot }
   }
 
+  private candidateResult(
+    candidate: Pick<DocumentCandidateResult, 'status' | 'candidateId' | 'candidateRecordId'>,
+    fields: Pick<DocumentCandidateResult, 'operationId' | 'resourceId' | 'baseRevisionId' | 'contentDigest' | 'metadataRecordId'>,
+  ): DocumentCandidateResult {
+    return {
+      status: candidate.status,
+      candidateId: candidate.candidateId,
+      candidateRecordId: candidate.candidateRecordId,
+      ...fields,
+    }
+  }
+
+  private async ensureMetadataRecord(
+    host: ReturnType<typeof createCaseHostWriter>,
+    context: OperationContext,
+    existingMetadata: { readonly recordId: Digest; readonly createdAt: string } | undefined,
+    args: {
+      readonly operationId: OperationId
+      readonly resourceId: ResourceId
+      readonly projectId: ProjectId
+      readonly relativePath: string
+      readonly documentType: string
+    },
+    producer: RecordProducer,
+    signal: AbortSignal,
+  ): Promise<{ readonly metadataRecordId: Digest; readonly createdAt: string }> {
+    const createdAt = existingMetadata?.createdAt ?? this.nowIso()
+    if (existingMetadata !== undefined) return { metadataRecordId: existingMetadata.recordId, createdAt }
+    signal.throwIfAborted()
+    const written = await host.putCaseRecord(context, this.workspaceRoot, {
+      schemaVersion: 1,
+      kind: WRITING_DOCUMENT_RECORD_KIND,
+      createdAt,
+      producer,
+      body: {
+        resourceId: args.resourceId,
+        projectId: args.projectId,
+        relativePath: args.relativePath,
+        documentType: args.documentType,
+        operationId: args.operationId,
+      },
+    })
+    return { metadataRecordId: written.digest, createdAt }
+  }
+
   /**
    * Stage a new document resource as an immutable candidate without publishing it.
    * @param matterId - Managed case identity.
@@ -286,10 +332,10 @@ export class ManagedDocumentWriter {
       }
     }
     const existingMetadata = snapshot.documentMetadataByOperation(input.operationId, derived)
-    const createdAt = existingMetadata?.createdAt ?? this.nowIso()
     const host = createCaseHostWriter(this.patentCase)
     const context = started.context
     const producer = this.producerRecord(context)
+    const createdAt = existingMetadata?.createdAt ?? this.nowIso()
     if (existingResourceId === undefined) {
       signal.throwIfAborted()
       await host.putCaseRecord(context, this.workspaceRoot, {
@@ -306,26 +352,13 @@ export class ManagedDocumentWriter {
         },
       })
     }
-    let metadataRecordId: Digest
-    if (existingMetadata === undefined) {
-      signal.throwIfAborted()
-      const written = await host.putCaseRecord(context, this.workspaceRoot, {
-        schemaVersion: 1,
-        kind: WRITING_DOCUMENT_RECORD_KIND,
-        createdAt,
-        producer,
-        body: {
-          resourceId: derived,
-          projectId: input.projectId,
-          relativePath: input.relativePath,
-          documentType: input.documentType,
-          operationId: input.operationId,
-        },
-      })
-      metadataRecordId = written.digest
-    } else {
-      metadataRecordId = existingMetadata.recordId
-    }
+    const { metadataRecordId } = await this.ensureMetadataRecord(host, context, existingMetadata, {
+      operationId: input.operationId,
+      resourceId: derived,
+      projectId: input.projectId,
+      relativePath: input.relativePath,
+      documentType: input.documentType,
+    }, producer, signal)
     signal.throwIfAborted()
     const object = await host.putCaseObject(context, this.workspaceRoot, contentBytes)
     signal.throwIfAborted()
@@ -337,16 +370,13 @@ export class ManagedDocumentWriter {
       domainRecordIds: [metadataRecordId],
       inputRefs: [`relativePath:${input.relativePath}`, `documentType:${input.documentType}`],
     })
-    return {
-      status: candidate.status,
-      candidateId: candidate.candidateId,
-      candidateRecordId: candidate.candidateRecordId,
+    return this.candidateResult(candidate, {
       operationId: input.operationId,
       resourceId: derived,
       baseRevisionId: null,
       contentDigest: object.digest,
       metadataRecordId,
-    }
+    })
   }
 
   /**
@@ -402,16 +432,13 @@ export class ManagedDocumentWriter {
       domainRecordIds: [base.metadataRecordId],
       inputRefs: [`baseRevision:${input.baseRevisionId}`],
     })
-    return {
-      status: candidate.status,
-      candidateId: candidate.candidateId,
-      candidateRecordId: candidate.candidateRecordId,
+    return this.candidateResult(candidate, {
       operationId: input.operationId,
       resourceId: input.resourceId,
       baseRevisionId: input.baseRevisionId,
       contentDigest: object.digest,
       metadataRecordId: base.metadataRecordId,
-    }
+    })
   }
 
   /**
@@ -462,29 +489,15 @@ export class ManagedDocumentWriter {
       )
     }
     const existingMetadata = snapshot.documentMetadataByOperation(input.operationId, input.resourceId)
-    const createdAt = existingMetadata?.createdAt ?? this.nowIso()
     const host = createCaseHostWriter(this.patentCase)
     const producer = this.producerRecord(context)
-    let metadataRecordId: Digest
-    if (existingMetadata === undefined) {
-      signal.throwIfAborted()
-      const written = await host.putCaseRecord(context, this.workspaceRoot, {
-        schemaVersion: 1,
-        kind: WRITING_DOCUMENT_RECORD_KIND,
-        createdAt,
-        producer,
-        body: {
-          resourceId: input.resourceId,
-          projectId: base.projectId,
-          relativePath: input.relativePath,
-          documentType: base.metadata.documentType,
-          operationId: input.operationId,
-        },
-      })
-      metadataRecordId = written.digest
-    } else {
-      metadataRecordId = existingMetadata.recordId
-    }
+    const { metadataRecordId, createdAt } = await this.ensureMetadataRecord(host, context, existingMetadata, {
+      operationId: input.operationId,
+      resourceId: input.resourceId,
+      projectId: base.projectId,
+      relativePath: input.relativePath,
+      documentType: base.metadata.documentType,
+    }, producer, signal)
     signal.throwIfAborted()
     const candidate = await host.registerCaseCandidate(context, this.workspaceRoot, {
       createdAt,
@@ -494,16 +507,13 @@ export class ManagedDocumentWriter {
       domainRecordIds: [metadataRecordId],
       inputRefs: [`baseRevision:${input.baseRevisionId}`, `relativePath:${input.relativePath}`],
     })
-    return {
-      status: candidate.status,
-      candidateId: candidate.candidateId,
-      candidateRecordId: candidate.candidateRecordId,
+    return this.candidateResult(candidate, {
       operationId: input.operationId,
       resourceId: input.resourceId,
       baseRevisionId: input.baseRevisionId,
       contentDigest: base.revision.body.snapshotDigest,
       metadataRecordId,
-    }
+    })
   }
 
   /**

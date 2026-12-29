@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
-  artifactRef,
   parseCadReviewThreadJson,
   parseDrawingArtifactJson,
   sha256Hex,
@@ -445,22 +444,7 @@ export class ManagedWorkbenchCaseReader extends LegacyCaseReader {
     if (sha256Hex(text) !== expectedDigest) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 的正文摘要与引用不符`)
     }
-    let artifact: DrawingArtifact
-    try {
-      artifact = parseDrawingArtifactJson(text)
-    } catch (error) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 校验失败：${errorMessage(error)}`)
-    }
-    if (artifact.caseId !== projection.legacyCaseId) {
-      throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于旧案件 ${artifact.caseId}，与案件 ${projection.legacyCaseId} 不符`)
-    }
-    if (artifact.figureId !== figureId) {
-      throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于图 ${String(artifact.figureId)}，与请求图 ${figureId} 不符`)
-    }
-    if (artifactRef(artifact) !== ref) {
-      throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品内容摘要与引用 ${ref} 不一致`)
-    }
-    return artifact
+    return this.parseVerifiedArtifact(text, ref, projection.legacyCaseId, figureId)
   }
 
   /** Read one source map entry and verify its declared digest. */

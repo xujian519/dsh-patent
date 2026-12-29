@@ -8,8 +8,7 @@
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { isRecord } from '@deepseek-ai/dsh-value'
-import { requireCadObjectFields } from './cad-field-validation.ts'
+import { createCadFieldValidators } from './cad-field-validation.ts'
 import { canonicalJson } from './digest.ts'
 import type { CadSourceProvider, CadSourceScope } from './cad-source.ts'
 import type { SourceContentRef, SourceMediaType } from './pdir.ts'
@@ -60,44 +59,12 @@ function fail(code: CadStateErrorCode, message: string): never {
   throw new CadStateError(code, message)
 }
 
-function requireRecord(value: unknown, path: string): Record<string, unknown> {
-  if (!isRecord(value)) fail('CAD_STATE_INVALID_FIELD', `${path} 必须是对象`)
-  return value
-}
-
-function requireKeys(
-  value: Record<string, unknown>,
-  path: string,
-  required: readonly string[],
-  optional: readonly string[] = [],
-): void {
-  requireCadObjectFields(value, path, required, optional, message => fail('CAD_STATE_INVALID_FIELD', message))
-}
+const { record: requireRecord, requireKeys, json: requireJsonValue } = createCadFieldValidators(fail, 'CAD_STATE_INVALID_FIELD')
 
 function requireString(value: unknown, path: string): string {
   if (typeof value !== 'string' || value.trim() === '') fail('CAD_STATE_INVALID_FIELD', `${path} 必须是非空字符串`)
   if (CONTROL.test(value)) fail('CAD_STATE_INVALID_FIELD', `${path} 不能包含控制字符`)
   return value
-}
-
-function assertJsonValue(value: unknown, path: string): asserts value is JsonValue {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) fail('CAD_STATE_INVALID_FIELD', `${path} 必须是有限数`)
-    return
-  }
-  if (Array.isArray(value)) {
-    value.forEach((entry, index) => { assertJsonValue(entry, `${path}[${String(index)}]`) })
-    return
-  }
-  if (isRecord(value)) {
-    for (const [key, entry] of Object.entries(value)) {
-      if (CONTROL.test(key)) fail('CAD_STATE_INVALID_FIELD', `${path} 的键包含控制字符`)
-      assertJsonValue(entry, `${path}.${key}`)
-    }
-    return
-  }
-  fail('CAD_STATE_INVALID_FIELD', `${path} 必须是 JSON 值`)
 }
 
 function assertScope(value: unknown): asserts value is CadSourceScope {
@@ -202,7 +169,7 @@ export function assertCadStateManifest(value: unknown): asserts value is CadStat
   const parameters = requireRecord(manifest['authorParameters'], 'state.authorParameters')
   for (const [key, entry] of Object.entries(parameters)) {
     if (CONTROL.test(key)) fail('CAD_STATE_INVALID_FIELD', 'state.authorParameters 的键不能包含控制字符')
-    assertJsonValue(entry, `state.authorParameters.${key}`)
+    requireJsonValue(entry, `state.authorParameters.${key}`)
   }
   assertParentBundle(manifest['parentBundle'])
   assertProvider(manifest['provider'])

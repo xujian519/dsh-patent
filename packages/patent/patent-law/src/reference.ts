@@ -12,6 +12,7 @@
 
 import {
   ARTICLE_NUMBER_SOURCE,
+  dedupeReferenceCandidates,
   expandReferenceCandidates,
   formatArticleCitation,
   formatCnNumber,
@@ -25,6 +26,7 @@ import {
   stripBookMarks,
   trimPunctuation,
   UNRECOGNIZED_ARTICLE_TOKEN_SOURCE,
+  type StatuteGroups,
   type UnrecognizedReferenceSummary,
 } from '@deepseek-ai/dsh-patent-core'
 import type { LawReference, StatuteName } from './types.ts'
@@ -96,21 +98,6 @@ const CJK_OR_IDENTIFIER_AFTER = /^(?:[A-Za-z0-9_\u4e00-\u9fff]|[.．][0-9]|[.．
  */
 const COMPACT_TOKEN_PATTERN = /(?<![0-9A-Za-z])A[0-9]+(?:\.[0-9]+)*/g
 const COMPACT_VALID_PATTERN = /^A([0-9]{1,3})(?:\.([0-9]{1,2}))?$/
-
-/** The groups {@link STATUTE_PATTERN} always captures, typed for direct use. */
-type StatuteGroups = {
-  law: string
-  article?: string
-  amendment?: string
-  paragraph?: string
-  item?: string
-  itemParen?: string
-  subitem?: string
-  subitemParen?: string
-  rangeStart?: string
-  rangeEnd?: string
-  list?: string
-}
 
 /** Parsed guideline section at a prefix match. */
 type GuidelineCandidate = { start: number; end: number; path: string }
@@ -251,15 +238,10 @@ function parseReferences(text: string): {
     normalized.length,
     (candidate, limit) => readContinuations(normalized, candidate, limit),
   )
-  const seen = new Set<string>()
-  const references: LawReference[] = []
-  for (const candidate of expanded) {
-    const key = referenceIdentity(candidate.reference)
-    if (seen.has(key)) continue
-    seen.add(key)
-    references.push(candidate.reference)
+  return {
+    expanded,
+    references: dedupeReferenceCandidates(expanded, referenceIdentity),
   }
-  return { expanded, references }
 }
 
 /**

@@ -18,19 +18,20 @@ import {
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   CadGeometryFact,
-  CadGeometryObservation,
   CaseId,
   Component,
-  ComponentId,
   EvidenceRef,
-  FigureId,
   PdirSemantic,
   Relation,
-  RelationId,
-  ViewId,
   SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core'
-import type { FeatureCoverageFeature } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type {
+  FeatureCoverageEvidence,
+  FeatureCoverageFeature,
+  FeatureCoverageFigureLink,
+  FeatureCoverageGeometryFactSummary,
+  FeatureCoverageOriginalRegion,
+} from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { escapeRegExp } from '@deepseek-ai/dsh-value'
 import type { FigurePlan } from './plan.ts'
 import { specificationParagraphs } from './semantics/paragraphs.ts'
@@ -43,38 +44,18 @@ export type FeatureCoverageStatus =
   | 'pending_verification'
   | 'contradiction'
 
-export type { FeatureCoverageFeature }
+export type {
+  FeatureCoverageEvidence,
+  FeatureCoverageFeature,
+  FeatureCoverageFigureLink,
+  FeatureCoverageGeometryFactSummary,
+  FeatureCoverageOriginalRegion,
+}
 
 /** 调用方已解析的几何事实及其不可变引用。 */
 export type FeatureCoverageGeometryFact = {
   readonly ref: SourceContentRef
   readonly fact: CadGeometryFact
-}
-
-/** 矩阵行中的几何事实观察摘要。 */
-export type FeatureCoverageGeometryFactSummary = {
-  readonly ref: SourceContentRef
-  readonly factSha256: string
-  readonly kind?: CadGeometryFact['kind']
-  readonly observation: CadGeometryObservation
-  readonly providerId?: string
-}
-
-/** 客户来图的原始区域（图面毫米坐标）与确认过程。 */
-export type FeatureCoverageOriginalRegion = {
-  readonly figureNumber: number
-  /** 区域归属的部件标号或 id；缺省表示整幅图区域。 */
-  readonly componentRef?: string
-  readonly region: {
-    readonly xMm: number
-    readonly yMm: number
-    readonly widthMm: number
-    readonly heightMm: number
-  }
-  /** 是否已经人工确认该区域就是对应内容。 */
-  readonly confirmed: boolean
-  /** 原始来图的来源或识别依据；必须可追溯。 */
-  readonly sourceQuote?: string
 }
 
 /** 覆盖矩阵输入。 */
@@ -118,25 +99,6 @@ export type FeatureCoverageIssue = {
     | 'component-not-matched'
   readonly severity: 'blocking' | 'advisory'
   readonly message: string
-}
-
-/** 与特征关联的一幅图及其视图、部件、关系。 */
-export type FeatureCoverageFigureLink = {
-  readonly figureNumber: number
-  readonly figureId: FigureId
-  readonly viewIds: readonly ViewId[]
-  readonly components: readonly ComponentId[]
-  readonly relations: readonly RelationId[]
-}
-
-/** 一条证据引用。 */
-export type FeatureCoverageEvidence = {
-  readonly objectKind: 'component' | 'relation' | 'view'
-  readonly objectId: string
-  readonly source: string
-  readonly quote: string
-  readonly paragraph?: string
-  readonly locator?: string
 }
 
 /** 覆盖矩阵的一行。 */

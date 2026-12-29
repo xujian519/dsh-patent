@@ -12,17 +12,19 @@ import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
   ApplicationType,
-  CadGeometryFact,
-  CadGeometryObservation,
   CadReviewThread,
   CaseId,
   CaseSummary,
+  FeatureCoverageEvidence,
   FeatureCoverageFeature,
+  FeatureCoverageFigureLink,
+  FeatureCoverageGeometryFactSummary,
+  FeatureCoverageOriginalRegion,
   FigureCaseSnapshot,
   FigureId,
+  FigureVersionReviewResult,
   ProjectId,
   ProjectRef,
-  SourceContentRef,
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
 import type {
   WorkbenchDtoVersion,
@@ -59,7 +61,16 @@ export type {
   WorkbenchFigureMedia,
   WorkbenchSourceDigest,
 } from '@deepseek-ai/dsh-patent-core/workbench-types'
-import type { ComponentId, RelationId, ViewId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+import type { ViewId } from '@deepseek-ai/dsh-patent-core/workbench-types'
+
+export type {
+  FigureVersionReviewResult,
+  VersionReviewClaimedOriginalFinding,
+  VersionReviewDifference,
+  VersionReviewOriginalDisclosureLocation,
+  VersionReviewPreviousReceipt,
+  VersionReviewSummary,
+} from '@deepseek-ai/dsh-patent-core/workbench-types'
 
 /** Case summary read through an explicit project selection. */
 export type ProjectCaseSummary = CaseSummary & {
@@ -182,80 +193,6 @@ export type ProjectFigureVersionReviewRequest = {
   readonly previousReceipt?: VersionReviewPreviousReceiptInput
 }
 
-/** Original disclosure location found for a version difference. */
-export type VersionReviewOriginalDisclosureLocation = {
-  readonly found: boolean
-  readonly sourceRef?: string
-  readonly paragraph?: string
-  readonly quote?: string
-  readonly range?: { readonly start: number; readonly end: number }
-}
-
-/** One difference between two immutable figure versions. */
-export type VersionReviewDifference = {
-  readonly category:
-    | 'layout'
-    | 'numerals'
-    | 'component-added'
-    | 'component-removed'
-    | 'component-changed'
-    | 'relation-added'
-    | 'relation-removed'
-    | 'relation-changed'
-    | 'geometry-changed'
-  readonly code: string
-  readonly message: string
-  readonly subjectKind: 'component' | 'relation' | 'geometry' | 'numeral' | 'layout'
-  readonly subjectId?: string
-  readonly originalValue?: string
-  readonly currentValue?: string
-  readonly originalDisclosure?: VersionReviewOriginalDisclosureLocation
-  readonly requiresProfessionalReview: boolean
-}
-
-/** Verification result for a claimed original-disclosure basis. */
-export type VersionReviewClaimedOriginalFinding = {
-  readonly subject: 'component' | 'relation'
-  readonly id: string
-  readonly quote: string
-  readonly status: 'located' | 'not-found' | 'unverified'
-  readonly location?: VersionReviewOriginalDisclosureLocation
-  readonly message: string
-}
-
-/** Whether an old receipt can approve the current version. */
-export type VersionReviewPreviousReceipt = {
-  readonly receiptRef: string
-  readonly status: 'verified' | 'stale' | 'unverified'
-  readonly verified: boolean
-  readonly boundToCurrent: boolean
-  readonly reason: string
-}
-
-/** Version summary pinned to one immutable artifact. */
-export type VersionReviewSummary = {
-  readonly artifactRef?: string
-  readonly artifactDigest: string
-  readonly semanticDigest: string
-  readonly svgSha256?: string
-}
-
-/** Side-by-side version and correction review result. */
-export type FigureVersionReviewResult = {
-  readonly caseId: CaseId
-  readonly figureId: FigureId
-  readonly original: VersionReviewSummary
-  readonly current: VersionReviewSummary
-  readonly differences: readonly VersionReviewDifference[]
-  readonly claimedOriginalFindings: readonly VersionReviewClaimedOriginalFinding[]
-  readonly previousReceipt?: VersionReviewPreviousReceipt
-  readonly technicalChanged: boolean
-  readonly layoutOnly: boolean
-  readonly requiresProfessionalReview: boolean
-  readonly status: 'unchanged' | 'layout-only' | 'requires-professional-review' | 'contradiction'
-  readonly summary: string
-}
-
 /** Version review result carrying the selected project identity. */
 export type ProjectFigureVersionReviewResult = FigureVersionReviewResult & {
   readonly projectId: ProjectId
@@ -265,27 +202,10 @@ export type ProjectFigureVersionReviewResult = FigureVersionReviewResult & {
 export type FigureCoverageFeature = FeatureCoverageFeature
 
 /** Geometry fact observation summary returned on one coverage row. */
-export type FigureCoverageGeometryFactSummary = {
-  readonly ref: SourceContentRef
-  readonly factSha256: string
-  readonly kind?: CadGeometryFact['kind']
-  readonly observation: CadGeometryObservation
-  readonly providerId?: string
-}
+export type FigureCoverageGeometryFactSummary = FeatureCoverageGeometryFactSummary
 
 /** Customer-drawing original region input accepted by the workbench API. */
-export type FigureCoverageOriginalRegion = {
-  readonly figureNumber: number
-  readonly componentRef?: string
-  readonly region: {
-    readonly xMm: number
-    readonly yMm: number
-    readonly widthMm: number
-    readonly heightMm: number
-  }
-  readonly confirmed: boolean
-  readonly sourceQuote?: string
-}
+export type FigureCoverageOriginalRegion = FeatureCoverageOriginalRegion
 
 /** Request to build the technical-feature coverage matrix for one figure. */
 export type FigureCoverageMatrixRequest = {
@@ -321,21 +241,8 @@ export type FigureCoverageRow = {
   readonly status: 'no_figure_needed' | 'shown' | 'text_only' | 'pending_verification' | 'contradiction'
   readonly reason: string
   readonly specification?: { readonly paragraph: string; readonly quote: string }
-  readonly figures: readonly {
-    readonly figureNumber: number
-    readonly figureId: FigureId
-    readonly viewIds: readonly ViewId[]
-    readonly components: readonly ComponentId[]
-    readonly relations: readonly RelationId[]
-  }[]
-  readonly evidence: readonly {
-    readonly objectKind: 'component' | 'relation' | 'view'
-    readonly objectId: string
-    readonly source: string
-    readonly quote: string
-    readonly paragraph?: string
-    readonly locator?: string
-  }[]
+  readonly figures: readonly FeatureCoverageFigureLink[]
+  readonly evidence: readonly FeatureCoverageEvidence[]
   readonly originalRegions?: readonly FigureCoverageOriginalRegion[]
   readonly geometryFacts?: readonly FigureCoverageGeometryFactSummary[]
   readonly issues: readonly FigureCoverageIssue[]

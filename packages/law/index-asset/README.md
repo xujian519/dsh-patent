@@ -14,6 +14,7 @@ Shipped-index asset format for the legal and patent domains: the YAML mapping st
 ## Table of Contents
 
 - [Why it exists](#why-it-exists)
+- [Asset location](#asset-location)
 - [Field readers](#field-readers)
 - [Recorded source](#recorded-source)
 - [Error contract](#error-contract)
@@ -24,6 +25,11 @@ Shipped-index asset format for the legal and patent domains: the YAML mapping st
 ## Why it exists
 
 `@deepseek-ai/dsh-patent-law`, `@deepseek-ai/dsh-patent-fees`, and `@deepseek-ai/dsh-legal-law` each ship a YAML index that a person transcribes by hand and the plugin reads at load; each refuses a malformed field instead of coercing it, and each records where every entry came from. Sharing one implementation is what keeps that rule from drifting between them — a second copy would let the indexes disagree about what `null` means without either gate noticing.
+
+<a id="asset-location"></a>
+## Asset location
+
+`resolveIndexAssetDir(override, packaged)` returns the directory an index package reads its YAML files from: the packaged directory beside the calling module unless a non-empty override names another one. `listIndexYamlFiles(dir)` returns that directory's `.yaml` files as absolute paths sorted by file name, so every index package enumerates its shipped entries the same way.
 
 <a id="field-readers"></a>
 ## Field readers

@@ -12,6 +12,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/graphviz-layout
  */
 
+import { isRecord } from '@deepseek-ai/dsh-value'
+
 /** Graphviz 布局解析失败；调用方映射为求解失败。 */
 export class GraphvizLayoutError extends Error {
   /**
@@ -87,11 +89,6 @@ export type GraphvizLayout = {
 
 /** 一个非数组对象。 */
 type JsonRecord = Record<string, unknown>
-
-/** 判断值是否为非数组对象。 */
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** 解析失败。 */
 function fail(message: string): never {

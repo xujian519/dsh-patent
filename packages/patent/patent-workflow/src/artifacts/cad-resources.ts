@@ -11,6 +11,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import {
   assertCadSourceScope,
   canonicalJson,
@@ -111,10 +112,6 @@ const encoder = new TextEncoder()
 
 function fail(code: CadResourceErrorCode, message: string): never {
   throw new CadResourceError(code, message)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isMissingFile(error: unknown): boolean {

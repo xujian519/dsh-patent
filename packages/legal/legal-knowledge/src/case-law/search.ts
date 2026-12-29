@@ -14,20 +14,20 @@
  * @module @deepseek-ai/dsh-legal-knowledge/case-law/search
  */
 
-import { type DatabaseSync } from 'node:sqlite'
 import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
-import { searchInMemory, filterRecords } from '../shared/memory-store.ts'
+import { searchInMemory, filterRecords, toMemoryHits } from '../shared/memory-store.ts'
 import {
   columnText,
   isValidCaseDocType,
-  LegalRowError,
   normalizeCaseDocType,
 } from '../shared/row-text.ts'
 import { normalizeFilterValue, normalizedLikePattern } from '../shared/search-normalize.ts'
 import {
   prepareSearchText,
+  RecordBackedSearchEngine,
+  resolveSearchEngineOptions,
   SQL_NORMALIZE_FUNCTION,
-  SqliteBackedEngine,
+  type SqliteSearchEngineOptions,
   type SqliteSearchShape,
 } from '../shared/sqlite-search.ts'
 import type { CaseLawHit, CaseLawRecord, CaseLawSearchOptions } from '../types.ts'
@@ -123,23 +123,11 @@ const CASE_LAW_TABLE: SqliteSearchShape<CaseLawSearchOptions, CaseLawHit> = {
  * document type, court, and case type. SQLite mode uses FTS5 BM25 ranking
  * with LIKE fallback; in-memory mode uses term frequency scoring.
  */
-export class CaseLawSearchEngine extends SqliteBackedEngine<CaseLawSearchOptions, CaseLawHit> {
-  private readonly records: CaseLawRecord[]
-
-  constructor(
-    recordsOrOptions?: CaseLawRecord[] | {
-      db?: DatabaseSync
-      dbPath?: string
-      records?: CaseLawRecord[]
-      logger?: { warn: (message: string) => void }
-    },
-  ) {
-    // Backward-compatible: accept either a records array or an options object.
-    const options = Array.isArray(recordsOrOptions)
-      ? { records: recordsOrOptions }
-      : recordsOrOptions ?? {}
+export class CaseLawSearchEngine extends RecordBackedSearchEngine<CaseLawSearchOptions, CaseLawHit, CaseLawRecord> {
+  constructor(recordsOrOptions?: CaseLawRecord[] | SqliteSearchEngineOptions<CaseLawRecord>) {
+    const { options, records } = resolveSearchEngineOptions(recordsOrOptions)
     super(options, CASE_LAW_TABLE)
-    this.records = options.records ?? []
+    this.records = records
   }
 
   /**
@@ -167,40 +155,7 @@ export class CaseLawSearchEngine extends SqliteBackedEngine<CaseLawSearchOptions
    * @returns the record, or undefined when not found.
    */
   getById(caseId: string): CaseLawRecord | undefined {
-    if (this.sqlite.connected) {
-      const row = this.sqlite.findRow('case_id', caseId)
-      if (row === undefined) return undefined
-      try {
-        return rowToRecord(row)
-      } catch (error) {
-        /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
-        if (error instanceof LegalRowError) {
-          this.sqlite.reportRowValidation(error)
-          return undefined
-        }
-        /* v8 ignore next -- rowToRecord throws only LegalRowError for malformed rows */
-        throw error
-      }
-    }
-    return this.records.find(r => r.caseId === caseId)
-  }
-
-  /**
-   * Total number of case-law records.
-   * @returns the total number of case-law records.
-   */
-  count(): number {
-    if (this.sqlite.connected) return this.sqlite.count()
-    return this.records.length
-  }
-
-  /**
-   * Add records to the in-memory store (for bootstrap / incremental loading).
-   * Only effective when the engine is in memory mode (no DB).
-   * @param newRecords - records to add.
-   */
-  addRecords(newRecords: CaseLawRecord[]): void {
-    this.records.push(...newRecords)
+    return this.readRecord('case_id', caseId, rowToRecord, () => this.records.find(r => r.caseId === caseId))
   }
 
   // --- Private: In-memory search path ---
@@ -214,10 +169,6 @@ export class CaseLawSearchEngine extends SqliteBackedEngine<CaseLawSearchOptions
 
     const hits = searchInMemory(filtered, query, extractSearchableText, limit, record => record.caseId)
 
-    return hits.map(hit => ({
-      ...hit.record,
-      relevanceScore: hit.score,
-      via: 'memory' as const,
-    }))
+    return toMemoryHits(hits)
   }
 }

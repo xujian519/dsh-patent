@@ -216,16 +216,83 @@ export class PatentWritingService extends TypertRemoteService {
     return service
   }
 
+  private writeProducer(): { id: string; version: string; actorName: string } {
+    return {
+      id: 'patent-writing',
+      version: WRITING_IMPLEMENTATION_VERSION,
+      actorName: 'patent-writing',
+    }
+  }
+
   private writer(): ManagedDocumentWriter {
     return new ManagedDocumentWriter({
       patentCase: this.patentCase(),
       workspaceRoot: this.config.workspaceRoot,
-      producer: {
-        id: 'patent-writing',
-        version: WRITING_IMPLEMENTATION_VERSION,
-        actorName: 'patent-writing',
-      },
+      producer: this.writeProducer(),
     })
+  }
+
+  private loadSnapshot(matterId: MatterId): Promise<ManagedWritingSnapshot> {
+    return ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+  }
+
+  private async loadResourceSnapshot(
+    matterId: MatterId,
+    resourceId: ResourceId,
+    revisionId: RevisionId | null,
+    signal: AbortSignal,
+  ): Promise<ManagedWritingSnapshot> {
+    signal.throwIfAborted()
+    assertMatterId(matterId)
+    assertResourceId(resourceId)
+    if (revisionId !== null) assertRevisionId(revisionId)
+    return this.loadSnapshot(matterId)
+  }
+
+  private readRevision(matterId: MatterId, resourceId: ResourceId, revisionId: RevisionId) {
+    return this.patentCase().readCaseRevision(this.config.workspaceRoot, matterId, resourceId, revisionId)
+  }
+
+  private decodeUtf8(bytes: Uint8Array, label: string): string {
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    } catch (error) {
+      throw writingError('writing/document-unreadable', `${label} 内容不是有效的 UTF-8 文本`, { cause: error })
+    }
+  }
+
+  private stageRequest<T>(
+    matterId: MatterId,
+    signal: AbortSignal,
+    run: (writer: ManagedDocumentWriter) => Promise<T>,
+  ): Promise<T> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      return this.enqueueStaging(matterId, () => run(this.writer()))
+    })
+  }
+
+  private recoveryWrite<T>(
+    matterId: MatterId,
+    signal: AbortSignal,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    return this.caseOperation(async () => {
+      signal.throwIfAborted()
+      assertMatterId(matterId)
+      await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
+      return this.enqueueStaging(matterId, task)
+    })
+  }
+
+  private assertRestoreRequest(request: {
+    readonly operationId: OperationId
+    readonly resourceId: ResourceId
+    readonly baseRevisionId: RevisionId
+  }): void {
+    assertOperationId(request.operationId)
+    assertResourceId(request.resourceId)
+    assertRevisionId(request.baseRevisionId)
   }
 
   private recoveryOptions(): RecoveryDraftStoreOptions {
@@ -257,7 +324,7 @@ export class PatentWritingService extends TypertRemoteService {
     selectors: Omit<RestrictionRequest, 'action'> = {},
   ): Promise<void> {
     await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+    const snapshot = await this.loadSnapshot(matterId)
     for (const action of actions) {
       snapshot.assertRestrictionAllowed(this.patentCase(), { action, ...selectors })
     }
@@ -266,7 +333,7 @@ export class PatentWritingService extends TypertRemoteService {
   private async loadReadableSnapshot(matterId: MatterId, signal: AbortSignal): Promise<ManagedWritingSnapshot> {
     signal.throwIfAborted()
     assertMatterId(matterId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+    const snapshot = await this.loadSnapshot(matterId)
     snapshot.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
     return snapshot
   }
@@ -344,11 +411,7 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
     actions: readonly string[],
   ): Promise<{ readonly document: WritingDocumentContent; readonly mediaType: string }> {
-    signal.throwIfAborted()
-    assertMatterId(matterId)
-    assertResourceId(resourceId)
-    if (revisionId !== null) assertRevisionId(revisionId)
-    const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+    const snapshot = await this.loadResourceSnapshot(matterId, resourceId, revisionId, signal)
     const resolved = snapshot.resolveDocumentById(resourceId, revisionId)
     const mediaType = resolved.revision.body.mediaType
     for (const action of actions) {
@@ -366,18 +429,8 @@ export class PatentWritingService extends TypertRemoteService {
       )
     }
     signal.throwIfAborted()
-    const revision = await this.patentCase().readCaseRevision(
-      this.config.workspaceRoot,
-      matterId,
-      resourceId,
-      resolved.revisionId,
-    )
-    let content: string
-    try {
-      content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(revision.bytes)
-    } catch (error) {
-      throw writingError('writing/document-unreadable', `文稿 ${resourceId} 内容不是有效的 UTF-8 文本`, { cause: error })
-    }
+    const revision = await this.readRevision(matterId, resourceId, resolved.revisionId)
+    const content = this.decodeUtf8(revision.bytes, `文稿 ${resourceId}`)
     return {
       mediaType,
       document: {
@@ -486,11 +539,7 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<WritingMaterialContent> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      assertResourceId(resourceId)
-      if (revisionId !== null) assertRevisionId(revisionId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const snapshot = await this.loadResourceSnapshot(matterId, resourceId, revisionId, signal)
       const resource = snapshot.projection.resources.find(item =>
         item.resourceId === resourceId && item.domainType === ADOPTED_FILE_DOMAIN_TYPE)
       if (resource === undefined) {
@@ -510,12 +559,7 @@ export class PatentWritingService extends TypertRemoteService {
         )
       }
       signal.throwIfAborted()
-      const revision = await this.patentCase().readCaseRevision(
-        this.config.workspaceRoot,
-        matterId,
-        resourceId,
-        resolved.revisionId,
-      )
+      const revision = await this.readRevision(matterId, resourceId, resolved.revisionId)
       return {
         ...snapshot.materialInfoOf(resolved),
         contentDigest: revision.snapshotDigest,
@@ -537,10 +581,7 @@ export class PatentWritingService extends TypertRemoteService {
     request: CreateDocumentCandidateRequest,
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      return this.enqueueStaging(matterId, () => this.writer().createDocumentCandidate(matterId, request, signal))
-    })
+    return this.stageRequest(matterId, signal, writer => writer.createDocumentCandidate(matterId, request, signal))
   }
 
   /**
@@ -556,10 +597,7 @@ export class PatentWritingService extends TypertRemoteService {
     request: SaveDocumentCandidateRequest,
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      return this.enqueueStaging(matterId, () => this.writer().saveDocumentCandidate(matterId, request, signal))
-    })
+    return this.stageRequest(matterId, signal, writer => writer.saveDocumentCandidate(matterId, request, signal))
   }
 
   /**
@@ -576,10 +614,7 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<WritingDocumentVersion[]> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      assertResourceId(resourceId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const snapshot = await this.loadResourceSnapshot(matterId, resourceId, null, signal)
       const resource = snapshot.documentResource(resourceId)
       if (resource === undefined) {
         throw writingError('writing/document-not-found', `案件 ${matterId} 不存在文稿 ${resourceId}`)
@@ -623,9 +658,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      assertOperationId(request.operationId)
-      assertResourceId(request.resourceId)
-      assertRevisionId(request.baseRevisionId)
+      this.assertRestoreRequest(request)
       assertRevisionId(request.sourceRevisionId)
       return this.enqueueStaging(matterId, async () => {
         const source = await this.readDocument(matterId, request.resourceId, request.sourceRevisionId, signal)
@@ -652,10 +685,7 @@ export class PatentWritingService extends TypertRemoteService {
     request: RenameDocumentCandidateRequest,
     signal: AbortSignal,
   ): Promise<DocumentCandidateResult> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      return this.enqueueStaging(matterId, () => this.writer().renameDocumentCandidate(matterId, request, signal))
-    })
+    return this.stageRequest(matterId, signal, writer => writer.renameDocumentCandidate(matterId, request, signal))
   }
 
   /**
@@ -671,10 +701,7 @@ export class PatentWritingService extends TypertRemoteService {
     request: AdoptDocumentCandidateRequest,
     signal: AbortSignal,
   ): Promise<AdoptedDocumentResult> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      return this.enqueueStaging(matterId, () => this.writer().adoptDocumentCandidate(matterId, request, signal))
-    })
+    return this.stageRequest(matterId, signal, writer => writer.adoptDocumentCandidate(matterId, request, signal))
   }
 
   /**
@@ -690,22 +717,17 @@ export class PatentWritingService extends TypertRemoteService {
     request: WriteRecoveryDraftRequest,
     signal: AbortSignal,
   ): Promise<WriteRecoveryDraftResult> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
-      return this.enqueueStaging(matterId, () => writeLocalRecoveryDraft(
-        this.recoveryOptions(),
+    return this.recoveryWrite(matterId, signal, () => writeLocalRecoveryDraft(
+      this.recoveryOptions(),
+      matterId,
+      request,
+      signal,
+      () => this.assertWriteSideEffectAllowed(
         matterId,
-        request,
-        signal,
-        () => this.assertWriteSideEffectAllowed(
-          matterId,
-          ['writing.recovery.write'],
-          { resourceIds: [request.resourceId] },
-        ),
-      ))
-    })
+        ['writing.recovery.write'],
+        { resourceIds: [request.resourceId] },
+      ),
+    ))
   }
 
   /**
@@ -741,22 +763,17 @@ export class PatentWritingService extends TypertRemoteService {
     scope: RecoveryDraftScope,
     signal: AbortSignal,
   ): Promise<ClearRecoveryDraftResult> {
-    return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      await this.patentCase().assertCaseAccess(this.config.workspaceRoot, matterId, 'write')
-      return this.enqueueStaging(matterId, () => clearLocalRecoveryDraft(
-        this.recoveryOptions(),
+    return this.recoveryWrite(matterId, signal, () => clearLocalRecoveryDraft(
+      this.recoveryOptions(),
+      matterId,
+      scope,
+      signal,
+      () => this.assertWriteSideEffectAllowed(
         matterId,
-        scope,
-        signal,
-        () => this.assertWriteSideEffectAllowed(
-          matterId,
-          ['writing.recovery.clear'],
-          { resourceIds: [scope.resourceId] },
-        ),
-      ))
-    })
+        ['writing.recovery.clear'],
+        { resourceIds: [scope.resourceId] },
+      ),
+    ))
   }
 
   /**
@@ -779,16 +796,12 @@ export class PatentWritingService extends TypertRemoteService {
       assertResourceId(request.resourceId)
       if (request.revisionId !== null) assertRevisionId(request.revisionId)
       return this.enqueueStaging(matterId, async () => {
-        const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+        const snapshot = await this.loadSnapshot(matterId)
         const document = await this.readDocument(matterId, request.resourceId, request.revisionId, signal)
         return createDocumentSnapshot({
           patentCase: this.patentCase(),
           workspaceRoot: this.config.workspaceRoot,
-          producer: {
-            id: 'patent-writing',
-            version: WRITING_IMPLEMENTATION_VERSION,
-            actorName: 'patent-writing',
-          },
+          producer: this.writeProducer(),
         }, snapshot, document, request, signal)
       })
     })
@@ -808,10 +821,7 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<WritingDocumentSnapshotInfo[]> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      assertResourceId(resourceId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const snapshot = await this.loadResourceSnapshot(matterId, resourceId, null, signal)
       const snapshots = listSnapshotsForResource(snapshot, resourceId)
       snapshot.assertRestrictionAllowed(this.patentCase(), {
         action: 'writing.document.read',
@@ -837,11 +847,9 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      assertOperationId(request.operationId)
-      assertResourceId(request.resourceId)
-      assertRevisionId(request.baseRevisionId)
+      this.assertRestoreRequest(request)
       return this.enqueueStaging(matterId, async () => {
-        const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+        const snapshot = await this.loadSnapshot(matterId)
         const info = resolveSnapshotRecord(snapshot, request.snapshotRecordId)
         if (info.resourceId !== request.resourceId) {
           throw writingError('writing/document-not-found', `快照 ${request.snapshotRecordId} 不属于文稿 ${request.resourceId}`)
@@ -863,12 +871,7 @@ export class PatentWritingService extends TypertRemoteService {
           matterId,
           info.contentDigest,
         )
-        let content: string
-        try {
-          content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(object.bytes)
-        } catch (error) {
-          throw writingError('writing/document-unreadable', `快照 ${request.snapshotRecordId} 内容不是有效的 UTF-8 文本`, { cause: error })
-        }
+        const content = this.decodeUtf8(object.bytes, `快照 ${request.snapshotRecordId}`)
         return this.writer().saveDocumentCandidate(matterId, {
           operationId: request.operationId,
           resourceId: request.resourceId,
@@ -947,11 +950,7 @@ export class PatentWritingService extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<WritingDocxContent> {
     return this.caseOperation(async () => {
-      signal.throwIfAborted()
-      assertMatterId(matterId)
-      assertResourceId(resourceId)
-      if (revisionId !== null) assertRevisionId(revisionId)
-      const snapshot = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const snapshot = await this.loadResourceSnapshot(matterId, resourceId, revisionId, signal)
       const source = snapshot.resolveDocxSource(resourceId, revisionId)
       snapshot.assertRestrictionAllowed(this.patentCase(), {
         action: 'writing.document.read',
@@ -969,12 +968,7 @@ export class PatentWritingService extends TypertRemoteService {
         )
       }
       signal.throwIfAborted()
-      const revision = await this.patentCase().readCaseRevision(
-        this.config.workspaceRoot,
-        matterId,
-        resourceId,
-        source.revisionId,
-      )
+      const revision = await this.readRevision(matterId, resourceId, source.revisionId)
       const extracted = extractDocxText(revision.bytes, {
         maxArchiveEntries: this.config.docxArchiveEntryLimit,
         maxUncompressedBytes: this.config.docxUncompressedByteLimit,
@@ -1009,7 +1003,7 @@ export class PatentWritingService extends TypertRemoteService {
     return this.caseOperation(async () => {
       signal.throwIfAborted()
       assertMatterId(matterId)
-      const current = await ManagedWritingSnapshot.load(this.patentCase(), this.config.workspaceRoot, matterId)
+      const current = await this.loadSnapshot(matterId)
       current.assertRestrictionAllowed(this.patentCase(), { action: 'writing.case.read' })
       const snapshot = await this.patentCase().readCaseIndex(this.config.workspaceRoot, matterId)
       return snapshot === undefined ? null : localIndexSummary(matterId, snapshot)

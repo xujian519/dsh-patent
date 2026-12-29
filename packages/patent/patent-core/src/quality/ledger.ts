@@ -168,19 +168,32 @@ export function reconcileDraftQuality(state: Record<string, unknown>): DraftQual
   const verdicts = DRAFT_QUALITY_SIGNALS.map(signal =>
     signal === REVISION_LEDGER_SIGNAL ? revisionLedgerVerdict(state) : readBooleanVerdict(state, signal),
   )
+  return summarizeDraftQuality(verdicts, resolveReadiness(verdicts))
+}
+
+/**
+ * 按判定行折叠标量汇总；只有已判定行参与计数，未评估行原样列出。
+ * @param verdicts - 目录顺序的判定行。
+ * @param readiness - 门级处置结论，由调用方按各自口径折叠。
+ * @returns 标量汇总。
+ */
+export function summarizeDraftQuality(
+  verdicts: readonly DraftQualityVerdict[],
+  readiness: DraftQualityReadiness,
+): DraftQualitySummary {
   const passed = verdicts.filter(verdict => verdict.status === 'passed').length
   const failed = verdicts.filter(verdict => verdict.status === 'failed').length
   const unassessed = verdicts.filter(verdict => verdict.status === 'unassessed').length
   const assessed = passed + failed
   return {
-    verdicts,
+    verdicts: [...verdicts],
     passed,
     failed,
     unassessed,
     assessed,
     score: assessed === 0 ? 0 : Math.round((passed / assessed) * 100),
     passedAll: assessed > 0 && failed === 0 && unassessed === 0,
-    readiness: resolveReadiness(verdicts),
+    readiness,
   }
 }
 

@@ -8,8 +8,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { isRecord } from '@deepseek-ai/dsh-value'
-import { requireCadObjectFields } from './cad-field-validation.ts'
+import { createCadFieldValidators } from './cad-field-validation.ts'
 import { canonicalJson, sha256Hex } from './digest.ts'
 import type { CadSourceScope } from './cad-source.ts'
 
@@ -58,35 +57,13 @@ export class CadWaiverError extends HarnessError {
   }
 }
 
-const SHA256 = /^[0-9a-f]{64}$/u
-const CONTROL = /[\u0000-\u001f\u007f]/u
 const CHECK_ID = /^cad-[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
 function fail(code: CadWaiverErrorCode, message: string): never {
   throw new CadWaiverError(code, message)
 }
 
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (!isRecord(value)) fail('CAD_WAIVER_INVALID_FIELD', `${path} 必须是对象`)
-  return value
-}
-
-function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  requireCadObjectFields(value, path, required, optional, message => fail('CAD_WAIVER_INVALID_FIELD', message))
-}
-
-function text(value: unknown, path: string): string {
-  if (typeof value !== 'string' || value.trim() === '' || CONTROL.test(value)) {
-    fail('CAD_WAIVER_INVALID_FIELD', `${path} 必须是非空安全字符串`)
-  }
-  return value
-}
-
-function digest(value: unknown, path: string): string {
-  const result = text(value, path)
-  if (!SHA256.test(result)) fail('CAD_WAIVER_INVALID_FIELD', `${path} 必须是完整 64 位摘要`)
-  return result
-}
+const { record, requireKeys, text, digest } = createCadFieldValidators(fail, 'CAD_WAIVER_INVALID_FIELD')
 
 function assertScope(value: unknown): asserts value is CadSourceScope {
   const scope = record(value, 'waiver.scope')

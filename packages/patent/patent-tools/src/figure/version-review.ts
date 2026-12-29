@@ -23,6 +23,15 @@ import type {
   PdirSemantic,
   Relation,
 } from '@deepseek-ai/dsh-patent-core'
+import type {
+  FigureVersionReviewResult,
+  VersionReviewCategory,
+  VersionReviewClaimedOriginalFinding,
+  VersionReviewDifference,
+  VersionReviewOriginalDisclosureLocation,
+  VersionReviewPreviousReceipt,
+  VersionReviewSummary,
+} from '@deepseek-ai/dsh-patent-core/workbench-types'
 import { specificationParagraphs } from './semantics/paragraphs.ts'
 import { translateSvgPathData } from './svg-path-transform.ts'
 
@@ -83,83 +92,25 @@ export type VersionReviewInput = {
   readonly previousReceipt?: PreviousReceipt
 }
 
-/** 差异分类。 */
-export type VersionReviewCategory =
-  | 'layout'
-  | 'numerals'
-  | 'component-added'
-  | 'component-removed'
-  | 'component-changed'
-  | 'relation-added'
-  | 'relation-removed'
-  | 'relation-changed'
-  | 'geometry-changed'
+export type {
+  VersionReviewCategory,
+  VersionReviewDifference,
+}
 
 /** 原始披露位置。 */
-export type OriginalDisclosureLocation = {
-  readonly found: boolean
-  readonly sourceRef?: string
-  readonly paragraph?: string
-  readonly quote?: string
-  readonly range?: { readonly start: number; readonly end: number }
-}
-
-/** 一条版本差异。 */
-export type VersionReviewDifference = {
-  readonly category: VersionReviewCategory
-  readonly code: string
-  readonly message: string
-  readonly subjectKind: 'component' | 'relation' | 'geometry' | 'numeral' | 'layout'
-  readonly subjectId?: string
-  readonly originalValue?: string
-  readonly currentValue?: string
-  readonly originalDisclosure?: OriginalDisclosureLocation
-  readonly requiresProfessionalReview: boolean
-}
+export type OriginalDisclosureLocation = VersionReviewOriginalDisclosureLocation
 
 /** 宣称原始依据的核验结论。 */
-export type ClaimedOriginalFinding = {
-  readonly subject: 'component' | 'relation'
-  readonly id: string
-  readonly quote: string
-  readonly status: 'located' | 'not-found' | 'unverified'
-  readonly location?: OriginalDisclosureLocation
-  readonly message: string
-}
+export type ClaimedOriginalFinding = VersionReviewClaimedOriginalFinding
 
 /** 旧回执有效性；密码学校验与摘要绑定分开报告，只有两者同时成立才算有效。 */
-export type PreviousReceiptStatus = {
-  readonly receiptRef: string
-  readonly status: 'verified' | 'stale' | 'unverified'
-  /** 受信存储读取与签发者/签名/决定校验是否通过。 */
-  readonly verified: boolean
-  readonly boundToCurrent: boolean
-  readonly reason: string
-}
+export type PreviousReceiptStatus = VersionReviewPreviousReceipt
 
 /** 版本摘要。 */
-export type VersionSummary = {
-  readonly artifactRef?: string
-  readonly artifactDigest: string
-  readonly semanticDigest: string
-  readonly svgSha256?: string
-}
+export type VersionSummary = VersionReviewSummary
 
 /** 版本与补正复核结果。 */
-export type VersionReviewResult = {
-  readonly caseId: CaseId
-  readonly figureId: FigureId
-  readonly original: VersionSummary
-  readonly current: VersionSummary
-  readonly differences: readonly VersionReviewDifference[]
-  readonly claimedOriginalFindings: readonly ClaimedOriginalFinding[]
-  readonly previousReceipt?: PreviousReceiptStatus
-  readonly technicalChanged: boolean
-  readonly layoutOnly: boolean
-  readonly requiresProfessionalReview: boolean
-  readonly status: 'unchanged' | 'layout-only' | 'requires-professional-review' | 'contradiction'
-  readonly summary: string
-}
+export type VersionReviewResult = FigureVersionReviewResult
 
 /** 版本摘要投影。 */
 function summarize(snapshot: VersionReviewSnapshot): VersionSummary {

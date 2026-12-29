@@ -7,8 +7,8 @@
  * @module @deepseek-ai/dsh-patent-core/figure/cad-review-thread
  */
 
-import { isRecord } from '@deepseek-ai/dsh-value'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { createCadFieldValidators } from './cad-field-validation.ts'
 import { canonicalJson, sha256Hex } from './digest.ts'
 import type { CadSourceScope } from './cad-source.ts'
 import { SOURCE_MEDIA_TYPES } from './pdir.ts'
@@ -76,7 +76,6 @@ export class CadReviewThreadError extends HarnessError {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/u
-const CONTROL = /[\u0000-\u001f\u007f]/u
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,128}$/u
 const TOPOLOGY_ID = /^Face\d+$/u
 const STATUSES: readonly CadReviewThreadStatus[] = ['open', 'addressed', 'closed', 'invalidated']
@@ -86,24 +85,7 @@ function fail(code: CadReviewThreadErrorCode, message: string): never {
   throw new CadReviewThreadError(code, message)
 }
 
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (!isRecord(value)) fail('CAD_REVIEW_THREAD_INVALID_FIELD', `${path} 必须是对象`)
-  return value
-}
-
-function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  const missing = required.find(key => !Object.hasOwn(value, key))
-  if (missing !== undefined) fail('CAD_REVIEW_THREAD_INVALID_FIELD', `${path}.${missing} 缺失`)
-  const extra = Object.keys(value).find(key => !required.includes(key) && !optional.includes(key))
-  if (extra !== undefined) fail('CAD_REVIEW_THREAD_INVALID_FIELD', `${path}.${extra} 不是已支持字段`)
-}
-
-function text(value: unknown, path: string): string {
-  if (typeof value !== 'string' || value.trim() === '' || CONTROL.test(value)) {
-    fail('CAD_REVIEW_THREAD_INVALID_FIELD', `${path} 必须是非空安全字符串`)
-  }
-  return value
-}
+const { record, requireKeys, text, finite } = createCadFieldValidators(fail, 'CAD_REVIEW_THREAD_INVALID_FIELD')
 
 function safeId(value: unknown, path: string): string {
   const result = text(value, path)
@@ -111,13 +93,6 @@ function safeId(value: unknown, path: string): string {
     fail('CAD_REVIEW_THREAD_INVALID_FIELD', `${path} 必须是稳定对象或规则标识，不能使用 Face13 或 AnchorId`)
   }
   return result
-}
-
-function finite(value: unknown, path: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    fail('CAD_REVIEW_THREAD_INVALID_FIELD', `${path} 必须是有限数`)
-  }
-  return value
 }
 
 function assertScope(value: unknown): asserts value is CadSourceScope {

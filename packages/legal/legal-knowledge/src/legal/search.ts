@@ -14,7 +14,6 @@
  * @module @deepseek-ai/dsh-legal-knowledge/legal/search
  */
 
-import { type DatabaseSync } from 'node:sqlite'
 import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
 import { searchInMemory, filterRecords, toVisibleMemoryHits } from '../shared/memory-store.ts'
 import {
@@ -27,7 +26,13 @@ import {
 } from '../shared/row-text.ts'
 import { normalizeFilterValue, normalizeSearchText } from '../shared/search-normalize.ts'
 import { filterByValidity, isVisible, resolveAsOf, resolveValidity, withVisibility } from '../shared/validity.ts'
-import { prepareSearchText, SqliteBackedEngine, type SqliteSearchShape } from '../shared/sqlite-search.ts'
+import {
+  prepareSearchText,
+  RecordBackedSearchEngine,
+  resolveSearchEngineOptions,
+  type SqliteSearchEngineOptions,
+  type SqliteSearchShape,
+} from '../shared/sqlite-search.ts'
 import type { LegalRegulationHit, LegalRegulationRecord, LegalSearchOptions } from '../types.ts'
 
 /** Extract all searchable text from a legal regulation record. */
@@ -101,23 +106,11 @@ const REGULATION_TABLE: SqliteSearchShape<LegalSearchOptions, LegalRegulationHit
  * by legal level and point-in-time validity checking. SQLite mode uses FTS5
  * BM25 ranking with LIKE fallback; in-memory mode uses term frequency scoring.
  */
-export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchOptions, LegalRegulationHit> {
-  private readonly records: LegalRegulationRecord[]
-
-  constructor(
-    recordsOrOptions?: LegalRegulationRecord[] | {
-      db?: DatabaseSync
-      dbPath?: string
-      records?: LegalRegulationRecord[]
-      logger?: { warn: (message: string) => void }
-    },
-  ) {
-    // Backward-compatible: accept either a records array or an options object.
-    const options = Array.isArray(recordsOrOptions)
-      ? { records: recordsOrOptions }
-      : recordsOrOptions ?? {}
+export class LegalRegulationSearchEngine extends RecordBackedSearchEngine<LegalSearchOptions, LegalRegulationHit, LegalRegulationRecord> {
+  constructor(recordsOrOptions?: LegalRegulationRecord[] | SqliteSearchEngineOptions<LegalRegulationRecord>) {
+    const { options, records } = resolveSearchEngineOptions(recordsOrOptions)
     super(options, REGULATION_TABLE)
-    this.records = options.records ?? []
+    this.records = records
   }
 
   /**
@@ -184,24 +177,6 @@ export class LegalRegulationSearchEngine extends SqliteBackedEngine<LegalSearchO
       () => this.records.find(r => r.regulationId === regulationId),
     )
     return withVisibility(record, options)
-  }
-
-  /**
-   * Total number of regulation records.
-   * @returns the total number of regulation records.
-   */
-  count(): number {
-    if (this.sqlite.connected) return this.sqlite.count()
-    return this.records.length
-  }
-
-  /**
-   * Add records to the in-memory store (for bootstrap / incremental loading).
-   * Only effective when the engine is in memory mode (no DB).
-   * @param newRecords - records to add.
-   */
-  addRecords(newRecords: LegalRegulationRecord[]): void {
-    this.records.push(...newRecords)
   }
 
   /**

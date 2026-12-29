@@ -35,7 +35,7 @@ kind: "package-reference"
 <a id="reference-extraction"></a>
 ## 引用抽取
 
-`readArticleContinuations` 把连续条号行（`第九十九条至一百零一条`）与并列续引读成逐条的引用，包括多字连接词与目级窄化；`collectReferences` 对文本运行领域语法，返回已解析引用与未解析候选；`collectReferenceCandidates`、`expandReferenceCandidates` 与 `readStatuteArticleCandidates` 暴露扫描所需的精确出现跨度与区间/列表展开；`readStatuteArticleCandidate` 解析单个裸 `第N条…` 提法，供未识别引用扫描使用。`statute-grammar.ts` 导出两个领域共用的条文后缀、区间与列表连接词、右边界、畸形尾检测与未识别 token 源。`scanUnrecognizedReferenceSummary` 在去重词条数与出现总次数旁返回有上限的展示列表；`scanUnrecognizedReferenceCandidates` 先把保留的候选映射成精确已识别跨度再交给该扫描；`scanUnrecognizedReferences` 只返回展示列表，且仅当片段落在精确的已识别跨度内才去掉。
+`readArticleContinuations` 把连续条号行（`第九十九条至一百零一条`）与并列续引读成逐条的引用，包括多字连接词与目级窄化；`collectReferences` 对文本运行领域语法，返回已解析引用与未解析候选；`collectReferenceCandidates`、`expandReferenceCandidates` 与 `readStatuteArticleCandidates` 暴露扫描所需的精确出现跨度与区间/列表展开；`readStatuteArticleCandidate` 解析单个裸 `第N条…` 提法，供未识别引用扫描使用。`statute-grammar.ts` 导出两个领域共用的条文后缀、区间与列表连接词、右边界、畸形尾检测与未识别 token 源。`scanUnrecognizedReferenceSummary` 在去重词条数与出现总次数旁返回有上限的展示列表；`scanUnrecognizedReferenceCandidates` 先把保留的候选映射成精确已识别跨度再交给该扫描；`scanUnrecognizedReferences` 只返回展示列表，且仅当片段落在精确的已识别跨度内才去掉。`StatuteGroups` 是条文引用模式捕获的命名分组结构，含法律名称；`dedupeReferenceCandidates(expanded, identity)` 按首次出现顺序返回展开候选中去重后的引用。
 
 <a id="proposition-overlap"></a>
 ## 命题重合度

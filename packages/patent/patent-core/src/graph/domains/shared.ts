@@ -9,6 +9,7 @@
  */
 
 import { isAbortError } from '@deepseek-ai/dsh-value'
+import type { GraphBuilder } from '../engine.ts'
 import type { GraphNode, GraphState, StateDelta } from '../types.ts'
 import { absorbHandlerDegradation, markDegraded, isDegraded } from '../degradation.ts'
 import { runStageHandler } from '../adapter.ts'
@@ -235,6 +236,41 @@ export function requireRuleEvaluator(options: RuleGateOptions): RuleEvaluator {
     )
   }
   return options.ruleEvaluator
+}
+
+/**
+ * Append the shared conclude → approval → rule gate tail to a domain graph.
+ * @param builder - Graph builder receiving the nodes and edges.
+ * @param options - Rule gate and approval switches.
+ * @param approval - Registered approval-gate handler, when available.
+ * @param input - Domain names, conclusion state keys, and approval review context.
+ */
+export function appendReviewTail(
+  builder: GraphBuilder,
+  options: RuleGateOptions & { readonly includeApproval?: boolean },
+  approval: StageHandler | undefined,
+  input: {
+    readonly domains: string[]
+    readonly sourceKeys: string[]
+    readonly reviewContext: string
+  },
+): void {
+  const withRuleGate = options.ruleGate !== false
+  if (withRuleGate) {
+    builder.addNode('rule_gate', ruleGateNode({
+      domains: input.domains,
+      sourceKeys: input.sourceKeys,
+      evaluator: requireRuleEvaluator(options),
+    }))
+  }
+  if (approval !== undefined && options.includeApproval !== false) {
+    builder.addNode('approval', handlerNode(approval, { review_context: input.reviewContext }))
+    builder.addEdge('conclude', 'approval')
+    builder.addEdge('approval', withRuleGate ? 'rule_gate' : '__end__')
+  } else {
+    builder.addEdge('conclude', withRuleGate ? 'rule_gate' : '__end__')
+  }
+  if (withRuleGate) builder.addEdge('rule_gate', '__end__')
 }
 
 /** 构造规则门的失败结果（配置/评估器错误按 Must 级阻断）。 */

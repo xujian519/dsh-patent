@@ -12,6 +12,7 @@ import { escapeRegExp } from '@deepseek-ai/dsh-value'
 
 import {
   articleReferenceIdentity,
+  dedupeReferenceCandidates,
   expandReferenceCandidates,
   formatArticleCitation,
   formatCnNumber,
@@ -24,6 +25,7 @@ import {
   stripBookMarks,
   trimPunctuation,
   UNRECOGNIZED_ARTICLE_TOKEN_SOURCE,
+  type StatuteGroups,
   type UnrecognizedReferenceSummary,
 } from '@deepseek-ai/dsh-law-core'
 import type { LegalLawName, LegalLawReference } from './types.ts'
@@ -153,21 +155,6 @@ export type LegalLawReferenceParser = {
   scanUnrecognizedSummary(text: string, recognized: readonly LegalLawReference[]): UnrecognizedReferenceSummary
 }
 
-/** The groups each statute pattern always captures, typed for direct use. */
-type StatuteGroups = {
-  law: string
-  article?: string
-  amendment?: string
-  paragraph?: string
-  item?: string
-  itemParen?: string
-  subitem?: string
-  subitemParen?: string
-  rangeStart?: string
-  rangeEnd?: string
-  list?: string
-}
-
 /** One parsed candidate with its span in the scanned text. */
 type Candidate = { start: number; end: number; reference: LegalLawReference }
 
@@ -234,15 +221,11 @@ function parseText(text: string, state: ParserState): ParsedText {
     normalized.length,
     (candidate, limit) => readArticleContinuations(normalized, candidate, limit),
   )
-  const seen = new Set<string>()
-  const references: LegalLawReference[] = []
-  for (const candidate of expanded) {
-    const key = referenceIdentity(candidate.reference)
-    if (seen.has(key)) continue
-    seen.add(key)
-    references.push(candidate.reference)
+  return {
+    normalized,
+    expanded,
+    references: dedupeReferenceCandidates(expanded, referenceIdentity),
   }
-  return { normalized, expanded, references }
 }
 
 /** A fragment pattern that looks like a citation but was not resolved. */

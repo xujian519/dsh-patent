@@ -39,8 +39,7 @@ import {
 } from './payload-escape-hatch.ts'
 import { assertPayloadMatchesSchema } from './schema.ts'
 import {
-  buildFigure,
-  evidenceIssue,
+  compileFigureResult,
   inputRecord,
   optionalArray,
   optionalBoolean,
@@ -267,24 +266,17 @@ function compileAppearance(request: FigureTypeCompileRequest): FigureTypeCompile
       ...(input.captionFontMm === undefined ? {} : { captionFontMm: input.captionFontMm }),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: APPEARANCE_TYPE,
-      view: views[0] as DrawingView,
-      views: [...views, ...extras],
-      componentIds: [],
-      relationIds: [],
-      payload,
-      annotations,
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: APPEARANCE_TYPE,
+    view: views[0] as DrawingView,
+    views: [...views, ...extras],
+    componentIds: [],
+    relationIds: [],
+    payload,
+    annotations,
     components: [],
     relations: [],
-    issues,
-  }
+  })
 }
 
 /**
@@ -352,23 +344,16 @@ function compileDotRaw(request: FigureTypeCompileRequest): FigureTypeCompileResu
       `raw_dot 含文件引用属性 ${fileReference}=：附图必须自包含，DOT 不得引用宿主文件`,
     )
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: DOT_RAW_TYPE,
-      view: primaryView(request.figureId, viewName(record, '原始 DOT', DOT_RAW_TYPE)),
-      componentIds: [],
-      relationIds: [],
-      payload: { version: 1, dot },
-      annotations: viewAnnotations(request.figureId, record, DOT_RAW_TYPE),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: DOT_RAW_TYPE,
+    view: primaryView(request.figureId, viewName(record, '原始 DOT', DOT_RAW_TYPE)),
+    componentIds: [],
+    relationIds: [],
+    payload: { version: 1, dot },
+    annotations: viewAnnotations(request.figureId, record, DOT_RAW_TYPE),
     components: [],
     relations: [],
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S escape hatch 节点投影回原始 DOT 输入。 */
@@ -382,23 +367,16 @@ function projectDotRaw(figure: PdirFigure): JsonValue {
 function compileTemplate(request: FigureTypeCompileRequest): FigureTypeCompileResult {
   const record = inputRecord(request.input, TEMPLATE_TYPE)
   const template = requireEnum(record.template, DIAGRAM_TEMPLATE_NAMES, 'template', TEMPLATE_TYPE)
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: TEMPLATE_TYPE,
-      view: primaryView(request.figureId, viewName(record, '内置模板', TEMPLATE_TYPE)),
-      componentIds: [],
-      relationIds: [],
-      payload: { version: 1, template },
-      annotations: viewAnnotations(request.figureId, record, TEMPLATE_TYPE),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: TEMPLATE_TYPE,
+    view: primaryView(request.figureId, viewName(record, '内置模板', TEMPLATE_TYPE)),
+    componentIds: [],
+    relationIds: [],
+    payload: { version: 1, template },
+    annotations: viewAnnotations(request.figureId, record, TEMPLATE_TYPE),
     components: [],
     relations: [],
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S escape hatch 节点投影回内置模板输入。 */

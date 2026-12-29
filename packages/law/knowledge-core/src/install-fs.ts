@@ -7,9 +7,39 @@
  * @module @deepseek-ai/dsh-knowledge-core/install-fs
  */
 
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { resolveRealPath } from './real-path.ts'
+
+/** Size and paths shared by every knowledge-database install result. */
+export interface KnowledgeInstallResult {
+  /** Source database path. */
+  input: string
+  /** Trimmed database path. */
+  output: string
+  /** Source size in bytes. */
+  inputBytes: number
+  /** Trimmed size in bytes. */
+  outputBytes: number
+}
+
+/**
+ * Verify the source exists, differs from the target path, and return its size.
+ * @param input - Source database path.
+ * @param output - Target database path.
+ * @param sourceLabel - Source file name shown in the missing-input error.
+ * @returns Source database size in bytes.
+ */
+export function assertDistinctInstallPaths(input: string, output: string, sourceLabel: string): number {
+  if (!existsSync(input)) {
+    throw /* plain-error: 安装命令面向 CLI 用户，消息由 bin 打印后退出；沿用迁移前各域安装器的原生 Error */ new Error(`输入库不存在（${input}）。请用 --from 指定 ${sourceLabel} 路径。`)
+  }
+  if (resolveRealPath(input) === resolveRealPath(output)) {
+    throw /* plain-error: 安装命令面向 CLI 用户，消息由 bin 打印后退出；沿用迁移前各域安装器的原生 Error */ new Error('--output 与 --input 指向同一文件（含路径别名），会破坏源库，请指定不同输出路径。')
+  }
+  return statSync(input).size
+}
 
 /**
  * 读取表的行数。

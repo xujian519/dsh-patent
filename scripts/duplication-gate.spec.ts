@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   BASELINE_PATH,
-  TIGHTENED_DOMAINS,
   TIGHTENED_MIN_LINES,
   TIGHTENED_MIN_TOKENS,
   crossDomainPairs,
   detectClonePairs,
+  detectCrossDomainPairs,
+  detectTightenedPairs,
   diffClonePairs,
   normalizeDuplicatePath,
   readBaseline,
@@ -64,6 +65,10 @@ function writeFixture(): string {
   ].join('\n')
   writeFileSync(join(fixture, 'packages/patent/alpha.ts'), `export function alpha(config: unknown) {\n${shared}\n}\n`)
   writeFileSync(join(fixture, 'packages/patent/beta.ts'), `export function beta(config: unknown) {\n${shared}\n}\nexport const extra = 1\n`)
+  // A shared test module clones the source; a per-case suite repeats it and stays unscanned.
+  mkdirSync(join(fixture, 'packages/patent/tests'), { recursive: true })
+  writeFileSync(join(fixture, 'packages/patent/tests/helpers.ts'), `export function helper(config: unknown) {\n${shared}\n}\n`)
+  writeFileSync(join(fixture, 'packages/patent/tests/case.spec.ts'), `export function caseArrangement(config: unknown) {\n${shared}\n}\n`)
   writeFileSync(join(fixture, 'packages/legal/alpha.ts'), `export function legalAlpha(source: string) {\n${legalShared}\n}\n`)
   writeFileSync(join(fixture, 'packages/legal/beta.ts'), `export function legalBeta(source: string) {\n${legalShared}\n}\n`)
   // Shares the patent block, so it pairs across the domain split.
@@ -108,25 +113,24 @@ describe('duplication gate', () => {
 
   it('收紧遍覆盖 legal 域，并把跨域克隆单独归类', () => {
     const root = writeFixture()
-    const tightened = TIGHTENED_DOMAINS.flatMap(domain => detectClonePairs(
-      root,
-      [domain],
-      TIGHTENED_THRESHOLDS,
-      { maskMarkers: false },
-    ))
+    const tightened = detectTightenedPairs(root)
     expect(tightened).toContain('packages/patent/alpha.ts|packages/patent/beta.ts')
     expect(tightened).toContain('packages/legal/alpha.ts|packages/legal/beta.ts')
 
-    const cross = crossDomainPairs(detectClonePairs(
-      root,
-      TIGHTENED_DOMAINS,
-      TIGHTENED_THRESHOLDS,
-      { maskMarkers: false },
-    ))
+    const cross = detectCrossDomainPairs(root)
     expect(cross).toContain('packages/legal/cross.ts|packages/patent/alpha.ts')
     expect(cross).not.toContain('packages/legal/alpha.ts|packages/legal/beta.ts')
     expect(crossDomainPairs(['packages/patent/a.ts|packages/patent/b.ts', 'scripts/x.ts|scripts/y.ts']))
       .toEqual([])
+  })
+
+  it('收紧遍读共享测试模块，不读逐用例套件', () => {
+    const root = writeFixture()
+    const tightened = detectTightenedPairs(root)
+    expect(tightened).toContain('packages/patent/alpha.ts|packages/patent/tests/helpers.ts')
+    expect(tightened.some(pair => pair.includes('case.spec.ts'))).toBe(false)
+    const sourceOnly = detectClonePairs(root, ['packages/patent'], TIGHTENED_THRESHOLDS, { maskMarkers: false })
+    expect(sourceOnly.some(pair => pair.includes('/tests/'))).toBe(false)
   })
 
   it('缺少跨域清单的基线按损坏处理，而不是读成零接受', () => {
@@ -167,20 +171,8 @@ describe('duplication gate', () => {
     const baseline = readBaseline(ROOT)
     expect(baseline.minTokens).toBe(TIGHTENED_MIN_TOKENS)
     expect(baseline.minLines).toBe(TIGHTENED_MIN_LINES)
-    const current = TIGHTENED_DOMAINS.flatMap(domain => detectClonePairs(
-      ROOT,
-      [domain],
-      TIGHTENED_THRESHOLDS,
-      { maskMarkers: false },
-    ))
-    expect(diffClonePairs(baseline.pairs, current)).toEqual({ added: [], stale: [] })
-    const cross = crossDomainPairs(detectClonePairs(
-      ROOT,
-      TIGHTENED_DOMAINS,
-      TIGHTENED_THRESHOLDS,
-      { maskMarkers: false },
-    ))
-    expect(diffClonePairs(baseline.crossDomainPairs, cross)).toEqual({ added: [], stale: [] })
+    expect(diffClonePairs(baseline.pairs, detectTightenedPairs(ROOT))).toEqual({ added: [], stale: [] })
+    expect(diffClonePairs(baseline.crossDomainPairs, detectCrossDomainPairs(ROOT))).toEqual({ added: [], stale: [] })
     expect(runDuplicationGate(ROOT)).toBe(0)
   })
 

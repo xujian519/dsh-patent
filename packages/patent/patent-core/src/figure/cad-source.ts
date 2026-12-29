@@ -8,8 +8,7 @@
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { isRecord } from '@deepseek-ai/dsh-value'
-import { requireCadObjectFields } from './cad-field-validation.ts'
+import { createCadFieldValidators } from './cad-field-validation.ts'
 import { canonicalJson } from './digest.ts'
 import { SOURCE_MEDIA_TYPES } from './pdir.ts'
 import type { SourceContentRef, SourceMediaType } from './pdir.ts'
@@ -113,36 +112,12 @@ function fail(code: CadSourceErrorCode, message: string): never {
   throw new CadSourceError(code, message)
 }
 
-function requireRecord(value: unknown, path: string, code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): Record<string, unknown> {
-  if (!isRecord(value)) fail(code, `${path} 必须是对象`)
-  return value
-}
-
-function requireKeys(
-  value: Record<string, unknown>,
-  path: string,
-  required: readonly string[],
-  optional: readonly string[] = [],
-): void {
-  requireCadObjectFields(value, path, required, optional, message => fail('CAD_SOURCE_INVALID_FIELD', message))
-}
+const { record: requireRecord, requireKeys, array: requireArray, oneOf: requireOneOf, json: requireJsonValue } = createCadFieldValidators<CadSourceErrorCode>(fail, 'CAD_SOURCE_INVALID_FIELD')
 
 function requireString(value: unknown, path: string, code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): string {
   if (typeof value !== 'string' || value.trim().length === 0) fail(code, `${path} 必须是非空字符串`)
   if (CONTROL_PATTERN.test(value)) fail(code, `${path} 不能包含控制字符`)
   return value
-}
-
-function requireArray(value: unknown, path: string): readonly unknown[] {
-  if (!Array.isArray(value)) fail('CAD_SOURCE_INVALID_FIELD', `${path} 必须是数组`)
-  return value
-}
-
-function requireOneOf<T extends string>(value: unknown, path: string, values: readonly T[], code: CadSourceErrorCode = 'CAD_SOURCE_INVALID_FIELD'): T {
-  if (typeof value !== 'string') fail(code, `${path} 必须是字符串`)
-  const match = values.find(candidate => candidate === value)
-  if (match === undefined) fail(code, `${path} 不是已支持取值：${value}`)
-  return match
 }
 
 function isSafeReference(value: string): boolean {
@@ -156,26 +131,6 @@ function isSafeNameHint(value: string): boolean {
 
 function isSourceMediaType(value: string): value is SourceMediaType {
   return SOURCE_MEDIA_TYPES.some(candidate => candidate === value)
-}
-
-function assertJsonValue(value: unknown, path: string): asserts value is JsonValue {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) fail('CAD_SOURCE_INVALID_FIELD', `${path} 必须是有限数`)
-    return
-  }
-  if (Array.isArray(value)) {
-    for (const [index, entry] of value.entries()) assertJsonValue(entry, `${path}[${String(index)}]`)
-    return
-  }
-  if (isRecord(value)) {
-    for (const [key, entry] of Object.entries(value)) {
-      if (CONTROL_PATTERN.test(key)) fail('CAD_SOURCE_INVALID_FIELD', `${path} 的键包含控制字符`)
-      assertJsonValue(entry, `${path}.${key}`)
-    }
-    return
-  }
-  fail('CAD_SOURCE_INVALID_FIELD', `${path} 必须是 JSON 值`)
 }
 
 function assertSourceContentRef(value: unknown, path: string): asserts value is SourceContentRef {
@@ -234,7 +189,7 @@ function assertExportFile(value: unknown, path: string): asserts value is CadExp
   const format = requireOneOf(record['format'], `${path}.format`, EXPORT_FORMATS)
   requireOneOf(record['unit'], `${path}.unit`, ['mm'] as const)
   const options = requireRecord(record['options'], `${path}.options`)
-  assertJsonValue(options, `${path}.options`)
+  requireJsonValue(options, `${path}.options`)
   assertSourceContentRef(record['content'], `${path}.content`)
   const expected = EXPORT_MEDIA_TYPES[format]
   if (record['content'].mediaType !== expected) {

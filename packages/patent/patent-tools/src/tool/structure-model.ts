@@ -6,6 +6,7 @@
 
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../error.ts'
 import { SUPPORTED_MODEL_EXTENSIONS, type StructureAnchorVisibility } from '../figure/freecad-renderer.ts'
 import { STRUCTURE_VIEWS } from '../figure/freecad-structure-script.ts'
@@ -293,11 +294,6 @@ function isFiniteNumber(value: unknown): value is number {
 /** 有限数值数组判断。 */
 function isFiniteNumberArray(value: unknown): value is number[] {
   return Array.isArray(value) && value.every(isFiniteNumber)
-}
-
-/** JSON 对象判断：视图条目在解析后仍是未知值，先确认形状再读字段。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

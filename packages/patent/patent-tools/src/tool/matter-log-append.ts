@@ -24,6 +24,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import {
   PatentCaseProtocolError,
@@ -430,10 +431,6 @@ const MANAGED_MATTER_LOG_PRODUCER = {
 } as const
 
 const MATTER_ACTION_SET: ReadonlySet<string> = new Set(MATTER_ACTIONS)
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function readStringArray(value: unknown, field: string): readonly string[] {
   if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {

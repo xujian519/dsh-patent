@@ -31,6 +31,11 @@ export type StatuteArticleGroups = {
   list?: string
 }
 
+/** Named groups captured by a statute citation pattern, including the law name. */
+export type StatuteGroups = StatuteArticleGroups & {
+  law: string
+}
+
 /** Split a compressed enumeration into its article-number tokens. */
 function splitArticleList(raw: string): string[] {
   return raw.split(/[、，,和及与]/u).map(part => part.trim()).filter(part => part !== '')
@@ -217,6 +222,27 @@ export function expandReferenceCandidates<
   }
   expanded.sort((a, b) => a.start - b.start)
   return expanded
+}
+
+/**
+ * Deduplicate expanded candidates by reference identity, preserving first-occurrence order.
+ * @param expanded - Expanded candidates in text order.
+ * @param identity - Stable identity for one reference.
+ * @returns Unique references in first-occurrence order.
+ */
+export function dedupeReferenceCandidates<TReference>(
+  expanded: readonly { readonly reference: TReference }[],
+  identity: (reference: TReference) => string,
+): TReference[] {
+  const seen = new Set<string>()
+  const references: TReference[] = []
+  for (const candidate of expanded) {
+    const key = identity(candidate.reference)
+    if (seen.has(key)) continue
+    seen.add(key)
+    references.push(candidate.reference)
+  }
+  return references
 }
 
 /** One unrecognized-fragment scan result, keeping counts separate from display truncation. */

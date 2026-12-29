@@ -5,6 +5,8 @@
  * @module @deepseek-ai/dsh-patent-knowledge/types
  */
 
+import type { KnowledgeInstallResult } from '@deepseek-ai/dsh-knowledge-core'
+
 /** Deployment-varying knowledge configuration. */
 export interface Config {
   /**
@@ -59,15 +61,7 @@ export interface InstallKnowledgeDbOptions {
 }
 
 /** Result of one install run. */
-export interface InstallResult {
-  /** Source database path. */
-  input: string
-  /** Trimmed database path. */
-  output: string
-  /** Source size in bytes. */
-  inputBytes: number
-  /** Trimmed size in bytes. */
-  outputBytes: number
+export interface InstallResult extends KnowledgeInstallResult {
   /** Dropped tables. */
   dropped: string[]
   /** Number of chunks compressed (0 when compression was disabled). */

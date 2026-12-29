@@ -12,6 +12,7 @@ import type {
   DraftQualitySummary,
   DraftQualityVerdict,
 } from '../quality/ledger.ts'
+import { summarizeDraftQuality } from '../quality/ledger.ts'
 import {
   evaluateFilingGateSignals,
   FILING_REVIEW_GATE_META,
@@ -69,21 +70,8 @@ export function reconcileFilingDraftQuality(
 ): DraftQualitySummary {
   const gateVerdicts = evaluateFilingGateSignals(state, degradedSteps)
   const verdicts = gateVerdicts.map(toVerdict)
-  const passed = verdicts.filter(verdict => verdict.status === 'passed').length
-  const failed = verdicts.filter(verdict => verdict.status === 'failed').length
-  const unassessed = verdicts.filter(verdict => verdict.status === 'unassessed').length
-  const assessed = passed + failed
   const readiness: DraftQualityReadiness = resolveFilingReviewReadiness(gateVerdicts)
-  return {
-    verdicts,
-    passed,
-    failed,
-    unassessed,
-    assessed,
-    score: assessed === 0 ? 0 : Math.round((passed / assessed) * 100),
-    passedAll: assessed > 0 && failed === 0 && unassessed === 0,
-    readiness,
-  }
+  return summarizeDraftQuality(verdicts, readiness)
 }
 
 /** filing 质量账本对应的门 id 列表，供渲染确定行顺序。 */

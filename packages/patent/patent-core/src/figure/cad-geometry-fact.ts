@@ -8,8 +8,7 @@
  */
 
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { isRecord } from '@deepseek-ai/dsh-value'
-import { requireCadObjectFields } from './cad-field-validation.ts'
+import { createCadFieldValidators } from './cad-field-validation.ts'
 import { canonicalJson, sha256Hex } from './digest.ts'
 import type { SourceContentRef } from './pdir.ts'
 
@@ -75,7 +74,6 @@ export class CadGeometryFactError extends HarnessError {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/u
-const CONTROL = /[\u0000-\u001f\u007f]/u
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,128}$/u
 const OBSERVATIONS: readonly CadGeometryObservation[] = ['observed', 'absent', 'not_assessed']
 
@@ -83,33 +81,12 @@ function fail(code: CadGeometryFactErrorCode, message: string): never {
   throw new CadGeometryFactError(code, message)
 }
 
-function record(value: unknown, path: string): Record<string, unknown> {
-  if (!isRecord(value)) fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path} 必须是对象`)
-  return value
-}
-
-function requireKeys(value: Record<string, unknown>, path: string, required: readonly string[], optional: readonly string[] = []): void {
-  requireCadObjectFields(value, path, required, optional, message => fail('CAD_GEOMETRY_FACT_INVALID_FIELD', message))
-}
-
-function text(value: unknown, path: string): string {
-  if (typeof value !== 'string' || value.trim() === '' || CONTROL.test(value)) {
-    fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path} 必须是非空安全字符串`)
-  }
-  return value
-}
+const { record, requireKeys, text, finite } = createCadFieldValidators(fail, 'CAD_GEOMETRY_FACT_INVALID_FIELD')
 
 function safeId(value: unknown, path: string): string {
   const result = text(value, path)
   if (!SAFE_ID.test(result)) fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path} 必须是安全的对象标识`)
   return result
-}
-
-function finite(value: unknown, path: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    fail('CAD_GEOMETRY_FACT_INVALID_FIELD', `${path} 必须是有限数`)
-  }
-  return value
 }
 
 function tuple3(value: unknown, path: string): readonly [number, number, number] {

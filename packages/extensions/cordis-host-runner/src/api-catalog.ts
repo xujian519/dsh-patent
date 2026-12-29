@@ -11610,8 +11610,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type FailurePatternId = Branded<\'FailurePatternId\'>;',
   },
   {
+    name: 'FeatureCoverageEvidence',
+    declaration: 'export type FeatureCoverageEvidence = {\n    readonly objectKind: \'component\' | \'relation\' | \'view\';\n    readonly objectId: string;\n    readonly source: string;\n    readonly quote: string;\n    readonly paragraph?: string;\n    readonly locator?: string;\n};',
+  },
+  {
     name: 'FeatureCoverageFeature',
     declaration: 'export type FeatureCoverageFeature = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly figureNeeded?: boolean;\n    readonly refNumbers?: readonly string[];\n    readonly relation?: {\n        readonly source: string;\n        readonly target: string;\n        readonly kind?: string;\n        readonly direction?: \'directed\' | \'undirected\';\n    };\n    readonly geometryFactRefs?: readonly SourceContentRef[];\n};',
+  },
+  {
+    name: 'FeatureCoverageFigureLink',
+    declaration: 'export type FeatureCoverageFigureLink = {\n    readonly figureNumber: number;\n    readonly figureId: FigureId;\n    readonly viewIds: readonly ViewId[];\n    readonly components: readonly ComponentId[];\n    readonly relations: readonly RelationId[];\n};',
+  },
+  {
+    name: 'FeatureCoverageGeometryFactSummary',
+    declaration: 'export type FeatureCoverageGeometryFactSummary = {\n    readonly ref: SourceContentRef;\n    readonly factSha256: string;\n    readonly kind?: CadGeometryFact[\'kind\'];\n    readonly observation: CadGeometryObservation;\n    readonly providerId?: string;\n};',
+  },
+  {
+    name: 'FeatureCoverageOriginalRegion',
+    declaration: 'export type FeatureCoverageOriginalRegion = {\n    readonly figureNumber: number;\n    readonly componentRef?: string;\n    readonly region: {\n        readonly xMm: number;\n        readonly yMm: number;\n        readonly widthMm: number;\n        readonly heightMm: number;\n    };\n    readonly confirmed: boolean;\n    readonly sourceQuote?: string;\n};',
   },
   {
     name: 'FeedbackCategory',
@@ -11655,7 +11671,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageGeometryFactSummary',
-    declaration: 'export type FigureCoverageGeometryFactSummary = {\n    readonly ref: SourceContentRef;\n    readonly factSha256: string;\n    readonly kind?: CadGeometryFact[\'kind\'];\n    readonly observation: CadGeometryObservation;\n    readonly providerId?: string;\n};',
+    declaration: 'export type FigureCoverageGeometryFactSummary = FeatureCoverageGeometryFactSummary;',
   },
   {
     name: 'FigureCoverageIssue',
@@ -11671,11 +11687,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FigureCoverageOriginalRegion',
-    declaration: 'export type FigureCoverageOriginalRegion = {\n    readonly figureNumber: number;\n    readonly componentRef?: string;\n    readonly region: {\n        readonly xMm: number;\n        readonly yMm: number;\n        readonly widthMm: number;\n        readonly heightMm: number;\n    };\n    readonly confirmed: boolean;\n    readonly sourceQuote?: string;\n};',
+    declaration: 'export type FigureCoverageOriginalRegion = FeatureCoverageOriginalRegion;',
   },
   {
     name: 'FigureCoverageRow',
-    declaration: 'export type FigureCoverageRow = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly status: \'no_figure_needed\' | \'shown\' | \'text_only\' | \'pending_verification\' | \'contradiction\';\n    readonly reason: string;\n    readonly specification?: {\n        readonly paragraph: string;\n        readonly quote: string;\n    };\n    readonly figures: readonly {\n        readonly figureNumber: number;\n        readonly figureId: FigureId;\n        readonly viewIds: readonly ViewId[];\n        readonly components: readonly ComponentId[];\n        readonly relations: readonly RelationId[];\n    }[];\n    readonly evidence: readonly {\n        readonly objectKind: \'component\' | \'relation\' | \'view\';\n        readonly objectId: string;\n        readonly source: string;\n        readonly quote: string;\n        readonly paragraph?: string;\n        readonly locator?: string;\n    }[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFactSummary[];\n    readonly issues: readonly FigureCoverageIssue[];\n};',
+    declaration: 'export type FigureCoverageRow = {\n    readonly claimId: string;\n    readonly feature: string;\n    readonly status: \'no_figure_needed\' | \'shown\' | \'text_only\' | \'pending_verification\' | \'contradiction\';\n    readonly reason: string;\n    readonly specification?: {\n        readonly paragraph: string;\n        readonly quote: string;\n    };\n    readonly figures: readonly FeatureCoverageFigureLink[];\n    readonly evidence: readonly FeatureCoverageEvidence[];\n    readonly originalRegions?: readonly FigureCoverageOriginalRegion[];\n    readonly geometryFacts?: readonly FigureCoverageGeometryFactSummary[];\n    readonly issues: readonly FigureCoverageIssue[];\n};',
   },
   {
     name: 'FigureEvidenceGrade',
@@ -17838,6 +17854,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface VerifiedWebhookDelivery<K extends string = string> {\n    readonly kind: K;\n    readonly source: WebhookSourceId;\n    readonly deliveryId: WebhookDeliveryId;\n    readonly event: WebhookEventOf<K>;\n    readonly receivedAt: number;\n}',
   },
   {
+    name: 'VersionReviewCategory',
+    declaration: 'export type VersionReviewCategory = \'layout\' | \'numerals\' | \'component-added\' | \'component-removed\' | \'component-changed\' | \'relation-added\' | \'relation-removed\' | \'relation-changed\' | \'geometry-changed\';',
+  },
+  {
     name: 'VersionReviewClaimedOriginalFinding',
     declaration: 'export type VersionReviewClaimedOriginalFinding = {\n    readonly subject: \'component\' | \'relation\';\n    readonly id: string;\n    readonly quote: string;\n    readonly status: \'located\' | \'not-found\' | \'unverified\';\n    readonly location?: VersionReviewOriginalDisclosureLocation;\n    readonly message: string;\n};',
   },
@@ -17847,7 +17867,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'VersionReviewDifference',
-    declaration: 'export type VersionReviewDifference = {\n    readonly category: \'layout\' | \'numerals\' | \'component-added\' | \'component-removed\' | \'component-changed\' | \'relation-added\' | \'relation-removed\' | \'relation-changed\' | \'geometry-changed\';\n    readonly code: string;\n    readonly message: string;\n    readonly subjectKind: \'component\' | \'relation\' | \'geometry\' | \'numeral\' | \'layout\';\n    readonly subjectId?: string;\n    readonly originalValue?: string;\n    readonly currentValue?: string;\n    readonly originalDisclosure?: VersionReviewOriginalDisclosureLocation;\n    readonly requiresProfessionalReview: boolean;\n};',
+    declaration: 'export type VersionReviewDifference = {\n    readonly category: VersionReviewCategory;\n    readonly code: string;\n    readonly message: string;\n    readonly subjectKind: \'component\' | \'relation\' | \'geometry\' | \'numeral\' | \'layout\';\n    readonly subjectId?: string;\n    readonly originalValue?: string;\n    readonly currentValue?: string;\n    readonly originalDisclosure?: VersionReviewOriginalDisclosureLocation;\n    readonly requiresProfessionalReview: boolean;\n};',
   },
   {
     name: 'VersionReviewOriginalDisclosureLocation',

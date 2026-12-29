@@ -1038,16 +1038,16 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 ## 2026-12-29 更新（专利域 D13 质量门基线预算与清退清单）
 
 - **门禁**：`pnpm run verify-baseline-budgets` 是 `pnpm run hygiene` 的叶子门禁。它度量 `scripts/` 下每个 `*baseline*.json` 的已登记规模，与 `scripts/baseline-budgets.json` 的上限比较：超限、缺少上限、清单未登记的基线、清单登记但文件缺失都失败；低于上限时打印可下调幅度。多接受一条发现因此必须改上限，而不是在基线文件里加一行。
-- **度量**：清点型基线（`recorded-counts`）合计全部已登记次数；`duplication-baseline.json` 取 `pairs` 与 `crossDomainPairs` 的条目数；`preset-divergence-baseline.json` 取 `rows` 与 `rowSets` 的键数；`test-skip-baseline.json` 取各平台 `skipped`。`preset-mode-baseline.json` 登记的是各模式被要求携带的权威行，不记录被容忍的发现，列为豁免并写明理由。
+- **度量**：清点型基线（`recorded-counts`）合计全部已登记次数，分布按路径含 `/tests/` 或以 `.spec.ts`、`.test.ts` 结尾判为测试；`duplication-baseline.json` 取 `pairs` 与 `crossDomainPairs` 的条目数；`preset-divergence-baseline.json` 取 `rows` 与 `rowSets` 的键数；`test-skip-baseline.json` 取各平台 `skipped`。`preset-mode-baseline.json` 登记的是各模式被要求携带的权威行，不记录被容忍的发现，列为豁免并写明理由。
 - **清退清单**（上限取 2026-12-29 实测；每清退一条，在同一 PR 内下调上限）：
 
 | 基线 | 度量 | 上限 | 分布 | 清退入口 |
 |---|---|---:|---|---|
 | `typed-errors.baseline.json` | 已登记次数 | 4637 | 1167 个产品源文件 | `pnpm run verify-typed-errors --prune` 先退休 22 条陈旧条目，其余改成 `HarnessError` 或写明 `plain-error` 理由 |
-| `no-unknown-casts.baseline.json` | 已登记次数 | 1296 | 测试 443 文件 1142 条，产品源码 108 文件 154 条 | 先清测试：改成类型化值或边界校验 |
-| `no-nested-ternary.baseline.json` | 已登记次数 | 1771 | 产品源码 655 文件 1280 条，测试 276 文件 491 条 | 先清产品源码：改成显式分支 |
+| `no-unknown-casts.baseline.json` | 已登记次数 | 1296 | 测试 442 文件 1139 条，产品源码 109 文件 157 条 | 先清测试：改成类型化值或边界校验 |
+| `no-nested-ternary.baseline.json` | 已登记次数 | 1771 | 产品源码 658 文件 1284 条，测试 273 文件 487 条 | 先清产品源码：改成显式分支 |
 | `client-domain-graph.baseline.json` | 已登记次数 | 73 | 71 条跨域导入 | 把跨域导入收敛到组装点后 `--prune` |
-| `no-new-deprecated-api-uses.baseline.json` | 已登记次数 | 57 | 35 个产品源文件 | 迁移到替代 API |
+| `no-new-deprecated-api-uses.baseline.json` | 已登记次数 | 57 | 36 个产品源文件 | 迁移到替代 API |
 | `cordis-root.baseline.json` | 已登记次数 | 40 | 测试 16 文件 26 条，其余 11 文件 14 条 | 改用注入的 Context |
 | `css-selectors.baseline.json` | 已登记次数 | 26 | 12 个样式表 | 给主体选择器加桶键，或改写选择器 |
 | `duplication-baseline.json` | 对数 | 248 + 14 | 域内 248 对、跨域 14 对 | 抽取共享实现后重录基线 |

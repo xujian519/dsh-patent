@@ -475,6 +475,8 @@ describe('client bundle purity gate', () => {
     expect(() => resolveId('@deepseek-ai/dsh-token-meter/client/internal')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-host-open-in-app/shared')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-native-command/types')).toBeNull()
+    expect(resolveId('@deepseek-ai/dsh-patent-workbench/types')).toBeNull()
+    expect(() => resolveId('@deepseek-ai/dsh-patent-workbench')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-native-command')).toThrow('client bundle purity')
     expect(() => resolveId('@deepseek-ai/dsh-host-open-in-app')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-plugin-manager/registry')).toBeNull()

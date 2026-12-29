@@ -10047,7 +10047,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CaseWorkspaceMode',
-    declaration: 'export type CaseWorkspaceMode = \'legacy\' | \'managed-local\';',
+    declaration: 'export type CaseWorkspaceMode = typeof LEGACY_WORKSPACE_MODE | typeof MANAGED_LOCAL_WORKSPACE_MODE;',
   },
   {
     name: 'ChangeRequestActivity',
@@ -18323,7 +18323,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceModeBinding',
-    declaration: 'export interface WorkspaceModeBinding {\n    readonly workspaceRoot: string;\n    readonly mode: \'managed-local\';\n}',
+    declaration: 'export interface WorkspaceModeBinding {\n    readonly workspaceRoot: string;\n    readonly mode: typeof MANAGED_LOCAL_WORKSPACE_MODE;\n}',
   },
   {
     name: 'WorkspaceOrderValue',

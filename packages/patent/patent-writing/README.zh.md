@@ -48,7 +48,7 @@ kind: "package-reference"
 
 ### 已提交状态索引
 
-`ManagedWritingSnapshot` 为一次 `readCaseProjection` 结果中的记录建立索引。它把 `patent.writing.document` 资源解析到确切的 `case.revision` 记录与一份被引用的元数据记录，校验资源、项目、版本以及元数据归属，并拒绝歧义的单头状态。文稿元数据包含 `resourceId`、`projectId`、`relativePath`、`documentType` 与 `operationId`；材料元数据来自 `patent.adoption.file`，必须与资源及版本标识一致。项目标识来自项目记录与项目范围资源，可选标题来自有效的 `patent.adoption.project` 记录，每个项目采用首条标题。
+`ManagedWritingSnapshot` 携带共享案件应用能力集读取一次案件投影，并通过 `@deepseek-ai/dsh-patent-case` 的 `indexCaseProjection` 查询，不再自行索引原始记录。它把 `patent.writing.document` 资源解析到确切的 `case.revision` 记录与一份被引用的元数据记录，校验资源、项目、版本以及元数据归属，并拒绝歧义的单头状态。文稿元数据包含 `resourceId`、`projectId`、`relativePath`、`documentType` 与 `operationId`；材料元数据来自 `patent.adoption.file`，必须与资源及版本标识一致。项目标识来自项目记录与项目范围资源，可选标题来自有效的 `patent.adoption.project` 记录，每个项目采用首条标题。
 
 ### 确定性文本分析
 

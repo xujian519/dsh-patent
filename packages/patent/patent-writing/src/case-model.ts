@@ -4,12 +4,15 @@
  */
 
 import { z } from 'zod'
+import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
 import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case'
+import { indexCaseProjection } from '@deepseek-ai/dsh-patent-case/protocol'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import type {
   CandidateId,
   CandidateTarget,
-  CaseRecord,
+  CaseProjectionIndex,
+  CaseRevisionRecord,
   Digest,
   MatterId,
   OperationId,
@@ -142,14 +145,12 @@ interface AdoptedFileMetadata {
   readonly byteLength: number
 }
 
-type RevisionRecord = Extract<CaseRecord, { readonly kind: 'case.revision' }>
-
 /** One committed document resource resolved to an exact revision and metadata record. */
 export interface ResolvedWritingDocument {
   readonly resource: ResourceProjection
   readonly projectId: ProjectId
   readonly revisionId: RevisionId
-  readonly revision: RevisionRecord
+  readonly revision: CaseRevisionRecord
   readonly metadataRecordId: Digest
   readonly metadata: WritingDocumentMetadata
   readonly metadataCreatedAt: string
@@ -160,7 +161,7 @@ export interface ResolvedWritingDocument {
 export interface ResolvedWritingMaterial {
   readonly resource: ResourceProjection
   readonly revisionId: RevisionId
-  readonly revision: RevisionRecord
+  readonly revision: CaseRevisionRecord
   readonly metadataRecordId: Digest
   readonly metadata: AdoptedFileMetadata
   readonly metadataCreatedAt: string
@@ -194,8 +195,7 @@ function byMaterialPathAndResource(left: WritingMaterialInfo, right: WritingMate
  * @remarks Each snapshot is bound to one projection read and one host call.
  */
 export class ManagedWritingSnapshot {
-  private readonly records: ReadonlyMap<string, RecordProjection>
-  private readonly revisionsById: ReadonlyMap<string, readonly RevisionRecord[]>
+  private readonly index: CaseProjectionIndex
 
   /**
    * Create a snapshot view over one already-derived case projection.
@@ -206,27 +206,20 @@ export class ManagedWritingSnapshot {
     readonly matterId: MatterId,
     readonly projection: PatentCaseProjection,
   ) {
-    this.records = new Map(projection.records.map(state => [state.id, state]))
-    const revisions = new Map<string, RevisionRecord[]>()
-    for (const state of projection.records) {
-      if (state.status !== 'valid' || state.record.kind !== 'case.revision') continue
-      const revisionId = state.record.body.revisionId
-      const entries = revisions.get(revisionId) ?? []
-      entries.push(state.record)
-      revisions.set(revisionId, entries)
-    }
-    this.revisionsById = revisions
+    this.index = indexCaseProjection(projection)
   }
 
   /**
-   * Read one authorized case projection and index its immutable records.
+   * Read one authorized case projection with application capabilities and index its immutable records.
    * @param patentCase - Public case service for the current host call.
    * @param workspaceRoot - Authorized workspace root containing the case package.
    * @param matterId - Stable case identity.
    * @returns A snapshot for reading committed writing state.
    */
   static async load(patentCase: PatentCase, workspaceRoot: string, matterId: MatterId): Promise<ManagedWritingSnapshot> {
-    const projection = await patentCase.readCaseProjection(workspaceRoot, matterId)
+    const projection = await patentCase.readCaseProjection(workspaceRoot, matterId, {
+      capabilities: [...APPLICATION_CASE_CAPABILITIES],
+    })
     return new ManagedWritingSnapshot(matterId, projection)
   }
 
@@ -252,12 +245,12 @@ export class ManagedWritingSnapshot {
     throw new PatentCaseProtocolError('POLICY_DENIED', `案件限制拒绝 ${request.action}：${reason}`)
   }
 
-  private revisionRecord(revisionId: RevisionId, errorCode: 'writing/document-unreadable' | 'writing/material-unreadable'): RevisionRecord {
-    const entries = this.revisionsById.get(revisionId) ?? []
+  private revisionRecord(revisionId: RevisionId, errorCode: 'writing/document-unreadable' | 'writing/material-unreadable'): CaseRevisionRecord {
+    const entries = this.index.revisionRecords(revisionId)
     if (entries.length !== 1) {
       throw writingError(errorCode, `版本 ${revisionId} 缺少唯一且有效的 case.revision 记录`)
     }
-    return entries[0] as RevisionRecord
+    return entries[0] as CaseRevisionRecord
   }
 
   private referencedDomainRecord<T>(
@@ -269,7 +262,7 @@ export class ManagedWritingSnapshot {
   ): { readonly recordId: Digest; readonly body: T; readonly createdAt: string } {
     const matches: RecordProjection[] = []
     for (const id of ids) {
-      const state = this.records.get(id)
+      const state = this.index.record(id)
       if (state !== undefined && state.kind === kind) matches.push(state)
     }
     if (matches.length === 0) throw writingError(errorCode, `${label}缺少 ${kind} 记录`)
@@ -314,9 +307,8 @@ export class ManagedWritingSnapshot {
    * @returns `true` when a `case.resource` writing document record is unsupported.
    */
   hasUnsupportedDocumentResource(): boolean {
-    return this.projection.records.some(state =>
+    return this.index.recordsOfType('case.resource').some(state =>
       state.status === 'unsupported'
-      && state.record.kind === 'case.resource'
       && state.record.body.domainType === WRITING_DOCUMENT_DOMAIN_TYPE)
   }
 
@@ -398,8 +390,8 @@ export class ManagedWritingSnapshot {
         contentDigest: resolved.revision.body.snapshotDigest,
       }
     }
-    const file = this.projection.resources.find(resource =>
-      resource.resourceId === resourceId && resource.domainType === ADOPTED_FILE_DOMAIN_TYPE)
+    const file = this.index.resourcesOfType(ADOPTED_FILE_DOMAIN_TYPE).find(resource =>
+      resource.resourceId === resourceId)
     if (file === undefined) {
       throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在 DOCX 来源 ${resourceId}`)
     }
@@ -423,8 +415,8 @@ export class ManagedWritingSnapshot {
       throw writingError('writing/document-unreadable', '案件包含需要当前宿主不支持能力的文稿资源')
     }
     const documents: WritingDocumentInfo[] = []
-    for (const resource of this.projection.resources) {
-      if (resource.domainType !== WRITING_DOCUMENT_DOMAIN_TYPE || resource.heads.length === 0) continue
+    for (const resource of this.index.resourcesOfType(WRITING_DOCUMENT_DOMAIN_TYPE)) {
+      if (resource.heads.length === 0) continue
       const resolved = this.resolveDocument(resource, null)
       documents.push({
         matterId: this.matterId,
@@ -445,8 +437,8 @@ export class ManagedWritingSnapshot {
    * @returns Resource projection, or `undefined` when this case has no such writing document.
    */
   documentResource(resourceId: ResourceId): ResourceProjection | undefined {
-    return this.projection.resources.find(resource =>
-      resource.resourceId === resourceId && resource.domainType === WRITING_DOCUMENT_DOMAIN_TYPE)
+    return this.index.resourcesOfType(WRITING_DOCUMENT_DOMAIN_TYPE)
+      .find(resource => resource.resourceId === resourceId)
   }
 
   /**
@@ -455,8 +447,7 @@ export class ManagedWritingSnapshot {
    */
   projectIds(): ReadonlySet<ProjectId> {
     const ids = new Set<ProjectId>()
-    for (const state of this.projection.records) {
-      if (state.status !== 'valid' || state.kind !== ADOPTED_PROJECT_RECORD_KIND) continue
+    for (const state of this.index.validRecordsOfType(ADOPTED_PROJECT_RECORD_KIND)) {
       const parsed = projectRecordSchema.safeParse(state.record.body)
       if (parsed.success) ids.add(parsed.data.projectId)
     }
@@ -469,8 +460,7 @@ export class ManagedWritingSnapshot {
    */
   projectTitles(): ReadonlyMap<ProjectId, string> {
     const titles = new Map<ProjectId, string>()
-    for (const state of this.projection.records) {
-      if (state.status !== 'valid' || state.kind !== ADOPTED_PROJECT_RECORD_KIND) continue
+    for (const state of this.index.validRecordsOfType(ADOPTED_PROJECT_RECORD_KIND)) {
       const parsed = projectRecordSchema.safeParse(state.record.body)
       if (!parsed.success || parsed.data.title === undefined) continue
       if (!titles.has(parsed.data.projectId)) titles.set(parsed.data.projectId, parsed.data.title)
@@ -498,8 +488,7 @@ export class ManagedWritingSnapshot {
    * @returns `true` when another committed or staged document metadata record claims the path.
    */
   hasDocumentPathConflict(projectId: ProjectId, relativePath: string, excludeResourceId: ResourceId): boolean {
-    for (const state of this.projection.records) {
-      if (state.status !== 'valid' || state.kind !== WRITING_DOCUMENT_RECORD_KIND) continue
+    for (const state of this.index.validRecordsOfType(WRITING_DOCUMENT_RECORD_KIND)) {
       const parsed = documentMetadataSchema.safeParse(state.record.body)
       if (!parsed.success) continue
       if (parsed.data.projectId === projectId
@@ -563,8 +552,8 @@ export class ManagedWritingSnapshot {
    */
   materials(): WritingMaterialInfo[] {
     const materials: WritingMaterialInfo[] = []
-    for (const resource of this.projection.resources) {
-      if (resource.domainType !== ADOPTED_FILE_DOMAIN_TYPE || resource.heads.length === 0) continue
+    for (const resource of this.index.resourcesOfType(ADOPTED_FILE_DOMAIN_TYPE)) {
+      if (resource.heads.length === 0) continue
       const resolved = this.resolveAdoptedFile(resource, null)
       if (!isPdfMaterial(resolved.metadata.relativePath, resolved.metadata.mediaType)) continue
       materials.push(this.materialInfoOf(resolved))
@@ -597,8 +586,7 @@ export class ManagedWritingSnapshot {
    * @returns Matching document resource identity, or `undefined`.
    */
   documentResourceIdByOperation(operationId: OperationId): ResourceId | undefined {
-    for (const state of this.projection.records) {
-      if (state.status !== 'valid' || state.record.kind !== 'case.resource') continue
+    for (const state of this.index.validRecordsOfType('case.resource')) {
       const body = state.record.body
       if (body.operationId !== operationId || body.domainType !== WRITING_DOCUMENT_DOMAIN_TYPE) continue
       if (body.scope !== 'project') continue
@@ -615,8 +603,7 @@ export class ManagedWritingSnapshot {
    */
   documentMetadataByOperation(operationId: OperationId, resourceId: ResourceId): ExistingDocumentMetadata | undefined {
     const matches: ExistingDocumentMetadata[] = []
-    for (const state of this.projection.records) {
-      if (state.status !== 'valid' || state.kind !== WRITING_DOCUMENT_RECORD_KIND) continue
+    for (const state of this.index.validRecordsOfType(WRITING_DOCUMENT_RECORD_KIND)) {
       const parsed = documentMetadataSchema.safeParse(state.record.body)
       if (!parsed.success || parsed.data.operationId !== operationId || parsed.data.resourceId !== resourceId) continue
       matches.push({ recordId: state.id as Digest, createdAt: state.record.createdAt })
@@ -637,7 +624,7 @@ export class ManagedWritingSnapshot {
     if (candidate === undefined) {
       throw writingError('writing/document-not-found', `案件 ${this.matterId} 不存在候选 ${candidateId}`)
     }
-    const state = this.records.get(candidate.recordId)
+    const state = this.index.record(candidate.recordId)
     if (state === undefined || state.status !== 'valid' || state.kind !== 'case.candidate'
       || state.record.kind !== 'case.candidate') {
       throw writingError('writing/document-unreadable', `候选 ${candidateId} 缺少唯一且有效的 case.candidate 记录`)
@@ -714,8 +701,7 @@ export class ManagedWritingSnapshot {
       .map(commit => commit.recordId))
     const heads: Digest[] = []
     const parents = new Set<Digest>()
-    for (const state of this.projection.records) {
-      if (state.status !== 'valid' || state.record.kind !== 'case.commit') continue
+    for (const state of this.index.validRecordsOfType('case.commit')) {
       if (!readyIds.has(state.id as Digest) || state.record.body.operationId === operationId) continue
       heads.push(state.id as Digest)
       for (const parent of state.record.body.parentCommitIds) parents.add(parent)

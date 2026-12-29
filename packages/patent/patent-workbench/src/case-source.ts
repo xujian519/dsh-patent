@@ -1,5 +1,7 @@
 import type { CaseSummary, FigureCaseSnapshot } from '@deepseek-ai/dsh-patent-core'
 import type {
+  AnnotationPatchRequest,
+  AnnotationPatchResult,
   CadSourceReviewThreadsRequest,
   CadSourceReviewThreadsResult,
   FigureCoverageMatrixRequest,
@@ -10,6 +12,7 @@ import type {
   WorkbenchFigureMediaPayload,
   WorkbenchFigureVersion,
   WorkbenchSpecificationParagraph,
+  RevisionApprovalRequest,
 } from './types.ts'
 
 /**
@@ -117,4 +120,26 @@ export interface WorkbenchCaseSource {
    * @returns Found flag and resolved paragraph text.
    */
   readSpecificationParagraph(caseId: string, paragraphRef: string): Promise<WorkbenchSpecificationParagraph>
+}
+
+/**
+ * Restricted revision commands implemented by both legacy and managed workbench adapters.
+ * Both adapters validate requests, enforce the deployment restricted-edit switch,
+ * serialize writes per case figure, and return structured results.
+ */
+export interface WorkbenchRevisionCommands {
+  /**
+   * Apply one restricted annotation patch.
+   * @param request - Patch bound to the current immutable artifact and SVG digest.
+   * @param signal - Optional carrier cancellation signal.
+   * @returns Structured applied, awaiting, rejected, stale, or conflict result.
+   */
+  applyAnnotationPatch(request: AnnotationPatchRequest, signal?: AbortSignal): Promise<AnnotationPatchResult>
+  /**
+   * Approve one shadow revision with a signed semantic receipt.
+   * @param request - Approval request bound to the pending artifact and semantic digest.
+   * @param signal - Optional carrier cancellation signal.
+   * @returns Structured applied, rejected, stale, or conflict result.
+   */
+  approveRevision(request: RevisionApprovalRequest, signal?: AbortSignal): Promise<AnnotationPatchResult>
 }

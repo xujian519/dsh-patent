@@ -14,6 +14,7 @@ import { resolve } from 'node:path'
 import {
   artifactRef,
   canonicalJson,
+  KeyedSerialQueue,
   sha256Hex,
   signApprovalReceipt,
   receiptRef,
@@ -48,6 +49,7 @@ import {
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import type { WorkbenchCaseReader } from './case-reader.ts'
 import { WorkbenchReadError, workbenchErrorOf } from './errors.ts'
+import type { WorkbenchRevisionCommands } from './case-source.ts'
 import type { RevisionApprovalRequest } from './types.ts'
 import { buildShadowFigureArtifact, planFigureAnnotationPatch } from './revision-plan.ts'
 import {
@@ -73,7 +75,7 @@ export type WorkbenchRevisionWriterOptions = {
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/
 
-const revisionChains = new Map<string, Promise<void>>()
+const revisionQueue = new KeyedSerialQueue()
 
 /**
  * Serialize write commands for one case figure within this Host process.
@@ -82,14 +84,7 @@ const revisionChains = new Map<string, Promise<void>>()
  * @returns The command result without changing its rejection.
  */
 export function enqueueRevision<T>(key: string, run: () => Promise<T>): Promise<T> {
-  const previous = revisionChains.get(key) ?? Promise.resolve()
-  const current = previous.then(run, run)
-  const settled = current.then(() => undefined, () => undefined)
-  revisionChains.set(key, settled)
-  void settled.then(() => {
-    if (revisionChains.get(key) === settled) revisionChains.delete(key)
-  })
-  return current
+  return revisionQueue.run(key, run)
 }
 
 /**
@@ -193,7 +188,7 @@ export function validateApprovalRequest(request: RevisionApprovalRequest): void 
 /**
  * Restricted revision writer over one configured workbench case root.
  */
-export class WorkbenchRevisionWriter {
+export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
   private readonly reader: WorkbenchCaseReader
   private readonly root: string | undefined
   private readonly restrictedEdit: boolean

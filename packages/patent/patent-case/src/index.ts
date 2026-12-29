@@ -69,7 +69,11 @@ import type {
   RevisionId,
 } from './types.ts'
 import { validateRecord } from './validate.ts'
-import { WorkspaceModeRuntime, type CaseWorkspaceMode, type WorkspaceModeBinding } from './workspace-mode.ts'
+import {
+  WorkspaceModeRuntime,
+  type CaseWorkspaceMode,
+  type WorkspaceModeBinding,
+} from './workspace-mode.ts'
 
 export { PatentCaseProtocolError } from './error.ts'
 export type { PatentCaseProtocolErrorCode } from './error.ts'
@@ -77,7 +81,16 @@ export type { Config, ResolvedConfig } from './config.ts'
 export type { CaseWorkspaceMode, WorkspaceModeBinding } from './workspace-mode.ts'
 export type * from './types.ts'
 export type { CaseAccessAuthorizer, CaseAccessCapability, CaseAccessRequest } from './access.ts'
-export type { CaseObjectContent, CaseRevisionContent, CaseRevisionSummary } from './case-query.ts'
+export type {
+  CaseObjectContent,
+  CaseRevisionContent,
+  CaseRevisionSummary,
+  CaseProjectionIndex,
+  CaseRecordOfKind,
+  CaseRevisionRecord,
+  ProjectionRecordOfKind,
+  ValidRecordOfKind,
+} from './case-query.ts'
 export type { CaseCandidateDraft, CaseCandidateResult, CaseHostWriter } from './host-writer.ts'
 export type { CasePackageReadOptions, CasePackageWriteResult } from './local-case-store.ts'
 export type { CaseIndexResource, CaseIndexSnapshot } from './local-case-catalog.ts'

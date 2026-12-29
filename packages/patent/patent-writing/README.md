@@ -48,7 +48,7 @@ The `patentWriting` service exposes committed case state. `listAuthorizedMatters
 
 ### Committed state indexing
 
-`ManagedWritingSnapshot` indexes records from one `readCaseProjection` result. It resolves `patent.writing.document` resources to their exact `case.revision` record and one referenced metadata record, validates resource, project, revision, and metadata ownership, and rejects ambiguous single-head state. Document metadata holds `resourceId`, `projectId`, `relativePath`, `documentType`, and `operationId`; material metadata comes from `patent.adoption.file` and must match the resource and revision identities. Project identities come from project records and project-scoped resources, and optional titles come from valid `patent.adoption.project` records with the first title per project winning.
+`ManagedWritingSnapshot` reads one case projection with the shared application capability set and queries it through `indexCaseProjection` from `@deepseek-ai/dsh-patent-case` instead of indexing raw records itself. It resolves `patent.writing.document` resources to their exact `case.revision` record and one referenced metadata record, validates resource, project, revision, and metadata ownership, and rejects ambiguous single-head state. Document metadata holds `resourceId`, `projectId`, `relativePath`, `documentType`, and `operationId`; material metadata comes from `patent.adoption.file` and must match the resource and revision identities. Project identities come from project records and project-scoped resources, and optional titles come from valid `patent.adoption.project` records with the first title per project winning.
 
 ### Deterministic text analysis
 

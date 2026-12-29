@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -305,12 +305,13 @@ async function setup(options: {
   const workspace = join(root, 'workspace')
   const deviceRoot = join(root, 'device')
   await mkdir(workspace, { recursive: true })
+  const canonicalWorkspace = await realpath(workspace)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
-  await ctx.plugin(PatentWritingService, { workspaceRoot: workspace, ...options })
-  const seeder = await CaseSeeder.create(ctx, workspace)
-  return { ctx, workspace, seeder }
+  await ctx.plugin(PatentCase, { deviceRoot, workspaces: [canonicalWorkspace] })
+  await ctx.plugin(PatentWritingService, { workspaceRoot: canonicalWorkspace, ...options })
+  const seeder = await CaseSeeder.create(ctx, canonicalWorkspace)
+  return { ctx, workspace: canonicalWorkspace, seeder }
 }
 
 function signal(): AbortSignal {

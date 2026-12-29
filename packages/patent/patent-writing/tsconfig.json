@@ -24,6 +24,9 @@
       "path": "../patent-case"
     },
     {
+      "path": "../patent-core"
+    },
+    {
       "path": "../../document/docx-kit"
     },
     {

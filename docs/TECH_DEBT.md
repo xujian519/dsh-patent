@@ -361,8 +361,8 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 | `structure.long-functions` | 265 |
 | `structure.large-files` | 144 |
 | `structure.patent-large-files` | 33 |
-| `lint.v8-ignore` | 1689 |
-| `lint.patent-v8-ignore` | 614 |
+| `lint.v8-ignore` | 1688 |
+| `lint.patent-v8-ignore` | 613 |
 | `lint.patent-require-await` | 58 |
 | `lint.ts-expect-error` | 266 |
 | `packages.patent-directories` | 23 |
@@ -436,6 +436,7 @@ L5 的余下条目(魔法哨兵、`whenIdle()` 自旋、`isAborted` 平凡包装
 
 重复度基线的两族本轮复核后维持现状：`legal-evidence` 的 11 对里，10 对是 evaluators 之间的评分累积与规则措辞，判定器骨架已由 `createEvaluator` 共享，再抽评分 DSL 会把各法定证据类型的独立措辞绑进共享构造器；`patent-tools` 的 42 对里多数是各工具独立的输入 schema 与通道模板，工具参数各自演进，抽取共用构造器会让无关工具的字段变更互相牵连。两族都不为消除数字而拆数据文件。
 - **2026-12-29 P1-B 租约与物化路径硬化计入抑制计数**:新增 `packages/patent/patent-case/src/secure-workspace-fs.ts`（287 行，低于 800 行且各函数低于 150 行），以 POSIX 目录描述符实现物化路径发布与同描述符读取；其中 11 条带理由 `v8 ignore` 覆盖 Windows 等不支持平台失败关闭、平台 libc 常量路径、未知 errno 失败关闭、目录创建竞争重试失败、并发截断提前 EOF、非普通目标返回不可读、暂存写入未推进、linkat 竞争/失败与 fsync 后清理 close，均为内核或平台不可达/外部并发故障分支且有对应边界测试；`lint.v8-ignore`/`lint.patent-v8-ignore` 1677/602 → **1688/613**，其余结构与计数不变。
+- **2026-12-29 专利域技术债 PR-3 存储模式、读模型与锁收敛计入结构债**:D07 统一 `patent-case` 工作区模式词汇与判断函数，并让工作台 `storage-mode.ts` 将配置选择解析为唯一生效模式；D08 新增 `CaseProjectionIndex`/`indexCaseProjection` 正式投影查询供撰写读模型使用，并携带应用能力集读取投影；D09 把服务端与客户端重复的高亮区域计算收敛到 `figure-geometry.ts` 并由 `types.ts` 再导出；D10 抽取 `KeyedSerialQueue` 替换团队、工作台修订、撰写暂存与策略会话四处进程内串行队列，内核跨进程锁保持不变；D06 以 `WorkbenchCaseSource` 与 `WorkbenchRevisionCommands` 统一读写适配接口，并在 README 记录 legacy 兼容层 2027-06-30 后的移除计划。新增文件均低于 800 行；删除 `patent-case-policy` 一条并发增长清理 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1689/614 → **1688/613**；`patent-core/src/index.ts` 保持 1161 行，其余结构与计数不变。
 - **2026-12-29 P1-C 上游预算与文档预览硬化计入结构债**:`patent-tools/src/tool/patent-pdf-download.ts` 增加单腿墙钟预算、runner 结果校验与续传告警后由 770 余行增至 **825** 行，按上表新增接受行；`patent-case/src/runtime.ts` 接入显式案件包预算后 1693 → **1699** 行并按上表重定接受上限；`structure.large-files`/`structure.patent-large-files` 143/32 → **144/33**；新增文件均在 800 行以下，合并 P1-B 计数后 `lint.v8-ignore`/`lint.patent-v8-ignore` 1688/613 → **1689/614**（新增 1 条并发增长读取守卫的理由抑制），其余结构与抑制计数不变。
 - **2026-12-27 专利预设质量真值与证据门禁计入结构债**:受管成文 `project_id` 与质量真值交付门禁接线使一个工具创建函数越过 150 行阈值，`structure.long-functions` 261 → **262**；`patent-tools/src/tool/patent-workflow-run.ts` 增加 `legalGapsPassed`/`draftQualityPassed`/`draftQualityReadiness` 输出与渲染，2040 → **2066** 行；`patent-workbench/src/case-reader.ts` 增加受信存储旧回执验签，1225 → **1289** 行，均按上表重定接受上限。`patent-filing/src/filing/svg-caption.ts` 把 SVG 文本可见性扫描抽到新文件 `patent-core/src/figure/svg-visibility.ts`（525 行，低于阈值）后由 853 降到 **795** 行，裁定改为拆分；`structure.large-files`/`structure.patent-large-files` 146/33 → **145/32**。新增的可见性扫描含 1 条净增带理由 `v8 ignore`，`lint.v8-ignore`/`lint.patent-v8-ignore` 1665/601 → **1666/602**；其余计数不变。
 - **2026-12-27 法律域审阅覆盖补齐计入抑制计数**:为覆盖率门禁补充分支测试与带理由的不可达分支抑制，新增 26 条 `v8 ignore`（含专利域 2 条），`lint.v8-ignore`/`lint.patent-v8-ignore` 1639/599 → **1665/601**；结构与其余计数不变。

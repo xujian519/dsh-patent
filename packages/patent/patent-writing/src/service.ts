@@ -17,6 +17,7 @@ import type {
   RestrictionRequest,
 } from '@deepseek-ai/dsh-patent-case'
 import { DEFAULT_ZIP_READ_LIMITS, extractDocxText } from '@deepseek-ai/dsh-docx-kit'
+import { KeyedSerialQueue } from '@deepseek-ai/dsh-patent-core'
 import { principalOf, Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import {
   ADOPTED_FILE_DOMAIN_TYPE,
@@ -196,7 +197,7 @@ export class PatentWritingService extends TypertRemoteService {
   })
 
   private readonly config: ResolvedConfig
-  private readonly stagingQueues = new Map<MatterId, Promise<void>>()
+  private readonly stagingQueue = new KeyedSerialQueue()
 
   /**
    * @param ctx - Host context owning the service lifetime.
@@ -238,14 +239,7 @@ export class PatentWritingService extends TypertRemoteService {
   }
 
   private enqueueStaging<T>(matterId: MatterId, task: () => Promise<T>): Promise<T> {
-    const previous = this.stagingQueues.get(matterId) ?? Promise.resolve()
-    const current = previous.then(task, task)
-    const settled = current.then(() => undefined, () => undefined)
-    this.stagingQueues.set(matterId, settled)
-    void settled.then(() => {
-      if (this.stagingQueues.get(matterId) === settled) this.stagingQueues.delete(matterId)
-    })
-    return current
+    return this.stagingQueue.run(matterId, task)
   }
 
   private async caseOperation<T>(operation: () => Promise<T>): Promise<T> {

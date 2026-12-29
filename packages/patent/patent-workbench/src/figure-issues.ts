@@ -27,9 +27,9 @@ import type {
   PdirIssue,
   PdirSemantic,
   Point,
-  Shape,
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
+import { boundsRegion, componentRegion, shapePoints } from './figure-geometry.ts'
 
 /** Input needed to turn recomputed checks into workbench issues. */
 export type FigureIssueBuildInput = {
@@ -403,19 +403,13 @@ function regionFor(
 ): FigureIssueLocation['region'] | undefined {
   const geometry = context.input.geometry
   if (geometry === undefined) return undefined
-  const points: Point[] = []
   if (componentId !== undefined) {
+    return componentRegion(geometry, String(componentId), viewId === undefined ? undefined : String(viewId))
+  }
+  const points: Point[] = []
+  if (annotationId !== undefined) {
     const owned = geometry.elements.filter(element =>
-      element.owner.kind === 'component'
-      && element.owner.id === componentId
-      && (viewId === undefined || element.viewId === undefined || element.viewId === viewId))
-    const visible = owned.filter(element => element.role !== 'leader' && element.role !== 'numeral')
-    for (const element of visible.length > 0 ? visible : owned) points.push(...shapePoints(element.shape))
-    for (const anchor of geometry.anchors) {
-      if (anchor.componentId === componentId && (viewId === undefined || anchor.viewId === viewId)) points.push(anchor.point)
-    }
-  } else if (annotationId !== undefined) {
-    const owned = geometry.elements.filter(element => element.owner.kind === 'annotation' && element.owner.id === annotationId)
+      element.owner.kind === 'annotation' && String(element.owner.id) === String(annotationId))
     for (const element of owned) points.push(...shapePoints(element.shape))
   } else if (viewId !== undefined) {
     for (const element of geometry.elements) {
@@ -423,58 +417,6 @@ function regionFor(
     }
   }
   return boundsRegion(points, geometry.widthMm, geometry.heightMm)
-}
-
-/** Convert collected points into a clamped rectangle, returning undefined when no points exist. */
-function boundsRegion(points: readonly Point[], widthMm: number, heightMm: number): FigureIssueLocation['region'] | undefined {
-  if (points.length === 0) return undefined
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const point of points) {
-    minX = Math.min(minX, point.xMm)
-    minY = Math.min(minY, point.yMm)
-    maxX = Math.max(maxX, point.xMm)
-    maxY = Math.max(maxY, point.yMm)
-  }
-  if (![minX, minY, maxX, maxY].every(Number.isFinite)) return undefined
-  const pad = 1.5
-  const xMm = Math.max(0, minX - pad)
-  const yMm = Math.max(0, minY - pad)
-  const right = Math.min(widthMm, maxX + pad)
-  const bottom = Math.min(heightMm, maxY + pad)
-  return {
-    xMm: roundMm(xMm),
-    yMm: roundMm(yMm),
-    widthMm: roundMm(Math.max(0.5, right - xMm)),
-    heightMm: roundMm(Math.max(0.5, bottom - yMm)),
-  }
-}
-
-/** Round millimetre coordinates for stable DTO serialization. */
-function roundMm(value: number): number {
-  return Math.round(value * 1000) / 1000
-}
-
-/** Extract points describing a geometry shape for bounding boxes. */
-function shapePoints(shape: Shape): Point[] {
-  switch (shape.kind) {
-    case 'line':
-      return [shape.from, shape.to]
-    case 'polyline':
-      return [...shape.points]
-    case 'circle':
-      return [
-        { xMm: shape.center.xMm - shape.radiusMm, yMm: shape.center.yMm - shape.radiusMm },
-        { xMm: shape.center.xMm + shape.radiusMm, yMm: shape.center.yMm + shape.radiusMm },
-      ]
-    case 'text':
-      return [shape.origin]
-    case 'path':
-    case 'raw':
-      return []
-  }
 }
 
 /**

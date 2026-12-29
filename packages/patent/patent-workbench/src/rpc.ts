@@ -18,12 +18,18 @@ import { PatentCaseProtocolError } from '@deepseek-ai/dsh-patent-case/protocol'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { createApprovalReceiptVerifier } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchCaseReader } from './case-reader.ts'
-import type { WorkbenchCaseSource } from './case-source.ts'
+import type { WorkbenchCaseSource, WorkbenchRevisionCommands } from './case-source.ts'
 import { WorkbenchReadError, workbenchErrorOf } from './errors.ts'
 import { ManagedWorkbenchCaseReader } from './managed-case-source.ts'
 import { assertProjectRef, ManagedWorkbenchProjectReader } from './project-workbench-reader.ts'
 import { ManagedWorkbenchRevisionWriter } from './managed-revision-writer.ts'
 import { WorkbenchRevisionWriter } from './revision-writer.ts'
+import {
+  resolveWorkbenchStorage,
+  type WorkbenchConfigMode,
+  type WorkbenchEffectiveStorage,
+  type WorkbenchStorageConfig,
+} from './storage-mode.ts'
 import type { WorkbenchCapabilityOptions } from './validation.ts'
 import type {
   AnnotationPatchRequest,
@@ -75,12 +81,12 @@ function projectAnnotationResult(result: AnnotationPatchResult, projectId: Proje
 /** Deployment configuration for the patent figure workbench. */
 export interface Config {
   /**
-   * Case storage mode. `legacy` reads `caseRoot`; `managed` reads committed
-   * packages through `ctx.patentCase`; `device` follows the explicit
-   * device-local workspace mode and uses `caseRoot` only while it remains
-   * legacy. Defaults to `legacy`.
+   * Case storage selector. `legacy` reads and writes the compatibility directory
+   * layout at `caseRoot`; `managed` reads committed packages through
+   * `ctx.patentCase`; `device` follows the device-local workspace confirmation
+   * (`legacy` or `managed-local`). Defaults to `legacy`.
    */
-  readonly mode?: 'legacy' | 'managed' | 'device'
+  readonly mode?: WorkbenchConfigMode
   /**
    * Directory containing `<caseId>/` case directories; blank or absent exposes
    * an empty workbench. Relative paths resolve against the Host process cwd.
@@ -131,10 +137,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
     mechanicalAssembly: z.boolean().default(false),
   })
 
-  private readonly modeConfig:
-    | { readonly mode: 'legacy' }
-    | { readonly mode: 'managed'; readonly workspaceRoot: string }
-    | { readonly mode: 'device'; readonly workspaceRoot: string }
+  private readonly modeConfig: WorkbenchStorageConfig
   private readonly legacyReader: WorkbenchCaseReader
   private readonly writer: WorkbenchRevisionWriter
   private readonly capabilityOptions: WorkbenchCapabilityOptions
@@ -148,7 +151,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'patentWorkbench')
-    const mode = config.mode ?? 'legacy'
+    const mode: WorkbenchConfigMode = config.mode ?? 'legacy'
     const workspaceRoot = config.workspaceRoot?.trim()
     if (mode === 'managed' || mode === 'device') {
       if (workspaceRoot === undefined || workspaceRoot === '') {
@@ -530,11 +533,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('applyAnnotationPatch')
   applyAnnotationPatch(request: AnnotationPatchRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
-    return this.revisionWrite(
-      signal,
-      writer => writer.applyAnnotationPatch(request, signal),
-      () => this.legacyDeviceWrite(() => this.writer.applyAnnotationPatch(request, signal)),
-    )
+    return this.revisionWrite(signal, writer => writer.applyAnnotationPatch(request, signal))
   }
 
   /**
@@ -545,11 +544,7 @@ export class PatentWorkbenchService extends TypertRemoteService {
    */
   @Remote('approveRevision')
   approveRevision(request: RevisionApprovalRequest, signal: AbortSignal): Promise<AnnotationPatchResult> {
-    return this.revisionWrite(
-      signal,
-      writer => writer.approveRevision(request, signal),
-      () => this.legacyDeviceWrite(() => this.writer.approveRevision(request, signal)),
-    )
+    return this.revisionWrite(signal, writer => writer.approveRevision(request, signal))
   }
 
   /**
@@ -634,15 +629,10 @@ export class PatentWorkbenchService extends TypertRemoteService {
   }
 
   /** Resolve static configuration or the shared device-local confirmation. */
-  private async effectiveModeForCall(): Promise<
-    | { readonly mode: 'legacy' }
-    | { readonly mode: 'managed'; readonly workspaceRoot: string }
-  > {
-    if (this.modeConfig.mode !== 'device') return this.modeConfig
+  private async effectiveModeForCall(): Promise<WorkbenchEffectiveStorage> {
+    if (this.modeConfig.mode !== 'device') return resolveWorkbenchStorage(this.modeConfig)
     const workspaceMode = await this.managedPatentCase().readWorkspaceMode(this.modeConfig.workspaceRoot)
-    return workspaceMode === 'legacy'
-      ? { mode: 'legacy' }
-      : { mode: 'managed', workspaceRoot: this.modeConfig.workspaceRoot }
+    return resolveWorkbenchStorage(this.modeConfig, workspaceMode)
   }
 
   /** Resolve the current call's patentCase proxy without falling back to a legacy writer. */
@@ -729,17 +719,26 @@ export class PatentWorkbenchService extends TypertRemoteService {
 
   private revisionWrite<T>(
     signal: AbortSignal,
-    managed: (writer: ManagedWorkbenchRevisionWriter) => Promise<T>,
-    legacy: () => Promise<T>,
+    operation: (writer: WorkbenchRevisionCommands) => Promise<T>,
   ): Promise<T> {
     return this.execute(signal, async () => {
       const mode = await this.effectiveModeForCall()
       if (mode.mode === 'managed') {
         const patentCase = this.managedPatentCase()
         const reader = this.managedReaderForCall(mode.workspaceRoot, patentCase)
-        return managed(this.managedWriterForCall(patentCase, reader, mode.workspaceRoot))
+        return operation(this.managedWriterForCall(patentCase, reader, mode.workspaceRoot))
       }
-      return legacy()
+      return operation(this.legacyRevisionCommands())
     })
+  }
+
+  /** Adapt legacy directory writes to the shared revision command interface. */
+  private legacyRevisionCommands(): WorkbenchRevisionCommands {
+    return {
+      applyAnnotationPatch: (request, signal) =>
+        this.legacyDeviceWrite(() => this.writer.applyAnnotationPatch(request, signal)),
+      approveRevision: (request, signal) =>
+        this.legacyDeviceWrite(() => this.writer.approveRevision(request, signal)),
+    }
   }
 }

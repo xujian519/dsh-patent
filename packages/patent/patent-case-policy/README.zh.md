@@ -25,7 +25,7 @@ kind: "package-reference"
 
 Config.workspaces 是可选的受管工作目录绝对路径列表。为空时，服务使用已挂载的 ctx.patentCase 工作目录，使两个服务共用一份配置。配置的工作目录不得互相重叠。Config.localProviders 列出接收方为本地的模型提供方路由，其他提供方均按远端分类。
 
-配置的工作目录进入持久 `managed-local` 模式后，其中尚未绑定会话不能再使用未声明工具，受管写工具必须给出已接管的 MatterId 以便受管解析器绑定会话，在案件接管或可读文件绑定可用前，普通文件写入返回 `CASE_NOT_ADOPTED`；未能在该工作目录解析到受管案件的受管写调用不会回退到旧案卷存储。读取仍可用于旧案核对，未经激活的工作目录保持原有旧行为。
+配置的工作目录进入持久 `managed-local` 模式后，其中尚未绑定会话不能再使用未声明工具，受管写工具必须给出已接管的 MatterId 以便受管解析器绑定会话，在案件接管或可读文件绑定可用前，普通文件写入返回 `CASE_NOT_ADOPTED`；未能在该工作目录解析到受管案件的受管写调用不会回退到旧案卷存储。读取仍可用于旧案核对，未经激活的工作目录保持原有旧行为，但包含已锚定受管案件的已配置工作目录仍会治理未绑定会话，使未声明工具与文件写入不能绕过该案件；`isManagedLocalWorkspaceMode` 与 `isLegacyWorkspaceMode` 是共享的模式判断。
 
 ctx.patentCasePolicy.bindSession(agent, { workspaceRoot, matterId }) 把一个 Agent 会话绑定到一个已锚定案件。同一案件的重复绑定保持幂等，冲突重绑会被拒绝。绑定是持久化的 patent-case/session-binding 事件；分叉会话继承该绑定，格式无效、互相冲突或工作目录不再受配置管理的绑定会失败关闭。
 

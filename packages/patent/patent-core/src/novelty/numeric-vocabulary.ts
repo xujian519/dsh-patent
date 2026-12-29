@@ -4,8 +4,8 @@
  * 同一句专利文本会同时进入两条生产路径：新颖性图节点（{@link ./numeric-range.ts}）
  * 与规格校验（`@deepseek-ai/dsh-patent-tools` 的 `validate-specification`）。
  * 两侧各写一份词表时，「温度 20℃ 至 90℃」会被一侧读成区间、另一侧读成两个数值点，
- * 同一句文本因此得到互相矛盾的结论。**词表**（连接符、可写单位、单位归一、量纲与换算
- * 比例）在这里单点定义；**规则**差异留在各自实现里——规格校验要求尾随单位，因为它要用
+ * 同一句文本因此得到互相矛盾的结论。**词表**（带符号数值、连接符、完整单位 token、单位归一、
+ * 量纲与换算比例）在这里单点定义；**规则**差异留在各自实现里——规格校验要求尾随单位，因为它要用
  * 同单位的单值比对端点与中点，而新颖性判定只关心区间本身。
  *
  * 换算只覆盖同量纲的比例单位。温度按摄氏刻度同基准比较，不做 °C/°F 仿射换算：温标
@@ -20,6 +20,24 @@
 export const NUMERIC_RANGE_SEPARATOR_CLASS = '~～至到–—-'
 
 /**
+ * 带符号数值的正则片段：可选正负号（ASCII `-` 与 `+`、全角 `－`、Unicode 减号 `−`）后跟整数或小数。
+ *
+ * 符号必须并入数值 token，否则 `-5至-10℃` 会被读成 `5` 与 `10` 两个正数，重叠判定整体反转。
+ * 符号前一位不能是数字：`20-90` 里的连字符是连接符而不是 `90` 的负号，只扫单值的路径因此
+ * 不会把正区间读成负端点。片段不含捕获组，嵌入调用方的模式时不改变组序号。
+ */
+export const NUMERIC_SIGNED_NUMBER_PATTERN = '(?<!\\d)[+\\-−－]?\\d+(?:\\.\\d+)?'
+
+/**
+ * 解析带符号数值片段：全角 `－` 与 Unicode 减号 `−` 先归一为 ASCII 负号。
+ * @param text - 数值片段（可带符号）；正则捕获组缺席时为 undefined。
+ * @returns 解析出的数值；片段缺席或不是数值时为 NaN。
+ */
+export function parseNumericValue(text: string | undefined): number {
+  return Number(text?.replace(/[−－]/g, '-'))
+}
+
+/**
  * 可写单位的备选串（长者在前，否则交替会把 "5mg" 截成 "m"、"0.1-2MPa" 截成 "m"）。
  * 摄氏度含 `℃`／`°C`／`°c`／`°` 四种写法，规格校验侧曾漏掉小写 `°c`。
  */
@@ -27,25 +45,43 @@ export const NUMERIC_UNIT_ALTERNATION =
   '°C|℃|°c|MPa|kPa|Pa|rpm|min|mol|mm|cm|kg|mg|ml|mL|％|°|m|g|L|h|s|%'
 
 /**
- * 汉字单位的备选串（两字单位在前、单字在后），与 {@link NUMERIC_UNIT_SCALES} 的汉字键一致。
+ * 汉字单位的备选串（三字、两字单位在前，单字在后），与 {@link NUMERIC_UNIT_SCALES} 的汉字键一致。
  *
  * 新颖性轨先把数值匹配出来、再从片段末尾读单位，汉字单位因而读得到；需要「单位必须
  * 写在数值后面」的路径（规格校验的端点/中点比对、权利要求特征覆盖）只有本串才能匹配
  * 中文写法。不含月、年、倍、次、转：其长度不固定或不是量，见 {@link NUMERIC_UNIT_SCALES}。
  */
 export const NUMERIC_HAN_UNIT_ALTERNATION =
-  '毫米|厘米|千米|微米|纳米|分钟|小时|毫升|千克|毫克|千帕|兆帕|摩尔|米|克|吨|升|秒|天|日|周|度|帕'
+  '摄氏度|毫米|厘米|千米|微米|纳米|分钟|小时|毫升|千克|毫克|千帕|兆帕|摩尔|米|克|吨|升|秒|天|日|周|度|帕'
+
+/**
+ * 一段拉丁或符号单位写法：1–8 位字母或符号，可带 `^` 指数或上下标数字（`cm^3`、`mm²`）。
+ */
+const NUMERIC_UNIT_SEGMENT = '[A-Za-zμ%％℃℉°]{1,8}(?:\\^[0-9]+|[⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]+)?'
+
+/** 复合单位的连接符：斜线、间隔号、点运算符与星号。 */
+const NUMERIC_UNIT_JOINER_CLASS = '·⋅*/'
+
+/**
+ * 拉丁与符号单位的完整 token：单段，或由连接符相连的多段（`mol/L`、`mPa·s`、`g/cm^3`）。
+ *
+ * 复合单位有自己的单位身份：读成 `mol` 会让浓度与物质的量按同一单位比较，读成 `m` 会把
+ * 黏度当成长度。
+ */
+export const NUMERIC_LATIN_UNIT_TOKEN_ALTERNATION =
+  `${NUMERIC_UNIT_SEGMENT}(?:[${NUMERIC_UNIT_JOINER_CLASS}]${NUMERIC_UNIT_SEGMENT})*`
 
 /** 拉丁与汉字单位写法的合并备选串；两组之间没有前缀重叠，前者的长优先顺序得以保留。 */
 export const NUMERIC_ANY_UNIT_ALTERNATION = `${NUMERIC_HAN_UNIT_ALTERNATION}|${NUMERIC_UNIT_ALTERNATION}`
 
 /**
- * 完整单位 token 的备选串：汉字单位按共享表匹配，拉丁与符号单位读取连续 1–8 位完整写法。
+ * 完整单位 token 的备选串：汉字单位按共享表匹配，拉丁与符号单位读取完整写法，含复合写法。
  *
  * 用于区间与单值正则，避免已知单位前缀截断表外写法（`5mM` 不能读成 `5m`、`5mPa` 不能读成
- * `5m`），并让 `mM`、`mPa` 等未知写法保留原始大小写交给归一函数判定。
+ * `5m`、`5mol/L` 不能读成 `5mol`），并让 `mM`、`mPa`、`mol/L` 等未登记写法保留原始大小写
+ * 交给归一函数判定。
  */
-export const NUMERIC_UNIT_TOKEN_ALTERNATION = `${NUMERIC_HAN_UNIT_ALTERNATION}|[A-Za-zμ%％℃°]{1,8}`
+export const NUMERIC_UNIT_TOKEN_ALTERNATION = `${NUMERIC_HAN_UNIT_ALTERNATION}|${NUMERIC_LATIN_UNIT_TOKEN_ALTERNATION}`
 
 /** 数值单位所属量纲。 */
 type NumericUnitDimension = 'length' | 'mass' | 'volume' | 'time' | 'temperature' | 'pressure' | 'ratio' | 'amount'
@@ -100,6 +136,7 @@ const NUMERIC_UNIT_SCALES: Readonly<Record<string, NumericUnitScale>> = {
   周: { dimension: 'time', factor: 604800 },
   '°': { dimension: 'temperature', factor: 1 },
   度: { dimension: 'temperature', factor: 1 },
+  摄氏度: { dimension: 'temperature', factor: 1 },
   pa: { dimension: 'pressure', factor: 1 },
   kpa: { dimension: 'pressure', factor: 1000 },
   mpa: { dimension: 'pressure', factor: 1e6 },
@@ -115,10 +152,10 @@ const NUMERIC_UNIT_SCALES: Readonly<Record<string, NumericUnitScale>> = {
  * 数值后可出现的汉字单位：换算表里的汉字写法，加上不可换算但确为单位的
  * 倍、次、转、月、年与表外生僻单位。
  *
- * 新颖性轨先匹配数值、再从片段末尾读单位，而汉字之间没有词边界，"数值 + 两个汉字"的
+ * 新颖性轨先匹配数值、再从片段末尾读单位，而汉字之间没有词边界，"数值 + 若干汉字"的
  * 贪心匹配会把后续普通词当成单位（"权利要求1-3任一"得到"任一"、"D1 公开了…"得到
- * "公开"）。只承认本表内的写法，表外写法退化为弱发现、不参与判定：漏掉一个生僻单位
- * 只会让结论更保守，误认一个非单位会把结论推向错误方向。
+ * "公开"）。只承认本表内的写法，读到的候选从最长起逐级缩短；表外写法退化为弱发现、
+ * 不参与判定：漏掉一个生僻单位只会让结论更保守，误认一个非单位会把结论推向错误方向。
  */
 export const NUMERIC_HAN_UNITS: ReadonlySet<string> = new Set([
   ...Object.keys(NUMERIC_UNIT_SCALES).filter(unit => /\p{Script=Han}/u.test(unit)),
@@ -216,6 +253,7 @@ const CANONICAL_UNIT_KEYS: Readonly<Record<string, string>> = {
   天: 'd',
   日: 'd',
   度: '°',
+  摄氏度: '°',
   千帕: 'kpa',
   兆帕: 'mpa',
   帕: 'pa',

@@ -7,11 +7,11 @@
  * permits, so they are not reported.
  */
 
-import { locationAt } from '@deepseek-ai/dsh-patent-core'
+import { NUMERIC_SIGNED_NUMBER_PATTERN, locationAt } from '@deepseek-ai/dsh-patent-core'
 import type { SpecViolation } from './spec-types.ts'
 
-/** A number token the vague quantifier may modify. */
-const QUANTITY = '(?:\\d+(?:\\.\\d+)?|[零一二三四五六七八九十百千万两]+|百分之[零一二三四五六七八九十百]+)'
+/** A number token the vague quantifier may modify: a signed Arabic number or a Chinese numeral. */
+const QUANTITY = `(?:${NUMERIC_SIGNED_NUMBER_PATTERN}|[零一二三四五六七八九十百千万两]+|百分之[零一二三四五六七八九十百]+)`
 
 /** Vague quantifiers that only count when attached to a quantity. */
 const VAGUE_QUANTITY_RES = [

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   NUMERIC_ANY_UNIT_ALTERNATION,
+  NUMERIC_UNIT_TOKEN_ALTERNATION,
   canonicalNumericUnit,
+  convertNumericValue,
+  parseNumericValue,
 } from '../../src/novelty/index.ts'
 
 describe('canonicalNumericUnit', () => {
@@ -32,5 +35,37 @@ describe('NUMERIC_ANY_UNIT_ALTERNATION', () => {
     expect(pattern.test('毫米')).toBe(true)
     expect(pattern.test('mm')).toBe(true)
     expect(pattern.test('度')).toBe(true)
+  })
+})
+
+describe('parseNumericValue', () => {
+  it('把三种负号写法与正号解析成同一个数值，缺席片段为 NaN', () => {
+    expect(parseNumericValue('-5')).toBe(-5)
+    expect(parseNumericValue('−5')).toBe(-5)
+    expect(parseNumericValue('－5')).toBe(-5)
+    expect(parseNumericValue('+5')).toBe(5)
+    expect(parseNumericValue('-0.5')).toBe(-0.5)
+    expect(parseNumericValue(undefined)).toBeNaN()
+  })
+})
+
+describe('完整单位 token（F-PAT-365 / F-PAT-370）', () => {
+  it('复合单位与三字汉字单位整体成立，不被截成更简单的单位', () => {
+    const pattern = new RegExp(`^(${NUMERIC_UNIT_TOKEN_ALTERNATION})$`)
+    for (const unit of ['mol/L', 'mg/kg', 'mPa·s', 'g/cm^3', 'mm²', '°F', 'mmHg', '℉', '摄氏度']) {
+      expect(pattern.test(unit), unit).toBe(true)
+    }
+    for (const notUnit of ['任一', '公开', '华氏度']) {
+      expect(pattern.test(notUnit), notUnit).toBe(false)
+    }
+  })
+
+  it('摄氏度与 ℃、度 归一到同一个规范键，与华氏写法不可换算', () => {
+    expect(canonicalNumericUnit('摄氏度')).toBe('°')
+    expect(convertNumericValue(20, '摄氏度', '℃')).toBe(20)
+    expect(convertNumericValue(20, '摄氏度', '度')).toBe(20)
+    expect(convertNumericValue(20, '摄氏度', '°F')).toBeUndefined()
+    expect(convertNumericValue(20, '摄氏度', '℉')).toBeUndefined()
+    expect(convertNumericValue(20, '摄氏度', '华氏度')).toBeUndefined()
   })
 })

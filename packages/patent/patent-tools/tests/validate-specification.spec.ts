@@ -10,14 +10,14 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { draftClaims, extractNumericFindings } from '@deepseek-ai/dsh-patent-core'
 import { deriveClaimUnits, deriveCoverageEntries } from '../src/tool/claim-inputs.ts'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
+import { checkClaimCoverage, checkClaimSet, extractClaimFeatures } from '../src/tool/spec-claim-coverage.ts'
 import {
   checkFigureMarkConsistency,
   extractClaimMarks,
   knownFigureNumbers,
   parseFigureNumber,
 } from '../src/tool/spec-figure-marks.ts'
-import { checkNumericRangeCoverage, extractNumericRanges } from '../src/tool/spec-numeric.ts'
+import { checkNumericRangeCoverage, extractNumericRanges, formatRange } from '../src/tool/spec-numeric.ts'
 import {
   checkChemicalCharacterization,
   checkEffectQuantification,
@@ -398,6 +398,83 @@ describe('numeric range helpers', () => {
   })
 })
 
+describe('numeric range helpers · 带符号数值与完整单位（F-PAT-358 / F-PAT-365 / F-PAT-370）', () => {
+  it('带符号的上下限与单值整体读出，连接符与负号互不吞掉', () => {
+    expect(extractNumericRanges('温度为-20至40℃，优选-20℃、10℃、40℃。')).toEqual([{ min: -20, max: 40, unit: '°' }])
+    expect(extractNumericRanges('温度为-5至-1℃。')).toEqual([{ min: -5, max: -1, unit: '°' }])
+    expect(extractNumericRanges('变化量为−3%至3%。')).toEqual([{ min: -3, max: 3, unit: '%' }])
+    expect(extractNumericRanges('变化量为－3%至3%。')).toEqual([{ min: -3, max: 3, unit: '%' }])
+    expect(extractNumericRanges('变化量为+3%至+5%。')).toEqual([{ min: 3, max: 5, unit: '%' }])
+    expect(extractNumericRanges('温度为-0.5至-0.1MPa。')).toEqual([{ min: -0.5, max: -0.1, unit: 'MPa' }])
+    expect(extractNumericRanges('温度为20-90℃。')).toEqual([{ min: 20, max: 90, unit: '°' }])
+  })
+
+  it('范围外的负值示例不算端点或中点，负区间配齐示例后不报缺口', () => {
+    expect(checkNumericRangeCoverage('温度为0-20℃，优选-10℃。')).toEqual({
+      endpointMissing: [{ min: 0, max: 20, unit: '°' }],
+      midpointMissing: [{ min: 0, max: 20, unit: '°' }],
+    })
+    expect(checkNumericRangeCoverage('温度为0-10℃，优选-10℃。')).toEqual({
+      endpointMissing: [{ min: 0, max: 10, unit: '°' }],
+      midpointMissing: [{ min: 0, max: 10, unit: '°' }],
+    })
+    expect(checkNumericRangeCoverage('温度为-20至40℃，优选-20℃、10℃、40℃。')).toEqual({
+      endpointMissing: [],
+      midpointMissing: [],
+    })
+    expect(checkNumericRangeCoverage('温度为-5至-1℃，优选-5℃、-3℃、-1℃。')).toEqual({
+      endpointMissing: [],
+      midpointMissing: [],
+    })
+  })
+
+  it('复合单位整体读出并按自身比较，不被简单单位示例满足', () => {
+    expect(extractNumericRanges('浓度为1-5mol/L。')).toEqual([{ min: 1, max: 5, unit: 'mol/L' }])
+    expect(extractNumericRanges('剂量为5-10mg/kg。')).toEqual([{ min: 5, max: 10, unit: 'mg/kg' }])
+    expect(extractNumericRanges('黏度为1-5mPa·s。')).toEqual([{ min: 1, max: 5, unit: 'mPa·s' }])
+    expect(formatRange({ min: 1, max: 5, unit: 'mol/L' })).toBe('1-5mol/L')
+    expect(formatRange({ min: 20, max: 90, unit: '°F' })).toBe('20-90°F')
+    expect(checkNumericRangeCoverage('浓度为1-5mol/L，优选1mol/L、3mol/L、5mol/L。')).toEqual({
+      endpointMissing: [],
+      midpointMissing: [],
+    })
+    expect(checkNumericRangeCoverage('浓度为1-5mol/L，优选1mol、3mol、5mol。')).toEqual({
+      endpointMissing: [{ min: 1, max: 5, unit: 'mol/L' }],
+      midpointMissing: [{ min: 1, max: 5, unit: 'mol/L' }],
+    })
+    expect(checkNumericRangeCoverage('浓度为1-5mol/L，优选1mg/L、3mg/L、5mg/L。')).toEqual({
+      endpointMissing: [{ min: 1, max: 5, unit: 'mol/L' }],
+      midpointMissing: [{ min: 1, max: 5, unit: 'mol/L' }],
+    })
+    expect(checkNumericRangeCoverage('温度为20-90°F，优选20℃、55℃、90℃。')).toEqual({
+      endpointMissing: [{ min: 20, max: 90, unit: '°F' }],
+      midpointMissing: [{ min: 20, max: 90, unit: '°F' }],
+    })
+  })
+
+  it('摄氏度范围与单值参与覆盖判定，并与 ℃ 写法互相换算', () => {
+    expect(extractNumericRanges('温度为20摄氏度至90摄氏度。')).toEqual([{ min: 20, max: 90, unit: '摄氏度' }])
+    expect(checkNumericRangeCoverage('温度为20摄氏度至90摄氏度。')).toEqual({
+      endpointMissing: [{ min: 20, max: 90, unit: '摄氏度' }],
+      midpointMissing: [{ min: 20, max: 90, unit: '摄氏度' }],
+    })
+    expect(checkNumericRangeCoverage('温度为20摄氏度至90摄氏度，优选20摄氏度、55摄氏度、90摄氏度。')).toEqual({
+      endpointMissing: [],
+      midpointMissing: [],
+    })
+    expect(checkNumericRangeCoverage('温度为20摄氏度至90摄氏度，优选20℃、55℃、90℃。')).toEqual({
+      endpointMissing: [],
+      midpointMissing: [],
+    })
+  })
+
+  it('带负号的范围渲染不与连接符混淆', () => {
+    expect(formatRange({ min: -20, max: 40, unit: '°' })).toBe('-20至40℃')
+    expect(formatRange({ min: -5, max: -1, unit: '°' })).toBe('-5至-1℃')
+    expect(formatRange({ min: 20, max: 90, unit: '°' })).toBe('20-90℃')
+  })
+})
+
 /**
  * 同一句专利文本会同时进入两条生产路径：本包的 validate_specification 与
  * patent-core 的新颖性数值范围核验。每条用例断言两侧读出同一个区间；
@@ -474,6 +551,24 @@ describe('claim feature extraction', () => {
     expect(extractClaimFeatures('一种装置，其特征在于，包括：甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥甲乙甲。')).toEqual([])
     expect(extractClaimFeatures('一种装置，其特征在于，包括：ABC。')).toEqual([])
     expect(extractClaimFeatures('一种装置，其特征在于，包括：A2 型壳体。')).toEqual([])
+  })
+
+  it('权项数值保留符号与完整单位 token，连接符不读成负号（F-PAT-358 / F-PAT-365）', () => {
+    expect(extractClaimFeatures('1. 一种装置，其特征在于，厚度为-5mm。')).toContain('-5mm')
+    expect(extractClaimFeatures('1. 一种装置，其特征在于，厚度为−5mm。')).toContain('-5mm')
+    expect(extractClaimFeatures('1. 一种装置，其特征在于，浓度为5mol/L。')).toContain('5mol/L')
+    expect(extractClaimFeatures('1. 一种装置，其特征在于，剂量为7mg/kg。')).toContain('7mg/kg')
+    const range = extractClaimFeatures('1. 一种装置，其特征在于，黏度为1-5mPa·s。')
+    expect(range).toContain('5mPa·s')
+    expect(range).not.toContain('-5mPa·s')
+  })
+
+  it('说明书里的正值或简单单位不能覆盖权项里的负值或复合单位', () => {
+    expect(checkClaimCoverage('1. 一种装置，其特征在于，厚度为-5mm。', '厚度为5mm。').missing).toContain('-5mm')
+    expect(checkClaimCoverage('1. 一种装置，其特征在于，浓度为5mol/L。', '浓度为5mol。').missing).toContain('5mol/L')
+    expect(checkClaimCoverage('1. 一种装置，其特征在于，剂量为7mg/kg。', '剂量为7mg。').missing).toContain('7mg/kg')
+    expect(checkClaimCoverage('1. 一种装置，其特征在于，浓度为5mol/L。', '浓度为5mol/L。').missing).toEqual([])
+    expect(checkClaimCoverage('1. 一种装置，其特征在于，厚度为-5mm。', '厚度为-5mm。').missing).toEqual([])
   })
 })
 
@@ -1306,5 +1401,20 @@ describe('validateSpecification: 法源与图文标记（A3）', () => {
       v.rule === 'figure_mark_consistency' && v.message.includes('未在说明书正文'))
     expect(unmentioned?.message).toContain('1')
     expect(unmentioned?.message).toContain('10')
+  })
+})
+
+describe('validateSpecification: 带符号数值范围（F-PAT-358）', () => {
+  it('负区间示例配齐时不出端点与中间值提示', () => {
+    const out = validateSpecification({ text: VALID_SPEC + '\n所述温度为-20至40℃，优选-20℃、10℃、40℃。' })
+    expect(out.violations.find(x => x.rule === 'numeric_range_endpoints')).toBeUndefined()
+    expect(out.violations.find(x => x.rule === 'numeric_range_midpoint')).toBeUndefined()
+  })
+
+  it('负到负区间缺少端点示例时报 error，渲染不与连接符混淆', () => {
+    const out = validateSpecification({ text: VALID_SPEC + '\n所述温度为-5至-1℃。' })
+    const endpoints = out.violations.find(x => x.rule === 'numeric_range_endpoints')
+    expect(endpoints?.severity).toBe('error')
+    expect(endpoints?.message).toContain('-5至-1℃')
   })
 })

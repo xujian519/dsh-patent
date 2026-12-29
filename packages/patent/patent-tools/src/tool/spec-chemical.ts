@@ -13,7 +13,7 @@
  * @module @deepseek-ai/dsh-patent-tools/tool/spec-chemical
  */
 
-import { locateMatch } from '@deepseek-ai/dsh-patent-core'
+import { NUMERIC_SIGNED_NUMBER_PATTERN, locateMatch } from '@deepseek-ai/dsh-patent-core'
 import type { TechDomain } from './draft-claims.ts'
 import { claimSubjects } from './internal/claim-subjects.ts'
 import type { SpecViolation } from './spec-types.ts'
@@ -250,13 +250,14 @@ export function checkChemicalDisclosure(
 
 /**
  * A parameter value written without a unit and closed by punctuation, e.g.
- * 「温度为 80，」. Values inside a range or followed by a unit are ignored.
+ * 「温度为 80，」 or 「温度为 -5，」. Values inside a range or followed by a unit
+ * are ignored.
  * @param text - the specification text.
  * @returns one warning listing up to three offending phrases.
  */
 function unitViolations(text: string): SpecViolation[] {
   const pattern = new RegExp(
-    `${UNIT_PARAMETER.source}\\s*(?:为|是|在|达到|控制在|设定为)?\\s*\\d+(?:\\.\\d+)?(?!\\s*(?:${UNIT_SUFFIX.source})|\\s*(?:-|~|～|至|到)\\s*\\d)\\s*[，。；、,;]`,
+    `${UNIT_PARAMETER.source}\\s*(?:为|是|在|达到|控制在|设定为)?\\s*${NUMERIC_SIGNED_NUMBER_PATTERN}(?!\\s*(?:${UNIT_SUFFIX.source})|\\s*(?:-|~|～|至|到)\\s*${NUMERIC_SIGNED_NUMBER_PATTERN})\\s*[，。；、,;]`,
   )
   const phrases: string[] = []
   for (const match of text.matchAll(new RegExp(pattern.source, 'g'))) {

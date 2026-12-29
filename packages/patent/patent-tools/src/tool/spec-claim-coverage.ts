@@ -4,10 +4,12 @@
  */
 
 import {
-  NUMERIC_ANY_UNIT_ALTERNATION,
+  NUMERIC_SIGNED_NUMBER_PATTERN,
+  NUMERIC_UNIT_TOKEN_ALTERNATION,
   canonicalNumericUnit,
   checkClaimUnity,
   checkEmbodimentCoverage,
+  parseNumericValue,
   type UnityClaim,
 } from '@deepseek-ai/dsh-patent-core'
 import type { SpecViolation, ValidateSpecificationInput } from './spec-types.ts'
@@ -33,7 +35,7 @@ const METHOD_STEP_START = new RegExp(
   + '压缩|解压|渲染|显示|打印|执行|运行|将|对|向|根据|按照|通过|使用|采用|利用|基于)',
 )
 
-const CLAIM_VALUE_PATTERN = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${NUMERIC_ANY_UNIT_ALTERNATION})`, 'g')
+const CLAIM_VALUE_PATTERN = new RegExp(`(${NUMERIC_SIGNED_NUMBER_PATTERN})\\s*(${NUMERIC_UNIT_TOKEN_ALTERNATION})`, 'g')
 
 /** Overly broad generic terms that do not participate in coverage comparison. */
 const GENERIC_TERMS = new Set([
@@ -86,19 +88,19 @@ function enumeratedFeatures(claims: string): string[] {
 type ClaimFeatures = {
   /** `所述X` nouns and enumerated feature nouns, matched as substrings of the description. */
   terms: string[]
-  /** `数值+单位` values, keyed by value and canonical unit so that 10mm and 10毫米 coincide. */
+  /** `数值+单位` values, keyed by parsed value and canonical unit so that 10mm and 10毫米 coincide. */
   values: string[]
 }
 
 /**
- * One matched value's coverage key: the number plus the canonical unit, so that
- * 10mm and 10毫米 produce the same key.
+ * One matched value's coverage key: the parsed number plus the canonical unit, so
+ * that 10mm and 10毫米, or -5mm and −5mm, produce the same key.
  * @param match - a {@link CLAIM_VALUE_PATTERN} match.
  * @returns the coverage key.
  */
 function valueKey(match: RegExpExecArray): string {
-  /* v8 ignore next -- both number and unit groups always participate in a match. */
-  return `${match[1] ?? ''}${canonicalNumericUnit(match[2] ?? '')}`
+  /* v8 ignore next -- the unit group always participates in a match. */
+  return `${parseNumericValue(match[1])}${canonicalNumericUnit(match[2] ?? '')}`
 }
 
 /**

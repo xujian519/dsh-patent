@@ -4,6 +4,7 @@ import {
   NUMERIC_UNIT_TOKEN_ALTERNATION,
   canonicalNumericUnit,
   convertNumericValue,
+  normalizeNumericUnit,
   parseNumericValue,
 } from '../../src/novelty/index.ts'
 
@@ -46,6 +47,27 @@ describe('parseNumericValue', () => {
     expect(parseNumericValue('+5')).toBe(5)
     expect(parseNumericValue('-0.5')).toBe(-0.5)
     expect(parseNumericValue(undefined)).toBeNaN()
+  })
+})
+
+describe('normalizeNumericUnit', () => {
+  it('把摄氏与全角百分号写法归一成展示写法，其余原样返回', () => {
+    expect(normalizeNumericUnit('℃')).toBe('°')
+    expect(normalizeNumericUnit('°C')).toBe('°')
+    expect(normalizeNumericUnit('°c')).toBe('°')
+    expect(normalizeNumericUnit('％')).toBe('%')
+    expect(normalizeNumericUnit('mm')).toBe('mm')
+    expect(normalizeNumericUnit('°F')).toBe('°F')
+  })
+})
+
+describe('convertNumericValue', () => {
+  it('同量纲按换算比例换算，量纲不同或写法未知时不可换算', () => {
+    expect(convertNumericValue(1, 'm', 'mm')).toBeCloseTo(1000, 9)
+    expect(convertNumericValue(700, 'mg', 'g')).toBeCloseTo(0.7, 12)
+    expect(convertNumericValue(5, '毫米', 'mm')).toBe(5)
+    expect(convertNumericValue(5, 'mm', 's')).toBeUndefined()
+    expect(convertNumericValue(5, 'mm', 'mM')).toBeUndefined()
   })
 })
 

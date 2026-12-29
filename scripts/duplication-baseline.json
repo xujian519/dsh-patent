@@ -228,7 +228,6 @@
     "packages/patent/patent-tools/src/tool/spec-description-extras.ts|packages/patent/patent-tools/src/tool/spec-description-extras.ts",
     "packages/patent/patent-tools/src/tool/spec-invention-content.ts|packages/patent/patent-tools/src/tool/spec-invention-content.ts",
     "packages/patent/patent-tools/src/tool/verify-patent-figure.ts|packages/patent/patent-tools/src/tool/verify-patent-figure.ts",
-    "packages/patent/patent-tools/src/wiring.ts|packages/patent/patent-tools/src/wiring.ts",
     "packages/patent/patent-tools/tests/figure-baseline-harness.ts|packages/patent/patent-tools/tests/figure-baseline-harness.ts",
     "packages/patent/patent-tools/tests/figure-baseline-harness.ts|packages/patent/patent-tools/tests/freecad-real-subprocess.ts",
     "packages/patent/patent-tools/tests/workbench-fixture-cases.ts|packages/patent/patent-tools/tests/workbench-fixture-cases.ts",

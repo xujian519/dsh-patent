@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-29-recorded-baseline-budgets.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-29-recorded-baseline-budgets.md
+/agent-note-recorded-baseline-budgets-keep-accepted-findings-from-growing:
+  en: 04a0c972293fb77e
+  zh: 2b0bffdecd580120
+/agent-note-recorded-baseline-budgets-keep-accepted-findings-from-growing/problem:
+  en: ae2e920e5e8ac24f
+  zh: 537dbfee9d956dcd
+/agent-note-recorded-baseline-budgets-keep-accepted-findings-from-growing/decision:
+  en: b5cba239a9433fbe
+  zh: 672746f4c86c7f41
+/agent-note-recorded-baseline-budgets-keep-accepted-findings-from-growing/alternatives-considered:
+  en: 0369cd35b83bd610
+  zh: d7f9ac0066bf6aa7
+/agent-note-recorded-baseline-budgets-keep-accepted-findings-from-growing/consequences:
+  en: cedbc99d0268d1ee
+  zh: 296dd8a99b864449

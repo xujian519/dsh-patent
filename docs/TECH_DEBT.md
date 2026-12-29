@@ -1034,3 +1034,24 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 - **排除理由**：逐用例套件不进收紧遍。实测扫描全部测试文件得到 1,649 对，只扫描共享测试模块得到 263 对；套件重复的是各自用例的编排，共享测试模块才是第二份副本会悄悄分叉的代码。
 - **计数**：`lint.v8-ignore` 1688 → **1686**，`legal-knowledge/src/case-law/search.ts` 的两条 `rowToRecord` 抑制随共享检索基类抽取而移除；其余计数项不变。
 - **裁定**：`patent-core/src/index.ts` 接受上限 1161 → **1164**（再导出 law-core 去重与 CAD 共享字段校验入口，并为不再被包外导入的 `CadGeometryObservation` 补 `@public` 理由）；`patent-workbench/src/case-reader.ts` 接受上限 1289 → **1301**（`parseVerifiedArtifact` 供受管来源共用）。
+
+## 2026-12-29 更新（专利域 D13 质量门基线预算与清退清单）
+
+- **门禁**：`pnpm run verify-baseline-budgets` 是 `pnpm run hygiene` 的叶子门禁。它度量 `scripts/` 下每个 `*baseline*.json` 的已登记规模，与 `scripts/baseline-budgets.json` 的上限比较：超限、缺少上限、清单未登记的基线、清单登记但文件缺失都失败；低于上限时打印可下调幅度。多接受一条发现因此必须改上限，而不是在基线文件里加一行。
+- **度量**：清点型基线（`recorded-counts`）合计全部已登记次数，分布按路径含 `/tests/` 或以 `.spec.ts`、`.test.ts` 结尾判为测试；`duplication-baseline.json` 取 `pairs` 与 `crossDomainPairs` 的条目数；`preset-divergence-baseline.json` 取 `rows` 与 `rowSets` 的键数；`test-skip-baseline.json` 取各平台 `skipped`。`preset-mode-baseline.json` 登记的是各模式被要求携带的权威行，不记录被容忍的发现，列为豁免并写明理由。
+- **清退清单**（上限取 2026-12-29 实测；每清退一条，在同一 PR 内下调上限）：
+
+| 基线 | 度量 | 上限 | 分布 | 清退入口 |
+|---|---|---:|---|---|
+| `typed-errors.baseline.json` | 已登记次数 | 4637 | 1167 个产品源文件 | `pnpm run verify-typed-errors --prune` 先退休 22 条陈旧条目，其余改成 `HarnessError` 或写明 `plain-error` 理由 |
+| `no-unknown-casts.baseline.json` | 已登记次数 | 1296 | 测试 442 文件 1139 条，产品源码 109 文件 157 条 | 先清测试：改成类型化值或边界校验 |
+| `no-nested-ternary.baseline.json` | 已登记次数 | 1771 | 产品源码 658 文件 1284 条，测试 273 文件 487 条 | 先清产品源码：改成显式分支 |
+| `client-domain-graph.baseline.json` | 已登记次数 | 73 | 71 条跨域导入 | 把跨域导入收敛到组装点后 `--prune` |
+| `no-new-deprecated-api-uses.baseline.json` | 已登记次数 | 57 | 36 个产品源文件 | 迁移到替代 API |
+| `cordis-root.baseline.json` | 已登记次数 | 40 | 测试 16 文件 26 条，其余 11 文件 14 条 | 改用注入的 Context |
+| `css-selectors.baseline.json` | 已登记次数 | 26 | 12 个样式表 | 给主体选择器加桶键，或改写选择器 |
+| `duplication-baseline.json` | 对数 | 248 + 14 | 域内 248 对、跨域 14 对 | 抽取共享实现后重录基线 |
+| `preset-divergence-baseline.json` | 键数 | 34 + 9 | 34 个差异行、9 组行集合缺口 | 逐条评审差异，无意的改回一致 |
+| `test-skip-baseline.json` | 各平台跳过数 | darwin 257 / linux 303 | 按平台 | 让用例能跑，或确认后用 `--update` 重录 |
+
+- **为什么不要求上限等于实测**：清点型门禁在自己的 `--prune` 运行前容忍陈旧条目，强制相等会让无关改动被迫编辑共享基线。门禁只在增长时失败，回落时提示可下调幅度。

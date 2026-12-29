@@ -460,7 +460,7 @@ describe('gate graph validation', () => {
       'dsh-package-licenses', 'node-next-types', 'client-package-consumer-types',
       'optional-dependency-imports', 'client-packages', 'installer-locales', 'locale-metadata', 'client-ui-i18n', 'client-route-resolution', 'no-bare-dispatcher',
       'suppression-reasons', 'typescript-compiler', 'plugin-record-callers', 'exec-host-functions',
-      'no-unknown-casts', 'no-new-deprecated-api-uses', 'no-nested-ternary', 'empty-catch', 'typed-errors',
+      'no-unknown-casts', 'no-new-deprecated-api-uses', 'no-nested-ternary', 'empty-catch', 'typed-errors', 'baseline-budgets',
       'css-selectors', 'theme-attributes', 'cordis-root', 'cordis-service-keys', 'cordis-context-isolation', 'no-top-level-await', 'plugin-entry-exports',
       'patent-core-exports', 'patent-figure-renderers', 'plan-compiler',
       'cordis-config', 'runtime-closure',

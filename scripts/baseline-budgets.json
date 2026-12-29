@@ -1,0 +1,70 @@
+{
+  "budgets": {
+    "scripts/client-domain-graph.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 73
+      }
+    },
+    "scripts/cordis-root.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 40
+      }
+    },
+    "scripts/css-selectors.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 26
+      }
+    },
+    "scripts/duplication-baseline.json": {
+      "metric": "array-lengths",
+      "ceiling": {
+        "pairs": 248,
+        "crossDomainPairs": 14
+      }
+    },
+    "scripts/no-nested-ternary.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 1771
+      }
+    },
+    "scripts/no-new-deprecated-api-uses.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 57
+      }
+    },
+    "scripts/no-unknown-casts.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 1296
+      }
+    },
+    "scripts/preset-divergence-baseline.json": {
+      "metric": "key-counts",
+      "ceiling": {
+        "rows": 34,
+        "rowSets": 9
+      }
+    },
+    "scripts/test-skip-baseline.json": {
+      "metric": "skip-budget",
+      "ceiling": {
+        "darwin": 257,
+        "linux": 303
+      }
+    },
+    "scripts/typed-errors.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 4637
+      }
+    }
+  },
+  "exempt": {
+    "scripts/preset-mode-baseline.json": "Declares which authority rows each shipped preset is held to; its own gate fails a mode that drops a required row, so it records no tolerated finding."
+  }
+}

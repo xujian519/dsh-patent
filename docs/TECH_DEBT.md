@@ -1050,7 +1050,7 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 | `no-new-deprecated-api-uses.baseline.json` | 已登记次数 | 57 | 36 个产品源文件 | 迁移到替代 API |
 | `cordis-root.baseline.json` | 已登记次数 | 40 | 测试 16 文件 26 条，其余 11 文件 14 条 | 改用注入的 Context |
 | `css-selectors.baseline.json` | 已登记次数 | 26 | 12 个样式表 | 给主体选择器加桶键，或改写选择器 |
-| `duplication-baseline.json` | 对数 | 248 + 14 | 域内 248 对、跨域 14 对 | 抽取共享实现后重录基线 |
+| `duplication-baseline.json` | 对数 | 247 + 14 | 域内 247 对、跨域 14 对 | 抽取共享实现后重录基线 |
 | `preset-divergence-baseline.json` | 键数 | 34 + 9 | 34 个差异行、9 组行集合缺口 | 逐条评审差异，无意的改回一致 |
 | `test-skip-baseline.json` | 各平台跳过数 | darwin 257 / linux 303 | 按平台 | 让用例能跑，或确认后用 `--update` 重录 |
 
@@ -1060,7 +1060,7 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 
 - **拆分**：`patent-tools/src/wiring.ts` 1,266 → **155** 行，按能力域拆到 `src/wiring/`：`types.ts`（共享上下文）、`paths.ts`（部署工作区根与输出路径）、`model-ports.ts`（模型端口与图像门禁）、`figure-support.ts`（渲染预算、法域、字体与部署能力）、`download-runner.ts`（PDF 下载运行器）、`atoms.ts`（原子注册），以及 `knowledge-tools.ts`、`workflow-tools.ts`、`figure-tools.ts`、`filing-tools.ts` 四个工具组；`wiring.ts` 只保留清单校验、共享上下文装配与注册顺序。
 - **长函数**：`registerFigureTools` 328 行按 CAD 来源、识图与校验、渲染端口、出图、交付、结构线稿拆成六个函数，`structure.long-functions` 265 → **264**；`structure.large-files` 与 `structure.patent-large-files` 144/33 → **143/32**。
-- **重复**：拆分后收紧遍在新模块里报出两对同文件克隆，抽取 `requireAttachments`、`figureStyleResolver`、`figureRenderThresholds` 与知识库语料依赖工厂后消除；`wiring.ts|wiring.ts` 一对随之消失，`duplication-baseline.json` 域内对 248 → **247**（跨域 14 对不变）。
+- **重复**：拆分后收紧遍在新模块里报出两对同文件克隆，抽取 `requireAttachments`、`figureStyleResolver`、`figureRenderThresholds` 与知识库语料依赖工厂后消除；`wiring.ts|wiring.ts` 一对随之消失，`duplication-baseline.json` 域内对 248 → **247**（跨域 14 对不变），`scripts/baseline-budgets.json` 的 `pairs` 上限同 PR 由 248 下调为 **247**。
 - **裁定**：`wiring.ts` 行由「接受 1266」改为「拆分 800」；其余裁定与抑制计数不变。
 
 ## 2026-12-29 更新（专利域 PR-5 D15–D17 弃用登记、文档漂移与冻结落地）

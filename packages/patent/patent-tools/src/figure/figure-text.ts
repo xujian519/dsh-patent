@@ -248,7 +248,7 @@ export function drawingSectionHasFigures(text: string): boolean {
  * @returns whether any figure number carries a letter suffix.
  */
 export function hasFigureNumberSuffix(text: string): boolean {
-  return /图\s*\d+\s*[A-Za-z]/.test(text)
+  return /图\s*[0-9０-９]+\s*[A-Za-z]/.test(text)
 }
 
 /** 附图说明中用「标号-名称」列出的标号；只认带连字符的登记式写法。 */

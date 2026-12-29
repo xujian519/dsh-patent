@@ -258,6 +258,39 @@ describe('checkDocumentCompliance · 证据编号与清单相互覆盖', () => {
       '<h2>一、总体立场</h2><p>D9 公开。</p><tbody id="evidence-table"><tr><td>D1</td></tr></tbody>',
     )).toEqual([])
   })
+
+  it('全角编号与半角得到同一核对结果', () => {
+    const html = evidenceDoc([['Ｄ１', 'CN1'], ['Ｄ２', 'CN2']], '<p>Ｄ１ 公开了全部特征。</p>')
+    expect(checkDocumentCompliance(html).map(issue => issue.message))
+      .toEqual(['证据清单登记的「D2」在正文中未被引用：删除该条，或在支撑的理由、结论表中引用它'])
+  })
+
+  it('全角区间写法按逐个编号展开', () => {
+    const html = evidenceDoc(
+      [['Ｄ１', 'CN1'], ['Ｄ２', 'CN2'], ['Ｄ３', 'CN3'], ['Ｄ４', 'CN4']],
+      '<p>Ｄ１–Ｄ４ 的结合。</p>',
+    )
+    expect(checkDocumentCompliance(html)).toEqual([])
+  })
+
+  it('超出安全整数范围的编号不参与核对，也不被舍入成另一编号', () => {
+    const html = evidenceDoc([['D10000000000000000001', 'CN1']], '<p>本件不作理由主张。</p>')
+    expect(checkDocumentCompliance(html)).toEqual([])
+  })
+
+  it('正文里超出安全整数范围的引用与区间端点不参与核对', () => {
+    const single = evidenceDoc([['D1', 'CN1']], '<p>D10000000000000000001 公开了全部特征。</p>')
+    expect(checkDocumentCompliance(single).map(issue => issue.message))
+      .toEqual(['证据清单登记的「D1」在正文中未被引用：删除该条，或在支撑的理由、结论表中引用它'])
+    const range = evidenceDoc(
+      [['D1', 'CN1'], ['D2', 'CN2'], ['D3', 'CN3']],
+      '<p>D1–D10000000000000000001 的结合。</p>',
+    )
+    expect(checkDocumentCompliance(range).map(issue => issue.message)).toEqual([
+      '证据清单登记的「D2」在正文中未被引用：删除该条，或在支撑的理由、结论表中引用它',
+      '证据清单登记的「D3」在正文中未被引用：删除该条，或在支撑的理由、结论表中引用它',
+    ])
+  })
 })
 
 /**
@@ -338,6 +371,20 @@ describe('checkDocumentCompliance · 修改对照表与修改后独权全文互�
       + '<table><tbody id="amendment-table"><tr><td>权1</td><td>修改后</td></tr></tbody></table>'
     const issues = checkDocumentCompliance(html)
     expect(issues.map(issue => issue.rule)).toEqual(['amendment-cross-reference'])
+  })
+
+  it('全角权项号与半角得到同一核对结果', () => {
+    expect(checkDocumentCompliance(amendmentDoc(['权１'], '<strong>权利要求 １：</strong>一种装置，包括……。'))).toEqual([])
+    const unregistered = checkDocumentCompliance(amendmentDoc(['权１'], '<strong>权利要求 ２：</strong>一种装置。'))
+    expect(unregistered.map(issue => issue.rule)).toEqual(['amendment-cross-reference'])
+    expect(unregistered[0]?.message).toContain('权利要求 2，表 1 没有登记')
+    const missing = checkDocumentCompliance(amendmentDoc(['权１', '权３']))
+    expect(missing[0]?.message).toContain('表 1 登记了 2 项修改')
+  })
+
+  it('超出安全整数范围的权项号不参与核对', () => {
+    const html = amendmentDoc(['权10000000000000000001'], '<strong>权利要求 1：</strong>一种装置。')
+    expect(checkDocumentCompliance(html)).toEqual([])
   })
 })
 

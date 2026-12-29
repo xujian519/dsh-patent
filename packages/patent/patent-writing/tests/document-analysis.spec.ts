@@ -169,3 +169,38 @@ describe('analyzeDocumentText: 安全引用编号', () => {
     expect(JSON.parse(result.stdout)).toEqual({ numbers: [1, 2], references: [[], []] })
   })
 })
+
+describe('analyzeDocumentText: 全角编号', () => {
+  it('全角权项号与引用与半角等价，且保留原文', () => {
+    const content = ['权利要求书', '１．一种装置。', '２．根据权利要求１所述的装置。'].join('\n')
+    const analysis = analyzeDocumentText(content)
+    expect(analysis.sections.map(section => section.text).join('')).toBe(content)
+    expect(analysis.claims.map(claim => claim.number)).toEqual([1, 2])
+    expect(analysis.claims.map(claim => claim.type)).toEqual(['independent', 'dependent'])
+    expect(analysis.claims[1]?.references).toEqual([1])
+    expect(analysis.claims[0]?.text).toBe('１．一种装置。')
+    expect(analysis.numberingIssues).toEqual([])
+  })
+
+  it('混合宽度引用与全角段号得到等价结果', () => {
+    const mixed = analyzeDocumentText(['权利要求书', '1. 一种装置。', '2. 根据权利要求１所述的装置。'].join('\n'))
+    expect(mixed.claims.map(claim => claim.type)).toEqual(['independent', 'dependent'])
+    expect(mixed.claims[1]?.references).toEqual([1])
+    const paragraphs = analyzeDocumentText([
+      '说明书',
+      '[０００１] 第一段。',
+      '[０００２] 第二段。',
+      '[０００２] 重复编号段。',
+    ].join('\n'))
+    expect(paragraphs.numberingIssues).toEqual([
+      expect.objectContaining({ kind: 'duplicate', target: 'paragraph', value: '[0002]' }),
+    ])
+  })
+
+  it('全角范围引用与全角括号段号', () => {
+    const range = analyzeDocumentText(['权利要求书', '1. 一种装置。', '2. 根据权利要求１至３所述的装置。'].join('\n'))
+    expect(range.claims[1]?.references).toEqual([1, 2, 3])
+    const bracket = analyzeDocumentText(['说明书', '［０００１］ 第一段。'].join('\n'))
+    expect(bracket.numberingIssues).toEqual([])
+  })
+})

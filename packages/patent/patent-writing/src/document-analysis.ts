@@ -90,20 +90,21 @@ function sectionsOf(content: string, lines: readonly LineRange[]): DocumentSecti
 
 // Callers pass digits captured by the reference/heading patterns; Number('')
 // is zero, which the positive helper rejects and the heading helper only sees
-// after the heading regex has matched digits.
+// after the heading regex has matched digits. Full-width digits are normalized
+// first so `１` and `1` parse to the same number.
 function parseSafeClaimNumber(text: string): number | undefined {
-  const value = Number(text)
+  const value = Number(text.normalize('NFKC'))
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
 function parseClaimHeadingNumber(text: string): number | undefined {
-  const value = Number(text)
+  const value = Number(text.normalize('NFKC'))
   return Number.isSafeInteger(value) ? value : undefined
 }
 
-const REFERENCE_EXPRESSION = /权利要求\s*(\d+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*\d+)*)/gu
+const REFERENCE_EXPRESSION = /权利要求\s*([0-9０-９]+(?:\s*(?:至|到|-|~|～|或者|或|、|和|及)\s*[0-9０-９]+)*)/gu
 const LIST_SEPARATOR = /\s*(?:或者|或|、|和|及)\s*/u
-const RANGE_VALUE = /^(\d+)\s*(?:至|到|-|~|～)\s*(\d+)$/u
+const RANGE_VALUE = /^([0-9０-９]+)\s*(?:至|到|-|~|～)\s*([0-9０-９]+)$/u
 const MAX_REFERENCE_RANGE_SPAN = 100
 
 function claimReferences(text: string): number[] {
@@ -132,7 +133,7 @@ function claimReferences(text: string): number[] {
 
 function claimsOf(content: string, sections: readonly DocumentSection[], lines: readonly LineRange[]): DocumentClaim[] {
   const claims: DocumentClaim[] = []
-  const claimPattern = /^\s*(\d+)\s*[.、．]\s*/u
+  const claimPattern = /^\s*([0-9０-９]+)\s*[.、．]\s*/u
   let claimSections: readonly DocumentSection[] = []
   if (sections.some(section => section.kind === 'claims')) {
     claimSections = sections.filter(section => section.kind === 'claims')
@@ -247,13 +248,14 @@ export function analyzeDocumentText(content: string): DocumentAnalysis {
     'claim',
   ))
   const paragraphs: { value: number; offset: number; raw: string }[] = []
-  const paragraphPattern = /^\s*\[(\d+)\]/u
+  const paragraphPattern = /^\s*[\[［]([0-9０-９]+)[\]］]/u
   for (const line of lines) {
     const match = paragraphPattern.exec(line.text)
     if (match === null) continue
-    const raw = `[${match[1] as string}]`
-    const value = Number(match[1])
-    if (match[1]?.length !== 4) {
+    const digits = (match[1] as string).normalize('NFKC')
+    const raw = `[${digits}]`
+    const value = Number(digits)
+    if (digits.length !== 4) {
       numberingIssues.push({
         kind: 'malformed',
         target: 'paragraph',

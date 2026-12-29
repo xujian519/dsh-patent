@@ -10,15 +10,26 @@
  *   存在 `1a` 写法（如弹簧案），识图与正文抽取必须认得出它，否则真实标号会
  *   静默退出一致性校验；认出来之后按「图中无此号」报出，而不是悄悄跳过。
  *
- * 全角数字先经 NFKC 归一，`１` 与 `1` 是同一个标号。
+ * 检查侧扫描原文的模式直接接受全角数字与全角字母后缀，捕获后再经 NFKC 归一：`１`
+ * 与 `1` 是同一个标号，全角写法不会在扫描阶段就被漏掉。生成侧判据仍在归一之后匹配
+ * 半角数字，写进图面的标号与检查侧读到的因此是同一形态。
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/numeral-token
  */
+
+/** 检查侧标号数字：半角或全角阿拉伯数字。 */
+const NUMERAL_REF_DIGIT_SOURCE = '[0-9０-９]'
+
+/** 检查侧字母后缀：半角或全角。 */
+const NUMERAL_REF_SUFFIX_SOURCE = '[A-Za-zＡ-Ｚａ-ｚ]?'
+
+/** 标号两侧不算边界的字符：数字与字母，两种宽度都算。 */
+const NUMERAL_NEIGHBOR_SOURCE = '[0-9A-Za-z０-９Ａ-Ｚａ-ｚ]'
 
 /** 生成侧标号词法：1–4 位阿拉伯数字。 */
 export const NUMERAL_TOKEN_SOURCE = '\\d{1,4}'
 
-/** 检查侧标号词法：1–4 位阿拉伯数字，可带一个字母后缀。 */
-export const NUMERAL_REF_SOURCE = '\\d{1,4}[A-Za-z]?'
+/** 检查侧标号词法：1–4 位阿拉伯数字，可带一个字母后缀；两种宽度都认。 */
+export const NUMERAL_REF_SOURCE = `${NUMERAL_REF_DIGIT_SOURCE}{1,4}${NUMERAL_REF_SUFFIX_SOURCE}`
 
 /** 生成侧整体匹配。 */
 const NUMERAL_TOKEN_RE = new RegExp(`^${NUMERAL_TOKEN_SOURCE}$`)
@@ -27,7 +38,7 @@ const NUMERAL_TOKEN_RE = new RegExp(`^${NUMERAL_TOKEN_SOURCE}$`)
 const NUMERAL_REF_RE = new RegExp(`^${NUMERAL_REF_SOURCE}$`)
 
 /** 括号形引用：`(10)` / `（10）` / `(1a)`。 */
-const BRACKETED_REF_SOURCE = `(?<![\\dA-Za-z])[（(]\\s*(${NUMERAL_REF_SOURCE})\\s*[)）](?![\\dA-Za-z])`
+const BRACKETED_REF_SOURCE = `(?<!${NUMERAL_NEIGHBOR_SOURCE})[（(]\\s*(${NUMERAL_REF_SOURCE})\\s*[)）](?!${NUMERAL_NEIGHBOR_SOURCE})`
 
 /** 直连形引用：≥2 个汉字直接跟标号，其后是列举分隔符或行尾。 */
 const BARE_REF_SOURCE = `[一-鿿]{2,}\\s*(${NUMERAL_REF_SOURCE})(?=\\s*(?:[，,；;、。：:]|$))`
@@ -70,6 +81,19 @@ export function isNumeralToken(text: string): boolean {
 export function normalizeNumeral(raw: string): string | undefined {
   const text = raw.trim().normalize('NFKC')
   return NUMERAL_REF_RE.test(text) ? text : undefined
+}
+
+/**
+ * 标号输入的词法归一：标量转文本、去首尾空白、NFKC 归一，以数字开头时必须是 1–4 位纯数字。
+ *
+ * 生成侧两条通路（旧工具输入与 PDIR 显式标号）共用本函数，两处不再各写一套词法。
+ * @param value - 标号输入（字符串或数字）。
+ * @returns 归一后的标号；以数字开头但不满足生成侧词法时 undefined。
+ */
+export function normalizeNumeralInput(value: string | number): string | undefined {
+  const text = String(value).trim().normalize('NFKC')
+  if (/^\d/u.test(text) && !isNumeralToken(text)) return undefined
+  return normalizeNumeral(text) ?? text
 }
 
 /**

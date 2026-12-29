@@ -53,6 +53,10 @@ describe('extractClaimNumeralRefs', () => {
     expect(extractClaimNumeralRefs('壳体(10)盖板(20)转轴(30)', 2)).toEqual(['10', '20'])
     expect(extractClaimNumeralRefs('壳体10，盖板20，转轴30，', 2)).toEqual(['10', '20'])
   })
+
+  it('全角标号与半角得到同一集合', () => {
+    expect(extractClaimNumeralRefs('壳体（１０）与盖板（20）连接；转轴３０，卡扣(10)')).toEqual(['10', '20', '30'])
+  })
 })
 
 describe('checkFigureSetConsistency', () => {

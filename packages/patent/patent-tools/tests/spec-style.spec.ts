@@ -149,6 +149,15 @@ describe('checkFigureNumberSpacing', () => {
   it('stays silent when figure numbers are written closed', () => {
     expect(checkFigureNumberSpacing('如图1所示，图2为剖面图。')).toEqual([])
   })
+
+  it('全角数字、全角空格与混合宽度与半角得到同一结论', () => {
+    const full = checkFigureNumberSpacing('如图 １所示。')
+    expect(full.map(v => v.rule)).toEqual(['figure_number_spacing'])
+    expect(full[0]?.suggestion).toContain('图１')
+    expect(checkFigureNumberSpacing('如图\u30001所示。').map(v => v.rule)).toEqual(['figure_number_spacing'])
+    expect(checkFigureNumberSpacing('如图 1０所示。').map(v => v.rule)).toEqual(['figure_number_spacing'])
+    expect(checkFigureNumberSpacing('如图１所示。')).toEqual([])
+  })
 })
 
 describe('checkParagraphNumbering', () => {

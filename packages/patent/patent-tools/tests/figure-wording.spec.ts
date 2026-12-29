@@ -67,4 +67,9 @@ describe('figureWordingWarnings', () => {
       expect.stringContaining('"A1" 应当使用阿拉伯数字'),
     ])
   })
+
+  it('全角图号与全角括号标号与半角同等告警', () => {
+    expect(figureWordingWarnings(['图１'], [])).toEqual([expect.stringContaining('是图号')])
+    expect(figureWordingWarnings(['（１０）'], [])).toEqual([expect.stringContaining('数字与括号或引号连用')])
+  })
 })

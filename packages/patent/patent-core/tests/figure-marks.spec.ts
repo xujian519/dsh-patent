@@ -113,3 +113,30 @@ describe('extractNameNumeralPairMatches', () => {
     expect(extractNameNumeralPairMatches('')).toEqual([])
   })
 })
+
+describe('全角标号', () => {
+  it('括号形与裸形都认全角数字，标号归一为半角', () => {
+    expect(extractNameNumeralPairs('壳体１０与底座20连接，阀门（３０）固定。')).toEqual([
+      { name: '阀门', numeral: '30', form: 'bracketed' },
+      { name: '壳体', numeral: '10', form: 'bare' },
+      { name: '底座', numeral: '20', form: 'bare' },
+    ])
+  })
+
+  it('全角与半角得到同一结果', () => {
+    expect(extractNameNumeralPairs('壳体１０与底座20连接，阀门（３０）固定。'))
+      .toEqual(extractNameNumeralPairs('壳体10与底座20连接，阀门（30）固定。'))
+  })
+
+  it('偏移仍指向原文', () => {
+    const text = '壳体１０与底座20连接。'
+    const matches = extractNameNumeralPairMatches(text)
+    expect(matches[0]?.offset).toBe(0)
+    expect(text.slice(matches[1]?.offset ?? 0)).toMatch(/^与底座20/u)
+  })
+
+  it('全角数字后的小数与更多全角数字不算标号', () => {
+    expect(extractNameNumeralPairs('壳体１０.５')).toEqual([])
+    expect(extractNameNumeralPairs('壳体1０５００')).toEqual([])
+  })
+})

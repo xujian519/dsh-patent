@@ -27,6 +27,7 @@ import type {
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import { DotBuildError, sanitizeId } from '../dot-builder.ts'
+import { normalizeNumeralInput } from '../primitives/numeral-token.ts'
 import type { FigureTypeCompileRequest, FigureTypeCompileResult } from '../pdir.ts'
 
 /** 图型编译失败的代码；调用方按代码映射到工具错误。 */
@@ -431,11 +432,11 @@ export function optionalVector(
 }
 
 /**
- * 读取输入里的显式标号；键按 DOT id 规范化，值保留字符串形式。
+ * 读取输入里的显式标号；键按 DOT id 规范化，值按生成侧标号词法归一。
  * @param record - 图型输入对象。
  * @param typeId - 图型 id，用于错误定位。
  * @returns 规范化 id 到标号的映射；未给出时为空。
- * @throws PdirCompileError 值不是字符串或数字、标号为空、或 id 不合法时。
+ * @throws PdirCompileError 值不是字符串或数字、标号为空、标号不满足生成侧词法、或 id 不合法时。
  */
 export function readExplicitNumerals(record: Record<string, unknown>, typeId: string): ReadonlyMap<string, string> {
   const raw = record.numerals
@@ -446,7 +447,14 @@ export function readExplicitNumerals(record: Record<string, unknown>, typeId: st
     if (typeof value !== 'string' && typeof value !== 'number') {
       throw new PdirCompileError('invalid-input', `${typeId} 的 numerals["${rawId}"] 必须是标号字符串或数字`)
     }
-    const numeral = String(value).trim()
+    const numeral = normalizeNumeralInput(value)
+    if (numeral === undefined) {
+      throw new PdirCompileError(
+        'invalid-input',
+        `${typeId} 的 numerals["${rawId}"] 以数字开头时必须是 1–4 位纯数字：`
+        + '附图标记只写纯数字，字母后缀、连字符与括号都不进图面',
+      )
+    }
     if (numeral === '') throw new PdirCompileError('invalid-input', `${typeId} 的 numerals["${rawId}"] 不能为空`)
     numerals.set(sanitizedId(rawId, typeId), numeral)
   }

@@ -55,8 +55,8 @@ const NAME_BOUNDARIES = [
 /** Parenthesized figure mark in the specification body: a Chinese name, then a bracketed numeral in either width. */
 const PARENTHESIZED_MARK = new RegExp(`[\\u4e00-\\u9fff]{2,20}[（(]${NUMERAL_REF_SOURCE}[）)]`, 'gu')
 
-/** Figure number written with a space after 图. */
-const SPACED_FIGURE_NUMBER = /图[ \t]+[\d一二三四五六七八九十]+/g
+/** Figure number written with a space after 图; digits in either width. */
+const SPACED_FIGURE_NUMBER = /图[ \t\u3000]+[0-9０-９一二三四五六七八九十]+/g
 
 /** Paragraph number of the `[0001]` form. */
 const PARAGRAPH_NUMBER = /\[\d{4,5}\]/
@@ -229,7 +229,7 @@ export function checkFigureNumberSpacing(text: string): SpecViolation[] {
     family: 'figures' as const,
     severity: 'error' as const,
     message: `图号写作「${hit}」，不应在「图」与图号之间留空格`,
-    suggestion: `改写为「${hit.replace(/[ \t]+/g, '')}」`,
+    suggestion: `改写为「${hit.replace(/[ \t\u3000]+/g, '')}」`,
   }))
 }
 

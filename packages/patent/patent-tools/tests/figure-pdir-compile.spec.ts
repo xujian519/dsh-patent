@@ -18,6 +18,7 @@ import {
   PdirCompileError,
   resolveDrawingTypeId,
 } from '../src/figure/pdir/index.ts'
+import { readExplicitNumerals } from '../src/figure/pdir/shared.ts'
 import type { PdirNumeralAssignment } from '../src/figure/pdir/index.ts'
 import type { FigureTypeCompileResult, FigureTypePayloadFor } from '../src/figure/pdir.ts'
 
@@ -401,5 +402,71 @@ describe('PDIR-S 编译', () => {
     const withPayloadSource = assemble([{ ...template, figure: { ...template.figure, payload } }])
     expect(withPayloadSource.document.sources).toEqual([templateSource])
     expect(assemble([template]).document.sources).toEqual([])
+  })
+})
+
+/** 读取显式标号的图型插件与各自的最小输入；标号键统一用未命中的 `probe`，词法校验先于组件对齐。 */
+const NUMERAL_READING_PLUGINS: readonly { readonly typeId: string; readonly input: Record<string, JsonValue> }[] = [
+  { typeId: 'software.flow', input: { steps: [{ id: 'start', label: '开始', next: [] }] } },
+  { typeId: 'software.state', input: { states: [{ id: 'idle', label: '空闲' }], transitions: [] } },
+  {
+    typeId: 'system.block',
+    input: {
+      blocks: [{ id: 'input', label: '输入', type: 'input' }, { id: 'core', label: '处理' }],
+      connections: [{ from: 'input', to: 'core' }],
+    },
+  },
+  { typeId: 'system.hierarchy', input: { tree: [{ id: 'system', label: '系统', children: [{ id: 'board', label: '主板' }] }] } },
+  {
+    typeId: 'software.sequence',
+    input: {
+      sequence: {
+        participants: [{ id: 'client', label: '客户端' }, { id: 'server', label: '服务端' }],
+        messages: [{ from: 'client', to: 'server', label: '请求', kind: 'sync' }],
+      },
+    },
+  },
+  {
+    typeId: 'electrical.circuit',
+    input: { circuit: { components: [{ id: 'r1', kind: 'resistor', label: 'R1', col: 0, row: 0 }], connections: [] } },
+  },
+  {
+    typeId: 'mechanical.section',
+    input: { sections: { parts: [{ label: '1', outline: [[1, 1], [9, 1], [9, 9], [1, 9]] }] } },
+  },
+]
+
+describe('PDIR 显式标号词法', () => {
+  it('与旧生成通路共用词法：拒绝非法标号、归一全角、保留非数字标号', () => {
+    for (const invalid of ['1.5', '1a', '100.5', '10000']) {
+      expect(() => readExplicitNumerals({ numerals: { start: invalid } }, 'software.flow'), invalid)
+        .toThrow(/numerals\["start"\]/)
+    }
+    expect(() => readExplicitNumerals({ numerals: { start: '  ' } }, 'software.flow')).toThrow(PdirCompileError)
+    expect(readExplicitNumerals({ numerals: { start: '１０' } }, 'software.flow').get('start')).toBe('10')
+    expect(readExplicitNumerals({ numerals: { start: 10 } }, 'software.flow').get('start')).toBe('10')
+    expect(readExplicitNumerals({ numerals: { start: '9999' } }, 'software.flow').get('start')).toBe('9999')
+    expect(readExplicitNumerals({ numerals: { start: 'A1' } }, 'software.flow').get('start')).toBe('A1')
+  })
+
+  it('读取显式标号的图型插件都拒绝非法标号，且不写入未归一的标号', () => {
+    for (const plugin of NUMERAL_READING_PLUGINS) {
+      for (const invalid of ['1.5', '1a', '100.5', '10000']) {
+        expect(
+          () => compileOne(plugin.typeId, { ...plugin.input, numerals: { probe: invalid } }),
+          `${plugin.typeId} ${invalid}`,
+        ).toThrow(/numerals\["probe"\]/)
+      }
+      const compiled = compileOne(plugin.typeId, { ...plugin.input, numerals: { probe: '１０' } })
+      expect(compiled.components.every(component => component.numeral !== '１０'), plugin.typeId).toBe(true)
+    }
+  })
+
+  it('命中组件 id 的全角标号归一为半角写入 PDIR', () => {
+    const result = compileOne('software.flow', {
+      steps: [{ id: 'start', label: '开始', next: [] }],
+      numerals: { start: '１０' },
+    })
+    expect(result.components[0]?.numeral).toBe('10')
   })
 })

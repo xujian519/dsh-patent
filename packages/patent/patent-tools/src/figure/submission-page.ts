@@ -194,12 +194,14 @@ export function visibleCaptionTexts(svg: string): string[] {
 
 /**
  * 按目标法域写法把图号文本解析为整数图号；带后缀或多余文字不解析。
+ *
+ * 全角写法先经 NFKC 归一，`图１` 与 `图1` 解析为同一图号。
  * @param text - 图号文本。
  * @param profile - 目标法域规格；缺省只接受中文「图N」。
  * @returns 图号整数；无法识别时 undefined。
  */
 export function captionFigureNumber(profile: OfficeProfile | undefined, text: string): number | undefined {
-  const trimmed = text.trim()
+  const trimmed = text.trim().normalize('NFKC')
   if (profile === undefined) {
     const match = CAPTION_FORMAT_PATTERNS.cnipa.exec(trimmed)
     return match === null ? undefined : Number(match[1])

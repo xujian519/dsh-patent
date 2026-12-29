@@ -16,7 +16,7 @@
 
 import { type DatabaseSync } from 'node:sqlite'
 import { resolveResultLimit } from '@deepseek-ai/dsh-knowledge-core'
-import { searchInMemory, filterRecords, toVisibleMemoryHits } from '../shared/memory-store.ts'
+import { searchInMemory, filterRecords, toMemoryHits, toVisibleMemoryHits } from '../shared/memory-store.ts'
 import {
   articleRowColumns,
   assignDatedColumns,
@@ -309,10 +309,6 @@ export class JudicialInterpretationSearch extends SqliteBackedEngine<JudicialInt
 
   private searchGuidingCasesInMemory(query: string, limit: number): GuidingCaseHit[] {
     const hits = searchInMemory(this.guidingCases, query, extractGuidingCaseText, limit, record => record.caseId)
-    return hits.map(hit => ({
-      ...hit.record,
-      relevanceScore: hit.score,
-      via: 'memory' as const,
-    }))
+    return toMemoryHits(hits)
   }
 }

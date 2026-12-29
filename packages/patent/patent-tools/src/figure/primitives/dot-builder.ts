@@ -491,13 +491,35 @@ export function buildDotHeader(
   ]
 }
 
-/** 流程图构建选项。 */
-type BuildFlowchartOptions = {
+/** 装配图头并合并可选页面与字号选项。 */
+function graphHeaderLines(graphName: string, rankdir: string, filled: boolean, options: DotGraphOptions): string[] {
+  return buildDotHeader(graphName, {
+    rankdir,
+    fontName: options.fontName ?? 'Helvetica',
+    filled,
+    ...(options.page === undefined ? {} : { page: options.page }),
+    ...fontPtField(options),
+  })
+}
+
+/** 追加一条 DOT 边；标签为空时省略 label 属性。 */
+function edgeLine(from: string, to: string, label: string): string {
+  return label === '' ? `    "${from}" -> "${to}";` : `    "${from}" -> "${to}" [label="${label}"];`
+}
+
+/** 闭合 DOT 图并返回全文。 */
+function closeDot(lines: string[]): string {
+  lines.push('}', '')
+  return lines.join('\n')
+}
+
+/** 各类 DOT 图的公共构建选项。 */
+type DotGraphOptions = {
   /** 图号（标号系列用）。 */
   figureNumber?: number
   /** 色彩策略，默认 grayscale。 */
   style?: DotStyle
-  /** 字体名（默认 Helvetica；含 CJK 时由调用方传入平台字体）。 */
+  /** 字体名（默认 Helvetica）；含 CJK 时由调用方传入平台字体。 */
   fontName?: string
   /** 正文与标号字号（pt；缺省 node 10 / edge 9）；部署的图面字号（小四 = 12pt）经它落到 DOT。 */
   fontPt?: number
@@ -507,9 +529,12 @@ type BuildFlowchartOptions = {
   numeralStep?: number
   /** 提交规格页面 bundle（缺省不输出布局属性）。 */
   page?: DotPageBundle
-  /** 标号内嵌步骤 label（默认 true）；false 时供引线标号通路图外标注。 */
+  /** 标号内嵌对象 label（默认 true）；false 时供引线标号通路图外标注。 */
   embedNumerals?: boolean
 }
+
+/** 流程图构建选项。 */
+type BuildFlowchartOptions = DotGraphOptions
 
 /**
  * 构建流程图 DOT。
@@ -526,13 +551,7 @@ export function buildFlowchartDOT(steps: readonly FlowchartStep[], options: Buil
   steps.forEach((step, index) => byId.set(ids[index] as string, step))
   const assignments = assignFor(ids, options)
   const numeralOf = new Map(assignments.map(a => [a.id, a.numeral]))
-  const lines = buildDotHeader('Flowchart', {
-    rankdir: 'TB',
-    fontName: options.fontName ?? 'Helvetica',
-    filled: false,
-    ...(options.page === undefined ? {} : { page: options.page }),
-    ...fontPtField(options),
-  })
+  const lines = graphHeaderLines('Flowchart', 'TB', false, options)
   const ALLOWED_SHAPES: readonly FlowchartShape[] = ['box', 'ellipse', 'diamond', 'parallelogram', 'cylinder']
   for (const step of steps) {
     const id = sanitizeId(step.id)
@@ -572,29 +591,11 @@ export function buildFlowchartDOT(steps: readonly FlowchartStep[], options: Buil
       }
     }
   }
-  lines.push('}', '')
-  return lines.join('\n')
+  return closeDot(lines)
 }
 
 /** 框图构建选项。 */
-type BuildBlockDiagramOptions = {
-  /** 图号（标号系列用）。 */
-  figureNumber?: number
-  /** 色彩策略，默认 grayscale。semantic 模式按块类型填充（色彩需承载技术内容）。 */
-  style?: DotStyle
-  /** 字体名（默认 Helvetica）。 */
-  fontName?: string
-  /** 正文与标号字号（pt；缺省 node 10 / edge 9）；部署的图面字号（小四 = 12pt）经它落到 DOT。 */
-  fontPt?: number
-  /** 显式标号（跨图续接）。 */
-  numerals?: NumeralMap
-  /** 自动标号步进。 */
-  numeralStep?: number
-  /** 提交规格页面 bundle（缺省不输出布局属性）。 */
-  page?: DotPageBundle
-  /** 标号内嵌块 label（默认 true）；false 时供引线标号通路图外标注。 */
-  embedNumerals?: boolean
-}
+type BuildBlockDiagramOptions = DotGraphOptions
 
 /** semantic 模式的块类型填充色（移植自 Claude-Patent-Creator block_styles；grayscale 模式不输出）。 */
 const BLOCK_FILLCOLOR: Record<BlockKind, string> = {
@@ -637,13 +638,7 @@ export function buildBlockDiagramDOT(
   const assignments = assignFor(ids, options)
   const numeralOf = new Map(assignments.map(a => [a.id, a.numeral]))
   const semantic = options.style === 'semantic'
-  const lines = buildDotHeader('BlockDiagram', {
-    rankdir: 'LR',
-    fontName: options.fontName ?? 'Helvetica',
-    filled: semantic,
-    ...(options.page === undefined ? {} : { page: options.page }),
-    ...fontPtField(options),
-  })
+  const lines = graphHeaderLines('BlockDiagram', 'LR', semantic, options)
   for (const block of blocks) {
     const id = sanitizeId(block.id)
     const type = block.type ?? 'default'
@@ -665,31 +660,13 @@ export function buildBlockDiagramDOT(
     if (!byId.has(from)) throw new DotBuildError('unknown_id', `连接源块不存在：${conn.from}`)
     if (!byId.has(to)) throw new DotBuildError('unknown_id', `连接目标块不存在：${conn.to}`)
     const label = conn.label === undefined || conn.label === '' ? '' : escapeDotLabel(conn.label)
-    lines.push(label === '' ? `    "${from}" -> "${to}";` : `    "${from}" -> "${to}" [label="${label}"];`)
+    lines.push(edgeLine(from, to, label))
   }
-  lines.push('}', '')
-  return lines.join('\n')
+  return closeDot(lines)
 }
 
 /** 层级图构建选项。 */
-type BuildHierarchyOptions = {
-  /** 图号（标号系列用）。 */
-  figureNumber?: number
-  /** 色彩策略，默认 grayscale。 */
-  style?: DotStyle
-  /** 字体名（默认 Helvetica）。 */
-  fontName?: string
-  /** 正文与标号字号（pt；缺省 node 10 / edge 9）；部署的图面字号（小四 = 12pt）经它落到 DOT。 */
-  fontPt?: number
-  /** 显式标号（跨图续接）。 */
-  numerals?: NumeralMap
-  /** 自动标号步进。 */
-  numeralStep?: number
-  /** 提交规格页面 bundle（缺省不输出布局属性）。 */
-  page?: DotPageBundle
-  /** 标号内嵌节点 label（默认 true）；false 时供引线标号通路图外标注。 */
-  embedNumerals?: boolean
-}
+type BuildHierarchyOptions = DotGraphOptions
 
 /**
  * 构建组件层级图 DOT（深度优先展平，标号按先序分配）。
@@ -716,13 +693,7 @@ export function buildComponentHierarchyDOT(
   for (const root of tree) visit(root, undefined)
   const assignments = assignFor(ids, options)
   const numeralOf = new Map(assignments.map(a => [a.id, a.numeral]))
-  const lines = buildDotHeader('ComponentHierarchy', {
-    rankdir: 'TB',
-    fontName: options.fontName ?? 'Helvetica',
-    filled: false,
-    ...(options.page === undefined ? {} : { page: options.page }),
-    ...fontPtField(options),
-  })
+  const lines = graphHeaderLines('ComponentHierarchy', 'TB', false, options)
   for (const id of ids) {
     // 同 buildFlowchartDOT：标号恒存在。
     /* v8 ignore start -- assignNumerals guarantees every id has a numeral; the empty-numeral branch is unreachable */
@@ -735,8 +706,7 @@ export function buildComponentHierarchyDOT(
   }
   lines.push('')
   for (const [id, parent] of parents) lines.push(`    "${parent}" -> "${id}";`)
-  lines.push('}', '')
-  return lines.join('\n')
+  return closeDot(lines)
 }
 
 /** 状态图构建选项（与层级图同形）。 */
@@ -767,13 +737,7 @@ export function buildStateDiagramDOT(
   }
   const labeledIds = states.filter(state => state.label.trim() !== '').map(state => sanitizeId(state.id))
   const numeralOf = new Map(assignFor(labeledIds, options).map(assignment => [assignment.id, assignment.numeral]))
-  const lines = buildDotHeader('StateDiagram', {
-    rankdir: 'TB',
-    fontName: options.fontName ?? 'Helvetica',
-    filled: false,
-    ...(options.page === undefined ? {} : { page: options.page }),
-    ...fontPtField(options),
-  })
+  const lines = graphHeaderLines('StateDiagram', 'TB', false, options)
   for (const state of states) {
     const id = sanitizeId(state.id)
     const kind = state.kind ?? 'normal'
@@ -795,14 +759,13 @@ export function buildStateDiagramDOT(
     if (!known.has(from)) throw new DotBuildError('unknown_id', `转移源状态不存在：${transition.from}`)
     if (!known.has(to)) throw new DotBuildError('unknown_id', `转移目标状态不存在：${transition.to}`)
     const label = transition.label === undefined || transition.label.trim() === '' ? '' : escapeDotLabel(transition.label)
-    lines.push(label === '' ? `    "${from}" -> "${to}";` : `    "${from}" -> "${to}" [label="${label}"];`)
+    lines.push(edgeLine(from, to, label))
   }
-  lines.push('}', '')
-  return lines.join('\n')
+  return closeDot(lines)
 }
 
 /** 内置模板（结构化数据；渲染后即远程 get_diagram_templates 的四个 DOT，标号/彩色按 style 参数）。 */
-const TEMPLATE_BUILDERS: Record<DiagramTemplateName, (options: BuildFlowchartOptions | BuildBlockDiagramOptions) => string> = {
+const TEMPLATE_BUILDERS: Record<DiagramTemplateName, (options: DotGraphOptions) => string> = {
   simple_flowchart: options =>
     buildFlowchartDOT(
       [
@@ -873,7 +836,7 @@ const TEMPLATE_BUILDERS: Record<DiagramTemplateName, (options: BuildFlowchartOpt
  * @param options - 图号 / 色彩 / 字体 / 标号。
  * @returns DOT 文本。
  */
-export function getDiagramTemplate(name: DiagramTemplateName, options: BuildFlowchartOptions | BuildBlockDiagramOptions = {}): string {
+export function getDiagramTemplate(name: DiagramTemplateName, options: DotGraphOptions = {}): string {
   if (!Object.prototype.hasOwnProperty.call(TEMPLATE_BUILDERS, name)) {
     throw new DotBuildError('invalid_template', `未知模板：${name}`)
   }

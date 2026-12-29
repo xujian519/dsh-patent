@@ -18,6 +18,7 @@ import type {
   SourceContentRef,
 } from './pdir.ts'
 import { SOURCE_MEDIA_TYPES } from './pdir.ts'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import { contentDigest } from './digest.ts'
 
 /** 完整 SHA-256 的文本形式。 */
@@ -523,15 +524,6 @@ export function isDrawingArtifactV2(artifact: VersionedDrawingArtifact): artifac
  */
 export function isLegacyDrawingArtifact(artifact: VersionedDrawingArtifact): artifact is LegacyDrawingArtifact {
   return artifact.version === 1
-}
-
-/**
- * 判断 JSON 值是否为普通对象。
- * @param value - 候选值。
- * @returns 非数组、非 null 的对象时为 true。
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

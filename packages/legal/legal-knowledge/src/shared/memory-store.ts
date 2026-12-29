@@ -143,6 +143,14 @@ export function toVisibleMemoryHits<T extends ValidityDated>(
   options: { asOf?: string | undefined; includeUnverified?: boolean | undefined; limit?: number | undefined },
   limit: number,
 ): Array<T & { validity: LegalRegulationValidity; relevanceScore: number; via: 'memory' }> {
-  const dated = hits.map(hit => ({ ...hit.record, relevanceScore: hit.score, via: 'memory' as const }))
-  return filterByValidity(dated, { ...options, limit: options.limit ?? limit })
+  return filterByValidity(toMemoryHits(hits), { ...options, limit: options.limit ?? limit })
+}
+
+/**
+ * 把内存检索命中转换成带得分与来源标记的引擎命中。
+ * @param hits - 内存检索命中（按得分降序）。
+ * @returns 展开记录并附上 `relevanceScore` 与 `via: 'memory'` 的命中。
+ */
+export function toMemoryHits<T>(hits: readonly MemoryHit<T>[]): Array<T & { relevanceScore: number; via: 'memory' }> {
+  return hits.map(hit => ({ ...hit.record, relevanceScore: hit.score, via: 'memory' as const }))
 }

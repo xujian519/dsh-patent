@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/pdir/cad-mapping-resolver
  */
 
-import { assertCadSourceScope, canonicalJson, requireCadObjectFields } from '@deepseek-ai/dsh-patent-core'
+import { assertCadSourceScope, assertImmutableJsonRef, canonicalJson, requireCadObjectFields } from '@deepseek-ai/dsh-patent-core'
 import type {
   CadComponentRegistry,
   CadSourceScope,
@@ -26,7 +26,6 @@ import { loadCadBindingTable } from './cad-binding-store.ts'
 
 const TOOL = 'resolve_cad_mapping'
 const STATUSES = ['resolved', 'ambiguous', 'missing', 'not_assessed'] as const
-const SHA256 = /^[0-9a-f]{64}$/u
 const CONTROL = /[\u0000-\u001f\u007f]/u
 
 type CadMappingStatus = (typeof STATUSES)[number]
@@ -101,15 +100,7 @@ function assertPoint3d(value: unknown, path: string): asserts value is readonly 
 }
 
 function assertRef(value: unknown, prefix: 'cad_source_bundle' | 'cad_component_registry' | 'cad_binding_table', path: string): asserts value is SourceContentRef {
-  if (!isRecord(value)) fail('invalid_tool_input', `${path} 必须是不可变引用`)
-  requireKeys(value, path, ['ref', 'sha256', 'mediaType'])
-  const sha256 = value['sha256']
-  if (
-    typeof sha256 !== 'string'
-    || !SHA256.test(sha256)
-    || value['ref'] !== `${prefix}@${sha256}`
-    || value['mediaType'] !== 'application/json'
-  ) fail('invalid_tool_input', `${path} 必须是 ${prefix}@<64 位摘要> 与 application/json`)
+  assertImmutableJsonRef(value, prefix, path, message => fail('invalid_tool_input', message))
 }
 
 function assertScope(value: unknown, path: string): asserts value is CadSourceScope {

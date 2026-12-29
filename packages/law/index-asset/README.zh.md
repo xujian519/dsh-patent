@@ -14,6 +14,7 @@ kind: "package-reference"
 ## 目录
 
 - [为什么有这个包](#why-it-exists)
+- [资产目录](#asset-location)
 - [字段读取器](#field-readers)
 - [已记录的来源](#recorded-source)
 - [错误契约](#error-contract)
@@ -24,6 +25,11 @@ kind: "package-reference"
 ## 为什么有这个包
 
 `@deepseek-ai/dsh-patent-law`、`@deepseek-ai/dsh-patent-fees` 与 `@deepseek-ai/dsh-legal-law` 各自随包分发一份由人工转录、由插件在加载时读取的 YAML 索引；它们都拒绝格式错误的字段而不是强行转换，也都记录每个条目内容的来源。共用一份实现是为了让这条规则不会在几个包之间漂移——第二份副本会让索引在"null 是什么意思"上产生分歧，而任何门禁都不会察觉。
+
+<a id="asset-location"></a>
+## 资产目录
+
+`resolveIndexAssetDir(override, packaged)` 返回索引包读取 YAML 文件的目录：缺省是调用模块旁边的随包目录，非空覆盖值则指向另一个目录。`listIndexYamlFiles(dir)` 以按文件名排序的绝对路径返回该目录下的 `.yaml` 文件，让每个索引包以同一方式枚举随包条目。
 
 <a id="field-readers"></a>
 ## 字段读取器

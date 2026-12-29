@@ -33,13 +33,32 @@ export const SQL_NORMALIZE_FUNCTION = '__dsh_legal_norm'
 export { prepareSearchText }
 
 /** 选择一个后端的构造选项。 */
-type SqliteSearchBackendOptions = {
+export type SqliteSearchBackendOptions = {
   /** 已打开的只读数据库连接。 */
   db?: DatabaseSync
   /** 只读打开的数据库路径。 */
   dbPath?: string
   /** 降级告警出口。 */
   logger?: { warn: (message: string) => void }
+}
+
+/** 双后端引擎的共享构造选项。 */
+export type SqliteSearchEngineOptions<TRecord> = SqliteSearchBackendOptions & {
+  /** 内存后端的初始记录；缺省为空数组。 */
+  records?: TRecord[]
+}
+
+/**
+ * 解析双后端引擎构造参数；兼容直接传入记录数组。
+ * @param input - 记录数组或构造选项。
+ * @returns 规范化后的构造选项与内存记录数组。
+ */
+export function resolveSearchEngineOptions<TRecord>(
+  input?: TRecord[] | SqliteSearchEngineOptions<TRecord>,
+): { options: SqliteSearchEngineOptions<TRecord>; records: TRecord[] } {
+  if (input === undefined) return { options: {}, records: [] }
+  if (Array.isArray(input)) return { options: { records: input }, records: input }
+  return { options: input, records: input.records ?? [] }
 }
 
 /** 一张表的检索形状。 */
@@ -493,5 +512,34 @@ export abstract class SqliteBackedEngine<
   /** FTS5 是否实际可用（表存在 + 运行时支持 + 未被降级）。 */
   get ftsAvailable(): boolean {
     return this.sqlite.ftsAvailable
+  }
+}
+
+/**
+ * 带内存记录数组的双后端检索引擎；`count` 与 `addRecords` 在 SQLite 与内存模式下一致。
+ */
+export abstract class RecordBackedSearchEngine<
+  TOptions extends { limit?: number | undefined },
+  THit,
+  TRecord,
+> extends SqliteBackedEngine<TOptions, THit> {
+  /** 无数据库连接时使用的内存记录数组。 */
+  protected records: TRecord[] = []
+
+  /**
+   * 记录总数；数据库连接可用时按表计数，否则数内存记录。
+   * @returns 总记录数。
+   */
+  count(): number {
+    if (this.sqlite.connected) return this.sqlite.count()
+    return this.records.length
+  }
+
+  /**
+   * 向内存记录补充记录，供初始化与增量加载使用。
+   * @param newRecords - 追加的记录。
+   */
+  addRecords(newRecords: readonly TRecord[]): void {
+    this.records.push(...newRecords)
   }
 }

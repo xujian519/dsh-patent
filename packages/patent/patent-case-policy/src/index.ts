@@ -10,6 +10,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import type PatentCase from '@deepseek-ai/dsh-patent-case'
 import { createCaseHostWriter } from '@deepseek-ai/dsh-patent-case/host'
 import { APPLICATION_CASE_CAPABILITIES, KeyedSerialQueue } from '@deepseek-ai/dsh-patent-core'
@@ -1049,10 +1050,6 @@ function parseBinding(value: unknown): ParsedBinding | undefined {
     workspaceRoot: resolve(value.workspaceRoot),
     matterId: brandString<MatterId>(value.matterId),
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function managedCaseIdArgument(args: unknown): string | undefined {

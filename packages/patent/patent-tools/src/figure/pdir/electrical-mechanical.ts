@@ -72,10 +72,9 @@ import { defaultRelationDirection, RELATION_DIRECTIONS, SECTION_RELATION_KINDS }
 import type { RelationDirection, SectionRelationKind } from '../relations.ts'
 import {
   buildComponents,
-  buildFigure,
   buildRelations,
+  compileFigureResult,
   componentIndex,
-  evidenceIssue,
   inputRecord,
   optionalArray,
   optionalBoolean,
@@ -216,23 +215,16 @@ function compileCircuit(request: FigureTypeCompileRequest): FigureTypeCompileRes
       ...(cellHeightMm === undefined ? {} : { cellHeightMm }),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: CIRCUIT_TYPE,
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES[CIRCUIT_TYPE], CIRCUIT_TYPE)),
-      componentIds: ids,
-      relationIds,
-      payload,
-      annotations: viewAnnotations(request.figureId, record, CIRCUIT_TYPE),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: CIRCUIT_TYPE,
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES[CIRCUIT_TYPE], CIRCUIT_TYPE)),
+    componentIds: ids,
+    relationIds,
+    payload,
+    annotations: viewAnnotations(request.figureId, record, CIRCUIT_TYPE),
     components,
     relations,
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S 电路图节点投影回旧工具输入。 */
@@ -351,23 +343,16 @@ function compilePlot(request: FigureTypeCompileRequest): FigureTypeCompileResult
       ...(plot.dataSource === undefined ? {} : { dataSource: plot.dataSource }),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: PLOT_TYPE,
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES[PLOT_TYPE], PLOT_TYPE)),
-      componentIds: [],
-      relationIds: [],
-      payload,
-      annotations: viewAnnotations(request.figureId, record, PLOT_TYPE),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: PLOT_TYPE,
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES[PLOT_TYPE], PLOT_TYPE)),
+    componentIds: [],
+    relationIds: [],
+    payload,
+    annotations: viewAnnotations(request.figureId, record, PLOT_TYPE),
     components: [],
     relations: [],
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S 曲线图节点投影回旧工具输入。 */
@@ -633,29 +618,22 @@ function compileSection(request: FigureTypeCompileRequest): FigureTypeCompileRes
       thinStrokeWidthMm: optionalPositiveNumber(sections, 'thin_stroke_width_mm', SECTION_TYPE) ?? defaults.lineWidthsMm.thin,
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
   const view = primaryView(request.figureId, viewName(record, TYPE_TITLES[SECTION_TYPE], SECTION_TYPE))
   const numeralToComponent = new Map(components.flatMap(component =>
     component.numeral === undefined ? [] : [[component.numeral, component.id] as const]))
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: SECTION_TYPE,
-      view,
-      componentIds: ids,
-      relationIds: relationInputs.relationIds,
-      payload,
-      annotations: [
-        ...viewAnnotations(request.figureId, record, SECTION_TYPE),
-        ...sectionAnnotations(request.figureId, view.id, annotationInput.labels, annotationInput.cuttingMarks, numeralToComponent),
-      ],
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: SECTION_TYPE,
+    view,
+    componentIds: ids,
+    relationIds: relationInputs.relationIds,
+    payload,
+    annotations: [
+      ...viewAnnotations(request.figureId, record, SECTION_TYPE),
+      ...sectionAnnotations(request.figureId, view.id, annotationInput.labels, annotationInput.cuttingMarks, numeralToComponent),
+    ],
     components,
     relations: relationInputs.relations,
-    issues,
-  }
+  })
 }
 
 /** 剖视装配关系读取结果。 */
@@ -1146,23 +1124,16 @@ function compileProjection(
   const payload: StructurePayload | AssemblyPayload = assembly
     ? { version: 1, assembly: semantics }
     : { version: 1, structure: semantics }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId,
-      view: views[0] as DrawingView,
-      views,
-      componentIds: ids,
-      relationIds: [],
-      payload,
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId,
+    view: views[0] as DrawingView,
+    views,
+    componentIds: ids,
+    relationIds: [],
+    payload,
     components,
     relations: [],
-    issues,
-  }
+  })
 }
 
 /**

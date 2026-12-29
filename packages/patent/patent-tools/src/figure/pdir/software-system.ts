@@ -45,10 +45,9 @@ import { BLOCK_CONNECTION_KINDS, defaultRelationDirection } from '../relations.t
 import type { BlockConnectionKind } from '../relations.ts'
 import {
   buildComponents,
-  buildFigure,
   buildRelations,
+  compileFigureResult,
   componentIndex,
-  evidenceIssue,
   inputRecord,
   optionalArray,
   optionalBoolean,
@@ -141,23 +140,16 @@ function compileFlowchart(request: FigureTypeCompileRequest): FigureTypeCompileR
       steps: steps.map((step, index) => ({ componentId: ids[index] as ComponentId, shape: step.shape })),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: 'software.flow',
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES['software.flow'], 'software.flow')),
-      componentIds: ids,
-      relationIds,
-      payload,
-      annotations: viewAnnotations(request.figureId, record, 'software.flow'),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: 'software.flow',
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES['software.flow'], 'software.flow')),
+    componentIds: ids,
+    relationIds,
+    payload,
+    annotations: viewAnnotations(request.figureId, record, 'software.flow'),
     components,
     relations,
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S 流程节点投影回旧工具输入。 */
@@ -241,23 +233,16 @@ function compileStateDiagram(request: FigureTypeCompileRequest): FigureTypeCompi
       states: states.map((state, index) => ({ componentId: ids[index] as ComponentId, kind: state.kind })),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: 'software.state',
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES['software.state'], 'software.state')),
-      componentIds: ids,
-      relationIds,
-      payload,
-      annotations: viewAnnotations(request.figureId, record, 'software.state'),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: 'software.state',
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES['software.state'], 'software.state')),
+    componentIds: ids,
+    relationIds,
+    payload,
+    annotations: viewAnnotations(request.figureId, record, 'software.state'),
     components,
     relations,
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S 状态图节点投影回旧工具输入。 */
@@ -348,23 +333,16 @@ function compileBlockDiagram(request: FigureTypeCompileRequest): FigureTypeCompi
       blocks: blocks.map((block, index) => ({ componentId: ids[index] as ComponentId, type: block.type })),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: 'system.block',
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES['system.block'], 'system.block')),
-      componentIds: ids,
-      relationIds,
-      payload,
-      annotations: viewAnnotations(request.figureId, record, 'system.block'),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: 'system.block',
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES['system.block'], 'system.block')),
+    componentIds: ids,
+    relationIds,
+    payload,
+    annotations: viewAnnotations(request.figureId, record, 'system.block'),
     components,
     relations,
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S 框图节点投影回旧工具输入。 */
@@ -457,23 +435,16 @@ function compileHierarchy(request: FigureTypeCompileRequest): FigureTypeCompileR
   }
   const { relations, ids: relationIds } = buildRelations(request.figureId, edges, known, 'system.hierarchy')
   const payload: ComponentHierarchyPayload = { version: 1 }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: 'system.hierarchy',
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES['system.hierarchy'], 'system.hierarchy')),
-      componentIds: ids,
-      relationIds,
-      payload,
-      annotations: viewAnnotations(request.figureId, record, 'system.hierarchy'),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: 'system.hierarchy',
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES['system.hierarchy'], 'system.hierarchy')),
+    componentIds: ids,
+    relationIds,
+    payload,
+    annotations: viewAnnotations(request.figureId, record, 'system.hierarchy'),
     components,
     relations,
-    issues,
-  }
+  })
 }
 
 /** 投影出的层级节点；`children` 仅在非空时出现。 */
@@ -604,23 +575,16 @@ function compileSequence(request: FigureTypeCompileRequest): FigureTypeCompileRe
       ...(messageSpacingMm === undefined ? {} : { messageSpacingMm }),
     },
   }
-  const issues = [evidenceIssue(request.figureId)]
-  return {
-    figure: buildFigure({
-      figureId: request.figureId,
-      figureNumber: request.figureNumber,
-      typeId: 'software.sequence',
-      view: primaryView(request.figureId, viewName(record, TYPE_TITLES['software.sequence'], 'software.sequence')),
-      componentIds: ids,
-      relationIds,
-      payload,
-      annotations: viewAnnotations(request.figureId, record, 'software.sequence'),
-      issues,
-    }),
+  return compileFigureResult(request, {
+    typeId: 'software.sequence',
+    view: primaryView(request.figureId, viewName(record, TYPE_TITLES['software.sequence'], 'software.sequence')),
+    componentIds: ids,
+    relationIds,
+    payload,
+    annotations: viewAnnotations(request.figureId, record, 'software.sequence'),
     components,
     relations,
-    issues,
-  }
+  })
 }
 
 /** 把 PDIR-S 时序节点投影回旧工具输入。 */

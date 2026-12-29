@@ -268,8 +268,8 @@
 | 260 | F-PAT-373 | PAT-HH | Low | 背景引证把裸“会议”当非专利文献，会议系统/终端被误报缺出处 | 待批准 |
 | 261 | F-PAT-374 | PAT-HI | Medium | 摘要裸标号只在后接标点/空白时识别，壳体1与支架及连接句逃过括号阻断 | 待批准 |
 | 262 | F-PAT-375 | PAT-HJ | Low | 效果定量规则不识别否定范围，没有显著提高/并不成立也触发补数据警告 | 待批准 |
-| 263 | F-PAT-376 | PAT-HK | Medium | 图号空格规则漏掉全角数字，图 １ 与图 1 的正式阻断结果相反 | 待批准 |
-| 264 | F-PAT-377 | PAT-HL | Medium | 共享标号正则在 NFKC 前只认 ASCII，全角括号/裸标号与核心名称标号抽取被漏掉 | 待批准 |
+| 263 | F-PAT-376 | PAT-HK | Medium | 图号空格规则漏掉全角数字，图 １ 与图 1 的正式阻断结果相反 | 已修复（PR #1329） |
+| 264 | F-PAT-377 | PAT-HL | Medium | 共享标号正则在 NFKC 前只认 ASCII，全角括号/裸标号与核心名称标号抽取被漏掉 | 已修复（PR #1329） |
 | 265 | F-PAT-378 | PAT-HM | Low | 图面用语尺寸规则漏掉基本单位米，长度10m 等尺寸标注完全不告警 | 待批准 |
 | 266 | F-PAT-379 | PAT-HN | Medium | 版本复核漏比图型/视图/标注/约束/图号与几何归属，语义已变仍判 unchanged | 已修复（PR #1305） |
 | 267 | F-PAT-380 | PAT-HO | Medium | 特征覆盖矩阵只取同端点首条关系，实际存在的关系类型或方向被误判为矛盾 | 待批准 |
@@ -418,7 +418,7 @@
 | 410 | F-PAT-523 | PAT-NB | Medium | 结构图批量落版只按基准图号解析一次 caption，后续图仍标成图1且可见图号错误 | 待批准 |
 | 411 | F-PAT-524 | PAT-NC | Low | PDIR schema 校验用 in 查属性，把原型同名额外字段当作已声明字段而放行 | 待批准 |
 | 412 | F-PAT-525 | PAT-ND | Medium | 电路图纵向两脚元件引脚取 hh 而非旋转后的 hw，导线端点落在元件本体内部 | 待批准 |
-| 413 | F-PAT-526 | PAT-NE | Medium | PDIR 的 readExplicitNumerals 绕过标号词法校验与全角归一，1.5/1a/100.5 与全角数字直接进入正式制品 | 待批准 |
+| 413 | F-PAT-526 | PAT-NE | Medium | PDIR 的 readExplicitNumerals 绕过标号词法校验与全角归一，1.5/1a/100.5 与全角数字直接进入正式制品 | 已修复（PR #1329） |
 | 414 | F-PAT-527 | PAT-NF | Medium | Graphviz 渲染产物 PNG/PDF 只验魔数，仅 8 字节签名 PNG 与仅 9 字节 PDF 头都会返回成功 | 待批准 |
 | 415 | F-PAT-528 | PAT-NG | Low | svg-annotate 的 decodeEntities 先解 &amp; 造成双重解码，非法数字引用抛原生 RangeError | 待批准 |
 | 416 | F-PAT-529 | PAT-NH | Low | parseGraphvizLayout 的 parseCenter 接受 1..2,3 为 NaN 节点中心，合法指数写法反被拒绝 | 待批准 |
@@ -538,12 +538,12 @@
 | 530 | F-PAT-624 | PAT-RR | Low | 草案项号/图号/表题前缀只匹配 ASCII 数字，全角数字绕过校验并在 HTML 与 DOCX 通道渲染成重复编号 | 待批准 |
 | 531 | F-PAT-625 | PAT-RS | Low | 合规检查正文阶段先剥掉标题，仅在正文词表中的内部用语在模型可控标题中漏检且零告警 | 待批准 |
 | 532 | F-PAT-626 | PAT-RT | Low | 合规检查用 Number 解析证据/权项编号，超安全整数舍入后不同编号互相匹配并漏报 | 待批准 |
-| 533 | F-PAT-627 | PAT-RU | Medium | 合规检查的权项号与证据编号只识别 ASCII 数字，全角编号使证据/修改对照检查整体跳过或误报 | 待批准 |
+| 533 | F-PAT-627 | PAT-RU | Medium | 合规检查的权项号与证据编号只识别 ASCII 数字，全角编号使证据/修改对照检查整体跳过或误报 | 已修复（PR #1329） |
 | 534 | F-PAT-628 | PAT-RV | Low | analyzeDocumentText 在重复较小编号后回退前号，后续连续权项/段落被误报为缺号 | 待批准 |
 | 535 | F-PAT-629 | PAT-RW | Low | patent_fees 年费查询把其他专利类型的同名条目列为已过滤，与同时输出的年费行矛盾 | 待批准 |
 | 536 | F-PAT-630 | PAT-RX | Low | patent_fees 在适用费种未定价或仅部分定价时把减缴说明成无适用项/完全不给减缴金额 | 待批准 |
 | 537 | F-PAT-631 | PAT-RY | Low | PatsnapChannel 在响应体读取阶段把调用方取消或超时包装成 invalid_response | 待批准 |
-| 538 | F-PAT-632 | PAT-RZ | Medium | analyzeDocumentText 的权项与段号解析只识别 ASCII 数字，全角编号导致权项漏解析或从属关系误判 | 待批准 |
+| 538 | F-PAT-632 | PAT-RZ | Medium | analyzeDocumentText 的权项与段号解析只识别 ASCII 数字，全角编号导致权项漏解析或从属关系误判 | 已修复（PR #1329） |
 | 539 | F-DOC-052 | PAT-SA | Low | 模板变量默认值在 HTML 输出中未转义，显式传值被转义而默认值可注入原始 HTML | 待批准 |
 | 540 | F-PAT-633 | PAT-SB | Low | 无附图草案的 drawingDescriptions 段落通过校验但被 HTML、DOCX 与规范文本投影静默丢弃 | 待批准 |
 | 541 | F-PAT-634 | PAT-SC | Low | CNIPR 法律状态收据只拒绝解析少于 total，解析出多于 total 的重复记录仍返回完整记录 | 待批准 |

@@ -514,7 +514,7 @@ export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefi
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
 
 // 标记文本的词法扫描与元素配对：注释、CDATA、处理指令与声明不产生元素，标签的结束位置按引号状态确定。
-export { parseMarkupElements, scanMarkup, textWithoutMarkup } from './markup-scan.ts'
+export { findUnquotedChar, parseMarkupElements, scanMarkup, textWithoutMarkup } from './markup-scan.ts'
 export type { MarkupElement } from './markup-scan.ts'
 
 // Subprocess deadline shared by the domain's four spawn sites.

@@ -54,6 +54,12 @@ describe('scanMarkup · 标签与文本', () => {
     })
   })
 
+  it('属性名、等号与值之间允许空白', () => {
+    const source = '<a b = "c" d= \'e\' f =g h =\'\' />'
+    expect(tagAttributes(source)).toEqual({ b: 'c', d: 'e', f: 'g', h: '' })
+    expect(tags(source)[0]?.kind).toBe('empty')
+  })
+
   it('重复属性取第一个，属性名保留命名空间前缀与大小写', () => {
     expect(tagAttributes('<a x="1" x="2"/>')).toEqual({ x: '1' })
     expect(tagAttributes('<a x=1 x=2/>')).toEqual({ x: '1' })
@@ -78,6 +84,8 @@ describe('scanMarkup · 标签与文本', () => {
 
   it('声明按引号状态找结束 >', () => {
     expect(kinds('<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "a>b">x')).toEqual(['declaration', 'text'])
+    expect(kinds("<!DOCTYPE svg SYSTEM 'a>b'>x")).toEqual(['declaration', 'text'])
+    expect(kinds('<!DOCTYPE svg SYSTEM "a>b>x')).toEqual(['text'])
   })
 
   it('CDATA 内容按文本保留且不解析标签', () => {

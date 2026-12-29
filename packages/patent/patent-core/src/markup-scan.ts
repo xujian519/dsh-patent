@@ -3,12 +3,13 @@
  *
  * 图号证据、交付复核、预览换算、文书篇幅与文献元数据都要从标记文本里读事实：注释里的示例标签
  * 不是元素，属性值里的 `>` 不结束标签，`温度<5℃且压力>20MPa` 里的尖括号不是标签。对原文直接跑
- * `<[^>]+>` 一类正则会把这些混在一起。本模块给出三件事：
+ * `<[^>]+>` 一类正则会把这些混在一起。本模块给出四件事：
  *
  * - {@link scanMarkup}：一次线性扫描，产出文本、CDATA、注释、处理指令、声明与标签单元及其范围；
  *   标签名与属性名只认 ASCII，属性值按引号状态读取，扫描中遇到 `<` 或到结尾仍未闭合的片段不是标签。
  * - {@link parseMarkupElements}：按深度配对开始与结束标签，给出元素范围、内容范围、父元素与是否闭合。
  * - {@link textWithoutMarkup}：去掉标记后的文本，标记单元按调用方给的替换串处理。
+ * - {@link findUnquotedChar}：引号之外的首个目标字符，声明结束与只定位开标签的调用方共用。
  *
  * 注释、CDATA、处理指令与声明没有结束符时，开头的 `<` 按文本处理：畸形输入不吞掉其后的内容。
  *
@@ -117,6 +118,32 @@ function findTerminator(source: string, absentFrom: AbsentTerminators, terminato
 }
 
 /**
+ * 找引号之外的首个目标字符。
+ *
+ * 引号状态从 `from` 起算：一枚引号到结尾都没有闭合时，其后的文本都不产生命中。
+ * @param source - 标记文本。
+ * @param from - 查找起点。
+ * @param target - 目标字符。
+ * @returns 目标字符的位置；引号之外没有时 -1。
+ */
+export function findUnquotedChar(source: string, from: number, target: string): number {
+  let quote: string | undefined
+  for (let cursor = from; cursor < source.length; cursor += 1) {
+    const char = source.charAt(cursor)
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      continue
+    }
+    if (char === target) return cursor
+  }
+  return -1
+}
+
+/**
  * 读一个标签名或属性名。
  * @param source - 标记文本。
  * @param from - 名称起点。
@@ -207,21 +234,10 @@ function parseTag(source: string, start: number, absentFrom: AbsentTerminators):
  * @returns 结束 `>` 之后的位置；没有时 -1。
  */
 function declarationEnd(source: string, from: number): number {
-  let quote: string | undefined
-  for (let cursor = from; cursor < source.length; cursor += 1) {
-    const char = source.charAt(cursor)
-    if (char === '<') return -1
-    if (quote !== undefined) {
-      if (char === quote) quote = undefined
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      continue
-    }
-    if (char === '>') return cursor + 1
-  }
-  return -1
+  const end = findUnquotedChar(source, from, '>')
+  if (end < 0) return -1
+  const open = source.indexOf('<', from)
+  return open >= 0 && open < end ? -1 : end + 1
 }
 
 /**

@@ -21,7 +21,7 @@
     "scripts/duplication-baseline.json": {
       "metric": "array-lengths",
       "ceiling": {
-        "pairs": 247,
+        "pairs": 246,
         "crossDomainPairs": 14
       }
     },

@@ -13,6 +13,8 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/svg-identity
  */
 
+import { findUnquotedChar } from '@deepseek-ai/dsh-patent-core'
+
 /** 关联属性写入或读取失败的类别。 */
 export type SvgIdentityErrorCode = 'invalid_element' | 'identity_mismatch'
 
@@ -170,20 +172,8 @@ export function withSvgIdentity(element: string, identity: SvgIdentity): string 
  */
 export function svgOpenTagEnd(element: string): number | undefined {
   if (!/^<[A-Za-z_]/.test(element)) return undefined
-  let quote: '"' | "'" | undefined
-  for (let index = 1; index < element.length; index += 1) {
-    const char = element[index]
-    if (quote !== undefined) {
-      if (char === quote) quote = undefined
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      continue
-    }
-    if (char === '>') return index
-  }
-  return undefined
+  const end = findUnquotedChar(element, 1, '>')
+  return end < 0 ? undefined : end
 }
 
 /**

@@ -2847,15 +2847,6 @@
   "packages/patent/patent-tools/tests/patent-pdf-download.spec.ts": {
     "cbf56365de322657750836d04644c035d23a623dc0c842898ca5e7372a7e1b40": 1
   },
-  "packages/patent/patent-tools/tests/patent-workflow-run.spec.ts": {
-    "2438570281c0cc6b7ee38309011cbf26d2e1fd4b1969d2d1a0644e871eecdc95": 1,
-    "40b7539c95b2382fd938dbce953032a886daf8d42ab68274e2be2ed494a46c42": 1,
-    "631c60d8ac2a4f24973789aa7f7d0c17eb241c1a425a61c12991afa4d76e377c": 1,
-    "7aff846a927cbe3e5f0a23d807273d7325485393b30b73d3925ce662cc461c77": 1,
-    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 3,
-    "bea2e5eff76b4be93fcbe8485f29414c3ab5b684188cfd5142ae3d8a51e8aeea": 1,
-    "ff2a5528bda0aaec259c4377de3c19d7713e2e26c85166a264be9c48f3041273": 1
-  },
   "packages/patent/patent-tools/tests/structure-figure-tool.spec.ts": {
     "c6d6b7ddc2b33756effcb8a402ae9f460cf4d47927ebe3d8988bb8266c5861bd": 1
   },
@@ -3570,5 +3561,22 @@
   },
   "website/tests/page-markdown-actions.spec.ts": {
     "bc80afe52f0909fa9c8d3242e529498395d6339f465e68a94e10d62bb5ccf432": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-disclosure-gates.spec.ts": {
+    "bea2e5eff76b4be93fcbe8485f29414c3ab5b684188cfd5142ae3d8a51e8aeea": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-legal-manifests.spec.ts": {
+    "631c60d8ac2a4f24973789aa7f7d0c17eb241c1a425a61c12991afa4d76e377c": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-manifests.spec.ts": {
+    "40b7539c95b2382fd938dbce953032a886daf8d42ab68274e2be2ed494a46c42": 1,
+    "7aff846a927cbe3e5f0a23d807273d7325485393b30b73d3925ce662cc461c77": 1,
+    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 3
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-plan-compilation.spec.ts": {
+    "2438570281c0cc6b7ee38309011cbf26d2e1fd4b1969d2d1a0644e871eecdc95": 1
+  },
+  "packages/patent/patent-tools/tests/patent-workflow-run-slop-gate.spec.ts": {
+    "ff2a5528bda0aaec259c4377de3c19d7713e2e26c85166a264be9c48f3041273": 1
   }
 }

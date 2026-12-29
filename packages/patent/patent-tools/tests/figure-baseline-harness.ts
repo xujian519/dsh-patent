@@ -75,6 +75,8 @@ export type BaselineCase = {
   outlineText?: boolean
   /** 录制 fixture 的相对目录（structure / section-source）。 */
   recorded?: string
+  /** 剖切几何录制的相对目录；缺省用 `recorded`，供共用同一份几何的用例指向同一目录。 */
+  sectionGeometryRecorded?: string
   /** 仅在该外部工具版本与录制一致时回放。 */
   requires?: BaselineRequires
   /** 宿主注入的跨图标号种子。 */
@@ -620,7 +622,7 @@ function sectionPorts(testCase: BaselineCase, record: boolean): NonNullable<Gene
   return {
     sectionGeometry: async (spec: SectionGeometrySpec) => {
       if (!record) {
-        const dir = recordedDir(testCase)
+        const dir = sectionGeometryDir(testCase)
         const geometry = JSON.parse(readFileSync(join(dir, 'geometry.json'), 'utf8')) as SectionGeometry
         geometry.model.path = spec.modelPath
         return { ok: true, geometry }
@@ -632,7 +634,7 @@ function sectionPorts(testCase: BaselineCase, record: boolean): NonNullable<Gene
         renderTimeoutMs: DEFAULT_FREECAD_RENDER_TIMEOUT_MS,
       })
       if (outcome.ok) {
-        const dir = recordedDir(testCase)
+        const dir = sectionGeometryDir(testCase)
         mkdirSync(dir, { recursive: true })
         const geometry = { ...outcome.geometry, model: { ...outcome.geometry.model, path: normalizeString(outcome.geometry.model.path, join(import.meta.dirname, 'fixtures')) } }
         writeFileSync(join(dir, 'geometry.json'), `${JSON.stringify(geometry, null, 2)}\n`)
@@ -842,6 +844,17 @@ function expandTokens(value: unknown): unknown {
 function recordedDir(testCase: BaselineCase): string {
   if (testCase.recorded === undefined) throw new Error(`baseline 用例 ${testCase.id} 没有 recorded 目录`)
   return join(BASELINE_ROOT, testCase.recorded)
+}
+
+/**
+ * 用例的剖切几何录制目录。
+ * @param testCase - corpus 用例。
+ * @returns 绝对路径。
+ */
+function sectionGeometryDir(testCase: BaselineCase): string {
+  const relative = testCase.sectionGeometryRecorded ?? testCase.recorded
+  if (relative === undefined) throw new Error(`baseline 用例 ${testCase.id} 没有剖切几何录制目录`)
+  return join(BASELINE_ROOT, relative)
 }
 
 /**

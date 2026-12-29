@@ -167,7 +167,7 @@
       "coverage": "complete",
       "tool": "generate_patent_figure",
       "sectionSource": true,
-      "recorded": "recorded/section-complete"
+      "recorded": "recorded/section-minimal"
     },
     {
       "id": "section-boundary",
@@ -175,7 +175,8 @@
       "coverage": "boundary",
       "tool": "generate_patent_figure",
       "sectionSource": true,
-      "recorded": "recorded/section-boundary"
+      "recorded": "recorded/section-boundary",
+      "sectionGeometryRecorded": "recorded/section-minimal"
     },
     {
       "id": "section-invalid",
@@ -183,7 +184,8 @@
       "coverage": "invalid",
       "tool": "generate_patent_figure",
       "sectionSource": true,
-      "recorded": "recorded/section-invalid"
+      "recorded": "recorded/section-invalid",
+      "sectionGeometryRecorded": "recorded/section-minimal"
     },
     {
       "id": "dot-state-minimal",

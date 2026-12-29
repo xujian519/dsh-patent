@@ -46,6 +46,20 @@ export const PROOF_PRESENTATION_KEYS = Object.freeze({
   }),
 } as const)
 
+/** JSON schema of the proof-presentation record shared by tool results and legal-asset proofs. */
+export const PROOF_PRESENTATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    allowed: { type: 'boolean', required: true },
+    trustModeKey: { type: 'string', required: true },
+    proofLevelKey: { type: 'string', required: true },
+    scenarioKey: { type: 'string', required: true },
+    limitationKeys: { type: 'array', required: true, items: { type: 'string' } },
+    rejectionKey: { type: 'string' },
+  },
+} as const
+
 const LEVELS_BY_TRUST_MODE: Readonly<Record<TrustMode, readonly ProofLevel[]>> = {
   minimal: ['internal-recorded', 'release-reviewed'],
   strong: ['internal-recorded', 'release-reviewed', 'externally-verifiable'],

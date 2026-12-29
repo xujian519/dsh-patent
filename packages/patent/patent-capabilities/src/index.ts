@@ -338,6 +338,7 @@ export interface PatentFilingManagedHost {
 
 export {
   PROOF_PRESENTATION_KEYS,
+  PROOF_PRESENTATION_SCHEMA,
   projectProofPresentation,
   type AllowedProofPresentation,
   type ProofLevel,
@@ -348,6 +349,8 @@ export {
   type RejectedProofPresentation,
   type TrustMode,
 } from './proof.ts'
+export * from './legal-asset-records.ts'
+export * from './legal-asset-maintenance.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

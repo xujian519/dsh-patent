@@ -2,12 +2,30 @@
  * Dependency-free XML/Atom extraction helpers, ported from the Sati literature layer.
  *
  * Covers the routine XML needs of academic APIs (Atom entry extraction for arXiv,
- * PubMed EFetch) without a full XML parser. All defensive: malformed input returns
- * `undefined` / empty arrays rather than throwing. Known boundary (fragile by design):
- * no CDATA or deep namespace handling; behavior is locked by the fixture tests.
+ * PubMed EFetch) without a full XML parser. Elements come from the shared markup
+ * scanner: comments, processing instructions, declarations and CDATA sections never
+ * yield elements, a tag ends at the first `>` outside quoted attribute values, and an
+ * end tag pairs with the nearest same-name start tag by depth, case-insensitively.
+ * All defensive: malformed input returns `undefined` / empty arrays rather than throwing.
+ * Known limits: entity references are decoded only in the values these helpers return,
+ * and tag and attribute names are matched literally, with no namespace resolution.
  * @module @deepseek-ai/dsh-tool-literature/runtime/shared/xml
  */
+import { parseMarkupElements } from '@deepseek-ai/dsh-patent-core'
+import type { MarkupElement } from '@deepseek-ai/dsh-patent-core'
 import { decodeEntities } from './text.ts'
+
+/** Every closed `<tag>…</tag>` element of the document, in document order. */
+function closedElements(xml: string, tag: string): MarkupElement[] {
+  return parseMarkupElements(xml).filter(element => element.name === tag && element.closed)
+}
+
+/** Entity-decode every attribute value. */
+function decodeAttributes(attributes: Readonly<Record<string, string>>): Record<string, string> {
+  const decoded: Record<string, string> = {}
+  for (const [name, value] of Object.entries(attributes)) decoded[name] = decodeEntities(value)
+  return decoded
+}
 
 /**
  * Inner text of the first `<tag>…</tag>`, entity-decoded.
@@ -16,9 +34,11 @@ import { decodeEntities } from './text.ts'
  * @returns the inner text, or undefined when absent.
  */
 export function xmlText(xml: string, tag: string): string | undefined {
-  const m = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(xml)
-  if (!m) return undefined
-  const text = decodeEntities(String(m[1])).replace(/\s+/g, ' ').trim()
+  const element = closedElements(xml, tag)[0]
+  if (element === undefined) return undefined
+  const text = decodeEntities(xml.slice(element.contentStart, element.contentEnd))
+    .replace(/\s+/g, ' ')
+    .trim()
   return text.length ? text : undefined
 }
 
@@ -29,22 +49,23 @@ export function xmlText(xml: string, tag: string): string | undefined {
  * @returns the inner text of every matching block.
  */
 export function xmlBlocks(xml: string, tag: string): string[] {
-  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'g')
-  const out: string[] = []
-  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) out.push(String(m[1]))
-  return out
+  return closedElements(xml, tag).map(element => xml.slice(element.contentStart, element.contentEnd))
 }
 
 /**
- * Value of `attr` on the first `<tag …>`.
+ * Value of `attr` on the first `<tag …>` that carries it.
  * @param xml - the XML text.
  * @param tag - the tag name.
  * @param attr - the attribute name.
- * @returns the attribute value, or undefined when absent.
+ * @returns the attribute value, or undefined when no element carries it.
  */
 export function xmlAttr(xml: string, tag: string, attr: string): string | undefined {
-  const m = new RegExp(`<${tag}\\b[^>]*?\\b${attr}="([^"]*)"`).exec(xml)
-  return m ? decodeEntities(String(m[1])) : undefined
+  for (const element of parseMarkupElements(xml)) {
+    if (element.name !== tag) continue
+    const value = element.attributes[attr]
+    if (value !== undefined) return decodeEntities(value)
+  }
+  return undefined
 }
 
 /** One self-closing element: attribute map + raw text. */
@@ -64,20 +85,7 @@ interface SelfClosing {
  * @returns the self-closing elements (attribute map + raw text).
  */
 export function xmlSelfClosing(xml: string, tag: string): SelfClosing[] {
-  const re = new RegExp(`<${tag}\\b([^>]*?)/\\s*>`, 'g')
-  const out: SelfClosing[] = []
-  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) {
-    out.push({ attrs: parseAttrs(String(m[1])), raw: m[0] })
-  }
-  return out
-}
-
-/** Parse a run of `key="value"` attribute pairs into an entity-decoded map. */
-function parseAttrs(input: string): Record<string, string> {
-  const attrs: Record<string, string> = {}
-  const re = /([\w:.-]+)\s*=\s*"([^"]*)"/g
-  for (let m = re.exec(input); m !== null; m = re.exec(input)) {
-    attrs[String(m[1])] = decodeEntities(String(m[2]))
-  }
-  return attrs
+  return parseMarkupElements(xml)
+    .filter(element => element.name === tag && element.empty)
+    .map(element => ({ attrs: decodeAttributes(element.attributes), raw: xml.slice(element.start, element.end) }))
 }

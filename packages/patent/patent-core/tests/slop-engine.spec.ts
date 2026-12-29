@@ -209,3 +209,49 @@ describe('analyzeSlop · 预算维度按载体外的散文计', () => {
     expect(withTable.score.concision).toBe(8)
   })
 })
+
+describe('visibleChars · 比较表达式与行首记号', () => {
+  it('半角与全角比较表达式得到同一可见字符数', () => {
+    expect(visibleChars('温度<5℃且压力>20MPa。')).toBe(15)
+    expect(visibleChars('温度＜5℃且压力＞20MPa。')).toBe(15)
+  })
+
+  it('多个不等号与 <=、>= 不被当作标签剔除', () => {
+    expect(visibleChars('宽度<=10mm且厚度>=2mm')).toBe(16)
+    expect(visibleChars('a < b > c')).toBe(5)
+    expect(visibleChars('区间1<5且10>3且20<30')).toBe(16)
+  })
+
+  it('真实 HTML 标签仍不计入，引号内的 > 不打断标签', () => {
+    expect(visibleChars('<b>甲</b>')).toBe(1)
+    expect(visibleChars('<span class="x">甲</span>')).toBe(1)
+    expect(visibleChars('<span data-note="a>b">甲</span>')).toBe(1)
+    expect(visibleChars('<p>甲<br/>乙</p>')).toBe(2)
+    expect(visibleChars('<p title="<!-- 丙 -->">甲</p>')).toBe(1)
+  })
+
+  it('script、style 与注释内容仍不计入', () => {
+    expect(visibleChars('甲<script>var a = 1 < 2;</script>')).toBe(1)
+    expect(visibleChars('甲<style>a > b { color: red }</style>')).toBe(1)
+    expect(visibleChars('甲<STYLE>a > b { color: red }</style>')).toBe(1)
+    expect(visibleChars('甲<!-- 乙 -->丙')).toBe(2)
+  })
+
+  it('空尖括号与未闭合标签按正文计入', () => {
+    expect(visibleChars('a<>b')).toBe(4)
+    expect(visibleChars('甲<b')).toBe(3)
+    expect(visibleChars('甲</b')).toBe(4)
+  })
+
+  it('行首标题与引用记号剔除，正文中的 # 与 > 计入', () => {
+    expect(visibleChars('# 标题\n> 引用\n正文')).toBe(6)
+    expect(visibleChars('C#语言>3')).toBe(6)
+  })
+
+  it('同义比较写法得到同一 concision 评分', () => {
+    const halfWidth = analyzeSlop('温度<5℃且压力>20MPa。'.repeat(10), { charBudget: 115 })
+    const fullWidth = analyzeSlop('温度＜5℃且压力＞20MPa。'.repeat(10), { charBudget: 115 })
+    expect(halfWidth.score.concision).toBe(4)
+    expect(fullWidth.score.concision).toBe(4)
+  })
+})

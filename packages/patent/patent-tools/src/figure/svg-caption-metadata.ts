@@ -4,17 +4,43 @@
  * 图号本身是可见的 `<text data-dsh-role="caption">`；文字转路径会把它换成轮廓，
  * 这枚 metadata 只辅助追踪原图号。成文门禁仍要求可见图号与期望图号一致；纯
  * metadata 没有图形证据时失败，带轮廓证据的图须验收绑定与最终图面复核通过。
+ *
+ * 图号证据只认闭合的真实 `<metadata>` 元素：注释里的示例标签、普通元素上的同名属性
+ * 与未闭合的元素都不算证据，剥离时也不改写注释原文。
  * @module @deepseek-ai/dsh-patent-tools/figure/svg-caption-metadata
  */
 
+import { parseMarkupElements } from '@deepseek-ai/dsh-patent-core'
+import type { MarkupElement } from '@deepseek-ai/dsh-patent-core'
 import { SvgAnnotateError } from './svg-annotate.ts'
 import { escapeXmlAttribute } from './vector-figure.ts'
 
-/** 一枚图号证据 metadata；自闭合与成对写法都覆盖。 */
-const CAPTION_METADATA = /<metadata\b[^>]*\bdata-dsh-caption\s*=\s*(?:"[^"]*"|'[^']*')[^>]*?(?:\/>|>[\s\S]*?<\/metadata>)/gi
+/** 图号证据属性名（大小写不敏感）。 */
+const CAPTION_ATTRIBUTE = 'data-dsh-caption'
 
 /** 落版生成的可见图号文本；重复落版时随追踪声明一并剥离，避免出现两行「图1」。 */
 const CAPTION_TEXT = /<text\b[^>]*\bdata-dsh-role\s*=\s*["']caption["'][^>]*>[\s\S]*?<\/text>/gi
+
+/** 一枚真实图号证据：闭合的 `<metadata>` 元素及其属性值原文。 */
+type CaptionEvidence = { readonly element: MarkupElement; readonly value: string }
+
+/**
+ * 读出 SVG 里全部图号证据，按文档顺序。
+ * @param svg - SVG 文本。
+ * @returns 证据列表；注释与 CDATA 里的标签、普通元素上的同名属性都不算。
+ */
+function captionEvidence(svg: string): CaptionEvidence[] {
+  const found: CaptionEvidence[] = []
+  for (const element of parseMarkupElements(svg)) {
+    if (!element.closed || element.name.toLowerCase() !== 'metadata') continue
+    for (const [name, value] of Object.entries(element.attributes)) {
+      if (name.toLowerCase() !== CAPTION_ATTRIBUTE) continue
+      found.push({ element, value })
+      break
+    }
+  }
+  return found
+}
 
 /**
  * 构造图号证据元素。
@@ -31,16 +57,26 @@ export function captionMetadataElement(caption: string): string {
  * @returns 证据元素；没有时 undefined。
  */
 export function findCaptionMetadata(svg: string): string | undefined {
-  return svg.match(CAPTION_METADATA)?.[0]
+  const first = captionEvidence(svg)[0]
+  return first === undefined ? undefined : svg.slice(first.element.start, first.element.end)
 }
 
 /**
- * 删除全部图号证据元素，保证重复落版或补写时不累积。
+ * 删除全部图号证据元素，保证重复落版或补写时不累积；注释原文不动。
  * @param svg - SVG 文本。
  * @returns 不含图号证据的文本。
  */
 export function stripCaptionMetadata(svg: string): string {
-  return svg.replace(CAPTION_METADATA, '')
+  const evidence = captionEvidence(svg)
+  if (evidence.length === 0) return svg
+  let kept = ''
+  let cursor = 0
+  for (const { element } of evidence) {
+    const from = Math.max(cursor, element.start)
+    kept += svg.slice(cursor, from)
+    cursor = Math.max(cursor, element.end)
+  }
+  return kept + svg.slice(cursor)
 }
 
 /**
@@ -50,8 +86,8 @@ export function stripCaptionMetadata(svg: string): string {
  */
 export function captionMetadataValues(svg: string): string[] {
   const captions: string[] = []
-  for (const match of svg.matchAll(/\bdata-dsh-caption\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
-    const text = String(match[1] ?? match[2]).trim()
+  for (const { value } of captionEvidence(svg)) {
+    const text = value.trim()
     if (text !== '') captions.push(decodeCaptionEntities(text))
   }
   return captions

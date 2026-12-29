@@ -12,6 +12,7 @@
  * @module @deepseek-ai/dsh-patent-core/quality/slop-engine
  */
 
+import { parseMarkupElements, textWithoutMarkup } from '../markup-scan.ts'
 import { runeSlice } from '../rule/text-utils.ts'
 
 /** Rule groups the anti-slop phrase cleanup can act on. */
@@ -161,12 +162,33 @@ function runeLen(s: string): number {
   return Array.from(s).length
 }
 
-/** 剔除样式表、脚本、注释与全部标签（它们的字符不属于交付文本）。 */
+/** 连同内容一起剔除的元素：样式表与脚本的字符不属于交付文本。 */
+const DROPPED_ELEMENTS: ReadonlySet<string> = new Set(['style', 'script'])
+
+/** 行内记号：强调、代码、删除线与表格竖线出现在哪里都是语法。 */
+const INLINE_MARKERS = /[*_`~|]/g
+
+/** 行首块级记号：只有出现在行首才是语法，正文里的 `#` 与 `>` 是可见字符。 */
+const LEADING_BLOCK_MARKERS = /^[ \t]*[#>]+/gm
+
+/** 剔除配对完成的样式表与脚本元素；未闭合的只剔除标签，内容留在正文里。 */
+function dropElements(text: string): string {
+  const dropped = parseMarkupElements(text)
+    .filter(element => element.closed && DROPPED_ELEMENTS.has(element.name.toLowerCase()))
+  if (dropped.length === 0) return text
+  let kept = ''
+  let cursor = 0
+  for (const element of dropped) {
+    const from = Math.max(cursor, element.start)
+    kept += text.slice(cursor, from)
+    cursor = Math.max(cursor, element.end)
+  }
+  return kept + text.slice(cursor)
+}
+
+/** 剔除样式表、脚本、注释与全部标签（它们的字符不属于交付文本）；比较表达式里的尖括号留在正文里。 */
 function stripMarkup(text: string): string {
-  return text
-    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<[^>]+>/g, '')
+  return textWithoutMarkup(dropElements(text))
 }
 
 /** 修改后独立权利要求全文的标题（`conventions.md` §6 要求全文呈现，§10 明确不计入篇幅）。 */
@@ -226,11 +248,17 @@ function stripCarriers(text: string): string {
  *
  * 载体块的剔除见 {@link stripCarriers}：规范说「不含表格与权利要求全文」，实现若把
  * 它们算进去，同一份稿子会同时得到「已在预算内」与「超预算 987 字」两种结论。
+ *
+ * 记号只按语法位置剔除：行内记号出现即剔除，`#` 与 `>` 只在行首剔除；正文里的比较符是
+ * 可见字符，`温度<5℃且压力>20MPa` 与全角写法计同一字数。
  * @param text - 待计量的文本（HTML 或 Markdown）。
  * @returns 可见字符数。
  */
 export function visibleChars(text: string): number {
-  return runeLen(stripMarkup(stripCarriers(text)).replace(/[*_`#>|~]/g, '').replace(/\s/g, ''))
+  const visible = stripMarkup(stripCarriers(text))
+    .replace(INLINE_MARKERS, '')
+    .replace(LEADING_BLOCK_MARKERS, '')
+  return runeLen(visible.replace(/\s/g, ''))
 }
 
 /**

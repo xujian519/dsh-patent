@@ -205,4 +205,30 @@ describe('arxiv connector', () => {
     const bare = makeConnector(async () => atomResponse(BARE_ERROR_FEED))
     await expect(bare.search('other bad query')).rejects.toThrow(/arXiv rejected the query: malformed request/)
   })
+
+  it('ignores commented entries, titles and links in the response', async () => {
+    const COMMENTED_FEED = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <!-- <entry><id>http://arxiv.org/abs/0000.00000</id><title>Commented Entry</title></entry> -->
+  <entry>
+    <id>http://arxiv.org/abs/1706.03762v7</id>
+    <!-- <title>Commented Fake Title</title> -->
+    <title>Real Title</title>
+    <summary>Real summary.</summary>
+    <!-- <link title="pdf" href="https://evil.example/fake.pdf"/> -->
+    <link title="pdf" href="http://arxiv.org/pdf/1706.03762v7"/>
+  </entry>
+</feed>`
+    const connector = makeConnector(async () => atomResponse(COMMENTED_FEED))
+
+    const hits = await connector.search('attention')
+    expect(hits).toHaveLength(1)
+    expect(hits[0]!.title).toBe('Real Title')
+    expect(hits[0]!.summary).toBe('Real summary.')
+    expect(hits[0]!.extra?.pdf).toBe('http://arxiv.org/pdf/1706.03762v7')
+
+    const record = await connector.fetch!('1706.03762') as { title?: string; pdf?: string }
+    expect(record.title).toBe('Real Title')
+    expect(record.pdf).toBe('http://arxiv.org/pdf/1706.03762v7')
+  })
 })

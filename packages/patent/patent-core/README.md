@@ -40,6 +40,7 @@ The package exports the root entry point `@deepseek-ai/dsh-patent-core` (`lib/in
 - [Workflow plan compilation](#workflow-plan-compilation)
 - [Application projects and handoff contracts](#application-handoff-contracts)
 - [Figure evidence chain](#figure-evidence-chain)
+- [Markup scanning](#markup-scanning)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 
@@ -171,6 +172,12 @@ The `figure/` modules hold the records a drawing travels through. `pdir.ts` decl
 Identity is always a recomputed digest. `digest.ts` fixes the canonical JSON, and `recordDigest`, `receiptRef`, and `artifactRef` each hash their payload with that one self-referencing field omitted. A stored record never proves its own truth: an acceptance record is authoritative only after the reader follows `artifactRef` to the artifact and re-runs the checks, so a stale or hand-written record cannot turn an unchecked figure into a delivered one. The record formats also keep "not checked" distinct from "checked and clean": `aggregateFigureStatus` reports `not_assessed` when a check produced no outcome, optional reports the writer did not supply stay absent and read as unassessed, an empty signing key is rejected instead of producing a signature any caller can recompute, and an unsigned receipt fails verification whenever the deployment configured a key. Acceptance files use record version 2 with a per-figure `evidenceGrade` (`pdir` or `basic`) and optional `reviewCriteria`; version 1 remains readable but is routed only to full PDIR validation and is never defaulted to `basic`.
 
 `filing-preflight.ts` declares the cross-package formal-submission preflight seam: `FilingPreflightProvider` exposes asynchronous `resolveFigureInputs` and synchronous `auditDraft` over typed violations, blocking not-assessed items, `formalBlockingPassed`, and `draftDigest`; `FigureCapabilityProviders` carries it optionally as `filingPreflight`, and carries `FilingReviewReceiptVerifier` optionally as `filingReview`, so `patent-filing` can consume `patent-tools` without a reverse dependency.
+
+## Markup scanning
+
+`markup-scan.ts` reads facts out of XML, HTML, and SVG text without a full parser. `scanMarkup` returns text, CDATA, comment, processing-instruction, declaration, and tag tokens with their source ranges: a tag needs an ASCII tag name and ASCII attribute names, attribute values are read by quote state, and a `<` met while scanning a tag or a fragment still open at the end stays text, so `温度<5℃且压力>20MPa` keeps its angle brackets while `<b>` and `<span data-note="a>b">` stay tags. Comments, CDATA sections, processing instructions, and declarations never yield elements, and one that is never terminated, or a declaration containing `<`, leaves its `<` as text instead of swallowing the rest of the document. Work stays proportional to the source length: a terminator that is absent from the rest of the text is looked up once, and an end tag reaches its nearest same-name start tag by name. `parseMarkupElements` pairs start and end tags by depth and reports each element's range, content range, parent, and whether it closed; a stray end tag is ignored, and an element left open ends where its parent's end tag begins. `textWithoutMarkup` replaces every markup token with a caller-supplied string and keeps text and CDATA content. `findUnquotedChar` reports the first occurrence of a target character outside quotes; declarations and callers that only locate an open tag share it.
+
+`patent-tools` reads figure-caption evidence, `<image>` rendering, and the preview root element through it, and `tool-literature` reads abstracts and Atom elements through it; `quality/slop-engine.ts` uses it for `visibleChars`, which strips inline markers anywhere but `#` and `>` only at line start, so half-width and full-width comparison expressions count the same.
 
 ## Model Experience
 

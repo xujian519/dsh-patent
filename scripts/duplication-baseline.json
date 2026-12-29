@@ -166,7 +166,6 @@
     "packages/patent/patent-tools/src/figure/primitives/glyph-box.ts|packages/patent/patent-tools/src/figure/render-check-findings.ts",
     "packages/patent/patent-tools/src/figure/primitives/material-region.ts|packages/patent/patent-tools/src/figure/primitives/terminal.ts",
     "packages/patent/patent-tools/src/figure/primitives/sequence-layout.ts|packages/patent/patent-tools/src/figure/primitives/sequence-layout.ts",
-    "packages/patent/patent-tools/src/figure/primitives/svg-identity.ts|packages/patent/patent-tools/src/figure/primitives/vector-figure.ts",
     "packages/patent/patent-tools/src/figure/reduced-copy-review.ts|packages/patent/patent-tools/src/figure/render-check-findings.ts",
     "packages/patent/patent-tools/src/figure/render-check-findings.ts|packages/patent/patent-tools/src/figure/render-check-findings.ts",
     "packages/patent/patent-tools/src/figure/solver/leader.ts|packages/patent/patent-tools/src/figure/solver/leader.ts",

@@ -41,6 +41,7 @@ kind: "package-reference"
 - [计划编译](#workflow-plan-compilation)
 - [申请项目与交接契约](#application-handoff-contracts)
 - [附图证据链](#figure-evidence-chain)
+- [标记词法扫描](#markup-scanning)
 - [Model Experience](#model-experience)
 - [已知局限与延期工作](#known-limitations-and-deferred-work)
 
@@ -191,6 +192,13 @@ Stage params 可调整这些 handler。缺省键保留各原子默认值；畸�
 身份始终是重算出的摘要。`digest.ts` 固定 canonical JSON，`recordDigest`、`receiptRef` 与 `artifactRef` 各自在省略该自引用字段后对载荷计算。存储的记录从不自证：读取方必须沿 `artifactRef` 读取制品并重跑检查，验收记录才具权威，因此陈旧或手写的记录不能把未检查的附图变成可交付件。记录格式也把「未检查」与「已检查且干净」分开：检查没有产出结果时 `aggregateFigureStatus` 报 `not_assessed`，写入方未提供的可选报告保持缺省并按未评估读取，空签名密钥被拒绝而不会产生任何调用方都能重算的签名，部署配置密钥后未签名的 receipt 一律校验失败。验收文件使用记录版本 2，逐图带 `evidenceGrade`（`pdir` 或 `basic`）与可选 `reviewCriteria`；版本 1 仍可读取，但只路由到完整 PDIR 校验，不会默认降级为 `basic`。
 
 `filing-preflight.ts` 声明跨包的正式提交预检能力接缝：`FilingPreflightProvider` 暴露异步 `resolveFigureInputs` 与同步 `auditDraft`，结果含类型化违规、阻断的未评估项、`formalBlockingPassed` 与 `draftDigest`；`FigureCapabilityProviders` 以可选字段 `filingPreflight` 携带它，并以可选字段 `filingReview` 携带 `FilingReviewReceiptVerifier`，使 `patent-filing` 无需反向依赖即可消费 `patent-tools`。
+
+<a id="markup-scanning"></a>
+## 标记词法扫描
+
+`markup-scan.ts` 在不引入完整解析器的前提下从 XML、HTML 与 SVG 文本里读事实。`scanMarkup` 返回文本、CDATA、注释、处理指令、声明与标签单元及其原文范围：标签名与属性名只认 ASCII，属性值按引号状态读取，扫描标签时遇到的 `<` 与到结尾仍未闭合的片段都留在文本里，因此 `温度<5℃且压力>20MPa` 保留尖括号，而 `<b>` 与 `<span data-note="a>b">` 仍是标签。注释、CDATA、处理指令与声明不产生元素；没有结束符时开头的 `<` 按文本处理，不吞掉其后的内容，声明里出现 `<` 时同样按文本处理。扫描工作量与文本长度成正比：后续文本里不存在的结束符只查找一次，结束标签按名字直接定位最近的同名开始标签。`parseMarkupElements` 按深度配对开始与结束标签，给出每个元素的范围、内容范围、父元素与是否闭合；没有对应开始标签的结束标签被忽略，未闭合的元素止于外层结束标签起点。`textWithoutMarkup` 把每个标记单元替换成调用方给的字符串，文本与 CDATA 内容原样保留。`findUnquotedChar` 给出引号之外的首个目标字符，声明结束与只定位开标签的调用方共用。
+
+`patent-tools` 经它读取图号证据、`<image>` 的渲染判定与预览根元素，`tool-literature` 经它读取摘要与 Atom 元素；`quality/slop-engine.ts` 的 `visibleChars` 也用它剥离标记——行内记号出现即剔除，`#` 与 `>` 只在行首剔除，因此半角与全角比较表达式计同一字数。
 
 <a id="model-experience"></a>
 ## Model Experience

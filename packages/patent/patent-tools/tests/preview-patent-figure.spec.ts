@@ -187,6 +187,30 @@ describe('resolvePreviewDpi', () => {
     expect(() => resolvePreviewDpi(svg('40mm', '80.01mm'), 4000)).toThrow(/超过上限/)
     expect(() => resolvePreviewDpi(svg('1mm', '100000mm'), 4000)).toThrow(/超过上限/)
   })
+
+  it('reads the real root element past comments, declarations and processing instructions', () => {
+    const root = svg('66mm', '40mm')
+    const doctype = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+    for (const prefix of [
+      '<!-- <svg> example -->',
+      '<!-- example: <svg width="1mm" height="1mm"/> -->',
+      doctype,
+    ]) {
+      expect(resolvePreviewDpi(`${prefix}${root}`, 1200)).toBeCloseTo((1200 * 25.4) / 66, 6)
+    }
+  })
+
+  it('keeps > inside quoted root attributes', () => {
+    const double = '<svg xmlns="http://www.w3.org/2000/svg" data-note="a>b" width="66mm" height="40mm"></svg>'
+    const single = "<svg xmlns=\"http://www.w3.org/2000/svg\" data-note='a>b' width='66mm' height='40mm'></svg>"
+    expect(resolvePreviewDpi(double, 1200)).toBeCloseTo((1200 * 25.4) / 66, 6)
+    expect(resolvePreviewDpi(single, 1200)).toBeCloseTo((1200 * 25.4) / 66, 6)
+  })
+
+  it('rejects documents whose first element is not an svg root', () => {
+    expect(() => resolvePreviewDpi('<g><svg width="66mm" height="40mm"></svg></g>', 1200)).toThrow(/已落版 SVG/)
+    expect(() => resolvePreviewDpi('<!-- <svg width="66mm" height="40mm"/> -->', 1200)).toThrow(/已落版 SVG/)
+  })
 })
 
 describe('preview_patent_figure export', () => {
@@ -223,6 +247,15 @@ describe('preview_patent_figure export', () => {
     expect(readFileSync(join(dir, 'fig1.preview.png'))).toEqual(makePng(640, 480))
     expect(readFileSync(sourcePath, 'utf8')).toBe(source)
     expect(readdirSync(dir).sort()).toEqual(['fig1.preview.png', 'fig1.svg'])
+  })
+
+  it('derives the export dpi from the real root, not a commented example', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'fig1.svg'), `<!-- example: <svg width="1mm" height="1mm"/> -->${svg()}`)
+    const { port, calls } = fakePort(640, 480)
+    const result = await runTool({ cwd: dir, exportFigure: port }, { svg_path: 'fig1.svg' })
+    expect(result.dpi).toBeCloseTo((1200 * 25.4) / 66, 6)
+    expect(calls[0]?.dpi).toBeCloseTo((1200 * 25.4) / 66, 6)
   })
 
   it('creates nested parent directories, overwrites an existing target, and honours an explicit width', async () => {

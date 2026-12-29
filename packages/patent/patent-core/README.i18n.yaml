@@ -15,8 +15,8 @@
   en: 5ada7b43faccbe47
   zh: 9c8cce158f915a3f
 /deepseek-ai-dsh-patent-core/table-of-contents:
-  en: a4103e2d2a855a8d
-  zh: 2ea0fe0715eacd59
+  en: ebdb72640d0a2811
+  zh: 959bc17bdef1c0ea
 /deepseek-ai-dsh-patent-core/atoms-engines:
   en: 26700f80d0af02f4
   zh: ddb8f687aba3ab55
@@ -82,7 +82,10 @@
   zh: f9cd0a048b8d27b6
 /deepseek-ai-dsh-patent-core/figure-evidence-chain:
   en: 8da4ba1c5c0a70d9
-  zh: 75250e6a9a7587d4
+  zh: e8d60f956206475c
+/deepseek-ai-dsh-patent-core/markup-scanning:
+  en: 565ad677e1dea799
+  zh: a36cca6382b6d004
 /deepseek-ai-dsh-patent-core/model-experience:
   en: d9184acbaee86450
   zh: ff4f228bf9b232b4

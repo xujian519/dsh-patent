@@ -15,6 +15,7 @@
  * @module @deepseek-ai/dsh-patent-tools/figure/primitives/vector-figure
  */
 
+import { findUnquotedChar } from '@deepseek-ai/dsh-patent-core'
 import { formatMm } from './mm-primitives.ts'
 import { escapeXmlAttribute } from './svg-identity.ts'
 
@@ -122,20 +123,8 @@ export function insertSvgDocumentTitle(svg: string, title: string): string {
 function rootSvgOpenTagEnd(svg: string): number | undefined {
   const start = /<svg\b/.exec(svg)
   if (start === null) return undefined
-  let quote: '"' | "'" | undefined
-  for (let index = start.index + 4; index < svg.length; index += 1) {
-    const char = svg[index]
-    if (quote !== undefined) {
-      if (char === quote) quote = undefined
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      continue
-    }
-    if (char === '>') return index + 1
-  }
-  return undefined
+  const end = findUnquotedChar(svg, start.index + 4, '>')
+  return end < 0 ? undefined : end + 1
 }
 
 /**

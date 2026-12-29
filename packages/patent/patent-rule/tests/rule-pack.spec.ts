@@ -177,7 +177,7 @@ describe('rule pack', () => {
       .toThrow('显式配置的清单必须可读')
   })
 
-  it('loadRulePack skips missing domain layer with warning', () => {
+  it('loadRulePack fails loud when an explicit domain layer path is missing', () => {
     const root = mkdtempSync(join(tmpdir(), 'sati-rule-pack-missing-'))
     const base = join(root, 'base-pack')
     mkdirSync(base)
@@ -200,9 +200,84 @@ describe('rule pack', () => {
     )
     const manifestPath = join(root, 'rules.yaml')
     writeFileSync(manifestPath, [`base: ${base}`, 'domains:', `  - ${join(root, 'not-exist')}`].join('\n'))
+    expect(() => loadRulePack({ manifestPath })).toThrow(/规则目录不可读取/u)
+    expect(() => loadRulePack({ manifestPath })).toThrow(/not-exist/u)
+  })
+
+  it('loadRulePack warns on an empty non-base layer and keeps loading', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sati-rule-pack-empty-domain-'))
+    const base = join(root, 'base-pack')
+    const emptyDomain = join(root, 'empty-domain')
+    mkdirSync(base)
+    mkdirSync(emptyDomain)
+    writeFileSync(
+      join(base, 'rules.yaml'),
+      [
+        'version: "1.0"',
+        'rules:',
+        '  base_only:',
+        '    id: BASE-ONLY',
+        '    name: 基础独有',
+        '    severity: minor',
+        '    action: warn',
+        '    check:',
+        '      type: keyword_blocklist',
+        '      keywords:',
+        '        - BASEONLY',
+      ].join('\n'),
+    )
+    const manifestPath = join(root, 'rules.yaml')
+    writeFileSync(manifestPath, [`base: ${base}`, 'domains:', `  - ${emptyDomain}`].join('\n'))
+
     const result = loadRulePack({ manifestPath })
-    expect(result.warnings.some(w => w.includes('规则目录不存在'))).toBe(true)
-    expect(result.ruleSet.rules.length).toBe(1)
+
+    expect(result.ruleSet.rules.map(r => r.id)).toEqual(['BASE-ONLY'])
+    expect(result.warnings.some(w => w.includes('domain:') && w.includes('无可加载规则文件'))).toBe(true)
+  })
+
+  it('loadRulePack forwards non-fatal rule warnings from a layer', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sati-rule-pack-partial-'))
+    const base = join(root, 'base-pack')
+    const domain = join(root, 'partial-domain')
+    mkdirSync(base)
+    mkdirSync(domain)
+    writeFileSync(
+      join(base, 'rules.yaml'),
+      [
+        'version: "1.0"',
+        'rules:',
+        '  base_only:',
+        '    id: BASE-ONLY',
+        '    name: 基础独有',
+        '    severity: minor',
+        '    action: warn',
+        '    check:',
+        '      type: keyword_blocklist',
+        '      keywords:',
+        '        - BASEONLY',
+      ].join('\n'),
+    )
+    writeFileSync(
+      join(domain, 'rules.yaml'),
+      [
+        'version: "1.0"',
+        'rules:',
+        '  - id: BAD-DOMAIN',
+        '    severity: minor',
+        '  - id: DOMAIN-ONLY',
+        '    name: 领域独有',
+        '    severity: minor',
+        '    action: warn',
+        '    check: { type: keyword_blocklist, keywords: ["DOMAINONLY"] }',
+      ].join('\n'),
+    )
+    const manifestPath = join(root, 'rules.yaml')
+    writeFileSync(manifestPath, [`base: ${base}`, 'domains:', `  - ${domain}`].join('\n'))
+
+    const result = loadRulePack({ manifestPath })
+
+    expect(result.ruleSet.rules.map(r => r.id).sort()).toEqual(['BASE-ONLY', 'DOMAIN-ONLY'])
+    expect(result.warnings.some(w => w.includes('BAD-DOMAIN') && w.includes('缺少 name'))).toBe(true)
   })
 
   it('parseRulePackManifest parses valid manifest and rejects malformed ones', () => {

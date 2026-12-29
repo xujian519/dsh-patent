@@ -27,25 +27,43 @@ afterEach(() => {
 
 const MECHANICAL_DOMAIN = join(import.meta.dirname, '..', 'assets', 'rules', 'domains', 'mechanical')
 
-async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
+async function baseContext(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
+  return ctx
+}
+
+async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
+  const ctx = await baseContext()
   await ctx.plugin(PatentRule, config)
   return ctx
 }
 
+async function mountWithWarnLog(config: Partial<PatentRule.Config>): Promise<string[]> {
+  const ctx = await baseContext()
+  const warnSpy = vi.spyOn(ctx.logger, 'warn')
+  await ctx.plugin(PatentRule, config)
+  const logged = warnSpy.mock.calls.map(([message]) => String(message))
+  warnSpy.mockRestore()
+  return logged
+}
+
 describe('patent-rule apply rule loading', () => {
-  it('loads the default pack plus extra domains and skips a missing domain', async () => {
-    const broken = tempDir()
-    writeFileSync(join(broken, 'broken.yaml'), 'rules: not-an-array\n')
+  it('loads the default pack plus extra domains and skips a missing domain directory', async () => {
     const ctx = await mount({
-      additionalRuleDomains: [MECHANICAL_DOMAIN, broken, join(tempDir(), 'missing')],
+      additionalRuleDomains: [MECHANICAL_DOMAIN, join(tempDir(), 'missing')],
     })
     expect(ctx.get('patentRuleGate')).toBeDefined()
+  })
+
+  it('fails load when an explicit additional domain contains a broken rule file', async () => {
+    const broken = tempDir()
+    writeFileSync(join(broken, 'broken.yaml'), 'rules: not-an-array\n')
+    await expect(mount({ additionalRuleDomains: [broken] })).rejects.toThrow(/规则文件加载失败/u)
   })
 
   it('loads a manifest without a rules directory', async () => {
@@ -69,17 +87,27 @@ describe('patent-rule apply rule loading', () => {
         '    check: { type: keyword_blocklist, keywords: ["DUPWORD"] }',
       ].join('\n'),
     )
-    const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    await ctx.plugin(PatentRule, { additionalRuleDomains: [domain] })
-    const logged = warnSpy.mock.calls.map(([message]) => String(message))
-    warnSpy.mockRestore()
+    const logged = await mountWithWarnLog({ additionalRuleDomains: [domain] })
     expect(logged.some(message => message.includes('PAT-ABS-001') && message.includes('重复'))).toBe(true)
+  })
+
+  it('logs non-fatal warnings from an additional domain rule file', async () => {
+    const domain = tempDir()
+    writeFileSync(
+      join(domain, 'partial.yaml'),
+      [
+        'rules:',
+        '  - id: BAD-1',
+        '    severity: minor',
+        '  - id: GOOD-1',
+        '    name: 可用规则',
+        '    severity: minor',
+        '    action: warn',
+        '    check: { type: keyword_blocklist, keywords: ["GOODWORD"] }',
+      ].join('\n'),
+    )
+    const logged = await mountWithWarnLog({ additionalRuleDomains: [domain] })
+    expect(logged.some(message => message.includes('BAD-1') && message.includes('缺少 name'))).toBe(true)
   })
 
   it('loads a manifest with a rules directory', async () => {

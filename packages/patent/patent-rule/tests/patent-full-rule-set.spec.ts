@@ -102,7 +102,7 @@ describe('patent full rule set', () => {
     expect(offenders).toEqual([])
   })
 
-  it('a broken nuo file does not block loading (skipped with a warning)', () => {
+  it('a broken nuo file fails loud instead of skipping the pack file', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'sati-rules-'))
     const patentDir = join(tmp, 'patent')
     try {
@@ -113,9 +113,8 @@ describe('patent full rule set', () => {
         'utf8',
       )
       writeFileSync(join(patentDir, 'nuo-patent-law.yaml'), 'rules: [ { id: 坏\n', 'utf8')
-      const loaded = loadPatentFullRuleSet(tmp)
-      expect(loaded.ruleSet.rules.length).toBeGreaterThan(0)
-      expect(loaded.warnings.some(w => w.includes('规则资产加载失败') || w.includes('nuo'))).toBe(true)
+      expect(() => loadPatentFullRuleSet(tmp)).toThrow(/nuo-patent-law\.yaml/u)
+      expect(() => loadPatentFullRuleSet(tmp)).toThrow(/规则资产加载失败/u)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }

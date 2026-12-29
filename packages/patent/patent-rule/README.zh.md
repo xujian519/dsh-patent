@@ -67,7 +67,7 @@ kind: "package-reference"
 <a id="rule-engine-library-api"></a>
 ## 规则引擎（库 API）
 
-包再导出移植的规则引擎：`evaluateText`、`evaluateRule`、`groupByAction`、`parseRuleSetFromYaml`、`loadRuleSetFromFile`、`loadRuleSetDir`、`mergeRuleSets`、`applyRuleOverrides`、`loadPatentComplianceRuleSet`、`loadPatentElectricalRuleSet`、`loadElectricalRuleSet`、`loadPatentFullRuleSet`、`loadActivationOverrides`、`selectGateRules`、`isGateCheckType`、`PATENT_CASE_DOMAINS`、`patentCaseDomains`、`loadRulePack`、`loadSynonymsAsset`、`RuleOutputGate`，制品门禁的 `resolveStructuralGate` / `structuralGateText` / `structuralGateViolations` / `renderStructuralGateDenial` / `StructuralGateConfigError`，以及交付门禁的 `DeliveryAttemptLedger` / `deliveryEvidence` / `deliveryGateMissing` / `renderDeliveryGateDenial` / `resolveDeliveryGate` 与 `DeliveryEvidenceRequirement` / `DeliveryGateEntry` 类型，外加共用的 `jsonRecord` / `declaredArgsMatch`。
+包再导出移植的规则引擎：`evaluateText`、`evaluateRule`、`groupByAction`、`parseRuleSetFromYaml`、`loadRuleSetFromFile`、`loadRuleSetDir`、`mergeRuleSets`、`applyRuleOverrides`、`RuleSetLoadError`、`loadPatentComplianceRuleSet`、`loadPatentElectricalRuleSet`、`loadElectricalRuleSet`、`loadPatentFullRuleSet`、`loadActivationOverrides`、`selectGateRules`、`isGateCheckType`、`PATENT_CASE_DOMAINS`、`patentCaseDomains`、`loadRulePack`、`loadSynonymsAsset`、`RuleOutputGate`，制品门禁的 `resolveStructuralGate` / `structuralGateText` / `structuralGateViolations` / `renderStructuralGateDenial` / `StructuralGateConfigError`，以及交付门禁的 `DeliveryAttemptLedger` / `deliveryEvidence` / `deliveryGateMissing` / `renderDeliveryGateDenial` / `resolveDeliveryGate` 与 `DeliveryEvidenceRequirement` / `DeliveryGateEntry` 类型，外加共用的 `jsonRecord` / `declaredArgsMatch`。
 
 本包同时拥有 checker 规则语料（`defaultPatentRules()` 及各域构造函数：71 条域过滤 `CheckRule`，覆盖新颖性、创造性、侵权、充分公开、权利要求、说明书、无效、复审、优先权、公开方式、保护客体与 24 条推理模式规则），并通过 `createCheckerRuleEvaluator()` 暴露——这是可专利性子图 `rule_gate` 消费的 `RuleEvaluator` 实现。该评估器声明语料覆盖的领域，并按请求领域统计参与评估的规则数，未知领域与空规则集仍 fail-closed。工作流工具在插件接线处取得该评估器；启用规则门却没有评估器的图运行会在构图期报错。
 
@@ -84,7 +84,7 @@ kind: "package-reference"
 
 `current-law.yaml` 针对输出文本中已废止的法条口径：两年侵权诉讼时效、以已被替换的司法解释作为等同依据、把实用新型客体写成第 2 条第 2 款。其检查为 `pattern_analysis`，故默认输出门禁不取用（部署在 `gateCheckTypes` 里点名该族则取用）。`mady-gap-rules.yaml` 是上游规则转换到本引擎各类检查的子集——关键词为字面词串的禁令，与要素为字面词串的完整性检查——上游的 `block` 一律评审降为 `warn`（上游 `info` 级降为 `log`）。其中两条禁令是 `keyword_blocklist`，输出门禁与镜像规则一并取用。`oa-response-form.yaml` 是答复文书的**形式**检查：计数式论证 `PR-OA-005`、重复引证 `PR-OA-006`、答复必须论证的充分公开判准 `PR-OA-007`（`block`）、两条双输入规则 `PR-OA-008/009`（`warn`），以及篇幅纪律两条 `PR-OA-010`（空节）与 `PR-OA-011`（结论重复，均 `warn`）。`PR-OA-007` 在 `oa-response` 渲染前由制品结构门禁执行。`activation-overrides.yaml` 作用于合并结果，故评审结论可指向任一族的规则。
 
-`activation-overrides.yaml` 按规则 id 打补丁。`action`、`premise` 与 `validity` 整字段替换；`addKeywords`、`negationContext`、`additionalNegationWords` 为 check 级**增补**，不重声明既有 check——评审结论因此不会造出生成物的第二份副本。`premise-vocab` 以 YAML 锚点集中维护各主题词表，同一主题只有一份。未命中的补丁（未知键、未知 id、空前提或非法正则前提、开了关闭开关却留着放行词、日期格式错误）在加载期告警，而不是静默不生效。显式声明的 `overrides` 容器不是映射时抛 `PatentRuleAssetError` 并阻止插件挂载；容器缺省则告警并不加载补丁。项目清单在解析期拒绝空或空白 domain 项，以及非字符串或空白 `overrides` 值。
+`loadRuleSetDir` 在目录不可读取或任一已存在规则文件损坏时抛出 `RuleSetLoadError`；`loadPatentFullRuleSet` 对损坏的已存在包文件抛出 `PatentRuleAssetError` 而不是跳过。`activation-overrides.yaml` 按规则 id 打补丁。`action`、`premise` 与 `validity` 整字段替换；`addKeywords`、`negationContext`、`additionalNegationWords` 为 check 级**增补**，不重声明既有 check——评审结论因此不会造出生成物的第二份副本。`premise-vocab` 以 YAML 锚点集中维护各主题词表，同一主题只有一份。未命中的补丁（未知键、未知 id、空前提或非法正则前提、开了关闭开关却留着放行词、日期格式错误）在加载期告警，而不是静默不生效。显式声明的 `overrides` 容器不是映射、文件不可读、YAML 解析失败或顶层不是对象时抛 `PatentRuleAssetError` 并阻止插件挂载；容器缺省则告警并不加载补丁。项目清单在解析期拒绝空或空白 domain 项，以及非字符串或空白 `overrides` 值。
 
 `patent-electrical` 把 `electrical-section-h.yaml` 叠加在 `loadPatentFullRuleSet` 之上，与 `patent-mechanical` 等域 scope 叠加各自规则包的方式一致；`loadElectricalRuleSet` 只返回该文件，`loadPatentElectricalRuleSet` 仍提供「基础 + 电学」的组合。
 
@@ -134,7 +134,7 @@ Schemastery 配置。
 
 - **资产定位与 Sati 不同** — 规则经 `import.meta.url` 从随包 `assets/rules/` 解析（可选 `rulesDir` 覆盖）；丢弃 `SATI_RULES_DIR` 环境变量、cwd/工作区根向上 walk 与项目 `.sati/rules.yaml` 自动发现。`loadRulePack` 仅接受显式 `manifestPath`。
 - **分层包默认仅 base** — 无清单时 `loadRulePack` 只加载随包的 base 包；domain 与 override 层需显式清单。
-- **基础合规资产缺失即失败。** `compliance.yaml` 缺失或无法解析时在加载期抛 `PatentRuleAssetError`；空规则集会让门禁静默放行。单个后续包文件（`nuo-*.yaml`、`current-law.yaml`、`mady-gap-rules.yaml`、`oa-response-form.yaml`）缺失或损坏仍只告警并跳过，一个坏包不会拖垮其余规则。
+- **基础合规资产缺失即失败。** `compliance.yaml` 缺失或无法解析时在加载期抛 `PatentRuleAssetError`；空规则集会让门禁静默放行。已存在但损坏的后续包文件（`nuo-*.yaml`、`current-law.yaml`、`mady-gap-rules.yaml`、`oa-response-form.yaml`）抛 `PatentRuleAssetError` 并阻断加载；自定义 `rulesDir` 中缺失的后续文件仍告警并跳过。
 - **并入资产只覆盖可机器判定的规则** — 载荷为正文表述（分析原则、法条条件、判例引用）的上游规则未转成检查，留在本包之外；转换清单、检查类型映射与边界见[并入边界说明](../../../.agents/notes/implemented/architecture/2026-09-21-mady-rule-asset-merge-boundary.zh.md)。
 - **规则按域与前提收窄，不按文书类型判定** — 作业 scope 只留本作业的域，规则的适用前提在文本未触及该主题时保持沉默，但没有任何环节判定文书类型：前提命中的规则（例如答复引述了权利要求文字）仍会报出它缺失的要素。
 - **随包制品门禁条目是模板专用的** — `patent` 预置在 `render_patent_document` 的 `template=oa-response` 上启用 `PR-OA-007`，判定 `draft` 中作者撰写的论证文本。其余缺失规则仍要求入参承载文书全文；模板生成的标题/权项固定措辞不是它们的安全目标。

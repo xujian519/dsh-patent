@@ -4,8 +4,8 @@
  * 从 YAML 资产加载并校验规则集。兼容两种 rules 形态：
  *   1) 数组：rules: [{ id, name, ... }, ...]
  *   2) 映射：rules: { 内部名: { id, name, ... }, ... }（BCIP constitutional YAML 形态）
- * 单文件解析失败不阻塞目录加载（跳过并告警），保证一条坏规则不拖垮整个引擎；单文件内
- * 一条非法规则只跳过该条，文件级问题（解析失败、结构缺失、零有效规则）标 fatal 并拒绝该文件。
+ * 单文件内一条非法规则只跳过该条；文件级问题（解析失败、结构缺失、零有效规则）
+ * 标 fatal 并抛出 {@link RuleSetLoadError}，目录加载同样 fail loud。
  * @module @deepseek-ai/dsh-patent-rule/runtime/RuleLoader
  */
 
@@ -29,6 +29,25 @@ import { readYamlRecord } from './yaml-asset.ts'
 
 const SEVERITIES: readonly RuleSeverity[] = ['critical', 'major', 'minor']
 const ACTIONS: readonly RuleAction[] = ['block', 'warn', 'review', 'log']
+
+/** File-level rule set load failure that must abort directory and pack loading. */
+export class RuleSetLoadError extends /* plain-error: patent-rule asset errors share the existing contract. */ Error {
+  /** Stable failure code for callers that route on rule asset load failures. */
+  readonly code = 'RULE_LOAD_FAILED' as const
+  /** Rule file or directory path that failed to load. */
+  readonly source: string
+
+  /**
+   * @param source - Rule file or directory path that failed to load.
+   * @param message - Failure description including the source path.
+   * @param options - Optional wrapped cause.
+   */
+  constructor(source: string, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'RuleSetLoadError'
+    this.source = source
+  }
+}
 
 /**
  * 类型守卫：值是否为合法 RuleAction（与 ACTIONS 单一事实源一致）。
@@ -705,21 +724,27 @@ export function parseRuleSetFromYaml(
  * @returns 加载结果（规则集、来源、警告）。
  */
 export function loadRuleSetFromFile(path: string): LoadedRuleSet {
-  const yamlText = readFileSync(path, 'utf8')
+  let yamlText: string
+  try {
+    yamlText = readFileSync(path, 'utf8')
+  } catch (error) {
+    throw new RuleSetLoadError(path, `无法读取规则文件 ${path}: ${(error as Error).message}`, { cause: error })
+  }
   const { ruleSet, issues } = parseRuleSetFromYaml(yamlText, path)
   // 文件级 fatal 由解析器显式标记（解析失败、结构缺失、零有效规则）；规则级问题
   // （含缺 id）不拖垮整个文件——跳过问题规则，保留其余可用规则。
   const fatal = issues.filter(i => i.fatal === true)
   if (fatal.length > 0) {
-    throw new Error(`规则文件加载失败 ${path}: ${fatal.map(i => i.message).join('; ')}`)
+    throw new RuleSetLoadError(path, `规则文件加载失败 ${path}: ${fatal.map(i => i.message).join('; ')}`)
   }
   return { ruleSet, source: path, warnings: issues }
 }
 
 /**
- * 从目录加载全部规则文件（.yaml/.yml）；单文件失败跳过并告警。
+ * 从目录加载全部规则文件（.yaml/.yml）；目录缺失或任一文件加载失败即抛错。
  * @param dir - 规则目录路径。
  * @returns 加载的规则集、来源与警告。
+ * @throws RuleSetLoadError when the directory is missing or a rule file fails to load.
  */
 export function loadRuleSetDir(dir: string): {
   ruleSets: RuleSet[]
@@ -732,23 +757,18 @@ export function loadRuleSetDir(dir: string): {
   let entries: string[]
   try {
     entries = readdirSync(dir)
-  } catch {
-    warnings.push({ source: dir, message: `规则目录不存在: ${dir}` })
-    return { ruleSets, sources, warnings }
+  } catch (error) {
+    throw new RuleSetLoadError(dir, `规则目录不可读取 ${dir}: ${(error as Error).message}`, { cause: error })
   }
   for (const entry of entries.sort()) {
     if (!entry.endsWith('.yaml') && !entry.endsWith('.yml')) continue
     // pack.yaml 是包清单（见 rule-pack.ts），非规则文件
     if (entry === 'pack.yaml') continue
     const path = join(dir, entry)
-    try {
-      const loaded = loadRuleSetFromFile(path)
-      ruleSets.push(loaded.ruleSet)
-      sources.push(loaded.source)
-      warnings.push(...loaded.warnings)
-    } catch (error) {
-      warnings.push({ source: path, message: `跳过损坏规则文件: ${(error as Error).message}` })
-    }
+    const loaded = loadRuleSetFromFile(path)
+    ruleSets.push(loaded.ruleSet)
+    sources.push(loaded.source)
+    warnings.push(...loaded.warnings)
   }
   return { ruleSets, sources, warnings }
 }

@@ -276,7 +276,7 @@
 | 268 | F-PAT-381 | PAT-HP | Medium | 必须图示的特征仅有文字支持仍 complete=true，摘要报告待核实/矛盾均为 0 | 待批准 |
 | 269 | F-PAT-382 | PAT-HQ | Medium | 流程图环检测单次 DFS 且按节点集合去重，共享节点的未标注第二环漏报 | 待批准 |
 | 270 | F-PAT-383 | PAT-HR | Low | 落版图号扫描不解码 XML 数字字符引用，图&#49; 与 &#22270;1 无法识别为图1 | 待批准 |
-| 271 | F-PAT-384 | PAT-HS | Medium | 图号 metadata 扫描不剥离 XML 注释，注释示例成为幽灵图号并误拒组装 | 待批准 |
+| 271 | F-PAT-384 | PAT-HS | Medium | 图号 metadata 扫描不剥离 XML 注释，注释示例成为幽灵图号并误拒组装 | 已修复（PR #1330） |
 | 272 | F-PAT-385 | PAT-HT | Low | 客户来图原始区域不校验坐标/宽高，负尺寸、零面积和 NaN 仍被判 shown | 待批准 |
 | 273 | F-PAT-386 | PAT-HU | Medium | 关系目标标注忽略目标关系，静默附上首部件无关证据且不记借用 | 待批准 |
 | 274 | F-PAT-387 | PAT-HV | Low | 证据供给只登记部件/关系来源，保留的视图证据来源缺失且跳过冲突检测 | 待批准 |
@@ -358,7 +358,7 @@
 | 350 | F-PAT-463 | PAT-KT | Medium | 附图导入非致命 UTF-8 解码按文本算摘要，非法字节可与声明 SHA 脱钩 | 待批准 |
 | 351 | F-PAT-464 | PAT-KU | Medium | 联合成文校验把任意草案更新当完成复核，忽略 requiredDraftReviews 角色 | 已修复（PR #1305） |
 | 352 | F-PAT-465 | PAT-KV | Low | 导入复用审批回执记录只核元数据，缺 blob 仍进入交接 | 待批准 |
-| 353 | F-PAT-466 | PAT-KW | Medium | 交付复核用 `<image` 原文正则，注释和未用 defs 也触发照片阻断 | 待批准 |
+| 353 | F-PAT-466 | PAT-KW | Medium | 交付复核用 `<image` 原文正则，注释和未用 defs 也触发照片阻断 | 已修复（PR #1330） |
 | 354 | F-PAT-467 | PAT-KX | Medium | domain_check 宣传语项缺摘要/标题/权项依赖，规则未跑仍报 pass | 待批准 |
 | 355 | F-PAT-468 | PAT-KY | Low | compactPatentNumber 未先去分隔符，带连字符 CN 申请号残留 `.0` 被拒 | 待批准 |
 | 356 | F-PAT-469 | PAT-KZ | Medium | matter-log 否定只认紧邻词，“尚未全部完成”等未完成陈述投影为 done | 待批准 |
@@ -376,7 +376,7 @@
 | 368 | F-PAT-481 | PAT-LL | Low | patent_eval 把空串/空白必引法条算作已覆盖，报告引用合规 100% 通过 | 待批准 |
 | 369 | F-PAT-482 | PAT-LM | Low | 清晰度评分把“大约”同时计为“约”和“大约”，同一处模糊限定重复扣分 | 待批准 |
 | 370 | F-PAT-483 | PAT-LN | Low | 检索式评分把 AND/OR/NOT 与括号算作关键词，两词加操作符即可满分通过 | 待批准 |
-| 371 | F-PAT-484 | PAT-LO | Medium | visibleChars 把 ASCII 比较表达式当 HTML 标签剔除，半角不等号使篇幅少算并抬高评分 | 待批准 |
+| 371 | F-PAT-484 | PAT-LO | Medium | visibleChars 把 ASCII 比较表达式当 HTML 标签剔除，半角不等号使篇幅少算并抬高评分 | 已修复（PR #1330） |
 | 372 | F-PAT-485 | PAT-LP | Low | 反套话检查清单把专利权／权重等含“权”词当引用标记，孤立特征论述误判通过 | 待批准 |
 | 373 | F-PAT-486 | PAT-LQ | Low | 评审报告把已评估的 advisory 提示计入未评估并放进未评估分组 | 待批准 |
 | 374 | F-PAT-487 | PAT-LR | Medium | 对抗审查静默丢弃 formal/other 等未映射驳回理由，不记 unverified 也不报漏答 | 待批准 |
@@ -437,7 +437,7 @@
 | 429 | F-PAT-542 | PAT-NU | Low | PDIR 图号写入链接受 0/负数/小数并产出可序列化但被读取器拒绝的 v2 artifact | 待批准 |
 | 430 | F-PAT-543 | PAT-NV | Low | PDIR 剖视图编译接受 (0,90] 外剖面线角度，prepare 报告零缺项零阻断而 build 才拒绝 | 待批准 |
 | 431 | F-PAT-544 | PAT-NW | Low | solveFigure 与 PDIR 内置求解路径不转换 provider 的 VectorFigureError，正式构建泄漏裸异常并丢失工具错误码 | 待批准 |
-| 432 | F-PAT-545 | PAT-NX | Medium | preview_patent_figure 的 resolvePreviewDpi 用非引号感知首个 <svg 正则取画布，注释示例或属性内 > 会让合法预览被拒或按错误 DPI 放大导出 | 待批准 |
+| 432 | F-PAT-545 | PAT-NX | Medium | preview_patent_figure 的 resolvePreviewDpi 用非引号感知首个 <svg 正则取画布，注释示例或属性内 > 会让合法预览被拒或按错误 DPI 放大导出 | 已修复（PR #1330） |
 | 433 | F-PAT-546 | PAT-NY | Low | findExecutable 对覆盖值、环境变量与相对 PATH 返回非绝对路径，版本探测和渲染在不同 cwd 下找不到已存在的可执行文件 | 待批准 |
 | 434 | F-PAT-547 | PAT-NZ | Low | findExecutable 只检查 existsSync，目录或不可执行文件会被当作渲染器并遮蔽 PATH 后续有效可执行文件 | 待批准 |
 | 435 | F-PAT-548 | PAT-OA | Low | resolveModelRoute 与 figureRoute 把显式空串或纯空白 provider/model 当作已配置，返回空白路由而非回退或 setup_required | 待批准 |
@@ -477,12 +477,12 @@
 | 469 | F-PAT-574 | PAT-PI | Low | 结构图模型输入把 stat 非 ENOENT 异常折叠为 file_not_found，权限错误被报成路径不存在 | 待批准 |
 | 470 | F-PAT-575 | PAT-PJ | Low | workbench_link_patent_case 的 2xx JSON 无对象校验，空体泄漏 TypeError、数组或标量误报成功 | 待批准 |
 | 471 | F-PAT-576 | PAT-PK | Low | 文献连接器把任意 200 JSON 当类型化响应，null泄漏TypeError，1e309写出score: Infinity | 待批准 |
-| 472 | F-PAT-577 | PAT-PL | Medium | 文献摘要 stripTags 把数学比较式当 XML 标签删除，关键压力/温度阈值从摘要消失 | 待批准 |
+| 472 | F-PAT-577 | PAT-PL | Medium | 文献摘要 stripTags 把数学比较式当 XML 标签删除，关键压力/温度阈值从摘要消失 | 已修复（PR #1330） |
 | 473 | F-PAT-578 | PAT-PM | Low | 文献 snippet 按 UTF-16 切断代理对，decodeEntities 放行代理区实体生成非法 Unicode | 待批准 |
 | 474 | F-PAT-579 | PAT-PN | Low | 文献错误指导扫描整段文本，HTTP 400 查询含字面量 503 被误报为限流 | 待批准 |
 | 475 | F-PAT-580 | PAT-PO | Low | paper_download 与专利 PDF 兜底下载在非 2xx/HTML 时抛错但不取消未消费的响应流 | 待批准 |
 | 476 | F-PAT-581 | PAT-PP | Low | XML 属性解析只认紧邻双引号并误匹配前缀属性，合法 Atom 丢失或错取 PDF/分类 | 待批准 |
-| 477 | F-PAT-582 | PAT-PQ | Medium | XML helper 把注释中的伪标题和伪链接当真实元素，arXiv 搜索结果出现错误标题与 PDF 链接 | 待批准 |
+| 477 | F-PAT-582 | PAT-PQ | Medium | XML helper 把注释中的伪标题和伪链接当真实元素，arXiv 搜索结果出现错误标题与 PDF 链接 | 已修复（PR #1330） |
 | 478 | F-PAT-583 | PAT-PR | Medium | xmlBlocks/xmlSelfClosing 对未闭合同名标签二次方扫描，280KB 畸形 Atom 阻塞约 1.26 秒 | 待批准 |
 | 479 | F-PAT-584 | PAT-PS | Low | arXiv Atom 判定只搜任意 `<feed>`，HTML 状态页被当合法空 Feed 并缓存为零命中 | 待批准 |
 | 480 | F-PAT-585 | PAT-PT | Low | OpenAlex DOI fetch 原样拼入路径，`?`、`#`、`%` 截断记录地址并丢失 polite 参数 | 待批准 |

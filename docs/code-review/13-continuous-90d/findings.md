@@ -3663,6 +3663,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1330 让图号证据只认闭合的真实 <metadata> 元素：注释与 CDATA 里的示例标签、普通元素上的同名属性与未闭合元素都不算证据，findCaptionMetadata 返回真实元素原文，stripCaptionMetadata 只删除真实元素且不改写注释，captionMetadataValues 只读真实 metadata 上的属性；补注释/并存/属性引号内 > /深度配对/嵌套剥离回归与真实 assemble_patent_figures 用例。
 
 ## F-PAT-385 客户来图原始区域不校验坐标与宽高，负尺寸、零面积和 NaN 区域仍被接受并把特征判为 shown
 
@@ -4736,6 +4737,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1330 让交付复核按词法与引用判定 <image>：注释、CDATA、脚本文本与 metadata/title/desc 里的不算图面内容；defs/symbol 里的位图只在渲染语境中的 <use> 直接或间接实例化时按渲染处理，引用无法解析时报未评估的 figure-raster-container 而不给照片阻断；补注释/CDATA/脚本/未用 defs/被 use 实例化/大小写与 xlink:href/未解析引用回归。
 
 ## F-PAT-467 domain_check 对 MECH/SOFT-DC-004 未声明摘要、标题和权项依赖，缺少输入时仍把未运行的宣传语规则计入 pass
 
@@ -4971,6 +4973,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1330 让 visibleChars 的标记剥离改用共享词法扫描：只剥离语法成立的标签、注释、处理指令与声明，比较表达式里的尖括号按可见字符计入；行内记号出现即剔除，# 与 > 只在行首剔除；半角与全角比较写法得到同一可见字符数与同一 concision 评分。
 
 ## F-PAT-485 反套话检查清单把任意含“权”字词当成引用标记，专利权／权重令孤立特征论述误判通过
 
@@ -5765,6 +5768,7 @@
 - 预估工作量：XS。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1330 让 resolvePreviewDpi 用共享词法扫描定位真实根元素开标签：跳过注释、声明与处理指令，按引号状态读到标签结束，第一个元素不是 svg 时按缺少根元素拒绝；预览上限与导出端口收到的 dpi 都按真实根尺寸计算。
 
 ## F-PAT-546 findExecutable 对覆盖值、环境变量与相对 PATH 返回非绝对路径，版本探测和渲染在不同 cwd 下找不到已存在的可执行文件
 
@@ -6302,6 +6306,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1330 让文献摘要的 stripTags 用共享词法扫描剥离标记：只剥离语法成立的标签、注释、处理指令与声明并各替换为空格，比较表达式里的不等号与阈值原样保留；补压力/温度阈值、a < b > c、未闭合标签与真实 JATS 标签回归。
 
 ## F-PAT-578 tool-literature 的 snippet 按 UTF-16 切断代理对，decodeEntities 又放行代理区实体生成非法 Unicode
 
@@ -6367,6 +6372,7 @@
 - 预估工作量：S。
 - 是否可自动化：是。
 - 状态：confirmed。
+- 修复：已由 PR #1330 让 xmlText/xmlBlocks/xmlAttr/xmlSelfClosing 改用共享词法扫描：注释、处理指令、声明与 CDATA 不产生元素，属性引号内的 > 不打断标签，同名元素按深度配对；arXiv search/fetch 的标题、摘要与 PDF 链接只来自可见元素。
 
 ## F-PAT-583 xmlBlocks/xmlSelfClosing 在大量未闭合同名标签上呈二次方耗时，280KB 畸形 Atom 已阻塞事件循环约 1.26 秒
 

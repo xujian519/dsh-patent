@@ -16,7 +16,7 @@ describe('package README limitations client-surface freshness', () => {
       section('- **No client surface yet** — no writing workbench UI consumes it yet; the next UI capability will add the client package.'),
       [CONSUMER],
     )).toEqual([
-      `${README}:10: this bullet states that no client surface consumes the package, but ${CONSUMER} declare a dependency on it — describe the shipped client surface and how a deployment enables it`,
+      `${README}:10: this bullet states that no client surface consumes the package, but a client package declares a dependency on it: ${CONSUMER} — describe the shipped client surface and how a deployment enables it`,
     ])
   })
 

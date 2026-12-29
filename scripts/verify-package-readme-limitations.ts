@@ -57,7 +57,7 @@ export function staleClientSurfaceErrors(
   if (consumers.length === 0) return []
   return section
     .filter(line => line.raw.startsWith('- ') && CLIENT_SURFACE_ABSENCE.test(line.raw))
-    .map(line => `${readme}:${line.index}: this bullet states that no client surface consumes the package, but ${consumers.join(', ')} declare a dependency on it — describe the shipped client surface and how a deployment enables it`)
+    .map(line => `${readme}:${line.index}: this bullet states that no client surface consumes the package, but ${consumers.length === 1 ? 'a client package declares' : 'client packages declare'} a dependency on it: ${consumers.join(', ')} — describe the shipped client surface and how a deployment enables it`)
 }
 
 /** Package name, client declaration, and declared dependency names of one manifest. */

@@ -203,7 +203,7 @@ export function resolveOffice(
 /**
  * 生成附图页页码文字。
  *
- * 旧页码写法：页码由文档层承载，本函数在下一版本删除。
+ * 旧页码写法：页码由文档层承载，本函数在 2027-01-01 之后删除。
  * @param profile - 目标法域规格。
  * @param sheetIndex - 当前附图页序号（1 起）。
  * @param sheetTotal - 附图页总数（≥ sheetIndex）。

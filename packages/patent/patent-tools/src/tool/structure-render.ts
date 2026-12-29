@@ -446,7 +446,7 @@ export async function applyStructureLayout(args: {
     || legacy.sheet_index !== undefined
     || legacy.sheet_total !== undefined
   ) {
-    args.warnings.push('弃用：页码已由文档层承载；sheet_number、sheet_index、sheet_total 将在下一版本删除')
+    args.warnings.push('弃用：页码已由文档层承载；sheet_number、sheet_index、sheet_total 将在 2027-01-01 之后删除')
   }
   const office = args.run.targetOffice
   if (office === undefined) return undefined

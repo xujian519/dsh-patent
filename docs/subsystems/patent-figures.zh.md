@@ -37,7 +37,7 @@
 
 ## 页码属于文档
 
-任何附图图片都不画页码。DOCX 模板页脚逐页写 `PAGE` 域；`render_patent_document` 给 PDF 每页盖 `N/M`；HTML 预览件显示总页数，打印时隐藏该行。`sheet_number`、`sheet_index`、`sheet_total` 与 `sheet_font_mm` 已成为弃用空操作，下一版本删除。
+任何附图图片都不画页码。DOCX 模板页脚逐页写 `PAGE` 域；`render_patent_document` 给 PDF 每页盖 `N/M`；HTML 预览件显示总页数，打印时隐藏该行。`generate_patent_figure` 与 `generate_structure_figure` 上的 `sheet_number`、`sheet_index`、`sheet_total` 与 `sheet_font_mm` 是弃用空操作：仍然传值的调用会被接受、给出 warning 且不改变任何结果，迁移方式是从调用中去掉这些参数。它们在 2027-01-01 之后的首个发布删除。该改动删除工具参数、输入类型、提交解析字段、PDIR 旧字段还原键、覆盖矩阵行与已无调用方的 `sheetNumberText`；工具参数根是开放的，因此仍然传值的调用保持被接受并被忽略，而不是变成失败。它同时更新工具描述与 warning、包 README 行与录制的工具 schema，并附升级指南条目。
 
 ## 图号证据
 
@@ -217,7 +217,7 @@ CAD 来源统一经宿主导入操作进入（`import_cad_source`、`importCadSo
 
 ## 制图工作台 DTO
 
-`@deepseek-ai/dsh-patent-core` 以 `WORKBENCH_DTO_V2` 作为当前工作台版本，并保留 `WORKBENCH_DTO_V1` 作为历史词汇；工作台契约包括 `CaseSummary`、`FigureCaseSnapshot`、`FigureIssue`、`AnnotationPatchRequest` 与 `AnnotationPatchResult`。V2 在覆盖矩阵特征上增加可选几何事实引用、在矩阵行增加观察摘要，但不改变五态结果。快照携带案件与图身份、`artifactRef`/`artifactDigest`、PDIR-S 与可选 PDIR-G 及其摘要、交付 SVG 与媒体摘要、四态检查报告、带实测值与规则来源的问题、来源摘要与能力限制；请求绑定旧 artifact、artifact 摘要与 SVG 摘要，结果返回新快照或结构化 `WorkbenchError`。DTO 不含密钥或任意文件路径：Host 在受限根内解析案件，并独占来源、制品与审批写入。
+`@deepseek-ai/dsh-patent-core` 以 `WORKBENCH_DTO_V2` 作为当前工作台版本，并保留 `WORKBENCH_DTO_V1` 作为历史词汇，按该包的废弃策略在 2027-01-01 之后退役；工作台契约包括 `CaseSummary`、`FigureCaseSnapshot`、`FigureIssue`、`AnnotationPatchRequest` 与 `AnnotationPatchResult`。V2 在覆盖矩阵特征上增加可选几何事实引用、在矩阵行增加观察摘要，但不改变五态结果。快照携带案件与图身份、`artifactRef`/`artifactDigest`、PDIR-S 与可选 PDIR-G 及其摘要、交付 SVG 与媒体摘要、四态检查报告、带实测值与规则来源的问题、来源摘要与能力限制；请求绑定旧 artifact、artifact 摘要与 SVG 摘要，结果返回新快照或结构化 `WorkbenchError`。DTO 不含密钥或任意文件路径：Host 在受限根内解析案件，并独占来源、制品与审批写入。
 
 ## 工作台服务
 

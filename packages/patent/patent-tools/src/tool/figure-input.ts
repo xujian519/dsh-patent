@@ -276,14 +276,14 @@ export type GeneratePatentFigureInput = SharedFigureInputFields & {
   /** 本案附图总数（≥ figure_number；默认 1）：两幅以上才需逐幅标注图号。 */
   figure_count?: number
   /** 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。 */
+   * @deprecated 2027-01-01 之后删除。 */
   sheet_index?: number
   /** 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。 */
+   * @deprecated 2027-01-01 之后删除。 */
   sheet_total?: number
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_number?: boolean
   /** 图号文字覆盖（缺省按目标法域生成「图1」/「Fig. 1」/「FIG. 1」；panels 模式自动追加面板后缀）。 */
@@ -297,7 +297,7 @@ export type GeneratePatentFigureInput = SharedFigureInputFields & {
   /** 图号与图形之间的间距（毫米，默认 3）。 */
   caption_gap_mm?: number
   /** 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。 */
+   * @deprecated 2027-01-01 之后删除。 */
   sheet_font_mm?: number
   /** 落版时图形绕绘图区中心顺时针旋转的角度（0/90/180/270，默认 0）；90/270 交换落版后的宽高，横长图形配竖向版心用 270。 */
   rotate_deg?: number

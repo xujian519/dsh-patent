@@ -11,8 +11,9 @@
  *
  * 运行位置：draft 之后、response-check 之前。
  *
- * 模型调用：当前版本为确定性骨架（usesModel: false），不调用模型。
- * TODO：完整版应通过 StageProvider 注入 LLM 能力，并将 usesModel 改为 true。
+ * 设计边界：本阶段是确定性骨架（usesModel: false），不调用模型；关键词扫描与覆盖率判定
+ * 就是它的最终判据。模型参与的深度论证评估属于另一项能力决策，本阶段不读取 StageProvider
+ * 的模型端口，也不预留模型分支。
  */
 
 import type { Atom } from '../../atom.ts'
@@ -149,11 +150,8 @@ export class AdversaryReviewHandler implements StageHandler {
   /**
    * 执行换位重跑：从对立审查员视角评估最终意见陈述书。
    *
-   * 当前实现为确定性骨架：不调用模型，只做覆盖率检查与证据缺口检测。
+   * 确定性骨架：不调用模型，只做覆盖率检查与证据缺口检测。
    * `adversary_review_passed` 在论证强度为 `insufficient` 时为 false，供 legal-gaps 消费。
-   *
-   * TODO：完整版应通过 input.provider?.llm 或 input.provider?.callLLM 调用模型，
-   * 做深度论证评估。
    *
    * @param input - 阶段执行输入（draft、reference_documents、claims、office_action）。
    * @returns 换位审查报告、争议点列表、整体置信度与通过标记。

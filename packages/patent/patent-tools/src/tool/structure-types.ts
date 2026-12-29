@@ -361,14 +361,17 @@ export type GenerateStructureFigureInput = {
   target_office?: FigureTargetOffice
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_index?: number
-  /** 已弃用：页码由文档层承载，传值不生效。 */
+  /**
+   * 已弃用：页码由文档层承载，传值不生效。
+   * @deprecated 2027-01-01 之后删除。
+   */
   sheet_total?: number
   /**
    * 已弃用：页码由文档层承载，传值不生效。
-   * @deprecated 下一版本删除。
+   * @deprecated 2027-01-01 之后删除。
    */
   sheet_number?: boolean
   /** 图号文字（如「图1」）；缺省不落图号——一个模型的多个视图最终如何编号由调用方按整案附图顺序决定。 */

@@ -1045,7 +1045,7 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 |---|---|---:|---|---|
 | `typed-errors.baseline.json` | 已登记次数 | 4637 | 1167 个产品源文件 | `pnpm run verify-typed-errors --prune` 先退休 22 条陈旧条目，其余改成 `HarnessError` 或写明 `plain-error` 理由 |
 | `no-unknown-casts.baseline.json` | 已登记次数 | 1296 | 测试 442 文件 1139 条，产品源码 109 文件 157 条 | 先清测试：改成类型化值或边界校验 |
-| `no-nested-ternary.baseline.json` | 已登记次数 | 1771 | 产品源码 658 文件 1284 条，测试 273 文件 487 条 | 先清产品源码：改成显式分支 |
+| `no-nested-ternary.baseline.json` | 已登记次数 | 1771 | 产品源码 658 文件 1284 条，测试 277 文件 487 条 | 先清产品源码：改成显式分支 |
 | `client-domain-graph.baseline.json` | 已登记次数 | 73 | 71 条跨域导入 | 把跨域导入收敛到组装点后 `--prune` |
 | `no-new-deprecated-api-uses.baseline.json` | 已登记次数 | 57 | 36 个产品源文件 | 迁移到替代 API |
 | `cordis-root.baseline.json` | 已登记次数 | 40 | 测试 16 文件 26 条，其余 11 文件 14 条 | 改用注入的 Context |
@@ -1055,6 +1055,13 @@ hygiene 16/16 PASS、doc-sync 43/43 PASS、duplication 0 clones / 2350 files / 4
 | `test-skip-baseline.json` | 各平台跳过数 | darwin 257 / linux 303 | 按平台 | 让用例能跑，或确认后用 `--update` 重录 |
 
 - **为什么不要求上限等于实测**：清点型门禁在自己的 `--prune` 运行前容忍陈旧条目，强制相等会让无关改动被迫编辑共享基线。门禁只在增长时失败，回落时提示可下调幅度。
+
+## 2026-12-29 更新（专利域 D13 巨型 spec 拆分与夹具去重）
+
+- **拆分**：`managed-case-reader.spec.ts` 3,120 → 1,830 + 613 行加 712 行共用夹具；`managed-writing.spec.ts` 2,836 → 7 个 spec（310–557 行）加 317 行共用夹具；`patent-workflow-run.spec.ts` 3,110 → 12 个 spec（最大 441 行）加 248 行共用夹具。共用夹具落在各自包的 `tests/` 下，案件对象与 `case.revision` 的写入收敛到 `patent-case/tests/case-revision.ts`。
+- **夹具**：四个 `section-*` 基线用例共用一份 `geometry.json`，其中两个共用一份 `hatch-1.json`，`figure-baseline` 语料 1.1 MB → 980 KB；语料清单新增可选字段 `sectionGeometryRecorded`，指向共用录制目录。
+- **基线换键**：`no-unknown-casts` 1 条与 `no-nested-ternary` 9 条记录随代码移到新文件路径，两份清单总额不变（1296、1771）；`no-nested-ternary` 的测试文件数按实测由 273 变为 277。
+- **计数**：结构计数与抑制计数不变，改动只落在测试、测试夹具与两份基线清单。
 
 ## 2026-12-29 更新（专利域 PR-5 D14 组合入口按能力域拆分）
 

@@ -18,6 +18,12 @@ describe('checkAbstract', () => {
     expect(parenthesized.some(violation => violation.rule === 'abstract_mark_parentheses')).toBe(false)
   })
 
+  it('全角裸标号与半角同等报未加括号', () => {
+    const full = checkAbstract({ abstract: '本发明包括壳体１０。' }, false)
+    expect(full.find(violation => violation.rule === 'abstract_mark_parentheses')?.severity).toBe('error')
+    expect(parenthesizeMarks('本发明包括壳体１０。')).toBe('本发明包括壳体（１０）。')
+  })
+
   it('composed abstract parenthesizes bare component marks', () => {
     const abstract = composeAbstract({
       title: '门锁',

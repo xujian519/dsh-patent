@@ -207,6 +207,19 @@ const BLANK_CELL_RE = /^_*$/
 /** 编号区间的最大跨度：`D1–D4` 按四条展开，跨度更大的写法按普通文字处理。 */
 const MAX_ID_RANGE_SPAN = 9
 
+/** 十进制序号的安全位数上限；更长的序号无法两两比对，按不可识别处理。 */
+const MAX_SAFE_DECIMAL_DIGITS = 15
+
+/**
+ * 取十进制序号的数值；位数超过安全整数上限时返回 undefined，避免被 `Number` 舍入成另一个编号。
+ * @param digits - 正则捕获到的数字串（已归一为半角）。
+ * @returns 去掉前导零后的序号数值；超出安全整数范围时 undefined。
+ */
+function safeDecimal(digits: string): number | undefined {
+  const stripped = digits.replace(/^0+(?=\d)/, '')
+  return stripped.length <= MAX_SAFE_DECIMAL_DIGITS ? Number(stripped) : undefined
+}
+
 /**
  * 取捕获组文本。捕获组由本模块各正则的必选分组保证存在，空值分支不可达，只为满足
  * noUncheckedIndexedAccess（仓内禁用非空断言）。
@@ -226,14 +239,16 @@ function canonicalId(prefix: string, number: number): string {
 
 /**
  * 清单编号列取值 → 规范编号与前缀；取值不是「前缀 + 序号」形态时返回 undefined。
- * @param id - 编号列单元格的可见文本（已去掉中间空白）。
+ * @param id - 编号列单元格的可见文本（已去掉中间空白并归一为半角）。
  * @returns 规范编号（`D01` → `D1`）与该编号的前缀；无法识别时为 undefined。
  */
 function parseEvidenceId(id: string): { id: string; prefix: string } | undefined {
   const match = EVIDENCE_ID_RE.exec(id)
   if (match === null) return undefined
   const prefix = group(match, 1)
-  return { id: canonicalId(prefix, Number(group(match, 2))), prefix }
+  const number = safeDecimal(group(match, 2))
+  if (number === undefined) return undefined
+  return { id: canonicalId(prefix, number), prefix }
 }
 
 /**
@@ -264,7 +279,7 @@ function evidenceTableRange(html: string): { start: number; end: number } | unde
 }
 
 /**
- * 取表格首列：每个数据行第一个单元格的可见文本（去掉中间空白）。
+ * 取表格首列：每个数据行第一个单元格的可见文本（去掉中间空白并归一为半角）。
  *
  * 证据清单的编号列与修改对照表的权项列都是「首列是键、其余是内容」的形态，两处共用。
  * @param table - 表格 HTML（含表头与表体）。
@@ -275,7 +290,7 @@ function firstColumnCells(table: string): string[] {
   for (const tbody of table.matchAll(/<tbody[^>]*>([\s\S]*?)<\/tbody>/gi)) {
     for (const row of group(tbody, 1).matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
       const cell = /<td[^>]*>([\s\S]*?)<\/td>/i.exec(group(row, 1))
-      cells.push(cell === null ? '' : visibleText(group(cell, 1)).replace(/\s+/g, ''))
+      cells.push(cell === null ? '' : visibleText(group(cell, 1)).replace(/\s+/g, '').normalize('NFKC'))
     }
   }
   return cells
@@ -285,7 +300,7 @@ function firstColumnCells(table: string): string[] {
  * 取正文文本里的证据编号引用。只认清单编号列出现过的前缀，因此专利号与附图标记里的数字
  * 不会被当成证据编号，编号列写成纯数字的清单也不参与核对（无法与正文中的序号区分）。
  * 区间写法（`D1–D4`、`D1 至 D4`）按逐个编号展开，登记为一条范围证据时不会误报未引用。
- * @param text - 清单表之外的可见正文文本。
+ * @param text - 清单表之外的可见正文文本（已归一为半角）。
  * @param prefixes - 清单编号列出现过的前缀。
  * @returns 正文引用到的编号（规范形态）。
  */
@@ -295,12 +310,14 @@ function citedIds(text: string, prefixes: readonly string[]): Set<string> {
     const escaped = escapeRegExp(prefix)
     // 前缀左侧不是字母数字，避免把单词尾部的同形前缀当成编号（如 `END2`）。
     for (const match of text.matchAll(new RegExp(`(?<![A-Za-z0-9])${escaped}\\s*(\\d+)`, 'g'))) {
-      cited.add(canonicalId(prefix, Number(match[1])))
+      const number = safeDecimal(group(match, 1))
+      if (number !== undefined) cited.add(canonicalId(prefix, number))
     }
     const range = new RegExp(`(?<![A-Za-z0-9])${escaped}\\s*(\\d+)\\s*[-–—~～至]\\s*(?:${escaped}\\s*)?(\\d+)`, 'g')
     for (const match of text.matchAll(range)) {
-      const from = Number(match[1])
-      const to = Number(match[2])
+      const from = safeDecimal(group(match, 1))
+      const to = safeDecimal(group(match, 2))
+      if (from === undefined || to === undefined) continue
       if (to <= from || to - from > MAX_ID_RANGE_SPAN) continue
       for (let number = from + 1; number <= to; number += 1) cited.add(canonicalId(prefix, number))
     }
@@ -336,7 +353,7 @@ function evidenceIssues(html: string): ComplianceIssue[] {
   const prefixes = [...new Set(registered.values())]
   if (prefixes.length === 0) return issues
   const rest = html.slice(0, range.start) + html.slice(range.end)
-  const cited = citedIds(visibleText(rest.replace(NON_VISIBLE_RE, ' ')), prefixes)
+  const cited = citedIds(visibleText(rest.replace(NON_VISIBLE_RE, ' ')).normalize('NFKC'), prefixes)
   for (const id of registered.keys()) {
     if (cited.has(id)) continue
     issues.push({
@@ -385,7 +402,9 @@ function claimRowNumbers(table: string): number[] {
   for (const cell of firstColumnCells(table)) {
     const match = CLAIM_LABEL_RE.exec(cell)
     if (match === null) continue
-    numbers.push(Number(group(match, 1)))
+    const number = safeDecimal(group(match, 1))
+    if (number === undefined) continue
+    numbers.push(number)
   }
   return numbers
 }
@@ -430,12 +449,13 @@ function amendmentIssues(html: string): ComplianceIssue[] {
     hasFullText = true
     const blockStart = start + block.index + block[0].length
     const blockEnd = findMatchingCloseTag(html, blockStart) ?? end
-    const head = CLAIM_HEAD_RE.exec(visibleText(html.slice(blockStart, blockEnd)))
-    if (head === null) {
+    const head = CLAIM_HEAD_RE.exec(visibleText(html.slice(blockStart, blockEnd)).normalize('NFKC'))
+    const number = head === null ? undefined : safeDecimal(group(head, 1))
+    if (number === undefined) {
       hasUnnumberedBlock = true
       continue
     }
-    fullTextNumbers.add(Number(group(head, 1)))
+    fullTextNumbers.add(number)
   }
 
   const issues: ComplianceIssue[] = []

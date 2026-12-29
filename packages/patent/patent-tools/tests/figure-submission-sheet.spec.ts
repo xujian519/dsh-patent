@@ -61,6 +61,14 @@ describe('可见图号范围辅助', () => {
     expect(visibleCaptionRange('<svg><style>@media print{.hide{display:none}}</style><text class="hide" data-dsh-role="caption">图1</text></svg>', CNIPA))
       .toEqual({ captions: [], figureNumbers: [] })
   })
+
+  it('全角图号与半角解析为同一图号', () => {
+    expect(captionFigureNumber(undefined, '图２')).toBe(2)
+    expect(captionFigureNumber(officeProfile('pct'), 'Ｆｉｇ．２')).toBe(2)
+    expect(captionFigureNumber(undefined, '图２A')).toBeUndefined()
+    expect(visibleCaptionRange('<svg><text data-dsh-role="caption">图１</text></svg>', CNIPA))
+      .toEqual({ captions: ['图１'], figureNumbers: [1] })
+  })
 })
 
 describe('submission-sheet：附图集拼版', () => {

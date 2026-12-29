@@ -171,6 +171,12 @@ describe('figure sequence checks', () => {
     expect(hasFigureNumberSuffix('图1为整体图。')).toBe(false)
   })
 
+  it('detects letter-suffixed figure numbers in full width', () => {
+    expect(hasFigureNumberSuffix('图１A为局部图。')).toBe(true)
+    expect(hasFigureNumberSuffix('图 １A为局部图。')).toBe(true)
+    expect(hasFigureNumberSuffix('图１为整体图。')).toBe(false)
+  })
+
   it('merges analyzed figure numbers with the drawing section', () => {
     const analysis = [{ figureNumber: 4, usable: true, components: [] }]
     // 附图说明声明了图1，分析只读了图4：两者都是本申请的图，不能因为分析存在就丢掉说明。

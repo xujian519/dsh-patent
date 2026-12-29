@@ -12,7 +12,7 @@
 export type NameNumeralPair = {
   /** 部件名（已去掉引入它的动词与连接词）。 */
   readonly name: string
-  /** 标号数字原样字符串（保留前导零，便于按写法比较）。 */
+  /** 标号数字字符串（保留前导零；全角数字已归一为半角）。 */
   readonly numeral: string
   /** `bracketed` 是 `名称（N）`，`bare` 是 `名称N`。 */
   readonly form: 'bracketed' | 'bare'
@@ -90,11 +90,11 @@ export function isNumeralMeasurementSuffix(textAfterNumeral: string): boolean {
   return rest !== '' && VALUE_SUFFIX.test(rest)
 }
 
-/** 括号形：`名称（N）` 与 `名称(N)`。 */
-const BRACKETED_PAIR = /([\u4e00-\u9fff]{2,12})\s*[（(]\s*(\d{1,4})\s*[）)]/gu
+/** 括号形：`名称（N）` 与 `名称(N)`；数字半角与全角都认。 */
+const BRACKETED_PAIR = /([\u4e00-\u9fff]{2,12})\s*[（(]\s*([0-9０-９]{1,4})\s*[）)]/gu
 
 /** 裸形候选：汉字名后直接跟 1–4 位数字；右侧边界在 {@link isBareBoundary} 细判。 */
-const BARE_PAIR = /([\u4e00-\u9fff]{2,12})(\d{1,4})(?!\d)/gu
+const BARE_PAIR = /([\u4e00-\u9fff]{2,12})([0-9０-９]{1,4})(?![0-9０-９])/gu
 
 /**
  * 把标号前的文字缩到部件名：动词与连接词只负责引入标号。
@@ -138,11 +138,11 @@ function isComponentCandidate(name: string, before: string): boolean {
  */
 function readCandidate(match: RegExpExecArray, text: string): { name: string; numeral: string } | undefined {
   const name = componentName(group(match, 1))
-  const numeral = group(match, 2)
+  const raw = group(match, 2)
   // 编号词判定看数字之前的原文（含名称本身），`如图2` 的 `图` 才能命中。
-  const numeralStart = matchOffset(match) + match[0].indexOf(numeral)
+  const numeralStart = matchOffset(match) + match[0].indexOf(raw)
   if (!isComponentCandidate(name, text.slice(0, numeralStart))) return undefined
-  return { name, numeral }
+  return { name, numeral: raw.normalize('NFKC') }
 }
 
 /**
@@ -157,7 +157,7 @@ function isBareBoundary(after: string): boolean {
   const rest = after.replace(/^\s+/, '')
   if (rest === '') return true
   if (isNumeralMeasurementSuffix(rest)) return false
-  if (/^[.,．，]\d/.test(rest)) return false
+  if (/^[.,．，][0-9０-９]/.test(rest)) return false
   return ALLOWED_AFTER.test(rest)
 }
 

@@ -32,8 +32,8 @@ const ANNOTATION_PATTERNS: readonly { pattern: RegExp; hint: string }[] = [
   { pattern: /[。；;]$/, hint: '句末标点' },
 ]
 
-/** 图号写法（图1、Fig. 1、FIG. 1）：图号应标注在附图正下方，不属图内词语。 */
-const FIGURE_NUMBER_PATTERN = /^(?:图\s*\d+[a-z]?|fig(?:ure)?\.?\s*\d+[a-z]?)$/i
+/** 图号写法（图1、Fig. 1、FIG. 1）：图号应标注在附图正下方，不属图内词语；数字半角与全角都认。 */
+const FIGURE_NUMBER_PATTERN = /^(?:图\s*[0-9０-９]+[a-z]?|fig(?:ure)?\.?\s*[0-9０-９]+[a-z]?)$/i
 
 /** 与数字连用的括号、引号（PCT 实施细则 11.13(e)、37 CFR 1.84(p)(1) 禁止）。 */
 const BRACKETED_NUMERAL_PATTERN = new RegExp(`[（(【\\[「『"'“”‘’]\\s*${NUMERAL_REF_SOURCE}\\s*[）)】\\]」』"“”‘’]`)

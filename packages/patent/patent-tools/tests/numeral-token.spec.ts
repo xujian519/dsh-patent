@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { extractNameNumeralPairs } from '@deepseek-ai/dsh-patent-core'
 import {
   compareNumerals,
   extractBareRefs,
   extractBracketedRefs,
   isNumeralToken,
   normalizeNumeral,
+  normalizeNumeralInput,
   numeralOrder,
 } from '../src/figure/numeral-token.ts'
 
@@ -93,5 +95,43 @@ describe('extractBareRefs', () => {
 
   it('达到上限时停止收集', () => {
     expect(extractBareRefs('壳体10，盖板20，转轴30，', 2)).toEqual(['10', '20'])
+  })
+})
+
+describe('全角标号抽取', () => {
+  it('括号形与直连形都认全角数字、混合宽度与全角字母后缀', () => {
+    expect(extractBracketedRefs('壳体(10)与盖板（２０）连接')).toEqual(['10', '20'])
+    expect(extractBracketedRefs('壳体（１０）')).toEqual(['10'])
+    expect(extractBracketedRefs('阀座（１ａ）')).toEqual(['1a'])
+    expect(extractBareRefs('壳体１０，盖板20，')).toEqual(['10', '20'])
+    expect(extractBareRefs('壳体1０，盖板２０，')).toEqual(['10', '20'])
+  })
+
+  it('全角与半角得到同一集合', () => {
+    expect(extractBracketedRefs('壳体（１０）与盖板（20）')).toEqual(extractBracketedRefs('壳体(10)与盖板(20)'))
+    expect(extractBareRefs('壳体１０，盖板２０，')).toEqual(extractBareRefs('壳体10，盖板20，'))
+  })
+
+  it('与 patent-core 的名称标号抽取对拍同一字符集', () => {
+    const text = '壳体１０，盖板20，阀门（３０）。'
+    expect(new Set(extractNameNumeralPairs(text).map(pair => pair.numeral)))
+      .toEqual(new Set([...extractBracketedRefs(text), ...extractBareRefs(text)]))
+  })
+})
+
+describe('normalizeNumeralInput', () => {
+  it('标量转文本、去空白并归一全角', () => {
+    expect(normalizeNumeralInput(' １０ ')).toBe('10')
+    expect(normalizeNumeralInput(10)).toBe('10')
+    expect(normalizeNumeralInput('9999')).toBe('9999')
+    expect(normalizeNumeralInput('Ａ１')).toBe('A1')
+    expect(normalizeNumeralInput('')).toBe('')
+  })
+
+  it('以数字开头但不是 1–4 位纯数字时返回 undefined', () => {
+    expect(normalizeNumeralInput('1.5')).toBeUndefined()
+    expect(normalizeNumeralInput('1a')).toBeUndefined()
+    expect(normalizeNumeralInput(100.5)).toBeUndefined()
+    expect(normalizeNumeralInput('10000')).toBeUndefined()
   })
 })

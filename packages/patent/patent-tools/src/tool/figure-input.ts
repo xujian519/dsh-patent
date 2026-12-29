@@ -29,7 +29,7 @@ import type { FigureIndexEntry } from '../figure/index-store.ts'
 import type { LeaderGeometry } from '../figure/leader-line.ts'
 import type { CheckedSvgRecord } from '../figure/render-check-gate.ts'
 import type { ToolCwdResolver } from './internal/cwd.ts'
-import { isNumeralToken, normalizeNumeral } from '../figure/numeral-token.ts'
+import { isNumeralToken, normalizeNumeralInput } from '../figure/numeral-token.ts'
 import type {
   FigureNumeralItem,
   NumeralAllocation,
@@ -768,8 +768,8 @@ export function readNumerals(raw: unknown, label: string): Record<string, string
         tool: 'generate_patent_figure',
       })
     }
-    const text = String(value).trim().normalize('NFKC')
-    if (/^\d/.test(text) && !isNumeralToken(text)) {
+    const numeral = normalizeNumeralInput(value)
+    if (numeral === undefined) {
       throw new PatentToolError(
         'invalid_tool_input',
         `${label} numerals["${id}"] 以数字开头时必须是 1–4 位纯数字，收到 ${JSON.stringify(value)}：`
@@ -790,7 +790,7 @@ export function readNumerals(raw: unknown, label: string): Record<string, string
       throw error
       /* v8 ignore stop */
     }
-    numerals[key] = normalizeNumeral(text) ?? text
+    numerals[key] = numeral
   }
   return numerals
 }

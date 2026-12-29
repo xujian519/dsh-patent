@@ -32,3 +32,4 @@ export {
   readString,
 } from './fields.ts'
 export { readRecordedSource, type RecordedSource } from './source.ts'
+export { listIndexYamlFiles, resolveIndexAssetDir } from './location.ts'

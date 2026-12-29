@@ -1,23 +1,16 @@
 /** Managed-case revision staging, semantic approval, public commit, and materialization. */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   artifactRef,
   APPLICATION_CASE_CAPABILITIES,
   canonicalJson,
   parseDrawingArtifactJson,
-  receiptRef,
   sha256Hex,
-  signApprovalReceipt,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   AnnotationPatchRequest,
   AnnotationPatchResult,
-  ApprovalReceipt,
-  ApprovalReceiptVerifier,
-  ApprovalVerificationRequest,
-  ApprovalVerificationResult,
   CaseId,
   DrawingArtifact,
   FigureId,
@@ -44,19 +37,19 @@ import {
   createScopedApprovalReceiptVerifier,
   putApprovalReceiptInStore,
 } from '@deepseek-ai/dsh-patent-workflow/artifacts'
-import {
-  buildApprovedPatchedArtifact,
-  caseSemanticDigest,
-} from '@deepseek-ai/dsh-patent-tools/figure/engine'
+import { caseSemanticDigest } from '@deepseek-ai/dsh-patent-tools/figure/engine'
 import { WorkbenchReadError } from './errors.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
 import type { ManagedWorkbenchCaseReader, ManagedWorkbenchRevisionState } from './managed-case-source.ts'
 import {
   aborted,
-  enqueueRevision,
+  approvalVerifierAdapter,
+  buildApprovedArtifact,
+  executeRevisionCommand,
   isAbortFailure,
   isAborted,
-  rejectedResult,
+  requireApprovalSettings,
+  signedSemanticReceipt,
   validateApprovalRequest,
   validatePatchRequest,
 } from './revision-writer.ts'
@@ -144,16 +137,15 @@ export class ManagedWorkbenchRevisionWriter implements WorkbenchRevisionCommands
     request: AnnotationPatchRequest,
     signal?: AbortSignal,
   ): Promise<AnnotationPatchResult> {
-    try {
-      if (!this.restrictedEdit) throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
-      validatePatchRequest(request)
-      if (isAborted(signal)) throw aborted()
-      return await enqueueRevision(revisionQueueKey(request.caseId, request.figureId, this.projectId), () =>
-        this.runApply(request, signal))
-    } catch (error: unknown) {
-      if (isAbortFailure(error) || isAborted(signal)) throw error
-      return rejectedResult(request.requestId, managedWorkbenchError(error))
-    }
+    return executeRevisionCommand({
+      restrictedEdit: this.restrictedEdit,
+      request,
+      signal,
+      validate: validatePatchRequest,
+      queueKey: revisionQueueKey(request.caseId, request.figureId, this.projectId),
+      errorOf: error => managedWorkbenchError(error),
+      run: () => this.runApply(request, signal),
+    })
   }
 
   /**
@@ -166,16 +158,15 @@ export class ManagedWorkbenchRevisionWriter implements WorkbenchRevisionCommands
     request: RevisionApprovalRequest,
     signal?: AbortSignal,
   ): Promise<AnnotationPatchResult> {
-    try {
-      if (!this.restrictedEdit) throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
-      validateApprovalRequest(request)
-      if (isAborted(signal)) throw aborted()
-      return await enqueueRevision(revisionQueueKey(request.caseId, request.figureId, this.projectId), () =>
-        this.runApprove(request, signal))
-    } catch (error: unknown) {
-      if (isAbortFailure(error) || isAborted(signal)) throw error
-      return rejectedResult(request.requestId, managedWorkbenchError(error))
-    }
+    return executeRevisionCommand({
+      restrictedEdit: this.restrictedEdit,
+      request,
+      signal,
+      validate: validateApprovalRequest,
+      queueKey: revisionQueueKey(request.caseId, request.figureId, this.projectId),
+      errorOf: error => managedWorkbenchError(error),
+      run: () => this.runApprove(request, signal),
+    })
   }
 
   private async runApply(
@@ -299,11 +290,7 @@ export class ManagedWorkbenchRevisionWriter implements WorkbenchRevisionCommands
     request: RevisionApprovalRequest,
     signal: AbortSignal | undefined,
   ): Promise<AnnotationPatchResult> {
-    const issuer = this.approvalIssuer
-    const key = this.approvalKey
-    if (issuer === '' || key === '') {
-      throw new WorkbenchReadError('APPROVAL_REQUIRED', '未配置审批签发方或签名密钥；无法重新审批修订版本')
-    }
+    const { issuer, key } = requireApprovalSettings(this.approvalIssuer, this.approvalKey)
     this.reader.invalidate()
     const matterId = this.matterIdOf(request.caseId)
     const scope = this.revisionScope(request.caseId)
@@ -424,46 +411,28 @@ export class ManagedWorkbenchRevisionWriter implements WorkbenchRevisionCommands
     if (sha256Hex(geometryText) !== geometryContent.sha256) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '待审批修订的 PDIR-G 正文摘要不符')
     }
-    const reviewer = request.reviewer === undefined ? 'workbench' : request.reviewer.trim()
-    const receipt: ApprovalReceipt = {
-      version: 1,
+    const { receipt, receiptRef: newReceiptRef } = signedSemanticReceipt({
       caseId: shadow.caseId,
-      scope: 'figure-semantic',
-      decision: 'approved',
-      reviewer,
-      reviewedAt: (this.now?.() ?? new Date()).toISOString(),
+      reviewer: request.reviewer,
+      now: this.now,
       issuer,
+      key,
       semanticDigest,
-    }
-    const signed = signApprovalReceipt(receipt, key)
-    const newReceiptRef = receiptRef(signed)
+    })
     await putApprovalReceiptInStore(scope.artifacts, receipt, key)
     const verifier = createScopedApprovalReceiptVerifier(scope.artifacts, {
       trustedIssuers: [issuer],
       signatureKey: key,
     })
-    const memoryVerifier: ApprovalReceiptVerifier = {
-      verify: (verification: ApprovalVerificationRequest): Promise<ApprovalVerificationResult> =>
-        verifier.verify(verification),
-    }
-    let approved: DrawingArtifact
-    try {
-      approved = await buildApprovedPatchedArtifact({
-        source: shadow,
-        pdir: shadow.pdir,
-        geometryText,
-        geometryContent,
-        supportingEvidence: shadow.supportingEvidence,
-        checkedSvgSha256: shadow.chain.checkedSvgSha256,
-        deliveredSvgSha256: shadow.chain.deliveredSvgSha256,
-      }, {
-        caseDir: this.workspaceRoot,
-        receiptRef: newReceiptRef,
-        approvals: memoryVerifier,
-      })
-    } catch (error: unknown) {
-      throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${errorMessage(error)}`)
-    }
+    const memoryVerifier = approvalVerifierAdapter(verification => verifier.verify(verification))
+    const approved = await buildApprovedArtifact({
+      source: shadow,
+      geometryText,
+      geometryContent,
+      caseDir: this.workspaceRoot,
+      receiptRef: newReceiptRef,
+      approvals: memoryVerifier,
+    })
     const stored = await scope.putOperationEvidence('drawing_artifact', canonicalJson(approved))
     /* v8 ignore next 3 -- the scoped store computes refs with the same artifactRef function. */
     if (stored.ref !== artifactRef(approved)) {

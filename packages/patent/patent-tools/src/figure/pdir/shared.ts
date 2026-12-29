@@ -8,6 +8,7 @@
  */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import type {
   Annotation,
   AnnotationGroupId,
@@ -26,6 +27,7 @@ import type {
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import { DotBuildError, sanitizeId } from '../dot-builder.ts'
+import type { FigureTypeCompileRequest, FigureTypeCompileResult } from '../pdir.ts'
 
 /** 图型编译失败的代码；调用方按代码映射到工具错误。 */
 export type PdirCompileErrorCode = 'invalid-input' | 'invalid-pdir'
@@ -66,11 +68,6 @@ export function addSourceRef(
   if (existing.sha256 !== source.sha256 || existing.mediaType !== source.mediaType) {
     throw new PdirCompileError(code, `来源引用 ${source.ref} 的摘要或媒体类型不一致`)
   }
-}
-
-/** 判断值是否为非数组对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -724,5 +721,45 @@ export function buildFigure(args: {
     annotations: args.annotations ?? [],
     constraints: [],
     issues: args.issues,
+  }
+}
+
+/**
+ * 用一次编译请求装配影子图节点、提升对象与事项。
+ * @param request - 编译请求，提供图 id 与图号。
+ * @param args - 图型、视图、组件/关系、payload、注释与提升对象。
+ * @returns 编译结果。
+ */
+export function compileFigureResult(
+  request: FigureTypeCompileRequest,
+  args: {
+    readonly typeId: string
+    readonly view: DrawingView
+    readonly views?: readonly DrawingView[]
+    readonly componentIds: readonly ComponentId[]
+    readonly relationIds: readonly RelationId[]
+    readonly payload: PdirFigure['payload']
+    readonly annotations?: readonly Annotation[]
+    readonly components: readonly Component[]
+    readonly relations: readonly Relation[]
+  },
+): FigureTypeCompileResult {
+  const issues = [evidenceIssue(request.figureId)]
+  return {
+    figure: buildFigure({
+      figureId: request.figureId,
+      figureNumber: request.figureNumber,
+      typeId: args.typeId,
+      view: args.view,
+      ...(args.views === undefined ? {} : { views: args.views }),
+      componentIds: args.componentIds,
+      relationIds: args.relationIds,
+      payload: args.payload,
+      ...(args.annotations === undefined ? {} : { annotations: args.annotations }),
+      issues,
+    }),
+    components: args.components,
+    relations: args.relations,
+    issues,
   }
 }

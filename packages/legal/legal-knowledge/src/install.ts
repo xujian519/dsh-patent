@@ -11,15 +11,15 @@
  * @module @deepseek-ai/dsh-legal-knowledge/install
  */
 
-import { existsSync, rmSync, statSync } from 'node:fs'
+import { rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
+  assertDistinctInstallPaths,
   commitTempSibling,
   countTableRows,
   formatGigabytes,
   prepareTempSibling,
-  resolveRealPath,
 } from '@deepseek-ai/dsh-knowledge-core'
 import { errorMessage } from '@deepseek-ai/dsh-value'
 import { DEFAULT_LEGAL_KNOWLEDGE_DIR, DEFAULT_LEGAL_SOURCE_DB_PATH } from './config.ts'
@@ -74,16 +74,7 @@ export async function installLegalKnowledgeDb(options: InstallLegalKnowledgeOpti
   log(`输入: ${input}`)
   log(`输出: ${output}`)
 
-  if (!existsSync(input)) {
-    throw new Error(`输入库不存在（${input}）。请用 --from 指定 legal.db 路径。`)
-  }
-
-  // Same-file guard: prevent accidentally overwriting the source.
-  if (resolveRealPath(input) === resolveRealPath(output)) {
-    throw new Error('--output 与 --input 指向同一文件（含路径别名），会破坏源库，请指定不同输出路径。')
-  }
-
-  const sourceBytes = statSync(input).size
+  const sourceBytes = assertDistinctInstallPaths(input, output, 'legal.db')
 
   // 1. VACUUM INTO a fresh temporary snapshot: SQLite reads the main database
   // and committed WAL together without waiting for the writer to checkpoint,

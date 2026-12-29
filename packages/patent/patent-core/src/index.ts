@@ -144,6 +144,7 @@ export {
   countCitationDecisions,
   createOverlapIndex,
   decideArticleCitation,
+  dedupeReferenceCandidates,
   expandReferenceCandidates,
   findCompetingEntries,
   formatArticleCitation,
@@ -175,6 +176,7 @@ export type {
   ComparableEntry,
   DecisionArticle,
   OverlapIndex,
+  StatuteGroups,
   UnrecognizedReferenceSummary,
   UnrecognizedReportSummary,
 } from '@deepseek-ai/dsh-law-core'
@@ -506,7 +508,7 @@ export {
 } from './reasoning/index.ts'
 // Safety-name checks for path segments and deliverable file stems (single home).
 export { assertDeliverableName, assertPathSegment } from './safe-path.ts'
-export { assertCadSourceScope, requireCadObjectFields } from './figure/cad-field-validation.ts'
+export { assertCadSourceScope, assertImmutableJsonRef, requireCadObjectFields } from './figure/cad-field-validation.ts'
 export { extractNameNumeralPairMatches, extractNameNumeralPairs, hasNumeralPrefix, isNumeralMeasurementSuffix } from './figure-marks.ts'
 /** @public return types of the imported extractNameNumeralPairs and extractNameNumeralPairMatches; expires 2027-06-30 */
 export type { NameNumeralPair, NameNumeralPairMatch } from './figure-marks.ts'
@@ -830,6 +832,7 @@ export type {
   CadGeometryFact,
   /** @public error, code, and serializer completing the imported CAD geometry-fact API; expires 2027-06-30 */
   CadGeometryFactErrorCode,
+  /** @public observation type completing the imported CAD geometry-fact API; expires 2027-06-30 */
   CadGeometryObservation,
 } from './figure/cad-geometry-fact.ts'
 export {

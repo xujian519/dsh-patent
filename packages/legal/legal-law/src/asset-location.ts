@@ -8,9 +8,7 @@
  * @module @deepseek-ai/dsh-legal-law/asset-location
  */
 
-import { readdirSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { listIndexYamlFiles, resolveIndexAssetDir } from '@deepseek-ai/dsh-index-asset'
 
 const ASSETS_LEGAL_LAW_URL = new URL('../assets/legal-law/', import.meta.url)
 
@@ -29,9 +27,7 @@ export const LEGAL_LAW_MANIFEST_FILE = 'manifest.json'
  * @returns the absolute legal-law index directory path.
  */
 export function legalLawBaselineDir(baselineDir?: string): string {
-  return baselineDir !== undefined && baselineDir.trim() !== ''
-    ? resolve(baselineDir)
-    : fileURLToPath(ASSETS_LEGAL_LAW_URL)
+  return resolveIndexAssetDir(baselineDir, ASSETS_LEGAL_LAW_URL)
 }
 
 /**
@@ -41,8 +37,5 @@ export function legalLawBaselineDir(baselineDir?: string): string {
  * @returns the absolute file paths ending in `.yaml`.
  */
 export function listLegalLawFiles(dir: string): string[] {
-  return readdirSync(dir)
-    .filter(entry => entry.endsWith('.yaml'))
-    .sort()
-    .map(entry => resolve(dir, entry))
+  return listIndexYamlFiles(dir)
 }

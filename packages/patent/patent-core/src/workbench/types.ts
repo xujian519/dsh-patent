@@ -13,5 +13,12 @@ export type * from '../figure/pdir.ts'
 export type * from '../figure/status.ts'
 export type * from '../application/handoff.ts'
 export type * from './dto.ts'
-export type { FeatureCoverageFeature } from './feature-coverage.ts'
+export type {
+  FeatureCoverageEvidence,
+  FeatureCoverageFeature,
+  FeatureCoverageFigureLink,
+  FeatureCoverageGeometryFactSummary,
+  FeatureCoverageOriginalRegion,
+} from './feature-coverage.ts'
+export type * from './version-review.ts'
 export type { WorkbenchDtoVersion } from './version.ts'

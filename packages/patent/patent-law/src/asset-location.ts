@@ -8,9 +8,9 @@
  * @module @deepseek-ai/dsh-patent-law/asset-location
  */
 
-import { readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { listIndexYamlFiles, resolveIndexAssetDir } from '@deepseek-ai/dsh-index-asset'
 
 const ASSETS_LAW_URL = new URL('../assets/law/', import.meta.url)
 const ASSETS_LINEAGE_URL = new URL('../assets/lineage/', import.meta.url)
@@ -32,9 +32,7 @@ export const LAW_LINEAGE_FILE_NAME = 'cn-patent-law-lineage.yaml'
  * @returns the absolute law-index directory path.
  */
 export function lawBaselineDir(baselineDir?: string): string {
-  return baselineDir !== undefined && baselineDir.trim() !== ''
-    ? resolve(baselineDir)
-    : fileURLToPath(ASSETS_LAW_URL)
+  return resolveIndexAssetDir(baselineDir, ASSETS_LAW_URL)
 }
 
 /**
@@ -44,10 +42,7 @@ export function lawBaselineDir(baselineDir?: string): string {
  * @returns the absolute file paths ending in `.yaml`.
  */
 export function listLawFiles(dir: string): string[] {
-  return readdirSync(dir)
-    .filter(entry => entry.endsWith('.yaml'))
-    .sort()
-    .map(entry => resolve(dir, entry))
+  return listIndexYamlFiles(dir)
 }
 
 /**

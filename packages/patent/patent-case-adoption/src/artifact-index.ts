@@ -1,8 +1,5 @@
+import { isRecord } from '@deepseek-ai/dsh-value'
 import type { LegacyArtifactIndexEntry, LegacyArtifactIndexParse } from './types.ts'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /**
  * Parse one old `artifacts/index.json` as discovery clues only; malformed entries never become state.

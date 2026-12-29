@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { isRecord } from '@deepseek-ai/dsh-value'
 
 /** 键算法版本。纳入字段或算法一变就加 1，旧键不再命中。 */
 export const RENDER_REUSE_VERSION = 1
@@ -178,11 +179,6 @@ export function readStringArray(value: unknown): string[] | undefined {
     items.push(item)
   }
   return items
-}
-
-/** 对象（不含数组与 null）。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** node:fs 的「文件不存在」。其它错误继续抛出。 */

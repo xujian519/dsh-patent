@@ -11,7 +11,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { errorMessage } from '@deepseek-ai/dsh-value'
+import { errorMessage, isRecord } from '@deepseek-ai/dsh-value'
 import type {
   ComponentId,
   Geometry,
@@ -177,11 +177,6 @@ function readProjectionPayload(figure: PdirFigure): ProjectionPayloadSemantics {
     throw new FigureSolverError('layout-invalid', `图 ${figure.id} 的结构载荷不合法`)
   }
   return payload.structure
-}
-
-/** 判断值是否为非数组对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** 读取有限数。 */

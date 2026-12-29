@@ -933,6 +933,18 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
     } catch {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品 ${ref} 不可读`)
     }
+    return this.parseVerifiedArtifact(text, ref, caseId, figureId)
+  }
+
+  /**
+   * Parse artifact bytes and verify the artifact's case, figure, and content identity.
+   * @param text - Artifact JSON bytes.
+   * @param ref - Immutable `drawing_artifact@<sha256>` reference the bytes must match.
+   * @param caseId - Case the artifact must belong to.
+   * @param figureId - Figure the artifact must belong to.
+   * @returns the parsed artifact.
+   */
+  protected parseVerifiedArtifact(text: string, ref: string, caseId: string, figureId: string): DrawingArtifact {
     let artifact: DrawingArtifact
     try {
       artifact = parseDrawingArtifactJson(text)
@@ -943,7 +955,7 @@ export class WorkbenchCaseReader implements WorkbenchCaseSource {
       throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于案件 ${artifact.caseId}，与请求案件 ${caseId} 不符`)
     }
     if (artifact.figureId !== figureId) {
-      throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于图 ${artifact.figureId}，与请求图 ${figureId} 不符`)
+      throw new WorkbenchReadError('CROSS_CASE_REFERENCE', `制品属于图 ${String(artifact.figureId)}，与请求图 ${figureId} 不符`)
     }
     if (artifactRef(artifact) !== ref) {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', `制品内容摘要与引用 ${ref} 不一致`)

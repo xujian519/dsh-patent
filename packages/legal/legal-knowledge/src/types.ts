@@ -5,6 +5,8 @@
  * @module @deepseek-ai/dsh-legal-knowledge/types
  */
 
+import type { KnowledgeInstallResult } from '@deepseek-ai/dsh-knowledge-core'
+
 /** Deployment-varying legal knowledge configuration. */
 export interface LegalKnowledgeConfig {
   /**
@@ -227,13 +229,4 @@ export interface InstallLegalKnowledgeOptions {
 }
 
 /** Result of one install run. */
-export interface InstallResult {
-  /** Source database path. */
-  input: string
-  /** Trimmed database path. */
-  output: string
-  /** Source size in bytes. */
-  inputBytes: number
-  /** Trimmed size in bytes. */
-  outputBytes: number
-}
+export type InstallResult = KnowledgeInstallResult

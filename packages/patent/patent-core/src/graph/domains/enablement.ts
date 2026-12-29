@@ -15,11 +15,9 @@ import { globalStageHandlerRegistry, type StageHandlerRegistry } from '../../ato
 import { dataBlock } from '../../prompt-hygiene.ts'
 import { tryParseJson } from '../../llm-json.ts'
 import {
-  handlerNode,
+  appendReviewTail,
   llmNode,
-  requireRuleEvaluator,
   resolveInput,
-  ruleGateNode,
   type RuleGateOptions,
 } from './shared.ts'
 
@@ -274,22 +272,11 @@ export function buildEnablementGraph(options: BuildEnablementGraphOptions = {}):
   builder.addEdge('enablement', 'domain_rules')
   builder.addEdge('domain_rules', 'conclude')
 
-  const withRuleGate = options.ruleGate !== false
-  if (withRuleGate) {
-    builder.addNode('rule_gate', ruleGateNode({
-      domains: ['patent_disclosure'],
-      sourceKeys: ['enablement_conclusion'],
-      evaluator: requireRuleEvaluator(options),
-    }))
-  }
-  if (approval !== undefined && options.includeApproval !== false) {
-    builder.addNode('approval', handlerNode(approval, { review_context: 'A26.3 充分公开审查结论需人工复核' }))
-    builder.addEdge('conclude', 'approval')
-    builder.addEdge('approval', withRuleGate ? 'rule_gate' : '__end__')
-  } else {
-    builder.addEdge('conclude', withRuleGate ? 'rule_gate' : '__end__')
-  }
-  if (withRuleGate) builder.addEdge('rule_gate', '__end__')
+  appendReviewTail(builder, options, approval, {
+    domains: ['patent_disclosure'],
+    sourceKeys: ['enablement_conclusion'],
+    reviewContext: 'A26.3 充分公开审查结论需人工复核',
+  })
 
   return builder
 }

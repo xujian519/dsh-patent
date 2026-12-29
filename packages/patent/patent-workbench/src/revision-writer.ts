@@ -141,6 +141,162 @@ function assertRequestId(requestId: string): void {
 }
 
 /**
+ * Require configured approval signer settings before an approval command.
+ * @param issuer - Configured approval issuer.
+ * @param key - Configured approval signing key.
+ * @returns Trimmed issuer and signing key.
+ */
+export function requireApprovalSettings(issuer: string, key: string): { readonly issuer: string; readonly key: string } {
+  if (issuer === '' || key === '') {
+    throw new WorkbenchReadError('APPROVAL_REQUIRED', '未配置审批签发方或签名密钥；无法重新审批修订版本')
+  }
+  return { issuer, key }
+}
+
+/**
+ * Construct and sign one `figure-semantic` approval receipt.
+ * @param input - Case, reviewer, clock, issuer, key, and semantic digest.
+ * @returns Unsigned receipt, signed receipt, and content-addressed receipt reference.
+ */
+export function signedSemanticReceipt(input: {
+  readonly caseId: ApprovalReceipt['caseId']
+  readonly reviewer: string | undefined
+  readonly now: (() => Date) | undefined
+  readonly issuer: string
+  readonly key: string
+  readonly semanticDigest: string
+}): { readonly receipt: ApprovalReceipt; readonly signed: ApprovalReceiptEnvelope['receipt']; readonly receiptRef: string } {
+  const receipt: ApprovalReceipt = {
+    version: 1,
+    caseId: input.caseId,
+    scope: 'figure-semantic',
+    decision: 'approved',
+    reviewer: input.reviewer === undefined ? 'workbench' : input.reviewer.trim(),
+    reviewedAt: (input.now?.() ?? new Date()).toISOString(),
+    issuer: input.issuer,
+    semanticDigest: input.semanticDigest,
+  }
+  const signed = signApprovalReceipt(receipt, input.key)
+  return { receipt, signed, receiptRef: receiptRef(signed) }
+}
+
+/**
+ * Adapt a verification callback to the approval verifier interface.
+ * @param verify - Callback verifying one request against the prepared issuer/key context.
+ * @returns Approval receipt verifier.
+ */
+export function approvalVerifierAdapter(
+  verify: (verification: ApprovalVerificationRequest) => Promise<ApprovalVerificationResult>,
+): ApprovalReceiptVerifier {
+  return { verify }
+}
+
+/**
+ * Build an approved patched artifact or map its failure to the workbench approval error.
+ * @param input - Source artifact, geometry text/content, case directory, receipt reference, and verifier.
+ * @returns Approved drawing artifact ready for publication.
+ */
+export async function buildApprovedArtifact(input: {
+  readonly source: DrawingArtifact
+  readonly geometryText: string
+  readonly geometryContent: NonNullable<DrawingArtifact['geometryContent']>
+  readonly caseDir: string
+  readonly receiptRef: string
+  readonly approvals: ApprovalReceiptVerifier
+}): Promise<DrawingArtifact> {
+  try {
+    return await buildApprovedPatchedArtifact({
+      source: input.source,
+      pdir: input.source.pdir,
+      geometryText: input.geometryText,
+      geometryContent: input.geometryContent,
+      supportingEvidence: input.source.supportingEvidence,
+      checkedSvgSha256: input.source.chain.checkedSvgSha256,
+      deliveredSvgSha256: input.source.chain.deliveredSvgSha256,
+    }, {
+      caseDir: input.caseDir,
+      receiptRef: input.receiptRef,
+      approvals: input.approvals,
+    })
+  } catch (error) {
+    throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${errorMessage(error)}`)
+  }
+}
+
+/**
+ * Build the structured applied or awaiting-approval result.
+ * @param requestId - Caller request id returned unchanged.
+ * @param status - Applied or awaiting-approval outcome.
+ * @param artifactRef - Published artifact reference.
+ * @param artifactDigest - Published artifact digest.
+ * @param snapshot - Refreshed figure snapshot, when readable.
+ * @returns Structured workbench revision result.
+ */
+export function revisionResult(
+  requestId: string,
+  status: 'applied' | 'awaiting-approval',
+  artifactRef: string,
+  artifactDigest: string,
+  snapshot: AnnotationPatchResult['snapshot'],
+): AnnotationPatchResult {
+  const awaiting = status === 'awaiting-approval'
+  return {
+    version: WORKBENCH_DTO_V2,
+    requestId,
+    status,
+    artifactRef,
+    artifactDigest,
+    ...(snapshot === undefined ? {} : { snapshot }),
+    approvalRequired: awaiting,
+    invalidatesApproval: awaiting,
+  }
+}
+
+/**
+ * Reject a request whose artifact bindings no longer match the current revision.
+ * @param current - Current pointer and artifact digest.
+ * @param request - Request carrying the caller's artifact ref and digest.
+ */
+export function assertRevisionBinding(
+  current: {
+    readonly pointer: { readonly artifactRef: string; readonly artifactDigest: string }
+    readonly artifact: { readonly digests: { readonly artifactDigest: string } }
+  },
+  request: Pick<AnnotationPatchRequest, 'artifactRef' | 'artifactDigest'>,
+): void {
+  if (current.pointer.artifactRef !== request.artifactRef
+    || current.pointer.artifactDigest !== request.artifactDigest
+    || current.artifact.digests.artifactDigest !== request.artifactDigest) {
+    throw new WorkbenchReadError('STALE_VERSION', '请求绑定的版本已过期；请刷新当前版本后重试')
+  }
+}
+
+/**
+ * Execute one restricted revision command with shared preflight, queueing, and error mapping.
+ * @param input - Restriction flag, request, validation, queue key, error mapper, and command body.
+ * @returns Structured command result or typed rejection.
+ */
+export async function executeRevisionCommand<T extends Pick<AnnotationPatchRequest, 'caseId' | 'figureId' | 'requestId'>>(input: {
+  readonly restrictedEdit: boolean
+  readonly request: T
+  readonly signal: AbortSignal | undefined
+  readonly validate: (request: T) => void
+  readonly queueKey: string
+  readonly errorOf: (error: unknown) => WorkbenchError
+  readonly run: () => Promise<AnnotationPatchResult>
+}): Promise<AnnotationPatchResult> {
+  try {
+    if (!input.restrictedEdit) throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
+    input.validate(input.request)
+    if (isAborted(input.signal)) throw aborted()
+    return await enqueueRevision(input.queueKey, input.run)
+  } catch (error) {
+    if (isAbortFailure(error) || isAborted(input.signal)) throw error
+    return rejectedResult(input.request.requestId, input.errorOf(error))
+  }
+}
+
+/**
  * Validate a patch request before reading any case file.
  * @param request - Caller-supplied annotation patch request.
  */
@@ -224,21 +380,18 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
     request: AnnotationPatchRequest,
     signal?: AbortSignal,
   ): Promise<AnnotationPatchResult> {
-    const requestId = request.requestId
-    try {
-      if (!this.restrictedEdit) {
-        throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
-      }
-      validatePatchRequest(request)
-      if (isAborted(signal)) throw aborted()
-      const fingerprint = sha256Hex(canonicalJson(request))
-      return await enqueueRevision(this.lockKey(request.caseId, request.figureId), () =>
-        this.executeIdempotent(request, fingerprint, signal, () => this.runApply(request, signal)))
-    } catch (error) {
-      if (isAbortFailure(error) || isAborted(signal)) throw error
-      const workbenchError = workbenchErrorOf(error)
-      return rejectedResult(requestId, workbenchError)
-    }
+    return executeRevisionCommand({
+      restrictedEdit: this.restrictedEdit,
+      request,
+      signal,
+      validate: validatePatchRequest,
+      queueKey: this.lockKey(request.caseId, request.figureId),
+      errorOf: error => workbenchErrorOf(error),
+      run: () => {
+        const fingerprint = sha256Hex(canonicalJson(request))
+        return this.executeIdempotent(request, fingerprint, signal, () => this.runApply(request, signal))
+      },
+    })
   }
 
   /**
@@ -251,21 +404,18 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
     request: RevisionApprovalRequest,
     signal?: AbortSignal,
   ): Promise<AnnotationPatchResult> {
-    const requestId = request.requestId
-    try {
-      if (!this.restrictedEdit) {
-        throw new WorkbenchReadError('OPERATION_NOT_ALLOWED', '受限标注编辑未启用')
-      }
-      validateApprovalRequest(request)
-      if (isAborted(signal)) throw aborted()
-      const fingerprint = sha256Hex(canonicalJson(request))
-      return await enqueueRevision(this.lockKey(request.caseId, request.figureId), () =>
-        this.executeIdempotent(request, fingerprint, signal, () => this.runApprove(request, signal)))
-    } catch (error) {
-      if (isAbortFailure(error) || isAborted(signal)) throw error
-      const workbenchError = workbenchErrorOf(error)
-      return rejectedResult(requestId, workbenchError)
-    }
+    return executeRevisionCommand({
+      restrictedEdit: this.restrictedEdit,
+      request,
+      signal,
+      validate: validateApprovalRequest,
+      queueKey: this.lockKey(request.caseId, request.figureId),
+      errorOf: error => workbenchErrorOf(error),
+      run: () => {
+        const fingerprint = sha256Hex(canonicalJson(request))
+        return this.executeIdempotent(request, fingerprint, signal, () => this.runApprove(request, signal))
+      },
+    })
   }
 
   /** Lock key scoped by case root and figure identity. */
@@ -317,11 +467,7 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
     signal?: AbortSignal,
   ) {
     const current = await this.reader.readCurrentRevisionContext(request.caseId, request.figureId, signal)
-    if (current.pointer.artifactRef !== request.artifactRef
-      || current.pointer.artifactDigest !== request.artifactDigest
-      || current.artifact.digests.artifactDigest !== request.artifactDigest) {
-      throw new WorkbenchReadError('STALE_VERSION', '请求绑定的版本已过期；请刷新当前版本后重试')
-    }
+    assertRevisionBinding(current, request)
     return current
   }
 
@@ -391,16 +537,13 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '发布当前版本失败')
     }
     const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
-    return {
-      version: WORKBENCH_DTO_V2,
-      requestId: request.requestId,
-      status: 'awaiting-approval',
-      artifactRef: shadowRef,
-      artifactDigest: shadow.digests.artifactDigest,
-      ...(snapshot === undefined ? {} : { snapshot }),
-      approvalRequired: true,
-      invalidatesApproval: true,
-    }
+    return revisionResult(
+      request.requestId,
+      'awaiting-approval',
+      shadowRef,
+      shadow.digests.artifactDigest,
+      snapshot,
+    )
   }
 
   /** Approve a validated current revision under the figure revision lock. */
@@ -408,11 +551,7 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
     request: RevisionApprovalRequest,
     signal: AbortSignal | undefined,
   ): Promise<AnnotationPatchResult> {
-    const issuer = this.approvalIssuer
-    const key = this.approvalKey
-    if (issuer === '' || key === '') {
-      throw new WorkbenchReadError('APPROVAL_REQUIRED', '未配置审批签发方或签名密钥；无法重新审批修订版本')
-    }
+    const { issuer, key } = requireApprovalSettings(this.approvalIssuer, this.approvalKey)
     const current = await this.requireCurrentBinding(request, signal)
     const { artifact, pointer, caseDir } = current
     if (pointer.deliveryEligible === false) {
@@ -436,60 +575,39 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
         throw new WorkbenchReadError('APPROVAL_REQUIRED', `当前语义审批不可用：${errorMessage(error)}`)
       }
       const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
-      return {
-        version: WORKBENCH_DTO_V2,
-        requestId: request.requestId,
-        status: 'applied',
-        artifactRef: pointer.artifactRef,
-        artifactDigest: artifact.digests.artifactDigest,
-        ...(snapshot === undefined ? {} : { snapshot }),
-        approvalRequired: false,
-        invalidatesApproval: false,
-      }
+      return revisionResult(
+        request.requestId,
+        'applied',
+        pointer.artifactRef,
+        artifact.digests.artifactDigest,
+        snapshot,
+      )
     }
-    const reviewer = request.reviewer === undefined ? 'workbench' : request.reviewer.trim()
-    const receipt: ApprovalReceipt = {
-      version: 1,
+    const { receipt, signed, receiptRef: newReceiptRef } = signedSemanticReceipt({
       caseId: artifact.caseId,
-      scope: 'figure-semantic',
-      decision: 'approved',
-      reviewer,
-      reviewedAt: (this.now?.() ?? new Date()).toISOString(),
+      reviewer: request.reviewer,
+      now: this.now,
       issuer,
+      key,
       semanticDigest,
-    }
-    const signed = signApprovalReceipt(receipt, key)
-    const newReceiptRef = receiptRef(signed)
+    })
     const envelope: ApprovalReceiptEnvelope = { version: 1, receiptRef: newReceiptRef, receipt: signed }
-    const memoryVerifier: ApprovalReceiptVerifier = {
-      verify: (verification: ApprovalVerificationRequest): Promise<ApprovalVerificationResult> =>
-        Promise.resolve(verifyApprovalReceipt(
-          { trustedIssuers: [issuer], signatureKey: key },
-          { caseId: verification.caseId, envelope, expected: verification.expected },
-        )),
-    }
-    let approved: DrawingArtifact
-    try {
-      approved = await buildApprovedPatchedArtifact({
-        source: artifact,
-        pdir: artifact.pdir,
-        geometryText: current.geometryText,
-        geometryContent: {
-          ref: pointer.sources.geometry.ref,
-          sha256: pointer.sources.geometry.sha256,
-          mediaType: 'application/json',
-        },
-        supportingEvidence: artifact.supportingEvidence,
-        checkedSvgSha256: artifact.chain.checkedSvgSha256,
-        deliveredSvgSha256: artifact.chain.deliveredSvgSha256,
-      }, {
-        caseDir,
-        receiptRef: newReceiptRef,
-        approvals: memoryVerifier,
-      })
-    } catch (error) {
-      throw new WorkbenchReadError('APPROVAL_REQUIRED', `重新审批失败：${errorMessage(error)}`)
-    }
+    const memoryVerifier = approvalVerifierAdapter(verification => Promise.resolve(verifyApprovalReceipt(
+      { trustedIssuers: [issuer], signatureKey: key },
+      { caseId: verification.caseId, envelope, expected: verification.expected },
+    )))
+    const approved = await buildApprovedArtifact({
+      source: artifact,
+      geometryText: current.geometryText,
+      geometryContent: {
+        ref: pointer.sources.geometry.ref,
+        sha256: pointer.sources.geometry.sha256,
+        mediaType: 'application/json',
+      },
+      caseDir,
+      receiptRef: newReceiptRef,
+      approvals: memoryVerifier,
+    })
     if (isAborted(signal)) throw aborted()
     const store = this.requireStore()
     let storedReceipt: { readonly receiptRef: string }
@@ -527,16 +645,13 @@ export class WorkbenchRevisionWriter implements WorkbenchRevisionCommands {
       throw new WorkbenchReadError('ARTIFACT_UNREADABLE', '发布已审批版本失败')
     }
     const snapshot = await this.snapshotAfterPublish(request.caseId, request.figureId)
-    return {
-      version: WORKBENCH_DTO_V2,
-      requestId: request.requestId,
-      status: 'applied',
-      artifactRef: approvedRef,
-      artifactDigest: approved.digests.artifactDigest,
-      ...(snapshot === undefined ? {} : { snapshot }),
-      approvalRequired: false,
-      invalidatesApproval: false,
-    }
+    return revisionResult(
+      request.requestId,
+      'applied',
+      approvedRef,
+      approved.digests.artifactDigest,
+      snapshot,
+    )
   }
 
   /** Require the configured root-backed artifact store before any write. */

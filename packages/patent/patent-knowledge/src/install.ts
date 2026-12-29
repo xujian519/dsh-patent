@@ -14,9 +14,15 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, rmSync, statSync } from 'node:fs'
+import { rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { commitTempSibling, countTableRows, formatGigabytes, prepareTempSibling, resolveRealPath } from '@deepseek-ai/dsh-knowledge-core'
+import {
+  assertDistinctInstallPaths,
+  commitTempSibling,
+  countTableRows,
+  formatGigabytes,
+  prepareTempSibling,
+} from '@deepseek-ai/dsh-knowledge-core'
 import { compressIfSmaller, decompressChunk } from './shared/chunk-compression.ts'
 import { openKnowledgeDb } from './shared/db-version.ts'
 import { KNOWLEDGE_DB } from './shared/schema-versions.ts'
@@ -200,16 +206,7 @@ export async function installKnowledgeDb(options: InstallKnowledgeDbOptions = {}
   if (noFts) dropped.push('docs_fts', 'kg_nodes_fts')
   log(`去除: ${dropped.length > 0 ? dropped.join(', ') : '无（仅 VACUUM 去碎片）'}`)
 
-  if (!existsSync(input)) {
-    throw new Error(`输入库不存在（${input}）。请用 --from 指定 knowledge.db 路径。`)
-  }
-  // 同文件守卫用真实路径比较：文本相等会漏掉 /x/./k.db、symlink 别名与
-  // 大小写不敏感文件系统上的大小写变体，一旦误判为不同路径，先删后建会把源库不可逆删除。
-  if (resolveRealPath(input) === resolveRealPath(output)) {
-    throw new Error('--output 与 --input 指向同一文件（含路径别名），会破坏源库，请指定不同输出路径。')
-  }
-
-  const sourceBytes = statSync(input).size
+  const sourceBytes = assertDistinctInstallPaths(input, output, 'knowledge.db')
 
   // 1. VACUUM INTO 生成紧凑副本：先写临时文件，成功后原子替换输出——
   // VACUUM INTO 要求目标不存在，直接 rmSync(output) 会在 VACUUM 失败时

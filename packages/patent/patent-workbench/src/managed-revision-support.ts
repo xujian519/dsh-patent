@@ -5,7 +5,6 @@ import { errorMessage } from '@deepseek-ai/dsh-value'
 import {
   canonicalJson,
   sha256Hex,
-  WORKBENCH_DTO_V2,
 } from '@deepseek-ai/dsh-patent-core'
 import type {
   AnnotationPatchRequest,
@@ -34,6 +33,7 @@ import { ArtifactError } from '@deepseek-ai/dsh-patent-workflow/artifacts'
 import { WorkbenchReadError } from './errors.ts'
 import type { ManagedWorkbenchRevisionState } from './managed-case-source.ts'
 import { MANAGED_CASE_READ_OPTIONS } from './managed-case-options.ts'
+import { assertRevisionBinding, revisionResult } from './revision-writer.ts'
 
 /** Full case and project identity used by project-scoped revision operations. */
 export interface ManagedRevisionScope {
@@ -88,16 +88,7 @@ export function awaitingResult(
   digest: string,
   snapshot: AnnotationPatchResult['snapshot'],
 ): AnnotationPatchResult {
-  return {
-    version: WORKBENCH_DTO_V2,
-    requestId,
-    status: 'awaiting-approval',
-    artifactRef: ref,
-    artifactDigest: digest,
-    ...(snapshot === undefined ? {} : { snapshot }),
-    approvalRequired: true,
-    invalidatesApproval: true,
-  }
+  return revisionResult(requestId, 'awaiting-approval', ref, digest, snapshot)
 }
 
 /**
@@ -114,16 +105,7 @@ export function appliedResult(
   digest: string,
   snapshot: AnnotationPatchResult['snapshot'],
 ): AnnotationPatchResult {
-  return {
-    version: WORKBENCH_DTO_V2,
-    requestId,
-    status: 'applied',
-    artifactRef: ref,
-    artifactDigest: digest,
-    ...(snapshot === undefined ? {} : { snapshot }),
-    approvalRequired: false,
-    invalidatesApproval: false,
-  }
+  return revisionResult(requestId, 'applied', ref, digest, snapshot)
 }
 
 /**
@@ -304,11 +286,7 @@ export function requireCurrentBinding(
   current: ManagedWorkbenchRevisionState['current'],
   request: Pick<AnnotationPatchRequest, 'artifactRef' | 'artifactDigest'>,
 ): void {
-  if (current.pointer.artifactRef !== request.artifactRef
-    || current.pointer.artifactDigest !== request.artifactDigest
-    || current.artifact.digests.artifactDigest !== request.artifactDigest) {
-    throw new WorkbenchReadError('STALE_VERSION', '请求绑定的版本已过期；请刷新当前版本后重试')
-  }
+  assertRevisionBinding(current, request)
 }
 
 /**

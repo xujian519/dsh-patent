@@ -15,9 +15,11 @@ export { resolveResultLimit } from './result-limit.ts'
 export { isLawVisible, resolveAsOf, resolveLawValidity, todayIsoDate } from './validity.ts'
 export type { LawValidity, LawValidityInput } from './validity.ts'
 export {
+  assertDistinctInstallPaths,
   commitTempSibling,
   countTableRows,
   formatGigabytes,
   prepareTempSibling,
 } from './install-fs.ts'
+export type { KnowledgeInstallResult } from './install-fs.ts'
 export { resolveRealPath } from './real-path.ts'

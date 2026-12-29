@@ -13,6 +13,7 @@
  */
 
 import { contentDigest } from '@deepseek-ai/dsh-patent-core'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import type { DrawingTypeId } from '@deepseek-ai/dsh-patent-core'
 import { drawingTypeDefaults } from './drawing-type.ts'
 import type { DrawingTypeDefaults } from './drawing-type.ts'
@@ -934,11 +935,6 @@ function readInteger(
     throw new StyleError('style_invalid_value', file, field, '必须是整数')
   }
   return number
-}
-
-/** 判断一个值是否可按对象递归比较。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** 拼字段路径。 */

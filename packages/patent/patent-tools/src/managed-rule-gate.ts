@@ -22,15 +22,12 @@ import {
 } from '@deepseek-ai/dsh-patent-case-tools'
 import type { CaseToolProducer } from '@deepseek-ai/dsh-patent-case-tools'
 import { APPLICATION_CASE_CAPABILITIES } from '@deepseek-ai/dsh-patent-core'
+import { isRecord } from '@deepseek-ai/dsh-value'
 
 const GATE_PRODUCER: CaseToolProducer = {
   id: 'patent-rule',
   version: '0.3.0',
   actorName: 'patent-rule',
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

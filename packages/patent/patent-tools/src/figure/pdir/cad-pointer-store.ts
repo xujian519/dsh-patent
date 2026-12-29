@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import { FileLockError, withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalJson, sha256Hex } from '@deepseek-ai/dsh-patent-core'
 import type { CadSourceScope } from '@deepseek-ai/dsh-patent-core'
+import { isRecord } from '@deepseek-ai/dsh-value'
 import { PatentToolError } from '../../error.ts'
 
 /** 支持独立当前指针的资源种类。 */
@@ -28,10 +29,6 @@ export type CadResourcePointer = {
 
 const POINTER_TOOL = 'cad_pointer_store'
 const SHA256 = /^[0-9a-f]{64}$/u
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function scopeKey(scope: CadSourceScope): string {
   return sha256Hex(canonicalJson(scope))

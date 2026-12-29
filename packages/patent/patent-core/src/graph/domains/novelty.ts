@@ -23,12 +23,11 @@ import {
   type NumericRangeInput,
 } from '../../novelty/index.ts'
 import {
+  appendReviewTail,
   formatPriorArtLines,
   handlerNode,
   llmNode,
-  requireRuleEvaluator,
   resolveInput,
-  ruleGateNode,
   type RuleGateOptions,
 } from './shared.ts'
 
@@ -239,22 +238,11 @@ export function buildNoveltyGraph(options: BuildNoveltyGraphOptions = {}): Graph
   builder.addEdge('numeric_range', 'conclude')
 
   // 尾链：conclude → (approval) → (rule_gate) → END；无中间节点时直连 END。
-  const withRuleGate = options.ruleGate !== false
-  if (withRuleGate) {
-    builder.addNode('rule_gate', ruleGateNode({
-      domains: ['patent_novelty'],
-      sourceKeys: ['novelty_report'],
-      evaluator: requireRuleEvaluator(options),
-    }))
-  }
-  if (approval !== undefined && options.includeApproval !== false) {
-    builder.addNode('approval', handlerNode(approval, { review_context: '新颖性分析报告需人工复核' }))
-    builder.addEdge('conclude', 'approval')
-    builder.addEdge('approval', withRuleGate ? 'rule_gate' : '__end__')
-  } else {
-    builder.addEdge('conclude', withRuleGate ? 'rule_gate' : '__end__')
-  }
-  if (withRuleGate) builder.addEdge('rule_gate', '__end__')
+  appendReviewTail(builder, options, approval, {
+    domains: ['patent_novelty'],
+    sourceKeys: ['novelty_report'],
+    reviewContext: '新颖性分析报告需人工复核',
+  })
 
   return builder
 }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  assertDistinctInstallPaths,
   commitTempSibling,
   countTableRows,
   formatGigabytes,
@@ -48,6 +49,25 @@ describe('formatGigabytes', () => {
   it('renders two decimals of gigabytes', () => {
     expect(formatGigabytes(1073741824)).toBe('1.00 GB')
     expect(formatGigabytes(0)).toBe('0.00 GB')
+  })
+})
+
+describe('assertDistinctInstallPaths', () => {
+  it('returns the source byte size for a distinct existing source', () => {
+    const root = tempDir('dsh-install-fs-')
+    const input = join(root, 'source.db')
+    writeFileSync(input, 'source-bytes')
+    expect(assertDistinctInstallPaths(input, join(root, 'output.db'), 'source.db')).toBe(12)
+  })
+
+  it('rejects a missing source and a same-file alias', () => {
+    const root = tempDir('dsh-install-fs-')
+    expect(() => assertDistinctInstallPaths(join(root, 'missing.db'), join(root, 'output.db'), 'source.db'))
+      .toThrow(/输入库不存在/)
+    const input = join(root, 'source.db')
+    writeFileSync(input, 'source')
+    expect(() => assertDistinctInstallPaths(input, join(root, '.', 'source.db'), 'source.db'))
+      .toThrow(/--output 与 --input 指向同一文件/)
   })
 })
 

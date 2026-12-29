@@ -22,6 +22,7 @@ export type { ArticleCandidate, ArticleReferenceLike } from './continuation.ts'
 export {
   collectReferenceCandidates,
   collectReferences,
+  dedupeReferenceCandidates,
   expandReferenceCandidates,
   readStatuteArticleCandidate,
   readStatuteArticleCandidates,
@@ -32,6 +33,7 @@ export {
 } from './citation-extract.ts'
 export type {
   StatuteArticleGroups,
+  StatuteGroups,
   TextSpan,
   UnrecognizedReferenceSummary,
 } from './citation-extract.ts'

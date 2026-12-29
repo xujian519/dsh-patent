@@ -10,6 +10,11 @@
  * is registered by naming its file pair in the baseline, so a one-sided marker
  * can never quietly hide a new pair.
  *
+ * The tightened passes read shared test modules — helpers, fixtures, and
+ * harnesses under `tests/` — and leave per-case suites out: a `*.spec.ts` or
+ * `*.e2e.ts` file repeats the arrangement of the case it covers, while a helper
+ * module is shared code that a second copy silently forks.
+ *
  * Regenerate the baseline with `pnpm run duplication:baseline` after reviewing
  * every added pair.
  *
@@ -40,6 +45,12 @@ export const TIGHTENED_MIN_TOKENS = 30
 
 /** Printed-line floor of the tightened pass. */
 export const TIGHTENED_MIN_LINES = 5
+
+/**
+ * Paths the tightened passes leave unscanned: per-case suites and build config.
+ * Every other file under `tests/` is shared test code the pass reads.
+ */
+export const TIGHTENED_IGNORE: readonly string[] = ['**/*.spec.ts', '**/*.e2e.ts', '**/tsdown.config.ts']
 
 /** Checked-in record of the clone pairs the tightened pass is allowed to report. */
 export const BASELINE_PATH = 'scripts/duplication-baseline.json'
@@ -172,14 +183,14 @@ function jscpdExecutable(): string {
  * @param root - repo root the pass runs in.
  * @param roots - repo-relative directories to scan.
  * @param thresholds - token and line floors for this pass.
- * @param options - marker masking and extra ignore patterns.
+ * @param options - marker masking, and whether shared test modules join the corpus.
  * @returns reported pair keys, sorted.
  */
 export function detectClonePairs(
   root: string,
   roots: readonly string[],
   thresholds: PassThresholds,
-  options: { maskMarkers: boolean },
+  options: { maskMarkers: boolean; scanTestModules?: boolean },
 ): string[] {
   const base = JSON.parse(readFileSync(join(root, '.jscpd.json'), 'utf8')) as Record<string, unknown>
   const reportDir = mkdtempSync(join(tmpdir(), 'dsh-duplication-'))
@@ -191,6 +202,7 @@ export function detectClonePairs(
       reporters: ['json'],
       output: reportDir,
       exitCode: 0,
+      ...(options.scanTestModules === true ? { ignore: TIGHTENED_IGNORE } : {}),
       ...(options.maskMarkers ? {} : { ignorePattern: [] }),
     }
     const configPath = join(reportDir, 'config.json')
@@ -234,23 +246,31 @@ export function readBaseline(root: string): DuplicationBaseline {
   return parsed as DuplicationBaseline
 }
 
-/** Report the pairs a per-domain tightened pass accepts. */
-function detectTightenedPairs(root: string): string[] {
+/**
+ * Report the pairs the per-domain tightened passes report.
+ * @param root - repo root to scan.
+ * @returns pair keys from every tightened domain, in domain order.
+ */
+export function detectTightenedPairs(root: string): string[] {
   return TIGHTENED_DOMAINS.flatMap(domain => detectClonePairs(
     root,
     [domain],
     TIGHTENED_THRESHOLDS,
-    { maskMarkers: false },
+    { maskMarkers: false, scanTestModules: true },
   ))
 }
 
-/** Report the cross-domain pairs one pass over every tightened domain finds. */
-function detectCrossDomainPairs(root: string): string[] {
+/**
+ * Report the cross-domain pairs one pass over every tightened domain finds.
+ * @param root - repo root to scan.
+ * @returns pair keys whose two files sit in different tightened domains.
+ */
+export function detectCrossDomainPairs(root: string): string[] {
   return crossDomainPairs(detectClonePairs(
     root,
     TIGHTENED_DOMAINS,
     TIGHTENED_THRESHOLDS,
-    { maskMarkers: false },
+    { maskMarkers: false, scanTestModules: true },
   ))
 }
 

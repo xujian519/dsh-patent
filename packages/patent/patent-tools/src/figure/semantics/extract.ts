@@ -7,7 +7,8 @@
  * 候选不进入结果，而是写成 `unsupported` 事项（无章节、无标号、标号同名冲突）。
  *
  * 抽取是确定性的第一遍：同一标号只保留首次出现的名称，同一部件在不同章节的
- * 出现合并证据；关系只在同一句恰好提到两个不同部件且命中一个关系动词时生成。
+ * 出现合并证据；关系只在同一句恰好提到两个不同部件且命中一个未被否定的关系动词时生成，
+ * 被动句（由/被/受）与容器在后的包含句按语义角色定向，否定与撤回不生成正向关系。
  * 含三个以上部件的句子不猜测关系，留给语义审批。
  * @module @deepseek-ai/dsh-patent-tools/figure/semantics/extract
  */
@@ -81,7 +82,7 @@ const RELATION_RULES: readonly { readonly kind: RelationKind; readonly pattern: 
   { kind: 'rotates', pattern: /旋转|绕.{0,8}转动|可转动/u },
   { kind: 'coaxial', pattern: /同轴/u },
   { kind: 'adjacent', pattern: /相邻|抵靠|贴合|靠近/u },
-  { kind: 'contains', pattern: /包括|包含|设有|具有|装有|容纳/u },
+  { kind: 'contains', pattern: /包括|包含|设有|具有|装有|容纳|设于/u },
   { kind: 'message', pattern: /消息|请求|响应/u },
   { kind: 'control_flow', pattern: /控制|触发|调度/u },
   { kind: 'data_flow', pattern: /数据|信号|发送|传输|输出(?:至|到)/u },
@@ -89,6 +90,40 @@ const RELATION_RULES: readonly { readonly kind: RelationKind; readonly pattern: 
 
 /** 空间上对称的关系不按文本先后定向。 */
 const UNDIRECTED_KINDS: ReadonlySet<RelationKind> = new Set(['connects', 'electrical', 'coaxial', 'adjacent'])
+
+/** 「不可…地」修饰动词本身，不构成对关系动词的否定。 */
+const IGNORED_NEGATION = /不可[\u4e00-\u9fff]{1,8}地/gu
+
+/** 关系分句内的否定词；排除「不同」「不锈钢」等修饰用语与「未来」。 */
+const NEGATION_TOKEN = /并未|没有|并非|不直接|不得|不能|未(?!来)|不(?!同|锈|透|平|断|仅|但|过|管|论|等)/gu
+
+/** 关系动词后的撤回措辞也否定该关系。 */
+const WITHDRAWAL = /^\s*(?:关系|连接)?\s*(?:不成立|不存在|不构成|不生效)/u
+
+/** `由/被/受` 位于第一个部件之后、第二个部件名称之前时表示被动语态。 */
+const PASSIVE_MARKER = /[由被受]/u
+
+/** 句中一次关系动词匹配。 */
+type RelationVerbMatch = {
+  readonly kind: RelationKind
+  readonly start: number
+  readonly end: number
+  readonly text: string
+}
+
+/** 按文本顺序定位的部件出现；记录标号结尾与名称起始用于被动/否定语境判断。 */
+type ResolvedComponentRef = {
+  readonly component: PendingComponent
+  readonly end: number
+  readonly nameStart: number
+}
+
+/** 关系的定向结果。 */
+type DirectedRelation = {
+  readonly source: PendingComponent
+  readonly target: PendingComponent
+  readonly direction: Relation['direction']
+}
 
 /**
  * 从说明书抽取部件与关系。
@@ -159,11 +194,10 @@ export function extractFigureSemantics(source: FigureSemanticsSource): FigureSem
     for (const sentence of sentencesOf(paragraph.text)) {
       const resolved = resolveComponents(sentence, components)
       if (resolved === undefined) continue
-      const [first, second] = resolved
-      const kind = relationKindOf(sentence)
-      if (kind === undefined) continue
-      const direction = UNDIRECTED_KINDS.has(kind) ? 'undirected' : 'directed'
-      const key = relationKey(first, second, kind, direction)
+      const match = chooseRelation(sentence, resolved)
+      if (match === undefined) continue
+      const directed = relationDirection(sentence, match, resolved)
+      const key = relationKey(directed.source, directed.target, match.kind, directed.direction)
       const evidence = evidenceFor(sentence, paragraph, documentDigest, sourceContent)
       const existing = relations.get(key)
       if (existing !== undefined) {
@@ -172,10 +206,10 @@ export function extractFigureSemantics(source: FigureSemanticsSource): FigureSem
       }
       relations.set(key, {
         id: brandString<RelationId>(key),
-        source: first.id,
-        target: second.id,
-        kind,
-        direction,
+        source: directed.source.id,
+        target: directed.target.id,
+        kind: match.kind,
+        direction: directed.direction,
         evidence: [evidence],
       })
     }
@@ -218,26 +252,109 @@ function sentencesOf(paragraph: string): string[] {
 function resolveComponents(
   sentence: string,
   components: ReadonlyMap<string, PendingComponent>,
-): readonly [PendingComponent, PendingComponent] | undefined {
-  const resolved: PendingComponent[] = []
+): readonly [ResolvedComponentRef, ResolvedComponentRef] | undefined {
+  const resolved: ResolvedComponentRef[] = []
   for (const match of extractNameNumeralPairMatches(sentence)) {
     // 部件遍历先于关系遍历；同一句里的标号在上一遍都已登记。
     // oxlint-disable-next-line typescript/no-non-null-assertion -- 上一遍覆盖了同一批句子。
     const component = components.get(match.numeral)!
-    if (resolved.includes(component)) continue
-    resolved.push(component)
+    if (resolved.some(item => item.component === component)) continue
+    const numeral = /[0-9０-９]{1,4}/u.exec(sentence.slice(match.offset)) as RegExpExecArray
+    const numeralStart = match.offset + numeral.index
+    const prefix = sentence.slice(match.offset, numeralStart)
+    resolved.push({
+      component,
+      end: numeralStart + numeral[0].length,
+      nameStart: match.offset + prefix.lastIndexOf(match.name),
+    })
   }
   if (resolved.length !== 2) return undefined
-  return [resolved[0] as PendingComponent, resolved[1] as PendingComponent]
+  return [resolved[0] as ResolvedComponentRef, resolved[1] as ResolvedComponentRef]
 }
 
 /**
- * 取句子命中的首个关系类别。
+ * 收集句子中某类关系的全部动词匹配。
  * @param sentence - 句子文本。
- * @returns 命中的关系类别；没有命中时为 undefined。
+ * @param kind - 关系类别。
+ * @param pattern - 该类别的动词模式。
+ * @returns 按出现顺序排列的匹配。
  */
-function relationKindOf(sentence: string): RelationKind | undefined {
-  return RELATION_RULES.find(rule => rule.pattern.test(sentence))?.kind
+function verbMatchesOf(sentence: string, kind: RelationKind, pattern: RegExp): RelationVerbMatch[] {
+  const matches: RelationVerbMatch[] = []
+  const global = new RegExp(pattern.source, 'g')
+  for (const match of sentence.matchAll(global)) {
+    matches.push({ kind, start: match.index, end: match.index + match[0].length, text: match[0] })
+  }
+  return matches
+}
+
+/**
+ * 取得句子命中且未被否定的首个关系动词；类别优先级沿用 RELATION_RULES 顺序。
+ * @param sentence - 句子文本。
+ * @param resolved - 句中的两个部件。
+ * @returns 选中的关系动词；全部被否定或没有动词时为 undefined。
+ */
+function chooseRelation(
+  sentence: string,
+  resolved: readonly [ResolvedComponentRef, ResolvedComponentRef],
+): RelationVerbMatch | undefined {
+  const all = RELATION_RULES.flatMap(rule => verbMatchesOf(sentence, rule.kind, rule.pattern))
+  for (const rule of RELATION_RULES) {
+    const candidate = all.find(match =>
+      match.kind === rule.kind && !isNegatedRelation(sentence, match, all, resolved))
+    if (candidate !== undefined) return candidate
+  }
+  return undefined
+}
+
+/**
+ * 判断关系动词是否处于否定或撤回范围；两个否定词相消为正。
+ * @param sentence - 句子文本。
+ * @param match - 待判定的动词匹配。
+ * @param all - 句中的全部关系动词匹配，用于截断前一个谓语的否定。
+ * @param resolved - 句中的两个部件。
+ * @returns 该动词被否定时为 true。
+ */
+function isNegatedRelation(
+  sentence: string,
+  match: RelationVerbMatch,
+  all: readonly RelationVerbMatch[],
+  resolved: readonly [ResolvedComponentRef, ResolvedComponentRef],
+): boolean {
+  if (WITHDRAWAL.test(sentence.slice(match.end))) return true
+  const first = resolved[0]
+  const contextStart = Math.max(
+    Math.min(first.end, match.start),
+    ...all.filter(other => other.end <= match.start).map(other => other.end),
+  )
+  const context = sentence.slice(contextStart, match.start).replace(IGNORED_NEGATION, '')
+  return [...context.matchAll(NEGATION_TOKEN)].length % 2 === 1
+}
+
+/**
+ * 确定关系的源、目标与方向：被动句反转前两个部件，包含关系识别容器在前或在后。
+ * @param sentence - 句子文本。
+ * @param match - 选中的关系动词。
+ * @param resolved - 句中的两个部件。
+ * @returns 关系的源、目标与方向。
+ */
+function relationDirection(
+  sentence: string,
+  match: RelationVerbMatch,
+  resolved: readonly [ResolvedComponentRef, ResolvedComponentRef],
+): DirectedRelation {
+  const [first, second] = resolved
+  if (UNDIRECTED_KINDS.has(match.kind)) {
+    return { source: first.component, target: second.component, direction: 'undirected' }
+  }
+  const reversed = PASSIVE_MARKER.test(sentence.slice(first.end, second.nameStart))
+    || (match.kind === 'contains'
+      && (sentence.slice(match.end).startsWith('在') || match.text.endsWith('于')))
+  return {
+    source: reversed ? second.component : first.component,
+    target: reversed ? first.component : second.component,
+    direction: 'directed',
+  }
 }
 
 /**

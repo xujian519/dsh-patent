@@ -210,4 +210,93 @@ describe('说明书语义抽取', () => {
     expect(specPartOfHeading('技术领域')).toBe('technicalField')
     expect(specPartOfHeading('概述')).toBeUndefined()
   })
+
+  it('关系句中的宾语保留正确部件名且不制造名称冲突（F-PAT-390）', () => {
+    const result = extractFigureSemantics({
+      specification: `# 具体实施方式
+壳体1为金属。底座2为塑料。壳体1支撑底座2。`,
+    })
+    expect(result.components.map(component => component.name)).toEqual(['壳体', '底座'])
+    expect(result.issues).toEqual([])
+    const supports = relationOf(result.relations, '1', '2', 'supports')
+    expect(supports.evidence[0]?.quote).toBe('壳体1支撑底座2。')
+
+    const single = extractFigureSemantics({
+      specification: `# 具体实施方式
+壳体1支撑底座2。电机3驱动转轴4旋转。夹持部5夹持盖板6。`,
+    })
+    expect(single.components.map(component => component.name)).toEqual(['壳体', '底座', '电机', '转轴', '夹持部', '盖板'])
+    expect(single.issues).toEqual([])
+    relationOf(single.relations, '1', '2', 'supports')
+    relationOf(single.relations, '3', '4', 'drives')
+  })
+
+  it('否定范围不生成正向关系（F-PAT-388）', () => {
+    for (const sentence of [
+      '壳体1未与底座2连接。',
+      '壳体1不与底座2固定连接。',
+      '底座2不支撑壳体1。',
+      '壳体1与底座2并未电连接。',
+      '壳体1与底座2未相邻。',
+      '壳体1与底座2没有连接。',
+      '壳体1与底座2并非连接。',
+      '壳体1与底座2不直接连接。',
+      '壳体1与底座2不得连接。',
+      '壳体1与底座2不能连接。',
+      '壳体1与底座2不连接也不支撑。',
+      '壳体1与底座2连接关系不成立。',
+    ]) {
+      const result = extractFigureSemantics({ specification: `# 具体实施方式\n${sentence}` })
+      expect(result.relations, sentence).toEqual([])
+      expect(result.issues, sentence).toEqual([])
+    }
+  })
+
+  it('双重否定与修饰语不消掉正向关系（F-PAT-388）', () => {
+    const positive = extractFigureSemantics({
+      specification: `# 具体实施方式
+壳体1与底座2不可拆卸地连接。壳体1不可拆卸地连接底座2。壳体1与底座2并非不连接。壳体1与底座2不能不连接。壳体1与底座2由不同材料制成后连接。`,
+    })
+    expect(positive.components.map(component => component.name)).toEqual(['壳体', '底座'])
+    expect(positive.issues).toEqual([])
+    expect(positive.relations).toHaveLength(1)
+    expect(positive.relations[0]?.kind).toBe('connects')
+    expect(positive.relations[0]?.evidence).toHaveLength(5)
+
+    const otherPredicate = extractFigureSemantics({
+      specification: `# 具体实施方式
+壳体1与底座2不旋转而支撑。`,
+    })
+    relationOf(otherPredicate.relations, '1', '2', 'supports')
+  })
+
+  it('被动句与容器在后的包含句反转关系方向（F-PAT-389）', () => {
+    const cases: readonly { readonly sentence: string; readonly kind: Relation['kind']; readonly source: string; readonly target: string }[] = [
+      { sentence: '电机3驱动底座2。', kind: 'drives', source: '3', target: '2' },
+      { sentence: '底座2由电机3驱动。', kind: 'drives', source: '3', target: '2' },
+      { sentence: '壳体1支撑底座2。', kind: 'supports', source: '1', target: '2' },
+      { sentence: '底座2由壳体1支撑。', kind: 'supports', source: '1', target: '2' },
+      { sentence: '底座2被壳体1支撑。', kind: 'supports', source: '1', target: '2' },
+      { sentence: '壳体1受底座2支撑。', kind: 'supports', source: '2', target: '1' },
+      { sentence: '控制器5控制电机3启动。', kind: 'control_flow', source: '5', target: '3' },
+      { sentence: '电机3受控制器5控制启动。', kind: 'control_flow', source: '5', target: '3' },
+      { sentence: '转轴4由电机3控制旋转。', kind: 'rotates', source: '3', target: '4' },
+      { sentence: '壳体1包括底座2。', kind: 'contains', source: '1', target: '2' },
+      { sentence: '底座2包括在壳体1中。', kind: 'contains', source: '1', target: '2' },
+      { sentence: '底座2容纳在壳体1内。', kind: 'contains', source: '1', target: '2' },
+      { sentence: '转轴4设于壳体1内。', kind: 'contains', source: '1', target: '4' },
+      { sentence: '底座2由壳体1容纳。', kind: 'contains', source: '1', target: '2' },
+      { sentence: '控制器1控制受控阀2。', kind: 'control_flow', source: '1', target: '2' },
+    ]
+    for (const item of cases) {
+      const result = extractFigureSemantics({ specification: `# 具体实施方式\n${item.sentence}` })
+      expect(result.issues, item.sentence).toEqual([])
+      expect(result.relations, item.sentence).toHaveLength(1)
+      expect(result.relations[0], item.sentence).toMatchObject({
+        source: `component:${item.source}`,
+        target: `component:${item.target}`,
+        kind: item.kind,
+      })
+    }
+  })
 })

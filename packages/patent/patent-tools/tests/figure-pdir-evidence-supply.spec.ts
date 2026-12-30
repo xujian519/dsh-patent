@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { evidenceDigest } from '@deepseek-ai/dsh-patent-core'
 import type {
   Annotation,
   AnnotationGroupId,
@@ -14,6 +15,7 @@ import type {
   ViewId,
 } from '@deepseek-ai/dsh-patent-core'
 import { attachSpecificationEvidence } from '../src/figure/pdir/evidence-supply.ts'
+import { buildEvidenceCheck } from '../src/figure/evidence/check.ts'
 
 /** 说明书证据供给：按标号匹配、关系方向、视图与标注回退。 */
 
@@ -230,13 +232,106 @@ describe('attachSpecificationEvidence', () => {
     expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
   })
 
-  it('borrows evidence when an annotation names an unregistered view (known P2 debt)', () => {
+  it('records an advisory borrow when an annotation names an unregistered view', () => {
     const result = attachSpecificationEvidence(pdir({
       components: [component('a', '1')],
       annotations: [annotation('ann:view', { kind: 'view', viewId: 'view:missing' as ViewId })],
     }), { specification: SPEC, sourceRef: 'case:specification' })
-    // 已登记的 P2（S1-12）：未注册视图同样落到案件级回退，而不是记为缺失。
     expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
+    expect(result.issues.some(issue =>
+      issue.severity === 'advisory' && issue.message.includes('本图部件 a') && issue.message.includes('借用'))).toBe(true)
+  })
+
+  it('gives a relation annotation only the target relation evidence, independent of component order', () => {
+    const spec = ['## 具体实施方式', '', '壳体1为金属。底座2为塑料。壳体1支撑底座2。'].join('\n')
+    for (const components of [
+      [component('a', '1'), component('b', '2')],
+      [component('b', '2'), component('a', '1')],
+    ]) {
+      const result = attachSpecificationEvidence(pdir({
+        components,
+        relations: [relation('rel:1', 'a', 'b', 'supports', 'directed')],
+        annotations: [annotation('ann:relation', {
+          kind: 'relation',
+          viewId: 'view:fig-1' as ViewId,
+          relationId: 'rel:1' as RelationId,
+        })],
+      }), { specification: spec, sourceRef: 'case:specification' })
+      expect(result.missing).toEqual([])
+      expect(result.issues).toEqual([])
+      const attached = result.pdir.figures[0]?.annotations[0]?.evidence ?? []
+      expect(attached.length).toBeGreaterThan(0)
+      expect(attached.every(item => item.quote === '壳体1支撑底座2。')).toBe(true)
+    }
+  })
+
+  it('borrows visibly when a relation annotation target is missing', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1'), component('b', '2')],
+      annotations: [annotation('ann:relation', {
+        kind: 'relation',
+        viewId: 'view:fig-1' as ViewId,
+        relationId: 'rel:missing' as RelationId,
+      })],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
+    expect(result.issues.some(issue =>
+      issue.severity === 'advisory' && issue.message.includes('标注 ann:relation') && issue.message.includes('借用本图部件 a'))).toBe(true)
+  })
+
+  it('borrows visibly for a figure annotation that uses component fallback', () => {
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1')],
+      annotations: [annotation('ann:figure', { kind: 'figure', figureId: 'fig-1' as FigureId })],
+    }), { specification: SPEC, sourceRef: 'case:specification' })
+    expect(result.pdir.figures[0]?.annotations[0]?.evidence.length).toBe(1)
+    expect(result.issues.some(issue =>
+      issue.severity === 'advisory' && issue.message.includes('标注 ann:figure') && issue.message.includes('借用本图部件 a'))).toBe(true)
+  })
+
+  it('attaches passive direction extraction to the reversed relation', () => {
+    const spec = ['## 具体实施方式', '', '底座2由电机3驱动。'].join('\n')
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('base', '2'), component('motor', '3')],
+      relations: [relation('rel:1', 'motor', 'base', 'drives', 'directed')],
+    }), { specification: spec, sourceRef: 'case:specification' })
+    expect(result.missing.some(item => item.kind === 'relation')).toBe(false)
+    expect(result.pdir.document.relations[0]?.evidence[0]?.quote).toBe('底座2由电机3驱动。')
+  })
+
+  it('does not attach a negated relation as positive evidence', () => {
+    const spec = ['## 具体实施方式', '', '壳体1不支撑底座2。'].join('\n')
+    const result = attachSpecificationEvidence(pdir({
+      components: [component('a', '1'), component('b', '2')],
+      relations: [relation('rel:1', 'a', 'b', 'supports', 'directed')],
+    }), { specification: spec, sourceRef: 'case:specification' })
+    expect(result.missing.some(item => item.kind === 'relation' && item.id === 'rel:1')).toBe(true)
+    expect(result.pdir.document.relations[0]?.evidence).toEqual([])
+  })
+
+  it('feeds relation annotation evidence into buildEvidenceCheck semantic assessment', async () => {
+    const spec = ['## 具体实施方式', '', '壳体1为金属。底座2为塑料。壳体1支撑底座2。'].join('\n')
+    const attached = attachSpecificationEvidence(pdir({
+      components: [component('a', '1'), component('b', '2')],
+      relations: [relation('rel:1', 'a', 'b', 'supports', 'directed')],
+      annotations: [annotation('ann:relation', {
+        kind: 'relation',
+        viewId: 'view:fig-1' as ViewId,
+        relationId: 'rel:1' as RelationId,
+      })],
+    }), { specification: spec, sourceRef: 'case:specification' })
+    const annotationEvidence = attached.pdir.figures[0]?.annotations[0]?.evidence[0]
+    expect(annotationEvidence?.quote).toBe('壳体1支撑底座2。')
+    const report = await buildEvidenceCheck({
+      pdir: attached.pdir,
+      read: () => spec,
+      assessSemantics: async () => ({ semanticSupport: 'approved' }),
+    })
+    const annotationObject = report.objects.find(entry => entry.object.kind === 'annotation')
+    expect(annotationObject?.assessments).toHaveLength(1)
+    expect(annotationObject?.assessments[0]?.evidenceDigest).toBe(
+      annotationEvidence === undefined ? undefined : evidenceDigest(annotationEvidence),
+    )
   })
 
   it('reports an annotation without any available evidence', () => {

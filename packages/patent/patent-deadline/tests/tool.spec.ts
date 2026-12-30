@@ -14,11 +14,11 @@ const FIXED_TODAY = { year: 2026, month: 9, day: 20 }
 
 async function host(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createPatentDeadlinesTool({
     calendar: loadWorkCalendar(),
     reminderLeadDays: 30,
@@ -327,11 +327,11 @@ describe('patent_deadlines tool', () => {
 
   it('reads today from the default zone when no clock is injected', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createPatentDeadlinesTool({
       calendar: loadWorkCalendar(),
       reminderLeadDays: 30,
@@ -372,11 +372,11 @@ describe('patent_deadlines tool', () => {
 
   it('propagates an unexpected calendar failure as a tool error', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     class BrokenCalendar extends WorkCalendar {
       override rollForward(): never {
         throw new Error('calendar exploded')

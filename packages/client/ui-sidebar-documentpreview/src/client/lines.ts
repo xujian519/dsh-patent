@@ -1,4 +1,4 @@
-/** Source-line helpers shared by the plain renderer and the document scroller. */
+/** Source-line helpers for paged text and document renderers with DOM rows. */
 import clsx from 'clsx'
 import type { DocumentTextPage } from './contract/document.ts'
 import type { TextPage } from './store.ts'

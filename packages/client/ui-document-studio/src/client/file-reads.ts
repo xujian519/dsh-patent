@@ -9,6 +9,7 @@
  * neither.
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
+import type { RemoteDecoded } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceByteReadOptions, WorkspaceFileBytes, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 
@@ -31,6 +32,9 @@ export type CompleteReadText =
   | { readonly truncated: false; readonly content: string }
   | { readonly truncated: true; readonly limitBytes: number }
 
+/** The browser-decoded workspace file bytes returned by the Client Remote. */
+export type DecodedWorkspaceFileBytes = RemoteDecoded<WorkspaceFileBytes>
+
 /** The slice of the Client Remote these reads call. */
 export interface WorkspaceFilesRemote {
   /**
@@ -49,7 +53,7 @@ export interface WorkspaceFilesRemote {
     location: WorkspaceLocation,
     options: WorkspaceByteReadOptions,
     signal?: AbortSignal,
-  ): Promise<RemoteResult<WorkspaceFileBytes>>
+  ): Promise<RemoteResult<DecodedWorkspaceFileBytes>>
 }
 
 /** The produced-file reads the studio view calls, with paths resolved against the Session workspace. */
@@ -140,9 +144,11 @@ export function createFileReads(
   sessionId: SessionId,
   resolve: (path: string) => string,
 ): FileReads {
-  const decode = (path: string, window: WorkspaceFileBytes): ReadFileText => {
+  const decode = async (path: string, window: DecodedWorkspaceFileBytes): Promise<ReadFileText> => {
     try {
-      return decodeByteWindow(window)
+      // The browser Remote delivers binary fields as Blobs; the decoder works on a synchronous byte view.
+      const bytes = new Uint8Array(await window.data.arrayBuffer())
+      return decodeByteWindow({ ...window, data: bytes })
     } catch {
       // A raw byte window's one decode failure is undecodable text; the view
       // localizes the code and keeps this note as its detail.
@@ -153,13 +159,13 @@ export function createFileReads(
     readFileText: async (path: string): Promise<ReadFileText> => {
       const result = await remote.readBytes(sessionId, { path: resolve(path) }, { range: {} })
       if (!result.ok) throw new WorkspaceReadError(result.error.message, result.error.code)
-      return decode(path, result.value)
+      return await decode(path, result.value)
     },
     readFileTextComplete: async (path: string): Promise<CompleteReadText> => {
       const result = await remote.readBytes(sessionId, { path: resolve(path) }, {})
       // A range-less read reports `eof: true` on every success, so the window is
       // the complete file whenever the Host admits it.
-      if (result.ok) return { truncated: false, content: decode(path, result.value).content }
+      if (result.ok) return { truncated: false, content: (await decode(path, result.value)).content }
       // Above the Host's full-file cap the complete read is refused, which is
       // the studio's too-large state rather than an error line.
       if (result.error.code === 'workspace-file/too-large') {

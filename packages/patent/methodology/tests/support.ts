@@ -38,12 +38,12 @@ export function execute(host: Context, name: string, args: unknown, callLabel: s
  */
 export async function setupPlugin(config: Record<string, unknown> = {}): Promise<Context> {
   const host = new Context()
-  await host.plugin(MemorySessionDataService)
-  await host.plugin(SessionProjectionRegistry)
-  await host.plugin(SystemPrompt)
-  await host.plugin(ToolRuntime)
-  await host.plugin(NativeToolRegistry)
+  await host.use(MemorySessionDataService)
+  await host.use(SessionProjectionRegistry)
+  await host.use(SystemPrompt)
+  await host.use(ToolRuntime)
+  await host.use(NativeToolRegistry)
 
-  await host.plugin(methodology, config)
+  await host.use(methodology, config)
   return host
 }

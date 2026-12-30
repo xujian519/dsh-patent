@@ -63,7 +63,7 @@ describe('document editing bridge', () => {
     expect(h.bytes).toHaveBeenCalledTimes(1)
     act(() => {
       owner.current!.adoptBytes({
-        data: bytes, version: 'v3', absolutePath: ABSOLUTE_PATH, offset: 0, eof: true, bytes: bytes.byteLength,
+        data: new Blob([Uint8Array.from(bytes)]), version: 'v3', absolutePath: ABSOLUTE_PATH, offset: 0, eof: true, bytes: bytes.byteLength,
       })
     })
     await settle()
@@ -97,7 +97,7 @@ describe('document editing bridge', () => {
   })
 
   it('exposes bytes content fields through the default fixture renderer', () => {
-    const content: DocumentContent = { kind: 'bytes', data: new Uint8Array(), version: 'v1', absolutePath: ABSOLUTE_PATH }
+    const content: DocumentContent = { kind: 'bytes', data: new Blob(), version: 'v1', absolutePath: ABSOLUTE_PATH }
     expect(content.kind === 'bytes' && content.version).toBe('v1')
   })
 })

@@ -72,7 +72,7 @@ async function rootsForTest() {
 async function service(deviceRoot: string, workspace: string) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await context.use(PatentCase, { deviceRoot, workspaces: [workspace] })
   return context
 }
 

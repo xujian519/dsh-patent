@@ -12,7 +12,7 @@
   min-width: 0;
   height: 32px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--dsw-corner-radius-scale, 1));
   background: var(--dsw-alias-bg-module-platform);
 }
 

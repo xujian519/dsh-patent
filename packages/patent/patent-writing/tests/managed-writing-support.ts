@@ -297,8 +297,8 @@ export async function setup(options: {
   const canonicalWorkspace = await realpath(workspace)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PatentCase, { deviceRoot, workspaces: [canonicalWorkspace] })
-  await ctx.plugin(PatentWritingService, { workspaceRoot: canonicalWorkspace, ...options })
+  await ctx.use(PatentCase, { deviceRoot, workspaces: [canonicalWorkspace] })
+  await ctx.use(PatentWritingService, { workspaceRoot: canonicalWorkspace, ...options })
   const seeder = await CaseSeeder.create(ctx, canonicalWorkspace)
   return { ctx, workspace: canonicalWorkspace, seeder }
 }

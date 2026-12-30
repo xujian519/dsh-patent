@@ -74,16 +74,16 @@ afterEach(async () => {
 
 async function mountTools(config: Record<string, unknown>, workspaceRoot?: string): Promise<Context> {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   if (workspaceRoot !== undefined) {
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot })
   }
-  await ctx.plugin(tool, { workflowStageBudget: 32, ...config })
+  await ctx.use(tool, { workflowStageBudget: 32, ...config })
   return ctx
 }
 

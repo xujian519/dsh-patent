@@ -50,11 +50,11 @@ async function ctxWith(rawOptions: Parameters<typeof createRecordFigureReviewToo
     ? base
     : { ...base, approvalKey: TEST_KEY }
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createRecordFigureReviewTool(options))
   return ctx
 }
@@ -278,11 +278,11 @@ describe('record_figure_review', () => {
   it('refuses to issue an unsigned receipt without a deployment signing key', async () => {
     const caseDir = mkdtempSync(join(tmpdir(), 'dsh-review-tool-'))
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(createRecordFigureReviewTool({
       cwd: caseDir,
       allowCasePath: true,

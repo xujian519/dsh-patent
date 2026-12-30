@@ -6,6 +6,6 @@ import * as hostEntry from '../src/index.ts'
 it('does not provide a Host documentStaticHtml service', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(hostEntry)
+  await ctx.use(hostEntry)
   expect(ctx.get('documentStaticHtml')).toBeUndefined()
 })

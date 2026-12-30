@@ -49,11 +49,11 @@ function storeOf(templateDirs: readonly string[] = [templatesDirectory()]) {
 /** A host registering both tools. */
 async function host(templateDirs?: readonly string[]): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const store = storeOf(templateDirs)
   ctx.tools.register(createListDocTemplatesTool(store))
   ctx.tools.register(createRenderDocTemplateTool(ctx, store))

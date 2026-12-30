@@ -468,7 +468,7 @@ export async function assemble(ctx: Context, value: unknown, options: AssembleOp
   // ffmpeg creates the file but not its parent directories. An empty partial
   // publishes the directory under the same policy without touching the output.
   if (await ctx.fs.stat(partial, options.signal) === undefined) {
-    await ctx.fs.writeBytes(partial, new Uint8Array(0), undefined, options.signal)
+    await ctx.fs.writeBytes(partial, new Uint8Array(0), { createMode: 0o600 }, options.signal)
   }
   const args = buildFfmpegArgs({ ...resolved, output: ctx.fs.processPath(partial) }, options)
   let result: ProcessResult
@@ -496,7 +496,7 @@ export async function assemble(ctx: Context, value: unknown, options: AssembleOp
   }
   const bytes = await ctx.fs.readBytes(partial, options.signal, info.size ?? 0)
   const target = await ctx.fs.resolve(edl.output, { cwd: options.cwd })
-  await ctx.fs.writeBytes(target, bytes, undefined, options.signal)
+  await ctx.fs.writeBytes(target, bytes, { createMode: 0o600 }, options.signal)
   await discardPartial(ctx, partial, options.signal)
   return {
     output: edl.output,

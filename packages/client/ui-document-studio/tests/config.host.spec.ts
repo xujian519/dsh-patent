@@ -19,7 +19,7 @@ it('embeds the cap in browser pages and withdraws it on disposal', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   const config = Config({ htmlPreviewMaxBytes: 1024 })
-  const fiber = ctx.plugin(host, config)
+  const fiber = ctx.use(host, config)
   await fiber.await()
   const rows: IndexInjection[] = []
   ctx.emit('webserver/index-inject', rows, PAGE_PEER)

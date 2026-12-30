@@ -45,11 +45,11 @@ let calls = 0
 /** Run one tool call against a registry holding only this tool. */
 async function run(caseDir: string, args: Record<string, unknown>, resolveCwd?: () => Promise<string>) {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createMatterLogAppendTool(resolveCwd === undefined ? {} : { resolveCwd }))
   return executeToolFixture(ctx, {
     signal,

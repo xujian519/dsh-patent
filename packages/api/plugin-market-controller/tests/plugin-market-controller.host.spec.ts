@@ -83,7 +83,7 @@ class FakeMarket extends PluginMarket {
 async function boot(fake: FakeMarket) {
   const ctx = new Context()
   ctx.provide('pluginCatalog', fake)
-  await ctx.plugin(PluginMarketController)
+  await ctx.use(PluginMarketController)
   return { ctx, market: fake }
 }
 
@@ -170,7 +170,7 @@ describe('the plugin-market Remote namespace a discovery page calls', () => {
 
   it('reports the actionable configuration error while no provider is mounted', async () => {
     const ctx = new Context()
-    await ctx.plugin(PluginMarketController)
+    await ctx.use(PluginMarketController)
     const failure = await ctx.pluginMarketController.listSources().catch((error: unknown) => error)
     const remote = remoteErrorOf(failure)
     expect(remote?.code).toBe('gateway/internal')

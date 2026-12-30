@@ -118,7 +118,7 @@ describe('minimax configuration', () => {
 
   it('registers the cloud model when enabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, {
+    await ctx.use(VideoMode, {
       fakeProvider: false,
       videoModel: MINIMAX_VIDEO_MODEL,
       minimax: { enabled: true, apiKey: 'sk-test' },

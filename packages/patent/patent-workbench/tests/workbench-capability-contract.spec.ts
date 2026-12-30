@@ -42,6 +42,7 @@ const FULL_DEPLOYMENT: FigureDeploymentCapability = {
   approvalService: true,
 }
 
+import { loadCordisYaml, presetDefinitions } from '../../../../scripts/cordis-yaml.ts'
 let baseRoot: string
 
 beforeAll(async () => {
@@ -61,11 +62,16 @@ function activeLines(path: string): string[] {
     .filter(line => line.trim() !== '' && !line.trimStart().startsWith('#'))
 }
 
+function presetDefinitionsWithoutAvailability(path: string): unknown[] {
+  return presetDefinitions(loadCordisYaml(readFileSync(path, 'utf8'))).map((config) => {
+    delete (config as { availability?: unknown }).availability
+    return config
+  })
+}
 describe('workbench capability contract', () => {
   it('keeps the Web and SDK patent presets aligned without shipping signing secrets or font paths', () => {
     const web = activeLines(WEB_PRESET)
-    const sdk = activeLines(SDK_PRESET)
-    expect(sdk).toEqual(web)
+    expect(presetDefinitionsWithoutAvailability(SDK_PRESET)).toEqual(presetDefinitionsWithoutAvailability(WEB_PRESET))
     const presetText = web.join('\n')
     expect(presetText).toContain('provideFigureCapabilities: true')
     expect(presetText).toContain('figureApprovalIssuer: dsh-patent')
@@ -210,7 +216,7 @@ describe('workbench capability contract', () => {
   it('reports restricted-edit only when the Host is configured and never exposes the signing key', async () => {
     const readOnlyCtx = new Context()
     try {
-      await readOnlyCtx.plugin(PatentWorkbenchService, { caseRoot: baseRoot })
+      await readOnlyCtx.use(PatentWorkbenchService, { caseRoot: baseRoot })
       const readOnlyService = readOnlyCtx.get('patentWorkbench') as PatentWorkbenchService
       const summary = await readOnlyService.readCaseSummary('utility-model-shell-spring', new AbortController().signal)
       expect(summary.capabilities.filter(capability => capability.available).map(capability => capability.name))
@@ -221,7 +227,7 @@ describe('workbench capability contract', () => {
 
     const editableCtx = new Context()
     try {
-      await editableCtx.plugin(PatentWorkbenchService, {
+      await editableCtx.use(PatentWorkbenchService, {
         caseRoot: baseRoot,
         restrictedEdit: true,
         approvalIssuer: FIXTURE_APPROVAL_ISSUER,

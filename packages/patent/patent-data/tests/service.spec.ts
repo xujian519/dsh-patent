@@ -67,8 +67,8 @@ function makeSearchResult(): PatentSearchResult {
 describe('PatentData service', () => {
   it('serves a search provider that caches repeated queries', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData)
     try {
       expect(ctx.patentData).toBeInstanceOf(PatentData)
 
@@ -96,8 +96,8 @@ describe('PatentData service', () => {
 
   it('builds an ego-browser session over the injected subprocess service', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData)
     try {
       const session = ctx.patentData.createEgoSession({ platform: 'darwin' })
       expect(session).toBeInstanceOf(EgoBrowserSession)
@@ -109,8 +109,8 @@ describe('PatentData service', () => {
 
   it('removes ctx.patentData when its fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    const fiber = ctx.plugin(PatentData)
+    await ctx.use(LocalSubprocessRuntime)
+    const fiber = ctx.use(PatentData)
     await fiber
     expect(ctx.patentData).toBeInstanceOf(PatentData)
     await fiber.dispose()
@@ -146,7 +146,7 @@ describe('PatentData service', () => {
 
   it('fails loud on an inverted timeout configuration instead of clamping every run', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     try {
       expect(() => new PatentData(ctx, { ...PatentData.Config({}), defaultTimeoutMs: 90_000, maxTimeoutMs: 1_000 }))
         .toThrow(/defaultTimeoutMs .* must not exceed maxTimeoutMs/)
@@ -169,8 +169,8 @@ describe('PatentData service', () => {
 
   it('builds a CNIPR channel where the deployment enabled it', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, { cniprEnabled: true })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, { cniprEnabled: true })
     try {
       const channel = ctx.patentData.createCniprChannel({ cwd: '/tmp', timeoutMs: 60_000 })
       expect(channel).toBeInstanceOf(CniprChannel)
@@ -183,8 +183,8 @@ describe('PatentData service', () => {
     const saved = process.env.DSH_PATSNAP_TEST_KEY
     process.env.DSH_PATSNAP_TEST_KEY = 'sk-test'
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, { patsnapEnabled: true, patsnapApiKeyEnv: 'DSH_PATSNAP_TEST_KEY' })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, { patsnapEnabled: true, patsnapApiKeyEnv: 'DSH_PATSNAP_TEST_KEY' })
     try {
       expect(ctx.patentData.createPatsnapChannel()).toBeInstanceOf(PatsnapChannel)
     } finally {
@@ -196,8 +196,8 @@ describe('PatentData service', () => {
 
   it('fails loud when PatSnap is enabled without its key', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, { patsnapEnabled: true, patsnapApiKeyEnv: 'DSH_PATSNAP_MISSING_KEY' })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, { patsnapEnabled: true, patsnapApiKeyEnv: 'DSH_PATSNAP_MISSING_KEY' })
     try {
       expect(() => ctx.patentData.createPatsnapChannel()).toThrow(/环境变量 DSH_PATSNAP_MISSING_KEY 未设置/)
     } finally {
@@ -207,8 +207,8 @@ describe('PatentData service', () => {
 
   it('returns no PatSnap channel while the deployment leaves it disabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData)
     try {
       expect(ctx.patentData.createPatsnapChannel()).toBeUndefined()
     } finally {
@@ -226,8 +226,8 @@ describe('PatentData service', () => {
 
     const specs: EgoSpawnSpec[] = []
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, {
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, {
       cniprEnabled: true,
       cniprLoginPollMs: 250,
       cniprLoginAttempts: 3,
@@ -267,8 +267,8 @@ describe('PatentData service', () => {
 
   it('returns no CNIPR channel while the deployment leaves it disabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData)
     try {
       // undefined 是「本部署没有打开这条通道」：消费方据此按号回退，而不是拿到一个必然失败的对象。
       expect(ctx.patentData.createCniprChannel()).toBeUndefined()
@@ -280,8 +280,8 @@ describe('PatentData service', () => {
   it('builds sessions over the configured command, deadlines, and output cap', async () => {
     const specs: EgoSpawnSpec[] = []
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, {
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, {
       commandName: 'ego-lite',
       probeTimeoutMs: 1_234,
       defaultTimeoutMs: 4_321,
@@ -306,8 +306,8 @@ describe('PatentData service', () => {
   it('lets a per-call option override the configured default', async () => {
     const specs: EgoSpawnSpec[] = []
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, { commandName: 'ego-lite' })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, { commandName: 'ego-lite' })
     try {
       const session = ctx.patentData.createEgoSession({ runner: recordingRunner(specs), commandName: 'ego-per-call', homeDir: '/tmp' })
       expect(await session.runConnectionProbe()).toBe(true)
@@ -320,7 +320,7 @@ describe('PatentData service', () => {
   it('falls back to the seam defaults when the service is constructed without a Config', async () => {
     const specs: EgoSpawnSpec[] = []
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     try {
       const session = new PatentData(ctx).createEgoSession({ runner: recordingRunner(specs), homeDir: '/tmp' })
       expect(await session.runConnectionProbe()).toBe(true)

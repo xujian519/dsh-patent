@@ -183,12 +183,12 @@ describe('patent-data activation order', () => {
   it('resolves the service in a consumer that reads it after activation', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(FakeTools)
-      ctx.plugin(FakeSubprocess)
-      ctx.plugin(PatentData)
+      await ctx.use(FakeTools)
+      ctx.use(FakeSubprocess)
+      ctx.use(PatentData)
 
       const seen: Array<PatentData | undefined> = []
-      ctx.plugin({
+      ctx.use({
         name: 'channel-probe',
         inject: ['tools'],
         apply(scope) {

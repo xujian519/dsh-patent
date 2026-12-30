@@ -68,7 +68,7 @@ async function setup() {
   roots.push(workspace, deviceRoot)
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await context.use(PatentCase, { deviceRoot, workspaces: [workspace] })
   const patentCase = context.patentCase
   const host = createCaseHostWriter(patentCase)
   const create = await patentCase.beginOperation(operation('case.create'))

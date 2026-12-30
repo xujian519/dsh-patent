@@ -188,10 +188,6 @@ Outside CI (`CI` other than `true`), default worker counts follow the [local wor
 
 The keyless [CI workflow](../.github/workflows-disabled/ci.yml) groups independent gates into broad lanes and runs a smaller compatibility signal across supported Node versions. Artifact consumers wait for one build within their lane. Coverage partitions reuse file timings scoped to their platform and runner pool to balance work within the configured worker limit. On pull requests, [CI Windows](../.github/workflows-disabled/ci-windows.yml) and [CI Python](../.github/workflows-disabled/ci-python.yml) run as separate workflows so you can re-run each independently. Required benchmarks run separately on standard GitHub-hosted Linux; the [benchmark runner reference](../benchmarks/AGENTS.md) owns routing and the job timeout. The separate real-API workflow runs `pnpm run test:e2e` with its configured worker bound. See [scripts/run-gates.ts](../scripts/run-gates.ts) and the workflow files for the current gate and job inventory.
 
-On each master push, [CI master](../.github/workflows-disabled/ci-master.yml) runs Wine and calls the same Linux, Windows, and Python workflows as pull requests. [Python runtime CI](../.github/workflows-disabled/build-exe-for-python-sdk.yml) checks only Linux x64 and Windows x64 on pull requests, using `build:artifacts`. Master pushes use the same build for those two targets and full builds for the other three: Linux ARM64 and both macOS architectures.
-
-If attempt 1 or 2 of a master push fails or times out, [CI master retry](../.github/workflows-disabled/ci-master-retry.yml) asks GitHub to rerun failed or timed-out jobs and their dependents in the same run. Manual reruns count toward this limit. To check whether a job recovered, compare the same job and shard across attempts of that run.
-
 Each master push runs independently, so checks for different pushes can run in parallel as capacity permits. Later pushes and manual runs neither replace queued checks nor cancel running ones. This applies to CI master and its nested workflows, [E2E](../.github/workflows-disabled/e2e.yml), the [dsh](../.github/workflows-disabled/release.yml) and [vendor](../.github/workflows-disabled/release-vendor.yml) release rehearsals, [Sandbox](../.github/workflows-disabled/sandbox.yml), and [Node Addon System](../.github/workflows-disabled/node-addon-system.yml) when its path filters match. Updating a pull request cancels its superseded runs.
 
 For pull requests, require `windows checks passed` in branch protection. Both `windows-coverage` shards must succeed, and `windows-coverage-report` must confirm that every file meets its threshold. Neither the shards nor the report need separate branch protection rules. Failures in Windows observational steps do not block the pull request.
@@ -216,7 +212,7 @@ The one-shot Headless coding agent needs `DEEPSEEK_API_KEY` in the environment o
 pnpm dsh --profile headless "summarize this workspace"
 ```
 
-The PTC mode demo runs the same headless profile with code presentation enabled:
+The PTC demo uses the default Headless `run_code` interface. For direct tool calls, pass [the native overlay](user/develop/basic/tool.md#headless) to `dsh headless`.
 
 ```sh
 pnpm run demo:ptc -- "summarize this workspace"

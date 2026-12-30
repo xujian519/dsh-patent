@@ -233,7 +233,7 @@ describe.skipIf(process.env.DSH_SNAPSHOT === 'record')('web e2e: patent writing 
     ].join('\n'), 'utf8')
     scaffold = await launchWebScaffold({ extraOverlayPath: overlayPath })
     if (scaffold.ctx.get('patentWriting') === undefined) {
-      await scaffold.ctx.plugin(PatentWritingService, { workspaceRoot: workspace }).await()
+      await scaffold.ctx.use(PatentWritingService, { workspaceRoot: workspace }).await()
     }
     managed = await prepareManagedWritingCase(scaffold.ctx, workspace)
     await seedSession(scaffold, FIXTURE.log, SEED_ID)

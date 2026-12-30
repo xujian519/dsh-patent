@@ -849,12 +849,12 @@ describe('workflow operation journal', () => {
     roots.push(root)
     const ctx = new Context()
     try {
-      await ctx.plugin(Storage)
-      await ctx.plugin(
+      await ctx.use(Storage)
+      await ctx.use(
         { name: StorageJson.name, inject: StorageJson.inject, apply: StorageJson.apply, Config: StorageJson.Config },
         { root },
       )
-      await ctx.plugin(
+      await ctx.use(
         {
           name: StorageDomain.name,
           inject: StorageDomain.inject,
@@ -892,12 +892,12 @@ describe('workflow operation journal', () => {
     roots.push(root)
     const ctx = new Context()
     try {
-      await ctx.plugin(Storage)
-      await ctx.plugin(
+      await ctx.use(Storage)
+      await ctx.use(
         { name: StorageJson.name, inject: StorageJson.inject, apply: StorageJson.apply, Config: StorageJson.Config },
         { root },
       )
-      await ctx.plugin(
+      await ctx.use(
         {
           name: StorageDomain.name,
           inject: StorageDomain.inject,
@@ -906,7 +906,7 @@ describe('workflow operation journal', () => {
         },
         { backend: 'json' },
       )
-      const fiber = await ctx.plugin(PatentWorkflow)
+      const fiber = await ctx.use(PatentWorkflow)
       const result = await ctx.patentWorkflow.runWorkflow(
         { ...manifest, id: 'auto_wired_v1' },
         {},

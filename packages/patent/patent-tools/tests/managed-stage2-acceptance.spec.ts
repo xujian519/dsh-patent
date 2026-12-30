@@ -261,25 +261,25 @@ async function fixture() {
   roots.push(workspace, deviceRoot)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['mock'], new Stage2ModelAdapter())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(LocalFileSystem, { cwd: workspace })
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: workspace })
-  await ctx.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
-  await ctx.plugin(PatentCasePolicy, { workspaces: [workspace] })
-  await ctx.plugin(PatentRule, {
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(LocalFileSystem, { cwd: workspace })
+  await ctx.use(WorkingDirectory, { defaultDirectory: workspace })
+  await ctx.use(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await ctx.use(PatentCasePolicy, { workspaces: [workspace] })
+  await ctx.use(PatentRule, {
     rulesDir: '',
     deliveryGate: [{ tool: 'build_patent_filing', requires: ['rule_check', 'law_verify'] }],
   })
-  await ctx.plugin(PatentLaw, PatentLaw.Config({
+  await ctx.use(PatentLaw, PatentLaw.Config({
     cnlawEnabled: false,
     cnlawSearchUrl: 'http://127.0.0.1:8100',
     cnlawGraphUrl: 'http://127.0.0.1:8001',
@@ -291,8 +291,8 @@ async function fixture() {
     propositionSupport: 0.35,
   }))
   new FilingEngineStub(ctx)
-  await ctx.plugin(PatentDocument, {})
-  await ctx.plugin(PatentFiling, {
+  await ctx.use(PatentDocument, {})
+  await ctx.use(PatentFiling, {
     workbenchCaseRoot: workspace,
     timeoutMs: 10_000,
   })

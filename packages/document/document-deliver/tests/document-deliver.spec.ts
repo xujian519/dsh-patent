@@ -93,25 +93,25 @@ afterEach(async () => {
  */
 async function mountedAt(cwd: string, config: Partial<plugin.Config> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd })
-  await ctx.plugin(plugin, config)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd })
+  await ctx.use(plugin, config)
   return ctx
 }
 
 async function mounted(config: Partial<plugin.Config> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem)
-  await ctx.plugin(plugin, config)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem)
+  await ctx.use(plugin, config)
   return ctx
 }
 
@@ -395,12 +395,12 @@ describe('document_deliver tool', () => {
 describe('document_deliver plugin configuration', () => {
   it('layers a configured style directory and selects the configured default style', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem)
     temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
     const styles = join(temp, 'styles')
     await mkdir(styles)
@@ -408,7 +408,7 @@ describe('document_deliver plugin configuration', () => {
       'name: house', 'domain: house', 'version: "1.0"', 'sections:', '  anti_patterns:',
       '    - word: 严禁词', '      replace: 替代词', '      severity: block', '',
     ].join('\n'))
-    await ctx.plugin(plugin, { styleDirs: [styles], defaultStyle: 'house' })
+    await ctx.use(plugin, { styleDirs: [styles], defaultStyle: 'house' })
 
     const path = join(temp, 'report.md')
     await writeFile(path, '# 报告\n\n正文。\n\n这里是严禁词。\n')
@@ -419,39 +419,39 @@ describe('document_deliver plugin configuration', () => {
 
   it('resolves a configured style directory, so a load failure names one absolute path', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem)
     // doc-template resolves configured style directories; this plugin must load
     // the same directory, so a relative override and its failure name it the
     // same way in both.
-    await expect(ctx.plugin(plugin, { styleDirs: ['no-such-relative-styles'] }))
+    await expect(ctx.use(plugin, { styleDirs: ['no-such-relative-styles'] }))
       .rejects.toThrow(resolve('no-such-relative-styles'))
   })
 
   it('fails the deployment when the configured default style is not loaded', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem)
-    await expect(ctx.plugin(plugin, { defaultStyle: 'no-such-style' }))
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem)
+    await expect(ctx.use(plugin, { defaultStyle: 'no-such-style' }))
       .rejects.toThrow(/默认样式 "no-such-style" 未加载/)
   })
 
   it('falls back to the packaged style root and the shipped default style when applied without configuration', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem)
     plugin.apply(ctx, plugin.Config({}))
     temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
     const path = join(temp, 'report.md')
@@ -659,13 +659,13 @@ describe('document_deliver deterministic checks', () => {
 
   it('refuses a DOCX that expands past the configured budget', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem)
-    await ctx.plugin(plugin, { maxUncompressedBytes: 4096 })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem)
+    await ctx.use(plugin, { maxUncompressedBytes: 4096 })
     temp = await mkdtemp(join(tmpdir(), 'dsh-deliver-'))
     const path = join(temp, 'repetitive.docx')
     await writeFile(path, renderDocx(`# 报告\n\n${'正文。'.repeat(4096)}\n`))
@@ -688,13 +688,13 @@ describe('document_deliver deterministic checks', () => {
   it('rejects a DOCX read budget outside its accepted bounds at load', async () => {
     for (const config of [{ maxArchiveEntries: 0 }, { maxArchiveEntries: 0x1_0000 }, { maxUncompressedBytes: 0 }]) {
       const ctx = new Context()
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
-      await ctx.plugin(LocalFileSystem)
-      await expect(ctx.plugin(plugin, config)).rejects.toThrow()
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
+      await ctx.use(LocalFileSystem)
+      await expect(ctx.use(plugin, config)).rejects.toThrow()
     }
   })
 

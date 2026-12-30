@@ -84,7 +84,7 @@ function record<B extends Record<string, unknown>>(kind: string, body: B, produc
 async function service(deviceRoot: string, workspace: string, exportRoots?: string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, {
+  await context.use(PatentCase, {
     deviceRoot,
     workspaces: [workspace],
     ...(exportRoots === undefined ? {} : { exportRoots }),

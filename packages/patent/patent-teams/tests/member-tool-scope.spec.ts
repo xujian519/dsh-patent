@@ -21,11 +21,11 @@ import type { TeamMember, TeamState } from '../src/types.ts'
 /** Mount the real registry so `restrict()` validates against real layers. */
 async function mount(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -40,7 +40,7 @@ async function mount(): Promise<Context> {
 async function mintScope(ctx: Context, id: string, parent?: object): Promise<{ ctx: Context; key: object }> {
   const key = { id: SessionId(id) } as Agent
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => {
+  await ctx.use(Object.assign((inner: Context) => {
     scope = createScope(inner, key, parent === undefined ? undefined : { parent })
   }, { inject: ['tools', 'systemPrompt'] }))
   return { ctx: scope.ctx, key }

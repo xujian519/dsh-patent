@@ -193,10 +193,6 @@ pi-ai 检查会在内存中重新生成预期元数据。数据过期时，检�
 
 keyless [CI 工作流](../.github/workflows-disabled/ci.yml) 将独立门禁分组到若干宽粒度 lane，并在受支持的 Node 版本上运行一组较小的兼容性检查。产物消费方在各自 lane 内等待一次 build。覆盖率分区复用按平台和运行器池隔离的文件耗时，在配置的 worker 上限内均衡工作量。在拉取请求上，[CI Windows](../.github/workflows-disabled/ci-windows.yml) 和 [CI Python](../.github/workflows-disabled/ci-python.yml) 是独立的工作流，你可以分别重新运行。必需 benchmark 在标准 GitHub 托管 Linux 上独立运行；[benchmark 运行器说明](../benchmarks/AGENTS.md)拥有路由及 job 超时。单独的真实 API 工作流按其配置的 worker 上限运行 `pnpm run test:e2e`。当前门禁和 job 清单以 [scripts/run-gates.ts](../scripts/run-gates.ts) 和工作流文件为准。
 
-每次推送到 master 时，[CI master](../.github/workflows-disabled/ci-master.yml) 都会运行 Wine，并调用与拉取请求相同的 Linux、Windows 和 Python 工作流。[Python 运行时 CI](../.github/workflows-disabled/build-exe-for-python-sdk.yml) 在拉取请求上只检查 Linux x64 和 Windows x64，使用 `build:artifacts` 构建。推送到 master 时，这两个目标采用相同的构建方式，其余三个目标（Linux ARM64 和两种 macOS 架构）执行完整构建。
-
-如果推送到 master 后的第 1 或第 2 次尝试失败或超时，[CI master retry](../.github/workflows-disabled/ci-master-retry.yml) 会请求 GitHub 在同一次运行中重跑失败或超时的任务及依赖它们的任务。手动重跑也计入尝试次数。判断某个任务是否恢复时，比较这次运行中同一任务、同一分片在各次尝试中的结果。
-
 每次 master 推送的检查相互独立，运行器容量允许时可以并行执行。后续推送和手动运行既不会替换排队中的检查，也不会取消正在执行的检查。这一规则适用于 CI master 及其嵌套工作流、[E2E](../.github/workflows-disabled/e2e.yml)、[dsh](../.github/workflows-disabled/release.yml) 和 [vendor](../.github/workflows-disabled/release-vendor.yml) 发布演练、[Sandbox](../.github/workflows-disabled/sandbox.yml)，以及路径匹配时触发的 [Node Addon System](../.github/workflows-disabled/node-addon-system.yml)。更新拉取请求时，工作流会取消该拉取请求的旧运行。
 
 在分支保护中，将 `windows checks passed` 设为拉取请求的必需检查。两个 `windows-coverage` 分片都必须成功，且 `windows-coverage-report` 必须确认每个文件的覆盖率都已达标。分片和报表均无需单独设置分支保护规则。Windows 观察性步骤失败不会阻止合并。
@@ -221,7 +217,7 @@ pnpm run build
 pnpm dsh --profile headless "summarize this workspace"
 ```
 
-PTC mode 演示启用代码式工具展示，并运行同一个 headless profile：
+PTC 演示使用 Headless 默认的 `run_code` 接口。需要直接调用工具时，请给 `dsh headless` 传入[原生工具补丁](user/develop/basic/tool.zh.md#headless)。
 
 ```sh
 pnpm run demo:ptc -- "summarize this workspace"

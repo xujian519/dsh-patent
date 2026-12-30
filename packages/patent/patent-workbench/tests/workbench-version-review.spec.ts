@@ -379,7 +379,7 @@ describe('workbench D4 coverage matrix and E2 version review', () => {
 
     const ctx = new Context()
     try {
-      await ctx.plugin(PatentWorkbenchService, {
+      await ctx.use(PatentWorkbenchService, {
         caseRoot: root,
         coverageMatrix: true,
         mechanicalStructure: true,

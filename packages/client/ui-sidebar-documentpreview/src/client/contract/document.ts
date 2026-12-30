@@ -12,13 +12,13 @@ export interface DocumentTextPage {
 
 /**
  * Ordinary file contents, or a request for the selected renderer to load its content.
- * Byte arrays are transient UI input, never persisted layout or Session data.
+ * Blobs are transient UI input, never persisted layout or Session data.
  */
 export type DocumentContent =
   | { readonly kind: 'text'; readonly text: string; readonly pages: readonly DocumentTextPage[]; readonly eof: boolean }
   | {
     readonly kind: 'bytes'
-    readonly data: Uint8Array<ArrayBuffer>
+    readonly data: Blob
     /** Opaque file version captured with these exact bytes; never replaced with live metadata. */
     readonly version: string
     /** Absolute file path captured with the same read as these bytes. */

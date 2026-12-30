@@ -79,9 +79,11 @@ describe('rich controller opening and serialization', () => {
       expect(outcome).toEqual({ kind: 'saved', version: 'v2' })
       expect(h.write).toHaveBeenCalledWith(FILE, edited.bytes, 'v1', expect.any(AbortSignal))
       expect(h.instance.getSnapshot().byTab[TAB_A]).toMatchObject({ baseVersion: 'v2', dirty: false, saving: false })
-      expect(h.bridge.adoptBytes).toHaveBeenCalledWith({
-        data: edited.bytes, version: 'v2', absolutePath: '/w/notes.md', offset: 0, eof: true, bytes: edited.bytes.byteLength,
+      const adopted = vi.mocked(h.bridge.adoptBytes).mock.lastCall?.[0]
+      expect(adopted).toMatchObject({
+        version: 'v2', absolutePath: '/w/notes.md', offset: 0, eof: true, bytes: edited.bytes.byteLength,
       })
+      expect(adopted?.data).toBeInstanceOf(Blob)
       expect(h.bridge.setRefreshHeld).toHaveBeenLastCalledWith(false)
     } finally {
       vi.useRealTimers()

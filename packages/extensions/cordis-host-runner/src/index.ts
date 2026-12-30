@@ -1277,7 +1277,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
   }
 
   private requireGroup(): Fiber {
-    this.group ??= this.rootCtx.plugin({ name: 'cordis-dynamic', apply: () => {} })
+    this.group ??= this.rootCtx.use({ name: 'cordis-dynamic', apply: () => {} })
     return this.group
   }
 }

@@ -832,7 +832,7 @@ describe('workbench reader optional-source edge cases', () => {
     const snapshot = await new WorkbenchCaseReader(root).readFigureSnapshot(CASE, FIGURE)
     const ctx = new Context()
     try {
-      await ctx.plugin(PatentWorkbenchService, { caseRoot: root })
+      await ctx.use(PatentWorkbenchService, { caseRoot: root })
       const service = ctx.get('patentWorkbench') as PatentWorkbenchService
       const signal = new AbortController().signal
       const versions = await service.listFigureVersions(CASE, FIGURE, signal)
@@ -856,7 +856,7 @@ describe('workbench reader optional-source edge cases', () => {
     ]) {
       const failing = new Context()
       try {
-        await expect(failing.plugin(PatentWorkbenchService, config)).rejects.toThrow(/approvalIssuer|approvalKey/u)
+        await expect(failing.use(PatentWorkbenchService, config)).rejects.toThrow(/approvalIssuer|approvalKey/u)
       } finally {
         await failing.fiber.dispose()
       }

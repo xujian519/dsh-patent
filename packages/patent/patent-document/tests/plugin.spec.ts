@@ -36,13 +36,13 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
 
   it('registers render_patent_document through the plugin and unregisters it on dispose (HMR-safety)', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('subprocess', fakeSubprocess(() => successHandle()).runtime)
-    const fiber = await ctx.plugin(Pkg, {})
+    const fiber = await ctx.use(Pkg, {})
     expect(ctx.tools.getAll().some(s => s.name === 'render_patent_document')).toBe(true)
     await fiber.dispose()
     expect(ctx.tools.getAll().some(s => s.name === 'render_patent_document')).toBe(false)
@@ -50,11 +50,11 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
 
   it('applies an explicit chromePath while outputRoot stays unset', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('subprocess', fakeSubprocess(() => successHandle()).runtime)
     Pkg.apply(ctx, Pkg.Config({ chromePath: '/usr/bin/chrome', outputRoot: 'out/docs', workbenchCaseRoot: '/cases' }))
     expect(ctx.tools.getAll().some(s => s.name === 'render_patent_document')).toBe(true)
@@ -78,11 +78,11 @@ describe('@deepseek-ai/dsh-patent-document plugin surface', () => {
   /** Install the render plugin over a composition with no working-directory service. */
   async function renderWithoutWorkingDirectory() {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('subprocess', fakeSubprocess(() => successHandle()).runtime)
     Pkg.apply(ctx, Pkg.Config({}))
     return ctx

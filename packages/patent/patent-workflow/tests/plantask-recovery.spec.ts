@@ -41,19 +41,19 @@ async function makeRoot(): Promise<string> {
 async function boot(root: string, config: Config = {}, backend: 'json' | 'sqlite' = 'json'): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   if (backend === 'json') {
-    await ctx.plugin(
+    await ctx.use(
       { name: StorageJson.name, inject: StorageJson.inject, apply: StorageJson.apply, Config: StorageJson.Config },
       { root: join(root, 'storage') },
     )
   } else {
-    await ctx.plugin(
+    await ctx.use(
       { name: StorageSqlite.name, inject: StorageSqlite.inject, apply: StorageSqlite.apply, Config: StorageSqlite.Config },
       { path: join(root, 'recovery.sqlite'), journalMode: 'wal' },
     )
   }
-  await ctx.plugin(
+  await ctx.use(
     {
       name: StorageDomain.name,
       inject: StorageDomain.inject,
@@ -65,19 +65,19 @@ async function boot(root: string, config: Config = {}, backend: 'json' | 'sqlite
   const workflowConfig: Config = { recoveryDir: join(root, 'locks') }
   if (config.maxRounds !== undefined) workflowConfig.maxRounds = config.maxRounds
   if (config.planCompilation !== undefined) workflowConfig.planCompilation = config.planCompilation
-  await ctx.plugin(PatentWorkflow, workflowConfig)
+  await ctx.use(PatentWorkflow, workflowConfig)
   return ctx
 }
 
 async function bootPersistent(root: string, config: Config = {}): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Storage)
-  await ctx.plugin(
+  await ctx.use(Storage)
+  await ctx.use(
     { name: StorageJson.name, inject: StorageJson.inject, apply: StorageJson.apply, Config: StorageJson.Config },
     { root: join(root, 'storage') },
   )
-  await ctx.plugin(
+  await ctx.use(
     {
       name: StorageDomain.name,
       inject: StorageDomain.inject,
@@ -86,13 +86,13 @@ async function bootPersistent(root: string, config: Config = {}): Promise<Contex
     },
     { backend: 'json' },
   )
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.use(PersistedSessionDataService)
   const workflowConfig: Config = { recoveryDir: join(root, 'locks') }
   if (config.maxRounds !== undefined) workflowConfig.maxRounds = config.maxRounds
   if (config.planCompilation !== undefined) workflowConfig.planCompilation = config.planCompilation
-  await ctx.plugin(PatentWorkflow, workflowConfig)
+  await ctx.use(PatentWorkflow, workflowConfig)
   return ctx
 }
 
@@ -741,7 +741,7 @@ describe('persisted plantask recovery', () => {
     const root = await makeRoot()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(PatentWorkflow, { recoveryDir: join(root, 'locks') })
+    await ctx.use(PatentWorkflow, { recoveryDir: join(root, 'locks') })
     await expect(ctx.patentWorkflow.runPlantask(agent('owner-no-storage'), 'case-no-storage', ['步骤A'], { autoApprove: false }))
       .rejects.toMatchObject({ code: 'PLANTASK_RECOVERY_UNAVAILABLE' })
   })

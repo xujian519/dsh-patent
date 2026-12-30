@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-self-evolve-benchmark",
   "description": "Benchmark-driven target evolution provider for the DeepSeek Harness self-evolve capability",
-  "version": "0.4.0-rc.2",
+  "version": "0.4.1-alpha.1",
   "publishConfig": {
     "access": "public"
   },

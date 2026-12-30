@@ -502,7 +502,7 @@ class TestSessions extends Service {
 describe('plugin lifecycle', () => {
   it('registers and removes the Definitions, the view, and both slot entries with its fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry).await()
     new UiConversation(ctx, { binding: () => undefined } as never)
     // The locale plugin requires the connection handle, the forwarded-event
     // port, and the configuration form transport; 'locale' backs the slot
@@ -510,7 +510,7 @@ describe('plugin lifecycle', () => {
     ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
     ctx.provide('remote', { $on: () => () => {} } as never)
     ctx.provide('configForms', { get: () => stubConfigForm().scope } as never)
-    await ctx.plugin(TestSessions).await()
+    await ctx.use(TestSessions).await()
     const opened: SessionId[] = []
     ctx.provide('uiWorkspace', { openSession: (id: SessionId) => { opened.push(id) } } as never)
     ctx.slots.register({
@@ -520,8 +520,8 @@ describe('plugin lifecycle', () => {
         'conversation.view': { kind: 'list', scope: 'session' },
       },
     } as never, () => null)
-    await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await ctx.use({ inject: localeInject, apply: applyLocale }).await()
+    const fiber = ctx.use({ inject: [...inject], apply })
     await fiber.await()
     expect(ctx.slots.entries('conversation.chat.node')).toHaveLength(1)
     expect(ctx.slots.entries('conversation.view')).toHaveLength(1)

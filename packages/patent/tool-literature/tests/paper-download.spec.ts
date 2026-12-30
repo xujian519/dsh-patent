@@ -85,11 +85,11 @@ async function executeTool(args: unknown, deps: ExecuteToolDeps) {
   const outputDir = (args as { outputDir?: string }).outputDir
   const cwd = deps.cwd ?? outputDir
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const resolveHost = deps.omitResolveHost === true
     ? undefined
     : deps.resolveHost ?? (async () => [{ address: '93.184.216.34', family: 4 }])
@@ -849,11 +849,11 @@ describe('paper_download', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-paper-'))
     try {
       const ctx = new Context()
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(createPaperDownloadTool({
         registry: registryWith({ extra: { pdf_url: 'https://pdf.example/x.pdf' } }),
         fetchImpl: failingFetch(403),
@@ -965,7 +965,7 @@ describe('paper_download', () => {
         return { exitCode: null, stdout: '', stderr: '', timedOut: true }
       })
       const result = await executeTool(
-        { db: 'fake', id: 'W123', timeoutMs: 20, outputDir: dir },
+        { db: 'fake', id: 'W123', timeoutMs: 500, outputDir: dir },
         {
           registry: registryWith({ url: 'https://record.example/x' }),
           extractor,
@@ -975,7 +975,7 @@ describe('paper_download', () => {
       if (result.isError) throw new Error('expected success')
       const value = result.value as { result: { status: string; error?: string } }
       expect(value.result.status).toBe('failed')
-      expect(value.result.error).toBe('paper_download timed out after 20ms')
+      expect(value.result.error).toBe('paper_download timed out after 500ms')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

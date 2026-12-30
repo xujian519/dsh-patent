@@ -28,7 +28,7 @@ describe('RichBody parse failure', () => {
     const data = new TextEncoder().encode('# Title\n')
     const props = {
       resourceAddress: 'dsh-resource://file/session/s/notes.md',
-      content: { kind: 'bytes' as const, data, version: 'v1', absolutePath: '/w/notes.md' },
+      content: { kind: 'bytes' as const, data: new Blob([data]), version: 'v1', absolutePath: '/w/notes.md' },
       wrap: false, scrollportRef: vi.fn(), addResource: vi.fn(), setResources: vi.fn(),
       setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
       useTabInfo: () => ({

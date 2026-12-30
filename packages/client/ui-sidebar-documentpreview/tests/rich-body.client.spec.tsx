@@ -174,6 +174,7 @@ interface BodyHarnessOptions {
   limits?: { maxBytes: number; maxOverrideBytes: number }
   writeResult?: Awaited<ReturnType<WriteWorkspaceFileBytes>>
   metaVersion?: string
+  blob?: Blob
 }
 
 let harnessId = 0
@@ -203,7 +204,7 @@ function renderBody(options: BodyHarnessOptions = {}) {
   const reloadDocument = vi.fn()
   const props = {
     resourceAddress: RESOURCE,
-    content: { kind: 'bytes' as const, data, version, absolutePath: '/w/notes.md' },
+    content: { kind: 'bytes' as const, data: options.blob ?? new Blob([data]), version, absolutePath: '/w/notes.md' },
     wrap: false,
     scrollportRef: vi.fn(),
     addResource: vi.fn(),
@@ -256,6 +257,27 @@ describe('RichBody mount and gates', () => {
     } finally {
       h.unmount()
     }
+  })
+
+  it('shows the load-failed panel when the content Blob cannot be read', async () => {
+    const blob = new Blob(['# Title\n'])
+    vi.spyOn(blob, 'arrayBuffer').mockRejectedValue(new Error('read failed'))
+    const h = renderBody({ blob })
+    try {
+      await waitFor(() => { expect(h.container.textContent).toBe(en.loadFailed) })
+    } finally {
+      h.unmount()
+    }
+  })
+
+  it('ignores a content Blob rejection that arrives after unmount', async () => {
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    const blob = new Blob(['# Title\n'])
+    vi.spyOn(blob, 'arrayBuffer').mockImplementation(() => pending.promise)
+    const h = renderBody({ blob })
+    h.unmount()
+    pending.reject(new Error('late read failure'))
+    await expect(pending.promise).rejects.toThrow('late read failure')
   })
 
   it('runs every toolbar command and prompt-driven link/image insertion', async () => {
@@ -490,7 +512,7 @@ describe('RichBody mount and gates', () => {
       expect(h.store.getSnapshot().byTab[h.tabId]?.baseVersion).toBe('v2')
       const adoptedProps = {
         ...h.props,
-        content: { kind: 'bytes' as const, data: encoder.encode('Changed body'), version: 'v2', absolutePath: '/w/notes.md' },
+        content: { kind: 'bytes' as const, data: new Blob([encoder.encode('Changed body')]), version: 'v2', absolutePath: '/w/notes.md' },
       }
       h.rerender(<BodyView {...adoptedProps} />)
       await waitFor(() => {
@@ -535,7 +557,7 @@ describe('RichBody mount and gates', () => {
   it('offers Open anyway at the soft cap and refuses the hard cap', async () => {
     const soft = renderBody({ source: '# a long enough body\n', limits: { maxBytes: 4, maxOverrideBytes: 1000 } })
     try {
-      expect(soft.container.querySelector('[data-rich-gate="soft-size"]')).not.toBeNull()
+      await waitFor(() => { expect(soft.container.querySelector('[data-rich-gate="soft-size"]')).not.toBeNull() })
       fireEvent.click(soft.getByRole('button', { name: en['gate.openAnyway'] }))
       await waitFor(() => { expect(soft.container.querySelector('.ProseMirror')).not.toBeNull() })
     } finally {
@@ -543,7 +565,7 @@ describe('RichBody mount and gates', () => {
     }
     const hard = renderBody({ source: '# too big\n', limits: { maxBytes: 1, maxOverrideBytes: 2 } })
     try {
-      expect(hard.container.querySelector('[data-rich-gate="hard-size"]')).not.toBeNull()
+      await waitFor(() => { expect(hard.container.querySelector('[data-rich-gate="hard-size"]')).not.toBeNull() })
       expect(hard.queryByRole('button', { name: en['gate.openAnyway'] })).toBeNull()
     } finally {
       hard.unmount()
@@ -552,13 +574,13 @@ describe('RichBody mount and gates', () => {
 
   it('stays on a localized panel for unsupported syntax, invalid UTF-8, and NUL bytes', async () => {
     const unsupported = renderBody({ source: '<div>html</div>\n' })
-    expect(unsupported.container.querySelector('[data-rich-gate="unsupported"]')?.textContent).toBe(en['gate.unsupported.html'])
+    await waitFor(() => { expect(unsupported.container.querySelector('[data-rich-gate="unsupported"]')?.textContent).toBe(en['gate.unsupported.html']) })
     unsupported.unmount()
     const footnote = renderBody({ source: 'a[^1]\n\n[^1]: note\n' })
-    expect(footnote.container.querySelector('[data-rich-gate="unsupported"]')?.textContent).toBe(en['gate.unsupported.footnotes'])
+    await waitFor(() => { expect(footnote.container.querySelector('[data-rich-gate="unsupported"]')?.textContent).toBe(en['gate.unsupported.footnotes']) })
     footnote.unmount()
     const reference = renderBody({ source: '[a][1]\n\n[1]: https://x\n' })
-    expect(reference.container.querySelector('[data-rich-gate="unsupported"]')?.textContent).toBe(en['gate.unsupported.referenceLinks'])
+    await waitFor(() => { expect(reference.container.querySelector('[data-rich-gate="unsupported"]')?.textContent).toBe(en['gate.unsupported.referenceLinks']) })
     reference.unmount()
     const bad = renderBody()
     bad.store.actions.forget(bad.tabId)
@@ -572,10 +594,10 @@ describe('RichBody mount and gates', () => {
       ...renderBodyProps(invalid, controller, new Uint8Array([0xff])),
     }
     const view = render(<BodyView {...props} />)
-    expect(view.container.textContent).toBe(en['gate.invalidUtf8'])
+    await waitFor(() => { expect(view.container.textContent).toBe(en['gate.invalidUtf8']) })
     view.unmount()
     const nul = render(<BodyView {...renderBodyProps(invalid, controller, new Uint8Array([0, 1]))} />)
-    expect(nul.container.textContent).toBe(en['gate.nulByte'])
+    await waitFor(() => { expect(nul.container.textContent).toBe(en['gate.nulByte']) })
     nul.unmount()
   })
 })
@@ -591,7 +613,7 @@ function renderBodyProps(
   const abort = new AbortController()
   return {
     resourceAddress: RESOURCE,
-    content: { kind: 'bytes' as const, data, version, absolutePath: '/w/notes.md' },
+    content: { kind: 'bytes' as const, data: new Blob([data]), version, absolutePath: '/w/notes.md' },
     wrap: false, scrollportRef: vi.fn(), addResource: vi.fn(), setResources: vi.fn(),
     setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
     useTabInfo: () => ({

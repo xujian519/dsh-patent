@@ -39,7 +39,7 @@ const preview = vi.fn<(ref: string) => Promise<Result<typeof PREVIEW>>>()
 
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   class RemoteService extends Service {
@@ -73,7 +73,7 @@ describe('ui-plugin-catalog browser plugin', () => {
   it('registers a localized section without reading the Remote eagerly', async () => {
     const b = await bench()
     declare(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.use({ inject: [...inject], apply }).await()
 
     const entry = b.slots.entries('settings.section')[0]!
     expect(entry.component).toBe(PluginCatalogTab)
@@ -94,7 +94,7 @@ describe('ui-plugin-catalog browser plugin', () => {
   it('forwards search and preview and rewrites Remote failures into thrown errors', async () => {
     const b = await bench()
     declare(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.use({ inject: [...inject], apply }).await()
 
     const injected = catalogFace(b.slots)
     await expect(injected.search('official', { q: 'docs' })).resolves.toEqual(PAGE)
@@ -113,7 +113,7 @@ describe('ui-plugin-catalog browser plugin', () => {
 
   it('follows locale and recovers across late declaration and declarer reload', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     await fiber.await()
     expect(b.slots.entries('settings.section')).toHaveLength(0)
 

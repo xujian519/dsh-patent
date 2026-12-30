@@ -56,6 +56,10 @@ const ctx = await bootProductionProfile({
   binName: 'patent-rule-warn-e2e',
   profile: 'headless',
   overlayPaths: [resolveConfigPath(configPath, undefined)],
+  prepare: (launcher) => {
+    launcher.provide('cmdlineArgs', { get: () => ['probe the output gate'] })
+    launcher.provide('appExit', () => {})
+  },
 })
 const observations: Observation[] = []
 try {

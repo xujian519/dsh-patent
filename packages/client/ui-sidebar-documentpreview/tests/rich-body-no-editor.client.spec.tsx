@@ -2,7 +2,7 @@
 /** Rich body guards when the editor instance is not ready or selection is outside a textblock. */
 import { describe, expect, it, vi } from 'vitest'
 import { useSyncExternalStore, type ComponentType } from 'react'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -41,7 +41,7 @@ const RESOURCE = 'dsh-resource://file/session/s/notes.md'
 const t = ((key: keyof typeof en) => en[key]) as never
 
 describe('RichBody without an editor', () => {
-  it('guards toolbar commands, serialization, and early editor callbacks', () => {
+  it('guards toolbar commands, serialization, and early editor callbacks', async () => {
     const store = createRichStore().create()
     const controller = new RichController({
       actions: store.actions, write: vi.fn(), stat: vi.fn(),
@@ -50,7 +50,7 @@ describe('RichBody without an editor', () => {
     const abort = new AbortController()
     const props = {
       resourceAddress: RESOURCE,
-      content: { kind: 'bytes' as const, data: new TextEncoder().encode('# Title\n'), version: 'v1', absolutePath: '/w/notes.md' },
+      content: { kind: 'bytes' as const, data: new Blob([new TextEncoder().encode('# Title\n')]), version: 'v1', absolutePath: '/w/notes.md' },
       wrap: false, scrollportRef: vi.fn(), addResource: vi.fn(), setResources: vi.fn(),
       setRefreshHeld: vi.fn(), adoptBytes: vi.fn(), reloadDocument: vi.fn(),
       useTabInfo: () => ({
@@ -74,6 +74,7 @@ describe('RichBody without an editor', () => {
     const view = render(<Body {...props} />)
     try {
       const prompt = vi.spyOn(window, 'prompt')
+      await waitFor(() => { expect(view.container.querySelector('[data-rich-toolbar="link"]')).not.toBeNull() })
       fireEvent.click(view.container.querySelector('[data-rich-toolbar="link"]')!)
       fireEvent.click(view.container.querySelector('[data-rich-toolbar="image"]')!)
       expect(prompt).not.toHaveBeenCalled()

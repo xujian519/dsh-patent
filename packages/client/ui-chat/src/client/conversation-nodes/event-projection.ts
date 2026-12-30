@@ -147,9 +147,9 @@ export function displayFailure(failure: unknown): DisplayFailure {
   if (failure === null || typeof failure !== 'object') return { message: String(failure) }
   const record = failure as { code?: unknown; diagnostic?: unknown; message?: unknown }
   const code = typeof record.code === 'string' ? record.code : undefined
-  // Provider AUTH messages may echo a masked or partially preserved credential.
-  // Keep the raw failure text in the Session log, but never retain it in UI state.
-  if (code === 'AUTH') return { code, message: '' }
+  // A provider's rejection of a credential may echo it masked or partially preserved.
+  // Keep the raw diagnostic in the Session log, but never retain it in UI state.
+  if (code === 'AUTH' || code === 'ACCOUNT_TOKEN_INVALID') return { code, message: '' }
   const diagnostic = record.diagnostic
   return {
     ...(code === undefined ? {} : { code }),

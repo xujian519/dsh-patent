@@ -10,7 +10,7 @@ import { BLOCK_CHUNKS, CHUNK_TEXT, DONE, FIRST, SESSION_ID, TITLE } from './mark
 /** One closed turn, so the Web surface opens onto a Session with a composer. */
 export async function streamingHistory(): Promise<string> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(ctx, { id: SessionId(SESSION_ID) })
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })

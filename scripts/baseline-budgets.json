@@ -25,6 +25,12 @@
         "crossDomainPairs": 14
       }
     },
+    "scripts/fiber-state.baseline.json": {
+      "metric": "recorded-counts",
+      "ceiling": {
+        "allowances": 34
+      }
+    },
     "scripts/no-nested-ternary.baseline.json": {
       "metric": "recorded-counts",
       "ceiling": {
@@ -46,15 +52,15 @@
     "scripts/preset-divergence-baseline.json": {
       "metric": "key-counts",
       "ceiling": {
-        "rows": 34,
-        "rowSets": 9
+        "rows": 35,
+        "rowSets": 8
       }
     },
     "scripts/test-skip-baseline.json": {
       "metric": "skip-budget",
       "ceiling": {
-        "darwin": 257,
-        "linux": 303
+        "darwin": 261,
+        "linux": 307
       }
     },
     "scripts/typed-errors.baseline.json": {

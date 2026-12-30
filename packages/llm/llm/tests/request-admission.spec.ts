@@ -46,7 +46,7 @@ async function setup(providers: readonly string[] = ['route']): Promise<{
   adapters: Map<string, RecordingAdapter>
 }> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   const adapters = new Map<string, RecordingAdapter>()
   for (const provider of providers) {
     const adapter = new RecordingAdapter()
@@ -137,7 +137,7 @@ describe('LLM request admission', () => {
 
   it('lets an adapter recheck admission before an internal physical retry', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new RetryingAdapter()
     ctx.llm.registerAdapter(['route'], adapter)
     let admissionCalls = 0
@@ -157,7 +157,7 @@ describe('LLM request admission', () => {
 
   it('fails closed as REQUEST_BLOCKED when an internal retry listener throws', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new RetryingAdapter()
     ctx.llm.registerAdapter(['route'], adapter)
     let admissionCalls = 0
@@ -175,7 +175,7 @@ describe('LLM request admission', () => {
 
   it('allows an internal retry when the physical admission recheck returns no denial', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new RetryingAdapter()
     ctx.llm.registerAdapter(['route'], adapter)
     let admissionCalls = 0
@@ -192,7 +192,7 @@ describe('LLM request admission', () => {
 
   it('uses a stable fallback when the physical admission recheck throws a non-Error value', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new RetryingAdapter()
     ctx.llm.registerAdapter(['route'], adapter)
     let admissionCalls = 0

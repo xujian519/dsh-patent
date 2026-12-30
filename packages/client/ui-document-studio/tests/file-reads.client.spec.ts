@@ -7,6 +7,7 @@
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceByteReadOptions, WorkspaceLocation, WorkspaceFileBytes } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { RemoteDecoded } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { createFileReads, decodeByteWindow } from '../src/client/file-reads.ts'
 import type { WorkspaceFilesRemote } from '../src/client/file-reads.ts'
@@ -31,13 +32,17 @@ function hostFailure(code: string, message: string, details: Readonly<Record<str
 }
 
 /** A scripted Remote face whose one read answers by call shape: a ranged request gets the window, an absent range the complete result. */
+const decoded = (result: RemoteResult<WorkspaceFileBytes>): RemoteResult<RemoteDecoded<WorkspaceFileBytes>> => (result.ok
+  ? { ...result, value: { ...result.value, data: new Blob([Uint8Array.from(result.value.data)]) } }
+  : result)
+
 function remoteFace(
   window: RemoteResult<WorkspaceFileBytes>,
   complete: RemoteResult<WorkspaceFileBytes> = window,
 ): { remote: WorkspaceFilesRemote; readBytes: ReturnType<typeof vi.fn> } {
   const readBytes = vi.fn(
     (_sessionId: SessionId, _location: WorkspaceLocation, options: WorkspaceByteReadOptions) =>
-      Promise.resolve(options.range === undefined ? complete : window),
+      Promise.resolve(decoded(options.range === undefined ? complete : window)),
   )
   return { remote: { readBytes }, readBytes }
 }

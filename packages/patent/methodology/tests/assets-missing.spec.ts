@@ -29,13 +29,13 @@ describe('missing TRIZ asset at plugin start', () => {
 
   it('refuses to load the plugin', async () => {
     const host = new Context()
-    await host.plugin(MemorySessionDataService)
-    await host.plugin(SessionProjectionRegistry)
-    await host.plugin(SystemPrompt)
-    await host.plugin(ToolRuntime)
-    await host.plugin(NativeToolRegistry)
+    await host.use(MemorySessionDataService)
+    await host.use(SessionProjectionRegistry)
+    await host.use(SystemPrompt)
+    await host.use(ToolRuntime)
+    await host.use(NativeToolRegistry)
 
-    await expect(host.plugin(methodology, {})).rejects.toThrow(/ENOENT: triz-matrix.json/)
+    await expect(host.use(methodology, {})).rejects.toThrow(/ENOENT: triz-matrix.json/)
     expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(false)
   })
 })

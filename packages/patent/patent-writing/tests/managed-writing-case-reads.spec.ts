@@ -245,12 +245,12 @@ describe('PatentWritingService managed case reads', () => {
     ]) {
       const invalidCtx = new Context()
       contexts.push(invalidCtx)
-      await expect(invalidCtx.plugin(PatentWritingService, invalidConfig))
+      await expect(invalidCtx.use(PatentWritingService, invalidConfig))
         .rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     }
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(PatentWritingService, { workspaceRoot: '/tmp/workspace' })
+    await ctx.use(PatentWritingService, { workspaceRoot: '/tmp/workspace' })
     await expect(ctx.patentWriting.listAuthorizedMatters(signal()))
       .rejects.toMatchObject({ code: 'writing/service-unavailable' })
   })

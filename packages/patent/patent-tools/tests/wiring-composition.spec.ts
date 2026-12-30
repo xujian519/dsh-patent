@@ -442,11 +442,11 @@ async function mount(
   } = {},
 ): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   if (options.workspaceRoot !== false) {
     const key: string = 'sandboxPolicy'
     ctx.provide(key, { workspaceRoot: options.workspaceRoot ?? workspace() })
@@ -472,7 +472,7 @@ async function mount(
   const pluginConfig: Config = options.omitStageBudget === true
     ? config
     : Object.assign({ workflowStageBudget: 32 }, config)
-  await ctx.plugin({ name: 'patent-tools-wiring-test', inject: ['tools'], apply: (child) => { registerPatentTools(child, pluginConfig) } })
+  await ctx.use({ name: 'patent-tools-wiring-test', inject: ['tools'], apply: (child) => { registerPatentTools(child, pluginConfig) } })
   cleanups.push(() => ctx.fiber.dispose())
   return ctx
 }

@@ -524,7 +524,10 @@ jobs:
         # Upstream CI never runs this aggregate; it is the local developer
         # gate. A manifest `files` field out of step with the constraints
         # table therefore reaches master unnoticed, because the node-checks
-        # lane covers lint, typecheck, and tests but none of these.
+        # lane covers lint, typecheck, and tests but none of these. Serial
+        # gates keep the aggregate below the 16 GB hosted runner ceiling.
+        env:
+          DSH_GATE_CONCURRENCY: '1'
         run: pnpm run hygiene
 
   node-coverage:
@@ -593,8 +596,9 @@ jobs:
     # OBS-004: the fork ran no key-scanning. gitleaks in PR mode scans only
     # the diff, so the 530 historical false positives in docs/*.i18n.yaml and
     # .agents/notes/ stay invisible — only new leaks in the PR payload fail.
-    # Master pushes scan HEAD only. .gitleaksignore lists the synthetic Semgrep
-    # credential fixture; that string is not a live key.
+    # Master pushes scan HEAD only. .gitleaksignore lists synthetic test
+    # fixtures such as the Semgrep credential and auto-review OpenSSH header;
+    # those strings are not live keys.
     if: github.repository_owner == 'xujian519'
     runs-on: ubuntu-latest
     name: secret scan (gitleaks)

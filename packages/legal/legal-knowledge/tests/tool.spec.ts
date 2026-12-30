@@ -92,17 +92,17 @@ const GUIDING_CASE: GuidingCaseRecord = {
 async function host(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const service = new LegalKnowledge(ctx, { knowledgeDir: tempDir(), useFts5: false })
   service.addCaseLawRecords([CASE_LAW])
   service.addLegalRegulationRecords([REGULATION, EXPIRED])
   service.addJudicialInterpretationRecords([INTERPRETATION])
   service.addGuidingCaseRecords([GUIDING_CASE])
-  await ctx.plugin(ToolPlugin)
+  await ctx.use(ToolPlugin)
   return ctx
 }
 
@@ -216,11 +216,11 @@ describe('legal_knowledge_search tool', () => {
   it('clamps the limit instead of returning unbounded results', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const service = {
       caseLawSearch: () => [],
       legalSearch: (_query: string, options?: { limit?: number }) => {

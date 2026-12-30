@@ -1,84 +1,34 @@
 {
-  "ui-deliverables/src/client/ChangedFiles.module.css": [
-    ".tile: border-radius: 10px"
-  ],
-  "ui-deliverables/src/client/Deliverables.module.css": [
-    ".fileIcon: border-radius: 10px"
-  ],
   "ui-directory-picker-browse/src/client/DirectoryBrowser.module.css": [
-    ".nativePickerButton: border-radius: 6px"
+    ".nativePickerButton: border-radius: calc(6px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-document-studio/src/client/StudioView.module.css": [
-    ".file: border-radius: 6px",
-    ".preview: border-radius: 8px"
+    ".file: border-radius: calc(6px * var(--dsw-corner-radius-scale, 1))",
+    ".preview: border-radius: calc(8px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-patent-teams/src/client/TeamsCard.module.css": [
-    ".header: border-radius: 8px"
+    ".header: border-radius: calc(8px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-patent-teams/src/client/TeamsDashboard.module.css": [
-    ".team: border-radius: 16px",
-    ".glyph: border-radius: 13px",
-    ".metric: border-radius: 10px",
-    ".memberCard: border-radius: 12px",
-    ".memberButton: border-radius: 12px",
-    ".avatar: border-radius: 11px",
-    ".memberTask: border-radius: 8px",
-    ".taskIdChip: border-radius: 5px",
-    ".dagNode: border-radius: 10px",
-    ".feedIcon: border-radius: 7px"
+    ".team: border-radius: calc(16px * var(--dsw-corner-radius-scale, 1))",
+    ".glyph: border-radius: calc(13px * var(--dsw-corner-radius-scale, 1))",
+    ".metric: border-radius: calc(10px * var(--dsw-corner-radius-scale, 1))",
+    ".memberCard: border-radius: calc(12px * var(--dsw-corner-radius-scale, 1))",
+    ".memberButton: border-radius: calc(12px * var(--dsw-corner-radius-scale, 1))",
+    ".avatar: border-radius: calc(11px * var(--dsw-corner-radius-scale, 1))",
+    ".memberTask: border-radius: calc(8px * var(--dsw-corner-radius-scale, 1))",
+    ".taskIdChip: border-radius: calc(5px * var(--dsw-corner-radius-scale, 1))",
+    ".dagNode: border-radius: calc(10px * var(--dsw-corner-radius-scale, 1))",
+    ".feedIcon: border-radius: calc(7px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-plugin-catalog/src/client/PluginCatalogTab.module.css": [
-    ".field input, .field select: border-radius: 8px",
-    ".button: border-radius: 8px",
-    ".card: border-radius: 10px",
-    ".configTag: border-radius: 5px",
-    ".preview: border-radius: 10px"
+    ".field input, .field select: border-radius: calc(8px * var(--dsw-corner-radius-scale, 1))",
+    ".button: border-radius: calc(8px * var(--dsw-corner-radius-scale, 1))",
+    ".card: border-radius: calc(10px * var(--dsw-corner-radius-scale, 1))",
+    ".configTag: border-radius: calc(5px * var(--dsw-corner-radius-scale, 1))",
+    ".preview: border-radius: calc(10px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-primitives/src/LoadFailure.module.css": [
-    ".failure button: border-radius: 6px"
-  ],
-  "ui-plan/src/client/PlanPreview.module.css": [
-    ".cardIcon: border-radius: 10px"
-  ],
-  "ui-plugin-recommendations/src/client/Card.module.css": [
-    ".icon: border-radius: 10px"
-  ],
-  "ui-schedule/src/client/ClockPicker.module.css": [
-    ".option: border-radius: 10px"
-  ],
-  "ui-schedule/src/client/DatePicker.module.css": [
-    ".nav: border-radius: 8px",
-    ".cell: border-radius: 8px"
-  ],
-  "ui-schedule/src/client/PickerPopover.module.css": [
-    ".panel: border-radius: 16px"
-  ],
-  "ui-schedule/src/client/ScheduleCatalogAction.module.css": [
-    ".trigger: border-radius: 28px",
-    ".menu: border-radius: 16px",
-    ".row: border-radius: 10px",
-    ".openButton::after: border-radius: 10px",
-    ".deleteButton: border-radius: 6px"
-  ],
-  "ui-schedule/src/client/ScheduleCreateCard.module.css": [
-    ".leading: border-radius: 10px"
-  ],
-  "ui-account-notifications/src/client/AccountNotifications.module.css": [
-    ".card: border-radius: 16px"
-  ],
-  "ui-settings-account/src/client/DesktopOnboarding.module.css": [
-    ".card: border-radius: 32px",
-    ".confirmationClose: border-radius: 28px",
-    ".dialogButton: border-radius: 12px",
-    ".page .action: border-radius: 12px",
-    ".indicator: border-radius: 6px"
-  ],
-  "ui-shortcuts/src/client/Reference.module.css": [
-    ".dialog: border-radius: 24px",
-    ".close: border-radius: 28px",
-    ".searchField: border-radius: 12px",
-    ".keyBadge: border-radius: 10px",
-    ".unbound: border-radius: 10px",
-    ".recorder: border-radius: 10px"
+    ".failure button: border-radius: calc(6px * var(--dsw-corner-radius-scale, 1))"
   ]
 }

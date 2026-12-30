@@ -56,12 +56,12 @@ async function setupContext(): Promise<{ readonly context: Context; readonly wor
   const deviceRoot = await tempRoot('dsh-project-integration-device-')
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, { deviceRoot, workspaces: [workspace] })
+  await context.use(PatentCase, { deviceRoot, workspaces: [workspace] })
   return { context, workspace }
 }
 
 async function workbenchService(context: Context, workspace: string): Promise<PatentWorkbenchService> {
-  await context.plugin(PatentWorkbenchService, {
+  await context.use(PatentWorkbenchService, {
     mode: 'managed',
     workspaceRoot: workspace,
     restrictedEdit: true,

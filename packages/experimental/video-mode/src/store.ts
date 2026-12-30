@@ -641,7 +641,7 @@ async function writeStoreDocument(
   const expected = version === undefined
     ? { kind: 'createIfAbsent' as const }
     : { kind: 'replaceIfVersion' as const, version }
-  await ctx.fs.writeText(target, `${JSON.stringify(document, null, 2)}\n`, expected, signal, sandboxPolicy)
+  await ctx.fs.writeText(target, `${JSON.stringify(document, null, 2)}\n`, { createMode: 0o644, expected }, signal, sandboxPolicy)
   return target
 }
 

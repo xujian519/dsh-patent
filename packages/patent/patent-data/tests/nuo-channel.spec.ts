@@ -59,8 +59,8 @@ describe('nuo request channel', () => {
   it('applies the configured channel when the service is mounted and restores it on disposal', async () => {
     clearChannelEnv()
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PatentData, { nuoRequestChannel: 'native' })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PatentData, { nuoRequestChannel: 'native' })
     try {
       expect(process.env[NUO_EGO_BROWSER_ENV]).toBe('0')
     } finally {
@@ -75,10 +75,10 @@ describe('nuo request channel', () => {
     const autoCtx = new Context()
     let autoDisposed = false
     try {
-      await nativeCtx.plugin(LocalSubprocessRuntime)
-      await nativeCtx.plugin(PatentData, { nuoRequestChannel: 'native' })
-      await autoCtx.plugin(LocalSubprocessRuntime)
-      await autoCtx.plugin(PatentData)
+      await nativeCtx.use(LocalSubprocessRuntime)
+      await nativeCtx.use(PatentData, { nuoRequestChannel: 'native' })
+      await autoCtx.use(LocalSubprocessRuntime)
+      await autoCtx.use(PatentData)
       expect(process.env[NUO_EGO_BROWSER_ENV]).toBe('0')
 
       await autoCtx.fiber.dispose()

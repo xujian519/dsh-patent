@@ -66,7 +66,7 @@ function stubProvider(overrides: Partial<Omit<MediaProvider, 'models'>> & {
 /** A context carrying the runtime without the synthetic provider. */
 async function bareRuntime(): Promise<{ ctx: Context; media: Context['media'] }> {
   const ctx = new Context()
-  await ctx.plugin(VideoMode, { fakeProvider: false, waitMs: 50, pollMs: 1 }).await()
+  await ctx.use(VideoMode, { fakeProvider: false, waitMs: 50, pollMs: 1 }).await()
   return { ctx, media: ctx.media }
 }
 
@@ -272,7 +272,7 @@ describe('submission and generation', () => {
 
   it('returns the running task when a poll does not settle within waitMs', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, { fakeProvider: false, waitMs: 30, pollMs: 1 }).await()
+    await ctx.use(VideoMode, { fakeProvider: false, waitMs: 30, pollMs: 1 }).await()
     ctx.media.register(stubProvider({
       id: 'stuck',
       submit: async request => ({
@@ -294,7 +294,7 @@ describe('submission and generation', () => {
 
   it('does not poll after the wait interval has already passed the deadline', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, { fakeProvider: false, waitMs: 5, pollMs: 40 }).await()
+    await ctx.use(VideoMode, { fakeProvider: false, waitMs: 5, pollMs: 40 }).await()
     let polls = 0
     ctx.media.register(stubProvider({
       id: 'slow-poll',
@@ -417,7 +417,7 @@ describe('retained tasks', () => {
 
   it('evicts the oldest settled task at the retention cap', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, { fakeProvider: true, maxTasks: 1, pollMs: 1 }).await()
+    await ctx.use(VideoMode, { fakeProvider: true, maxTasks: 1, pollMs: 1 }).await()
     const first = await ctx.media.submit({ kind: 'image', prompt: 'one' }, new AbortController().signal)
     await delay(2)
     await ctx.media.submit({ kind: 'image', prompt: 'two' }, new AbortController().signal)
@@ -510,7 +510,7 @@ describe('media runtime remaining branches', () => {
 
   it('exhausts the eviction scan when no retained task is terminal', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, { fakeProvider: false, maxTasks: 1 }).await()
+    await ctx.use(VideoMode, { fakeProvider: false, maxTasks: 1 }).await()
     let index = 0
     ctx.media.register(stubProvider({
       id: 'running',
@@ -557,7 +557,7 @@ describe('cloud credential resolution', () => {
     try {
       process.env.MINIMAX_API_KEY = 'sk-env'
       const environment = new Context()
-      await environment.plugin(VideoMode, {
+      await environment.use(VideoMode, {
         fakeProvider: false,
         videoModel: 'MiniMax-H3',
         minimax: { enabled: true, apiKeyEnv: 'MINIMAX_API_KEY' },
@@ -571,7 +571,7 @@ describe('cloud credential resolution', () => {
       stored.provide('credentials', {
         resolve: async (ref: string) => ref === 'EMPTY_KEY' ? { value: '', source: 'file' } : { value: 'sk-stored', source: 'file' },
       } as never)
-      await stored.plugin(VideoMode, {
+      await stored.use(VideoMode, {
         fakeProvider: false,
         videoModel: 'MiniMax-H3',
         minimax: { enabled: true, apiKeyEnv: 'MINIMAX_API_KEY' },
@@ -584,7 +584,7 @@ describe('cloud credential resolution', () => {
       empty.provide('credentials', {
         resolve: async () => ({ value: '', source: 'file' }),
       } as never)
-      await empty.plugin(VideoMode, {
+      await empty.use(VideoMode, {
         fakeProvider: false,
         videoModel: 'MiniMax-H3',
         minimax: { enabled: true, apiKeyEnv: 'EMPTY_KEY' },
@@ -646,7 +646,7 @@ describe('task resumption', () => {
     await ctx.fiber.dispose()
 
     const ctx2 = new Context()
-    await ctx2.plugin(VideoMode, { fakeProvider: false }).await()
+    await ctx2.use(VideoMode, { fakeProvider: false }).await()
     ctx2.media.register(stubProvider({
       id: 'stub',
       estimate: () => { throw new Error('pricing down') },
@@ -665,7 +665,7 @@ describe('task resumption', () => {
 
     const wrongId = stubProvider({ id: 'stub', resume: () => ({ id: 'other', provider: 'stub', model: 'stub/video', kind: 'video', status: 'running' }) })
     const ctx2 = new Context()
-    await ctx2.plugin(VideoMode, { fakeProvider: false }).await()
+    await ctx2.use(VideoMode, { fakeProvider: false }).await()
     ctx2.media.register(wrongId)
     expect(() => ctx2.media.resume(recordOf())).toThrow(/rejected the journal record/)
     await ctx2.fiber.dispose()

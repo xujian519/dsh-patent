@@ -69,21 +69,21 @@ function stubRegistry(): void {
 /** Boot a Context with system prompt, tool runtime, a read-only plugin market, and the tools. */
 async function setup(): Promise<{ ctx: Context; fiber: Fiber }> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolExecutor)
   const { apply } = await import('../../../host/plugin-market/src/provider.ts')
-  await ctx.plugin(apply, { sourceFile: join(dir, 'sources.json') })
-  const fiber = await ctx.plugin(ToolPluginMarket)
+  await ctx.use(apply, { sourceFile: join(dir, 'sources.json') })
+  const fiber = await ctx.use(ToolPluginMarket)
   stubRegistry()
   return { ctx, fiber }
 }
 
 /** A minimal Agent-backed identity the tools require; the tool bodies only assert it exists. */
 function fakeAgent(ctx: Context): Agent {
-  const scopeFiber = ctx.plugin(() => {})
+  const scopeFiber = ctx.use(() => {})
   return {
     id: 'sess-tool-market',
     ctx: scopeFiber.ctx,

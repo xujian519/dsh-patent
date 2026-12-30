@@ -49,7 +49,7 @@ async function rootsForTest() {
 async function service(deviceRoot: string, workspaces: readonly string[], exportRoots?: readonly string[]) {
   const context = new Context()
   contexts.push(context)
-  await context.plugin(PatentCase, {
+  await context.use(PatentCase, {
     deviceRoot,
     workspaces: [...workspaces],
     ...(exportRoots === undefined ? {} : { exportRoots: [...exportRoots] }),

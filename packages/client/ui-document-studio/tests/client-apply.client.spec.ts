@@ -158,8 +158,8 @@ async function mount(options: MountOptions = {}) {
   const locale = await import('@deepseek-ai/dsh-client-locale/client')
   // The plugin injects `locale`; the locale plugin publishes the service on its
   // own activation turn, so wait for it before mounting or that mount stays pending.
-  await ctx.plugin({ inject: [...locale.inject], apply: locale.apply }).await()
-  const fiber = ctx.plugin({ apply, inject: pluginInject })
+  await ctx.use({ inject: [...locale.inject], apply: locale.apply }).await()
+  const fiber = ctx.use({ apply, inject: pluginInject })
   await fiber.await()
   const entry = slots.entries('conversation.view')[0]!
   const face = entry.inject!(SessionId('s1') as never) as InjectedFace

@@ -16,7 +16,7 @@ import PatentKnowledge from '@deepseek-ai/dsh-patent-knowledge'
 describe('case anchors without the shipped asset', () => {
   it('fails loud on the first query', async () => {
     const ctx = new Context()
-    await ctx.plugin(PatentKnowledge, { knowledgeDir: '/tmp/patent-knowledge-anchors-missing' })
+    await ctx.use(PatentKnowledge, { knowledgeDir: '/tmp/patent-knowledge-anchors-missing' })
     expect(() => ctx.patentKnowledge.caseAnchorSearch()).toThrow(/case-anchors\.json 缺失/)
   })
 })

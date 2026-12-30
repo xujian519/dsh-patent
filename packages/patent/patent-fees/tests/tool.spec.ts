@@ -65,11 +65,11 @@ const partlyTranscribed: FeeTable = (() => {
 
 async function host(table: FeeTable = shipped, policy: FeePolicy = DEFAULT_FEE_POLICY): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   ctx.tools.register(createPatentFeesTool({ table, policy }))
   return ctx
 }

@@ -347,11 +347,11 @@ describe('dsh-methodology plugin-registered triz tool', () => {
 
   it('declares triz to an available patent policy and withdraws it when disposed', async () => {
     const host = new Context()
-    await host.plugin(MemorySessionDataService)
-    await host.plugin(SessionProjectionRegistry)
-    await host.plugin(SystemPrompt)
-    await host.plugin(ToolRuntime)
-    await host.plugin(NativeToolRegistry)
+    await host.use(MemorySessionDataService)
+    await host.use(SessionProjectionRegistry)
+    await host.use(SystemPrompt)
+    await host.use(ToolRuntime)
+    await host.use(NativeToolRegistry)
 
     const registered: unknown[] = []
     const disposed: unknown[] = []
@@ -361,7 +361,7 @@ describe('dsh-methodology plugin-registered triz tool', () => {
         return () => { disposed.push(declaration) }
       },
     } as never)
-    const fiber = await host.plugin(methodology, {})
+    const fiber = await host.use(methodology, {})
     await vi.waitFor(() => { expect(registered).toHaveLength(1) })
     expect(registered).toEqual([{
       name: 'triz',

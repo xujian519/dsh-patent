@@ -66,14 +66,14 @@ function variablesFor(template: string): Record<string, string> {
 /** A context with the tool registry, the host filesystem at `cwd`, and both document plugins. */
 async function mounted(cwd: string): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd })
-  await ctx.plugin(DocTemplate, {})
-  await ctx.plugin(DocumentDeliver, {})
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd })
+  await ctx.use(DocTemplate, {})
+  await ctx.use(DocumentDeliver, {})
   return ctx
 }
 

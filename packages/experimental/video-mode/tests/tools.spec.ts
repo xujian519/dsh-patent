@@ -59,15 +59,15 @@ let agentId = 0
 /** Boot a fresh tool-composition context in the shared workspace. */
 async function boot(config: MediaRuntimeConfig = {}): Promise<Context> {
   const created = new Context()
-  await created.plugin(MemorySessionDataService)
-  await created.plugin(SystemPrompt).await()
-  await created.plugin(ToolsService).await()
-  await created.plugin(LocalFileSystem, { cwd: root }).await()
-  await created.plugin(LocalSubprocessRuntime).await()
-  await created.plugin(SessionProjectionRegistry).await()
-  await created.plugin(WorkingDirectory, { defaultDirectory: root }).await()
-  await created.plugin(NativeToolExecutor).await()
-  await created.plugin(VideoMode, {
+  await created.use(MemorySessionDataService)
+  await created.use(SystemPrompt).await()
+  await created.use(ToolsService).await()
+  await created.use(LocalFileSystem, { cwd: root }).await()
+  await created.use(LocalSubprocessRuntime).await()
+  await created.use(SessionProjectionRegistry).await()
+  await created.use(WorkingDirectory, { defaultDirectory: root }).await()
+  await created.use(NativeToolExecutor).await()
+  await created.use(VideoMode, {
     fakeProvider: true,
     waitMs: 50,
     pollMs: 1,
@@ -81,7 +81,7 @@ async function boot(config: MediaRuntimeConfig = {}): Promise<Context> {
 
 /** A registered Agent with the minimum shape the tools read. */
 async function agentOf(created: Context): Promise<Agent> {
-  const scope = created.plugin(() => {})
+  const scope = created.use(() => {})
   agentId += 1
   const id = SessionId(`video-tools-agent-${agentId}`)
   const value: Agent = {
@@ -584,14 +584,14 @@ describe('working directory fallbacks', () => {
     expect(init.results[0]?.result.isError).toBe(false)
 
     const bare = new Context()
-    await bare.plugin(MemorySessionDataService)
-    await bare.plugin(SessionProjectionRegistry).await()
-    await bare.plugin(SystemPrompt).await()
-    await bare.plugin(ToolsService).await()
-    await bare.plugin(LocalFileSystem, { cwd: root }).await()
-    await bare.plugin(LocalSubprocessRuntime).await()
-    await bare.plugin(NativeToolExecutor).await()
-    await bare.plugin(VideoMode, { fakeProvider: true }).await()
+    await bare.use(MemorySessionDataService)
+    await bare.use(SessionProjectionRegistry).await()
+    await bare.use(SystemPrompt).await()
+    await bare.use(ToolsService).await()
+    await bare.use(LocalFileSystem, { cwd: root }).await()
+    await bare.use(LocalSubprocessRuntime).await()
+    await bare.use(NativeToolExecutor).await()
+    await bare.use(VideoMode, { fakeProvider: true }).await()
     const owner = await agentOf(bare)
     const result = await executeToolFixture(bare, {
       signal: new AbortController().signal,

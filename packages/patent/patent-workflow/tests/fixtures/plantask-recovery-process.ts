@@ -19,12 +19,12 @@ if (
 async function main(): Promise<void> {
   const ctx = new Context()
   try {
-    await ctx.plugin(Storage)
-    await ctx.plugin(
+    await ctx.use(Storage)
+    await ctx.use(
       { name: StorageJson.name, inject: StorageJson.inject, apply: StorageJson.apply, Config: StorageJson.Config },
       { root: join(rootArg!, 'storage') },
     )
-    await ctx.plugin(
+    await ctx.use(
       {
         name: StorageDomain.name,
         inject: StorageDomain.inject,
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
       },
       { backend: 'json' },
     )
-    await ctx.plugin(PatentWorkflow, { recoveryDir: join(rootArg!, 'locks') })
+    await ctx.use(PatentWorkflow, { recoveryDir: join(rootArg!, 'locks') })
     const sessionId = SessionId(sessionIdArg!)
     const header = buildSessionHeader(sessionId, { cwd: cwd! })
     let seed: SessionEvent[] | undefined

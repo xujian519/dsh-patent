@@ -71,7 +71,7 @@ afterEach(async () => {
 
 /** A registered Agent with the minimum shape the tools read. */
 async function agent(ctx: Context): Promise<Agent> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = SessionId('video-loader-agent')
   const session = createDetachedSessionSync(id)
   const value: Agent = {
@@ -125,10 +125,10 @@ async function boot(directory: string): Promise<Context> {
   ].join('\n'))
 
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   context = ctx
   ctx.baseUrl = `${pathToFileURL(directory).href}/`
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-agent', AgentRegistry],

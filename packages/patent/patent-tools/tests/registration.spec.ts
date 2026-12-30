@@ -140,26 +140,26 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('registers all 44 always-on tools via ctx.plugin (direct mount)', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     // Exact (order-insensitive) match: a missing, extra, or renamed tool fails.
     expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
   })
 
   it('unregisters every registered tool when its contributing fiber is disposed (HMR-safety)', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    const fiber = await ctx.plugin(tool, PLUGIN_CONFIG)
+    const fiber = await ctx.use(tool, PLUGIN_CONFIG)
     expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual([...EXPECTED_TOOLS].sort())
     await fiber.dispose()
     expect(ctx.tools.getAll().map(s => s.name)).toEqual([])
@@ -167,25 +167,25 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('does not register render_patent_document (owned by dsh-patent-document)', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     const names = ctx.tools.getAll().map(s => s.name)
     expect(names).not.toContain('render_patent_document')
   })
 
   it('fails plugin load when a built-in manifest targets another guideline revision', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await expect(ctx.plugin(tool, {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await expect(ctx.use(tool, {
       ...PLUGIN_CONFIG,
       guidelineRevision: '2026 年修订版（2026-01-01 施行）',
     })).rejects.toThrow(/guidelineRevision/)
@@ -193,49 +193,49 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('fails plugin load when a manifest exceeds the configured stage budget', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await expect(ctx.plugin(tool, { workflowStageBudget: 20 }))
+    await expect(ctx.use(tool, { workflowStageBudget: 20 }))
       .rejects.toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 20/)
   })
 
   it('未配置 workflowStageBudget 时默认哨兵 29 拒绝 30 阶段披露链', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await expect(ctx.plugin(tool, {}))
+    await expect(ctx.use(tool, {}))
       .rejects.toThrow(/patent_disclosure_v1 的阶段数 30 超出预算 29/)
   })
 
   it('fails plugin load when a manifest exceeds the configured model-calling stage budget', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await expect(ctx.plugin(tool, { ...PLUGIN_CONFIG, workflowLlmStageBudget: 8 }))
+    await expect(ctx.use(tool, { ...PLUGIN_CONFIG, workflowLlmStageBudget: 8 }))
       .rejects.toThrow(/patent_disclosure_v1 的模型调用阶段数 14 超出预算 8/)
   })
 
   it('accepts budgets raised to the current built-in manifest sizes', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, {
+    await ctx.use(tool, {
       workflowStageBudget: 32,
       workflowLlmStageBudget: 14,
       maxSearchRounds: 3,
@@ -247,13 +247,13 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('每个内置 manifest 声明的 atom 在完整组合下都有契约与 handler（跨包注册：十一个 patent-tools 原子属本包）', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     const declared = new Set(
       builtinPatentManifests.flatMap(manifest =>
         manifest.stages.flatMap(stage => (stage.atom === undefined ? [] : [stage.atom])),
@@ -269,13 +269,13 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 
   it('flexible_plan 的 atom 参数说明覆盖每个已注册原子（新增原子即须同步说明）', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     // 完整组合后注册表含 patent-core 的 34 个内置 + 本包注册的 slop-gate、draft-specification、spec-check、response-check、eligibility 与 legal-gaps。
     expect(globalAtomRegistry.list().map(atom => atom.name).sort()).toEqual(REGISTERED_ATOMS)
     for (const atom of globalAtomRegistry.list()) {
@@ -287,11 +287,11 @@ describe('@deepseek-ai/dsh-patent-tools registration', () => {
 describe('model route fallback (B4)', () => {
   it('builds a real port from the deployment default route when Config omits provider/model', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-flash' }) })
     let streamed = false
     ctx.provide('llm', {
@@ -301,7 +301,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     // claim_chart_build needs a model port: with the default route fallback it
     // must reach the llm stream instead of throwing setup_required.
     const def = ctx.tools.get('claim_chart_build')
@@ -323,13 +323,13 @@ describe('model route fallback (B4)', () => {
 
   it('fails loud with setup_required only when neither Config nor the deployment default resolves', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     const def = ctx.tools.get('claim_chart_build')
     expect(def).toBeDefined()
     await expect(def!.execute({ claim_text: '1. 一种装置', targets: [], mode: 'patentability' }, {} as never))
@@ -363,11 +363,11 @@ describe('model route fallback (B4)', () => {
 
   it('routes through the calling Agent current model over the deployment default', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deployment', model: 'deployment-model' }) })
     const seen: Array<{ provider: string; model: string }> = []
     ctx.provide('llm', {
@@ -377,7 +377,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
 
     await runClaimChart(ctx.tools.get('claim_chart_build')!, {
       agent: agentAt({ provider: 'agent-provider', model: 'agent-model' }),
@@ -388,11 +388,11 @@ describe('model route fallback (B4)', () => {
 
   it('re-resolves the deployment default when each call starts', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     let current = { provider: 'first-provider', model: 'first-model' }
     ctx.provide('agentDefaultModel', { currentSelection: () => current })
     const seen: Array<{ provider: string; model: string }> = []
@@ -403,7 +403,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
 
     current = { provider: 'second-provider', model: 'second-model' }
     await runClaimChart(ctx.tools.get('claim_chart_build')!, { signal: new AbortController().signal })
@@ -413,11 +413,11 @@ describe('model route fallback (B4)', () => {
 
   it('keeps an explicitly configured route ahead of the Agent model', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deployment', model: 'deployment-model' }) })
     const seen: Array<{ provider: string; model: string }> = []
     ctx.provide('llm', {
@@ -427,7 +427,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { ...PLUGIN_CONFIG, provider: 'fixed-provider', model: 'fixed-model' })
+    await ctx.use(tool, { ...PLUGIN_CONFIG, provider: 'fixed-provider', model: 'fixed-model' })
 
     await runClaimChart(ctx.tools.get('claim_chart_build')!, {
       agent: agentAt({ provider: 'agent-provider', model: 'agent-model' }),
@@ -438,11 +438,11 @@ describe('model route fallback (B4)', () => {
 
   it('binds the session to the deployment-default port when the Agent names no model', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deployment', model: 'deployment-model' }) })
     const seen: Array<{ provider: string; model: string; sessionId?: string; maxTokens?: number }> = []
     ctx.provide('llm', {
@@ -457,7 +457,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { ...PLUGIN_CONFIG, maxTokens: 4096 })
+    await ctx.use(tool, { ...PLUGIN_CONFIG, maxTokens: 4096 })
 
     await runClaimChart(ctx.tools.get('claim_chart_build')!, { agent: agentAt(undefined) })
 
@@ -471,11 +471,11 @@ describe('model route fallback (B4)', () => {
 
   it('fails setup_required and records the load-time route when the default disappears', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     let current: { provider: string; model: string } | undefined = { provider: 'initial-provider', model: 'initial-model' }
     ctx.provide('agentDefaultModel', { currentSelection: () => current })
     ctx.provide('llm', {
@@ -484,7 +484,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
     current = undefined
 
     const appended: Array<{ provider?: string; model?: string }> = []
@@ -512,11 +512,11 @@ describe('model route fallback (B4)', () => {
 
   it('routes through the Agent model when no deployment default resolved at load', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: '', model: '' }) })
     const seen: Array<{ provider: string; model: string }> = []
     ctx.provide('llm', {
@@ -526,7 +526,7 @@ describe('model route fallback (B4)', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, PLUGIN_CONFIG)
+    await ctx.use(tool, PLUGIN_CONFIG)
 
     await runClaimChart(ctx.tools.get('claim_chart_build')!, {
       agent: agentAt({ provider: 'agent-provider', model: 'agent-model' }),

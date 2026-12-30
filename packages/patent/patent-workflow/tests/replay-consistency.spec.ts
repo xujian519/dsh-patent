@@ -61,7 +61,7 @@ describe('patent workflow replay consistency', () => {
     const ctx = new Context()
     const dir = await mkdtemp(join(tmpdir(), 'dsh-patent-replay-'))
     temporaryDirectories.push(dir)
-    await ctx.plugin(PatentWorkflow)
+    await ctx.use(PatentWorkflow)
     try {
       const session = createDetachedSessionSync(SessionId('replay-consistency-write'))
       session.append('turn/start', { turn: 1 })

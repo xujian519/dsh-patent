@@ -29,24 +29,24 @@ const MECHANICAL_DOMAIN = join(import.meta.dirname, '..', 'assets', 'rules', 'do
 
 async function baseContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
 async function mount(config: Partial<PatentRule.Config>): Promise<Context> {
   const ctx = await baseContext()
-  await ctx.plugin(PatentRule, config)
+  await ctx.use(PatentRule, config)
   return ctx
 }
 
 async function mountWithWarnLog(config: Partial<PatentRule.Config>): Promise<string[]> {
   const ctx = await baseContext()
   const warnSpy = vi.spyOn(ctx.logger, 'warn')
-  await ctx.plugin(PatentRule, config)
+  await ctx.use(PatentRule, config)
   const logged = warnSpy.mock.calls.map(([message]) => String(message))
   warnSpy.mockRestore()
   return logged
@@ -193,12 +193,12 @@ describe('patent-rule apply tool parameter lookup', () => {
 
   it('resolves a structural gate before the composition mounts a root registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
     const warnSpy = vi.spyOn(ctx.logger, 'warn')
-    await ctx.plugin(PatentRule, { structuralGate: STRUCTURAL_GATE })
+    await ctx.use(PatentRule, { structuralGate: STRUCTURAL_GATE })
     const logged = warnSpy.mock.calls.map(([message]) => String(message))
     warnSpy.mockRestore()
     expect(ctx.get('patentRuleGate')).toBeDefined()
@@ -207,13 +207,13 @@ describe('patent-rule apply tool parameter lookup', () => {
 
   it('rethrows a tool lookup failure that is not an unavailable registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
     vi.spyOn(ctx.tools, 'get').mockImplementation(() => {
       throw new Error('lookup exploded')
     })
-    await expect(ctx.plugin(PatentRule, { structuralGate: STRUCTURAL_GATE })).rejects.toThrow('lookup exploded')
+    await expect(ctx.use(PatentRule, { structuralGate: STRUCTURAL_GATE })).rejects.toThrow('lookup exploded')
   })
 })

@@ -51,13 +51,13 @@ async function mounted(
   workspaceRoot: string | false = process.cwd(),
 ): Promise<Context> {
   const ctx = trackContext(new Context())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   if (workspaceRoot !== false) publishWorkspace(ctx, workspaceRoot)
-  await ctx.plugin(tool, { workflowStageBudget: 32, ...config })
+  await ctx.use(tool, { workflowStageBudget: 32, ...config })
   return ctx
 }
 
@@ -91,18 +91,18 @@ describe('patent-tools plugin wiring', () => {
 
   it('passes Config maxTokens into the model port', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('llm', {
       stream: async function* () {
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 32, provider: 'p', model: 'm', maxTokens: 128 })
+    await ctx.use(tool, { workflowStageBudget: 32, provider: 'p', model: 'm', maxTokens: 128 })
     const result = await exec(ctx, 'claim_chart_build', { mode: 'invalidity', claim_text: 'c', targets: [] }, 'w-2')
     expect(result.isError).toBe(true)
   })
@@ -145,14 +145,14 @@ describe('patent-tools plugin wiring', () => {
 
   it('builds the image-capability resolver when the llm declares resolveModelInfo', async () => {
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('llm', { resolveModelInfo: async () => ({ inputModalities: ['text'] }) })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 32 })
+    await ctx.use(tool, { workflowStageBudget: 32 })
     expect(ctx.tools.getAll().map(s => s.name)).toContain('analyze_patent_figure')
   })
 
@@ -180,11 +180,11 @@ describe('patent-tools plugin wiring', () => {
     await writeFile(join(temp, 'wiki', 'a.md'), '卡片A')
     const queryDbPath = join(temp, 'query.db')
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const wikiCalls: string[] = []
     const kgCalls: string[] = []
     ctx.provide('patentKnowledge', {
@@ -221,7 +221,7 @@ describe('patent-tools plugin wiring', () => {
       },
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 32 })
+    await ctx.use(tool, { workflowStageBudget: 32 })
 
     const caseResult = await exec(ctx, 'patent_case_search', { query: '创造性' }, 'w-3')
     expect(caseResult.isError).toBe(false)
@@ -255,17 +255,17 @@ describe('patent-tools plugin wiring', () => {
   it('keeps the kg tool dbPath-only when the knowledge db is absent', async () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-kg-'))
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('patentKnowledge', {
       paths: { wikiDir: join(temp, 'wiki'), queryDbPath: join(temp, 'missing.db') },
       caseLawSearch: () => [],
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 32 })
+    await ctx.use(tool, { workflowStageBudget: 32 })
     const result = await exec(ctx, 'patent_kg_query', { query: 'x' }, 'w-5')
     expect(result.isError).toBe(true)
   })
@@ -284,11 +284,11 @@ describe('patent-tools plugin wiring', () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-fig-'))
     const indexFile = join(temp, 'figures-index.json')
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('llm', {
       stream: async function* () {
         yield { type: 'text-delta', text: JSON.stringify({ figure_type: 'structure', overall_description: '结构', components: [{ ref_number: '1', name: '壳体', kind: 'mechanical', description: '外壳' }], connections: [], figure_description: '图1', warnings: [] }) }
@@ -305,7 +305,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     ctx.provide('sandboxPolicy', { workspaceRoot: temp })
-    await ctx.plugin(tool, { workflowStageBudget: 32, figureIndexFile: indexFile, provider: 'p', model: 'm' })
+    await ctx.use(tool, { workflowStageBudget: 32, figureIndexFile: indexFile, provider: 'p', model: 'm' })
     await writeFile(join(temp, '_matter-log.md'), '')
     const imagePath = join(temp, 'fig1.png')
     await writeFile(imagePath, 'fake-image')
@@ -322,11 +322,11 @@ describe('patent-tools plugin wiring', () => {
     // 第一次调用返回结构抽取 JSON，第二次返回说明文字，最终结果反映第二步。
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-2step-'))
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     let call = 0
     ctx.provide('llm', {
       stream: async function* () {
@@ -357,7 +357,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     ctx.provide('sandboxPolicy', { workspaceRoot: temp })
-    await ctx.plugin(tool, {
+    await ctx.use(tool, {
       workflowStageBudget: 32,
       figureAnalysisMode: 'two-step',
       figureIndexFile: join(temp, 'figures-index.json'),
@@ -409,11 +409,11 @@ describe('patent-tools plugin wiring', () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-'))
     await writeFile(join(temp, 'US1A.pdf'), '%PDF-1.4 ' + 'x'.repeat(600))
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('patentData', {
       // 本部署未启用 CNIPR 段：createCniprChannel() 返回 undefined。
       createCniprChannel: () => undefined,
@@ -433,7 +433,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     publishWorkspace(ctx, temp)
-    await ctx.plugin(tool, { workflowStageBudget: 32 })
+    await ctx.use(tool, { workflowStageBudget: 32 })
     const result = await exec(ctx, 'patent_pdf_download', { patents: ['US1A'], outputDir: '.' }, 'w-10', agentAt(temp))
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('expected success')
@@ -444,11 +444,11 @@ describe('patent-tools plugin wiring', () => {
     temp = await mkdtemp(join(tmpdir(), 'dsh-patent-tools-pdf-fallback-'))
     let lookups = 0
     const ctx = trackContext(new Context())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('patentData', {
       createCniprChannel: () => undefined,
       // 本部署未启用 PatSnap 段：解析器拿到 undefined 后把首次失败原样保留。
@@ -472,7 +472,7 @@ describe('patent-tools plugin wiring', () => {
       }),
     })
     publishWorkspace(ctx)
-    await ctx.plugin(tool, { workflowStageBudget: 32 })
+    await ctx.use(tool, { workflowStageBudget: 32 })
     // 传 '.' 让输出目录解析为进程工作目录本身；本用例的条目最终失败，不会落盘。
     const result = await exec(ctx, 'patent_pdf_download', { patents: ['US1A'], outputDir: '.' }, 'w-10b')
     expect(result.isError).toBe(false)

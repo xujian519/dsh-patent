@@ -76,7 +76,7 @@ describe('F-PAT-205 activation overrides container validation', () => {
     })
     const ctx = new Context()
     ctx.provide('tools', {} as never)
-    await expect(ctx.plugin(PatentRule, {
+    await expect(ctx.use(PatentRule, {
       rulesDir: root,
       additionalRuleDomains: [],
       gateToolNames: [],

@@ -113,11 +113,11 @@ describe('EVI-011 evidence-compliance guards', () => {
 
   it('is monotonic deny: a pre-execute allow cannot override it', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.tools.register(evidenceTool())
     for (const guard of createEvidenceComplianceGuards([patentAssetDir()])) {
       ctx.tools.guard(guard)

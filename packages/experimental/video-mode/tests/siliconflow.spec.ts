@@ -160,7 +160,7 @@ describe('siliconflow configuration', () => {
 
   it('registers the cloud model when enabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(VideoMode, {
+    await ctx.use(VideoMode, {
       fakeProvider: false,
       videoModel: SILICONFLOW_VIDEO_MODEL,
       siliconflow: { enabled: true, apiKey: 'sk-test' },
@@ -185,7 +185,7 @@ describe('siliconflow configuration', () => {
     vi.stubGlobal('fetch', fetchStub)
     const ctx = new Context()
     try {
-      await ctx.plugin(VideoMode, {
+      await ctx.use(VideoMode, {
         fakeProvider: false,
         videoModel: SILICONFLOW_VIDEO_MODEL,
         siliconflow: {

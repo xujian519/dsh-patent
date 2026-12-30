@@ -352,7 +352,7 @@ async function boot(options: BootOptions = {}): Promise<Context> {
   await writeFile(configPath, rows.join('\n'))
 
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   context = ctx
   ctx.provide('subprocess', fakeSubprocess((spec: SubprocessSpawnSpec) => {
     const argv = argvOf(spec)
@@ -386,7 +386,7 @@ async function boot(options: BootOptions = {}): Promise<Context> {
     return stdoutHandle(BUILD_REPORT)
   }).spawner)
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],

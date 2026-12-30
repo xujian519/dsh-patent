@@ -32,13 +32,13 @@ describe('TRIZ separation signals that are not text', () => {
 
   it('refuses to load the plugin', async () => {
     const host = new Context()
-    await host.plugin(MemorySessionDataService)
-    await host.plugin(SessionProjectionRegistry)
-    await host.plugin(SystemPrompt)
-    await host.plugin(ToolRuntime)
-    await host.plugin(NativeToolRegistry)
+    await host.use(MemorySessionDataService)
+    await host.use(SessionProjectionRegistry)
+    await host.use(SystemPrompt)
+    await host.use(ToolRuntime)
+    await host.use(NativeToolRegistry)
 
-    await expect(host.plugin(methodology, {})).rejects.toThrow(/separation "space" signal 1 is empty or not a string/)
+    await expect(host.use(methodology, {})).rejects.toThrow(/separation "space" signal 1 is empty or not a string/)
     expect(host.tools.getAll().some(schema => schema.name === 'triz')).toBe(false)
   })
 })

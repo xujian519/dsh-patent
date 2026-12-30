@@ -31,13 +31,13 @@ describe('dsh-tool-web real-load-path guard', () => {
 
   it('boots over ctx.web through the unwrapped module without an inject error', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(WebRuntime, {})
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(WebRuntime, {})
     // fetch defaults to true; web_fetch registers with or without a provider, so this stub
     // keeps a provider present while the unwrapped module boots.
     ctx.web.registerFetchProvider({
@@ -47,9 +47,9 @@ describe('dsh-tool-web real-load-path guard', () => {
     })
 
     const loader = Object.create(Loader.prototype) as Loader
-    const unwrapped = loader.unwrapExports(toolWeb) as Parameters<Context['plugin']>[0]
+    const unwrapped = loader.unwrapExports(toolWeb) as Parameters<Context['use']>[0]
     // Mounting the collapsed shape would throw for missing injection here.
-    const fiber = await ctx.plugin(unwrapped)
+    const fiber = await ctx.use(unwrapped)
     expect(ctx.tools.getAll().map(s => s.name)).toEqual(expect.arrayContaining(['web_search', 'web_fetch']))
     await fiber.dispose()
   })

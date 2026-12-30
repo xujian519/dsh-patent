@@ -7,8 +7,8 @@ describe('patentCase service', () => {
   it('mounts the pure protocol behind one host service without shared state', async () => {
     const first = new Context()
     const second = new Context()
-    await first.plugin(PatentCase)
-    await second.plugin(PatentCase)
+    await first.use(PatentCase)
+    await second.use(PatentCase)
 
     expect(first.patentCase.canonicalize({ b: 1, a: 2 })).toBe('{"a":2,"b":1}')
     expect(first.patentCase.parse('{"b":1,"a":2}')).toEqual({ a: 2, b: 1 })

@@ -116,7 +116,7 @@ export async function writeArtifact(
     )
   }
   const target = await ctx.fs.resolve(path, { cwd })
-  await ctx.fs.writeBytes(target, bytes, undefined, signal)
+  await ctx.fs.writeBytes(target, bytes, { createMode: 0o600 }, signal)
   return { path: ctx.fs.processPath(target), bytes: bytes.length }
 }
 

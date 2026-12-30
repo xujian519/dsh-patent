@@ -246,3 +246,166 @@ describe('checkChemicalDisclosure', () => {
     expect(checkChemicalDisclosure('两者混合使用。', undefined, 'chemical')).toEqual([])
   })
 })
+
+describe('组合物总和与余量（F-PAT-359）', () => {
+  it('写明余量时下限合计超过 100% 仍报 warning，合计不超过 100% 不报', () => {
+    const balance = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 60-80% 和组分 B 50-70%，余量为辅料。'), 'chemical')
+    expect(rulesOf(balance)).toEqual(['chem_composition_total'])
+    expect(balance[0]?.message).toContain('下限合计 110%')
+
+    const closed = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 60-80%、组分 B 50-70% 和余量辅料组成。'), 'chemical')
+    expect(closed[0]?.message).toContain('下限合计 110%')
+
+    const exactlyHundred = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 50-70% 和组分 B 50-70%，余量为辅料。'), 'chemical')
+    expect(rulesOf(exactlyHundred)).not.toContain('chem_composition_total')
+
+    const overHundred = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 50-70% 和组分 B 51-70%，余量为辅料。'), 'chemical')
+    expect(overHundred[0]?.message).toContain('下限合计 101%')
+  })
+
+  it('封闭式组合物上限不足但确有余量组分时不报 warning，无关的「余下」「补足」不豁免', () => {
+    const balanced = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 10-20%、组分 B 20-30% 和余量辅料组成。'), 'chemical')
+    expect(rulesOf(balanced)).not.toContain('chem_composition_total')
+
+    const topped = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 10-20%、组分 B 20-30% 和补足至 100% 的溶剂组成。'), 'chemical')
+    expect(rulesOf(topped)).not.toContain('chem_composition_total')
+
+    const unrelatedRemainder = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 10-20% 和组分 B 20-30% 组成，余下内容另行说明。'), 'chemical')
+    expect(rulesOf(unrelatedRemainder)).toEqual(['chem_composition_total'])
+    expect(unrelatedRemainder[0]?.message).toContain('上限合计 50%')
+
+    const unrelatedTopUp = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 10-20% 和组分 B 20-30% 组成，补足材料清单见附件。'), 'chemical')
+    expect(rulesOf(unrelatedTopUp)).toEqual(['chem_composition_total'])
+  })
+
+  it('单个百分数或开放式组合物写明余量时不报 warning', () => {
+    const single = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 60%，余量为辅料。'), 'chemical')
+    expect(rulesOf(single)).not.toContain('chem_composition_total')
+
+    const open = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包含组分 A 10-20% 和组分 B 20-30%。'), 'chemical')
+    expect(rulesOf(open)).not.toContain('chem_composition_total')
+  })
+})
+
+describe('组合物总和只计组分含量（F-PAT-360）', () => {
+  it('耐热性提升、收率与平均粒径降幅不计入组分合计', () => {
+    const heat = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60% 和组分 B 30%，相对于现有技术，耐热性提高了 20% 至 30%。'), 'chemical')
+    expect(rulesOf(heat)).not.toContain('chem_composition_total')
+
+    const yieldRate = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60%、组分 B 20%，收率 85%。'), 'chemical')
+    expect(rulesOf(yieldRate)).not.toContain('chem_composition_total')
+
+    const size = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60% 和组分 B 30%，平均粒径降低 40%。'), 'chemical')
+    expect(rulesOf(size)).not.toContain('chem_composition_total')
+
+    const multiple = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60% 和组分 B 30%，纯度提高 15%，收率 90%。'), 'chemical')
+    expect(rulesOf(multiple)).not.toContain('chem_composition_total')
+  })
+
+  it('效果百分比不掩盖真实的组分下限超限', () => {
+    const impossible = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60% 和组分 B 50%，耐热性提高 20%。'), 'chemical')
+    expect(rulesOf(impossible)).toEqual(['chem_composition_total'])
+    expect(impossible[0]?.message).toContain('下限合计 110%')
+  })
+
+  it('同一分句内的效果描述被排除，其后的组分仍计入', () => {
+    const mixed = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60% 和耐热性提高 20% 的组分 B 30%。'), 'chemical')
+    expect(rulesOf(mixed)).not.toContain('chem_composition_total')
+
+    const stillImpossible = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，包括组分 A 60% 和耐热性提高 20% 的组分 B 50%。'), 'chemical')
+    expect(stillImpossible[0]?.message).toContain('下限合计 110%')
+  })
+
+  it('封闭式组合物的上限不把效果百分比算进去', () => {
+    const closed = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 10-20% 和组分 B 20-30% 组成，收率 95%。'), 'chemical')
+    expect(rulesOf(closed)).toEqual(['chem_composition_total'])
+    expect(closed[0]?.message).toContain('上限合计 50%')
+
+    const largeEffect = checkChemicalClaimSubjectMatter(claim('一种组合物，其特征在于，由组分 A 10-20% 和组分 B 20-30% 组成，耐热性提高 150%。'), 'chemical')
+    expect(largeEffect[0]?.message).toContain('上限合计 50%')
+  })
+})
+
+describe('生物材料保藏证据（F-PAT-361）', () => {
+  it('只写保存条件或保存位置不算保藏信息', () => {
+    expect(rulesOf(checkChemicalDisclosure('使用大肠杆菌菌株，样品于4℃保藏。', undefined, 'chemical'))).toEqual(['chem_biological_deposit'])
+    expect(rulesOf(checkChemicalDisclosure('使用大肠杆菌菌株，菌种低温保藏。', undefined, 'chemical'))).toEqual(['chem_biological_deposit'])
+    expect(rulesOf(checkChemicalDisclosure('本发明使用大肠杆菌菌株；菌种保藏于本实验室。', undefined, 'chemical'))).toEqual(['chem_biological_deposit'])
+    expect(rulesOf(checkChemicalDisclosure('使用大肠杆菌菌株，保藏。', undefined, 'chemical'))).toEqual(['chem_biological_deposit'])
+  })
+
+  it('只有保藏单位没有编号或日期不算完整保藏信息', () => {
+    expect(rulesOf(checkChemicalDisclosure('使用大肠杆菌菌株，保藏于 CCTCC。', undefined, 'chemical'))).toEqual(['chem_biological_deposit'])
+  })
+
+  it('保藏单位加编号或日期视为完整证据', () => {
+    expect(checkChemicalDisclosure('使用大肠杆菌菌株，保藏于中国典型培养物保藏中心，保藏日期 2024年1月10日，保藏编号 CGMCC No. 12345。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('使用大肠杆菌菌株 CCTCC C2024123。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('本发明使用大肠杆菌菌株 ATCC 25922。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('大肠杆菌菌株（保藏编号 CCTCC NO: C2024123）用于发酵。', undefined, 'chemical')).toEqual([])
+  })
+
+  it('多种生物材料中只有一种有保藏信息时仍报 warning', () => {
+    const other = checkChemicalDisclosure('本发明使用大肠杆菌菌株，保藏编号 CCTCC NO: C2024123，同时使用酿酒酵母菌株。', undefined, 'chemical')
+    expect(rulesOf(other)).toEqual(['chem_biological_deposit'])
+
+    const otherSentence = checkChemicalDisclosure('本发明使用大肠杆菌菌株，保藏编号 CCTCC NO: C2024123。另使用酿酒酵母菌株。', undefined, 'chemical')
+    expect(rulesOf(otherSentence)).toEqual(['chem_biological_deposit'])
+
+    const bothDeposited = checkChemicalDisclosure('本发明使用大肠杆菌菌株，保藏编号 CCTCC NO: C2024123；另使用酿酒酵母菌株，保藏编号 CGMCC No. 12345。', undefined, 'chemical')
+    expect(bothDeposited).toEqual([])
+  })
+
+  it('保藏信息只出现在权项时也不报 warning', () => {
+    const deposited = checkChemicalDisclosure('本发明涉及一种发酵方法。', claim('一种工程菌，保藏编号 CCTCC NO: C2024123。'), 'chemical')
+    expect(deposited).toEqual([])
+  })
+})
+
+describe('实施例编号边界（F-PAT-366）', () => {
+  it('三位中文编号不排除其余可解析编号的检查', () => {
+    const chinese = checkChemicalDisclosure('实施例1：甲。实施例3：乙。实施例一百：丙。', undefined, 'chemical')
+    expect(rulesOf(chinese)).toEqual(['chem_embodiment_numbering'])
+    expect(chinese[0]?.message).toContain('缺号：2')
+
+    const duplicate = checkChemicalDisclosure('实施例1：甲。实施例一百：乙。实施例1：丙。', undefined, 'chemical')
+    expect(duplicate[0]?.message).toContain('重复：1')
+  })
+
+  it('三位与越界的阿拉伯编号不生成缺号', () => {
+    const hundred = checkChemicalDisclosure('实施例1：甲。实施例3：乙。实施例100：丙。', undefined, 'chemical')
+    expect(hundred[0]?.message).toContain('缺号：2')
+    expect(hundred[0]?.message).not.toContain('99')
+
+    const hundredOne = checkChemicalDisclosure('实施例1：甲。实施例101：乙。', undefined, 'chemical')
+    expect(hundredOne).toEqual([])
+
+    const zero = checkChemicalDisclosure('实施例0：甲。实施例2：乙。', undefined, 'chemical')
+    expect(zero).toEqual([])
+  })
+
+  it('仅一项可解析时不报 warning，1–99 的连续编号不报 warning', () => {
+    expect(checkChemicalDisclosure('实施例一百：甲。实施例3：乙。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('实施例98：甲。实施例99：乙。', undefined, 'chemical')).toEqual([])
+  })
+})
+
+describe('中药基源检查只针对药材用量（F-PAT-367）', () => {
+  it('设备重量、辅料与包装规格不触发基源检查', () => {
+    expect(checkChemicalDisclosure('本发明涉及一种中药提取设备，所述设备重500 kg，采用不锈钢制成。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('本发明涉及一种中药组合物，加入乳糖 30 g 作为辅料。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('本发明涉及一种中药组合物。包装规格：每袋 10 g。', undefined, 'chemical')).toEqual([])
+    expect(checkChemicalDisclosure('本发明涉及一种中药组合物，每袋装量 10 g。', undefined, 'chemical')).toEqual([])
+  })
+
+  it('药材名称与用量同处一句时报 warning，写明拉丁学名后不报', () => {
+    const prescription = checkChemicalDisclosure('本发明提供一种中药组合物，包含黄芪 30 g 和当归 15 g。', undefined, 'chemical')
+    expect(rulesOf(prescription)).toEqual(['chem_herb_source'])
+
+    const partial = checkChemicalDisclosure('中药处方：黄芪（Astragalus membranaceus）30 g，当归 15 g。', undefined, 'chemical')
+    expect(partial).toEqual([])
+
+    const bracket = checkChemicalDisclosure('一种中药组合物，由黄芪(30 g)和当归(15 g)制成。', undefined, 'chemical')
+    expect(rulesOf(bracket)).toEqual(['chem_herb_source'])
+  })
+})

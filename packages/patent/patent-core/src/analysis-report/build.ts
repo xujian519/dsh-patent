@@ -56,12 +56,18 @@ const FUZZY_TERMS = ['约', '大约', '左右', '大概', '若干', '优选地']
 const SIGNED_NUMBER = '[+\\-−－]?\\d+(?:\\.\\d+)?'
 /** 「约」「左右」只在数值限定语境中计为模糊词，避免误伤「约束」「左右对称」等术语。 */
 const FUZZY_TERM_PATTERNS: Readonly<Record<(typeof FUZZY_TERMS)[number], RegExp>> = {
-  约: new RegExp(`(?:约\\s*(?:为|是)?\\s*(?=${SIGNED_NUMBER})|${SIGNED_NUMBER}\\s*约)`),
-  大约: /大约/,
-  左右: new RegExp(`${SIGNED_NUMBER}\\s*(?:${NUMERIC_ANY_UNIT_ALTERNATION})?\\s*左右`),
-  大概: /大概/,
-  若干: /若干/,
-  优选地: /优选地/,
+  约: new RegExp(`(?:约\\s*(?:为|是)?\\s*(?=${SIGNED_NUMBER})|${SIGNED_NUMBER}\\s*约)`, 'g'),
+  大约: /大约/g,
+  左右: new RegExp(`${SIGNED_NUMBER}\\s*(?:${NUMERIC_ANY_UNIT_ALTERNATION})?\\s*左右`, 'g'),
+  大概: /大概/g,
+  若干: /若干/g,
+  优选地: /优选地/g,
+}
+type FuzzyTerm = (typeof FUZZY_TERMS)[number]
+interface FuzzyHit {
+  start: number
+  end: number
+  term: FuzzyTerm
 }
 const SINGLE_CLAIM_PENALTY = 20
 const MISSING_ABSTRACT_PENALTY = 15
@@ -81,14 +87,26 @@ export function computeClarityScore(claims: readonly string[]): QualityScore {
   if (claims.length === 0) {
     return { domain: 'clarity', score: 0, basis: 'deterministic', rationale: '缺少权利要求文本' }
   }
-  const fuzzyFound = new Set<string>()
+  const fuzzyFound = new Set<FuzzyTerm>()
   for (const claim of claims) {
+    const hits: FuzzyHit[] = []
     for (const term of FUZZY_TERMS) {
-      if (FUZZY_TERM_PATTERNS[term].test(claim)) fuzzyFound.add(term)
+      for (const match of claim.matchAll(FUZZY_TERM_PATTERNS[term])) {
+        const start = match.index + match[0].indexOf(term)
+        hits.push({ start, end: start + term.length, term })
+      }
     }
+    hits.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start)
+    const kept: FuzzyHit[] = []
+    for (const hit of hits) {
+      if (kept.some(other => hit.start < other.end && other.start < hit.end)) continue
+      kept.push(hit)
+    }
+    for (const hit of kept) fuzzyFound.add(hit.term)
   }
-  const score = Math.max(0, BASE_SCORE - fuzzyFound.size * FUZZY_TERM_PENALTY)
-  const rationale = fuzzyFound.size === 0 ? '未检出模糊限定词' : `检出模糊限定词：${[...fuzzyFound].join('、')}`
+  const ordered = FUZZY_TERMS.filter(term => fuzzyFound.has(term))
+  const score = Math.max(0, BASE_SCORE - ordered.length * FUZZY_TERM_PENALTY)
+  const rationale = ordered.length === 0 ? '未检出模糊限定词' : `检出模糊限定词：${ordered.join('、')}`
   return { domain: 'clarity', score, basis: 'deterministic', rationale }
 }
 

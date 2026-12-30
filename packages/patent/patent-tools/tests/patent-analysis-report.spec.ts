@@ -192,4 +192,17 @@ describe('patent_analysis_report', () => {
     expect(text).not.toContain('- IPC：')
     expect(text).not.toContain('- 关键词：')
   })
+
+  it('renders one clarity rationale entry for 大约 without the overlapping 约 entry (F-PAT-482)', async () => {
+    const tool = createPatentAnalysisReportTool()
+    const value = (await tool.execute({ claims: ['一种厚度大约10mm的壳体'] }, exec)) as PatentAnalysisReportOutput
+    expect(value.scores.find(score => score.domain === 'clarity')).toMatchObject({
+      score: 95,
+      rationale: '检出模糊限定词：大约',
+    })
+    const text = tool.output.render({}, value as never)
+      .map(block => ('text' in block && typeof block.text === 'string' ? block.text : '')).join('')
+    expect(text).toContain('检出模糊限定词：大约')
+    expect(text).not.toContain('约、大约')
+  })
 })

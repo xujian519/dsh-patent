@@ -88,6 +88,36 @@ describe('deterministic quality scores', () => {
     expect(numeric).toMatchObject({ score: 90, rationale: '检出模糊限定词：约、左右' })
   })
 
+  it('scores overlapping fuzzy qualifiers once and keeps synonyms consistent (F-PAT-482)', () => {
+    for (const [text, term] of [
+      ['一种厚度约为10mm的壳体', '约'],
+      ['一种厚度大约10mm的壳体', '大约'],
+      ['一种厚度约10mm的壳体', '约'],
+      ['一种厚度大概10mm的壳体', '大概'],
+      ['一种厚度约　10mm 的壳体', '约'],
+      ['若干连接件', '若干'],
+      ['优选地，所述金属为铜', '优选地'],
+    ] as const) {
+      expect(computeClarityScore([text]), text).toMatchObject({
+        score: 95,
+        rationale: `检出模糊限定词：${term}`,
+      })
+    }
+    expect(computeClarityScore(['一种厚度约为10mm的壳体。', '另一种厚度约为20mm的壳体。'])).toMatchObject({
+      score: 95,
+      rationale: '检出模糊限定词：约',
+    })
+    expect(computeClarityScore(['厚度约为 10 mm，宽度为 5 mm 左右'])).toMatchObject({
+      score: 90,
+      rationale: '检出模糊限定词：约、左右',
+    })
+    const report = buildAnalysisReport({ claims: ['一种厚度大约10mm的壳体'] })
+    expect(report.scores.find(score => score.domain === 'clarity')).toMatchObject({
+      score: 95,
+      rationale: '检出模糊限定词：大约',
+    })
+  })
+
   it('returns a zero score when no claim text is available', () => {
     expect(computeClarityScore([])).toMatchObject({ score: 0, rationale: '缺少权利要求文本' })
     expect(computeCompletenessScore([])).toMatchObject({ score: 0, rationale: '缺少权利要求文本' })
